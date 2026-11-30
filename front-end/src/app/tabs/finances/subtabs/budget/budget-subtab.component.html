@@ -677,6 +677,10 @@
                     <p>{{ 'FINANCES.BUDGET.NO_ITEMS_IN_SECTION' | translate }}</p>
                   </div>
 
+                  <ng-container *ngIf="category.revenues.items?.length">
+                    <ng-container *ngTemplateOutlet="columnsHeaderRow"></ng-container>
+                  </ng-container>
+
                   <div
                     *ngFor="let item of category.revenues.items"
                     cdkDrag
@@ -762,6 +766,10 @@
                   <div class="emptySectionMsg" *ngIf="category.expenses.items?.length === 0">
                     <p>{{ 'FINANCES.BUDGET.NO_ITEMS_IN_SECTION' | translate }}</p>
                   </div>
+
+                  <ng-container *ngIf="category.expenses.items?.length">
+                    <ng-container *ngTemplateOutlet="columnsHeaderRow"></ng-container>
+                  </ng-container>
 
                   <div
                     *ngFor="let item of category.expenses.items"
@@ -1212,6 +1220,24 @@
             </div>
           </div>
         </div>
+      </div>
+    </ng-template>
+
+    <!-- ========================================== -->
+    <!-- REUSABLE TEMPLATE: COLUMNS HEADER ROW      -->
+    <!-- ========================================== -->
+    <ng-template #columnsHeaderRow>
+      <div class="budgetColumnsHeaderRow">
+        <div class="cellDragHandle" *ngIf="canModifyStructure"></div>
+        <div class="cellLineNum">{{ 'FINANCES.BUDGET.COL_NUMBER' | translate }}</div>
+        <div class="cellCode">{{ 'FINANCES.BUDGET.COL_CODE' | translate }}</div>
+        <div class="cellName">{{ 'FINANCES.BUDGET.COL_NAME' | translate }}</div>
+        <div class="cellNum">{{ 'FINANCES.BUDGET.COL_PLANNED' | translate }}</div>
+        <div class="cellNum">{{ 'FINANCES.BUDGET.COL_AMENDMENTS' | translate }}</div>
+        <div class="cellNum">{{ 'FINANCES.BUDGET.COL_CURRENT_PLAN' | translate }}</div>
+        <div class="cellNum">{{ 'FINANCES.BUDGET.COL_ACTUAL' | translate }}</div>
+        <div class="cellPct">{{ 'FINANCES.BUDGET.COL_PCT' | translate }}</div>
+        <div class="cellActions">{{ 'FINANCES.BUDGET.COL_ACTIONS_SHORT' | translate }}</div>
       </div>
     </ng-template>
 
