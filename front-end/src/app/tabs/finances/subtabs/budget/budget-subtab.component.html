@@ -952,6 +952,50 @@
     </div>
 
     <!-- ========================================== -->
+    <!-- BUDGET CHARTS & VISUALIZATIONS CARD        -->
+    <!-- ========================================== -->
+    <div class="systemMappingsCard budgetChartsCard" *ngIf="budget && !isAmending">
+      <div class="smHeader">
+        <div class="smTitleGroup">
+          <div class="smIconBadge">
+            <ion-icon name="pie-chart-outline"></ion-icon>
+          </div>
+          <div>
+            <div class="smTitleRow">
+              <h3 class="smTitle">
+                {{ 'FINANCES.BUDGET.CHARTS.CARD_TITLE' | translate }}
+              </h3>
+            </div>
+            <p class="smSubtitle">{{ 'FINANCES.BUDGET.CHARTS.CARD_DESC' | translate }}</p>
+          </div>
+        </div>
+
+        <div class="smHeaderActions">
+          <ion-button
+            fill="outline"
+            size="small"
+            class="smToggleBtn"
+            (click)="toggleBudgetCharts()"
+          >
+            <ion-icon
+              slot="start"
+              [name]="showBudgetCharts ? 'chevron-up-outline' : 'chevron-down-outline'"
+            ></ion-icon>
+            {{ (showBudgetCharts ? 'COMMON.HIDE' : 'COMMON.SHOW') | translate }}
+          </ion-button>
+        </div>
+      </div>
+
+      <div class="smBody" *ngIf="showBudgetCharts">
+        <app-budget-charts
+          [budget]="budget"
+          [categories]="displayCategories"
+          [previousYearBudget]="previousYearBudgetForCharts"
+        ></app-budget-charts>
+      </div>
+    </div>
+
+    <!-- ========================================== -->
     <!-- SYSTEM MAPPINGS & OUT-OF-BUDGET CODES CARD -->
     <!-- ========================================== -->
     <div class="systemMappingsCard" *ngIf="budget && !isAmending">

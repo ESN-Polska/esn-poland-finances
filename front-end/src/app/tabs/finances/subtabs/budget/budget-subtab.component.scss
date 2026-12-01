@@ -2696,6 +2696,13 @@ body.dark {
 /* ========================================== */
 /* SYSTEM MAPPINGS & OUT-OF-BUDGET CODES CARD */
 /* ========================================== */
+.budgetChartsCard {
+  .smHeader .smTitleGroup .smIconBadge {
+    background: rgba(0, 174, 239, 0.12);
+    color: var(--ion-color-primary, #00aeef);
+  }
+}
+
 .systemMappingsCard {
   margin: 16px 0 24px;
   background: var(--ion-card-background, #ffffff);
@@ -3114,7 +3121,14 @@ body.dark {
     }
   }
 
-  .systemMappingsCard {
+  .budgetChartsCard {
+  .smHeader .smTitleGroup .smIconBadge {
+    background: rgba(0, 174, 239, 0.12);
+    color: var(--ion-color-primary, #00aeef);
+  }
+}
+
+.systemMappingsCard {
     background: #1e1e1e;
     border-color: rgba(255, 255, 255, 0.1);
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);

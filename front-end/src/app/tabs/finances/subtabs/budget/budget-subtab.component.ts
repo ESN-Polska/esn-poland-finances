@@ -164,6 +164,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         fetchNbpEurRateBeforeToday().catch(() => null)
       ]);
       this.budget = budget;
+      this.previousYearBudgetForCharts = null;
       this.isAmending = false;
       this.activeSnapshotView = null;
       this.amendmentWorkingCategories = [];
@@ -775,6 +776,24 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       if (cat.expenses?.items) collect(cat.expenses.items);
     }
     return codes;
+  }
+
+  // ==========================================
+  // BUDGET CHARTS SECTION
+  // ==========================================
+  showBudgetCharts = false;
+  previousYearBudgetForCharts: AnnualBudget | null = null;
+  private fetchedPrevChartsYear: number | null = null;
+
+  async toggleBudgetCharts(): Promise<void> {
+    this.showBudgetCharts = !this.showBudgetCharts;
+    if (this.showBudgetCharts && this.budget) {
+      const prevYr = this.budget.year - 1;
+      if (prevYr >= 2000 && this.fetchedPrevChartsYear !== prevYr) {
+        this.fetchedPrevChartsYear = prevYr;
+        this.previousYearBudgetForCharts = await this.financesService.getBudget(prevYr).catch(() => null);
+      }
+    }
   }
 
   // ==========================================
