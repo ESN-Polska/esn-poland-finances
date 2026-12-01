@@ -78,8 +78,18 @@ export class FinancesStateService {
             }
           }
         }
-        if (params['subtab'] && params['subtab'] !== this._activeSubtab$.value) {
-          this._activeSubtab$.next(params['subtab'].toUpperCase());
+        if (params['subtab']) {
+          const normalized = this.normalizeSubtab(params['subtab']);
+          if (normalized !== this._activeSubtab$.value) {
+            this._activeSubtab$.next(normalized);
+          }
+          if (params['subtab'].toUpperCase() === 'MEETINGS') {
+            this.router.navigate([], {
+              queryParams: { subtab: normalized },
+              queryParamsHandling: 'merge',
+              replaceUrl: true
+            });
+          }
         }
       });
     });
@@ -128,16 +138,21 @@ export class FinancesStateService {
     }
   }
 
-  public setSubtab(subtab: string, updateUrl: boolean = true): void {
+  private normalizeSubtab(subtab: string): string {
     const upper = subtab.toUpperCase();
-    const isDifferent = this._activeSubtab$.value !== upper;
+    return upper === 'MEETINGS' ? 'SUB_BUDGETS' : upper;
+  }
+
+  public setSubtab(subtab: string, updateUrl: boolean = true): void {
+    const normalized = this.normalizeSubtab(subtab);
+    const isDifferent = this._activeSubtab$.value !== normalized;
     if (isDifferent) {
-      this._activeSubtab$.next(upper);
+      this._activeSubtab$.next(normalized);
     }
 
     if (updateUrl) {
       this.router.navigate([], {
-        queryParams: { subtab: upper, code: null, targetId: null },
+        queryParams: { subtab: normalized, code: null, targetId: null },
         queryParamsHandling: 'merge'
       });
     }

@@ -74,7 +74,7 @@ export class FinancesPage implements OnInit, OnDestroy {
         return user.hasPermission(AppPermission.FINANCES.TRANSACTIONS) || user.hasPermission(AppPermission.FINANCES.PARENT);
       case 'SECTIONS':
         return user.hasPermission(AppPermission.FINANCES.SECTIONS) || user.hasPermission(AppPermission.FINANCES.PARENT);
-      case 'MEETINGS':
+      case 'SUB_BUDGETS':
         return user.hasPermission(AppPermission.FINANCES.MEETINGS) || user.hasPermission(AppPermission.FINANCES.PARENT);
       case 'ADVANCES':
         return user.hasPermission(AppPermission.FINANCES.ADVANCES) || user.hasPermission(AppPermission.FINANCES.PARENT);

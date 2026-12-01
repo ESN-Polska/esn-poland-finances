@@ -36,7 +36,7 @@ export const DEFAULT_FINANCES_PAGE_SECTIONS_ORDER = [
   'FISCAL',
   'TRANSACTIONS',
   'SECTIONS',
-  'MEETINGS',
+  'SUB_BUDGETS',
   'ADVANCES',
   'DELEGATIONS',
   'INTERNAL',
@@ -861,7 +861,9 @@ export class Configurations extends Resource {
     }
     this.configurationPageSectionsOrder = resolvedSections.length ? resolvedSections : [...DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER];
 
-    const configuredFinancesSections = this.cleanArray(x.financesPageSectionsOrder, String) as FinancesPageSection[];
+    const configuredFinancesSections = this.cleanArray(x.financesPageSectionsOrder, String).map(section =>
+      section === 'MEETINGS' ? 'SUB_BUDGETS' : section
+    ) as FinancesPageSection[];
     let resolvedFinances = [
       ...configuredFinancesSections.filter((section, index) =>
         DEFAULT_FINANCES_PAGE_SECTIONS_ORDER.includes(section) && configuredFinancesSections.indexOf(section) === index

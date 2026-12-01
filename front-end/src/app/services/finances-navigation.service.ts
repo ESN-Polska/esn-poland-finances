@@ -71,7 +71,7 @@ export class FinancesNavigationService {
   }
 
   public jumpToMeeting(meetingIdOrCode: string, year?: number): void {
-    this.jumpTo({ subtab: 'MEETINGS', code: meetingIdOrCode, targetId: meetingIdOrCode, year });
+    this.jumpTo({ subtab: 'SUB_BUDGETS', code: meetingIdOrCode, targetId: meetingIdOrCode, year });
   }
 
   public jumpToSection(sectionIdOrCode: string, year?: number): void {
