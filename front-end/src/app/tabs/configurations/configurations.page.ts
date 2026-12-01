@@ -2151,12 +2151,22 @@ export class ConfigurationsPage implements OnInit {
     }
   }
 
+  get hasKsefCredentials(): boolean {
+    return Boolean(
+      this.ksefStatusData?.credentials?.hasCertificate ||
+      this.ksefStatusData?.credentials?.hasPrivateKey
+    );
+  }
+
   async loadKsefStatus(): Promise<void> {
     if (!this.canModifyFinances()) return;
     this.ensureKsefConfig();
     this.ksefStatusLoading = true;
     try {
       this.ksefStatusData = await this.financesService.getKsefStatus();
+      if (this.hasKsefCredentials) {
+        this.showKsefCredentialsForm = false;
+      }
       if (this.ksefStatusData?.credentials?.subjectIdentifierType) {
         this.ksefSubjectIdentifierType = this.ksefStatusData.credentials.subjectIdentifierType;
       }
@@ -2243,6 +2253,15 @@ export class ConfigurationsPage implements OnInit {
 
   async saveKsefCredentials(): Promise<void> {
     if (!this.canModifyFinances()) return;
+    if (this.hasKsefCredentials) {
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_ONE_CRED_LIMIT'),
+        duration: 3500,
+        color: 'warning'
+      });
+      await toast.present();
+      return;
+    }
     if (!this.ksefCertPemInput.trim() || !this.ksefKeyPemInput.trim()) {
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_CREDS_REQUIRED'),
@@ -2300,14 +2319,23 @@ export class ConfigurationsPage implements OnInit {
           text: this.translate.instant('COMMON.DELETE'),
           role: 'destructive',
           handler: async () => {
-            await this.financesService.deleteKsefCredentials();
-            await this.loadKsefStatus();
-            const toast = await this.toastCtrl.create({
-              message: this.translate.instant('COMMON.OPERATION_COMPLETED'),
-              duration: 2500,
-              color: 'success'
-            });
-            await toast.present();
+            try {
+              await this.financesService.deleteKsefCredentials();
+              await this.loadKsefStatus();
+              const toast = await this.toastCtrl.create({
+                message: this.translate.instant('COMMON.OPERATION_COMPLETED'),
+                duration: 2500,
+                color: 'success'
+              });
+              await toast.present();
+            } catch (err: any) {
+              const toast = await this.toastCtrl.create({
+                message: err?.error?.message || err?.message || this.translate.instant('COMMON.OPERATION_FAILED'),
+                duration: 4000,
+                color: 'danger'
+              });
+              await toast.present();
+            }
           }
         }
       ]

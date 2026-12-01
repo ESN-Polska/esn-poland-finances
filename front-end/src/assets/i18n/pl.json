@@ -729,6 +729,7 @@
     "FINANCES_KSEF_CERT_STATUS": "Certyfikat i klucz prywatny",
     "FINANCES_KSEF_CERT_VALID_TO": "Ważny do",
     "FINANCES_KSEF_CERT_MISSING": "Certyfikat i klucz prywatny nie zostały jeszcze skonfigurowane.",
+    "FINANCES_KSEF_ONE_CRED_LIMIT": "Można zapisać tylko 1 zestaw poświadczeń KSeF. Usuń obecne poświadczenia przed dodaniem nowych.",
     "FINANCES_KSEF_LAST_SYNC": "Ostatnia synchronizacja",
     "FINANCES_KSEF_CERT_CONFIGURED": "Skonfigurowano",
     "FINANCES_KSEF_CERT_NOT_SET": "Brak",

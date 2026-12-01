@@ -98,12 +98,28 @@ async function deleteSsmParameterIfExists(name: string): Promise<void> {
   }
 }
 
+export class KsefCredentialsAlreadyExistError extends Error {
+  constructor(message = 'KSeF credentials are already configured. Remove existing credentials before adding a new one.') {
+    super(message);
+    this.name = 'KsefCredentialsAlreadyExistError';
+  }
+}
+
 export async function saveKsefCredentials(params: {
   certificatePem: string;
   privateKeyPem: string;
   passphrase?: string;
   subjectIdentifierType?: KsefSubjectIdentifierType;
 }): Promise<KsefCredentialsMetadata> {
+  const [existingCert, existingKey] = await Promise.all([
+    getSsmParameterOptional(SSM_PATHS.certificate, false),
+    getSsmParameterOptional(SSM_PATHS.privateKey, false)
+  ]);
+
+  if (existingCert || existingKey) {
+    throw new KsefCredentialsAlreadyExistError();
+  }
+
   const { certificatePem, info } = parseAndValidateKsefCredentials(
     params.certificatePem,
     params.privateKeyPem,

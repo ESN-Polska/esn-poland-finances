@@ -729,6 +729,7 @@
     "FINANCES_KSEF_CERT_STATUS": "Certificate & Private Key",
     "FINANCES_KSEF_CERT_VALID_TO": "Valid until",
     "FINANCES_KSEF_CERT_MISSING": "No certificate and private key configured yet.",
+    "FINANCES_KSEF_ONE_CRED_LIMIT": "Only 1 set of KSeF credentials can be stored. Remove existing credentials before adding a new one.",
     "FINANCES_KSEF_LAST_SYNC": "Last sync",
     "FINANCES_KSEF_CERT_CONFIGURED": "Configured",
     "FINANCES_KSEF_CERT_NOT_SET": "Not set",

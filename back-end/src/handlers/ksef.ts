@@ -6,6 +6,7 @@ import {
   deleteKsefCredentials,
   getKsefCredentialsMetadata,
   getKsefSyncState,
+  KsefCredentialsAlreadyExistError,
   runKsefSync,
   saveKsefCredentials,
   testKsefAuthentication
@@ -101,7 +102,7 @@ class KsefRC extends ResourceController {
         });
         return { success: true, credentials };
       } catch (err: any) {
-        this.returnStatusCode = 400;
+        this.returnStatusCode = err instanceof KsefCredentialsAlreadyExistError ? 409 : 400;
         throw new HandledError(err?.message || 'Invalid KSeF certificate or private key');
       }
     }
