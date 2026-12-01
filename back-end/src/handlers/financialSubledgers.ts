@@ -1,11 +1,17 @@
 import { DynamoDB, HandledError, ResourceController } from 'idea-aws';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { isValidPolishNip, normalizeNipList } from '../models/nip.util';
-import { SectionProfileRecord, SectionSubAccount } from '../models/subledgers.model';
+import { DelegationRecord, SectionProfileRecord, SectionSubAccount } from '../models/subledgers.model';
 import { User } from '../models/user.model';
+import { syncDelegationToTransaction } from '../services/financesSync';
+
+const PROJECT = process.env.PROJECT || 'esn-poland-finances';
+const STAGE = process.env.STAGE || 'dev';
 
 const DDB_TABLES = {
-  subledgers: process.env.DDB_TABLE_financial_subledgers || 'esn-poland-finances-dev-financial_subledgers',
+  subledgers: process.env.DDB_TABLE_financial_subledgers || `${PROJECT}-${STAGE}-financial_subledgers`,
+  documents: process.env.DDB_TABLE_accounting_documents || `${PROJECT}-${STAGE}-accounting_documents`,
+  transactions: process.env.DDB_TABLE_cashflow_transactions || `${PROJECT}-${STAGE}-cashflow_transactions`,
   configurations: process.env.DDB_TABLE_configurations
 };
 
@@ -252,6 +258,32 @@ class FinancialSubledgersRC extends ResourceController {
       }
     }
 
+    const existing = record.id
+      ? await ddb.get({ TableName: DDB_TABLES.subledgers, Key: { id: record.id } }).catch(() => null)
+      : null;
+
+    if (record.subledgerType === 'delegations') {
+      const del = new DelegationRecord(record);
+      const updatedAt = new Date().toISOString();
+      const plainDel = {
+        ...record,
+        ...JSON.parse(JSON.stringify(del)),
+        subledgerType: 'delegations',
+        updatedAt
+      };
+      await ddb.put({
+        TableName: DDB_TABLES.subledgers,
+        Item: plainDel
+      });
+      await syncDelegationToTransaction(
+        ddb,
+        DDB_TABLES,
+        existing && existing.subledgerType === 'delegations' ? new DelegationRecord(existing) : null,
+        del
+      );
+      return plainDel;
+    }
+
     record.updatedAt = new Date().toISOString();
 
     await ddb.put({
@@ -268,10 +300,20 @@ class FinancialSubledgersRC extends ResourceController {
       throw new HandledError('Record ID required');
     }
 
+    const existing = await ddb.get({
+      TableName: DDB_TABLES.subledgers,
+      Key: { id }
+    }).catch(() => null);
+
     await ddb.delete({
       TableName: DDB_TABLES.subledgers,
       Key: { id }
     });
+
+    if (existing && existing.subledgerType === 'delegations') {
+      await syncDelegationToTransaction(ddb, DDB_TABLES, new DelegationRecord(existing), null);
+    }
+
     return { success: true, deletedId: id };
   }
 }

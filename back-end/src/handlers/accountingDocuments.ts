@@ -2,13 +2,15 @@ import { DynamoDB, HandledError, ResourceController, S3 } from 'idea-aws';
 import { DocumentRecord } from '../models/accounting-document.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
+import { syncDocumentToTransactions } from '../services/financesSync';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
 const S3_BUCKET_MEDIA = process.env.S3_BUCKET_MEDIA || `${PROJECT}-media`;
 
 const DDB_TABLES = {
-  documents: process.env.DDB_TABLE_accounting_documents || 'esn-poland-finances-dev-accounting_documents',
+  documents: process.env.DDB_TABLE_accounting_documents || `${PROJECT}-${STAGE}-accounting_documents`,
+  transactions: process.env.DDB_TABLE_cashflow_transactions || `${PROJECT}-${STAGE}-cashflow_transactions`,
   subledgers: process.env.DDB_TABLE_financial_subledgers || `${PROJECT}-${STAGE}-financial_subledgers`,
   configurations: process.env.DDB_TABLE_configurations
 };
@@ -201,10 +203,23 @@ class AccountingDocumentsRC extends ResourceController {
       throw new HandledError(`Validation errors: ${errors.join('; ')}`);
     }
 
+    const existing = await ddb.get({
+      TableName: DDB_TABLES.documents,
+      Key: { id: doc.id }
+    }).catch(() => null);
+
     await ddb.put({
       TableName: DDB_TABLES.documents,
       Item: doc
     });
+
+    await syncDocumentToTransactions(
+      ddb,
+      DDB_TABLES,
+      existing ? new DocumentRecord(existing) : null,
+      doc
+    );
+
     return doc;
   }
 
@@ -224,6 +239,10 @@ class AccountingDocumentsRC extends ResourceController {
       TableName: DDB_TABLES.documents,
       Key: { id }
     });
+
+    if (existing) {
+      await syncDocumentToTransactions(ddb, DDB_TABLES, new DocumentRecord(existing), null);
+    }
 
     if (existing && (existing.ksefNumber || existing.source === 'KSEF')) {
       const syncState = await ddb.get({

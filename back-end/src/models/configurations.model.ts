@@ -220,7 +220,7 @@ export const AppPermission = {
     FISCAL: 'finances.fiscal',
     TRANSACTIONS: 'finances.transactions',
     SECTIONS: 'finances.sections',
-    MEETINGS: 'finances.meetings',
+    SUB_BUDGETS: 'finances.sub_budgets',
     ADVANCES: 'finances.advances',
     DELEGATIONS: 'finances.delegations',
     INTERNAL: 'finances.internal',
@@ -735,7 +735,13 @@ export class Configurations extends Resource {
       id: this.clean(role.id, String),
       name: this.clean(role.name, String),
       userIds: dedupeList(role.userIds),
-      permissions: this.cleanArray(role.permissions, String) as AppPermission[],
+      permissions: Array.from(
+        new Set(
+          this.cleanArray(role.permissions, String).map(permission =>
+            permission === 'finances.meetings' ? AppPermission.FINANCES.SUB_BUDGETS : permission
+          )
+        )
+      ) as AppPermission[],
       extendedRolePatterns: this.cleanArray(role.extendedRolePatterns, String)
     }));
     this.automaticRoleAssignments = this.cleanArray(x.automaticRoleAssignments, Object).map((assignment: any) => ({

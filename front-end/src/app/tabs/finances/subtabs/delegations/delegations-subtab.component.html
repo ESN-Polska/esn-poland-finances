@@ -17,11 +17,16 @@
               <th style="text-align: right">{{ 'FINANCES.DELEGATIONS.COL_TRAVEL' | translate }}</th>
               <th style="text-align: right">{{ 'FINANCES.DELEGATIONS.COL_DIEMS' | translate }}</th>
               <th>{{ 'FINANCES.DELEGATIONS.COL_SPLIT_STATUS' | translate }}</th>
+              <th>{{ 'FINANCES.DELEGATIONS.COL_LINKED_TX' | translate }}</th>
               <th *ngIf="canEdit && !isArchived">{{ 'FINANCES.DELEGATIONS.COL_ACTIONS' | translate }}</th>
             </tr>
           </thead>
           <tbody>
-            <tr *ngFor="let del of filteredDelegations">
+            <tr
+              *ngFor="let del of filteredDelegations"
+              [id]="'del-' + del.id"
+              [class.highlightedRow]="highlightedDelegationId === del.id"
+            >
               <td style="font-weight: 700">{{ del.startDate | appDate }}</td>
               <td style="font-weight: 600">{{ del.attendeeName }}</td>
               <td>
@@ -42,10 +47,33 @@
                   {{ del.isSplitAssigned ? ('FINANCES.DELEGATIONS.SPLIT_ASSIGNED' | translate) : ('FINANCES.DELEGATIONS.SPLIT_UNASSIGNED' | translate) }}
                 </span>
               </td>
+              <td>
+                <button
+                  *ngIf="del.payoutTxId; else noLinkedTxTpl"
+                  type="button"
+                  class="linkedTxBtn"
+                  (click)="jumpToTransaction(del.payoutTxId, $event)"
+                  [title]="getLinkedTransaction(del.payoutTxId)?.transferTitle || del.payoutTxId"
+                >
+                  <ion-icon name="swap-horizontal-outline"></ion-icon>
+                  <span *ngIf="getLinkedTransaction(del.payoutTxId) as ltx; else rawTxIdTpl">
+                    {{ ltx.bookingDate | appDate }} ({{ ltx.amount | number:'1.2-2' }} {{ ltx.currency }})
+                  </span>
+                  <ng-template #rawTxIdTpl>{{ del.payoutTxId | slice:0:12 }}...</ng-template>
+                </button>
+                <ng-template #noLinkedTxTpl>
+                  <span class="noTxText">{{ 'FINANCES.DELEGATIONS.NO_LINKED_TX' | translate }}</span>
+                </ng-template>
+              </td>
               <td *ngIf="canEdit && !isArchived">
-                <ion-button fill="clear" size="small" color="primary" (click)="editSplit(del)">
-                  <ion-icon slot="icon-only" name="create-outline"></ion-icon>
-                </ion-button>
+                <div class="delActionsRow">
+                  <ion-button fill="clear" size="small" color="primary" (click)="editSplit(del)" [title]="'COMMON.EDIT' | translate">
+                    <ion-icon slot="icon-only" name="create-outline"></ion-icon>
+                  </ion-button>
+                  <ion-button fill="clear" size="small" color="secondary" (click)="linkTransaction(del)" [title]="'FINANCES.DELEGATIONS.LINK_TX_BTN' | translate">
+                    <ion-icon slot="icon-only" name="link-outline"></ion-icon>
+                  </ion-button>
+                </div>
               </td>
             </tr>
           </tbody>

@@ -79,6 +79,29 @@
           </div>
         </div>
 
+        <!-- Delegation Picker -->
+        <div class="pickerBox">
+          <label class="pickerLabel">{{ 'FINANCES.TRANSACTIONS.ADD_DELEGATION_LABEL' | translate }}</label>
+          <div class="pickerActionRow">
+            <select class="stdSelect" [(ngModel)]="selectedDelegationIdToAdd">
+              <option value="">{{ 'FINANCES.TRANSACTIONS.SELECT_DELEGATION_PH' | translate }}</option>
+              <option *ngFor="let del of availableDelegations" [value]="del.id">
+                {{ del.sequenceNumber ? (del.sequenceNumber + ' • ') : '' }}{{ del.recipientName }} ({{ (del.totalSettledAmount || del.requestedTotalAmount || 0) | number:'1.2-2' }} PLN)
+              </option>
+            </select>
+            <ion-button
+              fill="solid"
+              size="small"
+              color="primary"
+              [disabled]="!selectedDelegationIdToAdd"
+              (click)="addDelegationSettlement()"
+            >
+              <ion-icon slot="start" name="add"></ion-icon>
+              {{ 'COMMON.ADD' | translate }}
+            </ion-button>
+          </div>
+        </div>
+
         <!-- Fiscal Report Picker -->
         <div class="pickerBox">
           <label class="pickerLabel">{{ 'FINANCES.TRANSACTIONS.ADD_FISCAL_LABEL' | translate }}</label>
@@ -108,7 +131,13 @@
         <div class="settlementItem" *ngFor="let s of settlements; let i = index">
           <div class="sInfo">
             <span class="sTypeBadge" [class]="s.targetType.toLowerCase()">
-              {{ s.targetType === 'DOCUMENT' ? ('FINANCES.TRANSACTIONS.TYPE_DOCUMENT' | translate) : ('FINANCES.TRANSACTIONS.TYPE_FISCAL' | translate) }}
+              {{
+                s.targetType === 'DOCUMENT'
+                  ? ('FINANCES.TRANSACTIONS.TYPE_DOCUMENT' | translate)
+                  : s.targetType === 'DELEGATION'
+                  ? ('FINANCES.TRANSACTIONS.TYPE_DELEGATION' | translate)
+                  : ('FINANCES.TRANSACTIONS.TYPE_FISCAL' | translate)
+              }}
             </span>
             <div class="sLabels">
               <strong class="sTargetLabel">{{ s.targetLabel }}</strong>

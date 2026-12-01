@@ -2,9 +2,16 @@ import { DynamoDB, HandledError, ResourceController } from 'idea-aws';
 import { AnnualBudget } from '../models/annual-budget.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
+import { applyLiveBudgetExecution } from '../services/budgetExecution';
+
+const PROJECT = process.env.PROJECT || 'esn-poland-finances';
+const STAGE = process.env.STAGE || 'dev';
 
 const DDB_TABLES = {
-  budgets: process.env.DDB_TABLE_annual_budgets || 'esn-poland-finances-dev-annual_budgets',
+  budgets: process.env.DDB_TABLE_annual_budgets || `${PROJECT}-${STAGE}-annual_budgets`,
+  documents: process.env.DDB_TABLE_accounting_documents || `${PROJECT}-${STAGE}-accounting_documents`,
+  transactions: process.env.DDB_TABLE_cashflow_transactions || `${PROJECT}-${STAGE}-cashflow_transactions`,
+  subledgers: process.env.DDB_TABLE_financial_subledgers || `${PROJECT}-${STAGE}-financial_subledgers`,
   configurations: process.env.DDB_TABLE_configurations
 };
 
@@ -96,7 +103,7 @@ class BudgetsRC extends ResourceController {
 
     if (item) {
       const budget = new AnnualBudget(item);
-      budget.recalculateTotals();
+      await applyLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
       return budget;
     }
 
@@ -254,6 +261,7 @@ class BudgetsRC extends ResourceController {
       }
 
       const budget = new AnnualBudget(budgetData);
+      await applyLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
       const payload = this.body;
       const newAmendment = payload.amendment || payload;
       const updatedCategories = payload.draftCategories || payload.updatedCategories;
@@ -288,6 +296,7 @@ class BudgetsRC extends ResourceController {
       }
 
       const budget = new AnnualBudget(item);
+      await applyLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations, options?.asOfDate);
       const csvContent = this.generateBudgetCsv(budget, options);
       const filename = `budzet_${year}_${(options.type || 'wykonanie').toLowerCase()}.csv`;
 

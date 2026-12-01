@@ -74,7 +74,7 @@
               <th class="colParty">{{ 'FINANCES.TRANSACTIONS.COL_PARTY' | translate }}</th>
               <th class="colTitle">{{ 'FINANCES.TRANSACTIONS.COL_TITLE' | translate }}</th>
               <th class="colAmount">{{ 'FINANCES.TRANSACTIONS.COL_AMOUNT' | translate }}</th>
-              <th class="colCode">{{ 'FINANCES.TRANSACTIONS.COL_BUDGET_LINE' | translate }}</th>
+              <th class="colCode">{{ 'FINANCES.TRANSACTIONS.COL_LINKED' | translate }}</th>
               <th class="colStatus">{{ 'FINANCES.TRANSACTIONS.COL_STATUS' | translate }}</th>
               <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'FINANCES.TRANSACTIONS.COL_ACTIONS' | translate }}</th>
             </tr>
@@ -112,18 +112,53 @@
                 {{ tx.amount | financeNumber:{ currency: tx.currency, forceSign: true } }}
               </td>
 
-              <!-- Budget line / Split / Settlements info -->
+              <!-- Linked documents / delegations / fiscal reports OR direct budget codes -->
               <td class="colCode">
-                <!-- Case 1: Direct multi-code split -->
-                <div *ngIf="tx.directCodeSplits?.length && tx.directCodeSplits.length > 1" class="splitBadgeGroup">
-                  <span class="splitBadge" [title]="getSplitTooltip(tx)">
-                    <ion-icon name="git-branch-outline"></ion-icon>
-                    {{ 'FINANCES.TRANSACTIONS.SPLIT_BADGE' | translate:{ count: tx.directCodeSplits.length } }}
-                  </span>
+                <!-- Case 1: Linked documents / delegations / fiscal reports -->
+                <div *ngIf="tx.settlements?.length" class="settlementsBadgeGroup">
+                  <button
+                    *ngFor="let s of tx.settlements"
+                    type="button"
+                    class="linkedPillBtn"
+                    [class.docPill]="s.targetType === 'DOCUMENT'"
+                    [class.delPill]="s.targetType === 'DELEGATION'"
+                    [class.fiscalPill]="s.targetType === 'FISCAL_DAILY_REPORT'"
+                    (click)="jumpToSettlement(s, $event)"
+                    [title]="(s.notes ? (s.notes + ' • ') : '') + ((s.allocatedAmount || 0) | number:'1.2-2') + ' ' + tx.currency"
+                  >
+                    <ion-icon
+                      [name]="
+                        s.targetType === 'DOCUMENT'
+                          ? 'document-text-outline'
+                          : s.targetType === 'DELEGATION'
+                          ? 'airplane-outline'
+                          : 'receipt-outline'
+                      "
+                    ></ion-icon>
+                    <span class="pillText">{{ s.targetLabel }}</span>
+                    <span class="pillAmt" *ngIf="tx.settlements.length > 1 || (s.allocatedAmount && (s.allocatedAmount - (tx.amount < 0 ? -tx.amount : tx.amount) > 0.01 || (tx.amount < 0 ? -tx.amount : tx.amount) - s.allocatedAmount > 0.01))">
+                      {{ s.allocatedAmount | number:'1.2-2' }}
+                    </span>
+                  </button>
                 </div>
 
-                <!-- Case 2: Single direct code or directBudgetCode -->
-                <div *ngIf="tx.directBudgetCode || (tx.directCodeSplits?.length === 1)" class="codeWrapper">
+                <!-- Case 2: Direct multi-code split (only when no linked settlements) -->
+                <div *ngIf="!tx.settlements?.length && tx.directCodeSplits?.length && tx.directCodeSplits.length > 1" class="splitBadgeGroup">
+                  <button
+                    *ngFor="let sp of tx.directCodeSplits"
+                    type="button"
+                    class="codeBadgeBtn"
+                    (click)="jumpToBudgetLine(sp.code); $event.stopPropagation()"
+                    [title]="getSplitTooltip(tx)"
+                  >
+                    <ion-icon name="git-branch-outline"></ion-icon>
+                    <span>{{ sp.code }}</span>
+                    <span class="splitAmt">{{ sp.amount | number:'1.2-2' }}</span>
+                  </button>
+                </div>
+
+                <!-- Case 3: Single direct code (only when no linked settlements) -->
+                <div *ngIf="!tx.settlements?.length && (tx.directBudgetCode || tx.directCodeSplits?.length === 1)" class="codeWrapper">
                   <button
                     type="button"
                     class="codeBadgeBtn"
@@ -135,20 +170,8 @@
                   </button>
                 </div>
 
-                <!-- Case 3: Linked settlements (documents / fiscal reports) -->
-                <div *ngIf="tx.settlements?.length && !tx.directBudgetCode && !tx.directCodeSplits?.length" class="settlementsBadgeGroup">
-                  <span class="settledDocBadge" *ngIf="hasDocumentSettlement(tx)">
-                    <ion-icon name="document-text-outline"></ion-icon>
-                    {{ 'FINANCES.TRANSACTIONS.DOCS_BADGE' | translate:{ count: getDocumentSettlementsCount(tx) } }}
-                  </span>
-                  <span class="settledFiscalBadge" *ngIf="hasFiscalSettlement(tx)">
-                    <ion-icon name="receipt-outline"></ion-icon>
-                    {{ 'FINANCES.TRANSACTIONS.FISCAL_BADGE' | translate }}
-                  </span>
-                </div>
-
                 <!-- Case 4: Unassigned -->
-                <span class="unassignedBadge" *ngIf="!tx.directBudgetLineCode && !tx.directCodeSplits?.length && !tx.settlements?.length">
+                <span class="unassignedBadge" *ngIf="!tx.settlements?.length && !tx.directBudgetCode && !tx.directCodeSplits?.length">
                   {{ 'FINANCES.TRANSACTIONS.UNASSIGNED' | translate }}
                 </span>
               </td>

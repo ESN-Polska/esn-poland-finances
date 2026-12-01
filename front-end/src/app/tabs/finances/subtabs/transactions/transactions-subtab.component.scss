@@ -373,17 +373,13 @@
 }
 
 .splitBadgeGroup {
-  .splitBadge {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    background: rgba(99, 102, 241, 0.12);
-    color: #4f46e5;
-    padding: 2px 8px;
-    border-radius: 6px;
-    font-size: 0.74rem;
-    font-weight: 700;
-    cursor: help;
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+
+  .codeBadgeBtn .splitAmt {
+    opacity: 0.75;
+    font-weight: 500;
   }
 }
 
@@ -392,28 +388,60 @@
   gap: 4px;
   flex-wrap: wrap;
 
-  .settledDocBadge {
+  .linkedPillBtn {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    background: rgba(0, 174, 239, 0.12);
-    color: #00aeef;
-    padding: 2px 7px;
+    gap: 5px;
+    border: none;
+    padding: 3px 8px;
     border-radius: 6px;
-    font-size: 0.72rem;
+    font-size: 0.74rem;
     font-weight: 700;
-  }
+    cursor: pointer;
+    transition: all 0.14s ease;
+    max-width: 240px;
 
-  .settledFiscalBadge {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    background: rgba(142, 68, 173, 0.12);
-    color: #8e44ad;
-    padding: 2px 7px;
-    border-radius: 6px;
-    font-size: 0.72rem;
-    font-weight: 700;
+    .pillText {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .pillAmt {
+      font-weight: 500;
+      opacity: 0.82;
+      font-variant-numeric: tabular-nums;
+    }
+
+    &.docPill {
+      background: rgba(0, 174, 239, 0.12);
+      color: #0284c7;
+
+      &:hover {
+        background: #00aeef;
+        color: #ffffff;
+      }
+    }
+
+    &.delPill {
+      background: rgba(245, 158, 11, 0.14);
+      color: #b45309;
+
+      &:hover {
+        background: #d97706;
+        color: #ffffff;
+      }
+    }
+
+    &.fiscalPill {
+      background: rgba(142, 68, 173, 0.12);
+      color: #8e44ad;
+
+      &:hover {
+        background: #8e44ad;
+        color: #ffffff;
+      }
+    }
   }
 }
 
@@ -475,5 +503,24 @@
   p {
     margin: 0;
     font-size: 0.95rem;
+  }
+}
+
+body.dark {
+  .settlementsBadgeGroup .linkedPillBtn {
+    &.docPill {
+      background: rgba(0, 174, 239, 0.16);
+      color: #38bdf8;
+    }
+
+    &.delPill {
+      background: rgba(245, 158, 11, 0.18);
+      color: #fbbf24;
+    }
+
+    &.fiscalPill {
+      background: rgba(168, 85, 247, 0.18);
+      color: #c084fc;
+    }
   }
 }

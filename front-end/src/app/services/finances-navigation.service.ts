@@ -77,4 +77,12 @@ export class FinancesNavigationService {
   public jumpToSection(sectionIdOrCode: string, year?: number): void {
     this.jumpTo({ subtab: 'SECTIONS', code: sectionIdOrCode, targetId: sectionIdOrCode, year });
   }
+
+  public jumpToDelegation(delegationId: string, year?: number): void {
+    this.jumpTo({ subtab: 'DELEGATIONS', targetId: delegationId, year });
+  }
+
+  public jumpToFiscal(reportId?: string, year?: number): void {
+    this.jumpTo({ subtab: 'FISCAL', targetId: reportId, year });
+  }
 }

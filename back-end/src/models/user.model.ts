@@ -239,7 +239,7 @@ export class User extends Resource {
         AppPermission.FINANCES.FISCAL,
         AppPermission.FINANCES.TRANSACTIONS,
         AppPermission.FINANCES.SECTIONS,
-        AppPermission.FINANCES.MEETINGS,
+        AppPermission.FINANCES.SUB_BUDGETS,
         AppPermission.FINANCES.ADVANCES,
         AppPermission.FINANCES.DELEGATIONS,
         AppPermission.FINANCES.INTERNAL,

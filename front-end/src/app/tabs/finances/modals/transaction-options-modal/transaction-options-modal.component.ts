@@ -9,6 +9,7 @@ import {
 } from '@models/cashflow-transaction.model';
 import { DocumentRecord } from '@models/accounting-document.model';
 import { FiscalMonthlyReport } from '@models/fiscal-report.model';
+import { DelegationRecord } from '@models/subledgers.model';
 import { FinancesService } from '../../../../services/finances.service';
 
 @Component({
@@ -30,11 +31,13 @@ export class TransactionOptionsModalComponent implements OnInit {
   public activeTab: 'SETTLEMENT' | 'DIRECT_SPLIT' = 'SETTLEMENT';
   public loading: boolean = false;
 
-  // Tab 1: Settlements (Documents & Fiscal Reports)
+  // Tab 1: Settlements (Documents, Delegations & Fiscal Reports)
   public settlements: TransactionSettlement[] = [];
   public availableDocuments: DocumentRecord[] = [];
+  public availableDelegations: DelegationRecord[] = [];
   public availableFiscalReports: FiscalMonthlyReport[] = [];
   public selectedDocIdToAdd: string = '';
+  public selectedDelegationIdToAdd: string = '';
   public selectedFiscalIdToAdd: string = '';
 
   // Tab 2: Direct Code Splits
@@ -78,11 +81,13 @@ export class TransactionOptionsModalComponent implements OnInit {
   private async loadPrerequisites(): Promise<void> {
     this.loading = true;
     try {
-      const [docs, fiscal] = await Promise.all([
+      const [docs, delegations, fiscal] = await Promise.all([
         this.financesService.getDocuments(this.year).catch(() => []),
+        this.financesService.getDelegations(this.year).catch(() => []),
         this.financesService.getFiscalReports(this.year).catch(() => [])
       ]);
       this.availableDocuments = docs;
+      this.availableDelegations = delegations;
       this.availableFiscalReports = fiscal;
     } finally {
       this.loading = false;
@@ -144,6 +149,29 @@ export class TransactionOptionsModalComponent implements OnInit {
     });
 
     this.selectedFiscalIdToAdd = '';
+  }
+
+  public addDelegationSettlement(): void {
+    if (!this.selectedDelegationIdToAdd) return;
+    const del = this.availableDelegations.find((d) => d.id === this.selectedDelegationIdToAdd);
+    if (!del) return;
+
+    if (this.settlements.some((s) => s.targetType === 'DELEGATION' && s.targetId === del.id)) return;
+
+    const remaining = Math.max(0, this.settlementDelta);
+    const delTotal = Number(del.totalSettledAmount || del.requestedTotalAmount) || 0;
+    const alloc = Math.min(delTotal || remaining, remaining || delTotal);
+
+    this.settlements.push({
+      settlementId: `set_del_${del.id}`,
+      targetType: 'DELEGATION',
+      targetId: del.id,
+      targetLabel: del.sequenceNumber ? `Delegacja ${del.sequenceNumber}` : (del.recipientName || 'Delegacja'),
+      allocatedAmount: alloc,
+      notes: [del.recipientName, del.destination].filter(Boolean).join(' • ')
+    });
+
+    this.selectedDelegationIdToAdd = '';
   }
 
   public removeSettlement(index: number): void {

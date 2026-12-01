@@ -6,7 +6,7 @@ import { FinancesStateService } from '../../../../services/finances-state.servic
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
-import { BankTransactionRecord } from '@models/cashflow-transaction.model';
+import { BankTransactionRecord, TransactionSettlement } from '@models/cashflow-transaction.model';
 import { AppPermission } from '@models/configurations.model';
 import { CsvImportModalComponent } from '../../modals/csv-import-modal/csv-import-modal.component';
 import { TransactionOptionsModalComponent } from '../../modals/transaction-options-modal/transaction-options-modal.component';
@@ -119,7 +119,9 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
         (t.transferTitle && t.transferTitle.toLowerCase().includes(q)) ||
         (t.title && t.title.toLowerCase().includes(q)) ||
         (t.directBudgetLineCode && t.directBudgetLineCode.toLowerCase().includes(q)) ||
-        (t.notes && t.notes.toLowerCase().includes(q))
+        (t.notes && t.notes.toLowerCase().includes(q)) ||
+        Boolean(t.settlements?.some((s) => s.targetLabel?.toLowerCase().includes(q) || s.notes?.toLowerCase().includes(q))) ||
+        Boolean(t.directCodeSplits?.some((sp) => sp.code?.toLowerCase().includes(q) || sp.description?.toLowerCase().includes(q)))
     );
   }
 
@@ -144,6 +146,18 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
 
   jumpToBudgetLine(code: string): void {
     this.navService.jumpToBudgetLine(code, this.stateService.activeYear);
+  }
+
+  jumpToSettlement(s: TransactionSettlement, event?: Event): void {
+    if (event) event.stopPropagation();
+    const year = this.stateService.activeYear;
+    if (s.targetType === 'DOCUMENT' && s.targetId) {
+      this.navService.jumpToDocument(s.targetId, year);
+    } else if (s.targetType === 'DELEGATION' && s.targetId) {
+      this.navService.jumpToDelegation(s.targetId, year);
+    } else if (s.targetType === 'FISCAL_DAILY_REPORT') {
+      this.navService.jumpToFiscal(s.targetId, year);
+    }
   }
 
   hasDocumentSettlement(tx: BankTransactionRecord): boolean {

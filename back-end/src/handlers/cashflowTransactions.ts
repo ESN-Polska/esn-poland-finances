@@ -2,9 +2,15 @@ import { DynamoDB, HandledError, ResourceController } from 'idea-aws';
 import { BankTransactionRecord } from '../models/cashflow-transaction.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
+import { syncTransactionToTargets } from '../services/financesSync';
+
+const PROJECT = process.env.PROJECT || 'esn-poland-finances';
+const STAGE = process.env.STAGE || 'dev';
 
 const DDB_TABLES = {
-  transactions: process.env.DDB_TABLE_cashflow_transactions || 'esn-poland-finances-dev-cashflow_transactions',
+  transactions: process.env.DDB_TABLE_cashflow_transactions || `${PROJECT}-${STAGE}-cashflow_transactions`,
+  documents: process.env.DDB_TABLE_accounting_documents || `${PROJECT}-${STAGE}-accounting_documents`,
+  subledgers: process.env.DDB_TABLE_financial_subledgers || `${PROJECT}-${STAGE}-financial_subledgers`,
   configurations: process.env.DDB_TABLE_configurations
 };
 
@@ -129,10 +135,23 @@ class CashflowTransactionsRC extends ResourceController {
     }
     tx.updatedAt = new Date().toISOString();
 
+    const existing = await ddb.get({
+      TableName: DDB_TABLES.transactions,
+      Key: { id: tx.id }
+    }).catch(() => null);
+
     await ddb.put({
       TableName: DDB_TABLES.transactions,
       Item: tx
     });
+
+    await syncTransactionToTargets(
+      ddb,
+      DDB_TABLES,
+      existing ? new BankTransactionRecord(existing) : null,
+      tx
+    );
+
     return tx;
   }
 

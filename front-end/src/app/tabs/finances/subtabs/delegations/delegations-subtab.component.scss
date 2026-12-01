@@ -55,6 +55,11 @@
       background: var(--ion-color-step-50, #f8fafc);
     }
 
+    &.highlightedRow {
+      background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.15) !important;
+      outline: 2px solid var(--ion-color-primary, #00aeef);
+    }
+
     td {
       padding: 12px;
       vertical-align: middle;
@@ -101,4 +106,41 @@
   padding: 40px;
   text-align: center;
   color: var(--ion-color-step-500, #64748b);
+}
+
+.linkedTxBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(0, 174, 239, 0.12);
+  color: #0284c7;
+  border: none;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+
+  &:hover {
+    background: #00aeef;
+    color: #ffffff;
+  }
+}
+
+.noTxText {
+  font-size: 0.75rem;
+  color: var(--ion-color-step-400, #94a3b8);
+}
+
+.delActionsRow {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+body.dark {
+  .linkedTxBtn {
+    background: rgba(0, 174, 239, 0.16);
+    color: #38bdf8;
+  }
 }

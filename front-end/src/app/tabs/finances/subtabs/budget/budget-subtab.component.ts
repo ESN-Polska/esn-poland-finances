@@ -1961,7 +1961,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     }[] = [];
 
     for (const tx of this.cachedTxs) {
-      if (tx.directBudgetLineCode || tx.directBudgetCode) continue;
+      if (tx.directBudgetLineCode || tx.directBudgetCode || (tx.directCodeSplits && tx.directCodeSplits.length > 0)) continue;
       const allocated = (tx.settlements || []).reduce((acc, s) => acc + (Number(s.allocatedAmount) || 0), 0);
       const absAmount = Math.abs(tx.amount || 0);
       const remaining = Math.round((absAmount - allocated) * 100) / 100;
