@@ -4,10 +4,12 @@ import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
+const STAGE = process.env.STAGE || 'dev';
 const S3_BUCKET_MEDIA = process.env.S3_BUCKET_MEDIA || `${PROJECT}-media`;
 
 const DDB_TABLES = {
   documents: process.env.DDB_TABLE_accounting_documents || 'esn-poland-finances-dev-accounting_documents',
+  subledgers: process.env.DDB_TABLE_financial_subledgers || `${PROJECT}-${STAGE}-financial_subledgers`,
   configurations: process.env.DDB_TABLE_configurations
 };
 
@@ -202,10 +204,34 @@ class AccountingDocumentsRC extends ResourceController {
       throw new HandledError('Document ID required');
     }
 
+    const existing = await ddb.get({
+      TableName: DDB_TABLES.documents,
+      Key: { id }
+    }).catch(() => null);
+
     await ddb.delete({
       TableName: DDB_TABLES.documents,
       Key: { id }
     });
+
+    if (existing && (existing.ksefNumber || existing.source === 'KSEF')) {
+      const syncState = await ddb.get({
+        TableName: DDB_TABLES.subledgers,
+        Key: { id: 'ksef_sync_state' }
+      }).catch(() => null);
+
+      if (syncState) {
+        delete syncState.lastWatermarkSubject1;
+        delete syncState.lastWatermarkSubject2;
+        delete syncState.lastWatermarkSubject3;
+        syncState.updatedAt = new Date().toISOString();
+        await ddb.put({
+          TableName: DDB_TABLES.subledgers,
+          Item: syncState
+        }).catch(() => {});
+      }
+    }
+
     return { success: true, deletedId: id };
   }
 }

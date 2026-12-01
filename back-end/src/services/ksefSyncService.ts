@@ -394,9 +394,19 @@ export async function runKsefSync(options: KsefSyncOptions): Promise<KsefSyncRun
 
   const setSubjectWatermark = (subjectType: KsefSubjectType, value: string) => {
     if (options.fromDate || options.toDate || !value) return;
-    if (subjectType === 'Subject1') syncState.lastWatermarkSubject1 = value;
-    else if (subjectType === 'Subject2') syncState.lastWatermarkSubject2 = value;
-    else syncState.lastWatermarkSubject3 = value;
+    if (subjectType === 'Subject1') {
+      if (!syncState.lastWatermarkSubject1 || value > syncState.lastWatermarkSubject1) {
+        syncState.lastWatermarkSubject1 = value;
+      }
+    } else if (subjectType === 'Subject2') {
+      if (!syncState.lastWatermarkSubject2 || value > syncState.lastWatermarkSubject2) {
+        syncState.lastWatermarkSubject2 = value;
+      }
+    } else {
+      if (!syncState.lastWatermarkSubject3 || value > syncState.lastWatermarkSubject3) {
+        syncState.lastWatermarkSubject3 = value;
+      }
+    }
   };
 
   try {
@@ -423,7 +433,10 @@ export async function runKsefSync(options: KsefSyncOptions): Promise<KsefSyncRun
           ? syncState.lastWatermarkSubject2
           : syncState.lastWatermarkSubject3;
 
-      const fromIso = computeWindowFrom(options.fromDate, watermark, settings.initialSyncFromDate);
+      // Manual sync sweeps from initialSyncFromDate (or 30d default) so deleted/backdated KSeF invoices re-sync;
+      // scheduled syncs remain incremental from the saved watermark.
+      const effectiveWatermark = isManual ? undefined : watermark;
+      const fromIso = computeWindowFrom(options.fromDate, effectiveWatermark, settings.initialSyncFromDate);
       const metadataList = await client.queryInvoicesMetadata({
         accessToken,
         subjectType,
@@ -432,7 +445,7 @@ export async function runKsefSync(options: KsefSyncOptions): Promise<KsefSyncRun
         dateType: 'PermanentStorage'
       });
 
-      let latestStorageInSubject = watermark || '';
+      let latestStorageInSubject = effectiveWatermark || '';
 
       for (const meta of metadataList) {
         if (Date.now() >= deadlineMs) {
