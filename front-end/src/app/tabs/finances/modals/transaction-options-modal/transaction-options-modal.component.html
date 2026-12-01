@@ -44,14 +44,14 @@
 
     <!-- TAB 1: Documents & Fiscal Reports Settlement -->
     <div class="tabContent" *ngIf="activeTab === 'SETTLEMENT'">
-      <div class="sectionHeaderRow">
-        <div>
+      <div class="sectionHeaderBlock">
+        <div class="sectionHeaderRow">
           <h4 class="sectionTitle">{{ 'FINANCES.TRANSACTIONS.LINK_DOCS_REPORTS_TITLE' | translate }}</h4>
-          <p class="sectionDesc">{{ 'FINANCES.TRANSACTIONS.LINK_DOCS_REPORTS_DESC' | translate }}</p>
+          <div class="deltaBadge" [class.valid]="settlementDelta === 0" [class.invalid]="settlementDelta !== 0">
+            {{ 'FINANCES.TRANSACTIONS.REMAINING_DELTA' | translate }}: {{ settlementDelta | number:'1.2-2' }} {{ transaction.currency }}
+          </div>
         </div>
-        <div class="deltaBadge" [class.valid]="settlementDelta === 0" [class.invalid]="settlementDelta !== 0">
-          {{ 'FINANCES.TRANSACTIONS.REMAINING_DELTA' | translate }}: {{ settlementDelta | number:'1.2-2' }} {{ transaction.currency }}
-        </div>
+        <p class="sectionDesc">{{ 'FINANCES.TRANSACTIONS.LINK_DOCS_REPORTS_DESC' | translate }}</p>
       </div>
 
       <!-- Add Document Pickers -->
@@ -156,38 +156,61 @@
 
     <!-- TAB 2: Direct Code Splits -->
     <div class="tabContent" *ngIf="activeTab === 'DIRECT_SPLIT'">
-      <div class="sectionHeaderRow">
-        <div>
+      <div class="sectionHeaderBlock">
+        <div class="sectionHeaderRow">
           <h4 class="sectionTitle">{{ 'FINANCES.TRANSACTIONS.DIRECT_SPLIT_TITLE' | translate }}</h4>
-          <p class="sectionDesc">{{ 'FINANCES.TRANSACTIONS.DIRECT_SPLIT_DESC' | translate }}</p>
+          <div class="deltaBadge" [class.valid]="directSplitDelta === 0" [class.invalid]="directSplitDelta !== 0">
+            {{ 'FINANCES.TRANSACTIONS.REMAINING_DELTA' | translate }}: {{ directSplitDelta | number:'1.2-2' }} {{ transaction.currency }}
+          </div>
         </div>
-        <div class="deltaBadge" [class.valid]="directSplitDelta === 0" [class.invalid]="directSplitDelta !== 0">
-          {{ 'FINANCES.TRANSACTIONS.REMAINING_DELTA' | translate }}: {{ directSplitDelta | number:'1.2-2' }} {{ transaction.currency }}
-        </div>
+        <p class="sectionDesc">{{ 'FINANCES.TRANSACTIONS.DIRECT_SPLIT_DESC' | translate }}</p>
       </div>
 
       <div class="splitsList">
         <div class="splitRowItem" *ngFor="let split of directSplits; let i = index">
-          <div class="splitCodeCol">
-            <app-code-select
-              [year]="year"
-              [disabled]="!canEdit"
-              [budgetLineType]="transaction?.amount >= 0 ? 'REVENUE' : 'EXPENSE'"
-              [(ngModel)]="split.code"
-              [placeholder]="'FINANCES.TRANSACTIONS.SELECT_CODE_PH' | translate"
-            ></app-code-select>
+          <div class="splitMainRow">
+            <div class="splitCodeCol">
+              <app-code-select
+                [year]="year"
+                [disabled]="!canEdit"
+                [budgetLineType]="transaction?.amount >= 0 ? 'REVENUE' : 'EXPENSE'"
+                [(ngModel)]="split.code"
+                [placeholder]="'FINANCES.SELECT_CODE_PH' | translate"
+              ></app-code-select>
+            </div>
+
+            <div class="splitAmountCol">
+              <input
+                type="number"
+                step="0.01"
+                class="stdInput amountInput"
+                [(ngModel)]="split.amount"
+                [disabled]="!canEdit"
+                placeholder="0.00"
+              />
+              <span class="currencyTag">{{ transaction.currency }}</span>
+            </div>
+
+            <div class="splitActionCol" *ngIf="canEdit && directSplits.length > 1">
+              <button
+                type="button"
+                class="removeBtn"
+                (click)="removeDirectSplitRow(i)"
+                [title]="'COMMON.DELETE' | translate"
+              >
+                <ion-icon name="trash-outline"></ion-icon>
+              </button>
+            </div>
           </div>
 
-          <div class="splitAmountCol">
+          <div class="splitMetaRow">
             <input
-              type="number"
-              step="0.01"
-              class="stdInput amountInput"
-              [(ngModel)]="split.amount"
+              type="text"
+              class="stdInput splitDescInput"
+              [(ngModel)]="split.description"
               [disabled]="!canEdit"
-              placeholder="0.00"
+              [placeholder]="'FINANCES.TRANSACTIONS.SPLIT_DESC_PH' | translate"
             />
-            <span class="currencyTag">{{ transaction.currency }}</span>
             <button
               *ngIf="canEdit"
               type="button"
@@ -196,27 +219,6 @@
               [title]="'FINANCES.TRANSACTIONS.FILL_REMAINDER' | translate"
             >
               {{ 'FINANCES.TRANSACTIONS.REMAINDER_BTN' | translate }}
-            </button>
-          </div>
-
-          <div class="splitDescCol">
-            <input
-              type="text"
-              class="stdInput"
-              [(ngModel)]="split.description"
-              [disabled]="!canEdit"
-              [placeholder]="'FINANCES.TRANSACTIONS.SPLIT_DESC_PH' | translate"
-            />
-          </div>
-
-          <div class="splitActionCol" *ngIf="canEdit && directSplits.length > 1">
-            <button
-              type="button"
-              class="removeBtn"
-              (click)="removeDirectSplitRow(i)"
-              [title]="'COMMON.DELETE' | translate"
-            >
-              <ion-icon name="trash-outline"></ion-icon>
             </button>
           </div>
         </div>

@@ -1104,6 +1104,7 @@
     "YEAR": "Year",
     "ARCHIVE": "Archive",
     "ARCHIVED_NOTICE": "You are viewing data from {{ year }} in read-only archive mode. Editing is disabled.",
+    "SELECT_CODE_PH": "Select budget code...",
     "PAGE_SECTIONS": {
       "SUMMARY": "Summary",
       "BUDGET": "Budget",
@@ -1433,7 +1434,6 @@
       "UNPAID_NOTICE": "Document is currently marked as unpaid. Link a bank transaction or select an advance to settle it.",
       "SECTION_ALLOCATIONS": "Code allocations",
       "ALLOCATION_DELTA": "Remaining to allocate",
-      "SELECT_CODE_PH": "Select budget, section, or sub-budget code...",
       "ADD_ALLOCATION_ROW": "Add allocation split",
       "SECTION_ATTACHMENTS": "Attachments & notes",
       "UPLOAD_FILE_BTN": "Upload invoice / document (PDF, image)",
@@ -1506,7 +1506,6 @@
       "NO_SETTLEMENTS_YET": "No documents linked to this transaction yet.",
       "DIRECT_SPLIT_TITLE": "Direct Code Allocation / Split",
       "DIRECT_SPLIT_DESC": "For un-invoiced transactions (e.g. bank fees, interest, section transfers, technical delegation payouts).",
-      "SELECT_CODE_PH": "Select budget, section, or sub-budget code...",
       "SPLIT_DESC_PH": "Description / notes...",
       "ADD_SPLIT_ROW_BTN": "Add split row",
       "CLEAR_ASSIGNMENT_BTN": "Clear assignment",

@@ -94,6 +94,12 @@
   gap: 16px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02);
 
+  .sectionHeaderBlock {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
   .sectionHeaderRow {
     display: flex;
     align-items: center;
@@ -103,24 +109,25 @@
 
     .sectionTitle {
       margin: 0;
-      font-size: 0.98rem;
+      font-size: 0.94rem;
       font-weight: 700;
       color: var(--ion-color-step-850, #1e293b);
     }
+  }
 
-    .sectionDesc {
-      margin: 3px 0 0;
-      font-size: 0.8rem;
-      color: var(--ion-color-step-500, #64748b);
-    }
+  .sectionDesc {
+    margin: 0;
+    font-size: 0.8rem;
+    color: var(--ion-color-step-500, #64748b);
   }
 }
 
 .deltaBadge {
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 700;
-  padding: 4px 10px;
+  padding: 3px 8px;
   border-radius: 6px;
+  white-space: nowrap;
 
   &.valid {
     background: rgba(34, 197, 94, 0.12);
@@ -173,6 +180,7 @@
 
 .stdInput, .stdSelect {
   width: 100%;
+  box-sizing: border-box;
   padding: 8px 12px;
   border: 1px solid var(--ion-color-step-200, #cbd5e1);
   border-radius: 8px;
@@ -180,6 +188,7 @@
   color: var(--ion-color-step-900, #0f172a);
   font-size: 0.88rem;
   outline: none;
+  transition: border-color 0.15s ease;
 
   &:focus {
     border-color: var(--ion-color-primary, #00aeef);
@@ -275,15 +284,20 @@
 .quickFillBtn {
   background: var(--ion-color-step-100, #e2e8f0);
   border: 1px solid var(--ion-color-step-200, #cbd5e1);
-  border-radius: 6px;
-  padding: 4px 8px;
-  font-size: 0.74rem;
+  border-radius: 8px;
+  padding: 6px 12px;
+  min-height: 36px;
+  font-size: 0.78rem;
   font-weight: 600;
   color: var(--ion-color-step-700, #334155);
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
+  transition: all 0.15s ease;
 
   &:hover {
     background: var(--ion-color-primary, #00aeef);
+    border-color: var(--ion-color-primary, #00aeef);
     color: #ffffff;
   }
 }
@@ -306,42 +320,67 @@
 .splitsList {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 
   .splitRowItem {
     display: flex;
-    gap: 10px;
-    align-items: center;
+    flex-direction: column;
+    gap: 8px;
 
-    .splitCodeCol {
-      flex: 1.2;
-      min-width: 200px;
+    & + .splitRowItem {
+      padding-top: 12px;
+      border-top: 1px solid var(--ion-color-step-150, #e2e8f0);
     }
 
-    .splitAmountCol {
-      width: 180px;
+    .splitMainRow {
       display: flex;
+      gap: 10px;
       align-items: center;
-      gap: 6px;
 
-      .amountInput {
-        text-align: right;
-        font-weight: 600;
+      @media (max-width: 520px) {
+        flex-wrap: wrap;
       }
 
-      .currencyTag {
-        font-size: 0.76rem;
-        color: var(--ion-color-step-500, #64748b);
+      .splitCodeCol {
+        flex: 1;
+        min-width: 220px;
+      }
+
+      .splitAmountCol {
+        width: 140px;
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+
+        .amountInput {
+          min-height: 40px;
+          font-weight: 600;
+        }
+
+        .currencyTag {
+          font-size: 0.78rem;
+          color: var(--ion-color-step-500, #64748b);
+          flex-shrink: 0;
+        }
+      }
+
+      .splitActionCol {
+        width: 32px;
+        flex-shrink: 0;
       }
     }
 
-    .splitDescCol {
-      flex: 1;
-      min-width: 150px;
-    }
+    .splitMetaRow {
+      display: flex;
+      gap: 10px;
+      align-items: center;
 
-    .splitActionCol {
-      width: 32px;
+      .splitDescInput {
+        flex: 1;
+        min-width: 0;
+        min-height: 36px;
+      }
     }
   }
 }
@@ -412,6 +451,22 @@ body.dark {
     background: #252525;
     border-color: rgba(255, 255, 255, 0.15);
     color: #f1f5f9;
+  }
+
+  .quickFillBtn {
+    background: #252525;
+    border-color: rgba(255, 255, 255, 0.15);
+    color: #e2e8f0;
+
+    &:hover {
+      background: var(--ion-color-primary, #00aeef);
+      border-color: var(--ion-color-primary, #00aeef);
+      color: #ffffff;
+    }
+  }
+
+  .splitsList .splitRowItem + .splitRowItem {
+    border-top-color: rgba(255, 255, 255, 0.08);
   }
 
   .settlementsList .settlementItem {

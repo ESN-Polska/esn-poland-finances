@@ -1104,6 +1104,7 @@
     "YEAR": "Rok",
     "ARCHIVE": "Archiwum",
     "ARCHIVED_NOTICE": "Przeglądasz dane z roku {{ year }} w trybie archiwalnym (tylko do odczytu). Wprowadzanie zmian i edycja są zablokowane.",
+    "SELECT_CODE_PH": "Wybierz kod budżetu...",
     "PAGE_SECTIONS": {
       "SUMMARY": "Podsumowanie",
       "BUDGET": "Budżet",
@@ -1433,7 +1434,6 @@
       "UNPAID_NOTICE": "Dokument jest obecnie oznaczony jako nieopłacony. Powiąż transakcję bankową lub wskaż zaliczkę, aby go rozliczyć.",
       "SECTION_ALLOCATIONS": "Alokacja na pozycje (kody)",
       "ALLOCATION_DELTA": "Do rozdysponowania",
-      "SELECT_CODE_PH": "Wybierz kod linii, sekcji lub sub-budżetu...",
       "ADD_ALLOCATION_ROW": "Dodaj kolejny podział",
       "SECTION_ATTACHMENTS": "Załączniki i uwagi",
       "UPLOAD_FILE_BTN": "Wgraj fakturę / dokument (PDF, grafika)",
@@ -1506,7 +1506,6 @@
       "NO_SETTLEMENTS_YET": "Brak przypisanych dokumentów do tej transakcji.",
       "DIRECT_SPLIT_TITLE": "Bezpośredni podział transakcji na pozycje",
       "DIRECT_SPLIT_DESC": "Dla operacji bezodcinkowych (np. prowizje bankowe, odsetki, zasilenia subkont sekcji, techniczne wypłaty delegacji).",
-      "SELECT_CODE_PH": "Wybierz kod linii, sekcji lub sub-budżetu...",
       "SPLIT_DESC_PH": "Opis / tytuł podziału...",
       "ADD_SPLIT_ROW_BTN": "Dodaj kolejną linię podziału",
       "CLEAR_ASSIGNMENT_BTN": "Wyczyść przypisanie",
