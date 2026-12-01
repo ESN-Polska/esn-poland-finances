@@ -1,5 +1,6 @@
 import { Resource } from 'idea-toolbox';
 import { Currency } from './financial-request.model';
+import { normalizeTaxId } from './nip.util';
 
 export type LinkedCodeType = 'BUDGET_CODE' | 'MEETING_CODE' | 'SECTION_CODE' | 'OUT_OF_BUDGET_CODE';
 
@@ -19,6 +20,13 @@ export interface DocumentCodeAllocation {
 export type AccountingDocumentType = 'COST' | 'REVENUE' | 'COMMISSION';
 export type DocumentPaymentOrigin = 'TRANSACTIONS' | 'ADVANCE';
 export type DocumentRecordStatus = 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'DRAFT' | 'APPROVED' | 'SETTLED' | 'CANCELLED';
+export type DocumentSource = 'MANUAL' | 'KSEF' | 'REQUEST';
+
+export interface DocumentThirdParty {
+  name?: string;
+  taxId?: string;
+  role?: string;
+}
 
 export interface DocumentLinkedTransaction {
   txId: string;
@@ -47,6 +55,14 @@ export class DocumentRecord extends Resource {
   ksefNumber?: string;
   issuedBy: string;
   issuedByTaxId?: string;
+  issuedTo?: string;
+  issuedToTaxId?: string;
+  thirdParties?: DocumentThirdParty[];
+  source?: DocumentSource;
+  ksefSyncedAt?: string;
+  ksefInvoiceType?: string;
+  ksefXmlS3Key?: string;
+  sellerBankAccount?: string;
   issuedOn: string; // ISO Date YYYY-MM-DD
   saleDate: string; // ISO Date YYYY-MM-DD
   paymentDeadline?: string;
@@ -94,7 +110,24 @@ export class DocumentRecord extends Resource {
     this.invoiceNumber = this.clean(x.invoiceNumber, String, '');
     this.ksefNumber = this.clean(x.ksefNumber, String, '');
     this.issuedBy = this.clean(x.issuedBy, String, '');
-    this.issuedByTaxId = this.clean(x.issuedByTaxId, String, '');
+    this.issuedByTaxId = normalizeTaxId(this.clean(x.issuedByTaxId, String, ''));
+    this.issuedTo = this.clean(x.issuedTo, String, '');
+    this.issuedToTaxId = normalizeTaxId(this.clean(x.issuedToTaxId, String, ''));
+    this.thirdParties = Array.isArray(x.thirdParties)
+      ? x.thirdParties
+          .filter((tp: any) => tp && typeof tp === 'object')
+          .map((tp: any) => ({
+            name: this.clean(tp.name, String, ''),
+            taxId: normalizeTaxId(this.clean(tp.taxId, String, '')),
+            role: this.clean(tp.role, String, '')
+          }))
+      : [];
+    const src = this.clean(x.source, String, 'MANUAL');
+    this.source = (['MANUAL', 'KSEF', 'REQUEST'].includes(src) ? src : 'MANUAL') as DocumentSource;
+    this.ksefSyncedAt = this.clean(x.ksefSyncedAt, String, '');
+    this.ksefInvoiceType = this.clean(x.ksefInvoiceType, String, '');
+    this.ksefXmlS3Key = this.clean(x.ksefXmlS3Key, String, '');
+    this.sellerBankAccount = this.clean(x.sellerBankAccount, String, '');
     this.issuedOn = this.clean(x.issuedOn, String, new Date().toISOString().substring(0, 10));
     this.saleDate = this.clean(x.saleDate, String, this.issuedOn);
     this.paymentDeadline = this.clean(x.paymentDeadline, String, '');

@@ -6,6 +6,7 @@ import { Subscription } from 'rxjs';
 import { FinancesStateService } from '../../../../services/finances-state.service';
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { FinancesService } from '../../../../services/finances.service';
+import { KsefSyncService } from '../../../../services/ksef-sync.service';
 import { AppService } from '../../../../app.service';
 import { DocumentRecord } from '@models/accounting-document.model';
 import { AppPermission } from '@models/configurations.model';
@@ -20,6 +21,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   public stateService = inject(FinancesStateService);
   public navService = inject(FinancesNavigationService);
   private financesService = inject(FinancesService);
+  public ksefSyncService = inject(KsefSyncService);
   public app = inject(AppService);
   private router = inject(Router);
   private route = inject(ActivatedRoute);
@@ -32,7 +34,13 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   documents: DocumentRecord[] = [];
   loading: boolean = true;
   searchQuery: string = '';
-  filterStatus: 'ALL' | 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'COST' | 'REVENUE' = 'ALL';
+
+  get syncingKsef(): boolean {
+    return this.ksefSyncService.isSyncing;
+  }
+  typeFilter: 'ALL' | 'COST' | 'REVENUE' = 'ALL';
+  statusFilter: 'ALL' | 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' = 'ALL';
+  extraFilter: 'ALL' | 'NEEDS_CODING' | 'KSEF' = 'ALL';
   highlightedDocId: string | null = null;
   codeFilter: string | null = null;
 
@@ -42,6 +50,14 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     this.subs.push(
       this.stateService.activeYear$.subscribe((year) => {
         this.loadDocuments(year);
+      })
+    );
+
+    this.subs.push(
+      this.ksefSyncService.syncCompleted$.subscribe((summary) => {
+        if (summary && (summary.createdCount > 0 || summary.updatedCount > 0)) {
+          this.loadDocuments(this.stateService.activeYear);
+        }
       })
     );
 
@@ -96,6 +112,15 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     return this.stateService.isArchived;
   }
 
+  get isKsefEnabled(): boolean {
+    return Boolean(this.app.configurations?.financesConfig?.ksefConfig?.enabled);
+  }
+
+  async syncKsefNow(): Promise<void> {
+    if (!this.canEdit || this.isArchived || !this.isKsefEnabled || this.syncingKsef) return;
+    await this.ksefSyncService.syncNow();
+  }
+
   async loadDocuments(year: number): Promise<void> {
     this.loading = true;
     try {
@@ -105,25 +130,6 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     } finally {
       this.loading = false;
     }
-  }
-
-  get countAll(): number {
-    return this.documents.length;
-  }
-  get countUnpaid(): number {
-    return this.documents.filter((d) => this.isDocUnpaid(d)).length;
-  }
-  get countPartiallyPaid(): number {
-    return this.documents.filter((d) => this.isDocPartiallyPaid(d)).length;
-  }
-  get countPaid(): number {
-    return this.documents.filter((d) => this.isDocPaid(d)).length;
-  }
-  get countCost(): number {
-    return this.documents.filter((d) => (d.documentType || 'COST') === 'COST').length;
-  }
-  get countRevenue(): number {
-    return this.documents.filter((d) => d.documentType === 'REVENUE').length;
   }
 
   isDocPaid(d: DocumentRecord): boolean {
@@ -144,16 +150,25 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
 
   get filteredDocuments(): DocumentRecord[] {
     let list = this.documents;
-    if (this.filterStatus === 'UNPAID') {
-      list = list.filter((d) => this.isDocUnpaid(d));
-    } else if (this.filterStatus === 'PARTIALLY_PAID') {
-      list = list.filter((d) => this.isDocPartiallyPaid(d));
-    } else if (this.filterStatus === 'PAID') {
-      list = list.filter((d) => this.isDocPaid(d));
-    } else if (this.filterStatus === 'COST') {
+
+    if (this.typeFilter === 'COST') {
       list = list.filter((d) => (d.documentType || 'COST') === 'COST');
-    } else if (this.filterStatus === 'REVENUE') {
+    } else if (this.typeFilter === 'REVENUE') {
       list = list.filter((d) => d.documentType === 'REVENUE');
+    }
+
+    if (this.statusFilter === 'UNPAID') {
+      list = list.filter((d) => this.isDocUnpaid(d));
+    } else if (this.statusFilter === 'PARTIALLY_PAID') {
+      list = list.filter((d) => this.isDocPartiallyPaid(d));
+    } else if (this.statusFilter === 'PAID') {
+      list = list.filter((d) => this.isDocPaid(d));
+    }
+
+    if (this.extraFilter === 'NEEDS_CODING') {
+      list = list.filter((d) => !d.codeAllocations || d.codeAllocations.length === 0);
+    } else if (this.extraFilter === 'KSEF') {
+      list = list.filter((d) => d.source === 'KSEF' || Boolean(d.ksefNumber));
     }
 
     if (!this.searchQuery.trim()) return list;
@@ -164,6 +179,9 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
         d.invoiceNumber?.toLowerCase().includes(q) ||
         d.ksefNumber?.toLowerCase().includes(q) ||
         d.issuedBy?.toLowerCase().includes(q) ||
+        d.issuedByTaxId?.toLowerCase().includes(q) ||
+        d.issuedTo?.toLowerCase().includes(q) ||
+        d.issuedToTaxId?.toLowerCase().includes(q) ||
         d.notes?.toLowerCase().includes(q) ||
         d.codeAllocations?.some(
           (a) => (a.code || a.linkedCode)?.toLowerCase().includes(q) || a.description?.toLowerCase().includes(q)

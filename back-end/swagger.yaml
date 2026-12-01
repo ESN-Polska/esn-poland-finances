@@ -496,6 +496,118 @@ paths:
         403:
           $ref: '#/components/responses/Forbidden'
 
+  /ksef/status:
+    get:
+      summary: Get KSeF credential metadata and recent sync state
+      tags:
+        - KSeF
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: KSeF credential status and sync cursor state
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
+
+  /ksef/credentials:
+    put:
+      summary: Validate and store KSeF certificate and private key in SSM
+      tags:
+        - KSeF
+      security:
+        - AuthFunction: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - certificatePem
+                - privateKeyPem
+              properties:
+                certificatePem:
+                  type: string
+                privateKeyPem:
+                  type: string
+                passphrase:
+                  type: string
+                subjectIdentifierType:
+                  type: string
+                  enum: [certificateSubject, certificateFingerprint]
+      responses:
+        200:
+          description: KSeF credentials saved
+        400:
+          $ref: '#/components/responses/BadParameters'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
+    delete:
+      summary: Remove stored KSeF certificate and private key from SSM
+      tags:
+        - KSeF
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          $ref: '#/components/responses/OperationCompleted'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
+
+  /ksef/test:
+    post:
+      summary: Test KSeF XAdES certificate authentication
+      tags:
+        - KSeF
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Authentication test succeeded
+        400:
+          $ref: '#/components/responses/BadParameters'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
+
+  /ksef/sync:
+    post:
+      summary: Trigger manual KSeF invoice synchronization
+      tags:
+        - KSeF
+      security:
+        - AuthFunction: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                fromDate:
+                  type: string
+                toDate:
+                  type: string
+                subjectTypes:
+                  type: array
+                  items:
+                    type: string
+                    enum: [Subject1, Subject2, Subject3]
+      responses:
+        200:
+          description: Synchronization summary
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
+
 components:
   securitySchemes:
     AuthFunction:

@@ -1,5 +1,7 @@
 import { DynamoDB, HandledError, ResourceController } from 'idea-aws';
 import { AppPermission, Configurations } from '../models/configurations.model';
+import { isValidPolishNip, normalizeNipList } from '../models/nip.util';
+import { SectionProfileRecord, SectionSubAccount } from '../models/subledgers.model';
 import { User } from '../models/user.model';
 
 const DDB_TABLES = {
@@ -45,11 +47,18 @@ class FinancialSubledgersRC extends ResourceController {
     const httpMethod = (this.event as any)?.httpMethod || (this.event as any)?.requestContext?.httpMethod || 'GET';
     const isReadMethod = httpMethod === 'GET';
 
+    const typeParam = (this.pathParameters as any)?.type || (this.queryParams as any)?.type;
+    const canViewSections =
+      isReadMethod &&
+      (typeParam === 'sections' || typeParam === 'section_profile') &&
+      this.user.hasPermission(AppPermission.FINANCES.SECTIONS);
+
     const canView =
       this.user.isAdministrator ||
       this.user.isManager ||
       this.user.isAuditor ||
-      this.user.hasPermission(AppPermission.FINANCES.PARENT);
+      this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
+      canViewSections;
 
     if (!canView) {
       this.returnStatusCode = 403;
@@ -70,10 +79,51 @@ class FinancialSubledgersRC extends ResourceController {
     }
   }
 
+  private async loadSectionProfilesMap(): Promise<Map<string, SectionProfileRecord>> {
+    const profiles: any[] = await ddb
+      .query({
+        TableName: DDB_TABLES.subledgers,
+        IndexName: 'byYearType',
+        KeyConditionExpression: '#yr = :year AND #tp = :type',
+        ExpressionAttributeNames: { '#yr': 'year', '#tp': 'subledgerType' },
+        ExpressionAttributeValues: { ':year': 0, ':type': 'section_profile' }
+      })
+      .catch(() => []);
+
+    const map = new Map<string, SectionProfileRecord>();
+    for (const p of profiles || []) {
+      const rec = new SectionProfileRecord(p);
+      if (rec.sectionCode) {
+        map.set(rec.sectionCode.toLowerCase(), rec);
+      }
+    }
+    return map;
+  }
+
+  private mergeSectionProfiles(items: any[], profileMap: Map<string, SectionProfileRecord>): any[] {
+    if (!profileMap.size) return items;
+    return items.map((item) => {
+      const code = String(item.sectionCode || item.code || '').trim().toLowerCase();
+      const profile = code ? profileMap.get(code) : undefined;
+      if (!profile) return item;
+      return {
+        ...item,
+        sectionNips: profile.sectionNips?.length ? profile.sectionNips : item.sectionNips || [],
+        universityName: profile.universityName || item.universityName || '',
+        universityNips: profile.universityNips?.length ? profile.universityNips : item.universityNips || []
+      };
+    });
+  }
+
   protected async getResources(): Promise<any> {
     const yearParam = (this.queryParams as any)?.year || (this.pathParameters as any)?.year;
     const type = (this.pathParameters as any)?.type || (this.queryParams as any)?.type;
     const year = parseInt(yearParam, 10);
+
+    if (type === 'section_profile') {
+      const map = await this.loadSectionProfilesMap();
+      return Array.from(map.values());
+    }
 
     if (year && !isNaN(year) && type) {
       const items: any[] = await ddb.query({
@@ -85,6 +135,10 @@ class FinancialSubledgersRC extends ResourceController {
       }).catch(() => []);
       if (items && items.length > 0) {
         items.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+      }
+      if (type === 'sections') {
+        const profileMap = await this.loadSectionProfilesMap();
+        return this.mergeSectionProfiles(items || [], profileMap);
       }
       return items || [];
     }
@@ -129,13 +183,70 @@ class FinancialSubledgersRC extends ResourceController {
     return this.putResource();
   }
 
+  private validateSectionNipInputs(rawSectionNips: unknown, rawUniversityNips: unknown): {
+    sectionNips: string[];
+    universityNips: string[];
+  } {
+    const validateList = (raw: unknown, label: string): string[] => {
+      if (!Array.isArray(raw)) return [];
+      for (const entry of raw) {
+        const str = String(entry ?? '').trim();
+        if (str && !isValidPolishNip(str)) {
+          this.returnStatusCode = 400;
+          throw new HandledError(`Invalid ${label}: "${str}"`);
+        }
+      }
+      return normalizeNipList(raw);
+    };
+
+    return {
+      sectionNips: validateList(rawSectionNips, 'Section NIP'),
+      universityNips: validateList(rawUniversityNips, 'University NIP')
+    };
+  }
+
   protected async putResource(): Promise<any> {
     const record = this.body;
     if (record.subledgerType === 'reconciliation' && record.year) {
       record.id = record.id || `reconciliation_${record.year}`;
+    } else if (record.subledgerType === 'section_profile') {
+      const profile = new SectionProfileRecord(record);
+      const validated = this.validateSectionNipInputs(record.sectionNips, record.universityNips);
+      profile.sectionNips = validated.sectionNips;
+      profile.universityNips = validated.universityNips;
+      profile.updatedAt = new Date().toISOString();
+      await ddb.put({
+        TableName: DDB_TABLES.subledgers,
+        Item: JSON.parse(JSON.stringify(profile))
+      });
+      return profile;
     } else if (!record.id) {
       record.id = `sub_${Date.now()}`;
     }
+
+    if (record.subledgerType === 'sections') {
+      const validated = this.validateSectionNipInputs(record.sectionNips, record.universityNips);
+      record.sectionNips = validated.sectionNips;
+      record.universityNips = validated.universityNips;
+      record.universityName = typeof record.universityName === 'string' ? record.universityName.trim() : '';
+
+      const secObj = new SectionSubAccount(record);
+      if (secObj.sectionCode) {
+        const profile = new SectionProfileRecord({
+          sectionCode: secObj.sectionCode,
+          sectionName: secObj.sectionName,
+          sectionNips: validated.sectionNips,
+          universityName: record.universityName,
+          universityNips: validated.universityNips,
+          updatedAt: new Date().toISOString()
+        });
+        await ddb.put({
+          TableName: DDB_TABLES.subledgers,
+          Item: JSON.parse(JSON.stringify(profile))
+        });
+      }
+    }
+
     record.updatedAt = new Date().toISOString();
 
     await ddb.put({

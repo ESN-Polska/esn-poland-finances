@@ -1,7 +1,10 @@
-import { DynamoDB, HandledError, ResourceController } from 'idea-aws';
+import { DynamoDB, HandledError, ResourceController, S3 } from 'idea-aws';
 import { DocumentRecord } from '../models/accounting-document.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
+
+const PROJECT = process.env.PROJECT || 'esn-poland-finances';
+const S3_BUCKET_MEDIA = process.env.S3_BUCKET_MEDIA || `${PROJECT}-media`;
 
 const DDB_TABLES = {
   documents: process.env.DDB_TABLE_accounting_documents || 'esn-poland-finances-dev-accounting_documents',
@@ -9,6 +12,7 @@ const DDB_TABLES = {
 };
 
 const ddb = new DynamoDB();
+const s3 = new S3();
 
 export const handler = (ev: any, _: any, cb: any): Promise<void> => new AccountingDocumentsRC(ev, cb).handleRequest();
 
@@ -46,14 +50,19 @@ class AccountingDocumentsRC extends ResourceController {
     const httpMethod = (this.event as any)?.httpMethod || (this.event as any)?.requestContext?.httpMethod || 'GET';
     const isReadMethod = httpMethod === 'GET';
 
-    const canView =
+    const canViewFullDocs =
       this.user.isAdministrator ||
       this.user.isManager ||
       this.user.isAuditor ||
       this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
       this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS);
 
-    if (!canView) {
+    const canViewSectionsOnly =
+      !canViewFullDocs &&
+      isReadMethod &&
+      this.user.hasPermission(AppPermission.FINANCES.SECTIONS);
+
+    if (!canViewFullDocs && !canViewSectionsOnly) {
       this.returnStatusCode = 403;
       throw new HandledError('Forbidden - insufficient finances permissions');
     }
@@ -72,10 +81,39 @@ class AccountingDocumentsRC extends ResourceController {
     }
   }
 
+  private hasFullDocumentView(): boolean {
+    if (!this.user) return false;
+    return (
+      this.user.isAdministrator ||
+      this.user.isManager ||
+      this.user.isAuditor ||
+      this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
+      this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS)
+    );
+  }
+
+  private async signDocumentAttachments(doc: DocumentRecord): Promise<DocumentRecord> {
+    if (!Array.isArray(doc.attachments) || doc.attachments.length === 0) return doc;
+    await Promise.all(
+      doc.attachments.map(async (att) => {
+        if (att?.s3Key) {
+          try {
+            att.url = (await s3.signedURLGet(S3_BUCKET_MEDIA, att.s3Key)).url;
+          } catch {
+            // Preserve existing url if presigning fails
+          }
+        }
+      })
+    );
+    return doc;
+  }
+
   protected async getResources(forcedYear?: number): Promise<any> {
     const yearParam = forcedYear || (this.pathParameters as any)?.year || (this.queryParams as any)?.year || (this.pathParameters as any)?.id;
     const year = typeof yearParam === 'number' ? yearParam : parseInt(yearParam, 10);
+    const fullView = this.hasFullDocumentView();
 
+    let records: DocumentRecord[];
     if (year && !isNaN(year)) {
       const items: any[] = await ddb.query({
         TableName: DDB_TABLES.documents,
@@ -84,11 +122,17 @@ class AccountingDocumentsRC extends ResourceController {
         ExpressionAttributeNames: { '#yr': 'year' },
         ExpressionAttributeValues: { ':year': year }
       }).catch(() => []);
-      return (items || []).map((d: any) => new DocumentRecord(d));
+      records = (items || []).map((d: any) => new DocumentRecord(d));
+    } else {
+      const all = await ddb.scan({ TableName: DDB_TABLES.documents }).catch(() => []);
+      records = (all || []).map((d: any) => new DocumentRecord(d));
     }
 
-    const all = await ddb.scan({ TableName: DDB_TABLES.documents }).catch(() => []);
-    return (all || []).map((d: any) => new DocumentRecord(d));
+    if (!fullView) {
+      records = records.filter((d) => d.documentType === 'REVENUE');
+    }
+
+    return Promise.all(records.map((r) => this.signDocumentAttachments(r)));
   }
 
   protected async getResource(): Promise<any> {
@@ -111,7 +155,12 @@ class AccountingDocumentsRC extends ResourceController {
       this.returnStatusCode = 404;
       throw new HandledError('Document not found');
     }
-    return new DocumentRecord(doc);
+    const record = new DocumentRecord(doc);
+    if (!this.hasFullDocumentView() && record.documentType !== 'REVENUE') {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden - insufficient finances permissions');
+    }
+    return this.signDocumentAttachments(record);
   }
 
   protected async postResources(): Promise<any> {

@@ -17,6 +17,7 @@ import { OAuthRolesModalComponent } from './oauthRolesModal.component';
 import { ThreadSubjectModalComponent } from './threadSubjectModal.component';
 import { FinancesStateService } from '@app/services/finances-state.service';
 import { FinancesService } from '@app/services/finances.service';
+import { KsefSyncService } from '@app/services/ksef-sync.service';
 import { AnnualBudget } from '@models/annual-budget.model';
 
 import {
@@ -42,8 +43,10 @@ import {
   CsvImportScheme,
   NumberFormatMode,
   DateFormatOption,
-  DEFAULT_FINANCES_CONFIGURATIONS
+  DEFAULT_FINANCES_CONFIGURATIONS,
+  DEFAULT_KSEF_CONFIGURATION
 } from '@models/configurations.model';
+import { isValidPolishNip, normalizeNip } from '@models/nip.util';
 import { User } from '@models/user.model';
 import {
   transliteratePolishToAscii,
@@ -123,6 +126,21 @@ export class ConfigurationsPage implements OnInit {
   isOpeningBalanceLoading: boolean = false;
   isUpdatingOpeningBalanceLock: boolean = false;
 
+  // KSeF Settings & Credentials state
+  ksefStatusLoading: boolean = false;
+  ksefStatusData: any = null;
+  ksefCertPemInput: string = '';
+  ksefKeyPemInput: string = '';
+  ksefPassphraseInput: string = '';
+  ksefSubjectIdentifierType: 'certificateSubject' | 'certificateFingerprint' = 'certificateSubject';
+  showKsefCredentialsForm: boolean = false;
+  isSavingKsefCredentials: boolean = false;
+  isTestingKsef: boolean = false;
+
+  get isSyncingKsef(): boolean {
+    return this.ksefSyncService.isSyncing;
+  }
+
   constructor(
     private modalCtrl: ModalController,
     private alertCtrl: AlertController,
@@ -135,7 +153,8 @@ export class ConfigurationsPage implements OnInit {
     private route: ActivatedRoute,
     public app: AppService,
     private financesStateService: FinancesStateService,
-    private financesService: FinancesService
+    private financesService: FinancesService,
+    public ksefSyncService: KsefSyncService
   ) {}
 
   ionViewWillEnter(): void {
@@ -186,6 +205,7 @@ export class ConfigurationsPage implements OnInit {
 
     if (this.pageSection === 'FINANCES') {
       this.initFinancesOpeningBalanceSection();
+      this.loadKsefStatus();
     }
   }
 
@@ -264,6 +284,7 @@ export class ConfigurationsPage implements OnInit {
   async loadData(): Promise<void> {
     try {
       this.configurations = await this.configurationsService.get();
+      this.ensureKsefConfig();
       this.app.configurations = this.configurations;
       this.oauthRoleOptions = this.getActiveOAuthRoleOptions();
       if (this.app.currentUser && !this.app.isImpersonating) {
@@ -543,6 +564,7 @@ export class ConfigurationsPage implements OnInit {
     }
     if (section === 'FINANCES') {
       this.initFinancesOpeningBalanceSection();
+      this.loadKsefStatus();
     }
   }
 
@@ -2114,6 +2136,215 @@ export class ConfigurationsPage implements OnInit {
   formatMoney(val?: number): string {
     const amount = Number(val) || 0;
     return `${amount.toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} PLN`;
+  }
+
+  // ==========================================
+  // FINANCES: KSEF INTEGRATION & CREDENTIALS
+  // ==========================================
+
+  ensureKsefConfig(): void {
+    if (!this.configurations.financesConfig) {
+      this.configurations.financesConfig = { ...DEFAULT_FINANCES_CONFIGURATIONS };
+    }
+    if (!this.configurations.financesConfig.ksefConfig) {
+      this.configurations.financesConfig.ksefConfig = { ...DEFAULT_KSEF_CONFIGURATION };
+    }
+  }
+
+  async loadKsefStatus(): Promise<void> {
+    if (!this.canModifyFinances()) return;
+    this.ensureKsefConfig();
+    this.ksefStatusLoading = true;
+    try {
+      this.ksefStatusData = await this.financesService.getKsefStatus();
+      if (this.ksefStatusData?.credentials?.subjectIdentifierType) {
+        this.ksefSubjectIdentifierType = this.ksefStatusData.credentials.subjectIdentifierType;
+      }
+    } catch {
+      this.ksefStatusData = null;
+    } finally {
+      this.ksefStatusLoading = false;
+    }
+  }
+
+  async changeKsefNip(): Promise<void> {
+    if (!this.canModifyFinances()) return;
+    this.ensureKsefConfig();
+    const currentNip = this.configurations.financesConfig?.ksefConfig?.esnPolandNip || '';
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_NIP'),
+      subHeader: this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_NIP_I'),
+      inputs: [
+        {
+          name: 'nip',
+          type: 'text',
+          value: currentNip,
+          placeholder: '5252412345'
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.SAVE'),
+          handler: async data => {
+            const raw = String(data.nip || '').trim();
+            const normalized = normalizeNip(raw);
+            if (raw && !isValidPolishNip(raw)) {
+              const toast = await this.toastCtrl.create({
+                message: this.translate.instant('FINANCES.SECTIONS.INVALID_NIP'),
+                duration: 2800,
+                color: 'warning'
+              });
+              await toast.present();
+              return false;
+            }
+            const updated = new Configurations(this.configurations);
+            if (!updated.financesConfig) {
+              updated.financesConfig = { ...DEFAULT_FINANCES_CONFIGURATIONS };
+            }
+            if (!updated.financesConfig.ksefConfig) {
+              updated.financesConfig.ksefConfig = { ...DEFAULT_KSEF_CONFIGURATION };
+            }
+            updated.financesConfig.ksefConfig.esnPolandNip = normalized;
+            this.configurations.financesConfig!.ksefConfig!.esnPolandNip = normalized;
+            await this.updateConfigurations(updated);
+            return true;
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async onKsefSettingChange(): Promise<void> {
+    if (!this.canModifyFinances()) return;
+    this.ensureKsefConfig();
+    const updated = new Configurations(this.configurations);
+    await this.updateConfigurations(updated);
+  }
+
+  onKsefFilePicked(event: any, target: 'cert' | 'key'): void {
+    const file: File | undefined = event?.target?.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = typeof reader.result === 'string' ? reader.result : '';
+      if (target === 'cert') {
+        this.ksefCertPemInput = content;
+      } else {
+        this.ksefKeyPemInput = content;
+      }
+    };
+    reader.readAsText(file);
+    if (event?.target) {
+      event.target.value = '';
+    }
+  }
+
+  async saveKsefCredentials(): Promise<void> {
+    if (!this.canModifyFinances()) return;
+    if (!this.ksefCertPemInput.trim() || !this.ksefKeyPemInput.trim()) {
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_CREDS_REQUIRED'),
+        duration: 3000,
+        color: 'warning'
+      });
+      await toast.present();
+      return;
+    }
+
+    this.isSavingKsefCredentials = true;
+    try {
+      const res = await this.financesService.saveKsefCredentials({
+        certificatePem: this.ksefCertPemInput.trim(),
+        privateKeyPem: this.ksefKeyPemInput.trim(),
+        passphrase: this.ksefPassphraseInput || undefined,
+        subjectIdentifierType: this.ksefSubjectIdentifierType
+      });
+      this.ksefStatusData = {
+        ...(this.ksefStatusData || {}),
+        credentials: res?.credentials || this.ksefStatusData?.credentials
+      };
+      this.ksefCertPemInput = '';
+      this.ksefKeyPemInput = '';
+      this.ksefPassphraseInput = '';
+      this.showKsefCredentialsForm = false;
+
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_CREDS_SAVED'),
+        duration: 3000,
+        color: 'success'
+      });
+      await toast.present();
+      await this.loadKsefStatus();
+    } catch (err: any) {
+      const toast = await this.toastCtrl.create({
+        message: err?.error?.message || err?.message || this.translate.instant('COMMON.OPERATION_FAILED'),
+        duration: 4500,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      this.isSavingKsefCredentials = false;
+    }
+  }
+
+  async deleteKsefCredentialsConfirm(): Promise<void> {
+    if (!this.canModifyFinances()) return;
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_REMOVE_CREDS'),
+      message: this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_REMOVE_CREDS_CONFIRM'),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.DELETE'),
+          role: 'destructive',
+          handler: async () => {
+            await this.financesService.deleteKsefCredentials();
+            await this.loadKsefStatus();
+            const toast = await this.toastCtrl.create({
+              message: this.translate.instant('COMMON.OPERATION_COMPLETED'),
+              duration: 2500,
+              color: 'success'
+            });
+            await toast.present();
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async testKsefConnection(): Promise<void> {
+    if (!this.canModifyFinances()) return;
+    this.isTestingKsef = true;
+    try {
+      const res = await this.financesService.testKsefConnection();
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_TEST_SUCCESS', {
+          env: res?.environment || '',
+          nip: res?.nip || ''
+        }),
+        duration: 3500,
+        color: 'success'
+      });
+      await toast.present();
+    } catch (err: any) {
+      const toast = await this.toastCtrl.create({
+        message: err?.error?.message || err?.message || this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_TEST_ERROR'),
+        duration: 4500,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      this.isTestingKsef = false;
+    }
+  }
+
+  async triggerKsefSyncFromSettings(): Promise<void> {
+    if (!this.canModifyFinances()) return;
+    await this.ksefSyncService.syncNow();
+    await this.loadKsefStatus();
   }
 
   async revertBudgetToDraft(year: number): Promise<void> {

@@ -1,14 +1,19 @@
 import { Component, OnInit, OnDestroy, inject } from '@angular/core';
-import { ToastController, AlertController, LoadingController } from '@ionic/angular';
+import { ToastController, LoadingController, ModalController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 import { FinancesStateService } from '../../../../services/finances-state.service';
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { FinancesService } from '../../../../services/finances.service';
+import { KsefSyncService } from '../../../../services/ksef-sync.service';
 import { AppService } from '../../../../app.service';
+import { DocumentRecord } from '@models/accounting-document.model';
+import { formatNip, normalizeNip } from '@models/nip.util';
 import { SectionSubAccount, InternalTransfer, DelegationRecord } from '@models/subledgers.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AppPermission } from '@models/configurations.model';
+import { SectionEditModalComponent } from '../../modals/section-edit-modal/section-edit-modal.component';
+import { DocumentEditModalComponent } from '../../modals/document-edit-modal/document-edit-modal.component';
 
 @Component({
   selector: 'app-sections-subtab',
@@ -19,16 +24,18 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
   public stateService = inject(FinancesStateService);
   public navService = inject(FinancesNavigationService);
   private financesService = inject(FinancesService);
+  private ksefSyncService = inject(KsefSyncService);
   public app = inject(AppService);
   private toastCtrl = inject(ToastController);
-  private alertCtrl = inject(AlertController);
   private loadingCtrl = inject(LoadingController);
+  private modalCtrl = inject(ModalController);
   private translate = inject(TranslateService);
 
   sections: SectionSubAccount[] = [];
   transactions: BankTransactionRecord[] = [];
   transfers: InternalTransfer[] = [];
   delegations: DelegationRecord[] = [];
+  documents: DocumentRecord[] = [];
 
   loading: boolean = true;
   searchQuery: string = '';
@@ -40,6 +47,14 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
     this.subs.push(
       this.stateService.activeYear$.subscribe((year) => {
         this.loadSectionsData(year);
+      })
+    );
+
+    this.subs.push(
+      this.ksefSyncService.syncCompleted$.subscribe((summary) => {
+        if (summary && (summary.createdCount > 0 || summary.updatedCount > 0)) {
+          this.loadSectionsData(this.stateService.activeYear);
+        }
       })
     );
   }
@@ -66,17 +81,19 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
   async loadSectionsData(year: number): Promise<void> {
     this.loading = true;
     try {
-      const [currentYearSections, prevYearSections, txs, transfers, delegations] = await Promise.all([
+      const [currentYearSections, prevYearSections, txs, transfers, delegations, docs] = await Promise.all([
         this.financesService.getSections(year),
         this.financesService.getSections(year - 1).catch(() => []),
         this.financesService.getTransactions(year).catch(() => []),
         this.financesService.getTransfers(year).catch(() => []),
-        this.financesService.getDelegations(year).catch(() => [])
+        this.financesService.getDelegations(year).catch(() => []),
+        this.financesService.getDocuments(year).catch(() => [])
       ]);
 
       this.transactions = txs || [];
       this.transfers = transfers || [];
       this.delegations = delegations || [];
+      this.documents = docs || [];
 
       // Map previous year closing saldos by code
       const prevSaldoMap = new Map<string, number>();
@@ -162,9 +179,88 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
   get filteredSections(): SectionSubAccount[] {
     if (!this.searchQuery.trim()) return this.sections;
     const q = this.searchQuery.toLowerCase().trim();
+    const qDigits = q.replace(/[^0-9]/g, '');
     return this.sections.filter(
-      (s) => (s.sectionCode || '').toLowerCase().includes(q) || (s.sectionName || '').toLowerCase().includes(q)
+      (s) =>
+        (s.sectionCode || '').toLowerCase().includes(q) ||
+        (s.sectionName || '').toLowerCase().includes(q) ||
+        (s.universityName || '').toLowerCase().includes(q) ||
+        (qDigits && s.getAllNips().some((nip) => nip.includes(qDigits)))
     );
+  }
+
+  get canViewDocuments(): boolean {
+    const user = this.app.currentUser;
+    if (!user) return false;
+    return (
+      user.isAdministrator ||
+      user.isManager ||
+      user.isAuditor ||
+      user.hasPermission(AppPermission.FINANCES.PARENT) ||
+      user.hasPermission(AppPermission.FINANCES.DOCUMENTS)
+    );
+  }
+
+  formatNipDisplay(nip: string): string {
+    return formatNip(nip);
+  }
+
+  private getDocTargetNips(doc: DocumentRecord): string[] {
+    const nips: string[] = [];
+    const buyerNip = normalizeNip(doc.issuedToTaxId);
+    if (buyerNip) nips.push(buyerNip);
+    for (const tp of doc.thirdParties || []) {
+      const tpNip = normalizeNip(tp.taxId);
+      if (tpNip && !nips.includes(tpNip)) nips.push(tpNip);
+    }
+    return nips;
+  }
+
+  getSectionIssuedDocuments(section: SectionSubAccount): DocumentRecord[] {
+    const allNips = new Set(section.getAllNips());
+    if (allNips.size === 0) return [];
+    return this.documents.filter((doc) => {
+      if (doc.documentType !== 'REVENUE') return false;
+      const docNips = this.getDocTargetNips(doc);
+      return docNips.some((n) => allNips.has(n));
+    });
+  }
+
+  getIssuedDocMatchType(section: SectionSubAccount, doc: DocumentRecord): 'SECTION' | 'UNIVERSITY' | 'BOTH' {
+    const docNips = this.getDocTargetNips(doc);
+    const secMatch = (section.sectionNips || []).some((n) => docNips.includes(n));
+    const uniMatch = (section.universityNips || []).some((n) => docNips.includes(n));
+    if (secMatch && uniMatch) return 'BOTH';
+    if (uniMatch) return 'UNIVERSITY';
+    return 'SECTION';
+  }
+
+  isIssuedDocPaid(doc: DocumentRecord): boolean {
+    if (doc.status === 'SETTLED' || doc.status === 'PAID') return true;
+    return (doc.paidAmount || 0) >= doc.grossAmount && doc.grossAmount > 0;
+  }
+
+  isIssuedDocPartiallyPaid(doc: DocumentRecord): boolean {
+    if (this.isIssuedDocPaid(doc)) return false;
+    return (doc.paidAmount || 0) > 0 && (doc.paidAmount || 0) < doc.grossAmount;
+  }
+
+  async openDocumentModal(doc: DocumentRecord, event?: MouseEvent): Promise<void> {
+    if (event) event.stopPropagation();
+    const modal = await this.modalCtrl.create({
+      component: DocumentEditModalComponent,
+      componentProps: {
+        document: doc,
+        year: this.stateService.activeYear,
+        canEdit: this.canEdit && !this.isArchived && this.canViewDocuments
+      },
+      cssClass: 'modal-large'
+    });
+    await modal.present();
+    const { data, role } = await modal.onWillDismiss();
+    if (role === 'saved' || data?.savedDocument) {
+      await this.loadSectionsData(this.stateService.activeYear);
+    }
   }
 
   get totalSectionsSaldo(): number {
@@ -202,66 +298,35 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
 
   async openAddSectionAlert(): Promise<void> {
     if (!this.canEdit || this.isArchived) return;
-
-    const alert = await this.alertCtrl.create({
-      header: this.translate.instant('FINANCES.SECTIONS.ADD_SECTION_TITLE'),
-      inputs: [
-        {
-          name: 'code',
-          type: 'text',
-          placeholder: this.translate.instant('FINANCES.SECTIONS.FIELD_CODE')
-        },
-        {
-          name: 'name',
-          type: 'text',
-          placeholder: this.translate.instant('FINANCES.SECTIONS.FIELD_NAME')
-        },
-        {
-          name: 'startingBalance',
-          type: 'number',
-          placeholder: this.translate.instant('FINANCES.SECTIONS.FIELD_OPENING_BALANCE'),
-          value: '0'
-        }
-      ],
-      buttons: [
-        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
-        {
-          text: this.translate.instant('COMMON.CREATE'),
-          handler: async (data) => {
-            const code = (data.code || '').trim();
-            const name = (data.name || '').trim();
-            const startBal = parseFloat(data.startingBalance) || 0;
-            if (!code || !name) return false;
-
-            const newSec = new SectionSubAccount({
-              id: `sec_${Date.now()}`,
-              year: this.stateService.activeYear,
-              sectionCode: code,
-              sectionName: name,
-              startingBalance: startBal,
-              txRevenues: 0,
-              txCosts: 0,
-              txBalance: 0,
-              internalTransfersNet: 0,
-              delegationsTotal: 0,
-              saldo: startBal,
-              isActive: true
-            });
-
-            const loading = await this.loadingCtrl.create({ message: this.translate.instant('COMMON.SAVING') });
-            await loading.present();
-            try {
-              await this.financesService.saveSection(newSec);
-              await this.loadSectionsData(this.stateService.activeYear);
-            } finally {
-              await loading.dismiss();
-            }
-            return true;
-          }
-        }
-      ]
+    const modal = await this.modalCtrl.create({
+      component: SectionEditModalComponent,
+      componentProps: {
+        year: this.stateService.activeYear,
+        canEdit: this.canEdit && !this.isArchived
+      }
     });
-    await alert.present();
+    await modal.present();
+    const { data, role } = await modal.onWillDismiss();
+    if (role === 'saved' || data?.savedSection) {
+      await this.loadSectionsData(this.stateService.activeYear);
+    }
+  }
+
+  async openEditSectionModal(s: SectionSubAccount, event?: MouseEvent): Promise<void> {
+    if (event) event.stopPropagation();
+    const modal = await this.modalCtrl.create({
+      component: SectionEditModalComponent,
+      componentProps: {
+        section: s,
+        year: this.stateService.activeYear,
+        canEdit: this.canEdit && !this.isArchived
+      }
+    });
+    await modal.present();
+    const { data, role } = await modal.onWillDismiss();
+    if (role === 'saved' || data?.savedSection) {
+      await this.loadSectionsData(this.stateService.activeYear);
+    }
   }
 
   async toggleSectionActive(s: SectionSubAccount, event?: MouseEvent): Promise<void> {

@@ -1,0 +1,642 @@
+import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  DeleteParameterCommand,
+  GetParameterCommand,
+  PutParameterCommand,
+  SSMClient
+} from '@aws-sdk/client-ssm';
+import { DynamoDB } from 'idea-aws';
+import { DocumentRecord } from '../models/accounting-document.model';
+import { Configurations, KsefEnvironment } from '../models/configurations.model';
+import { normalizeNip } from '../models/nip.util';
+import { KsefSyncRunSummary, KsefSyncStateRecord } from '../models/subledgers.model';
+import { KsefApiClient, KsefRateLimitError, KsefSubjectType } from './ksefClient';
+import { renderKsefInvoicePdfBuffer } from './ksefPdfRenderer';
+import { mapKsefInvoiceToDocumentRecord, parseKsefInvoiceXml } from './ksefXmlParser';
+import {
+  KsefSubjectIdentifierType,
+  ParsedKsefCertificateInfo,
+  parseAndValidateKsefCredentials
+} from './ksefXadesSigner';
+
+const PROJECT = process.env.PROJECT || 'esn-poland-finances';
+const STAGE = process.env.STAGE || 'dev';
+const S3_BUCKET_MEDIA = process.env.S3_BUCKET_MEDIA || `${PROJECT}-media`;
+const KSEF_KMS_KEY_ID = process.env.KSEF_KMS_KEY_ID || '';
+
+const DDB_TABLES = {
+  documents: process.env.DDB_TABLE_accounting_documents || `${PROJECT}-${STAGE}-accounting_documents`,
+  subledgers: process.env.DDB_TABLE_financial_subledgers || `${PROJECT}-${STAGE}-financial_subledgers`,
+  configurations: process.env.DDB_TABLE_configurations || `${PROJECT}-${STAGE}-configurations`
+};
+
+const SSM_PATHS = {
+  certificate: `/${PROJECT}/${STAGE}/ksef/certificate_pem`,
+  privateKey: `/${PROJECT}/${STAGE}/ksef/private_key_pem`,
+  passphrase: `/${PROJECT}/${STAGE}/ksef/private_key_passphrase`,
+  subjectIdentifierType: `/${PROJECT}/${STAGE}/ksef/subject_identifier_type`
+};
+
+const SYNC_STATE_ID = 'ksef_sync_state';
+
+const ddb = new DynamoDB();
+const ssmClient = new SSMClient({});
+const s3Client = new S3Client({});
+
+export interface KsefCredentialsMetadata {
+  hasCertificate: boolean;
+  hasPrivateKey: boolean;
+  subjectIdentifierType: KsefSubjectIdentifierType;
+  certificateInfo?: ParsedKsefCertificateInfo;
+}
+
+export interface KsefSyncOptions {
+  trigger: 'SCHEDULE' | 'MANUAL';
+  fromDate?: string;
+  toDate?: string;
+  subjectTypes?: KsefSubjectType[];
+}
+
+async function getSsmParameterOptional(name: string, withDecryption = true): Promise<string | null> {
+  try {
+    const res = await ssmClient.send(
+      new GetParameterCommand({
+        Name: name,
+        WithDecryption: withDecryption
+      })
+    );
+    return res.Parameter?.Value ?? null;
+  } catch (err: any) {
+    if (err?.name === 'ParameterNotFound' || String(err).includes('ParameterNotFound')) {
+      return null;
+    }
+    throw err;
+  }
+}
+
+async function putSsmSecret(name: string, value: string): Promise<void> {
+  const byteLength = Buffer.byteLength(value, 'utf8');
+  await ssmClient.send(
+    new PutParameterCommand({
+      Name: name,
+      Value: value,
+      Type: 'SecureString',
+      Tier: byteLength > 4096 ? 'Advanced' : 'Standard',
+      ...(KSEF_KMS_KEY_ID ? { KeyId: KSEF_KMS_KEY_ID } : {}),
+      Overwrite: true
+    })
+  );
+}
+
+async function deleteSsmParameterIfExists(name: string): Promise<void> {
+  try {
+    await ssmClient.send(new DeleteParameterCommand({ Name: name }));
+  } catch (err: any) {
+    if (err?.name !== 'ParameterNotFound' && !String(err).includes('ParameterNotFound')) {
+      throw err;
+    }
+  }
+}
+
+export async function saveKsefCredentials(params: {
+  certificatePem: string;
+  privateKeyPem: string;
+  passphrase?: string;
+  subjectIdentifierType?: KsefSubjectIdentifierType;
+}): Promise<KsefCredentialsMetadata> {
+  const { certificatePem, info } = parseAndValidateKsefCredentials(
+    params.certificatePem,
+    params.privateKeyPem,
+    params.passphrase
+  );
+
+  const normalizedKeyPem = String(params.privateKeyPem || '').replace(/\r\n/g, '\n').trim();
+  const subjectIdentifierType: KsefSubjectIdentifierType =
+    params.subjectIdentifierType === 'certificateFingerprint'
+      ? 'certificateFingerprint'
+      : 'certificateSubject';
+
+  await putSsmSecret(SSM_PATHS.certificate, certificatePem);
+  // Keep original private key PEM (retaining its passphrase encryption if provided)
+  await putSsmSecret(SSM_PATHS.privateKey, normalizedKeyPem);
+  if (params.passphrase) {
+    await putSsmSecret(SSM_PATHS.passphrase, params.passphrase);
+  } else {
+    await deleteSsmParameterIfExists(SSM_PATHS.passphrase);
+  }
+  await ssmClient.send(
+    new PutParameterCommand({
+      Name: SSM_PATHS.subjectIdentifierType,
+      Value: subjectIdentifierType,
+      Type: 'String',
+      Overwrite: true
+    })
+  );
+
+  return {
+    hasCertificate: true,
+    hasPrivateKey: true,
+    subjectIdentifierType,
+    certificateInfo: info
+  };
+}
+
+export async function deleteKsefCredentials(): Promise<void> {
+  await Promise.all([
+    deleteSsmParameterIfExists(SSM_PATHS.certificate),
+    deleteSsmParameterIfExists(SSM_PATHS.privateKey),
+    deleteSsmParameterIfExists(SSM_PATHS.passphrase),
+    deleteSsmParameterIfExists(SSM_PATHS.subjectIdentifierType)
+  ]);
+}
+
+export async function getKsefCredentialsMetadata(): Promise<KsefCredentialsMetadata> {
+  const [certPem, keyPem, passphrase, subjectTypeRaw] = await Promise.all([
+    getSsmParameterOptional(SSM_PATHS.certificate, true),
+    getSsmParameterOptional(SSM_PATHS.privateKey, true),
+    getSsmParameterOptional(SSM_PATHS.passphrase, true),
+    getSsmParameterOptional(SSM_PATHS.subjectIdentifierType, false)
+  ]);
+
+  const subjectIdentifierType: KsefSubjectIdentifierType =
+    subjectTypeRaw === 'certificateFingerprint' ? 'certificateFingerprint' : 'certificateSubject';
+
+  if (!certPem || !keyPem) {
+    return {
+      hasCertificate: Boolean(certPem),
+      hasPrivateKey: Boolean(keyPem),
+      subjectIdentifierType
+    };
+  }
+
+  try {
+    const validated = parseAndValidateKsefCredentials(certPem, keyPem, passphrase || undefined);
+    return {
+      hasCertificate: true,
+      hasPrivateKey: true,
+      subjectIdentifierType,
+      certificateInfo: validated.info
+    };
+  } catch {
+    return {
+      hasCertificate: Boolean(certPem),
+      hasPrivateKey: Boolean(keyPem),
+      subjectIdentifierType
+    };
+  }
+}
+
+export async function loadConfigurations(): Promise<Configurations> {
+  const raw = await ddb
+    .get({
+      TableName: DDB_TABLES.configurations,
+      Key: { PK: Configurations.PK }
+    })
+    .catch(() => null);
+  return new Configurations(raw || {});
+}
+
+export async function getKsefSyncState(): Promise<KsefSyncStateRecord> {
+  const existing = await ddb
+    .get({
+      TableName: DDB_TABLES.subledgers,
+      Key: { id: SYNC_STATE_ID }
+    })
+    .catch(() => null);
+
+  return (
+    existing || {
+      id: SYNC_STATE_ID,
+      subledgerType: 'ksef_sync',
+      year: 0,
+      recentRuns: []
+    }
+  );
+}
+
+async function saveKsefSyncState(state: KsefSyncStateRecord): Promise<void> {
+  await ddb.put({
+    TableName: DDB_TABLES.subledgers,
+    Item: {
+      ...state,
+      id: SYNC_STATE_ID,
+      subledgerType: 'ksef_sync',
+      year: 0,
+      updatedAt: new Date().toISOString()
+    }
+  });
+}
+
+async function findExistingDocumentByKsefNumber(ksefNumber: string): Promise<DocumentRecord | null> {
+  const byGsi: any[] = await ddb
+    .query({
+      TableName: DDB_TABLES.documents,
+      IndexName: 'byKsefNumber',
+      KeyConditionExpression: '#kn = :kn',
+      ExpressionAttributeNames: { '#kn': 'ksefNumber' },
+      ExpressionAttributeValues: { ':kn': ksefNumber }
+    })
+    .catch(() => []);
+
+  if (Array.isArray(byGsi) && byGsi.length > 0) {
+    return new DocumentRecord(byGsi[0]);
+  }
+
+  const deterministicId = `ksef_${ksefNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+  const byId = await ddb
+    .get({
+      TableName: DDB_TABLES.documents,
+      Key: { id: deterministicId }
+    })
+    .catch(() => null);
+
+  return byId ? new DocumentRecord(byId) : null;
+}
+
+function getEffectiveSyncSettings(configs: Configurations): {
+  enabled: boolean;
+  environment: KsefEnvironment;
+  nip: string;
+  autoSyncEnabled: boolean;
+  generatePdfOnSync: boolean;
+  initialSyncFromDate?: string;
+} {
+  const ksef = configs.financesConfig?.ksefConfig;
+  return {
+    enabled: Boolean(ksef?.enabled),
+    environment: ksef?.environment || 'TEST',
+    nip: normalizeNip(ksef?.esnPolandNip),
+    autoSyncEnabled: Boolean(ksef?.autoSyncEnabled),
+    generatePdfOnSync: ksef?.generatePdfOnSync !== false,
+    initialSyncFromDate: ksef?.initialSyncFromDate
+  };
+}
+
+async function loadKsefAuthBundle(): Promise<{
+  certificatePem: string;
+  privateKeyPem: string;
+  passphrase?: string;
+  subjectIdentifierType: KsefSubjectIdentifierType;
+}> {
+  const [certificatePem, privateKeyPem, passphrase, subjectRaw] = await Promise.all([
+    getSsmParameterOptional(SSM_PATHS.certificate, true),
+    getSsmParameterOptional(SSM_PATHS.privateKey, true),
+    getSsmParameterOptional(SSM_PATHS.passphrase, true),
+    getSsmParameterOptional(SSM_PATHS.subjectIdentifierType, false)
+  ]);
+
+  if (!certificatePem || !privateKeyPem) {
+    throw new Error('KSeF certificate or private key is not configured.');
+  }
+
+  return {
+    certificatePem,
+    privateKeyPem,
+    passphrase: passphrase || undefined,
+    subjectIdentifierType:
+      subjectRaw === 'certificateFingerprint' ? 'certificateFingerprint' : 'certificateSubject'
+  };
+}
+
+export async function testKsefAuthentication(): Promise<{
+  success: boolean;
+  environment: KsefEnvironment;
+  nip: string;
+  accessTokenValidUntil?: string;
+}> {
+  const configs = await loadConfigurations();
+  const settings = getEffectiveSyncSettings(configs);
+  if (!settings.nip) {
+    throw new Error('ESN Poland NIP is not configured in Finances KSeF settings.');
+  }
+  const creds = await loadKsefAuthBundle();
+  const client = new KsefApiClient(settings.environment);
+  const tokens = await client.authenticateWithCertificate({
+    nip: settings.nip,
+    ...creds
+  });
+
+  return {
+    success: true,
+    environment: settings.environment,
+    nip: settings.nip,
+    accessTokenValidUntil: tokens.accessTokenValidUntil
+  };
+}
+
+function computeWindowFrom(
+  overrideFromDate: string | undefined,
+  watermarkIso: string | undefined,
+  initialSyncFromDate: string | undefined
+): string {
+  if (overrideFromDate) {
+    const d = new Date(overrideFromDate);
+    if (!isNaN(d.getTime())) return d.toISOString();
+  }
+  if (watermarkIso) {
+    const ms = new Date(watermarkIso).getTime();
+    if (!isNaN(ms)) {
+      // 15-minute overlap safety window; duplicates are skipped via byKsefNumber
+      return new Date(ms - 15 * 60 * 1000).toISOString();
+    }
+  }
+  if (initialSyncFromDate) {
+    const d = new Date(initialSyncFromDate);
+    if (!isNaN(d.getTime())) return d.toISOString();
+  }
+  // Default: last 30 days
+  return new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+}
+
+export async function runKsefSync(options: KsefSyncOptions): Promise<KsefSyncRunSummary> {
+  const configs = await loadConfigurations();
+  const settings = getEffectiveSyncSettings(configs);
+  const nowIso = new Date().toISOString();
+
+  if (options.trigger === 'SCHEDULE' && (!settings.enabled || !settings.autoSyncEnabled)) {
+    return {
+      runAt: nowIso,
+      trigger: options.trigger,
+      status: 'SUCCESS',
+      environment: settings.environment,
+      fetchedCount: 0,
+      createdCount: 0,
+      updatedCount: 0,
+      skippedCount: 0
+    };
+  }
+
+  if (!settings.enabled) {
+    throw new Error('KSeF integration is disabled in Finances settings.');
+  }
+  if (!settings.nip) {
+    throw new Error('ESN Poland NIP is not configured in Finances settings.');
+  }
+
+  const syncState = await getKsefSyncState();
+  const subjectTypes: KsefSubjectType[] = options.subjectTypes?.length
+    ? options.subjectTypes
+    : ['Subject1', 'Subject2', 'Subject3'];
+
+  let fetchedCount = 0;
+  let createdCount = 0;
+  let updatedCount = 0;
+  let skippedCount = 0;
+  let hasMore = false;
+  let retryAfterSeconds: number | undefined;
+  let partialReason = '';
+
+  const isManual = options.trigger === 'MANUAL';
+  // API Gateway HTTP API v2 has a 30s max timeout for synchronous calls; scheduled EventBridge Lambda has 5m
+  const maxRunMs = isManual ? 21000 : 240000;
+  const maxRetryWaitMs = isManual ? 5000 : 70000;
+  const deadlineMs = Date.now() + maxRunMs;
+
+  const setSubjectWatermark = (subjectType: KsefSubjectType, value: string) => {
+    if (options.fromDate || options.toDate || !value) return;
+    if (subjectType === 'Subject1') syncState.lastWatermarkSubject1 = value;
+    else if (subjectType === 'Subject2') syncState.lastWatermarkSubject2 = value;
+    else syncState.lastWatermarkSubject3 = value;
+  };
+
+  try {
+    const creds = await loadKsefAuthBundle();
+    const client = new KsefApiClient(settings.environment, { maxRetryWaitMs, deadlineMs });
+    const { accessToken } = await client.authenticateWithCertificate({
+      nip: settings.nip,
+      ...creds
+    });
+
+    const toIso = options.toDate ? new Date(options.toDate).toISOString() : nowIso;
+
+    subjectLoop: for (const subjectType of subjectTypes) {
+      if (Date.now() >= deadlineMs) {
+        hasMore = true;
+        partialReason = 'Batch time limit reached; remaining invoices will continue on next sync.';
+        break;
+      }
+
+      const watermark =
+        subjectType === 'Subject1'
+          ? syncState.lastWatermarkSubject1
+          : subjectType === 'Subject2'
+          ? syncState.lastWatermarkSubject2
+          : syncState.lastWatermarkSubject3;
+
+      const fromIso = computeWindowFrom(options.fromDate, watermark, settings.initialSyncFromDate);
+      const metadataList = await client.queryInvoicesMetadata({
+        accessToken,
+        subjectType,
+        fromIso,
+        toIso,
+        dateType: 'PermanentStorage'
+      });
+
+      let latestStorageInSubject = watermark || '';
+
+      for (const meta of metadataList) {
+        if (Date.now() >= deadlineMs) {
+          hasMore = true;
+          partialReason = 'Batch time limit reached; remaining invoices will continue on next sync.';
+          setSubjectWatermark(subjectType, latestStorageInSubject);
+          break subjectLoop;
+        }
+
+        fetchedCount += 1;
+
+        const existing = await findExistingDocumentByKsefNumber(meta.ksefNumber);
+        const alreadyHasKsefFiles =
+          Boolean(existing?.ksefSyncedAt) &&
+          Boolean(existing?.ksefXmlS3Key) &&
+          (!settings.generatePdfOnSync ||
+            Boolean(existing?.attachments?.some((a) => (a.contentType || '').includes('pdf'))));
+
+        if (alreadyHasKsefFiles) {
+          skippedCount += 1;
+          if (meta.permanentStorageDate && meta.permanentStorageDate > latestStorageInSubject) {
+            latestStorageInSubject = meta.permanentStorageDate;
+          }
+          continue;
+        }
+
+        let rawXml: string;
+        try {
+          rawXml = await client.downloadInvoiceXml(accessToken, meta.ksefNumber);
+        } catch (dlErr: any) {
+          if (dlErr instanceof KsefRateLimitError) {
+            hasMore = true;
+            retryAfterSeconds = dlErr.retryAfterSeconds;
+            partialReason = dlErr.message;
+            setSubjectWatermark(subjectType, latestStorageInSubject);
+            if (createdCount + updatedCount + skippedCount === 0) {
+              throw dlErr;
+            }
+            break subjectLoop;
+          }
+          throw dlErr;
+        }
+        const parsed = parseKsefInvoiceXml(rawXml, meta.ksefNumber);
+        const docYear = parseInt(parsed.issuedOn.substring(0, 4), 10) || new Date().getFullYear();
+        const safeKsef = meta.ksefNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
+
+        const xmlS3Key = `documents/${STAGE}/ksef/${docYear}/${safeKsef}.xml`;
+        const xmlBuffer = Buffer.from(rawXml, 'utf-8');
+        await s3Client.send(
+          new PutObjectCommand({
+            Bucket: S3_BUCKET_MEDIA,
+            Key: xmlS3Key,
+            Body: xmlBuffer,
+            ContentType: 'application/xml; charset=utf-8'
+          })
+        );
+
+        const xmlAttachment = {
+          fileId: `ksef_xml_${safeKsef}`,
+          fileName: `${parsed.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '_') || safeKsef}.xml`,
+          fileSize: xmlBuffer.byteLength,
+          contentType: 'application/xml',
+          s3Key: xmlS3Key,
+          uploadedAt: new Date().toISOString()
+        };
+
+        let pdfAttachment:
+          | {
+              fileId: string;
+              fileName: string;
+              fileSize: number;
+              contentType: string;
+              s3Key: string;
+              uploadedAt: string;
+            }
+          | undefined;
+
+        if (settings.generatePdfOnSync) {
+          try {
+            const pdfBuffer = await renderKsefInvoicePdfBuffer({
+              rawXml: xmlBuffer,
+              parsed,
+              environment: settings.environment,
+              ksefAcquisitionDate: meta.invoicingDate || meta.permanentStorageDate
+            });
+            const pdfS3Key = `documents/${STAGE}/ksef/${docYear}/${safeKsef}.pdf`;
+            await s3Client.send(
+              new PutObjectCommand({
+                Bucket: S3_BUCKET_MEDIA,
+                Key: pdfS3Key,
+                Body: pdfBuffer,
+                ContentType: 'application/pdf'
+              })
+            );
+            pdfAttachment = {
+              fileId: `ksef_pdf_${safeKsef}`,
+              fileName: `${parsed.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '_') || safeKsef}.pdf`,
+              fileSize: pdfBuffer.byteLength,
+              contentType: 'application/pdf',
+              s3Key: pdfS3Key,
+              uploadedAt: new Date().toISOString()
+            };
+          } catch (pdfErr) {
+            console.error(`Failed to render PDF for KSeF invoice ${meta.ksefNumber}`, pdfErr);
+          }
+        }
+
+        const record = mapKsefInvoiceToDocumentRecord({
+          parsed,
+          esnPolandNip: settings.nip,
+          subjectHint: subjectType,
+          existing,
+          xmlS3Key,
+          pdfAttachment,
+          xmlAttachment
+        });
+
+        await ddb.put({
+          TableName: DDB_TABLES.documents,
+          Item: JSON.parse(JSON.stringify(record))
+        });
+
+        if (existing) {
+          updatedCount += 1;
+        } else {
+          createdCount += 1;
+        }
+
+        if (meta.permanentStorageDate && meta.permanentStorageDate > latestStorageInSubject) {
+          latestStorageInSubject = meta.permanentStorageDate;
+        }
+      }
+
+      setSubjectWatermark(subjectType, latestStorageInSubject);
+    }
+
+    const finalStatus: 'SUCCESS' | 'PARTIAL' = hasMore ? 'PARTIAL' : 'SUCCESS';
+    const summary: KsefSyncRunSummary = {
+      runAt: nowIso,
+      trigger: options.trigger,
+      status: finalStatus,
+      environment: settings.environment,
+      fetchedCount,
+      createdCount,
+      updatedCount,
+      skippedCount,
+      ...(hasMore ? { hasMore: true, retryAfterSeconds, error: partialReason.slice(0, 500) } : {})
+    };
+
+    syncState.lastSyncAt = nowIso;
+    syncState.lastStatus = finalStatus;
+    syncState.lastError = hasMore ? partialReason.slice(0, 500) : '';
+    syncState.recentRuns = [summary, ...(syncState.recentRuns || [])].slice(0, 10);
+    await saveKsefSyncState(syncState);
+
+    return summary;
+  } catch (err: any) {
+    if (err instanceof KsefRateLimitError && createdCount + updatedCount + skippedCount > 0) {
+      const summary: KsefSyncRunSummary = {
+        runAt: nowIso,
+        trigger: options.trigger,
+        status: 'PARTIAL',
+        environment: settings.environment,
+        fetchedCount,
+        createdCount,
+        updatedCount,
+        skippedCount,
+        hasMore: true,
+        retryAfterSeconds: err.retryAfterSeconds,
+        error: err.message.slice(0, 500)
+      };
+      syncState.lastSyncAt = nowIso;
+      syncState.lastStatus = 'PARTIAL';
+      syncState.lastError = summary.error;
+      syncState.recentRuns = [summary, ...(syncState.recentRuns || [])].slice(0, 10);
+      await saveKsefSyncState(syncState).catch(() => {});
+      return summary;
+    }
+
+    const message = err?.response?.data
+      ? `${err.message}: ${JSON.stringify(err.response.data)}`
+      : err?.message || String(err);
+
+    const summary: KsefSyncRunSummary = {
+      runAt: nowIso,
+      trigger: options.trigger,
+      status: 'ERROR',
+      environment: settings.environment,
+      fetchedCount,
+      createdCount,
+      updatedCount,
+      skippedCount,
+      error: message.slice(0, 1000)
+    };
+
+    syncState.lastSyncAt = nowIso;
+    syncState.lastStatus = 'ERROR';
+    syncState.lastError = summary.error;
+    syncState.recentRuns = [summary, ...(syncState.recentRuns || [])].slice(0, 10);
+    await saveKsefSyncState(syncState).catch(() => {});
+
+    if (err instanceof KsefRateLimitError) {
+      throw err;
+    }
+    throw new Error(message);
+  }
+}

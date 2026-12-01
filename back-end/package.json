@@ -12,14 +12,18 @@
     "cdk": "cdk"
   },
   "dependencies": {
+    "@mdab25/ksef-pdf": "^1.1.4",
     "@react-pdf/renderer": "^4.9.0",
     "@types/react": "^19.3.0",
+    "@xmldom/xmldom": "^0.9.12",
     "axios": "^1.7.0",
     "date-fns": "^3.6.0",
+    "fast-xml-parser": "^5.12.1",
     "idea-aws": "4.3.4",
     "idea-toolbox": "7.0.1",
     "jsonwebtoken": "^9.0.2",
-    "react": "^19.3.0"
+    "react": "^19.3.0",
+    "xml-crypto": "^6.4.0"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "^10.1.0",

@@ -69,7 +69,31 @@
             class="stdInput"
             [(ngModel)]="issuedByTaxId"
             [disabled]="!canEdit"
-            placeholder="NIP kontrahenta..."
+            placeholder="NIP sprzedawcy..."
+          />
+        </div>
+      </div>
+
+      <div class="inputGrid2" style="margin-top: 10px;">
+        <div class="inputField">
+          <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.FIELD_ISSUED_TO' | translate }}</label>
+          <input
+            type="text"
+            class="stdInput"
+            [(ngModel)]="issuedTo"
+            [disabled]="!canEdit"
+            [placeholder]="'FINANCES.DOCUMENTS.FIELD_ISSUED_TO_PH' | translate"
+          />
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.FIELD_ISSUED_TO_NIP' | translate }}</label>
+          <input
+            type="text"
+            class="stdInput"
+            [(ngModel)]="issuedToTaxId"
+            [disabled]="!canEdit"
+            placeholder="NIP nabywcy..."
           />
         </div>
       </div>

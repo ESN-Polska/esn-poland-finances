@@ -970,3 +970,80 @@ body.dark {
 .customRoleItem {
   cursor: pointer;
 }
+
+.ksefActionsRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 0;
+}
+
+.ksefCredentialsPanel {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 16px;
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ksefFieldBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  label {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--text-medium);
+  }
+}
+
+.ksefFieldHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.ksefFileBtn {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ion-color-primary);
+  cursor: pointer;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--ion-color-primary);
+}
+
+.ksefPemTextarea,
+.ksefTextInput {
+  width: 100%;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--bg-body);
+  color: var(--text-dark);
+  font-size: 0.82rem;
+}
+
+.ksefPemTextarea {
+  font-family: monospace;
+  resize: vertical;
+}
+
+.ksefFieldGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+
+  @media (max-width: 600px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ksefSaveRow {
+  display: flex;
+  justify-content: flex-end;
+}

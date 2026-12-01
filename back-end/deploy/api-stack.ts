@@ -4,6 +4,7 @@ import { Duration, RemovalPolicy } from 'aws-cdk-lib';
 import * as Lambda from 'aws-cdk-lib/aws-lambda';
 import { NodejsFunction, NodejsFunctionProps } from 'aws-cdk-lib/aws-lambda-nodejs';
 import * as IAM from 'aws-cdk-lib/aws-iam';
+import * as KMS from 'aws-cdk-lib/aws-kms';
 import * as ApiGw from 'aws-cdk-lib/aws-apigatewayv2';
 import * as ApiGwAlpha from '@aws-cdk/aws-apigatewayv2-alpha';
 import * as ApiGwAlphaIntegrations from '@aws-cdk/aws-apigatewayv2-integrations-alpha';
@@ -93,7 +94,14 @@ export class ApiStack extends cdk.Stack {
       this.ddbTables[tableName] = table;
     }
 
-    // 2. Base Environment Variables for Lambda Functions
+    // 2. Dedicated KMS key for KSeF secrets in SSM Parameter Store
+    const ksefSecretsKey = new KMS.Key(this, 'KsefSecretsKey', {
+      description: `CMK for ${props.project} ${props.stage} KSeF certificate and private key`,
+      enableKeyRotation: true,
+      removalPolicy: props.removalPolicy
+    });
+
+    // 3. Base Environment Variables for Lambda Functions
     const lambdaEnv: { [key: string]: string } = {
       STAGE: props.stage,
       PROJECT: props.project,
@@ -155,10 +163,15 @@ export class ApiStack extends cdk.Stack {
     for (const controller of props.resourceControllers) {
       if (controller.isAuthFunction) continue;
 
+      const isHeavyKsefFn = controller.name === 'ksef' || controller.name === 'ksefSync';
       const fn = new NodejsFunction(this, `Fn_${controller.name}`, {
         ...defaultLambdaFnProps,
+        ...(isHeavyKsefFn ? { timeout: Duration.minutes(5), memorySize: 1024 } : {}),
         entry: `src/handlers/${controller.name}.ts`,
-        environment: lambdaEnv
+        environment: {
+          ...lambdaEnv,
+          ...(isHeavyKsefFn ? { KSEF_KMS_KEY_ID: ksefSecretsKey.keyArn } : {})
+        }
       });
       this.functions[controller.name] = fn;
 
@@ -253,21 +266,62 @@ export class ApiStack extends cdk.Stack {
       ]
     });
 
-    // Grant SSM & DDB to auth function if present
+    const ksefSsmArnPattern = `arn:aws:ssm:${region}:${cdk.Stack.of(this).account}:parameter/${props.project}/${props.stage}/ksef/*`;
+
+    const denyKsefSsmPolicy = new IAM.Policy(this, 'DenyKsefSsmAccess', {
+      statements: [
+        new IAM.PolicyStatement({
+          effect: IAM.Effect.DENY,
+          actions: [
+            'ssm:GetParameter',
+            'ssm:GetParameters',
+            'ssm:GetParametersByPath',
+            'ssm:PutParameter',
+            'ssm:DeleteParameter'
+          ],
+          resources: [ksefSsmArnPattern]
+        })
+      ]
+    });
+
+    // Grant SSM & DDB to auth function if present (explicitly denying KSeF SSM paths)
     if (authController && this.functions[authController.name]) {
       const authFn = this.functions[authController.name];
-      if (authFn.role) authFn.role.attachInlinePolicy(accessSystemsManagerPolicy);
+      if (authFn.role) {
+        authFn.role.attachInlinePolicy(accessSystemsManagerPolicy);
+        authFn.role.attachInlinePolicy(denyKsefSsmPolicy);
+      }
       for (const table of Object.values(this.ddbTables)) {
         table.grantReadData(authFn);
       }
     }
 
-    // Attach SSM & SES policy to all functions
-    for (const fn of Object.values(this.functions)) {
+    // Attach SSM & SES policy to all functions; deny KSeF SSM paths for non-KSeF functions
+    for (const [fnName, fn] of Object.entries(this.functions)) {
       if (fn.role) {
         fn.role.attachInlinePolicy(accessSystemsManagerPolicy);
         fn.role.attachInlinePolicy(accessSESPolicy);
+        if (fnName !== 'ksef' && fnName !== 'ksefSync') {
+          fn.role.attachInlinePolicy(denyKsefSsmPolicy);
+        }
       }
+    }
+
+    // Grant KSeF handler write/delete access to KSeF SSM parameters and KMS encrypt/decrypt
+    if (this.functions['ksef']?.role) {
+      this.functions['ksef'].addToRolePolicy(
+        new IAM.PolicyStatement({
+          effect: IAM.Effect.ALLOW,
+          actions: ['ssm:PutParameter', 'ssm:DeleteParameter'],
+          resources: [ksefSsmArnPattern]
+        })
+      );
+      ksefSecretsKey.grantEncryptDecrypt(this.functions['ksef']);
+    }
+
+    // Grant scheduled ksefSync handler decrypt-only access to the KSeF KMS key
+    if (this.functions['ksefSync']?.role) {
+      ksefSecretsKey.grantDecrypt(this.functions['ksefSync']);
     }
 
     // 7. Deploy default email templates to S3 media bucket
@@ -296,6 +350,15 @@ export class ApiStack extends cdk.Stack {
         schedule: Schedule.rate(Duration.days(1))
       });
       rule.addTarget(new LambdaFunctionTarget(this.functions['refreshContributors']));
+    }
+
+    // 9b. Scheduled rule to sync KSeF documents periodically
+    if (this.functions['ksefSync']) {
+      const ksefRule = new Rule(this, 'EventRuleKsefSync', {
+        ruleName: `${props.project}-${props.stage}-ksefSync`,
+        schedule: Schedule.rate(Duration.minutes(30))
+      });
+      ksefRule.addTarget(new LambdaFunctionTarget(this.functions['ksefSync']));
     }
 
     // 10. Custom Domain API Mapping

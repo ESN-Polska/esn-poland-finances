@@ -184,6 +184,12 @@
       white-space: nowrap;
 
       &.colSecName {
+        .nameBlock {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+        }
+
         .nameWrapper {
           display: flex;
           align-items: center;
@@ -198,6 +204,41 @@
           .secNameText {
             font-weight: 700;
             color: var(--ion-color-step-900, #0f172a);
+          }
+
+          .issuedDocsBadge {
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            padding: 1px 7px;
+            border-radius: 999px;
+            background: rgba(0, 174, 239, 0.12);
+            color: #0284c7;
+          }
+        }
+
+        .sectionNipSubrow {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 4px;
+          padding-left: 24px;
+
+          .miniNipTag {
+            font-size: 0.68rem;
+            font-family: monospace;
+            padding: 1px 6px;
+            border-radius: 4px;
+
+            &.secNip {
+              background: rgba(0, 174, 239, 0.08);
+              color: #0284c7;
+            }
+            &.uniNip {
+              background: rgba(142, 68, 173, 0.08);
+              color: #7e22ce;
+            }
           }
         }
       }
@@ -265,6 +306,12 @@
       &.colActionsCell {
         text-align: right;
         padding-right: 16px;
+
+        .actionsBtnGroup {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+        }
 
         .actionToggleBtn {
           background: transparent;
@@ -426,6 +473,176 @@
         color: var(--ion-color-step-400, #94a3b8);
         padding: 12px 8px;
         text-align: center;
+      }
+    }
+  }
+
+  .ddIssuedDocsCard {
+    margin-top: 14px;
+    background: var(--ion-color-step-50, #f8fafc);
+    border: 1px solid var(--ion-color-step-150, #e2e8f0);
+    border-radius: 8px;
+    padding: 12px;
+
+    .ddIssuedDocsHeader {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 8px;
+      margin-bottom: 10px;
+      border-bottom: 1px solid var(--ion-color-step-150, #e2e8f0);
+
+      .ddIssuedDocsTitleGroup {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.8rem;
+        font-weight: 700;
+        color: var(--ion-color-step-700, #334155);
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+
+        .docsIcon {
+          font-size: 1.1rem;
+          color: #16a34a;
+        }
+      }
+
+      .configureNipBtn {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        background: transparent;
+        border: 1px solid var(--ion-color-primary, #00aeef);
+        color: var(--ion-color-primary, #00aeef);
+        border-radius: 6px;
+        padding: 3px 9px;
+        font-size: 0.75rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+    }
+
+    .ddIssuedDocsEmpty {
+      font-size: 0.8rem;
+      color: var(--ion-color-step-500, #64748b);
+      padding: 8px 4px;
+    }
+
+    .ddIssuedDocsList {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .ddIssuedDocRow {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 10px;
+      background: var(--ion-card-background, #ffffff);
+      border: 1px solid var(--ion-color-step-150, #e2e8f0);
+      border-radius: 8px;
+      cursor: pointer;
+      transition: border-color 0.15s ease;
+
+      &:hover {
+        border-color: var(--ion-color-primary, #00aeef);
+      }
+
+      .ddDocMain {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 0;
+      }
+
+      .ddDocTopLine {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+
+        .ddDocNum {
+          font-weight: 700;
+          font-size: 0.84rem;
+          color: var(--ion-color-step-900, #0f172a);
+        }
+
+        .matchTypePill {
+          font-size: 0.68rem;
+          font-weight: 700;
+          padding: 1px 6px;
+          border-radius: 999px;
+          background: rgba(0, 174, 239, 0.12);
+          color: #0284c7;
+
+          &.university {
+            background: rgba(142, 68, 173, 0.12);
+            color: #7e22ce;
+          }
+        }
+
+        .ksefMiniTag {
+          font-family: monospace;
+          font-size: 0.7rem;
+          color: var(--ion-color-step-500, #64748b);
+        }
+      }
+
+      .ddDocMetaLine {
+        font-size: 0.75rem;
+        color: var(--ion-color-step-500, #64748b);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+
+      .ddDocRight {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+
+        .ddDocAmount {
+          font-weight: 700;
+          font-size: 0.86rem;
+          color: #16a34a;
+        }
+
+        .ddDocStatusBadge {
+          font-size: 0.68rem;
+          font-weight: 700;
+          padding: 2px 7px;
+          border-radius: 999px;
+
+          &.paid {
+            background: rgba(34, 197, 94, 0.12);
+            color: #16a34a;
+          }
+          &.partiallyPaid {
+            background: rgba(245, 158, 11, 0.14);
+            color: #d97706;
+          }
+          &.unpaid {
+            background: rgba(239, 68, 68, 0.12);
+            color: #dc2626;
+          }
+        }
+
+        .ddDocFileLink {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 26px;
+          height: 26px;
+          border-radius: 6px;
+          background: rgba(0, 174, 239, 0.1);
+          color: #0284c7;
+          font-size: 0.95rem;
+        }
       }
     }
   }

@@ -28,7 +28,9 @@ const apiResources: ResourceController[] = [
   { name: 'accountingDocuments', paths: ['/accounting-documents', '/accounting-documents/{id}'] },
   { name: 'cashflowTransactions', paths: ['/cashflow-transactions', '/cashflow-transactions/import', '/cashflow-transactions/{id}'] },
   { name: 'fiscalReports', paths: ['/fiscal-reports', '/fiscal-reports/{year}', '/fiscal-reports/{year}/{month}'] },
-  { name: 'financialSubledgers', paths: ['/financial-subledgers', '/financial-subledgers/{type}', '/financial-subledgers/{type}/{id}'] }
+  { name: 'financialSubledgers', paths: ['/financial-subledgers', '/financial-subledgers/{type}', '/financial-subledgers/{type}/{id}'] },
+  { name: 'ksef', paths: ['/ksef/status', '/ksef/credentials', '/ksef/test', '/ksef/sync'] },
+  { name: 'ksefSync' }
 ];
 
 //
@@ -74,6 +76,10 @@ const tables: { [tableName: string]: DDBTable } = {
         indexName: 'byYear',
         partitionKey: { name: 'year', type: DDB.AttributeType.NUMBER },
         sortKey: { name: 'issuedOn', type: DDB.AttributeType.STRING }
+      },
+      {
+        indexName: 'byKsefNumber',
+        partitionKey: { name: 'ksefNumber', type: DDB.AttributeType.STRING }
       }
     ]
   },

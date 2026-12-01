@@ -1,5 +1,6 @@
 import { Resource } from 'idea-toolbox';
 import { FinancialRequestType } from './financial-request.model';
+import { isValidPolishNip, normalizeNip } from './nip.util';
 export { FinancialRequestType };
 
 export const DEFAULT_TIMEZONE = 'Europe/Warsaw';
@@ -48,6 +49,28 @@ export type CsvImportScheme = 'ERSTE_BANK_POLSKA';
 
 export type NumberDisplayFormat = 'STANDARD' | 'ACCOUNTING';
 
+export type KsefEnvironment = 'PROD' | 'DEMO' | 'TEST';
+
+export interface KsefModuleConfiguration {
+  enabled: boolean;
+  environment: KsefEnvironment;
+  esnPolandNip: string;
+  autoSyncEnabled: boolean;
+  syncIntervalMinutes?: number;
+  generatePdfOnSync: boolean;
+  initialSyncFromDate?: string;
+}
+
+export const DEFAULT_KSEF_CONFIGURATION: KsefModuleConfiguration = {
+  enabled: false,
+  environment: 'TEST',
+  esnPolandNip: '',
+  autoSyncEnabled: false,
+  syncIntervalMinutes: 30,
+  generatePdfOnSync: true,
+  initialSyncFromDate: ''
+};
+
 export interface FinancialModuleConfigurations {
   budgetExecutionCalculationMode: 'NET' | 'GROSS';
   numberDisplayFormat?: NumberDisplayFormat;
@@ -60,6 +83,7 @@ export interface FinancialModuleConfigurations {
     swiftBic?: string;
   };
   budgetOrganisationName?: LocalizedText;
+  ksefConfig?: KsefModuleConfiguration;
 }
 
 export const DEFAULT_FINANCES_CONFIGURATIONS: FinancialModuleConfigurations = {
@@ -71,7 +95,8 @@ export const DEFAULT_FINANCES_CONFIGURATIONS: FinancialModuleConfigurations = {
   budgetOrganisationName: {
     en: 'ESN Poland',
     pl: 'ESN Polska'
-  }
+  },
+  ksefConfig: { ...DEFAULT_KSEF_CONFIGURATION }
 };
 
 export interface RequestsModuleConfigurations {
@@ -876,6 +901,28 @@ export class Configurations extends Resource {
       budgetOrganisationName: {
         en: this.clean(x.financesConfig?.budgetOrganisationName?.en, String, 'ESN Poland'),
         pl: this.clean(x.financesConfig?.budgetOrganisationName?.pl, String, 'ESN Polska')
+      },
+      ksefConfig: {
+        enabled: x.financesConfig?.ksefConfig?.enabled !== undefined
+          ? Boolean(x.financesConfig.ksefConfig.enabled)
+          : DEFAULT_KSEF_CONFIGURATION.enabled,
+        environment: (['PROD', 'DEMO', 'TEST'].includes(x.financesConfig?.ksefConfig?.environment)
+          ? x.financesConfig.ksefConfig.environment
+          : DEFAULT_KSEF_CONFIGURATION.environment) as KsefEnvironment,
+        esnPolandNip: normalizeNip(this.clean(x.financesConfig?.ksefConfig?.esnPolandNip, String, '')) ||
+          this.clean(x.financesConfig?.ksefConfig?.esnPolandNip, String, '').trim(),
+        autoSyncEnabled: x.financesConfig?.ksefConfig?.autoSyncEnabled !== undefined
+          ? Boolean(x.financesConfig.ksefConfig.autoSyncEnabled)
+          : DEFAULT_KSEF_CONFIGURATION.autoSyncEnabled,
+        syncIntervalMinutes: this.clean(
+          x.financesConfig?.ksefConfig?.syncIntervalMinutes,
+          Number,
+          DEFAULT_KSEF_CONFIGURATION.syncIntervalMinutes || 30
+        ),
+        generatePdfOnSync: x.financesConfig?.ksefConfig?.generatePdfOnSync !== undefined
+          ? Boolean(x.financesConfig.ksefConfig.generatePdfOnSync)
+          : DEFAULT_KSEF_CONFIGURATION.generatePdfOnSync,
+        initialSyncFromDate: this.clean(x.financesConfig?.ksefConfig?.initialSyncFromDate, String, '')
       }
     };
 
@@ -1304,6 +1351,12 @@ export class Configurations extends Resource {
     if (this.financesConfig?.firstYear !== undefined) {
       if (isNaN(this.financesConfig.firstYear) || this.financesConfig.firstYear < 1900 || this.financesConfig.firstYear > 2100) {
         errors.push('financesConfig.firstYear');
+      }
+    }
+
+    if (this.financesConfig?.ksefConfig?.esnPolandNip) {
+      if (!isValidPolishNip(this.financesConfig.ksefConfig.esnPolandNip)) {
+        errors.push('financesConfig.ksefConfig.esnPolandNip');
       }
     }
 

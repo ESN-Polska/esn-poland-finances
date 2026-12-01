@@ -2222,6 +2222,259 @@
       </ion-list>
 
 
+      <!-- KSeF 2.0 Integration & Certificate -->
+      <ion-list class="aList" *ngIf="configurations.financesConfig?.ksefConfig as ksef">
+        <ion-list-header>
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.FINANCES_KSEF_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.FINANCES_KSEF_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
+
+        <ion-item>
+          <ion-label class="ion-text-wrap">
+            <h3>{{ 'CONFIGURATIONS.FINANCES_KSEF_ENABLED' | translate }}</h3>
+            <p>{{ 'CONFIGURATIONS.FINANCES_KSEF_ENABLED_I' | translate }}</p>
+          </ion-label>
+          <ion-toggle
+            slot="end"
+            [disabled]="!canModifyFinances()"
+            [(ngModel)]="ksef.enabled"
+            (ionChange)="onKsefSettingChange()"
+          ></ion-toggle>
+        </ion-item>
+
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_KSEF_ENV' | translate }}</ion-label>
+          <ion-select
+            interface="popover"
+            [disabled]="!canModifyFinances()"
+            [(ngModel)]="ksef.environment"
+            (ionChange)="onKsefSettingChange()"
+          >
+            <ion-select-option value="TEST">{{ 'CONFIGURATIONS.FINANCES_KSEF_ENV_TEST' | translate }}</ion-select-option>
+            <ion-select-option value="DEMO">{{ 'CONFIGURATIONS.FINANCES_KSEF_ENV_DEMO' | translate }}</ion-select-option>
+            <ion-select-option value="PROD">{{ 'CONFIGURATIONS.FINANCES_KSEF_ENV_PROD' | translate }}</ion-select-option>
+          </ion-select>
+        </ion-item>
+
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_KSEF_NIP' | translate }}</ion-label>
+          <ion-input
+            readonly
+            [value]="ksef.esnPolandNip"
+            placeholder="5252412345"
+            (click)="canModifyFinances() && changeKsefNip()"
+          ></ion-input>
+          <ion-note slot="helper">{{ 'CONFIGURATIONS.FINANCES_KSEF_NIP_I' | translate }}</ion-note>
+          <ion-button
+            slot="end"
+            fill="clear"
+            color="medium"
+            class="ion-margin-top"
+            *ngIf="canModifyFinances()"
+            (click)="changeKsefNip()"
+            [title]="'COMMON.EDIT' | translate"
+          >
+            <ion-icon name="pencil" slot="icon-only"></ion-icon>
+          </ion-button>
+        </ion-item>
+
+        <ion-item>
+          <ion-label class="ion-text-wrap">
+            <h3>{{ 'CONFIGURATIONS.FINANCES_KSEF_AUTOSYNC' | translate }}</h3>
+            <p>{{ 'CONFIGURATIONS.FINANCES_KSEF_AUTOSYNC_I' | translate }}</p>
+          </ion-label>
+          <ion-toggle
+            slot="end"
+            [disabled]="!canModifyFinances() || !ksef.enabled"
+            [(ngModel)]="ksef.autoSyncEnabled"
+            (ionChange)="onKsefSettingChange()"
+          ></ion-toggle>
+        </ion-item>
+
+        <ion-item>
+          <ion-label class="ion-text-wrap">
+            <h3>{{ 'CONFIGURATIONS.FINANCES_KSEF_GENERATE_PDF' | translate }}</h3>
+            <p>{{ 'CONFIGURATIONS.FINANCES_KSEF_GENERATE_PDF_I' | translate }}</p>
+          </ion-label>
+          <ion-toggle
+            slot="end"
+            [disabled]="!canModifyFinances()"
+            [(ngModel)]="ksef.generatePdfOnSync"
+            (ionChange)="onKsefSettingChange()"
+          ></ion-toggle>
+        </ion-item>
+
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_KSEF_INITIAL_FROM' | translate }}</ion-label>
+          <ion-input
+            type="date"
+            [disabled]="!canModifyFinances()"
+            [(ngModel)]="ksef.initialSyncFromDate"
+            (ionBlur)="onKsefSettingChange()"
+          ></ion-input>
+          <ion-note slot="helper">{{ 'CONFIGURATIONS.FINANCES_KSEF_INITIAL_FROM_I' | translate }}</ion-note>
+        </ion-item>
+
+        <!-- Certificate & Private Key Status -->
+        <ion-item>
+          <ion-icon
+            slot="start"
+            [name]="ksefStatusData?.credentials?.hasCertificate && ksefStatusData?.credentials?.hasPrivateKey ? 'shield-checkmark-outline' : 'key-outline'"
+            [color]="ksefStatusData?.credentials?.certificateInfo?.isExpired ? 'danger' : (ksefStatusData?.credentials?.hasCertificate && ksefStatusData?.credentials?.hasPrivateKey ? 'success' : 'medium')"
+          ></ion-icon>
+          <ion-label class="ion-text-wrap">
+            <h3>{{ 'CONFIGURATIONS.FINANCES_KSEF_CERT_STATUS' | translate }}</h3>
+            <p *ngIf="ksefStatusLoading">{{ 'COMMON.LOADING' | translate }}</p>
+            <p *ngIf="!ksefStatusLoading && ksefStatusData?.credentials?.certificateInfo as certInfo">
+              {{ certInfo.subject }} ({{ certInfo.keyType | uppercase }})<br />
+              {{ 'CONFIGURATIONS.FINANCES_KSEF_CERT_VALID_TO' | translate }}: {{ certInfo.validTo | appDate }}
+              • SHA-256: {{ certInfo.fingerprintSha256 | slice:0:16 }}...
+            </p>
+            <p *ngIf="!ksefStatusLoading && !(ksefStatusData?.credentials?.hasCertificate && ksefStatusData?.credentials?.hasPrivateKey)">
+              {{ 'CONFIGURATIONS.FINANCES_KSEF_CERT_MISSING' | translate }}
+            </p>
+            <p *ngIf="ksefStatusData?.syncState?.lastSyncAt" style="margin-top: 4px;">
+              {{ 'CONFIGURATIONS.FINANCES_KSEF_LAST_SYNC' | translate }}: {{ ksefStatusData.syncState.lastSyncAt | appDate }}
+              ({{ ksefStatusData.syncState.lastStatus || '-' }})
+            </p>
+            <p *ngIf="ksefStatusData?.syncState?.lastError" style="color: var(--ion-color-danger); margin-top: 4px;">
+              {{ ksefStatusData.syncState.lastError }}
+            </p>
+          </ion-label>
+          <ion-badge
+            slot="end"
+            [color]="ksefStatusData?.credentials?.certificateInfo?.isExpired ? 'danger' : (ksefStatusData?.credentials?.hasCertificate && ksefStatusData?.credentials?.hasPrivateKey ? 'success' : 'warning')"
+          >
+            {{
+              (ksefStatusData?.credentials?.certificateInfo?.isExpired
+                ? 'CONFIGURATIONS.FINANCES_KSEF_CERT_EXPIRED'
+                : ksefStatusData?.credentials?.hasCertificate && ksefStatusData?.credentials?.hasPrivateKey
+                ? 'CONFIGURATIONS.FINANCES_KSEF_CERT_CONFIGURED'
+                : 'CONFIGURATIONS.FINANCES_KSEF_CERT_NOT_SET') | translate
+            }}
+          </ion-badge>
+        </ion-item>
+
+        <!-- Action Buttons Row -->
+        <ion-item *ngIf="canModifyFinances()">
+          <div class="ksefActionsRow">
+            <ion-button
+              fill="outline"
+              size="small"
+              color="primary"
+              (click)="showKsefCredentialsForm = !showKsefCredentialsForm"
+            >
+              <ion-icon slot="start" name="key-outline"></ion-icon>
+              {{ (showKsefCredentialsForm ? 'COMMON.CANCEL' : 'CONFIGURATIONS.FINANCES_KSEF_CONFIGURE_CREDS') | translate }}
+            </ion-button>
+
+            <ion-button
+              *ngIf="ksefStatusData?.credentials?.hasCertificate"
+              fill="outline"
+              size="small"
+              color="secondary"
+              [disabled]="isTestingKsef || !ksef.esnPolandNip"
+              (click)="testKsefConnection()"
+            >
+              <ion-icon slot="start" name="pulse-outline"></ion-icon>
+              {{ (isTestingKsef ? 'COMMON.LOADING' : 'CONFIGURATIONS.FINANCES_KSEF_TEST_BTN') | translate }}
+            </ion-button>
+
+            <ion-button
+              *ngIf="ksefStatusData?.credentials?.hasCertificate && ksef.enabled"
+              fill="solid"
+              size="small"
+              color="primary"
+              [disabled]="isSyncingKsef"
+              (click)="triggerKsefSyncFromSettings()"
+            >
+              <ion-icon slot="start" name="sync-outline"></ion-icon>
+              {{ (isSyncingKsef ? 'FINANCES.DOCUMENTS.KSEF_SYNCING' : 'FINANCES.DOCUMENTS.SYNC_KSEF_BTN') | translate }}
+            </ion-button>
+
+            <ion-button
+              *ngIf="ksefStatusData?.credentials?.hasCertificate"
+              fill="clear"
+              size="small"
+              color="danger"
+              (click)="deleteKsefCredentialsConfirm()"
+            >
+              <ion-icon slot="start" name="trash-outline"></ion-icon>
+              {{ 'CONFIGURATIONS.FINANCES_KSEF_REMOVE_CREDS' | translate }}
+            </ion-button>
+          </div>
+        </ion-item>
+
+        <!-- Certificate + Private Key Upload Form -->
+        <div class="ksefCredentialsPanel" *ngIf="showKsefCredentialsForm && canModifyFinances()">
+          <div class="ksefFieldBlock">
+            <div class="ksefFieldHeader">
+              <label>{{ 'CONFIGURATIONS.FINANCES_KSEF_CERT_PEM' | translate }}</label>
+              <label class="ksefFileBtn">
+                <input type="file" accept=".pem,.crt,.cer" (change)="onKsefFilePicked($event, 'cert')" hidden />
+                {{ 'CONFIGURATIONS.FINANCES_KSEF_LOAD_FILE' | translate }}
+              </label>
+            </div>
+            <textarea
+              class="ksefPemTextarea"
+              rows="4"
+              [(ngModel)]="ksefCertPemInput"
+              placeholder="-----BEGIN CERTIFICATE-----&#10;...&#10;-----END CERTIFICATE-----"
+            ></textarea>
+          </div>
+
+          <div class="ksefFieldBlock">
+            <div class="ksefFieldHeader">
+              <label>{{ 'CONFIGURATIONS.FINANCES_KSEF_KEY_PEM' | translate }}</label>
+              <label class="ksefFileBtn">
+                <input type="file" accept=".pem,.key" (change)="onKsefFilePicked($event, 'key')" hidden />
+                {{ 'CONFIGURATIONS.FINANCES_KSEF_LOAD_FILE' | translate }}
+              </label>
+            </div>
+            <textarea
+              class="ksefPemTextarea"
+              rows="4"
+              [(ngModel)]="ksefKeyPemInput"
+              placeholder="-----BEGIN PRIVATE KEY-----&#10;...&#10;-----END PRIVATE KEY-----"
+            ></textarea>
+          </div>
+
+          <div class="ksefFieldGrid">
+            <div class="ksefFieldBlock">
+              <label>{{ 'CONFIGURATIONS.FINANCES_KSEF_PASSPHRASE' | translate }}</label>
+              <input
+                type="password"
+                class="ksefTextInput"
+                [(ngModel)]="ksefPassphraseInput"
+                [placeholder]="'CONFIGURATIONS.FINANCES_KSEF_PASSPHRASE_PH' | translate"
+              />
+            </div>
+
+            <div class="ksefFieldBlock">
+              <label>{{ 'CONFIGURATIONS.FINANCES_KSEF_SUBJECT_TYPE' | translate }}</label>
+              <select class="ksefTextInput" [(ngModel)]="ksefSubjectIdentifierType">
+                <option value="certificateSubject">certificateSubject</option>
+                <option value="certificateFingerprint">certificateFingerprint</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="ksefSaveRow">
+            <ion-button
+              fill="solid"
+              color="primary"
+              [disabled]="isSavingKsefCredentials"
+              (click)="saveKsefCredentials()"
+            >
+              <ion-icon slot="start" name="save-outline"></ion-icon>
+              {{ (isSavingKsefCredentials ? 'COMMON.SAVING' : 'CONFIGURATIONS.FINANCES_KSEF_SAVE_CREDS') | translate }}
+            </ion-button>
+          </div>
+        </div>
+      </ion-list>
+
       <!-- Finances Subtabs Reordering -->
       <ion-list class="aList">
         <ion-list-header>

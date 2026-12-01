@@ -68,12 +68,30 @@
               >
                 <!-- Name -->
                 <td class="colSecName">
-                  <div class="nameWrapper">
-                    <ion-icon
-                      class="expandIcon"
-                      [name]="expandedSectionId === s.id ? 'chevron-down' : 'chevron-forward'"
-                    ></ion-icon>
-                    <span class="secNameText">{{ s.sectionName }}</span>
+                  <div class="nameBlock">
+                    <div class="nameWrapper">
+                      <ion-icon
+                        class="expandIcon"
+                        [name]="expandedSectionId === s.id ? 'chevron-down' : 'chevron-forward'"
+                      ></ion-icon>
+                      <span class="secNameText">{{ s.sectionName }}</span>
+                      <span
+                        class="issuedDocsBadge"
+                        *ngIf="getSectionIssuedDocuments(s).length > 0"
+                        [title]="'FINANCES.SECTIONS.DRILLDOWN_ISSUED_DOCS_TITLE' | translate"
+                      >
+                        <ion-icon name="document-text-outline"></ion-icon>
+                        {{ getSectionIssuedDocuments(s).length }}
+                      </span>
+                    </div>
+                    <div class="sectionNipSubrow" *ngIf="s.sectionNips?.length || s.universityNips?.length">
+                      <span class="miniNipTag secNip" *ngFor="let n of s.sectionNips">
+                        {{ 'FINANCES.SECTIONS.BADGE_SECTION_NIP' | translate }}: {{ formatNipDisplay(n) }}
+                      </span>
+                      <span class="miniNipTag uniNip" *ngFor="let n of s.universityNips">
+                        {{ 'FINANCES.SECTIONS.BADGE_UNIVERSITY_NIP' | translate }}: {{ formatNipDisplay(n) }}
+                      </span>
+                    </div>
                   </div>
                 </td>
 
@@ -138,16 +156,25 @@
 
                 <!-- Actions -->
                 <td class="colActionsCell" (click)="$event.stopPropagation()">
-                  <button
-                    *ngIf="canEdit && !isArchived"
-                    type="button"
-                    class="actionToggleBtn"
-                    [class.btnActive]="s.isActive"
-                    (click)="toggleSectionActive(s, $event)"
-                    [title]="(s.isActive ? 'FINANCES.SECTIONS.DEACTIVATE_BTN' : 'FINANCES.SECTIONS.ACTIVATE_BTN') | translate"
-                  >
-                    <ion-icon [name]="s.isActive ? 'pause-circle-outline' : 'play-circle-outline'"></ion-icon>
-                  </button>
+                  <div class="actionsBtnGroup" *ngIf="canEdit && !isArchived">
+                    <button
+                      type="button"
+                      class="actionToggleBtn"
+                      (click)="openEditSectionModal(s, $event)"
+                      [title]="'COMMON.EDIT' | translate"
+                    >
+                      <ion-icon name="create-outline"></ion-icon>
+                    </button>
+                    <button
+                      type="button"
+                      class="actionToggleBtn"
+                      [class.btnActive]="s.isActive"
+                      (click)="toggleSectionActive(s, $event)"
+                      [title]="(s.isActive ? 'FINANCES.SECTIONS.DEACTIVATE_BTN' : 'FINANCES.SECTIONS.ACTIVATE_BTN') | translate"
+                    >
+                      <ion-icon [name]="s.isActive ? 'pause-circle-outline' : 'play-circle-outline'"></ion-icon>
+                    </button>
+                  </div>
                 </td>
               </tr>
 
@@ -230,6 +257,98 @@
                         <ng-template #noDel>
                           <div class="ddEmpty">{{ 'FINANCES.SECTIONS.NO_DRILLDOWN_OPERATIONS' | translate:{ year: stateService.activeYear } }}</div>
                         </ng-template>
+                      </div>
+                    </div>
+
+                    <!-- 4. Documents Issued by ESN Poland (Matched by Section / University NIP) -->
+                    <div class="ddIssuedDocsCard">
+                      <div class="ddIssuedDocsHeader">
+                        <div class="ddIssuedDocsTitleGroup">
+                          <ion-icon name="document-text-outline" class="docsIcon"></ion-icon>
+                          <span>
+                            {{ 'FINANCES.SECTIONS.DRILLDOWN_ISSUED_DOCS_TITLE' | translate }} ({{ getSectionIssuedDocuments(s).length }})
+                          </span>
+                        </div>
+                        <button
+                          *ngIf="canEdit && !isArchived && s.getAllNips().length === 0"
+                          type="button"
+                          class="configureNipBtn"
+                          (click)="openEditSectionModal(s, $event)"
+                        >
+                          <ion-icon name="add-circle-outline"></ion-icon>
+                          {{ 'FINANCES.SECTIONS.CONFIGURE_NIPS_BTN' | translate }}
+                        </button>
+                      </div>
+
+                      <div class="ddIssuedDocsEmpty" *ngIf="s.getAllNips().length === 0">
+                        {{ 'FINANCES.SECTIONS.NO_NIPS_CONFIGURED' | translate }}
+                      </div>
+
+                      <div class="ddIssuedDocsEmpty" *ngIf="s.getAllNips().length > 0 && getSectionIssuedDocuments(s).length === 0">
+                        {{ 'FINANCES.SECTIONS.NO_ISSUED_DOCS' | translate:{ year: stateService.activeYear } }}
+                      </div>
+
+                      <div class="ddIssuedDocsList" *ngIf="getSectionIssuedDocuments(s).length > 0">
+                        <div
+                          class="ddIssuedDocRow"
+                          *ngFor="let doc of getSectionIssuedDocuments(s)"
+                          (click)="openDocumentModal(doc, $event)"
+                        >
+                          <div class="ddDocMain">
+                            <div class="ddDocTopLine">
+                              <span class="ddDocNum">{{ doc.invoiceNumber }}</span>
+                              <span
+                                class="matchTypePill"
+                                [class.university]="getIssuedDocMatchType(s, doc) === 'UNIVERSITY'"
+                              >
+                                {{
+                                  (getIssuedDocMatchType(s, doc) === 'UNIVERSITY'
+                                    ? 'FINANCES.SECTIONS.MATCH_UNIVERSITY'
+                                    : getIssuedDocMatchType(s, doc) === 'BOTH'
+                                    ? 'FINANCES.SECTIONS.MATCH_BOTH'
+                                    : 'FINANCES.SECTIONS.MATCH_SECTION') | translate
+                                }}
+                              </span>
+                              <span class="ksefMiniTag" *ngIf="doc.ksefNumber" [title]="doc.ksefNumber">
+                                KSeF: {{ doc.ksefNumber | slice:0:18 }}...
+                              </span>
+                            </div>
+                            <div class="ddDocMetaLine">
+                              <span>{{ doc.issuedOn | appDate }}</span>
+                              <span *ngIf="doc.paymentDeadline">• {{ 'FINANCES.DOCUMENTS.FIELD_DUE_DATE' | translate }}: {{ doc.paymentDeadline | appDate }}</span>
+                              <span *ngIf="doc.issuedTo">• {{ doc.issuedTo }}</span>
+                              <span *ngIf="doc.issuedToTaxId">({{ formatNipDisplay(doc.issuedToTaxId) }})</span>
+                            </div>
+                          </div>
+
+                          <div class="ddDocRight">
+                            <span class="ddDocAmount">{{ doc.grossAmount | financeNumber:{ currency: doc.currency } }}</span>
+                            <span
+                              class="ddDocStatusBadge"
+                              [class.paid]="isIssuedDocPaid(doc)"
+                              [class.partiallyPaid]="isIssuedDocPartiallyPaid(doc)"
+                              [class.unpaid]="!isIssuedDocPaid(doc) && !isIssuedDocPartiallyPaid(doc)"
+                            >
+                              {{
+                                isIssuedDocPaid(doc)
+                                  ? ('FINANCES.DOCUMENTS.STATUS_PAID' | translate)
+                                  : isIssuedDocPartiallyPaid(doc)
+                                  ? ('FINANCES.DOCUMENTS.STATUS_PARTIALLY_PAID' | translate:{ paid: (doc.paidAmount | number:'1.2-2'), gross: (doc.grossAmount | number:'1.2-2') })
+                                  : ('FINANCES.DOCUMENTS.STATUS_UNPAID' | translate)
+                              }}
+                            </span>
+                            <a
+                              *ngFor="let att of doc.attachments"
+                              [href]="att.url"
+                              target="_blank"
+                              class="ddDocFileLink"
+                              (click)="$event.stopPropagation()"
+                              [title]="att.fileName || att.name || 'Document'"
+                            >
+                              <ion-icon [name]="(att.contentType || '').includes('xml') ? 'code-slash-outline' : 'document-outline'"></ion-icon>
+                            </a>
+                          </div>
+                        </div>
                       </div>
                     </div>
                   </div>

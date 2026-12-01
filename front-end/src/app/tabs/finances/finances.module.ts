@@ -18,6 +18,7 @@ import { CsvImportModalComponent } from './modals/csv-import-modal/csv-import-mo
 import { BudgetHistoryModalComponent } from './modals/budget-history-modal/budget-history-modal.component';
 import { DocumentEditModalComponent } from './modals/document-edit-modal/document-edit-modal.component';
 import { TransactionOptionsModalComponent } from './modals/transaction-options-modal/transaction-options-modal.component';
+import { SectionEditModalComponent } from './modals/section-edit-modal/section-edit-modal.component';
 
 // Subtabs
 import { SummarySubtabComponent } from './subtabs/summary/summary-subtab.component';
@@ -52,6 +53,7 @@ import { AppDatePipe } from '../../pipes/app-date.pipe';
     BudgetHistoryModalComponent,
     DocumentEditModalComponent,
     TransactionOptionsModalComponent,
+    SectionEditModalComponent,
     SummarySubtabComponent,
     BudgetSubtabComponent,
     DocumentsSubtabComponent,

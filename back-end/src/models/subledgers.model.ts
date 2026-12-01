@@ -1,6 +1,7 @@
 import { Resource } from 'idea-toolbox';
 import { Currency } from './financial-request.model';
 import { DocumentAttachmentItem } from './accounting-document.model';
+import { normalizeNipList } from './nip.util';
 
 // ==========================================
 // 1. MONTHLY RECONCILIATION (SUMMARY SUBTAB)
@@ -493,6 +494,9 @@ export class SectionSubAccount extends Resource {
   isActive: boolean;
   deactivatedAtYear?: number;
   notes?: string;
+  sectionNips: string[];
+  universityName?: string;
+  universityNips: string[];
 
   get openingBalance(): number {
     return this.startingBalance;
@@ -544,7 +548,75 @@ export class SectionSubAccount extends Resource {
     this.isActive = x.isActive !== false;
     this.deactivatedAtYear = x.deactivatedAtYear ? Number(x.deactivatedAtYear) : undefined;
     this.notes = this.clean(x.notes, String, '');
+    this.sectionNips = normalizeNipList(x.sectionNips);
+    this.universityName = this.clean(x.universityName, String, '');
+    this.universityNips = normalizeNipList(x.universityNips);
   }
+
+  getAllNips(): string[] {
+    return Array.from(new Set([...(this.sectionNips || []), ...(this.universityNips || [])]));
+  }
+}
+
+export class SectionProfileRecord extends Resource {
+  id: string;
+  subledgerType: string = 'section_profile';
+  year: number = 0;
+  sectionCode: string;
+  sectionName: string;
+  sectionNips: string[];
+  universityName?: string;
+  universityNips: string[];
+  updatedAt?: string;
+
+  constructor(data?: any) {
+    super();
+    if (data) {
+      this.load(data);
+    }
+  }
+
+  load(x: any): void {
+    super.load(x);
+    this.sectionCode = this.clean(x.sectionCode, String, '').trim();
+    const safeCode = this.sectionCode.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+    this.id = this.clean(x.id, String, safeCode ? `profile_${safeCode}` : '');
+    this.subledgerType = 'section_profile';
+    this.year = 0;
+    this.sectionName = this.clean(x.sectionName, String, '');
+    this.sectionNips = normalizeNipList(x.sectionNips);
+    this.universityName = this.clean(x.universityName, String, '');
+    this.universityNips = normalizeNipList(x.universityNips);
+    this.updatedAt = this.clean(x.updatedAt, String, new Date().toISOString());
+  }
+}
+
+export interface KsefSyncRunSummary {
+  runAt: string;
+  trigger: 'SCHEDULE' | 'MANUAL';
+  status: 'SUCCESS' | 'PARTIAL' | 'ERROR';
+  environment: string;
+  fetchedCount: number;
+  createdCount: number;
+  updatedCount: number;
+  skippedCount: number;
+  hasMore?: boolean;
+  retryAfterSeconds?: number;
+  error?: string;
+}
+
+export interface KsefSyncStateRecord {
+  id: string;
+  subledgerType: 'ksef_sync';
+  year: 0;
+  lastSyncAt?: string;
+  lastWatermarkSubject1?: string;
+  lastWatermarkSubject2?: string;
+  lastWatermarkSubject3?: string;
+  lastStatus?: 'SUCCESS' | 'PARTIAL' | 'ERROR';
+  lastError?: string;
+  recentRuns?: KsefSyncRunSummary[];
+  updatedAt?: string;
 }
 
 // ==========================================

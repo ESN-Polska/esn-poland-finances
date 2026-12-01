@@ -34,6 +34,8 @@ export class DocumentEditModalComponent implements OnInit {
   public ksefNumber: string = '';
   public issuedBy: string = '';
   public issuedByTaxId: string = '';
+  public issuedTo: string = '';
+  public issuedToTaxId: string = '';
   public issuedOn: string = new Date().toISOString().substring(0, 10);
   public saleDate: string = '';
   public paymentDeadline: string = '';
@@ -66,6 +68,8 @@ export class DocumentEditModalComponent implements OnInit {
       this.ksefNumber = this.document.ksefNumber || '';
       this.issuedBy = this.document.issuedBy || '';
       this.issuedByTaxId = this.document.issuedByTaxId || '';
+      this.issuedTo = this.document.issuedTo || '';
+      this.issuedToTaxId = this.document.issuedToTaxId || '';
       this.issuedOn = (this.document.issuedOn || '').substring(0, 10) || new Date().toISOString().substring(0, 10);
       this.saleDate = (this.document.saleDate || '').substring(0, 10);
       this.paymentDeadline = (this.document.paymentDeadline || '').substring(0, 10);
@@ -271,6 +275,8 @@ export class DocumentEditModalComponent implements OnInit {
     docData.ksefNumber = this.ksefNumber.trim();
     docData.issuedBy = this.issuedBy.trim();
     docData.issuedByTaxId = this.issuedByTaxId.trim();
+    docData.issuedTo = this.issuedTo.trim();
+    docData.issuedToTaxId = this.issuedToTaxId.trim();
     docData.issuedOn = this.issuedOn;
     docData.saleDate = this.saleDate || this.issuedOn;
     docData.paymentDeadline = this.paymentDeadline || undefined;

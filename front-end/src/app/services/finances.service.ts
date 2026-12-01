@@ -229,4 +229,64 @@ export class FinancesService {
   public async deleteSubledgerItem(type: string, id: string): Promise<void> {
     await this.api.deleteResource(['financial-subledgers', type, id]);
   }
+
+  // ==========================================
+  // 6. KSEF INTEGRATION ENDPOINTS
+  // ==========================================
+
+  public async getKsefStatus(): Promise<{
+    credentials: {
+      hasCertificate: boolean;
+      hasPrivateKey: boolean;
+      subjectIdentifierType: 'certificateSubject' | 'certificateFingerprint';
+      certificateInfo?: {
+        subject: string;
+        issuer: string;
+        validFrom: string;
+        validTo: string;
+        fingerprintSha256: string;
+        serialNumber: string;
+        keyType: 'rsa' | 'ec';
+        isExpired: boolean;
+      };
+    };
+    syncState: {
+      lastSyncAt?: string;
+      lastStatus?: 'SUCCESS' | 'PARTIAL' | 'ERROR';
+      lastError?: string;
+      recentRuns?: any[];
+    };
+  }> {
+    return await this.api.getResource(['ksef', 'status']);
+  }
+
+  public async saveKsefCredentials(payload: {
+    certificatePem: string;
+    privateKeyPem: string;
+    passphrase?: string;
+    subjectIdentifierType?: 'certificateSubject' | 'certificateFingerprint';
+  }): Promise<any> {
+    return await this.api.putResource(['ksef', 'credentials'], { body: payload });
+  }
+
+  public async deleteKsefCredentials(): Promise<any> {
+    return await this.api.deleteResource(['ksef', 'credentials']);
+  }
+
+  public async testKsefConnection(): Promise<{
+    success: boolean;
+    environment: string;
+    nip: string;
+    accessTokenValidUntil?: string;
+  }> {
+    return await this.api.postResource(['ksef', 'test'], { body: {} });
+  }
+
+  public async triggerKsefSync(options?: {
+    fromDate?: string;
+    toDate?: string;
+    subjectTypes?: ('Subject1' | 'Subject2' | 'Subject3')[];
+  }): Promise<{ success: boolean; summary: any }> {
+    return await this.api.postResource(['ksef', 'sync'], { body: options || {} });
+  }
 }

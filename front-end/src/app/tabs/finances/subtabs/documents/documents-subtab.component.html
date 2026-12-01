@@ -7,19 +7,74 @@
   <div *ngIf="!loading" class="docsContent">
     <!-- Filters & Search Toolbar -->
     <div class="toolbarCard">
-      <div class="searchAndAddRow">
-        <div class="searchWrapper">
-          <ion-icon name="search-outline" class="searchIcon"></ion-icon>
-          <input
-            type="text"
-            class="searchInput"
-            [(ngModel)]="searchQuery"
-            [placeholder]="'FINANCES.DOCUMENTS.SEARCH_PLACEHOLDER' | translate"
-          />
-          <button *ngIf="searchQuery" class="clearBtn" (click)="clearSearch()">
-            <ion-icon name="close-circle"></ion-icon>
-          </button>
+      <div class="searchWrapper">
+        <ion-icon name="search-outline" class="searchIcon"></ion-icon>
+        <input
+          type="text"
+          class="searchInput"
+          [(ngModel)]="searchQuery"
+          [placeholder]="'FINANCES.DOCUMENTS.SEARCH_PLACEHOLDER' | translate"
+        />
+        <button *ngIf="searchQuery" class="clearBtn" (click)="clearSearch()">
+          <ion-icon name="close-circle"></ion-icon>
+        </button>
+      </div>
+
+      <div class="filterDropdowns">
+        <!-- Type Filter -->
+        <div class="dropdownGroup">
+          <span class="dropdownLabel">{{ 'COMMON.TYPE' | translate }}:</span>
+          <ion-select
+            interface="popover"
+            class="filterSelect typeSelect"
+            [(ngModel)]="typeFilter"
+          >
+            <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
+            <ion-select-option value="COST">{{ 'FINANCES.DOCUMENTS.FILTER_COST' | translate }}</ion-select-option>
+            <ion-select-option value="REVENUE">{{ 'FINANCES.DOCUMENTS.FILTER_REVENUE' | translate }}</ion-select-option>
+          </ion-select>
         </div>
+
+        <!-- Payment Status Filter -->
+        <div class="dropdownGroup">
+          <span class="dropdownLabel">{{ 'FINANCES.DOCUMENTS.COL_STATUS' | translate }}:</span>
+          <ion-select
+            interface="popover"
+            class="filterSelect statusSelect"
+            [(ngModel)]="statusFilter"
+          >
+            <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
+            <ion-select-option value="UNPAID">{{ 'FINANCES.DOCUMENTS.FILTER_UNPAID' | translate }}</ion-select-option>
+            <ion-select-option value="PARTIALLY_PAID">{{ 'FINANCES.DOCUMENTS.FILTER_PARTIALLY_PAID' | translate }}</ion-select-option>
+            <ion-select-option value="PAID">{{ 'FINANCES.DOCUMENTS.FILTER_PAID' | translate }}</ion-select-option>
+          </ion-select>
+        </div>
+
+        <!-- Additional Filter (Needs Coding / KSeF) -->
+        <div class="dropdownGroup">
+          <span class="dropdownLabel">{{ 'FINANCES.DOCUMENTS.FILTER_MORE_LABEL' | translate }}:</span>
+          <ion-select
+            interface="popover"
+            class="filterSelect extraSelect"
+            [(ngModel)]="extraFilter"
+          >
+            <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
+            <ion-select-option value="NEEDS_CODING">{{ 'FINANCES.DOCUMENTS.FILTER_NEEDS_CODING' | translate }}</ion-select-option>
+            <ion-select-option value="KSEF">KSeF</ion-select-option>
+          </ion-select>
+        </div>
+
+        <ion-button
+          *ngIf="canEdit && !isArchived && isKsefEnabled"
+          fill="outline"
+          color="secondary"
+          class="addDocBtn"
+          [disabled]="syncingKsef"
+          (click)="syncKsefNow()"
+        >
+          <ion-icon slot="start" name="sync-outline"></ion-icon>
+          {{ (syncingKsef ? 'FINANCES.DOCUMENTS.KSEF_SYNCING' : 'FINANCES.DOCUMENTS.SYNC_KSEF_BTN') | translate }}
+        </ion-button>
 
         <ion-button
           *ngIf="canEdit && !isArchived"
@@ -31,68 +86,6 @@
           <ion-icon slot="start" name="add-circle-outline"></ion-icon>
           {{ 'FINANCES.DOCUMENTS.ADD_DOC' | translate }}
         </ion-button>
-      </div>
-
-      <!-- Filter chips ribbon -->
-      <div class="filterChipsRibbon">
-        <button
-          type="button"
-          class="filterChip"
-          [class.active]="filterStatus === 'ALL'"
-          (click)="filterStatus = 'ALL'"
-        >
-          {{ 'FINANCES.DOCUMENTS.FILTER_ALL' | translate:{ count: countAll } }}
-        </button>
-
-        <button
-          type="button"
-          class="filterChip unpaidChip"
-          [class.active]="filterStatus === 'UNPAID'"
-          (click)="filterStatus = 'UNPAID'"
-        >
-          <span class="dot"></span>
-          {{ 'FINANCES.DOCUMENTS.FILTER_UNPAID' | translate }} ({{ countUnpaid }})
-        </button>
-
-        <button
-          type="button"
-          class="filterChip partiallyPaidChip"
-          [class.active]="filterStatus === 'PARTIALLY_PAID'"
-          (click)="filterStatus = 'PARTIALLY_PAID'"
-        >
-          <span class="dot"></span>
-          {{ 'FINANCES.DOCUMENTS.FILTER_PARTIALLY_PAID' | translate }} ({{ countPartiallyPaid }})
-        </button>
-
-        <button
-          type="button"
-          class="filterChip paidChip"
-          [class.active]="filterStatus === 'PAID'"
-          (click)="filterStatus = 'PAID'"
-        >
-          <span class="dot"></span>
-          {{ 'FINANCES.DOCUMENTS.FILTER_PAID' | translate }} ({{ countPaid }})
-        </button>
-
-        <button
-          type="button"
-          class="filterChip costChip"
-          [class.active]="filterStatus === 'COST'"
-          (click)="filterStatus = 'COST'"
-        >
-          <ion-icon name="trending-down-outline"></ion-icon>
-          {{ 'FINANCES.DOCUMENTS.FILTER_COST' | translate }} ({{ countCost }})
-        </button>
-
-        <button
-          type="button"
-          class="filterChip revenueChip"
-          [class.active]="filterStatus === 'REVENUE'"
-          (click)="filterStatus = 'REVENUE'"
-        >
-          <ion-icon name="trending-up-outline"></ion-icon>
-          {{ 'FINANCES.DOCUMENTS.FILTER_REVENUE' | translate }} ({{ countRevenue }})
-        </button>
       </div>
     </div>
 
@@ -148,9 +141,14 @@
                 <span class="ksefTag" *ngIf="doc.ksefNumber" [title]="doc.ksefNumber">KSeF: {{ doc.ksefNumber | slice:0:15 }}...</span>
               </td>
 
-              <!-- Issued By -->
+              <!-- Party (Seller for COST, Buyer for REVENUE) -->
               <td class="colParty">
-                <span class="partyName">{{ doc.issuedBy }}</span>
+                <span class="partyName">
+                  {{ doc.documentType === 'REVENUE' ? (doc.issuedTo || doc.issuedBy) : doc.issuedBy }}
+                </span>
+                <span class="docNotes" *ngIf="doc.documentType === 'REVENUE' && doc.issuedToTaxId">
+                  NIP: {{ doc.issuedToTaxId }}
+                </span>
                 <span class="docNotes" *ngIf="doc.notes">{{ doc.notes }}</span>
               </td>
 
