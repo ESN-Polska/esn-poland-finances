@@ -5,6 +5,7 @@ import { DocumentRecord, AccountingDocumentType, DocumentPaymentOrigin, Document
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AdvanceRecord } from '@models/subledgers.model';
 import { FinancesService } from '../../../../services/finances.service';
+import { AppService } from '../../../../app.service';
 import { MediaService } from '../../../../common/media.service';
 
 @Component({
@@ -17,6 +18,7 @@ export class DocumentEditModalComponent implements OnInit {
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
   private financesService = inject(FinancesService);
+  public app = inject(AppService);
   private mediaService = inject(MediaService);
   private translate = inject(TranslateService);
 
@@ -44,6 +46,7 @@ export class DocumentEditModalComponent implements OnInit {
   public grossAmount: number = 0;
   public netAmount: number = 0;
   public vatAmount: number = 0;
+  private lastSyncedSingleAllocAmount: number = 0;
 
   public paymentOrigin: DocumentPaymentOrigin = 'TRANSACTIONS';
   public linkedAdvanceId?: string;
@@ -84,13 +87,32 @@ export class DocumentEditModalComponent implements OnInit {
       this.linkedAdvanceAmount = this.document.linkedAdvanceAmount;
 
       this.linkedTransactions = (this.document.linkedTransactions || []).map((t) => ({ ...t }));
-      this.codeAllocations = (this.document.codeAllocations || []).map((a) => ({ ...a }));
+      const rawAllocs = this.document.codeAllocations || [];
+      const sumNet = rawAllocs.reduce((s, a) => s + (Number(a.allocatedNetAmount) || 0), 0);
+      const sumGross = rawAllocs.reduce((s, a) => s + (Number(a.allocatedGrossAmount ?? a.amount) || 0), 0);
+      const looksLikeLegacyGrossCopy =
+        this.grossAmount > 0 &&
+        Math.abs(this.grossAmount - this.netAmount) > 0.05 &&
+        Math.abs(sumNet - sumGross) <= 0.05 &&
+        sumNet > 0;
+      this.codeAllocations = rawAllocs.map((a) => {
+        const allocGross = Number(a.allocatedGrossAmount ?? a.amount) || 0;
+        let allocNet = Number(a.allocatedNetAmount);
+        if (looksLikeLegacyGrossCopy || isNaN(allocNet) || (allocNet === 0 && this.netAmount > 0 && allocGross > 0)) {
+          allocNet = this.grossAmount > 0 ? Math.round((allocGross / this.grossAmount) * this.netAmount * 100) / 100 : allocGross;
+        }
+        return {
+          ...a,
+          allocatedGrossAmount: allocGross,
+          allocatedNetAmount: allocNet
+        };
+      });
       this.notes = this.document.notes || '';
       this.attachments = (this.document.attachments || []).map((att) => ({ ...att }));
     } else {
       this.isNew = true;
       this.codeAllocations = [
-        { code: '', allocatedGrossAmount: 0 }
+        { code: '', allocatedGrossAmount: 0, allocatedNetAmount: 0 }
       ];
     }
 
@@ -114,35 +136,56 @@ export class DocumentEditModalComponent implements OnInit {
     }
   }
 
-  // Auto calculate VAT or Gross if user changes Net
-  public onNetAmountChange(): void {
-    if (this.grossAmount <= 0 && this.netAmount > 0) {
-      this.vatAmount = Math.round(this.netAmount * 0.23 * 100) / 100;
-      this.grossAmount = Math.round((this.netAmount + this.vatAmount) * 100) / 100;
-      this.syncSingleAllocationAmount();
+  public get isGrossCalculationMode(): boolean {
+    return this.app.configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
+  }
+
+  public get targetAllocationTotal(): number {
+    return this.isGrossCalculationMode ? (Number(this.grossAmount) || 0) : (Number(this.netAmount) || 0);
+  }
+
+  // Calculate VAT automatically from Gross and Net
+  private recalculateVat(): void {
+    const gross = Number(this.grossAmount) || 0;
+    const net = Number(this.netAmount) || 0;
+    if (net !== 0) {
+      this.vatAmount = Math.round((gross - net) * 100) / 100;
+    } else {
+      this.vatAmount = 0;
     }
   }
 
+  public onNetAmountChange(): void {
+    this.recalculateVat();
+    this.syncSingleAllocationAmount();
+  }
+
   public onGrossAmountChange(): void {
-    if (this.netAmount <= 0 && this.grossAmount > 0) {
-      this.netAmount = Math.round((this.grossAmount / 1.23) * 100) / 100;
-      this.vatAmount = Math.round((this.grossAmount - this.netAmount) * 100) / 100;
-    }
+    this.recalculateVat();
     this.syncSingleAllocationAmount();
   }
 
   private syncSingleAllocationAmount(): void {
-    if (this.codeAllocations.length === 1 && (!this.codeAllocations[0].allocatedGrossAmount || this.codeAllocations[0].allocatedGrossAmount === 0)) {
-      this.codeAllocations[0].allocatedGrossAmount = this.grossAmount;
+    if (this.codeAllocations.length === 1) {
+      const targetVal = this.targetAllocationTotal;
+      const currentActive = this.isGrossCalculationMode
+        ? this.codeAllocations[0].allocatedGrossAmount
+        : this.codeAllocations[0].allocatedNetAmount;
+      if (!currentActive || currentActive === 0 || currentActive === this.lastSyncedSingleAllocAmount) {
+        this.codeAllocations[0].allocatedGrossAmount = this.grossAmount;
+        this.codeAllocations[0].allocatedNetAmount = this.netAmount;
+        this.lastSyncedSingleAllocAmount = targetVal;
+      }
     }
   }
 
   // Allocations helpers
   public addAllocationRow(): void {
-    const remaining = Math.max(0, this.grossAmount - this.totalAllocatedAmount);
+    const remaining = Math.max(0, Math.round((this.targetAllocationTotal - this.totalAllocatedAmount) * 100) / 100);
     this.codeAllocations.push({
       code: '',
-      allocatedGrossAmount: remaining
+      allocatedGrossAmount: this.isGrossCalculationMode ? remaining : 0,
+      allocatedNetAmount: this.isGrossCalculationMode ? 0 : remaining
     });
   }
 
@@ -151,11 +194,14 @@ export class DocumentEditModalComponent implements OnInit {
   }
 
   public get totalAllocatedAmount(): number {
-    return this.codeAllocations.reduce((sum, a) => sum + (Number(a.allocatedGrossAmount || a.amount) || 0), 0);
+    return this.codeAllocations.reduce((sum, a) => {
+      const val = this.isGrossCalculationMode ? a.allocatedGrossAmount : a.allocatedNetAmount;
+      return sum + (Number(val) || 0);
+    }, 0);
   }
 
   public get allocationDelta(): number {
-    return Math.round((this.grossAmount - this.totalAllocatedAmount) * 100) / 100;
+    return Math.round((this.targetAllocationTotal - this.totalAllocatedAmount) * 100) / 100;
   }
 
   // Linked transactions helpers
@@ -313,17 +359,29 @@ export class DocumentEditModalComponent implements OnInit {
 
     docData.codeAllocations = this.codeAllocations
       .filter((a) => !!a.code)
-      .map((a) => ({
-        id: a.id || `alloc_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-        code: a.code,
-        linkedCode: a.code,
-        linkedCodeType: 'BUDGET_LINE',
-        amount: Number(a.allocatedGrossAmount || a.amount) || 0,
-        allocatedGrossAmount: Number(a.allocatedGrossAmount || a.amount) || 0,
-        allocatedNetAmount: Number(a.allocatedGrossAmount || a.amount) || 0,
-        allocatedVatAmount: 0,
-        description: a.description
-      }));
+      .map((a) => {
+        let gross: number;
+        let net: number;
+        if (this.isGrossCalculationMode) {
+          gross = Math.round((Number(a.allocatedGrossAmount) || 0) * 100) / 100;
+          net = docData.grossAmount > 0 ? Math.round((gross / docData.grossAmount) * docData.netAmount * 100) / 100 : gross;
+        } else {
+          net = Math.round((Number(a.allocatedNetAmount) || 0) * 100) / 100;
+          gross = docData.netAmount > 0 ? Math.round((net / docData.netAmount) * docData.grossAmount * 100) / 100 : net;
+        }
+        const vat = Math.round((gross - net) * 100) / 100;
+        return {
+          id: a.id || `alloc_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+          code: a.code,
+          linkedCode: a.code,
+          linkedCodeType: 'BUDGET_LINE',
+          amount: gross,
+          allocatedGrossAmount: gross,
+          allocatedNetAmount: net,
+          allocatedVatAmount: vat,
+          description: a.description
+        };
+      });
 
     docData.notes = this.notes.trim();
     docData.attachments = this.attachments;

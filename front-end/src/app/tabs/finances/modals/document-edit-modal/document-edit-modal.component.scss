@@ -97,9 +97,11 @@
     border-color: var(--ion-color-primary, #00aeef);
   }
 
-  &:disabled {
+  &:disabled,
+  &.readonlyInput {
     background: var(--ion-color-step-50, #f8fafc);
     color: var(--ion-color-step-500, #64748b);
+    cursor: default;
   }
 
   &.boldInput {
@@ -456,9 +458,10 @@ body.dark {
     border-color: rgba(255, 255, 255, 0.15);
     color: #f1f5f9;
 
-    &:disabled {
+    &:disabled,
+    &.readonlyInput {
       background: #1e1e1e;
-      color: #64748b;
+      color: #94a3b8;
     }
   }
 

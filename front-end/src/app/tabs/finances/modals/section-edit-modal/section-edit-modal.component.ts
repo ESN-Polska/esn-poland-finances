@@ -38,9 +38,9 @@ export class SectionEditModalComponent implements OnInit {
       this.sectionCode = this.section.sectionCode || '';
       this.sectionName = this.section.sectionName || '';
       this.startingBalance = Number(this.section.startingBalance) || 0;
-      this.sectionNips = [...(this.section.sectionNips || [])];
+      this.sectionNips = [...(this.section.sectionNips || [])].slice(0, 1);
       this.universityName = this.section.universityName || '';
-      this.universityNips = [...(this.section.universityNips || [])];
+      this.universityNips = [...(this.section.universityNips || [])].slice(0, 1);
       this.notes = this.section.notes || '';
     } else {
       this.isNew = true;
@@ -64,8 +64,8 @@ export class SectionEditModalComponent implements OnInit {
       return false;
     }
     const normalized = normalizeNip(raw);
-    if (normalized && !this.sectionNips.includes(normalized)) {
-      this.sectionNips.push(normalized);
+    if (normalized) {
+      this.sectionNips = [normalized];
     }
     this.newSectionNipInput = '';
     return true;
@@ -88,8 +88,8 @@ export class SectionEditModalComponent implements OnInit {
       return false;
     }
     const normalized = normalizeNip(raw);
-    if (normalized && !this.universityNips.includes(normalized)) {
-      this.universityNips.push(normalized);
+    if (normalized) {
+      this.universityNips = [normalized];
     }
     this.newUniversityNipInput = '';
     return true;

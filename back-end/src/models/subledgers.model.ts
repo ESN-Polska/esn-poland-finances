@@ -548,9 +548,9 @@ export class SectionSubAccount extends Resource {
     this.isActive = x.isActive !== false;
     this.deactivatedAtYear = x.deactivatedAtYear ? Number(x.deactivatedAtYear) : undefined;
     this.notes = this.clean(x.notes, String, '');
-    this.sectionNips = normalizeNipList(x.sectionNips);
+    this.sectionNips = normalizeNipList(x.sectionNips).slice(0, 1);
     this.universityName = this.clean(x.universityName, String, '');
-    this.universityNips = normalizeNipList(x.universityNips);
+    this.universityNips = normalizeNipList(x.universityNips).slice(0, 1);
   }
 
   getAllNips(): string[] {
@@ -584,9 +584,9 @@ export class SectionProfileRecord extends Resource {
     this.subledgerType = 'section_profile';
     this.year = 0;
     this.sectionName = this.clean(x.sectionName, String, '');
-    this.sectionNips = normalizeNipList(x.sectionNips);
+    this.sectionNips = normalizeNipList(x.sectionNips).slice(0, 1);
     this.universityName = this.clean(x.universityName, String, '');
-    this.universityNips = normalizeNipList(x.universityNips);
+    this.universityNips = normalizeNipList(x.universityNips).slice(0, 1);
     this.updatedAt = this.clean(x.updatedAt, String, new Date().toISOString());
   }
 }

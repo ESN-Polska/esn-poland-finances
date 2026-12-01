@@ -196,7 +196,12 @@ class FinancialSubledgersRC extends ResourceController {
           throw new HandledError(`Invalid ${label}: "${str}"`);
         }
       }
-      return normalizeNipList(raw);
+      const normalized = normalizeNipList(raw);
+      if (normalized.length > 1) {
+        this.returnStatusCode = 400;
+        throw new HandledError(`At most one ${label} is allowed`);
+      }
+      return normalized;
     };
 
     return {

@@ -124,12 +124,52 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   async loadDocuments(year: number): Promise<void> {
     this.loading = true;
     try {
-      this.documents = await this.financesService.getDocuments(year);
+      const list = await this.financesService.getDocuments(year);
+      this.documents = this.sortDocuments(list);
     } catch (err: any) {
       console.error('Failed to load documents', err);
     } finally {
       this.loading = false;
     }
+  }
+
+  private sortDocuments(list: DocumentRecord[]): DocumentRecord[] {
+    return [...(list || [])].sort((a, b) => {
+      const dateA = (a.issuedOn || '').substring(0, 10);
+      const dateB = (b.issuedOn || '').substring(0, 10);
+      const dateCmp = dateB.localeCompare(dateA);
+      if (dateCmp !== 0) return dateCmp;
+
+      const nameA = (a.invoiceNumber || a.ksefNumber || '').trim();
+      const nameB = (b.invoiceNumber || b.ksefNumber || '').trim();
+      return nameB.localeCompare(nameA, undefined, { numeric: true, sensitivity: 'base' });
+    });
+  }
+
+  get isGrossCalculationMode(): boolean {
+    return this.app.configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
+  }
+
+  getAllocationDisplayAmount(doc: DocumentRecord, alloc: any): number {
+    const gross = Number(alloc?.allocatedGrossAmount ?? alloc?.amount) || 0;
+    if (this.isGrossCalculationMode) {
+      return gross;
+    }
+    const net = Number(alloc?.allocatedNetAmount);
+    const totalAllocNet = (doc.codeAllocations || []).reduce((s, a) => s + (Number(a.allocatedNetAmount) || 0), 0);
+    const totalAllocGross = (doc.codeAllocations || []).reduce((s, a) => s + (Number(a.allocatedGrossAmount ?? a.amount) || 0), 0);
+    const looksLikeLegacyGrossCopy =
+      doc.grossAmount > 0 &&
+      Math.abs(doc.grossAmount - (doc.netAmount || 0)) > 0.05 &&
+      Math.abs(totalAllocNet - totalAllocGross) <= 0.05 &&
+      totalAllocNet > 0;
+    if (!looksLikeLegacyGrossCopy && !isNaN(net) && (net > 0 || (doc.netAmount || 0) === 0)) {
+      return net;
+    }
+    if (doc.grossAmount > 0 && gross > 0) {
+      return Math.round((gross / doc.grossAmount) * (doc.netAmount || 0) * 100) / 100;
+    }
+    return 0;
   }
 
   isDocPaid(d: DocumentRecord): boolean {

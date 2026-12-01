@@ -251,6 +251,11 @@
       text-transform: uppercase;
       letter-spacing: 0.4px;
 
+      &.colIndex {
+        width: 44px;
+        text-align: center;
+      }
+
       &.colAmount {
         text-align: right;
       }
@@ -279,6 +284,14 @@
     td {
       padding: 10px 12px;
       vertical-align: middle;
+
+      &.colIndex {
+        width: 44px;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+        font-weight: 600;
+        color: var(--ion-color-step-500, #64748b);
+      }
 
       &.colAmount {
         text-align: right;

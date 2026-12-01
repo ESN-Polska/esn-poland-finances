@@ -134,6 +134,17 @@ class AccountingDocumentsRC extends ResourceController {
       records = records.filter((d) => d.documentType === 'REVENUE');
     }
 
+    records.sort((a, b) => {
+      const dateA = (a.issuedOn || '').substring(0, 10);
+      const dateB = (b.issuedOn || '').substring(0, 10);
+      const dateCmp = dateB.localeCompare(dateA);
+      if (dateCmp !== 0) return dateCmp;
+
+      const nameA = (a.invoiceNumber || a.ksefNumber || '').trim();
+      const nameB = (b.invoiceNumber || b.ksefNumber || '').trim();
+      return nameB.localeCompare(nameA, undefined, { numeric: true, sensitivity: 'base' });
+    });
+
     return Promise.all(records.map((r) => this.signDocumentAttachments(r)));
   }
 

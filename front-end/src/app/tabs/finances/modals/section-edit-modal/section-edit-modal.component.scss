@@ -99,8 +99,8 @@
   }
 
   &.universityNip {
-    background: rgba(142, 68, 173, 0.12);
-    color: #7e22ce;
+    background: rgba(245, 158, 11, 0.14);
+    color: #b45309;
   }
 
   .removeChipBtn {
@@ -120,4 +120,18 @@
   justify-content: flex-end;
   gap: 8px;
   padding: 6px 12px;
+}
+
+body.dark {
+  .nipChip {
+    &.sectionNip {
+      background: rgba(0, 174, 239, 0.16);
+      color: #38bdf8;
+    }
+
+    &.universityNip {
+      background: rgba(245, 158, 11, 0.18);
+      color: #fbbf24;
+    }
+  }
 }

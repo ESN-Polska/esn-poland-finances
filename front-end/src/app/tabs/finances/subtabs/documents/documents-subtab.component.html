@@ -103,6 +103,7 @@
         <table class="modernTable">
           <thead>
             <tr>
+              <th class="colIndex">{{ 'FINANCES.DOCUMENTS.COL_NUMBER' | translate }}</th>
               <th class="colDate">{{ 'FINANCES.DOCUMENTS.COL_DATE' | translate }}</th>
               <th class="colDoc">{{ 'FINANCES.DOCUMENTS.COL_DOC' | translate }}</th>
               <th class="colParty">{{ 'FINANCES.DOCUMENTS.COL_PARTY' | translate }}</th>
@@ -117,12 +118,15 @@
           </thead>
           <tbody>
             <tr
-              *ngFor="let doc of filteredDocuments"
+              *ngFor="let doc of filteredDocuments; let i = index; let total = count"
               [id]="'doc-' + doc.id"
               [class.highlightedRow]="highlightedDocId === doc.id"
               (click)="openEditDocumentModal(doc)"
               class="clickableRow"
             >
+              <!-- Row index -->
+              <td class="colIndex">{{ total - i }}</td>
+
               <!-- Date -->
               <td class="colDate">
                 <span class="mainDate">{{ doc.issuedOn | appDate }}</span>
@@ -165,7 +169,7 @@
                       <ion-icon name="pricetag-outline"></ion-icon>
                       {{ a.code || a.linkedCode }}
                     </button>
-                    <span class="allocAmount">{{ (a.allocatedGrossAmount || a.amount || 0) | financeNumber:{ currency: doc.currency } }}</span>
+                    <span class="allocAmount">{{ getAllocationDisplayAmount(doc, a) | financeNumber:{ currency: doc.currency } }}</span>
                   </div>
                 </div>
               </td>

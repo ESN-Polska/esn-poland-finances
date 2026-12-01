@@ -69,6 +69,7 @@
         <table class="modernTable">
           <thead>
             <tr>
+              <th class="colIndex">{{ 'FINANCES.TRANSACTIONS.COL_NUMBER' | translate }}</th>
               <th class="colDate">{{ 'FINANCES.TRANSACTIONS.COL_DATE' | translate }}</th>
               <th class="colParty">{{ 'FINANCES.TRANSACTIONS.COL_PARTY' | translate }}</th>
               <th class="colTitle">{{ 'FINANCES.TRANSACTIONS.COL_TITLE' | translate }}</th>
@@ -80,12 +81,15 @@
           </thead>
           <tbody>
             <tr
-              *ngFor="let tx of filteredTransactions"
+              *ngFor="let tx of filteredTransactions; let i = index; let total = count"
               [id]="'tx-' + tx.id"
               [class.highlightedRow]="highlightedTxId === tx.id"
               (click)="openTransactionOptionsModal(tx)"
               class="clickableRow"
             >
+              <!-- Row index -->
+              <td class="colIndex">{{ total - i }}</td>
+
               <!-- Date -->
               <td class="colDate">
                 <span class="mainDate">{{ tx.bookingDate | appDate }}</span>

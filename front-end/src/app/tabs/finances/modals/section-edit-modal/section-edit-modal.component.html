@@ -55,10 +55,10 @@
       <h4 class="sectionHeading">{{ 'FINANCES.SECTIONS.MODAL_NIP_MATCHING' | translate }}</h4>
       <p class="sectionHint">{{ 'FINANCES.SECTIONS.MODAL_NIP_MATCHING_HINT' | translate }}</p>
 
-      <!-- Section NIPs -->
+      <!-- Section NIP -->
       <div class="inputField">
         <label class="fieldLabel">{{ 'FINANCES.SECTIONS.FIELD_SECTION_NIPS' | translate }}</label>
-        <div class="nipInputRow" *ngIf="canEdit">
+        <div class="nipInputRow" *ngIf="canEdit && sectionNips.length === 0">
           <input
             type="text"
             class="stdInput"
@@ -96,7 +96,7 @@
 
       <div class="inputField" style="margin-top: 12px;">
         <label class="fieldLabel">{{ 'FINANCES.SECTIONS.FIELD_UNIVERSITY_NIPS' | translate }}</label>
-        <div class="nipInputRow" *ngIf="canEdit">
+        <div class="nipInputRow" *ngIf="canEdit && universityNips.length === 0">
           <input
             type="text"
             class="stdInput"

@@ -236,8 +236,8 @@
               color: #0284c7;
             }
             &.uniNip {
-              background: rgba(142, 68, 173, 0.08);
-              color: #7e22ce;
+              background: rgba(245, 158, 11, 0.14);
+              color: #b45309;
             }
           }
         }
@@ -580,8 +580,8 @@
           color: #0284c7;
 
           &.university {
-            background: rgba(142, 68, 173, 0.12);
-            color: #7e22ce;
+            background: rgba(245, 158, 11, 0.14);
+            color: #b45309;
           }
         }
 
@@ -703,6 +703,16 @@ body.dark {
       &.expandedRow { background: rgba(0, 174, 239, 0.08); }
 
       td.colSecName .nameWrapper .secNameText { color: #f1f5f9; }
+      td.colSecName .sectionNipSubrow .miniNipTag {
+        &.secNip {
+          background: rgba(0, 174, 239, 0.16);
+          color: #38bdf8;
+        }
+        &.uniNip {
+          background: rgba(245, 158, 11, 0.18);
+          color: #fbbf24;
+        }
+      }
       td.colNumVal.startingVal { color: #94a3b8; }
     }
 
@@ -733,6 +743,11 @@ body.dark {
 
         .ddItemLeft .ddTitle { color: #e2e8f0; }
       }
+    }
+
+    .ddIssuedDocRow .ddDocMain .ddDocTopLine .matchTypePill.university {
+      background: rgba(245, 158, 11, 0.18);
+      color: #fbbf24;
     }
   }
 }

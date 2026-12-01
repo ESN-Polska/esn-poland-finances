@@ -140,7 +140,7 @@
       <h4 class="sectionHeading">{{ 'FINANCES.DOCUMENTS.SECTION_AMOUNTS' | translate }}</h4>
       <div class="inputGrid4">
         <div class="inputField">
-          <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.COL_GROSS' | translate }} (PLN) *</label>
+          <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.COL_GROSS' | translate }} ({{ currency }}) *</label>
           <input
             type="number"
             step="0.01"
@@ -153,7 +153,7 @@
         </div>
 
         <div class="inputField">
-          <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.COL_NET' | translate }} (PLN)</label>
+          <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.COL_NET' | translate }} ({{ currency }})</label>
           <input
             type="number"
             step="0.01"
@@ -166,12 +166,14 @@
         </div>
 
         <div class="inputField">
-          <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.COL_VAT' | translate }} (PLN)</label>
+          <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.COL_VAT' | translate }} ({{ currency }})</label>
           <input
             type="number"
             step="0.01"
-            class="stdInput"
-            [(ngModel)]="vatAmount"
+            class="stdInput readonlyInput"
+            [ngModel]="vatAmount"
+            readonly
+            tabindex="-1"
             [disabled]="!canEdit"
             placeholder="0.00"
           />
@@ -306,7 +308,7 @@
       <div class="sectionHeaderRow">
         <h4 class="sectionHeading">{{ 'FINANCES.DOCUMENTS.SECTION_ALLOCATIONS' | translate }}</h4>
         <div class="deltaBadge" [class.valid]="allocationDelta === 0" [class.invalid]="allocationDelta !== 0">
-          {{ 'FINANCES.DOCUMENTS.ALLOCATION_DELTA' | translate }}: {{ allocationDelta | number:'1.2-2' }} PLN
+          {{ 'FINANCES.DOCUMENTS.ALLOCATION_DELTA' | translate }}: {{ allocationDelta | number:'1.2-2' }} {{ currency }}
         </div>
       </div>
 
@@ -324,14 +326,24 @@
 
           <div class="allocAmountCol">
             <input
+              *ngIf="isGrossCalculationMode"
               type="number"
               step="0.01"
               class="stdInput"
               [(ngModel)]="alloc.allocatedGrossAmount"
               [disabled]="!canEdit"
-              placeholder="Kwota..."
+              placeholder="0.00"
             />
-            <span class="currencyTag">PLN</span>
+            <input
+              *ngIf="!isGrossCalculationMode"
+              type="number"
+              step="0.01"
+              class="stdInput"
+              [(ngModel)]="alloc.allocatedNetAmount"
+              [disabled]="!canEdit"
+              placeholder="0.00"
+            />
+            <span class="currencyTag">{{ currency }}</span>
           </div>
 
           <div class="allocActionCol" *ngIf="canEdit && codeAllocations.length > 1">
