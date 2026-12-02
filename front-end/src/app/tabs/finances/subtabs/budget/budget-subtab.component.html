@@ -483,116 +483,92 @@
       class="budgetTreeSection categoryDropList"
       [class.hasPrevYearCol]="showPrevYearComparison"
     >
-      <ion-accordion-group [multiple]="true" [value]="openAccordionValues">
-        <div
-          *ngFor="let category of filteredCategories; let cIdx = index"
-          cdkDrag
-          [cdkDragDisabled]="!canModifyStructure"
-          class="categoryAccordionWrapper"
-        >
-          <ion-accordion [value]="category.id" class="categoryAccordion">
+      <div
+        *ngFor="let category of filteredCategories; let cIdx = index"
+        cdkDrag
+        [cdkDragDisabled]="!canModifyStructure"
+        class="categoryAccordionWrapper"
+      >
+        <div class="categoryAccordion" [class.isCollapsed]="isCategoryCollapsed(category)">
+          <div class="categoryScrollWrapper">
             <!-- Category Header -->
-            <ion-item slot="header" class="categoryItemHeader">
-              <div class="categoryHeaderContent">
-                <div class="catTitleRow">
-                  <!-- Drag Handle for Category -->
-                  <span
-                    class="catDragHandle"
-                    *ngIf="canModifyStructure"
-                    cdkDragHandle
-                    (click)="$event.stopPropagation()"
-                    [title]="'FINANCES.BUDGET.DRAG_HANDLE_CATEGORY' | translate"
+            <div
+              class="categoryHeaderBar"
+              [class.isCollapsed]="isCategoryCollapsed(category)"
+              (click)="toggleCategoryCollapse(category)"
+            >
+              <div class="catTitleRow">
+                <!-- Drag Handle for Category -->
+                <span
+                  class="catDragHandle"
+                  *ngIf="canModifyStructure"
+                  cdkDragHandle
+                  (click)="$event.stopPropagation()"
+                  [title]="'FINANCES.BUDGET.DRAG_HANDLE_CATEGORY' | translate"
+                >
+                  <ion-icon name="reorder-two-outline"></ion-icon>
+                </span>
+                <ion-icon
+                  class="collapseToggleIcon"
+                  [name]="isCategoryCollapsed(category) ? 'chevron-forward-outline' : 'chevron-down-outline'"
+                ></ion-icon>
+                <span class="categoryNumberBadge">{{ category.number || (cIdx + 1) }}</span>
+                <span class="categoryName">{{ (app.currentLanguage === 'en' ? category.name.en : category.name.pl) || category.name.pl || category.name.en }}</span>
+              </div>
+
+              <ng-container *ngIf="getCategoryMetrics(category) as catMetrics">
+                <ng-container *ngTemplateOutlet="summaryMetricsCells; context: { metrics: catMetrics, lineType: 'REVENUE', forceSign: true, showSubLabels: isCategoryCollapsed(category) }"></ng-container>
+              </ng-container>
+
+              <div class="cellActions">
+                <div class="actionButtonsRow" *ngIf="canModifyStructure" (click)="$event.stopPropagation()">
+                  <ion-button
+                    *ngIf="!category.revenues"
+                    fill="clear"
+                    size="small"
+                    color="success"
+                    (click)="addRevenueSection(category, $event)"
+                    [title]="'FINANCES.BUDGET.ADD_REVENUE_SECTION' | translate"
                   >
-                    <ion-icon name="reorder-two-outline"></ion-icon>
-                  </span>
-                  <span class="categoryNumberBadge">{{ category.number || (cIdx + 1) }}</span>
-                  <span class="categoryName">{{ (app.currentLanguage === 'en' ? category.name.en : category.name.pl) || category.name.pl || category.name.en }}</span>
-                </div>
+                    <ion-icon slot="icon-only" name="trending-up-outline"></ion-icon>
+                  </ion-button>
 
-                <div class="catRightCol">
-                  <!-- Individual Category Result (Plan, Exec, %) -->
-                  <div class="catTotalsRow">
-                    <span
-                      class="catResultBadge"
-                      [class.resPositive]="(category.actualNetResult || 0) >= 0"
-                      [class.resNegative]="(category.actualNetResult || 0) < 0"
-                      [title]="'FINANCES.BUDGET.CATEGORY_RESULT' | translate"
-                    >
-                      <span class="resLabel">{{ 'FINANCES.BUDGET.CATEGORY_RESULT' | translate }}:</span>
-                      <span class="resMetricGroup">
-                        <span class="resItem">
-                          <span class="resSubLabel">{{ 'FINANCES.BUDGET.PLAN_ABBR' | translate }}</span>
-                          <strong>{{ category.plannedNetResult | financeNumber:{ currency: 'PLN', forceSign: true } }}</strong>
-                        </span>
-                        <span class="dividerDot">•</span>
-                        <span class="resItem">
-                          <span class="resSubLabel">{{ 'FINANCES.BUDGET.EXEC_ABBR' | translate }}</span>
-                          <strong>{{ category.actualNetResult | financeNumber:{ currency: 'PLN', forceSign: true } }}</strong>
-                        </span>
-                        <span class="dividerDot">•</span>
-                        <span class="resPct" *ngIf="getCategoryResultExecutionPct(category) !== null">
-                          {{ getCategoryResultExecutionPct(category) | number:'1.1-1' }}%
-                        </span>
-                        <span class="resPct" *ngIf="getCategoryResultExecutionPct(category) === null">—</span>
-                      </span>
-                    </span>
-                  </div>
+                  <ion-button
+                    *ngIf="!category.expenses"
+                    fill="clear"
+                    size="small"
+                    color="danger"
+                    (click)="addExpenseSection(category, $event)"
+                    [title]="'FINANCES.BUDGET.ADD_EXPENSE_SECTION' | translate"
+                  >
+                    <ion-icon slot="icon-only" name="trending-down-outline"></ion-icon>
+                  </ion-button>
 
-                  <!-- Category Action Buttons -->
-                  <div class="catActionsRow" *ngIf="canModifyStructure">
-                    <ion-button
-                      *ngIf="!category.revenues"
-                      fill="outline"
-                      size="small"
-                      color="success"
-                      class="addSecQuickBtn"
-                      (click)="addRevenueSection(category, $event)"
-                      [title]="'FINANCES.BUDGET.ADD_REVENUE_SECTION' | translate"
-                    >
-                      <ion-icon slot="start" name="add-outline"></ion-icon>
-                      {{ 'FINANCES.BUDGET.ADD_REVENUE_SECTION' | translate }}
-                    </ion-button>
+                  <ion-button
+                    fill="clear"
+                    size="small"
+                    color="medium"
+                    (click)="openEditCategoryModal(category, $event)"
+                    [title]="'FINANCES.BUDGET.EDIT_CATEGORY_TITLE' | translate"
+                  >
+                    <ion-icon slot="icon-only" name="create-outline"></ion-icon>
+                  </ion-button>
 
-                    <ion-button
-                      *ngIf="!category.expenses"
-                      fill="outline"
-                      size="small"
-                      color="danger"
-                      class="addSecQuickBtn"
-                      (click)="addExpenseSection(category, $event)"
-                      [title]="'FINANCES.BUDGET.ADD_EXPENSE_SECTION' | translate"
-                    >
-                      <ion-icon slot="start" name="add-outline"></ion-icon>
-                      {{ 'FINANCES.BUDGET.ADD_EXPENSE_SECTION' | translate }}
-                    </ion-button>
-
-                    <ion-button
-                      fill="clear"
-                      size="small"
-                      color="medium"
-                      class="catIconBtn"
-                      (click)="openEditCategoryModal(category, $event)"
-                      [title]="'FINANCES.BUDGET.EDIT_CATEGORY_TITLE' | translate"
-                    >
-                      <ion-icon slot="icon-only" name="create-outline"></ion-icon>
-                    </ion-button>
-                    <ion-button
-                      fill="clear"
-                      size="small"
-                      color="danger"
-                      class="catIconBtn"
-                      (click)="confirmDeleteCategory(category, $event)"
-                      [title]="'FINANCES.BUDGET.DELETE_CATEGORY_TITLE' | translate"
-                    >
-                      <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
-                    </ion-button>
-                  </div>
+                  <ion-button
+                    fill="clear"
+                    size="small"
+                    color="danger"
+                    (click)="confirmDeleteCategory(category, $event)"
+                    [title]="'FINANCES.BUDGET.DELETE_CATEGORY_TITLE' | translate"
+                  >
+                    <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
+                  </ion-button>
                 </div>
               </div>
-            </ion-item>
+            </div>
 
             <!-- Category Body Content -->
-            <div slot="content" class="categoryContentBody">
+            <div class="categoryContentBody" *ngIf="!isCategoryCollapsed(category)">
               <!-- Empty state if category has no sections -->
               <div
                 class="emptyCategoryNotice"
@@ -624,11 +600,10 @@
               <ng-container *ngIf="category.expenses && category.expenses.enabled !== false && (selectedTypeFilter === 'ALL' || selectedTypeFilter === 'EXPENSE')">
                 <ng-container *ngTemplateOutlet="sectionBlock; context: { category: category, section: category.expenses, cIdx: cIdx, secType: 'EXPENSE' }"></ng-container>
               </ng-container>
-
             </div>
-          </ion-accordion>
+          </div>
         </div>
-      </ion-accordion-group>
+      </div>
 
       <div class="emptyCategoriesMsg" *ngIf="filteredCategories.length === 0">
         <p>{{ 'FINANCES.BUDGET.NO_CATEGORIES' | translate }}</p>
@@ -1009,7 +984,7 @@
             </div>
 
             <ng-container *ngIf="getSectionMetrics(section, secType) as secMetrics">
-              <ng-container *ngTemplateOutlet="summaryMetricsCells; context: { metrics: secMetrics, lineType: secType }"></ng-container>
+              <ng-container *ngTemplateOutlet="summaryMetricsCells; context: { metrics: secMetrics, lineType: secType, showSubLabels: isSectionCollapsed(category, secType) }"></ng-container>
             </ng-container>
 
             <div class="cellActions">
@@ -1248,9 +1223,10 @@
     <!-- ========================================== -->
     <!-- REUSABLE TEMPLATES: SUMMARY & CELL HELPERS -->
     <!-- ========================================== -->
-    <ng-template #prevYearCompCell let-comp="comp">
-      <div class="cellPrevYear" *ngIf="showPrevYearComparison">
+    <ng-template #prevYearCompCell let-comp="comp" let-showSubLabel="showSubLabel">
+      <div class="cellPrevYear" *ngIf="showPrevYearComparison" [class.hasSubLabel]="showSubLabel">
         <span class="cellMobileLabel">{{ 'FINANCES.BUDGET.COL_VS_PREV_YEAR' | translate:{ year: previousYearNumber } }}:</span>
+        <span class="colSubLabel" *ngIf="showSubLabel">{{ 'FINANCES.BUDGET.COL_VS_PREV_YEAR' | translate:{ year: previousYearNumber } }}</span>
         <ng-container *ngIf="comp as prevComp; else noPrevYearLine">
           <div
             class="prevCompContent"
@@ -1281,9 +1257,10 @@
       </div>
     </ng-template>
 
-    <ng-template #pctMeterCell let-pct="pct">
-      <div class="cellPct">
-        <div class="pctMeter">
+    <ng-template #pctMeterCell let-pct="pct" let-showSubLabel="showSubLabel">
+      <div class="cellPct" [class.hasSubLabel]="showSubLabel">
+        <span class="colSubLabel" *ngIf="showSubLabel">{{ 'FINANCES.BUDGET.COL_PCT' | translate }}</span>
+        <div class="pctMeter" *ngIf="pct !== null && pct !== undefined; else emptyPct">
           <span
             class="pctText"
             [class.danger]="pct > 100"
@@ -1294,38 +1271,46 @@
           <div class="microBar">
             <div
               class="microBarFill"
-              [style.width.%]="pct > 100 ? 100 : pct"
+              [style.width.%]="pct > 100 ? 100 : (pct < 0 ? 0 : pct)"
               [class.overLimit]="pct > 100"
             ></div>
           </div>
         </div>
+        <ng-template #emptyPct>
+          <span class="pctEmpty">—</span>
+        </ng-template>
       </div>
     </ng-template>
 
-    <ng-template #summaryMetricsCells let-metrics="metrics" let-lineType="lineType">
-      <div class="cellNum cellPlanned">
-        <span>{{ metrics.basePlanned | financeNumber }}</span>
+    <ng-template #summaryMetricsCells let-metrics="metrics" let-lineType="lineType" let-forceSign="forceSign" let-showSubLabels="showSubLabels">
+      <div class="cellNum cellPlanned" [class.hasSubLabel]="showSubLabels">
+        <span class="colSubLabel" *ngIf="showSubLabels">{{ 'FINANCES.BUDGET.COL_PLANNED' | translate }}</span>
+        <span>{{ metrics.basePlanned | financeNumber:{ forceSign: !!forceSign } }}</span>
       </div>
 
-      <ng-container *ngTemplateOutlet="prevYearCompCell; context: { comp: metrics.prevYearComp }"></ng-container>
+      <ng-container *ngTemplateOutlet="prevYearCompCell; context: { comp: metrics.prevYearComp, showSubLabel: showSubLabels }"></ng-container>
 
       <div
         class="cellNum cellAmendments"
+        [class.hasSubLabel]="showSubLabels"
         [class.positive]="isDeltaFavorable(metrics.amendmentsDelta, lineType)"
         [class.negative]="isDeltaUnfavorable(metrics.amendmentsDelta, lineType)"
       >
+        <span class="colSubLabel" *ngIf="showSubLabels">{{ 'FINANCES.BUDGET.COL_AMENDMENTS' | translate }}</span>
         <span>{{ metrics.amendmentsDelta !== 0 ? (metrics.amendmentsDelta | financeNumber:{ forceSign: true }) : '-' }}</span>
       </div>
 
-      <div class="cellNum cellCurrentPlan">
-        <strong>{{ metrics.currentPlanned | financeNumber }}</strong>
+      <div class="cellNum cellCurrentPlan" [class.hasSubLabel]="showSubLabels">
+        <span class="colSubLabel" *ngIf="showSubLabels">{{ 'FINANCES.BUDGET.COL_CURRENT_PLAN' | translate }}</span>
+        <strong>{{ metrics.currentPlanned | financeNumber:{ forceSign: !!forceSign } }}</strong>
       </div>
 
-      <div class="cellNum cellActual">
-        <strong>{{ metrics.actual | financeNumber }}</strong>
+      <div class="cellNum cellActual" [class.hasSubLabel]="showSubLabels">
+        <span class="colSubLabel" *ngIf="showSubLabels">{{ 'FINANCES.BUDGET.COL_ACTUAL' | translate }}</span>
+        <strong>{{ metrics.actual | financeNumber:{ forceSign: !!forceSign } }}</strong>
       </div>
 
-      <ng-container *ngTemplateOutlet="pctMeterCell; context: { pct: metrics.executionPct }"></ng-container>
+      <ng-container *ngTemplateOutlet="pctMeterCell; context: { pct: metrics.executionPct, showSubLabel: showSubLabels }"></ng-container>
     </ng-template>
 
     <!-- ========================================== -->

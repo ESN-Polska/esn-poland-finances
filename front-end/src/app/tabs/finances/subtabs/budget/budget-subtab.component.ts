@@ -86,6 +86,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
 
   previousYearBudget: AnnualBudget | null = null;
   private previousYearLinesMap = new Map<string, BudgetLineItem>();
+  private collapsedCategoryKeys = new Set<string>();
   private collapsedSectionKeys = new Set<string>();
   private collapsedGroupKeys = new Set<string>();
 
@@ -165,6 +166,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     this.loading = true;
     this.setPreviousYearBudget(null);
     this.fetchedPrevChartsYear = null;
+    this.collapsedCategoryKeys.clear();
     this.collapsedSectionKeys.clear();
     this.collapsedGroupKeys.clear();
     try {
@@ -689,13 +691,6 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     return saved;
   }
 
-  getCategoryResultExecutionPct(category: DynamicBudgetCategory): number | null {
-    const plan = category.plannedNetResult ?? ((category.totalPlannedRevenue || 0) - (category.totalPlannedExpense || 0));
-    const act = category.actualNetResult ?? ((category.totalActualRevenue || 0) - (category.totalActualExpense || 0));
-    if (!plan || plan === 0) return null;
-    return (act / plan) * 100;
-  }
-
   get isGrossCalculationMode(): boolean {
     return this.app.configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
   }
@@ -765,8 +760,24 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     });
   }
 
-  get openAccordionValues(): string[] {
-    return this.filteredCategories.map((c) => c.id);
+  private getCategoryKey(category: DynamicBudgetCategory): string {
+    return category.id || String(category.number || '');
+  }
+
+  isCategoryCollapsed(category: DynamicBudgetCategory): boolean {
+    if (this.searchQuery.trim()) return false;
+    return this.collapsedCategoryKeys.has(this.getCategoryKey(category));
+  }
+
+  toggleCategoryCollapse(category: DynamicBudgetCategory, event?: Event): void {
+    if (event) event.stopPropagation();
+    const key = this.getCategoryKey(category);
+    if (!key) return;
+    if (this.collapsedCategoryKeys.has(key)) {
+      this.collapsedCategoryKeys.delete(key);
+    } else {
+      this.collapsedCategoryKeys.add(key);
+    }
   }
 
   private getSectionKey(category: DynamicBudgetCategory, secType: BudgetLineType): string {
@@ -920,6 +931,74 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       diff,
       pct,
       diffTone
+    };
+  }
+
+  getCategoryMetrics(category: DynamicBudgetCategory | undefined) {
+    const revMetrics =
+      category?.revenues && category.revenues.enabled !== false
+        ? this.getSectionMetrics(category.revenues, 'REVENUE')
+        : null;
+    const expMetrics =
+      category?.expenses && category.expenses.enabled !== false
+        ? this.getSectionMetrics(category.expenses, 'EXPENSE')
+        : null;
+
+    const basePlanned = Math.round(((revMetrics?.basePlanned || 0) - (expMetrics?.basePlanned || 0)) * 100) / 100;
+    const amendmentsDelta = Math.round(((revMetrics?.amendmentsDelta || 0) - (expMetrics?.amendmentsDelta || 0)) * 100) / 100;
+    const currentPlanned = Math.round(((revMetrics?.currentPlanned || 0) - (expMetrics?.currentPlanned || 0)) * 100) / 100;
+    const actual = Math.round(((revMetrics?.actual || 0) - (expMetrics?.actual || 0)) * 100) / 100;
+    const executionPct = currentPlanned !== 0 ? Math.round((actual / currentPlanned) * 10000) / 100 : null;
+
+    let prevYearComp: {
+      prevYear: number;
+      prevPlanned: number;
+      prevActual: number;
+      diff: number;
+      pct: number | null;
+      diffTone: 'favorable' | 'unfavorable' | 'neutral';
+    } | null = null;
+
+    if (this.showPrevYearComparison && (revMetrics?.prevYearComp || expMetrics?.prevYearComp)) {
+      const prevPlanned = Math.round(
+        ((revMetrics?.prevYearComp?.prevPlanned || 0) - (expMetrics?.prevYearComp?.prevPlanned || 0)) * 100
+      ) / 100;
+      const prevActual = Math.round(
+        ((revMetrics?.prevYearComp?.prevActual || 0) - (expMetrics?.prevYearComp?.prevActual || 0)) * 100
+      ) / 100;
+      const diff = Math.round((currentPlanned - prevPlanned) * 100) / 100;
+
+      let pct: number | null = null;
+      if (prevPlanned !== 0) {
+        pct = Math.round((diff / Math.abs(prevPlanned)) * 1000) / 10;
+      } else if (Math.abs(diff) < 0.005) {
+        pct = 0;
+      }
+
+      let diffTone: 'favorable' | 'unfavorable' | 'neutral' = 'neutral';
+      if (isBudgetDeltaFavorable(diff, 'REVENUE')) {
+        diffTone = 'favorable';
+      } else if (isBudgetDeltaUnfavorable(diff, 'REVENUE')) {
+        diffTone = 'unfavorable';
+      }
+
+      prevYearComp = {
+        prevYear: this.previousYearNumber,
+        prevPlanned,
+        prevActual,
+        diff,
+        pct,
+        diffTone
+      };
+    }
+
+    return {
+      basePlanned,
+      amendmentsDelta,
+      currentPlanned,
+      actual,
+      executionPct,
+      prevYearComp
     };
   }
 
