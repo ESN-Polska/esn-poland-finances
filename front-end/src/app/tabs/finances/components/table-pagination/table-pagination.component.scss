@@ -1,0 +1,122 @@
+.paginationBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  padding: 12px 16px;
+  background: var(--ion-color-step-50, #f8fafc);
+  border-top: 1px solid var(--ion-color-step-150, #e2e8f0);
+  font-size: 0.85rem;
+  color: var(--text-medium, #64748b);
+}
+
+.paginationInfo {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+
+  .rangeText {
+    font-weight: 500;
+    color: var(--ion-color-step-700, #334155);
+  }
+
+  .pageSizeGroup {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    .pageSizeLabel {
+      font-size: 0.82rem;
+      color: var(--text-medium, #64748b);
+      white-space: nowrap;
+    }
+
+    .pageSizeSelect {
+      --background: var(--ion-card-background, #ffffff);
+      background: var(--ion-card-background, #ffffff);
+      border: 1px solid var(--ion-color-step-200, #cbd5e1);
+      border-radius: 8px;
+      height: 34px;
+      min-height: 34px;
+      min-width: 72px;
+      --padding-start: 10px;
+      --padding-end: 8px;
+      --padding-top: 0;
+      --padding-bottom: 0;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--text-dark, #222428);
+      --border-width: 0px !important;
+      --highlight-color: transparent !important;
+      --highlight-color-focused: transparent !important;
+    }
+  }
+}
+
+.paginationControls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+
+  .pageEllipsis {
+    padding: 0 6px;
+    color: var(--text-medium, #64748b);
+    user-select: none;
+  }
+
+  .pageBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 34px;
+    height: 34px;
+    padding: 0 8px;
+    border-radius: 8px;
+    border: 1px solid var(--ion-color-step-200, #cbd5e1);
+    background: var(--ion-card-background, #ffffff);
+    color: var(--ion-color-step-700, #334155);
+    font-size: 0.84rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+
+    ion-icon {
+      font-size: 0.95rem;
+    }
+
+    &:hover:not(:disabled):not(.active) {
+      border-color: var(--ion-color-primary, #00aeef);
+      color: var(--ion-color-primary, #00aeef);
+    }
+
+    &.active {
+      background: var(--ion-color-primary, #00aeef);
+      border-color: var(--ion-color-primary, #00aeef);
+      color: #ffffff;
+    }
+
+    &:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+  }
+}
+
+@media (max-width: 640px) {
+  .paginationBar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .paginationInfo {
+    justify-content: space-between;
+  }
+
+  .paginationControls {
+    justify-content: center;
+  }
+}

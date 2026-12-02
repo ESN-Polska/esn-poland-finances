@@ -82,7 +82,7 @@ export class TransactionOptionsModalComponent implements OnInit {
     this.loading = true;
     try {
       const [docs, delegations, fiscal] = await Promise.all([
-        this.financesService.getDocuments(this.year).catch(() => []),
+        this.financesService.getDocuments(this.year, { skipSign: true }).catch(() => []),
         this.financesService.getDelegations(this.year).catch(() => []),
         this.financesService.getFiscalReports(this.year).catch(() => [])
       ]);

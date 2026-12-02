@@ -3,6 +3,7 @@ import { BankTransactionRecord } from '../models/cashflow-transaction.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { syncTransactionToTargets } from '../services/financesSync';
+import { paginateItems, parsePaginationParams } from '../utils/pagination';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
@@ -78,23 +79,69 @@ class CashflowTransactionsRC extends ResourceController {
     }
   }
 
+  private filterTransactions(records: BankTransactionRecord[], search: string): BankTransactionRecord[] {
+    const q = this.queryParams || {};
+    const currencyFilter = String(q.currency || 'ALL').toUpperCase();
+    const settlementFilter = String(q.settlement || 'ALL').toUpperCase();
+
+    let list = records;
+    if (currencyFilter !== 'ALL') {
+      list = list.filter((t) => t.currency === currencyFilter);
+    }
+
+    if (settlementFilter === 'SETTLED') {
+      list = list.filter((t) => t.settlementStatus === 'SETTLED');
+    } else if (settlementFilter === 'UNSETTLED') {
+      list = list.filter((t) => t.settlementStatus !== 'SETTLED');
+    }
+
+    if (!search) return list;
+
+    return list.filter(
+      (t) =>
+        (t.partyName && t.partyName.toLowerCase().includes(search)) ||
+        (t.counterparty && t.counterparty.toLowerCase().includes(search)) ||
+        (t.transferTitle && t.transferTitle.toLowerCase().includes(search)) ||
+        (t.title && t.title.toLowerCase().includes(search)) ||
+        (t.directBudgetLineCode && t.directBudgetLineCode.toLowerCase().includes(search)) ||
+        (t.notes && t.notes.toLowerCase().includes(search)) ||
+        Boolean(t.settlements?.some((s) => s.targetLabel?.toLowerCase().includes(search) || s.notes?.toLowerCase().includes(search))) ||
+        Boolean(t.directCodeSplits?.some((sp) => sp.code?.toLowerCase().includes(search) || sp.description?.toLowerCase().includes(search)))
+    );
+  }
+
   protected async getResources(forcedYear?: number): Promise<any> {
     const yearParam = forcedYear || (this.pathParameters as any)?.year || (this.queryParams as any)?.year || (this.pathParameters as any)?.id;
     const year = typeof yearParam === 'number' ? yearParam : parseInt(yearParam, 10);
+    const pagination = parsePaginationParams(this.queryParams);
 
+    let records: BankTransactionRecord[];
     if (year && !isNaN(year)) {
       const items: any[] = await ddb.query({
         TableName: DDB_TABLES.transactions,
         IndexName: 'byYear',
         KeyConditionExpression: '#yr = :year',
         ExpressionAttributeNames: { '#yr': 'year' },
-        ExpressionAttributeValues: { ':year': year }
+        ExpressionAttributeValues: { ':year': year },
+        ScanIndexForward: false
       }).catch(() => []);
-      return (items || []).map((t: any) => new BankTransactionRecord(t));
+      records = (items || []).map((t: any) => new BankTransactionRecord(t));
+    } else {
+      const all = await ddb.scan({ TableName: DDB_TABLES.transactions }).catch(() => []);
+      records = (all || []).map((t: any) => new BankTransactionRecord(t));
     }
 
-    const all = await ddb.scan({ TableName: DDB_TABLES.transactions }).catch(() => []);
-    return (all || []).map((t: any) => new BankTransactionRecord(t));
+    if (pagination.enabled) {
+      records.sort((a, b) => {
+        const dateComp = (b.bookingDate || '').localeCompare(a.bookingDate || '');
+        if (dateComp !== 0) return dateComp;
+        return (a.statementSequenceNumber || 0) - (b.statementSequenceNumber || 0);
+      });
+      const filtered = this.filterTransactions(records, pagination.search);
+      return paginateItems(filtered, pagination);
+    }
+
+    return records;
   }
 
   protected async getResource(): Promise<any> {

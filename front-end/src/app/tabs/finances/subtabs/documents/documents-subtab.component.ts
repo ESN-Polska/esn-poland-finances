@@ -1,8 +1,8 @@
-import { Component, OnInit, OnDestroy, inject } from '@angular/core';
+import { Component, ElementRef, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
 import { Router, ActivatedRoute } from '@angular/router';
 import { ToastController, LoadingController, AlertController, ModalController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
-import { Subscription } from 'rxjs';
+import { Subject, Subscription, debounceTime, distinctUntilChanged } from 'rxjs';
 import { FinancesStateService } from '../../../../services/finances-state.service';
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { FinancesService } from '../../../../services/finances.service';
@@ -12,12 +12,17 @@ import { DocumentRecord } from '@models/accounting-document.model';
 import { AppPermission } from '@models/configurations.model';
 import { DocumentEditModalComponent } from '../../modals/document-edit-modal/document-edit-modal.component';
 
+const PAGE_SIZE_STORAGE_KEY = 'finances_docs_page_size';
+const ALLOWED_PAGE_SIZES = [25, 50, 100];
+
 @Component({
   selector: 'app-documents-subtab',
   templateUrl: './documents-subtab.component.html',
   styleUrls: ['./documents-subtab.component.scss']
 })
 export class DocumentsSubtabComponent implements OnInit, OnDestroy {
+  @ViewChild('tableCard', { read: ElementRef }) tableCardRef?: ElementRef<HTMLElement>;
+
   public stateService = inject(FinancesStateService);
   public navService = inject(FinancesNavigationService);
   private financesService = inject(FinancesService);
@@ -32,7 +37,16 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   private translate = inject(TranslateService);
 
   documents: DocumentRecord[] = [];
-  loading: boolean = true;
+  initialLoading: boolean = true;
+  isFetchingPage: boolean = false;
+  readonly skeletonRows = Array.from({ length: 8 });
+  readonly pageSizeOptions = ALLOWED_PAGE_SIZES;
+
+  currentPage: number = 1;
+  pageSize: number = this.loadSavedPageSize();
+  totalItems: number = 0;
+  totalPages: number = 1;
+
   searchQuery: string = '';
 
   get syncingKsef(): boolean {
@@ -44,54 +58,107 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   highlightedDocId: string | null = null;
   codeFilter: string | null = null;
 
+  private pendingTargetId: string | null = null;
+  private activeLoadedYear: number | null = null;
+  private requestSeq = 0;
+  private readonly searchSubject = new Subject<string>();
   private subs: Subscription[] = [];
+
+  private loadSavedPageSize(): number {
+    try {
+      const saved = Number(localStorage.getItem(PAGE_SIZE_STORAGE_KEY));
+      if (ALLOWED_PAGE_SIZES.includes(saved)) return saved;
+    } catch {
+      // Ignore storage access failures
+    }
+    return 25;
+  }
+
+  private savePageSize(size: number): void {
+    try {
+      localStorage.setItem(PAGE_SIZE_STORAGE_KEY, String(size));
+    } catch {
+      // Ignore storage access failures
+    }
+  }
 
   ngOnInit(): void {
     if (this.canEdit) {
       this.ksefSyncService.refreshStatus().catch(() => {});
     }
 
-    this.subs.push(
-      this.stateService.activeYear$.subscribe((year) => {
-        this.loadDocuments(year);
-      })
-    );
+    const snapParams = this.route.snapshot.queryParams;
+    if (snapParams['code']) {
+      this.codeFilter = snapParams['code'];
+      this.searchQuery = snapParams['code'];
+    }
+    if (snapParams['targetId']) {
+      this.pendingTargetId = snapParams['targetId'];
+      this.highlightedDocId = snapParams['targetId'];
+    }
 
     this.subs.push(
-      this.ksefSyncService.syncCompleted$.subscribe((summary) => {
-        if (summary && (summary.createdCount > 0 || summary.updatedCount > 0)) {
-          this.loadDocuments(this.stateService.activeYear);
-        }
-      })
-    );
-
-    this.subs.push(
-      this.route.queryParams.subscribe((params) => {
-        const code = params['code'];
-        if (code) {
-          this.codeFilter = code;
-          this.searchQuery = code;
-        } else if (this.codeFilter) {
-          this.codeFilter = null;
-          this.searchQuery = '';
-        }
+      this.searchSubject.pipe(debounceTime(300), distinctUntilChanged()).subscribe(() => {
+        this.currentPage = 1;
+        this.loadDocumentsPage(this.stateService.activeYear);
       })
     );
 
     this.subs.push(
       this.navService.jumpTarget$.subscribe((target) => {
         if (target?.subtab === 'DOCUMENTS') {
-          if (target.targetId) {
-            this.highlightedDocId = target.targetId;
-            setTimeout(() => {
-              const el = document.getElementById(`doc-${target.targetId}`);
-              if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            }, 300);
-          }
           if (target.code) {
             this.codeFilter = target.code;
             this.searchQuery = target.code;
+            this.currentPage = 1;
           }
+          if (target.targetId) {
+            this.highlightedDocId = target.targetId;
+            this.pendingTargetId = target.targetId;
+          }
+          if (this.activeLoadedYear !== null) {
+            const targetYear = target.year || this.stateService.activeYear;
+            this.loadDocumentsPage(targetYear);
+          }
+        }
+      })
+    );
+
+    this.subs.push(
+      this.stateService.activeYear$.subscribe((year) => {
+        const yearChanged = this.activeLoadedYear !== year;
+        this.activeLoadedYear = year;
+        if (yearChanged) {
+          this.currentPage = 1;
+          this.documents = [];
+          this.initialLoading = true;
+        }
+        this.loadDocumentsPage(year);
+      })
+    );
+
+    this.subs.push(
+      this.ksefSyncService.syncCompleted$.subscribe((summary) => {
+        if (summary && (summary.createdCount > 0 || summary.updatedCount > 0)) {
+          this.financesService.invalidateDocumentsCache(this.stateService.activeYear);
+          this.loadDocumentsPage(this.stateService.activeYear, { forceRefresh: true });
+        }
+      })
+    );
+
+    this.subs.push(
+      this.route.queryParams.subscribe((params) => {
+        const code = params['code'] || null;
+        if (code && code !== this.codeFilter) {
+          this.codeFilter = code;
+          this.searchQuery = code;
+          this.currentPage = 1;
+          this.loadDocumentsPage(this.stateService.activeYear);
+        } else if (!code && this.codeFilter) {
+          this.codeFilter = null;
+          this.searchQuery = '';
+          this.currentPage = 1;
+          this.loadDocumentsPage(this.stateService.activeYear);
         }
       })
     );
@@ -127,29 +194,114 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     await this.ksefSyncService.syncNow();
   }
 
-  async loadDocuments(year: number): Promise<void> {
-    this.loading = true;
+  async loadDocumentsPage(
+    year: number,
+    options?: { forceRefresh?: boolean; retriedTargetWithoutFilters?: boolean }
+  ): Promise<void> {
+    const seq = ++this.requestSeq;
+    const targetId = this.pendingTargetId || undefined;
+    this.pendingTargetId = null;
+
+    if (this.documents.length === 0 && !options?.forceRefresh) {
+      this.initialLoading = true;
+    } else {
+      this.isFetchingPage = true;
+    }
+
     try {
-      const list = await this.financesService.getDocuments(year);
-      this.documents = this.sortDocuments(list);
+      const res = await this.financesService.getDocumentsPage(
+        year,
+        {
+          page: this.currentPage,
+          pageSize: this.pageSize,
+          search: this.searchQuery,
+          type: this.typeFilter,
+          status: this.statusFilter,
+          extra: this.extraFilter,
+          targetId
+        },
+        { forceRefresh: options?.forceRefresh }
+      );
+
+      if (seq !== this.requestSeq) return;
+
+      // If jumping to a target record hidden by active filters, reset filters once and retry
+      if (targetId && res.targetPage === undefined && !options?.retriedTargetWithoutFilters) {
+        const hasFilters =
+          this.typeFilter !== 'ALL' ||
+          this.statusFilter !== 'ALL' ||
+          this.extraFilter !== 'ALL' ||
+          Boolean(this.searchQuery.trim());
+        if (hasFilters) {
+          this.typeFilter = 'ALL';
+          this.statusFilter = 'ALL';
+          this.extraFilter = 'ALL';
+          this.searchQuery = '';
+          this.codeFilter = null;
+          this.pendingTargetId = targetId;
+          await this.loadDocumentsPage(year, {
+            forceRefresh: options?.forceRefresh,
+            retriedTargetWithoutFilters: true
+          });
+          return;
+        }
+      }
+
+      this.documents = res.items;
+      this.totalItems = res.total;
+      this.totalPages = res.totalPages;
+      this.currentPage = res.page;
+
+      if (targetId) {
+        this.scrollToHighlightedRow(targetId);
+      }
     } catch (err: any) {
-      console.error('Failed to load documents', err);
+      if (seq === this.requestSeq) {
+        console.error('Failed to load documents', err);
+      }
     } finally {
-      this.loading = false;
+      if (seq === this.requestSeq) {
+        this.initialLoading = false;
+        this.isFetchingPage = false;
+      }
     }
   }
 
-  private sortDocuments(list: DocumentRecord[]): DocumentRecord[] {
-    return [...(list || [])].sort((a, b) => {
-      const dateA = (a.issuedOn || '').substring(0, 10);
-      const dateB = (b.issuedOn || '').substring(0, 10);
-      const dateCmp = dateB.localeCompare(dateA);
-      if (dateCmp !== 0) return dateCmp;
+  private scrollToHighlightedRow(docId: string): void {
+    setTimeout(() => {
+      const el = document.getElementById(`doc-${docId}`);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 100);
+  }
 
-      const nameA = (a.invoiceNumber || a.ksefNumber || '').trim();
-      const nameB = (b.invoiceNumber || b.ksefNumber || '').trim();
-      return nameB.localeCompare(nameA, undefined, { numeric: true, sensitivity: 'base' });
-    });
+  trackByDocId(_index: number, doc: DocumentRecord): string {
+    return doc.id;
+  }
+
+  onSearchChange(value: string): void {
+    this.searchQuery = value;
+    if (!value.trim() && this.codeFilter) {
+      this.codeFilter = null;
+    }
+    this.searchSubject.next(value);
+  }
+
+  onFilterChange(): void {
+    this.currentPage = 1;
+    this.loadDocumentsPage(this.stateService.activeYear);
+  }
+
+  onPageChange(page: number): void {
+    this.currentPage = page;
+    this.loadDocumentsPage(this.stateService.activeYear);
+    this.tableCardRef?.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  onPageSizeChange(size: number): void {
+    this.pageSize = size;
+    this.savePageSize(size);
+    this.currentPage = 1;
+    this.loadDocumentsPage(this.stateService.activeYear);
   }
 
   get isGrossCalculationMode(): boolean {
@@ -194,47 +346,6 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     return !this.isDocPaid(d) && !this.isDocPartiallyPaid(d);
   }
 
-  get filteredDocuments(): DocumentRecord[] {
-    let list = this.documents;
-
-    if (this.typeFilter === 'COST') {
-      list = list.filter((d) => (d.documentType || 'COST') === 'COST');
-    } else if (this.typeFilter === 'REVENUE') {
-      list = list.filter((d) => d.documentType === 'REVENUE');
-    }
-
-    if (this.statusFilter === 'UNPAID') {
-      list = list.filter((d) => this.isDocUnpaid(d));
-    } else if (this.statusFilter === 'PARTIALLY_PAID') {
-      list = list.filter((d) => this.isDocPartiallyPaid(d));
-    } else if (this.statusFilter === 'PAID') {
-      list = list.filter((d) => this.isDocPaid(d));
-    }
-
-    if (this.extraFilter === 'NEEDS_CODING') {
-      list = list.filter((d) => !d.codeAllocations || d.codeAllocations.length === 0);
-    } else if (this.extraFilter === 'KSEF') {
-      list = list.filter((d) => d.source === 'KSEF' || Boolean(d.ksefNumber));
-    }
-
-    if (!this.searchQuery.trim()) return list;
-
-    const q = this.searchQuery.toLowerCase().trim();
-    return list.filter(
-      (d) =>
-        d.invoiceNumber?.toLowerCase().includes(q) ||
-        d.ksefNumber?.toLowerCase().includes(q) ||
-        d.issuedBy?.toLowerCase().includes(q) ||
-        d.issuedByTaxId?.toLowerCase().includes(q) ||
-        d.issuedTo?.toLowerCase().includes(q) ||
-        d.issuedToTaxId?.toLowerCase().includes(q) ||
-        d.notes?.toLowerCase().includes(q) ||
-        d.codeAllocations?.some(
-          (a) => (a.code || a.linkedCode)?.toLowerCase().includes(q) || a.description?.toLowerCase().includes(q)
-        )
-    );
-  }
-
   async openAddDocumentModal(): Promise<void> {
     if (!this.canEdit || this.isArchived) return;
     const modal = await this.modalCtrl.create({
@@ -248,7 +359,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     await modal.present();
     const { data, role } = await modal.onWillDismiss();
     if (role === 'saved' || data?.savedDocument) {
-      await this.loadDocuments(this.stateService.activeYear);
+      await this.loadDocumentsPage(this.stateService.activeYear, { forceRefresh: true });
     }
   }
 
@@ -265,7 +376,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     await modal.present();
     const { data, role } = await modal.onWillDismiss();
     if (role === 'saved' || data?.savedDocument) {
-      await this.loadDocuments(this.stateService.activeYear);
+      await this.loadDocumentsPage(this.stateService.activeYear, { forceRefresh: true });
     }
   }
 
@@ -289,8 +400,8 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
             });
             await loading.present();
             try {
-              await this.financesService.deleteDocument(doc.id);
-              this.documents = this.documents.filter((d) => d.id !== doc.id);
+              await this.financesService.deleteDocument(doc.id, this.stateService.activeYear);
+              await this.loadDocumentsPage(this.stateService.activeYear, { forceRefresh: true });
               const toast = await this.toastCtrl.create({
                 message: this.translate.instant('COMMON.DELETE_SUCCESS'),
                 duration: 2500,
@@ -326,21 +437,17 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   clearSearch(): void {
     this.searchQuery = '';
     this.codeFilter = null;
+    this.currentPage = 1;
     this.navService.clearJumpTarget();
     this.router.navigate([], {
       queryParams: { code: null, targetId: null },
       queryParamsHandling: 'merge'
     });
+    this.loadDocumentsPage(this.stateService.activeYear);
   }
 
   clearFilter(): void {
-    this.searchQuery = '';
-    this.codeFilter = null;
-    this.navService.clearJumpTarget();
-    this.router.navigate([], {
-      queryParams: { code: null, targetId: null },
-      queryParamsHandling: 'merge'
-    });
+    this.clearSearch();
   }
 
   async toggleDocumentSettled(doc: DocumentRecord): Promise<void> {

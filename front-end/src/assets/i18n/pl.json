@@ -11,6 +11,14 @@
     "THEME_DARK": "Ciemny",
     "THEME_LIGHT": "Jasny",
     "ALL": "Wszystkie",
+    "PAGINATION": {
+      "SHOWING_RANGE": "Wyświetlono {{start}}–{{end}} z {{total}}",
+      "PER_PAGE": "Na stronie",
+      "FIRST": "Pierwsza strona",
+      "PREVIOUS": "Poprzednia strona",
+      "NEXT": "Następna strona",
+      "LAST": "Ostatnia strona"
+    },
     "BACK": "Wstecz",
     "VIEW": "Podgląd",
     "VIEW_DETAILS": "Zobacz szczegóły",

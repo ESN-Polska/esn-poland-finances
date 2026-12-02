@@ -24,9 +24,98 @@ export interface BudgetExportOptions {
   language?: 'pl' | 'en' | 'both';
 }
 
+export interface PaginatedResponse<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  targetPage?: number;
+}
+
+export interface DocumentsPageQuery {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  type?: 'ALL' | 'COST' | 'REVENUE';
+  status?: 'ALL' | 'UNPAID' | 'PARTIALLY_PAID' | 'PAID';
+  extra?: 'ALL' | 'NEEDS_CODING' | 'KSEF';
+  targetId?: string;
+}
+
+export interface TransactionsPageQuery {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  currency?: 'ALL' | 'PLN' | 'EUR';
+  settlement?: 'ALL' | 'SETTLED' | 'UNSETTLED';
+  targetId?: string;
+}
+
+interface CacheEntry<T> {
+  value: T;
+  expiresAt: number;
+}
+
+const CACHE_TTL_MS = 60_000;
+const MAX_CACHE_ENTRIES = 50;
+
 @Injectable({ providedIn: 'root' })
 export class FinancesService {
   private api = inject(IDEAApiService);
+
+  private readonly documentsCache = new Map<string, CacheEntry<any>>();
+  private readonly transactionsCache = new Map<string, CacheEntry<any>>();
+  private readonly inFlightRequests = new Map<string, Promise<any>>();
+
+  private getCached<T>(cache: Map<string, CacheEntry<T>>, key: string): T | null {
+    const entry = cache.get(key);
+    if (!entry) return null;
+    if (Date.now() > entry.expiresAt) {
+      cache.delete(key);
+      return null;
+    }
+    return entry.value;
+  }
+
+  private setCached<T>(cache: Map<string, CacheEntry<T>>, key: string, value: T): void {
+    if (cache.size >= MAX_CACHE_ENTRIES) {
+      const oldestKey = cache.keys().next().value;
+      if (oldestKey !== undefined) cache.delete(oldestKey);
+    }
+    cache.set(key, { value, expiresAt: Date.now() + CACHE_TTL_MS });
+  }
+
+  private clearCacheByYear(cache: Map<string, CacheEntry<any>>, year?: number): void {
+    if (year === undefined || year === null) {
+      cache.clear();
+      return;
+    }
+    const marker = `:${year}:`;
+    for (const key of Array.from(cache.keys())) {
+      if (key.includes(marker)) {
+        cache.delete(key);
+      }
+    }
+  }
+
+  private runDeduplicated<T>(flightKey: string, loader: () => Promise<T>): Promise<T> {
+    const existing = this.inFlightRequests.get(flightKey);
+    if (existing) return existing;
+    const promise = loader().finally(() => {
+      this.inFlightRequests.delete(flightKey);
+    });
+    this.inFlightRequests.set(flightKey, promise);
+    return promise;
+  }
+
+  public invalidateDocumentsCache(year?: number): void {
+    this.clearCacheByYear(this.documentsCache, year);
+  }
+
+  public invalidateTransactionsCache(year?: number): void {
+    this.clearCacheByYear(this.transactionsCache, year);
+  }
 
   // ==========================================
   // 1. BUDGET ENDPOINTS
@@ -89,34 +178,172 @@ export class FinancesService {
   // 2. ACCOUNTING DOCUMENTS ENDPOINTS
   // ==========================================
 
-  public async getDocuments(year: number): Promise<DocumentRecord[]> {
-    const rawList: any[] = await this.api.getResource(['accounting-documents', year.toString()]);
-    if (!Array.isArray(rawList)) return [];
-    return rawList.map((item) => new DocumentRecord(item));
+  public async getDocuments(
+    year: number,
+    options?: { skipSign?: boolean; forceRefresh?: boolean }
+  ): Promise<DocumentRecord[]> {
+    const skipSign = Boolean(options?.skipSign);
+    const cacheKey = `docs:full:${year}:${skipSign ? 'nosign' : 'signed'}`;
+    if (!options?.forceRefresh) {
+      const cached =
+        this.getCached<DocumentRecord[]>(this.documentsCache, `docs:full:${year}:signed`) ||
+        (skipSign ? this.getCached<DocumentRecord[]>(this.documentsCache, cacheKey) : null);
+      if (cached) return cached;
+    }
+
+    return this.runDeduplicated(cacheKey, async () => {
+      const params: Record<string, string | number | boolean> = {};
+      if (skipSign) params['skipSign'] = 'true';
+      const rawList: any[] = await this.api.getResource(
+        ['accounting-documents', year.toString()],
+        Object.keys(params).length ? { params } : undefined
+      );
+      const list = Array.isArray(rawList) ? rawList.map((item) => new DocumentRecord(item)) : [];
+      this.setCached(this.documentsCache, cacheKey, list);
+      return list;
+    });
+  }
+
+  public async getDocumentsPage(
+    year: number,
+    query: DocumentsPageQuery = {},
+    options?: { forceRefresh?: boolean }
+  ): Promise<PaginatedResponse<DocumentRecord>> {
+    const page = query.page || 1;
+    const pageSize = query.pageSize || 25;
+    const search = (query.search || '').trim();
+    const type = query.type || 'ALL';
+    const status = query.status || 'ALL';
+    const extra = query.extra || 'ALL';
+
+    const params: Record<string, string | number | boolean> = {
+      page,
+      pageSize,
+      type,
+      status,
+      extra
+    };
+    if (search) params['search'] = search;
+    if (query.targetId) params['targetId'] = query.targetId;
+
+    const cacheKey = `docs:page:${year}:${page}:${pageSize}:${type}:${status}:${extra}:${search}`;
+    if (!options?.forceRefresh && !query.targetId) {
+      const cached = this.getCached<PaginatedResponse<DocumentRecord>>(this.documentsCache, cacheKey);
+      if (cached) return cached;
+    }
+
+    const flightKey = query.targetId ? `${cacheKey}:target:${query.targetId}` : cacheKey;
+    return this.runDeduplicated(flightKey, async () => {
+      const raw = await this.api.getResource(['accounting-documents', year.toString()], { params });
+      const items = Array.isArray(raw?.items)
+        ? raw.items.map((item: any) => new DocumentRecord(item))
+        : Array.isArray(raw)
+        ? raw.map((item: any) => new DocumentRecord(item))
+        : [];
+      const res: PaginatedResponse<DocumentRecord> = {
+        items,
+        total: typeof raw?.total === 'number' ? raw.total : items.length,
+        page: typeof raw?.page === 'number' ? raw.page : page,
+        pageSize: typeof raw?.pageSize === 'number' ? raw.pageSize : pageSize,
+        totalPages: typeof raw?.totalPages === 'number' ? raw.totalPages : 1,
+        ...(typeof raw?.targetPage === 'number' ? { targetPage: raw.targetPage } : {})
+      };
+      const resolvedKey = `docs:page:${year}:${res.page}:${res.pageSize}:${type}:${status}:${extra}:${search}`;
+      this.setCached(this.documentsCache, resolvedKey, res);
+      return res;
+    });
   }
 
   public async saveDocument(doc: DocumentRecord): Promise<DocumentRecord> {
     const raw = await this.api.putResource('accounting-documents', { body: doc });
-    return new DocumentRecord(raw);
+    const saved = new DocumentRecord(raw);
+    this.invalidateDocumentsCache(saved.year || doc.year);
+    this.invalidateTransactionsCache(saved.year || doc.year);
+    return saved;
   }
 
-  public async deleteDocument(id: string): Promise<void> {
+  public async deleteDocument(id: string, year?: number): Promise<void> {
     await this.api.deleteResource(['accounting-documents', id]);
+    this.invalidateDocumentsCache(year);
+    this.invalidateTransactionsCache(year);
   }
 
   // ==========================================
   // 3. CASHFLOW TRANSACTIONS ENDPOINTS
   // ==========================================
 
-  public async getTransactions(year: number): Promise<BankTransactionRecord[]> {
-    const rawList: any[] = await this.api.getResource(['cashflow-transactions', year.toString()]);
-    if (!Array.isArray(rawList)) return [];
-    return rawList.map((item) => new BankTransactionRecord(item));
+  public async getTransactions(
+    year: number,
+    options?: { forceRefresh?: boolean }
+  ): Promise<BankTransactionRecord[]> {
+    const cacheKey = `txs:full:${year}:all`;
+    if (!options?.forceRefresh) {
+      const cached = this.getCached<BankTransactionRecord[]>(this.transactionsCache, cacheKey);
+      if (cached) return cached;
+    }
+
+    return this.runDeduplicated(cacheKey, async () => {
+      const rawList: any[] = await this.api.getResource(['cashflow-transactions', year.toString()]);
+      const list = Array.isArray(rawList) ? rawList.map((item) => new BankTransactionRecord(item)) : [];
+      this.setCached(this.transactionsCache, cacheKey, list);
+      return list;
+    });
+  }
+
+  public async getTransactionsPage(
+    year: number,
+    query: TransactionsPageQuery = {},
+    options?: { forceRefresh?: boolean }
+  ): Promise<PaginatedResponse<BankTransactionRecord>> {
+    const page = query.page || 1;
+    const pageSize = query.pageSize || 25;
+    const search = (query.search || '').trim();
+    const currency = query.currency || 'ALL';
+    const settlement = query.settlement || 'ALL';
+
+    const params: Record<string, string | number | boolean> = {
+      page,
+      pageSize,
+      currency,
+      settlement
+    };
+    if (search) params['search'] = search;
+    if (query.targetId) params['targetId'] = query.targetId;
+
+    const cacheKey = `txs:page:${year}:${page}:${pageSize}:${currency}:${settlement}:${search}`;
+    if (!options?.forceRefresh && !query.targetId) {
+      const cached = this.getCached<PaginatedResponse<BankTransactionRecord>>(this.transactionsCache, cacheKey);
+      if (cached) return cached;
+    }
+
+    const flightKey = query.targetId ? `${cacheKey}:target:${query.targetId}` : cacheKey;
+    return this.runDeduplicated(flightKey, async () => {
+      const raw = await this.api.getResource(['cashflow-transactions', year.toString()], { params });
+      const items = Array.isArray(raw?.items)
+        ? raw.items.map((item: any) => new BankTransactionRecord(item))
+        : Array.isArray(raw)
+        ? raw.map((item: any) => new BankTransactionRecord(item))
+        : [];
+      const res: PaginatedResponse<BankTransactionRecord> = {
+        items,
+        total: typeof raw?.total === 'number' ? raw.total : items.length,
+        page: typeof raw?.page === 'number' ? raw.page : page,
+        pageSize: typeof raw?.pageSize === 'number' ? raw.pageSize : pageSize,
+        totalPages: typeof raw?.totalPages === 'number' ? raw.totalPages : 1,
+        ...(typeof raw?.targetPage === 'number' ? { targetPage: raw.targetPage } : {})
+      };
+      const resolvedKey = `txs:page:${year}:${res.page}:${res.pageSize}:${currency}:${settlement}:${search}`;
+      this.setCached(this.transactionsCache, resolvedKey, res);
+      return res;
+    });
   }
 
   public async saveTransaction(tx: BankTransactionRecord): Promise<BankTransactionRecord> {
     const raw = await this.api.putResource('cashflow-transactions', { body: tx });
-    return new BankTransactionRecord(raw);
+    const saved = new BankTransactionRecord(raw);
+    this.invalidateTransactionsCache(saved.year || tx.year);
+    this.invalidateDocumentsCache(saved.year || tx.year);
+    return saved;
   }
 
   public async importTransactions(
@@ -126,6 +353,7 @@ export class FinancesService {
     const res = await this.api.postResource(['cashflow-transactions', 'import'], {
       body: { year, transactions }
     });
+    this.invalidateTransactionsCache(year);
     return {
       imported: res.imported || 0,
       duplicates: res.duplicates || 0,

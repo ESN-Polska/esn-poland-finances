@@ -1,10 +1,5 @@
 <div class="documentsSubtabContainer">
-  <div class="loadingWrapper" *ngIf="loading">
-    <ion-spinner name="crescent" color="primary"></ion-spinner>
-    <p>{{ 'FINANCES.DOCUMENTS.LOADING' | translate }}</p>
-  </div>
-
-  <div *ngIf="!loading" class="docsContent">
+  <div class="docsContent">
     <!-- Filters & Search Toolbar -->
     <div class="toolbarCard">
       <div class="searchWrapper">
@@ -12,7 +7,8 @@
         <input
           type="text"
           class="searchInput"
-          [(ngModel)]="searchQuery"
+          [ngModel]="searchQuery"
+          (ngModelChange)="onSearchChange($event)"
           [placeholder]="'FINANCES.DOCUMENTS.SEARCH_PLACEHOLDER' | translate"
         />
         <button *ngIf="searchQuery" class="clearBtn" (click)="clearSearch()">
@@ -28,6 +24,7 @@
             interface="popover"
             class="filterSelect typeSelect"
             [(ngModel)]="typeFilter"
+            (ngModelChange)="onFilterChange()"
           >
             <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
             <ion-select-option value="COST">{{ 'FINANCES.DOCUMENTS.FILTER_COST' | translate }}</ion-select-option>
@@ -42,6 +39,7 @@
             interface="popover"
             class="filterSelect statusSelect"
             [(ngModel)]="statusFilter"
+            (ngModelChange)="onFilterChange()"
           >
             <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
             <ion-select-option value="UNPAID">{{ 'FINANCES.DOCUMENTS.FILTER_UNPAID' | translate }}</ion-select-option>
@@ -57,6 +55,7 @@
             interface="popover"
             class="filterSelect extraSelect"
             [(ngModel)]="extraFilter"
+            (ngModelChange)="onFilterChange()"
           >
             <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
             <ion-select-option value="NEEDS_CODING">{{ 'FINANCES.DOCUMENTS.FILTER_NEEDS_CODING' | translate }}</ion-select-option>
@@ -98,8 +97,51 @@
     </div>
 
     <!-- Documents Table -->
-    <div class="tableCard">
-      <div class="tableWrapper" *ngIf="filteredDocuments.length > 0">
+    <div class="tableCard" #tableCard>
+      <ion-progress-bar
+        *ngIf="isFetchingPage && !initialLoading"
+        type="indeterminate"
+        color="primary"
+        class="tableProgressBar"
+      ></ion-progress-bar>
+
+      <!-- Initial Skeleton Loading -->
+      <div class="tableWrapper" *ngIf="initialLoading">
+        <table class="modernTable">
+          <thead>
+            <tr>
+              <th class="colIndex">{{ 'FINANCES.DOCUMENTS.COL_NUMBER' | translate }}</th>
+              <th class="colDate">{{ 'FINANCES.DOCUMENTS.COL_DATE' | translate }}</th>
+              <th class="colDoc">{{ 'FINANCES.DOCUMENTS.COL_DOC' | translate }}</th>
+              <th class="colParty">{{ 'FINANCES.DOCUMENTS.COL_PARTY' | translate }}</th>
+              <th class="colAlloc">{{ 'FINANCES.DOCUMENTS.COL_ALLOC' | translate }}</th>
+              <th class="colAmount">{{ 'FINANCES.DOCUMENTS.COL_NET' | translate }}</th>
+              <th class="colAmount">{{ 'FINANCES.DOCUMENTS.COL_VAT' | translate }}</th>
+              <th class="colAmount">{{ 'FINANCES.DOCUMENTS.COL_GROSS' | translate }}</th>
+              <th class="colOrigin">{{ 'FINANCES.DOCUMENTS.COL_PAYMENT' | translate }}</th>
+              <th class="colStatus">{{ 'FINANCES.DOCUMENTS.COL_STATUS' | translate }}</th>
+              <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'FINANCES.DOCUMENTS.COL_ACTIONS' | translate }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let _ of skeletonRows" class="skeletonRow">
+              <td class="colIndex"><ion-skeleton-text [animated]="true" style="width: 24px; height: 14px;"></ion-skeleton-text></td>
+              <td class="colDate"><ion-skeleton-text [animated]="true" style="width: 78px; height: 14px;"></ion-skeleton-text></td>
+              <td class="colDoc"><ion-skeleton-text [animated]="true" style="width: 120px; height: 18px;"></ion-skeleton-text></td>
+              <td class="colParty"><ion-skeleton-text [animated]="true" style="width: 160px; height: 16px;"></ion-skeleton-text></td>
+              <td class="colAlloc"><ion-skeleton-text [animated]="true" style="width: 90px; height: 20px;"></ion-skeleton-text></td>
+              <td class="colAmount"><ion-skeleton-text [animated]="true" style="width: 68px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
+              <td class="colAmount"><ion-skeleton-text [animated]="true" style="width: 56px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
+              <td class="colAmount"><ion-skeleton-text [animated]="true" style="width: 68px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
+              <td class="colOrigin"><ion-skeleton-text [animated]="true" style="width: 64px; height: 20px;"></ion-skeleton-text></td>
+              <td class="colStatus"><ion-skeleton-text [animated]="true" style="width: 72px; height: 22px; border-radius: 12px;"></ion-skeleton-text></td>
+              <td class="colActions" *ngIf="canEdit && !isArchived"><ion-skeleton-text [animated]="true" style="width: 56px; height: 24px;"></ion-skeleton-text></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="tableWrapper" [class.isFetching]="isFetchingPage" *ngIf="!initialLoading && documents.length > 0">
         <table class="modernTable">
           <thead>
             <tr>
@@ -118,14 +160,14 @@
           </thead>
           <tbody>
             <tr
-              *ngFor="let doc of filteredDocuments; let i = index; let total = count"
+              *ngFor="let doc of documents; let i = index; trackBy: trackByDocId"
               [id]="'doc-' + doc.id"
               [class.highlightedRow]="highlightedDocId === doc.id"
               (click)="openEditDocumentModal(doc)"
               class="clickableRow"
             >
               <!-- Row index -->
-              <td class="colIndex">{{ total - i }}</td>
+              <td class="colIndex">{{ totalItems - ((currentPage - 1) * pageSize + i) }}</td>
 
               <!-- Date -->
               <td class="colDate">
@@ -250,8 +292,20 @@
         </table>
       </div>
 
+      <app-table-pagination
+        *ngIf="!initialLoading && totalItems > 0"
+        [page]="currentPage"
+        [pageSize]="pageSize"
+        [totalItems]="totalItems"
+        [totalPages]="totalPages"
+        [pageSizeOptions]="pageSizeOptions"
+        [disabled]="isFetchingPage"
+        (pageChange)="onPageChange($event)"
+        (pageSizeChange)="onPageSizeChange($event)"
+      ></app-table-pagination>
+
       <!-- Empty state -->
-      <div class="emptyState" *ngIf="filteredDocuments.length === 0">
+      <div class="emptyState" *ngIf="!initialLoading && documents.length === 0">
         <ion-icon name="document-text-outline"></ion-icon>
         <p>{{ 'FINANCES.DOCUMENTS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
       </div>

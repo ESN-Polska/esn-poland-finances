@@ -3,6 +3,7 @@ import { DocumentRecord } from '../models/accounting-document.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { syncDocumentToTransactions } from '../services/financesSync';
+import { paginateItems, parsePaginationParams } from '../utils/pagination';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
@@ -112,10 +113,68 @@ class AccountingDocumentsRC extends ResourceController {
     return doc;
   }
 
+  private isDocPaid(d: DocumentRecord): boolean {
+    if (d.status === 'SETTLED' || d.status === 'PAID') return true;
+    if (d.paymentOrigin === 'ADVANCE' && d.advanceId) return true;
+    return (d.paidAmount || 0) >= d.grossAmount && d.grossAmount > 0;
+  }
+
+  private isDocPartiallyPaid(d: DocumentRecord): boolean {
+    if (this.isDocPaid(d)) return false;
+    const paid = d.paidAmount || 0;
+    return paid > 0 && paid < d.grossAmount;
+  }
+
+  private filterDocuments(records: DocumentRecord[], search: string): DocumentRecord[] {
+    const q = this.queryParams || {};
+    const typeFilter = String(q.type || 'ALL').toUpperCase();
+    const statusFilter = String(q.status || 'ALL').toUpperCase();
+    const extraFilter = String(q.extra || 'ALL').toUpperCase();
+
+    let list = records;
+    if (typeFilter === 'COST') {
+      list = list.filter((d) => (d.documentType || 'COST') === 'COST');
+    } else if (typeFilter === 'REVENUE') {
+      list = list.filter((d) => d.documentType === 'REVENUE');
+    }
+
+    if (statusFilter === 'PAID') {
+      list = list.filter((d) => this.isDocPaid(d));
+    } else if (statusFilter === 'PARTIALLY_PAID') {
+      list = list.filter((d) => this.isDocPartiallyPaid(d));
+    } else if (statusFilter === 'UNPAID') {
+      list = list.filter((d) => !this.isDocPaid(d) && !this.isDocPartiallyPaid(d));
+    }
+
+    if (extraFilter === 'NEEDS_CODING') {
+      list = list.filter((d) => !d.codeAllocations || d.codeAllocations.length === 0);
+    } else if (extraFilter === 'KSEF') {
+      list = list.filter((d) => d.source === 'KSEF' || Boolean(d.ksefNumber));
+    }
+
+    if (!search) return list;
+
+    return list.filter(
+      (d) =>
+        d.invoiceNumber?.toLowerCase().includes(search) ||
+        d.ksefNumber?.toLowerCase().includes(search) ||
+        d.issuedBy?.toLowerCase().includes(search) ||
+        d.issuedByTaxId?.toLowerCase().includes(search) ||
+        d.issuedTo?.toLowerCase().includes(search) ||
+        d.issuedToTaxId?.toLowerCase().includes(search) ||
+        d.notes?.toLowerCase().includes(search) ||
+        d.codeAllocations?.some(
+          (a) => (a.code || a.linkedCode)?.toLowerCase().includes(search) || a.description?.toLowerCase().includes(search)
+        )
+    );
+  }
+
   protected async getResources(forcedYear?: number): Promise<any> {
     const yearParam = forcedYear || (this.pathParameters as any)?.year || (this.queryParams as any)?.year || (this.pathParameters as any)?.id;
     const year = typeof yearParam === 'number' ? yearParam : parseInt(yearParam, 10);
     const fullView = this.hasFullDocumentView();
+    const pagination = parsePaginationParams(this.queryParams);
+    const skipSign = this.queryParams?.skipSign === 'true' || this.queryParams?.skipSign === '1';
 
     let records: DocumentRecord[];
     if (year && !isNaN(year)) {
@@ -124,7 +183,8 @@ class AccountingDocumentsRC extends ResourceController {
         IndexName: 'byYear',
         KeyConditionExpression: '#yr = :year',
         ExpressionAttributeNames: { '#yr': 'year' },
-        ExpressionAttributeValues: { ':year': year }
+        ExpressionAttributeValues: { ':year': year },
+        ScanIndexForward: false
       }).catch(() => []);
       records = (items || []).map((d: any) => new DocumentRecord(d));
     } else {
@@ -147,6 +207,18 @@ class AccountingDocumentsRC extends ResourceController {
       return nameB.localeCompare(nameA, undefined, { numeric: true, sensitivity: 'base' });
     });
 
+    if (pagination.enabled) {
+      const filtered = this.filterDocuments(records, pagination.search);
+      const result = paginateItems(filtered, pagination);
+      if (!skipSign) {
+        result.items = await Promise.all(result.items.map((r) => this.signDocumentAttachments(r)));
+      }
+      return result;
+    }
+
+    if (skipSign) {
+      return records;
+    }
     return Promise.all(records.map((r) => this.signDocumentAttachments(r)));
   }
 

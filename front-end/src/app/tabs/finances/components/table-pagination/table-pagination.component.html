@@ -1,0 +1,78 @@
+<div class="paginationBar" *ngIf="totalItems > 0">
+  <div class="paginationInfo">
+    <span class="rangeText">
+      {{ 'COMMON.PAGINATION.SHOWING_RANGE' | translate:{ start: rangeStart, end: rangeEnd, total: totalItems } }}
+    </span>
+
+    <div class="pageSizeGroup">
+      <span class="pageSizeLabel">{{ 'COMMON.PAGINATION.PER_PAGE' | translate }}:</span>
+      <ion-select
+        interface="popover"
+        class="pageSizeSelect"
+        [value]="pageSize"
+        [disabled]="disabled"
+        (ionChange)="onPageSizeChange($event.detail.value)"
+      >
+        <ion-select-option *ngFor="let opt of pageSizeOptions" [value]="opt">
+          {{ opt }}
+        </ion-select-option>
+      </ion-select>
+    </div>
+  </div>
+
+  <div class="paginationControls" *ngIf="totalPages > 1">
+    <button
+      type="button"
+      class="pageBtn navBtn"
+      [disabled]="disabled || page <= 1"
+      (click)="goToPage(1)"
+      [title]="'COMMON.PAGINATION.FIRST' | translate"
+    >
+      <ion-icon name="play-skip-back-outline"></ion-icon>
+    </button>
+
+    <button
+      type="button"
+      class="pageBtn navBtn"
+      [disabled]="disabled || page <= 1"
+      (click)="goToPage(page - 1)"
+      [title]="'COMMON.PAGINATION.PREVIOUS' | translate"
+    >
+      <ion-icon name="chevron-back-outline"></ion-icon>
+    </button>
+
+    <ng-container *ngFor="let item of visiblePages">
+      <span *ngIf="item === '...'" class="pageEllipsis">…</span>
+      <button
+        *ngIf="item !== '...'"
+        type="button"
+        class="pageBtn numBtn"
+        [class.active]="item === page"
+        [disabled]="disabled"
+        (click)="goToPage(item)"
+      >
+        {{ item }}
+      </button>
+    </ng-container>
+
+    <button
+      type="button"
+      class="pageBtn navBtn"
+      [disabled]="disabled || page >= totalPages"
+      (click)="goToPage(page + 1)"
+      [title]="'COMMON.PAGINATION.NEXT' | translate"
+    >
+      <ion-icon name="chevron-forward-outline"></ion-icon>
+    </button>
+
+    <button
+      type="button"
+      class="pageBtn navBtn"
+      [disabled]="disabled || page >= totalPages"
+      (click)="goToPage(totalPages)"
+      [title]="'COMMON.PAGINATION.LAST' | translate"
+    >
+      <ion-icon name="play-skip-forward-outline"></ion-icon>
+    </button>
+  </div>
+</div>

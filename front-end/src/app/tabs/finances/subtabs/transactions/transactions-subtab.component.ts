@@ -1,7 +1,8 @@
-import { Component, OnInit, OnDestroy, inject } from '@angular/core';
+import { Component, ElementRef, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import { ToastController, LoadingController, AlertController, ModalController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
-import { Subscription } from 'rxjs';
+import { Subject, Subscription, debounceTime, distinctUntilChanged } from 'rxjs';
 import { FinancesStateService } from '../../../../services/finances-state.service';
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { FinancesService } from '../../../../services/finances.service';
@@ -11,16 +12,22 @@ import { AppPermission } from '@models/configurations.model';
 import { CsvImportModalComponent } from '../../modals/csv-import-modal/csv-import-modal.component';
 import { TransactionOptionsModalComponent } from '../../modals/transaction-options-modal/transaction-options-modal.component';
 
+const PAGE_SIZE_STORAGE_KEY = 'finances_txs_page_size';
+const ALLOWED_PAGE_SIZES = [25, 50, 100];
+
 @Component({
   selector: 'app-transactions-subtab',
   templateUrl: './transactions-subtab.component.html',
   styleUrls: ['./transactions-subtab.component.scss']
 })
 export class TransactionsSubtabComponent implements OnInit, OnDestroy {
+  @ViewChild('tableCard', { read: ElementRef }) tableCardRef?: ElementRef<HTMLElement>;
+
   public stateService = inject(FinancesStateService);
   public navService = inject(FinancesNavigationService);
   private financesService = inject(FinancesService);
   public app = inject(AppService);
+  private route = inject(ActivatedRoute);
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
   private alertCtrl = inject(AlertController);
@@ -28,35 +35,91 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   private translate = inject(TranslateService);
 
   transactions: BankTransactionRecord[] = [];
-  loading: boolean = true;
+  initialLoading: boolean = true;
+  isFetchingPage: boolean = false;
+  readonly skeletonRows = Array.from({ length: 8 });
+  readonly pageSizeOptions = ALLOWED_PAGE_SIZES;
+
+  currentPage: number = 1;
+  pageSize: number = this.loadSavedPageSize();
+  totalItems: number = 0;
+  totalPages: number = 1;
+
   searchQuery: string = '';
   currencyFilter: 'ALL' | 'PLN' | 'EUR' = 'ALL';
   settlementFilter: 'ALL' | 'SETTLED' | 'UNSETTLED' = 'ALL';
   highlightedTxId: string | null = null;
 
+  private pendingTargetId: string | null = null;
+  private activeLoadedYear: number | null = null;
+  private requestSeq = 0;
+  private readonly searchSubject = new Subject<string>();
   private subs: Subscription[] = [];
 
+  private loadSavedPageSize(): number {
+    try {
+      const saved = Number(localStorage.getItem(PAGE_SIZE_STORAGE_KEY));
+      if (ALLOWED_PAGE_SIZES.includes(saved)) return saved;
+    } catch {
+      // Ignore storage access failures
+    }
+    return 25;
+  }
+
+  private savePageSize(size: number): void {
+    try {
+      localStorage.setItem(PAGE_SIZE_STORAGE_KEY, String(size));
+    } catch {
+      // Ignore storage access failures
+    }
+  }
+
   ngOnInit(): void {
+    const snapParams = this.route.snapshot.queryParams;
+    if (snapParams['code']) {
+      this.searchQuery = snapParams['code'];
+    }
+    if (snapParams['targetId']) {
+      this.pendingTargetId = snapParams['targetId'];
+      this.highlightedTxId = snapParams['targetId'];
+    }
+
     this.subs.push(
-      this.stateService.activeYear$.subscribe((year) => {
-        this.loadTransactions(year);
+      this.searchSubject.pipe(debounceTime(300), distinctUntilChanged()).subscribe(() => {
+        this.currentPage = 1;
+        this.loadTransactionsPage(this.stateService.activeYear);
       })
     );
 
     this.subs.push(
       this.navService.jumpTarget$.subscribe((target) => {
         if (target?.subtab === 'TRANSACTIONS') {
-          if (target.targetId) {
-            this.highlightedTxId = target.targetId;
-            setTimeout(() => {
-              const el = document.getElementById(`tx-${target.targetId}`);
-              if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            }, 300);
-          }
           if (target.code) {
             this.searchQuery = target.code;
+            this.currentPage = 1;
+          }
+          if (target.targetId) {
+            this.highlightedTxId = target.targetId;
+            this.pendingTargetId = target.targetId;
+          }
+          if (this.activeLoadedYear !== null) {
+            const targetYear = target.year || this.stateService.activeYear;
+            this.loadTransactionsPage(targetYear);
           }
         }
+      })
+    );
+
+    this.subs.push(
+      this.stateService.activeYear$.subscribe((year) => {
+        const yearChanged = this.activeLoadedYear !== year;
+        this.activeLoadedYear = year;
+        if (yearChanged) {
+          this.currentPage = 1;
+          this.transactions = [];
+          this.initialLoading = true;
+        }
+        this.loadTransactionsPage(year);
       })
     );
   }
@@ -80,53 +143,114 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     return this.stateService.isArchived;
   }
 
-  async loadTransactions(year: number): Promise<void> {
-    this.loading = true;
+  async loadTransactionsPage(
+    year: number,
+    options?: { forceRefresh?: boolean; retriedTargetWithoutFilters?: boolean }
+  ): Promise<void> {
+    const seq = ++this.requestSeq;
+    const targetId = this.pendingTargetId || undefined;
+    this.pendingTargetId = null;
+
+    if (this.transactions.length === 0 && !options?.forceRefresh) {
+      this.initialLoading = true;
+    } else {
+      this.isFetchingPage = true;
+    }
+
     try {
-      const list = await this.financesService.getTransactions(year);
-      this.transactions = (list || []).sort((a, b) => {
-        const dateComp = (b.bookingDate || '').localeCompare(a.bookingDate || '');
-        if (dateComp !== 0) return dateComp;
-        return (a.statementSequenceNumber || 0) - (b.statementSequenceNumber || 0);
-      });
+      const res = await this.financesService.getTransactionsPage(
+        year,
+        {
+          page: this.currentPage,
+          pageSize: this.pageSize,
+          search: this.searchQuery,
+          currency: this.currencyFilter,
+          settlement: this.settlementFilter,
+          targetId
+        },
+        { forceRefresh: options?.forceRefresh }
+      );
+
+      if (seq !== this.requestSeq) return;
+
+      // If jumping to a target transaction hidden by active filters, reset filters once and retry
+      if (targetId && res.targetPage === undefined && !options?.retriedTargetWithoutFilters) {
+        const hasFilters =
+          this.currencyFilter !== 'ALL' ||
+          this.settlementFilter !== 'ALL' ||
+          Boolean(this.searchQuery.trim());
+        if (hasFilters) {
+          this.currencyFilter = 'ALL';
+          this.settlementFilter = 'ALL';
+          this.searchQuery = '';
+          this.pendingTargetId = targetId;
+          await this.loadTransactionsPage(year, {
+            forceRefresh: options?.forceRefresh,
+            retriedTargetWithoutFilters: true
+          });
+          return;
+        }
+      }
+
+      this.transactions = res.items;
+      this.totalItems = res.total;
+      this.totalPages = res.totalPages;
+      this.currentPage = res.page;
+
+      if (targetId) {
+        this.scrollToHighlightedRow(targetId);
+      }
     } catch (err: any) {
-      console.error('Failed to load transactions', err);
+      if (seq === this.requestSeq) {
+        console.error('Failed to load transactions', err);
+      }
     } finally {
-      this.loading = false;
+      if (seq === this.requestSeq) {
+        this.initialLoading = false;
+        this.isFetchingPage = false;
+      }
     }
   }
 
-  get filteredTransactions(): BankTransactionRecord[] {
-    let list = this.transactions;
+  private scrollToHighlightedRow(txId: string): void {
+    setTimeout(() => {
+      const el = document.getElementById(`tx-${txId}`);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 100);
+  }
 
-    if (this.currencyFilter !== 'ALL') {
-      list = list.filter((t) => t.currency === this.currencyFilter);
-    }
+  trackByTxId(_index: number, tx: BankTransactionRecord): string {
+    return tx.id;
+  }
 
-    if (this.settlementFilter === 'SETTLED') {
-      list = list.filter((t) => t.settlementStatus === 'SETTLED');
-    } else if (this.settlementFilter === 'UNSETTLED') {
-      list = list.filter((t) => t.settlementStatus !== 'SETTLED');
-    }
+  onSearchChange(value: string): void {
+    this.searchQuery = value;
+    this.searchSubject.next(value);
+  }
 
-    if (!this.searchQuery.trim()) return list;
+  onFilterChange(): void {
+    this.currentPage = 1;
+    this.loadTransactionsPage(this.stateService.activeYear);
+  }
 
-    const q = this.searchQuery.toLowerCase().trim();
-    return list.filter(
-      (t) =>
-        (t.partyName && t.partyName.toLowerCase().includes(q)) ||
-        (t.counterparty && t.counterparty.toLowerCase().includes(q)) ||
-        (t.transferTitle && t.transferTitle.toLowerCase().includes(q)) ||
-        (t.title && t.title.toLowerCase().includes(q)) ||
-        (t.directBudgetLineCode && t.directBudgetLineCode.toLowerCase().includes(q)) ||
-        (t.notes && t.notes.toLowerCase().includes(q)) ||
-        Boolean(t.settlements?.some((s) => s.targetLabel?.toLowerCase().includes(q) || s.notes?.toLowerCase().includes(q))) ||
-        Boolean(t.directCodeSplits?.some((sp) => sp.code?.toLowerCase().includes(q) || sp.description?.toLowerCase().includes(q)))
-    );
+  onPageChange(page: number): void {
+    this.currentPage = page;
+    this.loadTransactionsPage(this.stateService.activeYear);
+    this.tableCardRef?.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  onPageSizeChange(size: number): void {
+    this.pageSize = size;
+    this.savePageSize(size);
+    this.currentPage = 1;
+    this.loadTransactionsPage(this.stateService.activeYear);
   }
 
   clearSearch(): void {
     this.searchQuery = '';
+    this.currentPage = 1;
+    this.navService.clearJumpTarget();
+    this.loadTransactionsPage(this.stateService.activeYear);
   }
 
   async openImportModal(): Promise<void> {
@@ -140,7 +264,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     await modal.present();
     const { data } = await modal.onWillDismiss();
     if (data && (data.imported !== undefined || data.duplicates !== undefined)) {
-      await this.loadTransactions(this.stateService.activeYear);
+      await this.loadTransactionsPage(this.stateService.activeYear, { forceRefresh: true });
     }
   }
 
@@ -190,7 +314,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     await modal.present();
     const { data, role } = await modal.onWillDismiss();
     if (role === 'saved' || data?.savedTransaction) {
-      await this.loadTransactions(this.stateService.activeYear);
+      await this.loadTransactionsPage(this.stateService.activeYear, { forceRefresh: true });
     }
   }
 

@@ -87,7 +87,7 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
         this.financesService.getTransactions(year).catch(() => []),
         this.financesService.getTransfers(year).catch(() => []),
         this.financesService.getDelegations(year).catch(() => []),
-        this.financesService.getDocuments(year).catch(() => [])
+        this.financesService.getDocuments(year, { skipSign: true }).catch(() => [])
       ]);
 
       this.transactions = txs || [];
