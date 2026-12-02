@@ -254,6 +254,7 @@
                   class="currencyBadge"
                   [class.pln]="(doc.currency || 'PLN') === 'PLN'"
                   [class.eur]="doc.currency === 'EUR'"
+                  [title]="doc.currency === 'EUR' && doc.exchangeRate ? ('1 EUR = ' + doc.exchangeRate + ' PLN (' + (doc.exchangeDate || '') + ')') : ''"
                 >
                   {{ doc.currency || 'PLN' }}
                 </span>

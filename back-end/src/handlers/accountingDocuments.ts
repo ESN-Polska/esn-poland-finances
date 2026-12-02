@@ -3,6 +3,7 @@ import { DocumentRecord } from '../models/accounting-document.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { syncDocumentToTransactions } from '../services/financesSync';
+import { resolveNbpEurRateBeforeDate } from '../services/nbpExchangeRate';
 import { paginateItems, parsePaginationParams } from '../utils/pagination';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
@@ -284,6 +285,29 @@ class AccountingDocumentsRC extends ResourceController {
       TableName: DDB_TABLES.documents,
       Key: { id: doc.id }
     }).catch(() => null);
+    const existingDoc = existing ? new DocumentRecord(existing) : null;
+
+    if ((doc.currency || 'PLN').toUpperCase() === 'EUR') {
+      const baseDate = (doc.saleDate || doc.issuedOn || '').substring(0, 10);
+      const prevBaseDate = existingDoc ? (existingDoc.saleDate || existingDoc.issuedOn || '').substring(0, 10) : '';
+      const needsResolve =
+        !doc.exchangeRate ||
+        !doc.exchangeDate ||
+        (existingDoc &&
+          (existingDoc.currency !== 'EUR' ||
+            (prevBaseDate !== baseDate && doc.exchangeDate === existingDoc.exchangeDate)));
+
+      if (needsResolve && baseDate) {
+        const nbp = await resolveNbpEurRateBeforeDate(baseDate);
+        if (nbp) {
+          doc.exchangeRate = nbp.rate;
+          doc.exchangeDate = nbp.date;
+        }
+      }
+    } else {
+      doc.exchangeRate = undefined;
+      doc.exchangeDate = undefined;
+    }
 
     await ddb.put({
       TableName: DDB_TABLES.documents,
@@ -293,7 +317,7 @@ class AccountingDocumentsRC extends ResourceController {
     await syncDocumentToTransactions(
       ddb,
       DDB_TABLES,
-      existing ? new DocumentRecord(existing) : null,
+      existingDoc,
       doc
     );
 

@@ -75,7 +75,25 @@
       color: var(--ion-color-step-500, #64748b);
       font-weight: 600;
     }
+
+    .txPlnHint {
+      font-size: 0.73rem;
+      color: #2563eb;
+      font-weight: 600;
+    }
   }
+}
+
+.fxNote {
+  margin: 6px 0 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: #1d4ed8;
+  background: rgba(59, 130, 246, 0.08);
+  padding: 6px 10px;
+  border-radius: 6px;
 }
 
 .segmentWrapper {

@@ -109,6 +109,7 @@
             type="date"
             class="stdInput"
             [(ngModel)]="issuedOn"
+            (ngModelChange)="onFxDateChange()"
             [disabled]="!canEdit"
           />
         </div>
@@ -119,6 +120,7 @@
             type="date"
             class="stdInput"
             [(ngModel)]="saleDate"
+            (ngModelChange)="onFxDateChange()"
             [disabled]="!canEdit"
           />
         </div>
@@ -183,11 +185,41 @@
 
         <div class="inputField">
           <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.FIELD_CURRENCY' | translate }}</label>
-          <select class="stdSelect" [(ngModel)]="currency" [disabled]="!canEdit">
+          <select class="stdSelect" [(ngModel)]="currency" (ngModelChange)="onCurrencyChange($event)" [disabled]="!canEdit">
             <option value="PLN">PLN</option>
             <option value="EUR">EUR</option>
           </select>
         </div>
+      </div>
+
+      <div class="fxRateBanner" *ngIf="currency === 'EUR'">
+        <ng-container *ngIf="isLoadingExchangeRate">
+          <ion-spinner name="dots"></ion-spinner>
+          <span>{{ 'FINANCES.DOCUMENTS.FX_LOADING' | translate }}</span>
+        </ng-container>
+        <ng-container *ngIf="!isLoadingExchangeRate && exchangeRate && exchangeDate">
+          <ion-icon name="swap-horizontal-outline"></ion-icon>
+          <span>
+            1 EUR =
+            <a
+              [href]="'https://api.nbp.pl/api/exchangerates/rates/A/EUR/' + exchangeDate + '/'"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="nbpRateLink"
+            >{{ exchangeRate | number:'1.4-4' }}</a>
+            PLN ({{ 'FINANCES.DOCUMENTS.FX_RATE_DATE' | translate:{ date: (exchangeDate | appDate) } }})
+            <ng-container *ngIf="grossAmount > 0 || netAmount > 0">
+              • {{ 'FINANCES.DOCUMENTS.FX_BUDGET_PLN' | translate:{
+                net: ((netAmount * exchangeRate) | financeNumber:{ currency: 'PLN' }),
+                gross: ((grossAmount * exchangeRate) | financeNumber:{ currency: 'PLN' })
+              } }}
+            </ng-container>
+          </span>
+        </ng-container>
+        <ng-container *ngIf="!isLoadingExchangeRate && (!exchangeRate || !exchangeDate)">
+          <ion-icon name="information-circle-outline"></ion-icon>
+          <span>{{ 'FINANCES.DOCUMENTS.FX_AUTO_HINT' | translate }}</span>
+        </ng-container>
       </div>
     </div>
 

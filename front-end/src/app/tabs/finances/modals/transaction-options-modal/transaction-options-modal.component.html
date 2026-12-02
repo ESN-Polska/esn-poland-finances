@@ -25,6 +25,10 @@
         <span class="txTargetLabel">
           {{ 'FINANCES.TRANSACTIONS.AMOUNT_TO_SETTLE' | translate }}: {{ targetAmount | number:'1.2-2' }} {{ transaction.currency }}
         </span>
+        <span class="txPlnHint" *ngIf="transaction.currency === 'EUR' && transaction.exchangeRate">
+          ≈ {{ (targetAmount * transaction.exchangeRate) | financeNumber:{ currency: 'PLN' } }}
+          (1 EUR = {{ transaction.exchangeRate | number:'1.4-4' }} PLN • {{ transaction.exchangeDate | appDate }})
+        </span>
       </div>
     </div>
 
@@ -193,6 +197,19 @@
           </div>
         </div>
         <p class="sectionDesc">{{ 'FINANCES.TRANSACTIONS.DIRECT_SPLIT_DESC' | translate }}</p>
+        <p class="fxNote" *ngIf="transaction.currency === 'EUR'">
+          <ion-icon name="swap-horizontal-outline"></ion-icon>
+          <span *ngIf="transaction.exchangeRate; else eurAutoTxHint">
+            {{ 'FINANCES.TRANSACTIONS.DIRECT_SPLIT_EUR_RATE' | translate:{
+              rate: (transaction.exchangeRate | number:'1.4-4'),
+              date: (transaction.exchangeDate | appDate),
+              pln: ((targetAmount * transaction.exchangeRate) | financeNumber:{ currency: 'PLN' })
+            } }}
+          </span>
+          <ng-template #eurAutoTxHint>
+            {{ 'FINANCES.TRANSACTIONS.DIRECT_SPLIT_EUR_AUTO' | translate }}
+          </ng-template>
+        </p>
       </div>
 
       <div class="splitsList">

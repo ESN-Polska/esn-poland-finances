@@ -121,6 +121,30 @@
   }
 }
 
+.fxRateBanner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: rgba(59, 130, 246, 0.08);
+  border: 1px solid rgba(59, 130, 246, 0.24);
+  color: #1d4ed8;
+  font-size: 0.82rem;
+  font-weight: 500;
+
+  ion-icon {
+    font-size: 1.05rem;
+    flex-shrink: 0;
+  }
+
+  .nbpRateLink {
+    color: inherit;
+    font-weight: 700;
+    text-decoration: underline;
+  }
+}
+
 .originSelector {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -521,5 +545,11 @@ body.dark {
     background: #252525;
     border-color: rgba(255, 255, 255, 0.1);
     .attInfo .attLink { color: #f1f5f9; }
+  }
+
+  .fxRateBanner {
+    background: rgba(59, 130, 246, 0.14);
+    border-color: rgba(59, 130, 246, 0.35);
+    color: #93c5fd;
   }
 }

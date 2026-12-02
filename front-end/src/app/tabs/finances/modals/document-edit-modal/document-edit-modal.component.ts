@@ -47,6 +47,10 @@ export class DocumentEditModalComponent implements OnInit {
   public grossAmount: number = 0;
   public netAmount: number = 0;
   public vatAmount: number = 0;
+  public exchangeRate?: number;
+  public exchangeDate?: string;
+  public isLoadingExchangeRate: boolean = false;
+  private fxRequestSeq = 0;
   private lastSyncedSingleAllocAmount: number = 0;
 
   public paymentOrigin: DocumentPaymentOrigin = 'TRANSACTIONS';
@@ -82,6 +86,8 @@ export class DocumentEditModalComponent implements OnInit {
       this.grossAmount = this.document.grossAmount || 0;
       this.netAmount = this.document.netAmount || 0;
       this.vatAmount = this.document.vatAmount || 0;
+      this.exchangeRate = this.currency === 'EUR' ? this.document.exchangeRate : undefined;
+      this.exchangeDate = this.currency === 'EUR' ? this.document.exchangeDate : undefined;
 
       if (this.docType === 'REVENUE') {
         this.paymentOrigin = 'TRANSACTIONS';
@@ -124,6 +130,66 @@ export class DocumentEditModalComponent implements OnInit {
     }
 
     this.prerequisitesPromise = this.loadPrerequisites();
+    if (this.currency === 'EUR' && (!this.exchangeRate || !this.exchangeDate)) {
+      this.refreshExchangeRate();
+    }
+  }
+
+  public onCurrencyChange(newCurrency: 'PLN' | 'EUR'): void {
+    if (newCurrency === 'EUR') {
+      this.refreshExchangeRate();
+    } else {
+      this.fxRequestSeq++;
+      this.exchangeRate = undefined;
+      this.exchangeDate = undefined;
+      this.isLoadingExchangeRate = false;
+    }
+  }
+
+  public onFxDateChange(): void {
+    if (this.currency === 'EUR') {
+      this.refreshExchangeRate();
+    }
+  }
+
+  private async refreshExchangeRate(): Promise<void> {
+    const baseDate = (this.saleDate || this.issuedOn || '').substring(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(baseDate)) return;
+
+    const seq = ++this.fxRequestSeq;
+    this.isLoadingExchangeRate = true;
+    try {
+      const [y, m, d] = baseDate.split('-').map(Number);
+      const prevDt = new Date(Date.UTC(y, m - 1, d - 1));
+      const todayIso = new Date().toISOString().substring(0, 10);
+      const prevIso = prevDt.toISOString().substring(0, 10);
+      const endIso = prevIso > todayIso ? todayIso : prevIso;
+      const [ey, em, ed] = endIso.split('-').map(Number);
+      const startIso = new Date(Date.UTC(ey, em - 1, ed - 14)).toISOString().substring(0, 10);
+
+      if (startIso > endIso) return;
+
+      const resp = await fetch(`https://api.nbp.pl/api/exchangerates/rates/A/EUR/${startIso}/${endIso}/?format=JSON`);
+      if (seq !== this.fxRequestSeq) return;
+      if (resp.ok) {
+        const data = await resp.json();
+        const rates: Array<{ effectiveDate: string; mid: number }> = Array.isArray(data?.rates) ? data.rates : [];
+        const valid = rates
+          .filter((r) => r?.effectiveDate && r.effectiveDate < baseDate && Number(r.mid) > 0)
+          .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
+        const latest = valid[valid.length - 1];
+        if (latest) {
+          this.exchangeRate = Number(latest.mid);
+          this.exchangeDate = latest.effectiveDate;
+        }
+      }
+    } catch {
+      // Backend resolves rate on save as fallback
+    } finally {
+      if (seq === this.fxRequestSeq) {
+        this.isLoadingExchangeRate = false;
+      }
+    }
   }
 
   public onDocTypeChange(newType: AccountingDocumentType): void {
@@ -368,6 +434,8 @@ export class DocumentEditModalComponent implements OnInit {
     docData.saleDate = this.saleDate || this.issuedOn;
     docData.paymentDeadline = this.paymentDeadline || undefined;
     docData.currency = this.currency;
+    docData.exchangeRate = this.currency === 'EUR' ? this.exchangeRate : undefined;
+    docData.exchangeDate = this.currency === 'EUR' ? this.exchangeDate : undefined;
 
     docData.grossAmount = Number(this.grossAmount) || 0;
     docData.netAmount = Number(this.netAmount) || 0;

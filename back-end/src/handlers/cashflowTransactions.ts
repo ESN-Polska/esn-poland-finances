@@ -3,6 +3,7 @@ import { BankTransactionRecord } from '../models/cashflow-transaction.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { syncTransactionToTargets } from '../services/financesSync';
+import { resolveNbpEurRateBeforeDate, resolveNbpEurRatesForDates } from '../services/nbpExchangeRate';
 import { paginateItems, parsePaginationParams } from '../utils/pagination';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
@@ -186,6 +187,29 @@ class CashflowTransactionsRC extends ResourceController {
       TableName: DDB_TABLES.transactions,
       Key: { id: tx.id }
     }).catch(() => null);
+    const existingTx = existing ? new BankTransactionRecord(existing) : null;
+
+    if ((tx.currency || 'PLN').toUpperCase() === 'EUR') {
+      const baseDate = (tx.bookingDate || tx.operationDate || '').substring(0, 10);
+      const prevBaseDate = existingTx ? (existingTx.bookingDate || existingTx.operationDate || '').substring(0, 10) : '';
+      const needsResolve =
+        !tx.exchangeRate ||
+        !tx.exchangeDate ||
+        (existingTx &&
+          (existingTx.currency !== 'EUR' ||
+            (prevBaseDate !== baseDate && tx.exchangeDate === existingTx.exchangeDate)));
+
+      if (needsResolve && baseDate) {
+        const nbp = await resolveNbpEurRateBeforeDate(baseDate);
+        if (nbp) {
+          tx.exchangeRate = nbp.rate;
+          tx.exchangeDate = nbp.date;
+        }
+      }
+    } else {
+      tx.exchangeRate = undefined;
+      tx.exchangeDate = undefined;
+    }
 
     await ddb.put({
       TableName: DDB_TABLES.transactions,
@@ -195,7 +219,7 @@ class CashflowTransactionsRC extends ResourceController {
     await syncTransactionToTargets(
       ddb,
       DDB_TABLES,
-      existing ? new BankTransactionRecord(existing) : null,
+      existingTx,
       tx
     );
 
@@ -215,6 +239,14 @@ class CashflowTransactionsRC extends ResourceController {
       let imported = 0;
       let duplicates = 0;
       const savedItems: BankTransactionRecord[] = [];
+
+      const eurDates = rawList
+        .filter((item) => String(item?.currency || '').toUpperCase() === 'EUR')
+        .map((item) => String(item?.bookingDate || item?.operationDate || item?.valueDate || '').substring(0, 10))
+        .filter(Boolean);
+      const eurRatesMap = eurDates.length > 0
+        ? await resolveNbpEurRatesForDates(eurDates).catch(() => new Map())
+        : new Map();
 
       for (const item of rawList) {
         const partyName = BankTransactionRecord.fixPolishMojibake(item.partyName || item.counterparty || '');
@@ -247,6 +279,9 @@ class CashflowTransactionsRC extends ResourceController {
         if (existing) {
           duplicates++;
         } else {
+          const txCurrency = item.currency === 'EUR' ? 'EUR' : 'PLN';
+          const fxBaseDate = (bookingDate || operationDate || '').substring(0, 10);
+          const resolvedFx = txCurrency === 'EUR' && fxBaseDate ? eurRatesMap.get(fxBaseDate) : null;
           const newRecord = new BankTransactionRecord({
             ...item,
             id: hash,
@@ -260,7 +295,8 @@ class CashflowTransactionsRC extends ResourceController {
             operationDate,
             amount,
             direction: amount >= 0 ? 'INFLOW' : 'OUTFLOW',
-            currency: (item.currency === 'EUR' ? 'EUR' : 'PLN'),
+            currency: txCurrency,
+            ...(resolvedFx ? { exchangeRate: resolvedFx.rate, exchangeDate: resolvedFx.date } : {}),
             balanceAfter,
             statementSequenceNumber,
             reconciliationStatus: item.reconciliationStatus || 'UNLINKED',

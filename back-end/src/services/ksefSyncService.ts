@@ -21,6 +21,7 @@ import { KsefSyncRunSummary, KsefSyncStateRecord } from '../models/subledgers.mo
 import { clearWarmKsefTokenCache, KsefApiClient, KsefRateLimitError, KsefSubjectType } from './ksefClient';
 import { renderKsefInvoicePdfBuffer } from './ksefPdfRenderer';
 import { mapKsefInvoiceToDocumentRecord, parseKsefInvoiceXml } from './ksefXmlParser';
+import { resolveNbpEurRateBeforeDate } from './nbpExchangeRate';
 import {
   KsefSubjectIdentifierType,
   ParsedKsefCertificateInfo,
@@ -762,6 +763,17 @@ export async function runKsefSync(options: KsefSyncOptions): Promise<KsefSyncRun
             pdfAttachment,
             xmlAttachment
           });
+
+          if ((record.currency || 'PLN').toUpperCase() === 'EUR' && (!record.exchangeRate || !record.exchangeDate)) {
+            const baseDate = (record.saleDate || record.issuedOn || '').substring(0, 10);
+            if (baseDate) {
+              const nbp = await resolveNbpEurRateBeforeDate(baseDate);
+              if (nbp) {
+                record.exchangeRate = nbp.rate;
+                record.exchangeDate = nbp.date;
+              }
+            }
+          }
 
           await ddb.put({
             TableName: DDB_TABLES.documents,

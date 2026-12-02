@@ -4,6 +4,7 @@ import { AnnualBudget, DynamicBudgetGroup, BudgetLineItem, isBudgetGroup, isBudg
 import { BankTransactionRecord } from '../models/cashflow-transaction.model';
 import { Configurations } from '../models/configurations.model';
 import { DelegationRecord, MeetingRecord } from '../models/subledgers.model';
+import { NbpRateResult, resolveNbpEurRatesForDates } from './nbpExchangeRate';
 
 export interface BudgetExecutionTables {
   documents: string;
@@ -51,7 +52,8 @@ export async function applyLiveBudgetExecution(
   tables: BudgetExecutionTables,
   budget: AnnualBudget,
   configurations?: Configurations,
-  asOfDate?: string
+  asOfDate?: string,
+  rateResolver: (dates: string[]) => Promise<Map<string, NbpRateResult | null>> = resolveNbpEurRatesForDates
 ): Promise<AnnualBudget> {
   const yr = budget.year;
   if (!yr) {
@@ -60,7 +62,7 @@ export async function applyLiveBudgetExecution(
   }
 
   const isGrossMode = configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
-  const eurRate = Number(budget.openingBalances?.eurExchangeRate) || 1;
+  const fallbackEurRate = Number(budget.openingBalances?.eurExchangeRate) || 1;
   const yearPrefix = String(yr);
 
   const [docsPrev, docsCurr, docsNext, rawDelegations, rawMeetings, rawTxs] = await Promise.all([
@@ -167,14 +169,96 @@ export async function applyLiveBudgetExecution(
     actualByKey.set(lineKey, round2((actualByKey.get(lineKey) || 0) + amount));
   };
 
-  // 1. Documents (all active statuses: PAID & UNPAID), matched by saleDate (fallback issuedOn)
+  // Pre-collect active documents and direct-coded transactions to batch-resolve any missing EUR -> PLN NBP rates
+  const activeDocs: DocumentRecord[] = [];
   for (const doc of Array.from(docMap.values())) {
     if (doc.status === 'CANCELLED' || doc.status === 'DRAFT') continue;
     const recognitionDate = (doc.saleDate || doc.issuedOn || '').substring(0, 10);
     if (!recognitionDate.startsWith(yearPrefix)) continue;
     if (asOfDate && recognitionDate > asOfDate) continue;
+    activeDocs.push(doc);
+  }
 
-    const rate = (doc.currency || 'PLN').toUpperCase() === 'EUR' ? eurRate : 1;
+  const delegationPayoutTxIds = new Set<string>();
+  const parsedDelegations: DelegationRecord[] = [];
+  for (const rawDel of rawDelegations || []) {
+    const del = new DelegationRecord(rawDel);
+    if (del.payoutTxId) delegationPayoutTxIds.add(del.payoutTxId);
+    parsedDelegations.push(del);
+  }
+
+  const directCodedTxs: BankTransactionRecord[] = [];
+  for (const rawTx of rawTxs || []) {
+    const tx = new BankTransactionRecord(rawTx);
+    if (asOfDate) {
+      const txDate = (tx.bookingDate || tx.operationDate || '').substring(0, 10);
+      if (txDate && txDate > asOfDate) continue;
+    }
+    if ((tx.settlements && tx.settlements.length > 0) || delegationPayoutTxIds.has(tx.id)) {
+      continue;
+    }
+    if ((tx.directCodeSplits && tx.directCodeSplits.length > 0) || tx.directBudgetCode) {
+      directCodedTxs.push(tx);
+    }
+  }
+
+  const missingRateDates: string[] = [];
+  const docsNeedingFx: { doc: DocumentRecord; date: string }[] = [];
+  for (const doc of activeDocs) {
+    if ((doc.currency || 'PLN').toUpperCase() === 'EUR' && !(Number(doc.exchangeRate) > 0) && (doc.codeAllocations?.length || 0) > 0) {
+      const date = (doc.saleDate || doc.issuedOn || '').substring(0, 10);
+      if (date) {
+        missingRateDates.push(date);
+        docsNeedingFx.push({ doc, date });
+      }
+    }
+  }
+
+  const txsNeedingFx: { tx: BankTransactionRecord; date: string }[] = [];
+  for (const tx of directCodedTxs) {
+    if ((tx.currency || 'PLN').toUpperCase() === 'EUR' && !(Number(tx.exchangeRate) > 0)) {
+      const date = (tx.bookingDate || tx.operationDate || '').substring(0, 10);
+      if (date) {
+        missingRateDates.push(date);
+        txsNeedingFx.push({ tx, date });
+      }
+    }
+  }
+
+  if (missingRateDates.length > 0) {
+    const resolvedRates = await rateResolver(missingRateDates).catch(() => new Map<string, NbpRateResult | null>());
+    const backfillWrites: Promise<unknown>[] = [];
+
+    for (const { doc, date } of docsNeedingFx) {
+      const resolved = resolvedRates.get(date);
+      if (resolved && resolved.rate > 0) {
+        doc.exchangeRate = resolved.rate;
+        doc.exchangeDate = resolved.date;
+        backfillWrites.push(
+          ddb.put({ TableName: tables.documents, Item: JSON.parse(JSON.stringify(doc)) }).catch(() => {})
+        );
+      }
+    }
+
+    for (const { tx, date } of txsNeedingFx) {
+      const resolved = resolvedRates.get(date);
+      if (resolved && resolved.rate > 0) {
+        tx.exchangeRate = resolved.rate;
+        tx.exchangeDate = resolved.date;
+        backfillWrites.push(
+          ddb.put({ TableName: tables.transactions, Item: JSON.parse(JSON.stringify(tx)) }).catch(() => {})
+        );
+      }
+    }
+
+    if (backfillWrites.length > 0) {
+      await Promise.all(backfillWrites);
+    }
+  }
+
+  // 1. Documents (all active statuses: PAID & UNPAID), matched by saleDate (fallback issuedOn)
+  for (const doc of activeDocs) {
+    const rate = (doc.currency || 'PLN').toUpperCase() === 'EUR' ? (Number(doc.exchangeRate) || fallbackEurRate) : 1;
     for (const alloc of doc.codeAllocations || []) {
       const code = alloc.linkedCode || alloc.code;
       if (!code) continue;
@@ -185,11 +269,7 @@ export async function applyLiveBudgetExecution(
   }
 
   // 2. Delegations (expenses + diems split codes)
-  const delegationPayoutTxIds = new Set<string>();
-  for (const rawDel of rawDelegations || []) {
-    const del = new DelegationRecord(rawDel);
-    if (del.payoutTxId) delegationPayoutTxIds.add(del.payoutTxId);
-
+  for (const del of parsedDelegations) {
     const delDate = (del.settledDate || del.startDate || del.receivedDate || '').substring(0, 10);
     if (asOfDate && delDate && delDate > asOfDate) continue;
 
@@ -207,18 +287,8 @@ export async function applyLiveBudgetExecution(
   }
 
   // 3. Direct-coded Bank Transactions (ONLY when no documents/delegations/settlements are linked)
-  for (const rawTx of rawTxs || []) {
-    const tx = new BankTransactionRecord(rawTx);
-    if (asOfDate) {
-      const txDate = (tx.bookingDate || tx.operationDate || '').substring(0, 10);
-      if (txDate && txDate > asOfDate) continue;
-    }
-
-    if ((tx.settlements && tx.settlements.length > 0) || delegationPayoutTxIds.has(tx.id)) {
-      continue;
-    }
-
-    const rate = (tx.currency || 'PLN').toUpperCase() === 'EUR' ? eurRate : 1;
+  for (const tx of directCodedTxs) {
+    const rate = (tx.currency || 'PLN').toUpperCase() === 'EUR' ? (Number(tx.exchangeRate) || fallbackEurRate) : 1;
     if (tx.directCodeSplits && tx.directCodeSplits.length > 0) {
       for (const sp of tx.directCodeSplits) {
         const spAmt = Math.abs(Number(sp.amount) || 0);

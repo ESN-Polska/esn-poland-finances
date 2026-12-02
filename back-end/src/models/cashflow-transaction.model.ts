@@ -30,6 +30,8 @@ export class BankTransactionRecord extends Resource {
   year: number;
   accountIban: string;
   currency: Currency;
+  exchangeRate?: number;
+  exchangeDate?: string;
 
   bookingDate: string; // ISO YYYY-MM-DD
   operationDate: string; // ISO YYYY-MM-DD
@@ -69,6 +71,15 @@ export class BankTransactionRecord extends Resource {
     this.year = this.clean(x.year, Number, new Date().getFullYear());
     this.accountIban = this.clean(x.accountIban, String, '').trim();
     this.currency = (this.clean(x.currency, String, 'PLN') === 'EUR' ? 'EUR' : 'PLN') as Currency;
+    if (this.currency === 'EUR') {
+      const rate = this.clean(x.exchangeRate, Number, 0);
+      const rateDate = this.clean(x.exchangeDate, String, '').substring(0, 10);
+      this.exchangeRate = rate > 0 ? rate : undefined;
+      this.exchangeDate = rateDate || undefined;
+    } else {
+      this.exchangeRate = undefined;
+      this.exchangeDate = undefined;
+    }
 
     this.bookingDate = this.clean(x.bookingDate, String, '');
     this.operationDate = this.clean(x.operationDate, String, this.bookingDate);

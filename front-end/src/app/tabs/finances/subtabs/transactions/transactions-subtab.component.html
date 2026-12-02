@@ -156,6 +156,7 @@
                   class="currencyBadge"
                   [class.pln]="(tx.currency || 'PLN') === 'PLN'"
                   [class.eur]="tx.currency === 'EUR'"
+                  [title]="tx.currency === 'EUR' && tx.exchangeRate ? ('1 EUR = ' + tx.exchangeRate + ' PLN (' + (tx.exchangeDate || '') + ')') : ''"
                 >
                   {{ tx.currency || 'PLN' }}
                 </span>

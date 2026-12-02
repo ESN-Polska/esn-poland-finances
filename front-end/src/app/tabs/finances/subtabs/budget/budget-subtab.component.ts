@@ -2332,7 +2332,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       const remaining = Math.round((absAmount - allocated) * 100) / 100;
       if (remaining > 0.01) {
         const isRevenue = (tx.amount || 0) > 0 || tx.direction === 'INFLOW';
-        const rate = (tx.currency || 'PLN').toUpperCase() === 'EUR' ? eurRate : 1;
+        const rate = (tx.currency || 'PLN').toUpperCase() === 'EUR' ? (Number(tx.exchangeRate) || eurRate) : 1;
         const remainingPln = Math.round(remaining * rate * 100) / 100;
         result.push({
           tx,
