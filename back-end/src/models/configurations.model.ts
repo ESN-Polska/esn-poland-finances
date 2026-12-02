@@ -95,8 +95,7 @@ export const DEFAULT_FINANCES_CONFIGURATIONS: FinancialModuleConfigurations = {
   budgetOrganisationName: {
     en: 'ESN Poland',
     pl: 'ESN Polska'
-  },
-  ksefConfig: { ...DEFAULT_KSEF_CONFIGURATION }
+  }
 };
 
 export interface RequestsModuleConfigurations {
@@ -910,28 +909,28 @@ export class Configurations extends Resource {
         en: this.clean(x.financesConfig?.budgetOrganisationName?.en, String, 'ESN Poland'),
         pl: this.clean(x.financesConfig?.budgetOrganisationName?.pl, String, 'ESN Polska')
       },
-      ksefConfig: {
-        enabled: x.financesConfig?.ksefConfig?.enabled !== undefined
+      ksefConfig: x.financesConfig?.ksefConfig ? {
+        enabled: x.financesConfig.ksefConfig.enabled !== undefined
           ? Boolean(x.financesConfig.ksefConfig.enabled)
           : DEFAULT_KSEF_CONFIGURATION.enabled,
-        environment: (['PROD', 'DEMO', 'TEST'].includes(x.financesConfig?.ksefConfig?.environment)
+        environment: (['PROD', 'DEMO', 'TEST'].includes(x.financesConfig.ksefConfig.environment)
           ? x.financesConfig.ksefConfig.environment
           : DEFAULT_KSEF_CONFIGURATION.environment) as KsefEnvironment,
-        esnPolandNip: normalizeNip(this.clean(x.financesConfig?.ksefConfig?.esnPolandNip, String, '')) ||
-          this.clean(x.financesConfig?.ksefConfig?.esnPolandNip, String, '').trim(),
-        autoSyncEnabled: x.financesConfig?.ksefConfig?.autoSyncEnabled !== undefined
+        esnPolandNip: normalizeNip(this.clean(x.financesConfig.ksefConfig.esnPolandNip, String, '')) ||
+          this.clean(x.financesConfig.ksefConfig.esnPolandNip, String, '').trim(),
+        autoSyncEnabled: x.financesConfig.ksefConfig.autoSyncEnabled !== undefined
           ? Boolean(x.financesConfig.ksefConfig.autoSyncEnabled)
           : DEFAULT_KSEF_CONFIGURATION.autoSyncEnabled,
         syncIntervalMinutes: this.clean(
-          x.financesConfig?.ksefConfig?.syncIntervalMinutes,
+          x.financesConfig.ksefConfig.syncIntervalMinutes,
           Number,
           DEFAULT_KSEF_CONFIGURATION.syncIntervalMinutes || 30
         ),
-        generatePdfOnSync: x.financesConfig?.ksefConfig?.generatePdfOnSync !== undefined
+        generatePdfOnSync: x.financesConfig.ksefConfig.generatePdfOnSync !== undefined
           ? Boolean(x.financesConfig.ksefConfig.generatePdfOnSync)
           : DEFAULT_KSEF_CONFIGURATION.generatePdfOnSync,
-        initialSyncFromDate: this.clean(x.financesConfig?.ksefConfig?.initialSyncFromDate, String, '')
-      }
+        initialSyncFromDate: this.clean(x.financesConfig.ksefConfig.initialSyncFromDate, String, '')
+      } : undefined
     };
 
     const defaultWarning = DEFAULT_CONFIGURATIONS.rulesWarningText;

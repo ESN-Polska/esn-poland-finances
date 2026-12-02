@@ -47,6 +47,10 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   private subs: Subscription[] = [];
 
   ngOnInit(): void {
+    if (this.canEdit) {
+      this.ksefSyncService.refreshStatus().catch(() => {});
+    }
+
     this.subs.push(
       this.stateService.activeYear$.subscribe((year) => {
         this.loadDocuments(year);
@@ -113,6 +117,8 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   }
 
   get isKsefEnabled(): boolean {
+    const fromStatus = this.ksefSyncService.isKsefEnabled;
+    if (fromStatus !== null) return fromStatus;
     return Boolean(this.app.configurations?.financesConfig?.ksefConfig?.enabled);
   }
 

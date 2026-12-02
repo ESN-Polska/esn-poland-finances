@@ -355,7 +355,7 @@ class BudgetsRC extends ResourceController {
           const it = items[idx];
           const nodeNum = `${prefix}.${idx + 1}`;
           if ('code' in it && !Array.isArray(it.items)) {
-            const budgeted = it.budgetedAmount || it.plannedAmount || 0;
+            const budgeted = it.plannedAmount ?? it.budgetedAmount ?? 0;
             const actual = it.actualAmount || 0;
             lines.push([
               escapeCsv(`${catNum} ${catName}`),
@@ -434,7 +434,7 @@ class BudgetsRC extends ResourceController {
           const it = items[idx];
           const nodeNum = `${prefix}.${idx + 1}`;
           if ('code' in it && !Array.isArray(it.items)) {
-            const budgeted = it.budgetedAmount || it.plannedAmount || 0;
+            const budgeted = it.plannedAmount ?? it.budgetedAmount ?? 0;
             const desc = it.description?.pl || it.description?.en || (typeof it.description === 'string' ? it.description : '');
             lines.push([
               escapeCsv(`${catNum} ${catName}`),

@@ -139,12 +139,13 @@
     <div class="formSection">
       <h4 class="sectionHeading">{{ 'FINANCES.DOCUMENTS.SECTION_AMOUNTS' | translate }}</h4>
       <div class="inputGrid4">
-        <div class="inputField">
+        <div class="inputField" [class.activeCalcField]="isGrossCalculationMode">
           <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.COL_GROSS' | translate }} ({{ currency }}) *</label>
           <input
             type="number"
             step="0.01"
-            class="stdInput boldInput"
+            class="stdInput"
+            [class.boldInput]="isGrossCalculationMode"
             [(ngModel)]="grossAmount"
             (ngModelChange)="onGrossAmountChange()"
             [disabled]="!canEdit"
@@ -152,12 +153,13 @@
           />
         </div>
 
-        <div class="inputField">
+        <div class="inputField" [class.activeCalcField]="!isGrossCalculationMode">
           <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.COL_NET' | translate }} ({{ currency }})</label>
           <input
             type="number"
             step="0.01"
             class="stdInput"
+            [class.boldInput]="!isGrossCalculationMode"
             [(ngModel)]="netAmount"
             (ngModelChange)="onNetAmountChange()"
             [disabled]="!canEdit"

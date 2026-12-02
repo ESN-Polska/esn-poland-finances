@@ -275,6 +275,11 @@
 
       &.colAmount {
         text-align: right;
+
+        &.activeCalcCol {
+          color: var(--ion-color-primary, #00aeef);
+          background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.06);
+        }
       }
       &.colStatus {
         text-align: center;
@@ -313,15 +318,13 @@
       &.colAmount {
         text-align: right;
         font-variant-numeric: tabular-nums;
-        font-weight: 600;
+        font-weight: 500;
+        color: var(--ion-color-step-600, #475569);
 
-        &.grossAmount {
+        &.activeCalcCell {
           font-weight: 700;
           color: var(--ion-color-step-900, #0f172a);
-        }
-
-        &.netAmount {
-          color: var(--ion-color-step-700, #334155);
+          background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.045);
         }
       }
     }
@@ -563,5 +566,23 @@
   p {
     margin: 0;
     font-size: 0.95rem;
+  }
+}
+
+body.dark {
+  .modernTable {
+    thead tr th.colAmount.activeCalcCol {
+      color: #38bdf8;
+      background: rgba(56, 189, 248, 0.08);
+    }
+
+    tbody tr td.colAmount {
+      color: #94a3b8;
+
+      &.activeCalcCell {
+        color: #f8fafc;
+        background: rgba(56, 189, 248, 0.07);
+      }
+    }
   }
 }

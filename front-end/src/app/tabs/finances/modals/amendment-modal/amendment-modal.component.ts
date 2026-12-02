@@ -8,7 +8,9 @@ import {
   BudgetAmendmentItem,
   DynamicBudgetCategory,
   BudgetLineType,
-  BudgetAmendmentType
+  BudgetAmendmentType,
+  isBudgetDeltaFavorable,
+  isBudgetDeltaUnfavorable
 } from '@models/annual-budget.model';
 import { parseLocaleNumber } from '../../../../utils/number-utils';
 
@@ -97,7 +99,7 @@ export class AmendmentModalComponent implements OnInit {
     this.allLines = lines.map(line => ({
       code: line.code,
       name: `${line.code} ${line.name?.pl || line.name?.en || ''}`,
-      currentAmount: (line.plannedAmount ?? line.budgetedAmount ?? 0) + (line.amendmentsDelta || 0),
+      currentAmount: line.plannedAmount ?? ((line.budgetedAmount || 0) + (line.amendmentsDelta || 0)),
       type: line.type || 'EXPENSE'
     })).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
   }
@@ -159,6 +161,14 @@ export class AmendmentModalComponent implements OnInit {
   get totalDelta(): number {
     if (this.netBudgetDelta) return this.netBudgetDelta;
     return this.calculatedRevenueDelta - this.calculatedExpenseDelta;
+  }
+
+  isItemDiffFavorable(it: AmendmentModalItemViewModel): boolean {
+    return isBudgetDeltaFavorable(it.difference, it.type);
+  }
+
+  isItemDiffUnfavorable(it: AmendmentModalItemViewModel): boolean {
+    return isBudgetDeltaUnfavorable(it.difference, it.type);
   }
 
   getChangeTypeLabel(changeType?: string): string {

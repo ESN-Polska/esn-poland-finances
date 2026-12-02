@@ -1,22 +1,31 @@
+import * as crypto from 'crypto';
+import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { DynamoDB, HandledError, ResourceController } from 'idea-aws';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { KsefRateLimitError } from '../services/ksefClient';
 import {
+  acquireKsefSyncLock,
   deleteKsefCredentials,
   getKsefCredentialsMetadata,
+  getKsefModuleConfig,
   getKsefSyncState,
   KsefCredentialsAlreadyExistError,
+  KsefSyncAlreadyInProgressError,
+  releaseKsefSyncLockOnFailure,
   runKsefSync,
   saveKsefCredentials,
-  testKsefAuthentication
+  testKsefAuthentication,
+  validateKsefSyncPreflight
 } from '../services/ksefSyncService';
 
 const DDB_TABLES = {
   configurations: process.env.DDB_TABLE_configurations
 };
+const KSEF_SYNC_FUNCTION_NAME = process.env.KSEF_SYNC_FUNCTION_NAME || '';
 
 const ddb = new DynamoDB();
+const lambdaClient = new LambdaClient({});
 
 export const handler = (ev: any, _: any, cb: any): Promise<void> => new KsefRC(ev, cb).handleRequest();
 
@@ -73,11 +82,12 @@ class KsefRC extends ResourceController {
   protected async getResources(): Promise<any> {
     const rawPath = this.getRawPath();
     if (rawPath.endsWith('/ksef/status') || rawPath.endsWith('/status')) {
-      const [credentials, syncState] = await Promise.all([
+      const [credentials, syncState, ksefConfig] = await Promise.all([
         getKsefCredentialsMetadata(),
-        getKsefSyncState()
+        getKsefSyncState(),
+        getKsefModuleConfig()
       ]);
-      return { credentials, syncState };
+      return { credentials, syncState, ksefConfig };
     }
 
     this.returnStatusCode = 404;
@@ -124,12 +134,80 @@ class KsefRC extends ResourceController {
     }
 
     if (rawPath.endsWith('/ksef/sync') || rawPath.endsWith('/sync')) {
+      const fromDate = this.body?.fromDate;
+      const toDate = this.body?.toDate;
+      const subjectTypes = Array.isArray(this.body?.subjectTypes) ? this.body.subjectTypes : undefined;
+
+      try {
+        await validateKsefSyncPreflight();
+      } catch (preErr: any) {
+        this.returnStatusCode = 400;
+        throw new HandledError(preErr?.message || 'KSeF sync prerequisites not met');
+      }
+
+      const runId = crypto.randomUUID();
+      let lockState: any;
+      try {
+        lockState = await acquireKsefSyncLock({ trigger: 'MANUAL', runId });
+      } catch (lockErr: any) {
+        if (lockErr instanceof KsefSyncAlreadyInProgressError) {
+          this.returnStatusCode = 202;
+          return {
+            success: true,
+            accepted: true,
+            started: false,
+            alreadyRunning: true,
+            syncState: await getKsefSyncState()
+          };
+        }
+        this.returnStatusCode = 500;
+        throw new HandledError(lockErr?.message || 'Failed to acquire KSeF sync lock');
+      }
+
+      if (KSEF_SYNC_FUNCTION_NAME) {
+        try {
+          await lambdaClient.send(
+            new InvokeCommand({
+              FunctionName: KSEF_SYNC_FUNCTION_NAME,
+              InvocationType: 'Event',
+              Payload: Buffer.from(
+                JSON.stringify({
+                  ksefManualSync: true,
+                  trigger: 'MANUAL',
+                  runId,
+                  lockAcquired: true,
+                  fromDate,
+                  toDate,
+                  subjectTypes
+                })
+              )
+            })
+          );
+          this.returnStatusCode = 202;
+          return {
+            success: true,
+            accepted: true,
+            started: true,
+            runId,
+            syncState: lockState
+          };
+        } catch (invokeErr: any) {
+          await releaseKsefSyncLockOnFailure(runId, invokeErr?.message || 'Failed to start async sync worker');
+          this.returnStatusCode = 500;
+          throw new HandledError(invokeErr?.message || 'Failed to start background KSeF sync');
+        }
+      }
+
+      // Local/inline fallback when background Lambda function name is not set
       try {
         const summary = await runKsefSync({
           trigger: 'MANUAL',
-          fromDate: this.body?.fromDate,
-          toDate: this.body?.toDate,
-          subjectTypes: Array.isArray(this.body?.subjectTypes) ? this.body.subjectTypes : undefined
+          runId,
+          lockAcquired: true,
+          inline: true,
+          fromDate,
+          toDate,
+          subjectTypes
         });
         return { success: true, summary };
       } catch (err: any) {

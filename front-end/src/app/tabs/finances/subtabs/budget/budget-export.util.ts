@@ -1,4 +1,4 @@
-import { AnnualBudget, DynamicBudgetCategory, DynamicBudgetGroup, BudgetLineItem, BudgetAmendmentItem, isBudgetGroup, isBudgetLine } from '@models/annual-budget.model';
+import { AnnualBudget, BudgetLineType, DynamicBudgetCategory, DynamicBudgetGroup, BudgetLineItem, BudgetAmendmentItem, isBudgetGroup, isBudgetLine } from '@models/annual-budget.model';
 import { DateFormatOption, DEFAULT_DATE_FORMAT } from '@models/configurations.model';
 import { formatFinanceAmount } from '../../../../utils/number-utils';
 import { formatDateOption } from '../../../../utils/date-utils';
@@ -299,6 +299,64 @@ export function formatResolutionString(
   return `${prefix}${resolutionNumber}${datePart}`;
 }
 
+function getPrevLineMapKey(code: string, lineType: BudgetLineType): string {
+  return `${lineType}:${code.toLowerCase().trim()}`;
+}
+
+/**
+ * Indexes previous-year budget lines by `<REVENUE|EXPENSE>:<code>` so lines
+ * sharing the same code across revenues and expenses do not overwrite each other.
+ */
+function buildPrevLinesMap(previousYearBudget?: AnnualBudget | null): Map<string, BudgetLineItem> {
+  const prevLinesMap = new Map<string, BudgetLineItem>();
+  if (!previousYearBudget) return prevLinesMap;
+
+  const collectSectionLines = (
+    items: (DynamicBudgetGroup | BudgetLineItem)[] | undefined,
+    sectionType: BudgetLineType
+  ): void => {
+    for (const it of items || []) {
+      if (isBudgetLine(it)) {
+        if (it.code) {
+          const key = getPrevLineMapKey(it.code, sectionType);
+          if (!prevLinesMap.has(key)) {
+            prevLinesMap.set(key, it);
+          }
+        }
+      } else if (isBudgetGroup(it)) {
+        collectSectionLines(it.items, sectionType);
+      }
+    }
+  };
+
+  if (Array.isArray(previousYearBudget.categories) && previousYearBudget.categories.length > 0) {
+    for (const cat of previousYearBudget.categories) {
+      collectSectionLines(cat.revenues?.items, 'REVENUE');
+      collectSectionLines(cat.expenses?.items, 'EXPENSE');
+    }
+  } else if (typeof previousYearBudget.getAllLines === 'function') {
+    for (const pl of previousYearBudget.getAllLines()) {
+      if (pl.code) {
+        const key = getPrevLineMapKey(pl.code, pl.type || 'EXPENSE');
+        if (!prevLinesMap.has(key)) {
+          prevLinesMap.set(key, pl);
+        }
+      }
+    }
+  }
+
+  return prevLinesMap;
+}
+
+function findPrevLine(
+  prevLinesMap: Map<string, BudgetLineItem>,
+  item: BudgetLineItem,
+  sectionType: BudgetLineType
+): BudgetLineItem | undefined {
+  if (!item.code) return undefined;
+  return prevLinesMap.get(getPrevLineMapKey(item.code, sectionType));
+}
+
 /**
  * Generates CSV content and appropriate filename for the specified budget, export type, and language.
  */
@@ -410,7 +468,7 @@ export function generateBudgetCsvContent(
         const it = items[idx];
         const nodeNum = `${prefix}.${idx + 1}`;
         if (isBudgetLine(it)) {
-          const budgeted = it.budgetedAmount || 0;
+          const budgeted = it.plannedAmount ?? it.budgetedAmount ?? 0;
           const actual = it.actualAmount || 0;
           const variance = it.variance ?? (actual - budgeted);
           const percent = budgeted !== 0 ? ((actual / budgeted) * 100).toFixed(1).replace('.', ',') + '%' : '0,0%';
@@ -575,17 +633,7 @@ export function generateBudgetCsvContent(
     const hasPrevComp = !!previousYearBudget;
     const prevYr = previousYearBudget?.year || (yr - 1);
 
-    const prevLinesMap = new Map<string, BudgetLineItem>();
-    if (previousYearBudget) {
-      const pLines = typeof previousYearBudget.getAllLines === 'function'
-        ? previousYearBudget.getAllLines()
-        : new AnnualBudget(previousYearBudget).getAllLines();
-      for (const pl of pLines) {
-        if (pl.code) {
-          prevLinesMap.set(pl.code.toLowerCase().trim(), pl);
-        }
-      }
-    }
+    const prevLinesMap = hasPrevComp ? buildPrevLinesMap(previousYearBudget) : new Map<string, BudgetLineItem>();
 
     const docTitle = isEn
       ? `${orgEn.toUpperCase()} BUDGET ${yr} ${modeSuffixEn.toUpperCase()}${hasPrevComp ? ` (VS ${prevYr})` : ''}`
@@ -661,14 +709,14 @@ export function generateBudgetCsvContent(
       }
     }
 
-    const processPlanItems = (items: (DynamicBudgetGroup | BudgetLineItem)[], catNum: number, catName: string, secType: string, groupPath: string, prefix: string) => {
+    const processPlanItems = (items: (DynamicBudgetGroup | BudgetLineItem)[], catNum: number, catName: string, secType: string, groupPath: string, prefix: string, lineType: BudgetLineType) => {
       for (let idx = 0; idx < (items || []).length; idx++) {
         const it = items[idx];
         const nodeNum = `${prefix}.${idx + 1}`;
         if (isBudgetLine(it)) {
-          const currAmount = it.budgetedAmount || 0;
+          const currAmount = it.plannedAmount ?? it.budgetedAmount ?? 0;
           if (hasPrevComp) {
-            const prevLine = it.code ? prevLinesMap.get(it.code.toLowerCase().trim()) : undefined;
+            const prevLine = findPrevLine(prevLinesMap, it, lineType);
             const hasPrev = !!prevLine;
             const prevAmount = hasPrev ? (prevLine.plannedAmount ?? prevLine.budgetedAmount ?? 0) : 0;
             const diff = hasPrev ? (currAmount - prevAmount) : currAmount;
@@ -704,7 +752,7 @@ export function generateBudgetCsvContent(
         } else if (isBudgetGroup(it)) {
           const grpLabel = `${nodeNum} ${getLangText(it.name, lang)}`;
           const currentPath = groupPath ? `${groupPath} > ${grpLabel}` : grpLabel;
-          processPlanItems(it.items || [], catNum, catName, secType, currentPath, nodeNum);
+          processPlanItems(it.items || [], catNum, catName, secType, currentPath, nodeNum, lineType);
         }
       }
     };
@@ -715,10 +763,10 @@ export function generateBudgetCsvContent(
       const catName = getLangText(cat.name, lang);
 
       if (cat.revenues && cat.revenues.enabled !== false && Array.isArray(cat.revenues.items)) {
-        processPlanItems(cat.revenues.items, catNum, catName, typeRev, '', `${catNum}.A`);
+        processPlanItems(cat.revenues.items, catNum, catName, typeRev, '', `${catNum}.A`, 'REVENUE');
       }
       if (cat.expenses && cat.expenses.enabled !== false && Array.isArray(cat.expenses.items)) {
-        processPlanItems(cat.expenses.items, catNum, catName, typeExp, '', `${catNum}.B`);
+        processPlanItems(cat.expenses.items, catNum, catName, typeExp, '', `${catNum}.B`, 'EXPENSE');
       }
 
       // Subtotal per category
@@ -1021,7 +1069,7 @@ export function generateBudgetHtmlReport(
           `;
         } else if (isBudgetLine(item)) {
           const indent = 8 + depth * 16;
-          const budgeted = item.budgetedAmount || 0;
+          const budgeted = item.plannedAmount ?? item.budgetedAmount ?? 0;
           const actual = item.actualAmount || 0;
           const variance = actual - budgeted;
           const percent = budgeted !== 0 ? ((actual / budgeted) * 100).toFixed(1) + '%' : '0.0%';
@@ -1170,30 +1218,18 @@ export function generateBudgetHtmlReport(
     const hasPrevComp = !!previousYearBudget;
     const prevYr = previousYearBudget?.year || (yr - 1);
 
-    const prevLinesMap = new Map<string, BudgetLineItem>();
-    if (hasPrevComp && previousYearBudget) {
-      const pLines = typeof previousYearBudget.getAllLines === 'function'
-        ? previousYearBudget.getAllLines()
-        : new AnnualBudget(previousYearBudget).getAllLines();
-      for (const pl of pLines) {
-        if (pl.code) {
-          prevLinesMap.set(pl.code.toLowerCase().trim(), pl);
-        }
-      }
-    }
+    const prevLinesMap = hasPrevComp ? buildPrevLinesMap(previousYearBudget) : new Map<string, BudgetLineItem>();
 
-    const calcSectionPrevSum = (items: (DynamicBudgetGroup | BudgetLineItem)[]): number => {
+    const calcSectionPrevSum = (items: (DynamicBudgetGroup | BudgetLineItem)[], sectionType: BudgetLineType): number => {
       let sum = 0;
       for (const it of items || []) {
         if (isBudgetLine(it)) {
-          if (it.code) {
-            const pl = prevLinesMap.get(it.code.toLowerCase().trim());
-            if (pl) {
-              sum += (pl.plannedAmount ?? pl.budgetedAmount ?? 0);
-            }
+          const pl = findPrevLine(prevLinesMap, it, sectionType);
+          if (pl) {
+            sum += (pl.plannedAmount ?? pl.budgetedAmount ?? 0);
           }
         } else if (isBudgetGroup(it)) {
-          sum += calcSectionPrevSum(it.items || []);
+          sum += calcSectionPrevSum(it.items || [], sectionType);
         }
       }
       return sum;
@@ -1228,11 +1264,11 @@ export function generateBudgetHtmlReport(
           `;
         } else if (isBudgetLine(item)) {
           const indent = 8 + depth * 16;
-          const budgeted = item.budgetedAmount || 0;
+          const budgeted = item.plannedAmount ?? item.budgetedAmount ?? 0;
           const lineDesc = getLangText(item.description, lang);
 
           if (hasPrevComp) {
-            const prevLine = item.code ? prevLinesMap.get(item.code.toLowerCase().trim()) : undefined;
+            const prevLine = findPrevLine(prevLinesMap, item, isRevSec ? 'REVENUE' : 'EXPENSE');
             if (prevLine) {
               const prevAmount = prevLine.plannedAmount ?? prevLine.budgetedAmount ?? 0;
               const diff = budgeted - prevAmount;
@@ -1334,7 +1370,7 @@ export function generateBudgetHtmlReport(
             // Revenues section
             if (cat.revenues && cat.revenues.enabled !== false && Array.isArray(cat.revenues.items) && cat.revenues.items.length > 0) {
               const secPlan = cat.revenues.totalPlanned || 0;
-              prevRevSum = calcSectionPrevSum(cat.revenues.items);
+              prevRevSum = calcSectionPrevSum(cat.revenues.items, 'REVENUE');
               const secDiff = secPlan - prevRevSum;
               const secPct = prevRevSum !== 0 ? (((secPlan - prevRevSum) / Math.abs(prevRevSum)) * 100).toFixed(1).replace('.', ',') + '%' : '—';
               catHtml += `
@@ -1356,7 +1392,7 @@ export function generateBudgetHtmlReport(
             // Expenses section
             if (cat.expenses && cat.expenses.enabled !== false && Array.isArray(cat.expenses.items) && cat.expenses.items.length > 0) {
               const secPlan = cat.expenses.totalPlanned || 0;
-              prevExpSum = calcSectionPrevSum(cat.expenses.items);
+              prevExpSum = calcSectionPrevSum(cat.expenses.items, 'EXPENSE');
               const secDiff = secPlan - prevExpSum;
               const secPct = prevExpSum !== 0 ? (((secPlan - prevExpSum) / Math.abs(prevExpSum)) * 100).toFixed(1).replace('.', ',') + '%' : '—';
               catHtml += `

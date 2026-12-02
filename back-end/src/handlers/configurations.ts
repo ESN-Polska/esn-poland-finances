@@ -64,7 +64,13 @@ class ConfigurationsRC extends ResourceController {
   }
 
   protected async getResources(): Promise<Configurations> {
-    return this.configurations;
+    // Redact operational KSeF configuration from the public unauthenticated GET /configurations endpoint;
+    // authenticated admins/finance users retrieve it via GET /ksef/status.
+    const sanitized = JSON.parse(JSON.stringify(this.configurations || {}));
+    if (sanitized.financesConfig?.ksefConfig !== undefined) {
+      delete sanitized.financesConfig.ksefConfig;
+    }
+    return sanitized;
   }
 
   protected async putResources(): Promise<Configurations> {
@@ -84,14 +90,32 @@ class ConfigurationsRC extends ResourceController {
       throw new HandledError('CONFIGURATIONS_CONFLICT');
     }
 
+    const canModifyFinances =
+      this.user.isAdministrator ||
+      this.user.isManager ||
+      this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
+      this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+      this.user.hasPermission(AppPermission.FINANCES.PARENT);
+
+    const incomingBody: any = { ...(this.body || {}) };
+    if (
+      (!canModifyFinances || !incomingBody.financesConfig?.ksefConfig) &&
+      this.configurations?.financesConfig?.ksefConfig
+    ) {
+      incomingBody.financesConfig = {
+        ...(incomingBody.financesConfig || {}),
+        ksefConfig: this.configurations.financesConfig.ksefConfig
+      };
+    }
+
     const newUpdatedAt = new Date().toISOString();
-    const isLocking = Boolean(this.body?.appLocked && !this.configurations?.appLocked);
+    const isLocking = Boolean(incomingBody?.appLocked && !this.configurations?.appLocked);
     let appLockedAt = this.configurations?.appLockedAt;
-    if (isLocking || (this.body?.appLocked && !appLockedAt)) {
+    if (isLocking || (incomingBody?.appLocked && !appLockedAt)) {
       appLockedAt = newUpdatedAt;
     }
     const newConfigurations = new Configurations({
-      ...this.body,
+      ...incomingBody,
       appLockedAt,
       PK: Configurations.PK,
       updatedAt: newUpdatedAt

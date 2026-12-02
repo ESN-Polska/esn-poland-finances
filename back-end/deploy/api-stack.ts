@@ -319,9 +319,17 @@ export class ApiStack extends cdk.Stack {
       ksefSecretsKey.grantEncryptDecrypt(this.functions['ksef']);
     }
 
-    // Grant scheduled ksefSync handler decrypt-only access to the KSeF KMS key
+    // Grant scheduled ksefSync handler decrypt-only access to the KSeF KMS key,
+    // and allow ksef API handler to invoke ksefSync asynchronously
     if (this.functions['ksefSync']?.role) {
       ksefSecretsKey.grantDecrypt(this.functions['ksefSync']);
+      if (this.functions['ksef']) {
+        this.functions['ksefSync'].grantInvoke(this.functions['ksef']);
+        this.functions['ksef'].addEnvironment(
+          'KSEF_SYNC_FUNCTION_NAME',
+          this.functions['ksefSync'].functionName
+        );
+      }
     }
 
     // 7. Deploy default email templates to S3 media bucket

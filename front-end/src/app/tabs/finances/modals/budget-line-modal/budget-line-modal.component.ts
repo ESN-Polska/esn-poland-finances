@@ -1,7 +1,12 @@
 import { Component, Input, OnInit, inject } from '@angular/core';
 import { ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
-import { BudgetLineItem, BudgetLineType } from '@models/annual-budget.model';
+import {
+  BudgetLineItem,
+  BudgetLineType,
+  isBudgetDeltaFavorable,
+  isBudgetDeltaUnfavorable
+} from '@models/annual-budget.model';
 import { parseLocaleNumber } from '../../../../utils/number-utils';
 
 @Component({
@@ -19,6 +24,7 @@ export class BudgetLineModalComponent implements OnInit {
   @Input() existingCodes: string[] = [];
   @Input() lineType?: BudgetLineType;
   @Input() isNew: boolean = true;
+  @Input() allowCodeEdit: boolean = false;
   @Input() isAmending: boolean = false;
   @Input() currentApprovedAmount: number = 0;
   @Input() initialJustification: string = '';
@@ -32,9 +38,21 @@ export class BudgetLineModalComponent implements OnInit {
   notes: string = '';
   justification: string = '';
 
+  get isCodeEditable(): boolean {
+    return this.isNew || (this.allowCodeEdit && !this.isAmending);
+  }
+
   get proposedDiff(): number {
     const prop = parseLocaleNumber(this.plannedAmount) || 0;
     return prop - (this.currentApprovedAmount || 0);
+  }
+
+  get isProposedDiffFavorable(): boolean {
+    return isBudgetDeltaFavorable(this.proposedDiff, this.lineType || this.lineItem?.type || 'EXPENSE');
+  }
+
+  get isProposedDiffUnfavorable(): boolean {
+    return isBudgetDeltaUnfavorable(this.proposedDiff, this.lineType || this.lineItem?.type || 'EXPENSE');
   }
 
   ngOnInit(): void {
@@ -42,7 +60,7 @@ export class BudgetLineModalComponent implements OnInit {
       this.code = this.lineItem.code;
       this.namePl = this.lineItem.name?.pl || '';
       this.nameEn = this.lineItem.name?.en || '';
-      this.plannedAmount = this.lineItem.plannedAmount || 0;
+      this.plannedAmount = this.lineItem.plannedAmount ?? this.lineItem.budgetedAmount ?? 0;
       this.descriptionPl = this.lineItem.description?.pl || '';
       this.descriptionEn = this.lineItem.description?.en || '';
       this.notes = this.lineItem.notes || '';
@@ -70,7 +88,11 @@ export class BudgetLineModalComponent implements OnInit {
       return;
     }
 
-    if (this.isNew && this.existingCodes.includes(trimmedCode)) {
+    const normalizedCode = trimmedCode.toLowerCase();
+    if (
+      this.isCodeEditable &&
+      this.existingCodes.some((c) => (c || '').toLowerCase().trim() === normalizedCode)
+    ) {
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('FINANCES.MODALS.BUDGET_LINE.CODE_EXISTS', { code: trimmedCode }),
         duration: 3500,
@@ -90,15 +112,28 @@ export class BudgetLineModalComponent implements OnInit {
       return;
     }
 
+    const parsedAmount = parseLocaleNumber(this.plannedAmount) || 0;
+    const baseBudgeted = this.isAmending
+      ? (this.isNew ? 0 : (this.lineItem?.budgetedAmount ?? this.lineItem?.plannedAmount ?? 0))
+      : parsedAmount;
+    const amendmentsDelta = this.isAmending
+      ? Math.round((parsedAmount - baseBudgeted) * 100) / 100
+      : 0;
+
     const resultLine: BudgetLineItem = {
+      ...(this.lineItem?.id ? { id: this.lineItem.id } : {}),
+      ...(this.lineItem?.number ? { number: this.lineItem.number } : {}),
+      ...(this.lineItem?.displayOrder !== undefined ? { displayOrder: this.lineItem.displayOrder } : {}),
+      ...(this.lineItem?.isActive !== undefined ? { isActive: this.lineItem.isActive } : {}),
       code: trimmedCode,
       type: this.lineType || this.lineItem?.type || 'EXPENSE',
       name: {
         pl: this.namePl.trim(),
         en: this.nameEn.trim()
       },
-      plannedAmount: parseLocaleNumber(this.plannedAmount) || 0,
-      amendmentsDelta: this.lineItem?.amendmentsDelta || 0,
+      budgetedAmount: baseBudgeted,
+      plannedAmount: parsedAmount,
+      amendmentsDelta,
       actualAmount: this.lineItem?.actualAmount || 0,
       description: {
         pl: this.descriptionPl.trim(),

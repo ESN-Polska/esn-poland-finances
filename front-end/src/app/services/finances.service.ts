@@ -3,6 +3,7 @@ import { IDEAApiService } from '@idea-ionic/common';
 import { AnnualBudget, BudgetAmendment, BudgetAmendmentDraft, DynamicBudgetCategory } from '@models/annual-budget.model';
 import { DocumentRecord } from '@models/accounting-document.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
+import { KsefModuleConfiguration } from '@models/configurations.model';
 import { FiscalMonthlyReport } from '@models/fiscal-report.model';
 import {
   MonthlyReconciliationRecord,
@@ -11,7 +12,9 @@ import {
   DelegationRecord,
   SectionSubAccount,
   InternalTransfer,
-  TermDeposit
+  TermDeposit,
+  KsefSyncRunSummary,
+  KsefSyncStateRecord
 } from '@models/subledgers.model';
 
 export interface BudgetExportOptions {
@@ -250,12 +253,8 @@ export class FinancesService {
         isExpired: boolean;
       };
     };
-    syncState: {
-      lastSyncAt?: string;
-      lastStatus?: 'SUCCESS' | 'PARTIAL' | 'ERROR';
-      lastError?: string;
-      recentRuns?: any[];
-    };
+    syncState: KsefSyncStateRecord;
+    ksefConfig?: KsefModuleConfiguration;
   }> {
     return await this.api.getResource(['ksef', 'status']);
   }
@@ -286,7 +285,15 @@ export class FinancesService {
     fromDate?: string;
     toDate?: string;
     subjectTypes?: ('Subject1' | 'Subject2' | 'Subject3')[];
-  }): Promise<{ success: boolean; summary: any }> {
+  }): Promise<{
+    success: boolean;
+    accepted?: boolean;
+    started?: boolean;
+    alreadyRunning?: boolean;
+    runId?: string;
+    syncState?: KsefSyncStateRecord;
+    summary?: KsefSyncRunSummary;
+  }> {
     return await this.api.postResource(['ksef', 'sync'], { body: options || {} });
   }
 }

@@ -481,6 +481,7 @@
       cdkDropList
       (cdkDropListDropped)="onDropCategory($event)"
       class="budgetTreeSection categoryDropList"
+      [class.hasPrevYearCol]="showPrevYearComparison"
     >
       <ion-accordion-group [multiple]="true" [value]="openAccordionValues">
         <div
@@ -613,182 +614,16 @@
               <!-- ========================================== -->
               <!-- 1. REVENUES SECTION (ALWAYS ON TOP)        -->
               <!-- ========================================== -->
-              <div
-                class="sectionContainer revenuesSection"
-                *ngIf="category.revenues && category.revenues.enabled !== false && (selectedTypeFilter === 'ALL' || selectedTypeFilter === 'REVENUE')"
-              >
-                <div class="sectionHeaderBar revHeaderBar">
-                  <div class="secTitleGroup">
-                    <span class="secBadge revBadge">{{ category.number || (cIdx + 1) }}.A {{ 'FINANCES.BUDGET.REVENUES' | translate }}</span>
-                    <span class="secTotals">
-                      {{ 'FINANCES.BUDGET.PLAN_ABBR' | translate }} <strong>{{ category.revenues.totalPlanned | financeNumber:{ currency: 'PLN' } }}</strong>
-                      <span class="dividerDot">•</span>
-                      {{ 'FINANCES.BUDGET.EXEC_ABBR' | translate }} <strong>{{ category.revenues.totalActual | financeNumber:{ currency: 'PLN' } }}</strong>
-                      <span class="dividerDot">•</span>
-                      <span class="secPct">{{ category.revenues.executionPercentage | number:'1.1-1' }}%</span>
-                    </span>
-                  </div>
-
-                  <div class="secActions" *ngIf="canModifyStructure">
-                    <ion-button
-                      fill="clear"
-                      size="small"
-                      color="primary"
-                      class="secActionBtn"
-                      (click)="openAddLineModal(category.revenues, 'REVENUE')"
-                      [title]="'FINANCES.BUDGET.ADD_LINE' | translate"
-                    >
-                      <ion-icon slot="start" name="add-outline"></ion-icon>
-                      {{ 'FINANCES.BUDGET.ADD_LINE' | translate }}
-                    </ion-button>
-
-                    <ion-button
-                      fill="clear"
-                      size="small"
-                      color="primary"
-                      class="secActionBtn"
-                      (click)="openAddGroupModal(category.revenues, category, $event)"
-                      [title]="'FINANCES.BUDGET.ADD_GROUP' | translate"
-                    >
-                      <ion-icon slot="start" name="folder-open-outline"></ion-icon>
-                      {{ 'FINANCES.BUDGET.ADD_GROUP' | translate }}
-                    </ion-button>
-
-                    <ion-button
-                      fill="clear"
-                      size="small"
-                      color="medium"
-                      class="secIconBtn"
-                      (click)="confirmRemoveSection(category, 'REVENUE', $event)"
-                      [title]="'FINANCES.BUDGET.REMOVE_SECTION_TITLE' | translate"
-                    >
-                      <ion-icon slot="icon-only" name="close-circle-outline"></ion-icon>
-                    </ion-button>
-                  </div>
-                </div>
-
-                <!-- Tier 2: Section Drop List for Revenues -->
-                <div
-                  cdkDropList
-                  (cdkDropListDropped)="onDropSectionItem(category.revenues, $event)"
-                  class="sectionDropList"
-                >
-                  <div class="emptySectionMsg" *ngIf="category.revenues.items?.length === 0">
-                    <p>{{ 'FINANCES.BUDGET.NO_ITEMS_IN_SECTION' | translate }}</p>
-                  </div>
-
-                  <ng-container *ngIf="category.revenues.items?.length">
-                    <ng-container *ngTemplateOutlet="columnsHeaderRow"></ng-container>
-                  </ng-container>
-
-                  <div
-                    *ngFor="let item of category.revenues.items"
-                    cdkDrag
-                    [cdkDragDisabled]="!canModifyStructure"
-                    class="draggableItemWrapper"
-                  >
-                    <!-- If item is a direct Line -->
-                    <div *ngIf="isLine(item)" class="standaloneLineRowWrapper">
-                      <ng-container *ngTemplateOutlet="lineRow; context: { line: asLine(item), parentContainer: category.revenues, defaultType: 'REVENUE' }"></ng-container>
-                    </div>
-
-                    <!-- If item is a Group -->
-                    <div *ngIf="isGroup(item)" class="groupItemWrapper">
-                      <ng-container *ngTemplateOutlet="groupNode; context: { group: asGroup(item), parentContainer: category.revenues, category: category, secType: 'REVENUE', level: 0 }"></ng-container>
-                    </div>
-                  </div>
-                </div>
-              </div>
+              <ng-container *ngIf="category.revenues && category.revenues.enabled !== false && (selectedTypeFilter === 'ALL' || selectedTypeFilter === 'REVENUE')">
+                <ng-container *ngTemplateOutlet="sectionBlock; context: { category: category, section: category.revenues, cIdx: cIdx, secType: 'REVENUE' }"></ng-container>
+              </ng-container>
 
               <!-- ========================================== -->
               <!-- 2. EXPENSES SECTION (ALWAYS BELOW REVENUES)-->
               <!-- ========================================== -->
-              <div
-                class="sectionContainer expensesSection"
-                *ngIf="category.expenses && category.expenses.enabled !== false && (selectedTypeFilter === 'ALL' || selectedTypeFilter === 'EXPENSE')"
-              >
-                <div class="sectionHeaderBar expHeaderBar">
-                  <div class="secTitleGroup">
-                    <span class="secBadge expBadge">{{ category.number || (cIdx + 1) }}.B {{ 'FINANCES.BUDGET.EXPENSES' | translate }}</span>
-                    <span class="secTotals">
-                      {{ 'FINANCES.BUDGET.PLAN_ABBR' | translate }} <strong>{{ category.expenses.totalPlanned | financeNumber:{ currency: 'PLN' } }}</strong>
-                      <span class="dividerDot">•</span>
-                      {{ 'FINANCES.BUDGET.EXEC_ABBR' | translate }} <strong>{{ category.expenses.totalActual | financeNumber:{ currency: 'PLN' } }}</strong>
-                      <span class="dividerDot">•</span>
-                      <span class="secPct">{{ category.expenses.executionPercentage | number:'1.1-1' }}%</span>
-                    </span>
-                  </div>
-
-                  <div class="secActions" *ngIf="canModifyStructure">
-                    <ion-button
-                      fill="clear"
-                      size="small"
-                      color="primary"
-                      class="secActionBtn"
-                      (click)="openAddLineModal(category.expenses, 'EXPENSE')"
-                      [title]="'FINANCES.BUDGET.ADD_LINE' | translate"
-                    >
-                      <ion-icon slot="start" name="add-outline"></ion-icon>
-                      {{ 'FINANCES.BUDGET.ADD_LINE' | translate }}
-                    </ion-button>
-
-                    <ion-button
-                      fill="clear"
-                      size="small"
-                      color="primary"
-                      class="secActionBtn"
-                      (click)="openAddGroupModal(category.expenses, category, $event)"
-                      [title]="'FINANCES.BUDGET.ADD_GROUP' | translate"
-                    >
-                      <ion-icon slot="start" name="folder-open-outline"></ion-icon>
-                      {{ 'FINANCES.BUDGET.ADD_GROUP' | translate }}
-                    </ion-button>
-
-                    <ion-button
-                      fill="clear"
-                      size="small"
-                      color="medium"
-                      class="secIconBtn"
-                      (click)="confirmRemoveSection(category, 'EXPENSE', $event)"
-                      [title]="'FINANCES.BUDGET.REMOVE_SECTION_TITLE' | translate"
-                    >
-                      <ion-icon slot="icon-only" name="close-circle-outline"></ion-icon>
-                    </ion-button>
-                  </div>
-                </div>
-
-                <!-- Tier 2: Section Drop List for Expenses -->
-                <div
-                  cdkDropList
-                  (cdkDropListDropped)="onDropSectionItem(category.expenses, $event)"
-                  class="sectionDropList"
-                >
-                  <div class="emptySectionMsg" *ngIf="category.expenses.items?.length === 0">
-                    <p>{{ 'FINANCES.BUDGET.NO_ITEMS_IN_SECTION' | translate }}</p>
-                  </div>
-
-                  <ng-container *ngIf="category.expenses.items?.length">
-                    <ng-container *ngTemplateOutlet="columnsHeaderRow"></ng-container>
-                  </ng-container>
-
-                  <div
-                    *ngFor="let item of category.expenses.items"
-                    cdkDrag
-                    [cdkDragDisabled]="!canModifyStructure"
-                    class="draggableItemWrapper"
-                  >
-                    <!-- If item is a direct Line -->
-                    <div *ngIf="isLine(item)" class="standaloneLineRowWrapper">
-                      <ng-container *ngTemplateOutlet="lineRow; context: { line: asLine(item), parentContainer: category.expenses, defaultType: 'EXPENSE' }"></ng-container>
-                    </div>
-
-                    <!-- If item is a Group -->
-                    <div *ngIf="isGroup(item)" class="groupItemWrapper">
-                      <ng-container *ngTemplateOutlet="groupNode; context: { group: asGroup(item), parentContainer: category.expenses, category: category, secType: 'EXPENSE', level: 0 }"></ng-container>
-                    </div>
-                  </div>
-                </div>
-              </div>
+              <ng-container *ngIf="category.expenses && category.expenses.enabled !== false && (selectedTypeFilter === 'ALL' || selectedTypeFilter === 'EXPENSE')">
+                <ng-container *ngTemplateOutlet="sectionBlock; context: { category: category, section: category.expenses, cIdx: cIdx, secType: 'EXPENSE' }"></ng-container>
+              </ng-container>
 
             </div>
           </ion-accordion>
@@ -1135,6 +970,140 @@
     </div>
 
     <!-- ========================================== -->
+    <!-- REUSABLE TEMPLATE: SECTION (REV / EXP)     -->
+    <!-- ========================================== -->
+    <ng-template
+      #sectionBlock
+      let-category="category"
+      let-section="section"
+      let-cIdx="cIdx"
+      let-secType="secType"
+    >
+      <div
+        class="sectionContainer"
+        [class.revenuesSection]="secType === 'REVENUE'"
+        [class.expensesSection]="secType === 'EXPENSE'"
+        [class.isCollapsed]="isSectionCollapsed(category, secType)"
+      >
+        <div class="sectionScrollWrapper">
+          <div
+            class="sectionHeaderBar"
+            [class.revHeaderBar]="secType === 'REVENUE'"
+            [class.expHeaderBar]="secType === 'EXPENSE'"
+            [class.isCollapsed]="isSectionCollapsed(category, secType)"
+            (click)="toggleSectionCollapse(category, secType)"
+          >
+            <div class="secTitleGroup">
+              <ion-icon
+                class="collapseToggleIcon"
+                [name]="isSectionCollapsed(category, secType) ? 'chevron-forward-outline' : 'chevron-down-outline'"
+              ></ion-icon>
+              <span
+                class="secBadge"
+                [class.revBadge]="secType === 'REVENUE'"
+                [class.expBadge]="secType === 'EXPENSE'"
+              >
+                {{ category.number || (cIdx + 1) }}.{{ secType === 'REVENUE' ? 'A' : 'B' }}
+                {{ (secType === 'REVENUE' ? 'FINANCES.BUDGET.REVENUES' : 'FINANCES.BUDGET.EXPENSES') | translate }}
+              </span>
+            </div>
+
+            <ng-container *ngIf="getSectionMetrics(section, secType) as secMetrics">
+              <ng-container *ngTemplateOutlet="summaryMetricsCells; context: { metrics: secMetrics, lineType: secType }"></ng-container>
+            </ng-container>
+
+            <div class="cellActions">
+              <div class="actionButtonsRow" *ngIf="canModifyStructure" (click)="$event.stopPropagation()">
+                <ion-button
+                  fill="clear"
+                  size="small"
+                  color="primary"
+                  (click)="openAddLineModal(section, secType)"
+                  [title]="'FINANCES.BUDGET.ADD_LINE' | translate"
+                >
+                  <ion-icon slot="icon-only" name="add-circle-outline"></ion-icon>
+                </ion-button>
+
+                <ion-button
+                  fill="clear"
+                  size="small"
+                  color="primary"
+                  (click)="openAddGroupModal(section, category, $event)"
+                  [title]="'FINANCES.BUDGET.ADD_GROUP' | translate"
+                >
+                  <ion-icon slot="icon-only" name="folder-open-outline"></ion-icon>
+                </ion-button>
+
+                <ion-button
+                  fill="clear"
+                  size="small"
+                  color="medium"
+                  (click)="confirmRemoveSection(category, secType, $event)"
+                  [title]="'FINANCES.BUDGET.REMOVE_SECTION_TITLE' | translate"
+                >
+                  <ion-icon slot="icon-only" name="close-circle-outline"></ion-icon>
+                </ion-button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tier 2: Section Drop List -->
+          <div
+            *ngIf="!isSectionCollapsed(category, secType)"
+            cdkDropList
+            (cdkDropListDropped)="onDropSectionItem(section, $event)"
+            class="sectionDropList"
+          >
+            <div class="emptySectionMsg" *ngIf="section.items?.length === 0">
+              <p>{{ 'FINANCES.BUDGET.NO_ITEMS_IN_SECTION' | translate }}</p>
+              <div class="emptySecBtnRow" *ngIf="canModifyStructure">
+                <ion-button
+                  fill="outline"
+                  size="small"
+                  color="primary"
+                  (click)="openAddLineModal(section, secType)"
+                >
+                  <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+                  {{ 'FINANCES.BUDGET.ADD_LINE' | translate }}
+                </ion-button>
+                <ion-button
+                  fill="outline"
+                  size="small"
+                  color="primary"
+                  (click)="openAddGroupModal(section, category, $event)"
+                >
+                  <ion-icon slot="start" name="folder-open-outline"></ion-icon>
+                  {{ 'FINANCES.BUDGET.ADD_GROUP' | translate }}
+                </ion-button>
+              </div>
+            </div>
+
+            <ng-container *ngIf="section.items?.length">
+              <ng-container *ngTemplateOutlet="columnsHeaderRow"></ng-container>
+            </ng-container>
+
+            <div
+              *ngFor="let item of section.items"
+              cdkDrag
+              [cdkDragDisabled]="!canModifyStructure"
+              class="draggableItemWrapper"
+            >
+              <!-- If item is a direct Line -->
+              <div *ngIf="isLine(item)" class="standaloneLineRowWrapper">
+                <ng-container *ngTemplateOutlet="lineRow; context: { line: asLine(item), parentContainer: section, defaultType: secType }"></ng-container>
+              </div>
+
+              <!-- If item is a Group -->
+              <div *ngIf="isGroup(item)" class="groupItemWrapper">
+                <ng-container *ngTemplateOutlet="groupNode; context: { group: asGroup(item), parentContainer: section, category: category, secType: secType, level: 0 }"></ng-container>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </ng-template>
+
+    <!-- ========================================== -->
     <!-- REUSABLE TEMPLATE: RECURSIVE GROUP NODE    -->
     <!-- ========================================== -->
     <ng-template
@@ -1145,56 +1114,65 @@
       let-secType="secType"
       let-level="level"
     >
-      <div class="groupBlock" [class.nestedGroupBlock]="level > 0">
+      <div
+        class="groupBlock"
+        [class.nestedGroupBlock]="level > 0"
+        [class.isCollapsed]="isGroupCollapsed(group)"
+      >
         <!-- Group Bar -->
-        <div class="groupBar">
+        <div
+          class="groupBar"
+          [class.isCollapsed]="isGroupCollapsed(group)"
+          (click)="toggleGroupCollapse(group)"
+        >
           <div class="groupInfo">
             <span
               class="itemDragHandle"
               *ngIf="canModifyStructure"
               cdkDragHandle
+              (click)="$event.stopPropagation()"
               [title]="'FINANCES.BUDGET.DRAG_HANDLE_ITEM' | translate"
             >
               <ion-icon name="reorder-two-outline"></ion-icon>
             </span>
+            <ion-icon
+              class="collapseToggleIcon"
+              [name]="isGroupCollapsed(group) ? 'chevron-forward-outline' : 'chevron-down-outline'"
+            ></ion-icon>
             <span class="groupNumberBadge" *ngIf="group.number">{{ group.number }}</span>
             <span class="groupName">{{ (app.currentLanguage === 'en' ? group.name.en : group.name.pl) || group.name.pl || group.name.en }}</span>
           </div>
 
-          <div class="groupTotals">
-            <span class="grpStat">{{ 'FINANCES.BUDGET.PLAN_ABBR' | translate }} <strong>{{ group.subtotalPlanned | financeNumber:{ currency: 'PLN' } }}</strong></span>
-            <span class="grpStat">{{ 'FINANCES.BUDGET.EXEC_ABBR' | translate }} <strong>{{ group.subtotalActual | financeNumber:{ currency: 'PLN' } }}</strong></span>
+          <ng-container *ngIf="getGroupMetrics(group, secType) as grpMetrics">
+            <ng-container *ngTemplateOutlet="summaryMetricsCells; context: { metrics: grpMetrics, lineType: secType }"></ng-container>
+          </ng-container>
 
-            <div class="grpActions" *ngIf="canModifyStructure">
+          <div class="cellActions">
+            <div class="actionButtonsRow" *ngIf="canModifyStructure" (click)="$event.stopPropagation()">
               <ion-button
                 fill="clear"
                 size="small"
                 color="primary"
-                class="addLineBtn"
                 (click)="openAddLineModal(group, secType)"
                 [title]="'FINANCES.BUDGET.ADD_LINE' | translate"
               >
-                <ion-icon slot="start" name="add-circle-outline"></ion-icon>
-                {{ 'FINANCES.BUDGET.ADD_LINE' | translate }}
+                <ion-icon slot="icon-only" name="add-circle-outline"></ion-icon>
               </ion-button>
 
               <ion-button
                 fill="clear"
                 size="small"
                 color="primary"
-                class="addSubgroupBtn"
                 (click)="openAddGroupModal(group, category, $event)"
                 [title]="'FINANCES.BUDGET.ADD_SUBGROUP' | translate"
               >
-                <ion-icon slot="start" name="folder-open-outline"></ion-icon>
-                {{ 'FINANCES.BUDGET.ADD_SUBGROUP' | translate }}
+                <ion-icon slot="icon-only" name="folder-open-outline"></ion-icon>
               </ion-button>
 
               <ion-button
                 fill="clear"
                 size="small"
                 color="medium"
-                class="grpIconBtn"
                 (click)="openEditGroupModal(group, category, $event)"
                 [title]="'FINANCES.BUDGET.EDIT_GROUP_TITLE' | translate"
               >
@@ -1205,7 +1183,6 @@
                 fill="clear"
                 size="small"
                 color="danger"
-                class="grpIconBtn"
                 (click)="confirmDeleteGroup(parentContainer, group, $event)"
                 [title]="'FINANCES.BUDGET.DELETE_GROUP_TITLE' | translate"
               >
@@ -1217,6 +1194,7 @@
 
         <!-- Tier 3: Child Items Drop List inside Group -->
         <div
+          *ngIf="!isGroupCollapsed(group)"
           cdkDropList
           (cdkDropListDropped)="onDropGroupItem(group, $event)"
           class="groupDropList"
@@ -1268,6 +1246,89 @@
     </ng-template>
 
     <!-- ========================================== -->
+    <!-- REUSABLE TEMPLATES: SUMMARY & CELL HELPERS -->
+    <!-- ========================================== -->
+    <ng-template #prevYearCompCell let-comp="comp">
+      <div class="cellPrevYear" *ngIf="showPrevYearComparison">
+        <span class="cellMobileLabel">{{ 'FINANCES.BUDGET.COL_VS_PREV_YEAR' | translate:{ year: previousYearNumber } }}:</span>
+        <ng-container *ngIf="comp as prevComp; else noPrevYearLine">
+          <div
+            class="prevCompContent"
+            [title]="'FINANCES.BUDGET.PREV_YEAR_TOOLTIP' | translate:{ year: prevComp.prevYear, plan: (prevComp.prevPlanned | financeNumber:{ currency: 'PLN' }), actual: (prevComp.prevActual | financeNumber:{ currency: 'PLN' }) }"
+          >
+            <div
+              class="prevCompDelta"
+              [class.favorable]="prevComp.diffTone === 'favorable'"
+              [class.unfavorable]="prevComp.diffTone === 'unfavorable'"
+              [class.neutral]="prevComp.diffTone === 'neutral'"
+            >
+              <span>{{ prevComp.diff | financeNumber:{ forceSign: true } }}</span>
+              <span class="prevCompPct" *ngIf="prevComp.pct !== null">
+                ({{ prevComp.pct > 0 ? '+' : '' }}{{ prevComp.pct | number:'1.1-1' }}%)
+              </span>
+            </div>
+            <div class="prevCompBase">
+              {{ prevComp.prevYear }}: {{ prevComp.prevPlanned | financeNumber }}
+            </div>
+          </div>
+        </ng-container>
+        <ng-template #noPrevYearLine>
+          <span
+            class="prevCompEmpty"
+            [title]="'FINANCES.BUDGET.PREV_YEAR_MISSING_TOOLTIP' | translate:{ year: previousYearNumber }"
+          >—</span>
+        </ng-template>
+      </div>
+    </ng-template>
+
+    <ng-template #pctMeterCell let-pct="pct">
+      <div class="cellPct">
+        <div class="pctMeter">
+          <span
+            class="pctText"
+            [class.danger]="pct > 100"
+            [class.warning]="pct > 85 && pct <= 100"
+          >
+            {{ pct | number:'1.1-1' }}%
+          </span>
+          <div class="microBar">
+            <div
+              class="microBarFill"
+              [style.width.%]="pct > 100 ? 100 : pct"
+              [class.overLimit]="pct > 100"
+            ></div>
+          </div>
+        </div>
+      </div>
+    </ng-template>
+
+    <ng-template #summaryMetricsCells let-metrics="metrics" let-lineType="lineType">
+      <div class="cellNum cellPlanned">
+        <span>{{ metrics.basePlanned | financeNumber }}</span>
+      </div>
+
+      <ng-container *ngTemplateOutlet="prevYearCompCell; context: { comp: metrics.prevYearComp }"></ng-container>
+
+      <div
+        class="cellNum cellAmendments"
+        [class.positive]="isDeltaFavorable(metrics.amendmentsDelta, lineType)"
+        [class.negative]="isDeltaUnfavorable(metrics.amendmentsDelta, lineType)"
+      >
+        <span>{{ metrics.amendmentsDelta !== 0 ? (metrics.amendmentsDelta | financeNumber:{ forceSign: true }) : '-' }}</span>
+      </div>
+
+      <div class="cellNum cellCurrentPlan">
+        <strong>{{ metrics.currentPlanned | financeNumber }}</strong>
+      </div>
+
+      <div class="cellNum cellActual">
+        <strong>{{ metrics.actual | financeNumber }}</strong>
+      </div>
+
+      <ng-container *ngTemplateOutlet="pctMeterCell; context: { pct: metrics.executionPct }"></ng-container>
+    </ng-template>
+
+    <!-- ========================================== -->
     <!-- REUSABLE TEMPLATE: COLUMNS HEADER ROW      -->
     <!-- ========================================== -->
     <ng-template #columnsHeaderRow>
@@ -1277,6 +1338,7 @@
         <div class="cellCode">{{ 'FINANCES.BUDGET.COL_CODE' | translate }}</div>
         <div class="cellName">{{ 'FINANCES.BUDGET.COL_NAME' | translate }}</div>
         <div class="cellNum">{{ 'FINANCES.BUDGET.COL_PLANNED' | translate }}</div>
+        <div class="cellPrevYear" *ngIf="showPrevYearComparison">{{ 'FINANCES.BUDGET.COL_VS_PREV_YEAR' | translate:{ year: previousYearNumber } }}</div>
         <div class="cellNum">{{ 'FINANCES.BUDGET.COL_AMENDMENTS' | translate }}</div>
         <div class="cellNum">{{ 'FINANCES.BUDGET.COL_CURRENT_PLAN' | translate }}</div>
         <div class="cellNum">{{ 'FINANCES.BUDGET.COL_ACTUAL' | translate }}</div>
@@ -1330,8 +1392,8 @@
             <span
               class="amendDiffBadge"
               *ngIf="getLineDiff(line.code, line.type) as diff"
-              [class.positive]="(diff.difference || 0) > 0"
-              [class.negative]="(diff.difference || 0) < 0"
+              [class.positive]="diff.changeType !== 'ADD_LINE' && isDeltaFavorable(diff.difference, line.type || defaultType)"
+              [class.negative]="diff.changeType !== 'ADD_LINE' && isDeltaUnfavorable(diff.difference, line.type || defaultType)"
               [class.added]="diff.changeType === 'ADD_LINE'"
             >
               <ion-icon [name]="diff.changeType === 'ADD_LINE' ? 'add-circle-outline' : 'git-commit-outline'"></ion-icon>
@@ -1347,23 +1409,26 @@
         <!-- Baseline Plan -->
         <div class="cellNum cellPlanned">
           <span class="cellMobileLabel">{{ 'FINANCES.BUDGET.COL_PLANNED' | translate }}:</span>
-          <span>{{ line.plannedAmount | financeNumber }}</span>
+          <span>{{ (line.budgetedAmount ?? line.plannedAmount) | financeNumber }}</span>
         </div>
+
+        <!-- Previous Year Comparison (only for first draft & recurring lines) -->
+        <ng-container *ngTemplateOutlet="prevYearCompCell; context: { comp: showPrevYearComparison ? getPreviousYearComparison(line, defaultType) : null }"></ng-container>
 
         <!-- Amendments -->
         <div
           class="cellNum cellAmendments"
-          [class.positive]="line.amendmentsDelta > 0"
-          [class.negative]="line.amendmentsDelta < 0"
+          [class.positive]="isDeltaFavorable(line.amendmentsDelta, line.type || defaultType)"
+          [class.negative]="isDeltaUnfavorable(line.amendmentsDelta, line.type || defaultType)"
         >
           <span class="cellMobileLabel">{{ 'FINANCES.BUDGET.COL_AMENDMENTS' | translate }}:</span>
-          <span>{{ line.amendmentsDelta | financeNumber:{ forceSign: true, emptyPlaceholder: '-' } }}</span>
+          <span>{{ (line.amendmentsDelta || 0) !== 0 ? (line.amendmentsDelta | financeNumber:{ forceSign: true }) : '-' }}</span>
         </div>
 
         <!-- Current Plan -->
         <div class="cellNum cellCurrentPlan">
           <span class="cellMobileLabel">{{ 'FINANCES.BUDGET.COL_CURRENT_PLAN' | translate }}:</span>
-          <strong>{{ (line.plannedAmount + (line.amendmentsDelta || 0)) | financeNumber }}</strong>
+          <strong>{{ (line.plannedAmount ?? ((line.budgetedAmount || 0) + (line.amendmentsDelta || 0))) | financeNumber }}</strong>
         </div>
 
         <!-- Actual Execution -->
@@ -1373,24 +1438,7 @@
         </div>
 
         <!-- Execution % -->
-        <div class="cellPct">
-          <div class="pctMeter">
-            <span
-              class="pctText"
-              [class.danger]="line.executionPercentage > 100"
-              [class.warning]="line.executionPercentage > 85 && line.executionPercentage <= 100"
-            >
-              {{ line.executionPercentage | number:'1.1-1' }}%
-            </span>
-            <div class="microBar">
-              <div
-                class="microBarFill"
-                [style.width.%]="line.executionPercentage > 100 ? 100 : line.executionPercentage"
-                [class.overLimit]="line.executionPercentage > 100"
-              ></div>
-            </div>
-          </div>
-        </div>
+        <ng-container *ngTemplateOutlet="pctMeterCell; context: { pct: line.executionPercentage }"></ng-container>
 
         <!-- Actions -->
         <div class="cellActions">

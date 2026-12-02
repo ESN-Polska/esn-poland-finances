@@ -592,9 +592,10 @@ export class SectionProfileRecord extends Resource {
 }
 
 export interface KsefSyncRunSummary {
+  runId?: string;
   runAt: string;
   trigger: 'SCHEDULE' | 'MANUAL';
-  status: 'SUCCESS' | 'PARTIAL' | 'ERROR';
+  status: 'RUNNING' | 'SUCCESS' | 'PARTIAL' | 'ERROR';
   environment: string;
   fetchedCount: number;
   createdCount: number;
@@ -609,11 +610,17 @@ export interface KsefSyncStateRecord {
   id: string;
   subledgerType: 'ksef_sync';
   year: 0;
+  isRunning?: boolean;
+  activeRunId?: string;
+  activeTrigger?: 'SCHEDULE' | 'MANUAL';
+  runningSince?: string;
+  lockExpiresAt?: string;
+  progressMessage?: string;
   lastSyncAt?: string;
   lastWatermarkSubject1?: string;
   lastWatermarkSubject2?: string;
   lastWatermarkSubject3?: string;
-  lastStatus?: 'SUCCESS' | 'PARTIAL' | 'ERROR';
+  lastStatus?: 'RUNNING' | 'SUCCESS' | 'PARTIAL' | 'ERROR';
   lastError?: string;
   recentRuns?: KsefSyncRunSummary[];
   updatedAt?: string;

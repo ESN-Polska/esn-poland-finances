@@ -123,8 +123,8 @@
                 <span class="metricLabel">{{ 'FINANCES.MODALS.AMENDMENT.DELTA' | translate }}</span>
                 <div
                   class="deltaBadge"
-                  [class.positive]="it.difference > 0"
-                  [class.negative]="it.difference < 0"
+                  [class.positive]="isItemDiffFavorable(it)"
+                  [class.negative]="isItemDiffUnfavorable(it)"
                 >
                   {{ it.difference | financeNumber:{ currency: 'PLN', forceSign: true } }}
                 </div>
@@ -209,8 +209,8 @@
                 <label>{{ 'FINANCES.MODALS.AMENDMENT.DELTA' | translate }}</label>
                 <div
                   class="deltaBadge"
-                  [class.positive]="it.difference > 0"
-                  [class.negative]="it.difference < 0"
+                  [class.positive]="isItemDiffFavorable(it)"
+                  [class.negative]="isItemDiffUnfavorable(it)"
                 >
                   {{ it.difference | financeNumber:{ currency: 'PLN', forceSign: true } }}
                 </div>

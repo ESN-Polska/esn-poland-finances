@@ -108,9 +108,9 @@
               <th class="colDoc">{{ 'FINANCES.DOCUMENTS.COL_DOC' | translate }}</th>
               <th class="colParty">{{ 'FINANCES.DOCUMENTS.COL_PARTY' | translate }}</th>
               <th class="colAlloc">{{ 'FINANCES.DOCUMENTS.COL_ALLOC' | translate }}</th>
-              <th class="colAmount">{{ 'FINANCES.DOCUMENTS.COL_NET' | translate }}</th>
+              <th class="colAmount" [class.activeCalcCol]="!isGrossCalculationMode">{{ 'FINANCES.DOCUMENTS.COL_NET' | translate }}</th>
               <th class="colAmount">{{ 'FINANCES.DOCUMENTS.COL_VAT' | translate }}</th>
-              <th class="colAmount">{{ 'FINANCES.DOCUMENTS.COL_GROSS' | translate }}</th>
+              <th class="colAmount" [class.activeCalcCol]="isGrossCalculationMode">{{ 'FINANCES.DOCUMENTS.COL_GROSS' | translate }}</th>
               <th class="colOrigin">{{ 'FINANCES.DOCUMENTS.COL_PAYMENT' | translate }}</th>
               <th class="colStatus">{{ 'FINANCES.DOCUMENTS.COL_STATUS' | translate }}</th>
               <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'FINANCES.DOCUMENTS.COL_ACTIONS' | translate }}</th>
@@ -175,13 +175,13 @@
               </td>
 
               <!-- Net -->
-              <td class="colAmount netAmount">{{ doc.netAmount | financeNumber:{ currency: doc.currency } }}</td>
+              <td class="colAmount netAmount" [class.activeCalcCell]="!isGrossCalculationMode">{{ doc.netAmount | financeNumber:{ currency: doc.currency } }}</td>
 
               <!-- VAT -->
               <td class="colAmount">{{ doc.vatAmount | financeNumber:{ currency: doc.currency } }}</td>
 
               <!-- Gross -->
-              <td class="colAmount grossAmount">{{ doc.grossAmount | financeNumber:{ currency: doc.currency } }}</td>
+              <td class="colAmount grossAmount" [class.activeCalcCell]="isGrossCalculationMode">{{ doc.grossAmount | financeNumber:{ currency: doc.currency } }}</td>
 
               <!-- Origin & Advance link -->
               <td class="colOrigin">

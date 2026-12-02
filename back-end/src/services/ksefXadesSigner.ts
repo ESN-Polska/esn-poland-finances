@@ -52,6 +52,8 @@ function extractLeafCertBase64(certPem: string): string {
 /**
  * Validates an X.509 certificate and matching private key (RSA or ECDSA) and extracts safe metadata.
  */
+const MAX_PEM_BYTES = 32 * 1024;
+
 export function parseAndValidateKsefCredentials(
   certificatePem: string,
   privateKeyPem: string,
@@ -61,6 +63,10 @@ export function parseAndValidateKsefCredentials(
   decryptedPrivateKeyPem: string;
   info: ParsedKsefCertificateInfo;
 } {
+  if (Buffer.byteLength(String(certificatePem || ''), 'utf8') > MAX_PEM_BYTES ||
+      Buffer.byteLength(String(privateKeyPem || ''), 'utf8') > MAX_PEM_BYTES) {
+    throw new Error('Certificate or private key exceeds the maximum allowed size (32 KB).');
+  }
   const cleanCert = normalizePem(certificatePem);
   const cleanKey = normalizePem(privateKeyPem);
 

@@ -80,6 +80,17 @@
     text-transform: uppercase;
     letter-spacing: 0.03em;
   }
+
+  &.activeCalcField {
+    .fieldLabel {
+      color: var(--ion-color-primary, #00aeef);
+    }
+
+    .stdInput {
+      border-color: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.55);
+      background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.04);
+    }
+  }
 }
 
 .stdInput, .stdSelect, .stdTextarea {
@@ -462,6 +473,17 @@ body.dark {
     &.readonlyInput {
       background: #1e1e1e;
       color: #94a3b8;
+    }
+  }
+
+  .inputField.activeCalcField {
+    .fieldLabel {
+      color: #38bdf8;
+    }
+
+    .stdInput {
+      border-color: rgba(56, 189, 248, 0.65);
+      background: rgba(56, 189, 248, 0.08);
     }
   }
 

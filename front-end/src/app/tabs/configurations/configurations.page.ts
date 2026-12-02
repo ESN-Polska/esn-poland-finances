@@ -2163,7 +2163,13 @@ export class ConfigurationsPage implements OnInit {
     this.ensureKsefConfig();
     this.ksefStatusLoading = true;
     try {
-      this.ksefStatusData = await this.financesService.getKsefStatus();
+      this.ksefStatusData = await this.ksefSyncService.refreshStatus();
+      if (this.ksefStatusData?.ksefConfig) {
+        this.configurations.financesConfig!.ksefConfig = {
+          ...DEFAULT_KSEF_CONFIGURATION,
+          ...this.ksefStatusData.ksefConfig
+        };
+      }
       if (this.hasKsefCredentials) {
         this.showKsefCredentialsForm = false;
       }
@@ -2217,6 +2223,7 @@ export class ConfigurationsPage implements OnInit {
             }
             updated.financesConfig.ksefConfig.esnPolandNip = normalized;
             this.configurations.financesConfig!.ksefConfig!.esnPolandNip = normalized;
+            this.ksefSyncService.setKsefConfig(updated.financesConfig.ksefConfig);
             await this.updateConfigurations(updated);
             return true;
           }
@@ -2230,6 +2237,7 @@ export class ConfigurationsPage implements OnInit {
     if (!this.canModifyFinances()) return;
     this.ensureKsefConfig();
     const updated = new Configurations(this.configurations);
+    this.ksefSyncService.setKsefConfig(updated.financesConfig?.ksefConfig);
     await this.updateConfigurations(updated);
   }
 

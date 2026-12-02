@@ -546,6 +546,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         403:
           $ref: '#/components/responses/Forbidden'
+        409:
+          description: KSeF credentials already exist; remove existing credentials before adding new ones
     delete:
       summary: Remove stored KSeF certificate and private key from SSM
       tags:
@@ -576,10 +578,12 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         403:
           $ref: '#/components/responses/Forbidden'
+        429:
+          description: KSeF rate limit exceeded
 
   /ksef/sync:
     post:
-      summary: Trigger manual KSeF invoice synchronization
+      summary: Trigger asynchronous manual KSeF invoice synchronization
       tags:
         - KSeF
       security:
@@ -602,11 +606,17 @@ paths:
                     enum: [Subject1, Subject2, Subject3]
       responses:
         200:
-          description: Synchronization summary
+          description: Synchronization summary (inline fallback)
+        202:
+          description: Asynchronous KSeF synchronization accepted or already running
+        400:
+          $ref: '#/components/responses/BadParameters'
         401:
           $ref: '#/components/responses/Unauthorized'
         403:
           $ref: '#/components/responses/Forbidden'
+        429:
+          description: KSeF rate limit exceeded
 
 components:
   securitySchemes:

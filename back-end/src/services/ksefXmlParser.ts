@@ -183,14 +183,16 @@ export function parseKsefInvoiceXml(xmlContent: string, ksefNumber: string): Par
     .map((li) => li.name)
     .filter(Boolean)
     .slice(0, 3);
-  const notesSummary = topItemNames.join('; ').slice(0, 300);
+  const originalCurrency = rawCurrency !== 'PLN' && rawCurrency !== 'EUR' ? rawCurrency : undefined;
+  const currencyPrefix = originalCurrency ? `[${grossAmount.toFixed(2)} ${originalCurrency}] ` : '';
+  const notesSummary = `${currencyPrefix}${topItemNames.join('; ')}`.trim().slice(0, 300);
 
   return {
     ksefNumber,
     invoiceNumber: String(fa.P_2 || ksefNumber).trim(),
     invoiceType: String(fa.RodzajFaktury || 'VAT').trim(),
     currency,
-    originalCurrency: rawCurrency !== 'PLN' && rawCurrency !== 'EUR' ? rawCurrency : undefined,
+    originalCurrency,
     issuedOn,
     saleDate,
     paymentDeadline: paymentDeadline || undefined,
@@ -277,7 +279,7 @@ export function mapKsefInvoiceToDocumentRecord(params: {
   return new DocumentRecord({
     ...baseData,
     id: existing?.id || `ksef_${parsed.ksefNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}`,
-    year: existing?.year || parsedYear,
+    year: existing?.year !== undefined ? existing.year : parsedYear,
     documentType: existing?.documentType || docType,
     invoiceNumber: existing?.invoiceNumber || parsed.invoiceNumber,
     ksefNumber: parsed.ksefNumber,
@@ -295,16 +297,17 @@ export function mapKsefInvoiceToDocumentRecord(params: {
     saleDate: existing?.saleDate || parsed.saleDate,
     paymentDeadline: existing?.paymentDeadline || parsed.paymentDeadline || '',
     currency: existing?.currency || parsed.currency,
-    grossAmount: existing?.grossAmount || parsed.grossAmount,
-    vatAmount: existing?.vatAmount !== undefined && existing?.id ? existing.vatAmount : parsed.vatAmount,
-    netAmount: existing?.netAmount || parsed.netAmount,
+    originalCurrency: parsed.originalCurrency || existing?.originalCurrency || '',
+    grossAmount: existing?.grossAmount !== undefined ? existing.grossAmount : parsed.grossAmount,
+    vatAmount: existing?.vatAmount !== undefined ? existing.vatAmount : parsed.vatAmount,
+    netAmount: existing?.netAmount !== undefined ? existing.netAmount : parsed.netAmount,
     paymentOrigin: existing?.paymentOrigin || 'TRANSACTIONS',
     linkedTransactions: existing?.linkedTransactions || [],
     // Keep codeAllocations manual/empty on new KSeF imports
     codeAllocations: existing?.codeAllocations || [],
     attachments: nextAttachments,
     status: existing?.status || 'UNPAID',
-    notes: existing?.notes || parsed.notesSummary,
+    notes: existing?.notes !== undefined && existing.notes !== '' ? existing.notes : parsed.notesSummary,
     createdAt: existing?.createdAt || nowIso,
     updatedAt: nowIso,
     createdBy: existing?.createdBy || 'ksef-sync',

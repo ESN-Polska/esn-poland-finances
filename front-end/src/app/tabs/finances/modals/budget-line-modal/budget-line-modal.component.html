@@ -18,7 +18,7 @@
       </div>
       <div class="amendContextItem">
         <span class="amendLabel">{{ 'FINANCES.MODALS.AMENDMENT.DIFFERENCE' | translate }}:</span>
-        <strong class="amendVal" [class.posDiff]="proposedDiff > 0" [class.negDiff]="proposedDiff < 0">
+        <strong class="amendVal" [class.posDiff]="isProposedDiffFavorable" [class.negDiff]="isProposedDiffUnfavorable">
           {{ proposedDiff | financeNumber:{ currency: 'PLN', forceSign: true } }}
         </strong>
       </div>
@@ -31,7 +31,7 @@
           <ion-input
             type="text"
             [(ngModel)]="code"
-            [disabled]="!isNew"
+            [disabled]="!isCodeEditable"
             [placeholder]="'FINANCES.MODALS.BUDGET_LINE.CODE_PH' | translate"
           ></ion-input>
         </ion-item>

@@ -2,6 +2,18 @@ import { Resource } from 'idea-toolbox';
 
 export type BudgetLineType = 'REVENUE' | 'EXPENSE';
 
+export function isBudgetDeltaFavorable(delta: number | undefined | null, type?: BudgetLineType): boolean {
+  const val = Number(delta) || 0;
+  if (Math.abs(val) < 0.005) return false;
+  return type === 'REVENUE' ? val > 0 : val < 0;
+}
+
+export function isBudgetDeltaUnfavorable(delta: number | undefined | null, type?: BudgetLineType): boolean {
+  const val = Number(delta) || 0;
+  if (Math.abs(val) < 0.005) return false;
+  return type === 'REVENUE' ? val < 0 : val > 0;
+}
+
 export interface BudgetLineItem {
   id?: string;
   /** Hierarchical position number (e.g. '1.A.1', '1.B.2.1') */
@@ -602,7 +614,66 @@ export class AnnualBudget extends Resource {
     this.diemsBudgetLineCode = this.clean(x.diemsBudgetLineCode, String, '').trim();
     this.depositsInterestBudgetLineCode = this.clean(x.depositsInterestBudgetLineCode, String, '').trim();
 
+    this.reconcileAmendmentsFromHistory();
     this.recalculateTotals();
+  }
+
+  private collectBaseAmountsMap(categories: DynamicBudgetCategory[] | undefined): Map<string, number> {
+    const map = new Map<string, number>();
+    const collect = (items: (DynamicBudgetGroup | BudgetLineItem)[] | undefined, defaultType: BudgetLineType) => {
+      for (const it of items || []) {
+        if (isBudgetLine(it)) {
+          if (!it.code) continue;
+          const lineType = it.type || defaultType;
+          map.set(`${lineType}:${it.code.toLowerCase().trim()}`, Number(it.budgetedAmount ?? it.plannedAmount) || 0);
+        } else if (isBudgetGroup(it)) {
+          collect(it.items, defaultType);
+        }
+      }
+    };
+    for (const cat of categories || []) {
+      collect(cat.revenues?.items, 'REVENUE');
+      collect(cat.expenses?.items, 'EXPENSE');
+    }
+    return map;
+  }
+
+  private applyBaseAmountsToCategories(
+    categories: DynamicBudgetCategory[] | undefined,
+    baseMap: Map<string, number>
+  ): void {
+    const apply = (items: (DynamicBudgetGroup | BudgetLineItem)[] | undefined, defaultType: BudgetLineType) => {
+      for (const it of items || []) {
+        if (isBudgetLine(it)) {
+          const lineType = it.type || defaultType;
+          const key = it.code ? `${lineType}:${it.code.toLowerCase().trim()}` : '';
+          const baseBudgeted = key && baseMap.has(key) ? (baseMap.get(key) as number) : 0;
+          const activePlanned = Number(it.plannedAmount ?? it.budgetedAmount) || 0;
+          it.budgetedAmount = baseBudgeted;
+          it.plannedAmount = activePlanned;
+          it.amendmentsDelta = Math.round((activePlanned - baseBudgeted) * 100) / 100;
+        } else if (isBudgetGroup(it)) {
+          apply(it.items, defaultType);
+        }
+      }
+    };
+    for (const cat of categories || []) {
+      apply(cat.revenues?.items, 'REVENUE');
+      apply(cat.expenses?.items, 'EXPENSE');
+    }
+  }
+
+  reconcileAmendmentsFromHistory(): void {
+    const initSnap = this.versionHistory?.find((s) => s.type === 'INITIAL_ADOPTION');
+    if (!initSnap?.categories || initSnap.categories.length === 0) return;
+    const baseMap = this.collectBaseAmountsMap(initSnap.categories);
+
+    if (this.status === 'AMENDED' || (this.amendments && this.amendments.length > 0)) {
+      this.applyBaseAmountsToCategories(this.categories, baseMap);
+    }
+    if (this.draftAmendment?.draftCategories?.length) {
+      this.applyBaseAmountsToCategories(this.draftAmendment.draftCategories, baseMap);
+    }
   }
 
   /**
@@ -736,35 +807,37 @@ export class AnnualBudget extends Resource {
    * Can optionally filter by BudgetLineType ('REVENUE' | 'EXPENSE').
    */
   getAllLines(type?: BudgetLineType): BudgetLineItem[] {
-    const list: BudgetLineItem[] = [];
+    const list: Array<{ line: BudgetLineItem; sectionType: BudgetLineType }> = [];
 
-    const collectLines = (items: (DynamicBudgetGroup | BudgetLineItem)[]) => {
+    const collectLines = (items: (DynamicBudgetGroup | BudgetLineItem)[], sectionType: BudgetLineType) => {
       for (const it of items || []) {
         if (isBudgetLine(it)) {
-          list.push(it);
+          list.push({ line: it, sectionType });
         } else if (isBudgetGroup(it)) {
-          collectLines(it.items || []);
+          collectLines(it.items || [], sectionType);
         }
       }
     };
 
     for (const cat of this.categories || []) {
       if ((!type || type === 'REVENUE') && cat.revenues?.items) {
-        collectLines(cat.revenues.items);
+        collectLines(cat.revenues.items, 'REVENUE');
       }
       if ((!type || type === 'EXPENSE') && cat.expenses?.items) {
-        collectLines(cat.expenses.items);
+        collectLines(cat.expenses.items, 'EXPENSE');
       }
     }
 
     const seen = new Set<string>();
-    return list.filter((l) => {
-      if (!l.code) return false;
-      const key = `${l.type || 'EXPENSE'}:${l.code.toLowerCase().trim()}`;
-      if (seen.has(key)) return false;
+    const result: BudgetLineItem[] = [];
+    for (const { line, sectionType } of list) {
+      if (!line.code) continue;
+      const key = `${line.type || sectionType}:${line.code.toLowerCase().trim()}`;
+      if (seen.has(key)) continue;
       seen.add(key);
-      return true;
-    });
+      result.push(line);
+    }
+    return result;
   }
 
   /**
@@ -836,7 +909,9 @@ export class AnnualBudget extends Resource {
 
     const lines = typeof this.getAllLines === 'function' ? this.getAllLines() : [];
     for (const line of lines) {
-      line.budgetedAmount = line.plannedAmount ?? line.budgetedAmount ?? 0;
+      const adoptedAmount = line.plannedAmount ?? line.budgetedAmount ?? 0;
+      line.budgetedAmount = adoptedAmount;
+      line.plannedAmount = adoptedAmount;
       line.amendmentsDelta = 0;
     }
 
@@ -893,13 +968,19 @@ export class AnnualBudget extends Resource {
     user?: string
   ): void {
     if (updatedCategories && Array.isArray(updatedCategories) && updatedCategories.length > 0) {
+      const initSnap = this.versionHistory?.find((s) => s.type === 'INITIAL_ADOPTION');
+      const baseSource = initSnap?.categories?.length ? initSnap.categories : this.categories;
+      const baseMap = this.collectBaseAmountsMap(baseSource);
       this.categories = updatedCategories;
+      this.applyBaseAmountsToCategories(this.categories, baseMap);
     } else {
       for (const item of amendment.items || []) {
         const line = this.findLineByCode(item.budgetCode || item.lineCode || '', item.type);
         if (line) {
-          line.amendmentsDelta = (line.amendmentsDelta || 0) + (item.deltaAmount || 0);
-          line.plannedAmount = (line.budgetedAmount || 0) + line.amendmentsDelta;
+          const base = Number(line.budgetedAmount ?? line.plannedAmount) || 0;
+          line.budgetedAmount = base;
+          line.amendmentsDelta = Math.round(((line.amendmentsDelta || 0) + (item.deltaAmount || 0)) * 100) / 100;
+          line.plannedAmount = Math.round((base + line.amendmentsDelta) * 100) / 100;
           if (item.newLineName?.pl) line.name.pl = item.newLineName.pl;
           if (item.newLineName?.en) line.name.en = item.newLineName.en;
         }

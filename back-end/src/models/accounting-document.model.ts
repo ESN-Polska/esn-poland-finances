@@ -69,6 +69,7 @@ export class DocumentRecord extends Resource {
   paidOn?: string;
 
   currency: Currency;
+  originalCurrency?: string;
   grossAmount: number;
   vatAmount: number;
   netAmount: number;
@@ -134,6 +135,8 @@ export class DocumentRecord extends Resource {
     this.paidOn = this.clean(x.paidOn, String, '');
 
     this.currency = (this.clean(x.currency, String, 'PLN') === 'EUR' ? 'EUR' : 'PLN') as Currency;
+    const origCur = this.clean(x.originalCurrency, String, '').toUpperCase().trim();
+    this.originalCurrency = origCur && origCur !== this.currency ? origCur : '';
     this.grossAmount = this.clean(x.grossAmount, Number, 0);
     this.vatAmount = this.clean(x.vatAmount, Number, 0);
     this.netAmount = this.clean(x.netAmount, Number, Math.round((this.grossAmount - this.vatAmount) * 100) / 100);

@@ -21,6 +21,8 @@ import {
   OutOfBudgetCode,
   isBudgetGroup,
   isBudgetLine,
+  isBudgetDeltaFavorable,
+  isBudgetDeltaUnfavorable,
   assignBudgetHierarchicalNumbers
 } from '@models/annual-budget.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
@@ -81,6 +83,11 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   cachedDeposits: TermDeposit[] = [];
   cachedCurrentNbpRate: { rate: number; date: string } | null = null;
   currentBalances: CurrentBankBalances | null = null;
+
+  previousYearBudget: AnnualBudget | null = null;
+  private previousYearLinesMap = new Map<string, BudgetLineItem>();
+  private collapsedSectionKeys = new Set<string>();
+  private collapsedGroupKeys = new Set<string>();
 
   // ==========================================
   // AMENDMENT DRAFT & VERSION HISTORY STATE
@@ -156,6 +163,10 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
 
   async loadBudget(year: number): Promise<void> {
     this.loading = true;
+    this.setPreviousYearBudget(null);
+    this.fetchedPrevChartsYear = null;
+    this.collapsedSectionKeys.clear();
+    this.collapsedGroupKeys.clear();
     try {
       const [budget, txs, deposits, nbpCurrent] = await Promise.all([
         this.financesService.getBudget(year),
@@ -164,7 +175,6 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         fetchNbpEurRateBeforeToday().catch(() => null)
       ]);
       this.budget = budget;
-      this.previousYearBudgetForCharts = null;
       this.isAmending = false;
       this.activeSnapshotView = null;
       this.amendmentWorkingCategories = [];
@@ -174,6 +184,9 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       this.cachedDeposits = deposits || [];
       this.cachedCurrentNbpRate = nbpCurrent;
       await this.initOpeningBalancesState();
+      if (this.isFirstDraft) {
+        await this.loadPreviousYearBudget(year);
+      }
       this.recomputeCurrentBalances();
     } catch (err: any) {
       if (
@@ -223,6 +236,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
 
     this.budget = newBudget;
     await this.initOpeningBalancesState();
+    await this.loadPreviousYearBudget(year);
     await this.saveBudgetChanges();
   }
 
@@ -337,6 +351,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
 
       newBudget.recalculateTotals();
       this.budget = newBudget;
+      this.setPreviousYearBudget(source);
       await this.initOpeningBalancesState();
       await this.saveBudgetChanges();
 
@@ -540,6 +555,25 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     return this.budget?.status === 'DRAFT';
   }
 
+  get isFirstDraft(): boolean {
+    return (
+      this.isDraft &&
+      !this.isAmending &&
+      !this.activeSnapshotView &&
+      (!this.budget?.versionHistory || this.budget.versionHistory.length === 0) &&
+      (!this.budget?.amendments || this.budget.amendments.length === 0) &&
+      !this.budget?.initialResolutionNumber
+    );
+  }
+
+  get previousYearNumber(): number {
+    return this.previousYearBudget?.year || ((this.budget?.year || this.stateService.activeYear) - 1);
+  }
+
+  get showPrevYearComparison(): boolean {
+    return this.isFirstDraft && this.previousYearLinesMap.size > 0;
+  }
+
   get isAdopted(): boolean {
     return this.budget?.status === 'ADOPTED' || this.budget?.status === 'AMENDED';
   }
@@ -735,6 +769,45 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     return this.filteredCategories.map((c) => c.id);
   }
 
+  private getSectionKey(category: DynamicBudgetCategory, secType: BudgetLineType): string {
+    return `${category.id || category.number}:${secType}`;
+  }
+
+  private getGroupKey(group: DynamicBudgetGroup): string {
+    return group.id || group.number || group.name?.pl || group.name?.en || '';
+  }
+
+  isSectionCollapsed(category: DynamicBudgetCategory, secType: BudgetLineType): boolean {
+    if (this.searchQuery.trim()) return false;
+    return this.collapsedSectionKeys.has(this.getSectionKey(category, secType));
+  }
+
+  toggleSectionCollapse(category: DynamicBudgetCategory, secType: BudgetLineType, event?: Event): void {
+    if (event) event.stopPropagation();
+    const key = this.getSectionKey(category, secType);
+    if (this.collapsedSectionKeys.has(key)) {
+      this.collapsedSectionKeys.delete(key);
+    } else {
+      this.collapsedSectionKeys.add(key);
+    }
+  }
+
+  isGroupCollapsed(group: DynamicBudgetGroup): boolean {
+    if (this.searchQuery.trim()) return false;
+    return this.collapsedGroupKeys.has(this.getGroupKey(group));
+  }
+
+  toggleGroupCollapse(group: DynamicBudgetGroup, event?: Event): void {
+    if (event) event.stopPropagation();
+    const key = this.getGroupKey(group);
+    if (!key) return;
+    if (this.collapsedGroupKeys.has(key)) {
+      this.collapsedGroupKeys.delete(key);
+    } else {
+      this.collapsedGroupKeys.add(key);
+    }
+  }
+
   clearSearch(): void {
     this.searchQuery = '';
   }
@@ -778,6 +851,197 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     return codes;
   }
 
+  private setPreviousYearBudget(prev: AnnualBudget | null): void {
+    this.previousYearBudget = prev;
+    this.previousYearBudgetForCharts = prev;
+    this.previousYearLinesMap.clear();
+    if (!prev) return;
+    const lines = typeof prev.getAllLines === 'function' ? prev.getAllLines() : new AnnualBudget(prev).getAllLines();
+    for (const ln of lines) {
+      if (!ln.code) continue;
+      const normCode = ln.code.toLowerCase().trim();
+      const lineType = ln.type || 'EXPENSE';
+      this.previousYearLinesMap.set(`${lineType}:${normCode}`, ln);
+    }
+  }
+
+  private async loadPreviousYearBudget(year: number): Promise<void> {
+    const prevYr = year - 1;
+    const firstYear = this.app.configurations?.financesConfig?.firstYear;
+    if (prevYr < 2000 || (firstYear && prevYr < firstYear)) {
+      this.setPreviousYearBudget(null);
+      return;
+    }
+    const prev = await this.financesService.getBudget(prevYr).catch(() => null);
+    this.fetchedPrevChartsYear = prevYr;
+    this.setPreviousYearBudget(prev);
+  }
+
+  getPreviousYearComparison(
+    line: BudgetLineItem,
+    defaultType?: BudgetLineType
+  ): {
+    prevYear: number;
+    prevPlanned: number;
+    prevActual: number;
+    diff: number;
+    pct: number | null;
+    diffTone: 'favorable' | 'unfavorable' | 'neutral';
+  } | null {
+    if (!this.showPrevYearComparison || !line?.code) return null;
+    const normCode = line.code.toLowerCase().trim();
+    const lineType: BudgetLineType = line.type || defaultType || 'EXPENSE';
+    const prevLine = this.previousYearLinesMap.get(`${lineType}:${normCode}`);
+    if (!prevLine) return null;
+
+    const prevPlanned = Number(prevLine.plannedAmount ?? prevLine.budgetedAmount) || 0;
+    const prevActual = Number(prevLine.actualAmount) || 0;
+    const currPlanned = Number(line.plannedAmount ?? line.budgetedAmount) || 0;
+    const diff = Math.round((currPlanned - prevPlanned) * 100) / 100;
+
+    let pct: number | null = null;
+    if (prevPlanned !== 0) {
+      pct = Math.round((diff / Math.abs(prevPlanned)) * 1000) / 10;
+    } else if (Math.abs(diff) < 0.005) {
+      pct = 0;
+    }
+
+    let diffTone: 'favorable' | 'unfavorable' | 'neutral' = 'neutral';
+    if (isBudgetDeltaFavorable(diff, lineType)) {
+      diffTone = 'favorable';
+    } else if (isBudgetDeltaUnfavorable(diff, lineType)) {
+      diffTone = 'unfavorable';
+    }
+
+    return {
+      prevYear: this.previousYearNumber,
+      prevPlanned,
+      prevActual,
+      diff,
+      pct,
+      diffTone
+    };
+  }
+
+  getSectionMetrics(section: CategorySection | undefined, type: BudgetLineType) {
+    return this.computeItemsMetrics(section?.items, type);
+  }
+
+  getGroupMetrics(group: DynamicBudgetGroup | undefined, type: BudgetLineType) {
+    return this.computeItemsMetrics(group?.items, type);
+  }
+
+  private computeItemsMetrics(
+    items: (DynamicBudgetGroup | BudgetLineItem)[] | undefined,
+    type: BudgetLineType
+  ): {
+    basePlanned: number;
+    amendmentsDelta: number;
+    currentPlanned: number;
+    actual: number;
+    executionPct: number;
+    prevYearComp: {
+      prevYear: number;
+      prevPlanned: number;
+      prevActual: number;
+      diff: number;
+      pct: number | null;
+      diffTone: 'favorable' | 'unfavorable' | 'neutral';
+    } | null;
+  } {
+    let basePlanned = 0;
+    let amendmentsDelta = 0;
+    let currentPlanned = 0;
+    let actual = 0;
+    let matchedCount = 0;
+    let prevPlannedSum = 0;
+    let prevActualSum = 0;
+
+    const collect = (nodes: (DynamicBudgetGroup | BudgetLineItem)[] | undefined) => {
+      for (const node of nodes || []) {
+        if (isBudgetLine(node)) {
+          if (node.isActive === false) continue;
+          const lineBase = Number(node.budgetedAmount ?? node.plannedAmount) || 0;
+          const lineDelta = Number(node.amendmentsDelta) || 0;
+          const lineCurr = Number(node.plannedAmount ?? (lineBase + lineDelta)) || 0;
+          const lineAct = Number(node.actualAmount) || 0;
+
+          basePlanned += lineBase;
+          amendmentsDelta += lineDelta;
+          currentPlanned += lineCurr;
+          actual += lineAct;
+
+          if (this.showPrevYearComparison && node.code) {
+            const lineType: BudgetLineType = node.type || type;
+            const prevLine = this.previousYearLinesMap.get(`${lineType}:${node.code.toLowerCase().trim()}`);
+            if (prevLine) {
+              matchedCount++;
+              prevPlannedSum += Number(prevLine.plannedAmount ?? prevLine.budgetedAmount) || 0;
+              prevActualSum += Number(prevLine.actualAmount) || 0;
+            }
+          }
+        } else if (isBudgetGroup(node)) {
+          collect(node.items);
+        }
+      }
+    };
+
+    collect(items);
+
+    basePlanned = Math.round(basePlanned * 100) / 100;
+    amendmentsDelta = Math.round(amendmentsDelta * 100) / 100;
+    currentPlanned = Math.round(currentPlanned * 100) / 100;
+    actual = Math.round(actual * 100) / 100;
+    const executionPct = currentPlanned !== 0 ? Math.round((actual / currentPlanned) * 10000) / 100 : 0;
+
+    let prevYearComp: {
+      prevYear: number;
+      prevPlanned: number;
+      prevActual: number;
+      diff: number;
+      pct: number | null;
+      diffTone: 'favorable' | 'unfavorable' | 'neutral';
+    } | null = null;
+
+    if (this.showPrevYearComparison && matchedCount > 0) {
+      prevPlannedSum = Math.round(prevPlannedSum * 100) / 100;
+      prevActualSum = Math.round(prevActualSum * 100) / 100;
+      const diff = Math.round((currentPlanned - prevPlannedSum) * 100) / 100;
+
+      let pct: number | null = null;
+      if (prevPlannedSum !== 0) {
+        pct = Math.round((diff / Math.abs(prevPlannedSum)) * 1000) / 10;
+      } else if (Math.abs(diff) < 0.005) {
+        pct = 0;
+      }
+
+      let diffTone: 'favorable' | 'unfavorable' | 'neutral' = 'neutral';
+      if (isBudgetDeltaFavorable(diff, type)) {
+        diffTone = 'favorable';
+      } else if (isBudgetDeltaUnfavorable(diff, type)) {
+        diffTone = 'unfavorable';
+      }
+
+      prevYearComp = {
+        prevYear: this.previousYearNumber,
+        prevPlanned: prevPlannedSum,
+        prevActual: prevActualSum,
+        diff,
+        pct,
+        diffTone
+      };
+    }
+
+    return {
+      basePlanned,
+      amendmentsDelta,
+      currentPlanned,
+      actual,
+      executionPct,
+      prevYearComp
+    };
+  }
+
   // ==========================================
   // BUDGET CHARTS SECTION
   // ==========================================
@@ -791,7 +1055,8 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       const prevYr = this.budget.year - 1;
       if (prevYr >= 2000 && this.fetchedPrevChartsYear !== prevYr) {
         this.fetchedPrevChartsYear = prevYr;
-        this.previousYearBudgetForCharts = await this.financesService.getBudget(prevYr).catch(() => null);
+        const prev = await this.financesService.getBudget(prevYr).catch(() => null);
+        this.setPreviousYearBudget(prev);
       }
     }
   }
@@ -1375,7 +1640,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     const prefix = isGrp ? (targetContainer as DynamicBudgetGroup).code || '' : '';
     const lineType = lineItem.type || 'EXPENSE';
     const orig = this.amendmentOriginalLinesMap.get(`${lineType}:${lineItem.code}`);
-    const currentApproved = orig ? orig.plannedAmount : (lineItem.plannedAmount || 0);
+    const currentApproved = orig ? orig.plannedAmount : (this.isAmending ? 0 : (lineItem.plannedAmount || 0));
     const existingJustification =
       this.amendmentJustifications[`${lineType}:${lineItem.code}`] ||
       this.amendmentJustifications[lineItem.code] ||
@@ -1386,9 +1651,12 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       componentProps: {
         lineItem,
         groupCodePrefix: prefix,
-        existingCodes: this.getAllExistingCodes(lineType).filter((c) => c !== lineItem.code),
+        existingCodes: this.getAllExistingCodes(lineType).filter(
+          (c) => c.toLowerCase().trim() !== (lineItem.code || '').toLowerCase().trim()
+        ),
         lineType,
         isNew: false,
+        allowCodeEdit: this.isFirstDraft,
         isAmending: this.isAmending,
         currentApprovedAmount: currentApproved,
         initialJustification: existingJustification
@@ -1410,6 +1678,16 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
           this.recomputeAmendmentDiff();
           await this.saveDraftAmendment(true);
         } else if (this.budget) {
+          const oldCode = lineItem.code;
+          const newCode = data.line.code;
+          if (oldCode && newCode && oldCode !== newCode) {
+            if (this.budget.diemsBudgetLineCode === oldCode && lineType === 'EXPENSE') {
+              this.budget.diemsBudgetLineCode = newCode;
+            }
+            if (this.budget.depositsInterestBudgetLineCode === oldCode && lineType === 'REVENUE') {
+              this.budget.depositsInterestBudgetLineCode = newCode;
+            }
+          }
           this.budget.recalculateTotals();
           await this.saveBudgetChanges();
         }
@@ -1449,6 +1727,14 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   // ==========================================
   // AMENDMENT LIFECYCLE METHODS
   // ==========================================
+
+  isDeltaFavorable(delta: number | undefined | null, type?: BudgetLineType): boolean {
+    return isBudgetDeltaFavorable(delta, type);
+  }
+
+  isDeltaUnfavorable(delta: number | undefined | null, type?: BudgetLineType): boolean {
+    return isBudgetDeltaUnfavorable(delta, type);
+  }
 
   getLineDiff(code: string, type?: BudgetLineType): BudgetAmendmentItem | undefined {
     if (!this.isAmending) return undefined;

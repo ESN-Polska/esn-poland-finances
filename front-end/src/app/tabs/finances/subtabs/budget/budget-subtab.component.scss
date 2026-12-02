@@ -893,93 +893,8 @@
     border-left: 4px solid #dc2626;
   }
 
-  .sectionHeaderBar {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 8px 14px;
-    flex-wrap: wrap;
-    gap: 8px;
-
-    &.revHeaderBar {
-      background: #f0fdf4;
-      border-bottom: 1px solid #bbf7d0;
-    }
-
-    &.expHeaderBar {
-      background: #fef2f2;
-      border-bottom: 1px solid #fecaca;
-    }
-
-    .secTitleGroup {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-
-      .secBadge {
-        font-size: 0.72rem;
-        font-weight: 800;
-        letter-spacing: 0.5px;
-        padding: 3px 8px;
-        border-radius: 4px;
-        text-transform: uppercase;
-
-        &.revBadge {
-          background: #16a34a;
-          color: #ffffff;
-        }
-
-        &.expBadge {
-          background: #dc2626;
-          color: #ffffff;
-        }
-      }
-
-      .secTotals {
-        font-size: 0.82rem;
-        color: var(--ion-color-step-700, #334155);
-
-        .dividerDot {
-          color: var(--ion-color-step-400, #cbd5e1);
-          margin: 0 4px;
-        }
-
-        .secPct {
-          font-weight: 700;
-          background: rgba(0, 0, 0, 0.05);
-          padding: 1px 6px;
-          border-radius: 4px;
-        }
-      }
-    }
-
-    .secActions {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-
-      .secActionBtn {
-        font-size: 0.78rem;
-        font-weight: 600;
-        height: 28px;
-        margin: 0;
-        --padding-start: 8px;
-        --padding-end: 8px;
-      }
-
-      .secIconBtn {
-        height: 28px;
-        width: 28px;
-        margin: 0;
-        --padding-start: 4px;
-        --padding-end: 4px;
-      }
-    }
-  }
-
-  .sectionDropList {
-    min-height: 48px;
-    padding: 0 0 6px 0;
+  .sectionScrollWrapper {
+    width: 100%;
     overflow-x: auto;
     overflow-y: hidden;
     -webkit-overflow-scrolling: touch;
@@ -1000,17 +915,105 @@
     }
   }
 
+  .sectionHeaderBar {
+    display: flex;
+    align-items: center;
+    padding: 8px 12px;
+    gap: 8px;
+    width: 100%;
+    min-width: 985px;
+    box-sizing: border-box;
+    cursor: pointer;
+    user-select: none;
+    transition: filter 0.15s ease;
+
+    &:hover {
+      filter: brightness(0.98);
+    }
+
+    &.revHeaderBar {
+      background: #f0fdf4;
+      border-bottom: 1px solid #bbf7d0;
+    }
+
+    &.expHeaderBar {
+      background: #fef2f2;
+      border-bottom: 1px solid #fecaca;
+    }
+
+    &.isCollapsed {
+      border-bottom: none;
+    }
+
+    .secTitleGroup {
+      flex: 1 1 0%;
+      min-width: 180px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      overflow: hidden;
+
+      .secBadge {
+        font-size: 0.72rem;
+        font-weight: 800;
+        letter-spacing: 0.5px;
+        padding: 3px 8px;
+        border-radius: 4px;
+        text-transform: uppercase;
+        white-space: nowrap;
+
+        &.revBadge {
+          background: #16a34a;
+          color: #ffffff;
+        }
+
+        &.expBadge {
+          background: #dc2626;
+          color: #ffffff;
+        }
+      }
+    }
+  }
+
+  .sectionDropList {
+    min-height: 48px;
+    padding: 0 0 6px 0;
+  }
+
   .emptySectionMsg {
-    padding: 18px 16px;
+    padding: 14px 16px;
     text-align: center;
     color: var(--ion-color-step-400, #94a3b8);
     font-size: 0.84rem;
     font-style: italic;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
 
     p {
       margin: 0;
     }
+
+    .emptySecBtnRow {
+      display: flex;
+      gap: 6px;
+      font-style: normal;
+
+      ion-button {
+        margin: 0;
+        font-size: 0.76rem;
+        height: 26px;
+      }
+    }
   }
+}
+
+.collapseToggleIcon {
+  font-size: 1rem;
+  color: var(--ion-color-step-500, #64748b);
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
 }
 
 /* Wrappers inside sectionDropList ensuring consistent table width */
@@ -1020,6 +1023,16 @@
   width: 100%;
   min-width: 985px;
   box-sizing: border-box;
+}
+
+.budgetTreeSection.hasPrevYearCol {
+  .sectionHeaderBar,
+  .budgetColumnsHeaderRow,
+  .draggableItemWrapper,
+  .standaloneLineRowWrapper,
+  .groupItemWrapper {
+    min-width: 1125px;
+  }
 }
 
 .draggableChildWrapper,
@@ -1033,32 +1046,45 @@
 .groupBlock {
   background: var(--ion-color-step-50, #f8fafc);
   border: 1px solid var(--ion-color-step-150, #edf2f7);
-  border-radius: 8px;
-  margin: 6px 10px;
+  border-right: 0;
+  border-radius: 8px 0 0 8px;
+  margin: 6px 0 6px 10px;
   box-sizing: border-box;
 
   &.nestedGroupBlock {
-    margin-left: 20px;
+    margin: 6px 0 6px 16px;
     border-left: 3px solid var(--ion-color-step-300, #cbd5e1);
   }
 
   .groupBar {
     display: flex;
-    justify-content: space-between;
     align-items: center;
     padding: 8px 12px;
     background: var(--ion-color-step-100, #f1f5f9);
     border-bottom: 1px solid var(--ion-color-step-200, #e2e8f0);
     border-top-left-radius: 7px;
-    border-top-right-radius: 7px;
-    flex-wrap: wrap;
     gap: 8px;
+    width: 100%;
     box-sizing: border-box;
+    cursor: pointer;
+    user-select: none;
+
+    &.isCollapsed {
+      border-bottom: none;
+      border-bottom-left-radius: 7px;
+    }
+
+    &:hover {
+      background: var(--ion-color-step-150, #e2e8f0);
+    }
 
     .groupInfo {
+      flex: 1 1 0%;
+      min-width: 140px;
       display: flex;
       align-items: center;
       gap: 8px;
+      overflow: hidden;
 
       .itemDragHandle {
         cursor: grab;
@@ -1066,6 +1092,7 @@
         align-items: center;
         color: var(--ion-color-step-400, #94a3b8);
         font-size: 1.15rem;
+        flex-shrink: 0;
 
         &:active {
           cursor: grabbing;
@@ -1077,6 +1104,7 @@
         font-size: 0.85rem;
         color: var(--ion-color-primary, #00aeef);
         font-variant-numeric: tabular-nums;
+        flex-shrink: 0;
       }
 
       .groupCode {
@@ -1086,47 +1114,16 @@
         color: var(--ion-color-step-800, #1e293b);
         padding: 2px 7px;
         border-radius: 5px;
+        flex-shrink: 0;
       }
 
       .groupName {
         font-weight: 700;
         font-size: 0.9rem;
         color: var(--ion-color-step-800, #1e293b);
-      }
-    }
-
-    .groupTotals {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-size: 0.8rem;
-
-      .grpStat {
-        color: var(--ion-color-step-600, #475569);
-      }
-
-      .grpActions {
-        display: flex;
-        align-items: center;
-        gap: 3px;
-
-        .addLineBtn,
-        .addSubgroupBtn {
-          font-weight: 600;
-          font-size: 0.76rem;
-          height: 28px;
-          margin: 0;
-          --padding-start: 6px;
-          --padding-end: 6px;
-        }
-
-        .grpIconBtn {
-          margin: 0;
-          --padding-start: 4px;
-          --padding-end: 4px;
-          height: 28px;
-          width: 28px;
-        }
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
     }
   }
@@ -1219,6 +1216,15 @@
     white-space: nowrap;
   }
 
+  .cellPrevYear {
+    width: 132px;
+    min-width: 132px;
+    max-width: 132px;
+    text-align: right;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
   .cellPct {
     width: 70px;
     min-width: 70px;
@@ -1235,6 +1241,136 @@
     flex-shrink: 0;
     text-align: right;
     white-space: nowrap;
+  }
+}
+
+.sectionHeaderBar,
+.groupBar,
+.budgetLineRow {
+  .cellNum {
+    width: 90px;
+    min-width: 90px;
+    max-width: 90px;
+    text-align: right;
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+    font-size: 0.85rem;
+
+    &.cellCurrentPlan {
+      font-weight: 700;
+      color: var(--ion-color-step-900, #0f172a);
+    }
+
+    &.cellActual {
+      font-weight: 700;
+      color: var(--ion-color-primary, #00aeef);
+    }
+
+    &.positive {
+      color: #16a34a;
+      font-weight: 600;
+    }
+
+    &.negative {
+      color: #dc2626;
+      font-weight: 600;
+    }
+  }
+
+  .cellPrevYear {
+    width: 132px;
+    min-width: 132px;
+    max-width: 132px;
+    text-align: right;
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
+
+    .prevCompContent {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      line-height: 1.25;
+      cursor: help;
+    }
+
+    .prevCompDelta {
+      font-size: 0.8rem;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: baseline;
+      gap: 3px;
+      white-space: nowrap;
+
+      &.favorable {
+        color: #16a34a;
+      }
+
+      &.unfavorable {
+        color: #dc2626;
+      }
+
+      &.neutral {
+        color: var(--ion-color-step-500, #64748b);
+      }
+
+      .prevCompPct {
+        font-size: 0.7rem;
+        font-weight: 600;
+        opacity: 0.9;
+      }
+    }
+
+    .prevCompBase {
+      font-size: 0.7rem;
+      color: var(--ion-color-step-500, #64748b);
+      white-space: nowrap;
+    }
+
+    .prevCompEmpty {
+      font-size: 0.82rem;
+      color: var(--ion-color-step-400, #94a3b8);
+      cursor: help;
+    }
+  }
+
+  .cellPct {
+    width: 70px;
+    min-width: 70px;
+    max-width: 70px;
+    flex-shrink: 0;
+    display: flex;
+    justify-content: center;
+  }
+
+  .cellActions {
+    width: 124px;
+    min-width: 124px;
+    max-width: 124px;
+    flex-shrink: 0;
+    display: flex;
+    justify-content: flex-end;
+
+    .actionButtonsRow {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+
+      ion-button {
+        height: 28px;
+        width: 28px;
+        min-width: 28px;
+        max-width: 28px;
+        --padding-start: 4px;
+        --padding-end: 4px;
+        margin: 0;
+        flex-shrink: 0;
+      }
+    }
   }
 }
 
@@ -1360,70 +1496,6 @@
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-    }
-  }
-
-  .cellNum {
-    width: 90px;
-    min-width: 90px;
-    max-width: 90px;
-    text-align: right;
-    flex-shrink: 0;
-    font-variant-numeric: tabular-nums;
-    font-size: 0.85rem;
-
-    &.cellCurrentPlan {
-      font-weight: 700;
-      color: var(--ion-color-step-900, #0f172a);
-    }
-
-    &.cellActual {
-      font-weight: 700;
-      color: var(--ion-color-primary, #00aeef);
-    }
-
-    &.positive {
-      color: #27ae60;
-    }
-
-    &.negative {
-      color: #c0392b;
-    }
-  }
-
-  .cellPct {
-    width: 70px;
-    min-width: 70px;
-    max-width: 70px;
-    flex-shrink: 0;
-    display: flex;
-    justify-content: center;
-  }
-
-  .cellActions {
-    width: 124px;
-    min-width: 124px;
-    max-width: 124px;
-    flex-shrink: 0;
-    display: flex;
-    justify-content: flex-end;
-
-    .actionButtonsRow {
-      display: flex;
-      align-items: center;
-      gap: 2px;
-      flex-shrink: 0;
-
-      ion-button {
-        height: 28px;
-        width: 28px;
-        min-width: 28px;
-        max-width: 28px;
-        --padding-start: 4px;
-        --padding-end: 4px;
-        margin: 0;
-        flex-shrink: 0;
-      }
     }
   }
 
@@ -1813,20 +1885,9 @@ body.dark {
         background: rgba(239, 68, 68, 0.1) !important;
         border-bottom-color: rgba(239, 68, 68, 0.2) !important;
       }
-
-      .secTotals {
-        color: #cbd5e1;
-        .dividerDot {
-          color: #64748b;
-        }
-        .secPct {
-          background: rgba(255, 255, 255, 0.1);
-          color: var(--ion-text-color, #f8fafc);
-        }
-      }
     }
 
-    .sectionDropList {
+    .sectionScrollWrapper {
       &::-webkit-scrollbar-track {
         background: #1c1c1c;
       }
@@ -1837,6 +1898,10 @@ body.dark {
         background: #64748b;
       }
     }
+  }
+
+  .collapseToggleIcon {
+    color: #94a3b8;
   }
 
   .groupBlock {
@@ -1850,6 +1915,10 @@ body.dark {
     .groupBar {
       background: #262626;
       border-bottom-color: rgba(255, 255, 255, 0.08);
+
+      &:hover {
+        background: #2e2e2e;
+      }
 
       .groupInfo {
         .itemDragHandle {
@@ -1865,10 +1934,6 @@ body.dark {
         .groupName {
           color: var(--ion-text-color, #f8fafc);
         }
-      }
-
-      .groupTotals .grpStat {
-        color: #94a3b8;
       }
     }
 
@@ -1886,6 +1951,56 @@ body.dark {
     background: #181818;
     border-bottom-color: rgba(255, 255, 255, 0.08);
     color: #94a3b8;
+  }
+
+  .sectionHeaderBar,
+  .groupBar,
+  .budgetLineRow {
+    .cellNum {
+      &.cellCurrentPlan {
+        color: var(--ion-text-color, #f8fafc);
+      }
+      &.cellActual {
+        color: #38bdf8;
+      }
+      &.positive {
+        color: #4ade80;
+      }
+      &.negative {
+        color: #f87171;
+      }
+    }
+
+    .cellPrevYear {
+      .prevCompDelta {
+        &.favorable {
+          color: #4ade80;
+        }
+        &.unfavorable {
+          color: #f87171;
+        }
+        &.neutral {
+          color: #94a3b8;
+        }
+      }
+
+      .prevCompBase {
+        color: #94a3b8;
+      }
+
+      .prevCompEmpty {
+        color: #64748b;
+      }
+    }
+
+    .pctMeter {
+      .pctText {
+        color: #cbd5e1;
+      }
+      .microBar {
+        background: rgba(255, 255, 255, 0.12);
+      }
+    }
   }
 
   .budgetLineRow {
@@ -1922,24 +2037,6 @@ body.dark {
       }
       .lineDesc {
         color: #94a3b8;
-      }
-    }
-
-    .cellNum {
-      &.cellCurrentPlan {
-        color: var(--ion-text-color, #f8fafc);
-      }
-      &.cellActual {
-        color: #38bdf8;
-      }
-    }
-
-    .pctMeter {
-      .pctText {
-        color: #cbd5e1;
-      }
-      .microBar {
-        background: rgba(255, 255, 255, 0.12);
       }
     }
   }

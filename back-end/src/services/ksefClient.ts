@@ -1,3 +1,4 @@
+import * as crypto from 'crypto';
 import axios, { AxiosInstance } from 'axios';
 import { KsefEnvironment } from '../models/configurations.model';
 import {
@@ -41,6 +42,23 @@ const KSEF_BASE_URLS: Record<KsefEnvironment, string> = {
   DEMO: 'https://api-demo.ksef.mf.gov.pl/v2',
   TEST: 'https://api-test.ksef.mf.gov.pl/v2'
 };
+
+interface CachedAccessToken {
+  tokens: KsefAuthTokens;
+  expiresAtMs: number;
+}
+
+// Ephemeral in-memory token cache per warm Lambda execution environment (never persisted to disk/DB).
+const warmTokenCache = new Map<string, CachedAccessToken>();
+
+export function clearWarmKsefTokenCache(): void {
+  warmTokenCache.clear();
+}
+
+function buildTokenCacheKey(env: KsefEnvironment, nip: string, certPem: string, subjectType?: string): string {
+  const certHash = crypto.createHash('sha256').update(String(certPem || '')).digest('hex').slice(0, 16);
+  return `${env}:${nip}:${subjectType || 'certificateSubject'}:${certHash}`;
+}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -120,6 +138,9 @@ export class KsefApiClient {
 
           throw new KsefRateLimitError(retryAfterSeconds, formatKsefAxiosError(err));
         }
+        if (err?.response?.status === 401) {
+          warmTokenCache.clear();
+        }
         throw err;
       }
     }
@@ -128,6 +149,7 @@ export class KsefApiClient {
 
   /**
    * Authenticates with KSeF 2.0 using an X.509 certificate + private key via XAdES-BES signature.
+   * Reuses warm in-memory bearer tokens while at least 2 minutes of validity remain unless forceRefresh is set.
    */
   async authenticateWithCertificate(params: {
     nip: string;
@@ -135,7 +157,22 @@ export class KsefApiClient {
     privateKeyPem: string;
     passphrase?: string;
     subjectIdentifierType?: KsefSubjectIdentifierType;
+    forceRefresh?: boolean;
   }): Promise<KsefAuthTokens> {
+    const cacheKey = buildTokenCacheKey(
+      this.environment,
+      params.nip,
+      params.certificatePem,
+      params.subjectIdentifierType
+    );
+
+    if (!params.forceRefresh) {
+      const cached = warmTokenCache.get(cacheKey);
+      if (cached && cached.expiresAtMs - Date.now() > 120_000) {
+        return cached.tokens;
+      }
+    }
+
     // 1. Challenge
     const challengeRes = await this.withRateLimitRetry(() => this.http.post('/auth/challenge', {}));
     const challenge: string = challengeRes.data?.challenge;
@@ -219,7 +256,12 @@ export class KsefApiClient {
       throw new Error('KSeF /auth/token/redeem returned empty accessToken');
     }
 
-    return { accessToken, accessTokenValidUntil, refreshToken };
+    const tokens: KsefAuthTokens = { accessToken, accessTokenValidUntil, refreshToken };
+    const parsedExpiryMs = accessTokenValidUntil ? new Date(accessTokenValidUntil).getTime() : NaN;
+    const expiresAtMs = !isNaN(parsedExpiryMs) ? parsedExpiryMs : Date.now() + 10 * 60 * 1000;
+    warmTokenCache.set(cacheKey, { tokens, expiresAtMs });
+
+    return tokens;
   }
 
   /**
@@ -234,7 +276,7 @@ export class KsefApiClient {
     pageSize?: number;
   }): Promise<KsefInvoiceMetadataItem[]> {
     const dateType = params.dateType || 'PermanentStorage';
-    const pageSize = Math.min(Math.max(params.pageSize || 100, 10), 250);
+    const pageSize = Math.min(Math.max(params.pageSize || 250, 10), 250);
 
     const startMs = new Date(params.fromIso).getTime();
     const endMs = new Date(params.toIso).getTime();
