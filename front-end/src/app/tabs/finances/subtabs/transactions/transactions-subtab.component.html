@@ -2,18 +2,32 @@
   <div class="txContent">
     <!-- Filters & Search Toolbar -->
     <div class="toolbarCard">
-      <div class="searchWrapper">
-        <ion-icon name="search-outline" class="searchIcon"></ion-icon>
-        <input
-          type="text"
-          class="searchInput"
-          [ngModel]="searchQuery"
-          (ngModelChange)="onSearchChange($event)"
-          [placeholder]="'FINANCES.TRANSACTIONS.SEARCH_PLACEHOLDER' | translate"
-        />
-        <button *ngIf="searchQuery" class="clearBtn" (click)="clearSearch()">
-          <ion-icon name="close-circle"></ion-icon>
-        </button>
+      <div class="toolbarTopRow">
+        <div class="searchWrapper">
+          <ion-icon name="search-outline" class="searchIcon"></ion-icon>
+          <input
+            type="text"
+            class="searchInput"
+            [ngModel]="searchQuery"
+            (ngModelChange)="onSearchChange($event)"
+            [placeholder]="'FINANCES.TRANSACTIONS.SEARCH_PLACEHOLDER' | translate"
+          />
+          <button *ngIf="searchQuery" class="clearBtn" (click)="clearSearch()">
+            <ion-icon name="close-circle"></ion-icon>
+          </button>
+        </div>
+
+        <div class="toolbarActions" *ngIf="canEdit && !isArchived">
+          <ion-button
+            fill="solid"
+            color="primary"
+            class="importBtn"
+            (click)="openImportModal()"
+          >
+            <ion-icon slot="start" name="cloud-upload-outline"></ion-icon>
+            {{ 'FINANCES.TRANSACTIONS.IMPORT_CSV_BTN' | translate }}
+          </ion-button>
+        </div>
       </div>
 
       <div class="filterDropdowns">
@@ -73,18 +87,6 @@
             <ion-icon name="close-circle"></ion-icon>
           </button>
         </div>
-
-        <!-- Import Button -->
-        <ion-button
-          fill="solid"
-          color="primary"
-          class="importBtn"
-          *ngIf="canEdit && !isArchived"
-          (click)="openImportModal()"
-        >
-          <ion-icon slot="start" name="cloud-upload-outline"></ion-icon>
-          {{ 'FINANCES.TRANSACTIONS.IMPORT_CSV_BTN' | translate }}
-        </ion-button>
       </div>
     </div>
 

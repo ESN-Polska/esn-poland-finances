@@ -28,12 +28,24 @@
   border-radius: 12px;
   padding: 16px;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 16px;
-  margin-bottom: 14px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02);
+
+  .toolbarTopRow {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .toolbarActions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
 
   .searchWrapper {
     position: relative;
@@ -89,13 +101,17 @@
   .filterDropdowns {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 12px 16px;
     flex-wrap: wrap;
 
     .dropdownGroup {
       display: flex;
       align-items: center;
       gap: 8px;
+
+      &.dateRangeGroup {
+        flex-wrap: wrap;
+      }
 
       .dropdownLabel {
         font-size: 0.85rem;
@@ -169,19 +185,19 @@
         }
 
         &.typeSelect {
-          min-width: 120px;
-        }
-
-        &.statusSelect {
-          min-width: 155px;
-        }
-
-        &.currencySelect {
           min-width: 110px;
         }
 
-        &.extraSelect {
+        &.statusSelect {
           min-width: 145px;
+        }
+
+        &.currencySelect {
+          min-width: 100px;
+        }
+
+        &.extraSelect {
+          min-width: 140px;
         }
       }
 
@@ -217,31 +233,45 @@
         }
       }
     }
+  }
 
-    .addDocBtn {
-      --border-radius: 8px;
-      font-weight: 600;
-      text-transform: none;
-      height: 42px;
-      margin: 0;
-      font-size: 0.88rem;
-      flex-shrink: 0;
-    }
+  .addDocBtn {
+    --border-radius: 8px;
+    font-weight: 600;
+    text-transform: none;
+    height: 42px;
+    margin: 0;
+    font-size: 0.88rem;
+    flex-shrink: 0;
   }
 
   @media (max-width: 768px) {
-    flex-direction: column;
-    align-items: stretch;
     gap: 12px;
+
+    .toolbarTopRow {
+      flex-direction: column;
+      align-items: stretch;
+    }
 
     .searchWrapper {
       min-width: 0;
       width: 100%;
     }
 
+    .toolbarActions {
+      width: 100%;
+      flex-wrap: wrap;
+
+      .addDocBtn {
+        flex: 1;
+        min-width: 140px;
+      }
+    }
+
     .filterDropdowns {
       width: 100%;
       flex-direction: column;
+      align-items: stretch;
       gap: 10px;
 
       .dropdownGroup {
@@ -253,10 +283,15 @@
           min-width: 0;
           max-width: 65%;
         }
-      }
 
-      .addDocBtn {
-        width: 100%;
+        &.dateRangeGroup {
+          justify-content: flex-start;
+
+          .dateFilterInput {
+            flex: 1;
+            min-width: 125px;
+          }
+        }
       }
     }
   }

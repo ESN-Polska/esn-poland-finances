@@ -2,18 +2,44 @@
   <div class="docsContent">
     <!-- Filters & Search Toolbar -->
     <div class="toolbarCard">
-      <div class="searchWrapper">
-        <ion-icon name="search-outline" class="searchIcon"></ion-icon>
-        <input
-          type="text"
-          class="searchInput"
-          [ngModel]="searchQuery"
-          (ngModelChange)="onSearchChange($event)"
-          [placeholder]="'FINANCES.DOCUMENTS.SEARCH_PLACEHOLDER' | translate"
-        />
-        <button *ngIf="searchQuery" class="clearBtn" (click)="clearSearch()">
-          <ion-icon name="close-circle"></ion-icon>
-        </button>
+      <div class="toolbarTopRow">
+        <div class="searchWrapper">
+          <ion-icon name="search-outline" class="searchIcon"></ion-icon>
+          <input
+            type="text"
+            class="searchInput"
+            [ngModel]="searchQuery"
+            (ngModelChange)="onSearchChange($event)"
+            [placeholder]="'FINANCES.DOCUMENTS.SEARCH_PLACEHOLDER' | translate"
+          />
+          <button *ngIf="searchQuery" class="clearBtn" (click)="clearSearch()">
+            <ion-icon name="close-circle"></ion-icon>
+          </button>
+        </div>
+
+        <div class="toolbarActions" *ngIf="canEdit && !isArchived">
+          <ion-button
+            *ngIf="isKsefEnabled"
+            fill="outline"
+            color="secondary"
+            class="addDocBtn"
+            [disabled]="syncingKsef"
+            (click)="syncKsefNow()"
+          >
+            <ion-icon slot="start" name="sync-outline"></ion-icon>
+            {{ (syncingKsef ? 'FINANCES.DOCUMENTS.KSEF_SYNCING' : 'FINANCES.DOCUMENTS.SYNC_KSEF_BTN') | translate }}
+          </ion-button>
+
+          <ion-button
+            fill="solid"
+            color="primary"
+            class="addDocBtn"
+            (click)="openAddDocumentModal()"
+          >
+            <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+            {{ 'FINANCES.DOCUMENTS.ADD_DOC' | translate }}
+          </ion-button>
+        </div>
       </div>
 
       <div class="filterDropdowns">
@@ -104,29 +130,6 @@
             <ion-icon name="close-circle"></ion-icon>
           </button>
         </div>
-
-        <ion-button
-          *ngIf="canEdit && !isArchived && isKsefEnabled"
-          fill="outline"
-          color="secondary"
-          class="addDocBtn"
-          [disabled]="syncingKsef"
-          (click)="syncKsefNow()"
-        >
-          <ion-icon slot="start" name="sync-outline"></ion-icon>
-          {{ (syncingKsef ? 'FINANCES.DOCUMENTS.KSEF_SYNCING' : 'FINANCES.DOCUMENTS.SYNC_KSEF_BTN') | translate }}
-        </ion-button>
-
-        <ion-button
-          *ngIf="canEdit && !isArchived"
-          fill="solid"
-          color="primary"
-          class="addDocBtn"
-          (click)="openAddDocumentModal()"
-        >
-          <ion-icon slot="start" name="add-circle-outline"></ion-icon>
-          {{ 'FINANCES.DOCUMENTS.ADD_DOC' | translate }}
-        </ion-button>
       </div>
     </div>
 
