@@ -22,9 +22,15 @@
             type="text"
             class="stdInput"
             [(ngModel)]="sectionCode"
-            [disabled]="!canEdit || !isNew"
+            [disabled]="!canEdit"
             [placeholder]="'FINANCES.SECTIONS.FIELD_CODE_PH' | translate"
           />
+          <p
+            class="fieldHint"
+            *ngIf="!isNew && sectionCode.trim() && section?.sectionCode && sectionCode.trim() !== section?.sectionCode"
+          >
+            {{ 'FINANCES.SECTIONS.CODE_RENAME_HINT' | translate }}
+          </p>
         </div>
 
         <div class="inputField">

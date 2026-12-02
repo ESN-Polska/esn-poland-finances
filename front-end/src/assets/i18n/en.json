@@ -1688,6 +1688,7 @@
       "FIELD_NAME_PH": "e.g. ESN PW",
       "FIELD_CODE": "Section code (e.g. sPW)",
       "FIELD_CODE_PH": "e.g. sPW",
+      "CODE_RENAME_HINT": "Changing the section code will automatically update all linked transactions, documents, delegations, and transfers.",
       "FIELD_OPENING_BALANCE": "Opening balance (PLN)",
       "FIELD_SECTION_NIPS": "Section NIP",
       "FIELD_UNIVERSITY_NAME": "University name",

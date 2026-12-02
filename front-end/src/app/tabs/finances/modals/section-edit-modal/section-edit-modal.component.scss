@@ -51,6 +51,13 @@
   color: var(--text-medium, #475569);
 }
 
+.fieldHint {
+  margin: 2px 0 0;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--ion-color-primary, #00aeef);
+}
+
 .stdInput,
 .stdTextarea {
   width: 100%;

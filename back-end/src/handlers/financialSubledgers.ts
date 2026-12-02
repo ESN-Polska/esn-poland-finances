@@ -216,6 +216,174 @@ class FinancialSubledgersRC extends ResourceController {
     };
   }
 
+  private async runInBatches<T>(items: T[], batchSize: number, fn: (item: T) => Promise<unknown>): Promise<void> {
+    for (let i = 0; i < items.length; i += batchSize) {
+      await Promise.all(items.slice(i, i + batchSize).map(fn));
+    }
+  }
+
+  private replaceMatchingCodes(obj: Record<string, any>, fields: string[], oldLower: string, newCode: string): boolean {
+    let changed = false;
+    for (const field of fields) {
+      const val = obj[field];
+      if (typeof val === 'string' && val.trim().toLowerCase() === oldLower && val !== newCode) {
+        obj[field] = newCode;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  /**
+   * Propagates a section code rename across section profiles, other years' section records,
+   * internal transfers, delegations, advances, meetings, accounting documents, and bank transactions.
+   */
+  private async cascadeSectionCodeRename(
+    oldCode: string,
+    newCode: string,
+    savedSection: SectionSubAccount,
+    validatedNips: { sectionNips: string[]; universityNips: string[] }
+  ): Promise<void> {
+    const oldLower = oldCode.trim().toLowerCase();
+    const newLower = newCode.trim().toLowerCase();
+    const now = new Date().toISOString();
+    const safeOldCode = oldLower.replace(/[^a-z0-9_-]/g, '_');
+    const safeNewCode = newLower.replace(/[^a-z0-9_-]/g, '_');
+    const oldProfileId = safeOldCode ? `profile_${safeOldCode}` : '';
+    const newProfileId = safeNewCode ? `profile_${safeNewCode}` : '';
+
+    const [allSubledgers, allDocs, allTxs] = await Promise.all([
+      ddb.scan({ TableName: DDB_TABLES.subledgers }).catch(() => []),
+      ddb.scan({ TableName: DDB_TABLES.documents }).catch(() => []),
+      ddb.scan({ TableName: DDB_TABLES.transactions }).catch(() => [])
+    ]);
+
+    const yearsWithTargetCode = new Set<number>();
+    if (oldLower !== newLower) {
+      for (const item of allSubledgers || []) {
+        if (
+          item?.subledgerType === 'sections' &&
+          item.id !== savedSection.id &&
+          String(item.sectionCode || item.code || '').trim().toLowerCase() === newLower
+        ) {
+          yearsWithTargetCode.add(Number(item.year));
+        }
+      }
+    }
+
+    const profileDeletes: string[] = [];
+    const subledgerPuts: any[] = [];
+    for (const item of allSubledgers || []) {
+      if (!item?.id) continue;
+      if (item.subledgerType === 'section_profile') {
+        const matchesProfile =
+          item.id === oldProfileId ||
+          String(item.sectionCode || '').trim().toLowerCase() === oldLower;
+        if (item.id !== newProfileId && matchesProfile) {
+          profileDeletes.push(item.id);
+        }
+      } else if (item.subledgerType === 'sections') {
+        if (
+          item.id !== savedSection.id &&
+          !yearsWithTargetCode.has(Number(item.year)) &&
+          this.replaceMatchingCodes(item, ['sectionCode', 'code'], oldLower, newCode)
+        ) {
+          item.sectionNips = validatedNips.sectionNips;
+          item.universityName = savedSection.universityName || '';
+          item.universityNips = validatedNips.universityNips;
+          item.updatedAt = now;
+          subledgerPuts.push(item);
+        }
+      } else if (item.subledgerType === 'transfers') {
+        if (this.replaceMatchingCodes(item, ['fromBudgetCode', 'fromCode', 'toBudgetCode', 'toCode'], oldLower, newCode)) {
+          item.updatedAt = now;
+          subledgerPuts.push(item);
+        }
+      } else if (item.subledgerType === 'delegations') {
+        if (
+          this.replaceMatchingCodes(
+            item,
+            ['expensesBudgetCode', 'travelBudgetCode', 'budgetCode', 'diemsBudgetCode', 'diemBudgetCode'],
+            oldLower,
+            newCode
+          )
+        ) {
+          item.updatedAt = now;
+          subledgerPuts.push(item);
+        }
+      } else if (item.subledgerType === 'advances') {
+        if (this.replaceMatchingCodes(item, ['budgetCode'], oldLower, newCode)) {
+          item.updatedAt = now;
+          subledgerPuts.push(item);
+        }
+      } else if (item.subledgerType === 'meetings') {
+        if (this.replaceMatchingCodes(item, ['budgetCode', 'linkedBudgetLineCode'], oldLower, newCode)) {
+          item.updatedAt = now;
+          subledgerPuts.push(item);
+        }
+      }
+    }
+
+    const docPuts: any[] = [];
+    for (const doc of allDocs || []) {
+      if (!doc?.id || !Array.isArray(doc.codeAllocations)) continue;
+      let docChanged = false;
+      for (const alloc of doc.codeAllocations) {
+        if (!alloc || (alloc.linkedCodeType && alloc.linkedCodeType !== 'SECTION_CODE')) continue;
+        if (this.replaceMatchingCodes(alloc, ['linkedCode', 'code'], oldLower, newCode)) {
+          docChanged = true;
+        }
+      }
+      if (docChanged) {
+        doc.updatedAt = now;
+        docPuts.push(doc);
+      }
+    }
+
+    const txPuts: any[] = [];
+    for (const tx of allTxs || []) {
+      if (!tx?.id) continue;
+      let txChanged = this.replaceMatchingCodes(tx, ['directBudgetCode', 'directBudgetLineCode'], oldLower, newCode);
+      if (Array.isArray(tx.directCodeSplits)) {
+        for (const sp of tx.directCodeSplits) {
+          if (!sp || (sp.codeType && sp.codeType !== 'SECTION_CODE')) continue;
+          if (this.replaceMatchingCodes(sp, ['code'], oldLower, newCode)) {
+            txChanged = true;
+          }
+        }
+      }
+      if (Array.isArray(tx.settlements)) {
+        for (const st of tx.settlements) {
+          if (
+            st?.targetType === 'DIRECT_BUDGET_LINE' &&
+            this.replaceMatchingCodes(st, ['targetId', 'targetLabel'], oldLower, newCode)
+          ) {
+            txChanged = true;
+          }
+        }
+      }
+      if (txChanged) {
+        tx.updatedAt = now;
+        txPuts.push(tx);
+      }
+    }
+
+    await Promise.all([
+      this.runInBatches(profileDeletes, 15, (id) =>
+        ddb.delete({ TableName: DDB_TABLES.subledgers, Key: { id } })
+      ),
+      this.runInBatches(subledgerPuts, 15, (item) =>
+        ddb.put({ TableName: DDB_TABLES.subledgers, Item: item })
+      ),
+      this.runInBatches(docPuts, 15, (doc) =>
+        ddb.put({ TableName: DDB_TABLES.documents, Item: doc })
+      ),
+      this.runInBatches(txPuts, 15, (tx) =>
+        ddb.put({ TableName: DDB_TABLES.transactions, Item: tx })
+      )
+    ]);
+  }
+
   protected async putResource(): Promise<any> {
     const record = this.body;
     if (record.subledgerType === 'reconciliation' && record.year) {
@@ -235,6 +403,10 @@ class FinancialSubledgersRC extends ResourceController {
       record.id = `sub_${Date.now()}`;
     }
 
+    const existing = record.id
+      ? await ddb.get({ TableName: DDB_TABLES.subledgers, Key: { id: record.id } }).catch(() => null)
+      : null;
+
     if (record.subledgerType === 'sections') {
       const validated = this.validateSectionNipInputs(record.sectionNips, record.universityNips);
       record.sectionNips = validated.sectionNips;
@@ -242,25 +414,62 @@ class FinancialSubledgersRC extends ResourceController {
       record.universityName = typeof record.universityName === 'string' ? record.universityName.trim() : '';
 
       const secObj = new SectionSubAccount(record);
-      if (secObj.sectionCode) {
-        const profile = new SectionProfileRecord({
-          sectionCode: secObj.sectionCode,
-          sectionName: secObj.sectionName,
-          sectionNips: validated.sectionNips,
-          universityName: record.universityName,
-          universityNips: validated.universityNips,
-          updatedAt: new Date().toISOString()
-        });
-        await ddb.put({
-          TableName: DDB_TABLES.subledgers,
-          Item: JSON.parse(JSON.stringify(profile))
-        });
+      if (!secObj.sectionCode) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Section code is required');
       }
-    }
 
-    const existing = record.id
-      ? await ddb.get({ TableName: DDB_TABLES.subledgers, Key: { id: record.id } }).catch(() => null)
-      : null;
+      const yearSections: any[] = await ddb
+        .query({
+          TableName: DDB_TABLES.subledgers,
+          IndexName: 'byYearType',
+          KeyConditionExpression: '#yr = :year AND #tp = :type',
+          ExpressionAttributeNames: { '#yr': 'year', '#tp': 'subledgerType' },
+          ExpressionAttributeValues: { ':year': Number(secObj.year), ':type': 'sections' }
+        })
+        .catch(() => []);
+      const newLower = secObj.sectionCode.toLowerCase();
+      const duplicate = (yearSections || []).find(
+        (s) => s.id !== record.id && String(s.sectionCode || s.code || '').trim().toLowerCase() === newLower
+      );
+      if (duplicate) {
+        this.returnStatusCode = 400;
+        throw new HandledError(`Section code "${secObj.sectionCode}" already exists for year ${secObj.year}`);
+      }
+
+      record.sectionCode = secObj.sectionCode;
+      if ('code' in record) {
+        record.code = secObj.sectionCode;
+      }
+
+      const profile = new SectionProfileRecord({
+        sectionCode: secObj.sectionCode,
+        sectionName: secObj.sectionName,
+        sectionNips: validated.sectionNips,
+        universityName: record.universityName,
+        universityNips: validated.universityNips,
+        updatedAt: new Date().toISOString()
+      });
+      await ddb.put({
+        TableName: DDB_TABLES.subledgers,
+        Item: JSON.parse(JSON.stringify(profile))
+      });
+
+      record.updatedAt = new Date().toISOString();
+      await ddb.put({
+        TableName: DDB_TABLES.subledgers,
+        Item: record
+      });
+
+      const oldCode = existing && existing.subledgerType === 'sections'
+        ? String(existing.sectionCode || existing.code || '').trim()
+        : '';
+      if (oldCode && oldCode !== secObj.sectionCode) {
+        await this.cascadeSectionCodeRename(oldCode, secObj.sectionCode, secObj, validated);
+      }
+
+      return record;
+    }
 
     if (record.subledgerType === 'delegations') {
       const del = new DelegationRecord(record);
