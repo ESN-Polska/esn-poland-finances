@@ -52,7 +52,7 @@
     transition: background 0.15s ease;
 
     &:hover {
-      background: var(--ion-color-step-50, #f8fafc);
+      background: var(--table-row-hover-bg, #f1f5f9);
     }
 
     &.highlightedRow {

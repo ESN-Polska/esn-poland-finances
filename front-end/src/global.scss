@@ -648,4 +648,13 @@ body.dark {
   }
 }
 
+/* Global baseline hover highlight for all data tables */
+table tbody tr:not(.skeletonRow):not(.skeletonTableRow):not(.drilldownRow) {
+  transition: background-color 0.15s ease;
+
+  &:hover {
+    background-color: var(--table-row-hover-bg, #f1f5f9);
+  }
+}
+
 

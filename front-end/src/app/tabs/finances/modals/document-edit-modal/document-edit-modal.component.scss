@@ -326,23 +326,6 @@
       }
     }
   }
-
-  .unpaidNotice {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 10px 14px;
-    border-radius: 8px;
-    background: rgba(239, 68, 68, 0.08);
-    border: 1px solid rgba(239, 68, 68, 0.2);
-    color: #dc2626;
-    font-size: 0.82rem;
-
-    ion-icon {
-      font-size: 1.15rem;
-      flex-shrink: 0;
-    }
-  }
 }
 
 .deltaBadge {

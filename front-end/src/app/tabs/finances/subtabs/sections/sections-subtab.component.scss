@@ -166,7 +166,7 @@
     transition: background 0.15s ease;
 
     &:hover {
-      background: var(--ion-color-step-50, #f8fafc);
+      background: var(--table-row-hover-bg, #f1f5f9);
     }
 
     &.inactiveRow {
@@ -698,7 +698,7 @@ body.dark {
     tbody tr.secRow {
       border-bottom-color: rgba(255, 255, 255, 0.08);
 
-      &:hover { background: #252525; }
+      &:hover { background: var(--table-row-hover-bg, #282828); }
       &.inactiveRow { background: #181818; }
       &.expandedRow { background: rgba(0, 174, 239, 0.08); }
 

@@ -141,6 +141,14 @@
         color: var(--ion-color-step-600, #475569);
       }
 
+      tbody tr {
+        transition: background 0.15s ease;
+
+        &:hover {
+          background: var(--table-row-hover-bg, #f1f5f9);
+        }
+      }
+
       td {
         padding: 6px 8px;
         border-bottom: 1px solid var(--ion-color-step-150, #edf2f7);

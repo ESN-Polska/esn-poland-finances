@@ -303,8 +303,8 @@
     border-bottom: 1px solid var(--ion-color-step-150, #edf2f7);
     transition: background 0.15s ease;
 
-    &:hover {
-      background: var(--ion-color-step-50, #f8fafc);
+    &:not(.skeletonRow):hover {
+      background: var(--table-row-hover-bg, #f1f5f9);
     }
 
     &.highlightedRow {
@@ -405,7 +405,7 @@
   transition: background 0.15s ease;
 
   &:hover {
-    background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.05);
+    background: var(--table-row-hover-bg, #f1f5f9);
   }
 }
 

@@ -150,6 +150,7 @@ $text-white: #ffffff;
   --bg-body: #{$bg-body};
   --bg-card: #{$bg-card};
   --bg-toolbar: #{$bg-toolbar};
+  --table-row-hover-bg: #f1f5f9;
 
   --border-color: #{$border-color};
   --border-light: #{$border-light};
@@ -275,6 +276,7 @@ body.dark {
   --bg-body: #121212;
   --bg-card: #1e1e1e;
   --bg-toolbar: #121212;
+  --table-row-hover-bg: #282828;
 
   --ion-color-ideaToolbar: #121212;
   --ion-color-ideaToolbar-rgb: 18, 18, 18;
