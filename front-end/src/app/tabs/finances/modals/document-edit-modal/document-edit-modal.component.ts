@@ -7,6 +7,7 @@ import { AdvanceRecord } from '@models/subledgers.model';
 import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import { MediaService } from '../../../../common/media.service';
+import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
 
 @Component({
   selector: 'app-document-edit-modal',
@@ -61,7 +62,7 @@ export class DocumentEditModalComponent implements OnInit {
   // Available data for linking
   public availableAdvances: AdvanceRecord[] = [];
   public availableTransactions: BankTransactionRecord[] = [];
-  public selectedTxIdToAdd: string = '';
+  private prerequisitesPromise?: Promise<void>;
 
   ngOnInit(): void {
     if (this.document) {
@@ -82,9 +83,15 @@ export class DocumentEditModalComponent implements OnInit {
       this.netAmount = this.document.netAmount || 0;
       this.vatAmount = this.document.vatAmount || 0;
 
-      this.paymentOrigin = this.document.paymentOrigin || 'TRANSACTIONS';
-      this.linkedAdvanceId = this.document.linkedAdvanceId || this.document.advanceId;
-      this.linkedAdvanceAmount = this.document.linkedAdvanceAmount;
+      if (this.docType === 'REVENUE') {
+        this.paymentOrigin = 'TRANSACTIONS';
+        this.linkedAdvanceId = undefined;
+        this.linkedAdvanceAmount = undefined;
+      } else {
+        this.paymentOrigin = this.document.paymentOrigin || 'TRANSACTIONS';
+        this.linkedAdvanceId = this.document.linkedAdvanceId || this.document.advanceId;
+        this.linkedAdvanceAmount = this.document.linkedAdvanceAmount;
+      }
 
       this.linkedTransactions = (this.document.linkedTransactions || []).map((t) => ({ ...t }));
       const rawAllocs = this.document.codeAllocations || [];
@@ -116,7 +123,15 @@ export class DocumentEditModalComponent implements OnInit {
       ];
     }
 
-    this.loadPrerequisites();
+    this.prerequisitesPromise = this.loadPrerequisites();
+  }
+
+  public onDocTypeChange(newType: AccountingDocumentType): void {
+    if (newType === 'REVENUE') {
+      this.paymentOrigin = 'TRANSACTIONS';
+      this.linkedAdvanceId = undefined;
+      this.linkedAdvanceAmount = undefined;
+    }
   }
 
   private async loadPrerequisites(): Promise<void> {
@@ -205,14 +220,42 @@ export class DocumentEditModalComponent implements OnInit {
   }
 
   // Linked transactions helpers
-  public addLinkedTransaction(): void {
-    if (!this.selectedTxIdToAdd) return;
-    const tx = this.availableTransactions.find((t) => t.id === this.selectedTxIdToAdd);
-    if (!tx) return;
+  public async openTransactionPickerModal(): Promise<void> {
+    if (!this.canEdit) return;
+    if (this.prerequisitesPromise) {
+      await this.prerequisitesPromise;
+    }
 
-    if (this.linkedTransactions.some((lt) => lt.txId === tx.id)) return;
+    const remainingToPay = Math.max(0, Math.round((this.grossAmount - this.totalPaidAmount) * 100) / 100);
+    const partyLabel = this.docType === 'REVENUE' ? (this.issuedTo || this.issuedBy) : this.issuedBy;
+    const documentLabel = [this.invoiceNumber.trim(), partyLabel.trim()].filter(Boolean).join(' • ');
 
-    const remainingToPay = Math.max(0, this.grossAmount - this.totalPaidAmount);
+    const modal = await this.modalCtrl.create({
+      component: TransactionPickerModalComponent,
+      componentProps: {
+        transactions: this.availableTransactions,
+        year: this.year,
+        alreadyLinkedIds: this.linkedTransactions.map((lt) => lt.txId),
+        documentType: this.docType,
+        documentLabel,
+        documentGrossAmount: this.grossAmount,
+        remainingToPay,
+        documentCurrency: this.currency
+      },
+      cssClass: 'modal-large'
+    });
+
+    await modal.present();
+    const { data, role } = await modal.onWillDismiss();
+    if (role === 'selected' && data?.transaction) {
+      this.addLinkedTransactionRecord(data.transaction);
+    }
+  }
+
+  public addLinkedTransactionRecord(tx: BankTransactionRecord): void {
+    if (!tx || this.linkedTransactions.some((lt) => lt.txId === tx.id)) return;
+
+    const remainingToPay = Math.max(0, Math.round((this.grossAmount - this.totalPaidAmount) * 100) / 100);
     const defaultAllocation = Math.min(Math.abs(tx.amount), remainingToPay || Math.abs(tx.amount));
 
     this.linkedTransactions.push({
@@ -220,10 +263,8 @@ export class DocumentEditModalComponent implements OnInit {
       date: tx.bookingDate || tx.operationDate,
       counterparty: tx.partyName || (tx as any).counterparty,
       transferTitle: tx.transferTitle,
-      amount: defaultAllocation
+      amount: Math.round(defaultAllocation * 100) / 100
     });
-
-    this.selectedTxIdToAdd = '';
   }
 
   public removeLinkedTransaction(index: number): void {
@@ -231,14 +272,14 @@ export class DocumentEditModalComponent implements OnInit {
   }
 
   public get totalPaidAmount(): number {
-    if (this.paymentOrigin === 'ADVANCE') {
+    if (this.docType !== 'REVENUE' && this.paymentOrigin === 'ADVANCE') {
       return this.linkedAdvanceAmount ?? this.grossAmount;
     }
     return this.linkedTransactions.reduce((sum, lt) => sum + (Number(lt.amount) || 0), 0);
   }
 
   public get calculatedStatus(): 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' {
-    if (this.paymentOrigin === 'ADVANCE' && this.linkedAdvanceId) {
+    if (this.docType !== 'REVENUE' && this.paymentOrigin === 'ADVANCE' && this.linkedAdvanceId) {
       return 'PAID';
     }
     const paid = this.totalPaidAmount;
@@ -332,8 +373,9 @@ export class DocumentEditModalComponent implements OnInit {
     docData.netAmount = Number(this.netAmount) || 0;
     docData.vatAmount = Number(this.vatAmount) || 0;
 
-    docData.paymentOrigin = this.paymentOrigin;
-    if (this.paymentOrigin === 'ADVANCE') {
+    const effectiveOrigin: DocumentPaymentOrigin = this.docType === 'REVENUE' ? 'TRANSACTIONS' : this.paymentOrigin;
+    docData.paymentOrigin = effectiveOrigin;
+    if (effectiveOrigin === 'ADVANCE') {
       docData.advanceId = this.linkedAdvanceId;
       docData.linkedAdvanceId = this.linkedAdvanceId;
       docData.linkedAdvanceAmount = Number(this.linkedAdvanceAmount) || docData.grossAmount;

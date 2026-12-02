@@ -55,6 +55,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   typeFilter: 'ALL' | 'COST' | 'REVENUE' = 'ALL';
   statusFilter: 'ALL' | 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' = 'ALL';
   extraFilter: 'ALL' | 'NEEDS_CODING' | 'KSEF' = 'ALL';
+  currencyFilter: 'ALL' | 'PLN' | 'EUR' = 'ALL';
   highlightedDocId: string | null = null;
   codeFilter: string | null = null;
 
@@ -218,6 +219,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
           type: this.typeFilter,
           status: this.statusFilter,
           extra: this.extraFilter,
+          currency: this.currencyFilter,
           targetId
         },
         { forceRefresh: options?.forceRefresh }
@@ -231,11 +233,13 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
           this.typeFilter !== 'ALL' ||
           this.statusFilter !== 'ALL' ||
           this.extraFilter !== 'ALL' ||
+          this.currencyFilter !== 'ALL' ||
           Boolean(this.searchQuery.trim());
         if (hasFilters) {
           this.typeFilter = 'ALL';
           this.statusFilter = 'ALL';
           this.extraFilter = 'ALL';
+          this.currencyFilter = 'ALL';
           this.searchQuery = '';
           this.codeFilter = null;
           this.pendingTargetId = targetId;

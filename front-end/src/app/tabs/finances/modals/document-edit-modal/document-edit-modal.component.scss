@@ -227,8 +227,11 @@
     gap: 10px;
     align-items: center;
 
-    .txSelect {
-      flex: 1;
+    .openTxPickerBtn {
+      margin: 0;
+      text-transform: none;
+      font-weight: 600;
+      --border-radius: 8px;
     }
   }
 
@@ -261,6 +264,13 @@
           font-size: 0.84rem;
           font-weight: 600;
           color: var(--ion-color-step-850, #1e293b);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .ltTitle {
+          font-size: 0.75rem;
+          color: var(--ion-color-step-500, #64748b);
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;

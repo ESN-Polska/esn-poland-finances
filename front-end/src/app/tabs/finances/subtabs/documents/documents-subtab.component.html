@@ -48,6 +48,21 @@
           </ion-select>
         </div>
 
+        <!-- Currency Filter -->
+        <div class="dropdownGroup">
+          <span class="dropdownLabel">{{ 'FINANCES.DOCUMENTS.COL_CURRENCY' | translate }}:</span>
+          <ion-select
+            interface="popover"
+            class="filterSelect currencySelect"
+            [(ngModel)]="currencyFilter"
+            (ngModelChange)="onFilterChange()"
+          >
+            <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
+            <ion-select-option value="PLN">PLN</ion-select-option>
+            <ion-select-option value="EUR">EUR</ion-select-option>
+          </ion-select>
+        </div>
+
         <!-- Additional Filter (Needs Coding / KSeF) -->
         <div class="dropdownGroup">
           <span class="dropdownLabel">{{ 'FINANCES.DOCUMENTS.FILTER_MORE_LABEL' | translate }}:</span>
@@ -112,12 +127,14 @@
             <tr>
               <th class="colIndex">{{ 'FINANCES.DOCUMENTS.COL_NUMBER' | translate }}</th>
               <th class="colDate">{{ 'FINANCES.DOCUMENTS.COL_DATE' | translate }}</th>
+              <th class="colType">{{ 'COMMON.TYPE' | translate }}</th>
               <th class="colDoc">{{ 'FINANCES.DOCUMENTS.COL_DOC' | translate }}</th>
               <th class="colParty">{{ 'FINANCES.DOCUMENTS.COL_PARTY' | translate }}</th>
               <th class="colAlloc">{{ 'FINANCES.DOCUMENTS.COL_ALLOC' | translate }}</th>
-              <th class="colAmount">{{ 'FINANCES.DOCUMENTS.COL_NET' | translate }}</th>
-              <th class="colAmount">{{ 'FINANCES.DOCUMENTS.COL_VAT' | translate }}</th>
               <th class="colAmount">{{ 'FINANCES.DOCUMENTS.COL_GROSS' | translate }}</th>
+              <th class="colAmount">{{ 'FINANCES.DOCUMENTS.COL_VAT' | translate }}</th>
+              <th class="colAmount">{{ 'FINANCES.DOCUMENTS.COL_NET' | translate }}</th>
+              <th class="colCurrency">{{ 'FINANCES.DOCUMENTS.COL_CURRENCY' | translate }}</th>
               <th class="colOrigin">{{ 'FINANCES.DOCUMENTS.COL_PAYMENT' | translate }}</th>
               <th class="colStatus">{{ 'FINANCES.DOCUMENTS.COL_STATUS' | translate }}</th>
               <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'FINANCES.DOCUMENTS.COL_ACTIONS' | translate }}</th>
@@ -127,12 +144,14 @@
             <tr *ngFor="let _ of skeletonRows" class="skeletonRow">
               <td class="colIndex"><ion-skeleton-text [animated]="true" style="width: 24px; height: 14px;"></ion-skeleton-text></td>
               <td class="colDate"><ion-skeleton-text [animated]="true" style="width: 78px; height: 14px;"></ion-skeleton-text></td>
+              <td class="colType"><ion-skeleton-text [animated]="true" style="width: 68px; height: 22px; margin: 0 auto; border-radius: 6px;"></ion-skeleton-text></td>
               <td class="colDoc"><ion-skeleton-text [animated]="true" style="width: 120px; height: 18px;"></ion-skeleton-text></td>
               <td class="colParty"><ion-skeleton-text [animated]="true" style="width: 160px; height: 16px;"></ion-skeleton-text></td>
               <td class="colAlloc"><ion-skeleton-text [animated]="true" style="width: 90px; height: 20px;"></ion-skeleton-text></td>
               <td class="colAmount"><ion-skeleton-text [animated]="true" style="width: 68px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
               <td class="colAmount"><ion-skeleton-text [animated]="true" style="width: 56px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
               <td class="colAmount"><ion-skeleton-text [animated]="true" style="width: 68px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
+              <td class="colCurrency"><ion-skeleton-text [animated]="true" style="width: 38px; height: 20px; margin: 0 auto; border-radius: 6px;"></ion-skeleton-text></td>
               <td class="colOrigin"><ion-skeleton-text [animated]="true" style="width: 64px; height: 20px;"></ion-skeleton-text></td>
               <td class="colStatus"><ion-skeleton-text [animated]="true" style="width: 72px; height: 22px; border-radius: 12px;"></ion-skeleton-text></td>
               <td class="colActions" *ngIf="canEdit && !isArchived"><ion-skeleton-text [animated]="true" style="width: 56px; height: 24px;"></ion-skeleton-text></td>
@@ -147,12 +166,14 @@
             <tr>
               <th class="colIndex">{{ 'FINANCES.DOCUMENTS.COL_NUMBER' | translate }}</th>
               <th class="colDate">{{ 'FINANCES.DOCUMENTS.COL_DATE' | translate }}</th>
+              <th class="colType">{{ 'COMMON.TYPE' | translate }}</th>
               <th class="colDoc">{{ 'FINANCES.DOCUMENTS.COL_DOC' | translate }}</th>
               <th class="colParty">{{ 'FINANCES.DOCUMENTS.COL_PARTY' | translate }}</th>
               <th class="colAlloc">{{ 'FINANCES.DOCUMENTS.COL_ALLOC' | translate }}</th>
-              <th class="colAmount" [class.activeCalcCol]="!isGrossCalculationMode">{{ 'FINANCES.DOCUMENTS.COL_NET' | translate }}</th>
-              <th class="colAmount">{{ 'FINANCES.DOCUMENTS.COL_VAT' | translate }}</th>
               <th class="colAmount" [class.activeCalcCol]="isGrossCalculationMode">{{ 'FINANCES.DOCUMENTS.COL_GROSS' | translate }}</th>
+              <th class="colAmount">{{ 'FINANCES.DOCUMENTS.COL_VAT' | translate }}</th>
+              <th class="colAmount" [class.activeCalcCol]="!isGrossCalculationMode">{{ 'FINANCES.DOCUMENTS.COL_NET' | translate }}</th>
+              <th class="colCurrency">{{ 'FINANCES.DOCUMENTS.COL_CURRENCY' | translate }}</th>
               <th class="colOrigin">{{ 'FINANCES.DOCUMENTS.COL_PAYMENT' | translate }}</th>
               <th class="colStatus">{{ 'FINANCES.DOCUMENTS.COL_STATUS' | translate }}</th>
               <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'FINANCES.DOCUMENTS.COL_ACTIONS' | translate }}</th>
@@ -175,15 +196,17 @@
                 <span class="subDate" *ngIf="doc.saleDate && doc.saleDate !== doc.issuedOn">{{ 'FINANCES.DOCUMENTS.SALE_DATE' | translate:{ date: (doc.saleDate | appDate) } }}</span>
               </td>
 
-              <!-- Invoice number / KSeF & Type -->
+              <!-- Document Type -->
+              <td class="colType">
+                <span class="typeBadge" [class]="(doc.documentType || 'COST').toLowerCase()">
+                  <ion-icon [name]="doc.documentType === 'REVENUE' ? 'trending-up-outline' : 'trending-down-outline'"></ion-icon>
+                  {{ (doc.documentType === 'REVENUE' ? 'FINANCES.DOCUMENTS.TYPE_REVENUE' : 'FINANCES.DOCUMENTS.TYPE_COST') | translate }}
+                </span>
+              </td>
+
+              <!-- Invoice number / KSeF -->
               <td class="colDoc">
-                <div class="docNumberBlock">
-                  <span class="typeBadge" [class]="(doc.documentType || 'COST').toLowerCase()">
-                    <ion-icon [name]="doc.documentType === 'REVENUE' ? 'trending-up-outline' : 'trending-down-outline'"></ion-icon>
-                    {{ (doc.documentType === 'REVENUE' ? 'FINANCES.DOCUMENTS.TYPE_REVENUE' : 'FINANCES.DOCUMENTS.TYPE_COST') | translate }}
-                  </span>
-                  <span class="invNum">{{ doc.invoiceNumber }}</span>
-                </div>
+                <span class="invNum">{{ doc.invoiceNumber }}</span>
                 <span class="ksefTag" *ngIf="doc.ksefNumber" [title]="doc.ksefNumber">KSeF: {{ doc.ksefNumber | slice:0:15 }}...</span>
               </td>
 
@@ -216,14 +239,25 @@
                 </div>
               </td>
 
-              <!-- Net -->
-              <td class="colAmount netAmount" [class.activeCalcCell]="!isGrossCalculationMode">{{ doc.netAmount | financeNumber:{ currency: doc.currency } }}</td>
+              <!-- Gross -->
+              <td class="colAmount grossAmount" [class.activeCalcCell]="isGrossCalculationMode">{{ doc.grossAmount | financeNumber }}</td>
 
               <!-- VAT -->
-              <td class="colAmount">{{ doc.vatAmount | financeNumber:{ currency: doc.currency } }}</td>
+              <td class="colAmount">{{ doc.vatAmount | financeNumber }}</td>
 
-              <!-- Gross -->
-              <td class="colAmount grossAmount" [class.activeCalcCell]="isGrossCalculationMode">{{ doc.grossAmount | financeNumber:{ currency: doc.currency } }}</td>
+              <!-- Net -->
+              <td class="colAmount netAmount" [class.activeCalcCell]="!isGrossCalculationMode">{{ doc.netAmount | financeNumber }}</td>
+
+              <!-- Currency -->
+              <td class="colCurrency">
+                <span
+                  class="currencyBadge"
+                  [class.pln]="(doc.currency || 'PLN') === 'PLN'"
+                  [class.eur]="doc.currency === 'EUR'"
+                >
+                  {{ doc.currency || 'PLN' }}
+                </span>
+              </td>
 
               <!-- Origin & Advance link -->
               <td class="colOrigin">

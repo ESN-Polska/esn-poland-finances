@@ -130,12 +130,17 @@ class AccountingDocumentsRC extends ResourceController {
     const typeFilter = String(q.type || 'ALL').toUpperCase();
     const statusFilter = String(q.status || 'ALL').toUpperCase();
     const extraFilter = String(q.extra || 'ALL').toUpperCase();
+    const currencyFilter = String(q.currency || 'ALL').toUpperCase();
 
     let list = records;
     if (typeFilter === 'COST') {
       list = list.filter((d) => (d.documentType || 'COST') === 'COST');
     } else if (typeFilter === 'REVENUE') {
       list = list.filter((d) => d.documentType === 'REVENUE');
+    }
+
+    if (currencyFilter !== 'ALL') {
+      list = list.filter((d) => (d.currency || 'PLN').toUpperCase() === currencyFilter);
     }
 
     if (statusFilter === 'PAID') {

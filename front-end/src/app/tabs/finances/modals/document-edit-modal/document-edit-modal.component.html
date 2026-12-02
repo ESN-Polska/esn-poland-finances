@@ -14,7 +14,7 @@
     <!-- 1. Document Type & Numbers -->
     <div class="formSection">
       <div class="typeSegmentWrapper">
-        <ion-segment [(ngModel)]="docType" [disabled]="!canEdit" class="typeSegment">
+        <ion-segment [(ngModel)]="docType" (ngModelChange)="onDocTypeChange($event)" [disabled]="!canEdit" class="typeSegment">
           <ion-segment-button value="COST">
             <ion-icon name="trending-down-outline"></ion-icon>
             <ion-label>{{ 'FINANCES.DOCUMENTS.TYPE_COST' | translate }}</ion-label>
@@ -153,20 +153,6 @@
           />
         </div>
 
-        <div class="inputField" [class.activeCalcField]="!isGrossCalculationMode">
-          <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.COL_NET' | translate }} ({{ currency }})</label>
-          <input
-            type="number"
-            step="0.01"
-            class="stdInput"
-            [class.boldInput]="!isGrossCalculationMode"
-            [(ngModel)]="netAmount"
-            (ngModelChange)="onNetAmountChange()"
-            [disabled]="!canEdit"
-            placeholder="0.00"
-          />
-        </div>
-
         <div class="inputField">
           <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.COL_VAT' | translate }} ({{ currency }})</label>
           <input
@@ -176,6 +162,20 @@
             [ngModel]="vatAmount"
             readonly
             tabindex="-1"
+            [disabled]="!canEdit"
+            placeholder="0.00"
+          />
+        </div>
+
+        <div class="inputField" [class.activeCalcField]="!isGrossCalculationMode">
+          <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.COL_NET' | translate }} ({{ currency }})</label>
+          <input
+            type="number"
+            step="0.01"
+            class="stdInput"
+            [class.boldInput]="!isGrossCalculationMode"
+            [(ngModel)]="netAmount"
+            (ngModelChange)="onNetAmountChange()"
             [disabled]="!canEdit"
             placeholder="0.00"
           />
@@ -205,7 +205,7 @@
         </div>
       </div>
 
-      <div class="originSelector">
+      <div class="originSelector" *ngIf="docType !== 'REVENUE'">
         <label class="originRadio" [class.selected]="paymentOrigin === 'TRANSACTIONS'">
           <input
             type="radio"
@@ -236,7 +236,7 @@
       </div>
 
       <!-- Advance Picker if ADVANCE -->
-      <div class="advancePickerBlock" *ngIf="paymentOrigin === 'ADVANCE'">
+      <div class="advancePickerBlock" *ngIf="docType !== 'REVENUE' && paymentOrigin === 'ADVANCE'">
         <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.SELECT_ADVANCE_LABEL' | translate }}</label>
         <select class="stdSelect advanceSelect" [(ngModel)]="linkedAdvanceId" [disabled]="!canEdit">
           <option [ngValue]="undefined">{{ 'FINANCES.DOCUMENTS.SELECT_ADVANCE_PH' | translate }}</option>
@@ -250,23 +250,16 @@
       </div>
 
       <!-- Bank Transactions Allocation if TRANSACTIONS -->
-      <div class="transactionsPickerBlock" *ngIf="paymentOrigin === 'TRANSACTIONS'">
+      <div class="transactionsPickerBlock" *ngIf="docType === 'REVENUE' || paymentOrigin === 'TRANSACTIONS'">
         <div class="addTxRow" *ngIf="canEdit">
-          <select class="stdSelect txSelect" [(ngModel)]="selectedTxIdToAdd">
-            <option value="">{{ 'FINANCES.DOCUMENTS.SELECT_TX_PH' | translate }}</option>
-            <option *ngFor="let tx of availableTransactions" [value]="tx.id">
-              {{ (tx.bookingDate || tx.operationDate) | appDate }} • {{ tx.partyName || tx.transferTitle }} • {{ tx.amount | number:'1.2-2' }} PLN
-            </option>
-          </select>
           <ion-button
-            fill="solid"
-            size="small"
+            fill="outline"
             color="primary"
-            [disabled]="!selectedTxIdToAdd"
-            (click)="addLinkedTransaction()"
+            class="openTxPickerBtn"
+            (click)="openTransactionPickerModal()"
           >
-            <ion-icon slot="start" name="link-outline"></ion-icon>
-            {{ 'FINANCES.DOCUMENTS.LINK_TX_BTN' | translate }}
+            <ion-icon slot="start" name="search-outline"></ion-icon>
+            {{ 'FINANCES.DOCUMENTS.SELECT_AND_LINK_TX_BTN' | translate }}
           </ion-button>
         </div>
 
@@ -275,6 +268,7 @@
             <div class="ltInfo">
               <span class="ltDate">{{ lt.date | appDate }}</span>
               <span class="ltParty">{{ lt.counterparty || lt.transferTitle }}</span>
+              <span class="ltTitle" *ngIf="lt.counterparty && lt.transferTitle && lt.transferTitle !== lt.counterparty">{{ lt.transferTitle }}</span>
             </div>
             <div class="ltAmountBox">
               <label>{{ 'FINANCES.DOCUMENTS.ALLOCATED_TX_AMOUNT' | translate }}:</label>

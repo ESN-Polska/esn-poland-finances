@@ -1,0 +1,174 @@
+<ion-header>
+  <ion-toolbar color="primary">
+    <ion-title>{{ 'FINANCES.DOCUMENTS.TX_PICKER_TITLE' | translate }}</ion-title>
+    <ion-buttons slot="end">
+      <ion-button (click)="dismiss()">
+        <ion-icon slot="icon-only" name="close"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="pickerModalContent">
+  <div class="pickerContainer">
+    <!-- Context Banner -->
+    <div class="docContextBanner" *ngIf="documentLabel || (remainingToPay && remainingToPay > 0)">
+      <div class="contextLeft">
+        <ion-icon name="document-text-outline"></ion-icon>
+        <span class="contextDoc" *ngIf="documentLabel">{{ documentLabel }}</span>
+      </div>
+      <div class="contextRight" *ngIf="remainingToPay && remainingToPay > 0">
+        <span class="contextLabel">{{ 'FINANCES.DOCUMENTS.TX_PICKER_REMAINING_DOC' | translate }}:</span>
+        <strong class="contextAmount">{{ remainingToPay | financeNumber:{ currency: documentCurrency } }}</strong>
+      </div>
+    </div>
+
+    <!-- Search & Filter Controls -->
+    <div class="controlsCard">
+      <div class="searchWrapper">
+        <ion-icon name="search-outline" class="searchIcon"></ion-icon>
+        <input
+          #searchInput
+          type="text"
+          class="searchInput"
+          [ngModel]="searchQuery"
+          (ngModelChange)="onSearchChange($event)"
+          [placeholder]="'FINANCES.DOCUMENTS.TX_PICKER_SEARCH_PH' | translate"
+        />
+        <button
+          *ngIf="searchQuery"
+          type="button"
+          class="clearSearchBtn"
+          (click)="clearSearch()"
+        >
+          <ion-icon name="close-circle"></ion-icon>
+        </button>
+      </div>
+
+      <div class="filterChipsRow">
+        <div class="chipsGroup">
+          <button
+            type="button"
+            class="filterChip"
+            [class.active]="directionFilter === 'ALL'"
+            (click)="setDirectionFilter('ALL')"
+          >
+            {{ 'FINANCES.DOCUMENTS.TX_PICKER_FILTER_ALL' | translate }} ({{ totalCount }})
+          </button>
+          <button
+            type="button"
+            class="filterChip outflow"
+            [class.active]="directionFilter === 'OUTFLOW'"
+            (click)="setDirectionFilter('OUTFLOW')"
+          >
+            {{ 'FINANCES.DOCUMENTS.TX_PICKER_FILTER_OUTFLOW' | translate }} ({{ outflowCount }})
+          </button>
+          <button
+            type="button"
+            class="filterChip inflow"
+            [class.active]="directionFilter === 'INFLOW'"
+            (click)="setDirectionFilter('INFLOW')"
+          >
+            {{ 'FINANCES.DOCUMENTS.TX_PICKER_FILTER_INFLOW' | translate }} ({{ inflowCount }})
+          </button>
+          <button
+            type="button"
+            class="filterChip unsettled"
+            [class.active]="unsettledOnly"
+            (click)="toggleUnsettledOnly()"
+          >
+            <ion-icon name="funnel-outline"></ion-icon>
+            {{ 'FINANCES.DOCUMENTS.TX_PICKER_FILTER_UNSETTLED' | translate }} ({{ unsettledCount }})
+          </button>
+        </div>
+
+        <span class="resultsCount">
+          {{ 'FINANCES.DOCUMENTS.TX_PICKER_RESULTS_COUNT' | translate:{ count: filteredTransactions.length } }}
+        </span>
+      </div>
+    </div>
+
+    <!-- Loading -->
+    <div class="loadingState" *ngIf="loading">
+      <ion-spinner name="crescent" color="primary"></ion-spinner>
+    </div>
+
+    <!-- Transactions List (sorted newest first) -->
+    <div class="txList" *ngIf="!loading && visibleTransactions.length > 0">
+      <button
+        type="button"
+        class="txCard"
+        *ngFor="let tx of visibleTransactions; trackBy: trackByTxId"
+        [class.alreadyLinked]="isAlreadyLinked(tx)"
+        [class.exactMatch]="!isAlreadyLinked(tx) && isExactAmountMatch(tx)"
+        [disabled]="isAlreadyLinked(tx)"
+        (click)="selectTransaction(tx)"
+      >
+        <div class="txCardMain">
+          <div class="txMetaRow">
+            <span class="txDate">{{ (tx.bookingDate || tx.operationDate) | appDate }}</span>
+
+            <span
+              class="statusPill"
+              [class.unsettled]="isTxUnsettled(tx) && !isPartiallySettled(tx)"
+              [class.partial]="isPartiallySettled(tx)"
+              [class.settled]="!isTxUnsettled(tx)"
+            >
+              {{
+                !isTxUnsettled(tx)
+                  ? (tx.directBudgetCode && !tx.settlements?.length
+                      ? ('FINANCES.DOCUMENTS.TX_PICKER_DIRECT_CODED' | translate)
+                      : ('FINANCES.TRANSACTIONS.STATUS_SETTLED' | translate))
+                  : isPartiallySettled(tx)
+                  ? ('FINANCES.DOCUMENTS.TX_PICKER_PARTIALLY_SETTLED' | translate)
+                  : ('FINANCES.TRANSACTIONS.STATUS_UNSETTLED' | translate)
+              }}
+            </span>
+
+            <span class="matchPill" *ngIf="!isAlreadyLinked(tx) && isExactAmountMatch(tx)">
+              <ion-icon name="checkmark-circle-outline"></ion-icon>
+              {{ 'FINANCES.DOCUMENTS.TX_PICKER_EXACT_MATCH' | translate }}
+            </span>
+
+            <span class="linkedPill" *ngIf="isAlreadyLinked(tx)">
+              <ion-icon name="link-outline"></ion-icon>
+              {{ 'FINANCES.DOCUMENTS.TX_PICKER_ALREADY_LINKED' | translate }}
+            </span>
+          </div>
+
+          <div class="txParty">{{ tx.partyName || '-' }}</div>
+          <div class="txTitle" *ngIf="tx.transferTitle">{{ tx.transferTitle }}</div>
+          <div class="txSettledHint" *ngIf="getSettlementSummary(tx) as summary">
+            <ion-icon name="git-commit-outline"></ion-icon>
+            <span>{{ summary }}</span>
+          </div>
+        </div>
+
+        <div class="txCardRight">
+          <span class="txAmount" [class.positive]="tx.amount > 0" [class.negative]="tx.amount < 0">
+            {{ tx.amount | financeNumber:{ currency: tx.currency, forceSign: true } }}
+          </span>
+          <span class="txAvailable" *ngIf="isPartiallySettled(tx)">
+            {{ 'FINANCES.DOCUMENTS.TX_PICKER_FREE_AMOUNT' | translate }}: {{ getRemainingUnsettled(tx) | financeNumber:{ currency: tx.currency } }}
+          </span>
+          <span class="selectHint" *ngIf="!isAlreadyLinked(tx)">
+            {{ 'FINANCES.DOCUMENTS.TX_PICKER_CHOOSE' | translate }}
+            <ion-icon name="chevron-forward-outline"></ion-icon>
+          </span>
+        </div>
+      </button>
+
+      <div class="showMoreRow" *ngIf="visibleTransactions.length < filteredTransactions.length">
+        <ion-button fill="outline" size="small" color="primary" (click)="showMore()">
+          {{ 'FINANCES.DOCUMENTS.TX_PICKER_SHOW_MORE' | translate:{ count: (filteredTransactions.length - visibleTransactions.length) } }}
+        </ion-button>
+      </div>
+    </div>
+
+    <!-- Empty State -->
+    <div class="emptyState" *ngIf="!loading && visibleTransactions.length === 0">
+      <ion-icon name="search-outline"></ion-icon>
+      <p>{{ 'FINANCES.DOCUMENTS.TX_PICKER_EMPTY' | translate }}</p>
+    </div>
+  </div>
+</ion-content>

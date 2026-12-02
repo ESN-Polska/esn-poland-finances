@@ -40,6 +40,7 @@ export interface DocumentsPageQuery {
   type?: 'ALL' | 'COST' | 'REVENUE';
   status?: 'ALL' | 'UNPAID' | 'PARTIALLY_PAID' | 'PAID';
   extra?: 'ALL' | 'NEEDS_CODING' | 'KSEF';
+  currency?: 'ALL' | 'PLN' | 'EUR';
   targetId?: string;
 }
 
@@ -215,18 +216,20 @@ export class FinancesService {
     const type = query.type || 'ALL';
     const status = query.status || 'ALL';
     const extra = query.extra || 'ALL';
+    const currency = query.currency || 'ALL';
 
     const params: Record<string, string | number | boolean> = {
       page,
       pageSize,
       type,
       status,
-      extra
+      extra,
+      currency
     };
     if (search) params['search'] = search;
     if (query.targetId) params['targetId'] = query.targetId;
 
-    const cacheKey = `docs:page:${year}:${page}:${pageSize}:${type}:${status}:${extra}:${search}`;
+    const cacheKey = `docs:page:${year}:${page}:${pageSize}:${type}:${status}:${extra}:${currency}:${search}`;
     if (!options?.forceRefresh && !query.targetId) {
       const cached = this.getCached<PaginatedResponse<DocumentRecord>>(this.documentsCache, cacheKey);
       if (cached) return cached;
@@ -248,7 +251,7 @@ export class FinancesService {
         totalPages: typeof raw?.totalPages === 'number' ? raw.totalPages : 1,
         ...(typeof raw?.targetPage === 'number' ? { targetPage: raw.targetPage } : {})
       };
-      const resolvedKey = `docs:page:${year}:${res.page}:${res.pageSize}:${type}:${status}:${extra}:${search}`;
+      const resolvedKey = `docs:page:${year}:${res.page}:${res.pageSize}:${type}:${status}:${extra}:${currency}:${search}`;
       this.setCached(this.documentsCache, resolvedKey, res);
       return res;
     });
