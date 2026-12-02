@@ -201,7 +201,14 @@ export class FinancesService {
 
   public async getSections(year: number): Promise<SectionSubAccount[]> {
     const raw = await this.api.getResource(['financial-subledgers', 'sections'], { params: { year } });
-    return Array.isArray(raw) ? raw.map((x) => new SectionSubAccount(x)) : [];
+    const list = Array.isArray(raw) ? raw.map((x) => new SectionSubAccount(x)) : [];
+    return list.sort((a, b) => {
+      const nameA = (a.sectionName || a.sectionCode || '').trim();
+      const nameB = (b.sectionName || b.sectionCode || '').trim();
+      const cmp = nameA.localeCompare(nameB, 'pl', { numeric: true, sensitivity: 'base' });
+      if (cmp !== 0) return cmp;
+      return (a.sectionCode || '').localeCompare(b.sectionCode || '', 'pl', { numeric: true, sensitivity: 'base' });
+    });
   }
 
   public async saveSection(sec: SectionSubAccount): Promise<SectionSubAccount> {

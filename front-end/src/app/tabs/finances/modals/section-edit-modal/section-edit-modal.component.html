@@ -23,7 +23,7 @@
             class="stdInput"
             [(ngModel)]="sectionCode"
             [disabled]="!canEdit || !isNew"
-            placeholder="np. sAGH"
+            [placeholder]="'FINANCES.SECTIONS.FIELD_CODE_PH' | translate"
           />
         </div>
 
@@ -34,7 +34,7 @@
             class="stdInput"
             [(ngModel)]="sectionName"
             [disabled]="!canEdit"
-            placeholder="np. ESN AGH Kraków"
+            [placeholder]="'FINANCES.SECTIONS.FIELD_NAME_PH' | translate"
           />
         </div>
       </div>
