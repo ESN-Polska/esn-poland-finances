@@ -1,8 +1,9 @@
 import { DynamoDB, HandledError, ResourceController } from 'idea-aws';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { isValidPolishNip, normalizeNipList } from '../models/nip.util';
-import { DelegationRecord, SectionProfileRecord, SectionSubAccount } from '../models/subledgers.model';
+import { DelegationRecord, MeetingRecord, SectionProfileRecord, SectionSubAccount } from '../models/subledgers.model';
 import { User } from '../models/user.model';
+import { applyLiveSubBudgetsExecution } from '../services/budgetExecution';
 import { syncDelegationToTransaction } from '../services/financesSync';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
@@ -12,6 +13,7 @@ const DDB_TABLES = {
   subledgers: process.env.DDB_TABLE_financial_subledgers || `${PROJECT}-${STAGE}-financial_subledgers`,
   documents: process.env.DDB_TABLE_accounting_documents || `${PROJECT}-${STAGE}-accounting_documents`,
   transactions: process.env.DDB_TABLE_cashflow_transactions || `${PROJECT}-${STAGE}-cashflow_transactions`,
+  budgets: process.env.DDB_TABLE_annual_budgets || `${PROJECT}-${STAGE}-annual_budgets`,
   configurations: process.env.DDB_TABLE_configurations
 };
 
@@ -121,6 +123,17 @@ class FinancialSubledgersRC extends ResourceController {
     });
   }
 
+  private async getFallbackEurRateForYear(year: number): Promise<number> {
+    if (!year || isNaN(year)) return 1;
+    const budget = await ddb
+      .get({
+        TableName: DDB_TABLES.budgets,
+        Key: { year }
+      })
+      .catch(() => null);
+    return Number(budget?.openingBalances?.eurExchangeRate) || 1;
+  }
+
   protected async getResources(): Promise<any> {
     const yearParam = (this.queryParams as any)?.year || (this.pathParameters as any)?.year;
     const type = (this.pathParameters as any)?.type || (this.queryParams as any)?.type;
@@ -145,6 +158,18 @@ class FinancialSubledgersRC extends ResourceController {
       if (type === 'sections') {
         const profileMap = await this.loadSectionProfilesMap();
         return this.mergeSectionProfiles(items || [], profileMap);
+      }
+      if (type === 'meetings' && items && items.length > 0) {
+        const meetings = items.map((m: any) => new MeetingRecord(m));
+        const fallbackRate = await this.getFallbackEurRateForYear(year);
+        return await applyLiveSubBudgetsExecution(
+          ddb,
+          DDB_TABLES,
+          meetings,
+          year,
+          fallbackRate,
+          this.configurations
+        );
       }
       return items || [];
     }
@@ -317,7 +342,14 @@ class FinancialSubledgersRC extends ResourceController {
           subledgerPuts.push(item);
         }
       } else if (item.subledgerType === 'meetings') {
-        if (this.replaceMatchingCodes(item, ['budgetCode', 'linkedBudgetLineCode'], oldLower, newCode)) {
+        if (
+          this.replaceMatchingCodes(
+            item,
+            ['budgetCode', 'linkedBudgetLineCode', 'revenueBudgetCode', 'expenseBudgetCode'],
+            oldLower,
+            newCode
+          )
+        ) {
           item.updatedAt = now;
           subledgerPuts.push(item);
         }
@@ -499,6 +531,21 @@ class FinancialSubledgersRC extends ResourceController {
       TableName: DDB_TABLES.subledgers,
       Item: record
     });
+
+    if (record.subledgerType === 'meetings' && record.year) {
+      const meeting = new MeetingRecord(record);
+      const fallbackRate = await this.getFallbackEurRateForYear(Number(record.year));
+      const [computed] = await applyLiveSubBudgetsExecution(
+        ddb,
+        DDB_TABLES,
+        [meeting],
+        Number(record.year),
+        fallbackRate,
+        this.configurations
+      );
+      return computed || meeting;
+    }
+
     return record;
   }
 

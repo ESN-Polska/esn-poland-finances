@@ -9,15 +9,18 @@ import {
   SimpleChanges,
   forwardRef,
   ElementRef,
+  ViewChild,
   HostListener,
   inject
 } from '@angular/core';
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
+import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 import { FinancesService } from '../../../../services/finances.service';
 import { FinancesStateService } from '../../../../services/finances-state.service';
 import { AppService } from '../../../../app.service';
 import { isBudgetGroup, isBudgetLine, BudgetLineItem } from '@models/annual-budget.model';
+import { matchesSearch, normalizeSearchText } from '@models/search.util';
 
 export type UniversalCodeCategory = 'ALL' | 'BUDGET_LINE' | 'SECTION' | 'SUB_BUDGET' | 'OUT_OF_BUDGET';
 
@@ -48,6 +51,7 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
   private financesService = inject(FinancesService);
   public stateService = inject(FinancesStateService);
   public app = inject(AppService);
+  private translate = inject(TranslateService);
   private elementRef = inject(ElementRef);
 
   @Input() placeholder: string = '';
@@ -59,6 +63,7 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
   @Input() includeInactive: boolean = false;
 
   @Output() codeSelected = new EventEmitter<UniversalCodeOption | null>();
+  @ViewChild('searchInput') searchInput?: ElementRef<HTMLInputElement>;
 
   public value: string = '';
   public isOpen: boolean = false;
@@ -68,6 +73,7 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
 
   public allOptions: UniversalCodeOption[] = [];
   private sub?: Subscription;
+  private langSub?: Subscription;
 
   // ControlValueAccessor callbacks
   private onChange: (value: string) => void = () => {};
@@ -79,11 +85,15 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
         this.loadCodes(y);
       }
     });
+    this.langSub = this.translate.onLangChange.subscribe(() => {
+      this.loadCodes(this.targetYear);
+    });
     this.loadCodes(this.targetYear);
   }
 
   ngOnDestroy(): void {
     this.sub?.unsubscribe();
+    this.langSub?.unsubscribe();
   }
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -179,7 +189,7 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
                 code: oob.code,
                 name: oob.name,
                 category: 'OUT_OF_BUDGET',
-                subtitle: oob.description || 'Rozliczenie pozabudżetowe',
+                subtitle: oob.description || this.translate.instant('FINANCES.CODE_SELECT.SUBTITLE_OUT_OF_BUDGET'),
                 icon: 'construct-outline',
                 isActive: oob.isActive !== false
               });
@@ -191,11 +201,16 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
       // 3. Sub-budgets (Meetings)
       for (const m of meetings || []) {
         if (m.code) {
+          const linkedCodes = [m.revenueBudgetCode, m.expenseBudgetCode || m.budgetCode]
+            .filter((c, idx, arr) => !!c && arr.indexOf(c) === idx)
+            .join(' / ');
           options.push({
             code: m.code,
             name: m.name,
             category: 'SUB_BUDGET',
-            subtitle: `Sub-budżet [${m.budgetCode || 'brak linii'}]`,
+            subtitle: this.translate.instant('FINANCES.CODE_SELECT.SUBTITLE_SUB_BUDGET', {
+              lines: linkedCodes || this.translate.instant('FINANCES.CODE_SELECT.NO_LINKED_LINE')
+            }),
             icon: 'people-outline',
             isActive: m.status !== 'SETTLED'
           });
@@ -211,7 +226,9 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
               code: sCode,
               name: s.sectionName || (s as any).name || sCode,
               category: 'SECTION',
-              subtitle: `Subkonto sekcji • Saldo: ${(s.saldo ?? s.currentBalance ?? 0).toFixed(2)} PLN`,
+              subtitle: this.translate.instant('FINANCES.CODE_SELECT.SUBTITLE_SECTION', {
+                balance: (s.saldo ?? s.currentBalance ?? 0).toFixed(2)
+              }),
               icon: 'business-outline',
               isActive: s.isActive !== false
             });
@@ -241,14 +258,14 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
     }
 
     // Filter by search text
-    const query = (this.searchQuery || '').trim().toLowerCase();
+    const query = normalizeSearchText((this.searchQuery || '').trim());
     if (query) {
       list = list.filter(
         (o) =>
-          o.code.toLowerCase().includes(query) ||
-          (o.lineNumber && o.lineNumber.toLowerCase().includes(query)) ||
-          o.name.toLowerCase().includes(query) ||
-          (o.subtitle && o.subtitle.toLowerCase().includes(query))
+          matchesSearch(o.code, query) ||
+          matchesSearch(o.lineNumber, query) ||
+          matchesSearch(o.name, query) ||
+          matchesSearch(o.subtitle, query)
       );
     }
 
@@ -281,6 +298,9 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
     if (this.isOpen) {
       this.searchQuery = '';
       this.onTouched();
+      setTimeout(() => {
+        this.searchInput?.nativeElement?.focus();
+      });
     }
   }
 

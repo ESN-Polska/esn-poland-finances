@@ -221,14 +221,22 @@
                             <div class="ddItemLeft">
                               <span class="ddDate">{{ tr.transferDate | appDate }}</span>
                               <span class="ddTitle">
-                                <span class="directionTag" [class.inflow]="tr.toCode === s.sectionCode" [class.outflow]="tr.fromCode === s.sectionCode">
-                                  {{ tr.toCode === s.sectionCode ? '← ' + tr.fromCode : '→ ' + tr.toCode }}
+                                <span
+                                  class="directionTag"
+                                  [class.inflow]="(tr.toCode || '').trim().toLowerCase() === (s.sectionCode || '').trim().toLowerCase()"
+                                  [class.outflow]="(tr.fromCode || '').trim().toLowerCase() === (s.sectionCode || '').trim().toLowerCase()"
+                                >
+                                  {{ (tr.toCode || '').trim().toLowerCase() === (s.sectionCode || '').trim().toLowerCase() ? '← ' + tr.fromCode : '→ ' + tr.toCode }}
                                 </span>
                                 {{ tr.justification || tr.title }}
                               </span>
                             </div>
-                            <span class="ddAmount" [class.positive]="tr.toCode === s.sectionCode" [class.negative]="tr.fromCode === s.sectionCode">
-                              {{ (tr.toCode === s.sectionCode ? tr.amount : -tr.amount) | financeNumber:{ currency: 'PLN', forceSign: true } }}
+                            <span
+                              class="ddAmount"
+                              [class.positive]="(tr.toCode || '').trim().toLowerCase() === (s.sectionCode || '').trim().toLowerCase()"
+                              [class.negative]="(tr.fromCode || '').trim().toLowerCase() === (s.sectionCode || '').trim().toLowerCase()"
+                            >
+                              {{ ((tr.toCode || '').trim().toLowerCase() === (s.sectionCode || '').trim().toLowerCase() ? tr.amount : -tr.amount) | financeNumber:{ currency: 'PLN', forceSign: true } }}
                             </span>
                           </div>
                         </div>

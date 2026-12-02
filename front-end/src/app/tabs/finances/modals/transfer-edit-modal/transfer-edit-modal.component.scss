@@ -1,0 +1,118 @@
+.modalContent {
+  --background: var(--bg-body, #f8fafc);
+}
+
+.formContainer {
+  padding: 16px 20px 140px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.formSection {
+  background: var(--bg-card, #ffffff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+
+  .sectionHeading {
+    margin: 0;
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--text-dark, #0f172a);
+  }
+}
+
+.transferArrowDivider {
+  display: flex;
+  justify-content: center;
+  margin: -4px 0;
+  color: var(--ion-color-primary, #00aeef);
+  font-size: 1.4rem;
+}
+
+.inputGrid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+
+  @media (max-width: 520px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.inputField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fieldLabel {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-medium, #475569);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.stdInput,
+.stdTextarea {
+  width: 100%;
+  border: 1px solid var(--border-color, #cbd5e1);
+  border-radius: 8px;
+  padding: 9px 11px;
+  font-size: 0.92rem;
+  background: var(--ion-color-step-50, #f8fafc);
+  color: var(--text-dark, #0f172a);
+  outline: none;
+  box-sizing: border-box;
+
+  &:focus {
+    border-color: var(--ion-color-primary, #00aeef);
+  }
+
+  &:disabled {
+    opacity: 0.65;
+  }
+}
+
+.amountInput {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.modalFooterActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 6px 12px;
+}
+
+:host-context(body.dark),
+body.dark {
+  .formSection {
+    background: var(--ion-card-background, #1e293b);
+    border-color: rgba(255, 255, 255, 0.1);
+
+    .sectionHeading {
+      color: #f8fafc;
+    }
+  }
+
+  .fieldLabel {
+    color: #cbd5e1;
+  }
+
+  .stdInput,
+  .stdTextarea {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #f8fafc;
+  }
+}

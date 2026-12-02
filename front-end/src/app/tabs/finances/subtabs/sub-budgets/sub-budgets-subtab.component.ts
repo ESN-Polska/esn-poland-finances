@@ -1,5 +1,6 @@
 import { Component, OnInit, OnDestroy, inject } from '@angular/core';
-import { ToastController, AlertController } from '@ionic/angular';
+import { CdkDragDrop, moveItemInArray } from '@angular/cdk/drag-drop';
+import { ToastController, AlertController, ModalController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 import { FinancesStateService } from '../../../../services/finances-state.service';
@@ -7,14 +8,9 @@ import { FinancesNavigationService } from '../../../../services/finances-navigat
 import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import { MeetingRecord } from '@models/subledgers.model';
-import {
-  AnnualBudget,
-  BudgetLineItem,
-  isBudgetLine,
-  isBudgetGroup,
-  DynamicBudgetGroup
-} from '@models/annual-budget.model';
+import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { AppPermission } from '@models/configurations.model';
+import { SubBudgetEditModalComponent } from '../../modals/sub-budget-edit-modal/sub-budget-edit-modal.component';
 
 @Component({
   selector: 'app-sub-budgets-subtab',
@@ -28,10 +24,11 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
   public app = inject(AppService);
   private toastCtrl = inject(ToastController);
   private alertCtrl = inject(AlertController);
+  private modalCtrl = inject(ModalController);
+  private loadingCtrl = inject(LoadingController);
   private translate = inject(TranslateService);
 
   meetings: MeetingRecord[] = [];
-  budget: AnnualBudget | null = null;
   loading: boolean = true;
   searchQuery: string = '';
 
@@ -64,15 +61,14 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     return this.stateService.isArchived;
   }
 
+  get canReorder(): boolean {
+    return this.canEdit && !this.isArchived && !this.searchQuery.trim();
+  }
+
   async loadData(year: number): Promise<void> {
     this.loading = true;
     try {
-      const [meetings, budget] = await Promise.all([
-        this.financesService.getMeetings(year),
-        this.financesService.getBudget(year).catch(() => null)
-      ]);
-      this.meetings = meetings || [];
-      this.budget = budget;
+      this.meetings = await this.financesService.getMeetings(year);
     } catch (err: any) {
       console.error('Failed to load sub-budgets data', err);
     } finally {
@@ -80,34 +76,18 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
-  get allBudgetLines(): BudgetLineItem[] {
-    if (!this.budget) return [];
-    const lines: BudgetLineItem[] = [];
-    const collect = (items: (DynamicBudgetGroup | BudgetLineItem)[]) => {
-      for (const it of items || []) {
-        if (isBudgetLine(it)) {
-          lines.push(it);
-        } else if (isBudgetGroup(it)) {
-          collect(it.items || []);
-        }
-      }
-    };
-    for (const cat of this.budget.categories || []) {
-      if (cat.expenses?.items) collect(cat.expenses.items);
-      if (cat.revenues?.items) collect(cat.revenues.items);
-    }
-    return lines;
-  }
-
   get filteredMeetings(): MeetingRecord[] {
     if (!this.searchQuery.trim()) return this.meetings;
-    const q = this.searchQuery.toLowerCase().trim();
+    const q = normalizeSearchText(this.searchQuery.trim());
     return this.meetings.filter(
       (m) =>
-        (m.code || '').toLowerCase().includes(q) ||
-        (m.name || '').toLowerCase().includes(q) ||
-        (m.city || '').toLowerCase().includes(q) ||
-        (m.budgetCode || '').toLowerCase().includes(q)
+        matchesSearch(m.code, q) ||
+        matchesSearch(m.name, q) ||
+        matchesSearch(m.city, q) ||
+        matchesSearch(m.budgetCode, q) ||
+        matchesSearch(m.revenueBudgetCode, q) ||
+        matchesSearch(m.expenseBudgetCode, q) ||
+        matchesSearch(m.notes, q)
     );
   }
 
@@ -115,183 +95,97 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     this.navService.jumpToBudgetLine(code, this.stateService.activeYear);
   }
 
-  async openAddSubBudgetAlert(): Promise<void> {
-    const budgetOptions = this.allBudgetLines.map((line) => ({
-      label: `${line.code} — ${line.name}`,
-      value: line.code
-    }));
+  async openAddSubBudgetModal(): Promise<void> {
+    if (!this.canEdit || this.isArchived) return;
 
-    const alert = await this.alertCtrl.create({
-      header: this.translate.instant('FINANCES.MEETINGS.ADD_SUB_BUDGET'),
-      inputs: [
-        {
-          name: 'name',
-          type: 'text',
-          placeholder: this.translate.instant('FINANCES.MEETINGS.NAME_LABEL')
-        },
-        {
-          name: 'code',
-          type: 'text',
-          placeholder: this.translate.instant('FINANCES.MEETINGS.CODE_LABEL')
-        },
-        {
-          name: 'budgetCode',
-          type: 'text',
-          placeholder: this.translate.instant('FINANCES.MEETINGS.BUDGET_LINE_LABEL') + ' (' + (budgetOptions.map(b => b.value).slice(0, 5).join(', ')) + '...)'
-        },
-        {
-          name: 'totalRevenue',
-          type: 'number',
-          placeholder: this.translate.instant('FINANCES.MEETINGS.COL_REVENUE')
-        },
-        {
-          name: 'totalCost',
-          type: 'number',
-          placeholder: this.translate.instant('FINANCES.MEETINGS.COL_COST')
-        },
-        {
-          name: 'budgetUrl',
-          type: 'url',
-          placeholder: this.translate.instant('FINANCES.MEETINGS.SPREADSHEET_URL_LABEL')
-        }
-      ],
-      buttons: [
-        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
-        {
-          text: this.translate.instant('COMMON.SAVE'),
-          handler: async (data) => {
-            if (!data.name?.trim() || !data.code?.trim() || !data.budgetCode?.trim()) {
-              const t = await this.toastCtrl.create({
-                message: 'Nazwa, kod oraz powiązana linia budżetowa są wymagane!',
-                duration: 3000,
-                color: 'warning'
-              });
-              t.present();
-              return false;
-            }
+    const maxOrder = this.meetings.reduce(
+      (max, m, idx) => Math.max(max, m.displayOrder !== undefined ? m.displayOrder : idx),
+      -1
+    );
 
-            const rec = new MeetingRecord({
-              year: this.stateService.activeYear,
-              name: data.name.trim(),
-              code: data.code.trim().toUpperCase(),
-              budgetCode: data.budgetCode.trim(),
-              totalRevenue: Number(data.totalRevenue) || 0,
-              totalCost: Number(data.totalCost) || 0,
-              actualResult: (Number(data.totalRevenue) || 0) - (Number(data.totalCost) || 0),
-              budgetUrl: data.budgetUrl?.trim() || '',
-              status: 'OPEN',
-              meetingType: 'STATUTORY'
-            });
-
-            try {
-              const saved = await this.financesService.saveMeeting(rec);
-              this.meetings.unshift(saved);
-              const t = await this.toastCtrl.create({
-                message: this.translate.instant('FINANCES.MEETINGS.SAVE_SUCCESS'),
-                duration: 2500,
-                color: 'success'
-              });
-              t.present();
-            } catch (err: any) {
-              console.error('Failed to create sub-budget', err);
-              const t = await this.toastCtrl.create({
-                message: 'Błąd podczas zapisywania sub-budżetu',
-                duration: 3000,
-                color: 'danger'
-              });
-              t.present();
-            }
-            return true;
-          }
-        }
-      ]
+    const modal = await this.modalCtrl.create({
+      component: SubBudgetEditModalComponent,
+      componentProps: {
+        year: this.stateService.activeYear,
+        canEdit: this.canEdit && !this.isArchived,
+        nextDisplayOrder: maxOrder + 1
+      },
+      cssClass: 'modal-large'
     });
-
-    await alert.present();
+    await modal.present();
+    const { data, role } = await modal.onWillDismiss();
+    if (role === 'saved' && data?.savedMeeting) {
+      this.meetings.push(data.savedMeeting);
+      await this.ensureOrderedMeetingsPersisted();
+    }
   }
 
-  async openEditSubBudgetAlert(m: MeetingRecord): Promise<void> {
-    const alert = await this.alertCtrl.create({
-      header: this.translate.instant('FINANCES.MEETINGS.EDIT_SUB_BUDGET'),
-      inputs: [
-        {
-          name: 'name',
-          type: 'text',
-          value: m.name,
-          placeholder: this.translate.instant('FINANCES.MEETINGS.NAME_LABEL')
-        },
-        {
-          name: 'code',
-          type: 'text',
-          value: m.code,
-          placeholder: this.translate.instant('FINANCES.MEETINGS.CODE_LABEL')
-        },
-        {
-          name: 'budgetCode',
-          type: 'text',
-          value: m.budgetCode,
-          placeholder: this.translate.instant('FINANCES.MEETINGS.BUDGET_LINE_LABEL')
-        },
-        {
-          name: 'totalRevenue',
-          type: 'number',
-          value: m.totalRevenue,
-          placeholder: this.translate.instant('FINANCES.MEETINGS.COL_REVENUE')
-        },
-        {
-          name: 'totalCost',
-          type: 'number',
-          value: m.totalCost,
-          placeholder: this.translate.instant('FINANCES.MEETINGS.COL_COST')
-        },
-        {
-          name: 'budgetUrl',
-          type: 'url',
-          value: m.budgetUrl || '',
-          placeholder: this.translate.instant('FINANCES.MEETINGS.SPREADSHEET_URL_LABEL')
-        }
-      ],
-      buttons: [
-        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
-        {
-          text: this.translate.instant('COMMON.SAVE'),
-          handler: async (data) => {
-            if (!data.name?.trim() || !data.code?.trim() || !data.budgetCode?.trim()) {
-              return false;
-            }
+  async openEditSubBudgetModal(m: MeetingRecord): Promise<void> {
+    if (!this.canEdit || this.isArchived) return;
 
-            m.name = data.name.trim();
-            m.code = data.code.trim().toUpperCase();
-            m.budgetCode = data.budgetCode.trim();
-            m.totalRevenue = Number(data.totalRevenue) || 0;
-            m.totalCost = Number(data.totalCost) || 0;
-            m.actualResult = m.totalRevenue - m.totalCost;
-            m.budgetUrl = data.budgetUrl?.trim() || '';
+    const modal = await this.modalCtrl.create({
+      component: SubBudgetEditModalComponent,
+      componentProps: {
+        meeting: m,
+        year: this.stateService.activeYear,
+        canEdit: this.canEdit && !this.isArchived
+      },
+      cssClass: 'modal-large'
+    });
+    await modal.present();
+    const { data, role } = await modal.onWillDismiss();
+    if (role === 'saved' && data?.savedMeeting) {
+      const idx = this.meetings.findIndex((item) => item.id === m.id);
+      if (idx >= 0) {
+        this.meetings[idx] = data.savedMeeting;
+      }
+      await this.ensureOrderedMeetingsPersisted();
+    }
+  }
 
-            try {
-              await this.financesService.saveMeeting(m);
-              const t = await this.toastCtrl.create({
-                message: this.translate.instant('FINANCES.MEETINGS.SAVE_SUCCESS'),
-                duration: 2500,
-                color: 'success'
-              });
-              t.present();
-            } catch (err: any) {
-              console.error('Failed to update sub-budget', err);
-              const t = await this.toastCtrl.create({
-                message: 'Błąd podczas aktualizacji',
-                duration: 3000,
-                color: 'danger'
-              });
-              t.present();
-            }
-            return true;
-          }
-        }
-      ]
+  private async ensureOrderedMeetingsPersisted(): Promise<void> {
+    const hasUnordered = this.meetings.some((item) => item.displayOrder === undefined);
+    if (!hasUnordered) return;
+
+    const toSave: MeetingRecord[] = [];
+    this.meetings.forEach((item, idx) => {
+      if (item.displayOrder !== idx) {
+        item.displayOrder = idx;
+        toSave.push(item);
+      }
+    });
+    if (toSave.length > 0) {
+      await Promise.all(toSave.map((item) => this.financesService.saveMeeting(item)));
+    }
+  }
+
+  async onDropSubBudget(event: CdkDragDrop<MeetingRecord[]>): Promise<void> {
+    if (!this.canReorder || event.previousIndex === event.currentIndex) return;
+
+    const previousOrders = new Map<string, number | undefined>(
+      this.meetings.map((m) => [m.id, m.displayOrder])
+    );
+
+    moveItemInArray(this.meetings, event.previousIndex, event.currentIndex);
+    this.meetings.forEach((m, idx) => {
+      m.displayOrder = idx;
     });
 
-    await alert.present();
+    const changed = this.meetings.filter((m) => previousOrders.get(m.id) !== m.displayOrder);
+    if (changed.length === 0) return;
+
+    try {
+      await Promise.all(changed.map((m) => this.financesService.saveMeeting(m)));
+    } catch (err: any) {
+      console.error('Failed to persist sub-budgets order', err);
+      const toast = await this.toastCtrl.create({
+        message: err?.error?.message || err?.message || this.translate.instant('COMMON.OPERATION_FAILED'),
+        duration: 3000,
+        color: 'danger'
+      });
+      await toast.present();
+      await this.loadData(this.stateService.activeYear);
+    }
   }
 
   async toggleStatus(m: MeetingRecord): Promise<void> {
@@ -299,12 +193,15 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     m.status = m.status === 'SETTLED' ? 'OPEN' : 'SETTLED';
     try {
       await this.financesService.saveMeeting(m);
+      await this.ensureOrderedMeetingsPersisted();
     } catch (err: any) {
       console.error('Failed to update sub-budget status', err);
     }
   }
 
   async deleteSubBudget(m: MeetingRecord): Promise<void> {
+    if (!this.canEdit || this.isArchived) return;
+
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('FINANCES.MEETINGS.DELETE_CONFIRM_TITLE'),
       message: this.translate.instant('FINANCES.MEETINGS.DELETE_CONFIRM_MSG'),
@@ -314,11 +211,29 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
           text: this.translate.instant('COMMON.DELETE'),
           role: 'destructive',
           handler: async () => {
+            const loading = await this.loadingCtrl.create({
+              message: this.translate.instant('COMMON.DELETING')
+            });
+            await loading.present();
             try {
               await this.financesService.deleteSubledgerItem('meetings', m.id);
               this.meetings = this.meetings.filter((item) => item.id !== m.id);
+              const toast = await this.toastCtrl.create({
+                message: this.translate.instant('COMMON.DELETE_SUCCESS'),
+                duration: 2200,
+                color: 'success'
+              });
+              await toast.present();
             } catch (err: any) {
               console.error('Failed to delete sub-budget', err);
+              const toast = await this.toastCtrl.create({
+                message: err?.error?.message || err?.message || this.translate.instant('COMMON.DELETE_ERROR'),
+                duration: 3500,
+                color: 'danger'
+              });
+              await toast.present();
+            } finally {
+              await loading.dismiss();
             }
           }
         }

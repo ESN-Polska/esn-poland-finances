@@ -11,6 +11,7 @@ import { DocumentRecord } from '@models/accounting-document.model';
 import { FiscalMonthlyReport } from '@models/fiscal-report.model';
 import { DelegationRecord } from '@models/subledgers.model';
 import { FinancesService } from '../../../../services/finances.service';
+import { AppService } from '../../../../app.service';
 
 @Component({
   selector: 'app-transaction-options-modal',
@@ -22,6 +23,7 @@ export class TransactionOptionsModalComponent implements OnInit {
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
   private financesService = inject(FinancesService);
+  public app = inject(AppService);
   private translate = inject(TranslateService);
 
   @Input() transaction!: BankTransactionRecord;
@@ -144,7 +146,7 @@ export class TransactionOptionsModalComponent implements OnInit {
       settlementId: `set_fisc_${Date.now()}`,
       targetType: 'FISCAL_DAILY_REPORT',
       targetId: report.id,
-      targetLabel: `${report.monthName} ${report.year}`,
+      targetLabel: `${report.getMonthName(this.app.currentLanguage)} ${report.year}`,
       allocatedAmount: alloc
     });
 

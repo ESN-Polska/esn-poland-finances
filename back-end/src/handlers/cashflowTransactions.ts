@@ -4,6 +4,7 @@ import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { syncTransactionToTargets } from '../services/financesSync';
 import { resolveNbpEurRateBeforeDate, resolveNbpEurRatesForDates } from '../services/nbpExchangeRate';
+import { matchesSearch, normalizeSearchText } from '../models/search.util';
 import { paginateItems, parsePaginationParams } from '../utils/pagination';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
@@ -84,6 +85,8 @@ class CashflowTransactionsRC extends ResourceController {
     const q = this.queryParams || {};
     const currencyFilter = String(q.currency || 'ALL').toUpperCase();
     const settlementFilter = String(q.settlement || 'ALL').toUpperCase();
+    const dateFrom = String(q.dateFrom || '').trim().substring(0, 10);
+    const dateTo = String(q.dateTo || '').trim().substring(0, 10);
 
     let list = records;
     if (currencyFilter !== 'ALL') {
@@ -96,18 +99,41 @@ class CashflowTransactionsRC extends ResourceController {
       list = list.filter((t) => t.settlementStatus !== 'SETTLED');
     }
 
-    if (!search) return list;
+    if (dateFrom) {
+      list = list.filter((t) => {
+        const txDate = (t.bookingDate || t.operationDate || t.valueDate || '').substring(0, 10);
+        return Boolean(txDate) && txDate >= dateFrom;
+      });
+    }
+
+    if (dateTo) {
+      list = list.filter((t) => {
+        const txDate = (t.bookingDate || t.operationDate || t.valueDate || '').substring(0, 10);
+        return Boolean(txDate) && txDate <= dateTo;
+      });
+    }
+
+    const normalizedSearch = normalizeSearchText(search);
+    if (!normalizedSearch) return list;
 
     return list.filter(
       (t) =>
-        (t.partyName && t.partyName.toLowerCase().includes(search)) ||
-        (t.counterparty && t.counterparty.toLowerCase().includes(search)) ||
-        (t.transferTitle && t.transferTitle.toLowerCase().includes(search)) ||
-        (t.title && t.title.toLowerCase().includes(search)) ||
-        (t.directBudgetLineCode && t.directBudgetLineCode.toLowerCase().includes(search)) ||
-        (t.notes && t.notes.toLowerCase().includes(search)) ||
-        Boolean(t.settlements?.some((s) => s.targetLabel?.toLowerCase().includes(search) || s.notes?.toLowerCase().includes(search))) ||
-        Boolean(t.directCodeSplits?.some((sp) => sp.code?.toLowerCase().includes(search) || sp.description?.toLowerCase().includes(search)))
+        matchesSearch(t.partyName, normalizedSearch) ||
+        matchesSearch(t.counterparty, normalizedSearch) ||
+        matchesSearch(t.transferTitle, normalizedSearch) ||
+        matchesSearch(t.title, normalizedSearch) ||
+        matchesSearch(t.directBudgetLineCode, normalizedSearch) ||
+        matchesSearch(t.notes, normalizedSearch) ||
+        Boolean(
+          t.settlements?.some(
+            (s) => matchesSearch(s.targetLabel, normalizedSearch) || matchesSearch(s.notes, normalizedSearch)
+          )
+        ) ||
+        Boolean(
+          t.directCodeSplits?.some(
+            (sp) => matchesSearch(sp.code, normalizedSearch) || matchesSearch(sp.description, normalizedSearch)
+          )
+        )
     );
   }
 

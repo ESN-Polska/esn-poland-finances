@@ -48,6 +48,8 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   searchQuery: string = '';
   currencyFilter: 'ALL' | 'PLN' | 'EUR' = 'ALL';
   settlementFilter: 'ALL' | 'SETTLED' | 'UNSETTLED' = 'ALL';
+  dateFrom: string = '';
+  dateTo: string = '';
   highlightedTxId: string | null = null;
 
   private pendingTargetId: string | null = null;
@@ -113,11 +115,16 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     this.subs.push(
       this.stateService.activeYear$.subscribe((year) => {
         const yearChanged = this.activeLoadedYear !== year;
+        const hadLoadedYear = this.activeLoadedYear !== null;
         this.activeLoadedYear = year;
         if (yearChanged) {
           this.currentPage = 1;
           this.transactions = [];
           this.initialLoading = true;
+          if (hadLoadedYear) {
+            this.dateFrom = '';
+            this.dateTo = '';
+          }
         }
         this.loadTransactionsPage(year);
       })
@@ -166,6 +173,8 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
           search: this.searchQuery,
           currency: this.currencyFilter,
           settlement: this.settlementFilter,
+          dateFrom: this.dateFrom,
+          dateTo: this.dateTo,
           targetId
         },
         { forceRefresh: options?.forceRefresh }
@@ -178,10 +187,14 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
         const hasFilters =
           this.currencyFilter !== 'ALL' ||
           this.settlementFilter !== 'ALL' ||
+          Boolean(this.dateFrom) ||
+          Boolean(this.dateTo) ||
           Boolean(this.searchQuery.trim());
         if (hasFilters) {
           this.currencyFilter = 'ALL';
           this.settlementFilter = 'ALL';
+          this.dateFrom = '';
+          this.dateTo = '';
           this.searchQuery = '';
           this.pendingTargetId = targetId;
           await this.loadTransactionsPage(year, {
@@ -229,6 +242,13 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   }
 
   onFilterChange(): void {
+    this.currentPage = 1;
+    this.loadTransactionsPage(this.stateService.activeYear);
+  }
+
+  clearDateFilter(): void {
+    this.dateFrom = '';
+    this.dateTo = '';
     this.currentPage = 1;
     this.loadTransactionsPage(this.stateService.activeYear);
   }

@@ -1,7 +1,10 @@
-import { DynamoDB, HandledError, ResourceController } from 'idea-aws';
+import { DynamoDB, HandledError, ResourceController, S3 } from 'idea-aws';
 import { FiscalMonthlyReport } from '../models/fiscal-report.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
+
+const PROJECT = process.env.PROJECT || 'esn-poland-finances';
+const S3_BUCKET_MEDIA = process.env.S3_BUCKET_MEDIA || `${PROJECT}-media`;
 
 const DDB_TABLES = {
   fiscalReports: process.env.DDB_TABLE_fiscal_reports || 'esn-poland-finances-dev-fiscal_reports',
@@ -9,6 +12,7 @@ const DDB_TABLES = {
 };
 
 const ddb = new DynamoDB();
+const s3 = new S3();
 
 export const handler = (ev: any, _: any, cb: any): Promise<void> => new FiscalReportsRC(ev, cb).handleRequest();
 
@@ -110,11 +114,22 @@ class FiscalReportsRC extends ResourceController {
         return seeded;
       }
 
-      return items.map((r: any) => new FiscalMonthlyReport(r));
+      return Promise.all(items.map((r: any) => this.signReportAttachment(new FiscalMonthlyReport(r))));
     }
 
     const all = await ddb.scan({ TableName: DDB_TABLES.fiscalReports }).catch(() => []);
-    return (all || []).map((r: any) => new FiscalMonthlyReport(r));
+    return Promise.all((all || []).map((r: any) => this.signReportAttachment(new FiscalMonthlyReport(r))));
+  }
+
+  private async signReportAttachment(report: FiscalMonthlyReport): Promise<FiscalMonthlyReport> {
+    if (report.reportAttachment?.s3Key) {
+      try {
+        report.reportAttachment.url = (await s3.signedURLGet(S3_BUCKET_MEDIA, report.reportAttachment.s3Key)).url;
+      } catch {
+        // Preserve existing url if presigning fails
+      }
+    }
+    return report;
   }
 
   protected async getResource(): Promise<any> {
@@ -130,7 +145,7 @@ class FiscalReportsRC extends ResourceController {
       this.returnStatusCode = 404;
       throw new HandledError('Fiscal report not found');
     }
-    return new FiscalMonthlyReport(report);
+    return this.signReportAttachment(new FiscalMonthlyReport(report));
   }
 
   protected async postResources(): Promise<any> {
@@ -156,6 +171,6 @@ class FiscalReportsRC extends ResourceController {
       TableName: DDB_TABLES.fiscalReports,
       Item: report
     });
-    return report;
+    return this.signReportAttachment(report);
   }
 }

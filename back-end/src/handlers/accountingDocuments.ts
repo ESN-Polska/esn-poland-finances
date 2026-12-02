@@ -4,6 +4,7 @@ import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { syncDocumentToTransactions } from '../services/financesSync';
 import { resolveNbpEurRateBeforeDate } from '../services/nbpExchangeRate';
+import { matchesSearch, normalizeSearchText } from '../models/search.util';
 import { paginateItems, parsePaginationParams } from '../utils/pagination';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
@@ -132,6 +133,8 @@ class AccountingDocumentsRC extends ResourceController {
     const statusFilter = String(q.status || 'ALL').toUpperCase();
     const extraFilter = String(q.extra || 'ALL').toUpperCase();
     const currencyFilter = String(q.currency || 'ALL').toUpperCase();
+    const dateFrom = String(q.dateFrom || '').trim().substring(0, 10);
+    const dateTo = String(q.dateTo || '').trim().substring(0, 10);
 
     let list = records;
     if (typeFilter === 'COST') {
@@ -158,19 +161,36 @@ class AccountingDocumentsRC extends ResourceController {
       list = list.filter((d) => d.source === 'KSEF' || Boolean(d.ksefNumber));
     }
 
-    if (!search) return list;
+    if (dateFrom) {
+      list = list.filter((d) => {
+        const docDate = (d.issuedOn || d.saleDate || '').substring(0, 10);
+        return Boolean(docDate) && docDate >= dateFrom;
+      });
+    }
+
+    if (dateTo) {
+      list = list.filter((d) => {
+        const docDate = (d.issuedOn || d.saleDate || '').substring(0, 10);
+        return Boolean(docDate) && docDate <= dateTo;
+      });
+    }
+
+    const normalizedSearch = normalizeSearchText(search);
+    if (!normalizedSearch) return list;
 
     return list.filter(
       (d) =>
-        d.invoiceNumber?.toLowerCase().includes(search) ||
-        d.ksefNumber?.toLowerCase().includes(search) ||
-        d.issuedBy?.toLowerCase().includes(search) ||
-        d.issuedByTaxId?.toLowerCase().includes(search) ||
-        d.issuedTo?.toLowerCase().includes(search) ||
-        d.issuedToTaxId?.toLowerCase().includes(search) ||
-        d.notes?.toLowerCase().includes(search) ||
+        matchesSearch(d.invoiceNumber, normalizedSearch) ||
+        matchesSearch(d.ksefNumber, normalizedSearch) ||
+        matchesSearch(d.issuedBy, normalizedSearch) ||
+        matchesSearch(d.issuedByTaxId, normalizedSearch) ||
+        matchesSearch(d.issuedTo, normalizedSearch) ||
+        matchesSearch(d.issuedToTaxId, normalizedSearch) ||
+        matchesSearch(d.notes, normalizedSearch) ||
         d.codeAllocations?.some(
-          (a) => (a.code || a.linkedCode)?.toLowerCase().includes(search) || a.description?.toLowerCase().includes(search)
+          (a) =>
+            matchesSearch(a.code || a.linkedCode, normalizedSearch) ||
+            matchesSearch(a.description, normalizedSearch)
         )
     );
   }

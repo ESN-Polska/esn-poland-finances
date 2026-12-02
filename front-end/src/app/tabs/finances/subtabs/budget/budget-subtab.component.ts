@@ -27,6 +27,7 @@ import {
 } from '@models/annual-budget.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { TermDeposit } from '@models/subledgers.model';
+import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { AppPermission } from '@models/configurations.model';
 import { BudgetExportModalComponent } from '../../modals/budget-export-modal/budget-export-modal.component';
 import { AmendmentModalComponent } from '../../modals/amendment-modal/amendment-modal.component';
@@ -718,33 +719,31 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       return res;
     }
 
-    const q = this.searchQuery.toLowerCase().trim();
+    const q = normalizeSearchText(this.searchQuery.trim());
     return res.filter((cat) => {
-      const catNamePl = cat.name?.pl?.toLowerCase() || '';
-      const catNameEn = cat.name?.en?.toLowerCase() || '';
-      if (catNamePl.includes(q) || catNameEn.includes(q) || String(cat.number).includes(q)) {
+      if (matchesSearch(cat.name?.pl, q) || matchesSearch(cat.name?.en, q) || String(cat.number).includes(q)) {
         return true;
       }
       const checkItems = (items: (DynamicBudgetGroup | BudgetLineItem)[]): boolean => {
         for (const it of items || []) {
           if (isBudgetLine(it)) {
             if (
-              it.number?.toLowerCase().includes(q) ||
-              it.code?.toLowerCase().includes(q) ||
-              it.name?.pl?.toLowerCase().includes(q) ||
-              it.name?.en?.toLowerCase().includes(q) ||
-              it.notes?.toLowerCase().includes(q) ||
-              it.description?.pl?.toLowerCase().includes(q) ||
-              it.description?.en?.toLowerCase().includes(q)
+              matchesSearch(it.number, q) ||
+              matchesSearch(it.code, q) ||
+              matchesSearch(it.name?.pl, q) ||
+              matchesSearch(it.name?.en, q) ||
+              matchesSearch(it.notes, q) ||
+              matchesSearch(it.description?.pl, q) ||
+              matchesSearch(it.description?.en, q)
             ) {
               return true;
             }
           } else if (isBudgetGroup(it)) {
             if (
-              it.number?.toLowerCase().includes(q) ||
-              (it.code && it.code.toLowerCase().includes(q)) ||
-              it.name?.pl?.toLowerCase().includes(q) ||
-              it.name?.en?.toLowerCase().includes(q)
+              matchesSearch(it.number, q) ||
+              matchesSearch(it.code, q) ||
+              matchesSearch(it.name?.pl, q) ||
+              matchesSearch(it.name?.en, q)
             ) {
               return true;
             }

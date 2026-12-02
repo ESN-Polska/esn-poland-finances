@@ -7,6 +7,10 @@
   position: relative;
   width: 100%;
 
+  &.isOpen {
+    z-index: 30;
+  }
+
   &.disabled {
     opacity: 0.6;
     pointer-events: none;

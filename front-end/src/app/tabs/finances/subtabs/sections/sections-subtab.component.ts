@@ -9,6 +9,7 @@ import { KsefSyncService } from '../../../../services/ksef-sync.service';
 import { AppService } from '../../../../app.service';
 import { DocumentRecord } from '@models/accounting-document.model';
 import { formatNip, normalizeNip } from '@models/nip.util';
+import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { SectionSubAccount, InternalTransfer, DelegationRecord } from '@models/subledgers.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AppPermission } from '@models/configurations.model';
@@ -178,13 +179,14 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
 
   get filteredSections(): SectionSubAccount[] {
     if (!this.searchQuery.trim()) return this.sections;
-    const q = this.searchQuery.toLowerCase().trim();
-    const qDigits = q.replace(/[^0-9]/g, '');
+    const raw = this.searchQuery.trim();
+    const q = normalizeSearchText(raw);
+    const qDigits = raw.replace(/[^0-9]/g, '');
     return this.sections.filter(
       (s) =>
-        (s.sectionCode || '').toLowerCase().includes(q) ||
-        (s.sectionName || '').toLowerCase().includes(q) ||
-        (s.universityName || '').toLowerCase().includes(q) ||
+        matchesSearch(s.sectionCode, q) ||
+        matchesSearch(s.sectionName, q) ||
+        matchesSearch(s.universityName, q) ||
         (qDigits && s.getAllNips().some((nip) => nip.includes(qDigits)))
     );
   }

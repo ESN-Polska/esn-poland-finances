@@ -6,6 +6,7 @@ import { FinancesNavigationService } from '../../../../services/finances-navigat
 import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import { AdvanceRecord } from '@models/subledgers.model';
+import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { AppPermission } from '@models/configurations.model';
 
 @Component({
@@ -80,12 +81,12 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
 
   get filteredAdvances(): AdvanceRecord[] {
     if (!this.searchQuery.trim()) return this.advances;
-    const q = this.searchQuery.toLowerCase().trim();
+    const q = normalizeSearchText(this.searchQuery.trim());
     return this.advances.filter(
       (a) =>
-        a.recipientName.toLowerCase().includes(q) ||
-        a.purpose?.toLowerCase().includes(q) ||
-        a.id.toLowerCase().includes(q)
+        matchesSearch(a.recipientName, q) ||
+        matchesSearch(a.purpose, q) ||
+        matchesSearch(a.id, q)
     );
   }
 

@@ -113,7 +113,7 @@
             <select class="stdSelect" [(ngModel)]="selectedFiscalIdToAdd">
               <option value="">{{ 'FINANCES.TRANSACTIONS.SELECT_FISCAL_PH' | translate }}</option>
               <option *ngFor="let rep of availableFiscalReports" [value]="rep.id">
-                Raport {{ rep.monthName }} {{ rep.year }} ({{ (rep.totalGross || 0) | number:'1.2-2' }} PLN)
+                {{ rep.getMonthName(app.currentLanguage) }} {{ rep.year }} ({{ (rep.totalGross || 0) | number:'1.2-2' }} PLN)
               </option>
             </select>
             <ion-button

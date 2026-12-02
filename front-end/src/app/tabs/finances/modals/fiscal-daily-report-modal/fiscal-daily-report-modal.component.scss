@@ -1,0 +1,148 @@
+.modalContent {
+  --background: var(--bg-body, #f8fafc);
+}
+
+.formContainer {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.contextPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.12);
+  color: var(--ion-color-primary, #00aeef);
+}
+
+.formSection {
+  background: var(--bg-card, #ffffff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.inputGrid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+
+  @media (max-width: 520px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.inputGrid3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+
+  @media (max-width: 560px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.inputField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fieldLabel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-medium, #475569);
+}
+
+.autoCalcTag {
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.1);
+  color: var(--ion-color-primary, #00aeef);
+}
+
+.stdInput,
+.stdTextarea {
+  width: 100%;
+  border: 1px solid var(--border-color, #cbd5e1);
+  border-radius: 8px;
+  padding: 9px 11px;
+  font-size: 0.92rem;
+  background: var(--ion-color-step-50, #f8fafc);
+  color: var(--text-dark, #0f172a);
+  outline: none;
+  box-sizing: border-box;
+
+  &:focus {
+    border-color: var(--ion-color-primary, #00aeef);
+  }
+
+  &:disabled {
+    opacity: 0.65;
+  }
+}
+
+.amountInput {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.readonlyNetInput {
+  background: var(--ion-color-step-100, #f1f5f9);
+  color: var(--ion-color-step-700, #334155);
+  border-style: dashed;
+  cursor: default;
+
+  &:focus {
+    border-color: var(--border-color, #cbd5e1);
+  }
+}
+
+.modalFooterActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 6px 12px;
+}
+
+:host-context(body.dark),
+body.dark {
+  .formSection {
+    background: var(--ion-card-background, #1e293b);
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .fieldLabel {
+    color: #cbd5e1;
+  }
+
+  .stdInput,
+  .stdTextarea {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #f8fafc;
+  }
+
+  .readonlyNetInput {
+    background: rgba(255, 255, 255, 0.03);
+    color: #cbd5e1;
+    border-color: rgba(255, 255, 255, 0.14);
+  }
+}

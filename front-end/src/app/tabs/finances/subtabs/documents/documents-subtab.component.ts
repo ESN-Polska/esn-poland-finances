@@ -56,6 +56,8 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   statusFilter: 'ALL' | 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' = 'ALL';
   extraFilter: 'ALL' | 'NEEDS_CODING' | 'KSEF' = 'ALL';
   currencyFilter: 'ALL' | 'PLN' | 'EUR' = 'ALL';
+  dateFrom: string = '';
+  dateTo: string = '';
   highlightedDocId: string | null = null;
   codeFilter: string | null = null;
 
@@ -128,11 +130,16 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     this.subs.push(
       this.stateService.activeYear$.subscribe((year) => {
         const yearChanged = this.activeLoadedYear !== year;
+        const hadLoadedYear = this.activeLoadedYear !== null;
         this.activeLoadedYear = year;
         if (yearChanged) {
           this.currentPage = 1;
           this.documents = [];
           this.initialLoading = true;
+          if (hadLoadedYear) {
+            this.dateFrom = '';
+            this.dateTo = '';
+          }
         }
         this.loadDocumentsPage(year);
       })
@@ -220,6 +227,8 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
           status: this.statusFilter,
           extra: this.extraFilter,
           currency: this.currencyFilter,
+          dateFrom: this.dateFrom,
+          dateTo: this.dateTo,
           targetId
         },
         { forceRefresh: options?.forceRefresh }
@@ -234,12 +243,16 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
           this.statusFilter !== 'ALL' ||
           this.extraFilter !== 'ALL' ||
           this.currencyFilter !== 'ALL' ||
+          Boolean(this.dateFrom) ||
+          Boolean(this.dateTo) ||
           Boolean(this.searchQuery.trim());
         if (hasFilters) {
           this.typeFilter = 'ALL';
           this.statusFilter = 'ALL';
           this.extraFilter = 'ALL';
           this.currencyFilter = 'ALL';
+          this.dateFrom = '';
+          this.dateTo = '';
           this.searchQuery = '';
           this.codeFilter = null;
           this.pendingTargetId = targetId;
@@ -291,6 +304,13 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   }
 
   onFilterChange(): void {
+    this.currentPage = 1;
+    this.loadDocumentsPage(this.stateService.activeYear);
+  }
+
+  clearDateFilter(): void {
+    this.dateFrom = '';
+    this.dateTo = '';
     this.currentPage = 1;
     this.loadDocumentsPage(this.stateService.activeYear);
   }

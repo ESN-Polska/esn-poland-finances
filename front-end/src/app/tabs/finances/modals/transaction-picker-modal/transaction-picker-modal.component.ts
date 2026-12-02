@@ -2,6 +2,7 @@ import { AfterViewInit, Component, Input, OnInit, ViewChild, ElementRef, inject 
 import { ModalController } from '@ionic/angular';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AccountingDocumentType } from '@models/accounting-document.model';
+import { normalizeSearchText } from '@models/search.util';
 import { FinancesService } from '../../../../services/finances.service';
 
 export type TxDirectionFilter = 'ALL' | 'OUTFLOW' | 'INFLOW';
@@ -122,8 +123,8 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
   }
 
   private applyFilters(): void {
-    const q = this.searchQuery.trim().toLowerCase();
-    const qDot = q.replace(/,/g, '.').replace(/\s+/g, '');
+    const q = normalizeSearchText(this.searchQuery.trim());
+    const qDot = this.searchQuery.trim().toLowerCase().replace(/,/g, '.').replace(/\s+/g, '');
 
     this.filteredTransactions = this.sortedTransactions.filter((tx) => {
       if (this.directionFilter === 'OUTFLOW' && tx.amount >= 0) return false;
@@ -132,14 +133,16 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
 
       if (!q) return true;
 
-      const party = (tx.partyName || '').toLowerCase();
-      const title = (tx.transferTitle || '').toLowerCase();
+      const party = normalizeSearchText(tx.partyName);
+      const title = normalizeSearchText(tx.transferTitle);
       const isoDate = (tx.bookingDate || tx.operationDate || '').toLowerCase();
       const plDate = this.formatPlDate(isoDate);
       const amtAbs = Math.abs(tx.amount).toFixed(2);
       const amtRaw = String(tx.amount);
-      const directCode = (tx.directBudgetCode || '').toLowerCase();
-      const settlementLabels = (tx.settlements || []).map((s) => (s.targetLabel || '').toLowerCase()).join(' ');
+      const directCode = normalizeSearchText(tx.directBudgetCode);
+      const settlementLabels = normalizeSearchText(
+        (tx.settlements || []).map((s) => s.targetLabel || '').join(' ')
+      );
 
       return (
         party.includes(q) ||

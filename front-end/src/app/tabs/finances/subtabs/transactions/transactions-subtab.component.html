@@ -47,6 +47,33 @@
           </ion-select>
         </div>
 
+        <!-- Date Range Filter -->
+        <div class="dropdownGroup dateRangeGroup">
+          <span class="dropdownLabel">{{ 'FINANCES.DATE_FROM' | translate }}:</span>
+          <input
+            type="date"
+            class="dateFilterInput"
+            [(ngModel)]="dateFrom"
+            (ngModelChange)="onFilterChange()"
+          />
+          <span class="dropdownLabel">{{ 'FINANCES.DATE_TO' | translate }}:</span>
+          <input
+            type="date"
+            class="dateFilterInput"
+            [(ngModel)]="dateTo"
+            (ngModelChange)="onFilterChange()"
+          />
+          <button
+            *ngIf="dateFrom || dateTo"
+            type="button"
+            class="clearDateBtn"
+            (click)="clearDateFilter()"
+            [title]="'COMMON.CLEAR' | translate"
+          >
+            <ion-icon name="close-circle"></ion-icon>
+          </button>
+        </div>
+
         <!-- Import Button -->
         <ion-button
           fill="solid"

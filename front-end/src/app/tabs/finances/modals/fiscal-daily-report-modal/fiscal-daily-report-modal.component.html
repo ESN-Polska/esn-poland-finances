@@ -1,0 +1,144 @@
+<ion-header>
+  <ion-toolbar color="ideaToolbar">
+    <ion-title>
+      {{ (isNew ? 'FINANCES.FISCAL.MODAL_ADD_TITLE' : 'FINANCES.FISCAL.MODAL_EDIT_TITLE') | translate }}
+    </ion-title>
+    <ion-buttons slot="end">
+      <ion-button (click)="dismiss()">
+        <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="modalContent">
+  <div class="formContainer">
+    <div class="contextPill" *ngIf="monthReport">
+      <ion-icon name="calendar-outline"></ion-icon>
+      <span>{{ monthReport.getMonthName(app.currentLanguage) }} {{ monthReport.year }}</span>
+    </div>
+
+    <div class="formSection">
+      <div class="inputField">
+        <label class="fieldLabel" for="fiscalReportNumber">
+          {{ 'FINANCES.FISCAL.FIELD_REPORT_NO' | translate }} *
+        </label>
+        <input
+          id="fiscalReportNumber"
+          type="text"
+          class="stdInput"
+          [(ngModel)]="reportNumber"
+          [disabled]="!canEdit"
+          [placeholder]="'FINANCES.FISCAL.REPORT_NO_PH' | translate"
+        />
+      </div>
+
+      <div class="inputGrid2">
+        <div class="inputField">
+          <label class="fieldLabel" for="fiscalSaleDate">
+            {{ 'FINANCES.FISCAL.COL_SALE_DATE' | translate }} *
+          </label>
+          <input
+            id="fiscalSaleDate"
+            type="date"
+            class="stdInput"
+            [ngModel]="saleDate"
+            (ngModelChange)="onSaleDateChange($event)"
+            [disabled]="!canEdit"
+          />
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel" for="fiscalPrintDate">
+            {{ 'FINANCES.FISCAL.COL_PRINT_DATE' | translate }}
+          </label>
+          <input
+            id="fiscalPrintDate"
+            type="date"
+            class="stdInput"
+            [ngModel]="printDate"
+            (ngModelChange)="onPrintDateChange($event)"
+            [disabled]="!canEdit"
+          />
+        </div>
+      </div>
+
+      <div class="inputGrid3">
+        <div class="inputField">
+          <label class="fieldLabel" for="fiscalGrossAmount">
+            {{ 'FINANCES.FISCAL.COL_GROSS' | translate }} *
+          </label>
+          <input
+            id="fiscalGrossAmount"
+            type="text"
+            inputmode="decimal"
+            class="stdInput amountInput"
+            [(ngModel)]="grossInput"
+            [disabled]="!canEdit"
+            placeholder="0,00"
+          />
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel" for="fiscalVatAmount">
+            {{ 'FINANCES.FISCAL.COL_VAT' | translate }}
+          </label>
+          <input
+            id="fiscalVatAmount"
+            type="text"
+            inputmode="decimal"
+            class="stdInput amountInput"
+            [(ngModel)]="vatInput"
+            [disabled]="!canEdit"
+            placeholder="0,00"
+          />
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel" for="fiscalNetAmount">
+            {{ 'FINANCES.FISCAL.COL_NET' | translate }}
+            <span class="autoCalcTag">{{ 'FINANCES.FISCAL.NET_AUTO_TAG' | translate }}</span>
+          </label>
+          <input
+            id="fiscalNetAmount"
+            type="text"
+            class="stdInput amountInput readonlyNetInput"
+            [value]="formattedNetPreview"
+            readonly
+            tabindex="-1"
+          />
+        </div>
+      </div>
+    </div>
+
+    <div class="formSection">
+      <div class="inputField">
+        <label class="fieldLabel" for="fiscalDailyNotes">
+          {{ 'FINANCES.FISCAL.FIELD_NOTES' | translate }}
+        </label>
+        <textarea
+          id="fiscalDailyNotes"
+          class="stdTextarea"
+          rows="3"
+          [(ngModel)]="notes"
+          [disabled]="!canEdit"
+          [placeholder]="'FINANCES.FISCAL.NOTES_PH' | translate"
+        ></textarea>
+      </div>
+    </div>
+  </div>
+</ion-content>
+
+<ion-footer>
+  <ion-toolbar>
+    <div class="modalFooterActions">
+      <ion-button fill="clear" color="medium" (click)="dismiss()">
+        {{ 'COMMON.CANCEL' | translate }}
+      </ion-button>
+      <ion-button fill="solid" color="primary" [disabled]="!canEdit || saving" (click)="save()">
+        <ion-icon slot="start" name="save-outline"></ion-icon>
+        {{ (isNew ? 'COMMON.ADD' : 'COMMON.SAVE') | translate }}
+      </ion-button>
+    </div>
+  </ion-toolbar>
+</ion-footer>

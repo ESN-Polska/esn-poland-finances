@@ -1,0 +1,127 @@
+<ion-header>
+  <ion-toolbar color="ideaToolbar">
+    <ion-title>
+      {{ (isNew ? 'FINANCES.MEETINGS.ADD_SUB_BUDGET' : 'FINANCES.MEETINGS.EDIT_SUB_BUDGET') | translate }}
+    </ion-title>
+    <ion-buttons slot="end">
+      <ion-button (click)="dismiss()">
+        <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="modalContent">
+  <div class="formContainer">
+    <!-- Basic Info & Parent Budget Lines -->
+    <div class="formSection">
+      <h4 class="sectionHeading">{{ 'FINANCES.MEETINGS.MODAL_BASIC_SECTION' | translate }}</h4>
+
+      <div class="inputField">
+        <label class="fieldLabel" for="subBudgetName">{{ 'FINANCES.MEETINGS.NAME_LABEL' | translate }} *</label>
+        <input
+          id="subBudgetName"
+          type="text"
+          class="stdInput"
+          [(ngModel)]="name"
+          [disabled]="!canEdit"
+          [placeholder]="'FINANCES.MEETINGS.NAME_PH' | translate"
+        />
+      </div>
+
+      <div class="inputGrid2">
+        <div class="inputField">
+          <label class="fieldLabel" for="subBudgetCode">{{ 'FINANCES.MEETINGS.CODE_LABEL' | translate }} *</label>
+          <input
+            id="subBudgetCode"
+            type="text"
+            class="stdInput codeInput"
+            [(ngModel)]="code"
+            [disabled]="!canEdit"
+            [placeholder]="'FINANCES.MEETINGS.CODE_PH' | translate"
+          />
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel" for="subBudgetStatus">{{ 'FINANCES.MEETINGS.COL_STATUS' | translate }}</label>
+          <select
+            id="subBudgetStatus"
+            class="stdSelect"
+            [(ngModel)]="status"
+            [disabled]="!canEdit"
+          >
+            <option value="OPEN">{{ 'FINANCES.MEETINGS.STATUS_OPEN' | translate }}</option>
+            <option value="SETTLED">{{ 'FINANCES.MEETINGS.STATUS_SETTLED' | translate }}</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="inputField">
+        <label class="fieldLabel">{{ 'FINANCES.MEETINGS.PARENT_REVENUE_LINE_LABEL' | translate }}</label>
+        <app-code-select
+          [year]="year"
+          [allowedCategories]="['BUDGET_LINE']"
+          budgetLineType="REVENUE"
+          [disabled]="!canEdit"
+          [(ngModel)]="revenueBudgetCode"
+          [placeholder]="'FINANCES.MEETINGS.SELECT_REVENUE_LINE_PH' | translate"
+        ></app-code-select>
+      </div>
+
+      <div class="inputField">
+        <label class="fieldLabel">{{ 'FINANCES.MEETINGS.PARENT_EXPENSE_LINE_LABEL' | translate }}</label>
+        <app-code-select
+          [year]="year"
+          [allowedCategories]="['BUDGET_LINE']"
+          budgetLineType="EXPENSE"
+          [disabled]="!canEdit"
+          [(ngModel)]="expenseBudgetCode"
+          [placeholder]="'FINANCES.MEETINGS.SELECT_EXPENSE_LINE_PH' | translate"
+        ></app-code-select>
+      </div>
+    </div>
+
+    <!-- Links & Notes -->
+    <div class="formSection">
+      <h4 class="sectionHeading">{{ 'FINANCES.MEETINGS.MODAL_LINKS_NOTES_SECTION' | translate }}</h4>
+
+      <div class="inputField">
+        <label class="fieldLabel" for="subBudgetUrl">{{ 'FINANCES.MEETINGS.SPREADSHEET_URL_LABEL' | translate }}</label>
+        <input
+          id="subBudgetUrl"
+          type="url"
+          class="stdInput"
+          [(ngModel)]="budgetUrl"
+          [disabled]="!canEdit"
+          placeholder="https://docs.google.com/spreadsheets/..."
+        />
+      </div>
+
+      <div class="inputField">
+        <label class="fieldLabel" for="subBudgetNotes">{{ 'FINANCES.MEETINGS.NOTES_LABEL' | translate }}</label>
+        <textarea
+          id="subBudgetNotes"
+          class="stdTextarea"
+          rows="2"
+          [(ngModel)]="notes"
+          [disabled]="!canEdit"
+          [placeholder]="'FINANCES.MEETINGS.NOTES_PH' | translate"
+        ></textarea>
+      </div>
+    </div>
+  </div>
+</ion-content>
+
+<ion-footer>
+  <ion-toolbar>
+    <div class="modalFooterActions">
+      <ion-button fill="clear" color="medium" (click)="dismiss()">
+        {{ 'COMMON.CANCEL' | translate }}
+      </ion-button>
+      <ion-button fill="solid" color="primary" [disabled]="!canEdit || saving" (click)="save()">
+        <ion-icon slot="start" name="save-outline"></ion-icon>
+        {{ (isNew ? 'COMMON.ADD' : 'COMMON.SAVE') | translate }}
+      </ion-button>
+    </div>
+  </ion-toolbar>
+</ion-footer>

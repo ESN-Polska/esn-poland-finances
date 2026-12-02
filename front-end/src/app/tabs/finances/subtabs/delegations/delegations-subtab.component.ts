@@ -7,6 +7,7 @@ import { FinancesNavigationService } from '../../../../services/finances-navigat
 import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import { DelegationRecord } from '@models/subledgers.model';
+import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AppPermission } from '@models/configurations.model';
 
@@ -146,12 +147,12 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
 
   get filteredDelegations(): DelegationRecord[] {
     if (!this.searchQuery.trim()) return this.delegations;
-    const q = this.searchQuery.toLowerCase().trim();
+    const q = normalizeSearchText(this.searchQuery.trim());
     return this.delegations.filter(
       (d) =>
-        d.attendeeName.toLowerCase().includes(q) ||
-        d.destination?.toLowerCase().includes(q) ||
-        d.purpose?.toLowerCase().includes(q)
+        matchesSearch(d.attendeeName, q) ||
+        matchesSearch(d.destination, q) ||
+        matchesSearch(d.purpose, q)
     );
   }
 

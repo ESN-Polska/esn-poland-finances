@@ -22,12 +22,14 @@
 }
 
 .monthsScrollWrapper {
+  display: flex;
   overflow-x: auto;
   padding-bottom: 4px;
 
   .monthsRow {
     display: flex;
     gap: 8px;
+    margin: 0 auto;
 
     .monthTabBtn {
       background: var(--ion-card-background, #ffffff);
@@ -38,14 +40,23 @@
       flex-direction: column;
       gap: 2px;
       align-items: flex-start;
+      flex-shrink: 0;
       cursor: pointer;
       min-width: 100px;
       transition: all 0.15s ease;
 
       .mName {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
         font-weight: 700;
         font-size: 0.85rem;
         color: var(--ion-color-step-800, #1e293b);
+
+        .mAttachIcon {
+          font-size: 0.85rem;
+          color: var(--ion-color-primary, #00aeef);
+        }
       }
 
       .mTotal {
@@ -79,6 +90,8 @@
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
 
     .headerLeft {
       h3 {
@@ -100,6 +113,10 @@
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 12px;
+
+  @media (max-width: 600px) {
+    grid-template-columns: 1fr;
+  }
 
   .totalCol {
     background: var(--ion-color-step-50, #f8fafc);
@@ -140,6 +157,12 @@
       font-weight: 700;
       color: var(--ion-color-step-600, #475569);
       text-align: left;
+      white-space: nowrap;
+
+      &.colActions {
+        text-align: center;
+        width: 84px;
+      }
     }
 
     tbody tr {
@@ -153,6 +176,60 @@
     td {
       padding: 8px 10px;
       border-bottom: 1px solid var(--ion-color-step-150, #edf2f7);
+      vertical-align: middle;
+
+      &.colNotes {
+        max-width: 260px;
+
+        .notesCellText {
+          display: block;
+          white-space: pre-wrap;
+          word-break: break-word;
+          color: var(--ion-color-step-700, #334155);
+          font-size: 0.82rem;
+
+          &.empty {
+            color: var(--ion-color-step-400, #94a3b8);
+          }
+        }
+      }
+
+      &.colActions {
+        text-align: center;
+        white-space: nowrap;
+      }
+    }
+  }
+}
+
+.actionsRow,
+.attachmentActions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+
+  .actionIconBtn {
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    font-size: 1.15rem;
+    color: var(--ion-color-step-600, #475569);
+    padding: 4px;
+    display: inline-flex;
+    align-items: center;
+    border-radius: 6px;
+    text-decoration: none;
+    transition: all 0.12s ease;
+
+    &:hover {
+      color: var(--ion-color-primary, #00aeef);
+      background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.1);
+    }
+
+    &.dangerBtn:hover {
+      color: var(--ion-color-danger, #ef4444);
+      background: rgba(239, 68, 68, 0.1);
     }
   }
 }
@@ -162,4 +239,197 @@
   text-align: center;
   color: var(--ion-color-step-500, #64748b);
   font-size: 0.9rem;
+}
+
+.monthlyMetaGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+
+  @media (max-width: 768px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.monthlyAttachmentBox,
+.monthlyNotesBox {
+  background: var(--ion-color-step-50, #f8fafc);
+  border: 1px solid var(--ion-color-step-150, #edf2f7);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  .monthlyMetaHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 30px;
+
+    .monthlyMetaTitle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: var(--ion-color-step-600, #475569);
+    }
+  }
+
+  .monthlyNotesText {
+    margin: 0;
+    font-size: 0.88rem;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    color: var(--ion-color-step-800, #1e293b);
+  }
+
+  .monthlyNotesEmpty {
+    margin: 0;
+    font-size: 0.84rem;
+    font-style: italic;
+    color: var(--ion-color-step-400, #94a3b8);
+  }
+
+  .monthlyNotesEdit {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+
+    .monthlyNotesTextarea {
+      width: 100%;
+      border: 1px solid var(--ion-color-step-250, #cbd5e1);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 0.88rem;
+      background: var(--ion-card-background, #ffffff);
+      color: var(--ion-color-step-900, #0f172a);
+      outline: none;
+      box-sizing: border-box;
+
+      &:focus {
+        border-color: var(--ion-color-primary, #00aeef);
+      }
+    }
+
+    .monthlyNotesActions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 6px;
+    }
+  }
+}
+
+.attachmentCard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--ion-card-background, #ffffff);
+  border: 1px solid var(--ion-color-step-200, #e2e8f0);
+  border-radius: 8px;
+  padding: 8px 10px;
+
+  .attachmentThumbLink {
+    display: inline-flex;
+    flex-shrink: 0;
+    width: 48px;
+    height: 48px;
+    border-radius: 6px;
+    overflow: hidden;
+    border: 1px solid var(--ion-color-step-200, #e2e8f0);
+
+    .attachmentThumb {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+  }
+
+  .attachmentPdfBadge {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 48px;
+    height: 48px;
+    border-radius: 6px;
+    background: rgba(239, 68, 68, 0.1);
+    color: #dc2626;
+    text-decoration: none;
+    font-size: 0.65rem;
+    font-weight: 800;
+    gap: 2px;
+
+    ion-icon {
+      font-size: 1.25rem;
+    }
+  }
+
+  .attachmentInfo {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+
+    .attachmentFileName {
+      font-size: 0.86rem;
+      font-weight: 600;
+      color: var(--ion-color-step-900, #0f172a);
+      text-decoration: none;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+
+      &:hover {
+        color: var(--ion-color-primary, #00aeef);
+        text-decoration: underline;
+      }
+    }
+
+    .attachmentFileMeta {
+      font-size: 0.75rem;
+      color: var(--ion-color-step-500, #64748b);
+    }
+  }
+}
+
+body.dark {
+  .monthlyAttachmentBox,
+  .monthlyNotesBox {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.1);
+
+    .monthlyNotesText {
+      color: #e2e8f0;
+    }
+
+    .monthlyNotesEdit .monthlyNotesTextarea {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: rgba(255, 255, 255, 0.16);
+      color: #f8fafc;
+    }
+  }
+
+  .attachmentCard {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.12);
+
+    .attachmentInfo .attachmentFileName {
+      color: #f8fafc;
+    }
+
+    .attachmentPdfBadge {
+      background: rgba(239, 68, 68, 0.16);
+      color: #f87171;
+    }
+  }
+
+  .dailyTableWrapper .dailyTable td.colNotes .notesCellText {
+    color: #cbd5e1;
+  }
 }

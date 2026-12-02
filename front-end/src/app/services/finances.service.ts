@@ -41,6 +41,8 @@ export interface DocumentsPageQuery {
   status?: 'ALL' | 'UNPAID' | 'PARTIALLY_PAID' | 'PAID';
   extra?: 'ALL' | 'NEEDS_CODING' | 'KSEF';
   currency?: 'ALL' | 'PLN' | 'EUR';
+  dateFrom?: string;
+  dateTo?: string;
   targetId?: string;
 }
 
@@ -50,6 +52,8 @@ export interface TransactionsPageQuery {
   search?: string;
   currency?: 'ALL' | 'PLN' | 'EUR';
   settlement?: 'ALL' | 'SETTLED' | 'UNSETTLED';
+  dateFrom?: string;
+  dateTo?: string;
   targetId?: string;
 }
 
@@ -217,6 +221,8 @@ export class FinancesService {
     const status = query.status || 'ALL';
     const extra = query.extra || 'ALL';
     const currency = query.currency || 'ALL';
+    const dateFrom = (query.dateFrom || '').trim();
+    const dateTo = (query.dateTo || '').trim();
 
     const params: Record<string, string | number | boolean> = {
       page,
@@ -227,9 +233,11 @@ export class FinancesService {
       currency
     };
     if (search) params['search'] = search;
+    if (dateFrom) params['dateFrom'] = dateFrom;
+    if (dateTo) params['dateTo'] = dateTo;
     if (query.targetId) params['targetId'] = query.targetId;
 
-    const cacheKey = `docs:page:${year}:${page}:${pageSize}:${type}:${status}:${extra}:${currency}:${search}`;
+    const cacheKey = `docs:page:${year}:${page}:${pageSize}:${type}:${status}:${extra}:${currency}:${dateFrom}:${dateTo}:${search}`;
     if (!options?.forceRefresh && !query.targetId) {
       const cached = this.getCached<PaginatedResponse<DocumentRecord>>(this.documentsCache, cacheKey);
       if (cached) return cached;
@@ -251,7 +259,7 @@ export class FinancesService {
         totalPages: typeof raw?.totalPages === 'number' ? raw.totalPages : 1,
         ...(typeof raw?.targetPage === 'number' ? { targetPage: raw.targetPage } : {})
       };
-      const resolvedKey = `docs:page:${year}:${res.page}:${res.pageSize}:${type}:${status}:${extra}:${currency}:${search}`;
+      const resolvedKey = `docs:page:${year}:${res.page}:${res.pageSize}:${type}:${status}:${extra}:${currency}:${dateFrom}:${dateTo}:${search}`;
       this.setCached(this.documentsCache, resolvedKey, res);
       return res;
     });
@@ -303,6 +311,8 @@ export class FinancesService {
     const search = (query.search || '').trim();
     const currency = query.currency || 'ALL';
     const settlement = query.settlement || 'ALL';
+    const dateFrom = (query.dateFrom || '').trim();
+    const dateTo = (query.dateTo || '').trim();
 
     const params: Record<string, string | number | boolean> = {
       page,
@@ -311,9 +321,11 @@ export class FinancesService {
       settlement
     };
     if (search) params['search'] = search;
+    if (dateFrom) params['dateFrom'] = dateFrom;
+    if (dateTo) params['dateTo'] = dateTo;
     if (query.targetId) params['targetId'] = query.targetId;
 
-    const cacheKey = `txs:page:${year}:${page}:${pageSize}:${currency}:${settlement}:${search}`;
+    const cacheKey = `txs:page:${year}:${page}:${pageSize}:${currency}:${settlement}:${dateFrom}:${dateTo}:${search}`;
     if (!options?.forceRefresh && !query.targetId) {
       const cached = this.getCached<PaginatedResponse<BankTransactionRecord>>(this.transactionsCache, cacheKey);
       if (cached) return cached;
@@ -335,7 +347,7 @@ export class FinancesService {
         totalPages: typeof raw?.totalPages === 'number' ? raw.totalPages : 1,
         ...(typeof raw?.targetPage === 'number' ? { targetPage: raw.targetPage } : {})
       };
-      const resolvedKey = `txs:page:${year}:${res.page}:${res.pageSize}:${currency}:${settlement}:${search}`;
+      const resolvedKey = `txs:page:${year}:${res.page}:${res.pageSize}:${currency}:${settlement}:${dateFrom}:${dateTo}:${search}`;
       this.setCached(this.transactionsCache, resolvedKey, res);
       return res;
     });
@@ -402,7 +414,12 @@ export class FinancesService {
 
   public async getMeetings(year: number): Promise<MeetingRecord[]> {
     const raw = await this.api.getResource(['financial-subledgers', 'meetings'], { params: { year } });
-    return Array.isArray(raw) ? raw.map((x) => new MeetingRecord(x)) : [];
+    const list = Array.isArray(raw) ? raw.map((x) => new MeetingRecord(x)) : [];
+    return list.sort((a, b) => {
+      const oa = a.displayOrder !== undefined ? a.displayOrder : Number.MAX_SAFE_INTEGER;
+      const ob = b.displayOrder !== undefined ? b.displayOrder : Number.MAX_SAFE_INTEGER;
+      return oa - ob;
+    });
   }
 
   public async saveMeeting(m: MeetingRecord): Promise<MeetingRecord> {

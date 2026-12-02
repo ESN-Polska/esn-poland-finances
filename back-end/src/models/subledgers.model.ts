@@ -141,7 +141,9 @@ export class MeetingRecord extends Resource {
   code: string; // "NA1", "kopik1", "CM1"
   name: string; // "National Assembly Warszawa"
   meetingType: 'STATUTORY' | 'FUNCTIONAL';
-  budgetCode: string; // Linked budget code (e.g. "NA")
+  budgetCode: string; // Legacy linked budget code (e.g. "NA")
+  revenueBudgetCode?: string; // Parent REVENUE budget line code
+  expenseBudgetCode?: string; // Parent EXPENSE budget line code
   budgetUrl?: string; // Link to Google Spreadsheets budget
   city?: string;
   startDate?: string;
@@ -151,6 +153,7 @@ export class MeetingRecord extends Resource {
   federationGrant: number;
   actualResult: number;
   status: 'OPEN' | 'SETTLED' | 'PLANNED' | 'COMPLETED';
+  displayOrder?: number;
   notes?: string;
 
   get meetingCode(): string {
@@ -209,7 +212,12 @@ export class MeetingRecord extends Resource {
     this.code = this.clean(x.code || x.meetingCode, String, '').trim();
     this.name = this.clean(x.name || x.meetingName, String, '');
     this.meetingType = this.clean(x.meetingType, String, 'STATUTORY') as 'STATUTORY' | 'FUNCTIONAL';
-    this.budgetCode = this.clean(x.budgetCode || x.linkedBudgetLineCode, String, '').trim();
+    this.revenueBudgetCode = this.clean(x.revenueBudgetCode, String, '').trim();
+    this.expenseBudgetCode = this.clean(x.expenseBudgetCode, String, '').trim();
+    this.budgetCode =
+      this.clean(x.budgetCode || x.linkedBudgetLineCode, String, '').trim() ||
+      this.expenseBudgetCode ||
+      this.revenueBudgetCode;
     this.budgetUrl = this.clean(x.budgetUrl || x.sheetUrl, String, '');
     this.city = this.clean(x.city, String, '');
     this.startDate = this.clean(x.startDate, String, '');
@@ -219,6 +227,10 @@ export class MeetingRecord extends Resource {
     this.federationGrant = this.clean(x.federationGrant, Number, 0);
     this.actualResult = Math.round((this.totalRevenue - this.totalCost + this.federationGrant) * 100) / 100;
     this.status = this.clean(x.status, String, 'OPEN') as 'OPEN' | 'SETTLED' | 'PLANNED' | 'COMPLETED';
+    this.displayOrder =
+      x.displayOrder !== undefined && x.displayOrder !== null
+        ? this.clean(x.displayOrder, Number)
+        : undefined;
     this.notes = this.clean(x.notes, String, '');
   }
 }
@@ -636,8 +648,8 @@ export class InternalTransfer extends Resource {
   date: string;
   fromBudgetCode: string;
   toBudgetCode: string;
-  fromCodeType?: 'BUDGET_LINE' | 'SUB_BUDGET' | 'SECTION';
-  toCodeType?: 'BUDGET_LINE' | 'SUB_BUDGET' | 'SECTION';
+  fromCodeType?: 'BUDGET_LINE' | 'SUB_BUDGET' | 'SECTION' | 'OUT_OF_BUDGET';
+  toCodeType?: 'BUDGET_LINE' | 'SUB_BUDGET' | 'SECTION' | 'OUT_OF_BUDGET';
   amount: number;
   justification: string;
   approvedBy: string;

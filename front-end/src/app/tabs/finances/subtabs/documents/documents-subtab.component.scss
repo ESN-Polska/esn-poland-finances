@@ -184,6 +184,38 @@
           min-width: 145px;
         }
       }
+
+      .dateFilterInput {
+        height: 42px;
+        background: var(--bg-body, #f8fafc);
+        border: 1px solid var(--border-color, #e2e8f0);
+        border-radius: 8px;
+        padding: 0 10px;
+        font-size: 0.88rem;
+        font-weight: 500;
+        color: var(--text-dark, #222428);
+        outline: none;
+        box-sizing: border-box;
+
+        &:focus {
+          border-color: var(--ion-color-primary, #00aeef);
+        }
+      }
+
+      .clearDateBtn {
+        background: transparent;
+        border: none;
+        padding: 0;
+        cursor: pointer;
+        color: var(--text-medium, #64748b);
+        font-size: 1.15rem;
+        display: inline-flex;
+        align-items: center;
+
+        &:hover {
+          color: var(--ion-color-danger, #ef4444);
+        }
+      }
     }
 
     .addDocBtn {

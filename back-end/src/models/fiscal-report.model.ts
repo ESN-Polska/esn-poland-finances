@@ -33,12 +33,25 @@ export class FiscalMonthlyReport extends Resource {
     this.monthNumber = v;
   }
 
-  get monthName(): string {
-    const names = [
+  static readonly MONTH_NAMES: Record<'pl' | 'en', string[]> = {
+    pl: [
       'Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec',
       'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień'
-    ];
-    return names[this.monthNumber - 1] || `Miesiąc ${this.monthNumber}`;
+    ],
+    en: [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December'
+    ]
+  };
+
+  getMonthName(lang: string = 'pl'): string {
+    const isEn = (lang || '').toLowerCase().startsWith('en');
+    const names = isEn ? FiscalMonthlyReport.MONTH_NAMES.en : FiscalMonthlyReport.MONTH_NAMES.pl;
+    return names[this.monthNumber - 1] || (isEn ? `Month ${this.monthNumber}` : `Miesiąc ${this.monthNumber}`);
+  }
+
+  get monthName(): string {
+    return this.getMonthName('pl');
   }
 
   get grossTotal(): number {
@@ -91,34 +104,45 @@ export class FiscalMonthlyReport extends Resource {
     this.monthNumber = parts.length > 1 ? parseInt(parts[1], 10) : 1;
 
     if (x.reportAttachment) {
+      const fileName = this.clean(x.reportAttachment.fileName || x.reportAttachment.name, String);
       this.reportAttachment = {
         fileId: this.clean(x.reportAttachment.fileId, String),
-        fileName: this.clean(x.reportAttachment.fileName, String),
+        fileName,
+        name: fileName,
         fileSize: this.clean(x.reportAttachment.fileSize, Number, 0),
         contentType: this.clean(x.reportAttachment.contentType, String, 'application/pdf'),
         s3Key: this.clean(x.reportAttachment.s3Key, String),
         url: this.clean(x.reportAttachment.url, String, ''),
         uploadedAt: this.clean(x.reportAttachment.uploadedAt, String, new Date().toISOString())
       };
+    } else {
+      this.reportAttachment = undefined;
     }
 
     this.dailyReports = Array.isArray(x.dailyReports)
-      ? x.dailyReports.map((dr: any, idx: number) => ({
-          id: this.clean(dr.id, String, `${this.id}_dr_${idx + 1}`),
-          monthReportId: this.clean(dr.monthReportId, String, this.id),
-          year: this.year,
-          monthKey: this.monthKey,
-          linkedBudgetCode: this.clean(dr.linkedBudgetCode, String, 'card'),
-          printDate: this.clean(dr.printDate, String, ''),
-          saleDate: this.clean(dr.saleDate, String, dr.printDate || ''),
-          dailyReportNumber: this.clean(dr.dailyReportNumber, String, `${idx + 1}`),
-          printoutCode: this.clean(dr.printoutCode, String, ''),
-          grossAmount: this.clean(dr.grossAmount, Number, 0),
-          vatAmount: this.clean(dr.vatAmount, Number, 0),
-          netAmount: this.clean(dr.netAmount, Number, Math.round((Number(dr.grossAmount || 0) - Number(dr.vatAmount || 0)) * 100) / 100),
-          reconciledTransactionId: this.clean(dr.reconciledTransactionId, String, ''),
-          notes: this.clean(dr.notes, String, '')
-        }))
+      ? x.dailyReports.map((dr: any, idx: number) => {
+          const resolvedReportNo = this.clean(dr.reportNumber || dr.dailyReportNumber, String, `${idx + 1}`);
+          const gross = this.clean(dr.grossAmount, Number, 0);
+          const vat = this.clean(dr.vatAmount, Number, 0);
+          const computedNet = Math.round((gross - vat) * 100) / 100;
+          return {
+            id: this.clean(dr.id, String, `${this.id}_dr_${idx + 1}`),
+            monthReportId: this.clean(dr.monthReportId, String, this.id),
+            year: this.year,
+            monthKey: this.monthKey,
+            linkedBudgetCode: this.clean(dr.linkedBudgetCode, String, 'card'),
+            printDate: this.clean(dr.printDate, String, ''),
+            saleDate: this.clean(dr.saleDate, String, dr.printDate || ''),
+            dailyReportNumber: resolvedReportNo,
+            reportNumber: resolvedReportNo,
+            printoutCode: this.clean(dr.printoutCode, String, ''),
+            grossAmount: gross,
+            vatAmount: vat,
+            netAmount: this.clean(dr.netAmount, Number, computedNet),
+            reconciledTransactionId: this.clean(dr.reconciledTransactionId, String, ''),
+            notes: this.clean(dr.notes, String, '')
+          };
+        })
       : [];
 
     this.recalculateMonthlyTotals();
