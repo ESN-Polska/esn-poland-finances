@@ -715,14 +715,27 @@ export interface TermDepositCapitalization {
   isSettled?: boolean;
 }
 
+export type TermDepositCapitalizationUnit = 'AT_MATURITY' | 'DAYS' | 'WEEKS' | 'MONTHS' | 'YEARS';
+
+const CAPITALIZATION_UNITS: ReadonlySet<string> = new Set([
+  'AT_MATURITY',
+  'DAYS',
+  'WEEKS',
+  'MONTHS',
+  'YEARS'
+]);
+
 export class TermDeposit extends Resource {
   id: string;
   year: number;
+  endedAtYear?: number;
   bankName: string;
   depositNumber: string;
   principalAmount: number;
   currency: Currency;
   interestRate: number; // e.g. 5.25 (%)
+  capitalizationIntervalUnit: TermDepositCapitalizationUnit;
+  capitalizationIntervalValue?: number; // e.g. 3 when unit is MONTHS
   startDate: string;
   maturityDate: string;
   capitalizedInterest: number;
@@ -773,10 +786,83 @@ export class TermDeposit extends Resource {
         }))
       : [];
 
+    const rawUnit = typeof x.capitalizationIntervalUnit === 'string' ? x.capitalizationIntervalUnit.trim() : '';
+    if (CAPITALIZATION_UNITS.has(rawUnit)) {
+      this.capitalizationIntervalUnit = rawUnit as TermDepositCapitalizationUnit;
+    } else if (x.capitalizationPeriod === 'QUARTERLY' || this.capitalizations.length > 0) {
+      this.capitalizationIntervalUnit = 'MONTHS';
+    } else {
+      this.capitalizationIntervalUnit = 'AT_MATURITY';
+    }
+
+    if (this.capitalizationIntervalUnit === 'AT_MATURITY') {
+      this.capitalizationIntervalValue = undefined;
+    } else {
+      const parsedVal = Number(x.capitalizationIntervalValue);
+      this.capitalizationIntervalValue =
+        Number.isFinite(parsedVal) && parsedVal >= 1
+          ? Math.round(parsedVal)
+          : 3;
+    }
+
     const sumCaps = this.capitalizations.reduce((acc, c) => acc + (Number(c.amount) || 0), 0);
-    this.capitalizedInterest = this.clean(x.capitalizedInterest ?? x.accruedInterest, Number, sumCaps);
+    const hasCustomTotal = x.capitalizedInterest !== undefined && x.capitalizedInterest !== null
+      ? x.capitalizedInterest
+      : x.accruedInterest;
+    this.capitalizedInterest =
+      this.capitalizationIntervalUnit !== 'AT_MATURITY' && this.capitalizations.length > 0
+        ? Math.round(sumCaps * 100) / 100
+        : this.clean(hasCustomTotal, Number, sumCaps);
     this.interestBudgetLineCode = this.clean(x.interestBudgetLineCode, String, '');
     this.status = this.clean(x.status, String, 'ACTIVE') as 'ACTIVE' | 'CLOSED' | 'MATURED' | 'BROKEN';
+    const rawEndedYear = Number(x.endedAtYear);
+    this.endedAtYear =
+      this.status !== 'ACTIVE' && Number.isFinite(rawEndedYear) && rawEndedYear > 1900
+        ? Math.round(rawEndedYear)
+        : undefined;
     this.notes = this.clean(x.notes, String, '');
   }
+}
+
+export function extractIsoYear(dateStr: unknown): number | undefined {
+  if (typeof dateStr !== 'string') return undefined;
+  const match = /^(\d{4})-\d{2}-\d{2}/.exec(dateStr.trim());
+  return match ? Number(match[1]) : undefined;
+}
+
+export function getTermDepositOriginYear(deposit: Pick<TermDeposit, 'year' | 'startDate'>): number {
+  const startYear = extractIsoYear(deposit.startDate);
+  if (startYear && Number.isFinite(startYear)) return startYear;
+  return Number(deposit.year) || new Date().getFullYear();
+}
+
+export function isTermDepositVisibleInYear(
+  deposit: Pick<TermDeposit, 'year' | 'startDate' | 'maturityDate' | 'status' | 'endedAtYear'>,
+  targetYear: number
+): boolean {
+  if (!Number.isFinite(targetYear)) return true;
+  const originYear = getTermDepositOriginYear(deposit);
+  const recordYear = Number(deposit.year) || originYear;
+
+  if (originYear > targetYear && recordYear > targetYear) {
+    return false;
+  }
+
+  if (originYear === targetYear || recordYear === targetYear) {
+    return true;
+  }
+
+  // Carried forward from an earlier year (< targetYear)
+  if (!deposit.status || deposit.status === 'ACTIVE') {
+    return true;
+  }
+
+  const endedYear =
+    (Number.isFinite(Number(deposit.endedAtYear)) && Number(deposit.endedAtYear) > 1900
+      ? Number(deposit.endedAtYear)
+      : undefined) ||
+    extractIsoYear(deposit.maturityDate) ||
+    recordYear;
+
+  return endedYear >= targetYear;
 }

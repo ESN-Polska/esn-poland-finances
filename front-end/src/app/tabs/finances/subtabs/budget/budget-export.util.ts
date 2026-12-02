@@ -147,7 +147,19 @@ export function computeCurrentBankBalances(
 
   let currentTermDeposits = startDeposits;
   if (Array.isArray(deposits) && deposits.length > 0) {
-    currentTermDeposits = deposits.reduce((sum, d) => sum + (Number(d.principalAmount) || 0), 0);
+    currentTermDeposits = deposits
+      .filter((d) => {
+        const isActive = !d.status || d.status === 'ACTIVE';
+        if (!isActive) return false;
+        if (asOfDate && d.startDate && d.startDate > asOfDate) return false;
+        return true;
+      })
+      .reduce((sum, d) => {
+        const principal = Number(d.principalAmount) || 0;
+        const curr = String(d.currency || 'PLN').toUpperCase();
+        return sum + (curr === 'EUR' ? principal * eurRate : principal);
+      }, 0);
+    currentTermDeposits = Math.round(currentTermDeposits * 100) / 100;
   }
 
   const totalFunds = Math.round((currentBankPln + currentBankEurInPln + currentTermDeposits) * 100) / 100;

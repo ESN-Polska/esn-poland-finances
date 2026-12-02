@@ -1,7 +1,14 @@
 import { DynamoDB, HandledError, ResourceController } from 'idea-aws';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { isValidPolishNip, normalizeNipList } from '../models/nip.util';
-import { DelegationRecord, MeetingRecord, SectionProfileRecord, SectionSubAccount } from '../models/subledgers.model';
+import {
+  DelegationRecord,
+  extractIsoYear,
+  isTermDepositVisibleInYear,
+  MeetingRecord,
+  SectionProfileRecord,
+  SectionSubAccount
+} from '../models/subledgers.model';
 import { User } from '../models/user.model';
 import { applyLiveSubBudgetsExecution } from '../services/budgetExecution';
 import { syncDelegationToTransaction } from '../services/financesSync';
@@ -142,6 +149,20 @@ class FinancialSubledgersRC extends ResourceController {
     if (type === 'section_profile') {
       const map = await this.loadSectionProfilesMap();
       return Array.from(map.values());
+    }
+
+    if (type === 'deposits' && year && !isNaN(year)) {
+      const allDeposits: any[] = await ddb
+        .scan({
+          TableName: DDB_TABLES.subledgers,
+          FilterExpression: '#tp = :type',
+          ExpressionAttributeNames: { '#tp': 'subledgerType' },
+          ExpressionAttributeValues: { ':type': 'deposits' }
+        })
+        .catch(() => []);
+      const visible = (allDeposits || []).filter((item: any) => isTermDepositVisibleInYear(item, year));
+      visible.sort((a, b) => (b.startDate || b.updatedAt || '').localeCompare(a.startDate || a.updatedAt || ''));
+      return visible;
     }
 
     if (year && !isNaN(year) && type) {
@@ -523,6 +544,25 @@ class FinancialSubledgersRC extends ResourceController {
         del
       );
       return plainDel;
+    }
+
+    if (record.subledgerType === 'deposits') {
+      if (record.status === 'ACTIVE') {
+        delete record.endedAtYear;
+      } else {
+        const maturityYear = extractIsoYear(record.maturityDate);
+        const rawEndedYear = Number(record.endedAtYear);
+        if (Number.isFinite(rawEndedYear) && rawEndedYear > 1900) {
+          record.endedAtYear = Math.round(rawEndedYear);
+        } else if (existing?.subledgerType === 'deposits' && existing.status === record.status && existing.endedAtYear) {
+          record.endedAtYear = existing.endedAtYear;
+        } else {
+          record.endedAtYear =
+            (record.status === 'MATURED' && maturityYear) ||
+            Number(record.year) ||
+            new Date().getFullYear();
+        }
+      }
     }
 
     record.updatedAt = new Date().toISOString();

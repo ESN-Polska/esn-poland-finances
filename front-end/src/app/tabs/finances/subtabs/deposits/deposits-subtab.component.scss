@@ -15,6 +15,12 @@
   color: var(--ion-color-step-600, #64748b);
 }
 
+.depositsContent {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
 .depositsRibbon {
   display: flex;
   align-items: center;
@@ -51,6 +57,13 @@
 
   .ribbonAction {
     margin-left: auto;
+
+    .addDepositBtn {
+      --border-radius: 8px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      text-transform: none;
+    }
   }
 }
 
@@ -83,12 +96,21 @@
       color: var(--ion-color-step-500, #64748b);
       text-transform: uppercase;
       letter-spacing: 0.4px;
+      white-space: nowrap;
+
+      &.colActions {
+        text-align: center;
+      }
     }
   }
 
   tbody tr {
     border-bottom: 1px solid var(--ion-color-step-150, #edf2f7);
     transition: background 0.15s ease;
+
+    &.clickableRow {
+      cursor: pointer;
+    }
 
     &:hover {
       background: var(--table-row-hover-bg, #f1f5f9);
@@ -97,7 +119,49 @@
     td {
       padding: 12px;
       vertical-align: middle;
+
+      &.colActions {
+        text-align: center;
+        white-space: nowrap;
+      }
     }
+  }
+}
+
+.depNameCell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+
+  .depNameRow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .depName {
+    font-weight: 700;
+  }
+
+  .depPeriodPill {
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.14);
+    color: var(--ion-color-primary, #00aeef);
+    white-space: nowrap;
+  }
+
+  .depCarryPill {
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(245, 158, 11, 0.14);
+    color: #d97706;
+    white-space: nowrap;
   }
 }
 
@@ -106,14 +170,53 @@
   font-weight: 700;
   padding: 3px 8px;
   border-radius: 12px;
+  white-space: nowrap;
 
   &.active {
     background: rgba(46, 204, 113, 0.18);
     color: #27ae60;
   }
-  &.completed {
+
+  &.matured,
+  &.completed,
+  &.closed {
     background: var(--ion-color-step-150, #e2e8f0);
     color: var(--ion-color-step-600, #64748b);
+  }
+
+  &.broken {
+    background: rgba(239, 68, 68, 0.15);
+    color: #dc2626;
+  }
+}
+
+.actionsRow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+
+  .actionIconBtn {
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    font-size: 1.15rem;
+    color: var(--ion-color-step-600, #475569);
+    padding: 4px;
+    display: inline-flex;
+    align-items: center;
+    border-radius: 6px;
+    transition: all 0.12s ease;
+
+    &:hover {
+      color: var(--ion-color-primary, #00aeef);
+      background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.1);
+    }
+
+    &.dangerBtn:hover {
+      color: var(--ion-color-danger, #ef4444);
+      background: rgba(239, 68, 68, 0.1);
+    }
   }
 }
 
@@ -121,4 +224,47 @@
   padding: 40px;
   text-align: center;
   color: var(--ion-color-step-500, #64748b);
+}
+
+:host-context(body.dark),
+body.dark {
+  .depositsRibbon,
+  .tableCard {
+    background: #1e1e1e;
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+
+  .depositsRibbon .ribbonCol .val {
+    color: #f8fafc;
+  }
+
+  .modernTable thead tr {
+    background: rgba(255, 255, 255, 0.04);
+    border-bottom-color: rgba(255, 255, 255, 0.08);
+  }
+
+  .modernTable tbody tr {
+    border-bottom-color: rgba(255, 255, 255, 0.06);
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.04);
+    }
+  }
+
+  .depBadge {
+    &.matured,
+    &.completed,
+    &.closed {
+      background: rgba(255, 255, 255, 0.1);
+      color: #cbd5e1;
+    }
+
+    &.broken {
+      color: #f87171;
+    }
+  }
+
+  .actionsRow .actionIconBtn {
+    color: #cbd5e1;
+  }
 }
