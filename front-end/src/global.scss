@@ -1,5 +1,6 @@
 /* Core CSS required for Ionic components to work properly */
 @import "@ionic/angular/css/core.css";
+@import "@angular/cdk/overlay-prebuilt.css";
 
 /* Basic CSS for apps built with Ionic */
 @import "@ionic/angular/css/normalize.css";
@@ -33,6 +34,11 @@ body {
 
 ion-content {
   --background: var(--bg-body);
+}
+
+/* Ensure Angular CDK Overlays (e.g. searchable code-select dropdowns) render above Ionic modals & footers */
+.cdk-overlay-container {
+  z-index: 999999 !important;
 }
 
 /* Reset any browser focus outlines (cyan/blue focus rings) */

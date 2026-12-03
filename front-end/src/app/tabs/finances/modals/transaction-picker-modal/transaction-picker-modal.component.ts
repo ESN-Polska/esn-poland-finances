@@ -26,6 +26,9 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
   @Input() documentGrossAmount?: number;
   @Input() remainingToPay?: number;
   @Input() documentCurrency: string = 'PLN';
+  @Input() initialDirectionFilter?: TxDirectionFilter;
+  @Input() customTitle?: string;
+  @Input() customAmountLabel?: string;
 
   public loading: boolean = false;
   public searchQuery: string = '';
@@ -46,6 +49,9 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
 
   async ngOnInit(): Promise<void> {
     this.alreadyLinkedSet = new Set(this.alreadyLinkedIds || []);
+    if (this.initialDirectionFilter) {
+      this.directionFilter = this.initialDirectionFilter;
+    }
 
     if ((!this.transactions || this.transactions.length === 0) && this.year) {
       this.loading = true;

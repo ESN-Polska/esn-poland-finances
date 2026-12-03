@@ -1,5 +1,5 @@
 import { Component, OnInit, OnDestroy, inject } from '@angular/core';
-import { ToastController, AlertController } from '@ionic/angular';
+import { ToastController, AlertController, ModalController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 import { FinancesStateService } from '../../../../services/finances-state.service';
@@ -10,6 +10,9 @@ import { DelegationRecord } from '@models/subledgers.model';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AppPermission } from '@models/configurations.model';
+import { DelegationEditModalComponent } from '../../modals/delegation-edit-modal/delegation-edit-modal.component';
+
+export type DelegationTxFilter = 'ALL' | 'LINKED' | 'UNLINKED';
 
 @Component({
   selector: 'app-delegations-subtab',
@@ -23,19 +26,38 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
   public app = inject(AppService);
   private toastCtrl = inject(ToastController);
   private alertCtrl = inject(AlertController);
+  private modalCtrl = inject(ModalController);
+  private loadingCtrl = inject(LoadingController);
   private translate = inject(TranslateService);
 
   delegations: DelegationRecord[] = [];
   transactions: BankTransactionRecord[] = [];
+  defaultDiemsBudgetLineCode: string = '';
+
   loading: boolean = true;
   searchQuery: string = '';
+  dateFrom: string = '';
+  dateTo: string = '';
+  txFilter: DelegationTxFilter = 'ALL';
   highlightedDelegationId: string | null = null;
 
+  currentPage: number = 1;
+  pageSize: number = 25;
+  readonly pageSizeOptions: number[] = [25, 50, 100];
+
+  private activeLoadedYear: number | null = null;
   private subs: Subscription[] = [];
 
   ngOnInit(): void {
     this.subs.push(
       this.stateService.activeYear$.subscribe((year) => {
+        const hadLoadedYear = this.activeLoadedYear !== null && this.activeLoadedYear !== year;
+        this.activeLoadedYear = year;
+        this.currentPage = 1;
+        if (hadLoadedYear) {
+          this.dateFrom = '';
+          this.dateTo = '';
+        }
         this.loadDelegations(year);
       })
     );
@@ -44,10 +66,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
       this.navService.jumpTarget$.subscribe((target) => {
         if (target?.subtab === 'DELEGATIONS' && target.targetId) {
           this.highlightedDelegationId = target.targetId;
-          setTimeout(() => {
-            const el = document.getElementById(`del-${target.targetId}`);
-            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }, 300);
+          this.focusHighlightedDelegation(target.targetId);
         }
       })
     );
@@ -75,17 +94,149 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
   async loadDelegations(year: number): Promise<void> {
     this.loading = true;
     try {
-      const [delegations, transactions] = await Promise.all([
+      const [delegations, transactions, budget] = await Promise.all([
         this.financesService.getDelegations(year),
-        this.financesService.getTransactions(year).catch(() => [])
+        this.financesService.getTransactions(year).catch(() => []),
+        this.financesService.getBudget(year).catch(() => null)
       ]);
-      this.delegations = delegations;
-      this.transactions = transactions;
+      this.delegations = (delegations || []).sort((a, b) => {
+        const dateA = a.receivedDate || a.startDate || '';
+        const dateB = b.receivedDate || b.startDate || '';
+        const dateCmp = dateB.localeCompare(dateA);
+        if (dateCmp !== 0) return dateCmp;
+        return (b.sequenceNumber || '').localeCompare(a.sequenceNumber || '', 'pl', { numeric: true });
+      });
+      this.transactions = transactions || [];
+      this.defaultDiemsBudgetLineCode = budget?.diemsBudgetLineCode || '';
+
+      if (this.highlightedDelegationId) {
+        this.focusHighlightedDelegation(this.highlightedDelegationId);
+      }
+      if (this.currentPage > this.totalPages) {
+        this.currentPage = this.totalPages;
+      }
     } catch (err: any) {
       console.error('Failed to load delegations', err);
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.DELEGATIONS.LOAD_ERROR'),
+        duration: 3000,
+        color: 'danger'
+      });
+      await toast.present();
     } finally {
       this.loading = false;
     }
+  }
+
+  private focusHighlightedDelegation(delId: string): void {
+    const idx = this.filteredDelegations.findIndex((d) => d.id === delId);
+    if (idx >= 0) {
+      this.currentPage = Math.floor(idx / this.pageSize) + 1;
+    }
+    setTimeout(() => {
+      const el = document.getElementById(`del-${delId}`);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 200);
+  }
+
+  get totalCostsPln(): number {
+    return (
+      Math.round(this.filteredDelegations.reduce((sum, d) => sum + (Number(d.costsAmount) || 0), 0) * 100) /
+      100
+    );
+  }
+
+  get totalDiemsPln(): number {
+    return (
+      Math.round(this.filteredDelegations.reduce((sum, d) => sum + (Number(d.diemAmount) || 0), 0) * 100) /
+      100
+    );
+  }
+
+  get grandTotalPln(): number {
+    return (
+      Math.round((this.totalCostsPln + this.totalDiemsPln) * 100) / 100
+    );
+  }
+
+  get filteredDelegations(): DelegationRecord[] {
+    const q = normalizeSearchText((this.searchQuery || '').trim());
+    const from = (this.dateFrom || '').trim().substring(0, 10);
+    const to = (this.dateTo || '').trim().substring(0, 10);
+
+    return this.delegations.filter((d) => {
+      if (this.txFilter === 'LINKED' && !d.payoutTxId) return false;
+      if (this.txFilter === 'UNLINKED' && Boolean(d.payoutTxId)) return false;
+
+      const dDate = (d.receivedDate || d.startDate || '').substring(0, 10);
+      if (from && (!dDate || dDate < from)) return false;
+      if (to && (!dDate || dDate > to)) return false;
+
+      if (!q) return true;
+      return (
+        matchesSearch(d.sequenceNumber, q) ||
+        matchesSearch(d.recipientName, q) ||
+        matchesSearch(d.recipientRole, q) ||
+        matchesSearch(d.expensesBudgetCode, q) ||
+        matchesSearch(d.diemsBudgetCode || this.defaultDiemsBudgetLineCode, q) ||
+        matchesSearch(d.destination, q) ||
+        matchesSearch(d.purpose, q) ||
+        matchesSearch(d.iban, q) ||
+        matchesSearch(d.notes, q)
+      );
+    });
+  }
+
+  get totalItems(): number {
+    return this.filteredDelegations.length;
+  }
+
+  get totalPages(): number {
+    return Math.max(1, Math.ceil(this.totalItems / this.pageSize));
+  }
+
+  get pagedDelegations(): DelegationRecord[] {
+    const safePage = Math.min(Math.max(1, this.currentPage), this.totalPages);
+    const start = (safePage - 1) * this.pageSize;
+    return this.filteredDelegations.slice(start, start + this.pageSize);
+  }
+
+  onSearchChange(): void {
+    this.currentPage = 1;
+  }
+
+  clearSearch(): void {
+    this.searchQuery = '';
+    this.currentPage = 1;
+    this.navService.clearJumpTarget();
+  }
+
+  onDateFilterChange(): void {
+    this.currentPage = 1;
+  }
+
+  clearDateFilter(): void {
+    this.dateFrom = '';
+    this.dateTo = '';
+    this.currentPage = 1;
+  }
+
+  setTxFilter(filter: DelegationTxFilter): void {
+    this.txFilter = filter;
+    this.currentPage = 1;
+  }
+
+  onPageChange(page: number): void {
+    this.currentPage = page;
+  }
+
+  onPageSizeChange(size: number): void {
+    this.pageSize = size;
+    this.currentPage = 1;
+  }
+
+  getEffectiveDiemCode(del: DelegationRecord): string {
+    return del.diemsBudgetCode || del.diemBudgetCode || this.defaultDiemsBudgetLineCode || '';
   }
 
   getLinkedTransaction(txId?: string): BankTransactionRecord | undefined {
@@ -99,113 +250,79 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     this.navService.jumpToTransaction(txId, this.stateService.activeYear);
   }
 
-  async linkTransaction(del: DelegationRecord): Promise<void> {
+  jumpToCode(code?: string, event?: Event): void {
+    if (event) event.stopPropagation();
+    if (!code) return;
+    this.navService.jumpToBudgetLine(code, this.stateService.activeYear);
+  }
+
+  async addDelegation(): Promise<void> {
     if (!this.canEdit || this.isArchived) return;
+    await this.openDelegationModal();
+  }
 
-    const candidates = this.transactions
-      .filter((t) => t.amount < 0 || t.id === del.payoutTxId)
-      .sort((a, b) => (b.bookingDate || '').localeCompare(a.bookingDate || ''));
+  async editDelegation(del: DelegationRecord, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    await this.openDelegationModal(del);
+  }
 
-    const inputs: any[] = [
-      {
-        type: 'radio',
-        label: this.translate.instant('FINANCES.DELEGATIONS.UNLINK_TX'),
-        value: '',
-        checked: !del.payoutTxId
+  private async openDelegationModal(delegation?: DelegationRecord): Promise<void> {
+    const modal = await this.modalCtrl.create({
+      component: DelegationEditModalComponent,
+      componentProps: {
+        delegation,
+        year: this.stateService.activeYear,
+        canEdit: this.canEdit && !this.isArchived,
+        transactions: this.transactions,
+        defaultDiemsBudgetLineCode: this.defaultDiemsBudgetLineCode
       },
-      ...candidates.slice(0, 40).map((t) => ({
-        type: 'radio',
-        label: `${t.bookingDate} • ${t.partyName || t.transferTitle} (${Math.abs(t.amount).toFixed(2)} ${t.currency})`,
-        value: t.id,
-        checked: del.payoutTxId === t.id
-      }))
-    ];
-
-    const alert = await this.alertCtrl.create({
-      header: this.translate.instant('FINANCES.DELEGATIONS.LINK_TX_TITLE'),
-      subHeader: `${del.attendeeName} (${(del.totalSettledAmount || del.requestedTotalAmount || 0).toFixed(2)} PLN)`,
-      inputs,
-      buttons: [
-        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
-        {
-          text: this.translate.instant('COMMON.SAVE'),
-          handler: async (selectedTxId: string) => {
-            del.payoutTxId = selectedTxId || '';
-            await this.financesService.saveDelegation(del);
-            const toast = await this.toastCtrl.create({
-              message: this.translate.instant('FINANCES.DELEGATIONS.TX_LINKED_SUCCESS'),
-              duration: 2500,
-              color: 'success'
-            });
-            await toast.present();
-          }
-        }
-      ]
+      cssClass: 'modal-large'
     });
-    await alert.present();
+    await modal.present();
+    const { data, role } = await modal.onWillDismiss();
+    if (role === 'saved' || data?.savedDelegation) {
+      await this.loadDelegations(this.stateService.activeYear);
+    }
   }
 
-  get filteredDelegations(): DelegationRecord[] {
-    if (!this.searchQuery.trim()) return this.delegations;
-    const q = normalizeSearchText(this.searchQuery.trim());
-    return this.delegations.filter(
-      (d) =>
-        matchesSearch(d.attendeeName, q) ||
-        matchesSearch(d.destination, q) ||
-        matchesSearch(d.purpose, q)
-    );
-  }
-
-  async editSplit(del: DelegationRecord): Promise<void> {
+  async deleteDelegation(del: DelegationRecord, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
     if (!this.canEdit || this.isArchived) return;
 
     const alert = await this.alertCtrl.create({
-      header: this.translate.instant('FINANCES.DELEGATIONS.ALERT_SPLIT_TITLE', { name: del.attendeeName }),
-      subHeader: this.translate.instant('FINANCES.DELEGATIONS.ALERT_SPLIT_SUBTITLE', { amount: del.totalAmount }),
-      inputs: [
-        {
-          name: 'travelCost',
-          type: 'number',
-          placeholder: this.translate.instant('FINANCES.DELEGATIONS.TRAVEL_COST_PH'),
-          value: del.travelCost || 0
-        },
-        {
-          name: 'travelBudgetCode',
-          type: 'text',
-          placeholder: this.translate.instant('FINANCES.DELEGATIONS.TRAVEL_CODE_PH'),
-          value: del.travelBudgetCode || ''
-        },
-        {
-          name: 'diemAmount',
-          type: 'number',
-          placeholder: this.translate.instant('FINANCES.DELEGATIONS.DIEM_COST_PH'),
-          value: del.diemAmount || 0
-        },
-        {
-          name: 'diemBudgetCode',
-          type: 'text',
-          placeholder: this.translate.instant('FINANCES.DELEGATIONS.DIEM_CODE_PH'),
-          value: del.diemBudgetCode || ''
-        }
-      ],
+      header: this.translate.instant('FINANCES.DELEGATIONS.CONFIRM_DELETE_TITLE'),
+      message: this.translate.instant('FINANCES.DELEGATIONS.CONFIRM_DELETE_MSG', {
+        num: del.sequenceNumber || del.recipientName
+      }),
       buttons: [
         { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
         {
-          text: this.translate.instant('FINANCES.DELEGATIONS.SAVE_SPLIT_BTN'),
-          handler: async (data) => {
-            del.travelCost = Number(data.travelCost) || 0;
-            del.travelBudgetCode = data.travelBudgetCode?.trim();
-            del.diemAmount = Number(data.diemAmount) || 0;
-            del.diemBudgetCode = data.diemBudgetCode?.trim();
-            del.isSplitAssigned = true;
-
-            await this.financesService.saveDelegation(del);
-            const toast = await this.toastCtrl.create({
-              message: this.translate.instant('FINANCES.DELEGATIONS.SPLIT_SUCCESS'),
-              duration: 2500,
-              color: 'success'
+          text: this.translate.instant('COMMON.DELETE'),
+          role: 'destructive',
+          handler: async () => {
+            const loading = await this.loadingCtrl.create({
+              message: this.translate.instant('COMMON.DELETING')
             });
-            await toast.present();
+            await loading.present();
+            try {
+              await this.financesService.deleteSubledgerItem('delegations', del.id);
+              await this.loadDelegations(this.stateService.activeYear);
+              const toast = await this.toastCtrl.create({
+                message: this.translate.instant('FINANCES.DELEGATIONS.DELETE_SUCCESS'),
+                duration: 2200,
+                color: 'success'
+              });
+              await toast.present();
+            } catch (err: any) {
+              const toast = await this.toastCtrl.create({
+                message: err?.error?.message || err?.message || this.translate.instant('COMMON.DELETE_ERROR'),
+                duration: 4000,
+                color: 'danger'
+              });
+              await toast.present();
+            } finally {
+              await loading.dismiss();
+            }
           }
         }
       ]

@@ -1,7 +1,9 @@
-import { DynamoDB, HandledError, ResourceController } from 'idea-aws';
+import { DynamoDB, HandledError, ResourceController, S3 } from 'idea-aws';
+import { DocumentRecord } from '../models/accounting-document.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { isValidPolishNip, normalizeNipList } from '../models/nip.util';
 import {
+  AdvanceRecord,
   DelegationRecord,
   extractIsoYear,
   isTermDepositVisibleInYear,
@@ -11,10 +13,15 @@ import {
 } from '../models/subledgers.model';
 import { User } from '../models/user.model';
 import { applyLiveSubBudgetsExecution } from '../services/budgetExecution';
-import { syncDelegationToTransaction } from '../services/financesSync';
+import {
+  applyDocsSummaryToAdvance,
+  syncAdvanceToTransactions,
+  syncDelegationToTransaction
+} from '../services/financesSync';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
+const S3_BUCKET_MEDIA = process.env.S3_BUCKET_MEDIA || `${PROJECT}-media`;
 
 const DDB_TABLES = {
   subledgers: process.env.DDB_TABLE_financial_subledgers || `${PROJECT}-${STAGE}-financial_subledgers`,
@@ -25,6 +32,7 @@ const DDB_TABLES = {
 };
 
 const ddb = new DynamoDB();
+const s3 = new S3();
 
 export const handler = (ev: any, _: any, cb: any): Promise<void> => new FinancialSubledgersRC(ev, cb).handleRequest();
 
@@ -130,6 +138,83 @@ class FinancialSubledgersRC extends ResourceController {
     });
   }
 
+  private async signAttachmentItem(att: any): Promise<void> {
+    if (att?.s3Key) {
+      try {
+        att.url = (await s3.signedURLGet(S3_BUCKET_MEDIA, att.s3Key)).url;
+      } catch {
+        // Preserve existing url if presigning fails
+      }
+    }
+  }
+
+  private async signDelegationAttachments(record: any): Promise<any> {
+    if (!record || record.subledgerType !== 'delegations') return record;
+    const tasks: Promise<void>[] = [];
+    if (record.delegationFormAttachment) {
+      tasks.push(this.signAttachmentItem(record.delegationFormAttachment));
+    }
+    for (const att of record.ticketAttachments || []) {
+      tasks.push(this.signAttachmentItem(att));
+    }
+    for (const att of record.otherReceipts || []) {
+      tasks.push(this.signAttachmentItem(att));
+    }
+    await Promise.all(tasks);
+    return record;
+  }
+
+  private async enrichAdvancesWithDocuments(advancesRaw: any[], year: number): Promise<any[]> {
+    if (!advancesRaw || advancesRaw.length === 0) return [];
+    const years = [year - 1, year, year + 1].filter((y) => y > 1990);
+    const [fallbackRate, ...yearDocs] = await Promise.all([
+      this.getFallbackEurRateForYear(year),
+      ...years.map((yr) =>
+        ddb
+          .query({
+            TableName: DDB_TABLES.documents,
+            IndexName: 'byYear',
+            KeyConditionExpression: '#yr = :year',
+            ExpressionAttributeNames: { '#yr': 'year' },
+            ExpressionAttributeValues: { ':year': yr }
+          })
+          .catch(() => [])
+      )
+    ]);
+
+    const docMap = new Map<string, DocumentRecord>();
+    for (const list of yearDocs) {
+      for (const rawD of list || []) {
+        if (!rawD?.id || docMap.has(rawD.id)) continue;
+        docMap.set(rawD.id, new DocumentRecord(rawD));
+      }
+    }
+
+    const docsByAdvance = new Map<string, DocumentRecord[]>();
+    for (const doc of Array.from(docMap.values())) {
+      if (doc.status === 'CANCELLED' || doc.status === 'DRAFT') continue;
+      if (doc.paymentOrigin !== 'ADVANCE') continue;
+      const advId = doc.linkedAdvanceId || doc.advanceId;
+      if (!advId) continue;
+      const arr = docsByAdvance.get(advId) || [];
+      arr.push(doc);
+      docsByAdvance.set(advId, arr);
+    }
+
+    return advancesRaw.map((raw) => {
+      const adv = new AdvanceRecord(raw);
+      const matchedDocs = (docsByAdvance.get(adv.id) || []).sort((a, b) =>
+        (b.issuedOn || '').localeCompare(a.issuedOn || '')
+      );
+      applyDocsSummaryToAdvance(adv, matchedDocs, fallbackRate);
+      return {
+        ...raw,
+        ...JSON.parse(JSON.stringify(adv)),
+        subledgerType: 'advances'
+      };
+    });
+  }
+
   private async getFallbackEurRateForYear(year: number): Promise<number> {
     if (!year || isNaN(year)) return 1;
     const budget = await ddb
@@ -192,6 +277,22 @@ class FinancialSubledgersRC extends ResourceController {
           this.configurations
         );
       }
+      if (type === 'delegations' && items && items.length > 0) {
+        await Promise.all(items.map((item) => this.signDelegationAttachments(item)));
+        items.sort((a, b) =>
+          (b.receivedDate || b.startDate || b.updatedAt || '').localeCompare(
+            a.receivedDate || a.startDate || a.updatedAt || ''
+          )
+        );
+        return items;
+      }
+      if (type === 'advances' && items && items.length > 0) {
+        const enriched = await this.enrichAdvancesWithDocuments(items, year);
+        enriched.sort((a, b) =>
+          (b.payoutDate || b.updatedAt || '').localeCompare(a.payoutDate || a.updatedAt || '')
+        );
+        return enriched;
+      }
       return items || [];
     }
 
@@ -219,6 +320,9 @@ class FinancialSubledgersRC extends ResourceController {
     if (!item) {
       this.returnStatusCode = 404;
       throw new HandledError('Record not found');
+    }
+    if (item.subledgerType === 'delegations') {
+      await this.signDelegationAttachments(item);
     }
     return item;
   }
@@ -526,6 +630,14 @@ class FinancialSubledgersRC extends ResourceController {
 
     if (record.subledgerType === 'delegations') {
       const del = new DelegationRecord(record);
+      if (!del.sequenceNumber || !/^\d{1,2}\/\d{2}\/\d{4}$/.test(del.sequenceNumber)) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Delegation number must follow XX/MM/YYYY format');
+      }
+      if (!del.recipientName) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Delegated person name is required');
+      }
       const updatedAt = new Date().toISOString();
       const plainDel = {
         ...record,
@@ -543,7 +655,40 @@ class FinancialSubledgersRC extends ResourceController {
         existing && existing.subledgerType === 'delegations' ? new DelegationRecord(existing) : null,
         del
       );
+      await this.signDelegationAttachments(plainDel);
       return plainDel;
+    }
+
+    if (record.subledgerType === 'advances') {
+      const adv = new AdvanceRecord(record);
+      if (!adv.advanceNumber || !/^\d{1,3}\/\d{4}$/.test(adv.advanceNumber)) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Advance number must follow X/YYYY format');
+      }
+      if (!adv.recipientName) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Advance recipient name is required');
+      }
+      const updatedAt = new Date().toISOString();
+      const plainAdv = {
+        ...record,
+        ...JSON.parse(JSON.stringify(adv)),
+        subledgerType: 'advances',
+        updatedAt
+      };
+      const [enriched] = await this.enrichAdvancesWithDocuments([plainAdv], adv.year || new Date().getFullYear());
+      const itemToSave = { ...(enriched || plainAdv), subledgerType: 'advances', updatedAt };
+      await ddb.put({
+        TableName: DDB_TABLES.subledgers,
+        Item: itemToSave
+      });
+      await syncAdvanceToTransactions(
+        ddb,
+        DDB_TABLES,
+        existing && existing.subledgerType === 'advances' ? new AdvanceRecord(existing) : null,
+        new AdvanceRecord(itemToSave)
+      );
+      return itemToSave;
     }
 
     if (record.subledgerType === 'deposits') {
@@ -608,6 +753,10 @@ class FinancialSubledgersRC extends ResourceController {
 
     if (existing && existing.subledgerType === 'delegations') {
       await syncDelegationToTransaction(ddb, DDB_TABLES, new DelegationRecord(existing), null);
+    }
+
+    if (existing && existing.subledgerType === 'advances') {
+      await syncAdvanceToTransactions(ddb, DDB_TABLES, new AdvanceRecord(existing), null);
     }
 
     return { success: true, deletedId: id };

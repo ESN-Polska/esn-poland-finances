@@ -106,6 +106,29 @@
           </div>
         </div>
 
+        <!-- Advance Picker -->
+        <div class="pickerBox">
+          <label class="pickerLabel">{{ 'FINANCES.TRANSACTIONS.ADD_ADVANCE_LABEL' | translate }}</label>
+          <div class="pickerActionRow">
+            <select class="stdSelect" [(ngModel)]="selectedAdvanceIdToAdd">
+              <option value="">{{ 'FINANCES.TRANSACTIONS.SELECT_ADVANCE_PH' | translate }}</option>
+              <option *ngFor="let adv of availableAdvances" [value]="adv.id">
+                {{ adv.advanceNumber ? (adv.advanceNumber + ' • ') : '' }}{{ adv.recipientName }} ({{ adv.payoutGrossAmount | number:'1.2-2' }} {{ adv.currency }})
+              </option>
+            </select>
+            <ion-button
+              fill="solid"
+              size="small"
+              color="primary"
+              [disabled]="!selectedAdvanceIdToAdd"
+              (click)="addAdvanceSettlement()"
+            >
+              <ion-icon slot="start" name="add"></ion-icon>
+              {{ 'COMMON.ADD' | translate }}
+            </ion-button>
+          </div>
+        </div>
+
         <!-- Fiscal Report Picker -->
         <div class="pickerBox">
           <label class="pickerLabel">{{ 'FINANCES.TRANSACTIONS.ADD_FISCAL_LABEL' | translate }}</label>
@@ -140,6 +163,8 @@
                   ? ('FINANCES.TRANSACTIONS.TYPE_DOCUMENT' | translate)
                   : s.targetType === 'DELEGATION'
                   ? ('FINANCES.TRANSACTIONS.TYPE_DELEGATION' | translate)
+                  : s.targetType === 'ADVANCE'
+                  ? ('FINANCES.TRANSACTIONS.TYPE_ADVANCE' | translate)
                   : ('FINANCES.TRANSACTIONS.TYPE_FISCAL' | translate)
               }}
             </span>

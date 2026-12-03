@@ -2,7 +2,7 @@ import { DynamoDB, HandledError, ResourceController, S3 } from 'idea-aws';
 import { DocumentRecord } from '../models/accounting-document.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
-import { syncDocumentToTransactions } from '../services/financesSync';
+import { syncDocumentToAdvances, syncDocumentToTransactions } from '../services/financesSync';
 import { resolveNbpEurRateBeforeDate } from '../services/nbpExchangeRate';
 import { matchesSearch, normalizeSearchText } from '../models/search.util';
 import { paginateItems, parsePaginationParams } from '../utils/pagination';
@@ -15,6 +15,7 @@ const DDB_TABLES = {
   documents: process.env.DDB_TABLE_accounting_documents || `${PROJECT}-${STAGE}-accounting_documents`,
   transactions: process.env.DDB_TABLE_cashflow_transactions || `${PROJECT}-${STAGE}-cashflow_transactions`,
   subledgers: process.env.DDB_TABLE_financial_subledgers || `${PROJECT}-${STAGE}-financial_subledgers`,
+  budgets: process.env.DDB_TABLE_annual_budgets || `${PROJECT}-${STAGE}-annual_budgets`,
   configurations: process.env.DDB_TABLE_configurations
 };
 
@@ -334,12 +335,10 @@ class AccountingDocumentsRC extends ResourceController {
       Item: doc
     });
 
-    await syncDocumentToTransactions(
-      ddb,
-      DDB_TABLES,
-      existingDoc,
-      doc
-    );
+    await Promise.all([
+      syncDocumentToTransactions(ddb, DDB_TABLES, existingDoc, doc),
+      syncDocumentToAdvances(ddb, DDB_TABLES, existingDoc, doc)
+    ]);
 
     return doc;
   }
@@ -362,7 +361,11 @@ class AccountingDocumentsRC extends ResourceController {
     });
 
     if (existing) {
-      await syncDocumentToTransactions(ddb, DDB_TABLES, new DocumentRecord(existing), null);
+      const deletedDoc = new DocumentRecord(existing);
+      await Promise.all([
+        syncDocumentToTransactions(ddb, DDB_TABLES, deletedDoc, null),
+        syncDocumentToAdvances(ddb, DDB_TABLES, deletedDoc, null)
+      ]);
     }
 
     if (existing && (existing.ksefNumber || existing.source === 'KSEF')) {

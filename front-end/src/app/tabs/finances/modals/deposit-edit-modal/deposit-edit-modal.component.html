@@ -47,7 +47,7 @@
       </div>
     </div>
 
-    <!-- Financial Terms & Dynamic Capitalization -->
+    <!-- Terms & When Capitalization Occurs -->
     <div class="formSection">
       <h4 class="sectionHeading">{{ 'FINANCES.DEPOSITS.MODAL_FINANCIAL_SECTION' | translate }}</h4>
 
@@ -63,6 +63,10 @@
             [disabled]="!canEdit"
             placeholder="0,00"
           />
+          <span class="fieldInfoText" *ngIf="hasPriorYearInterest">
+            {{ 'FINANCES.DEPOSITS.YEAR_OPENING_PRINCIPAL_HINT' | translate:{ year: year } }}:
+            <strong>{{ yearOpeningPrincipal | financeNumber:{ currency: currency } }}</strong>
+          </span>
         </div>
 
         <div class="inputField">
@@ -100,31 +104,10 @@
             [(ngModel)]="maturityDate"
             [disabled]="!canEdit"
           />
-          <div class="quickTermChips" *ngIf="canEdit && startDate">
-            <button type="button" class="termChip" (click)="setMaturityMonths(1)">+1M</button>
-            <button type="button" class="termChip" (click)="setMaturityMonths(3)">+3M</button>
-            <button type="button" class="termChip" (click)="setMaturityMonths(6)">+6M</button>
-            <button type="button" class="termChip" (click)="setMaturityMonths(12)">+12M</button>
-            <button type="button" class="termChip" (click)="setMaturityMonths(24)">+24M</button>
-          </div>
         </div>
       </div>
 
       <div class="inputGrid2">
-        <div class="inputField">
-          <label class="fieldLabel" for="depositRate">{{ 'FINANCES.DEPOSITS.RATE_LABEL' | translate }}</label>
-          <input
-            id="depositRate"
-            type="text"
-            inputmode="decimal"
-            class="stdInput amountInput"
-            [ngModel]="interestRateInput"
-            (ngModelChange)="onDefaultRateChange($event)"
-            [disabled]="!canEdit"
-            placeholder="0,00"
-          />
-        </div>
-
         <div class="inputField">
           <label class="fieldLabel">{{ 'FINANCES.DEPOSITS.CAPITALIZATION_PERIOD_LABEL' | translate }}</label>
           <div class="intervalBuilderRow">
@@ -152,80 +135,58 @@
               <option value="YEARS">{{ 'FINANCES.DEPOSITS.UNIT_YEARS' | translate }}</option>
             </select>
           </div>
-          <div class="quickTermChips" *ngIf="canEdit">
-            <button
-              type="button"
-              class="termChip"
-              [class.activeChip]="isPresetActive('AT_MATURITY')"
-              (click)="applyCapitalizationPreset('AT_MATURITY')"
-            >
-              {{ 'FINANCES.DEPOSITS.PRESET_AT_MATURITY' | translate }}
-            </button>
-            <button
-              type="button"
-              class="termChip"
-              [class.activeChip]="isPresetActive('MONTHS', 1)"
-              (click)="applyCapitalizationPreset('MONTHS', 1)"
-            >
-              1M
-            </button>
-            <button
-              type="button"
-              class="termChip"
-              [class.activeChip]="isPresetActive('MONTHS', 3)"
-              (click)="applyCapitalizationPreset('MONTHS', 3)"
-            >
-              3M
-            </button>
-            <button
-              type="button"
-              class="termChip"
-              [class.activeChip]="isPresetActive('MONTHS', 6)"
-              (click)="applyCapitalizationPreset('MONTHS', 6)"
-            >
-              6M
-            </button>
-            <button
-              type="button"
-              class="termChip"
-              [class.activeChip]="isPresetActive('MONTHS', 12)"
-              (click)="applyCapitalizationPreset('MONTHS', 12)"
-            >
-              12M
-            </button>
-          </div>
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel" for="depositRate">{{ 'FINANCES.DEPOSITS.RATE_LABEL' | translate }}</label>
+          <input
+            id="depositRate"
+            type="text"
+            inputmode="decimal"
+            class="stdInput amountInput"
+            [(ngModel)]="interestRateInput"
+            [disabled]="!canEdit"
+            placeholder="0,00"
+          />
         </div>
       </div>
 
       <div class="inputField" *ngIf="!isPeriodic">
-        <label class="fieldLabel" for="depositInterest">{{ 'FINANCES.DEPOSITS.INTEREST_LABEL' | translate }}</label>
+        <label class="fieldLabel" for="depositInterest">
+          {{ 'FINANCES.DEPOSITS.CAPITALIZED_AMOUNT_LABEL' | translate }}
+          <span *ngIf="isSingleCapitalizationRequired()">*</span>
+        </label>
         <input
           id="depositInterest"
           type="text"
           inputmode="decimal"
           class="stdInput amountInput"
+          [class.inputWarning]="isSingleCapitalizationRequired() && !capitalizedInterestInput.trim()"
           [(ngModel)]="capitalizedInterestInput"
           [disabled]="!canEdit"
-          placeholder="0,00"
+          [placeholder]="'FINANCES.DEPOSITS.MANUAL_AMOUNT_PH' | translate"
         />
+        <span class="fieldHintText" *ngIf="isSingleCapitalizationRequired() && !capitalizedInterestInput.trim()">
+          {{ 'FINANCES.DEPOSITS.SINGLE_AMOUNT_REQUIRED_HINT' | translate }}
+        </span>
       </div>
     </div>
 
-    <!-- Dynamic Capitalization Schedule -->
+    <!-- Manual Capitalized Amounts Schedule -->
     <div class="formSection" *ngIf="isPeriodic">
       <div class="sectionHeaderRow">
         <div>
           <h4 class="sectionHeading">{{ 'FINANCES.DEPOSITS.SCHEDULE_TITLE' | translate }}</h4>
-          <p class="sectionHint">{{ 'FINANCES.DEPOSITS.SCHEDULE_HINT' | translate }}</p>
+          <p class="sectionHint">{{ 'FINANCES.DEPOSITS.SCHEDULE_MANUAL_HINT' | translate }}</p>
         </div>
         <div class="scheduleHeaderActions" *ngIf="canEdit">
-          <ion-button fill="outline" color="secondary" size="small" (click)="generateSchedule(false)">
+          <ion-button fill="outline" color="secondary" size="small" (click)="generateDates()">
             <ion-icon slot="start" name="calendar-outline"></ion-icon>
-            {{ 'FINANCES.DEPOSITS.GENERATE_SCHEDULE_BTN' | translate }}
+            {{ 'FINANCES.DEPOSITS.GENERATE_DATES_BTN' | translate }}
           </ion-button>
           <ion-button fill="outline" color="primary" size="small" (click)="addPeriodRow()">
             <ion-icon slot="start" name="add-outline"></ion-icon>
-            {{ 'FINANCES.DEPOSITS.ADD_PERIOD_BTN' | translate }}
+            {{ 'FINANCES.DEPOSITS.ADD_DATE_BTN' | translate }}
           </ion-button>
         </div>
       </div>
@@ -235,15 +196,16 @@
           <thead>
             <tr>
               <th>#</th>
-              <th>{{ 'FINANCES.DEPOSITS.QUARTER_COL_DATE' | translate }}</th>
-              <th style="text-align: right">{{ 'FINANCES.DEPOSITS.QUARTER_COL_RATE' | translate }}</th>
-              <th style="text-align: right">{{ 'FINANCES.DEPOSITS.QUARTER_COL_AMOUNT' | translate }} ({{ currency }})</th>
-              <th style="text-align: center">{{ 'FINANCES.DEPOSITS.QUARTER_COL_SETTLED' | translate }}</th>
+              <th>{{ 'FINANCES.DEPOSITS.QUARTER_COL_DATE' | translate }} *</th>
+              <th style="text-align: right">{{ 'FINANCES.DEPOSITS.QUARTER_COL_AMOUNT' | translate }} ({{ currency }}) *</th>
               <th *ngIf="canEdit"></th>
             </tr>
           </thead>
           <tbody>
-            <tr *ngFor="let row of capitalizationRows; let i = index">
+            <tr
+              *ngFor="let row of capitalizationRows; let i = index"
+              [class.dueMissingRow]="isRowMissingRequiredAmount(row)"
+            >
               <td class="qIndex">#{{ i + 1 }}</td>
               <td>
                 <input
@@ -254,43 +216,21 @@
                 />
               </td>
               <td>
-                <input
-                  type="text"
-                  inputmode="decimal"
-                  class="stdInput compactInput amountInput rateCellInput"
-                  [(ngModel)]="row.ratePctInput"
-                  [disabled]="!canEdit"
-                  placeholder="0,00"
-                />
-              </td>
-              <td>
-                <div class="amountWithCalc">
+                <div class="amountCellWrapper">
                   <input
                     type="text"
                     inputmode="decimal"
                     class="stdInput compactInput amountInput"
-                    [(ngModel)]="row.amountInput"
+                    [class.inputWarning]="isRowMissingRequiredAmount(row)"
+                    [ngModel]="row.amountInput"
+                    (ngModelChange)="onRowAmountChange(row, $event)"
                     [disabled]="!canEdit"
-                    placeholder="0,00"
+                    [placeholder]="(isRowAmountRequired(row) ? 'FINANCES.DEPOSITS.MANUAL_AMOUNT_PH' : 'FINANCES.DEPOSITS.UPCOMING_AMOUNT_PH') | translate"
                   />
-                  <button
-                    *ngIf="canEdit"
-                    type="button"
-                    class="calcIconBtn"
-                    (click)="recalculateRowInterest(i)"
-                    [title]="'FINANCES.DEPOSITS.CALC_QUARTER_TOOLTIP' | translate"
-                  >
-                    <ion-icon name="calculator-outline"></ion-icon>
-                  </button>
+                  <span class="dueBadge" *ngIf="isRowMissingRequiredAmount(row)">
+                    {{ 'FINANCES.DEPOSITS.REQUIRED_BADGE' | translate }}
+                  </span>
                 </div>
-              </td>
-              <td style="text-align: center">
-                <input
-                  type="checkbox"
-                  class="settledCheckbox"
-                  [(ngModel)]="row.isSettled"
-                  [disabled]="!canEdit"
-                />
               </td>
               <td *ngIf="canEdit" style="text-align: center">
                 <button
@@ -313,7 +253,7 @@
 
       <div class="quartersSummaryStrip" *ngIf="capitalizationRows.length > 0">
         <span>
-          {{ 'FINANCES.DEPOSITS.PERIODS_SETTLED_COUNT' | translate:{ settled: scheduleSettledCount, total: capitalizationRows.length } }}
+          {{ 'FINANCES.DEPOSITS.PERIODS_SETTLED_COUNT' | translate:{ settled: scheduleEnteredCount, total: capitalizationRows.length } }}
         </span>
         <strong>
           {{ 'FINANCES.DEPOSITS.TOTAL_SCHEDULE_INTEREST' | translate }}:

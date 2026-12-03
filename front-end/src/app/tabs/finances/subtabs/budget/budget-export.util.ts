@@ -156,8 +156,21 @@ export function computeCurrentBankBalances(
       })
       .reduce((sum, d) => {
         const principal = Number(d.principalAmount) || 0;
+        let interest = 0;
+        if (asOfDate) {
+          if (Array.isArray(d.capitalizations) && d.capitalizations.length > 0) {
+            interest = d.capitalizations
+              .filter((c: any) => (!c.date || c.date <= asOfDate) && c.isSettled !== false)
+              .reduce((acc: number, c: any) => acc + (Number(c.amount) || 0), 0);
+          } else if (!d.maturityDate || d.maturityDate <= asOfDate) {
+            interest = Number(d.capitalizedInterest ?? d.accruedInterest) || 0;
+          }
+        } else {
+          interest = Number(d.capitalizedInterest ?? d.accruedInterest) || 0;
+        }
+        const total = principal + interest;
         const curr = String(d.currency || 'PLN').toUpperCase();
-        return sum + (curr === 'EUR' ? principal * eurRate : principal);
+        return sum + (curr === 'EUR' ? total * eurRate : total);
       }, 0);
     currentTermDeposits = Math.round(currentTermDeposits * 100) / 100;
   }

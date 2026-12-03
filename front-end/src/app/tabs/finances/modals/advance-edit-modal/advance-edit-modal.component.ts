@@ -1,0 +1,345 @@
+import { Component, Input, OnInit, inject } from '@angular/core';
+import { ModalController, ToastController, LoadingController } from '@ionic/angular';
+import { TranslateService } from '@ngx-translate/core';
+import { AdvanceDocumentSummary, AdvanceRecord } from '@models/subledgers.model';
+import { BankTransactionRecord } from '@models/cashflow-transaction.model';
+import { Currency } from '@models/financial-request.model';
+import { FinancesService } from '../../../../services/finances.service';
+import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
+import { parseLocaleNumber } from '../../../../utils/number-utils';
+import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
+
+@Component({
+  selector: 'app-advance-edit-modal',
+  templateUrl: './advance-edit-modal.component.html',
+  styleUrls: ['./advance-edit-modal.component.scss']
+})
+export class AdvanceEditModalComponent implements OnInit {
+  private modalCtrl = inject(ModalController);
+  private toastCtrl = inject(ToastController);
+  private loadingCtrl = inject(LoadingController);
+  private financesService = inject(FinancesService);
+  private navService = inject(FinancesNavigationService);
+  private translate = inject(TranslateService);
+
+  @Input() advance?: AdvanceRecord;
+  @Input() year: number = new Date().getFullYear();
+  @Input() canEdit: boolean = true;
+  @Input() transactions: BankTransactionRecord[] = [];
+  @Input() existingAdvances: AdvanceRecord[] = [];
+
+  public isNew: boolean = true;
+  public saving: boolean = false;
+
+  // Payout fields
+  public advanceNumber: string = '';
+  public payoutDate: string = new Date().toISOString().substring(0, 10);
+  public recipientName: string = '';
+  public iban: string = '';
+  public explanationAndBudget: string = '';
+  public budgetCode: string = '';
+  public currency: Currency = 'PLN';
+  public payoutAmountInput: string = '';
+  public payoutTxId: string = '';
+  public linkedPayoutTx?: BankTransactionRecord;
+
+  // Utilization (read-only from linked Documents)
+  public usedGrossAmount: number = 0;
+  public usedNetAmount: number = 0;
+  public settledDocumentSummaries: AdvanceDocumentSummary[] = [];
+
+  // Settlement fields
+  public isSettled: boolean = false;
+  public settledDate: string = '';
+  public settlementTxId: string = '';
+  public linkedSettlementTx?: BankTransactionRecord;
+  public notes: string = '';
+
+  async ngOnInit(): Promise<void> {
+    if (this.advance) {
+      this.isNew = false;
+      this.advanceNumber = this.advance.advanceNumber || '';
+      this.payoutDate = (this.advance.payoutDate || this.advance.issuedDate || '').substring(0, 10) || new Date().toISOString().substring(0, 10);
+      this.recipientName = this.advance.recipientName || '';
+      this.iban = this.advance.iban || '';
+      this.explanationAndBudget = this.advance.explanationAndBudget || this.advance.purpose || '';
+      this.budgetCode = this.advance.budgetCode || '';
+      this.currency = this.advance.currency === 'EUR' ? 'EUR' : 'PLN';
+      const amt = Number(this.advance.payoutGrossAmount ?? this.advance.amount) || 0;
+      this.payoutAmountInput = amt > 0 ? this.formatNumberInput(amt) : '';
+      this.payoutTxId = this.advance.payoutTxId || '';
+
+      this.usedGrossAmount = Number(this.advance.usedGrossAmount ?? this.advance.settledAmount) || 0;
+      this.usedNetAmount = Number(this.advance.usedNetAmount) || 0;
+      this.settledDocumentSummaries = [...(this.advance.settledDocumentSummaries || [])];
+
+      this.isSettled = Boolean(this.advance.isSettled);
+      this.settledDate = (this.advance.settledDate || '').substring(0, 10);
+      this.settlementTxId = this.advance.settlementTxId || '';
+      this.notes = this.advance.notes || '';
+    } else {
+      this.isNew = true;
+      this.payoutDate = new Date().toISOString().substring(0, 10);
+      this.advanceNumber = this.computeNextAdvanceNumber(this.existingAdvances);
+    }
+
+    await this.loadTransactions();
+  }
+
+  private async loadTransactions(): Promise<void> {
+    if (!this.transactions || this.transactions.length === 0) {
+      this.transactions = await this.financesService.getTransactions(this.year).catch(() => []);
+    }
+    if (this.isNew && !this.advanceNumber && this.existingAdvances.length === 0) {
+      const list = await this.financesService.getAdvances(this.year).catch(() => []);
+      this.advanceNumber = this.computeNextAdvanceNumber(list);
+    }
+    if (this.payoutTxId) {
+      this.linkedPayoutTx = this.transactions.find((t) => t.id === this.payoutTxId);
+    }
+    if (this.settlementTxId) {
+      this.linkedSettlementTx = this.transactions.find((t) => t.id === this.settlementTxId);
+    }
+  }
+
+  private computeNextAdvanceNumber(list: AdvanceRecord[]): string {
+    let maxSeq = 0;
+    const suffix = `/${this.year}`;
+    for (const item of list || []) {
+      const raw = (item.advanceNumber || '').trim();
+      const match = /^(\d{1,3})\/(\d{4})$/.exec(raw);
+      if (match && Number(match[2]) === this.year) {
+        maxSeq = Math.max(maxSeq, Number(match[1]));
+      }
+    }
+    const nextStr = String(maxSeq + 1).padStart(2, '0');
+    return `${nextStr}${suffix}`;
+  }
+
+  private formatNumberInput(val: number): string {
+    return val.toFixed(2).replace('.', ',');
+  }
+
+  public get parsedPayoutAmount(): number {
+    return parseLocaleNumber(this.payoutAmountInput) || 0;
+  }
+
+  public get remainingBalance(): number {
+    return Math.round((this.parsedPayoutAmount - this.usedGrossAmount) * 100) / 100;
+  }
+
+  public get operationType(): 'RETURN' | 'TOP_UP' | 'ZERO' {
+    if (this.remainingBalance > 0.005) return 'RETURN';
+    if (this.remainingBalance < -0.005) return 'TOP_UP';
+    return 'ZERO';
+  }
+
+  public get operationLabelKey(): string {
+    switch (this.operationType) {
+      case 'RETURN':
+        return 'FINANCES.ADVANCES.OP_RETURN';
+      case 'TOP_UP':
+        return 'FINANCES.ADVANCES.OP_TOP_UP';
+      case 'ZERO':
+      default:
+        return 'FINANCES.ADVANCES.OP_ZERO';
+    }
+  }
+
+  public async openPayoutTxPicker(): Promise<void> {
+    if (!this.canEdit) return;
+    const label = [
+      this.advanceNumber ? `Zaliczka ${this.advanceNumber}` : '',
+      this.recipientName.trim()
+    ]
+      .filter(Boolean)
+      .join(' • ');
+
+    const modal = await this.modalCtrl.create({
+      component: TransactionPickerModalComponent,
+      componentProps: {
+        transactions: this.transactions,
+        year: this.year,
+        alreadyLinkedIds: this.payoutTxId ? [this.payoutTxId] : [],
+        documentType: 'COST',
+        documentLabel: label || this.translate.instant('FINANCES.ADVANCES.LINK_PAYOUT_TX_TITLE'),
+        documentGrossAmount: this.parsedPayoutAmount,
+        remainingToPay: this.parsedPayoutAmount,
+        documentCurrency: this.currency,
+        initialDirectionFilter: 'OUTFLOW',
+        customTitle: this.translate.instant('FINANCES.ADVANCES.LINK_PAYOUT_TX_TITLE'),
+        customAmountLabel: this.translate.instant('FINANCES.ADVANCES.COL_AMOUNT')
+      },
+      cssClass: 'modal-large'
+    });
+
+    await modal.present();
+    const { data, role } = await modal.onWillDismiss();
+    if (role === 'selected' && data?.transaction) {
+      const tx: BankTransactionRecord = data.transaction;
+      this.payoutTxId = tx.id;
+      this.linkedPayoutTx = tx;
+      if (!this.payoutAmountInput.trim() && tx.amount) {
+        this.payoutAmountInput = this.formatNumberInput(Math.abs(tx.amount));
+      }
+      if (!this.payoutDate && (tx.bookingDate || tx.operationDate)) {
+        this.payoutDate = (tx.bookingDate || tx.operationDate).substring(0, 10);
+      }
+    }
+  }
+
+  public clearPayoutTx(): void {
+    if (!this.canEdit) return;
+    this.payoutTxId = '';
+    this.linkedPayoutTx = undefined;
+  }
+
+  public async openSettlementTxPicker(): Promise<void> {
+    if (!this.canEdit) return;
+    const isTopUp = this.operationType === 'TOP_UP';
+    const targetAmt = Math.abs(this.remainingBalance);
+    const label = [
+      this.advanceNumber ? `Zaliczka ${this.advanceNumber}` : '',
+      this.recipientName.trim()
+    ]
+      .filter(Boolean)
+      .join(' • ');
+
+    const modal = await this.modalCtrl.create({
+      component: TransactionPickerModalComponent,
+      componentProps: {
+        transactions: this.transactions,
+        year: this.year,
+        alreadyLinkedIds: this.settlementTxId ? [this.settlementTxId] : [],
+        documentType: isTopUp ? 'COST' : 'REVENUE',
+        documentLabel: label || this.translate.instant('FINANCES.ADVANCES.LINK_SETTLEMENT_TX_TITLE'),
+        documentGrossAmount: targetAmt,
+        remainingToPay: targetAmt,
+        documentCurrency: this.currency,
+        initialDirectionFilter: isTopUp ? 'OUTFLOW' : 'INFLOW',
+        customTitle: this.translate.instant('FINANCES.ADVANCES.LINK_SETTLEMENT_TX_TITLE'),
+        customAmountLabel: this.translate.instant(isTopUp ? 'FINANCES.ADVANCES.OP_TOP_UP' : 'FINANCES.ADVANCES.OP_RETURN')
+      },
+      cssClass: 'modal-large'
+    });
+
+    await modal.present();
+    const { data, role } = await modal.onWillDismiss();
+    if (role === 'selected' && data?.transaction) {
+      const tx: BankTransactionRecord = data.transaction;
+      this.settlementTxId = tx.id;
+      this.linkedSettlementTx = tx;
+      this.isSettled = true;
+      if (!this.settledDate && (tx.bookingDate || tx.operationDate)) {
+        this.settledDate = (tx.bookingDate || tx.operationDate).substring(0, 10);
+      }
+    }
+  }
+
+  public clearSettlementTx(): void {
+    if (!this.canEdit) return;
+    this.settlementTxId = '';
+    this.linkedSettlementTx = undefined;
+  }
+
+  public async jumpToDocument(docId: string): Promise<void> {
+    if (!docId) return;
+    await this.modalCtrl.dismiss();
+    this.navService.jumpToDocument(docId, this.year);
+  }
+
+  public async save(): Promise<void> {
+    if (!this.canEdit || this.saving) return;
+
+    const advNum = (this.advanceNumber || '').trim();
+    if (!advNum || !/^\d{1,3}\/\d{4}$/.test(advNum)) {
+      await this.showWarning('FINANCES.ADVANCES.VALIDATION_NUMBER');
+      return;
+    }
+
+    const name = (this.recipientName || '').trim();
+    if (!name) {
+      await this.showWarning('FINANCES.ADVANCES.VALIDATION_RECIPIENT');
+      return;
+    }
+
+    if (!this.payoutDate) {
+      await this.showWarning('FINANCES.ADVANCES.VALIDATION_DATE');
+      return;
+    }
+
+    const payoutVal = parseLocaleNumber(this.payoutAmountInput);
+    if (payoutVal === undefined || payoutVal <= 0) {
+      await this.showWarning('FINANCES.ADVANCES.VALIDATION_AMOUNT');
+      return;
+    }
+
+    this.saving = true;
+    const loading = await this.loadingCtrl.create({
+      message: this.translate.instant('COMMON.SAVING')
+    });
+    await loading.present();
+
+    try {
+      const roundedPayout = Math.round(payoutVal * 100) / 100;
+      const balance = Math.round((roundedPayout - this.usedGrossAmount) * 100) / 100;
+      const isExactZero = roundedPayout > 0 && this.usedGrossAmount > 0 && Math.abs(balance) <= 0.005;
+      const resolvedSettled = Boolean(this.isSettled || isExactZero);
+
+      const payload = new AdvanceRecord({
+        ...(this.advance || {}),
+        year: this.advance?.year || this.year,
+        advanceNumber: advNum,
+        payoutDate: this.payoutDate,
+        recipientName: name,
+        iban: (this.iban || '').trim(),
+        explanationAndBudget: (this.explanationAndBudget || '').trim(),
+        budgetCode: (this.budgetCode || '').trim(),
+        currency: this.currency,
+        payoutGrossAmount: roundedPayout,
+        usedGrossAmount: this.usedGrossAmount,
+        usedNetAmount: this.usedNetAmount,
+        remainingBalance: balance,
+        operationType: balance > 0.005 ? 'RETURN' : balance < -0.005 ? 'TOP_UP' : 'ZERO',
+        isSettled: resolvedSettled,
+        settledDate: resolvedSettled ? (this.settledDate || new Date().toISOString().substring(0, 10)) : (this.settledDate || ''),
+        payoutTxId: this.payoutTxId || '',
+        settlementTxId: this.settlementTxId || '',
+        notes: (this.notes || '').trim()
+      });
+
+      const saved = await this.financesService.saveAdvance(payload);
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant(this.isNew ? 'FINANCES.ADVANCES.SAVE_SUCCESS' : 'FINANCES.ADVANCES.EDIT_SUCCESS'),
+        duration: 2400,
+        color: 'success'
+      });
+      await toast.present();
+      await this.modalCtrl.dismiss({ savedAdvance: saved }, 'saved');
+    } catch (err: any) {
+      console.error('Failed to save advance', err);
+      const toast = await this.toastCtrl.create({
+        message: err?.error?.message || err?.message || this.translate.instant('COMMON.SAVE_ERROR'),
+        duration: 4000,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      this.saving = false;
+      await loading.dismiss();
+    }
+  }
+
+  private async showWarning(key: string): Promise<void> {
+    const toast = await this.toastCtrl.create({
+      message: this.translate.instant(key),
+      duration: 3000,
+      color: 'warning'
+    });
+    await toast.present();
+  }
+
+  public dismiss(): void {
+    this.modalCtrl.dismiss(null, 'cancel');
+  }
+}

@@ -157,12 +157,10 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
         }
         s.internalTransfersNet = Math.round((trIn - trOut) * 100) / 100;
 
-        // 4. Delegations (costsAmount assigned to this section)
+        // 4. Delegations (costsAmount assigned to expensesBudgetCode, plus diems if diemsBudgetCode matches section)
         let delCost = 0;
         for (const d of this.delegations) {
-          if ((d.budgetCode || '').trim().toLowerCase() === codeLower) {
-            delCost += Number(d.costsAmount ?? d.ticketsAmount ?? 0);
-          }
+          delCost += this.getSectionDelegationAmount(d, code);
         }
         s.delegationsTotal = Math.round(delCost * 100) / 100;
 
@@ -293,9 +291,25 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
 
   getSectionDelegations(sectionCode: string): DelegationRecord[] {
     const codeLower = (sectionCode || '').trim().toLowerCase();
-    return this.delegations.filter(
-      (d) => (d.budgetCode || '').trim().toLowerCase() === codeLower
-    );
+    return this.delegations.filter((d) => {
+      const expMatch = (d.expensesBudgetCode || d.budgetCode || '').trim().toLowerCase() === codeLower;
+      const diemMatch =
+        (d.diemsBudgetCode || d.diemBudgetCode || '').trim().toLowerCase() === codeLower &&
+        (Number(d.diemAmount) || 0) !== 0;
+      return expMatch || diemMatch;
+    });
+  }
+
+  getSectionDelegationAmount(d: DelegationRecord, sectionCode: string): number {
+    const codeLower = (sectionCode || '').trim().toLowerCase();
+    let total = 0;
+    if ((d.expensesBudgetCode || d.budgetCode || '').trim().toLowerCase() === codeLower) {
+      total += Number(d.costsAmount ?? d.ticketsAmount ?? 0);
+    }
+    if ((d.diemsBudgetCode || d.diemBudgetCode || '').trim().toLowerCase() === codeLower) {
+      total += Number(d.diemAmount) || 0;
+    }
+    return Math.round(total * 100) / 100;
   }
 
   async openAddSectionAlert(): Promise<void> {

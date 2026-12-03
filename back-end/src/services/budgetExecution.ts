@@ -3,7 +3,7 @@ import { DocumentRecord } from '../models/accounting-document.model';
 import { AnnualBudget, DynamicBudgetGroup, BudgetLineItem, isBudgetGroup, isBudgetLine } from '../models/annual-budget.model';
 import { BankTransactionRecord } from '../models/cashflow-transaction.model';
 import { Configurations } from '../models/configurations.model';
-import { DelegationRecord, InternalTransfer, MeetingRecord } from '../models/subledgers.model';
+import { DelegationRecord, InternalTransfer, MeetingRecord, TermDeposit } from '../models/subledgers.model';
 import { NbpRateResult, resolveNbpEurRatesForDates } from './nbpExchangeRate';
 
 export interface BudgetExecutionTables {
@@ -20,6 +20,8 @@ interface LoadedExecutionInputs {
   rawMeetings: any[];
   parsedTransfers: InternalTransfer[];
   directCodedTxs: BankTransactionRecord[];
+  parsedDeposits: TermDeposit[];
+  resolvedDepositRates: Map<string, number>;
 }
 
 function round2(val: number): number {
@@ -51,6 +53,64 @@ function getDocumentAllocationAmount(doc: DocumentRecord, alloc: any, isGrossMod
   return 0;
 }
 
+function extractDepositInterestEventsForYear(
+  dep: TermDeposit,
+  yr: number,
+  asOfDate?: string
+): { date: string; amount: number }[] {
+  const yearPrefix = String(yr);
+  const caps = Array.isArray(dep.capitalizations) ? dep.capitalizations : [];
+
+  if (caps.length > 0) {
+    const events: { date: string; amount: number }[] = [];
+    for (const cap of caps) {
+      if (cap.isSettled === false) continue;
+      const amt = Number(cap.amount) || 0;
+      if (!amt) continue;
+      const capDate = (cap.date || '').substring(0, 10);
+      if (capDate) {
+        if (!capDate.startsWith(yearPrefix)) continue;
+        if (asOfDate && capDate > asOfDate) continue;
+      } else if ((Number(dep.year) || yr) !== yr) {
+        continue;
+      }
+      events.push({ date: capDate, amount: amt });
+    }
+    return events;
+  }
+
+  const singleAmt = Number(dep.capitalizedInterest) || 0;
+  if (!singleAmt) return [];
+
+  const maturityDate = (dep.maturityDate || '').substring(0, 10);
+  const startDate = (dep.startDate || '').substring(0, 10);
+
+  if (dep.status && dep.status !== 'ACTIVE' && dep.endedAtYear) {
+    if (Number(dep.endedAtYear) !== yr) return [];
+    const updatedDate = typeof (dep as any).updatedAt === 'string' ? (dep as any).updatedAt.substring(0, 10) : '';
+    const recognitionDate =
+      maturityDate && maturityDate.startsWith(yearPrefix)
+        ? maturityDate
+        : updatedDate && updatedDate.startsWith(yearPrefix)
+          ? updatedDate
+          : startDate && startDate.startsWith(yearPrefix)
+            ? startDate
+            : `${yearPrefix}-01-01`;
+    if (asOfDate && recognitionDate > asOfDate) return [];
+    return [{ date: recognitionDate, amount: singleAmt }];
+  }
+
+  if (maturityDate) {
+    if (!maturityDate.startsWith(yearPrefix)) return [];
+    if (asOfDate && maturityDate > asOfDate) return [];
+    return [{ date: maturityDate, amount: singleAmt }];
+  }
+
+  if ((Number(dep.year) || yr) !== yr) return [];
+  if (asOfDate && startDate && startDate > asOfDate) return [];
+  return [{ date: startDate || `${yearPrefix}-01-01`, amount: singleAmt }];
+}
+
 async function loadExecutionInputs(
   ddb: DynamoDB,
   tables: BudgetExecutionTables,
@@ -63,7 +123,7 @@ async function loadExecutionInputs(
   const isGrossMode = configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
   const yearPrefix = String(yr);
 
-  const [docsPrev, docsCurr, docsNext, rawDelegations, rawMeetings, rawTransfers, rawTxs] = await Promise.all([
+  const [docsPrev, docsCurr, docsNext, rawDelegations, rawMeetings, rawTransfers, rawTxs, rawDeposits] = await Promise.all([
     ddb
       .query({
         TableName: tables.documents,
@@ -126,7 +186,25 @@ async function loadExecutionInputs(
         ExpressionAttributeNames: { '#yr': 'year' },
         ExpressionAttributeValues: { ':year': yr }
       })
-      .catch(() => [])
+      .catch(() => []),
+    typeof (ddb as any).scan === 'function'
+      ? (ddb as any)
+          .scan({
+            TableName: tables.subledgers,
+            FilterExpression: '#tp = :type',
+            ExpressionAttributeNames: { '#tp': 'subledgerType' },
+            ExpressionAttributeValues: { ':type': 'deposits' }
+          })
+          .catch(() => [])
+      : ddb
+          .query({
+            TableName: tables.subledgers,
+            IndexName: 'byYearType',
+            KeyConditionExpression: '#yr = :year AND #tp = :type',
+            ExpressionAttributeNames: { '#yr': 'year', '#tp': 'subledgerType' },
+            ExpressionAttributeValues: { ':year': yr, ':type': 'deposits' }
+          })
+          .catch(() => [])
   ]);
 
   // Deduplicate documents queried across [yr - 1, yr, yr + 1]
@@ -176,7 +254,19 @@ async function loadExecutionInputs(
     }
   }
 
-  const missingRateDates: string[] = [];
+  const parsedDeposits: TermDeposit[] = [];
+  const depositEurDates: string[] = [];
+  for (const rawDep of rawDeposits || []) {
+    const dep = new TermDeposit(rawDep);
+    parsedDeposits.push(dep);
+    if ((dep.currency || 'PLN').toUpperCase() === 'EUR') {
+      for (const ev of extractDepositInterestEventsForYear(dep, yr, asOfDate)) {
+        if (ev.date) depositEurDates.push(ev.date);
+      }
+    }
+  }
+
+  const missingRateDates: string[] = [...depositEurDates];
   const docsNeedingFx: { doc: DocumentRecord; date: string }[] = [];
   for (const doc of activeDocs) {
     if ((doc.currency || 'PLN').toUpperCase() === 'EUR' && !(Number(doc.exchangeRate) > 0) && (doc.codeAllocations?.length || 0) > 0) {
@@ -199,9 +289,18 @@ async function loadExecutionInputs(
     }
   }
 
+  const resolvedDepositRates = new Map<string, number>();
+
   if (missingRateDates.length > 0) {
     const resolvedRates = await rateResolver(missingRateDates).catch(() => new Map<string, NbpRateResult | null>());
     const backfillWrites: Promise<unknown>[] = [];
+
+    for (const dDate of depositEurDates) {
+      const resolved = resolvedRates.get(dDate);
+      if (resolved && resolved.rate > 0) {
+        resolvedDepositRates.set(dDate, resolved.rate);
+      }
+    }
 
     for (const { doc, date } of docsNeedingFx) {
       const resolved = resolvedRates.get(date);
@@ -237,7 +336,9 @@ async function loadExecutionInputs(
     parsedDelegations,
     rawMeetings: rawMeetings || [],
     parsedTransfers,
-    directCodedTxs
+    directCodedTxs,
+    parsedDeposits,
+    resolvedDepositRates
   };
 }
 
@@ -269,7 +370,9 @@ export async function applyLiveBudgetExecution(
     parsedDelegations,
     rawMeetings,
     parsedTransfers,
-    directCodedTxs
+    directCodedTxs,
+    parsedDeposits,
+    resolvedDepositRates
   } = await loadExecutionInputs(
     ddb,
     tables,
@@ -420,6 +523,17 @@ export async function applyLiveBudgetExecution(
     if (toResolved) {
       const delta = toResolved.lineType === 'REVENUE' ? amt : -amt;
       addToBucket(toResolved.key, toResolved.lineType, delta);
+    }
+  }
+
+  // 5. Term Deposit Interest Capitalizations
+  for (const dep of parsedDeposits) {
+    const targetCode = dep.interestBudgetLineCode || budget.depositsInterestBudgetLineCode;
+    if (!targetCode) continue;
+    const isEur = (dep.currency || 'PLN').toUpperCase() === 'EUR';
+    for (const ev of extractDepositInterestEventsForYear(dep, yr, asOfDate)) {
+      const rate = isEur ? (resolvedDepositRates.get(ev.date) || fallbackEurRate) : 1;
+      addActual(targetCode, round2(ev.amount * rate), 'REVENUE');
     }
   }
 

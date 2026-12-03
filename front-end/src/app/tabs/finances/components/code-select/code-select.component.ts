@@ -14,6 +14,7 @@ import {
   inject
 } from '@angular/core';
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
+import { CdkConnectedOverlay, CdkOverlayOrigin, ConnectedPosition } from '@angular/cdk/overlay';
 import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 import { FinancesService } from '../../../../services/finances.service';
@@ -64,16 +65,35 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
 
   @Output() codeSelected = new EventEmitter<UniversalCodeOption | null>();
   @ViewChild('searchInput') searchInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('triggerOrigin') triggerOrigin?: CdkOverlayOrigin;
+  @ViewChild('dropdownPanel') dropdownPanel?: ElementRef<HTMLElement>;
+  @ViewChild(CdkConnectedOverlay) connectedOverlay?: CdkConnectedOverlay;
 
   public value: string = '';
   public isOpen: boolean = false;
   public searchQuery: string = '';
   public selectedCategory: UniversalCodeCategory = 'ALL';
   public loading: boolean = false;
+  public overlayMinWidth: number = 340;
+
+  public readonly overlayPositions: ConnectedPosition[] = [
+    { originX: 'start', originY: 'bottom', overlayX: 'start', overlayY: 'top', offsetY: 6 },
+    { originX: 'end', originY: 'bottom', overlayX: 'end', overlayY: 'top', offsetY: 6 },
+    { originX: 'start', originY: 'top', overlayX: 'start', overlayY: 'bottom', offsetY: -6 },
+    { originX: 'end', originY: 'top', overlayX: 'end', overlayY: 'bottom', offsetY: -6 }
+  ];
 
   public allOptions: UniversalCodeOption[] = [];
   private sub?: Subscription;
   private langSub?: Subscription;
+  private scrollCaptureHandler = (event: Event) => {
+    if (!this.isOpen) return;
+    const panelEl = this.dropdownPanel?.nativeElement;
+    if (panelEl && event.target instanceof Node && panelEl.contains(event.target)) {
+      return;
+    }
+    this.connectedOverlay?.overlayRef?.updatePosition();
+  };
 
   // ControlValueAccessor callbacks
   private onChange: (value: string) => void = () => {};
@@ -88,12 +108,14 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
     this.langSub = this.translate.onLangChange.subscribe(() => {
       this.loadCodes(this.targetYear);
     });
+    window.addEventListener('scroll', this.scrollCaptureHandler, true);
     this.loadCodes(this.targetYear);
   }
 
   ngOnDestroy(): void {
     this.sub?.unsubscribe();
     this.langSub?.unsubscribe();
+    window.removeEventListener('scroll', this.scrollCaptureHandler, true);
   }
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -296,11 +318,16 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
     if (this.disabled) return;
     this.isOpen = !this.isOpen;
     if (this.isOpen) {
+      const triggerEl = this.triggerOrigin?.elementRef?.nativeElement as HTMLElement | undefined;
+      const triggerWidth = triggerEl ? triggerEl.getBoundingClientRect().width : 340;
+      const maxViewportWidth = Math.max(240, window.innerWidth - 24);
+      this.overlayMinWidth = Math.min(Math.max(triggerWidth, 340), maxViewportWidth);
       this.searchQuery = '';
       this.onTouched();
       setTimeout(() => {
+        this.connectedOverlay?.overlayRef?.updatePosition();
         this.searchInput?.nativeElement?.focus();
-      });
+      }, 20);
     }
   }
 
@@ -319,10 +346,11 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
     this.codeSelected.emit(null);
   }
 
-  @HostListener('document:click', ['$event'])
-  onDocumentClick(event: MouseEvent): void {
-    if (this.isOpen && !this.elementRef.nativeElement.contains(event.target)) {
-      this.isOpen = false;
+  public onOverlayOutsideClick(event: MouseEvent): void {
+    const triggerEl = this.triggerOrigin?.elementRef?.nativeElement as HTMLElement | undefined;
+    if (triggerEl && event.target instanceof Node && triggerEl.contains(event.target)) {
+      return;
     }
+    this.isOpen = false;
   }
 }

@@ -5,49 +5,176 @@
   </div>
 
   <div *ngIf="!loading" class="delegationsContent">
+    <!-- Totals Ribbon -->
+    <div class="delegationsRibbon">
+      <div class="ribbonCol">
+        <span class="lbl">{{ 'FINANCES.DELEGATIONS.RIBBON_COUNT' | translate }}</span>
+        <span class="val">{{ filteredDelegations.length }}</span>
+      </div>
+      <div class="ribbonCol">
+        <span class="lbl">{{ 'FINANCES.DELEGATIONS.RIBBON_COSTS' | translate }}</span>
+        <span class="val">{{ totalCostsPln | financeNumber:{ currency: 'PLN' } }}</span>
+      </div>
+      <div class="ribbonCol">
+        <span class="lbl">{{ 'FINANCES.DELEGATIONS.RIBBON_DIEMS' | translate }}</span>
+        <span class="val">{{ totalDiemsPln | financeNumber:{ currency: 'PLN' } }}</span>
+      </div>
+      <div class="ribbonCol totalCol">
+        <span class="lbl">{{ 'FINANCES.DELEGATIONS.RIBBON_TOTAL' | translate }}</span>
+        <span class="val grandVal">{{ grandTotalPln | financeNumber:{ currency: 'PLN' } }}</span>
+      </div>
+      <div class="ribbonAction" *ngIf="canEdit && !isArchived">
+        <ion-button fill="solid" color="primary" size="small" class="addDelBtn" (click)="addDelegation()">
+          <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+          {{ 'FINANCES.DELEGATIONS.ADD_DELEGATION' | translate }}
+        </ion-button>
+      </div>
+    </div>
+
+    <!-- Toolbar: Search, Date Range, Select Filter -->
+    <div class="toolbarCard">
+      <div class="searchWrapper">
+        <ion-icon name="search-outline" class="searchIcon"></ion-icon>
+        <input
+          type="text"
+          class="searchInput"
+          [(ngModel)]="searchQuery"
+          (ngModelChange)="onSearchChange()"
+          [placeholder]="'FINANCES.DELEGATIONS.SEARCH_PLACEHOLDER' | translate"
+        />
+        <button *ngIf="searchQuery" type="button" class="clearBtn" (click)="clearSearch()">
+          <ion-icon name="close-circle"></ion-icon>
+        </button>
+      </div>
+
+      <div class="filterDropdowns">
+        <div class="dropdownGroup">
+          <span class="dropdownLabel">{{ 'FINANCES.DELEGATIONS.COL_LINKED_TX' | translate }}:</span>
+          <ion-select
+            interface="popover"
+            class="filterSelect"
+            [(ngModel)]="txFilter"
+            (ngModelChange)="setTxFilter($event)"
+          >
+            <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
+            <ion-select-option value="LINKED">{{ 'FINANCES.DELEGATIONS.FILTER_LINKED' | translate }}</ion-select-option>
+            <ion-select-option value="UNLINKED">{{ 'FINANCES.DELEGATIONS.FILTER_UNLINKED' | translate }}</ion-select-option>
+          </ion-select>
+        </div>
+
+        <div class="dropdownGroup dateRangeGroup">
+          <span class="dropdownLabel">{{ 'FINANCES.DATE_FROM' | translate }}:</span>
+          <input
+            type="date"
+            class="dateFilterInput"
+            [(ngModel)]="dateFrom"
+            (ngModelChange)="onDateFilterChange()"
+          />
+          <span class="dropdownLabel">{{ 'FINANCES.DATE_TO' | translate }}:</span>
+          <input
+            type="date"
+            class="dateFilterInput"
+            [(ngModel)]="dateTo"
+            (ngModelChange)="onDateFilterChange()"
+          />
+          <button
+            *ngIf="dateFrom || dateTo"
+            type="button"
+            class="clearDateBtn"
+            (click)="clearDateFilter()"
+            [title]="'COMMON.CLEAR' | translate"
+          >
+            <ion-icon name="close-circle"></ion-icon>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Table Card -->
     <div class="tableCard">
-      <div class="tableWrapper" *ngIf="filteredDelegations.length > 0">
+      <div class="tableWrapper" *ngIf="pagedDelegations.length > 0">
         <table class="modernTable">
           <thead>
             <tr>
-              <th>{{ 'FINANCES.DELEGATIONS.COL_DATE' | translate }}</th>
+              <th>{{ 'FINANCES.DELEGATIONS.COL_NUMBER' | translate }}</th>
+              <th>{{ 'FINANCES.DELEGATIONS.COL_CODE' | translate }}</th>
+              <th>{{ 'FINANCES.DELEGATIONS.COL_DATES' | translate }}</th>
               <th>{{ 'FINANCES.DELEGATIONS.COL_ATTENDEE' | translate }}</th>
               <th>{{ 'FINANCES.DELEGATIONS.COL_DESTINATION' | translate }}</th>
-              <th style="text-align: right">{{ 'FINANCES.DELEGATIONS.COL_TOTAL' | translate }}</th>
-              <th style="text-align: right">{{ 'FINANCES.DELEGATIONS.COL_TRAVEL' | translate }}</th>
+              <th style="text-align: right">{{ 'FINANCES.DELEGATIONS.COL_COSTS' | translate }}</th>
               <th style="text-align: right">{{ 'FINANCES.DELEGATIONS.COL_DIEMS' | translate }}</th>
-              <th>{{ 'FINANCES.DELEGATIONS.COL_SPLIT_STATUS' | translate }}</th>
+              <th style="text-align: right">{{ 'FINANCES.DELEGATIONS.COL_TOTAL' | translate }}</th>
+              <th style="text-align: center">{{ 'FINANCES.DELEGATIONS.COL_DOCUMENT' | translate }}</th>
               <th>{{ 'FINANCES.DELEGATIONS.COL_LINKED_TX' | translate }}</th>
-              <th *ngIf="canEdit && !isArchived">{{ 'FINANCES.DELEGATIONS.COL_ACTIONS' | translate }}</th>
+              <th *ngIf="canEdit && !isArchived" class="colActions">{{ 'FINANCES.DELEGATIONS.COL_ACTIONS' | translate }}</th>
             </tr>
           </thead>
           <tbody>
             <tr
-              *ngFor="let del of filteredDelegations"
+              *ngFor="let del of pagedDelegations"
               [id]="'del-' + del.id"
               [class.highlightedRow]="highlightedDelegationId === del.id"
+              class="clickableRow"
+              (click)="editDelegation(del)"
             >
-              <td style="font-weight: 700">{{ del.startDate | appDate }}</td>
-              <td style="font-weight: 600">{{ del.attendeeName }}</td>
               <td>
-                <span class="dest">{{ del.destination }}</span>
-                <span class="purp" *ngIf="del.purpose">({{ del.purpose }})</span>
-              </td>
-              <td style="text-align: right; font-weight: 700">{{ del.totalAmount | financeNumber:{ currency: 'PLN' } }}</td>
-              <td style="text-align: right">
-                {{ del.travelCost | financeNumber:{ currency: 'PLN' } }}
-                <span class="codeSmall" *ngIf="del.travelBudgetCode">[{{ del.travelBudgetCode }}]</span>
-              </td>
-              <td style="text-align: right">
-                {{ del.diemAmount | financeNumber:{ currency: 'PLN' } }}
-                <span class="codeSmall" *ngIf="del.diemBudgetCode">[{{ del.diemBudgetCode }}]</span>
+                <span class="seqBadge">{{ del.sequenceNumber || '—' }}</span>
               </td>
               <td>
-                <span class="splitBadge" [class.assigned]="del.isSplitAssigned" [class.unassigned]="!del.isSplitAssigned">
-                  {{ del.isSplitAssigned ? ('FINANCES.DELEGATIONS.SPLIT_ASSIGNED' | translate) : ('FINANCES.DELEGATIONS.SPLIT_UNASSIGNED' | translate) }}
+                <button
+                  *ngIf="del.expensesBudgetCode"
+                  type="button"
+                  class="codeBadgeBtn"
+                  (click)="jumpToCode(del.expensesBudgetCode, $event)"
+                >
+                  {{ del.expensesBudgetCode }}
+                </button>
+                <span *ngIf="!del.expensesBudgetCode" class="mutedDash">—</span>
+              </td>
+              <td style="white-space: nowrap">
+                <div class="dateMain">{{ (del.receivedDate || del.startDate) | appDate }}</div>
+                <div class="dateSub" *ngIf="del.settledDate">
+                  {{ 'FINANCES.DELEGATIONS.SETTLED_SHORT' | translate }}: {{ del.settledDate | appDate }}
+                </div>
+              </td>
+              <td>
+                <div class="personName">{{ del.recipientName || '—' }}</div>
+                <div class="personMeta" *ngIf="del.recipientRole">{{ del.recipientRole }}</div>
+              </td>
+              <td>
+                <span class="dest">{{ del.purpose || del.destination || '—' }}</span>
+                <span class="purp" *ngIf="del.notes">{{ del.notes }}</span>
+              </td>
+              <td style="text-align: right; font-weight: 600; white-space: nowrap">
+                {{ del.costsAmount | financeNumber:{ currency: 'PLN' } }}
+              </td>
+              <td style="text-align: right; white-space: nowrap">
+                <div>{{ del.diemAmount | financeNumber:{ currency: 'PLN' } }}</div>
+                <span
+                  class="codeSmall"
+                  *ngIf="del.diemAmount > 0 && getEffectiveDiemCode(del) as diemCode"
+                  (click)="jumpToCode(diemCode, $event)"
+                >
+                  [{{ diemCode }}]
                 </span>
               </td>
-              <td>
+              <td style="text-align: right; font-weight: 800; white-space: nowrap">
+                {{ (del.totalSettledAmount || del.requestedTotalAmount || 0) | financeNumber:{ currency: 'PLN' } }}
+              </td>
+              <td style="text-align: center" (click)="$event.stopPropagation()">
+                <a
+                  *ngIf="del.delegationFormAttachment?.url"
+                  [href]="del.delegationFormAttachment!.url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="pdfIconBtn"
+                  [title]="del.delegationFormAttachment!.fileName || ('FINANCES.DELEGATIONS.OPEN_PDF' | translate)"
+                >
+                  <ion-icon name="document-text-outline"></ion-icon>
+                </a>
+                <span *ngIf="!del.delegationFormAttachment?.url" class="mutedDash">—</span>
+              </td>
+              <td (click)="$event.stopPropagation()">
                 <button
                   *ngIf="del.payoutTxId; else noLinkedTxTpl"
                   type="button"
@@ -65,14 +192,24 @@
                   <span class="noTxText">{{ 'FINANCES.DELEGATIONS.NO_LINKED_TX' | translate }}</span>
                 </ng-template>
               </td>
-              <td *ngIf="canEdit && !isArchived">
-                <div class="delActionsRow">
-                  <ion-button fill="clear" size="small" color="primary" (click)="editSplit(del)" [title]="'COMMON.EDIT' | translate">
-                    <ion-icon slot="icon-only" name="create-outline"></ion-icon>
-                  </ion-button>
-                  <ion-button fill="clear" size="small" color="secondary" (click)="linkTransaction(del)" [title]="'FINANCES.DELEGATIONS.LINK_TX_BTN' | translate">
-                    <ion-icon slot="icon-only" name="link-outline"></ion-icon>
-                  </ion-button>
+              <td *ngIf="canEdit && !isArchived" class="colActions" (click)="$event.stopPropagation()">
+                <div class="actionsRow">
+                  <button
+                    type="button"
+                    class="actionIconBtn"
+                    (click)="editDelegation(del, $event)"
+                    [title]="'COMMON.EDIT' | translate"
+                  >
+                    <ion-icon name="create-outline"></ion-icon>
+                  </button>
+                  <button
+                    type="button"
+                    class="actionIconBtn dangerBtn"
+                    (click)="deleteDelegation(del, $event)"
+                    [title]="'COMMON.DELETE' | translate"
+                  >
+                    <ion-icon name="trash-outline"></ion-icon>
+                  </button>
                 </div>
               </td>
             </tr>
@@ -80,7 +217,18 @@
         </table>
       </div>
 
-      <div class="emptyState" *ngIf="filteredDelegations.length === 0">
+      <app-table-pagination
+        *ngIf="totalItems > 0"
+        [page]="currentPage"
+        [pageSize]="pageSize"
+        [totalItems]="totalItems"
+        [totalPages]="totalPages"
+        [pageSizeOptions]="pageSizeOptions"
+        (pageChange)="onPageChange($event)"
+        (pageSizeChange)="onPageSizeChange($event)"
+      ></app-table-pagination>
+
+      <div class="emptyState" *ngIf="pagedDelegations.length === 0">
         <p>{{ 'FINANCES.DELEGATIONS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
       </div>
     </div>

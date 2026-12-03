@@ -255,10 +255,23 @@
                           <div class="ddItem" *ngFor="let d of getSectionDelegations(s.sectionCode)">
                             <div class="ddItemLeft">
                               <span class="ddDate">{{ (d.receivedDate || d.startDate) | appDate }}</span>
-                              <span class="ddTitle">{{ d.sequenceNumber }} • {{ d.recipientName }}</span>
+                              <span class="ddTitle">
+                                {{ d.sequenceNumber }} • {{ d.recipientName }}
+                                <a
+                                  *ngIf="d.delegationFormAttachment?.url"
+                                  [href]="d.delegationFormAttachment!.url"
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  (click)="$event.stopPropagation()"
+                                  [title]="d.delegationFormAttachment!.fileName || ('FINANCES.DELEGATIONS.OPEN_PDF' | translate)"
+                                  style="margin-left: 6px; vertical-align: middle"
+                                >
+                                  <ion-icon name="document-text-outline"></ion-icon>
+                                </a>
+                              </span>
                             </div>
                             <span class="ddAmount negative">
-                              -{{ (d.costsAmount ?? d.ticketsAmount ?? 0) | financeNumber:{ currency: 'PLN' } }}
+                              -{{ getSectionDelegationAmount(d, s.sectionCode) | financeNumber:{ currency: 'PLN' } }}
                             </span>
                           </div>
                         </div>

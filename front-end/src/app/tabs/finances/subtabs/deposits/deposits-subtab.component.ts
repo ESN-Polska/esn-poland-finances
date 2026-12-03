@@ -6,9 +6,12 @@ import { FinancesStateService } from '../../../../services/finances-state.servic
 import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import {
+  extractIsoYear,
   getTermDepositOriginYear,
+  getTermDepositYearAmounts,
   isTermDepositVisibleInYear,
-  TermDeposit
+  TermDeposit,
+  TermDepositYearAmounts
 } from '@models/subledgers.model';
 import { AppPermission } from '@models/configurations.model';
 import { DepositEditModalComponent } from '../../modals/deposit-edit-modal/deposit-edit-modal.component';
@@ -81,14 +84,41 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
     return [...list].sort((a, b) => (b.startDate || '').localeCompare(a.startDate || ''));
   }
 
+  getYearAmounts(d: TermDeposit): TermDepositYearAmounts {
+    return getTermDepositYearAmounts(d, this.stateService.activeYear);
+  }
+
+  private isClosedInViewYear(d: TermDeposit): boolean {
+    if (!d.status || d.status === 'ACTIVE') return false;
+    const endYear =
+      Number(d.endedAtYear) || extractIsoYear(d.maturityDate) || Number(d.year) || this.stateService.activeYear;
+    return this.stateService.activeYear >= endYear;
+  }
+
   get totalPrincipal(): number {
-    return this.deposits
-      .filter((d) => !d.status || d.status === 'ACTIVE')
-      .reduce((sum, d) => sum + (d.principalAmount || 0), 0);
+    return (
+      Math.round(
+        this.deposits
+          .filter((d) => !this.isClosedInViewYear(d))
+          .reduce((sum, d) => sum + this.getYearAmounts(d).openingPrincipal, 0) * 100
+      ) / 100
+    );
   }
 
   get totalInterest(): number {
-    return this.deposits.reduce((sum, d) => sum + (d.accruedInterest || 0), 0);
+    return (
+      Math.round(
+        this.deposits.reduce((sum, d) => sum + this.getYearAmounts(d).yearInterest, 0) * 100
+      ) / 100
+    );
+  }
+
+  get totalCurrentBalance(): number {
+    return (
+      Math.round(
+        this.deposits.reduce((sum, d) => sum + this.getYearAmounts(d).currentBalance, 0) * 100
+      ) / 100
+    );
   }
 
   getOriginYear(d: TermDeposit): number {
@@ -119,27 +149,18 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
 
   getRateDisplay(d: TermDeposit): string {
     const isPl = (this.app.currentLanguage || 'pl').toLowerCase().startsWith('pl');
-    const fmt = (n: number) => {
-      const str = (Number(n) || 0).toFixed(2);
-      return isPl ? `${str.replace('.', ',')}%` : `${str}%`;
-    };
+    const rate = Number(d.interestRate) || 0;
+    if (rate <= 0) return '—';
+    const str = rate.toFixed(2);
+    return isPl ? `${str.replace('.', ',')}%` : `${str}%`;
+  }
 
+  hasPendingCapitalization(d: TermDeposit): boolean {
+    const todayStr = new Date().toISOString().split('T')[0];
     if (d.capitalizations?.length > 0) {
-      const rates = Array.from(
-        new Set(
-          d.capitalizations
-            .map((c) => Number(c.ratePct))
-            .filter((r) => Number.isFinite(r))
-        )
-      );
-      if (rates.length === 1) return fmt(rates[0]);
-      if (rates.length > 1) {
-        const min = Math.min(...rates);
-        const max = Math.max(...rates);
-        return `${fmt(min)}–${fmt(max)}`;
-      }
+      return d.capitalizations.some((c) => Boolean(c.date && c.date <= todayStr && c.isSettled === false));
     }
-    return fmt(d.interestRate || 0);
+    return d.status === 'ACTIVE' && Boolean(d.maturityDate && d.maturityDate <= todayStr);
   }
 
   getCapitalizationLabel(d: TermDeposit): string {

@@ -201,6 +201,7 @@
                     class="linkedPillBtn"
                     [class.docPill]="s.targetType === 'DOCUMENT'"
                     [class.delPill]="s.targetType === 'DELEGATION'"
+                    [class.advPill]="s.targetType === 'ADVANCE'"
                     [class.fiscalPill]="s.targetType === 'FISCAL_DAILY_REPORT'"
                     (click)="jumpToSettlement(s, $event)"
                     [title]="(s.notes ? (s.notes + ' • ') : '') + ((s.allocatedAmount || 0) | number:'1.2-2') + ' ' + tx.currency"
@@ -211,6 +212,8 @@
                           ? 'document-text-outline'
                           : s.targetType === 'DELEGATION'
                           ? 'airplane-outline'
+                          : s.targetType === 'ADVANCE'
+                          ? 'wallet-outline'
                           : 'receipt-outline'
                       "
                     ></ion-icon>

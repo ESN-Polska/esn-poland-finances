@@ -446,7 +446,7 @@ export class DocumentEditModalComponent implements OnInit {
     if (effectiveOrigin === 'ADVANCE') {
       docData.advanceId = this.linkedAdvanceId;
       docData.linkedAdvanceId = this.linkedAdvanceId;
-      docData.linkedAdvanceAmount = Number(this.linkedAdvanceAmount) || docData.grossAmount;
+      docData.linkedAdvanceAmount = docData.grossAmount;
       docData.linkedTransactions = [];
       docData.paidAmount = docData.grossAmount;
       docData.isPaid = true;

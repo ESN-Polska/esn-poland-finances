@@ -14,7 +14,6 @@ import { parseLocaleNumber } from '../../../../utils/number-utils';
 
 export interface EditableCapitalizationRow {
   date: string;
-  ratePctInput: string;
   amountInput: string;
   isSettled: boolean;
 }
@@ -53,7 +52,7 @@ export class DepositEditModalComponent implements OnInit {
   public notes: string = '';
   public saving: boolean = false;
 
-  private lastDefaultRateStr: string = '';
+  public readonly todayStr: string = new Date().toISOString().split('T')[0];
 
   ngOnInit(): void {
     if (this.deposit) {
@@ -62,8 +61,10 @@ export class DepositEditModalComponent implements OnInit {
       this.status = this.deposit.status || 'ACTIVE';
       this.currency = this.deposit.currency === 'EUR' ? 'EUR' : 'PLN';
       this.principalInput = this.formatEditableNumber(this.deposit.principalAmount, 2);
-      this.interestRateInput = this.formatEditableNumber(this.deposit.interestRate, 2);
-      this.lastDefaultRateStr = this.interestRateInput;
+      this.interestRateInput =
+        this.deposit.interestRate && this.deposit.interestRate > 0
+          ? this.formatEditableNumber(this.deposit.interestRate, 2)
+          : '';
       this.capitalizationIntervalUnit =
         this.deposit.capitalizationIntervalUnit ||
         ((this.deposit.capitalizations?.length || 0) > 0 ? 'MONTHS' : 'AT_MATURITY');
@@ -71,26 +72,70 @@ export class DepositEditModalComponent implements OnInit {
         this.capitalizationIntervalUnit === 'AT_MATURITY'
           ? 3
           : Math.max(1, Math.round(Number(this.deposit.capitalizationIntervalValue) || 3));
-      this.capitalizedInterestInput = this.formatEditableNumber(this.deposit.capitalizedInterest, 2);
+
+      const shouldShowAtMaturityAmt =
+        this.status !== 'ACTIVE' ||
+        (this.deposit.capitalizedInterest || 0) > 0 ||
+        (Boolean(this.deposit.maturityDate) && this.deposit.maturityDate <= this.todayStr);
+      this.capitalizedInterestInput = shouldShowAtMaturityAmt
+        ? this.formatEditableNumber(this.deposit.capitalizedInterest, 2)
+        : '';
+
       this.startDate = this.deposit.startDate || this.defaultStartDate();
       this.maturityDate = this.deposit.maturityDate || '';
       this.notes = this.deposit.notes || '';
-      this.capitalizationRows = (this.deposit.capitalizations || []).map((cap) => ({
-        date: cap.date || '',
-        ratePctInput: this.formatEditableNumber(cap.ratePct ?? this.deposit?.interestRate ?? 0, 2),
-        amountInput: this.formatEditableNumber(cap.amount, 2),
-        isSettled: cap.isSettled !== false
-      }));
+      this.capitalizationRows = (this.deposit.capitalizations || []).map((cap) => {
+        const settled = cap.isSettled !== false;
+        const hasAmount = (Number(cap.amount) || 0) > 0;
+        return {
+          date: cap.date || '',
+          amountInput: settled || hasAmount ? this.formatEditableNumber(cap.amount, 2) : '',
+          isSettled: settled
+        };
+      });
     } else {
       this.isNew = true;
       this.startDate = this.defaultStartDate();
-      this.capitalizedInterestInput = this.formatEditableNumber(0, 2);
-      this.lastDefaultRateStr = '';
+      this.capitalizedInterestInput = '';
     }
   }
 
   public get isPeriodic(): boolean {
     return this.capitalizationIntervalUnit !== 'AT_MATURITY';
+  }
+
+  public get yearOpeningPrincipal(): number {
+    const basePrincipal = parseLocaleNumber(this.principalInput) || 0;
+    if (!this.isPeriodic) return basePrincipal;
+    let prior = 0;
+    for (const row of this.capitalizationRows) {
+      if (!row.date || !String(row.amountInput ?? '').trim()) continue;
+      const capYear = extractIsoYear(row.date);
+      if (capYear && capYear < this.year) {
+        prior += parseLocaleNumber(row.amountInput) || 0;
+      }
+    }
+    return Math.round((basePrincipal + prior) * 100) / 100;
+  }
+
+  public get hasPriorYearInterest(): boolean {
+    const basePrincipal = parseLocaleNumber(this.principalInput) || 0;
+    return Math.abs(this.yearOpeningPrincipal - basePrincipal) > 0.005;
+  }
+
+  public isSingleCapitalizationRequired(): boolean {
+    if (this.isPeriodic) return false;
+    if (this.status !== 'ACTIVE') return true;
+    return Boolean(this.maturityDate && this.maturityDate <= this.todayStr);
+  }
+
+  public isRowAmountRequired(row: EditableCapitalizationRow): boolean {
+    return Boolean(row.date && row.date <= this.todayStr);
+  }
+
+  public isRowMissingRequiredAmount(row: EditableCapitalizationRow): boolean {
+    if (!this.isRowAmountRequired(row)) return false;
+    return !String(row.amountInput ?? '').trim();
   }
 
   private defaultStartDate(): string {
@@ -155,91 +200,15 @@ export class DepositEditModalComponent implements OnInit {
     }
   }
 
-  private diffDaysIso(fromStr: string, toStr: string): number {
-    const a = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fromStr);
-    const b = /^(\d{4})-(\d{2})-(\d{2})$/.exec(toStr);
-    if (!a || !b) return 90;
-    const msA = Date.UTC(Number(a[1]), Number(a[2]) - 1, Number(a[3]));
-    const msB = Date.UTC(Number(b[1]), Number(b[2]) - 1, Number(b[3]));
-    return Math.max(0, Math.round((msB - msA) / 86400000));
-  }
-
-  public setMaturityMonths(months: number): void {
-    if (!this.canEdit || !this.startDate) return;
-    this.maturityDate = this.addMonthsIso(this.startDate, months);
-    if (this.isPeriodic && !this.hasManuallyEditedRows()) {
-      this.generateSchedule(false);
-    }
-  }
-
-  public onDefaultRateChange(nextVal: string): void {
-    const prevVal = this.lastDefaultRateStr;
-    this.interestRateInput = nextVal;
-    this.lastDefaultRateStr = nextVal;
-
-    if (this.isPeriodic && this.capitalizationRows.length > 0) {
-      for (const row of this.capitalizationRows) {
-        if (!row.ratePctInput || row.ratePctInput === prevVal || row.ratePctInput === '0,00' || row.ratePctInput === '0.00') {
-          row.ratePctInput = nextVal;
-        }
-      }
-    }
-  }
-
-  public applyCapitalizationPreset(unit: TermDepositCapitalizationUnit, value?: number): void {
-    if (!this.canEdit) return;
-    this.capitalizationIntervalUnit = unit;
-    if (unit !== 'AT_MATURITY' && value) {
-      this.capitalizationIntervalValue = value;
-    }
-    if (this.isPeriodic && this.startDate && !this.hasManuallyEditedRows()) {
-      this.generateSchedule(false);
-    }
-  }
-
-  public isPresetActive(unit: TermDepositCapitalizationUnit, value?: number): boolean {
-    if (this.capitalizationIntervalUnit !== unit) return false;
-    if (unit === 'AT_MATURITY') return true;
-    return this.capitalizationIntervalValue === value;
-  }
-
   public onIntervalUnitChange(unit: TermDepositCapitalizationUnit): void {
     this.capitalizationIntervalUnit = unit;
-    if (unit !== 'AT_MATURITY') {
-      if (!this.capitalizationIntervalValue || this.capitalizationIntervalValue < 1) {
-        this.capitalizationIntervalValue = unit === 'MONTHS' ? 3 : 1;
-      }
-      if (this.startDate && !this.hasManuallyEditedRows()) {
-        this.generateSchedule(false);
-      }
+    if (unit !== 'AT_MATURITY' && (!this.capitalizationIntervalValue || this.capitalizationIntervalValue < 1)) {
+      this.capitalizationIntervalValue = unit === 'MONTHS' ? 3 : 1;
     }
   }
 
   public onIntervalValueChange(raw: number | string): void {
-    const parsed = Math.max(1, Math.round(Number(raw) || 1));
-    this.capitalizationIntervalValue = parsed;
-    if (this.isPeriodic && this.startDate && !this.hasManuallyEditedRows()) {
-      this.generateSchedule(false);
-    }
-  }
-
-  private hasManuallyEditedRows(): boolean {
-    return this.capitalizationRows.some((r) => (parseLocaleNumber(r.amountInput) || 0) > 0);
-  }
-
-  private estimateRowAmount(ratePct: number): number {
-    const principal = parseLocaleNumber(this.principalInput) || 0;
-    if (principal <= 0 || ratePct <= 0) return 0;
-    return Math.round(principal * (ratePct / 100) * 100) / 100;
-  }
-
-  public recalculateRowInterest(index: number): void {
-    if (!this.canEdit) return;
-    const row = this.capitalizationRows[index];
-    if (!row) return;
-    const rate = this.parseRate(row.ratePctInput) ?? this.parseRate(this.interestRateInput) ?? 0;
-    const estimated = this.estimateRowAmount(rate);
-    row.amountInput = this.formatEditableNumber(estimated, 2);
+    this.capitalizationIntervalValue = Math.max(1, Math.round(Number(raw) || 1));
   }
 
   private getDefaultPeriodCount(value: number, unit: TermDepositCapitalizationUnit): number {
@@ -257,18 +226,13 @@ export class DepositEditModalComponent implements OnInit {
     }
   }
 
-  public async generateSchedule(preserveExisting: boolean = true): Promise<void> {
+  public async generateDates(): Promise<void> {
     if (!this.canEdit || !this.startDate || !this.isPeriodic) return;
 
     const intervalVal = Math.max(1, Math.round(Number(this.capitalizationIntervalValue) || 1));
     this.capitalizationIntervalValue = intervalVal;
 
-    const defaultRate = this.parseRate(this.interestRateInput) ?? 0;
-    const todayStr = new Date().toISOString().split('T')[0];
-    const existingByDate = preserveExisting
-      ? new Map(this.capitalizationRows.map((r) => [r.date, r]))
-      : new Map<string, EditableCapitalizationRow>();
-
+    const existingByDate = new Map(this.capitalizationRows.map((r) => [r.date, r]));
     const dates: string[] = [];
     let truncated = false;
 
@@ -293,24 +257,15 @@ export class DepositEditModalComponent implements OnInit {
       }
     }
 
-    const nextRows: EditableCapitalizationRow[] = [];
-    for (let i = 0; i < dates.length; i++) {
-      const capDate = dates[i];
+    this.capitalizationRows = dates.map((capDate) => {
       const prev = existingByDate.get(capDate);
-      if (prev) {
-        nextRows.push(prev);
-      } else {
-        const estimated = this.estimateRowAmount(defaultRate);
-        nextRows.push({
-          date: capDate,
-          ratePctInput: this.formatEditableNumber(defaultRate, 2),
-          amountInput: this.formatEditableNumber(estimated, 2),
-          isSettled: capDate <= todayStr
-        });
-      }
-    }
-
-    this.capitalizationRows = nextRows;
+      if (prev) return prev;
+      return {
+        date: capDate,
+        amountInput: '',
+        isSettled: false
+      };
+    });
 
     if (truncated) {
       await this.showWarning('FINANCES.DEPOSITS.WARNING_MAX_PERIODS');
@@ -320,12 +275,6 @@ export class DepositEditModalComponent implements OnInit {
   public addPeriodRow(): void {
     if (!this.canEdit || !this.isPeriodic) return;
     const intervalVal = Math.max(1, Math.round(Number(this.capitalizationIntervalValue) || 1));
-    const lastRate =
-      this.capitalizationRows.length > 0
-        ? this.parseRate(this.capitalizationRows[this.capitalizationRows.length - 1].ratePctInput)
-        : undefined;
-    const defaultRate = lastRate ?? this.parseRate(this.interestRateInput) ?? 0;
-    const todayStr = new Date().toISOString().split('T')[0];
     const baseDate =
       this.capitalizationRows.length > 0
         ? this.capitalizationRows[this.capitalizationRows.length - 1].date || this.startDate
@@ -333,15 +282,13 @@ export class DepositEditModalComponent implements OnInit {
     const nextDate = baseDate
       ? this.addIntervalIso(baseDate, intervalVal, this.capitalizationIntervalUnit)
       : '';
-    const estimated = nextDate ? this.estimateRowAmount(defaultRate) : 0;
 
     this.capitalizationRows = [
       ...this.capitalizationRows,
       {
         date: nextDate,
-        ratePctInput: this.formatEditableNumber(defaultRate, 2),
-        amountInput: this.formatEditableNumber(estimated, 2),
-        isSettled: nextDate ? nextDate <= todayStr : false
+        amountInput: '',
+        isSettled: false
       }
     ];
   }
@@ -349,6 +296,11 @@ export class DepositEditModalComponent implements OnInit {
   public removePeriodRow(index: number): void {
     if (!this.canEdit) return;
     this.capitalizationRows = this.capitalizationRows.filter((_, i) => i !== index);
+  }
+
+  public onRowAmountChange(row: EditableCapitalizationRow, value: string): void {
+    row.amountInput = value;
+    row.isSettled = Boolean(String(value ?? '').trim());
   }
 
   public get scheduleTotalInterest(): number {
@@ -359,8 +311,8 @@ export class DepositEditModalComponent implements OnInit {
     );
   }
 
-  public get scheduleSettledCount(): number {
-    return this.capitalizationRows.filter((r) => r.isSettled).length;
+  public get scheduleEnteredCount(): number {
+    return this.capitalizationRows.filter((r) => Boolean(String(r.amountInput ?? '').trim())).length;
   }
 
   public async save(): Promise<void> {
@@ -417,12 +369,12 @@ export class DepositEditModalComponent implements OnInit {
           await this.showWarning('FINANCES.DEPOSITS.VALIDATION_PERIOD_DATE');
           return;
         }
-        const rowRate = this.parseRate(row.ratePctInput);
-        if (rowRate === undefined || rowRate < 0) {
-          await this.showWarning('FINANCES.DEPOSITS.VALIDATION_RATE');
+        const rawAmt = String(row.amountInput ?? '').trim();
+        if (row.date <= this.todayStr && !rawAmt) {
+          await this.showWarning('FINANCES.DEPOSITS.VALIDATION_AMOUNT_REQUIRED_FOR_DATE', { date: row.date });
           return;
         }
-        const rawAmt = String(row.amountInput ?? '').trim();
+
         const rowAmt = rawAmt ? parseLocaleNumber(rawAmt) : 0;
         if (rowAmt === undefined || rowAmt < 0) {
           await this.showWarning('FINANCES.DEPOSITS.VALIDATION_INTEREST');
@@ -430,22 +382,20 @@ export class DepositEditModalComponent implements OnInit {
         }
         serializedCaps.push({
           date: row.date,
-          ratePct: rowRate,
           amount: rowAmt,
-          isSettled: Boolean(row.isSettled)
+          isSettled: Boolean(rawAmt)
         });
       }
 
       serializedCaps.sort((a, b) => a.date.localeCompare(b.date));
       parsedInterest =
         Math.round(serializedCaps.reduce((sum, c) => sum + (c.amount || 0), 0) * 100) / 100;
-
-      const latestSettled = [...serializedCaps].reverse().find((c) => c.isSettled) || serializedCaps[serializedCaps.length - 1];
-      if (latestSettled && Number.isFinite(latestSettled.ratePct)) {
-        effectiveRate = Number(latestSettled.ratePct);
-      }
     } else {
       const interestRaw = String(this.capitalizedInterestInput ?? '').trim();
+      if (this.isSingleCapitalizationRequired() && !interestRaw) {
+        await this.showWarning('FINANCES.DEPOSITS.VALIDATION_SINGLE_AMOUNT_REQUIRED');
+        return;
+      }
       const singleInterest = interestRaw ? parseLocaleNumber(interestRaw) : 0;
       if (singleInterest === undefined || singleInterest < 0) {
         await this.showWarning('FINANCES.DEPOSITS.VALIDATION_INTEREST');
@@ -515,10 +465,10 @@ export class DepositEditModalComponent implements OnInit {
     }
   }
 
-  private async showWarning(key: string): Promise<void> {
+  private async showWarning(key: string, params?: Record<string, any>): Promise<void> {
     const toast = await this.toastCtrl.create({
-      message: this.translate.instant(key),
-      duration: 3000,
+      message: this.translate.instant(key, params),
+      duration: 3200,
       color: 'warning'
     });
     await toast.present();

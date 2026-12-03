@@ -117,10 +117,6 @@
   font-size: 0.85rem;
 }
 
-.rateCellInput {
-  min-width: 72px;
-}
-
 .codeInput {
   font-family: monospace;
   font-weight: 700;
@@ -213,36 +209,46 @@
   }
 }
 
-.amountWithCalc {
+.amountCellWrapper {
   display: flex;
   align-items: center;
-  gap: 4px;
-  min-width: 130px;
+  gap: 6px;
+  min-width: 150px;
+}
 
-  .calcIconBtn {
-    background: transparent;
-    border: 1px solid var(--border-color, #cbd5e1);
-    border-radius: 6px;
-    color: var(--text-medium, #64748b);
-    padding: 6px;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    font-size: 0.95rem;
-    flex-shrink: 0;
+.inputWarning {
+  border-color: #f59e0b !important;
+}
 
-    &:hover {
-      color: var(--ion-color-primary, #00aeef);
-      border-color: var(--ion-color-primary, #00aeef);
-    }
+.fieldHintText {
+  font-size: 0.78rem;
+  color: #d97706;
+  font-weight: 500;
+}
+
+.fieldInfoText {
+  font-size: 0.78rem;
+  color: var(--text-medium, #64748b);
+  font-weight: 500;
+
+  strong {
+    color: var(--text-dark, #0f172a);
   }
 }
 
-.settledCheckbox {
-  width: 17px;
-  height: 17px;
-  accent-color: var(--ion-color-primary, #00aeef);
-  cursor: pointer;
+.dueBadge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.16);
+  color: #d97706;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.dueMissingRow {
+  background: rgba(245, 158, 11, 0.05);
 }
 
 .removeRowBtn {
@@ -336,9 +342,25 @@ body.dark {
     }
   }
 
-  .amountWithCalc .calcIconBtn {
-    border-color: rgba(255, 255, 255, 0.16);
-    color: #cbd5e1;
+  .dueBadge,
+  .fieldHintText {
+    color: #fbbf24;
+  }
+
+  .fieldInfoText {
+    color: #94a3b8;
+
+    strong {
+      color: #f8fafc;
+    }
+  }
+
+  .dueBadge {
+    background: rgba(245, 158, 11, 0.22);
+  }
+
+  .dueMissingRow {
+    background: rgba(245, 158, 11, 0.08);
   }
 
   .emptyQuartersHint {

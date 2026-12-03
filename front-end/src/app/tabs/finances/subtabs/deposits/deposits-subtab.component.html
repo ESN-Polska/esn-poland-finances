@@ -15,6 +15,10 @@
         <span class="lbl">{{ 'FINANCES.DEPOSITS.ACCRUED_INTEREST' | translate }}</span>
         <span class="val interestVal">{{ totalInterest | financeNumber:{ currency: 'PLN', forceSign: true } }}</span>
       </div>
+      <div class="ribbonCol totalCol">
+        <span class="lbl">{{ 'FINANCES.DEPOSITS.CURRENT_BALANCE_RIBBON' | translate }}</span>
+        <span class="val currentVal">{{ totalCurrentBalance | financeNumber:{ currency: 'PLN' } }}</span>
+      </div>
       <div class="ribbonAction" *ngIf="canEdit && !isArchived">
         <ion-button fill="solid" color="primary" size="small" class="addDepositBtn" (click)="addDeposit()">
           <ion-icon slot="start" name="add-circle-outline"></ion-icon>
@@ -34,6 +38,7 @@
               <th style="text-align: right">{{ 'FINANCES.DEPOSITS.COL_RATE' | translate }}</th>
               <th style="text-align: right">{{ 'FINANCES.DEPOSITS.COL_PRINCIPAL' | translate }}</th>
               <th style="text-align: right">{{ 'FINANCES.DEPOSITS.COL_INTEREST' | translate }}</th>
+              <th style="text-align: right">{{ 'FINANCES.DEPOSITS.COL_CURRENT_BALANCE' | translate }}</th>
               <th>{{ 'FINANCES.DEPOSITS.COL_STATUS' | translate }}</th>
               <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'FINANCES.DOCUMENTS.COL_ACTIONS' | translate }}</th>
             </tr>
@@ -57,6 +62,9 @@
                         ({{ getSettledPeriodsCount(d) }}/{{ d.capitalizations.length }})
                       </ng-container>
                     </span>
+                    <span class="depDuePill" *ngIf="hasPendingCapitalization(d)">
+                      {{ 'FINANCES.DEPOSITS.PENDING_AMOUNT_BADGE' | translate }}
+                    </span>
                   </div>
                 </div>
               </td>
@@ -66,11 +74,17 @@
               <td style="text-align: right; font-weight: 600; white-space: nowrap">
                 {{ getRateDisplay(d) }}
               </td>
-              <td style="text-align: right; font-weight: 800; white-space: nowrap">
-                {{ d.principalAmount | financeNumber:{ currency: d.currency || 'PLN' } }}
+              <td style="text-align: right; font-weight: 700; white-space: nowrap">
+                {{ getYearAmounts(d).openingPrincipal | financeNumber:{ currency: d.currency || 'PLN' } }}
               </td>
               <td style="text-align: right; color: #27ae60; font-weight: 700; white-space: nowrap">
-                {{ d.accruedInterest | financeNumber:{ currency: d.currency || 'PLN', forceSign: true } }}
+                {{ getYearAmounts(d).yearInterest | financeNumber:{ currency: d.currency || 'PLN', forceSign: true } }}
+              </td>
+              <td
+                style="text-align: right; font-weight: 800; white-space: nowrap"
+                [class.mutedBalance]="getYearAmounts(d).currentBalance === 0 && d.status && d.status !== 'ACTIVE'"
+              >
+                {{ getYearAmounts(d).currentBalance | financeNumber:{ currency: d.currency || 'PLN' } }}
               </td>
               <td>
                 <span class="depBadge" [class]="(d.status || 'ACTIVE').toLowerCase()">

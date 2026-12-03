@@ -5,11 +5,69 @@
   </div>
 
   <div *ngIf="!loading" class="advancesContent">
+    <!-- Totals Ribbon -->
+    <div class="advancesRibbon">
+      <div class="ribbonCol">
+        <span class="lbl">{{ 'FINANCES.ADVANCES.RIBBON_PAYOUT' | translate }}</span>
+        <span class="val">{{ totalPayoutPln | financeNumber:{ currency: 'PLN' } }}</span>
+      </div>
+      <div class="ribbonCol">
+        <span class="lbl">{{ 'FINANCES.ADVANCES.RIBBON_USED' | translate }}</span>
+        <span class="val">{{ totalUsedGrossPln | financeNumber:{ currency: 'PLN' } }}</span>
+      </div>
+      <div class="ribbonCol totalCol">
+        <span class="lbl">{{ 'FINANCES.ADVANCES.RIBBON_UNSETTLED' | translate }}</span>
+        <span class="val balanceVal">{{ totalUnsettledBalancePln | financeNumber:{ currency: 'PLN' } }}</span>
+      </div>
+      <div class="ribbonAction" *ngIf="canEdit && !isArchived">
+        <ion-button fill="solid" color="primary" size="small" class="addAdvBtn" (click)="addAdvance()">
+          <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+          {{ 'FINANCES.ADVANCES.ADD_ADVANCE' | translate }}
+        </ion-button>
+      </div>
+    </div>
+
+    <!-- Toolbar: Search & Status Select Filter -->
+    <div class="toolbarCard">
+      <div class="searchWrapper">
+        <ion-icon name="search-outline" class="searchIcon"></ion-icon>
+        <input
+          type="text"
+          class="searchInput"
+          [(ngModel)]="searchQuery"
+          (ngModelChange)="onSearchChange()"
+          [placeholder]="'FINANCES.ADVANCES.SEARCH_PLACEHOLDER' | translate"
+        />
+        <button *ngIf="searchQuery" type="button" class="clearBtn" (click)="clearSearch()">
+          <ion-icon name="close-circle"></ion-icon>
+        </button>
+      </div>
+
+      <div class="filterDropdowns">
+        <div class="dropdownGroup">
+          <span class="dropdownLabel">{{ 'FINANCES.ADVANCES.COL_STATUS' | translate }}:</span>
+          <ion-select
+            interface="popover"
+            class="filterSelect"
+            [(ngModel)]="statusFilter"
+            (ngModelChange)="setStatusFilter($event)"
+          >
+            <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
+            <ion-select-option value="OPEN">{{ 'FINANCES.ADVANCES.STATUS_OPEN' | translate }}</ion-select-option>
+            <ion-select-option value="PARTIALLY_SETTLED">{{ 'FINANCES.ADVANCES.STATUS_PARTIAL' | translate }}</ion-select-option>
+            <ion-select-option value="SETTLED">{{ 'FINANCES.ADVANCES.STATUS_SETTLED' | translate }}</ion-select-option>
+          </ion-select>
+        </div>
+      </div>
+    </div>
+
+    <!-- Table Card -->
     <div class="tableCard">
-      <div class="tableWrapper" *ngIf="filteredAdvances.length > 0">
+      <div class="tableWrapper" *ngIf="pagedAdvances.length > 0">
         <table class="modernTable">
           <thead>
             <tr>
+              <th>{{ 'FINANCES.ADVANCES.COL_NUMBER' | translate }}</th>
               <th>{{ 'FINANCES.ADVANCES.COL_DATE' | translate }}</th>
               <th>{{ 'FINANCES.ADVANCES.COL_RECIPIENT' | translate }}</th>
               <th>{{ 'FINANCES.ADVANCES.COL_PURPOSE' | translate }}</th>
@@ -17,48 +75,144 @@
               <th>{{ 'FINANCES.ADVANCES.COL_DOCUMENTS' | translate }}</th>
               <th style="text-align: right">{{ 'FINANCES.ADVANCES.COL_SETTLED_AMOUNT' | translate }}</th>
               <th style="text-align: right">{{ 'FINANCES.ADVANCES.COL_REMAINING' | translate }}</th>
+              <th>{{ 'FINANCES.ADVANCES.COL_SETTLEMENT_INFO' | translate }}</th>
               <th>{{ 'FINANCES.ADVANCES.COL_STATUS' | translate }}</th>
+              <th *ngIf="canEdit && !isArchived" class="colActions">{{ 'FINANCES.DELEGATIONS.COL_ACTIONS' | translate }}</th>
             </tr>
           </thead>
           <tbody>
             <tr
-              *ngFor="let adv of filteredAdvances"
+              *ngFor="let adv of pagedAdvances"
               [id]="'adv-' + adv.id"
               [class.highlightedRow]="highlightedAdvanceId === adv.id"
+              class="clickableRow"
+              (click)="editAdvance(adv)"
             >
-              <td style="font-weight: 700">{{ adv.issuedDate | appDate }}</td>
-              <td style="font-weight: 600">{{ adv.recipientName }}</td>
-              <td>{{ adv.purpose }}</td>
-              <td style="text-align: right; font-weight: 700">{{ adv.amount | financeNumber:{ currency: adv.currency } }}</td>
               <td>
-                <div class="docLinks" *ngIf="adv.settledDocumentIds?.length">
+                <span class="seqBadge">{{ adv.advanceNumber || '—' }}</span>
+              </td>
+              <td style="font-weight: 700; white-space: nowrap">{{ adv.payoutDate | appDate }}</td>
+              <td>
+                <div class="recipientName">{{ adv.recipientName }}</div>
+                <div class="recipientIban" *ngIf="adv.iban">{{ adv.iban }}</div>
+              </td>
+              <td>
+                <div>{{ adv.purpose || '—' }}</div>
+                <div class="codeTag" *ngIf="adv.budgetCode">[{{ adv.budgetCode }}]</div>
+              </td>
+              <td style="text-align: right; white-space: nowrap" (click)="$event.stopPropagation()">
+                <div class="payoutVal">{{ adv.payoutGrossAmount | financeNumber:{ currency: adv.currency } }}</div>
+                <button
+                  *ngIf="adv.payoutTxId"
+                  type="button"
+                  class="linkedTxMiniBtn"
+                  (click)="jumpToTransaction(adv.payoutTxId, $event)"
+                  [title]="getLinkedTransaction(adv.payoutTxId)?.transferTitle || adv.payoutTxId"
+                >
+                  <ion-icon name="swap-horizontal-outline"></ion-icon>
+                  {{ getLinkedTransaction(adv.payoutTxId)?.bookingDate ? (getLinkedTransaction(adv.payoutTxId)!.bookingDate | appDate) : ('FINANCES.ADVANCES.PAYOUT_TX_LINK' | translate) }}
+                </button>
+              </td>
+              <td (click)="$event.stopPropagation()">
+                <div class="docLinks" *ngIf="adv.settledDocumentSummaries?.length; else legacyDocsTpl">
                   <button
-                    *ngFor="let docId of adv.settledDocumentIds"
+                    *ngFor="let doc of adv.settledDocumentSummaries"
                     type="button"
                     class="docLinkBtn"
-                    (click)="jumpToDocument(docId)"
-                    [title]="'FINANCES.DOCUMENTS.TITLE' | translate"
+                    (click)="jumpToDocument(doc.id, $event)"
+                    [title]="(doc.issuedBy ? doc.issuedBy + ' • ' : '') + (doc.allocatedAmount | number:'1.2-2') + ' ' + doc.currency"
                   >
-                    <ion-icon name="document-text-outline"></ion-icon> {{ 'FINANCES.ADVANCES.DOC_LINK' | translate }}
+                    <ion-icon name="document-text-outline"></ion-icon>
+                    {{ doc.invoiceNumber }}
                   </button>
                 </div>
-                <span *ngIf="!adv.settledDocumentIds?.length">-</span>
+                <ng-template #legacyDocsTpl>
+                  <div class="docLinks" *ngIf="adv.settledDocumentIds?.length">
+                    <button
+                      *ngFor="let docId of adv.settledDocumentIds"
+                      type="button"
+                      class="docLinkBtn"
+                      (click)="jumpToDocument(docId, $event)"
+                    >
+                      <ion-icon name="document-text-outline"></ion-icon> {{ 'FINANCES.ADVANCES.DOC_LINK' | translate }}
+                    </button>
+                  </div>
+                  <span *ngIf="!adv.settledDocumentIds?.length" class="mutedDash">—</span>
+                </ng-template>
               </td>
-              <td style="text-align: right">{{ adv.settledAmount | financeNumber:{ currency: adv.currency } }}</td>
-              <td style="text-align: right; font-weight: 800" [class.unsettled]="adv.remainingBalance > 0">
-                {{ adv.remainingBalance | financeNumber:{ currency: adv.currency } }}
+              <td style="text-align: right; white-space: nowrap; font-weight: 600">
+                {{ adv.usedGrossAmount | financeNumber:{ currency: adv.currency } }}
+              </td>
+              <td style="text-align: right; white-space: nowrap">
+                <div
+                  class="balanceVal"
+                  [class.unsettled]="!adv.isSettled && adv.remainingBalance !== 0"
+                  [class.topUp]="adv.remainingBalance < -0.005"
+                >
+                  {{ adv.remainingBalance | financeNumber:{ currency: adv.currency, forceSign: true } }}
+                </div>
+                <span class="opBadge" [class]="(adv.operationType || 'ZERO').toLowerCase()">
+                  {{ getOperationLabelKey(adv) | translate }}
+                </span>
+              </td>
+              <td (click)="$event.stopPropagation()" style="white-space: nowrap">
+                <div class="settlementMeta">
+                  <span *ngIf="adv.settledDate" class="settledDateText">{{ adv.settledDate | appDate }}</span>
+                  <button
+                    *ngIf="adv.settlementTxId"
+                    type="button"
+                    class="linkedTxMiniBtn"
+                    (click)="jumpToTransaction(adv.settlementTxId, $event)"
+                    [title]="getLinkedTransaction(adv.settlementTxId)?.transferTitle || adv.settlementTxId"
+                  >
+                    <ion-icon name="swap-horizontal-outline"></ion-icon>
+                    {{ getLinkedTransaction(adv.settlementTxId)?.bookingDate ? (getLinkedTransaction(adv.settlementTxId)!.bookingDate | appDate) : ('FINANCES.ADVANCES.SETTLEMENT_TX_LINK' | translate) }}
+                  </button>
+                  <span *ngIf="!adv.settledDate && !adv.settlementTxId" class="mutedDash">—</span>
+                </div>
               </td>
               <td>
                 <span class="advStatusBadge" [class]="adv.status.toLowerCase()">
                   {{ adv.status === 'SETTLED' ? ('FINANCES.ADVANCES.STATUS_SETTLED' | translate) : (adv.status === 'PARTIALLY_SETTLED' ? ('FINANCES.ADVANCES.STATUS_PARTIAL' | translate) : ('FINANCES.ADVANCES.STATUS_OPEN' | translate)) }}
                 </span>
               </td>
+              <td *ngIf="canEdit && !isArchived" class="colActions" (click)="$event.stopPropagation()">
+                <div class="actionsRow">
+                  <button
+                    type="button"
+                    class="actionIconBtn"
+                    (click)="editAdvance(adv, $event)"
+                    [title]="'COMMON.EDIT' | translate"
+                  >
+                    <ion-icon name="create-outline"></ion-icon>
+                  </button>
+                  <button
+                    type="button"
+                    class="actionIconBtn dangerBtn"
+                    (click)="deleteAdvance(adv, $event)"
+                    [title]="'COMMON.DELETE' | translate"
+                  >
+                    <ion-icon name="trash-outline"></ion-icon>
+                  </button>
+                </div>
+              </td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <div class="emptyState" *ngIf="filteredAdvances.length === 0">
+      <app-table-pagination
+        *ngIf="totalItems > 0"
+        [page]="currentPage"
+        [pageSize]="pageSize"
+        [totalItems]="totalItems"
+        [totalPages]="totalPages"
+        [pageSizeOptions]="pageSizeOptions"
+        (pageChange)="onPageChange($event)"
+        (pageSizeChange)="onPageSizeChange($event)"
+      ></app-table-pagination>
+
+      <div class="emptyState" *ngIf="pagedAdvances.length === 0">
         <p>{{ 'FINANCES.ADVANCES.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
       </div>
     </div>

@@ -1,6 +1,11 @@
 <div class="codeSelectWrapper" [class.disabled]="disabled" [class.isOpen]="isOpen">
   <!-- Trigger Control -->
-  <div class="triggerBox" (click)="toggleOpen()">
+  <div
+    class="triggerBox"
+    cdkOverlayOrigin
+    #triggerOrigin="cdkOverlayOrigin"
+    (click)="toggleOpen()"
+  >
     <ng-container *ngIf="selectedOption; else placeholderTpl">
       <div class="selectedBadge">
         <span class="categoryChip" [class]="selectedOption.category.toLowerCase()">
@@ -38,8 +43,20 @@
     </div>
   </div>
 
-  <!-- Dropdown Popover Overlay -->
-  <div class="dropdownOverlay" *ngIf="isOpen">
+  <!-- Dropdown Popover Overlay (rendered in CDK Overlay portal so modals/cards never clip it) -->
+  <ng-template
+    cdkConnectedOverlay
+    [cdkConnectedOverlayOrigin]="triggerOrigin"
+    [cdkConnectedOverlayOpen]="isOpen"
+    [cdkConnectedOverlayPositions]="overlayPositions"
+    [cdkConnectedOverlayViewportMargin]="12"
+    [cdkConnectedOverlayFlexibleDimensions]="true"
+    [cdkConnectedOverlayPush]="true"
+    [cdkConnectedOverlayMinWidth]="overlayMinWidth"
+    (overlayOutsideClick)="onOverlayOutsideClick($event)"
+    (detach)="isOpen = false"
+  >
+    <div #dropdownPanel class="dropdownOverlay">
     <!-- Search Bar -->
     <div class="searchBarWrapper">
       <ion-icon name="search-outline" class="searchIcon"></ion-icon>
@@ -156,4 +173,5 @@
       </ng-template>
     </div>
   </div>
+  </ng-template>
 </div>

@@ -556,6 +556,16 @@
       }
     }
 
+    &.advPill {
+      background: rgba(16, 185, 129, 0.14);
+      color: #047857;
+
+      &:hover {
+        background: #059669;
+        color: #ffffff;
+      }
+    }
+
     &.fiscalPill {
       background: rgba(142, 68, 173, 0.12);
       color: #8e44ad;
@@ -639,6 +649,11 @@ body.dark {
     &.delPill {
       background: rgba(245, 158, 11, 0.18);
       color: #fbbf24;
+    }
+
+    &.advPill {
+      background: rgba(16, 185, 129, 0.18);
+      color: #34d399;
     }
 
     &.fiscalPill {

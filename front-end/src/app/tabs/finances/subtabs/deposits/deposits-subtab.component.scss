@@ -37,6 +37,11 @@
     gap: 4px;
     margin-right: 20px;
 
+    &.totalCol {
+      padding-left: 20px;
+      border-left: 1px solid var(--ion-color-step-200, #e2e8f0);
+    }
+
     .lbl {
       font-size: 0.75rem;
       font-weight: 700;
@@ -51,6 +56,10 @@
 
       &.interestVal {
         color: #27ae60;
+      }
+
+      &.currentVal {
+        color: var(--ion-color-primary, #00aeef);
       }
     }
   }
@@ -120,6 +129,11 @@
       padding: 12px;
       vertical-align: middle;
 
+      &.mutedBalance {
+        color: var(--ion-color-step-500, #64748b);
+        font-weight: 600 !important;
+      }
+
       &.colActions {
         text-align: center;
         white-space: nowrap;
@@ -161,6 +175,16 @@
     border-radius: 999px;
     background: rgba(245, 158, 11, 0.14);
     color: #d97706;
+    white-space: nowrap;
+  }
+
+  .depDuePill {
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(239, 68, 68, 0.14);
+    color: #dc2626;
     white-space: nowrap;
   }
 }
@@ -234,8 +258,18 @@ body.dark {
     border-color: rgba(255, 255, 255, 0.08);
   }
 
-  .depositsRibbon .ribbonCol .val {
-    color: #f8fafc;
+  .depositsRibbon .ribbonCol {
+    &.totalCol {
+      border-left-color: rgba(255, 255, 255, 0.12);
+    }
+
+    .val {
+      color: #f8fafc;
+
+      &.currentVal {
+        color: var(--ion-color-primary, #00aeef);
+      }
+    }
   }
 
   .modernTable thead tr {

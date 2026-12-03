@@ -434,7 +434,9 @@ export class FinancesService {
 
   public async saveAdvance(adv: AdvanceRecord): Promise<AdvanceRecord> {
     const raw = await this.api.putResource('financial-subledgers', { body: { subledgerType: 'advances', ...adv } });
-    return new AdvanceRecord(raw);
+    const saved = new AdvanceRecord(raw);
+    this.invalidateTransactionsCache(saved.year || adv.year);
+    return saved;
   }
 
   public async getDelegations(year: number): Promise<DelegationRecord[]> {
@@ -444,7 +446,9 @@ export class FinancesService {
 
   public async saveDelegation(del: DelegationRecord): Promise<DelegationRecord> {
     const raw = await this.api.putResource('financial-subledgers', { body: { subledgerType: 'delegations', ...del } });
-    return new DelegationRecord(raw);
+    const saved = new DelegationRecord(raw);
+    this.invalidateTransactionsCache(saved.year || del.year);
+    return saved;
   }
 
   public async getSections(year: number): Promise<SectionSubAccount[]> {
@@ -486,6 +490,9 @@ export class FinancesService {
 
   public async deleteSubledgerItem(type: string, id: string): Promise<void> {
     await this.api.deleteResource(['financial-subledgers', type, id]);
+    if (type === 'delegations' || type === 'advances') {
+      this.invalidateTransactionsCache();
+    }
   }
 
   // ==========================================

@@ -1,6 +1,6 @@
 <ion-header>
   <ion-toolbar color="primary">
-    <ion-title>{{ 'FINANCES.DOCUMENTS.TX_PICKER_TITLE' | translate }}</ion-title>
+    <ion-title>{{ customTitle || ('FINANCES.DOCUMENTS.TX_PICKER_TITLE' | translate) }}</ion-title>
     <ion-buttons slot="end">
       <ion-button (click)="dismiss()">
         <ion-icon slot="icon-only" name="close"></ion-icon>
@@ -18,7 +18,7 @@
         <span class="contextDoc" *ngIf="documentLabel">{{ documentLabel }}</span>
       </div>
       <div class="contextRight" *ngIf="remainingToPay && remainingToPay > 0">
-        <span class="contextLabel">{{ 'FINANCES.DOCUMENTS.TX_PICKER_REMAINING_DOC' | translate }}:</span>
+        <span class="contextLabel">{{ customAmountLabel || ('FINANCES.DOCUMENTS.TX_PICKER_REMAINING_DOC' | translate) }}:</span>
         <strong class="contextAmount">{{ remainingToPay | financeNumber:{ currency: documentCurrency } }}</strong>
       </div>
     </div>

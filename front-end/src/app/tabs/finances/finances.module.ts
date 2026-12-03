@@ -5,6 +5,7 @@ import { IonicModule } from '@ionic/angular';
 import { TranslateModule } from '@ngx-translate/core';
 
 import { DragDropModule } from '@angular/cdk/drag-drop';
+import { OverlayModule } from '@angular/cdk/overlay';
 import { FinancesRoutingModule } from './finances.routing.module';
 import { FinancesPage } from './finances.page';
 
@@ -24,6 +25,8 @@ import { FiscalDailyReportModalComponent } from './modals/fiscal-daily-report-mo
 import { TransferEditModalComponent } from './modals/transfer-edit-modal/transfer-edit-modal.component';
 import { SubBudgetEditModalComponent } from './modals/sub-budget-edit-modal/sub-budget-edit-modal.component';
 import { DepositEditModalComponent } from './modals/deposit-edit-modal/deposit-edit-modal.component';
+import { DelegationEditModalComponent } from './modals/delegation-edit-modal/delegation-edit-modal.component';
+import { AdvanceEditModalComponent } from './modals/advance-edit-modal/advance-edit-modal.component';
 
 // Subtabs
 import { SummarySubtabComponent } from './subtabs/summary/summary-subtab.component';
@@ -65,6 +68,8 @@ import { AppDatePipe } from '../../pipes/app-date.pipe';
     TransferEditModalComponent,
     SubBudgetEditModalComponent,
     DepositEditModalComponent,
+    DelegationEditModalComponent,
+    AdvanceEditModalComponent,
     SummarySubtabComponent,
     BudgetSubtabComponent,
     DocumentsSubtabComponent,
@@ -94,6 +99,7 @@ import { AppDatePipe } from '../../pipes/app-date.pipe';
     IonicModule,
     TranslateModule,
     DragDropModule,
+    OverlayModule,
     FinancesRoutingModule,
     AppDatePipe
   ]

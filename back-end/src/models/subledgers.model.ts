@@ -239,6 +239,17 @@ export class MeetingRecord extends Resource {
 // 3. ADVANCE PAYMENTS REGISTRY
 // ==========================================
 
+export interface AdvanceDocumentSummary {
+  id: string;
+  invoiceNumber: string;
+  issuedBy?: string;
+  issuedOn?: string;
+  grossAmount: number;
+  netAmount: number;
+  currency: string;
+  allocatedAmount: number;
+}
+
 export class AdvanceRecord extends Resource {
   id: string;
   year: number;
@@ -248,9 +259,10 @@ export class AdvanceRecord extends Resource {
   recipientUserId?: string;
   iban: string;
   swiftBic?: string;
-  budgetCode: string; // Linked budget code
+  budgetCode: string; // Optional suggested budget code
   payoutGrossAmount: number;
   usedGrossAmount: number;
+  usedNetAmount: number;
   remainingBalance: number;
   isSettled: boolean;
   explanationAndBudget?: string;
@@ -258,6 +270,7 @@ export class AdvanceRecord extends Resource {
   settledDate?: string;
   currency: string;
   settledDocumentIds?: string[];
+  settledDocumentSummaries?: AdvanceDocumentSummary[];
   payoutTxId?: string; // Linked bank outflow transaction
   settlementTxId?: string; // Linked bank return/top-up transaction
   operationType?: 'RETURN' | 'TOP_UP' | 'ZERO';
@@ -292,7 +305,7 @@ export class AdvanceRecord extends Resource {
   }
 
   get status(): 'SETTLED' | 'PARTIALLY_SETTLED' | 'OPEN' {
-    if (this.isSettled || this.remainingBalance <= 0) return 'SETTLED';
+    if (this.isSettled) return 'SETTLED';
     if (this.usedGrossAmount > 0) return 'PARTIALLY_SETTLED';
     return 'OPEN';
   }
@@ -317,16 +330,37 @@ export class AdvanceRecord extends Resource {
     this.budgetCode = this.clean(x.budgetCode, String, '').trim();
     this.payoutGrossAmount = this.clean(x.payoutGrossAmount ?? x.amount, Number, 0);
     this.usedGrossAmount = this.clean(x.usedGrossAmount ?? x.settledAmount, Number, 0);
+    this.usedNetAmount = this.clean(x.usedNetAmount, Number, 0);
     this.remainingBalance = Math.round((this.payoutGrossAmount - this.usedGrossAmount) * 100) / 100;
-    this.isSettled = this.remainingBalance <= 0 || Boolean(x.isSettled) || x.status === 'SETTLED';
+
+    const isExactZero =
+      this.payoutGrossAmount > 0 &&
+      this.usedGrossAmount > 0 &&
+      Math.abs(this.remainingBalance) <= 0.005;
+    this.isSettled = isExactZero || Boolean(x.isSettled) || x.status === 'SETTLED';
+
     this.explanationAndBudget = this.clean(x.explanationAndBudget || x.purpose, String, '');
     this.payoutDate = this.clean(x.payoutDate || x.issuedDate, String, new Date().toISOString().substring(0, 10));
     this.settledDate = this.clean(x.settledDate, String, '');
     this.currency = this.clean(x.currency, String, 'PLN');
     this.settledDocumentIds = Array.isArray(x.settledDocumentIds) ? x.settledDocumentIds.map((id: any) => String(id)) : [];
+    this.settledDocumentSummaries = Array.isArray(x.settledDocumentSummaries)
+      ? x.settledDocumentSummaries.map((d: any) => ({
+          id: this.clean(d.id, String, ''),
+          invoiceNumber: this.clean(d.invoiceNumber, String, ''),
+          issuedBy: this.clean(d.issuedBy, String, ''),
+          issuedOn: this.clean(d.issuedOn, String, ''),
+          grossAmount: this.clean(d.grossAmount, Number, 0),
+          netAmount: this.clean(d.netAmount, Number, 0),
+          currency: this.clean(d.currency, String, 'PLN'),
+          allocatedAmount: this.clean(d.allocatedAmount, Number, 0)
+        }))
+      : [];
     this.payoutTxId = this.clean(x.payoutTxId, String, '');
     this.settlementTxId = this.clean(x.settlementTxId, String, '');
-    this.operationType = this.clean(x.operationType, String, this.remainingBalance > 0 ? 'RETURN' : this.remainingBalance < 0 ? 'TOP_UP' : 'ZERO') as any;
+    this.operationType = (
+      this.remainingBalance > 0.005 ? 'RETURN' : this.remainingBalance < -0.005 ? 'TOP_UP' : 'ZERO'
+    ) as 'RETURN' | 'TOP_UP' | 'ZERO';
     this.notes = this.clean(x.notes, String, '');
   }
 }
@@ -340,6 +374,7 @@ export class DelegationRecord extends Resource {
   year: number;
   sequenceNumber: string; // Manually entered e.g. "01/03/2026"
   recipientName: string;
+  recipientRole?: string;
   recipientAddress?: string;
   recipientUserId?: string;
   recipientSection?: string;
@@ -364,10 +399,11 @@ export class DelegationRecord extends Resource {
   payoutTxId?: string; // Linked bank payout transaction
 
   get costsAmount(): number {
-    return this.ticketsAmount + (this.otherExpensesAmount || 0);
+    return Math.round(((Number(this.ticketsAmount) || 0) + (Number(this.otherExpensesAmount) || 0)) * 100) / 100;
   }
   set costsAmount(v: number) {
-    this.ticketsAmount = v;
+    this.ticketsAmount = Number(v) || 0;
+    this.otherExpensesAmount = 0;
   }
 
   get attendeeName(): string {
@@ -399,7 +435,7 @@ export class DelegationRecord extends Resource {
   }
 
   get totalAmount(): number {
-    return this.requestedTotalAmount;
+    return this.totalSettledAmount || this.requestedTotalAmount;
   }
   set totalAmount(v: number) {
     this.requestedTotalAmount = v;
@@ -449,8 +485,9 @@ export class DelegationRecord extends Resource {
     super.load(x);
     this.id = this.clean(x.id, String);
     this.year = this.clean(x.year, Number, new Date().getFullYear());
-    this.sequenceNumber = this.clean(x.sequenceNumber, String, '');
-    this.recipientName = this.clean(x.recipientName || x.attendeeName, String, '');
+    this.sequenceNumber = this.clean(x.sequenceNumber || x.delegationNumber, String, '');
+    this.recipientName = this.clean(x.recipientName || x.attendeeName || x.personName, String, '');
+    this.recipientRole = this.clean(x.recipientRole, String, '');
     this.recipientAddress = this.clean(x.recipientAddress, String, '');
     this.recipientUserId = this.clean(x.recipientUserId, String, '');
     this.recipientSection = this.clean(x.recipientSection, String, '');
@@ -463,16 +500,20 @@ export class DelegationRecord extends Resource {
     this.iban = this.clean(x.iban, String, '').trim();
     this.swiftBic = this.clean(x.swiftBic, String, '');
 
-    this.expensesBudgetCode = this.clean(x.expensesBudgetCode || x.travelBudgetCode, String, '');
-    this.diemsBudgetCode = this.clean(x.diemsBudgetCode || x.diemBudgetCode, String, '');
+    this.expensesBudgetCode = this.clean(x.expensesBudgetCode || x.travelBudgetCode || x.budgetCode, String, '').trim();
+    this.diemsBudgetCode = this.clean(x.diemsBudgetCode || x.diemBudgetCode, String, '').trim();
 
-    const costsVal = x.costsAmount !== undefined ? x.costsAmount : (x.ticketsAmount ?? x.travelCost);
-    this.ticketsAmount = this.clean(costsVal, Number, 0);
-    this.otherExpensesAmount = this.clean(x.otherExpensesAmount, Number, 0);
+    if (x.costsAmount !== undefined) {
+      this.ticketsAmount = this.clean(x.costsAmount, Number, 0);
+      this.otherExpensesAmount = 0;
+    } else {
+      this.ticketsAmount = this.clean(x.ticketsAmount ?? x.travelCost, Number, 0);
+      this.otherExpensesAmount = this.clean(x.otherExpensesAmount, Number, 0);
+    }
     this.diemAmount = this.clean(x.diemAmount, Number, 0);
     this.totalSettledAmount = Math.round((this.ticketsAmount + this.otherExpensesAmount + this.diemAmount) * 100) / 100;
     this.requestedTotalAmount = this.clean(x.requestedTotalAmount ?? x.totalAmount, Number, this.totalSettledAmount);
-    this.isSplitAssigned = Boolean(x.isSplitAssigned);
+    this.isSplitAssigned = Boolean(x.isSplitAssigned) || Boolean(this.expensesBudgetCode);
     this.payoutTxId = this.clean(x.payoutTxId, String, '');
 
     this.delegationFormAttachment = x.delegationFormAttachment;
@@ -758,6 +799,11 @@ export class TermDeposit extends Resource {
     this.capitalizedInterest = v;
   }
 
+  get currentBalance(): number {
+    if (this.status && this.status !== 'ACTIVE') return 0;
+    return Math.round(((Number(this.principalAmount) || 0) + (Number(this.capitalizedInterest) || 0)) * 100) / 100;
+  }
+
   constructor(data?: any) {
     super();
     if (data) {
@@ -865,4 +911,73 @@ export function isTermDepositVisibleInYear(
     recordYear;
 
   return endedYear >= targetYear;
+}
+
+export interface TermDepositYearAmounts {
+  openingPrincipal: number;
+  yearInterest: number;
+  currentBalance: number;
+}
+
+/**
+ * Computes a deposit's opening principal for `targetYear` (initial principal plus settled
+ * capitalizations from earlier years), interest recognized solely within `targetYear`, and
+ * current balance for active deposits.
+ */
+export function getTermDepositYearAmounts(
+  deposit: Pick<
+    TermDeposit,
+    'year' | 'principalAmount' | 'capitalizedInterest' | 'capitalizations' | 'startDate' | 'maturityDate' | 'status' | 'endedAtYear'
+  >,
+  targetYear: number
+): TermDepositYearAmounts {
+  const round2 = (v: number) => Math.round((Number(v) || 0) * 100) / 100;
+  const basePrincipal = Number(deposit.principalAmount) || 0;
+  const caps = Array.isArray(deposit.capitalizations) ? deposit.capitalizations : [];
+
+  let priorInterest = 0;
+  let yearInterest = 0;
+
+  if (caps.length > 0) {
+    for (const cap of caps) {
+      if (cap.isSettled === false) continue;
+      const amt = Number(cap.amount) || 0;
+      if (!amt) continue;
+      const capYear = extractIsoYear(cap.date) || Number(deposit.year) || targetYear;
+      if (capYear < targetYear) {
+        priorInterest += amt;
+      } else if (capYear === targetYear) {
+        yearInterest += amt;
+      }
+    }
+  } else {
+    const singleAmt = Number(deposit.capitalizedInterest) || 0;
+    if (singleAmt) {
+      const interestYear =
+        deposit.status && deposit.status !== 'ACTIVE' && deposit.endedAtYear
+          ? Number(deposit.endedAtYear)
+          : extractIsoYear(deposit.maturityDate) || Number(deposit.year) || targetYear;
+
+      if (interestYear < targetYear) {
+        priorInterest += singleAmt;
+      } else if (interestYear === targetYear) {
+        yearInterest += singleAmt;
+      }
+    }
+  }
+
+  const openingPrincipal = round2(basePrincipal + priorInterest);
+  const roundedYearInterest = round2(yearInterest);
+  const endYear =
+    deposit.status && deposit.status !== 'ACTIVE'
+      ? Number(deposit.endedAtYear) || extractIsoYear(deposit.maturityDate) || Number(deposit.year) || targetYear
+      : undefined;
+  const isClosedInTargetYear = Boolean(deposit.status && deposit.status !== 'ACTIVE' && endYear !== undefined && targetYear >= endYear);
+  const currentBalance = isClosedInTargetYear ? 0 : round2(openingPrincipal + roundedYearInterest);
+
+  return {
+    openingPrincipal,
+    yearInterest: roundedYearInterest,
+    currentBalance
+  };
 }

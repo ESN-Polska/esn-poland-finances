@@ -299,6 +299,8 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
       this.navService.jumpToDocument(s.targetId, year);
     } else if (s.targetType === 'DELEGATION' && s.targetId) {
       this.navService.jumpToDelegation(s.targetId, year);
+    } else if (s.targetType === 'ADVANCE' && s.targetId) {
+      this.navService.jumpToAdvance(s.targetId, year);
     } else if (s.targetType === 'FISCAL_DAILY_REPORT') {
       this.navService.jumpToFiscal(s.targetId, year);
     }

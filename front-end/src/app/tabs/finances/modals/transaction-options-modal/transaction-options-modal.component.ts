@@ -9,7 +9,7 @@ import {
 } from '@models/cashflow-transaction.model';
 import { DocumentRecord } from '@models/accounting-document.model';
 import { FiscalMonthlyReport } from '@models/fiscal-report.model';
-import { DelegationRecord } from '@models/subledgers.model';
+import { AdvanceRecord, DelegationRecord } from '@models/subledgers.model';
 import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 
@@ -33,13 +33,15 @@ export class TransactionOptionsModalComponent implements OnInit {
   public activeTab: 'SETTLEMENT' | 'DIRECT_SPLIT' = 'SETTLEMENT';
   public loading: boolean = false;
 
-  // Tab 1: Settlements (Documents, Delegations & Fiscal Reports)
+  // Tab 1: Settlements (Documents, Delegations, Advances & Fiscal Reports)
   public settlements: TransactionSettlement[] = [];
   public availableDocuments: DocumentRecord[] = [];
   public availableDelegations: DelegationRecord[] = [];
+  public availableAdvances: AdvanceRecord[] = [];
   public availableFiscalReports: FiscalMonthlyReport[] = [];
   public selectedDocIdToAdd: string = '';
   public selectedDelegationIdToAdd: string = '';
+  public selectedAdvanceIdToAdd: string = '';
   public selectedFiscalIdToAdd: string = '';
 
   // Tab 2: Direct Code Splits
@@ -83,13 +85,15 @@ export class TransactionOptionsModalComponent implements OnInit {
   private async loadPrerequisites(): Promise<void> {
     this.loading = true;
     try {
-      const [docs, delegations, fiscal] = await Promise.all([
+      const [docs, delegations, advances, fiscal] = await Promise.all([
         this.financesService.getDocuments(this.year, { skipSign: true }).catch(() => []),
         this.financesService.getDelegations(this.year).catch(() => []),
+        this.financesService.getAdvances(this.year).catch(() => []),
         this.financesService.getFiscalReports(this.year).catch(() => [])
       ]);
       this.availableDocuments = docs;
       this.availableDelegations = delegations;
+      this.availableAdvances = advances;
       this.availableFiscalReports = fiscal;
     } finally {
       this.loading = false;
@@ -174,6 +178,32 @@ export class TransactionOptionsModalComponent implements OnInit {
     });
 
     this.selectedDelegationIdToAdd = '';
+  }
+
+  public addAdvanceSettlement(): void {
+    if (!this.selectedAdvanceIdToAdd) return;
+    const adv = this.availableAdvances.find((a) => a.id === this.selectedAdvanceIdToAdd);
+    if (!adv) return;
+
+    if (this.settlements.some((s) => s.targetType === 'ADVANCE' && s.targetId === adv.id)) return;
+
+    const remaining = Math.max(0, this.settlementDelta);
+    const isReturnInflow = (this.transaction.amount || 0) > 0;
+    const suggested = isReturnInflow
+      ? Math.abs(Number(adv.remainingBalance) || 0) || remaining
+      : Number(adv.payoutGrossAmount) || remaining;
+    const alloc = Math.min(suggested || remaining, remaining || suggested);
+
+    this.settlements.push({
+      settlementId: isReturnInflow ? `set_adv_set_${adv.id}` : `set_adv_out_${adv.id}`,
+      targetType: 'ADVANCE',
+      targetId: adv.id,
+      targetLabel: adv.advanceNumber ? `Zaliczka ${adv.advanceNumber}` : (adv.recipientName || 'Zaliczka'),
+      allocatedAmount: alloc,
+      notes: [isReturnInflow ? 'Zwrot' : 'Wypłata', adv.recipientName].filter(Boolean).join(' • ')
+    });
+
+    this.selectedAdvanceIdToAdd = '';
   }
 
   public removeSettlement(index: number): void {
