@@ -120,18 +120,32 @@ export class FinancesNavigationService {
         return;
       }
 
-      const matchedMeeting = (meetings || []).find((m) => {
+      for (const m of meetings || []) {
+        if (m.subBudgetKind === 'GROUP') {
+          const matchedLine = (m.lines || []).find(
+            (ln) => (ln.code || '').trim().toLowerCase() === cleanLower
+          );
+          if (matchedLine || m.id === clean) {
+            this.jumpTo({
+              subtab: 'SUB_BUDGETS',
+              targetId: m.id,
+              code: matchedLine ? matchedLine.code.trim() : clean,
+              year: targetYear
+            });
+            return;
+          }
+          continue;
+        }
         const mCode = (m.code || '').trim().toLowerCase();
-        return m.id === clean || mCode === cleanLower;
-      });
-      if (matchedMeeting) {
-        this.jumpTo({
-          subtab: 'SUB_BUDGETS',
-          targetId: matchedMeeting.id || matchedMeeting.code || clean,
-          code: (matchedMeeting.code || clean).trim(),
-          year: targetYear
-        });
-        return;
+        if (m.id === clean || mCode === cleanLower) {
+          this.jumpTo({
+            subtab: 'SUB_BUDGETS',
+            targetId: m.id || m.code || clean,
+            code: (m.code || clean).trim(),
+            year: targetYear
+          });
+          return;
+        }
       }
     } catch {
       // Fallback to budget tab below

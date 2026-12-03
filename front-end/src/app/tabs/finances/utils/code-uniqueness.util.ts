@@ -124,6 +124,19 @@ export function findCrossModuleCodeConflict(params: FindCodeConflictParams): Cod
 
   for (const mtg of params.meetings || []) {
     if (params.excludeMeetingId && mtg.id === params.excludeMeetingId) continue;
+    if (mtg.subBudgetKind === 'GROUP') {
+      for (const ln of mtg.lines || []) {
+        const lnCode = (ln.code || '').trim();
+        if (lnCode && lnCode.toLowerCase() === targetLower) {
+          return {
+            code: clean,
+            ownerKind: 'SUB_BUDGET',
+            ownerName: `${mtg.name || ''} → ${ln.name || lnCode}`
+          };
+        }
+      }
+      continue;
+    }
     const mtgCode = (mtg.code || '').trim();
     if (mtgCode.toLowerCase() === targetLower) {
       return {

@@ -220,9 +220,41 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
         }
       }
 
-      // 3. Sub-budgets (Meetings)
+      // 3. Sub-budgets (Meetings & Projects + Operational Group Sub-budget child lines)
+      const isRevenueOnlySelector = this.budgetLineType === 'REVENUE';
       for (const m of meetings || []) {
+        const isMeetingActive = m.isActive !== false && m.status !== 'SETTLED';
+        if (m.subBudgetKind === 'GROUP') {
+          if (isRevenueOnlySelector) continue;
+          const groupDefaultExp = (m.expenseBudgetCode || m.budgetCode || '').trim();
+          const groupMeta = [m.name, m.ownerName, m.termPeriod].filter(Boolean).join(' • ');
+          for (const ln of m.lines || []) {
+            if (!ln.code) continue;
+            const isSelectedHistorical = Boolean(
+              this.value && this.value.trim().toLowerCase() === ln.code.trim().toLowerCase()
+            );
+            if (!this.includeInactive && !isMeetingActive && !isSelectedHistorical) continue;
+            const parentLine = ln.expenseBudgetCode || groupDefaultExp;
+            const lineSub = parentLine
+              ? `${groupMeta} • ${parentLine}`
+              : groupMeta;
+            options.push({
+              code: ln.code,
+              name: ln.name || ln.code,
+              category: 'SUB_BUDGET',
+              subtitle: lineSub,
+              icon: 'layers-outline',
+              isActive: isMeetingActive
+            });
+          }
+          continue;
+        }
+
         if (m.code) {
+          const isSelectedHistorical = Boolean(
+            this.value && this.value.trim().toLowerCase() === m.code.trim().toLowerCase()
+          );
+          if (!this.includeInactive && !isMeetingActive && !isSelectedHistorical) continue;
           const linkedCodes = [m.revenueBudgetCode, m.expenseBudgetCode || m.budgetCode]
             .filter((c, idx, arr) => !!c && arr.indexOf(c) === idx)
             .join(' / ');
@@ -234,7 +266,7 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
               lines: linkedCodes || this.translate.instant('FINANCES.CODE_SELECT.NO_LINKED_LINE')
             }),
             icon: 'people-outline',
-            isActive: m.status !== 'SETTLED'
+            isActive: isMeetingActive
           });
         }
       }
@@ -269,6 +301,11 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
   get filteredOptions(): UniversalCodeOption[] {
     let list = this.allOptions;
 
+    // Filter inactive codes out of selectable dropdown (keep visible if already set in closed historical items when includeInactive is true)
+    if (!this.includeInactive) {
+      list = list.filter((o) => o.isActive !== false);
+    }
+
     // Filter by allowed categories
     if (this.allowedCategories && this.allowedCategories.length > 0) {
       list = list.filter((o) => this.allowedCategories!.includes(o.category));
@@ -299,13 +336,16 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
   }
 
   public getCategoryCount(cat: UniversalCodeCategory): number {
+    const visible = this.includeInactive
+      ? this.allOptions
+      : this.allOptions.filter((o) => o.isActive !== false);
     if (cat === 'ALL') {
       if (this.allowedCategories && this.allowedCategories.length > 0) {
-        return this.allOptions.filter((o) => this.allowedCategories!.includes(o.category)).length;
+        return visible.filter((o) => this.allowedCategories!.includes(o.category)).length;
       }
-      return this.allOptions.length;
+      return visible.length;
     }
-    return this.allOptions.filter((o) => o.category === cat).length;
+    return visible.filter((o) => o.category === cat).length;
   }
 
   public isCategoryAllowed(cat: UniversalCodeCategory): boolean {

@@ -234,6 +234,53 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
   const subBudgets: LinkedBudgetObjectItem[] = [];
 
   for (const m of params.meetings || []) {
+    if (m.subBudgetKind === 'GROUP') {
+      const groupExpParent = (m.expenseBudgetCode || m.budgetCode || '').trim().toLowerCase();
+      const matchedParentLines: string[] = [];
+      let matchedGroupCost = 0;
+
+      for (const ln of m.lines || []) {
+        const lnKey = (ln.code || '').trim().toLowerCase();
+        if (!lnKey) continue;
+        const effExpParent = (ln.expenseBudgetCode || '').trim().toLowerCase() || groupExpParent;
+        const matchesParent = Boolean(
+          effExpParent && getMatchedTarget(effExpParent, 'EXPENSE')?.lineType === 'EXPENSE'
+        );
+        if (matchesParent) {
+          viaMeetingExpTargets.set(lnKey, effExpParent);
+          matchedParentLines.push(ln.code);
+          matchedGroupCost += Number(ln.actualAmount) || 0;
+        }
+      }
+
+      if (matchedParentLines.length > 0) {
+        subBudgets.push({
+          key: `SUB_BUDGET:${m.id}`,
+          id: m.id,
+          kind: 'SUB_BUDGET',
+          includedInExecution: false,
+          flowType: 'EXPENSE',
+          date: (m.startDate || `${yr}-01-01`).substring(0, 10),
+          title: m.name,
+          subtitle: [
+            m.ownerName,
+            m.termPeriod,
+            matchedParentLines.join(', '),
+            m.expenseBudgetCode ? `Exp: ${m.expenseBudgetCode}` : ''
+          ]
+            .filter(Boolean)
+            .join(' • '),
+          matchedCode: matchedParentLines[0],
+          executionAmountPln: 0,
+          displayAmount: round2(matchedGroupCost),
+          currency: 'PLN',
+          infoNote: 'SUB_BUDGET_SUMMARY',
+          rawRef: m
+        });
+      }
+      continue;
+    }
+
     const mKey = (m.code || '').trim().toLowerCase();
     if (!mKey) continue;
     const explicitRev = (m.revenueBudgetCode || '').trim().toLowerCase();

@@ -6,25 +6,131 @@
   padding: 16px 20px 140px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  max-width: 720px;
+  gap: 14px;
+  max-width: 780px;
   margin: 0 auto;
+}
+
+.kindPickerGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+
+  @media (max-width: 560px) {
+    grid-template-columns: 1fr;
+  }
+
+  .kindCardBtn {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 11px 13px;
+    border-radius: 10px;
+    border: 1.5px solid var(--border-color, #cbd5e1);
+    background: var(--ion-color-step-50, #f8fafc);
+    color: var(--text-dark, #0f172a);
+    text-align: left;
+    cursor: pointer;
+    transition: all 0.15s ease;
+
+    ion-icon {
+      font-size: 1.3rem;
+      color: var(--ion-color-step-500, #64748b);
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .kindText {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+
+      strong {
+        font-size: 0.88rem;
+        font-weight: 700;
+      }
+
+      span {
+        font-size: 0.76rem;
+        color: var(--text-medium, #64748b);
+      }
+    }
+
+    &.selected {
+      border-color: var(--ion-color-primary, #00aeef);
+      background: rgba(0, 174, 239, 0.08);
+
+      ion-icon {
+        color: var(--ion-color-primary, #00aeef);
+      }
+    }
+  }
+}
+
+.kindSummaryBar {
+  display: flex;
+  align-items: center;
+
+  .kindPill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    background: rgba(0, 174, 239, 0.12);
+    color: #0284c7;
+
+    &.group {
+      background: rgba(99, 102, 241, 0.14);
+      color: #4f46e5;
+    }
+  }
 }
 
 .formSection {
   background: var(--bg-card, #ffffff);
   border: 1px solid var(--border-color, #e2e8f0);
   border-radius: 12px;
-  padding: 16px;
+  padding: 15px 16px;
   display: flex;
   flex-direction: column;
   gap: 12px;
 
   .sectionHeading {
     margin: 0;
-    font-size: 0.9rem;
+    font-size: 0.88rem;
     font-weight: 700;
     color: var(--text-dark, #0f172a);
+  }
+}
+
+.sectionHeadingRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+
+  .headingLeft {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .totalPlanPill {
+    font-size: 0.78rem;
+    padding: 3px 9px;
+    border-radius: 6px;
+    background: var(--ion-color-step-100, #f1f5f9);
+    color: var(--text-medium, #475569);
+
+    strong {
+      color: var(--text-dark, #0f172a);
+      font-variant-numeric: tabular-nums;
+    }
   }
 }
 
@@ -41,11 +147,12 @@
 .inputField {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
+  min-width: 0;
 }
 
 .fieldLabel {
-  font-size: 0.78rem;
+  font-size: 0.74rem;
   font-weight: 600;
   color: var(--text-medium, #475569);
   text-transform: uppercase;
@@ -58,8 +165,8 @@
   width: 100%;
   border: 1px solid var(--border-color, #cbd5e1);
   border-radius: 8px;
-  padding: 9px 11px;
-  font-size: 0.92rem;
+  padding: 8px 10px;
+  font-size: 0.9rem;
   background: var(--ion-color-step-50, #f8fafc);
   color: var(--text-dark, #0f172a);
   outline: none;
@@ -77,6 +184,134 @@
 .codeInput {
   font-family: monospace;
   font-weight: 700;
+}
+
+.numInput {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.activeToggleBox {
+  .toggleRow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 36px;
+
+    .toggleStateLbl {
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--text-dark, #0f172a);
+    }
+  }
+}
+
+.activeBannerRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--ion-color-step-50, #f8fafc);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+
+  .activeText {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+
+    strong {
+      font-size: 0.84rem;
+      color: var(--text-dark, #0f172a);
+    }
+
+    span {
+      font-size: 0.74rem;
+      color: var(--text-medium, #64748b);
+    }
+  }
+}
+
+.linesList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.groupLineCard {
+  background: var(--ion-color-step-50, #f8fafc);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 10px;
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  .lineCardTop {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    .lineIndexTag {
+      font-size: 0.72rem;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: rgba(99, 102, 241, 0.14);
+      color: #4f46e5;
+    }
+
+    .lineCardControls {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+
+      .miniIconBtn {
+        border: 1px solid var(--ion-color-step-200, #cbd5e1);
+        background: var(--bg-card, #ffffff);
+        color: var(--text-medium, #475569);
+        width: 26px;
+        height: 26px;
+        border-radius: 6px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+
+        &:disabled {
+          opacity: 0.35;
+          cursor: default;
+        }
+
+        &.danger:not(:disabled):hover {
+          border-color: rgba(239, 68, 68, 0.45);
+          color: #dc2626;
+        }
+      }
+    }
+  }
+
+  .lineFieldsGrid {
+    display: grid;
+    grid-template-columns: 1fr 1.5fr 0.9fr;
+    gap: 10px;
+
+    @media (max-width: 620px) {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .lineExtraGrid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+
+    @media (max-width: 620px) {
+      grid-template-columns: 1fr;
+    }
+  }
 }
 
 .modalFooterActions {
@@ -97,8 +332,50 @@ body.dark {
     }
   }
 
+  .kindPickerGrid .kindCardBtn {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.14);
+    color: #f8fafc;
+
+    .kindText span {
+      color: #94a3b8;
+    }
+
+    &.selected {
+      background: rgba(0, 174, 239, 0.14);
+      border-color: #38bdf8;
+    }
+  }
+
+  .sectionHeadingRow .totalPlanPill {
+    background: rgba(255, 255, 255, 0.08);
+    color: #cbd5e1;
+
+    strong {
+      color: #f8fafc;
+    }
+  }
+
+  .activeBannerRow,
+  .groupLineCard {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .activeBannerRow .activeText strong,
+  .activeToggleBox .toggleRow .toggleStateLbl {
+    color: #f8fafc;
+  }
+
+  .activeBannerRow .activeText span,
   .fieldLabel {
     color: #cbd5e1;
+  }
+
+  .groupLineCard .lineCardTop .lineCardControls .miniIconBtn {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #e2e8f0;
   }
 
   .stdInput,

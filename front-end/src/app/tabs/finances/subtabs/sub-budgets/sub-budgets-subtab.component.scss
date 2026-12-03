@@ -5,6 +5,12 @@
   padding: 4px 0 32px 0;
 }
 
+.meetingsContent {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
 .loadingWrapper {
   display: flex;
   flex-direction: column;
@@ -23,7 +29,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
   flex-wrap: wrap;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02);
 
@@ -73,15 +79,32 @@
     }
   }
 
-  .addSubBudgetBtn {
-    --border-radius: 8px;
-    font-size: 0.84rem;
-    font-weight: 600;
-    text-transform: none;
+  .filterPills {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+
+    .filterPill {
+      border: 1px solid var(--ion-color-step-200, #cbd5e1);
+      background: var(--ion-color-step-50, #f8fafc);
+      color: var(--ion-color-step-700, #334155);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.12s ease;
+
+      &.active {
+        background: var(--ion-color-primary, #00aeef);
+        border-color: var(--ion-color-primary, #00aeef);
+        color: #ffffff;
+      }
+    }
   }
 }
 
-.tableCard {
+.sectionBlock {
   background: var(--ion-card-background, #ffffff);
   border: 1px solid var(--ion-color-step-150, #e2e8f0);
   border-radius: 14px;
@@ -89,6 +112,439 @@
   overflow: hidden;
 }
 
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 13px 16px;
+  background: var(--ion-color-step-50, #f8fafc);
+  border-bottom: 1px solid var(--ion-color-step-150, #e2e8f0);
+  cursor: pointer;
+  user-select: none;
+
+  .sectionHeaderLeft {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+
+    .collapseIcon {
+      font-size: 1.05rem;
+      color: var(--ion-color-step-500, #64748b);
+      flex-shrink: 0;
+    }
+
+    .sectionTitleCol {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+
+      .titleLine {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+
+        h3 {
+          margin: 0;
+          font-size: 1rem;
+          font-weight: 800;
+          color: var(--ion-color-step-900, #0f172a);
+        }
+      }
+
+      .sectionSubtitle {
+        font-size: 0.78rem;
+        color: var(--ion-color-step-500, #64748b);
+      }
+    }
+  }
+
+  .sectionHeaderRight {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-left: auto;
+
+    .sectionKpis {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+
+      .kpiChip {
+        font-size: 0.76rem;
+        padding: 3px 9px;
+        border-radius: 7px;
+        background: var(--ion-card-background, #ffffff);
+        border: 1px solid var(--ion-color-step-200, #e2e8f0);
+        color: var(--ion-color-step-600, #475569);
+
+        strong {
+          color: var(--ion-color-step-900, #0f172a);
+          font-variant-numeric: tabular-nums;
+        }
+
+        &.rev strong {
+          color: #16a34a;
+        }
+        &.exp strong {
+          color: #dc2626;
+        }
+        &.exec strong {
+          color: var(--ion-color-primary, #00aeef);
+        }
+        &.pos strong {
+          color: #16a34a;
+        }
+        &.neg strong {
+          color: #dc2626;
+        }
+      }
+    }
+
+    .sectionBtns {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+
+      ion-button {
+        margin: 0;
+        text-transform: none;
+        font-weight: 600;
+      }
+    }
+  }
+}
+
+.countPill {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(0, 174, 239, 0.14);
+  color: #0284c7;
+
+  &.group {
+    background: rgba(99, 102, 241, 0.14);
+    color: #4f46e5;
+  }
+}
+
+.sectionBody {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Meetings & Projects Folders */
+.folderAccordion {
+  border-bottom: 1px solid var(--ion-color-step-150, #e2e8f0);
+
+  &:last-child {
+    border-bottom: none;
+  }
+
+  .folderHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 10px 16px;
+    background: rgba(0, 174, 239, 0.04);
+    border-bottom: 1px solid var(--ion-color-step-150, #edf2f7);
+    cursor: pointer;
+    user-select: none;
+
+    .folderLeft {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+
+      .collapseIcon {
+        color: var(--ion-color-step-500, #64748b);
+      }
+
+      .folderIcon {
+        font-size: 1.1rem;
+        color: #f59e0b;
+      }
+
+      .folderNameCol {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+
+        .folderNameRow {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+
+          strong {
+            font-size: 0.9rem;
+            color: var(--ion-color-step-900, #0f172a);
+          }
+        }
+
+        .folderDesc {
+          font-size: 0.75rem;
+          color: var(--ion-color-step-500, #64748b);
+        }
+      }
+    }
+
+    .folderRight {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-left: auto;
+
+      .folderTotals {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.8rem;
+        font-variant-numeric: tabular-nums;
+
+        .rev {
+          color: #16a34a;
+          font-weight: 600;
+        }
+        .exp {
+          color: #dc2626;
+          font-weight: 600;
+        }
+        .sep {
+          color: var(--ion-color-step-400, #94a3b8);
+        }
+        strong.pos {
+          color: #16a34a;
+        }
+        strong.neg {
+          color: #dc2626;
+        }
+      }
+
+      .folderActions {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+
+        ion-button {
+          margin: 0;
+          --padding-start: 4px;
+          --padding-end: 4px;
+        }
+      }
+    }
+  }
+}
+
+.unassignedLabel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--ion-color-step-500, #64748b);
+  background: var(--ion-color-step-50, #f8fafc);
+  border-bottom: 1px solid var(--ion-color-step-150, #e2e8f0);
+}
+
+/* Operational Group Cards */
+.groupsStack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+}
+
+.opGroupCard {
+  border: 1px solid var(--ion-color-step-200, #e2e8f0);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--ion-card-background, #ffffff);
+
+  &.inactiveGroup {
+    opacity: 0.78;
+    border-style: dashed;
+  }
+
+  &.highlightedRow {
+    animation: highlightRowFade 4s ease-out forwards;
+  }
+}
+
+.opGroupHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 11px 14px;
+  background: var(--ion-color-step-50, #f8fafc);
+  border-bottom: 1px solid var(--ion-color-step-150, #e2e8f0);
+  cursor: pointer;
+  user-select: none;
+
+  .opHeaderLeft {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 260px;
+    min-width: 0;
+
+    .collapseIcon {
+      color: var(--ion-color-step-500, #64748b);
+      flex-shrink: 0;
+    }
+
+    .opTitleCol {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+
+      .opBadgesTop {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .opGroupName {
+        font-size: 0.96rem;
+        font-weight: 800;
+        color: var(--ion-color-step-900, #0f172a);
+      }
+
+      .opGroupNotes {
+        font-size: 0.75rem;
+        color: var(--ion-color-step-500, #64748b);
+      }
+    }
+  }
+
+  .opHeaderRight {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    margin-left: auto;
+
+    .opMetricsRow {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+
+      .opMetric {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        font-variant-numeric: tabular-nums;
+
+        &.pctCol {
+          min-width: 48px;
+        }
+
+        .mLbl {
+          font-size: 0.64rem;
+          font-weight: 700;
+          text-transform: uppercase;
+          color: var(--ion-color-step-500, #64748b);
+        }
+
+        .mVal {
+          font-size: 0.88rem;
+          font-weight: 800;
+          color: var(--ion-color-step-900, #0f172a);
+
+          &.exec {
+            color: var(--ion-color-primary, #00aeef);
+          }
+          &.warning {
+            color: #d97706;
+          }
+          &.danger {
+            color: #dc2626;
+          }
+        }
+      }
+    }
+
+    .opActionsRow {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+
+      ion-button {
+        margin: 0;
+        --padding-start: 4px;
+        --padding-end: 4px;
+      }
+    }
+  }
+}
+
+.termBadge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(99, 102, 241, 0.14);
+  color: #4f46e5;
+}
+
+.ownerPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--ion-color-step-100, #f1f5f9);
+  color: var(--ion-color-step-700, #334155);
+}
+
+.activePill {
+  border: none;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  cursor: pointer;
+
+  &.active {
+    background: rgba(16, 185, 129, 0.14);
+    color: #059669;
+  }
+
+  &.inactive {
+    background: rgba(100, 116, 139, 0.16);
+    color: #64748b;
+  }
+
+  &:disabled {
+    cursor: default;
+  }
+}
+
+.inheritedHint {
+  font-size: 0.75rem;
+  color: var(--ion-color-step-500, #64748b);
+  font-style: italic;
+}
+
+/* Shared Table Styles */
 .tableWrapper {
   overflow-x: auto;
 }
@@ -103,9 +559,9 @@
     border-bottom: 2px solid var(--ion-color-step-200, #e2e8f0);
 
     th {
-      padding: 10px 14px;
+      padding: 9px 14px;
       text-align: left;
-      font-size: 0.74rem;
+      font-size: 0.72rem;
       font-weight: 700;
       color: var(--ion-color-step-500, #64748b);
       text-transform: uppercase;
@@ -114,7 +570,7 @@
 
       &.colDragHead {
         width: 36px;
-        padding: 10px 6px 10px 10px;
+        padding: 9px 6px 9px 10px;
       }
     }
   }
@@ -122,6 +578,10 @@
   tbody tr {
     border-bottom: 1px solid var(--ion-color-step-150, #edf2f7);
     transition: background 0.15s ease;
+
+    &:last-child {
+      border-bottom: none;
+    }
 
     &:hover {
       background: var(--table-row-hover-bg, #f1f5f9);
@@ -136,7 +596,7 @@
     }
 
     td {
-      padding: 12px 14px;
+      padding: 10px 14px;
       vertical-align: middle;
 
       &.positive {
@@ -155,176 +615,240 @@
 
         .subBudgetMeta {
           display: block;
-          font-size: 0.76rem;
+          font-size: 0.75rem;
           color: var(--ion-color-step-500, #64748b);
           margin-top: 2px;
-        }
-      }
-
-      .codeBadge {
-        display: inline-block;
-        font-family: monospace;
-        font-weight: 700;
-        font-size: 0.84rem;
-        background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.12);
-        color: var(--ion-color-primary, #00aeef);
-        padding: 3px 8px;
-        border-radius: 6px;
-      }
-
-      .spreadsheetLinkBtn {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        font-size: 0.8rem;
-        font-weight: 600;
-        color: var(--ion-color-primary, #00aeef);
-        text-decoration: none;
-        padding: 4px 8px;
-        border-radius: 6px;
-        background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.08);
-        transition: background 0.12s ease;
-
-        &:hover {
-          background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.18);
-        }
-
-        ion-icon {
-          font-size: 0.95rem;
-        }
-      }
-
-      .budgetLinesCell {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-        align-items: center;
-      }
-
-      .budgetLineBtn {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        background: var(--ion-color-step-100, #f1f5f9);
-        border: 1px solid var(--ion-color-step-200, #cbd5e1);
-        border-radius: 6px;
-        font-size: 0.8rem;
-        font-weight: 600;
-        font-family: monospace;
-        padding: 3px 8px;
-        cursor: pointer;
-        color: var(--ion-color-step-800, #1e293b);
-        transition: all 0.12s ease;
-
-        ion-icon {
-          font-size: 0.9rem;
-        }
-
-        &.revLineBtn {
-          border-color: rgba(22, 163, 74, 0.35);
-          background: rgba(22, 163, 74, 0.08);
-          color: #15803d;
-        }
-
-        &.expLineBtn {
-          border-color: rgba(220, 38, 38, 0.3);
-          background: rgba(220, 38, 38, 0.07);
-          color: #b91c1c;
-        }
-
-        &:hover {
-          background: var(--ion-color-step-200, #e2e8f0);
-          color: var(--ion-color-primary, #00aeef);
-        }
-      }
-
-      .statusBadgeBtn {
-        background: transparent;
-        border: none;
-        cursor: pointer;
-        padding: 3px 9px;
-        border-radius: 12px;
-        font-size: 0.75rem;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.03em;
-        transition: opacity 0.12s ease;
-
-        &.statusOpen {
-          background: rgba(16, 185, 129, 0.14);
-          color: #10b981;
-        }
-
-        &.statusSettled {
-          background: rgba(100, 116, 139, 0.14);
-          color: #64748b;
-        }
-
-        &:disabled {
-          cursor: default;
-        }
-      }
-
-      .mutedDash {
-        color: var(--ion-color-step-400, #94a3b8);
-      }
-
-      &.colDragHandle {
-        width: 36px;
-        padding: 10px 6px 10px 10px;
-        text-align: center;
-
-        .dragHandle {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          width: 26px;
-          height: 26px;
-          border-radius: 6px;
-          color: var(--ion-color-step-400, #94a3b8);
-          cursor: grab;
-          font-size: 1.2rem;
-          transition: color 0.12s ease, background 0.12s ease;
-
-          &:hover {
-            color: var(--ion-color-primary, #00aeef);
-            background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.1);
-          }
-
-          &:active {
-            cursor: grabbing;
-          }
-        }
-      }
-
-      &.colActions {
-        text-align: right;
-        white-space: nowrap;
-
-        ion-button {
-          margin: 0;
-          --padding-start: 4px;
-          --padding-end: 4px;
         }
       }
     }
   }
 }
 
+.codeBadge {
+  display: inline-block;
+  font-family: monospace;
+  font-weight: 700;
+  font-size: 0.82rem;
+  background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.12);
+  color: var(--ion-color-primary, #00aeef);
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: none;
+
+  &.clickableCode {
+    cursor: pointer;
+
+    &:hover {
+      background: var(--ion-color-primary, #00aeef);
+      color: #ffffff;
+    }
+  }
+}
+
+.spreadsheetLinkBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ion-color-primary, #00aeef);
+  text-decoration: none;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.08);
+  transition: background 0.12s ease;
+
+  &:hover {
+    background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.18);
+  }
+}
+
+.budgetLinesCell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.budgetLineBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--ion-color-step-100, #f1f5f9);
+  border: 1px solid var(--ion-color-step-200, #cbd5e1);
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-family: monospace;
+  padding: 3px 8px;
+  cursor: pointer;
+  color: var(--ion-color-step-800, #1e293b);
+  transition: all 0.12s ease;
+
+  &.compact {
+    font-size: 0.72rem;
+    padding: 2px 6px;
+  }
+
+  &.revLineBtn {
+    border-color: rgba(22, 163, 74, 0.35);
+    background: rgba(22, 163, 74, 0.08);
+    color: #15803d;
+  }
+
+  &.expLineBtn {
+    border-color: rgba(220, 38, 38, 0.3);
+    background: rgba(220, 38, 38, 0.07);
+    color: #b91c1c;
+  }
+
+  &:hover {
+    background: var(--ion-color-step-200, #e2e8f0);
+    color: var(--ion-color-primary, #00aeef);
+  }
+}
+
+.statusBadgeBtn {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 3px 9px;
+  border-radius: 12px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+
+  &.statusOpen {
+    background: rgba(16, 185, 129, 0.14);
+    color: #10b981;
+  }
+
+  &.statusSettled {
+    background: rgba(100, 116, 139, 0.14);
+    color: #64748b;
+  }
+
+  &:disabled {
+    cursor: default;
+  }
+}
+
+.pctMeter {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+
+  .pctText {
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: var(--ion-color-step-700, #334155);
+
+    &.warning {
+      color: #d97706;
+    }
+    &.danger {
+      color: #dc2626;
+    }
+  }
+
+  .microBar {
+    width: 48px;
+    height: 4px;
+    border-radius: 4px;
+    background: var(--ion-color-step-200, #e2e8f0);
+    overflow: hidden;
+
+    .microBarFill {
+      height: 100%;
+      background: var(--ion-color-primary, #00aeef);
+      border-radius: 4px;
+
+      &.warning {
+        background: #f59e0b;
+      }
+      &.danger {
+        background: #ef4444;
+      }
+    }
+  }
+}
+
+.mutedDash {
+  color: var(--ion-color-step-400, #94a3b8);
+}
+
+.colDragHandle {
+  width: 36px;
+  padding: 10px 6px 10px 10px;
+  text-align: center;
+}
+
+.dragHandle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--ion-color-step-400, #94a3b8);
+  cursor: grab;
+  font-size: 1.2rem;
+
+  &:hover {
+    color: var(--ion-color-primary, #00aeef);
+    background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.1);
+  }
+}
+
+.colActions {
+  text-align: right;
+  white-space: nowrap;
+
+  ion-button {
+    margin: 0;
+    --padding-start: 4px;
+    --padding-end: 4px;
+  }
+}
+
+.emptyMini {
+  padding: 16px;
+  text-align: center;
+  font-size: 0.84rem;
+  color: var(--ion-color-step-500, #64748b);
+  font-style: italic;
+}
+
+.emptyState {
+  padding: 36px 20px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+
+  .emptyIcon {
+    font-size: 2.4rem;
+    color: var(--ion-color-step-400, #94a3b8);
+  }
+
+  p {
+    font-size: 0.9rem;
+    color: var(--ion-color-step-600, #475569);
+    margin: 0;
+  }
+}
+
 .cdk-drag-preview {
-  display: table;
   box-sizing: border-box;
   border-radius: 10px;
-  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.22), 0 8px 10px -6px rgba(0, 0, 0, 0.16) !important;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.22) !important;
   opacity: 0.96;
   background: var(--ion-card-background, #ffffff) !important;
   border: 1.5px solid var(--ion-color-primary, #00aeef) !important;
   z-index: 9999 !important;
-
-  td {
-    padding: 12px 14px;
-    vertical-align: middle;
-  }
 }
 
 .cdk-drag-placeholder {
@@ -332,48 +856,37 @@
   background: var(--ion-color-step-100, #f1f5f9) !important;
 }
 
-.cdk-drag-animating {
-  transition: transform 220ms cubic-bezier(0, 0, 0.2, 1);
-}
-
-.subBudgetsDropList.cdk-drop-list-dragging tr:not(.cdk-drag-placeholder) {
-  transition: transform 220ms cubic-bezier(0, 0, 0.2, 1);
-}
-
-.emptyState {
-  padding: 48px 20px;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-
-  .emptyIcon {
-    font-size: 2.8rem;
-    color: var(--ion-color-step-400, #94a3b8);
-  }
-
-  p {
-    font-size: 0.94rem;
-    color: var(--ion-color-step-600, #475569);
-    margin: 0;
-  }
-}
-
+:host-context(body.dark),
 body.dark {
-  .cdk-drag-preview {
-    background: #1e1e1e !important;
-    color: #f1f5f9;
-  }
-
-  .cdk-drag-placeholder {
-    background: rgba(255, 255, 255, 0.06) !important;
-  }
-
   .toolbarCard,
-  .tableCard {
+  .sectionBlock,
+  .opGroupCard {
     background: #1e1e1e;
     border-color: rgba(255, 255, 255, 0.08);
+  }
+
+  .sectionHeader,
+  .opGroupHeader,
+  .unassignedLabel {
+    background: #252525;
+    border-bottom-color: rgba(255, 255, 255, 0.08);
+  }
+
+  .sectionHeader .sectionHeaderLeft .sectionTitleCol .titleLine h3,
+  .opGroupHeader .opHeaderLeft .opTitleCol .opGroupName,
+  .opGroupHeader .opHeaderRight .opMetricsRow .opMetric .mVal,
+  .folderAccordion .folderHeader .folderLeft .folderNameCol .folderNameRow strong {
+    color: #f8fafc;
+  }
+
+  .sectionHeader .sectionHeaderRight .sectionKpis .kpiChip {
+    background: #1e1e1e;
+    border-color: rgba(255, 255, 255, 0.12);
+    color: #cbd5e1;
+
+    strong {
+      color: #f8fafc;
+    }
   }
 
   .toolbarCard .searchWrapper .searchInput {
@@ -382,11 +895,24 @@ body.dark {
     color: #f1f5f9;
   }
 
+  .toolbarCard .filterPills .filterPill {
+    background: #252525;
+    border-color: rgba(255, 255, 255, 0.12);
+    color: #cbd5e1;
+  }
+
+  .ownerPill {
+    background: rgba(255, 255, 255, 0.08);
+    color: #cbd5e1;
+  }
+
   .modernTable {
     thead tr {
       background: #252525;
       border-bottom-color: rgba(255, 255, 255, 0.1);
-      th { color: #94a3b8; }
+      th {
+        color: #94a3b8;
+      }
     }
 
     tbody tr {
@@ -396,38 +922,41 @@ body.dark {
         background: #282828;
       }
 
-      td {
-        &.colName .subBudgetName {
-          color: #f1f5f9;
-        }
-
-        .codeBadge {
-          background: rgba(0, 174, 239, 0.2);
-          color: #38bdf8;
-        }
-
-        .budgetLineBtn {
-          background: #2a2a2a;
-          border-color: rgba(255, 255, 255, 0.15);
-          color: #cbd5e1;
-
-          &.revLineBtn {
-            background: rgba(34, 197, 94, 0.15);
-            border-color: rgba(34, 197, 94, 0.35);
-            color: #4ade80;
-          }
-
-          &.expLineBtn {
-            background: rgba(239, 68, 68, 0.15);
-            border-color: rgba(239, 68, 68, 0.35);
-            color: #f87171;
-          }
-
-          &:hover {
-            color: #38bdf8;
-          }
-        }
+      td.colName .subBudgetName {
+        color: #f1f5f9;
       }
+    }
+  }
+
+  .codeBadge {
+    background: rgba(0, 174, 239, 0.2);
+    color: #38bdf8;
+  }
+
+  .budgetLineBtn {
+    background: #2a2a2a;
+    border-color: rgba(255, 255, 255, 0.15);
+    color: #cbd5e1;
+
+    &.revLineBtn {
+      background: rgba(34, 197, 94, 0.15);
+      border-color: rgba(34, 197, 94, 0.35);
+      color: #4ade80;
+    }
+
+    &.expLineBtn {
+      background: rgba(239, 68, 68, 0.15);
+      border-color: rgba(239, 68, 68, 0.35);
+      color: #f87171;
+    }
+  }
+
+  .pctMeter {
+    .pctText {
+      color: #cbd5e1;
+    }
+    .microBar {
+      background: rgba(255, 255, 255, 0.12);
     }
   }
 }

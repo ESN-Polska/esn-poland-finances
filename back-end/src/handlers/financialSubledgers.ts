@@ -7,13 +7,17 @@ import {
   DelegationRecord,
   extractIsoYear,
   isTermDepositVisibleInYear,
+  MeetingFolderRecord,
   MeetingRecord,
   SectionProfileRecord,
   SectionSubAccount
 } from '../models/subledgers.model';
 import { User } from '../models/user.model';
 import { applyLiveSubBudgetsExecution } from '../services/budgetExecution';
-import { checkSubledgerCodeUniqueness } from '../services/codeUniqueness';
+import {
+  checkSubledgerCodesUniqueness,
+  checkSubledgerCodeUniqueness
+} from '../services/codeUniqueness';
 import {
   applyDocsSummaryToAdvance,
   syncAdvanceToTransactions,
@@ -262,6 +266,15 @@ class FinancialSubledgersRC extends ResourceController {
       }).catch(() => []);
       if (items && items.length > 0) {
         items.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+      }
+      if (type === 'meeting_folders' && items) {
+        items.sort((a, b) => {
+          const orderA = a.displayOrder ?? Number.MAX_SAFE_INTEGER;
+          const orderB = b.displayOrder ?? Number.MAX_SAFE_INTEGER;
+          if (orderA !== orderB) return orderA - orderB;
+          return (a.name || '').localeCompare(b.name || '', 'pl');
+        });
+        return items;
       }
       if (type === 'sections') {
         const profileMap = await this.loadSectionProfilesMap();
@@ -635,23 +648,84 @@ class FinancialSubledgersRC extends ResourceController {
         Item: JSON.parse(JSON.stringify(profile))
       });
 
-      if (record.subledgerType === 'meetings') {
+      if (record.subledgerType === 'meeting_folders') {
+      const folderObj = new MeetingFolderRecord(record);
+      if (!folderObj.name) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Folder name is required');
+      }
+      record.name = folderObj.name;
+      record.description = folderObj.description || '';
+      record.year = Number(folderObj.year) || new Date().getFullYear();
+    }
+
+    if (record.subledgerType === 'meetings') {
       const meetingObj = new MeetingRecord(record);
-      if (!meetingObj.code) {
+      if (!meetingObj.name || !meetingObj.name.trim()) {
         this.returnStatusCode = 400;
-        throw new HandledError('Sub-budget code is required');
+        throw new HandledError('Sub-budget name is required');
       }
-      const meetingCollision = await checkSubledgerCodeUniqueness(ddb, DDB_TABLES, {
-        year: Number(meetingObj.year),
-        code: meetingObj.code,
-        kind: 'SUB_BUDGET',
-        excludeId: record.id
-      });
-      if (meetingCollision) {
-        this.returnStatusCode = 400;
-        throw new HandledError(meetingCollision);
+
+      if (meetingObj.subBudgetKind === 'GROUP') {
+        for (const ln of meetingObj.lines) {
+          if (!ln.code) {
+            this.returnStatusCode = 400;
+            throw new HandledError(`Sub-budget line "${ln.name || ln.id}" must have a code`);
+          }
+          if (!ln.name) {
+            this.returnStatusCode = 400;
+            throw new HandledError(`Sub-budget line "${ln.code}" must have a name`);
+          }
+          if (ln.plannedAmount < 0 || Number.isNaN(ln.plannedAmount)) {
+            this.returnStatusCode = 400;
+            throw new HandledError(`Sub-budget line "${ln.code}" planned amount must be >= 0`);
+          }
+        }
+
+        const groupCollision = await checkSubledgerCodesUniqueness(ddb, DDB_TABLES, {
+          year: Number(meetingObj.year),
+          codes: meetingObj.lines.map((l) => l.code),
+          kind: 'SUB_BUDGET',
+          excludeId: record.id
+        });
+        if (groupCollision) {
+          this.returnStatusCode = 400;
+          throw new HandledError(groupCollision);
+        }
+
+        record.subBudgetKind = 'GROUP';
+        record.code = '';
+        record.folderId = undefined;
+        record.revenueBudgetCode = '';
+        record.totalRevenue = 0;
+        record.federationGrant = 0;
+        record.expenseBudgetCode = meetingObj.expenseBudgetCode;
+        record.budgetCode = meetingObj.expenseBudgetCode;
+        record.isActive = meetingObj.isActive;
+        record.termPeriod = meetingObj.termPeriod;
+        record.ownerName = meetingObj.ownerName;
+        record.lines = meetingObj.lines;
+        record.plannedAmount = meetingObj.plannedAmount;
+      } else {
+        if (!meetingObj.code) {
+          this.returnStatusCode = 400;
+          throw new HandledError('Sub-budget code is required');
+        }
+        const meetingCollision = await checkSubledgerCodeUniqueness(ddb, DDB_TABLES, {
+          year: Number(meetingObj.year),
+          code: meetingObj.code,
+          kind: 'SUB_BUDGET',
+          excludeId: record.id
+        });
+        if (meetingCollision) {
+          this.returnStatusCode = 400;
+          throw new HandledError(meetingCollision);
+        }
+        record.subBudgetKind = 'EVENT';
+        record.code = meetingObj.code;
+        record.isActive = meetingObj.isActive;
+        record.folderId = meetingObj.folderId;
       }
-      record.code = meetingObj.code;
     }
 
     record.updatedAt = new Date().toISOString();
@@ -752,23 +826,84 @@ class FinancialSubledgersRC extends ResourceController {
       }
     }
 
+    if (record.subledgerType === 'meeting_folders') {
+      const folderObj = new MeetingFolderRecord(record);
+      if (!folderObj.name) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Folder name is required');
+      }
+      record.name = folderObj.name;
+      record.description = folderObj.description || '';
+      record.year = Number(folderObj.year) || new Date().getFullYear();
+    }
+
     if (record.subledgerType === 'meetings') {
       const meetingObj = new MeetingRecord(record);
-      if (!meetingObj.code) {
+      if (!meetingObj.name || !meetingObj.name.trim()) {
         this.returnStatusCode = 400;
-        throw new HandledError('Sub-budget code is required');
+        throw new HandledError('Sub-budget name is required');
       }
-      const meetingCollision = await checkSubledgerCodeUniqueness(ddb, DDB_TABLES, {
-        year: Number(meetingObj.year),
-        code: meetingObj.code,
-        kind: 'SUB_BUDGET',
-        excludeId: record.id
-      });
-      if (meetingCollision) {
-        this.returnStatusCode = 400;
-        throw new HandledError(meetingCollision);
+
+      if (meetingObj.subBudgetKind === 'GROUP') {
+        for (const ln of meetingObj.lines) {
+          if (!ln.code) {
+            this.returnStatusCode = 400;
+            throw new HandledError(`Sub-budget line "${ln.name || ln.id}" must have a code`);
+          }
+          if (!ln.name) {
+            this.returnStatusCode = 400;
+            throw new HandledError(`Sub-budget line "${ln.code}" must have a name`);
+          }
+          if (ln.plannedAmount < 0 || Number.isNaN(ln.plannedAmount)) {
+            this.returnStatusCode = 400;
+            throw new HandledError(`Sub-budget line "${ln.code}" planned amount must be >= 0`);
+          }
+        }
+
+        const groupCollision = await checkSubledgerCodesUniqueness(ddb, DDB_TABLES, {
+          year: Number(meetingObj.year),
+          codes: meetingObj.lines.map((l) => l.code),
+          kind: 'SUB_BUDGET',
+          excludeId: record.id
+        });
+        if (groupCollision) {
+          this.returnStatusCode = 400;
+          throw new HandledError(groupCollision);
+        }
+
+        record.subBudgetKind = 'GROUP';
+        record.code = '';
+        record.folderId = undefined;
+        record.revenueBudgetCode = '';
+        record.totalRevenue = 0;
+        record.federationGrant = 0;
+        record.expenseBudgetCode = meetingObj.expenseBudgetCode;
+        record.budgetCode = meetingObj.expenseBudgetCode;
+        record.isActive = meetingObj.isActive;
+        record.termPeriod = meetingObj.termPeriod;
+        record.ownerName = meetingObj.ownerName;
+        record.lines = meetingObj.lines;
+        record.plannedAmount = meetingObj.plannedAmount;
+      } else {
+        if (!meetingObj.code) {
+          this.returnStatusCode = 400;
+          throw new HandledError('Sub-budget code is required');
+        }
+        const meetingCollision = await checkSubledgerCodeUniqueness(ddb, DDB_TABLES, {
+          year: Number(meetingObj.year),
+          code: meetingObj.code,
+          kind: 'SUB_BUDGET',
+          excludeId: record.id
+        });
+        if (meetingCollision) {
+          this.returnStatusCode = 400;
+          throw new HandledError(meetingCollision);
+        }
+        record.subBudgetKind = 'EVENT';
+        record.code = meetingObj.code;
+        record.isActive = meetingObj.isActive;
+        record.folderId = meetingObj.folderId;
       }
-      record.code = meetingObj.code;
     }
 
     record.updatedAt = new Date().toISOString();
@@ -818,6 +953,29 @@ class FinancialSubledgersRC extends ResourceController {
 
     if (existing && existing.subledgerType === 'advances') {
       await syncAdvanceToTransactions(ddb, DDB_TABLES, new AdvanceRecord(existing), null);
+    }
+
+    if (existing && existing.subledgerType === 'meeting_folders' && existing.year) {
+      const yearMeetings: any[] = await ddb
+        .query({
+          TableName: DDB_TABLES.subledgers,
+          IndexName: 'byYearType',
+          KeyConditionExpression: '#yr = :year AND #tp = :type',
+          ExpressionAttributeNames: { '#yr': 'year', '#tp': 'subledgerType' },
+          ExpressionAttributeValues: { ':year': Number(existing.year), ':type': 'meetings' }
+        })
+        .catch(() => []);
+      const affected = (yearMeetings || []).filter((m) => m.folderId === existing.id);
+      if (affected.length > 0) {
+        const now = new Date().toISOString();
+        await Promise.all(
+          affected.map((m) => {
+            const cleaned = { ...m, updatedAt: now };
+            delete cleaned.folderId;
+            return ddb.put({ TableName: DDB_TABLES.subledgers, Item: cleaned });
+          })
+        );
+      }
     }
 
     return { success: true, deletedId: id };

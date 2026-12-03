@@ -1,7 +1,13 @@
 <ion-header>
   <ion-toolbar color="ideaToolbar">
     <ion-title>
-      {{ (isNew ? 'FINANCES.MEETINGS.ADD_SUB_BUDGET' : 'FINANCES.MEETINGS.EDIT_SUB_BUDGET') | translate }}
+      {{
+        isNew
+          ? (subBudgetKind === 'GROUP'
+              ? ('FINANCES.MEETINGS.ADD_OPERATIONAL_BUDGET' | translate)
+              : ('FINANCES.MEETINGS.ADD_MEETING_PROJECT' | translate))
+          : ('FINANCES.MEETINGS.EDIT_SUB_BUDGET' | translate)
+      }}
     </ion-title>
     <ion-buttons slot="end">
       <ion-button (click)="dismiss()">
@@ -13,7 +19,54 @@
 
 <ion-content class="modalContent">
   <div class="formContainer">
-    <!-- Basic Info & Parent Budget Lines -->
+    <!-- Kind Selector (new) or Badge (edit) -->
+    <div class="formSection" *ngIf="isNew; else kindBadgeSummary">
+      <h4 class="sectionHeading">{{ 'FINANCES.MEETINGS.KIND_LABEL' | translate }}</h4>
+      <div class="kindPickerGrid">
+        <button
+          type="button"
+          class="kindCardBtn"
+          [class.selected]="subBudgetKind === 'EVENT'"
+          (click)="selectKind('EVENT')"
+          [disabled]="!canEdit"
+        >
+          <ion-icon name="people-outline"></ion-icon>
+          <div class="kindText">
+            <strong>{{ 'FINANCES.MEETINGS.KIND_EVENT_TITLE' | translate }}</strong>
+            <span>{{ 'FINANCES.MEETINGS.KIND_EVENT_DESC' | translate }}</span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          class="kindCardBtn"
+          [class.selected]="subBudgetKind === 'GROUP'"
+          (click)="selectKind('GROUP')"
+          [disabled]="!canEdit"
+        >
+          <ion-icon name="layers-outline"></ion-icon>
+          <div class="kindText">
+            <strong>{{ 'FINANCES.MEETINGS.KIND_GROUP_TITLE' | translate }}</strong>
+            <span>{{ 'FINANCES.MEETINGS.KIND_GROUP_DESC' | translate }}</span>
+          </div>
+        </button>
+      </div>
+    </div>
+
+    <ng-template #kindBadgeSummary>
+      <div class="kindSummaryBar">
+        <span class="kindPill" [class.group]="subBudgetKind === 'GROUP'">
+          <ion-icon [name]="subBudgetKind === 'GROUP' ? 'layers-outline' : 'people-outline'"></ion-icon>
+          {{
+            (subBudgetKind === 'GROUP'
+              ? 'FINANCES.MEETINGS.KIND_GROUP_TITLE'
+              : 'FINANCES.MEETINGS.KIND_EVENT_TITLE') | translate
+          }}
+        </span>
+      </div>
+    </ng-template>
+
+    <!-- Basic Info -->
     <div class="formSection">
       <h4 class="sectionHeading">{{ 'FINANCES.MEETINGS.MODAL_BASIC_SECTION' | translate }}</h4>
 
@@ -25,59 +78,250 @@
           class="stdInput"
           [(ngModel)]="name"
           [disabled]="!canEdit"
-          [placeholder]="'FINANCES.MEETINGS.NAME_PH' | translate"
+          [placeholder]="(subBudgetKind === 'GROUP' ? 'FINANCES.MEETINGS.OWNER_PH' : 'FINANCES.MEETINGS.NAME_PH') | translate"
         />
       </div>
 
-      <div class="inputGrid2">
-        <div class="inputField">
-          <label class="fieldLabel" for="subBudgetCode">{{ 'FINANCES.MEETINGS.CODE_LABEL' | translate }} *</label>
-          <input
-            id="subBudgetCode"
-            type="text"
-            class="stdInput codeInput"
-            [(ngModel)]="code"
-            [disabled]="!canEdit"
-            [placeholder]="'FINANCES.MEETINGS.CODE_PH' | translate"
-          />
+      <!-- EVENT-specific fields -->
+      <ng-container *ngIf="subBudgetKind === 'EVENT'">
+        <div class="inputGrid2">
+          <div class="inputField">
+            <label class="fieldLabel" for="subBudgetCode">{{ 'FINANCES.MEETINGS.CODE_LABEL' | translate }} *</label>
+            <input
+              id="subBudgetCode"
+              type="text"
+              class="stdInput codeInput"
+              [(ngModel)]="code"
+              [disabled]="!canEdit"
+              [placeholder]="'FINANCES.MEETINGS.CODE_PH' | translate"
+            />
+          </div>
+
+          <div class="inputField">
+            <label class="fieldLabel" for="subBudgetFolder">{{ 'FINANCES.MEETINGS.FOLDER_LABEL' | translate }}</label>
+            <select
+              id="subBudgetFolder"
+              class="stdSelect"
+              [(ngModel)]="folderId"
+              [disabled]="!canEdit"
+            >
+              <option value="">{{ 'FINANCES.MEETINGS.NO_FOLDER' | translate }}</option>
+              <option *ngFor="let f of folders" [value]="f.id">{{ f.name }}</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="inputGrid2">
+          <div class="inputField">
+            <label class="fieldLabel" for="subBudgetStatus">{{ 'FINANCES.MEETINGS.COL_STATUS' | translate }}</label>
+            <select
+              id="subBudgetStatus"
+              class="stdSelect"
+              [(ngModel)]="status"
+              [disabled]="!canEdit"
+            >
+              <option value="OPEN">{{ 'FINANCES.MEETINGS.STATUS_OPEN' | translate }}</option>
+              <option value="SETTLED">{{ 'FINANCES.MEETINGS.STATUS_SETTLED' | translate }}</option>
+            </select>
+          </div>
+
+          <div class="inputField activeToggleBox">
+            <label class="fieldLabel">{{ 'FINANCES.MEETINGS.IS_ACTIVE_LABEL' | translate }}</label>
+            <div class="toggleRow">
+              <ion-toggle [(ngModel)]="isActive" [disabled]="!canEdit" color="primary"></ion-toggle>
+              <span class="toggleStateLbl">{{ (isActive ? 'FINANCES.MEETINGS.STATUS_ACTIVE' : 'FINANCES.MEETINGS.STATUS_INACTIVE') | translate }}</span>
+            </div>
+          </div>
         </div>
 
         <div class="inputField">
-          <label class="fieldLabel" for="subBudgetStatus">{{ 'FINANCES.MEETINGS.COL_STATUS' | translate }}</label>
-          <select
-            id="subBudgetStatus"
-            class="stdSelect"
-            [(ngModel)]="status"
+          <label class="fieldLabel">{{ 'FINANCES.MEETINGS.PARENT_REVENUE_LINE_LABEL' | translate }}</label>
+          <app-code-select
+            [year]="year"
+            [allowedCategories]="['BUDGET_LINE']"
+            budgetLineType="REVENUE"
             [disabled]="!canEdit"
-          >
-            <option value="OPEN">{{ 'FINANCES.MEETINGS.STATUS_OPEN' | translate }}</option>
-            <option value="SETTLED">{{ 'FINANCES.MEETINGS.STATUS_SETTLED' | translate }}</option>
-          </select>
+            [(ngModel)]="revenueBudgetCode"
+            [placeholder]="'FINANCES.MEETINGS.SELECT_REVENUE_LINE_PH' | translate"
+          ></app-code-select>
         </div>
+
+        <div class="inputField">
+          <label class="fieldLabel">{{ 'FINANCES.MEETINGS.PARENT_EXPENSE_LINE_LABEL' | translate }}</label>
+          <app-code-select
+            [year]="year"
+            [allowedCategories]="['BUDGET_LINE']"
+            budgetLineType="EXPENSE"
+            [disabled]="!canEdit"
+            [(ngModel)]="expenseBudgetCode"
+            [placeholder]="'FINANCES.MEETINGS.SELECT_EXPENSE_LINE_PH' | translate"
+          ></app-code-select>
+        </div>
+      </ng-container>
+
+      <!-- GROUP (Operational / Coordinator) fields -->
+      <ng-container *ngIf="subBudgetKind === 'GROUP'">
+        <div class="inputGrid2">
+          <div class="inputField">
+            <label class="fieldLabel" for="groupOwnerName">{{ 'FINANCES.MEETINGS.OWNER_LABEL' | translate }}</label>
+            <input
+              id="groupOwnerName"
+              type="text"
+              class="stdInput"
+              [(ngModel)]="ownerName"
+              [disabled]="!canEdit"
+              [placeholder]="'FINANCES.MEETINGS.OWNER_PH' | translate"
+            />
+          </div>
+
+          <div class="inputField">
+            <label class="fieldLabel" for="groupTermPeriod">{{ 'FINANCES.MEETINGS.TERM_LABEL' | translate }}</label>
+            <select
+              id="groupTermPeriod"
+              class="stdSelect"
+              [(ngModel)]="termPeriod"
+              [disabled]="!canEdit"
+            >
+              <option value="H1">{{ 'FINANCES.MEETINGS.TERM_H1' | translate }}</option>
+              <option value="H2">{{ 'FINANCES.MEETINGS.TERM_H2' | translate }}</option>
+              <option value="FULL_YEAR">{{ 'FINANCES.MEETINGS.TERM_FULL_YEAR' | translate }}</option>
+              <option value="CUSTOM">{{ 'FINANCES.MEETINGS.TERM_CUSTOM' | translate }}</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="inputGrid2" *ngIf="termPeriod === 'CUSTOM'">
+          <div class="inputField">
+            <label class="fieldLabel" for="groupStartDate">{{ 'FINANCES.MEETINGS.START_DATE_LABEL' | translate }}</label>
+            <input id="groupStartDate" type="date" class="stdInput" [(ngModel)]="startDate" [disabled]="!canEdit" />
+          </div>
+          <div class="inputField">
+            <label class="fieldLabel" for="groupEndDate">{{ 'FINANCES.MEETINGS.END_DATE_LABEL' | translate }}</label>
+            <input id="groupEndDate" type="date" class="stdInput" [(ngModel)]="endDate" [disabled]="!canEdit" />
+          </div>
+        </div>
+
+        <div class="activeBannerRow">
+          <div class="activeText">
+            <strong>{{ 'FINANCES.MEETINGS.IS_ACTIVE_LABEL' | translate }}</strong>
+            <span>{{ 'FINANCES.MEETINGS.IS_ACTIVE_HINT' | translate }}</span>
+          </div>
+          <ion-toggle [(ngModel)]="isActive" [disabled]="!canEdit" color="primary"></ion-toggle>
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel">{{ 'FINANCES.MEETINGS.DEFAULT_EXPENSE_LINE_LABEL' | translate }}</label>
+          <app-code-select
+            [year]="year"
+            [allowedCategories]="['BUDGET_LINE']"
+            budgetLineType="EXPENSE"
+            [disabled]="!canEdit"
+            [(ngModel)]="expenseBudgetCode"
+            [placeholder]="'FINANCES.MEETINGS.SELECT_EXPENSE_LINE_PH' | translate"
+          ></app-code-select>
+        </div>
+      </ng-container>
+    </div>
+
+    <!-- GROUP Lines Builder -->
+    <div class="formSection" *ngIf="subBudgetKind === 'GROUP'">
+      <div class="sectionHeadingRow">
+        <div class="headingLeft">
+          <h4 class="sectionHeading">{{ 'FINANCES.MEETINGS.LINES_SECTION_TITLE' | translate }}</h4>
+          <span class="totalPlanPill">
+            {{ 'FINANCES.MEETINGS.COL_PLAN' | translate }}:
+            <strong>{{ totalGroupPlannedAmount | financeNumber:{ currency: 'PLN' } }}</strong>
+          </span>
+        </div>
+        <ion-button
+          *ngIf="canEdit"
+          fill="outline"
+          size="small"
+          color="primary"
+          (click)="addGroupLine()"
+        >
+          <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+          {{ 'FINANCES.MEETINGS.ADD_GROUP_LINE' | translate }}
+        </ion-button>
       </div>
 
-      <div class="inputField">
-        <label class="fieldLabel">{{ 'FINANCES.MEETINGS.PARENT_REVENUE_LINE_LABEL' | translate }}</label>
-        <app-code-select
-          [year]="year"
-          [allowedCategories]="['BUDGET_LINE']"
-          budgetLineType="REVENUE"
-          [disabled]="!canEdit"
-          [(ngModel)]="revenueBudgetCode"
-          [placeholder]="'FINANCES.MEETINGS.SELECT_REVENUE_LINE_PH' | translate"
-        ></app-code-select>
-      </div>
+      <div class="linesList">
+        <div class="groupLineCard" *ngFor="let ln of groupLines; let i = index">
+          <div class="lineCardTop">
+            <span class="lineIndexTag">#{{ i + 1 }}</span>
+            <div class="lineCardControls" *ngIf="canEdit">
+              <button type="button" class="miniIconBtn" [disabled]="i === 0" (click)="moveGroupLine(i, -1)">
+                <ion-icon name="arrow-up-outline"></ion-icon>
+              </button>
+              <button type="button" class="miniIconBtn" [disabled]="i === groupLines.length - 1" (click)="moveGroupLine(i, 1)">
+                <ion-icon name="arrow-down-outline"></ion-icon>
+              </button>
+              <button type="button" class="miniIconBtn danger" [disabled]="groupLines.length <= 1" (click)="removeGroupLine(i)">
+                <ion-icon name="trash-outline"></ion-icon>
+              </button>
+            </div>
+          </div>
 
-      <div class="inputField">
-        <label class="fieldLabel">{{ 'FINANCES.MEETINGS.PARENT_EXPENSE_LINE_LABEL' | translate }}</label>
-        <app-code-select
-          [year]="year"
-          [allowedCategories]="['BUDGET_LINE']"
-          budgetLineType="EXPENSE"
-          [disabled]="!canEdit"
-          [(ngModel)]="expenseBudgetCode"
-          [placeholder]="'FINANCES.MEETINGS.SELECT_EXPENSE_LINE_PH' | translate"
-        ></app-code-select>
+          <div class="lineFieldsGrid">
+            <div class="inputField">
+              <label class="fieldLabel">{{ 'FINANCES.MEETINGS.LINE_CODE_LABEL' | translate }} *</label>
+              <input
+                type="text"
+                class="stdInput codeInput"
+                [(ngModel)]="ln.code"
+                [disabled]="!canEdit"
+                [placeholder]="'FINANCES.MEETINGS.LINE_CODE_PH' | translate"
+              />
+            </div>
+
+            <div class="inputField">
+              <label class="fieldLabel">{{ 'FINANCES.MEETINGS.LINE_NAME_LABEL' | translate }} *</label>
+              <input
+                type="text"
+                class="stdInput"
+                [(ngModel)]="ln.name"
+                [disabled]="!canEdit"
+                [placeholder]="'FINANCES.MEETINGS.LINE_NAME_PH' | translate"
+              />
+            </div>
+
+            <div class="inputField">
+              <label class="fieldLabel">{{ 'FINANCES.MEETINGS.LINE_PLAN_LABEL' | translate }} *</label>
+              <input
+                type="text"
+                inputmode="decimal"
+                class="stdInput numInput"
+                [(ngModel)]="ln.plannedAmountInput"
+                [disabled]="!canEdit"
+              />
+            </div>
+          </div>
+
+          <div class="lineExtraGrid">
+            <div class="inputField">
+              <label class="fieldLabel">{{ 'FINANCES.MEETINGS.LINE_PARENT_OVERRIDE_LABEL' | translate }}</label>
+              <app-code-select
+                [year]="year"
+                [allowedCategories]="['BUDGET_LINE']"
+                budgetLineType="EXPENSE"
+                [disabled]="!canEdit"
+                [(ngModel)]="ln.expenseBudgetCode"
+                [placeholder]="'FINANCES.MEETINGS.LINE_PARENT_INHERIT_PH' | translate"
+              ></app-code-select>
+            </div>
+
+            <div class="inputField">
+              <label class="fieldLabel">{{ 'FINANCES.MEETINGS.NOTES_LABEL' | translate }}</label>
+              <input
+                type="text"
+                class="stdInput"
+                [(ngModel)]="ln.notes"
+                [disabled]="!canEdit"
+                [placeholder]="'FINANCES.MEETINGS.LINE_NOTES_PH' | translate"
+              />
+            </div>
+          </div>
+        </div>
       </div>
     </div>
 

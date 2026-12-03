@@ -7,6 +7,7 @@ import { KsefModuleConfiguration } from '@models/configurations.model';
 import { FiscalMonthlyReport } from '@models/fiscal-report.model';
 import {
   MonthlyReconciliationRecord,
+  MeetingFolderRecord,
   MeetingRecord,
   AdvanceRecord,
   DelegationRecord,
@@ -433,6 +434,24 @@ export class FinancesService {
   public async saveMeeting(m: MeetingRecord): Promise<MeetingRecord> {
     const raw = await this.api.putResource('financial-subledgers', { body: { subledgerType: 'meetings', ...m } });
     return new MeetingRecord(raw);
+  }
+
+  public async getMeetingFolders(year: number): Promise<MeetingFolderRecord[]> {
+    const raw = await this.api.getResource(['financial-subledgers', 'meeting_folders'], { params: { year } });
+    const list = Array.isArray(raw) ? raw.map((x) => new MeetingFolderRecord(x)) : [];
+    return list.sort((a, b) => {
+      const oa = a.displayOrder !== undefined ? a.displayOrder : Number.MAX_SAFE_INTEGER;
+      const ob = b.displayOrder !== undefined ? b.displayOrder : Number.MAX_SAFE_INTEGER;
+      if (oa !== ob) return oa - ob;
+      return (a.name || '').localeCompare(b.name || '', 'pl');
+    });
+  }
+
+  public async saveMeetingFolder(f: MeetingFolderRecord): Promise<MeetingFolderRecord> {
+    const raw = await this.api.putResource('financial-subledgers', {
+      body: { subledgerType: 'meeting_folders', ...f }
+    });
+    return new MeetingFolderRecord(raw);
   }
 
   public async getAdvances(year: number): Promise<AdvanceRecord[]> {

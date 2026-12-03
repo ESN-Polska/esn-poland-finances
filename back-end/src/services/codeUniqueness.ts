@@ -19,6 +19,26 @@ export interface SubledgerRecordRef {
   sectionCode?: string;
   name?: string;
   sectionName?: string;
+  subBudgetKind?: 'EVENT' | 'GROUP';
+  lines?: Array<{ id?: string; code?: string; name?: string }>;
+}
+
+export function extractMeetingCodeEntries(mtg: SubledgerRecordRef): Array<{ code: string; displayLabel: string }> {
+  if (mtg.subBudgetKind === 'GROUP') {
+    const groupName = mtg.name || '';
+    return (mtg.lines || [])
+      .map((ln) => {
+        const c = String(ln?.code || '').trim();
+        const lineName = String(ln?.name || c).trim();
+        return {
+          code: c,
+          displayLabel: groupName ? `${groupName} → ${lineName}` : lineName
+        };
+      })
+      .filter((entry) => Boolean(entry.code));
+  }
+  const single = String(mtg.code || '').trim();
+  return single ? [{ code: single, displayLabel: mtg.name || single }] : [];
 }
 
 function collectCodesFromCategories(
@@ -105,11 +125,70 @@ export function findBudgetCodeCollision(params: {
   }
 
   for (const mtg of params.meetings || []) {
-    const rawMtg = String(mtg.code || '').trim();
-    const lower = rawMtg.toLowerCase();
-    if (lower && budgetCodes.has(lower)) {
-      const mtgName = mtg.name || rawMtg;
-      return `Code "${rawMtg}" conflicts with sub-budget "${mtgName}" in year ${params.year}. Codes must be unique across budget, sub-budgets, and sections.`;
+    for (const entry of extractMeetingCodeEntries(mtg)) {
+      const lower = entry.code.toLowerCase();
+      if (lower && budgetCodes.has(lower)) {
+        return `Code "${entry.code}" conflicts with sub-budget "${entry.displayLabel}" in year ${params.year}. Codes must be unique across budget, sub-budgets, and sections.`;
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Pure collision check for one or more candidate section/sub-budget codes against existing codes of the same year.
+ */
+export function findSubledgerCodesCollision(params: {
+  year: number;
+  codes: string[];
+  kind: 'SECTION' | 'SUB_BUDGET';
+  excludeId?: string;
+  budget?: AnnualBudget | any | null;
+  sections?: SubledgerRecordRef[];
+  meetings?: SubledgerRecordRef[];
+}): string | null {
+  const normalizedCandidates: Array<{ raw: string; lower: string }> = [];
+  const seenOwn = new Set<string>();
+
+  for (const rawInput of params.codes || []) {
+    const clean = (rawInput || '').trim();
+    const lower = clean.toLowerCase();
+    if (!lower) continue;
+    if (seenOwn.has(lower)) {
+      return `Duplicate code "${clean}" within sub-budget lines.`;
+    }
+    seenOwn.add(lower);
+    normalizedCandidates.push({ raw: clean, lower });
+  }
+
+  if (normalizedCandidates.length === 0) return null;
+
+  const budgetCodes = collectBudgetCodesMap(params.budget);
+
+  for (const { raw: clean, lower } of normalizedCandidates) {
+    const budgetMatch = budgetCodes.get(lower);
+    if (budgetMatch) {
+      const ownerKind = budgetMatch.kind === 'OUT_OF_BUDGET' ? 'technical budget code' : 'budget line';
+      return `Code "${clean}" is already used by ${ownerKind} "${budgetMatch.label}" in year ${params.year}. Codes must be unique across budget, sub-budgets, and sections.`;
+    }
+
+    for (const sec of params.sections || []) {
+      if (params.kind === 'SECTION' && params.excludeId && sec.id === params.excludeId) continue;
+      const rawSec = String(sec.sectionCode || sec.code || '').trim();
+      if (rawSec.toLowerCase() === lower) {
+        const secName = sec.sectionName || sec.name || rawSec;
+        return `Code "${clean}" is already used by section "${secName}" in year ${params.year}. Codes must be unique across budget, sub-budgets, and sections.`;
+      }
+    }
+
+    for (const mtg of params.meetings || []) {
+      if (params.kind === 'SUB_BUDGET' && params.excludeId && mtg.id === params.excludeId) continue;
+      for (const entry of extractMeetingCodeEntries(mtg)) {
+        if (entry.code.toLowerCase() === lower) {
+          return `Code "${clean}" is already used by sub-budget "${entry.displayLabel}" in year ${params.year}. Codes must be unique across budget, sub-budgets, and sections.`;
+        }
+      }
     }
   }
 
@@ -128,36 +207,15 @@ export function findSubledgerCodeCollision(params: {
   sections?: SubledgerRecordRef[];
   meetings?: SubledgerRecordRef[];
 }): string | null {
-  const clean = (params.code || '').trim();
-  const lower = clean.toLowerCase();
-  if (!lower) return null;
-
-  const budgetCodes = collectBudgetCodesMap(params.budget);
-  const budgetMatch = budgetCodes.get(lower);
-  if (budgetMatch) {
-    const ownerKind = budgetMatch.kind === 'OUT_OF_BUDGET' ? 'technical budget code' : 'budget line';
-    return `Code "${clean}" is already used by ${ownerKind} "${budgetMatch.label}" in year ${params.year}. Codes must be unique across budget, sub-budgets, and sections.`;
-  }
-
-  for (const sec of params.sections || []) {
-    if (params.kind === 'SECTION' && params.excludeId && sec.id === params.excludeId) continue;
-    const rawSec = String(sec.sectionCode || sec.code || '').trim();
-    if (rawSec.toLowerCase() === lower) {
-      const secName = sec.sectionName || sec.name || rawSec;
-      return `Code "${clean}" is already used by section "${secName}" in year ${params.year}. Codes must be unique across budget, sub-budgets, and sections.`;
-    }
-  }
-
-  for (const mtg of params.meetings || []) {
-    if (params.kind === 'SUB_BUDGET' && params.excludeId && mtg.id === params.excludeId) continue;
-    const rawMtg = String(mtg.code || '').trim();
-    if (rawMtg.toLowerCase() === lower) {
-      const mtgName = mtg.name || rawMtg;
-      return `Code "${clean}" is already used by sub-budget "${mtgName}" in year ${params.year}. Codes must be unique across budget, sub-budgets, and sections.`;
-    }
-  }
-
-  return null;
+  return findSubledgerCodesCollision({
+    year: params.year,
+    codes: [params.code],
+    kind: params.kind,
+    excludeId: params.excludeId,
+    budget: params.budget,
+    sections: params.sections,
+    meetings: params.meetings
+  });
 }
 
 async function queryYearSubledgerType(ddb: any, subledgersTable: string, year: number, type: string): Promise<any[]> {
@@ -187,12 +245,12 @@ export async function checkBudgetCodesAgainstSubledgers(
   return findBudgetCodeCollision({ year, budget, extraCategories, sections, meetings });
 }
 
-export async function checkSubledgerCodeUniqueness(
+export async function checkSubledgerCodesUniqueness(
   ddb: any,
   tables: { budgets: string; subledgers: string },
   params: {
     year: number;
-    code: string;
+    codes: string[];
     kind: 'SECTION' | 'SUB_BUDGET';
     excludeId?: string;
   }
@@ -208,13 +266,31 @@ export async function checkSubledgerCodeUniqueness(
     queryYearSubledgerType(ddb, tables.subledgers, params.year, 'meetings')
   ]);
 
-  return findSubledgerCodeCollision({
+  return findSubledgerCodesCollision({
     year: params.year,
-    code: params.code,
+    codes: params.codes,
     kind: params.kind,
     excludeId: params.excludeId,
     budget: budgetRaw,
     sections,
     meetings
+  });
+}
+
+export async function checkSubledgerCodeUniqueness(
+  ddb: any,
+  tables: { budgets: string; subledgers: string },
+  params: {
+    year: number;
+    code: string;
+    kind: 'SECTION' | 'SUB_BUDGET';
+    excludeId?: string;
+  }
+): Promise<string | null> {
+  return checkSubledgerCodesUniqueness(ddb, tables, {
+    year: params.year,
+    codes: [params.code],
+    kind: params.kind,
+    excludeId: params.excludeId
   });
 }

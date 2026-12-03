@@ -448,6 +448,18 @@ export async function applyLiveBudgetExecution(
   const meetingLinks = new Map<string, { revenueCode: string; expenseCode: string }>();
   for (const rawM of rawMeetings) {
     const m = new MeetingRecord(rawM);
+    if (m.subBudgetKind === 'GROUP') {
+      const groupExp = (m.expenseBudgetCode || m.budgetCode || '').trim().toLowerCase();
+      for (const ln of m.lines || []) {
+        const lnKey = (ln.code || '').trim().toLowerCase();
+        const targetExp = (ln.expenseBudgetCode || '').trim().toLowerCase() || groupExp;
+        if (lnKey && targetExp) {
+          meetingLinks.set(lnKey, { revenueCode: '', expenseCode: targetExp });
+        }
+      }
+      continue;
+    }
+
     const mKey = (m.code || '').trim().toLowerCase();
     if (!mKey) continue;
     const explicitRev = (m.revenueBudgetCode || '').trim().toLowerCase();
@@ -764,6 +776,23 @@ export async function applyLiveSubBudgetsExecution(
   }
 
   for (const m of meetings) {
+    if (m.subBudgetKind === 'GROUP') {
+      let totalCost = 0;
+      let totalPlanned = 0;
+      for (const ln of m.lines || []) {
+        const lnKey = (ln.code || '').trim().toLowerCase();
+        const lnCost = lnKey ? round2(costByCode.get(lnKey) || 0) : 0;
+        ln.actualAmount = lnCost;
+        totalCost = round2(totalCost + lnCost);
+        totalPlanned = round2(totalPlanned + (Number(ln.plannedAmount) || 0));
+      }
+      m.plannedAmount = totalPlanned;
+      m.totalRevenue = 0;
+      m.totalCost = totalCost;
+      m.actualResult = round2(-totalCost);
+      continue;
+    }
+
     const key = (m.code || '').trim().toLowerCase();
     m.totalRevenue = key ? round2(revByCode.get(key) || 0) : 0;
     m.totalCost = key ? round2(costByCode.get(key) || 0) : 0;

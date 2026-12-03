@@ -132,18 +132,68 @@ export class MonthlyReconciliationRecord extends Resource {
 }
 
 // ==========================================
-// 2. MEETINGS SUB-LEDGER
+// 2. MEETINGS & SUB-BUDGETS SUB-LEDGER
 // ==========================================
+
+export type SubBudgetKind = 'EVENT' | 'GROUP';
+export type SubBudgetTermPeriod = 'H1' | 'H2' | 'FULL_YEAR' | 'CUSTOM';
+
+export interface SubBudgetLineItem {
+  id: string;
+  code: string;
+  name: string;
+  plannedAmount: number;
+  actualAmount?: number;
+  expenseBudgetCode?: string;
+  notes?: string;
+  displayOrder?: number;
+}
+
+export class MeetingFolderRecord extends Resource {
+  id: string;
+  year: number;
+  subledgerType: 'meeting_folders' = 'meeting_folders';
+  name: string;
+  description?: string;
+  displayOrder?: number;
+
+  constructor(data?: any) {
+    super();
+    if (data) {
+      this.load(data);
+    }
+  }
+
+  load(x: any): void {
+    super.load(x);
+    this.id = this.clean(x.id, String);
+    this.year = this.clean(x.year, Number, new Date().getFullYear());
+    this.subledgerType = 'meeting_folders';
+    this.name = this.clean(x.name, String, '').trim();
+    this.description = this.clean(x.description, String, '').trim();
+    this.displayOrder =
+      x.displayOrder !== undefined && x.displayOrder !== null
+        ? this.clean(x.displayOrder, Number)
+        : undefined;
+  }
+}
 
 export class MeetingRecord extends Resource {
   id: string;
   year: number;
-  code: string; // "NA1", "kopik1", "CM1"
-  name: string; // "National Assembly Warszawa"
+  subBudgetKind: SubBudgetKind; // 'EVENT' (Meetings & Projects) | 'GROUP' (Operational / Coordinator expense budgets)
+  folderId?: string; // Optional organizational folder ID for 'EVENT' sub-budgets
+  code: string; // "NA1", "kopik1", "CM1" (used for 'EVENT'; empty for 'GROUP' where child lines carry codes)
+  name: string; // "National Assembly Warszawa" or "PR Coordinator (H1)"
   meetingType: 'STATUTORY' | 'FUNCTIONAL';
+  isActive: boolean; // False hides codes from new document/tx suggestions while keeping historical execution
+  termPeriod?: SubBudgetTermPeriod; // 'H1' | 'H2' | 'FULL_YEAR' | 'CUSTOM'
+  ownerName?: string; // Coordinator / committee / holder name
   budgetCode: string; // Legacy linked budget code (e.g. "NA")
-  revenueBudgetCode?: string; // Parent REVENUE budget line code
-  expenseBudgetCode?: string; // Parent EXPENSE budget line code
+  revenueBudgetCode?: string; // Parent REVENUE budget line code ('EVENT' only)
+  expenseBudgetCode?: string; // Parent EXPENSE budget line code (default for 'GROUP' lines)
+  plannedAmount: number; // Aggregated PLN plan for 'GROUP'
+  lines: SubBudgetLineItem[]; // Planned expense child lines for 'GROUP'
   budgetUrl?: string; // Link to Google Spreadsheets budget
   city?: string;
   startDate?: string;
@@ -209,22 +259,65 @@ export class MeetingRecord extends Resource {
     super.load(x);
     this.id = this.clean(x.id, String);
     this.year = this.clean(x.year, Number, new Date().getFullYear());
+    this.subBudgetKind = x.subBudgetKind === 'GROUP' ? 'GROUP' : 'EVENT';
+    const rawFolderId = this.clean(x.folderId, String, '').trim();
+    this.folderId = rawFolderId || undefined;
     this.code = this.clean(x.code || x.meetingCode, String, '').trim();
     this.name = this.clean(x.name || x.meetingName, String, '');
     this.meetingType = this.clean(x.meetingType, String, 'STATUTORY') as 'STATUTORY' | 'FUNCTIONAL';
-    this.revenueBudgetCode = this.clean(x.revenueBudgetCode, String, '').trim();
+    this.isActive = x.isActive !== false;
+    const rawTerm = String(x.termPeriod || '').trim();
+    this.termPeriod =
+      rawTerm === 'H1' || rawTerm === 'H2' || rawTerm === 'FULL_YEAR' || rawTerm === 'CUSTOM'
+        ? rawTerm
+        : undefined;
+    const rawOwner = this.clean(x.ownerName, String, '').trim();
+    this.ownerName = rawOwner || undefined;
+
+    this.revenueBudgetCode =
+      this.subBudgetKind === 'GROUP' ? '' : this.clean(x.revenueBudgetCode, String, '').trim();
     this.expenseBudgetCode = this.clean(x.expenseBudgetCode, String, '').trim();
     this.budgetCode =
-      this.clean(x.budgetCode || x.linkedBudgetLineCode, String, '').trim() ||
-      this.expenseBudgetCode ||
-      this.revenueBudgetCode;
+      this.subBudgetKind === 'GROUP'
+        ? this.expenseBudgetCode
+        : this.clean(x.budgetCode || x.linkedBudgetLineCode, String, '').trim() ||
+          this.expenseBudgetCode ||
+          this.revenueBudgetCode;
+
+    this.lines = Array.isArray(x.lines)
+      ? x.lines.map((ln: any, idx: number) => ({
+          id: String(ln?.id || `sbl_${idx}_${Date.now()}`),
+          code: String(ln?.code || '').trim(),
+          name: String(ln?.name || '').trim(),
+          plannedAmount: Math.round((Number(ln?.plannedAmount) || 0) * 100) / 100,
+          actualAmount:
+            ln?.actualAmount !== undefined && ln?.actualAmount !== null
+              ? Math.round((Number(ln.actualAmount) || 0) * 100) / 100
+              : undefined,
+          expenseBudgetCode: String(ln?.expenseBudgetCode || '').trim() || undefined,
+          notes: String(ln?.notes || '').trim() || undefined,
+          displayOrder:
+            ln?.displayOrder !== undefined && ln?.displayOrder !== null
+              ? Number(ln.displayOrder)
+              : idx
+        }))
+      : [];
+
+    this.plannedAmount =
+      this.subBudgetKind === 'GROUP' && this.lines.length > 0
+        ? Math.round(this.lines.reduce((s, l) => s + (Number(l.plannedAmount) || 0), 0) * 100) / 100
+        : Math.round((Number(x.plannedAmount) || 0) * 100) / 100;
+
     this.budgetUrl = this.clean(x.budgetUrl || x.sheetUrl, String, '');
     this.city = this.clean(x.city, String, '');
     this.startDate = this.clean(x.startDate, String, '');
     this.endDate = this.clean(x.endDate, String, '');
-    this.totalRevenue = this.clean(x.totalRevenue !== undefined ? x.totalRevenue : x.totalRevenues, Number, 0);
+    this.totalRevenue =
+      this.subBudgetKind === 'GROUP'
+        ? 0
+        : this.clean(x.totalRevenue !== undefined ? x.totalRevenue : x.totalRevenues, Number, 0);
     this.totalCost = this.clean(x.totalCost !== undefined ? x.totalCost : x.totalExpenses, Number, 0);
-    this.federationGrant = this.clean(x.federationGrant, Number, 0);
+    this.federationGrant = this.subBudgetKind === 'GROUP' ? 0 : this.clean(x.federationGrant, Number, 0);
     this.actualResult = Math.round((this.totalRevenue - this.totalCost + this.federationGrant) * 100) / 100;
     this.status = this.clean(x.status, String, 'OPEN') as 'OPEN' | 'SETTLED' | 'PLANNED' | 'COMPLETED';
     this.displayOrder =

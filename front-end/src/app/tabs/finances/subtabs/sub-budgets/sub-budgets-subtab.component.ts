@@ -8,10 +8,28 @@ import { FinancesStateService } from '../../../../services/finances-state.servic
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
-import { MeetingRecord } from '@models/subledgers.model';
+import { AnnualBudget } from '@models/annual-budget.model';
+import {
+  MeetingFolderRecord,
+  MeetingRecord,
+  SubBudgetKind,
+  SubBudgetLineItem,
+  SubBudgetTermPeriod
+} from '@models/subledgers.model';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { AppPermission } from '@models/configurations.model';
 import { SubBudgetEditModalComponent } from '../../modals/sub-budget-edit-modal/sub-budget-edit-modal.component';
+import { BudgetLinkedItemsModalComponent } from '../../modals/budget-linked-items-modal/budget-linked-items-modal.component';
+
+export type SubBudgetActivityFilter = 'ALL' | 'ACTIVE' | 'INACTIVE';
+
+export interface FolderBucket {
+  folder: MeetingFolderRecord;
+  items: MeetingRecord[];
+  totalRevenue: number;
+  totalCost: number;
+  actualResult: number;
+}
 
 @Component({
   selector: 'app-sub-budgets-subtab',
@@ -31,26 +49,37 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
   private translate = inject(TranslateService);
 
   meetings: MeetingRecord[] = [];
+  folders: MeetingFolderRecord[] = [];
+  budget: AnnualBudget | null = null;
+
   loading: boolean = true;
   searchQuery: string = '';
-  highlightedMeetingId: string | null = null;
-  private pendingTargetId: string | null = null;
-  private clearHighlightTimer?: ReturnType<typeof setTimeout>;
+  activityFilter: SubBudgetActivityFilter = 'ALL';
 
+  highlightedMeetingId: string | null = null;
+  highlightedLineCode: string | null = null;
+
+  collapsedGroupIds = new Set<string>();
+  collapsedFolderIds = new Set<string>();
+  isOperationalSectionCollapsed: boolean = false;
+  isMeetingsSectionCollapsed: boolean = false;
+
+  private pendingTargetKey: string | null = null;
+  private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private subs: Subscription[] = [];
 
   ngOnInit(): void {
     const snapTarget = this.route.snapshot.queryParams['targetId'] || this.route.snapshot.queryParams['code'];
     if (snapTarget) {
-      this.pendingTargetId = snapTarget;
+      this.pendingTargetKey = snapTarget;
     }
 
     this.subs.push(
       this.navService.jumpTarget$.subscribe((target) => {
         if (target?.subtab === 'SUB_BUDGETS' && (target.targetId || target.code)) {
-          this.pendingTargetId = target.targetId || target.code || null;
-          if (this.pendingTargetId && !this.loading && this.meetings.length > 0) {
-            this.resolveHighlightTarget(this.pendingTargetId);
+          this.pendingTargetKey = target.code || target.targetId || null;
+          if (this.pendingTargetKey && !this.loading && this.meetings.length > 0) {
+            this.resolveHighlightTarget(this.pendingTargetKey);
           }
         }
       })
@@ -70,28 +99,67 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
-  private resolveHighlightTarget(targetId: string): void {
-    const clean = (targetId || '').trim();
+  private resolveHighlightTarget(targetKey: string): void {
+    const clean = (targetKey || '').trim();
     const cleanLower = clean.toLowerCase();
-    const match = this.meetings.find(
-      (m) => m.id === clean || (cleanLower && (m.code || '').trim().toLowerCase() === cleanLower)
+    if (!cleanLower) return;
+
+    let match = this.meetings.find(
+      (m) => m.id === clean || (m.code && m.code.trim().toLowerCase() === cleanLower)
     );
+    let matchedChildCode: string | null = null;
+
+    if (!match) {
+      for (const m of this.meetings) {
+        if (m.subBudgetKind === 'GROUP') {
+          const line = (m.lines || []).find((ln) => (ln.code || '').trim().toLowerCase() === cleanLower);
+          if (line) {
+            match = m;
+            matchedChildCode = line.code;
+            break;
+          }
+        }
+      }
+    }
+
     if (!match) return;
-    if (this.searchQuery && !this.filteredMeetings.some((m) => m.id === match.id)) {
+
+    if (this.searchQuery.trim()) {
       this.searchQuery = '';
     }
-    this.highlightedMeetingId = match.id;
-    this.pendingTargetId = null;
+    const isAct = this.isItemActive(match);
+    if ((this.activityFilter === 'ACTIVE' && !isAct) || (this.activityFilter === 'INACTIVE' && isAct)) {
+      this.activityFilter = 'ALL';
+    }
+
+    if (match.subBudgetKind === 'GROUP') {
+      this.isOperationalSectionCollapsed = false;
+      this.collapsedGroupIds.delete(match.id);
+      this.highlightedMeetingId = matchedChildCode ? null : match.id;
+      this.highlightedLineCode = matchedChildCode;
+    } else {
+      this.isMeetingsSectionCollapsed = false;
+      if (match.folderId) {
+        this.collapsedFolderIds.delete(match.folderId);
+      }
+      this.highlightedMeetingId = match.id;
+      this.highlightedLineCode = null;
+    }
+
+    this.pendingTargetKey = null;
     this.navService.clearJumpTarget({ replaceUrl: true });
     if (this.clearHighlightTimer) clearTimeout(this.clearHighlightTimer);
     this.clearHighlightTimer = setTimeout(() => {
       this.highlightedMeetingId = null;
+      this.highlightedLineCode = null;
       this.clearHighlightTimer = undefined;
     }, 4000);
+
+    const domId = matchedChildCode ? `sub-line-${matchedChildCode}` : `meeting-${match.id}`;
     setTimeout(() => {
-      const el = document.getElementById(`meeting-${match.id}`);
+      const el = document.getElementById(domId);
       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 100);
+    }, 120);
   }
 
   get canEdit(): boolean {
@@ -110,15 +178,22 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
   }
 
   get canReorder(): boolean {
-    return this.canEdit && !this.isArchived && !this.searchQuery.trim();
+    return this.canEdit && !this.isArchived && !this.searchQuery.trim() && this.activityFilter === 'ALL';
   }
 
   async loadData(year: number): Promise<void> {
     this.loading = true;
     try {
-      this.meetings = await this.financesService.getMeetings(year);
-      if (this.pendingTargetId) {
-        this.resolveHighlightTarget(this.pendingTargetId);
+      const [meetings, folders, budget] = await Promise.all([
+        this.financesService.getMeetings(year),
+        this.financesService.getMeetingFolders(year).catch(() => []),
+        this.financesService.getBudget(year).catch(() => null)
+      ]);
+      this.meetings = meetings || [];
+      this.folders = folders || [];
+      this.budget = budget;
+      if (this.pendingTargetKey) {
+        this.resolveHighlightTarget(this.pendingTargetKey);
       }
     } catch (err: any) {
       console.error('Failed to load sub-budgets data', err);
@@ -127,26 +202,367 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
-  get filteredMeetings(): MeetingRecord[] {
-    if (!this.searchQuery.trim()) return this.meetings;
+  public isItemActive(m: MeetingRecord): boolean {
+    return m.isActive !== false && (m.subBudgetKind === 'GROUP' || m.status !== 'SETTLED');
+  }
+
+  private matchesFilters(m: MeetingRecord): boolean {
+    const activeOk =
+      this.activityFilter === 'ALL' ||
+      (this.activityFilter === 'ACTIVE' ? this.isItemActive(m) : !this.isItemActive(m));
+    if (!activeOk) return false;
+
+    if (!this.searchQuery.trim()) return true;
     const q = normalizeSearchText(this.searchQuery.trim());
-    return this.meetings.filter(
-      (m) =>
-        matchesSearch(m.code, q) ||
-        matchesSearch(m.name, q) ||
-        matchesSearch(m.city, q) ||
-        matchesSearch(m.budgetCode, q) ||
-        matchesSearch(m.revenueBudgetCode, q) ||
-        matchesSearch(m.expenseBudgetCode, q) ||
-        matchesSearch(m.notes, q)
+    const folderName = m.folderId ? (this.folders.find((f) => f.id === m.folderId)?.name || '') : '';
+    const lineMatch = (m.lines || []).some(
+      (ln) =>
+        matchesSearch(ln.code, q) ||
+        matchesSearch(ln.name, q) ||
+        matchesSearch(ln.expenseBudgetCode, q) ||
+        matchesSearch(ln.notes, q)
+    );
+    return (
+      lineMatch ||
+      matchesSearch(m.code, q) ||
+      matchesSearch(m.name, q) ||
+      matchesSearch(m.ownerName, q) ||
+      matchesSearch(m.termPeriod, q) ||
+      matchesSearch(folderName, q) ||
+      matchesSearch(m.city, q) ||
+      matchesSearch(m.budgetCode, q) ||
+      matchesSearch(m.revenueBudgetCode, q) ||
+      matchesSearch(m.expenseBudgetCode, q) ||
+      matchesSearch(m.notes, q)
     );
   }
 
-  jumpToBudgetLine(code: string): void {
+  get operationalBudgets(): MeetingRecord[] {
+    return this.meetings.filter((m) => m.subBudgetKind === 'GROUP' && this.matchesFilters(m));
+  }
+
+  get eventMeetings(): MeetingRecord[] {
+    return this.meetings.filter((m) => m.subBudgetKind !== 'GROUP' && this.matchesFilters(m));
+  }
+
+  get operationalTotals(): { planned: number; actual: number; pct: number | null } {
+    const list = this.operationalBudgets;
+    const planned = list.reduce((s, m) => s + (Number(m.plannedAmount) || 0), 0);
+    const actual = list.reduce((s, m) => s + (Number(m.totalCost) || 0), 0);
+    return {
+      planned: Math.round(planned * 100) / 100,
+      actual: Math.round(actual * 100) / 100,
+      pct: planned > 0 ? Math.round((actual / planned) * 1000) / 10 : null
+    };
+  }
+
+  get eventTotals(): { revenue: number; cost: number; result: number } {
+    const list = this.eventMeetings;
+    const revenue = list.reduce((s, m) => s + (Number(m.totalRevenue) || 0), 0);
+    const cost = list.reduce((s, m) => s + (Number(m.totalCost) || 0), 0);
+    const result = list.reduce((s, m) => s + (Number(m.actualResult) || 0), 0);
+    return {
+      revenue: Math.round(revenue * 100) / 100,
+      cost: Math.round(cost * 100) / 100,
+      result: Math.round(result * 100) / 100
+    };
+  }
+
+  get folderBuckets(): FolderBucket[] {
+    const q = this.searchQuery.trim() ? normalizeSearchText(this.searchQuery.trim()) : '';
+    const events = this.eventMeetings;
+    return this.folders
+      .map((folder) => {
+        const items = events.filter((m) => m.folderId === folder.id);
+        const totalRevenue = Math.round(items.reduce((s, m) => s + (Number(m.totalRevenue) || 0), 0) * 100) / 100;
+        const totalCost = Math.round(items.reduce((s, m) => s + (Number(m.totalCost) || 0), 0) * 100) / 100;
+        const actualResult = Math.round(items.reduce((s, m) => s + (Number(m.actualResult) || 0), 0) * 100) / 100;
+        return { folder, items, totalRevenue, totalCost, actualResult };
+      })
+      .filter((bucket) => {
+        if (!q && this.activityFilter === 'ALL') return true;
+        return bucket.items.length > 0 || (q ? matchesSearch(bucket.folder.name, q) : false);
+      });
+  }
+
+  get unassignedEventMeetings(): MeetingRecord[] {
+    const validFolderIds = new Set(this.folders.map((f) => f.id));
+    return this.eventMeetings.filter((m) => !m.folderId || !validFolderIds.has(m.folderId));
+  }
+
+  getPct(actual: number | undefined, planned: number | undefined): number | null {
+    const p = Number(planned) || 0;
+    if (p <= 0) return null;
+    return Math.round(((Number(actual) || 0) / p) * 1000) / 10;
+  }
+
+  getTermLabelKey(term?: SubBudgetTermPeriod): string {
+    switch (term) {
+      case 'H1':
+        return 'FINANCES.MEETINGS.TERM_H1';
+      case 'H2':
+        return 'FINANCES.MEETINGS.TERM_H2';
+      case 'FULL_YEAR':
+        return 'FINANCES.MEETINGS.TERM_FULL_YEAR';
+      case 'CUSTOM':
+        return 'FINANCES.MEETINGS.TERM_CUSTOM';
+      default:
+        return '';
+    }
+  }
+
+  toggleGroupCollapse(id: string): void {
+    if (this.collapsedGroupIds.has(id)) {
+      this.collapsedGroupIds.delete(id);
+    } else {
+      this.collapsedGroupIds.add(id);
+    }
+  }
+
+  isGroupCollapsed(id: string): boolean {
+    return this.collapsedGroupIds.has(id);
+  }
+
+  toggleFolderCollapse(id: string): void {
+    if (this.collapsedFolderIds.has(id)) {
+      this.collapsedFolderIds.delete(id);
+    } else {
+      this.collapsedFolderIds.add(id);
+    }
+  }
+
+  isFolderCollapsed(id: string): boolean {
+    return this.collapsedFolderIds.has(id);
+  }
+
+  jumpToBudgetLine(code: string, event?: Event): void {
+    if (event) event.stopPropagation();
+    if (!code) return;
     this.navService.jumpToBudgetLine(code, this.stateService.activeYear);
   }
 
-  async openAddSubBudgetModal(): Promise<void> {
+  async copyCode(code: string | undefined, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    const clean = (code || '').trim();
+    if (!clean) return;
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(clean);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = clean;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+      }
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.BUDGET.CODE_COPIED', { code: clean }),
+        duration: 1800,
+        color: 'success'
+      });
+      await toast.present();
+    } catch {
+      // Clipboard unavailable
+    }
+  }
+
+  async openLinkedItemsForGroup(m: MeetingRecord, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    const targets = (m.lines || [])
+      .filter((ln) => Boolean(ln.code))
+      .map((ln) => ({ code: ln.code, lineType: 'EXPENSE' as const }));
+    await this.presentLinkedItemsModal({
+      title: m.name,
+      isGroup: true,
+      lineType: 'EXPENSE',
+      targets,
+      plannedAmount: Number(m.plannedAmount) || 0
+    });
+  }
+
+  async openLinkedItemsForGroupLine(m: MeetingRecord, ln: SubBudgetLineItem, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!ln.code) return;
+    await this.presentLinkedItemsModal({
+      title: `${ln.name} (${m.name})`,
+      code: ln.code,
+      lineType: 'EXPENSE',
+      targets: [{ code: ln.code, lineType: 'EXPENSE' as const }],
+      plannedAmount: Number(ln.plannedAmount) || 0
+    });
+  }
+
+  async openLinkedItemsForEvent(m: MeetingRecord, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!m.code) return;
+    await this.presentLinkedItemsModal({
+      title: m.name,
+      code: m.code,
+      targets: [{ code: m.code }]
+    });
+  }
+
+  private async presentLinkedItemsModal(props: Record<string, any>): Promise<void> {
+    const modal = await this.modalCtrl.create({
+      component: BudgetLinkedItemsModalComponent,
+      componentProps: {
+        year: this.stateService.activeYear,
+        budget: this.budget,
+        canEdit: this.canEdit,
+        isArchived: this.isArchived,
+        ...props
+      },
+      cssClass: 'modal-large'
+    });
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+    if (data?.needsReload) {
+      await this.loadData(this.stateService.activeYear);
+    }
+  }
+
+  // ==========================================
+  // FOLDERS (Meetings & Projects Categories)
+  // ==========================================
+
+  async openAddFolderAlert(): Promise<void> {
+    if (!this.canEdit || this.isArchived) return;
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('FINANCES.MEETINGS.ADD_FOLDER'),
+      inputs: [
+        {
+          name: 'name',
+          type: 'text',
+          placeholder: this.translate.instant('FINANCES.MEETINGS.FOLDER_NAME_LABEL')
+        },
+        {
+          name: 'description',
+          type: 'text',
+          placeholder: this.translate.instant('FINANCES.MEETINGS.FOLDER_DESC_LABEL')
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.SAVE'),
+          handler: async (data) => {
+            const name = (data?.name || '').trim();
+            if (!name) return false;
+            const maxOrder = this.folders.reduce(
+              (max, f, idx) => Math.max(max, f.displayOrder !== undefined ? f.displayOrder : idx),
+              -1
+            );
+            const folder = new MeetingFolderRecord({
+              year: this.stateService.activeYear,
+              name,
+              description: (data?.description || '').trim(),
+              displayOrder: maxOrder + 1
+            });
+            const saved = await this.financesService.saveMeetingFolder(folder);
+            this.folders.push(saved);
+            return true;
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async openEditFolderAlert(folder: MeetingFolderRecord, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!this.canEdit || this.isArchived) return;
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('FINANCES.MEETINGS.EDIT_FOLDER'),
+      inputs: [
+        {
+          name: 'name',
+          type: 'text',
+          value: folder.name,
+          placeholder: this.translate.instant('FINANCES.MEETINGS.FOLDER_NAME_LABEL')
+        },
+        {
+          name: 'description',
+          type: 'text',
+          value: folder.description || '',
+          placeholder: this.translate.instant('FINANCES.MEETINGS.FOLDER_DESC_LABEL')
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.SAVE'),
+          handler: async (data) => {
+            const name = (data?.name || '').trim();
+            if (!name) return false;
+            folder.name = name;
+            folder.description = (data?.description || '').trim();
+            const saved = await this.financesService.saveMeetingFolder(folder);
+            const idx = this.folders.findIndex((f) => f.id === folder.id);
+            if (idx >= 0) this.folders[idx] = saved;
+            return true;
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async deleteFolder(folder: MeetingFolderRecord, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!this.canEdit || this.isArchived) return;
+
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('FINANCES.MEETINGS.DELETE_FOLDER_CONFIRM_TITLE'),
+      message: this.translate.instant('FINANCES.MEETINGS.DELETE_FOLDER_CONFIRM_MSG', { name: folder.name }),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.DELETE'),
+          role: 'destructive',
+          handler: async () => {
+            const loading = await this.loadingCtrl.create({
+              message: this.translate.instant('COMMON.DELETING')
+            });
+            await loading.present();
+            try {
+              await this.financesService.deleteSubledgerItem('meeting_folders', folder.id);
+              this.folders = this.folders.filter((f) => f.id !== folder.id);
+              this.meetings.forEach((m) => {
+                if (m.folderId === folder.id) {
+                  m.folderId = undefined;
+                }
+              });
+            } catch (err: any) {
+              console.error('Failed to delete folder', err);
+              const toast = await this.toastCtrl.create({
+                message: err?.error?.message || err?.message || this.translate.instant('COMMON.DELETE_ERROR'),
+                duration: 3500,
+                color: 'danger'
+              });
+              await toast.present();
+            } finally {
+              await loading.dismiss();
+            }
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  // ==========================================
+  // SUB-BUDGETS CRUD & REORDERING
+  // ==========================================
+
+  async openAddSubBudgetModal(
+    kind: SubBudgetKind = 'EVENT',
+    defaultFolderId?: string,
+    event?: Event
+  ): Promise<void> {
+    if (event) event.stopPropagation();
     if (!this.canEdit || this.isArchived) return;
 
     const maxOrder = this.meetings.reduce(
@@ -159,7 +575,10 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
       componentProps: {
         year: this.stateService.activeYear,
         canEdit: this.canEdit && !this.isArchived,
-        nextDisplayOrder: maxOrder + 1
+        nextDisplayOrder: maxOrder + 1,
+        defaultKind: kind,
+        folders: this.folders,
+        defaultFolderId
       },
       cssClass: 'modal-large'
     });
@@ -167,11 +586,15 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     const { data, role } = await modal.onWillDismiss();
     if (role === 'saved' && data?.savedMeeting) {
       this.meetings.push(data.savedMeeting);
+      if (defaultFolderId) {
+        this.collapsedFolderIds.delete(defaultFolderId);
+      }
       await this.ensureOrderedMeetingsPersisted();
     }
   }
 
-  async openEditSubBudgetModal(m: MeetingRecord): Promise<void> {
+  async openEditSubBudgetModal(m: MeetingRecord, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
     if (!this.canEdit || this.isArchived) return;
 
     const modal = await this.modalCtrl.create({
@@ -179,7 +602,8 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
       componentProps: {
         meeting: m,
         year: this.stateService.activeYear,
-        canEdit: this.canEdit && !this.isArchived
+        canEdit: this.canEdit && !this.isArchived,
+        folders: this.folders
       },
       cssClass: 'modal-large'
     });
@@ -210,14 +634,22 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
-  async onDropSubBudget(event: CdkDragDrop<MeetingRecord[]>): Promise<void> {
+  async onDropBucketMeetings(bucketList: MeetingRecord[], event: CdkDragDrop<MeetingRecord[]>): Promise<void> {
     if (!this.canReorder || event.previousIndex === event.currentIndex) return;
 
     const previousOrders = new Map<string, number | undefined>(
       this.meetings.map((m) => [m.id, m.displayOrder])
     );
 
-    moveItemInArray(this.meetings, event.previousIndex, event.currentIndex);
+    const moved = bucketList[event.previousIndex];
+    const target = bucketList[event.currentIndex];
+    if (!moved || !target) return;
+
+    const globalFrom = this.meetings.findIndex((m) => m.id === moved.id);
+    const globalTo = this.meetings.findIndex((m) => m.id === target.id);
+    if (globalFrom < 0 || globalTo < 0) return;
+
+    moveItemInArray(this.meetings, globalFrom, globalTo);
     this.meetings.forEach((m, idx) => {
       m.displayOrder = idx;
     });
@@ -239,9 +671,25 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
+  async toggleGroupActive(m: MeetingRecord, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!this.canEdit || this.isArchived) return;
+    m.isActive = m.isActive === false;
+    m.status = m.isActive ? 'OPEN' : 'SETTLED';
+    try {
+      const saved = await this.financesService.saveMeeting(m);
+      const idx = this.meetings.findIndex((item) => item.id === m.id);
+      if (idx >= 0) this.meetings[idx] = saved;
+    } catch (err: any) {
+      console.error('Failed to toggle group active status', err);
+      await this.loadData(this.stateService.activeYear);
+    }
+  }
+
   async toggleStatus(m: MeetingRecord): Promise<void> {
     if (!this.canEdit || this.isArchived) return;
     m.status = m.status === 'SETTLED' ? 'OPEN' : 'SETTLED';
+    m.isActive = m.status !== 'SETTLED';
     try {
       await this.financesService.saveMeeting(m);
       await this.ensureOrderedMeetingsPersisted();
@@ -250,7 +698,8 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
-  async deleteSubBudget(m: MeetingRecord): Promise<void> {
+  async deleteSubBudget(m: MeetingRecord, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
     if (!this.canEdit || this.isArchived) return;
 
     const alert = await this.alertCtrl.create({
