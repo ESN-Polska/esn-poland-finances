@@ -40,6 +40,44 @@
       </ion-item>
     </div>
 
+    <!-- Description PL -->
+    <div class="fieldCol">
+      <label>{{ 'FINANCES.MODALS.BUDGET_LINE.DESC_PL' | translate }}</label>
+      <ion-item lines="none" class="inputItem textareaItem">
+        <ion-textarea
+          [(ngModel)]="descriptionPl"
+          [autoGrow]="true"
+          rows="2"
+          [placeholder]="'FINANCES.MODALS.BUDGET_LINE.DESC_PL_PH' | translate"
+        ></ion-textarea>
+      </ion-item>
+    </div>
+
+    <!-- Description EN -->
+    <div class="fieldCol">
+      <label>{{ 'FINANCES.MODALS.BUDGET_LINE.DESC_EN' | translate }}</label>
+      <ion-item lines="none" class="inputItem textareaItem">
+        <ion-textarea
+          [(ngModel)]="descriptionEn"
+          [autoGrow]="true"
+          rows="2"
+          [placeholder]="'FINANCES.MODALS.BUDGET_LINE.DESC_EN_PH' | translate"
+        ></ion-textarea>
+      </ion-item>
+    </div>
+
+    <!-- Internal Notes -->
+    <div class="fieldCol">
+      <label>{{ 'FINANCES.MODALS.BUDGET_LINE.NOTES' | translate }}</label>
+      <ion-item lines="none" class="inputItem">
+        <ion-input
+          type="text"
+          [(ngModel)]="notes"
+          [placeholder]="'FINANCES.MODALS.BUDGET_LINE.NOTES_PH' | translate"
+        ></ion-input>
+      </ion-item>
+    </div>
+
     <!-- Actions -->
     <div class="modalActions">
       <ion-button fill="outline" color="medium" (click)="close()">

@@ -54,6 +54,11 @@ export interface DynamicBudgetGroup {
     pl: string;
     en: string;
   };
+  description?: {
+    pl?: string;
+    en?: string;
+  };
+  notes?: string;
   displayOrder: number;
   /** Child items: can be direct budget lines or nested sub-groups */
   items: (DynamicBudgetGroup | BudgetLineItem)[];
@@ -374,6 +379,11 @@ export class AnnualBudget extends Resource {
           pl: this.clean(it.name?.pl, String, ''),
           en: this.clean(it.name?.en, String, '')
         },
+        description: {
+          pl: this.clean(it.description?.pl, String, ''),
+          en: this.clean(it.description?.en, String, '')
+        },
+        notes: this.clean(it.notes, String, ''),
         displayOrder: this.clean(it.displayOrder, Number, idx),
         items: children
       };

@@ -16,9 +16,30 @@
     <!-- Header Summary Strip -->
     <div class="summaryBanner">
       <div class="summaryTitleCol">
-        <h3 class="summaryName">
-          <span class="summaryCodeTag" *ngIf="displayCodeLabel">{{ displayCodeLabel }}</span>
-          <span *ngIf="title && title !== displayCodeLabel">{{ title }}</span>
+        <div
+          class="badgesRow"
+          *ngIf="lineType || isGroup || number || displayCodeLabel"
+        >
+          <span class="typeBadge" *ngIf="lineType" [class]="lineType.toLowerCase()">
+            {{ (lineType === 'REVENUE' ? 'FINANCES.BUDGET.KPI_REVENUE' : 'FINANCES.BUDGET.KPI_EXPENSES') | translate }}
+          </span>
+          <span class="numBadge" *ngIf="number">{{ number }}</span>
+          <span class="groupKindBadge" *ngIf="isGroup">
+            {{ 'FINANCES.BUDGET.GROUP_LABEL' | translate }}
+          </span>
+          <button
+            *ngIf="!isGroup && displayCodeLabel"
+            type="button"
+            class="codeCopyBtn"
+            (click)="copyCode()"
+            [title]="'FINANCES.BUDGET.COPY_CODE_TITLE' | translate:{ code: code || displayCodeLabel }"
+          >
+            <span>{{ displayCodeLabel }}</span>
+            <ion-icon name="copy-outline"></ion-icon>
+          </button>
+        </div>
+        <h3 class="summaryName" *ngIf="title && (isGroup || title !== displayCodeLabel)">
+          {{ title }}
         </h3>
       </div>
 

@@ -1771,6 +1771,8 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     if (data?.group) {
       delete group.code;
       group.name = data.group.name;
+      group.description = data.group.description;
+      group.notes = data.group.notes;
       if (this.isAmending) {
         this.recalculateWorkingTotals();
         this.recomputeAmendmentDiff();
@@ -2479,13 +2481,24 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
 
   async openLineDetailsModal(line: BudgetLineItem, defaultType: BudgetLineType): Promise<void> {
     if (!line?.code) return;
+    const canEditNotes = this.canEdit && !this.isArchived && !this.activeSnapshotView;
     const modal = await this.modalCtrl.create({
       component: BudgetLineDetailsModalComponent,
       componentProps: {
         line,
         lineType: line.type || defaultType,
         budget: this.budget,
-        year: this.stateService.activeYear
+        year: this.stateService.activeYear,
+        canEditNotes,
+        onSaveMetadata: async (payload: { description: { pl: string; en: string }; notes: string }) => {
+          line.description = payload.description;
+          line.notes = payload.notes;
+          if (this.isAmending) {
+            await this.saveDraftAmendment(true);
+          } else {
+            await this.saveBudgetChanges();
+          }
+        }
       },
       cssClass: 'modal-large'
     });
@@ -2493,6 +2506,42 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     const { data } = await modal.onWillDismiss();
     if (data?.openLinkedItems) {
       await this.openLineLinkedItemsModal(line, defaultType);
+    }
+  }
+
+  async openGroupDetailsModal(
+    group: DynamicBudgetGroup,
+    secType: BudgetLineType,
+    event?: Event
+  ): Promise<void> {
+    if (event) event.stopPropagation();
+    const canEditNotes = this.canEdit && !this.isArchived && !this.activeSnapshotView;
+    const grpMetrics = this.getGroupMetrics(group, secType);
+    const modal = await this.modalCtrl.create({
+      component: BudgetLineDetailsModalComponent,
+      componentProps: {
+        group,
+        groupMetrics: grpMetrics,
+        lineType: secType,
+        budget: this.budget,
+        year: this.stateService.activeYear,
+        canEditNotes,
+        onSaveMetadata: async (payload: { description: { pl: string; en: string }; notes: string }) => {
+          group.description = payload.description;
+          group.notes = payload.notes;
+          if (this.isAmending) {
+            await this.saveDraftAmendment(true);
+          } else {
+            await this.saveBudgetChanges();
+          }
+        }
+      },
+      cssClass: 'modal-large'
+    });
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+    if (data?.openLinkedItems) {
+      await this.openGroupLinkedItemsModal(group, secType);
     }
   }
 
@@ -2533,6 +2582,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     await this.presentLinkedItemsModal({
       title,
       code: line.code,
+      number: line.number,
       lineType,
       targets: [{ code: line.code, lineType }],
       plannedAmount
@@ -2552,6 +2602,8 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     await this.presentLinkedItemsModal({
       title,
       code: group.code,
+      number: group.number,
+      isGroup: true,
       lineType: secType,
       targets,
       plannedAmount: grpMetrics.currentPlanned

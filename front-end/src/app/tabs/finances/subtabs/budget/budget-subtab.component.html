@@ -493,6 +493,7 @@
       (cdkDropListDropped)="onDropCategory($event)"
       class="budgetTreeSection categoryDropList"
       [class.hasPrevYearCol]="showPrevYearComparison"
+      [class.canEditStructure]="canModifyStructure"
     >
       <div
         *ngFor="let category of filteredCategories; let cIdx = index"
@@ -1178,7 +1179,10 @@
               [name]="isGroupCollapsed(group) ? 'chevron-forward-outline' : 'chevron-down-outline'"
             ></ion-icon>
             <span class="groupNumberBadge" *ngIf="group.number">{{ group.number }}</span>
-            <span class="groupName">{{ (app.currentLanguage === 'en' ? group.name.en : group.name.pl) || group.name.pl || group.name.en }}</span>
+            <div class="groupTitleStack">
+              <span class="groupName">{{ (app.currentLanguage === 'en' ? group.name.en : group.name.pl) || group.name.pl || group.name.en }}</span>
+              <span class="groupNotesSub" *ngIf="group.notes">{{ group.notes }}</span>
+            </div>
           </div>
 
           <ng-container *ngIf="getGroupMetrics(group, secType) as grpMetrics">
@@ -1195,6 +1199,16 @@
                 [title]="'FINANCES.BUDGET.VIEW_LINKED_ITEMS_TITLE' | translate"
               >
                 <ion-icon slot="icon-only" name="layers-outline"></ion-icon>
+              </ion-button>
+
+              <ion-button
+                fill="clear"
+                size="small"
+                class="jumpBtn"
+                (click)="openGroupDetailsModal(group, secType, $event)"
+                [title]="'FINANCES.BUDGET.LINE_DETAILS_TITLE' | translate"
+              >
+                <ion-icon slot="icon-only" name="information-circle-outline"></ion-icon>
               </ion-button>
 
               <ng-container *ngIf="canModifyStructure">
@@ -1510,20 +1524,20 @@
               fill="clear"
               size="small"
               class="jumpBtn"
-              (click)="openLineDetailsModal(line, defaultType)"
-              [title]="'FINANCES.BUDGET.LINE_DETAILS_TITLE' | translate"
+              (click)="openLineLinkedItemsModal(line, defaultType)"
+              [title]="'FINANCES.BUDGET.VIEW_LINKED_ITEMS_TITLE' | translate"
             >
-              <ion-icon slot="icon-only" name="information-circle-outline"></ion-icon>
+              <ion-icon slot="icon-only" name="layers-outline"></ion-icon>
             </ion-button>
 
             <ion-button
               fill="clear"
               size="small"
               class="jumpBtn"
-              (click)="openLineLinkedItemsModal(line, defaultType)"
-              [title]="'FINANCES.BUDGET.VIEW_LINKED_ITEMS_TITLE' | translate"
+              (click)="openLineDetailsModal(line, defaultType)"
+              [title]="'FINANCES.BUDGET.LINE_DETAILS_TITLE' | translate"
             >
-              <ion-icon slot="icon-only" name="layers-outline"></ion-icon>
+              <ion-icon slot="icon-only" name="information-circle-outline"></ion-icon>
             </ion-button>
 
             <ion-button

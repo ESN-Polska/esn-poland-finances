@@ -19,11 +19,17 @@ export class BudgetGroupModalComponent implements OnInit {
 
   namePl: string = '';
   nameEn: string = '';
+  descriptionPl: string = '';
+  descriptionEn: string = '';
+  notes: string = '';
 
   ngOnInit(): void {
     if (this.group) {
       this.namePl = this.group.name?.pl || '';
       this.nameEn = this.group.name?.en || '';
+      this.descriptionPl = this.group.description?.pl || '';
+      this.descriptionEn = this.group.description?.en || '';
+      this.notes = this.group.notes || '';
     }
   }
 
@@ -51,6 +57,11 @@ export class BudgetGroupModalComponent implements OnInit {
         pl: trimmedPl || trimmedEn,
         en: trimmedEn || trimmedPl
       },
+      description: {
+        pl: this.descriptionPl?.trim() || '',
+        en: this.descriptionEn?.trim() || ''
+      },
+      notes: this.notes?.trim() || '',
       displayOrder: this.group?.displayOrder ?? 0,
       items: this.group?.items || []
     };

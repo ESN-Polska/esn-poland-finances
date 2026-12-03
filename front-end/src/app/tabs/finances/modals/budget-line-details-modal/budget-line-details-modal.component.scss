@@ -3,48 +3,48 @@
 }
 
 .detailsContainer {
-  padding: 16px;
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
 }
 
 .headerCard,
 .sectionCard {
   background: var(--ion-card-background, #ffffff);
   border: 1px solid var(--ion-color-step-150, #e2e8f0);
-  border-radius: 12px;
-  padding: 16px;
+  border-radius: 10px;
+  padding: 11px 14px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 
 .badgesRow {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
 .numBadge {
-  font-size: 0.76rem;
+  font-size: 0.72rem;
   font-weight: 700;
   color: var(--ion-color-step-600, #475569);
   background: var(--ion-color-step-100, #f1f5f9);
-  padding: 3px 8px;
-  border-radius: 6px;
+  padding: 2px 7px;
+  border-radius: 5px;
 }
 
 .codeCopyBtn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   border: none;
-  border-radius: 6px;
-  padding: 3px 9px;
+  border-radius: 5px;
+  padding: 2px 7px;
   font-family: monospace;
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   font-weight: 700;
   background: rgba(0, 174, 239, 0.14);
   color: #0284c7;
@@ -52,7 +52,7 @@
   transition: background 0.15s ease, color 0.15s ease;
 
   ion-icon {
-    font-size: 0.85rem;
+    font-size: 0.8rem;
   }
 
   &:hover {
@@ -62,11 +62,11 @@
 }
 
 .typeBadge {
-  font-size: 0.7rem;
+  font-size: 0.66rem;
   font-weight: 700;
   text-transform: uppercase;
-  padding: 3px 8px;
-  border-radius: 6px;
+  padding: 2px 7px;
+  border-radius: 5px;
 
   &.revenue {
     background: rgba(34, 197, 94, 0.12);
@@ -79,28 +79,44 @@
   }
 }
 
+.groupKindBadge {
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(99, 102, 241, 0.14);
+  color: #4f46e5;
+}
+
 .catContextText {
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   color: var(--ion-color-step-500, #64748b);
+}
+
+.titleRow {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .lineTitle {
   margin: 0;
-  font-size: 1.12rem;
+  font-size: 1.02rem;
   font-weight: 700;
   color: var(--ion-color-step-900, #0f172a);
 }
 
 .lineSubtitle {
-  margin: -6px 0 0 0;
-  font-size: 0.85rem;
+  font-size: 0.82rem;
   color: var(--ion-color-step-500, #64748b);
 }
 
 .metricsGrid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
+  gap: 6px;
 
   @media (max-width: 600px) {
     grid-template-columns: repeat(2, 1fr);
@@ -109,24 +125,27 @@
   .metricBox {
     background: var(--ion-color-step-50, #f8fafc);
     border: 1px solid var(--ion-color-step-150, #edf2f7);
-    border-radius: 8px;
-    padding: 8px 10px;
+    border-radius: 7px;
+    padding: 6px 9px;
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 2px;
+    min-width: 0;
 
     .metricLbl {
-      font-size: 0.7rem;
+      font-size: 0.64rem;
       font-weight: 700;
       text-transform: uppercase;
+      letter-spacing: 0.25px;
       color: var(--ion-color-step-500, #64748b);
     }
 
     .metricVal {
-      font-size: 0.94rem;
+      font-size: 0.88rem;
       font-weight: 800;
       font-variant-numeric: tabular-nums;
       color: var(--ion-color-step-900, #0f172a);
+      white-space: nowrap;
 
       &.favorable {
         color: #16a34a;
@@ -137,11 +156,28 @@
       }
 
       .pctInline {
-        font-size: 0.78rem;
+        font-size: 0.74rem;
         font-weight: 600;
+        margin-left: 2px;
         color: var(--ion-color-step-500, #64748b);
       }
     }
+  }
+}
+
+.sectionHeaderBetween {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+
+  .editNotesBtn {
+    margin: 0;
+    text-transform: none;
+    font-weight: 600;
+    --padding-start: 6px;
+    --padding-end: 6px;
   }
 }
 
@@ -168,17 +204,17 @@
 .descStack {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 7px;
 
   .descBlock,
   .notesBlock {
     display: flex;
     align-items: flex-start;
-    gap: 10px;
+    gap: 8px;
     background: var(--ion-color-step-50, #f8fafc);
     border: 1px solid var(--ion-color-step-150, #edf2f7);
-    border-radius: 8px;
-    padding: 10px 12px;
+    border-radius: 7px;
+    padding: 7px 10px;
   }
 
   .langTag {
@@ -208,19 +244,67 @@
   }
 }
 
+.metadataEditor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  .editField {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+
+    .editLabel {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--ion-color-step-600, #475569);
+    }
+
+    .editTextarea {
+      width: 100%;
+      border: 1px solid var(--ion-color-step-250, #cbd5e1);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 0.88rem;
+      line-height: 1.45;
+      background: var(--ion-color-step-50, #f8fafc);
+      color: var(--ion-color-step-900, #0f172a);
+      outline: none;
+      box-sizing: border-box;
+      resize: vertical;
+
+      &:focus {
+        border-color: var(--ion-color-primary, #00aeef);
+      }
+    }
+  }
+
+  .editActionsRow {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+
+    ion-button {
+      margin: 0;
+      text-transform: none;
+      font-weight: 600;
+    }
+  }
+}
+
 .historyList {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 
   .historyItem {
     background: var(--ion-color-step-50, #f8fafc);
     border: 1px solid var(--ion-color-step-150, #edf2f7);
-    border-radius: 8px;
-    padding: 10px 12px;
+    border-radius: 7px;
+    padding: 8px 10px;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 3px;
 
     .historyTop {
       display: flex;
@@ -232,6 +316,16 @@
         font-weight: 700;
         font-size: 0.84rem;
         color: var(--ion-color-step-900, #0f172a);
+      }
+
+      .histCodeBadge {
+        font-family: monospace;
+        font-size: 0.72rem;
+        font-weight: 700;
+        padding: 1px 6px;
+        border-radius: 4px;
+        background: rgba(0, 174, 239, 0.12);
+        color: #0284c7;
       }
 
       .dateLabel {
@@ -288,7 +382,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  padding: 6px 12px;
+  padding: 4px 10px;
   flex-wrap: wrap;
 
   ion-button {
@@ -325,5 +419,17 @@ body.dark {
   .historyList .historyItem .initialText,
   .historyList .historyItem .amountTransition {
     color: #cbd5e1;
+  }
+
+  .metadataEditor .editField {
+    .editLabel {
+      color: #cbd5e1;
+    }
+
+    .editTextarea {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: rgba(255, 255, 255, 0.16);
+      color: #f8fafc;
+    }
   }
 }

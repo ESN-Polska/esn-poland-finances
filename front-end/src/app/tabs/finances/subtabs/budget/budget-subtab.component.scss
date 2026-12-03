@@ -721,7 +721,7 @@
 
   .categoryHeaderBar {
     width: 100%;
-    min-width: 985px;
+    min-width: 930px;
     display: flex;
     align-items: center;
     padding: 10px 12px;
@@ -773,7 +773,7 @@
       .categoryNumberBadge {
         font-size: 1.05rem;
         font-weight: 800;
-        color: var(--ion-color-primary, #00aeef);
+        color: var(--ion-color-step-600, #475569);
         min-width: 22px;
         flex-shrink: 0;
       }
@@ -791,7 +791,7 @@
 
   .categoryContentBody {
     width: 100%;
-    min-width: 985px;
+    min-width: 930px;
     padding: 10px 0 12px 12px;
     display: flex;
     flex-direction: column;
@@ -956,7 +956,31 @@
 .budgetTreeSection.hasPrevYearCol {
   .categoryHeaderBar,
   .categoryContentBody {
-    min-width: 1125px;
+    min-width: 1070px;
+  }
+}
+
+.budgetTreeSection.canEditStructure {
+  .categoryHeaderBar,
+  .categoryContentBody {
+    min-width: 1035px;
+  }
+
+  &.hasPrevYearCol {
+    .categoryHeaderBar,
+    .categoryContentBody {
+      min-width: 1175px;
+    }
+  }
+
+  .budgetColumnsHeaderRow .cellActions,
+  .categoryHeaderBar .cellActions,
+  .sectionHeaderBar .cellActions,
+  .groupBar .cellActions,
+  .budgetLineRow .cellActions {
+    width: 170px;
+    min-width: 170px;
+    max-width: 170px;
   }
 }
 
@@ -1025,9 +1049,9 @@
       }
 
       .groupNumberBadge {
-        font-weight: 800;
-        font-size: 0.85rem;
-        color: var(--ion-color-primary, #00aeef);
+        font-weight: 700;
+        font-size: 0.84rem;
+        color: var(--ion-color-step-600, #475569);
         font-variant-numeric: tabular-nums;
         flex-shrink: 0;
       }
@@ -1042,10 +1066,25 @@
         flex-shrink: 0;
       }
 
+      .groupTitleStack {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        overflow: hidden;
+      }
+
       .groupName {
         font-weight: 700;
         font-size: 0.9rem;
         color: var(--ion-color-step-800, #1e293b);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .groupNotesSub {
+        font-size: 0.74rem;
+        color: var(--ion-color-step-500, #64748b);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -1159,9 +1198,9 @@
   }
 
   .cellActions {
-    width: 124px;
-    min-width: 124px;
-    max-width: 124px;
+    width: 68px;
+    min-width: 68px;
+    max-width: 68px;
     flex-shrink: 0;
     text-align: right;
     white-space: nowrap;
@@ -1199,7 +1238,8 @@
       display: flex;
       flex-direction: column;
       align-items: flex-end;
-      justify-content: center;
+      justify-content: flex-start;
+      align-self: flex-start;
       gap: 2px;
       line-height: 1.2;
     }
@@ -1238,6 +1278,8 @@
     justify-content: center;
 
     &.hasSubLabel {
+      justify-content: flex-start;
+      align-self: flex-start;
       gap: 2px;
       line-height: 1.2;
     }
@@ -1301,6 +1343,8 @@
     &.hasSubLabel {
       flex-direction: column;
       align-items: center;
+      justify-content: flex-start;
+      align-self: flex-start;
       gap: 2px;
     }
 
@@ -1312,9 +1356,9 @@
   }
 
   .cellActions {
-    width: 124px;
-    min-width: 124px;
-    max-width: 124px;
+    width: 68px;
+    min-width: 68px;
+    max-width: 68px;
     flex-shrink: 0;
     display: flex;
     justify-content: flex-end;
@@ -1326,12 +1370,12 @@
       flex-shrink: 0;
 
       ion-button {
-        height: 28px;
-        width: 28px;
-        min-width: 28px;
-        max-width: 28px;
-        --padding-start: 4px;
-        --padding-end: 4px;
+        height: 26px;
+        width: 26px;
+        min-width: 26px;
+        max-width: 26px;
+        --padding-start: 2px;
+        --padding-end: 2px;
         margin: 0;
         flex-shrink: 0;
       }
@@ -1832,6 +1876,9 @@ body.dark {
             background: rgba(255, 255, 255, 0.08);
           }
         }
+        .categoryNumberBadge {
+          color: #94a3b8;
+        }
         .categoryName {
           color: var(--ion-text-color, #f8fafc);
         }
@@ -1887,7 +1934,7 @@ body.dark {
           color: #717171;
         }
         .groupNumberBadge {
-          color: #38bdf8;
+          color: #94a3b8;
         }
         .groupCode {
           background: rgba(255, 255, 255, 0.1);
@@ -1895,6 +1942,9 @@ body.dark {
         }
         .groupName {
           color: var(--ion-text-color, #f8fafc);
+        }
+        .groupNotesSub {
+          color: #94a3b8;
         }
       }
     }

@@ -1,5 +1,5 @@
 import { Component, Input, OnInit, inject } from '@angular/core';
-import { ModalController } from '@ionic/angular';
+import { ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { AnnualBudget, BudgetLineType } from '@models/annual-budget.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
@@ -38,6 +38,7 @@ export interface LinkedFilterChip {
 })
 export class BudgetLinkedItemsModalComponent implements OnInit {
   private modalCtrl = inject(ModalController);
+  private toastCtrl = inject(ToastController);
   private financesService = inject(FinancesService);
   private navService = inject(FinancesNavigationService);
   public app = inject(AppService);
@@ -46,6 +47,8 @@ export class BudgetLinkedItemsModalComponent implements OnInit {
   @Input() year: number = new Date().getFullYear();
   @Input() title: string = '';
   @Input() code?: string;
+  @Input() number?: string;
+  @Input() isGroup: boolean = false;
   @Input() lineType?: BudgetLineType;
   @Input() targets?: BudgetLinkedCodeTarget[];
   @Input() plannedAmount?: number;
@@ -412,6 +415,33 @@ export class BudgetLinkedItemsModalComponent implements OnInit {
     if (didSave) {
       this.hasModifiedData = true;
       await this.loadData(true);
+    }
+  }
+
+  public async copyCode(): Promise<void> {
+    const clean = (this.code || this.displayCodeLabel || '').trim();
+    if (!clean) return;
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(clean);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = clean;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+      }
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.BUDGET.CODE_COPIED', { code: clean }),
+        duration: 1800,
+        color: 'success'
+      });
+      await toast.present();
+    } catch {
+      // Clipboard write unavailable
     }
   }
 
