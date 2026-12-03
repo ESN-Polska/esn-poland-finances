@@ -1,8 +1,10 @@
 import { Component, OnInit, OnDestroy, inject } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import { ModalController, ToastController, AlertController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 import { FinancesStateService } from '../../../../services/finances-state.service';
+import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import {
@@ -23,6 +25,8 @@ import { DepositEditModalComponent } from '../../modals/deposit-edit-modal/depos
 })
 export class DepositsSubtabComponent implements OnInit, OnDestroy {
   public stateService = inject(FinancesStateService);
+  private navService = inject(FinancesNavigationService);
+  private route = inject(ActivatedRoute);
   private financesService = inject(FinancesService);
   public app = inject(AppService);
   private modalCtrl = inject(ModalController);
@@ -32,10 +36,29 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
 
   deposits: TermDeposit[] = [];
   loading: boolean = true;
+  highlightedDepositId: string | null = null;
+  private pendingTargetId: string | null = null;
+  private clearHighlightTimer?: ReturnType<typeof setTimeout>;
 
   private subs: Subscription[] = [];
 
   ngOnInit(): void {
+    const snapTarget = this.route.snapshot.queryParams['targetId'];
+    if (snapTarget) {
+      this.pendingTargetId = snapTarget;
+    }
+
+    this.subs.push(
+      this.navService.jumpTarget$.subscribe((target) => {
+        if (target?.subtab === 'DEPOSITS' && target.targetId) {
+          this.pendingTargetId = target.targetId;
+          if (!this.loading && this.deposits.length > 0) {
+            this.resolveHighlightTarget(target.targetId);
+          }
+        }
+      })
+    );
+
     this.subs.push(
       this.stateService.activeYear$.subscribe((year) => {
         this.loadDeposits(year);
@@ -45,6 +68,25 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.subs.forEach((s) => s.unsubscribe());
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+    }
+  }
+
+  private resolveHighlightTarget(targetId: string): void {
+    if (!this.deposits.some((d) => d.id === targetId)) return;
+    this.highlightedDepositId = targetId;
+    this.pendingTargetId = null;
+    this.navService.clearJumpTarget({ replaceUrl: true });
+    if (this.clearHighlightTimer) clearTimeout(this.clearHighlightTimer);
+    this.clearHighlightTimer = setTimeout(() => {
+      this.highlightedDepositId = null;
+      this.clearHighlightTimer = undefined;
+    }, 4000);
+    setTimeout(() => {
+      const el = document.getElementById(`deposit-${targetId}`);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 100);
   }
 
   get canEdit(): boolean {
@@ -67,6 +109,9 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
     try {
       const rows = await this.financesService.getDeposits(year);
       this.deposits = this.sortDeposits(rows);
+      if (this.pendingTargetId) {
+        this.resolveHighlightTarget(this.pendingTargetId);
+      }
     } catch (err: any) {
       console.error('Failed to load deposits', err);
       const toast = await this.toastCtrl.create({

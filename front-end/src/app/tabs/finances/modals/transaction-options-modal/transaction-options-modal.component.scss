@@ -3,11 +3,11 @@
 }
 
 .optionsContainer {
-  padding: 16px 20px 32px;
+  padding: 16px 20px 36px;
   display: flex;
   flex-direction: column;
   gap: 16px;
-  max-width: 900px;
+  max-width: 960px;
   margin: 0 auto;
 }
 
@@ -17,29 +17,83 @@
   border-radius: 12px;
   padding: 16px 20px;
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
+  flex-direction: column;
+  gap: 14px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03);
+
+  .txSummaryTop {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
 
   .txSummaryLeft {
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 4px;
     min-width: 0;
+    flex: 1;
 
-    .txDate {
-      font-size: 0.78rem;
-      color: var(--ion-color-step-500, #64748b);
-      font-weight: 500;
+    .txMetaRow {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+
+      .directionBadge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 0.7rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        padding: 2px 8px;
+        border-radius: 6px;
+
+        &.outflow {
+          background: rgba(239, 68, 68, 0.12);
+          color: #dc2626;
+        }
+        &.inflow {
+          background: rgba(34, 197, 94, 0.12);
+          color: #16a34a;
+        }
+      }
+
+      .txDate {
+        font-size: 0.78rem;
+        color: var(--ion-color-step-500, #64748b);
+        font-weight: 600;
+      }
+
+      .statusBadge {
+        font-size: 0.7rem;
+        font-weight: 700;
+        padding: 2px 8px;
+        border-radius: 999px;
+
+        &.matched {
+          background: rgba(34, 197, 94, 0.14);
+          color: #16a34a;
+        }
+        &.discrepancy {
+          background: rgba(245, 158, 11, 0.16);
+          color: #b45309;
+        }
+        &.unlinked {
+          background: var(--ion-color-step-100, #f1f5f9);
+          color: var(--ion-color-step-600, #64748b);
+        }
+      }
     }
 
     .txParty {
-      margin: 0;
+      margin: 2px 0 0;
       font-size: 1.05rem;
       font-weight: 700;
       color: var(--ion-color-step-900, #0f172a);
-      white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
@@ -48,9 +102,6 @@
       margin: 0;
       font-size: 0.84rem;
       color: var(--ion-color-step-600, #475569);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
     }
   }
 
@@ -62,18 +113,12 @@
     flex-shrink: 0;
 
     .txAmount {
-      font-size: 1.35rem;
-      font-weight: 700;
-      font-feature-settings: 'tnum';
+      font-size: 1.38rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
 
       &.positive { color: #16a34a; }
       &.negative { color: #dc2626; }
-    }
-
-    .txTargetLabel {
-      font-size: 0.76rem;
-      color: var(--ion-color-step-500, #64748b);
-      font-weight: 600;
     }
 
     .txPlnHint {
@@ -84,39 +129,89 @@
   }
 }
 
-.fxNote {
-  margin: 6px 0 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.78rem;
-  color: #1d4ed8;
-  background: rgba(59, 130, 246, 0.08);
-  padding: 6px 10px;
-  border-radius: 6px;
-}
+.allocationMeterBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ion-color-step-100, #f1f5f9);
 
-.segmentWrapper {
-  .optionsSegment {
+  .meterTrack {
+    width: 100%;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--ion-color-step-100, #e2e8f0);
+    overflow: hidden;
+    display: flex;
+
+    .meterFill {
+      height: 100%;
+      transition: width 0.2s ease;
+
+      &.targets {
+        background: var(--ion-color-primary, #00aeef);
+      }
+      &.direct {
+        background: #8b5cf6;
+      }
+    }
+  }
+
+  .meterLegend {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+    font-size: 0.8rem;
+    color: var(--ion-color-step-600, #475569);
+
+    .legendItem {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+
+        &.targets { background: var(--ion-color-primary, #00aeef); }
+        &.direct { background: #8b5cf6; }
+      }
+
+      &.remainder {
+        margin-left: auto;
+        color: #b45309;
+
+        &.matched { color: #16a34a; }
+        &.over { color: #dc2626; }
+      }
+    }
+  }
+
+  .overWarnBanner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 12px;
     border-radius: 8px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    background: rgba(239, 68, 68, 0.1);
+    border: 1px solid rgba(239, 68, 68, 0.28);
+    color: #dc2626;
   }
 }
 
-.tabContent {
+.workbenchCard {
   background: var(--ion-card-background, #ffffff);
   border: 1px solid var(--ion-color-step-150, #e2e8f0);
   border-radius: 12px;
-  padding: 18px 20px;
+  padding: 16px 20px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02);
-
-  .sectionHeaderBlock {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
 
   .sectionHeaderRow {
     display: flex;
@@ -131,72 +226,18 @@
       font-weight: 700;
       color: var(--ion-color-step-850, #1e293b);
     }
-  }
 
-  .sectionDesc {
-    margin: 0;
-    font-size: 0.8rem;
-    color: var(--ion-color-step-500, #64748b);
-  }
-}
-
-.deltaBadge {
-  font-size: 0.78rem;
-  font-weight: 700;
-  padding: 3px 8px;
-  border-radius: 6px;
-  white-space: nowrap;
-
-  &.valid {
-    background: rgba(34, 197, 94, 0.12);
-    color: #16a34a;
-  }
-  &.invalid {
-    background: rgba(239, 68, 68, 0.12);
-    color: #dc2626;
-  }
-}
-
-.pickersGrid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
-
-  @media (max-width: 700px) {
-    grid-template-columns: 1fr;
-  }
-
-  .pickerBox {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 12px;
-    background: var(--ion-color-step-50, #f8fafc);
-    border: 1px solid var(--ion-color-step-150, #e2e8f0);
-    border-radius: 8px;
-
-    .pickerLabel {
+    .sectionDesc {
+      margin: 3px 0 0;
       font-size: 0.78rem;
-      font-weight: 600;
-      color: var(--ion-color-step-700, #334155);
-      text-transform: uppercase;
-      letter-spacing: 0.03em;
-    }
-
-    .pickerActionRow {
-      display: flex;
-      gap: 8px;
-      align-items: center;
-
-      .stdSelect {
-        flex: 1;
-        background: var(--ion-card-background, #ffffff);
-      }
+      color: var(--ion-color-step-500, #64748b);
     }
   }
 }
 
-.stdInput, .stdSelect {
+.stdInput,
+.stdSelect,
+.stdTextarea {
   width: 100%;
   box-sizing: border-box;
   padding: 8px 12px;
@@ -204,12 +245,43 @@
   border-radius: 8px;
   background: var(--ion-card-background, #ffffff);
   color: var(--ion-color-step-900, #0f172a);
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   outline: none;
   transition: border-color 0.15s ease;
 
   &:focus {
     border-color: var(--ion-color-primary, #00aeef);
+  }
+}
+
+.stdTextarea {
+  resize: vertical;
+  font-family: inherit;
+}
+
+.sTypeBadge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 4px;
+  flex-shrink: 0;
+
+  &.document {
+    background: rgba(0, 174, 239, 0.12);
+    color: #0284c7;
+  }
+  &.delegation {
+    background: rgba(245, 158, 11, 0.14);
+    color: #d97706;
+  }
+  &.advance {
+    background: rgba(155, 89, 182, 0.15);
+    color: #8e44ad;
+  }
+  &.fiscal_daily_report {
+    background: rgba(16, 185, 129, 0.14);
+    color: #059669;
   }
 }
 
@@ -222,39 +294,19 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 14px;
+    flex-wrap: wrap;
+    gap: 12px;
     padding: 10px 14px;
     background: var(--ion-color-step-50, #f8fafc);
     border: 1px solid var(--ion-color-step-150, #e2e8f0);
-    border-radius: 8px;
+    border-radius: 10px;
 
     .sInfo {
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       gap: 10px;
-      min-width: 0;
-
-      .sTypeBadge {
-        font-size: 0.7rem;
-        font-weight: 700;
-        text-transform: uppercase;
-        padding: 2px 7px;
-        border-radius: 4px;
-        flex-shrink: 0;
-
-        &.document {
-          background: rgba(0, 174, 239, 0.12);
-          color: #00aeef;
-        }
-        &.delegation {
-          background: rgba(245, 158, 11, 0.14);
-          color: #d97706;
-        }
-        &.fiscal_daily_report {
-          background: rgba(142, 68, 173, 0.12);
-          color: #8e44ad;
-        }
-      }
+      min-width: 220px;
+      flex: 1;
 
       .sLabels {
         display: flex;
@@ -262,60 +314,350 @@
         gap: 2px;
         min-width: 0;
 
-        .sTargetLabel {
-          font-size: 0.88rem;
-          color: var(--ion-color-step-900, #0f172a);
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
+        .sLabelTop {
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 6px;
+
+          .sTargetLabel {
+            font-size: 0.88rem;
+            color: var(--ion-color-step-900, #0f172a);
+          }
+
+          .jumpTargetBtn {
+            background: transparent;
+            border: none;
+            color: var(--ion-color-primary, #00aeef);
+            display: inline-flex;
+            align-items: center;
+            padding: 2px;
+            cursor: pointer;
+            font-size: 0.92rem;
+          }
         }
 
         .sNotes {
           font-size: 0.74rem;
+          color: var(--ion-color-step-600, #475569);
+        }
+
+        .sRemainingMeta {
+          font-size: 0.72rem;
           color: var(--ion-color-step-500, #64748b);
         }
       }
     }
 
-    .sAmountBox {
+    .sControlsRight {
       display: flex;
       align-items: center;
-      gap: 6px;
-      flex-shrink: 0;
+      flex-wrap: wrap;
+      gap: 10px;
 
-      label {
-        font-size: 0.76rem;
-        color: var(--ion-color-step-500, #64748b);
+      .advRoleSelect {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+
+        label {
+          font-size: 0.74rem;
+          color: var(--ion-color-step-500, #64748b);
+        }
+
+        .compactSelect {
+          width: auto;
+          padding: 4px 8px;
+          font-size: 0.78rem;
+        }
       }
 
-      .allocInput {
-        width: 100px;
-        padding: 4px 8px;
-        text-align: right;
-        font-weight: 600;
-      }
+      .sAmountBox {
+        display: flex;
+        align-items: center;
+        gap: 6px;
 
-      .currencyTag {
-        font-size: 0.76rem;
-        color: var(--ion-color-step-500, #64748b);
+        .allocInput {
+          width: 104px;
+          padding: 5px 8px;
+          text-align: right;
+          font-weight: 700;
+        }
+
+        .currencyTag {
+          font-size: 0.76rem;
+          color: var(--ion-color-step-500, #64748b);
+          font-weight: 600;
+        }
       }
     }
   }
+}
+
+.emptySettlementsCompact {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px dashed var(--ion-color-step-200, #cbd5e1);
+  font-size: 0.82rem;
+  color: var(--ion-color-step-500, #64748b);
+
+  ion-icon {
+    font-size: 1.15rem;
+  }
+}
+
+.collapsePickerBtn {
+  background: transparent;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ion-color-primary, #00aeef);
+  cursor: pointer;
+}
+
+.pickerBody {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  .searchInputBox {
+    position: relative;
+    display: flex;
+    align-items: center;
+
+    .searchIcon {
+      position: absolute;
+      left: 11px;
+      color: var(--ion-color-step-400, #94a3b8);
+      font-size: 1rem;
+      pointer-events: none;
+    }
+
+    .searchField {
+      padding-left: 34px;
+      padding-right: 32px;
+    }
+
+    .clearSearchBtn {
+      position: absolute;
+      right: 8px;
+      background: transparent;
+      border: none;
+      color: var(--ion-color-step-400, #94a3b8);
+      font-size: 1.05rem;
+      display: flex;
+      padding: 0;
+      cursor: pointer;
+    }
+  }
+
+  .categoryChipsRow {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+
+    .catChip {
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--ion-color-step-200, #cbd5e1);
+      background: var(--ion-color-step-50, #f8fafc);
+      color: var(--ion-color-step-700, #334155);
+      font-size: 0.76rem;
+      font-weight: 600;
+      cursor: pointer;
+
+      &.active {
+        background: var(--ion-color-primary, #00aeef);
+        border-color: var(--ion-color-primary, #00aeef);
+        color: #ffffff;
+      }
+    }
+  }
+
+  .toggleFiltersRow {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+
+    .toggleCheck {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--ion-color-step-600, #475569);
+      cursor: pointer;
+
+      input[type='checkbox'] {
+        accent-color: var(--ion-color-primary, #00aeef);
+      }
+
+      .inlineSpin {
+        width: 16px;
+        height: 16px;
+      }
+    }
+  }
+
+  .loadingTargetsBox {
+    display: flex;
+    justify-content: center;
+    padding: 20px;
+  }
+
+  .candidatesList {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 290px;
+    overflow-y: auto;
+    padding-right: 2px;
+
+    .candidateRow {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--ion-color-step-150, #e2e8f0);
+      background: var(--ion-color-step-50, #f8fafc);
+
+      &.exactHighlight {
+        border-color: rgba(34, 197, 94, 0.45);
+        background: rgba(34, 197, 94, 0.05);
+      }
+
+      .candMain {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 0;
+        flex: 1;
+
+        .candBadges {
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 5px;
+        }
+
+        .candTitleRow {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          font-size: 0.86rem;
+          color: var(--ion-color-step-900, #0f172a);
+
+          .candDate {
+            font-size: 0.74rem;
+            color: var(--ion-color-step-500, #64748b);
+          }
+        }
+
+        .candSub {
+          font-size: 0.75rem;
+          color: var(--ion-color-step-600, #475569);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+      }
+
+      .candRight {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-shrink: 0;
+
+        .candAmounts {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-end;
+          font-variant-numeric: tabular-nums;
+
+          .candRemaining {
+            font-size: 0.86rem;
+            font-weight: 700;
+            color: var(--ion-color-step-900, #0f172a);
+          }
+
+          .candTotal {
+            font-size: 0.7rem;
+            color: var(--ion-color-step-500, #64748b);
+          }
+        }
+      }
+    }
+
+    .showMoreRow {
+      display: flex;
+      justify-content: center;
+      padding-top: 4px;
+    }
+  }
+
+  .emptyTargetsBox {
+    padding: 18px;
+    text-align: center;
+    font-size: 0.82rem;
+    color: var(--ion-color-step-500, #64748b);
+  }
+}
+
+.yearTag {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--ion-color-step-200, #cbd5e1);
+  color: var(--ion-color-step-800, #1e293b);
+}
+
+.matchChip {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+
+  &.exact {
+    background: rgba(34, 197, 94, 0.15);
+    color: #16a34a;
+  }
+  &.party {
+    background: rgba(0, 174, 239, 0.14);
+    color: #0284c7;
+  }
+}
+
+.warnChip {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
 }
 
 .quickFillBtn {
   background: var(--ion-color-step-100, #e2e8f0);
   border: 1px solid var(--ion-color-step-200, #cbd5e1);
   border-radius: 8px;
-  padding: 6px 12px;
-  min-height: 36px;
-  font-size: 0.78rem;
+  padding: 5px 10px;
+  min-height: 32px;
+  font-size: 0.74rem;
   font-weight: 600;
   color: var(--ion-color-step-700, #334155);
   white-space: nowrap;
-  flex-shrink: 0;
   cursor: pointer;
-  transition: all 0.15s ease;
 
   &:hover {
     background: var(--ion-color-primary, #00aeef);
@@ -337,6 +679,18 @@
   &:hover {
     color: var(--ion-color-danger, #ef4444);
   }
+}
+
+.fxNote {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: #1d4ed8;
+  background: rgba(59, 130, 246, 0.08);
+  padding: 6px 10px;
+  border-radius: 6px;
 }
 
 .splitsList {
@@ -378,6 +732,7 @@
         .amountInput {
           min-height: 40px;
           font-weight: 600;
+          text-align: right;
         }
 
         .currencyTag {
@@ -407,23 +762,6 @@
   }
 }
 
-.emptySettlements {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 32px 16px;
-  color: var(--ion-color-step-400, #94a3b8);
-
-  ion-icon {
-    font-size: 2.2rem;
-  }
-  p {
-    margin: 0;
-    font-size: 0.88rem;
-  }
-}
-
 .modalFooter {
   display: flex;
   align-items: center;
@@ -442,37 +780,75 @@ body.dark {
     --background: #141414;
   }
 
-  .txSummaryCard {
+  .txSummaryCard,
+  .workbenchCard {
     background: #1e1e1e;
     border-color: rgba(255, 255, 255, 0.1);
+  }
 
+  .txSummaryCard {
     .txSummaryLeft {
       .txParty { color: #f1f5f9; }
       .txTitle { color: #94a3b8; }
+      .txMetaRow .statusBadge.unlinked {
+        background: rgba(255, 255, 255, 0.08);
+        color: #94a3b8;
+      }
     }
   }
 
-  .tabContent {
-    background: #1e1e1e;
-    border-color: rgba(255, 255, 255, 0.1);
+  .allocationMeterBlock {
+    border-top-color: rgba(255, 255, 255, 0.08);
 
-    .sectionHeaderRow .sectionTitle {
-      color: #f1f5f9;
-    }
+    .meterTrack { background: rgba(255, 255, 255, 0.08); }
+    .meterLegend { color: #cbd5e1; }
   }
 
-  .pickersGrid .pickerBox {
-    background: #252525;
-    border-color: rgba(255, 255, 255, 0.08);
-
-    .pickerLabel { color: #cbd5e1; }
-    .stdSelect { background: #1e1e1e; }
+  .workbenchCard .sectionHeaderRow .sectionTitle {
+    color: #f1f5f9;
   }
 
-  .stdInput, .stdSelect {
+  .stdInput,
+  .stdSelect,
+  .stdTextarea {
     background: #252525;
     border-color: rgba(255, 255, 255, 0.15);
     color: #f1f5f9;
+  }
+
+  .settlementsList .settlementItem,
+  .pickerBody .candidatesList .candidateRow {
+    background: #252525;
+    border-color: rgba(255, 255, 255, 0.08);
+
+    .sTargetLabel,
+    .candTitleRow,
+    .candRemaining {
+      color: #f1f5f9;
+    }
+
+    &.exactHighlight {
+      border-color: rgba(34, 197, 94, 0.45);
+      background: rgba(34, 197, 94, 0.09);
+    }
+  }
+
+  .pickerBody {
+    .categoryChipsRow .catChip {
+      background: #252525;
+      border-color: rgba(255, 255, 255, 0.12);
+      color: #cbd5e1;
+
+      &.active {
+        background: var(--ion-color-primary, #00aeef);
+        border-color: var(--ion-color-primary, #00aeef);
+        color: #ffffff;
+      }
+    }
+
+    .toggleFiltersRow .toggleCheck {
+      color: #cbd5e1;
+    }
   }
 
   .quickFillBtn {
@@ -487,16 +863,11 @@ body.dark {
     }
   }
 
-  .splitsList .splitRowItem + .splitRowItem {
-    border-top-color: rgba(255, 255, 255, 0.08);
+  .warnChip {
+    color: #fbbf24;
   }
 
-  .settlementsList .settlementItem {
-    background: #252525;
-    border-color: rgba(255, 255, 255, 0.08);
-
-    .sInfo .sLabels .sTargetLabel {
-      color: #f1f5f9;
-    }
+  .splitsList .splitRowItem + .splitRowItem {
+    border-top-color: rgba(255, 255, 255, 0.08);
   }
 }

@@ -41,6 +41,20 @@ ion-content {
   z-index: 999999 !important;
 }
 
+@keyframes highlightRowFade {
+  0%,
+  55% {
+    background-color: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.18);
+    outline: 2px solid var(--ion-color-primary, #00aeef);
+    outline-offset: -2px;
+  }
+  100% {
+    background-color: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0);
+    outline: 2px solid rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0);
+    outline-offset: -2px;
+  }
+}
+
 /* Reset any browser focus outlines (cyan/blue focus rings) */
 button:focus,
 button:focus-visible,

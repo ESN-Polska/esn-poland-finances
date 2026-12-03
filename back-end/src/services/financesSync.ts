@@ -1,6 +1,7 @@
 import { DynamoDB } from 'idea-aws';
 import { DocumentRecord } from '../models/accounting-document.model';
 import { BankTransactionRecord, TransactionSettlement } from '../models/cashflow-transaction.model';
+import { FiscalDailyReport, FiscalMonthlyReport } from '../models/fiscal-report.model';
 import { AdvanceDocumentSummary, AdvanceRecord, DelegationRecord } from '../models/subledgers.model';
 
 export interface FinancesSyncTables {
@@ -8,6 +9,7 @@ export interface FinancesSyncTables {
   transactions: string;
   subledgers: string;
   budgets?: string;
+  fiscalReports?: string;
 }
 
 function round2(val: number): number {
@@ -88,9 +90,10 @@ export async function syncDocumentToTransactions(
       };
       filtered.push(newSettlement);
 
-      // Linking a document supersedes direct budget-line coding on this transaction
-      tx.directBudgetCode = undefined;
-      tx.directCodeSplits = [];
+      // Clear legacy single directBudgetCode if no explicit multi-split breakdown exists
+      if (!tx.directCodeSplits || tx.directCodeSplits.length === 0) {
+        tx.directBudgetCode = undefined;
+      }
       tx.isBankFeeOrInterest = false;
     }
 
@@ -153,8 +156,9 @@ export async function syncDelegationToTransaction(
         notes: note
       });
 
-      tx.directBudgetCode = undefined;
-      tx.directCodeSplits = [];
+      if (!tx.directCodeSplits || tx.directCodeSplits.length === 0) {
+        tx.directBudgetCode = undefined;
+      }
       tx.isBankFeeOrInterest = false;
     }
 
@@ -210,9 +214,11 @@ export async function syncTransactionToTargets(
     const rawDoc = await ddb.get({ TableName: tables.documents, Key: { id: docId } }).catch(() => null);
     if (!rawDoc) continue;
 
+    const prevDocSnapshot = new DocumentRecord(rawDoc);
     const doc = new DocumentRecord(rawDoc);
     const nextLinked = (doc.linkedTransactions || []).filter((lt) => lt.txId !== txId);
     const allocAmount = nextDocAllocations.get(docId) || 0;
+    let convertedFromAdvance = false;
 
     if (allocAmount > 0 && nextTx) {
       nextLinked.push({
@@ -222,8 +228,12 @@ export async function syncTransactionToTargets(
         counterparty: nextTx.partyName || '',
         transferTitle: nextTx.transferTitle || ''
       });
-      if (!doc.linkedAdvanceId && !doc.advanceId) {
+      if (doc.paymentOrigin === 'ADVANCE') {
         doc.paymentOrigin = 'TRANSACTIONS';
+        doc.advanceId = '';
+        doc.linkedAdvanceId = '';
+        doc.linkedAdvanceAmount = 0;
+        convertedFromAdvance = true;
       }
     }
 
@@ -235,6 +245,10 @@ export async function syncTransactionToTargets(
       TableName: tables.documents,
       Item: JSON.parse(JSON.stringify(doc))
     });
+
+    if (convertedFromAdvance) {
+      await syncDocumentToAdvances(ddb, tables, prevDocSnapshot, doc);
+    }
   }
 
   // 2. Sync Delegations
@@ -325,7 +339,10 @@ export async function syncTransactionToTargets(
 
       const assignAsSettlement =
         isExplicitSettlement ||
-        (!isExplicitPayout && (isReturnInflow || (Boolean(adv.payoutTxId) && adv.payoutTxId !== txId && adv.remainingBalance < -0.005)));
+        (!isExplicitPayout &&
+          (isReturnInflow ||
+            (Boolean(adv.payoutTxId) && adv.payoutTxId !== txId) ||
+            adv.remainingBalance < -0.005));
 
       const prevTxToClear = assignAsSettlement ? adv.settlementTxId : adv.payoutTxId;
       if (prevTxToClear && prevTxToClear !== txId) {
@@ -367,6 +384,129 @@ export async function syncTransactionToTargets(
       TableName: tables.subledgers,
       Item: updatedAdv
     });
+  }
+
+  // 4. Sync Fiscal Daily Reports (with fallback for legacy monthly targetIds)
+  if (tables.fiscalReports) {
+    const affectedFiscalTargets = new Set<string>();
+    for (const s of prevTx?.settlements || []) {
+      if (s.targetType === 'FISCAL_DAILY_REPORT' && s.targetId) affectedFiscalTargets.add(s.targetId);
+    }
+    for (const s of nextTx?.settlements || []) {
+      if (s.targetType === 'FISCAL_DAILY_REPORT' && s.targetId) affectedFiscalTargets.add(s.targetId);
+    }
+
+    if (affectedFiscalTargets.size > 0) {
+      const nextFiscalAllocations = new Map<string, number>();
+      if (nextTx) {
+        for (const s of nextTx.settlements || []) {
+          if (s.targetType === 'FISCAL_DAILY_REPORT' && s.targetId && (Number(s.allocatedAmount) || 0) > 0) {
+            nextFiscalAllocations.set(
+              s.targetId,
+              round2((nextFiscalAllocations.get(s.targetId) || 0) + Number(s.allocatedAmount))
+            );
+          }
+        }
+      }
+
+      // Group affected targetIds by monthly report ID so each monthly document is fetched/written once
+      const targetsByMonth = new Map<string, string[]>();
+      const bareDailyTargets: string[] = [];
+
+      for (const targetId of Array.from(affectedFiscalTargets)) {
+        const sepIdx = targetId.indexOf('::');
+        if (sepIdx > 0) {
+          const monthId = targetId.substring(0, sepIdx);
+          const list = targetsByMonth.get(monthId) || [];
+          list.push(targetId);
+          targetsByMonth.set(monthId, list);
+        } else {
+          const rawMonth = await ddb.get({ TableName: tables.fiscalReports, Key: { id: targetId } }).catch(() => null);
+          if (rawMonth) {
+            const list = targetsByMonth.get(targetId) || [];
+            list.push(targetId);
+            targetsByMonth.set(targetId, list);
+          } else {
+            bareDailyTargets.push(targetId);
+          }
+        }
+      }
+
+      if (bareDailyTargets.length > 0 && typeof (ddb as any).scan === 'function') {
+        const allFiscal: any[] = await (ddb as any).scan({ TableName: tables.fiscalReports }).catch(() => []);
+        for (const bareId of bareDailyTargets) {
+          const owner = (allFiscal || []).find(
+            (r: any) => Array.isArray(r?.dailyReports) && r.dailyReports.some((dr: any) => dr?.id === bareId)
+          );
+          if (owner?.id) {
+            const list = targetsByMonth.get(owner.id) || [];
+            list.push(`${owner.id}::${bareId}`);
+            // Preserve allocation amount lookup under the bare targetId too
+            if (nextFiscalAllocations.has(bareId) && !nextFiscalAllocations.has(`${owner.id}::${bareId}`)) {
+              nextFiscalAllocations.set(`${owner.id}::${bareId}`, nextFiscalAllocations.get(bareId)!);
+            }
+            targetsByMonth.set(owner.id, list);
+          }
+        }
+      }
+
+      for (const [monthId, targetIds] of Array.from(targetsByMonth.entries())) {
+        const rawReport = await ddb.get({ TableName: tables.fiscalReports, Key: { id: monthId } }).catch(() => null);
+        if (!rawReport) continue;
+
+        const report = new FiscalMonthlyReport(rawReport);
+        let monthlyLinked = [...(report.linkedTransactions || [])];
+
+        for (const targetId of targetIds) {
+          const sepIdx = targetId.indexOf('::');
+          const dailyId = sepIdx > 0 ? targetId.substring(sepIdx + 2) : '';
+          const allocAmount = nextFiscalAllocations.get(targetId) || 0;
+
+          if (dailyId) {
+            const dr = (report.dailyReports || []).find((item) => item.id === dailyId);
+            if (!dr) continue;
+            const nextDrLinked = (dr.linkedTransactions || []).filter((lt) => lt.txId !== txId);
+            if (allocAmount > 0 && nextTx) {
+              nextDrLinked.push({
+                txId,
+                amount: allocAmount,
+                date: nextTx.bookingDate || nextTx.operationDate || '',
+                counterparty: nextTx.partyName || '',
+                transferTitle: nextTx.transferTitle || '',
+                dailyReportId: dr.id
+              });
+            }
+            dr.linkedTransactions = nextDrLinked;
+            // Remove any stale monthly entry for this transaction if linked at daily level
+            monthlyLinked = monthlyLinked.filter((lt) => lt.txId !== txId);
+          } else {
+            // Legacy monthly report link target
+            monthlyLinked = monthlyLinked.filter((lt) => lt.txId !== txId);
+            if (allocAmount > 0 && nextTx) {
+              monthlyLinked.push({
+                txId,
+                amount: allocAmount,
+                date: nextTx.bookingDate || nextTx.operationDate || '',
+                counterparty: nextTx.partyName || '',
+                transferTitle: nextTx.transferTitle || ''
+              });
+            }
+          }
+        }
+
+        const refreshed = new FiscalMonthlyReport({
+          ...rawReport,
+          ...JSON.parse(JSON.stringify(report)),
+          linkedTransactions: monthlyLinked,
+          updatedAt: new Date().toISOString()
+        });
+
+        await ddb.put({
+          TableName: tables.fiscalReports,
+          Item: JSON.parse(JSON.stringify(refreshed))
+        });
+      }
+    }
   }
 }
 
@@ -439,8 +579,9 @@ export async function syncAdvanceToTransactions(
           allocatedAmount: payoutAmt,
           notes: ['Wypłata', nextAdv.recipientName, nextAdv.purpose].filter(Boolean).join(' • ')
         });
-        tx.directBudgetCode = undefined;
-        tx.directCodeSplits = [];
+        if (!tx.directCodeSplits || tx.directCodeSplits.length === 0) {
+          tx.directBudgetCode = undefined;
+        }
         tx.isBankFeeOrInterest = false;
       }
 
@@ -455,10 +596,142 @@ export async function syncAdvanceToTransactions(
           allocatedAmount: setAmt,
           notes: [opPrefix, nextAdv.recipientName].filter(Boolean).join(' • ')
         });
-        tx.directBudgetCode = undefined;
-        tx.directCodeSplits = [];
+        if (!tx.directCodeSplits || tx.directCodeSplits.length === 0) {
+          tx.directBudgetCode = undefined;
+        }
         tx.isBankFeeOrInterest = false;
       }
+    }
+
+    const updatedTx = new BankTransactionRecord({
+      ...tx,
+      settlements: filtered,
+      directBudgetCode: tx.directBudgetCode || '',
+      directCodeSplits: tx.directCodeSplits || [],
+      updatedAt: new Date().toISOString()
+    });
+
+    await ddb.put({
+      TableName: tables.transactions,
+      Item: JSON.parse(JSON.stringify(updatedTx))
+    });
+  }
+}
+
+/**
+ * Synchronizes a saved FiscalMonthlyReport's daily report links (and legacy monthly links)
+ * into each referenced BankTransactionRecord.settlements.
+ */
+export async function syncFiscalToTransactions(
+  ddb: DynamoDB,
+  tables: FinancesSyncTables,
+  prevReport: FiscalMonthlyReport | null,
+  nextReport: FiscalMonthlyReport | null
+): Promise<void> {
+  const reportId = nextReport?.id || prevReport?.id;
+  if (!reportId) return;
+
+  const affectedTxIds = new Set<string>();
+  const knownDailyIds = new Set<string>();
+
+  for (const lt of prevReport?.linkedTransactions || []) {
+    if (lt?.txId) affectedTxIds.add(lt.txId);
+  }
+  for (const lt of nextReport?.linkedTransactions || []) {
+    if (lt?.txId) affectedTxIds.add(lt.txId);
+  }
+  for (const dr of prevReport?.dailyReports || []) {
+    if (dr?.id) knownDailyIds.add(dr.id);
+    for (const lt of dr?.linkedTransactions || []) {
+      if (lt?.txId) affectedTxIds.add(lt.txId);
+    }
+  }
+  for (const dr of nextReport?.dailyReports || []) {
+    if (dr?.id) knownDailyIds.add(dr.id);
+    for (const lt of dr?.linkedTransactions || []) {
+      if (lt?.txId) affectedTxIds.add(lt.txId);
+    }
+  }
+  if (affectedTxIds.size === 0) return;
+
+  const nextDailyLinksByTx = new Map<string, Array<{ dr: FiscalDailyReport; amount: number }>>();
+  if (nextReport) {
+    for (const dr of nextReport.dailyReports || []) {
+      if (!dr?.id) continue;
+      const amtByTx = new Map<string, number>();
+      for (const lt of dr.linkedTransactions || []) {
+        if (lt?.txId && (Number(lt.amount) || 0) > 0) {
+          amtByTx.set(lt.txId, round2((amtByTx.get(lt.txId) || 0) + Number(lt.amount)));
+        }
+      }
+      for (const [txId, amount] of Array.from(amtByTx.entries())) {
+        const list = nextDailyLinksByTx.get(txId) || [];
+        list.push({ dr, amount });
+        nextDailyLinksByTx.set(txId, list);
+      }
+    }
+  }
+
+  const nextLegacyMonthlyByTx = new Map<string, number>();
+  if (nextReport) {
+    for (const lt of nextReport.linkedTransactions || []) {
+      if (lt?.txId && (Number(lt.amount) || 0) > 0) {
+        nextLegacyMonthlyByTx.set(lt.txId, round2((nextLegacyMonthlyByTx.get(lt.txId) || 0) + Number(lt.amount)));
+      }
+    }
+  }
+
+  const monthPrefix = `${reportId}::`;
+  for (const txId of Array.from(affectedTxIds)) {
+    const rawTx = await ddb.get({ TableName: tables.transactions, Key: { id: txId } }).catch(() => null);
+    if (!rawTx) continue;
+
+    const tx = new BankTransactionRecord(rawTx);
+    const filtered = (tx.settlements || []).filter((s) => {
+      if (s.targetType !== 'FISCAL_DAILY_REPORT') return true;
+      if (s.targetId === reportId) return false;
+      if (s.targetId?.startsWith(monthPrefix)) return false;
+      if (s.targetId && knownDailyIds.has(s.targetId)) return false;
+      return true;
+    });
+
+    let addedAny = false;
+    const dailyLinks = nextDailyLinksByTx.get(txId) || [];
+    if (nextReport && dailyLinks.length > 0) {
+      for (const { dr, amount } of dailyLinks) {
+        const drNum = dr.reportNumber || dr.dailyReportNumber;
+        const targetLabel = drNum
+          ? `Raport ${drNum}`
+          : dr.saleDate || dr.printDate || `${nextReport.getMonthName('pl')} ${nextReport.year}`;
+        filtered.push({
+          settlementId: `set_fisc_${dr.id}`,
+          targetType: 'FISCAL_DAILY_REPORT',
+          targetId: `${reportId}::${dr.id}`,
+          targetLabel,
+          allocatedAmount: amount,
+          notes: [dr.saleDate || dr.printDate, dr.notes].filter(Boolean).join(' • ')
+        });
+        addedAny = true;
+      }
+    }
+
+    const legacyAmt = nextLegacyMonthlyByTx.get(txId) || 0;
+    if (legacyAmt > 0 && nextReport) {
+      filtered.push({
+        settlementId: `set_fisc_${reportId}`,
+        targetType: 'FISCAL_DAILY_REPORT',
+        targetId: reportId,
+        targetLabel: `${nextReport.getMonthName('pl')} ${nextReport.year}`,
+        allocatedAmount: legacyAmt
+      });
+      addedAny = true;
+    }
+
+    if (addedAny) {
+      if (!tx.directCodeSplits || tx.directCodeSplits.length === 0) {
+        tx.directBudgetCode = undefined;
+      }
+      tx.isBankFeeOrInterest = false;
     }
 
     const updatedTx = new BankTransactionRecord({

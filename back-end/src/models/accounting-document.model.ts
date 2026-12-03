@@ -75,6 +75,7 @@ export class DocumentRecord extends Resource {
   grossAmount: number;
   vatAmount: number;
   netAmount: number;
+  isVatDeductible?: boolean;
 
   paymentOrigin: DocumentPaymentOrigin;
   /** Linked advance record ID if settled from an advance */
@@ -151,6 +152,7 @@ export class DocumentRecord extends Resource {
     this.grossAmount = this.clean(x.grossAmount, Number, 0);
     this.vatAmount = this.clean(x.vatAmount, Number, 0);
     this.netAmount = this.clean(x.netAmount, Number, Math.round((this.grossAmount - this.vatAmount) * 100) / 100);
+    this.isVatDeductible = x.isVatDeductible !== false;
 
     this.paymentOrigin = this.clean(x.paymentOrigin, String, 'TRANSACTIONS') as DocumentPaymentOrigin;
     this.advanceId = this.clean(x.advanceId || x.linkedAdvanceId, String, '');

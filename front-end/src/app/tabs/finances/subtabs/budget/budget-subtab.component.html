@@ -473,6 +473,17 @@
             <ion-select-option value="EXPENSE">{{ 'FINANCES.BUDGET.FILTER_EXPENSE' | translate }}</ion-select-option>
           </ion-select>
         </div>
+
+        <button
+          *ngIf="filteredCategories.length > 0"
+          type="button"
+          class="collapseAllBtn"
+          [disabled]="!!searchQuery.trim()"
+          (click)="toggleCollapseAll()"
+        >
+          <ion-icon [name]="areAllCategoriesCollapsed ? 'chevron-expand-outline' : 'chevron-collapse-outline'"></ion-icon>
+          <span>{{ (areAllCategoriesCollapsed ? 'FINANCES.BUDGET.EXPAND_ALL_BTN' : 'FINANCES.BUDGET.COLLAPSE_ALL_BTN') | translate }}</span>
+        </button>
       </div>
     </div>
 
@@ -901,20 +912,41 @@
             <table class="smTable">
               <thead>
                 <tr>
+                  <th *ngIf="canReorderOutOfBudgetCodes" class="colOobDragHead"></th>
                   <th>{{ 'FINANCES.BUDGET.OOB_COL_CODE' | translate }}</th>
                   <th>{{ 'FINANCES.BUDGET.OOB_COL_NAME' | translate }}</th>
                   <th>{{ 'FINANCES.BUDGET.OOB_COL_DESC' | translate }}</th>
                   <th>{{ 'FINANCES.BUDGET.OOB_COL_STATUS' | translate }}</th>
-                  <th *ngIf="canEdit" class="colActionHead">{{ 'FINANCES.BUDGET.OOB_COL_ACTIONS' | translate }}</th>
+                  <th class="colActionHead">{{ 'FINANCES.BUDGET.OOB_COL_ACTIONS' | translate }}</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody
+                cdkDropList
+                [cdkDropListDisabled]="!canReorderOutOfBudgetCodes"
+                (cdkDropListDropped)="onDropOutOfBudgetCode($event)"
+                class="oobDropList"
+              >
                 <tr *ngIf="outOfBudgetCodes.length === 0" class="emptyOobRow">
-                  <td [attr.colspan]="canEdit ? 5 : 4" class="emptyOobCell">
+                  <td [attr.colspan]="5 + (canReorderOutOfBudgetCodes ? 1 : 0)" class="emptyOobCell">
                     {{ 'FINANCES.BUDGET.NO_OOB_CODES' | translate }}
                   </td>
                 </tr>
-                <tr *ngFor="let item of outOfBudgetCodes" [class.inactiveRow]="!item.isActive">
+                <tr
+                  *ngFor="let item of outOfBudgetCodes"
+                  cdkDrag
+                  [cdkDragDisabled]="!canReorderOutOfBudgetCodes"
+                  [class.inactiveRow]="!item.isActive"
+                  class="oobRow"
+                >
+                  <td *ngIf="canReorderOutOfBudgetCodes" class="colOobDragHandle">
+                    <span
+                      class="oobDragHandle"
+                      cdkDragHandle
+                      [title]="'FINANCES.BUDGET.DRAG_HANDLE_ITEM' | translate"
+                    >
+                      <ion-icon name="reorder-two-outline"></ion-icon>
+                    </span>
+                  </td>
                   <td class="colOobCode">
                     <span class="oobCodeBadge">{{ item.code }}</span>
                   </td>
@@ -925,16 +957,27 @@
                       {{ (item.isActive ? 'FINANCES.BUDGET.OOB_STATUS_ACTIVE' : 'FINANCES.BUDGET.OOB_STATUS_INACTIVE') | translate }}
                     </span>
                   </td>
-                  <td *ngIf="canEdit" class="colActionCell">
-                    <ion-button fill="clear" size="small" color="medium" (click)="openEditOutOfBudgetCodeAlert(item)" [title]="'COMMON.EDIT' | translate">
-                      <ion-icon slot="icon-only" name="create-outline"></ion-icon>
+                  <td class="colActionCell">
+                    <ion-button
+                      fill="clear"
+                      size="small"
+                      class="jumpBtn"
+                      (click)="openOobLinkedItemsModal(item)"
+                      [title]="'FINANCES.BUDGET.VIEW_LINKED_ITEMS_TITLE' | translate"
+                    >
+                      <ion-icon slot="icon-only" name="layers-outline"></ion-icon>
                     </ion-button>
-                    <ion-button fill="clear" size="small" [color]="item.isActive ? 'warning' : 'success'" (click)="toggleOutOfBudgetCodeActive(item)" [title]="item.isActive ? ('COMMON.DEACTIVATE' | translate) : ('COMMON.ACTIVATE' | translate)">
-                      <ion-icon slot="icon-only" [name]="item.isActive ? 'pause-circle-outline' : 'play-circle-outline'"></ion-icon>
-                    </ion-button>
-                    <ion-button fill="clear" size="small" color="danger" (click)="deleteOutOfBudgetCode(item)" [title]="'COMMON.DELETE' | translate">
-                      <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
-                    </ion-button>
+                    <ng-container *ngIf="canEdit">
+                      <ion-button fill="clear" size="small" color="medium" (click)="openEditOutOfBudgetCodeAlert(item)" [title]="'COMMON.EDIT' | translate">
+                        <ion-icon slot="icon-only" name="create-outline"></ion-icon>
+                      </ion-button>
+                      <ion-button fill="clear" size="small" [color]="item.isActive ? 'warning' : 'success'" (click)="toggleOutOfBudgetCodeActive(item)" [title]="item.isActive ? ('COMMON.DEACTIVATE' | translate) : ('COMMON.ACTIVATE' | translate)">
+                        <ion-icon slot="icon-only" [name]="item.isActive ? 'pause-circle-outline' : 'play-circle-outline'"></ion-icon>
+                      </ion-button>
+                      <ion-button fill="clear" size="small" color="danger" (click)="deleteOutOfBudgetCode(item)" [title]="'COMMON.DELETE' | translate">
+                        <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
+                      </ion-button>
+                    </ng-container>
                   </td>
                 </tr>
               </tbody>
@@ -1123,46 +1166,58 @@
           </ng-container>
 
           <div class="cellActions">
-            <div class="actionButtonsRow" *ngIf="canModifyStructure" (click)="$event.stopPropagation()">
+            <div class="actionButtonsRow" (click)="$event.stopPropagation()">
               <ion-button
                 fill="clear"
                 size="small"
-                color="primary"
-                (click)="openAddLineModal(group, secType)"
-                [title]="'FINANCES.BUDGET.ADD_LINE' | translate"
+                class="jumpBtn"
+                (click)="openGroupLinkedItemsModal(group, secType, $event)"
+                [title]="'FINANCES.BUDGET.VIEW_LINKED_ITEMS_TITLE' | translate"
               >
-                <ion-icon slot="icon-only" name="add-circle-outline"></ion-icon>
+                <ion-icon slot="icon-only" name="layers-outline"></ion-icon>
               </ion-button>
 
-              <ion-button
-                fill="clear"
-                size="small"
-                color="primary"
-                (click)="openAddGroupModal(group, category, $event)"
-                [title]="'FINANCES.BUDGET.ADD_SUBGROUP' | translate"
-              >
-                <ion-icon slot="icon-only" name="folder-open-outline"></ion-icon>
-              </ion-button>
+              <ng-container *ngIf="canModifyStructure">
+                <ion-button
+                  fill="clear"
+                  size="small"
+                  color="primary"
+                  (click)="openAddLineModal(group, secType)"
+                  [title]="'FINANCES.BUDGET.ADD_LINE' | translate"
+                >
+                  <ion-icon slot="icon-only" name="add-circle-outline"></ion-icon>
+                </ion-button>
 
-              <ion-button
-                fill="clear"
-                size="small"
-                color="medium"
-                (click)="openEditGroupModal(group, category, $event)"
-                [title]="'FINANCES.BUDGET.EDIT_GROUP_TITLE' | translate"
-              >
-                <ion-icon slot="icon-only" name="create-outline"></ion-icon>
-              </ion-button>
+                <ion-button
+                  fill="clear"
+                  size="small"
+                  color="primary"
+                  (click)="openAddGroupModal(group, category, $event)"
+                  [title]="'FINANCES.BUDGET.ADD_SUBGROUP' | translate"
+                >
+                  <ion-icon slot="icon-only" name="folder-open-outline"></ion-icon>
+                </ion-button>
 
-              <ion-button
-                fill="clear"
-                size="small"
-                color="danger"
-                (click)="confirmDeleteGroup(parentContainer, group, $event)"
-                [title]="'FINANCES.BUDGET.DELETE_GROUP_TITLE' | translate"
-              >
-                <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
-              </ion-button>
+                <ion-button
+                  fill="clear"
+                  size="small"
+                  color="medium"
+                  (click)="openEditGroupModal(group, category, $event)"
+                  [title]="'FINANCES.BUDGET.EDIT_GROUP_TITLE' | translate"
+                >
+                  <ion-icon slot="icon-only" name="create-outline"></ion-icon>
+                </ion-button>
+
+                <ion-button
+                  fill="clear"
+                  size="small"
+                  color="danger"
+                  (click)="confirmDeleteGroup(parentContainer, group, $event)"
+                  [title]="'FINANCES.BUDGET.DELETE_GROUP_TITLE' | translate"
+                >
+                  <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
+                </ion-button>
+              </ng-container>
             </div>
           </div>
         </div>
@@ -1432,20 +1487,10 @@
               fill="clear"
               size="small"
               class="jumpBtn"
-              (click)="jumpToDocuments(line.code)"
-              [title]="'FINANCES.BUDGET.JUMP_DOCS_TITLE' | translate"
+              (click)="openLineLinkedItemsModal(line, defaultType)"
+              [title]="'FINANCES.BUDGET.VIEW_LINKED_ITEMS_TITLE' | translate"
             >
-              <ion-icon slot="icon-only" name="document-text-outline"></ion-icon>
-            </ion-button>
-
-            <ion-button
-              fill="clear"
-              size="small"
-              class="jumpBtn"
-              (click)="jumpToTransactions(line.code)"
-              [title]="'FINANCES.BUDGET.JUMP_TX_TITLE' | translate"
-            >
-              <ion-icon slot="icon-only" name="cash-outline"></ion-icon>
+              <ion-icon slot="icon-only" name="layers-outline"></ion-icon>
             </ion-button>
 
             <ion-button

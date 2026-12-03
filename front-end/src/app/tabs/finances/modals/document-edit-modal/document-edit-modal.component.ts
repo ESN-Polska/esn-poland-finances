@@ -5,6 +5,7 @@ import { DocumentRecord, AccountingDocumentType, DocumentPaymentOrigin, Document
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AdvanceRecord } from '@models/subledgers.model';
 import { FinancesService } from '../../../../services/finances.service';
+import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { AppService } from '../../../../app.service';
 import { MediaService } from '../../../../common/media.service';
 import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
@@ -19,6 +20,7 @@ export class DocumentEditModalComponent implements OnInit {
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
   private financesService = inject(FinancesService);
+  private navService = inject(FinancesNavigationService);
   public app = inject(AppService);
   private mediaService = inject(MediaService);
   private translate = inject(TranslateService);
@@ -47,6 +49,7 @@ export class DocumentEditModalComponent implements OnInit {
   public grossAmount: number = 0;
   public netAmount: number = 0;
   public vatAmount: number = 0;
+  public isVatDeductible: boolean = true;
   public exchangeRate?: number;
   public exchangeDate?: string;
   public isLoadingExchangeRate: boolean = false;
@@ -86,6 +89,7 @@ export class DocumentEditModalComponent implements OnInit {
       this.grossAmount = this.document.grossAmount || 0;
       this.netAmount = this.document.netAmount || 0;
       this.vatAmount = this.document.vatAmount || 0;
+      this.isVatDeductible = this.docType === 'REVENUE' ? true : (this.document.isVatDeductible !== false);
       this.exchangeRate = this.currency === 'EUR' ? this.document.exchangeRate : undefined;
       this.exchangeDate = this.currency === 'EUR' ? this.document.exchangeDate : undefined;
 
@@ -124,9 +128,11 @@ export class DocumentEditModalComponent implements OnInit {
       this.attachments = (this.document.attachments || []).map((att) => ({ ...att }));
     } else {
       this.isNew = true;
+      this.isVatDeductible = true;
       this.codeAllocations = [
         { code: '', allocatedGrossAmount: 0, allocatedNetAmount: 0 }
       ];
+      this.applyDefaultEntityForDocType(this.docType);
     }
 
     this.prerequisitesPromise = this.loadPrerequisites();
@@ -197,6 +203,45 @@ export class DocumentEditModalComponent implements OnInit {
       this.paymentOrigin = 'TRANSACTIONS';
       this.linkedAdvanceId = undefined;
       this.linkedAdvanceAmount = undefined;
+      this.isVatDeductible = true;
+    }
+    if (this.isNew) {
+      this.applyDefaultEntityForDocType(newType);
+    }
+    this.syncSingleAllocationAmount();
+  }
+
+  private applyDefaultEntityForDocType(docType: AccountingDocumentType): void {
+    const defaultName = (this.app.configurations?.financesConfig?.defaultDocumentEntityName || '').trim();
+    const defaultNip = (this.app.configurations?.financesConfig?.defaultDocumentEntityNip || '').trim();
+    if (!defaultName && !defaultNip) return;
+
+    if (docType === 'COST') {
+      if (defaultName && this.issuedBy.trim() === defaultName) {
+        this.issuedBy = '';
+      }
+      if (defaultNip && this.issuedByTaxId.trim() === defaultNip) {
+        this.issuedByTaxId = '';
+      }
+      if (defaultName && !this.issuedTo.trim()) {
+        this.issuedTo = defaultName;
+      }
+      if (defaultNip && !this.issuedToTaxId.trim()) {
+        this.issuedToTaxId = defaultNip;
+      }
+    } else {
+      if (defaultName && this.issuedTo.trim() === defaultName) {
+        this.issuedTo = '';
+      }
+      if (defaultNip && this.issuedToTaxId.trim() === defaultNip) {
+        this.issuedToTaxId = '';
+      }
+      if (defaultName && !this.issuedBy.trim()) {
+        this.issuedBy = defaultName;
+      }
+      if (defaultNip && !this.issuedByTaxId.trim()) {
+        this.issuedByTaxId = defaultNip;
+      }
     }
   }
 
@@ -221,35 +266,62 @@ export class DocumentEditModalComponent implements OnInit {
     return this.app.configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
   }
 
+  public get effectiveUseGrossForBudget(): boolean {
+    return this.isGrossCalculationMode || (this.docType !== 'REVENUE' && !this.isVatDeductible);
+  }
+
   public get targetAllocationTotal(): number {
-    return this.isGrossCalculationMode ? (Number(this.grossAmount) || 0) : (Number(this.netAmount) || 0);
+    return this.effectiveUseGrossForBudget ? (Number(this.grossAmount) || 0) : (Number(this.netAmount) || 0);
   }
 
-  // Calculate VAT automatically from Gross and Net
-  private recalculateVat(): void {
+  // Calculate Net automatically from Gross and VAT
+  private recalculateNet(): void {
     const gross = Number(this.grossAmount) || 0;
-    const net = Number(this.netAmount) || 0;
-    if (net !== 0) {
-      this.vatAmount = Math.round((gross - net) * 100) / 100;
-    } else {
-      this.vatAmount = 0;
-    }
+    const vat = Number(this.vatAmount) || 0;
+    this.netAmount = Math.round((gross - vat) * 100) / 100;
   }
 
-  public onNetAmountChange(): void {
-    this.recalculateVat();
+  public onVatAmountChange(): void {
+    this.recalculateNet();
     this.syncSingleAllocationAmount();
   }
 
   public onGrossAmountChange(): void {
-    this.recalculateVat();
+    this.recalculateNet();
     this.syncSingleAllocationAmount();
+  }
+
+  public onVatDeductibleChange(): void {
+    if (this.codeAllocations.length === 1) {
+      this.codeAllocations[0].allocatedGrossAmount = this.grossAmount;
+      this.codeAllocations[0].allocatedNetAmount = this.netAmount;
+      this.lastSyncedSingleAllocAmount = this.targetAllocationTotal;
+      return;
+    }
+
+    for (const alloc of this.codeAllocations) {
+      if (this.effectiveUseGrossForBudget) {
+        const net = Number(alloc.allocatedNetAmount) || 0;
+        if (!(Number(alloc.allocatedGrossAmount) > 0) && net > 0) {
+          alloc.allocatedGrossAmount = this.netAmount > 0
+            ? Math.round((net / this.netAmount) * this.grossAmount * 100) / 100
+            : net;
+        }
+      } else {
+        const gross = Number(alloc.allocatedGrossAmount) || 0;
+        if (!(Number(alloc.allocatedNetAmount) > 0) && gross > 0) {
+          alloc.allocatedNetAmount = this.grossAmount > 0
+            ? Math.round((gross / this.grossAmount) * this.netAmount * 100) / 100
+            : gross;
+        }
+      }
+    }
   }
 
   private syncSingleAllocationAmount(): void {
     if (this.codeAllocations.length === 1) {
       const targetVal = this.targetAllocationTotal;
-      const currentActive = this.isGrossCalculationMode
+      const currentActive = this.effectiveUseGrossForBudget
         ? this.codeAllocations[0].allocatedGrossAmount
         : this.codeAllocations[0].allocatedNetAmount;
       if (!currentActive || currentActive === 0 || currentActive === this.lastSyncedSingleAllocAmount) {
@@ -265,8 +337,8 @@ export class DocumentEditModalComponent implements OnInit {
     const remaining = Math.max(0, Math.round((this.targetAllocationTotal - this.totalAllocatedAmount) * 100) / 100);
     this.codeAllocations.push({
       code: '',
-      allocatedGrossAmount: this.isGrossCalculationMode ? remaining : 0,
-      allocatedNetAmount: this.isGrossCalculationMode ? 0 : remaining
+      allocatedGrossAmount: this.effectiveUseGrossForBudget ? remaining : 0,
+      allocatedNetAmount: this.effectiveUseGrossForBudget ? 0 : remaining
     });
   }
 
@@ -276,7 +348,7 @@ export class DocumentEditModalComponent implements OnInit {
 
   public get totalAllocatedAmount(): number {
     return this.codeAllocations.reduce((sum, a) => {
-      const val = this.isGrossCalculationMode ? a.allocatedGrossAmount : a.allocatedNetAmount;
+      const val = this.effectiveUseGrossForBudget ? a.allocatedGrossAmount : a.allocatedNetAmount;
       return sum + (Number(val) || 0);
     }, 0);
   }
@@ -306,7 +378,8 @@ export class DocumentEditModalComponent implements OnInit {
         documentLabel,
         documentGrossAmount: this.grossAmount,
         remainingToPay,
-        documentCurrency: this.currency
+        documentCurrency: this.currency,
+        partyName: partyLabel.trim()
       },
       cssClass: 'modal-large'
     });
@@ -335,6 +408,15 @@ export class DocumentEditModalComponent implements OnInit {
 
   public removeLinkedTransaction(index: number): void {
     this.linkedTransactions.splice(index, 1);
+  }
+
+  public async jumpToTransaction(lt: DocumentLinkedTransaction, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!lt?.txId) return;
+    const parsedYear = lt.date && /^\d{4}/.test(lt.date) ? Number(lt.date.substring(0, 4)) : NaN;
+    const targetYear = !isNaN(parsedYear) && parsedYear >= 2000 ? parsedYear : this.year;
+    await this.modalCtrl.dismiss(null, 'cancel');
+    this.navService.jumpToTransaction(lt.txId, targetYear);
   }
 
   public get totalPaidAmount(): number {
@@ -440,6 +522,7 @@ export class DocumentEditModalComponent implements OnInit {
     docData.grossAmount = Number(this.grossAmount) || 0;
     docData.netAmount = Number(this.netAmount) || 0;
     docData.vatAmount = Number(this.vatAmount) || 0;
+    docData.isVatDeductible = this.docType === 'REVENUE' ? true : this.isVatDeductible;
 
     const effectiveOrigin: DocumentPaymentOrigin = this.docType === 'REVENUE' ? 'TRANSACTIONS' : this.paymentOrigin;
     docData.paymentOrigin = effectiveOrigin;
@@ -472,7 +555,7 @@ export class DocumentEditModalComponent implements OnInit {
       .map((a) => {
         let gross: number;
         let net: number;
-        if (this.isGrossCalculationMode) {
+        if (this.effectiveUseGrossForBudget) {
           gross = Math.round((Number(a.allocatedGrossAmount) || 0) * 100) / 100;
           net = docData.grossAmount > 0 ? Math.round((gross / docData.grossAmount) * docData.netAmount * 100) / 100 : gross;
         } else {

@@ -1,4 +1,5 @@
 import { Component, OnInit, OnDestroy, inject } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import { CdkDragDrop, moveItemInArray } from '@angular/cdk/drag-drop';
 import { ToastController, AlertController, ModalController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
@@ -20,6 +21,7 @@ import { SubBudgetEditModalComponent } from '../../modals/sub-budget-edit-modal/
 export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
   public stateService = inject(FinancesStateService);
   public navService = inject(FinancesNavigationService);
+  private route = inject(ActivatedRoute);
   private financesService = inject(FinancesService);
   public app = inject(AppService);
   private toastCtrl = inject(ToastController);
@@ -31,10 +33,29 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
   meetings: MeetingRecord[] = [];
   loading: boolean = true;
   searchQuery: string = '';
+  highlightedMeetingId: string | null = null;
+  private pendingTargetId: string | null = null;
+  private clearHighlightTimer?: ReturnType<typeof setTimeout>;
 
   private subs: Subscription[] = [];
 
   ngOnInit(): void {
+    const snapTarget = this.route.snapshot.queryParams['targetId'];
+    if (snapTarget) {
+      this.pendingTargetId = snapTarget;
+    }
+
+    this.subs.push(
+      this.navService.jumpTarget$.subscribe((target) => {
+        if (target?.subtab === 'SUB_BUDGETS' && target.targetId) {
+          this.pendingTargetId = target.targetId;
+          if (!this.loading && this.meetings.length > 0) {
+            this.resolveHighlightTarget(target.targetId);
+          }
+        }
+      })
+    );
+
     this.subs.push(
       this.stateService.activeYear$.subscribe((year) => {
         this.loadData(year);
@@ -44,6 +65,29 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.subs.forEach((s) => s.unsubscribe());
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+    }
+  }
+
+  private resolveHighlightTarget(targetId: string): void {
+    const match = this.meetings.find((m) => m.id === targetId || m.code === targetId);
+    if (!match) return;
+    if (this.searchQuery && !this.filteredMeetings.some((m) => m.id === match.id)) {
+      this.searchQuery = '';
+    }
+    this.highlightedMeetingId = match.id;
+    this.pendingTargetId = null;
+    this.navService.clearJumpTarget({ replaceUrl: true });
+    if (this.clearHighlightTimer) clearTimeout(this.clearHighlightTimer);
+    this.clearHighlightTimer = setTimeout(() => {
+      this.highlightedMeetingId = null;
+      this.clearHighlightTimer = undefined;
+    }, 4000);
+    setTimeout(() => {
+      const el = document.getElementById(`meeting-${match.id}`);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 100);
   }
 
   get canEdit(): boolean {
@@ -69,6 +113,9 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     this.loading = true;
     try {
       this.meetings = await this.financesService.getMeetings(year);
+      if (this.pendingTargetId) {
+        this.resolveHighlightTarget(this.pendingTargetId);
+      }
     } catch (err: any) {
       console.error('Failed to load sub-budgets data', err);
     } finally {

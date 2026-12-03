@@ -361,6 +361,12 @@ export class FinancesService {
     return saved;
   }
 
+  public async deleteTransaction(id: string, year?: number): Promise<void> {
+    await this.api.deleteResource(['cashflow-transactions', id]);
+    this.invalidateTransactionsCache(year);
+    this.invalidateDocumentsCache(year);
+  }
+
   public async importTransactions(
     year: number,
     transactions: Partial<BankTransactionRecord>[]
@@ -388,7 +394,9 @@ export class FinancesService {
 
   public async saveFiscalReport(report: FiscalMonthlyReport): Promise<FiscalMonthlyReport> {
     const raw = await this.api.putResource('fiscal-reports', { body: report });
-    return new FiscalMonthlyReport(raw);
+    const saved = new FiscalMonthlyReport(raw);
+    this.invalidateTransactionsCache(saved.year || report.year);
+    return saved;
   }
 
   // ==========================================

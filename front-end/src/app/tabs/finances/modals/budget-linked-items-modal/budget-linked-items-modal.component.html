@@ -1,0 +1,250 @@
+<ion-header>
+  <ion-toolbar color="ideaToolbar">
+    <ion-title>
+      {{ 'FINANCES.BUDGET.LINKED_MODAL_TITLE' | translate:{ title: title || code || '' } }}
+    </ion-title>
+    <ion-buttons slot="end">
+      <ion-button (click)="dismiss()">
+        <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="modalContent">
+  <div class="linkedContainer">
+    <!-- Header Summary Strip -->
+    <div class="summaryBanner">
+      <div class="summaryTitleCol">
+        <div class="summaryTitleRow">
+          <span class="codePill" *ngIf="code">{{ code }}</span>
+          <span class="yearPill">{{ year }}</span>
+          <span class="modePill" [class.grossMode]="isGrossMode">
+            {{ (isGrossMode ? 'FINANCES.DOCUMENTS.ALLOC_MODE_GROSS' : 'FINANCES.DOCUMENTS.ALLOC_MODE_NET') | translate }}
+          </span>
+        </div>
+        <h3 class="summaryName">{{ title || code }}</h3>
+      </div>
+
+      <div class="summaryStatsRow" *ngIf="!loading && !loadError">
+        <div class="statBox">
+          <span class="statLbl">{{ 'FINANCES.BUDGET.LINKED_MODAL_EXECUTION_TOTAL' | translate }}</span>
+          <strong class="statVal">{{ executionTotalPln | financeNumber:{ currency: 'PLN' } }}</strong>
+        </div>
+        <div class="statBox" *ngIf="expectedActualAmount !== undefined && expectedActualAmount !== null">
+          <span class="statLbl">{{ 'FINANCES.BUDGET.LINKED_MODAL_BUDGET_ACTUAL' | translate }}</span>
+          <strong class="statVal" [class.hasDiff]="executionDeltaVsBudget !== 0">
+            {{ expectedActualAmount | financeNumber:{ currency: 'PLN' } }}
+          </strong>
+        </div>
+      </div>
+    </div>
+
+    <!-- Search + Dynamic Filter Chips -->
+    <div class="controlsBar" *ngIf="!loading && !loadError && totalAllItemsCount > 0">
+      <div class="searchRow">
+        <ion-icon name="search-outline" class="searchIcon"></ion-icon>
+        <input
+          type="text"
+          class="searchInput"
+          [(ngModel)]="searchQuery"
+          [placeholder]="'FINANCES.BUDGET.LINKED_MODAL_SEARCH_PH' | translate"
+        />
+        <button *ngIf="searchQuery" type="button" class="clearBtn" (click)="searchQuery = ''">
+          <ion-icon name="close-circle"></ion-icon>
+        </button>
+      </div>
+
+      <div class="filterChipsRow" *ngIf="filterChips.length > 1">
+        <button
+          *ngFor="let chip of filterChips"
+          type="button"
+          class="filterChip"
+          [class.active]="selectedKind === chip.kind"
+          (click)="setKindFilter(chip.kind)"
+        >
+          <ion-icon [name]="chip.icon"></ion-icon>
+          <span>{{ chip.labelKey | translate }}</span>
+          <span class="chipCount">{{ chip.count }}</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Loading -->
+    <div class="loadingBox" *ngIf="loading">
+      <ion-spinner name="crescent" color="primary"></ion-spinner>
+      <p>{{ 'FINANCES.BUDGET.LINKED_MODAL_LOADING' | translate }}</p>
+    </div>
+
+    <!-- Empty -->
+    <div class="emptyStateBox" *ngIf="!loading && (!hasFilteredResults || loadError)">
+      <ion-icon [name]="loadError ? 'warning-outline' : 'albums-outline'"></ion-icon>
+      <p>
+        {{
+          (loadError ? 'COMMON.LOAD_ERROR' : 'FINANCES.BUDGET.LINKED_MODAL_EMPTY') | translate
+        }}
+      </p>
+    </div>
+
+    <!-- Sections -->
+    <div class="sectionsStack" *ngIf="!loading && !loadError && hasFilteredResults">
+      <!-- 1. Execution Contributors -->
+      <div class="itemsSection" *ngIf="filteredExecutionItems.length > 0">
+        <div class="sectionHeader">
+          <h4>{{ 'FINANCES.BUDGET.LINKED_MODAL_SECTION_EXECUTION' | translate }} ({{ filteredExecutionItems.length }})</h4>
+        </div>
+
+        <div class="itemsList">
+          <div
+            *ngFor="let item of filteredExecutionItems"
+            class="itemCard clickableCard"
+            (click)="jumpToItem(item)"
+            [title]="'FINANCES.BUDGET.JUMP_TO_TAB' | translate"
+          >
+            <div class="itemMain">
+              <div class="itemTopRow">
+                <span class="kindBadge" [class]="item.kind.toLowerCase()">
+                  <ion-icon [name]="getKindIcon(item.kind)"></ion-icon>
+                  {{ getKindBadgeKey(item.kind) | translate }}
+                </span>
+                <span class="dateText" *ngIf="item.date">{{ item.date | appDate }}</span>
+                <span class="viaTag" *ngIf="item.viaSubBudgetCode">
+                  {{ 'FINANCES.BUDGET.VIA_SUB_BUDGET' | translate:{ code: item.viaSubBudgetCode } }}
+                </span>
+                <span class="codeTag" *ngIf="!item.viaSubBudgetCode && effectiveTargets.length > 1">
+                  {{ item.matchedCode }}
+                </span>
+              </div>
+
+              <div class="itemTitle">{{ item.title }}</div>
+              <div class="itemSubtitle" *ngIf="item.subtitle">{{ item.subtitle }}</div>
+            </div>
+
+            <div class="itemRight">
+              <div class="amountCol">
+                <strong
+                  class="execAmount"
+                  [class.positive]="item.executionAmountPln > 0"
+                  [class.negative]="item.executionAmountPln < 0"
+                >
+                  {{ item.executionAmountPln | financeNumber:{ currency: 'PLN' } }}
+                </strong>
+                <span class="nativeAmount" *ngIf="item.currency === 'EUR'">
+                  ({{ item.displayAmount | financeNumber:{ currency: 'EUR' } }})
+                </span>
+              </div>
+
+              <button
+                type="button"
+                class="quickEditBtn"
+                (click)="openQuickEdit(item, $event)"
+                [title]="'FINANCES.BUDGET.QUICK_EDIT' | translate"
+              >
+                <ion-icon [name]="canEdit && !isArchived ? 'create-outline' : 'eye-outline'"></ion-icon>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. Linked Sub-budgets -->
+      <div class="itemsSection" *ngIf="filteredSubBudgets.length > 0">
+        <div class="sectionHeader">
+          <h4>{{ 'FINANCES.BUDGET.LINKED_MODAL_SECTION_SUBBUDGETS' | translate }} ({{ filteredSubBudgets.length }})</h4>
+          <span class="sectionHint">{{ 'FINANCES.BUDGET.LINKED_MODAL_SUBBUDGETS_HINT' | translate }}</span>
+        </div>
+
+        <div class="itemsList">
+          <div
+            *ngFor="let item of filteredSubBudgets"
+            class="itemCard clickableCard subBudgetCard"
+            (click)="jumpToItem(item)"
+            [title]="'FINANCES.BUDGET.JUMP_TO_TAB' | translate"
+          >
+            <div class="itemMain">
+              <div class="itemTopRow">
+                <span class="kindBadge sub_budget">
+                  <ion-icon name="calendar-outline"></ion-icon>
+                  {{ getKindBadgeKey(item.kind) | translate }}
+                </span>
+                <span class="dateText" *ngIf="item.date">{{ item.date | appDate }}</span>
+              </div>
+              <div class="itemTitle">{{ item.title }}</div>
+              <div class="itemSubtitle" *ngIf="item.subtitle">{{ item.subtitle }}</div>
+            </div>
+
+            <div class="itemRight">
+              <div class="amountCol">
+                <strong class="infoAmount">{{ item.displayAmount | financeNumber:{ currency: 'PLN' } }}</strong>
+              </div>
+              <button
+                type="button"
+                class="quickEditBtn"
+                (click)="openQuickEdit(item, $event)"
+                [title]="'FINANCES.BUDGET.QUICK_EDIT' | translate"
+              >
+                <ion-icon [name]="canEdit && !isArchived ? 'create-outline' : 'eye-outline'"></ion-icon>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. Informational Items (outside direct execution sum) -->
+      <div class="itemsSection" *ngIf="filteredInfoItems.length > 0">
+        <div class="sectionHeader">
+          <h4>{{ 'FINANCES.BUDGET.LINKED_MODAL_SECTION_INFO' | translate }} ({{ filteredInfoItems.length }})</h4>
+          <span class="sectionHint">{{ 'FINANCES.BUDGET.OUTSIDE_EXECUTION_HINT' | translate }}</span>
+        </div>
+
+        <div class="itemsList">
+          <div
+            *ngFor="let item of filteredInfoItems"
+            class="itemCard clickableCard infoCard"
+            (click)="jumpToItem(item)"
+            [title]="'FINANCES.BUDGET.JUMP_TO_TAB' | translate"
+          >
+            <div class="itemMain">
+              <div class="itemTopRow">
+                <span class="kindBadge" [class]="item.kind.toLowerCase()">
+                  <ion-icon [name]="getKindIcon(item.kind)"></ion-icon>
+                  {{ getKindBadgeKey(item.kind) | translate }}
+                </span>
+                <span class="dateText" *ngIf="item.date">{{ item.date | appDate }}</span>
+                <span class="viaTag" *ngIf="item.viaSubBudgetCode">
+                  {{ 'FINANCES.BUDGET.VIA_SUB_BUDGET' | translate:{ code: item.viaSubBudgetCode } }}
+                </span>
+              </div>
+              <div class="itemTitle">{{ item.title }}</div>
+              <div class="itemSubtitle" *ngIf="item.subtitle">{{ item.subtitle }}</div>
+            </div>
+
+            <div class="itemRight">
+              <div class="amountCol">
+                <strong class="infoAmount">{{ item.displayAmount | financeNumber:{ currency: item.currency } }}</strong>
+              </div>
+              <button
+                type="button"
+                class="quickEditBtn"
+                (click)="openQuickEdit(item, $event)"
+                [title]="'FINANCES.BUDGET.QUICK_EDIT' | translate"
+              >
+                <ion-icon [name]="canEdit && !isArchived ? 'create-outline' : 'eye-outline'"></ion-icon>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</ion-content>
+
+<ion-footer>
+  <ion-toolbar>
+    <div class="modalFooterActions">
+      <ion-button fill="solid" color="primary" (click)="dismiss()">
+        {{ 'COMMON.CLOSE' | translate }}
+      </ion-button>
+    </div>
+  </ion-toolbar>
+</ion-footer>

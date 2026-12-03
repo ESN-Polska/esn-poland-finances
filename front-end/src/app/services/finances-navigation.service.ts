@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { Router } from '@angular/router';
-import { BehaviorSubject, Observable } from 'rxjs';
+import { BehaviorSubject, Observable, skip } from 'rxjs';
 import { FinancesStateService } from './finances-state.service';
 
 export interface JumpTarget {
@@ -18,16 +18,34 @@ export class FinancesNavigationService {
 
   private readonly _jumpTarget$ = new BehaviorSubject<JumpTarget | null>(null);
   public readonly jumpTarget$: Observable<JumpTarget | null> = this._jumpTarget$.asObservable();
+  private isNavigatingJump = false;
+
+  constructor() {
+    this.stateService.activeSubtab$.pipe(skip(1)).subscribe(() => {
+      if (!this.isNavigatingJump && this._jumpTarget$.value) {
+        this._jumpTarget$.next(null);
+      }
+    });
+    this.stateService.activeYear$.pipe(skip(1)).subscribe(() => {
+      if (!this.isNavigatingJump && this._jumpTarget$.value) {
+        this._jumpTarget$.next(null);
+      }
+    });
+  }
 
   /**
    * Jump to any finances subtab and optionally target a specific record or code.
    */
   public jumpTo(target: JumpTarget): void {
     const year = target.year || this.stateService.activeYear;
-    this.stateService.setYear(year, false);
-    this.stateService.setSubtab(target.subtab, false);
-
-    this._jumpTarget$.next(target);
+    this.isNavigatingJump = true;
+    try {
+      this.stateService.setYear(year, false);
+      this.stateService.setSubtab(target.subtab, false);
+      this._jumpTarget$.next(target);
+    } finally {
+      this.isNavigatingJump = false;
+    }
 
     this.router.navigate(['/t/finances'], {
       queryParams: {
@@ -43,11 +61,12 @@ export class FinancesNavigationService {
   /**
    * Clear active jump target after the target component has highlighted or opened the record.
    */
-  public clearJumpTarget(): void {
+  public clearJumpTarget(options?: { replaceUrl?: boolean; keepCode?: boolean }): void {
     this._jumpTarget$.next(null);
     this.router.navigate([], {
-      queryParams: { code: null, targetId: null },
-      queryParamsHandling: 'merge'
+      queryParams: options?.keepCode ? { targetId: null } : { code: null, targetId: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: options?.replaceUrl ?? true
     });
   }
 
@@ -84,5 +103,13 @@ export class FinancesNavigationService {
 
   public jumpToFiscal(reportId?: string, year?: number): void {
     this.jumpTo({ subtab: 'FISCAL', targetId: reportId, year });
+  }
+
+  public jumpToTransfer(transferId: string, year?: number): void {
+    this.jumpTo({ subtab: 'INTERNAL', targetId: transferId, year });
+  }
+
+  public jumpToDeposit(depositId: string, year?: number): void {
+    this.jumpTo({ subtab: 'DEPOSITS', targetId: depositId, year });
   }
 }

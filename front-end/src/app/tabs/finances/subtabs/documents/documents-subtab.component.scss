@@ -407,8 +407,7 @@
     }
 
     &.highlightedRow {
-      background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.15) !important;
-      outline: 2px solid var(--ion-color-primary, #00aeef);
+      animation: highlightRowFade 4s ease-out forwards;
     }
 
     td {
@@ -545,42 +544,52 @@
   display: block;
 }
 
-.allocList {
+.unassignedBadge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--ion-color-step-100, #f1f5f9);
+  color: var(--ion-color-step-400, #94a3b8);
+}
+
+.splitAllocGroup {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 4px;
+}
 
-  .allocItem {
-    display: flex;
-    align-items: center;
-    gap: 6px;
+.codeBadgeBtn {
+  background: rgba(0, 174, 239, 0.12);
+  border: none;
+  border-radius: 6px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  font-family: monospace;
+  padding: 3px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  cursor: pointer;
+  color: #0284c7;
+  transition: background 0.15s ease, color 0.15s ease;
 
-    .codeBadgeBtn {
-      background: var(--ion-color-step-100, #e2e8f0);
-      border: 1px solid var(--ion-color-step-200, #cbd5e1);
-      border-radius: 4px;
-      font-size: 0.74rem;
-      font-weight: 700;
-      font-family: monospace;
-      padding: 1px 6px;
-      display: inline-flex;
-      align-items: center;
-      gap: 3px;
-      cursor: pointer;
-      color: var(--ion-color-step-800, #1e293b);
-      transition: all 0.15s ease;
+  &:hover {
+    background: #00aeef;
+    color: #ffffff;
+  }
 
-      &:hover {
-        background: var(--ion-color-primary, #00aeef);
-        color: #ffffff;
-      }
-    }
-
-    .allocAmount {
-      font-size: 0.78rem;
-      color: var(--ion-color-step-600, #64748b);
-      font-weight: 600;
-    }
+  .splitAmt {
+    font-family: inherit;
+    font-size: 0.72rem;
+    font-weight: 600;
+    opacity: 0.85;
+    padding-left: 4px;
+    border-left: 1px solid currentColor;
   }
 }
 
@@ -589,13 +598,32 @@
   font-weight: 700;
   padding: 2px 7px;
   border-radius: 6px;
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  white-space: nowrap;
   background: var(--ion-color-step-100, #e2e8f0);
   color: var(--ion-color-step-700, #334155);
 
   &.advance {
     background: rgba(155, 89, 182, 0.15);
     color: #8e44ad;
+
+    &.clickable {
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+
+      &:hover {
+        background: #8e44ad;
+        color: #ffffff;
+      }
+    }
+
+    .advNumInline {
+      font-family: monospace;
+      font-weight: 700;
+    }
   }
   &.transfer {
     background: rgba(52, 152, 219, 0.15);
@@ -603,21 +631,50 @@
   }
 }
 
-.advanceJumpBtn {
-  margin-top: 3px;
-  background: none;
-  border: 1px dashed var(--ion-color-step-300, #cbd5e1);
-  border-radius: 4px;
-  padding: 1px 5px;
-  font-size: 0.7rem;
+.linkedTxGroup {
   display: flex;
-  align-items: center;
-  gap: 3px;
-  color: #8e44ad;
-  cursor: pointer;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
 
-  &:hover {
-    background: rgba(155, 89, 182, 0.1);
+  .linkedPillBtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: none;
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+    white-space: nowrap;
+    max-width: 220px;
+
+    .pillText {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .pillAmt {
+      font-size: 0.71rem;
+      font-weight: 600;
+      opacity: 0.85;
+      font-variant-numeric: tabular-nums;
+      padding-left: 4px;
+      border-left: 1px solid currentColor;
+    }
+
+    &.txPill {
+      background: rgba(0, 174, 239, 0.12);
+      color: #0284c7;
+
+      &:hover {
+        background: #00aeef;
+        color: #ffffff;
+      }
+    }
   }
 }
 
@@ -731,6 +788,31 @@ body.dark {
 
     &.eur {
       color: #60a5fa;
+    }
+  }
+
+  .codeBadgeBtn {
+    background: rgba(0, 174, 239, 0.18);
+    color: #38bdf8;
+
+    &:hover {
+      background: #00aeef;
+      color: #ffffff;
+    }
+  }
+
+  .unassignedBadge {
+    background: rgba(255, 255, 255, 0.08);
+    color: #94a3b8;
+  }
+
+  .linkedTxGroup .linkedPillBtn.txPill {
+    background: rgba(0, 174, 239, 0.18);
+    color: #38bdf8;
+
+    &:hover {
+      background: #00aeef;
+      color: #ffffff;
     }
   }
 }

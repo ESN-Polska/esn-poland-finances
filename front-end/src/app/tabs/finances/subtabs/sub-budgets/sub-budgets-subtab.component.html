@@ -59,6 +59,8 @@
           >
             <tr
               *ngFor="let m of filteredMeetings"
+              [id]="'meeting-' + m.id"
+              [class.highlightedRow]="highlightedMeetingId === m.id"
               cdkDrag
               [cdkDragDisabled]="!canReorder"
               [class.settledRow]="m.status === 'SETTLED'"

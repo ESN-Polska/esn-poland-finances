@@ -53,6 +53,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   highlightedTxId: string | null = null;
 
   private pendingTargetId: string | null = null;
+  private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private activeLoadedYear: number | null = null;
   private requestSeq = 0;
   private readonly searchSubject = new Subject<string>();
@@ -133,6 +134,9 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.subs.forEach((s) => s.unsubscribe());
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+    }
   }
 
   get canEdit(): boolean {
@@ -226,10 +230,30 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   }
 
   private scrollToHighlightedRow(txId: string): void {
+    this.navService.clearJumpTarget({ keepCode: true, replaceUrl: true });
+    this.scheduleClearHighlight();
     setTimeout(() => {
       const el = document.getElementById(`tx-${txId}`);
       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 100);
+  }
+
+  private scheduleClearHighlight(): void {
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+    }
+    this.clearHighlightTimer = setTimeout(() => {
+      this.highlightedTxId = null;
+      this.clearHighlightTimer = undefined;
+    }, 4000);
+  }
+
+  private clearHighlightNow(): void {
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+      this.clearHighlightTimer = undefined;
+    }
+    this.highlightedTxId = null;
   }
 
   trackByTxId(_index: number, tx: BankTransactionRecord): string {
@@ -237,16 +261,19 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   }
 
   onSearchChange(value: string): void {
+    this.clearHighlightNow();
     this.searchQuery = value;
     this.searchSubject.next(value);
   }
 
   onFilterChange(): void {
+    this.clearHighlightNow();
     this.currentPage = 1;
     this.loadTransactionsPage(this.stateService.activeYear);
   }
 
   clearDateFilter(): void {
+    this.clearHighlightNow();
     this.dateFrom = '';
     this.dateTo = '';
     this.currentPage = 1;
@@ -254,12 +281,14 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   }
 
   onPageChange(page: number): void {
+    this.clearHighlightNow();
     this.currentPage = page;
     this.loadTransactionsPage(this.stateService.activeYear);
     this.tableCardRef?.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   onPageSizeChange(size: number): void {
+    this.clearHighlightNow();
     this.pageSize = size;
     this.savePageSize(size);
     this.currentPage = 1;
@@ -267,6 +296,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   }
 
   clearSearch(): void {
+    this.clearHighlightNow();
     this.searchQuery = '';
     this.currentPage = 1;
     this.navService.clearJumpTarget();
@@ -318,12 +348,22 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     return !!tx.settlements?.some((s) => s.targetType === 'FISCAL_DAILY_REPORT');
   }
 
+  isSingleDirectSplitPartial(tx: BankTransactionRecord): boolean {
+    if (!tx.directCodeSplits || tx.directCodeSplits.length !== 1) return false;
+    const splitAmt = Number(tx.directCodeSplits[0].amount) || 0;
+    const absTx = Math.abs(Number(tx.amount) || 0);
+    return Math.abs(splitAmt - absTx) > 0.01;
+  }
+
   getSplitTooltip(tx: BankTransactionRecord): string {
     if (!tx.directCodeSplits?.length) return '';
-    return tx.directCodeSplits.map((s) => `${s.code}: ${s.amount} ${tx.currency}`).join(', ');
+    return tx.directCodeSplits
+      .map((s) => `${s.code}: ${s.amount} ${tx.currency}${s.description ? ' (' + s.description + ')' : ''}`)
+      .join(', ');
   }
 
   async openTransactionOptionsModal(tx: BankTransactionRecord): Promise<void> {
+    this.clearHighlightNow();
     const modal = await this.modalCtrl.create({
       component: TransactionOptionsModalComponent,
       componentProps: {
@@ -342,5 +382,54 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
 
   async directCodeBankFee(tx: BankTransactionRecord): Promise<void> {
     await this.openTransactionOptionsModal(tx);
+  }
+
+  async confirmDeleteTransaction(tx: BankTransactionRecord, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!this.canEdit || this.isArchived) return;
+
+    const label = tx.counterparty || tx.title || tx.bookingDate || tx.id;
+    const amountStr = `${Number(tx.amount || 0).toFixed(2)} ${tx.currency || 'PLN'}`;
+
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('FINANCES.TRANSACTIONS.CONFIRM_DELETE_TX_TITLE'),
+      message: this.translate.instant('FINANCES.TRANSACTIONS.CONFIRM_DELETE_TX_MSG', {
+        label,
+        amount: amountStr
+      }),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.DELETE'),
+          role: 'destructive',
+          handler: async () => {
+            const loading = await this.loadingCtrl.create({
+              message: this.translate.instant('COMMON.DELETING')
+            });
+            await loading.present();
+            try {
+              await this.financesService.deleteTransaction(tx.id, tx.year || this.stateService.activeYear);
+              const toast = await this.toastCtrl.create({
+                message: this.translate.instant('FINANCES.TRANSACTIONS.DELETE_TX_SUCCESS'),
+                duration: 2400,
+                color: 'success'
+              });
+              await toast.present();
+              await this.loadTransactionsPage(this.stateService.activeYear, { forceRefresh: true });
+            } catch (err: any) {
+              const toast = await this.toastCtrl.create({
+                message: err?.error?.message || err?.message || this.translate.instant('FINANCES.TRANSACTIONS.DELETE_TX_ERROR'),
+                duration: 3500,
+                color: 'danger'
+              });
+              await toast.present();
+            } finally {
+              await loading.dismiss();
+            }
+          }
+        }
+      ]
+    });
+    await alert.present();
   }
 }

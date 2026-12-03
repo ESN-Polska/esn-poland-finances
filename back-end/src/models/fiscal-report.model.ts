@@ -1,5 +1,14 @@
 import { Resource } from 'idea-toolbox';
-import { DocumentAttachmentItem } from './accounting-document.model';
+import { DocumentAttachmentItem, DocumentCodeAllocation } from './accounting-document.model';
+
+export interface FiscalLinkedTransaction {
+  txId: string;
+  amount: number;
+  date?: string;
+  transferTitle?: string;
+  counterparty?: string;
+  dailyReportId?: string;
+}
 
 export interface FiscalDailyReport {
   id: string;
@@ -16,6 +25,9 @@ export interface FiscalDailyReport {
   grossAmount: number;
   vatAmount: number;
   netAmount: number;
+  codeAllocations?: DocumentCodeAllocation[];
+  linkedTransactions?: FiscalLinkedTransaction[];
+  paidAmount?: number;
   reconciledTransactionId?: string;
   notes?: string;
 }
@@ -77,6 +89,8 @@ export class FiscalMonthlyReport extends Resource {
 
   reportAttachment?: DocumentAttachmentItem;
   dailyReports: FiscalDailyReport[];
+  linkedTransactions: FiscalLinkedTransaction[];
+  paidAmount: number;
 
   totalGross: number;
   totalVat: number;
@@ -124,13 +138,63 @@ export class FiscalMonthlyReport extends Resource {
           const resolvedReportNo = this.clean(dr.reportNumber || dr.dailyReportNumber, String, `${idx + 1}`);
           const gross = this.clean(dr.grossAmount, Number, 0);
           const vat = this.clean(dr.vatAmount, Number, 0);
-          const computedNet = Math.round((gross - vat) * 100) / 100;
+          const net = this.clean(dr.netAmount, Number, Math.round((gross - vat) * 100) / 100);
+          const drId = this.clean(dr.id, String, `${this.id}_dr_${idx + 1}`);
+
+          const drLinkedTxs: FiscalLinkedTransaction[] = Array.isArray(dr.linkedTransactions)
+            ? dr.linkedTransactions
+                .filter((lt: any) => lt && lt.txId)
+                .map((lt: any) => ({
+                  txId: this.clean(lt.txId, String),
+                  amount: this.clean(lt.amount, Number, 0),
+                  date: this.clean(lt.date, String, ''),
+                  transferTitle: this.clean(lt.transferTitle, String, ''),
+                  counterparty: this.clean(lt.counterparty, String, ''),
+                  dailyReportId: drId
+                }))
+            : [];
+          const drPaidAmount = Math.round(
+            drLinkedTxs.reduce((acc, lt) => acc + (Number(lt.amount) || 0), 0) * 100
+          ) / 100;
+
+          const drAllocations: DocumentCodeAllocation[] = Array.isArray(dr.codeAllocations)
+            ? dr.codeAllocations
+                .map((ca: any, aIdx: number) => {
+                  const lCode = this.clean(ca.linkedCode || ca.code, String, '').trim();
+                  if (!lCode) return null;
+                  const allocGross = this.clean(ca.allocatedGrossAmount ?? ca.amount, Number, 0);
+                  let allocNet = Number(ca.allocatedNetAmount);
+                  if (isNaN(allocNet) || (allocNet === 0 && net > 0 && allocGross > 0)) {
+                    allocNet = gross > 0 ? Math.round((allocGross / gross) * net * 100) / 100 : allocGross;
+                  } else {
+                    allocNet = Math.round(allocNet * 100) / 100;
+                  }
+                  const allocVat = this.clean(
+                    ca.allocatedVatAmount,
+                    Number,
+                    Math.round((allocGross - allocNet) * 100) / 100
+                  );
+                  return {
+                    id: this.clean(ca.id, String, `${drId}_ca_${aIdx}`),
+                    linkedCodeType: ca.linkedCodeType || 'BUDGET_CODE',
+                    linkedCode: lCode,
+                    code: lCode,
+                    allocatedGrossAmount: allocGross,
+                    allocatedVatAmount: allocVat,
+                    allocatedNetAmount: allocNet,
+                    amount: allocGross,
+                    description: this.clean(ca.description, String, '')
+                  } as DocumentCodeAllocation;
+                })
+                .filter((ca: DocumentCodeAllocation | null): ca is DocumentCodeAllocation => ca !== null)
+            : [];
+
           return {
-            id: this.clean(dr.id, String, `${this.id}_dr_${idx + 1}`),
+            id: drId,
             monthReportId: this.clean(dr.monthReportId, String, this.id),
             year: this.year,
             monthKey: this.monthKey,
-            linkedBudgetCode: this.clean(dr.linkedBudgetCode, String, 'card'),
+            linkedBudgetCode: this.clean(dr.linkedBudgetCode, String, ''),
             printDate: this.clean(dr.printDate, String, ''),
             saleDate: this.clean(dr.saleDate, String, dr.printDate || ''),
             dailyReportNumber: resolvedReportNo,
@@ -138,7 +202,10 @@ export class FiscalMonthlyReport extends Resource {
             printoutCode: this.clean(dr.printoutCode, String, ''),
             grossAmount: gross,
             vatAmount: vat,
-            netAmount: this.clean(dr.netAmount, Number, computedNet),
+            netAmount: net,
+            codeAllocations: drAllocations,
+            linkedTransactions: drLinkedTxs,
+            paidAmount: drPaidAmount,
             reconciledTransactionId: this.clean(dr.reconciledTransactionId, String, ''),
             notes: this.clean(dr.notes, String, '')
           };
@@ -146,6 +213,22 @@ export class FiscalMonthlyReport extends Resource {
       : [];
 
     this.recalculateMonthlyTotals();
+
+    this.linkedTransactions = Array.isArray(x.linkedTransactions)
+      ? x.linkedTransactions
+          .filter((lt: any) => lt && lt.txId)
+          .map((lt: any) => ({
+            txId: this.clean(lt.txId, String),
+            amount: this.clean(lt.amount, Number, 0),
+            date: this.clean(lt.date, String, ''),
+            transferTitle: this.clean(lt.transferTitle, String, ''),
+            counterparty: this.clean(lt.counterparty, String, ''),
+            dailyReportId: this.clean(lt.dailyReportId, String, '')
+          }))
+      : [];
+    const dailyPaidSum = this.dailyReports.reduce((acc, dr) => acc + (Number(dr.paidAmount) || 0), 0);
+    const legacyMonthlyPaidSum = this.linkedTransactions.reduce((acc, lt) => acc + (Number(lt.amount) || 0), 0);
+    this.paidAmount = Math.round((dailyPaidSum + legacyMonthlyPaidSum) * 100) / 100;
 
     this.notes = this.clean(x.notes, String, '');
     this.createdAt = this.clean(x.createdAt, String, new Date().toISOString());

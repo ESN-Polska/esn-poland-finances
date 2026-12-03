@@ -256,8 +256,7 @@
     }
 
     &.highlightedRow {
-      background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.15) !important;
-      outline: 2px solid var(--ion-color-primary, #00aeef);
+      animation: highlightRowFade 4s ease-out forwards;
     }
 
     td {
@@ -329,6 +328,34 @@
   margin-top: 2px;
 }
 
+.defaultMissingBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-left: 4px solid #f59e0b;
+
+  .bannerMsg {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.84rem;
+    font-weight: 500;
+    color: #92400e;
+
+    ion-icon {
+      font-size: 1.15rem;
+      color: #d97706;
+      flex-shrink: 0;
+    }
+  }
+}
+
 .codeSmall {
   display: inline-block;
   font-size: 0.72rem;
@@ -339,6 +366,14 @@
   &:hover {
     text-decoration: underline;
   }
+}
+
+.codeMissingSmall {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-family: monospace;
+  font-weight: 600;
+  color: #d97706;
 }
 
 .pdfIconBtn {
@@ -468,5 +503,22 @@ body.dark {
   .codeBadgeBtn {
     background: rgba(0, 174, 239, 0.18);
     color: #38bdf8;
+  }
+
+  .defaultMissingBanner {
+    background: rgba(245, 158, 11, 0.12);
+    border-color: rgba(245, 158, 11, 0.32);
+
+    .bannerMsg {
+      color: #fde68a;
+
+      ion-icon {
+        color: #fbbf24;
+      }
+    }
+  }
+
+  .codeMissingSmall {
+    color: #fbbf24;
   }
 }

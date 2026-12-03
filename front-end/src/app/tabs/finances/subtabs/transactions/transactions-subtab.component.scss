@@ -374,8 +374,7 @@
     }
 
     &.highlightedRow {
-      background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.15) !important;
-      outline: 2px solid var(--ion-color-primary, #00aeef);
+      animation: highlightRowFade 4s ease-out forwards;
     }
 
     td {
@@ -493,6 +492,11 @@
     background: var(--ion-color-primary, #00aeef);
     color: #ffffff;
   }
+
+  .splitAmt {
+    opacity: 0.78;
+    font-weight: 500;
+  }
 }
 
 .splitBadgeGroup {
@@ -510,6 +514,11 @@
   display: flex;
   gap: 4px;
   flex-wrap: wrap;
+
+  & + .splitBadgeGroup,
+  & + .codeWrapper {
+    margin-top: 4px;
+  }
 
   .linkedPillBtn {
     display: inline-flex;
@@ -588,12 +597,35 @@
   color: var(--ion-color-step-400, #94a3b8);
 }
 
-.optionsBtn {
-  --border-radius: 6px;
-  font-size: 0.78rem;
-  font-weight: 600;
-  text-transform: none;
-  margin: 0;
+.actionsRow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+
+  .actionIconBtn {
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    font-size: 1.15rem;
+    color: var(--ion-color-step-600, #475569);
+    padding: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    transition: all 0.12s ease;
+
+    &:hover {
+      color: var(--ion-color-primary, #00aeef);
+      background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.1);
+    }
+
+    &.dangerBtn:hover {
+      color: var(--ion-color-danger, #ef4444);
+      background: rgba(239, 68, 68, 0.12);
+    }
+  }
 }
 
 .settlementCount {

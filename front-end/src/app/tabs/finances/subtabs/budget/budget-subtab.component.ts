@@ -35,6 +35,8 @@ import { BudgetLineModalComponent } from '../../modals/budget-line-modal/budget-
 import { BudgetCategoryModalComponent } from '../../modals/budget-category-modal/budget-category-modal.component';
 import { BudgetGroupModalComponent } from '../../modals/budget-group-modal/budget-group-modal.component';
 import { BudgetHistoryModalComponent } from '../../modals/budget-history-modal/budget-history-modal.component';
+import { BudgetLinkedItemsModalComponent } from '../../modals/budget-linked-items-modal/budget-linked-items-modal.component';
+import { BudgetLinkedCodeTarget } from '../../utils/budget-linked-items.util';
 import { parseLocaleNumber } from '../../../../utils/number-utils';
 import {
   CurrentBankBalances,
@@ -145,6 +147,14 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       this.navService.jumpTarget$.subscribe((target) => {
         if (target?.subtab === 'BUDGET' && target.code) {
           this.highlightedLineCode = target.code;
+          this.navService.clearJumpTarget({ keepCode: true, replaceUrl: true });
+          if (this.clearHighlightTimer) {
+            clearTimeout(this.clearHighlightTimer);
+          }
+          this.clearHighlightTimer = setTimeout(() => {
+            this.highlightedLineCode = null;
+            this.clearHighlightTimer = undefined;
+          }, 4000);
           setTimeout(() => {
             const el = document.getElementById(`line-${target.code}`);
             if (el) {
@@ -156,7 +166,12 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     );
   }
 
+  private clearHighlightTimer?: ReturnType<typeof setTimeout>;
+
   ngOnDestroy(): void {
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+    }
     if (this.isAmending && this.budget) {
       this.saveDraftAmendment(true);
     }
@@ -818,6 +833,28 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
+  get areAllCategoriesCollapsed(): boolean {
+    if (this.searchQuery.trim() || this.filteredCategories.length === 0) return false;
+    return this.filteredCategories.every((cat) =>
+      this.collapsedCategoryKeys.has(this.getCategoryKey(cat))
+    );
+  }
+
+  toggleCollapseAll(): void {
+    if (this.areAllCategoriesCollapsed) {
+      this.collapsedCategoryKeys.clear();
+      this.collapsedSectionKeys.clear();
+      this.collapsedGroupKeys.clear();
+      return;
+    }
+    for (const cat of this.displayCategories) {
+      const key = this.getCategoryKey(cat);
+      if (key) {
+        this.collapsedCategoryKeys.add(key);
+      }
+    }
+  }
+
   clearSearch(): void {
     this.searchQuery = '';
   }
@@ -1186,6 +1223,10 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     return this.budget.outOfBudgetCodes;
   }
 
+  get canReorderOutOfBudgetCodes(): boolean {
+    return this.canEdit && !this.isArchived && !this.activeSnapshotView && this.outOfBudgetCodes.length > 1;
+  }
+
   toggleSystemMappings(): void {
     this.showSystemMappings = !this.showSystemMappings;
   }
@@ -1325,6 +1366,15 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       ]
     });
     await alert.present();
+  }
+
+  async onDropOutOfBudgetCode(event: CdkDragDrop<OutOfBudgetCode[]>): Promise<void> {
+    if (!this.budget || !this.canReorderOutOfBudgetCodes) return;
+    if (event.previousIndex === event.currentIndex) return;
+    const list = [...this.outOfBudgetCodes];
+    moveItemInArray(list, event.previousIndex, event.currentIndex);
+    this.budget.outOfBudgetCodes = list;
+    await this.saveBudgetChanges();
   }
 
   // ==========================================
@@ -2284,22 +2334,88 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   // ==========================================
-  // JUMP TO LINKED TRANSACTIONS / DOCUMENTS
+  // VIEW LINKED ITEMS FOR LINE / GROUP / OOB
   // ==========================================
 
-  jumpToDocuments(lineCode: string): void {
-    this.navService.jumpTo({
-      subtab: 'DOCUMENTS',
-      code: lineCode,
-      year: this.stateService.activeYear
+  private collectGroupCodeTargets(group: DynamicBudgetGroup, defaultType: BudgetLineType): BudgetLinkedCodeTarget[] {
+    const targets: BudgetLinkedCodeTarget[] = [];
+    if (group.code) {
+      targets.push({ code: group.code, lineType: defaultType });
+    }
+    const walk = (nodes: (DynamicBudgetGroup | BudgetLineItem)[] | undefined) => {
+      for (const node of nodes || []) {
+        if (isBudgetLine(node)) {
+          if (node.code) {
+            targets.push({ code: node.code, lineType: node.type || defaultType });
+          }
+        } else if (isBudgetGroup(node)) {
+          if (node.code) targets.push({ code: node.code, lineType: defaultType });
+          walk(node.items);
+        }
+      }
+    };
+    walk(group.items);
+    return targets;
+  }
+
+  private async presentLinkedItemsModal(props: Record<string, any>): Promise<void> {
+    const modal = await this.modalCtrl.create({
+      component: BudgetLinkedItemsModalComponent,
+      componentProps: {
+        year: this.stateService.activeYear,
+        budget: this.budget,
+        canEdit: this.canEdit,
+        isArchived: this.isArchived,
+        ...props
+      },
+      cssClass: 'modal-large'
+    });
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+    if (data?.needsReload) {
+      await this.loadBudget(this.stateService.activeYear);
+    }
+  }
+
+  async openLineLinkedItemsModal(line: BudgetLineItem, defaultType: BudgetLineType): Promise<void> {
+    if (!line?.code) return;
+    const isEn = this.app.currentLanguage === 'en';
+    const title = (isEn ? line.name?.en : line.name?.pl) || line.name?.pl || line.name?.en || line.code;
+    const lineType = line.type || defaultType;
+    await this.presentLinkedItemsModal({
+      title,
+      code: line.code,
+      lineType,
+      targets: [{ code: line.code, lineType }],
+      expectedActualAmount: Number(line.actualAmount) || 0
     });
   }
 
-  jumpToTransactions(lineCode: string): void {
-    this.navService.jumpTo({
-      subtab: 'TRANSACTIONS',
-      code: lineCode,
-      year: this.stateService.activeYear
+  async openGroupLinkedItemsModal(
+    group: DynamicBudgetGroup,
+    secType: BudgetLineType,
+    event?: Event
+  ): Promise<void> {
+    if (event) event.stopPropagation();
+    const isEn = this.app.currentLanguage === 'en';
+    const title = (isEn ? group.name?.en : group.name?.pl) || group.name?.pl || group.name?.en || group.code || '';
+    const targets = this.collectGroupCodeTargets(group, secType);
+    const grpMetrics = this.getGroupMetrics(group, secType);
+    await this.presentLinkedItemsModal({
+      title,
+      code: group.code,
+      lineType: secType,
+      targets,
+      expectedActualAmount: grpMetrics.actual
+    });
+  }
+
+  async openOobLinkedItemsModal(item: OutOfBudgetCode): Promise<void> {
+    if (!item?.code) return;
+    await this.presentLinkedItemsModal({
+      title: item.name || item.code,
+      code: item.code,
+      targets: [{ code: item.code }]
     });
   }
 

@@ -103,7 +103,7 @@ export class BankTransactionRecord extends Resource {
         }))
       : [];
 
-    this.directBudgetCode = this.clean(x.directBudgetCode, String, '');
+    this.directBudgetCode = this.clean(x.directBudgetCode, String, '').trim();
 
     this.directCodeSplits = Array.isArray(x.directCodeSplits)
       ? x.directCodeSplits.map((sp: any, idx: number) => ({
@@ -121,23 +121,44 @@ export class BankTransactionRecord extends Resource {
         }))
       : [];
 
-    if (this.directCodeSplits && this.directCodeSplits.length > 0) {
-      const totalSplit = this.directCodeSplits.reduce((acc, sp) => acc + (Number(sp.amount) || 0), 0);
-      const absAmount = Math.abs(this.amount);
-      this.reconciliationStatus = Math.abs(totalSplit - absAmount) < 0.05 ? 'MATCHED' : 'DISCREPANCY';
-    } else if (this.directBudgetCode) {
-      this.reconciliationStatus = 'DIRECT_CODED';
-    } else if (this.settlements && this.settlements.length > 0) {
-      const totalAllocated = this.settlements.reduce((acc, s) => acc + (Number(s.allocatedAmount) || 0), 0);
-      const absAmount = Math.abs(this.amount);
-      this.reconciliationStatus = Math.abs(totalAllocated - absAmount) < 0.05 ? 'MATCHED' : 'DISCREPANCY';
-    } else {
-      this.reconciliationStatus = this.clean(x.reconciliationStatus, String, 'UNLINKED') as TransactionReconciliationStatus;
-    }
+    this.recomputeReconciliationStatus();
 
+    this.notes = this.clean(x.notes, String, '');
+    if (x.isBankFeeOrInterest !== undefined) {
+      this.isBankFeeOrInterest = Boolean(x.isBankFeeOrInterest);
+    }
     this.importBatchId = this.clean(x.importBatchId, String, '');
     this.createdAt = this.clean(x.createdAt, String, new Date().toISOString());
     this.updatedAt = this.clean(x.updatedAt, String, new Date().toISOString());
+  }
+
+  getTotalAllocatedAmount(): number {
+    const hasSettlements = Boolean(this.settlements && this.settlements.length > 0);
+    const hasDirectSplits = Boolean(this.directCodeSplits && this.directCodeSplits.length > 0);
+    const totalSettlements = (this.settlements || []).reduce(
+      (acc, s) => acc + (Number(s.allocatedAmount) || 0),
+      0
+    );
+    const totalDirectSplits = hasDirectSplits
+      ? (this.directCodeSplits || []).reduce((acc, sp) => acc + (Number(sp.amount) || 0), 0)
+      : (!hasSettlements && this.directBudgetCode ? Math.abs(Number(this.amount) || 0) : 0);
+    return Math.round((totalSettlements + totalDirectSplits) * 100) / 100;
+  }
+
+  recomputeReconciliationStatus(): void {
+    const hasSettlements = Boolean(this.settlements && this.settlements.length > 0);
+    const hasDirectSplits = Boolean(this.directCodeSplits && this.directCodeSplits.length > 0);
+    const hasDirectCode = Boolean(this.directBudgetCode);
+    const absAmount = Math.abs(Number(this.amount) || 0);
+
+    if (!hasSettlements && !hasDirectSplits && !hasDirectCode) {
+      this.reconciliationStatus = 'UNLINKED';
+    } else if (!hasSettlements && !hasDirectSplits && hasDirectCode) {
+      this.reconciliationStatus = 'DIRECT_CODED';
+    } else {
+      const totalAllocated = this.getTotalAllocatedAmount();
+      this.reconciliationStatus = Math.abs(totalAllocated - absAmount) <= 0.01 ? 'MATCHED' : 'DISCREPANCY';
+    }
   }
 
   notes?: string;

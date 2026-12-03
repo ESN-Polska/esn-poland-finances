@@ -2,12 +2,17 @@ import { DynamoDB, HandledError, ResourceController, S3 } from 'idea-aws';
 import { FiscalMonthlyReport } from '../models/fiscal-report.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
+import { syncFiscalToTransactions } from '../services/financesSync';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
+const STAGE = process.env.STAGE || 'dev';
 const S3_BUCKET_MEDIA = process.env.S3_BUCKET_MEDIA || `${PROJECT}-media`;
 
 const DDB_TABLES = {
-  fiscalReports: process.env.DDB_TABLE_fiscal_reports || 'esn-poland-finances-dev-fiscal_reports',
+  fiscalReports: process.env.DDB_TABLE_fiscal_reports || `${PROJECT}-${STAGE}-fiscal_reports`,
+  transactions: process.env.DDB_TABLE_cashflow_transactions || `${PROJECT}-${STAGE}-cashflow_transactions`,
+  documents: process.env.DDB_TABLE_accounting_documents || `${PROJECT}-${STAGE}-accounting_documents`,
+  subledgers: process.env.DDB_TABLE_financial_subledgers || `${PROJECT}-${STAGE}-financial_subledgers`,
   configurations: process.env.DDB_TABLE_configurations
 };
 
@@ -167,10 +172,19 @@ class FiscalReportsRC extends ResourceController {
     }
     report.updatedAt = new Date().toISOString();
 
+    const existingRaw = await ddb.get({
+      TableName: DDB_TABLES.fiscalReports,
+      Key: { id: report.id }
+    }).catch(() => null);
+    const existingReport = existingRaw ? new FiscalMonthlyReport(existingRaw) : null;
+
     await ddb.put({
       TableName: DDB_TABLES.fiscalReports,
       Item: report
     });
+
+    await syncFiscalToTransactions(ddb, DDB_TABLES, existingReport, report);
+
     return this.signReportAttachment(report);
   }
 }

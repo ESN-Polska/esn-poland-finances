@@ -235,8 +235,7 @@
     }
 
     &.highlightedRow {
-      background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.15) !important;
-      outline: 2px solid var(--ion-color-primary, #00aeef);
+      animation: highlightRowFade 4s ease-out forwards;
     }
 
     td {

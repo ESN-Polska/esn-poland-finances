@@ -168,6 +168,14 @@
     tbody tr {
       transition: background 0.15s ease;
 
+      &.clickableRow {
+        cursor: pointer;
+      }
+
+      &.highlightedRow {
+        animation: highlightRowFade 4s ease-out forwards;
+      }
+
       &:hover {
         background: var(--table-row-hover-bg, #f1f5f9);
       }
@@ -241,6 +249,126 @@
   font-size: 0.9rem;
 }
 
+.unassignedBadge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--ion-color-step-100, #f1f5f9);
+  color: var(--ion-color-step-400, #94a3b8);
+}
+
+.splitAllocGroup {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.codeBadgeBtn {
+  background: rgba(0, 174, 239, 0.12);
+  border: none;
+  border-radius: 6px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  font-family: monospace;
+  padding: 3px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  cursor: pointer;
+  color: #0284c7;
+  transition: background 0.15s ease, color 0.15s ease;
+
+  &:hover {
+    background: #00aeef;
+    color: #ffffff;
+  }
+
+  .splitAmt {
+    font-family: inherit;
+    font-size: 0.72rem;
+    font-weight: 600;
+    opacity: 0.85;
+    padding-left: 4px;
+    border-left: 1px solid currentColor;
+  }
+}
+
+.linkedTxGroup {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+
+  .linkedPillBtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: none;
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+    white-space: nowrap;
+    max-width: 220px;
+
+    .pillText {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .pillAmt {
+      font-size: 0.71rem;
+      font-weight: 600;
+      opacity: 0.85;
+      font-variant-numeric: tabular-nums;
+      padding-left: 4px;
+      border-left: 1px solid currentColor;
+    }
+
+    &.txPill {
+      background: rgba(0, 174, 239, 0.12);
+      color: #0284c7;
+
+      &:hover {
+        background: #00aeef;
+        color: #ffffff;
+      }
+    }
+  }
+}
+
+.docStatusBadge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 12px;
+  display: inline-block;
+  white-space: nowrap;
+
+  &.paid {
+    background: rgba(34, 197, 94, 0.14);
+    color: #16a34a;
+  }
+
+  &.partially_paid {
+    background: rgba(217, 119, 6, 0.15);
+    color: #b45309;
+  }
+
+  &.unpaid {
+    background: rgba(239, 68, 68, 0.14);
+    color: #dc2626;
+  }
+}
+
 .monthlyMetaGrid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -252,7 +380,8 @@
 }
 
 .monthlyAttachmentBox,
-.monthlyNotesBox {
+.monthlyNotesBox,
+.monthlyLinkedTxBox {
   background: var(--ion-color-step-50, #f8fafc);
   border: 1px solid var(--ion-color-step-150, #edf2f7);
   border-radius: 10px;
@@ -398,7 +527,62 @@
   }
 }
 
+.linkedTxList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  .linkedTxChip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 6px 3px 8px;
+    border-radius: 8px;
+    background: rgba(0, 174, 239, 0.1);
+    border: 1px solid rgba(0, 174, 239, 0.25);
+
+    .linkedTxJumpBtn {
+      background: transparent;
+      border: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.8rem;
+      color: var(--ion-color-step-850, #1e293b);
+      cursor: pointer;
+      padding: 0;
+
+      ion-icon {
+        color: var(--ion-color-primary, #00aeef);
+      }
+
+      .txLabel {
+        max-width: 240px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      strong {
+        color: #16a34a;
+      }
+    }
+  }
+}
+
 body.dark {
+  .monthlyLinkedTxBox {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .linkedTxList .linkedTxChip .linkedTxJumpBtn {
+    color: #f1f5f9;
+
+    strong {
+      color: #4ade80;
+    }
+  }
   .monthlyAttachmentBox,
   .monthlyNotesBox {
     background: rgba(255, 255, 255, 0.04);
@@ -431,5 +615,30 @@ body.dark {
 
   .dailyTableWrapper .dailyTable td.colNotes .notesCellText {
     color: #cbd5e1;
+  }
+
+  .codeBadgeBtn {
+    background: rgba(0, 174, 239, 0.18);
+    color: #38bdf8;
+
+    &:hover {
+      background: #00aeef;
+      color: #ffffff;
+    }
+  }
+
+  .unassignedBadge {
+    background: rgba(255, 255, 255, 0.08);
+    color: #94a3b8;
+  }
+
+  .linkedTxGroup .linkedPillBtn.txPill {
+    background: rgba(0, 174, 239, 0.18);
+    color: #38bdf8;
+
+    &:hover {
+      background: #00aeef;
+      color: #ffffff;
+    }
   }
 }

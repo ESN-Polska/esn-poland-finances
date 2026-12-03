@@ -1,4 +1,5 @@
 import { Component, OnInit, OnDestroy, inject } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import { ToastController, AlertController, ModalController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
@@ -29,6 +30,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
   private modalCtrl = inject(ModalController);
   private loadingCtrl = inject(LoadingController);
   private translate = inject(TranslateService);
+  private route = inject(ActivatedRoute);
 
   delegations: DelegationRecord[] = [];
   transactions: BankTransactionRecord[] = [];
@@ -46,9 +48,15 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
   readonly pageSizeOptions: number[] = [25, 50, 100];
 
   private activeLoadedYear: number | null = null;
+  private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private subs: Subscription[] = [];
 
   ngOnInit(): void {
+    const snapTarget = this.route.snapshot.queryParams['targetId'];
+    if (snapTarget) {
+      this.highlightedDelegationId = snapTarget;
+    }
+
     this.subs.push(
       this.stateService.activeYear$.subscribe((year) => {
         const hadLoadedYear = this.activeLoadedYear !== null && this.activeLoadedYear !== year;
@@ -74,6 +82,9 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.subs.forEach((s) => s.unsubscribe());
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+    }
   }
 
   get canEdit(): boolean {
@@ -133,10 +144,30 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     if (idx >= 0) {
       this.currentPage = Math.floor(idx / this.pageSize) + 1;
     }
+    this.navService.clearJumpTarget({ keepCode: true, replaceUrl: true });
+    this.scheduleClearHighlight();
     setTimeout(() => {
       const el = document.getElementById(`del-${delId}`);
       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 200);
+  }
+
+  private scheduleClearHighlight(): void {
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+    }
+    this.clearHighlightTimer = setTimeout(() => {
+      this.highlightedDelegationId = null;
+      this.clearHighlightTimer = undefined;
+    }, 4000);
+  }
+
+  private clearHighlightNow(): void {
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+      this.clearHighlightTimer = undefined;
+    }
+    this.highlightedDelegationId = null;
   }
 
   get totalCostsPln(): number {
@@ -202,41 +233,67 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
   }
 
   onSearchChange(): void {
+    this.clearHighlightNow();
     this.currentPage = 1;
   }
 
   clearSearch(): void {
+    this.clearHighlightNow();
     this.searchQuery = '';
     this.currentPage = 1;
     this.navService.clearJumpTarget();
   }
 
   onDateFilterChange(): void {
+    this.clearHighlightNow();
     this.currentPage = 1;
   }
 
   clearDateFilter(): void {
+    this.clearHighlightNow();
     this.dateFrom = '';
     this.dateTo = '';
     this.currentPage = 1;
   }
 
   setTxFilter(filter: DelegationTxFilter): void {
+    this.clearHighlightNow();
     this.txFilter = filter;
     this.currentPage = 1;
   }
 
   onPageChange(page: number): void {
+    this.clearHighlightNow();
     this.currentPage = page;
   }
 
   onPageSizeChange(size: number): void {
+    this.clearHighlightNow();
     this.pageSize = size;
     this.currentPage = 1;
   }
 
-  getEffectiveDiemCode(del: DelegationRecord): string {
-    return del.diemsBudgetCode || del.diemBudgetCode || this.defaultDiemsBudgetLineCode || '';
+  get hasDefaultDiemsBudgetLine(): boolean {
+    return Boolean((this.defaultDiemsBudgetLineCode || '').trim());
+  }
+
+  getOverriddenDiemCode(del: DelegationRecord): string {
+    const code = (del.diemsBudgetCode || del.diemBudgetCode || '').trim();
+    if (!code) return '';
+    const def = (this.defaultDiemsBudgetLineCode || '').trim();
+    if (def && code.toLowerCase() === def.toLowerCase()) {
+      return '';
+    }
+    return code;
+  }
+
+  isDiemCodeMissing(del: DelegationRecord): boolean {
+    const code = (del.diemsBudgetCode || del.diemBudgetCode || '').trim();
+    return !code && !this.hasDefaultDiemsBudgetLine;
+  }
+
+  goToBudgetSettings(): void {
+    this.navService.jumpTo({ subtab: 'BUDGET', year: this.stateService.activeYear });
   }
 
   getLinkedTransaction(txId?: string): BankTransactionRecord | undefined {
@@ -263,6 +320,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
 
   async editDelegation(del: DelegationRecord, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
+    this.clearHighlightNow();
     await this.openDelegationModal(del);
   }
 

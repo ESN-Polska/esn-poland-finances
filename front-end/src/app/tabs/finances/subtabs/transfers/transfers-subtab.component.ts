@@ -1,8 +1,10 @@
 import { Component, OnInit, OnDestroy, inject } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import { ToastController, AlertController, ModalController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 import { FinancesStateService } from '../../../../services/finances-state.service';
+import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import { InternalTransfer } from '@models/subledgers.model';
@@ -17,6 +19,8 @@ import { TransferEditModalComponent } from '../../modals/transfer-edit-modal/tra
 })
 export class TransfersSubtabComponent implements OnInit, OnDestroy {
   public stateService = inject(FinancesStateService);
+  private navService = inject(FinancesNavigationService);
+  private route = inject(ActivatedRoute);
   private financesService = inject(FinancesService);
   public app = inject(AppService);
   private toastCtrl = inject(ToastController);
@@ -35,10 +39,29 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
   pageSize: number = 25;
   readonly pageSizeOptions: number[] = [25, 50, 100];
 
+  highlightedTransferId: string | null = null;
+  private pendingTargetId: string | null = null;
+  private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private activeLoadedYear: number | null = null;
   private subs: Subscription[] = [];
 
   ngOnInit(): void {
+    const snapTarget = this.route.snapshot.queryParams['targetId'];
+    if (snapTarget) {
+      this.pendingTargetId = snapTarget;
+    }
+
+    this.subs.push(
+      this.navService.jumpTarget$.subscribe((target) => {
+        if (target?.subtab === 'INTERNAL' && target.targetId) {
+          this.pendingTargetId = target.targetId;
+          if (!this.loading && this.transfers.length > 0) {
+            this.resolveHighlightTarget(target.targetId);
+          }
+        }
+      })
+    );
+
     this.subs.push(
       this.stateService.activeYear$.subscribe((year) => {
         const hadLoadedYear = this.activeLoadedYear !== null && this.activeLoadedYear !== year;
@@ -55,6 +78,34 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.subs.forEach((s) => s.unsubscribe());
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+    }
+  }
+
+  private resolveHighlightTarget(targetId: string): void {
+    let idx = this.filteredTransfers.findIndex((t) => t.id === targetId);
+    if (idx < 0 && (this.searchQuery || this.dateFrom || this.dateTo)) {
+      this.searchQuery = '';
+      this.dateFrom = '';
+      this.dateTo = '';
+      idx = this.filteredTransfers.findIndex((t) => t.id === targetId);
+    }
+    if (idx < 0) return;
+
+    this.currentPage = Math.floor(idx / this.pageSize) + 1;
+    this.highlightedTransferId = targetId;
+    this.pendingTargetId = null;
+    this.navService.clearJumpTarget({ replaceUrl: true });
+    if (this.clearHighlightTimer) clearTimeout(this.clearHighlightTimer);
+    this.clearHighlightTimer = setTimeout(() => {
+      this.highlightedTransferId = null;
+      this.clearHighlightTimer = undefined;
+    }, 4000);
+    setTimeout(() => {
+      const el = document.getElementById(`transfer-${targetId}`);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 100);
   }
 
   get canEdit(): boolean {
@@ -142,6 +193,9 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
       this.transfers = list;
       if (this.currentPage > this.totalPages) {
         this.currentPage = this.totalPages;
+      }
+      if (this.pendingTargetId) {
+        this.resolveHighlightTarget(this.pendingTargetId);
       }
     } catch (err: any) {
       console.error('Failed to load transfers', err);

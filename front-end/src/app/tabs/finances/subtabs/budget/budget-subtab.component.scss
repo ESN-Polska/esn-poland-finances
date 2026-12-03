@@ -612,6 +612,39 @@
         --padding-end: 12px;
       }
     }
+
+    .collapseAllBtn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 42px;
+      padding: 0 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border-color, #e2e8f0);
+      background: var(--bg-body, #f8fafc);
+      color: var(--text-dark, #222428);
+      font-size: 0.88rem;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+
+      ion-icon {
+        font-size: 1.05rem;
+        color: var(--ion-color-primary, #00aeef);
+      }
+
+      &:hover:not(:disabled) {
+        background: var(--ion-color-step-100, #f1f5f9);
+        border-color: var(--ion-color-primary, #00aeef);
+      }
+
+      &:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+    }
   }
 
   @media (max-width: 768px) {
@@ -637,6 +670,10 @@
           flex: 1;
           max-width: 65%;
         }
+      }
+
+      .collapseAllBtn {
+        width: 100%;
       }
     }
   }
@@ -1320,8 +1357,7 @@
   }
 
   &.highlightedRow {
-    background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.12) !important;
-    outline: 2px solid var(--ion-color-primary, #00aeef);
+    animation: highlightRowFade 4s ease-out forwards;
   }
 
   .cellDragHandle {
@@ -1746,6 +1782,17 @@ body.dark {
         background: #252525;
         border-color: rgba(255, 255, 255, 0.12);
         color: var(--ion-text-color, #f8fafc);
+      }
+    }
+
+    .filterDropdowns .collapseAllBtn {
+      background: #252525;
+      border-color: rgba(255, 255, 255, 0.12);
+      color: var(--ion-text-color, #f8fafc);
+
+      &:hover:not(:disabled) {
+        background: #2d2d2d;
+        border-color: var(--ion-color-primary, #00aeef);
       }
     }
   }
@@ -2906,6 +2953,12 @@ body.dark {
             .colActionHead {
               text-align: right;
             }
+
+            .colOobDragHead {
+              width: 34px;
+              min-width: 34px;
+              padding: 10px 6px;
+            }
           }
 
           tbody tr {
@@ -2935,6 +2988,35 @@ body.dark {
             td {
               padding: 10px 14px;
               color: var(--ion-color-step-800, #1e293b);
+
+              &.colOobDragHandle {
+                width: 34px;
+                min-width: 34px;
+                padding: 10px 6px 10px 12px;
+                text-align: center;
+                vertical-align: middle;
+
+                .oobDragHandle {
+                  cursor: grab;
+                  display: inline-flex;
+                  align-items: center;
+                  justify-content: center;
+                  color: var(--ion-color-step-400, #94a3b8);
+                  font-size: 1.15rem;
+                  padding: 3px;
+                  border-radius: 4px;
+                  transition: color 0.15s ease, background 0.15s ease;
+
+                  &:hover {
+                    color: var(--ion-color-primary, #00aeef);
+                    background: var(--ion-color-step-100, #e2e8f0);
+                  }
+
+                  &:active {
+                    cursor: grabbing;
+                  }
+                }
+              }
 
               &.colOobCode {
                 .oobCodeBadge {
@@ -3219,6 +3301,15 @@ body.dark {
               td {
                 color: #e2e8f0;
 
+                &.colOobDragHandle .oobDragHandle {
+                  color: #717171;
+
+                  &:hover {
+                    color: var(--ion-color-primary, #00aeef);
+                    background: rgba(255, 255, 255, 0.08);
+                  }
+                }
+
                 &.colOobCode .oobCodeBadge {
                   background: rgba(99, 102, 241, 0.25);
                   color: #818cf8;
@@ -3232,6 +3323,82 @@ body.dark {
           }
         }
       }
+    }
+  }
+}
+
+.oobDropList.cdk-drop-list-dragging tr.oobRow:not(.cdk-drag-placeholder) {
+  transition: transform 220ms cubic-bezier(0, 0, 0.2, 1);
+}
+
+tr.oobRow.cdk-drag-preview {
+  display: table;
+  box-sizing: border-box;
+  border-radius: 10px;
+  font-size: 0.86rem;
+
+  td {
+    padding: 10px 14px;
+    vertical-align: middle;
+    color: var(--ion-color-step-800, #1e293b);
+
+    &.colOobDragHandle {
+      width: 34px;
+      padding: 10px 6px 10px 12px;
+      color: var(--ion-color-primary, #00aeef);
+    }
+
+    &.colOobCode .oobCodeBadge {
+      font-family: monospace;
+      font-weight: 600;
+      background: rgba(99, 102, 241, 0.12);
+      color: #4f46e5;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 0.82rem;
+    }
+
+    &.colOobName {
+      font-weight: 600;
+    }
+
+    &.colOobDesc {
+      color: var(--ion-color-step-500, #64748b);
+    }
+
+    .statusBadge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 10px;
+      font-size: 0.75rem;
+      font-weight: 600;
+
+      &.statusActive {
+        background: rgba(34, 197, 94, 0.12);
+        color: #16a34a;
+      }
+
+      &.statusInactive {
+        background: rgba(100, 116, 139, 0.12);
+        color: #64748b;
+      }
+    }
+  }
+}
+
+body.dark tr.oobRow.cdk-drag-preview {
+  background: #1e1e1e !important;
+
+  td {
+    color: #e2e8f0;
+
+    &.colOobCode .oobCodeBadge {
+      background: rgba(99, 102, 241, 0.25);
+      color: #818cf8;
+    }
+
+    &.colOobDesc {
+      color: #94a3b8;
     }
   }
 }

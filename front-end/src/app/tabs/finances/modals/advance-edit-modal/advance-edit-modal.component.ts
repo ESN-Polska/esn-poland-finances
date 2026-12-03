@@ -166,6 +166,7 @@ export class AdvanceEditModalComponent implements OnInit {
         documentGrossAmount: this.parsedPayoutAmount,
         remainingToPay: this.parsedPayoutAmount,
         documentCurrency: this.currency,
+        partyName: this.recipientName.trim(),
         initialDirectionFilter: 'OUTFLOW',
         customTitle: this.translate.instant('FINANCES.ADVANCES.LINK_PAYOUT_TX_TITLE'),
         customAmountLabel: this.translate.instant('FINANCES.ADVANCES.COL_AMOUNT')
@@ -216,6 +217,7 @@ export class AdvanceEditModalComponent implements OnInit {
         documentGrossAmount: targetAmt,
         remainingToPay: targetAmt,
         documentCurrency: this.currency,
+        partyName: this.recipientName.trim(),
         initialDirectionFilter: isTopUp ? 'OUTFLOW' : 'INFLOW',
         customTitle: this.translate.instant('FINANCES.ADVANCES.LINK_SETTLEMENT_TX_TITLE'),
         customAmountLabel: this.translate.instant(isTopUp ? 'FINANCES.ADVANCES.OP_TOP_UP' : 'FINANCES.ADVANCES.OP_RETURN')

@@ -69,7 +69,7 @@
             class="stdInput"
             [(ngModel)]="issuedByTaxId"
             [disabled]="!canEdit"
-            placeholder="NIP sprzedawcy..."
+            [placeholder]="'FINANCES.DOCUMENTS.FIELD_ISSUED_BY_NIP_PH' | translate"
           />
         </div>
       </div>
@@ -93,7 +93,7 @@
             class="stdInput"
             [(ngModel)]="issuedToTaxId"
             [disabled]="!canEdit"
-            placeholder="NIP nabywcy..."
+            [placeholder]="'FINANCES.DOCUMENTS.FIELD_ISSUED_TO_NIP_PH' | translate"
           />
         </div>
       </div>
@@ -141,18 +141,21 @@
     <div class="formSection">
       <h4 class="sectionHeading">{{ 'FINANCES.DOCUMENTS.SECTION_AMOUNTS' | translate }}</h4>
       <div class="inputGrid4">
-        <div class="inputField" [class.activeCalcField]="isGrossCalculationMode">
+        <div class="inputField" [class.activeCalcField]="effectiveUseGrossForBudget">
           <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.COL_GROSS' | translate }} ({{ currency }}) *</label>
           <input
             type="number"
             step="0.01"
             class="stdInput"
-            [class.boldInput]="isGrossCalculationMode"
+            [class.boldInput]="effectiveUseGrossForBudget"
             [(ngModel)]="grossAmount"
             (ngModelChange)="onGrossAmountChange()"
             [disabled]="!canEdit"
             placeholder="0.00"
           />
+          <div class="fxSubHint" *ngIf="currency === 'EUR' && exchangeRate">
+            {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ ((grossAmount || 0) * exchangeRate) | financeNumber:{ currency: 'PLN' } }}
+          </div>
         </div>
 
         <div class="inputField">
@@ -160,27 +163,33 @@
           <input
             type="number"
             step="0.01"
+            class="stdInput"
+            [(ngModel)]="vatAmount"
+            (ngModelChange)="onVatAmountChange()"
+            [disabled]="!canEdit"
+            placeholder="0.00"
+          />
+          <div class="fxSubHint" *ngIf="currency === 'EUR' && exchangeRate">
+            {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ ((vatAmount || 0) * exchangeRate) | financeNumber:{ currency: 'PLN' } }}
+          </div>
+        </div>
+
+        <div class="inputField" [class.activeCalcField]="!effectiveUseGrossForBudget">
+          <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.COL_NET' | translate }} ({{ currency }})</label>
+          <input
+            type="number"
+            step="0.01"
             class="stdInput readonlyInput"
-            [ngModel]="vatAmount"
+            [class.boldInput]="!effectiveUseGrossForBudget"
+            [ngModel]="netAmount"
             readonly
             tabindex="-1"
             [disabled]="!canEdit"
             placeholder="0.00"
           />
-        </div>
-
-        <div class="inputField" [class.activeCalcField]="!isGrossCalculationMode">
-          <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.COL_NET' | translate }} ({{ currency }})</label>
-          <input
-            type="number"
-            step="0.01"
-            class="stdInput"
-            [class.boldInput]="!isGrossCalculationMode"
-            [(ngModel)]="netAmount"
-            (ngModelChange)="onNetAmountChange()"
-            [disabled]="!canEdit"
-            placeholder="0.00"
-          />
+          <div class="fxSubHint" *ngIf="currency === 'EUR' && exchangeRate">
+            {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ ((netAmount || 0) * exchangeRate) | financeNumber:{ currency: 'PLN' } }}
+          </div>
         </div>
 
         <div class="inputField">
@@ -189,37 +198,41 @@
             <option value="PLN">PLN</option>
             <option value="EUR">EUR</option>
           </select>
-        </div>
-      </div>
-
-      <div class="fxRateBanner" *ngIf="currency === 'EUR'">
-        <ng-container *ngIf="isLoadingExchangeRate">
-          <ion-spinner name="dots"></ion-spinner>
-          <span>{{ 'FINANCES.DOCUMENTS.FX_LOADING' | translate }}</span>
-        </ng-container>
-        <ng-container *ngIf="!isLoadingExchangeRate && exchangeRate && exchangeDate">
-          <ion-icon name="swap-horizontal-outline"></ion-icon>
-          <span>
-            1 EUR =
+          <div class="fxSubHint" *ngIf="currency === 'EUR' && isLoadingExchangeRate">
+            <ion-spinner name="dots"></ion-spinner>
+          </div>
+          <div
+            class="fxSubHint"
+            *ngIf="currency === 'EUR' && !isLoadingExchangeRate && exchangeRate && exchangeDate"
+            [title]="'FINANCES.DOCUMENTS.FX_RATE_DATE' | translate:{ date: (exchangeDate | appDate) }"
+          >
+            {{ 'REQUESTS.FIELDS.EXCHANGE_RATE' | translate }}:
             <a
               [href]="'https://api.nbp.pl/api/exchangerates/rates/A/EUR/' + exchangeDate + '/'"
               target="_blank"
               rel="noopener noreferrer"
-              class="nbpRateLink"
+              class="nbpInlineLink"
             >{{ exchangeRate | number:'1.4-4' }}</a>
-            PLN ({{ 'FINANCES.DOCUMENTS.FX_RATE_DATE' | translate:{ date: (exchangeDate | appDate) } }})
-            <ng-container *ngIf="grossAmount > 0 || netAmount > 0">
-              • {{ 'FINANCES.DOCUMENTS.FX_BUDGET_PLN' | translate:{
-                net: ((netAmount * exchangeRate) | financeNumber:{ currency: 'PLN' }),
-                gross: ((grossAmount * exchangeRate) | financeNumber:{ currency: 'PLN' })
-              } }}
-            </ng-container>
-          </span>
-        </ng-container>
-        <ng-container *ngIf="!isLoadingExchangeRate && (!exchangeRate || !exchangeDate)">
-          <ion-icon name="information-circle-outline"></ion-icon>
-          <span>{{ 'FINANCES.DOCUMENTS.FX_AUTO_HINT' | translate }}</span>
-        </ng-container>
+          </div>
+          <div class="fxSubHint" *ngIf="currency === 'EUR' && !isLoadingExchangeRate && (!exchangeRate || !exchangeDate)">
+            {{ 'FINANCES.DOCUMENTS.FX_AUTO_SHORT' | translate }}
+          </div>
+        </div>
+      </div>
+
+      <div class="vatDeductibleRow" *ngIf="docType !== 'REVENUE'">
+        <label class="vatCheckboxLabel">
+          <input
+            type="checkbox"
+            [(ngModel)]="isVatDeductible"
+            (ngModelChange)="onVatDeductibleChange()"
+            [disabled]="!canEdit"
+          />
+          <span>{{ 'FINANCES.DOCUMENTS.FIELD_VAT_DEDUCTIBLE' | translate }}</span>
+        </label>
+        <span class="budgetGrossPill" *ngIf="effectiveUseGrossForBudget && !isGrossCalculationMode">
+          {{ 'FINANCES.DOCUMENTS.BUDGET_MODE_GROSS_HINT' | translate }}
+        </span>
       </div>
     </div>
 
@@ -297,11 +310,19 @@
 
         <div class="linkedTxList" *ngIf="linkedTransactions.length > 0">
           <div class="linkedTxItem" *ngFor="let lt of linkedTransactions; let i = index">
-            <div class="ltInfo">
-              <span class="ltDate">{{ lt.date | appDate }}</span>
+            <button
+              type="button"
+              class="ltInfo ltInfoBtn"
+              (click)="jumpToTransaction(lt, $event)"
+              [title]="'FINANCES.DOCUMENTS.JUMP_TX_TITLE' | translate"
+            >
+              <span class="ltDateRow">
+                <span class="ltDate">{{ lt.date | appDate }}</span>
+                <ion-icon name="open-outline" class="ltJumpIcon"></ion-icon>
+              </span>
               <span class="ltParty">{{ lt.counterparty || lt.transferTitle }}</span>
               <span class="ltTitle" *ngIf="lt.counterparty && lt.transferTitle && lt.transferTitle !== lt.counterparty">{{ lt.transferTitle }}</span>
-            </div>
+            </button>
             <div class="ltAmountBox">
               <label>{{ 'FINANCES.DOCUMENTS.ALLOCATED_TX_AMOUNT' | translate }}:</label>
               <input
@@ -329,7 +350,12 @@
     <!-- 5. Code Allocations (Budget lines, sub-budgets, sections, out-of-budget) -->
     <div class="formSection">
       <div class="sectionHeaderRow">
-        <h4 class="sectionHeading">{{ 'FINANCES.DOCUMENTS.SECTION_ALLOCATIONS' | translate }}</h4>
+        <div class="sectionTitleWithTag">
+          <h4 class="sectionHeading">{{ 'FINANCES.DOCUMENTS.SECTION_ALLOCATIONS' | translate }}</h4>
+          <span class="allocModeTag" [class.grossMode]="effectiveUseGrossForBudget">
+            {{ (effectiveUseGrossForBudget ? 'FINANCES.DOCUMENTS.ALLOC_MODE_GROSS' : 'FINANCES.DOCUMENTS.ALLOC_MODE_NET') | translate }}
+          </span>
+        </div>
         <div class="deltaBadge" [class.valid]="allocationDelta === 0" [class.invalid]="allocationDelta !== 0">
           {{ 'FINANCES.DOCUMENTS.ALLOCATION_DELTA' | translate }}: {{ allocationDelta | number:'1.2-2' }} {{ currency }}
         </div>
@@ -349,7 +375,7 @@
 
           <div class="allocAmountCol">
             <input
-              *ngIf="isGrossCalculationMode"
+              *ngIf="effectiveUseGrossForBudget"
               type="number"
               step="0.01"
               class="stdInput"
@@ -358,7 +384,7 @@
               placeholder="0.00"
             />
             <input
-              *ngIf="!isGrossCalculationMode"
+              *ngIf="!effectiveUseGrossForBudget"
               type="number"
               step="0.01"
               class="stdInput"

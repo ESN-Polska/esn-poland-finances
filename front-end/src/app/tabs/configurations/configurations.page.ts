@@ -490,6 +490,86 @@ export class ConfigurationsPage implements OnInit {
     await alert.present();
   }
 
+  async changeDefaultDocumentEntityName(): Promise<void> {
+    if (!this.canModifyFinances() || !this.configurations?.financesConfig) return;
+    const currentVal = this.configurations.financesConfig.defaultDocumentEntityName || '';
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_NAME'),
+      subHeader: this.translate.instant('CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_NAME_I'),
+      inputs: [
+        {
+          name: 'entityName',
+          type: 'text',
+          value: currentVal,
+          placeholder: this.translate.instant('CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_NAME_PH')
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.SAVE'),
+          handler: async data => {
+            const val = String(data.entityName || '').trim();
+            const updated = new Configurations(this.configurations);
+            if (!updated.financesConfig) {
+              updated.financesConfig = { ...DEFAULT_FINANCES_CONFIGURATIONS };
+            }
+            updated.financesConfig.defaultDocumentEntityName = val;
+            this.configurations.financesConfig!.defaultDocumentEntityName = val;
+            await this.updateConfigurations(updated);
+            return true;
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async changeDefaultDocumentEntityNip(): Promise<void> {
+    if (!this.canModifyFinances() || !this.configurations?.financesConfig) return;
+    const currentNip = this.configurations.financesConfig.defaultDocumentEntityNip || '';
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_NIP'),
+      subHeader: this.translate.instant('CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_NIP_I'),
+      inputs: [
+        {
+          name: 'entityNip',
+          type: 'text',
+          value: currentNip,
+          placeholder: '5252412345'
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.SAVE'),
+          handler: async data => {
+            const raw = String(data.entityNip || '').trim();
+            const normalized = normalizeNip(raw);
+            if (raw && !isValidPolishNip(raw)) {
+              const toast = await this.toastCtrl.create({
+                message: this.translate.instant('FINANCES.SECTIONS.INVALID_NIP'),
+                duration: 2800,
+                color: 'warning'
+              });
+              await toast.present();
+              return false;
+            }
+            const updated = new Configurations(this.configurations);
+            if (!updated.financesConfig) {
+              updated.financesConfig = { ...DEFAULT_FINANCES_CONFIGURATIONS };
+            }
+            updated.financesConfig.defaultDocumentEntityNip = normalized;
+            this.configurations.financesConfig!.defaultDocumentEntityNip = normalized;
+            await this.updateConfigurations(updated);
+            return true;
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
 
   canModifyExports(): boolean {
     const user = this.app.currentUser;

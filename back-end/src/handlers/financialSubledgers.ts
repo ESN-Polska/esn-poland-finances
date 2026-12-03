@@ -28,6 +28,7 @@ const DDB_TABLES = {
   documents: process.env.DDB_TABLE_accounting_documents || `${PROJECT}-${STAGE}-accounting_documents`,
   transactions: process.env.DDB_TABLE_cashflow_transactions || `${PROJECT}-${STAGE}-cashflow_transactions`,
   budgets: process.env.DDB_TABLE_annual_budgets || `${PROJECT}-${STAGE}-annual_budgets`,
+  fiscalReports: process.env.DDB_TABLE_fiscal_reports || `${PROJECT}-${STAGE}-fiscal_reports`,
   configurations: process.env.DDB_TABLE_configurations
 };
 
@@ -402,10 +403,11 @@ class FinancialSubledgersRC extends ResourceController {
     const oldProfileId = safeOldCode ? `profile_${safeOldCode}` : '';
     const newProfileId = safeNewCode ? `profile_${safeNewCode}` : '';
 
-    const [allSubledgers, allDocs, allTxs] = await Promise.all([
+    const [allSubledgers, allDocs, allTxs, allFiscal] = await Promise.all([
       ddb.scan({ TableName: DDB_TABLES.subledgers }).catch(() => []),
       ddb.scan({ TableName: DDB_TABLES.documents }).catch(() => []),
-      ddb.scan({ TableName: DDB_TABLES.transactions }).catch(() => [])
+      ddb.scan({ TableName: DDB_TABLES.transactions }).catch(() => []),
+      DDB_TABLES.fiscalReports ? ddb.scan({ TableName: DDB_TABLES.fiscalReports }).catch(() => []) : Promise.resolve([])
     ]);
 
     const yearsWithTargetCode = new Set<number>();
@@ -525,6 +527,30 @@ class FinancialSubledgersRC extends ResourceController {
       }
     }
 
+    const fiscalPuts: any[] = [];
+    for (const rep of allFiscal || []) {
+      if (!rep?.id || !Array.isArray(rep.dailyReports)) continue;
+      let repChanged = false;
+      for (const dr of rep.dailyReports) {
+        if (!dr) continue;
+        if (this.replaceMatchingCodes(dr, ['linkedBudgetCode'], oldLower, newCode)) {
+          repChanged = true;
+        }
+        if (Array.isArray(dr.codeAllocations)) {
+          for (const alloc of dr.codeAllocations) {
+            if (!alloc || (alloc.linkedCodeType && alloc.linkedCodeType !== 'SECTION_CODE')) continue;
+            if (this.replaceMatchingCodes(alloc, ['linkedCode', 'code'], oldLower, newCode)) {
+              repChanged = true;
+            }
+          }
+        }
+      }
+      if (repChanged) {
+        rep.updatedAt = now;
+        fiscalPuts.push(rep);
+      }
+    }
+
     await Promise.all([
       this.runInBatches(profileDeletes, 15, (id) =>
         ddb.delete({ TableName: DDB_TABLES.subledgers, Key: { id } })
@@ -537,7 +563,10 @@ class FinancialSubledgersRC extends ResourceController {
       ),
       this.runInBatches(txPuts, 15, (tx) =>
         ddb.put({ TableName: DDB_TABLES.transactions, Item: tx })
-      )
+      ),
+      ...(DDB_TABLES.fiscalReports
+        ? [this.runInBatches(fiscalPuts, 15, (rep) => ddb.put({ TableName: DDB_TABLES.fiscalReports!, Item: rep }))]
+        : [])
     ]);
   }
 

@@ -74,6 +74,7 @@
             inputmode="decimal"
             class="stdInput amountInput"
             [(ngModel)]="grossInput"
+            (ngModelChange)="onAmountsChange()"
             [disabled]="!canEdit"
             placeholder="0,00"
           />
@@ -89,6 +90,7 @@
             inputmode="decimal"
             class="stdInput amountInput"
             [(ngModel)]="vatInput"
+            (ngModelChange)="onAmountsChange()"
             [disabled]="!canEdit"
             placeholder="0,00"
           />
@@ -108,6 +110,140 @@
             tabindex="-1"
           />
         </div>
+      </div>
+    </div>
+
+    <!-- Linked Bank Transactions -->
+    <div class="formSection">
+      <div class="sectionHeaderRow">
+        <h4 class="sectionHeading">{{ 'FINANCES.FISCAL.LINKED_TRANSACTIONS_TITLE' | translate }}</h4>
+        <div class="paymentStatusChip" [class]="calculatedStatus.toLowerCase()">
+          <span class="statusDot"></span>
+          {{
+            calculatedStatus === 'PAID'
+              ? ('FINANCES.DOCUMENTS.STATUS_PAID' | translate)
+              : calculatedStatus === 'PARTIALLY_PAID'
+              ? ('FINANCES.DOCUMENTS.STATUS_PARTIALLY_PAID' | translate:{ paid: (totalPaidAmount | number:'1.2-2'), gross: (parsedGrossAmount | number:'1.2-2') })
+              : ('FINANCES.DOCUMENTS.STATUS_UNPAID' | translate)
+          }}
+        </div>
+      </div>
+
+      <div class="addTxRow" *ngIf="canEdit">
+        <ion-button
+          fill="outline"
+          color="primary"
+          class="openTxPickerBtn"
+          (click)="openTransactionPickerModal()"
+        >
+          <ion-icon slot="start" name="search-outline"></ion-icon>
+          {{ 'FINANCES.DOCUMENTS.SELECT_AND_LINK_TX_BTN' | translate }}
+        </ion-button>
+      </div>
+
+      <div class="linkedTxList" *ngIf="linkedTransactions.length > 0">
+        <div class="linkedTxItem" *ngFor="let lt of linkedTransactions; let i = index">
+          <button
+            type="button"
+            class="ltInfo ltInfoBtn"
+            (click)="jumpToTransaction(lt, $event)"
+            [title]="'FINANCES.DOCUMENTS.JUMP_TX_TITLE' | translate"
+          >
+            <span class="ltDateRow">
+              <span class="ltDate">{{ lt.date | appDate }}</span>
+              <ion-icon name="open-outline" class="ltJumpIcon"></ion-icon>
+            </span>
+            <span class="ltParty">{{ lt.counterparty || lt.transferTitle }}</span>
+            <span class="ltTitle" *ngIf="lt.counterparty && lt.transferTitle && lt.transferTitle !== lt.counterparty">{{ lt.transferTitle }}</span>
+          </button>
+          <div class="ltAmountBox">
+            <label>{{ 'FINANCES.DOCUMENTS.ALLOCATED_TX_AMOUNT' | translate }}:</label>
+            <input
+              type="number"
+              step="0.01"
+              class="stdInput allocInput"
+              [(ngModel)]="lt.amount"
+              [disabled]="!canEdit"
+            />
+            <span class="currencyTag">PLN</span>
+            <button
+              *ngIf="canEdit"
+              type="button"
+              class="removeBtn"
+              (click)="removeLinkedTransaction(i)"
+            >
+              <ion-icon name="trash-outline"></ion-icon>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <p class="emptyHint" *ngIf="linkedTransactions.length === 0">
+        {{ 'FINANCES.FISCAL.NO_DAILY_LINKED_TRANSACTIONS' | translate }}
+      </p>
+    </div>
+
+    <!-- Code Allocations (split onto budget lines, sub-budgets, sections, out-of-budget) -->
+    <div class="formSection">
+      <div class="sectionHeaderRow">
+        <div class="sectionTitleWithTag">
+          <h4 class="sectionHeading">{{ 'FINANCES.DOCUMENTS.SECTION_ALLOCATIONS' | translate }}</h4>
+          <span class="allocModeTag" [class.grossMode]="isGrossCalculationMode">
+            {{ (isGrossCalculationMode ? 'FINANCES.DOCUMENTS.ALLOC_MODE_GROSS' : 'FINANCES.DOCUMENTS.ALLOC_MODE_NET') | translate }}
+          </span>
+        </div>
+        <div class="deltaBadge" [class.valid]="allocationDelta === 0" [class.invalid]="allocationDelta !== 0">
+          {{ 'FINANCES.DOCUMENTS.ALLOCATION_DELTA' | translate }}: {{ allocationDelta | number:'1.2-2' }} PLN
+        </div>
+      </div>
+
+      <div class="allocationRowsList">
+        <div class="allocationRow" *ngFor="let alloc of codeAllocations; let i = index">
+          <div class="allocCodeCol">
+            <app-code-select
+              [year]="monthReport?.year"
+              [disabled]="!canEdit"
+              budgetLineType="REVENUE"
+              [(ngModel)]="alloc.code"
+              [placeholder]="'FINANCES.SELECT_CODE_PH' | translate"
+            ></app-code-select>
+          </div>
+
+          <div class="allocAmountCol">
+            <input
+              *ngIf="isGrossCalculationMode"
+              type="number"
+              step="0.01"
+              class="stdInput"
+              [(ngModel)]="alloc.allocatedGrossAmount"
+              [disabled]="!canEdit"
+              placeholder="0.00"
+            />
+            <input
+              *ngIf="!isGrossCalculationMode"
+              type="number"
+              step="0.01"
+              class="stdInput"
+              [(ngModel)]="alloc.allocatedNetAmount"
+              [disabled]="!canEdit"
+              placeholder="0.00"
+            />
+            <span class="currencyTag">PLN</span>
+          </div>
+
+          <div class="allocActionCol" *ngIf="canEdit && codeAllocations.length > 1">
+            <button type="button" class="removeBtn" (click)="removeAllocationRow(i)">
+              <ion-icon name="trash-outline"></ion-icon>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="allocActionsRow" *ngIf="canEdit">
+        <ion-button fill="outline" size="small" color="primary" (click)="addAllocationRow()">
+          <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+          {{ 'FINANCES.DOCUMENTS.ADD_ALLOCATION_ROW' | translate }}
+        </ion-button>
       </div>
     </div>
 

@@ -83,6 +83,8 @@ export interface FinancialModuleConfigurations {
     swiftBic?: string;
   };
   budgetOrganisationName?: LocalizedText;
+  defaultDocumentEntityName?: string;
+  defaultDocumentEntityNip?: string;
   ksefConfig?: KsefModuleConfiguration;
 }
 
@@ -92,6 +94,8 @@ export const DEFAULT_FINANCES_CONFIGURATIONS: FinancialModuleConfigurations = {
   defaultDiemsBudgetLineCode: undefined,
   firstYear: new Date().getFullYear(),
   csvImportScheme: 'ERSTE_BANK_POLSKA',
+  defaultDocumentEntityName: '',
+  defaultDocumentEntityNip: '',
   budgetOrganisationName: {
     en: 'ESN Poland',
     pl: 'ESN Polska'
@@ -909,6 +913,9 @@ export class Configurations extends Resource {
         en: this.clean(x.financesConfig?.budgetOrganisationName?.en, String, 'ESN Poland'),
         pl: this.clean(x.financesConfig?.budgetOrganisationName?.pl, String, 'ESN Polska')
       },
+      defaultDocumentEntityName: this.clean(x.financesConfig?.defaultDocumentEntityName, String, '').trim(),
+      defaultDocumentEntityNip: normalizeNip(this.clean(x.financesConfig?.defaultDocumentEntityNip, String, '')) ||
+        this.clean(x.financesConfig?.defaultDocumentEntityNip, String, '').trim(),
       ksefConfig: x.financesConfig?.ksefConfig ? {
         enabled: x.financesConfig.ksefConfig.enabled !== undefined
           ? Boolean(x.financesConfig.ksefConfig.enabled)
@@ -1364,6 +1371,12 @@ export class Configurations extends Resource {
     if (this.financesConfig?.ksefConfig?.esnPolandNip) {
       if (!isValidPolishNip(this.financesConfig.ksefConfig.esnPolandNip)) {
         errors.push('financesConfig.ksefConfig.esnPolandNip');
+      }
+    }
+
+    if (this.financesConfig?.defaultDocumentEntityNip) {
+      if (!isValidPolishNip(this.financesConfig.defaultDocumentEntityNip)) {
+        errors.push('financesConfig.defaultDocumentEntityNip');
       }
     }
 

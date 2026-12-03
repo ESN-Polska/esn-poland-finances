@@ -75,7 +75,11 @@
             </tr>
           </thead>
           <tbody>
-            <tr *ngFor="let t of pagedTransfers; let i = index">
+            <tr
+              *ngFor="let t of pagedTransfers; let i = index"
+              [id]="'transfer-' + t.id"
+              [class.highlightedRow]="highlightedTransferId === t.id"
+            >
               <td class="colIndex">{{ totalItems - ((currentPage - 1) * pageSize + i) }}</td>
               <td style="font-weight: 700; white-space: nowrap">{{ t.date | appDate }}</td>
               <td>

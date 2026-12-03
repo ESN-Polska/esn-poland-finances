@@ -159,6 +159,7 @@ export class DelegationEditModalComponent implements OnInit {
         documentGrossAmount: this.totalAmount,
         remainingToPay: this.totalAmount,
         documentCurrency: 'PLN',
+        partyName: this.recipientName.trim(),
         initialDirectionFilter: 'OUTFLOW',
         customTitle: this.translate.instant('FINANCES.DELEGATIONS.LINK_TX_TITLE'),
         customAmountLabel: this.translate.instant('FINANCES.DELEGATIONS.COL_TOTAL')

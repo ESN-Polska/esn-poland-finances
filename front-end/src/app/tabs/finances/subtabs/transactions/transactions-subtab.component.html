@@ -224,8 +224,11 @@
                   </button>
                 </div>
 
-                <!-- Case 2: Direct multi-code split (only when no linked settlements) -->
-                <div *ngIf="!tx.settlements?.length && tx.directCodeSplits?.length && tx.directCodeSplits.length > 1" class="splitBadgeGroup">
+                <!-- Case 2: Direct multi-code split (or direct code splits combined with settlements) -->
+                <div
+                  *ngIf="tx.directCodeSplits?.length && (tx.directCodeSplits.length > 1 || tx.settlements?.length)"
+                  class="splitBadgeGroup"
+                >
                   <button
                     *ngFor="let sp of tx.directCodeSplits"
                     type="button"
@@ -239,16 +242,19 @@
                   </button>
                 </div>
 
-                <!-- Case 3: Single direct code (only when no linked settlements) -->
-                <div *ngIf="!tx.settlements?.length && (tx.directBudgetCode || tx.directCodeSplits?.length === 1)" class="codeWrapper">
+                <!-- Case 3: Single direct code (when no settlements are linked) -->
+                <div *ngIf="!tx.settlements?.length && ((tx.directBudgetCode && !tx.directCodeSplits?.length) || tx.directCodeSplits?.length === 1)" class="codeWrapper">
                   <button
                     type="button"
                     class="codeBadgeBtn"
                     (click)="jumpToBudgetLine(tx.directBudgetCode || tx.directCodeSplits![0].code); $event.stopPropagation()"
-                    [title]="'FINANCES.BUDGET.LINE_LABEL' | translate"
+                    [title]="tx.directCodeSplits?.length === 1 ? getSplitTooltip(tx) : ('FINANCES.BUDGET.LINE_LABEL' | translate)"
                   >
                     <ion-icon name="pricetag-outline"></ion-icon>
-                    {{ tx.directBudgetLineCode || tx.directCodeSplits![0].code }}
+                    <span>{{ tx.directBudgetLineCode || tx.directCodeSplits![0].code }}</span>
+                    <span class="splitAmt" *ngIf="isSingleDirectSplitPartial(tx)">
+                      {{ tx.directCodeSplits![0].amount | number:'1.2-2' }}
+                    </span>
                   </button>
                 </div>
 
@@ -271,16 +277,24 @@
 
               <!-- Actions -->
               <td class="colActions" *ngIf="canEdit && !isArchived">
-                <ion-button
-                  fill="outline"
-                  size="small"
-                  color="primary"
-                  class="optionsBtn"
-                  (click)="openTransactionOptionsModal(tx); $event.stopPropagation()"
-                >
-                  <ion-icon slot="start" name="options-outline"></ion-icon>
-                  {{ 'FINANCES.TRANSACTIONS.OPTIONS_BTN' | translate }}
-                </ion-button>
+                <div class="actionsRow" (click)="$event.stopPropagation()">
+                  <button
+                    type="button"
+                    class="actionIconBtn"
+                    (click)="openTransactionOptionsModal(tx)"
+                    [title]="'FINANCES.TRANSACTIONS.OPTIONS_BTN' | translate"
+                  >
+                    <ion-icon name="create-outline"></ion-icon>
+                  </button>
+                  <button
+                    type="button"
+                    class="actionIconBtn dangerBtn"
+                    (click)="confirmDeleteTransaction(tx, $event)"
+                    [title]="'COMMON.DELETE' | translate"
+                  >
+                    <ion-icon name="trash-outline"></ion-icon>
+                  </button>
+                </div>
               </td>
             </tr>
           </tbody>

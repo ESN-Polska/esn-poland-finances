@@ -80,6 +80,27 @@
             <ion-icon name="funnel-outline"></ion-icon>
             {{ 'FINANCES.DOCUMENTS.TX_PICKER_FILTER_UNSETTLED' | translate }} ({{ unsettledCount }})
           </button>
+          <button
+            *ngIf="targetMatchAmount > 0"
+            type="button"
+            class="filterChip matchFilter"
+            [class.active]="amountMatchOnly"
+            (click)="toggleAmountMatchOnly()"
+          >
+            <ion-icon name="checkmark-circle-outline"></ion-icon>
+            {{ 'FINANCES.DOCUMENTS.TX_PICKER_EXACT_MATCH' | translate }} ({{ amountMatchCount }})
+          </button>
+          <button
+            *ngIf="year"
+            type="button"
+            class="filterChip adjacent"
+            [class.active]="includeAdjacentYears"
+            (click)="toggleAdjacentYears()"
+          >
+            <ion-icon name="calendar-outline"></ion-icon>
+            {{ 'FINANCES.DOCUMENTS.TX_PICKER_ADJACENT_YEARS' | translate:{ prev: year - 1, next: year + 1 } }}
+            <ion-spinner *ngIf="loadingAdjacent" name="dots" style="width: 14px; height: 14px;"></ion-spinner>
+          </button>
         </div>
 
         <span class="resultsCount">
@@ -128,6 +149,18 @@
             <span class="matchPill" *ngIf="!isAlreadyLinked(tx) && isExactAmountMatch(tx)">
               <ion-icon name="checkmark-circle-outline"></ion-icon>
               {{ 'FINANCES.DOCUMENTS.TX_PICKER_EXACT_MATCH' | translate }}
+            </span>
+
+            <span class="partyMatchPill" *ngIf="!isAlreadyLinked(tx) && isPartyMatch(tx)">
+              {{ 'FINANCES.TRANSACTIONS.BADGE_PARTY_MATCH' | translate }}
+            </span>
+
+            <span class="currencyWarnPill" *ngIf="(tx.currency || 'PLN').toUpperCase() !== (documentCurrency || 'PLN').toUpperCase()">
+              {{ 'FINANCES.TRANSACTIONS.BADGE_CURRENCY_MISMATCH' | translate:{ target: documentCurrency || 'PLN', tx: tx.currency || 'PLN' } }}
+            </span>
+
+            <span class="yearPill" *ngIf="year && tx.year !== year">
+              {{ tx.year }}
             </span>
 
             <span class="linkedPill" *ngIf="isAlreadyLinked(tx)">

@@ -27,6 +27,7 @@ import { SubBudgetEditModalComponent } from './modals/sub-budget-edit-modal/sub-
 import { DepositEditModalComponent } from './modals/deposit-edit-modal/deposit-edit-modal.component';
 import { DelegationEditModalComponent } from './modals/delegation-edit-modal/delegation-edit-modal.component';
 import { AdvanceEditModalComponent } from './modals/advance-edit-modal/advance-edit-modal.component';
+import { BudgetLinkedItemsModalComponent } from './modals/budget-linked-items-modal/budget-linked-items-modal.component';
 
 // Subtabs
 import { SummarySubtabComponent } from './subtabs/summary/summary-subtab.component';
@@ -70,6 +71,7 @@ import { AppDatePipe } from '../../pipes/app-date.pipe';
     DepositEditModalComponent,
     DelegationEditModalComponent,
     AdvanceEditModalComponent,
+    BudgetLinkedItemsModalComponent,
     SummarySubtabComponent,
     BudgetSubtabComponent,
     DocumentsSubtabComponent,

@@ -4,22 +4,26 @@ import { AnnualBudget, DynamicBudgetGroup, BudgetLineItem, isBudgetGroup, isBudg
 import { BankTransactionRecord } from '../models/cashflow-transaction.model';
 import { Configurations } from '../models/configurations.model';
 import { DelegationRecord, InternalTransfer, MeetingRecord, TermDeposit } from '../models/subledgers.model';
+import { FiscalDailyReport, FiscalMonthlyReport } from '../models/fiscal-report.model';
 import { NbpRateResult, resolveNbpEurRatesForDates } from './nbpExchangeRate';
 
 export interface BudgetExecutionTables {
   documents: string;
   transactions: string;
   subledgers: string;
+  fiscalReports?: string;
 }
 
 interface LoadedExecutionInputs {
   isGrossMode: boolean;
   fallbackEurRate: number;
   activeDocs: DocumentRecord[];
+  activeDailyFiscalReports: FiscalDailyReport[];
   parsedDelegations: DelegationRecord[];
   rawMeetings: any[];
   parsedTransfers: InternalTransfer[];
   directCodedTxs: BankTransactionRecord[];
+  delegationPayoutTxIds: Set<string>;
   parsedDeposits: TermDeposit[];
   resolvedDepositRates: Map<string, number>;
 }
@@ -28,29 +32,39 @@ function round2(val: number): number {
   return Math.round((Number(val) || 0) * 100) / 100;
 }
 
-function getDocumentAllocationAmount(doc: DocumentRecord, alloc: any, isGrossMode: boolean): number {
+function resolveCodeAllocationAmount(
+  totalGross: number,
+  totalNet: number,
+  allAllocs: any[],
+  alloc: any,
+  useGross: boolean
+): number {
   const gross = Number(alloc?.allocatedGrossAmount ?? alloc?.amount) || 0;
-  if (isGrossMode) {
+  if (useGross) {
     return gross;
   }
 
   const net = Number(alloc?.allocatedNetAmount);
-  const allAllocs = doc.codeAllocations || [];
   const totalAllocNet = allAllocs.reduce((s, a) => s + (Number(a.allocatedNetAmount) || 0), 0);
   const totalAllocGross = allAllocs.reduce((s, a) => s + (Number(a.allocatedGrossAmount ?? a.amount) || 0), 0);
   const looksLikeLegacyGrossCopy =
-    doc.grossAmount > 0 &&
-    Math.abs(doc.grossAmount - (doc.netAmount || 0)) > 0.05 &&
+    totalGross > 0 &&
+    Math.abs(totalGross - (totalNet || 0)) > 0.05 &&
     Math.abs(totalAllocNet - totalAllocGross) <= 0.05 &&
     totalAllocNet > 0;
 
-  if (!looksLikeLegacyGrossCopy && !isNaN(net) && (net > 0 || (doc.netAmount || 0) === 0)) {
+  if (!looksLikeLegacyGrossCopy && !isNaN(net) && (net > 0 || (totalNet || 0) === 0)) {
     return net;
   }
-  if (doc.grossAmount > 0 && gross > 0) {
-    return round2((gross / doc.grossAmount) * (doc.netAmount || 0));
+  if (totalGross > 0 && gross > 0) {
+    return round2((gross / totalGross) * (totalNet || 0));
   }
   return 0;
+}
+
+function getDocumentAllocationAmount(doc: DocumentRecord, alloc: any, isGrossMode: boolean): number {
+  const useGross = isGrossMode || (doc.documentType !== 'REVENUE' && doc.isVatDeductible === false);
+  return resolveCodeAllocationAmount(doc.grossAmount, doc.netAmount || 0, doc.codeAllocations || [], alloc, useGross);
 }
 
 function extractDepositInterestEventsForYear(
@@ -123,7 +137,7 @@ async function loadExecutionInputs(
   const isGrossMode = configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
   const yearPrefix = String(yr);
 
-  const [docsPrev, docsCurr, docsNext, rawDelegations, rawMeetings, rawTransfers, rawTxs, rawDeposits] = await Promise.all([
+  const [docsPrev, docsCurr, docsNext, rawDelegations, rawMeetings, rawTransfers, rawTxs, rawDeposits, rawFiscal] = await Promise.all([
     ddb
       .query({
         TableName: tables.documents,
@@ -204,7 +218,18 @@ async function loadExecutionInputs(
             ExpressionAttributeNames: { '#yr': 'year', '#tp': 'subledgerType' },
             ExpressionAttributeValues: { ':year': yr, ':type': 'deposits' }
           })
+          .catch(() => []),
+    tables.fiscalReports
+      ? ddb
+          .query({
+            TableName: tables.fiscalReports,
+            IndexName: 'byYear',
+            KeyConditionExpression: '#yr = :year',
+            ExpressionAttributeNames: { '#yr': 'year' },
+            ExpressionAttributeValues: { ':year': yr }
+          })
           .catch(() => [])
+      : Promise.resolve([])
   ]);
 
   // Deduplicate documents queried across [yr - 1, yr, yr + 1]
@@ -246,10 +271,9 @@ async function loadExecutionInputs(
       const txDate = (tx.bookingDate || tx.operationDate || '').substring(0, 10);
       if (txDate && txDate > asOfDate) continue;
     }
-    if ((tx.settlements && tx.settlements.length > 0) || delegationPayoutTxIds.has(tx.id)) {
-      continue;
-    }
-    if ((tx.directCodeSplits && tx.directCodeSplits.length > 0) || tx.directBudgetCode) {
+    const hasExplicitSplits = Boolean(tx.directCodeSplits && tx.directCodeSplits.length > 0);
+    const hasSettlements = Boolean(tx.settlements && tx.settlements.length > 0) || delegationPayoutTxIds.has(tx.id);
+    if (hasExplicitSplits || (!hasSettlements && tx.directBudgetCode)) {
       directCodedTxs.push(tx);
     }
   }
@@ -329,14 +353,29 @@ async function loadExecutionInputs(
     }
   }
 
+  const activeDailyFiscalReports: FiscalDailyReport[] = [];
+  for (const rawRep of rawFiscal || []) {
+    const rep = new FiscalMonthlyReport(rawRep);
+    for (const dr of rep.dailyReports || []) {
+      const drDate = (dr.saleDate || dr.printDate || '').substring(0, 10);
+      if (drDate && !drDate.startsWith(yearPrefix)) continue;
+      if (asOfDate && drDate && drDate > asOfDate) continue;
+      if ((dr.codeAllocations?.length || 0) > 0) {
+        activeDailyFiscalReports.push(dr);
+      }
+    }
+  }
+
   return {
     isGrossMode,
     fallbackEurRate,
     activeDocs,
+    activeDailyFiscalReports,
     parsedDelegations,
     rawMeetings: rawMeetings || [],
     parsedTransfers,
     directCodedTxs,
+    delegationPayoutTxIds,
     parsedDeposits,
     resolvedDepositRates
   };
@@ -367,10 +406,12 @@ export async function applyLiveBudgetExecution(
     isGrossMode,
     fallbackEurRate,
     activeDocs,
+    activeDailyFiscalReports,
     parsedDelegations,
     rawMeetings,
     parsedTransfers,
     directCodedTxs,
+    delegationPayoutTxIds,
     parsedDeposits,
     resolvedDepositRates
   } = await loadExecutionInputs(
@@ -469,6 +510,18 @@ export async function applyLiveBudgetExecution(
     }
   }
 
+  // 1b. Fiscal Daily Reports (cash-register sales -> REVENUE)
+  for (const dr of activeDailyFiscalReports) {
+    const allocs = dr.codeAllocations || [];
+    for (const alloc of allocs) {
+      const code = alloc.linkedCode || alloc.code;
+      if (!code) continue;
+      const baseAmount = resolveCodeAllocationAmount(dr.grossAmount, dr.netAmount || 0, allocs, alloc, isGrossMode);
+      if (!baseAmount) continue;
+      addActual(code, round2(baseAmount), 'REVENUE');
+    }
+  }
+
   // 2. Delegations (expenses + diems split codes)
   for (const del of parsedDelegations) {
     const delDate = (del.settledDate || del.startDate || del.receivedDate || '').substring(0, 10);
@@ -487,10 +540,11 @@ export async function applyLiveBudgetExecution(
     }
   }
 
-  // 3. Direct-coded Bank Transactions (ONLY when no documents/delegations/settlements are linked)
+  // 3. Direct-coded Bank Transactions (explicit directCodeSplits always apply; single legacy directBudgetCode only when no settlements are linked)
   for (const tx of directCodedTxs) {
     const rate = (tx.currency || 'PLN').toUpperCase() === 'EUR' ? (Number(tx.exchangeRate) || fallbackEurRate) : 1;
     const txFlow: 'REVENUE' | 'EXPENSE' = (Number(tx.amount) || 0) >= 0 ? 'REVENUE' : 'EXPENSE';
+    const hasSettlements = Boolean(tx.settlements && tx.settlements.length > 0) || delegationPayoutTxIds.has(tx.id);
     if (tx.directCodeSplits && tx.directCodeSplits.length > 0) {
       for (const sp of tx.directCodeSplits) {
         const spAmt = Math.abs(Number(sp.amount) || 0);
@@ -498,7 +552,7 @@ export async function applyLiveBudgetExecution(
           addActual(sp.code, round2(spAmt * rate), txFlow);
         }
       }
-    } else if (tx.directBudgetCode) {
+    } else if (!hasSettlements && tx.directBudgetCode) {
       const txAmt = Math.abs(Number(tx.amount) || 0);
       if (txAmt > 0) {
         addActual(tx.directBudgetCode, round2(txAmt * rate), txFlow);
@@ -576,9 +630,11 @@ export async function applyLiveSubBudgetsExecution(
   const {
     isGrossMode,
     activeDocs,
+    activeDailyFiscalReports,
     parsedDelegations,
     parsedTransfers,
-    directCodedTxs
+    directCodedTxs,
+    delegationPayoutTxIds
   } = await loadExecutionInputs(ddb, tables, year, fallbackEurRate, configurations, asOfDate, rateResolver);
 
   const revByCode = new Map<string, number>();
@@ -610,6 +666,18 @@ export async function applyLiveSubBudgetsExecution(
     }
   }
 
+  // 1b. Fiscal Daily Reports
+  for (const dr of activeDailyFiscalReports) {
+    const allocs = dr.codeAllocations || [];
+    for (const alloc of allocs) {
+      const code = alloc.linkedCode || alloc.code;
+      if (!code) continue;
+      const baseAmount = resolveCodeAllocationAmount(dr.grossAmount, dr.netAmount || 0, allocs, alloc, isGrossMode);
+      if (!baseAmount) continue;
+      addRev(code, round2(baseAmount));
+    }
+  }
+
   // 2. Delegations
   for (const del of parsedDelegations) {
     const delDate = (del.settledDate || del.startDate || del.receivedDate || '').substring(0, 10);
@@ -628,6 +696,7 @@ export async function applyLiveSubBudgetsExecution(
   for (const tx of directCodedTxs) {
     const rate = (tx.currency || 'PLN').toUpperCase() === 'EUR' ? (Number(tx.exchangeRate) || fallbackEurRate) : 1;
     const isInflow = (Number(tx.amount) || 0) >= 0;
+    const hasSettlements = Boolean(tx.settlements && tx.settlements.length > 0) || delegationPayoutTxIds.has(tx.id);
     if (tx.directCodeSplits && tx.directCodeSplits.length > 0) {
       for (const sp of tx.directCodeSplits) {
         const spAmt = Math.abs(Number(sp.amount) || 0);
@@ -637,7 +706,7 @@ export async function applyLiveSubBudgetsExecution(
           else addCost(sp.code, plnAmt);
         }
       }
-    } else if (tx.directBudgetCode) {
+    } else if (!hasSettlements && tx.directBudgetCode) {
       const txAmt = Math.abs(Number(tx.amount) || 0);
       if (txAmt > 0) {
         const plnAmt = round2(txAmt * rate);

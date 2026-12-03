@@ -121,6 +121,10 @@
       cursor: pointer;
     }
 
+    &.highlightedRow {
+      animation: highlightRowFade 4s ease-out forwards;
+    }
+
     &:hover {
       background: var(--table-row-hover-bg, #f1f5f9);
     }

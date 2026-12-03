@@ -2066,6 +2066,52 @@
           </ion-button>
         </ion-item>
 
+        <!-- Default Document Entity Name -->
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_NAME' | translate }}</ion-label>
+          <ion-input
+            readonly
+            [value]="configurations.financesConfig?.defaultDocumentEntityName || ''"
+            [placeholder]="'CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_NAME_PH' | translate"
+            (click)="canModifyFinances() && changeDefaultDocumentEntityName()"
+          ></ion-input>
+          <ion-note slot="helper">{{ 'CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_NAME_I' | translate }}</ion-note>
+          <ion-button
+            slot="end"
+            fill="clear"
+            color="medium"
+            class="ion-margin-top"
+            *ngIf="canModifyFinances()"
+            (click)="changeDefaultDocumentEntityName()"
+            [title]="'COMMON.EDIT' | translate"
+          >
+            <ion-icon name="pencil" slot="icon-only"></ion-icon>
+          </ion-button>
+        </ion-item>
+
+        <!-- Default Document Entity NIP -->
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_NIP' | translate }}</ion-label>
+          <ion-input
+            readonly
+            [value]="configurations.financesConfig?.defaultDocumentEntityNip || ''"
+            [placeholder]="'CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_NIP_PH' | translate"
+            (click)="canModifyFinances() && changeDefaultDocumentEntityNip()"
+          ></ion-input>
+          <ion-note slot="helper">{{ 'CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_NIP_I' | translate }}</ion-note>
+          <ion-button
+            slot="end"
+            fill="clear"
+            color="medium"
+            class="ion-margin-top"
+            *ngIf="canModifyFinances()"
+            (click)="changeDefaultDocumentEntityNip()"
+            [title]="'COMMON.EDIT' | translate"
+          >
+            <ion-icon name="pencil" slot="icon-only"></ion-icon>
+          </ion-button>
+        </ion-item>
+
         <ion-item>
           <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_CALCULATION_MODE' | translate }}</ion-label>
           <ion-select

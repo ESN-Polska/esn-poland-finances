@@ -1,12 +1,14 @@
 import { Component, OnInit, OnDestroy, inject } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import { ToastController, AlertController, ModalController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 import { FinancesStateService } from '../../../../services/finances-state.service';
+import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import { MediaService } from '../../../../common/media.service';
-import { FiscalMonthlyReport, FiscalDailyReport } from '@models/fiscal-report.model';
+import { FiscalMonthlyReport, FiscalDailyReport, FiscalLinkedTransaction } from '@models/fiscal-report.model';
 import { DocumentAttachmentItem } from '@models/accounting-document.model';
 import { AppPermission } from '@models/configurations.model';
 import { FiscalDailyReportModalComponent } from '../../modals/fiscal-daily-report-modal/fiscal-daily-report-modal.component';
@@ -18,7 +20,9 @@ import { FiscalDailyReportModalComponent } from '../../modals/fiscal-daily-repor
 })
 export class FiscalSubtabComponent implements OnInit, OnDestroy {
   public stateService = inject(FinancesStateService);
+  public navService = inject(FinancesNavigationService);
   private financesService = inject(FinancesService);
+  private route = inject(ActivatedRoute);
   public app = inject(AppService);
   private mediaService = inject(MediaService);
   private toastCtrl = inject(ToastController);
@@ -34,10 +38,29 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
   editingMonthlyNotes: boolean = false;
   monthlyNotesDraft: string = '';
   savingMonthlyNotes: boolean = false;
+  highlightedDailyId: string | null = null;
+  private pendingTargetReportId: string | null = null;
+  private clearHighlightTimer?: ReturnType<typeof setTimeout>;
 
   private subs: Subscription[] = [];
 
   ngOnInit(): void {
+    const snapTarget = this.route.snapshot.queryParams['targetId'];
+    if (snapTarget) {
+      this.pendingTargetReportId = snapTarget;
+    }
+
+    this.subs.push(
+      this.navService.jumpTarget$.subscribe((target) => {
+        if (target?.subtab === 'FISCAL' && target.targetId) {
+          this.pendingTargetReportId = target.targetId;
+          if (this.reports.length > 0) {
+            this.resolveAndHighlightJumpTarget(target.targetId);
+          }
+        }
+      })
+    );
+
     this.subs.push(
       this.stateService.activeYear$.subscribe((year) => {
         this.loadFiscalReports(year);
@@ -47,6 +70,56 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.subs.forEach((s) => s.unsubscribe());
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+    }
+  }
+
+  private resolveAndHighlightJumpTarget(rawTargetId: string): boolean {
+    const sepIdx = rawTargetId.indexOf('::');
+    const monthId = sepIdx > 0 ? rawTargetId.substring(0, sepIdx) : rawTargetId;
+    const dailyId = sepIdx > 0 ? rawTargetId.substring(sepIdx + 2) : '';
+
+    let matchedMonth = this.reports.find((r) => r.id === monthId);
+    let matchedDailyId: string | null = null;
+
+    if (matchedMonth && dailyId) {
+      const dr = (matchedMonth.dailyReports || []).find((d) => d.id === dailyId);
+      if (dr) matchedDailyId = dr.id;
+    }
+
+    if (!matchedMonth) {
+      for (const rep of this.reports) {
+        const dr = (rep.dailyReports || []).find((d) => d.id === rawTargetId || (dailyId && d.id === dailyId));
+        if (dr) {
+          matchedMonth = rep;
+          matchedDailyId = dr.id;
+          break;
+        }
+      }
+    }
+
+    if (!matchedMonth) return false;
+
+    this.selectedMonthReport = matchedMonth;
+    this.editingMonthlyNotes = false;
+    this.pendingTargetReportId = null;
+    this.navService.clearJumpTarget({ replaceUrl: true });
+
+    if (matchedDailyId) {
+      this.highlightedDailyId = matchedDailyId;
+      if (this.clearHighlightTimer) clearTimeout(this.clearHighlightTimer);
+      this.clearHighlightTimer = setTimeout(() => {
+        this.highlightedDailyId = null;
+        this.clearHighlightTimer = undefined;
+      }, 4000);
+      setTimeout(() => {
+        const el = document.getElementById(`fiscal-daily-${matchedDailyId}`);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 120);
+    }
+
+    return true;
   }
 
   get canEdit(): boolean {
@@ -73,12 +146,17 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
       loaded.sort((a, b) => a.monthNumber - b.monthNumber);
       this.reports = loaded;
       if (this.reports.length > 0) {
-        const currentMonth = new Date().getMonth() + 1;
-        const targetMonthNum = prevMonthNum ?? currentMonth;
-        this.selectedMonthReport =
-          this.reports.find((r) => r.monthNumber === targetMonthNum) ||
-          this.reports.find((r) => r.monthNumber === currentMonth) ||
-          this.reports[0];
+        if (this.pendingTargetReportId) {
+          this.resolveAndHighlightJumpTarget(this.pendingTargetReportId);
+        }
+        if (!this.selectedMonthReport || !this.reports.some((r) => r.id === this.selectedMonthReport?.id)) {
+          const currentMonth = new Date().getMonth() + 1;
+          const targetMonthNum = prevMonthNum ?? currentMonth;
+          this.selectedMonthReport =
+            this.reports.find((r) => r.monthNumber === targetMonthNum) ||
+            this.reports.find((r) => r.monthNumber === currentMonth) ||
+            this.reports[0];
+        }
       } else {
         this.selectedMonthReport = null;
       }
@@ -118,7 +196,8 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
       componentProps: {
         monthReport,
         canEdit: this.canEdit && !this.isArchived
-      }
+      },
+      cssClass: 'modal-large'
     });
     await modal.present();
     const { data, role } = await modal.onWillDismiss();
@@ -134,7 +213,6 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
     event?: MouseEvent
   ): Promise<void> {
     if (event) event.stopPropagation();
-    if (!this.canEdit || this.isArchived) return;
 
     const modal = await this.modalCtrl.create({
       component: FiscalDailyReportModalComponent,
@@ -143,7 +221,8 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
         dailyReport: daily,
         dailyIndex: index,
         canEdit: this.canEdit && !this.isArchived
-      }
+      },
+      cssClass: 'modal-large'
     });
     await modal.present();
     const { data, role } = await modal.onWillDismiss();
@@ -248,6 +327,79 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
     } finally {
       this.savingMonthlyNotes = false;
     }
+  }
+
+  async unlinkTransactionFromMonth(monthReport: FiscalMonthlyReport, txId: string): Promise<void> {
+    if (!this.canEdit || this.isArchived) return;
+    const updated = new FiscalMonthlyReport(monthReport);
+    updated.linkedTransactions = (updated.linkedTransactions || []).filter((lt) => lt.txId !== txId);
+    const saved = await this.financesService.saveFiscalReport(updated);
+    this.replaceSavedReport(saved);
+    const toast = await this.toastCtrl.create({
+      message: this.translate.instant('FINANCES.FISCAL.TX_UNLINKED_SUCCESS'),
+      duration: 2200,
+      color: 'success'
+    });
+    await toast.present();
+  }
+
+  get isGrossCalculationMode(): boolean {
+    return this.app.configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
+  }
+
+  getDailyAllocationDisplayAmount(daily: FiscalDailyReport, alloc: any): number {
+    const gross = Number(alloc?.allocatedGrossAmount ?? alloc?.amount) || 0;
+    if (this.isGrossCalculationMode) {
+      return gross;
+    }
+    const net = Number(alloc?.allocatedNetAmount);
+    if (!isNaN(net) && (net > 0 || (daily.netAmount || 0) === 0)) {
+      return net;
+    }
+    if (daily.grossAmount > 0 && gross > 0) {
+      return Math.round((gross / daily.grossAmount) * (daily.netAmount || 0) * 100) / 100;
+    }
+    return 0;
+  }
+
+  isDailyPaid(d: FiscalDailyReport): boolean {
+    const paid = d.paidAmount || 0;
+    return paid >= (d.grossAmount || 0) && (d.grossAmount || 0) > 0;
+  }
+
+  isDailyPartiallyPaid(d: FiscalDailyReport): boolean {
+    if (this.isDailyPaid(d)) return false;
+    const paid = d.paidAmount || 0;
+    return paid > 0 && paid < (d.grossAmount || 0);
+  }
+
+  shouldShowDailyLinkedTxAmount(daily: FiscalDailyReport, lt: FiscalLinkedTransaction): boolean {
+    if ((daily.linkedTransactions?.length || 0) > 1) return true;
+    return Math.abs((Number(lt.amount) || 0) - (Number(daily.grossAmount) || 0)) > 0.01;
+  }
+
+  getLinkedTxTooltip(lt: FiscalLinkedTransaction): string {
+    const parts: string[] = [];
+    if (lt.counterparty) parts.push(lt.counterparty);
+    if (lt.transferTitle && lt.transferTitle !== lt.counterparty) parts.push(lt.transferTitle);
+    const amt = Number(lt.amount);
+    if (!isNaN(amt) && amt > 0) parts.push(`${amt.toFixed(2)} PLN`);
+    parts.push(this.translate.instant('FINANCES.DOCUMENTS.JUMP_TX_TITLE'));
+    return parts.join(' • ');
+  }
+
+  jumpToBudgetLine(code: string, event?: Event): void {
+    if (event) event.stopPropagation();
+    if (!code) return;
+    this.navService.jumpToBudgetLine(code, this.stateService.activeYear);
+  }
+
+  jumpToTransaction(txId: string, txDate?: string, event?: Event): void {
+    if (event) event.stopPropagation();
+    if (!txId) return;
+    const parsedYear = txDate && /^\d{4}/.test(txDate) ? Number(txDate.substring(0, 4)) : NaN;
+    const targetYear = !isNaN(parsedYear) && parsedYear >= 2000 ? parsedYear : this.stateService.activeYear;
+    this.navService.jumpToTransaction(txId, targetYear);
   }
 
   isAttachmentImage(att?: DocumentAttachmentItem): boolean {

@@ -165,7 +165,7 @@
               <th class="colAmount">{{ 'FINANCES.DOCUMENTS.COL_VAT' | translate }}</th>
               <th class="colAmount">{{ 'FINANCES.DOCUMENTS.COL_NET' | translate }}</th>
               <th class="colCurrency">{{ 'FINANCES.DOCUMENTS.COL_CURRENCY' | translate }}</th>
-              <th class="colOrigin">{{ 'FINANCES.DOCUMENTS.COL_PAYMENT' | translate }}</th>
+              <th class="colLinked">{{ 'FINANCES.DOCUMENTS.COL_LINKED' | translate }}</th>
               <th class="colStatus">{{ 'FINANCES.DOCUMENTS.COL_STATUS' | translate }}</th>
               <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'FINANCES.DOCUMENTS.COL_ACTIONS' | translate }}</th>
             </tr>
@@ -182,7 +182,7 @@
               <td class="colAmount"><ion-skeleton-text [animated]="true" style="width: 56px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
               <td class="colAmount"><ion-skeleton-text [animated]="true" style="width: 68px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
               <td class="colCurrency"><ion-skeleton-text [animated]="true" style="width: 38px; height: 20px; margin: 0 auto; border-radius: 6px;"></ion-skeleton-text></td>
-              <td class="colOrigin"><ion-skeleton-text [animated]="true" style="width: 64px; height: 20px;"></ion-skeleton-text></td>
+              <td class="colLinked"><ion-skeleton-text [animated]="true" style="width: 84px; height: 20px;"></ion-skeleton-text></td>
               <td class="colStatus"><ion-skeleton-text [animated]="true" style="width: 72px; height: 22px; border-radius: 12px;"></ion-skeleton-text></td>
               <td class="colActions" *ngIf="canEdit && !isArchived"><ion-skeleton-text [animated]="true" style="width: 56px; height: 24px;"></ion-skeleton-text></td>
             </tr>
@@ -204,7 +204,7 @@
               <th class="colAmount">{{ 'FINANCES.DOCUMENTS.COL_VAT' | translate }}</th>
               <th class="colAmount" [class.activeCalcCol]="!isGrossCalculationMode">{{ 'FINANCES.DOCUMENTS.COL_NET' | translate }}</th>
               <th class="colCurrency">{{ 'FINANCES.DOCUMENTS.COL_CURRENCY' | translate }}</th>
-              <th class="colOrigin">{{ 'FINANCES.DOCUMENTS.COL_PAYMENT' | translate }}</th>
+              <th class="colLinked">{{ 'FINANCES.DOCUMENTS.COL_LINKED' | translate }}</th>
               <th class="colStatus">{{ 'FINANCES.DOCUMENTS.COL_STATUS' | translate }}</th>
               <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'FINANCES.DOCUMENTS.COL_ACTIONS' | translate }}</th>
             </tr>
@@ -253,30 +253,44 @@
 
               <!-- Multi-code allocations -->
               <td class="colAlloc">
-                <div class="allocList">
-                  <div class="allocItem" *ngFor="let a of doc.codeAllocations">
-                    <button
-                      type="button"
-                      class="codeBadgeBtn"
-                      (click)="jumpToBudgetLine(a.code || a.linkedCode); $event.stopPropagation()"
-                      [title]="'FINANCES.DOCUMENTS.JUMP_BUDGET_TITLE' | translate:{ code: a.code || a.linkedCode }"
-                    >
-                      <ion-icon name="pricetag-outline"></ion-icon>
-                      {{ a.code || a.linkedCode }}
-                    </button>
-                    <span class="allocAmount">{{ getAllocationDisplayAmount(doc, a) | financeNumber:{ currency: doc.currency } }}</span>
-                  </div>
+                <span class="unassignedBadge" *ngIf="!doc.codeAllocations?.length">
+                  {{ 'FINANCES.TRANSACTIONS.UNASSIGNED' | translate }}
+                </span>
+
+                <button
+                  *ngIf="doc.codeAllocations?.length === 1"
+                  type="button"
+                  class="codeBadgeBtn"
+                  (click)="jumpToBudgetLine(doc.codeAllocations[0].code || doc.codeAllocations[0].linkedCode); $event.stopPropagation()"
+                  [title]="('FINANCES.DOCUMENTS.JUMP_BUDGET_TITLE' | translate:{ code: doc.codeAllocations[0].code || doc.codeAllocations[0].linkedCode }) + ' • ' + (getAllocationDisplayAmount(doc, doc.codeAllocations[0]) | financeNumber:{ currency: doc.currency })"
+                >
+                  <ion-icon name="pricetag-outline"></ion-icon>
+                  <span>{{ doc.codeAllocations[0].code || doc.codeAllocations[0].linkedCode }}</span>
+                </button>
+
+                <div class="splitAllocGroup" *ngIf="doc.codeAllocations && doc.codeAllocations.length > 1">
+                  <button
+                    *ngFor="let a of doc.codeAllocations"
+                    type="button"
+                    class="codeBadgeBtn splitBadge"
+                    (click)="jumpToBudgetLine(a.code || a.linkedCode); $event.stopPropagation()"
+                    [title]="'FINANCES.DOCUMENTS.JUMP_BUDGET_TITLE' | translate:{ code: a.code || a.linkedCode }"
+                  >
+                    <ion-icon name="git-branch-outline"></ion-icon>
+                    <span>{{ a.code || a.linkedCode }}</span>
+                    <span class="splitAmt">{{ getAllocationDisplayAmount(doc, a) | financeNumber:{ currency: doc.currency } }}</span>
+                  </button>
                 </div>
               </td>
 
               <!-- Gross -->
-              <td class="colAmount grossAmount" [class.activeCalcCell]="isGrossCalculationMode">{{ doc.grossAmount | financeNumber }}</td>
+              <td class="colAmount grossAmount" [class.activeCalcCell]="isDocUsingGross(doc)">{{ doc.grossAmount | financeNumber }}</td>
 
               <!-- VAT -->
               <td class="colAmount">{{ doc.vatAmount | financeNumber }}</td>
 
               <!-- Net -->
-              <td class="colAmount netAmount" [class.activeCalcCell]="!isGrossCalculationMode">{{ doc.netAmount | financeNumber }}</td>
+              <td class="colAmount netAmount" [class.activeCalcCell]="!isDocUsingGross(doc)">{{ doc.netAmount | financeNumber }}</td>
 
               <!-- Currency -->
               <td class="colCurrency">
@@ -290,20 +304,44 @@
                 </span>
               </td>
 
-              <!-- Origin & Advance link -->
-              <td class="colOrigin">
-                <span class="originBadge" [class]="doc.paymentOrigin.toLowerCase()">
-                  {{ doc.paymentOrigin === 'ADVANCE' ? ('FINANCES.DOCUMENTS.PAYMENT_ADVANCE' | translate) : ('FINANCES.DOCUMENTS.PAYMENT_TRANSACTION' | translate) }}
-                </span>
+              <!-- Linked (Advance or Bank Transactions) -->
+              <td class="colLinked">
                 <button
-                  *ngIf="doc.advanceId || doc.linkedAdvanceId"
+                  *ngIf="(doc.advanceId || doc.linkedAdvanceId) as advId; else linkedTxsOrUnassignedTpl"
                   type="button"
-                  class="advanceJumpBtn"
-                  (click)="jumpToAdvance(doc.advanceId || doc.linkedAdvanceId!); $event.stopPropagation()"
+                  class="originBadge advance clickable"
+                  (click)="jumpToAdvance(advId); $event.stopPropagation()"
                   [title]="'FINANCES.ADVANCES.TITLE' | translate"
                 >
-                  <ion-icon name="wallet-outline"></ion-icon> {{ 'FINANCES.DOCUMENTS.ADVANCE_LINK' | translate }}
+                  <ion-icon name="wallet-outline"></ion-icon>
+                  <span>{{ 'FINANCES.DOCUMENTS.PAYMENT_ADVANCE' | translate }}</span>
+                  <span *ngIf="getAdvanceNumber(advId) as advNum" class="advNumInline">{{ advNum }}</span>
                 </button>
+                <ng-template #linkedTxsOrUnassignedTpl>
+                  <div *ngIf="doc.linkedTransactions?.length; else unassignedLinkedTpl" class="linkedTxGroup">
+                    <button
+                      *ngFor="let lt of doc.linkedTransactions"
+                      type="button"
+                      class="linkedPillBtn txPill"
+                      (click)="jumpToTransaction(lt.txId, lt.date, $event)"
+                      [title]="getLinkedTxTooltip(lt)"
+                    >
+                      <ion-icon name="swap-horizontal-outline"></ion-icon>
+                      <span class="pillText" *ngIf="lt.date; else txFallbackLabelTpl">{{ lt.date | appDate }}</span>
+                      <ng-template #txFallbackLabelTpl>
+                        <span class="pillText">{{ lt.counterparty || lt.transferTitle || (lt.txId | slice:0:10) }}</span>
+                      </ng-template>
+                      <span class="pillAmt" *ngIf="shouldShowLinkedTxAmount(doc, lt)">
+                        {{ lt.amount | number:'1.2-2' }} PLN
+                      </span>
+                    </button>
+                  </div>
+                  <ng-template #unassignedLinkedTpl>
+                    <span class="unassignedBadge">
+                      {{ 'FINANCES.TRANSACTIONS.UNASSIGNED' | translate }}
+                    </span>
+                  </ng-template>
+                </ng-template>
               </td>
 
               <!-- Status -->

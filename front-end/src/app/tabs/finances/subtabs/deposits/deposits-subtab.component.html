@@ -46,6 +46,8 @@
           <tbody>
             <tr
               *ngFor="let d of deposits"
+              [id]="'deposit-' + d.id"
+              [class.highlightedRow]="highlightedDepositId === d.id"
               [class.clickableRow]="canEdit && !isArchived"
               (click)="canEdit && !isArchived && editDeposit(d)"
             >

@@ -1,5 +1,5 @@
 import { Component, Input, OnInit, inject } from '@angular/core';
-import { ModalController, ToastController, LoadingController } from '@ionic/angular';
+import { ModalController, ToastController, LoadingController, AlertController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import {
   BankTransactionRecord,
@@ -10,8 +10,37 @@ import {
 import { DocumentRecord } from '@models/accounting-document.model';
 import { FiscalMonthlyReport } from '@models/fiscal-report.model';
 import { AdvanceRecord, DelegationRecord } from '@models/subledgers.model';
+import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { FinancesService } from '../../../../services/finances.service';
+import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { AppService } from '../../../../app.service';
+
+export type PickerCategoryFilter = 'ALL' | 'DOCUMENT' | 'DELEGATION' | 'ADVANCE' | 'FISCAL_DAILY_REPORT';
+export type AdvanceLinkRole = 'PAYOUT' | 'SETTLEMENT';
+
+export interface TargetCandidate {
+  key: string;
+  targetType: TransactionSettlementTargetType;
+  targetId: string;
+  year: number;
+  label: string;
+  subtitle: string;
+  date: string;
+  currency: string;
+  totalAmount: number;
+  remainingAmount: number;
+  isSettled: boolean;
+  matchesDirection: boolean;
+  isAdvanceOriginDoc?: boolean;
+  advanceSuggestedRole?: AdvanceLinkRole;
+  exactAmountMatch?: boolean;
+  partyMatch?: boolean;
+  searchBlob: string;
+}
+
+function round2(val: number): number {
+  return Math.round((Number(val) || 0) * 100) / 100;
+}
 
 @Component({
   selector: 'app-transaction-options-modal',
@@ -22,7 +51,9 @@ export class TransactionOptionsModalComponent implements OnInit {
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
+  private alertCtrl = inject(AlertController);
   private financesService = inject(FinancesService);
+  private navService = inject(FinancesNavigationService);
   public app = inject(AppService);
   private translate = inject(TranslateService);
 
@@ -30,202 +61,566 @@ export class TransactionOptionsModalComponent implements OnInit {
   @Input() year: number = new Date().getFullYear();
   @Input() canEdit: boolean = true;
 
-  public activeTab: 'SETTLEMENT' | 'DIRECT_SPLIT' = 'SETTLEMENT';
   public loading: boolean = false;
+  public loadingAdjacent: boolean = false;
 
-  // Tab 1: Settlements (Documents, Delegations, Advances & Fiscal Reports)
+  // Assigned reconciliations
   public settlements: TransactionSettlement[] = [];
-  public availableDocuments: DocumentRecord[] = [];
-  public availableDelegations: DelegationRecord[] = [];
-  public availableAdvances: AdvanceRecord[] = [];
-  public availableFiscalReports: FiscalMonthlyReport[] = [];
-  public selectedDocIdToAdd: string = '';
-  public selectedDelegationIdToAdd: string = '';
-  public selectedAdvanceIdToAdd: string = '';
-  public selectedFiscalIdToAdd: string = '';
-
-  // Tab 2: Direct Code Splits
   public directSplits: DirectCodeSplitItem[] = [];
+  public notes: string = '';
+  public showDirectSection: boolean = false;
+  public showPickerPanel: boolean = true;
+
+  // Searchable picker state
+  public searchQuery: string = '';
+  public categoryFilter: PickerCategoryFilter = 'ALL';
+  public matchDirectionOnly: boolean = true;
+  public unsettledOnly: boolean = true;
+  public includeAdjacentYears: boolean = false;
+  public displayLimit: number = 40;
+
+  // Loaded records indexed by year
+  private docsByYear = new Map<number, DocumentRecord[]>();
+  private delegationsByYear = new Map<number, DelegationRecord[]>();
+  private advancesByYear = new Map<number, AdvanceRecord[]>();
+  private fiscalByYear = new Map<number, FiscalMonthlyReport[]>();
+  private candidateMap = new Map<string, TargetCandidate>();
+
+  public allCandidates: TargetCandidate[] = [];
+  public filteredCandidates: TargetCandidate[] = [];
+  public visibleCandidates: TargetCandidate[] = [];
+
+  public countByCategory: Record<PickerCategoryFilter, number> = {
+    ALL: 0,
+    DOCUMENT: 0,
+    DELEGATION: 0,
+    ADVANCE: 0,
+    FISCAL_DAILY_REPORT: 0
+  };
 
   ngOnInit(): void {
-    if (this.transaction.directCodeSplits?.length || this.transaction.directBudgetCode) {
-      this.activeTab = 'DIRECT_SPLIT';
-    } else {
-      this.activeTab = 'SETTLEMENT';
-    }
-
     this.settlements = (this.transaction.settlements || []).map((s) => ({ ...s }));
+    this.notes = this.transaction.notes || '';
 
     if (this.transaction.directCodeSplits?.length) {
       this.directSplits = this.transaction.directCodeSplits.map((s) => ({ ...s }));
-    } else if (this.transaction.directBudgetCode) {
+      this.showDirectSection = true;
+    } else if (this.transaction.directBudgetCode && this.settlements.length === 0) {
       this.directSplits = [
         {
           id: `split_${Date.now()}`,
           code: this.transaction.directBudgetCode,
           codeType: 'BUDGET_CODE',
-          amount: Math.abs(this.transaction.amount),
-          description: this.transaction.notes || ''
+          amount: this.targetAmount
         }
       ];
+      this.showDirectSection = true;
     } else {
-      this.directSplits = [
-        {
-          id: `split_${Date.now()}`,
-          code: '',
-          codeType: 'BUDGET_CODE',
-          amount: Math.abs(this.transaction.amount)
-        }
-      ];
+      this.directSplits = [];
+      this.showDirectSection = false;
     }
 
-    this.loadPrerequisites();
+    this.loadYearData(this.year, true);
   }
 
-  private async loadPrerequisites(): Promise<void> {
-    this.loading = true;
+  private async loadYearData(targetYear: number, isInitial: boolean = false): Promise<void> {
+    if (isInitial) {
+      this.loading = true;
+    } else {
+      this.loadingAdjacent = true;
+    }
     try {
       const [docs, delegations, advances, fiscal] = await Promise.all([
-        this.financesService.getDocuments(this.year, { skipSign: true }).catch(() => []),
-        this.financesService.getDelegations(this.year).catch(() => []),
-        this.financesService.getAdvances(this.year).catch(() => []),
-        this.financesService.getFiscalReports(this.year).catch(() => [])
+        this.financesService.getDocuments(targetYear, { skipSign: true }).catch(() => []),
+        this.financesService.getDelegations(targetYear).catch(() => []),
+        this.financesService.getAdvances(targetYear).catch(() => []),
+        this.financesService.getFiscalReports(targetYear).catch(() => [])
       ]);
-      this.availableDocuments = docs;
-      this.availableDelegations = delegations;
-      this.availableAdvances = advances;
-      this.availableFiscalReports = fiscal;
+      this.docsByYear.set(targetYear, docs || []);
+      this.delegationsByYear.set(targetYear, delegations || []);
+      this.advancesByYear.set(targetYear, advances || []);
+      this.fiscalByYear.set(targetYear, fiscal || []);
+      this.rebuildCandidates();
     } finally {
-      this.loading = false;
+      if (isInitial) {
+        this.loading = false;
+      } else {
+        this.loadingAdjacent = false;
+      }
     }
+  }
+
+  public async onAdjacentYearsToggle(): Promise<void> {
+    if (this.includeAdjacentYears) {
+      const yearsToFetch = [this.year - 1, this.year + 1].filter(
+        (y) => !this.docsByYear.has(y)
+      );
+      if (yearsToFetch.length > 0) {
+        await Promise.all(yearsToFetch.map((y) => this.loadYearData(y, false)));
+        return;
+      }
+    }
+    this.rebuildCandidates();
+  }
+
+  // --- Computed Totals & Status ---
+  get isOutflow(): boolean {
+    return (Number(this.transaction?.amount) || 0) < 0;
   }
 
   get targetAmount(): number {
-    return Math.abs(this.transaction.amount);
+    return round2(Math.abs(Number(this.transaction?.amount) || 0));
   }
 
-  // --- TAB 1: Settlements Logic ---
-  get totalSettledAmount(): number {
-    return this.settlements.reduce((sum, s) => sum + (Number(s.allocatedAmount) || 0), 0);
+  get totalSettledTargetsAmount(): number {
+    return round2(
+      this.settlements.reduce((sum, s) => sum + (Number(s.allocatedAmount) || 0), 0)
+    );
   }
 
-  get settlementDelta(): number {
-    return Math.round((this.targetAmount - this.totalSettledAmount) * 100) / 100;
+  get validDirectSplits(): DirectCodeSplitItem[] {
+    return (this.directSplits || []).filter((s) => Boolean((s.code || '').trim()));
   }
 
-  public addDocumentSettlement(): void {
-    if (!this.selectedDocIdToAdd) return;
-    const doc = this.availableDocuments.find((d) => d.id === this.selectedDocIdToAdd);
-    if (!doc) return;
+  get totalDirectSplitAmount(): number {
+    return round2(
+      this.validDirectSplits.reduce((sum, s) => sum + (Number(s.amount) || 0), 0)
+    );
+  }
 
-    if (this.settlements.some((s) => s.targetId === doc.id)) return;
+  get totalAllocatedAmount(): number {
+    return round2(this.totalSettledTargetsAmount + this.totalDirectSplitAmount);
+  }
 
-    const remaining = Math.max(0, this.settlementDelta);
-    const alloc = Math.min(doc.grossAmount, remaining || doc.grossAmount);
+  get remainingDelta(): number {
+    return round2(this.targetAmount - this.totalAllocatedAmount);
+  }
+
+  get allocationPercent(): number {
+    if (this.targetAmount <= 0) return 0;
+    return Math.min(100, Math.round((this.totalAllocatedAmount / this.targetAmount) * 100));
+  }
+
+  get targetsPercent(): number {
+    if (this.targetAmount <= 0) return 0;
+    return Math.min(100, Math.round((this.totalSettledTargetsAmount / this.targetAmount) * 100));
+  }
+
+  get directPercent(): number {
+    if (this.targetAmount <= 0) return 0;
+    return Math.min(100 - this.targetsPercent, Math.round((this.totalDirectSplitAmount / this.targetAmount) * 100));
+  }
+
+  get previewStatus(): 'UNLINKED' | 'DISCREPANCY' | 'MATCHED' {
+    if (this.settlements.length === 0 && this.validDirectSplits.length === 0) {
+      return 'UNLINKED';
+    }
+    return Math.abs(this.remainingDelta) <= 0.01 ? 'MATCHED' : 'DISCREPANCY';
+  }
+
+  get hasNegativeAllocation(): boolean {
+    return (
+      this.settlements.some((s) => (Number(s.allocatedAmount) || 0) < 0) ||
+      this.directSplits.some((sp) => (Number(sp.amount) || 0) < 0)
+    );
+  }
+
+  // --- Candidates Index & Ranking ---
+  private get loadedYearsForPicker(): number[] {
+    const years = [this.year];
+    if (this.includeAdjacentYears) {
+      years.push(this.year - 1, this.year + 1);
+    }
+    return years.filter((y) => this.docsByYear.has(y));
+  }
+
+  private rebuildCandidates(): void {
+    const list: TargetCandidate[] = [];
+    const seen = new Set<string>();
+    const map = new Map<string, TargetCandidate>();
+
+    const txPartyNorm = normalizeSearchText(this.transaction.partyName || this.transaction.counterparty || '');
+
+    for (const yr of this.loadedYearsForPicker) {
+      // 1. Documents
+      for (const doc of this.docsByYear.get(yr) || []) {
+        if (!doc.id || doc.status === 'CANCELLED' || doc.status === 'DRAFT') continue;
+        const key = `DOCUMENT:${doc.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+
+        const isRevenue = doc.documentType === 'REVENUE';
+        const party = isRevenue ? (doc.issuedTo || doc.issuedBy || '') : (doc.issuedBy || '');
+        const isAdvanceOriginDoc = doc.paymentOrigin === 'ADVANCE' && Boolean(doc.linkedAdvanceId || doc.advanceId);
+        const paidByOtherTxs = (doc.linkedTransactions || [])
+          .filter((lt) => lt.txId !== this.transaction.id)
+          .reduce((sum, lt) => sum + (Number(lt.amount) || 0), 0);
+        const gross = Number(doc.grossAmount) || 0;
+        const remaining = isAdvanceOriginDoc ? gross : Math.max(0, round2(gross - paidByOtherTxs));
+        const matchesDirection = this.isOutflow ? !isRevenue : isRevenue;
+        const isSettled =
+          doc.status === 'PAID' ||
+          doc.status === 'SETTLED' ||
+          doc.isPaid ||
+          (gross > 0 && remaining <= 0.01 && !isAdvanceOriginDoc);
+
+        const cand: TargetCandidate = {
+          key,
+          targetType: 'DOCUMENT',
+          targetId: doc.id,
+          year: doc.year || yr,
+          label: doc.invoiceNumber || doc.ksefNumber || doc.id,
+          subtitle: party,
+          date: doc.issuedOn || doc.saleDate || '',
+          currency: (doc.currency || 'PLN').toUpperCase(),
+          totalAmount: gross,
+          remainingAmount: remaining,
+          isSettled,
+          matchesDirection,
+          isAdvanceOriginDoc,
+          partyMatch: Boolean(txPartyNorm && party && normalizeSearchText(party).includes(txPartyNorm.slice(0, 8))),
+          searchBlob: normalizeSearchText(
+            [doc.invoiceNumber, doc.ksefNumber, party, doc.notes, gross.toFixed(2), remaining.toFixed(2)].join(' ')
+          )
+        };
+        list.push(cand);
+        map.set(key, cand);
+      }
+
+      // 2. Delegations
+      for (const del of this.delegationsByYear.get(yr) || []) {
+        if (!del.id) continue;
+        const key = `DELEGATION:${del.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+
+        const total = Number(del.totalSettledAmount || del.requestedTotalAmount) || 0;
+        const linkedToOther = Boolean(del.payoutTxId && del.payoutTxId !== this.transaction.id);
+        const remaining = linkedToOther ? 0 : total;
+        const subtitle = [del.recipientName, del.purpose || del.destination].filter(Boolean).join(' • ');
+        const cand: TargetCandidate = {
+          key,
+          targetType: 'DELEGATION',
+          targetId: del.id,
+          year: del.year || yr,
+          label: del.sequenceNumber ? `Delegacja ${del.sequenceNumber}` : (del.recipientName || 'Delegacja'),
+          subtitle,
+          date: del.settledDate || del.receivedDate || del.startDate || '',
+          currency: 'PLN',
+          totalAmount: total,
+          remainingAmount: remaining,
+          isSettled: Boolean(del.payoutTxId),
+          matchesDirection: this.isOutflow,
+          partyMatch: Boolean(
+            txPartyNorm && del.recipientName && normalizeSearchText(del.recipientName).includes(txPartyNorm.slice(0, 8))
+          ),
+          searchBlob: normalizeSearchText(
+            [del.sequenceNumber, del.recipientName, del.purpose, del.destination, total.toFixed(2)].join(' ')
+          )
+        };
+        list.push(cand);
+        map.set(key, cand);
+      }
+
+      // 3. Advances
+      for (const adv of this.advancesByYear.get(yr) || []) {
+        if (!adv.id) continue;
+        const key = `ADVANCE:${adv.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+
+        const payoutGross = Number(adv.payoutGrossAmount) || 0;
+        const remBal = Number(adv.remainingBalance) || 0;
+        const needsPayoutLink = !adv.payoutTxId || adv.payoutTxId === this.transaction.id;
+        const needsTopUpLink = remBal < -0.005 && (!adv.settlementTxId || adv.settlementTxId === this.transaction.id);
+        const needsReturnLink = remBal > 0.005 && (!adv.settlementTxId || adv.settlementTxId === this.transaction.id);
+
+        const matchesDirection = this.isOutflow
+          ? (needsPayoutLink || needsTopUpLink)
+          : needsReturnLink;
+        const suggestedRole: AdvanceLinkRole = this.isOutflow
+          ? (needsPayoutLink ? 'PAYOUT' : 'SETTLEMENT')
+          : 'SETTLEMENT';
+        const targetAmt = suggestedRole === 'PAYOUT' ? payoutGross : (Math.abs(remBal) || payoutGross);
+        const subtitle = [adv.recipientName, adv.purpose].filter(Boolean).join(' • ');
+
+        const cand: TargetCandidate = {
+          key,
+          targetType: 'ADVANCE',
+          targetId: adv.id,
+          year: adv.year || yr,
+          label: adv.advanceNumber ? `Zaliczka ${adv.advanceNumber}` : (adv.recipientName || 'Zaliczka'),
+          subtitle,
+          date: adv.payoutDate || adv.settledDate || '',
+          currency: (adv.currency || 'PLN').toUpperCase(),
+          totalAmount: payoutGross,
+          remainingAmount: targetAmt,
+          isSettled: this.isOutflow ? (!needsPayoutLink && !needsTopUpLink) : Boolean(adv.isSettled && !needsReturnLink),
+          matchesDirection,
+          advanceSuggestedRole: suggestedRole,
+          partyMatch: Boolean(
+            txPartyNorm && adv.recipientName && normalizeSearchText(adv.recipientName).includes(txPartyNorm.slice(0, 8))
+          ),
+          searchBlob: normalizeSearchText(
+            [adv.advanceNumber, adv.recipientName, adv.purpose, payoutGross.toFixed(2), targetAmt.toFixed(2)].join(' ')
+          )
+        };
+        list.push(cand);
+        map.set(key, cand);
+      }
+
+      // 4. Fiscal Daily Reports
+      for (const rep of this.fiscalByYear.get(yr) || []) {
+        if (!rep.id) continue;
+        for (const dr of rep.dailyReports || []) {
+          if (!dr?.id) continue;
+          const targetId = `${rep.id}::${dr.id}`;
+          const key = `FISCAL_DAILY_REPORT:${targetId}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+
+          const total = Number(dr.grossAmount) || 0;
+          const paidByOthers = (dr.linkedTransactions || [])
+            .filter((lt) => lt.txId !== this.transaction.id)
+            .reduce((sum, lt) => sum + (Number(lt.amount) || 0), 0);
+          const remaining = Math.max(0, round2(total - paidByOthers));
+          const drNum = dr.reportNumber || dr.dailyReportNumber;
+          const drDate = dr.saleDate || dr.printDate || `${rep.monthKey || `${rep.year}-01`}-01`;
+          const monthLabel = `${rep.getMonthName(this.app.currentLanguage)} ${rep.year}`;
+          const codes = (dr.codeAllocations || []).map((a) => a.code || a.linkedCode).filter(Boolean);
+          const label = drNum ? `Raport ${drNum}` : monthLabel;
+
+          const cand: TargetCandidate = {
+            key,
+            targetType: 'FISCAL_DAILY_REPORT',
+            targetId,
+            year: dr.year || rep.year || yr,
+            label,
+            subtitle: [monthLabel, codes.join(', '), dr.notes].filter(Boolean).join(' • '),
+            date: drDate,
+            currency: 'PLN',
+            totalAmount: total,
+            remainingAmount: remaining,
+            isSettled: total === 0 || remaining <= 0.01,
+            matchesDirection: !this.isOutflow,
+            searchBlob: normalizeSearchText(
+              [label, drNum, drDate, monthLabel, codes.join(' '), dr.notes, total.toFixed(2)].join(' ')
+            )
+          };
+          list.push(cand);
+          map.set(key, cand);
+        }
+      }
+    }
+
+    this.candidateMap = map;
+    this.allCandidates = list;
+    this.applyCandidateFilters();
+  }
+
+  public applyCandidateFilters(): void {
+    const query = normalizeSearchText(this.searchQuery);
+    const assignedKeys = new Set(this.settlements.map((s) => `${s.targetType}:${s.targetId}`));
+    const remDelta = Math.max(0, this.remainingDelta);
+
+    const baseMatched = this.allCandidates.filter((cand) => {
+      if (assignedKeys.has(cand.key)) return false;
+      if (this.matchDirectionOnly && !cand.matchesDirection) return false;
+      if (this.unsettledOnly && cand.isSettled) return false;
+      if (query && !matchesSearch(cand.searchBlob, query)) return false;
+      return true;
+    });
+
+    this.countByCategory = {
+      ALL: baseMatched.length,
+      DOCUMENT: baseMatched.filter((c) => c.targetType === 'DOCUMENT').length,
+      DELEGATION: baseMatched.filter((c) => c.targetType === 'DELEGATION').length,
+      ADVANCE: baseMatched.filter((c) => c.targetType === 'ADVANCE').length,
+      FISCAL_DAILY_REPORT: baseMatched.filter((c) => c.targetType === 'FISCAL_DAILY_REPORT').length
+    };
+
+    const filtered =
+      this.categoryFilter === 'ALL'
+        ? baseMatched
+        : baseMatched.filter((c) => c.targetType === this.categoryFilter);
+
+    const txCurrency = (this.transaction.currency || 'PLN').toUpperCase();
+    filtered.forEach((c) => {
+      c.exactAmountMatch =
+        remDelta > 0.01 &&
+        c.remainingAmount > 0 &&
+        (c.currency || 'PLN').toUpperCase() === txCurrency &&
+        Math.abs(c.remainingAmount - remDelta) <= 0.01;
+    });
+
+    filtered.sort((a, b) => {
+      if (Boolean(a.exactAmountMatch) !== Boolean(b.exactAmountMatch)) {
+        return a.exactAmountMatch ? -1 : 1;
+      }
+      if (Boolean(a.partyMatch) !== Boolean(b.partyMatch)) {
+        return a.partyMatch ? -1 : 1;
+      }
+      if ((a.year === this.year) !== (b.year === this.year)) {
+        return a.year === this.year ? -1 : 1;
+      }
+      return (b.date || '').localeCompare(a.date || '');
+    });
+
+    this.filteredCandidates = filtered;
+    this.visibleCandidates = filtered.slice(0, this.displayLimit);
+  }
+
+  public onFilterChange(): void {
+    this.displayLimit = 40;
+    this.applyCandidateFilters();
+  }
+
+  public setCategoryFilter(cat: PickerCategoryFilter): void {
+    this.categoryFilter = cat;
+    this.displayLimit = 40;
+    this.applyCandidateFilters();
+  }
+
+  public showMoreCandidates(): void {
+    this.displayLimit += 40;
+    this.visibleCandidates = this.filteredCandidates.slice(0, this.displayLimit);
+  }
+
+  // --- Assigning & Editing Settlements ---
+  public getCandidateForSettlement(s: TransactionSettlement): TargetCandidate | undefined {
+    return this.candidateMap.get(`${s.targetType}:${s.targetId}`);
+  }
+
+  public getAdvanceRole(s: TransactionSettlement): AdvanceLinkRole {
+    if ((s.settlementId || '').startsWith('set_adv_out_')) return 'PAYOUT';
+    if ((s.settlementId || '').startsWith('set_adv_set_')) return 'SETTLEMENT';
+    return this.isOutflow ? 'PAYOUT' : 'SETTLEMENT';
+  }
+
+  public setAdvanceRole(s: TransactionSettlement, role: AdvanceLinkRole): void {
+    const prefix = role === 'PAYOUT' ? 'set_adv_out_' : 'set_adv_set_';
+    s.settlementId = `${prefix}${s.targetId}`;
+    const cand = this.getCandidateForSettlement(s);
+    const opLabel = role === 'PAYOUT' ? 'Wypłata' : this.isOutflow ? 'Dopłata' : 'Zwrot';
+    if (cand?.subtitle) {
+      s.notes = `${opLabel} • ${cand.subtitle}`;
+    }
+  }
+
+  public async addCandidate(cand: TargetCandidate): Promise<void> {
+    if (!this.canEdit) return;
+    if (this.settlements.some((s) => s.targetType === cand.targetType && s.targetId === cand.targetId)) return;
+
+    if (cand.targetType === 'DOCUMENT' && cand.isAdvanceOriginDoc) {
+      const confirmed = await this.confirmConvertAdvanceDocument(cand.label);
+      if (!confirmed) return;
+    }
+
+    const rem = Math.max(0, this.remainingDelta);
+    const defaultBasis = cand.remainingAmount > 0 ? cand.remainingAmount : cand.totalAmount;
+    const alloc = rem > 0.01 ? round2(Math.min(defaultBasis || rem, rem)) : round2(defaultBasis || 0);
+
+    let settlementId = `set_${cand.targetType.toLowerCase()}_${cand.targetId}`;
+    let notes = cand.subtitle || '';
+    if (cand.targetType === 'DOCUMENT') {
+      settlementId = `set_doc_${cand.targetId}`;
+    } else if (cand.targetType === 'DELEGATION') {
+      settlementId = `set_del_${cand.targetId}`;
+    } else if (cand.targetType === 'FISCAL_DAILY_REPORT') {
+      settlementId = `set_fisc_${cand.targetId}`;
+    } else if (cand.targetType === 'ADVANCE') {
+      const role: AdvanceLinkRole = cand.advanceSuggestedRole || (this.isOutflow ? 'PAYOUT' : 'SETTLEMENT');
+      settlementId = role === 'PAYOUT' ? `set_adv_out_${cand.targetId}` : `set_adv_set_${cand.targetId}`;
+      const prefix = role === 'PAYOUT' ? 'Wypłata' : this.isOutflow ? 'Dopłata' : 'Zwrot';
+      notes = [prefix, cand.subtitle].filter(Boolean).join(' • ');
+    }
 
     this.settlements.push({
-      settlementId: `set_doc_${Date.now()}`,
-      targetType: 'DOCUMENT',
-      targetId: doc.id,
-      targetLabel: doc.invoiceNumber || doc.ksefNumber || 'Dokument',
+      settlementId,
+      targetType: cand.targetType,
+      targetId: cand.targetId,
+      targetLabel: cand.label,
       allocatedAmount: alloc,
-      notes: doc.issuedBy
+      notes
     });
 
-    this.selectedDocIdToAdd = '';
+    this.applyCandidateFilters();
   }
 
-  public addFiscalSettlement(): void {
-    if (!this.selectedFiscalIdToAdd) return;
-    const report = this.availableFiscalReports.find((r) => r.id === this.selectedFiscalIdToAdd);
-    if (!report) return;
-
-    if (this.settlements.some((s) => s.targetId === report.id)) return;
-
-    const remaining = Math.max(0, this.settlementDelta);
-    const reportTotal = report.totalGross || (report as any).grossTotal || 0;
-    const alloc = Math.min(reportTotal, remaining || reportTotal);
-
-    this.settlements.push({
-      settlementId: `set_fisc_${Date.now()}`,
-      targetType: 'FISCAL_DAILY_REPORT',
-      targetId: report.id,
-      targetLabel: `${report.getMonthName(this.app.currentLanguage)} ${report.year}`,
-      allocatedAmount: alloc
+  private async confirmConvertAdvanceDocument(label: string): Promise<boolean> {
+    return new Promise(async (resolve) => {
+      const alert = await this.alertCtrl.create({
+        header: this.translate.instant('FINANCES.TRANSACTIONS.CONFIRM_CONVERT_ADVANCE_DOC_TITLE'),
+        message: this.translate.instant('FINANCES.TRANSACTIONS.CONFIRM_CONVERT_ADVANCE_DOC_MSG', { label }),
+        buttons: [
+          {
+            text: this.translate.instant('COMMON.CANCEL'),
+            role: 'cancel',
+            handler: () => resolve(false)
+          },
+          {
+            text: this.translate.instant('COMMON.CONFIRM'),
+            handler: () => resolve(true)
+          }
+        ]
+      });
+      await alert.present();
     });
-
-    this.selectedFiscalIdToAdd = '';
-  }
-
-  public addDelegationSettlement(): void {
-    if (!this.selectedDelegationIdToAdd) return;
-    const del = this.availableDelegations.find((d) => d.id === this.selectedDelegationIdToAdd);
-    if (!del) return;
-
-    if (this.settlements.some((s) => s.targetType === 'DELEGATION' && s.targetId === del.id)) return;
-
-    const remaining = Math.max(0, this.settlementDelta);
-    const delTotal = Number(del.totalSettledAmount || del.requestedTotalAmount) || 0;
-    const alloc = Math.min(delTotal || remaining, remaining || delTotal);
-
-    this.settlements.push({
-      settlementId: `set_del_${del.id}`,
-      targetType: 'DELEGATION',
-      targetId: del.id,
-      targetLabel: del.sequenceNumber ? `Delegacja ${del.sequenceNumber}` : (del.recipientName || 'Delegacja'),
-      allocatedAmount: alloc,
-      notes: [del.recipientName, del.destination].filter(Boolean).join(' • ')
-    });
-
-    this.selectedDelegationIdToAdd = '';
-  }
-
-  public addAdvanceSettlement(): void {
-    if (!this.selectedAdvanceIdToAdd) return;
-    const adv = this.availableAdvances.find((a) => a.id === this.selectedAdvanceIdToAdd);
-    if (!adv) return;
-
-    if (this.settlements.some((s) => s.targetType === 'ADVANCE' && s.targetId === adv.id)) return;
-
-    const remaining = Math.max(0, this.settlementDelta);
-    const isReturnInflow = (this.transaction.amount || 0) > 0;
-    const suggested = isReturnInflow
-      ? Math.abs(Number(adv.remainingBalance) || 0) || remaining
-      : Number(adv.payoutGrossAmount) || remaining;
-    const alloc = Math.min(suggested || remaining, remaining || suggested);
-
-    this.settlements.push({
-      settlementId: isReturnInflow ? `set_adv_set_${adv.id}` : `set_adv_out_${adv.id}`,
-      targetType: 'ADVANCE',
-      targetId: adv.id,
-      targetLabel: adv.advanceNumber ? `Zaliczka ${adv.advanceNumber}` : (adv.recipientName || 'Zaliczka'),
-      allocatedAmount: alloc,
-      notes: [isReturnInflow ? 'Zwrot' : 'Wypłata', adv.recipientName].filter(Boolean).join(' • ')
-    });
-
-    this.selectedAdvanceIdToAdd = '';
   }
 
   public removeSettlement(index: number): void {
     this.settlements.splice(index, 1);
+    this.applyCandidateFilters();
   }
 
   public fillSettlementRemainder(s: TransactionSettlement): void {
-    const others = this.settlements.filter((item) => item !== s).reduce((sum, item) => sum + (Number(item.allocatedAmount) || 0), 0);
-    s.allocatedAmount = Math.max(0, Math.round((this.targetAmount - others) * 100) / 100);
+    const otherSettlements = this.settlements
+      .filter((item) => item !== s)
+      .reduce((sum, item) => sum + (Number(item.allocatedAmount) || 0), 0);
+    s.allocatedAmount = Math.max(0, round2(this.targetAmount - otherSettlements - this.totalDirectSplitAmount));
+    this.applyCandidateFilters();
   }
 
-  // --- TAB 2: Direct Splits Logic ---
-  get totalDirectSplitAmount(): number {
-    return this.directSplits.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+  public fillSettlementTargetAmount(s: TransactionSettlement): void {
+    const cand = this.getCandidateForSettlement(s);
+    if (!cand) return;
+    s.allocatedAmount = round2(cand.remainingAmount > 0 ? cand.remainingAmount : cand.totalAmount);
+    this.applyCandidateFilters();
   }
 
-  get directSplitDelta(): number {
-    return Math.round((this.targetAmount - this.totalDirectSplitAmount) * 100) / 100;
+  public jumpToTarget(s: TransactionSettlement): void {
+    const targetYear = this.getCandidateForSettlement(s)?.year || this.year;
+    this.modalCtrl.dismiss(null, 'cancel');
+    if (s.targetType === 'DOCUMENT') {
+      this.navService.jumpToDocument(s.targetId, targetYear);
+    } else if (s.targetType === 'DELEGATION') {
+      this.navService.jumpToDelegation(s.targetId, targetYear);
+    } else if (s.targetType === 'ADVANCE') {
+      this.navService.jumpToAdvance(s.targetId, targetYear);
+    } else if (s.targetType === 'FISCAL_DAILY_REPORT') {
+      this.navService.jumpToFiscal(s.targetId, targetYear);
+    }
+  }
+
+  // --- Direct Code Splits (Co-existing) ---
+  public enableDirectCodingWithRemainder(): void {
+    this.showDirectSection = true;
+    const rem = Math.max(0, this.remainingDelta);
+    if (this.directSplits.length === 0) {
+      this.directSplits.push({
+        id: `split_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+        code: '',
+        codeType: 'BUDGET_CODE',
+        amount: rem
+      });
+    } else if (rem > 0.01 && this.directSplits.length === 1 && !(Number(this.directSplits[0].amount) > 0)) {
+      this.directSplits[0].amount = rem;
+    }
   }
 
   public addDirectSplitRow(): void {
-    const rem = Math.max(0, this.directSplitDelta);
+    this.showDirectSection = true;
+    const rem = Math.max(0, this.remainingDelta);
     this.directSplits.push({
       id: `split_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       code: '',
@@ -236,114 +631,73 @@ export class TransactionOptionsModalComponent implements OnInit {
 
   public removeDirectSplitRow(index: number): void {
     this.directSplits.splice(index, 1);
+    if (this.directSplits.length === 0) {
+      this.showDirectSection = false;
+    }
+    this.applyCandidateFilters();
   }
 
   public fillDirectSplitRemainder(item: DirectCodeSplitItem): void {
-    const others = this.directSplits.filter((s) => s !== item).reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
-    item.amount = Math.max(0, Math.round((this.targetAmount - others) * 100) / 100);
+    const otherDirect = this.directSplits
+      .filter((s) => s !== item)
+      .reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+    item.amount = Math.max(0, round2(this.targetAmount - this.totalSettledTargetsAmount - otherDirect));
+    this.applyCandidateFilters();
   }
 
-  // --- Clear / Reset ---
+  // --- Clear / Save ---
   public async clearAllAssignments(): Promise<void> {
-    const loading = await this.loadingCtrl.create({
-      message: this.translate.instant('COMMON.SAVING')
-    });
-    await loading.present();
-    try {
-      this.transaction.settlements = [];
-      this.transaction.directBudgetCode = undefined;
-      this.transaction.directCodeSplits = [];
-      this.transaction.reconciliationStatus = 'UNLINKED';
-      this.transaction.settlementStatus = 'UNSETTLED';
+    this.settlements = [];
+    this.directSplits = [];
+    this.showDirectSection = false;
+    await this.persistTransaction();
+  }
 
-      const saved = await this.financesService.saveTransaction(this.transaction);
-      await loading.dismiss();
-      this.modalCtrl.dismiss({ savedTransaction: saved, role: 'saved' });
-    } catch (err: any) {
-      await loading.dismiss();
+  public async save(): Promise<void> {
+    if (this.hasNegativeAllocation) {
       const toast = await this.toastCtrl.create({
-        message: err?.message || this.translate.instant('COMMON.SAVE_ERROR'),
-        duration: 4000,
-        color: 'danger'
+        message: this.translate.instant('FINANCES.DELEGATIONS.VALIDATION_AMOUNTS'),
+        duration: 3000,
+        color: 'warning'
       });
       await toast.present();
+      return;
     }
+
+    await this.persistTransaction();
   }
 
-  // --- Save ---
-  public async save(): Promise<void> {
-    if (this.activeTab === 'SETTLEMENT') {
-      if (this.settlements.length === 0) {
-        const toast = await this.toastCtrl.create({
-          message: this.translate.instant('FINANCES.TRANSACTIONS.SETTLEMENT_EMPTY_ERROR'),
-          duration: 3000,
-          color: 'warning'
-        });
-        await toast.present();
-        return;
-      }
-      if (Math.abs(this.settlementDelta) > 0.01) {
-        const toast = await this.toastCtrl.create({
-          message: this.translate.instant('FINANCES.TRANSACTIONS.SETTLEMENT_DELTA_ERROR', { delta: this.settlementDelta }),
-          duration: 3500,
-          color: 'warning'
-        });
-        await toast.present();
-        return;
-      }
-
-      this.transaction.settlements = this.settlements.map((s) => ({
+  private async persistTransaction(): Promise<void> {
+    const cleanedSettlements: TransactionSettlement[] = this.settlements
+      .filter((s) => (Number(s.allocatedAmount) || 0) > 0)
+      .map((s) => ({
         settlementId: s.settlementId,
         targetType: s.targetType,
         targetId: s.targetId,
         targetLabel: s.targetLabel,
-        allocatedAmount: Number(s.allocatedAmount) || 0,
+        allocatedAmount: round2(Number(s.allocatedAmount) || 0),
         notes: s.notes
       }));
-      this.transaction.directBudgetCode = undefined;
-      this.transaction.directCodeSplits = [];
-      this.transaction.reconciliationStatus = 'MATCHED';
-      this.transaction.settlementStatus = 'SETTLED';
-    } else {
-      // Direct split
-      const validSplits = this.directSplits.filter((s) => !!s.code);
-      if (validSplits.length === 0) {
-        const toast = await this.toastCtrl.create({
-          message: this.translate.instant('FINANCES.TRANSACTIONS.DIRECT_SPLIT_EMPTY_ERROR'),
-          duration: 3000,
-          color: 'warning'
-        });
-        await toast.present();
-        return;
-      }
-      if (Math.abs(this.directSplitDelta) > 0.01) {
-        const toast = await this.toastCtrl.create({
-          message: this.translate.instant('FINANCES.TRANSACTIONS.DIRECT_SPLIT_DELTA_ERROR', { delta: this.directSplitDelta }),
-          duration: 3500,
-          color: 'warning'
-        });
-        await toast.present();
-        return;
-      }
 
-      this.transaction.settlements = [];
-      this.transaction.directCodeSplits = validSplits.map((s) => ({
+    const cleanedSplits: DirectCodeSplitItem[] = this.directSplits
+      .filter((s) => Boolean((s.code || '').trim()) && (Number(s.amount) || 0) > 0)
+      .map((s) => ({
         id: s.id,
-        code: s.code,
+        code: s.code.trim(),
         codeType: s.codeType || 'BUDGET_CODE',
-        amount: Number(s.amount) || 0,
+        amount: round2(Number(s.amount) || 0),
         description: s.description
       }));
 
-      if (validSplits.length === 1) {
-        this.transaction.directBudgetCode = validSplits[0].code;
-      } else {
-        this.transaction.directBudgetCode = undefined;
-      }
-      this.transaction.isBankFeeOrInterest = true;
-      this.transaction.reconciliationStatus = 'DIRECT_CODED';
-      this.transaction.settlementStatus = 'SETTLED';
-    }
+    this.transaction.settlements = cleanedSettlements;
+    this.transaction.directCodeSplits = cleanedSplits;
+    this.transaction.notes = (this.notes || '').trim();
+    this.transaction.directBudgetCode =
+      cleanedSettlements.length === 0 && cleanedSplits.length === 1
+        ? cleanedSplits[0].code
+        : undefined;
+    this.transaction.isBankFeeOrInterest = cleanedSplits.length > 0 && cleanedSettlements.length === 0;
+    this.transaction.recomputeReconciliationStatus();
 
     const loading = await this.loadingCtrl.create({
       message: this.translate.instant('COMMON.SAVING')
@@ -352,6 +706,10 @@ export class TransactionOptionsModalComponent implements OnInit {
 
     try {
       const saved = await this.financesService.saveTransaction(this.transaction);
+      for (const y of this.loadedYearsForPicker) {
+        this.financesService.invalidateDocumentsCache(y);
+        this.financesService.invalidateTransactionsCache(y);
+      }
       await loading.dismiss();
       this.modalCtrl.dismiss({ savedTransaction: saved, role: 'saved' });
     } catch (err: any) {

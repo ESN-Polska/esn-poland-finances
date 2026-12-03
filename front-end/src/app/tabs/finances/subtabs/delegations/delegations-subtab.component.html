@@ -90,6 +90,23 @@
       </div>
     </div>
 
+    <!-- Missing default diems line notice -->
+    <div class="defaultMissingBanner" *ngIf="!hasDefaultDiemsBudgetLine">
+      <div class="bannerMsg">
+        <ion-icon name="warning-outline"></ion-icon>
+        <span>{{ 'FINANCES.DELEGATIONS.DEFAULT_DIEMS_MISSING_BANNER' | translate }}</span>
+      </div>
+      <ion-button
+        *ngIf="canEdit && !isArchived"
+        fill="outline"
+        size="small"
+        color="warning"
+        (click)="goToBudgetSettings()"
+      >
+        {{ 'FINANCES.DELEGATIONS.CONFIGURE_IN_BUDGET_BTN' | translate }}
+      </ion-button>
+    </div>
+
     <!-- Table Card -->
     <div class="tableCard">
       <div class="tableWrapper" *ngIf="pagedDelegations.length > 0">
@@ -152,11 +169,20 @@
                 <div>{{ del.diemAmount | financeNumber:{ currency: 'PLN' } }}</div>
                 <span
                   class="codeSmall"
-                  *ngIf="del.diemAmount > 0 && getEffectiveDiemCode(del) as diemCode"
+                  *ngIf="del.diemAmount > 0 && getOverriddenDiemCode(del) as diemCode; else missingDiemCodeTpl"
                   (click)="jumpToCode(diemCode, $event)"
                 >
                   [{{ diemCode }}]
                 </span>
+                <ng-template #missingDiemCodeTpl>
+                  <span
+                    class="codeMissingSmall"
+                    *ngIf="del.diemAmount > 0 && isDiemCodeMissing(del)"
+                    [title]="'FINANCES.DELEGATIONS.DIEMS_DEFAULT_MISSING_HINT' | translate"
+                  >
+                    [{{ 'FINANCES.DELEGATIONS.NO_DIEM_CODE' | translate }}]
+                  </span>
+                </ng-template>
               </td>
               <td style="text-align: right; font-weight: 800; white-space: nowrap">
                 {{ (del.totalSettledAmount || del.requestedTotalAmount || 0) | financeNumber:{ currency: 'PLN' } }}

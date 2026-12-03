@@ -1,4 +1,5 @@
 import { Component, OnInit, OnDestroy, inject } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import { ToastController, AlertController, ModalController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
@@ -29,6 +30,7 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
   private modalCtrl = inject(ModalController);
   private loadingCtrl = inject(LoadingController);
   private translate = inject(TranslateService);
+  private route = inject(ActivatedRoute);
 
   advances: AdvanceRecord[] = [];
   transactions: BankTransactionRecord[] = [];
@@ -41,9 +43,15 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
   pageSize: number = 25;
   readonly pageSizeOptions: number[] = [25, 50, 100];
 
+  private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private subs: Subscription[] = [];
 
   ngOnInit(): void {
+    const snapTarget = this.route.snapshot.queryParams['targetId'];
+    if (snapTarget) {
+      this.highlightedAdvanceId = snapTarget;
+    }
+
     this.subs.push(
       this.stateService.activeYear$.subscribe((year) => {
         this.currentPage = 1;
@@ -63,6 +71,9 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.subs.forEach((s) => s.unsubscribe());
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+    }
   }
 
   get canEdit(): boolean {
@@ -118,10 +129,30 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     if (idx >= 0) {
       this.currentPage = Math.floor(idx / this.pageSize) + 1;
     }
+    this.navService.clearJumpTarget({ keepCode: true, replaceUrl: true });
+    this.scheduleClearHighlight();
     setTimeout(() => {
       const el = document.getElementById(`adv-${advId}`);
       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 200);
+  }
+
+  private scheduleClearHighlight(): void {
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+    }
+    this.clearHighlightTimer = setTimeout(() => {
+      this.highlightedAdvanceId = null;
+      this.clearHighlightTimer = undefined;
+    }, 4000);
+  }
+
+  private clearHighlightNow(): void {
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+      this.clearHighlightTimer = undefined;
+    }
+    this.highlightedAdvanceId = null;
   }
 
   get totalPayoutPln(): number {
@@ -191,25 +222,30 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
   }
 
   onSearchChange(): void {
+    this.clearHighlightNow();
     this.currentPage = 1;
   }
 
   clearSearch(): void {
+    this.clearHighlightNow();
     this.searchQuery = '';
     this.currentPage = 1;
     this.navService.clearJumpTarget();
   }
 
   setStatusFilter(filter: AdvanceStatusFilter): void {
+    this.clearHighlightNow();
     this.statusFilter = filter;
     this.currentPage = 1;
   }
 
   onPageChange(page: number): void {
+    this.clearHighlightNow();
     this.currentPage = page;
   }
 
   onPageSizeChange(size: number): void {
+    this.clearHighlightNow();
     this.pageSize = size;
     this.currentPage = 1;
   }
@@ -243,6 +279,7 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
 
   async editAdvance(adv: AdvanceRecord, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
+    this.clearHighlightNow();
     await this.openAdvanceModal(adv);
   }
 

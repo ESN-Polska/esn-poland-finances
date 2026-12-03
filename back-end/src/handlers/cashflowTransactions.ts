@@ -14,6 +14,7 @@ const DDB_TABLES = {
   transactions: process.env.DDB_TABLE_cashflow_transactions || `${PROJECT}-${STAGE}-cashflow_transactions`,
   documents: process.env.DDB_TABLE_accounting_documents || `${PROJECT}-${STAGE}-accounting_documents`,
   subledgers: process.env.DDB_TABLE_financial_subledgers || `${PROJECT}-${STAGE}-financial_subledgers`,
+  fiscalReports: process.env.DDB_TABLE_fiscal_reports || `${PROJECT}-${STAGE}-fiscal_reports`,
   configurations: process.env.DDB_TABLE_configurations
 };
 
@@ -349,5 +350,34 @@ class CashflowTransactionsRC extends ResourceController {
     }
 
     return this.putResource();
+  }
+
+  protected async deleteResource(): Promise<any> {
+    const id = (this.pathParameters as any)?.id;
+    if (!id) {
+      this.returnStatusCode = 400;
+      throw new HandledError('Transaction ID required');
+    }
+
+    const existing = await ddb.get({
+      TableName: DDB_TABLES.transactions,
+      Key: { id }
+    }).catch(() => null);
+
+    await ddb.delete({
+      TableName: DDB_TABLES.transactions,
+      Key: { id }
+    });
+
+    if (existing) {
+      await syncTransactionToTargets(
+        ddb,
+        DDB_TABLES,
+        new BankTransactionRecord(existing),
+        null
+      );
+    }
+
+    return { deleted: true, id };
   }
 }

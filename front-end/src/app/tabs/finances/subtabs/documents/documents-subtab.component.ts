@@ -8,7 +8,7 @@ import { FinancesNavigationService } from '../../../../services/finances-navigat
 import { FinancesService } from '../../../../services/finances.service';
 import { KsefSyncService } from '../../../../services/ksef-sync.service';
 import { AppService } from '../../../../app.service';
-import { DocumentRecord } from '@models/accounting-document.model';
+import { DocumentRecord, DocumentLinkedTransaction } from '@models/accounting-document.model';
 import { AppPermission } from '@models/configurations.model';
 import { DocumentEditModalComponent } from '../../modals/document-edit-modal/document-edit-modal.component';
 
@@ -61,7 +61,10 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   highlightedDocId: string | null = null;
   codeFilter: string | null = null;
 
+  private advanceNumberById = new Map<string, string>();
+  private advancesLoadedYear: number | null = null;
   private pendingTargetId: string | null = null;
+  private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private activeLoadedYear: number | null = null;
   private requestSeq = 0;
   private readonly searchSubject = new Subject<string>();
@@ -136,6 +139,8 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
           this.currentPage = 1;
           this.documents = [];
           this.initialLoading = true;
+          this.advanceNumberById.clear();
+          this.advancesLoadedYear = null;
           if (hadLoadedYear) {
             this.dateFrom = '';
             this.dateTo = '';
@@ -174,6 +179,9 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.subs.forEach((s) => s.unsubscribe());
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+    }
   }
 
   get canEdit(): boolean {
@@ -269,6 +277,14 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
       this.totalPages = res.totalPages;
       this.currentPage = res.page;
 
+      const neededAdvanceIds = this.documents
+        .map((d) => d.advanceId || d.linkedAdvanceId)
+        .filter((id): id is string => Boolean(id));
+      const hasMissingAdvance = neededAdvanceIds.some((id) => !this.advanceNumberById.has(id));
+      if (neededAdvanceIds.length > 0 && (this.advancesLoadedYear !== year || options?.forceRefresh || hasMissingAdvance)) {
+        this.loadAdvanceNumbers(year, seq);
+      }
+
       if (targetId) {
         this.scrollToHighlightedRow(targetId);
       }
@@ -285,10 +301,30 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   }
 
   private scrollToHighlightedRow(docId: string): void {
+    this.navService.clearJumpTarget({ keepCode: true, replaceUrl: true });
+    this.scheduleClearHighlight();
     setTimeout(() => {
       const el = document.getElementById(`doc-${docId}`);
       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 100);
+  }
+
+  private scheduleClearHighlight(): void {
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+    }
+    this.clearHighlightTimer = setTimeout(() => {
+      this.highlightedDocId = null;
+      this.clearHighlightTimer = undefined;
+    }, 4000);
+  }
+
+  private clearHighlightNow(): void {
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+      this.clearHighlightTimer = undefined;
+    }
+    this.highlightedDocId = null;
   }
 
   trackByDocId(_index: number, doc: DocumentRecord): string {
@@ -296,6 +332,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   }
 
   onSearchChange(value: string): void {
+    this.clearHighlightNow();
     this.searchQuery = value;
     if (!value.trim() && this.codeFilter) {
       this.codeFilter = null;
@@ -304,11 +341,13 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   }
 
   onFilterChange(): void {
+    this.clearHighlightNow();
     this.currentPage = 1;
     this.loadDocumentsPage(this.stateService.activeYear);
   }
 
   clearDateFilter(): void {
+    this.clearHighlightNow();
     this.dateFrom = '';
     this.dateTo = '';
     this.currentPage = 1;
@@ -316,12 +355,14 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   }
 
   onPageChange(page: number): void {
+    this.clearHighlightNow();
     this.currentPage = page;
     this.loadDocumentsPage(this.stateService.activeYear);
     this.tableCardRef?.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   onPageSizeChange(size: number): void {
+    this.clearHighlightNow();
     this.pageSize = size;
     this.savePageSize(size);
     this.currentPage = 1;
@@ -332,9 +373,13 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     return this.app.configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
   }
 
+  isDocUsingGross(doc: DocumentRecord): boolean {
+    return this.isGrossCalculationMode || (doc.documentType !== 'REVENUE' && doc.isVatDeductible === false);
+  }
+
   getAllocationDisplayAmount(doc: DocumentRecord, alloc: any): number {
     const gross = Number(alloc?.allocatedGrossAmount ?? alloc?.amount) || 0;
-    if (this.isGrossCalculationMode) {
+    if (this.isDocUsingGross(doc)) {
       return gross;
     }
     const net = Number(alloc?.allocatedNetAmount);
@@ -352,6 +397,26 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
       return Math.round((gross / doc.grossAmount) * (doc.netAmount || 0) * 100) / 100;
     }
     return 0;
+  }
+
+  getAdvanceNumber(advanceId?: string): string {
+    if (!advanceId) return '';
+    return this.advanceNumberById.get(advanceId) || '';
+  }
+
+  private async loadAdvanceNumbers(year: number, seq: number): Promise<void> {
+    try {
+      const advances = await this.financesService.getAdvances(year);
+      if (seq !== this.requestSeq) return;
+      this.advancesLoadedYear = year;
+      for (const adv of advances) {
+        if (adv.id && adv.advanceNumber) {
+          this.advanceNumberById.set(adv.id, adv.advanceNumber);
+        }
+      }
+    } catch {
+      // Non-fatal: chip still shows generic label if advance lookup fails
+    }
   }
 
   isDocPaid(d: DocumentRecord): boolean {
@@ -388,6 +453,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   }
 
   async openEditDocumentModal(doc: DocumentRecord): Promise<void> {
+    this.clearHighlightNow();
     const modal = await this.modalCtrl.create({
       component: DocumentEditModalComponent,
       componentProps: {
@@ -458,15 +524,36 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     this.navService.jumpToAdvance(advanceId, this.stateService.activeYear);
   }
 
+  jumpToTransaction(txId: string, txDate?: string, event?: Event): void {
+    if (event) event.stopPropagation();
+    if (!txId) return;
+    const parsedYear = txDate && /^\d{4}/.test(txDate) ? Number(txDate.substring(0, 4)) : NaN;
+    const targetYear = !isNaN(parsedYear) && parsedYear >= 2000 ? parsedYear : this.stateService.activeYear;
+    this.navService.jumpToTransaction(txId, targetYear);
+  }
+
+  shouldShowLinkedTxAmount(doc: DocumentRecord, lt: DocumentLinkedTransaction): boolean {
+    if ((doc.linkedTransactions?.length || 0) > 1) return true;
+    if (doc.currency && doc.currency !== 'PLN') return true;
+    return Math.abs((Number(lt.amount) || 0) - (Number(doc.grossAmount) || 0)) > 0.01;
+  }
+
+  getLinkedTxTooltip(lt: DocumentLinkedTransaction): string {
+    const parts: string[] = [];
+    if (lt.counterparty) parts.push(lt.counterparty);
+    if (lt.transferTitle && lt.transferTitle !== lt.counterparty) parts.push(lt.transferTitle);
+    const amt = Number(lt.amount);
+    if (!isNaN(amt) && amt > 0) parts.push(`${amt.toFixed(2)} PLN`);
+    parts.push(this.translate.instant('FINANCES.DOCUMENTS.JUMP_TX_TITLE'));
+    return parts.join(' • ');
+  }
+
   clearSearch(): void {
+    this.clearHighlightNow();
     this.searchQuery = '';
     this.codeFilter = null;
     this.currentPage = 1;
     this.navService.clearJumpTarget();
-    this.router.navigate([], {
-      queryParams: { code: null, targetId: null },
-      queryParamsHandling: 'merge'
-    });
     this.loadDocumentsPage(this.stateService.activeYear);
   }
 

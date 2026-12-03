@@ -26,15 +26,22 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
   @Input() documentGrossAmount?: number;
   @Input() remainingToPay?: number;
   @Input() documentCurrency: string = 'PLN';
+  @Input() partyName?: string;
   @Input() initialDirectionFilter?: TxDirectionFilter;
   @Input() customTitle?: string;
   @Input() customAmountLabel?: string;
 
   public loading: boolean = false;
+  public loadingAdjacent: boolean = false;
   public searchQuery: string = '';
   public directionFilter: TxDirectionFilter = 'ALL';
   public unsettledOnly: boolean = false;
+  public amountMatchOnly: boolean = false;
+  public includeAdjacentYears: boolean = false;
   public displayLimit: number = 60;
+
+  private baseYearTransactions: BankTransactionRecord[] = [];
+  private adjacentTransactions: BankTransactionRecord[] = [];
 
   public sortedTransactions: BankTransactionRecord[] = [];
   public filteredTransactions: BankTransactionRecord[] = [];
@@ -44,6 +51,7 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
   public outflowCount: number = 0;
   public inflowCount: number = 0;
   public unsettledCount: number = 0;
+  public amountMatchCount: number = 0;
 
   private alreadyLinkedSet = new Set<string>();
 
@@ -51,6 +59,10 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
     this.alreadyLinkedSet = new Set(this.alreadyLinkedIds || []);
     if (this.initialDirectionFilter) {
       this.directionFilter = this.initialDirectionFilter;
+    } else if (this.documentType === 'COST') {
+      this.directionFilter = 'OUTFLOW';
+    } else if (this.documentType === 'REVENUE') {
+      this.directionFilter = 'INFLOW';
     }
 
     if ((!this.transactions || this.transactions.length === 0) && this.year) {
@@ -62,6 +74,7 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
       }
     }
 
+    this.baseYearTransactions = [...(this.transactions || [])];
     this.prepareTransactions();
   }
 
@@ -94,6 +107,7 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
     this.outflowCount = list.filter((tx) => tx.amount < 0).length;
     this.inflowCount = list.filter((tx) => tx.amount > 0).length;
     this.unsettledCount = list.filter((tx) => this.isTxUnsettled(tx)).length;
+    this.amountMatchCount = list.filter((tx) => !this.isAlreadyLinked(tx) && this.isExactAmountMatch(tx)).length;
 
     this.applyFilters();
   }
@@ -123,19 +137,78 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
     this.applyFilters();
   }
 
+  public toggleAmountMatchOnly(): void {
+    this.amountMatchOnly = !this.amountMatchOnly;
+    this.displayLimit = 60;
+    this.applyFilters();
+  }
+
+  public async toggleAdjacentYears(): Promise<void> {
+    if (!this.year) return;
+    this.includeAdjacentYears = !this.includeAdjacentYears;
+    if (this.includeAdjacentYears && this.adjacentTransactions.length === 0) {
+      this.loadingAdjacent = true;
+      try {
+        const [prev, next] = await Promise.all([
+          this.financesService.getTransactions(this.year - 1).catch(() => []),
+          this.financesService.getTransactions(this.year + 1).catch(() => [])
+        ]);
+        this.adjacentTransactions = [...(prev || []), ...(next || [])];
+      } finally {
+        this.loadingAdjacent = false;
+      }
+    }
+
+    const combined = this.includeAdjacentYears
+      ? [...this.baseYearTransactions, ...this.adjacentTransactions]
+      : [...this.baseYearTransactions];
+    const dedup = new Map<string, BankTransactionRecord>();
+    for (const tx of combined) {
+      if (tx?.id && !dedup.has(tx.id)) {
+        dedup.set(tx.id, tx);
+      }
+    }
+    this.transactions = Array.from(dedup.values());
+    this.displayLimit = 60;
+    this.prepareTransactions();
+  }
+
   public showMore(): void {
     this.displayLimit += 60;
     this.visibleTransactions = this.filteredTransactions.slice(0, this.displayLimit);
+  }
+
+  public get targetMatchAmount(): number {
+    return this.remainingToPay && this.remainingToPay > 0 ? this.remainingToPay : (this.documentGrossAmount || 0);
+  }
+
+  private get effectivePartyHint(): string {
+    const raw = (this.partyName || '').trim();
+    if (raw) return normalizeSearchText(raw);
+    const labelParts = (this.documentLabel || '').split('•');
+    if (labelParts.length > 1) {
+      return normalizeSearchText(labelParts[labelParts.length - 1]);
+    }
+    return '';
+  }
+
+  public isPartyMatch(tx: BankTransactionRecord): boolean {
+    const hint = this.effectivePartyHint;
+    if (!hint || hint.length < 3) return false;
+    const txParty = normalizeSearchText(tx.partyName || '');
+    if (!txParty) return false;
+    return txParty.includes(hint.slice(0, 8)) || hint.includes(txParty.slice(0, 8));
   }
 
   private applyFilters(): void {
     const q = normalizeSearchText(this.searchQuery.trim());
     const qDot = this.searchQuery.trim().toLowerCase().replace(/,/g, '.').replace(/\s+/g, '');
 
-    this.filteredTransactions = this.sortedTransactions.filter((tx) => {
+    const filtered = this.sortedTransactions.filter((tx) => {
       if (this.directionFilter === 'OUTFLOW' && tx.amount >= 0) return false;
       if (this.directionFilter === 'INFLOW' && tx.amount <= 0) return false;
       if (this.unsettledOnly && !this.isTxUnsettled(tx)) return false;
+      if (this.amountMatchOnly && (this.isAlreadyLinked(tx) || !this.isExactAmountMatch(tx))) return false;
 
       if (!q) return true;
 
@@ -162,6 +235,31 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
       );
     });
 
+    // Rank amount & counterparty matches to the top while keeping date desc order otherwise
+    filtered.sort((a, b) => {
+      const linkedA = this.isAlreadyLinked(a);
+      const linkedB = this.isAlreadyLinked(b);
+      if (linkedA !== linkedB) return linkedA ? 1 : -1;
+
+      const amtA = !linkedA && this.isExactAmountMatch(a);
+      const amtB = !linkedB && this.isExactAmountMatch(b);
+      if (amtA !== amtB) return amtA ? -1 : 1;
+
+      const partyA = !linkedA && this.isPartyMatch(a);
+      const partyB = !linkedB && this.isPartyMatch(b);
+      if (partyA !== partyB) return partyA ? -1 : 1;
+
+      const unsettledA = this.isTxUnsettled(a);
+      const unsettledB = this.isTxUnsettled(b);
+      if (unsettledA !== unsettledB) return unsettledA ? -1 : 1;
+
+      if (this.year && (a.year === this.year) !== (b.year === this.year)) {
+        return a.year === this.year ? -1 : 1;
+      }
+      return 0;
+    });
+
+    this.filteredTransactions = filtered;
     this.visibleTransactions = this.filteredTransactions.slice(0, this.displayLimit);
   }
 
@@ -205,7 +303,11 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
     if (target <= 0) return false;
     if (this.documentType === 'COST' && tx.amount >= 0) return false;
     if (this.documentType === 'REVENUE' && tx.amount <= 0) return false;
-    return Math.abs(Math.abs(tx.amount) - target) <= 0.02;
+    if ((tx.currency || 'PLN').toUpperCase() !== (this.documentCurrency || 'PLN').toUpperCase()) return false;
+    return (
+      Math.abs(Math.abs(tx.amount) - target) <= 0.01 ||
+      Math.abs(this.getRemainingUnsettled(tx) - target) <= 0.01
+    );
   }
 
   public getSettlementSummary(tx: BankTransactionRecord): string {
