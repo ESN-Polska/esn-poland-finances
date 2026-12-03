@@ -951,7 +951,14 @@
                     </span>
                   </td>
                   <td class="colOobCode">
-                    <span class="oobCodeBadge">{{ item.code }}</span>
+                    <button
+                      type="button"
+                      class="oobCodeBadge clickableCode"
+                      (click)="copyBudgetCode(item.code, $event)"
+                      [title]="'FINANCES.BUDGET.COPY_CODE_TITLE' | translate:{ code: item.code }"
+                    >
+                      {{ item.code }}
+                    </button>
                   </td>
                   <td class="colOobName">{{ item.name }}</td>
                   <td class="colOobDesc">{{ item.description || '—' }}</td>
@@ -1432,10 +1439,13 @@
 
         <!-- Code -->
         <div class="cellCode">
-          <span
-            class="lineCodeTag"
+          <button
+            type="button"
+            class="lineCodeTag clickableCode"
             [class.is-truncated]="isCodeTruncated(line.code)"
-          >{{ line.code || '—' }}</span>
+            (click)="copyBudgetCode(line.code, $event)"
+            [title]="'FINANCES.BUDGET.COPY_CODE_TITLE' | translate:{ code: line.code }"
+          >{{ line.code || '—' }}</button>
         </div>
 
         <!-- Name & notes -->
@@ -1496,6 +1506,16 @@
         <!-- Actions -->
         <div class="cellActions">
           <div class="actionButtonsRow">
+            <ion-button
+              fill="clear"
+              size="small"
+              class="jumpBtn"
+              (click)="openLineDetailsModal(line, defaultType)"
+              [title]="'FINANCES.BUDGET.LINE_DETAILS_TITLE' | translate"
+            >
+              <ion-icon slot="icon-only" name="information-circle-outline"></ion-icon>
+            </ion-button>
+
             <ion-button
               fill="clear"
               size="small"

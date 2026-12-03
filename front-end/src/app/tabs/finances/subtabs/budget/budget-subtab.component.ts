@@ -37,6 +37,7 @@ import { BudgetCategoryModalComponent } from '../../modals/budget-category-modal
 import { BudgetGroupModalComponent } from '../../modals/budget-group-modal/budget-group-modal.component';
 import { BudgetHistoryModalComponent } from '../../modals/budget-history-modal/budget-history-modal.component';
 import { BudgetLinkedItemsModalComponent } from '../../modals/budget-linked-items-modal/budget-linked-items-modal.component';
+import { BudgetLineDetailsModalComponent } from '../../modals/budget-line-details-modal/budget-line-details-modal.component';
 import { BudgetLinkedCodeTarget } from '../../utils/budget-linked-items.util';
 import { parseLocaleNumber } from '../../../../utils/number-utils';
 import {
@@ -2473,6 +2474,53 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     const { data } = await modal.onWillDismiss();
     if (data?.needsReload) {
       await this.loadBudget(this.stateService.activeYear);
+    }
+  }
+
+  async openLineDetailsModal(line: BudgetLineItem, defaultType: BudgetLineType): Promise<void> {
+    if (!line?.code) return;
+    const modal = await this.modalCtrl.create({
+      component: BudgetLineDetailsModalComponent,
+      componentProps: {
+        line,
+        lineType: line.type || defaultType,
+        budget: this.budget,
+        year: this.stateService.activeYear
+      },
+      cssClass: 'modal-large'
+    });
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+    if (data?.openLinkedItems) {
+      await this.openLineLinkedItemsModal(line, defaultType);
+    }
+  }
+
+  async copyBudgetCode(code: string | undefined, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    const clean = (code || '').trim();
+    if (!clean) return;
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(clean);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = clean;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+      }
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.BUDGET.CODE_COPIED', { code: clean }),
+        duration: 1800,
+        color: 'success'
+      });
+      await toast.present();
+    } catch {
+      // Clipboard write unavailable
     }
   }
 

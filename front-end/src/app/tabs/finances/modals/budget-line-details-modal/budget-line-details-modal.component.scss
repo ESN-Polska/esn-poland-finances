@@ -1,0 +1,329 @@
+.modalContent {
+  --background: var(--bg-body, #f8fafc);
+}
+
+.detailsContainer {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.headerCard,
+.sectionCard {
+  background: var(--ion-card-background, #ffffff);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.badgesRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.numBadge {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--ion-color-step-600, #475569);
+  background: var(--ion-color-step-100, #f1f5f9);
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+
+.codeCopyBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  border-radius: 6px;
+  padding: 3px 9px;
+  font-family: monospace;
+  font-size: 0.82rem;
+  font-weight: 700;
+  background: rgba(0, 174, 239, 0.14);
+  color: #0284c7;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+
+  ion-icon {
+    font-size: 0.85rem;
+  }
+
+  &:hover {
+    background: #00aeef;
+    color: #ffffff;
+  }
+}
+
+.typeBadge {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  border-radius: 6px;
+
+  &.revenue {
+    background: rgba(34, 197, 94, 0.12);
+    color: #16a34a;
+  }
+
+  &.expense {
+    background: rgba(239, 68, 68, 0.12);
+    color: #dc2626;
+  }
+}
+
+.catContextText {
+  font-size: 0.78rem;
+  color: var(--ion-color-step-500, #64748b);
+}
+
+.lineTitle {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 700;
+  color: var(--ion-color-step-900, #0f172a);
+}
+
+.lineSubtitle {
+  margin: -6px 0 0 0;
+  font-size: 0.85rem;
+  color: var(--ion-color-step-500, #64748b);
+}
+
+.metricsGrid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+
+  @media (max-width: 600px) {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .metricBox {
+    background: var(--ion-color-step-50, #f8fafc);
+    border: 1px solid var(--ion-color-step-150, #edf2f7);
+    border-radius: 8px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+
+    .metricLbl {
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: var(--ion-color-step-500, #64748b);
+    }
+
+    .metricVal {
+      font-size: 0.94rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: var(--ion-color-step-900, #0f172a);
+
+      &.favorable {
+        color: #16a34a;
+      }
+
+      &.unfavorable {
+        color: #dc2626;
+      }
+
+      .pctInline {
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: var(--ion-color-step-500, #64748b);
+      }
+    }
+  }
+}
+
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ion-color-step-700, #334155);
+
+  ion-icon {
+    font-size: 1.1rem;
+    color: var(--ion-color-primary, #00aeef);
+  }
+
+  h4 {
+    margin: 0;
+    font-size: 0.82rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+  }
+}
+
+.descStack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  .descBlock,
+  .notesBlock {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    background: var(--ion-color-step-50, #f8fafc);
+    border: 1px solid var(--ion-color-step-150, #edf2f7);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+
+  .langTag {
+    font-size: 0.7rem;
+    font-weight: 800;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(0, 174, 239, 0.14);
+    color: #0284c7;
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+
+  .notesLabel {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--ion-color-step-600, #475569);
+    flex-shrink: 0;
+  }
+
+  .descText {
+    margin: 0;
+    font-size: 0.88rem;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    color: var(--ion-color-step-800, #1e293b);
+  }
+}
+
+.historyList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  .historyItem {
+    background: var(--ion-color-step-50, #f8fafc);
+    border: 1px solid var(--ion-color-step-150, #edf2f7);
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+
+    .historyTop {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+
+      .resLabel {
+        font-weight: 700;
+        font-size: 0.84rem;
+        color: var(--ion-color-step-900, #0f172a);
+      }
+
+      .dateLabel {
+        font-size: 0.76rem;
+        color: var(--ion-color-step-500, #64748b);
+      }
+
+      .deltaPill {
+        margin-left: auto;
+        font-size: 0.78rem;
+        font-weight: 700;
+        padding: 2px 7px;
+        border-radius: 6px;
+        background: var(--ion-color-step-100, #e2e8f0);
+
+        &.favorable {
+          background: rgba(34, 197, 94, 0.14);
+          color: #16a34a;
+        }
+
+        &.unfavorable {
+          background: rgba(239, 68, 68, 0.14);
+          color: #dc2626;
+        }
+      }
+    }
+
+    .amountTransition {
+      font-size: 0.82rem;
+      font-variant-numeric: tabular-nums;
+      color: var(--ion-color-step-600, #475569);
+    }
+
+    .historyJust,
+    .initialText {
+      margin: 2px 0 0 0;
+      font-size: 0.82rem;
+      line-height: 1.45;
+      color: var(--ion-color-step-700, #334155);
+      white-space: pre-wrap;
+    }
+  }
+}
+
+.emptyHint {
+  margin: 0;
+  font-size: 0.84rem;
+  font-style: italic;
+  color: var(--ion-color-step-400, #94a3b8);
+}
+
+.modalFooterActions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  flex-wrap: wrap;
+
+  ion-button {
+    margin: 0;
+    text-transform: none;
+    font-weight: 600;
+  }
+}
+
+:host-context(body.dark),
+body.dark {
+  .headerCard,
+  .sectionCard {
+    background: var(--ion-card-background, #1e293b);
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .lineTitle,
+  .metricsGrid .metricBox .metricVal,
+  .descStack .descText,
+  .historyList .historyItem .historyTop .resLabel {
+    color: #f8fafc;
+  }
+
+  .metricsGrid .metricBox,
+  .descStack .descBlock,
+  .descStack .notesBlock,
+  .historyList .historyItem {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .historyList .historyItem .historyJust,
+  .historyList .historyItem .initialText,
+  .historyList .historyItem .amountTransition {
+    color: #cbd5e1;
+  }
+}
