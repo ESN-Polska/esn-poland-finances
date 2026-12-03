@@ -202,7 +202,7 @@ export class RequestsPage implements OnInit {
 
   public async confirmDelete(requestId: string): Promise<void> {
     const alert = await this.alertCtrl.create({
-      header: this.translate.instant('REQUESTS.DELETE_CONFIRM_HEADER'),
+      header: this.translate.instant('COMMON.DELETE_DRAFT'),
       message: this.translate.instant('REQUESTS.DELETE_CONFIRM_MSG'),
       buttons: [
         {

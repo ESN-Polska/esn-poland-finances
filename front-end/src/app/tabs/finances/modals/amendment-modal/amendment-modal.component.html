@@ -22,7 +22,7 @@
           <ion-input
             type="text"
             [(ngModel)]="resolutionNumber"
-            [placeholder]="'FINANCES.MODALS.AMENDMENT.RESOLUTION_NO_PH' | translate"
+            [placeholder]="'COMMON.RESOLUTION_NO_PH' | translate"
           ></ion-input>
         </ion-item>
       </div>
@@ -70,7 +70,7 @@
           (click)="addNewItemRow()"
         >
           <ion-icon slot="start" name="add-outline"></ion-icon>
-          {{ 'FINANCES.MODALS.AMENDMENT.ADD_LINE' | translate }}
+          {{ 'COMMON.ADD_LINE' | translate }}
         </ion-button>
       </div>
 
@@ -87,7 +87,7 @@
                   [class.revenue]="it.type === 'REVENUE'"
                   [class.expense]="it.type === 'EXPENSE'"
                 >
-                  {{ (it.type === 'REVENUE' ? 'FINANCES.BUDGET.REVENUES' : 'FINANCES.BUDGET.EXPENSES') | translate }}
+                  {{ (it.type === 'REVENUE' ? 'COMMON.REVENUES' : 'COMMON.EXPENSES') | translate }}
                 </span>
                 <span class="changeBadge" [ngClass]="it.changeType">
                   {{ getChangeTypeLabel(it.changeType) }}
@@ -120,7 +120,7 @@
               </div>
 
               <div class="comparisonCol deltaCol">
-                <span class="metricLabel">{{ 'FINANCES.MODALS.AMENDMENT.DELTA' | translate }}</span>
+                <span class="metricLabel">{{ 'COMMON.DIFFERENCE_DELTA' | translate }}</span>
                 <div
                   class="deltaBadge"
                   [class.positive]="isItemDiffFavorable(it)"
@@ -206,7 +206,7 @@
 
               <!-- Delta -->
               <div class="cardField">
-                <label>{{ 'FINANCES.MODALS.AMENDMENT.DELTA' | translate }}</label>
+                <label>{{ 'COMMON.DIFFERENCE_DELTA' | translate }}</label>
                 <div
                   class="deltaBadge"
                   [class.positive]="isItemDiffFavorable(it)"

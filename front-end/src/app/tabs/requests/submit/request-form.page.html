@@ -53,7 +53,7 @@
 
         <div class="formGrid">
           <div class="formGroup">
-            <label class="inputLabel">{{ 'REQUESTS.FIELDS.POSITION' | translate }} *</label>
+            <label class="inputLabel">{{ 'COMMON.POSITION' | translate }} *</label>
             <input
               type="text"
               class="formInput"
@@ -72,7 +72,7 @@
           </div>
 
           <div class="formGroup">
-            <label class="inputLabel">{{ 'REQUESTS.FIELDS.FUNDING_SOURCE' | translate }} *</label>
+            <label class="inputLabel">{{ 'COMMON.SOURCE_OF_FUNDING' | translate }} *</label>
             <input
               type="text"
               class="formInput"
@@ -158,7 +158,7 @@
       <div class="formCard" *ngIf="request.requestType === 'INVOICE_TO_PAY' || request.requestType === 'INVOICE_REIMBURSEMENT'">
         <div class="cardHeaderRow">
           <div>
-            <h2 class="cardTitle">3. {{ 'REQUESTS.SECTIONS.DOCUMENTS_BREAKDOWN' | translate }}</h2>
+            <h2 class="cardTitle">3. {{ 'COMMON.DOCUMENTS_BREAKDOWN' | translate }}</h2>
             <p class="sectionHelp">{{ 'REQUESTS.MULTI_DOC_HELP' | translate }}</p>
           </div>
 
@@ -178,7 +178,7 @@
         <div class="documentsList">
           <div class="documentItemCard" *ngFor="let doc of request.documents; let i = index">
             <div class="docCardHeader">
-              <span class="docIndex">{{ 'REQUESTS.DOCUMENT' | translate }} #{{ i + 1 }}</span>
+              <span class="docIndex">{{ 'COMMON.DOCUMENT' | translate }} #{{ i + 1 }}</span>
               <button
                 *ngIf="(request.documents?.length || 0) > 1"
                 type="button"
@@ -215,7 +215,7 @@
                   <!-- KSeF Number -->
                   <div class="formGroup">
                     <label class="inputLabel">
-                      {{ 'REQUESTS.FIELDS.KSEF_NUMBER' | translate }}
+                      {{ 'COMMON.KSEF_NUMBER' | translate }}
                       <span class="optionalLabel">({{ 'COMMON.OPTIONAL' | translate }})</span>
                     </label>
                     <input
@@ -253,7 +253,7 @@
                 <div [ngClass]="['formGrid', (request.requestType === 'INVOICE_REIMBURSEMENT' && doc.hasDifferentSaleDate) ? 'grid-4' : 'grid-3']">
                   <!-- Issued On -->
                   <div class="formGroup">
-                    <label class="inputLabel">{{ 'REQUESTS.FIELDS.ISSUED_ON' | translate }} *</label>
+                    <label class="inputLabel">{{ 'COMMON.ISSUED_ON' | translate }} *</label>
                     <input
                       type="date"
                       class="formInput"
@@ -292,7 +292,7 @@
 
                   <!-- Type A: Payment Deadline -->
                   <div class="formGroup" *ngIf="request.requestType === 'INVOICE_TO_PAY'">
-                    <label class="inputLabel">{{ 'REQUESTS.FIELDS.PAYMENT_DEADLINE' | translate }} *</label>
+                    <label class="inputLabel">{{ 'COMMON.PAYMENT_DEADLINE' | translate }} *</label>
                     <input
                       type="date"
                       class="formInput"
@@ -308,7 +308,7 @@
 
                   <!-- Type B: Paid On -->
                   <div class="formGroup" *ngIf="request.requestType === 'INVOICE_REIMBURSEMENT'">
-                    <label class="inputLabel">{{ 'REQUESTS.FIELDS.PAID_ON' | translate }} *</label>
+                    <label class="inputLabel">{{ 'COMMON.PAID_ON' | translate }} *</label>
                     <input
                       type="date"
                       class="formInput"
@@ -324,7 +324,7 @@
                   
                   <!-- Currency -->
                   <div class="formGroup">
-                    <label class="inputLabel">{{ 'REQUESTS.FIELDS.CURRENCY' | translate }} *</label>
+                    <label class="inputLabel">{{ 'COMMON.CURRENCY' | translate }} *</label>
                     <select
                       class="formInput"
                       [(ngModel)]="doc.currency"
@@ -402,7 +402,7 @@
 
                   <!-- VAT Amount -->
                   <div class="formGroup">
-                    <label class="inputLabel">{{ 'REQUESTS.FIELDS.VAT_AMOUNT' | translate }} *</label>
+                    <label class="inputLabel">{{ 'COMMON.VAT_AMOUNT' | translate }} *</label>
                     <div class="currencyInputWrapper">
                       <!-- Input for PLN or EUR -->
                       <input
@@ -633,7 +633,7 @@
         <div class="formGrid grid-2" style="grid-template-columns: 100px 1fr;">
           <!-- Currency -->
           <div class="formGroup">
-            <label class="inputLabel">{{ 'REQUESTS.FIELDS.CURRENCY' | translate }} *</label>
+            <label class="inputLabel">{{ 'COMMON.CURRENCY' | translate }} *</label>
             <select
               class="formInput"
               [(ngModel)]="request.currency"
@@ -671,7 +671,7 @@
         </div>
 
         <div class="formGroup mt-4">
-          <label class="inputLabel">{{ 'REQUESTS.FIELDS.EXPLANATION_BUDGET' | translate }} *</label>
+          <label class="inputLabel">{{ 'COMMON.EXPLANATION_BUDGET' | translate }} *</label>
           <textarea
             class="formTextarea"
             rows="5"
@@ -849,7 +849,7 @@
 
           <!-- Bank Account Type Toggle for PLN -->
           <div class="bankTypeToggleRow">
-            <label class="inputLabel">{{ 'REQUESTS.BANK_ACCOUNT_TYPE' | translate }}</label>
+            <label class="inputLabel">{{ 'COMMON.BANK_ACCOUNT_TYPE' | translate }}</label>
             <div class="bankTypeSegment">
               <button
                 type="button"
@@ -909,7 +909,7 @@
           <div class="formGrid">
             <div class="formGroup" [class.fullWidth]="bankAccountType === 'DOMESTIC'">
               <label class="inputLabel">
-                {{ (bankAccountType === 'DOMESTIC' ? 'REQUESTS.FIELDS.BANK_ACCOUNT_NUMBER' : 'REQUESTS.FIELDS.IBAN') | translate }} *
+                {{ (bankAccountType === 'DOMESTIC' ? 'COMMON.BANK_ACCOUNT_NUMBER' : 'REQUESTS.FIELDS.IBAN') | translate }} *
               </label>
               <input
                 type="text"
@@ -955,7 +955,7 @@
 
           <!-- Bank Account Type Toggle for EUR -->
           <div class="bankTypeToggleRow">
-            <label class="inputLabel">{{ 'REQUESTS.BANK_ACCOUNT_TYPE' | translate }}</label>
+            <label class="inputLabel">{{ 'COMMON.BANK_ACCOUNT_TYPE' | translate }}</label>
             <div class="bankTypeSegment">
               <button
                 type="button"
@@ -1015,7 +1015,7 @@
           <div class="formGrid">
             <div class="formGroup" [class.fullWidth]="eurBankAccountType === 'DOMESTIC'">
               <label class="inputLabel">
-                {{ (eurBankAccountType === 'DOMESTIC' ? 'REQUESTS.FIELDS.BANK_ACCOUNT_NUMBER' : 'REQUESTS.FIELDS.IBAN') | translate }} *
+                {{ (eurBankAccountType === 'DOMESTIC' ? 'COMMON.BANK_ACCOUNT_NUMBER' : 'REQUESTS.FIELDS.IBAN') | translate }} *
               </label>
               <input
                 type="text"
@@ -1092,7 +1092,7 @@
 
           <ion-button class="submitBtn" (click)="save('SUBMITTED')" [disabled]="isSubmitting">
             <ion-icon slot="start" name="checkmark-circle-outline"></ion-icon>
-            {{ (isChangesRequested ? 'REQUESTS.RESUBMIT_REQUEST' : 'REQUESTS.SUBMIT_REQUEST') | translate }}
+            {{ (isChangesRequested ? 'REQUESTS.RESUBMIT_REQUEST' : 'COMMON.SUBMIT_REQUEST') | translate }}
           </ion-button>
         </div>
       </div>

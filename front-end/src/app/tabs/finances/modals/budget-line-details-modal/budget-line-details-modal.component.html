@@ -65,7 +65,7 @@
           <strong class="metricVal">{{ currentPlannedAmount | financeNumber:{ currency: 'PLN' } }}</strong>
         </div>
         <div class="metricBox">
-          <span class="metricLbl">{{ 'FINANCES.BUDGET.COL_ACTUAL' | translate }}</span>
+          <span class="metricLbl">{{ 'COMMON.EXECUTION' | translate }}</span>
           <strong class="metricVal">
             {{ actualAmount | financeNumber:{ currency: 'PLN' } }}
             <span class="pctInline" *ngIf="executionPercentage !== null">

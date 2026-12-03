@@ -107,12 +107,18 @@ export class SubBudgetEditModalComponent implements OnInit {
     }
   }
 
+  public get availableFolders(): MeetingFolderRecord[] {
+    return (this.folders || []).filter((f) => (f.folderKind || 'EVENT') === this.subBudgetKind);
+  }
+
   public selectKind(kind: SubBudgetKind): void {
     if (!this.isNew || !this.canEdit) return;
     this.subBudgetKind = kind;
+    if (this.folderId && !this.availableFolders.some((f) => f.id === this.folderId)) {
+      this.folderId = '';
+    }
     if (kind === 'GROUP') {
       this.revenueBudgetCode = '';
-      this.folderId = '';
       if (this.groupLines.length === 0) {
         this.addGroupLine();
       }
@@ -340,7 +346,7 @@ export class SubBudgetEditModalComponent implements OnInit {
         ...(this.meeting || {}),
         year: targetYear,
         subBudgetKind: 'GROUP',
-        folderId: undefined,
+        folderId: (this.folderId || '').trim() || undefined,
         code: '',
         name: trimmedName,
         revenueBudgetCode: '',

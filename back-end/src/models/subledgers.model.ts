@@ -153,6 +153,7 @@ export class MeetingFolderRecord extends Resource {
   id: string;
   year: number;
   subledgerType: 'meeting_folders' = 'meeting_folders';
+  folderKind: SubBudgetKind; // 'EVENT' (Meetings & Projects) | 'GROUP' (Operational)
   name: string;
   description?: string;
   displayOrder?: number;
@@ -169,6 +170,7 @@ export class MeetingFolderRecord extends Resource {
     this.id = this.clean(x.id, String);
     this.year = this.clean(x.year, Number, new Date().getFullYear());
     this.subledgerType = 'meeting_folders';
+    this.folderKind = x.folderKind === 'GROUP' ? 'GROUP' : 'EVENT';
     this.name = this.clean(x.name, String, '').trim();
     this.description = this.clean(x.description, String, '').trim();
     this.displayOrder =

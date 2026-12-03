@@ -56,7 +56,7 @@ import { MediaService } from '../../common/media.service';
               <span class="grid-value font-medium">{{ transaction.recipientName }}</span>
             </div>
             <div class="grid-item full-width" *ngIf="transaction.recipientAccount">
-              <span class="grid-label">{{ 'REQUESTS.BANK_ACCOUNT_NUMBER' | translate }}</span>
+              <span class="grid-label">{{ 'COMMON.BANK_ACCOUNT_NUMBER' | translate }}</span>
               <span class="grid-value font-mono">{{ transaction.recipientAccount }}</span>
             </div>
             <div class="grid-item full-width" *ngIf="transaction.title">
@@ -83,7 +83,7 @@ import { MediaService } from '../../common/media.service';
               <span class="grid-value">{{ request.accountHolderName }}</span>
             </div>
             <div class="grid-item full-width" *ngIf="request.iban">
-              <span class="grid-label">{{ (request.swiftBic ? 'REQUESTS.IBAN' : 'REQUESTS.BANK_ACCOUNT_NUMBER') | translate }}</span>
+              <span class="grid-label">{{ (request.swiftBic ? 'REQUESTS.IBAN' : 'COMMON.BANK_ACCOUNT_NUMBER') | translate }}</span>
               <span class="grid-value font-mono">{{ request.iban }}</span>
             </div>
             <div class="grid-item full-width" *ngIf="request.swiftBic">

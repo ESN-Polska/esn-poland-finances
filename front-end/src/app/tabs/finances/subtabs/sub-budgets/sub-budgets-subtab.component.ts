@@ -29,6 +29,8 @@ export interface FolderBucket {
   totalRevenue: number;
   totalCost: number;
   actualResult: number;
+  plannedAmount: number;
+  pct: number | null;
 }
 
 @Component({
@@ -134,6 +136,9 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
 
     if (match.subBudgetKind === 'GROUP') {
       this.isOperationalSectionCollapsed = false;
+      if (match.folderId) {
+        this.collapsedFolderIds.delete(match.folderId);
+      }
       this.collapsedGroupIds.delete(match.id);
       this.highlightedMeetingId = matchedChildCode ? null : match.id;
       this.highlightedLineCode = matchedChildCode;
@@ -268,16 +273,25 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     };
   }
 
-  get folderBuckets(): FolderBucket[] {
+  private buildFolderBuckets(folderKind: SubBudgetKind, sourceItems: MeetingRecord[]): FolderBucket[] {
     const q = this.searchQuery.trim() ? normalizeSearchText(this.searchQuery.trim()) : '';
-    const events = this.eventMeetings;
     return this.folders
+      .filter((f) => (f.folderKind || 'EVENT') === folderKind)
       .map((folder) => {
-        const items = events.filter((m) => m.folderId === folder.id);
+        const items = sourceItems.filter((m) => m.folderId === folder.id);
         const totalRevenue = Math.round(items.reduce((s, m) => s + (Number(m.totalRevenue) || 0), 0) * 100) / 100;
         const totalCost = Math.round(items.reduce((s, m) => s + (Number(m.totalCost) || 0), 0) * 100) / 100;
         const actualResult = Math.round(items.reduce((s, m) => s + (Number(m.actualResult) || 0), 0) * 100) / 100;
-        return { folder, items, totalRevenue, totalCost, actualResult };
+        const plannedAmount = Math.round(items.reduce((s, m) => s + (Number(m.plannedAmount) || 0), 0) * 100) / 100;
+        return {
+          folder,
+          items,
+          totalRevenue,
+          totalCost,
+          actualResult,
+          plannedAmount,
+          pct: plannedAmount > 0 ? Math.round((totalCost / plannedAmount) * 1000) / 10 : null
+        };
       })
       .filter((bucket) => {
         if (!q && this.activityFilter === 'ALL') return true;
@@ -285,9 +299,26 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
       });
   }
 
+  get folderBuckets(): FolderBucket[] {
+    return this.buildFolderBuckets('EVENT', this.eventMeetings);
+  }
+
+  get operationalFolderBuckets(): FolderBucket[] {
+    return this.buildFolderBuckets('GROUP', this.operationalBudgets);
+  }
+
   get unassignedEventMeetings(): MeetingRecord[] {
-    const validFolderIds = new Set(this.folders.map((f) => f.id));
+    const validFolderIds = new Set(
+      this.folders.filter((f) => (f.folderKind || 'EVENT') === 'EVENT').map((f) => f.id)
+    );
     return this.eventMeetings.filter((m) => !m.folderId || !validFolderIds.has(m.folderId));
+  }
+
+  get unassignedOperationalBudgets(): MeetingRecord[] {
+    const validFolderIds = new Set(
+      this.folders.filter((f) => f.folderKind === 'GROUP').map((f) => f.id)
+    );
+    return this.operationalBudgets.filter((m) => !m.folderId || !validFolderIds.has(m.folderId));
   }
 
   getPct(actual: number | undefined, planned: number | undefined): number | null {
@@ -428,7 +459,8 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
   // FOLDERS (Meetings & Projects Categories)
   // ==========================================
 
-  async openAddFolderAlert(): Promise<void> {
+  async openAddFolderAlert(folderKind: SubBudgetKind = 'EVENT', event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
     if (!this.canEdit || this.isArchived) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('FINANCES.MEETINGS.ADD_FOLDER'),
@@ -451,12 +483,14 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
           handler: async (data) => {
             const name = (data?.name || '').trim();
             if (!name) return false;
-            const maxOrder = this.folders.reduce(
+            const sameKindFolders = this.folders.filter((f) => (f.folderKind || 'EVENT') === folderKind);
+            const maxOrder = sameKindFolders.reduce(
               (max, f, idx) => Math.max(max, f.displayOrder !== undefined ? f.displayOrder : idx),
               -1
             );
             const folder = new MeetingFolderRecord({
               year: this.stateService.activeYear,
+              folderKind,
               name,
               description: (data?.description || '').trim(),
               displayOrder: maxOrder + 1
@@ -515,7 +549,7 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     if (!this.canEdit || this.isArchived) return;
 
     const alert = await this.alertCtrl.create({
-      header: this.translate.instant('FINANCES.MEETINGS.DELETE_FOLDER_CONFIRM_TITLE'),
+      header: this.translate.instant('FINANCES.MEETINGS.DELETE_FOLDER'),
       message: this.translate.instant('FINANCES.MEETINGS.DELETE_FOLDER_CONFIRM_MSG', { name: folder.name }),
       buttons: [
         { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },

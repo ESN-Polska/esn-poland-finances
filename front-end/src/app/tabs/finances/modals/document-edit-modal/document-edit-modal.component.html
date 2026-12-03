@@ -21,7 +21,7 @@
           </ion-segment-button>
           <ion-segment-button value="REVENUE">
             <ion-icon name="trending-up-outline"></ion-icon>
-            <ion-label>{{ 'FINANCES.DOCUMENTS.TYPE_REVENUE' | translate }}</ion-label>
+            <ion-label>{{ 'COMMON.REVENUE' | translate }}</ion-label>
           </ion-segment-button>
         </ion-segment>
       </div>
@@ -39,7 +39,7 @@
         </div>
 
         <div class="inputField">
-          <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.FIELD_KSEF_NUM' | translate }}</label>
+          <label class="fieldLabel">{{ 'COMMON.KSEF_NUMBER' | translate }}</label>
           <input
             type="text"
             class="stdInput"
@@ -101,7 +101,7 @@
 
     <!-- 2. Dates -->
     <div class="formSection">
-      <h4 class="sectionHeading">{{ 'FINANCES.DOCUMENTS.SECTION_DATES' | translate }}</h4>
+      <h4 class="sectionHeading">{{ 'COMMON.DATES' | translate }}</h4>
       <div class="inputGrid3">
         <div class="inputField">
           <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.FIELD_ISSUE_DATE' | translate }} *</label>
@@ -115,7 +115,7 @@
         </div>
 
         <div class="inputField">
-          <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.FIELD_SALE_DATE' | translate }}</label>
+          <label class="fieldLabel">{{ 'COMMON.SALE_DATE' | translate }}</label>
           <input
             type="date"
             class="stdInput"
@@ -142,7 +142,7 @@
       <h4 class="sectionHeading">{{ 'FINANCES.DOCUMENTS.SECTION_AMOUNTS' | translate }}</h4>
       <div class="inputGrid4">
         <div class="inputField" [class.activeCalcField]="effectiveUseGrossForBudget">
-          <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.COL_GROSS' | translate }} ({{ currency }}) *</label>
+          <label class="fieldLabel">{{ 'COMMON.GROSS' | translate }} ({{ currency }}) *</label>
           <input
             type="number"
             step="0.01"
@@ -175,7 +175,7 @@
         </div>
 
         <div class="inputField" [class.activeCalcField]="!effectiveUseGrossForBudget">
-          <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.COL_NET' | translate }} ({{ currency }})</label>
+          <label class="fieldLabel">{{ 'COMMON.NET' | translate }} ({{ currency }})</label>
           <input
             type="number"
             step="0.01"
@@ -193,7 +193,7 @@
         </div>
 
         <div class="inputField">
-          <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.FIELD_CURRENCY' | translate }}</label>
+          <label class="fieldLabel">{{ 'COMMON.CURRENCY' | translate }}</label>
           <select class="stdSelect" [(ngModel)]="currency" (ngModelChange)="onCurrencyChange($event)" [disabled]="!canEdit">
             <option value="PLN">PLN</option>
             <option value="EUR">EUR</option>
@@ -274,7 +274,7 @@
             [disabled]="!canEdit"
           />
           <div class="radioContent">
-            <strong>{{ 'FINANCES.DOCUMENTS.PAYMENT_ADVANCE' | translate }}</strong>
+            <strong>{{ 'COMMON.ADVANCE' | translate }}</strong>
             <span>{{ 'FINANCES.DOCUMENTS.PAYMENT_ADVANCE_DESC' | translate }}</span>
           </div>
         </label>
@@ -353,7 +353,7 @@
         <div class="sectionTitleWithTag">
           <h4 class="sectionHeading">{{ 'FINANCES.DOCUMENTS.SECTION_ALLOCATIONS' | translate }}</h4>
           <span class="allocModeTag" [class.grossMode]="effectiveUseGrossForBudget">
-            {{ (effectiveUseGrossForBudget ? 'FINANCES.DOCUMENTS.ALLOC_MODE_GROSS' : 'FINANCES.DOCUMENTS.ALLOC_MODE_NET') | translate }}
+            {{ (effectiveUseGrossForBudget ? 'COMMON.GROSS' : 'COMMON.NET') | translate }}
           </span>
         </div>
         <div class="deltaBadge" [class.valid]="allocationDelta === 0" [class.invalid]="allocationDelta !== 0">

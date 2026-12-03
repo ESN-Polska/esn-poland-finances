@@ -30,13 +30,13 @@
         <ion-segment-button value="code">
           <ion-label>
             <ion-icon name="code-slash-outline"></ion-icon>
-            {{ 'EMAIL_TEMPLATE.MODE_CODE' | translate }}
+            {{ 'COMMON.CODE' | translate }}
           </ion-label>
         </ion-segment-button>
         <ion-segment-button value="preview">
           <ion-label>
             <ion-icon name="eye-outline"></ion-icon>
-            {{ 'EMAIL_TEMPLATE.MODE_PREVIEW' | translate }}
+            {{ 'COMMON.PREVIEW' | translate }}
           </ion-label>
         </ion-segment-button>
       </ion-segment>
@@ -133,7 +133,7 @@
     <div *ngIf="viewMode === 'preview'" class="previewWrapper">
       <div class="previewSubjectBanner">
         <div class="previewMetaRow">
-          <span class="previewSubjectLabel">{{ 'EMAIL_TEMPLATE.FROM' | translate }}:</span>
+          <span class="previewSubjectLabel">{{ 'COMMON.FROM' | translate }}:</span>
           <span class="previewSubjectText">{{ senderDisplayName }} &lt;no-reply&#64;esn-poland.link&gt;</span>
         </div>
         <div class="previewMetaRow">

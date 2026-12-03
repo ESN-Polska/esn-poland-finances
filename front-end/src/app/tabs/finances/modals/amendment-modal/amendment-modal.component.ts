@@ -175,7 +175,7 @@ export class AmendmentModalComponent implements OnInit {
     switch (changeType) {
       case 'ADD_LINE':
       case 'NEW_LINE':
-        return this.translate.instant('FINANCES.MODALS.AMENDMENT.CHANGE_NEW');
+        return this.translate.instant('COMMON.NEW_LINE');
       case 'REMOVE_LINE':
         return this.translate.instant('FINANCES.MODALS.AMENDMENT.CHANGE_REMOVE');
       case 'RENAME_LINE':

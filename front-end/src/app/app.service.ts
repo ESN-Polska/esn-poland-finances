@@ -1395,7 +1395,7 @@ export class AppService {
 
     if (!targetUser) return '';
     if (targetUser.isGuest) return this.translate.instant('CONFIGURATIONS.GUEST_BADGE');
-    if (targetUser.isAdministrator) return this.translate.instant('CONFIGURATIONS.ADMINISTRATOR');
+    if (targetUser.isAdministrator) return this.translate.instant('COMMON.ADMINISTRATOR');
     if (targetUser.isManager) return this.translate.instant('CONFIGURATIONS.MANAGER');
     if (targetUser.isAuditor) return this.translate.instant('CONFIGURATIONS.AUDITOR');
     if (targetUser.customRoleIds && targetUser.customRoleIds.length > 0) {
@@ -1453,7 +1453,7 @@ export class AppService {
     if (targetUser.isAdministrator) {
       roles.push({
         key: 'role-administrator',
-        name: this.translate.instant('CONFIGURATIONS.ADMINISTRATOR')
+        name: this.translate.instant('COMMON.ADMINISTRATOR')
       });
     }
 

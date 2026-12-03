@@ -222,11 +222,11 @@
           </div>
           <div class="info-grid">
             <div class="info-cell">
-              <span class="cell-lbl">{{ 'REQUESTS.POSITION' | translate }}</span>
+              <span class="cell-lbl">{{ 'COMMON.POSITION' | translate }}</span>
               <span class="cell-val">{{ request.position }}</span>
             </div>
             <div class="info-cell">
-              <span class="cell-lbl">{{ 'REQUESTS.SOURCE_OF_FUNDING' | translate }}</span>
+              <span class="cell-lbl">{{ 'COMMON.SOURCE_OF_FUNDING' | translate }}</span>
               <span class="cell-val">{{ request.sourceOfFunding }}</span>
             </div>
             <div class="info-cell full-width" *ngIf="request.additionalRemarks">
@@ -242,7 +242,7 @@
           *ngIf="request.requestType === 'INVOICE_TO_PAY' || request.requestType === 'INVOICE_REIMBURSEMENT'"
         >
           <div class="section-header">
-            <h3>{{ 'REQUESTS.DOCUMENTS_LIST' | translate }} ({{ request.documents?.length || 0 }})</h3>
+            <h3>{{ 'COMMON.DOCUMENTS_BREAKDOWN' | translate }} ({{ request.documents?.length || 0 }})</h3>
           </div>
 
           <div class="doc-list">
@@ -270,14 +270,14 @@
                   <span class="cell-val">{{ doc.issuedBy }}</span>
                 </div>
                 <div class="info-cell full-width" *ngIf="doc.ksefNumber">
-                  <span class="cell-lbl">{{ 'REQUESTS.DOC_KSEF_NUMBER' | translate }}</span>
+                  <span class="cell-lbl">{{ 'COMMON.KSEF_NUMBER' | translate }}</span>
                   <div class="copy-field-row" style="display: flex; gap: 0.5rem; align-items: center;">
                     <span class="cell-val font-mono">{{ doc.ksefNumber }}</span>
                   </div>
                 </div>
                 <div class="info-cell-row full-width">
                   <div class="info-cell">
-                    <span class="cell-lbl">{{ 'REQUESTS.DOC_ISSUED_ON' | translate }}</span>
+                    <span class="cell-lbl">{{ 'COMMON.ISSUED_ON' | translate }}</span>
                     <span class="cell-val">{{ doc.issuedOn | appDate }}</span>
                   </div>
                   <div class="info-cell" *ngIf="request.requestType === 'INVOICE_REIMBURSEMENT' && doc.hasDifferentSaleDate && doc.saleDate">
@@ -285,11 +285,11 @@
                     <span class="cell-val">{{ doc.saleDate | appDate }}</span>
                   </div>
                   <div class="info-cell" *ngIf="doc.paymentDeadline">
-                    <span class="cell-lbl">{{ 'REQUESTS.DOC_PAYMENT_DEADLINE' | translate }}</span>
+                    <span class="cell-lbl">{{ 'COMMON.PAYMENT_DEADLINE' | translate }}</span>
                     <span class="cell-val">{{ doc.paymentDeadline | appDate }}</span>
                   </div>
                   <div class="info-cell" *ngIf="doc.paidOn">
-                    <span class="cell-lbl">{{ 'REQUESTS.DOC_PAID_ON' | translate }}</span>
+                    <span class="cell-lbl">{{ 'COMMON.PAID_ON' | translate }}</span>
                     <span class="cell-val">{{ doc.paidOn | appDate }}</span>
                   </div>
                 </div>
@@ -310,7 +310,7 @@
 
                   <!-- VAT -->
                   <div class="info-cell">
-                    <span class="cell-lbl">{{ 'REQUESTS.FIELDS.VAT_AMOUNT' | translate }}</span>
+                    <span class="cell-lbl">{{ 'COMMON.VAT_AMOUNT' | translate }}</span>
                     <span class="cell-val">
                       {{ (doc.originalCurrency ? doc.originalVatAmount : doc.vatAmount) | number:'1.2-2' }} {{ doc.originalCurrency || doc.currency }}
                     </span>
@@ -375,7 +375,7 @@
               <span class="cell-val font-semibold">{{ (request.requestedAmountPLN ?? request.totalGrossAmount) | number:'1.2-2' }} {{ request.currency || 'PLN' }}</span>
             </div>
             <div class="info-cell full-width" *ngIf="request.explanationAndBudget">
-              <span class="cell-lbl">{{ 'REQUESTS.EXPLANATION_BUDGET' | translate }}</span>
+              <span class="cell-lbl">{{ 'COMMON.EXPLANATION_BUDGET' | translate }}</span>
               <span class="cell-val preserve-text">{{ request.explanationAndBudget }}</span>
             </div>
           </div>
@@ -472,7 +472,7 @@
               <span class="cell-val">{{ request.accountHolderAddress }}</span>
             </div>
             <div class="info-cell">
-              <span class="cell-lbl">{{ (request.swiftBic ? 'REQUESTS.IBAN' : 'REQUESTS.BANK_ACCOUNT_NUMBER') | translate }}</span>
+              <span class="cell-lbl">{{ (request.swiftBic ? 'REQUESTS.IBAN' : 'COMMON.BANK_ACCOUNT_NUMBER') | translate }}</span>
               <span class="cell-val font-mono">{{ formatIbanDisplay(request.iban, !request.swiftBic) }}</span>
             </div>
             <div class="info-cell" *ngIf="request.swiftBic">

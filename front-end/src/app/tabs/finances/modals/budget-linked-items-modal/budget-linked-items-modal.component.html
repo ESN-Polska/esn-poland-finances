@@ -49,7 +49,7 @@
           <strong class="statVal">{{ plannedAmount | financeNumber:{ currency: 'PLN' } }}</strong>
         </div>
         <div class="statBox">
-          <span class="statLbl">{{ 'FINANCES.BUDGET.COL_ACTUAL' | translate }}</span>
+          <span class="statLbl">{{ 'COMMON.EXECUTION' | translate }}</span>
           <strong class="statVal">{{ executionTotalPln | financeNumber:{ currency: 'PLN' } }}</strong>
         </div>
         <div class="statBox" *ngIf="hasPlannedAmount">

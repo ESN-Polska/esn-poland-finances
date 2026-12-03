@@ -98,7 +98,7 @@
         (click)="navigateAndClose(['/t/requests'])"
       >
         <ion-icon name="document-text-outline"></ion-icon>
-        <span>{{ 'TABS.REQUESTS' | translate }}</span>
+        <span>{{ 'COMMON.REQUESTS' | translate }}</span>
       </div>
 
       <div
@@ -108,7 +108,7 @@
         (click)="navigateAndClose(['/t/finances'])"
       >
         <ion-icon name="cash-outline"></ion-icon>
-        <span>{{ 'TABS.FINANCES' | translate }}</span>
+        <span>{{ 'COMMON.FINANCES' | translate }}</span>
       </div>
 
       <div
@@ -176,7 +176,7 @@
     <div class="menuLogoutWrapper">
       <button type="button" class="menuLogoutBtn" (click)="logout()">
         <ion-icon name="log-out-outline"></ion-icon>
-        <span>{{ 'TABS.LOGOUT' | translate }}</span>
+        <span>{{ 'COMMON.LOGOUT' | translate }}</span>
       </button>
     </div>
   </ion-content>
@@ -254,11 +254,11 @@
       </ion-tab-button>
 
       <ion-tab-button tab="requests">
-        <ion-label>{{ 'TABS.REQUESTS' | translate }}</ion-label>
+        <ion-label>{{ 'COMMON.REQUESTS' | translate }}</ion-label>
       </ion-tab-button>
 
       <ion-tab-button tab="finances" *ngIf="canAccessFinances()">
-        <ion-label>{{ 'TABS.FINANCES' | translate }}</ion-label>
+        <ion-label>{{ 'COMMON.FINANCES' | translate }}</ion-label>
       </ion-tab-button>
 
       <ion-tab-button tab="profile">
@@ -380,7 +380,7 @@
 
                 <div class="popoverMenuItem" *ngIf="canAccessFinances()" (click)="app.goTo(['/t/finances'])">
                   <ion-icon name="cash-outline"></ion-icon>
-                  <span>{{ 'TABS.FINANCES' | translate }}</span>
+                  <span>{{ 'COMMON.FINANCES' | translate }}</span>
                 </div>
 
                 <div class="popoverMenuItem" *ngIf="canAccessConfigurations()" (click)="app.goTo(['/t/configurations'])">
@@ -397,7 +397,7 @@
 
                 <div class="popoverMenuItem logoutItem" (click)="logout()">
                   <ion-icon name="log-out-outline"></ion-icon>
-                  <span>{{ 'TABS.LOGOUT' | translate }}</span>
+                  <span>{{ 'COMMON.LOGOUT' | translate }}</span>
                 </div>
               </div>
             </div>

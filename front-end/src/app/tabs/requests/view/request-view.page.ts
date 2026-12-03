@@ -190,7 +190,7 @@ export class RequestViewPage implements OnInit {
     if (!this.request || !this.canDeleteDraft()) return;
 
     const alert = await this.alertCtrl.create({
-      header: this.translate.instant('REQUESTS.DELETE_CONFIRM_HEADER') || 'Delete Draft',
+      header: this.translate.instant('COMMON.DELETE_DRAFT') || 'Delete Draft',
       message: this.translate.instant('REQUESTS.DELETE_CONFIRM_MSG') || 'Are you sure you want to delete this draft?',
       buttons: [
         {

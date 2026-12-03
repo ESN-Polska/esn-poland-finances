@@ -53,14 +53,14 @@
             (ngModelChange)="onFilterChange()"
           >
             <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
-            <ion-select-option value="COST">{{ 'FINANCES.DOCUMENTS.FILTER_COST' | translate }}</ion-select-option>
-            <ion-select-option value="REVENUE">{{ 'FINANCES.DOCUMENTS.FILTER_REVENUE' | translate }}</ion-select-option>
+            <ion-select-option value="COST">{{ 'COMMON.EXPENSES' | translate }}</ion-select-option>
+            <ion-select-option value="REVENUE">{{ 'COMMON.REVENUES' | translate }}</ion-select-option>
           </ion-select>
         </div>
 
         <!-- Payment Status Filter -->
         <div class="dropdownGroup">
-          <span class="dropdownLabel">{{ 'FINANCES.DOCUMENTS.COL_STATUS' | translate }}:</span>
+          <span class="dropdownLabel">{{ 'COMMON.STATUS' | translate }}:</span>
           <ion-select
             interface="popover"
             class="filterSelect statusSelect"
@@ -76,7 +76,7 @@
 
         <!-- Currency Filter -->
         <div class="dropdownGroup">
-          <span class="dropdownLabel">{{ 'FINANCES.DOCUMENTS.COL_CURRENCY' | translate }}:</span>
+          <span class="dropdownLabel">{{ 'COMMON.CURRENCY' | translate }}:</span>
           <ion-select
             interface="popover"
             class="filterSelect currencySelect"
@@ -106,7 +106,7 @@
 
         <!-- Date Range Filter -->
         <div class="dropdownGroup dateRangeGroup">
-          <span class="dropdownLabel">{{ 'FINANCES.DATE_FROM' | translate }}:</span>
+          <span class="dropdownLabel">{{ 'COMMON.FROM' | translate }}:</span>
           <input
             type="date"
             class="dateFilterInput"
@@ -155,19 +155,19 @@
         <table class="modernTable">
           <thead>
             <tr>
-              <th class="colIndex">{{ 'FINANCES.DOCUMENTS.COL_NUMBER' | translate }}</th>
+              <th class="colIndex">{{ 'COMMON.NO_LP' | translate }}</th>
               <th class="colDate">{{ 'FINANCES.DOCUMENTS.COL_DATE' | translate }}</th>
               <th class="colType">{{ 'COMMON.TYPE' | translate }}</th>
               <th class="colDoc">{{ 'FINANCES.DOCUMENTS.COL_DOC' | translate }}</th>
-              <th class="colParty">{{ 'FINANCES.DOCUMENTS.COL_PARTY' | translate }}</th>
+              <th class="colParty">{{ 'FINANCES.DOCUMENTS.FIELD_ISSUED_BY' | translate }}</th>
               <th class="colAlloc">{{ 'FINANCES.DOCUMENTS.COL_ALLOC' | translate }}</th>
-              <th class="colAmount">{{ 'FINANCES.DOCUMENTS.COL_GROSS' | translate }}</th>
+              <th class="colAmount">{{ 'COMMON.GROSS' | translate }}</th>
               <th class="colAmount">{{ 'FINANCES.DOCUMENTS.COL_VAT' | translate }}</th>
-              <th class="colAmount">{{ 'FINANCES.DOCUMENTS.COL_NET' | translate }}</th>
-              <th class="colCurrency">{{ 'FINANCES.DOCUMENTS.COL_CURRENCY' | translate }}</th>
-              <th class="colLinked">{{ 'FINANCES.DOCUMENTS.COL_LINKED' | translate }}</th>
-              <th class="colStatus">{{ 'FINANCES.DOCUMENTS.COL_STATUS' | translate }}</th>
-              <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'FINANCES.DOCUMENTS.COL_ACTIONS' | translate }}</th>
+              <th class="colAmount">{{ 'COMMON.NET' | translate }}</th>
+              <th class="colCurrency">{{ 'COMMON.CURRENCY' | translate }}</th>
+              <th class="colLinked">{{ 'COMMON.LINKED' | translate }}</th>
+              <th class="colStatus">{{ 'COMMON.STATUS' | translate }}</th>
+              <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'COMMON.OPTIONS' | translate }}</th>
             </tr>
           </thead>
           <tbody>
@@ -194,19 +194,19 @@
         <table class="modernTable">
           <thead>
             <tr>
-              <th class="colIndex">{{ 'FINANCES.DOCUMENTS.COL_NUMBER' | translate }}</th>
+              <th class="colIndex">{{ 'COMMON.NO_LP' | translate }}</th>
               <th class="colDate">{{ 'FINANCES.DOCUMENTS.COL_DATE' | translate }}</th>
               <th class="colType">{{ 'COMMON.TYPE' | translate }}</th>
               <th class="colDoc">{{ 'FINANCES.DOCUMENTS.COL_DOC' | translate }}</th>
-              <th class="colParty">{{ 'FINANCES.DOCUMENTS.COL_PARTY' | translate }}</th>
+              <th class="colParty">{{ 'FINANCES.DOCUMENTS.FIELD_ISSUED_BY' | translate }}</th>
               <th class="colAlloc">{{ 'FINANCES.DOCUMENTS.COL_ALLOC' | translate }}</th>
-              <th class="colAmount" [class.activeCalcCol]="isGrossCalculationMode">{{ 'FINANCES.DOCUMENTS.COL_GROSS' | translate }}</th>
+              <th class="colAmount" [class.activeCalcCol]="isGrossCalculationMode">{{ 'COMMON.GROSS' | translate }}</th>
               <th class="colAmount">{{ 'FINANCES.DOCUMENTS.COL_VAT' | translate }}</th>
-              <th class="colAmount" [class.activeCalcCol]="!isGrossCalculationMode">{{ 'FINANCES.DOCUMENTS.COL_NET' | translate }}</th>
-              <th class="colCurrency">{{ 'FINANCES.DOCUMENTS.COL_CURRENCY' | translate }}</th>
-              <th class="colLinked">{{ 'FINANCES.DOCUMENTS.COL_LINKED' | translate }}</th>
-              <th class="colStatus">{{ 'FINANCES.DOCUMENTS.COL_STATUS' | translate }}</th>
-              <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'FINANCES.DOCUMENTS.COL_ACTIONS' | translate }}</th>
+              <th class="colAmount" [class.activeCalcCol]="!isGrossCalculationMode">{{ 'COMMON.NET' | translate }}</th>
+              <th class="colCurrency">{{ 'COMMON.CURRENCY' | translate }}</th>
+              <th class="colLinked">{{ 'COMMON.LINKED' | translate }}</th>
+              <th class="colStatus">{{ 'COMMON.STATUS' | translate }}</th>
+              <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'COMMON.OPTIONS' | translate }}</th>
             </tr>
           </thead>
           <tbody>
@@ -230,7 +230,7 @@
               <td class="colType">
                 <span class="typeBadge" [class]="(doc.documentType || 'COST').toLowerCase()">
                   <ion-icon [name]="doc.documentType === 'REVENUE' ? 'trending-up-outline' : 'trending-down-outline'"></ion-icon>
-                  {{ (doc.documentType === 'REVENUE' ? 'FINANCES.DOCUMENTS.TYPE_REVENUE' : 'FINANCES.DOCUMENTS.TYPE_COST') | translate }}
+                  {{ (doc.documentType === 'REVENUE' ? 'COMMON.REVENUE' : 'FINANCES.DOCUMENTS.TYPE_COST') | translate }}
                 </span>
               </td>
 
@@ -314,7 +314,7 @@
                   [title]="'FINANCES.ADVANCES.TITLE' | translate"
                 >
                   <ion-icon name="wallet-outline"></ion-icon>
-                  <span>{{ 'FINANCES.DOCUMENTS.PAYMENT_ADVANCE' | translate }}</span>
+                  <span>{{ 'COMMON.ADVANCE' | translate }}</span>
                   <span *ngIf="getAdvanceNumber(advId) as advNum" class="advNumInline">{{ advNum }}</span>
                 </button>
                 <ng-template #linkedTxsOrUnassignedTpl>

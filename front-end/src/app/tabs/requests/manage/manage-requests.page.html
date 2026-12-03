@@ -193,7 +193,7 @@
       <div class="filterDropdowns">
         <!-- Status Filter -->
         <div class="dropdownGroup">
-          <span class="dropdownLabel">{{ 'REQUESTS.FILTER_BY_STATUS' | translate }}:</span>
+          <span class="dropdownLabel">{{ 'COMMON.STATUS' | translate }}:</span>
           <ion-select
             interface="popover"
             class="filterSelect statusSelect"
@@ -464,7 +464,7 @@
     <div class="emptyCard" *ngIf="!isLoading && filteredRequests.length === 0">
       <ion-icon [name]="isFiltered ? 'search-outline' : 'file-tray-outline'" class="emptyIcon"></ion-icon>
       <h3>{{ (isFiltered ? 'REQUESTS.NO_MATCHING_REQUESTS' : 'REQUESTS.NO_REQUESTS_FOUND') | translate }}</h3>
-      <p>{{ 'REQUESTS.MANAGE_PANEL.NO_MATCHING_REQUESTS' | translate }}</p>
+      <p>{{ 'COMMON.NO_MATCHING_REQUESTS' | translate }}</p>
 
       <div class="emptyActions" *ngIf="isFiltered">
         <ion-button fill="outline" class="resetFiltersBtn" (click)="resetFilters()">

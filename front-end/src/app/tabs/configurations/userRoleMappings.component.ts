@@ -78,7 +78,7 @@ import { User } from '@models/user.model';
                 <span *ngIf="user.country"> · {{ user.country }}</span>
                 <span *ngIf="user.section"> · {{ user.section }}</span>
               </p>
-              <p class="loginMeta">{{ 'CONFIGURATIONS.LAST_LOGIN' | translate }}: {{ getLastLoginLabel(user.lastLoginAt) }}</p>
+              <p class="loginMeta">{{ 'COMMON.LAST_LOGIN' | translate }}: {{ getLastLoginLabel(user.lastLoginAt) }}</p>
               <div class="matchedRolesWrapper" *ngIf="getInheritedSources(user)?.length">
                 <span class="matchedRolesLabel">{{ 'CONFIGURATIONS.MATCHED_ROLES' | translate }}:</span>
                 <div class="tagsContainer">

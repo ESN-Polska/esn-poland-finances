@@ -243,7 +243,7 @@
         </div>
         <div class="kpiValue">{{ totalActualRevenue | financeNumber:{ currency: 'PLN' } }}</div>
         <div class="kpiMeta">
-          <span>{{ 'FINANCES.BUDGET.PLAN_ABBR' | translate }} {{ totalPlannedRevenue | financeNumber:{ currency: 'PLN' } }}</span>
+          <span>{{ 'COMMON.PLAN' | translate }}: {{ totalPlannedRevenue | financeNumber:{ currency: 'PLN' } }}</span>
           <span class="kpiPct" [class.success]="revenueExecutionPct >= 100">{{ revenueExecutionPct | number:'1.1-1' }}%</span>
         </div>
       </div>
@@ -256,7 +256,7 @@
         </div>
         <div class="kpiValue">{{ totalActualExpenses | financeNumber:{ currency: 'PLN' } }}</div>
         <div class="kpiMeta">
-          <span>{{ 'FINANCES.BUDGET.PLAN_ABBR' | translate }} {{ totalPlannedExpenses | financeNumber:{ currency: 'PLN' } }}</span>
+          <span>{{ 'COMMON.PLAN' | translate }}: {{ totalPlannedExpenses | financeNumber:{ currency: 'PLN' } }}</span>
           <span
             class="kpiPct"
             [class.warning]="expensesExecutionPct > 80 && expensesExecutionPct <= 100"
@@ -281,7 +281,7 @@
           {{ actualResult | financeNumber:{ currency: 'PLN', forceSign: true } }}
         </div>
         <div class="kpiMeta">
-          <span>{{ 'FINANCES.BUDGET.PLAN_ABBR' | translate }} {{ plannedResult | financeNumber:{ currency: 'PLN', forceSign: true } }}</span>
+          <span>{{ 'COMMON.PLAN' | translate }}: {{ plannedResult | financeNumber:{ currency: 'PLN', forceSign: true } }}</span>
           <span class="kpiPct" *ngIf="resultExecutionPct !== null" [class.success]="actualResult >= plannedResult" [class.danger]="actualResult < 0">
             {{ resultExecutionPct | number:'1.1-1' }}%
           </span>
@@ -352,11 +352,11 @@
       <!-- Read-only View -->
       <div class="obGrid" *ngIf="!isEditingOpeningBalances">
         <div class="obCol">
-          <span class="obColLabel">{{ 'FINANCES.BUDGET.BANK_PLN' | translate }}</span>
+          <span class="obColLabel">{{ 'COMMON.PLN_BANK_ACCOUNT' | translate }}</span>
           <span class="obColValue">{{ budget.openingBalances.bankPln | financeNumber:{ currency: 'PLN' } }}</span>
         </div>
         <div class="obCol">
-          <span class="obColLabel">{{ 'FINANCES.BUDGET.BANK_EUR' | translate }}</span>
+          <span class="obColLabel">{{ 'COMMON.EUR_ACCOUNT_IN_PLN' | translate }}</span>
           <span class="obColValue">{{ budget.openingBalances.bankEurInPln | financeNumber:{ currency: 'PLN' } }}</span>
           <span class="obColSub" *ngIf="budget.openingBalances.bankEurStartingBalance || budget.openingBalances.bankEur">
             {{ (budget.openingBalances.bankEurStartingBalance || budget.openingBalances.bankEur) | financeNumber:{ currency: 'EUR' } }}
@@ -366,7 +366,7 @@
           </span>
         </div>
         <div class="obCol">
-          <span class="obColLabel">{{ 'FINANCES.BUDGET.DEPOSITS' | translate }}</span>
+          <span class="obColLabel">{{ 'COMMON.TERM_DEPOSITS' | translate }}</span>
           <span class="obColValue">{{ budget.openingBalances.termDepositsPln | financeNumber:{ currency: 'PLN' } }}</span>
         </div>
         <div class="obCol totalCol">
@@ -391,11 +391,11 @@
 
         <div class="obGrid currentGrid">
           <div class="obCol">
-            <span class="obColLabel">{{ 'FINANCES.BUDGET.CURRENT_BANK_PLN' | translate }}</span>
+            <span class="obColLabel">{{ 'COMMON.PLN_BANK_ACCOUNT' | translate }}</span>
             <span class="obColValue">{{ currentBalances.bankPln | financeNumber:{ currency: 'PLN' } }}</span>
           </div>
           <div class="obCol">
-            <span class="obColLabel">{{ 'FINANCES.BUDGET.CURRENT_BANK_EUR' | translate }}</span>
+            <span class="obColLabel">{{ 'COMMON.EUR_ACCOUNT_IN_PLN' | translate }}</span>
             <span class="obColValue">{{ currentBalances.bankEurInPln | financeNumber:{ currency: 'PLN' } }}</span>
             <span class="obColSub" *ngIf="currentBalances.bankEur">
               {{ currentBalances.bankEur | financeNumber:{ currency: 'EUR' } }}
@@ -405,7 +405,7 @@
             </span>
           </div>
           <div class="obCol">
-            <span class="obColLabel">{{ 'FINANCES.BUDGET.CURRENT_DEPOSITS' | translate }}</span>
+            <span class="obColLabel">{{ 'COMMON.TERM_DEPOSITS' | translate }}</span>
             <span class="obColValue">{{ currentBalances.termDepositsPln | financeNumber:{ currency: 'PLN' } }}</span>
           </div>
           <div class="obCol totalCol currentTotalCol">
@@ -418,7 +418,7 @@
       <!-- Editable View -->
       <div class="obEditGrid" *ngIf="isEditingOpeningBalances">
         <div class="obInputCol">
-          <label>{{ 'FINANCES.BUDGET.BANK_PLN' | translate }}</label>
+          <label>{{ 'COMMON.PLN_BANK_ACCOUNT' | translate }}</label>
           <ion-input type="text" inputmode="decimal" [(ngModel)]="editingOpeningBalances.bankPln"></ion-input>
         </div>
         <div class="obInputCol">
@@ -438,7 +438,7 @@
           </span>
         </div>
         <div class="obInputCol">
-          <label>{{ 'FINANCES.BUDGET.DEPOSITS' | translate }}</label>
+          <label>{{ 'COMMON.TERM_DEPOSITS' | translate }}</label>
           <ion-input type="text" inputmode="decimal" [(ngModel)]="editingOpeningBalances.termDepositsPln"></ion-input>
         </div>
       </div>
@@ -468,9 +468,9 @@
             class="filterSelect typeSelect"
             [(ngModel)]="selectedTypeFilter"
           >
-            <ion-select-option value="ALL">{{ 'FINANCES.BUDGET.FILTER_ALL' | translate }}</ion-select-option>
-            <ion-select-option value="REVENUE">{{ 'FINANCES.BUDGET.FILTER_REVENUE' | translate }}</ion-select-option>
-            <ion-select-option value="EXPENSE">{{ 'FINANCES.BUDGET.FILTER_EXPENSE' | translate }}</ion-select-option>
+            <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
+            <ion-select-option value="REVENUE">{{ 'COMMON.REVENUES' | translate }}</ion-select-option>
+            <ion-select-option value="EXPENSE">{{ 'COMMON.EXPENSES' | translate }}</ion-select-option>
           </ion-select>
         </div>
 
@@ -723,9 +723,9 @@
             <thead>
               <tr>
                 <th>{{ 'FINANCES.TRANSACTIONS.COL_DATE' | translate }}</th>
-                <th>{{ 'FINANCES.BUDGET.TYPE_LABEL' | translate }}</th>
-                <th>{{ 'FINANCES.TRANSACTIONS.COL_PARTY' | translate }} / {{ 'FINANCES.TRANSACTIONS.COL_TITLE' | translate }}</th>
-                <th class="colAmountHead">{{ 'FINANCES.TRANSACTIONS.COL_AMOUNT' | translate }}</th>
+                <th>{{ 'COMMON.TYPE' | translate }}</th>
+                <th>{{ 'COMMON.SENDER_RECIPIENT' | translate }} / {{ 'COMMON.OPERATION_TITLE' | translate }}</th>
+                <th class="colAmountHead">{{ 'COMMON.AMOUNT' | translate }}</th>
                 <th class="colActionHead"></th>
               </tr>
             </thead>
@@ -914,12 +914,12 @@
               <thead>
                 <tr>
                   <th *ngIf="canReorderOutOfBudgetCodes" class="colOobDragHead"></th>
-                  <th>{{ 'FINANCES.BUDGET.OOB_COL_CODE' | translate }}</th>
-                  <th>{{ 'FINANCES.BUDGET.OOB_COL_NAME' | translate }}</th>
+                  <th>{{ 'COMMON.CODE' | translate }}</th>
+                  <th>{{ 'COMMON.NAME' | translate }}</th>
                   <th>{{ 'FINANCES.BUDGET.OOB_COL_DESC' | translate }}</th>
                   <th style="text-align: right">{{ 'FINANCES.BUDGET.OOB_COL_AMOUNT' | translate }}</th>
-                  <th>{{ 'FINANCES.BUDGET.OOB_COL_STATUS' | translate }}</th>
-                  <th class="colActionHead">{{ 'FINANCES.BUDGET.OOB_COL_ACTIONS' | translate }}</th>
+                  <th>{{ 'COMMON.STATUS' | translate }}</th>
+                  <th class="colActionHead">{{ 'COMMON.ACTIONS' | translate }}</th>
                 </tr>
               </thead>
               <tbody
@@ -946,7 +946,7 @@
                     <span
                       class="oobDragHandle"
                       cdkDragHandle
-                      [title]="'FINANCES.BUDGET.DRAG_HANDLE_ITEM' | translate"
+                      [title]="'COMMON.DRAG_TO_REORDER' | translate"
                     >
                       <ion-icon name="reorder-two-outline"></ion-icon>
                     </span>
@@ -973,7 +973,7 @@
                   </td>
                   <td>
                     <span class="statusBadge" [class.statusActive]="item.isActive" [class.statusInactive]="!item.isActive">
-                      {{ (item.isActive ? 'FINANCES.BUDGET.OOB_STATUS_ACTIVE' : 'FINANCES.BUDGET.OOB_STATUS_INACTIVE') | translate }}
+                      {{ (item.isActive ? 'COMMON.ACTIVE' : 'COMMON.INACTIVE') | translate }}
                     </span>
                   </td>
                   <td class="colActionCell">
@@ -1041,7 +1041,7 @@
                 [class.expBadge]="secType === 'EXPENSE'"
               >
                 {{ category.number || (cIdx + 1) }}.{{ secType === 'REVENUE' ? 'A' : 'B' }}
-                {{ (secType === 'REVENUE' ? 'FINANCES.BUDGET.REVENUES' : 'FINANCES.BUDGET.EXPENSES') | translate }}
+                {{ (secType === 'REVENUE' ? 'COMMON.REVENUES' : 'COMMON.EXPENSES') | translate }}
               </span>
             </div>
 
@@ -1170,7 +1170,7 @@
               *ngIf="canModifyStructure"
               cdkDragHandle
               (click)="$event.stopPropagation()"
-              [title]="'FINANCES.BUDGET.DRAG_HANDLE_ITEM' | translate"
+              [title]="'COMMON.DRAG_TO_REORDER' | translate"
             >
               <ion-icon name="reorder-two-outline"></ion-icon>
             </span>
@@ -1395,7 +1395,7 @@
       </div>
 
       <div class="cellNum cellActual" [class.hasSubLabel]="showSubLabels">
-        <span class="colSubLabel" *ngIf="showSubLabels">{{ 'FINANCES.BUDGET.COL_ACTUAL' | translate }}</span>
+        <span class="colSubLabel" *ngIf="showSubLabels">{{ 'COMMON.EXECUTION' | translate }}</span>
         <strong>{{ metrics.actual | financeNumber:{ forceSign: !!forceSign } }}</strong>
       </div>
 
@@ -1408,16 +1408,16 @@
     <ng-template #columnsHeaderRow>
       <div class="budgetColumnsHeaderRow">
         <div class="cellDragHandle" *ngIf="canModifyStructure"></div>
-        <div class="cellLineNum">{{ 'FINANCES.BUDGET.COL_NUMBER' | translate }}</div>
-        <div class="cellCode">{{ 'FINANCES.BUDGET.COL_CODE' | translate }}</div>
+        <div class="cellLineNum">{{ 'COMMON.NO_NR' | translate }}</div>
+        <div class="cellCode">{{ 'COMMON.CODE' | translate }}</div>
         <div class="cellName">{{ 'FINANCES.BUDGET.COL_NAME' | translate }}</div>
         <div class="cellNum">{{ 'FINANCES.BUDGET.COL_PLANNED' | translate }}</div>
         <div class="cellPrevYear" *ngIf="showPrevYearComparison">{{ 'FINANCES.BUDGET.COL_VS_PREV_YEAR' | translate:{ year: previousYearNumber } }}</div>
         <div class="cellNum">{{ 'FINANCES.BUDGET.COL_AMENDMENTS' | translate }}</div>
         <div class="cellNum">{{ 'FINANCES.BUDGET.COL_CURRENT_PLAN' | translate }}</div>
-        <div class="cellNum">{{ 'FINANCES.BUDGET.COL_ACTUAL' | translate }}</div>
+        <div class="cellNum">{{ 'COMMON.EXECUTION' | translate }}</div>
         <div class="cellPct">{{ 'FINANCES.BUDGET.COL_PCT' | translate }}</div>
-        <div class="cellActions">{{ 'FINANCES.BUDGET.COL_ACTIONS_SHORT' | translate }}</div>
+        <div class="cellActions">{{ 'COMMON.ACTIONS' | translate }}</div>
       </div>
     </ng-template>
 
@@ -1440,7 +1440,7 @@
           <span
             class="itemDragHandle"
             cdkDragHandle
-            [title]="'FINANCES.BUDGET.DRAG_HANDLE_ITEM' | translate"
+            [title]="'COMMON.DRAG_TO_REORDER' | translate"
           >
             <ion-icon name="reorder-two-outline"></ion-icon>
           </span>
@@ -1474,7 +1474,7 @@
               [class.added]="diff.changeType === 'ADD_LINE'"
             >
               <ion-icon [name]="diff.changeType === 'ADD_LINE' ? 'add-circle-outline' : 'git-commit-outline'"></ion-icon>
-              <span *ngIf="diff.changeType === 'ADD_LINE'">{{ 'FINANCES.BUDGET.NEW_LINE_TAG' | translate }}</span>
+              <span *ngIf="diff.changeType === 'ADD_LINE'">{{ 'COMMON.NEW_LINE' | translate }}</span>
               <span *ngIf="diff.changeType !== 'ADD_LINE'">{{ diff.difference | financeNumber:{ currency: 'PLN', forceSign: true } }}</span>
             </span>
           </div>
@@ -1510,7 +1510,7 @@
 
         <!-- Actual Execution -->
         <div class="cellNum cellActual">
-          <span class="cellMobileLabel">{{ 'FINANCES.BUDGET.COL_ACTUAL' | translate }}:</span>
+          <span class="cellMobileLabel">{{ 'COMMON.EXECUTION' | translate }}:</span>
           <strong>{{ line.actualAmount | financeNumber }}</strong>
         </div>
 

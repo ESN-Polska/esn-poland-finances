@@ -276,7 +276,7 @@ export class PayoutsPage implements OnInit, OnDestroy {
       const label = labelKey ? this.translate.instant(labelKey) : '';
       const msg = label
         ? `${this.translate.instant('REQUESTS.PAYOUTS.COPIED')}: ${label}`
-        : this.translate.instant('REQUESTS.PAYOUTS.COPIED_TO_CLIPBOARD');
+        : this.translate.instant('COMMON.COPY_SUCCESS');
       this.showToast(msg, 'success', 1500);
     } catch {
       this.showToast('REQUESTS.PAYOUTS.COPY_FAILED', 'warning');

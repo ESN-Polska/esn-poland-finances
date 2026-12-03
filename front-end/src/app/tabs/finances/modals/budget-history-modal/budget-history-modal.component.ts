@@ -122,7 +122,7 @@ export class BudgetHistoryModalComponent implements OnInit {
         {
           name: 'resolutionNumber',
           type: 'text',
-          placeholder: this.translate.instant('FINANCES.BUDGET.RESOLUTION_NO_PH'),
+          placeholder: this.translate.instant('COMMON.RESOLUTION_NO_PH'),
           value: snap.resolutionNumber || ''
         },
         {

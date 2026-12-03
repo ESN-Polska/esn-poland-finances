@@ -50,7 +50,7 @@
       </div>
 
       <div class="statusFilterWrapper">
-        <span class="filterLabel">{{ 'REQUESTS.FILTER_BY_STATUS' | translate }}:</span>
+        <span class="filterLabel">{{ 'COMMON.STATUS' | translate }}:</span>
         <ion-select
           interface="popover"
           class="statusFilterSelect"
@@ -146,12 +146,12 @@
 
         <div class="cardMiddle">
           <div class="metaItem">
-            <span class="metaLabel">{{ 'REQUESTS.FIELDS.POSITION' | translate }}:</span>
+            <span class="metaLabel">{{ 'COMMON.POSITION' | translate }}:</span>
             <span class="metaValue">{{ req.position || '—' }}</span>
           </div>
 
           <div class="metaItem">
-            <span class="metaLabel">{{ 'REQUESTS.FIELDS.FUNDING_SOURCE' | translate }}:</span>
+            <span class="metaLabel">{{ 'COMMON.SOURCE_OF_FUNDING' | translate }}:</span>
             <span class="metaValue">{{ req.sourceOfFunding || '—' }}</span>
           </div>
 
@@ -221,7 +221,7 @@
         {{ (isFiltered ? 'REQUESTS.NO_MATCHING_REQUESTS' : 'REQUESTS.NO_REQUESTS_FOUND') | translate }}
       </h3>
       <p class="emptyDesc">
-        {{ (isFiltered ? 'REQUESTS.NO_MATCHING_DESC' : 'REQUESTS.NO_REQUESTS_DESC') | translate }}
+        {{ (isFiltered ? 'COMMON.NO_MATCHING_REQUESTS' : 'REQUESTS.NO_REQUESTS_DESC') | translate }}
       </p>
 
       <div class="emptyStateActions" *ngIf="isFiltered">

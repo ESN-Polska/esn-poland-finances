@@ -512,7 +512,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         {
           name: 'resolutionNumber',
           type: 'text',
-          placeholder: this.translate.instant('FINANCES.BUDGET.RESOLUTION_NO_PH'),
+          placeholder: this.translate.instant('COMMON.RESOLUTION_NO_PH'),
           value: this.budget.resolutionNumber || ''
         },
         {
@@ -524,7 +524,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       buttons: [
         { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
         {
-          text: this.translate.instant('FINANCES.BUDGET.ADOPT_BTN_CONFIRM'),
+          text: this.translate.instant('FINANCES.BUDGET.ADOPT_BUDGET_BTN'),
           handler: async (data) => {
             if (!this.budget) return;
             if (!data.resolutionNumber?.trim()) {
@@ -1363,7 +1363,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         {
           name: 'name',
           type: 'text',
-          placeholder: this.translate.instant('FINANCES.BUDGET.OOB_CODE_FIELD_NAME')
+          placeholder: this.translate.instant('COMMON.NAME')
         },
         {
           name: 'description',
@@ -1427,7 +1427,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
           name: 'name',
           type: 'text',
           value: item.name,
-          placeholder: this.translate.instant('FINANCES.BUDGET.OOB_CODE_FIELD_NAME')
+          placeholder: this.translate.instant('COMMON.NAME')
         },
         {
           name: 'description',

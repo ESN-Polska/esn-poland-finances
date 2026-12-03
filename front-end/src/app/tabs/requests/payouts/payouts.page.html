@@ -79,7 +79,7 @@
       <div class="filterDropdowns">
         <!-- Currency Filter -->
         <div class="dropdownGroup">
-          <span class="dropdownLabel">{{ 'REQUESTS.FIELDS.CURRENCY' | translate }}:</span>
+          <span class="dropdownLabel">{{ 'COMMON.CURRENCY' | translate }}:</span>
           <ion-select
             interface="popover"
             class="filterSelect currencySelect"
@@ -147,7 +147,7 @@
     <div class="emptyStateCard" *ngIf="!isLoading && filteredTransactions.length === 0">
       <ion-icon [name]="isFiltered ? 'search-outline' : 'checkmark-done-circle-outline'" class="emptyIcon"></ion-icon>
       <h3>{{ (isFiltered ? 'REQUESTS.NO_MATCHING_REQUESTS' : 'REQUESTS.PAYOUTS.EMPTY_TITLE') | translate }}</h3>
-      <p>{{ (isFiltered ? 'REQUESTS.MANAGE_PANEL.NO_MATCHING_REQUESTS' : 'REQUESTS.PAYOUTS.EMPTY_DESC') | translate }}</p>
+      <p>{{ (isFiltered ? 'COMMON.NO_MATCHING_REQUESTS' : 'REQUESTS.PAYOUTS.EMPTY_DESC') | translate }}</p>
       <ion-button *ngIf="isFiltered" fill="outline" (click)="resetFilters()">
         <ion-icon slot="start" name="refresh-outline"></ion-icon>
         {{ 'REQUESTS.MANAGE_PANEL.RESET_FILTERS' | translate }}

@@ -22,7 +22,7 @@
       </div>
 
       <div class="dateRangeGroup">
-        <span class="dropdownLabel">{{ 'FINANCES.DATE_FROM' | translate }}:</span>
+        <span class="dropdownLabel">{{ 'COMMON.FROM' | translate }}:</span>
         <input
           type="date"
           class="dateFilterInput"
@@ -65,13 +65,13 @@
         <table class="modernTable">
           <thead>
             <tr>
-              <th class="colIndex">{{ 'FINANCES.TRANSFERS.COL_NUMBER' | translate }}</th>
-              <th>{{ 'FINANCES.TRANSFERS.COL_DATE' | translate }}</th>
+              <th class="colIndex">{{ 'COMMON.NO_LP' | translate }}</th>
+              <th>{{ 'COMMON.DATE' | translate }}</th>
               <th>{{ 'FINANCES.TRANSFERS.COL_FROM' | translate }}</th>
               <th>{{ 'FINANCES.TRANSFERS.COL_TO' | translate }}</th>
-              <th style="text-align: right">{{ 'FINANCES.TRANSFERS.COL_AMOUNT' | translate }}</th>
+              <th style="text-align: right">{{ 'COMMON.AMOUNT' | translate }}</th>
               <th>{{ 'FINANCES.TRANSFERS.COL_JUSTIFICATION' | translate }}</th>
-              <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'FINANCES.TRANSFERS.COL_ACTIONS' | translate }}</th>
+              <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'COMMON.ACTIONS' | translate }}</th>
             </tr>
           </thead>
           <tbody>

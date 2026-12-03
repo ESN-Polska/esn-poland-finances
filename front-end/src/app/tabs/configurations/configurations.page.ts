@@ -501,7 +501,7 @@ export class ConfigurationsPage implements OnInit {
           name: 'entityName',
           type: 'text',
           value: currentVal,
-          placeholder: this.translate.instant('CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_NAME_PH')
+          placeholder: this.translate.instant('COMMON.NOT_SET_LEAVE_BLANK')
         }
       ],
       buttons: [
@@ -1094,7 +1094,7 @@ export class ConfigurationsPage implements OnInit {
   async promptSuspendUser(): Promise<void> {
     if (!this.canModifyUsers()) return;
     const alert = await this.alertCtrl.create({
-      header: this.translate.instant('CONFIGURATIONS.SUSPEND_USER_MANUALLY_TITLE'),
+      header: this.translate.instant('COMMON.SUSPEND_USER'),
       message: this.translate.instant('CONFIGURATIONS.SUSPEND_USER_MANUALLY_MSG'),
       inputs: [
         {
@@ -1359,7 +1359,7 @@ export class ConfigurationsPage implements OnInit {
         {
           name: 'url',
           type: 'url',
-          placeholder: this.translate.instant('CONFIGURATIONS.DELEGATION_SHEET_URL_PLACEHOLDER'),
+          placeholder: this.translate.instant('COMMON.HTTPS_PLACEHOLDER'),
           value: this.configurations.delegationSettlementSheetURL || ''
         }
       ],
@@ -1450,7 +1450,7 @@ export class ConfigurationsPage implements OnInit {
         {
           name: 'url',
           type: 'url',
-          placeholder: this.translate.instant('CONFIGURATIONS.DELEGATION_INSTRUCTIONS_URL_PLACEHOLDER'),
+          placeholder: this.translate.instant('COMMON.HTTPS_PLACEHOLDER'),
           value: this.configurations.delegationInstructionsURL || ''
         }
       ],
@@ -1698,7 +1698,7 @@ export class ConfigurationsPage implements OnInit {
         {
           name: 'url',
           type: 'url',
-          placeholder: this.translate.instant('CONFIGURATIONS.TERMS_OF_SERVICE_URL_PLACEHOLDER'),
+          placeholder: this.translate.instant('COMMON.URL_OR_UPLOAD_PDF_PLACEHOLDER'),
           value: this.configurations.termsOfServiceURL || ''
         }
       ],
@@ -1789,7 +1789,7 @@ export class ConfigurationsPage implements OnInit {
         {
           name: 'url',
           type: 'url',
-          placeholder: this.translate.instant('CONFIGURATIONS.PRIVACY_POLICY_URL_PLACEHOLDER'),
+          placeholder: this.translate.instant('COMMON.URL_OR_UPLOAD_PDF_PLACEHOLDER'),
           value: this.configurations.privacyPolicyURL || ''
         }
       ],
@@ -3299,7 +3299,7 @@ export class ConfigurationsPage implements OnInit {
       buttons: [
         { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
         {
-          text: this.translate.instant('CONFIGURATIONS.RESET_TO_DEFAULTS'),
+          text: this.translate.instant('COMMON.RESET_TO_DEFAULTS'),
           role: 'destructive',
           handler: async () => {
             const updated = new Configurations(this.configurations);
@@ -3402,7 +3402,7 @@ export class ConfigurationsPage implements OnInit {
   async resetExportSettingsConfirm(): Promise<void> {
     if (!this.canModifyExports()) return;
     const alert = await this.alertCtrl.create({
-      header: this.translate.instant('CONFIGURATIONS.EXPORTS_RESET_DEFAULTS'),
+      header: this.translate.instant('COMMON.RESET_TO_DEFAULTS'),
       message: this.translate.instant('CONFIGURATIONS.EXPORTS_RESET_CONFIRM'),
       buttons: [
         { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },

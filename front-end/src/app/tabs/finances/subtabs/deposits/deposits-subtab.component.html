@@ -33,14 +33,14 @@
         <table class="modernTable">
           <thead>
             <tr>
-              <th>{{ 'FINANCES.DEPOSITS.COL_NAME' | translate }}</th>
+              <th>{{ 'FINANCES.DEPOSITS.NAME_LABEL' | translate }}</th>
               <th>{{ 'FINANCES.DEPOSITS.COL_PERIOD' | translate }}</th>
               <th style="text-align: right">{{ 'FINANCES.DEPOSITS.COL_RATE' | translate }}</th>
               <th style="text-align: right">{{ 'FINANCES.DEPOSITS.COL_PRINCIPAL' | translate }}</th>
               <th style="text-align: right">{{ 'FINANCES.DEPOSITS.COL_INTEREST' | translate }}</th>
               <th style="text-align: right">{{ 'FINANCES.DEPOSITS.COL_CURRENT_BALANCE' | translate }}</th>
-              <th>{{ 'FINANCES.DEPOSITS.COL_STATUS' | translate }}</th>
-              <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'FINANCES.DOCUMENTS.COL_ACTIONS' | translate }}</th>
+              <th>{{ 'COMMON.STATUS' | translate }}</th>
+              <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'COMMON.OPTIONS' | translate }}</th>
             </tr>
           </thead>
           <tbody>

@@ -93,7 +93,7 @@
         </div>
 
         <div class="dropdownGroup dateRangeGroup">
-          <span class="dropdownLabel">{{ 'FINANCES.DATE_FROM' | translate }}:</span>
+          <span class="dropdownLabel">{{ 'COMMON.FROM' | translate }}:</span>
           <input
             type="date"
             class="dateFilterInput"
@@ -126,17 +126,17 @@
         <table class="modernTable">
           <thead>
             <tr>
-              <th>{{ 'FINANCES.DELEGATIONS.COL_NUMBER' | translate }}</th>
+              <th>{{ 'COMMON.NUMBER' | translate }}</th>
               <th>{{ 'FINANCES.DELEGATIONS.COL_CODE' | translate }}</th>
-              <th>{{ 'FINANCES.DELEGATIONS.COL_DATES' | translate }}</th>
+              <th>{{ 'COMMON.DATES' | translate }}</th>
               <th>{{ 'FINANCES.DELEGATIONS.COL_ATTENDEE' | translate }}</th>
-              <th>{{ 'FINANCES.DELEGATIONS.COL_DESTINATION' | translate }}</th>
+              <th>{{ 'FINANCES.DELEGATIONS.FIELD_PURPOSE' | translate }}</th>
               <th style="text-align: right">{{ 'FINANCES.DELEGATIONS.COL_COSTS' | translate }}</th>
               <th style="text-align: right">{{ 'FINANCES.DELEGATIONS.COL_DIEMS' | translate }}</th>
               <th style="text-align: right">{{ 'FINANCES.DELEGATIONS.COL_TOTAL' | translate }}</th>
-              <th style="text-align: center">{{ 'FINANCES.DELEGATIONS.COL_DOCUMENT' | translate }}</th>
+              <th style="text-align: center">{{ 'COMMON.DOCUMENT' | translate }}</th>
               <th>{{ 'FINANCES.DELEGATIONS.COL_LINKED_TX' | translate }}</th>
-              <th *ngIf="canEdit && !isArchived" class="colActions">{{ 'FINANCES.DELEGATIONS.COL_ACTIONS' | translate }}</th>
+              <th *ngIf="canEdit && !isArchived" class="colActions">{{ 'COMMON.OPTIONS' | translate }}</th>
             </tr>
           </thead>
           <tbody>

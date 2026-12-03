@@ -184,7 +184,7 @@ export class BudgetLinkedItemsModalComponent implements OnInit {
     const chips: LinkedFilterChip[] = [
       {
         kind: 'ALL',
-        labelKey: 'FINANCES.BUDGET.FILTER_ALL',
+        labelKey: 'COMMON.ALL',
         count: allItems.length,
         icon: 'layers-outline'
       }

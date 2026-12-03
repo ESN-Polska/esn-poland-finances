@@ -71,7 +71,7 @@
 
         <div class="infoField" *ngIf="(user.section || (user.availableSections && user.availableSections.length > 0)) && !user.isGuest">
           <div class="fieldLabelRow">
-            <span class="fieldLabel">{{ 'USER.SECTION' | translate }}</span>
+            <span class="fieldLabel">{{ 'COMMON.SECTION' | translate }}</span>
             <span class="fieldBadge" *ngIf="user.availableSections && user.availableSections.length > 1">
               {{ 'USER.MULTIPLE_SECTIONS_COUNT' | translate: { count: user.availableSections.length } }}
             </span>
@@ -138,7 +138,7 @@
         <div *ngIf="activeCurrencyTab === 'PLN'" class="currencyTabContent">
           <!-- Bank Account Type Toggle for PLN -->
           <div class="bankTypeToggleRow">
-            <label class="inputLabel">{{ 'REQUESTS.BANK_ACCOUNT_TYPE' | translate }}</label>
+            <label class="inputLabel">{{ 'COMMON.BANK_ACCOUNT_TYPE' | translate }}</label>
             <div class="bankTypeSegment">
               <button
                 type="button"
@@ -194,7 +194,7 @@
           <div class="formGrid">
             <div class="formGroup" [class.fullWidth]="plnBankAccountType === 'DOMESTIC'">
               <label class="inputLabel">
-                {{ (plnBankAccountType === 'DOMESTIC' ? 'REQUESTS.FIELDS.BANK_ACCOUNT_NUMBER' : 'REQUESTS.FIELDS.IBAN') | translate }}
+                {{ (plnBankAccountType === 'DOMESTIC' ? 'COMMON.BANK_ACCOUNT_NUMBER' : 'REQUESTS.FIELDS.IBAN') | translate }}
               </label>
               <input
                 type="text"
@@ -232,7 +232,7 @@
         <div *ngIf="activeCurrencyTab === 'EUR'" class="currencyTabContent">
           <!-- Bank Account Type Toggle for EUR -->
           <div class="bankTypeToggleRow">
-            <label class="inputLabel">{{ 'REQUESTS.BANK_ACCOUNT_TYPE' | translate }}</label>
+            <label class="inputLabel">{{ 'COMMON.BANK_ACCOUNT_TYPE' | translate }}</label>
             <div class="bankTypeSegment">
               <button
                 type="button"
@@ -288,7 +288,7 @@
           <div class="formGrid">
             <div class="formGroup" [class.fullWidth]="eurBankAccountType === 'DOMESTIC'">
               <label class="inputLabel">
-                {{ (eurBankAccountType === 'DOMESTIC' ? 'REQUESTS.FIELDS.BANK_ACCOUNT_NUMBER' : 'REQUESTS.FIELDS.IBAN') | translate }}
+                {{ (eurBankAccountType === 'DOMESTIC' ? 'COMMON.BANK_ACCOUNT_NUMBER' : 'REQUESTS.FIELDS.IBAN') | translate }}
               </label>
               <input
                 type="text"

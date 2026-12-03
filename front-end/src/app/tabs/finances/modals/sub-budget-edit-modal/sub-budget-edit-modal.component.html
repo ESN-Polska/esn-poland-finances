@@ -106,14 +106,14 @@
               [disabled]="!canEdit"
             >
               <option value="">{{ 'FINANCES.MEETINGS.NO_FOLDER' | translate }}</option>
-              <option *ngFor="let f of folders" [value]="f.id">{{ f.name }}</option>
+              <option *ngFor="let f of availableFolders" [value]="f.id">{{ f.name }}</option>
             </select>
           </div>
         </div>
 
         <div class="inputGrid2">
           <div class="inputField">
-            <label class="fieldLabel" for="subBudgetStatus">{{ 'FINANCES.MEETINGS.COL_STATUS' | translate }}</label>
+            <label class="fieldLabel" for="subBudgetStatus">{{ 'COMMON.STATUS' | translate }}</label>
             <select
               id="subBudgetStatus"
               class="stdSelect"
@@ -129,7 +129,7 @@
             <label class="fieldLabel">{{ 'FINANCES.MEETINGS.IS_ACTIVE_LABEL' | translate }}</label>
             <div class="toggleRow">
               <ion-toggle [(ngModel)]="isActive" [disabled]="!canEdit" color="primary"></ion-toggle>
-              <span class="toggleStateLbl">{{ (isActive ? 'FINANCES.MEETINGS.STATUS_ACTIVE' : 'FINANCES.MEETINGS.STATUS_INACTIVE') | translate }}</span>
+              <span class="toggleStateLbl">{{ (isActive ? 'COMMON.ACTIVE' : 'COMMON.INACTIVE') | translate }}</span>
             </div>
           </div>
         </div>
@@ -175,19 +175,32 @@
           </div>
 
           <div class="inputField">
-            <label class="fieldLabel" for="groupTermPeriod">{{ 'FINANCES.MEETINGS.TERM_LABEL' | translate }}</label>
+            <label class="fieldLabel" for="groupFolder">{{ 'FINANCES.MEETINGS.FOLDER_LABEL' | translate }}</label>
             <select
-              id="groupTermPeriod"
+              id="groupFolder"
               class="stdSelect"
-              [(ngModel)]="termPeriod"
+              [(ngModel)]="folderId"
               [disabled]="!canEdit"
             >
-              <option value="H1">{{ 'FINANCES.MEETINGS.TERM_H1' | translate }}</option>
-              <option value="H2">{{ 'FINANCES.MEETINGS.TERM_H2' | translate }}</option>
-              <option value="FULL_YEAR">{{ 'FINANCES.MEETINGS.TERM_FULL_YEAR' | translate }}</option>
-              <option value="CUSTOM">{{ 'FINANCES.MEETINGS.TERM_CUSTOM' | translate }}</option>
+              <option value="">{{ 'FINANCES.MEETINGS.NO_FOLDER' | translate }}</option>
+              <option *ngFor="let f of availableFolders" [value]="f.id">{{ f.name }}</option>
             </select>
           </div>
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel" for="groupTermPeriod">{{ 'FINANCES.MEETINGS.TERM_LABEL' | translate }}</label>
+          <select
+            id="groupTermPeriod"
+            class="stdSelect"
+            [(ngModel)]="termPeriod"
+            [disabled]="!canEdit"
+          >
+            <option value="H1">{{ 'FINANCES.MEETINGS.TERM_H1' | translate }}</option>
+            <option value="H2">{{ 'FINANCES.MEETINGS.TERM_H2' | translate }}</option>
+            <option value="FULL_YEAR">{{ 'FINANCES.MEETINGS.TERM_FULL_YEAR' | translate }}</option>
+            <option value="CUSTOM">{{ 'FINANCES.MEETINGS.TERM_CUSTOM' | translate }}</option>
+          </select>
         </div>
 
         <div class="inputGrid2" *ngIf="termPeriod === 'CUSTOM'">
@@ -229,7 +242,7 @@
         <div class="headingLeft">
           <h4 class="sectionHeading">{{ 'FINANCES.MEETINGS.LINES_SECTION_TITLE' | translate }}</h4>
           <span class="totalPlanPill">
-            {{ 'FINANCES.MEETINGS.COL_PLAN' | translate }}:
+            {{ 'COMMON.PLAN' | translate }}:
             <strong>{{ totalGroupPlannedAmount | financeNumber:{ currency: 'PLN' } }}</strong>
           </span>
         </div>
@@ -241,7 +254,7 @@
           (click)="addGroupLine()"
         >
           <ion-icon slot="start" name="add-circle-outline"></ion-icon>
-          {{ 'FINANCES.MEETINGS.ADD_GROUP_LINE' | translate }}
+          {{ 'COMMON.ADD_LINE' | translate }}
         </ion-button>
       </div>
 
@@ -311,7 +324,7 @@
             </div>
 
             <div class="inputField">
-              <label class="fieldLabel">{{ 'FINANCES.MEETINGS.NOTES_LABEL' | translate }}</label>
+              <label class="fieldLabel">{{ 'COMMON.NOTES' | translate }}</label>
               <input
                 type="text"
                 class="stdInput"
@@ -342,7 +355,7 @@
       </div>
 
       <div class="inputField">
-        <label class="fieldLabel" for="subBudgetNotes">{{ 'FINANCES.MEETINGS.NOTES_LABEL' | translate }}</label>
+        <label class="fieldLabel" for="subBudgetNotes">{{ 'COMMON.NOTES' | translate }}</label>
         <textarea
           id="subBudgetNotes"
           class="stdTextarea"

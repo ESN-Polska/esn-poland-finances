@@ -45,16 +45,16 @@
         <table class="modernTable">
           <thead>
             <tr>
-              <th class="colSecName">{{ 'FINANCES.SECTIONS.COL_SECTION' | translate }}</th>
-              <th class="colSecCode">{{ 'FINANCES.SECTIONS.COL_CODE' | translate }}</th>
+              <th class="colSecName">{{ 'COMMON.SECTION' | translate }}</th>
+              <th class="colSecCode">{{ 'COMMON.CODE' | translate }}</th>
               <th class="colNumHead">{{ 'FINANCES.SECTIONS.COL_STARTING' | translate }}</th>
-              <th class="colNumHead">{{ 'FINANCES.SECTIONS.COL_REVENUE' | translate }}</th>
-              <th class="colNumHead">{{ 'FINANCES.SECTIONS.COL_COSTS' | translate }}</th>
+              <th class="colNumHead">{{ 'COMMON.REVENUES' | translate }}</th>
+              <th class="colNumHead">{{ 'COMMON.EXPENSES' | translate }}</th>
               <th class="colNumHead">{{ 'FINANCES.SECTIONS.COL_TX_BALANCE' | translate }}</th>
               <th class="colNumHead">{{ 'FINANCES.SECTIONS.COL_INTERNAL_TRANSFERS' | translate }}</th>
               <th class="colNumHead">{{ 'FINANCES.SECTIONS.COL_DELEGATIONS' | translate }}</th>
               <th class="colNumHead colSaldoHead">{{ 'FINANCES.SECTIONS.COL_SALDO' | translate }}</th>
-              <th class="colStatusHead">{{ 'FINANCES.SECTIONS.COL_STATUS' | translate }}</th>
+              <th class="colStatusHead">{{ 'COMMON.STATUS' | translate }}</th>
               <th class="colActionsHead"></th>
             </tr>
           </thead>
@@ -88,7 +88,7 @@
                     </div>
                     <div class="sectionNipSubrow" *ngIf="s.sectionNips?.length || s.universityNips?.length">
                       <span class="miniNipTag secNip" *ngFor="let n of s.sectionNips">
-                        {{ 'FINANCES.SECTIONS.BADGE_SECTION_NIP' | translate }}: {{ formatNipDisplay(n) }}
+                        {{ 'FINANCES.SECTIONS.FIELD_SECTION_NIPS' | translate }}: {{ formatNipDisplay(n) }}
                       </span>
                       <span class="miniNipTag uniNip" *ngFor="let n of s.universityNips">
                         {{ 'FINANCES.SECTIONS.BADGE_UNIVERSITY_NIP' | translate }}: {{ formatNipDisplay(n) }}
@@ -172,7 +172,7 @@
                       class="actionToggleBtn"
                       [class.btnActive]="s.isActive"
                       (click)="toggleSectionActive(s, $event)"
-                      [title]="(s.isActive ? 'FINANCES.SECTIONS.DEACTIVATE_BTN' : 'FINANCES.SECTIONS.ACTIVATE_BTN') | translate"
+                      [title]="(s.isActive ? 'COMMON.DEACTIVATE' : 'COMMON.ACTIVATE') | translate"
                     >
                       <ion-icon [name]="s.isActive ? 'pause-circle-outline' : 'play-circle-outline'"></ion-icon>
                     </button>
@@ -329,7 +329,7 @@
                                     ? 'FINANCES.SECTIONS.MATCH_UNIVERSITY'
                                     : getIssuedDocMatchType(s, doc) === 'BOTH'
                                     ? 'FINANCES.SECTIONS.MATCH_BOTH'
-                                    : 'FINANCES.SECTIONS.MATCH_SECTION') | translate
+                                    : 'FINANCES.SECTIONS.FIELD_SECTION_NIPS') | translate
                                 }}
                               </span>
                               <span class="ksefMiniTag" *ngIf="doc.ksefNumber" [title]="doc.ksefNumber">

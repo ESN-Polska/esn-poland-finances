@@ -33,7 +33,7 @@
       <div class="filterDropdowns">
         <!-- Currency Filter -->
         <div class="dropdownGroup">
-          <span class="dropdownLabel">{{ 'REQUESTS.FIELDS.CURRENCY' | translate }}:</span>
+          <span class="dropdownLabel">{{ 'COMMON.CURRENCY' | translate }}:</span>
           <ion-select
             interface="popover"
             class="filterSelect currencySelect"
@@ -48,7 +48,7 @@
 
         <!-- Settlement Status Filter -->
         <div class="dropdownGroup">
-          <span class="dropdownLabel">{{ 'FINANCES.TRANSACTIONS.COL_STATUS' | translate }}:</span>
+          <span class="dropdownLabel">{{ 'COMMON.STATUS' | translate }}:</span>
           <ion-select
             interface="popover"
             class="filterSelect statusSelect"
@@ -63,7 +63,7 @@
 
         <!-- Date Range Filter -->
         <div class="dropdownGroup dateRangeGroup">
-          <span class="dropdownLabel">{{ 'FINANCES.DATE_FROM' | translate }}:</span>
+          <span class="dropdownLabel">{{ 'COMMON.FROM' | translate }}:</span>
           <input
             type="date"
             class="dateFilterInput"
@@ -104,15 +104,15 @@
         <table class="modernTable">
           <thead>
             <tr>
-              <th class="colIndex">{{ 'FINANCES.TRANSACTIONS.COL_NUMBER' | translate }}</th>
+              <th class="colIndex">{{ 'COMMON.NO_LP' | translate }}</th>
               <th class="colDate">{{ 'FINANCES.TRANSACTIONS.COL_DATE' | translate }}</th>
-              <th class="colParty">{{ 'FINANCES.TRANSACTIONS.COL_PARTY' | translate }}</th>
-              <th class="colTitle">{{ 'FINANCES.TRANSACTIONS.COL_TITLE' | translate }}</th>
-              <th class="colAmount">{{ 'FINANCES.TRANSACTIONS.COL_AMOUNT' | translate }}</th>
-              <th class="colCurrency">{{ 'FINANCES.TRANSACTIONS.COL_CURRENCY' | translate }}</th>
-              <th class="colCode">{{ 'FINANCES.TRANSACTIONS.COL_LINKED' | translate }}</th>
-              <th class="colStatus">{{ 'FINANCES.TRANSACTIONS.COL_STATUS' | translate }}</th>
-              <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'FINANCES.TRANSACTIONS.COL_ACTIONS' | translate }}</th>
+              <th class="colParty">{{ 'COMMON.SENDER_RECIPIENT' | translate }}</th>
+              <th class="colTitle">{{ 'COMMON.OPERATION_TITLE' | translate }}</th>
+              <th class="colAmount">{{ 'COMMON.AMOUNT' | translate }}</th>
+              <th class="colCurrency">{{ 'COMMON.CURRENCY' | translate }}</th>
+              <th class="colCode">{{ 'COMMON.LINKED' | translate }}</th>
+              <th class="colStatus">{{ 'COMMON.STATUS' | translate }}</th>
+              <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'COMMON.OPTIONS' | translate }}</th>
             </tr>
           </thead>
           <tbody>
@@ -135,15 +135,15 @@
         <table class="modernTable">
           <thead>
             <tr>
-              <th class="colIndex">{{ 'FINANCES.TRANSACTIONS.COL_NUMBER' | translate }}</th>
+              <th class="colIndex">{{ 'COMMON.NO_LP' | translate }}</th>
               <th class="colDate">{{ 'FINANCES.TRANSACTIONS.COL_DATE' | translate }}</th>
-              <th class="colParty">{{ 'FINANCES.TRANSACTIONS.COL_PARTY' | translate }}</th>
-              <th class="colTitle">{{ 'FINANCES.TRANSACTIONS.COL_TITLE' | translate }}</th>
-              <th class="colAmount">{{ 'FINANCES.TRANSACTIONS.COL_AMOUNT' | translate }}</th>
-              <th class="colCurrency">{{ 'FINANCES.TRANSACTIONS.COL_CURRENCY' | translate }}</th>
-              <th class="colCode">{{ 'FINANCES.TRANSACTIONS.COL_LINKED' | translate }}</th>
-              <th class="colStatus">{{ 'FINANCES.TRANSACTIONS.COL_STATUS' | translate }}</th>
-              <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'FINANCES.TRANSACTIONS.COL_ACTIONS' | translate }}</th>
+              <th class="colParty">{{ 'COMMON.SENDER_RECIPIENT' | translate }}</th>
+              <th class="colTitle">{{ 'COMMON.OPERATION_TITLE' | translate }}</th>
+              <th class="colAmount">{{ 'COMMON.AMOUNT' | translate }}</th>
+              <th class="colCurrency">{{ 'COMMON.CURRENCY' | translate }}</th>
+              <th class="colCode">{{ 'COMMON.LINKED' | translate }}</th>
+              <th class="colStatus">{{ 'COMMON.STATUS' | translate }}</th>
+              <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'COMMON.OPTIONS' | translate }}</th>
             </tr>
           </thead>
           <tbody>
@@ -248,7 +248,7 @@
                     type="button"
                     class="codeBadgeBtn"
                     (click)="jumpToBudgetLine(tx.directBudgetCode || tx.directCodeSplits![0].code); $event.stopPropagation()"
-                    [title]="tx.directCodeSplits?.length === 1 ? getSplitTooltip(tx) : ('FINANCES.BUDGET.LINE_LABEL' | translate)"
+                    [title]="tx.directCodeSplits?.length === 1 ? getSplitTooltip(tx) : ('COMMON.BUDGET_LINE' | translate)"
                   >
                     <ion-icon name="pricetag-outline"></ion-icon>
                     <span>{{ tx.directBudgetLineCode || tx.directCodeSplits![0].code }}</span>

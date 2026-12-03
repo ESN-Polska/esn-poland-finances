@@ -317,6 +317,13 @@
           color: #dc2626;
           font-weight: 600;
         }
+        .planLbl,
+        .execLbl {
+          color: var(--ion-color-step-600, #475569);
+        }
+        .exec {
+          color: var(--ion-color-primary, #00aeef);
+        }
         .sep {
           color: var(--ion-color-step-400, #94a3b8);
         }
@@ -877,6 +884,13 @@ body.dark {
   .opGroupHeader .opHeaderRight .opMetricsRow .opMetric .mVal,
   .folderAccordion .folderHeader .folderLeft .folderNameCol .folderNameRow strong {
     color: #f8fafc;
+  }
+
+  .folderAccordion .folderHeader .folderRight .folderTotals {
+    .planLbl,
+    .execLbl {
+      color: #cbd5e1;
+    }
   }
 
   .sectionHeader .sectionHeaderRight .sectionKpis .kpiChip {

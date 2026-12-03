@@ -13,7 +13,7 @@ import { OAUTH_ROLE_OPTIONS } from '@models/configurations.model';
             <ion-icon name="close-circle-outline" slot="icon-only"></ion-icon>
           </ion-button>
         </ion-buttons>
-        <ion-title>{{ 'CONFIGURATIONS.EDIT_LIST' | translate }}</ion-title>
+        <ion-title>{{ 'COMMON.EDIT_LIST' | translate }}</ion-title>
         <ion-buttons slot="end">
           <ion-button
             [title]="'COMMON.SAVE' | translate"
@@ -66,7 +66,7 @@ import { OAUTH_ROLE_OPTIONS } from '@models/configurations.model';
           </ion-button>
           <ion-button fill="clear" color="medium" size="small" (click)="restoreDefaults()">
             <ion-icon name="refresh-outline" slot="start"></ion-icon>
-            {{ 'CONFIGURATIONS.RESET_TO_DEFAULTS' | translate }}
+            {{ 'COMMON.RESET_TO_DEFAULTS' | translate }}
           </ion-button>
         </div>
 
@@ -234,7 +234,7 @@ export class OAuthRolesModalComponent implements OnInit {
       buttons: [
         { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
         {
-          text: this.translate.instant('CONFIGURATIONS.RESET_TO_DEFAULTS'),
+          text: this.translate.instant('COMMON.RESET_TO_DEFAULTS'),
           role: 'destructive',
           handler: () => {
             this.rawText = OAUTH_ROLE_OPTIONS.join('\n');

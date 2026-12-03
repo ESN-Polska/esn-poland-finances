@@ -1395,7 +1395,7 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
             handler: () => resolve(false)
           },
           {
-            text: this.translate.instant('REQUESTS.SUBMIT_REQUEST'),
+            text: this.translate.instant('COMMON.SUBMIT_REQUEST'),
             role: 'confirm',
             handler: () => resolve(true)
           }

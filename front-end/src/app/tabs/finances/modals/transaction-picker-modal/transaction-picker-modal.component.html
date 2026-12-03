@@ -18,7 +18,7 @@
         <span class="contextDoc" *ngIf="documentLabel">{{ documentLabel }}</span>
       </div>
       <div class="contextRight" *ngIf="remainingToPay && remainingToPay > 0">
-        <span class="contextLabel">{{ customAmountLabel || ('FINANCES.DOCUMENTS.TX_PICKER_REMAINING_DOC' | translate) }}:</span>
+        <span class="contextLabel">{{ customAmountLabel || ('COMMON.REMAINING_TO_SETTLE' | translate) }}:</span>
         <strong class="contextAmount">{{ remainingToPay | financeNumber:{ currency: documentCurrency } }}</strong>
       </div>
     </div>
@@ -53,7 +53,7 @@
             [class.active]="directionFilter === 'ALL'"
             (click)="setDirectionFilter('ALL')"
           >
-            {{ 'FINANCES.DOCUMENTS.TX_PICKER_FILTER_ALL' | translate }} ({{ totalCount }})
+            {{ 'COMMON.ALL' | translate }} ({{ totalCount }})
           </button>
           <button
             type="button"
@@ -78,7 +78,7 @@
             (click)="toggleUnsettledOnly()"
           >
             <ion-icon name="funnel-outline"></ion-icon>
-            {{ 'FINANCES.DOCUMENTS.TX_PICKER_FILTER_UNSETTLED' | translate }} ({{ unsettledCount }})
+            {{ 'COMMON.UNSETTLED_ONLY' | translate }} ({{ unsettledCount }})
           </button>
           <button
             *ngIf="targetMatchAmount > 0"
@@ -88,7 +88,7 @@
             (click)="toggleAmountMatchOnly()"
           >
             <ion-icon name="checkmark-circle-outline"></ion-icon>
-            {{ 'FINANCES.DOCUMENTS.TX_PICKER_EXACT_MATCH' | translate }} ({{ amountMatchCount }})
+            {{ 'COMMON.AMOUNT_MATCH' | translate }} ({{ amountMatchCount }})
           </button>
           <button
             *ngIf="year"
@@ -141,14 +141,14 @@
                       ? ('FINANCES.DOCUMENTS.TX_PICKER_DIRECT_CODED' | translate)
                       : ('FINANCES.TRANSACTIONS.STATUS_SETTLED' | translate))
                   : isPartiallySettled(tx)
-                  ? ('FINANCES.DOCUMENTS.TX_PICKER_PARTIALLY_SETTLED' | translate)
+                  ? ('COMMON.PARTIAL' | translate)
                   : ('FINANCES.TRANSACTIONS.STATUS_UNSETTLED' | translate)
               }}
             </span>
 
             <span class="matchPill" *ngIf="!isAlreadyLinked(tx) && isExactAmountMatch(tx)">
               <ion-icon name="checkmark-circle-outline"></ion-icon>
-              {{ 'FINANCES.DOCUMENTS.TX_PICKER_EXACT_MATCH' | translate }}
+              {{ 'COMMON.AMOUNT_MATCH' | translate }}
             </span>
 
             <span class="partyMatchPill" *ngIf="!isAlreadyLinked(tx) && isPartyMatch(tx)">
@@ -185,7 +185,7 @@
             {{ 'FINANCES.DOCUMENTS.TX_PICKER_FREE_AMOUNT' | translate }}: {{ getRemainingUnsettled(tx) | financeNumber:{ currency: tx.currency } }}
           </span>
           <span class="selectHint" *ngIf="!isAlreadyLinked(tx)">
-            {{ 'FINANCES.DOCUMENTS.TX_PICKER_CHOOSE' | translate }}
+            {{ 'COMMON.SELECT' | translate }}
             <ion-icon name="chevron-forward-outline"></ion-icon>
           </span>
         </div>
@@ -193,7 +193,7 @@
 
       <div class="showMoreRow" *ngIf="visibleTransactions.length < filteredTransactions.length">
         <ion-button fill="outline" size="small" color="primary" (click)="showMore()">
-          {{ 'FINANCES.DOCUMENTS.TX_PICKER_SHOW_MORE' | translate:{ count: (filteredTransactions.length - visibleTransactions.length) } }}
+          {{ 'COMMON.SHOW_MORE_REMAINING' | translate:{ count: (filteredTransactions.length - visibleTransactions.length) } }}
         </ion-button>
       </div>
     </div>

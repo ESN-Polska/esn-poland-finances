@@ -189,7 +189,7 @@ import { AppService } from '@app/app.service';
           <!-- Live Preview -->
           <ion-list-header *ngIf="previewText">
             <ion-label>
-              <h2>{{ 'RULES.PREVIEW' | translate }}</h2>
+              <h2>{{ 'COMMON.PREVIEW' | translate }}</h2>
             </ion-label>
           </ion-list-header>
 

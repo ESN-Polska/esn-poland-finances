@@ -654,6 +654,7 @@ class FinancialSubledgersRC extends ResourceController {
         this.returnStatusCode = 400;
         throw new HandledError('Folder name is required');
       }
+      record.folderKind = folderObj.folderKind;
       record.name = folderObj.name;
       record.description = folderObj.description || '';
       record.year = Number(folderObj.year) || new Date().getFullYear();
@@ -695,7 +696,7 @@ class FinancialSubledgersRC extends ResourceController {
 
         record.subBudgetKind = 'GROUP';
         record.code = '';
-        record.folderId = undefined;
+        record.folderId = meetingObj.folderId;
         record.revenueBudgetCode = '';
         record.totalRevenue = 0;
         record.federationGrant = 0;
@@ -832,6 +833,7 @@ class FinancialSubledgersRC extends ResourceController {
         this.returnStatusCode = 400;
         throw new HandledError('Folder name is required');
       }
+      record.folderKind = folderObj.folderKind;
       record.name = folderObj.name;
       record.description = folderObj.description || '';
       record.year = Number(folderObj.year) || new Date().getFullYear();
@@ -873,7 +875,7 @@ class FinancialSubledgersRC extends ResourceController {
 
         record.subBudgetKind = 'GROUP';
         record.code = '';
-        record.folderId = undefined;
+        record.folderId = meetingObj.folderId;
         record.revenueBudgetCode = '';
         record.totalRevenue = 0;
         record.federationGrant = 0;

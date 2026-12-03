@@ -45,7 +45,7 @@
 
       <div class="filterDropdowns">
         <div class="dropdownGroup">
-          <span class="dropdownLabel">{{ 'FINANCES.ADVANCES.COL_STATUS' | translate }}:</span>
+          <span class="dropdownLabel">{{ 'COMMON.STATUS' | translate }}:</span>
           <ion-select
             interface="popover"
             class="filterSelect"
@@ -54,7 +54,7 @@
           >
             <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
             <ion-select-option value="OPEN">{{ 'FINANCES.ADVANCES.STATUS_OPEN' | translate }}</ion-select-option>
-            <ion-select-option value="PARTIALLY_SETTLED">{{ 'FINANCES.ADVANCES.STATUS_PARTIAL' | translate }}</ion-select-option>
+            <ion-select-option value="PARTIALLY_SETTLED">{{ 'COMMON.PARTIAL' | translate }}</ion-select-option>
             <ion-select-option value="SETTLED">{{ 'FINANCES.ADVANCES.STATUS_SETTLED' | translate }}</ion-select-option>
           </ion-select>
         </div>
@@ -67,7 +67,7 @@
         <table class="modernTable">
           <thead>
             <tr>
-              <th>{{ 'FINANCES.ADVANCES.COL_NUMBER' | translate }}</th>
+              <th>{{ 'COMMON.NUMBER' | translate }}</th>
               <th>{{ 'FINANCES.ADVANCES.COL_DATE' | translate }}</th>
               <th>{{ 'FINANCES.ADVANCES.COL_RECIPIENT' | translate }}</th>
               <th>{{ 'FINANCES.ADVANCES.COL_PURPOSE' | translate }}</th>
@@ -76,8 +76,8 @@
               <th style="text-align: right">{{ 'FINANCES.ADVANCES.COL_SETTLED_AMOUNT' | translate }}</th>
               <th style="text-align: right">{{ 'FINANCES.ADVANCES.COL_REMAINING' | translate }}</th>
               <th>{{ 'FINANCES.ADVANCES.COL_SETTLEMENT_INFO' | translate }}</th>
-              <th>{{ 'FINANCES.ADVANCES.COL_STATUS' | translate }}</th>
-              <th *ngIf="canEdit && !isArchived" class="colActions">{{ 'FINANCES.DELEGATIONS.COL_ACTIONS' | translate }}</th>
+              <th>{{ 'COMMON.STATUS' | translate }}</th>
+              <th *ngIf="canEdit && !isArchived" class="colActions">{{ 'COMMON.OPTIONS' | translate }}</th>
             </tr>
           </thead>
           <tbody>
@@ -134,7 +134,7 @@
                       class="docLinkBtn"
                       (click)="jumpToDocument(docId, $event)"
                     >
-                      <ion-icon name="document-text-outline"></ion-icon> {{ 'FINANCES.ADVANCES.DOC_LINK' | translate }}
+                      <ion-icon name="document-text-outline"></ion-icon> {{ 'COMMON.INVOICE' | translate }}
                     </button>
                   </div>
                   <span *ngIf="!adv.settledDocumentIds?.length" class="mutedDash">—</span>
@@ -173,7 +173,7 @@
               </td>
               <td>
                 <span class="advStatusBadge" [class]="adv.status.toLowerCase()">
-                  {{ adv.status === 'SETTLED' ? ('FINANCES.ADVANCES.STATUS_SETTLED' | translate) : (adv.status === 'PARTIALLY_SETTLED' ? ('FINANCES.ADVANCES.STATUS_PARTIAL' | translate) : ('FINANCES.ADVANCES.STATUS_OPEN' | translate)) }}
+                  {{ adv.status === 'SETTLED' ? ('FINANCES.ADVANCES.STATUS_SETTLED' | translate) : (adv.status === 'PARTIALLY_SETTLED' ? ('COMMON.PARTIAL' | translate) : ('FINANCES.ADVANCES.STATUS_OPEN' | translate)) }}
                 </span>
               </td>
               <td *ngIf="canEdit && !isArchived" class="colActions" (click)="$event.stopPropagation()">

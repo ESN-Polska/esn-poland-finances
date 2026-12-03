@@ -118,7 +118,7 @@
             (click)="openPayoutTxPicker()"
           >
             <ion-icon slot="start" name="search-outline"></ion-icon>
-            {{ (payoutTxId ? 'FINANCES.DELEGATIONS.CHANGE_TX_BTN' : 'FINANCES.DELEGATIONS.LINK_TX_BTN') | translate }}
+            {{ (payoutTxId ? 'FINANCES.DELEGATIONS.CHANGE_TX_BTN' : 'COMMON.LINK_TRANSACTION') | translate }}
           </ion-button>
         </div>
 
@@ -216,7 +216,7 @@
         </div>
 
         <div class="inputField checkboxField">
-          <label class="fieldLabel">{{ 'FINANCES.ADVANCES.COL_STATUS' | translate }}</label>
+          <label class="fieldLabel">{{ 'COMMON.STATUS' | translate }}</label>
           <label class="settledToggleCard" [class.active]="isSettled">
             <input
               type="checkbox"
@@ -240,7 +240,7 @@
             (click)="openSettlementTxPicker()"
           >
             <ion-icon slot="start" name="search-outline"></ion-icon>
-            {{ (settlementTxId ? 'FINANCES.DELEGATIONS.CHANGE_TX_BTN' : 'FINANCES.DELEGATIONS.LINK_TX_BTN') | translate }}
+            {{ (settlementTxId ? 'FINANCES.DELEGATIONS.CHANGE_TX_BTN' : 'COMMON.LINK_TRANSACTION') | translate }}
           </ion-button>
         </div>
 

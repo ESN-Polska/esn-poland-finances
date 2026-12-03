@@ -36,7 +36,7 @@
       <div class="inputGrid2">
         <div class="inputField">
           <label class="fieldLabel" for="fiscalSaleDate">
-            {{ 'FINANCES.FISCAL.COL_SALE_DATE' | translate }} *
+            {{ 'COMMON.SALE_DATE' | translate }} *
           </label>
           <input
             id="fiscalSaleDate"
@@ -189,7 +189,7 @@
         <div class="sectionTitleWithTag">
           <h4 class="sectionHeading">{{ 'FINANCES.DOCUMENTS.SECTION_ALLOCATIONS' | translate }}</h4>
           <span class="allocModeTag" [class.grossMode]="isGrossCalculationMode">
-            {{ (isGrossCalculationMode ? 'FINANCES.DOCUMENTS.ALLOC_MODE_GROSS' : 'FINANCES.DOCUMENTS.ALLOC_MODE_NET') | translate }}
+            {{ (isGrossCalculationMode ? 'COMMON.GROSS' : 'COMMON.NET') | translate }}
           </span>
         </div>
         <div class="deltaBadge" [class.valid]="allocationDelta === 0" [class.invalid]="allocationDelta !== 0">

@@ -27,7 +27,7 @@
           [class.active]="activityFilter === 'ALL'"
           (click)="activityFilter = 'ALL'"
         >
-          {{ 'FINANCES.MEETINGS.FILTER_ALL' | translate }}
+          {{ 'COMMON.ALL' | translate }}
         </button>
         <button
           type="button"
@@ -69,21 +69,21 @@
 
         <div class="sectionHeaderRight" (click)="$event.stopPropagation()">
           <div class="sectionKpis" *ngIf="eventMeetings.length > 0">
-            <span class="kpiChip rev">{{ 'FINANCES.MEETINGS.COL_REVENUE' | translate }}: <strong>{{ eventTotals.revenue | financeNumber:{ currency: 'PLN' } }}</strong></span>
-            <span class="kpiChip exp">{{ 'FINANCES.MEETINGS.COL_COST' | translate }}: <strong>{{ eventTotals.cost | financeNumber:{ currency: 'PLN' } }}</strong></span>
+            <span class="kpiChip rev">{{ 'COMMON.REVENUE' | translate }}: <strong>{{ eventTotals.revenue | financeNumber:{ currency: 'PLN' } }}</strong></span>
+            <span class="kpiChip exp">{{ 'COMMON.EXPENSES' | translate }}: <strong>{{ eventTotals.cost | financeNumber:{ currency: 'PLN' } }}</strong></span>
             <span class="kpiChip" [class.pos]="eventTotals.result >= 0" [class.neg]="eventTotals.result < 0">
               {{ 'FINANCES.MEETINGS.COL_RESULT' | translate }}: <strong>{{ eventTotals.result | financeNumber:{ currency: 'PLN', forceSign: true } }}</strong>
             </span>
           </div>
 
           <div class="sectionBtns" *ngIf="canEdit && !isArchived">
-            <ion-button fill="outline" size="small" color="medium" (click)="openAddFolderAlert()">
+            <ion-button fill="outline" size="small" color="medium" (click)="openAddFolderAlert('EVENT', $event)">
               <ion-icon slot="start" name="folder-open-outline"></ion-icon>
               {{ 'FINANCES.MEETINGS.ADD_FOLDER' | translate }}
             </ion-button>
             <ion-button fill="solid" size="small" color="primary" (click)="openAddSubBudgetModal('EVENT', undefined, $event)">
               <ion-icon slot="start" name="add-circle-outline"></ion-icon>
-              {{ 'FINANCES.MEETINGS.ADD_MEETING_PROJECT' | translate }}
+              {{ 'COMMON.ADD' | translate }}
             </ion-button>
           </div>
         </div>
@@ -186,32 +186,113 @@
 
         <div class="sectionHeaderRight" (click)="$event.stopPropagation()">
           <div class="sectionKpis" *ngIf="operationalBudgets.length > 0">
-            <span class="kpiChip">{{ 'FINANCES.MEETINGS.COL_PLAN' | translate }}: <strong>{{ operationalTotals.planned | financeNumber:{ currency: 'PLN' } }}</strong></span>
-            <span class="kpiChip exec">{{ 'FINANCES.MEETINGS.COL_ACTUAL' | translate }}: <strong>{{ operationalTotals.actual | financeNumber:{ currency: 'PLN' } }}</strong></span>
+            <span class="kpiChip">{{ 'COMMON.PLAN' | translate }}: <strong>{{ operationalTotals.planned | financeNumber:{ currency: 'PLN' } }}</strong></span>
+            <span class="kpiChip exec">{{ 'COMMON.EXECUTION' | translate }}: <strong>{{ operationalTotals.actual | financeNumber:{ currency: 'PLN' } }}</strong></span>
             <span class="kpiChip" *ngIf="operationalTotals.pct !== null">
               <strong>{{ operationalTotals.pct | number:'1.1-1' }}%</strong>
             </span>
           </div>
 
           <div class="sectionBtns" *ngIf="canEdit && !isArchived">
+            <ion-button fill="outline" size="small" color="medium" (click)="openAddFolderAlert('GROUP', $event)">
+              <ion-icon slot="start" name="folder-open-outline"></ion-icon>
+              {{ 'FINANCES.MEETINGS.ADD_FOLDER' | translate }}
+            </ion-button>
             <ion-button fill="solid" size="small" color="primary" (click)="openAddSubBudgetModal('GROUP', undefined, $event)">
               <ion-icon slot="start" name="add-circle-outline"></ion-icon>
-              {{ 'FINANCES.MEETINGS.ADD_OPERATIONAL_BUDGET' | translate }}
+              {{ 'COMMON.ADD' | translate }}
             </ion-button>
           </div>
         </div>
       </div>
 
       <div class="sectionBody" *ngIf="!isOperationalSectionCollapsed">
+        <!-- Categorized Operational Folders -->
+        <div class="folderAccordion" *ngFor="let bucket of operationalFolderBuckets">
+          <div class="folderHeader" (click)="toggleFolderCollapse(bucket.folder.id)">
+            <div class="folderLeft">
+              <ion-icon
+                class="collapseIcon"
+                [name]="isFolderCollapsed(bucket.folder.id) ? 'chevron-forward-outline' : 'chevron-down-outline'"
+              ></ion-icon>
+              <ion-icon class="folderIcon" name="folder-outline"></ion-icon>
+              <div class="folderNameCol">
+                <div class="folderNameRow">
+                  <strong>{{ bucket.folder.name }}</strong>
+                  <span class="countPill group">{{ bucket.items.length }}</span>
+                </div>
+                <span class="folderDesc" *ngIf="bucket.folder.description">{{ bucket.folder.description }}</span>
+              </div>
+            </div>
+
+            <div class="folderRight" (click)="$event.stopPropagation()">
+              <div class="folderTotals">
+                <span class="planLbl">{{ 'COMMON.PLAN' | translate }}: <strong>{{ bucket.plannedAmount | financeNumber:{ currency: 'PLN' } }}</strong></span>
+                <span class="sep">/</span>
+                <span class="execLbl">{{ 'COMMON.EXECUTION' | translate }}: <strong class="exec">{{ bucket.totalCost | financeNumber:{ currency: 'PLN' } }}</strong></span>
+                <ng-container *ngIf="bucket.pct !== null">
+                  <span class="sep">•</span>
+                  <strong>{{ bucket.pct | number:'1.1-1' }}%</strong>
+                </ng-container>
+              </div>
+
+              <div class="folderActions" *ngIf="canEdit && !isArchived">
+                <ion-button fill="clear" size="small" color="primary" (click)="openAddSubBudgetModal('GROUP', bucket.folder.id, $event)" [title]="'FINANCES.MEETINGS.ADD_OPERATIONAL_BUDGET' | translate">
+                  <ion-icon slot="icon-only" name="add-circle-outline"></ion-icon>
+                </ion-button>
+                <ion-button fill="clear" size="small" color="medium" (click)="openEditFolderAlert(bucket.folder, $event)" [title]="'FINANCES.MEETINGS.EDIT_FOLDER' | translate">
+                  <ion-icon slot="icon-only" name="create-outline"></ion-icon>
+                </ion-button>
+                <ion-button fill="clear" size="small" color="danger" (click)="deleteFolder(bucket.folder, $event)" [title]="'FINANCES.MEETINGS.DELETE_FOLDER' | translate">
+                  <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
+                </ion-button>
+              </div>
+            </div>
+          </div>
+
+          <div class="folderBody" *ngIf="!isFolderCollapsed(bucket.folder.id)">
+            <ng-container *ngIf="bucket.items.length > 0; else emptyOpFolderTpl">
+              <ng-container *ngTemplateOutlet="operationalGroupsTpl; context: { items: bucket.items }"></ng-container>
+            </ng-container>
+            <ng-template #emptyOpFolderTpl>
+              <div class="emptyMini">{{ 'FINANCES.MEETINGS.NO_OPERATIONAL_BUDGETS' | translate:{ year: stateService.activeYear } }}</div>
+            </ng-template>
+          </div>
+        </div>
+
+        <!-- Unassigned Operational Budgets (no folder) -->
+        <div class="unassignedBlock" *ngIf="unassignedOperationalBudgets.length > 0 || operationalFolderBuckets.length === 0">
+          <div class="unassignedLabel" *ngIf="operationalFolderBuckets.length > 0 && unassignedOperationalBudgets.length > 0">
+            <ion-icon name="albums-outline"></ion-icon>
+            <span>{{ 'FINANCES.MEETINGS.UNASSIGNED_PROJECTS_HEADER' | translate }}</span>
+            <span class="countPill group">{{ unassignedOperationalBudgets.length }}</span>
+          </div>
+
+          <ng-container *ngIf="unassignedOperationalBudgets.length > 0; else emptyOperationalTpl">
+            <ng-container *ngTemplateOutlet="operationalGroupsTpl; context: { items: unassignedOperationalBudgets }"></ng-container>
+          </ng-container>
+
+          <ng-template #emptyOperationalTpl>
+            <div class="emptyState" *ngIf="operationalFolderBuckets.length === 0">
+              <ion-icon name="layers-outline" class="emptyIcon"></ion-icon>
+              <p>{{ 'FINANCES.MEETINGS.NO_OPERATIONAL_BUDGETS' | translate:{ year: stateService.activeYear } }}</p>
+            </div>
+          </ng-template>
+        </div>
+      </div>
+    </div>
+
+    <!-- Reusable Operational Group Cards Template -->
+    <ng-template #operationalGroupsTpl let-items="items">
+      <div
+        class="groupsStack"
+        cdkDropList
+        [cdkDropListDisabled]="!canReorder"
+        (cdkDropListDropped)="onDropBucketMeetings(items, $event)"
+      >
         <div
-          class="groupsStack"
-          cdkDropList
-          [cdkDropListDisabled]="!canReorder"
-          (cdkDropListDropped)="onDropBucketMeetings(operationalBudgets, $event)"
-        >
-          <div
-            class="opGroupCard"
-            *ngFor="let g of operationalBudgets"
+          class="opGroupCard"
+          *ngFor="let g of items"
             [id]="'meeting-' + g.id"
             cdkDrag
             [cdkDragDisabled]="!canReorder"
@@ -243,7 +324,7 @@
                       (click)="toggleGroupActive(g, $event)"
                       [title]="'FINANCES.MEETINGS.IS_ACTIVE_HINT' | translate"
                     >
-                      {{ (isItemActive(g) ? 'FINANCES.MEETINGS.STATUS_ACTIVE' : 'FINANCES.MEETINGS.STATUS_INACTIVE') | translate }}
+                      {{ (isItemActive(g) ? 'COMMON.ACTIVE' : 'COMMON.INACTIVE') | translate }}
                     </button>
                     <button
                       *ngIf="g.expenseBudgetCode"
@@ -264,11 +345,11 @@
               <div class="opHeaderRight" (click)="$event.stopPropagation()">
                 <div class="opMetricsRow">
                   <div class="opMetric">
-                    <span class="mLbl">{{ 'FINANCES.MEETINGS.COL_PLAN' | translate }}</span>
+                    <span class="mLbl">{{ 'COMMON.PLAN' | translate }}</span>
                     <strong class="mVal">{{ g.plannedAmount | financeNumber:{ currency: 'PLN' } }}</strong>
                   </div>
                   <div class="opMetric">
-                    <span class="mLbl">{{ 'FINANCES.MEETINGS.COL_ACTUAL' | translate }}</span>
+                    <span class="mLbl">{{ 'COMMON.EXECUTION' | translate }}</span>
                     <strong class="mVal exec">{{ g.totalCost | financeNumber:{ currency: 'PLN' } }}</strong>
                   </div>
                   <div class="opMetric pctCol">
@@ -303,13 +384,13 @@
                 <table class="modernTable linesTable">
                   <thead>
                     <tr>
-                      <th style="width: 150px">{{ 'FINANCES.MEETINGS.COL_CODE' | translate }}</th>
-                      <th>{{ 'FINANCES.MEETINGS.COL_LINE_NAME' | translate }}</th>
+                      <th style="width: 150px">{{ 'COMMON.CODE' | translate }}</th>
+                      <th>{{ 'FINANCES.MEETINGS.LINE_NAME_LABEL' | translate }}</th>
                       <th style="width: 160px">{{ 'FINANCES.MEETINGS.COL_PARENT_LINE' | translate }}</th>
-                      <th style="text-align: right; width: 120px">{{ 'FINANCES.MEETINGS.COL_PLAN' | translate }}</th>
-                      <th style="text-align: right; width: 120px">{{ 'FINANCES.MEETINGS.COL_ACTUAL' | translate }}</th>
+                      <th style="text-align: right; width: 120px">{{ 'COMMON.PLAN' | translate }}</th>
+                      <th style="text-align: right; width: 120px">{{ 'COMMON.EXECUTION' | translate }}</th>
                       <th style="text-align: center; width: 90px">{{ 'FINANCES.MEETINGS.COL_PCT' | translate }}</th>
-                      <th style="text-align: right; width: 64px">{{ 'FINANCES.MEETINGS.COL_ACTIONS' | translate }}</th>
+                      <th style="text-align: right; width: 64px">{{ 'COMMON.OPTIONS' | translate }}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -394,13 +475,7 @@
             </div>
           </div>
         </div>
-
-        <div class="emptyState" *ngIf="operationalBudgets.length === 0">
-          <ion-icon name="layers-outline" class="emptyIcon"></ion-icon>
-          <p>{{ 'FINANCES.MEETINGS.NO_OPERATIONAL_BUDGETS' | translate:{ year: stateService.activeYear } }}</p>
-        </div>
-      </div>
-    </div>
+    </ng-template>
 
     <!-- Reusable Events Table Template -->
     <ng-template #eventsTableTpl let-items="items">
@@ -409,15 +484,15 @@
           <thead>
             <tr>
               <th class="colDragHead" *ngIf="canReorder"></th>
-              <th>{{ 'FINANCES.MEETINGS.COL_NAME' | translate }}</th>
-              <th>{{ 'FINANCES.MEETINGS.COL_CODE' | translate }}</th>
-              <th style="text-align: right">{{ 'FINANCES.MEETINGS.COL_REVENUE' | translate }}</th>
-              <th style="text-align: right">{{ 'FINANCES.MEETINGS.COL_COST' | translate }}</th>
+              <th>{{ 'COMMON.NAME' | translate }}</th>
+              <th>{{ 'COMMON.CODE' | translate }}</th>
+              <th style="text-align: right">{{ 'COMMON.REVENUE' | translate }}</th>
+              <th style="text-align: right">{{ 'COMMON.EXPENSES' | translate }}</th>
               <th style="text-align: right">{{ 'FINANCES.MEETINGS.COL_RESULT' | translate }}</th>
               <th style="text-align: center">{{ 'FINANCES.MEETINGS.COL_LINK' | translate }}</th>
-              <th>{{ 'FINANCES.MEETINGS.COL_BUDGET_LINE' | translate }}</th>
-              <th style="text-align: center">{{ 'FINANCES.MEETINGS.COL_STATUS' | translate }}</th>
-              <th style="text-align: right">{{ 'FINANCES.MEETINGS.COL_ACTIONS' | translate }}</th>
+              <th>{{ 'COMMON.BUDGET_LINE' | translate }}</th>
+              <th style="text-align: center">{{ 'COMMON.STATUS' | translate }}</th>
+              <th style="text-align: right">{{ 'COMMON.OPTIONS' | translate }}</th>
             </tr>
           </thead>
           <tbody
@@ -438,7 +513,7 @@
                 <span
                   class="dragHandle"
                   cdkDragHandle
-                  [title]="'FINANCES.MEETINGS.DRAG_HANDLE' | translate"
+                  [title]="'COMMON.DRAG_TO_REORDER' | translate"
                 >
                   <ion-icon name="reorder-two-outline"></ion-icon>
                 </span>

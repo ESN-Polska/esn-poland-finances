@@ -143,7 +143,7 @@
           ></ion-searchbar>
           <ion-segment [scrollable]="true" [(ngModel)]="guestFilterStatus" class="guestFilterSegment">
             <ion-segment-button value="ALL">
-              <ion-label>{{ 'CONFIGURATIONS.FILTER_ALL' | translate }}</ion-label>
+              <ion-label>{{ 'COMMON.ALL' | translate }}</ion-label>
             </ion-segment-button>
             <ion-segment-button value="ACTIVE">
               <ion-label>{{ 'CONFIGURATIONS.STATUS_ACTIVE' | translate }}</ion-label>
@@ -283,7 +283,7 @@
           <div class="userHeaderActionBtns">
             <ion-button size="small" *ngIf="canModifyUsers()" (click)="promptSuspendUser()">
               <ion-icon name="pause-circle-outline" slot="start"></ion-icon>
-              {{ 'CONFIGURATIONS.SUSPEND_USER_MANUALLY' | translate }}
+              {{ 'COMMON.SUSPEND_USER' | translate }}
             </ion-button>
             <ion-button size="small" fill="clear" color="medium" [disabled]="loadingUsers" (click)="loadUsers(true)" [title]="'COMMON.REFRESH' | translate">
               <ion-icon name="refresh-outline" slot="icon-only"></ion-icon>
@@ -300,7 +300,7 @@
           ></ion-searchbar>
           <ion-segment [scrollable]="true" [(ngModel)]="userFilterStatus" class="guestFilterSegment">
             <ion-segment-button value="ALL">
-              <ion-label>{{ 'CONFIGURATIONS.FILTER_ALL' | translate }} ({{ totalUsersCount }})</ion-label>
+              <ion-label>{{ 'COMMON.ALL' | translate }} ({{ totalUsersCount }})</ion-label>
             </ion-segment-button>
             <ion-segment-button value="ACTIVE">
               <ion-label>{{ 'CONFIGURATIONS.STATUS_ACTIVE' | translate }} ({{ activeUsersCount }})</ion-label>
@@ -354,7 +354,7 @@
             </div>
 
             <div class="userItemMeta" *ngIf="!isUnregisteredUser(u)">
-              <span>{{ 'CONFIGURATIONS.LAST_LOGIN' | translate }}: {{ getLastLoginLabel(u.lastLoginAt) }}</span>
+              <span>{{ 'COMMON.LAST_LOGIN' | translate }}: {{ getLastLoginLabel(u.lastLoginAt) }}</span>
             </div>
 
             <!-- Roles Chips -->
@@ -390,7 +390,7 @@
               fill="clear"
               color="danger"
               *ngIf="canModifyUsers() && !isUserSuspended(u.userId)"
-              [title]="'CONFIGURATIONS.SUSPEND_USER' | translate"
+              [title]="'COMMON.SUSPEND_USER' | translate"
               (click)="suspendUser(u)"
             >
               <ion-icon name="pause-circle-outline" slot="icon-only"></ion-icon>
@@ -727,7 +727,7 @@
         </ion-label>
         <ion-input
           readonly
-          [placeholder]="'CONFIGURATIONS.DELEGATION_SHEET_URL_PLACEHOLDER' | translate"
+          [placeholder]="'COMMON.HTTPS_PLACEHOLDER' | translate"
           [value]="configurations.delegationSettlementSheetURL || ''"
         ></ion-input>
         <ion-note slot="helper">{{ 'CONFIGURATIONS.DELEGATION_SHEET_URL_I' | translate }}</ion-note>
@@ -787,7 +787,7 @@
         </ion-label>
         <ion-input
           readonly
-          [placeholder]="'CONFIGURATIONS.DELEGATION_INSTRUCTIONS_URL_PLACEHOLDER' | translate"
+          [placeholder]="'COMMON.HTTPS_PLACEHOLDER' | translate"
           [value]="configurations.delegationInstructionsURL || ''"
         ></ion-input>
         <ion-note slot="helper">{{ 'CONFIGURATIONS.DELEGATION_INSTRUCTIONS_URL_I' | translate }}</ion-note>
@@ -847,7 +847,7 @@
         </ion-label>
         <ion-input
           readonly
-          [placeholder]="'CONFIGURATIONS.TERMS_OF_SERVICE_URL_PLACEHOLDER' | translate"
+          [placeholder]="'COMMON.URL_OR_UPLOAD_PDF_PLACEHOLDER' | translate"
           [value]="configurations.termsOfServiceURL || ''"
         ></ion-input>
         <ion-note slot="helper">{{ 'CONFIGURATIONS.TERMS_OF_SERVICE_URL_I' | translate }}</ion-note>
@@ -907,7 +907,7 @@
         </ion-label>
         <ion-input
           readonly
-          [placeholder]="'CONFIGURATIONS.PRIVACY_POLICY_URL_PLACEHOLDER' | translate"
+          [placeholder]="'COMMON.URL_OR_UPLOAD_PDF_PLACEHOLDER' | translate"
           [value]="configurations.privacyPolicyURL || ''"
         ></ion-input>
         <ion-note slot="helper">{{ 'CONFIGURATIONS.PRIVACY_POLICY_URL_I' | translate }}</ion-note>
@@ -1084,7 +1084,7 @@
         <ion-segment [(ngModel)]="exportSubtab" class="exportsSubnavSegment">
           <ion-segment-button value="REQUESTS">
             <ion-icon name="document-text-outline"></ion-icon>
-            <ion-label>{{ 'CONFIGURATIONS.EXPORTS_SUBTAB_REQUESTS' | translate }}</ion-label>
+            <ion-label>{{ 'COMMON.REQUESTS' | translate }}</ion-label>
           </ion-segment-button>
           <ion-segment-button value="BANK">
             <ion-icon name="card-outline"></ion-icon>
@@ -1226,7 +1226,7 @@
               (click)="resetExportSettingsConfirm()"
             >
               <ion-icon name="refresh-outline" slot="start"></ion-icon>
-              {{ 'CONFIGURATIONS.EXPORTS_RESET_DEFAULTS' | translate }}
+              {{ 'COMMON.RESET_TO_DEFAULTS' | translate }}
             </ion-button>
           </div>
         </div>
@@ -1899,7 +1899,7 @@
           (click)="editOAuthRoleOptions()"
         >
           <ion-icon name="create-outline" slot="start"></ion-icon>
-          {{ 'CONFIGURATIONS.EDIT_LIST' | translate }}
+          {{ 'COMMON.EDIT_LIST' | translate }}
         </ion-button>
         <ion-button
           fill="clear"
@@ -1908,7 +1908,7 @@
           (click)="resetOAuthRoleOptionsToDefault()"
         >
           <ion-icon name="refresh-outline" slot="start"></ion-icon>
-          {{ 'CONFIGURATIONS.RESET_TO_DEFAULTS' | translate }}
+          {{ 'COMMON.RESET_TO_DEFAULTS' | translate }}
         </ion-button>
       </ion-list-header>
 
@@ -2082,7 +2082,7 @@
           <ion-input
             readonly
             [value]="configurations.financesConfig?.defaultDocumentEntityName || ''"
-            [placeholder]="'CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_NAME_PH' | translate"
+            [placeholder]="'COMMON.NOT_SET_LEAVE_BLANK' | translate"
             (click)="canModifyFinances() && changeDefaultDocumentEntityName()"
           ></ion-input>
           <ion-note slot="helper">{{ 'CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_NAME_I' | translate }}</ion-note>
@@ -2105,7 +2105,7 @@
           <ion-input
             readonly
             [value]="configurations.financesConfig?.defaultDocumentEntityNip || ''"
-            [placeholder]="'CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_NIP_PH' | translate"
+            [placeholder]="'COMMON.NOT_SET_LEAVE_BLANK' | translate"
             (click)="canModifyFinances() && changeDefaultDocumentEntityNip()"
           ></ion-input>
           <ion-note slot="helper">{{ 'CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_NIP_I' | translate }}</ion-note>
@@ -2218,7 +2218,7 @@
             <p style="font-size: 0.85rem; color: var(--ion-color-step-600);">
               PLN: {{ formatMoney(ob.bankPln) }} •
               EUR: {{ formatMoney(ob.bankEurInPln) }} •
-              {{ 'FINANCES.BUDGET.DEPOSITS' | translate }}: {{ formatMoney(ob.termDepositsPln) }} •
+              {{ 'COMMON.TERM_DEPOSITS' | translate }}: {{ formatMoney(ob.termDepositsPln) }} •
               <strong>{{ 'FINANCES.BUDGET.OPENING_BALANCE' | translate }}: {{ formatMoney(ob.totalOpeningBalance) }}</strong>
             </p>
           </ion-label>

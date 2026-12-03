@@ -99,12 +99,12 @@
             <span class="sTypeBadge" [class]="s.targetType.toLowerCase()">
               {{
                 s.targetType === 'DOCUMENT'
-                  ? ('FINANCES.TRANSACTIONS.TYPE_DOCUMENT' | translate)
+                  ? ('COMMON.INVOICE' | translate)
                   : s.targetType === 'DELEGATION'
                   ? ('FINANCES.TRANSACTIONS.TYPE_DELEGATION' | translate)
                   : s.targetType === 'ADVANCE'
-                  ? ('FINANCES.TRANSACTIONS.TYPE_ADVANCE' | translate)
-                  : ('FINANCES.TRANSACTIONS.TYPE_FISCAL' | translate)
+                  ? ('COMMON.ADVANCE' | translate)
+                  : ('COMMON.FISCAL_REPORT' | translate)
               }}
             </span>
             <div class="sLabels">
@@ -240,7 +240,7 @@
             [class.active]="categoryFilter === 'ALL'"
             (click)="setCategoryFilter('ALL')"
           >
-            {{ 'FINANCES.TRANSACTIONS.FILTER_CAT_ALL' | translate:{ count: countByCategory.ALL } }}
+            {{ 'COMMON.ALL_COUNT' | translate:{ count: countByCategory.ALL } }}
           </button>
           <button
             type="button"
@@ -283,7 +283,7 @@
           </label>
           <label class="toggleCheck">
             <input type="checkbox" [(ngModel)]="unsettledOnly" (ngModelChange)="onFilterChange()" />
-            <span>{{ 'FINANCES.TRANSACTIONS.TOGGLE_UNSETTLED_ONLY' | translate }}</span>
+            <span>{{ 'COMMON.UNSETTLED_ONLY' | translate }}</span>
           </label>
           <label class="toggleCheck">
             <input type="checkbox" [(ngModel)]="includeAdjacentYears" (ngModelChange)="onAdjacentYearsToggle()" />
@@ -307,17 +307,17 @@
                 <span class="sTypeBadge" [class]="cand.targetType.toLowerCase()">
                   {{
                     cand.targetType === 'DOCUMENT'
-                      ? ('FINANCES.TRANSACTIONS.TYPE_DOCUMENT' | translate)
+                      ? ('COMMON.INVOICE' | translate)
                       : cand.targetType === 'DELEGATION'
                       ? ('FINANCES.TRANSACTIONS.TYPE_DELEGATION' | translate)
                       : cand.targetType === 'ADVANCE'
-                      ? ('FINANCES.TRANSACTIONS.TYPE_ADVANCE' | translate)
-                      : ('FINANCES.TRANSACTIONS.TYPE_FISCAL' | translate)
+                      ? ('COMMON.ADVANCE' | translate)
+                      : ('COMMON.FISCAL_REPORT' | translate)
                   }}
                 </span>
                 <span class="yearTag" *ngIf="cand.year !== year">{{ cand.year }}</span>
                 <span class="matchChip exact" *ngIf="cand.exactAmountMatch">
-                  {{ 'FINANCES.TRANSACTIONS.BADGE_EXACT_MATCH' | translate }}
+                  {{ 'COMMON.AMOUNT_MATCH' | translate }}
                 </span>
                 <span class="matchChip party" *ngIf="cand.partyMatch">
                   {{ 'FINANCES.TRANSACTIONS.BADGE_PARTY_MATCH' | translate }}
@@ -353,7 +353,7 @@
 
           <div class="showMoreRow" *ngIf="filteredCandidates.length > visibleCandidates.length">
             <ion-button fill="clear" size="small" (click)="showMoreCandidates()">
-              {{ 'FINANCES.TRANSACTIONS.SHOW_MORE_TARGETS' | translate:{ count: filteredCandidates.length - visibleCandidates.length } }}
+              {{ 'COMMON.SHOW_MORE_REMAINING' | translate:{ count: filteredCandidates.length - visibleCandidates.length } }}
             </ion-button>
           </div>
         </div>

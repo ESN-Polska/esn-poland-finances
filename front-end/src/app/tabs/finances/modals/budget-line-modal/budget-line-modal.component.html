@@ -13,11 +13,11 @@
   <div class="lineModalWrapper">
     <div class="amendmentContextCard" *ngIf="isAmending">
       <div class="amendContextItem">
-        <span class="amendLabel">{{ 'FINANCES.MODALS.AMENDMENT.PREVIOUS_AMOUNT' | translate }}:</span>
+        <span class="amendLabel">{{ 'FINANCES.MODALS.AMENDMENT.PREVIOUS_PLAN' | translate }}:</span>
         <strong class="amendVal">{{ currentApprovedAmount | financeNumber:{ currency: 'PLN' } }}</strong>
       </div>
       <div class="amendContextItem">
-        <span class="amendLabel">{{ 'FINANCES.MODALS.AMENDMENT.DIFFERENCE' | translate }}:</span>
+        <span class="amendLabel">{{ 'COMMON.DIFFERENCE' | translate }}:</span>
         <strong class="amendVal" [class.posDiff]="isProposedDiffFavorable" [class.negDiff]="isProposedDiffUnfavorable">
           {{ proposedDiff | financeNumber:{ currency: 'PLN', forceSign: true } }}
         </strong>
