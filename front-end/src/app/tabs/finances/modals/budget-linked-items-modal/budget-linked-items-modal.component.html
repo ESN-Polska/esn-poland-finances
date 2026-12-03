@@ -16,25 +16,26 @@
     <!-- Header Summary Strip -->
     <div class="summaryBanner">
       <div class="summaryTitleCol">
-        <div class="summaryTitleRow">
-          <span class="codePill" *ngIf="code">{{ code }}</span>
-          <span class="yearPill">{{ year }}</span>
-          <span class="modePill" [class.grossMode]="isGrossMode">
-            {{ (isGrossMode ? 'FINANCES.DOCUMENTS.ALLOC_MODE_GROSS' : 'FINANCES.DOCUMENTS.ALLOC_MODE_NET') | translate }}
-          </span>
-        </div>
         <h3 class="summaryName">{{ title || code }}</h3>
       </div>
 
       <div class="summaryStatsRow" *ngIf="!loading && !loadError">
+        <div class="statBox" *ngIf="hasPlannedAmount">
+          <span class="statLbl">{{ 'FINANCES.BUDGET.COL_CURRENT_PLAN' | translate }}</span>
+          <strong class="statVal">{{ plannedAmount | financeNumber:{ currency: 'PLN' } }}</strong>
+        </div>
         <div class="statBox">
-          <span class="statLbl">{{ 'FINANCES.BUDGET.LINKED_MODAL_EXECUTION_TOTAL' | translate }}</span>
+          <span class="statLbl">{{ 'FINANCES.BUDGET.COL_ACTUAL' | translate }}</span>
           <strong class="statVal">{{ executionTotalPln | financeNumber:{ currency: 'PLN' } }}</strong>
         </div>
-        <div class="statBox" *ngIf="expectedActualAmount !== undefined && expectedActualAmount !== null">
-          <span class="statLbl">{{ 'FINANCES.BUDGET.LINKED_MODAL_BUDGET_ACTUAL' | translate }}</span>
-          <strong class="statVal" [class.hasDiff]="executionDeltaVsBudget !== 0">
-            {{ expectedActualAmount | financeNumber:{ currency: 'PLN' } }}
+        <div class="statBox" *ngIf="hasPlannedAmount">
+          <span class="statLbl">{{ 'FINANCES.BUDGET.COL_PCT' | translate }}</span>
+          <strong
+            class="statVal"
+            [class.pctWarning]="executionPercentage !== null && executionPercentage > 85 && executionPercentage <= 100"
+            [class.pctDanger]="executionPercentage !== null && executionPercentage > 100"
+          >
+            {{ executionPercentage !== null ? ((executionPercentage | number:'1.1-1') + '%') : '—' }}
           </strong>
         </div>
       </div>

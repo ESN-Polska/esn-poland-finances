@@ -2382,12 +2382,13 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     const isEn = this.app.currentLanguage === 'en';
     const title = (isEn ? line.name?.en : line.name?.pl) || line.name?.pl || line.name?.en || line.code;
     const lineType = line.type || defaultType;
+    const plannedAmount = Number(line.plannedAmount ?? ((line.budgetedAmount || 0) + (line.amendmentsDelta || 0)));
     await this.presentLinkedItemsModal({
       title,
       code: line.code,
       lineType,
       targets: [{ code: line.code, lineType }],
-      expectedActualAmount: Number(line.actualAmount) || 0
+      plannedAmount
     });
   }
 
@@ -2406,7 +2407,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       code: group.code,
       lineType: secType,
       targets,
-      expectedActualAmount: grpMetrics.actual
+      plannedAmount: grpMetrics.currentPlanned
     });
   }
 

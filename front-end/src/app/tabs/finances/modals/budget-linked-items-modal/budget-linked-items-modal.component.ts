@@ -48,7 +48,7 @@ export class BudgetLinkedItemsModalComponent implements OnInit {
   @Input() code?: string;
   @Input() lineType?: BudgetLineType;
   @Input() targets?: BudgetLinkedCodeTarget[];
-  @Input() expectedActualAmount?: number;
+  @Input() plannedAmount?: number;
   @Input() budget?: AnnualBudget | null;
   @Input() canEdit: boolean = true;
   @Input() isArchived: boolean = false;
@@ -90,9 +90,15 @@ export class BudgetLinkedItemsModalComponent implements OnInit {
     return this.executionItems.length + this.subBudgets.length + this.infoItems.length;
   }
 
-  get executionDeltaVsBudget(): number | null {
-    if (this.expectedActualAmount === undefined || this.expectedActualAmount === null) return null;
-    return Math.round((this.executionTotalPln - (Number(this.expectedActualAmount) || 0)) * 100) / 100;
+  get hasPlannedAmount(): boolean {
+    return this.plannedAmount !== undefined && this.plannedAmount !== null;
+  }
+
+  get executionPercentage(): number | null {
+    if (!this.hasPlannedAmount) return null;
+    const plan = Number(this.plannedAmount) || 0;
+    if (plan === 0) return null;
+    return Math.round((this.executionTotalPln / plan) * 1000) / 10;
   }
 
   public async loadData(forceRefresh: boolean = false): Promise<void> {
