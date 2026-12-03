@@ -19,53 +19,6 @@
 
 <ion-content class="modalContent">
   <div class="formContainer">
-    <!-- Kind Selector (new) or Badge (edit) -->
-    <div class="formSection" *ngIf="isNew; else kindBadgeSummary">
-      <h4 class="sectionHeading">{{ 'FINANCES.MEETINGS.KIND_LABEL' | translate }}</h4>
-      <div class="kindPickerGrid">
-        <button
-          type="button"
-          class="kindCardBtn"
-          [class.selected]="subBudgetKind === 'EVENT'"
-          (click)="selectKind('EVENT')"
-          [disabled]="!canEdit"
-        >
-          <ion-icon name="people-outline"></ion-icon>
-          <div class="kindText">
-            <strong>{{ 'FINANCES.MEETINGS.KIND_EVENT_TITLE' | translate }}</strong>
-            <span>{{ 'FINANCES.MEETINGS.KIND_EVENT_DESC' | translate }}</span>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          class="kindCardBtn"
-          [class.selected]="subBudgetKind === 'GROUP'"
-          (click)="selectKind('GROUP')"
-          [disabled]="!canEdit"
-        >
-          <ion-icon name="layers-outline"></ion-icon>
-          <div class="kindText">
-            <strong>{{ 'FINANCES.MEETINGS.KIND_GROUP_TITLE' | translate }}</strong>
-            <span>{{ 'FINANCES.MEETINGS.KIND_GROUP_DESC' | translate }}</span>
-          </div>
-        </button>
-      </div>
-    </div>
-
-    <ng-template #kindBadgeSummary>
-      <div class="kindSummaryBar">
-        <span class="kindPill" [class.group]="subBudgetKind === 'GROUP'">
-          <ion-icon [name]="subBudgetKind === 'GROUP' ? 'layers-outline' : 'people-outline'"></ion-icon>
-          {{
-            (subBudgetKind === 'GROUP'
-              ? 'FINANCES.MEETINGS.KIND_GROUP_TITLE'
-              : 'FINANCES.MEETINGS.KIND_EVENT_TITLE') | translate
-          }}
-        </span>
-      </div>
-    </ng-template>
-
     <!-- Basic Info -->
     <div class="formSection">
       <h4 class="sectionHeading">{{ 'FINANCES.MEETINGS.MODAL_BASIC_SECTION' | translate }}</h4>
@@ -163,15 +116,18 @@
       <ng-container *ngIf="subBudgetKind === 'GROUP'">
         <div class="inputGrid2">
           <div class="inputField">
-            <label class="fieldLabel" for="groupOwnerName">{{ 'FINANCES.MEETINGS.OWNER_LABEL' | translate }}</label>
-            <input
-              id="groupOwnerName"
-              type="text"
-              class="stdInput"
-              [(ngModel)]="ownerName"
+            <label class="fieldLabel" for="groupTermPeriod">{{ 'FINANCES.MEETINGS.TERM_LABEL' | translate }}</label>
+            <select
+              id="groupTermPeriod"
+              class="stdSelect"
+              [(ngModel)]="termPeriod"
               [disabled]="!canEdit"
-              [placeholder]="'FINANCES.MEETINGS.OWNER_PH' | translate"
-            />
+            >
+              <option value="H1">{{ 'FINANCES.MEETINGS.TERM_H1' | translate }}</option>
+              <option value="H2">{{ 'FINANCES.MEETINGS.TERM_H2' | translate }}</option>
+              <option value="FULL_YEAR">{{ 'FINANCES.MEETINGS.TERM_FULL_YEAR' | translate }}</option>
+              <option value="CUSTOM">{{ 'FINANCES.MEETINGS.TERM_CUSTOM' | translate }}</option>
+            </select>
           </div>
 
           <div class="inputField">
@@ -186,21 +142,6 @@
               <option *ngFor="let f of availableFolders" [value]="f.id">{{ f.name }}</option>
             </select>
           </div>
-        </div>
-
-        <div class="inputField">
-          <label class="fieldLabel" for="groupTermPeriod">{{ 'FINANCES.MEETINGS.TERM_LABEL' | translate }}</label>
-          <select
-            id="groupTermPeriod"
-            class="stdSelect"
-            [(ngModel)]="termPeriod"
-            [disabled]="!canEdit"
-          >
-            <option value="H1">{{ 'FINANCES.MEETINGS.TERM_H1' | translate }}</option>
-            <option value="H2">{{ 'FINANCES.MEETINGS.TERM_H2' | translate }}</option>
-            <option value="FULL_YEAR">{{ 'FINANCES.MEETINGS.TERM_FULL_YEAR' | translate }}</option>
-            <option value="CUSTOM">{{ 'FINANCES.MEETINGS.TERM_CUSTOM' | translate }}</option>
-          </select>
         </div>
 
         <div class="inputGrid2" *ngIf="termPeriod === 'CUSTOM'">
@@ -319,7 +260,7 @@
                 budgetLineType="EXPENSE"
                 [disabled]="!canEdit"
                 [(ngModel)]="ln.expenseBudgetCode"
-                [placeholder]="'FINANCES.MEETINGS.LINE_PARENT_INHERIT_PH' | translate"
+                [placeholder]="expenseBudgetCode || ('FINANCES.MEETINGS.LINE_PARENT_INHERIT_PH' | translate)"
               ></app-code-select>
             </div>
 
@@ -338,8 +279,8 @@
       </div>
     </div>
 
-    <!-- Links & Notes -->
-    <div class="formSection">
+    <!-- Links & Notes (EVENT only) -->
+    <div class="formSection" *ngIf="subBudgetKind === 'EVENT'">
       <h4 class="sectionHeading">{{ 'FINANCES.MEETINGS.MODAL_LINKS_NOTES_SECTION' | translate }}</h4>
 
       <div class="inputField">

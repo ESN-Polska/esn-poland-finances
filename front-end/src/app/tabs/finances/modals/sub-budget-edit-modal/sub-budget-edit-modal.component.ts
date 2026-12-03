@@ -36,6 +36,7 @@ export class SubBudgetEditModalComponent implements OnInit {
   private translate = inject(TranslateService);
 
   @Input() meeting?: MeetingRecord;
+  @Input() duplicateFrom?: MeetingRecord;
   @Input() year: number = new Date().getFullYear();
   @Input() canEdit: boolean = true;
   @Input() nextDisplayOrder?: number;
@@ -54,7 +55,6 @@ export class SubBudgetEditModalComponent implements OnInit {
   public status: 'OPEN' | 'SETTLED' | 'PLANNED' | 'COMPLETED' = 'OPEN';
   public isActive: boolean = true;
   public termPeriod: SubBudgetTermPeriod = 'H1';
-  public ownerName: string = '';
   public startDate: string = '';
   public endDate: string = '';
   public notes: string = '';
@@ -80,7 +80,6 @@ export class SubBudgetEditModalComponent implements OnInit {
       this.status = this.meeting.status || 'OPEN';
       this.isActive = this.meeting.isActive !== false;
       this.termPeriod = this.meeting.termPeriod || suggestedTerm;
-      this.ownerName = this.meeting.ownerName || '';
       this.startDate = this.meeting.startDate || '';
       this.endDate = this.meeting.endDate || '';
       this.notes = this.meeting.notes || '';
@@ -95,10 +94,38 @@ export class SubBudgetEditModalComponent implements OnInit {
       if (this.subBudgetKind === 'GROUP' && this.groupLines.length === 0) {
         this.addGroupLine();
       }
+    } else if (this.duplicateFrom) {
+      const src = this.duplicateFrom;
+      this.isNew = true;
+      this.subBudgetKind = src.subBudgetKind === 'GROUP' ? 'GROUP' : 'EVENT';
+      this.name = src.name || '';
+      this.code = src.code || '';
+      this.folderId = src.folderId || '';
+      const hasExplicit = Boolean(src.revenueBudgetCode || src.expenseBudgetCode);
+      this.revenueBudgetCode = this.subBudgetKind === 'GROUP' ? '' : (src.revenueBudgetCode || '');
+      this.expenseBudgetCode = hasExplicit ? (src.expenseBudgetCode || '') : (src.budgetCode || '');
+      this.budgetUrl = this.subBudgetKind === 'GROUP' ? '' : (src.budgetUrl || '');
+      this.notes = this.subBudgetKind === 'GROUP' ? '' : (src.notes || '');
+      this.status = 'OPEN';
+      this.isActive = true;
+      this.termPeriod = src.termPeriod || suggestedTerm;
+      this.startDate = src.startDate || '';
+      this.endDate = src.endDate || '';
+      this.groupLines = (src.lines || []).map((ln) => ({
+        id: this.createLineId(),
+        code: ln.code || '',
+        name: ln.name || '',
+        plannedAmountInput: this.formatNumberInput(Number(ln.plannedAmount) || 0),
+        expenseBudgetCode: ln.expenseBudgetCode || '',
+        notes: ln.notes || ''
+      }));
+      if (this.subBudgetKind === 'GROUP' && this.groupLines.length === 0) {
+        this.addGroupLine();
+      }
     } else {
       this.isNew = true;
       this.subBudgetKind = this.defaultKind || 'EVENT';
-      this.folderId = this.subBudgetKind === 'EVENT' ? (this.defaultFolderId || '') : '';
+      this.folderId = this.defaultFolderId || '';
       this.termPeriod = suggestedTerm;
       this.isActive = true;
       if (this.subBudgetKind === 'GROUP') {
@@ -107,28 +134,18 @@ export class SubBudgetEditModalComponent implements OnInit {
     }
   }
 
-  public get availableFolders(): MeetingFolderRecord[] {
-    return (this.folders || []).filter((f) => (f.folderKind || 'EVENT') === this.subBudgetKind);
+  private createLineId(): string {
+    return `sbl_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
   }
 
-  public selectKind(kind: SubBudgetKind): void {
-    if (!this.isNew || !this.canEdit) return;
-    this.subBudgetKind = kind;
-    if (this.folderId && !this.availableFolders.some((f) => f.id === this.folderId)) {
-      this.folderId = '';
-    }
-    if (kind === 'GROUP') {
-      this.revenueBudgetCode = '';
-      if (this.groupLines.length === 0) {
-        this.addGroupLine();
-      }
-    }
+  public get availableFolders(): MeetingFolderRecord[] {
+    return (this.folders || []).filter((f) => (f.folderKind || 'EVENT') === this.subBudgetKind);
   }
 
   public addGroupLine(): void {
     if (!this.canEdit) return;
     this.groupLines.push({
-      id: `sbl_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      id: this.createLineId(),
       code: '',
       name: '',
       plannedAmountInput: '0,00',
@@ -354,17 +371,17 @@ export class SubBudgetEditModalComponent implements OnInit {
         budgetCode: trimmedExp,
         isActive: this.isActive,
         termPeriod: this.termPeriod,
-        ownerName: (this.ownerName || '').trim() || undefined,
+        ownerName: undefined,
         startDate: this.termPeriod === 'CUSTOM' ? (this.startDate || '').trim() : '',
         endDate: this.termPeriod === 'CUSTOM' ? (this.endDate || '').trim() : '',
         lines: builtLines,
         plannedAmount: builtLines.reduce((s, l) => s + l.plannedAmount, 0),
         totalRevenue: 0,
-        budgetUrl: (this.budgetUrl || '').trim(),
+        budgetUrl: '',
         status: this.isActive ? 'OPEN' : 'SETTLED',
         displayOrder: this.isNew ? this.nextDisplayOrder : this.meeting?.displayOrder,
         meetingType: 'FUNCTIONAL',
-        notes: (this.notes || '').trim()
+        notes: ''
       });
 
       const saved = await this.financesService.saveMeeting(payload);

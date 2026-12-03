@@ -211,6 +211,10 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     return m.isActive !== false && (m.subBudgetKind === 'GROUP' || m.status !== 'SETTLED');
   }
 
+  public hasActiveItems(items: MeetingRecord[]): boolean {
+    return items.some((m) => this.isItemActive(m));
+  }
+
   private matchesFilters(m: MeetingRecord): boolean {
     const activeOk =
       this.activityFilter === 'ALL' ||
@@ -599,54 +603,81 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     if (event) event.stopPropagation();
     if (!this.canEdit || this.isArchived) return;
 
-    const maxOrder = this.meetings.reduce(
-      (max, m, idx) => Math.max(max, m.displayOrder !== undefined ? m.displayOrder : idx),
-      -1
-    );
-
-    const modal = await this.modalCtrl.create({
-      component: SubBudgetEditModalComponent,
-      componentProps: {
+    await this.presentSubBudgetModal(
+      {
         year: this.stateService.activeYear,
         canEdit: this.canEdit && !this.isArchived,
-        nextDisplayOrder: maxOrder + 1,
+        nextDisplayOrder: this.computeNextDisplayOrder(),
         defaultKind: kind,
         folders: this.folders,
         defaultFolderId
       },
-      cssClass: 'modal-large'
-    });
-    await modal.present();
-    const { data, role } = await modal.onWillDismiss();
-    if (role === 'saved' && data?.savedMeeting) {
-      this.meetings.push(data.savedMeeting);
-      if (defaultFolderId) {
-        this.collapsedFolderIds.delete(defaultFolderId);
-      }
-      await this.ensureOrderedMeetingsPersisted();
-    }
+      { expandFolderId: defaultFolderId }
+    );
+  }
+
+  async openDuplicateSubBudgetModal(m: MeetingRecord, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!this.canEdit || this.isArchived) return;
+
+    await this.presentSubBudgetModal(
+      {
+        duplicateFrom: m,
+        year: this.stateService.activeYear,
+        canEdit: this.canEdit && !this.isArchived,
+        nextDisplayOrder: this.computeNextDisplayOrder(),
+        defaultKind: m.subBudgetKind || 'EVENT',
+        folders: this.folders
+      },
+      { expandFolderId: m.folderId }
+    );
   }
 
   async openEditSubBudgetModal(m: MeetingRecord, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
     if (!this.canEdit || this.isArchived) return;
 
-    const modal = await this.modalCtrl.create({
-      component: SubBudgetEditModalComponent,
-      componentProps: {
+    await this.presentSubBudgetModal(
+      {
         meeting: m,
         year: this.stateService.activeYear,
         canEdit: this.canEdit && !this.isArchived,
         folders: this.folders
       },
+      { replaceMeetingId: m.id }
+    );
+  }
+
+  private computeNextDisplayOrder(): number {
+    const maxOrder = this.meetings.reduce(
+      (max, m, idx) => Math.max(max, m.displayOrder !== undefined ? m.displayOrder : idx),
+      -1
+    );
+    return maxOrder + 1;
+  }
+
+  private async presentSubBudgetModal(
+    componentProps: Record<string, any>,
+    opts?: { replaceMeetingId?: string; expandFolderId?: string }
+  ): Promise<void> {
+    const modal = await this.modalCtrl.create({
+      component: SubBudgetEditModalComponent,
+      componentProps,
       cssClass: 'modal-large'
     });
     await modal.present();
     const { data, role } = await modal.onWillDismiss();
     if (role === 'saved' && data?.savedMeeting) {
-      const idx = this.meetings.findIndex((item) => item.id === m.id);
-      if (idx >= 0) {
-        this.meetings[idx] = data.savedMeeting;
+      if (opts?.replaceMeetingId) {
+        const idx = this.meetings.findIndex((item) => item.id === opts.replaceMeetingId);
+        if (idx >= 0) {
+          this.meetings[idx] = data.savedMeeting;
+        }
+      } else {
+        this.meetings.push(data.savedMeeting);
+        if (opts?.expandFolderId) {
+          this.collapsedFolderIds.delete(opts.expandFolderId);
+        }
       }
       await this.ensureOrderedMeetingsPersisted();
     }
@@ -717,6 +748,56 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     } catch (err: any) {
       console.error('Failed to toggle group active status', err);
       await this.loadData(this.stateService.activeYear);
+    }
+  }
+
+  async toggleFolderItemsActive(bucket: FolderBucket, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!this.canEdit || this.isArchived || !bucket.items.length) return;
+
+    const targetActive = !this.hasActiveItems(bucket.items);
+    const toUpdate = bucket.items.filter((m) => this.isItemActive(m) !== targetActive);
+    if (toUpdate.length === 0) return;
+
+    const loading = await this.loadingCtrl.create({
+      message: this.translate.instant('COMMON.SAVING')
+    });
+    await loading.present();
+
+    try {
+      const savedList = await Promise.all(
+        toUpdate.map((m) => {
+          m.isActive = targetActive;
+          m.status = targetActive ? 'OPEN' : 'SETTLED';
+          return this.financesService.saveMeeting(m);
+        })
+      );
+      savedList.forEach((saved) => {
+        const idx = this.meetings.findIndex((item) => item.id === saved.id);
+        if (idx >= 0) this.meetings[idx] = saved;
+      });
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant(
+          targetActive
+            ? 'FINANCES.MEETINGS.FOLDER_ACTIVATED_MSG'
+            : 'FINANCES.MEETINGS.FOLDER_DEACTIVATED_MSG',
+          { name: bucket.folder.name, count: savedList.length }
+        ),
+        duration: 2200,
+        color: 'success'
+      });
+      await toast.present();
+    } catch (err: any) {
+      console.error('Failed to toggle folder items active status', err);
+      const toast = await this.toastCtrl.create({
+        message: err?.error?.message || err?.message || this.translate.instant('COMMON.OPERATION_FAILED'),
+        duration: 3000,
+        color: 'danger'
+      });
+      await toast.present();
+      await this.loadData(this.stateService.activeYear);
+    } finally {
+      await loading.dismiss();
     }
   }
 

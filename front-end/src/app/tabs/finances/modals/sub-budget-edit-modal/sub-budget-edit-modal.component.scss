@@ -11,84 +11,6 @@
   margin: 0 auto;
 }
 
-.kindPickerGrid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-
-  @media (max-width: 560px) {
-    grid-template-columns: 1fr;
-  }
-
-  .kindCardBtn {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    padding: 11px 13px;
-    border-radius: 10px;
-    border: 1.5px solid var(--border-color, #cbd5e1);
-    background: var(--ion-color-step-50, #f8fafc);
-    color: var(--text-dark, #0f172a);
-    text-align: left;
-    cursor: pointer;
-    transition: all 0.15s ease;
-
-    ion-icon {
-      font-size: 1.3rem;
-      color: var(--ion-color-step-500, #64748b);
-      flex-shrink: 0;
-      margin-top: 2px;
-    }
-
-    .kindText {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-
-      strong {
-        font-size: 0.88rem;
-        font-weight: 700;
-      }
-
-      span {
-        font-size: 0.76rem;
-        color: var(--text-medium, #64748b);
-      }
-    }
-
-    &.selected {
-      border-color: var(--ion-color-primary, #00aeef);
-      background: rgba(0, 174, 239, 0.08);
-
-      ion-icon {
-        color: var(--ion-color-primary, #00aeef);
-      }
-    }
-  }
-}
-
-.kindSummaryBar {
-  display: flex;
-  align-items: center;
-
-  .kindPill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
-    border-radius: 8px;
-    font-size: 0.76rem;
-    font-weight: 700;
-    background: rgba(0, 174, 239, 0.12);
-    color: #0284c7;
-
-    &.group {
-      background: rgba(99, 102, 241, 0.14);
-      color: #4f46e5;
-    }
-  }
-}
-
 .formSection {
   background: var(--bg-card, #ffffff);
   border: 1px solid var(--border-color, #e2e8f0);
@@ -329,21 +251,6 @@ body.dark {
 
     .sectionHeading {
       color: #f8fafc;
-    }
-  }
-
-  .kindPickerGrid .kindCardBtn {
-    background: rgba(255, 255, 255, 0.04);
-    border-color: rgba(255, 255, 255, 0.14);
-    color: #f8fafc;
-
-    .kindText span {
-      color: #94a3b8;
-    }
-
-    &.selected {
-      background: rgba(0, 174, 239, 0.14);
-      border-color: #38bdf8;
     }
   }
 
