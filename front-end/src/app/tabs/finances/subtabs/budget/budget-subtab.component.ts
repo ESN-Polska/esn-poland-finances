@@ -27,7 +27,7 @@ import {
   assignBudgetHierarchicalNumbers
 } from '@models/annual-budget.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
-import { TermDeposit } from '@models/subledgers.model';
+import { MeetingRecord, SectionSubAccount, TermDeposit } from '@models/subledgers.model';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { AppPermission } from '@models/configurations.model';
 import { BudgetExportModalComponent } from '../../modals/budget-export-modal/budget-export-modal.component';
@@ -39,6 +39,7 @@ import { BudgetHistoryModalComponent } from '../../modals/budget-history-modal/b
 import { BudgetLinkedItemsModalComponent } from '../../modals/budget-linked-items-modal/budget-linked-items-modal.component';
 import { BudgetLineDetailsModalComponent } from '../../modals/budget-line-details-modal/budget-line-details-modal.component';
 import { BudgetLinkedCodeTarget } from '../../utils/budget-linked-items.util';
+import { findCrossModuleCodeConflict, formatCodeConflictMessage } from '../../utils/code-uniqueness.util';
 import { parseLocaleNumber } from '../../../../utils/number-utils';
 import {
   CurrentBankBalances,
@@ -87,6 +88,8 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
 
   cachedTxs: BankTransactionRecord[] = [];
   cachedDeposits: TermDeposit[] = [];
+  cachedSections: SectionSubAccount[] = [];
+  cachedMeetings: MeetingRecord[] = [];
   cachedCurrentNbpRate: { rate: number; date: string } | null = null;
   currentBalances: CurrentBankBalances | null = null;
 
@@ -283,11 +286,13 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     this.collapsedSectionKeys.clear();
     this.collapsedGroupKeys.clear();
     try {
-      const [budget, txs, deposits, nbpCurrent] = await Promise.all([
+      const [budget, txs, deposits, nbpCurrent, sections, meetings] = await Promise.all([
         this.financesService.getBudget(year),
         this.financesService.getTransactions(year).catch(() => []),
         this.financesService.getDeposits(year).catch(() => []),
-        fetchNbpEurRateBeforeToday().catch(() => null)
+        fetchNbpEurRateBeforeToday().catch(() => null),
+        this.financesService.getSections(year).catch(() => []),
+        this.financesService.getMeetings(year).catch(() => [])
       ]);
       this.budget = budget;
       this.isAmending = false;
@@ -297,6 +302,8 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       this.amendmentJustifications = {};
       this.cachedTxs = txs || [];
       this.cachedDeposits = deposits || [];
+      this.cachedSections = sections || [];
+      this.cachedMeetings = meetings || [];
       this.cachedCurrentNbpRate = nbpCurrent;
       await this.initOpeningBalancesState();
       if (this.isFirstDraft) {
@@ -1374,11 +1381,18 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
             const description = (data.description || '').trim();
             if (!code || !name) return false;
 
-            const existing = this.outOfBudgetCodes.some((c) => c.code === code);
-            if (existing) {
+            const conflict = findCrossModuleCodeConflict({
+              code,
+              budget: this.budget,
+              categories: this.displayCategories,
+              sections: this.cachedSections,
+              meetings: this.cachedMeetings,
+              isEn: this.app.currentLanguage === 'en'
+            });
+            if (conflict) {
               const toast = await this.toastCtrl.create({
-                message: this.translate.instant('FINANCES.BUDGET.OOB_CODE_EXISTS_ERROR'),
-                duration: 3000,
+                message: formatCodeConflictMessage(this.translate, conflict),
+                duration: 3800,
                 color: 'warning'
               });
               await toast.present();
@@ -1833,6 +1847,17 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       componentProps: {
         groupCodePrefix: prefix,
         existingCodes: this.getAllExistingCodes(defaultType),
+        validateCodeFn: (candidateCode: string) => {
+          const conflict = findCrossModuleCodeConflict({
+            code: candidateCode,
+            budget: this.budget,
+            categories: this.displayCategories,
+            sections: this.cachedSections,
+            meetings: this.cachedMeetings,
+            isEn: this.app.currentLanguage === 'en'
+          });
+          return conflict ? formatCodeConflictMessage(this.translate, conflict) : null;
+        },
         lineType: defaultType,
         isNew: true,
         isAmending: this.isAmending,
@@ -1884,6 +1909,19 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         existingCodes: this.getAllExistingCodes(lineType).filter(
           (c) => c.toLowerCase().trim() !== (lineItem.code || '').toLowerCase().trim()
         ),
+        validateCodeFn: (candidateCode: string) => {
+          const conflict = findCrossModuleCodeConflict({
+            code: candidateCode,
+            budget: this.budget,
+            categories: this.displayCategories,
+            sections: this.cachedSections,
+            meetings: this.cachedMeetings,
+            isEn: this.app.currentLanguage === 'en',
+            excludeBudgetLineCode: lineItem.code,
+            excludeBudgetLineType: lineType
+          });
+          return conflict ? formatCodeConflictMessage(this.translate, conflict) : null;
+        },
         lineType,
         isNew: false,
         allowCodeEdit: this.isFirstDraft,

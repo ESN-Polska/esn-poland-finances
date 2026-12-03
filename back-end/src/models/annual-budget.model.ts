@@ -1056,6 +1056,21 @@ export class AnnualBudget extends Resource {
       }
     }
 
+    // Check out-of-budget codes uniqueness (against other OOB codes and regular budget lines)
+    const seenOobCodes = new Set<string>();
+    for (const oob of this.outOfBudgetCodes || []) {
+      const code = (oob.code || '').toLowerCase().trim();
+      if (!code) {
+        errors.push(`Out-of-budget code "${oob.name || 'unnamed'}" must have a non-empty code.`);
+      } else if (seenOobCodes.has(code)) {
+        errors.push(`Duplicate out-of-budget code found: "${code}".`);
+      } else if (seenRevenueCodes.has(code) || seenExpenseCodes.has(code)) {
+        errors.push(`Out-of-budget code "${code}" conflicts with an existing budget line code.`);
+      } else {
+        seenOobCodes.add(code);
+      }
+    }
+
     return errors;
   }
 }

@@ -23,6 +23,36 @@
         <span class="lbl">{{ 'FINANCES.DELEGATIONS.RIBBON_TOTAL' | translate }}</span>
         <span class="val grandVal">{{ grandTotalPln | financeNumber:{ currency: 'PLN' } }}</span>
       </div>
+      <div class="ribbonCol defaultDiemsCol">
+        <span class="lbl">{{ 'FINANCES.DELEGATIONS.RIBBON_DEFAULT_DIEMS' | translate }}</span>
+        <div class="defaultDiemsVal" *ngIf="hasDefaultDiemsBudgetLine; else unsetDiemsTpl">
+          <button
+            type="button"
+            class="codeBadgeBtn"
+            (click)="jumpToCode(defaultDiemsBudgetLineCode)"
+            [title]="defaultDiemsLineTitle || defaultDiemsBudgetLineCode"
+          >
+            {{ defaultDiemsBudgetLineCode }}
+          </button>
+          <span class="diemsLineName" *ngIf="defaultDiemsLineTitle" [title]="defaultDiemsLineTitle">
+            {{ defaultDiemsLineTitle }}
+          </span>
+        </div>
+        <ng-template #unsetDiemsTpl>
+          <button
+            *ngIf="canEdit && !isArchived; else notSetTextTpl"
+            type="button"
+            class="unsetDiemsLink"
+            (click)="goToBudgetSettings()"
+            [title]="'FINANCES.DELEGATIONS.DIEMS_DEFAULT_MISSING_HINT' | translate"
+          >
+            {{ 'FINANCES.DELEGATIONS.DEFAULT_DIEMS_NOT_SET' | translate }}
+          </button>
+          <ng-template #notSetTextTpl>
+            <span class="mutedRibbonVal">{{ 'FINANCES.DELEGATIONS.DEFAULT_DIEMS_NOT_SET' | translate }}</span>
+          </ng-template>
+        </ng-template>
+      </div>
       <div class="ribbonAction" *ngIf="canEdit && !isArchived">
         <ion-button fill="solid" color="primary" size="small" class="addDelBtn" (click)="addDelegation()">
           <ion-icon slot="start" name="add-circle-outline"></ion-icon>
@@ -88,23 +118,6 @@
           </button>
         </div>
       </div>
-    </div>
-
-    <!-- Missing default diems line notice -->
-    <div class="defaultMissingBanner" *ngIf="!hasDefaultDiemsBudgetLine">
-      <div class="bannerMsg">
-        <ion-icon name="warning-outline"></ion-icon>
-        <span>{{ 'FINANCES.DELEGATIONS.DEFAULT_DIEMS_MISSING_BANNER' | translate }}</span>
-      </div>
-      <ion-button
-        *ngIf="canEdit && !isArchived"
-        fill="outline"
-        size="small"
-        color="warning"
-        (click)="goToBudgetSettings()"
-      >
-        {{ 'FINANCES.DELEGATIONS.CONFIGURE_IN_BUDGET_BTN' | translate }}
-      </ion-button>
     </div>
 
     <!-- Table Card -->

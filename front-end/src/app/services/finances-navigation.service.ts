@@ -1,7 +1,15 @@
 import { Injectable, inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { BehaviorSubject, Observable, skip } from 'rxjs';
+import {
+  AnnualBudget,
+  BudgetLineItem,
+  DynamicBudgetGroup,
+  isBudgetGroup,
+  isBudgetLine
+} from '@models/annual-budget.model';
 import { FinancesStateService } from './finances-state.service';
+import { FinancesService } from './finances.service';
 
 export interface JumpTarget {
   subtab: string;
@@ -15,6 +23,7 @@ export interface JumpTarget {
 export class FinancesNavigationService {
   private router = inject(Router);
   private stateService = inject(FinancesStateService);
+  private financesService = inject(FinancesService);
 
   private readonly _jumpTarget$ = new BehaviorSubject<JumpTarget | null>(null);
   public readonly jumpTarget$: Observable<JumpTarget | null> = this._jumpTarget$.asObservable();
@@ -73,8 +82,92 @@ export class FinancesNavigationService {
   /**
    * Jump helpers for common relationships
    */
+  /**
+   * Smart code jump: routes budget/out-of-budget codes to BUDGET,
+   * section subaccount codes to SECTIONS, and sub-budget codes to SUB_BUDGETS.
+   */
+  public async jumpToCode(code: string, year?: number): Promise<void> {
+    const clean = (code || '').trim();
+    if (!clean) return;
+
+    const targetYear = year || this.stateService.activeYear;
+    const cleanLower = clean.toLowerCase();
+
+    try {
+      const [budget, sections, meetings] = await Promise.all([
+        this.financesService.getBudget(targetYear).catch(() => null),
+        this.financesService.getSections(targetYear).catch(() => []),
+        this.financesService.getMeetings(targetYear).catch(() => [])
+      ]);
+
+      if (this.hasCodeInBudget(budget, cleanLower)) {
+        this.jumpTo({ subtab: 'BUDGET', code: clean, year: targetYear });
+        return;
+      }
+
+      const matchedSection = (sections || []).find((s) => {
+        const sCode = (s.sectionCode || (s as any).code || '').trim().toLowerCase();
+        return s.id === clean || sCode === cleanLower;
+      });
+      if (matchedSection) {
+        const secCode = (matchedSection.sectionCode || (matchedSection as any).code || clean).trim();
+        this.jumpTo({
+          subtab: 'SECTIONS',
+          targetId: matchedSection.id || secCode,
+          code: secCode,
+          year: targetYear
+        });
+        return;
+      }
+
+      const matchedMeeting = (meetings || []).find((m) => {
+        const mCode = (m.code || '').trim().toLowerCase();
+        return m.id === clean || mCode === cleanLower;
+      });
+      if (matchedMeeting) {
+        this.jumpTo({
+          subtab: 'SUB_BUDGETS',
+          targetId: matchedMeeting.id || matchedMeeting.code || clean,
+          code: (matchedMeeting.code || clean).trim(),
+          year: targetYear
+        });
+        return;
+      }
+    } catch {
+      // Fallback to budget tab below
+    }
+
+    this.jumpTo({ subtab: 'BUDGET', code: clean, year: targetYear });
+  }
+
+  private hasCodeInBudget(budget: AnnualBudget | null | undefined, cleanLower: string): boolean {
+    if (!budget || !cleanLower) return false;
+
+    const checkNodes = (nodes: (DynamicBudgetGroup | BudgetLineItem)[] | undefined): boolean => {
+      for (const node of nodes || []) {
+        if (isBudgetLine(node)) {
+          if ((node.code || '').trim().toLowerCase() === cleanLower) return true;
+        } else if (isBudgetGroup(node)) {
+          if ((node.code || '').trim().toLowerCase() === cleanLower) return true;
+          if (checkNodes(node.items)) return true;
+        }
+      }
+      return false;
+    };
+
+    for (const cat of budget.categories || []) {
+      if (checkNodes(cat.revenues?.items) || checkNodes(cat.expenses?.items)) {
+        return true;
+      }
+    }
+
+    return (budget.outOfBudgetCodes || []).some(
+      (oob) => (oob.code || '').trim().toLowerCase() === cleanLower
+    );
+  }
+
   public jumpToBudgetLine(code: string, year?: number): void {
-    this.jumpTo({ subtab: 'BUDGET', code, year });
+    void this.jumpToCode(code, year);
   }
 
   public jumpToDocument(documentId: string, year?: number): void {

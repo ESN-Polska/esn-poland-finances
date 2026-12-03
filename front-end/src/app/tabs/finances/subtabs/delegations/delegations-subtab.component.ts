@@ -8,6 +8,13 @@ import { FinancesNavigationService } from '../../../../services/finances-navigat
 import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import { DelegationRecord } from '@models/subledgers.model';
+import {
+  AnnualBudget,
+  BudgetLineItem,
+  DynamicBudgetGroup,
+  isBudgetGroup,
+  isBudgetLine
+} from '@models/annual-budget.model';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AppPermission } from '@models/configurations.model';
@@ -35,6 +42,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
   delegations: DelegationRecord[] = [];
   transactions: BankTransactionRecord[] = [];
   defaultDiemsBudgetLineCode: string = '';
+  defaultDiemsLineName?: { pl: string; en: string };
 
   loading: boolean = true;
   searchQuery: string = '';
@@ -119,6 +127,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
       });
       this.transactions = transactions || [];
       this.defaultDiemsBudgetLineCode = budget?.diemsBudgetLineCode || '';
+      this.defaultDiemsLineName = this.resolveBudgetLineName(budget, this.defaultDiemsBudgetLineCode);
 
       if (this.highlightedDelegationId) {
         this.focusHighlightedDelegation(this.highlightedDelegationId);
@@ -275,6 +284,45 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
 
   get hasDefaultDiemsBudgetLine(): boolean {
     return Boolean((this.defaultDiemsBudgetLineCode || '').trim());
+  }
+
+  get defaultDiemsLineTitle(): string {
+    if (!this.defaultDiemsLineName) return '';
+    const isEn = this.app.currentLanguage === 'en';
+    return (
+      (isEn ? this.defaultDiemsLineName.en : this.defaultDiemsLineName.pl) ||
+      this.defaultDiemsLineName.pl ||
+      this.defaultDiemsLineName.en ||
+      ''
+    );
+  }
+
+  private resolveBudgetLineName(
+    budget: AnnualBudget | null | undefined,
+    code: string
+  ): { pl: string; en: string } | undefined {
+    const clean = (code || '').trim().toLowerCase();
+    if (!budget || !clean) return undefined;
+
+    const findInNodes = (nodes: (DynamicBudgetGroup | BudgetLineItem)[] | undefined): BudgetLineItem | undefined => {
+      for (const node of nodes || []) {
+        if (isBudgetLine(node)) {
+          if ((node.code || '').trim().toLowerCase() === clean) return node;
+        } else if (isBudgetGroup(node)) {
+          const hit = findInNodes(node.items);
+          if (hit) return hit;
+        }
+      }
+      return undefined;
+    };
+
+    for (const cat of budget.categories || []) {
+      const hit = findInNodes(cat.expenses?.items) || findInNodes(cat.revenues?.items);
+      if (hit) return hit.name;
+    }
+
+    const oob = (budget.outOfBudgetCodes || []).find((c) => (c.code || '').trim().toLowerCase() === clean);
+    return oob?.name ? { pl: oob.name, en: oob.name } : undefined;
   }
 
   getOverriddenDiemCode(del: DelegationRecord): string {

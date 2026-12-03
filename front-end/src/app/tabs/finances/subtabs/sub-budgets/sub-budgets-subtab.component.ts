@@ -40,17 +40,17 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
   private subs: Subscription[] = [];
 
   ngOnInit(): void {
-    const snapTarget = this.route.snapshot.queryParams['targetId'];
+    const snapTarget = this.route.snapshot.queryParams['targetId'] || this.route.snapshot.queryParams['code'];
     if (snapTarget) {
       this.pendingTargetId = snapTarget;
     }
 
     this.subs.push(
       this.navService.jumpTarget$.subscribe((target) => {
-        if (target?.subtab === 'SUB_BUDGETS' && target.targetId) {
-          this.pendingTargetId = target.targetId;
-          if (!this.loading && this.meetings.length > 0) {
-            this.resolveHighlightTarget(target.targetId);
+        if (target?.subtab === 'SUB_BUDGETS' && (target.targetId || target.code)) {
+          this.pendingTargetId = target.targetId || target.code || null;
+          if (this.pendingTargetId && !this.loading && this.meetings.length > 0) {
+            this.resolveHighlightTarget(this.pendingTargetId);
           }
         }
       })
@@ -71,7 +71,11 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
   }
 
   private resolveHighlightTarget(targetId: string): void {
-    const match = this.meetings.find((m) => m.id === targetId || m.code === targetId);
+    const clean = (targetId || '').trim();
+    const cleanLower = clean.toLowerCase();
+    const match = this.meetings.find(
+      (m) => m.id === clean || (cleanLower && (m.code || '').trim().toLowerCase() === cleanLower)
+    );
     if (!match) return;
     if (this.searchQuery && !this.filteredMeetings.some((m) => m.id === match.id)) {
       this.searchQuery = '';

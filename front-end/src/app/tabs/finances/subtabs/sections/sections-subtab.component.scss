@@ -179,6 +179,10 @@
       border-bottom-color: transparent;
     }
 
+    &.highlightedRow {
+      animation: highlightRowFade 4s ease-out forwards;
+    }
+
     td {
       padding: 12px 14px;
       white-space: nowrap;

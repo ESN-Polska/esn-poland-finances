@@ -13,6 +13,7 @@ import {
 } from '../models/subledgers.model';
 import { User } from '../models/user.model';
 import { applyLiveSubBudgetsExecution } from '../services/budgetExecution';
+import { checkSubledgerCodeUniqueness } from '../services/codeUniqueness';
 import {
   applyDocsSummaryToAdvance,
   syncAdvanceToTransactions,
@@ -605,22 +606,15 @@ class FinancialSubledgersRC extends ResourceController {
         throw new HandledError('Section code is required');
       }
 
-      const yearSections: any[] = await ddb
-        .query({
-          TableName: DDB_TABLES.subledgers,
-          IndexName: 'byYearType',
-          KeyConditionExpression: '#yr = :year AND #tp = :type',
-          ExpressionAttributeNames: { '#yr': 'year', '#tp': 'subledgerType' },
-          ExpressionAttributeValues: { ':year': Number(secObj.year), ':type': 'sections' }
-        })
-        .catch(() => []);
-      const newLower = secObj.sectionCode.toLowerCase();
-      const duplicate = (yearSections || []).find(
-        (s) => s.id !== record.id && String(s.sectionCode || s.code || '').trim().toLowerCase() === newLower
-      );
-      if (duplicate) {
+      const sectionCollision = await checkSubledgerCodeUniqueness(ddb, DDB_TABLES, {
+        year: Number(secObj.year),
+        code: secObj.sectionCode,
+        kind: 'SECTION',
+        excludeId: record.id
+      });
+      if (sectionCollision) {
         this.returnStatusCode = 400;
-        throw new HandledError(`Section code "${secObj.sectionCode}" already exists for year ${secObj.year}`);
+        throw new HandledError(sectionCollision);
       }
 
       record.sectionCode = secObj.sectionCode;
@@ -641,7 +635,26 @@ class FinancialSubledgersRC extends ResourceController {
         Item: JSON.parse(JSON.stringify(profile))
       });
 
-      record.updatedAt = new Date().toISOString();
+      if (record.subledgerType === 'meetings') {
+      const meetingObj = new MeetingRecord(record);
+      if (!meetingObj.code) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Sub-budget code is required');
+      }
+      const meetingCollision = await checkSubledgerCodeUniqueness(ddb, DDB_TABLES, {
+        year: Number(meetingObj.year),
+        code: meetingObj.code,
+        kind: 'SUB_BUDGET',
+        excludeId: record.id
+      });
+      if (meetingCollision) {
+        this.returnStatusCode = 400;
+        throw new HandledError(meetingCollision);
+      }
+      record.code = meetingObj.code;
+    }
+
+    record.updatedAt = new Date().toISOString();
       await ddb.put({
         TableName: DDB_TABLES.subledgers,
         Item: record
@@ -737,6 +750,25 @@ class FinancialSubledgersRC extends ResourceController {
             new Date().getFullYear();
         }
       }
+    }
+
+    if (record.subledgerType === 'meetings') {
+      const meetingObj = new MeetingRecord(record);
+      if (!meetingObj.code) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Sub-budget code is required');
+      }
+      const meetingCollision = await checkSubledgerCodeUniqueness(ddb, DDB_TABLES, {
+        year: Number(meetingObj.year),
+        code: meetingObj.code,
+        kind: 'SUB_BUDGET',
+        excludeId: record.id
+      });
+      if (meetingCollision) {
+        this.returnStatusCode = 400;
+        throw new HandledError(meetingCollision);
+      }
+      record.code = meetingObj.code;
     }
 
     record.updatedAt = new Date().toISOString();

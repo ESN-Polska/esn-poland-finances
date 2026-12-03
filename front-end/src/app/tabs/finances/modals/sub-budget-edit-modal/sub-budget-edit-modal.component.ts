@@ -2,7 +2,9 @@ import { Component, Input, OnInit, inject } from '@angular/core';
 import { ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { MeetingRecord } from '@models/subledgers.model';
+import { AppService } from '../../../../app.service';
 import { FinancesService } from '../../../../services/finances.service';
+import { findCrossModuleCodeConflict, formatCodeConflictMessage } from '../../utils/code-uniqueness.util';
 
 @Component({
   selector: 'app-sub-budget-edit-modal',
@@ -14,6 +16,7 @@ export class SubBudgetEditModalComponent implements OnInit {
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
   private financesService = inject(FinancesService);
+  private app = inject(AppService);
   private translate = inject(TranslateService);
 
   @Input() meeting?: MeetingRecord;
@@ -77,6 +80,30 @@ export class SubBudgetEditModalComponent implements OnInit {
     await loading.present();
 
     try {
+      const targetYear = this.meeting?.year || this.year;
+      const [budget, sections, meetings] = await Promise.all([
+        this.financesService.getBudget(targetYear).catch(() => null),
+        this.financesService.getSections(targetYear).catch(() => []),
+        this.financesService.getMeetings(targetYear).catch(() => [])
+      ]);
+      const conflict = findCrossModuleCodeConflict({
+        code: trimmedCode,
+        budget,
+        sections,
+        meetings,
+        isEn: this.app.currentLanguage === 'en',
+        excludeMeetingId: this.meeting?.id
+      });
+      if (conflict) {
+        const toast = await this.toastCtrl.create({
+          message: formatCodeConflictMessage(this.translate, conflict),
+          duration: 3800,
+          color: 'warning'
+        });
+        await toast.present();
+        return;
+      }
+
       const payload = new MeetingRecord({
         ...(this.meeting || {}),
         year: this.meeting?.year || this.year,

@@ -22,6 +22,7 @@ export class BudgetLineModalComponent implements OnInit {
   @Input() lineItem?: BudgetLineItem;
   @Input() groupCodePrefix: string = '';
   @Input() existingCodes: string[] = [];
+  @Input() validateCodeFn?: (code: string) => string | null;
   @Input() lineType?: BudgetLineType;
   @Input() isNew: boolean = true;
   @Input() allowCodeEdit: boolean = false;
@@ -88,18 +89,28 @@ export class BudgetLineModalComponent implements OnInit {
       return;
     }
 
-    const normalizedCode = trimmedCode.toLowerCase();
-    if (
-      this.isCodeEditable &&
-      this.existingCodes.some((c) => (c || '').toLowerCase().trim() === normalizedCode)
-    ) {
-      const toast = await this.toastCtrl.create({
-        message: this.translate.instant('FINANCES.MODALS.BUDGET_LINE.CODE_EXISTS', { code: trimmedCode }),
-        duration: 3500,
-        color: 'warning'
-      });
-      await toast.present();
-      return;
+    if (this.isCodeEditable) {
+      const customError = this.validateCodeFn ? this.validateCodeFn(trimmedCode) : null;
+      if (customError) {
+        const toast = await this.toastCtrl.create({
+          message: customError,
+          duration: 3800,
+          color: 'warning'
+        });
+        await toast.present();
+        return;
+      }
+
+      const normalizedCode = trimmedCode.toLowerCase();
+      if (this.existingCodes.some((c) => (c || '').toLowerCase().trim() === normalizedCode)) {
+        const toast = await this.toastCtrl.create({
+          message: this.translate.instant('FINANCES.MODALS.BUDGET_LINE.CODE_EXISTS', { code: trimmedCode }),
+          duration: 3500,
+          color: 'warning'
+        });
+        await toast.present();
+        return;
+      }
     }
 
     if (!this.namePl?.trim() && !this.nameEn?.trim()) {

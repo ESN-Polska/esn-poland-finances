@@ -3,6 +3,7 @@ import { AnnualBudget } from '../models/annual-budget.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { applyLiveBudgetExecution } from '../services/budgetExecution';
+import { checkBudgetCodesAgainstSubledgers } from '../services/codeUniqueness';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
@@ -151,6 +152,18 @@ class BudgetsRC extends ResourceController {
       budget.updatedAt = new Date().toISOString();
       budget.updatedBy = this.user?.userId || '';
 
+      const draftCollision = await checkBudgetCodesAgainstSubledgers(
+        ddb,
+        DDB_TABLES,
+        year,
+        budget,
+        budget.draftAmendment.draftCategories
+      );
+      if (draftCollision) {
+        this.returnStatusCode = 400;
+        throw new HandledError(draftCollision);
+      }
+
       await ddb.put({
         TableName: DDB_TABLES.budgets,
         Item: budget
@@ -194,6 +207,12 @@ class BudgetsRC extends ResourceController {
     if (errors.length > 0) {
       this.returnStatusCode = 400;
       throw new HandledError(`Budget validation failed: ${errors.join('; ')}`);
+    }
+
+    const crossModuleCollision = await checkBudgetCodesAgainstSubledgers(ddb, DDB_TABLES, year, budget);
+    if (crossModuleCollision) {
+      this.returnStatusCode = 400;
+      throw new HandledError(crossModuleCollision);
     }
 
     budget.recalculateTotals();
@@ -276,6 +295,17 @@ class BudgetsRC extends ResourceController {
       budget.applyAmendment(newAmendment, updatedCategories, this.user?.userId || '');
       budget.updatedAt = new Date().toISOString();
       budget.updatedBy = this.user?.userId || '';
+
+      const amendmentErrors = budget.validate();
+      if (amendmentErrors.length > 0) {
+        this.returnStatusCode = 400;
+        throw new HandledError(`Budget validation failed: ${amendmentErrors.join('; ')}`);
+      }
+      const amendmentCollision = await checkBudgetCodesAgainstSubledgers(ddb, DDB_TABLES, year, budget);
+      if (amendmentCollision) {
+        this.returnStatusCode = 400;
+        throw new HandledError(amendmentCollision);
+      }
 
       await ddb.put({
         TableName: DDB_TABLES.budgets,

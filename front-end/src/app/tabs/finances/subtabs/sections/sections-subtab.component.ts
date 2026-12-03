@@ -1,4 +1,5 @@
 import { Component, OnInit, OnDestroy, inject } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import { ToastController, LoadingController, ModalController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
@@ -31,6 +32,7 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
   private loadingCtrl = inject(LoadingController);
   private modalCtrl = inject(ModalController);
   private translate = inject(TranslateService);
+  private route = inject(ActivatedRoute);
 
   sections: SectionSubAccount[] = [];
   transactions: BankTransactionRecord[] = [];
@@ -41,10 +43,29 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
   loading: boolean = true;
   searchQuery: string = '';
   expandedSectionId: string | null = null;
+  highlightedSectionId: string | null = null;
 
+  private pendingTargetKey: string | null = null;
+  private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private subs: Subscription[] = [];
 
   ngOnInit(): void {
+    const snapTarget = this.route.snapshot.queryParams['targetId'] || this.route.snapshot.queryParams['code'];
+    if (snapTarget) {
+      this.pendingTargetKey = snapTarget;
+    }
+
+    this.subs.push(
+      this.navService.jumpTarget$.subscribe((target) => {
+        if (target?.subtab === 'SECTIONS' && (target.targetId || target.code)) {
+          this.pendingTargetKey = target.targetId || target.code || null;
+          if (this.pendingTargetKey && !this.loading && this.sections.length > 0) {
+            this.resolveHighlightTarget(this.pendingTargetKey);
+          }
+        }
+      })
+    );
+
     this.subs.push(
       this.stateService.activeYear$.subscribe((year) => {
         this.loadSectionsData(year);
@@ -62,6 +83,35 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.subs.forEach((s) => s.unsubscribe());
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+    }
+  }
+
+  private resolveHighlightTarget(targetKey: string): void {
+    const key = (targetKey || '').trim();
+    const keyLower = key.toLowerCase();
+    const match = this.sections.find((s) => {
+      const sCode = (s.sectionCode || (s as any).code || '').trim().toLowerCase();
+      return s.id === key || (keyLower && sCode === keyLower);
+    });
+    if (!match) return;
+
+    if (this.searchQuery && !this.filteredSections.some((s) => s.id === match.id)) {
+      this.searchQuery = '';
+    }
+    this.highlightedSectionId = match.id;
+    this.pendingTargetKey = null;
+    this.navService.clearJumpTarget({ replaceUrl: true });
+    if (this.clearHighlightTimer) clearTimeout(this.clearHighlightTimer);
+    this.clearHighlightTimer = setTimeout(() => {
+      this.highlightedSectionId = null;
+      this.clearHighlightTimer = undefined;
+    }, 4000);
+    setTimeout(() => {
+      const el = document.getElementById(`section-${match.id}`);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 100);
   }
 
   get canEdit(): boolean {
@@ -167,6 +217,10 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
         // 5. Final Saldo
         s.saldo = Math.round((s.startingBalance + s.txBalance + s.internalTransfersNet - s.delegationsTotal) * 100) / 100;
         s.currentBalance = s.saldo;
+      }
+
+      if (this.pendingTargetKey) {
+        this.resolveHighlightTarget(this.pendingTargetKey);
       }
     } catch (err: any) {
       console.error('Failed to load sections data', err);

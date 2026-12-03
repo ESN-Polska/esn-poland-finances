@@ -62,8 +62,10 @@
             <ng-container *ngFor="let s of filteredSections">
               <tr
                 class="secRow"
+                [id]="'section-' + s.id"
                 [class.inactiveRow]="!s.isActive"
                 [class.expandedRow]="expandedSectionId === s.id"
+                [class.highlightedRow]="highlightedSectionId === s.id"
                 (click)="toggleDrilldown(s.id)"
               >
                 <!-- Name -->

@@ -2075,6 +2075,22 @@ export class ConfigurationsPage implements OnInit {
     await this.updateConfigurations(updated, { silent: true, noLoading: true });
   }
 
+  isPageSectionsDefaultOrder(): boolean {
+    return (
+      this.pageSections.length === DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER.length &&
+      this.pageSections.every((section, idx) => section === DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER[idx])
+    );
+  }
+
+  async resetPageSectionsOrder(): Promise<void> {
+    if (!this.canReorderPageSections()) return;
+    const updated = new Configurations(this.configurations);
+    updated.configurationPageSectionsOrder = [...DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER];
+    this.configurations.configurationPageSectionsOrder = [...DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER];
+    this.pageSections = [...DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER];
+    await this.updateConfigurations(updated);
+  }
+
   trackByFinancesSection(_index: number, section: FinancesPageSection): string {
     return section;
   }
@@ -2094,7 +2110,16 @@ export class ConfigurationsPage implements OnInit {
     await this.updateConfigurations(updated, { silent: true, noLoading: true });
   }
 
+  isFinancesSubtabsDefaultOrder(): boolean {
+    const current = this.financesSubtabs;
+    return (
+      current.length === DEFAULT_FINANCES_PAGE_SECTIONS_ORDER.length &&
+      current.every((tab, idx) => tab === DEFAULT_FINANCES_PAGE_SECTIONS_ORDER[idx])
+    );
+  }
+
   async resetFinancesSubtabsOrder(): Promise<void> {
+    if (!this.canModifyFinances()) return;
     const updated = new Configurations(this.configurations);
     updated.financesPageSectionsOrder = [...DEFAULT_FINANCES_PAGE_SECTIONS_ORDER];
     this.configurations.financesPageSectionsOrder = [...DEFAULT_FINANCES_PAGE_SECTIONS_ORDER];

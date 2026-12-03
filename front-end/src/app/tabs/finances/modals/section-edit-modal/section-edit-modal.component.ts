@@ -3,7 +3,9 @@ import { ModalController, ToastController, LoadingController } from '@ionic/angu
 import { TranslateService } from '@ngx-translate/core';
 import { SectionSubAccount } from '@models/subledgers.model';
 import { formatNip, isValidPolishNip, normalizeNip } from '@models/nip.util';
+import { AppService } from '../../../../app.service';
 import { FinancesService } from '../../../../services/finances.service';
+import { findCrossModuleCodeConflict, formatCodeConflictMessage } from '../../utils/code-uniqueness.util';
 
 @Component({
   selector: 'app-section-edit-modal',
@@ -15,6 +17,7 @@ export class SectionEditModalComponent implements OnInit {
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
   private financesService = inject(FinancesService);
+  private app = inject(AppService);
   private translate = inject(TranslateService);
 
   @Input() section?: SectionSubAccount;
@@ -120,6 +123,30 @@ export class SectionEditModalComponent implements OnInit {
     await loading.present();
 
     try {
+      const targetYear = this.section?.year || this.year;
+      const [budget, sections, meetings] = await Promise.all([
+        this.financesService.getBudget(targetYear).catch(() => null),
+        this.financesService.getSections(targetYear).catch(() => []),
+        this.financesService.getMeetings(targetYear).catch(() => [])
+      ]);
+      const conflict = findCrossModuleCodeConflict({
+        code: this.sectionCode.trim(),
+        budget,
+        sections,
+        meetings,
+        isEn: this.app.currentLanguage === 'en',
+        excludeSectionId: this.section?.id
+      });
+      if (conflict) {
+        const toast = await this.toastCtrl.create({
+          message: formatCodeConflictMessage(this.translate, conflict),
+          duration: 3800,
+          color: 'warning'
+        });
+        await toast.present();
+        return;
+      }
+
       const payload = new SectionSubAccount({
         ...(this.section || {}),
         id: this.section?.id || `sec_${Date.now()}`,

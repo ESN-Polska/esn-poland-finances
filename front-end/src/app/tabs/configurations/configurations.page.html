@@ -1938,6 +1938,16 @@
           <h2>{{ 'CONFIGURATIONS.PAGE_SECTIONS_ORDER' | translate }}</h2>
           <p>{{ 'CONFIGURATIONS.PAGE_SECTIONS_ORDER_I' | translate }}</p>
         </ion-label>
+        <ion-button
+          fill="clear"
+          size="small"
+          color="medium"
+          [disabled]="isPageSectionsDefaultOrder()"
+          (click)="resetPageSectionsOrder()"
+        >
+          <ion-icon name="refresh-outline" slot="start"></ion-icon>
+          {{ 'COMMON.RESET' | translate }}
+        </ion-button>
       </ion-list-header>
       <ion-reorder-group [disabled]="false" (ionItemReorder)="reorderPageSections($event)">
         <ion-item *ngFor="let section of pageSections; trackBy: trackBySection">
@@ -2534,13 +2544,15 @@
             <p>{{ 'CONFIGURATIONS.FINANCES_SUBTABS_ORDER_I' | translate }}</p>
           </ion-label>
           <ion-button
-            slot="end"
             fill="clear"
-            color="secondary"
+            size="small"
+            color="medium"
             *ngIf="canModifyFinances()"
+            [disabled]="isFinancesSubtabsDefaultOrder()"
             (click)="resetFinancesSubtabsOrder()"
           >
-            {{ 'CONFIGURATIONS.FINANCES_SUBTABS_ORDER_RESET' | translate }}
+            <ion-icon name="refresh-outline" slot="start"></ion-icon>
+            {{ 'COMMON.RESET' | translate }}
           </ion-button>
         </ion-list-header>
 
