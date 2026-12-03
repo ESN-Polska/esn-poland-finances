@@ -1,4 +1,5 @@
-import { Component, OnInit, OnDestroy, inject } from '@angular/core';
+import { Component, OnInit, OnDestroy, ViewChild, inject } from '@angular/core';
+import { IonContent } from '@ionic/angular';
 import { Subscription } from 'rxjs';
 import { FinancesStateService } from '../../services/finances-state.service';
 import { AppService } from '../../app.service';
@@ -17,6 +18,8 @@ export class FinancesPage implements OnInit, OnDestroy {
   public stateService = inject(FinancesStateService);
   public app = inject(AppService);
 
+  @ViewChild(IonContent) private content?: IonContent;
+
   activeYear: number = new Date().getFullYear();
   activeSubtab: string = 'SUMMARY';
   availableYears: number[] = [];
@@ -25,11 +28,20 @@ export class FinancesPage implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.stateService.refreshAvailableYears(this.app.configurations?.financesConfig?.firstYear);
+    let hasInitialSubtab = false;
     this.subs.push(
       this.stateService.activeYear$.subscribe((y) => (this.activeYear = y))
     );
     this.subs.push(
-      this.stateService.activeSubtab$.subscribe((tab) => (this.activeSubtab = tab))
+      this.stateService.activeSubtab$.subscribe((tab) => {
+        const subtabChanged = hasInitialSubtab && tab !== this.activeSubtab;
+        hasInitialSubtab = true;
+        this.activeSubtab = tab;
+        if (subtabChanged) {
+          // Each subtab mounts inside the shared ion-content scroll container; reset scroll to top on switch.
+          this.content?.scrollToTop(0);
+        }
+      })
     );
     this.subs.push(
       this.stateService.availableYears$.subscribe((years) => (this.availableYears = years))
