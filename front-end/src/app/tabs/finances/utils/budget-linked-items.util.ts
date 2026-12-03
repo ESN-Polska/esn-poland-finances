@@ -200,18 +200,32 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
     targetMap.set(key, set);
   }
 
-  const getMatchedTargetLineType = (rawCode: string | undefined, flowType: BudgetLineType): BudgetLineType | null => {
+  const getMatchedTarget = (
+    rawCode: string | undefined,
+    flowType: BudgetLineType
+  ): { lineType: BudgetLineType; hasExplicitLineType: boolean } | null => {
     const key = (rawCode || '').trim().toLowerCase();
     if (!key) return null;
     const allowed = targetMap.get(key);
     if (!allowed) return null;
-    if (allowed.has(flowType)) return flowType;
-    if (allowed.has('ANY')) return flowType;
-    // Mirror budgetExecution.ts: if a canonical line only exists on one side, direct allocations still hit it
+    if (allowed.has(flowType)) return { lineType: flowType, hasExplicitLineType: true };
+    if (allowed.has('ANY')) return { lineType: flowType, hasExplicitLineType: false };
     if (allowed.size === 1) {
-      return Array.from(allowed)[0] === 'REVENUE' ? 'REVENUE' : 'EXPENSE';
+      return {
+        lineType: Array.from(allowed)[0] === 'REVENUE' ? 'REVENUE' : 'EXPENSE',
+        hasExplicitLineType: true
+      };
     }
     return null;
+  };
+
+  const signForTarget = (
+    resolved: { targetLineType: BudgetLineType; hasExplicitLineType: boolean },
+    flowType: BudgetLineType,
+    amountPln: number
+  ): number => {
+    if (resolved.hasExplicitLineType) return amountPln;
+    return flowType === 'REVENUE' ? amountPln : -amountPln;
   };
 
   // Index sub-budgets whose revenueBudgetCode / expenseBudgetCode routes to our targets
@@ -229,8 +243,8 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
     const revParent = hasExplicit ? explicitRev : legacyCode;
     const expParent = hasExplicit ? explicitExp : legacyCode;
 
-    const matchesRevParent = Boolean(revParent && getMatchedTargetLineType(revParent, 'REVENUE') === 'REVENUE');
-    const matchesExpParent = Boolean(expParent && getMatchedTargetLineType(expParent, 'EXPENSE') === 'EXPENSE');
+    const matchesRevParent = Boolean(revParent && getMatchedTarget(revParent, 'REVENUE')?.lineType === 'REVENUE');
+    const matchesExpParent = Boolean(expParent && getMatchedTarget(expParent, 'EXPENSE')?.lineType === 'EXPENSE');
     const matchesSelf = targetMap.has(mKey);
 
     if (matchesRevParent) viaMeetingRevTargets.set(mKey, revParent);
@@ -272,23 +286,30 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
   const resolveCode = (
     rawCode: string | undefined,
     flowType: BudgetLineType
-  ): { targetLineType: BudgetLineType; matchedCode: string; viaSubBudgetCode?: string } | null => {
+  ): {
+    targetLineType: BudgetLineType;
+    hasExplicitLineType: boolean;
+    matchedCode: string;
+    viaSubBudgetCode?: string;
+  } | null => {
     const key = (rawCode || '').trim().toLowerCase();
     if (!key) return null;
 
-    const directType = getMatchedTargetLineType(key, flowType);
-    if (directType) {
+    const directMatch = getMatchedTarget(key, flowType);
+    if (directMatch) {
       return {
-        targetLineType: directType,
+        targetLineType: directMatch.lineType,
+        hasExplicitLineType: directMatch.hasExplicitLineType,
         matchedCode: rawDisplayCodeByLower.get(key) || rawCode!.trim()
       };
     }
 
     const parentKey = flowType === 'REVENUE' ? viaMeetingRevTargets.get(key) : viaMeetingExpTargets.get(key);
     if (parentKey) {
-      const resolvedParentType = getMatchedTargetLineType(parentKey, flowType) || flowType;
+      const parentMatch = getMatchedTarget(parentKey, flowType);
       return {
-        targetLineType: resolvedParentType,
+        targetLineType: parentMatch?.lineType || flowType,
+        hasExplicitLineType: parentMatch?.hasExplicitLineType ?? true,
         matchedCode: rawDisplayCodeByLower.get(parentKey) || parentKey,
         viaSubBudgetCode: rawCode!.trim()
       };
@@ -344,7 +365,7 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
         firstViaSubBudget = res.viaSubBudgetCode;
       }
       docNativeAmt = round2(docNativeAmt + baseAmount);
-      docExecPln = round2(docExecPln + baseAmount * rate);
+      docExecPln = round2(docExecPln + signForTarget(res, docFlow, baseAmount * rate));
     }
 
     if (!matchedAny) continue;
@@ -404,7 +425,7 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
           firstMatchedCode = res.matchedCode;
           firstViaSubBudget = res.viaSubBudgetCode;
         }
-        drExecPln = round2(drExecPln + baseAmount);
+        drExecPln = round2(drExecPln + signForTarget(res, 'REVENUE', baseAmount));
       }
 
       if (!matchedAny) continue;
@@ -454,11 +475,11 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
     const matchedParts: string[] = [];
     let totalDelPln = 0;
     if (expRes) {
-      totalDelPln = round2(totalDelPln + expAmount);
+      totalDelPln = round2(totalDelPln + signForTarget(expRes, 'EXPENSE', expAmount));
       matchedParts.push(`Koszty: ${expAmount.toFixed(2)} PLN`);
     }
     if (diemRes) {
-      totalDelPln = round2(totalDelPln + diemAmount);
+      totalDelPln = round2(totalDelPln + signForTarget(diemRes, 'EXPENSE', diemAmount));
       matchedParts.push(`Diety: ${diemAmount.toFixed(2)} PLN`);
     }
 
@@ -512,7 +533,7 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
           firstViaSubBudget = res.viaSubBudgetCode;
         }
         txNativeAmt = round2(txNativeAmt + spAmt);
-        txExecPln = round2(txExecPln + spAmt * rate);
+        txExecPln = round2(txExecPln + signForTarget(res, txFlow, spAmt * rate));
       }
     } else if (!hasSettlements && tx.directBudgetCode) {
       const txAmt = Math.abs(Number(tx.amount) || 0);
@@ -522,7 +543,7 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
         firstMatchedCode = res.matchedCode;
         firstViaSubBudget = res.viaSubBudgetCode;
         txNativeAmt = round2(txAmt);
-        txExecPln = round2(txAmt * rate);
+        txExecPln = round2(signForTarget(res, txFlow, txAmt * rate));
       }
     }
 
@@ -558,11 +579,15 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
 
     let netDeltaPln = 0;
     if (fromRes) {
-      const fromDelta = fromRes.targetLineType === 'REVENUE' ? -amt : amt;
+      const fromDelta = fromRes.hasExplicitLineType
+        ? (fromRes.targetLineType === 'REVENUE' ? -amt : amt)
+        : -amt;
       netDeltaPln = round2(netDeltaPln + fromDelta);
     }
     if (toRes) {
-      const toDelta = toRes.targetLineType === 'REVENUE' ? amt : -amt;
+      const toDelta = toRes.hasExplicitLineType
+        ? (toRes.targetLineType === 'REVENUE' ? amt : -amt)
+        : amt;
       netDeltaPln = round2(netDeltaPln + toDelta);
     }
 

@@ -1,4 +1,5 @@
 import { Component, OnInit, OnDestroy, inject } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import { ModalController, ToastController, LoadingController, AlertController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
@@ -57,6 +58,7 @@ import {
 export class BudgetSubtabComponent implements OnInit, OnDestroy {
   public stateService = inject(FinancesStateService);
   public navService = inject(FinancesNavigationService);
+  private route = inject(ActivatedRoute);
   private financesService = inject(FinancesService);
   public app = inject(AppService);
   private modalCtrl = inject(ModalController);
@@ -135,6 +137,11 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   private subs: Subscription[] = [];
 
   ngOnInit(): void {
+    const snapCode = this.route.snapshot.queryParams['code'];
+    if (snapCode) {
+      this.pendingJumpCode = String(snapCode);
+    }
+
     // Listen to year changes
     this.subs.push(
       this.stateService.activeYear$.subscribe((year) => {
@@ -146,31 +153,120 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     this.subs.push(
       this.navService.jumpTarget$.subscribe((target) => {
         if (target?.subtab === 'BUDGET' && target.code) {
-          this.highlightedLineCode = target.code;
-          this.navService.clearJumpTarget({ keepCode: true, replaceUrl: true });
-          if (this.clearHighlightTimer) {
-            clearTimeout(this.clearHighlightTimer);
+          this.pendingJumpCode = target.code;
+          if (!this.loading && this.budget) {
+            this.resolveAndScrollToTarget(target.code);
           }
-          this.clearHighlightTimer = setTimeout(() => {
-            this.highlightedLineCode = null;
-            this.clearHighlightTimer = undefined;
-          }, 4000);
-          setTimeout(() => {
-            const el = document.getElementById(`line-${target.code}`);
-            if (el) {
-              el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            }
-          }, 400);
         }
       })
     );
   }
 
+  private pendingJumpCode: string | null = null;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
+  private scrollTargetTimer?: ReturnType<typeof setTimeout>;
+
+  private resolveAndScrollToTarget(rawCode: string): void {
+    const codeLower = (rawCode || '').trim().toLowerCase();
+    if (!codeLower || !this.budget) return;
+
+    this.pendingJumpCode = null;
+    this.navService.clearJumpTarget({ keepCode: true, replaceUrl: true });
+
+    let elementId: string | null = null;
+    let highlightValue: string = rawCode;
+
+    // 1. Search budget categories / sections / groups / lines
+    const findLineInItems = (
+      items: (DynamicBudgetGroup | BudgetLineItem)[] | undefined,
+      ancestorGroups: DynamicBudgetGroup[]
+    ): { line?: BudgetLineItem; group?: DynamicBudgetGroup; ancestors: DynamicBudgetGroup[] } | null => {
+      for (const node of items || []) {
+        if (isBudgetLine(node)) {
+          if ((node.code || '').trim().toLowerCase() === codeLower) {
+            return { line: node, ancestors: ancestorGroups };
+          }
+        } else if (isBudgetGroup(node)) {
+          if ((node.code || '').trim().toLowerCase() === codeLower) {
+            return { group: node, ancestors: ancestorGroups };
+          }
+          const nested = findLineInItems(node.items, [...ancestorGroups, node]);
+          if (nested) return nested;
+        }
+      }
+      return null;
+    };
+
+    for (const cat of this.displayCategories) {
+      for (const [secType, secItems] of [
+        ['REVENUE', cat.revenues?.items] as const,
+        ['EXPENSE', cat.expenses?.items] as const
+      ]) {
+        const hit = findLineInItems(secItems, []);
+        if (hit) {
+          if (this.selectedTypeFilter !== 'ALL' && this.selectedTypeFilter !== secType) {
+            this.selectedTypeFilter = 'ALL';
+          }
+          if (this.searchQuery.trim()) {
+            this.searchQuery = '';
+          }
+          this.collapsedCategoryKeys.delete(this.getCategoryKey(cat));
+          this.collapsedSectionKeys.delete(this.getSectionKey(cat, secType));
+          for (const grp of hit.ancestors) {
+            this.collapsedGroupKeys.delete(this.getGroupKey(grp));
+          }
+          if (hit.line) {
+            highlightValue = hit.line.code;
+            elementId = `line-${hit.line.code}`;
+          } else if (hit.group) {
+            highlightValue = hit.group.code || rawCode;
+            elementId = `group-${hit.group.id || hit.group.code}`;
+          }
+          break;
+        }
+      }
+      if (elementId) break;
+    }
+
+    // 2. Fallback: search technical / out-of-budget codes
+    if (!elementId) {
+      const oobHit = this.outOfBudgetCodes.find(
+        (c) => (c.code || '').trim().toLowerCase() === codeLower
+      );
+      if (oobHit) {
+        this.showSystemMappings = true;
+        highlightValue = oobHit.code;
+        elementId = `oob-${oobHit.code}`;
+      }
+    }
+
+    if (!elementId) {
+      elementId = `line-${rawCode}`;
+    }
+
+    this.highlightedLineCode = highlightValue;
+    if (this.clearHighlightTimer) clearTimeout(this.clearHighlightTimer);
+    this.clearHighlightTimer = setTimeout(() => {
+      this.highlightedLineCode = null;
+      this.clearHighlightTimer = undefined;
+    }, 4000);
+
+    if (this.scrollTargetTimer) clearTimeout(this.scrollTargetTimer);
+    this.scrollTargetTimer = setTimeout(() => {
+      const el = document.getElementById(elementId!);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      this.scrollTargetTimer = undefined;
+    }, 150);
+  }
 
   ngOnDestroy(): void {
     if (this.clearHighlightTimer) {
       clearTimeout(this.clearHighlightTimer);
+    }
+    if (this.scrollTargetTimer) {
+      clearTimeout(this.scrollTargetTimer);
     }
     if (this.isAmending && this.budget) {
       this.saveDraftAmendment(true);
@@ -227,6 +323,9 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       }
     } finally {
       this.loading = false;
+      if (this.pendingJumpCode && this.budget) {
+        this.resolveAndScrollToTarget(this.pendingJumpCode);
+      }
     }
   }
 

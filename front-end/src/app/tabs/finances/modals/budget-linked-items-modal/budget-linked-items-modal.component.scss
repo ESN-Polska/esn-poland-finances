@@ -28,9 +28,23 @@
 
     .summaryName {
       margin: 0;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
       font-size: 1.05rem;
       font-weight: 700;
       color: var(--ion-color-step-900, #0f172a);
+
+      .summaryCodeTag {
+        font-family: monospace;
+        font-size: 0.78rem;
+        font-weight: 700;
+        padding: 2px 8px;
+        border-radius: 6px;
+        background: rgba(0, 174, 239, 0.14);
+        color: #0284c7;
+      }
     }
   }
 

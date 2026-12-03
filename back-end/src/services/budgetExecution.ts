@@ -484,6 +484,28 @@ export async function applyLiveBudgetExecution(
     return null;
   };
 
+  const oobCodeSet = new Set<string>(
+    (budget.outOfBudgetCodes || [])
+      .map((c) => (c.code || '').trim().toLowerCase())
+      .filter(Boolean)
+  );
+  const oobNetByCode = new Map<string, number>();
+
+  const resolveOobTargetKey = (
+    rawCode: string | undefined,
+    flowType: 'REVENUE' | 'EXPENSE'
+  ): string | null => {
+    const key = (rawCode || '').trim().toLowerCase();
+    if (!key) return null;
+    if (oobCodeSet.has(key)) return key;
+    const parentLinks = meetingLinks.get(key);
+    if (parentLinks) {
+      const targetKey = flowType === 'REVENUE' ? parentLinks.revenueCode : parentLinks.expenseCode;
+      if (targetKey && oobCodeSet.has(targetKey)) return targetKey;
+    }
+    return null;
+  };
+
   const actualByTypedKey = new Map<string, number>();
   const addToBucket = (lineKey: string, lineType: 'REVENUE' | 'EXPENSE', delta: number) => {
     if (!lineKey || !delta) return;
@@ -491,10 +513,21 @@ export async function applyLiveBudgetExecution(
     actualByTypedKey.set(bucketKey, round2((actualByTypedKey.get(bucketKey) || 0) + delta));
   };
 
+  const addToOobBucket = (oobKey: string | null, delta: number) => {
+    if (!oobKey || !delta) return;
+    oobNetByCode.set(oobKey, round2((oobNetByCode.get(oobKey) || 0) + delta));
+  };
+
   const addActual = (rawCode: string | undefined, amount: number, flowType: 'REVENUE' | 'EXPENSE') => {
+    if (!amount) return;
     const resolved = resolveLineTarget(rawCode, flowType);
-    if (!resolved || !amount) return;
-    addToBucket(resolved.key, resolved.lineType, amount);
+    if (resolved) {
+      addToBucket(resolved.key, resolved.lineType, amount);
+    }
+    const oobKey = resolveOobTargetKey(rawCode, flowType);
+    if (oobKey) {
+      addToOobBucket(oobKey, flowType === 'REVENUE' ? amount : -amount);
+    }
   };
 
   // 1. Documents (all active statuses: PAID & UNPAID), matched by saleDate (fallback issuedOn)
@@ -571,6 +604,7 @@ export async function applyLiveBudgetExecution(
       const delta = fromResolved.lineType === 'REVENUE' ? -amt : amt;
       addToBucket(fromResolved.key, fromResolved.lineType, delta);
     }
+    addToOobBucket(resolveOobTargetKey(tr.fromBudgetCode, 'EXPENSE'), -amt);
 
     // Inflow (+amt cashflow): increases REVENUE line actuals, reduces EXPENSE line actuals
     const toResolved = resolveLineTarget(tr.toBudgetCode, 'REVENUE');
@@ -578,6 +612,7 @@ export async function applyLiveBudgetExecution(
       const delta = toResolved.lineType === 'REVENUE' ? amt : -amt;
       addToBucket(toResolved.key, toResolved.lineType, delta);
     }
+    addToOobBucket(resolveOobTargetKey(tr.toBudgetCode, 'REVENUE'), amt);
   }
 
   // 5. Term Deposit Interest Capitalizations
@@ -605,6 +640,10 @@ export async function applyLiveBudgetExecution(
   for (const cat of budget.categories || []) {
     applyToNodes(cat.revenues?.items, 'REVENUE');
     applyToNodes(cat.expenses?.items, 'EXPENSE');
+  }
+  for (const oob of budget.outOfBudgetCodes || []) {
+    const oobKey = (oob.code || '').trim().toLowerCase();
+    oob.actualAmount = oobKey ? round2(oobNetByCode.get(oobKey) || 0) : 0;
   }
 
   budget.recalculateTotals();

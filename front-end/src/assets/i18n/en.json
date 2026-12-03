@@ -1390,6 +1390,7 @@
       "OOB_COL_CODE": "Code",
       "OOB_COL_NAME": "Name",
       "OOB_COL_DESC": "Description / Purpose",
+      "OOB_COL_AMOUNT": "Assigned funds",
       "OOB_COL_STATUS": "Status",
       "OOB_COL_ACTIONS": "Actions",
       "OOB_STATUS_ACTIVE": "Active",

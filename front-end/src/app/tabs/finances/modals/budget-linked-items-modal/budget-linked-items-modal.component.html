@@ -16,7 +16,10 @@
     <!-- Header Summary Strip -->
     <div class="summaryBanner">
       <div class="summaryTitleCol">
-        <h3 class="summaryName">{{ title || code }}</h3>
+        <h3 class="summaryName">
+          <span class="summaryCodeTag" *ngIf="displayCodeLabel">{{ displayCodeLabel }}</span>
+          <span *ngIf="title && title !== displayCodeLabel">{{ title }}</span>
+        </h3>
       </div>
 
       <div class="summaryStatsRow" *ngIf="!loading && !loadError">

@@ -275,6 +275,7 @@ export interface OutOfBudgetCode {
   name: string;
   description?: string;
   isActive?: boolean;
+  actualAmount?: number;
 }
 
 export class AnnualBudget extends Resource {
@@ -606,7 +607,8 @@ export class AnnualBudget extends Resource {
             code: this.clean(c.code, String, '').trim(),
             name: this.clean(c.name, String, ''),
             description: this.clean(c.description, String, ''),
-            isActive: c.isActive !== false
+            isActive: c.isActive !== false,
+            actualAmount: this.clean(c.actualAmount, Number, 0)
           }))
           .filter((c: OutOfBudgetCode) => !!c.code)
       : [];

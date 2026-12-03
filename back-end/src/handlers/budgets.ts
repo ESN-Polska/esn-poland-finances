@@ -201,6 +201,7 @@ class BudgetsRC extends ResourceController {
       TableName: DDB_TABLES.budgets,
       Item: budget
     });
+    await applyLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
     return budget;
   }
 

@@ -916,6 +916,7 @@
                   <th>{{ 'FINANCES.BUDGET.OOB_COL_CODE' | translate }}</th>
                   <th>{{ 'FINANCES.BUDGET.OOB_COL_NAME' | translate }}</th>
                   <th>{{ 'FINANCES.BUDGET.OOB_COL_DESC' | translate }}</th>
+                  <th style="text-align: right">{{ 'FINANCES.BUDGET.OOB_COL_AMOUNT' | translate }}</th>
                   <th>{{ 'FINANCES.BUDGET.OOB_COL_STATUS' | translate }}</th>
                   <th class="colActionHead">{{ 'FINANCES.BUDGET.OOB_COL_ACTIONS' | translate }}</th>
                 </tr>
@@ -927,12 +928,14 @@
                 class="oobDropList"
               >
                 <tr *ngIf="outOfBudgetCodes.length === 0" class="emptyOobRow">
-                  <td [attr.colspan]="5 + (canReorderOutOfBudgetCodes ? 1 : 0)" class="emptyOobCell">
+                  <td [attr.colspan]="6 + (canReorderOutOfBudgetCodes ? 1 : 0)" class="emptyOobCell">
                     {{ 'FINANCES.BUDGET.NO_OOB_CODES' | translate }}
                   </td>
                 </tr>
                 <tr
                   *ngFor="let item of outOfBudgetCodes"
+                  [id]="'oob-' + item.code"
+                  [class.highlightedRow]="highlightedLineCode === item.code"
                   cdkDrag
                   [cdkDragDisabled]="!canReorderOutOfBudgetCodes"
                   [class.inactiveRow]="!item.isActive"
@@ -952,6 +955,14 @@
                   </td>
                   <td class="colOobName">{{ item.name }}</td>
                   <td class="colOobDesc">{{ item.description || '—' }}</td>
+                  <td
+                    class="colOobAmount"
+                    [class.positive]="(item.actualAmount || 0) > 0.005"
+                    [class.negative]="(item.actualAmount || 0) < -0.005"
+                    [class.zeroMuted]="!(item.actualAmount && (item.actualAmount > 0.005 || item.actualAmount < -0.005))"
+                  >
+                    {{ (item.actualAmount || 0) | financeNumber:{ currency: 'PLN', forceSign: (item.actualAmount || 0) !== 0 } }}
+                  </td>
                   <td>
                     <span class="statusBadge" [class.statusActive]="item.isActive" [class.statusInactive]="!item.isActive">
                       {{ (item.isActive ? 'FINANCES.BUDGET.OOB_STATUS_ACTIVE' : 'FINANCES.BUDGET.OOB_STATUS_INACTIVE') | translate }}
@@ -1134,6 +1145,8 @@
     >
       <div
         class="groupBlock"
+        [id]="'group-' + (group.id || group.code || '')"
+        [class.highlightedRow]="group.code && highlightedLineCode === group.code"
         [class.nestedGroupBlock]="level > 0"
         [class.isCollapsed]="isGroupCollapsed(group)"
       >

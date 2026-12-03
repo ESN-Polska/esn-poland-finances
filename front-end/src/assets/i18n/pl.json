@@ -1390,6 +1390,7 @@
       "OOB_COL_CODE": "Kod",
       "OOB_COL_NAME": "Nazwa",
       "OOB_COL_DESC": "Opis / Przeznaczenie",
+      "OOB_COL_AMOUNT": "Przypisane środki",
       "OOB_COL_STATUS": "Status",
       "OOB_COL_ACTIONS": "Akcje",
       "OOB_STATUS_ACTIVE": "Aktywny",

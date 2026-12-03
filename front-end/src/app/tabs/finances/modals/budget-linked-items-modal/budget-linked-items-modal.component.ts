@@ -72,6 +72,16 @@ export class BudgetLinkedItemsModalComponent implements OnInit {
     this.loadData();
   }
 
+  get displayCodeLabel(): string {
+    if (this.code && this.code.trim()) {
+      return this.code.trim();
+    }
+    const unique = Array.from(
+      new Set((this.targets || []).map((t) => (t.code || '').trim()).filter(Boolean))
+    );
+    return unique.join(', ');
+  }
+
   get effectiveTargets(): BudgetLinkedCodeTarget[] {
     if (this.targets && this.targets.length > 0) {
       return this.targets;

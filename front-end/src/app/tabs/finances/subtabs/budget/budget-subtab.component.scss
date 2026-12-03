@@ -2977,6 +2977,10 @@ body.dark {
               opacity: 0.55;
             }
 
+            &.highlightedRow {
+              animation: highlightRowFade 4s ease-out forwards;
+            }
+
             .emptyOobCell {
               text-align: center;
               padding: 24px 16px;
@@ -3036,6 +3040,26 @@ body.dark {
 
               &.colOobDesc {
                 color: var(--ion-color-step-500, #64748b);
+              }
+
+              &.colOobAmount {
+                text-align: right;
+                font-variant-numeric: tabular-nums;
+                font-weight: 700;
+                white-space: nowrap;
+
+                &.positive {
+                  color: #16a34a;
+                }
+
+                &.negative {
+                  color: #dc2626;
+                }
+
+                &.zeroMuted {
+                  color: var(--ion-color-step-400, #94a3b8);
+                  font-weight: 500;
+                }
               }
 
               .statusBadge {
@@ -3317,6 +3341,20 @@ body.dark {
 
                 &.colOobDesc {
                   color: #94a3b8;
+                }
+
+                &.colOobAmount {
+                  &.positive {
+                    color: #4ade80;
+                  }
+
+                  &.negative {
+                    color: #f87171;
+                  }
+
+                  &.zeroMuted {
+                    color: #64748b;
+                  }
                 }
               }
             }
