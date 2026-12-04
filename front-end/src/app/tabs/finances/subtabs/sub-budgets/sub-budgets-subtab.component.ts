@@ -10,6 +10,7 @@ import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import { AnnualBudget } from '@models/annual-budget.model';
 import {
+  getMeetingFolderDisplayName,
   MeetingFolderRecord,
   MeetingRecord,
   SubBudgetKind,
@@ -19,6 +20,7 @@ import {
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { AppPermission } from '@models/configurations.model';
 import { SubBudgetEditModalComponent } from '../../modals/sub-budget-edit-modal/sub-budget-edit-modal.component';
+import { SubBudgetFolderModalComponent } from '../../modals/sub-budget-folder-modal/sub-budget-folder-modal.component';
 import { BudgetLinkedItemsModalComponent } from '../../modals/budget-linked-items-modal/budget-linked-items-modal.component';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip } from '../../utils/finances-table-export.util';
 
@@ -224,7 +226,8 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
 
     if (!this.searchQuery.trim()) return true;
     const q = normalizeSearchText(this.searchQuery.trim());
-    const folderName = m.folderId ? (this.folders.find((f) => f.id === m.folderId)?.name || '') : '';
+    const matchedFolder = m.folderId ? this.folders.find((f) => f.id === m.folderId) : undefined;
+    const folderName = getMeetingFolderDisplayName(matchedFolder, this.app.currentLanguage);
     const lineMatch = (m.lines || []).some(
       (ln) =>
         matchesSearch(ln.code, q) ||
@@ -239,6 +242,8 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
       matchesSearch(m.ownerName, q) ||
       matchesSearch(m.termPeriod, q) ||
       matchesSearch(folderName, q) ||
+      matchesSearch(matchedFolder?.namePl, q) ||
+      matchesSearch(matchedFolder?.nameEn, q) ||
       matchesSearch(m.city, q) ||
       matchesSearch(m.budgetCode, q) ||
       matchesSearch(m.revenueBudgetCode, q) ||
@@ -278,6 +283,10 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     };
   }
 
+  public getFolderDisplayName(folder?: MeetingFolderRecord | null): string {
+    return getMeetingFolderDisplayName(folder, this.app.currentLanguage);
+  }
+
   private buildFolderBuckets(folderKind: SubBudgetKind, sourceItems: MeetingRecord[]): FolderBucket[] {
     const q = this.searchQuery.trim() ? normalizeSearchText(this.searchQuery.trim()) : '';
     return this.folders
@@ -300,7 +309,15 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
       })
       .filter((bucket) => {
         if (!q && this.activityFilter === 'ALL') return true;
-        return bucket.items.length > 0 || (q ? matchesSearch(bucket.folder.name, q) : false);
+        return (
+          bucket.items.length > 0 ||
+          (q
+            ? matchesSearch(this.getFolderDisplayName(bucket.folder), q) ||
+              matchesSearch(bucket.folder.namePl, q) ||
+              matchesSearch(bucket.folder.nameEn, q) ||
+              matchesSearch(bucket.folder.name, q)
+            : false)
+        );
       });
   }
 
@@ -467,86 +484,43 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
   async openAddFolderAlert(folderKind: SubBudgetKind = 'EVENT', event?: Event): Promise<void> {
     if (event) event.stopPropagation();
     if (!this.canEdit || this.isArchived) return;
-    const alert = await this.alertCtrl.create({
-      header: this.translate.instant('FINANCES.MEETINGS.ADD_FOLDER'),
-      inputs: [
-        {
-          name: 'name',
-          type: 'text',
-          placeholder: this.translate.instant('FINANCES.MEETINGS.FOLDER_NAME_LABEL')
-        },
-        {
-          name: 'description',
-          type: 'text',
-          placeholder: this.translate.instant('FINANCES.MEETINGS.FOLDER_DESC_LABEL')
-        }
-      ],
-      buttons: [
-        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
-        {
-          text: this.translate.instant('COMMON.SAVE'),
-          handler: async (data) => {
-            const name = (data?.name || '').trim();
-            if (!name) return false;
-            const sameKindFolders = this.folders.filter((f) => (f.folderKind || 'EVENT') === folderKind);
-            const maxOrder = sameKindFolders.reduce(
-              (max, f, idx) => Math.max(max, f.displayOrder !== undefined ? f.displayOrder : idx),
-              -1
-            );
-            const folder = new MeetingFolderRecord({
-              year: this.stateService.activeYear,
-              folderKind,
-              name,
-              description: (data?.description || '').trim(),
-              displayOrder: maxOrder + 1
-            });
-            const saved = await this.financesService.saveMeetingFolder(folder);
-            this.folders.push(saved);
-            return true;
-          }
-        }
-      ]
+    const sameKindFolders = this.folders.filter((f) => (f.folderKind || 'EVENT') === folderKind);
+    const maxOrder = sameKindFolders.reduce(
+      (max, f, idx) => Math.max(max, f.displayOrder !== undefined ? f.displayOrder : idx),
+      -1
+    );
+    const modal = await this.modalCtrl.create({
+      component: SubBudgetFolderModalComponent,
+      componentProps: {
+        folderKind,
+        year: this.stateService.activeYear,
+        nextDisplayOrder: maxOrder + 1
+      }
     });
-    await alert.present();
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+    if (data?.folder) {
+      this.folders.push(data.folder);
+    }
   }
 
   async openEditFolderAlert(folder: MeetingFolderRecord, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
     if (!this.canEdit || this.isArchived) return;
-    const alert = await this.alertCtrl.create({
-      header: this.translate.instant('FINANCES.MEETINGS.EDIT_FOLDER'),
-      inputs: [
-        {
-          name: 'name',
-          type: 'text',
-          value: folder.name,
-          placeholder: this.translate.instant('FINANCES.MEETINGS.FOLDER_NAME_LABEL')
-        },
-        {
-          name: 'description',
-          type: 'text',
-          value: folder.description || '',
-          placeholder: this.translate.instant('FINANCES.MEETINGS.FOLDER_DESC_LABEL')
-        }
-      ],
-      buttons: [
-        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
-        {
-          text: this.translate.instant('COMMON.SAVE'),
-          handler: async (data) => {
-            const name = (data?.name || '').trim();
-            if (!name) return false;
-            folder.name = name;
-            folder.description = (data?.description || '').trim();
-            const saved = await this.financesService.saveMeetingFolder(folder);
-            const idx = this.folders.findIndex((f) => f.id === folder.id);
-            if (idx >= 0) this.folders[idx] = saved;
-            return true;
-          }
-        }
-      ]
+    const modal = await this.modalCtrl.create({
+      component: SubBudgetFolderModalComponent,
+      componentProps: {
+        folder,
+        folderKind: folder.folderKind || 'EVENT',
+        year: folder.year || this.stateService.activeYear
+      }
     });
-    await alert.present();
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+    if (data?.folder) {
+      const idx = this.folders.findIndex((f) => f.id === folder.id);
+      if (idx >= 0) this.folders[idx] = data.folder;
+    }
   }
 
   async deleteFolder(folder: MeetingFolderRecord, event?: Event): Promise<void> {
@@ -555,7 +529,7 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
 
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('FINANCES.MEETINGS.DELETE_FOLDER'),
-      message: this.translate.instant('FINANCES.MEETINGS.DELETE_FOLDER_CONFIRM_MSG', { name: folder.name }),
+      message: this.translate.instant('FINANCES.MEETINGS.DELETE_FOLDER_CONFIRM_MSG', { name: this.getFolderDisplayName(folder) }),
       buttons: [
         { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
         {
@@ -612,7 +586,7 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
       status: string;
     }
 
-    const folderMap = new Map(this.folders.map((f) => [f.id, f.name]));
+    const folderMap = new Map(this.folders.map((f) => [f.id, this.getFolderDisplayName(f)]));
     const rows: SubBudgetExportRow[] = [];
 
     for (const grp of this.operationalBudgets) {
@@ -669,6 +643,8 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     if (this.searchQuery.trim()) activeFilters.push({ label: this.translate.instant('COMMON.SEARCH'), value: this.searchQuery.trim() });
     if (this.activityFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.STATUS'), value: this.activityFilter });
 
+    const numberLocale = this.app.numberFormatLocale;
+    const numberFormatMode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
     const opts = {
       title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.SUB_BUDGETS')} (${year})`,
       subtitle: this.app.getAppOrganisation(),
@@ -677,6 +653,8 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
       activeFilters,
       csvSettings: this.app.configurations?.csvExportSettings,
       isEn,
+      numberFormatMode,
+      numberLocale,
       logoUrl: this.app.getOrganisationLogo(),
       columns: [
         { header: this.translate.instant('COMMON.TYPE'), value: (r: SubBudgetExportRow) => r.kind },
@@ -684,10 +662,10 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
         { header: this.translate.instant('COMMON.CODE'), value: (r: SubBudgetExportRow) => r.code },
         { header: this.translate.instant('COMMON.NAME'), value: (r: SubBudgetExportRow) => r.name },
         { header: this.translate.instant('COMMON.BUDGET_LINE'), value: (r: SubBudgetExportRow) => r.parentLine },
-        { header: this.translate.instant('COMMON.PLAN'), value: (r: SubBudgetExportRow) => r.planned, isNumeric: true },
-        { header: this.translate.instant('COMMON.REVENUE'), value: (r: SubBudgetExportRow) => r.revenue, isNumeric: true },
-        { header: this.translate.instant('COMMON.EXPENSES'), value: (r: SubBudgetExportRow) => r.cost, isNumeric: true },
-        { header: this.translate.instant('FINANCES.MEETINGS.COL_RESULT'), value: (r: SubBudgetExportRow) => r.result, isNumeric: true },
+        { header: this.translate.instant('COMMON.PLAN'), value: (r: SubBudgetExportRow) => r.planned, currency: 'PLN', isNumeric: true },
+        { header: this.translate.instant('COMMON.REVENUE'), value: (r: SubBudgetExportRow) => r.revenue, currency: 'PLN', isNumeric: true },
+        { header: this.translate.instant('COMMON.EXPENSES'), value: (r: SubBudgetExportRow) => r.cost, currency: 'PLN', isNumeric: true },
+        { header: this.translate.instant('FINANCES.MEETINGS.COL_RESULT'), value: (r: SubBudgetExportRow) => r.result, currency: 'PLN', forceSign: true, isNumeric: true },
         { header: this.translate.instant('COMMON.STATUS'), value: (r: SubBudgetExportRow) => r.status }
       ]
     };
@@ -885,7 +863,7 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
           targetActive
             ? 'FINANCES.MEETINGS.FOLDER_ACTIVATED_MSG'
             : 'FINANCES.MEETINGS.FOLDER_DEACTIVATED_MSG',
-          { name: bucket.folder.name, count: savedList.length }
+          { name: this.getFolderDisplayName(bucket.folder), count: savedList.length }
         ),
         duration: 2200,
         color: 'success'

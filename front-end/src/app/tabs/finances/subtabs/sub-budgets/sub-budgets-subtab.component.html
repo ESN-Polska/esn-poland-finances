@@ -98,7 +98,7 @@
               <ion-icon class="folderIcon" name="folder-outline"></ion-icon>
               <div class="folderNameCol">
                 <div class="folderNameRow">
-                  <strong>{{ bucket.folder.name }}</strong>
+                  <strong>{{ getFolderDisplayName(bucket.folder) }}</strong>
                   <span class="countPill">{{ bucket.items.length }}</span>
                 </div>
                 <span class="folderDesc" *ngIf="bucket.folder.description">{{ bucket.folder.description }}</span>
@@ -225,7 +225,7 @@
               <ion-icon class="folderIcon" name="folder-outline"></ion-icon>
               <div class="folderNameCol">
                 <div class="folderNameRow">
-                  <strong>{{ bucket.folder.name }}</strong>
+                  <strong>{{ getFolderDisplayName(bucket.folder) }}</strong>
                   <span class="countPill group">{{ bucket.items.length }}</span>
                 </div>
                 <span class="folderDesc" *ngIf="bucket.folder.description">{{ bucket.folder.description }}</span>
@@ -338,16 +338,6 @@
                       [title]="'FINANCES.MEETINGS.IS_ACTIVE_HINT' | translate"
                     >
                       {{ (isItemActive(g) ? 'COMMON.ACTIVE' : 'COMMON.INACTIVE') | translate }}
-                    </button>
-                    <button
-                      *ngIf="g.expenseBudgetCode"
-                      type="button"
-                      class="budgetLineBtn expLineBtn compact"
-                      (click)="jumpToBudgetLine(g.expenseBudgetCode, $event)"
-                      [title]="'FINANCES.MEETINGS.DEFAULT_EXPENSE_LINE_LABEL' | translate"
-                    >
-                      <ion-icon name="trending-down-outline"></ion-icon>
-                      <span>{{ g.expenseBudgetCode }}</span>
                     </button>
                   </div>
                   <strong class="opGroupName">{{ g.name }}</strong>

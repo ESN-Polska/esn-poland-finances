@@ -155,6 +155,8 @@ export class MeetingFolderRecord extends Resource {
   subledgerType: 'meeting_folders' = 'meeting_folders';
   folderKind: SubBudgetKind; // 'EVENT' (Meetings & Projects) | 'GROUP' (Operational)
   name: string;
+  namePl?: string;
+  nameEn?: string;
   description?: string;
   displayOrder?: number;
 
@@ -171,13 +173,29 @@ export class MeetingFolderRecord extends Resource {
     this.year = this.clean(x.year, Number, new Date().getFullYear());
     this.subledgerType = 'meeting_folders';
     this.folderKind = x.folderKind === 'GROUP' ? 'GROUP' : 'EVENT';
-    this.name = this.clean(x.name, String, '').trim();
+    const legacyName = this.clean(x.name, String, '').trim();
+    const pl = this.clean(x.namePl, String, '').trim();
+    const en = this.clean(x.nameEn, String, '').trim();
+    this.namePl = pl || undefined;
+    this.nameEn = en || undefined;
+    this.name = this.namePl || this.nameEn || legacyName;
     this.description = this.clean(x.description, String, '').trim();
     this.displayOrder =
       x.displayOrder !== undefined && x.displayOrder !== null
         ? this.clean(x.displayOrder, Number)
         : undefined;
   }
+}
+
+export function getMeetingFolderDisplayName(
+  folder: Pick<MeetingFolderRecord, 'name' | 'namePl' | 'nameEn'> | null | undefined,
+  lang?: string
+): string {
+  if (!folder) return '';
+  if (lang === 'en') {
+    return (folder.nameEn || folder.namePl || folder.name || '').trim();
+  }
+  return (folder.namePl || folder.nameEn || folder.name || '').trim();
 }
 
 export class MeetingRecord extends Resource {

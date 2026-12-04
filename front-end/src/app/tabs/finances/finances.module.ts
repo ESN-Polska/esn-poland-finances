@@ -24,6 +24,7 @@ import { SectionEditModalComponent } from './modals/section-edit-modal/section-e
 import { FiscalDailyReportModalComponent } from './modals/fiscal-daily-report-modal/fiscal-daily-report-modal.component';
 import { TransferEditModalComponent } from './modals/transfer-edit-modal/transfer-edit-modal.component';
 import { SubBudgetEditModalComponent } from './modals/sub-budget-edit-modal/sub-budget-edit-modal.component';
+import { SubBudgetFolderModalComponent } from './modals/sub-budget-folder-modal/sub-budget-folder-modal.component';
 import { DepositEditModalComponent } from './modals/deposit-edit-modal/deposit-edit-modal.component';
 import { DelegationEditModalComponent } from './modals/delegation-edit-modal/delegation-edit-modal.component';
 import { AdvanceEditModalComponent } from './modals/advance-edit-modal/advance-edit-modal.component';
@@ -69,6 +70,7 @@ import { AppDatePipe } from '../../pipes/app-date.pipe';
     FiscalDailyReportModalComponent,
     TransferEditModalComponent,
     SubBudgetEditModalComponent,
+    SubBudgetFolderModalComponent,
     DepositEditModalComponent,
     DelegationEditModalComponent,
     AdvanceEditModalComponent,

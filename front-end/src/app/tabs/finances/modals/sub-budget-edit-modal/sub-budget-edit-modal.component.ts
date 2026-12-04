@@ -3,6 +3,7 @@ import { ModalController, ToastController, LoadingController } from '@ionic/angu
 import { TranslateService } from '@ngx-translate/core';
 import { OAUTH_ROLE_OPTIONS } from '@models/configurations.model';
 import {
+  getMeetingFolderDisplayName,
   MeetingFolderRecord,
   MeetingRecord,
   SubBudgetKind,
@@ -354,6 +355,10 @@ export class SubBudgetEditModalComponent implements OnInit {
 
   public get availableFolders(): MeetingFolderRecord[] {
     return (this.folders || []).filter((f) => (f.folderKind || 'EVENT') === this.subBudgetKind);
+  }
+
+  public getFolderDisplayName(folder: MeetingFolderRecord): string {
+    return getMeetingFolderDisplayName(folder, this.app.currentLanguage);
   }
 
   public addGroupLine(): void {

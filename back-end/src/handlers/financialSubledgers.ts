@@ -1235,12 +1235,22 @@ class FinancialSubledgersRC extends ResourceController {
 
     if (record.subledgerType === 'meeting_folders') {
       const folderObj = new MeetingFolderRecord(record);
-      if (!folderObj.name) {
+      if (!folderObj.namePl && !folderObj.nameEn && !folderObj.name) {
         this.returnStatusCode = 400;
-        throw new HandledError('Folder name is required');
+        throw new HandledError('At least one folder name (PL or EN) is required');
       }
       record.folderKind = folderObj.folderKind;
-      record.name = folderObj.name;
+      record.name = folderObj.namePl || folderObj.nameEn || folderObj.name;
+      if (folderObj.namePl) {
+        record.namePl = folderObj.namePl;
+      } else {
+        delete record.namePl;
+      }
+      if (folderObj.nameEn) {
+        record.nameEn = folderObj.nameEn;
+      } else {
+        delete record.nameEn;
+      }
       record.description = folderObj.description || '';
       record.year = Number(folderObj.year) || new Date().getFullYear();
     }
