@@ -296,10 +296,13 @@
 }
 
 .payBadge {
+  display: inline-flex;
+  align-items: center;
   font-size: 0.68rem;
   font-weight: 700;
-  padding: 1px 6px;
+  padding: 2px 7px;
   border-radius: 5px;
+  white-space: nowrap;
 
   &.pay-paid {
     background: rgba(22, 163, 74, 0.12);

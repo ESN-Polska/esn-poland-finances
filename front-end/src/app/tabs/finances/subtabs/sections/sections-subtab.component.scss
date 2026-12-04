@@ -561,8 +561,8 @@
                 color: #b45309;
               }
               &.delegation {
-                background: rgba(142, 68, 173, 0.14);
-                color: #7e22ce;
+                background: rgba(147, 51, 234, 0.14);
+                color: #6b21a8;
               }
             }
 
@@ -848,6 +848,7 @@
   }
 }
 
+:host-context(body.dark),
 body.dark {
   .toolbarCard {
     background: #1e1e1e;
@@ -934,6 +935,7 @@ body.dark {
       }
 
       .ddItemsList .ddItem,
+      .ddItemsList .ddItem.ddEntryItem,
       .ddIssuedDocsList .ddIssuedDocRow {
         background: #1e1e1e;
         border-color: rgba(255, 255, 255, 0.08);
@@ -942,13 +944,20 @@ body.dark {
         .ddDocMain .ddDocTopLine .ddDocNum { color: #e2e8f0; }
 
         .entryKindTag {
+          background: rgba(56, 189, 248, 0.16);
+          color: #38bdf8;
+
+          &.direct {
+            background: rgba(129, 140, 248, 0.22);
+            color: #a5b4fc;
+          }
           &.transfer {
-            background: rgba(245, 158, 11, 0.18);
+            background: rgba(245, 158, 11, 0.2);
             color: #fbbf24;
           }
           &.delegation {
-            background: rgba(168, 85, 247, 0.18);
-            color: #c084fc;
+            background: rgba(192, 132, 252, 0.22);
+            color: #e9d5ff;
           }
         }
       }

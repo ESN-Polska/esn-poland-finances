@@ -45,6 +45,17 @@ import { ContextItemKind, SanitizedItemAttachment, ScopedContextItem } from '../
           </ion-select>
 
           <ion-select
+            *ngIf="enableFlowFilter"
+            interface="popover"
+            class="kindSelect"
+            [(ngModel)]="selectedFlowFilter"
+          >
+            <ion-select-option value="ALL">{{ 'PORTAL.FILTER_ALL_FLOWS' | translate }}</ion-select-option>
+            <ion-select-option value="INFLOW">{{ 'PORTAL.FILTER_INFLOW' | translate }}</ion-select-option>
+            <ion-select-option value="OUTFLOW">{{ 'PORTAL.FILTER_OUTFLOW' | translate }}</ion-select-option>
+          </ion-select>
+
+          <ion-select
             *ngIf="enableIssuedInvoiceFilters"
             interface="popover"
             class="kindSelect"
@@ -87,8 +98,8 @@ import { ContextItemKind, SanitizedItemAttachment, ScopedContextItem } from '../
             <tr>
               <th style="width: 110px">{{ 'COMMON.DATE' | translate }}</th>
               <th style="width: 120px" *ngIf="showTypeColumn">{{ 'COMMON.TYPE' | translate }}</th>
+              <th style="width: 1%" *ngIf="paymentStatusDisplay === 'COLUMN'">{{ 'PORTAL.PAYMENT_STATUS_COL' | translate }}</th>
               <th>{{ 'PORTAL.DESCRIPTION_COL' | translate }}</th>
-              <th style="width: 155px" *ngIf="paymentStatusDisplay === 'COLUMN'">{{ 'PORTAL.PAYMENT_STATUS_COL' | translate }}</th>
               <th style="width: 110px" *ngIf="showCodeColumn">{{ 'COMMON.CODE' | translate }}</th>
               <th style="text-align: right; width: 145px">{{ 'COMMON.AMOUNT' | translate }}</th>
               <th style="text-align: right; width: 84px">{{ 'PORTAL.FILES_COL' | translate }}</th>
@@ -101,6 +112,18 @@ import { ContextItemKind, SanitizedItemAttachment, ScopedContextItem } from '../
                 <span class="kindBadge" [class]="'kind-' + item.kind.toLowerCase()">
                   <ion-icon [name]="getKindIcon(item.kind)"></ion-icon>
                   <span>{{ getKindLabelKey(item.kind) | translate }}</span>
+                </span>
+              </td>
+              <td class="colPayStatus" *ngIf="paymentStatusDisplay === 'COLUMN'">
+                <span
+                  class="payBadge"
+                  *ngIf="item.paymentStatus"
+                  [class]="'pay-' + item.paymentStatus.toLowerCase()"
+                >
+                  {{
+                    getPaymentStatusKey(item.paymentStatus)
+                      | translate:{ paid: ((item.paidAmount || 0) | number:'1.2-2'), gross: ((item.grossAmount || 0) | number:'1.2-2') }
+                  }}
                 </span>
               </td>
               <td class="colTitle">
@@ -134,18 +157,6 @@ import { ContextItemKind, SanitizedItemAttachment, ScopedContextItem } from '../
                     </span>
                   </div>
                 </div>
-              </td>
-              <td class="colPayStatus" *ngIf="paymentStatusDisplay === 'COLUMN'">
-                <span
-                  class="payBadge"
-                  *ngIf="item.paymentStatus"
-                  [class]="'pay-' + item.paymentStatus.toLowerCase()"
-                >
-                  {{
-                    getPaymentStatusKey(item.paymentStatus)
-                      | translate:{ paid: ((item.paidAmount || 0) | number:'1.2-2'), gross: ((item.grossAmount || 0) | number:'1.2-2') }
-                  }}
-                </span>
               </td>
               <td *ngIf="showCodeColumn">
                 <span class="codePill" *ngIf="item.matchedCode">{{ item.matchedCode }}</span>
@@ -204,9 +215,11 @@ export class ScopedItemsListComponent {
   @Input() showTypeColumn: boolean = true;
   @Input() paymentStatusDisplay: 'CHIP' | 'COLUMN' | 'NONE' = 'CHIP';
   @Input() enableIssuedInvoiceFilters: boolean = false;
+  @Input() enableFlowFilter: boolean = false;
 
   public searchQuery: string = '';
   public selectedKind: 'ALL' | ContextItemKind = 'ALL';
+  public selectedFlowFilter: 'ALL' | 'INFLOW' | 'OUTFLOW' = 'ALL';
   public selectedPaymentFilter: 'ALL' | 'PAID' | 'PARTIALLY_PAID' | 'UNPAID' = 'ALL';
   public selectedNipFilter: 'ALL' | 'SECTION' | 'UNIVERSITY' = 'ALL';
 
@@ -223,6 +236,11 @@ export class ScopedItemsListComponent {
     const codeFilterLower = (this.filterCode || '').trim().toLowerCase();
     return (this.items || []).filter((item) => {
       if (this.showTypeColumn && this.selectedKind !== 'ALL' && item.kind !== this.selectedKind) return false;
+      if (this.enableFlowFilter && this.selectedFlowFilter !== 'ALL') {
+        const isInflow = item.flowType === 'REVENUE';
+        if (this.selectedFlowFilter === 'INFLOW' && !isInflow) return false;
+        if (this.selectedFlowFilter === 'OUTFLOW' && isInflow) return false;
+      }
       if (this.enableIssuedInvoiceFilters) {
         if (this.selectedPaymentFilter !== 'ALL' && item.paymentStatus !== this.selectedPaymentFilter) {
           return false;
