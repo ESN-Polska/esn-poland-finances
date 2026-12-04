@@ -231,8 +231,8 @@
   }
 
   &.exactMatch {
-    border-color: rgba(22, 163, 74, 0.45);
-    background: rgba(34, 197, 94, 0.03);
+    border-color: rgba(22, 163, 74, 0.55);
+    background: linear-gradient(90deg, rgba(34, 197, 94, 0.08) 0%, rgba(34, 197, 94, 0.03) 100%);
   }
 
   &.alreadyLinked,
@@ -405,6 +405,7 @@
 }
 
 :host-context(body.dark),
+:host-context(.dark),
 body.dark {
   .pickerModalContent {
     --background: #141414;
@@ -414,6 +415,16 @@ body.dark {
   .txCard {
     background: #1e1e1e;
     border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .txCard.exactMatch {
+    background: linear-gradient(90deg, rgba(34, 197, 94, 0.14) 0%, rgba(34, 197, 94, 0.05) 100%);
+    border-color: rgba(34, 197, 94, 0.55);
+  }
+
+  .txCard .txCardMain .txMetaRow .matchPill {
+    background: rgba(34, 197, 94, 0.22);
+    color: #4ade80;
   }
 
   .controlsCard .searchWrapper .searchInput {

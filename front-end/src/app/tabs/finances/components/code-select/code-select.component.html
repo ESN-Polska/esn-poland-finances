@@ -53,8 +53,9 @@
     [cdkConnectedOverlayFlexibleDimensions]="true"
     [cdkConnectedOverlayPush]="true"
     [cdkConnectedOverlayMinWidth]="overlayMinWidth"
+    (attach)="onOverlayAttach()"
     (overlayOutsideClick)="onOverlayOutsideClick($event)"
-    (detach)="isOpen = false"
+    (detach)="onOverlayDetach()"
   >
     <div #dropdownPanel class="dropdownOverlay">
     <!-- Search Bar -->

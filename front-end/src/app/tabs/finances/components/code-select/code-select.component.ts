@@ -86,6 +86,9 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
   public allOptions: UniversalCodeOption[] = [];
   private sub?: Subscription;
   private langSub?: Subscription;
+  private modifiedModalEl: HTMLElement | null = null;
+  private modalHadDisableClass: boolean = false;
+  private focusTimer?: ReturnType<typeof setTimeout>;
   private scrollCaptureHandler = (event: Event) => {
     if (!this.isOpen) return;
     const panelEl = this.dropdownPanel?.nativeElement;
@@ -115,6 +118,8 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
   ngOnDestroy(): void {
     this.sub?.unsubscribe();
     this.langSub?.unsubscribe();
+    if (this.focusTimer) clearTimeout(this.focusTimer);
+    this.setModalFocusTrapDisabled(false);
     window.removeEventListener('scroll', this.scrollCaptureHandler, true);
   }
 
@@ -354,28 +359,72 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
     return this.allowedCategories.includes(cat);
   }
 
-  public toggleOpen(): void {
-    if (this.disabled) return;
-    this.isOpen = !this.isOpen;
-    if (this.isOpen) {
+  private setModalFocusTrapDisabled(disable: boolean): void {
+    if (disable) {
+      if (this.modifiedModalEl) return;
+      const modal = this.elementRef.nativeElement?.closest?.('ion-modal') as HTMLElement | null;
+      if (modal) {
+        this.modifiedModalEl = modal;
+        this.modalHadDisableClass = modal.classList.contains('ion-disable-focus-trap');
+        if (!this.modalHadDisableClass) {
+          modal.classList.add('ion-disable-focus-trap');
+        }
+      }
+      return;
+    }
+
+    if (this.modifiedModalEl) {
+      if (!this.modalHadDisableClass) {
+        this.modifiedModalEl.classList.remove('ion-disable-focus-trap');
+      }
+      this.modifiedModalEl = null;
+      this.modalHadDisableClass = false;
+    }
+  }
+
+  private setOpenState(nextOpen: boolean): void {
+    if (this.isOpen === nextOpen) return;
+    this.isOpen = nextOpen;
+    this.setModalFocusTrapDisabled(nextOpen);
+
+    if (nextOpen) {
       const triggerEl = this.triggerOrigin?.elementRef?.nativeElement as HTMLElement | undefined;
       const triggerWidth = triggerEl ? triggerEl.getBoundingClientRect().width : 340;
       const maxViewportWidth = Math.max(240, window.innerWidth - 24);
       this.overlayMinWidth = Math.min(Math.max(triggerWidth, 340), maxViewportWidth);
       this.searchQuery = '';
       this.onTouched();
-      setTimeout(() => {
-        this.connectedOverlay?.overlayRef?.updatePosition();
-        this.searchInput?.nativeElement?.focus();
-      }, 20);
+    } else if (this.focusTimer) {
+      clearTimeout(this.focusTimer);
+      this.focusTimer = undefined;
     }
+  }
+
+  public onOverlayAttach(): void {
+    if (!this.isOpen) return;
+    this.setModalFocusTrapDisabled(true);
+    this.connectedOverlay?.overlayRef?.updatePosition();
+    if (this.focusTimer) clearTimeout(this.focusTimer);
+    this.focusTimer = setTimeout(() => {
+      if (!this.isOpen) return;
+      this.searchInput?.nativeElement?.focus({ preventScroll: true });
+    }, 0);
+  }
+
+  public onOverlayDetach(): void {
+    this.setOpenState(false);
+  }
+
+  public toggleOpen(): void {
+    if (this.disabled) return;
+    this.setOpenState(!this.isOpen);
   }
 
   public selectCode(option: UniversalCodeOption): void {
     this.value = option.code;
     this.onChange(this.value);
     this.codeSelected.emit(option);
-    this.isOpen = false;
+    this.setOpenState(false);
     this.searchQuery = '';
   }
 
@@ -391,6 +440,6 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
     if (triggerEl && event.target instanceof Node && triggerEl.contains(event.target)) {
       return;
     }
-    this.isOpen = false;
+    this.setOpenState(false);
   }
 }
