@@ -1808,6 +1808,8 @@
       "SEARCH_PLACEHOLDER": "Search by section code or name...",
       "ADD_SECTION_BTN": "Add section subaccount",
       "COL_STARTING": "Opening balance",
+      "COL_INFLOWS": "Inflows",
+      "COL_OUTFLOWS": "Outflows",
       "COL_TX_BALANCE": "Operations balance",
       "COL_INTERNAL_TRANSFERS": "Internal transfers",
       "COL_DELEGATIONS": "Delegations",

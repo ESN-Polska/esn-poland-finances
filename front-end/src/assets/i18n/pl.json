@@ -1808,6 +1808,8 @@
       "SEARCH_PLACEHOLDER": "Szukaj po kodzie lub nazwie sekcji...",
       "ADD_SECTION_BTN": "Dodaj subkonto sekcji",
       "COL_STARTING": "Stan początkowy",
+      "COL_INFLOWS": "Wpływy",
+      "COL_OUTFLOWS": "Wydatki",
       "COL_TX_BALANCE": "Bilans operacji",
       "COL_INTERNAL_TRANSFERS": "Przepływy wewn.",
       "COL_DELEGATIONS": "Delegacje",

@@ -106,28 +106,18 @@
               <strong class="kpiVal">{{ sec.startingBalance | financeNumber:{ currency: 'PLN' } }}</strong>
             </div>
             <div class="kpiTile">
-              <span class="kpiLbl">{{ 'COMMON.REVENUES' | translate }}</span>
-              <strong class="kpiVal rev">{{ sec.txRevenues | financeNumber:{ currency: 'PLN' } }}</strong>
+              <span class="kpiLbl">{{ 'FINANCES.SECTIONS.COL_INFLOWS' | translate }}</span>
+              <strong class="kpiVal rev">{{ sec.operationsInflows | financeNumber:{ currency: 'PLN' } }}</strong>
             </div>
             <div class="kpiTile">
-              <span class="kpiLbl">{{ 'COMMON.EXPENSES' | translate }}</span>
-              <strong class="kpiVal exp">{{ sec.txCosts | financeNumber:{ currency: 'PLN' } }}</strong>
+              <span class="kpiLbl">{{ 'FINANCES.SECTIONS.COL_OUTFLOWS' | translate }}</span>
+              <strong class="kpiVal exp">{{ sec.operationsOutflows | financeNumber:{ currency: 'PLN' } }}</strong>
             </div>
             <div class="kpiTile">
               <span class="kpiLbl">{{ 'FINANCES.SECTIONS.COL_TX_BALANCE' | translate }}</span>
-              <strong class="kpiVal" [class.rev]="sec.txBalance >= 0" [class.exp]="sec.txBalance < 0">
-                {{ sec.txBalance | financeNumber:{ currency: 'PLN', forceSign: true } }}
+              <strong class="kpiVal" [class.rev]="sec.operationsBalance >= 0" [class.exp]="sec.operationsBalance < 0">
+                {{ sec.operationsBalance | financeNumber:{ currency: 'PLN', forceSign: true } }}
               </strong>
-            </div>
-            <div class="kpiTile">
-              <span class="kpiLbl">{{ 'FINANCES.SECTIONS.COL_INTERNAL_TRANSFERS' | translate }}</span>
-              <strong class="kpiVal" [class.rev]="sec.internalTransfersNet > 0" [class.exp]="sec.internalTransfersNet < 0">
-                {{ sec.internalTransfersNet | financeNumber:{ currency: 'PLN', forceSign: true } }}
-              </strong>
-            </div>
-            <div class="kpiTile">
-              <span class="kpiLbl">{{ 'FINANCES.SECTIONS.COL_DELEGATIONS' | translate }}</span>
-              <strong class="kpiVal exp">-{{ sec.delegationsTotal | financeNumber:{ currency: 'PLN' } }}</strong>
             </div>
           </div>
 

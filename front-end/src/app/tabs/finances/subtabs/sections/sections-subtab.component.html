@@ -48,11 +48,9 @@
               <th class="colSecName">{{ 'COMMON.SECTION' | translate }}</th>
               <th class="colSecCode">{{ 'COMMON.CODE' | translate }}</th>
               <th class="colNumHead">{{ 'FINANCES.SECTIONS.COL_STARTING' | translate }}</th>
-              <th class="colNumHead">{{ 'COMMON.REVENUES' | translate }}</th>
-              <th class="colNumHead">{{ 'COMMON.EXPENSES' | translate }}</th>
+              <th class="colNumHead">{{ 'FINANCES.SECTIONS.COL_INFLOWS' | translate }}</th>
+              <th class="colNumHead">{{ 'FINANCES.SECTIONS.COL_OUTFLOWS' | translate }}</th>
               <th class="colNumHead">{{ 'FINANCES.SECTIONS.COL_TX_BALANCE' | translate }}</th>
-              <th class="colNumHead">{{ 'FINANCES.SECTIONS.COL_INTERNAL_TRANSFERS' | translate }}</th>
-              <th class="colNumHead">{{ 'FINANCES.SECTIONS.COL_DELEGATIONS' | translate }}</th>
               <th class="colNumHead colSaldoHead">{{ 'FINANCES.SECTIONS.COL_SALDO' | translate }}</th>
               <th class="colStatusHead">{{ 'COMMON.STATUS' | translate }}</th>
               <th class="colActionsHead"></th>
@@ -129,37 +127,23 @@
                   {{ s.startingBalance | financeNumber:{ currency: 'PLN' } }}
                 </td>
 
-                <!-- Przychody -->
+                <!-- Wpływy -->
                 <td class="colNumVal revVal">
-                  {{ s.txRevenues | financeNumber:{ currency: 'PLN' } }}
+                  {{ s.operationsInflows | financeNumber:{ currency: 'PLN' } }}
                 </td>
 
-                <!-- Koszty -->
+                <!-- Wydatki -->
                 <td class="colNumVal costVal">
-                  {{ s.txCosts | financeNumber:{ currency: 'PLN' } }}
+                  {{ s.operationsOutflows | financeNumber:{ currency: 'PLN' } }}
                 </td>
 
-                <!-- Bilans transakcji -->
+                <!-- Bilans operacji -->
                 <td
                   class="colNumVal txBalanceVal"
-                  [class.positive]="s.txBalance > 0"
-                  [class.negative]="s.txBalance < 0"
+                  [class.positive]="s.operationsBalance > 0"
+                  [class.negative]="s.operationsBalance < 0"
                 >
-                  {{ s.txBalance | financeNumber:{ currency: 'PLN', forceSign: true } }}
-                </td>
-
-                <!-- Przepływy wewnętrzne -->
-                <td
-                  class="colNumVal transfersVal"
-                  [class.positive]="s.internalTransfersNet > 0"
-                  [class.negative]="s.internalTransfersNet < 0"
-                >
-                  {{ s.internalTransfersNet | financeNumber:{ currency: 'PLN', forceSign: true } }}
-                </td>
-
-                <!-- Delegacje -->
-                <td class="colNumVal delegationsVal">
-                  {{ s.delegationsTotal | financeNumber:{ currency: 'PLN' } }}
+                  {{ s.operationsBalance | financeNumber:{ currency: 'PLN', forceSign: true } }}
                 </td>
 
                 <!-- SALDO -->
@@ -204,7 +188,7 @@
 
               <!-- Expandable Drilldown Drawer -->
               <tr class="drilldownRow" *ngIf="expandedSectionId === s.id">
-                <td colspan="11">
+                <td colspan="9">
                   <div class="drilldownContainer">
                     <h5 class="drilldownHeading">
                       <ion-icon name="analytics-outline"></ion-icon>

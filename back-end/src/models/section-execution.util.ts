@@ -283,7 +283,9 @@ export function applySectionExecutionForYear(
       if ((tr.toBudgetCode || tr.toCode || '').trim().toLowerCase() === codeLower) trIn += amt;
       if ((tr.fromBudgetCode || tr.fromCode || '').trim().toLowerCase() === codeLower) trOut += amt;
     }
-    s.internalTransfersNet = round2(trIn - trOut);
+    s.internalTransfersIn = round2(trIn);
+    s.internalTransfersOut = round2(trOut);
+    s.internalTransfersNet = round2(s.internalTransfersIn - s.internalTransfersOut);
 
     let delCost = 0;
     for (const d of inputs.delegations || []) {
@@ -291,9 +293,13 @@ export function applySectionExecutionForYear(
     }
     s.delegationsTotal = round2(delCost);
 
-    s.saldo = round2(s.startingBalance + s.txBalance + s.internalTransfersNet - s.delegationsTotal);
-    s.inflows = s.txRevenues;
-    s.outflows = s.txCosts;
+    s.operationsInflows = round2(s.txRevenues + s.internalTransfersIn);
+    s.operationsOutflows = round2(s.txCosts + s.internalTransfersOut + s.delegationsTotal);
+    s.operationsBalance = round2(s.operationsInflows - s.operationsOutflows);
+
+    s.saldo = round2(s.startingBalance + s.operationsBalance);
+    s.inflows = s.operationsInflows;
+    s.outflows = s.operationsOutflows;
     s.currentBalance = s.saldo;
 
     nextPrevSaldoMap.set(codeLower, s.saldo);

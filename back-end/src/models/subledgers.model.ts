@@ -647,13 +647,18 @@ export class SectionSubAccount extends Resource {
   outflows: number; // legacy alias
   currentBalance: number;
 
-  // New detailed accounting columns 1:1 with spreadsheet
+  // Accounting summary fields
   txRevenues: number;
   txCosts: number;
   txBalance: number; // txRevenues - txCosts
+  internalTransfersIn: number;
+  internalTransfersOut: number;
   internalTransfersNet: number;
   delegationsTotal: number;
-  saldo: number; // startingBalance + txBalance + internalTransfersNet - delegationsTotal
+  operationsInflows: number; // txRevenues + internalTransfersIn
+  operationsOutflows: number; // txCosts + internalTransfersOut + delegationsTotal
+  operationsBalance: number; // operationsInflows - operationsOutflows
+  saldo: number; // startingBalance + operationsBalance
   isActive: boolean;
   deactivatedAtYear?: number;
   notes?: string;
@@ -702,12 +707,29 @@ export class SectionSubAccount extends Resource {
     this.txRevenues = this.clean(x.txRevenues !== undefined ? x.txRevenues : x.inflows, Number, 0);
     this.txCosts = this.clean(x.txCosts !== undefined ? x.txCosts : x.outflows, Number, 0);
     this.txBalance = Math.round((this.txRevenues - this.txCosts) * 100) / 100;
-    this.internalTransfersNet = this.clean(x.internalTransfersNet, Number, 0);
+    this.internalTransfersIn = this.clean(x.internalTransfersIn, Number, 0);
+    this.internalTransfersOut = this.clean(x.internalTransfersOut, Number, 0);
+    this.internalTransfersNet =
+      x.internalTransfersNet !== undefined
+        ? this.clean(x.internalTransfersNet, Number, 0)
+        : Math.round((this.internalTransfersIn - this.internalTransfersOut) * 100) / 100;
     this.delegationsTotal = this.clean(x.delegationsTotal, Number, 0);
-    this.saldo = Math.round((this.startingBalance + this.txBalance + this.internalTransfersNet - this.delegationsTotal) * 100) / 100;
+    this.operationsInflows =
+      x.operationsInflows !== undefined
+        ? this.clean(x.operationsInflows, Number, 0)
+        : Math.round((this.txRevenues + this.internalTransfersIn) * 100) / 100;
+    this.operationsOutflows =
+      x.operationsOutflows !== undefined
+        ? this.clean(x.operationsOutflows, Number, 0)
+        : Math.round((this.txCosts + this.internalTransfersOut + this.delegationsTotal) * 100) / 100;
+    this.operationsBalance =
+      x.operationsBalance !== undefined
+        ? this.clean(x.operationsBalance, Number, 0)
+        : Math.round((this.txBalance + this.internalTransfersNet - this.delegationsTotal) * 100) / 100;
+    this.saldo = Math.round((this.startingBalance + this.operationsBalance) * 100) / 100;
 
-    this.inflows = this.txRevenues;
-    this.outflows = this.txCosts;
+    this.inflows = this.operationsInflows;
+    this.outflows = this.operationsOutflows;
     this.currentBalance = this.saldo;
 
     this.isActive = x.isActive !== false;
