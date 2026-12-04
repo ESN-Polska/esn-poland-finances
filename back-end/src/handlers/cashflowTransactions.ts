@@ -167,21 +167,26 @@ class CashflowTransactionsRC extends ResourceController {
       records = (all || []).map((t: any) => new BankTransactionRecord(t));
     }
 
-    if (exportAll) {
-      records.sort((a, b) => {
-        const dateComp = (b.bookingDate || '').localeCompare(a.bookingDate || '');
+    const sortDir = String(this.queryParams?.sortOrder || 'desc').toLowerCase() === 'asc' ? 'asc' : 'desc';
+    const sortTxs = (list: BankTransactionRecord[]) => {
+      list.sort((a, b) => {
+        const dateA = (a.bookingDate || '').substring(0, 10);
+        const dateB = (b.bookingDate || '').substring(0, 10);
+        const dateComp = sortDir === 'asc' ? dateA.localeCompare(dateB) : dateB.localeCompare(dateA);
         if (dateComp !== 0) return dateComp;
-        return (a.statementSequenceNumber || 0) - (b.statementSequenceNumber || 0);
+        const seqA = Number(a.statementSequenceNumber) || 0;
+        const seqB = Number(b.statementSequenceNumber) || 0;
+        return sortDir === 'asc' ? seqB - seqA : seqA - seqB;
       });
+    };
+
+    if (exportAll) {
+      sortTxs(records);
       return this.filterTransactions(records, pagination.search || String(this.queryParams?.search || ''));
     }
 
     if (pagination.enabled) {
-      records.sort((a, b) => {
-        const dateComp = (b.bookingDate || '').localeCompare(a.bookingDate || '');
-        if (dateComp !== 0) return dateComp;
-        return (a.statementSequenceNumber || 0) - (b.statementSequenceNumber || 0);
-      });
+      sortTxs(records);
       const filtered = this.filterTransactions(records, pagination.search);
       return paginateItems(filtered, pagination);
     }

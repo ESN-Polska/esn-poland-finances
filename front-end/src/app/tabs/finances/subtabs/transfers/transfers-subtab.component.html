@@ -47,6 +47,19 @@
         </button>
       </div>
 
+      <div class="dropdownGroup">
+        <span class="dropdownLabel">{{ 'FINANCES.SORT.LABEL' | translate }}:</span>
+        <ion-select
+          interface="popover"
+          class="filterSelect sortSelect"
+          [(ngModel)]="sortOrder"
+          (ngModelChange)="onSortChange($event)"
+        >
+          <ion-select-option value="desc">{{ 'FINANCES.SORT.NEWEST' | translate }}</ion-select-option>
+          <ion-select-option value="asc">{{ 'FINANCES.SORT.OLDEST' | translate }}</ion-select-option>
+        </ion-select>
+      </div>
+
       <div class="toolbarActions" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
         <ion-button fill="outline" size="small" color="medium" (click)="exportTransfers('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
           <ion-icon slot="start" name="download-outline"></ion-icon>
@@ -90,7 +103,7 @@
               [id]="'transfer-' + t.id"
               [class.highlightedRow]="highlightedTransferId === t.id"
             >
-              <td class="colIndex">{{ totalItems - ((currentPage - 1) * pageSize + i) }}</td>
+              <td class="colIndex">{{ sortOrder === 'asc' ? ((currentPage - 1) * pageSize + i + 1) : (totalItems - ((currentPage - 1) * pageSize + i)) }}</td>
               <td style="font-weight: 700; white-space: nowrap">{{ t.date | appDate }}</td>
               <td>
                 <span class="codePill fromPill">{{ t.fromBudgetCode }}</span>

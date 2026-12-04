@@ -1,9 +1,19 @@
 import { CsvExportSettings, DEFAULT_CSV_EXPORT_SETTINGS } from '@models/configurations.model';
+import { formatFinanceAmount } from '../../../utils/number-utils';
 import { downloadCsvFile, openPrintablePdf, resolveExportAssetUrl } from '../subtabs/budget/budget-export.util';
+
+export interface FinancesExportCellItem {
+  label: string;
+  sub?: string;
+}
 
 export interface FinancesExportColumn<T> {
   header: string;
-  value: (row: T) => string | number | boolean | null | undefined;
+  value: (row: T, index?: number) => string | number | boolean | null | undefined;
+  subValue?: (row: T, index?: number) => string | null | undefined;
+  items?: (row: T, index?: number) => FinancesExportCellItem[];
+  currency?: string | ((row: T) => string | undefined);
+  forceSign?: boolean;
   align?: 'left' | 'right' | 'center';
   isNumeric?: boolean;
   decimals?: number;
@@ -30,8 +40,24 @@ export interface FinancesTableExportOptions<T> {
   kpis?: FinancesExportKpi[];
   csvSettings?: CsvExportSettings;
   isEn?: boolean;
+  numberFormatMode?: 'STANDARD' | 'ACCOUNTING';
+  numberLocale?: 'pl' | 'en';
   logoUrl?: string;
   landscape?: boolean;
+}
+
+/**
+ * Formats an amount using app finance display rules for export KPIs and secondary FX hints.
+ */
+export function formatExportAmount(
+  val: number | null | undefined,
+  currency: string = 'PLN',
+  locale: 'pl' | 'en' = 'pl',
+  mode: 'STANDARD' | 'ACCOUNTING' = 'STANDARD',
+  forceSign: boolean = false
+): string {
+  const formatted = formatFinanceAmount(val, mode, { currency, locale, forceSign });
+  return currency ? formatted.replace(` ${currency}`, `\u00a0${currency}`) : formatted;
 }
 
 function escapeHtml(val: unknown): string {
@@ -66,10 +92,13 @@ function formatCsvValue(
   return `"${clean}"`;
 }
 
-function formatPdfCell(
+function formatPdfCell<T>(
   raw: string | number | boolean | null | undefined,
-  col: FinancesExportColumn<unknown>,
-  isEn: boolean
+  row: T,
+  col: FinancesExportColumn<T>,
+  isEn: boolean,
+  locale: 'pl' | 'en',
+  mode: 'STANDARD' | 'ACCOUNTING'
 ): string {
   if (raw === null || raw === undefined || raw === '') return '—';
   if (typeof raw === 'boolean') {
@@ -78,12 +107,16 @@ function formatPdfCell(
   }
   if (typeof raw === 'number' && !isNaN(raw)) {
     const decimals = col.decimals ?? 2;
-    return raw.toLocaleString(isEn ? 'en-US' : 'pl-PL', {
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals
+    const curr = typeof col.currency === 'function' ? col.currency(row) : col.currency;
+    return formatFinanceAmount(raw, mode, {
+      currency: curr,
+      locale,
+      forceSign: Boolean(col.forceSign),
+      minDecimals: decimals,
+      maxDecimals: decimals
     });
   }
-  return escapeHtml(raw);
+  return escapeHtml(raw).replace(/\r?\n/g, '<br />');
 }
 
 /**
@@ -98,9 +131,17 @@ export function exportFinancesTableToCsv<T>(options: FinancesTableExportOptions<
     .map((c) => `"${String(c.header).replace(/"/g, '""')}"`)
     .join(delimiter);
 
-  const dataLines = rows.map((row) =>
+  const dataLines = rows.map((row, rowIndex) =>
     options.columns
-      .map((col) => formatCsvValue(col.value(row), col as FinancesExportColumn<unknown>, settings))
+      .map((col) => {
+        const mainVal = col.value(row, rowIndex);
+        const subVal = col.subValue ? col.subValue(row, rowIndex) : '';
+        const combined =
+          typeof mainVal !== 'number' && subVal && String(subVal).trim()
+            ? [mainVal ?? '', String(subVal).trim()].filter((v) => String(v).trim() !== '').join(' ')
+            : mainVal;
+        return formatCsvValue(combined, col as FinancesExportColumn<unknown>, settings);
+      })
       .join(delimiter)
   );
 
@@ -115,6 +156,8 @@ export function exportFinancesTableToCsv<T>(options: FinancesTableExportOptions<
  */
 export function exportFinancesTableToPdf<T>(options: FinancesTableExportOptions<T>): boolean {
   const isEn = Boolean(options.isEn);
+  const numberLocale: 'pl' | 'en' = options.numberLocale || (isEn ? 'en' : 'pl');
+  const numberFormatMode: 'STANDARD' | 'ACCOUNTING' = options.numberFormatMode || 'STANDARD';
   const rows = options.rows || [];
   const activeFilters = (options.activeFilters || []).filter((f) => f && f.value);
   const kpis = options.kpis || [];
@@ -158,12 +201,29 @@ export function exportFinancesTableToPdf<T>(options: FinancesTableExportOptions<
     rows.length > 0
       ? rows
           .map(
-            (row) =>
+            (row, rowIndex) =>
               `<tr>${options.columns
                 .map((c) => {
                   const align = c.align || (c.isNumeric ? 'right' : 'left');
-                  const val = c.value(row);
+                  if (c.items) {
+                    const list = c.items(row, rowIndex) || [];
+                    if (list.length === 0) {
+                      return `<td style="text-align: ${align};">—</td>`;
+                    }
+                    const itemsHtml = list
+                      .map(
+                        (it) =>
+                          `<div class="cell-item"><span>${escapeHtml(it.label)}</span>${
+                            it.sub ? `<span class="cell-item-sub">${escapeHtml(it.sub)}</span>` : ''
+                          }</div>`
+                      )
+                      .join('');
+                    return `<td style="text-align: ${align};">${itemsHtml}</td>`;
+                  }
+                  const val = c.value(row, rowIndex);
+                  const subVal = c.subValue ? (c.subValue(row, rowIndex) || '').trim() : '';
                   const isShortToken =
+                    !subVal &&
                     c.nowrap !== false &&
                     typeof val === 'string' &&
                     (/^[\d]{4}-[\d]{2}-[\d]{2}(?:\s*-\s*[\d]{4}-[\d]{2}-[\d]{2})?$/.test(val.trim()) ||
@@ -174,11 +234,15 @@ export function exportFinancesTableToPdf<T>(options: FinancesTableExportOptions<
                   ]
                     .filter(Boolean)
                     .join(' ');
+                  const subHtml = subVal ? `<div class="cell-sub">${escapeHtml(subVal)}</div>` : '';
                   return `<td class="${classes}" style="text-align: ${align};">${formatPdfCell(
                     val,
-                    c as FinancesExportColumn<unknown>,
-                    isEn
-                  )}</td>`;
+                    row,
+                    c,
+                    isEn,
+                    numberLocale,
+                    numberFormatMode
+                  )}${subHtml}</td>`;
                 })
                 .join('')}</tr>`
           )
@@ -315,6 +379,24 @@ export function exportFinancesTableToPdf<T>(options: FinancesTableExportOptions<
     }
     td.nowrap {
       white-space: nowrap;
+    }
+    .cell-sub {
+      font-style: italic;
+      font-size: 9px;
+      color: #64748b;
+      margin-top: 2px;
+      line-height: 1.25;
+    }
+    .cell-item + .cell-item {
+      margin-top: 4px;
+    }
+    .cell-item-sub {
+      display: block;
+      font-style: italic;
+      font-size: 9px;
+      color: #64748b;
+      white-space: nowrap;
+      line-height: 1.25;
     }
     .rainbow-footer {
       position: fixed;

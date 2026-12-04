@@ -153,6 +153,20 @@
             <ion-icon name="close-circle"></ion-icon>
           </button>
         </div>
+
+        <!-- Sort Order -->
+        <div class="dropdownGroup">
+          <span class="dropdownLabel">{{ 'FINANCES.SORT.LABEL' | translate }}:</span>
+          <ion-select
+            interface="popover"
+            class="filterSelect sortSelect"
+            [(ngModel)]="sortOrder"
+            (ngModelChange)="onFilterChange()"
+          >
+            <ion-select-option value="desc">{{ 'FINANCES.SORT.NEWEST' | translate }}</ion-select-option>
+            <ion-select-option value="asc">{{ 'FINANCES.SORT.OLDEST' | translate }}</ion-select-option>
+          </ion-select>
+        </div>
       </div>
     </div>
 
@@ -241,7 +255,7 @@
               class="clickableRow"
             >
               <!-- Row index -->
-              <td class="colIndex">{{ totalItems - ((currentPage - 1) * pageSize + i) }}</td>
+              <td class="colIndex">{{ sortOrder === 'asc' ? ((currentPage - 1) * pageSize + i + 1) : (totalItems - ((currentPage - 1) * pageSize + i)) }}</td>
 
               <!-- Date -->
               <td class="colDate">

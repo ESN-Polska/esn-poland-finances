@@ -19,7 +19,7 @@ import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AppPermission } from '@models/configurations.model';
 import { DelegationEditModalComponent } from '../../modals/delegation-edit-modal/delegation-edit-modal.component';
-import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip } from '../../utils/finances-table-export.util';
+import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip, formatExportAmount } from '../../utils/finances-table-export.util';
 
 export type DelegationTxFilter = 'ALL' | 'LINKED' | 'UNLINKED';
 
@@ -50,6 +50,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
   dateFrom: string = '';
   dateTo: string = '';
   txFilter: DelegationTxFilter = 'ALL';
+  sortOrder: 'desc' | 'asc' = 'desc';
   highlightedDelegationId: string | null = null;
 
   currentPage: number = 1;
@@ -205,7 +206,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     const from = (this.dateFrom || '').trim().substring(0, 10);
     const to = (this.dateTo || '').trim().substring(0, 10);
 
-    return this.delegations.filter((d) => {
+    const list = this.delegations.filter((d) => {
       if (this.txFilter === 'LINKED' && !d.payoutTxId) return false;
       if (this.txFilter === 'UNLINKED' && Boolean(d.payoutTxId)) return false;
 
@@ -226,6 +227,26 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
         matchesSearch(d.notes, q)
       );
     });
+    const mult = this.sortOrder === 'asc' ? 1 : -1;
+    return list.sort((a, b) => {
+      const dateA = a.receivedDate || a.startDate || '';
+      const dateB = b.receivedDate || b.startDate || '';
+      const dateCmp = dateA.localeCompare(dateB) * mult;
+      if (dateCmp !== 0) return dateCmp;
+      return (a.sequenceNumber || '').localeCompare(b.sequenceNumber || '', 'pl', { numeric: true }) * mult;
+    });
+  }
+
+  toggleSortOrder(): void {
+    this.clearHighlightNow();
+    this.sortOrder = this.sortOrder === 'desc' ? 'asc' : 'desc';
+    this.currentPage = 1;
+  }
+
+  onSortChange(order: 'desc' | 'asc'): void {
+    this.clearHighlightNow();
+    this.sortOrder = order === 'asc' ? 'asc' : 'desc';
+    this.currentPage = 1;
   }
 
   get totalItems(): number {
@@ -372,6 +393,8 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     if (this.dateFrom) activeFilters.push({ label: this.translate.instant('COMMON.FROM'), value: this.dateFrom });
     if (this.dateTo) activeFilters.push({ label: this.translate.instant('FINANCES.DATE_TO'), value: this.dateTo });
 
+    const numberLocale = this.app.numberFormatLocale;
+    const numberFormatMode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
     const opts = {
       title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.DELEGATIONS')} (${year})`,
       subtitle: this.app.getAppOrganisation(),
@@ -380,12 +403,14 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
       activeFilters,
       kpis: [
         { label: this.translate.instant('FINANCES.DELEGATIONS.RIBBON_COUNT'), value: String(rows.length) },
-        { label: this.translate.instant('FINANCES.DELEGATIONS.RIBBON_COSTS'), value: `${this.totalCostsPln.toFixed(2)} PLN` },
-        { label: this.translate.instant('FINANCES.DELEGATIONS.RIBBON_DIEMS'), value: `${this.totalDiemsPln.toFixed(2)} PLN` },
-        { label: this.translate.instant('FINANCES.DELEGATIONS.RIBBON_TOTAL'), value: `${this.grandTotalPln.toFixed(2)} PLN` }
+        { label: this.translate.instant('FINANCES.DELEGATIONS.RIBBON_COSTS'), value: formatExportAmount(this.totalCostsPln, 'PLN', numberLocale, numberFormatMode) },
+        { label: this.translate.instant('FINANCES.DELEGATIONS.RIBBON_DIEMS'), value: formatExportAmount(this.totalDiemsPln, 'PLN', numberLocale, numberFormatMode) },
+        { label: this.translate.instant('FINANCES.DELEGATIONS.RIBBON_TOTAL'), value: formatExportAmount(this.grandTotalPln, 'PLN', numberLocale, numberFormatMode) }
       ],
       csvSettings: this.app.configurations?.csvExportSettings,
       isEn,
+      numberFormatMode,
+      numberLocale,
       logoUrl: this.app.getOrganisationLogo(),
       columns: [
         { header: this.translate.instant('COMMON.NUMBER'), value: (d: DelegationRecord) => d.sequenceNumber || '' },
@@ -393,9 +418,9 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
         { header: this.translate.instant('COMMON.DATES'), value: (d: DelegationRecord) => `${(d.startDate || '').substring(0, 10)} - ${(d.endDate || d.receivedDate || '').substring(0, 10)}` },
         { header: this.translate.instant('FINANCES.DELEGATIONS.COL_ATTENDEE'), value: (d: DelegationRecord) => d.recipientName || '' },
         { header: this.translate.instant('FINANCES.DELEGATIONS.FIELD_PURPOSE'), value: (d: DelegationRecord) => [d.destination, d.purpose].filter(Boolean).join(' • ') },
-        { header: this.translate.instant('FINANCES.DELEGATIONS.COL_COSTS'), value: (d: DelegationRecord) => Number(d.costsAmount) || 0, isNumeric: true },
-        { header: this.translate.instant('FINANCES.DELEGATIONS.COL_DIEMS'), value: (d: DelegationRecord) => Number(d.diemAmount) || 0, isNumeric: true },
-        { header: this.translate.instant('FINANCES.DELEGATIONS.COL_TOTAL'), value: (d: DelegationRecord) => (Number(d.costsAmount) || 0) + (Number(d.diemAmount) || 0), isNumeric: true },
+        { header: this.translate.instant('FINANCES.DELEGATIONS.COL_COSTS'), value: (d: DelegationRecord) => Number(d.costsAmount) || 0, currency: 'PLN', isNumeric: true },
+        { header: this.translate.instant('FINANCES.DELEGATIONS.COL_DIEMS'), value: (d: DelegationRecord) => Number(d.diemAmount) || 0, currency: 'PLN', isNumeric: true },
+        { header: this.translate.instant('FINANCES.DELEGATIONS.COL_TOTAL'), value: (d: DelegationRecord) => (Number(d.costsAmount) || 0) + (Number(d.diemAmount) || 0), currency: 'PLN', isNumeric: true },
         { header: this.translate.instant('FINANCES.DELEGATIONS.COL_LINKED_TX'), value: (d: DelegationRecord) => Boolean(d.payoutTxId) }
       ]
     };

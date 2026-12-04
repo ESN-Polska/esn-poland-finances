@@ -41,6 +41,50 @@ ion-content {
   z-index: 999999 !important;
 }
 
+.compactSortGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+
+  .dropdownLabel {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--ion-color-step-500, #64748b);
+    white-space: nowrap;
+  }
+
+  .sortSelect {
+    --background: var(--ion-color-step-50, #f8fafc);
+    background: var(--ion-color-step-50, #f8fafc);
+    border: 1px solid var(--ion-color-step-200, #cbd5e1);
+    border-radius: 8px;
+    font-size: 0.82rem;
+    font-weight: 500;
+    color: var(--ion-color-step-900, #0f172a);
+    height: 32px;
+    --padding-start: 10px;
+    --padding-end: 10px;
+  }
+}
+
+body.dark .compactSortGroup {
+  .dropdownLabel {
+    color: #94a3b8;
+  }
+
+  .sortSelect {
+    --background: rgba(255, 255, 255, 0.06);
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.14);
+    color: #f8fafc;
+
+    &::part(text),
+    &::part(placeholder) {
+      color: #f8fafc;
+    }
+  }
+}
+
 @keyframes highlightRowFade {
   0%,
   55% {

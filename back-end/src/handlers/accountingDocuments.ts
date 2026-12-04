@@ -228,15 +228,18 @@ class AccountingDocumentsRC extends ResourceController {
       records = records.filter((d) => d.documentType === 'REVENUE');
     }
 
+    const sortDir = String(this.queryParams?.sortOrder || 'desc').toLowerCase() === 'asc' ? 'asc' : 'desc';
+    const mult = sortDir === 'asc' ? 1 : -1;
+
     records.sort((a, b) => {
       const dateA = (a.issuedOn || '').substring(0, 10);
       const dateB = (b.issuedOn || '').substring(0, 10);
-      const dateCmp = dateB.localeCompare(dateA);
+      const dateCmp = dateA.localeCompare(dateB) * mult;
       if (dateCmp !== 0) return dateCmp;
 
       const nameA = (a.invoiceNumber || a.ksefNumber || '').trim();
       const nameB = (b.invoiceNumber || b.ksefNumber || '').trim();
-      return nameB.localeCompare(nameA, undefined, { numeric: true, sensitivity: 'base' });
+      return nameA.localeCompare(nameB, undefined, { numeric: true, sensitivity: 'base' }) * mult;
     });
 
     if (exportAll) {

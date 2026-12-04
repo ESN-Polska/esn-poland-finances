@@ -11,7 +11,7 @@ import { BankTransactionRecord, TransactionSettlement } from '@models/cashflow-t
 import { AppPermission } from '@models/configurations.model';
 import { CsvImportModalComponent } from '../../modals/csv-import-modal/csv-import-modal.component';
 import { TransactionOptionsModalComponent } from '../../modals/transaction-options-modal/transaction-options-modal.component';
-import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip } from '../../utils/finances-table-export.util';
+import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip, formatExportAmount } from '../../utils/finances-table-export.util';
 
 const PAGE_SIZE_STORAGE_KEY = 'finances_txs_page_size';
 const ALLOWED_PAGE_SIZES = [25, 50, 100];
@@ -51,6 +51,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   settlementFilter: 'ALL' | 'SETTLED' | 'UNSETTLED' = 'ALL';
   dateFrom: string = '';
   dateTo: string = '';
+  sortOrder: 'desc' | 'asc' = 'desc';
   highlightedTxId: string | null = null;
 
   private pendingTargetId: string | null = null;
@@ -180,6 +181,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
           settlement: this.settlementFilter,
           dateFrom: this.dateFrom,
           dateTo: this.dateTo,
+          sortOrder: this.sortOrder,
           targetId
         },
         { forceRefresh: options?.forceRefresh }
@@ -271,6 +273,11 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     this.clearHighlightNow();
     this.currentPage = 1;
     this.loadTransactionsPage(this.stateService.activeYear);
+  }
+
+  toggleSortOrder(): void {
+    this.sortOrder = this.sortOrder === 'desc' ? 'asc' : 'desc';
+    this.onFilterChange();
   }
 
   clearDateFilter(): void {
@@ -394,7 +401,8 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
         currency: this.currencyFilter,
         settlement: this.settlementFilter,
         dateFrom: this.dateFrom,
-        dateTo: this.dateTo
+        dateTo: this.dateTo,
+        sortOrder: this.sortOrder
       });
 
       const activeFilters: FinancesExportFilterChip[] = [];
@@ -404,6 +412,8 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
       if (this.dateFrom) activeFilters.push({ label: this.translate.instant('COMMON.FROM'), value: this.dateFrom });
       if (this.dateTo) activeFilters.push({ label: this.translate.instant('FINANCES.DATE_TO'), value: this.dateTo });
 
+      const numberLocale = this.app.numberFormatLocale;
+      const numberFormatMode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
       const opts = {
         title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.TRANSACTIONS')} (${year})`,
         subtitle: this.app.getAppOrganisation(),
@@ -412,20 +422,47 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
         activeFilters,
         csvSettings: this.app.configurations?.csvExportSettings,
         isEn,
+        numberFormatMode,
+        numberLocale,
         logoUrl: this.app.getOrganisationLogo(),
         columns: [
+          {
+            header: this.translate.instant('COMMON.NO_LP'),
+            value: (_t: BankTransactionRecord, idx: number = 0) =>
+              this.sortOrder === 'asc' ? idx + 1 : rows.length - idx,
+            align: 'center' as const,
+            nowrap: true,
+            decimals: 0
+          },
           { header: this.translate.instant('FINANCES.TRANSACTIONS.COL_DATE'), value: (t: BankTransactionRecord) => (t.bookingDate || t.operationDate || '').substring(0, 10) },
           { header: this.translate.instant('COMMON.SENDER_RECIPIENT'), value: (t: BankTransactionRecord) => t.partyName || '' },
           { header: this.translate.instant('COMMON.OPERATION_TITLE'), value: (t: BankTransactionRecord) => t.transferTitle || '' },
+          {
+            header: this.translate.instant('COMMON.AMOUNT'),
+            value: (t: BankTransactionRecord) => Number(t.amount) || 0,
+            currency: (t: BankTransactionRecord) => t.currency || 'PLN',
+            forceSign: true,
+            isNumeric: true
+          },
           { header: this.translate.instant('COMMON.CURRENCY'), value: (t: BankTransactionRecord) => t.currency || 'PLN' },
-          { header: this.translate.instant('COMMON.AMOUNT'), value: (t: BankTransactionRecord) => Number(t.amount) || 0, isNumeric: true },
           {
             header: this.translate.instant('COMMON.LINKED'),
             value: (t: BankTransactionRecord) => {
               if (t.directCodeSplits && t.directCodeSplits.length > 0) {
-                return t.directCodeSplits.map((s) => `${s.code} (${Number(s.amount || 0).toFixed(2)})`).join('; ');
+                return t.directCodeSplits
+                  .map((s) => `${s.code} (${formatExportAmount(Number(s.amount) || 0, t.currency || 'PLN', numberLocale, numberFormatMode)})`)
+                  .join('; ');
               }
               return t.directBudgetCode || '';
+            },
+            items: (t: BankTransactionRecord) => {
+              if (t.directCodeSplits && t.directCodeSplits.length > 0) {
+                return t.directCodeSplits.map((s) => ({
+                  label: s.code || '',
+                  sub: formatExportAmount(Number(s.amount) || 0, t.currency || 'PLN', numberLocale, numberFormatMode)
+                }));
+              }
+              return t.directBudgetCode ? [{ label: t.directBudgetCode }] : [];
             }
           },
           { header: this.translate.instant('COMMON.STATUS'), value: (t: BankTransactionRecord) => t.reconciliationStatus || 'UNLINKED' }

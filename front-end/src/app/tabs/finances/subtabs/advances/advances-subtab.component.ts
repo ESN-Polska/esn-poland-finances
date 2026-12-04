@@ -13,7 +13,7 @@ import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { AppPermission } from '@models/configurations.model';
 import { AdvanceEditModalComponent } from '../../modals/advance-edit-modal/advance-edit-modal.component';
 import { fetchNbpRateBeforeToday, NbpClientRateResult } from '../../utils/nbp-currency.util';
-import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip } from '../../utils/finances-table-export.util';
+import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip, formatExportAmount } from '../../utils/finances-table-export.util';
 
 export type AdvanceStatusFilter = 'ALL' | 'OPEN' | 'PARTIALLY_SETTLED' | 'SETTLED';
 
@@ -41,6 +41,7 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
   fallbackEurRate: number = 1;
   searchQuery: string = '';
   statusFilter: AdvanceStatusFilter = 'ALL';
+  sortOrder: 'desc' | 'asc' = 'desc';
   highlightedAdvanceId: string | null = null;
 
   currentPage: number = 1;
@@ -233,7 +234,7 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
 
   get filteredAdvances(): AdvanceRecord[] {
     const q = normalizeSearchText((this.searchQuery || '').trim());
-    return this.advances.filter((a) => {
+    const list = this.advances.filter((a) => {
       if (this.statusFilter !== 'ALL' && a.status !== this.statusFilter) return false;
       if (!q) return true;
       const docMatch = (a.settledDocumentSummaries || []).some(
@@ -249,6 +250,12 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
         matchesSearch(a.notes, q) ||
         matchesSearch(a.id, q)
       );
+    });
+    const mult = this.sortOrder === 'asc' ? 1 : -1;
+    return list.sort((a, b) => {
+      const dateCmp = (a.payoutDate || '').localeCompare(b.payoutDate || '') * mult;
+      if (dateCmp !== 0) return dateCmp;
+      return (a.advanceNumber || '').localeCompare(b.advanceNumber || '', 'pl', { numeric: true }) * mult;
     });
   }
 
@@ -281,6 +288,18 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
   setStatusFilter(filter: AdvanceStatusFilter): void {
     this.clearHighlightNow();
     this.statusFilter = filter;
+    this.currentPage = 1;
+  }
+
+  toggleSortOrder(): void {
+    this.clearHighlightNow();
+    this.sortOrder = this.sortOrder === 'desc' ? 'asc' : 'desc';
+    this.currentPage = 1;
+  }
+
+  onSortChange(order: 'desc' | 'asc'): void {
+    this.clearHighlightNow();
+    this.sortOrder = order === 'asc' ? 'asc' : 'desc';
     this.currentPage = 1;
   }
 
@@ -325,6 +344,11 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     if (this.searchQuery.trim()) activeFilters.push({ label: this.translate.instant('COMMON.SEARCH'), value: this.searchQuery.trim() });
     if (this.statusFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.STATUS'), value: this.statusFilter });
 
+    const numberLocale = this.app.numberFormatLocale;
+    const numberFormatMode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
+    const calcAsLabel = this.translate.instant('REQUESTS.FIELDS.CALCULATED_AS');
+    const isEur = (a: AdvanceRecord) => (a.currency || 'PLN').toUpperCase() === 'EUR';
+
     const opts = {
       title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.ADVANCES')} (${year})`,
       subtitle: this.app.getAppOrganisation(),
@@ -332,25 +356,42 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
       rows,
       activeFilters,
       kpis: [
-        { label: this.translate.instant('FINANCES.ADVANCES.RIBBON_PAYOUT'), value: `${this.totalPayoutPln.toFixed(2)} PLN` },
-        { label: this.translate.instant('FINANCES.ADVANCES.RIBBON_USED'), value: `${this.totalUsedGrossPln.toFixed(2)} PLN` },
-        { label: this.translate.instant('FINANCES.ADVANCES.RIBBON_UNSETTLED'), value: `${this.totalUnsettledBalancePln.toFixed(2)} PLN` }
+        { label: this.translate.instant('FINANCES.ADVANCES.RIBBON_PAYOUT'), value: formatExportAmount(this.totalPayoutPln, 'PLN', numberLocale, numberFormatMode) },
+        { label: this.translate.instant('FINANCES.ADVANCES.RIBBON_USED'), value: formatExportAmount(this.totalUsedGrossPln, 'PLN', numberLocale, numberFormatMode) },
+        { label: this.translate.instant('FINANCES.ADVANCES.RIBBON_UNSETTLED'), value: formatExportAmount(this.totalUnsettledBalancePln, 'PLN', numberLocale, numberFormatMode) }
       ],
       csvSettings: this.app.configurations?.csvExportSettings,
       isEn,
+      numberFormatMode,
+      numberLocale,
       logoUrl: this.app.getOrganisationLogo(),
       columns: [
         { header: this.translate.instant('COMMON.NUMBER'), value: (a: AdvanceRecord) => a.advanceNumber || '' },
         { header: this.translate.instant('FINANCES.ADVANCES.COL_DATE'), value: (a: AdvanceRecord) => (a.payoutDate || a.issuedDate || '').substring(0, 10) },
         { header: this.translate.instant('FINANCES.ADVANCES.COL_RECIPIENT'), value: (a: AdvanceRecord) => a.recipientName || '' },
         { header: this.translate.instant('FINANCES.ADVANCES.COL_PURPOSE'), value: (a: AdvanceRecord) => a.explanationAndBudget || a.purpose || '' },
+        {
+          header: this.translate.instant('FINANCES.ADVANCES.COL_AMOUNT'),
+          value: (a: AdvanceRecord) => Number(a.payoutGrossAmount) || 0,
+          currency: (a: AdvanceRecord) => (a.currency || 'PLN').toUpperCase(),
+          subValue: (a: AdvanceRecord) => (isEur(a) ? `${calcAsLabel} ${formatExportAmount(this.getAdvancePayoutPln(a), 'PLN', numberLocale, numberFormatMode)}` : ''),
+          isNumeric: true
+        },
+        {
+          header: this.translate.instant('FINANCES.ADVANCES.COL_SETTLED_AMOUNT'),
+          value: (a: AdvanceRecord) => Number(a.usedGrossAmount) || 0,
+          currency: (a: AdvanceRecord) => (a.currency || 'PLN').toUpperCase(),
+          subValue: (a: AdvanceRecord) => (isEur(a) ? `${calcAsLabel} ${formatExportAmount(this.getAdvanceUsedPln(a), 'PLN', numberLocale, numberFormatMode)}` : ''),
+          isNumeric: true
+        },
+        {
+          header: this.translate.instant('FINANCES.ADVANCES.COL_REMAINING'),
+          value: (a: AdvanceRecord) => Number(a.remainingBalance) || 0,
+          currency: (a: AdvanceRecord) => (a.currency || 'PLN').toUpperCase(),
+          subValue: (a: AdvanceRecord) => (isEur(a) ? `${calcAsLabel} ${formatExportAmount(this.getAdvanceRemainingPln(a), 'PLN', numberLocale, numberFormatMode)}` : ''),
+          isNumeric: true
+        },
         { header: this.translate.instant('COMMON.CURRENCY'), value: (a: AdvanceRecord) => (a.currency || 'PLN').toUpperCase() },
-        { header: this.translate.instant('FINANCES.ADVANCES.COL_AMOUNT'), value: (a: AdvanceRecord) => Number(a.payoutGrossAmount) || 0, isNumeric: true },
-        { header: `${this.translate.instant('FINANCES.ADVANCES.COL_AMOUNT')} (PLN)`, value: (a: AdvanceRecord) => this.getAdvancePayoutPln(a), isNumeric: true },
-        { header: this.translate.instant('FINANCES.ADVANCES.COL_SETTLED_AMOUNT'), value: (a: AdvanceRecord) => Number(a.usedGrossAmount) || 0, isNumeric: true },
-        { header: `${this.translate.instant('FINANCES.ADVANCES.COL_SETTLED_AMOUNT')} (PLN)`, value: (a: AdvanceRecord) => this.getAdvanceUsedPln(a), isNumeric: true },
-        { header: this.translate.instant('FINANCES.ADVANCES.COL_REMAINING'), value: (a: AdvanceRecord) => Number(a.remainingBalance) || 0, isNumeric: true },
-        { header: `${this.translate.instant('FINANCES.ADVANCES.COL_REMAINING')} (PLN)`, value: (a: AdvanceRecord) => this.getAdvanceRemainingPln(a), isNumeric: true },
         { header: this.translate.instant('COMMON.STATUS'), value: (a: AdvanceRecord) => Boolean(a.isSettled) }
       ]
     };

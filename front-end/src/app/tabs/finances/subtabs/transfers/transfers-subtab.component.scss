@@ -79,6 +79,32 @@
     }
   }
 
+  .dropdownGroup {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    .dropdownLabel {
+      font-size: 0.84rem;
+      font-weight: 500;
+      color: var(--ion-color-step-600, #475569);
+      white-space: nowrap;
+    }
+
+    .filterSelect {
+      --background: var(--ion-color-step-50, #f8fafc);
+      background: var(--ion-color-step-50, #f8fafc);
+      border: 1px solid var(--ion-color-step-200, #cbd5e1);
+      border-radius: 8px;
+      font-size: 0.86rem;
+      font-weight: 500;
+      color: var(--ion-color-step-900, #0f172a);
+      height: 36px;
+      --padding-start: 10px;
+      --padding-end: 10px;
+    }
+  }
+
   .dateRangeGroup {
     display: flex;
     align-items: center;
@@ -286,6 +312,24 @@ body.dark {
       background: #252525;
       border-color: rgba(255, 255, 255, 0.12);
       color: #f1f5f9;
+    }
+  }
+
+  .toolbarCard .dropdownGroup {
+    .dropdownLabel {
+      color: #cbd5e1;
+    }
+
+    .filterSelect {
+      --background: #252525;
+      background: #252525;
+      border-color: rgba(255, 255, 255, 0.12);
+      color: #f1f5f9;
+
+      &::part(text),
+      &::part(placeholder) {
+        color: #f1f5f9;
+      }
     }
   }
 

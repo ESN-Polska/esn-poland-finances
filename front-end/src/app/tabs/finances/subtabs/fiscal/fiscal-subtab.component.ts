@@ -12,7 +12,7 @@ import { FiscalMonthlyReport, FiscalDailyReport, FiscalLinkedTransaction } from 
 import { DocumentAttachmentItem } from '@models/accounting-document.model';
 import { AppPermission } from '@models/configurations.model';
 import { FiscalDailyReportModalComponent } from '../../modals/fiscal-daily-report-modal/fiscal-daily-report-modal.component';
-import { exportFinancesTableToCsv, exportFinancesTableToPdf } from '../../utils/finances-table-export.util';
+import { exportFinancesTableToCsv, exportFinancesTableToPdf, formatExportAmount } from '../../utils/finances-table-export.util';
 
 @Component({
   selector: 'app-fiscal-subtab',
@@ -34,6 +34,7 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
 
   reports: FiscalMonthlyReport[] = [];
   loading: boolean = true;
+  sortOrder: 'desc' | 'asc' = 'desc';
   selectedMonthReport: FiscalMonthlyReport | null = null;
 
   editingMonthlyNotes: boolean = false;
@@ -174,6 +175,34 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
+  get sortedDailyReports(): FiscalDailyReport[] {
+    const list = this.selectedMonthReport?.dailyReports || [];
+    const mult = this.sortOrder === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      const dateA = (a.saleDate || a.printDate || '').substring(0, 10);
+      const dateB = (b.saleDate || b.printDate || '').substring(0, 10);
+      const cmp = dateA.localeCompare(dateB) * mult;
+      if (cmp !== 0) return cmp;
+      return (a.reportNumber || a.dailyReportNumber || '').localeCompare(
+        b.reportNumber || b.dailyReportNumber || '',
+        'pl',
+        { numeric: true }
+      ) * mult;
+    });
+  }
+
+  getDailyReportOriginalIndex(daily: FiscalDailyReport): number {
+    return (this.selectedMonthReport?.dailyReports || []).indexOf(daily);
+  }
+
+  toggleSortOrder(): void {
+    this.sortOrder = this.sortOrder === 'desc' ? 'asc' : 'desc';
+  }
+
+  onSortChange(order: 'desc' | 'asc'): void {
+    this.sortOrder = order === 'asc' ? 'asc' : 'desc';
+  }
+
   selectMonth(report: FiscalMonthlyReport): void {
     this.selectedMonthReport = report;
     this.editingMonthlyNotes = false;
@@ -194,20 +223,24 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
     const m = this.selectedMonthReport;
     const isEn = this.app.currentLanguage === 'en';
     const monthLabel = m.getMonthName(this.app.currentLanguage);
-    const rows = m.dailyReports || [];
+    const rows = this.sortedDailyReports;
 
+    const numberLocale = this.app.numberFormatLocale;
+    const numberFormatMode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
     const opts = {
       title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.FISCAL')} — ${monthLabel} ${m.year}`,
       subtitle: this.app.getAppOrganisation(),
       filenameBase: `fiscal_${m.year}_${String(m.monthNumber).padStart(2, '0')}`,
       rows,
       kpis: [
-        { label: this.translate.instant('FINANCES.FISCAL.GROSS_SALES'), value: `${Number(m.grossTotal || 0).toFixed(2)} PLN` },
-        { label: this.translate.instant('FINANCES.FISCAL.VAT_TAX'), value: `${Number(m.vatTotal || 0).toFixed(2)} PLN` },
-        { label: this.translate.instant('FINANCES.FISCAL.NET_SALES'), value: `${Number(m.netTotal || 0).toFixed(2)} PLN` }
+        { label: this.translate.instant('FINANCES.FISCAL.GROSS_SALES'), value: formatExportAmount(Number(m.grossTotal || 0), 'PLN', numberLocale, numberFormatMode) },
+        { label: this.translate.instant('FINANCES.FISCAL.VAT_TAX'), value: formatExportAmount(Number(m.vatTotal || 0), 'PLN', numberLocale, numberFormatMode) },
+        { label: this.translate.instant('FINANCES.FISCAL.NET_SALES'), value: formatExportAmount(Number(m.netTotal || 0), 'PLN', numberLocale, numberFormatMode) }
       ],
       csvSettings: this.app.configurations?.csvExportSettings,
       isEn,
+      numberFormatMode,
+      numberLocale,
       logoUrl: this.app.getOrganisationLogo(),
       columns: [
         { header: this.translate.instant('FINANCES.FISCAL.COL_REPORT_NO'), value: (d: FiscalDailyReport) => d.reportNumber || d.dailyReportNumber || '' },
@@ -216,11 +249,16 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
         {
           header: this.translate.instant('FINANCES.DOCUMENTS.COL_ALLOC'),
           value: (d: FiscalDailyReport) =>
-            (d.codeAllocations || []).map((a) => `${a.code || a.linkedCode} (${Number(a.amount || 0).toFixed(2)})`).join('; ')
+            (d.codeAllocations || []).map((a) => `${a.code || a.linkedCode} (${formatExportAmount(Number(a.amount || 0), 'PLN', numberLocale, numberFormatMode)})`).join('; '),
+          items: (d: FiscalDailyReport) =>
+            (d.codeAllocations || []).map((a) => ({
+              label: a.code || a.linkedCode || '',
+              sub: formatExportAmount(Number(a.amount) || 0, 'PLN', numberLocale, numberFormatMode)
+            }))
         },
-        { header: this.translate.instant('FINANCES.FISCAL.COL_GROSS'), value: (d: FiscalDailyReport) => Number(d.grossAmount) || 0, isNumeric: true },
-        { header: this.translate.instant('FINANCES.FISCAL.COL_VAT'), value: (d: FiscalDailyReport) => Number(d.vatAmount) || 0, isNumeric: true },
-        { header: this.translate.instant('FINANCES.FISCAL.COL_NET'), value: (d: FiscalDailyReport) => Number(d.netAmount) || 0, isNumeric: true },
+        { header: this.translate.instant('FINANCES.FISCAL.COL_GROSS'), value: (d: FiscalDailyReport) => Number(d.grossAmount) || 0, currency: 'PLN', isNumeric: true },
+        { header: this.translate.instant('FINANCES.FISCAL.COL_VAT'), value: (d: FiscalDailyReport) => Number(d.vatAmount) || 0, currency: 'PLN', isNumeric: true },
+        { header: this.translate.instant('FINANCES.FISCAL.COL_NET'), value: (d: FiscalDailyReport) => Number(d.netAmount) || 0, currency: 'PLN', isNumeric: true },
         { header: this.translate.instant('COMMON.NOTES'), value: (d: FiscalDailyReport) => d.notes || '' }
       ]
     };

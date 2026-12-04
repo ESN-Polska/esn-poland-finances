@@ -11,7 +11,7 @@ import { AppService } from '../../../../app.service';
 import { DocumentRecord, DocumentLinkedTransaction } from '@models/accounting-document.model';
 import { AppPermission } from '@models/configurations.model';
 import { DocumentEditModalComponent } from '../../modals/document-edit-modal/document-edit-modal.component';
-import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip } from '../../utils/finances-table-export.util';
+import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip, formatExportAmount } from '../../utils/finances-table-export.util';
 
 const PAGE_SIZE_STORAGE_KEY = 'finances_docs_page_size';
 const ALLOWED_PAGE_SIZES = [25, 50, 100];
@@ -59,6 +59,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   currencyFilter: 'ALL' | 'PLN' | 'EUR' = 'ALL';
   dateFrom: string = '';
   dateTo: string = '';
+  sortOrder: 'desc' | 'asc' = 'desc';
   highlightedDocId: string | null = null;
   codeFilter: string | null = null;
 
@@ -238,6 +239,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
           currency: this.currencyFilter,
           dateFrom: this.dateFrom,
           dateTo: this.dateTo,
+          sortOrder: this.sortOrder,
           targetId
         },
         { forceRefresh: options?.forceRefresh }
@@ -345,6 +347,11 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     this.clearHighlightNow();
     this.currentPage = 1;
     this.loadDocumentsPage(this.stateService.activeYear);
+  }
+
+  toggleSortOrder(): void {
+    this.sortOrder = this.sortOrder === 'desc' ? 'asc' : 'desc';
+    this.onFilterChange();
   }
 
   clearDateFilter(): void {
@@ -577,7 +584,8 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
         extra: this.extraFilter,
         currency: this.currencyFilter,
         dateFrom: this.dateFrom,
-        dateTo: this.dateTo
+        dateTo: this.dateTo,
+        sortOrder: this.sortOrder
       });
 
       const activeFilters: FinancesExportFilterChip[] = [];
@@ -589,11 +597,19 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
       if (this.dateFrom) activeFilters.push({ label: this.translate.instant('COMMON.FROM'), value: this.dateFrom });
       if (this.dateTo) activeFilters.push({ label: this.translate.instant('FINANCES.DATE_TO'), value: this.dateTo });
 
+      const numberLocale = this.app.numberFormatLocale;
+      const numberFormatMode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
+      const calcAsLabel = this.translate.instant('REQUESTS.FIELDS.CALCULATED_AS');
+      const rateLabel = this.translate.instant('REQUESTS.FIELDS.EXCHANGE_RATE');
+      const isFxDoc = (d: DocumentRecord) => Boolean((d.currency === 'EUR' || d.originalCurrency) && d.exchangeRate);
+
       let sumGrossPln = 0;
       let sumNetPln = 0;
       for (const r of rows) {
-        sumGrossPln += Number(r.grossAmount) || 0;
-        sumNetPln += Number(r.netAmount) || 0;
+        const gPln = r.originalCurrency ? Number(r.grossAmount) || 0 : (r.currency === 'EUR' && r.exchangeRate ? (Number(r.grossAmount) || 0) * r.exchangeRate : Number(r.grossAmount) || 0);
+        const nPln = r.originalCurrency ? Number(r.netAmount) || 0 : (r.currency === 'EUR' && r.exchangeRate ? (Number(r.netAmount) || 0) * r.exchangeRate : Number(r.netAmount) || 0);
+        sumGrossPln += gPln;
+        sumNetPln += nPln;
       }
 
       const opts = {
@@ -604,29 +620,84 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
         activeFilters,
         kpis: [
           { label: this.translate.instant('COMMON.TOTAL'), value: String(rows.length) },
-          { label: this.translate.instant('COMMON.GROSS'), value: `${sumGrossPln.toFixed(2)} PLN` },
-          { label: this.translate.instant('COMMON.NET'), value: `${sumNetPln.toFixed(2)} PLN` }
+          { label: this.translate.instant('COMMON.GROSS'), value: formatExportAmount(sumGrossPln, 'PLN', numberLocale, numberFormatMode) },
+          { label: this.translate.instant('COMMON.NET'), value: formatExportAmount(sumNetPln, 'PLN', numberLocale, numberFormatMode) }
         ],
         csvSettings: this.app.configurations?.csvExportSettings,
         isEn,
+        numberFormatMode,
+        numberLocale,
         logoUrl: this.app.getOrganisationLogo(),
         columns: [
-          { header: this.translate.instant('FINANCES.DOCUMENTS.COL_DOC'), value: (d: DocumentRecord) => d.invoiceNumber || '' },
+          {
+            header: this.translate.instant('COMMON.NO_LP'),
+            value: (_d: DocumentRecord, idx: number = 0) =>
+              this.sortOrder === 'asc' ? idx + 1 : rows.length - idx,
+            align: 'center' as const,
+            nowrap: true,
+            decimals: 0
+          },
           { header: this.translate.instant('FINANCES.DOCUMENTS.COL_DATE'), value: (d: DocumentRecord) => (d.issuedOn || '').substring(0, 10) },
           { header: this.translate.instant('COMMON.TYPE'), value: (d: DocumentRecord) => d.documentType || '' },
-          { header: this.translate.instant('FINANCES.DOCUMENTS.FIELD_ISSUED_BY'), value: (d: DocumentRecord) => d.issuedBy || '' },
-          { header: this.translate.instant('COMMON.NOTES'), value: (d: DocumentRecord) => d.notes || '' },
+          {
+            header: this.translate.instant('FINANCES.DOCUMENTS.COL_DOC'),
+            value: (d: DocumentRecord) => d.invoiceNumber || '',
+            subValue: (d: DocumentRecord) => (d.ksefNumber ? `KSeF: ${d.ksefNumber}` : '')
+          },
+          {
+            header: this.translate.instant('FINANCES.DOCUMENTS.FIELD_ISSUED_BY'),
+            value: (d: DocumentRecord) => (d.documentType === 'REVENUE' ? (d.issuedTo || d.issuedBy) : d.issuedBy) || '',
+            subValue: (d: DocumentRecord) => d.notes || ''
+          },
           {
             header: this.translate.instant('FINANCES.DOCUMENTS.COL_ALLOC'),
             value: (d: DocumentRecord) =>
               (d.codeAllocations || [])
-                .map((a) => `${a.code || a.linkedCode || ''} (${Number(a.amount || 0).toFixed(2)})`)
-                .join('; ')
+                .map((a) => `${a.code || a.linkedCode || ''} (${formatExportAmount(Number(a.amount) || 0, d.currency || 'PLN', numberLocale, numberFormatMode)})`)
+                .join('; '),
+            items: (d: DocumentRecord) =>
+              (d.codeAllocations || []).map((a) => ({
+                label: a.code || a.linkedCode || '',
+                sub: Number(a.amount)
+                  ? formatExportAmount(Number(a.amount), d.currency || 'PLN', numberLocale, numberFormatMode)
+                  : ''
+              }))
           },
-          { header: this.translate.instant('COMMON.CURRENCY'), value: (d: DocumentRecord) => d.originalCurrency || d.currency || 'PLN' },
-          { header: `${this.translate.instant('COMMON.GROSS')} (PLN)`, value: (d: DocumentRecord) => Number(d.grossAmount) || 0, isNumeric: true },
-          { header: `${this.translate.instant('FINANCES.DOCUMENTS.COL_VAT')} (PLN)`, value: (d: DocumentRecord) => Number(d.vatAmount) || 0, isNumeric: true },
-          { header: `${this.translate.instant('COMMON.NET')} (PLN)`, value: (d: DocumentRecord) => Number(d.netAmount) || 0, isNumeric: true },
+          {
+            header: this.translate.instant('COMMON.GROSS'),
+            value: (d: DocumentRecord) => Number(d.originalCurrency ? (d.originalGrossAmount ?? d.grossAmount) : d.grossAmount) || 0,
+            currency: (d: DocumentRecord) => d.originalCurrency || d.currency || 'PLN',
+            subValue: (d: DocumentRecord) =>
+              isFxDoc(d)
+                ? `${calcAsLabel} ${formatExportAmount(d.originalCurrency ? d.grossAmount : (Number(d.grossAmount) || 0) * Number(d.exchangeRate), 'PLN', numberLocale, numberFormatMode)}`
+                : '',
+            isNumeric: true
+          },
+          {
+            header: this.translate.instant('FINANCES.DOCUMENTS.COL_VAT'),
+            value: (d: DocumentRecord) => Number(d.originalCurrency ? (d.originalVatAmount ?? 0) : d.vatAmount) || 0,
+            currency: (d: DocumentRecord) => d.originalCurrency || d.currency || 'PLN',
+            subValue: (d: DocumentRecord) =>
+              isFxDoc(d)
+                ? `${calcAsLabel} ${formatExportAmount(d.originalCurrency ? d.vatAmount : (Number(d.vatAmount) || 0) * Number(d.exchangeRate), 'PLN', numberLocale, numberFormatMode)}`
+                : '',
+            isNumeric: true
+          },
+          {
+            header: this.translate.instant('COMMON.NET'),
+            value: (d: DocumentRecord) => Number(d.originalCurrency ? (d.originalNetAmount ?? d.netAmount) : d.netAmount) || 0,
+            currency: (d: DocumentRecord) => d.originalCurrency || d.currency || 'PLN',
+            subValue: (d: DocumentRecord) =>
+              isFxDoc(d)
+                ? `${calcAsLabel} ${formatExportAmount(d.originalCurrency ? d.netAmount : (Number(d.netAmount) || 0) * Number(d.exchangeRate), 'PLN', numberLocale, numberFormatMode)}`
+                : '',
+            isNumeric: true
+          },
+          {
+            header: this.translate.instant('COMMON.CURRENCY'),
+            value: (d: DocumentRecord) => d.originalCurrency || d.currency || 'PLN',
+            subValue: (d: DocumentRecord) => (isFxDoc(d) ? `${rateLabel}: ${Number(d.exchangeRate).toFixed(4)}` : '')
+          },
           { header: this.translate.instant('COMMON.STATUS'), value: (d: DocumentRecord) => d.status || '' }
         ]
       };

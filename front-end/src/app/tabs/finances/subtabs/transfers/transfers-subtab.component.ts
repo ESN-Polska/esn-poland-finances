@@ -11,7 +11,7 @@ import { InternalTransfer } from '@models/subledgers.model';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { AppPermission } from '@models/configurations.model';
 import { TransferEditModalComponent } from '../../modals/transfer-edit-modal/transfer-edit-modal.component';
-import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip } from '../../utils/finances-table-export.util';
+import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip, formatExportAmount } from '../../utils/finances-table-export.util';
 
 @Component({
   selector: 'app-transfers-subtab',
@@ -36,6 +36,7 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
   searchQuery: string = '';
   dateFrom: string = '';
   dateTo: string = '';
+  sortOrder: 'desc' | 'asc' = 'desc';
   currentPage: number = 1;
   pageSize: number = 25;
   readonly pageSizeOptions: number[] = [25, 50, 100];
@@ -129,7 +130,7 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
     const from = (this.dateFrom || '').trim().substring(0, 10);
     const to = (this.dateTo || '').trim().substring(0, 10);
 
-    return this.transfers.filter((t) => {
+    const list = this.transfers.filter((t) => {
       const trDate = (t.date || '').substring(0, 10);
       if (from && (!trDate || trDate < from)) return false;
       if (to && (!trDate || trDate > to)) return false;
@@ -142,6 +143,8 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
         matchesSearch(t.amount, q)
       );
     });
+    const mult = this.sortOrder === 'asc' ? 1 : -1;
+    return list.sort((a, b) => (a.date || '').localeCompare(b.date || '') * mult);
   }
 
   get totalItems(): number {
@@ -174,6 +177,16 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
   clearDateFilter(): void {
     this.dateFrom = '';
     this.dateTo = '';
+    this.currentPage = 1;
+  }
+
+  toggleSortOrder(): void {
+    this.sortOrder = this.sortOrder === 'desc' ? 'asc' : 'desc';
+    this.currentPage = 1;
+  }
+
+  onSortChange(order: 'desc' | 'asc'): void {
+    this.sortOrder = order === 'asc' ? 'asc' : 'desc';
     this.currentPage = 1;
   }
 
@@ -220,6 +233,8 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
     if (this.dateFrom) activeFilters.push({ label: this.translate.instant('COMMON.FROM'), value: this.dateFrom });
     if (this.dateTo) activeFilters.push({ label: this.translate.instant('FINANCES.DATE_TO'), value: this.dateTo });
 
+    const numberLocale = this.app.numberFormatLocale;
+    const numberFormatMode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
     const totalAmt = Math.round(rows.reduce((s, r) => s + (Number(r.amount) || 0), 0) * 100) / 100;
     const opts = {
       title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.INTERNAL')} (${year})`,
@@ -229,16 +244,26 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
       activeFilters,
       kpis: [
         { label: this.translate.instant('COMMON.TOTAL'), value: String(rows.length) },
-        { label: this.translate.instant('COMMON.AMOUNT'), value: `${totalAmt.toFixed(2)} PLN` }
+        { label: this.translate.instant('COMMON.AMOUNT'), value: formatExportAmount(totalAmt, 'PLN', numberLocale, numberFormatMode) }
       ],
       csvSettings: this.app.configurations?.csvExportSettings,
       isEn,
+      numberFormatMode,
+      numberLocale,
       logoUrl: this.app.getOrganisationLogo(),
       columns: [
+        {
+          header: this.translate.instant('COMMON.NO_LP'),
+          value: (_t: InternalTransfer, idx: number = 0) =>
+            this.sortOrder === 'asc' ? idx + 1 : rows.length - idx,
+          align: 'center' as const,
+          nowrap: true,
+          decimals: 0
+        },
         { header: this.translate.instant('COMMON.DATE'), value: (t: InternalTransfer) => (t.date || '').substring(0, 10) },
         { header: this.translate.instant('FINANCES.TRANSFERS.COL_FROM'), value: (t: InternalTransfer) => t.fromBudgetCode || '' },
         { header: this.translate.instant('FINANCES.TRANSFERS.COL_TO'), value: (t: InternalTransfer) => t.toBudgetCode || '' },
-        { header: this.translate.instant('COMMON.AMOUNT'), value: (t: InternalTransfer) => Number(t.amount) || 0, isNumeric: true },
+        { header: this.translate.instant('COMMON.AMOUNT'), value: (t: InternalTransfer) => Number(t.amount) || 0, currency: 'PLN', isNumeric: true },
         { header: this.translate.instant('FINANCES.TRANSFERS.COL_JUSTIFICATION'), value: (t: InternalTransfer) => t.justification || '' }
       ]
     };
