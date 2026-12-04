@@ -174,9 +174,10 @@
           [emptyText]="'PORTAL.NO_BALANCE_OPERATIONS' | translate"
           [forceSignForAmounts]="true"
           [showCodeColumn]="false"
+          paymentStatusDisplay="NONE"
         ></app-scoped-items-list>
 
-        <!-- Group 2: Informational Documents & NIP-matched Invoices -->
+        <!-- Group 2: Issued invoices matched by NIP (informational) -->
         <app-scoped-items-list
           [title]="'PORTAL.SECTION_DOCUMENTS_TITLE' | translate"
           [subtitle]="'PORTAL.SECTION_DOCUMENTS_SUBTITLE' | translate"
@@ -184,6 +185,9 @@
           [items]="documentItems"
           [emptyText]="'PORTAL.NO_SECTION_DOCUMENTS' | translate"
           [showCodeColumn]="false"
+          [showTypeColumn]="false"
+          paymentStatusDisplay="COLUMN"
+          [enableIssuedInvoiceFilters]="true"
         ></app-scoped-items-list>
       </ng-container>
     </ng-container>

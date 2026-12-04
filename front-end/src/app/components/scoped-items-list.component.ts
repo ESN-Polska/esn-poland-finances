@@ -33,15 +33,38 @@ import { ContextItemKind, SanitizedItemAttachment, ScopedContextItem } from '../
           </div>
 
           <ion-select
-            *ngIf="availableKinds.length > 1"
+            *ngIf="showTypeColumn && availableKinds.length > 1"
             interface="popover"
             class="kindSelect"
             [(ngModel)]="selectedKind"
           >
-            <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
+            <ion-select-option value="ALL">{{ 'PORTAL.FILTER_ALL_TYPES' | translate }}</ion-select-option>
             <ion-select-option *ngFor="let k of availableKinds" [value]="k">
               {{ getKindLabelKey(k) | translate }}
             </ion-select-option>
+          </ion-select>
+
+          <ion-select
+            *ngIf="enableIssuedInvoiceFilters"
+            interface="popover"
+            class="kindSelect"
+            [(ngModel)]="selectedPaymentFilter"
+          >
+            <ion-select-option value="ALL">{{ 'PORTAL.FILTER_ALL_STATUSES' | translate }}</ion-select-option>
+            <ion-select-option value="PAID">{{ 'FINANCES.DOCUMENTS.STATUS_PAID' | translate }}</ion-select-option>
+            <ion-select-option value="PARTIALLY_PAID">{{ 'PORTAL.FILTER_PARTIALLY_PAID' | translate }}</ion-select-option>
+            <ion-select-option value="UNPAID">{{ 'FINANCES.DOCUMENTS.STATUS_UNPAID' | translate }}</ion-select-option>
+          </ion-select>
+
+          <ion-select
+            *ngIf="enableIssuedInvoiceFilters"
+            interface="popover"
+            class="kindSelect"
+            [(ngModel)]="selectedNipFilter"
+          >
+            <ion-select-option value="ALL">{{ 'PORTAL.FILTER_ALL_NIPS' | translate }}</ion-select-option>
+            <ion-select-option value="SECTION">{{ 'FINANCES.SECTIONS.MATCH_SECTION_NIP' | translate }}</ion-select-option>
+            <ion-select-option value="UNIVERSITY">{{ 'FINANCES.SECTIONS.MATCH_UNIVERSITY_NIP' | translate }}</ion-select-option>
           </ion-select>
 
           <div class="searchBox">
@@ -63,8 +86,9 @@ import { ContextItemKind, SanitizedItemAttachment, ScopedContextItem } from '../
           <thead>
             <tr>
               <th style="width: 110px">{{ 'COMMON.DATE' | translate }}</th>
-              <th style="width: 120px">{{ 'COMMON.TYPE' | translate }}</th>
+              <th style="width: 120px" *ngIf="showTypeColumn">{{ 'COMMON.TYPE' | translate }}</th>
               <th>{{ 'PORTAL.DESCRIPTION_COL' | translate }}</th>
+              <th style="width: 155px" *ngIf="paymentStatusDisplay === 'COLUMN'">{{ 'PORTAL.PAYMENT_STATUS_COL' | translate }}</th>
               <th style="width: 110px" *ngIf="showCodeColumn">{{ 'COMMON.CODE' | translate }}</th>
               <th style="text-align: right; width: 145px">{{ 'COMMON.AMOUNT' | translate }}</th>
               <th style="text-align: right; width: 84px">{{ 'PORTAL.FILES_COL' | translate }}</th>
@@ -73,7 +97,7 @@ import { ContextItemKind, SanitizedItemAttachment, ScopedContextItem } from '../
           <tbody>
             <tr *ngFor="let item of filteredItems">
               <td class="colDate">{{ item.date ? (item.date | appDate) : '—' }}</td>
-              <td>
+              <td *ngIf="showTypeColumn">
                 <span class="kindBadge" [class]="'kind-' + item.kind.toLowerCase()">
                   <ion-icon [name]="getKindIcon(item.kind)"></ion-icon>
                   <span>{{ getKindLabelKey(item.kind) | translate }}</span>
@@ -90,7 +114,7 @@ import { ContextItemKind, SanitizedItemAttachment, ScopedContextItem } from '../
                   </span>
                   <span
                     class="payBadge"
-                    *ngIf="item.paymentStatus"
+                    *ngIf="paymentStatusDisplay === 'CHIP' && item.paymentStatus"
                     [class]="'pay-' + item.paymentStatus.toLowerCase()"
                   >
                     {{
@@ -105,15 +129,23 @@ import { ContextItemKind, SanitizedItemAttachment, ScopedContextItem } from '../
                     <ion-icon name="return-down-forward-outline"></ion-icon>
                     <span class="ltDate">{{ lt.date ? (lt.date | appDate) : '—' }}</span>
                     <span class="ltTitle" [title]="lt.title">{{ lt.title }}</span>
-                    <span
-                      class="ltAmount"
-                      [class.pos]="lt.txAmount > 0"
-                      [class.neg]="lt.txAmount < 0"
-                    >
-                      {{ (lt.txAmount < 0 ? -lt.allocatedAmount : lt.allocatedAmount) | financeNumber:{ currency: lt.currency, forceSign: true } }}
+                    <span class="ltAmount">
+                      ({{ 'PORTAL.LINKED_TX_PREFIX' | translate }}: {{ lt.allocatedAmount | financeNumber:{ currency: lt.currency } }})
                     </span>
                   </div>
                 </div>
+              </td>
+              <td class="colPayStatus" *ngIf="paymentStatusDisplay === 'COLUMN'">
+                <span
+                  class="payBadge"
+                  *ngIf="item.paymentStatus"
+                  [class]="'pay-' + item.paymentStatus.toLowerCase()"
+                >
+                  {{
+                    getPaymentStatusKey(item.paymentStatus)
+                      | translate:{ paid: ((item.paidAmount || 0) | number:'1.2-2'), gross: ((item.grossAmount || 0) | number:'1.2-2') }
+                  }}
+                </span>
               </td>
               <td *ngIf="showCodeColumn">
                 <span class="codePill" *ngIf="item.matchedCode">{{ item.matchedCode }}</span>
@@ -169,9 +201,14 @@ export class ScopedItemsListComponent {
   @Input() onClearCodeFilter?: () => void;
   @Input() forceSignForAmounts: boolean = false;
   @Input() showCodeColumn: boolean = true;
+  @Input() showTypeColumn: boolean = true;
+  @Input() paymentStatusDisplay: 'CHIP' | 'COLUMN' | 'NONE' = 'CHIP';
+  @Input() enableIssuedInvoiceFilters: boolean = false;
 
   public searchQuery: string = '';
   public selectedKind: 'ALL' | ContextItemKind = 'ALL';
+  public selectedPaymentFilter: 'ALL' | 'PAID' | 'PARTIALLY_PAID' | 'UNPAID' = 'ALL';
+  public selectedNipFilter: 'ALL' | 'SECTION' | 'UNIVERSITY' = 'ALL';
 
   get availableKinds(): ContextItemKind[] {
     const seen = new Set<ContextItemKind>();
@@ -185,7 +222,25 @@ export class ScopedItemsListComponent {
     const q = normalizeSearchText(this.searchQuery);
     const codeFilterLower = (this.filterCode || '').trim().toLowerCase();
     return (this.items || []).filter((item) => {
-      if (this.selectedKind !== 'ALL' && item.kind !== this.selectedKind) return false;
+      if (this.showTypeColumn && this.selectedKind !== 'ALL' && item.kind !== this.selectedKind) return false;
+      if (this.enableIssuedInvoiceFilters) {
+        if (this.selectedPaymentFilter !== 'ALL' && item.paymentStatus !== this.selectedPaymentFilter) {
+          return false;
+        }
+        if (this.selectedNipFilter === 'SECTION') {
+          if (
+            item.linkSource !== 'SECTION_NIP' &&
+            item.linkSource !== 'BOTH_NIP' &&
+            item.linkSource !== 'CODE_AND_NIP'
+          ) {
+            return false;
+          }
+        } else if (this.selectedNipFilter === 'UNIVERSITY') {
+          if (item.linkSource !== 'UNIVERSITY_NIP' && item.linkSource !== 'BOTH_NIP') {
+            return false;
+          }
+        }
+      }
       if (codeFilterLower && (item.matchedCode || '').trim().toLowerCase() !== codeFilterLower) return false;
       if (!q) return true;
       const blob = [item.title, item.subtitle, item.matchedCode, item.date, item.displayAmount.toFixed(2)]

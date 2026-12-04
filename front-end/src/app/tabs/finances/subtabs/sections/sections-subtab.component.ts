@@ -28,7 +28,7 @@ import { SectionEditModalComponent } from '../../modals/section-edit-modal/secti
 import { DocumentEditModalComponent } from '../../modals/document-edit-modal/document-edit-modal.component';
 
 export interface SectionDrilldownEntry {
-  kind: 'DOCUMENT' | 'TRANSACTION';
+  kind: 'DOCUMENT' | 'TRANSACTION' | 'TRANSFER' | 'DELEGATION';
   date: string;
   title: string;
   subtitle: string;
@@ -37,7 +37,9 @@ export interface SectionDrilldownEntry {
   displayAmount: number;
   currency: 'PLN' | 'EUR';
   doc?: DocumentRecord;
-  paymentStatus?: 'PAID' | 'PARTIALLY_PAID' | 'UNPAID';
+  delegation?: DelegationRecord;
+  transferDirectionTag?: string;
+  transferInflow?: boolean;
   linkedTransactions?: LinkedTransactionSummary[];
 }
 
@@ -377,7 +379,7 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
     this.expandedSectionId = this.expandedSectionId === sectionId ? null : sectionId;
   }
 
-  getSectionDocumentAndTxEntries(sectionCode: string): SectionDrilldownEntry[] {
+  getSectionUnifiedOperations(sectionCode: string): SectionDrilldownEntry[] {
     const codeLower = (sectionCode || '').trim().toLowerCase();
     if (!codeLower) return [];
     const activeYear = this.stateService.activeYear;
@@ -404,11 +406,6 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
       const plnAbs = Math.round(nativeAmt * rate * 100) / 100;
       const flowType: 'REVENUE' | 'EXPENSE' = doc.documentType === 'REVENUE' ? 'REVENUE' : 'EXPENSE';
       const party = doc.documentType === 'REVENUE' ? doc.issuedTo || doc.issuedBy : doc.issuedBy;
-      const paymentStatus: 'PAID' | 'PARTIALLY_PAID' | 'UNPAID' = this.isIssuedDocPaid(doc)
-        ? 'PAID'
-        : this.isIssuedDocPartiallyPaid(doc)
-          ? 'PARTIALLY_PAID'
-          : 'UNPAID';
 
       entries.push({
         kind: 'DOCUMENT',
@@ -420,7 +417,6 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
         displayAmount: flowType === 'REVENUE' ? nativeAmt : -nativeAmt,
         currency: isEur ? 'EUR' : 'PLN',
         doc,
-        paymentStatus,
         linkedTransactions: this.getDocLinkedTransactions(doc)
       });
     }
@@ -462,6 +458,46 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
         amountPln: isInflow ? plnAbs : -plnAbs,
         displayAmount: isInflow ? nativeAmt : -nativeAmt,
         currency: isEur ? 'EUR' : 'PLN'
+      });
+    }
+
+    // 3. Internal transfers involving this section
+    for (const tr of this.getSectionTransfers(sectionCode)) {
+      const isInflow = (tr.toCode || '').trim().toLowerCase() === codeLower;
+      const amt = Math.round((Number(tr.amount) || 0) * 100) / 100;
+      const signed = isInflow ? amt : -amt;
+      entries.push({
+        kind: 'TRANSFER',
+        date: (tr.transferDate || '').substring(0, 10),
+        title: tr.justification || tr.title || tr.id,
+        subtitle:
+          tr.justification && tr.title && tr.title !== tr.justification
+            ? tr.title
+            : '',
+        flowType: isInflow ? 'REVENUE' : 'EXPENSE',
+        amountPln: signed,
+        displayAmount: signed,
+        currency: 'PLN',
+        transferDirectionTag: isInflow ? `← ${tr.fromCode}` : `→ ${tr.toCode}`,
+        transferInflow: isInflow
+      });
+    }
+
+    // 4. Delegations coded to this section (+ their linked bank transactions)
+    for (const d of this.getSectionDelegations(sectionCode)) {
+      const amt = Math.round(this.getSectionDelegationAmount(d, sectionCode) * 100) / 100;
+      const signed = amt > 0 ? -amt : 0;
+      entries.push({
+        kind: 'DELEGATION',
+        date: ((d.receivedDate || d.startDate) || '').substring(0, 10),
+        title: [d.sequenceNumber, d.recipientName].filter(Boolean).join(' • '),
+        subtitle: '',
+        flowType: 'EXPENSE',
+        amountPln: signed,
+        displayAmount: signed,
+        currency: 'PLN',
+        delegation: d,
+        linkedTransactions: this.getDelegationLinkedTransactions(d)
       });
     }
 
