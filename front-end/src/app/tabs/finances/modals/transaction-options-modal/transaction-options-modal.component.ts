@@ -14,6 +14,7 @@ import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { FinancesService } from '../../../../services/finances.service';
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { AppService } from '../../../../app.service';
+import { fetchNbpRateBeforeDate } from '../../utils/nbp-currency.util';
 
 export type PickerCategoryFilter = 'ALL' | 'DOCUMENT' | 'DELEGATION' | 'ADVANCE' | 'FISCAL_DAILY_REPORT';
 export type AdvanceLinkRole = 'PAYOUT' | 'SETTLEMENT';
@@ -63,6 +64,9 @@ export class TransactionOptionsModalComponent implements OnInit {
 
   public loading: boolean = false;
   public loadingAdjacent: boolean = false;
+  public isLoadingExchangeRate: boolean = false;
+  public resolvedExchangeRate?: number;
+  public resolvedExchangeDate?: string;
 
   // Assigned reconciliations
   public settlements: TransactionSettlement[] = [];
@@ -101,6 +105,13 @@ export class TransactionOptionsModalComponent implements OnInit {
   ngOnInit(): void {
     this.settlements = (this.transaction.settlements || []).map((s) => ({ ...s }));
     this.notes = this.transaction.notes || '';
+    this.resolvedExchangeRate =
+      Number(this.transaction.exchangeRate) > 0 ? Number(this.transaction.exchangeRate) : undefined;
+    this.resolvedExchangeDate = this.transaction.exchangeDate || undefined;
+
+    if ((this.transaction?.currency || 'PLN').toUpperCase() === 'EUR' && (!this.resolvedExchangeRate || !this.resolvedExchangeDate)) {
+      this.loadEurExchangeRateIfMissing();
+    }
 
     if (this.transaction.directCodeSplits?.length) {
       this.directSplits = this.transaction.directCodeSplits.map((s) => ({ ...s }));
@@ -121,6 +132,21 @@ export class TransactionOptionsModalComponent implements OnInit {
     }
 
     this.loadYearData(this.year, true);
+  }
+
+  private async loadEurExchangeRateIfMissing(): Promise<void> {
+    const baseDate = (this.transaction.bookingDate || this.transaction.operationDate || '').substring(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(baseDate)) return;
+    this.isLoadingExchangeRate = true;
+    try {
+      const nbp = await fetchNbpRateBeforeDate('EUR', baseDate);
+      if (nbp) {
+        this.resolvedExchangeRate = nbp.rate;
+        this.resolvedExchangeDate = nbp.date;
+      }
+    } finally {
+      this.isLoadingExchangeRate = false;
+    }
   }
 
   private async loadYearData(targetYear: number, isInitial: boolean = false): Promise<void> {
@@ -693,6 +719,10 @@ export class TransactionOptionsModalComponent implements OnInit {
     this.transaction.settlements = cleanedSettlements;
     this.transaction.directCodeSplits = cleanedSplits;
     this.transaction.notes = (this.notes || '').trim();
+    if ((this.transaction.currency || 'PLN').toUpperCase() === 'EUR' && this.resolvedExchangeRate && this.resolvedExchangeDate) {
+      this.transaction.exchangeRate = this.resolvedExchangeRate;
+      this.transaction.exchangeDate = this.resolvedExchangeDate;
+    }
     this.transaction.directBudgetCode =
       cleanedSettlements.length === 0 && cleanedSplits.length === 1
         ? cleanedSplits[0].code

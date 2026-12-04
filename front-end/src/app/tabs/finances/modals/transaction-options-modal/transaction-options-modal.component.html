@@ -42,9 +42,20 @@
           <span class="txAmount" [class.negative]="isOutflow" [class.positive]="!isOutflow">
             {{ transaction.amount | financeNumber:{ currency: transaction.currency, forceSign: true } }}
           </span>
-          <span class="txPlnHint" *ngIf="transaction.currency === 'EUR' && transaction.exchangeRate">
-            ≈ {{ (targetAmount * transaction.exchangeRate) | financeNumber:{ currency: 'PLN' } }}
-            (1 EUR = {{ transaction.exchangeRate | number:'1.4-4' }} PLN • {{ transaction.exchangeDate | appDate }})
+          <span class="txPlnHint" *ngIf="transaction.currency === 'EUR'">
+            <ng-container *ngIf="isLoadingExchangeRate">{{ 'FINANCES.DOCUMENTS.FX_LOADING' | translate }}</ng-container>
+            <ng-container *ngIf="!isLoadingExchangeRate && resolvedExchangeRate">
+              ≈ {{ (targetAmount * resolvedExchangeRate) | financeNumber:{ currency: 'PLN' } }}
+              (1 EUR = {{ resolvedExchangeRate | number:'1.4-4' }} PLN •
+              <a
+                *ngIf="resolvedExchangeDate; else plainHeaderNbpTpl"
+                [href]="'https://api.nbp.pl/api/exchangerates/rates/A/EUR/' + resolvedExchangeDate + '/'"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="nbpInlineLink"
+              >NBP ({{ resolvedExchangeDate | appDate }})</a>
+              <ng-template #plainHeaderNbpTpl>NBP</ng-template>)
+            </ng-container>
           </span>
         </div>
       </div>
@@ -396,15 +407,23 @@
       <ng-container *ngIf="showDirectSection || directSplits.length > 0">
         <p class="fxNote" *ngIf="transaction.currency === 'EUR'">
           <ion-icon name="swap-horizontal-outline"></ion-icon>
-          <span *ngIf="transaction.exchangeRate; else eurAutoTxHint">
-            {{ 'FINANCES.TRANSACTIONS.DIRECT_SPLIT_EUR_RATE' | translate:{
-              rate: (transaction.exchangeRate | number:'1.4-4'),
-              date: (transaction.exchangeDate | appDate),
-              pln: ((totalDirectSplitAmount * transaction.exchangeRate) | financeNumber:{ currency: 'PLN' })
+          <span *ngIf="isLoadingExchangeRate">{{ 'FINANCES.DOCUMENTS.FX_LOADING' | translate }}</span>
+          <span *ngIf="!isLoadingExchangeRate && resolvedExchangeRate; else eurAutoTxHint">
+            {{ 'FINANCES.TRANSACTIONS.DIRECT_SPLIT_EUR_CALC' | translate:{
+              rate: (resolvedExchangeRate | number:'1.4-4'),
+              pln: ((totalDirectSplitAmount * resolvedExchangeRate) | financeNumber:{ currency: 'PLN' })
             } }}
+            <a
+              *ngIf="resolvedExchangeDate; else plainDirectNbpTpl"
+              [href]="'https://api.nbp.pl/api/exchangerates/rates/A/EUR/' + resolvedExchangeDate + '/'"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="nbpInlineLink"
+            >NBP ({{ resolvedExchangeDate | appDate }})</a>
+            <ng-template #plainDirectNbpTpl>NBP</ng-template>
           </span>
           <ng-template #eurAutoTxHint>
-            {{ 'FINANCES.TRANSACTIONS.DIRECT_SPLIT_EUR_AUTO' | translate }}
+            <span *ngIf="!isLoadingExchangeRate">{{ 'FINANCES.TRANSACTIONS.DIRECT_SPLIT_EUR_AUTO' | translate }}</span>
           </ng-template>
         </p>
 

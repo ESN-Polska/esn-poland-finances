@@ -1687,6 +1687,7 @@
       "DIRECT_SPLIT_TITLE": "Direct Code Allocation / Split",
       "DIRECT_SPLIT_DESC": "For un-invoiced transactions (e.g. bank fees, interest, section transfers, technical delegation payouts).",
       "DIRECT_SPLIT_EUR_RATE": "Budget execution uses PLN ({{pln}}) at NBP rate 1 EUR = {{rate}} PLN as of {{date}}.",
+      "DIRECT_SPLIT_EUR_CALC": "Budget execution uses PLN ({{pln}}) • rate 1 EUR = {{rate}} PLN •",
       "DIRECT_SPLIT_EUR_AUTO": "EUR amount will be converted to PLN for budget execution using the NBP rate from the last working day before the transfer date.",
       "SPLIT_DESC_PH": "Description / notes...",
       "ADD_SPLIT_ROW_BTN": "Add split row",

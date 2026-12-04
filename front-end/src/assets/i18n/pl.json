@@ -1687,6 +1687,7 @@
       "DIRECT_SPLIT_TITLE": "Bezpośredni podział transakcji na pozycje",
       "DIRECT_SPLIT_DESC": "Dla operacji bezodcinkowych (np. prowizje bankowe, odsetki, zasilenia subkont sekcji, techniczne wypłaty delegacji).",
       "DIRECT_SPLIT_EUR_RATE": "Do budżetu wliczana jest kwota w PLN ({{pln}}) wg kursu NBP 1 EUR = {{rate}} PLN z dn. {{date}}.",
+      "DIRECT_SPLIT_EUR_CALC": "Do budżetu wliczana jest kwota w PLN ({{pln}}) • kurs 1 EUR = {{rate}} PLN •",
       "DIRECT_SPLIT_EUR_AUTO": "Kwota EUR zostanie przeliczona na PLN do budżetu wg kursu NBP z ostatniego dnia roboczego przed datą przelewu.",
       "SPLIT_DESC_PH": "Opis / tytuł podziału...",
       "ADD_SPLIT_ROW_BTN": "Dodaj kolejną linię podziału",

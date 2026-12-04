@@ -125,6 +125,16 @@
       font-size: 0.73rem;
       color: #2563eb;
       font-weight: 600;
+
+      .nbpInlineLink {
+        color: var(--ion-color-primary, #00aeef);
+        font-weight: 700;
+        text-decoration: none;
+
+        &:hover {
+          text-decoration: underline;
+        }
+      }
     }
   }
 }
@@ -685,12 +695,28 @@
   margin: 0;
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   font-size: 0.78rem;
+  line-height: 1.35;
   color: #1d4ed8;
-  background: rgba(59, 130, 246, 0.08);
-  padding: 6px 10px;
+  background: rgba(59, 130, 246, 0.1);
+  padding: 7px 10px;
   border-radius: 6px;
+
+  ion-icon {
+    flex-shrink: 0;
+  }
+
+  .nbpInlineLink {
+    color: var(--ion-color-primary, #00aeef);
+    font-weight: 700;
+    text-decoration: none;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
 }
 
 .splitsList {
@@ -796,6 +822,15 @@ body.dark {
         color: #94a3b8;
       }
     }
+
+    .txSummaryRight .txPlnHint {
+      color: #93c5fd;
+    }
+  }
+
+  .fxNote {
+    color: #bfdbfe;
+    background: rgba(59, 130, 246, 0.18);
   }
 
   .allocationMeterBlock {

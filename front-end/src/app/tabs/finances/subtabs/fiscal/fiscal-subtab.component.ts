@@ -39,7 +39,6 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
 
   reports: FiscalMonthlyReport[] = [];
   loading: boolean = true;
-  sortOrder: 'desc' | 'asc' = 'desc';
   selectedMonthReport: FiscalMonthlyReport | null = null;
 
   editingMonthlyNotes: boolean = false;
@@ -100,8 +99,6 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
   private restoreViewState(year: number, opts?: { resetIfUnset?: boolean }): void {
     const saved = this.stateService.getSubtabViewState('FISCAL', year);
     const reset = Boolean(opts?.resetIfUnset);
-    if (saved.sortOrder !== undefined) this.sortOrder = saved.sortOrder;
-    else if (reset) this.sortOrder = 'desc';
 
     const f = saved.filters || {};
     const m = f['selectedMonthNumber'];
@@ -116,7 +113,6 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
     this.stateService.saveSubtabViewState(
       'FISCAL',
       {
-        sortOrder: this.sortOrder,
         filters: {
           selectedMonthNumber: this.selectedMonthReport?.monthNumber ?? this.restoredMonthNumber ?? null
         }
@@ -233,34 +229,21 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
 
   get sortedDailyReports(): FiscalDailyReport[] {
     const list = this.selectedMonthReport?.dailyReports || [];
-    const mult = this.sortOrder === 'asc' ? 1 : -1;
     return [...list].sort((a, b) => {
       const dateA = (a.saleDate || a.printDate || '').substring(0, 10);
       const dateB = (b.saleDate || b.printDate || '').substring(0, 10);
-      const cmp = dateA.localeCompare(dateB) * mult;
+      const cmp = dateA.localeCompare(dateB);
       if (cmp !== 0) return cmp;
       return (a.reportNumber || a.dailyReportNumber || '').localeCompare(
         b.reportNumber || b.dailyReportNumber || '',
         'pl',
         { numeric: true }
-      ) * mult;
+      );
     });
   }
 
   getDailyReportOriginalIndex(daily: FiscalDailyReport): number {
     return (this.selectedMonthReport?.dailyReports || []).indexOf(daily);
-  }
-
-  toggleSortOrder(): void {
-    this.stateService.cancelPendingScrollRestore('FISCAL');
-    this.sortOrder = this.sortOrder === 'desc' ? 'asc' : 'desc';
-    this.saveViewState();
-  }
-
-  onSortChange(order: 'desc' | 'asc'): void {
-    this.stateService.cancelPendingScrollRestore('FISCAL');
-    this.sortOrder = order === 'asc' ? 'asc' : 'desc';
-    this.saveViewState();
   }
 
   selectMonth(report: FiscalMonthlyReport): void {
