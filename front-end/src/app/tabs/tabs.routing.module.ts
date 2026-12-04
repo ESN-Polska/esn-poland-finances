@@ -29,6 +29,14 @@ const routes: Routes = [
         loadChildren: () => import('./finances/finances.module').then((m) => m.FinancesModule)
       },
       {
+        path: 'my-section',
+        loadComponent: () => import('./my-section/my-section.page').then((m) => m.MySectionPage)
+      },
+      {
+        path: 'my-budget',
+        loadComponent: () => import('./my-budget/my-budget.page').then((m) => m.MyBudgetPage)
+      },
+      {
         path: 'profile',
         loadChildren: () => import('./profile/profile.module').then((m) => m.ProfileModule)
       },

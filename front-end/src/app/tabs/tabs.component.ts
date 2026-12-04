@@ -5,6 +5,7 @@ import { Subscription } from 'rxjs';
 import { AppPermission } from '@models/configurations.model';
 import { User } from '@models/user.model';
 import { AppService } from '../app.service';
+import { AssignedContextsService } from '../services/assigned-contexts.service';
 
 @Component({
   selector: 'app-tabs',
@@ -24,6 +25,7 @@ export class TabsComponent implements OnInit, OnDestroy {
 
   constructor(
     public app: AppService,
+    private assignedContextsService: AssignedContextsService,
     private menuCtrl: MenuController,
     private modalCtrl: ModalController,
     private router: Router
@@ -32,6 +34,11 @@ export class TabsComponent implements OnInit, OnDestroy {
   public ngOnInit(): void {
     this.userSub = this.app.user$.subscribe(user => {
       this.checkAndPromptPrimarySection(user);
+      if (user && !user.isGuest) {
+        void this.assignedContextsService.ensureLoaded().catch(() => {});
+      } else {
+        this.assignedContextsService.clear();
+      }
     });
   }
 
@@ -142,6 +149,14 @@ export class TabsComponent implements OnInit, OnDestroy {
       user.hasPermission(AppPermission.FINANCES.INTERNAL) ||
       user.hasPermission(AppPermission.FINANCES.DEPOSITS)
     );
+  }
+
+  public canAccessMySection(): boolean {
+    return this.assignedContextsService.canAccessMySectionTab;
+  }
+
+  public canAccessMyBudget(): boolean {
+    return this.assignedContextsService.canAccessMyBudgetTab;
   }
 
   public canAccessConfigurations(): boolean {

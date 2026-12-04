@@ -24,6 +24,8 @@ export const DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER = [
   'EXPORTS',
   'REQUESTS',
   'FINANCES',
+  'SECTION_PORTAL',
+  'BUDGET_PORTAL',
   'OPTIONS'
 ] as const;
 
@@ -289,6 +291,48 @@ export const OAUTH_ROLE_OPTIONS = [
   'PL:country-esncard',
   'PL:country-alumnus'
 ];
+
+/** Local section role suffixes published by ESN Accounts (scoped as [SECTION-CODE]:<suffix>). */
+export const SECTION_OAUTH_ROLE_SUFFIXES = [
+  'section-president',
+  'section-vice_president',
+  'section-treasurer',
+  'section-communication',
+  'section-regular_board_member',
+  'section-secretary',
+  'section-board_support',
+  'section-webmaster',
+  'section-project_coordinator',
+  'section-activity_coordinator',
+  'section-event_coordinator',
+  'section-esncard',
+  'section-active_member',
+  'section-alumnus'
+] as const;
+
+export interface SectionPortalConfiguration {
+  enabled: boolean;
+  allowedSectionRoles: string[];
+  customSectionRolePatterns: string[];
+}
+
+export const DEFAULT_SECTION_PORTAL_CONFIGURATION: SectionPortalConfiguration = {
+  enabled: true,
+  allowedSectionRoles: ['section-president', 'section-treasurer'],
+  customSectionRolePatterns: []
+};
+
+export interface BudgetPortalConfiguration {
+  enabled: boolean;
+  showInactiveSubBudgets: boolean;
+  globalViewerRolePatterns: string[];
+}
+
+export const DEFAULT_BUDGET_PORTAL_CONFIGURATION: BudgetPortalConfiguration = {
+  enabled: true,
+  showInactiveSubBudgets: true,
+  globalViewerRolePatterns: []
+};
 
 /** Alias for existing front-end configuration components */
 export const CAS_PERMISSION_OPTIONS = OAUTH_ROLE_OPTIONS;
@@ -607,7 +651,9 @@ export const DEFAULT_CONFIGURATIONS = {
   bankExportSettings: DEFAULT_BANK_EXPORT_SETTINGS,
   financesPageSectionsOrder: [...DEFAULT_FINANCES_PAGE_SECTIONS_ORDER],
   requestsConfig: DEFAULT_REQUESTS_CONFIGURATIONS,
-  financesConfig: DEFAULT_FINANCES_CONFIGURATIONS
+  financesConfig: DEFAULT_FINANCES_CONFIGURATIONS,
+  sectionPortalConfig: DEFAULT_SECTION_PORTAL_CONFIGURATION,
+  budgetPortalConfig: DEFAULT_BUDGET_PORTAL_CONFIGURATION
 };
 
 /**
@@ -662,6 +708,10 @@ export class Configurations extends Resource {
   requestsConfig: RequestsModuleConfigurations;
   /** Dedicated settings for finances module. */
   financesConfig: FinancialModuleConfigurations;
+  /** Settings controlling read-only access to the My Section portal tab. */
+  sectionPortalConfig: SectionPortalConfiguration;
+  /** Settings controlling read-only access to the My Budget portal tab. */
+  budgetPortalConfig: BudgetPortalConfiguration;
   /** Last update timestamp (ISO string), used for optimistic concurrency control. */
   updatedAt?: string;
 
@@ -863,6 +913,22 @@ export class Configurations extends Resource {
         resolvedSections.push('REQUESTS');
       }
     }
+    if (resolvedSections.length > 0 && !resolvedSections.includes('SECTION_PORTAL')) {
+      const financesIdx = resolvedSections.indexOf('FINANCES');
+      if (financesIdx !== -1) {
+        resolvedSections.splice(financesIdx + 1, 0, 'SECTION_PORTAL');
+      } else {
+        resolvedSections.push('SECTION_PORTAL');
+      }
+    }
+    if (resolvedSections.length > 0 && !resolvedSections.includes('BUDGET_PORTAL')) {
+      const sectionPortalIdx = resolvedSections.indexOf('SECTION_PORTAL');
+      if (sectionPortalIdx !== -1) {
+        resolvedSections.splice(sectionPortalIdx + 1, 0, 'BUDGET_PORTAL');
+      } else {
+        resolvedSections.push('BUDGET_PORTAL');
+      }
+    }
     for (const section of DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER) {
       if (!resolvedSections.includes(section)) {
         resolvedSections.push(section);
@@ -938,6 +1004,51 @@ export class Configurations extends Resource {
           : DEFAULT_KSEF_CONFIGURATION.generatePdfOnSync,
         initialSyncFromDate: this.clean(x.financesConfig.ksefConfig.initialSyncFromDate, String, '')
       } : undefined
+    };
+
+    this.sectionPortalConfig = {
+      enabled:
+        x.sectionPortalConfig?.enabled !== undefined
+          ? Boolean(x.sectionPortalConfig.enabled)
+          : DEFAULT_SECTION_PORTAL_CONFIGURATION.enabled,
+      allowedSectionRoles: Array.from(
+        new Set(
+          (x.sectionPortalConfig?.allowedSectionRoles !== undefined
+            ? this.cleanArray(x.sectionPortalConfig.allowedSectionRoles, String)
+            : DEFAULT_SECTION_PORTAL_CONFIGURATION.allowedSectionRoles
+          )
+            .map(r => String(r || '').trim().toLowerCase())
+            .filter(Boolean)
+        )
+      ),
+      customSectionRolePatterns: Array.from(
+        new Set(
+          this.cleanArray(x.sectionPortalConfig?.customSectionRolePatterns, String)
+            .map(p => String(p || '').trim())
+            .filter(Boolean)
+        )
+      )
+    };
+
+    this.budgetPortalConfig = {
+      enabled:
+        x.budgetPortalConfig?.enabled !== undefined
+          ? Boolean(x.budgetPortalConfig.enabled)
+          : DEFAULT_BUDGET_PORTAL_CONFIGURATION.enabled,
+      showInactiveSubBudgets:
+        x.budgetPortalConfig?.showInactiveSubBudgets !== undefined
+          ? Boolean(x.budgetPortalConfig.showInactiveSubBudgets)
+          : DEFAULT_BUDGET_PORTAL_CONFIGURATION.showInactiveSubBudgets,
+      globalViewerRolePatterns: Array.from(
+        new Set(
+          (x.budgetPortalConfig?.globalViewerRolePatterns !== undefined
+            ? this.cleanArray(x.budgetPortalConfig.globalViewerRolePatterns, String)
+            : DEFAULT_BUDGET_PORTAL_CONFIGURATION.globalViewerRolePatterns
+          )
+            .map(p => String(p || '').trim())
+            .filter(Boolean)
+        )
+      )
     };
 
     const defaultWarning = DEFAULT_CONFIGURATIONS.rulesWarningText;
@@ -1265,6 +1376,8 @@ export class Configurations extends Resource {
     );
     this.csvExportSettings = cleanCsvExportSettings(safeData.csvExportSettings);
     this.requestsConfig = safeData.requestsConfig || DEFAULT_REQUESTS_CONFIGURATIONS;
+    this.sectionPortalConfig = safeData.sectionPortalConfig || DEFAULT_SECTION_PORTAL_CONFIGURATION;
+    this.budgetPortalConfig = safeData.budgetPortalConfig || DEFAULT_BUDGET_PORTAL_CONFIGURATION;
   }
 
   hasAdminGroup(): boolean {

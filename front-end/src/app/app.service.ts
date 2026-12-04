@@ -19,6 +19,7 @@ const LANG_KEY = 'app_lang';
 const THEME_PREFERENCE_STORAGE_KEY = 'themePreference';
 const DEFAULT_BANK_KEY = 'user_default_bank';
 const IMPERSONATION_ROLE_STORAGE_KEY = 'app_impersonation_role';
+const IMPERSONATION_IGNORE_ASSIGNED_CONTEXTS_KEY = 'app_impersonation_ignore_assigned_contexts';
 const RETURN_URL_KEY = 'auth_return_url';
 
 const APP_ICON_DEFAULT = 'assets/icons/icon.svg';
@@ -47,6 +48,7 @@ export class AppService {
   public impersonatedRole = 'STANDARD_USER';
   public impersonatedPersonaTitle = '';
   public impersonationSessionId = 0;
+  public ignoreAssignedContextsInPreview = false;
 
   public themePreference: ThemePreference = 'auto';
   public accentColor: AccentColor = 'default';
@@ -153,6 +155,8 @@ export class AppService {
       }
 
       if (u?.isAdministrator && typeof window !== 'undefined' && window.sessionStorage) {
+        this.ignoreAssignedContextsInPreview =
+          window.sessionStorage.getItem(IMPERSONATION_IGNORE_ASSIGNED_CONTEXTS_KEY) === '1';
         const savedImpersonationRole = window.sessionStorage.getItem(IMPERSONATION_ROLE_STORAGE_KEY);
         if (savedImpersonationRole) {
           this.changeImpersonatedRole(savedImpersonationRole);
@@ -523,6 +527,32 @@ export class AppService {
   private clearPersistedImpersonationRole(): void {
     if (typeof window !== 'undefined' && window.sessionStorage) {
       window.sessionStorage.removeItem(IMPERSONATION_ROLE_STORAGE_KEY);
+    }
+  }
+
+  public setIgnoreAssignedContextsInPreview(ignore: boolean): void {
+    this.ignoreAssignedContextsInPreview = Boolean(ignore);
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      if (this.ignoreAssignedContextsInPreview) {
+        window.sessionStorage.setItem(IMPERSONATION_IGNORE_ASSIGNED_CONTEXTS_KEY, '1');
+      } else {
+        window.sessionStorage.removeItem(IMPERSONATION_IGNORE_ASSIGNED_CONTEXTS_KEY);
+      }
+    }
+    this.impersonationSessionId++;
+    if (
+      this.isImpersonating &&
+      this.ignoreAssignedContextsInPreview &&
+      (this.router.url.startsWith('/t/my-section') || this.router.url.startsWith('/t/my-budget'))
+    ) {
+      const user = this.currentUser;
+      const hasPreviewAllRights = Boolean(
+        user &&
+          (user.isAdministrator || user.isManager || user.hasPermission(AppPermission.FINANCES.PARENT))
+      );
+      if (!hasPreviewAllRights) {
+        this.goTo(['/t/home']);
+      }
     }
   }
 

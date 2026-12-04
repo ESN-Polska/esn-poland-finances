@@ -1,0 +1,233 @@
+<ion-content class="portalContent">
+  <div class="portalContainer">
+    <div class="loadingWrapper" *ngIf="loading">
+      <ion-spinner name="crescent" color="primary"></ion-spinner>
+      <p>{{ 'COMMON.LOADING' | translate }}</p>
+    </div>
+
+    <ng-container *ngIf="!loading">
+      <!-- Top Bar: Sub-budget Selector & Admin Preview -->
+      <div class="portalToolbar">
+        <div class="toolbarLeft">
+          <div class="titleIconWrap">
+            <ion-icon name="wallet-outline"></ion-icon>
+          </div>
+          <div>
+            <h1>{{ 'TABS.MY_BUDGET' | translate }}</h1>
+            <p class="subtitle">{{ 'PORTAL.MY_BUDGET_SUBTITLE' | translate }}</p>
+          </div>
+        </div>
+
+        <div class="toolbarRight">
+          <label class="previewTogglePill" *ngIf="canPreviewAll">
+            <ion-toggle
+              [ngModel]="previewAll"
+              (ngModelChange)="onTogglePreviewAll($event)"
+              color="primary"
+            ></ion-toggle>
+            <span>{{ 'PORTAL.PREVIEW_ALL_TOGGLE' | translate }}</span>
+          </label>
+
+          <div class="controlGroup" *ngIf="subBudgets.length > 1">
+            <span class="ctrlLbl">{{ 'PORTAL.SELECT_BUDGET' | translate }}:</span>
+            <ion-select
+              interface="popover"
+              class="portalSelect"
+              [ngModel]="selectedMeetingId"
+              (ngModelChange)="onSubBudgetChange($event)"
+            >
+              <ion-select-option *ngFor="let m of subBudgets" [value]="m.id">
+                {{ formatOptionLabel(m) }}
+              </ion-select-option>
+            </ion-select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Empty State -->
+      <div class="emptyPortalCard" *ngIf="!activeSubBudget">
+        <ion-icon name="wallet-outline"></ion-icon>
+        <h3>{{ 'PORTAL.NO_BUDGETS_TITLE' | translate }}</h3>
+        <p>{{ 'PORTAL.NO_BUDGETS_DESC' | translate }}</p>
+      </div>
+
+      <!-- Selected Sub-budget Dashboard -->
+      <ng-container *ngIf="activeSubBudget as sb">
+        <div class="overviewCard">
+          <div class="overviewHeader">
+            <div class="titleBlock">
+              <h2>{{ sb.name }}</h2>
+              <div class="badgesRow">
+                <span class="yearBadge">{{ sb.year }}</span>
+                <span class="termBadge" *ngIf="sb.subBudgetKind === 'GROUP' && sb.termPeriod">
+                  {{ getTermLabelKey(sb.termPeriod) | translate }}
+                </span>
+                <span
+                  class="statusBadge"
+                  [class.active]="isSubBudgetActive(sb)"
+                  [class.inactive]="!isSubBudgetActive(sb)"
+                >
+                  {{ (isSubBudgetActive(sb) ? 'COMMON.ACTIVE' : 'COMMON.INACTIVE') | translate }}
+                </span>
+              </div>
+              <div class="metaLine" *ngIf="sb.startDate || sb.endDate || sb.city || sb.notes">
+                <span *ngIf="sb.startDate">{{ sb.startDate | appDate }}</span>
+                <span *ngIf="sb.startDate && sb.endDate"> – </span>
+                <span *ngIf="sb.endDate">{{ sb.endDate | appDate }}</span>
+                <span *ngIf="sb.city"> • {{ sb.city }}</span>
+                <span *ngIf="sb.notes"> • {{ sb.notes }}</span>
+              </div>
+            </div>
+
+            <a
+              *ngIf="sb.subBudgetKind !== 'GROUP' && sb.budgetUrl"
+              [href]="sb.budgetUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="sheetLinkBtn"
+            >
+              <ion-icon name="open-outline"></ion-icon>
+              <span>{{ 'FINANCES.MEETINGS.OPEN_SPREADSHEET' | translate }}</span>
+            </a>
+          </div>
+
+          <!-- KPI for GROUP (Operational) -->
+          <div class="kpiGrid" *ngIf="sb.subBudgetKind === 'GROUP'">
+            <div class="kpiTile">
+              <span class="kpiLbl">{{ 'COMMON.PLAN' | translate }}</span>
+              <strong class="kpiVal">{{ sb.plannedAmount | financeNumber:{ currency: 'PLN' } }}</strong>
+            </div>
+            <div class="kpiTile">
+              <span class="kpiLbl">{{ 'COMMON.EXECUTION' | translate }}</span>
+              <strong class="kpiVal exec">{{ sb.totalCost | financeNumber:{ currency: 'PLN' } }}</strong>
+            </div>
+            <div class="kpiTile">
+              <span class="kpiLbl">{{ 'FINANCES.MEETINGS.COL_PCT' | translate }}</span>
+              <ng-container *ngIf="getPct(sb.totalCost, sb.plannedAmount) as gPct; else noGroupPctTpl">
+                <strong
+                  class="kpiVal"
+                  [class.warn]="gPct > 85 && gPct <= 100"
+                  [class.danger]="gPct > 100"
+                >
+                  {{ gPct | number:'1.1-1' }}%
+                </strong>
+              </ng-container>
+              <ng-template #noGroupPctTpl><strong class="kpiVal">—</strong></ng-template>
+            </div>
+          </div>
+
+          <!-- KPI for EVENT (Meetings & Projects) -->
+          <div class="kpiGrid" *ngIf="sb.subBudgetKind !== 'GROUP'">
+            <div class="kpiTile">
+              <span class="kpiLbl">{{ 'COMMON.REVENUE' | translate }}</span>
+              <strong class="kpiVal rev">{{ sb.totalRevenue | financeNumber:{ currency: 'PLN' } }}</strong>
+            </div>
+            <div class="kpiTile">
+              <span class="kpiLbl">{{ 'COMMON.EXPENSES' | translate }}</span>
+              <strong class="kpiVal exp">{{ sb.totalCost | financeNumber:{ currency: 'PLN' } }}</strong>
+            </div>
+            <div class="kpiTile" *ngIf="sb.federationGrant">
+              <span class="kpiLbl">Grant</span>
+              <strong class="kpiVal">{{ sb.federationGrant | financeNumber:{ currency: 'PLN' } }}</strong>
+            </div>
+            <div class="kpiTile">
+              <span class="kpiLbl">{{ 'FINANCES.MEETINGS.COL_RESULT' | translate }}</span>
+              <strong
+                class="kpiVal"
+                [class.rev]="sb.actualResult >= 0"
+                [class.exp]="sb.actualResult < 0"
+              >
+                {{ sb.actualResult | financeNumber:{ currency: 'PLN', forceSign: true } }}
+              </strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- GROUP Child Lines Read-Only Table -->
+        <div class="linesCard" *ngIf="sb.subBudgetKind === 'GROUP'">
+          <div class="linesCardHeader">
+            <h3>{{ 'FINANCES.MEETINGS.LINES_SECTION_TITLE' | translate }}</h3>
+            <span class="filterHint">{{ 'PORTAL.CLICK_LINE_TO_FILTER' | translate }}</span>
+          </div>
+          <div class="tableWrapper" *ngIf="sb.lines?.length; else emptyLinesTpl">
+            <table class="linesTable">
+              <thead>
+                <tr>
+                  <th style="width: 150px">{{ 'COMMON.CODE' | translate }}</th>
+                  <th>{{ 'COMMON.NAME' | translate }}</th>
+                  <th style="width: 140px">{{ 'FINANCES.MEETINGS.COL_PARENT_LINE' | translate }}</th>
+                  <th style="text-align: right; width: 120px">{{ 'COMMON.PLAN' | translate }}</th>
+                  <th style="text-align: right; width: 120px">{{ 'COMMON.EXECUTION' | translate }}</th>
+                  <th style="text-align: center; width: 90px">{{ 'FINANCES.MEETINGS.COL_PCT' | translate }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  *ngFor="let ln of sb.lines"
+                  class="lineRow"
+                  [class.selectedLine]="filterLineCode && filterLineCode.toLowerCase() === ln.code.toLowerCase()"
+                  (click)="toggleLineCodeFilter(ln.code)"
+                >
+                  <td><span class="codeBadge">{{ ln.code }}</span></td>
+                  <td>
+                    <strong>{{ ln.name }}</strong>
+                    <div class="lineNotes" *ngIf="ln.notes">{{ ln.notes }}</div>
+                  </td>
+                  <td>
+                    <span class="parentCodeText">{{ ln.expenseBudgetCode || sb.expenseBudgetCode || '—' }}</span>
+                  </td>
+                  <td style="text-align: right; font-weight: 600">
+                    {{ ln.plannedAmount | financeNumber:{ currency: 'PLN' } }}
+                  </td>
+                  <td style="text-align: right; font-weight: 700; color: var(--ion-color-primary, #00aeef)">
+                    {{ (ln.actualAmount || 0) | financeNumber:{ currency: 'PLN' } }}
+                  </td>
+                  <td style="text-align: center">
+                    <ng-container *ngIf="getPct(ln.actualAmount, ln.plannedAmount) as lnPct; else noLnPctTpl">
+                      <span [class.warn]="lnPct > 85 && lnPct <= 100" [class.danger]="lnPct > 100">
+                        {{ lnPct | number:'1.1-1' }}%
+                      </span>
+                    </ng-container>
+                    <ng-template #noLnPctTpl><span>—</span></ng-template>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <ng-template #emptyLinesTpl>
+            <div class="emptyMini">{{ 'FINANCES.MEETINGS.NO_LINES_IN_GROUP' | translate }}</div>
+          </ng-template>
+        </div>
+
+        <div class="itemsLoadingBar" *ngIf="loadingItems">
+          <ion-progress-bar type="indeterminate"></ion-progress-bar>
+        </div>
+
+        <!-- Execution items -->
+        <app-scoped-items-list
+          [title]="'FINANCES.BUDGET.LINKED_MODAL_SECTION_EXECUTION' | translate"
+          [subtitle]="'PORTAL.BUDGET_EXECUTION_SUBTITLE' | translate"
+          icon="receipt-outline"
+          [items]="executionItems"
+          [emptyText]="'PORTAL.NO_BUDGET_OPERATIONS' | translate"
+          [filterCode]="filterLineCode"
+          [onClearCodeFilter]="clearLineCodeFilter"
+          [forceSignForAmounts]="sb.subBudgetKind !== 'GROUP'"
+          [showCodeColumn]="sb.subBudgetKind === 'GROUP'"
+        ></app-scoped-items-list>
+
+        <!-- Info items (Advances, Settlement txs) -->
+        <app-scoped-items-list
+          *ngIf="infoItems.length > 0"
+          [title]="'FINANCES.BUDGET.LINKED_MODAL_SECTION_INFO' | translate"
+          icon="information-circle-outline"
+          [items]="infoItems"
+          [emptyText]="'PORTAL.NO_BUDGET_OPERATIONS' | translate"
+          [filterCode]="filterLineCode"
+          [onClearCodeFilter]="clearLineCodeFilter"
+          [showCodeColumn]="sb.subBudgetKind === 'GROUP'"
+        ></app-scoped-items-list>
+      </ng-container>
+    </ng-container>
+  </div>
+</ion-content>

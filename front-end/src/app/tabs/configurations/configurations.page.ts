@@ -18,6 +18,7 @@ import { ThreadSubjectModalComponent } from './threadSubjectModal.component';
 import { FinancesStateService } from '@app/services/finances-state.service';
 import { FinancesService } from '@app/services/finances.service';
 import { KsefSyncService } from '@app/services/ksef-sync.service';
+import { AssignedContextsService } from '@app/services/assigned-contexts.service';
 import { AnnualBudget } from '@models/annual-budget.model';
 
 import {
@@ -32,6 +33,9 @@ import {
   EmailTemplates,
   EmailTemplateTypes,
   OAUTH_ROLE_OPTIONS,
+  SECTION_OAUTH_ROLE_SUFFIXES,
+  DEFAULT_SECTION_PORTAL_CONFIGURATION,
+  DEFAULT_BUDGET_PORTAL_CONFIGURATION,
   UsersOriginDisplayOptions,
   CsvColumnCategory,
   CsvExportColumnConfig,
@@ -133,6 +137,9 @@ export class ConfigurationsPage implements OnInit {
   ksefKeyPemInput: string = '';
   ksefPassphraseInput: string = '';
   ksefSubjectIdentifierType: 'certificateSubject' | 'certificateFingerprint' = 'certificateSubject';
+
+  readonly sectionOAuthRoleSuffixes = SECTION_OAUTH_ROLE_SUFFIXES;
+  customBudgetRolePatternsText: string = '';
   showKsefCredentialsForm: boolean = false;
   isSavingKsefCredentials: boolean = false;
   isTestingKsef: boolean = false;
@@ -154,7 +161,8 @@ export class ConfigurationsPage implements OnInit {
     public app: AppService,
     private financesStateService: FinancesStateService,
     private financesService: FinancesService,
-    public ksefSyncService: KsefSyncService
+    public ksefSyncService: KsefSyncService,
+    public assignedContextsService: AssignedContextsService
   ) {}
 
   ionViewWillEnter(): void {
@@ -236,6 +244,7 @@ export class ConfigurationsPage implements OnInit {
         this.pageSections = this.configurations.configurationPageSectionsOrder;
       }
       this.oauthRoleOptions = this.getActiveOAuthRoleOptions();
+      this.syncBudgetPortalPatternsText();
     }
 
     if (this.app.isImpersonating) {
@@ -285,6 +294,9 @@ export class ConfigurationsPage implements OnInit {
     try {
       this.configurations = await this.configurationsService.get();
       this.ensureKsefConfig();
+      this.ensureSectionPortalConfig();
+      this.ensureBudgetPortalConfig();
+      this.syncBudgetPortalPatternsText();
       this.app.configurations = this.configurations;
       this.oauthRoleOptions = this.getActiveOAuthRoleOptions();
       if (this.app.currentUser && !this.app.isImpersonating) {
@@ -361,6 +373,12 @@ export class ConfigurationsPage implements OnInit {
       );
     }
     if (section === 'FINANCES') {
+      return (
+        user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
+        user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
+      );
+    }
+    if (section === 'SECTION_PORTAL' || section === 'BUDGET_PORTAL') {
       return (
         user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
         user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
@@ -645,6 +663,14 @@ export class ConfigurationsPage implements OnInit {
     if (section === 'FINANCES') {
       this.initFinancesOpeningBalanceSection();
       this.loadKsefStatus();
+    }
+    if (section === 'SECTION_PORTAL') {
+      this.ensureSectionPortalConfig();
+    }
+    if (section === 'BUDGET_PORTAL') {
+      this.oauthRoleOptions = this.getActiveOAuthRoleOptions();
+      this.ensureBudgetPortalConfig();
+      this.syncBudgetPortalPatternsText();
     }
   }
 
@@ -1172,6 +1198,7 @@ export class ConfigurationsPage implements OnInit {
     try {
       this.configurations = await this.configurationsService.update(newConfigurations);
       this.oauthRoleOptions = this.getActiveOAuthRoleOptions();
+      this.syncBudgetPortalPatternsText();
       this.app.configurations = this.configurations;
       if (this.app.isLanguageForced() && this.app.currentLanguage !== this.app.getForcedLanguage()) {
         await this.app.setLanguage(this.app.getForcedLanguage()!);
@@ -3584,5 +3611,113 @@ export class ConfigurationsPage implements OnInit {
     const line3 = `1|${sender}|98109010140000071219812999|Anna Nowak||1200,00|${type}|${titleAdv}|${execDate}||`;
 
     return `${header}\r\n${line1}\r\n${line2}\r\n${line3}`;
+  }
+
+  // ==========================================
+  // SECTION PORTAL ACCESS CONFIGURATION
+  // ==========================================
+
+  ensureSectionPortalConfig(): void {
+    if (!this.configurations) return;
+    if (!this.configurations.sectionPortalConfig) {
+      this.configurations.sectionPortalConfig = {
+        enabled: DEFAULT_SECTION_PORTAL_CONFIGURATION.enabled,
+        allowedSectionRoles: [...DEFAULT_SECTION_PORTAL_CONFIGURATION.allowedSectionRoles],
+        customSectionRolePatterns: [...DEFAULT_SECTION_PORTAL_CONFIGURATION.customSectionRolePatterns]
+      };
+    }
+  }
+
+  isSectionPortalRoleSelected(suffix: string): boolean {
+    const list = this.configurations?.sectionPortalConfig?.allowedSectionRoles || [];
+    return list.includes(suffix.toLowerCase());
+  }
+
+  async toggleSectionPortalRole(suffix: string): Promise<void> {
+    if (!this.canModifyFinances() || !this.configurations) return;
+    this.ensureSectionPortalConfig();
+    const clean = suffix.toLowerCase();
+    const list = [...(this.configurations.sectionPortalConfig.allowedSectionRoles || [])];
+    const idx = list.indexOf(clean);
+    if (idx >= 0) {
+      list.splice(idx, 1);
+    } else {
+      list.push(clean);
+    }
+    const updated = new Configurations(this.configurations);
+    updated.sectionPortalConfig.allowedSectionRoles = list;
+    this.configurations.sectionPortalConfig.allowedSectionRoles = list;
+    await this.updateConfigurations(updated);
+  }
+
+  // ==========================================
+  // BUDGET PORTAL ACCESS CONFIGURATION
+  // ==========================================
+
+  ensureBudgetPortalConfig(): void {
+    if (!this.configurations) return;
+    if (!this.configurations.budgetPortalConfig) {
+      this.configurations.budgetPortalConfig = {
+        enabled: DEFAULT_BUDGET_PORTAL_CONFIGURATION.enabled,
+        showInactiveSubBudgets: DEFAULT_BUDGET_PORTAL_CONFIGURATION.showInactiveSubBudgets,
+        globalViewerRolePatterns: [...DEFAULT_BUDGET_PORTAL_CONFIGURATION.globalViewerRolePatterns]
+      };
+    }
+  }
+
+  syncBudgetPortalPatternsText(): void {
+    const allPatterns = this.configurations?.budgetPortalConfig?.globalViewerRolePatterns || [];
+    const presetSet = new Set(this.oauthRoleOptions.map(o => o.toLowerCase()));
+    const customOnly = allPatterns.filter(p => !presetSet.has(p.toLowerCase()));
+    this.customBudgetRolePatternsText = customOnly.join('\n');
+  }
+
+  isBudgetPortalRoleSelected(rolePattern: string): boolean {
+    const list = this.configurations?.budgetPortalConfig?.globalViewerRolePatterns || [];
+    const target = rolePattern.toLowerCase();
+    return list.some(p => p.toLowerCase() === target);
+  }
+
+  async toggleBudgetPortalRole(rolePattern: string): Promise<void> {
+    if (!this.canModifyFinances() || !this.configurations) return;
+    this.ensureBudgetPortalConfig();
+    const cleanTarget = rolePattern.trim();
+    const list = [...(this.configurations.budgetPortalConfig.globalViewerRolePatterns || [])];
+    const idx = list.findIndex(p => p.toLowerCase() === cleanTarget.toLowerCase());
+    if (idx >= 0) {
+      list.splice(idx, 1);
+    } else {
+      list.push(cleanTarget);
+    }
+    const updated = new Configurations(this.configurations);
+    updated.budgetPortalConfig.globalViewerRolePatterns = list;
+    this.configurations.budgetPortalConfig.globalViewerRolePatterns = list;
+    await this.updateConfigurations(updated);
+  }
+
+  async saveCustomBudgetRolePatterns(): Promise<void> {
+    if (!this.canModifyFinances() || !this.configurations) return;
+    this.ensureBudgetPortalConfig();
+    const presetSelected = (this.configurations.budgetPortalConfig.globalViewerRolePatterns || []).filter(p =>
+      this.oauthRoleOptions.some(opt => opt.toLowerCase() === p.toLowerCase())
+    );
+    const parsedCustom = Array.from(
+      new Set(
+        (this.customBudgetRolePatternsText || '')
+          .split(/[\n,]+/)
+          .map(s => s.trim())
+          .filter(Boolean)
+      )
+    );
+    const merged = Array.from(new Set([...presetSelected, ...parsedCustom]));
+    const current = this.configurations.budgetPortalConfig.globalViewerRolePatterns || [];
+    if (merged.length === current.length && merged.every((v, i) => v === current[i])) {
+      return;
+    }
+    const updated = new Configurations(this.configurations);
+    updated.budgetPortalConfig.globalViewerRolePatterns = merged;
+    this.configurations.budgetPortalConfig.globalViewerRolePatterns = merged;
+    this.syncBudgetPortalPatternsText();
+    await this.updateConfigurations(updated);
   }
 }

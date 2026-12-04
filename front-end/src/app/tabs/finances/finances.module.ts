@@ -87,8 +87,7 @@ import { AppDatePipe } from '../../pipes/app-date.pipe';
     DepositsSubtabComponent,
     CodeSelectComponent,
     BudgetChartsComponent,
-    TablePaginationComponent,
-    FinanceNumberPipe
+    TablePaginationComponent
   ],
   exports: [
     CodeSelectComponent,
@@ -105,7 +104,8 @@ import { AppDatePipe } from '../../pipes/app-date.pipe';
     DragDropModule,
     OverlayModule,
     FinancesRoutingModule,
-    AppDatePipe
+    AppDatePipe,
+    FinanceNumberPipe
   ]
 })
 export class FinancesModule {}

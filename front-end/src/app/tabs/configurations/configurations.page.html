@@ -448,6 +448,17 @@
             </ion-select-option>
           </ion-select>
         </ion-item>
+        <ion-item lines="none">
+          <ion-checkbox
+            slot="start"
+            [checked]="app.ignoreAssignedContextsInPreview"
+            (ionChange)="app.setIgnoreAssignedContextsInPreview($event.detail.checked)"
+          ></ion-checkbox>
+          <ion-label class="ion-text-wrap">
+            {{ 'CONFIGURATIONS.IGNORE_ASSIGNED_CONTEXTS_IN_PREVIEW' | translate }}
+            <p>{{ 'CONFIGURATIONS.IGNORE_ASSIGNED_CONTEXTS_IN_PREVIEW_I' | translate }}</p>
+          </ion-label>
+        </ion-item>
       </ng-container>
 
       <!-- Automatic Role Assignments (OAuth patterns) -->
@@ -2562,6 +2573,163 @@
             <ion-reorder slot="end"></ion-reorder>
           </ion-item>
         </ion-reorder-group>
+      </ion-list>
+    </div>
+
+    <!-- SUBTAB: SECTION PORTAL ACCESS -->
+    <div *ngIf="pageSection === 'SECTION_PORTAL'">
+      <ion-list class="aList">
+        <ng-container *ngIf="assignedContextsService.canUserPreviewAll">
+          <ion-list-header>
+            <ion-label>
+              <h2>{{ 'CONFIGURATIONS.PORTAL_PERSONAL_TITLE' | translate }}</h2>
+              <p>{{ 'CONFIGURATIONS.PORTAL_PERSONAL_I' | translate }}</p>
+            </ion-label>
+          </ion-list-header>
+
+          <ion-item>
+            <ion-label class="ion-text-wrap">
+              <h3>{{ 'CONFIGURATIONS.SECTION_PORTAL_ADMIN_PREVIEW' | translate }}</h3>
+              <p>{{ 'CONFIGURATIONS.SECTION_PORTAL_ADMIN_PREVIEW_I' | translate }}</p>
+            </ion-label>
+            <ion-toggle
+              slot="end"
+              [ngModel]="assignedContextsService.isAdminPreviewEnabled('SECTION')"
+              (ngModelChange)="assignedContextsService.setAdminPreviewEnabled('SECTION', $event)"
+            ></ion-toggle>
+          </ion-item>
+        </ng-container>
+
+        <ion-list-header [class.ion-padding-top]="assignedContextsService.canUserPreviewAll">
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.SECTION_PORTAL_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.SECTION_PORTAL_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
+
+        <ion-item>
+          <ion-label class="ion-text-wrap">
+            <h3>{{ 'CONFIGURATIONS.SECTION_PORTAL_ENABLED' | translate }}</h3>
+            <p>{{ 'CONFIGURATIONS.SECTION_PORTAL_ENABLED_I' | translate }}</p>
+          </ion-label>
+          <ion-toggle
+            slot="end"
+            [disabled]="!canModifyFinances()"
+            [(ngModel)]="configurations.sectionPortalConfig.enabled"
+            (ionChange)="updateConfigurations()"
+          ></ion-toggle>
+        </ion-item>
+
+        <ion-list-header class="ion-padding-top">
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.SECTION_PORTAL_ROLES_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.SECTION_PORTAL_ROLES_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
+
+        <ion-item *ngFor="let suffix of sectionOAuthRoleSuffixes">
+          <ion-checkbox
+            slot="start"
+            [disabled]="!canModifyFinances()"
+            [checked]="isSectionPortalRoleSelected(suffix)"
+            (ionChange)="toggleSectionPortalRole(suffix)"
+          ></ion-checkbox>
+          <ion-label class="ion-text-wrap">
+            <h3>{{ 'CONFIGURATIONS.SECTION_ROLE_NAMES.' + suffix | translate }}</h3>
+            <p><code>[SECTION-CODE]:{{ suffix }}</code></p>
+          </ion-label>
+        </ion-item>
+      </ion-list>
+    </div>
+
+    <!-- SUBTAB: BUDGET PORTAL ACCESS -->
+    <div *ngIf="pageSection === 'BUDGET_PORTAL'">
+      <ion-list class="aList">
+        <ng-container *ngIf="assignedContextsService.canUserPreviewAll">
+          <ion-list-header>
+            <ion-label>
+              <h2>{{ 'CONFIGURATIONS.PORTAL_PERSONAL_TITLE' | translate }}</h2>
+              <p>{{ 'CONFIGURATIONS.PORTAL_PERSONAL_I' | translate }}</p>
+            </ion-label>
+          </ion-list-header>
+
+          <ion-item>
+            <ion-label class="ion-text-wrap">
+              <h3>{{ 'CONFIGURATIONS.BUDGET_PORTAL_ADMIN_PREVIEW' | translate }}</h3>
+              <p>{{ 'CONFIGURATIONS.BUDGET_PORTAL_ADMIN_PREVIEW_I' | translate }}</p>
+            </ion-label>
+            <ion-toggle
+              slot="end"
+              [ngModel]="assignedContextsService.isAdminPreviewEnabled('BUDGET')"
+              (ngModelChange)="assignedContextsService.setAdminPreviewEnabled('BUDGET', $event)"
+            ></ion-toggle>
+          </ion-item>
+        </ng-container>
+
+        <ion-list-header [class.ion-padding-top]="assignedContextsService.canUserPreviewAll">
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.BUDGET_PORTAL_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.BUDGET_PORTAL_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
+
+        <ion-item>
+          <ion-label class="ion-text-wrap">
+            <h3>{{ 'CONFIGURATIONS.BUDGET_PORTAL_ENABLED' | translate }}</h3>
+            <p>{{ 'CONFIGURATIONS.BUDGET_PORTAL_ENABLED_I' | translate }}</p>
+          </ion-label>
+          <ion-toggle
+            slot="end"
+            [disabled]="!canModifyFinances()"
+            [(ngModel)]="configurations.budgetPortalConfig.enabled"
+            (ionChange)="updateConfigurations()"
+          ></ion-toggle>
+        </ion-item>
+
+        <ion-item>
+          <ion-label class="ion-text-wrap">
+            <h3>{{ 'CONFIGURATIONS.BUDGET_PORTAL_SHOW_INACTIVE' | translate }}</h3>
+            <p>{{ 'CONFIGURATIONS.BUDGET_PORTAL_SHOW_INACTIVE_I' | translate }}</p>
+          </ion-label>
+          <ion-toggle
+            slot="end"
+            [disabled]="!canModifyFinances()"
+            [(ngModel)]="configurations.budgetPortalConfig.showInactiveSubBudgets"
+            (ionChange)="updateConfigurations()"
+          ></ion-toggle>
+        </ion-item>
+
+        <ion-list-header class="ion-padding-top">
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.BUDGET_PORTAL_GLOBAL_ROLES_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.BUDGET_PORTAL_GLOBAL_ROLES_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
+
+        <ion-item *ngFor="let roleOpt of oauthRoleOptions; trackBy: trackByRole">
+          <ion-checkbox
+            slot="start"
+            [disabled]="!canModifyFinances()"
+            [checked]="isBudgetPortalRoleSelected(roleOpt)"
+            (ionChange)="toggleBudgetPortalRole(roleOpt)"
+          ></ion-checkbox>
+          <ion-label class="ion-text-wrap">
+            <code>{{ roleOpt }}</code>
+          </ion-label>
+        </ion-item>
+
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.BUDGET_PORTAL_CUSTOM_PATTERNS' | translate }}</ion-label>
+          <ion-textarea
+            rows="3"
+            [autoGrow]="true"
+            [readonly]="!canModifyFinances()"
+            [(ngModel)]="customBudgetRolePatternsText"
+            (ionBlur)="saveCustomBudgetRolePatterns()"
+            [placeholder]="'CONFIGURATIONS.BUDGET_PORTAL_CUSTOM_PATTERNS_PH' | translate"
+          ></ion-textarea>
+          <ion-note slot="helper">{{ 'CONFIGURATIONS.BUDGET_PORTAL_CUSTOM_PATTERNS_I' | translate }}</ion-note>
+        </ion-item>
       </ion-list>
     </div>
   </div>

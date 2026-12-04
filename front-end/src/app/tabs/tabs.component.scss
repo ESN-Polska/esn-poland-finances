@@ -75,6 +75,31 @@
         font-weight: 700;
       }
     }
+
+    .previewContextsToggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: 6px;
+      padding: 3px 9px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      flex-shrink: 0;
+
+      ion-checkbox {
+        --size: 16px;
+        --checkbox-background: rgba(255, 255, 255, 0.2);
+        --checkbox-background-checked: #ffffff;
+        --checkmark-color: #b45309;
+        --border-color: rgba(255, 255, 255, 0.85);
+        --border-color-checked: #ffffff;
+        margin: 0;
+      }
+    }
   }
 
   .exitPreviewBtn {
@@ -103,6 +128,13 @@
     .impersonationInfo {
       font-size: 13px;
       gap: 6px;
+      flex-wrap: wrap;
+
+      .previewContextsToggle {
+        margin-left: 0;
+        font-size: 11px;
+        padding: 2px 7px;
+      }
 
       ion-icon {
         font-size: 18px;

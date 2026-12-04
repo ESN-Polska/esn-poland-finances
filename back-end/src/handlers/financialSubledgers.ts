@@ -14,6 +14,20 @@ import {
 } from '../models/subledgers.model';
 import { User } from '../models/user.model';
 import { applyLiveSubBudgetsExecution } from '../services/budgetExecution';
+import { BankTransactionRecord } from '../models/cashflow-transaction.model';
+import { FiscalMonthlyReport } from '../models/fiscal-report.model';
+import { InternalTransfer } from '../models/subledgers.model';
+import {
+  canPreviewAllAssignedContexts,
+  resolveAccessibleSections,
+  userHasSectionAccess,
+  userHasSubBudgetAccess
+} from '../services/assignedBudgetsAccess';
+import {
+  buildScopedSectionItems,
+  buildScopedSubBudgetItems
+} from '../services/linkedContextItems';
+import { loadAndComputeSectionsAcrossYears } from '../services/sectionExecution';
 import {
   checkSubledgerCodesUniqueness,
   checkSubledgerCodeUniqueness
@@ -77,6 +91,11 @@ class FinancialSubledgersRC extends ResourceController {
     const isReadMethod = httpMethod === 'GET';
 
     const typeParam = (this.pathParameters as any)?.type || (this.queryParams as any)?.type;
+    const isPortalRead =
+      isReadMethod &&
+      !this.user.isGuest &&
+      (typeParam === 'assigned_contexts' || typeParam === 'assigned_context_items');
+
     const canViewSections =
       isReadMethod &&
       (typeParam === 'sections' || typeParam === 'section_profile') &&
@@ -87,7 +106,8 @@ class FinancialSubledgersRC extends ResourceController {
       this.user.isManager ||
       this.user.isAuditor ||
       this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      canViewSections;
+      canViewSections ||
+      isPortalRead;
 
     if (!canView) {
       this.returnStatusCode = 403;
@@ -137,6 +157,7 @@ class FinancialSubledgersRC extends ResourceController {
       if (!profile) return item;
       return {
         ...item,
+        esnAccountsSectionCode: profile.esnAccountsSectionCode || item.esnAccountsSectionCode || undefined,
         sectionNips: profile.sectionNips?.length ? profile.sectionNips : item.sectionNips || [],
         universityName: profile.universityName || item.universityName || '',
         universityNips: profile.universityNips?.length ? profile.universityNips : item.universityNips || []
@@ -232,10 +253,320 @@ class FinancialSubledgersRC extends ResourceController {
     return Number(budget?.openingBalances?.eurExchangeRate) || 1;
   }
 
+  private getPortalCandidateYears(extraYear?: number): number[] {
+    const currentYear = new Date().getFullYear();
+    const firstYearRaw = Number(this.configurations?.financesConfig?.firstYear);
+    const startYear = Number.isFinite(firstYearRaw) && firstYearRaw >= 2000 ? Math.min(firstYearRaw, currentYear) : currentYear - 2;
+    const endYear = Math.max(currentYear + 1, Number.isFinite(extraYear) && extraYear! > 2000 ? extraYear! : 0);
+    const years: number[] = [];
+    for (let y = startYear; y <= endYear; y++) {
+      years.push(y);
+    }
+    return years;
+  }
+
+  private async queryYearSubledger(yr: number, subledgerType: string): Promise<any[]> {
+    return await ddb
+      .query({
+        TableName: DDB_TABLES.subledgers,
+        IndexName: 'byYearType',
+        KeyConditionExpression: '#yr = :year AND #tp = :type',
+        ExpressionAttributeNames: { '#yr': 'year', '#tp': 'subledgerType' },
+        ExpressionAttributeValues: { ':year': yr, ':type': subledgerType }
+      })
+      .catch(() => []);
+  }
+
+  private async queryDocumentsAcrossAdjacentYears(yr: number): Promise<DocumentRecord[]> {
+    const docYears = [yr - 1, yr, yr + 1].filter((y) => y > 1990);
+    const lists = await Promise.all(
+      docYears.map((y) =>
+        ddb
+          .query({
+            TableName: DDB_TABLES.documents,
+            IndexName: 'byYear',
+            KeyConditionExpression: '#yr = :year',
+            ExpressionAttributeNames: { '#yr': 'year' },
+            ExpressionAttributeValues: { ':year': y }
+          })
+          .catch(() => [])
+      )
+    );
+    const docMap = new Map<string, DocumentRecord>();
+    for (const list of lists) {
+      for (const rawD of list || []) {
+        if (rawD?.id && !docMap.has(rawD.id)) {
+          docMap.set(rawD.id, new DocumentRecord(rawD));
+        }
+      }
+    }
+    return Array.from(docMap.values());
+  }
+
+  private async signS3AttachmentKey(s3Key: string): Promise<string | undefined> {
+    if (!s3Key) return undefined;
+    try {
+      return (await s3.signedURLGet(S3_BUCKET_MEDIA, s3Key)).url;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async getAssignedContextsResponse(): Promise<any> {
+    const user = this.user!;
+    const previewRequested = String((this.queryParams as any)?.previewAll || '') === '1';
+    const allowPreviewAll = previewRequested && canPreviewAllAssignedContexts(user);
+    const requestedYear = parseInt((this.queryParams as any)?.year, 10);
+    const requestedSectionCode = String((this.queryParams as any)?.sectionCode || '').trim().toLowerCase();
+    const years = this.getPortalCandidateYears(isNaN(requestedYear) ? undefined : requestedYear);
+
+    const [profileMap, meetingLists] = await Promise.all([
+      this.loadSectionProfilesMap(),
+      Promise.all(years.map((yr) => this.queryYearSubledger(yr, 'meetings')))
+    ]);
+
+    const isGrossMode = this.configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
+    const allComputedSections = await loadAndComputeSectionsAcrossYears({
+      ddb,
+      tables: DDB_TABLES,
+      years,
+      profileMap,
+      isGrossMode
+    });
+
+    const accessibleSections = resolveAccessibleSections({
+      user,
+      allSections: allComputedSections,
+      configurations: this.configurations,
+      previewAll: allowPreviewAll
+    });
+
+    const allMeetings = meetingLists.flat().map((m: any) => new MeetingRecord(m));
+    const showInactiveSubBudgets = this.configurations?.budgetPortalConfig?.showInactiveSubBudgets !== false;
+    const accessibleMeetingsRaw = allowPreviewAll
+      ? allMeetings
+      : allMeetings.filter((m) => {
+          if (!userHasSubBudgetAccess(user, m, this.configurations)) return false;
+          if (!showInactiveSubBudgets) {
+            return m.isActive !== false && (m.subBudgetKind === 'GROUP' || m.status !== 'SETTLED');
+          }
+          return true;
+        });
+
+    const meetingsByYear = new Map<number, MeetingRecord[]>();
+    for (const m of accessibleMeetingsRaw) {
+      const list = meetingsByYear.get(m.year) || [];
+      list.push(m);
+      meetingsByYear.set(m.year, list);
+    }
+
+    const computedSubBudgets: MeetingRecord[] = [];
+    await Promise.all(
+      Array.from(meetingsByYear.entries()).map(async ([yr, group]) => {
+        const fallbackRate = await this.getFallbackEurRateForYear(yr);
+        const computed = await applyLiveSubBudgetsExecution(
+          ddb,
+          DDB_TABLES,
+          group,
+          yr,
+          fallbackRate,
+          this.configurations
+        );
+        computedSubBudgets.push(...computed);
+      })
+    );
+
+    computedSubBudgets.sort((a, b) => {
+      if (b.year !== a.year) return b.year - a.year;
+      return (a.name || '').localeCompare(b.name || '', 'pl');
+    });
+
+    return {
+      canPreviewAll: canPreviewAllAssignedContexts(user),
+      isPreviewingAll: allowPreviewAll,
+      hasAnySections: allComputedSections.length > 0,
+      hasAnySubBudgets: allMeetings.length > 0,
+      sections: accessibleSections.map((entry) => {
+        const targetYear =
+          requestedSectionCode === entry.sectionCode.toLowerCase() &&
+          !isNaN(requestedYear) &&
+          entry.sectionsByYear.has(requestedYear)
+            ? requestedYear
+            : entry.latestYear;
+        return {
+          sectionCode: entry.sectionCode,
+          sectionName: entry.sectionName,
+          esnAccountsSectionCode: entry.esnAccountsSectionCode,
+          availableYears: entry.availableYears,
+          selectedYear: targetYear,
+          isActiveLatest: entry.isActiveLatest,
+          section: entry.sectionsByYear.get(targetYear)
+        };
+      }),
+      subBudgets: computedSubBudgets
+    };
+  }
+
+  private async getAssignedContextItemsResponse(): Promise<any> {
+    const user = this.user!;
+    const kind = String((this.queryParams as any)?.kind || '').toUpperCase();
+    const targetId = String((this.queryParams as any)?.targetId || '').trim();
+    const yr = parseInt((this.queryParams as any)?.year, 10);
+    const previewRequested = String((this.queryParams as any)?.previewAll || '') === '1';
+    const allowPreviewAll = previewRequested && canPreviewAllAssignedContexts(user);
+
+    if (!targetId) {
+      this.returnStatusCode = 400;
+      throw new HandledError('targetId is required');
+    }
+
+    const isGrossMode = this.configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
+
+    if (kind === 'SECTION') {
+      if (!yr || isNaN(yr)) {
+        this.returnStatusCode = 400;
+        throw new HandledError('year is required for SECTION items');
+      }
+      const [profileMap, rawSections, rawTxs, rawTransfers, rawDelegations, docs, fallbackEurRate] =
+        await Promise.all([
+          this.loadSectionProfilesMap(),
+          this.queryYearSubledger(yr, 'sections'),
+          ddb
+            .query({
+              TableName: DDB_TABLES.transactions,
+              IndexName: 'byYear',
+              KeyConditionExpression: '#yr = :year',
+              ExpressionAttributeNames: { '#yr': 'year' },
+              ExpressionAttributeValues: { ':year': yr }
+            })
+            .catch(() => []),
+          this.queryYearSubledger(yr, 'transfers'),
+          this.queryYearSubledger(yr, 'delegations'),
+          this.queryDocumentsAcrossAdjacentYears(yr),
+          this.getFallbackEurRateForYear(yr)
+        ]);
+
+      const merged = this.mergeSectionProfiles(rawSections || [], profileMap).map(
+        (s) => new SectionSubAccount(s)
+      );
+      const targetLower = targetId.toLowerCase();
+      const targetSection = merged.find(
+        (s) => s.sectionCode.toLowerCase() === targetLower || s.id.toLowerCase() === targetLower
+      );
+      if (!targetSection) {
+        this.returnStatusCode = 404;
+        throw new HandledError('Section not found');
+      }
+      if (!allowPreviewAll && !userHasSectionAccess(user, targetSection.esnAccountsSectionCode, this.configurations)) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - no access to this section');
+      }
+
+      const result = await buildScopedSectionItems({
+        year: yr,
+        section: targetSection,
+        isGrossMode,
+        fallbackEurRate,
+        transactions: (rawTxs || []).map((t: any) => new BankTransactionRecord(t)),
+        transfers: (rawTransfers || []).map((tr: any) => new InternalTransfer(tr)),
+        delegations: (rawDelegations || []).map((d: any) => new DelegationRecord(d)),
+        documents: docs,
+        signUrlFn: (k) => this.signS3AttachmentKey(k)
+      });
+
+      return {
+        kind: 'SECTION',
+        year: yr,
+        sectionCode: targetSection.sectionCode,
+        ...result
+      };
+    }
+
+    if (kind === 'SUB_BUDGET') {
+      const rawMeeting = await ddb
+        .get({
+          TableName: DDB_TABLES.subledgers,
+          Key: { id: targetId }
+        })
+        .catch(() => null);
+      if (!rawMeeting || rawMeeting.subledgerType !== 'meetings') {
+        this.returnStatusCode = 404;
+        throw new HandledError('Sub-budget not found');
+      }
+      const meeting = new MeetingRecord(rawMeeting);
+      if (!allowPreviewAll && !userHasSubBudgetAccess(user, meeting, this.configurations)) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - no access to this sub-budget');
+      }
+
+      const targetYear = Number(meeting.year) || yr || new Date().getFullYear();
+      const [docs, rawTxs, rawDelegations, rawAdvances, rawTransfers, rawFiscal, fallbackEurRate] =
+        await Promise.all([
+          this.queryDocumentsAcrossAdjacentYears(targetYear),
+          ddb
+            .query({
+              TableName: DDB_TABLES.transactions,
+              IndexName: 'byYear',
+              KeyConditionExpression: '#yr = :year',
+              ExpressionAttributeNames: { '#yr': 'year' },
+              ExpressionAttributeValues: { ':year': targetYear }
+            })
+            .catch(() => []),
+          this.queryYearSubledger(targetYear, 'delegations'),
+          this.queryYearSubledger(targetYear, 'advances'),
+          this.queryYearSubledger(targetYear, 'transfers'),
+          DDB_TABLES.fiscalReports
+            ? ddb
+                .query({
+                  TableName: DDB_TABLES.fiscalReports,
+                  IndexName: 'byYear',
+                  KeyConditionExpression: '#yr = :year',
+                  ExpressionAttributeNames: { '#yr': 'year' },
+                  ExpressionAttributeValues: { ':year': targetYear }
+                })
+                .catch(() => [])
+            : Promise.resolve([]),
+          this.getFallbackEurRateForYear(targetYear)
+        ]);
+
+      const result = await buildScopedSubBudgetItems({
+        year: targetYear,
+        meeting,
+        isGrossMode,
+        fallbackEurRate,
+        documents: docs,
+        transactions: (rawTxs || []).map((t: any) => new BankTransactionRecord(t)),
+        delegations: (rawDelegations || []).map((d: any) => new DelegationRecord(d)),
+        advances: (rawAdvances || []).map((a: any) => new AdvanceRecord(a)),
+        fiscalReports: (rawFiscal || []).map((r: any) => new FiscalMonthlyReport(r)),
+        transfers: (rawTransfers || []).map((tr: any) => new InternalTransfer(tr)),
+        signUrlFn: (k) => this.signS3AttachmentKey(k)
+      });
+
+      return {
+        kind: 'SUB_BUDGET',
+        year: targetYear,
+        meetingId: meeting.id,
+        ...result
+      };
+    }
+
+    this.returnStatusCode = 400;
+    throw new HandledError('Invalid context kind (expected SECTION or SUB_BUDGET)');
+  }
+
   protected async getResources(): Promise<any> {
     const yearParam = (this.queryParams as any)?.year || (this.pathParameters as any)?.year;
     const type = (this.pathParameters as any)?.type || (this.queryParams as any)?.type;
     const year = parseInt(yearParam, 10);
+
+    if (type === 'assigned_contexts') {
+      return await this.getAssignedContextsResponse();
+    }
+
+    if (type === 'assigned_context_items') {
+      return await this.getAssignedContextItemsResponse();
+    }
 
     if (type === 'section_profile') {
       const map = await this.loadSectionProfilesMap();
@@ -278,7 +609,17 @@ class FinancialSubledgersRC extends ResourceController {
       }
       if (type === 'sections') {
         const profileMap = await this.loadSectionProfilesMap();
-        return this.mergeSectionProfiles(items || [], profileMap);
+        const candidateYears = this.getPortalCandidateYears(year).filter((y) => y <= year);
+        const isGrossMode = this.configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
+        const computed = await loadAndComputeSectionsAcrossYears({
+          ddb,
+          tables: DDB_TABLES,
+          years: candidateYears.length > 0 ? candidateYears : [year],
+          profileMap,
+          isGrossMode
+        });
+        const yearSections = computed.filter((s) => s.year === year);
+        return yearSections.length > 0 ? yearSections : this.mergeSectionProfiles(items || [], profileMap);
       }
       if (type === 'meetings' && items && items.length > 0) {
         const meetings = items.map((m: any) => new MeetingRecord(m));
@@ -454,6 +795,8 @@ class FinancialSubledgersRC extends ResourceController {
           !yearsWithTargetCode.has(Number(item.year)) &&
           this.replaceMatchingCodes(item, ['sectionCode', 'code'], oldLower, newCode)
         ) {
+          item.esnAccountsSectionCode = savedSection.esnAccountsSectionCode || undefined;
+          if (!item.esnAccountsSectionCode) delete item.esnAccountsSectionCode;
           item.sectionNips = validatedNips.sectionNips;
           item.universityName = savedSection.universityName || '';
           item.universityNips = validatedNips.universityNips;
@@ -631,6 +974,8 @@ class FinancialSubledgersRC extends ResourceController {
       }
 
       record.sectionCode = secObj.sectionCode;
+      record.esnAccountsSectionCode = secObj.esnAccountsSectionCode || undefined;
+      if (!record.esnAccountsSectionCode) delete record.esnAccountsSectionCode;
       if ('code' in record) {
         record.code = secObj.sectionCode;
       }
@@ -638,6 +983,7 @@ class FinancialSubledgersRC extends ResourceController {
       const profile = new SectionProfileRecord({
         sectionCode: secObj.sectionCode,
         sectionName: secObj.sectionName,
+        esnAccountsSectionCode: secObj.esnAccountsSectionCode,
         sectionNips: validated.sectionNips,
         universityName: record.universityName,
         universityNips: validated.universityNips,
@@ -648,88 +994,7 @@ class FinancialSubledgersRC extends ResourceController {
         Item: JSON.parse(JSON.stringify(profile))
       });
 
-      if (record.subledgerType === 'meeting_folders') {
-      const folderObj = new MeetingFolderRecord(record);
-      if (!folderObj.name) {
-        this.returnStatusCode = 400;
-        throw new HandledError('Folder name is required');
-      }
-      record.folderKind = folderObj.folderKind;
-      record.name = folderObj.name;
-      record.description = folderObj.description || '';
-      record.year = Number(folderObj.year) || new Date().getFullYear();
-    }
-
-    if (record.subledgerType === 'meetings') {
-      const meetingObj = new MeetingRecord(record);
-      if (!meetingObj.name || !meetingObj.name.trim()) {
-        this.returnStatusCode = 400;
-        throw new HandledError('Sub-budget name is required');
-      }
-
-      if (meetingObj.subBudgetKind === 'GROUP') {
-        for (const ln of meetingObj.lines) {
-          if (!ln.code) {
-            this.returnStatusCode = 400;
-            throw new HandledError(`Sub-budget line "${ln.name || ln.id}" must have a code`);
-          }
-          if (!ln.name) {
-            this.returnStatusCode = 400;
-            throw new HandledError(`Sub-budget line "${ln.code}" must have a name`);
-          }
-          if (ln.plannedAmount < 0 || Number.isNaN(ln.plannedAmount)) {
-            this.returnStatusCode = 400;
-            throw new HandledError(`Sub-budget line "${ln.code}" planned amount must be >= 0`);
-          }
-        }
-
-        const groupCollision = await checkSubledgerCodesUniqueness(ddb, DDB_TABLES, {
-          year: Number(meetingObj.year),
-          codes: meetingObj.lines.map((l) => l.code),
-          kind: 'SUB_BUDGET',
-          excludeId: record.id
-        });
-        if (groupCollision) {
-          this.returnStatusCode = 400;
-          throw new HandledError(groupCollision);
-        }
-
-        record.subBudgetKind = 'GROUP';
-        record.code = '';
-        record.folderId = meetingObj.folderId;
-        record.revenueBudgetCode = '';
-        record.totalRevenue = 0;
-        record.federationGrant = 0;
-        record.expenseBudgetCode = meetingObj.expenseBudgetCode;
-        record.budgetCode = meetingObj.expenseBudgetCode;
-        record.isActive = meetingObj.isActive;
-        record.termPeriod = meetingObj.termPeriod;
-        record.ownerName = meetingObj.ownerName;
-        record.lines = meetingObj.lines;
-        record.plannedAmount = meetingObj.plannedAmount;
-      } else {
-        if (!meetingObj.code) {
-          this.returnStatusCode = 400;
-          throw new HandledError('Sub-budget code is required');
-        }
-        const meetingCollision = await checkSubledgerCodeUniqueness(ddb, DDB_TABLES, {
-          year: Number(meetingObj.year),
-          code: meetingObj.code,
-          kind: 'SUB_BUDGET',
-          excludeId: record.id
-        });
-        if (meetingCollision) {
-          this.returnStatusCode = 400;
-          throw new HandledError(meetingCollision);
-        }
-        record.subBudgetKind = 'EVENT';
-        record.code = meetingObj.code;
-        record.isActive = meetingObj.isActive;
-        record.folderId = meetingObj.folderId;
-      }
-    }
-
-    record.updatedAt = new Date().toISOString();
+      record.updatedAt = new Date().toISOString();
       await ddb.put({
         TableName: DDB_TABLES.subledgers,
         Item: record
@@ -905,6 +1170,17 @@ class FinancialSubledgersRC extends ResourceController {
         record.code = meetingObj.code;
         record.isActive = meetingObj.isActive;
         record.folderId = meetingObj.folderId;
+      }
+
+      if (meetingObj.viewerUsernames && meetingObj.viewerUsernames.length > 0) {
+        record.viewerUsernames = meetingObj.viewerUsernames;
+      } else {
+        delete record.viewerUsernames;
+      }
+      if (meetingObj.viewerRolePatterns && meetingObj.viewerRolePatterns.length > 0) {
+        record.viewerRolePatterns = meetingObj.viewerRolePatterns;
+      } else {
+        delete record.viewerRolePatterns;
       }
     }
 

@@ -45,15 +45,29 @@
         </div>
       </div>
 
-      <div class="inputField" style="margin-top: 12px;">
-        <label class="fieldLabel">{{ 'FINANCES.SECTIONS.FIELD_OPENING_BALANCE' | translate }}</label>
-        <input
-          type="number"
-          step="0.01"
-          class="stdInput"
-          [(ngModel)]="startingBalance"
-          [disabled]="!canEdit"
-        />
+      <div class="inputGrid2" style="margin-top: 12px;">
+        <div class="inputField">
+          <label class="fieldLabel">{{ 'FINANCES.SECTIONS.FIELD_ESN_ACCOUNTS_CODE' | translate }}</label>
+          <input
+            type="text"
+            class="stdInput"
+            [(ngModel)]="esnAccountsSectionCode"
+            [disabled]="!canEdit"
+            [placeholder]="'FINANCES.SECTIONS.FIELD_ESN_ACCOUNTS_CODE_PH' | translate"
+          />
+          <p class="fieldHint">{{ 'FINANCES.SECTIONS.FIELD_ESN_ACCOUNTS_CODE_HINT' | translate }}</p>
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel">{{ 'FINANCES.SECTIONS.FIELD_OPENING_BALANCE' | translate }}</label>
+          <input
+            type="number"
+            step="0.01"
+            class="stdInput"
+            [(ngModel)]="startingBalance"
+            [disabled]="!canEdit"
+          />
+        </div>
       </div>
     </div>
 
@@ -88,19 +102,8 @@
         </div>
       </div>
 
-      <!-- University Name & NIPs -->
+      <!-- University NIPs & Name -->
       <div class="inputField" style="margin-top: 14px;">
-        <label class="fieldLabel">{{ 'FINANCES.SECTIONS.FIELD_UNIVERSITY_NAME' | translate }}</label>
-        <input
-          type="text"
-          class="stdInput"
-          [(ngModel)]="universityName"
-          [disabled]="!canEdit"
-          [placeholder]="'FINANCES.SECTIONS.UNIVERSITY_NAME_PH' | translate"
-        />
-      </div>
-
-      <div class="inputField" style="margin-top: 12px;">
         <label class="fieldLabel">{{ 'FINANCES.SECTIONS.FIELD_UNIVERSITY_NIPS' | translate }}</label>
         <div class="nipInputRow" *ngIf="canEdit && universityNips.length === 0">
           <input
@@ -124,6 +127,17 @@
             </button>
           </span>
         </div>
+      </div>
+
+      <div class="inputField" style="margin-top: 12px;">
+        <label class="fieldLabel">{{ 'FINANCES.SECTIONS.FIELD_UNIVERSITY_NAME' | translate }}</label>
+        <input
+          type="text"
+          class="stdInput"
+          [(ngModel)]="universityName"
+          [disabled]="!canEdit"
+          [placeholder]="'FINANCES.SECTIONS.UNIVERSITY_NAME_PH' | translate"
+        />
       </div>
     </div>
 

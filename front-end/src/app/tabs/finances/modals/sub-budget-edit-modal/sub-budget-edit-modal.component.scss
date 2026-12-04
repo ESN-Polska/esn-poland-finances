@@ -243,6 +243,174 @@
   padding: 6px 12px;
 }
 
+.headingLeftCol {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+
+  .sectionSubHint {
+    margin: 0;
+    font-size: 0.76rem;
+    color: var(--text-medium, #64748b);
+  }
+}
+
+.viewerSubsection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.viewerUsersList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  .viewerUserRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: var(--ion-color-step-50, #f8fafc);
+    border: 1px solid var(--ion-color-step-150, #e2e8f0);
+
+    .viewerUserMeta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      min-width: 0;
+
+      .viewerUserName {
+        font-size: 0.84rem;
+        font-weight: 600;
+        color: var(--text-dark, #0f172a);
+      }
+
+      .unregisteredBadge {
+        font-size: 0.7rem;
+        font-weight: 700;
+        padding: 1px 7px;
+        border-radius: 999px;
+        background: rgba(245, 158, 11, 0.14);
+        color: #b45309;
+      }
+    }
+
+    .viewerUserBtns {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+
+      .miniIconBtn {
+        width: 26px;
+        height: 26px;
+        border-radius: 6px;
+        border: 1px solid var(--border-color, #cbd5e1);
+        background: #ffffff;
+        color: var(--text-dark, #334155);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+
+        &.danger {
+          color: #dc2626;
+        }
+      }
+    }
+  }
+}
+
+.addUserWrapper {
+  position: relative;
+
+  .addUserRow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    ion-button {
+      margin: 0;
+      height: 36px;
+    }
+  }
+
+  .suggestionsDropdown {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(100% + 4px);
+    z-index: 40;
+    background: var(--ion-card-background, #ffffff);
+    border: 1px solid var(--ion-color-step-200, #cbd5e1);
+    border-radius: 9px;
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.14);
+    max-height: 220px;
+    overflow-y: auto;
+
+    .suggestionRow {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      cursor: pointer;
+      font-size: 0.83rem;
+      border-bottom: 1px solid var(--ion-color-step-100, #f1f5f9);
+
+      &:hover {
+        background: rgba(0, 174, 239, 0.08);
+      }
+
+      .suggestionName {
+        font-weight: 600;
+        color: var(--text-dark, #0f172a);
+      }
+
+      .suggestionHandle {
+        font-family: monospace;
+        font-size: 0.76rem;
+        color: var(--ion-color-primary, #0284c7);
+      }
+
+      .suggestionSection {
+        margin-left: auto;
+        font-size: 0.74rem;
+        color: var(--text-medium, #64748b);
+      }
+    }
+  }
+}
+
+.oauthRolesGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 6px 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--ion-color-step-50, #f8fafc);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  max-height: 185px;
+  overflow-y: auto;
+
+  .oauthRoleCheck {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.8rem;
+    color: var(--text-dark, #0f172a);
+    cursor: pointer;
+
+    span {
+      font-family: monospace;
+      font-size: 0.77rem;
+    }
+  }
+}
+
 :host-context(body.dark),
 body.dark {
   .formSection {
@@ -291,5 +459,39 @@ body.dark {
     background: rgba(255, 255, 255, 0.06);
     border-color: rgba(255, 255, 255, 0.16);
     color: #f8fafc;
+  }
+
+  .headingLeftCol .sectionSubHint {
+    color: #94a3b8;
+  }
+
+  .viewerUsersList .viewerUserRow,
+  .oauthRolesGrid {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .viewerUsersList .viewerUserRow .viewerUserMeta .viewerUserName,
+  .oauthRolesGrid .oauthRoleCheck {
+    color: #f8fafc;
+  }
+
+  .viewerUsersList .viewerUserRow .viewerUserBtns .miniIconBtn {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #e2e8f0;
+  }
+
+  .addUserWrapper .suggestionsDropdown {
+    background: #1e293b;
+    border-color: rgba(255, 255, 255, 0.16);
+
+    .suggestionRow {
+      border-bottom-color: rgba(255, 255, 255, 0.08);
+
+      .suggestionName {
+        color: #f8fafc;
+      }
+    }
   }
 }

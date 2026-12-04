@@ -1,6 +1,7 @@
 import { Component, Input, OnInit, inject } from '@angular/core';
 import { ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
+import { OAUTH_ROLE_OPTIONS } from '@models/configurations.model';
 import {
   MeetingFolderRecord,
   MeetingRecord,
@@ -8,7 +9,9 @@ import {
   SubBudgetLineItem,
   SubBudgetTermPeriod
 } from '@models/subledgers.model';
+import { User } from '@models/user.model';
 import { AppService } from '../../../../app.service';
+import { UsersService } from '../../../../common/users.service';
 import { FinancesService } from '../../../../services/finances.service';
 import { findCrossModuleCodeConflict, formatCodeConflictMessage } from '../../utils/code-uniqueness.util';
 import { parseLocaleNumber } from '../../../../utils/number-utils';
@@ -32,6 +35,7 @@ export class SubBudgetEditModalComponent implements OnInit {
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
   private financesService = inject(FinancesService);
+  private usersService = inject(UsersService);
   private app = inject(AppService);
   private translate = inject(TranslateService);
 
@@ -60,6 +64,18 @@ export class SubBudgetEditModalComponent implements OnInit {
   public notes: string = '';
   public groupLines: SubBudgetLineDraft[] = [];
   public saving: boolean = false;
+
+  // Viewer Access (EVENT & GROUP) - Configuration > Roles UX
+  public allUsers: User[] = [];
+  public viewerUsernames: string[] = [];
+  public userSearchInput: string = '';
+  public showUserSuggestions: boolean = false;
+  public bulkUsersMode: boolean = false;
+  public bulkUsernamesText: string = '';
+  public availableOAuthRoleOptions: string[] = [];
+  public selectedViewerRoles: Record<string, boolean> = {};
+  public customViewerRolePatterns: string = '';
+  private searchBlurTimer?: ReturnType<typeof setTimeout>;
 
   ngOnInit(): void {
     const currentMonth = new Date().getMonth() + 1;
@@ -94,6 +110,7 @@ export class SubBudgetEditModalComponent implements OnInit {
       if (this.subBudgetKind === 'GROUP' && this.groupLines.length === 0) {
         this.addGroupLine();
       }
+      this.initViewerAccessState(this.meeting);
     } else if (this.duplicateFrom) {
       const src = this.duplicateFrom;
       this.isNew = true;
@@ -122,6 +139,7 @@ export class SubBudgetEditModalComponent implements OnInit {
       if (this.subBudgetKind === 'GROUP' && this.groupLines.length === 0) {
         this.addGroupLine();
       }
+      this.initViewerAccessState(src);
     } else {
       this.isNew = true;
       this.subBudgetKind = this.defaultKind || 'EVENT';
@@ -131,7 +149,203 @@ export class SubBudgetEditModalComponent implements OnInit {
       if (this.subBudgetKind === 'GROUP') {
         this.addGroupLine();
       }
+      this.initViewerAccessState(undefined);
     }
+
+    void this.loadDirectoryUsers();
+    void this.refreshOAuthRoleOptions();
+  }
+
+  private async refreshOAuthRoleOptions(): Promise<void> {
+    try {
+      await this.app.loadConfigurations();
+      const configRoles = this.app.configurations?.getOAuthRoleOptions?.() || OAUTH_ROLE_OPTIONS;
+      this.availableOAuthRoleOptions = [...configRoles];
+      // Reconcile currently selected roles & custom patterns against updated options list
+      const currentlySelected = Object.keys(this.selectedViewerRoles).filter((k) => this.selectedViewerRoles[k]);
+      const currentCustom = (this.customViewerRolePatterns || '')
+        .split(/[\n,]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const allPatterns = Array.from(new Set([...currentlySelected, ...currentCustom]));
+      const nextSelected: Record<string, boolean> = {};
+      const nextCustom: string[] = [];
+      for (const p of allPatterns) {
+        const match = this.availableOAuthRoleOptions.find((opt) => opt.toLowerCase() === p.toLowerCase());
+        if (match) {
+          nextSelected[match] = true;
+        } else {
+          nextCustom.push(p);
+        }
+      }
+      this.selectedViewerRoles = nextSelected;
+      this.customViewerRolePatterns = nextCustom.join('\n');
+    } catch {
+      // Keep already initialized options
+    }
+  }
+
+  private initViewerAccessState(src?: MeetingRecord): void {
+    const configRoles = this.app.configurations?.getOAuthRoleOptions?.() || OAUTH_ROLE_OPTIONS;
+    this.availableOAuthRoleOptions = [...configRoles];
+    const normalizeHandle = (id: string) => String(id || '').replace(/^@+/, '').trim().toLowerCase();
+    this.viewerUsernames = Array.from(
+      new Set((src?.viewerUsernames || []).map(normalizeHandle).filter(Boolean))
+    );
+    this.bulkUsernamesText = this.viewerUsernames.join('\n');
+
+    this.selectedViewerRoles = {};
+    const existingPatterns = (src?.viewerRolePatterns || []).map((p) => String(p || '').trim()).filter(Boolean);
+    const custom: string[] = [];
+    for (const p of existingPatterns) {
+      const match = this.availableOAuthRoleOptions.find((opt) => opt.toLowerCase() === p.toLowerCase());
+      if (match) {
+        this.selectedViewerRoles[match] = true;
+      } else {
+        custom.push(p);
+      }
+    }
+    this.customViewerRolePatterns = custom.join('\n');
+  }
+
+  private async loadDirectoryUsers(): Promise<void> {
+    try {
+      const users = await this.usersService.getAll();
+      this.allUsers = (users || []).filter(
+        (u) => !u.isGuest && !String(u.userId || '').toLowerCase().startsWith('guest_')
+      );
+    } catch {
+      this.allUsers = [];
+    }
+  }
+
+  public get userSuggestions(): User[] {
+    const q = (this.userSearchInput || '').trim().toLowerCase().replace(/^@+/, '');
+    if (!q) return [];
+    const existingSet = new Set(this.viewerUsernames.map((u) => u.toLowerCase()));
+    return (this.allUsers || [])
+      .filter((u) => {
+        const uid = (u.userId || '').toLowerCase();
+        const nick = (u.nickname || '').toLowerCase();
+        const pref = (u.preferredUsername || '').toLowerCase();
+        if ((uid && existingSet.has(uid)) || (nick && existingSet.has(nick)) || (pref && existingSet.has(pref))) {
+          return false;
+        }
+        return (
+          (uid && uid.includes(q)) ||
+          (nick && nick.includes(q)) ||
+          (pref && pref.includes(q)) ||
+          (u.getDisplayName() || '').toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 8);
+  }
+
+  public addViewerUser(userOrHandle: User | string): void {
+    if (!this.canEdit) return;
+    let handle = '';
+    if (typeof userOrHandle === 'string') {
+      handle = userOrHandle.replace(/^@+/, '').trim().toLowerCase();
+    } else {
+      handle = String(userOrHandle.preferredUsername || userOrHandle.nickname || userOrHandle.userId || '')
+        .replace(/^@+/, '')
+        .trim()
+        .toLowerCase();
+    }
+    if (!handle) return;
+    if (!this.viewerUsernames.includes(handle)) {
+      this.viewerUsernames.push(handle);
+    }
+    this.userSearchInput = '';
+    this.showUserSuggestions = false;
+  }
+
+  public removeViewerUser(handle: string): void {
+    if (!this.canEdit) return;
+    this.viewerUsernames = this.viewerUsernames.filter((u) => u !== handle);
+  }
+
+  public toggleBulkUsersMode(): void {
+    if (this.bulkUsersMode) {
+      this.viewerUsernames = this.parseBulkUsernames();
+      this.bulkUsersMode = false;
+    } else {
+      this.bulkUsernamesText = this.viewerUsernames.join('\n');
+      this.bulkUsersMode = true;
+    }
+  }
+
+  private parseBulkUsernames(): string[] {
+    return Array.from(
+      new Set(
+        (this.bulkUsernamesText || '')
+          .split(/[\n,;]+/)
+          .map((s) => s.replace(/^@+/, '').trim().toLowerCase())
+          .filter(Boolean)
+      )
+    );
+  }
+
+  public onUserSearchBlur(): void {
+    if (this.searchBlurTimer) clearTimeout(this.searchBlurTimer);
+    this.searchBlurTimer = setTimeout(() => {
+      this.showUserSuggestions = false;
+    }, 180);
+  }
+
+  public getViewerUserLabel(handle: string): string {
+    const clean = handle.toLowerCase();
+    const found = this.allUsers.find(
+      (u) =>
+        (u.userId || '').toLowerCase() === clean ||
+        (u.nickname || '').toLowerCase() === clean ||
+        (u.preferredUsername || '').toLowerCase() === clean
+    );
+    if (!found) return handle;
+    const display = found.getDisplayName();
+    const sub = found.preferredUsername || found.nickname;
+    return display && sub && display !== sub ? `${display} (@${sub})` : display || sub || handle;
+  }
+
+  public isUnregisteredViewer(handle: string): boolean {
+    if (!this.allUsers || this.allUsers.length === 0) return false;
+    const clean = handle.toLowerCase();
+    const found = this.allUsers.find(
+      (u) =>
+        (u.userId || '').toLowerCase() === clean ||
+        (u.nickname || '').toLowerCase() === clean ||
+        (u.preferredUsername || '').toLowerCase() === clean
+    );
+    return !found || !found.lastLoginAt;
+  }
+
+  public openViewerAccountsProfile(handle: string): void {
+    const clean = handle.toLowerCase();
+    const found = this.allUsers.find(
+      (u) =>
+        (u.userId || '').toLowerCase() === clean ||
+        (u.nickname || '').toLowerCase() === clean ||
+        (u.preferredUsername || '').toLowerCase() === clean
+    );
+    this.app.openAccountsProfile(found || handle);
+  }
+
+  private buildViewerAccessPayload(): { viewerUsernames?: string[]; viewerRolePatterns?: string[]; invalidPattern?: boolean } {
+    const usernames = this.bulkUsersMode ? this.parseBulkUsernames() : [...this.viewerUsernames];
+    const selectedRoles = Object.keys(this.selectedViewerRoles).filter((k) => this.selectedViewerRoles[k]);
+    const customRoles = (this.customViewerRolePatterns || '')
+      .split(/[\n,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const validPattern = /^[A-Za-z0-9*_-]+(?:\.[A-Za-z0-9*_-]+)*:[A-Za-z0-9*_-]+$/;
+    if (customRoles.some((p) => !validPattern.test(p))) {
+      return { invalidPattern: true };
+    }
+    const rolePatterns = Array.from(new Set([...selectedRoles, ...customRoles]));
+    return {
+      viewerUsernames: usernames.length > 0 ? usernames : undefined,
+      viewerRolePatterns: rolePatterns.length > 0 ? rolePatterns : undefined
+    };
   }
 
   private createLineId(): string {
@@ -295,6 +509,12 @@ export class SubBudgetEditModalComponent implements OnInit {
         return;
       }
 
+      const viewerAccess = this.buildViewerAccessPayload();
+      if (viewerAccess.invalidPattern) {
+        await this.showWarning('CONFIGURATIONS.INVALID_ROLE_PATTERN');
+        return;
+      }
+
       const payload = new MeetingRecord({
         ...(this.meeting || {}),
         year: targetYear,
@@ -311,7 +531,9 @@ export class SubBudgetEditModalComponent implements OnInit {
         status: this.status,
         displayOrder: this.isNew ? this.nextDisplayOrder : this.meeting?.displayOrder,
         meetingType: this.meeting?.meetingType || 'STATUTORY',
-        notes: (this.notes || '').trim()
+        notes: (this.notes || '').trim(),
+        viewerUsernames: viewerAccess.viewerUsernames,
+        viewerRolePatterns: viewerAccess.viewerRolePatterns
       });
 
       const saved = await this.financesService.saveMeeting(payload);
@@ -359,6 +581,12 @@ export class SubBudgetEditModalComponent implements OnInit {
         }
       }
 
+      const viewerAccess = this.buildViewerAccessPayload();
+      if (viewerAccess.invalidPattern) {
+        await this.showWarning('CONFIGURATIONS.INVALID_ROLE_PATTERN');
+        return;
+      }
+
       const payload = new MeetingRecord({
         ...(this.meeting || {}),
         year: targetYear,
@@ -381,7 +609,9 @@ export class SubBudgetEditModalComponent implements OnInit {
         status: this.isActive ? 'OPEN' : 'SETTLED',
         displayOrder: this.isNew ? this.nextDisplayOrder : this.meeting?.displayOrder,
         meetingType: 'FUNCTIONAL',
-        notes: ''
+        notes: '',
+        viewerUsernames: viewerAccess.viewerUsernames,
+        viewerRolePatterns: viewerAccess.viewerRolePatterns
       });
 
       const saved = await this.financesService.saveMeeting(payload);

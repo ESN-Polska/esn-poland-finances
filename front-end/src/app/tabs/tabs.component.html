@@ -16,6 +16,13 @@
         {{ role.name }}
       </ion-select-option>
     </ion-select>
+    <label class="previewContextsToggle">
+      <ion-checkbox
+        [checked]="app.ignoreAssignedContextsInPreview"
+        (ionChange)="app.setIgnoreAssignedContextsInPreview($event.detail.checked)"
+      ></ion-checkbox>
+      <span>{{ 'CONFIGURATIONS.IGNORE_ASSIGNED_CONTEXTS_SHORT' | translate }}</span>
+    </label>
   </div>
   <ion-button size="small" fill="solid" color="light" class="exitPreviewBtn" (click)="app.exitPreview()">
     <ion-icon slot="start" name="arrow-undo-outline"></ion-icon>
@@ -113,6 +120,26 @@
 
       <div
         class="menuNavItem"
+        *ngIf="canAccessMySection()"
+        [class.active]="isCurrentRoute('/t/my-section')"
+        (click)="navigateAndClose(['/t/my-section'])"
+      >
+        <ion-icon name="business-outline"></ion-icon>
+        <span>{{ 'TABS.MY_SECTION' | translate }}</span>
+      </div>
+
+      <div
+        class="menuNavItem"
+        *ngIf="canAccessMyBudget()"
+        [class.active]="isCurrentRoute('/t/my-budget')"
+        (click)="navigateAndClose(['/t/my-budget'])"
+      >
+        <ion-icon name="wallet-outline"></ion-icon>
+        <span>{{ 'TABS.MY_BUDGET' | translate }}</span>
+      </div>
+
+      <div
+        class="menuNavItem"
         [class.active]="isCurrentRoute('/t/profile')"
         (click)="navigateAndClose(['/t/profile'])"
       >
@@ -202,6 +229,13 @@
           {{ role.name }}
         </ion-select-option>
       </ion-select>
+      <label class="previewContextsToggle">
+        <ion-checkbox
+          [checked]="app.ignoreAssignedContextsInPreview"
+          (ionChange)="app.setIgnoreAssignedContextsInPreview($event.detail.checked)"
+        ></ion-checkbox>
+        <span>{{ 'CONFIGURATIONS.IGNORE_ASSIGNED_CONTEXTS_SHORT' | translate }}</span>
+      </label>
     </div>
     <ion-button size="small" fill="solid" color="light" class="exitPreviewBtn" (click)="app.exitPreview()">
       <ion-icon slot="start" name="arrow-undo-outline"></ion-icon>
@@ -259,6 +293,14 @@
 
       <ion-tab-button tab="finances" *ngIf="canAccessFinances()">
         <ion-label>{{ 'COMMON.FINANCES' | translate }}</ion-label>
+      </ion-tab-button>
+
+      <ion-tab-button tab="my-section" *ngIf="canAccessMySection()">
+        <ion-label>{{ 'TABS.MY_SECTION' | translate }}</ion-label>
+      </ion-tab-button>
+
+      <ion-tab-button tab="my-budget" *ngIf="canAccessMyBudget()">
+        <ion-label>{{ 'TABS.MY_BUDGET' | translate }}</ion-label>
       </ion-tab-button>
 
       <ion-tab-button tab="profile">
@@ -381,6 +423,16 @@
                 <div class="popoverMenuItem" *ngIf="canAccessFinances()" (click)="app.goTo(['/t/finances'])">
                   <ion-icon name="cash-outline"></ion-icon>
                   <span>{{ 'COMMON.FINANCES' | translate }}</span>
+                </div>
+
+                <div class="popoverMenuItem" *ngIf="canAccessMySection()" (click)="app.goTo(['/t/my-section'])">
+                  <ion-icon name="business-outline"></ion-icon>
+                  <span>{{ 'TABS.MY_SECTION' | translate }}</span>
+                </div>
+
+                <div class="popoverMenuItem" *ngIf="canAccessMyBudget()" (click)="app.goTo(['/t/my-budget'])">
+                  <ion-icon name="wallet-outline"></ion-icon>
+                  <span>{{ 'TABS.MY_BUDGET' | translate }}</span>
                 </div>
 
                 <div class="popoverMenuItem" *ngIf="canAccessConfigurations()" (click)="app.goTo(['/t/configurations'])">

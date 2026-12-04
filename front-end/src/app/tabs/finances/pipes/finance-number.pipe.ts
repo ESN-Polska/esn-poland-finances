@@ -4,7 +4,8 @@ import { formatFinanceAmount, FinanceNumberFormatOptions } from '../../../utils/
 
 @Pipe({
   name: 'financeNumber',
-  pure: false
+  pure: false,
+  standalone: true
 })
 export class FinanceNumberPipe implements PipeTransform {
   constructor(private app: AppService) {}

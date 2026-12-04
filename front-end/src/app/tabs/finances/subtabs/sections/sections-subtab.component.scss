@@ -226,18 +226,36 @@
         .sectionNipSubrow {
           display: flex;
           flex-wrap: wrap;
-          gap: 4px;
+          align-items: center;
+          gap: 5px;
           padding-left: 24px;
+          width: max-content;
+          max-width: min(500px, 75vw);
 
           .miniNipTag {
+            display: inline-flex;
+            align-items: center;
+            white-space: nowrap;
+            flex-shrink: 0;
             font-size: 0.68rem;
             font-family: monospace;
-            padding: 1px 6px;
-            border-radius: 4px;
+            padding: 2px 7px;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: filter 0.15s ease;
+
+            &:hover {
+              filter: brightness(0.92);
+            }
 
             &.secNip {
               background: rgba(0, 174, 239, 0.08);
               color: #0284c7;
+            }
+            &.esnAccTag {
+              background: rgba(99, 102, 241, 0.1);
+              color: #4f46e5;
+              font-weight: 700;
             }
             &.uniNip {
               background: rgba(245, 158, 11, 0.14);
@@ -249,6 +267,7 @@
 
       &.colSecCode {
         .codeBadge {
+          display: inline-block;
           font-family: monospace;
           font-weight: 700;
           font-size: 0.82rem;
@@ -256,6 +275,12 @@
           color: #00aeef;
           padding: 2px 7px;
           border-radius: 6px;
+          cursor: pointer;
+          transition: filter 0.15s ease;
+
+          &:hover {
+            filter: brightness(0.92);
+          }
         }
       }
 
@@ -465,6 +490,148 @@
           .ddAmount {
             font-weight: 700;
             flex-shrink: 0;
+
+            &.positive { color: #16a34a; }
+            &.negative { color: #dc2626; }
+
+            .amtPlnSub {
+              display: block;
+              font-size: 0.68rem;
+              font-weight: 500;
+              color: var(--ion-color-step-500, #64748b);
+              text-align: right;
+            }
+          }
+
+          &.ddEntryItem {
+            display: block;
+
+            &.clickableEntry {
+              cursor: pointer;
+
+              &:hover {
+                border-color: var(--ion-color-primary, #00aeef);
+              }
+            }
+
+            .ddEntryMain {
+              display: flex;
+              flex-direction: column;
+              gap: 6px;
+            }
+
+            .ddEntryTopRow {
+              display: flex;
+              align-items: flex-start;
+              justify-content: space-between;
+              gap: 8px;
+            }
+
+            .ddEntryRight {
+              display: flex;
+              align-items: center;
+              gap: 6px;
+              flex-shrink: 0;
+            }
+
+            .ddSubText {
+              font-size: 0.71rem;
+              color: var(--ion-color-step-500, #64748b);
+              white-space: nowrap;
+              overflow: hidden;
+              text-overflow: ellipsis;
+            }
+
+            .entryKindTag {
+              display: inline-block;
+              margin-left: 4px;
+              padding: 0 5px;
+              border-radius: 4px;
+              font-size: 0.66rem;
+              font-weight: 700;
+              background: rgba(0, 174, 239, 0.12);
+              color: #0284c7;
+
+              &.direct {
+                background: rgba(99, 102, 241, 0.12);
+                color: #4f46e5;
+              }
+            }
+
+            .ddDocStatusBadge.mini {
+              font-size: 0.65rem;
+              font-weight: 700;
+              padding: 1px 6px;
+              border-radius: 999px;
+
+              &.paid {
+                background: rgba(34, 197, 94, 0.12);
+                color: #16a34a;
+              }
+              &.partiallyPaid {
+                background: rgba(245, 158, 11, 0.14);
+                color: #d97706;
+              }
+              &.unpaid {
+                background: rgba(239, 68, 68, 0.12);
+                color: #dc2626;
+              }
+            }
+
+            .ddDocFileLink {
+              display: inline-flex;
+              align-items: center;
+              justify-content: center;
+              width: 24px;
+              height: 24px;
+              border-radius: 6px;
+              background: rgba(0, 174, 239, 0.1);
+              color: #0284c7;
+              font-size: 0.88rem;
+            }
+          }
+        }
+      }
+
+      .ddLinkedTxList {
+        margin-top: 2px;
+        padding-left: 8px;
+        border-left: 2px solid rgba(0, 174, 239, 0.35);
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+
+        .ddLinkedTxRow {
+          display: flex;
+          align-items: center;
+          gap: 5px;
+          font-size: 0.72rem;
+          color: var(--ion-color-step-700, #334155);
+
+          ion-icon {
+            font-size: 0.82rem;
+            color: #0284c7;
+            flex-shrink: 0;
+          }
+
+          .ltDate {
+            color: var(--ion-color-step-500, #64748b);
+            white-space: nowrap;
+            font-variant-numeric: tabular-nums;
+          }
+
+          .ltTitle {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            flex: 1;
+            min-width: 0;
+          }
+
+          .ltAmount {
+            font-weight: 700;
+            white-space: nowrap;
+            font-variant-numeric: tabular-nums;
 
             &.positive { color: #16a34a; }
             &.negative { color: #dc2626; }
@@ -708,9 +875,16 @@ body.dark {
 
       td.colSecName .nameWrapper .secNameText { color: #f1f5f9; }
       td.colSecName .sectionNipSubrow .miniNipTag {
+        &:hover {
+          filter: brightness(1.2);
+        }
         &.secNip {
           background: rgba(0, 174, 239, 0.16);
           color: #38bdf8;
+        }
+        &.esnAccTag {
+          background: rgba(129, 140, 248, 0.18);
+          color: #a5b4fc;
         }
         &.uniNip {
           background: rgba(245, 158, 11, 0.18);
@@ -752,6 +926,10 @@ body.dark {
     .ddIssuedDocRow .ddDocMain .ddDocTopLine .matchTypePill.university {
       background: rgba(245, 158, 11, 0.18);
       color: #fbbf24;
+    }
+
+    .ddLinkedTxList .ddLinkedTxRow {
+      color: #cbd5e1;
     }
   }
 }

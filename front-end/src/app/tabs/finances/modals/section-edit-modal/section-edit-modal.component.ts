@@ -26,6 +26,7 @@ export class SectionEditModalComponent implements OnInit {
 
   public isNew: boolean = true;
   public sectionCode: string = '';
+  public esnAccountsSectionCode: string = '';
   public sectionName: string = '';
   public startingBalance: number = 0;
   public sectionNips: string[] = [];
@@ -39,6 +40,7 @@ export class SectionEditModalComponent implements OnInit {
     if (this.section) {
       this.isNew = false;
       this.sectionCode = this.section.sectionCode || '';
+      this.esnAccountsSectionCode = this.section.esnAccountsSectionCode || '';
       this.sectionName = this.section.sectionName || '';
       this.startingBalance = Number(this.section.startingBalance) || 0;
       this.sectionNips = [...(this.section.sectionNips || [])].slice(0, 1);
@@ -152,6 +154,7 @@ export class SectionEditModalComponent implements OnInit {
         id: this.section?.id || `sec_${Date.now()}`,
         year: this.section?.year || this.year,
         sectionCode: this.sectionCode.trim(),
+        esnAccountsSectionCode: this.esnAccountsSectionCode.trim().toUpperCase() || undefined,
         sectionName: this.sectionName.trim(),
         startingBalance: Number(this.startingBalance) || 0,
         sectionNips: this.sectionNips,

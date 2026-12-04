@@ -307,6 +307,131 @@
         ></textarea>
       </div>
     </div>
+
+    <!-- Viewer Access (Configuration > Roles style, available for both EVENT and GROUP) -->
+    <div class="formSection">
+      <div class="sectionHeadingRow">
+        <div class="headingLeftCol">
+          <h4 class="sectionHeading">{{ 'FINANCES.MEETINGS.VIEWER_ACCESS_SECTION' | translate }}</h4>
+          <p class="sectionSubHint">{{ 'FINANCES.MEETINGS.VIEWER_ACCESS_HINT' | translate }}</p>
+        </div>
+        <ion-button
+          *ngIf="canEdit"
+          fill="clear"
+          size="small"
+          (click)="toggleBulkUsersMode()"
+        >
+          {{ (bulkUsersMode ? 'CONFIGURATIONS.LIST_VIEW' : 'CONFIGURATIONS.PASTE_USERNAMES') | translate }}
+        </ion-button>
+      </div>
+
+      <!-- Users (ESN Accounts handles) -->
+      <div class="viewerSubsection">
+        <label class="fieldLabel">{{ 'CONFIGURATIONS.ROLE_USERS' | translate }}</label>
+
+        <div class="inputField" *ngIf="bulkUsersMode">
+          <textarea
+            class="stdTextarea"
+            rows="3"
+            [disabled]="!canEdit"
+            [(ngModel)]="bulkUsernamesText"
+            [placeholder]="'CONFIGURATIONS.ROLE_USERS_PLACEHOLDER' | translate"
+          ></textarea>
+        </div>
+
+        <ng-container *ngIf="!bulkUsersMode">
+          <div class="viewerUsersList" *ngIf="viewerUsernames.length > 0">
+            <div class="viewerUserRow" *ngFor="let uid of viewerUsernames">
+              <div class="viewerUserMeta">
+                <span class="viewerUserName">{{ getViewerUserLabel(uid) }}</span>
+                <span class="unregisteredBadge" *ngIf="isUnregisteredViewer(uid)">
+                  {{ 'CONFIGURATIONS.USER_NOT_REGISTERED' | translate }}
+                </span>
+              </div>
+              <div class="viewerUserBtns">
+                <button
+                  type="button"
+                  class="miniIconBtn"
+                  (click)="openViewerAccountsProfile(uid)"
+                  [title]="'COMMON.OPEN' | translate"
+                >
+                  <ion-icon name="open-outline"></ion-icon>
+                </button>
+                <button
+                  *ngIf="canEdit"
+                  type="button"
+                  class="miniIconBtn danger"
+                  (click)="removeViewerUser(uid)"
+                  [title]="'COMMON.DELETE' | translate"
+                >
+                  <ion-icon name="trash-outline"></ion-icon>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="addUserWrapper" *ngIf="canEdit">
+            <div class="addUserRow">
+              <input
+                type="text"
+                class="stdInput"
+                [(ngModel)]="userSearchInput"
+                [placeholder]="'CONFIGURATIONS.USERNAME_PLACEHOLDER' | translate"
+                (keyup.enter)="addViewerUser(userSearchInput)"
+                (focus)="showUserSuggestions = true"
+                (blur)="onUserSearchBlur()"
+              />
+              <ion-button
+                size="small"
+                fill="outline"
+                color="primary"
+                [disabled]="!userSearchInput?.trim()"
+                (click)="addViewerUser(userSearchInput)"
+              >
+                {{ 'COMMON.ADD' | translate }}
+              </ion-button>
+            </div>
+
+            <div class="suggestionsDropdown" *ngIf="showUserSuggestions && userSuggestions.length > 0">
+              <div
+                class="suggestionRow"
+                *ngFor="let s of userSuggestions"
+                (mousedown)="addViewerUser(s)"
+              >
+                <span class="suggestionName">{{ s.getDisplayName() }}</span>
+                <span class="suggestionHandle">@{{ s.preferredUsername || s.nickname || s.userId }}</span>
+                <span class="suggestionSection" *ngIf="s.section">{{ s.section }}</span>
+              </div>
+            </div>
+          </div>
+        </ng-container>
+      </div>
+
+      <!-- OAuth ESN Accounts roles -->
+      <div class="viewerSubsection">
+        <label class="fieldLabel">{{ 'CONFIGURATIONS.OAUTH_ROLES' | translate }}</label>
+        <div class="oauthRolesGrid">
+          <label class="oauthRoleCheck" *ngFor="let roleOpt of availableOAuthRoleOptions">
+            <ion-checkbox
+              [disabled]="!canEdit"
+              [(ngModel)]="selectedViewerRoles[roleOpt]"
+            ></ion-checkbox>
+            <span>{{ roleOpt }}</span>
+          </label>
+        </div>
+
+        <div class="inputField" style="margin-top: 8px;">
+          <label class="fieldLabel">{{ 'CONFIGURATIONS.CUSTOM_OAUTH_PATTERNS' | translate }}</label>
+          <textarea
+            class="stdTextarea"
+            rows="2"
+            [disabled]="!canEdit"
+            [(ngModel)]="customViewerRolePatterns"
+            [placeholder]="'CONFIGURATIONS.CUSTOM_OAUTH_PATTERNS_PLACEHOLDER' | translate"
+          ></textarea>
+        </div>
+      </div>
+    </div>
   </div>
 </ion-content>
 

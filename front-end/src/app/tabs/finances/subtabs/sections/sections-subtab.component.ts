@@ -8,14 +8,38 @@ import { FinancesNavigationService } from '../../../../services/finances-navigat
 import { FinancesService } from '../../../../services/finances.service';
 import { KsefSyncService } from '../../../../services/ksef-sync.service';
 import { AppService } from '../../../../app.service';
+import { copyTextToClipboard } from '../../../../utils/clipboard-utils';
 import { DocumentRecord } from '@models/accounting-document.model';
 import { formatNip, normalizeNip } from '@models/nip.util';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { SectionSubAccount, InternalTransfer, DelegationRecord } from '@models/subledgers.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AppPermission } from '@models/configurations.model';
+import {
+  applySectionExecutionForYear,
+  extractDelegationLinkedTransactions,
+  extractDocumentLinkedTransactions,
+  getSectionDelegationAmount as calcSectionDelegationAmount,
+  isDocumentInSectionYear,
+  LinkedTransactionSummary,
+  resolveSectionDocAllocationAmount
+} from '@models/section-execution.util';
 import { SectionEditModalComponent } from '../../modals/section-edit-modal/section-edit-modal.component';
 import { DocumentEditModalComponent } from '../../modals/document-edit-modal/document-edit-modal.component';
+
+export interface SectionDrilldownEntry {
+  kind: 'DOCUMENT' | 'TRANSACTION';
+  date: string;
+  title: string;
+  subtitle: string;
+  flowType: 'REVENUE' | 'EXPENSE';
+  amountPln: number;
+  displayAmount: number;
+  currency: 'PLN' | 'EUR';
+  doc?: DocumentRecord;
+  paymentStatus?: 'PAID' | 'PARTIALLY_PAID' | 'UNPAID';
+  linkedTransactions?: LinkedTransactionSummary[];
+}
 
 @Component({
   selector: 'app-sections-subtab',
@@ -39,6 +63,9 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
   transfers: InternalTransfer[] = [];
   delegations: DelegationRecord[] = [];
   documents: DocumentRecord[] = [];
+  fallbackEurRate: number = 1;
+  private txMap: Map<string, BankTransactionRecord> = new Map();
+  private delegationPayoutTxIds: Set<string> = new Set();
 
   loading: boolean = true;
   searchQuery: string = '';
@@ -129,22 +156,58 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
     return this.stateService.isArchived;
   }
 
+  get isGrossMode(): boolean {
+    return this.app.configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
+  }
+
   async loadSectionsData(year: number): Promise<void> {
     this.loading = true;
     try {
-      const [currentYearSections, prevYearSections, txs, transfers, delegations, docs] = await Promise.all([
+      const [
+        currentYearSections,
+        prevYearSections,
+        txs,
+        transfers,
+        delegations,
+        docsCurr,
+        docsPrev,
+        docsNext,
+        budget
+      ] = await Promise.all([
         this.financesService.getSections(year),
         this.financesService.getSections(year - 1).catch(() => []),
         this.financesService.getTransactions(year).catch(() => []),
         this.financesService.getTransfers(year).catch(() => []),
         this.financesService.getDelegations(year).catch(() => []),
-        this.financesService.getDocuments(year, { skipSign: true }).catch(() => [])
+        this.financesService.getDocuments(year).catch(() => []),
+        this.financesService.getDocuments(year - 1, { skipSign: true }).catch(() => []),
+        this.financesService.getDocuments(year + 1, { skipSign: true }).catch(() => []),
+        this.financesService.getBudget(year).catch(() => null)
       ]);
 
       this.transactions = txs || [];
       this.transfers = transfers || [];
       this.delegations = delegations || [];
-      this.documents = docs || [];
+      this.fallbackEurRate = Number(budget?.openingBalances?.eurExchangeRate) || 1;
+
+      this.txMap = new Map<string, BankTransactionRecord>();
+      for (const t of this.transactions) {
+        if (t?.id) this.txMap.set(t.id, t);
+      }
+      this.delegationPayoutTxIds = new Set<string>();
+      for (const d of this.delegations) {
+        if (d.payoutTxId) this.delegationPayoutTxIds.add(d.payoutTxId);
+      }
+
+      const docsById = new Map<string, DocumentRecord>();
+      for (const list of [docsCurr, docsPrev, docsNext]) {
+        for (const d of list || []) {
+          if (d?.id && !docsById.has(d.id)) {
+            docsById.set(d.id, d);
+          }
+        }
+      }
+      this.documents = Array.from(docsById.values());
 
       // Map previous year closing saldos by code
       const prevSaldoMap = new Map<string, number>();
@@ -156,68 +219,27 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
       }
 
       // If a section was deactivated in a prior year, it shouldn't show in current year unless already persisted in current year
-      this.sections = (currentYearSections || []).filter((s) => {
+      const visibleSections = (currentYearSections || []).filter((s) => {
         if (s.deactivatedAtYear && s.deactivatedAtYear < year && !s.isActive) {
           return false;
         }
         return true;
       });
 
-      // Calculate dynamic accounting columns for each section
-      for (const s of this.sections) {
-        const code = (s.sectionCode || (s as any).code || '').trim();
-        const codeLower = code.toLowerCase();
-
-        // 1. Starting balance: from previous year closing saldo if available
-        if (prevSaldoMap.has(codeLower)) {
-          s.startingBalance = prevSaldoMap.get(codeLower)!;
-        } else if (s.startingBalance === undefined) {
-          s.startingBalance = 0;
-        }
-
-        // 2. Transactions (Inflows and Outflows for this section code)
-        let rev = 0;
-        let cost = 0;
-        for (const t of this.transactions) {
-          if (t.directCodeSplits?.length) {
-            for (const sp of t.directCodeSplits) {
-              if ((sp.code || '').trim().toLowerCase() === codeLower) {
-                const spAmt = Number(sp.amount) || 0;
-                if (t.amount >= 0) rev += spAmt;
-                else cost += spAmt;
-              }
-            }
-          } else if ((t.directBudgetCode || '').trim().toLowerCase() === codeLower) {
-            const amt = Math.abs(t.amount);
-            if (t.amount >= 0) rev += amt;
-            else cost += amt;
-          }
-        }
-        s.txRevenues = Math.round(rev * 100) / 100;
-        s.txCosts = Math.round(cost * 100) / 100;
-        s.txBalance = Math.round((s.txRevenues - s.txCosts) * 100) / 100;
-
-        // 3. Internal transfers (toCode vs fromCode)
-        let trIn = 0;
-        let trOut = 0;
-        for (const tr of this.transfers) {
-          const amt = Number(tr.amount) || 0;
-          if ((tr.toCode || '').trim().toLowerCase() === codeLower) trIn += amt;
-          if ((tr.fromCode || '').trim().toLowerCase() === codeLower) trOut += amt;
-        }
-        s.internalTransfersNet = Math.round((trIn - trOut) * 100) / 100;
-
-        // 4. Delegations (costsAmount assigned to expensesBudgetCode, plus diems if diemsBudgetCode matches section)
-        let delCost = 0;
-        for (const d of this.delegations) {
-          delCost += this.getSectionDelegationAmount(d, code);
-        }
-        s.delegationsTotal = Math.round(delCost * 100) / 100;
-
-        // 5. Final Saldo
-        s.saldo = Math.round((s.startingBalance + s.txBalance + s.internalTransfersNet - s.delegationsTotal) * 100) / 100;
-        s.currentBalance = s.saldo;
-      }
+      const { computedSections } = applySectionExecutionForYear(
+        {
+          year,
+          sections: visibleSections,
+          documents: this.documents,
+          transactions: this.transactions,
+          transfers: this.transfers,
+          delegations: this.delegations,
+          isGrossMode: this.isGrossMode,
+          fallbackEurRate: this.fallbackEurRate
+        },
+        prevSaldoMap
+      );
+      this.sections = computedSections;
 
       if (this.pendingTargetKey) {
         this.resolveHighlightTarget(this.pendingTargetKey);
@@ -259,6 +281,20 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
     return formatNip(nip);
   }
 
+  async copyChipValue(value: string | undefined, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    const clean = (value || '').trim();
+    if (!clean) return;
+    const copied = await copyTextToClipboard(clean);
+    if (!copied) return;
+    const toast = await this.toastCtrl.create({
+      message: this.translate.instant('COMMON.VALUE_COPIED', { value: clean }),
+      duration: 1800,
+      color: 'success'
+    });
+    await toast.present();
+  }
+
   private getDocTargetNips(doc: DocumentRecord): string[] {
     const nips: string[] = [];
     const buyerNip = normalizeNip(doc.issuedToTaxId);
@@ -273,11 +309,27 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
   getSectionIssuedDocuments(section: SectionSubAccount): DocumentRecord[] {
     const allNips = new Set(section.getAllNips());
     if (allNips.size === 0) return [];
+    const activeYear = this.stateService.activeYear;
     return this.documents.filter((doc) => {
       if (doc.documentType !== 'REVENUE') return false;
+      if (!isDocumentInSectionYear(doc, activeYear)) return false;
       const docNips = this.getDocTargetNips(doc);
       return docNips.some((n) => allNips.has(n));
     });
+  }
+
+  getDocLinkedTransactions(doc: DocumentRecord): LinkedTransactionSummary[] {
+    return extractDocumentLinkedTransactions(doc, this.txMap);
+  }
+
+  getDelegationLinkedTransactions(del: DelegationRecord): LinkedTransactionSummary[] {
+    return extractDelegationLinkedTransactions(del, this.txMap);
+  }
+
+  isXmlAttachment(att: any): boolean {
+    const ct = String(att?.contentType || '').toLowerCase();
+    const fn = String(att?.fileName || att?.name || '').toLowerCase();
+    return ct.includes('xml') || fn.endsWith('.xml');
   }
 
   getIssuedDocMatchType(section: SectionSubAccount, doc: DocumentRecord): 'SECTION' | 'UNIVERSITY' | 'BOTH' {
@@ -325,13 +377,96 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
     this.expandedSectionId = this.expandedSectionId === sectionId ? null : sectionId;
   }
 
-  getSectionTransactions(sectionCode: string): BankTransactionRecord[] {
+  getSectionDocumentAndTxEntries(sectionCode: string): SectionDrilldownEntry[] {
     const codeLower = (sectionCode || '').trim().toLowerCase();
-    return this.transactions.filter(
-      (t) =>
-        (t.directBudgetCode || '').trim().toLowerCase() === codeLower ||
-        t.directCodeSplits?.some((sp) => (sp.code || '').trim().toLowerCase() === codeLower)
-    );
+    if (!codeLower) return [];
+    const activeYear = this.stateService.activeYear;
+    const isGross = this.isGrossMode;
+    const entries: SectionDrilldownEntry[] = [];
+
+    // 1. Documents allocated to this section code (+ their linked bank transactions)
+    for (const doc of this.documents || []) {
+      if (!isDocumentInSectionYear(doc, activeYear)) continue;
+      const isEur = (doc.currency || 'PLN').toUpperCase() === 'EUR';
+      const rate = isEur ? Number(doc.exchangeRate) || this.fallbackEurRate : 1;
+      let nativeAmt = 0;
+      let matched = false;
+      for (const alloc of doc.codeAllocations || []) {
+        const allocCode = (alloc.linkedCode || alloc.code || '').trim().toLowerCase();
+        if (allocCode !== codeLower) continue;
+        const amt = resolveSectionDocAllocationAmount(doc, alloc, isGross);
+        if (!amt) continue;
+        matched = true;
+        nativeAmt = Math.round((nativeAmt + amt) * 100) / 100;
+      }
+      if (!matched) continue;
+
+      const plnAbs = Math.round(nativeAmt * rate * 100) / 100;
+      const flowType: 'REVENUE' | 'EXPENSE' = doc.documentType === 'REVENUE' ? 'REVENUE' : 'EXPENSE';
+      const party = doc.documentType === 'REVENUE' ? doc.issuedTo || doc.issuedBy : doc.issuedBy;
+      const paymentStatus: 'PAID' | 'PARTIALLY_PAID' | 'UNPAID' = this.isIssuedDocPaid(doc)
+        ? 'PAID'
+        : this.isIssuedDocPartiallyPaid(doc)
+          ? 'PARTIALLY_PAID'
+          : 'UNPAID';
+
+      entries.push({
+        kind: 'DOCUMENT',
+        date: (doc.saleDate || doc.issuedOn || '').substring(0, 10),
+        title: doc.invoiceNumber || doc.ksefNumber || doc.id,
+        subtitle: [party, doc.notes].filter(Boolean).join(' • '),
+        flowType,
+        amountPln: flowType === 'REVENUE' ? plnAbs : -plnAbs,
+        displayAmount: flowType === 'REVENUE' ? nativeAmt : -nativeAmt,
+        currency: isEur ? 'EUR' : 'PLN',
+        doc,
+        paymentStatus,
+        linkedTransactions: this.getDocLinkedTransactions(doc)
+      });
+    }
+
+    // 2. Direct section transactions (splits matching section code, or directBudgetCode without settlements)
+    for (const t of this.transactions || []) {
+      const isEur = (t.currency || 'PLN').toUpperCase() === 'EUR';
+      const rate = isEur ? Number(t.exchangeRate) || this.fallbackEurRate : 1;
+      const isInflow = (Number(t.amount) || 0) >= 0;
+      let nativeAmt = 0;
+      let matched = false;
+
+      if (t.directCodeSplits?.length) {
+        for (const sp of t.directCodeSplits) {
+          if ((sp.code || '').trim().toLowerCase() === codeLower) {
+            matched = true;
+            nativeAmt = Math.round((nativeAmt + Math.abs(Number(sp.amount) || 0)) * 100) / 100;
+          }
+        }
+      } else {
+        const hasSettlements = Boolean(t.settlements && t.settlements.length > 0) || this.delegationPayoutTxIds.has(t.id);
+        if (!hasSettlements && (t.directBudgetCode || '').trim().toLowerCase() === codeLower) {
+          matched = true;
+          nativeAmt = Math.round(Math.abs(Number(t.amount) || 0) * 100) / 100;
+        }
+      }
+      if (!matched || nativeAmt === 0) continue;
+
+      const plnAbs = Math.round(nativeAmt * rate * 100) / 100;
+      entries.push({
+        kind: 'TRANSACTION',
+        date: (t.bookingDate || t.operationDate || '').substring(0, 10),
+        title: t.partyName || t.transferTitle || t.id,
+        subtitle:
+          t.partyName && t.transferTitle && t.transferTitle !== t.partyName
+            ? t.transferTitle
+            : '',
+        flowType: isInflow ? 'REVENUE' : 'EXPENSE',
+        amountPln: isInflow ? plnAbs : -plnAbs,
+        displayAmount: isInflow ? nativeAmt : -nativeAmt,
+        currency: isEur ? 'EUR' : 'PLN'
+      });
+    }
+
+    entries.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    return entries;
   }
 
   getSectionTransfers(sectionCode: string): InternalTransfer[] {
@@ -355,15 +490,7 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
   }
 
   getSectionDelegationAmount(d: DelegationRecord, sectionCode: string): number {
-    const codeLower = (sectionCode || '').trim().toLowerCase();
-    let total = 0;
-    if ((d.expensesBudgetCode || d.budgetCode || '').trim().toLowerCase() === codeLower) {
-      total += Number(d.costsAmount ?? d.ticketsAmount ?? 0);
-    }
-    if ((d.diemsBudgetCode || d.diemBudgetCode || '').trim().toLowerCase() === codeLower) {
-      total += Number(d.diemAmount) || 0;
-    }
-    return Math.round(total * 100) / 100;
+    return calcSectionDelegationAmount(d, sectionCode);
   }
 
   async openAddSectionAlert(): Promise<void> {

@@ -86,11 +86,29 @@
                         {{ getSectionIssuedDocuments(s).length }}
                       </span>
                     </div>
-                    <div class="sectionNipSubrow" *ngIf="s.sectionNips?.length || s.universityNips?.length">
-                      <span class="miniNipTag secNip" *ngFor="let n of s.sectionNips">
+                    <div class="sectionNipSubrow" *ngIf="s.esnAccountsSectionCode || s.sectionNips?.length || s.universityNips?.length">
+                      <span
+                        class="miniNipTag esnAccTag"
+                        *ngIf="s.esnAccountsSectionCode"
+                        (click)="copyChipValue(s.esnAccountsSectionCode, $event)"
+                        [title]="('COMMON.CLICK_TO_COPY' | translate) + ': ' + s.esnAccountsSectionCode"
+                      >
+                        ESN Accounts: {{ s.esnAccountsSectionCode }}
+                      </span>
+                      <span
+                        class="miniNipTag secNip"
+                        *ngFor="let n of s.sectionNips"
+                        (click)="copyChipValue(n, $event)"
+                        [title]="('COMMON.CLICK_TO_COPY' | translate) + ': ' + n"
+                      >
                         {{ 'FINANCES.SECTIONS.FIELD_SECTION_NIPS' | translate }}: {{ formatNipDisplay(n) }}
                       </span>
-                      <span class="miniNipTag uniNip" *ngFor="let n of s.universityNips">
+                      <span
+                        class="miniNipTag uniNip"
+                        *ngFor="let n of s.universityNips"
+                        (click)="copyChipValue(n, $event)"
+                        [title]="('COMMON.CLICK_TO_COPY' | translate) + ': ' + n"
+                      >
                         {{ 'FINANCES.SECTIONS.BADGE_UNIVERSITY_NIP' | translate }}: {{ formatNipDisplay(n) }}
                       </span>
                     </div>
@@ -99,7 +117,11 @@
 
                 <!-- Code -->
                 <td class="colSecCode">
-                  <span class="codeBadge">{{ s.sectionCode }}</span>
+                  <span
+                    class="codeBadge"
+                    (click)="copyChipValue(s.sectionCode, $event)"
+                    [title]="('COMMON.CLICK_TO_COPY' | translate) + ': ' + s.sectionCode"
+                  >{{ s.sectionCode }}</span>
                 </td>
 
                 <!-- Stan początkowy -->
@@ -190,21 +212,82 @@
                     </h5>
 
                     <div class="drilldownGrid3">
-                      <!-- 1. Bank Transactions -->
+                      <!-- 1. Coded Documents (with linked txs) & Direct Transactions -->
                       <div class="ddCard">
                         <div class="ddCardHeader">
                           <ion-icon name="receipt-outline" class="txIcon"></ion-icon>
-                          <span>{{ 'FINANCES.SECTIONS.DRILLDOWN_TX_TITLE' | translate }} ({{ getSectionTransactions(s.sectionCode).length }})</span>
+                          <span>{{ 'FINANCES.SECTIONS.DRILLDOWN_TX_TITLE' | translate }} ({{ getSectionDocumentAndTxEntries(s.sectionCode).length }})</span>
                         </div>
-                        <div class="ddItemsList" *ngIf="getSectionTransactions(s.sectionCode).length > 0; else noTx">
-                          <div class="ddItem" *ngFor="let t of getSectionTransactions(s.sectionCode)">
-                            <div class="ddItemLeft">
-                              <span class="ddDate">{{ t.bookingDate | appDate }}</span>
-                              <span class="ddTitle">{{ t.title }}</span>
+                        <div class="ddItemsList" *ngIf="getSectionDocumentAndTxEntries(s.sectionCode).length > 0; else noTx">
+                          <div
+                            class="ddItem ddEntryItem"
+                            *ngFor="let entry of getSectionDocumentAndTxEntries(s.sectionCode)"
+                            [class.clickableEntry]="entry.kind === 'DOCUMENT' && entry.doc"
+                            (click)="entry.doc && openDocumentModal(entry.doc, $event)"
+                          >
+                            <div class="ddEntryMain">
+                              <div class="ddEntryTopRow">
+                                <div class="ddItemLeft">
+                                  <span class="ddDate">
+                                    {{ entry.date ? (entry.date | appDate) : '—' }}
+                                    <span class="entryKindTag" [class.direct]="entry.kind === 'TRANSACTION'">
+                                      {{ (entry.kind === 'DOCUMENT' ? 'FINANCES.BUDGET.KIND_DOCUMENT' : 'FINANCES.SECTIONS.DIRECT_TX_BADGE') | translate }}
+                                    </span>
+                                  </span>
+                                  <span class="ddTitle" [title]="entry.title">{{ entry.title }}</span>
+                                  <span class="ddSubText" *ngIf="entry.subtitle" [title]="entry.subtitle">{{ entry.subtitle }}</span>
+                                </div>
+                                <div class="ddEntryRight">
+                                  <span
+                                    class="ddDocStatusBadge mini"
+                                    *ngIf="entry.kind === 'DOCUMENT' && entry.paymentStatus"
+                                    [class.paid]="entry.paymentStatus === 'PAID'"
+                                    [class.partiallyPaid]="entry.paymentStatus === 'PARTIALLY_PAID'"
+                                    [class.unpaid]="entry.paymentStatus === 'UNPAID'"
+                                  >
+                                    {{
+                                      entry.paymentStatus === 'PAID'
+                                        ? ('FINANCES.DOCUMENTS.STATUS_PAID' | translate)
+                                        : entry.paymentStatus === 'PARTIALLY_PAID'
+                                        ? ('FINANCES.DOCUMENTS.STATUS_PARTIALLY_PAID' | translate:{ paid: ((entry.doc?.paidAmount || 0) | number:'1.2-2'), gross: ((entry.doc?.grossAmount || 0) | number:'1.2-2') })
+                                        : ('FINANCES.DOCUMENTS.STATUS_UNPAID' | translate)
+                                    }}
+                                  </span>
+                                  <a
+                                    *ngFor="let att of entry.doc?.attachments"
+                                    [href]="att.url"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="ddDocFileLink"
+                                    (click)="$event.stopPropagation()"
+                                    [title]="att.fileName || att.name || 'Document'"
+                                  >
+                                    <ion-icon [name]="isXmlAttachment(att) ? 'code-slash-outline' : 'document-outline'"></ion-icon>
+                                  </a>
+                                  <span class="ddAmount" [class.positive]="entry.amountPln > 0" [class.negative]="entry.amountPln < 0">
+                                    {{ entry.displayAmount | financeNumber:{ currency: entry.currency, forceSign: true } }}
+                                    <span class="amtPlnSub" *ngIf="entry.currency === 'EUR'">
+                                      ({{ entry.amountPln | financeNumber:{ currency: 'PLN', forceSign: true } }})
+                                    </span>
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div class="ddLinkedTxList" *ngIf="entry.linkedTransactions?.length">
+                                <div class="ddLinkedTxRow" *ngFor="let lt of entry.linkedTransactions">
+                                  <ion-icon name="return-down-forward-outline"></ion-icon>
+                                  <span class="ltDate">{{ lt.date ? (lt.date | appDate) : '—' }}</span>
+                                  <span class="ltTitle" [title]="lt.title">{{ lt.title }}</span>
+                                  <span
+                                    class="ltAmount"
+                                    [class.positive]="lt.txAmount > 0"
+                                    [class.negative]="lt.txAmount < 0"
+                                  >
+                                    {{ (lt.txAmount < 0 ? -lt.allocatedAmount : lt.allocatedAmount) | financeNumber:{ currency: lt.currency, forceSign: true } }}
+                                  </span>
+                                </div>
+                              </div>
                             </div>
-                            <span class="ddAmount" [class.positive]="t.amount > 0" [class.negative]="t.amount < 0">
-                              {{ t.amount | financeNumber:{ currency: t.currency, forceSign: true } }}
-                            </span>
                           </div>
                         </div>
                         <ng-template #noTx>
@@ -254,27 +337,45 @@
                           <span>{{ 'FINANCES.SECTIONS.DRILLDOWN_DELEGATIONS_TITLE' | translate }} ({{ getSectionDelegations(s.sectionCode).length }})</span>
                         </div>
                         <div class="ddItemsList" *ngIf="getSectionDelegations(s.sectionCode).length > 0; else noDel">
-                          <div class="ddItem" *ngFor="let d of getSectionDelegations(s.sectionCode)">
-                            <div class="ddItemLeft">
-                              <span class="ddDate">{{ (d.receivedDate || d.startDate) | appDate }}</span>
-                              <span class="ddTitle">
-                                {{ d.sequenceNumber }} • {{ d.recipientName }}
-                                <a
-                                  *ngIf="d.delegationFormAttachment?.url"
-                                  [href]="d.delegationFormAttachment!.url"
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  (click)="$event.stopPropagation()"
-                                  [title]="d.delegationFormAttachment!.fileName || ('FINANCES.DELEGATIONS.OPEN_PDF' | translate)"
-                                  style="margin-left: 6px; vertical-align: middle"
-                                >
-                                  <ion-icon name="document-text-outline"></ion-icon>
-                                </a>
-                              </span>
+                          <div class="ddItem ddEntryItem" *ngFor="let d of getSectionDelegations(s.sectionCode)">
+                            <div class="ddEntryMain">
+                              <div class="ddEntryTopRow">
+                                <div class="ddItemLeft">
+                                  <span class="ddDate">{{ (d.receivedDate || d.startDate) | appDate }}</span>
+                                  <span class="ddTitle">{{ d.sequenceNumber }} • {{ d.recipientName }}</span>
+                                </div>
+                                <div class="ddEntryRight">
+                                  <a
+                                    *ngIf="d.delegationFormAttachment?.url"
+                                    [href]="d.delegationFormAttachment!.url"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="ddDocFileLink"
+                                    (click)="$event.stopPropagation()"
+                                    [title]="d.delegationFormAttachment!.fileName || ('FINANCES.DELEGATIONS.OPEN_PDF' | translate)"
+                                  >
+                                    <ion-icon name="document-outline"></ion-icon>
+                                  </a>
+                                  <span class="ddAmount negative">
+                                    -{{ getSectionDelegationAmount(d, s.sectionCode) | financeNumber:{ currency: 'PLN' } }}
+                                  </span>
+                                </div>
+                              </div>
+                              <div class="ddLinkedTxList" *ngIf="getDelegationLinkedTransactions(d) as delLts" [hidden]="delLts.length === 0">
+                                <div class="ddLinkedTxRow" *ngFor="let lt of delLts">
+                                  <ion-icon name="return-down-forward-outline"></ion-icon>
+                                  <span class="ltDate">{{ lt.date ? (lt.date | appDate) : '—' }}</span>
+                                  <span class="ltTitle" [title]="lt.title">{{ lt.title }}</span>
+                                  <span
+                                    class="ltAmount"
+                                    [class.positive]="lt.txAmount > 0"
+                                    [class.negative]="lt.txAmount < 0"
+                                  >
+                                    {{ (lt.txAmount < 0 ? -lt.allocatedAmount : lt.allocatedAmount) | financeNumber:{ currency: lt.currency, forceSign: true } }}
+                                  </span>
+                                </div>
+                              </div>
                             </div>
-                            <span class="ddAmount negative">
-                              -{{ getSectionDelegationAmount(d, s.sectionCode) | financeNumber:{ currency: 'PLN' } }}
-                            </span>
                           </div>
                         </div>
                         <ng-template #noDel>
@@ -341,6 +442,20 @@
                               <span *ngIf="doc.paymentDeadline">• {{ 'FINANCES.DOCUMENTS.FIELD_DUE_DATE' | translate }}: {{ doc.paymentDeadline | appDate }}</span>
                               <span *ngIf="doc.issuedTo">• {{ doc.issuedTo }}</span>
                               <span *ngIf="doc.issuedToTaxId">({{ formatNipDisplay(doc.issuedToTaxId) }})</span>
+                            </div>
+                            <div class="ddLinkedTxList" *ngIf="getDocLinkedTransactions(doc) as docLts" [hidden]="docLts.length === 0">
+                              <div class="ddLinkedTxRow" *ngFor="let lt of docLts">
+                                <ion-icon name="return-down-forward-outline"></ion-icon>
+                                <span class="ltDate">{{ lt.date ? (lt.date | appDate) : '—' }}</span>
+                                <span class="ltTitle" [title]="lt.title">{{ lt.title }}</span>
+                                <span
+                                  class="ltAmount"
+                                  [class.positive]="lt.txAmount > 0"
+                                  [class.negative]="lt.txAmount < 0"
+                                >
+                                  {{ (lt.txAmount < 0 ? -lt.allocatedAmount : lt.allocatedAmount) | financeNumber:{ currency: lt.currency, forceSign: true } }}
+                                </span>
+                              </div>
                             </div>
                           </div>
 

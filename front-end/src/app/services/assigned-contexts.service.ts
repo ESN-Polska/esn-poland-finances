@@ -1,0 +1,253 @@
+import { Injectable, inject } from '@angular/core';
+import { BehaviorSubject } from 'rxjs';
+import { IDEAApiService } from '@idea-ionic/common';
+import { AppPermission } from '@models/configurations.model';
+import { MeetingRecord, SectionSubAccount } from '@models/subledgers.model';
+import { AppService } from '../app.service';
+
+export interface SanitizedItemAttachment {
+  fileName: string;
+  contentType: string;
+  url: string;
+}
+
+export interface ScopedLinkedTransaction {
+  id: string;
+  date: string;
+  title: string;
+  txAmount: number;
+  allocatedAmount: number;
+  currency: 'PLN' | 'EUR';
+}
+
+export type ContextItemKind =
+  | 'TRANSACTION'
+  | 'TRANSFER'
+  | 'DELEGATION'
+  | 'DOCUMENT'
+  | 'FISCAL_DAILY'
+  | 'ADVANCE';
+
+export interface ScopedContextItem {
+  key: string;
+  id: string;
+  kind: ContextItemKind;
+  flowType: 'REVENUE' | 'EXPENSE' | 'INFO';
+  date: string;
+  title: string;
+  subtitle: string;
+  matchedCode: string;
+  amountPln: number;
+  displayAmount: number;
+  currency: 'PLN' | 'EUR';
+  paymentStatus?: 'PAID' | 'PARTIALLY_PAID' | 'UNPAID';
+  paidAmount?: number;
+  grossAmount?: number;
+  linkSource?: 'CODE' | 'SECTION_NIP' | 'UNIVERSITY_NIP' | 'BOTH_NIP' | 'CODE_AND_NIP';
+  infoNote?: string;
+  attachments?: SanitizedItemAttachment[];
+  linkedTransactions?: ScopedLinkedTransaction[];
+}
+
+export interface AssignedSectionContext {
+  sectionCode: string;
+  sectionName: string;
+  esnAccountsSectionCode?: string;
+  availableYears: number[];
+  selectedYear: number;
+  isActiveLatest: boolean;
+  section?: SectionSubAccount;
+}
+
+export interface AssignedContextsResponse {
+  canPreviewAll: boolean;
+  isPreviewingAll: boolean;
+  hasAnySections: boolean;
+  hasAnySubBudgets: boolean;
+  sections: AssignedSectionContext[];
+  subBudgets: MeetingRecord[];
+}
+
+export interface ScopedSectionItemsResponse {
+  kind: 'SECTION';
+  year: number;
+  sectionCode: string;
+  balanceItems: ScopedContextItem[];
+  documentItems: ScopedContextItem[];
+}
+
+export interface ScopedSubBudgetItemsResponse {
+  kind: 'SUB_BUDGET';
+  year: number;
+  meetingId: string;
+  executionItems: ScopedContextItem[];
+  infoItems: ScopedContextItem[];
+  executionTotalPln: number;
+}
+
+@Injectable({ providedIn: 'root' })
+export class AssignedContextsService {
+  private api = inject(IDEAApiService);
+  private app = inject(AppService);
+
+  private contextsSubject = new BehaviorSubject<AssignedContextsResponse | null>(null);
+  public contexts$ = this.contextsSubject.asObservable();
+
+  private loadedForUserId: string | null = null;
+  private inFlightPromise: Promise<AssignedContextsResponse | null> | null = null;
+
+  public get currentContexts(): AssignedContextsResponse | null {
+    return this.contextsSubject.value;
+  }
+
+  public get canUserPreviewAll(): boolean {
+    const user = this.app.currentUser;
+    if (!user || user.isGuest) return false;
+    return Boolean(
+      user.isAdministrator ||
+        user.isManager ||
+        user.hasPermission(AppPermission.FINANCES.PARENT)
+    );
+  }
+
+  private getAdminPreviewStorageKey(scope: 'SECTION' | 'BUDGET'): string {
+    const u = this.app.realUser || this.app.currentUser;
+    const uid = String(u?.userId || u?.nickname || u?.preferredUsername || '')
+      .trim()
+      .toLowerCase();
+    return uid ? `portal_admin_preview_${scope.toLowerCase()}_${uid}` : '';
+  }
+
+  public isAdminPreviewEnabled(scope: 'SECTION' | 'BUDGET'): boolean {
+    const key = this.getAdminPreviewStorageKey(scope);
+    if (!key || typeof window === 'undefined' || !window.localStorage) return true;
+    return window.localStorage.getItem(key) !== '0';
+  }
+
+  public setAdminPreviewEnabled(scope: 'SECTION' | 'BUDGET', enabled: boolean): void {
+    const key = this.getAdminPreviewStorageKey(scope);
+    if (!key || typeof window === 'undefined' || !window.localStorage) return;
+    if (enabled) {
+      window.localStorage.removeItem(key);
+    } else {
+      window.localStorage.setItem(key, '0');
+    }
+  }
+
+  public get isIgnoringAssignedInPreview(): boolean {
+    return Boolean(this.app.isImpersonating && this.app.ignoreAssignedContextsInPreview);
+  }
+
+  public get canAccessMySectionTab(): boolean {
+    const user = this.app.currentUser;
+    if (!user || user.isGuest) return false;
+    const ctx = this.contextsSubject.value;
+    if (!ctx) return false;
+    const allowAdminPreview = this.canUserPreviewAll && this.isAdminPreviewEnabled('SECTION');
+    if (this.isIgnoringAssignedInPreview) {
+      return allowAdminPreview && Boolean(ctx.hasAnySections);
+    }
+    return (ctx.sections?.length || 0) > 0 || (allowAdminPreview && Boolean(ctx.hasAnySections));
+  }
+
+  public get canAccessMyBudgetTab(): boolean {
+    const user = this.app.currentUser;
+    if (!user || user.isGuest) return false;
+    const ctx = this.contextsSubject.value;
+    if (!ctx) return false;
+    const allowAdminPreview = this.canUserPreviewAll && this.isAdminPreviewEnabled('BUDGET');
+    if (this.isIgnoringAssignedInPreview) {
+      return allowAdminPreview && Boolean(ctx.hasAnySubBudgets);
+    }
+    return (ctx.subBudgets?.length || 0) > 0 || (allowAdminPreview && Boolean(ctx.hasAnySubBudgets));
+  }
+
+  public clear(): void {
+    this.loadedForUserId = null;
+    this.inFlightPromise = null;
+    this.contextsSubject.next(null);
+  }
+
+  public async ensureLoaded(forceRefresh: boolean = false): Promise<AssignedContextsResponse | null> {
+    const user = this.app.currentUser;
+    if (!user || user.isGuest) {
+      this.clear();
+      return null;
+    }
+    const uid = user.userId || user.nickname || '';
+    if (!forceRefresh && this.loadedForUserId === uid && this.contextsSubject.value) {
+      return this.contextsSubject.value;
+    }
+    if (this.inFlightPromise && !forceRefresh) {
+      return this.inFlightPromise;
+    }
+    this.inFlightPromise = this.fetchContexts({}).finally(() => {
+      this.inFlightPromise = null;
+    });
+    return this.inFlightPromise;
+  }
+
+  public async fetchContexts(options?: {
+    year?: number;
+    sectionCode?: string;
+    previewAll?: boolean;
+  }): Promise<AssignedContextsResponse> {
+    const params: Record<string, string | number | boolean> = {
+      type: 'assigned_contexts'
+    };
+    if (options?.year) params['year'] = options.year;
+    if (options?.sectionCode) params['sectionCode'] = options.sectionCode;
+    if (options?.previewAll) params['previewAll'] = '1';
+
+    const raw = await this.api.getResource(['financial-subledgers'], { params });
+    const normalized: AssignedContextsResponse = {
+      canPreviewAll: Boolean(raw?.canPreviewAll),
+      isPreviewingAll: Boolean(raw?.isPreviewingAll),
+      hasAnySections: Boolean(raw?.hasAnySections),
+      hasAnySubBudgets: Boolean(raw?.hasAnySubBudgets),
+      sections: Array.isArray(raw?.sections)
+        ? raw.sections.map((s: any) => ({
+            ...s,
+            section: s.section ? new SectionSubAccount(s.section) : undefined
+          }))
+        : [],
+      subBudgets: Array.isArray(raw?.subBudgets)
+        ? raw.subBudgets.map((m: any) => new MeetingRecord(m))
+        : []
+    };
+    const user = this.app.currentUser;
+    this.loadedForUserId = user ? user.userId || user.nickname || '' : null;
+    this.contextsSubject.next(normalized);
+    return normalized;
+  }
+
+  public async fetchSectionItems(
+    sectionCode: string,
+    year: number,
+    previewAll: boolean = false
+  ): Promise<ScopedSectionItemsResponse> {
+    const params: Record<string, string | number | boolean> = {
+      type: 'assigned_context_items',
+      kind: 'SECTION',
+      targetId: sectionCode,
+      year
+    };
+    if (previewAll) params['previewAll'] = '1';
+    return await this.api.getResource(['financial-subledgers'], { params });
+  }
+
+  public async fetchSubBudgetItems(
+    meetingId: string,
+    year: number,
+    previewAll: boolean = false
+  ): Promise<ScopedSubBudgetItemsResponse> {
+    const params: Record<string, string | number | boolean> = {
+      type: 'assigned_context_items',
+      kind: 'SUB_BUDGET',
+      targetId: meetingId,
+      year
+    };
+    if (previewAll) params['previewAll'] = '1';
+    return await this.api.getResource(['financial-subledgers'], { params });
+  }
+}

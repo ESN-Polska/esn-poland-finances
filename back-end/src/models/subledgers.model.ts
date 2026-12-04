@@ -207,6 +207,10 @@ export class MeetingRecord extends Resource {
   status: 'OPEN' | 'SETTLED' | 'PLANNED' | 'COMPLETED';
   displayOrder?: number;
   notes?: string;
+  /** ESN Accounts usernames/handles granted read-only access in My Budget tab */
+  viewerUsernames?: string[];
+  /** ESN Accounts scoped role patterns (e.g. PL:country-auditor) granted read-only access in My Budget tab */
+  viewerRolePatterns?: string[];
 
   get meetingCode(): string {
     return this.code;
@@ -327,6 +331,17 @@ export class MeetingRecord extends Resource {
         ? this.clean(x.displayOrder, Number)
         : undefined;
     this.notes = this.clean(x.notes, String, '');
+
+    const normalizeHandle = (val: any) => String(val || '').replace(/^@+/, '').trim().toLowerCase();
+    const rawViewers: any[] = Array.isArray(x.viewerUsernames) ? x.viewerUsernames : [];
+    const dedupedViewers: string[] = Array.from(new Set<string>(rawViewers.map(normalizeHandle).filter(Boolean)));
+    this.viewerUsernames = dedupedViewers.length > 0 ? dedupedViewers : undefined;
+
+    const rawPatterns: any[] = Array.isArray(x.viewerRolePatterns) ? x.viewerRolePatterns : [];
+    const dedupedPatterns: string[] = Array.from(
+      new Set<string>(rawPatterns.map((p: any) => String(p || '').trim()).filter(Boolean))
+    );
+    this.viewerRolePatterns = dedupedPatterns.length > 0 ? dedupedPatterns : undefined;
   }
 }
 
@@ -642,6 +657,8 @@ export class SectionSubAccount extends Resource {
   isActive: boolean;
   deactivatedAtYear?: number;
   notes?: string;
+  /** ESN Accounts section code mapped to this subaccount (e.g. "PL-WROC-PWR") */
+  esnAccountsSectionCode?: string;
   sectionNips: string[];
   universityName?: string;
   universityNips: string[];
@@ -696,6 +713,8 @@ export class SectionSubAccount extends Resource {
     this.isActive = x.isActive !== false;
     this.deactivatedAtYear = x.deactivatedAtYear ? Number(x.deactivatedAtYear) : undefined;
     this.notes = this.clean(x.notes, String, '');
+    const rawEsnCode = this.clean(x.esnAccountsSectionCode, String, '').trim().toUpperCase();
+    this.esnAccountsSectionCode = rawEsnCode || undefined;
     this.sectionNips = normalizeNipList(x.sectionNips).slice(0, 1);
     this.universityName = this.clean(x.universityName, String, '');
     this.universityNips = normalizeNipList(x.universityNips).slice(0, 1);
@@ -712,6 +731,7 @@ export class SectionProfileRecord extends Resource {
   year: number = 0;
   sectionCode: string;
   sectionName: string;
+  esnAccountsSectionCode?: string;
   sectionNips: string[];
   universityName?: string;
   universityNips: string[];
@@ -732,6 +752,8 @@ export class SectionProfileRecord extends Resource {
     this.subledgerType = 'section_profile';
     this.year = 0;
     this.sectionName = this.clean(x.sectionName, String, '');
+    const rawEsnCode = this.clean(x.esnAccountsSectionCode, String, '').trim().toUpperCase();
+    this.esnAccountsSectionCode = rawEsnCode || undefined;
     this.sectionNips = normalizeNipList(x.sectionNips).slice(0, 1);
     this.universityName = this.clean(x.universityName, String, '');
     this.universityNips = normalizeNipList(x.universityNips).slice(0, 1);
