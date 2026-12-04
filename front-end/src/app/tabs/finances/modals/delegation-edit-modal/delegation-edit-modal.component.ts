@@ -155,6 +155,7 @@ export class DelegationEditModalComponent implements OnInit {
         year: this.year,
         alreadyLinkedIds: this.payoutTxId ? [this.payoutTxId] : [],
         documentType: 'COST',
+        documentNumber: this.sequenceNumber.trim(),
         documentLabel: labelParts.join(' • ') || this.translate.instant('FINANCES.DELEGATIONS.LINK_TX_TITLE'),
         documentGrossAmount: this.totalAmount,
         remainingToPay: this.totalAmount,

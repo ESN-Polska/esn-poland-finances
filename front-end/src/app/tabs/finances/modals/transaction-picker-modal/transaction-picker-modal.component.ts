@@ -22,6 +22,7 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
   @Input() year?: number;
   @Input() alreadyLinkedIds: string[] = [];
   @Input() documentType?: AccountingDocumentType;
+  @Input() documentNumber?: string;
   @Input() documentLabel?: string;
   @Input() documentGrossAmount?: number;
   @Input() remainingToPay?: number;
@@ -37,6 +38,7 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
   public directionFilter: TxDirectionFilter = 'ALL';
   public unsettledOnly: boolean = false;
   public amountMatchOnly: boolean = false;
+  public titleMatchOnly: boolean = false;
   public includeAdjacentYears: boolean = false;
   public displayLimit: number = 60;
 
@@ -52,6 +54,7 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
   public inflowCount: number = 0;
   public unsettledCount: number = 0;
   public amountMatchCount: number = 0;
+  public titleMatchCount: number = 0;
 
   private alreadyLinkedSet = new Set<string>();
 
@@ -108,6 +111,7 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
     this.inflowCount = list.filter((tx) => tx.amount > 0).length;
     this.unsettledCount = list.filter((tx) => this.isTxUnsettled(tx)).length;
     this.amountMatchCount = list.filter((tx) => !this.isAlreadyLinked(tx) && this.isExactAmountMatch(tx)).length;
+    this.titleMatchCount = list.filter((tx) => !this.isAlreadyLinked(tx) && this.isTitleMatch(tx)).length;
 
     this.applyFilters();
   }
@@ -139,6 +143,12 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
 
   public toggleAmountMatchOnly(): void {
     this.amountMatchOnly = !this.amountMatchOnly;
+    this.displayLimit = 60;
+    this.applyFilters();
+  }
+
+  public toggleTitleMatchOnly(): void {
+    this.titleMatchOnly = !this.titleMatchOnly;
     this.displayLimit = 60;
     this.applyFilters();
   }
@@ -182,6 +192,17 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
     return this.remainingToPay && this.remainingToPay > 0 ? this.remainingToPay : (this.documentGrossAmount || 0);
   }
 
+  public get effectiveDocumentNumber(): string {
+    if (this.documentNumber !== undefined) {
+      return (this.documentNumber || '').trim();
+    }
+    const label = (this.documentLabel || '').trim();
+    if (label.includes('•')) {
+      return label.split('•')[0].trim();
+    }
+    return '';
+  }
+
   private get effectivePartyHint(): string {
     const raw = (this.partyName || '').trim();
     if (raw) return normalizeSearchText(raw);
@@ -209,6 +230,7 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
       if (this.directionFilter === 'INFLOW' && tx.amount <= 0) return false;
       if (this.unsettledOnly && !this.isTxUnsettled(tx)) return false;
       if (this.amountMatchOnly && (this.isAlreadyLinked(tx) || !this.isExactAmountMatch(tx))) return false;
+      if (this.titleMatchOnly && (this.isAlreadyLinked(tx) || !this.isTitleMatch(tx))) return false;
 
       if (!q) return true;
 
@@ -243,6 +265,11 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
 
       const amtA = !linkedA && this.isExactAmountMatch(a);
       const amtB = !linkedB && this.isExactAmountMatch(b);
+      const titleA = !linkedA && this.isTitleMatch(a);
+      const titleB = !linkedB && this.isTitleMatch(b);
+      const scoreA = (amtA ? 1 : 0) + (titleA ? 1 : 0);
+      const scoreB = (amtB ? 1 : 0) + (titleB ? 1 : 0);
+      if (scoreA !== scoreB) return scoreB - scoreA;
       if (amtA !== amtB) return amtA ? -1 : 1;
 
       const partyA = !linkedA && this.isPartyMatch(a);
@@ -300,14 +327,41 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
 
   public isExactAmountMatch(tx: BankTransactionRecord): boolean {
     const target = this.remainingToPay && this.remainingToPay > 0 ? this.remainingToPay : (this.documentGrossAmount || 0);
-    if (target <= 0) return false;
+    const targetCents = Math.round(target * 100);
+    if (targetCents <= 0) return false;
     if (this.documentType === 'COST' && tx.amount >= 0) return false;
     if (this.documentType === 'REVENUE' && tx.amount <= 0) return false;
     if ((tx.currency || 'PLN').toUpperCase() !== (this.documentCurrency || 'PLN').toUpperCase()) return false;
     return (
-      Math.abs(Math.abs(tx.amount) - target) <= 0.01 ||
-      Math.abs(this.getRemainingUnsettled(tx) - target) <= 0.01
+      Math.round(Math.abs(tx.amount) * 100) === targetCents ||
+      Math.round(this.getRemainingUnsettled(tx) * 100) === targetCents
     );
+  }
+
+  public isTitleMatch(tx: BankTransactionRecord): boolean {
+    const rawDoc = this.effectiveDocumentNumber;
+    if (!rawDoc) return false;
+    const rawTitle = (tx.transferTitle || '').trim();
+    if (!rawTitle) return false;
+
+    const docNorm = normalizeSearchText(rawDoc);
+    const titleNorm = normalizeSearchText(rawTitle);
+    if (docNorm.length >= 3 && titleNorm.includes(docNorm)) {
+      return true;
+    }
+
+    const docCompact = docNorm.replace(/[^a-z0-9]/g, '');
+    const titleCompact = titleNorm.replace(/[^a-z0-9]/g, '');
+    return docCompact.length >= 4 && titleCompact.includes(docCompact);
+  }
+
+  public isFullMatch(tx: BankTransactionRecord): boolean {
+    return !this.isAlreadyLinked(tx) && this.isExactAmountMatch(tx) && this.isTitleMatch(tx);
+  }
+
+  public isSingleMatch(tx: BankTransactionRecord): boolean {
+    if (this.isAlreadyLinked(tx)) return false;
+    return this.isExactAmountMatch(tx) !== this.isTitleMatch(tx);
   }
 
   public getSettlementSummary(tx: BankTransactionRecord): string {

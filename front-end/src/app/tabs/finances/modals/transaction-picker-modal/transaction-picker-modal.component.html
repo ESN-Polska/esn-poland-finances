@@ -91,6 +91,16 @@
             {{ 'COMMON.AMOUNT_MATCH' | translate }} ({{ amountMatchCount }})
           </button>
           <button
+            *ngIf="effectiveDocumentNumber"
+            type="button"
+            class="filterChip titleMatchFilter"
+            [class.active]="titleMatchOnly"
+            (click)="toggleTitleMatchOnly()"
+          >
+            <ion-icon name="document-text-outline"></ion-icon>
+            {{ 'COMMON.TITLE_MATCH' | translate }} ({{ titleMatchCount }})
+          </button>
+          <button
             *ngIf="year"
             type="button"
             class="filterChip adjacent"
@@ -121,7 +131,8 @@
         class="txCard"
         *ngFor="let tx of visibleTransactions; trackBy: trackByTxId"
         [class.alreadyLinked]="isAlreadyLinked(tx)"
-        [class.exactMatch]="!isAlreadyLinked(tx) && isExactAmountMatch(tx)"
+        [class.exactMatch]="isFullMatch(tx)"
+        [class.singleMatch]="isSingleMatch(tx)"
         [disabled]="isAlreadyLinked(tx)"
         (click)="selectTransaction(tx)"
       >
@@ -149,6 +160,11 @@
             <span class="matchPill" *ngIf="!isAlreadyLinked(tx) && isExactAmountMatch(tx)">
               <ion-icon name="checkmark-circle-outline"></ion-icon>
               {{ 'COMMON.AMOUNT_MATCH' | translate }}
+            </span>
+
+            <span class="titleMatchPill" *ngIf="!isAlreadyLinked(tx) && isTitleMatch(tx)">
+              <ion-icon name="document-text-outline"></ion-icon>
+              {{ 'COMMON.TITLE_MATCH' | translate }}
             </span>
 
             <span class="partyMatchPill" *ngIf="!isAlreadyLinked(tx) && isPartyMatch(tx)">
