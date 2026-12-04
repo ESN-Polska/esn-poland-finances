@@ -204,8 +204,8 @@
             <ion-spinner name="dots"></ion-spinner>
           </div>
           <div class="fxRateEditRow" *ngIf="selectedCurrency !== 'PLN' && !isLoadingExchangeRate">
+            <span class="fxRateLbl">{{ 'REQUESTS.FIELDS.EXCHANGE_RATE' | translate }}:</span>
             <div class="fxRateInputGroup">
-              <span class="fxRateLbl">{{ 'REQUESTS.FIELDS.EXCHANGE_RATE' | translate }}:</span>
               <input
                 type="number"
                 step="0.0001"
@@ -270,7 +270,8 @@
           <span class="statusDot"></span>
           {{
             calculatedStatus === 'PAID' ? ('FINANCES.DOCUMENTS.STATUS_SETTLED' | translate) :
-            calculatedStatus === 'PARTIALLY_PAID' ? ('FINANCES.DOCUMENTS.STATUS_PARTIALLY_PAID' | translate:{ paid: (totalPaidAmount | number:'1.2-2'), gross: (grossAmount | number:'1.2-2') }) :
+            calculatedStatus === 'DISCREPANCY' ? ('FINANCES.DOCUMENTS.STATUS_DISCREPANCY_AMT' | translate:{ paid: (totalPaidAmount | number:'1.2-2'), gross: (grossAmount | number:'1.2-2'), currency: currency }) :
+            calculatedStatus === 'PARTIALLY_PAID' ? ('FINANCES.DOCUMENTS.STATUS_PARTIALLY_PAID' | translate:{ paid: (totalPaidAmount | number:'1.2-2'), gross: (grossAmount | number:'1.2-2'), currency: currency }) :
             ('FINANCES.DOCUMENTS.STATUS_UNPAID' | translate)
           }}
         </div>
@@ -358,7 +359,7 @@
                 [(ngModel)]="lt.amount"
                 [disabled]="!canEdit"
               />
-              <span class="currencyTag">PLN</span>
+              <span class="currencyTag">{{ currency }}</span>
               <button
                 *ngIf="canEdit"
                 type="button"

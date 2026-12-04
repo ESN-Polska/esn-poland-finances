@@ -18,18 +18,26 @@ function round2(val: number): number {
 
 function recomputeDocumentPaymentState(doc: DocumentRecord): DocumentRecord {
   const txPaidSum = (doc.linkedTransactions || []).reduce((acc, t) => acc + (Number(t.amount) || 0), 0);
-  const advancePaid =
-    doc.paymentOrigin === 'ADVANCE' && (doc.linkedAdvanceId || doc.advanceId)
-      ? Number(doc.linkedAdvanceAmount) || doc.grossAmount
-      : 0;
+  const isAdvanceSettled =
+    doc.paymentOrigin === 'ADVANCE' && Boolean(doc.linkedAdvanceId || doc.advanceId);
+  const advancePaid = isAdvanceSettled
+    ? Number(doc.linkedAdvanceAmount) || doc.grossAmount
+    : 0;
   doc.paidAmount = round2(txPaidSum + advancePaid);
+  const paidMatchesGross = doc.grossAmount > 0 && Math.abs(doc.paidAmount - doc.grossAmount) <= 0.01;
+  const isOverpaid = !isAdvanceSettled && doc.grossAmount > 0 && doc.paidAmount > doc.grossAmount + 0.01;
   doc.isPaid =
-    ((doc.linkedTransactions || []).length > 0 || Boolean(doc.linkedAdvanceId || doc.advanceId)) &&
-    doc.paidAmount >= doc.grossAmount &&
-    doc.grossAmount > 0;
+    ((doc.linkedTransactions || []).length > 0 && paidMatchesGross) ||
+    (isAdvanceSettled && doc.grossAmount > 0);
 
   if (doc.status !== 'CANCELLED' && doc.status !== 'DRAFT') {
-    doc.status = doc.isPaid ? 'PAID' : doc.paidAmount > 0 ? 'PARTIALLY_PAID' : 'UNPAID';
+    doc.status = isOverpaid
+      ? 'DISCREPANCY'
+      : doc.isPaid
+      ? 'PAID'
+      : doc.paidAmount > 0
+      ? 'PARTIALLY_PAID'
+      : 'UNPAID';
   }
   return doc;
 }

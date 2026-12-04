@@ -58,7 +58,7 @@
 
 .inputGrid4 {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr 130px;
+  grid-template-columns: 1fr 1fr 1fr 150px;
   gap: 14px;
 }
 
@@ -72,6 +72,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 
   .fieldLabel {
     font-size: 0.78rem;
@@ -147,25 +148,31 @@
 .fxRateEditRow {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   margin-top: 4px;
+  min-width: 0;
 
   .fxRateInputGroup {
     display: flex;
     align-items: center;
     gap: 4px;
-    font-size: 0.75rem;
-    color: var(--ion-color-step-600, #475569);
+    width: 100%;
+    min-width: 0;
   }
 
   .fxRateLbl {
+    font-size: 0.72rem;
+    color: var(--ion-color-step-600, #475569);
     white-space: nowrap;
   }
 
   .fxRateInput {
-    width: 78px;
-    padding: 2px 6px;
-    border-radius: 5px;
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 4px 6px;
+    border-radius: 6px;
     border: 1px solid var(--ion-color-step-250, #cbd5e1);
     background: var(--ion-card-background, #ffffff);
     color: var(--ion-color-step-900, #0f172a);
@@ -175,6 +182,7 @@
   }
 
   .fxResetBtn {
+    flex-shrink: 0;
     background: transparent;
     border: none;
     color: var(--ion-color-primary, #00aeef);
@@ -182,7 +190,7 @@
     padding: 2px;
     display: inline-flex;
     align-items: center;
-    font-size: 0.9rem;
+    font-size: 0.95rem;
   }
 
   .fxManualTag {
@@ -317,7 +325,8 @@
     .statusDot { background: #16a34a; }
   }
 
-  &.partially_paid {
+  &.partially_paid,
+  &.discrepancy {
     background: rgba(234, 179, 8, 0.15);
     color: #b45309;
     .statusDot { background: #b45309; }
@@ -684,6 +693,7 @@ body.dark {
   }
 
   .fxRateEditRow {
+    .fxRateLbl,
     .fxRateInputGroup { color: #cbd5e1; }
     .fxRateInput {
       background: #252525;

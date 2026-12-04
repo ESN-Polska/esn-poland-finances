@@ -40,7 +40,7 @@ export interface ScopedContextItem {
   amountPln: number;
   displayAmount: number;
   currency: 'PLN' | 'EUR';
-  paymentStatus?: 'PAID' | 'PARTIALLY_PAID' | 'UNPAID';
+  paymentStatus?: 'PAID' | 'PARTIALLY_PAID' | 'UNPAID' | 'DISCREPANCY';
   paidAmount?: number;
   grossAmount?: number;
   linkSource?: 'CODE' | 'SECTION_NIP' | 'UNIVERSITY_NIP' | 'BOTH_NIP' | 'CODE_AND_NIP';

@@ -103,6 +103,8 @@ class CashflowTransactionsRC extends ResourceController {
 
     if (settlementFilter === 'SETTLED') {
       list = list.filter((t) => t.settlementStatus === 'SETTLED');
+    } else if (settlementFilter === 'DISCREPANCY') {
+      list = list.filter((t) => t.reconciliationStatus === 'DISCREPANCY');
     } else if (settlementFilter === 'UNSETTLED') {
       list = list.filter((t) => t.settlementStatus !== 'SETTLED');
     }

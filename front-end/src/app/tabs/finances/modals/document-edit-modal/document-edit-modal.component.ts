@@ -431,6 +431,7 @@ export class DocumentEditModalComponent implements OnInit {
         year: this.year,
         alreadyLinkedIds: this.linkedTransactions.map((lt) => lt.txId),
         documentType: this.docType,
+        documentNumber: this.invoiceNumber.trim(),
         documentLabel,
         documentGrossAmount: this.grossAmount,
         remainingToPay,
@@ -482,15 +483,19 @@ export class DocumentEditModalComponent implements OnInit {
     return this.linkedTransactions.reduce((sum, lt) => sum + (Number(lt.amount) || 0), 0);
   }
 
-  public get calculatedStatus(): 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' {
+  public get calculatedStatus(): 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'DISCREPANCY' {
     if (this.docType !== 'REVENUE' && this.paymentOrigin === 'ADVANCE' && this.linkedAdvanceId) {
       return 'PAID';
     }
     const paid = this.totalPaidAmount;
-    if (paid >= this.grossAmount && this.grossAmount > 0) {
+    const gross = Number(this.grossAmount) || 0;
+    if (gross > 0 && paid > gross + 0.01) {
+      return 'DISCREPANCY';
+    }
+    if (gross > 0 && Math.abs(paid - gross) <= 0.01) {
       return 'PAID';
     }
-    if (paid > 0) {
+    if (paid > 0.005) {
       return 'PARTIALLY_PAID';
     }
     return 'UNPAID';
@@ -613,8 +618,15 @@ export class DocumentEditModalComponent implements OnInit {
         amount: Number(lt.amount) || 0
       }));
       docData.paidAmount = this.totalPaidAmount;
-      docData.isPaid = docData.paidAmount >= docData.grossAmount;
-      docData.status = docData.isPaid ? 'SETTLED' : (docData.paidAmount > 0 ? 'PARTIALLY_PAID' : 'UNPAID');
+      const isOverpaid = docData.grossAmount > 0 && docData.paidAmount > docData.grossAmount + 0.01;
+      docData.isPaid = docData.grossAmount > 0 && Math.abs(docData.paidAmount - docData.grossAmount) <= 0.01;
+      docData.status = docData.isPaid
+        ? 'SETTLED'
+        : isOverpaid
+        ? 'DISCREPANCY'
+        : docData.paidAmount > 0
+        ? 'PARTIALLY_PAID'
+        : 'UNPAID';
     }
 
     docData.codeAllocations = this.codeAllocations

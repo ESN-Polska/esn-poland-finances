@@ -308,7 +308,8 @@
     background: rgba(22, 163, 74, 0.12);
     color: #15803d;
   }
-  &.pay-partially_paid {
+  &.pay-partially_paid,
+  &.pay-discrepancy {
     background: rgba(245, 158, 11, 0.15);
     color: #b45309;
   }

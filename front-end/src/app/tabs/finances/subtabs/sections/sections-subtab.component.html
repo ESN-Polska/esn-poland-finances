@@ -13,9 +13,10 @@
           type="text"
           class="searchInput"
           [(ngModel)]="searchQuery"
+          (ngModelChange)="onSearchInputChange()"
           [placeholder]="'FINANCES.SECTIONS.SEARCH_PLACEHOLDER' | translate"
         />
-        <button *ngIf="searchQuery" class="clearBtn" (click)="searchQuery = ''">
+        <button *ngIf="searchQuery" class="clearBtn" (click)="clearSearch()">
           <ion-icon name="close-circle"></ion-icon>
         </button>
       </div>
@@ -391,14 +392,17 @@
                             <span
                               class="ddDocStatusBadge"
                               [class.paid]="isIssuedDocPaid(doc)"
+                              [class.discrepancy]="isIssuedDocDiscrepancy(doc)"
                               [class.partiallyPaid]="isIssuedDocPartiallyPaid(doc)"
-                              [class.unpaid]="!isIssuedDocPaid(doc) && !isIssuedDocPartiallyPaid(doc)"
+                              [class.unpaid]="!isIssuedDocDiscrepancy(doc) && !isIssuedDocPaid(doc) && !isIssuedDocPartiallyPaid(doc)"
                             >
                               {{
-                                isIssuedDocPaid(doc)
+                                isIssuedDocDiscrepancy(doc)
+                                  ? ('FINANCES.DOCUMENTS.STATUS_DISCREPANCY' | translate)
+                                  : isIssuedDocPaid(doc)
                                   ? ('FINANCES.DOCUMENTS.STATUS_PAID' | translate)
                                   : isIssuedDocPartiallyPaid(doc)
-                                  ? ('FINANCES.DOCUMENTS.STATUS_PARTIALLY_PAID' | translate:{ paid: (doc.paidAmount | number:'1.2-2'), gross: (doc.grossAmount | number:'1.2-2') })
+                                  ? ('FINANCES.DOCUMENTS.STATUS_PARTIALLY_PAID' | translate:{ paid: (doc.paidAmount | number:'1.2-2'), gross: (doc.grossAmount | number:'1.2-2'), currency: (doc.currency || 'PLN') })
                                   : ('FINANCES.DOCUMENTS.STATUS_UNPAID' | translate)
                               }}
                             </span>

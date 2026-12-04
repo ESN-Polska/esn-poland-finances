@@ -8,7 +8,12 @@ import { FinancesNavigationService } from '../../../../services/finances-navigat
 import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import { MediaService } from '../../../../common/media.service';
-import { FiscalMonthlyReport, FiscalDailyReport, FiscalLinkedTransaction } from '@models/fiscal-report.model';
+import {
+  FiscalMonthlyReport,
+  FiscalDailyReport,
+  FiscalLinkedTransaction,
+  evaluateFiscalDailyReconciliation
+} from '@models/fiscal-report.model';
 import { DocumentAttachmentItem } from '@models/accounting-document.model';
 import { AppPermission } from '@models/configurations.model';
 import { FiscalDailyReportModalComponent } from '../../modals/fiscal-daily-report-modal/fiscal-daily-report-modal.component';
@@ -42,19 +47,25 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
   savingMonthlyNotes: boolean = false;
   highlightedDailyId: string | null = null;
   private pendingTargetReportId: string | null = null;
+  private activeLoadedYear: number | null = null;
+  private restoredMonthNumber: number | null = null;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
 
   private subs: Subscription[] = [];
 
   ngOnInit(): void {
+    this.restoreViewState(this.stateService.activeYear);
+
     const snapTarget = this.route.snapshot.queryParams['targetId'];
     if (snapTarget) {
       this.pendingTargetReportId = snapTarget;
+      this.stateService.cancelPendingScrollRestore('FISCAL');
     }
 
     this.subs.push(
       this.navService.jumpTarget$.subscribe((target) => {
         if (target?.subtab === 'FISCAL' && target.targetId) {
+          this.stateService.cancelPendingScrollRestore('FISCAL');
           this.pendingTargetReportId = target.targetId;
           if (this.reports.length > 0) {
             this.resolveAndHighlightJumpTarget(target.targetId);
@@ -65,16 +76,53 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
 
     this.subs.push(
       this.stateService.activeYear$.subscribe((year) => {
+        const prevYear = this.activeLoadedYear;
+        const yearChanged = prevYear !== null && prevYear !== year;
+        if (yearChanged && prevYear !== null) {
+          this.saveViewState(prevYear);
+          this.selectedMonthReport = null;
+          this.restoreViewState(year, { resetIfUnset: true });
+        }
+        this.activeLoadedYear = year;
         this.loadFiscalReports(year);
       })
     );
   }
 
   ngOnDestroy(): void {
+    this.saveViewState();
     this.subs.forEach((s) => s.unsubscribe());
     if (this.clearHighlightTimer) {
       clearTimeout(this.clearHighlightTimer);
     }
+  }
+
+  private restoreViewState(year: number, opts?: { resetIfUnset?: boolean }): void {
+    const saved = this.stateService.getSubtabViewState('FISCAL', year);
+    const reset = Boolean(opts?.resetIfUnset);
+    if (saved.sortOrder !== undefined) this.sortOrder = saved.sortOrder;
+    else if (reset) this.sortOrder = 'desc';
+
+    const f = saved.filters || {};
+    const m = f['selectedMonthNumber'];
+    if (typeof m === 'number' && Number.isFinite(m)) {
+      this.restoredMonthNumber = m;
+    } else if (reset) {
+      this.restoredMonthNumber = null;
+    }
+  }
+
+  private saveViewState(year: number = this.activeLoadedYear ?? this.stateService.activeYear): void {
+    this.stateService.saveSubtabViewState(
+      'FISCAL',
+      {
+        sortOrder: this.sortOrder,
+        filters: {
+          selectedMonthNumber: this.selectedMonthReport?.monthNumber ?? this.restoredMonthNumber ?? null
+        }
+      },
+      year
+    );
   }
 
   private resolveAndHighlightJumpTarget(rawTargetId: string): boolean {
@@ -141,7 +189,8 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
 
   async loadFiscalReports(year: number): Promise<void> {
     this.loading = true;
-    const prevMonthNum = this.selectedMonthReport?.monthNumber;
+    const hadTarget = Boolean(this.pendingTargetReportId || this.highlightedDailyId);
+    const prevMonthNum = this.selectedMonthReport?.monthNumber ?? this.restoredMonthNumber ?? undefined;
     this.editingMonthlyNotes = false;
     try {
       const loaded = await this.financesService.getFiscalReports(year);
@@ -162,6 +211,8 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
       } else {
         this.selectedMonthReport = null;
       }
+      this.restoredMonthNumber = this.selectedMonthReport?.monthNumber ?? null;
+      this.saveViewState(year);
     } catch (err: any) {
       console.error('Failed to load fiscal reports', err);
       const toast = await this.toastCtrl.create({
@@ -172,6 +223,11 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
       await toast.present();
     } finally {
       this.loading = false;
+      if (hadTarget || this.highlightedDailyId) {
+        this.stateService.cancelPendingScrollRestore('FISCAL');
+      } else {
+        this.stateService.notifyContentRendered('FISCAL', year);
+      }
     }
   }
 
@@ -196,16 +252,23 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
   }
 
   toggleSortOrder(): void {
+    this.stateService.cancelPendingScrollRestore('FISCAL');
     this.sortOrder = this.sortOrder === 'desc' ? 'asc' : 'desc';
+    this.saveViewState();
   }
 
   onSortChange(order: 'desc' | 'asc'): void {
+    this.stateService.cancelPendingScrollRestore('FISCAL');
     this.sortOrder = order === 'asc' ? 'asc' : 'desc';
+    this.saveViewState();
   }
 
   selectMonth(report: FiscalMonthlyReport): void {
+    this.stateService.cancelPendingScrollRestore('FISCAL');
     this.selectedMonthReport = report;
+    this.restoredMonthNumber = report?.monthNumber ?? null;
     this.editingMonthlyNotes = false;
+    this.saveViewState();
   }
 
   private replaceSavedReport(saved: FiscalMonthlyReport): void {
@@ -246,6 +309,9 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
         { header: this.translate.instant('FINANCES.FISCAL.COL_REPORT_NO'), value: (d: FiscalDailyReport) => d.reportNumber || d.dailyReportNumber || '' },
         { header: this.translate.instant('COMMON.SALE_DATE'), value: (d: FiscalDailyReport) => (d.saleDate || '').substring(0, 10) },
         { header: this.translate.instant('FINANCES.FISCAL.COL_PRINT_DATE'), value: (d: FiscalDailyReport) => (d.printDate || '').substring(0, 10) },
+        { header: this.translate.instant('FINANCES.FISCAL.COL_GROSS'), value: (d: FiscalDailyReport) => Number(d.grossAmount) || 0, currency: 'PLN', isNumeric: true },
+        { header: this.translate.instant('FINANCES.FISCAL.COL_VAT'), value: (d: FiscalDailyReport) => Number(d.vatAmount) || 0, currency: 'PLN', isNumeric: true },
+        { header: this.translate.instant('FINANCES.FISCAL.COL_NET'), value: (d: FiscalDailyReport) => Number(d.netAmount) || 0, currency: 'PLN', isNumeric: true },
         {
           header: this.translate.instant('FINANCES.DOCUMENTS.COL_ALLOC'),
           value: (d: FiscalDailyReport) =>
@@ -256,9 +322,6 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
               sub: formatExportAmount(Number(a.amount) || 0, 'PLN', numberLocale, numberFormatMode)
             }))
         },
-        { header: this.translate.instant('FINANCES.FISCAL.COL_GROSS'), value: (d: FiscalDailyReport) => Number(d.grossAmount) || 0, currency: 'PLN', isNumeric: true },
-        { header: this.translate.instant('FINANCES.FISCAL.COL_VAT'), value: (d: FiscalDailyReport) => Number(d.vatAmount) || 0, currency: 'PLN', isNumeric: true },
-        { header: this.translate.instant('FINANCES.FISCAL.COL_NET'), value: (d: FiscalDailyReport) => Number(d.netAmount) || 0, currency: 'PLN', isNumeric: true },
         { header: this.translate.instant('COMMON.NOTES'), value: (d: FiscalDailyReport) => d.notes || '' }
       ]
     };
@@ -444,15 +507,45 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
     return 0;
   }
 
+  isDailyDiscrepancy(d: FiscalDailyReport): boolean {
+    return evaluateFiscalDailyReconciliation(d, this.isGrossCalculationMode).status === 'DISCREPANCY';
+  }
+
   isDailyPaid(d: FiscalDailyReport): boolean {
-    const paid = d.paidAmount || 0;
-    return paid >= (d.grossAmount || 0) && (d.grossAmount || 0) > 0;
+    return evaluateFiscalDailyReconciliation(d, this.isGrossCalculationMode).status === 'PAID';
   }
 
   isDailyPartiallyPaid(d: FiscalDailyReport): boolean {
-    if (this.isDailyPaid(d)) return false;
-    const paid = d.paidAmount || 0;
-    return paid > 0 && paid < (d.grossAmount || 0);
+    return evaluateFiscalDailyReconciliation(d, this.isGrossCalculationMode).status === 'PARTIALLY_PAID';
+  }
+
+  getDailyDiscrepancyTooltip(d: FiscalDailyReport): string {
+    const summary = evaluateFiscalDailyReconciliation(d, this.isGrossCalculationMode);
+    if (summary.status !== 'DISCREPANCY') return '';
+    const currency = 'PLN';
+    const reasons: string[] = [];
+    if (summary.paymentDiscrepancy) {
+      reasons.push(
+        this.translate.instant('FINANCES.DOCUMENTS.DISCREPANCY_PAYMENT_HINT', {
+          paid: summary.paidAmount.toFixed(2),
+          gross: summary.grossAmount.toFixed(2),
+          currency
+        })
+      );
+    }
+    if (summary.missingAllocationOnSettledPayment) {
+      reasons.push(this.translate.instant('FINANCES.DOCUMENTS.DISCREPANCY_NO_ALLOC_HINT'));
+    } else if (summary.allocationDiscrepancy) {
+      reasons.push(
+        this.translate.instant('FINANCES.DOCUMENTS.DISCREPANCY_ALLOC_HINT', {
+          allocated: summary.allocatedTotal.toFixed(2),
+          target: summary.targetAllocationTotal.toFixed(2),
+          delta: summary.allocationDelta.toFixed(2),
+          currency
+        })
+      );
+    }
+    return reasons.join(' • ');
   }
 
   shouldShowDailyLinkedTxAmount(daily: FiscalDailyReport, lt: FiscalLinkedTransaction): boolean {

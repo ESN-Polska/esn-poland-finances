@@ -1,5 +1,9 @@
 import { Resource } from 'idea-toolbox';
-import { DocumentAttachmentItem, DocumentCodeAllocation } from './accounting-document.model';
+import {
+  DocumentAttachmentItem,
+  DocumentCodeAllocation,
+  EvaluatedDocumentStatus
+} from './accounting-document.model';
 
 export interface FiscalLinkedTransaction {
   txId: string;
@@ -252,4 +256,103 @@ export class FiscalMonthlyReport extends Resource {
     this.totalVat = Math.round(vat * 100) / 100;
     this.totalNet = Math.round(net * 100) / 100;
   }
+}
+
+export interface FiscalDailyReconciliationSummary {
+  status: EvaluatedDocumentStatus;
+  paymentDiscrepancy: boolean;
+  allocationDiscrepancy: boolean;
+  missingAllocationOnSettledPayment: boolean;
+  paidAmount: number;
+  grossAmount: number;
+  paymentDelta: number;
+  targetAllocationTotal: number;
+  allocatedTotal: number;
+  allocationDelta: number;
+}
+
+function round2Fiscal(v: number): number {
+  return Math.round((Number(v) || 0) * 100) / 100;
+}
+
+export function getFiscalDailyAllocationDisplayAmount(
+  daily: Partial<FiscalDailyReport>,
+  alloc: Partial<DocumentCodeAllocation>,
+  isGrossMode: boolean
+): number {
+  const gross = Number(alloc?.allocatedGrossAmount ?? alloc?.amount) || 0;
+  if (isGrossMode) return round2Fiscal(gross);
+  const net = Number(alloc?.allocatedNetAmount);
+  const docNet = Number(daily.netAmount) || 0;
+  const docGross = Number(daily.grossAmount) || 0;
+  if (!isNaN(net) && (net > 0 || docNet === 0)) {
+    return round2Fiscal(net);
+  }
+  if (docGross > 0 && gross > 0) {
+    return round2Fiscal((gross / docGross) * docNet);
+  }
+  return 0;
+}
+
+export function evaluateFiscalDailyReconciliation(
+  daily: Partial<FiscalDailyReport>,
+  isGrossMode: boolean
+): FiscalDailyReconciliationSummary {
+  const grossAmount = round2Fiscal(Number(daily.grossAmount) || 0);
+  const netAmount = round2Fiscal(Number(daily.netAmount) || 0);
+  const paidAmount = round2Fiscal(Number(daily.paidAmount) || 0);
+  const paymentDelta = round2Fiscal(grossAmount - paidAmount);
+
+  const paymentDiscrepancy = grossAmount > 0 && paidAmount > grossAmount + 0.01;
+  const isPaymentMatched = grossAmount > 0 && Math.abs(paymentDelta) <= 0.01;
+  const isPaymentPartial = paidAmount > 0.005 && paidAmount < grossAmount - 0.01;
+
+  const allocs: Partial<DocumentCodeAllocation>[] =
+    Array.isArray(daily.codeAllocations) && daily.codeAllocations.length > 0
+      ? daily.codeAllocations
+      : daily.linkedBudgetCode
+      ? [
+          {
+            linkedCode: daily.linkedBudgetCode,
+            code: daily.linkedBudgetCode,
+            allocatedGrossAmount: grossAmount,
+            allocatedNetAmount: netAmount,
+            amount: grossAmount
+          }
+        ]
+      : [];
+  const hasAllocations = allocs.length > 0;
+  const targetAllocationTotal = isGrossMode ? grossAmount : netAmount;
+  const allocatedTotal = hasAllocations
+    ? round2Fiscal(
+        allocs.reduce((sum: number, a) => sum + getFiscalDailyAllocationDisplayAmount(daily, a, isGrossMode), 0)
+      )
+    : 0;
+  const allocationDelta = round2Fiscal(targetAllocationTotal - allocatedTotal);
+  const allocationDiscrepancy = hasAllocations && Math.abs(allocationDelta) > 0.01;
+  const missingAllocationOnSettledPayment = isPaymentMatched && !hasAllocations && targetAllocationTotal > 0;
+
+  let status: EvaluatedDocumentStatus;
+  if (paymentDiscrepancy || allocationDiscrepancy || missingAllocationOnSettledPayment) {
+    status = 'DISCREPANCY';
+  } else if (isPaymentMatched) {
+    status = 'PAID';
+  } else if (isPaymentPartial) {
+    status = 'PARTIALLY_PAID';
+  } else {
+    status = 'UNPAID';
+  }
+
+  return {
+    status,
+    paymentDiscrepancy,
+    allocationDiscrepancy,
+    missingAllocationOnSettledPayment,
+    paidAmount,
+    grossAmount,
+    paymentDelta,
+    targetAllocationTotal,
+    allocatedTotal,
+    allocationDelta
+  };
 }

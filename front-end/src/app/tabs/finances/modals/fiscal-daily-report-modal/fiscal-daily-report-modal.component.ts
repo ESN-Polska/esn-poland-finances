@@ -159,11 +159,12 @@ export class FiscalDailyReportModalComponent implements OnInit {
     return Math.round(this.linkedTransactions.reduce((sum, lt) => sum + (Number(lt.amount) || 0), 0) * 100) / 100;
   }
 
-  get calculatedStatus(): 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' {
+  get calculatedStatus(): 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'DISCREPANCY' {
     const paid = this.totalPaidAmount;
     const gross = this.parsedGrossAmount;
-    if (paid >= gross && gross > 0) return 'PAID';
-    if (paid > 0) return 'PARTIALLY_PAID';
+    if (gross > 0 && paid > gross + 0.01) return 'DISCREPANCY';
+    if (gross > 0 && Math.abs(paid - gross) <= 0.01) return 'PAID';
+    if (paid > 0.005) return 'PARTIALLY_PAID';
     return 'UNPAID';
   }
 
@@ -215,6 +216,7 @@ export class FiscalDailyReportModalComponent implements OnInit {
         alreadyLinkedIds: this.linkedTransactions.map((lt) => lt.txId),
         documentType: 'REVENUE',
         initialDirectionFilter: 'INFLOW',
+        documentNumber: this.reportNumber.trim(),
         documentLabel: labelParts.join(' • '),
         documentGrossAmount: this.parsedGrossAmount,
         remainingToPay,

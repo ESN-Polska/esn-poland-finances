@@ -64,6 +64,7 @@ import { ContextItemKind, SanitizedItemAttachment, ScopedContextItem } from '../
             <ion-select-option value="ALL">{{ 'PORTAL.FILTER_ALL_STATUSES' | translate }}</ion-select-option>
             <ion-select-option value="PAID">{{ 'FINANCES.DOCUMENTS.STATUS_PAID' | translate }}</ion-select-option>
             <ion-select-option value="PARTIALLY_PAID">{{ 'PORTAL.FILTER_PARTIALLY_PAID' | translate }}</ion-select-option>
+            <ion-select-option value="DISCREPANCY">{{ 'FINANCES.DOCUMENTS.STATUS_DISCREPANCY' | translate }}</ion-select-option>
             <ion-select-option value="UNPAID">{{ 'FINANCES.DOCUMENTS.STATUS_UNPAID' | translate }}</ion-select-option>
           </ion-select>
 
@@ -122,7 +123,7 @@ import { ContextItemKind, SanitizedItemAttachment, ScopedContextItem } from '../
                 >
                   {{
                     getPaymentStatusKey(item.paymentStatus)
-                      | translate:{ paid: ((item.paidAmount || 0) | number:'1.2-2'), gross: ((item.grossAmount || 0) | number:'1.2-2') }
+                      | translate:{ paid: ((item.paidAmount || 0) | number:'1.2-2'), gross: ((item.grossAmount || 0) | number:'1.2-2'), currency: (item.currency || 'PLN') }
                   }}
                 </span>
               </td>
@@ -142,7 +143,7 @@ import { ContextItemKind, SanitizedItemAttachment, ScopedContextItem } from '../
                   >
                     {{
                       getPaymentStatusKey(item.paymentStatus)
-                        | translate:{ paid: ((item.paidAmount || 0) | number:'1.2-2'), gross: ((item.grossAmount || 0) | number:'1.2-2') }
+                        | translate:{ paid: ((item.paidAmount || 0) | number:'1.2-2'), gross: ((item.grossAmount || 0) | number:'1.2-2'), currency: (item.currency || 'PLN') }
                     }}
                   </span>
                 </div>
@@ -220,7 +221,7 @@ export class ScopedItemsListComponent {
   public searchQuery: string = '';
   public selectedKind: 'ALL' | ContextItemKind = 'ALL';
   public selectedFlowFilter: 'ALL' | 'INFLOW' | 'OUTFLOW' = 'ALL';
-  public selectedPaymentFilter: 'ALL' | 'PAID' | 'PARTIALLY_PAID' | 'UNPAID' = 'ALL';
+  public selectedPaymentFilter: 'ALL' | 'PAID' | 'PARTIALLY_PAID' | 'DISCREPANCY' | 'UNPAID' = 'ALL';
   public selectedNipFilter: 'ALL' | 'SECTION' | 'UNIVERSITY' = 'ALL';
 
   get availableKinds(): ContextItemKind[] {
@@ -315,12 +316,14 @@ export class ScopedItemsListComponent {
     }
   }
 
-  getPaymentStatusKey(status: 'PAID' | 'PARTIALLY_PAID' | 'UNPAID'): string {
+  getPaymentStatusKey(status: 'PAID' | 'PARTIALLY_PAID' | 'UNPAID' | 'DISCREPANCY'): string {
     switch (status) {
       case 'PAID':
         return 'FINANCES.DOCUMENTS.STATUS_PAID';
       case 'PARTIALLY_PAID':
         return 'FINANCES.DOCUMENTS.STATUS_PARTIALLY_PAID';
+      case 'DISCREPANCY':
+        return 'FINANCES.DOCUMENTS.STATUS_DISCREPANCY';
       default:
         return 'FINANCES.DOCUMENTS.STATUS_UNPAID';
     }

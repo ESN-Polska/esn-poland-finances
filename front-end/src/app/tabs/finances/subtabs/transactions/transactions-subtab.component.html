@@ -79,6 +79,7 @@
           >
             <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
             <ion-select-option value="SETTLED">{{ 'FINANCES.TRANSACTIONS.STATUS_SETTLED' | translate }}</ion-select-option>
+            <ion-select-option value="DISCREPANCY">{{ 'FINANCES.DOCUMENTS.STATUS_DISCREPANCY' | translate }}</ion-select-option>
             <ion-select-option value="UNSETTLED">{{ 'FINANCES.TRANSACTIONS.STATUS_UNSETTLED' | translate }}</ion-select-option>
           </ion-select>
         </div>
@@ -305,9 +306,16 @@
                 <span
                   class="txStatusBadge"
                   [class.settled]="tx.settlementStatus === 'SETTLED'"
-                  [class.unsettled]="tx.settlementStatus !== 'SETTLED'"
+                  [class.discrepancy]="tx.reconciliationStatus === 'DISCREPANCY'"
+                  [class.unsettled]="tx.settlementStatus !== 'SETTLED' && tx.reconciliationStatus !== 'DISCREPANCY'"
                 >
-                  {{ (tx.settlementStatus === 'SETTLED' ? 'FINANCES.TRANSACTIONS.STATUS_SETTLED' : 'FINANCES.TRANSACTIONS.STATUS_UNSETTLED') | translate }}
+                  {{
+                    tx.settlementStatus === 'SETTLED'
+                      ? ('FINANCES.TRANSACTIONS.STATUS_SETTLED' | translate)
+                      : tx.reconciliationStatus === 'DISCREPANCY'
+                      ? ('FINANCES.DOCUMENTS.STATUS_DISCREPANCY' | translate)
+                      : ('FINANCES.TRANSACTIONS.STATUS_UNSETTLED' | translate)
+                  }}
                 </span>
               </td>
 

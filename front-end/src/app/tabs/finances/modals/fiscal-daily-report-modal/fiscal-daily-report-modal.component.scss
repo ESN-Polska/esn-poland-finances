@@ -175,7 +175,8 @@
     .statusDot { background: #16a34a; }
   }
 
-  &.partially_paid {
+  &.partially_paid,
+  &.discrepancy {
     background: rgba(234, 179, 8, 0.15);
     color: #b45309;
     .statusDot { background: #b45309; }

@@ -1,10 +1,11 @@
 import { DynamoDB, HandledError, ResourceController, S3 } from 'idea-aws';
-import { DocumentRecord } from '../models/accounting-document.model';
+import { DocumentRecord, evaluateDocumentReconciliation } from '../models/accounting-document.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { syncDocumentToAdvances, syncDocumentToTransactions } from '../services/financesSync';
 import { resolveNbpEurRateBeforeDate, resolveNbpRateBeforeDate } from '../services/nbpExchangeRate';
 import { assertYearOpenForMutation } from '../services/closedYearGuard';
+import { addIgnoredKsefNumber } from '../services/ksefSyncService';
 import { matchesSearch, normalizeSearchText } from '../models/search.util';
 import { paginateItems, parsePaginationParams } from '../utils/pagination';
 
@@ -120,16 +121,12 @@ class AccountingDocumentsRC extends ResourceController {
     return doc;
   }
 
-  private isDocPaid(d: DocumentRecord): boolean {
-    if (d.status === 'SETTLED' || d.status === 'PAID') return true;
-    if (d.paymentOrigin === 'ADVANCE' && d.advanceId) return true;
-    return (d.paidAmount || 0) >= d.grossAmount && d.grossAmount > 0;
+  private isGrossCalculationMode(): boolean {
+    return this.configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
   }
 
-  private isDocPartiallyPaid(d: DocumentRecord): boolean {
-    if (this.isDocPaid(d)) return false;
-    const paid = d.paidAmount || 0;
-    return paid > 0 && paid < d.grossAmount;
+  private getDocStatus(d: DocumentRecord): 'PAID' | 'PARTIALLY_PAID' | 'UNPAID' | 'DISCREPANCY' {
+    return evaluateDocumentReconciliation(d, this.isGrossCalculationMode()).status;
   }
 
   private filterDocuments(records: DocumentRecord[], search: string): DocumentRecord[] {
@@ -153,17 +150,21 @@ class AccountingDocumentsRC extends ResourceController {
     }
 
     if (statusFilter === 'PAID') {
-      list = list.filter((d) => this.isDocPaid(d));
+      list = list.filter((d) => this.getDocStatus(d) === 'PAID');
     } else if (statusFilter === 'PARTIALLY_PAID') {
-      list = list.filter((d) => this.isDocPartiallyPaid(d));
+      list = list.filter((d) => this.getDocStatus(d) === 'PARTIALLY_PAID');
+    } else if (statusFilter === 'DISCREPANCY') {
+      list = list.filter((d) => this.getDocStatus(d) === 'DISCREPANCY');
     } else if (statusFilter === 'UNPAID') {
-      list = list.filter((d) => !this.isDocPaid(d) && !this.isDocPartiallyPaid(d));
+      list = list.filter((d) => this.getDocStatus(d) === 'UNPAID');
     }
 
     if (extraFilter === 'NEEDS_CODING') {
       list = list.filter((d) => !d.codeAllocations || d.codeAllocations.length === 0);
     } else if (extraFilter === 'KSEF') {
       list = list.filter((d) => d.source === 'KSEF' || Boolean(d.ksefNumber));
+    } else if (extraFilter === 'MANUAL') {
+      list = list.filter((d) => d.source !== 'KSEF' && !d.ksefNumber);
     }
 
     if (dateFrom) {
@@ -429,22 +430,10 @@ class AccountingDocumentsRC extends ResourceController {
       ]);
     }
 
-    if (existing && (existing.ksefNumber || existing.source === 'KSEF')) {
-      const syncState = await ddb.get({
-        TableName: DDB_TABLES.subledgers,
-        Key: { id: 'ksef_sync_state' }
-      }).catch(() => null);
-
-      if (syncState) {
-        delete syncState.lastWatermarkSubject1;
-        delete syncState.lastWatermarkSubject2;
-        delete syncState.lastWatermarkSubject3;
-        syncState.updatedAt = new Date().toISOString();
-        await ddb.put({
-          TableName: DDB_TABLES.subledgers,
-          Item: syncState
-        }).catch(() => {});
-      }
+    if (existing?.ksefNumber) {
+      await addIgnoredKsefNumber(existing.ksefNumber).catch((err) => {
+        console.error('Failed to add deleted KSeF number to ignore list', err);
+      });
     }
 
     return { success: true, deletedId: id };

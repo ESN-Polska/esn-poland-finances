@@ -10,7 +10,7 @@ import { KsefSyncService } from '../../../../services/ksef-sync.service';
 import { AppService } from '../../../../app.service';
 import { copyTextToClipboard } from '../../../../utils/clipboard-utils';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, formatExportAmount } from '../../utils/finances-table-export.util';
-import { DocumentRecord } from '@models/accounting-document.model';
+import { DocumentRecord, evaluateDocumentReconciliation } from '@models/accounting-document.model';
 import { formatNip, normalizeNip } from '@models/nip.util';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { SectionSubAccount, InternalTransfer, DelegationRecord } from '@models/subledgers.model';
@@ -75,19 +75,24 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
   expandedSectionId: string | null = null;
   highlightedSectionId: string | null = null;
 
+  private activeLoadedYear: number | null = null;
   private pendingTargetKey: string | null = null;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private subs: Subscription[] = [];
 
   ngOnInit(): void {
+    this.restoreViewState(this.stateService.activeYear);
+
     const snapTarget = this.route.snapshot.queryParams['targetId'] || this.route.snapshot.queryParams['code'];
     if (snapTarget) {
       this.pendingTargetKey = snapTarget;
+      this.stateService.cancelPendingScrollRestore('SECTIONS');
     }
 
     this.subs.push(
       this.navService.jumpTarget$.subscribe((target) => {
         if (target?.subtab === 'SECTIONS' && (target.targetId || target.code)) {
+          this.stateService.cancelPendingScrollRestore('SECTIONS');
           this.pendingTargetKey = target.targetId || target.code || null;
           if (this.pendingTargetKey && !this.loading && this.sections.length > 0) {
             this.resolveHighlightTarget(this.pendingTargetKey);
@@ -98,6 +103,13 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
 
     this.subs.push(
       this.stateService.activeYear$.subscribe((year) => {
+        const prevYear = this.activeLoadedYear;
+        const yearChanged = prevYear !== null && prevYear !== year;
+        if (yearChanged && prevYear !== null) {
+          this.saveViewState(prevYear);
+          this.restoreViewState(year, { resetIfUnset: true });
+        }
+        this.activeLoadedYear = year;
         this.loadSectionsData(year);
       })
     );
@@ -112,10 +124,49 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.saveViewState();
     this.subs.forEach((s) => s.unsubscribe());
     if (this.clearHighlightTimer) {
       clearTimeout(this.clearHighlightTimer);
     }
+  }
+
+  private restoreViewState(year: number, opts?: { resetIfUnset?: boolean }): void {
+    const saved = this.stateService.getSubtabViewState('SECTIONS', year);
+    const reset = Boolean(opts?.resetIfUnset);
+    if (saved.searchQuery !== undefined) this.searchQuery = saved.searchQuery;
+    else if (reset) this.searchQuery = '';
+
+    const f = saved.filters || {};
+    if (f['expandedSectionId'] !== undefined) {
+      this.expandedSectionId = f['expandedSectionId'] || null;
+    } else if (reset) {
+      this.expandedSectionId = null;
+    }
+  }
+
+  private saveViewState(year: number = this.activeLoadedYear ?? this.stateService.activeYear): void {
+    this.stateService.saveSubtabViewState(
+      'SECTIONS',
+      {
+        searchQuery: this.searchQuery,
+        filters: {
+          expandedSectionId: this.expandedSectionId || ''
+        }
+      },
+      year
+    );
+  }
+
+  onSearchInputChange(): void {
+    this.stateService.cancelPendingScrollRestore('SECTIONS');
+    this.saveViewState();
+  }
+
+  clearSearch(): void {
+    this.stateService.cancelPendingScrollRestore('SECTIONS');
+    this.searchQuery = '';
+    this.saveViewState();
   }
 
   private resolveHighlightTarget(targetKey: string): void {
@@ -165,6 +216,7 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
 
   async loadSectionsData(year: number): Promise<void> {
     this.loading = true;
+    const hadTarget = Boolean(this.pendingTargetKey || this.highlightedSectionId);
     try {
       const [
         currentYearSections,
@@ -244,13 +296,23 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
       );
       this.sections = computedSections;
 
+      if (this.expandedSectionId && !this.sections.some((s) => s.id === this.expandedSectionId)) {
+        this.expandedSectionId = null;
+      }
+
       if (this.pendingTargetKey) {
         this.resolveHighlightTarget(this.pendingTargetKey);
       }
+      this.saveViewState(year);
     } catch (err: any) {
       console.error('Failed to load sections data', err);
     } finally {
       this.loading = false;
+      if (hadTarget || this.highlightedSectionId) {
+        this.stateService.cancelPendingScrollRestore('SECTIONS');
+      } else {
+        this.stateService.notifyContentRendered('SECTIONS', year);
+      }
     }
   }
 
@@ -344,14 +406,16 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
     return 'SECTION';
   }
 
+  isIssuedDocDiscrepancy(doc: DocumentRecord): boolean {
+    return evaluateDocumentReconciliation(doc, this.isGrossMode).status === 'DISCREPANCY';
+  }
+
   isIssuedDocPaid(doc: DocumentRecord): boolean {
-    if (doc.status === 'SETTLED' || doc.status === 'PAID') return true;
-    return (doc.paidAmount || 0) >= doc.grossAmount && doc.grossAmount > 0;
+    return evaluateDocumentReconciliation(doc, this.isGrossMode).status === 'PAID';
   }
 
   isIssuedDocPartiallyPaid(doc: DocumentRecord): boolean {
-    if (this.isIssuedDocPaid(doc)) return false;
-    return (doc.paidAmount || 0) > 0 && (doc.paidAmount || 0) < doc.grossAmount;
+    return evaluateDocumentReconciliation(doc, this.isGrossMode).status === 'PARTIALLY_PAID';
   }
 
   async openDocumentModal(doc: DocumentRecord, event?: MouseEvent): Promise<void> {
@@ -378,6 +442,7 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
 
   toggleDrilldown(sectionId: string): void {
     this.expandedSectionId = this.expandedSectionId === sectionId ? null : sectionId;
+    this.saveViewState();
   }
 
   getSectionUnifiedOperations(sectionCode: string): SectionDrilldownEntry[] {
@@ -619,6 +684,7 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
 
     const loading = await this.loadingCtrl.create({ message: this.translate.instant('COMMON.SAVING') });
     await loading.present();
+    const hadTarget = Boolean(this.pendingTargetKey || this.highlightedSectionId);
     try {
       await this.financesService.saveSection(s);
       const toast = await this.toastCtrl.create({

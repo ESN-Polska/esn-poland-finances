@@ -93,6 +93,7 @@
             <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
             <ion-select-option value="UNPAID">{{ 'FINANCES.DOCUMENTS.FILTER_UNPAID' | translate }}</ion-select-option>
             <ion-select-option value="PARTIALLY_PAID">{{ 'FINANCES.DOCUMENTS.FILTER_PARTIALLY_PAID' | translate }}</ion-select-option>
+            <ion-select-option value="DISCREPANCY">{{ 'FINANCES.DOCUMENTS.STATUS_DISCREPANCY' | translate }}</ion-select-option>
             <ion-select-option value="PAID">{{ 'FINANCES.DOCUMENTS.FILTER_PAID' | translate }}</ion-select-option>
           </ion-select>
         </div>
@@ -124,6 +125,7 @@
             <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
             <ion-select-option value="NEEDS_CODING">{{ 'FINANCES.DOCUMENTS.FILTER_NEEDS_CODING' | translate }}</ion-select-option>
             <ion-select-option value="KSEF">KSeF</ion-select-option>
+            <ion-select-option value="MANUAL">{{ 'FINANCES.DOCUMENTS.FILTER_MANUAL' | translate }}</ion-select-option>
           </ion-select>
         </div>
 
@@ -197,11 +199,11 @@
               <th class="colType">{{ 'COMMON.TYPE' | translate }}</th>
               <th class="colDoc">{{ 'FINANCES.DOCUMENTS.COL_DOC' | translate }}</th>
               <th class="colParty">{{ 'FINANCES.DOCUMENTS.FIELD_ISSUED_BY' | translate }}</th>
-              <th class="colAlloc">{{ 'FINANCES.DOCUMENTS.COL_ALLOC' | translate }}</th>
               <th class="colAmount">{{ 'COMMON.GROSS' | translate }}</th>
               <th class="colAmount">{{ 'FINANCES.DOCUMENTS.COL_VAT' | translate }}</th>
               <th class="colAmount">{{ 'COMMON.NET' | translate }}</th>
               <th class="colCurrency">{{ 'COMMON.CURRENCY' | translate }}</th>
+              <th class="colAlloc">{{ 'FINANCES.DOCUMENTS.COL_ALLOC' | translate }}</th>
               <th class="colLinked">{{ 'COMMON.LINKED' | translate }}</th>
               <th class="colStatus">{{ 'COMMON.STATUS' | translate }}</th>
               <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'COMMON.OPTIONS' | translate }}</th>
@@ -214,11 +216,11 @@
               <td class="colType"><ion-skeleton-text [animated]="true" style="width: 68px; height: 22px; margin: 0 auto; border-radius: 6px;"></ion-skeleton-text></td>
               <td class="colDoc"><ion-skeleton-text [animated]="true" style="width: 120px; height: 18px;"></ion-skeleton-text></td>
               <td class="colParty"><ion-skeleton-text [animated]="true" style="width: 160px; height: 16px;"></ion-skeleton-text></td>
-              <td class="colAlloc"><ion-skeleton-text [animated]="true" style="width: 90px; height: 20px;"></ion-skeleton-text></td>
               <td class="colAmount"><ion-skeleton-text [animated]="true" style="width: 68px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
               <td class="colAmount"><ion-skeleton-text [animated]="true" style="width: 56px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
               <td class="colAmount"><ion-skeleton-text [animated]="true" style="width: 68px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
               <td class="colCurrency"><ion-skeleton-text [animated]="true" style="width: 38px; height: 20px; margin: 0 auto; border-radius: 6px;"></ion-skeleton-text></td>
+              <td class="colAlloc"><ion-skeleton-text [animated]="true" style="width: 90px; height: 20px;"></ion-skeleton-text></td>
               <td class="colLinked"><ion-skeleton-text [animated]="true" style="width: 84px; height: 20px;"></ion-skeleton-text></td>
               <td class="colStatus"><ion-skeleton-text [animated]="true" style="width: 72px; height: 22px; border-radius: 12px;"></ion-skeleton-text></td>
               <td class="colActions" *ngIf="canEdit && !isArchived"><ion-skeleton-text [animated]="true" style="width: 56px; height: 24px;"></ion-skeleton-text></td>
@@ -236,11 +238,11 @@
               <th class="colType">{{ 'COMMON.TYPE' | translate }}</th>
               <th class="colDoc">{{ 'FINANCES.DOCUMENTS.COL_DOC' | translate }}</th>
               <th class="colParty">{{ 'FINANCES.DOCUMENTS.FIELD_ISSUED_BY' | translate }}</th>
-              <th class="colAlloc">{{ 'FINANCES.DOCUMENTS.COL_ALLOC' | translate }}</th>
               <th class="colAmount" [class.activeCalcCol]="isGrossCalculationMode">{{ 'COMMON.GROSS' | translate }}</th>
               <th class="colAmount">{{ 'FINANCES.DOCUMENTS.COL_VAT' | translate }}</th>
               <th class="colAmount" [class.activeCalcCol]="!isGrossCalculationMode">{{ 'COMMON.NET' | translate }}</th>
               <th class="colCurrency">{{ 'COMMON.CURRENCY' | translate }}</th>
+              <th class="colAlloc">{{ 'FINANCES.DOCUMENTS.COL_ALLOC' | translate }}</th>
               <th class="colLinked">{{ 'COMMON.LINKED' | translate }}</th>
               <th class="colStatus">{{ 'COMMON.STATUS' | translate }}</th>
               <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'COMMON.OPTIONS' | translate }}</th>
@@ -286,38 +288,6 @@
                   NIP: {{ doc.issuedToTaxId }}
                 </span>
                 <span class="docNotes" *ngIf="doc.notes">{{ doc.notes }}</span>
-              </td>
-
-              <!-- Multi-code allocations -->
-              <td class="colAlloc">
-                <span class="unassignedBadge" *ngIf="!doc.codeAllocations?.length">
-                  {{ 'FINANCES.TRANSACTIONS.UNASSIGNED' | translate }}
-                </span>
-
-                <button
-                  *ngIf="doc.codeAllocations?.length === 1"
-                  type="button"
-                  class="codeBadgeBtn"
-                  (click)="jumpToBudgetLine(doc.codeAllocations[0].code || doc.codeAllocations[0].linkedCode); $event.stopPropagation()"
-                  [title]="('FINANCES.DOCUMENTS.JUMP_BUDGET_TITLE' | translate:{ code: doc.codeAllocations[0].code || doc.codeAllocations[0].linkedCode }) + ' • ' + (getAllocationDisplayAmount(doc, doc.codeAllocations[0]) | financeNumber:{ currency: doc.currency })"
-                >
-                  <ion-icon name="pricetag-outline"></ion-icon>
-                  <span>{{ doc.codeAllocations[0].code || doc.codeAllocations[0].linkedCode }}</span>
-                </button>
-
-                <div class="splitAllocGroup" *ngIf="doc.codeAllocations && doc.codeAllocations.length > 1">
-                  <button
-                    *ngFor="let a of doc.codeAllocations"
-                    type="button"
-                    class="codeBadgeBtn splitBadge"
-                    (click)="jumpToBudgetLine(a.code || a.linkedCode); $event.stopPropagation()"
-                    [title]="'FINANCES.DOCUMENTS.JUMP_BUDGET_TITLE' | translate:{ code: a.code || a.linkedCode }"
-                  >
-                    <ion-icon name="git-branch-outline"></ion-icon>
-                    <span>{{ a.code || a.linkedCode }}</span>
-                    <span class="splitAmt">{{ getAllocationDisplayAmount(doc, a) | financeNumber:{ currency: doc.currency } }}</span>
-                  </button>
-                </div>
               </td>
 
               <!-- Gross -->
@@ -375,6 +345,38 @@
                 </div>
               </td>
 
+              <!-- Multi-code allocations -->
+              <td class="colAlloc">
+                <span class="unassignedBadge" *ngIf="!doc.codeAllocations?.length">
+                  {{ 'FINANCES.TRANSACTIONS.UNASSIGNED' | translate }}
+                </span>
+
+                <button
+                  *ngIf="doc.codeAllocations?.length === 1"
+                  type="button"
+                  class="codeBadgeBtn"
+                  (click)="jumpToBudgetLine(doc.codeAllocations[0].code || doc.codeAllocations[0].linkedCode); $event.stopPropagation()"
+                  [title]="('FINANCES.DOCUMENTS.JUMP_BUDGET_TITLE' | translate:{ code: doc.codeAllocations[0].code || doc.codeAllocations[0].linkedCode }) + ' • ' + (getAllocationDisplayAmount(doc, doc.codeAllocations[0]) | financeNumber:{ currency: doc.currency })"
+                >
+                  <ion-icon name="pricetag-outline"></ion-icon>
+                  <span>{{ doc.codeAllocations[0].code || doc.codeAllocations[0].linkedCode }}</span>
+                </button>
+
+                <div class="splitAllocGroup" *ngIf="doc.codeAllocations && doc.codeAllocations.length > 1">
+                  <button
+                    *ngFor="let a of doc.codeAllocations"
+                    type="button"
+                    class="codeBadgeBtn splitBadge"
+                    (click)="jumpToBudgetLine(a.code || a.linkedCode); $event.stopPropagation()"
+                    [title]="'FINANCES.DOCUMENTS.JUMP_BUDGET_TITLE' | translate:{ code: a.code || a.linkedCode }"
+                  >
+                    <ion-icon name="git-branch-outline"></ion-icon>
+                    <span>{{ a.code || a.linkedCode }}</span>
+                    <span class="splitAmt">{{ getAllocationDisplayAmount(doc, a) | financeNumber:{ currency: doc.currency } }}</span>
+                  </button>
+                </div>
+              </td>
+
               <!-- Linked (Advance or Bank Transactions) -->
               <td class="colLinked">
                 <button
@@ -395,7 +397,7 @@
                       type="button"
                       class="linkedPillBtn txPill"
                       (click)="jumpToTransaction(lt.txId, lt.date, $event)"
-                      [title]="getLinkedTxTooltip(lt)"
+                      [title]="getLinkedTxTooltip(doc, lt)"
                     >
                       <ion-icon name="swap-horizontal-outline"></ion-icon>
                       <span class="pillText" *ngIf="lt.date; else txFallbackLabelTpl">{{ lt.date | appDate }}</span>
@@ -403,7 +405,7 @@
                         <span class="pillText">{{ lt.counterparty || lt.transferTitle || (lt.txId | slice:0:10) }}</span>
                       </ng-template>
                       <span class="pillAmt" *ngIf="shouldShowLinkedTxAmount(doc, lt)">
-                        {{ lt.amount | number:'1.2-2' }} PLN
+                        {{ lt.amount | number:'1.2-2' }} {{ doc.currency || 'PLN' }}
                       </span>
                     </button>
                   </div>
@@ -420,12 +422,15 @@
                 <span
                   class="docStatusBadge"
                   [class.paid]="isDocPaid(doc)"
+                  [class.discrepancy]="isDocDiscrepancy(doc)"
                   [class.partially_paid]="isDocPartiallyPaid(doc)"
                   [class.unpaid]="isDocUnpaid(doc)"
+                  [title]="getDocDiscrepancyTooltip(doc)"
                 >
                   {{
+                    isDocDiscrepancy(doc) ? ('FINANCES.DOCUMENTS.STATUS_DISCREPANCY' | translate) :
                     isDocPaid(doc) ? ('FINANCES.DOCUMENTS.STATUS_PAID' | translate) :
-                    isDocPartiallyPaid(doc) ? ('FINANCES.DOCUMENTS.STATUS_PARTIALLY_PAID' | translate:{ paid: (doc.paidAmount | number:'1.2-2'), gross: (doc.grossAmount | number:'1.2-2') }) :
+                    isDocPartiallyPaid(doc) ? ('FINANCES.DOCUMENTS.STATUS_PARTIALLY_PAID' | translate:{ paid: (doc.paidAmount | number:'1.2-2'), gross: (doc.grossAmount | number:'1.2-2'), currency: (doc.currency || 'PLN') }) :
                     ('FINANCES.DOCUMENTS.STATUS_UNPAID' | translate)
                   }}
                 </span>

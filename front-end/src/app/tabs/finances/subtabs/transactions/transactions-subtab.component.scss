@@ -650,6 +650,10 @@
     background: rgba(46, 204, 113, 0.18);
     color: #27ae60;
   }
+  &.discrepancy {
+    background: rgba(217, 119, 6, 0.15);
+    color: #b45309;
+  }
   &.unsettled {
     background: var(--ion-color-step-150, #e2e8f0);
     color: var(--ion-color-step-600, #64748b);

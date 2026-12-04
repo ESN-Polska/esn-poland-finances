@@ -1,4 +1,4 @@
-import { DocumentRecord } from '../models/accounting-document.model';
+import { DocumentRecord, evaluateDocumentReconciliation, EvaluatedDocumentStatus } from '../models/accounting-document.model';
 import { BankTransactionRecord } from '../models/cashflow-transaction.model';
 import { normalizeNip } from '../models/nip.util';
 import { FiscalMonthlyReport } from '../models/fiscal-report.model';
@@ -47,7 +47,7 @@ export interface ScopedContextItem {
   displayAmount: number;
   currency: 'PLN' | 'EUR';
   /** Document payment status (for section invoices & coded documents) */
-  paymentStatus?: 'PAID' | 'PARTIALLY_PAID' | 'UNPAID';
+  paymentStatus?: EvaluatedDocumentStatus;
   paidAmount?: number;
   grossAmount?: number;
   /** How a section document was linked */
@@ -141,14 +141,8 @@ async function resolveDelegationAttachments(
   return resolveAttachmentItems(raw, signUrlFn);
 }
 
-function getDocumentPaymentStatus(doc: DocumentRecord): 'PAID' | 'PARTIALLY_PAID' | 'UNPAID' {
-  if (doc.status === 'SETTLED' || doc.status === 'PAID') return 'PAID';
-  if (doc.paymentOrigin === 'ADVANCE' && doc.advanceId) return 'PAID';
-  const gross = Number(doc.grossAmount) || 0;
-  const paid = Number(doc.paidAmount) || 0;
-  if (gross > 0 && paid >= gross) return 'PAID';
-  if (paid > 0 && paid < gross) return 'PARTIALLY_PAID';
-  return 'UNPAID';
+function getDocumentPaymentStatus(doc: DocumentRecord, isGrossMode: boolean): EvaluatedDocumentStatus {
+  return evaluateDocumentReconciliation(doc, isGrossMode).status;
 }
 
 function getDocTargetNips(doc: DocumentRecord): string[] {
@@ -368,7 +362,7 @@ export async function buildScopedSectionItems(params: {
       amountPln,
       displayAmount: displayAmt,
       currency: isEur ? 'EUR' : 'PLN',
-      paymentStatus: getDocumentPaymentStatus(doc),
+      paymentStatus: getDocumentPaymentStatus(doc, isGrossMode),
       paidAmount: round2(Number(doc.paidAmount) || 0),
       grossAmount: round2(Number(doc.grossAmount) || 0),
       linkSource,
@@ -506,7 +500,7 @@ export async function buildScopedSubBudgetItems(params: {
       amountPln: docExecPln,
       displayAmount: docNativeAmt,
       currency: isEur ? 'EUR' : 'PLN',
-      paymentStatus: getDocumentPaymentStatus(doc),
+      paymentStatus: getDocumentPaymentStatus(doc, isGrossMode),
       paidAmount: round2(Number(doc.paidAmount) || 0),
       grossAmount: round2(Number(doc.grossAmount) || 0),
       attachments,

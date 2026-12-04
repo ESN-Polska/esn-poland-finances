@@ -122,8 +122,10 @@
           {{
             calculatedStatus === 'PAID'
               ? ('FINANCES.DOCUMENTS.STATUS_PAID' | translate)
+              : calculatedStatus === 'DISCREPANCY'
+              ? ('FINANCES.DOCUMENTS.STATUS_DISCREPANCY_AMT' | translate:{ paid: (totalPaidAmount | number:'1.2-2'), gross: (parsedGrossAmount | number:'1.2-2'), currency: 'PLN' })
               : calculatedStatus === 'PARTIALLY_PAID'
-              ? ('FINANCES.DOCUMENTS.STATUS_PARTIALLY_PAID' | translate:{ paid: (totalPaidAmount | number:'1.2-2'), gross: (parsedGrossAmount | number:'1.2-2') })
+              ? ('FINANCES.DOCUMENTS.STATUS_PARTIALLY_PAID' | translate:{ paid: (totalPaidAmount | number:'1.2-2'), gross: (parsedGrossAmount | number:'1.2-2'), currency: 'PLN' })
               : ('FINANCES.DOCUMENTS.STATUS_UNPAID' | translate)
           }}
         </div>

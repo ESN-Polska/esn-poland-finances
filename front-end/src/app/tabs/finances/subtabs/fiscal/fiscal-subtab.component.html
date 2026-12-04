@@ -87,10 +87,10 @@
               <th>{{ 'FINANCES.FISCAL.COL_REPORT_NO' | translate }}</th>
               <th>{{ 'COMMON.SALE_DATE' | translate }}</th>
               <th>{{ 'FINANCES.FISCAL.COL_PRINT_DATE' | translate }}</th>
-              <th>{{ 'FINANCES.DOCUMENTS.COL_ALLOC' | translate }}</th>
               <th style="text-align: right">{{ 'FINANCES.FISCAL.COL_GROSS' | translate }}</th>
               <th style="text-align: right">{{ 'FINANCES.FISCAL.COL_VAT' | translate }}</th>
               <th style="text-align: right">{{ 'FINANCES.FISCAL.COL_NET' | translate }}</th>
+              <th>{{ 'FINANCES.DOCUMENTS.COL_ALLOC' | translate }}</th>
               <th>{{ 'COMMON.LINKED' | translate }}</th>
               <th style="text-align: center">{{ 'COMMON.STATUS' | translate }}</th>
               <th>{{ 'COMMON.NOTES' | translate }}</th>
@@ -108,6 +108,9 @@
               <td style="font-weight: 700">{{ d.reportNumber || d.dailyReportNumber }}</td>
               <td>{{ d.saleDate | appDate }}</td>
               <td>{{ d.printDate | appDate }}</td>
+              <td style="text-align: right; font-weight: 700">{{ d.grossAmount | financeNumber }}</td>
+              <td style="text-align: right">{{ d.vatAmount | financeNumber }}</td>
+              <td style="text-align: right">{{ d.netAmount | financeNumber }}</td>
               <td class="colAlloc">
                 <span class="unassignedBadge" *ngIf="!d.codeAllocations?.length">
                   {{ 'FINANCES.TRANSACTIONS.UNASSIGNED' | translate }}
@@ -138,9 +141,6 @@
                   </button>
                 </div>
               </td>
-              <td style="text-align: right; font-weight: 700">{{ d.grossAmount | financeNumber }}</td>
-              <td style="text-align: right">{{ d.vatAmount | financeNumber }}</td>
-              <td style="text-align: right">{{ d.netAmount | financeNumber }}</td>
               <td class="colLinked">
                 <div *ngIf="d.linkedTransactions?.length; else dailyUnassignedTxTpl" class="linkedTxGroup">
                   <button
@@ -170,12 +170,15 @@
                 <span
                   class="docStatusBadge"
                   [class.paid]="isDailyPaid(d)"
+                  [class.discrepancy]="isDailyDiscrepancy(d)"
                   [class.partially_paid]="isDailyPartiallyPaid(d)"
-                  [class.unpaid]="!isDailyPaid(d) && !isDailyPartiallyPaid(d)"
+                  [class.unpaid]="!isDailyDiscrepancy(d) && !isDailyPaid(d) && !isDailyPartiallyPaid(d)"
+                  [title]="getDailyDiscrepancyTooltip(d)"
                 >
                   {{
+                    isDailyDiscrepancy(d) ? ('FINANCES.DOCUMENTS.STATUS_DISCREPANCY' | translate) :
                     isDailyPaid(d) ? ('FINANCES.DOCUMENTS.STATUS_PAID' | translate) :
-                    isDailyPartiallyPaid(d) ? ('FINANCES.DOCUMENTS.STATUS_PARTIALLY_PAID' | translate:{ paid: (d.paidAmount | number:'1.2-2'), gross: (d.grossAmount | number:'1.2-2') }) :
+                    isDailyPartiallyPaid(d) ? ('FINANCES.DOCUMENTS.STATUS_PARTIALLY_PAID' | translate:{ paid: (d.paidAmount | number:'1.2-2'), gross: (d.grossAmount | number:'1.2-2'), currency: 'PLN' }) :
                     ('FINANCES.DOCUMENTS.STATUS_UNPAID' | translate)
                   }}
                 </span>

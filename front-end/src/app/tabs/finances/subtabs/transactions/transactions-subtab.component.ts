@@ -48,7 +48,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
 
   searchQuery: string = '';
   currencyFilter: 'ALL' | 'PLN' | 'EUR' = 'ALL';
-  settlementFilter: 'ALL' | 'SETTLED' | 'UNSETTLED' = 'ALL';
+  settlementFilter: 'ALL' | 'SETTLED' | 'UNSETTLED' | 'DISCREPANCY' = 'ALL';
   dateFrom: string = '';
   dateTo: string = '';
   sortOrder: 'desc' | 'asc' = 'desc';
@@ -80,18 +80,24 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    this.restoreViewState(this.stateService.activeYear);
+
     const snapParams = this.route.snapshot.queryParams;
     if (snapParams['code']) {
       this.searchQuery = snapParams['code'];
+      this.currentPage = 1;
+      this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
     }
     if (snapParams['targetId']) {
       this.pendingTargetId = snapParams['targetId'];
       this.highlightedTxId = snapParams['targetId'];
+      this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
     }
 
     this.subs.push(
       this.searchSubject.pipe(debounceTime(300), distinctUntilChanged()).subscribe(() => {
         this.currentPage = 1;
+        this.saveViewState();
         this.loadTransactionsPage(this.stateService.activeYear);
       })
     );
@@ -99,6 +105,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     this.subs.push(
       this.navService.jumpTarget$.subscribe((target) => {
         if (target?.subtab === 'TRANSACTIONS') {
+          this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
           if (target.code) {
             this.searchQuery = target.code;
             this.currentPage = 1;
@@ -107,8 +114,9 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
             this.highlightedTxId = target.targetId;
             this.pendingTargetId = target.targetId;
           }
+          const targetYear = target.year || this.stateService.activeYear;
+          this.saveViewState(targetYear);
           if (this.activeLoadedYear !== null) {
-            const targetYear = target.year || this.stateService.activeYear;
             this.loadTransactionsPage(targetYear);
           }
         }
@@ -117,17 +125,19 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
 
     this.subs.push(
       this.stateService.activeYear$.subscribe((year) => {
-        const yearChanged = this.activeLoadedYear !== year;
-        const hadLoadedYear = this.activeLoadedYear !== null;
+        const prevYear = this.activeLoadedYear;
+        const yearChanged = prevYear !== year;
+        const hadLoadedYear = prevYear !== null;
+        if (hadLoadedYear && yearChanged && prevYear !== null) {
+          this.saveViewState(prevYear);
+        }
         this.activeLoadedYear = year;
         if (yearChanged) {
-          this.currentPage = 1;
+          if (hadLoadedYear) {
+            this.restoreViewState(year, { resetIfUnset: true });
+          }
           this.transactions = [];
           this.initialLoading = true;
-          if (hadLoadedYear) {
-            this.dateFrom = '';
-            this.dateTo = '';
-          }
         }
         this.loadTransactionsPage(year);
       })
@@ -135,10 +145,61 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.saveViewState();
     this.subs.forEach((s) => s.unsubscribe());
     if (this.clearHighlightTimer) {
       clearTimeout(this.clearHighlightTimer);
     }
+  }
+
+  private restoreViewState(year: number, opts?: { resetIfUnset?: boolean }): void {
+    const saved = this.stateService.getSubtabViewState('TRANSACTIONS', year);
+    const reset = Boolean(opts?.resetIfUnset);
+    if (saved.page !== undefined) this.currentPage = saved.page;
+    else if (reset) this.currentPage = 1;
+
+    if (saved.pageSize !== undefined) this.pageSize = saved.pageSize;
+
+    if (saved.searchQuery !== undefined) this.searchQuery = saved.searchQuery;
+    else if (reset) this.searchQuery = '';
+
+    if (saved.sortOrder !== undefined) this.sortOrder = saved.sortOrder;
+    else if (reset) this.sortOrder = 'desc';
+
+    const f = saved.filters || {};
+    if (f['currencyFilter'] !== undefined) this.currencyFilter = f['currencyFilter'] as 'ALL' | 'PLN' | 'EUR';
+    else if (reset) this.currencyFilter = 'ALL';
+
+    if (f['settlementFilter'] !== undefined) {
+      this.settlementFilter = f['settlementFilter'] as 'ALL' | 'SETTLED' | 'UNSETTLED' | 'DISCREPANCY';
+    } else if (reset) {
+      this.settlementFilter = 'ALL';
+    }
+
+    if (f['dateFrom'] !== undefined) this.dateFrom = f['dateFrom'];
+    else if (reset) this.dateFrom = '';
+
+    if (f['dateTo'] !== undefined) this.dateTo = f['dateTo'];
+    else if (reset) this.dateTo = '';
+  }
+
+  private saveViewState(year: number = this.activeLoadedYear ?? this.stateService.activeYear): void {
+    this.stateService.saveSubtabViewState(
+      'TRANSACTIONS',
+      {
+        page: this.currentPage,
+        pageSize: this.pageSize,
+        searchQuery: this.searchQuery,
+        sortOrder: this.sortOrder,
+        filters: {
+          currencyFilter: this.currencyFilter,
+          settlementFilter: this.settlementFilter,
+          dateFrom: this.dateFrom,
+          dateTo: this.dateTo
+        }
+      },
+      year
+    );
   }
 
   get canEdit(): boolean {
@@ -216,6 +277,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
       this.totalItems = res.total;
       this.totalPages = res.totalPages;
       this.currentPage = res.page;
+      this.saveViewState(year);
 
       if (targetId) {
         this.scrollToHighlightedRow(targetId);
@@ -228,6 +290,11 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
       if (seq === this.requestSeq) {
         this.initialLoading = false;
         this.isFetchingPage = false;
+        if (targetId || this.highlightedTxId) {
+          this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
+        } else {
+          this.stateService.notifyContentRendered('TRANSACTIONS', year);
+        }
       }
     }
   }
@@ -265,13 +332,16 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
 
   onSearchChange(value: string): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
     this.searchQuery = value;
     this.searchSubject.next(value);
   }
 
   onFilterChange(): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
     this.currentPage = 1;
+    this.saveViewState();
     this.loadTransactionsPage(this.stateService.activeYear);
   }
 
@@ -282,31 +352,39 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
 
   clearDateFilter(): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
     this.dateFrom = '';
     this.dateTo = '';
     this.currentPage = 1;
+    this.saveViewState();
     this.loadTransactionsPage(this.stateService.activeYear);
   }
 
   onPageChange(page: number): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
     this.currentPage = page;
+    this.saveViewState();
     this.loadTransactionsPage(this.stateService.activeYear);
     this.tableCardRef?.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   onPageSizeChange(size: number): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
     this.pageSize = size;
     this.savePageSize(size);
     this.currentPage = 1;
+    this.saveViewState();
     this.loadTransactionsPage(this.stateService.activeYear);
   }
 
   clearSearch(): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
     this.searchQuery = '';
     this.currentPage = 1;
+    this.saveViewState();
     this.navService.clearJumpTarget();
     this.loadTransactionsPage(this.stateService.activeYear);
   }

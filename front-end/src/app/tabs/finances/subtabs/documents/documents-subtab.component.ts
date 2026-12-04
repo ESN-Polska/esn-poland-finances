@@ -8,7 +8,7 @@ import { FinancesNavigationService } from '../../../../services/finances-navigat
 import { FinancesService } from '../../../../services/finances.service';
 import { KsefSyncService } from '../../../../services/ksef-sync.service';
 import { AppService } from '../../../../app.service';
-import { DocumentRecord, DocumentLinkedTransaction } from '@models/accounting-document.model';
+import { DocumentRecord, DocumentLinkedTransaction, evaluateDocumentReconciliation } from '@models/accounting-document.model';
 import { AppPermission } from '@models/configurations.model';
 import { DocumentEditModalComponent } from '../../modals/document-edit-modal/document-edit-modal.component';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip, formatExportAmount } from '../../utils/finances-table-export.util';
@@ -54,8 +54,8 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     return this.ksefSyncService.isSyncing;
   }
   typeFilter: 'ALL' | 'COST' | 'REVENUE' = 'ALL';
-  statusFilter: 'ALL' | 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' = 'ALL';
-  extraFilter: 'ALL' | 'NEEDS_CODING' | 'KSEF' = 'ALL';
+  statusFilter: 'ALL' | 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'DISCREPANCY' = 'ALL';
+  extraFilter: 'ALL' | 'NEEDS_CODING' | 'KSEF' | 'MANUAL' = 'ALL';
   currencyFilter: 'ALL' | 'PLN' | 'EUR' = 'ALL';
   dateFrom: string = '';
   dateTo: string = '';
@@ -95,19 +95,25 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
       this.ksefSyncService.refreshStatus().catch(() => {});
     }
 
+    this.restoreViewState(this.stateService.activeYear);
+
     const snapParams = this.route.snapshot.queryParams;
     if (snapParams['code']) {
       this.codeFilter = snapParams['code'];
       this.searchQuery = snapParams['code'];
+      this.currentPage = 1;
+      this.stateService.cancelPendingScrollRestore('DOCUMENTS');
     }
     if (snapParams['targetId']) {
       this.pendingTargetId = snapParams['targetId'];
       this.highlightedDocId = snapParams['targetId'];
+      this.stateService.cancelPendingScrollRestore('DOCUMENTS');
     }
 
     this.subs.push(
       this.searchSubject.pipe(debounceTime(300), distinctUntilChanged()).subscribe(() => {
         this.currentPage = 1;
+        this.saveViewState();
         this.loadDocumentsPage(this.stateService.activeYear);
       })
     );
@@ -115,6 +121,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     this.subs.push(
       this.navService.jumpTarget$.subscribe((target) => {
         if (target?.subtab === 'DOCUMENTS') {
+          this.stateService.cancelPendingScrollRestore('DOCUMENTS');
           if (target.code) {
             this.codeFilter = target.code;
             this.searchQuery = target.code;
@@ -124,8 +131,9 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
             this.highlightedDocId = target.targetId;
             this.pendingTargetId = target.targetId;
           }
+          const targetYear = target.year || this.stateService.activeYear;
+          this.saveViewState(targetYear);
           if (this.activeLoadedYear !== null) {
-            const targetYear = target.year || this.stateService.activeYear;
             this.loadDocumentsPage(targetYear);
           }
         }
@@ -134,19 +142,21 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
 
     this.subs.push(
       this.stateService.activeYear$.subscribe((year) => {
-        const yearChanged = this.activeLoadedYear !== year;
-        const hadLoadedYear = this.activeLoadedYear !== null;
+        const prevYear = this.activeLoadedYear;
+        const yearChanged = prevYear !== year;
+        const hadLoadedYear = prevYear !== null;
+        if (hadLoadedYear && yearChanged && prevYear !== null) {
+          this.saveViewState(prevYear);
+        }
         this.activeLoadedYear = year;
         if (yearChanged) {
-          this.currentPage = 1;
+          if (hadLoadedYear) {
+            this.restoreViewState(year, { resetIfUnset: true });
+          }
           this.documents = [];
           this.initialLoading = true;
           this.advanceNumberById.clear();
           this.advancesLoadedYear = null;
-          if (hadLoadedYear) {
-            this.dateFrom = '';
-            this.dateTo = '';
-          }
         }
         this.loadDocumentsPage(year);
       })
@@ -168,11 +178,14 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
           this.codeFilter = code;
           this.searchQuery = code;
           this.currentPage = 1;
+          this.stateService.cancelPendingScrollRestore('DOCUMENTS');
+          this.saveViewState();
           this.loadDocumentsPage(this.stateService.activeYear);
         } else if (!code && this.codeFilter) {
           this.codeFilter = null;
           this.searchQuery = '';
           this.currentPage = 1;
+          this.saveViewState();
           this.loadDocumentsPage(this.stateService.activeYear);
         }
       })
@@ -180,10 +193,75 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.saveViewState();
     this.subs.forEach((s) => s.unsubscribe());
     if (this.clearHighlightTimer) {
       clearTimeout(this.clearHighlightTimer);
     }
+  }
+
+  private restoreViewState(year: number, opts?: { resetIfUnset?: boolean }): void {
+    const saved = this.stateService.getSubtabViewState('DOCUMENTS', year);
+    const reset = Boolean(opts?.resetIfUnset);
+    if (saved.page !== undefined) this.currentPage = saved.page;
+    else if (reset) this.currentPage = 1;
+
+    if (saved.pageSize !== undefined) this.pageSize = saved.pageSize;
+
+    if (saved.searchQuery !== undefined) this.searchQuery = saved.searchQuery;
+    else if (reset) {
+      this.searchQuery = '';
+      this.codeFilter = null;
+    }
+
+    if (saved.sortOrder !== undefined) this.sortOrder = saved.sortOrder;
+    else if (reset) this.sortOrder = 'desc';
+
+    const f = saved.filters || {};
+    if (f['typeFilter'] !== undefined) this.typeFilter = f['typeFilter'] as 'ALL' | 'COST' | 'REVENUE';
+    else if (reset) this.typeFilter = 'ALL';
+
+    if (f['statusFilter'] !== undefined) {
+      this.statusFilter = f['statusFilter'] as 'ALL' | 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'DISCREPANCY';
+    } else if (reset) {
+      this.statusFilter = 'ALL';
+    }
+
+    if (f['extraFilter'] !== undefined) {
+      this.extraFilter = f['extraFilter'] as 'ALL' | 'NEEDS_CODING' | 'KSEF' | 'MANUAL';
+    } else if (reset) {
+      this.extraFilter = 'ALL';
+    }
+
+    if (f['currencyFilter'] !== undefined) this.currencyFilter = f['currencyFilter'] as 'ALL' | 'PLN' | 'EUR';
+    else if (reset) this.currencyFilter = 'ALL';
+
+    if (f['dateFrom'] !== undefined) this.dateFrom = f['dateFrom'];
+    else if (reset) this.dateFrom = '';
+
+    if (f['dateTo'] !== undefined) this.dateTo = f['dateTo'];
+    else if (reset) this.dateTo = '';
+  }
+
+  private saveViewState(year: number = this.activeLoadedYear ?? this.stateService.activeYear): void {
+    this.stateService.saveSubtabViewState(
+      'DOCUMENTS',
+      {
+        page: this.currentPage,
+        pageSize: this.pageSize,
+        searchQuery: this.searchQuery,
+        sortOrder: this.sortOrder,
+        filters: {
+          typeFilter: this.typeFilter,
+          statusFilter: this.statusFilter,
+          extraFilter: this.extraFilter,
+          currencyFilter: this.currencyFilter,
+          dateFrom: this.dateFrom,
+          dateTo: this.dateTo
+        }
+      },
+      year
+    );
   }
 
   get canEdit(): boolean {
@@ -279,6 +357,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
       this.totalItems = res.total;
       this.totalPages = res.totalPages;
       this.currentPage = res.page;
+      this.saveViewState(year);
 
       const neededAdvanceIds = this.documents
         .map((d) => d.advanceId || d.linkedAdvanceId)
@@ -299,6 +378,11 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
       if (seq === this.requestSeq) {
         this.initialLoading = false;
         this.isFetchingPage = false;
+        if (targetId || this.highlightedDocId) {
+          this.stateService.cancelPendingScrollRestore('DOCUMENTS');
+        } else {
+          this.stateService.notifyContentRendered('DOCUMENTS', year);
+        }
       }
     }
   }
@@ -336,6 +420,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
 
   onSearchChange(value: string): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('DOCUMENTS');
     this.searchQuery = value;
     if (!value.trim() && this.codeFilter) {
       this.codeFilter = null;
@@ -345,7 +430,9 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
 
   onFilterChange(): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('DOCUMENTS');
     this.currentPage = 1;
+    this.saveViewState();
     this.loadDocumentsPage(this.stateService.activeYear);
   }
 
@@ -356,24 +443,30 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
 
   clearDateFilter(): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('DOCUMENTS');
     this.dateFrom = '';
     this.dateTo = '';
     this.currentPage = 1;
+    this.saveViewState();
     this.loadDocumentsPage(this.stateService.activeYear);
   }
 
   onPageChange(page: number): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('DOCUMENTS');
     this.currentPage = page;
+    this.saveViewState();
     this.loadDocumentsPage(this.stateService.activeYear);
     this.tableCardRef?.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   onPageSizeChange(size: number): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('DOCUMENTS');
     this.pageSize = size;
     this.savePageSize(size);
     this.currentPage = 1;
+    this.saveViewState();
     this.loadDocumentsPage(this.stateService.activeYear);
   }
 
@@ -427,20 +520,49 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
+  isDocDiscrepancy(d: DocumentRecord): boolean {
+    return evaluateDocumentReconciliation(d, this.isGrossCalculationMode).status === 'DISCREPANCY';
+  }
+
   isDocPaid(d: DocumentRecord): boolean {
-    if (d.status === 'SETTLED' || d.status === 'PAID') return true;
-    if (d.paymentOrigin === 'ADVANCE' && d.advanceId) return true;
-    return (d.paidAmount || 0) >= d.grossAmount && d.grossAmount > 0;
+    return evaluateDocumentReconciliation(d, this.isGrossCalculationMode).status === 'PAID';
   }
 
   isDocPartiallyPaid(d: DocumentRecord): boolean {
-    if (this.isDocPaid(d)) return false;
-    const paid = d.paidAmount || 0;
-    return paid > 0 && paid < d.grossAmount;
+    return evaluateDocumentReconciliation(d, this.isGrossCalculationMode).status === 'PARTIALLY_PAID';
   }
 
   isDocUnpaid(d: DocumentRecord): boolean {
-    return !this.isDocPaid(d) && !this.isDocPartiallyPaid(d);
+    return evaluateDocumentReconciliation(d, this.isGrossCalculationMode).status === 'UNPAID';
+  }
+
+  getDocDiscrepancyTooltip(d: DocumentRecord): string {
+    const summary = evaluateDocumentReconciliation(d, this.isGrossCalculationMode);
+    if (summary.status !== 'DISCREPANCY') return '';
+    const currency = d.currency || 'PLN';
+    const reasons: string[] = [];
+    if (summary.paymentDiscrepancy) {
+      reasons.push(
+        this.translate.instant('FINANCES.DOCUMENTS.DISCREPANCY_PAYMENT_HINT', {
+          paid: summary.paidAmount.toFixed(2),
+          gross: summary.grossAmount.toFixed(2),
+          currency
+        })
+      );
+    }
+    if (summary.missingAllocationOnSettledPayment) {
+      reasons.push(this.translate.instant('FINANCES.DOCUMENTS.DISCREPANCY_NO_ALLOC_HINT'));
+    } else if (summary.allocationDiscrepancy) {
+      reasons.push(
+        this.translate.instant('FINANCES.DOCUMENTS.DISCREPANCY_ALLOC_HINT', {
+          allocated: summary.allocatedTotal.toFixed(2),
+          target: summary.targetAllocationTotal.toFixed(2),
+          delta: summary.allocationDelta.toFixed(2),
+          currency
+        })
+      );
+    }
+    return reasons.join(' • ');
   }
 
   async openAddDocumentModal(): Promise<void> {
@@ -546,21 +668,23 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     return Math.abs((Number(lt.amount) || 0) - (Number(doc.grossAmount) || 0)) > 0.01;
   }
 
-  getLinkedTxTooltip(lt: DocumentLinkedTransaction): string {
+  getLinkedTxTooltip(doc: DocumentRecord, lt: DocumentLinkedTransaction): string {
     const parts: string[] = [];
     if (lt.counterparty) parts.push(lt.counterparty);
     if (lt.transferTitle && lt.transferTitle !== lt.counterparty) parts.push(lt.transferTitle);
     const amt = Number(lt.amount);
-    if (!isNaN(amt) && amt > 0) parts.push(`${amt.toFixed(2)} PLN`);
+    if (!isNaN(amt) && amt > 0) parts.push(`${amt.toFixed(2)} ${doc.currency || 'PLN'}`);
     parts.push(this.translate.instant('FINANCES.DOCUMENTS.JUMP_TX_TITLE'));
     return parts.join(' • ');
   }
 
   clearSearch(): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('DOCUMENTS');
     this.searchQuery = '';
     this.codeFilter = null;
     this.currentPage = 1;
+    this.saveViewState();
     this.navService.clearJumpTarget();
     this.loadDocumentsPage(this.stateService.activeYear);
   }
@@ -650,20 +774,6 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
             subValue: (d: DocumentRecord) => d.notes || ''
           },
           {
-            header: this.translate.instant('FINANCES.DOCUMENTS.COL_ALLOC'),
-            value: (d: DocumentRecord) =>
-              (d.codeAllocations || [])
-                .map((a) => `${a.code || a.linkedCode || ''} (${formatExportAmount(Number(a.amount) || 0, d.currency || 'PLN', numberLocale, numberFormatMode)})`)
-                .join('; '),
-            items: (d: DocumentRecord) =>
-              (d.codeAllocations || []).map((a) => ({
-                label: a.code || a.linkedCode || '',
-                sub: Number(a.amount)
-                  ? formatExportAmount(Number(a.amount), d.currency || 'PLN', numberLocale, numberFormatMode)
-                  : ''
-              }))
-          },
-          {
             header: this.translate.instant('COMMON.GROSS'),
             value: (d: DocumentRecord) => Number(d.originalCurrency ? (d.originalGrossAmount ?? d.grossAmount) : d.grossAmount) || 0,
             currency: (d: DocumentRecord) => d.originalCurrency || d.currency || 'PLN',
@@ -697,6 +807,20 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
             header: this.translate.instant('COMMON.CURRENCY'),
             value: (d: DocumentRecord) => d.originalCurrency || d.currency || 'PLN',
             subValue: (d: DocumentRecord) => (isFxDoc(d) ? `${rateLabel}: ${Number(d.exchangeRate).toFixed(4)}` : '')
+          },
+          {
+            header: this.translate.instant('FINANCES.DOCUMENTS.COL_ALLOC'),
+            value: (d: DocumentRecord) =>
+              (d.codeAllocations || [])
+                .map((a) => `${a.code || a.linkedCode || ''} (${formatExportAmount(Number(a.amount) || 0, d.currency || 'PLN', numberLocale, numberFormatMode)})`)
+                .join('; '),
+            items: (d: DocumentRecord) =>
+              (d.codeAllocations || []).map((a) => ({
+                label: a.code || a.linkedCode || '',
+                sub: Number(a.amount)
+                  ? formatExportAmount(Number(a.amount), d.currency || 'PLN', numberLocale, numberFormatMode)
+                  : ''
+              }))
           },
           { header: this.translate.instant('COMMON.STATUS'), value: (d: DocumentRecord) => d.status || '' }
         ]

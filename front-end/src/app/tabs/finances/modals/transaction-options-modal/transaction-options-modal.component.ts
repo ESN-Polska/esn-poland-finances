@@ -445,12 +445,13 @@ export class TransactionOptionsModalComponent implements OnInit {
         : baseMatched.filter((c) => c.targetType === this.categoryFilter);
 
     const txCurrency = (this.transaction.currency || 'PLN').toUpperCase();
+    const remDeltaCents = Math.round(remDelta * 100);
     filtered.forEach((c) => {
       c.exactAmountMatch =
-        remDelta > 0.01 &&
+        remDeltaCents > 0 &&
         c.remainingAmount > 0 &&
         (c.currency || 'PLN').toUpperCase() === txCurrency &&
-        Math.abs(c.remainingAmount - remDelta) <= 0.01;
+        Math.round(c.remainingAmount * 100) === remDeltaCents;
     });
 
     filtered.sort((a, b) => {
