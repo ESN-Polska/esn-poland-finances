@@ -13,9 +13,10 @@
           type="text"
           class="searchInput"
           [(ngModel)]="searchQuery"
+          (ngModelChange)="refreshViewModel()"
           [placeholder]="'FINANCES.MEETINGS.SEARCH_PLACEHOLDER' | translate"
         />
-        <button *ngIf="searchQuery" type="button" class="clearBtn" (click)="searchQuery = ''">
+        <button *ngIf="searchQuery" type="button" class="clearBtn" (click)="searchQuery = ''; refreshViewModel()">
           <ion-icon name="close-circle"></ion-icon>
         </button>
       </div>
@@ -27,6 +28,7 @@
             interface="popover"
             class="filterSelect statusSelect"
             [(ngModel)]="activityFilter"
+            (ngModelChange)="refreshViewModel()"
           >
             <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
             <ion-select-option value="ACTIVE">{{ 'FINANCES.MEETINGS.FILTER_ACTIVE' | translate }}</ion-select-option>
@@ -88,13 +90,34 @@
 
       <div class="sectionBody" *ngIf="!isMeetingsSectionCollapsed">
         <!-- Categorized Folders -->
-        <div class="folderAccordion" *ngFor="let bucket of folderBuckets">
-          <div class="folderHeader" (click)="toggleFolderCollapse(bucket.folder.id)">
-            <div class="folderLeft">
-              <ion-icon
-                class="collapseIcon"
-                [name]="isFolderCollapsed(bucket.folder.id) ? 'chevron-forward-outline' : 'chevron-down-outline'"
-              ></ion-icon>
+        <div
+          class="foldersDropList"
+          *ngIf="folderBuckets.length > 0"
+          cdkDropList
+          [cdkDropListDisabled]="!canReorder"
+          (cdkDropListDropped)="onDropFolders(folderBuckets, $event)"
+        >
+          <div
+            class="folderAccordion"
+            *ngFor="let bucket of folderBuckets; trackBy: trackByBucketId"
+            cdkDrag
+            [cdkDragDisabled]="!canReorder"
+          >
+            <div class="folderHeader" (click)="toggleFolderCollapse(bucket.folder.id)">
+              <div class="folderLeft">
+                <span
+                  class="dragHandle folderDragHandle"
+                  *ngIf="canReorder"
+                  cdkDragHandle
+                  (click)="$event.stopPropagation()"
+                  [title]="'COMMON.DRAG_TO_REORDER' | translate"
+                >
+                  <ion-icon name="reorder-two-outline"></ion-icon>
+                </span>
+                <ion-icon
+                  class="collapseIcon"
+                  [name]="isFolderCollapsed(bucket.folder.id) ? 'chevron-forward-outline' : 'chevron-down-outline'"
+                ></ion-icon>
               <ion-icon class="folderIcon" name="folder-outline"></ion-icon>
               <div class="folderNameCol">
                 <div class="folderNameRow">
@@ -147,6 +170,7 @@
             <ng-template #emptyFolderTpl>
               <div class="emptyMini">{{ 'FINANCES.MEETINGS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</div>
             </ng-template>
+          </div>
           </div>
         </div>
 
@@ -215,13 +239,34 @@
 
       <div class="sectionBody" *ngIf="!isOperationalSectionCollapsed">
         <!-- Categorized Operational Folders -->
-        <div class="folderAccordion" *ngFor="let bucket of operationalFolderBuckets">
-          <div class="folderHeader" (click)="toggleFolderCollapse(bucket.folder.id)">
-            <div class="folderLeft">
-              <ion-icon
-                class="collapseIcon"
-                [name]="isFolderCollapsed(bucket.folder.id) ? 'chevron-forward-outline' : 'chevron-down-outline'"
-              ></ion-icon>
+        <div
+          class="foldersDropList"
+          *ngIf="operationalFolderBuckets.length > 0"
+          cdkDropList
+          [cdkDropListDisabled]="!canReorder"
+          (cdkDropListDropped)="onDropFolders(operationalFolderBuckets, $event)"
+        >
+          <div
+            class="folderAccordion"
+            *ngFor="let bucket of operationalFolderBuckets; trackBy: trackByBucketId"
+            cdkDrag
+            [cdkDragDisabled]="!canReorder"
+          >
+            <div class="folderHeader" (click)="toggleFolderCollapse(bucket.folder.id)">
+              <div class="folderLeft">
+                <span
+                  class="dragHandle folderDragHandle"
+                  *ngIf="canReorder"
+                  cdkDragHandle
+                  (click)="$event.stopPropagation()"
+                  [title]="'COMMON.DRAG_TO_REORDER' | translate"
+                >
+                  <ion-icon name="reorder-two-outline"></ion-icon>
+                </span>
+                <ion-icon
+                  class="collapseIcon"
+                  [name]="isFolderCollapsed(bucket.folder.id) ? 'chevron-forward-outline' : 'chevron-down-outline'"
+                ></ion-icon>
               <ion-icon class="folderIcon" name="folder-outline"></ion-icon>
               <div class="folderNameCol">
                 <div class="folderNameRow">
@@ -275,6 +320,7 @@
               <div class="emptyMini">{{ 'FINANCES.MEETINGS.NO_OPERATIONAL_BUDGETS' | translate:{ year: stateService.activeYear } }}</div>
             </ng-template>
           </div>
+          </div>
         </div>
 
         <!-- Unassigned Operational Budgets (no folder) -->
@@ -309,7 +355,7 @@
       >
         <div
           class="opGroupCard"
-          *ngFor="let g of items"
+          *ngFor="let g of items; trackBy: trackByMeetingId"
             [id]="'meeting-' + g.id"
             cdkDrag
             [cdkDragDisabled]="!canReorder"
@@ -505,7 +551,7 @@
             class="subBudgetsDropList"
           >
             <tr
-              *ngFor="let m of items"
+              *ngFor="let m of items; trackBy: trackByMeetingId"
               [id]="'meeting-' + m.id"
               [class.highlightedRow]="highlightedMeetingId === m.id"
               cdkDrag
@@ -516,6 +562,7 @@
                 <span
                   class="dragHandle"
                   cdkDragHandle
+                  (click)="$event.stopPropagation()"
                   [title]="'COMMON.DRAG_TO_REORDER' | translate"
                 >
                   <ion-icon name="reorder-two-outline"></ion-icon>

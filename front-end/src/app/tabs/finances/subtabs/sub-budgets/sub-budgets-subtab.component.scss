@@ -294,6 +294,16 @@
 }
 
 /* Meetings & Projects Folders */
+.foldersDropList {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--ion-color-step-150, #e2e8f0);
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
 .folderAccordion {
   border-bottom: 1px solid var(--ion-color-step-150, #e2e8f0);
 
