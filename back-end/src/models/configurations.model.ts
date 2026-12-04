@@ -73,6 +73,26 @@ export const DEFAULT_KSEF_CONFIGURATION: KsefModuleConfiguration = {
   initialSyncFromDate: ''
 };
 
+export interface ClosedYearAttachment {
+  fileId?: string;
+  fileName?: string;
+  name?: string;
+  fileSize?: number;
+  contentType?: string;
+  s3Key?: string;
+  url?: string;
+  uploadedAt?: string;
+}
+
+export interface ClosedYearRecord {
+  year: number;
+  isClosed: boolean;
+  closedAt?: string;
+  closedBy?: string;
+  financialStatementAttachments?: ClosedYearAttachment[];
+  resolutionAttachments?: ClosedYearAttachment[];
+}
+
 export interface FinancialModuleConfigurations {
   budgetExecutionCalculationMode: 'NET' | 'GROSS';
   numberDisplayFormat?: NumberDisplayFormat;
@@ -88,6 +108,7 @@ export interface FinancialModuleConfigurations {
   defaultDocumentEntityName?: string;
   defaultDocumentEntityNip?: string;
   ksefConfig?: KsefModuleConfiguration;
+  closedYears?: Record<string, ClosedYearRecord>;
 }
 
 export const DEFAULT_FINANCES_CONFIGURATIONS: FinancialModuleConfigurations = {
@@ -101,7 +122,8 @@ export const DEFAULT_FINANCES_CONFIGURATIONS: FinancialModuleConfigurations = {
   budgetOrganisationName: {
     en: 'ESN Poland',
     pl: 'ESN Polska'
-  }
+  },
+  closedYears: {}
 };
 
 export interface RequestsModuleConfigurations {
@@ -1003,7 +1025,8 @@ export class Configurations extends Resource {
           ? Boolean(x.financesConfig.ksefConfig.generatePdfOnSync)
           : DEFAULT_KSEF_CONFIGURATION.generatePdfOnSync,
         initialSyncFromDate: this.clean(x.financesConfig.ksefConfig.initialSyncFromDate, String, '')
-      } : undefined
+      } : undefined,
+      closedYears: this.parseClosedYears(x.financesConfig?.closedYears)
     };
 
     this.sectionPortalConfig = {
@@ -1493,6 +1516,24 @@ export class Configurations extends Resource {
       }
     }
 
+    if (this.financesConfig?.closedYears) {
+      for (const [yrKey, rec] of Object.entries(this.financesConfig.closedYears)) {
+        if (!rec?.isClosed) continue;
+        const hasStatement = (rec.financialStatementAttachments || []).some(
+          (a) => Boolean(a && (a.s3Key || a.url))
+        );
+        const hasResolution = (rec.resolutionAttachments || []).some(
+          (a) => Boolean(a && (a.s3Key || a.url))
+        );
+        if (!hasStatement) {
+          errors.push(`financesConfig.closedYears.${yrKey}.financialStatementAttachments`);
+        }
+        if (!hasResolution) {
+          errors.push(`financesConfig.closedYears.${yrKey}.resolutionAttachments`);
+        }
+      }
+    }
+
     if (this.numberFormatMode && !['MATCH_LANGUAGE', 'pl', 'en'].includes(this.numberFormatMode)) {
       errors.push('numberFormatMode');
     }
@@ -1502,5 +1543,46 @@ export class Configurations extends Resource {
     }
 
     return errors;
+  }
+
+  public isYearClosed(year: number): boolean {
+    const yr = Number(year);
+    if (!Number.isFinite(yr) || yr < 1900) return false;
+    return Boolean(this.financesConfig?.closedYears?.[String(Math.floor(yr))]?.isClosed);
+  }
+
+  private parseClosedYearAttachments(raw: any): ClosedYearAttachment[] {
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((a: any) => a && typeof a === 'object' && (a.s3Key || a.url || a.fileName || a.name))
+      .map((a: any) => ({
+        fileId: this.clean(a.fileId, String, ''),
+        fileName: this.clean(a.fileName || a.name, String, ''),
+        name: this.clean(a.name || a.fileName, String, ''),
+        fileSize: a.fileSize !== undefined ? this.clean(a.fileSize, Number, 0) : undefined,
+        contentType: this.clean(a.contentType, String, ''),
+        s3Key: this.clean(a.s3Key, String, ''),
+        url: this.clean(a.url, String, ''),
+        uploadedAt: this.clean(a.uploadedAt, String, '')
+      }));
+  }
+
+  private parseClosedYears(raw: any): Record<string, ClosedYearRecord> {
+    if (!raw || typeof raw !== 'object') return {};
+    const result: Record<string, ClosedYearRecord> = {};
+    for (const [k, val] of Object.entries(raw)) {
+      const yrNum = Math.floor(Number((val as any)?.year ?? k));
+      if (!Number.isFinite(yrNum) || yrNum < 1900 || yrNum > 2100) continue;
+      const entry = val as any;
+      result[String(yrNum)] = {
+        year: yrNum,
+        isClosed: Boolean(entry?.isClosed),
+        closedAt: entry?.closedAt ? this.clean(entry.closedAt, String, '') : undefined,
+        closedBy: entry?.closedBy ? this.clean(entry.closedBy, String, '') : undefined,
+        financialStatementAttachments: this.parseClosedYearAttachments(entry?.financialStatementAttachments),
+        resolutionAttachments: this.parseClosedYearAttachments(entry?.resolutionAttachments)
+      };
+    }
+    return result;
   }
 }

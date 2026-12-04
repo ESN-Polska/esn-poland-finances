@@ -2288,6 +2288,127 @@
         </ion-item>
       </ion-list>
 
+      <!-- Year Closure & Financial Reporting Attachments -->
+      <ion-list class="aList">
+        <ion-list-header>
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.FINANCES_YEAR_CLOSURE_TITLE' | translate }} ({{ selectedOpeningBalanceYear }})</h2>
+            <p>{{ 'CONFIGURATIONS.FINANCES_YEAR_CLOSURE_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
+
+        <ion-item>
+          <ion-icon
+            slot="start"
+            [name]="isYearClosedInConfig(selectedOpeningBalanceYear) ? 'lock-closed' : 'lock-open-outline'"
+            [color]="isYearClosedInConfig(selectedOpeningBalanceYear) ? 'warning' : 'success'"
+          ></ion-icon>
+          <ion-label class="ion-text-wrap">
+            <h3>{{ 'CONFIGURATIONS.FINANCES_YEAR_CLOSURE_STATUS' | translate }} ({{ selectedOpeningBalanceYear }})</h3>
+            <p>
+              {{ (isYearClosedInConfig(selectedOpeningBalanceYear)
+                ? 'CONFIGURATIONS.FINANCES_YEAR_CLOSURE_CLOSED_DESC'
+                : 'CONFIGURATIONS.FINANCES_YEAR_CLOSURE_OPEN_DESC') | translate }}
+            </p>
+          </ion-label>
+          <ion-toggle
+            #yearClosedToggle
+            slot="end"
+            [disabled]="!canModifyFinances() || !!uploadingClosedYearSlot"
+            [checked]="isYearClosedInConfig(selectedOpeningBalanceYear)"
+            (ionChange)="onYearClosedToggleChange(selectedOpeningBalanceYear, $event, yearClosedToggle)"
+          ></ion-toggle>
+        </ion-item>
+
+        <!-- Financial Statement Attachments (unlimited files, any format) -->
+        <ion-item>
+          <ion-label class="ion-text-wrap">
+            <h3>{{ 'CONFIGURATIONS.FINANCES_FINANCIAL_STATEMENTS' | translate }} *</h3>
+            <p>{{ 'CONFIGURATIONS.FINANCES_FINANCIAL_STATEMENTS_HINT' | translate }}</p>
+            <div class="closedYearFilesList" *ngIf="getClosedYearSlotFiles(selectedOpeningBalanceYear, 'statement') as stmtFiles" style="margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px;">
+              <div *ngFor="let att of stmtFiles; let i = index" style="display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 6px; background: rgba(0, 174, 239, 0.1); font-size: 0.8rem;">
+                <a *ngIf="att.url" [href]="att.url" target="_blank" rel="noopener noreferrer" style="color: #0284c7; font-weight: 600; text-decoration: none;">
+                  {{ att.fileName || att.name || 'File' }}
+                </a>
+                <span *ngIf="!att.url">{{ att.fileName || att.name || 'File' }}</span>
+                <button
+                  *ngIf="canModifyFinances()"
+                  type="button"
+                  (click)="removeClosedYearFile(selectedOpeningBalanceYear, 'statement', i)"
+                  style="background: transparent; border: none; color: #dc2626; cursor: pointer; padding: 0; display: inline-flex;"
+                  [title]="'COMMON.DELETE' | translate"
+                >
+                  <ion-icon name="close-circle-outline"></ion-icon>
+                </button>
+              </div>
+            </div>
+          </ion-label>
+          <ng-container *ngIf="canModifyFinances()">
+            <input
+              #stmtUploadInput
+              type="file"
+              multiple
+              hidden
+              (change)="onUploadClosedYearFiles(selectedOpeningBalanceYear, 'statement', $event)"
+            />
+            <ion-button
+              slot="end"
+              fill="outline"
+              size="small"
+              (click)="stmtUploadInput.click()"
+              [disabled]="!!uploadingClosedYearSlot"
+            >
+              <ion-icon slot="start" name="cloud-upload-outline"></ion-icon>
+              {{ 'CONFIGURATIONS.UPLOAD_FILES' | translate }}
+            </ion-button>
+          </ng-container>
+        </ion-item>
+
+        <!-- Approval Resolution Attachments (unlimited files, any format) -->
+        <ion-item>
+          <ion-label class="ion-text-wrap">
+            <h3>{{ 'CONFIGURATIONS.FINANCES_APPROVAL_RESOLUTIONS' | translate }} *</h3>
+            <p>{{ 'CONFIGURATIONS.FINANCES_APPROVAL_RESOLUTIONS_HINT' | translate }}</p>
+            <div class="closedYearFilesList" *ngIf="getClosedYearSlotFiles(selectedOpeningBalanceYear, 'resolution') as resFiles" style="margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px;">
+              <div *ngFor="let att of resFiles; let i = index" style="display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 6px; background: rgba(16, 185, 129, 0.1); font-size: 0.8rem;">
+                <a *ngIf="att.url" [href]="att.url" target="_blank" rel="noopener noreferrer" style="color: #059669; font-weight: 600; text-decoration: none;">
+                  {{ att.fileName || att.name || 'File' }}
+                </a>
+                <span *ngIf="!att.url">{{ att.fileName || att.name || 'File' }}</span>
+                <button
+                  *ngIf="canModifyFinances()"
+                  type="button"
+                  (click)="removeClosedYearFile(selectedOpeningBalanceYear, 'resolution', i)"
+                  style="background: transparent; border: none; color: #dc2626; cursor: pointer; padding: 0; display: inline-flex;"
+                  [title]="'COMMON.DELETE' | translate"
+                >
+                  <ion-icon name="close-circle-outline"></ion-icon>
+                </button>
+              </div>
+            </div>
+          </ion-label>
+          <ng-container *ngIf="canModifyFinances()">
+            <input
+              #resUploadInput
+              type="file"
+              multiple
+              hidden
+              (change)="onUploadClosedYearFiles(selectedOpeningBalanceYear, 'resolution', $event)"
+            />
+            <ion-button
+              slot="end"
+              fill="outline"
+              size="small"
+              (click)="resUploadInput.click()"
+              [disabled]="!!uploadingClosedYearSlot"
+            >
+              <ion-icon slot="start" name="cloud-upload-outline"></ion-icon>
+              {{ 'CONFIGURATIONS.UPLOAD_FILES' | translate }}
+            </ion-button>
+          </ng-container>
+        </ion-item>
+      </ion-list>
+
 
       <!-- KSeF 2.0 Integration & Certificate -->
       <ion-list class="aList" *ngIf="configurations.financesConfig?.ksefConfig as ksef">

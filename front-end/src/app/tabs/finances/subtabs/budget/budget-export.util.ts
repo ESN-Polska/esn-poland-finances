@@ -2003,9 +2003,9 @@ export function generateBudgetHtmlReport(
       <h1>${title}</h1>
       <div class="subtitle">${subtitle}</div>
     </div>
-    ${logoUrl ? `
+    ${resolveExportAssetUrl(logoUrl) ? `
     <div class="header-logo">
-      <img src="${logoUrl}" alt="Logo" class="doc-logo" />
+      <img src="${escapeHtml(resolveExportAssetUrl(logoUrl))}" alt="Logo" class="doc-logo" />
     </div>` : ''}
   </div>
 
@@ -2067,6 +2067,27 @@ export function generateBudgetHtmlReport(
   </script>
 </body>
 </html>`;
+}
+
+/**
+ * Resolves relative asset paths (e.g. `assets/images/...`) against the app origin/base URI
+ * so printable `blob:` documents can load logos reliably.
+ */
+export function resolveExportAssetUrl(url?: string): string {
+  const clean = (url || '').trim();
+  if (!clean) return '';
+  if (/^(data:|blob:|https?:\/\/)/i.test(clean)) return clean;
+  try {
+    if (typeof document !== 'undefined' && document.baseURI) {
+      return new URL(clean, document.baseURI).href;
+    }
+    if (typeof window !== 'undefined' && window.location?.origin) {
+      return new URL(clean.startsWith('/') ? clean : `/${clean}`, window.location.origin).href;
+    }
+  } catch {
+    // Fallback below
+  }
+  return clean;
 }
 
 /**
@@ -2762,9 +2783,9 @@ export function generateAmendmentDraftHtmlReport(
       <h1>${title}</h1>
       <div class="subtitle">${subtitle}</div>
     </div>
-    ${logoUrl ? `
+    ${resolveExportAssetUrl(logoUrl) ? `
     <div class="header-logo">
-      <img src="${logoUrl}" alt="Logo" class="doc-logo" />
+      <img src="${escapeHtml(resolveExportAssetUrl(logoUrl))}" alt="Logo" class="doc-logo" />
     </div>` : ''}
   </div>
 

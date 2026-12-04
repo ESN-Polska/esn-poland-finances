@@ -3,6 +3,7 @@ import { FiscalMonthlyReport } from '../models/fiscal-report.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { syncFiscalToTransactions } from '../services/financesSync';
+import { assertYearOpenForMutation } from '../services/closedYearGuard';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
@@ -60,7 +61,9 @@ class FiscalReportsRC extends ResourceController {
       this.user.isManager ||
       this.user.isAuditor ||
       this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      this.user.hasPermission(AppPermission.FINANCES.FISCAL);
+      this.user.hasPermission(AppPermission.FINANCES.FISCAL) ||
+      this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
+      this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS);
 
     if (!canView) {
       this.returnStatusCode = 403;
@@ -110,10 +113,12 @@ class FiscalReportsRC extends ResourceController {
             netTotal: 0,
             dailyReports: []
           });
-          await ddb.put({
-            TableName: DDB_TABLES.fiscalReports,
-            Item: rep
-          }).catch(() => {});
+          if (!this.configurations.isYearClosed(year)) {
+            await ddb.put({
+              TableName: DDB_TABLES.fiscalReports,
+              Item: rep
+            }).catch(() => {});
+          }
           seeded.push(rep);
         }
         return seeded;
@@ -171,6 +176,7 @@ class FiscalReportsRC extends ResourceController {
       report.id = `fisc_${report.year}_${report.month}`;
     }
     report.updatedAt = new Date().toISOString();
+    assertYearOpenForMutation(this.configurations, report.year);
 
     const existingRaw = await ddb.get({
       TableName: DDB_TABLES.fiscalReports,

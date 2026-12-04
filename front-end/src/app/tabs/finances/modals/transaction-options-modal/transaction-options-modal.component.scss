@@ -775,6 +775,7 @@
   }
 }
 
+:host-context(body.dark),
 body.dark {
   .modalContent {
     --background: #141414;

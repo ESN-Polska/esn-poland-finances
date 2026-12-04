@@ -17,7 +17,7 @@
     <div class="formSection">
       <h4 class="sectionHeading">{{ 'FINANCES.ADVANCES.MODAL_PAYOUT_SECTION' | translate }}</h4>
 
-      <div class="inputGrid3">
+      <div class="inputGrid4">
         <div class="inputField">
           <label class="fieldLabel" for="advNumber">{{ 'FINANCES.ADVANCES.FIELD_NUMBER' | translate }} *</label>
           <input
@@ -37,12 +37,13 @@
             type="date"
             class="stdInput"
             [(ngModel)]="payoutDate"
+            (ngModelChange)="onCurrencyOrDateChange()"
             [disabled]="!canEdit"
           />
         </div>
 
         <div class="inputField">
-          <label class="fieldLabel" for="advPayoutAmt">{{ 'FINANCES.ADVANCES.FIELD_PAYOUT_AMOUNT' | translate }} *</label>
+          <label class="fieldLabel" for="advPayoutAmt">{{ 'FINANCES.ADVANCES.FIELD_PAYOUT_AMOUNT' | translate }} ({{ currency }}) *</label>
           <input
             id="advPayoutAmt"
             type="text"
@@ -52,6 +53,30 @@
             [disabled]="!canEdit"
             placeholder="0,00"
           />
+          <div class="fxHintText" *ngIf="currency === 'EUR' && payoutPlnValue !== null">
+            {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ payoutPlnValue | financeNumber:{ currency: 'PLN' } }}
+            <a
+              *ngIf="payoutExchangeDate"
+              class="fxRateLink"
+              [href]="'https://nbp.pl/statystyka-i-sprawozdawczosc/kursy/archiwum-kursow-srednich-tabela-a/'"
+              target="_blank"
+              rel="noopener noreferrer"
+            >({{ payoutExchangeRate | number:'1.4-4' }} • {{ payoutExchangeDate | appDate }})</a>
+          </div>
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel" for="advCurrency">{{ 'FINANCES.DEPOSITS.COL_CURRENCY' | translate }}</label>
+          <select
+            id="advCurrency"
+            class="stdInput"
+            [(ngModel)]="currency"
+            (ngModelChange)="onCurrencyOrDateChange()"
+            [disabled]="!canEdit"
+          >
+            <option value="PLN">PLN</option>
+            <option value="EUR">EUR</option>
+          </select>
         </div>
       </div>
 
@@ -161,6 +186,9 @@
           <span class="uBadge gross">
             {{ 'FINANCES.ADVANCES.COL_SETTLED_AMOUNT' | translate }}:
             <strong>{{ usedGrossAmount | financeNumber:{ currency: currency } }}</strong>
+            <ng-container *ngIf="currency === 'EUR' && usedPlnValue !== null">
+              ({{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ usedPlnValue | financeNumber:{ currency: 'PLN' } }})
+            </ng-container>
           </span>
         </div>
       </div>
@@ -200,6 +228,10 @@
         <div class="balancePill" [class]="operationType.toLowerCase()">
           <span>{{ operationLabelKey | translate }}:</span>
           <strong>{{ remainingBalance | financeNumber:{ currency: currency, forceSign: true } }}</strong>
+          <span class="fxBalanceSub" *ngIf="currency === 'EUR' && remainingPlnValue !== null">
+            ({{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ remainingPlnValue | financeNumber:{ currency: 'PLN', forceSign: true } }}
+            @ {{ activeSettlementRate | number:'1.4-4' }} • {{ activeSettlementRateDate | appDate }})
+          </span>
         </div>
       </div>
 
@@ -211,6 +243,7 @@
             type="date"
             class="stdInput"
             [(ngModel)]="settledDate"
+            (ngModelChange)="onCurrencyOrDateChange()"
             [disabled]="!canEdit"
           />
         </div>

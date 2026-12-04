@@ -48,6 +48,9 @@
               [disabled]="!canEdit"
               [placeholder]="'FINANCES.MEETINGS.CODE_PH' | translate"
             />
+            <small class="codeRenameHint" *ngIf="!isNew && code.trim() && code.trim() !== (meeting?.code || '').trim()">
+              {{ 'FINANCES.BUDGET.CODE_RENAME_CASCADE_HINT' | translate }}
+            </small>
           </div>
 
           <div class="inputField">

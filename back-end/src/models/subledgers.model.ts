@@ -379,6 +379,10 @@ export class AdvanceRecord extends Resource {
   payoutDate: string;
   settledDate?: string;
   currency: string;
+  payoutExchangeRate?: number;
+  payoutExchangeDate?: string;
+  settlementExchangeRate?: number;
+  settlementExchangeDate?: string;
   settledDocumentIds?: string[];
   settledDocumentSummaries?: AdvanceDocumentSummary[];
   payoutTxId?: string; // Linked bank outflow transaction
@@ -453,6 +457,22 @@ export class AdvanceRecord extends Resource {
     this.payoutDate = this.clean(x.payoutDate || x.issuedDate, String, new Date().toISOString().substring(0, 10));
     this.settledDate = this.clean(x.settledDate, String, '');
     this.currency = this.clean(x.currency, String, 'PLN');
+    if ((this.currency || 'PLN').toUpperCase() === 'EUR') {
+      const pr = this.clean(x.payoutExchangeRate, Number, 0);
+      const pd = this.clean(x.payoutExchangeDate, String, '').substring(0, 10);
+      this.payoutExchangeRate = pr > 0 ? pr : undefined;
+      this.payoutExchangeDate = pd || undefined;
+
+      const sr = this.clean(x.settlementExchangeRate, Number, 0);
+      const sd = this.clean(x.settlementExchangeDate, String, '').substring(0, 10);
+      this.settlementExchangeRate = sr > 0 ? sr : undefined;
+      this.settlementExchangeDate = sd || undefined;
+    } else {
+      this.payoutExchangeRate = undefined;
+      this.payoutExchangeDate = undefined;
+      this.settlementExchangeRate = undefined;
+      this.settlementExchangeDate = undefined;
+    }
     this.settledDocumentIds = Array.isArray(x.settledDocumentIds) ? x.settledDocumentIds.map((id: any) => String(id)) : [];
     this.settledDocumentSummaries = Array.isArray(x.settledDocumentSummaries)
       ? x.settledDocumentSummaries.map((d: any) => ({

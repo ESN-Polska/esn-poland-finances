@@ -11,6 +11,7 @@ import { InternalTransfer } from '@models/subledgers.model';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { AppPermission } from '@models/configurations.model';
 import { TransferEditModalComponent } from '../../modals/transfer-edit-modal/transfer-edit-modal.component';
+import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip } from '../../utils/finances-table-export.util';
 
 @Component({
   selector: 'app-transfers-subtab',
@@ -207,6 +208,45 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
       await toast.present();
     } finally {
       this.loading = false;
+    }
+  }
+
+  exportTransfers(format: 'CSV' | 'PDF'): void {
+    const year = this.stateService.activeYear;
+    const isEn = this.app.currentLanguage === 'en';
+    const rows = this.filteredTransfers;
+    const activeFilters: FinancesExportFilterChip[] = [];
+    if (this.searchQuery.trim()) activeFilters.push({ label: this.translate.instant('COMMON.SEARCH'), value: this.searchQuery.trim() });
+    if (this.dateFrom) activeFilters.push({ label: this.translate.instant('COMMON.FROM'), value: this.dateFrom });
+    if (this.dateTo) activeFilters.push({ label: this.translate.instant('FINANCES.DATE_TO'), value: this.dateTo });
+
+    const totalAmt = Math.round(rows.reduce((s, r) => s + (Number(r.amount) || 0), 0) * 100) / 100;
+    const opts = {
+      title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.INTERNAL')} (${year})`,
+      subtitle: `ESN Poland • ${year}`,
+      filenameBase: `transfers_${year}`,
+      rows,
+      activeFilters,
+      kpis: [
+        { label: this.translate.instant('COMMON.TOTAL'), value: String(rows.length) },
+        { label: this.translate.instant('COMMON.AMOUNT'), value: `${totalAmt.toFixed(2)} PLN` }
+      ],
+      csvSettings: this.app.configurations?.csvExportSettings,
+      isEn,
+      logoUrl: this.app.getOrganisationLogo(),
+      columns: [
+        { header: this.translate.instant('COMMON.DATE'), value: (t: InternalTransfer) => (t.date || '').substring(0, 10) },
+        { header: this.translate.instant('FINANCES.TRANSFERS.COL_FROM'), value: (t: InternalTransfer) => t.fromBudgetCode || '' },
+        { header: this.translate.instant('FINANCES.TRANSFERS.COL_TO'), value: (t: InternalTransfer) => t.toBudgetCode || '' },
+        { header: this.translate.instant('COMMON.AMOUNT'), value: (t: InternalTransfer) => Number(t.amount) || 0, isNumeric: true },
+        { header: this.translate.instant('FINANCES.TRANSFERS.COL_JUSTIFICATION'), value: (t: InternalTransfer) => t.justification || '' }
+      ]
+    };
+
+    if (format === 'CSV') {
+      exportFinancesTableToCsv(opts);
+    } else {
+      exportFinancesTableToPdf(opts);
     }
   }
 

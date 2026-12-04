@@ -11,6 +11,7 @@ import { BankTransactionRecord, TransactionSettlement } from '@models/cashflow-t
 import { AppPermission } from '@models/configurations.model';
 import { CsvImportModalComponent } from '../../modals/csv-import-modal/csv-import-modal.component';
 import { TransactionOptionsModalComponent } from '../../modals/transaction-options-modal/transaction-options-modal.component';
+import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip } from '../../utils/finances-table-export.util';
 
 const PAGE_SIZE_STORAGE_KEY = 'finances_txs_page_size';
 const ALLOWED_PAGE_SIZES = [25, 50, 100];
@@ -377,6 +378,67 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     const { data, role } = await modal.onWillDismiss();
     if (role === 'saved' || data?.savedTransaction) {
       await this.loadTransactionsPage(this.stateService.activeYear, { forceRefresh: true });
+    }
+  }
+
+  async exportTransactions(format: 'CSV' | 'PDF'): Promise<void> {
+    const year = this.stateService.activeYear;
+    const isEn = this.app.currentLanguage === 'en';
+    const loading = await this.loadingCtrl.create({
+      message: this.translate.instant('COMMON.EXPORTING')
+    });
+    await loading.present();
+    try {
+      const rows = await this.financesService.exportTransactions(year, {
+        search: this.searchQuery,
+        currency: this.currencyFilter,
+        settlement: this.settlementFilter,
+        dateFrom: this.dateFrom,
+        dateTo: this.dateTo
+      });
+
+      const activeFilters: FinancesExportFilterChip[] = [];
+      if (this.searchQuery.trim()) activeFilters.push({ label: this.translate.instant('COMMON.SEARCH'), value: this.searchQuery.trim() });
+      if (this.currencyFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.CURRENCY'), value: this.currencyFilter });
+      if (this.settlementFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.STATUS'), value: this.settlementFilter });
+      if (this.dateFrom) activeFilters.push({ label: this.translate.instant('COMMON.FROM'), value: this.dateFrom });
+      if (this.dateTo) activeFilters.push({ label: this.translate.instant('FINANCES.DATE_TO'), value: this.dateTo });
+
+      const opts = {
+        title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.TRANSACTIONS')} (${year})`,
+        subtitle: `ESN Poland • ${year}`,
+        filenameBase: `transactions_${year}`,
+        rows,
+        activeFilters,
+        csvSettings: this.app.configurations?.csvExportSettings,
+        isEn,
+        logoUrl: this.app.getOrganisationLogo(),
+        columns: [
+          { header: this.translate.instant('FINANCES.TRANSACTIONS.COL_DATE'), value: (t: BankTransactionRecord) => (t.bookingDate || t.operationDate || '').substring(0, 10) },
+          { header: this.translate.instant('COMMON.SENDER_RECIPIENT'), value: (t: BankTransactionRecord) => t.partyName || '' },
+          { header: this.translate.instant('COMMON.OPERATION_TITLE'), value: (t: BankTransactionRecord) => t.transferTitle || '' },
+          { header: this.translate.instant('COMMON.CURRENCY'), value: (t: BankTransactionRecord) => t.currency || 'PLN' },
+          { header: this.translate.instant('COMMON.AMOUNT'), value: (t: BankTransactionRecord) => Number(t.amount) || 0, isNumeric: true },
+          {
+            header: this.translate.instant('COMMON.LINKED'),
+            value: (t: BankTransactionRecord) => {
+              if (t.directCodeSplits && t.directCodeSplits.length > 0) {
+                return t.directCodeSplits.map((s) => `${s.code} (${Number(s.amount || 0).toFixed(2)})`).join('; ');
+              }
+              return t.directBudgetCode || '';
+            }
+          },
+          { header: this.translate.instant('COMMON.STATUS'), value: (t: BankTransactionRecord) => t.reconciliationStatus || 'UNLINKED' }
+        ]
+      };
+
+      if (format === 'CSV') {
+        exportFinancesTableToCsv(opts);
+      } else {
+        exportFinancesTableToPdf(opts);
+      }
+    } finally {
+      await loading.dismiss();
     }
   }
 

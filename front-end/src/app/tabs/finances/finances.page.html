@@ -37,10 +37,36 @@
 
   <!-- Archived Notice Banner -->
   <div class="archiveNoticeBanner" *ngIf="stateService.isArchived">
-    <ion-icon name="lock-closed-outline"></ion-icon>
-    <span>
-      {{ 'FINANCES.ARCHIVED_NOTICE' | translate:{ year: activeYear } }}
-    </span>
+    <div class="archiveBannerMain">
+      <ion-icon name="lock-closed-outline"></ion-icon>
+      <span>
+        {{ 'FINANCES.ARCHIVED_NOTICE' | translate:{ year: activeYear } }}
+      </span>
+    </div>
+    <div class="archiveBannerFiles" *ngIf="closedYearStatements.length > 0 || closedYearResolutions.length > 0">
+      <a
+        *ngFor="let att of closedYearStatements"
+        [href]="att.url"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="archiveDocChip"
+        [title]="att.fileName || att.name || ('CONFIGURATIONS.FINANCES_FINANCIAL_STATEMENTS' | translate)"
+      >
+        <ion-icon name="document-text-outline"></ion-icon>
+        <span>{{ att.fileName || att.name || ('CONFIGURATIONS.FINANCES_FINANCIAL_STATEMENTS' | translate) }}</span>
+      </a>
+      <a
+        *ngFor="let att of closedYearResolutions"
+        [href]="att.url"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="archiveDocChip resChip"
+        [title]="att.fileName || att.name || ('CONFIGURATIONS.FINANCES_APPROVAL_RESOLUTIONS' | translate)"
+      >
+        <ion-icon name="ribbon-outline"></ion-icon>
+        <span>{{ att.fileName || att.name || ('CONFIGURATIONS.FINANCES_APPROVAL_RESOLUTIONS' | translate) }}</span>
+      </a>
+    </div>
   </div>
 </ion-header>
 

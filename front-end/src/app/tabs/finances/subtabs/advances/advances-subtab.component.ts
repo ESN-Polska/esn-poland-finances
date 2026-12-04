@@ -12,6 +12,8 @@ import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { AppPermission } from '@models/configurations.model';
 import { AdvanceEditModalComponent } from '../../modals/advance-edit-modal/advance-edit-modal.component';
+import { fetchNbpRateBeforeToday, NbpClientRateResult } from '../../utils/nbp-currency.util';
+import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip } from '../../utils/finances-table-export.util';
 
 export type AdvanceStatusFilter = 'ALL' | 'OPEN' | 'PARTIALLY_SETTLED' | 'SETTLED';
 
@@ -35,6 +37,8 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
   advances: AdvanceRecord[] = [];
   transactions: BankTransactionRecord[] = [];
   loading: boolean = true;
+  currentNbpRate: NbpClientRateResult | null = null;
+  fallbackEurRate: number = 1;
   searchQuery: string = '';
   statusFilter: AdvanceStatusFilter = 'ALL';
   highlightedAdvanceId: string | null = null;
@@ -94,10 +98,14 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
   async loadAdvances(year: number): Promise<void> {
     this.loading = true;
     try {
-      const [advances, transactions] = await Promise.all([
+      const [advances, transactions, nbpRate, budget] = await Promise.all([
         this.financesService.getAdvances(year),
-        this.financesService.getTransactions(year).catch(() => [])
+        this.financesService.getTransactions(year).catch(() => []),
+        fetchNbpRateBeforeToday('EUR').catch(() => null),
+        this.financesService.getBudget(year).catch(() => null)
       ]);
+      this.currentNbpRate = nbpRate;
+      this.fallbackEurRate = Number(budget?.openingBalances?.eurExchangeRate) || 1;
       this.advances = (advances || []).sort((a, b) => {
         const dateCmp = (b.payoutDate || '').localeCompare(a.payoutDate || '');
         if (dateCmp !== 0) return dateCmp;
@@ -155,24 +163,61 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     this.highlightedAdvanceId = null;
   }
 
+  get currentEurRate(): number {
+    return Number(this.currentNbpRate?.rate) || this.fallbackEurRate || 1;
+  }
+
+  getAdvancePayoutRate(adv: AdvanceRecord): number {
+    return Number(adv.payoutExchangeRate) || this.fallbackEurRate || 1;
+  }
+
+  getAdvanceSettlementRate(adv: AdvanceRecord): number {
+    return Number(adv.settlementExchangeRate) || Number(adv.payoutExchangeRate) || this.currentEurRate;
+  }
+
+  getAdvancePayoutPln(adv: AdvanceRecord): number {
+    const val = Number(adv.payoutGrossAmount) || 0;
+    if ((adv.currency || 'PLN').toUpperCase() !== 'EUR') return val;
+    return Math.round(val * this.getAdvancePayoutRate(adv) * 100) / 100;
+  }
+
+  getAdvanceUsedPln(adv: AdvanceRecord): number {
+    const val = Number(adv.usedGrossAmount) || 0;
+    if ((adv.currency || 'PLN').toUpperCase() !== 'EUR') return val;
+    return Math.round(val * this.getAdvanceSettlementRate(adv) * 100) / 100;
+  }
+
+  getAdvanceRemainingPln(adv: AdvanceRecord): number {
+    const val = Number(adv.remainingBalance) || 0;
+    if ((adv.currency || 'PLN').toUpperCase() !== 'EUR') return val;
+    // Unsettled EUR advances use current NBP rate strictly before today per accounting requirement
+    const rate = adv.isSettled ? this.getAdvanceSettlementRate(adv) : this.currentEurRate;
+    return Math.round(val * rate * 100) / 100;
+  }
+
   get totalPayoutPln(): number {
     return (
-      Math.round(this.filteredAdvances.reduce((s, a) => s + (Number(a.payoutGrossAmount) || 0), 0) * 100) /
+      Math.round(this.filteredAdvances.reduce((s, a) => s + this.getAdvancePayoutPln(a), 0) * 100) /
       100
     );
   }
 
   get totalUsedGrossPln(): number {
     return (
-      Math.round(this.filteredAdvances.reduce((s, a) => s + (Number(a.usedGrossAmount) || 0), 0) * 100) /
+      Math.round(this.filteredAdvances.reduce((s, a) => s + this.getAdvanceUsedPln(a), 0) * 100) /
       100
     );
   }
 
   get totalUsedNetPln(): number {
     return (
-      Math.round(this.filteredAdvances.reduce((s, a) => s + (Number(a.usedNetAmount) || 0), 0) * 100) /
-      100
+      Math.round(
+        this.filteredAdvances.reduce((s, a) => {
+          const val = Number(a.usedNetAmount) || 0;
+          if ((a.currency || 'PLN').toUpperCase() !== 'EUR') return s + val;
+          return s + Math.round(val * this.getAdvanceSettlementRate(a) * 100) / 100;
+        }, 0) * 100
+      ) / 100
     );
   }
 
@@ -181,7 +226,7 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
       Math.round(
         this.filteredAdvances
           .filter((a) => !a.isSettled)
-          .reduce((s, a) => s + (Number(a.remainingBalance) || 0), 0) * 100
+          .reduce((s, a) => s + this.getAdvanceRemainingPln(a), 0) * 100
       ) / 100
     );
   }
@@ -270,6 +315,51 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     if (event) event.stopPropagation();
     if (!txId) return;
     this.navService.jumpToTransaction(txId, this.stateService.activeYear);
+  }
+
+  exportAdvances(format: 'CSV' | 'PDF'): void {
+    const year = this.stateService.activeYear;
+    const isEn = this.app.currentLanguage === 'en';
+    const rows = this.filteredAdvances;
+    const activeFilters: FinancesExportFilterChip[] = [];
+    if (this.searchQuery.trim()) activeFilters.push({ label: this.translate.instant('COMMON.SEARCH'), value: this.searchQuery.trim() });
+    if (this.statusFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.STATUS'), value: this.statusFilter });
+
+    const opts = {
+      title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.ADVANCES')} (${year})`,
+      subtitle: `ESN Poland • ${year}`,
+      filenameBase: `advances_${year}`,
+      rows,
+      activeFilters,
+      kpis: [
+        { label: this.translate.instant('FINANCES.ADVANCES.RIBBON_PAYOUT'), value: `${this.totalPayoutPln.toFixed(2)} PLN` },
+        { label: this.translate.instant('FINANCES.ADVANCES.RIBBON_USED'), value: `${this.totalUsedGrossPln.toFixed(2)} PLN` },
+        { label: this.translate.instant('FINANCES.ADVANCES.RIBBON_UNSETTLED'), value: `${this.totalUnsettledBalancePln.toFixed(2)} PLN` }
+      ],
+      csvSettings: this.app.configurations?.csvExportSettings,
+      isEn,
+      logoUrl: this.app.getOrganisationLogo(),
+      columns: [
+        { header: this.translate.instant('COMMON.NUMBER'), value: (a: AdvanceRecord) => a.advanceNumber || '' },
+        { header: this.translate.instant('FINANCES.ADVANCES.COL_DATE'), value: (a: AdvanceRecord) => (a.payoutDate || a.issuedDate || '').substring(0, 10) },
+        { header: this.translate.instant('FINANCES.ADVANCES.COL_RECIPIENT'), value: (a: AdvanceRecord) => a.recipientName || '' },
+        { header: this.translate.instant('FINANCES.ADVANCES.COL_PURPOSE'), value: (a: AdvanceRecord) => a.explanationAndBudget || a.purpose || '' },
+        { header: this.translate.instant('COMMON.CURRENCY'), value: (a: AdvanceRecord) => (a.currency || 'PLN').toUpperCase() },
+        { header: this.translate.instant('FINANCES.ADVANCES.COL_AMOUNT'), value: (a: AdvanceRecord) => Number(a.payoutGrossAmount) || 0, isNumeric: true },
+        { header: `${this.translate.instant('FINANCES.ADVANCES.COL_AMOUNT')} (PLN)`, value: (a: AdvanceRecord) => this.getAdvancePayoutPln(a), isNumeric: true },
+        { header: this.translate.instant('FINANCES.ADVANCES.COL_SETTLED_AMOUNT'), value: (a: AdvanceRecord) => Number(a.usedGrossAmount) || 0, isNumeric: true },
+        { header: `${this.translate.instant('FINANCES.ADVANCES.COL_SETTLED_AMOUNT')} (PLN)`, value: (a: AdvanceRecord) => this.getAdvanceUsedPln(a), isNumeric: true },
+        { header: this.translate.instant('FINANCES.ADVANCES.COL_REMAINING'), value: (a: AdvanceRecord) => Number(a.remainingBalance) || 0, isNumeric: true },
+        { header: `${this.translate.instant('FINANCES.ADVANCES.COL_REMAINING')} (PLN)`, value: (a: AdvanceRecord) => this.getAdvanceRemainingPln(a), isNumeric: true },
+        { header: this.translate.instant('COMMON.STATUS'), value: (a: AdvanceRecord) => Boolean(a.isSettled) }
+      ]
+    };
+
+    if (format === 'CSV') {
+      exportFinancesTableToCsv(opts);
+    } else {
+      exportFinancesTableToPdf(opts);
+    }
   }
 
   async addAdvance(): Promise<void> {

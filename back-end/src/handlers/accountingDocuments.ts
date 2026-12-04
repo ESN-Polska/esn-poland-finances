@@ -3,7 +3,8 @@ import { DocumentRecord } from '../models/accounting-document.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { syncDocumentToAdvances, syncDocumentToTransactions } from '../services/financesSync';
-import { resolveNbpEurRateBeforeDate } from '../services/nbpExchangeRate';
+import { resolveNbpEurRateBeforeDate, resolveNbpRateBeforeDate } from '../services/nbpExchangeRate';
+import { assertYearOpenForMutation } from '../services/closedYearGuard';
 import { matchesSearch, normalizeSearchText } from '../models/search.util';
 import { paginateItems, parsePaginationParams } from '../utils/pagination';
 
@@ -63,7 +64,10 @@ class AccountingDocumentsRC extends ResourceController {
       this.user.isManager ||
       this.user.isAuditor ||
       this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS);
+      this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
+      this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
+      this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
+      this.user.hasPermission(AppPermission.FINANCES.ADVANCES);
 
     const canViewSectionsOnly =
       !canViewFullDocs &&
@@ -201,6 +205,7 @@ class AccountingDocumentsRC extends ResourceController {
     const year = typeof yearParam === 'number' ? yearParam : parseInt(yearParam, 10);
     const fullView = this.hasFullDocumentView();
     const pagination = parsePaginationParams(this.queryParams);
+    const exportAll = this.queryParams?.exportAll === '1' || this.queryParams?.exportAll === 'true';
     const skipSign = this.queryParams?.skipSign === 'true' || this.queryParams?.skipSign === '1';
 
     let records: DocumentRecord[];
@@ -233,6 +238,14 @@ class AccountingDocumentsRC extends ResourceController {
       const nameB = (b.invoiceNumber || b.ksefNumber || '').trim();
       return nameB.localeCompare(nameA, undefined, { numeric: true, sensitivity: 'base' });
     });
+
+    if (exportAll) {
+      const filtered = this.filterDocuments(records, pagination.search || String(this.queryParams?.search || ''));
+      if (skipSign) {
+        return filtered;
+      }
+      return Promise.all(filtered.map((r) => this.signDocumentAttachments(r)));
+    }
 
     if (pagination.enabled) {
       const filtered = this.filterDocuments(records, pagination.search);
@@ -302,21 +315,58 @@ class AccountingDocumentsRC extends ResourceController {
       throw new HandledError(`Validation errors: ${errors.join('; ')}`);
     }
 
+    assertYearOpenForMutation(this.configurations, doc.year);
+
     const existing = await ddb.get({
       TableName: DDB_TABLES.documents,
       Key: { id: doc.id }
     }).catch(() => null);
     const existingDoc = existing ? new DocumentRecord(existing) : null;
+    if (existingDoc?.year && existingDoc.year !== doc.year) {
+      assertYearOpenForMutation(this.configurations, existingDoc.year);
+    }
 
-    if ((doc.currency || 'PLN').toUpperCase() === 'EUR') {
+    const manualRateOverride =
+      Boolean(this.body?.manualExchangeRate) ||
+      (doc.exchangeRate !== undefined &&
+        existingDoc?.exchangeRate !== undefined &&
+        Math.abs(doc.exchangeRate - existingDoc.exchangeRate) > 1e-6);
+
+    if (doc.originalCurrency) {
+      doc.currency = 'PLN';
       const baseDate = (doc.saleDate || doc.issuedOn || '').substring(0, 10);
       const prevBaseDate = existingDoc ? (existingDoc.saleDate || existingDoc.issuedOn || '').substring(0, 10) : '';
       const needsResolve =
-        !doc.exchangeRate ||
-        !doc.exchangeDate ||
-        (existingDoc &&
-          (existingDoc.currency !== 'EUR' ||
-            (prevBaseDate !== baseDate && doc.exchangeDate === existingDoc.exchangeDate)));
+        !manualRateOverride &&
+        (!doc.exchangeRate ||
+          !doc.exchangeDate ||
+          (existingDoc &&
+            (existingDoc.originalCurrency !== doc.originalCurrency ||
+              (prevBaseDate !== baseDate && doc.exchangeDate === existingDoc.exchangeDate))));
+
+      if (needsResolve && baseDate) {
+        const nbp = await resolveNbpRateBeforeDate(doc.originalCurrency, baseDate);
+        if (nbp) {
+          doc.exchangeRate = nbp.rate;
+          doc.exchangeDate = nbp.date;
+        }
+      }
+
+      if (doc.exchangeRate && doc.exchangeRate > 0 && doc.originalGrossAmount !== undefined) {
+        doc.grossAmount = Math.round(doc.originalGrossAmount * doc.exchangeRate * 100) / 100;
+        doc.vatAmount = Math.round((doc.originalVatAmount || 0) * doc.exchangeRate * 100) / 100;
+        doc.netAmount = Math.round((doc.grossAmount - doc.vatAmount) * 100) / 100;
+      }
+    } else if ((doc.currency || 'PLN').toUpperCase() === 'EUR') {
+      const baseDate = (doc.saleDate || doc.issuedOn || '').substring(0, 10);
+      const prevBaseDate = existingDoc ? (existingDoc.saleDate || existingDoc.issuedOn || '').substring(0, 10) : '';
+      const needsResolve =
+        !manualRateOverride &&
+        (!doc.exchangeRate ||
+          !doc.exchangeDate ||
+          (existingDoc &&
+            (existingDoc.currency !== 'EUR' ||
+              (prevBaseDate !== baseDate && doc.exchangeDate === existingDoc.exchangeDate))));
 
       if (needsResolve && baseDate) {
         const nbp = await resolveNbpEurRateBeforeDate(baseDate);
@@ -328,6 +378,10 @@ class AccountingDocumentsRC extends ResourceController {
     } else {
       doc.exchangeRate = undefined;
       doc.exchangeDate = undefined;
+      doc.originalCurrency = '';
+      doc.originalGrossAmount = undefined;
+      doc.originalVatAmount = undefined;
+      doc.originalNetAmount = undefined;
     }
 
     await ddb.put({
@@ -354,6 +408,10 @@ class AccountingDocumentsRC extends ResourceController {
       TableName: DDB_TABLES.documents,
       Key: { id }
     }).catch(() => null);
+
+    if (existing?.year) {
+      assertYearOpenForMutation(this.configurations, existing.year);
+    }
 
     await ddb.delete({
       TableName: DDB_TABLES.documents,

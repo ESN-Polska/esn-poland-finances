@@ -2,9 +2,11 @@ import { Component, OnInit, OnDestroy, ViewChild, inject } from '@angular/core';
 import { IonContent } from '@ionic/angular';
 import { Subscription } from 'rxjs';
 import { FinancesStateService } from '../../services/finances-state.service';
+import { FinancesService } from '../../services/finances.service';
 import { AppService } from '../../app.service';
 import {
   AppPermission,
+  ClosedYearAttachment,
   DEFAULT_FINANCES_PAGE_SECTIONS_ORDER,
   FinancesPageSection
 } from '@models/configurations.model';
@@ -16,6 +18,7 @@ import {
 })
 export class FinancesPage implements OnInit, OnDestroy {
   public stateService = inject(FinancesStateService);
+  private financesService = inject(FinancesService);
   public app = inject(AppService);
 
   @ViewChild(IonContent) private content?: IonContent;
@@ -23,14 +26,25 @@ export class FinancesPage implements OnInit, OnDestroy {
   activeYear: number = new Date().getFullYear();
   activeSubtab: string = 'SUMMARY';
   availableYears: number[] = [];
+  closedYearStatements: ClosedYearAttachment[] = [];
+  closedYearResolutions: ClosedYearAttachment[] = [];
 
   private subs: Subscription[] = [];
 
   ngOnInit(): void {
     this.stateService.refreshAvailableYears(this.app.configurations?.financesConfig?.firstYear);
+    this.stateService.refreshArchivedStatus();
     let hasInitialSubtab = false;
     this.subs.push(
-      this.stateService.activeYear$.subscribe((y) => (this.activeYear = y))
+      this.stateService.activeYear$.subscribe((y) => {
+        this.activeYear = y;
+        void this.loadClosedYearAttachments(y);
+      })
+    );
+    this.subs.push(
+      this.stateService.isArchived$.subscribe(() => {
+        void this.loadClosedYearAttachments(this.activeYear);
+      })
     );
     this.subs.push(
       this.stateService.activeSubtab$.subscribe((tab) => {
@@ -54,6 +68,22 @@ export class FinancesPage implements OnInit, OnDestroy {
 
   onYearChange(year: number): void {
     this.stateService.setYear(year);
+  }
+
+  private async loadClosedYearAttachments(year: number): Promise<void> {
+    if (!this.stateService.isArchived) {
+      this.closedYearStatements = [];
+      this.closedYearResolutions = [];
+      return;
+    }
+    try {
+      const res = await this.financesService.getClosedYearAttachments(year);
+      this.closedYearStatements = res?.financialStatementAttachments || [];
+      this.closedYearResolutions = res?.resolutionAttachments || [];
+    } catch {
+      this.closedYearStatements = [];
+      this.closedYearResolutions = [];
+    }
   }
 
   onSubtabChange(subtab: string): void {

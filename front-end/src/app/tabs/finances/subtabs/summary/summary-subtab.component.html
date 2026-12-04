@@ -13,10 +13,20 @@
           <h3>{{ 'FINANCES.SUMMARY.RECONCILIATION_TITLE' | translate }}</h3>
           <p>{{ 'FINANCES.SUMMARY.RECONCILIATION_SUBTITLE' | translate }}</p>
         </div>
-        <div class="lastImportBadge">
-          <ion-icon name="sync-circle-outline"></ion-icon>
-          <span class="lastImportLabel">{{ 'FINANCES.SUMMARY.LAST_IMPORT' | translate }}:</span>
-          <span class="lastImportValue">{{ lastImportedBookingDate ? (lastImportedBookingDate | appDate) : ('FINANCES.SUMMARY.NO_TRANSACTIONS' | translate) }}</span>
+        <div class="headerRightActions" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <div class="lastImportBadge">
+            <ion-icon name="sync-circle-outline"></ion-icon>
+            <span class="lastImportLabel">{{ 'FINANCES.SUMMARY.LAST_IMPORT' | translate }}:</span>
+            <span class="lastImportValue">{{ lastImportedBookingDate ? (lastImportedBookingDate | appDate) : ('FINANCES.SUMMARY.NO_TRANSACTIONS' | translate) }}</span>
+          </div>
+          <ion-button fill="outline" size="small" color="medium" (click)="exportSummary('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
+            <ion-icon slot="start" name="download-outline"></ion-icon>
+            CSV
+          </ion-button>
+          <ion-button fill="outline" size="small" color="medium" (click)="exportSummary('PDF')" [title]="'FINANCES.EXPORT.PDF_TITLE' | translate">
+            <ion-icon slot="start" name="document-text-outline"></ion-icon>
+            PDF
+          </ion-button>
         </div>
       </div>
 

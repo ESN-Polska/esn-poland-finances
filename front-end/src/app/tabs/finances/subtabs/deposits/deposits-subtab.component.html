@@ -19,8 +19,16 @@
         <span class="lbl">{{ 'FINANCES.DEPOSITS.CURRENT_BALANCE_RIBBON' | translate }}</span>
         <span class="val currentVal">{{ totalCurrentBalance | financeNumber:{ currency: 'PLN' } }}</span>
       </div>
-      <div class="ribbonAction" *ngIf="canEdit && !isArchived">
-        <ion-button fill="solid" color="primary" size="small" class="addDepositBtn" (click)="addDeposit()">
+      <div class="ribbonAction">
+        <ion-button fill="outline" size="small" color="medium" (click)="exportDeposits('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
+          <ion-icon slot="start" name="download-outline"></ion-icon>
+          CSV
+        </ion-button>
+        <ion-button fill="outline" size="small" color="medium" (click)="exportDeposits('PDF')" [title]="'FINANCES.EXPORT.PDF_TITLE' | translate">
+          <ion-icon slot="start" name="document-text-outline"></ion-icon>
+          PDF
+        </ion-button>
+        <ion-button *ngIf="canEdit && !isArchived" fill="solid" color="primary" size="small" class="addDepositBtn" (click)="addDeposit()">
           <ion-icon slot="start" name="add-circle-outline"></ion-icon>
           {{ 'FINANCES.DEPOSITS.ADD_DEPOSIT' | translate }}
         </ion-button>
@@ -39,6 +47,7 @@
               <th style="text-align: right">{{ 'FINANCES.DEPOSITS.COL_PRINCIPAL' | translate }}</th>
               <th style="text-align: right">{{ 'FINANCES.DEPOSITS.COL_INTEREST' | translate }}</th>
               <th style="text-align: right">{{ 'FINANCES.DEPOSITS.COL_CURRENT_BALANCE' | translate }}</th>
+              <th style="text-align: center">{{ 'COMMON.CURRENCY' | translate }}</th>
               <th>{{ 'COMMON.STATUS' | translate }}</th>
               <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'COMMON.OPTIONS' | translate }}</th>
             </tr>
@@ -77,16 +86,43 @@
                 {{ getRateDisplay(d) }}
               </td>
               <td style="text-align: right; font-weight: 700; white-space: nowrap">
-                {{ getYearAmounts(d).openingPrincipal | financeNumber:{ currency: d.currency || 'PLN' } }}
+                <div>{{ getYearAmounts(d).openingPrincipal | financeNumber:{ currency: d.currency || 'PLN' } }}</div>
+                <div class="fxSubHint" *ngIf="(d.currency || 'PLN') === 'EUR'">
+                  {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ toPln(getYearAmounts(d).openingPrincipal, d.currency) | financeNumber:{ currency: 'PLN' } }}
+                </div>
               </td>
               <td style="text-align: right; color: #27ae60; font-weight: 700; white-space: nowrap">
-                {{ getYearAmounts(d).yearInterest | financeNumber:{ currency: d.currency || 'PLN', forceSign: true } }}
+                <div>{{ getYearAmounts(d).yearInterest | financeNumber:{ currency: d.currency || 'PLN', forceSign: true } }}</div>
+                <div class="fxSubHint" *ngIf="(d.currency || 'PLN') === 'EUR'">
+                  {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ toPln(getYearAmounts(d).yearInterest, d.currency) | financeNumber:{ currency: 'PLN' } }}
+                </div>
               </td>
               <td
                 style="text-align: right; font-weight: 800; white-space: nowrap"
                 [class.mutedBalance]="getYearAmounts(d).currentBalance === 0 && d.status && d.status !== 'ACTIVE'"
               >
-                {{ getYearAmounts(d).currentBalance | financeNumber:{ currency: d.currency || 'PLN' } }}
+                <div>{{ getYearAmounts(d).currentBalance | financeNumber:{ currency: d.currency || 'PLN' } }}</div>
+                <div class="fxSubHint" *ngIf="(d.currency || 'PLN') === 'EUR'">
+                  {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ toPln(getYearAmounts(d).currentBalance, d.currency) | financeNumber:{ currency: 'PLN' } }}
+                </div>
+              </td>
+              <td style="text-align: center" (click)="$event.stopPropagation()">
+                <span class="currencyBadge" [class.eur]="(d.currency || 'PLN') === 'EUR'" [class.pln]="(d.currency || 'PLN') === 'PLN'">
+                  {{ d.currency || 'PLN' }}
+                </span>
+                <div class="fxSubHint center" *ngIf="(d.currency || 'PLN') === 'EUR' && effectiveEurRate > 0">
+                  {{ 'REQUESTS.FIELDS.EXCHANGE_RATE' | translate }}:
+                  <a
+                    *ngIf="currentNbpRate?.date; else plainDepRateTpl"
+                    [href]="'https://api.nbp.pl/api/exchangerates/rates/A/EUR/' + currentNbpRate!.date + '/'"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="nbpInlineLink"
+                  >{{ effectiveEurRate | number:'1.4-4' }}</a>
+                  <ng-template #plainDepRateTpl>
+                    <span>{{ effectiveEurRate | number:'1.4-4' }}</span>
+                  </ng-template>
+                </div>
               </td>
               <td>
                 <span class="depBadge" [class]="(d.status || 'ACTIVE').toLowerCase()">

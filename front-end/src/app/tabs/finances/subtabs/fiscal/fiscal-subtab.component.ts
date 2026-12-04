@@ -12,6 +12,7 @@ import { FiscalMonthlyReport, FiscalDailyReport, FiscalLinkedTransaction } from 
 import { DocumentAttachmentItem } from '@models/accounting-document.model';
 import { AppPermission } from '@models/configurations.model';
 import { FiscalDailyReportModalComponent } from '../../modals/fiscal-daily-report-modal/fiscal-daily-report-modal.component';
+import { exportFinancesTableToCsv, exportFinancesTableToPdf } from '../../utils/finances-table-export.util';
 
 @Component({
   selector: 'app-fiscal-subtab',
@@ -186,6 +187,49 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
       this.reports[idx] = saved;
     }
     this.selectedMonthReport = saved;
+  }
+
+  exportFiscalMonth(format: 'CSV' | 'PDF'): void {
+    if (!this.selectedMonthReport) return;
+    const m = this.selectedMonthReport;
+    const isEn = this.app.currentLanguage === 'en';
+    const monthLabel = m.getMonthName(this.app.currentLanguage);
+    const rows = m.dailyReports || [];
+
+    const opts = {
+      title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.FISCAL')} — ${monthLabel} ${m.year}`,
+      subtitle: `ESN Poland • ${m.year}`,
+      filenameBase: `fiscal_${m.year}_${String(m.monthNumber).padStart(2, '0')}`,
+      rows,
+      kpis: [
+        { label: this.translate.instant('FINANCES.FISCAL.GROSS_SALES'), value: `${Number(m.grossTotal || 0).toFixed(2)} PLN` },
+        { label: this.translate.instant('FINANCES.FISCAL.VAT_TAX'), value: `${Number(m.vatTotal || 0).toFixed(2)} PLN` },
+        { label: this.translate.instant('FINANCES.FISCAL.NET_SALES'), value: `${Number(m.netTotal || 0).toFixed(2)} PLN` }
+      ],
+      csvSettings: this.app.configurations?.csvExportSettings,
+      isEn,
+      logoUrl: this.app.getOrganisationLogo(),
+      columns: [
+        { header: this.translate.instant('FINANCES.FISCAL.COL_REPORT_NO'), value: (d: FiscalDailyReport) => d.reportNumber || d.dailyReportNumber || '' },
+        { header: this.translate.instant('COMMON.SALE_DATE'), value: (d: FiscalDailyReport) => (d.saleDate || '').substring(0, 10) },
+        { header: this.translate.instant('FINANCES.FISCAL.COL_PRINT_DATE'), value: (d: FiscalDailyReport) => (d.printDate || '').substring(0, 10) },
+        {
+          header: this.translate.instant('FINANCES.DOCUMENTS.COL_ALLOC'),
+          value: (d: FiscalDailyReport) =>
+            (d.codeAllocations || []).map((a) => `${a.code || a.linkedCode} (${Number(a.amount || 0).toFixed(2)})`).join('; ')
+        },
+        { header: this.translate.instant('FINANCES.FISCAL.COL_GROSS'), value: (d: FiscalDailyReport) => Number(d.grossAmount) || 0, isNumeric: true },
+        { header: this.translate.instant('FINANCES.FISCAL.COL_VAT'), value: (d: FiscalDailyReport) => Number(d.vatAmount) || 0, isNumeric: true },
+        { header: this.translate.instant('FINANCES.FISCAL.COL_NET'), value: (d: FiscalDailyReport) => Number(d.netAmount) || 0, isNumeric: true },
+        { header: this.translate.instant('COMMON.NOTES'), value: (d: FiscalDailyReport) => d.notes || '' }
+      ]
+    };
+
+    if (format === 'CSV') {
+      exportFinancesTableToCsv(opts);
+    } else {
+      exportFinancesTableToPdf(opts);
+    }
   }
 
   async addDailyReport(monthReport: FiscalMonthlyReport): Promise<void> {

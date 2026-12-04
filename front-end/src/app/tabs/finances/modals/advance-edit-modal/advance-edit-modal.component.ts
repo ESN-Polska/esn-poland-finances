@@ -8,6 +8,7 @@ import { FinancesService } from '../../../../services/finances.service';
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { parseLocaleNumber } from '../../../../utils/number-utils';
 import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
+import { fetchNbpRateBeforeDate, fetchNbpRateBeforeToday } from '../../utils/nbp-currency.util';
 
 @Component({
   selector: 'app-advance-edit-modal',
@@ -55,6 +56,14 @@ export class AdvanceEditModalComponent implements OnInit {
   public linkedSettlementTx?: BankTransactionRecord;
   public notes: string = '';
 
+  // NBP EUR->PLN valuation state
+  public payoutExchangeRate: number | null = null;
+  public payoutExchangeDate: string = '';
+  public settlementExchangeRate: number | null = null;
+  public settlementExchangeDate: string = '';
+  public todayExchangeRate: number | null = null;
+  public todayExchangeDate: string = '';
+
   async ngOnInit(): Promise<void> {
     if (this.advance) {
       this.isNew = false;
@@ -77,6 +86,10 @@ export class AdvanceEditModalComponent implements OnInit {
       this.settledDate = (this.advance.settledDate || '').substring(0, 10);
       this.settlementTxId = this.advance.settlementTxId || '';
       this.notes = this.advance.notes || '';
+      this.payoutExchangeRate = Number(this.advance.payoutExchangeRate) > 0 ? Number(this.advance.payoutExchangeRate) : null;
+      this.payoutExchangeDate = this.advance.payoutExchangeDate || '';
+      this.settlementExchangeRate = Number(this.advance.settlementExchangeRate) > 0 ? Number(this.advance.settlementExchangeRate) : null;
+      this.settlementExchangeDate = this.advance.settlementExchangeDate || '';
     } else {
       this.isNew = true;
       this.payoutDate = new Date().toISOString().substring(0, 10);
@@ -84,6 +97,78 @@ export class AdvanceEditModalComponent implements OnInit {
     }
 
     await this.loadTransactions();
+    await this.refreshFxRates();
+  }
+
+  public async onCurrencyOrDateChange(): Promise<void> {
+    await this.refreshFxRates();
+  }
+
+  public async refreshFxRates(): Promise<void> {
+    if (this.currency !== 'EUR') {
+      this.payoutExchangeRate = null;
+      this.payoutExchangeDate = '';
+      this.settlementExchangeRate = null;
+      this.settlementExchangeDate = '';
+      return;
+    }
+
+    if (this.payoutDate) {
+      const payoutRes = await fetchNbpRateBeforeDate('EUR', this.payoutDate);
+      if (payoutRes) {
+        this.payoutExchangeRate = payoutRes.rate;
+        this.payoutExchangeDate = payoutRes.date;
+      }
+    }
+
+    const settleRefDate = this.settledDate || (this.isSettled ? this.payoutDate : '');
+    if (settleRefDate) {
+      const settleRes = await fetchNbpRateBeforeDate('EUR', settleRefDate);
+      if (settleRes) {
+        this.settlementExchangeRate = settleRes.rate;
+        this.settlementExchangeDate = settleRes.date;
+      }
+    } else {
+      this.settlementExchangeRate = null;
+      this.settlementExchangeDate = '';
+    }
+
+    if (!this.todayExchangeRate) {
+      const todayRes = await fetchNbpRateBeforeToday('EUR');
+      if (todayRes) {
+        this.todayExchangeRate = todayRes.rate;
+        this.todayExchangeDate = todayRes.date;
+      }
+    }
+  }
+
+  public get payoutPlnValue(): number | null {
+    if (this.currency !== 'EUR' || !this.payoutExchangeRate) return null;
+    return Math.round(this.parsedPayoutAmount * this.payoutExchangeRate * 100) / 100;
+  }
+
+  public get usedPlnValue(): number | null {
+    if (this.currency !== 'EUR') return null;
+    const rate = this.settlementExchangeRate || this.payoutExchangeRate || this.todayExchangeRate;
+    if (!rate) return null;
+    return Math.round(this.usedGrossAmount * rate * 100) / 100;
+  }
+
+  public get activeSettlementRate(): number | null {
+    return this.isSettled
+      ? (this.settlementExchangeRate || this.payoutExchangeRate || null)
+      : (this.todayExchangeRate || this.settlementExchangeRate || this.payoutExchangeRate || null);
+  }
+
+  public get activeSettlementRateDate(): string {
+    return this.isSettled
+      ? (this.settlementExchangeDate || this.payoutExchangeDate || '')
+      : (this.todayExchangeDate || this.settlementExchangeDate || this.payoutExchangeDate || '');
+  }
+
+  public get remainingPlnValue(): number | null {
+    if (this.currency !== 'EUR' || !this.activeSettlementRate) return null;
+    return Math.round(this.remainingBalance * this.activeSettlementRate * 100) / 100;
   }
 
   private async loadTransactions(): Promise<void> {

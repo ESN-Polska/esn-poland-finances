@@ -11,6 +11,7 @@ import { AppPermission } from '@models/configurations.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AnnualBudget } from '@models/annual-budget.model';
 import { formatLocaleNumber } from '@app/utils/number-utils';
+import { exportFinancesTableToCsv, exportFinancesTableToPdf } from '../../utils/finances-table-export.util';
 
 @Component({
   selector: 'app-summary-subtab',
@@ -286,6 +287,41 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
 
   get months(): MonthlyReconciliationRow[] {
     return this.reconciliationRecord?.months || [];
+  }
+
+  exportSummary(format: 'CSV' | 'PDF'): void {
+    const year = this.stateService.activeYear;
+    const isEn = this.app.currentLanguage === 'en';
+    const rows = this.months;
+    const opts = {
+      title: `${this.translate.instant('FINANCES.SUMMARY.RECONCILIATION_TITLE')} (${year})`,
+      subtitle: `ESN Poland • ${year}`,
+      filenameBase: `summary_reconciliation_${year}`,
+      rows,
+      csvSettings: this.app.configurations?.csvExportSettings,
+      isEn,
+      logoUrl: this.app.getOrganisationLogo(),
+      columns: [
+        { header: this.translate.instant('FINANCES.SUMMARY.COL_MONTH'), value: (m: MonthlyReconciliationRow) => (isEn ? m.monthName.en : m.monthName.pl) || m.monthName.pl },
+        { header: `PLN ${this.translate.instant('FINANCES.SUMMARY.SUBCOL_INFLOWS')}`, value: (m: MonthlyReconciliationRow) => Number(m.plnInflows) || 0, isNumeric: true },
+        { header: `PLN ${this.translate.instant('FINANCES.SUMMARY.SUBCOL_OUTFLOWS')}`, value: (m: MonthlyReconciliationRow) => Number(m.plnOutflows) || 0, isNumeric: true },
+        { header: `PLN ${this.translate.instant('FINANCES.SUMMARY.SUBCOL_BALANCE')}`, value: (m: MonthlyReconciliationRow) => Number(m.plnNetBalance) || 0, isNumeric: true },
+        { header: `PLN ${this.translate.instant('FINANCES.SUMMARY.SUBCOL_EXPECTED')}`, value: (m: MonthlyReconciliationRow) => Number(m.plnExpectedClosing) || 0, isNumeric: true },
+        { header: `PLN ${this.translate.instant('FINANCES.SUMMARY.SUBCOL_ACTUAL')}`, value: (m: MonthlyReconciliationRow) => (m.plnActualClosing !== undefined ? Number(m.plnActualClosing) : ''), isNumeric: true },
+        { header: `EUR ${this.translate.instant('FINANCES.SUMMARY.SUBCOL_INFLOWS')}`, value: (m: MonthlyReconciliationRow) => Number(m.eurInflows) || 0, isNumeric: true },
+        { header: `EUR ${this.translate.instant('FINANCES.SUMMARY.SUBCOL_OUTFLOWS')}`, value: (m: MonthlyReconciliationRow) => Number(m.eurOutflows) || 0, isNumeric: true },
+        { header: `EUR ${this.translate.instant('FINANCES.SUMMARY.SUBCOL_BALANCE')}`, value: (m: MonthlyReconciliationRow) => Number(m.eurNetBalance) || 0, isNumeric: true },
+        { header: `EUR ${this.translate.instant('FINANCES.SUMMARY.SUBCOL_EXPECTED')}`, value: (m: MonthlyReconciliationRow) => Number(m.eurExpectedClosing) || 0, isNumeric: true },
+        { header: `EUR ${this.translate.instant('FINANCES.SUMMARY.SUBCOL_ACTUAL')}`, value: (m: MonthlyReconciliationRow) => (m.eurActualClosing !== undefined ? Number(m.eurActualClosing) : ''), isNumeric: true },
+        { header: this.translate.instant('FINANCES.SUMMARY.COL_NOTES'), value: (m: MonthlyReconciliationRow) => m.comment || '' }
+      ]
+    };
+
+    if (format === 'CSV') {
+      exportFinancesTableToCsv(opts);
+    } else {
+      exportFinancesTableToPdf(opts);
+    }
   }
 
   getStatusBadgeClass(status: ReconciliationStatus): string {

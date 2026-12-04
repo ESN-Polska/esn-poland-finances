@@ -4,6 +4,8 @@ import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { applyLiveBudgetExecution } from '../services/budgetExecution';
 import { checkBudgetCodesAgainstSubledgers } from '../services/codeUniqueness';
+import { assertYearOpenForMutation } from '../services/closedYearGuard';
+import { cascadeYearCodeRenames, CodeRenamePair } from '../services/codeRenameCascade';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
@@ -66,7 +68,13 @@ class BudgetsRC extends ResourceController {
       this.user.isManager ||
       this.user.isAuditor ||
       this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      this.user.hasPermission(AppPermission.FINANCES.BUDGET);
+      this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
+      this.user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
+      this.user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
+      this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
+      this.user.hasPermission(AppPermission.FINANCES.ADVANCES) ||
+      this.user.hasPermission(AppPermission.FINANCES.DELEGATIONS) ||
+      this.user.hasPermission(AppPermission.FINANCES.DEPOSITS);
 
     if (!canView) {
       this.returnStatusCode = 403;
@@ -116,6 +124,7 @@ class BudgetsRC extends ResourceController {
   protected async putResource(): Promise<any> {
     const rawPath = (this.event as any)?.rawPath || (this.event as any)?.path || '';
     const year = this.getYearParam();
+    assertYearOpenForMutation(this.configurations, year);
 
     const firstYear = this.configurations?.financesConfig?.firstYear;
     if (firstYear && year < firstYear) {
@@ -215,11 +224,31 @@ class BudgetsRC extends ResourceController {
       throw new HandledError(crossModuleCollision);
     }
 
+    const rawRenames: CodeRenamePair[] = Array.isArray(this.body?.codeRenames)
+      ? this.body.codeRenames
+          .filter((r: any) => r?.oldCode && r?.newCode)
+          .map((r: any) => ({
+            oldCode: String(r.oldCode).trim(),
+            newCode: String(r.newCode).trim(),
+            codeType: (r.codeType === 'OUT_OF_BUDGET_CODE' ? 'OUT_OF_BUDGET_CODE' : 'BUDGET_CODE') as
+              | 'BUDGET_CODE'
+              | 'OUT_OF_BUDGET_CODE'
+          }))
+      : [];
+
     budget.recalculateTotals();
     await ddb.put({
       TableName: DDB_TABLES.budgets,
       Item: budget
     });
+    if (rawRenames.length > 0) {
+      await cascadeYearCodeRenames({
+        ddb,
+        tables: DDB_TABLES,
+        year,
+        renames: rawRenames
+      });
+    }
     await applyLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
     return budget;
   }
@@ -231,6 +260,7 @@ class BudgetsRC extends ResourceController {
   protected async deleteResource(): Promise<any> {
     const rawPath = (this.event as any)?.rawPath || (this.event as any)?.path || '';
     const year = this.getYearParam();
+    assertYearOpenForMutation(this.configurations, year);
 
     if (rawPath.endsWith('/amendment-draft')) {
       const budgetData = await ddb.get({
@@ -271,6 +301,7 @@ class BudgetsRC extends ResourceController {
     const rawPath = (this.event as any)?.rawPath || (this.event as any)?.path || '';
     if (rawPath.endsWith('/amendments')) {
       const year = this.getYearParam();
+      assertYearOpenForMutation(this.configurations, year);
       const budgetData = await ddb.get({
         TableName: DDB_TABLES.budgets,
         Key: { year }

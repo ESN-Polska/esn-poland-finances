@@ -123,6 +123,7 @@ class ConfigurationsRC extends ResourceController {
 
     const errors = newConfigurations.validate();
     if (errors.length) {
+      this.returnStatusCode = 400;
       throw new HandledError(`Invalid fields: ${errors.join(', ')}`);
     }
 

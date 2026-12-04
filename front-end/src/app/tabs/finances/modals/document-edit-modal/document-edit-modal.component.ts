@@ -1,7 +1,7 @@
 import { Component, Input, OnInit, inject } from '@angular/core';
 import { ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
-import { DocumentRecord, AccountingDocumentType, DocumentPaymentOrigin, DocumentCodeAllocation, DocumentLinkedTransaction } from '@models/accounting-document.model';
+import { DocumentRecord, AccountingDocumentType, DocumentPaymentOrigin, DocumentCodeAllocation, DocumentLinkedTransaction, NBP_TABLE_A_OTHER_CURRENCIES } from '@models/accounting-document.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AdvanceRecord } from '@models/subledgers.model';
 import { FinancesService } from '../../../../services/finances.service';
@@ -9,6 +9,7 @@ import { FinancesNavigationService } from '../../../../services/finances-navigat
 import { AppService } from '../../../../app.service';
 import { MediaService } from '../../../../common/media.service';
 import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
+import { fetchNbpRateBeforeDate } from '../../utils/nbp-currency.util';
 
 @Component({
   selector: 'app-document-edit-modal',
@@ -45,13 +46,20 @@ export class DocumentEditModalComponent implements OnInit {
   public saleDate: string = '';
   public paymentDeadline: string = '';
   public currency: 'PLN' | 'EUR' = 'PLN';
+  public selectedCurrency: string = 'PLN';
+  public originalCurrency: string = '';
+  public readonly otherCurrencies = NBP_TABLE_A_OTHER_CURRENCIES;
 
+  public displayGrossAmount: number = 0;
+  public displayVatAmount: number = 0;
+  public displayNetAmount: number = 0;
   public grossAmount: number = 0;
   public netAmount: number = 0;
   public vatAmount: number = 0;
   public isVatDeductible: boolean = true;
   public exchangeRate?: number;
   public exchangeDate?: string;
+  public manualExchangeRate: boolean = false;
   public isLoadingExchangeRate: boolean = false;
   private fxRequestSeq = 0;
   private lastSyncedSingleAllocAmount: number = 0;
@@ -85,13 +93,37 @@ export class DocumentEditModalComponent implements OnInit {
       this.saleDate = (this.document.saleDate || '').substring(0, 10);
       this.paymentDeadline = (this.document.paymentDeadline || '').substring(0, 10);
       this.currency = this.document.currency || 'PLN';
+      this.originalCurrency = this.document.originalCurrency || '';
+      this.selectedCurrency = this.originalCurrency || this.currency;
 
       this.grossAmount = this.document.grossAmount || 0;
       this.netAmount = this.document.netAmount || 0;
       this.vatAmount = this.document.vatAmount || 0;
       this.isVatDeductible = this.docType === 'REVENUE' ? true : (this.document.isVatDeductible !== false);
-      this.exchangeRate = this.currency === 'EUR' ? this.document.exchangeRate : undefined;
-      this.exchangeDate = this.currency === 'EUR' ? this.document.exchangeDate : undefined;
+      const hasRateContext = this.currency === 'EUR' || Boolean(this.originalCurrency);
+      this.exchangeRate = hasRateContext ? this.document.exchangeRate : undefined;
+      this.exchangeDate = hasRateContext ? this.document.exchangeDate : undefined;
+
+      if (this.originalCurrency) {
+        const rate = Number(this.exchangeRate) || 0;
+        this.displayGrossAmount =
+          this.document.originalGrossAmount !== undefined
+            ? this.document.originalGrossAmount
+            : rate > 0
+            ? Math.round((this.grossAmount / rate) * 100) / 100
+            : this.grossAmount;
+        this.displayVatAmount =
+          this.document.originalVatAmount !== undefined
+            ? this.document.originalVatAmount
+            : rate > 0
+            ? Math.round((this.vatAmount / rate) * 100) / 100
+            : this.vatAmount;
+        this.displayNetAmount = Math.round((this.displayGrossAmount - this.displayVatAmount) * 100) / 100;
+      } else {
+        this.displayGrossAmount = this.grossAmount;
+        this.displayVatAmount = this.vatAmount;
+        this.displayNetAmount = this.netAmount;
+      }
 
       if (this.docType === 'REVENUE') {
         this.paymentOrigin = 'TRANSACTIONS';
@@ -136,58 +168,66 @@ export class DocumentEditModalComponent implements OnInit {
     }
 
     this.prerequisitesPromise = this.loadPrerequisites();
-    if (this.currency === 'EUR' && (!this.exchangeRate || !this.exchangeDate)) {
+    if (this.selectedCurrency !== 'PLN' && (!this.exchangeRate || !this.exchangeDate)) {
       this.refreshExchangeRate();
     }
   }
 
-  public onCurrencyChange(newCurrency: 'PLN' | 'EUR'): void {
-    if (newCurrency === 'EUR') {
-      this.refreshExchangeRate();
-    } else {
+  public onCurrencyChange(newCurrency: string): void {
+    const clean = (newCurrency || 'PLN').toUpperCase();
+    this.selectedCurrency = clean;
+    this.manualExchangeRate = false;
+    if (clean === 'PLN') {
       this.fxRequestSeq++;
+      this.currency = 'PLN';
+      this.originalCurrency = '';
       this.exchangeRate = undefined;
       this.exchangeDate = undefined;
       this.isLoadingExchangeRate = false;
+      this.syncAmountsFromDisplay();
+    } else if (clean === 'EUR') {
+      this.currency = 'EUR';
+      this.originalCurrency = '';
+      this.syncAmountsFromDisplay();
+      this.refreshExchangeRate(true);
+    } else {
+      this.currency = 'PLN';
+      this.originalCurrency = clean;
+      this.syncAmountsFromDisplay();
+      this.refreshExchangeRate(true);
     }
   }
 
   public onFxDateChange(): void {
-    if (this.currency === 'EUR') {
-      this.refreshExchangeRate();
+    if (this.selectedCurrency !== 'PLN' && !this.manualExchangeRate) {
+      this.refreshExchangeRate(false);
     }
   }
 
-  private async refreshExchangeRate(): Promise<void> {
+  public onExchangeRateChange(rawVal: any): void {
+    const parsed = Number(rawVal);
+    this.exchangeRate = Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+    this.manualExchangeRate = true;
+    this.syncAmountsFromDisplay();
+  }
+
+  public async refreshExchangeRate(forceResetManual: boolean = false): Promise<void> {
+    if (this.selectedCurrency === 'PLN') return;
+    if (!forceResetManual && this.manualExchangeRate) return;
     const baseDate = (this.saleDate || this.issuedOn || '').substring(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(baseDate)) return;
 
     const seq = ++this.fxRequestSeq;
+    const targetCurr = this.selectedCurrency;
     this.isLoadingExchangeRate = true;
     try {
-      const [y, m, d] = baseDate.split('-').map(Number);
-      const prevDt = new Date(Date.UTC(y, m - 1, d - 1));
-      const todayIso = new Date().toISOString().substring(0, 10);
-      const prevIso = prevDt.toISOString().substring(0, 10);
-      const endIso = prevIso > todayIso ? todayIso : prevIso;
-      const [ey, em, ed] = endIso.split('-').map(Number);
-      const startIso = new Date(Date.UTC(ey, em - 1, ed - 14)).toISOString().substring(0, 10);
-
-      if (startIso > endIso) return;
-
-      const resp = await fetch(`https://api.nbp.pl/api/exchangerates/rates/A/EUR/${startIso}/${endIso}/?format=JSON`);
-      if (seq !== this.fxRequestSeq) return;
-      if (resp.ok) {
-        const data = await resp.json();
-        const rates: Array<{ effectiveDate: string; mid: number }> = Array.isArray(data?.rates) ? data.rates : [];
-        const valid = rates
-          .filter((r) => r?.effectiveDate && r.effectiveDate < baseDate && Number(r.mid) > 0)
-          .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
-        const latest = valid[valid.length - 1];
-        if (latest) {
-          this.exchangeRate = Number(latest.mid);
-          this.exchangeDate = latest.effectiveDate;
-        }
+      const nbp = await fetchNbpRateBeforeDate(targetCurr, baseDate);
+      if (seq !== this.fxRequestSeq || this.selectedCurrency !== targetCurr) return;
+      if (nbp) {
+        this.exchangeRate = nbp.rate;
+        this.exchangeDate = nbp.date;
+        this.manualExchangeRate = false;
+        this.syncAmountsFromDisplay();
       }
     } catch {
       // Backend resolves rate on save as fallback
@@ -274,21 +314,37 @@ export class DocumentEditModalComponent implements OnInit {
     return this.effectiveUseGrossForBudget ? (Number(this.grossAmount) || 0) : (Number(this.netAmount) || 0);
   }
 
-  // Calculate Net automatically from Gross and VAT
-  private recalculateNet(): void {
-    const gross = Number(this.grossAmount) || 0;
-    const vat = Number(this.vatAmount) || 0;
-    this.netAmount = Math.round((gross - vat) * 100) / 100;
+  // Calculate Net automatically from Gross and VAT, and convert foreign currencies to PLN
+  private syncAmountsFromDisplay(): void {
+    const rawGross = Number(this.displayGrossAmount) || 0;
+    const rawVat = Number(this.displayVatAmount) || 0;
+    this.displayNetAmount = Math.round((rawGross - rawVat) * 100) / 100;
+
+    if (this.originalCurrency) {
+      const rate = Number(this.exchangeRate) || 0;
+      if (rate > 0) {
+        this.grossAmount = Math.round(rawGross * rate * 100) / 100;
+        this.vatAmount = Math.round(rawVat * rate * 100) / 100;
+        this.netAmount = Math.round((this.grossAmount - this.vatAmount) * 100) / 100;
+      } else {
+        this.grossAmount = rawGross;
+        this.vatAmount = rawVat;
+        this.netAmount = this.displayNetAmount;
+      }
+    } else {
+      this.grossAmount = rawGross;
+      this.vatAmount = rawVat;
+      this.netAmount = this.displayNetAmount;
+    }
+    this.syncSingleAllocationAmount();
   }
 
   public onVatAmountChange(): void {
-    this.recalculateNet();
-    this.syncSingleAllocationAmount();
+    this.syncAmountsFromDisplay();
   }
 
   public onGrossAmountChange(): void {
-    this.recalculateNet();
-    this.syncSingleAllocationAmount();
+    this.syncAmountsFromDisplay();
   }
 
   public onVatDeductibleChange(): void {
@@ -516,8 +572,19 @@ export class DocumentEditModalComponent implements OnInit {
     docData.saleDate = this.saleDate || this.issuedOn;
     docData.paymentDeadline = this.paymentDeadline || undefined;
     docData.currency = this.currency;
-    docData.exchangeRate = this.currency === 'EUR' ? this.exchangeRate : undefined;
-    docData.exchangeDate = this.currency === 'EUR' ? this.exchangeDate : undefined;
+    docData.originalCurrency = this.originalCurrency || '';
+    if (this.originalCurrency) {
+      docData.originalGrossAmount = Number(this.displayGrossAmount) || 0;
+      docData.originalVatAmount = Number(this.displayVatAmount) || 0;
+      docData.originalNetAmount = Number(this.displayNetAmount) || 0;
+    } else {
+      docData.originalGrossAmount = undefined;
+      docData.originalVatAmount = undefined;
+      docData.originalNetAmount = undefined;
+    }
+    docData.exchangeRate = this.selectedCurrency !== 'PLN' ? this.exchangeRate : undefined;
+    docData.exchangeDate = this.selectedCurrency !== 'PLN' ? this.exchangeDate : undefined;
+    docData.manualExchangeRate = this.manualExchangeRate;
 
     docData.grossAmount = Number(this.grossAmount) || 0;
     docData.netAmount = Number(this.netAmount) || 0;

@@ -20,7 +20,7 @@
         </button>
       </div>
 
-      <div class="filterDropdowns">
+      <div class="filterDropdowns" style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
         <div class="dropdownGroup">
           <span class="dropdownLabel">{{ 'COMMON.STATUS' | translate }}:</span>
           <ion-select
@@ -33,6 +33,15 @@
             <ion-select-option value="INACTIVE">{{ 'FINANCES.MEETINGS.FILTER_INACTIVE' | translate }}</ion-select-option>
           </ion-select>
         </div>
+
+        <ion-button fill="outline" size="small" color="medium" (click)="exportSubBudgets('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
+          <ion-icon slot="start" name="download-outline"></ion-icon>
+          CSV
+        </ion-button>
+        <ion-button fill="outline" size="small" color="medium" (click)="exportSubBudgets('PDF')" [title]="'FINANCES.EXPORT.PDF_TITLE' | translate">
+          <ion-icon slot="start" name="document-text-outline"></ion-icon>
+          PDF
+        </ion-button>
       </div>
     </div>
 

@@ -35,8 +35,16 @@
           <h3>{{ 'FINANCES.FISCAL.TITLE_MONTH' | translate:{ month: selectedMonthReport.getMonthName(app.currentLanguage), year: selectedMonthReport.year } }}</h3>
           <p>{{ 'FINANCES.FISCAL.SUBTITLE' | translate }}</p>
         </div>
-        <div class="headerRight" *ngIf="canEdit && !isArchived">
-          <ion-button fill="outline" size="small" color="primary" (click)="addDailyReport(selectedMonthReport)">
+        <div class="headerRight" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <ion-button fill="outline" size="small" color="medium" (click)="exportFiscalMonth('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
+            <ion-icon slot="start" name="download-outline"></ion-icon>
+            CSV
+          </ion-button>
+          <ion-button fill="outline" size="small" color="medium" (click)="exportFiscalMonth('PDF')" [title]="'FINANCES.EXPORT.PDF_TITLE' | translate">
+            <ion-icon slot="start" name="document-text-outline"></ion-icon>
+            PDF
+          </ion-button>
+          <ion-button *ngIf="canEdit && !isArchived" fill="outline" size="small" color="primary" (click)="addDailyReport(selectedMonthReport)">
             <ion-icon slot="start" name="add-circle-outline"></ion-icon>
             {{ 'FINANCES.FISCAL.ADD_DAILY_BTN' | translate }}
           </ion-button>

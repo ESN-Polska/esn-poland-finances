@@ -19,8 +19,16 @@
         <span class="lbl">{{ 'FINANCES.ADVANCES.RIBBON_UNSETTLED' | translate }}</span>
         <span class="val balanceVal">{{ totalUnsettledBalancePln | financeNumber:{ currency: 'PLN' } }}</span>
       </div>
-      <div class="ribbonAction" *ngIf="canEdit && !isArchived">
-        <ion-button fill="solid" color="primary" size="small" class="addAdvBtn" (click)="addAdvance()">
+      <div class="ribbonAction">
+        <ion-button fill="outline" size="small" color="medium" (click)="exportAdvances('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
+          <ion-icon slot="start" name="download-outline"></ion-icon>
+          CSV
+        </ion-button>
+        <ion-button fill="outline" size="small" color="medium" (click)="exportAdvances('PDF')" [title]="'FINANCES.EXPORT.PDF_TITLE' | translate">
+          <ion-icon slot="start" name="document-text-outline"></ion-icon>
+          PDF
+        </ion-button>
+        <ion-button *ngIf="canEdit && !isArchived" fill="solid" color="primary" size="small" class="addAdvBtn" (click)="addAdvance()">
           <ion-icon slot="start" name="add-circle-outline"></ion-icon>
           {{ 'FINANCES.ADVANCES.ADD_ADVANCE' | translate }}
         </ion-button>
@@ -76,6 +84,7 @@
               <th style="text-align: right">{{ 'FINANCES.ADVANCES.COL_SETTLED_AMOUNT' | translate }}</th>
               <th style="text-align: right">{{ 'FINANCES.ADVANCES.COL_REMAINING' | translate }}</th>
               <th>{{ 'FINANCES.ADVANCES.COL_SETTLEMENT_INFO' | translate }}</th>
+              <th style="text-align: center">{{ 'COMMON.CURRENCY' | translate }}</th>
               <th>{{ 'COMMON.STATUS' | translate }}</th>
               <th *ngIf="canEdit && !isArchived" class="colActions">{{ 'COMMON.OPTIONS' | translate }}</th>
             </tr>
@@ -102,6 +111,9 @@
               </td>
               <td style="text-align: right; white-space: nowrap" (click)="$event.stopPropagation()">
                 <div class="payoutVal">{{ adv.payoutGrossAmount | financeNumber:{ currency: adv.currency } }}</div>
+                <div class="fxSubHint" *ngIf="(adv.currency || 'PLN') === 'EUR'">
+                  {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ getAdvancePayoutPln(adv) | financeNumber:{ currency: 'PLN' } }}
+                </div>
                 <button
                   *ngIf="adv.payoutTxId"
                   type="button"
@@ -141,7 +153,10 @@
                 </ng-template>
               </td>
               <td style="text-align: right; white-space: nowrap; font-weight: 600">
-                {{ adv.usedGrossAmount | financeNumber:{ currency: adv.currency } }}
+                <div>{{ adv.usedGrossAmount | financeNumber:{ currency: adv.currency } }}</div>
+                <div class="fxSubHint" *ngIf="(adv.currency || 'PLN') === 'EUR'">
+                  {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ getAdvanceUsedPln(adv) | financeNumber:{ currency: 'PLN' } }}
+                </div>
               </td>
               <td style="text-align: right; white-space: nowrap">
                 <div
@@ -150,6 +165,9 @@
                   [class.topUp]="adv.remainingBalance < -0.005"
                 >
                   {{ adv.remainingBalance | financeNumber:{ currency: adv.currency, forceSign: true } }}
+                </div>
+                <div class="fxSubHint" *ngIf="(adv.currency || 'PLN') === 'EUR'">
+                  {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ getAdvanceRemainingPln(adv) | financeNumber:{ currency: 'PLN' } }}
                 </div>
                 <span class="opBadge" [class]="(adv.operationType || 'ZERO').toLowerCase()">
                   {{ getOperationLabelKey(adv) | translate }}
@@ -169,6 +187,35 @@
                     {{ getLinkedTransaction(adv.settlementTxId)?.bookingDate ? (getLinkedTransaction(adv.settlementTxId)!.bookingDate | appDate) : ('FINANCES.ADVANCES.SETTLEMENT_TX_LINK' | translate) }}
                   </button>
                   <span *ngIf="!adv.settledDate && !adv.settlementTxId" class="mutedDash">—</span>
+                </div>
+              </td>
+              <td style="text-align: center" (click)="$event.stopPropagation()">
+                <span class="currencyBadge" [class.eur]="(adv.currency || 'PLN') === 'EUR'" [class.pln]="(adv.currency || 'PLN') === 'PLN'">
+                  {{ adv.currency || 'PLN' }}
+                </span>
+                <div class="fxSubHint center" *ngIf="(adv.currency || 'PLN') === 'EUR'">
+                  <div *ngIf="adv.payoutExchangeRate">
+                    {{ 'FINANCES.ADVANCES.PAYOUT_RATE_SHORT' | translate }}:
+                    <a
+                      *ngIf="adv.payoutExchangeDate; else plainPayRateTpl"
+                      [href]="'https://api.nbp.pl/api/exchangerates/rates/A/EUR/' + adv.payoutExchangeDate + '/'"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="nbpInlineLink"
+                    >{{ adv.payoutExchangeRate | number:'1.4-4' }}</a>
+                    <ng-template #plainPayRateTpl>{{ adv.payoutExchangeRate | number:'1.4-4' }}</ng-template>
+                  </div>
+                  <div *ngIf="adv.settlementExchangeRate">
+                    {{ 'FINANCES.ADVANCES.SETTLEMENT_RATE_SHORT' | translate }}:
+                    <a
+                      *ngIf="adv.settlementExchangeDate; else plainSetRateTpl"
+                      [href]="'https://api.nbp.pl/api/exchangerates/rates/A/EUR/' + adv.settlementExchangeDate + '/'"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="nbpInlineLink"
+                    >{{ adv.settlementExchangeRate | number:'1.4-4' }}</a>
+                    <ng-template #plainSetRateTpl>{{ adv.settlementExchangeRate | number:'1.4-4' }}</ng-template>
+                  </div>
                 </div>
               </td>
               <td>

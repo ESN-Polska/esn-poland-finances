@@ -37,7 +37,37 @@
           <span>{{ targetCode }}</span>
           <ion-icon name="copy-outline"></ion-icon>
         </button>
+        <button
+          *ngIf="canEditCode && !isGroupMode && !editingCode"
+          type="button"
+          class="codeRenameBtn"
+          (click)="startEditingCode()"
+          [title]="'FINANCES.BUDGET.RENAME_CODE_BTN' | translate"
+        >
+          <ion-icon name="pencil-outline"></ion-icon>
+          <span>{{ 'FINANCES.BUDGET.RENAME_CODE_BTN' | translate }}</span>
+        </button>
         <span class="catContextText" *ngIf="categoryName">{{ categoryName }}</span>
+      </div>
+
+      <div class="codeRenameBox" *ngIf="editingCode && !isGroupMode">
+        <div class="codeRenameInputsRow">
+          <input
+            type="text"
+            class="codeRenameInput"
+            [(ngModel)]="codeDraft"
+            [disabled]="savingCode"
+            [placeholder]="'FINANCES.MODALS.BUDGET_LINE.CODE_PH' | translate"
+          />
+          <ion-button fill="clear" size="small" color="medium" (click)="cancelEditingCode()" [disabled]="savingCode">
+            {{ 'COMMON.CANCEL' | translate }}
+          </ion-button>
+          <ion-button fill="solid" size="small" color="primary" (click)="saveCodeRename()" [disabled]="savingCode">
+            <ion-icon slot="start" name="save-outline"></ion-icon>
+            {{ 'COMMON.SAVE' | translate }}
+          </ion-button>
+        </div>
+        <small class="codeRenameHint">{{ 'FINANCES.BUDGET.CODE_RENAME_CASCADE_HINT' | translate }}</small>
       </div>
 
       <div class="titleRow">

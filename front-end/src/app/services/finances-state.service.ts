@@ -36,7 +36,12 @@ export class FinancesStateService {
 
   constructor() {
     this.refreshAvailableYears(this.appService.configurations?.financesConfig?.firstYear);
+    this.refreshArchivedStatus();
     this.initFromRoute();
+  }
+
+  public refreshArchivedStatus(): void {
+    this._isArchived$.next(this.isArchived);
   }
 
   public refreshAvailableYears(firstYear?: number): void {
@@ -104,7 +109,8 @@ export class FinancesStateService {
   }
 
   public get isArchived(): boolean {
-    return this._isArchived$.value;
+    const yr = String(this._activeYear$.value);
+    return Boolean(this.appService.configurations?.financesConfig?.closedYears?.[yr]?.isClosed);
   }
 
   public setYear(year: number, updateUrl: boolean = true): void {
@@ -126,9 +132,7 @@ export class FinancesStateService {
     }
 
     this._activeYear$.next(year);
-    // Mark previous years as archived / read-only by default (except current active operational year)
-    const currentYear = new Date().getFullYear();
-    this._isArchived$.next(year < currentYear);
+    this.refreshArchivedStatus();
 
     if (updateUrl) {
       this.router.navigate([], {

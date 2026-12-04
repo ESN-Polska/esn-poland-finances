@@ -32,6 +32,9 @@ import {
   checkSubledgerCodesUniqueness,
   checkSubledgerCodeUniqueness
 } from '../services/codeUniqueness';
+import { assertYearOpenForMutation } from '../services/closedYearGuard';
+import { cascadeYearCodeRenames, CodeRenamePair } from '../services/codeRenameCascade';
+import { resolveNbpEurRatesForDates } from '../services/nbpExchangeRate';
 import {
   applyDocsSummaryToAdvance,
   syncAdvanceToTransactions,
@@ -96,18 +99,14 @@ class FinancialSubledgersRC extends ResourceController {
       !this.user.isGuest &&
       (typeParam === 'assigned_contexts' || typeParam === 'assigned_context_items');
 
-    const canViewSections =
-      isReadMethod &&
-      (typeParam === 'sections' || typeParam === 'section_profile') &&
-      this.user.hasPermission(AppPermission.FINANCES.SECTIONS);
-
     const canView =
       this.user.isAdministrator ||
       this.user.isManager ||
       this.user.isAuditor ||
       this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      canViewSections ||
-      isPortalRead;
+      this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+      isPortalRead ||
+      (isReadMethod && this.canReadSubledgerType(typeParam));
 
     if (!canView) {
       this.returnStatusCode = 403;
@@ -125,6 +124,84 @@ class FinancialSubledgersRC extends ResourceController {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden - write access required');
       }
+    }
+  }
+
+  private hasAnyFinancesReadPermission(): boolean {
+    if (!this.user) return false;
+    return [
+      AppPermission.FINANCES.PARENT,
+      AppPermission.FINANCES.MANAGE,
+      AppPermission.FINANCES.SUMMARY,
+      AppPermission.FINANCES.BUDGET,
+      AppPermission.FINANCES.DOCUMENTS,
+      AppPermission.FINANCES.FISCAL,
+      AppPermission.FINANCES.TRANSACTIONS,
+      AppPermission.FINANCES.SECTIONS,
+      AppPermission.FINANCES.SUB_BUDGETS,
+      AppPermission.FINANCES.ADVANCES,
+      AppPermission.FINANCES.DELEGATIONS,
+      AppPermission.FINANCES.INTERNAL,
+      AppPermission.FINANCES.DEPOSITS
+    ].some((p) => this.user!.hasPermission(p));
+  }
+
+  private canReadSubledgerType(typeParam?: string): boolean {
+    if (!this.user) return false;
+    const t = String(typeParam || '').trim().toLowerCase();
+    if (!t) {
+      return Boolean((this.pathParameters as any)?.id) && this.hasAnyFinancesReadPermission();
+    }
+    switch (t) {
+      case 'closed_year_attachments':
+        return (
+          this.hasAnyFinancesReadPermission() ||
+          this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES)
+        );
+      case 'reconciliation':
+        return (
+          this.user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
+          this.user.hasPermission(AppPermission.FINANCES.BUDGET)
+        );
+      case 'sections':
+      case 'section_profile':
+        return (
+          this.user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
+          this.user.hasPermission(AppPermission.FINANCES.BUDGET)
+        );
+      case 'meetings':
+      case 'meeting_folders':
+        return (
+          this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
+          this.user.hasPermission(AppPermission.FINANCES.BUDGET)
+        );
+      case 'advances':
+        return (
+          this.user.hasPermission(AppPermission.FINANCES.ADVANCES) ||
+          this.user.hasPermission(AppPermission.FINANCES.BUDGET)
+        );
+      case 'delegations':
+        return (
+          this.user.hasPermission(AppPermission.FINANCES.DELEGATIONS) ||
+          this.user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
+          this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
+          this.user.hasPermission(AppPermission.FINANCES.BUDGET)
+        );
+      case 'transfers':
+        return (
+          this.user.hasPermission(AppPermission.FINANCES.INTERNAL) ||
+          this.user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
+          this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
+          this.user.hasPermission(AppPermission.FINANCES.BUDGET)
+        );
+      case 'deposits':
+        return (
+          this.user.hasPermission(AppPermission.FINANCES.DEPOSITS) ||
+          this.user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
+          this.user.hasPermission(AppPermission.FINANCES.BUDGET)
+        );
+      default:
+        return false;
     }
   }
 
@@ -228,12 +305,43 @@ class FinancialSubledgersRC extends ResourceController {
       docsByAdvance.set(advId, arr);
     }
 
+    const eurDates: string[] = [];
+    for (const raw of advancesRaw) {
+      if (String(raw?.currency || 'PLN').toUpperCase() !== 'EUR') continue;
+      if (raw.payoutDate) eurDates.push(String(raw.payoutDate).substring(0, 10));
+      if (raw.settledDate) eurDates.push(String(raw.settledDate).substring(0, 10));
+    }
+    for (const doc of Array.from(docMap.values())) {
+      if (doc.paymentOrigin === 'ADVANCE' && (doc.saleDate || doc.issuedOn)) {
+        eurDates.push(String(doc.saleDate || doc.issuedOn).substring(0, 10));
+      }
+    }
+    const eurRatesMap = eurDates.length > 0
+      ? await resolveNbpEurRatesForDates(eurDates).catch(() => new Map())
+      : new Map();
+
     return advancesRaw.map((raw) => {
       const adv = new AdvanceRecord(raw);
       const matchedDocs = (docsByAdvance.get(adv.id) || []).sort((a, b) =>
         (b.issuedOn || '').localeCompare(a.issuedOn || '')
       );
       applyDocsSummaryToAdvance(adv, matchedDocs, fallbackRate);
+      if ((adv.currency || 'PLN').toUpperCase() === 'EUR') {
+        const pDate = (adv.payoutDate || '').substring(0, 10);
+        const pFx = pDate ? eurRatesMap.get(pDate) : null;
+        if (pFx) {
+          adv.payoutExchangeRate = pFx.rate;
+          adv.payoutExchangeDate = pFx.date;
+        }
+        const effSettleDate =
+          (adv.settledDate || '').substring(0, 10) ||
+          (adv.isSettled && matchedDocs[0] ? (matchedDocs[0].saleDate || matchedDocs[0].issuedOn || '').substring(0, 10) : '');
+        const sFx = effSettleDate ? eurRatesMap.get(effSettleDate) : null;
+        if (sFx) {
+          adv.settlementExchangeRate = sFx.rate;
+          adv.settlementExchangeDate = sFx.date;
+        }
+      }
       return {
         ...raw,
         ...JSON.parse(JSON.stringify(adv)),
@@ -568,6 +676,25 @@ class FinancialSubledgersRC extends ResourceController {
       return await this.getAssignedContextItemsResponse();
     }
 
+    if (type === 'closed_year_attachments') {
+      const targetYear = !isNaN(year) ? year : new Date().getFullYear();
+      const closedEntry = this.configurations?.financesConfig?.closedYears?.[String(targetYear)];
+      if (!closedEntry) {
+        return {
+          year: targetYear,
+          isClosed: false,
+          financialStatementAttachments: [],
+          resolutionAttachments: []
+        };
+      }
+      const cloned = JSON.parse(JSON.stringify(closedEntry));
+      await Promise.all([
+        ...(cloned.financialStatementAttachments || []).map((a: any) => this.signAttachmentItem(a)),
+        ...(cloned.resolutionAttachments || []).map((a: any) => this.signAttachmentItem(a))
+      ]);
+      return cloned;
+    }
+
     if (type === 'section_profile') {
       const map = await this.loadSectionProfilesMap();
       return Array.from(map.values());
@@ -676,6 +803,16 @@ class FinancialSubledgersRC extends ResourceController {
     if (!item) {
       this.returnStatusCode = 404;
       throw new HandledError('Record not found');
+    }
+    const isBroadReader =
+      this.user?.isAdministrator ||
+      this.user?.isManager ||
+      this.user?.isAuditor ||
+      this.user?.hasPermission(AppPermission.FINANCES.PARENT) ||
+      this.user?.hasPermission(AppPermission.FINANCES.MANAGE);
+    if (!isBroadReader && !this.canReadSubledgerType(item.subledgerType)) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden - insufficient finances permissions');
     }
     if (item.subledgerType === 'delegations') {
       await this.signDelegationAttachments(item);
@@ -950,6 +1087,10 @@ class FinancialSubledgersRC extends ResourceController {
       ? await ddb.get({ TableName: DDB_TABLES.subledgers, Key: { id: record.id } }).catch(() => null)
       : null;
 
+    if (record.subledgerType !== 'section_profile') {
+      assertYearOpenForMutation(this.configurations, Number(record.year || existing?.year));
+    }
+
     if (record.subledgerType === 'sections') {
       const validated = this.validateSectionNipInputs(record.sectionNips, record.universityNips);
       record.sectionNips = validated.sectionNips;
@@ -1193,6 +1334,39 @@ class FinancialSubledgersRC extends ResourceController {
 
     if (record.subledgerType === 'meetings' && record.year) {
       const meeting = new MeetingRecord(record);
+      const renames: CodeRenamePair[] = [];
+      if (existing && existing.subledgerType === 'meetings') {
+        if (meeting.subBudgetKind === 'EVENT') {
+          const oldCode = String(existing.code || '').trim();
+          const newCode = String(meeting.code || '').trim();
+          if (oldCode && newCode && oldCode.toLowerCase() !== newCode.toLowerCase()) {
+            renames.push({ oldCode, newCode, codeType: 'MEETING_CODE' });
+          }
+        } else if (meeting.subBudgetKind === 'GROUP' && Array.isArray(existing.lines)) {
+          const oldById = new Map<string, string>();
+          for (const oldLn of existing.lines) {
+            if (oldLn?.id && oldLn?.code) {
+              oldById.set(String(oldLn.id), String(oldLn.code).trim());
+            }
+          }
+          for (const ln of meeting.lines || []) {
+            const oldCode = ln?.id ? oldById.get(String(ln.id)) : undefined;
+            const newCode = String(ln?.code || '').trim();
+            if (oldCode && newCode && oldCode.toLowerCase() !== newCode.toLowerCase()) {
+              renames.push({ oldCode, newCode, codeType: 'MEETING_CODE' });
+            }
+          }
+        }
+      }
+      if (renames.length > 0) {
+        await cascadeYearCodeRenames({
+          ddb,
+          tables: DDB_TABLES,
+          year: Number(record.year),
+          renames,
+          excludeMeetingId: record.id
+        });
+      }
       const fallbackRate = await this.getFallbackEurRateForYear(Number(record.year));
       const [computed] = await applyLiveSubBudgetsExecution(
         ddb,
@@ -1219,6 +1393,10 @@ class FinancialSubledgersRC extends ResourceController {
       TableName: DDB_TABLES.subledgers,
       Key: { id }
     }).catch(() => null);
+
+    if (existing && existing.subledgerType !== 'section_profile') {
+      assertYearOpenForMutation(this.configurations, Number(existing.year));
+    }
 
     await ddb.delete({
       TableName: DDB_TABLES.subledgers,

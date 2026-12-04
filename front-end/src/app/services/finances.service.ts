@@ -132,10 +132,25 @@ export class FinancesService {
     return new AnnualBudget(raw);
   }
 
-  public async saveBudget(budget: AnnualBudget): Promise<AnnualBudget> {
+  public async saveBudget(
+    budget: AnnualBudget,
+    codeRenames?: Array<{ oldCode: string; newCode: string; codeType?: 'BUDGET_CODE' | 'OUT_OF_BUDGET_CODE' }>
+  ): Promise<AnnualBudget> {
     const path = budget?.year ? ['budgets', budget.year.toString()] : 'budgets';
-    const raw = await this.api.putResource(path, { body: budget });
+    const body = codeRenames?.length ? { ...(budget as any), codeRenames } : budget;
+    const raw = await this.api.putResource(path, { body });
     return new AnnualBudget(raw);
+  }
+
+  public async getClosedYearAttachments(year: number): Promise<{
+    year: number;
+    isClosed: boolean;
+    financialStatementAttachments: any[];
+    resolutionAttachments: any[];
+  }> {
+    return await this.api.getResource(['financial-subledgers'], {
+      params: { type: 'closed_year_attachments', year }
+    });
   }
 
   public async addAmendment(year: number, amendment: BudgetAmendment): Promise<AnnualBudget> {
@@ -208,6 +223,24 @@ export class FinancesService {
       this.setCached(this.documentsCache, cacheKey, list);
       return list;
     });
+  }
+
+  public async exportDocuments(year: number, query: DocumentsPageQuery = {}): Promise<DocumentRecord[]> {
+    const search = (query.search || '').trim();
+    const params: Record<string, string | number | boolean> = {
+      exportAll: '1',
+      skipSign: 'true',
+      type: query.type || 'ALL',
+      status: query.status || 'ALL',
+      extra: query.extra || 'ALL',
+      currency: query.currency || 'ALL'
+    };
+    if (search) params['search'] = search;
+    if (query.dateFrom?.trim()) params['dateFrom'] = query.dateFrom.trim();
+    if (query.dateTo?.trim()) params['dateTo'] = query.dateTo.trim();
+
+    const rawList: any[] = await this.api.getResource(['accounting-documents', year.toString()], { params });
+    return Array.isArray(rawList) ? rawList.map((item) => new DocumentRecord(item)) : [];
   }
 
   public async getDocumentsPage(
@@ -300,6 +333,21 @@ export class FinancesService {
       this.setCached(this.transactionsCache, cacheKey, list);
       return list;
     });
+  }
+
+  public async exportTransactions(year: number, query: TransactionsPageQuery = {}): Promise<BankTransactionRecord[]> {
+    const search = (query.search || '').trim();
+    const params: Record<string, string | number | boolean> = {
+      exportAll: '1',
+      currency: query.currency || 'ALL',
+      settlement: query.settlement || 'ALL'
+    };
+    if (search) params['search'] = search;
+    if (query.dateFrom?.trim()) params['dateFrom'] = query.dateFrom.trim();
+    if (query.dateTo?.trim()) params['dateTo'] = query.dateTo.trim();
+
+    const rawList: any[] = await this.api.getResource(['cashflow-transactions', year.toString()], { params });
+    return Array.isArray(rawList) ? rawList.map((item) => new BankTransactionRecord(item)) : [];
   }
 
   public async getTransactionsPage(

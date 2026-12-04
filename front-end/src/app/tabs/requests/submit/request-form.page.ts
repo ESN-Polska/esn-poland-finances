@@ -13,6 +13,7 @@ import {
   InvoiceDocumentItem
 } from '@models/financial-request.model';
 import { UserDefaultBankDetails } from '@models/user.model';
+import { NBP_TABLE_A_OTHER_CURRENCIES } from '@models/accounting-document.model';
 import { AppService } from '../../../app.service';
 import { RequestsService } from '../../../services/requests.service';
 import { MediaService } from '../../../common/media.service';
@@ -63,11 +64,7 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
   public totalGrossEUR = 0;
   public totalVatEUR = 0;
   public totalNetEUR = 0;
-  public availableCurrencies = [
-    'AUD', 'BRL', 'CAD', 'CHF', 'CLP', 'CNY', 'CZK', 'DKK', 'GBP', 'HKD',
-    'HUF', 'IDR', 'ILS', 'INR', 'ISK', 'JPY', 'KRW', 'MXN', 'MYR', 'NOK',
-    'NZD', 'PHP', 'RON', 'SEK', 'SGD', 'THB', 'TRY', 'UAH', 'USD', 'XDR', 'ZAR'
-  ];
+  public availableCurrencies = [...NBP_TABLE_A_OTHER_CURRENCIES];
 
   public request: Partial<FinancialRequest> = {
     position: '',

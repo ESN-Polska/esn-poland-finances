@@ -1414,6 +1414,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
 
   async openEditOutOfBudgetCodeAlert(item: OutOfBudgetCode): Promise<void> {
     if (!this.budget) return;
+    const allowCodeEdit = this.canEdit && !this.isArchived && !this.activeSnapshotView && !this.isAmending;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('FINANCES.BUDGET.OOB_CODE_EDIT_TITLE'),
       inputs: [
@@ -1421,7 +1422,8 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
           name: 'code',
           type: 'text',
           value: item.code,
-          disabled: true
+          disabled: !allowCodeEdit,
+          placeholder: this.translate.instant('FINANCES.BUDGET.OOB_CODE_FIELD_CODE')
         },
         {
           name: 'name',
@@ -1441,13 +1443,40 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         {
           text: this.translate.instant('COMMON.SAVE'),
           handler: async (data) => {
+            const oldCode = (item.code || '').trim();
+            const newCode = allowCodeEdit ? (data.code || '').trim() : oldCode;
             const name = (data.name || '').trim();
             const description = (data.description || '').trim();
-            if (!name) return false;
+            if (!newCode || !name) return false;
 
+            if (newCode !== oldCode) {
+              const conflict = findCrossModuleCodeConflict({
+                code: newCode,
+                budget: this.budget,
+                categories: this.displayCategories,
+                sections: this.cachedSections,
+                meetings: this.cachedMeetings,
+                isEn: this.app.currentLanguage === 'en',
+                excludeOobCode: oldCode
+              });
+              if (conflict) {
+                const toast = await this.toastCtrl.create({
+                  message: formatCodeConflictMessage(this.translate, conflict),
+                  duration: 3800,
+                  color: 'warning'
+                });
+                await toast.present();
+                return false;
+              }
+            }
+
+            item.code = newCode;
             item.name = name;
             item.description = description;
-            await this.saveBudgetChanges();
+            const renames = newCode !== oldCode
+              ? [{ oldCode, newCode, codeType: 'OUT_OF_BUDGET_CODE' as const }]
+              : undefined;
+            await this.saveBudgetChanges(renames);
             return true;
           }
         }
@@ -1924,7 +1953,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         },
         lineType,
         isNew: false,
-        allowCodeEdit: this.isFirstDraft,
+        allowCodeEdit: this.canEdit && !this.isArchived && !this.activeSnapshotView && !this.isAmending,
         isAmending: this.isAmending,
         currentApprovedAmount: currentApproved,
         initialJustification: existingJustification
@@ -1948,6 +1977,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         } else if (this.budget) {
           const oldCode = lineItem.code;
           const newCode = data.line.code;
+          let codeRenames: Array<{ oldCode: string; newCode: string; codeType?: 'BUDGET_CODE' | 'OUT_OF_BUDGET_CODE' }> | undefined;
           if (oldCode && newCode && oldCode !== newCode) {
             if (this.budget.diemsBudgetLineCode === oldCode && lineType === 'EXPENSE') {
               this.budget.diemsBudgetLineCode = newCode;
@@ -1955,9 +1985,10 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
             if (this.budget.depositsInterestBudgetLineCode === oldCode && lineType === 'REVENUE') {
               this.budget.depositsInterestBudgetLineCode = newCode;
             }
+            codeRenames = [{ oldCode, newCode, codeType: 'BUDGET_CODE' }];
           }
           this.budget.recalculateTotals();
-          await this.saveBudgetChanges();
+          await this.saveBudgetChanges(codeRenames);
         }
       }
     }
@@ -2520,14 +2551,44 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   async openLineDetailsModal(line: BudgetLineItem, defaultType: BudgetLineType): Promise<void> {
     if (!line?.code) return;
     const canEditNotes = this.canEdit && !this.isArchived && !this.activeSnapshotView;
+    const canEditCode = canEditNotes && !this.isAmending;
+    const effectiveLineType = line.type || defaultType;
     const modal = await this.modalCtrl.create({
       component: BudgetLineDetailsModalComponent,
       componentProps: {
         line,
-        lineType: line.type || defaultType,
+        lineType: effectiveLineType,
         budget: this.budget,
         year: this.stateService.activeYear,
         canEditNotes,
+        canEditCode,
+        validateCodeFn: (candidateCode: string) => {
+          const conflict = findCrossModuleCodeConflict({
+            code: candidateCode,
+            budget: this.budget,
+            categories: this.displayCategories,
+            sections: this.cachedSections,
+            meetings: this.cachedMeetings,
+            isEn: this.app.currentLanguage === 'en',
+            excludeBudgetLineCode: line.code,
+            excludeBudgetLineType: effectiveLineType
+          });
+          return conflict ? formatCodeConflictMessage(this.translate, conflict) : null;
+        },
+        onSaveCodeRename: async (newCode: string) => {
+          if (!this.budget) return;
+          const oldCode = line.code;
+          if (!oldCode || !newCode || oldCode === newCode) return;
+          line.code = newCode;
+          if (this.budget.diemsBudgetLineCode === oldCode && effectiveLineType === 'EXPENSE') {
+            this.budget.diemsBudgetLineCode = newCode;
+          }
+          if (this.budget.depositsInterestBudgetLineCode === oldCode && effectiveLineType === 'REVENUE') {
+            this.budget.depositsInterestBudgetLineCode = newCode;
+          }
+          this.budget.recalculateTotals();
+          await this.saveBudgetChanges([{ oldCode, newCode, codeType: 'BUDGET_CODE' }]);
+        },
         onSaveMetadata: async (payload: { description: { pl: string; en: string }; notes: string }) => {
           line.description = payload.description;
           line.notes = payload.notes;
@@ -2845,12 +2906,17 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     this.isEditingOpeningBalances = false;
   }
 
-  private async saveBudgetChanges(): Promise<void> {
+  private async saveBudgetChanges(
+    codeRenames?: Array<{ oldCode: string; newCode: string; codeType?: 'BUDGET_CODE' | 'OUT_OF_BUDGET_CODE' }>
+  ): Promise<void> {
     if (!this.budget) return;
     const loading = await this.loadingCtrl.create({ message: this.translate.instant('FINANCES.BUDGET.SAVING') });
     await loading.present();
     try {
-      this.budget = await this.financesService.saveBudget(this.budget);
+      this.budget = await this.financesService.saveBudget(this.budget, codeRenames);
+      if (codeRenames && codeRenames.length > 0) {
+        await this.loadBudget(this.stateService.activeYear);
+      }
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('FINANCES.BUDGET.SAVE_SUCCESS'),
         duration: 2500,

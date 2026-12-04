@@ -11,6 +11,7 @@ import { AppService } from '../../../../app.service';
 import { DocumentRecord, DocumentLinkedTransaction } from '@models/accounting-document.model';
 import { AppPermission } from '@models/configurations.model';
 import { DocumentEditModalComponent } from '../../modals/document-edit-modal/document-edit-modal.component';
+import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip } from '../../utils/finances-table-export.util';
 
 const PAGE_SIZE_STORAGE_KEY = 'finances_docs_page_size';
 const ALLOWED_PAGE_SIZES = [25, 50, 100];
@@ -559,6 +560,85 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
 
   clearFilter(): void {
     this.clearSearch();
+  }
+
+  async exportDocuments(format: 'CSV' | 'PDF'): Promise<void> {
+    const year = this.stateService.activeYear;
+    const isEn = this.app.currentLanguage === 'en';
+    const loading = await this.loadingCtrl.create({
+      message: this.translate.instant('COMMON.EXPORTING')
+    });
+    await loading.present();
+    try {
+      const rows = await this.financesService.exportDocuments(year, {
+        search: this.searchQuery,
+        type: this.typeFilter,
+        status: this.statusFilter,
+        extra: this.extraFilter,
+        currency: this.currencyFilter,
+        dateFrom: this.dateFrom,
+        dateTo: this.dateTo
+      });
+
+      const activeFilters: FinancesExportFilterChip[] = [];
+      if (this.searchQuery.trim()) activeFilters.push({ label: this.translate.instant('COMMON.SEARCH'), value: this.searchQuery.trim() });
+      if (this.typeFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.TYPE'), value: this.typeFilter });
+      if (this.statusFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.STATUS'), value: this.statusFilter });
+      if (this.extraFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.FILTER'), value: this.extraFilter });
+      if (this.currencyFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.CURRENCY'), value: this.currencyFilter });
+      if (this.dateFrom) activeFilters.push({ label: this.translate.instant('COMMON.FROM'), value: this.dateFrom });
+      if (this.dateTo) activeFilters.push({ label: this.translate.instant('FINANCES.DATE_TO'), value: this.dateTo });
+
+      let sumGrossPln = 0;
+      let sumNetPln = 0;
+      for (const r of rows) {
+        sumGrossPln += Number(r.grossAmount) || 0;
+        sumNetPln += Number(r.netAmount) || 0;
+      }
+
+      const opts = {
+        title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.DOCUMENTS')} (${year})`,
+        subtitle: `ESN Poland • ${year}`,
+        filenameBase: `documents_${year}`,
+        rows,
+        activeFilters,
+        kpis: [
+          { label: this.translate.instant('COMMON.TOTAL'), value: String(rows.length) },
+          { label: this.translate.instant('COMMON.GROSS'), value: `${sumGrossPln.toFixed(2)} PLN` },
+          { label: this.translate.instant('COMMON.NET'), value: `${sumNetPln.toFixed(2)} PLN` }
+        ],
+        csvSettings: this.app.configurations?.csvExportSettings,
+        isEn,
+        logoUrl: this.app.getOrganisationLogo(),
+        columns: [
+          { header: this.translate.instant('FINANCES.DOCUMENTS.COL_DOC'), value: (d: DocumentRecord) => d.invoiceNumber || '' },
+          { header: this.translate.instant('FINANCES.DOCUMENTS.COL_DATE'), value: (d: DocumentRecord) => (d.issuedOn || '').substring(0, 10) },
+          { header: this.translate.instant('COMMON.TYPE'), value: (d: DocumentRecord) => d.documentType || '' },
+          { header: this.translate.instant('FINANCES.DOCUMENTS.FIELD_ISSUED_BY'), value: (d: DocumentRecord) => d.issuedBy || '' },
+          { header: this.translate.instant('COMMON.NOTES'), value: (d: DocumentRecord) => d.notes || '' },
+          {
+            header: this.translate.instant('FINANCES.DOCUMENTS.COL_ALLOC'),
+            value: (d: DocumentRecord) =>
+              (d.codeAllocations || [])
+                .map((a) => `${a.code || a.linkedCode || ''} (${Number(a.amount || 0).toFixed(2)})`)
+                .join('; ')
+          },
+          { header: this.translate.instant('COMMON.CURRENCY'), value: (d: DocumentRecord) => d.originalCurrency || d.currency || 'PLN' },
+          { header: `${this.translate.instant('COMMON.GROSS')} (PLN)`, value: (d: DocumentRecord) => Number(d.grossAmount) || 0, isNumeric: true },
+          { header: `${this.translate.instant('FINANCES.DOCUMENTS.COL_VAT')} (PLN)`, value: (d: DocumentRecord) => Number(d.vatAmount) || 0, isNumeric: true },
+          { header: `${this.translate.instant('COMMON.NET')} (PLN)`, value: (d: DocumentRecord) => Number(d.netAmount) || 0, isNumeric: true },
+          { header: this.translate.instant('COMMON.STATUS'), value: (d: DocumentRecord) => d.status || '' }
+        ]
+      };
+
+      if (format === 'CSV') {
+        exportFinancesTableToCsv(opts);
+      } else {
+        exportFinancesTableToPdf(opts);
+      }
+    } finally {
+      await loading.dismiss();
+    }
   }
 
   async toggleDocumentSettled(doc: DocumentRecord): Promise<void> {

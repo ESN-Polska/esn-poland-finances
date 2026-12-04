@@ -66,8 +66,9 @@ export function findLastRateBeforeDate(rates: NbpRateEntry[], targetDate: string
   return best ? { rate: best.mid, date: best.effectiveDate } : null;
 }
 
-async function defaultRangeFetcher(startDate: string, endDate: string): Promise<NbpRateEntry[]> {
-  const url = `https://api.nbp.pl/api/exchangerates/rates/A/EUR/${startDate}/${endDate}/?format=JSON`;
+async function fetchTableARangeForCurrency(currency: string, startDate: string, endDate: string): Promise<NbpRateEntry[]> {
+  const cleanCurrency = (currency || 'EUR').trim().toUpperCase();
+  const url = `https://api.nbp.pl/api/exchangerates/rates/A/${cleanCurrency}/${startDate}/${endDate}/?format=JSON`;
   const resp = await axios.get(url, {
     timeout: 5000,
     headers: { Accept: 'application/json' },
@@ -79,17 +80,25 @@ async function defaultRangeFetcher(startDate: string, endDate: string): Promise<
   return resp.data.rates;
 }
 
+async function defaultRangeFetcher(startDate: string, endDate: string): Promise<NbpRateEntry[]> {
+  return fetchTableARangeForCurrency('EUR', startDate, endDate);
+}
+
 /**
- * Resolves the NBP Table A EUR/PLN exchange rate for the last working day strictly before `targetDate`.
+ * Resolves the NBP Table A exchange rate (`currency` -> PLN) for the last working day strictly before `targetDate`.
  */
-export async function resolveNbpEurRateBeforeDate(
+export async function resolveNbpRateBeforeDate(
+  currency: string,
   targetDate: string,
   options?: { fetcher?: NbpRangeFetcher; todayIso?: string }
 ): Promise<NbpRateResult | null> {
+  const cleanCurrency = (currency || 'EUR').trim().toUpperCase();
+  if (!cleanCurrency || cleanCurrency === 'PLN') return null;
+
   const cleanDate = (targetDate || '').substring(0, 10);
   if (!ISO_DATE_RE.test(cleanDate)) return null;
 
-  const cacheKey = `EUR:${cleanDate}`;
+  const cacheKey = `${cleanCurrency}:${cleanDate}`;
   if (!options?.fetcher && rateCache.has(cacheKey)) {
     return rateCache.get(cacheKey) || null;
   }
@@ -102,18 +111,29 @@ export async function resolveNbpEurRateBeforeDate(
   const startDate = shiftIsoDate(endDate, -14);
   if (!startDate || startDate > endDate) return null;
 
-  const fetcher = options?.fetcher || defaultRangeFetcher;
   try {
-    const rates = await fetcher(startDate, endDate);
+    const rates = options?.fetcher
+      ? await options.fetcher(startDate, endDate)
+      : await fetchTableARangeForCurrency(cleanCurrency, startDate, endDate);
     const resolved = findLastRateBeforeDate(rates, cleanDate);
     if (!options?.fetcher && resolved) {
       rateCache.set(cacheKey, resolved);
     }
     return resolved;
   } catch (err) {
-    console.warn(`Failed to fetch NBP EUR rate before ${cleanDate}`, err);
+    console.warn(`Failed to fetch NBP ${cleanCurrency} rate before ${cleanDate}`, err);
     return null;
   }
+}
+
+/**
+ * Resolves the NBP Table A EUR/PLN exchange rate for the last working day strictly before `targetDate`.
+ */
+export async function resolveNbpEurRateBeforeDate(
+  targetDate: string,
+  options?: { fetcher?: NbpRangeFetcher; todayIso?: string }
+): Promise<NbpRateResult | null> {
+  return resolveNbpRateBeforeDate('EUR', targetDate, options);
 }
 
 /**

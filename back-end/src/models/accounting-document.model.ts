@@ -2,6 +2,12 @@ import { Resource } from 'idea-toolbox';
 import { Currency } from './financial-request.model';
 import { normalizeTaxId } from './nip.util';
 
+export const NBP_TABLE_A_OTHER_CURRENCIES = [
+  'AUD', 'BRL', 'CAD', 'CHF', 'CLP', 'CNY', 'CZK', 'DKK', 'GBP', 'HKD',
+  'HUF', 'IDR', 'ILS', 'INR', 'ISK', 'JPY', 'KRW', 'MXN', 'MYR', 'NOK',
+  'NZD', 'PHP', 'RON', 'SEK', 'SGD', 'THB', 'TRY', 'UAH', 'USD', 'XDR', 'ZAR'
+] as const;
+
 export type LinkedCodeType = 'BUDGET_CODE' | 'MEETING_CODE' | 'SECTION_CODE' | 'OUT_OF_BUDGET_CODE';
 
 export interface DocumentCodeAllocation {
@@ -70,6 +76,9 @@ export class DocumentRecord extends Resource {
 
   currency: Currency;
   originalCurrency?: string;
+  originalGrossAmount?: number;
+  originalVatAmount?: number;
+  originalNetAmount?: number;
   exchangeRate?: number;
   exchangeDate?: string;
   grossAmount: number;
@@ -139,8 +148,9 @@ export class DocumentRecord extends Resource {
 
     this.currency = (this.clean(x.currency, String, 'PLN') === 'EUR' ? 'EUR' : 'PLN') as Currency;
     const origCur = this.clean(x.originalCurrency, String, '').toUpperCase().trim();
-    this.originalCurrency = origCur && origCur !== this.currency ? origCur : '';
-    if (this.currency === 'EUR') {
+    this.originalCurrency = origCur && origCur !== 'PLN' && origCur !== 'EUR' ? origCur : '';
+    const hasForeignRateContext = this.currency === 'EUR' || Boolean(this.originalCurrency);
+    if (hasForeignRateContext) {
       const rate = this.clean(x.exchangeRate, Number, 0);
       const rateDate = this.clean(x.exchangeDate, String, '').substring(0, 10);
       this.exchangeRate = rate > 0 ? rate : undefined;
@@ -152,6 +162,29 @@ export class DocumentRecord extends Resource {
     this.grossAmount = this.clean(x.grossAmount, Number, 0);
     this.vatAmount = this.clean(x.vatAmount, Number, 0);
     this.netAmount = this.clean(x.netAmount, Number, Math.round((this.grossAmount - this.vatAmount) * 100) / 100);
+    if (this.originalCurrency) {
+      const origGross = this.clean(
+        x.originalGrossAmount !== undefined ? x.originalGrossAmount : x.originalAmount,
+        Number,
+        0
+      );
+      const origVat = this.clean(
+        x.originalVatAmount !== undefined ? x.originalVatAmount : 0,
+        Number,
+        0
+      );
+      this.originalGrossAmount = origGross;
+      this.originalVatAmount = origVat;
+      this.originalNetAmount = this.clean(
+        x.originalNetAmount,
+        Number,
+        Math.round((origGross - origVat) * 100) / 100
+      );
+    } else {
+      this.originalGrossAmount = undefined;
+      this.originalVatAmount = undefined;
+      this.originalNetAmount = undefined;
+    }
     this.isVatDeductible = x.isVatDeductible !== false;
 
     this.paymentOrigin = this.clean(x.paymentOrigin, String, 'TRANSACTIONS') as DocumentPaymentOrigin;

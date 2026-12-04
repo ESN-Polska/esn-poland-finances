@@ -404,6 +404,7 @@
   }
 }
 
+:host-context(body.dark),
 body.dark {
   .pickerModalContent {
     --background: #141414;

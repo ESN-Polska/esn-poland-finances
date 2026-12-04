@@ -9,6 +9,7 @@ import { FinancesService } from '../../../../services/finances.service';
 import { KsefSyncService } from '../../../../services/ksef-sync.service';
 import { AppService } from '../../../../app.service';
 import { copyTextToClipboard } from '../../../../utils/clipboard-utils';
+import { exportFinancesTableToCsv, exportFinancesTableToPdf } from '../../utils/finances-table-export.util';
 import { DocumentRecord } from '@models/accounting-document.model';
 import { formatNip, normalizeNip } from '@models/nip.util';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
@@ -527,6 +528,45 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
 
   getSectionDelegationAmount(d: DelegationRecord, sectionCode: string): number {
     return calcSectionDelegationAmount(d, sectionCode);
+  }
+
+  exportSections(format: 'CSV' | 'PDF'): void {
+    const year = this.stateService.activeYear;
+    const isEn = this.app.currentLanguage === 'en';
+    const rows = this.filteredSections;
+    const activeFilters = this.searchQuery.trim()
+      ? [{ label: this.translate.instant('COMMON.SEARCH'), value: this.searchQuery.trim() }]
+      : [];
+
+    const opts = {
+      title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.SECTIONS')} (${year})`,
+      subtitle: `ESN Poland • ${year}`,
+      filenameBase: `sections_${year}`,
+      rows,
+      activeFilters,
+      kpis: [
+        { label: this.translate.instant('FINANCES.SECTIONS.TOTAL_SALDO'), value: `${this.totalSectionsSaldo.toFixed(2)} PLN` }
+      ],
+      csvSettings: this.app.configurations?.csvExportSettings,
+      isEn,
+      logoUrl: this.app.getOrganisationLogo(),
+      columns: [
+        { header: this.translate.instant('COMMON.SECTION'), value: (s: SectionSubAccount) => s.sectionName || '' },
+        { header: this.translate.instant('COMMON.CODE'), value: (s: SectionSubAccount) => s.sectionCode || '' },
+        { header: this.translate.instant('FINANCES.SECTIONS.COL_STARTING'), value: (s: SectionSubAccount) => Number(s.startingBalance) || 0, isNumeric: true },
+        { header: this.translate.instant('FINANCES.SECTIONS.COL_INFLOWS'), value: (s: SectionSubAccount) => Number(s.inflows) || 0, isNumeric: true },
+        { header: this.translate.instant('FINANCES.SECTIONS.COL_OUTFLOWS'), value: (s: SectionSubAccount) => Number(s.outflows) || 0, isNumeric: true },
+        { header: this.translate.instant('FINANCES.SECTIONS.COL_TX_BALANCE'), value: (s: SectionSubAccount) => Number(s.txBalance) || 0, isNumeric: true },
+        { header: this.translate.instant('FINANCES.SECTIONS.COL_SALDO'), value: (s: SectionSubAccount) => Number(s.saldo ?? s.currentBalance ?? s.startingBalance) || 0, isNumeric: true },
+        { header: this.translate.instant('COMMON.STATUS'), value: (s: SectionSubAccount) => s.isActive !== false }
+      ]
+    };
+
+    if (format === 'CSV') {
+      exportFinancesTableToCsv(opts);
+    } else {
+      exportFinancesTableToPdf(opts);
+    }
   }
 
   async openAddSectionAlert(): Promise<void> {

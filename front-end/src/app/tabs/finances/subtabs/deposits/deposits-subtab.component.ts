@@ -17,6 +17,8 @@ import {
 } from '@models/subledgers.model';
 import { AppPermission } from '@models/configurations.model';
 import { DepositEditModalComponent } from '../../modals/deposit-edit-modal/deposit-edit-modal.component';
+import { fetchNbpRateBeforeToday, NbpClientRateResult } from '../../utils/nbp-currency.util';
+import { exportFinancesTableToCsv, exportFinancesTableToPdf } from '../../utils/finances-table-export.util';
 
 @Component({
   selector: 'app-deposits-subtab',
@@ -37,6 +39,8 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
   deposits: TermDeposit[] = [];
   loading: boolean = true;
   highlightedDepositId: string | null = null;
+  currentNbpRate: NbpClientRateResult | null = null;
+  fallbackEurRate: number = 1;
   private pendingTargetId: string | null = null;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
 
@@ -107,8 +111,14 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
   async loadDeposits(year: number): Promise<void> {
     this.loading = true;
     try {
-      const rows = await this.financesService.getDeposits(year);
+      const [rows, nbpRate, budget] = await Promise.all([
+        this.financesService.getDeposits(year),
+        fetchNbpRateBeforeToday('EUR').catch(() => null),
+        this.financesService.getBudget(year).catch(() => null)
+      ]);
       this.deposits = this.sortDeposits(rows);
+      this.currentNbpRate = nbpRate;
+      this.fallbackEurRate = Number(budget?.openingBalances?.eurExchangeRate) || 1;
       if (this.pendingTargetId) {
         this.resolveHighlightTarget(this.pendingTargetId);
       }
@@ -140,12 +150,22 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
     return this.stateService.activeYear >= endYear;
   }
 
+  get effectiveEurRate(): number {
+    return Number(this.currentNbpRate?.rate) || this.fallbackEurRate || 1;
+  }
+
+  toPln(amount: number, currency?: string): number {
+    const val = Number(amount) || 0;
+    if ((currency || 'PLN').toUpperCase() !== 'EUR') return val;
+    return Math.round(val * this.effectiveEurRate * 100) / 100;
+  }
+
   get totalPrincipal(): number {
     return (
       Math.round(
         this.deposits
           .filter((d) => !this.isClosedInViewYear(d))
-          .reduce((sum, d) => sum + this.getYearAmounts(d).openingPrincipal, 0) * 100
+          .reduce((sum, d) => sum + this.toPln(this.getYearAmounts(d).openingPrincipal, d.currency), 0) * 100
       ) / 100
     );
   }
@@ -153,7 +173,7 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
   get totalInterest(): number {
     return (
       Math.round(
-        this.deposits.reduce((sum, d) => sum + this.getYearAmounts(d).yearInterest, 0) * 100
+        this.deposits.reduce((sum, d) => sum + this.toPln(this.getYearAmounts(d).yearInterest, d.currency), 0) * 100
       ) / 100
     );
   }
@@ -161,7 +181,7 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
   get totalCurrentBalance(): number {
     return (
       Math.round(
-        this.deposits.reduce((sum, d) => sum + this.getYearAmounts(d).currentBalance, 0) * 100
+        this.deposits.reduce((sum, d) => sum + this.toPln(this.getYearAmounts(d).currentBalance, d.currency), 0) * 100
       ) / 100
     );
   }
@@ -230,6 +250,46 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
 
   getSettledPeriodsCount(d: TermDeposit): number {
     return (d.capitalizations || []).filter((c) => c.isSettled !== false).length;
+  }
+
+  exportDeposits(format: 'CSV' | 'PDF'): void {
+    const year = this.stateService.activeYear;
+    const isEn = this.app.currentLanguage === 'en';
+    const rows = this.deposits || [];
+
+    const opts = {
+      title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.DEPOSITS')} (${year})`,
+      subtitle: `ESN Poland • ${year}`,
+      filenameBase: `deposits_${year}`,
+      rows,
+      kpis: [
+        { label: this.translate.instant('FINANCES.DEPOSITS.TOTAL_PRINCIPAL'), value: `${this.totalPrincipal.toFixed(2)} PLN` },
+        { label: this.translate.instant('FINANCES.DEPOSITS.ACCRUED_INTEREST'), value: `${this.totalInterest.toFixed(2)} PLN` },
+        { label: this.translate.instant('FINANCES.DEPOSITS.CURRENT_BALANCE_RIBBON'), value: `${this.totalCurrentBalance.toFixed(2)} PLN` }
+      ],
+      csvSettings: this.app.configurations?.csvExportSettings,
+      isEn,
+      logoUrl: this.app.getOrganisationLogo(),
+      columns: [
+        { header: this.translate.instant('FINANCES.DEPOSITS.NAME_LABEL'), value: (d: TermDeposit) => d.name || '' },
+        { header: this.translate.instant('FINANCES.DEPOSITS.COL_PERIOD'), value: (d: TermDeposit) => `${(d.startDate || '').substring(0, 10)} - ${(d.maturityDate || '').substring(0, 10)}` },
+        { header: this.translate.instant('FINANCES.DEPOSITS.COL_RATE'), value: (d: TermDeposit) => this.getRateDisplay(d) },
+        { header: this.translate.instant('COMMON.CURRENCY'), value: (d: TermDeposit) => (d.currency || 'PLN').toUpperCase() },
+        { header: this.translate.instant('FINANCES.DEPOSITS.COL_PRINCIPAL'), value: (d: TermDeposit) => this.getYearAmounts(d).openingPrincipal, isNumeric: true },
+        { header: `${this.translate.instant('FINANCES.DEPOSITS.COL_PRINCIPAL')} (PLN)`, value: (d: TermDeposit) => this.toPln(this.getYearAmounts(d).openingPrincipal, d.currency), isNumeric: true },
+        { header: this.translate.instant('FINANCES.DEPOSITS.COL_INTEREST'), value: (d: TermDeposit) => this.getYearAmounts(d).yearInterest, isNumeric: true },
+        { header: `${this.translate.instant('FINANCES.DEPOSITS.COL_INTEREST')} (PLN)`, value: (d: TermDeposit) => this.toPln(this.getYearAmounts(d).yearInterest, d.currency), isNumeric: true },
+        { header: this.translate.instant('FINANCES.DEPOSITS.COL_CURRENT_BALANCE'), value: (d: TermDeposit) => this.getYearAmounts(d).currentBalance, isNumeric: true },
+        { header: `${this.translate.instant('FINANCES.DEPOSITS.COL_CURRENT_BALANCE')} (PLN)`, value: (d: TermDeposit) => this.toPln(this.getYearAmounts(d).currentBalance, d.currency), isNumeric: true },
+        { header: this.translate.instant('COMMON.STATUS'), value: (d: TermDeposit) => this.translate.instant(this.getStatusLabelKey(d.status)) }
+      ]
+    };
+
+    if (format === 'CSV') {
+      exportFinancesTableToCsv(opts);
+    } else {
+      exportFinancesTableToPdf(opts);
+    }
   }
 
   async addDeposit(): Promise<void> {

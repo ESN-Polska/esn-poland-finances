@@ -19,6 +19,7 @@ import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AppPermission } from '@models/configurations.model';
 import { DelegationEditModalComponent } from '../../modals/delegation-edit-modal/delegation-edit-modal.component';
+import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip } from '../../utils/finances-table-export.util';
 
 export type DelegationTxFilter = 'ALL' | 'LINKED' | 'UNLINKED';
 
@@ -359,6 +360,51 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     if (event) event.stopPropagation();
     if (!code) return;
     this.navService.jumpToBudgetLine(code, this.stateService.activeYear);
+  }
+
+  exportDelegations(format: 'CSV' | 'PDF'): void {
+    const year = this.stateService.activeYear;
+    const isEn = this.app.currentLanguage === 'en';
+    const rows = this.filteredDelegations;
+    const activeFilters: FinancesExportFilterChip[] = [];
+    if (this.searchQuery.trim()) activeFilters.push({ label: this.translate.instant('COMMON.SEARCH'), value: this.searchQuery.trim() });
+    if (this.txFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('FINANCES.DELEGATIONS.COL_LINKED_TX'), value: this.txFilter });
+    if (this.dateFrom) activeFilters.push({ label: this.translate.instant('COMMON.FROM'), value: this.dateFrom });
+    if (this.dateTo) activeFilters.push({ label: this.translate.instant('FINANCES.DATE_TO'), value: this.dateTo });
+
+    const opts = {
+      title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.DELEGATIONS')} (${year})`,
+      subtitle: `ESN Poland • ${year}`,
+      filenameBase: `delegations_${year}`,
+      rows,
+      activeFilters,
+      kpis: [
+        { label: this.translate.instant('FINANCES.DELEGATIONS.RIBBON_COUNT'), value: String(rows.length) },
+        { label: this.translate.instant('FINANCES.DELEGATIONS.RIBBON_COSTS'), value: `${this.totalCostsPln.toFixed(2)} PLN` },
+        { label: this.translate.instant('FINANCES.DELEGATIONS.RIBBON_DIEMS'), value: `${this.totalDiemsPln.toFixed(2)} PLN` },
+        { label: this.translate.instant('FINANCES.DELEGATIONS.RIBBON_TOTAL'), value: `${this.grandTotalPln.toFixed(2)} PLN` }
+      ],
+      csvSettings: this.app.configurations?.csvExportSettings,
+      isEn,
+      logoUrl: this.app.getOrganisationLogo(),
+      columns: [
+        { header: this.translate.instant('COMMON.NUMBER'), value: (d: DelegationRecord) => d.sequenceNumber || '' },
+        { header: this.translate.instant('FINANCES.DELEGATIONS.COL_CODE'), value: (d: DelegationRecord) => d.expensesBudgetCode || d.budgetCode || '' },
+        { header: this.translate.instant('COMMON.DATES'), value: (d: DelegationRecord) => `${(d.startDate || '').substring(0, 10)} - ${(d.endDate || d.receivedDate || '').substring(0, 10)}` },
+        { header: this.translate.instant('FINANCES.DELEGATIONS.COL_ATTENDEE'), value: (d: DelegationRecord) => d.recipientName || '' },
+        { header: this.translate.instant('FINANCES.DELEGATIONS.FIELD_PURPOSE'), value: (d: DelegationRecord) => [d.destination, d.purpose].filter(Boolean).join(' • ') },
+        { header: this.translate.instant('FINANCES.DELEGATIONS.COL_COSTS'), value: (d: DelegationRecord) => Number(d.costsAmount) || 0, isNumeric: true },
+        { header: this.translate.instant('FINANCES.DELEGATIONS.COL_DIEMS'), value: (d: DelegationRecord) => Number(d.diemAmount) || 0, isNumeric: true },
+        { header: this.translate.instant('FINANCES.DELEGATIONS.COL_TOTAL'), value: (d: DelegationRecord) => (Number(d.costsAmount) || 0) + (Number(d.diemAmount) || 0), isNumeric: true },
+        { header: this.translate.instant('FINANCES.DELEGATIONS.COL_LINKED_TX'), value: (d: DelegationRecord) => Boolean(d.payoutTxId) }
+      ]
+    };
+
+    if (format === 'CSV') {
+      exportFinancesTableToCsv(opts);
+    } else {
+      exportFinancesTableToPdf(opts);
+    }
   }
 
   async addDelegation(): Promise<void> {

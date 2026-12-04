@@ -144,6 +144,53 @@
   }
 }
 
+.fxRateEditRow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+
+  .fxRateInputGroup {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.75rem;
+    color: var(--ion-color-step-600, #475569);
+  }
+
+  .fxRateLbl {
+    white-space: nowrap;
+  }
+
+  .fxRateInput {
+    width: 78px;
+    padding: 2px 6px;
+    border-radius: 5px;
+    border: 1px solid var(--ion-color-step-250, #cbd5e1);
+    background: var(--ion-card-background, #ffffff);
+    color: var(--ion-color-step-900, #0f172a);
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-align: right;
+  }
+
+  .fxResetBtn {
+    background: transparent;
+    border: none;
+    color: var(--ion-color-primary, #00aeef);
+    cursor: pointer;
+    padding: 2px;
+    display: inline-flex;
+    align-items: center;
+    font-size: 0.9rem;
+  }
+
+  .fxManualTag {
+    color: #d97706;
+    font-weight: 600;
+  }
+}
+
 .vatDeductibleRow {
   display: flex;
   align-items: center;
@@ -563,6 +610,7 @@
   width: 100%;
 }
 
+:host-context(body.dark),
 body.dark {
   .modalContent {
     --background: #141414;
@@ -633,6 +681,15 @@ body.dark {
 
   .fxSubHint {
     color: #94a3b8;
+  }
+
+  .fxRateEditRow {
+    .fxRateInputGroup { color: #cbd5e1; }
+    .fxRateInput {
+      background: #252525;
+      border-color: rgba(255, 255, 255, 0.16);
+      color: #f8fafc;
+    }
   }
 
   .vatDeductibleRow {

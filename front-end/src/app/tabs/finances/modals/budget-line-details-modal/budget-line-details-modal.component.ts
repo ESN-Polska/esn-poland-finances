@@ -55,12 +55,19 @@ export class BudgetLineDetailsModalComponent {
     description: { pl: string; en: string };
     notes: string;
   }) => Promise<void>;
+  @Input() canEditCode: boolean = false;
+  @Input() validateCodeFn?: (code: string) => string | null;
+  @Input() onSaveCodeRename?: (newCode: string) => Promise<void>;
 
   public editingMetadata: boolean = false;
   public savingMetadata: boolean = false;
   public descPlDraft: string = '';
   public descEnDraft: string = '';
   public notesDraft: string = '';
+
+  public editingCode: boolean = false;
+  public savingCode: boolean = false;
+  public codeDraft: string = '';
 
   get isGroupMode(): boolean {
     return Boolean(this.group && !this.line);
@@ -211,6 +218,54 @@ export class BudgetLineDetailsModalComponent {
 
   public cancelEditingMetadata(): void {
     this.editingMetadata = false;
+  }
+
+  public startEditingCode(): void {
+    if (!this.canEditCode || this.isGroupMode || !this.line) return;
+    this.codeDraft = this.line.code || '';
+    this.editingCode = true;
+  }
+
+  public cancelEditingCode(): void {
+    this.editingCode = false;
+  }
+
+  public async saveCodeRename(): Promise<void> {
+    if (!this.canEditCode || this.savingCode || !this.line || !this.onSaveCodeRename) return;
+    const trimmed = (this.codeDraft || '').trim();
+    if (!trimmed) {
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.MODALS.BUDGET_LINE.CODE_REQUIRED'),
+        duration: 3000,
+        color: 'warning'
+      });
+      await toast.present();
+      return;
+    }
+
+    if (trimmed === (this.line.code || '').trim()) {
+      this.editingCode = false;
+      return;
+    }
+
+    const conflictMsg = this.validateCodeFn ? this.validateCodeFn(trimmed) : null;
+    if (conflictMsg) {
+      const toast = await this.toastCtrl.create({
+        message: conflictMsg,
+        duration: 3800,
+        color: 'warning'
+      });
+      await toast.present();
+      return;
+    }
+
+    this.savingCode = true;
+    try {
+      await this.onSaveCodeRename(trimmed);
+      this.editingCode = false;
+    } finally {
+      this.savingCode = false;
+    }
   }
 
   public async saveMetadata(): Promise<void> {

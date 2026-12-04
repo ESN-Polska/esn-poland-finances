@@ -35,6 +35,9 @@
             [placeholder]="'FINANCES.MODALS.BUDGET_LINE.CODE_PH' | translate"
           ></ion-input>
         </ion-item>
+        <small class="codeRenameHint" *ngIf="isCodeEditable && !isNew && code.trim() && code.trim() !== (lineItem?.code || '').trim()">
+          {{ 'FINANCES.BUDGET.CODE_RENAME_CASCADE_HINT' | translate }}
+        </small>
       </div>
 
       <div class="fieldCol amountCol">

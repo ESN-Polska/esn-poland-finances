@@ -263,6 +263,7 @@
   color: var(--ion-color-step-500, #64748b);
 }
 
+:host-context(body.dark),
 body.dark {
   .toolbarCard,
   .tableCard {

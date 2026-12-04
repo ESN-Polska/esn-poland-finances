@@ -17,28 +17,51 @@
           </button>
         </div>
 
-        <div class="toolbarActions" *ngIf="canEdit && !isArchived">
+        <div class="toolbarActions">
           <ion-button
-            *ngIf="isKsefEnabled"
             fill="outline"
-            color="secondary"
-            class="addDocBtn"
-            [disabled]="syncingKsef"
-            (click)="syncKsefNow()"
+            size="small"
+            color="medium"
+            (click)="exportDocuments('CSV')"
+            [title]="'FINANCES.EXPORT.CSV_TITLE' | translate"
           >
-            <ion-icon slot="start" name="sync-outline"></ion-icon>
-            {{ (syncingKsef ? 'FINANCES.DOCUMENTS.KSEF_SYNCING' : 'FINANCES.DOCUMENTS.SYNC_KSEF_BTN') | translate }}
+            <ion-icon slot="start" name="download-outline"></ion-icon>
+            CSV
+          </ion-button>
+          <ion-button
+            fill="outline"
+            size="small"
+            color="medium"
+            (click)="exportDocuments('PDF')"
+            [title]="'FINANCES.EXPORT.PDF_TITLE' | translate"
+          >
+            <ion-icon slot="start" name="document-text-outline"></ion-icon>
+            PDF
           </ion-button>
 
-          <ion-button
-            fill="solid"
-            color="primary"
-            class="addDocBtn"
-            (click)="openAddDocumentModal()"
-          >
-            <ion-icon slot="start" name="add-circle-outline"></ion-icon>
-            {{ 'FINANCES.DOCUMENTS.ADD_DOC' | translate }}
-          </ion-button>
+          <ng-container *ngIf="canEdit && !isArchived">
+            <ion-button
+              *ngIf="isKsefEnabled"
+              fill="outline"
+              color="secondary"
+              class="addDocBtn"
+              [disabled]="syncingKsef"
+              (click)="syncKsefNow()"
+            >
+              <ion-icon slot="start" name="sync-outline"></ion-icon>
+              {{ (syncingKsef ? 'FINANCES.DOCUMENTS.KSEF_SYNCING' : 'FINANCES.DOCUMENTS.SYNC_KSEF_BTN') | translate }}
+            </ion-button>
+
+            <ion-button
+              fill="solid"
+              color="primary"
+              class="addDocBtn"
+              (click)="openAddDocumentModal()"
+            >
+              <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+              {{ 'FINANCES.DOCUMENTS.ADD_DOC' | translate }}
+            </ion-button>
+          </ng-container>
         </div>
       </div>
 
@@ -285,25 +308,25 @@
 
               <!-- Gross -->
               <td class="colAmount grossAmount" [class.activeCalcCell]="isDocUsingGross(doc)">
-                <div class="amtPrimary">{{ doc.grossAmount | financeNumber }}</div>
-                <div class="fxSubHint" *ngIf="doc.currency === 'EUR' && doc.exchangeRate">
-                  {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ ((doc.grossAmount || 0) * doc.exchangeRate) | financeNumber:{ currency: 'PLN' } }}
+                <div class="amtPrimary">{{ (doc.originalCurrency ? (doc.originalGrossAmount ?? doc.grossAmount) : doc.grossAmount) | financeNumber }}</div>
+                <div class="fxSubHint" *ngIf="(doc.currency === 'EUR' || doc.originalCurrency) && doc.exchangeRate">
+                  {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ (doc.originalCurrency ? doc.grossAmount : ((doc.grossAmount || 0) * doc.exchangeRate)) | financeNumber:{ currency: 'PLN' } }}
                 </div>
               </td>
 
               <!-- VAT -->
               <td class="colAmount">
-                <div class="amtPrimary">{{ doc.vatAmount | financeNumber }}</div>
-                <div class="fxSubHint" *ngIf="doc.currency === 'EUR' && doc.exchangeRate">
-                  {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ ((doc.vatAmount || 0) * doc.exchangeRate) | financeNumber:{ currency: 'PLN' } }}
+                <div class="amtPrimary">{{ (doc.originalCurrency ? (doc.originalVatAmount ?? 0) : doc.vatAmount) | financeNumber }}</div>
+                <div class="fxSubHint" *ngIf="(doc.currency === 'EUR' || doc.originalCurrency) && doc.exchangeRate">
+                  {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ (doc.originalCurrency ? doc.vatAmount : ((doc.vatAmount || 0) * doc.exchangeRate)) | financeNumber:{ currency: 'PLN' } }}
                 </div>
               </td>
 
               <!-- Net -->
               <td class="colAmount netAmount" [class.activeCalcCell]="!isDocUsingGross(doc)">
-                <div class="amtPrimary">{{ doc.netAmount | financeNumber }}</div>
-                <div class="fxSubHint" *ngIf="doc.currency === 'EUR' && doc.exchangeRate">
-                  {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ ((doc.netAmount || 0) * doc.exchangeRate) | financeNumber:{ currency: 'PLN' } }}
+                <div class="amtPrimary">{{ (doc.originalCurrency ? (doc.originalNetAmount ?? doc.netAmount) : doc.netAmount) | financeNumber }}</div>
+                <div class="fxSubHint" *ngIf="(doc.currency === 'EUR' || doc.originalCurrency) && doc.exchangeRate">
+                  {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ (doc.originalCurrency ? doc.netAmount : ((doc.netAmount || 0) * doc.exchangeRate)) | financeNumber:{ currency: 'PLN' } }}
                 </div>
               </td>
 
@@ -311,21 +334,22 @@
               <td class="colCurrency">
                 <span
                   class="currencyBadge"
-                  [class.pln]="(doc.currency || 'PLN') === 'PLN'"
-                  [class.eur]="doc.currency === 'EUR'"
-                  [title]="doc.currency === 'EUR' && doc.exchangeRate ? ('1 EUR = ' + doc.exchangeRate + ' PLN (' + (doc.exchangeDate || '') + ')') : ''"
+                  [class.pln]="!doc.originalCurrency && (doc.currency || 'PLN') === 'PLN'"
+                  [class.eur]="!doc.originalCurrency && doc.currency === 'EUR'"
+                  [class.other]="!!doc.originalCurrency"
+                  [title]="(doc.currency === 'EUR' || doc.originalCurrency) && doc.exchangeRate ? ('1 ' + (doc.originalCurrency || 'EUR') + ' = ' + doc.exchangeRate + ' PLN (' + (doc.exchangeDate || '') + ')') : ''"
                 >
-                  {{ doc.currency || 'PLN' }}
+                  {{ doc.originalCurrency || doc.currency || 'PLN' }}
                 </span>
                 <div
                   class="fxSubHint center"
-                  *ngIf="doc.currency === 'EUR' && doc.exchangeRate"
+                  *ngIf="(doc.currency === 'EUR' || doc.originalCurrency) && doc.exchangeRate"
                   [title]="doc.exchangeDate ? ('FINANCES.DOCUMENTS.FX_RATE_DATE' | translate:{ date: (doc.exchangeDate | appDate) }) : ''"
                 >
                   {{ 'REQUESTS.FIELDS.EXCHANGE_RATE' | translate }}:
                   <a
                     *ngIf="doc.exchangeDate; else plainRateTpl"
-                    [href]="'https://api.nbp.pl/api/exchangerates/rates/A/EUR/' + doc.exchangeDate + '/'"
+                    [href]="'https://api.nbp.pl/api/exchangerates/rates/A/' + (doc.originalCurrency || 'EUR') + '/' + doc.exchangeDate + '/'"
                     target="_blank"
                     rel="noopener noreferrer"
                     class="nbpInlineLink"

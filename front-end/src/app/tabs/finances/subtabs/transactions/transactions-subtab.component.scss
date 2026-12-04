@@ -252,9 +252,11 @@
 
     .toolbarActions {
       width: 100%;
+      flex-wrap: wrap;
 
       .importBtn {
-        width: 100%;
+        flex: 1;
+        min-width: 140px;
       }
     }
 
@@ -671,6 +673,7 @@
   }
 }
 
+:host-context(body.dark),
 body.dark {
   .settlementsBadgeGroup .linkedPillBtn {
     &.docPill {

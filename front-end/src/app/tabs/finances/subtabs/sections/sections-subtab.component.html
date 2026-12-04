@@ -27,6 +27,27 @@
         </div>
 
         <ion-button
+          fill="outline"
+          size="small"
+          color="medium"
+          (click)="exportSections('CSV')"
+          [title]="'FINANCES.EXPORT.CSV_TITLE' | translate"
+        >
+          <ion-icon slot="start" name="download-outline"></ion-icon>
+          CSV
+        </ion-button>
+        <ion-button
+          fill="outline"
+          size="small"
+          color="medium"
+          (click)="exportSections('PDF')"
+          [title]="'FINANCES.EXPORT.PDF_TITLE' | translate"
+        >
+          <ion-icon slot="start" name="document-text-outline"></ion-icon>
+          PDF
+        </ion-button>
+
+        <ion-button
           *ngIf="canEdit && !isArchived"
           fill="solid"
           color="primary"

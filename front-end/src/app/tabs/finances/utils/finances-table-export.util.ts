@@ -1,0 +1,376 @@
+import { CsvExportSettings, DEFAULT_CSV_EXPORT_SETTINGS } from '@models/configurations.model';
+import { downloadCsvFile, openPrintablePdf, resolveExportAssetUrl } from '../subtabs/budget/budget-export.util';
+
+export interface FinancesExportColumn<T> {
+  header: string;
+  value: (row: T) => string | number | boolean | null | undefined;
+  align?: 'left' | 'right' | 'center';
+  isNumeric?: boolean;
+  decimals?: number;
+}
+
+export interface FinancesExportFilterChip {
+  label: string;
+  value: string;
+}
+
+export interface FinancesExportKpi {
+  label: string;
+  value: string;
+}
+
+export interface FinancesTableExportOptions<T> {
+  title: string;
+  subtitle?: string;
+  filenameBase: string;
+  columns: FinancesExportColumn<T>[];
+  rows: T[];
+  activeFilters?: FinancesExportFilterChip[];
+  kpis?: FinancesExportKpi[];
+  csvSettings?: CsvExportSettings;
+  isEn?: boolean;
+  logoUrl?: string;
+  landscape?: boolean;
+}
+
+function escapeHtml(val: unknown): string {
+  if (val === null || val === undefined) return '';
+  return String(val)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatCsvValue(
+  raw: string | number | boolean | null | undefined,
+  col: FinancesExportColumn<unknown>,
+  settings: CsvExportSettings
+): string {
+  if (raw === null || raw === undefined) return '""';
+  if (typeof raw === 'boolean') {
+    const str = settings.booleanFormat === '1_0' ? (raw ? '1' : '0') : raw ? 'TRUE' : 'FALSE';
+    return `"${str}"`;
+  }
+  if (typeof raw === 'number' && !isNaN(raw)) {
+    const decimals = col.decimals ?? 2;
+    let numStr = raw.toFixed(decimals);
+    if (settings.decimalSeparator === ',') {
+      numStr = numStr.replace('.', ',');
+    }
+    return `"${numStr}"`;
+  }
+  const clean = String(raw).replace(/\r?\n/g, ' ').replace(/"/g, '""');
+  return `"${clean}"`;
+}
+
+function formatPdfCell(
+  raw: string | number | boolean | null | undefined,
+  col: FinancesExportColumn<unknown>,
+  isEn: boolean
+): string {
+  if (raw === null || raw === undefined || raw === '') return '—';
+  if (typeof raw === 'boolean') {
+    if (isEn) return raw ? 'Yes' : 'No';
+    return raw ? 'Tak' : 'Nie';
+  }
+  if (typeof raw === 'number' && !isNaN(raw)) {
+    const decimals = col.decimals ?? 2;
+    return raw.toLocaleString(isEn ? 'en-US' : 'pl-PL', {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals
+    });
+  }
+  return escapeHtml(raw);
+}
+
+/**
+ * Exports any Finances table dataset to a UTF-8 CSV file respecting user delimiter/decimal settings.
+ */
+export function exportFinancesTableToCsv<T>(options: FinancesTableExportOptions<T>): void {
+  const settings = options.csvSettings || DEFAULT_CSV_EXPORT_SETTINGS;
+  const delimiter = settings.delimiter || ',';
+  const rows = options.rows || [];
+
+  const headerLine = options.columns
+    .map((c) => `"${String(c.header).replace(/"/g, '""')}"`)
+    .join(delimiter);
+
+  const dataLines = rows.map((row) =>
+    options.columns
+      .map((col) => formatCsvValue(col.value(row), col as FinancesExportColumn<unknown>, settings))
+      .join(delimiter)
+  );
+
+  const rawCsv = [headerLine, ...dataLines].join('\r\n');
+  const bom = settings.includeBom !== false ? '\uFEFF' : '';
+  const todayStr = new Date().toISOString().substring(0, 10);
+  downloadCsvFile(`${bom}${rawCsv}`, `${options.filenameBase}_${todayStr}.csv`);
+}
+
+/**
+ * Generates an ESN-branded printable A4 HTML table report and opens it for Save as PDF / Print.
+ */
+export function exportFinancesTableToPdf<T>(options: FinancesTableExportOptions<T>): boolean {
+  const isEn = Boolean(options.isEn);
+  const rows = options.rows || [];
+  const activeFilters = (options.activeFilters || []).filter((f) => f && f.value);
+  const kpis = options.kpis || [];
+  const generatedAt = new Date().toLocaleString(isEn ? 'en-GB' : 'pl-PL');
+  const orientationCss = options.landscape !== false ? 'A4 landscape' : 'A4 portrait';
+  const baseHref = typeof document !== 'undefined' && document.baseURI
+    ? document.baseURI
+    : (typeof window !== 'undefined' && window.location?.origin ? `${window.location.origin}/` : '');
+  const resolvedLogoUrl = resolveExportAssetUrl(options.logoUrl);
+
+  const filtersHtml = activeFilters.length
+    ? `<div class="filters-bar">
+        <span class="filters-title">${isEn ? 'Active filters:' : 'Aktywne filtry:'}</span>
+        ${activeFilters
+          .map((f) => `<span class="filter-chip"><strong>${escapeHtml(f.label)}:</strong> ${escapeHtml(f.value)}</span>`)
+          .join('')}
+      </div>`
+    : `<div class="filters-bar muted">${isEn ? 'Filters: None (all records in view)' : 'Filtry: Brak (wszystkie rekordy w widoku)'}</div>`;
+
+  const kpisHtml = kpis.length
+    ? `<div class="kpis-grid">
+        ${kpis
+          .map(
+            (k) => `<div class="kpi-card">
+              <div class="kpi-lbl">${escapeHtml(k.label)}</div>
+              <div class="kpi-val">${escapeHtml(k.value)}</div>
+            </div>`
+          )
+          .join('')}
+      </div>`
+    : '';
+
+  const theadHtml = `<tr>${options.columns
+    .map((c) => {
+      const align = c.align || (c.isNumeric ? 'right' : 'left');
+      return `<th style="text-align: ${align};">${escapeHtml(c.header)}</th>`;
+    })
+    .join('')}</tr>`;
+
+  const tbodyHtml =
+    rows.length > 0
+      ? rows
+          .map(
+            (row) =>
+              `<tr>${options.columns
+                .map((c) => {
+                  const align = c.align || (c.isNumeric ? 'right' : 'left');
+                  const numClass = c.isNumeric ? ' num' : '';
+                  return `<td class="${numClass.trim()}" style="text-align: ${align};">${formatPdfCell(
+                    c.value(row),
+                    c as FinancesExportColumn<unknown>,
+                    isEn
+                  )}</td>`;
+                })
+                .join('')}</tr>`
+          )
+          .join('')
+      : `<tr><td colspan="${options.columns.length}" style="text-align:center; padding:18px; color:#64748b;">${
+          isEn ? 'No matching records.' : 'Brak pasujących rekordów.'
+        }</td></tr>`;
+
+  const html = `<!DOCTYPE html>
+<html lang="${isEn ? 'en' : 'pl'}">
+<head>
+  <meta charset="utf-8" />
+  ${baseHref ? `<base href="${escapeHtml(baseHref)}" />` : ''}
+  <title>${escapeHtml(options.title)}</title>
+  <style>
+    @page { size: ${orientationCss}; margin: 12mm 11mm 15mm 11mm; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: #0f172a;
+      margin: 0;
+      padding: 18px 22px 56px;
+      font-size: 11px;
+      line-height: 1.38;
+      background: #ffffff;
+    }
+    .header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      border-bottom: 2px solid #00aeef;
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+    }
+    h1 {
+      margin: 0 0 3px 0;
+      font-size: 17px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .subtitle {
+      font-size: 11px;
+      color: #475569;
+    }
+    .meta-right {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 4px;
+      font-size: 10px;
+      color: #64748b;
+    }
+    .doc-logo {
+      height: 36px;
+      object-fit: contain;
+    }
+    .filters-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 10px;
+      border-radius: 6px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      margin-bottom: 10px;
+      font-size: 10px;
+    }
+    .filters-bar.muted { color: #64748b; }
+    .filters-title { font-weight: 700; color: #334155; }
+    .filter-chip {
+      background: #e0f2fe;
+      color: #0369a1;
+      padding: 2px 7px;
+      border-radius: 4px;
+    }
+    .kpis-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .kpi-card {
+      padding: 7px 11px;
+      border-radius: 6px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      min-width: 120px;
+    }
+    .kpi-lbl {
+      font-size: 9px;
+      text-transform: uppercase;
+      font-weight: 700;
+      color: #64748b;
+      margin-bottom: 2px;
+    }
+    .kpi-val {
+      font-size: 13px;
+      font-weight: 800;
+      color: #0f172a;
+      font-variant-numeric: tabular-nums;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 4px;
+      font-size: 10px;
+    }
+    th {
+      background: #0f172a;
+      color: #ffffff;
+      font-weight: 700;
+      text-transform: uppercase;
+      font-size: 9px;
+      letter-spacing: 0.03em;
+      padding: 6px 7px;
+      border: 1px solid #1e293b;
+      white-space: nowrap;
+    }
+    td {
+      padding: 5px 7px;
+      border: 1px solid #e2e8f0;
+      vertical-align: top;
+      word-break: break-word;
+    }
+    tbody tr:nth-child(even) td {
+      background: #f8fafc;
+    }
+    td.num {
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .rainbow-footer {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 5px;
+      background: linear-gradient(to right, #F15A24 0%, #F15A24 20%, #7AC143 20%, #7AC143 40%, #00AEEF 40%, #00AEEF 60%, #EC008C 60%, #EC008C 80%, #2E3192 80%, #2E3192 100%);
+    }
+    .print-toolbar {
+      position: fixed;
+      bottom: 18px;
+      right: 22px;
+      display: flex;
+      gap: 8px;
+      background: rgba(15, 23, 42, 0.92);
+      padding: 8px 12px;
+      border-radius: 28px;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
+    }
+    .print-toolbar button {
+      padding: 7px 14px;
+      border: none;
+      border-radius: 20px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-print { background: #00aeef; color: #ffffff; }
+    .btn-close { background: #334155; color: #e2e8f0; }
+    @media print {
+      * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+      body { padding: 0 !important; }
+      .no-print { display: none !important; }
+      tr { page-break-inside: avoid !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="header-row">
+    <div>
+      <h1>${escapeHtml(options.title)}</h1>
+      ${options.subtitle ? `<div class="subtitle">${escapeHtml(options.subtitle)}</div>` : ''}
+    </div>
+    <div class="meta-right">
+      ${resolvedLogoUrl ? `<img src="${escapeHtml(resolvedLogoUrl)}" alt="Logo" class="doc-logo" />` : ''}
+      <span>${isEn ? 'Records' : 'Rekordów'}: <strong>${rows.length}</strong> • ${escapeHtml(generatedAt)}</span>
+    </div>
+  </div>
+
+  ${filtersHtml}
+  ${kpisHtml}
+
+  <table>
+    <thead>${theadHtml}</thead>
+    <tbody>${tbodyHtml}</tbody>
+  </table>
+
+  <div class="rainbow-footer"></div>
+
+  <div class="no-print print-toolbar">
+    <button type="button" class="btn-print" onclick="window.print()">${isEn ? 'Print / Save as PDF' : 'Drukuj / Zapisz jako PDF'}</button>
+    <button type="button" class="btn-close" onclick="window.close()">${isEn ? 'Close tab' : 'Zamknij kartę'}</button>
+  </div>
+
+  <script>
+    window.addEventListener('load', function() {
+      setTimeout(function() { try { window.print(); } catch (e) {} }, 250);
+    });
+  </script>
+</body>
+</html>`;
+
+  return openPrintablePdf(html);
+}

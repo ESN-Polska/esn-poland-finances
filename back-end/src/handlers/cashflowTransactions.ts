@@ -4,6 +4,7 @@ import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { syncTransactionToTargets } from '../services/financesSync';
 import { resolveNbpEurRateBeforeDate, resolveNbpEurRatesForDates } from '../services/nbpExchangeRate';
+import { assertYearOpenForMutation } from '../services/closedYearGuard';
 import { matchesSearch, normalizeSearchText } from '../models/search.util';
 import { paginateItems, parsePaginationParams } from '../utils/pagination';
 
@@ -61,7 +62,13 @@ class CashflowTransactionsRC extends ResourceController {
       this.user.isManager ||
       this.user.isAuditor ||
       this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      this.user.hasPermission(AppPermission.FINANCES.TRANSACTIONS);
+      this.user.hasPermission(AppPermission.FINANCES.TRANSACTIONS) ||
+      this.user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
+      this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
+      this.user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
+      this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
+      this.user.hasPermission(AppPermission.FINANCES.ADVANCES) ||
+      this.user.hasPermission(AppPermission.FINANCES.DELEGATIONS);
 
     if (!canView) {
       this.returnStatusCode = 403;
@@ -142,6 +149,7 @@ class CashflowTransactionsRC extends ResourceController {
     const yearParam = forcedYear || (this.pathParameters as any)?.year || (this.queryParams as any)?.year || (this.pathParameters as any)?.id;
     const year = typeof yearParam === 'number' ? yearParam : parseInt(yearParam, 10);
     const pagination = parsePaginationParams(this.queryParams);
+    const exportAll = this.queryParams?.exportAll === '1' || this.queryParams?.exportAll === 'true';
 
     let records: BankTransactionRecord[];
     if (year && !isNaN(year)) {
@@ -157,6 +165,15 @@ class CashflowTransactionsRC extends ResourceController {
     } else {
       const all = await ddb.scan({ TableName: DDB_TABLES.transactions }).catch(() => []);
       records = (all || []).map((t: any) => new BankTransactionRecord(t));
+    }
+
+    if (exportAll) {
+      records.sort((a, b) => {
+        const dateComp = (b.bookingDate || '').localeCompare(a.bookingDate || '');
+        if (dateComp !== 0) return dateComp;
+        return (a.statementSequenceNumber || 0) - (b.statementSequenceNumber || 0);
+      });
+      return this.filterTransactions(records, pagination.search || String(this.queryParams?.search || ''));
     }
 
     if (pagination.enabled) {
@@ -209,6 +226,7 @@ class CashflowTransactionsRC extends ResourceController {
       tx.id = `tx_${Date.now()}`;
     }
     tx.updatedAt = new Date().toISOString();
+    assertYearOpenForMutation(this.configurations, tx.year);
 
     const existing = await ddb.get({
       TableName: DDB_TABLES.transactions,
@@ -261,6 +279,7 @@ class CashflowTransactionsRC extends ResourceController {
 
     if (isImport) {
       const defaultYear = parseInt(this.body?.year, 10) || new Date().getFullYear();
+      assertYearOpenForMutation(this.configurations, defaultYear);
       const rawList: any[] = Array.isArray(this.body?.transactions) ? this.body.transactions : [];
 
       let imported = 0;
@@ -286,6 +305,7 @@ class CashflowTransactionsRC extends ResourceController {
         const balanceAfter = Number(item.balanceAfter) || 0;
         const statementSequenceNumber = Number(item.statementSequenceNumber) || 0;
         const txYear = parseInt(bookingDate.split('-')[0], 10) || item.year || defaultYear;
+        assertYearOpenForMutation(this.configurations, txYear);
 
         const hash = item.id || BankTransactionRecord.generateHash(
           accountIban,
@@ -363,6 +383,10 @@ class CashflowTransactionsRC extends ResourceController {
       TableName: DDB_TABLES.transactions,
       Key: { id }
     }).catch(() => null);
+
+    if (existing?.year) {
+      assertYearOpenForMutation(this.configurations, existing.year);
+    }
 
     await ddb.delete({
       TableName: DDB_TABLES.transactions,

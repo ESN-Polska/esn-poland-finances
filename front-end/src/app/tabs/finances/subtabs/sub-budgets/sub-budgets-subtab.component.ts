@@ -20,6 +20,7 @@ import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { AppPermission } from '@models/configurations.model';
 import { SubBudgetEditModalComponent } from '../../modals/sub-budget-edit-modal/sub-budget-edit-modal.component';
 import { BudgetLinkedItemsModalComponent } from '../../modals/budget-linked-items-modal/budget-linked-items-modal.component';
+import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip } from '../../utils/finances-table-export.util';
 
 export type SubBudgetActivityFilter = 'ALL' | 'ACTIVE' | 'INACTIVE';
 
@@ -594,6 +595,109 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
   // ==========================================
   // SUB-BUDGETS CRUD & REORDERING
   // ==========================================
+
+  exportSubBudgets(format: 'CSV' | 'PDF'): void {
+    const year = this.stateService.activeYear;
+    const isEn = this.app.currentLanguage === 'en';
+    interface SubBudgetExportRow {
+      kind: string;
+      groupOrFolder: string;
+      code: string;
+      name: string;
+      parentLine: string;
+      planned: number;
+      revenue: number;
+      cost: number;
+      result: number;
+      status: string;
+    }
+
+    const folderMap = new Map(this.folders.map((f) => [f.id, f.name]));
+    const rows: SubBudgetExportRow[] = [];
+
+    for (const grp of this.operationalBudgets) {
+      const fName = grp.folderId ? (folderMap.get(grp.folderId) || '') : '';
+      const groupLabel = [fName, grp.name].filter(Boolean).join(' / ');
+      if (grp.lines && grp.lines.length > 0) {
+        for (const ln of grp.lines) {
+          rows.push({
+            kind: 'GROUP',
+            groupOrFolder: groupLabel,
+            code: ln.code || '',
+            name: ln.name || '',
+            parentLine: ln.expenseBudgetCode || grp.expenseBudgetCode || '',
+            planned: Number(ln.plannedAmount) || 0,
+            revenue: 0,
+            cost: Number(ln.actualAmount) || 0,
+            result: Math.round(((Number(ln.plannedAmount) || 0) - (Number(ln.actualAmount) || 0)) * 100) / 100,
+            status: grp.isActive !== false ? 'ACTIVE' : 'INACTIVE'
+          });
+        }
+      } else {
+        rows.push({
+          kind: 'GROUP',
+          groupOrFolder: fName,
+          code: grp.code || '',
+          name: grp.name || '',
+          parentLine: grp.expenseBudgetCode || '',
+          planned: Number(grp.plannedAmount) || 0,
+          revenue: 0,
+          cost: Number(grp.totalCost) || 0,
+          result: Number(grp.actualResult) || 0,
+          status: grp.isActive !== false ? 'ACTIVE' : 'INACTIVE'
+        });
+      }
+    }
+
+    for (const ev of this.eventMeetings) {
+      const fName = ev.folderId ? (folderMap.get(ev.folderId) || '') : '';
+      rows.push({
+        kind: 'EVENT',
+        groupOrFolder: fName,
+        code: ev.code || '',
+        name: ev.name || '',
+        parentLine: [ev.revenueBudgetCode, ev.expenseBudgetCode].filter(Boolean).join(' / '),
+        planned: Number(ev.plannedAmount) || 0,
+        revenue: Number(ev.totalRevenue) || 0,
+        cost: Number(ev.totalCost) || 0,
+        result: Number(ev.actualResult) || 0,
+        status: ev.status || ''
+      });
+    }
+
+    const activeFilters: FinancesExportFilterChip[] = [];
+    if (this.searchQuery.trim()) activeFilters.push({ label: this.translate.instant('COMMON.SEARCH'), value: this.searchQuery.trim() });
+    if (this.activityFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.STATUS'), value: this.activityFilter });
+
+    const opts = {
+      title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.SUB_BUDGETS')} (${year})`,
+      subtitle: `ESN Poland • ${year}`,
+      filenameBase: `subbudgets_${year}`,
+      rows,
+      activeFilters,
+      csvSettings: this.app.configurations?.csvExportSettings,
+      isEn,
+      logoUrl: this.app.getOrganisationLogo(),
+      columns: [
+        { header: this.translate.instant('COMMON.TYPE'), value: (r: SubBudgetExportRow) => r.kind },
+        { header: this.translate.instant('FINANCES.MEETINGS.FOLDER_LABEL'), value: (r: SubBudgetExportRow) => r.groupOrFolder },
+        { header: this.translate.instant('COMMON.CODE'), value: (r: SubBudgetExportRow) => r.code },
+        { header: this.translate.instant('COMMON.NAME'), value: (r: SubBudgetExportRow) => r.name },
+        { header: this.translate.instant('COMMON.BUDGET_LINE'), value: (r: SubBudgetExportRow) => r.parentLine },
+        { header: this.translate.instant('COMMON.PLAN'), value: (r: SubBudgetExportRow) => r.planned, isNumeric: true },
+        { header: this.translate.instant('COMMON.REVENUE'), value: (r: SubBudgetExportRow) => r.revenue, isNumeric: true },
+        { header: this.translate.instant('COMMON.EXPENSES'), value: (r: SubBudgetExportRow) => r.cost, isNumeric: true },
+        { header: this.translate.instant('FINANCES.MEETINGS.COL_RESULT'), value: (r: SubBudgetExportRow) => r.result, isNumeric: true },
+        { header: this.translate.instant('COMMON.STATUS'), value: (r: SubBudgetExportRow) => r.status }
+      ]
+    };
+
+    if (format === 'CSV') {
+      exportFinancesTableToCsv(opts);
+    } else {
+      exportFinancesTableToPdf(opts);
+    }
+  }
 
   async openAddSubBudgetModal(
     kind: SubBudgetKind = 'EVENT',

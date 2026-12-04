@@ -129,6 +129,7 @@
   padding: 6px 12px;
 }
 
+:host-context(body.dark),
 body.dark {
   .nipChip {
     &.sectionNip {

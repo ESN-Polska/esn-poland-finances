@@ -48,7 +48,9 @@ import {
   NumberFormatMode,
   DateFormatOption,
   DEFAULT_FINANCES_CONFIGURATIONS,
-  DEFAULT_KSEF_CONFIGURATION
+  DEFAULT_KSEF_CONFIGURATION,
+  ClosedYearAttachment,
+  ClosedYearRecord
 } from '@models/configurations.model';
 import { isValidPolishNip, normalizeNip } from '@models/nip.util';
 import { User } from '@models/user.model';
@@ -129,6 +131,8 @@ export class ConfigurationsPage implements OnInit {
   openingBalanceBudgetMap: Record<number, AnnualBudget | null> = {};
   isOpeningBalanceLoading: boolean = false;
   isUpdatingOpeningBalanceLock: boolean = false;
+  uploadingClosedYearSlot: string | null = null;
+  closedYearSignedUrlsMap: Record<number, { statement: ClosedYearAttachment[]; resolution: ClosedYearAttachment[] }> = {};
 
   // KSeF Settings & Credentials state
   ksefStatusLoading: boolean = false;
@@ -1208,6 +1212,7 @@ export class ConfigurationsPage implements OnInit {
       }
       this.app.updateTitle();
       this.financesStateService.refreshAvailableYears(this.configurations.financesConfig?.firstYear);
+      this.financesStateService.refreshArchivedStatus();
       if (!silent) {
         const toast = await this.toastCtrl.create({
           message: this.translate.instant('COMMON.OPERATION_COMPLETED'),
@@ -2178,13 +2183,232 @@ export class ConfigurationsPage implements OnInit {
     if (!year) return;
     this.isOpeningBalanceLoading = true;
     try {
-      const budget = await this.financesService.getBudget(year);
+      const [budget, closedAtts] = await Promise.all([
+        this.financesService.getBudget(year).catch(() => null),
+        this.financesService.getClosedYearAttachments(year).catch(() => null)
+      ]);
       this.openingBalanceBudgetMap[year] = budget;
-    } catch {
-      this.openingBalanceBudgetMap[year] = null;
+      if (closedAtts) {
+        this.closedYearSignedUrlsMap[year] = {
+          statement: closedAtts.financialStatementAttachments || [],
+          resolution: closedAtts.resolutionAttachments || []
+        };
+      }
     } finally {
       this.isOpeningBalanceLoading = false;
     }
+  }
+
+  getClosedYearEntry(year: number): ClosedYearRecord | undefined {
+    return this.configurations?.financesConfig?.closedYears?.[String(year)];
+  }
+
+  isYearClosedInConfig(year: number): boolean {
+    return Boolean(this.getClosedYearEntry(year)?.isClosed);
+  }
+
+  getClosedYearSlotFiles(year: number, slot: 'statement' | 'resolution'): ClosedYearAttachment[] {
+    const signed = this.closedYearSignedUrlsMap[year]?.[slot];
+    const entry = this.getClosedYearEntry(year);
+    const raw =
+      slot === 'statement'
+        ? entry?.financialStatementAttachments || []
+        : entry?.resolutionAttachments || [];
+    if (!signed?.length) return raw;
+    return raw.map((att, i) => ({
+      ...att,
+      url: signed[i]?.url || att.url
+    }));
+  }
+
+  async onUploadClosedYearFiles(
+    year: number,
+    slot: 'statement' | 'resolution',
+    event: Event
+  ): Promise<void> {
+    if (!this.canModifyFinances()) return;
+    const input = event.target as HTMLInputElement;
+    const files = input?.files ? Array.from(input.files) : [];
+    if (files.length === 0) return;
+
+    this.uploadingClosedYearSlot = `${year}:${slot}`;
+    const loading = await this.loadingCtrl.create({ message: this.translate.instant('COMMON.UPLOADING') });
+    await loading.present();
+    try {
+      const uploaded: ClosedYearAttachment[] = [];
+      for (const file of files) {
+        const res = await this.mediaService.uploadDocument(file);
+        uploaded.push({
+          fileId: res.id,
+          fileName: file.name,
+          name: file.name,
+          fileSize: file.size,
+          contentType: file.type || 'application/octet-stream',
+          s3Key: res.s3Key,
+          url: res.url,
+          uploadedAt: new Date().toISOString()
+        });
+      }
+
+      const updated = new Configurations(this.configurations);
+      if (!updated.financesConfig) updated.financesConfig = { ...DEFAULT_FINANCES_CONFIGURATIONS };
+      if (!updated.financesConfig.closedYears) updated.financesConfig.closedYears = {};
+      const key = String(year);
+      const existing: ClosedYearRecord = updated.financesConfig.closedYears[key]
+        ? { ...updated.financesConfig.closedYears[key] }
+        : { year, isClosed: false, financialStatementAttachments: [], resolutionAttachments: [] };
+
+      if (slot === 'statement') {
+        existing.financialStatementAttachments = [
+          ...(existing.financialStatementAttachments || []),
+          ...uploaded
+        ];
+      } else {
+        existing.resolutionAttachments = [
+          ...(existing.resolutionAttachments || []),
+          ...uploaded
+        ];
+      }
+      updated.financesConfig.closedYears[key] = existing;
+      const ok = await this.updateConfigurations(updated, { noLoading: true });
+      if (ok) {
+        await this.loadOpeningBalanceForYear(year);
+      }
+    } catch (err: any) {
+      const toast = await this.toastCtrl.create({
+        message: err?.message || this.translate.instant('CONFIGURATIONS.FINANCES_YEAR_CLOSURE_UPLOAD_ERROR'),
+        duration: 4000,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      this.uploadingClosedYearSlot = null;
+      if (input) input.value = '';
+      await loading.dismiss();
+    }
+  }
+
+  async removeClosedYearFile(
+    year: number,
+    slot: 'statement' | 'resolution',
+    index: number
+  ): Promise<void> {
+    if (!this.canModifyFinances()) return;
+    const entry = this.getClosedYearEntry(year);
+    if (!entry) return;
+
+    const currentList =
+      slot === 'statement'
+        ? entry.financialStatementAttachments || []
+        : entry.resolutionAttachments || [];
+    if (entry.isClosed && currentList.length <= 1) {
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('CONFIGURATIONS.FINANCES_YEAR_CLOSURE_FILES_REQUIRED', { year }),
+        duration: 3500,
+        color: 'warning'
+      });
+      await toast.present();
+      return;
+    }
+
+    const updated = new Configurations(this.configurations);
+    if (!updated.financesConfig) updated.financesConfig = { ...DEFAULT_FINANCES_CONFIGURATIONS };
+    if (!updated.financesConfig.closedYears) updated.financesConfig.closedYears = {};
+    const key = String(year);
+    const nextEntry: ClosedYearRecord = { ...(updated.financesConfig.closedYears[key] || { year, isClosed: false }) };
+    if (slot === 'statement') {
+      nextEntry.financialStatementAttachments = (nextEntry.financialStatementAttachments || []).filter((_, i) => i !== index);
+    } else {
+      nextEntry.resolutionAttachments = (nextEntry.resolutionAttachments || []).filter((_, i) => i !== index);
+    }
+    updated.financesConfig.closedYears[key] = nextEntry;
+    const ok = await this.updateConfigurations(updated);
+    if (ok) {
+      await this.loadOpeningBalanceForYear(year);
+    }
+  }
+
+  async onYearClosedToggleChange(year: number, event: any, toggle?: any): Promise<void> {
+    const close = Boolean(event?.detail?.checked);
+    const currentClosed = this.isYearClosedInConfig(year);
+    if (close === currentClosed) return;
+    await this.setYearClosedStatus(year, close, toggle);
+  }
+
+  async setYearClosedStatus(year: number, close: boolean, toggle?: any): Promise<void> {
+    const currentClosed = this.isYearClosedInConfig(year);
+    const revertToggle = () => {
+      if (toggle) {
+        toggle.checked = currentClosed;
+      }
+    };
+
+    if (!this.canModifyFinances()) {
+      revertToggle();
+      return;
+    }
+
+    const entry = this.getClosedYearEntry(year);
+    const stmtCount = (entry?.financialStatementAttachments || []).length;
+    const resCount = (entry?.resolutionAttachments || []).length;
+    if (close && (stmtCount === 0 || resCount === 0)) {
+      revertToggle();
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('CONFIGURATIONS.FINANCES_YEAR_CLOSURE_FILES_REQUIRED', { year }),
+        duration: 4000,
+        color: 'warning'
+      });
+      await toast.present();
+      return;
+    }
+
+    const applyChange = async () => {
+      const updated = new Configurations(this.configurations);
+      if (!updated.financesConfig) updated.financesConfig = { ...DEFAULT_FINANCES_CONFIGURATIONS };
+      if (!updated.financesConfig.closedYears) updated.financesConfig.closedYears = {};
+      const key = String(year);
+      const nextEntry: ClosedYearRecord = updated.financesConfig.closedYears[key]
+        ? { ...updated.financesConfig.closedYears[key] }
+        : { year, isClosed: false, financialStatementAttachments: [], resolutionAttachments: [] };
+      nextEntry.isClosed = close;
+      if (close) {
+        nextEntry.closedAt = new Date().toISOString();
+        nextEntry.closedBy = this.app.currentUser?.userId || '';
+      }
+      updated.financesConfig.closedYears[key] = nextEntry;
+      const ok = await this.updateConfigurations(updated);
+      if (!ok) {
+        revertToggle();
+        return;
+      }
+      this.financesStateService.refreshArchivedStatus();
+    };
+
+    if (!close) {
+      const alert = await this.alertCtrl.create({
+        header: this.translate.instant('CONFIGURATIONS.FINANCES_REOPEN_YEAR_CONFIRM_TITLE', { year }),
+        message: this.translate.instant('CONFIGURATIONS.FINANCES_REOPEN_YEAR_CONFIRM_MSG', { year }),
+        buttons: [
+          {
+            text: this.translate.instant('COMMON.CANCEL'),
+            role: 'cancel'
+          },
+          {
+            text: this.translate.instant('CONFIGURATIONS.FINANCES_REOPEN_YEAR_BTN', { year }),
+            role: 'confirm',
+            handler: () => { void applyChange(); }
+          }
+        ]
+      });
+      await alert.present();
+      const { role } = await alert.onDidDismiss();
+      if (role !== 'confirm') {
+        revertToggle();
+      }
+      return;
+    }
+
+    await applyChange();
   }
 
   isOpeningBalanceLockedForYear(year: number): boolean {
