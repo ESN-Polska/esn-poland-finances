@@ -215,9 +215,11 @@ export class AssignedContextsService {
         ? raw.subBudgets.map((m: any) => new MeetingRecord(m))
         : []
     };
-    const user = this.app.currentUser;
-    this.loadedForUserId = user ? user.userId || user.nickname || '' : null;
-    this.contextsSubject.next(normalized);
+    if (!options?.previewAll && !normalized.isPreviewingAll) {
+      const user = this.app.currentUser;
+      this.loadedForUserId = user ? user.userId || user.nickname || '' : null;
+      this.contextsSubject.next(normalized);
+    }
     return normalized;
   }
 
