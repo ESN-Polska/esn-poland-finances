@@ -44,6 +44,7 @@ export interface DocumentsPageQuery {
   currency?: 'ALL' | 'PLN' | 'EUR';
   dateFrom?: string;
   dateTo?: string;
+  sortOrder?: 'desc' | 'asc';
   targetId?: string;
 }
 
@@ -55,6 +56,7 @@ export interface TransactionsPageQuery {
   settlement?: 'ALL' | 'SETTLED' | 'UNSETTLED';
   dateFrom?: string;
   dateTo?: string;
+  sortOrder?: 'desc' | 'asc';
   targetId?: string;
 }
 
@@ -134,7 +136,12 @@ export class FinancesService {
 
   public async saveBudget(
     budget: AnnualBudget,
-    codeRenames?: Array<{ oldCode: string; newCode: string; codeType?: 'BUDGET_CODE' | 'OUT_OF_BUDGET_CODE' }>
+    codeRenames?: Array<{
+      oldCode: string;
+      newCode: string;
+      codeType?: 'BUDGET_CODE' | 'OUT_OF_BUDGET_CODE';
+      lineType?: 'REVENUE' | 'EXPENSE';
+    }>
   ): Promise<AnnualBudget> {
     const path = budget?.year ? ['budgets', budget.year.toString()] : 'budgets';
     const body = codeRenames?.length ? { ...(budget as any), codeRenames } : budget;
@@ -233,7 +240,8 @@ export class FinancesService {
       type: query.type || 'ALL',
       status: query.status || 'ALL',
       extra: query.extra || 'ALL',
-      currency: query.currency || 'ALL'
+      currency: query.currency || 'ALL',
+      sortOrder: query.sortOrder || 'desc'
     };
     if (search) params['search'] = search;
     if (query.dateFrom?.trim()) params['dateFrom'] = query.dateFrom.trim();
@@ -257,6 +265,7 @@ export class FinancesService {
     const currency = query.currency || 'ALL';
     const dateFrom = (query.dateFrom || '').trim();
     const dateTo = (query.dateTo || '').trim();
+    const sortOrder = query.sortOrder || 'desc';
 
     const params: Record<string, string | number | boolean> = {
       page,
@@ -264,14 +273,15 @@ export class FinancesService {
       type,
       status,
       extra,
-      currency
+      currency,
+      sortOrder
     };
     if (search) params['search'] = search;
     if (dateFrom) params['dateFrom'] = dateFrom;
     if (dateTo) params['dateTo'] = dateTo;
     if (query.targetId) params['targetId'] = query.targetId;
 
-    const cacheKey = `docs:page:${year}:${page}:${pageSize}:${type}:${status}:${extra}:${currency}:${dateFrom}:${dateTo}:${search}`;
+    const cacheKey = `docs:page:${year}:${page}:${pageSize}:${type}:${status}:${extra}:${currency}:${dateFrom}:${dateTo}:${sortOrder}:${search}`;
     if (!options?.forceRefresh && !query.targetId) {
       const cached = this.getCached<PaginatedResponse<DocumentRecord>>(this.documentsCache, cacheKey);
       if (cached) return cached;
@@ -293,7 +303,7 @@ export class FinancesService {
         totalPages: typeof raw?.totalPages === 'number' ? raw.totalPages : 1,
         ...(typeof raw?.targetPage === 'number' ? { targetPage: raw.targetPage } : {})
       };
-      const resolvedKey = `docs:page:${year}:${res.page}:${res.pageSize}:${type}:${status}:${extra}:${currency}:${dateFrom}:${dateTo}:${search}`;
+      const resolvedKey = `docs:page:${year}:${res.page}:${res.pageSize}:${type}:${status}:${extra}:${currency}:${dateFrom}:${dateTo}:${sortOrder}:${search}`;
       this.setCached(this.documentsCache, resolvedKey, res);
       return res;
     });
@@ -340,7 +350,8 @@ export class FinancesService {
     const params: Record<string, string | number | boolean> = {
       exportAll: '1',
       currency: query.currency || 'ALL',
-      settlement: query.settlement || 'ALL'
+      settlement: query.settlement || 'ALL',
+      sortOrder: query.sortOrder || 'desc'
     };
     if (search) params['search'] = search;
     if (query.dateFrom?.trim()) params['dateFrom'] = query.dateFrom.trim();
@@ -362,19 +373,21 @@ export class FinancesService {
     const settlement = query.settlement || 'ALL';
     const dateFrom = (query.dateFrom || '').trim();
     const dateTo = (query.dateTo || '').trim();
+    const sortOrder = query.sortOrder || 'desc';
 
     const params: Record<string, string | number | boolean> = {
       page,
       pageSize,
       currency,
-      settlement
+      settlement,
+      sortOrder
     };
     if (search) params['search'] = search;
     if (dateFrom) params['dateFrom'] = dateFrom;
     if (dateTo) params['dateTo'] = dateTo;
     if (query.targetId) params['targetId'] = query.targetId;
 
-    const cacheKey = `txs:page:${year}:${page}:${pageSize}:${currency}:${settlement}:${dateFrom}:${dateTo}:${search}`;
+    const cacheKey = `txs:page:${year}:${page}:${pageSize}:${currency}:${settlement}:${dateFrom}:${dateTo}:${sortOrder}:${search}`;
     if (!options?.forceRefresh && !query.targetId) {
       const cached = this.getCached<PaginatedResponse<BankTransactionRecord>>(this.transactionsCache, cacheKey);
       if (cached) return cached;
@@ -396,7 +409,7 @@ export class FinancesService {
         totalPages: typeof raw?.totalPages === 'number' ? raw.totalPages : 1,
         ...(typeof raw?.targetPage === 'number' ? { targetPage: raw.targetPage } : {})
       };
-      const resolvedKey = `txs:page:${year}:${res.page}:${res.pageSize}:${currency}:${settlement}:${dateFrom}:${dateTo}:${search}`;
+      const resolvedKey = `txs:page:${year}:${res.page}:${res.pageSize}:${currency}:${settlement}:${dateFrom}:${dateTo}:${sortOrder}:${search}`;
       this.setCached(this.transactionsCache, resolvedKey, res);
       return res;
     });

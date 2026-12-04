@@ -57,7 +57,9 @@ export class BudgetLineDetailsModalComponent {
   }) => Promise<void>;
   @Input() canEditCode: boolean = false;
   @Input() validateCodeFn?: (code: string) => string | null;
-  @Input() onSaveCodeRename?: (newCode: string) => Promise<void>;
+  @Input() onSaveCodeRename?: (
+    newCode: string
+  ) => Promise<void | { budget?: AnnualBudget | null; line?: BudgetLineItem }>;
 
   public editingMetadata: boolean = false;
   public savingMetadata: boolean = false;
@@ -261,7 +263,15 @@ export class BudgetLineDetailsModalComponent {
 
     this.savingCode = true;
     try {
-      await this.onSaveCodeRename(trimmed);
+      const updated = await this.onSaveCodeRename(trimmed);
+      if (updated && typeof updated === 'object') {
+        if (updated.budget) {
+          this.budget = updated.budget;
+        }
+        if (updated.line) {
+          this.line = updated.line;
+        }
+      }
       this.editingCode = false;
     } finally {
       this.savingCode = false;

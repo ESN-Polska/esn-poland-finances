@@ -5,7 +5,7 @@ import { User } from '../models/user.model';
 import { applyLiveBudgetExecution } from '../services/budgetExecution';
 import { checkBudgetCodesAgainstSubledgers } from '../services/codeUniqueness';
 import { assertYearOpenForMutation } from '../services/closedYearGuard';
-import { cascadeYearCodeRenames, CodeRenamePair } from '../services/codeRenameCascade';
+import { applyCodeRenamesToBudgetRecord, cascadeYearCodeRenames, CodeRenamePair } from '../services/codeRenameCascade';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
@@ -180,6 +180,23 @@ class BudgetsRC extends ResourceController {
       return budget;
     }
 
+    const rawRenames: CodeRenamePair[] = Array.isArray(this.body?.codeRenames)
+      ? this.body.codeRenames
+          .filter((r: any) => r?.oldCode && r?.newCode)
+          .map((r: any) => ({
+            oldCode: String(r.oldCode).trim(),
+            newCode: String(r.newCode).trim(),
+            codeType: (r.codeType === 'OUT_OF_BUDGET_CODE' ? 'OUT_OF_BUDGET_CODE' : 'BUDGET_CODE') as
+              | 'BUDGET_CODE'
+              | 'OUT_OF_BUDGET_CODE',
+            ...(r.lineType === 'REVENUE' || r.lineType === 'EXPENSE' ? { lineType: r.lineType } : {})
+          }))
+      : [];
+
+    if (rawRenames.length > 0 && this.body && typeof this.body === 'object') {
+      applyCodeRenamesToBudgetRecord(this.body, rawRenames);
+    }
+
     const budget = new AnnualBudget(this.body);
     budget.year = year;
     budget.updatedAt = new Date().toISOString();
@@ -224,18 +241,6 @@ class BudgetsRC extends ResourceController {
       throw new HandledError(crossModuleCollision);
     }
 
-    const rawRenames: CodeRenamePair[] = Array.isArray(this.body?.codeRenames)
-      ? this.body.codeRenames
-          .filter((r: any) => r?.oldCode && r?.newCode)
-          .map((r: any) => ({
-            oldCode: String(r.oldCode).trim(),
-            newCode: String(r.newCode).trim(),
-            codeType: (r.codeType === 'OUT_OF_BUDGET_CODE' ? 'OUT_OF_BUDGET_CODE' : 'BUDGET_CODE') as
-              | 'BUDGET_CODE'
-              | 'OUT_OF_BUDGET_CODE'
-          }))
-      : [];
-
     budget.recalculateTotals();
     await ddb.put({
       TableName: DDB_TABLES.budgets,
@@ -246,7 +251,8 @@ class BudgetsRC extends ResourceController {
         ddb,
         tables: DDB_TABLES,
         year,
-        renames: rawRenames
+        renames: rawRenames,
+        excludeBudgetYear: year
       });
     }
     await applyLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);

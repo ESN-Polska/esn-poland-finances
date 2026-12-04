@@ -1,10 +1,181 @@
 import { DynamoDB } from 'idea-aws';
 import { LinkedCodeType } from '../models/accounting-document.model';
+import { BudgetLineType } from '../models/annual-budget.model';
 
 export interface CodeRenamePair {
   oldCode: string;
   newCode: string;
   codeType?: LinkedCodeType;
+  lineType?: BudgetLineType;
+}
+
+export function normalizeCodeRenames(renames: CodeRenamePair[] | undefined | null): CodeRenamePair[] {
+  return (renames || [])
+    .map((r) => ({
+      oldCode: String(r.oldCode || '').trim(),
+      newCode: String(r.newCode || '').trim(),
+      codeType: r.codeType,
+      lineType: r.lineType
+    }))
+    .filter((r) => r.oldCode && r.newCode && r.oldCode !== r.newCode);
+}
+
+function walkCategoryItemsForRename(
+  items: any[] | undefined,
+  defaultLineType: BudgetLineType,
+  rename: CodeRenamePair,
+  oldLower: string
+): boolean {
+  if (!Array.isArray(items)) return false;
+  let changed = false;
+  for (const node of items) {
+    if (!node || typeof node !== 'object') continue;
+    const isGroup = Array.isArray(node.items) || Array.isArray(node.lines);
+    if (isGroup) {
+      if (node.code && (!rename.lineType || rename.lineType === defaultLineType)) {
+        if (replaceMatchingCodes(node, ['code'], oldLower, rename.newCode)) {
+          changed = true;
+        }
+      }
+      if (walkCategoryItemsForRename(node.items, defaultLineType, rename, oldLower)) {
+        changed = true;
+      }
+      if (walkCategoryItemsForRename(node.lines, defaultLineType, rename, oldLower)) {
+        changed = true;
+      }
+      continue;
+    }
+
+    const effectiveType: BudgetLineType = node.type === 'REVENUE' || node.type === 'EXPENSE' ? node.type : defaultLineType;
+    if (!rename.lineType || effectiveType === rename.lineType) {
+      if (replaceMatchingCodes(node, ['code'], oldLower, rename.newCode)) {
+        changed = true;
+      }
+    }
+  }
+  return changed;
+}
+
+function updateCategoriesTreeForRename(
+  categories: any[] | undefined,
+  rename: CodeRenamePair,
+  oldLower: string
+): boolean {
+  if (!Array.isArray(categories)) return false;
+  let changed = false;
+  for (const cat of categories) {
+    if (!cat || typeof cat !== 'object') continue;
+    if (walkCategoryItemsForRename(cat.revenues?.items, 'REVENUE', rename, oldLower)) {
+      changed = true;
+    }
+    if (walkCategoryItemsForRename(cat.expenses?.items, 'EXPENSE', rename, oldLower)) {
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function updateAmendmentItemsForRename(
+  items: any[] | undefined,
+  rename: CodeRenamePair,
+  oldLower: string
+): boolean {
+  if (!Array.isArray(items)) return false;
+  let changed = false;
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    if (rename.lineType && item.type && item.type !== rename.lineType) continue;
+    if (replaceMatchingCodes(item, ['budgetCode', 'lineCode', 'lineId'], oldLower, rename.newCode)) {
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/**
+ * Propagates budget line / out-of-budget / meeting code renames within an `AnnualBudget` record
+ * across active categories, historical `versionHistory` snapshots, historical `amendments`,
+ * active `draftAmendment` snapshots/diffs, central mappings, and out-of-budget codes.
+ */
+export function applyCodeRenamesToBudgetRecord(
+  budgetObj: Record<string, any> | null | undefined,
+  renames: CodeRenamePair[] | undefined | null
+): boolean {
+  if (!budgetObj || typeof budgetObj !== 'object') return false;
+  const cleanRenames = normalizeCodeRenames(renames);
+  if (cleanRenames.length === 0) return false;
+
+  let changed = false;
+  for (const r of cleanRenames) {
+    const oldLower = r.oldCode.toLowerCase();
+
+    if (r.codeType === 'MEETING_CODE') {
+      if (Array.isArray(budgetObj.amendments)) {
+        for (const am of budgetObj.amendments) {
+          if (am && replaceMatchingCodes(am, ['assemblyMeetingCode'], oldLower, r.newCode)) {
+            changed = true;
+          }
+        }
+      }
+      if (
+        budgetObj.draftAmendment &&
+        replaceMatchingCodes(budgetObj.draftAmendment, ['assemblyMeetingCode'], oldLower, r.newCode)
+      ) {
+        changed = true;
+      }
+      continue;
+    }
+
+    if (r.codeType === 'OUT_OF_BUDGET_CODE') {
+      if (Array.isArray(budgetObj.outOfBudgetCodes)) {
+        for (const oob of budgetObj.outOfBudgetCodes) {
+          if (oob && replaceMatchingCodes(oob, ['code'], oldLower, r.newCode)) {
+            changed = true;
+          }
+        }
+      }
+      continue;
+    }
+
+    if (!r.codeType || r.codeType === 'BUDGET_CODE') {
+      if ((!r.lineType || r.lineType === 'EXPENSE') && replaceMatchingCodes(budgetObj, ['diemsBudgetLineCode'], oldLower, r.newCode)) {
+        changed = true;
+      }
+      if (
+        (!r.lineType || r.lineType === 'REVENUE') &&
+        replaceMatchingCodes(budgetObj, ['depositsInterestBudgetLineCode'], oldLower, r.newCode)
+      ) {
+        changed = true;
+      }
+      if (updateCategoriesTreeForRename(budgetObj.categories, r, oldLower)) {
+        changed = true;
+      }
+      if (Array.isArray(budgetObj.versionHistory)) {
+        for (const snap of budgetObj.versionHistory) {
+          if (snap && updateCategoriesTreeForRename(snap.categories, r, oldLower)) {
+            changed = true;
+          }
+        }
+      }
+      if (Array.isArray(budgetObj.amendments)) {
+        for (const am of budgetObj.amendments) {
+          if (am && updateAmendmentItemsForRename(am.items, r, oldLower)) {
+            changed = true;
+          }
+        }
+      }
+      if (budgetObj.draftAmendment && typeof budgetObj.draftAmendment === 'object') {
+        if (updateCategoriesTreeForRename(budgetObj.draftAmendment.draftCategories, r, oldLower)) {
+          changed = true;
+        }
+        if (updateAmendmentItemsForRename(budgetObj.draftAmendment.itemsDiff, r, oldLower)) {
+          changed = true;
+        }
+      }
+    }
+  }
+
+  return changed;
 }
 
 export function replaceMatchingCodes(
@@ -37,8 +208,8 @@ export async function runInBatches<T>(
 /**
  * Propagates one or more budget line / sub-budget / OOB code renames within `year` across
  * subledgers (meetings, transfers, delegations, advances, deposits), accounting documents
- * (adjacent year partitions included), bank transactions, and fiscal reports.
- * Historical adopted resolution snapshots (`versionHistory` / `amendments`) are kept immutable.
+ * (adjacent year partitions included), bank transactions, fiscal reports, and historical
+ * budget snapshots & amendments (`versionHistory` / `amendments`).
  */
 export async function cascadeYearCodeRenames(params: {
   ddb: DynamoDB;
@@ -47,27 +218,24 @@ export async function cascadeYearCodeRenames(params: {
     documents?: string;
     transactions?: string;
     fiscalReports?: string;
+    budgets?: string;
   };
   year: number;
   renames: CodeRenamePair[];
   excludeMeetingId?: string;
+  excludeBudgetYear?: number;
 }): Promise<void> {
-  const { ddb, tables, year, excludeMeetingId } = params;
-  const cleanRenames = (params.renames || [])
-    .map((r) => ({
-      oldCode: String(r.oldCode || '').trim(),
-      newCode: String(r.newCode || '').trim(),
-      codeType: r.codeType
-    }))
-    .filter((r) => r.oldCode && r.newCode && r.oldCode.toLowerCase() !== r.newCode.toLowerCase());
+  const { ddb, tables, year, excludeMeetingId, excludeBudgetYear } = params;
+  const cleanRenames = normalizeCodeRenames(params.renames);
 
   if (cleanRenames.length === 0 || !Number.isFinite(year) || year < 1900) return;
 
   const now = new Date().toISOString();
   const subledgerTypes = ['meetings', 'transfers', 'delegations', 'advances', 'deposits'];
   const docYears = [year - 1, year, year + 1].filter((y) => y > 1990);
+  const shouldUpdateBudgetRecord = Boolean(tables.budgets && excludeBudgetYear !== year);
 
-  const [subledgerLists, docLists, txList, fiscalList] = await Promise.all([
+  const [subledgerLists, docLists, txList, fiscalList, budgetRecord] = await Promise.all([
     Promise.all(
       subledgerTypes.map((tp) =>
         ddb
@@ -117,7 +285,15 @@ export async function cascadeYearCodeRenames(params: {
             ExpressionAttributeValues: { ':year': year }
           })
           .catch(() => [])
-      : Promise.resolve([])
+      : Promise.resolve([]),
+    shouldUpdateBudgetRecord
+      ? ddb
+          .get({
+            TableName: tables.budgets!,
+            Key: { year }
+          })
+          .catch(() => null)
+      : Promise.resolve(null)
   ]);
 
   const subledgerPuts: any[] = [];
@@ -265,6 +441,11 @@ export async function cascadeYearCodeRenames(params: {
     }
   }
 
+  const budgetChanged = budgetRecord ? applyCodeRenamesToBudgetRecord(budgetRecord, cleanRenames) : false;
+  if (budgetChanged && budgetRecord) {
+    budgetRecord.updatedAt = now;
+  }
+
   await Promise.all([
     runInBatches(subledgerPuts, 15, (item) => ddb.put({ TableName: tables.subledgers, Item: item })),
     ...(tables.documents
@@ -275,6 +456,9 @@ export async function cascadeYearCodeRenames(params: {
       : []),
     ...(tables.fiscalReports
       ? [runInBatches(fiscalPuts, 15, (rep) => ddb.put({ TableName: tables.fiscalReports!, Item: rep }))]
+      : []),
+    ...(tables.budgets && budgetChanged && budgetRecord
+      ? [ddb.put({ TableName: tables.budgets, Item: budgetRecord })]
       : [])
   ]);
 }
