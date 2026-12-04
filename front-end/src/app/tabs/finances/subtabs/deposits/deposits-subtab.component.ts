@@ -259,7 +259,7 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
 
     const opts = {
       title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.DEPOSITS')} (${year})`,
-      subtitle: `ESN Poland • ${year}`,
+      subtitle: this.app.getAppOrganisation(),
       filenameBase: `deposits_${year}`,
       rows,
       kpis: [

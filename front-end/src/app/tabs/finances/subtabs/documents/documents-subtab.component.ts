@@ -598,7 +598,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
 
       const opts = {
         title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.DOCUMENTS')} (${year})`,
-        subtitle: `ESN Poland • ${year}`,
+        subtitle: this.app.getAppOrganisation(),
         filenameBase: `documents_${year}`,
         rows,
         activeFilters,

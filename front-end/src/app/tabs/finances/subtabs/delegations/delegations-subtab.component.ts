@@ -374,7 +374,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
 
     const opts = {
       title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.DELEGATIONS')} (${year})`,
-      subtitle: `ESN Poland • ${year}`,
+      subtitle: this.app.getAppOrganisation(),
       filenameBase: `delegations_${year}`,
       rows,
       activeFilters,

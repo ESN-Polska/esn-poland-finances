@@ -198,7 +198,7 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
 
     const opts = {
       title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.FISCAL')} — ${monthLabel} ${m.year}`,
-      subtitle: `ESN Poland • ${m.year}`,
+      subtitle: this.app.getAppOrganisation(),
       filenameBase: `fiscal_${m.year}_${String(m.monthNumber).padStart(2, '0')}`,
       rows,
       kpis: [

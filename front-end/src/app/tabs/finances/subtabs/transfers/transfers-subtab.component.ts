@@ -223,7 +223,7 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
     const totalAmt = Math.round(rows.reduce((s, r) => s + (Number(r.amount) || 0), 0) * 100) / 100;
     const opts = {
       title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.INTERNAL')} (${year})`,
-      subtitle: `ESN Poland • ${year}`,
+      subtitle: this.app.getAppOrganisation(),
       filenameBase: `transfers_${year}`,
       rows,
       activeFilters,

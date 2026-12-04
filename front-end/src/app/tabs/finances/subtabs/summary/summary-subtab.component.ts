@@ -295,7 +295,7 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
     const rows = this.months;
     const opts = {
       title: `${this.translate.instant('FINANCES.SUMMARY.RECONCILIATION_TITLE')} (${year})`,
-      subtitle: `ESN Poland • ${year}`,
+      subtitle: this.app.getAppOrganisation(),
       filenameBase: `summary_reconciliation_${year}`,
       rows,
       csvSettings: this.app.configurations?.csvExportSettings,
