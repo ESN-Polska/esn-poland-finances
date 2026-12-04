@@ -1047,3 +1047,38 @@ body.dark {
   display: flex;
   justify-content: flex-end;
 }
+
+.ksefSingleImportBox {
+  width: 100%;
+  padding: 10px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ksefSingleImportText {
+  h3 {
+    margin: 0;
+    font-size: 0.92rem;
+    font-weight: 600;
+  }
+
+  p {
+    margin: 2px 0 0 0;
+    font-size: 0.8rem;
+    color: var(--text-medium);
+  }
+}
+
+.ksefSingleImportRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+
+  .ksefTextInput {
+    flex: 1;
+    min-width: 240px;
+    font-family: monospace;
+  }
+}

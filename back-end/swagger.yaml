@@ -630,6 +630,38 @@ paths:
         429:
           description: KSeF rate limit exceeded
 
+  /ksef/invoice:
+    post:
+      summary: Fetch and import a single invoice from KSeF by ksefNumber
+      tags:
+        - KSeF
+      security:
+        - AuthFunction: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - ksefNumber
+              properties:
+                ksefNumber:
+                  type: string
+      responses:
+        200:
+          description: Imported or refreshed KSeF invoice document
+        400:
+          $ref: '#/components/responses/BadParameters'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
+        404:
+          description: KSeF invoice not found
+        429:
+          description: KSeF rate limit exceeded
+
 components:
   securitySchemes:
     AuthFunction:

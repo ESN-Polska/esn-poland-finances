@@ -147,6 +147,8 @@ export class ConfigurationsPage implements OnInit {
   showKsefCredentialsForm: boolean = false;
   isSavingKsefCredentials: boolean = false;
   isTestingKsef: boolean = false;
+  ksefSingleInvoiceNumber: string = '';
+  isImportingKsefInvoice: boolean = false;
 
   get isSyncingKsef(): boolean {
     return this.ksefSyncService.isSyncing;
@@ -2737,6 +2739,40 @@ export class ConfigurationsPage implements OnInit {
     if (!this.canModifyFinances()) return;
     await this.ksefSyncService.syncNow();
     await this.loadKsefStatus();
+  }
+
+  async importSingleKsefInvoice(): Promise<void> {
+    if (!this.canModifyFinances() || this.isImportingKsefInvoice) return;
+    const ksefNumber = (this.ksefSingleInvoiceNumber || '').trim();
+    if (!ksefNumber) return;
+
+    this.isImportingKsefInvoice = true;
+    try {
+      const res = await this.financesService.importSingleKsefInvoice(ksefNumber);
+      this.ksefSingleInvoiceNumber = '';
+      await this.loadKsefStatus();
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_IMPORT_SINGLE_SUCCESS', {
+          num: res?.document?.invoiceNumber || ksefNumber,
+          year: res?.document?.year || ''
+        }),
+        duration: 3500,
+        color: 'success'
+      });
+      await toast.present();
+    } catch (err: any) {
+      const toast = await this.toastCtrl.create({
+        message:
+          err?.error?.message ||
+          err?.message ||
+          this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_IMPORT_SINGLE_ERROR'),
+        duration: 4500,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      this.isImportingKsefInvoice = false;
+    }
   }
 
   async revertBudgetToDraft(year: number): Promise<void> {

@@ -2600,6 +2600,36 @@
           </div>
         </ion-item>
 
+        <!-- Fetch single invoice by KSeF number -->
+        <ion-item *ngIf="canModifyFinances() && hasKsefCredentials && ksef.enabled">
+          <div class="ksefSingleImportBox">
+            <div class="ksefSingleImportText">
+              <h3>{{ 'CONFIGURATIONS.FINANCES_KSEF_IMPORT_SINGLE_TITLE' | translate }}</h3>
+              <p>{{ 'CONFIGURATIONS.FINANCES_KSEF_IMPORT_SINGLE_I' | translate }}</p>
+            </div>
+            <div class="ksefSingleImportRow">
+              <input
+                type="text"
+                class="ksefTextInput"
+                [(ngModel)]="ksefSingleInvoiceNumber"
+                [disabled]="isImportingKsefInvoice"
+                [placeholder]="'CONFIGURATIONS.FINANCES_KSEF_IMPORT_SINGLE_PH' | translate"
+                (keyup.enter)="importSingleKsefInvoice()"
+              />
+              <ion-button
+                fill="outline"
+                size="small"
+                color="primary"
+                [disabled]="isImportingKsefInvoice || !ksefSingleInvoiceNumber.trim()"
+                (click)="importSingleKsefInvoice()"
+              >
+                <ion-icon slot="start" name="cloud-download-outline"></ion-icon>
+                {{ (isImportingKsefInvoice ? 'COMMON.LOADING' : 'CONFIGURATIONS.FINANCES_KSEF_IMPORT_SINGLE_BTN') | translate }}
+              </ion-button>
+            </div>
+          </div>
+        </ion-item>
+
         <!-- Certificate + Private Key Upload Form -->
         <div class="ksefCredentialsPanel" *ngIf="showKsefCredentialsForm && !hasKsefCredentials && canModifyFinances()">
           <div class="ksefFieldBlock">

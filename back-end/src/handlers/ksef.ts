@@ -10,6 +10,7 @@ import {
   getKsefCredentialsMetadata,
   getKsefModuleConfig,
   getKsefSyncState,
+  importSingleKsefInvoice,
   KsefCredentialsAlreadyExistError,
   KsefSyncAlreadyInProgressError,
   releaseKsefSyncLockOnFailure,
@@ -130,6 +131,34 @@ class KsefRC extends ResourceController {
       } catch (err: any) {
         this.returnStatusCode = err instanceof KsefRateLimitError ? 429 : 400;
         throw new HandledError(err?.message || 'KSeF authentication test failed');
+      }
+    }
+
+    if (rawPath.endsWith('/ksef/invoice') || rawPath.endsWith('/invoice')) {
+      const ksefNumber = String(this.body?.ksefNumber || '').trim();
+      if (!ksefNumber) {
+        this.returnStatusCode = 400;
+        throw new HandledError('KSeF number is required.');
+      }
+
+      try {
+        const result = await importSingleKsefInvoice(ksefNumber);
+        return { success: true, ...result };
+      } catch (err: any) {
+        if (err instanceof HandledError) {
+          throw err;
+        }
+        if (err instanceof KsefRateLimitError) {
+          this.returnStatusCode = 429;
+        } else if (err?.response?.status === 404) {
+          this.returnStatusCode = 404;
+        } else {
+          this.returnStatusCode = 400;
+        }
+        const detail = err?.response?.data
+          ? `${err.message}: ${typeof err.response.data === 'string' ? err.response.data : JSON.stringify(err.response.data)}`
+          : err?.message;
+        throw new HandledError(detail || `Failed to fetch KSeF invoice ${ksefNumber}`);
       }
     }
 

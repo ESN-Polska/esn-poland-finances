@@ -39,8 +39,8 @@ export interface DocumentsPageQuery {
   pageSize?: number;
   search?: string;
   type?: 'ALL' | 'COST' | 'REVENUE';
-  status?: 'ALL' | 'UNPAID' | 'PARTIALLY_PAID' | 'PAID';
-  extra?: 'ALL' | 'NEEDS_CODING' | 'KSEF';
+  status?: 'ALL' | 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'DISCREPANCY';
+  extra?: 'ALL' | 'NEEDS_CODING' | 'KSEF' | 'MANUAL';
   currency?: 'ALL' | 'PLN' | 'EUR';
   dateFrom?: string;
   dateTo?: string;
@@ -53,7 +53,7 @@ export interface TransactionsPageQuery {
   pageSize?: number;
   search?: string;
   currency?: 'ALL' | 'PLN' | 'EUR';
-  settlement?: 'ALL' | 'SETTLED' | 'UNSETTLED';
+  settlement?: 'ALL' | 'SETTLED' | 'UNSETTLED' | 'DISCREPANCY';
   dateFrom?: string;
   dateTo?: string;
   sortOrder?: 'desc' | 'asc';
@@ -645,5 +645,20 @@ export class FinancesService {
     summary?: KsefSyncRunSummary;
   }> {
     return await this.api.postResource(['ksef', 'sync'], { body: options || {} });
+  }
+
+  public async importSingleKsefInvoice(ksefNumber: string): Promise<{
+    success: boolean;
+    created: boolean;
+    document: DocumentRecord;
+  }> {
+    const raw = await this.api.postResource(['ksef', 'invoice'], {
+      body: { ksefNumber: (ksefNumber || '').trim() }
+    });
+    return {
+      success: Boolean(raw?.success),
+      created: Boolean(raw?.created),
+      document: new DocumentRecord(raw?.document || {})
+    };
   }
 }

@@ -850,6 +850,7 @@ export interface KsefSyncStateRecord {
   lastWatermarkSubject1?: string;
   lastWatermarkSubject2?: string;
   lastWatermarkSubject3?: string;
+  ignoredKsefNumbers?: string[];
   lastStatus?: 'RUNNING' | 'SUCCESS' | 'PARTIAL' | 'ERROR';
   lastError?: string;
   recentRuns?: KsefSyncRunSummary[];
