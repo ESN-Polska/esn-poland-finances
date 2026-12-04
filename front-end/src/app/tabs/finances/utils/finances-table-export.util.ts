@@ -7,6 +7,7 @@ export interface FinancesExportColumn<T> {
   align?: 'left' | 'right' | 'center';
   isNumeric?: boolean;
   decimals?: number;
+  nowrap?: boolean;
 }
 
 export interface FinancesExportFilterChip {
@@ -161,9 +162,20 @@ export function exportFinancesTableToPdf<T>(options: FinancesTableExportOptions<
               `<tr>${options.columns
                 .map((c) => {
                   const align = c.align || (c.isNumeric ? 'right' : 'left');
-                  const numClass = c.isNumeric ? ' num' : '';
-                  return `<td class="${numClass.trim()}" style="text-align: ${align};">${formatPdfCell(
-                    c.value(row),
+                  const val = c.value(row);
+                  const isShortToken =
+                    c.nowrap !== false &&
+                    typeof val === 'string' &&
+                    (/^[\d]{4}-[\d]{2}-[\d]{2}(?:\s*-\s*[\d]{4}-[\d]{2}-[\d]{2})?$/.test(val.trim()) ||
+                      /^[A-Z0-9_./-]{1,22}$/.test(val.trim()));
+                  const classes = [
+                    c.isNumeric ? 'num' : '',
+                    c.nowrap || isShortToken ? 'nowrap' : ''
+                  ]
+                    .filter(Boolean)
+                    .join(' ');
+                  return `<td class="${classes}" style="text-align: ${align};">${formatPdfCell(
+                    val,
                     c as FinancesExportColumn<unknown>,
                     isEn
                   )}</td>`;
@@ -196,33 +208,32 @@ export function exportFinancesTableToPdf<T>(options: FinancesTableExportOptions<
     .header-row {
       display: flex;
       justify-content: space-between;
-      align-items: flex-start;
+      align-items: center;
       gap: 16px;
-      border-bottom: 2px solid #00aeef;
-      padding-bottom: 10px;
-      margin-bottom: 12px;
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 12px;
+      margin-bottom: 14px;
     }
-    h1 {
-      margin: 0 0 3px 0;
-      font-size: 17px;
-      font-weight: 800;
+    .header-titles h1 {
+      margin: 0 0 4px 0;
+      font-size: 20px;
+      font-weight: 700;
       color: #0f172a;
     }
-    .subtitle {
-      font-size: 11px;
-      color: #475569;
-    }
-    .meta-right {
-      display: flex;
-      flex-direction: column;
-      align-items: flex-end;
-      gap: 4px;
-      font-size: 10px;
+    .header-titles .subtitle {
+      font-size: 12px;
       color: #64748b;
     }
+    .header-logo {
+      text-align: right;
+      flex-shrink: 0;
+    }
     .doc-logo {
-      height: 36px;
+      max-height: 55px;
+      max-width: 220px;
+      width: auto;
       object-fit: contain;
+      display: block;
     }
     .filters-bar {
       display: flex;
@@ -251,22 +262,23 @@ export function exportFinancesTableToPdf<T>(options: FinancesTableExportOptions<
       margin-bottom: 12px;
     }
     .kpi-card {
-      padding: 7px 11px;
-      border-radius: 6px;
+      padding: 8px 12px;
+      border-radius: 8px;
       background: #f8fafc;
       border: 1px solid #e2e8f0;
       min-width: 120px;
     }
     .kpi-lbl {
-      font-size: 9px;
+      font-size: 9.5px;
       text-transform: uppercase;
-      font-weight: 700;
+      letter-spacing: 0.4px;
+      font-weight: 600;
       color: #64748b;
-      margin-bottom: 2px;
+      margin-bottom: 3px;
     }
     .kpi-val {
-      font-size: 13px;
-      font-weight: 800;
+      font-size: 14px;
+      font-weight: 700;
       color: #0f172a;
       font-variant-numeric: tabular-nums;
     }
@@ -274,30 +286,34 @@ export function exportFinancesTableToPdf<T>(options: FinancesTableExportOptions<
       width: 100%;
       border-collapse: collapse;
       margin-top: 4px;
-      font-size: 10px;
+      margin-bottom: 24px;
+      font-size: 10.5px;
     }
     th {
-      background: #0f172a;
-      color: #ffffff;
-      font-weight: 700;
+      background: #f1f5f9;
+      color: #334155;
+      font-weight: 600;
       text-transform: uppercase;
-      font-size: 9px;
+      font-size: 9.5px;
       letter-spacing: 0.03em;
-      padding: 6px 7px;
-      border: 1px solid #1e293b;
-      white-space: nowrap;
+      padding: 6px 8px;
+      border-bottom: 2px solid #cbd5e1;
     }
     td {
-      padding: 5px 7px;
-      border: 1px solid #e2e8f0;
-      vertical-align: top;
-      word-break: break-word;
+      padding: 5px 8px;
+      border-bottom: 1px solid #e2e8f0;
+      vertical-align: middle;
+      word-break: normal;
+      overflow-wrap: break-word;
     }
     tbody tr:nth-child(even) td {
       background: #f8fafc;
     }
     td.num {
       font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    td.nowrap {
       white-space: nowrap;
     }
     .rainbow-footer {
@@ -339,14 +355,22 @@ export function exportFinancesTableToPdf<T>(options: FinancesTableExportOptions<
 </head>
 <body>
   <div class="header-row">
-    <div>
+    <div class="header-titles">
       <h1>${escapeHtml(options.title)}</h1>
-      ${options.subtitle ? `<div class="subtitle">${escapeHtml(options.subtitle)}</div>` : ''}
+      <div class="subtitle">${
+        [
+          options.subtitle ? escapeHtml(options.subtitle) : '',
+          `${isEn ? 'Records' : 'Rekordów'}: ${rows.length}`,
+          `${isEn ? 'Generated' : 'Wygenerowano'}: ${escapeHtml(generatedAt)}`
+        ]
+          .filter(Boolean)
+          .join(' &nbsp;|&nbsp; ')
+      }</div>
     </div>
-    <div class="meta-right">
-      ${resolvedLogoUrl ? `<img src="${escapeHtml(resolvedLogoUrl)}" alt="Logo" class="doc-logo" />` : ''}
-      <span>${isEn ? 'Records' : 'Rekordów'}: <strong>${rows.length}</strong> • ${escapeHtml(generatedAt)}</span>
-    </div>
+    ${resolvedLogoUrl ? `
+    <div class="header-logo">
+      <img src="${escapeHtml(resolvedLogoUrl)}" alt="Logo" class="doc-logo" />
+    </div>` : ''}
   </div>
 
   ${filtersHtml}
