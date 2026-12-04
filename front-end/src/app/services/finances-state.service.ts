@@ -1,7 +1,18 @@
 import { Injectable, inject } from '@angular/core';
 import { Router, ActivatedRoute, NavigationEnd } from '@angular/router';
-import { BehaviorSubject, Observable, filter } from 'rxjs';
+import { BehaviorSubject, Observable, Subject, filter } from 'rxjs';
 import { AppService } from '../app.service';
+
+export interface SubtabViewState {
+  scrollTop?: number;
+  page?: number;
+  pageSize?: number;
+  searchQuery?: string;
+  sortOrder?: 'desc' | 'asc';
+  filters?: Record<string, any>;
+}
+
+const VIEW_STATE_STORAGE_PREFIX = 'esn_finances_view_v1_';
 
 export function computeAvailableYears(firstYear?: number): number[] {
   const currentYear = new Date().getFullYear();
@@ -33,6 +44,14 @@ export class FinancesStateService {
 
   private readonly _isArchived$ = new BehaviorSubject<boolean>(false);
   public readonly isArchived$: Observable<boolean> = this._isArchived$.asObservable();
+
+  private readonly _contentRendered$ = new Subject<{ subtab: string; year: number }>();
+  public readonly contentRendered$: Observable<{ subtab: string; year: number }> = this._contentRendered$.asObservable();
+
+  private readonly _cancelScrollRestore$ = new Subject<string>();
+  public readonly cancelScrollRestore$: Observable<string> = this._cancelScrollRestore$.asObservable();
+
+  private readonly viewStateCache = new Map<string, SubtabViewState>();
 
   constructor() {
     this.refreshAvailableYears(this.appService.configurations?.financesConfig?.firstYear);
@@ -168,5 +187,63 @@ export class FinancesStateService {
       const updated = [year, ...list].sort((a, b) => b - a);
       this._availableYears$.next(updated);
     }
+  }
+
+  private getViewStateKey(subtab: string, year: number): string {
+    return `${year}_${String(subtab || '').toUpperCase()}`;
+  }
+
+  public getSubtabViewState(subtab: string, year: number = this._activeYear$.value): SubtabViewState {
+    const key = this.getViewStateKey(subtab, year);
+    const cached = this.viewStateCache.get(key);
+    if (cached) {
+      return { ...cached, filters: cached.filters ? { ...cached.filters } : undefined };
+    }
+    try {
+      const raw = sessionStorage.getItem(`${VIEW_STATE_STORAGE_PREFIX}${key}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          this.viewStateCache.set(key, parsed);
+          return { ...parsed, filters: parsed.filters ? { ...parsed.filters } : undefined };
+        }
+      }
+    } catch {
+      // Ignore storage access failures
+    }
+    return {};
+  }
+
+  public saveSubtabViewState(
+    subtab: string,
+    patch: Partial<SubtabViewState>,
+    year: number = this._activeYear$.value
+  ): void {
+    const key = this.getViewStateKey(subtab, year);
+    const prev = this.getSubtabViewState(subtab, year);
+    const next: SubtabViewState = {
+      ...prev,
+      ...patch,
+      ...(patch.filters !== undefined
+        ? { filters: { ...(prev.filters || {}), ...patch.filters } }
+        : {})
+    };
+    this.viewStateCache.set(key, next);
+    try {
+      sessionStorage.setItem(`${VIEW_STATE_STORAGE_PREFIX}${key}`, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota or access failures
+    }
+  }
+
+  public notifyContentRendered(subtab: string, year: number = this._activeYear$.value): void {
+    this._contentRendered$.next({
+      subtab: String(subtab || '').toUpperCase(),
+      year
+    });
+  }
+
+  public cancelPendingScrollRestore(subtab: string): void {
+    this._cancelScrollRestore$.next(String(subtab || '').toUpperCase());
   }
 }

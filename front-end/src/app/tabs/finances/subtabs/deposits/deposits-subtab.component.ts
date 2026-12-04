@@ -42,20 +42,25 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
   highlightedDepositId: string | null = null;
   currentNbpRate: NbpClientRateResult | null = null;
   fallbackEurRate: number = 1;
+  private activeLoadedYear: number | null = null;
   private pendingTargetId: string | null = null;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
 
   private subs: Subscription[] = [];
 
   ngOnInit(): void {
+    this.restoreViewState(this.stateService.activeYear);
+
     const snapTarget = this.route.snapshot.queryParams['targetId'];
     if (snapTarget) {
       this.pendingTargetId = snapTarget;
+      this.stateService.cancelPendingScrollRestore('DEPOSITS');
     }
 
     this.subs.push(
       this.navService.jumpTarget$.subscribe((target) => {
         if (target?.subtab === 'DEPOSITS' && target.targetId) {
+          this.stateService.cancelPendingScrollRestore('DEPOSITS');
           this.pendingTargetId = target.targetId;
           if (!this.loading && this.deposits.length > 0) {
             this.resolveHighlightTarget(target.targetId);
@@ -66,16 +71,34 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
 
     this.subs.push(
       this.stateService.activeYear$.subscribe((year) => {
+        const prevYear = this.activeLoadedYear;
+        const yearChanged = prevYear !== null && prevYear !== year;
+        if (yearChanged && prevYear !== null) {
+          this.saveViewState(prevYear);
+          this.restoreViewState(year, { resetIfUnset: true });
+        }
+        this.activeLoadedYear = year;
         this.loadDeposits(year);
       })
     );
   }
 
   ngOnDestroy(): void {
+    this.saveViewState();
     this.subs.forEach((s) => s.unsubscribe());
     if (this.clearHighlightTimer) {
       clearTimeout(this.clearHighlightTimer);
     }
+  }
+
+  private restoreViewState(year: number, opts?: { resetIfUnset?: boolean }): void {
+    const saved = this.stateService.getSubtabViewState('DEPOSITS', year);
+    if (saved.sortOrder !== undefined) this.sortOrder = saved.sortOrder;
+    else if (opts?.resetIfUnset) this.sortOrder = 'desc';
+  }
+
+  private saveViewState(year: number = this.activeLoadedYear ?? this.stateService.activeYear): void {
+    this.stateService.saveSubtabViewState('DEPOSITS', { sortOrder: this.sortOrder }, year);
   }
 
   private resolveHighlightTarget(targetId: string): void {
@@ -111,6 +134,7 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
 
   async loadDeposits(year: number): Promise<void> {
     this.loading = true;
+    const hadTarget = Boolean(this.pendingTargetId || this.highlightedDepositId);
     try {
       const [rows, nbpRate, budget] = await Promise.all([
         this.financesService.getDeposits(year),
@@ -123,6 +147,7 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
       if (this.pendingTargetId) {
         this.resolveHighlightTarget(this.pendingTargetId);
       }
+      this.saveViewState(year);
     } catch (err: any) {
       console.error('Failed to load deposits', err);
       const toast = await this.toastCtrl.create({
@@ -133,6 +158,11 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
       await toast.present();
     } finally {
       this.loading = false;
+      if (hadTarget || this.highlightedDepositId) {
+        this.stateService.cancelPendingScrollRestore('DEPOSITS');
+      } else {
+        this.stateService.notifyContentRendered('DEPOSITS', year);
+      }
     }
   }
 
@@ -142,13 +172,17 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
   }
 
   toggleSortOrder(): void {
+    this.stateService.cancelPendingScrollRestore('DEPOSITS');
     this.sortOrder = this.sortOrder === 'desc' ? 'asc' : 'desc';
     this.deposits = this.sortDeposits(this.deposits);
+    this.saveViewState();
   }
 
   onSortChange(order: 'desc' | 'asc'): void {
+    this.stateService.cancelPendingScrollRestore('DEPOSITS');
     this.sortOrder = order === 'asc' ? 'asc' : 'desc';
     this.deposits = this.sortDeposits(this.deposits);
+    this.saveViewState();
   }
 
   getYearAmounts(d: TermDeposit): TermDepositYearAmounts {

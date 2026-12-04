@@ -48,14 +48,18 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
   private subs: Subscription[] = [];
 
   ngOnInit(): void {
+    this.restoreViewState(this.stateService.activeYear);
+
     const snapTarget = this.route.snapshot.queryParams['targetId'];
     if (snapTarget) {
       this.pendingTargetId = snapTarget;
+      this.stateService.cancelPendingScrollRestore('INTERNAL');
     }
 
     this.subs.push(
       this.navService.jumpTarget$.subscribe((target) => {
         if (target?.subtab === 'INTERNAL' && target.targetId) {
+          this.stateService.cancelPendingScrollRestore('INTERNAL');
           this.pendingTargetId = target.targetId;
           if (!this.loading && this.transfers.length > 0) {
             this.resolveHighlightTarget(target.targetId);
@@ -66,12 +70,14 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
 
     this.subs.push(
       this.stateService.activeYear$.subscribe((year) => {
-        const hadLoadedYear = this.activeLoadedYear !== null && this.activeLoadedYear !== year;
+        const prevYear = this.activeLoadedYear;
+        const yearChanged = prevYear !== null && prevYear !== year;
+        if (yearChanged && prevYear !== null) {
+          this.saveViewState(prevYear);
+        }
         this.activeLoadedYear = year;
-        this.currentPage = 1;
-        if (hadLoadedYear) {
-          this.dateFrom = '';
-          this.dateTo = '';
+        if (yearChanged) {
+          this.restoreViewState(year, { resetIfUnset: true });
         }
         this.loadTransfers(year);
       })
@@ -79,10 +85,50 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.saveViewState();
     this.subs.forEach((s) => s.unsubscribe());
     if (this.clearHighlightTimer) {
       clearTimeout(this.clearHighlightTimer);
     }
+  }
+
+  private restoreViewState(year: number, opts?: { resetIfUnset?: boolean }): void {
+    const saved = this.stateService.getSubtabViewState('INTERNAL', year);
+    const reset = Boolean(opts?.resetIfUnset);
+    if (saved.page !== undefined) this.currentPage = saved.page;
+    else if (reset) this.currentPage = 1;
+
+    if (saved.pageSize !== undefined) this.pageSize = saved.pageSize;
+
+    if (saved.searchQuery !== undefined) this.searchQuery = saved.searchQuery;
+    else if (reset) this.searchQuery = '';
+
+    if (saved.sortOrder !== undefined) this.sortOrder = saved.sortOrder;
+    else if (reset) this.sortOrder = 'desc';
+
+    const f = saved.filters || {};
+    if (f['dateFrom'] !== undefined) this.dateFrom = f['dateFrom'];
+    else if (reset) this.dateFrom = '';
+
+    if (f['dateTo'] !== undefined) this.dateTo = f['dateTo'];
+    else if (reset) this.dateTo = '';
+  }
+
+  private saveViewState(year: number = this.activeLoadedYear ?? this.stateService.activeYear): void {
+    this.stateService.saveSubtabViewState(
+      'INTERNAL',
+      {
+        page: this.currentPage,
+        pageSize: this.pageSize,
+        searchQuery: this.searchQuery,
+        sortOrder: this.sortOrder,
+        filters: {
+          dateFrom: this.dateFrom,
+          dateTo: this.dateTo
+        }
+      },
+      year
+    );
   }
 
   private resolveHighlightTarget(targetId: string): void {
@@ -162,45 +208,62 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
   }
 
   onSearchChange(): void {
+    this.stateService.cancelPendingScrollRestore('INTERNAL');
     this.currentPage = 1;
+    this.saveViewState();
   }
 
   clearSearch(): void {
+    this.stateService.cancelPendingScrollRestore('INTERNAL');
     this.searchQuery = '';
     this.currentPage = 1;
+    this.saveViewState();
   }
 
   onDateFilterChange(): void {
+    this.stateService.cancelPendingScrollRestore('INTERNAL');
     this.currentPage = 1;
+    this.saveViewState();
   }
 
   clearDateFilter(): void {
+    this.stateService.cancelPendingScrollRestore('INTERNAL');
     this.dateFrom = '';
     this.dateTo = '';
     this.currentPage = 1;
+    this.saveViewState();
   }
 
   toggleSortOrder(): void {
+    this.stateService.cancelPendingScrollRestore('INTERNAL');
     this.sortOrder = this.sortOrder === 'desc' ? 'asc' : 'desc';
     this.currentPage = 1;
+    this.saveViewState();
   }
 
   onSortChange(order: 'desc' | 'asc'): void {
+    this.stateService.cancelPendingScrollRestore('INTERNAL');
     this.sortOrder = order === 'asc' ? 'asc' : 'desc';
     this.currentPage = 1;
+    this.saveViewState();
   }
 
   onPageChange(page: number): void {
+    this.stateService.cancelPendingScrollRestore('INTERNAL');
     this.currentPage = page;
+    this.saveViewState();
   }
 
   onPageSizeChange(size: number): void {
+    this.stateService.cancelPendingScrollRestore('INTERNAL');
     this.pageSize = size;
     this.currentPage = 1;
+    this.saveViewState();
   }
 
   async loadTransfers(year: number): Promise<void> {
     this.loading = true;
+    const hadTarget = Boolean(this.pendingTargetId || this.highlightedTransferId);
     try {
       const list = await this.financesService.getTransfers(year);
       list.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
@@ -211,6 +274,7 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
       if (this.pendingTargetId) {
         this.resolveHighlightTarget(this.pendingTargetId);
       }
+      this.saveViewState(year);
     } catch (err: any) {
       console.error('Failed to load transfers', err);
       const toast = await this.toastCtrl.create({
@@ -221,6 +285,11 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
       await toast.present();
     } finally {
       this.loading = false;
+      if (hadTarget || this.highlightedTransferId) {
+        this.stateService.cancelPendingScrollRestore('INTERNAL');
+      } else {
+        this.stateService.notifyContentRendered('INTERNAL', year);
+      }
     }
   }
 

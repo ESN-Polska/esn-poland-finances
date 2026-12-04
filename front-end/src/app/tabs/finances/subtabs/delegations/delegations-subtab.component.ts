@@ -62,19 +62,24 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
   private subs: Subscription[] = [];
 
   ngOnInit(): void {
+    this.restoreViewState(this.stateService.activeYear);
+
     const snapTarget = this.route.snapshot.queryParams['targetId'];
     if (snapTarget) {
       this.highlightedDelegationId = snapTarget;
+      this.stateService.cancelPendingScrollRestore('DELEGATIONS');
     }
 
     this.subs.push(
       this.stateService.activeYear$.subscribe((year) => {
-        const hadLoadedYear = this.activeLoadedYear !== null && this.activeLoadedYear !== year;
+        const prevYear = this.activeLoadedYear;
+        const yearChanged = prevYear !== null && prevYear !== year;
+        if (yearChanged && prevYear !== null) {
+          this.saveViewState(prevYear);
+        }
         this.activeLoadedYear = year;
-        this.currentPage = 1;
-        if (hadLoadedYear) {
-          this.dateFrom = '';
-          this.dateTo = '';
+        if (yearChanged) {
+          this.restoreViewState(year, { resetIfUnset: true });
         }
         this.loadDelegations(year);
       })
@@ -83,6 +88,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     this.subs.push(
       this.navService.jumpTarget$.subscribe((target) => {
         if (target?.subtab === 'DELEGATIONS' && target.targetId) {
+          this.stateService.cancelPendingScrollRestore('DELEGATIONS');
           this.highlightedDelegationId = target.targetId;
           this.focusHighlightedDelegation(target.targetId);
         }
@@ -91,10 +97,54 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.saveViewState();
     this.subs.forEach((s) => s.unsubscribe());
     if (this.clearHighlightTimer) {
       clearTimeout(this.clearHighlightTimer);
     }
+  }
+
+  private restoreViewState(year: number, opts?: { resetIfUnset?: boolean }): void {
+    const saved = this.stateService.getSubtabViewState('DELEGATIONS', year);
+    const reset = Boolean(opts?.resetIfUnset);
+    if (saved.page !== undefined) this.currentPage = saved.page;
+    else if (reset) this.currentPage = 1;
+
+    if (saved.pageSize !== undefined) this.pageSize = saved.pageSize;
+
+    if (saved.searchQuery !== undefined) this.searchQuery = saved.searchQuery;
+    else if (reset) this.searchQuery = '';
+
+    if (saved.sortOrder !== undefined) this.sortOrder = saved.sortOrder;
+    else if (reset) this.sortOrder = 'desc';
+
+    const f = saved.filters || {};
+    if (f['dateFrom'] !== undefined) this.dateFrom = f['dateFrom'];
+    else if (reset) this.dateFrom = '';
+
+    if (f['dateTo'] !== undefined) this.dateTo = f['dateTo'];
+    else if (reset) this.dateTo = '';
+
+    if (f['txFilter'] !== undefined) this.txFilter = f['txFilter'] as DelegationTxFilter;
+    else if (reset) this.txFilter = 'ALL';
+  }
+
+  private saveViewState(year: number = this.activeLoadedYear ?? this.stateService.activeYear): void {
+    this.stateService.saveSubtabViewState(
+      'DELEGATIONS',
+      {
+        page: this.currentPage,
+        pageSize: this.pageSize,
+        searchQuery: this.searchQuery,
+        sortOrder: this.sortOrder,
+        filters: {
+          dateFrom: this.dateFrom,
+          dateTo: this.dateTo,
+          txFilter: this.txFilter
+        }
+      },
+      year
+    );
   }
 
   get canEdit(): boolean {
@@ -114,6 +164,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
 
   async loadDelegations(year: number): Promise<void> {
     this.loading = true;
+    const hadTarget = Boolean(this.highlightedDelegationId);
     try {
       const [delegations, transactions, budget] = await Promise.all([
         this.financesService.getDelegations(year),
@@ -137,6 +188,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
       if (this.currentPage > this.totalPages) {
         this.currentPage = this.totalPages;
       }
+      this.saveViewState(year);
     } catch (err: any) {
       console.error('Failed to load delegations', err);
       const toast = await this.toastCtrl.create({
@@ -147,6 +199,11 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
       await toast.present();
     } finally {
       this.loading = false;
+      if (hadTarget || this.highlightedDelegationId) {
+        this.stateService.cancelPendingScrollRestore('DELEGATIONS');
+      } else {
+        this.stateService.notifyContentRendered('DELEGATIONS', year);
+      }
     }
   }
 
@@ -239,14 +296,18 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
 
   toggleSortOrder(): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('DELEGATIONS');
     this.sortOrder = this.sortOrder === 'desc' ? 'asc' : 'desc';
     this.currentPage = 1;
+    this.saveViewState();
   }
 
   onSortChange(order: 'desc' | 'asc'): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('DELEGATIONS');
     this.sortOrder = order === 'asc' ? 'asc' : 'desc';
     this.currentPage = 1;
+    this.saveViewState();
   }
 
   get totalItems(): number {
@@ -265,43 +326,57 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
 
   onSearchChange(): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('DELEGATIONS');
     this.currentPage = 1;
+    this.saveViewState();
   }
 
   clearSearch(): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('DELEGATIONS');
     this.searchQuery = '';
     this.currentPage = 1;
+    this.saveViewState();
     this.navService.clearJumpTarget();
   }
 
   onDateFilterChange(): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('DELEGATIONS');
     this.currentPage = 1;
+    this.saveViewState();
   }
 
   clearDateFilter(): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('DELEGATIONS');
     this.dateFrom = '';
     this.dateTo = '';
     this.currentPage = 1;
+    this.saveViewState();
   }
 
   setTxFilter(filter: DelegationTxFilter): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('DELEGATIONS');
     this.txFilter = filter;
     this.currentPage = 1;
+    this.saveViewState();
   }
 
   onPageChange(page: number): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('DELEGATIONS');
     this.currentPage = page;
+    this.saveViewState();
   }
 
   onPageSizeChange(size: number): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('DELEGATIONS');
     this.pageSize = size;
     this.currentPage = 1;
+    this.saveViewState();
   }
 
   get hasDefaultDiemsBudgetLine(): boolean {

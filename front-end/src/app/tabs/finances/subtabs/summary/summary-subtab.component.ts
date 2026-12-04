@@ -96,6 +96,7 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
       console.error('Failed to load reconciliations', err);
     } finally {
       this.loading = false;
+      this.stateService.notifyContentRendered('SUMMARY', year);
     }
   }
 

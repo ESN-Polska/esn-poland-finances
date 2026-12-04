@@ -138,17 +138,28 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     return item as BudgetLineItem;
   }
 
+  private activeLoadedYear: number | null = null;
   private subs: Subscription[] = [];
 
   ngOnInit(): void {
+    this.restoreViewState(this.stateService.activeYear);
+
     const snapCode = this.route.snapshot.queryParams['code'];
     if (snapCode) {
       this.pendingJumpCode = String(snapCode);
+      this.stateService.cancelPendingScrollRestore('BUDGET');
     }
 
     // Listen to year changes
     this.subs.push(
       this.stateService.activeYear$.subscribe((year) => {
+        const prevYear = this.activeLoadedYear;
+        const yearChanged = prevYear !== null && prevYear !== year;
+        if (yearChanged && prevYear !== null) {
+          this.saveViewState(prevYear);
+          this.restoreViewState(year, { resetIfUnset: true });
+        }
+        this.activeLoadedYear = year;
         this.loadBudget(year);
       })
     );
@@ -157,6 +168,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     this.subs.push(
       this.navService.jumpTarget$.subscribe((target) => {
         if (target?.subtab === 'BUDGET' && target.code) {
+          this.stateService.cancelPendingScrollRestore('BUDGET');
           this.pendingJumpCode = target.code;
           if (!this.loading && this.budget) {
             this.resolveAndScrollToTarget(target.code);
@@ -266,6 +278,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.saveViewState();
     if (this.clearHighlightTimer) {
       clearTimeout(this.clearHighlightTimer);
     }
@@ -278,13 +291,63 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     this.subs.forEach((s) => s.unsubscribe());
   }
 
+  private restoreViewState(year: number, opts?: { resetIfUnset?: boolean }): void {
+    const saved = this.stateService.getSubtabViewState('BUDGET', year);
+    const reset = Boolean(opts?.resetIfUnset);
+    if (saved.searchQuery !== undefined) this.searchQuery = saved.searchQuery;
+    else if (reset) this.searchQuery = '';
+
+    const f = saved.filters || {};
+    if (f['selectedTypeFilter'] !== undefined) {
+      this.selectedTypeFilter = f['selectedTypeFilter'] as 'ALL' | 'REVENUE' | 'EXPENSE';
+    } else if (reset) {
+      this.selectedTypeFilter = 'ALL';
+    }
+
+    if (Array.isArray(f['collapsedCategoryKeys'])) {
+      this.collapsedCategoryKeys = new Set<string>(f['collapsedCategoryKeys']);
+    } else if (reset) {
+      this.collapsedCategoryKeys.clear();
+    }
+
+    if (Array.isArray(f['collapsedSectionKeys'])) {
+      this.collapsedSectionKeys = new Set<string>(f['collapsedSectionKeys']);
+    } else if (reset) {
+      this.collapsedSectionKeys.clear();
+    }
+
+    if (Array.isArray(f['collapsedGroupKeys'])) {
+      this.collapsedGroupKeys = new Set<string>(f['collapsedGroupKeys']);
+    } else if (reset) {
+      this.collapsedGroupKeys.clear();
+    }
+  }
+
+  private saveViewState(year: number = this.activeLoadedYear ?? this.stateService.activeYear): void {
+    this.stateService.saveSubtabViewState(
+      'BUDGET',
+      {
+        searchQuery: this.searchQuery,
+        filters: {
+          selectedTypeFilter: this.selectedTypeFilter,
+          collapsedCategoryKeys: Array.from(this.collapsedCategoryKeys),
+          collapsedSectionKeys: Array.from(this.collapsedSectionKeys),
+          collapsedGroupKeys: Array.from(this.collapsedGroupKeys)
+        }
+      },
+      year
+    );
+  }
+
+  onViewFilterChange(): void {
+    this.stateService.cancelPendingScrollRestore('BUDGET');
+    this.saveViewState();
+  }
+
   async loadBudget(year: number): Promise<void> {
     this.loading = true;
     this.setPreviousYearBudget(null);
     this.fetchedPrevChartsYear = null;
-    this.collapsedCategoryKeys.clear();
-    this.collapsedSectionKeys.clear();
-    this.collapsedGroupKeys.clear();
     try {
       const [budget, txs, deposits, nbpCurrent, sections, meetings] = await Promise.all([
         this.financesService.getBudget(year),
@@ -330,9 +393,15 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         await toast.present();
       }
     } finally {
+      const hadJump = Boolean(this.pendingJumpCode || this.highlightedLineCode);
       this.loading = false;
       if (this.pendingJumpCode && this.budget) {
         this.resolveAndScrollToTarget(this.pendingJumpCode);
+      }
+      if (hadJump) {
+        this.stateService.cancelPendingScrollRestore('BUDGET');
+      } else {
+        this.stateService.notifyContentRendered('BUDGET', year);
       }
     }
   }
@@ -963,7 +1032,9 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   clearSearch(): void {
+    this.stateService.cancelPendingScrollRestore('BUDGET');
     this.searchQuery = '';
+    this.saveViewState();
   }
 
   isCodeTruncated(code?: string): boolean {

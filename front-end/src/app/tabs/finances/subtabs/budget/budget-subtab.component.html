@@ -452,6 +452,7 @@
           type="text"
           class="searchInput"
           [(ngModel)]="searchQuery"
+          (ngModelChange)="onViewFilterChange()"
           [placeholder]="'FINANCES.BUDGET.SEARCH_PLACEHOLDER' | translate"
         />
         <button *ngIf="searchQuery" class="clearBtn" (click)="clearSearch()">
@@ -467,6 +468,7 @@
             interface="popover"
             class="filterSelect typeSelect"
             [(ngModel)]="selectedTypeFilter"
+            (ngModelChange)="onViewFilterChange()"
           >
             <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
             <ion-select-option value="REVENUE">{{ 'COMMON.REVENUES' | translate }}</ion-select-option>

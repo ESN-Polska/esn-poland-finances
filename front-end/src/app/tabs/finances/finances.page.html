@@ -70,7 +70,7 @@
   </div>
 </ion-header>
 
-<ion-content class="financesContent">
+<ion-content class="financesContent" [scrollEvents]="true" (ionScrollStart)="onUserScrollActivity()">
   <div class="maxWidthContainer">
     <!-- Active Subtab Rendering -->
     <app-summary-subtab *ngIf="activeSubtab === 'SUMMARY'"></app-summary-subtab>

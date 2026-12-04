@@ -48,18 +48,30 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
   pageSize: number = 25;
   readonly pageSizeOptions: number[] = [25, 50, 100];
 
+  private activeLoadedYear: number | null = null;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private subs: Subscription[] = [];
 
   ngOnInit(): void {
+    this.restoreViewState(this.stateService.activeYear);
+
     const snapTarget = this.route.snapshot.queryParams['targetId'];
     if (snapTarget) {
       this.highlightedAdvanceId = snapTarget;
+      this.stateService.cancelPendingScrollRestore('ADVANCES');
     }
 
     this.subs.push(
       this.stateService.activeYear$.subscribe((year) => {
-        this.currentPage = 1;
+        const prevYear = this.activeLoadedYear;
+        const yearChanged = prevYear !== null && prevYear !== year;
+        if (yearChanged && prevYear !== null) {
+          this.saveViewState(prevYear);
+        }
+        this.activeLoadedYear = year;
+        if (yearChanged) {
+          this.restoreViewState(year, { resetIfUnset: true });
+        }
         this.loadAdvances(year);
       })
     );
@@ -67,6 +79,7 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     this.subs.push(
       this.navService.jumpTarget$.subscribe((target) => {
         if (target?.subtab === 'ADVANCES' && target.targetId) {
+          this.stateService.cancelPendingScrollRestore('ADVANCES');
           this.highlightedAdvanceId = target.targetId;
           this.focusHighlightedAdvance(target.targetId);
         }
@@ -75,10 +88,46 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.saveViewState();
     this.subs.forEach((s) => s.unsubscribe());
     if (this.clearHighlightTimer) {
       clearTimeout(this.clearHighlightTimer);
     }
+  }
+
+  private restoreViewState(year: number, opts?: { resetIfUnset?: boolean }): void {
+    const saved = this.stateService.getSubtabViewState('ADVANCES', year);
+    const reset = Boolean(opts?.resetIfUnset);
+    if (saved.page !== undefined) this.currentPage = saved.page;
+    else if (reset) this.currentPage = 1;
+
+    if (saved.pageSize !== undefined) this.pageSize = saved.pageSize;
+
+    if (saved.searchQuery !== undefined) this.searchQuery = saved.searchQuery;
+    else if (reset) this.searchQuery = '';
+
+    if (saved.sortOrder !== undefined) this.sortOrder = saved.sortOrder;
+    else if (reset) this.sortOrder = 'desc';
+
+    const f = saved.filters || {};
+    if (f['statusFilter'] !== undefined) this.statusFilter = f['statusFilter'] as AdvanceStatusFilter;
+    else if (reset) this.statusFilter = 'ALL';
+  }
+
+  private saveViewState(year: number = this.activeLoadedYear ?? this.stateService.activeYear): void {
+    this.stateService.saveSubtabViewState(
+      'ADVANCES',
+      {
+        page: this.currentPage,
+        pageSize: this.pageSize,
+        searchQuery: this.searchQuery,
+        sortOrder: this.sortOrder,
+        filters: {
+          statusFilter: this.statusFilter
+        }
+      },
+      year
+    );
   }
 
   get canEdit(): boolean {
@@ -98,6 +147,7 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
 
   async loadAdvances(year: number): Promise<void> {
     this.loading = true;
+    const hadTarget = Boolean(this.highlightedAdvanceId);
     try {
       const [advances, transactions, nbpRate, budget] = await Promise.all([
         this.financesService.getAdvances(year),
@@ -120,6 +170,7 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
       if (this.currentPage > this.totalPages) {
         this.currentPage = this.totalPages;
       }
+      this.saveViewState(year);
     } catch (err: any) {
       console.error('Failed to load advances', err);
       const toast = await this.toastCtrl.create({
@@ -130,6 +181,11 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
       await toast.present();
     } finally {
       this.loading = false;
+      if (hadTarget || this.highlightedAdvanceId) {
+        this.stateService.cancelPendingScrollRestore('ADVANCES');
+      } else {
+        this.stateService.notifyContentRendered('ADVANCES', year);
+      }
     }
   }
 
@@ -275,43 +331,57 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
 
   onSearchChange(): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('ADVANCES');
     this.currentPage = 1;
+    this.saveViewState();
   }
 
   clearSearch(): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('ADVANCES');
     this.searchQuery = '';
     this.currentPage = 1;
+    this.saveViewState();
     this.navService.clearJumpTarget();
   }
 
   setStatusFilter(filter: AdvanceStatusFilter): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('ADVANCES');
     this.statusFilter = filter;
     this.currentPage = 1;
+    this.saveViewState();
   }
 
   toggleSortOrder(): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('ADVANCES');
     this.sortOrder = this.sortOrder === 'desc' ? 'asc' : 'desc';
     this.currentPage = 1;
+    this.saveViewState();
   }
 
   onSortChange(order: 'desc' | 'asc'): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('ADVANCES');
     this.sortOrder = order === 'asc' ? 'asc' : 'desc';
     this.currentPage = 1;
+    this.saveViewState();
   }
 
   onPageChange(page: number): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('ADVANCES');
     this.currentPage = page;
+    this.saveViewState();
   }
 
   onPageSizeChange(size: number): void {
     this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('ADVANCES');
     this.pageSize = size;
     this.currentPage = 1;
+    this.saveViewState();
   }
 
   getLinkedTransaction(txId?: string): BankTransactionRecord | undefined {
