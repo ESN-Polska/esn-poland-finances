@@ -223,7 +223,8 @@
     "USERS_ACCESSED": "users accessed",
     "SEARCH_USERS_PLACEHOLDER": "Search by name, username or section...",
     "LAST_ACCESS": "Last access",
-    "NO_USERS_FOUND": "No users found"
+    "NO_USERS_FOUND": "No users found",
+    "LEGAL_AGREEMENT_PREFIX": "By using this service, you agree to our"
   },
   "RULES": {
     "HEADER": "ESN Poland Financial Rules",
@@ -928,7 +929,7 @@
     "EXIT_PREVIEW": "Exit preview",
     "IGNORE_ASSIGNED_CONTEXTS_IN_PREVIEW": "Hide assigned sections & sub-budgets during preview",
     "IGNORE_ASSIGNED_CONTEXTS_IN_PREVIEW_I": "Ignore My Section and My Budget tabs granted via your own ESN Accounts roles/assignments while previewing a role.",
-    "IGNORE_ASSIGNED_CONTEXTS_SHORT": "Ignore my ESN section/budget access",
+    "IGNORE_ASSIGNED_CONTEXTS_SHORT": "Ignore my section/budget access",
     "ADMINISTRATORS": "Administrators",
     "ADMINISTRATORS_I": "Users in this list have full access to manage the whole platform.",
     "ADD_ADMINISTRATOR": "Add administrator",
@@ -1526,7 +1527,7 @@
         "COPY_PNG_ERROR": "Failed to copy chart image to clipboard"
       },
       "RENAME_CODE_BTN": "Rename code",
-      "CODE_RENAME_CASCADE_HINT": "Renaming this code automatically updates references across current budget, documents, transactions, sub-budgets, subledgers, and fiscal reports (historical budget snapshots & amendments remain unchanged)."
+      "CODE_RENAME_CASCADE_HINT": "Renaming this code automatically updates references across current budget, historical budget snapshots & amendments, documents, transactions, sub-budgets, subledgers, and fiscal reports."
     },
     "DOCUMENTS": {
       "TITLE": "Invoices & Cost Documents Registry",
@@ -1933,7 +1934,14 @@
       "DELETE_FOLDER": "Delete folder",
       "DELETE_FOLDER_CONFIRM_MSG": "Delete folder \"{{name}}\"? Meetings and projects inside will NOT be deleted — they will be moved to the unassigned section.",
       "FOLDER_NAME_LABEL": "Folder name",
+      "FOLDER_NAME_PL_LABEL": "Folder name (PL)",
+      "FOLDER_NAME_PL_PH": "e.g. Statutory Meetings",
+      "FOLDER_NAME_EN_LABEL": "Folder name (EN)",
+      "FOLDER_NAME_EN_PH": "e.g. Statutory Meetings",
+      "FOLDER_BILINGUAL_HINT": "Only one name (PL or EN) is required — if the other is left empty, the provided name will be shown in both languages.",
+      "FOLDER_NAME_REQUIRED": "Please enter a folder name in Polish or English.",
       "FOLDER_DESC_LABEL": "Description (optional)",
+      "FOLDER_DESC_PH": "Optional note about the sub-budgets grouped in this folder...",
       "FOLDER_LABEL": "Folder (category)",
       "NO_FOLDER": "No folder (general)",
       "UNASSIGNED_PROJECTS_HEADER": "Unassigned (no folder)",
@@ -2378,6 +2386,11 @@
     "EXPORT": {
       "CSV_TITLE": "Export filtered view to CSV",
       "PDF_TITLE": "Export filtered view to printable PDF"
+    },
+    "SORT": {
+      "LABEL": "Sort",
+      "NEWEST": "Newest first",
+      "OLDEST": "Oldest first"
     }
   },
   "PORTAL": {

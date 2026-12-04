@@ -223,7 +223,8 @@
     "USERS_ACCESSED": "użytkowników",
     "SEARCH_USERS_PLACEHOLDER": "Szukaj po imieniu i nazwisku, nazwie użytkownika lub sekcji...",
     "LAST_ACCESS": "Ostatni dostęp",
-    "NO_USERS_FOUND": "Nie znaleziono użytkowników"
+    "NO_USERS_FOUND": "Nie znaleziono użytkowników",
+    "LEGAL_AGREEMENT_PREFIX": "Korzystając z serwisu, akceptujesz"
   },
   "RULES": {
     "HEADER": "Zasady Finansowe ESN Polska",
@@ -928,7 +929,7 @@
     "EXIT_PREVIEW": "Zakończ podgląd",
     "IGNORE_ASSIGNED_CONTEXTS_IN_PREVIEW": "Ignoruj przypisane sekcje i sub-budżety podczas podglądu",
     "IGNORE_ASSIGNED_CONTEXTS_IN_PREVIEW_I": "Ukryj zakładki Moja sekcja i Mój budżet wynikające z Twoich własnych ról i przypisań z ESN Accounts w trybie podglądu roli.",
-    "IGNORE_ASSIGNED_CONTEXTS_SHORT": "Ignoruj moje sekcje/budżety ESN",
+    "IGNORE_ASSIGNED_CONTEXTS_SHORT": "Ignoruj moje sekcje/budżety",
     "ADMINISTRATORS": "Administratorzy",
     "ADMINISTRATORS_I": "Użytkownicy z tej listy mają pełny dostęp do zarządzania całą platformą.",
     "ADD_ADMINISTRATOR": "Dodaj administratora",
@@ -1526,7 +1527,7 @@
         "COPY_PNG_ERROR": "Nie udało się skopiować wykresu do schowka"
       },
       "RENAME_CODE_BTN": "Zmień kod",
-      "CODE_RENAME_CASCADE_HINT": "Zmiana kodu automatycznie zaktualizuje powiązania w bieżącym budżecie, dokumentach, transakcjach, sub-budżetach, ewidencjach pomocniczych oraz raportach fiskalnych (historyczne snapshoty i nowelizacje pozostaną bez zmian)."
+      "CODE_RENAME_CASCADE_HINT": "Zmiana kodu automatycznie zaktualizuje powiązania w bieżącym budżecie, historycznych snapshotach i nowelizacjach, dokumentach, transakcjach, sub-budżetach, ewidencjach pomocniczych oraz raportach fiskalnych."
     },
     "DOCUMENTS": {
       "TITLE": "Rejestr faktur i dokumentów kosztowych",
@@ -1933,7 +1934,14 @@
       "DELETE_FOLDER": "Usuń folder",
       "DELETE_FOLDER_CONFIRM_MSG": "Usunąć folder „{{name}}”? Przypisane do niego spotkania i projekty nie zostaną usunięte — trafią do sekcji bez folderu.",
       "FOLDER_NAME_LABEL": "Nazwa folderu",
+      "FOLDER_NAME_PL_LABEL": "Nazwa folderu (PL)",
+      "FOLDER_NAME_PL_PH": "np. Spotkania Statutowe",
+      "FOLDER_NAME_EN_LABEL": "Nazwa folderu (EN)",
+      "FOLDER_NAME_EN_PH": "np. Statutory Meetings",
+      "FOLDER_BILINGUAL_HINT": "Wymagana jest tylko jedna z nazw (PL lub EN) — jeśli drugiej brakuje, wpisana nazwa wyświetli się w obu językach.",
+      "FOLDER_NAME_REQUIRED": "Podaj nazwę folderu po polsku lub po angielsku.",
       "FOLDER_DESC_LABEL": "Opis (opcjonalnie)",
+      "FOLDER_DESC_PH": "Opcjonalny opis lub wskazówka do sub-budżetów w tym folderze...",
       "FOLDER_LABEL": "Folder (kategoria)",
       "NO_FOLDER": "Bez folderu (ogólne)",
       "UNASSIGNED_PROJECTS_HEADER": "Pozostałe (bez folderu)",
@@ -2378,6 +2386,11 @@
     "EXPORT": {
       "CSV_TITLE": "Eksportuj aktualnie przefiltrowany widok do CSV",
       "PDF_TITLE": "Eksportuj aktualnie przefiltrowany widok do PDF (wydruk)"
+    },
+    "SORT": {
+      "LABEL": "Sortuj",
+      "NEWEST": "Od najnowszych",
+      "OLDEST": "Od najstarszych"
     }
   },
   "PORTAL": {
