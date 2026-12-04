@@ -74,5 +74,31 @@
     >
       <ion-icon name="play-skip-forward-outline"></ion-icon>
     </button>
+
+    <form class="pageJumpGroup" (ngSubmit)="submitPageInput()">
+      <label class="pageJumpLabel" for="paginationPageInput">{{ 'COMMON.PAGINATION.PAGE' | translate }}</label>
+      <input
+        id="paginationPageInput"
+        name="pageInput"
+        type="number"
+        inputmode="numeric"
+        min="1"
+        [max]="totalPages"
+        class="pageJumpInput"
+        [(ngModel)]="pageInput"
+        [disabled]="disabled"
+        (blur)="submitPageInput()"
+        [attr.aria-label]="'COMMON.PAGINATION.GO_TO_PAGE' | translate"
+      />
+      <span class="pageJumpTotal">/ {{ totalPages }}</span>
+      <button
+        type="submit"
+        class="pageBtn navBtn pageJumpBtn"
+        [disabled]="disabled"
+        [title]="'COMMON.PAGINATION.GO_TO_PAGE' | translate"
+      >
+        <ion-icon name="arrow-forward-outline"></ion-icon>
+      </button>
+    </form>
   </div>
 </div>
