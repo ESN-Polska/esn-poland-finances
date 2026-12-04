@@ -184,5 +184,23 @@
       </div>
     </div>
 
+    <!-- Legal Notice Footer -->
+    <div *ngIf="hasAnyLegalDocument" class="legalNoticeFooter">
+      <p class="legalNoticeText">
+        {{ 'HOME.LEGAL_AGREEMENT_PREFIX' | translate }}
+        <ng-container *ngIf="hasTermsOfService && hasPrivacyPolicy">
+          <button type="button" class="legalLink" (click)="openTermsOfService()">{{ 'AUTH.TERMS_OF_SERVICE' | translate }}</button>
+          {{ 'AUTH.LEGAL_AGREEMENT_AND' | translate }}
+          <button type="button" class="legalLink" (click)="openPrivacyPolicy()">{{ 'AUTH.PRIVACY_POLICY' | translate }}</button>.
+        </ng-container>
+        <ng-container *ngIf="hasTermsOfService && !hasPrivacyPolicy">
+          <button type="button" class="legalLink" (click)="openTermsOfService()">{{ 'AUTH.TERMS_OF_SERVICE' | translate }}</button>.
+        </ng-container>
+        <ng-container *ngIf="!hasTermsOfService && hasPrivacyPolicy">
+          <button type="button" class="legalLink" (click)="openPrivacyPolicy()">{{ 'AUTH.PRIVACY_POLICY' | translate }}</button>.
+        </ng-container>
+      </p>
+    </div>
+
   </div>
 </ion-content>

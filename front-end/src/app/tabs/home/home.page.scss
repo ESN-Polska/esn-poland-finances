@@ -504,10 +504,53 @@
   }
 }
 
+/* Legal Notice Footer */
+.legalNoticeFooter {
+  margin-top: 24px;
+  padding: 14px 4px 4px;
+  border-top: 1px solid var(--border-color);
+
+  .legalNoticeText {
+    font-size: 0.82rem;
+    line-height: 1.5;
+    color: var(--text-medium, #64748b);
+    margin: 0;
+    text-align: center;
+
+    .legalLink {
+      background: transparent;
+      border: none;
+      padding: 0;
+      font-size: inherit;
+      font-family: inherit;
+      font-weight: 600;
+      color: var(--ion-color-primary, #00aeef);
+      cursor: pointer;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      transition: color 0.2s ease, opacity 0.2s ease;
+
+      &:hover {
+        opacity: 0.8;
+      }
+
+      &:focus,
+      &:focus-visible {
+        outline: 1px dotted var(--ion-color-primary, #00aeef);
+      }
+    }
+  }
+}
+
 @media (max-width: 600px) {
   .homeContainer {
     margin: 16px auto;
     padding: 0 12px;
+  }
+
+  .legalNoticeFooter {
+    margin-top: 18px;
+    padding-top: 12px;
   }
 
   .homeNoticeBanner {

@@ -67,6 +67,32 @@ export class HomePage implements OnInit {
     return this.app.configurations?.getHomeNoticeText(this.translate.currentLang) || '';
   }
 
+  public get hasTermsOfService(): boolean {
+    return !!this.app.configurations?.hasTermsOfService();
+  }
+
+  public get hasPrivacyPolicy(): boolean {
+    return !!this.app.configurations?.hasPrivacyPolicy();
+  }
+
+  public get hasAnyLegalDocument(): boolean {
+    return this.hasTermsOfService || this.hasPrivacyPolicy;
+  }
+
+  public openTermsOfService(): void {
+    const url = this.app.configurations?.termsOfServiceURL;
+    if (url) {
+      window.open(url, '_blank', 'noopener');
+    }
+  }
+
+  public openPrivacyPolicy(): void {
+    const url = this.app.configurations?.privacyPolicyURL;
+    if (url) {
+      window.open(url, '_blank', 'noopener');
+    }
+  }
+
   public canEditHomeText(): boolean {
     const user = this.app.currentUser;
     if (!user) return false;
