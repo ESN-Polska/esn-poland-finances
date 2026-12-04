@@ -120,17 +120,17 @@ export class AssignedContextsService {
 
   public isAdminPreviewEnabled(scope: 'SECTION' | 'BUDGET'): boolean {
     const key = this.getAdminPreviewStorageKey(scope);
-    if (!key || typeof window === 'undefined' || !window.localStorage) return true;
-    return window.localStorage.getItem(key) !== '0';
+    if (!key || typeof window === 'undefined' || !window.localStorage) return false;
+    return window.localStorage.getItem(key) === '1';
   }
 
   public setAdminPreviewEnabled(scope: 'SECTION' | 'BUDGET', enabled: boolean): void {
     const key = this.getAdminPreviewStorageKey(scope);
     if (!key || typeof window === 'undefined' || !window.localStorage) return;
     if (enabled) {
-      window.localStorage.removeItem(key);
+      window.localStorage.setItem(key, '1');
     } else {
-      window.localStorage.setItem(key, '0');
+      window.localStorage.removeItem(key);
     }
   }
 
