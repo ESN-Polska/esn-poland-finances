@@ -65,6 +65,8 @@ export class User extends Resource {
   extendedRoles: string[];
   /** ISO timestamp of last login */
   lastLoginAt: string;
+  /** ISO timestamp of last access */
+  lastAccessedAt: string;
   /** Administrator flag */
   isAdministrator: boolean;
   /** Manager flag */
@@ -329,6 +331,7 @@ export class User extends Resource {
     this.roles = this.cleanArray(x.roles, String);
     this.extendedRoles = this.cleanArray(x.extendedRoles, String);
     this.lastLoginAt = this.clean(x.lastLoginAt, String);
+    this.lastAccessedAt = this.clean(x.lastAccessedAt, String);
     this.isAdministrator = this.clean(x.isAdministrator, Boolean, false);
     this.isManager = this.clean(x.isManager, Boolean, false);
     this.isAuditor = this.clean(x.isAuditor, Boolean, false);

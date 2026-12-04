@@ -284,13 +284,28 @@
               </td>
 
               <!-- Gross -->
-              <td class="colAmount grossAmount" [class.activeCalcCell]="isDocUsingGross(doc)">{{ doc.grossAmount | financeNumber }}</td>
+              <td class="colAmount grossAmount" [class.activeCalcCell]="isDocUsingGross(doc)">
+                <div class="amtPrimary">{{ doc.grossAmount | financeNumber }}</div>
+                <div class="fxSubHint" *ngIf="doc.currency === 'EUR' && doc.exchangeRate">
+                  {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ ((doc.grossAmount || 0) * doc.exchangeRate) | financeNumber:{ currency: 'PLN' } }}
+                </div>
+              </td>
 
               <!-- VAT -->
-              <td class="colAmount">{{ doc.vatAmount | financeNumber }}</td>
+              <td class="colAmount">
+                <div class="amtPrimary">{{ doc.vatAmount | financeNumber }}</div>
+                <div class="fxSubHint" *ngIf="doc.currency === 'EUR' && doc.exchangeRate">
+                  {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ ((doc.vatAmount || 0) * doc.exchangeRate) | financeNumber:{ currency: 'PLN' } }}
+                </div>
+              </td>
 
               <!-- Net -->
-              <td class="colAmount netAmount" [class.activeCalcCell]="!isDocUsingGross(doc)">{{ doc.netAmount | financeNumber }}</td>
+              <td class="colAmount netAmount" [class.activeCalcCell]="!isDocUsingGross(doc)">
+                <div class="amtPrimary">{{ doc.netAmount | financeNumber }}</div>
+                <div class="fxSubHint" *ngIf="doc.currency === 'EUR' && doc.exchangeRate">
+                  {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ ((doc.netAmount || 0) * doc.exchangeRate) | financeNumber:{ currency: 'PLN' } }}
+                </div>
+              </td>
 
               <!-- Currency -->
               <td class="colCurrency">
@@ -302,6 +317,24 @@
                 >
                   {{ doc.currency || 'PLN' }}
                 </span>
+                <div
+                  class="fxSubHint center"
+                  *ngIf="doc.currency === 'EUR' && doc.exchangeRate"
+                  [title]="doc.exchangeDate ? ('FINANCES.DOCUMENTS.FX_RATE_DATE' | translate:{ date: (doc.exchangeDate | appDate) }) : ''"
+                >
+                  {{ 'REQUESTS.FIELDS.EXCHANGE_RATE' | translate }}:
+                  <a
+                    *ngIf="doc.exchangeDate; else plainRateTpl"
+                    [href]="'https://api.nbp.pl/api/exchangerates/rates/A/EUR/' + doc.exchangeDate + '/'"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="nbpInlineLink"
+                    (click)="$event.stopPropagation()"
+                  >{{ doc.exchangeRate | number:'1.4-4' }}</a>
+                  <ng-template #plainRateTpl>
+                    <span class="fxRateVal">{{ doc.exchangeRate | number:'1.4-4' }}</span>
+                  </ng-template>
+                </div>
               </td>
 
               <!-- Linked (Advance or Bank Transactions) -->

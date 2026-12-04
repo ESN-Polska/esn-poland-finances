@@ -317,6 +317,7 @@ class Login extends ResourceController {
     extractedRoles = extractedRoles.map(r => (typeof r === 'string' ? r.trim() : '')).filter(Boolean);
     extractedRoles = extractedRoles.filter((item, idx) => extractedRoles.indexOf(item) === idx);
 
+    const now = new Date().toISOString();
     const user = new User({
       userId,
       nickname: nickname || existingUserRecord?.nickname || userId,
@@ -333,7 +334,8 @@ class Login extends ResourceController {
       availableCountries: uniqueCountries,
       avatarURL,
       externalAvatarURL,
-      lastLoginAt: new Date().toISOString(),
+      lastLoginAt: now,
+      lastAccessedAt: now,
       isAdministrator: false,
       disabledEmailNotifications: existingUserRecord?.disabledEmailNotifications || [],
       enabledEmailNotifications: existingUserRecord?.enabledEmailNotifications || [],
@@ -406,6 +408,7 @@ class Login extends ResourceController {
             isAdministrator: user.isAdministrator,
             canManageFinances: user.canManageFinances,
             lastLoginAt: user.lastLoginAt,
+            lastAccessedAt: user.lastAccessedAt,
             disabledEmailNotifications: user.disabledEmailNotifications || [],
             enabledEmailNotifications: user.enabledEmailNotifications || [],
             primarySectionChosen: user.primarySectionChosen,
@@ -496,6 +499,7 @@ class Login extends ResourceController {
       guestMaxAmount: invitation.maxAmount,
       guestInstructions: invitation.instructions,
       lastLoginAt: now,
+      lastAccessedAt: now,
       disabledEmailNotifications: existingGuestRecord?.disabledEmailNotifications || [],
       enabledEmailNotifications: existingGuestRecord?.enabledEmailNotifications || [],
       defaultBankDetails: existingGuestRecord?.defaultBankDetails
@@ -529,6 +533,7 @@ class Login extends ResourceController {
             guestPosition: guestUser.guestPosition,
             guestDefaultSourceOfFunding: guestUser.guestDefaultSourceOfFunding,
             lastLoginAt: guestUser.lastLoginAt,
+            lastAccessedAt: guestUser.lastAccessedAt,
             disabledEmailNotifications: guestUser.disabledEmailNotifications || [],
             enabledEmailNotifications: guestUser.enabledEmailNotifications || [],
             ...(guestUser.defaultBankDetails ? { defaultBankDetails: guestUser.defaultBankDetails } : {})

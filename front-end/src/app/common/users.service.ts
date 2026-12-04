@@ -7,12 +7,19 @@ export class UsersService {
   constructor(private api: IDEAApiService) {}
 
   /**
-   * Get list of users with optional search and role assignments.
+   * Get list of users with optional search, role assignments, guests, or access statistics mode.
    */
-  async getAll(options?: { search?: string; roleAssignments?: boolean }): Promise<User[]> {
+  async getAll(options?: {
+    search?: string;
+    roleAssignments?: boolean;
+    includeGuests?: boolean;
+    accessStatistics?: boolean;
+  }): Promise<User[]> {
     const params: Record<string, string> = {};
     if (options?.search) params['search'] = options.search;
     if (options?.roleAssignments) params['roleAssignments'] = 'true';
+    if (options?.includeGuests) params['includeGuests'] = 'true';
+    if (options?.accessStatistics) params['accessStatistics'] = 'true';
 
     try {
       const rawUsers: any[] = await this.api.getResource('users', { params });

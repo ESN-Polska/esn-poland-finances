@@ -3,7 +3,7 @@ import { Title } from '@angular/platform-browser';
 import { Storage } from '@ionic/storage-angular';
 import { BehaviorSubject, Observable } from 'rxjs';
 import { TranslateService } from '@ngx-translate/core';
-import { NavigationExtras, Router } from '@angular/router';
+import { NavigationEnd, NavigationExtras, Router } from '@angular/router';
 import { ToastController } from '@ionic/angular';
 import { IDEAApiService } from '@idea-ionic/common';
 
@@ -53,6 +53,8 @@ export class AppService {
   public themePreference: ThemePreference = 'auto';
   public accentColor: AccentColor = 'default';
   private darkMode = false;
+  private lastAccessTouchAt = 0;
+  private readonly accessTouchThrottleMs = 5 * 60 * 1000;
 
   private userSubject = new BehaviorSubject<User | null>(null);
   public user$: Observable<User | null> = this.userSubject.asObservable();
@@ -76,6 +78,7 @@ export class AppService {
     this.accentColor = this.loadStoredAccentColor();
     this.updateAccentColor();
     this.setupLockMonitoring();
+    this.setupAccessTracking();
 
     this.translate.onLangChange.subscribe(() => {
       this.updateTitle();
@@ -143,10 +146,11 @@ export class AppService {
         }
       }
 
-      if (u?.userId && !u.isGuest) {
+      if (u?.userId) {
+        this.lastAccessTouchAt = Date.now();
         try {
           await Promise.race([
-            this.refreshUserProfile(u.userId),
+            u.isGuest ? this.touchLastAccess(u.userId) : this.refreshUserProfile(u.userId),
             new Promise(resolve => setTimeout(resolve, 2500))
           ]);
         } catch (err) {
@@ -226,6 +230,7 @@ export class AppService {
       User.applyConfigurationPermissions(user, this.configurations);
       await this._storage?.set(USER_KEY, JSON.parse(JSON.stringify(user)));
       this.userSubject.next(user);
+      this.lastAccessTouchAt = Date.now();
       if (user.userId && !user.isGuest) {
         this.refreshUserProfile(user.userId).catch(() => {});
       }
@@ -367,14 +372,20 @@ export class AppService {
     if (typeof window === 'undefined') return;
 
     window.addEventListener('focus', () => {
-      if (this.isAuthenticated && !this.realUser?.isAdministrator) {
-        this.loadConfigurations();
+      if (this.isAuthenticated) {
+        if (!this.realUser?.isAdministrator) {
+          this.loadConfigurations();
+        }
+        this.maybeTouchLastAccess();
       }
     });
 
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && this.isAuthenticated && !this.realUser?.isAdministrator) {
-        this.loadConfigurations();
+      if (document.visibilityState === 'visible' && this.isAuthenticated) {
+        if (!this.realUser?.isAdministrator) {
+          this.loadConfigurations();
+        }
+        this.maybeTouchLastAccess();
       }
     });
 
@@ -383,6 +394,36 @@ export class AppService {
         this.loadConfigurations();
       }
     }, 15000);
+  }
+
+  private setupAccessTracking(): void {
+    this.router.events.subscribe(event => {
+      if (event instanceof NavigationEnd && this._ready && this.isAuthenticated) {
+        this.maybeTouchLastAccess();
+      }
+    });
+  }
+
+  private maybeTouchLastAccess(): void {
+    const userId = this.realUser?.userId;
+    if (!this.isAuthenticated || !userId) return;
+    const now = Date.now();
+    if (now - this.lastAccessTouchAt < this.accessTouchThrottleMs) return;
+    this.lastAccessTouchAt = now;
+    void this.touchLastAccess(userId);
+  }
+
+  private async touchLastAccess(userId: string): Promise<void> {
+    if (!userId) return;
+    try {
+      if (!this.isImpersonating && !this.realUser?.isGuest) {
+        await this.refreshUserProfile(userId);
+      } else {
+        await this.api.getResource(['users', encodeURIComponent(userId.toLowerCase())]);
+      }
+    } catch {
+      // Non-fatal background access tracking
+    }
   }
 
   public goTo(route: string | any[], extras?: NavigationExtras): void {

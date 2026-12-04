@@ -120,16 +120,27 @@ export class HomePage implements OnInit {
     if (!this.canViewStatistics()) return;
     this.isLoadingUsers = true;
     try {
-      const users = await this.usersService.getAll();
+      const users = await this.usersService.getAll({ accessStatistics: true, includeGuests: true });
 
       // Also include guest invitations that have accessed/submitted or have lastAccessedAt
       const guestUsersFromInvites: User[] = [];
-      const existingUserIds = new Set((users || []).map(u => u.userId));
+      const usersById = new Map((users || []).map(u => [u.userId, u]));
 
       for (const inv of this.app.configurations?.guestInvitations || []) {
         const accessTime = inv.lastAccessedAt || inv.submittedAt;
         const guestUserId = `guest_${inv.id.replace(/-/g, '').slice(0, 10)}`;
-        if (accessTime && !existingUserIds.has(guestUserId)) {
+        const existingGuest = usersById.get(guestUserId);
+        if (existingGuest) {
+          if (accessTime) {
+            const existingTime = new Date(existingGuest.lastAccessedAt || existingGuest.lastLoginAt || 0).getTime() || 0;
+            const invTime = new Date(accessTime).getTime() || 0;
+            if (invTime > existingTime) {
+              existingGuest.lastAccessedAt = accessTime;
+            }
+          }
+          if (!existingGuest.guestPurpose && inv.purpose) existingGuest.guestPurpose = inv.purpose;
+          if (!existingGuest.guestPosition && inv.position) existingGuest.guestPosition = inv.position;
+        } else if (accessTime) {
           guestUsersFromInvites.push(
             new User({
               userId: guestUserId,
@@ -140,7 +151,8 @@ export class HomePage implements OnInit {
               guestInvitationId: inv.id,
               guestPurpose: inv.purpose,
               guestPosition: inv.position,
-              lastLoginAt: accessTime
+              lastLoginAt: accessTime,
+              lastAccessedAt: accessTime
             })
           );
         }
@@ -148,14 +160,18 @@ export class HomePage implements OnInit {
 
       const allUsers = [...(users || []), ...guestUsersFromInvites];
       this.accessedUsers = allUsers
-        .filter(u => !!u.lastLoginAt)
+        .filter(u => !!(u.lastAccessedAt || u.lastLoginAt))
         .map(u => {
           if (this.app.configurations) {
             User.applyConfigurationPermissions(u, this.app.configurations);
           }
           return u;
         })
-        .sort((a, b) => new Date(b.lastLoginAt).getTime() - new Date(a.lastLoginAt).getTime());
+        .sort((a, b) => {
+          const aTime = new Date(a.lastAccessedAt || a.lastLoginAt).getTime() || 0;
+          const bTime = new Date(b.lastAccessedAt || b.lastLoginAt).getTime() || 0;
+          return bTime - aTime;
+        });
       this.applyUsersFilter();
     } catch (err) {
       console.error('Failed to load user access statistics', err);
@@ -183,7 +199,7 @@ export class HomePage implements OnInit {
     );
   }
 
-  public formatLoginDate(isoDate: string): string {
+  public formatAccessDate(isoDate: string): string {
     if (!isoDate) return '';
     try {
       return this.app.formatDate(isoDate, { includeTime: true });

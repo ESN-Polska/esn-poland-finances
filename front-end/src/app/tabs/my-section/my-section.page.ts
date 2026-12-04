@@ -124,14 +124,13 @@ export class MySectionPage implements OnInit {
     if (typeof enabled === 'boolean') {
       this.previewAll = enabled;
     }
+    this.contextsService.setAdminPreviewEnabled('SECTION', this.previewAll);
     if (this.previewAll) {
-      this.contextsService.setAdminPreviewEnabled('SECTION', true);
       await this.loadInitial();
       return;
     }
     await this.loadInitial();
     if (this.contexts.length === 0) {
-      this.contextsService.setAdminPreviewEnabled('SECTION', false);
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('PORTAL.TAB_HIDDEN_RESTORE_SECTION'),
         duration: 4000,

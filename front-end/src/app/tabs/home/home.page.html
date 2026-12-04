@@ -161,13 +161,13 @@
               </p>
               <div class="mobileLoginTime">
                 <ion-icon name="time-outline"></ion-icon>
-                <span>{{ formatLoginDate(u.lastLoginAt) }}</span>
+                <span>{{ formatAccessDate(u.lastAccessedAt || u.lastLoginAt) }}</span>
               </div>
             </ion-label>
             <div slot="end" class="userItemEnd">
               <div class="desktopLoginTime">
                 <span class="timeLabel">{{ 'HOME.LAST_ACCESS' | translate }}:</span>
-                <span class="timeValue">{{ formatLoginDate(u.lastLoginAt) }}</span>
+                <span class="timeValue">{{ formatAccessDate(u.lastAccessedAt || u.lastLoginAt) }}</span>
               </div>
               <ion-button
                 fill="clear"

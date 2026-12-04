@@ -14,6 +14,8 @@ export const handler = (ev: any, _: any, cb: any): Promise<void> => new UsersRC(
 class UsersRC extends ResourceController {
   callerUser: User;
   targetUser: any;
+  targetUserFromDb = false;
+  isSelfRequest = false;
 
   constructor(event: any, callback: any) {
     super(event, callback, { resourceId: 'userId' });
@@ -22,16 +24,78 @@ class UsersRC extends ResourceController {
       : (null as any);
   }
 
+  private isCallerSelf(identifier?: string): boolean {
+    if (!identifier || !this.callerUser) return false;
+    const clean = String(identifier).toLowerCase();
+    return (
+      this.callerUser.userId?.toLowerCase() === clean ||
+      this.callerUser.nickname?.toLowerCase() === clean ||
+      this.callerUser.preferredUsername?.toLowerCase() === clean
+    );
+  }
+
+  private async touchUserLastAccessed(userRecord: any, force = false): Promise<void> {
+    if (!DDB_TABLES.users || !userRecord?.userId) return;
+    const nowMs = Date.now();
+    const prevMs = userRecord.lastAccessedAt ? new Date(userRecord.lastAccessedAt).getTime() : 0;
+    if (!force && prevMs && !Number.isNaN(prevMs) && nowMs - prevMs < 60_000) {
+      return;
+    }
+
+    const nowIso = new Date(nowMs).toISOString();
+    try {
+      await ddb.update({
+        TableName: DDB_TABLES.users,
+        Key: { userId: userRecord.userId },
+        UpdateExpression: 'SET lastAccessedAt = :now',
+        ConditionExpression: 'attribute_exists(userId)',
+        ExpressionAttributeValues: { ':now': nowIso }
+      });
+      userRecord.lastAccessedAt = nowIso;
+    } catch (err) {
+      this.logger?.warn?.('Failed to update user lastAccessedAt', { userId: userRecord.userId, err });
+    }
+
+    if (userRecord.isGuest && userRecord.guestInvitationId && DDB_TABLES.configurations) {
+      try {
+        const configData = await ddb.get({
+          TableName: DDB_TABLES.configurations,
+          Key: { PK: Configurations.PK }
+        });
+        if (configData) {
+          const configurations = new Configurations(configData);
+          const invTarget = (configurations.guestInvitations || []).find(
+            i => i.id === userRecord.guestInvitationId
+          );
+          if (invTarget) {
+            const prevInvMs = invTarget.lastAccessedAt ? new Date(invTarget.lastAccessedAt).getTime() : 0;
+            if (force || !prevInvMs || Number.isNaN(prevInvMs) || nowMs - prevInvMs >= 60_000) {
+              invTarget.lastAccessedAt = nowIso;
+              await ddb.put({
+                TableName: DDB_TABLES.configurations,
+                Item: JSON.parse(JSON.stringify(configurations))
+              });
+            }
+          }
+        }
+      } catch (err) {
+        this.logger?.warn?.('Failed to update guest invitation lastAccessedAt', {
+          invitationId: userRecord.guestInvitationId,
+          err
+        });
+      }
+    }
+  }
+
   protected async checkAuthBeforeRequest(): Promise<void> {
     if (!this.callerUser) throw new HandledError('Unauthorized');
 
     if (!this.resourceId) return;
 
     const userId = this.resourceId.toLowerCase();
-    const isSelf =
-      this.callerUser?.userId?.toLowerCase() === userId ||
-      this.callerUser?.nickname?.toLowerCase() === userId ||
-      this.callerUser?.preferredUsername?.toLowerCase() === userId;
+    const isSelf = this.isCallerSelf(userId);
+    this.targetUserFromDb = false;
+    this.isSelfRequest = isSelf;
     try {
       if (DDB_TABLES.users) {
         this.targetUser = await ddb.get({ TableName: DDB_TABLES.users, Key: { userId } }).catch(() => null);
@@ -47,7 +111,14 @@ class UsersRC extends ResourceController {
           }
         }
       }
-      if (!this.targetUser) {
+      if (this.targetUser) {
+        this.targetUserFromDb = true;
+        this.isSelfRequest =
+          isSelf ||
+          this.isCallerSelf(this.targetUser.userId) ||
+          this.isCallerSelf(this.targetUser.nickname) ||
+          this.isCallerSelf(this.targetUser.preferredUsername);
+      } else {
         if (isSelf) {
           this.targetUser = JSON.parse(JSON.stringify(this.callerUser));
           this.targetUser.userId = this.callerUser.userId;
@@ -66,6 +137,9 @@ class UsersRC extends ResourceController {
   }
 
   protected async getResource(): Promise<any> {
+    if (this.isSelfRequest && this.targetUserFromDb) {
+      await this.touchUserLastAccessed(this.targetUser);
+    }
     return this.targetUser;
   }
 
@@ -73,10 +147,7 @@ class UsersRC extends ResourceController {
     const userId = this.resourceId?.toLowerCase();
     if (!userId) throw new HandledError('Missing userId parameter');
 
-    const isSelf =
-      this.callerUser.userId?.toLowerCase() === userId ||
-      this.callerUser.nickname?.toLowerCase() === userId ||
-      this.callerUser.preferredUsername?.toLowerCase() === userId;
+    const isSelf = this.isSelfRequest || this.isCallerSelf(userId);
     const isAdmin = this.callerUser.isAdministrator;
 
     if (!isSelf && !isAdmin) {
@@ -251,6 +322,10 @@ class UsersRC extends ResourceController {
       }
     }
 
+    if (isSelf) {
+      userRecord.lastAccessedAt = new Date().toISOString();
+    }
+
     const itemToSave = JSON.parse(JSON.stringify(userRecord));
     await ddb.put({
       TableName: DDB_TABLES.users,
@@ -324,7 +399,8 @@ class UsersRC extends ResourceController {
           country: '',
           roles: [],
           extendedRoles: [],
-          lastLoginAt: ''
+          lastLoginAt: '',
+          lastAccessedAt: ''
         });
         existingIds.add(configUserId);
       }
@@ -343,6 +419,22 @@ class UsersRC extends ResourceController {
       );
     }
     rawUsers.sort((a, b): number => (a.name || a.nickname || a.preferredUsername || a.userId || '').localeCompare(b.name || b.nickname || b.preferredUsername || b.userId || ''));
+
+    const isAccessStatistics = this.queryParams?.accessStatistics === 'true';
+    const canViewAccessStatistics =
+      this.callerUser?.isAdministrator ||
+      this.callerUser?.isAuditor ||
+      this.callerUser?.hasPermission(AppPermission.HOME.STATISTICS);
+
+    if (isAccessStatistics && canViewAccessStatistics) {
+      return rawUsers
+        .filter(u => !!(u.lastAccessedAt || u.lastLoginAt))
+        .sort((a, b) => {
+          const aTime = new Date(a.lastAccessedAt || a.lastLoginAt).getTime() || 0;
+          const bTime = new Date(b.lastAccessedAt || b.lastLoginAt).getTime() || 0;
+          return bTime - aTime;
+        });
+    }
 
     if (!canViewRoleAssignments || !includeRoleAssignments) {
       return rawUsers.slice(0, 50);

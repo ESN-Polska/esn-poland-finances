@@ -348,6 +348,18 @@ paths:
           required: false
           schema:
             type: boolean
+        - name: includeGuests
+          in: query
+          description: If true, includes guest user records
+          required: false
+          schema:
+            type: boolean
+        - name: accessStatistics
+          in: query
+          description: If true and caller has access statistics permissions, returns all accessed users without the 50-item cap
+          required: false
+          schema:
+            type: boolean
       responses:
         200:
           $ref: '#/components/responses/Users'
@@ -897,6 +909,9 @@ components:
             type: string
           example: ["National.treasurer:PL"]
         lastLoginAt:
+          type: string
+          format: date-time
+        lastAccessedAt:
           type: string
           format: date-time
         isAdministrator:

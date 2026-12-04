@@ -150,14 +150,13 @@ export class MyBudgetPage implements OnInit {
     if (typeof enabled === 'boolean') {
       this.previewAll = enabled;
     }
+    this.contextsService.setAdminPreviewEnabled('BUDGET', this.previewAll);
     if (this.previewAll) {
-      this.contextsService.setAdminPreviewEnabled('BUDGET', true);
       await this.loadInitial();
       return;
     }
     await this.loadInitial();
     if (this.subBudgets.length === 0) {
-      this.contextsService.setAdminPreviewEnabled('BUDGET', false);
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('PORTAL.TAB_HIDDEN_RESTORE_BUDGET'),
         duration: 4000,
