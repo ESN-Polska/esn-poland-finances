@@ -89,15 +89,10 @@ export class MyBudgetPage implements OnInit {
   }
 
   public formatOptionLabel(m: MeetingRecord): string {
-    const kindLabel =
-      m.subBudgetKind === 'GROUP'
-        ? this.translate.instant('FINANCES.MEETINGS.KIND_GROUP_TITLE')
-        : this.translate.instant('FINANCES.MEETINGS.KIND_EVENT_TITLE');
-    const term = m.subBudgetKind === 'GROUP' && m.termPeriod ? ` • ${m.termPeriod}` : '';
     const inactive = !this.isSubBudgetActive(m)
       ? ` — ${this.translate.instant('COMMON.INACTIVE')}`
       : '';
-    return `[${m.year}] ${m.name} (${kindLabel}${term})${inactive}`;
+    return `[${m.year}] ${m.name}${inactive}`;
   }
 
   public toggleLineCodeFilter(code: string): void {

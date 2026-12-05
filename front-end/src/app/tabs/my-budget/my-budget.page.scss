@@ -458,4 +458,41 @@ body.dark {
   .linesTable tbody tr.lineRow {
     border-bottom-color: rgba(255, 255, 255, 0.06);
   }
+
+  .portalToolbar .toolbarLeft .titleIconWrap {
+    background: rgba(99, 102, 241, 0.22);
+    color: #a5b4fc;
+  }
+
+  .overviewHeader .badgesRow {
+    .yearBadge {
+      background: rgba(56, 189, 248, 0.18);
+      color: #38bdf8;
+    }
+
+    .kindBadge {
+      background: rgba(99, 102, 241, 0.22);
+      color: #a5b4fc;
+
+      &.group {
+        background: rgba(129, 140, 248, 0.24);
+        color: #c7d2fe;
+      }
+    }
+
+    .termBadge {
+      background: rgba(56, 189, 248, 0.16);
+      color: #38bdf8;
+    }
+
+    .codeBadge {
+      background: rgba(56, 189, 248, 0.18);
+      color: #38bdf8;
+    }
+
+    .statusBadge.active {
+      background: rgba(34, 197, 94, 0.18);
+      color: #4ade80;
+    }
+  }
 }

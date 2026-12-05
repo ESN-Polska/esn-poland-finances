@@ -58,11 +58,11 @@
 
 .inputGrid2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 12px;
 
   @media (max-width: 520px) {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -492,6 +492,20 @@ body.dark {
       .suggestionName {
         color: #f8fafc;
       }
+
+      .suggestionHandle {
+        color: #38bdf8;
+      }
     }
+  }
+
+  .groupLineCard .lineCardTop .lineIndexTag {
+    background: rgba(99, 102, 241, 0.24);
+    color: #a5b4fc;
+  }
+
+  .viewerUsersList .viewerUserRow .viewerUserMeta .unregisteredBadge {
+    background: rgba(245, 158, 11, 0.18);
+    color: #fbbf24;
   }
 }

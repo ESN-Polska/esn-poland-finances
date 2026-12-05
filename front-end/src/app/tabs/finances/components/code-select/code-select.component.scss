@@ -1,11 +1,14 @@
 :host {
   display: block;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .codeSelectWrapper {
   position: relative;
   width: 100%;
+  min-width: 0;
 
   &.isOpen {
     z-index: 30;
@@ -20,6 +23,9 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
     min-height: 40px;
     padding: 6px 12px;
     background: var(--ion-card-background, #ffffff);
@@ -41,6 +47,8 @@
       display: flex;
       align-items: center;
       gap: 8px;
+      flex: 1;
+      min-width: 0;
       overflow: hidden;
 
       .categoryChip {
@@ -80,9 +88,13 @@
         font-weight: 700;
         font-size: 0.88rem;
         color: var(--ion-color-step-850, #1e293b);
+        white-space: nowrap;
+        flex-shrink: 0;
       }
 
       .nameText {
+        flex: 1;
+        min-width: 0;
         font-size: 0.84rem;
         color: var(--ion-color-step-600, #475569);
         white-space: nowrap;
@@ -353,6 +365,16 @@ body.dark {
       .selectedBadge {
         .codeText { color: #f1f5f9; }
         .nameText { color: #94a3b8; }
+
+        .categoryChip {
+          &.budget_line { color: #4ade80; }
+          &.section { color: #38bdf8; }
+          &.sub_budget {
+            background: rgba(192, 132, 252, 0.18);
+            color: #d8b4fe;
+          }
+          &.out_of_budget { color: #fbbf24; }
+        }
       }
     }
   }
@@ -393,6 +415,16 @@ body.dark {
         .optionInfo {
           .optionName { color: #f1f5f9; }
           .optionSubtitle { color: #94a3b8; }
+        }
+
+        .optionBadge {
+          &.budget_line { color: #4ade80; }
+          &.section { color: #38bdf8; }
+          &.sub_budget {
+            background: rgba(192, 132, 252, 0.18);
+            color: #d8b4fe;
+          }
+          &.out_of_budget { color: #fbbf24; }
         }
       }
     }

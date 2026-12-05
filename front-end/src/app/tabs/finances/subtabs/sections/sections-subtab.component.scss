@@ -888,7 +888,13 @@ body.dark {
       &.inactiveRow { background: #181818; }
       &.expandedRow { background: rgba(0, 174, 239, 0.08); }
 
-      td.colSecName .nameWrapper .secNameText { color: #f1f5f9; }
+      td.colSecName .nameWrapper {
+        .secNameText { color: #f1f5f9; }
+        .issuedDocsBadge {
+          background: rgba(56, 189, 248, 0.18);
+          color: #38bdf8;
+        }
+      }
       td.colSecName .sectionNipSubrow .miniNipTag {
         &:hover {
           filter: brightness(1.2);
@@ -962,6 +968,10 @@ body.dark {
             color: #e9d5ff;
           }
         }
+
+        .ddItemLeft .entryIcon.delIcon {
+          color: #d8b4fe;
+        }
       }
     }
 
@@ -970,8 +980,16 @@ body.dark {
       color: #fbbf24;
     }
 
+    .ddDocFileLink {
+      color: #38bdf8;
+    }
+
     .ddLinkedTxList .ddLinkedTxRow {
       color: #cbd5e1;
+
+      ion-icon {
+        color: #38bdf8;
+      }
 
       .ltAmount {
         color: #94a3b8;

@@ -1138,6 +1138,12 @@ body.dark {
       color: var(--notice-success-icon, #4ade80);
     }
   }
+
+  .guest-badge,
+  .guest-pill {
+    background: rgba(244, 114, 182, 0.18);
+    color: #f472b6;
+  }
 }
 
 

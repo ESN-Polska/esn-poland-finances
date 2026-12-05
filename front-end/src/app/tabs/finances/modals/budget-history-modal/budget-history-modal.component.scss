@@ -269,9 +269,16 @@ body.dark {
     }
   }
 
-  .typeBadge.amendBadge {
-    background: rgba(168, 85, 247, 0.2);
-    color: #c084fc;
+  .typeBadge {
+    &.initialBadge {
+      background: rgba(56, 189, 248, 0.18);
+      color: #38bdf8;
+    }
+
+    &.amendBadge {
+      background: rgba(168, 85, 247, 0.2);
+      color: #c084fc;
+    }
   }
 
   .editIconBtn {

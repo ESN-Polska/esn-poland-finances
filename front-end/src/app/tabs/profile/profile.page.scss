@@ -906,4 +906,16 @@
         }
       }
     }
+
+    .notificationItem .notificationIconWrapper {
+      &.icon-submitted {
+        background: rgba(56, 189, 248, 0.16);
+        color: #38bdf8;
+      }
+
+      &.icon-purple {
+        background: rgba(167, 139, 250, 0.18);
+        color: #c084fc;
+      }
+    }
   }

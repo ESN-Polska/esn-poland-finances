@@ -496,4 +496,37 @@ body.dark {
     border-color: rgba(255, 255, 255, 0.14);
     color: #e2e8f0;
   }
+
+  .summaryBanner .summaryTitleCol {
+    .groupKindBadge {
+      background: rgba(99, 102, 241, 0.24);
+      color: #a5b4fc;
+    }
+
+    .codeCopyBtn {
+      background: rgba(56, 189, 248, 0.18);
+      color: #38bdf8;
+    }
+  }
+
+  .kindBadge {
+    &.document { background: rgba(56, 189, 248, 0.18); color: #38bdf8; }
+    &.fiscal_daily { background: rgba(192, 132, 252, 0.18); color: #d8b4fe; }
+    &.transaction { background: rgba(59, 130, 246, 0.22); color: #93c5fd; }
+    &.delegation { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
+    &.advance { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+    &.sub_budget { background: rgba(236, 72, 153, 0.18); color: #f472b6; }
+    &.transfer { background: rgba(99, 102, 241, 0.22); color: #a5b4fc; }
+    &.deposit { background: rgba(34, 197, 94, 0.18); color: #4ade80; }
+  }
+
+  .viaTag {
+    background: rgba(236, 72, 153, 0.18);
+    color: #f472b6;
+  }
+
+  .codeTag {
+    background: rgba(56, 189, 248, 0.18);
+    color: #38bdf8;
+  }
 }
