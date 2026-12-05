@@ -208,6 +208,13 @@
   white-space: nowrap;
 }
 
+.payStatusStack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
 .kindBadge {
   display: inline-flex;
   align-items: center;
@@ -316,6 +323,28 @@
   &.pay-unpaid {
     background: rgba(220, 38, 38, 0.12);
     color: #dc2626;
+  }
+}
+
+.dueDateHint,
+.dueDateChipHint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ion-color-step-600, #475569);
+  white-space: nowrap;
+
+  ion-icon {
+    font-size: 0.82rem;
+    flex-shrink: 0;
+  }
+
+  &.overdue {
+    color: #dc2626;
+    font-weight: 700;
   }
 }
 
@@ -431,5 +460,51 @@ body.dark {
   .kindBadge {
     background: rgba(255, 255, 255, 0.08);
     color: #cbd5e1;
+  }
+
+  .dueDateHint,
+  .dueDateChipHint {
+    color: #94a3b8;
+
+    &.overdue {
+      color: #f87171;
+    }
+  }
+
+  .countChip,
+  .codePill {
+    background: rgba(56, 189, 248, 0.18);
+    color: #38bdf8;
+  }
+
+  .scopedHeader .filterChip,
+  .linkBadge {
+    background: rgba(99, 102, 241, 0.22);
+    color: #a5b4fc;
+  }
+
+  .payBadge {
+    &.pay-paid {
+      background: rgba(34, 197, 94, 0.18);
+      color: #4ade80;
+    }
+    &.pay-partially_paid,
+    &.pay-discrepancy {
+      background: rgba(245, 158, 11, 0.2);
+      color: #fbbf24;
+    }
+    &.pay-unpaid {
+      background: rgba(239, 68, 68, 0.18);
+      color: #f87171;
+    }
+  }
+
+  .colTitle .linkedTxList .linkedTxRow ion-icon {
+    color: #38bdf8;
+  }
+
+  .colFiles .fileBtn {
+    background: rgba(56, 189, 248, 0.16);
+    color: #38bdf8;
   }
 }

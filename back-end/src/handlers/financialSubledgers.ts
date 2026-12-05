@@ -1,4 +1,5 @@
 import { DynamoDB, HandledError, ResourceController, S3 } from 'idea-aws';
+import { AnnualBudget } from '../models/annual-budget.model';
 import { DocumentRecord } from '../models/accounting-document.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { isValidPolishNip, normalizeNipList } from '../models/nip.util';
@@ -38,7 +39,8 @@ import { resolveNbpEurRatesForDates } from '../services/nbpExchangeRate';
 import {
   applyDocsSummaryToAdvance,
   syncAdvanceToTransactions,
-  syncDelegationToTransaction
+  syncDelegationToTransaction,
+  unlinkDeletedDelegationFromDocuments
 } from '../services/financesSync';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
@@ -529,30 +531,42 @@ class FinancialSubledgersRC extends ResourceController {
     }
 
     const isGrossMode = this.configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
+    const lang: 'pl' | 'en' = String((this.queryParams as any)?.lang || 'pl').toLowerCase() === 'en' ? 'en' : 'pl';
 
     if (kind === 'SECTION') {
       if (!yr || isNaN(yr)) {
         this.returnStatusCode = 400;
         throw new HandledError('year is required for SECTION items');
       }
-      const [profileMap, rawSections, rawTxs, rawTransfers, rawDelegations, docs, fallbackEurRate] =
-        await Promise.all([
-          this.loadSectionProfilesMap(),
-          this.queryYearSubledger(yr, 'sections'),
-          ddb
-            .query({
-              TableName: DDB_TABLES.transactions,
-              IndexName: 'byYear',
-              KeyConditionExpression: '#yr = :year',
-              ExpressionAttributeNames: { '#yr': 'year' },
-              ExpressionAttributeValues: { ':year': yr }
-            })
-            .catch(() => []),
-          this.queryYearSubledger(yr, 'transfers'),
-          this.queryYearSubledger(yr, 'delegations'),
-          this.queryDocumentsAcrossAdjacentYears(yr),
-          this.getFallbackEurRateForYear(yr)
-        ]);
+      const [
+        profileMap,
+        rawSections,
+        rawMeetings,
+        rawBudget,
+        rawTxs,
+        rawTransfers,
+        rawDelegations,
+        docs,
+        fallbackEurRate
+      ] = await Promise.all([
+        this.loadSectionProfilesMap(),
+        this.queryYearSubledger(yr, 'sections'),
+        this.queryYearSubledger(yr, 'meetings'),
+        ddb.get({ TableName: DDB_TABLES.budgets, Key: { year: yr } }).catch(() => null),
+        ddb
+          .query({
+            TableName: DDB_TABLES.transactions,
+            IndexName: 'byYear',
+            KeyConditionExpression: '#yr = :year',
+            ExpressionAttributeNames: { '#yr': 'year' },
+            ExpressionAttributeValues: { ':year': yr }
+          })
+          .catch(() => []),
+        this.queryYearSubledger(yr, 'transfers'),
+        this.queryYearSubledger(yr, 'delegations'),
+        this.queryDocumentsAcrossAdjacentYears(yr),
+        this.getFallbackEurRateForYear(yr)
+      ]);
 
       const merged = this.mergeSectionProfiles(rawSections || [], profileMap).map(
         (s) => new SectionSubAccount(s)
@@ -579,6 +593,10 @@ class FinancialSubledgersRC extends ResourceController {
         transfers: (rawTransfers || []).map((tr: any) => new InternalTransfer(tr)),
         delegations: (rawDelegations || []).map((d: any) => new DelegationRecord(d)),
         documents: docs,
+        budget: rawBudget ? new AnnualBudget(rawBudget) : null,
+        meetings: (rawMeetings || []).map((m: any) => new MeetingRecord(m)),
+        sections: merged,
+        lang,
         signUrlFn: (k) => this.signS3AttachmentKey(k)
       });
 
@@ -608,34 +626,53 @@ class FinancialSubledgersRC extends ResourceController {
       }
 
       const targetYear = Number(meeting.year) || yr || new Date().getFullYear();
-      const [docs, rawTxs, rawDelegations, rawAdvances, rawTransfers, rawFiscal, fallbackEurRate] =
-        await Promise.all([
-          this.queryDocumentsAcrossAdjacentYears(targetYear),
-          ddb
-            .query({
-              TableName: DDB_TABLES.transactions,
-              IndexName: 'byYear',
-              KeyConditionExpression: '#yr = :year',
-              ExpressionAttributeNames: { '#yr': 'year' },
-              ExpressionAttributeValues: { ':year': targetYear }
-            })
-            .catch(() => []),
-          this.queryYearSubledger(targetYear, 'delegations'),
-          this.queryYearSubledger(targetYear, 'advances'),
-          this.queryYearSubledger(targetYear, 'transfers'),
-          DDB_TABLES.fiscalReports
-            ? ddb
-                .query({
-                  TableName: DDB_TABLES.fiscalReports,
-                  IndexName: 'byYear',
-                  KeyConditionExpression: '#yr = :year',
-                  ExpressionAttributeNames: { '#yr': 'year' },
-                  ExpressionAttributeValues: { ':year': targetYear }
-                })
-                .catch(() => [])
-            : Promise.resolve([]),
-          this.getFallbackEurRateForYear(targetYear)
-        ]);
+      const [
+        docs,
+        rawTxs,
+        rawDelegations,
+        rawAdvances,
+        rawTransfers,
+        rawFiscal,
+        rawMeetings,
+        rawSections,
+        profileMap,
+        rawBudget,
+        fallbackEurRate
+      ] = await Promise.all([
+        this.queryDocumentsAcrossAdjacentYears(targetYear),
+        ddb
+          .query({
+            TableName: DDB_TABLES.transactions,
+            IndexName: 'byYear',
+            KeyConditionExpression: '#yr = :year',
+            ExpressionAttributeNames: { '#yr': 'year' },
+            ExpressionAttributeValues: { ':year': targetYear }
+          })
+          .catch(() => []),
+        this.queryYearSubledger(targetYear, 'delegations'),
+        this.queryYearSubledger(targetYear, 'advances'),
+        this.queryYearSubledger(targetYear, 'transfers'),
+        DDB_TABLES.fiscalReports
+          ? ddb
+              .query({
+                TableName: DDB_TABLES.fiscalReports,
+                IndexName: 'byYear',
+                KeyConditionExpression: '#yr = :year',
+                ExpressionAttributeNames: { '#yr': 'year' },
+                ExpressionAttributeValues: { ':year': targetYear }
+              })
+              .catch(() => [])
+          : Promise.resolve([]),
+        this.queryYearSubledger(targetYear, 'meetings'),
+        this.queryYearSubledger(targetYear, 'sections'),
+        this.loadSectionProfilesMap(),
+        ddb.get({ TableName: DDB_TABLES.budgets, Key: { year: targetYear } }).catch(() => null),
+        this.getFallbackEurRateForYear(targetYear)
+      ]);
+
+      const mergedSections = this.mergeSectionProfiles(rawSections || [], profileMap).map(
+        (s) => new SectionSubAccount(s)
+      );
 
       const result = await buildScopedSubBudgetItems({
         year: targetYear,
@@ -648,6 +685,10 @@ class FinancialSubledgersRC extends ResourceController {
         advances: (rawAdvances || []).map((a: any) => new AdvanceRecord(a)),
         fiscalReports: (rawFiscal || []).map((r: any) => new FiscalMonthlyReport(r)),
         transfers: (rawTransfers || []).map((tr: any) => new InternalTransfer(tr)),
+        budget: rawBudget ? new AnnualBudget(rawBudget) : null,
+        meetings: (rawMeetings || []).map((m: any) => new MeetingRecord(m)),
+        sections: mergedSections,
+        lang,
         signUrlFn: (k) => this.signS3AttachmentKey(k)
       });
 
@@ -1168,16 +1209,14 @@ class FinancialSubledgersRC extends ResourceController {
         subledgerType: 'delegations',
         updatedAt
       };
+      const prevDel = existing && existing.subledgerType === 'delegations' ? new DelegationRecord(existing) : null;
+      plainDel.linkedDocumentIds = prevDel?.linkedDocumentIds || [];
+      plainDel.linkedDocumentSummaries = prevDel?.linkedDocumentSummaries || [];
       await ddb.put({
         TableName: DDB_TABLES.subledgers,
         Item: plainDel
       });
-      await syncDelegationToTransaction(
-        ddb,
-        DDB_TABLES,
-        existing && existing.subledgerType === 'delegations' ? new DelegationRecord(existing) : null,
-        del
-      );
+      await syncDelegationToTransaction(ddb, DDB_TABLES, prevDel, del);
       await this.signDelegationAttachments(plainDel);
       return plainDel;
     }
@@ -1414,7 +1453,11 @@ class FinancialSubledgersRC extends ResourceController {
     });
 
     if (existing && existing.subledgerType === 'delegations') {
-      await syncDelegationToTransaction(ddb, DDB_TABLES, new DelegationRecord(existing), null);
+      const deletedDel = new DelegationRecord(existing);
+      await Promise.all([
+        syncDelegationToTransaction(ddb, DDB_TABLES, deletedDel, null),
+        unlinkDeletedDelegationFromDocuments(ddb, DDB_TABLES, deletedDel)
+      ]);
     }
 
     if (existing && existing.subledgerType === 'advances') {

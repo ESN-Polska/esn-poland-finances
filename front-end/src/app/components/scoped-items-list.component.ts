@@ -66,6 +66,7 @@ import { ContextItemKind, SanitizedItemAttachment, ScopedContextItem } from '../
             <ion-select-option value="PARTIALLY_PAID">{{ 'PORTAL.FILTER_PARTIALLY_PAID' | translate }}</ion-select-option>
             <ion-select-option value="DISCREPANCY">{{ 'FINANCES.DOCUMENTS.STATUS_DISCREPANCY' | translate }}</ion-select-option>
             <ion-select-option value="UNPAID">{{ 'FINANCES.DOCUMENTS.STATUS_UNPAID' | translate }}</ion-select-option>
+            <ion-select-option value="UNPAID_WITH_DEADLINE">{{ 'FINANCES.DOCUMENTS.FILTER_UNPAID_WITH_DEADLINE' | translate }}</ion-select-option>
           </ion-select>
 
           <ion-select
@@ -99,7 +100,7 @@ import { ContextItemKind, SanitizedItemAttachment, ScopedContextItem } from '../
             <tr>
               <th style="width: 110px">{{ 'COMMON.DATE' | translate }}</th>
               <th style="width: 120px" *ngIf="showTypeColumn">{{ 'COMMON.TYPE' | translate }}</th>
-              <th style="width: 1%" *ngIf="paymentStatusDisplay === 'COLUMN'">{{ 'PORTAL.PAYMENT_STATUS_COL' | translate }}</th>
+              <th class="colPayStatus" style="width: 1%" *ngIf="paymentStatusDisplay === 'COLUMN'">{{ 'PORTAL.PAYMENT_STATUS_COL' | translate }}</th>
               <th>{{ 'PORTAL.DESCRIPTION_COL' | translate }}</th>
               <th style="width: 110px" *ngIf="showCodeColumn">{{ 'COMMON.CODE' | translate }}</th>
               <th style="text-align: right; width: 145px">{{ 'COMMON.AMOUNT' | translate }}</th>
@@ -116,16 +117,25 @@ import { ContextItemKind, SanitizedItemAttachment, ScopedContextItem } from '../
                 </span>
               </td>
               <td class="colPayStatus" *ngIf="paymentStatusDisplay === 'COLUMN'">
-                <span
-                  class="payBadge"
-                  *ngIf="item.paymentStatus"
-                  [class]="'pay-' + item.paymentStatus.toLowerCase()"
-                >
-                  {{
-                    getPaymentStatusKey(item.paymentStatus)
-                      | translate:{ paid: ((item.paidAmount || 0) | number:'1.2-2'), gross: ((item.grossAmount || 0) | number:'1.2-2'), currency: (item.currency || 'PLN') }
-                  }}
-                </span>
+                <div class="payStatusStack" *ngIf="item.paymentStatus">
+                  <span
+                    class="payBadge"
+                    [class]="'pay-' + item.paymentStatus.toLowerCase()"
+                  >
+                    {{
+                      getPaymentStatusKey(item.paymentStatus)
+                        | translate:{ paid: ((item.paidAmount || 0) | number:'1.2-2'), gross: ((item.grossAmount || 0) | number:'1.2-2'), currency: (item.currency || 'PLN') }
+                    }}
+                  </span>
+                  <div
+                    class="dueDateHint"
+                    *ngIf="(item.paymentStatus === 'UNPAID' || item.paymentStatus === 'PARTIALLY_PAID') && item.paymentDeadline"
+                    [class.overdue]="isOverdue(item.paymentDeadline)"
+                  >
+                    <ion-icon name="time-outline"></ion-icon>
+                    <span>{{ 'FINANCES.DOCUMENTS.FIELD_DUE_DATE' | translate }}: {{ item.paymentDeadline | appDate }}</span>
+                  </div>
+                </div>
               </td>
               <td class="colTitle">
                 <div class="titleRow">
@@ -145,6 +155,14 @@ import { ContextItemKind, SanitizedItemAttachment, ScopedContextItem } from '../
                       getPaymentStatusKey(item.paymentStatus)
                         | translate:{ paid: ((item.paidAmount || 0) | number:'1.2-2'), gross: ((item.grossAmount || 0) | number:'1.2-2'), currency: (item.currency || 'PLN') }
                     }}
+                  </span>
+                  <span
+                    class="dueDateChipHint"
+                    *ngIf="paymentStatusDisplay === 'CHIP' && (item.paymentStatus === 'UNPAID' || item.paymentStatus === 'PARTIALLY_PAID') && item.paymentDeadline"
+                    [class.overdue]="isOverdue(item.paymentDeadline)"
+                  >
+                    <ion-icon name="time-outline"></ion-icon>
+                    {{ 'FINANCES.DOCUMENTS.FIELD_DUE_DATE' | translate }}: {{ item.paymentDeadline | appDate }}
                   </span>
                 </div>
                 <div class="subRow" *ngIf="item.subtitle">{{ item.subtitle }}</div>
@@ -221,7 +239,7 @@ export class ScopedItemsListComponent {
   public searchQuery: string = '';
   public selectedKind: 'ALL' | ContextItemKind = 'ALL';
   public selectedFlowFilter: 'ALL' | 'INFLOW' | 'OUTFLOW' = 'ALL';
-  public selectedPaymentFilter: 'ALL' | 'PAID' | 'PARTIALLY_PAID' | 'DISCREPANCY' | 'UNPAID' = 'ALL';
+  public selectedPaymentFilter: 'ALL' | 'PAID' | 'PARTIALLY_PAID' | 'DISCREPANCY' | 'UNPAID' | 'UNPAID_WITH_DEADLINE' = 'ALL';
   public selectedNipFilter: 'ALL' | 'SECTION' | 'UNIVERSITY' = 'ALL';
 
   get availableKinds(): ContextItemKind[] {
@@ -243,7 +261,14 @@ export class ScopedItemsListComponent {
         if (this.selectedFlowFilter === 'OUTFLOW' && isInflow) return false;
       }
       if (this.enableIssuedInvoiceFilters) {
-        if (this.selectedPaymentFilter !== 'ALL' && item.paymentStatus !== this.selectedPaymentFilter) {
+        if (this.selectedPaymentFilter === 'UNPAID_WITH_DEADLINE') {
+          if (
+            (item.paymentStatus !== 'UNPAID' && item.paymentStatus !== 'PARTIALLY_PAID') ||
+            !String(item.paymentDeadline || '').trim()
+          ) {
+            return false;
+          }
+        } else if (this.selectedPaymentFilter !== 'ALL' && item.paymentStatus !== this.selectedPaymentFilter) {
           return false;
         }
         if (this.selectedNipFilter === 'SECTION') {
@@ -262,7 +287,7 @@ export class ScopedItemsListComponent {
       }
       if (codeFilterLower && (item.matchedCode || '').trim().toLowerCase() !== codeFilterLower) return false;
       if (!q) return true;
-      const blob = [item.title, item.subtitle, item.matchedCode, item.date, item.displayAmount.toFixed(2)]
+      const blob = [item.title, item.subtitle, item.matchedCode, item.date, item.paymentDeadline, item.displayAmount.toFixed(2)]
         .filter(Boolean)
         .join(' ');
       return matchesSearch(blob, q);
@@ -274,6 +299,14 @@ export class ScopedItemsListComponent {
       return item.currency === 'PLN' ? item.amountPln : item.flowType === 'EXPENSE' ? -item.displayAmount : item.displayAmount;
     }
     return item.displayAmount;
+  }
+
+  isOverdue(deadline?: string): boolean {
+    const clean = (deadline || '').trim().substring(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return false;
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    return clean < today;
   }
 
   isXmlAttachment(att: SanitizedItemAttachment): boolean {

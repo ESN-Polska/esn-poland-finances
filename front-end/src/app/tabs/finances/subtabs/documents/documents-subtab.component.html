@@ -92,6 +92,7 @@
           >
             <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
             <ion-select-option value="UNPAID">{{ 'FINANCES.DOCUMENTS.FILTER_UNPAID' | translate }}</ion-select-option>
+            <ion-select-option value="UNPAID_WITH_DEADLINE">{{ 'FINANCES.DOCUMENTS.FILTER_UNPAID_WITH_DEADLINE' | translate }}</ion-select-option>
             <ion-select-option value="PARTIALLY_PAID">{{ 'FINANCES.DOCUMENTS.FILTER_PARTIALLY_PAID' | translate }}</ion-select-option>
             <ion-select-option value="DISCREPANCY">{{ 'FINANCES.DOCUMENTS.STATUS_DISCREPANCY' | translate }}</ion-select-option>
             <ion-select-option value="PAID">{{ 'FINANCES.DOCUMENTS.FILTER_PAID' | translate }}</ion-select-option>
@@ -380,7 +381,7 @@
               <!-- Linked (Advance or Bank Transactions) -->
               <td class="colLinked">
                 <button
-                  *ngIf="(doc.advanceId || doc.linkedAdvanceId) as advId; else linkedTxsOrUnassignedTpl"
+                  *ngIf="doc.paymentOrigin === 'ADVANCE' && (doc.advanceId || doc.linkedAdvanceId) as advId; else delegationOrTxsTpl"
                   type="button"
                   class="originBadge advance clickable"
                   (click)="jumpToAdvance(advId); $event.stopPropagation()"
@@ -390,6 +391,19 @@
                   <span>{{ 'COMMON.ADVANCE' | translate }}</span>
                   <span *ngIf="getAdvanceNumber(advId) as advNum" class="advNumInline">{{ advNum }}</span>
                 </button>
+                <ng-template #delegationOrTxsTpl>
+                  <button
+                    *ngIf="doc.paymentOrigin === 'DELEGATION' && (doc.delegationId || doc.linkedDelegationId) as delId; else linkedTxsOrUnassignedTpl"
+                    type="button"
+                    class="originBadge delegation clickable"
+                    (click)="jumpToDelegation(delId); $event.stopPropagation()"
+                    [title]="'FINANCES.DELEGATIONS.TITLE' | translate"
+                  >
+                    <ion-icon name="briefcase-outline"></ion-icon>
+                    <span>{{ 'FINANCES.DOCUMENTS.ORIGIN_DELEGATION_SHORT' | translate }}</span>
+                    <span *ngIf="getDelegationNumber(delId) as delNum" class="advNumInline">{{ delNum }}</span>
+                  </button>
+                </ng-template>
                 <ng-template #linkedTxsOrUnassignedTpl>
                   <div *ngIf="doc.linkedTransactions?.length; else unassignedLinkedTpl" class="linkedTxGroup">
                     <button
@@ -419,21 +433,31 @@
 
               <!-- Status -->
               <td class="colStatus">
-                <span
-                  class="docStatusBadge"
-                  [class.paid]="isDocPaid(doc)"
-                  [class.discrepancy]="isDocDiscrepancy(doc)"
-                  [class.partially_paid]="isDocPartiallyPaid(doc)"
-                  [class.unpaid]="isDocUnpaid(doc)"
-                  [title]="getDocDiscrepancyTooltip(doc)"
-                >
-                  {{
-                    isDocDiscrepancy(doc) ? ('FINANCES.DOCUMENTS.STATUS_DISCREPANCY' | translate) :
-                    isDocPaid(doc) ? ('FINANCES.DOCUMENTS.STATUS_PAID' | translate) :
-                    isDocPartiallyPaid(doc) ? ('FINANCES.DOCUMENTS.STATUS_PARTIALLY_PAID' | translate:{ paid: (doc.paidAmount | number:'1.2-2'), gross: (doc.grossAmount | number:'1.2-2'), currency: (doc.currency || 'PLN') }) :
-                    ('FINANCES.DOCUMENTS.STATUS_UNPAID' | translate)
-                  }}
-                </span>
+                <div class="statusStack">
+                  <span
+                    class="docStatusBadge"
+                    [class.paid]="isDocPaid(doc)"
+                    [class.discrepancy]="isDocDiscrepancy(doc)"
+                    [class.partially_paid]="isDocPartiallyPaid(doc)"
+                    [class.unpaid]="isDocUnpaid(doc)"
+                    [title]="getDocDiscrepancyTooltip(doc)"
+                  >
+                    {{
+                      isDocDiscrepancy(doc) ? ('FINANCES.DOCUMENTS.STATUS_DISCREPANCY' | translate) :
+                      isDocPaid(doc) ? ('FINANCES.DOCUMENTS.STATUS_PAID' | translate) :
+                      isDocPartiallyPaid(doc) ? ('FINANCES.DOCUMENTS.STATUS_PARTIALLY_PAID' | translate:{ paid: (doc.paidAmount | number:'1.2-2'), gross: (doc.grossAmount | number:'1.2-2'), currency: (doc.currency || 'PLN') }) :
+                      ('FINANCES.DOCUMENTS.STATUS_UNPAID' | translate)
+                    }}
+                  </span>
+                  <div
+                    class="dueDateHint"
+                    *ngIf="(isDocUnpaid(doc) || isDocPartiallyPaid(doc)) && doc.paymentDeadline"
+                    [class.overdue]="isDueDateOverdue(doc.paymentDeadline)"
+                  >
+                    <ion-icon name="time-outline"></ion-icon>
+                    <span>{{ 'FINANCES.DOCUMENTS.FIELD_DUE_DATE' | translate }}: {{ doc.paymentDeadline | appDate }}</span>
+                  </div>
+                </div>
               </td>
 
               <!-- Actions -->

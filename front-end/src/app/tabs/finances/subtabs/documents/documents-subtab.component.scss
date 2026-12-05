@@ -658,6 +658,25 @@
       font-weight: 700;
     }
   }
+  &.delegation {
+    background: rgba(14, 165, 233, 0.14);
+    color: #0369a1;
+
+    &.clickable {
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+
+      &:hover {
+        background: #0284c7;
+        color: #ffffff;
+      }
+    }
+
+    .advNumInline {
+      font-family: monospace;
+      font-weight: 700;
+    }
+  }
   &.transfer {
     background: rgba(52, 152, 219, 0.15);
     color: #2980b9;
@@ -729,6 +748,34 @@
   &.unpaid, &.pending {
     background: rgba(239, 68, 68, 0.14);
     color: #dc2626;
+  }
+}
+
+.statusStack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.dueDateHint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ion-color-step-600, #475569);
+  white-space: nowrap;
+
+  ion-icon {
+    font-size: 0.82rem;
+    flex-shrink: 0;
+  }
+
+  &.overdue {
+    color: #dc2626;
+    font-weight: 700;
   }
 }
 
@@ -846,6 +893,41 @@ body.dark {
   .unassignedBadge {
     background: rgba(255, 255, 255, 0.08);
     color: #94a3b8;
+  }
+
+  .dueDateHint {
+    color: #94a3b8;
+
+    &.overdue {
+      color: #f87171;
+    }
+  }
+
+  .originBadge.advance {
+    background: rgba(192, 132, 252, 0.2);
+    color: #d8b4fe;
+  }
+
+  .originBadge.delegation {
+    background: rgba(56, 189, 248, 0.18);
+    color: #38bdf8;
+  }
+
+  .docStatusBadge {
+    &.paid, &.settled {
+      background: rgba(34, 197, 94, 0.18);
+      color: #4ade80;
+    }
+
+    &.partially_paid, &.discrepancy {
+      background: rgba(245, 158, 11, 0.2);
+      color: #fbbf24;
+    }
+
+    &.unpaid, &.pending {
+      background: rgba(239, 68, 68, 0.18);
+      color: #f87171;
+    }
   }
 
   .linkedTxGroup .linkedPillBtn.txPill {

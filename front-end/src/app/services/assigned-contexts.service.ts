@@ -41,6 +41,7 @@ export interface ScopedContextItem {
   displayAmount: number;
   currency: 'PLN' | 'EUR';
   paymentStatus?: 'PAID' | 'PARTIALLY_PAID' | 'UNPAID' | 'DISCREPANCY';
+  paymentDeadline?: string;
   paidAmount?: number;
   grossAmount?: number;
   linkSource?: 'CODE' | 'SECTION_NIP' | 'UNIVERSITY_NIP' | 'BOTH_NIP' | 'CODE_AND_NIP';
@@ -232,7 +233,8 @@ export class AssignedContextsService {
       type: 'assigned_context_items',
       kind: 'SECTION',
       targetId: sectionCode,
-      year
+      year,
+      lang: this.app.currentLanguage === 'en' ? 'en' : 'pl'
     };
     if (previewAll) params['previewAll'] = '1';
     return await this.api.getResource(['financial-subledgers'], { params });
@@ -247,7 +249,8 @@ export class AssignedContextsService {
       type: 'assigned_context_items',
       kind: 'SUB_BUDGET',
       targetId: meetingId,
-      year
+      year,
+      lang: this.app.currentLanguage === 'en' ? 'en' : 'pl'
     };
     if (previewAll) params['previewAll'] = '1';
     return await this.api.getResource(['financial-subledgers'], { params });

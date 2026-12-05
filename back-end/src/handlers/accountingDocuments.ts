@@ -2,7 +2,7 @@ import { DynamoDB, HandledError, ResourceController, S3 } from 'idea-aws';
 import { DocumentRecord, evaluateDocumentReconciliation } from '../models/accounting-document.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
-import { syncDocumentToAdvances, syncDocumentToTransactions } from '../services/financesSync';
+import { syncDocumentToAdvances, syncDocumentToDelegations, syncDocumentToTransactions } from '../services/financesSync';
 import { resolveNbpEurRateBeforeDate, resolveNbpRateBeforeDate } from '../services/nbpExchangeRate';
 import { assertYearOpenForMutation } from '../services/closedYearGuard';
 import { addIgnoredKsefNumber } from '../services/ksefSyncService';
@@ -157,6 +157,11 @@ class AccountingDocumentsRC extends ResourceController {
       list = list.filter((d) => this.getDocStatus(d) === 'DISCREPANCY');
     } else if (statusFilter === 'UNPAID') {
       list = list.filter((d) => this.getDocStatus(d) === 'UNPAID');
+    } else if (statusFilter === 'UNPAID_WITH_DEADLINE') {
+      list = list.filter((d) => {
+        const st = this.getDocStatus(d);
+        return (st === 'UNPAID' || st === 'PARTIALLY_PAID') && Boolean((d.paymentDeadline || '').trim());
+      });
     }
 
     if (extraFilter === 'NEEDS_CODING') {
@@ -395,7 +400,8 @@ class AccountingDocumentsRC extends ResourceController {
 
     await Promise.all([
       syncDocumentToTransactions(ddb, DDB_TABLES, existingDoc, doc),
-      syncDocumentToAdvances(ddb, DDB_TABLES, existingDoc, doc)
+      syncDocumentToAdvances(ddb, DDB_TABLES, existingDoc, doc),
+      syncDocumentToDelegations(ddb, DDB_TABLES, existingDoc, doc)
     ]);
 
     return doc;
@@ -426,7 +432,8 @@ class AccountingDocumentsRC extends ResourceController {
       const deletedDoc = new DocumentRecord(existing);
       await Promise.all([
         syncDocumentToTransactions(ddb, DDB_TABLES, deletedDoc, null),
-        syncDocumentToAdvances(ddb, DDB_TABLES, deletedDoc, null)
+        syncDocumentToAdvances(ddb, DDB_TABLES, deletedDoc, null),
+        syncDocumentToDelegations(ddb, DDB_TABLES, deletedDoc, null)
       ]);
     }
 

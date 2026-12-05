@@ -54,7 +54,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     return this.ksefSyncService.isSyncing;
   }
   typeFilter: 'ALL' | 'COST' | 'REVENUE' = 'ALL';
-  statusFilter: 'ALL' | 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'DISCREPANCY' = 'ALL';
+  statusFilter: 'ALL' | 'UNPAID' | 'UNPAID_WITH_DEADLINE' | 'PARTIALLY_PAID' | 'PAID' | 'DISCREPANCY' = 'ALL';
   extraFilter: 'ALL' | 'NEEDS_CODING' | 'KSEF' | 'MANUAL' = 'ALL';
   currencyFilter: 'ALL' | 'PLN' | 'EUR' = 'ALL';
   dateFrom: string = '';
@@ -65,6 +65,8 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
 
   private advanceNumberById = new Map<string, string>();
   private advancesLoadedYear: number | null = null;
+  private delegationNumberById = new Map<string, string>();
+  private delegationsLoadedYear: number | null = null;
   private pendingTargetId: string | null = null;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private activeLoadedYear: number | null = null;
@@ -157,6 +159,8 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
           this.initialLoading = true;
           this.advanceNumberById.clear();
           this.advancesLoadedYear = null;
+          this.delegationNumberById.clear();
+          this.delegationsLoadedYear = null;
         }
         this.loadDocumentsPage(year);
       })
@@ -222,7 +226,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     else if (reset) this.typeFilter = 'ALL';
 
     if (f['statusFilter'] !== undefined) {
-      this.statusFilter = f['statusFilter'] as 'ALL' | 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'DISCREPANCY';
+      this.statusFilter = f['statusFilter'] as 'ALL' | 'UNPAID' | 'UNPAID_WITH_DEADLINE' | 'PARTIALLY_PAID' | 'PAID' | 'DISCREPANCY';
     } else if (reset) {
       this.statusFilter = 'ALL';
     }
@@ -360,11 +364,24 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
       this.saveViewState(year);
 
       const neededAdvanceIds = this.documents
+        .filter((d) => d.paymentOrigin === 'ADVANCE')
         .map((d) => d.advanceId || d.linkedAdvanceId)
         .filter((id): id is string => Boolean(id));
       const hasMissingAdvance = neededAdvanceIds.some((id) => !this.advanceNumberById.has(id));
       if (neededAdvanceIds.length > 0 && (this.advancesLoadedYear !== year || options?.forceRefresh || hasMissingAdvance)) {
         this.loadAdvanceNumbers(year, seq);
+      }
+
+      const neededDelegationIds = this.documents
+        .filter((d) => d.paymentOrigin === 'DELEGATION')
+        .map((d) => d.delegationId || d.linkedDelegationId)
+        .filter((id): id is string => Boolean(id));
+      const hasMissingDelegation = neededDelegationIds.some((id) => !this.delegationNumberById.has(id));
+      if (
+        neededDelegationIds.length > 0 &&
+        (this.delegationsLoadedYear !== year || options?.forceRefresh || hasMissingDelegation)
+      ) {
+        this.loadDelegationNumbers(year, seq);
       }
 
       if (targetId) {
@@ -520,6 +537,26 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
+  getDelegationNumber(delegationId?: string): string {
+    if (!delegationId) return '';
+    return this.delegationNumberById.get(delegationId) || '';
+  }
+
+  private async loadDelegationNumbers(year: number, seq: number): Promise<void> {
+    try {
+      const delegations = await this.financesService.getDelegations(year);
+      if (seq !== this.requestSeq) return;
+      this.delegationsLoadedYear = year;
+      for (const del of delegations) {
+        if (del.id && del.sequenceNumber) {
+          this.delegationNumberById.set(del.id, del.sequenceNumber);
+        }
+      }
+    } catch {
+      // Non-fatal: chip still shows generic label if delegation lookup fails
+    }
+  }
+
   isDocDiscrepancy(d: DocumentRecord): boolean {
     return evaluateDocumentReconciliation(d, this.isGrossCalculationMode).status === 'DISCREPANCY';
   }
@@ -534,6 +571,14 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
 
   isDocUnpaid(d: DocumentRecord): boolean {
     return evaluateDocumentReconciliation(d, this.isGrossCalculationMode).status === 'UNPAID';
+  }
+
+  isDueDateOverdue(deadline?: string): boolean {
+    const clean = (deadline || '').trim().substring(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return false;
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    return clean < today;
   }
 
   getDocDiscrepancyTooltip(d: DocumentRecord): string {
@@ -652,6 +697,10 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
 
   jumpToAdvance(advanceId: string): void {
     this.navService.jumpToAdvance(advanceId, this.stateService.activeYear);
+  }
+
+  jumpToDelegation(delegationId: string): void {
+    this.navService.jumpToDelegation(delegationId, this.stateService.activeYear);
   }
 
   jumpToTransaction(txId: string, txDate?: string, event?: Event): void {

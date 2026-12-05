@@ -1,4 +1,5 @@
 import { DocumentRecord, evaluateDocumentReconciliation, EvaluatedDocumentStatus } from '../models/accounting-document.model';
+import { AnnualBudget, buildCodeLabelMap, resolveCodeLabel } from '../models/annual-budget.model';
 import { BankTransactionRecord } from '../models/cashflow-transaction.model';
 import { normalizeNip } from '../models/nip.util';
 import { FiscalMonthlyReport } from '../models/fiscal-report.model';
@@ -48,6 +49,7 @@ export interface ScopedContextItem {
   currency: 'PLN' | 'EUR';
   /** Document payment status (for section invoices & coded documents) */
   paymentStatus?: EvaluatedDocumentStatus;
+  paymentDeadline?: string;
   paidAmount?: number;
   grossAmount?: number;
   /** How a section document was linked */
@@ -170,12 +172,34 @@ export async function buildScopedSectionItems(params: {
   transfers: InternalTransfer[];
   delegations: DelegationRecord[];
   documents: DocumentRecord[];
+  budget?: AnnualBudget | null;
+  meetings?: MeetingRecord[];
+  sections?: SectionSubAccount[];
+  lang?: 'pl' | 'en';
   signUrlFn?: SignAttachmentFn;
 }): Promise<ScopedSectionItemsResult> {
-  const { year, section, isGrossMode, transactions, transfers, delegations, documents, signUrlFn } = params;
+  const {
+    year,
+    section,
+    isGrossMode,
+    transactions,
+    transfers,
+    delegations,
+    documents,
+    budget,
+    meetings,
+    sections,
+    lang = 'pl',
+    signUrlFn
+  } = params;
   const fallbackEurRate = Number(params.fallbackEurRate) || 1;
   const code = (section.sectionCode || '').trim();
   const codeLower = code.toLowerCase();
+  const codeLabelMap = buildCodeLabelMap({
+    budget,
+    meetings,
+    sections: sections && sections.length > 0 ? sections : [section]
+  });
 
   const balanceItems: ScopedContextItem[] = [];
   const txMap = new Map<string, BankTransactionRecord>();
@@ -245,13 +269,16 @@ export async function buildScopedSectionItems(params: {
     if (!amt) continue;
     const netDelta = round2((toMatch ? amt : 0) - (fromMatch ? amt : 0));
 
+    const fromLabel = resolveCodeLabel(codeLabelMap, fromCode, lang);
+    const toLabel = resolveCodeLabel(codeLabelMap, toCode, lang);
+
     balanceItems.push({
       key: `TRANSFER:${tr.id}`,
       id: tr.id,
       kind: 'TRANSFER',
       flowType: netDelta >= 0 ? 'REVENUE' : 'EXPENSE',
       date: (tr.date || '').substring(0, 10),
-      title: `${fromCode} → ${toCode}`,
+      title: `${fromLabel} → ${toLabel}`,
       subtitle: tr.justification || '',
       matchedCode: code,
       amountPln: netDelta,
@@ -363,6 +390,7 @@ export async function buildScopedSectionItems(params: {
       displayAmount: displayAmt,
       currency: isEur ? 'EUR' : 'PLN',
       paymentStatus: getDocumentPaymentStatus(doc, isGrossMode),
+      paymentDeadline: doc.paymentDeadline ? String(doc.paymentDeadline).substring(0, 10) : undefined,
       paidAmount: round2(Number(doc.paidAmount) || 0),
       grossAmount: round2(Number(doc.grossAmount) || 0),
       linkSource,
@@ -399,6 +427,10 @@ export async function buildScopedSubBudgetItems(params: {
   advances: AdvanceRecord[];
   fiscalReports: FiscalMonthlyReport[];
   transfers: InternalTransfer[];
+  budget?: AnnualBudget | null;
+  meetings?: MeetingRecord[];
+  sections?: SectionSubAccount[];
+  lang?: 'pl' | 'en';
   signUrlFn?: SignAttachmentFn;
 }): Promise<ScopedSubBudgetItemsResult> {
   const {
@@ -411,10 +443,19 @@ export async function buildScopedSubBudgetItems(params: {
     advances,
     fiscalReports,
     transfers,
+    budget,
+    meetings,
+    sections,
+    lang = 'pl',
     signUrlFn
   } = params;
   const fallbackEurRate = Number(params.fallbackEurRate) || 1;
   const yearPrefix = String(year);
+  const codeLabelMap = buildCodeLabelMap({
+    budget,
+    meetings: meetings && meetings.length > 0 ? meetings : [meeting],
+    sections
+  });
   const subTxMap = new Map<string, BankTransactionRecord>();
   for (const tx of transactions || []) {
     if (tx?.id) subTxMap.set(tx.id, tx);
@@ -501,6 +542,7 @@ export async function buildScopedSubBudgetItems(params: {
       displayAmount: docNativeAmt,
       currency: isEur ? 'EUR' : 'PLN',
       paymentStatus: getDocumentPaymentStatus(doc, isGrossMode),
+      paymentDeadline: doc.paymentDeadline ? String(doc.paymentDeadline).substring(0, 10) : undefined,
       paidAmount: round2(Number(doc.paidAmount) || 0),
       grossAmount: round2(Number(doc.grossAmount) || 0),
       attachments,
@@ -533,7 +575,7 @@ export async function buildScopedSubBudgetItems(params: {
         if (!firstMatchedCode) continue;
 
         const drNum = dr.reportNumber || dr.dailyReportNumber || dr.id;
-        const label = `Raport ${drNum}`;
+        const label = `${lang === 'en' ? 'Report' : 'Raport'} ${drNum}`;
         executionItems.push({
           key: `FISCAL_DAILY:${rep.id}::${dr.id}`,
           id: `${rep.id}::${dr.id}`,
@@ -569,11 +611,11 @@ export async function buildScopedSubBudgetItems(params: {
     const parts: string[] = [];
     if (expCode && expAmount !== 0) {
       totalAmt = round2(totalAmt + expAmount);
-      parts.push(`Koszty: ${expAmount.toFixed(2)} PLN`);
+      parts.push(`${lang === 'en' ? 'Costs' : 'Koszty'}: ${expAmount.toFixed(2)} PLN`);
     }
     if (diemCode && diemAmount !== 0) {
       totalAmt = round2(totalAmt + diemAmount);
-      parts.push(`Diety: ${diemAmount.toFixed(2)} PLN`);
+      parts.push(`${lang === 'en' ? 'Diems' : 'Diety'}: ${diemAmount.toFixed(2)} PLN`);
     }
     if (!expCode && !diemCode) continue;
 
@@ -666,13 +708,18 @@ export async function buildScopedSubBudgetItems(params: {
       ? amt
       : round2((toCode ? amt : 0) - (fromCode ? amt : 0));
 
+    const rawFromCode = tr.fromBudgetCode || tr.fromCode || '';
+    const rawToCode = tr.toBudgetCode || tr.toCode || '';
+    const fromLabel = resolveCodeLabel(codeLabelMap, rawFromCode, lang);
+    const toLabel = resolveCodeLabel(codeLabelMap, rawToCode, lang);
+
     executionItems.push({
       key: `TRANSFER:${tr.id}`,
       id: tr.id,
       kind: 'TRANSFER',
       flowType: isGroup ? 'EXPENSE' : netDelta >= 0 ? 'REVENUE' : 'EXPENSE',
       date: (tr.date || '').substring(0, 10),
-      title: `${tr.fromBudgetCode || tr.fromCode} → ${tr.toBudgetCode || tr.toCode}`,
+      title: `${fromLabel} → ${toLabel}`,
       subtitle: tr.justification || '',
       matchedCode: (toCode || fromCode)!,
       amountPln: netDelta,
