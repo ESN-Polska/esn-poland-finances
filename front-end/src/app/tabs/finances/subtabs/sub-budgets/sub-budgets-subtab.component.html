@@ -75,15 +75,28 @@
             </span>
           </div>
 
-          <div class="sectionBtns" *ngIf="canEdit && !isArchived">
-            <ion-button fill="outline" size="small" color="medium" (click)="openAddFolderAlert('EVENT', $event)">
-              <ion-icon slot="start" name="folder-open-outline"></ion-icon>
-              {{ 'FINANCES.MEETINGS.ADD_FOLDER' | translate }}
+          <div class="sectionBtns">
+            <ion-button
+              *ngIf="folderBuckets.length > 0"
+              fill="outline"
+              size="small"
+              color="medium"
+              (click)="toggleMeetingFoldersCollapse($event)"
+              [title]="(areAllMeetingFoldersCollapsed ? 'FINANCES.BUDGET.EXPAND_ALL_BTN' : 'FINANCES.BUDGET.COLLAPSE_ALL_BTN') | translate"
+            >
+              <ion-icon slot="start" [name]="areAllMeetingFoldersCollapsed ? 'chevron-expand-outline' : 'chevron-collapse-outline'"></ion-icon>
+              {{ (areAllMeetingFoldersCollapsed ? 'FINANCES.BUDGET.EXPAND_ALL_BTN' : 'FINANCES.BUDGET.COLLAPSE_ALL_BTN') | translate }}
             </ion-button>
-            <ion-button fill="solid" size="small" color="primary" (click)="openAddSubBudgetModal('EVENT', undefined, $event)">
-              <ion-icon slot="start" name="add-circle-outline"></ion-icon>
-              {{ 'COMMON.ADD' | translate }}
-            </ion-button>
+            <ng-container *ngIf="canEdit && !isArchived">
+              <ion-button fill="outline" size="small" color="medium" (click)="openAddFolderAlert('EVENT', $event)">
+                <ion-icon slot="start" name="folder-open-outline"></ion-icon>
+                {{ 'FINANCES.MEETINGS.ADD_FOLDER' | translate }}
+              </ion-button>
+              <ion-button fill="solid" size="small" color="primary" (click)="openAddSubBudgetModal('EVENT', undefined, $event)">
+                <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+                {{ 'COMMON.ADD' | translate }}
+              </ion-button>
+            </ng-container>
           </div>
         </div>
       </div>
@@ -224,15 +237,28 @@
             </span>
           </div>
 
-          <div class="sectionBtns" *ngIf="canEdit && !isArchived">
-            <ion-button fill="outline" size="small" color="medium" (click)="openAddFolderAlert('GROUP', $event)">
-              <ion-icon slot="start" name="folder-open-outline"></ion-icon>
-              {{ 'FINANCES.MEETINGS.ADD_FOLDER' | translate }}
+          <div class="sectionBtns">
+            <ion-button
+              *ngIf="operationalBudgets.length > 0 || operationalFolderBuckets.length > 0"
+              fill="outline"
+              size="small"
+              color="medium"
+              (click)="toggleOperationalChildrenCollapse($event)"
+              [title]="(areAllOperationalChildrenCollapsed ? 'FINANCES.BUDGET.EXPAND_ALL_BTN' : 'FINANCES.BUDGET.COLLAPSE_ALL_BTN') | translate"
+            >
+              <ion-icon slot="start" [name]="areAllOperationalChildrenCollapsed ? 'chevron-expand-outline' : 'chevron-collapse-outline'"></ion-icon>
+              {{ (areAllOperationalChildrenCollapsed ? 'FINANCES.BUDGET.EXPAND_ALL_BTN' : 'FINANCES.BUDGET.COLLAPSE_ALL_BTN') | translate }}
             </ion-button>
-            <ion-button fill="solid" size="small" color="primary" (click)="openAddSubBudgetModal('GROUP', undefined, $event)">
-              <ion-icon slot="start" name="add-circle-outline"></ion-icon>
-              {{ 'COMMON.ADD' | translate }}
-            </ion-button>
+            <ng-container *ngIf="canEdit && !isArchived">
+              <ion-button fill="outline" size="small" color="medium" (click)="openAddFolderAlert('GROUP', $event)">
+                <ion-icon slot="start" name="folder-open-outline"></ion-icon>
+                {{ 'FINANCES.MEETINGS.ADD_FOLDER' | translate }}
+              </ion-button>
+              <ion-button fill="solid" size="small" color="primary" (click)="openAddSubBudgetModal('GROUP', undefined, $event)">
+                <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+                {{ 'COMMON.ADD' | translate }}
+              </ion-button>
+            </ng-container>
           </div>
         </div>
       </div>
@@ -288,26 +314,38 @@
                 </ng-container>
               </div>
 
-              <div class="folderActions" *ngIf="canEdit && !isArchived">
+              <div class="folderActions">
                 <ion-button
                   *ngIf="bucket.items.length > 0"
                   fill="clear"
                   size="small"
-                  [color]="hasActiveItems(bucket.items) ? 'warning' : 'success'"
-                  (click)="toggleFolderItemsActive(bucket, $event)"
-                  [title]="(hasActiveItems(bucket.items) ? 'FINANCES.MEETINGS.DEACTIVATE_FOLDER_ITEMS' : 'FINANCES.MEETINGS.ACTIVATE_FOLDER_ITEMS') | translate"
+                  color="medium"
+                  (click)="toggleOperationalFolderGroupsCollapse(bucket, $event)"
+                  [title]="(areFolderGroupsCollapsed(bucket) ? 'FINANCES.MEETINGS.EXPAND_FOLDER_GROUPS' : 'FINANCES.MEETINGS.COLLAPSE_FOLDER_GROUPS') | translate"
                 >
-                  <ion-icon slot="icon-only" [name]="hasActiveItems(bucket.items) ? 'pause-circle-outline' : 'play-circle-outline'"></ion-icon>
+                  <ion-icon slot="icon-only" [name]="areFolderGroupsCollapsed(bucket) ? 'chevron-expand-outline' : 'chevron-collapse-outline'"></ion-icon>
                 </ion-button>
-                <ion-button fill="clear" size="small" color="primary" (click)="openAddSubBudgetModal('GROUP', bucket.folder.id, $event)" [title]="'FINANCES.MEETINGS.ADD_OPERATIONAL_BUDGET' | translate">
-                  <ion-icon slot="icon-only" name="add-circle-outline"></ion-icon>
-                </ion-button>
-                <ion-button fill="clear" size="small" color="medium" (click)="openEditFolderAlert(bucket.folder, $event)" [title]="'FINANCES.MEETINGS.EDIT_FOLDER' | translate">
-                  <ion-icon slot="icon-only" name="create-outline"></ion-icon>
-                </ion-button>
-                <ion-button fill="clear" size="small" color="danger" (click)="deleteFolder(bucket.folder, $event)" [title]="'FINANCES.MEETINGS.DELETE_FOLDER' | translate">
-                  <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
-                </ion-button>
+                <ng-container *ngIf="canEdit && !isArchived">
+                  <ion-button
+                    *ngIf="bucket.items.length > 0"
+                    fill="clear"
+                    size="small"
+                    [color]="hasActiveItems(bucket.items) ? 'warning' : 'success'"
+                    (click)="toggleFolderItemsActive(bucket, $event)"
+                    [title]="(hasActiveItems(bucket.items) ? 'FINANCES.MEETINGS.DEACTIVATE_FOLDER_ITEMS' : 'FINANCES.MEETINGS.ACTIVATE_FOLDER_ITEMS') | translate"
+                  >
+                    <ion-icon slot="icon-only" [name]="hasActiveItems(bucket.items) ? 'pause-circle-outline' : 'play-circle-outline'"></ion-icon>
+                  </ion-button>
+                  <ion-button fill="clear" size="small" color="primary" (click)="openAddSubBudgetModal('GROUP', bucket.folder.id, $event)" [title]="'FINANCES.MEETINGS.ADD_OPERATIONAL_BUDGET' | translate">
+                    <ion-icon slot="icon-only" name="add-circle-outline"></ion-icon>
+                  </ion-button>
+                  <ion-button fill="clear" size="small" color="medium" (click)="openEditFolderAlert(bucket.folder, $event)" [title]="'FINANCES.MEETINGS.EDIT_FOLDER' | translate">
+                    <ion-icon slot="icon-only" name="create-outline"></ion-icon>
+                  </ion-button>
+                  <ion-button fill="clear" size="small" color="danger" (click)="deleteFolder(bucket.folder, $event)" [title]="'FINANCES.MEETINGS.DELETE_FOLDER' | translate">
+                    <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
+                  </ion-button>
+                </ng-container>
               </div>
             </div>
           </div>

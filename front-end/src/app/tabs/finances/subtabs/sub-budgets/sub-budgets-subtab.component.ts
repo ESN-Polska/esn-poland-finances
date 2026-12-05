@@ -495,6 +495,7 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     } else {
       this.collapsedGroupIds.add(id);
     }
+    this.saveViewState();
   }
 
   isGroupCollapsed(id: string): boolean {
@@ -507,10 +508,85 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     } else {
       this.collapsedFolderIds.add(id);
     }
+    this.saveViewState();
   }
 
   isFolderCollapsed(id: string): boolean {
     return this.collapsedFolderIds.has(id);
+  }
+
+  get areAllMeetingFoldersCollapsed(): boolean {
+    const folders = this.folderBuckets;
+    if (folders.length === 0) return false;
+    return folders.every((b) => this.collapsedFolderIds.has(b.folder.id));
+  }
+
+  toggleMeetingFoldersCollapse(event?: Event): void {
+    if (event) event.stopPropagation();
+    const shouldExpand = this.areAllMeetingFoldersCollapsed;
+    if (shouldExpand) {
+      this.isMeetingsSectionCollapsed = false;
+      for (const b of this.folderBuckets) {
+        this.collapsedFolderIds.delete(b.folder.id);
+      }
+    } else {
+      for (const b of this.folderBuckets) {
+        this.collapsedFolderIds.add(b.folder.id);
+      }
+    }
+    this.saveViewState();
+  }
+
+  areFolderGroupsCollapsed(bucket: FolderBucket): boolean {
+    if (!bucket.items.length) return false;
+    return bucket.items.every((g) => this.collapsedGroupIds.has(g.id));
+  }
+
+  toggleOperationalFolderGroupsCollapse(bucket: FolderBucket, event?: Event): void {
+    if (event) event.stopPropagation();
+    if (!bucket.items.length) return;
+    this.isOperationalSectionCollapsed = false;
+    this.collapsedFolderIds.delete(bucket.folder.id);
+    const shouldExpand = this.areFolderGroupsCollapsed(bucket);
+    for (const g of bucket.items) {
+      if (shouldExpand) {
+        this.collapsedGroupIds.delete(g.id);
+      } else {
+        this.collapsedGroupIds.add(g.id);
+      }
+    }
+    this.saveViewState();
+  }
+
+  get areAllOperationalChildrenCollapsed(): boolean {
+    const folders = this.operationalFolderBuckets;
+    const groups = this.operationalBudgets;
+    if (folders.length === 0 && groups.length === 0) return false;
+    const allFoldersCollapsed = folders.every((b) => this.collapsedFolderIds.has(b.folder.id));
+    const allGroupsCollapsed = groups.every((g) => this.collapsedGroupIds.has(g.id));
+    return allFoldersCollapsed && allGroupsCollapsed;
+  }
+
+  toggleOperationalChildrenCollapse(event?: Event): void {
+    if (event) event.stopPropagation();
+    const shouldExpand = this.areAllOperationalChildrenCollapsed;
+    if (shouldExpand) {
+      this.isOperationalSectionCollapsed = false;
+      for (const b of this.operationalFolderBuckets) {
+        this.collapsedFolderIds.delete(b.folder.id);
+      }
+      for (const g of this.operationalBudgets) {
+        this.collapsedGroupIds.delete(g.id);
+      }
+    } else {
+      for (const b of this.operationalFolderBuckets) {
+        this.collapsedFolderIds.add(b.folder.id);
+      }
+      for (const g of this.operationalBudgets) {
+        this.collapsedGroupIds.add(g.id);
+      }
+    }
+    this.saveViewState();
   }
 
   jumpToBudgetLine(code: string, event?: Event): void {

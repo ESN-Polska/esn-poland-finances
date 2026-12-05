@@ -1053,4 +1053,19 @@ body.dark {
       background: rgba(255, 255, 255, 0.12);
     }
   }
+
+  .sectionHeader .sectionHeaderLeft .sectionTitleCol .titleLine .countPill {
+    background: rgba(56, 189, 248, 0.18);
+    color: #38bdf8;
+
+    &.group {
+      background: rgba(129, 140, 248, 0.22);
+      color: #a5b4fc;
+    }
+  }
+
+  .termBadge {
+    background: rgba(129, 140, 248, 0.22);
+    color: #a5b4fc;
+  }
 }
