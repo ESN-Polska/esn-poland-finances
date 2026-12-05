@@ -241,7 +241,7 @@
                     [class.advPill]="s.targetType === 'ADVANCE'"
                     [class.fiscalPill]="s.targetType === 'FISCAL_DAILY_REPORT'"
                     (click)="jumpToSettlement(s, $event)"
-                    [title]="(s.notes ? (s.notes + ' • ') : '') + ((s.allocatedAmount || 0) | number:'1.2-2') + ' ' + tx.currency"
+                    [title]="getSettlementTitle(s, tx)"
                   >
                     <ion-icon
                       [name]="
@@ -254,7 +254,7 @@
                           : 'receipt-outline'
                       "
                     ></ion-icon>
-                    <span class="pillText">{{ s.targetLabel }}</span>
+                    <span class="pillText">{{ getSettlementLabel(s) }}</span>
                     <span class="pillAmt" *ngIf="tx.settlements.length > 1 || (s.allocatedAmount && (s.allocatedAmount - (tx.amount < 0 ? -tx.amount : tx.amount) > 0.01 || (tx.amount < 0 ? -tx.amount : tx.amount) - s.allocatedAmount > 0.01))">
                       {{ s.allocatedAmount | number:'1.2-2' }}
                     </span>

@@ -12,6 +12,7 @@ import { AppPermission } from '@models/configurations.model';
 import { CsvImportModalComponent } from '../../modals/csv-import-modal/csv-import-modal.component';
 import { TransactionOptionsModalComponent } from '../../modals/transaction-options-modal/transaction-options-modal.component';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip, formatExportAmount } from '../../utils/finances-table-export.util';
+import { localizeSettlementNotes, localizeSettlementTargetLabel } from '../../utils/settlement-label.util';
 
 const PAGE_SIZE_STORAGE_KEY = 'finances_txs_page_size';
 const ALLOWED_PAGE_SIZES = [25, 50, 100];
@@ -215,6 +216,16 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
 
   get isArchived(): boolean {
     return this.stateService.isArchived;
+  }
+
+  getSettlementLabel(s: TransactionSettlement): string {
+    return localizeSettlementTargetLabel(s.targetType, s.targetLabel, this.translate);
+  }
+
+  getSettlementTitle(s: TransactionSettlement, tx: BankTransactionRecord): string {
+    const note = localizeSettlementNotes(s.targetType, s.notes, this.translate);
+    const amt = (Number(s.allocatedAmount) || 0).toFixed(2);
+    return `${note ? `${note} • ` : ''}${amt} ${tx.currency || 'PLN'}`;
   }
 
   async loadTransactionsPage(

@@ -202,8 +202,9 @@ export class FiscalDailyReportModalComponent implements OnInit {
     }
 
     const remainingToPay = Math.max(0, Math.round((this.parsedGrossAmount - this.totalPaidAmount) * 100) / 100);
+    const repWord = this.translate.instant('COMMON.REPORT_SHORT');
     const labelParts = [
-      this.reportNumber.trim() ? `Raport ${this.reportNumber.trim()}` : '',
+      this.reportNumber.trim() ? `${repWord} ${this.reportNumber.trim()}` : '',
       this.saleDate || '',
       `${this.monthReport.getMonthName(this.app.currentLanguage)} ${this.monthReport.year}`
     ].filter(Boolean);

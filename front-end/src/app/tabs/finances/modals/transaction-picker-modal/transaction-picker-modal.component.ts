@@ -1,9 +1,11 @@
 import { AfterViewInit, Component, Input, OnInit, ViewChild, ElementRef, inject } from '@angular/core';
 import { ModalController } from '@ionic/angular';
+import { TranslateService } from '@ngx-translate/core';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AccountingDocumentType } from '@models/accounting-document.model';
 import { normalizeSearchText } from '@models/search.util';
 import { FinancesService } from '../../../../services/finances.service';
+import { localizeSettlementTargetLabel } from '../../utils/settlement-label.util';
 
 export type TxDirectionFilter = 'ALL' | 'OUTFLOW' | 'INFLOW';
 
@@ -15,6 +17,7 @@ export type TxDirectionFilter = 'ALL' | 'OUTFLOW' | 'INFLOW';
 export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
   private modalCtrl = inject(ModalController);
   private financesService = inject(FinancesService);
+  private translate = inject(TranslateService);
 
   @ViewChild('searchInput') searchInputRef?: ElementRef<HTMLInputElement>;
 
@@ -242,7 +245,9 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
       const amtRaw = String(tx.amount);
       const directCode = normalizeSearchText(tx.directBudgetCode);
       const settlementLabels = normalizeSearchText(
-        (tx.settlements || []).map((s) => s.targetLabel || '').join(' ')
+        (tx.settlements || [])
+          .map((s) => `${s.targetLabel || ''} ${localizeSettlementTargetLabel(s.targetType, s.targetLabel, this.translate)}`)
+          .join(' ')
       );
 
       return (
@@ -366,7 +371,10 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
 
   public getSettlementSummary(tx: BankTransactionRecord): string {
     if (tx.settlements?.length) {
-      return tx.settlements.map((s) => s.targetLabel || s.targetId).filter(Boolean).join(', ');
+      return tx.settlements
+        .map((s) => localizeSettlementTargetLabel(s.targetType, s.targetLabel, this.translate) || s.targetId)
+        .filter(Boolean)
+        .join(', ');
     }
     if (tx.directBudgetCode) {
       return tx.directBudgetCode;
