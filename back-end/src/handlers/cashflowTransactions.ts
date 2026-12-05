@@ -3,7 +3,8 @@ import { BankTransactionRecord } from '../models/cashflow-transaction.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { syncTransactionToTargets } from '../services/financesSync';
-import { resolveNbpEurRateBeforeDate, resolveNbpEurRatesForDates } from '../services/nbpExchangeRate';
+import { importCashflowTransactions } from '../services/cashflowImport';
+import { resolveNbpEurRateBeforeDate } from '../services/nbpExchangeRate';
 import { assertYearOpenForMutation } from '../services/closedYearGuard';
 import { matchesSearch, normalizeSearchText } from '../models/search.util';
 import { paginateItems, parsePaginationParams } from '../utils/pagination';
@@ -62,6 +63,8 @@ class CashflowTransactionsRC extends ResourceController {
       this.user.isManager ||
       this.user.isAuditor ||
       this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
+      this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
+      this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       this.user.hasPermission(AppPermission.FINANCES.TRANSACTIONS) ||
       this.user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
       this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
@@ -285,95 +288,14 @@ class CashflowTransactionsRC extends ResourceController {
     const isImport = rawPath.includes('/import') || routeKey.includes('/import') || pathParamId === 'import' || !!this.body?.transactions;
 
     if (isImport) {
-      const defaultYear = parseInt(this.body?.year, 10) || new Date().getFullYear();
-      assertYearOpenForMutation(this.configurations, defaultYear);
-      const rawList: any[] = Array.isArray(this.body?.transactions) ? this.body.transactions : [];
-
-      let imported = 0;
-      let duplicates = 0;
-      const savedItems: BankTransactionRecord[] = [];
-
-      const eurDates = rawList
-        .filter((item) => String(item?.currency || '').toUpperCase() === 'EUR')
-        .map((item) => String(item?.bookingDate || item?.operationDate || item?.valueDate || '').substring(0, 10))
-        .filter(Boolean);
-      const eurRatesMap = eurDates.length > 0
-        ? await resolveNbpEurRatesForDates(eurDates).catch(() => new Map())
-        : new Map();
-
-      for (const item of rawList) {
-        const partyName = BankTransactionRecord.fixPolishMojibake(item.partyName || item.counterparty || '');
-        const transferTitle = BankTransactionRecord.fixPolishMojibake(item.transferTitle || item.title || '');
-        const bookingDate = item.bookingDate || '';
-        const operationDate = item.operationDate || item.valueDate || bookingDate;
-        const amount = Number(item.amount) || 0;
-        const partyAccount = item.partyAccount || '';
-        const accountIban = item.accountIban || '';
-        const balanceAfter = Number(item.balanceAfter) || 0;
-        const statementSequenceNumber = Number(item.statementSequenceNumber) || 0;
-        const txYear = parseInt(bookingDate.split('-')[0], 10) || item.year || defaultYear;
-        assertYearOpenForMutation(this.configurations, txYear);
-
-        const hash = item.id || BankTransactionRecord.generateHash(
-          accountIban,
-          bookingDate,
-          operationDate,
-          amount,
-          transferTitle,
-          partyAccount || partyName,
-          balanceAfter,
-          statementSequenceNumber
-        );
-
-        const existing = await ddb.get({
-          TableName: DDB_TABLES.transactions,
-          Key: { id: hash }
-        }).catch(() => null);
-
-        if (existing) {
-          duplicates++;
-        } else {
-          const txCurrency = item.currency === 'EUR' ? 'EUR' : 'PLN';
-          const fxBaseDate = (bookingDate || operationDate || '').substring(0, 10);
-          const resolvedFx = txCurrency === 'EUR' && fxBaseDate ? eurRatesMap.get(fxBaseDate) : null;
-          const newRecord = new BankTransactionRecord({
-            ...item,
-            id: hash,
-            year: txYear,
-            deduplicationHash: hash,
-            accountIban,
-            partyName,
-            partyAccount,
-            transferTitle,
-            bookingDate,
-            operationDate,
-            amount,
-            direction: amount >= 0 ? 'INFLOW' : 'OUTFLOW',
-            currency: txCurrency,
-            ...(resolvedFx ? { exchangeRate: resolvedFx.rate, exchangeDate: resolvedFx.date } : {}),
-            balanceAfter,
-            statementSequenceNumber,
-            reconciliationStatus: item.reconciliationStatus || 'UNLINKED',
-            settlements: item.settlements || [],
-            directBudgetCode: item.directBudgetCode || '',
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString()
-          });
-
-          await ddb.put({
-            TableName: DDB_TABLES.transactions,
-            Item: newRecord
-          });
-          imported++;
-          savedItems.push(newRecord);
-        }
-      }
-
-      return {
-        imported,
-        duplicates,
-        items: savedItems
-      };
+      return importCashflowTransactions(
+        {
+          ddb,
+          transactionsTable: DDB_TABLES.transactions,
+          configurations: this.configurations
+        },
+        this.body
+      );
     }
 
     return this.putResource();

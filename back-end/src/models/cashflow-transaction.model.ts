@@ -261,6 +261,37 @@ export class BankTransactionRecord extends Resource {
   }
 
   /**
+   * Generates a canonical deduplication key for bank transaction CSV imports.
+   * Excludes statementSequenceNumber (row index within a specific export) while
+   * keeping balanceAfter so identical same-day transfers remain distinct.
+   */
+  static generateImportDeduplicationKey(params: {
+    accountIban?: string;
+    bookingDate?: string;
+    operationDate?: string;
+    amount?: number;
+    transferTitle?: string;
+    partyAccount?: string;
+    partyName?: string;
+    balanceAfter?: number;
+  }): string {
+    const cleanIban = String(params.accountIban || '').replace(/\s+/g, '').trim().toUpperCase();
+    const bookingDate = String(params.bookingDate || '').trim().substring(0, 10);
+    const operationDate = String(params.operationDate || bookingDate || '').trim().substring(0, 10);
+    const amountStr = (Number(params.amount) || 0).toFixed(2);
+    const cleanTitle = BankTransactionRecord.fixPolishMojibake(String(params.transferTitle || '')).trim().toLowerCase();
+    const cleanParty = BankTransactionRecord.fixPolishMojibake(String(params.partyAccount || params.partyName || ''))
+      .trim()
+      .toLowerCase();
+    const hasBalance =
+      params.balanceAfter !== undefined &&
+      params.balanceAfter !== null &&
+      Number.isFinite(Number(params.balanceAfter));
+    const balStr = hasBalance ? Number(params.balanceAfter).toFixed(2) : '';
+    return `${cleanIban}|${bookingDate}|${operationDate}|${amountStr}|${cleanTitle}|${cleanParty}|${balStr}`;
+  }
+
+  /**
    * Generates a deterministic deduplication hash for bank transaction imports
    */
   static generateDeduplicationHash(
@@ -280,13 +311,17 @@ export class BankTransactionRecord extends Resource {
     title: string,
     partyAccount: string,
     balanceAfter?: number,
-    statementSequenceNumber?: number
+    _statementSequenceNumber?: number
   ): string {
-    const cleanTitle = BankTransactionRecord.fixPolishMojibake(title).trim().toLowerCase();
-    const cleanParty = BankTransactionRecord.fixPolishMojibake(partyAccount).trim();
-    const seqStr = statementSequenceNumber !== undefined && statementSequenceNumber !== null ? `_${statementSequenceNumber}` : '';
-    const balStr = balanceAfter !== undefined && balanceAfter !== null ? `_${balanceAfter.toFixed(2)}` : '';
-    const raw = `${accountIban.trim()}_${bookingDate}_${operationDate}_${amount.toFixed(2)}_${cleanTitle}_${cleanParty}${balStr}${seqStr}`;
+    const raw = BankTransactionRecord.generateImportDeduplicationKey({
+      accountIban,
+      bookingDate,
+      operationDate,
+      amount,
+      transferTitle: title,
+      partyAccount,
+      balanceAfter
+    });
     // Simple deterministic hash
     let hash = 0;
     for (let i = 0; i < raw.length; i++) {
@@ -294,6 +329,7 @@ export class BankTransactionRecord extends Resource {
       hash = ((hash << 5) - hash) + char;
       hash |= 0;
     }
-    return `tx_${Math.abs(hash).toString(36)}_${bookingDate.replace(/-/g, '')}_${Math.abs(Math.round(amount * 100))}${seqStr}`;
+    const datePart = String(bookingDate || '').trim().substring(0, 10).replace(/-/g, '');
+    return `tx_${Math.abs(hash).toString(36)}_${datePart}_${Math.abs(Math.round((Number(amount) || 0) * 100))}`;
   }
 }
