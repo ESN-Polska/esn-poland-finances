@@ -474,6 +474,18 @@
           text-decoration: underline;
         }
       }
+
+      .chargesSubHint {
+        margin-top: 2px;
+        font-size: 0.68rem;
+        font-weight: 600;
+        color: #b45309;
+        white-space: nowrap;
+
+        &.deduction {
+          color: #0f766e;
+        }
+      }
     }
   }
 }
@@ -549,12 +561,28 @@
   }
 }
 
+.invNumRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .invNum {
   display: block;
   font-weight: 700;
   color: var(--ion-color-step-900, #0f172a);
   font-family: monospace;
   font-size: 0.9rem;
+}
+
+.korBadge {
+  font-size: 0.65rem;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+  letter-spacing: 0.03em;
 }
 
 .ksefTag {
@@ -730,6 +758,36 @@
       &:hover {
         background: #00aeef;
         color: #ffffff;
+      }
+    }
+
+    &.compPill {
+      background: rgba(13, 148, 136, 0.14);
+      color: #0f766e;
+
+      &:hover {
+        background: #0d9488;
+        color: #ffffff;
+      }
+    }
+
+    &.corrPill {
+      background: rgba(245, 158, 11, 0.15);
+      color: #b45309;
+
+      &:hover {
+        background: #d97706;
+        color: #ffffff;
+      }
+    }
+
+    &.refPill {
+      background: var(--ion-color-step-100, #e2e8f0);
+      color: var(--ion-color-step-700, #334155);
+
+      &:hover {
+        background: var(--ion-color-step-300, #94a3b8);
+        color: #0f172a;
       }
     }
   }
@@ -947,6 +1005,44 @@ body.dark {
     &:hover {
       background: #00aeef;
       color: #ffffff;
+    }
+  }
+
+  .linkedTxGroup .linkedPillBtn.compPill {
+    background: rgba(45, 212, 191, 0.18);
+    color: #5eead4;
+
+    &:hover {
+      background: #0d9488;
+      color: #ffffff;
+    }
+  }
+
+  .linkedTxGroup .linkedPillBtn.corrPill {
+    background: rgba(251, 191, 36, 0.18);
+    color: #fbbf24;
+
+    &:hover {
+      background: #d97706;
+      color: #ffffff;
+    }
+  }
+
+  .linkedTxGroup .linkedPillBtn.refPill {
+    background: rgba(255, 255, 255, 0.1);
+    color: #cbd5e1;
+  }
+
+  .korBadge {
+    background: rgba(251, 191, 36, 0.18);
+    color: #fbbf24;
+  }
+
+  .chargesSubHint {
+    color: #fbbf24;
+
+    &.deduction {
+      color: #5eead4;
     }
   }
 }

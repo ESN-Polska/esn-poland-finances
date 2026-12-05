@@ -19,6 +19,7 @@
 
         <div class="toolbarActions">
           <ion-button
+            *ngIf="stateService.canExport"
             fill="outline"
             size="small"
             color="medium"
@@ -29,6 +30,7 @@
             CSV
           </ion-button>
           <ion-button
+            *ngIf="stateService.canExport"
             fill="outline"
             size="small"
             color="medium"
@@ -37,6 +39,16 @@
           >
             <ion-icon slot="start" name="document-text-outline"></ion-icon>
             PDF
+          </ion-button>
+
+          <ion-button
+            fill="outline"
+            size="small"
+            color="secondary"
+            (click)="openCompensationsModal()"
+          >
+            <ion-icon slot="start" name="swap-horizontal-outline"></ion-icon>
+            {{ 'FINANCES.COMPENSATIONS.TOOLBAR_BTN' | translate }}
           </ion-button>
 
           <ng-container *ngIf="canEdit && !isArchived">
@@ -276,7 +288,10 @@
 
               <!-- Invoice number / KSeF -->
               <td class="colDoc">
-                <span class="invNum">{{ doc.invoiceNumber }}</span>
+                <div class="invNumRow">
+                  <span class="invNum">{{ doc.invoiceNumber }}</span>
+                  <span class="korBadge" *ngIf="isDocCorrection(doc)">KOR</span>
+                </div>
                 <span class="ksefTag" *ngIf="doc.ksefNumber" [title]="doc.ksefNumber">KSeF: {{ doc.ksefNumber | slice:0:15 }}...</span>
               </td>
 
@@ -296,6 +311,14 @@
                 <div class="amtPrimary">{{ (doc.originalCurrency ? (doc.originalGrossAmount ?? doc.grossAmount) : doc.grossAmount) | financeNumber }}</div>
                 <div class="fxSubHint" *ngIf="(doc.currency === 'EUR' || doc.originalCurrency) && doc.exchangeRate">
                   {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ (doc.originalCurrency ? doc.grossAmount : ((doc.grossAmount || 0) * doc.exchangeRate)) | financeNumber:{ currency: 'PLN' } }}
+                </div>
+                <div
+                  class="chargesSubHint"
+                  *ngIf="doc.additionalChargesAmount"
+                  [class.deduction]="doc.additionalChargesAmount < 0"
+                  [title]="getSettlementChargesTooltip(doc)"
+                >
+                  {{ 'FINANCES.DOCUMENTS.CHARGES_SHORT_HINT' | translate:{ amount: (doc.additionalChargesAmount | financeNumber:{ currency: doc.currency || 'PLN', forceSign: true }) } }}
                 </div>
               </td>
 
@@ -389,22 +412,23 @@
                 </div>
               </td>
 
-              <!-- Linked (Advance or Bank Transactions) -->
+              <!-- Linked (Advance, Delegation, Transactions, Compensations, Corrections) -->
               <td class="colLinked">
-                <button
-                  *ngIf="doc.paymentOrigin === 'ADVANCE' && (doc.advanceId || doc.linkedAdvanceId) as advId; else delegationOrTxsTpl"
-                  type="button"
-                  class="originBadge advance clickable"
-                  (click)="jumpToAdvance(advId); $event.stopPropagation()"
-                  [title]="'FINANCES.ADVANCES.TITLE' | translate"
-                >
-                  <ion-icon name="wallet-outline"></ion-icon>
-                  <span>{{ 'COMMON.ADVANCE' | translate }}</span>
-                  <span *ngIf="getAdvanceNumber(advId) as advNum" class="advNumInline">{{ advNum }}</span>
-                </button>
-                <ng-template #delegationOrTxsTpl>
+                <div *ngIf="hasAnyLinkInCol(doc); else unassignedLinkedTpl" class="linkedTxGroup">
                   <button
-                    *ngIf="doc.paymentOrigin === 'DELEGATION' && (doc.delegationId || doc.linkedDelegationId) as delId; else linkedTxsOrUnassignedTpl"
+                    *ngIf="doc.paymentOrigin === 'ADVANCE' && (doc.advanceId || doc.linkedAdvanceId) as advId"
+                    type="button"
+                    class="originBadge advance clickable"
+                    (click)="jumpToAdvance(advId); $event.stopPropagation()"
+                    [title]="'FINANCES.ADVANCES.TITLE' | translate"
+                  >
+                    <ion-icon name="wallet-outline"></ion-icon>
+                    <span>{{ 'COMMON.ADVANCE' | translate }}</span>
+                    <span *ngIf="getAdvanceNumber(advId) as advNum" class="advNumInline">{{ advNum }}</span>
+                  </button>
+
+                  <button
+                    *ngIf="doc.paymentOrigin === 'DELEGATION' && (doc.delegationId || doc.linkedDelegationId) as delId"
                     type="button"
                     class="originBadge delegation clickable"
                     (click)="jumpToDelegation(delId); $event.stopPropagation()"
@@ -414,31 +438,62 @@
                     <span>{{ 'FINANCES.DOCUMENTS.ORIGIN_DELEGATION_SHORT' | translate }}</span>
                     <span *ngIf="getDelegationNumber(delId) as delNum" class="advNumInline">{{ delNum }}</span>
                   </button>
-                </ng-template>
-                <ng-template #linkedTxsOrUnassignedTpl>
-                  <div *ngIf="doc.linkedTransactions?.length; else unassignedLinkedTpl" class="linkedTxGroup">
-                    <button
-                      *ngFor="let lt of doc.linkedTransactions"
-                      type="button"
-                      class="linkedPillBtn txPill"
-                      (click)="jumpToTransaction(lt.txId, lt.date, $event)"
-                      [title]="getLinkedTxTooltip(doc, lt)"
-                    >
-                      <ion-icon name="swap-horizontal-outline"></ion-icon>
-                      <span class="pillText" *ngIf="lt.date; else txFallbackLabelTpl">{{ lt.date | appDate }}</span>
-                      <ng-template #txFallbackLabelTpl>
-                        <span class="pillText">{{ lt.counterparty || lt.transferTitle || (lt.txId | slice:0:10) }}</span>
-                      </ng-template>
-                      <span class="pillAmt" *ngIf="shouldShowLinkedTxAmount(doc, lt)">
-                        {{ lt.amount | number:'1.2-2' }} {{ doc.currency || 'PLN' }}
-                      </span>
-                    </button>
-                  </div>
-                  <ng-template #unassignedLinkedTpl>
-                    <span class="unassignedBadge">
-                      {{ 'FINANCES.TRANSACTIONS.UNASSIGNED' | translate }}
+
+                  <button
+                    *ngFor="let lt of doc.linkedTransactions"
+                    type="button"
+                    class="linkedPillBtn txPill"
+                    (click)="jumpToTransaction(lt.txId, lt.date, $event)"
+                    [title]="getLinkedTxTooltip(doc, lt)"
+                  >
+                    <ion-icon name="swap-horizontal-outline"></ion-icon>
+                    <span class="pillText" *ngIf="lt.date; else txFallbackLabelTpl">{{ lt.date | appDate }}</span>
+                    <ng-template #txFallbackLabelTpl>
+                      <span class="pillText">{{ lt.counterparty || lt.transferTitle || (lt.txId | slice:0:10) }}</span>
+                    </ng-template>
+                    <span class="pillAmt" *ngIf="shouldShowLinkedTxAmount(doc, lt)">
+                      {{ lt.amount | number:'1.2-2' }} {{ doc.currency || 'PLN' }}
                     </span>
-                  </ng-template>
+                  </button>
+
+                  <button
+                    *ngFor="let comp of doc.linkedCompensations"
+                    type="button"
+                    class="linkedPillBtn compPill"
+                    (click)="openCompensationById(comp.compensationId, $event)"
+                    [title]="getCompensationPillTooltip(comp, doc.currency)"
+                  >
+                    <ion-icon name="swap-horizontal-outline"></ion-icon>
+                    <span class="pillText">{{ comp.compensationNumber }}</span>
+                    <span class="pillAmt">{{ comp.amount | number:'1.2-2' }} {{ doc.currency || 'PLN' }}</span>
+                  </button>
+
+                  <button
+                    *ngIf="getPrimaryCorrectionPillTarget(doc) as corrTarget"
+                    type="button"
+                    class="linkedPillBtn corrPill"
+                    (click)="jumpToDocument(corrTarget.docId, corrTarget.year, $event)"
+                    [title]="getCorrectionGroupTooltip(doc)"
+                  >
+                    <ion-icon name="git-branch-outline"></ion-icon>
+                    <span class="pillText">{{ getCorrectionPillLabel(doc, corrTarget) }}</span>
+                  </button>
+
+                  <button
+                    *ngFor="let rel of getReferenceRelations(doc)"
+                    type="button"
+                    class="linkedPillBtn refPill"
+                    (click)="jumpToDocument(rel.targetDocId, rel.targetYear, $event)"
+                    [title]="'FINANCES.DOCUMENTS.REL_ROLE_REFERENCE' | translate"
+                  >
+                    <ion-icon name="link-outline"></ion-icon>
+                    <span class="pillText">{{ rel.targetInvoiceNumber || rel.targetDocId }}</span>
+                  </button>
+                </div>
+                <ng-template #unassignedLinkedTpl>
+                  <span class="unassignedBadge">
+                    {{ 'FINANCES.TRANSACTIONS.UNASSIGNED' | translate }}
+                  </span>
                 </ng-template>
               </td>
 
@@ -456,10 +511,18 @@
                     {{
                       isDocDiscrepancy(doc) ? ('FINANCES.DOCUMENTS.STATUS_DISCREPANCY' | translate) :
                       isDocPaid(doc) ? ('FINANCES.DOCUMENTS.STATUS_PAID' | translate) :
-                      isDocPartiallyPaid(doc) ? ('FINANCES.DOCUMENTS.STATUS_PARTIALLY_PAID' | translate:{ paid: (doc.paidAmount | number:'1.2-2'), gross: (doc.grossAmount | number:'1.2-2'), currency: (doc.currency || 'PLN') }) :
+                      isDocPartiallyPaid(doc) ? ('FINANCES.DOCUMENTS.STATUS_PARTIALLY_PAID' | translate:{ paid: (getDocEffectivePaid(doc) | number:'1.2-2'), gross: (getDocEffectiveGross(doc) | number:'1.2-2'), currency: (doc.currency || 'PLN') }) :
                       ('FINANCES.DOCUMENTS.STATUS_UNPAID' | translate)
                     }}
                   </span>
+                  <div class="dueDateHint" *ngIf="getDocCorrectionStatusHint(doc) as corrHint">
+                    <ion-icon name="git-branch-outline"></ion-icon>
+                    <span>{{ corrHint }}</span>
+                  </div>
+                  <div class="dueDateHint" *ngIf="getDocCompensationStatusHint(doc) as compHint">
+                    <ion-icon name="swap-horizontal-outline"></ion-icon>
+                    <span>{{ compHint }}</span>
+                  </div>
                   <div
                     class="dueDateHint"
                     *ngIf="(isDocUnpaid(doc) || isDocPartiallyPaid(doc)) && doc.paymentDeadline"

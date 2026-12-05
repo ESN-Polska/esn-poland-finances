@@ -1,8 +1,23 @@
-import { DynamoDB } from 'idea-aws';
-import { DocumentRecord } from '../models/accounting-document.model';
+import { DynamoDB, HandledError } from 'idea-aws';
+import {
+  CorrectionGroupMemberSummary,
+  DocumentCompensationLink,
+  DocumentRecord,
+  DocumentRelationItem,
+  DocumentRelationRole,
+  getSignedDocumentCashPaid
+} from '../models/accounting-document.model';
+import { Configurations } from '../models/configurations.model';
 import { BankTransactionRecord, TransactionSettlement } from '../models/cashflow-transaction.model';
 import { FiscalDailyReport, FiscalMonthlyReport } from '../models/fiscal-report.model';
-import { AdvanceDocumentSummary, AdvanceRecord, DelegationDocumentSummary, DelegationRecord } from '../models/subledgers.model';
+import {
+  AdvanceDocumentSummary,
+  AdvanceRecord,
+  DelegationDocumentSummary,
+  DelegationRecord,
+  DocumentCompensationRecord
+} from '../models/subledgers.model';
+import { assertYearOpenForMutation } from './closedYearGuard';
 
 export interface FinancesSyncTables {
   documents: string;
@@ -17,29 +32,63 @@ function round2(val: number): number {
 }
 
 export function recomputeDocumentPaymentState(doc: DocumentRecord): DocumentRecord {
-  const txPaidSum = (doc.linkedTransactions || []).reduce((acc, t) => acc + (Number(t.amount) || 0), 0);
+  const txPaidSum = getSignedDocumentCashPaid(doc.documentType, doc.linkedTransactions);
   const isAdvanceSettled =
     doc.paymentOrigin === 'ADVANCE' && Boolean(doc.linkedAdvanceId || doc.advanceId);
   const isDelegationSettled =
     doc.paymentOrigin === 'DELEGATION' && Boolean(doc.linkedDelegationId || doc.delegationId);
   const isSubledgerSettled = isAdvanceSettled || isDelegationSettled;
+  const compensatedPaid = round2(
+    (doc.linkedCompensations || []).reduce((acc, c) => acc + (Number(c.amount) || 0), 0)
+  );
+  const remainingAfterComp = Math.max(0, round2(doc.grossAmount - compensatedPaid));
   const advancePaid = isAdvanceSettled
-    ? Number(doc.linkedAdvanceAmount) || doc.grossAmount
+    ? compensatedPaid > 0
+      ? doc.linkedAdvanceAmount && doc.linkedAdvanceAmount > 0
+        ? Math.min(Number(doc.linkedAdvanceAmount), remainingAfterComp)
+        : remainingAfterComp
+      : Number(doc.linkedAdvanceAmount) || doc.grossAmount
     : 0;
-  const delegationPaid = isDelegationSettled ? Number(doc.grossAmount) || 0 : 0;
-  doc.paidAmount = round2(txPaidSum + advancePaid + delegationPaid);
-  const paidMatchesGross = doc.grossAmount > 0 && Math.abs(doc.paidAmount - doc.grossAmount) <= 0.01;
-  const isOverpaid = !isSubledgerSettled && doc.grossAmount > 0 && doc.paidAmount > doc.grossAmount + 0.01;
+  const delegationPaid = isDelegationSettled
+    ? compensatedPaid > 0
+      ? remainingAfterComp
+      : Number(doc.grossAmount) || 0
+    : 0;
+  doc.compensatedAmount = compensatedPaid;
+  doc.paidAmount = round2(txPaidSum + advancePaid + delegationPaid + compensatedPaid);
+
+  const hasGroup = Boolean(doc.correctionGroupId) && (doc.correctionGroupMembers?.length || 0) > 1;
+  const effectiveTargetGross =
+    hasGroup && doc.groupTargetGrossAmount !== undefined ? doc.groupTargetGrossAmount : doc.grossAmount;
+  const effectivePaid =
+    hasGroup && doc.groupNetPaidAmount !== undefined ? doc.groupNetPaidAmount : doc.paidAmount;
+  doc.effectiveGrossAmount = effectiveTargetGross;
+  doc.correctionAdjustmentAmount = hasGroup ? round2(effectiveTargetGross - doc.grossAmount) : 0;
+
+  const paidMatchesTarget = Math.abs(effectivePaid - effectiveTargetGross) <= 0.01;
+  const isOverpaid =
+    !isSubledgerSettled &&
+    ((effectiveTargetGross > 0 && effectivePaid > effectiveTargetGross + 0.01) ||
+      (effectiveTargetGross < 0 && effectivePaid < effectiveTargetGross - 0.01) ||
+      (Math.abs(effectiveTargetGross) <= 0.005 && Math.abs(effectivePaid) > 0.01));
+  const isZeroSettled =
+    !isSubledgerSettled &&
+    Math.abs(effectiveTargetGross) <= 0.005 &&
+    Math.abs(effectivePaid) <= 0.01;
+
   doc.isPaid =
-    ((doc.linkedTransactions || []).length > 0 && paidMatchesGross) ||
-    (isSubledgerSettled && doc.grossAmount > 0);
+    (Math.abs(effectiveTargetGross) > 0 &&
+      paidMatchesTarget &&
+      ((doc.linkedTransactions || []).length > 0 || compensatedPaid > 0 || hasGroup)) ||
+    isZeroSettled ||
+    (isSubledgerSettled && Math.abs(doc.grossAmount) > 0);
 
   if (doc.status !== 'CANCELLED' && doc.status !== 'DRAFT') {
     doc.status = isOverpaid
       ? 'DISCREPANCY'
       : doc.isPaid
       ? 'PAID'
-      : doc.paidAmount > 0
+      : (effectiveTargetGross > 0 && effectivePaid > 0.005) || (effectiveTargetGross < 0 && effectivePaid < -0.005)
       ? 'PARTIALLY_PAID'
       : 'UNPAID';
   }
@@ -255,6 +304,7 @@ export async function syncTransactionToTargets(
     }
   }
 
+  const affectedGroupSeeds = new Set<string>();
   for (const docId of Array.from(affectedDocIds)) {
     const rawDoc = await ddb.get({ TableName: tables.documents, Key: { id: docId } }).catch(() => null);
     if (!rawDoc) continue;
@@ -270,6 +320,7 @@ export async function syncTransactionToTargets(
       nextLinked.push({
         txId,
         amount: allocAmount,
+        txDirection: nextTx.direction,
         date: nextTx.bookingDate || nextTx.operationDate || '',
         counterparty: nextTx.partyName || '',
         transferTitle: nextTx.transferTitle || ''
@@ -297,12 +348,20 @@ export async function syncTransactionToTargets(
       Item: JSON.parse(JSON.stringify(doc))
     });
 
+    if (doc.correctionGroupId || (doc.documentRelations || []).some((r) => r.role !== 'REFERENCE')) {
+      affectedGroupSeeds.add(doc.id);
+    }
+
     if (convertedFromAdvance) {
       await syncDocumentToAdvances(ddb, tables, prevDocSnapshot, doc);
     }
     if (convertedFromDelegation) {
       await syncDocumentToDelegations(ddb, tables, prevDocSnapshot, doc);
     }
+  }
+
+  if (affectedGroupSeeds.size > 0) {
+    await recomputeCorrectionGroupsForSeeds(ddb, tables, Array.from(affectedGroupSeeds));
   }
 
   // 2. Sync Delegations
@@ -925,7 +984,14 @@ export function applyDocsSummaryToAdvance(
 
   for (const d of matchedDocs) {
     const rate = (d.currency || 'PLN').toUpperCase() === 'EUR' ? (Number(d.exchangeRate) || fallbackEurRate) : 1;
-    const allocOrig = Number(d.linkedAdvanceAmount) || Number(d.grossAmount) || 0;
+    const compAmt = Number(d.compensatedAmount) || 0;
+    const rawAlloc =
+      compAmt > 0
+        ? d.linkedAdvanceAmount !== undefined && Number(d.linkedAdvanceAmount) > 0
+          ? Math.min(Number(d.linkedAdvanceAmount), Math.max(0, round2(d.grossAmount - compAmt)))
+          : Math.max(0, round2(d.grossAmount - compAmt))
+        : Number(d.linkedAdvanceAmount) || Number(d.grossAmount) || 0;
+    const allocOrig = rawAlloc;
     const netOrig =
       d.grossAmount > 0 ? round2((allocOrig / d.grossAmount) * (Number(d.netAmount) || 0)) : Number(d.netAmount) || 0;
 
@@ -1065,5 +1131,454 @@ export async function unlinkDeletedDelegationFromDocuments(
         Item: JSON.parse(JSON.stringify(doc))
       });
     }
+  }
+}
+
+// ==========================================
+// 8. DOCUMENT RELATIONS (CORRECTIONS / CHAINS) & COMPENSATIONS
+// ==========================================
+
+function reciprocalRoleFor(role: DocumentRelationRole): DocumentRelationRole {
+  if (role === 'CORRECTION_OF') return 'CORRECTED_BY';
+  if (role === 'CORRECTED_BY') return 'CORRECTION_OF';
+  return 'REFERENCE';
+}
+
+function buildRelationSummaryItem(
+  role: DocumentRelationRole,
+  target: DocumentRecord,
+  affectsPayableBalance: boolean,
+  relationId?: string,
+  notes?: string
+): DocumentRelationItem {
+  return {
+    relationId: relationId || `rel_${target.id}_${role}`,
+    role,
+    targetDocId: target.id,
+    targetInvoiceNumber: target.invoiceNumber || target.ksefNumber || target.id,
+    targetKsefNumber: target.ksefNumber || '',
+    targetYear: target.year,
+    targetIssuedOn: target.issuedOn || '',
+    targetGrossAmount: Number(target.grossAmount) || 0,
+    affectsPayableBalance: role === 'REFERENCE' ? false : affectsPayableBalance,
+    ...(notes ? { notes } : {})
+  };
+}
+
+function computeDocIndividualNetPaid(doc: DocumentRecord): number {
+  const txSum = getSignedDocumentCashPaid(doc.documentType, doc.linkedTransactions);
+  const isAdvanceSettled =
+    doc.paymentOrigin === 'ADVANCE' && Boolean(doc.linkedAdvanceId || doc.advanceId);
+  const isDelegationSettled =
+    doc.paymentOrigin === 'DELEGATION' && Boolean(doc.linkedDelegationId || doc.delegationId);
+  const advPaid = isAdvanceSettled ? Number(doc.linkedAdvanceAmount) || doc.grossAmount : 0;
+  const delPaid = isDelegationSettled ? Number(doc.grossAmount) || 0 : 0;
+  const compPaid = round2(
+    (doc.linkedCompensations || []).reduce((acc, c) => acc + (Number(c.amount) || 0), 0)
+  );
+  return round2(txSum + advPaid + delPaid + compPaid);
+}
+
+async function wouldCreateCorrectionCycle(
+  fromId: string,
+  toId: string,
+  loadDoc: (id: string) => Promise<DocumentRecord | null>
+): Promise<boolean> {
+  if (!fromId || !toId || fromId === toId) return true;
+  const visited = new Set<string>();
+  const queue = [toId];
+  while (queue.length > 0) {
+    const currId = queue.shift()!;
+    if (currId === fromId) return true;
+    if (visited.has(currId)) continue;
+    visited.add(currId);
+    const doc = await loadDoc(currId);
+    if (!doc) continue;
+    for (const rel of doc.documentRelations || []) {
+      if (rel.role === 'CORRECTION_OF' && rel.targetDocId) {
+        queue.push(rel.targetDocId);
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Recomputes connected components across active CORRECTION_OF / CORRECTED_BY edges starting
+ * from `seedIds`, assigns shared correctionGroupId, correctionGroupMembers, groupTargetGrossAmount,
+ * groupNetPaidAmount, and persists updated states across all component members.
+ */
+export async function recomputeCorrectionGroupsForSeeds(
+  ddb: DynamoDB,
+  tables: FinancesSyncTables,
+  seedIds: string[],
+  preloaded?: Map<string, DocumentRecord>,
+  configurations?: Configurations
+): Promise<Map<string, DocumentRecord>> {
+  const cache = new Map<string, DocumentRecord>(preloaded || []);
+  const loadDoc = async (id: string): Promise<DocumentRecord | null> => {
+    if (!id) return null;
+    if (cache.has(id)) return cache.get(id)!;
+    const raw = await ddb.get({ TableName: tables.documents, Key: { id } }).catch(() => null);
+    if (!raw) return null;
+    const doc = new DocumentRecord(raw);
+    cache.set(id, doc);
+    return doc;
+  };
+
+  const processed = new Set<string>();
+
+  for (const seedId of seedIds) {
+    if (!seedId || processed.has(seedId)) continue;
+    const startDoc = await loadDoc(seedId);
+    if (!startDoc || startDoc.status === 'CANCELLED' || startDoc.status === 'DRAFT') {
+      processed.add(seedId);
+      continue;
+    }
+
+    const componentDocs = new Map<string, DocumentRecord>();
+    const queue = [seedId];
+
+    while (queue.length > 0) {
+      const currId = queue.shift()!;
+      if (componentDocs.has(currId)) continue;
+      const curr = await loadDoc(currId);
+      if (!curr || curr.status === 'CANCELLED' || curr.status === 'DRAFT') continue;
+      componentDocs.set(currId, curr);
+      processed.add(currId);
+
+      for (const rel of curr.documentRelations || []) {
+        if (
+          (rel.role === 'CORRECTION_OF' || rel.role === 'CORRECTED_BY') &&
+          rel.affectsPayableBalance !== false &&
+          rel.targetDocId &&
+          !componentDocs.has(rel.targetDocId)
+        ) {
+          queue.push(rel.targetDocId);
+        }
+      }
+    }
+
+    const membersList = Array.from(componentDocs.values());
+    if (membersList.length <= 1) {
+      for (const singleton of membersList) {
+        if (singleton.correctionGroupId || (singleton.correctionGroupMembers?.length || 0) > 0) {
+          if (configurations) assertYearOpenForMutation(configurations, singleton.year);
+          singleton.correctionGroupId = '';
+          singleton.correctionGroupMembers = [];
+          singleton.groupTargetGrossAmount = undefined;
+          singleton.groupNetPaidAmount = undefined;
+          recomputeDocumentPaymentState(singleton);
+          singleton.updatedAt = new Date().toISOString();
+          await ddb.put({
+            TableName: tables.documents,
+            Item: JSON.parse(JSON.stringify(singleton))
+          });
+        }
+      }
+      continue;
+    }
+
+    if (configurations) {
+      for (const m of membersList) {
+        assertYearOpenForMutation(configurations, m.year);
+      }
+    }
+
+    const rootCandidates = membersList
+      .filter(
+        (m) =>
+          !(m.documentRelations || []).some(
+            (r) => r.role === 'CORRECTION_OF' && r.affectsPayableBalance !== false && componentDocs.has(r.targetDocId)
+          )
+      )
+      .sort((a, b) => (a.issuedOn || '').localeCompare(b.issuedOn || '') || a.id.localeCompare(b.id));
+
+    const sortedAll = [...membersList].sort(
+      (a, b) => (a.issuedOn || '').localeCompare(b.issuedOn || '') || a.id.localeCompare(b.id)
+    );
+    const rootDoc = rootCandidates[0] || sortedAll[0];
+    const rootId = rootDoc.id;
+
+    const orderedMembers = [rootDoc, ...sortedAll.filter((m) => m.id !== rootId)];
+    const groupMembersSummary: CorrectionGroupMemberSummary[] = orderedMembers.map((m) => ({
+      docId: m.id,
+      invoiceNumber: m.invoiceNumber || m.ksefNumber || m.id,
+      ksefNumber: m.ksefNumber || '',
+      issuedOn: m.issuedOn || '',
+      year: m.year,
+      grossAmount: Number(m.grossAmount) || 0,
+      currency: m.currency || 'PLN',
+      role: m.id === rootId ? 'ROOT' : 'CORRECTION',
+      documentType: m.documentType
+    }));
+
+    const groupTargetGrossAmount = round2(
+      orderedMembers.reduce((sum, m) => sum + (Number(m.grossAmount) || 0), 0)
+    );
+    const groupNetPaidAmount = round2(
+      orderedMembers.reduce((sum, m) => sum + computeDocIndividualNetPaid(m), 0)
+    );
+
+    const nowIso = new Date().toISOString();
+    for (const member of orderedMembers) {
+      member.correctionGroupId = rootId;
+      member.correctionGroupMembers = groupMembersSummary;
+      member.groupTargetGrossAmount = groupTargetGrossAmount;
+      member.groupNetPaidAmount = groupNetPaidAmount;
+      recomputeDocumentPaymentState(member);
+      member.updatedAt = nowIso;
+      await ddb.put({
+        TableName: tables.documents,
+        Item: JSON.parse(JSON.stringify(member))
+      });
+    }
+  }
+
+  return cache;
+}
+
+/**
+ * Validates relation invariants (no self-link, closedYears check, DAG cycle check) BEFORE persistence,
+ * maintains reciprocal edges on referenced documents, and recomputes connected correction groups.
+ */
+export async function syncDocumentRelations(
+  ddb: DynamoDB,
+  tables: FinancesSyncTables,
+  prevDoc: DocumentRecord | null,
+  nextDoc: DocumentRecord | null,
+  options?: { configurations?: Configurations }
+): Promise<DocumentRecord | null> {
+  const docId = nextDoc?.id || prevDoc?.id;
+  if (!docId) return nextDoc;
+
+  const configs = options?.configurations;
+  const cache = new Map<string, DocumentRecord>();
+  if (nextDoc) {
+    cache.set(nextDoc.id, nextDoc);
+  }
+
+  const loadDoc = async (id: string): Promise<DocumentRecord | null> => {
+    if (!id) return null;
+    if (!nextDoc && id === docId) return null;
+    if (cache.has(id)) return cache.get(id)!;
+    const raw = await ddb.get({ TableName: tables.documents, Key: { id } }).catch(() => null);
+    if (!raw) return null;
+    const d = new DocumentRecord(raw);
+    cache.set(id, d);
+    return d;
+  };
+
+  if (nextDoc) {
+    const dedup = new Map<string, DocumentRelationItem>();
+    for (const rel of nextDoc.documentRelations || []) {
+      const tid = String(rel.targetDocId || '').trim();
+      if (!tid) continue;
+      if (tid === nextDoc.id) {
+        throw new HandledError('A document cannot be linked to itself.');
+      }
+      const targetDoc = await loadDoc(tid);
+      if (!targetDoc) continue;
+      if (configs) {
+        assertYearOpenForMutation(configs, nextDoc.year);
+        assertYearOpenForMutation(configs, targetDoc.year);
+      }
+      if (rel.role === 'CORRECTION_OF') {
+        const hasCycle = await wouldCreateCorrectionCycle(nextDoc.id, tid, loadDoc);
+        if (hasCycle) {
+          throw new HandledError('Cyclic correction relation detected between documents.');
+        }
+      }
+      const key = `${rel.role}:${tid}`;
+      dedup.set(
+        key,
+        buildRelationSummaryItem(
+          rel.role,
+          targetDoc,
+          rel.role === 'REFERENCE' ? false : rel.affectsPayableBalance !== false,
+          rel.relationId,
+          rel.notes
+        )
+      );
+    }
+    nextDoc.documentRelations = Array.from(dedup.values());
+  }
+
+  const affectedNeighborIds = new Set<string>();
+  for (const r of prevDoc?.documentRelations || []) {
+    if (r?.targetDocId) affectedNeighborIds.add(r.targetDocId);
+  }
+  for (const r of nextDoc?.documentRelations || []) {
+    if (r?.targetDocId) affectedNeighborIds.add(r.targetDocId);
+  }
+
+  const nextEdgesByKey = new Map<string, DocumentRelationItem>();
+  if (nextDoc && nextDoc.status !== 'CANCELLED' && nextDoc.status !== 'DRAFT') {
+    for (const r of nextDoc.documentRelations || []) {
+      if (r.targetDocId) nextEdgesByKey.set(`${r.role}:${r.targetDocId}`, r);
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  for (const neighborId of Array.from(affectedNeighborIds)) {
+    const neighbor = await loadDoc(neighborId);
+    if (!neighbor) continue;
+
+    if (configs) {
+      assertYearOpenForMutation(configs, neighbor.year);
+    }
+
+    const filtered = (neighbor.documentRelations || []).filter((r) => r.targetDocId !== docId);
+    if (nextDoc && nextDoc.status !== 'CANCELLED' && nextDoc.status !== 'DRAFT') {
+      for (const edge of Array.from(nextEdgesByKey.values())) {
+        if (edge.targetDocId !== neighborId) continue;
+        const recRole = reciprocalRoleFor(edge.role);
+        filtered.push(
+          buildRelationSummaryItem(
+            recRole,
+            nextDoc,
+            recRole === 'REFERENCE' ? false : edge.affectsPayableBalance !== false,
+            edge.relationId ? `${edge.relationId}_rec` : undefined,
+            edge.notes
+          )
+        );
+      }
+    }
+
+    if (JSON.stringify(neighbor.documentRelations || []) !== JSON.stringify(filtered)) {
+      neighbor.documentRelations = filtered;
+      neighbor.updatedAt = nowIso;
+      await ddb.put({
+        TableName: tables.documents,
+        Item: JSON.parse(JSON.stringify(neighbor))
+      });
+    }
+  }
+
+  if (nextDoc) {
+    await ddb.put({
+      TableName: tables.documents,
+      Item: JSON.parse(JSON.stringify(nextDoc))
+    });
+  }
+
+  const groupSeeds = Array.from(new Set([docId, ...Array.from(affectedNeighborIds)]));
+  const updatedCache = await recomputeCorrectionGroupsForSeeds(ddb, tables, groupSeeds, cache, configs);
+  return nextDoc ? updatedCache.get(nextDoc.id) || nextDoc : null;
+}
+
+/**
+ * Validates open years and currency compatibility, then synchronizes a DocumentCompensationRecord
+ * across all participating COST and REVENUE documents (and their correction groups).
+ */
+export async function syncCompensationToDocuments(
+  ddb: DynamoDB,
+  tables: FinancesSyncTables,
+  prevComp: DocumentCompensationRecord | null,
+  nextComp: DocumentCompensationRecord | null,
+  options?: { configurations?: Configurations }
+): Promise<void> {
+  const compId = nextComp?.id || prevComp?.id;
+  if (!compId) return;
+
+  const configs = options?.configurations;
+  if (configs) {
+    if (prevComp?.year) assertYearOpenForMutation(configs, prevComp.year);
+    if (nextComp?.year) assertYearOpenForMutation(configs, nextComp.year);
+  }
+
+  const affectedDocIds = new Set<string>();
+  for (const item of prevComp?.costItems || []) {
+    if (item?.docId) affectedDocIds.add(item.docId);
+  }
+  for (const item of prevComp?.revenueItems || []) {
+    if (item?.docId) affectedDocIds.add(item.docId);
+  }
+  for (const item of nextComp?.costItems || []) {
+    if (item?.docId) affectedDocIds.add(item.docId);
+  }
+  for (const item of nextComp?.revenueItems || []) {
+    if (item?.docId) affectedDocIds.add(item.docId);
+  }
+
+  const nextCostMap = new Map<string, number>();
+  const nextRevMap = new Map<string, number>();
+  const costDocLabels: string[] = [];
+  const costDocIds: string[] = [];
+  const revDocLabels: string[] = [];
+  const revDocIds: string[] = [];
+
+  if (nextComp) {
+    for (const ci of nextComp.costItems || []) {
+      if (ci.docId && ci.compensatedAmount > 0) {
+        nextCostMap.set(ci.docId, round2((nextCostMap.get(ci.docId) || 0) + ci.compensatedAmount));
+        costDocLabels.push(ci.invoiceNumber || ci.docId);
+        costDocIds.push(ci.docId);
+      }
+    }
+    for (const ri of nextComp.revenueItems || []) {
+      if (ri.docId && ri.compensatedAmount > 0) {
+        nextRevMap.set(ri.docId, round2((nextRevMap.get(ri.docId) || 0) + ri.compensatedAmount));
+        revDocLabels.push(ri.invoiceNumber || ri.docId);
+        revDocIds.push(ri.docId);
+      }
+    }
+  }
+
+  const loadedDocs = new Map<string, DocumentRecord>();
+  for (const docId of Array.from(affectedDocIds)) {
+    const rawDoc = await ddb.get({ TableName: tables.documents, Key: { id: docId } }).catch(() => null);
+    if (!rawDoc) continue;
+    const doc = new DocumentRecord(rawDoc);
+    if (configs) {
+      assertYearOpenForMutation(configs, doc.year);
+    }
+    if (nextComp && (nextCostMap.has(docId) || nextRevMap.has(docId))) {
+      if (doc.originalCurrency || (doc.currency || 'PLN').toUpperCase() !== (nextComp.currency || 'PLN').toUpperCase()) {
+        const effectiveDocCurrency = doc.originalCurrency || doc.currency || 'PLN';
+        throw new HandledError(
+          `Compensation currency mismatch: ${doc.invoiceNumber || doc.id} is ${effectiveDocCurrency}, expected ${nextComp.currency}.`
+        );
+      }
+    }
+    loadedDocs.set(docId, doc);
+  }
+
+  const groupSeeds = new Set<string>();
+  const nowIso = new Date().toISOString();
+
+  for (const [docId, doc] of Array.from(loadedDocs.entries())) {
+    const filtered = (doc.linkedCompensations || []).filter((c) => c.compensationId !== compId);
+    const nextAmt =
+      doc.documentType === 'REVENUE' ? nextRevMap.get(docId) || 0 : nextCostMap.get(docId) || 0;
+
+    if (nextComp && nextAmt > 0) {
+      const link: DocumentCompensationLink = {
+        compensationId: compId,
+        compensationNumber: nextComp.compensationNumber || compId,
+        compensationDate: nextComp.compensationDate || '',
+        amount: round2(nextAmt),
+        counterpartyDocNumbers: doc.documentType === 'REVENUE' ? costDocLabels : revDocLabels,
+        counterpartyDocIds: doc.documentType === 'REVENUE' ? costDocIds : revDocIds
+      };
+      filtered.push(link);
+    }
+
+    doc.linkedCompensations = filtered;
+    recomputeDocumentPaymentState(doc);
+    doc.updatedAt = nowIso;
+
+    await ddb.put({
+      TableName: tables.documents,
+      Item: JSON.parse(JSON.stringify(doc))
+    });
+
+    if (doc.correctionGroupId || (doc.correctionGroupMembers?.length || 0) > 0) {
+      groupSeeds.add(doc.id);
+    }
+  }
+
+  if (groupSeeds.size > 0) {
+    await recomputeCorrectionGroupsForSeeds(ddb, tables, Array.from(groupSeeds), loadedDocs, configs);
   }
 }

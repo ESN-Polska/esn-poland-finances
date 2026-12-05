@@ -1,7 +1,20 @@
 import { Component, Input, OnInit, inject } from '@angular/core';
 import { ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
-import { DocumentRecord, AccountingDocumentType, DocumentPaymentOrigin, DocumentCodeAllocation, DocumentLinkedTransaction, NBP_TABLE_A_OTHER_CURRENCIES } from '@models/accounting-document.model';
+import {
+  AccountingDocumentType,
+  CorrectionGroupMemberSummary,
+  DocumentCodeAllocation,
+  DocumentCompensationLink,
+  DocumentLinkedTransaction,
+  DocumentPaymentOrigin,
+  DocumentRecord,
+  DocumentRelationItem,
+  DocumentRelationRole,
+  DocumentSettlementChargeItem,
+  getSignedDocumentCashPaid,
+  NBP_TABLE_A_OTHER_CURRENCIES
+} from '@models/accounting-document.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AdvanceRecord, DelegationRecord } from '@models/subledgers.model';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
@@ -10,7 +23,9 @@ import { FinancesNavigationService } from '../../../../services/finances-navigat
 import { AppService } from '../../../../app.service';
 import { MediaService } from '../../../../common/media.service';
 import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
+import { CompensationModalComponent } from '../compensation-modal/compensation-modal.component';
 import { fetchNbpRateBeforeDate } from '../../utils/nbp-currency.util';
+import { formatFinanceAmount } from '../../../../utils/number-utils';
 
 @Component({
   selector: 'app-document-edit-modal',
@@ -57,6 +72,12 @@ export class DocumentEditModalComponent implements OnInit {
   public grossAmount: number = 0;
   public netAmount: number = 0;
   public vatAmount: number = 0;
+  public invoiceSubtotalGrossAmount?: number;
+  public settlementCharges: DocumentSettlementChargeItem[] = [];
+  public newChargeAmount?: number;
+  public newChargeReason: string = '';
+  public showAddChargeForm: boolean = false;
+  public isRefreshingKsefXml: boolean = false;
   public isVatDeductible: boolean = true;
   public exchangeRate?: number;
   public exchangeDate?: string;
@@ -74,6 +95,21 @@ export class DocumentEditModalComponent implements OnInit {
   public linkedTransactions: DocumentLinkedTransaction[] = [];
   public codeAllocations: Partial<DocumentCodeAllocation>[] = [];
 
+  public ksefInvoiceType: string = '';
+  public ksefCorrectedInvoiceNumbers: string[] = [];
+  public ksefCorrectedKsefNumbers: string[] = [];
+  public documentRelations: DocumentRelationItem[] = [];
+  public correctionGroupId: string = '';
+  public correctionGroupMembers: CorrectionGroupMemberSummary[] = [];
+  public groupTargetGrossAmount?: number;
+  public groupNetPaidAmount?: number;
+  public linkedCompensations: DocumentCompensationLink[] = [];
+
+  public showRelationPicker: boolean = false;
+  public relationSearchQuery: string = '';
+  public newRelationRole: DocumentRelationRole = 'CORRECTION_OF';
+  public includeAdjacentOpenYears: boolean = false;
+
   public notes: string = '';
   public attachments: any[] = [];
 
@@ -81,6 +117,7 @@ export class DocumentEditModalComponent implements OnInit {
   public availableAdvances: AdvanceRecord[] = [];
   public availableDelegations: DelegationRecord[] = [];
   public availableTransactions: BankTransactionRecord[] = [];
+  public availableDocumentsForRelations: DocumentRecord[] = [];
   private autoSuggestedBudgetCode?: string;
   private prerequisitesPromise?: Promise<void>;
 
@@ -104,6 +141,12 @@ export class DocumentEditModalComponent implements OnInit {
       this.grossAmount = this.document.grossAmount || 0;
       this.netAmount = this.document.netAmount || 0;
       this.vatAmount = this.document.vatAmount || 0;
+      this.invoiceSubtotalGrossAmount = this.document.invoiceSubtotalGrossAmount;
+      this.settlementCharges = (this.document.settlementCharges || []).map((sc) => {
+        const rawAmt = Number(sc.amount) || 0;
+        const signedAmt = sc.kind === 'DEDUCTION' && rawAmt > 0 ? -rawAmt : rawAmt;
+        return { ...sc, amount: signedAmt };
+      });
       this.isVatDeductible = this.docType === 'REVENUE' ? true : (this.document.isVatDeductible !== false);
       const hasRateContext = this.currency === 'EUR' || Boolean(this.originalCurrency);
       this.exchangeRate = hasRateContext ? this.document.exchangeRate : undefined;
@@ -147,15 +190,18 @@ export class DocumentEditModalComponent implements OnInit {
       const sumNet = rawAllocs.reduce((s, a) => s + (Number(a.allocatedNetAmount) || 0), 0);
       const sumGross = rawAllocs.reduce((s, a) => s + (Number(a.allocatedGrossAmount ?? a.amount) || 0), 0);
       const looksLikeLegacyGrossCopy =
-        this.grossAmount > 0 &&
+        Math.abs(this.grossAmount) > 0 &&
         Math.abs(this.grossAmount - this.netAmount) > 0.05 &&
         Math.abs(sumNet - sumGross) <= 0.05 &&
-        sumNet > 0;
+        Math.abs(sumNet) > 0;
       this.codeAllocations = rawAllocs.map((a) => {
         const allocGross = Number(a.allocatedGrossAmount ?? a.amount) || 0;
         let allocNet = Number(a.allocatedNetAmount);
-        if (looksLikeLegacyGrossCopy || isNaN(allocNet) || (allocNet === 0 && this.netAmount > 0 && allocGross > 0)) {
-          allocNet = this.grossAmount > 0 ? Math.round((allocGross / this.grossAmount) * this.netAmount * 100) / 100 : allocGross;
+        if (looksLikeLegacyGrossCopy || isNaN(allocNet) || (allocNet === 0 && this.netAmount !== 0 && allocGross !== 0)) {
+          allocNet =
+            Math.abs(this.grossAmount) > 0
+              ? Math.round((allocGross / this.grossAmount) * this.netAmount * 100) / 100
+              : allocGross;
         }
         return {
           ...a,
@@ -163,6 +209,16 @@ export class DocumentEditModalComponent implements OnInit {
           allocatedNetAmount: allocNet
         };
       });
+      this.ksefInvoiceType = this.document.ksefInvoiceType || '';
+      this.ksefCorrectedInvoiceNumbers = [...(this.document.ksefCorrectedInvoiceNumbers || [])];
+      this.ksefCorrectedKsefNumbers = [...(this.document.ksefCorrectedKsefNumbers || [])];
+      this.documentRelations = (this.document.documentRelations || []).map((r) => ({ ...r }));
+      this.correctionGroupId = this.document.correctionGroupId || '';
+      this.correctionGroupMembers = (this.document.correctionGroupMembers || []).map((m) => ({ ...m }));
+      this.groupTargetGrossAmount = this.document.groupTargetGrossAmount;
+      this.groupNetPaidAmount = this.document.groupNetPaidAmount;
+      this.linkedCompensations = (this.document.linkedCompensations || []).map((c) => ({ ...c }));
+
       this.notes = this.document.notes || '';
       this.attachments = (this.document.attachments || []).map((att) => ({ ...att }));
     } else {
@@ -306,11 +362,45 @@ export class DocumentEditModalComponent implements OnInit {
   private async loadPrerequisites(): Promise<void> {
     this.loading = true;
     try {
-      const [advances, delegations, transactions] = await Promise.all([
+      const openYears = [this.year];
+      if (!this.app.configurations?.isYearClosed?.(this.year - 1)) openYears.push(this.year - 1);
+      if (!this.app.configurations?.isYearClosed?.(this.year + 1)) openYears.push(this.year + 1);
+
+      const needLazyKsefXml =
+        !this.isNew &&
+        Boolean(this.document?.id) &&
+        Boolean(this.document?.ksefXmlS3Key) &&
+        !this.app.configurations?.isYearClosed?.(this.year) &&
+        (!this.document?.ksefSettlementChecked ||
+          (String(this.ksefInvoiceType || '').toUpperCase().startsWith('KOR') &&
+            this.ksefCorrectedInvoiceNumbers.length === 0 &&
+            this.ksefCorrectedKsefNumbers.length === 0));
+
+      const [advances, delegations, transactions, freshDoc, ...yearDocLists] = await Promise.all([
         this.financesService.getAdvances(this.year).catch(() => []),
         this.financesService.getDelegations(this.year).catch(() => []),
-        this.financesService.getTransactions(this.year).catch(() => [])
+        this.financesService.getTransactions(this.year).catch(() => []),
+        needLazyKsefXml && this.document?.id
+          ? this.financesService.getDocumentById(this.document.id).catch(() => null)
+          : Promise.resolve(null),
+        ...openYears.map((yr) => this.financesService.getDocuments(yr, { skipSign: true }).catch(() => []))
       ]);
+      if (freshDoc) {
+        this.ksefCorrectedInvoiceNumbers = [...(freshDoc.ksefCorrectedInvoiceNumbers || [])];
+        this.ksefCorrectedKsefNumbers = [...(freshDoc.ksefCorrectedKsefNumbers || [])];
+        this.applyFreshXmlDocumentState(freshDoc);
+      }
+      const docMap = new Map<string, DocumentRecord>();
+      for (const list of yearDocLists) {
+        for (const d of list || []) {
+          if (d?.id && d.id !== this.document?.id && !docMap.has(d.id)) {
+            docMap.set(d.id, d);
+          }
+        }
+      }
+      this.availableDocumentsForRelations = Array.from(docMap.values()).sort((a, b) =>
+        (b.issuedOn || '').localeCompare(a.issuedOn || '')
+      );
       // Only unsettled advances, plus currently selected advance if editing
       this.availableAdvances = advances
         .filter((a) => !a.isSettled || a.id === this.linkedAdvanceId)
@@ -389,7 +479,140 @@ export class DocumentEditModalComponent implements OnInit {
   }
 
   public onGrossAmountChange(): void {
+    if (this.settlementCharges.length > 0) {
+      this.invoiceSubtotalGrossAmount =
+        Math.round(((Number(this.displayGrossAmount) || 0) - this.additionalChargesAmount) * 100) / 100;
+    }
     this.syncAmountsFromDisplay();
+  }
+
+  public get additionalChargesAmount(): number {
+    return Math.round(
+      this.settlementCharges.reduce((sum, sc) => sum + (Number(sc.amount) || 0), 0) * 100
+    ) / 100;
+  }
+
+  public get effectiveInvoiceSubtotalGross(): number {
+    if (this.invoiceSubtotalGrossAmount !== undefined) {
+      return this.invoiceSubtotalGrossAmount;
+    }
+    return Math.round(((Number(this.displayGrossAmount) || 0) - this.additionalChargesAmount) * 100) / 100;
+  }
+
+  public addSettlementChargeRow(): void {
+    if (!this.canEdit) return;
+    const amt = Math.round((Number(this.newChargeAmount) || 0) * 100) / 100;
+    if (Math.abs(amt) <= 0.005) return;
+
+    const prevExtra = this.additionalChargesAmount;
+    const baseGross =
+      this.invoiceSubtotalGrossAmount !== undefined
+        ? this.invoiceSubtotalGrossAmount
+        : Math.round(((Number(this.displayGrossAmount) || 0) - prevExtra) * 100) / 100;
+    this.invoiceSubtotalGrossAmount = baseGross;
+
+    this.settlementCharges.push({
+      id: `sc_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      kind: amt < 0 ? 'DEDUCTION' : 'CHARGE',
+      amount: amt,
+      reason: this.newChargeReason.trim(),
+      source: 'MANUAL'
+    });
+
+    this.newChargeAmount = undefined;
+    this.newChargeReason = '';
+    this.showAddChargeForm = false;
+    this.reapplyGrossFromSubtotalAndCharges(baseGross);
+  }
+
+  public removeSettlementChargeRow(index: number): void {
+    if (!this.canEdit) return;
+    const prevExtra = this.additionalChargesAmount;
+    const baseGross =
+      this.invoiceSubtotalGrossAmount !== undefined
+        ? this.invoiceSubtotalGrossAmount
+        : Math.round(((Number(this.displayGrossAmount) || 0) - prevExtra) * 100) / 100;
+
+    this.settlementCharges.splice(index, 1);
+    if (this.settlementCharges.length === 0) {
+      this.invoiceSubtotalGrossAmount = undefined;
+    }
+    this.reapplyGrossFromSubtotalAndCharges(baseGross);
+  }
+
+  public onSettlementChargeAmountChange(): void {
+    if (!this.canEdit) return;
+    const baseGross =
+      this.invoiceSubtotalGrossAmount !== undefined
+        ? this.invoiceSubtotalGrossAmount
+        : Number(this.displayGrossAmount) || 0;
+    this.reapplyGrossFromSubtotalAndCharges(baseGross);
+  }
+
+  private reapplyGrossFromSubtotalAndCharges(baseGross: number): void {
+    const nextExtra = this.additionalChargesAmount;
+    this.displayGrossAmount = Math.round((baseGross + nextExtra) * 100) / 100;
+    this.syncAmountsFromDisplay();
+  }
+
+  private applyFreshXmlDocumentState(freshDoc: DocumentRecord): void {
+    if (freshDoc.settlementCharges?.length || Math.abs((freshDoc.grossAmount || 0) - this.grossAmount) > 0.01) {
+      this.settlementCharges = (freshDoc.settlementCharges || []).map((sc) => {
+        const rawAmt = Number(sc.amount) || 0;
+        const signedAmt = sc.kind === 'DEDUCTION' && rawAmt > 0 ? -rawAmt : rawAmt;
+        return { ...sc, amount: signedAmt };
+      });
+      this.invoiceSubtotalGrossAmount = freshDoc.invoiceSubtotalGrossAmount;
+      this.grossAmount = freshDoc.grossAmount;
+      this.vatAmount = freshDoc.vatAmount;
+      this.netAmount = freshDoc.netAmount;
+      if (!this.originalCurrency) {
+        this.displayGrossAmount = freshDoc.grossAmount;
+        this.displayVatAmount = freshDoc.vatAmount;
+        this.displayNetAmount = freshDoc.netAmount;
+      }
+      this.syncSingleAllocationAmount();
+    }
+  }
+
+  public formatPlainNumber(val: number): string {
+    const mode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
+    return formatFinanceAmount(val, mode);
+  }
+
+  public get isFullySettledByCompensation(): boolean {
+    return (
+      this.totalCompensatedAmount > 0.01 &&
+      Math.abs(this.effectiveTargetGrossAmount - this.totalCompensatedAmount) <= 0.01
+    );
+  }
+
+  public async refreshFromKsefXml(): Promise<void> {
+    if (!this.canEdit || !this.document?.id || !this.document?.ksefXmlS3Key || this.isRefreshingKsefXml) return;
+    this.isRefreshingKsefXml = true;
+    try {
+      const freshDoc = await this.financesService.getDocumentById(this.document.id, { refreshXml: true });
+      this.document = freshDoc;
+      this.ksefCorrectedInvoiceNumbers = [...(freshDoc.ksefCorrectedInvoiceNumbers || [])];
+      this.ksefCorrectedKsefNumbers = [...(freshDoc.ksefCorrectedKsefNumbers || [])];
+      this.applyFreshXmlDocumentState(freshDoc);
+      this.financesService.invalidateDocumentsCache(this.year);
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.DOCUMENTS.KSEF_XML_REFRESHED'),
+        duration: 2500,
+        color: 'success'
+      });
+      await toast.present();
+    } catch (err: any) {
+      const toast = await this.toastCtrl.create({
+        message: err?.message || this.translate.instant('FINANCES.DOCUMENTS.SAVE_ERROR'),
+        duration: 3000,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      this.isRefreshingKsefXml = false;
+    }
   }
 
   public onVatDeductibleChange(): void {
@@ -520,6 +743,208 @@ export class DocumentEditModalComponent implements OnInit {
     this.navService.jumpToDelegation(targetId, delYear);
   }
 
+  public get isCurrentYearClosed(): boolean {
+    return Boolean(this.app.configurations?.isYearClosed?.(this.year));
+  }
+
+  public get isCorrectionDocument(): boolean {
+    return (
+      String(this.ksefInvoiceType || '').toUpperCase().startsWith('KOR') ||
+      this.grossAmount < 0 ||
+      this.documentRelations.some((r) => r.role === 'CORRECTION_OF')
+    );
+  }
+
+  public get canSubmitDocument(): boolean {
+    return Number.isFinite(Number(this.grossAmount)) && Number.isFinite(Number(this.vatAmount));
+  }
+
+  public get hasCorrectionGroup(): boolean {
+    return Boolean(this.correctionGroupId) && this.correctionGroupMembers.length > 1;
+  }
+
+  public get effectiveTargetGrossAmount(): number {
+    if (this.hasCorrectionGroup && this.groupTargetGrossAmount !== undefined) {
+      return this.groupTargetGrossAmount;
+    }
+    return this.grossAmount;
+  }
+
+  public get totalCompensatedAmount(): number {
+    return Math.round(this.linkedCompensations.reduce((s, c) => s + (Number(c.amount) || 0), 0) * 100) / 100;
+  }
+
+  public get remainingBankPayableAmount(): number {
+    const delta = Math.round((this.effectiveTargetGrossAmount - this.totalPaidAmount) * 100) / 100;
+    if (this.effectiveTargetGrossAmount < -0.005) {
+      return Math.abs(Math.min(0, delta));
+    }
+    return Math.max(0, delta);
+  }
+
+  public get suggestedKsefCorrectionTargets(): DocumentRecord[] {
+    const linkedSet = new Set(this.documentRelations.map((r) => r.targetDocId));
+    const korKsef = new Set((this.ksefCorrectedKsefNumbers || []).map((v) => v.trim().toLowerCase()).filter(Boolean));
+    const korInv = new Set((this.ksefCorrectedInvoiceNumbers || []).map((v) => v.trim().toLowerCase()).filter(Boolean));
+    if (korKsef.size === 0 && korInv.size === 0) return [];
+
+    return this.availableDocumentsForRelations.filter((d) => {
+      if (!d.id || linkedSet.has(d.id)) return false;
+      if (d.status === 'CANCELLED' || d.status === 'DRAFT' || d.documentType !== this.docType) return false;
+      const kHit = d.ksefNumber && korKsef.has(d.ksefNumber.trim().toLowerCase());
+      const iHit = d.invoiceNumber && korInv.has(d.invoiceNumber.trim().toLowerCase());
+      return Boolean(kHit || iHit);
+    });
+  }
+
+  public get candidateDocumentsForRelation(): DocumentRecord[] {
+    const linkedSet = new Set(this.documentRelations.map((r) => r.targetDocId));
+    const q = normalizeSearchText(this.relationSearchQuery);
+    const ownPartyNip = (this.docType === 'REVENUE' ? this.issuedToTaxId : this.issuedByTaxId).trim();
+    const ownPartyNorm = normalizeSearchText(this.docType === 'REVENUE' ? this.issuedTo : this.issuedBy);
+
+    return this.availableDocumentsForRelations
+      .filter((d) => {
+        if (!d.id || linkedSet.has(d.id)) return false;
+        if (d.status === 'CANCELLED' || d.status === 'DRAFT') return false;
+        if (!this.includeAdjacentOpenYears && d.year !== this.year) return false;
+        if (this.newRelationRole === 'CORRECTION_OF' && d.documentType !== this.docType) return false;
+        if (!q) return true;
+        const party = d.documentType === 'REVENUE' ? (d.issuedTo || d.issuedBy) : d.issuedBy;
+        return matchesSearch(
+          [d.invoiceNumber, d.ksefNumber, party, (Number(d.grossAmount) || 0).toFixed(2)].join(' '),
+          q
+        );
+      })
+      .sort((a, b) => {
+        const aNip = a.documentType === 'REVENUE' ? a.issuedToTaxId : a.issuedByTaxId;
+        const bNip = b.documentType === 'REVENUE' ? b.issuedToTaxId : b.issuedByTaxId;
+        const aParty = normalizeSearchText(a.documentType === 'REVENUE' ? (a.issuedTo || a.issuedBy) : a.issuedBy);
+        const bParty = normalizeSearchText(b.documentType === 'REVENUE' ? (b.issuedTo || b.issuedBy) : b.issuedBy);
+        const aMatch = (ownPartyNip && aNip === ownPartyNip) || (ownPartyNorm && aParty.includes(ownPartyNorm.slice(0, 8)));
+        const bMatch = (ownPartyNip && bNip === ownPartyNip) || (ownPartyNorm && bParty.includes(ownPartyNorm.slice(0, 8)));
+        if (Boolean(aMatch) !== Boolean(bMatch)) return aMatch ? -1 : 1;
+        return (b.issuedOn || '').localeCompare(a.issuedOn || '');
+      })
+      .slice(0, 35);
+  }
+
+  public addDocumentRelation(target: DocumentRecord, role: DocumentRelationRole = this.newRelationRole): void {
+    if (!this.canEdit || !target?.id) return;
+    if (this.documentRelations.some((r) => r.targetDocId === target.id && r.role === role)) return;
+    this.documentRelations = [
+      ...this.documentRelations,
+      {
+        relationId: `rel_${target.id}_${role}`,
+        role,
+        targetDocId: target.id,
+        targetInvoiceNumber: target.invoiceNumber || target.ksefNumber || target.id,
+        targetKsefNumber: target.ksefNumber || '',
+        targetYear: target.year,
+        targetIssuedOn: target.issuedOn || '',
+        targetGrossAmount: Number(target.grossAmount) || 0,
+        affectsPayableBalance: role !== 'REFERENCE'
+      }
+    ];
+    this.showRelationPicker = false;
+  }
+
+  public removeDocumentRelation(idx: number): void {
+    if (!this.canEdit) return;
+    this.documentRelations.splice(idx, 1);
+  }
+
+  public get canCopyCodesFromCorrectedBase(): boolean {
+    if (!this.canEdit || Math.abs(this.grossAmount) <= 0.005) return false;
+    return Boolean(this.findCorrectedBaseWithAllocations());
+  }
+
+  private findCorrectedBaseWithAllocations(): DocumentRecord | undefined {
+    const corrTargets = this.documentRelations
+      .filter((r) => r.role === 'CORRECTION_OF')
+      .map((r) => this.availableDocumentsForRelations.find((d) => d.id === r.targetDocId))
+      .filter((d): d is DocumentRecord => Boolean(d && (d.codeAllocations?.length || 0) > 0));
+    return corrTargets[0];
+  }
+
+  public copyCodesFromCorrectedBase(): void {
+    const base = this.findCorrectedBaseWithAllocations();
+    if (!base || !base.codeAllocations?.length) return;
+
+    const baseGross = Number(base.grossAmount) || 0;
+    const targetGross = Number(this.grossAmount) || 0;
+    const targetNet = Number(this.netAmount) || 0;
+
+    if (Math.abs(baseGross) <= 0.005) return;
+
+    let remGross = targetGross;
+    let remNet = targetNet;
+    const nextAllocs: Partial<DocumentCodeAllocation>[] = base.codeAllocations.map((a, idx) => {
+      const code = a.code || a.linkedCode || '';
+      const isLast = idx === base.codeAllocations.length - 1;
+      const ratio = (Number(a.allocatedGrossAmount ?? a.amount) || 0) / baseGross;
+      const allocGross = isLast ? Math.round(remGross * 100) / 100 : Math.round(targetGross * ratio * 100) / 100;
+      const allocNet = isLast ? Math.round(remNet * 100) / 100 : Math.round(targetNet * ratio * 100) / 100;
+      remGross -= allocGross;
+      remNet -= allocNet;
+      return {
+        code,
+        allocatedGrossAmount: allocGross,
+        allocatedNetAmount: allocNet
+      };
+    });
+
+    this.codeAllocations = nextAllocs;
+  }
+
+  public async jumpToRelatedDoc(docId: string, docYear?: number, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!docId || docId === this.document?.id) return;
+    await this.modalCtrl.dismiss(null, 'cancel');
+    this.navService.jumpToDocument(docId, docYear || this.year);
+  }
+
+  public async openCompensationModal(compId?: string): Promise<void> {
+    if (this.isNew || !this.document) {
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.COMPENSATIONS.SAVE_DOC_FIRST_HINT'),
+        duration: 3000,
+        color: 'warning'
+      });
+      await toast.present();
+      return;
+    }
+
+    const modal = await this.modalCtrl.create({
+      component: CompensationModalComponent,
+      componentProps: {
+        year: this.year,
+        canEdit: this.canEdit && !this.isCurrentYearClosed,
+        ...(compId ? { initialCompensationId: compId } : { preselectedDoc: this.document })
+      },
+      cssClass: 'modal-large'
+    });
+    await modal.present();
+    const { data, role } = await modal.onWillDismiss();
+    if (role === 'saved' || data?.changed) {
+      const fresh = await this.financesService.getDocumentById(this.document.id).catch(() => null);
+      if (fresh) {
+        this.document = fresh;
+        this.linkedCompensations = (fresh.linkedCompensations || []).map((c) => ({ ...c }));
+        this.correctionGroupId = fresh.correctionGroupId || '';
+        this.correctionGroupMembers = (fresh.correctionGroupMembers || []).map((m) => ({ ...m }));
+        this.groupTargetGrossAmount = fresh.groupTargetGrossAmount;
+        this.groupNetPaidAmount = fresh.groupNetPaidAmount;
+      }
+    }
+  }
+
+  public getRelationRoleLabelKey(role: DocumentRelationRole): string {
+    if (role === 'CORRECTION_OF') return 'FINANCES.DOCUMENTS.REL_ROLE_CORRECTION_OF';
+    if (role === 'CORRECTED_BY') return 'FINANCES.DOCUMENTS.REL_ROLE_CORRECTED_BY';
+    return 'FINANCES.DOCUMENTS.REL_ROLE_REFERENCE';
+  }
+
   public onAdvanceSelected(adv: AdvanceRecord | null): void {
     this.linkedAdvanceId = adv ? adv.id : undefined;
     this.applySuggestedCodeFromAdvance(adv);
@@ -593,7 +1018,7 @@ export class DocumentEditModalComponent implements OnInit {
 
   // Allocations helpers
   public addAllocationRow(): void {
-    const remaining = Math.max(0, Math.round((this.targetAllocationTotal - this.totalAllocatedAmount) * 100) / 100);
+    const remaining = Math.round((this.targetAllocationTotal - this.totalAllocatedAmount) * 100) / 100;
     this.codeAllocations.push({
       code: '',
       allocatedGrossAmount: this.effectiveUseGrossForBudget ? remaining : 0,
@@ -623,7 +1048,8 @@ export class DocumentEditModalComponent implements OnInit {
       await this.prerequisitesPromise;
     }
 
-    const remainingToPay = Math.max(0, Math.round((this.grossAmount - this.totalPaidAmount) * 100) / 100);
+    const delta = Math.round((this.grossAmount - this.totalPaidAmount) * 100) / 100;
+    const remainingToPay = this.grossAmount < -0.005 ? Math.abs(Math.min(0, delta)) : Math.max(0, delta);
     const partyLabel = this.docType === 'REVENUE' ? (this.issuedTo || this.issuedBy) : this.issuedBy;
     const documentLabel = [this.invoiceNumber.trim(), partyLabel.trim()].filter(Boolean).join(' • ');
 
@@ -654,7 +1080,8 @@ export class DocumentEditModalComponent implements OnInit {
   public addLinkedTransactionRecord(tx: BankTransactionRecord): void {
     if (!tx || this.linkedTransactions.some((lt) => lt.txId === tx.id)) return;
 
-    const remainingToPay = Math.max(0, Math.round((this.grossAmount - this.totalPaidAmount) * 100) / 100);
+    const delta = Math.round((this.grossAmount - this.totalPaidAmount) * 100) / 100;
+    const remainingToPay = this.grossAmount < -0.005 ? Math.abs(Math.min(0, delta)) : Math.max(0, delta);
     const defaultAllocation = Math.min(Math.abs(tx.amount), remainingToPay || Math.abs(tx.amount));
 
     this.linkedTransactions.push({
@@ -662,6 +1089,7 @@ export class DocumentEditModalComponent implements OnInit {
       date: tx.bookingDate || tx.operationDate,
       counterparty: tx.partyName || (tx as any).counterparty,
       transferTitle: tx.transferTitle,
+      txDirection: tx.direction || (tx.amount >= 0 ? 'INFLOW' : 'OUTFLOW'),
       amount: Math.round(defaultAllocation * 100) / 100
     });
   }
@@ -686,7 +1114,8 @@ export class DocumentEditModalComponent implements OnInit {
     if (this.docType !== 'REVENUE' && this.paymentOrigin === 'DELEGATION') {
       return this.grossAmount;
     }
-    return this.linkedTransactions.reduce((sum, lt) => sum + (Number(lt.amount) || 0), 0);
+    const txSum = getSignedDocumentCashPaid(this.docType, this.linkedTransactions);
+    return Math.round((txSum + this.totalCompensatedAmount) * 100) / 100;
   }
 
   public get calculatedStatus(): 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'DISCREPANCY' {
@@ -696,18 +1125,25 @@ export class DocumentEditModalComponent implements OnInit {
     if (this.docType !== 'REVENUE' && this.paymentOrigin === 'DELEGATION' && this.linkedDelegationId) {
       return 'PAID';
     }
-    const paid = this.totalPaidAmount;
-    const gross = Number(this.grossAmount) || 0;
-    if (gross > 0 && paid > gross + 0.01) {
-      return 'DISCREPANCY';
+    const targetGross = this.effectiveTargetGrossAmount;
+    const paid =
+      this.hasCorrectionGroup && this.groupNetPaidAmount !== undefined
+        ? this.groupNetPaidAmount
+        : this.totalPaidAmount;
+    if (Math.abs(targetGross) <= 0.005) {
+      return Math.abs(paid) > 0.01 ? 'DISCREPANCY' : 'PAID';
     }
-    if (gross > 0 && Math.abs(paid - gross) <= 0.01) {
-      return 'PAID';
+    if (targetGross > 0) {
+      if (paid > targetGross + 0.01) return 'DISCREPANCY';
+      if (Math.abs(paid - targetGross) <= 0.01) return 'PAID';
+      if (paid > 0.005) return 'PARTIALLY_PAID';
+      return 'UNPAID';
+    } else {
+      if (paid < targetGross - 0.01) return 'DISCREPANCY';
+      if (Math.abs(paid - targetGross) <= 0.01) return 'PAID';
+      if (paid < -0.005) return 'PARTIALLY_PAID';
+      return 'UNPAID';
     }
-    if (paid > 0.005) {
-      return 'PARTIALLY_PAID';
-    }
-    return 'UNPAID';
   }
 
   // Attachments upload
@@ -763,7 +1199,7 @@ export class DocumentEditModalComponent implements OnInit {
       return;
     }
 
-    if (this.grossAmount <= 0) {
+    if (!this.canSubmitDocument) {
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('FINANCES.DOCUMENTS.VALIDATION_AMOUNT'),
         duration: 3000,
@@ -773,7 +1209,7 @@ export class DocumentEditModalComponent implements OnInit {
       return;
     }
 
-    if (this.docType !== 'REVENUE' && this.paymentOrigin === 'ADVANCE' && !this.linkedAdvanceId) {
+    if (!this.isFullySettledByCompensation && this.docType !== 'REVENUE' && this.paymentOrigin === 'ADVANCE' && !this.linkedAdvanceId) {
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('FINANCES.DOCUMENTS.VALIDATION_ADVANCE_REQUIRED'),
         duration: 3000,
@@ -783,7 +1219,7 @@ export class DocumentEditModalComponent implements OnInit {
       return;
     }
 
-    if (this.docType !== 'REVENUE' && this.paymentOrigin === 'DELEGATION' && !this.linkedDelegationId) {
+    if (!this.isFullySettledByCompensation && this.docType !== 'REVENUE' && this.paymentOrigin === 'DELEGATION' && !this.linkedDelegationId) {
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('FINANCES.DOCUMENTS.VALIDATION_DELEGATION_REQUIRED'),
         duration: 3000,
@@ -823,29 +1259,58 @@ export class DocumentEditModalComponent implements OnInit {
     docData.grossAmount = Number(this.grossAmount) || 0;
     docData.netAmount = Number(this.netAmount) || 0;
     docData.vatAmount = Number(this.vatAmount) || 0;
+    const extraDisplay = this.additionalChargesAmount;
+    const fxMult = this.originalCurrency && Number(this.exchangeRate) > 0 ? Number(this.exchangeRate) : 1;
+    docData.settlementCharges = this.settlementCharges
+      .filter((sc) => Math.abs(Number(sc.amount) || 0) > 0.005)
+      .map((sc) => {
+        const signedAmt = Math.round((Number(sc.amount) || 0) * fxMult * 100) / 100;
+        return {
+          ...sc,
+          kind: signedAmt < 0 ? 'DEDUCTION' : 'CHARGE',
+          amount: signedAmt
+        };
+      });
+    docData.additionalChargesAmount = Math.round(extraDisplay * fxMult * 100) / 100;
+    docData.invoiceSubtotalGrossAmount =
+      docData.additionalChargesAmount !== 0
+        ? Math.round((docData.grossAmount - docData.additionalChargesAmount) * 100) / 100
+        : undefined;
     docData.isVatDeductible = this.docType === 'REVENUE' ? true : this.isVatDeductible;
+    if (this.ksefInvoiceType) {
+      docData.ksefInvoiceType = this.ksefInvoiceType;
+    }
+    docData.ksefCorrectedInvoiceNumbers = this.ksefCorrectedInvoiceNumbers;
+    docData.ksefCorrectedKsefNumbers = this.ksefCorrectedKsefNumbers;
+    docData.documentRelations = this.documentRelations;
+    docData.linkedCompensations = this.linkedCompensations;
 
-    const effectiveOrigin: DocumentPaymentOrigin = this.docType === 'REVENUE' ? 'TRANSACTIONS' : this.paymentOrigin;
+    let effectiveOrigin: DocumentPaymentOrigin = this.docType === 'REVENUE' ? 'TRANSACTIONS' : this.paymentOrigin;
+    if (this.isFullySettledByCompensation) {
+      effectiveOrigin = 'TRANSACTIONS';
+    }
     docData.paymentOrigin = effectiveOrigin;
     if (effectiveOrigin === 'ADVANCE') {
+      const remAfterComp = Math.max(0, Math.round((docData.grossAmount - this.totalCompensatedAmount) * 100) / 100);
       docData.advanceId = this.linkedAdvanceId;
       docData.linkedAdvanceId = this.linkedAdvanceId;
-      docData.linkedAdvanceAmount = docData.grossAmount;
+      docData.linkedAdvanceAmount = remAfterComp;
       docData.delegationId = undefined;
       docData.linkedDelegationId = undefined;
       docData.linkedTransactions = [];
-      docData.paidAmount = docData.grossAmount;
+      docData.paidAmount = Math.round((remAfterComp + this.totalCompensatedAmount) * 100) / 100;
       docData.isPaid = true;
       docData.status = 'SETTLED';
     } else if (effectiveOrigin === 'DELEGATION') {
+      const remAfterComp = Math.max(0, Math.round((docData.grossAmount - this.totalCompensatedAmount) * 100) / 100);
       docData.delegationId = this.linkedDelegationId;
       docData.linkedDelegationId = this.linkedDelegationId;
       docData.advanceId = undefined;
       docData.linkedAdvanceId = undefined;
       docData.linkedAdvanceAmount = undefined;
       docData.linkedTransactions = [];
-      docData.paidAmount = docData.grossAmount;
-      docData.isPaid = docData.grossAmount > 0;
+      docData.paidAmount = Math.round((remAfterComp + this.totalCompensatedAmount) * 100) / 100;
+      docData.isPaid = Math.abs(docData.grossAmount) > 0;
       docData.status = docData.isPaid ? 'PAID' : 'UNPAID';
     } else {
       docData.advanceId = undefined;
@@ -858,18 +1323,13 @@ export class DocumentEditModalComponent implements OnInit {
         date: lt.date,
         counterparty: lt.counterparty,
         transferTitle: lt.transferTitle,
+        ...(lt.txDirection ? { txDirection: lt.txDirection } : {}),
         amount: Number(lt.amount) || 0
       }));
       docData.paidAmount = this.totalPaidAmount;
-      const isOverpaid = docData.grossAmount > 0 && docData.paidAmount > docData.grossAmount + 0.01;
-      docData.isPaid = docData.grossAmount > 0 && Math.abs(docData.paidAmount - docData.grossAmount) <= 0.01;
-      docData.status = docData.isPaid
-        ? 'SETTLED'
-        : isOverpaid
-        ? 'DISCREPANCY'
-        : docData.paidAmount > 0
-        ? 'PARTIALLY_PAID'
-        : 'UNPAID';
+      const calcSt = this.calculatedStatus;
+      docData.isPaid = calcSt === 'PAID';
+      docData.status = docData.isPaid ? 'PAID' : calcSt;
     }
 
     docData.codeAllocations = this.codeAllocations
@@ -879,10 +1339,16 @@ export class DocumentEditModalComponent implements OnInit {
         let net: number;
         if (this.effectiveUseGrossForBudget) {
           gross = Math.round((Number(a.allocatedGrossAmount) || 0) * 100) / 100;
-          net = docData.grossAmount > 0 ? Math.round((gross / docData.grossAmount) * docData.netAmount * 100) / 100 : gross;
+          net =
+            Math.abs(docData.grossAmount) > 0.005
+              ? Math.round((gross / docData.grossAmount) * docData.netAmount * 100) / 100
+              : gross;
         } else {
           net = Math.round((Number(a.allocatedNetAmount) || 0) * 100) / 100;
-          gross = docData.netAmount > 0 ? Math.round((net / docData.netAmount) * docData.grossAmount * 100) / 100 : net;
+          gross =
+            Math.abs(docData.netAmount) > 0.005
+              ? Math.round((net / docData.netAmount) * docData.grossAmount * 100) / 100
+              : net;
         }
         const vat = Math.round((gross - net) * 100) / 100;
         return {

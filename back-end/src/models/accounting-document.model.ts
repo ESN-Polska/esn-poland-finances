@@ -28,6 +28,41 @@ export type DocumentPaymentOrigin = 'TRANSACTIONS' | 'ADVANCE' | 'DELEGATION';
 export type DocumentRecordStatus = 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'DISCREPANCY' | 'DRAFT' | 'APPROVED' | 'SETTLED' | 'CANCELLED';
 export type DocumentSource = 'MANUAL' | 'KSEF' | 'REQUEST';
 export type EvaluatedDocumentStatus = 'PAID' | 'PARTIALLY_PAID' | 'UNPAID' | 'DISCREPANCY';
+export type DocumentRelationRole = 'CORRECTION_OF' | 'CORRECTED_BY' | 'REFERENCE';
+
+export interface DocumentRelationItem {
+  relationId: string;
+  role: DocumentRelationRole;
+  targetDocId: string;
+  targetInvoiceNumber?: string;
+  targetKsefNumber?: string;
+  targetYear?: number;
+  targetIssuedOn?: string;
+  targetGrossAmount?: number;
+  affectsPayableBalance: boolean;
+  notes?: string;
+}
+
+export interface CorrectionGroupMemberSummary {
+  docId: string;
+  invoiceNumber: string;
+  ksefNumber?: string;
+  issuedOn?: string;
+  year?: number;
+  grossAmount: number;
+  currency: string;
+  role: 'ROOT' | 'CORRECTION';
+  documentType: AccountingDocumentType;
+}
+
+export interface DocumentCompensationLink {
+  compensationId: string;
+  compensationNumber: string;
+  compensationDate: string;
+  amount: number;
+  counterpartyDocNumbers?: string[];
+  counterpartyDocIds?: string[];
+}
 
 export interface DocumentReconciliationSummary {
   status: EvaluatedDocumentStatus;
@@ -36,10 +71,13 @@ export interface DocumentReconciliationSummary {
   missingAllocationOnSettledPayment: boolean;
   paidAmount: number;
   grossAmount: number;
+  effectiveGrossAmount: number;
   paymentDelta: number;
   targetAllocationTotal: number;
   allocatedTotal: number;
   allocationDelta: number;
+  isGroupSettled: boolean;
+  compensatedAmount: number;
 }
 
 function round2(v: number): number {
@@ -66,17 +104,41 @@ export function getDocumentAllocationDisplayAmount(
   const docGross = Number(doc.grossAmount) || 0;
   const docNet = Number(doc.netAmount) || 0;
   const looksLikeLegacyGrossCopy =
-    docGross > 0 &&
+    Math.abs(docGross) > 0 &&
     Math.abs(docGross - docNet) > 0.05 &&
     Math.abs(totalAllocNet - totalAllocGross) <= 0.05 &&
-    totalAllocNet > 0;
-  if (!looksLikeLegacyGrossCopy && !isNaN(net) && (net > 0 || docNet === 0)) {
+    Math.abs(totalAllocNet) > 0;
+  if (!looksLikeLegacyGrossCopy && !isNaN(net) && (net !== 0 || docNet === 0)) {
     return round2(net);
   }
-  if (docGross > 0 && gross > 0) {
+  if (Math.abs(docGross) > 0 && Math.abs(gross) > 0) {
     return round2((gross / docGross) * docNet);
   }
   return 0;
+}
+
+/**
+ * Signed bank cash coverage for a document.
+ * For COST/COMMISSION docs: OUTFLOW payments increase covered amount (+), INFLOW refunds reduce it (-).
+ * For REVENUE docs: INFLOW receipts increase covered amount (+), OUTFLOW refunds reduce it (-).
+ */
+export function getSignedDocumentCashPaid(
+  docType: AccountingDocumentType | undefined,
+  linkedTransactions: DocumentLinkedTransaction[] | undefined
+): number {
+  const isRevenue = docType === 'REVENUE';
+  const expectedDir = isRevenue ? 'INFLOW' : 'OUTFLOW';
+  let sum = 0;
+  for (const lt of linkedTransactions || []) {
+    const amt = Number(lt?.amount) || 0;
+    if (!amt) continue;
+    if (lt?.txDirection && lt.txDirection !== expectedDir) {
+      sum -= amt;
+    } else {
+      sum += amt;
+    }
+  }
+  return round2(sum);
 }
 
 export function evaluateDocumentReconciliation(
@@ -85,15 +147,43 @@ export function evaluateDocumentReconciliation(
 ): DocumentReconciliationSummary {
   const grossAmount = round2(Number(doc.grossAmount) || 0);
   const netAmount = round2(Number(doc.netAmount) || 0);
-  const paidAmount = round2(Number(doc.paidAmount) || 0);
-  const paymentDelta = round2(grossAmount - paidAmount);
+  const compensatedAmount = round2(Number(doc.compensatedAmount) || 0);
 
   const isAdvance = doc.paymentOrigin === 'ADVANCE' && Boolean(doc.linkedAdvanceId || doc.advanceId);
   const isDelegation = doc.paymentOrigin === 'DELEGATION' && Boolean(doc.linkedDelegationId || doc.delegationId);
   const isSubledgerSettled = isAdvance || isDelegation;
-  const paymentDiscrepancy = !isSubledgerSettled && grossAmount > 0 && paidAmount > grossAmount + 0.01;
-  const isPaymentMatched = (isSubledgerSettled && grossAmount > 0) || (grossAmount > 0 && Math.abs(paymentDelta) <= 0.01);
-  const isPaymentPartial = !isSubledgerSettled && paidAmount > 0.005 && paidAmount < grossAmount - 0.01;
+
+  const hasCorrectionGroup =
+    Boolean(doc.correctionGroupId) && (doc.correctionGroupMembers?.length || 0) > 1;
+  const effectiveGrossAmount =
+    hasCorrectionGroup && doc.groupTargetGrossAmount !== undefined
+      ? round2(Number(doc.groupTargetGrossAmount) || 0)
+      : grossAmount;
+  const paidAmount =
+    hasCorrectionGroup && doc.groupNetPaidAmount !== undefined
+      ? round2(Number(doc.groupNetPaidAmount) || 0)
+      : round2(Number(doc.paidAmount) || 0);
+  const paymentDelta = round2(effectiveGrossAmount - paidAmount);
+
+  let paymentDiscrepancy = false;
+  let isPaymentMatched = false;
+  let isPaymentPartial = false;
+
+  if (isSubledgerSettled) {
+    isPaymentMatched = Math.abs(grossAmount) > 0;
+  } else if (Math.abs(effectiveGrossAmount) <= 0.005) {
+    paymentDiscrepancy = Math.abs(paidAmount) > 0.01;
+    isPaymentMatched = !paymentDiscrepancy;
+  } else if (effectiveGrossAmount > 0) {
+    paymentDiscrepancy = paidAmount > effectiveGrossAmount + 0.01;
+    isPaymentMatched = Math.abs(paymentDelta) <= 0.01;
+    isPaymentPartial = paidAmount > 0.005 && paidAmount < effectiveGrossAmount - 0.01;
+  } else {
+    // Negative net payable (e.g. standalone credit note waiting for counterparty refund)
+    paymentDiscrepancy = paidAmount < effectiveGrossAmount - 0.01;
+    isPaymentMatched = Math.abs(paymentDelta) <= 0.01;
+    isPaymentPartial = paidAmount < -0.005 && paidAmount > effectiveGrossAmount + 0.01;
+  }
 
   const allocs = Array.isArray(doc.codeAllocations) ? doc.codeAllocations : [];
   const hasAllocations = allocs.length > 0;
@@ -103,7 +193,8 @@ export function evaluateDocumentReconciliation(
     : 0;
   const allocationDelta = round2(targetAllocationTotal - allocatedTotal);
   const allocationDiscrepancy = hasAllocations && Math.abs(allocationDelta) > 0.01;
-  const missingAllocationOnSettledPayment = !isDelegation && isPaymentMatched && !hasAllocations && targetAllocationTotal > 0;
+  const missingAllocationOnSettledPayment =
+    !isDelegation && isPaymentMatched && !hasAllocations && Math.abs(targetAllocationTotal) > 0.01;
 
   let status: EvaluatedDocumentStatus;
   if (paymentDiscrepancy || allocationDiscrepancy || missingAllocationOnSettledPayment) {
@@ -123,10 +214,13 @@ export function evaluateDocumentReconciliation(
     missingAllocationOnSettledPayment,
     paidAmount,
     grossAmount,
+    effectiveGrossAmount,
     paymentDelta,
     targetAllocationTotal,
     allocatedTotal,
-    allocationDelta
+    allocationDelta,
+    isGroupSettled: hasCorrectionGroup,
+    compensatedAmount
   };
 }
 
@@ -139,6 +233,7 @@ export interface DocumentThirdParty {
 export interface DocumentLinkedTransaction {
   txId: string;
   amount: number;
+  txDirection?: 'INFLOW' | 'OUTFLOW';
   date?: string;
   transferTitle?: string;
   counterparty?: string;
@@ -153,6 +248,16 @@ export interface DocumentAttachmentItem {
   s3Key?: string;
   url?: string;
   uploadedAt?: string;
+}
+
+export type DocumentSettlementChargeKind = 'CHARGE' | 'DEDUCTION';
+
+export interface DocumentSettlementChargeItem {
+  id: string;
+  kind: DocumentSettlementChargeKind;
+  amount: number;
+  reason: string;
+  source: 'KSEF' | 'MANUAL';
 }
 
 export class DocumentRecord extends Resource {
@@ -170,6 +275,9 @@ export class DocumentRecord extends Resource {
   ksefSyncedAt?: string;
   ksefInvoiceType?: string;
   ksefXmlS3Key?: string;
+  ksefCorrectedInvoiceNumbers?: string[];
+  ksefCorrectedKsefNumbers?: string[];
+  ksefSettlementChecked?: boolean;
   sellerBankAccount?: string;
   issuedOn: string; // ISO Date YYYY-MM-DD
   saleDate: string; // ISO Date YYYY-MM-DD
@@ -186,6 +294,9 @@ export class DocumentRecord extends Resource {
   grossAmount: number;
   vatAmount: number;
   netAmount: number;
+  invoiceSubtotalGrossAmount?: number;
+  additionalChargesAmount: number;
+  settlementCharges: DocumentSettlementChargeItem[];
   isVatDeductible?: boolean;
 
   paymentOrigin: DocumentPaymentOrigin;
@@ -201,6 +312,17 @@ export class DocumentRecord extends Resource {
   linkedTransactions: DocumentLinkedTransaction[];
   paidAmount: number;
   isPaid: boolean;
+
+  /** Correction chains / informational references & mutual compensations */
+  documentRelations: DocumentRelationItem[];
+  correctionGroupId?: string;
+  correctionGroupMembers?: CorrectionGroupMemberSummary[];
+  groupTargetGrossAmount?: number;
+  groupNetPaidAmount?: number;
+  correctionAdjustmentAmount?: number;
+  effectiveGrossAmount?: number;
+  linkedCompensations: DocumentCompensationLink[];
+  compensatedAmount: number;
 
   /** Multi-code splits across budget lines, meetings, and sections */
   codeAllocations: DocumentCodeAllocation[];
@@ -245,6 +367,13 @@ export class DocumentRecord extends Resource {
     this.ksefSyncedAt = this.clean(x.ksefSyncedAt, String, '');
     this.ksefInvoiceType = this.clean(x.ksefInvoiceType, String, '');
     this.ksefXmlS3Key = this.clean(x.ksefXmlS3Key, String, '');
+    this.ksefCorrectedInvoiceNumbers = Array.isArray(x.ksefCorrectedInvoiceNumbers)
+      ? Array.from(new Set(x.ksefCorrectedInvoiceNumbers.map((v: any) => String(v || '').trim()).filter(Boolean)))
+      : [];
+    this.ksefCorrectedKsefNumbers = Array.isArray(x.ksefCorrectedKsefNumbers)
+      ? Array.from(new Set(x.ksefCorrectedKsefNumbers.map((v: any) => String(v || '').trim()).filter(Boolean)))
+      : [];
+    this.ksefSettlementChecked = Boolean(x.ksefSettlementChecked);
     this.sellerBankAccount = this.clean(x.sellerBankAccount, String, '');
     this.issuedOn = this.clean(x.issuedOn, String, new Date().toISOString().substring(0, 10));
     this.saleDate = this.clean(x.saleDate, String, this.issuedOn);
@@ -267,6 +396,35 @@ export class DocumentRecord extends Resource {
     this.grossAmount = this.clean(x.grossAmount, Number, 0);
     this.vatAmount = this.clean(x.vatAmount, Number, 0);
     this.netAmount = this.clean(x.netAmount, Number, Math.round((this.grossAmount - this.vatAmount) * 100) / 100);
+    this.settlementCharges = Array.isArray(x.settlementCharges)
+      ? x.settlementCharges
+          .filter((sc: any) => sc && typeof sc === 'object')
+          .map((sc: any, idx: number) => {
+            const rawAmt = round2(this.clean(sc.amount, Number, 0));
+            // Backward compatibility: legacy DEDUCTION items stored positive magnitude
+            const signedAmt = sc.kind === 'DEDUCTION' && rawAmt > 0 ? -rawAmt : rawAmt;
+            return {
+              id: this.clean(sc.id, String, `sc_${idx + 1}`),
+              kind: (signedAmt < 0 ? 'DEDUCTION' : 'CHARGE') as DocumentSettlementChargeKind,
+              amount: signedAmt,
+              reason: this.clean(sc.reason, String, ''),
+              source: (sc.source === 'KSEF' ? 'KSEF' : 'MANUAL') as 'KSEF' | 'MANUAL'
+            };
+          })
+          .filter((sc: DocumentSettlementChargeItem) => Math.abs(sc.amount) > 0)
+      : [];
+    const computedAdditionalCharges = round2(
+      this.settlementCharges.reduce((sum, sc) => sum + (Number(sc.amount) || 0), 0)
+    );
+    this.additionalChargesAmount = Array.isArray(x.settlementCharges)
+      ? computedAdditionalCharges
+      : round2(this.clean(x.additionalChargesAmount, Number, 0));
+    this.invoiceSubtotalGrossAmount =
+      x.invoiceSubtotalGrossAmount !== undefined && x.invoiceSubtotalGrossAmount !== null
+        ? round2(this.clean(x.invoiceSubtotalGrossAmount, Number, 0))
+        : this.additionalChargesAmount !== 0
+        ? round2(this.grossAmount - this.additionalChargesAmount)
+        : undefined;
     if (this.originalCurrency) {
       const origGross = this.clean(
         x.originalGrossAmount !== undefined ? x.originalGrossAmount : x.originalAmount,
@@ -312,25 +470,123 @@ export class DocumentRecord extends Resource {
       ? x.linkedTransactions.map((lt: any) => ({
           txId: this.clean(lt.txId, String),
           amount: this.clean(lt.amount, Number, 0),
+          ...(lt.txDirection === 'INFLOW' || lt.txDirection === 'OUTFLOW' ? { txDirection: lt.txDirection } : {}),
           date: this.clean(lt.date, String, ''),
           transferTitle: this.clean(lt.transferTitle, String, ''),
           counterparty: this.clean(lt.counterparty, String, '')
         }))
       : [];
 
-    const txPaidSum = this.linkedTransactions.reduce((acc, t) => acc + (Number(t.amount) || 0), 0);
+    this.documentRelations = Array.isArray(x.documentRelations)
+      ? x.documentRelations
+          .filter((r: any) => r && r.targetDocId)
+          .map((r: any, idx: number) => ({
+            relationId: this.clean(r.relationId, String, `rel_${idx + 1}`),
+            role: (['CORRECTION_OF', 'CORRECTED_BY', 'REFERENCE'].includes(r.role)
+              ? r.role
+              : 'REFERENCE') as DocumentRelationRole,
+            targetDocId: this.clean(r.targetDocId, String, '').trim(),
+            targetInvoiceNumber: this.clean(r.targetInvoiceNumber, String, ''),
+            targetKsefNumber: this.clean(r.targetKsefNumber, String, ''),
+            ...(r.targetYear !== undefined ? { targetYear: this.clean(r.targetYear, Number, 0) } : {}),
+            targetIssuedOn: this.clean(r.targetIssuedOn, String, ''),
+            ...(r.targetGrossAmount !== undefined
+              ? { targetGrossAmount: this.clean(r.targetGrossAmount, Number, 0) }
+              : {}),
+            affectsPayableBalance:
+              r.role === 'REFERENCE'
+                ? false
+                : r.affectsPayableBalance !== undefined
+                ? Boolean(r.affectsPayableBalance)
+                : true,
+            notes: this.clean(r.notes, String, '')
+          }))
+      : [];
+
+    this.correctionGroupId = this.clean(x.correctionGroupId, String, '');
+    this.correctionGroupMembers = Array.isArray(x.correctionGroupMembers)
+      ? x.correctionGroupMembers
+          .filter((m: any) => m && m.docId)
+          .map((m: any) => ({
+            docId: this.clean(m.docId, String, ''),
+            invoiceNumber: this.clean(m.invoiceNumber, String, ''),
+            ksefNumber: this.clean(m.ksefNumber, String, ''),
+            issuedOn: this.clean(m.issuedOn, String, ''),
+            ...(m.year !== undefined ? { year: this.clean(m.year, Number, 0) } : {}),
+            grossAmount: this.clean(m.grossAmount, Number, 0),
+            currency: this.clean(m.currency, String, 'PLN'),
+            role: (m.role === 'ROOT' ? 'ROOT' : 'CORRECTION') as 'ROOT' | 'CORRECTION',
+            documentType: (m.documentType || this.documentType) as AccountingDocumentType
+          }))
+      : [];
+    this.groupTargetGrossAmount =
+      x.groupTargetGrossAmount !== undefined ? this.clean(x.groupTargetGrossAmount, Number, 0) : undefined;
+    this.groupNetPaidAmount =
+      x.groupNetPaidAmount !== undefined ? this.clean(x.groupNetPaidAmount, Number, 0) : undefined;
+
+    this.linkedCompensations = Array.isArray(x.linkedCompensations)
+      ? x.linkedCompensations
+          .filter((c: any) => c && c.compensationId)
+          .map((c: any) => ({
+            compensationId: this.clean(c.compensationId, String, ''),
+            compensationNumber: this.clean(c.compensationNumber, String, ''),
+            compensationDate: this.clean(c.compensationDate, String, ''),
+            amount: this.clean(c.amount, Number, 0),
+            counterpartyDocNumbers: Array.isArray(c.counterpartyDocNumbers) ? c.counterpartyDocNumbers : [],
+            counterpartyDocIds: Array.isArray(c.counterpartyDocIds) ? c.counterpartyDocIds : []
+          }))
+      : [];
+    this.compensatedAmount = round2(
+      this.linkedCompensations.reduce((acc, c) => acc + (Number(c.amount) || 0), 0)
+    );
+
+    const txPaidSum = getSignedDocumentCashPaid(this.documentType, this.linkedTransactions);
     const isAdvanceOrigin = this.paymentOrigin === 'ADVANCE' && Boolean(this.linkedAdvanceId);
     const isDelegationOrigin = this.paymentOrigin === 'DELEGATION' && Boolean(this.linkedDelegationId);
-    const advancePaid = isAdvanceOrigin ? (this.linkedAdvanceAmount || this.grossAmount) : 0;
-    const delegationPaid = isDelegationOrigin ? this.grossAmount : 0;
-    this.paidAmount = this.clean(x.paidAmount, Number, txPaidSum + advancePaid + delegationPaid);
+    const remainingAfterComp = Math.max(0, round2(this.grossAmount - this.compensatedAmount));
+    const advancePaid = isAdvanceOrigin
+      ? this.compensatedAmount > 0
+        ? this.linkedAdvanceAmount && this.linkedAdvanceAmount > 0
+          ? Math.min(this.linkedAdvanceAmount, remainingAfterComp)
+          : remainingAfterComp
+        : this.linkedAdvanceAmount || this.grossAmount
+      : 0;
+    const delegationPaid = isDelegationOrigin
+      ? this.compensatedAmount > 0
+        ? remainingAfterComp
+        : this.grossAmount
+      : 0;
+    this.paidAmount = this.clean(x.paidAmount, Number, round2(txPaidSum + advancePaid + delegationPaid + this.compensatedAmount));
 
-    const paidMatchesGross = this.grossAmount > 0 && Math.abs(this.paidAmount - this.grossAmount) <= 0.01;
-    const isOverpaid = !isAdvanceOrigin && !isDelegationOrigin && this.grossAmount > 0 && this.paidAmount > this.grossAmount + 0.01;
-    const isAdvanceSettled = isAdvanceOrigin && this.grossAmount > 0;
-    const isDelegationSettled = isDelegationOrigin && this.grossAmount > 0;
+    const hasGroup = Boolean(this.correctionGroupId) && (this.correctionGroupMembers?.length || 0) > 1;
+    const effectiveTargetGross =
+      hasGroup && this.groupTargetGrossAmount !== undefined ? this.groupTargetGrossAmount : this.grossAmount;
+    const effectivePaid =
+      hasGroup && this.groupNetPaidAmount !== undefined ? this.groupNetPaidAmount : this.paidAmount;
+    this.effectiveGrossAmount = effectiveTargetGross;
+    this.correctionAdjustmentAmount = hasGroup ? round2(effectiveTargetGross - this.grossAmount) : 0;
 
-    this.isPaid = (this.linkedTransactions.length > 0 && paidMatchesGross) || isAdvanceSettled || isDelegationSettled;
+    const paidMatchesTarget = Math.abs(effectivePaid - effectiveTargetGross) <= 0.01;
+    const isOverpaid =
+      !isAdvanceOrigin &&
+      !isDelegationOrigin &&
+      ((effectiveTargetGross > 0 && effectivePaid > effectiveTargetGross + 0.01) ||
+        (effectiveTargetGross < 0 && effectivePaid < effectiveTargetGross - 0.01) ||
+        (Math.abs(effectiveTargetGross) <= 0.005 && Math.abs(effectivePaid) > 0.01));
+    const isAdvanceSettled = isAdvanceOrigin && Math.abs(this.grossAmount) > 0;
+    const isDelegationSettled = isDelegationOrigin && Math.abs(this.grossAmount) > 0;
+    const isZeroSettled =
+      !isAdvanceOrigin &&
+      !isDelegationOrigin &&
+      Math.abs(effectiveTargetGross) <= 0.005 &&
+      Math.abs(effectivePaid) <= 0.01;
+
+    this.isPaid =
+      ((Math.abs(effectiveTargetGross) > 0 && paidMatchesTarget) &&
+        (this.linkedTransactions.length > 0 || this.compensatedAmount > 0 || hasGroup)) ||
+      isZeroSettled ||
+      isAdvanceSettled ||
+      isDelegationSettled;
 
     if (x.status === 'CANCELLED' || x.status === 'DRAFT' || x.status === 'APPROVED') {
       this.status = x.status;
@@ -338,7 +594,10 @@ export class DocumentRecord extends Resource {
       this.status = 'DISCREPANCY';
     } else if (this.isPaid) {
       this.status = 'PAID';
-    } else if (this.paidAmount > 0) {
+    } else if (
+      (effectiveTargetGross > 0 && effectivePaid > 0) ||
+      (effectiveTargetGross < 0 && effectivePaid < 0)
+    ) {
       this.status = 'PARTIALLY_PAID';
     } else {
       this.status = 'UNPAID';

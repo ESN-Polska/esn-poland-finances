@@ -48,15 +48,15 @@ function resolveCodeAllocationAmount(
   const totalAllocNet = allAllocs.reduce((s, a) => s + (Number(a.allocatedNetAmount) || 0), 0);
   const totalAllocGross = allAllocs.reduce((s, a) => s + (Number(a.allocatedGrossAmount ?? a.amount) || 0), 0);
   const looksLikeLegacyGrossCopy =
-    totalGross > 0 &&
+    Math.abs(totalGross) > 0 &&
     Math.abs(totalGross - (totalNet || 0)) > 0.05 &&
     Math.abs(totalAllocNet - totalAllocGross) <= 0.05 &&
-    totalAllocNet > 0;
+    Math.abs(totalAllocNet) > 0;
 
-  if (!looksLikeLegacyGrossCopy && !isNaN(net) && (net > 0 || (totalNet || 0) === 0)) {
+  if (!looksLikeLegacyGrossCopy && !isNaN(net) && (net !== 0 || (totalNet || 0) === 0)) {
     return net;
   }
-  if (totalGross > 0 && gross > 0) {
+  if (Math.abs(totalGross) > 0 && Math.abs(gross) > 0) {
     return round2((gross / totalGross) * (totalNet || 0));
   }
   return 0;

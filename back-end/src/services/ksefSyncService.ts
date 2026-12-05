@@ -1,7 +1,7 @@
 import * as crypto from 'crypto';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, UpdateCommand } from '@aws-sdk/lib-dynamodb';
-import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import {
   DeleteParameterCommand,
   GetParameterCommand,
@@ -11,16 +11,19 @@ import {
 import { DynamoDB } from 'idea-aws';
 import { DocumentRecord } from '../models/accounting-document.model';
 import {
+  cleanKsefModuleConfiguration,
   Configurations,
+  DEFAULT_FINANCES_CONFIGURATIONS,
   DEFAULT_KSEF_CONFIGURATION,
   KsefEnvironment,
   KsefModuleConfiguration
 } from '../models/configurations.model';
-import { normalizeNip } from '../models/nip.util';
+import { isValidPolishNip, normalizeNip } from '../models/nip.util';
 import { KsefSyncRunSummary, KsefSyncStateRecord } from '../models/subledgers.model';
 import { clearWarmKsefTokenCache, KsefApiClient, KsefRateLimitError, KsefSubjectType } from './ksefClient';
 import { renderKsefInvoicePdfBuffer } from './ksefPdfRenderer';
 import { mapKsefInvoiceToDocumentRecord, parseKsefInvoiceXml } from './ksefXmlParser';
+import { recomputeDocumentPaymentState, syncDocumentRelations } from './financesSync';
 import { resolveNbpEurRateBeforeDate } from './nbpExchangeRate';
 import { assertYearOpenForMutation } from './closedYearGuard';
 import {
@@ -36,6 +39,7 @@ const KSEF_KMS_KEY_ID = process.env.KSEF_KMS_KEY_ID || '';
 
 const DDB_TABLES = {
   documents: process.env.DDB_TABLE_accounting_documents || `${PROJECT}-${STAGE}-accounting_documents`,
+  transactions: process.env.DDB_TABLE_cashflow_transactions || `${PROJECT}-${STAGE}-cashflow_transactions`,
   subledgers: process.env.DDB_TABLE_financial_subledgers || `${PROJECT}-${STAGE}-financial_subledgers`,
   configurations: process.env.DDB_TABLE_configurations || `${PROJECT}-${STAGE}-configurations`
 };
@@ -243,12 +247,104 @@ export class KsefSyncAlreadyInProgressError extends Error {
 
 export async function getKsefModuleConfig(): Promise<KsefModuleConfiguration> {
   const configs = await loadConfigurations();
-  const ksef = configs.financesConfig?.ksefConfig;
-  return {
-    ...DEFAULT_KSEF_CONFIGURATION,
-    ...(ksef || {}),
-    esnPolandNip: normalizeNip(ksef?.esnPolandNip) || ksef?.esnPolandNip || ''
-  };
+  return cleanKsefModuleConfiguration(configs.financesConfig?.ksefConfig);
+}
+
+/**
+ * Validates and merges a KSeF module configuration update atomically into the
+ * Configurations DynamoDB record without overwriting unrelated fields.
+ */
+export async function saveKsefModuleConfig(
+  patch: Partial<KsefModuleConfiguration>
+): Promise<{ ksefConfig: KsefModuleConfiguration; updatedAt: string }> {
+  const maxAttempts = 2;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const raw = await ddb
+      .get({
+        TableName: DDB_TABLES.configurations,
+        Key: { PK: Configurations.PK }
+      })
+      .catch(() => null);
+
+    const existingUpdatedAt = raw?.updatedAt ? String(raw.updatedAt) : undefined;
+    const currentKsef = raw?.financesConfig?.ksefConfig
+      ? cleanKsefModuleConfiguration(raw.financesConfig.ksefConfig)
+      : { ...DEFAULT_KSEF_CONFIGURATION };
+
+    const nextKsef = cleanKsefModuleConfiguration({
+      ...currentKsef,
+      ...(patch || {})
+    });
+
+    if (nextKsef.esnPolandNip && !isValidPolishNip(nextKsef.esnPolandNip)) {
+      throw new Error('Invalid fields: financesConfig.ksefConfig.esnPolandNip');
+    }
+
+    const newUpdatedAt = new Date().toISOString();
+
+    try {
+      if (!raw) {
+        const fresh = new Configurations({
+          PK: Configurations.PK,
+          financesConfig: {
+            ...DEFAULT_FINANCES_CONFIGURATIONS,
+            ksefConfig: nextKsef
+          },
+          updatedAt: newUpdatedAt
+        });
+        await ddb.put({
+          TableName: DDB_TABLES.configurations,
+          Item: JSON.parse(JSON.stringify(fresh)),
+          ConditionExpression: 'attribute_not_exists(PK)'
+        });
+      } else if (raw.financesConfig && typeof raw.financesConfig === 'object') {
+        await ddbDoc.send(
+          new UpdateCommand({
+            TableName: DDB_TABLES.configurations,
+            Key: { PK: Configurations.PK },
+            UpdateExpression: 'SET financesConfig.ksefConfig = :ksef, updatedAt = :now',
+            ConditionExpression: existingUpdatedAt ? '#u = :expectedUpdatedAt' : 'attribute_not_exists(#u)',
+            ExpressionAttributeNames: { '#u': 'updatedAt' },
+            ExpressionAttributeValues: {
+              ':ksef': nextKsef,
+              ':now': newUpdatedAt,
+              ...(existingUpdatedAt ? { ':expectedUpdatedAt': existingUpdatedAt } : {})
+            }
+          })
+        );
+      } else {
+        await ddbDoc.send(
+          new UpdateCommand({
+            TableName: DDB_TABLES.configurations,
+            Key: { PK: Configurations.PK },
+            UpdateExpression: 'SET financesConfig = :fc, updatedAt = :now',
+            ConditionExpression: existingUpdatedAt ? '#u = :expectedUpdatedAt' : 'attribute_not_exists(#u)',
+            ExpressionAttributeNames: { '#u': 'updatedAt' },
+            ExpressionAttributeValues: {
+              ':fc': {
+                ...DEFAULT_FINANCES_CONFIGURATIONS,
+                ksefConfig: nextKsef
+              },
+              ':now': newUpdatedAt,
+              ...(existingUpdatedAt ? { ':expectedUpdatedAt': existingUpdatedAt } : {})
+            }
+          })
+        );
+      }
+
+      return { ksefConfig: nextKsef, updatedAt: newUpdatedAt };
+    } catch (err: any) {
+      const isConflict =
+        err?.name === 'ConditionalCheckFailedException' ||
+        String(err).includes('ConditionalCheckFailed');
+      if (isConflict && attempt + 1 < maxAttempts) {
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  throw new Error('Failed to save KSeF configuration due to concurrent updates.');
 }
 
 export async function validateKsefSyncPreflight(): Promise<{
@@ -758,7 +854,18 @@ export async function runKsefSync(options: KsefSyncOptions): Promise<KsefSyncRun
               Boolean(existing?.attachments?.some((a) => (a.contentType || '').includes('pdf'))));
 
           if (alreadyHasKsefFiles) {
-            skippedCount += 1;
+            if (existing && !existing.ksefSettlementChecked && !configs?.isYearClosed?.(existing.year)) {
+              const hydrated = await hydrateLegacyKsefDocumentFromS3(existing, {
+                configurations: configs
+              }).catch(() => null);
+              if (hydrated?.updated) {
+                updatedCount += 1;
+              } else {
+                skippedCount += 1;
+              }
+            } else {
+              skippedCount += 1;
+            }
             if (meta.permanentStorageDate && meta.permanentStorageDate > latestStorageInSubject) {
               latestStorageInSubject = meta.permanentStorageDate;
             }
@@ -787,7 +894,8 @@ export async function runKsefSync(options: KsefSyncOptions): Promise<KsefSyncRun
             existing,
             settings,
             subjectHint: subjectType,
-            ksefAcquisitionDate: meta.invoicingDate || meta.permanentStorageDate
+            ksefAcquisitionDate: meta.invoicingDate || meta.permanentStorageDate,
+            configs
           });
 
           if (existing) {
@@ -985,12 +1093,104 @@ async function processAndSaveKsefInvoiceXml(params: {
     }
   }
 
+  if (params.existing && Math.abs((record.grossAmount || 0) - (params.existing.grossAmount || 0)) > 0.01) {
+    recomputeDocumentPaymentState(record);
+  }
+
   await ddb.put({
     TableName: DDB_TABLES.documents,
     Item: JSON.parse(JSON.stringify(record))
   });
 
+  const isKsefCorrection = String(record.ksefInvoiceType || '').toUpperCase().startsWith('KOR');
+  if (
+    isKsefCorrection &&
+    (record.documentRelations || []).length === 0 &&
+    ((record.ksefCorrectedKsefNumbers?.length || 0) > 0 || (record.ksefCorrectedInvoiceNumbers?.length || 0) > 0) &&
+    !params.configs?.isYearClosed?.(record.year)
+  ) {
+    try {
+      const targetDocs = await findCorrectionTargetsForKsefRecord(record);
+      const validTargets = targetDocs.filter(
+        (t) =>
+          t.id !== record.id &&
+          t.status !== 'CANCELLED' &&
+          t.status !== 'DRAFT' &&
+          !params.configs?.isYearClosed?.(t.year)
+      );
+      if (validTargets.length > 0) {
+        for (const target of validTargets) {
+          record.documentRelations.push({
+            relationId: `rel_ksef_${target.id}`,
+            role: 'CORRECTION_OF',
+            targetDocId: target.id,
+            targetInvoiceNumber: target.invoiceNumber || target.ksefNumber || target.id,
+            targetKsefNumber: target.ksefNumber || '',
+            targetYear: target.year,
+            targetIssuedOn: target.issuedOn || '',
+            targetGrossAmount: Number(target.grossAmount) || 0,
+            affectsPayableBalance: true
+          });
+        }
+        await syncDocumentRelations(ddb, DDB_TABLES, params.existing, record, {
+          configurations: params.configs
+        });
+      }
+    } catch (relErr) {
+      console.warn(`Auto-linking KSeF correction ${record.ksefNumber} failed:`, relErr);
+    }
+  }
+
   return record;
+}
+
+async function findCorrectionTargetsForKsefRecord(record: DocumentRecord): Promise<DocumentRecord[]> {
+  const matchedById = new Map<string, DocumentRecord>();
+
+  for (const targetKsef of record.ksefCorrectedKsefNumbers || []) {
+    const hit = await findExistingDocumentByKsefNumber(targetKsef).catch(() => null);
+    if (hit && hit.id !== record.id) {
+      matchedById.set(hit.id, hit);
+    }
+  }
+
+  const unresolvedInvNums = (record.ksefCorrectedInvoiceNumbers || []).filter(
+    (invNum) =>
+      !Array.from(matchedById.values()).some(
+        (m) => (m.invoiceNumber || '').trim().toLowerCase() === invNum.trim().toLowerCase()
+      )
+  );
+
+  if (unresolvedInvNums.length > 0) {
+    const yearsToSearch = Array.from(new Set([record.year, record.year - 1].filter((y) => y > 1990)));
+    const yearLists = await Promise.all(
+      yearsToSearch.map((yr) =>
+        ddb
+          .query({
+            TableName: DDB_TABLES.documents,
+            IndexName: 'byYear',
+            KeyConditionExpression: '#yr = :year',
+            ExpressionAttributeNames: { '#yr': 'year' },
+            ExpressionAttributeValues: { ':year': yr }
+          })
+          .catch(() => [])
+      )
+    );
+    const partyNip = record.documentType === 'REVENUE' ? record.issuedToTaxId : record.issuedByTaxId;
+    for (const rawList of yearLists) {
+      for (const rawD of rawList || []) {
+        const d = new DocumentRecord(rawD);
+        if (!d.id || d.id === record.id || d.documentType !== record.documentType) continue;
+        const dInv = (d.invoiceNumber || '').trim().toLowerCase();
+        if (!unresolvedInvNums.some((n) => n.trim().toLowerCase() === dInv)) continue;
+        const dNip = d.documentType === 'REVENUE' ? d.issuedToTaxId : d.issuedByTaxId;
+        if (partyNip && dNip && partyNip !== dNip) continue;
+        matchedById.set(d.id, d);
+      }
+    }
+  }
+
+  return Array.from(matchedById.values());
 }
 
 /**
@@ -1044,4 +1244,120 @@ export async function importSingleKsefInvoice(ksefNumberInput: string): Promise<
     document: record,
     created: !existing
   };
+}
+
+/**
+ * Lazily hydrates missing KSeF XML metadata (DaneFaKorygowanej refs and Rozliczenie settlement charges/deposits)
+ * from the already-stored S3 XML file for open-year documents, persisting `ksefSettlementChecked = true`
+ * so S3 is consulted at most once per legacy document.
+ */
+export async function hydrateLegacyKsefDocumentFromS3(
+  doc: DocumentRecord,
+  options?: { configurations?: Configurations; forceRefresh?: boolean }
+): Promise<{ record: DocumentRecord; updated: boolean }> {
+  if (!doc || !doc.ksefXmlS3Key) {
+    return { record: doc, updated: false };
+  }
+  if (options?.configurations?.isYearClosed?.(doc.year)) {
+    return { record: doc, updated: false };
+  }
+
+  const force = Boolean(options?.forceRefresh);
+  const isKorDoc = String(doc.ksefInvoiceType || '').toUpperCase().startsWith('KOR');
+  const missingCorrRefs =
+    isKorDoc &&
+    (doc.ksefCorrectedKsefNumbers?.length || 0) === 0 &&
+    (doc.ksefCorrectedInvoiceNumbers?.length || 0) === 0;
+  const needsSettlementCheck = !doc.ksefSettlementChecked;
+
+  if (!force && !needsSettlementCheck && !missingCorrRefs) {
+    return { record: doc, updated: false };
+  }
+
+  const s3Res = await s3Client.send(
+    new GetObjectCommand({ Bucket: S3_BUCKET_MEDIA, Key: doc.ksefXmlS3Key })
+  );
+  const xmlStr = await s3Res.Body?.transformToString('utf-8');
+  if (!xmlStr) {
+    return { record: doc, updated: false };
+  }
+
+  const parsed = parseKsefInvoiceXml(xmlStr, doc.ksefNumber || doc.invoiceNumber || doc.id);
+  const beforeDoc = new DocumentRecord(doc);
+  let changed = false;
+
+  if (
+    (parsed.correctedInvoiceNumbers?.length || parsed.correctedKsefNumbers?.length) &&
+    (force ||
+      (doc.ksefCorrectedInvoiceNumbers?.length || 0) === 0 ||
+      (doc.ksefCorrectedKsefNumbers?.length || 0) === 0)
+  ) {
+    doc.ksefCorrectedInvoiceNumbers = parsed.correctedInvoiceNumbers || [];
+    doc.ksefCorrectedKsefNumbers = parsed.correctedKsefNumbers || [];
+    changed = true;
+  }
+
+  let amountsUpdated = false;
+  if (needsSettlementCheck || force) {
+    if (!doc.ksefSettlementChecked) {
+      doc.ksefSettlementChecked = true;
+      changed = true;
+    }
+
+    if (parsed.additionalChargesAmount !== 0 || force) {
+      const canOverwriteAmounts =
+        force ||
+        (!doc.originalCurrency &&
+          Math.abs((doc.grossAmount || 0) - parsed.invoiceSubtotalGrossAmount) <= 0.02);
+
+      if (
+        force ||
+        (doc.settlementCharges?.length || 0) === 0
+      ) {
+        doc.settlementCharges = parsed.settlementCharges;
+        doc.additionalChargesAmount = parsed.additionalChargesAmount;
+        doc.invoiceSubtotalGrossAmount =
+          parsed.additionalChargesAmount !== 0 ? parsed.invoiceSubtotalGrossAmount : undefined;
+        changed = true;
+      }
+
+      if (canOverwriteAmounts && !doc.originalCurrency) {
+        if (
+          Math.abs((doc.grossAmount || 0) - parsed.grossAmount) > 0.01 ||
+          Math.abs((doc.netAmount || 0) - parsed.netAmount) > 0.01 ||
+          Math.abs((doc.vatAmount || 0) - parsed.vatAmount) > 0.01
+        ) {
+          doc.grossAmount = parsed.grossAmount;
+          doc.vatAmount = parsed.vatAmount;
+          doc.netAmount = parsed.netAmount;
+          doc.invoiceSubtotalGrossAmount =
+            parsed.additionalChargesAmount !== 0 ? parsed.invoiceSubtotalGrossAmount : undefined;
+          amountsUpdated = true;
+          changed = true;
+        }
+      }
+    }
+  }
+
+  if (amountsUpdated) {
+    recomputeDocumentPaymentState(doc);
+  }
+
+  if (changed) {
+    doc.updatedAt = new Date().toISOString();
+    await ddb
+      .put({
+        TableName: DDB_TABLES.documents,
+        Item: JSON.parse(JSON.stringify(doc))
+      })
+      .catch(() => {});
+
+    if (amountsUpdated && doc.correctionGroupId && (doc.correctionGroupMembers?.length || 0) > 1) {
+      await syncDocumentRelations(ddb, DDB_TABLES, beforeDoc, doc, {
+        configurations: options?.configurations
+      }).catch(() => {});
+    }
+  }
+
+  return { record: doc, updated: changed };
 }

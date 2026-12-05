@@ -63,12 +63,13 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
 
   async ngOnInit(): Promise<void> {
     this.alreadyLinkedSet = new Set(this.alreadyLinkedIds || []);
+    const isNegativeDoc = (this.documentGrossAmount || 0) < -0.005;
     if (this.initialDirectionFilter) {
       this.directionFilter = this.initialDirectionFilter;
     } else if (this.documentType === 'COST') {
-      this.directionFilter = 'OUTFLOW';
+      this.directionFilter = isNegativeDoc ? 'INFLOW' : 'OUTFLOW';
     } else if (this.documentType === 'REVENUE') {
-      this.directionFilter = 'INFLOW';
+      this.directionFilter = isNegativeDoc ? 'OUTFLOW' : 'INFLOW';
     }
 
     if ((!this.transactions || this.transactions.length === 0) && this.year) {
@@ -192,7 +193,9 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
   }
 
   public get targetMatchAmount(): number {
-    return this.remainingToPay && this.remainingToPay > 0 ? this.remainingToPay : (this.documentGrossAmount || 0);
+    return this.remainingToPay && this.remainingToPay > 0
+      ? this.remainingToPay
+      : Math.abs(this.documentGrossAmount || 0);
   }
 
   public get effectiveDocumentNumber(): string {
@@ -331,11 +334,20 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
   }
 
   public isExactAmountMatch(tx: BankTransactionRecord): boolean {
-    const target = this.remainingToPay && this.remainingToPay > 0 ? this.remainingToPay : (this.documentGrossAmount || 0);
+    const target = this.remainingToPay && this.remainingToPay > 0
+      ? this.remainingToPay
+      : Math.abs(this.documentGrossAmount || 0);
     const targetCents = Math.round(target * 100);
     if (targetCents <= 0) return false;
-    if (this.documentType === 'COST' && tx.amount >= 0) return false;
-    if (this.documentType === 'REVENUE' && tx.amount <= 0) return false;
+    const isNegativeDoc = (this.documentGrossAmount || 0) < -0.005;
+    const expectInflow =
+      (this.documentType === 'REVENUE' && !isNegativeDoc) ||
+      (this.documentType === 'COST' && isNegativeDoc);
+    const expectOutflow =
+      (this.documentType === 'COST' && !isNegativeDoc) ||
+      (this.documentType === 'REVENUE' && isNegativeDoc);
+    if (expectOutflow && tx.amount >= 0) return false;
+    if (expectInflow && tx.amount <= 0) return false;
     if ((tx.currency || 'PLN').toUpperCase() !== (this.documentCurrency || 'PLN').toUpperCase()) return false;
     return (
       Math.round(Math.abs(tx.amount) * 100) === targetCents ||

@@ -8,10 +8,18 @@ import { FinancesNavigationService } from '../../../../services/finances-navigat
 import { FinancesService } from '../../../../services/finances.service';
 import { KsefSyncService } from '../../../../services/ksef-sync.service';
 import { AppService } from '../../../../app.service';
-import { DocumentRecord, DocumentLinkedTransaction, evaluateDocumentReconciliation } from '@models/accounting-document.model';
+import {
+  DocumentCompensationLink,
+  DocumentLinkedTransaction,
+  DocumentRecord,
+  DocumentRelationItem,
+  evaluateDocumentReconciliation
+} from '@models/accounting-document.model';
 import { AppPermission } from '@models/configurations.model';
 import { DocumentEditModalComponent } from '../../modals/document-edit-modal/document-edit-modal.component';
+import { CompensationModalComponent } from '../../modals/compensation-modal/compensation-modal.component';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip, formatExportAmount } from '../../utils/finances-table-export.util';
+import { formatFinanceAmount } from '../../../../utils/number-utils';
 
 const PAGE_SIZE_STORAGE_KEY = 'finances_docs_page_size';
 const ALLOWED_PAGE_SIZES = [25, 50, 100];
@@ -590,7 +598,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
       reasons.push(
         this.translate.instant('FINANCES.DOCUMENTS.DISCREPANCY_PAYMENT_HINT', {
           paid: summary.paidAmount.toFixed(2),
-          gross: summary.grossAmount.toFixed(2),
+          gross: summary.effectiveGrossAmount.toFixed(2),
           currency
         })
       );
@@ -608,6 +616,173 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
       );
     }
     return reasons.join(' • ');
+  }
+
+  isDocCorrection(doc: DocumentRecord): boolean {
+    return (
+      String(doc.ksefInvoiceType || '').toUpperCase().startsWith('KOR') ||
+      Number(doc.grossAmount) < 0 ||
+      (doc.documentRelations || []).some((r) => r.role === 'CORRECTION_OF')
+    );
+  }
+
+  getDocEffectiveGross(doc: DocumentRecord): number {
+    return doc.correctionGroupId && (doc.correctionGroupMembers?.length || 0) > 1 && doc.groupTargetGrossAmount !== undefined
+      ? doc.groupTargetGrossAmount
+      : doc.grossAmount;
+  }
+
+  getDocEffectivePaid(doc: DocumentRecord): number {
+    return doc.correctionGroupId && (doc.correctionGroupMembers?.length || 0) > 1 && doc.groupNetPaidAmount !== undefined
+      ? doc.groupNetPaidAmount
+      : doc.paidAmount;
+  }
+
+  hasAnyLinkInCol(doc: DocumentRecord): boolean {
+    return Boolean(
+      (doc.paymentOrigin === 'ADVANCE' && (doc.advanceId || doc.linkedAdvanceId)) ||
+      (doc.paymentOrigin === 'DELEGATION' && (doc.delegationId || doc.linkedDelegationId)) ||
+      (doc.linkedTransactions?.length || 0) > 0 ||
+      (doc.linkedCompensations?.length || 0) > 0 ||
+      this.getPrimaryCorrectionPillTarget(doc) ||
+      this.getReferenceRelations(doc).length > 0
+    );
+  }
+
+  getPrimaryCorrectionPillTarget(doc: DocumentRecord): { docId: string; invoiceNumber: string; year?: number } | null {
+    const members = doc.correctionGroupMembers || [];
+    if (members.length > 1) {
+      const otherRoot = members.find((m) => m.role === 'ROOT' && m.docId !== doc.id);
+      if (otherRoot) {
+        return { docId: otherRoot.docId, invoiceNumber: otherRoot.invoiceNumber, year: otherRoot.year };
+      }
+      const otherMember = members.find((m) => m.docId !== doc.id);
+      if (otherMember) {
+        return { docId: otherMember.docId, invoiceNumber: otherMember.invoiceNumber, year: otherMember.year };
+      }
+    }
+    const directCorr = (doc.documentRelations || []).find((r) => r.role === 'CORRECTION_OF' || r.role === 'CORRECTED_BY');
+    if (directCorr) {
+      return {
+        docId: directCorr.targetDocId,
+        invoiceNumber: directCorr.targetInvoiceNumber || directCorr.targetDocId,
+        year: directCorr.targetYear
+      };
+    }
+    return null;
+  }
+
+  getReferenceRelations(doc: DocumentRecord): DocumentRelationItem[] {
+    return (doc.documentRelations || []).filter((r) => r.role === 'REFERENCE');
+  }
+
+  getCorrectionPillLabel(doc: DocumentRecord, target: { invoiceNumber: string }): string {
+    const count = doc.correctionGroupMembers?.length || 0;
+    if (count > 2) {
+      return this.translate.instant('FINANCES.DOCUMENTS.CORR_GROUP_SHORT_PILL', { count });
+    }
+    const isCorr = this.isDocCorrection(doc);
+    return this.translate.instant(
+      isCorr ? 'FINANCES.DOCUMENTS.CORR_PILL_TO' : 'FINANCES.DOCUMENTS.CORR_PILL_BY',
+      { num: target.invoiceNumber }
+    );
+  }
+
+  getCorrectionGroupTooltip(doc: DocumentRecord): string {
+    const mode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
+    const members = doc.correctionGroupMembers || [];
+    if (members.length > 1) {
+      return members
+        .map((m) => `${m.invoiceNumber}: ${formatFinanceAmount(Number(m.grossAmount) || 0, mode, { currency: m.currency || 'PLN' })}`)
+        .join(' • ');
+    }
+    return (doc.documentRelations || [])
+      .filter((r) => r.role !== 'REFERENCE')
+      .map((r) => r.targetInvoiceNumber || r.targetDocId)
+      .join(', ');
+  }
+
+  getCompensationPillTooltip(comp: DocumentCompensationLink, currency?: string): string {
+    const mode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
+    const curr = currency || 'PLN';
+    const counter = (comp.counterpartyDocNumbers || []).join(', ');
+    return `${comp.compensationNumber} • ${formatFinanceAmount(Number(comp.amount), mode, { currency: curr })}${counter ? ` ↔ ${counter}` : ''}`;
+  }
+
+  getDocCorrectionStatusHint(doc: DocumentRecord): string {
+    if (!doc.correctionGroupId || (doc.correctionGroupMembers?.length || 0) <= 1) return '';
+    const mode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
+    const target = Number(doc.groupTargetGrossAmount) || 0;
+    const curr = doc.currency || 'PLN';
+    if (Math.abs(target) <= 0.005) {
+      return this.translate.instant('FINANCES.DOCUMENTS.HINT_CORRECTED_TO_ZERO');
+    }
+    return this.translate.instant('FINANCES.DOCUMENTS.HINT_AFTER_CORRECTION', {
+      amount: formatFinanceAmount(target, mode),
+      currency: curr
+    });
+  }
+
+  getDocCompensationStatusHint(doc: DocumentRecord): string {
+    const compAmt = Number(doc.compensatedAmount) || 0;
+    if (compAmt <= 0.005) return '';
+    const mode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
+    const curr = doc.currency || 'PLN';
+    const rem = Math.max(0, Math.round((this.getDocEffectiveGross(doc) - this.getDocEffectivePaid(doc)) * 100) / 100);
+    if (rem <= 0.01) {
+      return this.translate.instant('FINANCES.DOCUMENTS.HINT_COMPENSATED_FULL', {
+        comp: formatFinanceAmount(compAmt, mode),
+        currency: curr
+      });
+    }
+    return this.translate.instant('FINANCES.DOCUMENTS.HINT_COMPENSATED_PARTIAL', {
+      comp: formatFinanceAmount(compAmt, mode),
+      rem: formatFinanceAmount(rem, mode),
+      currency: curr
+    });
+  }
+
+  getSettlementChargesTooltip(doc: DocumentRecord): string {
+    const items = doc.settlementCharges || [];
+    if (items.length === 0) return '';
+    const mode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
+    const curr = doc.currency || 'PLN';
+    return items
+      .map((sc) => {
+        const rawAmt = Number(sc.amount) || 0;
+        const signedAmt = sc.kind === 'DEDUCTION' && rawAmt > 0 ? -rawAmt : rawAmt;
+        return `${formatFinanceAmount(signedAmt, mode, { currency: curr, forceSign: true })}${sc.reason ? ` (${sc.reason})` : ''}`;
+      })
+      .join(' • ');
+  }
+
+  async openCompensationsModal(initialCompensationId?: string): Promise<void> {
+    const modal = await this.modalCtrl.create({
+      component: CompensationModalComponent,
+      componentProps: {
+        year: this.stateService.activeYear,
+        canEdit: this.canEdit && !this.isArchived,
+        ...(initialCompensationId ? { initialCompensationId } : {})
+      },
+      cssClass: 'modal-large'
+    });
+    await modal.present();
+    const { data, role } = await modal.onWillDismiss();
+    if (role === 'saved' || data?.changed) {
+      await this.loadDocumentsPage(this.stateService.activeYear, { forceRefresh: true });
+    }
+  }
+
+  openCompensationById(compId: string, event?: Event): void {
+    if (event) event.stopPropagation();
+    if (!compId) return;
+    void this.openCompensationsModal(compId);
+  }
+
+  jumpToDocument(docId: string, docYear?: number, event?: Event): void {
+    if (event) event.stopPropagation();
+    if (!docId) return;
+    this.navService.jumpToDocument(docId, docYear || this.stateService.activeYear);
   }
 
   async openAddDocumentModal(): Promise<void> {
@@ -743,6 +918,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   }
 
   async exportDocuments(format: 'CSV' | 'PDF'): Promise<void> {
+    if (!this.stateService.canExport) return;
     const year = this.stateService.activeYear;
     const isEn = this.app.currentLanguage === 'en';
     const loading = await this.loadingCtrl.create({

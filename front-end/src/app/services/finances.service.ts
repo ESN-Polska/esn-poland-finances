@@ -1,5 +1,8 @@
 import { Injectable, inject } from '@angular/core';
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
+import { Platform } from '@ionic/angular';
 import { IDEAApiService } from '@idea-ionic/common';
+import { firstValueFrom } from 'rxjs';
 import { AnnualBudget, BudgetAmendment, BudgetAmendmentDraft, DynamicBudgetCategory } from '@models/annual-budget.model';
 import { DocumentRecord } from '@models/accounting-document.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
@@ -11,6 +14,7 @@ import {
   MeetingRecord,
   AdvanceRecord,
   DelegationRecord,
+  DocumentCompensationRecord,
   SectionSubAccount,
   InternalTransfer,
   TermDeposit,
@@ -71,6 +75,8 @@ const MAX_CACHE_ENTRIES = 50;
 @Injectable({ providedIn: 'root' })
 export class FinancesService {
   private api = inject(IDEAApiService);
+  private http = inject(HttpClient);
+  private platform = inject(Platform);
 
   private readonly documentsCache = new Map<string, CacheEntry<any>>();
   private readonly transactionsCache = new Map<string, CacheEntry<any>>();
@@ -309,11 +315,24 @@ export class FinancesService {
     });
   }
 
+  public async getDocumentById(id: string, options?: { refreshXml?: boolean }): Promise<DocumentRecord> {
+    const raw = await this.api.getResource(
+      ['accounting-documents', id],
+      options?.refreshXml ? { params: { refreshXml: '1' } } : undefined
+    );
+    return new DocumentRecord(raw);
+  }
+
   public async saveDocument(doc: DocumentRecord): Promise<DocumentRecord> {
     const raw = await this.api.putResource('accounting-documents', { body: doc });
     const saved = new DocumentRecord(raw);
-    this.invalidateDocumentsCache(saved.year || doc.year);
-    this.invalidateTransactionsCache(saved.year || doc.year);
+    if ((doc.documentRelations?.length || 0) > 0 || (saved.correctionGroupMembers?.length || 0) > 1) {
+      this.invalidateDocumentsCache();
+      this.invalidateTransactionsCache();
+    } else {
+      this.invalidateDocumentsCache(saved.year || doc.year);
+      this.invalidateTransactionsCache(saved.year || doc.year);
+    }
     return saved;
   }
 
@@ -577,9 +596,28 @@ export class FinancesService {
     return new TermDeposit(raw);
   }
 
+  public async getCompensations(year: number): Promise<DocumentCompensationRecord[]> {
+    const raw = await this.api.getResource(['financial-subledgers', 'compensations'], { params: { year } });
+    return Array.isArray(raw) ? raw.map((x) => new DocumentCompensationRecord(x)) : [];
+  }
+
+  public async saveCompensation(comp: DocumentCompensationRecord): Promise<DocumentCompensationRecord> {
+    const raw = await this.api.putResource('financial-subledgers', {
+      body: { subledgerType: 'compensations', ...comp }
+    });
+    const saved = new DocumentCompensationRecord(raw);
+    this.invalidateDocumentsCache();
+    this.invalidateTransactionsCache();
+    return saved;
+  }
+
+  public async deleteCompensation(id: string, _year?: number): Promise<void> {
+    await this.deleteSubledgerItem('compensations', id);
+  }
+
   public async deleteSubledgerItem(type: string, id: string): Promise<void> {
     await this.api.deleteResource(['financial-subledgers', type, id]);
-    if (type === 'delegations' || type === 'advances') {
+    if (type === 'delegations' || type === 'advances' || type === 'compensations') {
       this.invalidateDocumentsCache();
       this.invalidateTransactionsCache();
     }
@@ -609,6 +647,14 @@ export class FinancesService {
     ksefConfig?: KsefModuleConfiguration;
   }> {
     return await this.api.getResource(['ksef', 'status']);
+  }
+
+  public async saveKsefConfig(ksefConfig: Partial<KsefModuleConfiguration>): Promise<{
+    success: boolean;
+    ksefConfig: KsefModuleConfiguration;
+    updatedAt?: string;
+  }> {
+    return await this.api.putResource(['ksef', 'status'], { body: { ksefConfig } });
   }
 
   public async saveKsefCredentials(payload: {
@@ -646,7 +692,49 @@ export class FinancesService {
     syncState?: KsefSyncStateRecord;
     summary?: KsefSyncRunSummary;
   }> {
-    return await this.api.postResource(['ksef', 'sync'], { body: options || {} });
+    // Use HttpClient directly because IDEAApiService only treats status === 200 as success
+    // and rejects HTTP 202 Accepted returned by async /ksef/sync.
+    const baseUrl = (this.api.baseURL || '').replace(/\/+$/, '');
+    const url = `${baseUrl}/ksef/sync`;
+
+    const headers: Record<string, string> = {};
+    if (this.api.authToken) {
+      headers['Authorization'] =
+        typeof this.api.authToken === 'function' ? await this.api.authToken() : this.api.authToken;
+    }
+    if (this.api.apiKey) {
+      headers['X-API-Key'] = this.api.apiKey;
+    }
+
+    let params = new HttpParams()
+      .set('_v', this.api.appVersion || '?')
+      .set('_p', this.platform.platforms().join(' '));
+    if (this.api.appBundle) {
+      params = params.set('_b', this.api.appBundle);
+    }
+
+    try {
+      return await firstValueFrom(
+        this.http.post<{
+          success: boolean;
+          accepted?: boolean;
+          started?: boolean;
+          alreadyRunning?: boolean;
+          runId?: string;
+          syncState?: KsefSyncStateRecord;
+          summary?: KsefSyncRunSummary;
+        }>(url, options || {}, { headers, params })
+      );
+    } catch (err: any) {
+      if (err instanceof HttpErrorResponse) {
+        const serverMessage =
+          typeof err.error === 'object' && err.error !== null && typeof err.error.message === 'string'
+            ? err.error.message
+            : '';
+        throw new Error(serverMessage);
+      }
+      throw err;
+    }
   }
 
   public async importSingleKsefInvoice(ksefNumber: string): Promise<{

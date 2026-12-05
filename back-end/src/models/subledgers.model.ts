@@ -1,7 +1,7 @@
 import { Resource } from 'idea-toolbox';
 import { Currency } from './financial-request.model';
-import { DocumentAttachmentItem } from './accounting-document.model';
-import { normalizeNipList } from './nip.util';
+import { AccountingDocumentType, DocumentAttachmentItem } from './accounting-document.model';
+import { normalizeNipList, normalizeTaxId } from './nip.util';
 
 // ==========================================
 // 1. MONTHLY RECONCILIATION (SUMMARY SUBTAB)
@@ -1166,4 +1166,106 @@ export function getTermDepositYearAmounts(
     yearInterest: roundedYearInterest,
     currentBalance
   };
+}
+
+// ==========================================
+// 7. DOCUMENT COMPENSATIONS (MUTUAL OFFSETTING)
+// ==========================================
+
+export interface CompensationLineItem {
+  docId: string;
+  year: number;
+  documentType: AccountingDocumentType; // 'COST' | 'REVENUE'
+  invoiceNumber: string;
+  issuedOn?: string;
+  currency: string;
+  /** Positive offset amount in the document's currency */
+  compensatedAmount: number;
+}
+
+export class DocumentCompensationRecord extends Resource {
+  id: string;
+  year: number;
+  compensationNumber: string; // e.g. "KOMP/01/2026"
+  compensationDate: string; // YYYY-MM-DD
+  counterpartyName: string;
+  counterpartyTaxId?: string;
+  currency: Currency;
+  costItems: CompensationLineItem[];
+  revenueItems: CompensationLineItem[];
+  totalCompensatedAmount: number;
+  attachments?: DocumentAttachmentItem[];
+  notes?: string;
+  createdAt?: string;
+  updatedAt?: string;
+
+  constructor(data?: any) {
+    super();
+    if (data) {
+      this.load(data);
+    }
+  }
+
+  load(x: any): void {
+    super.load(x);
+    this.id = this.clean(x.id, String);
+    this.year = this.clean(x.year, Number, new Date().getFullYear());
+    this.compensationNumber = this.clean(x.compensationNumber, String, '').trim();
+    this.compensationDate = this.clean(x.compensationDate, String, new Date().toISOString().substring(0, 10)).substring(0, 10);
+    this.counterpartyName = this.clean(x.counterpartyName, String, '').trim();
+    this.counterpartyTaxId = normalizeTaxId(this.clean(x.counterpartyTaxId, String, ''));
+    this.currency = (this.clean(x.currency, String, 'PLN').toUpperCase() === 'EUR' ? 'EUR' : 'PLN') as Currency;
+
+    const cleanItems = (arr: any, fallbackType: AccountingDocumentType): CompensationLineItem[] =>
+      Array.isArray(arr)
+        ? arr
+            .filter((item: any) => item && item.docId)
+            .map((item: any) => ({
+              docId: this.clean(item.docId, String, '').trim(),
+              year: this.clean(item.year, Number, this.year),
+              documentType: (item.documentType === 'REVENUE' ? 'REVENUE' : fallbackType) as AccountingDocumentType,
+              invoiceNumber: this.clean(item.invoiceNumber, String, ''),
+              issuedOn: this.clean(item.issuedOn, String, ''),
+              currency: this.clean(item.currency, String, this.currency).toUpperCase(),
+              compensatedAmount: Math.round((this.clean(item.compensatedAmount, Number, 0) || 0) * 100) / 100
+            }))
+        : [];
+
+    this.costItems = cleanItems(x.costItems, 'COST');
+    this.revenueItems = cleanItems(x.revenueItems, 'REVENUE');
+
+    const costSum = Math.round(this.costItems.reduce((s, i) => s + (Number(i.compensatedAmount) || 0), 0) * 100) / 100;
+    this.totalCompensatedAmount = this.clean(x.totalCompensatedAmount, Number, costSum);
+
+    this.attachments = Array.isArray(x.attachments) ? x.attachments : [];
+    this.notes = this.clean(x.notes, String, '');
+    this.createdAt = x.createdAt ? String(x.createdAt) : undefined;
+    this.updatedAt = x.updatedAt ? String(x.updatedAt) : undefined;
+  }
+}
+
+/**
+ * Scales a compensation side's line items down sequentially so their total equals `targetTotal`
+ * when the two sides of a mutual compensation differ.
+ */
+export function scaleCompensationSideToTarget(
+  items: CompensationLineItem[],
+  targetTotal: number
+): CompensationLineItem[] {
+  const target = Math.max(0, Math.round((Number(targetTotal) || 0) * 100) / 100);
+  const currentSum = Math.round(items.reduce((s, i) => s + (Number(i.compensatedAmount) || 0), 0) * 100) / 100;
+  if (currentSum <= target + 0.005 || items.length === 0) {
+    return items.map((i) => ({ ...i }));
+  }
+
+  let remaining = target;
+  return items.map((item, idx) => {
+    const raw = Math.max(0, Math.round((Number(item.compensatedAmount) || 0) * 100) / 100);
+    const nextAmt =
+      idx === items.length - 1
+        ? Math.max(0, Math.round(remaining * 100) / 100)
+        : Math.max(0, Math.round(Math.min(raw, remaining) * 100) / 100);
+    remaining = Math.max(0, Math.round((remaining - nextAmt) * 100) / 100);
+    return { ...item, compensatedAmount: nextAmt };
+  });
 }

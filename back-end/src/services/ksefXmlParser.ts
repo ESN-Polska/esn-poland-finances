@@ -1,5 +1,10 @@
 import { XMLParser } from 'fast-xml-parser';
-import { AccountingDocumentType, DocumentRecord, DocumentThirdParty } from '../models/accounting-document.model';
+import {
+  AccountingDocumentType,
+  DocumentRecord,
+  DocumentSettlementChargeItem,
+  DocumentThirdParty
+} from '../models/accounting-document.model';
 import { normalizeNip, normalizeTaxId } from '../models/nip.util';
 
 export interface ParsedKsefLineItem {
@@ -33,9 +38,113 @@ export interface ParsedKsefInvoice {
   netAmount: number;
   vatAmount: number;
   grossAmount: number;
+  invoiceSubtotalGrossAmount: number;
+  additionalChargesAmount: number;
+  settlementCharges: DocumentSettlementChargeItem[];
   sellerBankAccount?: string;
+  correctedInvoiceNumbers?: string[];
+  correctedKsefNumbers?: string[];
   lineItems: ParsedKsefLineItem[];
   notesSummary: string;
+}
+
+export function extractKsefCorrectionReferences(fa: any): {
+  correctedInvoiceNumbers: string[];
+  correctedKsefNumbers: string[];
+} {
+  const corrList = asArray(fa?.DaneFaKorygowanej);
+  const invNums = new Set<string>();
+  const ksefNums = new Set<string>();
+  for (const c of corrList) {
+    if (!c || typeof c !== 'object') continue;
+    const nrFa = String(c.NrFaKorygowanej || '').trim();
+    const nrKsef = String(c.NrKSeFFaKorygowanej || '').trim();
+    if (nrFa) invNums.add(nrFa);
+    if (nrKsef) ksefNums.add(nrKsef);
+  }
+  return {
+    correctedInvoiceNumbers: Array.from(invNums),
+    correctedKsefNumbers: Array.from(ksefNums)
+  };
+}
+
+export function extractKsefSettlementCharges(fa: any): {
+  settlementCharges: DocumentSettlementChargeItem[];
+  additionalChargesAmount: number;
+} {
+  const rozliczenie = fa?.Rozliczenie;
+  if (!rozliczenie || typeof rozliczenie !== 'object') {
+    return { settlementCharges: [], additionalChargesAmount: 0 };
+  }
+
+  const items: DocumentSettlementChargeItem[] = [];
+  let chargeSum = 0;
+  let deductionSum = 0;
+
+  for (const [idx, c] of asArray(rozliczenie.Obciazenia).entries()) {
+    if (!c || typeof c !== 'object') continue;
+    const amount = round2(toNumber(c.Kwota));
+    if (amount <= 0) continue;
+    chargeSum = round2(chargeSum + amount);
+    items.push({
+      id: `ksef_chg_${idx + 1}`,
+      kind: 'CHARGE',
+      amount,
+      reason: String(c.Powod || '').trim(),
+      source: 'KSEF'
+    });
+  }
+
+  for (const [idx, d] of asArray(rozliczenie.Odliczenia).entries()) {
+    if (!d || typeof d !== 'object') continue;
+    const amount = round2(toNumber(d.Kwota));
+    if (amount <= 0) continue;
+    deductionSum = round2(deductionSum + amount);
+    items.push({
+      id: `ksef_ded_${idx + 1}`,
+      kind: 'DEDUCTION',
+      amount: -amount,
+      reason: String(d.Powod || '').trim(),
+      source: 'KSEF'
+    });
+  }
+
+  const effectiveCharges =
+    chargeSum > 0
+      ? chargeSum
+      : rozliczenie.SumaObciazen !== undefined
+      ? round2(toNumber(rozliczenie.SumaObciazen))
+      : 0;
+  if (chargeSum === 0 && effectiveCharges > 0) {
+    items.push({
+      id: 'ksef_chg_sum',
+      kind: 'CHARGE',
+      amount: effectiveCharges,
+      reason: 'SumaObciazen',
+      source: 'KSEF'
+    });
+  }
+
+  const effectiveDeductions =
+    deductionSum > 0
+      ? deductionSum
+      : rozliczenie.SumaOdliczen !== undefined
+      ? round2(toNumber(rozliczenie.SumaOdliczen))
+      : 0;
+  if (deductionSum === 0 && effectiveDeductions > 0) {
+    items.push({
+      id: 'ksef_ded_sum',
+      kind: 'DEDUCTION',
+      amount: -effectiveDeductions,
+      reason: 'SumaOdliczen',
+      source: 'KSEF'
+    });
+  }
+
+  return {
+    settlementCharges: items,
+    additionalChargesAmount: round2(effectiveCharges - effectiveDeductions)
+  };
 }
 
 const xmlParser = new XMLParser({
@@ -123,8 +232,8 @@ export function parseKsefInvoiceXml(xmlContent: string, ksefNumber: string): Par
   const bankAccounts = asArray(fa.Platnosc?.RachunekBankowy);
   const sellerBankAccount = bankAccounts.length > 0 ? String(bankAccounts[0]?.NrRB || '').replace(/\s+/g, '') : '';
 
-  // Totals in FA(3): P_15 is gross total; P_13_* are net bases, P_14_* are VAT sums
-  const grossAmount = toNumber(fa.P_15);
+  // Totals in FA(3): P_15 is VAT-invoice gross total; Rozliczenie/Obciazenia/Odliczenia hold non-VAT charges (e.g. deposits/kaucja)
+  const invoiceSubtotalGrossAmount = toNumber(fa.P_15);
 
   const netKeys = [
     'P_13_1', 'P_13_2', 'P_13_3', 'P_13_4', 'P_13_5',
@@ -148,8 +257,12 @@ export function parseKsefInvoiceXml(xmlContent: string, ksefNumber: string): Par
     }
   }
 
+  const settlement = extractKsefSettlementCharges(fa);
+  const additionalChargesAmount = settlement.additionalChargesAmount;
   const vatAmount = round2(vatSum);
-  const netAmount = hasAnyNet ? round2(netSum) : round2(grossAmount - vatAmount);
+  const baseNetAmount = hasAnyNet ? round2(netSum) : round2(invoiceSubtotalGrossAmount - vatAmount);
+  const grossAmount = round2(invoiceSubtotalGrossAmount + additionalChargesAmount);
+  const netAmount = round2(baseNetAmount + additionalChargesAmount);
 
   const sellerName = extractPartyName(podmiot1.DaneIdentyfikacyjne);
   const sellerNip = extractPartyTaxId(podmiot1.DaneIdentyfikacyjne);
@@ -186,6 +299,7 @@ export function parseKsefInvoiceXml(xmlContent: string, ksefNumber: string): Par
   const originalCurrency = rawCurrency !== 'PLN' && rawCurrency !== 'EUR' ? rawCurrency : undefined;
   const currencyPrefix = originalCurrency ? `[${grossAmount.toFixed(2)} ${originalCurrency}] ` : '';
   const notesSummary = `${currencyPrefix}${topItemNames.join('; ')}`.trim().slice(0, 300);
+  const corrRefs = extractKsefCorrectionReferences(fa);
 
   return {
     ksefNumber,
@@ -206,7 +320,12 @@ export function parseKsefInvoiceXml(xmlContent: string, ksefNumber: string): Par
     netAmount,
     vatAmount,
     grossAmount,
+    invoiceSubtotalGrossAmount,
+    additionalChargesAmount,
+    settlementCharges: settlement.settlementCharges,
     sellerBankAccount: sellerBankAccount || undefined,
+    correctedInvoiceNumbers: corrRefs.correctedInvoiceNumbers,
+    correctedKsefNumbers: corrRefs.correctedKsefNumbers,
     lineItems,
     notesSummary
   };
@@ -276,6 +395,46 @@ export function mapKsefInvoiceToDocumentRecord(params: {
 
   const baseData: any = existing ? { ...existing } : {};
 
+  const shouldBackfillLegacySettlement =
+    Boolean(existing) &&
+    !existing!.ksefSettlementChecked &&
+    parsed.additionalChargesAmount !== 0;
+  const legacyMatchesInvoiceSubtotal =
+    Boolean(existing) &&
+    Math.abs((existing!.grossAmount || 0) - parsed.invoiceSubtotalGrossAmount) <= 0.02;
+
+  const resolvedGrossAmount =
+    existing?.grossAmount !== undefined
+      ? shouldBackfillLegacySettlement && legacyMatchesInvoiceSubtotal
+        ? parsed.grossAmount
+        : existing.grossAmount
+      : parsed.grossAmount;
+  const resolvedNetAmount =
+    existing?.netAmount !== undefined
+      ? shouldBackfillLegacySettlement && legacyMatchesInvoiceSubtotal
+        ? parsed.netAmount
+        : existing.netAmount
+      : parsed.netAmount;
+
+  const resolvedSettlementCharges =
+    existing && existing.ksefSettlementChecked
+      ? existing.settlementCharges || []
+      : existing?.settlementCharges && existing.settlementCharges.length > 0
+      ? existing.settlementCharges
+      : parsed.settlementCharges;
+  const resolvedAdditionalChargesAmount =
+    existing && existing.ksefSettlementChecked
+      ? existing.additionalChargesAmount || 0
+      : existing?.settlementCharges && existing.settlementCharges.length > 0
+      ? existing.additionalChargesAmount || 0
+      : parsed.additionalChargesAmount;
+  const resolvedInvoiceSubtotalGrossAmount =
+    existing && existing.ksefSettlementChecked
+      ? existing.invoiceSubtotalGrossAmount
+      : resolvedAdditionalChargesAmount !== 0
+      ? parsed.invoiceSubtotalGrossAmount
+      : existing?.invoiceSubtotalGrossAmount;
+
   return new DocumentRecord({
     ...baseData,
     id: existing?.id || `ksef_${parsed.ksefNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}`,
@@ -292,15 +451,25 @@ export function mapKsefInvoiceToDocumentRecord(params: {
     ksefSyncedAt: nowIso,
     ksefInvoiceType: parsed.invoiceType,
     ksefXmlS3Key: params.xmlS3Key || existing?.ksefXmlS3Key || '',
+    ksefCorrectedInvoiceNumbers: parsed.correctedInvoiceNumbers?.length
+      ? parsed.correctedInvoiceNumbers
+      : existing?.ksefCorrectedInvoiceNumbers || [],
+    ksefCorrectedKsefNumbers: parsed.correctedKsefNumbers?.length
+      ? parsed.correctedKsefNumbers
+      : existing?.ksefCorrectedKsefNumbers || [],
+    ksefSettlementChecked: true,
     sellerBankAccount: parsed.sellerBankAccount || existing?.sellerBankAccount || '',
     issuedOn: existing?.issuedOn || parsed.issuedOn,
     saleDate: existing?.saleDate || parsed.saleDate,
     paymentDeadline: existing?.paymentDeadline || parsed.paymentDeadline || '',
     currency: existing?.currency || parsed.currency,
     originalCurrency: parsed.originalCurrency || existing?.originalCurrency || '',
-    grossAmount: existing?.grossAmount !== undefined ? existing.grossAmount : parsed.grossAmount,
+    grossAmount: resolvedGrossAmount,
     vatAmount: existing?.vatAmount !== undefined ? existing.vatAmount : parsed.vatAmount,
-    netAmount: existing?.netAmount !== undefined ? existing.netAmount : parsed.netAmount,
+    netAmount: resolvedNetAmount,
+    invoiceSubtotalGrossAmount: resolvedInvoiceSubtotalGrossAmount,
+    additionalChargesAmount: resolvedAdditionalChargesAmount,
+    settlementCharges: resolvedSettlementCharges,
     paymentOrigin: existing?.paymentOrigin || 'TRANSACTIONS',
     linkedTransactions: existing?.linkedTransactions || [],
     // Keep codeAllocations manual/empty on new KSeF imports

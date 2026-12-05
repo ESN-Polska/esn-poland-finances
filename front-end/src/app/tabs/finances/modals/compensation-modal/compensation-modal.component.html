@@ -1,0 +1,300 @@
+<ion-header>
+  <ion-toolbar>
+    <ion-buttons slot="start" *ngIf="viewMode === 'FORM' && !preselectedDoc">
+      <ion-button (click)="backToList()">
+        <ion-icon slot="icon-only" name="arrow-back-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+    <ion-title>
+      {{
+        viewMode === 'LIST'
+          ? ('FINANCES.COMPENSATIONS.TITLE' | translate)
+          : (editingId ? 'FINANCES.COMPENSATIONS.EDIT_TITLE' : 'FINANCES.COMPENSATIONS.ADD_TITLE') | translate
+      }}
+    </ion-title>
+    <ion-buttons slot="end">
+      <ion-button (click)="dismiss()">
+        <ion-icon slot="icon-only" name="close"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="modalContent">
+  <div class="compContainer">
+    <!-- Loading -->
+    <div class="loadingBox" *ngIf="loading">
+      <ion-spinner name="crescent"></ion-spinner>
+      <span>{{ 'COMMON.LOADING' | translate }}</span>
+    </div>
+
+    <!-- Registry List View -->
+    <ng-container *ngIf="!loading && viewMode === 'LIST'">
+      <div class="listTopBar">
+        <p class="descText">{{ 'FINANCES.COMPENSATIONS.LIST_DESC' | translate }}</p>
+        <ion-button *ngIf="canEdit && !isYearClosed(year)" fill="solid" color="primary" size="small" (click)="startNew()">
+          <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+          {{ 'FINANCES.COMPENSATIONS.ADD_TITLE' | translate }}
+        </ion-button>
+      </div>
+
+      <div class="emptyStateBox" *ngIf="compensations.length === 0">
+        {{ 'FINANCES.COMPENSATIONS.EMPTY_LIST' | translate:{ year: year } }}
+      </div>
+
+      <div class="compCardsList" *ngIf="compensations.length > 0">
+        <div class="compCard" *ngFor="let c of compensations" (click)="openEditForm(c)">
+          <div class="compCardTop">
+            <span class="numBadge">{{ c.compensationNumber }}</span>
+            <span class="dateVal">{{ c.compensationDate | appDate }}</span>
+            <strong class="partyVal">{{ c.counterpartyName }}</strong>
+            <span class="nipTag" *ngIf="c.counterpartyTaxId">NIP: {{ c.counterpartyTaxId }}</span>
+            <strong class="totalVal">{{ c.totalCompensatedAmount | financeNumber:{ currency: c.currency } }}</strong>
+          </div>
+
+          <div class="compPairsRow" (click)="$event.stopPropagation()">
+            <div class="pairCol">
+              <span class="sideLbl cost">{{ 'FINANCES.COMPENSATIONS.SIDE_COST' | translate }}</span>
+              <button
+                type="button"
+                class="docRefChip"
+                *ngFor="let ci of c.costItems"
+                (click)="jumpToDoc(ci.docId, ci.year)"
+              >
+                {{ ci.invoiceNumber }} ({{ ci.compensatedAmount | financeNumber:{ currency: ci.currency } }})
+              </button>
+            </div>
+            <ion-icon name="swap-horizontal-outline" class="swapMidIcon"></ion-icon>
+            <div class="pairCol">
+              <span class="sideLbl rev">{{ 'FINANCES.COMPENSATIONS.SIDE_REVENUE' | translate }}</span>
+              <button
+                type="button"
+                class="docRefChip"
+                *ngFor="let ri of c.revenueItems"
+                (click)="jumpToDoc(ri.docId, ri.year)"
+              >
+                {{ ri.invoiceNumber }} ({{ ri.compensatedAmount | financeNumber:{ currency: ri.currency } }})
+              </button>
+            </div>
+          </div>
+
+          <div class="compCardFooter" *ngIf="canEdit && !isYearClosed(year)" (click)="$event.stopPropagation()">
+            <button type="button" class="deleteTextBtn" (click)="deleteCompensation(c)">
+              <ion-icon name="trash-outline"></ion-icon>
+              {{ 'COMMON.DELETE' | translate }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </ng-container>
+
+    <!-- Create/Edit Form View -->
+    <ng-container *ngIf="!loading && viewMode === 'FORM'">
+      <div class="formSection">
+        <div class="fieldsGrid">
+          <div class="inputField">
+            <label class="fieldLabel">{{ 'FINANCES.COMPENSATIONS.FIELD_NUMBER' | translate }} *</label>
+            <input type="text" class="stdInput" [(ngModel)]="compensationNumber" [disabled]="!canEdit" />
+          </div>
+          <div class="inputField">
+            <label class="fieldLabel">{{ 'FINANCES.COMPENSATIONS.FIELD_DATE' | translate }} *</label>
+            <input type="date" class="stdInput" [(ngModel)]="compensationDate" [disabled]="!canEdit" />
+          </div>
+          <div class="inputField">
+            <label class="fieldLabel">{{ 'FINANCES.COMPENSATIONS.FIELD_COUNTERPARTY' | translate }}</label>
+            <input type="text" class="stdInput" [(ngModel)]="counterpartyName" [disabled]="!canEdit" />
+          </div>
+          <div class="inputField">
+            <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.FIELD_NIP' | translate }}</label>
+            <input type="text" class="stdInput" [(ngModel)]="counterpartyTaxId" [disabled]="!canEdit" />
+          </div>
+          <div class="inputField">
+            <label class="fieldLabel">{{ 'COMMON.CURRENCY' | translate }}</label>
+            <select class="stdSelect" [ngModel]="currency" (ngModelChange)="onCurrencyChange($event)" [disabled]="!canEdit">
+              <option value="PLN">PLN</option>
+              <option value="EUR">EUR</option>
+            </select>
+          </div>
+        </div>
+
+        <label class="adjYearToggle">
+          <input type="checkbox" [(ngModel)]="includeAdjacentOpenYears" />
+          <span>{{ 'FINANCES.COMPENSATIONS.INCLUDE_ADJACENT_OPEN_YEARS' | translate }}</span>
+        </label>
+      </div>
+
+      <!-- Two-sided selection grid -->
+      <div class="twoSidesGrid">
+        <!-- COST SIDE -->
+        <div class="sidePanel costSide">
+          <div class="sideHeader">
+            <h5>{{ 'FINANCES.COMPENSATIONS.SIDE_COST' | translate }}</h5>
+            <span class="sideSum">{{ costTotal | financeNumber:{ currency: currency } }}</span>
+          </div>
+
+          <div class="selectedLinesList" *ngIf="costItems.length > 0">
+            <div class="selectedLine" *ngFor="let item of costItems; let i = index">
+              <div class="lineInfo">
+                <strong>{{ item.invoiceNumber }}</strong>
+                <span *ngIf="item.issuedOn">{{ item.issuedOn | appDate }}</span>
+              </div>
+              <input
+                type="number"
+                step="0.01"
+                class="amtInput"
+                [(ngModel)]="item.compensatedAmount"
+                [disabled]="!canEdit"
+              />
+              <button *ngIf="canEdit" type="button" class="removeIconBtn" (click)="removeLine('COST', i)">
+                <ion-icon name="close-circle-outline"></ion-icon>
+              </button>
+            </div>
+          </div>
+
+          <div class="pickerSubBox" *ngIf="canEdit">
+            <input
+              type="text"
+              class="stdInput smallSearch"
+              [(ngModel)]="costSearchQuery"
+              [placeholder]="'FINANCES.COMPENSATIONS.SEARCH_COST_PH' | translate"
+            />
+            <div class="candidatesList" *ngIf="getCandidates('COST') as costCands">
+              <button
+                type="button"
+                class="candRowBtn"
+                *ngFor="let d of costCands"
+                (click)="addDocToSide(d, 'COST')"
+              >
+                <div class="cLeft">
+                  <strong>{{ d.invoiceNumber || d.ksefNumber }}</strong>
+                  <span>{{ getDocPartyLabel(d) }} • {{ d.issuedOn | appDate }}</span>
+                </div>
+                <span class="cAmt">{{ getDocRemaining(d) | financeNumber:{ currency: currency } }}</span>
+              </button>
+              <div class="noCands" *ngIf="costCands.length === 0">
+                {{ 'FINANCES.COMPENSATIONS.NO_CANDIDATES' | translate }}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- REVENUE SIDE -->
+        <div class="sidePanel revSide">
+          <div class="sideHeader">
+            <h5>{{ 'FINANCES.COMPENSATIONS.SIDE_REVENUE' | translate }}</h5>
+            <span class="sideSum">{{ revenueTotal | financeNumber:{ currency: currency } }}</span>
+          </div>
+
+          <div class="selectedLinesList" *ngIf="revenueItems.length > 0">
+            <div class="selectedLine" *ngFor="let item of revenueItems; let i = index">
+              <div class="lineInfo">
+                <strong>{{ item.invoiceNumber }}</strong>
+                <span *ngIf="item.issuedOn">{{ item.issuedOn | appDate }}</span>
+              </div>
+              <input
+                type="number"
+                step="0.01"
+                class="amtInput"
+                [(ngModel)]="item.compensatedAmount"
+                [disabled]="!canEdit"
+              />
+              <button *ngIf="canEdit" type="button" class="removeIconBtn" (click)="removeLine('REVENUE', i)">
+                <ion-icon name="close-circle-outline"></ion-icon>
+              </button>
+            </div>
+          </div>
+
+          <div class="pickerSubBox" *ngIf="canEdit">
+            <input
+              type="text"
+              class="stdInput smallSearch"
+              [(ngModel)]="revSearchQuery"
+              [placeholder]="'FINANCES.COMPENSATIONS.SEARCH_REV_PH' | translate"
+            />
+            <div class="candidatesList" *ngIf="getCandidates('REVENUE') as revCands">
+              <button
+                type="button"
+                class="candRowBtn"
+                *ngFor="let d of revCands"
+                (click)="addDocToSide(d, 'REVENUE')"
+              >
+                <div class="cLeft">
+                  <strong>{{ d.invoiceNumber || d.ksefNumber }}</strong>
+                  <span>{{ getDocPartyLabel(d) }} • {{ d.issuedOn | appDate }}</span>
+                </div>
+                <span class="cAmt">{{ getDocRemaining(d) | financeNumber:{ currency: currency } }}</span>
+              </button>
+              <div class="noCands" *ngIf="revCands.length === 0">
+                {{ 'FINANCES.COMPENSATIONS.NO_CANDIDATES' | translate }}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Balance Summary Bar -->
+      <div
+        class="balanceBanner"
+        [class.ok]="isBalanced"
+        [class.info]="!isBalanced && costTotal > 0 && revenueTotal > 0"
+        [class.warn]="costTotal <= 0 || revenueTotal <= 0"
+      >
+        <div class="balText">
+          <ion-icon
+            [name]="isBalanced ? 'checkmark-circle-outline' : (costTotal > 0 && revenueTotal > 0 ? 'information-circle-outline' : 'alert-circle-outline')"
+          ></ion-icon>
+          <span *ngIf="costTotal <= 0 || revenueTotal <= 0">
+            {{ 'FINANCES.COMPENSATIONS.SELECT_BOTH_SIDES_HINT' | translate }}
+          </span>
+          <span *ngIf="isBalanced">
+            {{ 'FINANCES.COMPENSATIONS.BALANCED_MSG' | translate:{ amount: (costTotal | financeNumber:{ currency: currency }) } }}
+          </span>
+          <span *ngIf="!isBalanced && costTotal > 0 && revenueTotal > 0 && costTotal > revenueTotal">
+            {{ 'FINANCES.COMPENSATIONS.RESULT_SURPLUS_COST' | translate:{ offset: (effectiveOffsetAmount | financeNumber:{ currency: currency }), diff: (imbalanceDelta | financeNumber:{ currency: currency }) } }}
+          </span>
+          <span *ngIf="!isBalanced && costTotal > 0 && revenueTotal > 0 && revenueTotal > costTotal">
+            {{ 'FINANCES.COMPENSATIONS.RESULT_SURPLUS_REV' | translate:{ offset: (effectiveOffsetAmount | financeNumber:{ currency: currency }), diff: (imbalanceDelta | financeNumber:{ currency: currency }) } }}
+          </span>
+        </div>
+      </div>
+
+      <!-- Attachments & Notes -->
+      <div class="formSection">
+        <div class="attHeaderRow">
+          <span class="fieldLabel">{{ 'FINANCES.DOCUMENTS.SECTION_ATTACHMENTS' | translate }}</span>
+          <label class="uploadLink" *ngIf="canEdit">
+            <input type="file" accept=".pdf,image/*" hidden (change)="onFileSelected($event)" [disabled]="isUploading" />
+            <ion-icon name="cloud-upload-outline"></ion-icon>
+            <span>{{ 'FINANCES.COMPENSATIONS.UPLOAD_ATTACHMENT_BTN' | translate }}</span>
+          </label>
+        </div>
+        <div class="attRow" *ngFor="let att of attachments; let i = index">
+          <a [href]="att.url" target="_blank">{{ att.fileName || att.name }}</a>
+          <button *ngIf="canEdit" type="button" class="removeIconBtn" (click)="removeAttachment(i)">
+            <ion-icon name="trash-outline"></ion-icon>
+          </button>
+        </div>
+        <textarea
+          class="stdTextarea"
+          rows="2"
+          [(ngModel)]="notes"
+          [disabled]="!canEdit"
+          [placeholder]="'FINANCES.DOCUMENTS.FIELD_NOTES_PH' | translate"
+        ></textarea>
+      </div>
+    </ng-container>
+  </div>
+</ion-content>
+
+<ion-footer *ngIf="viewMode === 'FORM'">
+  <ion-toolbar>
+    <div class="footerActions">
+      <ion-button fill="clear" color="medium" (click)="backToList()">
+        {{ 'COMMON.CANCEL' | translate }}
+      </ion-button>
+      <ion-button fill="solid" color="primary" [disabled]="!canEdit || saving || !canSaveCompensation" (click)="saveCompensation()">
+        {{ 'COMMON.SAVE' | translate }}
+      </ion-button>
+    </div>
+  </ion-toolbar>
+</ion-footer>

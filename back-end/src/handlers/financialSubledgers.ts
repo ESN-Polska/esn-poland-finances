@@ -6,10 +6,12 @@ import { isValidPolishNip, normalizeNipList } from '../models/nip.util';
 import {
   AdvanceRecord,
   DelegationRecord,
+  DocumentCompensationRecord,
   extractIsoYear,
   isTermDepositVisibleInYear,
   MeetingFolderRecord,
   MeetingRecord,
+  scaleCompensationSideToTarget,
   SectionProfileRecord,
   SectionSubAccount
 } from '../models/subledgers.model';
@@ -39,6 +41,7 @@ import { resolveNbpEurRatesForDates } from '../services/nbpExchangeRate';
 import {
   applyDocsSummaryToAdvance,
   syncAdvanceToTransactions,
+  syncCompensationToDocuments,
   syncDelegationToTransaction,
   unlinkDeletedDelegationFromDocuments
 } from '../services/financesSync';
@@ -106,6 +109,7 @@ class FinancialSubledgersRC extends ResourceController {
       this.user.isManager ||
       this.user.isAuditor ||
       this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
+      this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
       this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       isPortalRead ||
       (isReadMethod && this.canReadSubledgerType(typeParam));
@@ -133,6 +137,7 @@ class FinancialSubledgersRC extends ResourceController {
     if (!this.user) return false;
     return [
       AppPermission.FINANCES.PARENT,
+      AppPermission.FINANCES.VIEW,
       AppPermission.FINANCES.MANAGE,
       AppPermission.FINANCES.SUMMARY,
       AppPermission.FINANCES.BUDGET,
@@ -158,7 +163,8 @@ class FinancialSubledgersRC extends ResourceController {
       case 'closed_year_attachments':
         return (
           this.hasAnyFinancesReadPermission() ||
-          this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES)
+          this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
+          this.user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
         );
       case 'reconciliation':
         return (
@@ -180,11 +186,13 @@ class FinancialSubledgersRC extends ResourceController {
       case 'advances':
         return (
           this.user.hasPermission(AppPermission.FINANCES.ADVANCES) ||
+          this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
           this.user.hasPermission(AppPermission.FINANCES.BUDGET)
         );
       case 'delegations':
         return (
           this.user.hasPermission(AppPermission.FINANCES.DELEGATIONS) ||
+          this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
           this.user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
           this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
           this.user.hasPermission(AppPermission.FINANCES.BUDGET)
@@ -200,6 +208,12 @@ class FinancialSubledgersRC extends ResourceController {
         return (
           this.user.hasPermission(AppPermission.FINANCES.DEPOSITS) ||
           this.user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
+          this.user.hasPermission(AppPermission.FINANCES.BUDGET)
+        );
+      case 'compensations':
+        return (
+          this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
+          this.user.hasPermission(AppPermission.FINANCES.TRANSACTIONS) ||
           this.user.hasPermission(AppPermission.FINANCES.BUDGET)
         );
       default:
@@ -817,6 +831,15 @@ class FinancialSubledgersRC extends ResourceController {
         );
         return enriched;
       }
+      if (type === 'compensations' && items && items.length > 0) {
+        await Promise.all(
+          items.map((item) => Promise.all((item.attachments || []).map((att: any) => this.signAttachmentItem(att))))
+        );
+        items.sort((a, b) =>
+          (b.compensationDate || b.updatedAt || '').localeCompare(a.compensationDate || a.updatedAt || '')
+        );
+        return items;
+      }
       return items || [];
     }
 
@@ -850,6 +873,7 @@ class FinancialSubledgersRC extends ResourceController {
       this.user?.isManager ||
       this.user?.isAuditor ||
       this.user?.hasPermission(AppPermission.FINANCES.PARENT) ||
+      this.user?.hasPermission(AppPermission.FINANCES.VIEW) ||
       this.user?.hasPermission(AppPermission.FINANCES.MANAGE);
     if (!isBroadReader && !this.canReadSubledgerType(item.subledgerType)) {
       this.returnStatusCode = 403;
@@ -857,6 +881,8 @@ class FinancialSubledgersRC extends ResourceController {
     }
     if (item.subledgerType === 'delegations') {
       await this.signDelegationAttachments(item);
+    } else if (item.subledgerType === 'compensations' && Array.isArray(item.attachments)) {
+      await Promise.all(item.attachments.map((att: any) => this.signAttachmentItem(att)));
     }
     return item;
   }
@@ -1253,6 +1279,52 @@ class FinancialSubledgersRC extends ResourceController {
       return itemToSave;
     }
 
+    if (record.subledgerType === 'compensations') {
+      const comp = new DocumentCompensationRecord(record);
+      if (!comp.compensationNumber) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Compensation number is required');
+      }
+      if (!comp.costItems.length || !comp.revenueItems.length) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Compensation requires at least one COST document and one REVENUE document');
+      }
+      const costSum = Math.round(comp.costItems.reduce((s, i) => s + (Number(i.compensatedAmount) || 0), 0) * 100) / 100;
+      const revSum = Math.round(comp.revenueItems.reduce((s, i) => s + (Number(i.compensatedAmount) || 0), 0) * 100) / 100;
+      if (costSum <= 0 || revSum <= 0) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Compensation requires positive amounts on both payables and receivables sides');
+      }
+      const effectiveOffset = Math.round(Math.min(costSum, revSum) * 100) / 100;
+      comp.costItems = scaleCompensationSideToTarget(comp.costItems, effectiveOffset);
+      comp.revenueItems = scaleCompensationSideToTarget(comp.revenueItems, effectiveOffset);
+      comp.totalCompensatedAmount = effectiveOffset;
+      const updatedAt = new Date().toISOString();
+      const prevComp = existing && existing.subledgerType === 'compensations' ? new DocumentCompensationRecord(existing) : null;
+      const plainComp = {
+        ...record,
+        ...JSON.parse(JSON.stringify(comp)),
+        subledgerType: 'compensations',
+        updatedAt
+      };
+      try {
+        await syncCompensationToDocuments(ddb, DDB_TABLES, prevComp, comp, {
+          configurations: this.configurations
+        });
+      } catch (err: any) {
+        if (err instanceof HandledError) {
+          this.returnStatusCode = err.message.startsWith('Forbidden') ? 403 : 400;
+        }
+        throw err;
+      }
+      await ddb.put({
+        TableName: DDB_TABLES.subledgers,
+        Item: plainComp
+      });
+      await Promise.all((plainComp.attachments || []).map((att: any) => this.signAttachmentItem(att)));
+      return plainComp;
+    }
+
     if (record.subledgerType === 'deposits') {
       if (record.status === 'ACTIVE') {
         delete record.endedAtYear;
@@ -1445,6 +1517,20 @@ class FinancialSubledgersRC extends ResourceController {
 
     if (existing && existing.subledgerType !== 'section_profile') {
       assertYearOpenForMutation(this.configurations, Number(existing.year));
+    }
+
+    if (existing && existing.subledgerType === 'compensations') {
+      const deletedComp = new DocumentCompensationRecord(existing);
+      try {
+        await syncCompensationToDocuments(ddb, DDB_TABLES, deletedComp, null, {
+          configurations: this.configurations
+        });
+      } catch (err: any) {
+        if (err instanceof HandledError) {
+          this.returnStatusCode = err.message.startsWith('Forbidden') ? 403 : 400;
+        }
+        throw err;
+      }
     }
 
     await ddb.delete({

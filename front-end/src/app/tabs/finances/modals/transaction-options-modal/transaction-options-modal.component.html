@@ -357,6 +357,12 @@
                 <span class="warnChip" *ngIf="cand.isDelegationOriginDoc">
                   {{ 'FINANCES.TRANSACTIONS.BADGE_DELEGATION_DOC' | translate }}
                 </span>
+                <span class="matchChip party" *ngIf="cand.hasCorrectionAdjustment">
+                  {{ 'FINANCES.TRANSACTIONS.BADGE_CORRECTED' | translate }}
+                </span>
+                <span class="matchChip party" *ngIf="cand.hasCompensation">
+                  {{ 'FINANCES.TRANSACTIONS.BADGE_COMPENSATED' | translate }}
+                </span>
               </div>
 
               <div class="candTitleRow">

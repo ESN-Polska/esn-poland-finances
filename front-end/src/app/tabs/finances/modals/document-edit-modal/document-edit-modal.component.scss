@@ -199,6 +199,105 @@
   }
 }
 
+.amountsHeaderActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.chargesSubHint {
+  margin-top: 3px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #b45309;
+  line-height: 1.25;
+}
+
+.settlementChargesBox {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  .chargesBoxHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 0.8rem;
+  }
+
+  .chargesBoxTitle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 700;
+    color: #b45309;
+
+    ion-icon {
+      font-size: 1rem;
+    }
+  }
+
+  .chargesSummaryMeta {
+    font-size: 0.76rem;
+    color: var(--ion-color-step-700, #334155);
+
+    .chargesSumVal {
+      color: #b45309;
+
+      &.negative {
+        color: #0f766e;
+      }
+    }
+  }
+
+  .chargesList {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .chargeRow {
+    display: grid;
+    grid-template-columns: 1fr 145px auto;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .chargeAmountWrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .chargeAmountInput {
+    text-align: right;
+    font-weight: 700;
+  }
+
+  .addChargeForm {
+    display: grid;
+    grid-template-columns: 1fr 130px auto;
+    align-items: center;
+    gap: 8px;
+    padding-top: 4px;
+  }
+
+  @media (max-width: 720px) {
+    .chargeRow,
+    .addChargeForm {
+      grid-template-columns: 1fr;
+    }
+  }
+}
+
 .vatDeductibleRow {
   display: flex;
   align-items: center;
@@ -774,6 +873,383 @@
   }
 }
 
+.allocActionsRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.korTitleChip {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  vertical-align: middle;
+}
+
+.compensationSubBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: rgba(13, 148, 136, 0.05);
+  border: 1px solid rgba(13, 148, 136, 0.2);
+
+  .compSubHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .compSubTitle {
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: #0f766e;
+    letter-spacing: 0.02em;
+  }
+}
+
+.compFullySettledBanner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: rgba(34, 197, 94, 0.12);
+  color: #15803d;
+  font-size: 0.8rem;
+  font-weight: 600;
+
+  ion-icon {
+    font-size: 1rem;
+    flex-shrink: 0;
+  }
+}
+
+.compLinksBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.compLinkRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(13, 148, 136, 0.08);
+  border: 1px solid rgba(13, 148, 136, 0.28);
+
+  .compInfoBtn {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 7px;
+    background: transparent;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    font-size: 0.8rem;
+  }
+
+  .compNumPill {
+    font-family: monospace;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: rgba(13, 148, 136, 0.14);
+    color: #0f766e;
+  }
+
+  .compDate,
+  .compCounterDocs {
+    color: var(--ion-color-step-600, #475569);
+    font-size: 0.76rem;
+  }
+
+  .compAmt {
+    font-weight: 800;
+    color: #0f766e;
+    white-space: nowrap;
+  }
+}
+
+.remainingAfterCompHint {
+  font-size: 0.78rem;
+  color: var(--ion-color-step-600, #475569);
+}
+
+.ksefSuggestionBanner {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(14, 165, 233, 0.08);
+  border: 1px solid rgba(14, 165, 233, 0.3);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  .sugHeader {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: #0369a1;
+  }
+
+  .sugTargetRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 0.82rem;
+
+    .sugTargetLabel {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+  }
+}
+
+.correctionGroupBox {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--ion-color-step-50, #f8fafc);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  .groupBoxHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--ion-color-step-700, #334155);
+  }
+
+  .groupMembersList {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .groupMemberRow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    padding: 6px 9px;
+    border-radius: 6px;
+    background: #ffffff;
+    border: 1px solid var(--ion-color-step-150, #e2e8f0);
+    cursor: pointer;
+    font-size: 0.8rem;
+
+    &.currentDoc {
+      border-color: var(--ion-color-primary, #00aeef);
+      background: rgba(0, 174, 239, 0.06);
+    }
+
+    .gmRoleBadge {
+      font-size: 0.68rem;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: rgba(245, 158, 11, 0.16);
+      color: #b45309;
+
+      &.root {
+        background: rgba(14, 165, 233, 0.14);
+        color: #0369a1;
+      }
+    }
+
+    .gmDate {
+      color: var(--ion-color-step-500, #64748b);
+      font-size: 0.75rem;
+    }
+
+    .gmAmt {
+      margin-left: auto;
+      font-weight: 700;
+
+      &.negative {
+        color: #dc2626;
+      }
+    }
+
+    .gmJumpIcon {
+      font-size: 0.9rem;
+      color: #0284c7;
+    }
+  }
+}
+
+.relationsList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.relationRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: var(--ion-color-step-50, #f8fafc);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+
+  .relMainBtn {
+    flex: 1;
+    min-width: 0;
+    background: transparent;
+    border: none;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 7px;
+    text-align: left;
+    cursor: pointer;
+    font-size: 0.8rem;
+  }
+
+  .relRolePill {
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: rgba(245, 158, 11, 0.16);
+    color: #b45309;
+
+    &.corrected_by {
+      background: rgba(14, 165, 233, 0.14);
+      color: #0369a1;
+    }
+
+    &.reference {
+      background: var(--ion-color-step-150, #e2e8f0);
+      color: var(--ion-color-step-700, #334155);
+    }
+  }
+
+  .relDocMeta {
+    color: var(--ion-color-step-500, #64748b);
+    font-size: 0.75rem;
+  }
+}
+
+.emptyRelHint {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--ion-color-step-500, #64748b);
+}
+
+.relationPickerDrawer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--ion-color-step-200, #cbd5e1);
+
+  .pickerControlsRow {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+
+    .roleSelect {
+      width: 210px;
+      flex-shrink: 0;
+    }
+
+    .relSearchInput {
+      flex: 1;
+      min-width: 180px;
+    }
+  }
+
+  .adjOpenYearCheck {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.78rem;
+    color: var(--ion-color-step-600, #475569);
+    cursor: pointer;
+  }
+
+  .relCandidatesList {
+    max-height: 180px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .relCandBtn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    padding: 6px 9px;
+    border-radius: 6px;
+    background: var(--ion-color-step-50, #f8fafc);
+    border: 1px solid var(--ion-color-step-150, #e2e8f0);
+    cursor: pointer;
+    font-size: 0.78rem;
+
+    &:hover {
+      border-color: var(--ion-color-primary, #00aeef);
+    }
+
+    .candInvNum {
+      font-weight: 700;
+      color: var(--text-dark, #0f172a);
+    }
+
+    .candParty {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--ion-color-step-600, #475569);
+    }
+
+    .candDate {
+      color: var(--ion-color-step-500, #64748b);
+      white-space: nowrap;
+    }
+
+    .candGross {
+      font-weight: 700;
+      color: #0284c7;
+      white-space: nowrap;
+    }
+  }
+}
+
 .removeBtn {
   background: transparent;
   border: none;
@@ -1064,5 +1540,104 @@ body.dark {
     .overrideAllocBtn {
       color: #38bdf8;
     }
+  }
+
+  .compLinkRow {
+    background: rgba(20, 184, 166, 0.12);
+    border-color: rgba(45, 212, 191, 0.32);
+
+    .compNumPill {
+      background: rgba(45, 212, 191, 0.18);
+      color: #5eead4;
+    }
+
+    .compDate,
+    .compCounterDocs { color: #cbd5e1; }
+    .compAmt { color: #5eead4; }
+  }
+
+  .ksefSuggestionBanner {
+    background: rgba(56, 189, 248, 0.12);
+    border-color: rgba(56, 189, 248, 0.35);
+
+    .sugHeader { color: #38bdf8; }
+    .sugTargetLabel { color: #f1f5f9; }
+  }
+
+  .correctionGroupBox {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.12);
+
+    .groupBoxHeader { color: #e2e8f0; }
+
+    .groupMemberRow {
+      background: rgba(255, 255, 255, 0.04);
+      border-color: rgba(255, 255, 255, 0.1);
+      color: #e2e8f0;
+
+      &.currentDoc {
+        border-color: rgba(56, 189, 248, 0.55);
+        background: rgba(56, 189, 248, 0.12);
+      }
+
+      .gmAmt.negative { color: #f87171; }
+    }
+  }
+
+  .relationRow {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.12);
+
+    .relDocNum { color: #f8fafc; }
+    .relDocMeta { color: #cbd5e1; }
+  }
+
+  .relationPickerDrawer .relCandBtn {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.12);
+
+    .candInvNum { color: #f8fafc; }
+    .candParty,
+    .candDate { color: #cbd5e1; }
+    .candGross { color: #38bdf8; }
+  }
+
+  .chargesSubHint {
+    color: #fbbf24;
+  }
+
+  .settlementChargesBox {
+    background: rgba(245, 158, 11, 0.1);
+    border-color: rgba(251, 191, 36, 0.35);
+
+    .chargesBoxTitle {
+      color: #fbbf24;
+    }
+
+    .chargesSummaryMeta {
+      color: #e2e8f0;
+
+      .chargesSumVal {
+        color: #fbbf24;
+
+        &.negative {
+          color: #5eead4;
+        }
+      }
+    }
+  }
+
+  .compensationSubBlock {
+    background: rgba(20, 184, 166, 0.08);
+    border-color: rgba(45, 212, 191, 0.28);
+
+    .compSubTitle {
+      color: #5eead4;
+    }
+  }
+
+  .compFullySettledBanner {
+    background: rgba(34, 197, 94, 0.16);
+    color: #4ade80;
   }
 }

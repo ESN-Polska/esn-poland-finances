@@ -36,6 +36,8 @@ export interface TargetCandidate {
   matchesDirection: boolean;
   isAdvanceOriginDoc?: boolean;
   isDelegationOriginDoc?: boolean;
+  hasCorrectionAdjustment?: boolean;
+  hasCompensation?: boolean;
   advanceSuggestedRole?: AdvanceLinkRole;
   exactAmountMatch?: boolean;
   partyMatch?: boolean;
@@ -285,15 +287,55 @@ export class TransactionOptionsModalComponent implements OnInit {
         const isSubledgerOriginDoc = isAdvanceOriginDoc || isDelegationOriginDoc;
         const paidByOtherTxs = (doc.linkedTransactions || [])
           .filter((lt) => lt.txId !== this.transaction.id)
-          .reduce((sum, lt) => sum + (Number(lt.amount) || 0), 0);
-        const gross = Number(doc.grossAmount) || 0;
-        const remaining = isSubledgerOriginDoc ? gross : Math.max(0, round2(gross - paidByOtherTxs));
-        const matchesDirection = this.isOutflow ? !isRevenue : isRevenue;
+          .reduce((sum, lt) => {
+            const amt = Number(lt.amount) || 0;
+            const expectedDir = isRevenue ? 'INFLOW' : 'OUTFLOW';
+            return lt.txDirection && lt.txDirection !== expectedDir ? sum - amt : sum + amt;
+          }, 0);
+        const rawGross = Number(doc.grossAmount) || 0;
+        const hasGroup = Boolean(doc.correctionGroupId) && (doc.correctionGroupMembers?.length || 0) > 1;
+        const effectiveGross =
+          hasGroup && doc.groupTargetGrossAmount !== undefined
+            ? Number(doc.groupTargetGrossAmount) || 0
+            : rawGross;
+        const compensated = Number(doc.compensatedAmount) || 0;
+        const groupNetPaid = hasGroup && doc.groupNetPaidAmount !== undefined ? Number(doc.groupNetPaidAmount) || 0 : undefined;
+        const paidByThisTx = (doc.linkedTransactions || [])
+          .filter((lt) => lt.txId === this.transaction.id)
+          .reduce((sum, lt) => {
+            const amt = Number(lt.amount) || 0;
+            const expectedDir = isRevenue ? 'INFLOW' : 'OUTFLOW';
+            return lt.txDirection && lt.txDirection !== expectedDir ? sum - amt : sum + amt;
+          }, 0);
+
+        const groupOverpaidRefund =
+          hasGroup && groupNetPaid !== undefined && groupNetPaid > effectiveGross + 0.01
+            ? round2(groupNetPaid - effectiveGross)
+            : 0;
+
+        let remaining = 0;
+        let matchesDirection = this.isOutflow ? !isRevenue : isRevenue;
+        if (effectiveGross < -0.005) {
+          // Standalone credit note waiting for counterparty refund
+          matchesDirection = this.isOutflow ? isRevenue : !isRevenue;
+          remaining = Math.max(0, round2(Math.abs(effectiveGross) - Math.abs(paidByOtherTxs)));
+        } else if (rawGross < -0.005 && groupOverpaidRefund > 0.01) {
+          // Refund needed for a correction on an already-paid base invoice
+          matchesDirection = this.isOutflow ? isRevenue : !isRevenue;
+          remaining = groupOverpaidRefund;
+        } else if (isSubledgerOriginDoc) {
+          remaining = Math.max(0, round2(effectiveGross));
+        } else if (hasGroup && groupNetPaid !== undefined) {
+          remaining = Math.max(0, round2(effectiveGross - (groupNetPaid - paidByThisTx)));
+        } else {
+          remaining = Math.max(0, round2(effectiveGross - paidByOtherTxs - compensated));
+        }
+
         const isSettled =
           doc.status === 'PAID' ||
           doc.status === 'SETTLED' ||
           doc.isPaid ||
-          (gross > 0 && remaining <= 0.01 && !isSubledgerOriginDoc);
+          (remaining <= 0.01 && !isSubledgerOriginDoc && groupOverpaidRefund <= 0.01);
 
         const cand: TargetCandidate = {
           key,
@@ -305,15 +347,17 @@ export class TransactionOptionsModalComponent implements OnInit {
           date: doc.issuedOn || doc.saleDate || '',
           currency: (doc.currency || 'PLN').toUpperCase(),
           exchangeRate: Number(doc.exchangeRate) > 0 ? Number(doc.exchangeRate) : undefined,
-          totalAmount: gross,
+          totalAmount: Math.abs(effectiveGross),
           remainingAmount: remaining,
           isSettled,
           matchesDirection,
           isAdvanceOriginDoc,
           isDelegationOriginDoc,
+          hasCorrectionAdjustment: hasGroup,
+          hasCompensation: compensated > 0.005,
           partyMatch: Boolean(txPartyNorm && party && normalizeSearchText(party).includes(txPartyNorm.slice(0, 8))),
           searchBlob: normalizeSearchText(
-            [doc.invoiceNumber, doc.ksefNumber, party, doc.notes, gross.toFixed(2), remaining.toFixed(2)].join(' ')
+            [doc.invoiceNumber, doc.ksefNumber, party, doc.notes, effectiveGross.toFixed(2), remaining.toFixed(2)].join(' ')
           )
         };
         list.push(cand);

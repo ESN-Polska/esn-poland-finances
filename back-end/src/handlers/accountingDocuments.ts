@@ -2,10 +2,10 @@ import { DynamoDB, HandledError, ResourceController, S3 } from 'idea-aws';
 import { DocumentRecord, evaluateDocumentReconciliation } from '../models/accounting-document.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
-import { syncDocumentToAdvances, syncDocumentToDelegations, syncDocumentToTransactions } from '../services/financesSync';
+import { syncDocumentRelations, syncDocumentToAdvances, syncDocumentToDelegations, syncDocumentToTransactions } from '../services/financesSync';
 import { resolveNbpEurRateBeforeDate, resolveNbpRateBeforeDate } from '../services/nbpExchangeRate';
 import { assertYearOpenForMutation } from '../services/closedYearGuard';
-import { addIgnoredKsefNumber } from '../services/ksefSyncService';
+import { addIgnoredKsefNumber, hydrateLegacyKsefDocumentFromS3 } from '../services/ksefSyncService';
 import { matchesSearch, normalizeSearchText } from '../models/search.util';
 import { paginateItems, parsePaginationParams } from '../utils/pagination';
 
@@ -65,6 +65,8 @@ class AccountingDocumentsRC extends ResourceController {
       this.user.isManager ||
       this.user.isAuditor ||
       this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
+      this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
+      this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
       this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
       this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
@@ -101,6 +103,8 @@ class AccountingDocumentsRC extends ResourceController {
       this.user.isManager ||
       this.user.isAuditor ||
       this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
+      this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
+      this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS)
     );
   }
@@ -238,6 +242,26 @@ class AccountingDocumentsRC extends ResourceController {
       records = records.filter((d) => d.documentType === 'REVENUE');
     }
 
+    // One-time lazy recalculation of already-synced open-year KSeF XML docs for Rozliczenie charges/deposits
+    const pendingHydration = records.filter(
+      (r) =>
+        Boolean(r.ksefXmlS3Key) &&
+        !r.ksefSettlementChecked &&
+        r.status !== 'CANCELLED' &&
+        !this.configurations?.isYearClosed?.(r.year)
+    );
+    if (pendingHydration.length > 0) {
+      const BATCH_SIZE = 10;
+      for (let i = 0; i < pendingHydration.length; i += BATCH_SIZE) {
+        const batch = pendingHydration.slice(i, i + BATCH_SIZE);
+        await Promise.all(
+          batch.map((r) =>
+            hydrateLegacyKsefDocumentFromS3(r, { configurations: this.configurations }).catch(() => null)
+          )
+        );
+      }
+    }
+
     const sortDir = String(this.queryParams?.sortOrder || 'desc').toLowerCase() === 'asc' ? 'asc' : 'desc';
     const mult = sortDir === 'asc' ? 1 : -1;
 
@@ -300,6 +324,13 @@ class AccountingDocumentsRC extends ResourceController {
       this.returnStatusCode = 403;
       throw new HandledError('Forbidden - insufficient finances permissions');
     }
+
+    const forceRefresh = this.queryParams?.refreshXml === '1' || this.queryParams?.refreshXml === 'true';
+    await hydrateLegacyKsefDocumentFromS3(record, {
+      configurations: this.configurations,
+      forceRefresh
+    }).catch(() => {});
+
     return this.signDocumentAttachments(record);
   }
 
@@ -397,10 +428,37 @@ class AccountingDocumentsRC extends ResourceController {
       doc.originalNetAmount = undefined;
     }
 
-    await ddb.put({
-      TableName: DDB_TABLES.documents,
-      Item: doc
-    });
+    if (existingDoc) {
+      doc.linkedCompensations = existingDoc.linkedCompensations || [];
+      doc.compensatedAmount = existingDoc.compensatedAmount || 0;
+    }
+
+    const hasRelationChanges =
+      JSON.stringify(existingDoc?.documentRelations || []) !== JSON.stringify(doc.documentRelations || []) ||
+      Boolean(existingDoc?.correctionGroupId) ||
+      (existingDoc?.correctionGroupMembers?.length || 0) > 0 ||
+      (doc.documentRelations || []).length > 0;
+
+    if (hasRelationChanges) {
+      try {
+        const updatedSelf = await syncDocumentRelations(ddb, DDB_TABLES, existingDoc, doc, {
+          configurations: this.configurations
+        });
+        if (updatedSelf) {
+          Object.assign(doc, updatedSelf);
+        }
+      } catch (err: any) {
+        if (err instanceof HandledError) {
+          this.returnStatusCode = err.message.startsWith('Forbidden') ? 403 : 400;
+        }
+        throw err;
+      }
+    } else {
+      await ddb.put({
+        TableName: DDB_TABLES.documents,
+        Item: doc
+      });
+    }
 
     await Promise.all([
       syncDocumentToTransactions(ddb, DDB_TABLES, existingDoc, doc),
@@ -425,6 +483,26 @@ class AccountingDocumentsRC extends ResourceController {
 
     if (existing?.year) {
       assertYearOpenForMutation(this.configurations, existing.year);
+    }
+
+    if (existing) {
+      const existingRecord = new DocumentRecord(existing);
+      if ((existingRecord.linkedCompensations || []).length > 0) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Cannot delete document linked to active compensations. Edit or delete the compensation first.');
+      }
+      if ((existingRecord.documentRelations || []).length > 0) {
+        try {
+          await syncDocumentRelations(ddb, DDB_TABLES, existingRecord, null, {
+            configurations: this.configurations
+          });
+        } catch (err: any) {
+          if (err instanceof HandledError) {
+            this.returnStatusCode = err.message.startsWith('Forbidden') ? 403 : 400;
+          }
+          throw err;
+        }
+      }
     }
 
     await ddb.delete({
