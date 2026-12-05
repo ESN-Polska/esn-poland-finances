@@ -2,7 +2,7 @@ import { DynamoDB } from 'idea-aws';
 import { DocumentRecord } from '../models/accounting-document.model';
 import { BankTransactionRecord, TransactionSettlement } from '../models/cashflow-transaction.model';
 import { FiscalDailyReport, FiscalMonthlyReport } from '../models/fiscal-report.model';
-import { AdvanceDocumentSummary, AdvanceRecord, DelegationRecord } from '../models/subledgers.model';
+import { AdvanceDocumentSummary, AdvanceRecord, DelegationDocumentSummary, DelegationRecord } from '../models/subledgers.model';
 
 export interface FinancesSyncTables {
   documents: string;
@@ -16,19 +16,23 @@ function round2(val: number): number {
   return Math.round((Number(val) || 0) * 100) / 100;
 }
 
-function recomputeDocumentPaymentState(doc: DocumentRecord): DocumentRecord {
+export function recomputeDocumentPaymentState(doc: DocumentRecord): DocumentRecord {
   const txPaidSum = (doc.linkedTransactions || []).reduce((acc, t) => acc + (Number(t.amount) || 0), 0);
   const isAdvanceSettled =
     doc.paymentOrigin === 'ADVANCE' && Boolean(doc.linkedAdvanceId || doc.advanceId);
+  const isDelegationSettled =
+    doc.paymentOrigin === 'DELEGATION' && Boolean(doc.linkedDelegationId || doc.delegationId);
+  const isSubledgerSettled = isAdvanceSettled || isDelegationSettled;
   const advancePaid = isAdvanceSettled
     ? Number(doc.linkedAdvanceAmount) || doc.grossAmount
     : 0;
-  doc.paidAmount = round2(txPaidSum + advancePaid);
+  const delegationPaid = isDelegationSettled ? Number(doc.grossAmount) || 0 : 0;
+  doc.paidAmount = round2(txPaidSum + advancePaid + delegationPaid);
   const paidMatchesGross = doc.grossAmount > 0 && Math.abs(doc.paidAmount - doc.grossAmount) <= 0.01;
-  const isOverpaid = !isAdvanceSettled && doc.grossAmount > 0 && doc.paidAmount > doc.grossAmount + 0.01;
+  const isOverpaid = !isSubledgerSettled && doc.grossAmount > 0 && doc.paidAmount > doc.grossAmount + 0.01;
   doc.isPaid =
     ((doc.linkedTransactions || []).length > 0 && paidMatchesGross) ||
-    (isAdvanceSettled && doc.grossAmount > 0);
+    (isSubledgerSettled && doc.grossAmount > 0);
 
   if (doc.status !== 'CANCELLED' && doc.status !== 'DRAFT') {
     doc.status = isOverpaid
@@ -78,6 +82,9 @@ export async function syncDocumentToTransactions(
     if (!rawTx) continue;
 
     const tx = new BankTransactionRecord(rawTx);
+    const prevSettlement = (tx.settlements || []).find(
+      (s) => s.targetType === 'DOCUMENT' && s.targetId === docId
+    );
     const filtered = (tx.settlements || []).filter(
       (s) => !(s.targetType === 'DOCUMENT' && s.targetId === docId)
     );
@@ -88,12 +95,40 @@ export async function syncDocumentToTransactions(
         nextDoc.documentType === 'REVENUE'
           ? nextDoc.issuedTo || nextDoc.issuedBy
           : nextDoc.issuedBy;
+      const txCurr = (tx.currency || 'PLN').toUpperCase();
+      const docCurr = (nextDoc.currency || 'PLN').toUpperCase();
+      const isCrossCurrency = txCurr !== docCurr;
+
+      let txAllocatedAmt = linkedAmt;
+      let targetAllocatedAmt: number | undefined;
+      let targetCurr: string | undefined;
+
+      if (isCrossCurrency) {
+        targetAllocatedAmt = linkedAmt;
+        targetCurr = docCurr;
+        if (prevSettlement && (Number(prevSettlement.allocatedAmount) || 0) > 0) {
+          txAllocatedAmt = round2(prevSettlement.allocatedAmount);
+        } else {
+          const fxRate = Number(tx.exchangeRate) || Number(nextDoc.exchangeRate) || 0;
+          if (fxRate > 0) {
+            txAllocatedAmt =
+              docCurr === 'PLN' && txCurr === 'EUR'
+                ? round2(linkedAmt / fxRate)
+                : docCurr === 'EUR' && txCurr === 'PLN'
+                ? round2(linkedAmt * fxRate)
+                : linkedAmt;
+          }
+        }
+      }
+
       const newSettlement: TransactionSettlement = {
         settlementId: `set_doc_${docId}`,
         targetType: 'DOCUMENT',
         targetId: docId,
         targetLabel: nextDoc.invoiceNumber || nextDoc.ksefNumber || docId,
-        allocatedAmount: linkedAmt,
+        allocatedAmount: txAllocatedAmt,
+        ...(targetAllocatedAmt !== undefined ? { targetAllocatedAmount: targetAllocatedAmt } : {}),
+        ...(targetCurr ? { targetCurrency: targetCurr } : {}),
         notes: partyNote || ''
       };
       filtered.push(newSettlement);
@@ -209,10 +244,12 @@ export async function syncTransactionToTargets(
   const nextDocAllocations = new Map<string, number>();
   if (nextTx) {
     for (const s of nextTx.settlements || []) {
-      if (s.targetType === 'DOCUMENT' && s.targetId && (Number(s.allocatedAmount) || 0) > 0) {
+      const effectiveTargetAmt =
+        Number(s.targetAllocatedAmount) > 0 ? Number(s.targetAllocatedAmount) : Number(s.allocatedAmount);
+      if (s.targetType === 'DOCUMENT' && s.targetId && effectiveTargetAmt > 0) {
         nextDocAllocations.set(
           s.targetId,
-          round2((nextDocAllocations.get(s.targetId) || 0) + Number(s.allocatedAmount))
+          round2((nextDocAllocations.get(s.targetId) || 0) + effectiveTargetAmt)
         );
       }
     }
@@ -227,6 +264,7 @@ export async function syncTransactionToTargets(
     const nextLinked = (doc.linkedTransactions || []).filter((lt) => lt.txId !== txId);
     const allocAmount = nextDocAllocations.get(docId) || 0;
     let convertedFromAdvance = false;
+    let convertedFromDelegation = false;
 
     if (allocAmount > 0 && nextTx) {
       nextLinked.push({
@@ -242,6 +280,11 @@ export async function syncTransactionToTargets(
         doc.linkedAdvanceId = '';
         doc.linkedAdvanceAmount = 0;
         convertedFromAdvance = true;
+      } else if (doc.paymentOrigin === 'DELEGATION') {
+        doc.paymentOrigin = 'TRANSACTIONS';
+        doc.delegationId = '';
+        doc.linkedDelegationId = '';
+        convertedFromDelegation = true;
       }
     }
 
@@ -256,6 +299,9 @@ export async function syncTransactionToTargets(
 
     if (convertedFromAdvance) {
       await syncDocumentToAdvances(ddb, tables, prevDocSnapshot, doc);
+    }
+    if (convertedFromDelegation) {
+      await syncDocumentToDelegations(ddb, tables, prevDocSnapshot, doc);
     }
   }
 
@@ -408,10 +454,12 @@ export async function syncTransactionToTargets(
       const nextFiscalAllocations = new Map<string, number>();
       if (nextTx) {
         for (const s of nextTx.settlements || []) {
-          if (s.targetType === 'FISCAL_DAILY_REPORT' && s.targetId && (Number(s.allocatedAmount) || 0) > 0) {
+          const effectiveTargetAmt =
+            Number(s.targetAllocatedAmount) > 0 ? Number(s.targetAllocatedAmount) : Number(s.allocatedAmount);
+          if (s.targetType === 'FISCAL_DAILY_REPORT' && s.targetId && effectiveTargetAmt > 0) {
             nextFiscalAllocations.set(
               s.targetId,
-              round2((nextFiscalAllocations.get(s.targetId) || 0) + Number(s.allocatedAmount))
+              round2((nextFiscalAllocations.get(s.targetId) || 0) + effectiveTargetAmt)
             );
           }
         }
@@ -757,6 +805,54 @@ export async function syncFiscalToTransactions(
   }
 }
 
+async function queryDocumentsMapForYears(
+  ddb: DynamoDB,
+  tables: FinancesSyncTables,
+  years: Array<number | undefined>
+): Promise<Map<string, DocumentRecord>> {
+  const uniqueYears = Array.from(
+    new Set(years.filter((y): y is number => typeof y === 'number' && !isNaN(y) && y > 1990))
+  );
+  const yearQueries = await Promise.all(
+    uniqueYears.map((yr) =>
+      ddb
+        .query({
+          TableName: tables.documents,
+          IndexName: 'byYear',
+          KeyConditionExpression: '#yr = :year',
+          ExpressionAttributeNames: { '#yr': 'year' },
+          ExpressionAttributeValues: { ':year': yr }
+        })
+        .catch(() => [])
+    )
+  );
+
+  const docMap = new Map<string, DocumentRecord>();
+  for (const rawList of yearQueries) {
+    for (const rawD of rawList || []) {
+      if (!rawD?.id || docMap.has(rawD.id)) continue;
+      docMap.set(rawD.id, new DocumentRecord(rawD));
+    }
+  }
+  return docMap;
+}
+
+function buildSubledgerDocumentSummary(
+  d: DocumentRecord,
+  allocatedAmount: number = Number(d.grossAmount) || 0
+): AdvanceDocumentSummary {
+  return {
+    id: d.id,
+    invoiceNumber: d.invoiceNumber || d.ksefNumber || d.id,
+    issuedBy: d.issuedBy || '',
+    issuedOn: d.issuedOn || '',
+    grossAmount: Number(d.grossAmount) || 0,
+    netAmount: Number(d.netAmount) || 0,
+    currency: d.currency || 'PLN',
+    allocatedAmount: round2(allocatedAmount)
+  };
+}
+
 /**
  * Recomputes settledDocumentIds, settledDocumentSummaries, usedGrossAmount, usedNetAmount,
  * remainingBalance, operationType, and isSettled on any AdvanceRecord referenced by prevDoc or nextDoc.
@@ -779,41 +875,19 @@ export async function syncDocumentToAdvances(
     if (!rawAdv || rawAdv.subledgerType !== 'advances') continue;
 
     const adv = new AdvanceRecord(rawAdv);
-    const yearsToQuery = Array.from(
-      new Set(
-        [adv.year - 1, adv.year, adv.year + 1, prevDoc?.year, nextDoc?.year].filter(
-          (y): y is number => typeof y === 'number' && !isNaN(y) && y > 1990
-        )
-      )
-    );
-
     let fallbackRate = 1;
     if (tables.budgets && adv.year) {
       const budgetRaw = await ddb.get({ TableName: tables.budgets, Key: { year: adv.year } }).catch(() => null);
       fallbackRate = Number(budgetRaw?.openingBalances?.eurExchangeRate) || 1;
     }
 
-    const yearQueries = await Promise.all(
-      yearsToQuery.map((yr) =>
-        ddb
-          .query({
-            TableName: tables.documents,
-            IndexName: 'byYear',
-            KeyConditionExpression: '#yr = :year',
-            ExpressionAttributeNames: { '#yr': 'year' },
-            ExpressionAttributeValues: { ':year': yr }
-          })
-          .catch(() => [])
-      )
-    );
-
-    const docMap = new Map<string, DocumentRecord>();
-    for (const rawList of yearQueries) {
-      for (const rawD of rawList || []) {
-        if (!rawD?.id || docMap.has(rawD.id)) continue;
-        docMap.set(rawD.id, new DocumentRecord(rawD));
-      }
-    }
+    const docMap = await queryDocumentsMapForYears(ddb, tables, [
+      adv.year - 1,
+      adv.year,
+      adv.year + 1,
+      prevDoc?.year,
+      nextDoc?.year
+    ]);
 
     const matchedDocs = Array.from(docMap.values())
       .filter(
@@ -858,16 +932,7 @@ export function applyDocsSummaryToAdvance(
     usedGross = round2(usedGross + round2(allocOrig * rate));
     usedNet = round2(usedNet + round2(netOrig * rate));
 
-    summaries.push({
-      id: d.id,
-      invoiceNumber: d.invoiceNumber || d.ksefNumber || d.id,
-      issuedBy: d.issuedBy || '',
-      issuedOn: d.issuedOn || '',
-      grossAmount: Number(d.grossAmount) || 0,
-      netAmount: Number(d.netAmount) || 0,
-      currency: d.currency || 'PLN',
-      allocatedAmount: round2(allocOrig)
-    });
+    summaries.push(buildSubledgerDocumentSummary(d, allocOrig));
   }
 
   const remaining = round2((Number(adv.payoutGrossAmount) || 0) - usedGross);
@@ -891,4 +956,114 @@ export function applyDocsSummaryToAdvance(
   }
 
   return adv;
+}
+
+/**
+ * Recomputes derived linkedDocumentIds and linkedDocumentSummaries on any DelegationRecord
+ * referenced by prevDoc or nextDoc (one-way source of truth: Document -> Delegation).
+ */
+export async function syncDocumentToDelegations(
+  ddb: DynamoDB,
+  tables: FinancesSyncTables,
+  prevDoc: DocumentRecord | null,
+  nextDoc: DocumentRecord | null
+): Promise<void> {
+  const affectedDelIds = new Set<string>();
+  const prevDelId = prevDoc?.paymentOrigin === 'DELEGATION' ? (prevDoc.linkedDelegationId || prevDoc.delegationId) : '';
+  const nextDelId = nextDoc?.paymentOrigin === 'DELEGATION' ? (nextDoc.linkedDelegationId || nextDoc.delegationId) : '';
+  if (prevDelId) affectedDelIds.add(prevDelId);
+  if (nextDelId) affectedDelIds.add(nextDelId);
+  if (affectedDelIds.size === 0) return;
+
+  for (const delId of Array.from(affectedDelIds)) {
+    const rawDel = await ddb.get({ TableName: tables.subledgers, Key: { id: delId } }).catch(() => null);
+    if (!rawDel || rawDel.subledgerType !== 'delegations') continue;
+
+    const del = new DelegationRecord(rawDel);
+    const docMap = await queryDocumentsMapForYears(ddb, tables, [
+      del.year - 1,
+      del.year,
+      del.year + 1,
+      prevDoc?.year,
+      nextDoc?.year
+    ]);
+    if (nextDoc?.id) {
+      docMap.set(nextDoc.id, nextDoc);
+    }
+
+    const matchedDocs = Array.from(docMap.values())
+      .filter(
+        (d) =>
+          d.status !== 'CANCELLED' &&
+          d.status !== 'DRAFT' &&
+          d.paymentOrigin === 'DELEGATION' &&
+          (d.linkedDelegationId === delId || d.delegationId === delId)
+      )
+      .sort((a, b) => (b.issuedOn || '').localeCompare(a.issuedOn || ''));
+
+    const summaries: DelegationDocumentSummary[] = matchedDocs.map((d) =>
+      buildSubledgerDocumentSummary(d, Number(d.grossAmount) || 0)
+    );
+
+    const updatedDel = {
+      ...rawDel,
+      linkedDocumentIds: matchedDocs.map((d) => d.id),
+      linkedDocumentSummaries: summaries,
+      subledgerType: 'delegations',
+      updatedAt: new Date().toISOString()
+    };
+
+    await ddb.put({
+      TableName: tables.subledgers,
+      Item: updatedDel
+    });
+  }
+}
+
+/**
+ * When a DelegationRecord is deleted, resets any DocumentRecord referencing it
+ * back to TRANSACTIONS payment origin and recomputes its payment state.
+ */
+export async function unlinkDeletedDelegationFromDocuments(
+  ddb: DynamoDB,
+  tables: FinancesSyncTables,
+  deletedDel: DelegationRecord | null
+): Promise<void> {
+  if (!deletedDel?.id) return;
+  const delId = deletedDel.id;
+  const docMap = await queryDocumentsMapForYears(ddb, tables, [
+    deletedDel.year - 1,
+    deletedDel.year,
+    deletedDel.year + 1
+  ]);
+
+  const affectedDocs = new Map<string, DocumentRecord>();
+  for (const id of deletedDel.linkedDocumentIds || []) {
+    const fromMap = docMap.get(id);
+    if (fromMap) {
+      affectedDocs.set(id, fromMap);
+    } else {
+      const rawDoc = await ddb.get({ TableName: tables.documents, Key: { id } }).catch(() => null);
+      if (rawDoc) affectedDocs.set(id, new DocumentRecord(rawDoc));
+    }
+  }
+  for (const d of Array.from(docMap.values())) {
+    if (d.paymentOrigin === 'DELEGATION' && (d.linkedDelegationId === delId || d.delegationId === delId)) {
+      affectedDocs.set(d.id, d);
+    }
+  }
+
+  for (const doc of Array.from(affectedDocs.values())) {
+    if (doc.paymentOrigin === 'DELEGATION' && (doc.linkedDelegationId === delId || doc.delegationId === delId)) {
+      doc.paymentOrigin = 'TRANSACTIONS';
+      doc.delegationId = '';
+      doc.linkedDelegationId = '';
+      recomputeDocumentPaymentState(doc);
+      doc.updatedAt = new Date().toISOString();
+      await ddb.put({
+        TableName: tables.documents,
+        Item: JSON.parse(JSON.stringify(doc))
+      });
+    }
+  }
 }

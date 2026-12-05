@@ -233,8 +233,9 @@ export class AdvanceEditModalComponent implements OnInit {
 
   public async openPayoutTxPicker(): Promise<void> {
     if (!this.canEdit) return;
+    const advWord = this.translate.instant('COMMON.ADVANCE');
     const label = [
-      this.advanceNumber ? `Zaliczka ${this.advanceNumber}` : '',
+      this.advanceNumber ? `${advWord} ${this.advanceNumber}` : '',
       this.recipientName.trim()
     ]
       .filter(Boolean)
@@ -285,8 +286,9 @@ export class AdvanceEditModalComponent implements OnInit {
     if (!this.canEdit) return;
     const isTopUp = this.operationType === 'TOP_UP';
     const targetAmt = Math.abs(this.remainingBalance);
+    const advWord = this.translate.instant('COMMON.ADVANCE');
     const label = [
-      this.advanceNumber ? `Zaliczka ${this.advanceNumber}` : '',
+      this.advanceNumber ? `${advWord} ${this.advanceNumber}` : '',
       this.recipientName.trim()
     ]
       .filter(Boolean)

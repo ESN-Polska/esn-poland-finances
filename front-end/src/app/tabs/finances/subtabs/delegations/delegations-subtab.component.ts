@@ -208,7 +208,14 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
   }
 
   private focusHighlightedDelegation(delId: string): void {
-    const idx = this.filteredDelegations.findIndex((d) => d.id === delId);
+    let idx = this.filteredDelegations.findIndex((d) => d.id === delId);
+    if (idx === -1 && this.delegations.some((d) => d.id === delId)) {
+      this.searchQuery = '';
+      this.txFilter = 'ALL';
+      this.dateFrom = '';
+      this.dateTo = '';
+      idx = this.filteredDelegations.findIndex((d) => d.id === delId);
+    }
     if (idx >= 0) {
       this.currentPage = Math.floor(idx / this.pageSize) + 1;
     }
@@ -272,6 +279,9 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
       if (to && (!dDate || dDate > to)) return false;
 
       if (!q) return true;
+      const linkedInvoicesBlob = (d.linkedDocumentSummaries || [])
+        .map((s) => `${s.invoiceNumber || ''} ${s.issuedBy || ''}`)
+        .join(' ');
       return (
         matchesSearch(d.sequenceNumber, q) ||
         matchesSearch(d.recipientName, q) ||
@@ -281,7 +291,8 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
         matchesSearch(d.destination, q) ||
         matchesSearch(d.purpose, q) ||
         matchesSearch(d.iban, q) ||
-        matchesSearch(d.notes, q)
+        matchesSearch(d.notes, q) ||
+        matchesSearch(linkedInvoicesBlob, q)
       );
     });
     const mult = this.sortOrder === 'asc' ? 1 : -1;
@@ -444,6 +455,13 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
   getLinkedTransaction(txId?: string): BankTransactionRecord | undefined {
     if (!txId) return undefined;
     return this.transactions.find((t) => t.id === txId);
+  }
+
+  shouldShowLinkedTxAmount(del: DelegationRecord, ltx: BankTransactionRecord): boolean {
+    const curr = (ltx.currency || 'PLN').toUpperCase();
+    if (curr !== 'PLN') return true;
+    const delTotal = Number(del.totalSettledAmount || del.requestedTotalAmount) || 0;
+    return Math.abs(Math.abs(Number(ltx.amount) || 0) - delTotal) > 0.01;
   }
 
   jumpToTransaction(txId: string, event?: Event): void {

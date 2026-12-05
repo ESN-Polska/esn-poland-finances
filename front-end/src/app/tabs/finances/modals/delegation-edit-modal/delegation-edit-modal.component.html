@@ -54,45 +54,43 @@
         </div>
       </div>
 
-      <div class="inputGrid2">
-        <div class="inputField">
-          <label class="fieldLabel">{{ 'FINANCES.DELEGATIONS.FIELD_EXPENSES_CODE' | translate }} *</label>
-          <app-code-select
-            [year]="year"
-            budgetLineType="EXPENSE"
-            [disabled]="!canEdit"
-            [(ngModel)]="expensesBudgetCode"
-            [placeholder]="'FINANCES.SELECT_CODE_PH' | translate"
-          ></app-code-select>
-          <span class="fieldHint">{{ 'FINANCES.DELEGATIONS.EXPENSES_CODE_HINT' | translate }}</span>
-        </div>
+      <div class="inputField">
+        <label class="fieldLabel">{{ 'FINANCES.DELEGATIONS.FIELD_EXPENSES_CODE' | translate }} *</label>
+        <app-code-select
+          [year]="year"
+          budgetLineType="EXPENSE"
+          [disabled]="!canEdit"
+          [(ngModel)]="expensesBudgetCode"
+          [placeholder]="'FINANCES.SELECT_CODE_PH' | translate"
+        ></app-code-select>
+        <span class="fieldHint">{{ 'FINANCES.DELEGATIONS.EXPENSES_CODE_HINT' | translate }}</span>
+      </div>
 
-        <div class="inputField">
-          <div class="labelWithAction">
-            <label class="fieldLabel">{{ 'FINANCES.DELEGATIONS.FIELD_DIEMS_CODE' | translate }}</label>
-            <button
-              *ngIf="canEdit && isDiemsOverridden && budgetDefaultDiemsCode"
-              type="button"
-              class="resetDefaultBtn"
-              (click)="resetDiemsToDefault()"
-            >
-              {{ 'FINANCES.DELEGATIONS.RESET_DIEMS_DEFAULT' | translate:{ code: budgetDefaultDiemsCode } }}
-            </button>
-          </div>
-          <app-code-select
-            [year]="year"
-            budgetLineType="EXPENSE"
-            [disabled]="!canEdit"
-            [(ngModel)]="diemsBudgetCode"
-            [placeholder]="'FINANCES.SELECT_CODE_PH' | translate"
-          ></app-code-select>
-          <span class="fieldHint" *ngIf="budgetDefaultDiemsCode">
-            {{ 'FINANCES.DELEGATIONS.DIEMS_CODE_HINT' | translate:{ code: budgetDefaultDiemsCode } }}
-          </span>
-          <span class="fieldHint warningHint" *ngIf="!budgetDefaultDiemsCode && !diemsBudgetCode">
-            {{ 'FINANCES.DELEGATIONS.DIEMS_DEFAULT_MISSING_HINT' | translate }}
-          </span>
+      <div class="inputField">
+        <div class="labelWithAction">
+          <label class="fieldLabel">{{ 'FINANCES.DELEGATIONS.FIELD_DIEMS_CODE' | translate }}</label>
+          <button
+            *ngIf="canEdit && isDiemsOverridden && budgetDefaultDiemsCode"
+            type="button"
+            class="resetDefaultBtn"
+            (click)="resetDiemsToDefault()"
+          >
+            {{ 'FINANCES.DELEGATIONS.RESET_DIEMS_DEFAULT' | translate:{ code: budgetDefaultDiemsCode } }}
+          </button>
         </div>
+        <app-code-select
+          [year]="year"
+          budgetLineType="EXPENSE"
+          [disabled]="!canEdit"
+          [(ngModel)]="diemsBudgetCode"
+          [placeholder]="'FINANCES.SELECT_CODE_PH' | translate"
+        ></app-code-select>
+        <span class="fieldHint" *ngIf="budgetDefaultDiemsCode">
+          {{ 'FINANCES.DELEGATIONS.DIEMS_CODE_HINT' | translate:{ code: budgetDefaultDiemsCode } }}
+        </span>
+        <span class="fieldHint warningHint" *ngIf="!budgetDefaultDiemsCode && !diemsBudgetCode">
+          {{ 'FINANCES.DELEGATIONS.DIEMS_DEFAULT_MISSING_HINT' | translate }}
+        </span>
       </div>
     </div>
 
@@ -126,30 +124,28 @@
         </div>
       </div>
 
-      <div class="inputGrid2">
-        <div class="inputField">
-          <label class="fieldLabel" for="delIban">{{ 'FINANCES.DELEGATIONS.FIELD_IBAN' | translate }}</label>
-          <input
-            id="delIban"
-            type="text"
-            class="stdInput codeInput"
-            [(ngModel)]="iban"
-            [disabled]="!canEdit"
-            placeholder="00 0000 0000 0000 0000 0000 0000"
-          />
-        </div>
+      <div class="inputField">
+        <label class="fieldLabel" for="delIban">{{ 'FINANCES.DELEGATIONS.FIELD_IBAN' | translate }}</label>
+        <input
+          id="delIban"
+          type="text"
+          class="stdInput codeInput ibanInput"
+          [(ngModel)]="iban"
+          [disabled]="!canEdit"
+          placeholder="00 0000 0000 0000 0000 0000 0000"
+        />
+      </div>
 
-        <div class="inputField">
-          <label class="fieldLabel" for="delPurpose">{{ 'FINANCES.DELEGATIONS.FIELD_PURPOSE' | translate }}</label>
-          <input
-            id="delPurpose"
-            type="text"
-            class="stdInput"
-            [(ngModel)]="purpose"
-            [disabled]="!canEdit"
-            [placeholder]="'FINANCES.DELEGATIONS.PURPOSE_PH' | translate"
-          />
-        </div>
+      <div class="inputField">
+        <label class="fieldLabel" for="delPurpose">{{ 'FINANCES.DELEGATIONS.FIELD_PURPOSE' | translate }}</label>
+        <input
+          id="delPurpose"
+          type="text"
+          class="stdInput"
+          [(ngModel)]="purpose"
+          [disabled]="!canEdit"
+          [placeholder]="'FINANCES.DELEGATIONS.PURPOSE_PH' | translate"
+        />
       </div>
     </div>
 
@@ -238,7 +234,38 @@
       </div>
     </div>
 
-    <!-- 5. Attachment PDF & Notes -->
+    <!-- 5. Linked Invoices (Read-only Reference from Documents) -->
+    <div class="formSection" *ngIf="!isNew && linkedDocumentItems.length > 0">
+      <div class="sectionHeaderRow">
+        <h4 class="sectionHeading">{{ 'FINANCES.DELEGATIONS.MODAL_DOCS_SECTION' | translate }}</h4>
+        <span class="readOnlyInfoBadge">{{ 'FINANCES.DELEGATIONS.LINKED_DOCS_READONLY_TAG' | translate }}</span>
+      </div>
+
+      <div class="linkedDocsList">
+        <div class="linkedDocCard" *ngFor="let item of linkedDocumentItems">
+          <button
+            type="button"
+            class="docCardMain"
+            (click)="jumpToDocument(item.id)"
+            [title]="'FINANCES.DELEGATIONS.JUMP_TO_INVOICE' | translate"
+          >
+            <div class="docCardTop">
+              <strong class="docNum">{{ item.invoiceNumber }}</strong>
+              <span class="docBadge ksef" *ngIf="item.ksefNumber">KSeF</span>
+              <span class="docAmt">{{ item.grossAmount | financeNumber:{ currency: item.currency } }}</span>
+              <ion-icon name="open-outline" class="docJumpIcon"></ion-icon>
+            </div>
+            <div class="docCardMeta">
+              <span *ngIf="item.issuedBy">{{ item.issuedBy }}</span>
+              <span *ngIf="item.issuedOn"> • {{ item.issuedOn | appDate }}</span>
+              <span class="docCodePill" *ngFor="let c of item.codes">{{ c }}</span>
+            </div>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 6. Attachment PDF & Notes -->
     <div class="formSection">
       <h4 class="sectionHeading">{{ 'FINANCES.DOCUMENTS.SECTION_ATTACHMENTS' | translate }}</h4>
 

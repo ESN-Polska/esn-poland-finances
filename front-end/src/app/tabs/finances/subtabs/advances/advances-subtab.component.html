@@ -120,7 +120,14 @@
               </td>
               <td>
                 <div>{{ adv.purpose || '—' }}</div>
-                <div class="codeTag" *ngIf="adv.budgetCode">[{{ adv.budgetCode }}]</div>
+                <button
+                  *ngIf="adv.budgetCode"
+                  type="button"
+                  class="codeBadgeBtn"
+                  (click)="jumpToCode(adv.budgetCode, $event)"
+                >
+                  {{ adv.budgetCode }}
+                </button>
               </td>
               <td style="text-align: right; white-space: nowrap" (click)="$event.stopPropagation()">
                 <div class="payoutVal">{{ adv.payoutGrossAmount | financeNumber:{ currency: adv.currency } }}</div>

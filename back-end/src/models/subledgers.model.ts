@@ -378,6 +378,8 @@ export interface AdvanceDocumentSummary {
   allocatedAmount: number;
 }
 
+export type DelegationDocumentSummary = AdvanceDocumentSummary;
+
 export class AdvanceRecord extends Resource {
   id: string;
   year: number;
@@ -545,6 +547,8 @@ export class DelegationRecord extends Resource {
   totalSettledAmount: number;
   isSplitAssigned: boolean;
   payoutTxId?: string; // Linked bank payout transaction
+  linkedDocumentIds?: string[]; // Linked accounting documents (reference / settled by delegation)
+  linkedDocumentSummaries?: DelegationDocumentSummary[];
 
   get costsAmount(): number {
     return Math.round(((Number(this.ticketsAmount) || 0) + (Number(this.otherExpensesAmount) || 0)) * 100) / 100;
@@ -663,6 +667,10 @@ export class DelegationRecord extends Resource {
     this.requestedTotalAmount = this.clean(x.requestedTotalAmount ?? x.totalAmount, Number, this.totalSettledAmount);
     this.isSplitAssigned = Boolean(x.isSplitAssigned) || Boolean(this.expensesBudgetCode);
     this.payoutTxId = this.clean(x.payoutTxId, String, '');
+    this.linkedDocumentIds = Array.isArray(x.linkedDocumentIds)
+      ? Array.from(new Set(x.linkedDocumentIds.map((id: any) => String(id || '').trim()).filter(Boolean)))
+      : [];
+    this.linkedDocumentSummaries = Array.isArray(x.linkedDocumentSummaries) ? x.linkedDocumentSummaries : [];
 
     this.delegationFormAttachment = x.delegationFormAttachment;
     this.ticketAttachments = Array.isArray(x.ticketAttachments) ? x.ticketAttachments : [];

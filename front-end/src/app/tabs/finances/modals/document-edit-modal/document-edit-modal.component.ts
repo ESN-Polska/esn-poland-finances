@@ -3,7 +3,8 @@ import { ModalController, ToastController, LoadingController } from '@ionic/angu
 import { TranslateService } from '@ngx-translate/core';
 import { DocumentRecord, AccountingDocumentType, DocumentPaymentOrigin, DocumentCodeAllocation, DocumentLinkedTransaction, NBP_TABLE_A_OTHER_CURRENCIES } from '@models/accounting-document.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
-import { AdvanceRecord } from '@models/subledgers.model';
+import { AdvanceRecord, DelegationRecord } from '@models/subledgers.model';
+import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { FinancesService } from '../../../../services/finances.service';
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { AppService } from '../../../../app.service';
@@ -67,6 +68,8 @@ export class DocumentEditModalComponent implements OnInit {
   public paymentOrigin: DocumentPaymentOrigin = 'TRANSACTIONS';
   public linkedAdvanceId?: string;
   public linkedAdvanceAmount?: number;
+  public linkedDelegationId?: string;
+  public delegationSearchQuery: string = '';
 
   public linkedTransactions: DocumentLinkedTransaction[] = [];
   public codeAllocations: Partial<DocumentCodeAllocation>[] = [];
@@ -76,7 +79,9 @@ export class DocumentEditModalComponent implements OnInit {
 
   // Available data for linking
   public availableAdvances: AdvanceRecord[] = [];
+  public availableDelegations: DelegationRecord[] = [];
   public availableTransactions: BankTransactionRecord[] = [];
+  private autoSuggestedBudgetCode?: string;
   private prerequisitesPromise?: Promise<void>;
 
   ngOnInit(): void {
@@ -129,10 +134,12 @@ export class DocumentEditModalComponent implements OnInit {
         this.paymentOrigin = 'TRANSACTIONS';
         this.linkedAdvanceId = undefined;
         this.linkedAdvanceAmount = undefined;
+        this.linkedDelegationId = undefined;
       } else {
         this.paymentOrigin = this.document.paymentOrigin || 'TRANSACTIONS';
         this.linkedAdvanceId = this.document.linkedAdvanceId || this.document.advanceId;
         this.linkedAdvanceAmount = this.document.linkedAdvanceAmount;
+        this.linkedDelegationId = this.document.linkedDelegationId || this.document.delegationId;
       }
 
       this.linkedTransactions = (this.document.linkedTransactions || []).map((t) => ({ ...t }));
@@ -243,6 +250,7 @@ export class DocumentEditModalComponent implements OnInit {
       this.paymentOrigin = 'TRANSACTIONS';
       this.linkedAdvanceId = undefined;
       this.linkedAdvanceAmount = undefined;
+      this.linkedDelegationId = undefined;
       this.isVatDeductible = true;
     }
     if (this.isNew) {
@@ -288,15 +296,42 @@ export class DocumentEditModalComponent implements OnInit {
   private async loadPrerequisites(): Promise<void> {
     this.loading = true;
     try {
-      const [advances, transactions] = await Promise.all([
+      const [advances, delegations, transactions] = await Promise.all([
         this.financesService.getAdvances(this.year).catch(() => []),
+        this.financesService.getDelegations(this.year).catch(() => []),
         this.financesService.getTransactions(this.year).catch(() => [])
       ]);
       // Only unsettled advances, plus currently selected advance if editing
-      this.availableAdvances = advances.filter(
-        (a) => !a.isSettled || a.id === this.linkedAdvanceId
-      );
+      this.availableAdvances = advances
+        .filter((a) => !a.isSettled || a.id === this.linkedAdvanceId)
+        .sort((a, b) => {
+          if (Boolean(a.isSettled) !== Boolean(b.isSettled)) {
+            return a.isSettled ? 1 : -1;
+          }
+          const aPos = (Number(a.remainingBalance) || 0) > 0.005 ? 1 : 0;
+          const bPos = (Number(b.remainingBalance) || 0) > 0.005 ? 1 : 0;
+          if (aPos !== bPos) return bPos - aPos;
+          const dateCmp = (b.payoutDate || '').localeCompare(a.payoutDate || '');
+          if (dateCmp !== 0) return dateCmp;
+          return (b.advanceNumber || '').localeCompare(a.advanceNumber || '', 'pl', { numeric: true });
+        });
+      this.availableDelegations = [...delegations].sort((a, b) => {
+        const dateCmp = (b.receivedDate || b.startDate || '').localeCompare(a.receivedDate || a.startDate || '');
+        if (dateCmp !== 0) return dateCmp;
+        return (b.sequenceNumber || '').localeCompare(a.sequenceNumber || '', 'pl', { numeric: true });
+      });
       this.availableTransactions = transactions;
+
+      if (
+        this.canEdit &&
+        this.docType !== 'REVENUE' &&
+        this.paymentOrigin === 'ADVANCE' &&
+        this.linkedAdvanceId &&
+        !this.codeAllocations.some((a) => Boolean((a.code || '').trim()))
+      ) {
+        const preselected = this.availableAdvances.find((a) => a.id === this.linkedAdvanceId) || null;
+        this.applySuggestedCodeFromAdvance(preselected);
+      }
     } finally {
       this.loading = false;
     }
@@ -385,6 +420,144 @@ export class DocumentEditModalComponent implements OnInit {
         this.codeAllocations[0].allocatedNetAmount = this.netAmount;
         this.lastSyncedSingleAllocAmount = targetVal;
       }
+    }
+  }
+
+  public get selectedAdvanceRecord(): AdvanceRecord | undefined {
+    if (!this.linkedAdvanceId) return undefined;
+    return this.availableAdvances.find((a) => a.id === this.linkedAdvanceId);
+  }
+
+  public get canApplyAdvanceSuggestedCode(): boolean {
+    const suggested = (this.selectedAdvanceRecord?.budgetCode || '').trim();
+    if (!suggested || !this.canEdit || this.docType === 'REVENUE' || this.paymentOrigin !== 'ADVANCE') {
+      return false;
+    }
+    return !(
+      this.codeAllocations.length === 1 &&
+      (this.codeAllocations[0].code || '').trim().toLowerCase() === suggested.toLowerCase()
+    );
+  }
+
+  public onPaymentOriginChange(nextOrigin: DocumentPaymentOrigin): void {
+    this.paymentOrigin = nextOrigin;
+    if (nextOrigin === 'ADVANCE' && this.linkedAdvanceId) {
+      this.applySuggestedCodeFromAdvance(this.selectedAdvanceRecord || null);
+    }
+  }
+
+  public get selectedDelegationRecord(): DelegationRecord | undefined {
+    if (!this.linkedDelegationId) return undefined;
+    return this.availableDelegations.find((d) => d.id === this.linkedDelegationId);
+  }
+
+  public get filteredDelegationsForPicker(): DelegationRecord[] {
+    const q = normalizeSearchText(this.delegationSearchQuery);
+    const list = !q
+      ? this.availableDelegations
+      : this.availableDelegations.filter((d) =>
+          matchesSearch(
+            [
+              d.sequenceNumber,
+              d.recipientName,
+              d.recipientRole,
+              d.purpose,
+              d.destination,
+              d.expensesBudgetCode,
+              (d.totalSettledAmount || d.requestedTotalAmount || 0).toFixed(2)
+            ].join(' '),
+            q
+          )
+        );
+    return list.slice(0, 40);
+  }
+
+  public selectDelegation(del: DelegationRecord): void {
+    if (!this.canEdit) return;
+    this.linkedDelegationId = del.id;
+  }
+
+  public clearSelectedDelegation(): void {
+    if (!this.canEdit) return;
+    this.linkedDelegationId = undefined;
+  }
+
+  public async jumpToSelectedDelegation(): Promise<void> {
+    if (!this.linkedDelegationId) return;
+    const delYear = this.selectedDelegationRecord?.year || this.year;
+    const targetId = this.linkedDelegationId;
+    await this.modalCtrl.dismiss(null, 'cancel');
+    this.navService.jumpToDelegation(targetId, delYear);
+  }
+
+  public onAdvanceSelected(adv: AdvanceRecord | null): void {
+    this.linkedAdvanceId = adv ? adv.id : undefined;
+    this.applySuggestedCodeFromAdvance(adv);
+  }
+
+  public applyAdvanceSuggestedCodeNow(): void {
+    const suggested = (this.selectedAdvanceRecord?.budgetCode || '').trim();
+    if (!suggested || !this.canEdit || this.docType === 'REVENUE') return;
+    if (this.codeAllocations.length === 0) {
+      this.codeAllocations = [
+        {
+          code: suggested,
+          allocatedGrossAmount: this.grossAmount,
+          allocatedNetAmount: this.netAmount
+        }
+      ];
+      this.lastSyncedSingleAllocAmount = this.targetAllocationTotal;
+    } else if (this.codeAllocations.length === 1) {
+      this.codeAllocations[0].code = suggested;
+      this.syncSingleAllocationAmount();
+    } else {
+      const emptyRow = this.codeAllocations.find((a) => !(a.code || '').trim());
+      if (emptyRow) {
+        emptyRow.code = suggested;
+      } else {
+        this.codeAllocations[0].code = suggested;
+      }
+    }
+    this.autoSuggestedBudgetCode = suggested;
+  }
+
+  private applySuggestedCodeFromAdvance(adv: AdvanceRecord | null): void {
+    if (!this.canEdit || this.docType === 'REVENUE' || this.paymentOrigin !== 'ADVANCE') return;
+    const suggested = (adv?.budgetCode || '').trim();
+
+    if (!suggested) {
+      if (
+        this.autoSuggestedBudgetCode &&
+        this.codeAllocations.length === 1 &&
+        (this.codeAllocations[0].code || '').trim() === this.autoSuggestedBudgetCode
+      ) {
+        this.codeAllocations[0].code = '';
+        this.autoSuggestedBudgetCode = undefined;
+      }
+      return;
+    }
+
+    if (this.codeAllocations.length === 0) {
+      this.codeAllocations = [
+        {
+          code: suggested,
+          allocatedGrossAmount: this.grossAmount,
+          allocatedNetAmount: this.netAmount
+        }
+      ];
+      this.lastSyncedSingleAllocAmount = this.targetAllocationTotal;
+      this.autoSuggestedBudgetCode = suggested;
+      return;
+    }
+
+    const currentSingle = this.codeAllocations.length === 1 ? (this.codeAllocations[0].code || '').trim() : '';
+    if (
+      this.codeAllocations.length === 1 &&
+      (!currentSingle || currentSingle === this.autoSuggestedBudgetCode)
+    ) {
+      this.codeAllocations[0].code = suggested;
+      this.syncSingleAllocationAmount();
+      this.autoSuggestedBudgetCode = suggested;
     }
   }
 
@@ -480,11 +653,17 @@ export class DocumentEditModalComponent implements OnInit {
     if (this.docType !== 'REVENUE' && this.paymentOrigin === 'ADVANCE') {
       return this.linkedAdvanceAmount ?? this.grossAmount;
     }
+    if (this.docType !== 'REVENUE' && this.paymentOrigin === 'DELEGATION') {
+      return this.grossAmount;
+    }
     return this.linkedTransactions.reduce((sum, lt) => sum + (Number(lt.amount) || 0), 0);
   }
 
   public get calculatedStatus(): 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'DISCREPANCY' {
     if (this.docType !== 'REVENUE' && this.paymentOrigin === 'ADVANCE' && this.linkedAdvanceId) {
+      return 'PAID';
+    }
+    if (this.docType !== 'REVENUE' && this.paymentOrigin === 'DELEGATION' && this.linkedDelegationId) {
       return 'PAID';
     }
     const paid = this.totalPaidAmount;
@@ -564,6 +743,26 @@ export class DocumentEditModalComponent implements OnInit {
       return;
     }
 
+    if (this.docType !== 'REVENUE' && this.paymentOrigin === 'ADVANCE' && !this.linkedAdvanceId) {
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.DOCUMENTS.VALIDATION_ADVANCE_REQUIRED'),
+        duration: 3000,
+        color: 'warning'
+      });
+      await toast.present();
+      return;
+    }
+
+    if (this.docType !== 'REVENUE' && this.paymentOrigin === 'DELEGATION' && !this.linkedDelegationId) {
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.DOCUMENTS.VALIDATION_DELEGATION_REQUIRED'),
+        duration: 3000,
+        color: 'warning'
+      });
+      await toast.present();
+      return;
+    }
+
     const docData: any = this.document ? { ...this.document } : {};
     docData.year = this.year;
     docData.documentType = this.docType;
@@ -602,14 +801,28 @@ export class DocumentEditModalComponent implements OnInit {
       docData.advanceId = this.linkedAdvanceId;
       docData.linkedAdvanceId = this.linkedAdvanceId;
       docData.linkedAdvanceAmount = docData.grossAmount;
+      docData.delegationId = undefined;
+      docData.linkedDelegationId = undefined;
       docData.linkedTransactions = [];
       docData.paidAmount = docData.grossAmount;
       docData.isPaid = true;
       docData.status = 'SETTLED';
+    } else if (effectiveOrigin === 'DELEGATION') {
+      docData.delegationId = this.linkedDelegationId;
+      docData.linkedDelegationId = this.linkedDelegationId;
+      docData.advanceId = undefined;
+      docData.linkedAdvanceId = undefined;
+      docData.linkedAdvanceAmount = undefined;
+      docData.linkedTransactions = [];
+      docData.paidAmount = docData.grossAmount;
+      docData.isPaid = docData.grossAmount > 0;
+      docData.status = docData.isPaid ? 'PAID' : 'UNPAID';
     } else {
       docData.advanceId = undefined;
       docData.linkedAdvanceId = undefined;
       docData.linkedAdvanceAmount = undefined;
+      docData.delegationId = undefined;
+      docData.linkedDelegationId = undefined;
       docData.linkedTransactions = this.linkedTransactions.map((lt) => ({
         txId: lt.txId,
         date: lt.date,

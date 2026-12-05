@@ -38,34 +38,42 @@
 
 .inputGrid2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 12px;
   align-items: start;
 
+  &.recipientIbanGrid {
+    grid-template-columns: minmax(0, 0.78fr) minmax(0, 1.22fr);
+  }
+
   @media (max-width: 600px) {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+
+    &.recipientIbanGrid {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 }
 
 .inputGrid3 {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   align-items: start;
 
   @media (max-width: 640px) {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 .inputGrid4 {
   display: grid;
-  grid-template-columns: 1fr 1fr 1.2fr 0.75fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   align-items: start;
 
-  @media (max-width: 640px) {
-    grid-template-columns: 1fr 1fr;
+  @media (max-width: 480px) {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -95,6 +103,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 
 .fieldLabel {
@@ -106,6 +115,14 @@
   letter-spacing: 0.03em;
 }
 
+@media (min-width: 481px) {
+  .inputGrid4 > .inputField > .fieldLabel {
+    min-height: 20px;
+    display: flex;
+    align-items: flex-end;
+  }
+}
+
 @media (min-width: 601px) {
   .inputGrid2 > .inputField > .fieldLabel {
     min-height: 20px;
@@ -115,8 +132,7 @@
 }
 
 @media (min-width: 641px) {
-  .inputGrid3 > .inputField > .fieldLabel,
-  .inputGrid4 > .inputField > .fieldLabel {
+  .inputGrid3 > .inputField > .fieldLabel {
     min-height: 28px;
     display: flex;
     align-items: flex-end;
@@ -151,6 +167,11 @@
 .codeInput {
   font-family: monospace;
   font-weight: 700;
+}
+
+.ibanInput {
+  font-size: 0.84rem;
+  letter-spacing: 0;
 }
 
 .amountInput {
@@ -420,5 +441,39 @@ body.dark {
     .txParty {
       color: #f8fafc;
     }
+  }
+
+  .utilizationTotals .uBadge {
+    &.gross {
+      background: rgba(59, 130, 246, 0.22);
+      color: #93c5fd;
+    }
+
+    &.net {
+      background: rgba(16, 185, 129, 0.22);
+      color: #6ee7b7;
+    }
+  }
+
+  .balancePill {
+    &.return {
+      background: rgba(245, 158, 11, 0.2);
+      color: #fbbf24;
+    }
+
+    &.top_up {
+      background: rgba(239, 68, 68, 0.2);
+      color: #f87171;
+    }
+
+    &.zero {
+      background: rgba(34, 197, 94, 0.2);
+      color: #4ade80;
+    }
+  }
+
+  .settledToggleCard.active {
+    background: rgba(34, 197, 94, 0.16);
+    color: #4ade80;
   }
 }

@@ -337,6 +337,12 @@
   padding: 3px 8px;
   cursor: pointer;
 
+  &.codeBadgeCompact {
+    margin-top: 3px;
+    font-size: 0.72rem;
+    padding: 2px 7px;
+  }
+
   &:hover {
     background: #00aeef;
     color: #ffffff;
@@ -377,24 +383,24 @@
   margin-top: 2px;
 }
 
-.codeSmall {
-  display: inline-block;
+.codeMissingChip {
+  margin-top: 3px;
+  display: inline-flex;
+  align-items: center;
   font-size: 0.72rem;
   font-family: monospace;
-  color: var(--ion-color-primary, #00aeef);
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: none;
+  background: rgba(217, 119, 6, 0.14);
+  color: #d97706;
   cursor: pointer;
 
   &:hover {
-    text-decoration: underline;
+    background: #d97706;
+    color: #ffffff;
   }
-}
-
-.codeMissingSmall {
-  display: inline-block;
-  font-size: 0.72rem;
-  font-family: monospace;
-  font-weight: 600;
-  color: #d97706;
 }
 
 .pdfIconBtn {
@@ -542,7 +548,8 @@ body.dark {
     }
   }
 
-  .codeMissingSmall {
+  .codeMissingChip {
+    background: rgba(251, 191, 36, 0.16);
     color: #fbbf24;
   }
 }

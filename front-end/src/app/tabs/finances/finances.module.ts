@@ -46,6 +46,7 @@ import { DepositsSubtabComponent } from './subtabs/deposits/deposits-subtab.comp
 
 // Components
 import { CodeSelectComponent } from './components/code-select/code-select.component';
+import { AdvanceSelectComponent } from './components/advance-select/advance-select.component';
 import { BudgetChartsComponent } from './components/budget-charts/budget-charts.component';
 import { TablePaginationComponent } from './components/table-pagination/table-pagination.component';
 
@@ -88,11 +89,13 @@ import { AppDatePipe } from '../../pipes/app-date.pipe';
     TransfersSubtabComponent,
     DepositsSubtabComponent,
     CodeSelectComponent,
+    AdvanceSelectComponent,
     BudgetChartsComponent,
     TablePaginationComponent
   ],
   exports: [
     CodeSelectComponent,
+    AdvanceSelectComponent,
     BudgetChartsComponent,
     TablePaginationComponent,
     FinanceNumberPipe,

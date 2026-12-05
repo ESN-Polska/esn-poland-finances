@@ -130,6 +130,7 @@
         color: var(--ion-color-primary, #00aeef);
         font-weight: 700;
         text-decoration: none;
+        white-space: nowrap;
 
         &:hover {
           text-decoration: underline;
@@ -362,8 +363,10 @@
     .sControlsRight {
       display: flex;
       align-items: center;
+      justify-content: flex-end;
       flex-wrap: wrap;
       gap: 10px;
+      margin-left: auto;
 
       .advRoleSelect {
         display: flex;
@@ -385,6 +388,8 @@
       .sAmountBox {
         display: flex;
         align-items: center;
+        justify-content: flex-end;
+        flex-wrap: wrap;
         gap: 6px;
 
         .allocInput {
@@ -398,6 +403,12 @@
           font-size: 0.76rem;
           color: var(--ion-color-step-500, #64748b);
           font-weight: 600;
+        }
+
+        .fxArrowIcon {
+          font-size: 0.85rem;
+          color: var(--ion-color-step-400, #94a3b8);
+          padding: 0 2px;
         }
       }
     }
@@ -693,25 +704,33 @@
 
 .fxNote {
   margin: 0;
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: nowrap;
+  gap: 8px;
   font-size: 0.78rem;
-  line-height: 1.35;
+  line-height: 1.4;
   color: #1d4ed8;
   background: rgba(59, 130, 246, 0.1);
-  padding: 7px 10px;
+  padding: 8px 11px;
   border-radius: 6px;
 
   ion-icon {
     flex-shrink: 0;
+    font-size: 0.95rem;
+    margin-top: 2px;
+  }
+
+  > span {
+    flex: 1;
+    min-width: 0;
   }
 
   .nbpInlineLink {
     color: var(--ion-color-primary, #00aeef);
     font-weight: 700;
     text-decoration: none;
+    white-space: nowrap;
 
     &:hover {
       text-decoration: underline;
@@ -722,41 +741,38 @@
 .splitsList {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 
   .splitRowItem {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
+    padding: 10px 12px;
+    background: var(--ion-color-step-50, #f8fafc);
+    border: 1px solid var(--ion-color-step-150, #e2e8f0);
+    border-radius: 10px;
 
-    & + .splitRowItem {
-      padding-top: 12px;
-      border-top: 1px solid var(--ion-color-step-150, #e2e8f0);
+    .splitCodeCol {
+      width: 100%;
+      min-width: 0;
     }
 
-    .splitMainRow {
+    .splitControlsRow {
       display: flex;
-      gap: 10px;
       align-items: center;
-
-      @media (max-width: 520px) {
-        flex-wrap: wrap;
-      }
-
-      .splitCodeCol {
-        flex: 1;
-        min-width: 220px;
-      }
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: 10px;
 
       .splitAmountCol {
-        width: 140px;
+        width: 155px;
         flex-shrink: 0;
         display: flex;
         align-items: center;
         gap: 6px;
 
         .amountInput {
-          min-height: 40px;
+          min-height: 38px;
           font-weight: 600;
           text-align: right;
         }
@@ -768,9 +784,10 @@
         }
       }
 
-      .splitActionCol {
-        width: 32px;
-        flex-shrink: 0;
+      .splitActionsRight {
+        display: flex;
+        align-items: center;
+        gap: 8px;
       }
     }
 
@@ -903,7 +920,25 @@ body.dark {
     color: #fbbf24;
   }
 
-  .splitsList .splitRowItem + .splitRowItem {
-    border-top-color: rgba(255, 255, 255, 0.08);
+  .splitsList .splitRowItem {
+    background: #252525;
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+
+  .sTypeBadge {
+    &.document { background: rgba(56, 189, 248, 0.18); color: #38bdf8; }
+    &.delegation { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
+    &.advance { background: rgba(192, 132, 252, 0.18); color: #d8b4fe; }
+    &.fiscal_daily_report { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+  }
+
+  .txSummaryCard .txSummaryLeft .txMetaRow .statusBadge.discrepancy,
+  .allocationMeterBlock .meterLegend .remainder {
+    color: #fbbf24;
+  }
+
+  .matchChip {
+    &.exact { color: #4ade80; }
+    &.party { background: rgba(56, 189, 248, 0.18); color: #38bdf8; }
   }
 }

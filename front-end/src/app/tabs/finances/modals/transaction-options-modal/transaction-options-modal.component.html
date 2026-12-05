@@ -120,12 +120,12 @@
             </span>
             <div class="sLabels">
               <div class="sLabelTop">
-                <strong class="sTargetLabel">{{ s.targetLabel }}</strong>
+                <strong class="sTargetLabel">{{ getLocalizedTargetLabel(s) }}</strong>
                 <button
                   type="button"
                   class="jumpTargetBtn"
                   (click)="jumpToTarget(s)"
-                  [title]="s.targetLabel"
+                  [title]="getLocalizedTargetLabel(s)"
                 >
                   <ion-icon name="open-outline"></ion-icon>
                 </button>
@@ -138,7 +138,7 @@
                   </span>
                 </ng-container>
               </div>
-              <span class="sNotes" *ngIf="s.notes">{{ s.notes }}</span>
+              <span class="sNotes" *ngIf="s.notes">{{ getLocalizedSettlementNotes(s) }}</span>
               <span class="sRemainingMeta" *ngIf="getCandidateForSettlement(s) as cand">
                 {{ 'FINANCES.TRANSACTIONS.TARGET_REMAINING_INFO' | translate:{
                   rem: (cand.remainingAmount | financeNumber:{ currency: cand.currency }),
@@ -174,6 +174,21 @@
                 [disabled]="!canEdit"
               />
               <span class="currencyTag">{{ transaction.currency }}</span>
+
+              <ng-container *ngIf="isCrossCurrencySettlement(s)">
+                <span class="fxArrowIcon">→</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  class="stdInput allocInput"
+                  [(ngModel)]="s.targetAllocatedAmount"
+                  (ngModelChange)="applyCandidateFilters()"
+                  [disabled]="!canEdit"
+                />
+                <span class="currencyTag">{{ getTargetCurrency(s) }}</span>
+              </ng-container>
+
               <button
                 *ngIf="canEdit && getCandidateForSettlement(s)"
                 type="button"
@@ -339,6 +354,9 @@
                 <span class="warnChip" *ngIf="cand.isAdvanceOriginDoc">
                   {{ 'FINANCES.TRANSACTIONS.BADGE_ADVANCE_DOC' | translate }}
                 </span>
+                <span class="warnChip" *ngIf="cand.isDelegationOriginDoc">
+                  {{ 'FINANCES.TRANSACTIONS.BADGE_DELEGATION_DOC' | translate }}
+                </span>
               </div>
 
               <div class="candTitleRow">
@@ -429,17 +447,17 @@
 
         <div class="splitsList">
           <div class="splitRowItem" *ngFor="let split of directSplits; let i = index">
-            <div class="splitMainRow">
-              <div class="splitCodeCol">
-                <app-code-select
-                  [year]="year"
-                  [disabled]="!canEdit"
-                  [budgetLineType]="isOutflow ? 'EXPENSE' : 'REVENUE'"
-                  [(ngModel)]="split.code"
-                  [placeholder]="'FINANCES.SELECT_CODE_PH' | translate"
-                ></app-code-select>
-              </div>
+            <div class="splitCodeCol">
+              <app-code-select
+                [year]="year"
+                [disabled]="!canEdit"
+                [budgetLineType]="isOutflow ? 'EXPENSE' : 'REVENUE'"
+                [(ngModel)]="split.code"
+                [placeholder]="'FINANCES.SELECT_CODE_PH' | translate"
+              ></app-code-select>
+            </div>
 
+            <div class="splitControlsRow">
               <div class="splitAmountCol">
                 <input
                   type="number"
@@ -454,17 +472,16 @@
                 <span class="currencyTag">{{ transaction.currency }}</span>
               </div>
 
-              <button
-                *ngIf="canEdit"
-                type="button"
-                class="quickFillBtn"
-                (click)="fillDirectSplitRemainder(split)"
-                [title]="'FINANCES.TRANSACTIONS.FILL_REMAINDER' | translate"
-              >
-                {{ 'FINANCES.TRANSACTIONS.REMAINDER_BTN' | translate }}
-              </button>
+              <div class="splitActionsRight" *ngIf="canEdit">
+                <button
+                  type="button"
+                  class="quickFillBtn"
+                  (click)="fillDirectSplitRemainder(split)"
+                  [title]="'FINANCES.TRANSACTIONS.FILL_REMAINDER' | translate"
+                >
+                  {{ 'FINANCES.TRANSACTIONS.REMAINDER_BTN' | translate }}
+                </button>
 
-              <div class="splitActionCol" *ngIf="canEdit">
                 <button
                   type="button"
                   class="removeBtn"

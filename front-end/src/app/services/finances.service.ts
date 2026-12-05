@@ -39,7 +39,7 @@ export interface DocumentsPageQuery {
   pageSize?: number;
   search?: string;
   type?: 'ALL' | 'COST' | 'REVENUE';
-  status?: 'ALL' | 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'DISCREPANCY';
+  status?: 'ALL' | 'UNPAID' | 'UNPAID_WITH_DEADLINE' | 'PARTIALLY_PAID' | 'PAID' | 'DISCREPANCY';
   extra?: 'ALL' | 'NEEDS_CODING' | 'KSEF' | 'MANUAL';
   currency?: 'ALL' | 'PLN' | 'EUR';
   dateFrom?: string;
@@ -535,6 +535,7 @@ export class FinancesService {
   public async saveDelegation(del: DelegationRecord): Promise<DelegationRecord> {
     const raw = await this.api.putResource('financial-subledgers', { body: { subledgerType: 'delegations', ...del } });
     const saved = new DelegationRecord(raw);
+    this.invalidateDocumentsCache(saved.year || del.year);
     this.invalidateTransactionsCache(saved.year || del.year);
     return saved;
   }
@@ -579,6 +580,7 @@ export class FinancesService {
   public async deleteSubledgerItem(type: string, id: string): Promise<void> {
     await this.api.deleteResource(['financial-subledgers', type, id]);
     if (type === 'delegations' || type === 'advances') {
+      this.invalidateDocumentsCache();
       this.invalidateTransactionsCache();
     }
   }

@@ -20,8 +20,12 @@ export interface TransactionSettlement {
   targetId: string;
   /** Identifier label (invoice number, report code, or budget line code) */
   targetLabel: string;
-  /** Amount allocated from this transaction to the target entity */
+  /** Amount allocated from this transaction to the target entity (in tx.currency) */
   allocatedAmount: number;
+  /** Optional target-currency coverage amount when target currency differs from tx.currency */
+  targetAllocatedAmount?: number;
+  /** Target entity currency when different from tx.currency */
+  targetCurrency?: string;
   notes?: string;
 }
 
@@ -99,6 +103,12 @@ export class BankTransactionRecord extends Resource {
           targetId: this.clean(st.targetId, String),
           targetLabel: this.clean(st.targetLabel, String, ''),
           allocatedAmount: this.clean(st.allocatedAmount, Number, 0),
+          ...(st.targetAllocatedAmount !== undefined
+            ? { targetAllocatedAmount: this.clean(st.targetAllocatedAmount, Number, 0) }
+            : {}),
+          ...(st.targetCurrency
+            ? { targetCurrency: this.clean(st.targetCurrency, String, '').toUpperCase() }
+            : {}),
           notes: this.clean(st.notes, String, '')
         }))
       : [];

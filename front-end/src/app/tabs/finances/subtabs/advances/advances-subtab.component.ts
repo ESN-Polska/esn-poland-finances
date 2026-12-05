@@ -406,6 +406,12 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     this.navService.jumpToTransaction(txId, this.stateService.activeYear);
   }
 
+  jumpToCode(code?: string, event?: Event): void {
+    if (event) event.stopPropagation();
+    if (!code) return;
+    this.navService.jumpToBudgetLine(code, this.stateService.activeYear);
+  }
+
   exportAdvances(format: 'CSV' | 'PDF'): void {
     const year = this.stateService.activeYear;
     const isEn = this.app.currentLanguage === 'en';

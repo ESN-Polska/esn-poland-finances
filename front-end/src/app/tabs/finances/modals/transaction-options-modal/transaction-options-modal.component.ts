@@ -15,6 +15,7 @@ import { FinancesService } from '../../../../services/finances.service';
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { AppService } from '../../../../app.service';
 import { fetchNbpRateBeforeDate } from '../../utils/nbp-currency.util';
+import { localizeSettlementNotes, localizeSettlementTargetLabel } from '../../utils/settlement-label.util';
 
 export type PickerCategoryFilter = 'ALL' | 'DOCUMENT' | 'DELEGATION' | 'ADVANCE' | 'FISCAL_DAILY_REPORT';
 export type AdvanceLinkRole = 'PAYOUT' | 'SETTLEMENT';
@@ -28,11 +29,13 @@ export interface TargetCandidate {
   subtitle: string;
   date: string;
   currency: string;
+  exchangeRate?: number;
   totalAmount: number;
   remainingAmount: number;
   isSettled: boolean;
   matchesDirection: boolean;
   isAdvanceOriginDoc?: boolean;
+  isDelegationOriginDoc?: boolean;
   advanceSuggestedRole?: AdvanceLinkRole;
   exactAmountMatch?: boolean;
   partyMatch?: boolean;
@@ -278,17 +281,19 @@ export class TransactionOptionsModalComponent implements OnInit {
         const isRevenue = doc.documentType === 'REVENUE';
         const party = isRevenue ? (doc.issuedTo || doc.issuedBy || '') : (doc.issuedBy || '');
         const isAdvanceOriginDoc = doc.paymentOrigin === 'ADVANCE' && Boolean(doc.linkedAdvanceId || doc.advanceId);
+        const isDelegationOriginDoc = doc.paymentOrigin === 'DELEGATION' && Boolean(doc.linkedDelegationId || doc.delegationId);
+        const isSubledgerOriginDoc = isAdvanceOriginDoc || isDelegationOriginDoc;
         const paidByOtherTxs = (doc.linkedTransactions || [])
           .filter((lt) => lt.txId !== this.transaction.id)
           .reduce((sum, lt) => sum + (Number(lt.amount) || 0), 0);
         const gross = Number(doc.grossAmount) || 0;
-        const remaining = isAdvanceOriginDoc ? gross : Math.max(0, round2(gross - paidByOtherTxs));
+        const remaining = isSubledgerOriginDoc ? gross : Math.max(0, round2(gross - paidByOtherTxs));
         const matchesDirection = this.isOutflow ? !isRevenue : isRevenue;
         const isSettled =
           doc.status === 'PAID' ||
           doc.status === 'SETTLED' ||
           doc.isPaid ||
-          (gross > 0 && remaining <= 0.01 && !isAdvanceOriginDoc);
+          (gross > 0 && remaining <= 0.01 && !isSubledgerOriginDoc);
 
         const cand: TargetCandidate = {
           key,
@@ -299,11 +304,13 @@ export class TransactionOptionsModalComponent implements OnInit {
           subtitle: party,
           date: doc.issuedOn || doc.saleDate || '',
           currency: (doc.currency || 'PLN').toUpperCase(),
+          exchangeRate: Number(doc.exchangeRate) > 0 ? Number(doc.exchangeRate) : undefined,
           totalAmount: gross,
           remainingAmount: remaining,
           isSettled,
           matchesDirection,
           isAdvanceOriginDoc,
+          isDelegationOriginDoc,
           partyMatch: Boolean(txPartyNorm && party && normalizeSearchText(party).includes(txPartyNorm.slice(0, 8))),
           searchBlob: normalizeSearchText(
             [doc.invoiceNumber, doc.ksefNumber, party, doc.notes, gross.toFixed(2), remaining.toFixed(2)].join(' ')
@@ -324,12 +331,14 @@ export class TransactionOptionsModalComponent implements OnInit {
         const linkedToOther = Boolean(del.payoutTxId && del.payoutTxId !== this.transaction.id);
         const remaining = linkedToOther ? 0 : total;
         const subtitle = [del.recipientName, del.purpose || del.destination].filter(Boolean).join(' • ');
+        const delWord = this.translate.instant('FINANCES.TRANSACTIONS.TYPE_DELEGATION');
+        const label = del.sequenceNumber ? `${delWord} ${del.sequenceNumber}` : (del.recipientName || delWord);
         const cand: TargetCandidate = {
           key,
           targetType: 'DELEGATION',
           targetId: del.id,
           year: del.year || yr,
-          label: del.sequenceNumber ? `Delegacja ${del.sequenceNumber}` : (del.recipientName || 'Delegacja'),
+          label,
           subtitle,
           date: del.settledDate || del.receivedDate || del.startDate || '',
           currency: 'PLN',
@@ -341,7 +350,7 @@ export class TransactionOptionsModalComponent implements OnInit {
             txPartyNorm && del.recipientName && normalizeSearchText(del.recipientName).includes(txPartyNorm.slice(0, 8))
           ),
           searchBlob: normalizeSearchText(
-            [del.sequenceNumber, del.recipientName, del.purpose, del.destination, total.toFixed(2)].join(' ')
+            [label, 'Delegacja', 'Delegation', del.sequenceNumber, del.recipientName, del.purpose, del.destination, total.toFixed(2)].join(' ')
           )
         };
         list.push(cand);
@@ -370,12 +379,14 @@ export class TransactionOptionsModalComponent implements OnInit {
         const targetAmt = suggestedRole === 'PAYOUT' ? payoutGross : (Math.abs(remBal) || payoutGross);
         const subtitle = [adv.recipientName, adv.purpose].filter(Boolean).join(' • ');
 
+        const advWord = this.translate.instant('COMMON.ADVANCE');
+        const label = adv.advanceNumber ? `${advWord} ${adv.advanceNumber}` : (adv.recipientName || advWord);
         const cand: TargetCandidate = {
           key,
           targetType: 'ADVANCE',
           targetId: adv.id,
           year: adv.year || yr,
-          label: adv.advanceNumber ? `Zaliczka ${adv.advanceNumber}` : (adv.recipientName || 'Zaliczka'),
+          label,
           subtitle,
           date: adv.payoutDate || adv.settledDate || '',
           currency: (adv.currency || 'PLN').toUpperCase(),
@@ -388,7 +399,7 @@ export class TransactionOptionsModalComponent implements OnInit {
             txPartyNorm && adv.recipientName && normalizeSearchText(adv.recipientName).includes(txPartyNorm.slice(0, 8))
           ),
           searchBlob: normalizeSearchText(
-            [adv.advanceNumber, adv.recipientName, adv.purpose, payoutGross.toFixed(2), targetAmt.toFixed(2)].join(' ')
+            [label, 'Zaliczka', 'Advance', adv.advanceNumber, adv.recipientName, adv.purpose, payoutGross.toFixed(2), targetAmt.toFixed(2)].join(' ')
           )
         };
         list.push(cand);
@@ -414,7 +425,8 @@ export class TransactionOptionsModalComponent implements OnInit {
           const drDate = dr.saleDate || dr.printDate || `${rep.monthKey || `${rep.year}-01`}-01`;
           const monthLabel = `${rep.getMonthName(this.app.currentLanguage)} ${rep.year}`;
           const codes = (dr.codeAllocations || []).map((a) => a.code || a.linkedCode).filter(Boolean);
-          const label = drNum ? `Raport ${drNum}` : monthLabel;
+          const repWord = this.translate.instant('COMMON.REPORT_SHORT');
+          const label = drNum ? `${repWord} ${drNum}` : monthLabel;
 
           const cand: TargetCandidate = {
             key,
@@ -430,7 +442,7 @@ export class TransactionOptionsModalComponent implements OnInit {
             isSettled: total === 0 || remaining <= 0.01,
             matchesDirection: !this.isOutflow,
             searchBlob: normalizeSearchText(
-              [label, drNum, drDate, monthLabel, codes.join(' '), dr.notes, total.toFixed(2)].join(' ')
+              [label, 'Raport', 'Report', drNum, drDate, monthLabel, codes.join(' '), dr.notes, total.toFixed(2)].join(' ')
             )
           };
           list.push(cand);
@@ -441,6 +453,16 @@ export class TransactionOptionsModalComponent implements OnInit {
 
     this.candidateMap = map;
     this.allCandidates = list;
+    const txCurr = (this.transaction.currency || 'PLN').toUpperCase();
+    for (const s of this.settlements) {
+      const cand = map.get(`${s.targetType}:${s.targetId}`);
+      if (cand && (cand.currency || 'PLN').toUpperCase() !== txCurr) {
+        s.targetCurrency = (cand.currency || 'PLN').toUpperCase();
+        if (s.targetAllocatedAmount === undefined) {
+          s.targetAllocatedAmount = s.allocatedAmount;
+        }
+      }
+    }
     this.applyCandidateFilters();
   }
 
@@ -514,8 +536,84 @@ export class TransactionOptionsModalComponent implements OnInit {
   }
 
   // --- Assigning & Editing Settlements ---
+  public getLocalizedTargetLabel(s: TransactionSettlement): string {
+    return localizeSettlementTargetLabel(s.targetType, s.targetLabel, this.translate);
+  }
+
+  public getLocalizedSettlementNotes(s: TransactionSettlement): string {
+    return localizeSettlementNotes(s.targetType, s.notes, this.translate);
+  }
+
+  private getAdvanceRolePrefix(role: AdvanceLinkRole): string {
+    if (role === 'PAYOUT') {
+      return this.translate.instant('FINANCES.TRANSACTIONS.ADVANCE_ROLE_PAYOUT');
+    }
+    return this.translate.instant(
+      this.isOutflow ? 'FINANCES.ADVANCES.OP_TOP_UP' : 'FINANCES.ADVANCES.OP_RETURN'
+    );
+  }
+
   public getCandidateForSettlement(s: TransactionSettlement): TargetCandidate | undefined {
     return this.candidateMap.get(`${s.targetType}:${s.targetId}`);
+  }
+
+  public isCrossCurrencySettlement(s: TransactionSettlement): boolean {
+    const txCurr = (this.transaction?.currency || 'PLN').toUpperCase();
+    const targetCurr = this.getTargetCurrency(s);
+    return targetCurr !== txCurr;
+  }
+
+  public getTargetCurrency(s: TransactionSettlement): string {
+    const cand = this.getCandidateForSettlement(s);
+    return (cand?.currency || s.targetCurrency || this.transaction?.currency || 'PLN').toUpperCase();
+  }
+
+  private getEffectiveEurPlnRate(cand?: TargetCandidate): number | undefined {
+    const candidateRate = Number(cand?.exchangeRate);
+    if (candidateRate > 0) return candidateRate;
+    if (Number(this.resolvedExchangeRate) > 0) return Number(this.resolvedExchangeRate);
+    return undefined;
+  }
+
+  private convertAmountBetweenCurrencies(
+    amount: number,
+    fromCurr: string,
+    toCurr: string,
+    eurPlnRate?: number
+  ): number {
+    const cleanFrom = (fromCurr || 'PLN').toUpperCase();
+    const cleanTo = (toCurr || 'PLN').toUpperCase();
+    if (cleanFrom === cleanTo) return round2(amount);
+    const rate = Number(eurPlnRate) || 0;
+    if (!(rate > 0)) return 0;
+    if (cleanFrom === 'PLN' && cleanTo === 'EUR') return round2(amount / rate);
+    if (cleanFrom === 'EUR' && cleanTo === 'PLN') return round2(amount * rate);
+    return 0;
+  }
+
+  private async resolveCrossCurrencyDefaults(cand: TargetCandidate, settlement: TransactionSettlement): Promise<void> {
+    if (this.getEffectiveEurPlnRate(cand)) return;
+    const baseDate = (
+      cand.date ||
+      this.transaction.bookingDate ||
+      this.transaction.operationDate ||
+      ''
+    ).substring(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(baseDate)) return;
+    const nbp = await fetchNbpRateBeforeDate('EUR', baseDate);
+    if (!nbp || !(nbp.rate > 0)) return;
+    cand.exchangeRate = nbp.rate;
+    const txCurr = (this.transaction.currency || 'PLN').toUpperCase();
+    const candCurr = (cand.currency || 'PLN').toUpperCase();
+    const targetAmt = Number(settlement.targetAllocatedAmount) || 0;
+    if (targetAmt > 0 && !(Number(settlement.allocatedAmount) > 0)) {
+      const converted = this.convertAmountBetweenCurrencies(targetAmt, candCurr, txCurr, nbp.rate);
+      if (converted > 0) {
+        const rem = Math.max(0, this.remainingDelta);
+        settlement.allocatedAmount = rem > 0.01 ? round2(Math.min(converted, rem)) : converted;
+        this.applyCandidateFilters();
+      }
+    }
   }
 
   public getAdvanceRole(s: TransactionSettlement): AdvanceLinkRole {
@@ -528,24 +626,51 @@ export class TransactionOptionsModalComponent implements OnInit {
     const prefix = role === 'PAYOUT' ? 'set_adv_out_' : 'set_adv_set_';
     s.settlementId = `${prefix}${s.targetId}`;
     const cand = this.getCandidateForSettlement(s);
-    const opLabel = role === 'PAYOUT' ? 'Wypłata' : this.isOutflow ? 'Dopłata' : 'Zwrot';
-    if (cand?.subtitle) {
-      s.notes = `${opLabel} • ${cand.subtitle}`;
-    }
+    const opLabel = this.getAdvanceRolePrefix(role);
+    s.notes = [opLabel, cand?.subtitle].filter(Boolean).join(' • ');
   }
 
   public async addCandidate(cand: TargetCandidate): Promise<void> {
     if (!this.canEdit) return;
     if (this.settlements.some((s) => s.targetType === cand.targetType && s.targetId === cand.targetId)) return;
 
-    if (cand.targetType === 'DOCUMENT' && cand.isAdvanceOriginDoc) {
-      const confirmed = await this.confirmConvertAdvanceDocument(cand.label);
+    if (cand.targetType === 'DOCUMENT' && (cand.isAdvanceOriginDoc || cand.isDelegationOriginDoc)) {
+      const confirmed = await this.confirmConvertSubledgerDocument(
+        cand.label,
+        cand.isDelegationOriginDoc ? 'DELEGATION' : 'ADVANCE'
+      );
       if (!confirmed) return;
     }
 
     const rem = Math.max(0, this.remainingDelta);
-    const defaultBasis = cand.remainingAmount > 0 ? cand.remainingAmount : cand.totalAmount;
-    const alloc = rem > 0.01 ? round2(Math.min(defaultBasis || rem, rem)) : round2(defaultBasis || 0);
+    const defaultBasis = round2(cand.remainingAmount > 0 ? cand.remainingAmount : cand.totalAmount);
+    const txCurr = (this.transaction.currency || 'PLN').toUpperCase();
+    const candCurr = (cand.currency || 'PLN').toUpperCase();
+    const isCross = candCurr !== txCurr;
+
+    let alloc = 0;
+    let targetAlloc: number | undefined;
+    let targetCurrency: string | undefined;
+
+    if (!isCross) {
+      alloc = rem > 0.01 ? round2(Math.min(defaultBasis || rem, rem)) : round2(defaultBasis || 0);
+    } else {
+      targetCurrency = candCurr;
+      const rate = this.getEffectiveEurPlnRate(cand);
+      const convertedInTx = rate ? this.convertAmountBetweenCurrencies(defaultBasis, candCurr, txCurr, rate) : 0;
+      alloc =
+        convertedInTx > 0
+          ? rem > 0.01
+            ? round2(Math.min(convertedInTx, rem))
+            : convertedInTx
+          : rem > 0.01
+          ? round2(rem)
+          : 0;
+      targetAlloc =
+        convertedInTx > 0 && alloc < convertedInTx && rate
+          ? this.convertAmountBetweenCurrencies(alloc, txCurr, candCurr, rate)
+          : defaultBasis;
+    }
 
     let settlementId = `set_${cand.targetType.toLowerCase()}_${cand.targetId}`;
     let notes = cand.subtitle || '';
@@ -558,27 +683,42 @@ export class TransactionOptionsModalComponent implements OnInit {
     } else if (cand.targetType === 'ADVANCE') {
       const role: AdvanceLinkRole = cand.advanceSuggestedRole || (this.isOutflow ? 'PAYOUT' : 'SETTLEMENT');
       settlementId = role === 'PAYOUT' ? `set_adv_out_${cand.targetId}` : `set_adv_set_${cand.targetId}`;
-      const prefix = role === 'PAYOUT' ? 'Wypłata' : this.isOutflow ? 'Dopłata' : 'Zwrot';
+      const prefix = this.getAdvanceRolePrefix(role);
       notes = [prefix, cand.subtitle].filter(Boolean).join(' • ');
     }
 
-    this.settlements.push({
+    const newSettlement: TransactionSettlement = {
       settlementId,
       targetType: cand.targetType,
       targetId: cand.targetId,
       targetLabel: cand.label,
       allocatedAmount: alloc,
+      ...(targetAlloc !== undefined ? { targetAllocatedAmount: targetAlloc } : {}),
+      ...(targetCurrency ? { targetCurrency } : {}),
       notes
-    });
+    };
+    this.settlements.push(newSettlement);
+
+    if (isCross && !this.getEffectiveEurPlnRate(cand)) {
+      this.resolveCrossCurrencyDefaults(cand, newSettlement);
+    }
 
     this.applyCandidateFilters();
   }
 
-  private async confirmConvertAdvanceDocument(label: string): Promise<boolean> {
+  private async confirmConvertSubledgerDocument(label: string, origin: 'ADVANCE' | 'DELEGATION'): Promise<boolean> {
+    const titleKey =
+      origin === 'DELEGATION'
+        ? 'FINANCES.TRANSACTIONS.CONFIRM_CONVERT_DELEGATION_DOC_TITLE'
+        : 'FINANCES.TRANSACTIONS.CONFIRM_CONVERT_ADVANCE_DOC_TITLE';
+    const msgKey =
+      origin === 'DELEGATION'
+        ? 'FINANCES.TRANSACTIONS.CONFIRM_CONVERT_DELEGATION_DOC_MSG'
+        : 'FINANCES.TRANSACTIONS.CONFIRM_CONVERT_ADVANCE_DOC_MSG';
     return new Promise(async (resolve) => {
       const alert = await this.alertCtrl.create({
-        header: this.translate.instant('FINANCES.TRANSACTIONS.CONFIRM_CONVERT_ADVANCE_DOC_TITLE'),
-        message: this.translate.instant('FINANCES.TRANSACTIONS.CONFIRM_CONVERT_ADVANCE_DOC_MSG', { label }),
+        header: this.translate.instant(titleKey),
+        message: this.translate.instant(msgKey, { label }),
         buttons: [
           {
             text: this.translate.instant('COMMON.CANCEL'),
@@ -604,14 +744,39 @@ export class TransactionOptionsModalComponent implements OnInit {
     const otherSettlements = this.settlements
       .filter((item) => item !== s)
       .reduce((sum, item) => sum + (Number(item.allocatedAmount) || 0), 0);
-    s.allocatedAmount = Math.max(0, round2(this.targetAmount - otherSettlements - this.totalDirectSplitAmount));
+    const rem = Math.max(0, round2(this.targetAmount - otherSettlements - this.totalDirectSplitAmount));
+    s.allocatedAmount = rem;
+    if (this.isCrossCurrencySettlement(s)) {
+      const cand = this.getCandidateForSettlement(s);
+      const rate = this.getEffectiveEurPlnRate(cand);
+      if (rate && !(Number(s.targetAllocatedAmount) > 0)) {
+        s.targetAllocatedAmount = this.convertAmountBetweenCurrencies(
+          rem,
+          this.transaction.currency || 'PLN',
+          this.getTargetCurrency(s),
+          rate
+        );
+      }
+    }
     this.applyCandidateFilters();
   }
 
   public fillSettlementTargetAmount(s: TransactionSettlement): void {
     const cand = this.getCandidateForSettlement(s);
     if (!cand) return;
-    s.allocatedAmount = round2(cand.remainingAmount > 0 ? cand.remainingAmount : cand.totalAmount);
+    const candBasis = round2(cand.remainingAmount > 0 ? cand.remainingAmount : cand.totalAmount);
+    const txCurr = (this.transaction.currency || 'PLN').toUpperCase();
+    const candCurr = (cand.currency || 'PLN').toUpperCase();
+    if (candCurr === txCurr) {
+      s.allocatedAmount = candBasis;
+    } else {
+      s.targetCurrency = candCurr;
+      s.targetAllocatedAmount = candBasis;
+      const rate = this.getEffectiveEurPlnRate(cand);
+      if (rate) {
+        s.allocatedAmount = this.convertAmountBetweenCurrencies(candBasis, candCurr, txCurr, rate);
+      }
+    }
     this.applyCandidateFilters();
   }
 
@@ -697,14 +862,20 @@ export class TransactionOptionsModalComponent implements OnInit {
   private async persistTransaction(): Promise<void> {
     const cleanedSettlements: TransactionSettlement[] = this.settlements
       .filter((s) => (Number(s.allocatedAmount) || 0) > 0)
-      .map((s) => ({
-        settlementId: s.settlementId,
-        targetType: s.targetType,
-        targetId: s.targetId,
-        targetLabel: s.targetLabel,
-        allocatedAmount: round2(Number(s.allocatedAmount) || 0),
-        notes: s.notes
-      }));
+      .map((s) => {
+        const isCross = this.isCrossCurrencySettlement(s);
+        const targetAmt = round2(Number(s.targetAllocatedAmount) || 0);
+        return {
+          settlementId: s.settlementId,
+          targetType: s.targetType,
+          targetId: s.targetId,
+          targetLabel: this.getLocalizedTargetLabel(s) || s.targetLabel,
+          allocatedAmount: round2(Number(s.allocatedAmount) || 0),
+          ...(isCross && targetAmt > 0 ? { targetAllocatedAmount: targetAmt } : {}),
+          ...(isCross ? { targetCurrency: this.getTargetCurrency(s) } : {}),
+          notes: this.getLocalizedSettlementNotes(s) || s.notes
+        };
+      });
 
     const cleanedSplits: DirectCodeSplitItem[] = this.directSplits
       .filter((s) => Boolean((s.code || '').trim()) && (Number(s.amount) || 0) > 0)

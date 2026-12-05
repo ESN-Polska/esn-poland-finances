@@ -80,7 +80,7 @@
         </div>
       </div>
 
-      <div class="inputGrid2">
+      <div class="inputGrid2 recipientIbanGrid">
         <div class="inputField">
           <label class="fieldLabel" for="advRecipient">{{ 'FINANCES.ADVANCES.COL_RECIPIENT' | translate }} *</label>
           <input
@@ -98,7 +98,7 @@
           <input
             id="advIban"
             type="text"
-            class="stdInput codeInput"
+            class="stdInput codeInput ibanInput"
             [(ngModel)]="iban"
             [disabled]="!canEdit"
             placeholder="00 0000 0000 0000 0000 0000 0000"
@@ -106,29 +106,27 @@
         </div>
       </div>
 
-      <div class="inputGrid2">
-        <div class="inputField">
-          <label class="fieldLabel" for="advPurpose">{{ 'FINANCES.ADVANCES.COL_PURPOSE' | translate }}</label>
-          <input
-            id="advPurpose"
-            type="text"
-            class="stdInput"
-            [(ngModel)]="explanationAndBudget"
-            [disabled]="!canEdit"
-            [placeholder]="'FINANCES.ADVANCES.PURPOSE_PH' | translate"
-          />
-        </div>
+      <div class="inputField">
+        <label class="fieldLabel" for="advPurpose">{{ 'FINANCES.ADVANCES.COL_PURPOSE' | translate }}</label>
+        <input
+          id="advPurpose"
+          type="text"
+          class="stdInput"
+          [(ngModel)]="explanationAndBudget"
+          [disabled]="!canEdit"
+          [placeholder]="'FINANCES.ADVANCES.PURPOSE_PH' | translate"
+        />
+      </div>
 
-        <div class="inputField">
-          <label class="fieldLabel">{{ 'FINANCES.ADVANCES.FIELD_SUGGESTED_CODE' | translate }}</label>
-          <app-code-select
-            [year]="year"
-            budgetLineType="EXPENSE"
-            [disabled]="!canEdit"
-            [(ngModel)]="budgetCode"
-            [placeholder]="'FINANCES.SELECT_CODE_PH' | translate"
-          ></app-code-select>
-        </div>
+      <div class="inputField">
+        <label class="fieldLabel">{{ 'FINANCES.ADVANCES.FIELD_SUGGESTED_CODE' | translate }}</label>
+        <app-code-select
+          [year]="year"
+          budgetLineType="EXPENSE"
+          [disabled]="!canEdit"
+          [(ngModel)]="budgetCode"
+          [placeholder]="'FINANCES.SELECT_CODE_PH' | translate"
+        ></app-code-select>
       </div>
 
       <!-- Payout Bank Transaction Picker -->

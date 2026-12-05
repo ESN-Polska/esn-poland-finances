@@ -38,23 +38,23 @@
 
 .inputGrid2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 12px;
   align-items: start;
 
   @media (max-width: 600px) {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 .inputGrid3 {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   align-items: start;
 
   @media (max-width: 640px) {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -62,6 +62,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 
 .labelWithAction {
@@ -151,6 +152,11 @@
   font-weight: 700;
 }
 
+.ibanInput {
+  font-size: 0.84rem;
+  letter-spacing: 0;
+}
+
 .amountInput {
   text-align: right;
   font-weight: 700;
@@ -221,6 +227,99 @@
     color: var(--ion-color-step-500, #64748b);
     word-break: break-word;
   }
+}
+
+.readOnlyInfoBadge {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--ion-color-step-500, #64748b);
+}
+
+.linkedDocsList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.linkedDocCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(14, 165, 233, 0.08);
+  border: 1px solid rgba(14, 165, 233, 0.25);
+
+  .docCardMain {
+    flex: 1;
+    min-width: 0;
+    background: transparent;
+    border: none;
+    padding: 0;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .docCardTop {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 0.84rem;
+
+    .docNum {
+      color: var(--text-dark, #0f172a);
+    }
+
+    .docAmt {
+      margin-left: auto;
+      font-weight: 800;
+      color: var(--text-dark, #0f172a);
+      white-space: nowrap;
+    }
+
+    .docJumpIcon {
+      font-size: 0.95rem;
+      color: #0284c7;
+      flex-shrink: 0;
+    }
+  }
+
+  .docCardMeta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 0.76rem;
+    color: var(--ion-color-step-500, #64748b);
+  }
+}
+
+.docBadge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+
+  &.ksef {
+    background: rgba(14, 165, 233, 0.14);
+    color: #0369a1;
+  }
+}
+
+.docCodePill {
+  font-family: monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--ion-color-step-100, #e2e8f0);
+  color: var(--ion-color-step-800, #1e293b);
 }
 
 .emptyHintBox {
@@ -320,5 +419,39 @@ body.dark {
   .attachmentRow {
     background: rgba(255, 255, 255, 0.04);
     border-color: rgba(255, 255, 255, 0.14);
+  }
+
+  .readOnlyInfoBadge {
+    color: #94a3b8;
+  }
+
+  .linkedDocCard {
+    background: rgba(56, 189, 248, 0.12);
+    border-color: rgba(56, 189, 248, 0.32);
+
+    .docCardTop {
+      .docNum,
+      .docAmt {
+        color: #f8fafc;
+      }
+
+      .docJumpIcon {
+        color: #38bdf8;
+      }
+    }
+
+    .docCardMeta {
+      color: #cbd5e1;
+    }
+  }
+
+  .docBadge.ksef {
+    background: rgba(56, 189, 248, 0.18);
+    color: #38bdf8;
+  }
+
+  .docCodePill {
+    background: rgba(255, 255, 255, 0.12);
+    color: #e2e8f0;
   }
 }

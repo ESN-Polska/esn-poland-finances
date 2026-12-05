@@ -24,7 +24,7 @@ export interface DocumentCodeAllocation {
 }
 
 export type AccountingDocumentType = 'COST' | 'REVENUE' | 'COMMISSION';
-export type DocumentPaymentOrigin = 'TRANSACTIONS' | 'ADVANCE';
+export type DocumentPaymentOrigin = 'TRANSACTIONS' | 'ADVANCE' | 'DELEGATION';
 export type DocumentRecordStatus = 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'DISCREPANCY' | 'DRAFT' | 'APPROVED' | 'SETTLED' | 'CANCELLED';
 export type DocumentSource = 'MANUAL' | 'KSEF' | 'REQUEST';
 export type EvaluatedDocumentStatus = 'PAID' | 'PARTIALLY_PAID' | 'UNPAID' | 'DISCREPANCY';
@@ -89,9 +89,11 @@ export function evaluateDocumentReconciliation(
   const paymentDelta = round2(grossAmount - paidAmount);
 
   const isAdvance = doc.paymentOrigin === 'ADVANCE' && Boolean(doc.linkedAdvanceId || doc.advanceId);
-  const paymentDiscrepancy = !isAdvance && grossAmount > 0 && paidAmount > grossAmount + 0.01;
-  const isPaymentMatched = (isAdvance && grossAmount > 0) || (grossAmount > 0 && Math.abs(paymentDelta) <= 0.01);
-  const isPaymentPartial = !isAdvance && paidAmount > 0.005 && paidAmount < grossAmount - 0.01;
+  const isDelegation = doc.paymentOrigin === 'DELEGATION' && Boolean(doc.linkedDelegationId || doc.delegationId);
+  const isSubledgerSettled = isAdvance || isDelegation;
+  const paymentDiscrepancy = !isSubledgerSettled && grossAmount > 0 && paidAmount > grossAmount + 0.01;
+  const isPaymentMatched = (isSubledgerSettled && grossAmount > 0) || (grossAmount > 0 && Math.abs(paymentDelta) <= 0.01);
+  const isPaymentPartial = !isSubledgerSettled && paidAmount > 0.005 && paidAmount < grossAmount - 0.01;
 
   const allocs = Array.isArray(doc.codeAllocations) ? doc.codeAllocations : [];
   const hasAllocations = allocs.length > 0;
@@ -191,6 +193,9 @@ export class DocumentRecord extends Resource {
   advanceId?: string;
   linkedAdvanceId?: string;
   linkedAdvanceAmount?: number;
+  /** Linked delegation record ID if settled from a delegation */
+  delegationId?: string;
+  linkedDelegationId?: string;
 
   /** Multi-transaction allocations for partial/installment payments */
   linkedTransactions: DocumentLinkedTransaction[];
@@ -291,6 +296,17 @@ export class DocumentRecord extends Resource {
     this.advanceId = this.clean(x.advanceId || x.linkedAdvanceId, String, '');
     this.linkedAdvanceId = this.advanceId;
     this.linkedAdvanceAmount = this.clean(x.linkedAdvanceAmount, Number, 0);
+    this.delegationId = this.clean(x.delegationId || x.linkedDelegationId, String, '');
+    this.linkedDelegationId = this.delegationId;
+    if (this.paymentOrigin !== 'ADVANCE') {
+      this.advanceId = '';
+      this.linkedAdvanceId = '';
+      this.linkedAdvanceAmount = 0;
+    }
+    if (this.paymentOrigin !== 'DELEGATION') {
+      this.delegationId = '';
+      this.linkedDelegationId = '';
+    }
 
     this.linkedTransactions = Array.isArray(x.linkedTransactions)
       ? x.linkedTransactions.map((lt: any) => ({
@@ -303,14 +319,18 @@ export class DocumentRecord extends Resource {
       : [];
 
     const txPaidSum = this.linkedTransactions.reduce((acc, t) => acc + (Number(t.amount) || 0), 0);
-    const advancePaid = this.linkedAdvanceId ? (this.linkedAdvanceAmount || this.grossAmount) : 0;
-    this.paidAmount = this.clean(x.paidAmount, Number, txPaidSum + advancePaid);
+    const isAdvanceOrigin = this.paymentOrigin === 'ADVANCE' && Boolean(this.linkedAdvanceId);
+    const isDelegationOrigin = this.paymentOrigin === 'DELEGATION' && Boolean(this.linkedDelegationId);
+    const advancePaid = isAdvanceOrigin ? (this.linkedAdvanceAmount || this.grossAmount) : 0;
+    const delegationPaid = isDelegationOrigin ? this.grossAmount : 0;
+    this.paidAmount = this.clean(x.paidAmount, Number, txPaidSum + advancePaid + delegationPaid);
 
     const paidMatchesGross = this.grossAmount > 0 && Math.abs(this.paidAmount - this.grossAmount) <= 0.01;
-    const isOverpaid = !this.linkedAdvanceId && this.grossAmount > 0 && this.paidAmount > this.grossAmount + 0.01;
-    const isAdvanceSettled = this.paymentOrigin === 'ADVANCE' && Boolean(this.linkedAdvanceId) && this.grossAmount > 0;
+    const isOverpaid = !isAdvanceOrigin && !isDelegationOrigin && this.grossAmount > 0 && this.paidAmount > this.grossAmount + 0.01;
+    const isAdvanceSettled = isAdvanceOrigin && this.grossAmount > 0;
+    const isDelegationSettled = isDelegationOrigin && this.grossAmount > 0;
 
-    this.isPaid = (this.linkedTransactions.length > 0 && paidMatchesGross) || isAdvanceSettled;
+    this.isPaid = (this.linkedTransactions.length > 0 && paidMatchesGross) || isAdvanceSettled || isDelegationSettled;
 
     if (x.status === 'CANCELLED' || x.status === 'DRAFT' || x.status === 'APPROVED') {
       this.status = x.status;

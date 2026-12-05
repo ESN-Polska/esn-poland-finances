@@ -2,12 +2,21 @@ import { Component, Input, OnInit, inject } from '@angular/core';
 import { ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { DelegationRecord } from '@models/subledgers.model';
-import { DocumentAttachmentItem } from '@models/accounting-document.model';
+import { DocumentAttachmentItem, DocumentRecord } from '@models/accounting-document.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { FinancesService } from '../../../../services/finances.service';
+import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { MediaService } from '../../../../common/media.service';
 import { parseLocaleNumber } from '../../../../utils/number-utils';
 import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
+
+function getTodayIsoDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 @Component({
   selector: 'app-delegation-edit-modal',
@@ -19,6 +28,7 @@ export class DelegationEditModalComponent implements OnInit {
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
   private financesService = inject(FinancesService);
+  private navService = inject(FinancesNavigationService);
   private mediaService = inject(MediaService);
   private translate = inject(TranslateService);
 
@@ -38,8 +48,8 @@ export class DelegationEditModalComponent implements OnInit {
   public diemsBudgetCode: string = '';
   public budgetDefaultDiemsCode: string = '';
 
-  public receivedDate: string = new Date().toISOString().substring(0, 10);
-  public settledDate: string = '';
+  public receivedDate: string = getTodayIsoDate();
+  public settledDate: string = getTodayIsoDate();
 
   public recipientName: string = '';
   public recipientRole: string = '';
@@ -51,6 +61,17 @@ export class DelegationEditModalComponent implements OnInit {
 
   public payoutTxId: string = '';
   public linkedTransaction?: BankTransactionRecord;
+
+  public linkedDocumentItems: Array<{
+    id: string;
+    invoiceNumber: string;
+    ksefNumber?: string;
+    issuedBy: string;
+    issuedOn: string;
+    grossAmount: number;
+    currency: string;
+    codes: string[];
+  }> = [];
 
   public delegationFormAttachment?: DocumentAttachmentItem;
   public notes: string = '';
@@ -74,13 +95,24 @@ export class DelegationEditModalComponent implements OnInit {
       this.costsAmountInput = costs > 0 ? this.formatNumberInput(costs) : '';
       this.diemAmountInput = diem > 0 ? this.formatNumberInput(diem) : '';
       this.payoutTxId = this.delegation.payoutTxId || '';
+      this.linkedDocumentItems = (this.delegation.linkedDocumentSummaries || []).map((sum) => ({
+        id: sum.id,
+        invoiceNumber: sum.invoiceNumber || sum.id,
+        issuedBy: sum.issuedBy || '',
+        issuedOn: (sum.issuedOn || '').substring(0, 10),
+        grossAmount: Number(sum.grossAmount) || 0,
+        currency: sum.currency || 'PLN',
+        codes: []
+      }));
       this.delegationFormAttachment = this.delegation.delegationFormAttachment
         ? { ...this.delegation.delegationFormAttachment }
         : undefined;
       this.notes = this.delegation.notes || '';
     } else {
       this.isNew = true;
-      this.receivedDate = new Date().toISOString().substring(0, 10);
+      const today = getTodayIsoDate();
+      this.receivedDate = today;
+      this.settledDate = today;
       this.diemsBudgetCode = this.budgetDefaultDiemsCode;
     }
 
@@ -109,6 +141,40 @@ export class DelegationEditModalComponent implements OnInit {
     if (this.payoutTxId) {
       this.linkedTransaction = this.transactions.find((t) => t.id === this.payoutTxId);
     }
+
+    if (!this.isNew && this.delegation?.id) {
+      void this.loadLinkedDocumentsReadOnly(this.delegation.id);
+    }
+  }
+
+  private async loadLinkedDocumentsReadOnly(delId: string): Promise<void> {
+    const docs = await this.financesService.getDocuments(this.year, { skipSign: true }).catch(() => []);
+    const matched = (docs || [])
+      .filter(
+        (d: DocumentRecord) =>
+          d.status !== 'CANCELLED' &&
+          d.status !== 'DRAFT' &&
+          d.paymentOrigin === 'DELEGATION' &&
+          (d.linkedDelegationId === delId || d.delegationId === delId)
+      )
+      .sort((a: DocumentRecord, b: DocumentRecord) => (b.issuedOn || '').localeCompare(a.issuedOn || ''));
+
+    this.linkedDocumentItems = matched.map((doc: DocumentRecord) => ({
+      id: doc.id,
+      invoiceNumber: doc.invoiceNumber || doc.ksefNumber || doc.id,
+      ksefNumber: doc.ksefNumber,
+      issuedBy: doc.issuedBy || '',
+      issuedOn: (doc.issuedOn || '').substring(0, 10),
+      grossAmount: Number(doc.grossAmount) || 0,
+      currency: doc.currency || 'PLN',
+      codes: (doc.codeAllocations || []).map((a) => (a.code || a.linkedCode || '').trim()).filter(Boolean)
+    }));
+  }
+
+  public async jumpToDocument(docId: string): Promise<void> {
+    if (!docId) return;
+    await this.modalCtrl.dismiss(null, 'cancel');
+    this.navService.jumpToDocument(docId, this.year);
   }
 
   private formatNumberInput(val: number): string {
@@ -143,8 +209,9 @@ export class DelegationEditModalComponent implements OnInit {
   public async openTransactionPicker(): Promise<void> {
     if (!this.canEdit) return;
 
+    const delWord = this.translate.instant('FINANCES.TRANSACTIONS.TYPE_DELEGATION');
     const labelParts = [
-      this.sequenceNumber ? `Delegacja ${this.sequenceNumber}` : '',
+      this.sequenceNumber ? `${delWord} ${this.sequenceNumber}` : '',
       this.recipientName.trim()
     ].filter(Boolean);
 

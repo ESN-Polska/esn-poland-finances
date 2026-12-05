@@ -283,7 +283,8 @@
             type="radio"
             name="paymentOrigin"
             value="TRANSACTIONS"
-            [(ngModel)]="paymentOrigin"
+            [ngModel]="paymentOrigin"
+            (ngModelChange)="onPaymentOriginChange($event)"
             [disabled]="!canEdit"
           />
           <div class="radioContent">
@@ -297,7 +298,8 @@
             type="radio"
             name="paymentOrigin"
             value="ADVANCE"
-            [(ngModel)]="paymentOrigin"
+            [ngModel]="paymentOrigin"
+            (ngModelChange)="onPaymentOriginChange($event)"
             [disabled]="!canEdit"
           />
           <div class="radioContent">
@@ -305,19 +307,131 @@
             <span>{{ 'FINANCES.DOCUMENTS.PAYMENT_ADVANCE_DESC' | translate }}</span>
           </div>
         </label>
+
+        <label class="originRadio" [class.selected]="paymentOrigin === 'DELEGATION'">
+          <input
+            type="radio"
+            name="paymentOrigin"
+            value="DELEGATION"
+            [ngModel]="paymentOrigin"
+            (ngModelChange)="onPaymentOriginChange($event)"
+            [disabled]="!canEdit"
+          />
+          <div class="radioContent">
+            <strong>{{ 'FINANCES.DOCUMENTS.ORIGIN_DELEGATION_TITLE' | translate }}</strong>
+            <span>{{ 'FINANCES.DOCUMENTS.PAYMENT_DELEGATION_DESC' | translate }}</span>
+          </div>
+        </label>
       </div>
 
       <!-- Advance Picker if ADVANCE -->
       <div class="advancePickerBlock" *ngIf="docType !== 'REVENUE' && paymentOrigin === 'ADVANCE'">
         <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.SELECT_ADVANCE_LABEL' | translate }}</label>
-        <select class="stdSelect advanceSelect" [(ngModel)]="linkedAdvanceId" [disabled]="!canEdit">
-          <option [ngValue]="undefined">{{ 'FINANCES.DOCUMENTS.SELECT_ADVANCE_PH' | translate }}</option>
-          <option *ngFor="let adv of availableAdvances" [value]="adv.id">
-            Zaliczka {{ adv.advanceNumber }} — {{ adv.recipientName }} (Pozostało: {{ adv.remainingBalance | number:'1.2-2' }} PLN z {{ adv.payoutGrossAmount | number:'1.2-2' }} PLN)
-          </option>
-        </select>
-        <p class="fieldHint" *ngIf="availableAdvances.length === 0">
+        <app-advance-select
+          [advances]="availableAdvances"
+          [loading]="loading"
+          [disabled]="!canEdit"
+          [(ngModel)]="linkedAdvanceId"
+          (advanceSelected)="onAdvanceSelected($event)"
+          [placeholder]="'FINANCES.DOCUMENTS.SELECT_ADVANCE_PH' | translate"
+        ></app-advance-select>
+
+        <div class="advanceSuggestedCodeRow" *ngIf="canApplyAdvanceSuggestedCode && selectedAdvanceRecord?.budgetCode as sugCode">
+          <span class="sugLabel">{{ 'FINANCES.DOCUMENTS.ADVANCE_SUGGESTED_CODE_HINT' | translate }}</span>
+          <span class="sugCodeChip">{{ sugCode }}</span>
+          <button type="button" class="applySugBtn" (click)="applyAdvanceSuggestedCodeNow()">
+            <ion-icon name="arrow-down-circle-outline"></ion-icon>
+            {{ 'FINANCES.DOCUMENTS.APPLY_SUGGESTED_CODE_BTN' | translate }}
+          </button>
+        </div>
+
+        <p class="fieldHint" *ngIf="!loading && availableAdvances.length === 0">
           {{ 'FINANCES.DOCUMENTS.NO_UNSETTLED_ADVANCES' | translate }}
+        </p>
+      </div>
+
+      <!-- Delegation Picker if DELEGATION -->
+      <div class="advancePickerBlock delegationPickerBlock" *ngIf="docType !== 'REVENUE' && paymentOrigin === 'DELEGATION'">
+        <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.SELECT_DELEGATION_LABEL' | translate }}</label>
+
+        <div class="selectedDelegationCard" *ngIf="selectedDelegationRecord as selDel; else delIdFallbackTpl">
+          <div class="delCardInfo">
+            <div class="delCardTop">
+              <span class="delSeqBadge">{{ selDel.sequenceNumber }}</span>
+              <strong>{{ selDel.recipientName }}</strong>
+              <span class="delAmtTag">{{ (selDel.totalSettledAmount || selDel.requestedTotalAmount || 0) | financeNumber:{ currency: 'PLN' } }}</span>
+            </div>
+            <div class="delCardSub" *ngIf="selDel.purpose || selDel.destination">
+              {{ selDel.purpose || selDel.destination }}
+            </div>
+          </div>
+          <div class="delCardActions">
+            <button
+              type="button"
+              class="delActionBtn jump"
+              (click)="jumpToSelectedDelegation()"
+              [title]="'FINANCES.DOCUMENTS.OPEN_SELECTED_DELEGATION' | translate"
+            >
+              <ion-icon name="open-outline"></ion-icon>
+            </button>
+            <button
+              *ngIf="canEdit"
+              type="button"
+              class="delActionBtn remove"
+              (click)="clearSelectedDelegation()"
+              [title]="'FINANCES.DOCUMENTS.CLEAR_DELEGATION_SELECTION' | translate"
+            >
+              <ion-icon name="close-circle-outline"></ion-icon>
+            </button>
+          </div>
+        </div>
+        <ng-template #delIdFallbackTpl>
+          <div class="selectedDelegationCard" *ngIf="linkedDelegationId">
+            <div class="delCardInfo">
+              <strong>{{ linkedDelegationId }}</strong>
+            </div>
+            <button
+              *ngIf="canEdit"
+              type="button"
+              class="delActionBtn remove"
+              (click)="clearSelectedDelegation()"
+              [title]="'FINANCES.DOCUMENTS.CLEAR_DELEGATION_SELECTION' | translate"
+            >
+              <ion-icon name="close-circle-outline"></ion-icon>
+            </button>
+          </div>
+        </ng-template>
+
+        <div class="delegationPickerSearch" *ngIf="canEdit && availableDelegations.length > 0">
+          <input
+            type="text"
+            class="stdInput"
+            [(ngModel)]="delegationSearchQuery"
+            [placeholder]="'FINANCES.DOCUMENTS.SELECT_DELEGATION_SEARCH_PH' | translate"
+          />
+          <div class="delegationOptionsList" *ngIf="filteredDelegationsForPicker.length > 0">
+            <button
+              type="button"
+              class="delegationOptionBtn"
+              *ngFor="let del of filteredDelegationsForPicker"
+              [class.selected]="del.id === linkedDelegationId"
+              (click)="selectDelegation(del)"
+            >
+              <span class="delSeqBadge">{{ del.sequenceNumber }}</span>
+              <span class="delOptMain">
+                <strong>{{ del.recipientName }}</strong>
+                <span *ngIf="del.purpose || del.destination"> • {{ del.purpose || del.destination }}</span>
+              </span>
+              <span class="delOptRight">{{ (del.totalSettledAmount || del.requestedTotalAmount || 0) | financeNumber:{ currency: 'PLN' } }}</span>
+            </button>
+          </div>
+          <p class="fieldHint" *ngIf="filteredDelegationsForPicker.length === 0">
+            {{ 'FINANCES.DOCUMENTS.DELEGATION_NO_MATCHES' | translate }}
+          </p>
+        </div>
+
+        <p class="fieldHint" *ngIf="!loading && availableDelegations.length === 0">
+          {{ 'FINANCES.DOCUMENTS.NO_DELEGATIONS_IN_YEAR' | translate }}
         </p>
       </div>
 

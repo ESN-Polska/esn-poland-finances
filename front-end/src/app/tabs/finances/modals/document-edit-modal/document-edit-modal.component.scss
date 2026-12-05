@@ -263,8 +263,12 @@
 
 .originSelector {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+
+  @media (max-width: 700px) {
+    grid-template-columns: 1fr;
+  }
 
   .originRadio {
     display: flex;
@@ -342,19 +346,215 @@
 .advancePickerBlock {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   padding: 12px;
   background: var(--ion-color-step-50, #f8fafc);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
   border-radius: 8px;
 
-  .advanceSelect {
-    background: var(--ion-card-background, #ffffff);
+  .fieldLabel {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--ion-color-step-600, #475569);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+
+  .advanceSuggestedCodeRow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 0.78rem;
+    color: var(--ion-color-step-600, #475569);
+
+    .sugCodeChip {
+      font-family: monospace;
+      font-weight: 700;
+      font-size: 0.76rem;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: rgba(39, 174, 96, 0.12);
+      color: #16a34a;
+    }
+
+    .applySugBtn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: rgba(0, 174, 239, 0.12);
+      color: #0284c7;
+      border: none;
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      cursor: pointer;
+
+      &:hover {
+        background: #00aeef;
+        color: #ffffff;
+      }
+    }
   }
 
   .fieldHint {
     margin: 4px 0 0;
     font-size: 0.78rem;
     color: #b45309;
+  }
+}
+
+.delegationPickerBlock {
+  .selectedDelegationCard {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: rgba(14, 165, 233, 0.08);
+    border: 1px solid rgba(14, 165, 233, 0.3);
+
+    .delCardInfo {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .delCardTop {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 0.85rem;
+    }
+
+    .delAmtTag {
+      font-weight: 800;
+      color: var(--ion-color-step-700, #334155);
+      margin-left: auto;
+    }
+
+    .delCardSub {
+      font-size: 0.76rem;
+      color: var(--ion-color-step-500, #64748b);
+    }
+
+    .delCardActions {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .delActionBtn {
+      background: transparent;
+      border: none;
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 1.05rem;
+
+      &.jump {
+        color: #0284c7;
+        &:hover {
+          background: rgba(2, 132, 199, 0.14);
+        }
+      }
+
+      &.remove {
+        color: #dc2626;
+        &:hover {
+          background: rgba(220, 38, 38, 0.12);
+        }
+      }
+    }
+  }
+
+  .delSeqBadge {
+    font-family: monospace;
+    font-weight: 700;
+    font-size: 0.74rem;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: var(--ion-color-step-100, #e2e8f0);
+    color: var(--ion-color-step-800, #1e293b);
+    flex-shrink: 0;
+  }
+
+  .delegationPickerSearch {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+
+    .stdInput {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--ion-color-step-200, #cbd5e1);
+      background: #ffffff;
+      font-size: 0.84rem;
+    }
+  }
+
+  .delegationOptionsList {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 190px;
+    overflow-y: auto;
+    padding-right: 2px;
+  }
+
+  .delegationOptionBtn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    padding: 7px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--ion-color-step-150, #e2e8f0);
+    background: #ffffff;
+    cursor: pointer;
+    font-size: 0.8rem;
+    transition: border-color 0.12s ease, background 0.12s ease;
+
+    &:hover {
+      border-color: var(--ion-color-primary, #00aeef);
+      background: rgba(0, 174, 239, 0.06);
+    }
+
+    &.selected {
+      border-color: var(--ion-color-primary, #00aeef);
+      background: rgba(0, 174, 239, 0.1);
+    }
+
+    .delOptMain {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--ion-color-step-600, #475569);
+
+      strong {
+        color: var(--ion-color-step-900, #0f172a);
+      }
+    }
+
+    .delOptRight {
+      font-weight: 700;
+      color: var(--ion-color-step-800, #1e293b);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
   }
 }
 
@@ -667,7 +867,21 @@ body.dark {
 
   .advancePickerBlock {
     background: #252525;
-    .advanceSelect { background: #1e1e1e; }
+    border-color: rgba(255, 255, 255, 0.1);
+
+    .fieldLabel { color: #cbd5e1; }
+    .fieldHint { color: #fbbf24; }
+    .advanceSuggestedCodeRow {
+      color: #cbd5e1;
+      .sugCodeChip {
+        background: rgba(74, 222, 128, 0.14);
+        color: #4ade80;
+      }
+      .applySugBtn {
+        background: rgba(56, 189, 248, 0.16);
+        color: #38bdf8;
+      }
+    }
   }
 
   .transactionsPickerBlock .linkedTxList .linkedTxItem {
@@ -720,6 +934,71 @@ body.dark {
     &.grossMode {
       background: rgba(245, 158, 11, 0.18);
       color: #fbbf24;
+    }
+  }
+
+  .paymentStatusChip {
+    &.paid {
+      background: rgba(34, 197, 94, 0.18);
+      color: #4ade80;
+      .statusDot { background: #4ade80; }
+    }
+
+    &.partially_paid,
+    &.discrepancy {
+      background: rgba(245, 158, 11, 0.2);
+      color: #fbbf24;
+      .statusDot { background: #fbbf24; }
+    }
+
+    &.unpaid {
+      background: rgba(239, 68, 68, 0.18);
+      color: #f87171;
+      .statusDot { background: #f87171; }
+    }
+  }
+
+  .delegationPickerBlock {
+    .selectedDelegationCard {
+      background: rgba(56, 189, 248, 0.12);
+      border-color: rgba(56, 189, 248, 0.35);
+
+      .delCardTop strong { color: #f1f5f9; }
+      .delAmtTag { color: #e2e8f0; }
+      .delCardSub { color: #94a3b8; }
+      .delActionBtn.jump { color: #38bdf8; }
+      .delActionBtn.remove { color: #f87171; }
+    }
+
+    .delSeqBadge {
+      background: rgba(255, 255, 255, 0.12);
+      color: #e2e8f0;
+    }
+
+    .delegationPickerSearch .stdInput {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: rgba(255, 255, 255, 0.16);
+      color: #f8fafc;
+    }
+
+    .delegationOptionBtn {
+      background: rgba(255, 255, 255, 0.04);
+      border-color: rgba(255, 255, 255, 0.12);
+
+      &:hover,
+      &.selected {
+        background: rgba(56, 189, 248, 0.14);
+        border-color: rgba(56, 189, 248, 0.5);
+      }
+
+      .delOptMain {
+        color: #cbd5e1;
+        strong { color: #f1f5f9; }
+      }
+
+      .delOptRight {
+        color: #f8fafc;
+      }
     }
   }
 }
