@@ -2466,7 +2466,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   async openExportAmendmentDraftModal(): Promise<void> {
-    if (!this.budget) return;
+    if (!this.budget || !this.stateService.canExport) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('FINANCES.BUDGET.EXPORT_AMENDMENT_DRAFT_TITLE'),
       message: this.translate.instant('FINANCES.BUDGET.EXPORT_AMENDMENT_DRAFT_DESC'),
@@ -2490,7 +2490,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   exportAmendmentDraft(format: 'PDF' | 'CSV'): void {
-    if (!this.budget) return;
+    if (!this.budget || !this.stateService.canExport) return;
     const isEn = this.app.currentLanguage === 'en';
 
     const options: AmendmentDraftExportOptions = {
@@ -2545,7 +2545,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   // ==========================================
 
   async openExportModal(): Promise<void> {
-    if (!this.budget) return;
+    if (!this.budget || !this.stateService.canExport) return;
     const modal = await this.modalCtrl.create({
       component: BudgetExportModalComponent,
       componentProps: {

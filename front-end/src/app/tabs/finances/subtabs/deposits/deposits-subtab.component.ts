@@ -299,6 +299,7 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
   }
 
   exportDeposits(format: 'CSV' | 'PDF'): void {
+    if (!this.stateService.canExport) return;
     const year = this.stateService.activeYear;
     const isEn = this.app.currentLanguage === 'en';
     const rows = this.deposits || [];

@@ -338,6 +338,8 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
       user.isManager ||
       user.isAuditor ||
       user.hasPermission(AppPermission.FINANCES.PARENT) ||
+      user.hasPermission(AppPermission.FINANCES.VIEW) ||
+      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       user.hasPermission(AppPermission.FINANCES.DOCUMENTS)
     );
   }
@@ -596,6 +598,7 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
   }
 
   exportSections(format: 'CSV' | 'PDF'): void {
+    if (!this.stateService.canExport) return;
     const year = this.stateService.activeYear;
     const isEn = this.app.currentLanguage === 'en';
     const rows = this.filteredSections;

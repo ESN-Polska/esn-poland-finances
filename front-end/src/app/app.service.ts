@@ -9,7 +9,7 @@ import { IDEAApiService } from '@idea-ionic/common';
 
 import { environment as env } from '@env';
 import { User, UserDefaultBankDetails } from '@models/user.model';
-import { ALL_APP_PERMISSIONS, Configurations, CustomRole, AppPermission, DateFormatOption } from '@models/configurations.model';
+import { ALL_APP_PERMISSIONS, BASE_AUDITOR_PERMISSIONS, Configurations, CustomRole, AppPermission, DateFormatOption } from '@models/configurations.model';
 import { formatDateOption, FormatDateOptions, clearDateFormatCache } from './utils/date-utils';
 import { ConfigurationsService } from './tabs/configurations/configurations.service';
 
@@ -672,11 +672,7 @@ export class AppService {
     impersonated.isManager = false;
     impersonated.isAuditor = true;
     impersonated.canManageFinances = false;
-    impersonated.permissions = [
-      AppPermission.REQUESTS.VIEW_ALL,
-      AppPermission.REQUESTS.EXPORT,
-      AppPermission.HOME.STATISTICS
-    ];
+    impersonated.permissions = [...BASE_AUDITOR_PERMISSIONS];
     impersonated.customRoleIds = [];
     this.userSubject.next(impersonated);
 

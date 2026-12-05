@@ -413,6 +413,7 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
   }
 
   exportAdvances(format: 'CSV' | 'PDF'): void {
+    if (!this.stateService.canExport) return;
     const year = this.stateService.activeYear;
     const isEn = this.app.currentLanguage === 'en';
     const rows = this.filteredAdvances;

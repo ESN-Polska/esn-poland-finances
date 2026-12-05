@@ -61,6 +61,8 @@ class FiscalReportsRC extends ResourceController {
       this.user.isManager ||
       this.user.isAuditor ||
       this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
+      this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
+      this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       this.user.hasPermission(AppPermission.FINANCES.FISCAL) ||
       this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
       this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS);

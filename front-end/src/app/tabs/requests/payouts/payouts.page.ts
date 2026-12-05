@@ -99,6 +99,7 @@ export class PayoutsPage implements OnInit, OnDestroy {
     return (
       user.isAdministrator ||
       user.hasPermission(AppPermission.CONFIGURATIONS.EXPORTS) ||
+      user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS) ||
       user.hasPermission(AppPermission.CONFIGURATIONS.PARENT)
     );
   }

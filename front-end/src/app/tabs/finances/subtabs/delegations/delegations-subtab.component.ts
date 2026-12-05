@@ -477,6 +477,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
   }
 
   exportDelegations(format: 'CSV' | 'PDF'): void {
+    if (!this.stateService.canExport) return;
     const year = this.stateService.activeYear;
     const isEn = this.app.currentLanguage === 'en';
     const rows = this.filteredDelegations;

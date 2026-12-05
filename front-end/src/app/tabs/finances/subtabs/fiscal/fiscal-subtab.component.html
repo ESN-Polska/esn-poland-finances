@@ -36,11 +36,11 @@
           <p>{{ 'FINANCES.FISCAL.SUBTITLE' | translate }}</p>
         </div>
         <div class="headerRight" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <ion-button fill="outline" size="small" color="medium" (click)="exportFiscalMonth('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
+          <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportFiscalMonth('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
             <ion-icon slot="start" name="download-outline"></ion-icon>
             CSV
           </ion-button>
-          <ion-button fill="outline" size="small" color="medium" (click)="exportFiscalMonth('PDF')" [title]="'FINANCES.EXPORT.PDF_TITLE' | translate">
+          <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportFiscalMonth('PDF')" [title]="'FINANCES.EXPORT.PDF_TITLE' | translate">
             <ion-icon slot="start" name="document-text-outline"></ion-icon>
             PDF
           </ion-button>

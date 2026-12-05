@@ -20,11 +20,11 @@
         <span class="val balanceVal">{{ totalUnsettledBalancePln | financeNumber:{ currency: 'PLN' } }}</span>
       </div>
       <div class="ribbonAction">
-        <ion-button fill="outline" size="small" color="medium" (click)="exportAdvances('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
+        <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportAdvances('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
           <ion-icon slot="start" name="download-outline"></ion-icon>
           CSV
         </ion-button>
-        <ion-button fill="outline" size="small" color="medium" (click)="exportAdvances('PDF')" [title]="'FINANCES.EXPORT.PDF_TITLE' | translate">
+        <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportAdvances('PDF')" [title]="'FINANCES.EXPORT.PDF_TITLE' | translate">
           <ion-icon slot="start" name="document-text-outline"></ion-icon>
           PDF
         </ion-button>

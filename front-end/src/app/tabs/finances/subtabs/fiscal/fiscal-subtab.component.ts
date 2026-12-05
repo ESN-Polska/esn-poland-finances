@@ -265,7 +265,7 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
   }
 
   exportFiscalMonth(format: 'CSV' | 'PDF'): void {
-    if (!this.selectedMonthReport) return;
+    if (!this.stateService.canExport || !this.selectedMonthReport) return;
     const m = this.selectedMonthReport;
     const isEn = this.app.currentLanguage === 'en';
     const monthLabel = m.getMonthName(this.app.currentLanguage);

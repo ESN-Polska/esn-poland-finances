@@ -54,6 +54,12 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
     let hasInitialSubtab = false;
 
     this.subs.push(
+      this.app.user$.subscribe((user) => {
+        if (!user) return;
+        this.ensureAccessibleSubtabOrRedirect();
+      })
+    );
+    this.subs.push(
       this.stateService.activeYear$.subscribe((y) => {
         if (hasInitialYear && y !== this.activeYear) {
           this.persistCurrentScrollState(this.activeYear, this.activeSubtab);
@@ -80,6 +86,10 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
         const initialMount = !hasInitialSubtab;
         hasInitialSubtab = true;
         this.activeSubtab = tab;
+
+        if (!this.ensureAccessibleSubtabOrRedirect()) {
+          return;
+        }
 
         const qp = this.route.snapshot.queryParams;
         const hasInitialDeepLink = initialMount && Boolean(qp['code'] || qp['targetId']);
@@ -111,6 +121,26 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
         }
       })
     );
+  }
+
+  ionViewWillEnter(): void {
+    this.ensureAccessibleSubtabOrRedirect();
+  }
+
+  private ensureAccessibleSubtabOrRedirect(): boolean {
+    if (!this.app.currentUser) return true;
+    const accessible = this.configuredSubtabs;
+    if (accessible.length === 0) {
+      this.app.goTo(['/t/home']);
+      return false;
+    }
+    if (!this.canAccessSubtab(this.activeSubtab as FinancesPageSection)) {
+      const fallback = accessible[0];
+      this.activeSubtab = fallback;
+      this.stateService.setSubtab(fallback, Boolean(this.route.snapshot.queryParams['subtab']));
+      return false;
+    }
+    return true;
   }
 
   async ngAfterViewInit(): Promise<void> {
@@ -248,7 +278,7 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private async loadClosedYearAttachments(year: number): Promise<void> {
-    if (!this.stateService.isArchived) {
+    if (!this.stateService.isArchived || this.configuredSubtabs.length === 0) {
       this.closedYearStatements = [];
       this.closedYearResolutions = [];
       return;
@@ -278,7 +308,16 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
   canAccessSubtab(subtab: FinancesPageSection): boolean {
     const user = this.app.currentUser;
     if (!user) return false;
-    if (user.isAdministrator || user.isManager || user.isAuditor) return true;
+    if (
+      user.isAdministrator ||
+      user.isManager ||
+      user.isAuditor ||
+      user.hasPermission(AppPermission.FINANCES.PARENT) ||
+      user.hasPermission(AppPermission.FINANCES.VIEW) ||
+      user.hasPermission(AppPermission.FINANCES.MANAGE)
+    ) {
+      return true;
+    }
 
     switch (subtab) {
       case 'SUMMARY':

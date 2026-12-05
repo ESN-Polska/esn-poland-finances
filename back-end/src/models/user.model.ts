@@ -2,6 +2,7 @@ import { Resource } from 'idea-toolbox';
 import {
   ALL_APP_PERMISSIONS,
   AppPermission,
+  BASE_AUDITOR_PERMISSIONS,
   Configurations,
   DEFAULT_DISABLED_EMAIL_NOTIFICATIONS,
   LocalizedText,
@@ -228,26 +229,8 @@ export class User extends Resource {
       );
       user.permissions = Array.from(new Set([...baseManagerPerms, ...customPerms]));
     } else if (user.isAuditor) {
-      // Auditor has read-only access across requests and home statistics, plus any custom permissions
-      const baseAuditorPerms: AppPermission[] = [
-        AppPermission.REQUESTS.VIEW_ALL,
-        AppPermission.REQUESTS.EXPORT,
-        AppPermission.HOME.STATISTICS,
-        AppPermission.FINANCES.VIEW,
-        AppPermission.FINANCES.EXPORT,
-        AppPermission.FINANCES.SUMMARY,
-        AppPermission.FINANCES.BUDGET,
-        AppPermission.FINANCES.DOCUMENTS,
-        AppPermission.FINANCES.FISCAL,
-        AppPermission.FINANCES.TRANSACTIONS,
-        AppPermission.FINANCES.SECTIONS,
-        AppPermission.FINANCES.SUB_BUDGETS,
-        AppPermission.FINANCES.ADVANCES,
-        AppPermission.FINANCES.DELEGATIONS,
-        AppPermission.FINANCES.INTERNAL,
-        AppPermission.FINANCES.DEPOSITS
-      ];
-      user.permissions = Array.from(new Set([...baseAuditorPerms, ...customPerms]));
+      // Auditor has read-only access across requests, finances, and home statistics, plus any custom permissions
+      user.permissions = Array.from(new Set([...BASE_AUDITOR_PERMISSIONS, ...customPerms]));
     } else {
       user.permissions = Array.from(new Set(customPerms));
     }

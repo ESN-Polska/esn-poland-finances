@@ -68,13 +68,17 @@ class BudgetsRC extends ResourceController {
       this.user.isManager ||
       this.user.isAuditor ||
       this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
+      this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
+      this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
       this.user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
       this.user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
       this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
       this.user.hasPermission(AppPermission.FINANCES.ADVANCES) ||
       this.user.hasPermission(AppPermission.FINANCES.DELEGATIONS) ||
-      this.user.hasPermission(AppPermission.FINANCES.DEPOSITS);
+      this.user.hasPermission(AppPermission.FINANCES.DEPOSITS) ||
+      this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
+      this.user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS);
 
     if (!canView) {
       this.returnStatusCode = 403;
@@ -83,16 +87,32 @@ class BudgetsRC extends ResourceController {
 
     if (!isReadMethod) {
       const canEdit =
-        this.user.isAdministrator ||
-        this.user.isManager ||
-        this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-        this.user.hasPermission(AppPermission.FINANCES.PARENT);
+        this.hasFullBudgetWriteAccess() ||
+        (httpMethod === 'PUT' && this.hasConfigurationsFinancesWriteAccess());
 
       if (!canEdit) {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden - write access required to modify budget');
       }
     }
+  }
+
+  private hasFullBudgetWriteAccess(): boolean {
+    if (!this.user) return false;
+    return (
+      this.user.isAdministrator ||
+      this.user.isManager ||
+      this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+      this.user.hasPermission(AppPermission.FINANCES.PARENT)
+    );
+  }
+
+  private hasConfigurationsFinancesWriteAccess(): boolean {
+    if (!this.user || this.user.isAuditorOnly) return false;
+    return (
+      this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
+      this.user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
+    );
   }
 
   protected async getResources(): Promise<any> {
@@ -133,6 +153,10 @@ class BudgetsRC extends ResourceController {
     }
 
     if (rawPath.endsWith('/amendment-draft')) {
+      if (!this.hasFullBudgetWriteAccess()) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - write access required to modify budget');
+      }
       const budgetData = await ddb.get({
         TableName: DDB_TABLES.budgets,
         Key: { year }
@@ -193,11 +217,52 @@ class BudgetsRC extends ResourceController {
           }))
       : [];
 
+    if (rawRenames.length > 0 && !this.hasFullBudgetWriteAccess()) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden - write access required to rename budget codes');
+    }
+
     if (rawRenames.length > 0 && this.body && typeof this.body === 'object') {
       applyCodeRenamesToBudgetRecord(this.body, rawRenames);
     }
 
-    const budget = new AnnualBudget(this.body);
+    let budget = new AnnualBudget(this.body);
+    if (!this.hasFullBudgetWriteAccess()) {
+      const existingData = await ddb.get({
+        TableName: DDB_TABLES.budgets,
+        Key: { year }
+      }).catch(() => null);
+      if (!existingData) {
+        this.returnStatusCode = 404;
+        throw new HandledError(`Budget for year ${year} not found`);
+      }
+      const existing = new AnnualBudget(existingData);
+      const isRevertToDraft = existing.status !== 'DRAFT' && budget.status === 'DRAFT';
+      const isOpeningBalanceLockToggle =
+        budget.status === existing.status &&
+        JSON.stringify(budget.categories) === JSON.stringify(existing.categories) &&
+        JSON.stringify(budget.outOfBudgetCodes || []) === JSON.stringify(existing.outOfBudgetCodes || []);
+
+      if (isRevertToDraft) {
+        existing.revertToDraft();
+        budget = existing;
+      } else if (isOpeningBalanceLockToggle) {
+        existing.openingBalances = {
+          ...(existing.openingBalances || {}),
+          isLocked: Boolean(budget.openingBalances?.isLocked),
+          ...(budget.openingBalances?.isLocked
+            ? {
+                lockedAt: budget.openingBalances?.lockedAt || new Date().toISOString(),
+                lockedBy: budget.openingBalances?.lockedBy || this.user?.userId || ''
+              }
+            : {})
+        };
+        budget = existing;
+      } else {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - write access required to modify budget');
+      }
+    }
     budget.year = year;
     budget.updatedAt = new Date().toISOString();
     budget.updatedBy = this.user?.userId || '';
@@ -269,6 +334,10 @@ class BudgetsRC extends ResourceController {
     assertYearOpenForMutation(this.configurations, year);
 
     if (rawPath.endsWith('/amendment-draft')) {
+      if (!this.hasFullBudgetWriteAccess()) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - write access required to modify budget');
+      }
       const budgetData = await ddb.get({
         TableName: DDB_TABLES.budgets,
         Key: { year }

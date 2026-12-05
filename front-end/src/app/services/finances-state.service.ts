@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { Router, ActivatedRoute, NavigationEnd } from '@angular/router';
 import { BehaviorSubject, Observable, Subject, filter } from 'rxjs';
+import { AppPermission } from '@models/configurations.model';
 import { AppService } from '../app.service';
 
 export interface SubtabViewState {
@@ -130,6 +131,18 @@ export class FinancesStateService {
   public get isArchived(): boolean {
     const yr = String(this._activeYear$.value);
     return Boolean(this.appService.configurations?.financesConfig?.closedYears?.[yr]?.isClosed);
+  }
+
+  public get canExport(): boolean {
+    const user = this.appService.currentUser;
+    if (!user) return false;
+    return (
+      user.isAdministrator ||
+      user.isManager ||
+      user.isAuditor ||
+      user.hasPermission(AppPermission.FINANCES.PARENT) ||
+      user.hasPermission(AppPermission.FINANCES.EXPORT)
+    );
   }
 
   public setYear(year: number, updateUrl: boolean = true): void {

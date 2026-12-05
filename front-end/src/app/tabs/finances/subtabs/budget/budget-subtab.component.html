@@ -99,7 +99,7 @@
             {{ 'FINANCES.BUDGET.EXIT_AMENDMENT_BTN' | translate }}
           </ion-button>
 
-          <ion-button fill="outline" color="primary" size="small" (click)="openExportAmendmentDraftModal()">
+          <ion-button *ngIf="stateService.canExport" fill="outline" color="primary" size="small" (click)="openExportAmendmentDraftModal()">
             <ion-icon slot="start" name="download-outline"></ion-icon>
             {{ 'FINANCES.BUDGET.EXPORT_AMENDMENT_DRAFT_BTN' | translate }}
           </ion-button>
@@ -224,7 +224,7 @@
           fill="solid"
           color="primary"
           class="actionBtn exportBtn"
-          *ngIf="!isAmending"
+          *ngIf="!isAmending && stateService.canExport"
           (click)="openExportModal()"
         >
           <ion-icon slot="start" name="download-outline"></ion-icon>

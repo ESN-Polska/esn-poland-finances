@@ -73,6 +73,33 @@ export const DEFAULT_KSEF_CONFIGURATION: KsefModuleConfiguration = {
   initialSyncFromDate: ''
 };
 
+export function cleanKsefModuleConfiguration(raw: any): KsefModuleConfiguration {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const rawNip = typeof src.esnPolandNip === 'string' ? src.esnPolandNip.trim() : '';
+  const intervalRaw = Number(src.syncIntervalMinutes);
+  const syncIntervalMinutes =
+    Number.isFinite(intervalRaw) && intervalRaw >= 1
+      ? Math.floor(intervalRaw)
+      : DEFAULT_KSEF_CONFIGURATION.syncIntervalMinutes || 30;
+  return {
+    enabled: src.enabled !== undefined ? Boolean(src.enabled) : DEFAULT_KSEF_CONFIGURATION.enabled,
+    environment: (['PROD', 'DEMO', 'TEST'].includes(src.environment)
+      ? src.environment
+      : DEFAULT_KSEF_CONFIGURATION.environment) as KsefEnvironment,
+    esnPolandNip: rawNip ? normalizeNip(rawNip) || rawNip : '',
+    autoSyncEnabled:
+      src.autoSyncEnabled !== undefined
+        ? Boolean(src.autoSyncEnabled)
+        : DEFAULT_KSEF_CONFIGURATION.autoSyncEnabled,
+    syncIntervalMinutes,
+    generatePdfOnSync:
+      src.generatePdfOnSync !== undefined
+        ? Boolean(src.generatePdfOnSync)
+        : DEFAULT_KSEF_CONFIGURATION.generatePdfOnSync,
+    initialSyncFromDate: typeof src.initialSyncFromDate === 'string' ? src.initialSyncFromDate.trim() : ''
+  };
+}
+
 export interface ClosedYearAttachment {
   fileId?: string;
   fileName?: string;
@@ -293,6 +320,25 @@ export const ALL_APP_PERMISSIONS: AppPermission[] = APP_PERMISSION_TREE.reduce(
   (permissions, node) => [...permissions, node.permission, ...node.children],
   [] as AppPermission[]
 );
+
+export const BASE_AUDITOR_PERMISSIONS: AppPermission[] = [
+  AppPermission.REQUESTS.VIEW_ALL,
+  AppPermission.REQUESTS.EXPORT,
+  AppPermission.HOME.STATISTICS,
+  AppPermission.FINANCES.VIEW,
+  AppPermission.FINANCES.EXPORT,
+  AppPermission.FINANCES.SUMMARY,
+  AppPermission.FINANCES.BUDGET,
+  AppPermission.FINANCES.DOCUMENTS,
+  AppPermission.FINANCES.FISCAL,
+  AppPermission.FINANCES.TRANSACTIONS,
+  AppPermission.FINANCES.SECTIONS,
+  AppPermission.FINANCES.SUB_BUDGETS,
+  AppPermission.FINANCES.ADVANCES,
+  AppPermission.FINANCES.DELEGATIONS,
+  AppPermission.FINANCES.INTERNAL,
+  AppPermission.FINANCES.DEPOSITS
+];
 
 /** Country and local scoped OAuth roles published by ESN Accounts. */
 export const OAUTH_ROLE_OPTIONS = [
@@ -1004,28 +1050,9 @@ export class Configurations extends Resource {
       defaultDocumentEntityName: this.clean(x.financesConfig?.defaultDocumentEntityName, String, '').trim(),
       defaultDocumentEntityNip: normalizeNip(this.clean(x.financesConfig?.defaultDocumentEntityNip, String, '')) ||
         this.clean(x.financesConfig?.defaultDocumentEntityNip, String, '').trim(),
-      ksefConfig: x.financesConfig?.ksefConfig ? {
-        enabled: x.financesConfig.ksefConfig.enabled !== undefined
-          ? Boolean(x.financesConfig.ksefConfig.enabled)
-          : DEFAULT_KSEF_CONFIGURATION.enabled,
-        environment: (['PROD', 'DEMO', 'TEST'].includes(x.financesConfig.ksefConfig.environment)
-          ? x.financesConfig.ksefConfig.environment
-          : DEFAULT_KSEF_CONFIGURATION.environment) as KsefEnvironment,
-        esnPolandNip: normalizeNip(this.clean(x.financesConfig.ksefConfig.esnPolandNip, String, '')) ||
-          this.clean(x.financesConfig.ksefConfig.esnPolandNip, String, '').trim(),
-        autoSyncEnabled: x.financesConfig.ksefConfig.autoSyncEnabled !== undefined
-          ? Boolean(x.financesConfig.ksefConfig.autoSyncEnabled)
-          : DEFAULT_KSEF_CONFIGURATION.autoSyncEnabled,
-        syncIntervalMinutes: this.clean(
-          x.financesConfig.ksefConfig.syncIntervalMinutes,
-          Number,
-          DEFAULT_KSEF_CONFIGURATION.syncIntervalMinutes || 30
-        ),
-        generatePdfOnSync: x.financesConfig.ksefConfig.generatePdfOnSync !== undefined
-          ? Boolean(x.financesConfig.ksefConfig.generatePdfOnSync)
-          : DEFAULT_KSEF_CONFIGURATION.generatePdfOnSync,
-        initialSyncFromDate: this.clean(x.financesConfig.ksefConfig.initialSyncFromDate, String, '')
-      } : undefined,
+      ksefConfig: x.financesConfig?.ksefConfig
+        ? cleanKsefModuleConfiguration(x.financesConfig.ksefConfig)
+        : undefined,
       closedYears: this.parseClosedYears(x.financesConfig?.closedYears)
     };
 

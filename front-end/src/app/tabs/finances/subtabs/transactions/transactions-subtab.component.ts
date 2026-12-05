@@ -478,6 +478,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   }
 
   async exportTransactions(format: 'CSV' | 'PDF'): Promise<void> {
+    if (!this.stateService.canExport) return;
     const year = this.stateService.activeYear;
     const isEn = this.app.currentLanguage === 'en';
     const loading = await this.loadingCtrl.create({

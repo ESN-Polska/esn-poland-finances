@@ -135,8 +135,11 @@ export class TabsComponent implements OnInit, OnDestroy {
     if (!user) return false;
     return (
       user.isAdministrator ||
+      user.isManager ||
       user.isAuditor ||
       user.hasPermission(AppPermission.FINANCES.PARENT) ||
+      user.hasPermission(AppPermission.FINANCES.VIEW) ||
+      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
       user.hasPermission(AppPermission.FINANCES.BUDGET) ||
       user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
@@ -165,15 +168,7 @@ export class TabsComponent implements OnInit, OnDestroy {
     return (
       user.isAdministrator ||
       user.isAuditor ||
-      user.hasPermission(AppPermission.CONFIGURATIONS.PARENT) ||
-      user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS) ||
-      user.hasPermission(AppPermission.CONFIGURATIONS.USERS) ||
-      user.hasPermission(AppPermission.CONFIGURATIONS.ROLES) ||
-      user.hasPermission(AppPermission.CONFIGURATIONS.GUESTS) ||
-      user.hasPermission(AppPermission.CONFIGURATIONS.RESOURCES) ||
-      user.hasPermission(AppPermission.CONFIGURATIONS.TEMPLATES) ||
-      user.hasPermission(AppPermission.CONFIGURATIONS.EXPORTS) ||
-      user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES)
+      Object.values(AppPermission.CONFIGURATIONS).some(perm => user.hasPermission(perm))
     );
   }
 

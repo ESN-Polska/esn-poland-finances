@@ -774,6 +774,7 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
   // ==========================================
 
   exportSubBudgets(format: 'CSV' | 'PDF'): void {
+    if (!this.stateService.canExport) return;
     const year = this.stateService.activeYear;
     const isEn = this.app.currentLanguage === 'en';
     interface SubBudgetExportRow {

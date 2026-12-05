@@ -40,6 +40,7 @@ export class RequestsPage implements OnInit {
       user.isAuditor ||
       user.hasPermission(AppPermission.REQUESTS.VIEW_ALL) ||
       user.hasPermission(AppPermission.REQUESTS.MANAGE) ||
+      user.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
       user.hasPermission(AppPermission.REQUESTS.PARENT)
     );
   }

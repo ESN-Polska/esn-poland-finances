@@ -32,11 +32,11 @@
             <ion-select-option value="asc">{{ 'FINANCES.SORT.OLDEST' | translate }}</ion-select-option>
           </ion-select>
         </div>
-        <ion-button fill="outline" size="small" color="medium" (click)="exportDeposits('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
+        <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportDeposits('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
           <ion-icon slot="start" name="download-outline"></ion-icon>
           CSV
         </ion-button>
-        <ion-button fill="outline" size="small" color="medium" (click)="exportDeposits('PDF')" [title]="'FINANCES.EXPORT.PDF_TITLE' | translate">
+        <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportDeposits('PDF')" [title]="'FINANCES.EXPORT.PDF_TITLE' | translate">
           <ion-icon slot="start" name="document-text-outline"></ion-icon>
           PDF
         </ion-button>

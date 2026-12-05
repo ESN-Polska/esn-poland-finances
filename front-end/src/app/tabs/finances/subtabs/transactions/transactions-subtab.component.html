@@ -19,6 +19,7 @@
 
         <div class="toolbarActions">
           <ion-button
+            *ngIf="stateService.canExport"
             fill="outline"
             size="small"
             color="medium"
@@ -29,6 +30,7 @@
             CSV
           </ion-button>
           <ion-button
+            *ngIf="stateService.canExport"
             fill="outline"
             size="small"
             color="medium"

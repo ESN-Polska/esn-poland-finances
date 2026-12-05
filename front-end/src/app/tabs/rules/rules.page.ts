@@ -78,12 +78,12 @@ export class RulesPage {
 
   canEditWarningText(): boolean {
     const user = this.app.currentUser;
-    return !!user && (user.isAdministrator || user.hasPermission(AppPermission.RULES.TEXT));
+    return !!user && (user.isAdministrator || (!user.isAuditorOnly && user.hasPermission(AppPermission.RULES.TEXT)));
   }
 
   canUpdateDocument(): boolean {
     const user = this.app.currentUser;
-    return !!user && (user.isAdministrator || user.hasPermission(AppPermission.RULES.UPDATE));
+    return !!user && (user.isAdministrator || (!user.isAuditorOnly && user.hasPermission(AppPermission.RULES.UPDATE)));
   }
 
   public downloadRules(lang?: 'en' | 'pl'): void {
