@@ -8,6 +8,7 @@ import {
   DelegationRecord,
   DocumentCompensationRecord,
   extractIsoYear,
+  getCompensationEffectiveDate,
   isTermDepositVisibleInYear,
   MeetingFolderRecord,
   MeetingRecord,
@@ -835,9 +836,11 @@ class FinancialSubledgersRC extends ResourceController {
         await Promise.all(
           items.map((item) => Promise.all((item.attachments || []).map((att: any) => this.signAttachmentItem(att))))
         );
-        items.sort((a, b) =>
-          (b.compensationDate || b.updatedAt || '').localeCompare(a.compensationDate || a.updatedAt || '')
-        );
+        items.sort((a, b) => {
+          const dateCmp = getCompensationEffectiveDate(b).localeCompare(getCompensationEffectiveDate(a));
+          if (dateCmp !== 0) return dateCmp;
+          return (b.updatedAt || '').localeCompare(a.updatedAt || '');
+        });
         return items;
       }
       return items || [];
@@ -1281,10 +1284,6 @@ class FinancialSubledgersRC extends ResourceController {
 
     if (record.subledgerType === 'compensations') {
       const comp = new DocumentCompensationRecord(record);
-      if (!comp.compensationNumber) {
-        this.returnStatusCode = 400;
-        throw new HandledError('Compensation number is required');
-      }
       if (!comp.costItems.length || !comp.revenueItems.length) {
         this.returnStatusCode = 400;
         throw new HandledError('Compensation requires at least one COST document and one REVENUE document');
@@ -1299,6 +1298,7 @@ class FinancialSubledgersRC extends ResourceController {
       comp.costItems = scaleCompensationSideToTarget(comp.costItems, effectiveOffset);
       comp.revenueItems = scaleCompensationSideToTarget(comp.revenueItems, effectiveOffset);
       comp.totalCompensatedAmount = effectiveOffset;
+      comp.compensationDate = getCompensationEffectiveDate(comp) || comp.compensationDate;
       const updatedAt = new Date().toISOString();
       const prevComp = existing && existing.subledgerType === 'compensations' ? new DocumentCompensationRecord(existing) : null;
       const plainComp = {

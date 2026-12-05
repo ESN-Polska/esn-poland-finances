@@ -45,9 +45,8 @@
       <div class="compCardsList" *ngIf="compensations.length > 0">
         <div class="compCard" *ngFor="let c of compensations" (click)="openEditForm(c)">
           <div class="compCardTop">
-            <span class="numBadge">{{ c.compensationNumber }}</span>
-            <span class="dateVal">{{ c.compensationDate | appDate }}</span>
-            <strong class="partyVal">{{ c.counterpartyName }}</strong>
+            <span class="dateVal" *ngIf="getCompDisplayDate(c) as compDt">{{ compDt | appDate }}</span>
+            <strong class="partyVal">{{ c.counterpartyName || ('FINANCES.COMPENSATIONS.TOOLBAR_BTN' | translate) }}</strong>
             <span class="nipTag" *ngIf="c.counterpartyTaxId">NIP: {{ c.counterpartyTaxId }}</span>
             <strong class="totalVal">{{ c.totalCompensatedAmount | financeNumber:{ currency: c.currency } }}</strong>
           </div>
@@ -92,14 +91,6 @@
     <ng-container *ngIf="!loading && viewMode === 'FORM'">
       <div class="formSection">
         <div class="fieldsGrid">
-          <div class="inputField">
-            <label class="fieldLabel">{{ 'FINANCES.COMPENSATIONS.FIELD_NUMBER' | translate }} *</label>
-            <input type="text" class="stdInput" [(ngModel)]="compensationNumber" [disabled]="!canEdit" />
-          </div>
-          <div class="inputField">
-            <label class="fieldLabel">{{ 'FINANCES.COMPENSATIONS.FIELD_DATE' | translate }} *</label>
-            <input type="date" class="stdInput" [(ngModel)]="compensationDate" [disabled]="!canEdit" />
-          </div>
           <div class="inputField">
             <label class="fieldLabel">{{ 'FINANCES.COMPENSATIONS.FIELD_COUNTERPARTY' | translate }}</label>
             <input type="text" class="stdInput" [(ngModel)]="counterpartyName" [disabled]="!canEdit" />

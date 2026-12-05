@@ -15,7 +15,8 @@ import {
   AdvanceRecord,
   DelegationDocumentSummary,
   DelegationRecord,
-  DocumentCompensationRecord
+  DocumentCompensationRecord,
+  getCompensationEffectiveDate
 } from '../models/subledgers.model';
 import { assertYearOpenForMutation } from './closedYearGuard';
 
@@ -1555,8 +1556,8 @@ export async function syncCompensationToDocuments(
     if (nextComp && nextAmt > 0) {
       const link: DocumentCompensationLink = {
         compensationId: compId,
-        compensationNumber: nextComp.compensationNumber || compId,
-        compensationDate: nextComp.compensationDate || '',
+        ...(nextComp.compensationNumber ? { compensationNumber: nextComp.compensationNumber } : {}),
+        compensationDate: getCompensationEffectiveDate(nextComp),
         amount: round2(nextAmt),
         counterpartyDocNumbers: doc.documentType === 'REVENUE' ? costDocLabels : revDocLabels,
         counterpartyDocIds: doc.documentType === 'REVENUE' ? costDocIds : revDocIds

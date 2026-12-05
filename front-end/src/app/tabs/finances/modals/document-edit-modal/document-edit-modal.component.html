@@ -2,7 +2,7 @@
   <ion-toolbar color="primary">
     <ion-title>
       {{ (isNew ? 'FINANCES.DOCUMENTS.MODAL_ADD_TITLE' : 'FINANCES.DOCUMENTS.MODAL_EDIT_TITLE') | translate }}
-      <span class="korTitleChip" *ngIf="isCorrectionDocument">KOR</span>
+      <span class="korTitleChip" *ngIf="isCorrectionDocument">{{ 'FINANCES.DOCUMENTS.CORRECTION_TAG' | translate }}</span>
     </ion-title>
     <ion-buttons slot="end">
       <ion-button (click)="dismiss()">
@@ -376,44 +376,6 @@
         </div>
       </div>
 
-      <!-- Dedicated Compensations Block (independent of payment origin for remaining balance) -->
-      <div class="compensationSubBlock" *ngIf="!isNew">
-        <div class="compSubHeader">
-          <span class="compSubTitle">{{ 'FINANCES.COMPENSATIONS.TOOLBAR_BTN' | translate }}</span>
-          <ion-button
-            *ngIf="canEdit"
-            fill="outline"
-            size="small"
-            color="secondary"
-            (click)="openCompensationModal()"
-          >
-            <ion-icon slot="start" name="swap-horizontal-outline"></ion-icon>
-            {{ 'FINANCES.COMPENSATIONS.OFFSET_WITH_DOC_BTN' | translate }}
-          </ion-button>
-        </div>
-
-        <div class="compLinksBlock" *ngIf="linkedCompensations.length > 0">
-          <div class="compLinkRow" *ngFor="let comp of linkedCompensations">
-            <button type="button" class="compInfoBtn" (click)="openCompensationModal(comp.compensationId)">
-              <span class="compNumPill">{{ comp.compensationNumber }}</span>
-              <span class="compDate">{{ comp.compensationDate | appDate }}</span>
-              <span class="compCounterDocs" *ngIf="comp.counterpartyDocNumbers?.length">
-                ↔ {{ comp.counterpartyDocNumbers!.join(', ') }}
-              </span>
-            </button>
-            <strong class="compAmt">{{ comp.amount | financeNumber:{ currency: currency } }}</strong>
-          </div>
-          <div class="compFullySettledBanner" *ngIf="isFullySettledByCompensation">
-            <ion-icon name="checkmark-circle-outline"></ion-icon>
-            <span>{{ 'FINANCES.COMPENSATIONS.FULLY_SETTLED_HINT' | translate }}</span>
-          </div>
-          <div class="remainingAfterCompHint" *ngIf="!isFullySettledByCompensation && remainingBankPayableAmount > 0.01">
-            {{ 'FINANCES.COMPENSATIONS.REMAINING_TO_PAY' | translate }}:
-            <strong>{{ remainingBankPayableAmount | financeNumber:{ currency: currency } }}</strong>
-          </div>
-        </div>
-      </div>
-
       <ng-container *ngIf="!isFullySettledByCompensation || linkedTransactions.length > 0">
       <div class="originSelector" *ngIf="docType !== 'REVENUE' && !isFullySettledByCompensation">
         <label class="originRadio" [class.selected]="paymentOrigin === 'TRANSACTIONS'">
@@ -625,9 +587,137 @@
         </div>
       </div>
       </ng-container>
+
+      <!-- Compensations Block (available when payment origin is bank transfer / revenue, or when compensations are already linked) -->
+      <div
+        class="compensationSubBlock"
+        *ngIf="!isNew && (docType === 'REVENUE' || paymentOrigin === 'TRANSACTIONS' || isFullySettledByCompensation || linkedCompensations.length > 0)"
+      >
+        <div class="compSubHeader">
+          <span class="compSubTitle">{{ 'FINANCES.COMPENSATIONS.TOOLBAR_BTN' | translate }}</span>
+          <ion-button
+            *ngIf="canEdit && (docType === 'REVENUE' || paymentOrigin === 'TRANSACTIONS' || isFullySettledByCompensation)"
+            fill="outline"
+            size="small"
+            color="primary"
+            (click)="openCompensationModal()"
+          >
+            <ion-icon slot="start" name="swap-horizontal-outline"></ion-icon>
+            {{ 'FINANCES.COMPENSATIONS.OFFSET_WITH_DOC_BTN' | translate }}
+          </ion-button>
+        </div>
+
+        <div class="compLinksBlock" *ngIf="linkedCompensations.length > 0">
+          <div class="compLinkRow" *ngFor="let comp of linkedCompensations">
+            <button type="button" class="compInfoBtn" (click)="openCompensationModal(comp.compensationId)">
+              <span class="compNumPill">↔ {{ (comp.counterpartyDocNumbers || []).join(', ') || ('FINANCES.COMPENSATIONS.PILL_FALLBACK' | translate) }}</span>
+            </button>
+            <strong class="compAmt">{{ comp.amount | financeNumber:{ currency: currency } }}</strong>
+          </div>
+          <div class="compFullySettledBanner" *ngIf="isFullySettledByCompensation">
+            <ion-icon name="checkmark-circle-outline"></ion-icon>
+            <span>{{ 'FINANCES.COMPENSATIONS.FULLY_SETTLED_HINT' | translate }}</span>
+          </div>
+          <div class="remainingAfterCompHint" *ngIf="!isFullySettledByCompensation && remainingBankPayableAmount > 0.01">
+            {{ 'FINANCES.COMPENSATIONS.REMAINING_TO_PAY' | translate }}:
+            <strong>{{ remainingBankPayableAmount | financeNumber:{ currency: currency } }}</strong>
+          </div>
+        </div>
+      </div>
     </div>
 
-    <!-- 4b. Related Documents & Corrections -->
+    <!-- 5. Code Allocations (Budget lines, sub-budgets, sections, out-of-budget) -->
+    <div class="formSection">
+      <div class="sectionHeaderRow">
+        <div class="sectionTitleWithTag">
+          <h4 class="sectionHeading">{{ 'FINANCES.DOCUMENTS.SECTION_ALLOCATIONS' | translate }}</h4>
+          <span class="allocModeTag" [class.grossMode]="effectiveUseGrossForBudget">
+            {{ (effectiveUseGrossForBudget ? 'COMMON.GROSS' : 'COMMON.NET') | translate }}
+          </span>
+        </div>
+        <div class="deltaBadge notApplicable" *ngIf="isDelegationAllocNotApplicable; else normalDeltaBadgeTpl">
+          {{ 'COMMON.NOT_APPLICABLE' | translate }}
+        </div>
+        <ng-template #normalDeltaBadgeTpl>
+          <div class="deltaBadge" [class.valid]="allocationDelta === 0" [class.invalid]="allocationDelta !== 0">
+            {{ 'FINANCES.DOCUMENTS.ALLOCATION_DELTA' | translate }}: {{ allocationDelta | number:'1.2-2' }} {{ currency }}
+          </div>
+        </ng-template>
+      </div>
+
+      <div class="delegationAllocSkippedBox" *ngIf="isDelegationAllocNotApplicable; else allocRowsBlockTpl">
+        <div class="skippedMsg">
+          <ion-icon name="checkmark-circle-outline"></ion-icon>
+          <span>{{ 'FINANCES.DOCUMENTS.ALLOC_DELEGATION_NOT_APPLICABLE_HINT' | translate }}</span>
+        </div>
+        <button *ngIf="canEdit" type="button" class="overrideAllocBtn" (click)="addAllocationRow()">
+          {{ 'FINANCES.DOCUMENTS.ALLOC_DELEGATION_OVERRIDE_BTN' | translate }}
+        </button>
+      </div>
+
+      <ng-template #allocRowsBlockTpl>
+        <div class="allocationRowsList">
+          <div class="allocationRow" *ngFor="let alloc of codeAllocations; let i = index">
+            <div class="allocCodeCol">
+              <app-code-select
+                [year]="year"
+                [disabled]="!canEdit"
+                [budgetLineType]="docType === 'REVENUE' ? 'REVENUE' : 'EXPENSE'"
+                [(ngModel)]="alloc.code"
+                [placeholder]="'FINANCES.SELECT_CODE_PH' | translate"
+              ></app-code-select>
+            </div>
+
+            <div class="allocAmountCol">
+              <input
+                *ngIf="effectiveUseGrossForBudget"
+                type="number"
+                step="0.01"
+                class="stdInput"
+                [(ngModel)]="alloc.allocatedGrossAmount"
+                [disabled]="!canEdit"
+                placeholder="0.00"
+              />
+              <input
+                *ngIf="!effectiveUseGrossForBudget"
+                type="number"
+                step="0.01"
+                class="stdInput"
+                [(ngModel)]="alloc.allocatedNetAmount"
+                [disabled]="!canEdit"
+                placeholder="0.00"
+              />
+              <span class="currencyTag">{{ currency }}</span>
+            </div>
+
+            <div class="allocActionCol" *ngIf="canEdit && codeAllocations.length > 1">
+              <button type="button" class="removeBtn" (click)="removeAllocationRow(i)">
+                <ion-icon name="trash-outline"></ion-icon>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="allocActionsRow" *ngIf="canEdit">
+          <ion-button fill="outline" size="small" color="primary" (click)="addAllocationRow()">
+            <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+            {{ 'FINANCES.DOCUMENTS.ADD_ALLOCATION_ROW' | translate }}
+          </ion-button>
+          <ion-button
+            *ngIf="canCopyCodesFromCorrectedBase"
+            fill="outline"
+            size="small"
+            color="secondary"
+            (click)="copyCodesFromCorrectedBase()"
+          >
+            <ion-icon slot="start" name="copy-outline"></ion-icon>
+            {{ 'FINANCES.DOCUMENTS.COPY_CODES_FROM_BASE_BTN' | translate }}
+          </ion-button>
+        </div>
+      </ng-template>
+    </div>
+
+    <!-- 5b. Related Documents & Corrections -->
     <div class="formSection">
       <div class="sectionHeaderRow">
         <h4 class="sectionHeading">{{ 'FINANCES.DOCUMENTS.SECTION_RELATIONS' | translate }}</h4>
@@ -646,7 +736,6 @@
       <!-- KSeF Suggestion Banner -->
       <div class="ksefSuggestionBanner" *ngIf="canEdit && suggestedKsefCorrectionTargets.length > 0">
         <div class="sugHeader">
-          <ion-icon name="sparkles-outline"></ion-icon>
           <span>{{ 'FINANCES.DOCUMENTS.KSEF_CORR_SUGGESTION_TITLE' | translate }}</span>
         </div>
         <div class="sugTargetRow" *ngFor="let st of suggestedKsefCorrectionTargets">
@@ -749,97 +838,6 @@
           </p>
         </div>
       </div>
-    </div>
-
-    <!-- 5. Code Allocations (Budget lines, sub-budgets, sections, out-of-budget) -->
-    <div class="formSection">
-      <div class="sectionHeaderRow">
-        <div class="sectionTitleWithTag">
-          <h4 class="sectionHeading">{{ 'FINANCES.DOCUMENTS.SECTION_ALLOCATIONS' | translate }}</h4>
-          <span class="allocModeTag" [class.grossMode]="effectiveUseGrossForBudget">
-            {{ (effectiveUseGrossForBudget ? 'COMMON.GROSS' : 'COMMON.NET') | translate }}
-          </span>
-        </div>
-        <div class="deltaBadge notApplicable" *ngIf="isDelegationAllocNotApplicable; else normalDeltaBadgeTpl">
-          {{ 'COMMON.NOT_APPLICABLE' | translate }}
-        </div>
-        <ng-template #normalDeltaBadgeTpl>
-          <div class="deltaBadge" [class.valid]="allocationDelta === 0" [class.invalid]="allocationDelta !== 0">
-            {{ 'FINANCES.DOCUMENTS.ALLOCATION_DELTA' | translate }}: {{ allocationDelta | number:'1.2-2' }} {{ currency }}
-          </div>
-        </ng-template>
-      </div>
-
-      <div class="delegationAllocSkippedBox" *ngIf="isDelegationAllocNotApplicable; else allocRowsBlockTpl">
-        <div class="skippedMsg">
-          <ion-icon name="checkmark-circle-outline"></ion-icon>
-          <span>{{ 'FINANCES.DOCUMENTS.ALLOC_DELEGATION_NOT_APPLICABLE_HINT' | translate }}</span>
-        </div>
-        <button *ngIf="canEdit" type="button" class="overrideAllocBtn" (click)="addAllocationRow()">
-          {{ 'FINANCES.DOCUMENTS.ALLOC_DELEGATION_OVERRIDE_BTN' | translate }}
-        </button>
-      </div>
-
-      <ng-template #allocRowsBlockTpl>
-        <div class="allocationRowsList">
-          <div class="allocationRow" *ngFor="let alloc of codeAllocations; let i = index">
-            <div class="allocCodeCol">
-              <app-code-select
-                [year]="year"
-                [disabled]="!canEdit"
-                [budgetLineType]="docType === 'REVENUE' ? 'REVENUE' : 'EXPENSE'"
-                [(ngModel)]="alloc.code"
-                [placeholder]="'FINANCES.SELECT_CODE_PH' | translate"
-              ></app-code-select>
-            </div>
-
-            <div class="allocAmountCol">
-              <input
-                *ngIf="effectiveUseGrossForBudget"
-                type="number"
-                step="0.01"
-                class="stdInput"
-                [(ngModel)]="alloc.allocatedGrossAmount"
-                [disabled]="!canEdit"
-                placeholder="0.00"
-              />
-              <input
-                *ngIf="!effectiveUseGrossForBudget"
-                type="number"
-                step="0.01"
-                class="stdInput"
-                [(ngModel)]="alloc.allocatedNetAmount"
-                [disabled]="!canEdit"
-                placeholder="0.00"
-              />
-              <span class="currencyTag">{{ currency }}</span>
-            </div>
-
-            <div class="allocActionCol" *ngIf="canEdit && codeAllocations.length > 1">
-              <button type="button" class="removeBtn" (click)="removeAllocationRow(i)">
-                <ion-icon name="trash-outline"></ion-icon>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div class="allocActionsRow" *ngIf="canEdit">
-          <ion-button fill="outline" size="small" color="primary" (click)="addAllocationRow()">
-            <ion-icon slot="start" name="add-circle-outline"></ion-icon>
-            {{ 'FINANCES.DOCUMENTS.ADD_ALLOCATION_ROW' | translate }}
-          </ion-button>
-          <ion-button
-            *ngIf="canCopyCodesFromCorrectedBase"
-            fill="outline"
-            size="small"
-            color="secondary"
-            (click)="copyCodesFromCorrectedBase()"
-          >
-            <ion-icon slot="start" name="copy-outline"></ion-icon>
-            {{ 'FINANCES.DOCUMENTS.COPY_CODES_FROM_BASE_BTN' | translate }}
-          </ion-button>
-        </div>
-      </ng-template>
     </div>
 
     <!-- 6. File Attachments & Notes -->

@@ -49,6 +49,7 @@ export class DocumentEditModalComponent implements OnInit {
   public isNew: boolean = true;
   public loading: boolean = false;
   public isUploading: boolean = false;
+  public hasExternalChanges: boolean = false;
 
   // Form Model
   public docType: AccountingDocumentType = 'COST';
@@ -209,6 +210,20 @@ export class DocumentEditModalComponent implements OnInit {
           allocatedNetAmount: allocNet
         };
       });
+      if (
+        this.canEdit &&
+        this.codeAllocations.length === 0 &&
+        !(this.docType !== 'REVENUE' && this.paymentOrigin === 'DELEGATION')
+      ) {
+        this.codeAllocations = [
+          {
+            code: '',
+            allocatedGrossAmount: this.grossAmount,
+            allocatedNetAmount: this.netAmount
+          }
+        ];
+        this.lastSyncedSingleAllocAmount = this.targetAllocationTotal;
+      }
       this.ksefInvoiceType = this.document.ksefInvoiceType || '';
       this.ksefCorrectedInvoiceNumbers = [...(this.document.ksefCorrectedInvoiceNumbers || [])];
       this.ksefCorrectedKsefNumbers = [...(this.document.ksefCorrectedKsefNumbers || [])];
@@ -431,6 +446,15 @@ export class DocumentEditModalComponent implements OnInit {
       ) {
         const preselected = this.availableAdvances.find((a) => a.id === this.linkedAdvanceId) || null;
         this.applySuggestedCodeFromAdvance(preselected);
+      }
+
+      if (
+        this.canEdit &&
+        !this.isDelegationAllocNotApplicable &&
+        !this.codeAllocations.some((a) => Boolean((a.code || '').trim())) &&
+        this.findCorrectedBaseWithAllocations()
+      ) {
+        this.copyCodesFromCorrectedBase();
       }
     } finally {
       this.loading = false;
@@ -847,6 +871,14 @@ export class DocumentEditModalComponent implements OnInit {
       }
     ];
     this.showRelationPicker = false;
+    if (
+      role === 'CORRECTION_OF' &&
+      !this.isDelegationAllocNotApplicable &&
+      !this.codeAllocations.some((a) => Boolean((a.code || '').trim())) &&
+      this.findCorrectedBaseWithAllocations()
+    ) {
+      this.copyCodesFromCorrectedBase();
+    }
   }
 
   public removeDocumentRelation(idx: number): void {
@@ -855,7 +887,7 @@ export class DocumentEditModalComponent implements OnInit {
   }
 
   public get canCopyCodesFromCorrectedBase(): boolean {
-    if (!this.canEdit || Math.abs(this.grossAmount) <= 0.005) return false;
+    if (!this.canEdit) return false;
     return Boolean(this.findCorrectedBaseWithAllocations());
   }
 
@@ -875,7 +907,25 @@ export class DocumentEditModalComponent implements OnInit {
     const targetGross = Number(this.grossAmount) || 0;
     const targetNet = Number(this.netAmount) || 0;
 
-    if (Math.abs(baseGross) <= 0.005) return;
+    if (Math.abs(targetGross) <= 0.005 && Math.abs(targetNet) <= 0.005) {
+      this.codeAllocations = base.codeAllocations.map((a) => ({
+        code: a.code || a.linkedCode || '',
+        allocatedGrossAmount: 0,
+        allocatedNetAmount: 0
+      }));
+      this.lastSyncedSingleAllocAmount = this.targetAllocationTotal;
+      return;
+    }
+
+    if (Math.abs(baseGross) <= 0.005) {
+      this.codeAllocations = base.codeAllocations.map((a, idx) => ({
+        code: a.code || a.linkedCode || '',
+        allocatedGrossAmount: idx === 0 ? targetGross : 0,
+        allocatedNetAmount: idx === 0 ? targetNet : 0
+      }));
+      this.lastSyncedSingleAllocAmount = this.targetAllocationTotal;
+      return;
+    }
 
     let remGross = targetGross;
     let remNet = targetNet;
@@ -895,6 +945,7 @@ export class DocumentEditModalComponent implements OnInit {
     });
 
     this.codeAllocations = nextAllocs;
+    this.lastSyncedSingleAllocAmount = this.targetAllocationTotal;
   }
 
   public async jumpToRelatedDoc(docId: string, docYear?: number, event?: Event): Promise<void> {
@@ -927,6 +978,7 @@ export class DocumentEditModalComponent implements OnInit {
     await modal.present();
     const { data, role } = await modal.onWillDismiss();
     if (role === 'saved' || data?.changed) {
+      this.hasExternalChanges = true;
       const fresh = await this.financesService.getDocumentById(this.document.id).catch(() => null);
       if (fresh) {
         this.document = fresh;
@@ -1389,6 +1441,9 @@ export class DocumentEditModalComponent implements OnInit {
   }
 
   public dismiss(): void {
-    this.modalCtrl.dismiss(null, 'cancel');
+    this.modalCtrl.dismiss(
+      this.hasExternalChanges ? { externalChanges: true } : null,
+      'cancel'
+    );
   }
 }

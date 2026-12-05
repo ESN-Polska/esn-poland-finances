@@ -3,9 +3,11 @@
 }
 
 .review-container {
+  width: 100%;
   max-width: 1200px;
   margin: 0 auto;
   padding: 1.25rem 1rem 3.5rem 1rem;
+  box-sizing: border-box;
 }
 
 /* Top Nav Bar */
@@ -157,10 +159,12 @@
     display: flex;
     flex-direction: column;
     gap: 0.3rem;
+    min-width: 0;
 
     .request-id-row {
       display: flex;
       align-items: center;
+      flex-wrap: wrap;
       gap: 0.65rem;
 
       .decision-id {
@@ -174,6 +178,7 @@
     .decision-applicant-meta {
       display: flex;
       align-items: center;
+      flex-wrap: wrap;
       gap: 0.4rem;
       font-size: 0.88rem;
       color: var(--text-muted);
@@ -414,6 +419,7 @@
   display: flex;
   flex-direction: column;
   gap: 1.5rem;
+  min-width: 0;
 }
 
 /* Section Card */
@@ -423,11 +429,16 @@
   border-radius: 12px;
   padding: 1.25rem 1.4rem;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 
   .section-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
     margin-bottom: 1.15rem;
     padding-bottom: 0.75rem;
     border-bottom: 1px solid var(--border-color);
@@ -436,10 +447,12 @@
       display: flex;
       align-items: center;
       gap: 0.55rem;
+      min-width: 0;
 
       ion-icon {
         font-size: 1.25rem;
         color: var(--ion-color-primary, #00aeef);
+        flex-shrink: 0;
       }
 
       h3 {
@@ -447,6 +460,8 @@
         font-size: 1.05rem;
         font-weight: 700;
         color: var(--text-dark);
+        min-width: 0;
+        overflow-wrap: break-word;
       }
     }
 
@@ -468,7 +483,11 @@
   gap: 1rem 1.5rem;
 
   &.single-col {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  @media (max-width: 600px) {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -492,6 +511,7 @@
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+  min-width: 0;
 
   &.full-width {
     grid-column: 1 / -1;
@@ -508,6 +528,7 @@
   .cell-val {
     font-size: 0.95rem;
     color: var(--text-dark);
+    overflow-wrap: anywhere;
     word-break: break-word;
 
     &.font-semibold {
@@ -528,12 +549,15 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
+  min-width: 0;
 
   .cell-val {
     flex: 1;
+    min-width: 0;
   }
 
   &.iban-highlight-row {
+    flex-wrap: wrap;
     background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.06);
     border: 1px dashed rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.35);
     padding: 0.6rem 0.8rem;
@@ -605,11 +629,16 @@
   border: 1px solid var(--border-color);
   border-radius: 10px;
   padding: 1.15rem;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 
   .doc-card-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
     margin-bottom: 1rem;
     padding-bottom: 0.6rem;
     border-bottom: 1px solid var(--border-color);
@@ -659,7 +688,7 @@
     margin-bottom: 0.85rem;
 
     @media (max-width: 600px) {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
       gap: 0.65rem;
     }
   }
@@ -681,6 +710,9 @@
   border: 1px solid var(--border-color);
   padding: 0.55rem 0.85rem;
   border-radius: 8px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 
   ion-icon {
     font-size: 1.35rem;
@@ -691,6 +723,8 @@
   .att-meta {
     display: flex;
     flex-direction: column;
+    flex: 1;
+    min-width: 0;
     overflow: hidden;
 
     .att-name {
@@ -700,6 +734,7 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      display: block;
     }
 
     .att-sub {
@@ -755,11 +790,14 @@
     display: flex;
     flex-direction: column;
     gap: 0.2rem;
+    flex: 1;
+    min-width: 0;
     overflow: hidden;
 
     .user-name-row {
       display: flex;
       align-items: center;
+      flex-wrap: wrap;
       gap: 0.5rem;
 
       .user-name {
@@ -789,6 +827,7 @@
     .user-email {
       font-size: 0.85rem;
       color: var(--text-muted);
+      overflow-wrap: anywhere;
     }
 
     .user-section {
@@ -940,6 +979,8 @@
         display: flex;
         justify-content: space-between;
         align-items: center;
+        flex-wrap: wrap;
+        gap: 0.25rem;
 
         .history-status {
           font-weight: 700;
@@ -964,6 +1005,7 @@
         padding: 0.45rem 0.65rem;
         border-radius: 6px;
         white-space: pre-wrap;
+        overflow-wrap: anywhere;
       }
     }
   }
@@ -1014,11 +1056,24 @@
   }
 
   .details-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @media (max-width: 600px) {
+  .review-container {
+    padding: 0.5rem 0.25rem 3rem 0.25rem;
+  }
+
+  .section-card {
+    padding: 1rem;
+    border-radius: 10px;
+  }
+
+  .doc-card {
+    padding: 0.9rem;
+  }
+
   .review-decision-card {
     padding: 1rem 0.9rem;
     border-radius: 10px;

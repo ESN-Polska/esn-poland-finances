@@ -1186,8 +1186,8 @@ export interface CompensationLineItem {
 export class DocumentCompensationRecord extends Resource {
   id: string;
   year: number;
-  compensationNumber: string; // e.g. "KOMP/01/2026"
-  compensationDate: string; // YYYY-MM-DD
+  compensationNumber?: string;
+  compensationDate?: string;
   counterpartyName: string;
   counterpartyTaxId?: string;
   currency: Currency;
@@ -1211,7 +1211,7 @@ export class DocumentCompensationRecord extends Resource {
     this.id = this.clean(x.id, String);
     this.year = this.clean(x.year, Number, new Date().getFullYear());
     this.compensationNumber = this.clean(x.compensationNumber, String, '').trim();
-    this.compensationDate = this.clean(x.compensationDate, String, new Date().toISOString().substring(0, 10)).substring(0, 10);
+    this.compensationDate = this.clean(x.compensationDate, String, '').substring(0, 10);
     this.counterpartyName = this.clean(x.counterpartyName, String, '').trim();
     this.counterpartyTaxId = normalizeTaxId(this.clean(x.counterpartyTaxId, String, ''));
     this.currency = (this.clean(x.currency, String, 'PLN').toUpperCase() === 'EUR' ? 'EUR' : 'PLN') as Currency;
@@ -1241,7 +1241,35 @@ export class DocumentCompensationRecord extends Resource {
     this.notes = this.clean(x.notes, String, '');
     this.createdAt = x.createdAt ? String(x.createdAt) : undefined;
     this.updatedAt = x.updatedAt ? String(x.updatedAt) : undefined;
+
+    if (!this.compensationDate) {
+      this.compensationDate = getCompensationEffectiveDate(this);
+    }
   }
+}
+
+/**
+ * Resolves the effective sort/display date of a compensation from the latest
+ * compensated invoice `issuedOn` date, falling back to `compensationDate` or `updatedAt`.
+ */
+export function getCompensationEffectiveDate(comp: {
+  costItems?: CompensationLineItem[];
+  revenueItems?: CompensationLineItem[];
+  compensationDate?: string;
+  updatedAt?: string;
+}): string {
+  const invoiceDates = [...(comp.costItems || []), ...(comp.revenueItems || [])]
+    .map((item) => String(item?.issuedOn || '').trim().substring(0, 10))
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+    .sort();
+  if (invoiceDates.length > 0) {
+    return invoiceDates[invoiceDates.length - 1];
+  }
+  const manual = String(comp.compensationDate || '').trim().substring(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(manual)) {
+    return manual;
+  }
+  return String(comp.updatedAt || '').trim().substring(0, 10);
 }
 
 /**

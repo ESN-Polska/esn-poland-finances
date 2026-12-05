@@ -271,7 +271,7 @@
                 <div class="doc-title-row">
                   <span class="doc-idx">{{ 'REQUESTS.DOCUMENT_ITEM' | translate }} #{{ idx + 1 }}</span>
                 </div>
-                <div style="display: flex; gap: 0.5rem; align-items: center;">
+                <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
                   <span class="paid-badge" *ngIf="doc.payoutPaidOn || request.status === 'PAID'" style="background-color: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3); font-size: 0.8rem; padding: 2px 8px; border-radius: 4px; font-weight: 600;">
                     ✓ {{ 'REQUESTS.STATUSES.DOCUMENT_PAID' | translate }}
                   </span>
@@ -344,9 +344,9 @@
                     </span>
                     <div class="copy-field-row">
                       <span class="cell-val">
-                        {{ (doc.originalCurrency ? doc.originalAmount : doc.grossAmount) | number:'1.2-2' }} {{ doc.originalCurrency || doc.currency }}
+                        {{ (doc.originalCurrency ? (doc.originalAmount ?? 0) : doc.grossAmount) | number:'1.2-2' }} {{ doc.originalCurrency || doc.currency }}
                       </span>
-                      <button class="copy-mini-btn" (click)="copyToClipboard((doc.originalCurrency ? doc.originalAmount : doc.grossAmount) + '', 'gross_' + idx)" [title]="'COMMON.COPY' | translate">
+                      <button class="copy-mini-btn" (click)="copyToClipboard((doc.originalCurrency ? (doc.originalAmount ?? 0) : doc.grossAmount) + '', 'gross_' + idx)" [title]="'COMMON.COPY' | translate">
                         <ion-icon [name]="copiedField === 'gross_' + idx ? 'checkmark-outline' : 'copy-outline'"></ion-icon>
                       </button>
                     </div>
@@ -359,7 +359,7 @@
                   <div class="info-cell">
                     <span class="cell-lbl">{{ 'COMMON.VAT_AMOUNT' | translate }}</span>
                     <span class="cell-val">
-                      {{ (doc.originalCurrency ? doc.originalVatAmount : doc.vatAmount) | number:'1.2-2' }} {{ doc.originalCurrency || doc.currency }}
+                      {{ (doc.originalCurrency ? (doc.originalVatAmount ?? 0) : doc.vatAmount) | number:'1.2-2' }} {{ doc.originalCurrency || doc.currency }}
                     </span>
                     <div *ngIf="doc.originalCurrency && doc.exchangeRate" style="font-size: 0.85rem; color: var(--text-medium); margin-top: 4px;">
                       {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ doc.vatAmount | number:'1.2-2' }} PLN
@@ -370,7 +370,7 @@
                   <div class="info-cell">
                     <span class="cell-lbl">{{ 'REQUESTS.FIELDS.NET_AMOUNT' | translate }}</span>
                     <span class="cell-val">
-                      {{ ((doc.originalCurrency ? doc.originalAmount : doc.grossAmount) - (doc.originalCurrency ? doc.originalVatAmount : doc.vatAmount)) | number:'1.2-2' }} {{ doc.originalCurrency || doc.currency }}
+                      {{ ((doc.originalCurrency ? (doc.originalAmount ?? 0) : doc.grossAmount) - (doc.originalCurrency ? (doc.originalVatAmount ?? 0) : doc.vatAmount)) | number:'1.2-2' }} {{ doc.originalCurrency || doc.currency }}
                     </span>
                     <div *ngIf="doc.originalCurrency && doc.exchangeRate" style="font-size: 0.85rem; color: var(--text-medium); margin-top: 4px;">
                       {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ (doc.grossAmount - doc.vatAmount) | number:'1.2-2' }} PLN

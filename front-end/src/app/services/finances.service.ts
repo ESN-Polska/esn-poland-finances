@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Platform } from '@ionic/angular';
 import { IDEAApiService } from '@idea-ionic/common';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, Subject } from 'rxjs';
 import { AnnualBudget, BudgetAmendment, BudgetAmendmentDraft, DynamicBudgetCategory } from '@models/annual-budget.model';
 import { DocumentRecord } from '@models/accounting-document.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
@@ -81,6 +81,7 @@ export class FinancesService {
   private readonly documentsCache = new Map<string, CacheEntry<any>>();
   private readonly transactionsCache = new Map<string, CacheEntry<any>>();
   private readonly inFlightRequests = new Map<string, Promise<any>>();
+  public readonly compensationsChanged$ = new Subject<void>();
 
   private getCached<T>(cache: Map<string, CacheEntry<T>>, key: string): T | null {
     const entry = cache.get(key);
@@ -608,6 +609,7 @@ export class FinancesService {
     const saved = new DocumentCompensationRecord(raw);
     this.invalidateDocumentsCache();
     this.invalidateTransactionsCache();
+    this.compensationsChanged$.next();
     return saved;
   }
 
@@ -620,6 +622,9 @@ export class FinancesService {
     if (type === 'delegations' || type === 'advances' || type === 'compensations') {
       this.invalidateDocumentsCache();
       this.invalidateTransactionsCache();
+      if (type === 'compensations') {
+        this.compensationsChanged$.next();
+      }
     }
   }
 

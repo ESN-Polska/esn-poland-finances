@@ -121,6 +121,14 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     }
 
     this.subs.push(
+      this.financesService.compensationsChanged$.subscribe(() => {
+        if (!this.initialLoading && this.stateService.activeYear) {
+          void this.loadDocumentsPage(this.stateService.activeYear, { forceRefresh: true });
+        }
+      })
+    );
+
+    this.subs.push(
       this.searchSubject.pipe(debounceTime(300), distinctUntilChanged()).subscribe(() => {
         this.currentPage = 1;
         this.saveViewState();
@@ -702,11 +710,23 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
       .join(', ');
   }
 
+  getCompensationPillLabel(comp: DocumentCompensationLink): string {
+    const docs = (comp.counterpartyDocNumbers || []).filter(Boolean);
+    if (docs.length === 1) {
+      return docs[0];
+    }
+    if (docs.length > 1) {
+      return `${docs[0]} (+${docs.length - 1})`;
+    }
+    return this.translate.instant('FINANCES.COMPENSATIONS.PILL_FALLBACK');
+  }
+
   getCompensationPillTooltip(comp: DocumentCompensationLink, currency?: string): string {
     const mode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
     const curr = currency || 'PLN';
-    const counter = (comp.counterpartyDocNumbers || []).join(', ');
-    return `${comp.compensationNumber} • ${formatFinanceAmount(Number(comp.amount), mode, { currency: curr })}${counter ? ` ↔ ${counter}` : ''}`;
+    const counter = (comp.counterpartyDocNumbers || []).filter(Boolean).join(', ');
+    const amtStr = formatFinanceAmount(Number(comp.amount), mode, { currency: curr });
+    return counter ? `↔ ${counter} • ${amtStr}` : amtStr;
   }
 
   getDocCorrectionStatusHint(doc: DocumentRecord): string {
@@ -797,7 +817,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     });
     await modal.present();
     const { data, role } = await modal.onWillDismiss();
-    if (role === 'saved' || data?.savedDocument) {
+    if (role === 'saved' || data?.savedDocument || data?.externalChanges) {
       await this.loadDocumentsPage(this.stateService.activeYear, { forceRefresh: true });
     }
   }
@@ -815,7 +835,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     });
     await modal.present();
     const { data, role } = await modal.onWillDismiss();
-    if (role === 'saved' || data?.savedDocument) {
+    if (role === 'saved' || data?.savedDocument || data?.externalChanges) {
       await this.loadDocumentsPage(this.stateService.activeYear, { forceRefresh: true });
     }
   }

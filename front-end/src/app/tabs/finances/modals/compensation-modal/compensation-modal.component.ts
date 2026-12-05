@@ -4,7 +4,12 @@ import { TranslateService } from '@ngx-translate/core';
 import { DocumentAttachmentItem, DocumentRecord } from '@models/accounting-document.model';
 import { Currency } from '@models/financial-request.model';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
-import { CompensationLineItem, DocumentCompensationRecord, scaleCompensationSideToTarget } from '@models/subledgers.model';
+import {
+  CompensationLineItem,
+  DocumentCompensationRecord,
+  getCompensationEffectiveDate,
+  scaleCompensationSideToTarget
+} from '@models/subledgers.model';
 import { FinancesService } from '../../../../services/finances.service';
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { AppService } from '../../../../app.service';
@@ -52,8 +57,6 @@ export class CompensationModalComponent implements OnInit {
 
   // Editing form state
   public editingId?: string;
-  public compensationNumber: string = '';
-  public compensationDate: string = getTodayIso();
   public counterpartyName: string = '';
   public counterpartyTaxId: string = '';
   public currency: Currency = 'PLN';
@@ -95,7 +98,11 @@ export class CompensationModalComponent implements OnInit {
         ...yearsToLoad.map((yr) => this.financesService.getDocuments(yr, { skipSign: true }).catch(() => []))
       ]);
 
-      this.compensations = comps || [];
+      this.compensations = (comps || []).slice().sort((a, b) => {
+        const dateCmp = this.getCompDisplayDate(b).localeCompare(this.getCompDisplayDate(a));
+        if (dateCmp !== 0) return dateCmp;
+        return (b.updatedAt || '').localeCompare(a.updatedAt || '');
+      });
       const docMap = new Map<string, DocumentRecord>();
       for (const list of docLists) {
         for (const d of list || []) {
@@ -110,19 +117,12 @@ export class CompensationModalComponent implements OnInit {
     }
   }
 
-  public get nextSuggestedNumber(): string {
-    const prefix = `KOMP/`;
-    const maxNum = this.compensations.reduce((max, c) => {
-      const m = (c.compensationNumber || '').match(/(\d+)\/\d{4}$/);
-      return m ? Math.max(max, parseInt(m[1], 10) || 0) : max;
-    }, 0);
-    return `${prefix}${String(maxNum + 1).padStart(2, '0')}/${this.year}`;
+  public getCompDisplayDate(comp: DocumentCompensationRecord): string {
+    return getCompensationEffectiveDate(comp);
   }
 
   public startNew(): void {
     this.editingId = undefined;
-    this.compensationNumber = this.nextSuggestedNumber;
-    this.compensationDate = getTodayIso();
     this.counterpartyName = '';
     this.counterpartyTaxId = '';
     this.currency = 'PLN';
@@ -148,8 +148,6 @@ export class CompensationModalComponent implements OnInit {
 
   public openEditForm(comp: DocumentCompensationRecord): void {
     this.editingId = comp.id;
-    this.compensationNumber = comp.compensationNumber;
-    this.compensationDate = (comp.compensationDate || '').substring(0, 10) || getTodayIso();
     this.counterpartyName = comp.counterpartyName || '';
     this.counterpartyTaxId = comp.counterpartyTaxId || '';
     this.currency = comp.currency || 'PLN';
@@ -204,7 +202,7 @@ export class CompensationModalComponent implements OnInit {
   }
 
   public get canSaveCompensation(): boolean {
-    return Boolean(this.compensationNumber.trim()) && this.costTotal > 0 && this.revenueTotal > 0;
+    return this.costTotal > 0 && this.revenueTotal > 0;
   }
 
   public getCandidates(side: 'COST' | 'REVENUE'): DocumentRecord[] {
@@ -358,8 +356,10 @@ export class CompensationModalComponent implements OnInit {
       const payload = new DocumentCompensationRecord({
         id: this.editingId,
         year: this.year,
-        compensationNumber: this.compensationNumber.trim(),
-        compensationDate: this.compensationDate || getTodayIso(),
+        compensationDate: getCompensationEffectiveDate({
+          costItems: scaledCostItems,
+          revenueItems: scaledRevenueItems
+        }),
         counterpartyName: this.counterpartyName.trim() || '-',
         counterpartyTaxId: this.counterpartyTaxId.trim(),
         currency: this.currency,
@@ -401,9 +401,17 @@ export class CompensationModalComponent implements OnInit {
 
   public async deleteCompensation(comp: DocumentCompensationRecord): Promise<void> {
     if (!this.canEdit || !comp.id) return;
+    const docsLabel = [
+      ...(comp.costItems || []).map((i) => i.invoiceNumber),
+      ...(comp.revenueItems || []).map((i) => i.invoiceNumber)
+    ]
+      .filter(Boolean)
+      .slice(0, 3)
+      .join(', ');
+    const summaryLabel = [comp.counterpartyName, docsLabel].filter(Boolean).join(' — ') || '';
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('FINANCES.COMPENSATIONS.DELETE_TITLE'),
-      message: this.translate.instant('FINANCES.COMPENSATIONS.DELETE_CONFIRM', { num: comp.compensationNumber }),
+      message: this.translate.instant('FINANCES.COMPENSATIONS.DELETE_CONFIRM', { num: summaryLabel }),
       buttons: [
         { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
         {

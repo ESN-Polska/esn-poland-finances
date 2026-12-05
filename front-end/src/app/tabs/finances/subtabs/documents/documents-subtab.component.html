@@ -290,7 +290,7 @@
               <td class="colDoc">
                 <div class="invNumRow">
                   <span class="invNum">{{ doc.invoiceNumber }}</span>
-                  <span class="korBadge" *ngIf="isDocCorrection(doc)">KOR</span>
+                  <span class="korBadge" *ngIf="isDocCorrection(doc)">{{ 'FINANCES.DOCUMENTS.CORRECTION_TAG' | translate }}</span>
                 </div>
                 <span class="ksefTag" *ngIf="doc.ksefNumber" [title]="doc.ksefNumber">KSeF: {{ doc.ksefNumber | slice:0:15 }}...</span>
               </td>
@@ -464,8 +464,8 @@
                     [title]="getCompensationPillTooltip(comp, doc.currency)"
                   >
                     <ion-icon name="swap-horizontal-outline"></ion-icon>
-                    <span class="pillText">{{ comp.compensationNumber }}</span>
-                    <span class="pillAmt">{{ comp.amount | number:'1.2-2' }} {{ doc.currency || 'PLN' }}</span>
+                    <span class="pillText">{{ getCompensationPillLabel(comp) }}</span>
+                    <span class="pillAmt">{{ comp.amount | financeNumber:{ currency: doc.currency || 'PLN' } }}</span>
                   </button>
 
                   <button

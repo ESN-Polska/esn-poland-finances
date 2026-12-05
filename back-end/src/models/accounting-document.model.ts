@@ -57,8 +57,8 @@ export interface CorrectionGroupMemberSummary {
 
 export interface DocumentCompensationLink {
   compensationId: string;
-  compensationNumber: string;
-  compensationDate: string;
+  compensationNumber?: string;
+  compensationDate?: string;
   amount: number;
   counterpartyDocNumbers?: string[];
   counterpartyDocIds?: string[];
