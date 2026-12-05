@@ -117,6 +117,9 @@
         <ion-button size="small" fill="outline" (click)="setPresetDate('TODAY')">
           {{ 'FINANCES.MODALS.BUDGET_EXPORT.PRESET_TODAY' | translate }}
         </ion-button>
+        <ion-button size="small" fill="outline" (click)="setPresetDate('PREV_MONTH_END')">
+          {{ 'FINANCES.MODALS.BUDGET_EXPORT.PRESET_PREV_MONTH_END' | translate:{ date: prevMonthEndShort } }}
+        </ion-button>
         <ion-button size="small" fill="outline" (click)="setPresetDate('Q1')">
           {{ 'FINANCES.MODALS.BUDGET_EXPORT.PRESET_Q1' | translate }}
         </ion-button>

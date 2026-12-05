@@ -100,11 +100,28 @@ export class BudgetExportModalComponent implements OnInit {
     }
   }
 
-  setPresetDate(preset: 'TODAY' | 'Q1' | 'SEMI' | 'Q3' | 'YEAR_END'): void {
+  get prevMonthEndIso(): string {
+    const now = new Date();
+    const lastDay = new Date(now.getFullYear(), now.getMonth(), 0);
+    const y = lastDay.getFullYear();
+    const m = String(lastDay.getMonth() + 1).padStart(2, '0');
+    const d = String(lastDay.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  get prevMonthEndShort(): string {
+    const iso = this.prevMonthEndIso;
+    return `${iso.slice(8, 10)}.${iso.slice(5, 7)}`;
+  }
+
+  setPresetDate(preset: 'TODAY' | 'PREV_MONTH_END' | 'Q1' | 'SEMI' | 'Q3' | 'YEAR_END'): void {
     const yr = this.year || new Date().getFullYear();
     switch (preset) {
       case 'TODAY':
         this.asOfDate = new Date().toISOString().split('T')[0];
+        break;
+      case 'PREV_MONTH_END':
+        this.asOfDate = this.prevMonthEndIso;
         break;
       case 'Q1':
         this.asOfDate = `${yr}-03-31`;
