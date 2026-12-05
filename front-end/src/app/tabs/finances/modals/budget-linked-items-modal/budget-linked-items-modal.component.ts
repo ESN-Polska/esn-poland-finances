@@ -119,7 +119,7 @@ export class BudgetLinkedItemsModalComponent implements OnInit {
     this.loadError = false;
     const yr = this.year;
     try {
-      const [docsPrev, docsCurr, docsNext, txs, dels, advs, fiscal, meetings, transfers, deposits] =
+      const [docsPrev, docsCurr, docsNext, txs, dels, advs, fiscal, meetings, sections, transfers, deposits] =
         await Promise.all([
           this.financesService.getDocuments(yr - 1, { skipSign: true, forceRefresh }).catch(() => []),
           this.financesService.getDocuments(yr, { skipSign: true, forceRefresh }).catch(() => []),
@@ -129,6 +129,7 @@ export class BudgetLinkedItemsModalComponent implements OnInit {
           this.financesService.getAdvances(yr).catch(() => []),
           this.financesService.getFiscalReports(yr).catch(() => []),
           this.financesService.getMeetings(yr).catch(() => []),
+          this.financesService.getSections(yr).catch(() => []),
           this.financesService.getTransfers(yr).catch(() => []),
           this.financesService.getDeposits(yr).catch(() => [])
         ]);
@@ -147,8 +148,10 @@ export class BudgetLinkedItemsModalComponent implements OnInit {
         advances: this.loadedAdvances,
         fiscalReports: fiscal || [],
         meetings: meetings || [],
+        sections: sections || [],
         transfers: transfers || [],
-        deposits: deposits || []
+        deposits: deposits || [],
+        language: this.app.currentLanguage === 'en' ? 'en' : 'pl'
       });
 
       this.executionItems = built.executionItems;

@@ -1078,3 +1078,88 @@ export class AnnualBudget extends Resource {
 function catExpExpOrZero(val: number): number {
   return typeof val === 'number' && !isNaN(val) ? val : 0;
 }
+
+export interface CodeLabelEntry {
+  pl: string;
+  en: string;
+}
+
+/**
+ * Builds a case-insensitive map from any finance code (budget line, OOB code,
+ * sub-budget event, operational group line, or section) to its bilingual display name.
+ */
+export function buildCodeLabelMap(params: {
+  budget?: AnnualBudget | null;
+  meetings?: Array<{
+    subBudgetKind?: string;
+    code?: string;
+    name?: string;
+    lines?: Array<{ code?: string; name?: string }>;
+  }>;
+  sections?: Array<{ sectionCode?: string; sectionName?: string; esnAccountsSectionCode?: string }>;
+}): Map<string, CodeLabelEntry> {
+  const map = new Map<string, CodeLabelEntry>();
+  const setEntry = (code: string | undefined, pl: string | undefined, en?: string | undefined) => {
+    const clean = (code || '').trim().toLowerCase();
+    const plStr = (pl || en || '').trim();
+    const enStr = (en || pl || '').trim();
+    if (clean && (plStr || enStr) && !map.has(clean)) {
+      map.set(clean, { pl: plStr || enStr, en: enStr || plStr });
+    }
+  };
+
+  if (params.budget) {
+    const walkItems = (items: (DynamicBudgetGroup | BudgetLineItem)[] | undefined) => {
+      for (const it of items || []) {
+        if (isBudgetLine(it)) {
+          setEntry(it.code, it.name?.pl, it.name?.en);
+        } else if (isBudgetGroup(it)) {
+          walkItems(it.items);
+        }
+      }
+    };
+    for (const cat of params.budget.categories || []) {
+      if (cat.revenues?.items) walkItems(cat.revenues.items);
+      if (cat.expenses?.items) walkItems(cat.expenses.items);
+    }
+    for (const oob of params.budget.outOfBudgetCodes || []) {
+      const oobName: any = oob.name;
+      if (typeof oobName === 'string') {
+        setEntry(oob.code, oobName, oobName);
+      } else {
+        setEntry(oob.code, oobName?.pl, oobName?.en);
+      }
+    }
+  }
+
+  for (const m of params.meetings || []) {
+    if (m.subBudgetKind === 'GROUP') {
+      for (const ln of m.lines || []) {
+        const lineName = (ln.name || '').trim();
+        const combined = m.name && lineName ? `${m.name}: ${lineName}` : lineName || m.name || '';
+        setEntry(ln.code, combined, combined);
+      }
+    } else if (m.code) {
+      setEntry(m.code, m.name, m.name);
+    }
+  }
+
+  for (const s of params.sections || []) {
+    const label = (s.sectionName || s.esnAccountsSectionCode || s.sectionCode || '').trim();
+    setEntry(s.sectionCode, label, label);
+  }
+
+  return map;
+}
+
+export function resolveCodeLabel(
+  codeLabelMap: Map<string, CodeLabelEntry>,
+  rawCode: string | undefined,
+  lang: 'pl' | 'en' = 'pl'
+): string {
+  const clean = (rawCode || '').trim();
+  if (!clean) return '';
+  const hit = codeLabelMap.get(clean.toLowerCase());
+  if (!hit) return clean;
+  return (lang === 'en' ? hit.en : hit.pl) || hit.pl || hit.en || clean;
+}

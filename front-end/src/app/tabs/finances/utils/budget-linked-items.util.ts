@@ -1,4 +1,4 @@
-import { AnnualBudget, BudgetLineType } from '@models/annual-budget.model';
+import { AnnualBudget, BudgetLineType, buildCodeLabelMap, resolveCodeLabel } from '@models/annual-budget.model';
 import { DocumentRecord } from '@models/accounting-document.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { FiscalDailyReport, FiscalMonthlyReport } from '@models/fiscal-report.model';
@@ -7,6 +7,7 @@ import {
   DelegationRecord,
   InternalTransfer,
   MeetingRecord,
+  SectionSubAccount,
   TermDeposit
 } from '@models/subledgers.model';
 
@@ -70,8 +71,10 @@ export interface BuildBudgetLinkedItemsParams {
   advances?: AdvanceRecord[];
   fiscalReports?: FiscalMonthlyReport[];
   meetings?: MeetingRecord[];
+  sections?: SectionSubAccount[];
   transfers?: InternalTransfer[];
   deposits?: TermDeposit[];
+  language?: 'pl' | 'en';
 }
 
 function round2(val: number): number {
@@ -169,6 +172,8 @@ function extractDepositInterestEventsForYear(
  */
 export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): BudgetLinkedItemsResult {
   const yr = params.year;
+  const lang: 'pl' | 'en' = params.language === 'en' ? 'en' : 'pl';
+  const isEn = lang === 'en';
   const yearPrefix = String(yr);
   const fallbackEurRate =
     Number(params.fallbackEurRate ?? params.budget?.openingBalances?.eurExchangeRate) || 1;
@@ -478,7 +483,7 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
       if (!matchedAny) continue;
 
       const drNum = dr.reportNumber || dr.dailyReportNumber || dr.id;
-      const label = `Raport ${drNum}`;
+      const label = `${isEn ? 'Report' : 'Raport'} ${drNum}`;
       executionItems.push({
         key: `FISCAL_DAILY:${rep.id}::${dr.id}`,
         id: `${rep.id}::${dr.id}`,
@@ -487,7 +492,7 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
         flowType: 'REVENUE',
         date: drDate || `${rep.monthKey || `${yr}-01`}-01`,
         title: label,
-        subtitle: [rep.getMonthName ? `${rep.getMonthName('pl')} ${rep.year}` : rep.monthKey, dr.notes]
+        subtitle: [rep.getMonthName ? `${rep.getMonthName(lang)} ${rep.year}` : rep.monthKey, dr.notes]
           .filter(Boolean)
           .join(' • '),
         matchedCode: firstMatchedCode,
@@ -523,11 +528,11 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
     let totalDelPln = 0;
     if (expRes) {
       totalDelPln = round2(totalDelPln + signForTarget(expRes, 'EXPENSE', expAmount));
-      matchedParts.push(`Koszty: ${expAmount.toFixed(2)} PLN`);
+      matchedParts.push(`${isEn ? 'Costs' : 'Koszty'}: ${expAmount.toFixed(2)} PLN`);
     }
     if (diemRes) {
       totalDelPln = round2(totalDelPln + signForTarget(diemRes, 'EXPENSE', diemAmount));
-      matchedParts.push(`Diety: ${diemAmount.toFixed(2)} PLN`);
+      matchedParts.push(`${isEn ? 'Diems' : 'Diety'}: ${diemAmount.toFixed(2)} PLN`);
     }
 
     if (!expRes && !diemRes) continue;
@@ -616,6 +621,12 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
   }
 
   // 5. Internal Transfers
+  const codeLabelMap = buildCodeLabelMap({
+    budget: params.budget,
+    meetings: params.meetings,
+    sections: params.sections
+  });
+
   for (const tr of params.transfers || []) {
     const amt = round2(Number(tr.amount) || 0);
     if (!amt) continue;
@@ -639,6 +650,9 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
     }
 
     const res = toRes || fromRes!;
+    const fromLabel = resolveCodeLabel(codeLabelMap, tr.fromBudgetCode, lang);
+    const toLabel = resolveCodeLabel(codeLabelMap, tr.toBudgetCode, lang);
+
     executionItems.push({
       key: `TRANSFER:${tr.id}`,
       id: tr.id,
@@ -646,7 +660,7 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
       includedInExecution: true,
       flowType: netDeltaPln >= 0 ? res.targetLineType : (res.targetLineType === 'REVENUE' ? 'EXPENSE' : 'REVENUE'),
       date: (tr.date || '').substring(0, 10),
-      title: `${tr.fromBudgetCode} → ${tr.toBudgetCode}`,
+      title: `${fromLabel} → ${toLabel}`,
       subtitle: tr.justification || '',
       matchedCode: res.matchedCode,
       viaSubBudgetCode: res.viaSubBudgetCode,
@@ -682,7 +696,7 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
       includedInExecution: true,
       flowType: 'REVENUE',
       date: (events[events.length - 1].date || dep.maturityDate || dep.startDate || '').substring(0, 10),
-      title: `${dep.bankName || 'Lokata'} ${dep.depositNumber ? '• ' + dep.depositNumber : ''}`.trim(),
+      title: `${dep.bankName || (isEn ? 'Deposit' : 'Lokata')} ${dep.depositNumber ? '• ' + dep.depositNumber : ''}`.trim(),
       subtitle: dep.notes || '',
       matchedCode: res.matchedCode,
       viaSubBudgetCode: res.viaSubBudgetCode,
@@ -709,7 +723,7 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
       includedInExecution: false,
       flowType: 'INFO',
       date: (adv.payoutDate || adv.settledDate || '').substring(0, 10),
-      title: `Zaliczka ${adv.advanceNumber || adv.id} • ${adv.recipientName || ''}`.trim(),
+      title: `${isEn ? 'Advance' : 'Zaliczka'} ${adv.advanceNumber || adv.id} • ${adv.recipientName || ''}`.trim(),
       subtitle: adv.purpose || '',
       matchedCode: res.matchedCode,
       viaSubBudgetCode: res.viaSubBudgetCode,
