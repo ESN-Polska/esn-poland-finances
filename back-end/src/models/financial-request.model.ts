@@ -79,6 +79,10 @@ export class FinancialRequest extends Resource {
   section: string;
   country: string;
   extendedRoles: string[];
+  /** Language selected by the requester when submitting the request ('pl' | 'en') */
+  preferredLanguage?: 'pl' | 'en';
+  /** Subject locked on the first threaded email so subsequent statuses stay in the same thread */
+  threadEmailSubject?: string;
 
   /** Whether this request was submitted by an external guest without an ESN Account */
   isGuest?: boolean;
@@ -157,6 +161,14 @@ export class FinancialRequest extends Resource {
     this.section = this.clean(x.section, String);
     this.country = this.clean(x.country, String);
     this.extendedRoles = this.cleanArray(x.extendedRoles, String);
+    const rawLang = this.clean(x.preferredLanguage ?? x.language, String)?.trim().toLowerCase();
+    this.preferredLanguage =
+      rawLang === 'pl' || rawLang?.startsWith('pl-')
+        ? 'pl'
+        : rawLang === 'en' || rawLang?.startsWith('en-')
+        ? 'en'
+        : undefined;
+    this.threadEmailSubject = this.clean(x.threadEmailSubject, String)?.slice(0, 200);
 
     this.isGuest = this.clean(x.isGuest, Boolean, false);
     this.guestInvitationId = this.clean(x.guestInvitationId, String);

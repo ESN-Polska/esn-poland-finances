@@ -312,7 +312,7 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
       if (overrideExisting || !this.request.accountHolderName?.trim()) {
         this.request.accountHolderName = user?.getDisplayName() || '';
       }
-      if (overrideExisting || !this.request.accountHolderNameEUR?.trim()) {
+      if (this.isMixedCurrency && (overrideExisting || !this.request.accountHolderNameEUR?.trim())) {
         this.request.accountHolderNameEUR = user?.getDisplayName() || '';
       }
       return;
@@ -347,28 +347,30 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
       this.request.accountHolderName = user?.getDisplayName() || '';
     }
 
-    if (eurBank) {
-      if (overrideExisting || !this.request.accountHolderNameEUR?.trim()) {
-        this.request.accountHolderNameEUR = eurBank.accountHolderName || plnBank?.accountHolderName || user?.getDisplayName() || '';
+    if (this.isMixedCurrency) {
+      if (eurBank) {
+        if (overrideExisting || !this.request.accountHolderNameEUR?.trim()) {
+          this.request.accountHolderNameEUR = eurBank.accountHolderName || plnBank?.accountHolderName || user?.getDisplayName() || '';
+        }
+        if (overrideExisting || !this.request.accountHolderAddressEUR?.trim()) {
+          this.request.accountHolderAddressEUR = eurBank.accountHolderAddress || plnBank?.accountHolderAddress || '';
+        }
+        if (overrideExisting || !this.request.ibanEUR?.trim()) {
+          this.eurBankAccountType =
+            eurBank.accountType ||
+            (eurBank.swiftBic || (eurBank.iban && /^[A-Za-z]{2}/.test(eurBank.iban.trim()) && !eurBank.iban.trim().toUpperCase().startsWith('PL'))
+              ? 'INTERNATIONAL'
+              : 'DOMESTIC');
+          this.request.ibanEUR = this.formatIban(eurBank.iban || '', this.eurBankAccountType);
+        } else if (this.request.ibanEUR) {
+          this.request.ibanEUR = this.formatIban(this.request.ibanEUR, this.eurBankAccountType);
+        }
+        if (overrideExisting || !this.request.swiftBicEUR?.trim()) {
+          this.request.swiftBicEUR = eurBank.swiftBic || '';
+        }
+      } else if (overrideExisting || !this.request.accountHolderNameEUR?.trim()) {
+        this.request.accountHolderNameEUR = user?.getDisplayName() || '';
       }
-      if (overrideExisting || !this.request.accountHolderAddressEUR?.trim()) {
-        this.request.accountHolderAddressEUR = eurBank.accountHolderAddress || plnBank?.accountHolderAddress || '';
-      }
-      if (overrideExisting || !this.request.ibanEUR?.trim()) {
-        this.eurBankAccountType =
-          eurBank.accountType ||
-          (eurBank.swiftBic || (eurBank.iban && /^[A-Za-z]{2}/.test(eurBank.iban.trim()) && !eurBank.iban.trim().toUpperCase().startsWith('PL'))
-            ? 'INTERNATIONAL'
-            : 'DOMESTIC');
-        this.request.ibanEUR = this.formatIban(eurBank.iban || '', this.eurBankAccountType);
-      } else if (this.request.ibanEUR) {
-        this.request.ibanEUR = this.formatIban(this.request.ibanEUR, this.eurBankAccountType);
-      }
-      if (overrideExisting || !this.request.swiftBicEUR?.trim()) {
-        this.request.swiftBicEUR = eurBank.swiftBic || '';
-      }
-    } else if (overrideExisting || !this.request.accountHolderNameEUR?.trim()) {
-      this.request.accountHolderNameEUR = user?.getDisplayName() || '';
     }
   }
 
@@ -400,13 +402,14 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
 
   private async syncBankDetailsOnCurrencyChange(newCurrency: Currency, isMixed: boolean): Promise<void> {
     const defaultBank = await this.appService.getDefaultBankDetails();
-    if (!defaultBank) return;
+    if (!defaultBank && !isMixed) return;
 
-    const plnIban = (defaultBank.pln?.iban || '').replace(/\s+/g, '').toUpperCase();
-    const eurIban = (defaultBank.eur?.iban || '').replace(/\s+/g, '').toUpperCase();
+    const plnIban = (defaultBank?.pln?.iban || '').replace(/\s+/g, '').toUpperCase();
+    const eurIban = (defaultBank?.eur?.iban || '').replace(/\s+/g, '').toUpperCase();
     const currentIban = (this.request.iban || '').replace(/\s+/g, '').toUpperCase();
 
     if (!isMixed) {
+      if (!defaultBank) return;
       if (newCurrency === 'EUR') {
         if (defaultBank.eur?.iban && (!currentIban || currentIban === plnIban)) {
           this.bankAccountType = defaultBank.eur.accountType || (defaultBank.eur.swiftBic ? 'INTERNATIONAL' : 'DOMESTIC');
@@ -433,17 +436,22 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
         }
       }
     } else {
-      if (defaultBank.pln?.iban && (!currentIban || currentIban === eurIban)) {
+      if (defaultBank?.pln?.iban && (!currentIban || currentIban === eurIban)) {
         this.bankAccountType = defaultBank.pln.accountType || (defaultBank.pln.swiftBic ? 'INTERNATIONAL' : 'DOMESTIC');
         this.request.iban = this.formatIban(defaultBank.pln.iban, this.bankAccountType);
         this.request.swiftBic = defaultBank.pln.swiftBic || '';
       }
-      if (defaultBank.eur?.iban && !this.request.ibanEUR?.trim()) {
+      if (defaultBank?.eur?.iban && !this.request.ibanEUR?.trim()) {
         this.eurBankAccountType = defaultBank.eur.accountType || (defaultBank.eur.swiftBic ? 'INTERNATIONAL' : 'DOMESTIC');
         this.request.ibanEUR = this.formatIban(defaultBank.eur.iban, this.eurBankAccountType);
         this.request.swiftBicEUR = defaultBank.eur.swiftBic || '';
-        this.request.accountHolderNameEUR = defaultBank.eur.accountHolderName || defaultBank.pln?.accountHolderName || this.appService.currentUser?.getDisplayName() || '';
-        this.request.accountHolderAddressEUR = defaultBank.eur.accountHolderAddress || defaultBank.pln?.accountHolderAddress || '';
+      }
+      if (!this.request.accountHolderNameEUR?.trim()) {
+        this.request.accountHolderNameEUR =
+          defaultBank?.eur?.accountHolderName || defaultBank?.pln?.accountHolderName || this.appService.currentUser?.getDisplayName() || '';
+      }
+      if (!this.request.accountHolderAddressEUR?.trim() && (defaultBank?.eur?.accountHolderAddress || defaultBank?.pln?.accountHolderAddress)) {
+        this.request.accountHolderAddressEUR = defaultBank?.eur?.accountHolderAddress || defaultBank?.pln?.accountHolderAddress || '';
       }
     }
     this.cdr.markForCheck();
@@ -531,6 +539,7 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
       }
     }
 
+    this.isMixedCurrency = false;
     this.request = {
       section: initialSection,
       country: user?.country || '',
@@ -545,7 +554,7 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
       accountHolderAddress: '',
       iban: '',
       swiftBic: '',
-      accountHolderNameEUR: user?.getDisplayName() || '',
+      accountHolderNameEUR: '',
       accountHolderAddressEUR: '',
       ibanEUR: '',
       swiftBicEUR: '',
@@ -1321,8 +1330,20 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
         }
       }
 
+      const currentUiLang: 'pl' | 'en' = this.appService.currentLanguage === 'en' ? 'en' : 'pl';
+      const shouldSetPreferredLanguage = !this.isChangesRequested && !this.request.submittedAt;
+
       const requestToSave: Partial<FinancialRequest> = {
         ...this.request,
+        ...(shouldSetPreferredLanguage ? { preferredLanguage: currentUiLang } : {}),
+        ...(this.isMixedCurrency && this.request.requestType !== 'INVOICE_TO_PAY'
+          ? {}
+          : {
+              accountHolderNameEUR: '',
+              accountHolderAddressEUR: '',
+              ibanEUR: '',
+              swiftBicEUR: ''
+            }),
         requestedAmountPLN: parseLocaleNumber(this.request.requestedAmountPLN),
         delegationTotalAmount: parseLocaleNumber(this.request.delegationTotalAmount),
         documents: this.request.documents?.map(doc => {

@@ -460,7 +460,7 @@
         <!-- Payout Bank Account Details -->
         <div class="section-card" *ngIf="request.requestType !== 'INVOICE_TO_PAY'">
           <div class="section-header">
-            <h3>{{ (request.isMixedCurrency?.() ? 'REQUESTS.PLN_PAYOUT_ACCOUNT' : 'REQUESTS.PAYOUT_BANK_ACCOUNT') | translate }}</h3>
+            <h3>{{ (request.isMixedCurrency?.() ? 'REQUESTS.PLN_PAYOUT_ACCOUNT' : ((request.currency || '').toUpperCase() === 'EUR' ? 'REQUESTS.EUR_PAYOUT_ACCOUNT' : 'REQUESTS.PAYOUT_BANK_ACCOUNT')) | translate }}</h3>
           </div>
           <div class="info-grid single-col">
             <div class="info-cell">
@@ -483,7 +483,7 @@
         </div>
 
         <!-- EUR Payout Bank Account Details Card -->
-        <div class="section-card" *ngIf="request.requestType !== 'INVOICE_TO_PAY' && (request.isMixedCurrency?.() || request.ibanEUR)">
+        <div class="section-card" *ngIf="request.requestType !== 'INVOICE_TO_PAY' && request.isMixedCurrency?.()">
           <div class="section-header">
             <h3>{{ 'REQUESTS.EUR_PAYOUT_ACCOUNT' | translate }}</h3>
           </div>

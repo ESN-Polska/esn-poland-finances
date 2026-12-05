@@ -131,13 +131,13 @@ import { MediaService } from '../../common/media.service';
             <ion-label class="field-label">
               {{ 'REQUESTS.MANAGE_PANEL.OPTIONAL_PAYMENT_REF' | translate }}
             </ion-label>
-            <ion-textarea
+            <textarea
               [(ngModel)]="comment"
               rows="3"
               [placeholder]="'REQUESTS.MANAGE_PANEL.OPTIONAL_PAYMENT_REF' | translate"
               class="custom-textarea"
               [disabled]="isUploading"
-            ></ion-textarea>
+            ></textarea>
           </div>
 
           <!-- Optional payment confirmation upload -->
@@ -357,14 +357,31 @@ import { MediaService } from '../../common/media.service';
       line-height: 1.35;
     }
     .custom-textarea {
-      --background: var(--ion-color-step-50, #f8fafc);
+      width: 100%;
+      min-height: 78px;
+      padding: 10px 12px;
+      background: var(--ion-color-step-50, #f8fafc);
+      color: var(--ion-color-step-850, #1e293b);
       border: 1px solid var(--ion-color-step-200, #cbd5e1);
       border-radius: 8px;
-      --padding-start: 12px;
-      --padding-end: 12px;
-      --padding-top: 10px;
-      --padding-bottom: 10px;
+      font-family: inherit;
       font-size: 0.92rem;
+      line-height: 1.45;
+      box-sizing: border-box;
+      resize: vertical;
+      outline: none;
+      caret-color: var(--ion-color-primary);
+      transition: border-color 0.15s ease;
+    }
+    .custom-textarea::placeholder {
+      color: var(--ion-color-step-450, #94a3b8);
+    }
+    .custom-textarea:focus {
+      border-color: var(--ion-color-primary, #00aeef);
+    }
+    .custom-textarea:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
     }
     .upload-dropzone {
       display: flex;

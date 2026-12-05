@@ -7,6 +7,8 @@ import { AppPermission, Configurations, EmailTemplates, EmailTemplateTypes, form
 import { User } from '../models/user.model';
 import { isEmailInBlockList } from './sesNotifications';
 import { findCountryMatch, getCountriesLibrary } from '../services/esnCountries';
+import { parseSesRenderedTemplate, ParsedSesRenderedTemplate } from '../services/sesRenderedTemplateParser';
+import { resolveRequestEmailLanguage, resolveRequestThreadSubject } from '../services/requestEmailLanguage';
 
 const STAGE = process.env.STAGE || 'dev';
 const APP_DOMAIN = process.env.APP_DOMAIN || 'finances.esn-poland.link';
@@ -112,6 +114,106 @@ class RequestsHandler extends ResourceController {
         .filter((x: any) => x.status !== 'DRAFT')
         .map((x: any) => new FinancialRequest(x))
         .sort((a: FinancialRequest, b: FinancialRequest) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    }
+
+    // List requests for a specific user (requires view_all permissions or self)
+    if (this.queryParams?.userId) {
+      const targetParam = decodeURIComponent(String(this.queryParams.userId)).trim().toLowerCase();
+      if (!targetParam) {
+        return [];
+      }
+
+      let targetUserRecord: any = null;
+      if (DDB_TABLES.users) {
+        targetUserRecord = await ddb.get({ TableName: DDB_TABLES.users, Key: { userId: targetParam } }).catch(() => null);
+        if (!targetUserRecord) {
+          const nickItems = await ddb.scan({
+            TableName: DDB_TABLES.users,
+            FilterExpression: '#nick = :n OR #pref = :n',
+            ExpressionAttributeNames: { '#nick': 'nickname', '#pref': 'preferredUsername' },
+            ExpressionAttributeValues: { ':n': targetParam }
+          }).catch(() => null);
+          if (nickItems && nickItems.length > 0) {
+            targetUserRecord = nickItems[0];
+          }
+        }
+      }
+
+      const targetIdsToCheck = [
+        targetParam,
+        targetUserRecord?.userId?.toLowerCase(),
+        targetUserRecord?.nickname?.toLowerCase(),
+        targetUserRecord?.preferredUsername?.toLowerCase(),
+        targetUserRecord?.email?.toLowerCase()
+      ].filter(Boolean) as string[];
+
+      const callerIds = new Set(
+        [
+          user.userId?.toLowerCase(),
+          user.nickname?.toLowerCase(),
+          user.preferredUsername?.toLowerCase(),
+          user.email?.toLowerCase()
+        ].filter(Boolean)
+      );
+      const isTargetSelf = targetIdsToCheck.some(id => callerIds.has(id));
+
+      if (!canViewAll && !isTargetSelf) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Access denied');
+      }
+
+      const includeDrafts = this.queryParams?.includeDrafts === 'true' && isTargetSelf;
+      const candidateUserIds = Array.from(new Set(targetIdsToCheck));
+
+      try {
+        const queryPromises = candidateUserIds.map(uid =>
+          ddb.query({
+            TableName: DDB_TABLES.requests,
+            IndexName: 'byUser',
+            KeyConditionExpression: 'userId = :uid',
+            ExpressionAttributeValues: {
+              ':uid': uid
+            },
+            ScanIndexForward: false
+          }).catch(err => {
+            this.logger.warn(`Failed to query requests by index for target user ID ${uid}`, err);
+            return [] as any[];
+          })
+        );
+
+        const queryResults = await Promise.all(queryPromises);
+        const itemsMap = new Map<string, any>();
+        for (const res of queryResults) {
+          if (Array.isArray(res)) {
+            for (const item of res) {
+              if (item?.requestId && !itemsMap.has(item.requestId)) {
+                itemsMap.set(item.requestId, item);
+              }
+            }
+          }
+        }
+
+        return Array.from(itemsMap.values())
+          .filter((x: any) => includeDrafts || x.status !== 'DRAFT')
+          .map((x: any) => new FinancialRequest(x))
+          .sort((a: FinancialRequest, b: FinancialRequest) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      } catch (err) {
+        this.logger.error('Failed to query target user requests by index', err);
+        const targetOwner = {
+          userId: targetUserRecord?.userId || targetParam,
+          nickname: targetUserRecord?.nickname || targetParam,
+          preferredUsername: targetUserRecord?.preferredUsername || targetParam,
+          email: targetUserRecord?.email
+        };
+        const items: any[] = await ddb.scan({
+          TableName: DDB_TABLES.requests
+        });
+        return items
+          .filter((x: any) => includeDrafts || x.status !== 'DRAFT')
+          .map((x: any) => new FinancialRequest(x))
+          .filter((r: FinancialRequest) => r.isOwnedBy(targetOwner))
+          .sort((a: FinancialRequest, b: FinancialRequest) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      }
     }
 
     // List current user's requests using GSI across canonical and legacy user IDs
@@ -258,7 +360,18 @@ class RequestsHandler extends ResourceController {
 
     if (request.status === 'SUBMITTED') {
       request.submittedAt = request.createdAt;
+      const configs = await this.getConfigurations();
+      request.preferredLanguage = resolveRequestEmailLanguage(request, configs, {
+        respectExistingPreferredLanguage: false
+      });
+      if (configs.threadRequestEmails) {
+        request.threadEmailSubject = resolveRequestThreadSubject(request, request.preferredLanguage, configs);
+      }
+    } else {
+      request.threadEmailSubject = undefined;
     }
+
+    this.clearUnusedEurBankFields(request);
 
     await ddb.put({
       TableName: DDB_TABLES.requests,
@@ -474,6 +587,12 @@ class RequestsHandler extends ResourceController {
       }
     }
 
+    const wasAlreadySubmitted = existing.status !== 'DRAFT' || Boolean(existing.submittedAt);
+    if (wasAlreadySubmitted) {
+      delete updates.preferredLanguage;
+    }
+    delete updates.threadEmailSubject;
+
     const updated = new FinancialRequest({
       ...existing,
       ...updates,
@@ -497,6 +616,19 @@ class RequestsHandler extends ResourceController {
 
     if (updatedStatus === 'SUBMITTED' && !updated.submittedAt) {
       updated.submittedAt = updated.updatedAt;
+    }
+    if (finalStatus === 'SUBMITTED' && (!wasAlreadySubmitted || !updated.preferredLanguage)) {
+      const configs = await this.getConfigurations();
+      updated.preferredLanguage = resolveRequestEmailLanguage(updated, configs, {
+        respectExistingPreferredLanguage: wasAlreadySubmitted
+      });
+      if (configs.threadRequestEmails && !updated.threadEmailSubject) {
+        updated.threadEmailSubject = resolveRequestThreadSubject(updated, updated.preferredLanguage, configs);
+      }
+    }
+
+    if (existing.canEdit()) {
+      this.clearUnusedEurBankFields(updated);
     }
 
     await ddb.put({
@@ -721,6 +853,15 @@ class RequestsHandler extends ResourceController {
     }
   }
 
+  private clearUnusedEurBankFields(request: FinancialRequest): void {
+    if (request.requestType === 'INVOICE_TO_PAY' || !request.isMixedCurrency()) {
+      request.accountHolderNameEUR = undefined;
+      request.accountHolderAddressEUR = undefined;
+      request.ibanEUR = undefined;
+      request.swiftBicEUR = undefined;
+    }
+  }
+
   private async signRequestAttachments(request: FinancialRequest): Promise<void> {
     if (request.documents) {
       for (const doc of request.documents) {
@@ -913,11 +1054,48 @@ class RequestsHandler extends ResourceController {
       }
 
       const configurations = await this.getConfigurations();
-      const userLang = ((request as any).language || (request as any).preferredLanguage || '').toLowerCase();
-      let lang: 'pl' | 'en' = userLang === 'en' || (request.country && request.country.toLowerCase() !== 'poland') ? 'en' : 'pl';
-      if (configurations?.forcedLanguage && configurations.forcedLanguage !== 'ALL') {
-        lang = configurations.forcedLanguage === 'pl' ? 'pl' : 'en';
+      const lang = resolveRequestEmailLanguage(request, configurations);
+      const isThreaded = !!configurations.threadRequestEmails;
+      const lockedThreadSubject = isThreaded
+        ? resolveRequestThreadSubject(request, lang, configurations)
+        : undefined;
+
+      // Persist thread language / subject on the first email for legacy or un-locked requests
+      const shouldPersistLang = !request.preferredLanguage;
+      const shouldPersistThreadSubject = Boolean(isThreaded && !request.threadEmailSubject && lockedThreadSubject);
+      if (shouldPersistLang || shouldPersistThreadSubject) {
+        request.preferredLanguage = request.preferredLanguage || lang;
+        if (shouldPersistThreadSubject && lockedThreadSubject) {
+          request.threadEmailSubject = lockedThreadSubject;
+        }
+        try {
+          const updateClauses: string[] = [];
+          const exprValues: Record<string, any> = {};
+          if (shouldPersistLang) {
+            updateClauses.push('preferredLanguage = if_not_exists(preferredLanguage, :lang)');
+            exprValues[':lang'] = request.preferredLanguage;
+          }
+          if (shouldPersistThreadSubject && lockedThreadSubject) {
+            updateClauses.push('threadEmailSubject = if_not_exists(threadEmailSubject, :subj)');
+            exprValues[':subj'] = lockedThreadSubject;
+          }
+          if (updateClauses.length > 0 && DDB_TABLES.requests && request.requestId) {
+            await ddb.update({
+              TableName: DDB_TABLES.requests,
+              Key: { requestId: request.requestId },
+              UpdateExpression: `SET ${updateClauses.join(', ')}`,
+              ConditionExpression: 'attribute_exists(requestId)',
+              ExpressionAttributeValues: exprValues
+            });
+          }
+        } catch (persistErr) {
+          this.logger.warn('Failed to persist locked email language/subject on request', {
+            requestId: request.requestId,
+            err: persistErr
+          });
+        }
       }
+
       const templateEnum = this.getTemplateForStatus(targetStatus, lang);
       if (!templateEnum) return;
 
@@ -1011,7 +1189,6 @@ class RequestsHandler extends ResourceController {
         }
       }
 
-      const isThreaded = !!configurations.threadRequestEmails;
       const cleanRequestId = request.requestId.replace(/[\/\s]/g, '-');
       const emailDomain = (SES_CONFIG.source || '').split('@')[1] || APP_DOMAIN;
       const stageSuffix = STAGE && STAGE !== 'prod' ? `-${STAGE}` : '';
@@ -1019,31 +1196,9 @@ class RequestsHandler extends ResourceController {
 
       if (isThreaded) {
         try {
-          let rawRendered = '';
-          try {
-            rawRendered = await ses.testTemplate(`${templateName}-${STAGE}`, templateData);
-          } catch (tplErr: any) {
-            if (tplErr?.name === 'NotFoundException' || tplErr?.message?.includes('does not exist')) {
-              await this.ensureSESTemplateExists(templateName);
-              rawRendered = await ses.testTemplate(`${templateName}-${STAGE}`, templateData);
-            } else {
-              throw tplErr;
-            }
-          }
+          const { html: renderedHtml } = await this.renderSESTemplate(templateName, templateData);
 
-          let renderedHtml = rawRendered;
-          const htmlStartIndex = rawRendered.search(/<!DOCTYPE|<html/i);
-          if (htmlStartIndex > 0) {
-            renderedHtml = rawRendered.slice(htmlStartIndex);
-          } else {
-            const doubleNewlineIndex = rawRendered.search(/\r?\n\r?\n/);
-            if (doubleNewlineIndex > 0) {
-              renderedHtml = rawRendered.slice(doubleNewlineIndex).trim();
-            }
-          }
-
-          const subjectPattern = configurations.getThreadRequestEmailsSubject(lang);
-          const emailSubject = subjectPattern.replace(/\{\{\s*requestId\s*\}\}/g, request.requestId);
+          const emailSubject = lockedThreadSubject || resolveRequestThreadSubject(request, lang, configurations);
 
           const threadHeaders = [
             ...(targetStatus !== 'SUBMITTED' ? [
@@ -1096,41 +1251,8 @@ class RequestsHandler extends ResourceController {
 
       if (emailAttachments && emailAttachments.length > 0) {
         try {
-          let rawRendered = '';
-          try {
-            rawRendered = await ses.testTemplate(`${templateName}-${STAGE}`, templateData);
-          } catch (tplErr: any) {
-            if (tplErr?.name === 'NotFoundException' || tplErr?.message?.includes('does not exist')) {
-              await this.ensureSESTemplateExists(templateName);
-              rawRendered = await ses.testTemplate(`${templateName}-${STAGE}`, templateData);
-            } else {
-              throw tplErr;
-            }
-          }
-
-          // Strip MIME headers generated by SES TestRenderEmailTemplate
-          let renderedHtml = rawRendered;
-          let renderedSubject = '';
-
-          const htmlStartIndex = rawRendered.search(/<!DOCTYPE|<html/i);
-          if (htmlStartIndex > 0) {
-            const headerPart = rawRendered.slice(0, htmlStartIndex);
-            const subjectMatch = headerPart.match(/^Subject:\s*(.*)$/im);
-            if (subjectMatch) {
-              renderedSubject = subjectMatch[1].trim();
-            }
-            renderedHtml = rawRendered.slice(htmlStartIndex);
-          } else {
-            const doubleNewlineIndex = rawRendered.search(/\r?\n\r?\n/);
-            if (doubleNewlineIndex > 0) {
-              const headerPart = rawRendered.slice(0, doubleNewlineIndex);
-              const subjectMatch = headerPart.match(/^Subject:\s*(.*)$/im);
-              if (subjectMatch) {
-                renderedSubject = subjectMatch[1].trim();
-              }
-              renderedHtml = rawRendered.slice(doubleNewlineIndex).trim();
-            }
-          }
+          const { html: renderedHtml, subject: parsedSubject } = await this.renderSESTemplate(templateName, templateData);
+          let renderedSubject = parsedSubject;
 
           if (!renderedSubject) {
             let subjectTemplate = this.getDefaultSubject(templateName);
@@ -1363,6 +1485,21 @@ class RequestsHandler extends ResourceController {
       'notify-request-rejected-en': 'Financial request {{requestId}} rejected'
     };
     return defaultSubjects[templateName] || templateName;
+  }
+
+  private async renderSESTemplate(templateName: string, templateData: Record<string, any>): Promise<ParsedSesRenderedTemplate> {
+    let rawRendered = '';
+    try {
+      rawRendered = await ses.testTemplate(`${templateName}-${STAGE}`, templateData);
+    } catch (tplErr: any) {
+      if (tplErr?.name === 'NotFoundException' || tplErr?.message?.includes('does not exist')) {
+        await this.ensureSESTemplateExists(templateName);
+        rawRendered = await ses.testTemplate(`${templateName}-${STAGE}`, templateData);
+      } else {
+        throw tplErr;
+      }
+    }
+    return parseSesRenderedTemplate(rawRendered);
   }
 
   private async ensureSESTemplateExists(templateName: string): Promise<void> {
