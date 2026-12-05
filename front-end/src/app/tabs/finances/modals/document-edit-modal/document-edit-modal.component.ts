@@ -252,6 +252,16 @@ export class DocumentEditModalComponent implements OnInit {
       this.linkedAdvanceAmount = undefined;
       this.linkedDelegationId = undefined;
       this.isVatDeductible = true;
+      if (this.codeAllocations.length === 0) {
+        this.codeAllocations = [
+          {
+            code: '',
+            allocatedGrossAmount: this.grossAmount,
+            allocatedNetAmount: this.netAmount
+          }
+        ];
+        this.lastSyncedSingleAllocAmount = this.targetAllocationTotal;
+      }
     }
     if (this.isNew) {
       this.applyDefaultEntityForDocType(newType);
@@ -439,8 +449,28 @@ export class DocumentEditModalComponent implements OnInit {
     );
   }
 
+  public get isDelegationAllocNotApplicable(): boolean {
+    return this.docType !== 'REVENUE' && this.paymentOrigin === 'DELEGATION' && this.codeAllocations.length === 0;
+  }
+
   public onPaymentOriginChange(nextOrigin: DocumentPaymentOrigin): void {
     this.paymentOrigin = nextOrigin;
+    if (nextOrigin === 'DELEGATION') {
+      this.codeAllocations = [];
+      this.autoSuggestedBudgetCode = undefined;
+      this.lastSyncedSingleAllocAmount = undefined;
+      return;
+    }
+    if (this.codeAllocations.length === 0) {
+      this.codeAllocations = [
+        {
+          code: '',
+          allocatedGrossAmount: this.grossAmount,
+          allocatedNetAmount: this.netAmount
+        }
+      ];
+      this.lastSyncedSingleAllocAmount = this.targetAllocationTotal;
+    }
     if (nextOrigin === 'ADVANCE' && this.linkedAdvanceId) {
       this.applySuggestedCodeFromAdvance(this.selectedAdvanceRecord || null);
     }

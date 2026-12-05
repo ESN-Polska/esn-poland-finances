@@ -694,6 +694,51 @@
     background: rgba(239, 68, 68, 0.12);
     color: #dc2626;
   }
+  &.notApplicable {
+    background: rgba(100, 116, 139, 0.14);
+    color: #475569;
+  }
+}
+
+.delegationAllocSkippedBox {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(14, 165, 233, 0.08);
+  border: 1px dashed rgba(14, 165, 233, 0.35);
+
+  .skippedMsg {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--ion-color-step-700, #334155);
+
+    ion-icon {
+      font-size: 1.15rem;
+      color: #0284c7;
+      flex-shrink: 0;
+    }
+  }
+
+  .overrideAllocBtn {
+    background: transparent;
+    border: none;
+    padding: 4px 6px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: #0284c7;
+    cursor: pointer;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
 }
 
 .allocationRowsList {
@@ -999,6 +1044,25 @@ body.dark {
       .delOptRight {
         color: #f8fafc;
       }
+    }
+  }
+
+  .deltaBadge.notApplicable {
+    background: rgba(148, 163, 184, 0.16);
+    color: #cbd5e1;
+  }
+
+  .delegationAllocSkippedBox {
+    background: rgba(56, 189, 248, 0.1);
+    border-color: rgba(56, 189, 248, 0.35);
+
+    .skippedMsg {
+      color: #e2e8f0;
+      ion-icon { color: #38bdf8; }
+    }
+
+    .overrideAllocBtn {
+      color: #38bdf8;
     }
   }
 }

@@ -165,7 +165,11 @@ class AccountingDocumentsRC extends ResourceController {
     }
 
     if (extraFilter === 'NEEDS_CODING') {
-      list = list.filter((d) => !d.codeAllocations || d.codeAllocations.length === 0);
+      list = list.filter(
+        (d) =>
+          (!d.codeAllocations || d.codeAllocations.length === 0) &&
+          !(d.paymentOrigin === 'DELEGATION' && Boolean(d.linkedDelegationId || d.delegationId))
+      );
     } else if (extraFilter === 'KSEF') {
       list = list.filter((d) => d.source === 'KSEF' || Boolean(d.ksefNumber));
     } else if (extraFilter === 'MANUAL') {

@@ -103,7 +103,7 @@ export function evaluateDocumentReconciliation(
     : 0;
   const allocationDelta = round2(targetAllocationTotal - allocatedTotal);
   const allocationDiscrepancy = hasAllocations && Math.abs(allocationDelta) > 0.01;
-  const missingAllocationOnSettledPayment = isPaymentMatched && !hasAllocations && targetAllocationTotal > 0;
+  const missingAllocationOnSettledPayment = !isDelegation && isPaymentMatched && !hasAllocations && targetAllocationTotal > 0;
 
   let status: EvaluatedDocumentStatus;
   if (paymentDiscrepancy || allocationDiscrepancy || missingAllocationOnSettledPayment) {

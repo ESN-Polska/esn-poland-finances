@@ -348,9 +348,20 @@
 
               <!-- Multi-code allocations -->
               <td class="colAlloc">
-                <span class="unassignedBadge" *ngIf="!doc.codeAllocations?.length">
-                  {{ 'FINANCES.TRANSACTIONS.UNASSIGNED' | translate }}
-                </span>
+                <ng-container *ngIf="!doc.codeAllocations?.length">
+                  <span
+                    *ngIf="doc.paymentOrigin === 'DELEGATION' && (doc.delegationId || doc.linkedDelegationId); else unassignedAllocTpl"
+                    class="notApplicableBadge"
+                    [title]="'FINANCES.DOCUMENTS.ALLOC_DELEGATION_NOT_APPLICABLE_HINT' | translate"
+                  >
+                    {{ 'COMMON.NOT_APPLICABLE' | translate }}
+                  </span>
+                  <ng-template #unassignedAllocTpl>
+                    <span class="unassignedBadge">
+                      {{ 'FINANCES.TRANSACTIONS.UNASSIGNED' | translate }}
+                    </span>
+                  </ng-template>
+                </ng-container>
 
                 <button
                   *ngIf="doc.codeAllocations?.length === 1"

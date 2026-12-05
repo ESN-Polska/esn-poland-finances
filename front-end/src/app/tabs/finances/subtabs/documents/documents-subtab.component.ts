@@ -859,10 +859,14 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
           },
           {
             header: this.translate.instant('FINANCES.DOCUMENTS.COL_ALLOC'),
-            value: (d: DocumentRecord) =>
-              (d.codeAllocations || [])
+            value: (d: DocumentRecord) => {
+              if (!d.codeAllocations?.length && d.paymentOrigin === 'DELEGATION' && (d.delegationId || d.linkedDelegationId)) {
+                return this.translate.instant('COMMON.NOT_APPLICABLE');
+              }
+              return (d.codeAllocations || [])
                 .map((a) => `${a.code || a.linkedCode || ''} (${formatExportAmount(Number(a.amount) || 0, d.currency || 'PLN', numberLocale, numberFormatMode)})`)
-                .join('; '),
+                .join('; ');
+            },
             items: (d: DocumentRecord) =>
               (d.codeAllocations || []).map((a) => ({
                 label: a.code || a.linkedCode || '',
