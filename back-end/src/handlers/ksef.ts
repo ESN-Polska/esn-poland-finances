@@ -16,6 +16,7 @@ import {
   releaseKsefSyncLockOnFailure,
   runKsefSync,
   saveKsefCredentials,
+  saveKsefModuleConfig,
   testKsefAuthentication,
   validateKsefSyncPreflight
 } from '../services/ksefSyncService';
@@ -68,7 +69,8 @@ class KsefRC extends ResourceController {
       this.user.isManager ||
       this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES);
+      this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
+      this.user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS);
 
     if (!canManage) {
       this.returnStatusCode = 403;
@@ -97,6 +99,19 @@ class KsefRC extends ResourceController {
 
   protected async putResources(): Promise<any> {
     const rawPath = this.getRawPath();
+    if (rawPath.endsWith('/ksef/status') || rawPath.endsWith('/status')) {
+      const incoming = this.body?.ksefConfig && typeof this.body.ksefConfig === 'object'
+        ? this.body.ksefConfig
+        : (this.body || {});
+      try {
+        const result = await saveKsefModuleConfig(incoming);
+        return { success: true, ...result };
+      } catch (err: any) {
+        this.returnStatusCode = 400;
+        throw new HandledError(err?.message || 'Invalid KSeF configuration');
+      }
+    }
+
     if (rawPath.endsWith('/ksef/credentials') || rawPath.endsWith('/credentials')) {
       const { certificatePem, privateKeyPem, passphrase, subjectIdentifierType } = this.body || {};
       if (!certificatePem || !privateKeyPem) {

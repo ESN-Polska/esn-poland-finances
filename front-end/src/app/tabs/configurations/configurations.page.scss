@@ -468,6 +468,12 @@ body.dark {
 .userDirectoryItem {
   --padding-top: 12px;
   --padding-bottom: 12px;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+
+  &:hover {
+    --background: var(--ion-color-step-50, #f8fafc);
+  }
 
   .userDirectoryAvatar {
     width: 44px;

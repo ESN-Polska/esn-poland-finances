@@ -63,14 +63,18 @@ class ConfigurationsRC extends ResourceController {
     }
   }
 
-  protected async getResources(): Promise<Configurations> {
-    // Redact operational KSeF configuration from the public unauthenticated GET /configurations endpoint;
-    // authenticated admins/finance users retrieve it via GET /ksef/status.
-    const sanitized = JSON.parse(JSON.stringify(this.configurations || {}));
+  private sanitizeConfigurationsForResponse(configs?: Configurations): Configurations {
+    // Redact operational KSeF configuration from GET/PUT /configurations responses;
+    // authorized admins/finance users read and update it exclusively via /ksef/status.
+    const sanitized = JSON.parse(JSON.stringify(configs || {}));
     if (sanitized.financesConfig?.ksefConfig !== undefined) {
       delete sanitized.financesConfig.ksefConfig;
     }
     return sanitized;
+  }
+
+  protected async getResources(): Promise<Configurations> {
+    return this.sanitizeConfigurationsForResponse(this.configurations);
   }
 
   protected async putResources(): Promise<Configurations> {
@@ -90,22 +94,18 @@ class ConfigurationsRC extends ResourceController {
       throw new HandledError('CONFIGURATIONS_CONFLICT');
     }
 
-    const canModifyFinances =
-      this.user.isAdministrator ||
-      this.user.isManager ||
-      this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
-      this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      this.user.hasPermission(AppPermission.FINANCES.PARENT);
-
     const incomingBody: any = { ...(this.body || {}) };
-    if (
-      (!canModifyFinances || !incomingBody.financesConfig?.ksefConfig) &&
-      this.configurations?.financesConfig?.ksefConfig
-    ) {
+    // Never allow PUT /configurations to overwrite or reset KSeF configuration;
+    // KSeF settings are redacted from GET /configurations and managed exclusively via PUT /ksef/status.
+    if (this.configurations?.financesConfig?.ksefConfig) {
       incomingBody.financesConfig = {
         ...(incomingBody.financesConfig || {}),
         ksefConfig: this.configurations.financesConfig.ksefConfig
       };
+    } else if (incomingBody.financesConfig?.ksefConfig !== undefined) {
+      const cleanedIncomingFinances = { ...incomingBody.financesConfig };
+      delete cleanedIncomingFinances.ksefConfig;
+      incomingBody.financesConfig = cleanedIncomingFinances;
     }
 
     const newUpdatedAt = new Date().toISOString();
@@ -201,7 +201,7 @@ class ConfigurationsRC extends ResourceController {
     }
 
     this.configurations = newConfigurations;
-    return this.configurations;
+    return this.sanitizeConfigurationsForResponse(this.configurations);
   }
 
   /**
@@ -539,6 +539,16 @@ class ConfigurationsRC extends ResourceController {
     }
   }
 
+  private serializeFieldForComparison(source: any, field: string): string {
+    const value = source?.[field];
+    if (field === 'financesConfig' && value && typeof value === 'object') {
+      const copy = { ...value };
+      delete copy.ksefConfig;
+      return JSON.stringify(copy);
+    }
+    return JSON.stringify(value);
+  }
+
   private checkConfigurationUpdatePermissions(): void {
     if (!this.user) throw new HandledError('Unauthorized');
     if (this.user.isAdministrator) return;
@@ -557,9 +567,16 @@ class ConfigurationsRC extends ResourceController {
       'timezone',
       'usersOriginDisplay',
       'forcedLanguage',
+      'numberFormatMode',
+      'dateFormat',
       'oauthRoleOptions',
       'blockedUserIds',
       'configurationPageSectionsOrder',
+      'financesPageSectionsOrder',
+      'requestsConfig',
+      'financesConfig',
+      'sectionPortalConfig',
+      'budgetPortalConfig',
       'administratorsIds',
       'managersIds',
       'auditorsIds',
@@ -584,8 +601,13 @@ class ConfigurationsRC extends ResourceController {
       'threadRequestEmailsSubject',
       'termsOfServiceURL',
       'privacyPolicyURL',
+      'csvExportSettings',
       'bankExportSettings'
-    ].filter(field => JSON.stringify(this.body[field]) !== JSON.stringify((this.configurations as any)[field]));
+    ].filter(
+      field =>
+        this.serializeFieldForComparison(this.body, field) !==
+        this.serializeFieldForComparison(this.configurations, field)
+    );
 
     if (!changedFields.length) return;
 
@@ -603,6 +625,10 @@ class ConfigurationsRC extends ResourceController {
         if (section === 'GUESTS') return this.user!.hasPermission(AppPermission.CONFIGURATIONS.GUESTS);
         if (section === 'TEMPLATES') return this.user!.hasPermission(AppPermission.CONFIGURATIONS.TEMPLATES);
         if (section === 'EXPORTS') return this.user!.hasPermission(AppPermission.CONFIGURATIONS.EXPORTS);
+        if (section === 'REQUESTS') return this.user!.hasPermission(AppPermission.CONFIGURATIONS.REQUESTS);
+        if (section === 'FINANCES' || section === 'SECTION_PORTAL' || section === 'BUDGET_PORTAL') {
+          return this.user!.hasPermission(AppPermission.CONFIGURATIONS.FINANCES);
+        }
         return false;
       });
 
@@ -625,6 +651,8 @@ class ConfigurationsRC extends ResourceController {
       'timezone',
       'usersOriginDisplay',
       'forcedLanguage',
+      'numberFormatMode',
+      'dateFormat',
       'oauthRoleOptions',
       'appLocked',
       'appLockedAt',
@@ -639,6 +667,17 @@ class ConfigurationsRC extends ResourceController {
     const exportFields = [
       'csvExportSettings',
       'bankExportSettings'
+    ];
+
+    const requestsFields = [
+      'requestsConfig'
+    ];
+
+    const financesFields = [
+      'financesConfig',
+      'financesPageSectionsOrder',
+      'sectionPortalConfig',
+      'budgetPortalConfig'
     ];
 
     const resourceFields = [
@@ -678,6 +717,8 @@ class ConfigurationsRC extends ResourceController {
       ...(this.user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS) ? optionFields : []),
       ...(this.user.hasPermission(AppPermission.CONFIGURATIONS.TEMPLATES) ? templateFields : []),
       ...(this.user.hasPermission(AppPermission.CONFIGURATIONS.EXPORTS) || this.user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS) ? exportFields : []),
+      ...(this.user.hasPermission(AppPermission.CONFIGURATIONS.REQUESTS) || this.user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS) ? requestsFields : []),
+      ...(this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) || this.user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS) ? financesFields : []),
       ...(this.user.hasPermission(AppPermission.CONFIGURATIONS.RESOURCES) || this.user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS) ? resourceFields : []),
       ...(this.user.hasPermission(AppPermission.CONFIGURATIONS.ROLES) ? roleFields : []),
       ...(this.user.hasPermission(AppPermission.CONFIGURATIONS.USERS) ? userFields : []),

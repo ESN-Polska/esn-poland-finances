@@ -1,7 +1,8 @@
-import { Component, OnInit, ViewChild } from '@angular/core';
+import { Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { AlertController, IonInput, IonSelect, LoadingController, ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
+import { Subscription } from 'rxjs';
 
 import { AppService } from '@app/app.service';
 import { ConfigurationsService } from './configurations.service';
@@ -15,6 +16,7 @@ import { AppLockMessageModalComponent } from './appLockMessageModal.component';
 import { EmailTemplateComponent } from './emailTemplate/emailTemplate.component';
 import { OAuthRolesModalComponent } from './oauthRolesModal.component';
 import { ThreadSubjectModalComponent } from './threadSubjectModal.component';
+import { UserDetailsModalComponent } from './userDetailsModal.component';
 import { FinancesStateService } from '@app/services/finances-state.service';
 import { FinancesService } from '@app/services/finances.service';
 import { KsefSyncService } from '@app/services/ksef-sync.service';
@@ -49,6 +51,8 @@ import {
   DateFormatOption,
   DEFAULT_FINANCES_CONFIGURATIONS,
   DEFAULT_KSEF_CONFIGURATION,
+  cleanKsefModuleConfiguration,
+  KsefModuleConfiguration,
   ClosedYearAttachment,
   ClosedYearRecord
 } from '@models/configurations.model';
@@ -65,7 +69,7 @@ import {
   templateUrl: './configurations.page.html',
   styleUrls: ['./configurations.page.scss']
 })
-export class ConfigurationsPage implements OnInit {
+export class ConfigurationsPage implements OnInit, OnDestroy {
   public EmailTemplates = EmailTemplates;
   public EmailTemplateTypes = EmailTemplateTypes;
   public UODP = UsersOriginDisplayOptions;
@@ -95,6 +99,7 @@ export class ConfigurationsPage implements OnInit {
   selectedCustomRoleId: string | null = null;
 
   private handledImpersonationSessionId = -1;
+  private userSub?: Subscription;
 
   pageSection: ConfigurationPageSection = DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER[0];
   pageSections: ConfigurationPageSection[] =
@@ -136,6 +141,10 @@ export class ConfigurationsPage implements OnInit {
 
   // KSeF Settings & Credentials state
   ksefStatusLoading: boolean = false;
+  ksefConfigLoaded: boolean = false;
+  ksefStatusLoadError: boolean = false;
+  private isApplyingKsefConfig: boolean = false;
+  private lastSavedKsefConfigJson: string | null = null;
   ksefStatusData: any = null;
   ksefCertPemInput: string = '';
   ksefKeyPemInput: string = '';
@@ -202,6 +211,9 @@ export class ConfigurationsPage implements OnInit {
       this.pageSection = targetSection;
       if (this.pageSection === 'USERS' || this.pageSection === 'ROLES') {
         this.loadUsers();
+      } else if (this.pageSection === 'FINANCES') {
+        this.initFinancesOpeningBalanceSection();
+        this.loadKsefStatus();
       }
       this.app.goTo(['/t/configurations'], { replaceUrl: true, queryParams: {} });
       return;
@@ -224,6 +236,18 @@ export class ConfigurationsPage implements OnInit {
   }
 
   async ngOnInit(): Promise<void> {
+    this.userSub = this.app.user$.subscribe(user => {
+      if (!user) return;
+      if (!this.canAccessPageSection(this.pageSection)) {
+        const accessible = this.pageSections.find(s => this.canAccessPageSection(s));
+        if (accessible) {
+          this.pageSection = accessible;
+          this.onPageSectionChange(accessible);
+        } else {
+          this.app.goTo(['/t/home']);
+        }
+      }
+    });
     this.route.queryParams.subscribe(params => {
       if (this.app.isImpersonating) return;
       const targetSection = (params?.['section'] || '').toUpperCase() as ConfigurationPageSection;
@@ -239,6 +263,9 @@ export class ConfigurationsPage implements OnInit {
         this.pageSection = targetSection;
         if (this.pageSection === 'USERS' || this.pageSection === 'ROLES') {
           this.loadUsers();
+        } else if (this.pageSection === 'FINANCES') {
+          this.initFinancesOpeningBalanceSection();
+          this.loadKsefStatus();
         }
         this.app.goTo(['/t/configurations'], { replaceUrl: true, queryParams: {} });
       }
@@ -296,10 +323,20 @@ export class ConfigurationsPage implements OnInit {
     await this.loadData();
   }
 
+  ngOnDestroy(): void {
+    this.userSub?.unsubscribe();
+  }
+
   async loadData(): Promise<void> {
     try {
-      this.configurations = await this.configurationsService.get();
-      this.ensureKsefConfig();
+      const loaded = await this.configurationsService.get();
+      if (this.ksefConfigLoaded && this.ksefStatusData?.ksefConfig) {
+        if (!loaded.financesConfig) {
+          loaded.financesConfig = { ...DEFAULT_FINANCES_CONFIGURATIONS };
+        }
+        loaded.financesConfig.ksefConfig = cleanKsefModuleConfiguration(this.ksefStatusData.ksefConfig);
+      }
+      this.configurations = loaded;
       this.ensureSectionPortalConfig();
       this.ensureBudgetPortalConfig();
       this.syncBudgetPortalPatternsText();
@@ -324,6 +361,9 @@ export class ConfigurationsPage implements OnInit {
 
       if (this.pageSection === 'USERS' || this.pageSection === 'ROLES') {
         this.loadUsers();
+      } else if (this.pageSection === 'FINANCES' && !this.ksefConfigLoaded && !this.ksefStatusLoading) {
+        this.initFinancesOpeningBalanceSection();
+        this.loadKsefStatus();
       }
     } catch (e) {
       console.error('Failed to load configurations', e);
@@ -373,9 +413,7 @@ export class ConfigurationsPage implements OnInit {
     if (section === 'REQUESTS') {
       return (
         user.hasPermission(AppPermission.CONFIGURATIONS.REQUESTS) ||
-        user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS) ||
-        user.hasPermission(AppPermission.REQUESTS.PARENT) ||
-        user.isManager
+        user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
       );
     }
     if (section === 'FINANCES') {
@@ -611,7 +649,10 @@ export class ConfigurationsPage implements OnInit {
     if (!user) return false;
     if (user.isAdministrator) return true;
     if (user.isAuditorOnly) return false;
-    return user.hasPermission(AppPermission.CONFIGURATIONS.RESOURCES);
+    return (
+      user.hasPermission(AppPermission.CONFIGURATIONS.RESOURCES) ||
+      user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
+    );
   }
 
   canModifyOptions(): boolean {
@@ -890,6 +931,33 @@ export class ConfigurationsPage implements OnInit {
       u => (u.userId || '').toLowerCase() === raw || (u.nickname || '').toLowerCase() === raw || (u.preferredUsername || '').toLowerCase() === raw
     );
     this.app.openAccountsProfile(user || userOrId);
+  }
+
+  async openUserDetails(user: User): Promise<void> {
+    if (!user) return;
+    const isSuspended = this.isUserSuspended(user.userId);
+    const isAdmin = user.isAdministrator || this.isAdministratorId(user.userId);
+    const canModify = this.canModifyUsers();
+
+    const modal = await this.modalCtrl.create({
+      component: UserDetailsModalComponent,
+      cssClass: 'userDetailsModal',
+      componentProps: {
+        user,
+        isSuspended,
+        canSuspend: canModify && !isAdmin,
+        canRestore: canModify,
+        roleSources: user.roleAssignmentSources || []
+      }
+    });
+
+    await modal.present();
+    const { data } = await modal.onDidDismiss();
+    if (data?.action === 'suspend' && data?.user) {
+      await this.suspendUser(data.user);
+    } else if (data?.action === 'restore' && data?.user?.userId) {
+      await this.restoreUser(data.user.userId);
+    }
   }
 
   getUserInitials(user: User): string {
@@ -1196,6 +1264,11 @@ export class ConfigurationsPage implements OnInit {
     const silent = typeof options === 'boolean' ? options : !!options?.silent;
     const noLoading = typeof options === 'object' ? !!options?.noLoading : false;
 
+    const loadedKsef =
+      this.ksefConfigLoaded && this.configurations?.financesConfig?.ksefConfig
+        ? { ...this.configurations.financesConfig.ksefConfig }
+        : undefined;
+
     let loading: HTMLIonLoadingElement | null = null;
     if (!noLoading) {
       loading = await this.loadingCtrl.create({ message: this.translate.instant('COMMON.SAVING') });
@@ -1203,6 +1276,12 @@ export class ConfigurationsPage implements OnInit {
     }
     try {
       this.configurations = await this.configurationsService.update(newConfigurations);
+      if (loadedKsef) {
+        if (!this.configurations.financesConfig) {
+          this.configurations.financesConfig = { ...DEFAULT_FINANCES_CONFIGURATIONS };
+        }
+        this.configurations.financesConfig.ksefConfig = loadedKsef;
+      }
       this.oauthRoleOptions = this.getActiveOAuthRoleOptions();
       this.syncBudgetPortalPatternsText();
       this.app.configurations = this.configurations;
@@ -2518,32 +2597,98 @@ export class ConfigurationsPage implements OnInit {
 
   async loadKsefStatus(): Promise<void> {
     if (!this.canModifyFinances()) return;
-    this.ensureKsefConfig();
     this.ksefStatusLoading = true;
+    this.ksefStatusLoadError = false;
     try {
-      this.ksefStatusData = await this.ksefSyncService.refreshStatus();
-      if (this.ksefStatusData?.ksefConfig) {
-        this.configurations.financesConfig!.ksefConfig = {
-          ...DEFAULT_KSEF_CONFIGURATION,
-          ...this.ksefStatusData.ksefConfig
-        };
+      const status = await this.ksefSyncService.refreshStatus();
+      this.ksefStatusData = status;
+      if (status?.ksefConfig) {
+        this.isApplyingKsefConfig = true;
+        try {
+          this.ensureKsefConfig();
+          const resolved = cleanKsefModuleConfiguration(status.ksefConfig);
+          this.configurations.financesConfig!.ksefConfig = resolved;
+          this.lastSavedKsefConfigJson = JSON.stringify(resolved);
+          this.ksefConfigLoaded = true;
+        } finally {
+          setTimeout(() => {
+            this.isApplyingKsefConfig = false;
+          });
+        }
+      } else {
+        this.ksefConfigLoaded = false;
+        this.ksefStatusLoadError = true;
       }
       if (this.hasKsefCredentials) {
         this.showKsefCredentialsForm = false;
       }
-      if (this.ksefStatusData?.credentials?.subjectIdentifierType) {
-        this.ksefSubjectIdentifierType = this.ksefStatusData.credentials.subjectIdentifierType;
+      if (status?.credentials?.subjectIdentifierType) {
+        this.ksefSubjectIdentifierType = status.credentials.subjectIdentifierType;
       }
     } catch {
       this.ksefStatusData = null;
+      this.ksefConfigLoaded = false;
+      this.ksefStatusLoadError = true;
+      this.lastSavedKsefConfigJson = null;
+      if (this.configurations?.financesConfig?.ksefConfig) {
+        delete this.configurations.financesConfig.ksefConfig;
+      }
     } finally {
       this.ksefStatusLoading = false;
     }
   }
 
+  private async saveKsefConfigUpdate(nextKsefConfig: Partial<KsefModuleConfiguration>): Promise<boolean> {
+    if (!this.canModifyFinances() || !this.ksefConfigLoaded) return false;
+    const loading = await this.loadingCtrl.create({ message: this.translate.instant('COMMON.SAVING') });
+    await loading.present();
+    try {
+      const res = await this.financesService.saveKsefConfig(nextKsefConfig);
+      const resolved = cleanKsefModuleConfiguration(res?.ksefConfig || nextKsefConfig);
+      this.isApplyingKsefConfig = true;
+      try {
+        this.ensureKsefConfig();
+        this.configurations.financesConfig!.ksefConfig = resolved;
+        this.lastSavedKsefConfigJson = JSON.stringify(resolved);
+        this.ksefStatusData = {
+          ...(this.ksefStatusData || {}),
+          ksefConfig: resolved
+        };
+        if (res?.updatedAt) {
+          this.configurations.updatedAt = res.updatedAt;
+          if (this.app.configurations) {
+            this.app.configurations.updatedAt = res.updatedAt;
+          }
+        }
+        this.ksefSyncService.setKsefConfig(resolved);
+      } finally {
+        setTimeout(() => {
+          this.isApplyingKsefConfig = false;
+        });
+      }
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('COMMON.OPERATION_COMPLETED'),
+        duration: 2500,
+        color: 'success'
+      });
+      await toast.present();
+      return true;
+    } catch (err: any) {
+      await this.loadKsefStatus();
+      const toast = await this.toastCtrl.create({
+        message: err?.error?.message || err?.message || this.translate.instant('COMMON.OPERATION_FAILED'),
+        duration: 4000,
+        color: 'danger'
+      });
+      await toast.present();
+      return false;
+    } finally {
+      await loading.dismiss();
+    }
+  }
+
   async changeKsefNip(): Promise<void> {
-    if (!this.canModifyFinances()) return;
-    this.ensureKsefConfig();
+    if (!this.canModifyFinances() || !this.ksefConfigLoaded) return;
     const currentNip = this.configurations.financesConfig?.ksefConfig?.esnPolandNip || '';
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_NIP'),
@@ -2572,17 +2717,8 @@ export class ConfigurationsPage implements OnInit {
               await toast.present();
               return false;
             }
-            const updated = new Configurations(this.configurations);
-            if (!updated.financesConfig) {
-              updated.financesConfig = { ...DEFAULT_FINANCES_CONFIGURATIONS };
-            }
-            if (!updated.financesConfig.ksefConfig) {
-              updated.financesConfig.ksefConfig = { ...DEFAULT_KSEF_CONFIGURATION };
-            }
-            updated.financesConfig.ksefConfig.esnPolandNip = normalized;
-            this.configurations.financesConfig!.ksefConfig!.esnPolandNip = normalized;
-            this.ksefSyncService.setKsefConfig(updated.financesConfig.ksefConfig);
-            await this.updateConfigurations(updated);
+            const current = this.configurations.financesConfig?.ksefConfig || { ...DEFAULT_KSEF_CONFIGURATION };
+            await this.saveKsefConfigUpdate({ ...current, esnPolandNip: normalized });
             return true;
           }
         }
@@ -2592,11 +2728,12 @@ export class ConfigurationsPage implements OnInit {
   }
 
   async onKsefSettingChange(): Promise<void> {
-    if (!this.canModifyFinances()) return;
-    this.ensureKsefConfig();
-    const updated = new Configurations(this.configurations);
-    this.ksefSyncService.setKsefConfig(updated.financesConfig?.ksefConfig);
-    await this.updateConfigurations(updated);
+    if (!this.canModifyFinances() || !this.ksefConfigLoaded || this.isApplyingKsefConfig) return;
+    const current = this.configurations?.financesConfig?.ksefConfig;
+    if (!current) return;
+    const cleaned = cleanKsefModuleConfiguration(current);
+    if (JSON.stringify(cleaned) === this.lastSavedKsefConfigJson) return;
+    await this.saveKsefConfigUpdate(cleaned);
   }
 
   onKsefFilePicked(event: any, target: 'cert' | 'key'): void {

@@ -14,6 +14,7 @@ import { AppLockMessageModalComponent } from './appLockMessageModal.component';
 import { EmailTemplateComponent } from './emailTemplate/emailTemplate.component';
 import { OAuthRolesModalComponent } from './oauthRolesModal.component';
 import { ThreadSubjectModalComponent } from './threadSubjectModal.component';
+import { UserDetailsModalComponent } from './userDetailsModal.component';
 import { AppDatePipe } from '../../pipes/app-date.pipe';
 
 @NgModule({
@@ -23,7 +24,8 @@ import { AppDatePipe } from '../../pipes/app-date.pipe';
     IonicModule,
     TranslateModule,
     ConfigurationsPageRoutingModule,
-    AppDatePipe
+    AppDatePipe,
+    UserDetailsModalComponent
   ],
   declarations: [
     ConfigurationsPage,

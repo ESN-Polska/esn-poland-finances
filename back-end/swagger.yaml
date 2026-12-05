@@ -169,6 +169,12 @@ paths:
           required: false
           schema:
             type: boolean
+        - name: userId
+          in: query
+          description: Retrieve submitted requests for a specific user (requires requests.view_all, requests.manage, requests.export, requests.payouts, or auditor/manager/administrator role, or self)
+          required: false
+          schema:
+            type: string
       responses:
         200:
           $ref: '#/components/responses/FinancialRequests'
@@ -510,14 +516,38 @@ paths:
 
   /ksef/status:
     get:
-      summary: Get KSeF credential metadata and recent sync state
+      summary: Get KSeF credential metadata, module configuration, and recent sync state
       tags:
         - KSeF
       security:
         - AuthFunction: []
       responses:
         200:
-          description: KSeF credential status and sync cursor state
+          description: KSeF credential status, module config, and sync cursor state
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
+    put:
+      summary: Update KSeF module configuration settings
+      tags:
+        - KSeF
+      security:
+        - AuthFunction: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ksefConfig:
+                  type: object
+      responses:
+        200:
+          description: Updated KSeF module configuration
+        400:
+          $ref: '#/components/responses/BadParameters'
         401:
           $ref: '#/components/responses/Unauthorized'
         403:
@@ -1175,6 +1205,13 @@ components:
         country:
           type: string
           example: Poland
+        preferredLanguage:
+          type: string
+          enum: [pl, en]
+          example: pl
+        threadEmailSubject:
+          type: string
+          example: Wniosek finansowy 1/2026
         extendedRoles:
           type: array
           items:
@@ -1339,6 +1376,10 @@ components:
           type: string
         additionalRemarks:
           type: string
+        preferredLanguage:
+          type: string
+          enum: [pl, en]
+          example: pl
 
     FinancialRequestUpdate:
       type: object
@@ -1367,6 +1408,9 @@ components:
         currency:
           type: string
           enum: [PLN, EUR]
+        preferredLanguage:
+          type: string
+          enum: [pl, en]
         totalGrossAmount:
           type: number
         totalVatAmount:

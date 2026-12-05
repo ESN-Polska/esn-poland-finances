@@ -1,0 +1,545 @@
+<ion-header>
+  <ion-toolbar color="ideaToolbar">
+    <ion-buttons slot="start">
+      <ion-button [title]="'COMMON.CLOSE' | translate" (click)="close()">
+        <ion-icon name="close-outline" slot="icon-only"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+    <ion-title>{{ displayName || ('CONFIGURATIONS.USER_DETAILS.TITLE' | translate) }}</ion-title>
+    <ion-buttons slot="end">
+      <ion-button
+        [title]="'COMMON.REFRESH' | translate"
+        [disabled]="isLoadingDetails || isLoadingRequests"
+        (click)="loadData()"
+      >
+        <ion-icon name="refresh-outline" slot="icon-only"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="userDetailsContent">
+  <div class="userDetailsContainer" *ngIf="displayUser">
+    <!-- Hero Profile Card -->
+    <div class="detailCard heroCard">
+      <div class="heroMainRow">
+        <div class="heroAvatar">
+          <img
+            *ngIf="displayUser.avatarURL && !avatarError"
+            [src]="displayUser.avatarURL"
+            (error)="avatarError = true"
+            [alt]="displayName"
+          />
+          <span *ngIf="!displayUser.avatarURL || avatarError" class="avatarInitials">
+            {{ initials }}
+          </span>
+        </div>
+
+        <div class="heroIdentity">
+          <div class="heroTitleRow">
+            <h2 class="heroName">{{ displayName }}</h2>
+            <span
+              class="status-chip"
+              [ngClass]="isSuspended ? 'status-suspended' : 'status-active'"
+            >
+              {{ (isSuspended ? 'CONFIGURATIONS.STATUS_SUSPENDED' : 'CONFIGURATIONS.STATUS_ACTIVE') | translate }}
+            </span>
+            <span class="unregisteredChip" *ngIf="isUnregistered">
+              {{ 'CONFIGURATIONS.USER_NOT_REGISTERED' | translate }}
+            </span>
+          </div>
+
+          <div class="heroSubtitleRow" *ngIf="displayUser.nickname">
+            <span class="heroHandle font-mono">{{ displayUser.nickname }}</span>
+          </div>
+
+          <div class="heroRolesRow" *ngIf="userRoles.length > 0">
+            <span
+              *ngFor="let role of userRoles"
+              class="userRoleChip {{ role.key }}"
+              [title]="role.title || role.name"
+            >
+              {{ role.name }}
+            </span>
+          </div>
+        </div>
+
+        <div class="heroActions">
+          <ion-button
+            size="small"
+            fill="outline"
+            *ngIf="!isUnregistered && (displayUser.preferredUsername || displayUser.nickname)"
+            (click)="openAccountsProfile()"
+          >
+            <ion-icon name="open-outline" slot="start"></ion-icon>
+            {{ 'USER.VIEW_ON_ACCOUNTS' | translate }}
+          </ion-button>
+
+          <ion-button
+            size="small"
+            fill="outline"
+            color="danger"
+            *ngIf="canSuspend && !isSuspended"
+            (click)="triggerAction('suspend')"
+          >
+            <ion-icon name="pause-circle-outline" slot="start"></ion-icon>
+            {{ 'CONFIGURATIONS.SUSPEND_BUTTON' | translate }}
+          </ion-button>
+
+          <ion-button
+            size="small"
+            fill="outline"
+            color="success"
+            *ngIf="canRestore && isSuspended"
+            (click)="triggerAction('restore')"
+          >
+            <ion-icon name="checkmark-circle-outline" slot="start"></ion-icon>
+            {{ 'CONFIGURATIONS.RESTORE_USER' | translate }}
+          </ion-button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Account & Identity Details -->
+    <div class="detailCard">
+      <div class="cardSectionHeader">
+        <div class="headerTitleGroup">
+          <ion-icon name="person-circle-outline"></ion-icon>
+          <h3>{{ 'CONFIGURATIONS.USER_DETAILS.IDENTITY_SECTION' | translate }}</h3>
+        </div>
+        <ion-spinner *ngIf="isLoadingDetails" name="crescent" class="headerSpinner"></ion-spinner>
+      </div>
+
+      <div class="infoGrid">
+        <div class="infoCell">
+          <span class="cellLabel">{{ 'CONFIGURATIONS.USER_DETAILS.USER_ID' | translate }}</span>
+          <div class="cellValueRow">
+            <span class="cellValue font-mono break-anywhere">{{ displayUser.userId || '—' }}</span>
+            <button
+              *ngIf="displayUser.userId"
+              type="button"
+              class="copyIconBtn"
+              (click)="copyValue(displayUser.userId)"
+              [title]="'COMMON.COPY' | translate"
+            >
+              <ion-icon name="copy-outline"></ion-icon>
+            </button>
+          </div>
+        </div>
+
+        <div class="infoCell" *ngIf="displayUser.email">
+          <span class="cellLabel">{{ 'USER.EMAIL' | translate }}</span>
+          <div class="cellValueRow">
+            <a class="cellValue emailLink break-anywhere" [href]="'mailto:' + displayUser.email">
+              {{ displayUser.email }}
+            </a>
+            <button
+              type="button"
+              class="copyIconBtn"
+              (click)="copyValue(displayUser.email)"
+              [title]="'COMMON.COPY' | translate"
+            >
+              <ion-icon name="copy-outline"></ion-icon>
+            </button>
+          </div>
+        </div>
+
+        <div class="infoCell" *ngIf="displayUser.country">
+          <span class="cellLabel">{{ 'USER.COUNTRY' | translate }}</span>
+          <span class="cellValue">{{ displayUser.country }}</span>
+        </div>
+
+        <div class="infoCell" *ngIf="displayUser.section || displayUser.sectionCode">
+          <span class="cellLabel">{{ 'COMMON.SECTION' | translate }}</span>
+          <span class="cellValue">
+            {{ displayUser.section || displayUser.sectionCode }}
+            <span class="mutedCode" *ngIf="displayUser.sectionCode && displayUser.section !== displayUser.sectionCode">
+              ({{ displayUser.sectionCode }})
+            </span>
+          </span>
+        </div>
+
+        <div class="infoCell" *ngIf="!isUnregistered">
+          <span class="cellLabel">{{ 'COMMON.LAST_LOGIN' | translate }}</span>
+          <span class="cellValue">{{ getLastLoginLabel(displayUser.lastLoginAt) }}</span>
+        </div>
+
+        <div class="infoCell" *ngIf="!isUnregistered && displayUser.lastAccessedAt">
+          <span class="cellLabel">{{ 'CONFIGURATIONS.USER_DETAILS.LAST_ACCESS' | translate }}</span>
+          <span class="cellValue">{{ getLastLoginLabel(displayUser.lastAccessedAt) }}</span>
+        </div>
+      </div>
+
+      <!-- Available Sections & Countries (if multiple) -->
+      <div class="subBlock" *ngIf="displayUser.availableSections && displayUser.availableSections.length > 1">
+        <span class="subBlockLabel">{{ 'CONFIGURATIONS.USER_DETAILS.ALL_SECTIONS' | translate }} ({{ displayUser.availableSections.length }})</span>
+        <div class="tagsList">
+          <span
+            *ngFor="let sec of displayUser.availableSections"
+            class="tagPill"
+            [class.isPrimary]="(sec.code && sec.code === displayUser.sectionCode) || (sec.name && sec.name === displayUser.section)"
+          >
+            {{ sec.name || sec.code }}
+            <span *ngIf="sec.code && sec.name !== sec.code" class="tagCode">({{ sec.code }})</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="subBlock" *ngIf="displayUser.availableCountries && displayUser.availableCountries.length > 1">
+        <span class="subBlockLabel">{{ 'CONFIGURATIONS.USER_DETAILS.ALL_COUNTRIES' | translate }} ({{ displayUser.availableCountries.length }})</span>
+        <div class="tagsList">
+          <span *ngFor="let c of displayUser.availableCountries" class="tagPill">
+            {{ c.name || c.code }}
+          </span>
+        </div>
+      </div>
+
+      <!-- Role Sources & ESN Accounts Roles -->
+      <div class="subBlock" *ngIf="effectiveRoleSources.length > 0">
+        <span class="subBlockLabel">{{ 'CONFIGURATIONS.USER_DETAILS.ROLE_SOURCES' | translate }}</span>
+        <div class="tagsList">
+          <span *ngFor="let src of effectiveRoleSources" class="sourcePill">
+            <strong>{{ src.roleName }}</strong>
+            <span class="sourceArrow">←</span>
+            <span class="font-mono">
+              {{ src.matchedExtendedRole === 'manual' ? ('CONFIGURATIONS.USER_DETAILS.SOURCE_MANUAL' | translate) : src.matchedExtendedRole }}
+            </span>
+          </span>
+        </div>
+      </div>
+
+      <div class="subBlock" *ngIf="esnRoles.length > 0">
+        <span class="subBlockLabel">{{ 'CONFIGURATIONS.USER_DETAILS.ESN_ACCOUNTS_ROLES' | translate }}</span>
+        <div class="tagsList">
+          <span *ngFor="let r of esnRoles" class="tagPill font-mono">{{ r }}</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Saved Bank Accounts Section -->
+    <div class="detailCard">
+      <div class="cardSectionHeader">
+        <div class="headerTitleGroup">
+          <ion-icon name="card-outline"></ion-icon>
+          <h3>{{ 'CONFIGURATIONS.USER_DETAILS.BANK_ACCOUNTS_SECTION' | translate }}</h3>
+        </div>
+      </div>
+
+      <!-- Profile Default Accounts -->
+      <div class="bankAccountsGrid" *ngIf="hasProfileBankAccounts">
+        <!-- PLN Default Account -->
+        <div class="bankAccountCard" *ngIf="plnDefaultBank">
+          <div class="bankCardTop">
+            <div class="bankBadgeGroup">
+              <span class="currencyBadge pln">{{ 'PROFILE.PLN_ACCOUNT' | translate }}</span>
+              <span class="typeBadge">
+                {{ (getAccountType(plnDefaultBank) === 'DOMESTIC' ? 'REQUESTS.BANK_DOMESTIC' : 'REQUESTS.BANK_INTERNATIONAL') | translate }}
+              </span>
+            </div>
+            <button
+              *ngIf="plnDefaultBank.iban"
+              type="button"
+              class="copyIbanBtn"
+              (click)="copyValue(plnDefaultBank.iban)"
+              [title]="'COMMON.COPY' | translate"
+            >
+              <ion-icon name="copy-outline"></ion-icon>
+              <span>{{ 'COMMON.COPY' | translate }}</span>
+            </button>
+          </div>
+
+          <div class="bankFieldsList">
+            <div class="bankField" *ngIf="plnDefaultBank.iban">
+              <span class="bankFieldLabel">
+                {{ (getAccountType(plnDefaultBank) === 'DOMESTIC' ? 'COMMON.BANK_ACCOUNT_NUMBER' : 'REQUESTS.FIELDS.IBAN') | translate }}
+              </span>
+              <span class="bankFieldValue font-mono break-anywhere">
+                {{ formatAccount(plnDefaultBank.iban, getAccountType(plnDefaultBank), plnDefaultBank.swiftBic) }}
+              </span>
+            </div>
+
+            <div class="bankField" *ngIf="plnDefaultBank.swiftBic && getAccountType(plnDefaultBank) === 'INTERNATIONAL'">
+              <span class="bankFieldLabel">{{ 'REQUESTS.FIELDS.SWIFT_BIC' | translate }}</span>
+              <span class="bankFieldValue font-mono">{{ plnDefaultBank.swiftBic }}</span>
+            </div>
+
+            <div class="bankField" *ngIf="plnDefaultBank.accountHolderName">
+              <span class="bankFieldLabel">{{ 'REQUESTS.FIELDS.ACCOUNT_HOLDER_NAME' | translate }}</span>
+              <span class="bankFieldValue">{{ plnDefaultBank.accountHolderName }}</span>
+            </div>
+
+            <div class="bankField" *ngIf="plnDefaultBank.accountHolderAddress">
+              <span class="bankFieldLabel">{{ 'REQUESTS.FIELDS.ACCOUNT_HOLDER_ADDRESS' | translate }}</span>
+              <span class="bankFieldValue">{{ plnDefaultBank.accountHolderAddress }}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- EUR Default Account -->
+        <div class="bankAccountCard" *ngIf="eurDefaultBank">
+          <div class="bankCardTop">
+            <div class="bankBadgeGroup">
+              <span class="currencyBadge eur">{{ 'PROFILE.EUR_ACCOUNT' | translate }}</span>
+              <span class="typeBadge">
+                {{ (getAccountType(eurDefaultBank) === 'DOMESTIC' ? 'REQUESTS.BANK_DOMESTIC' : 'REQUESTS.BANK_INTERNATIONAL') | translate }}
+              </span>
+            </div>
+            <button
+              *ngIf="eurDefaultBank.iban"
+              type="button"
+              class="copyIbanBtn"
+              (click)="copyValue(eurDefaultBank.iban)"
+              [title]="'COMMON.COPY' | translate"
+            >
+              <ion-icon name="copy-outline"></ion-icon>
+              <span>{{ 'COMMON.COPY' | translate }}</span>
+            </button>
+          </div>
+
+          <div class="bankFieldsList">
+            <div class="bankField" *ngIf="eurDefaultBank.iban">
+              <span class="bankFieldLabel">
+                {{ (getAccountType(eurDefaultBank) === 'DOMESTIC' ? 'COMMON.BANK_ACCOUNT_NUMBER' : 'REQUESTS.FIELDS.IBAN') | translate }}
+              </span>
+              <span class="bankFieldValue font-mono break-anywhere">
+                {{ formatAccount(eurDefaultBank.iban, getAccountType(eurDefaultBank), eurDefaultBank.swiftBic) }}
+              </span>
+            </div>
+
+            <div class="bankField" *ngIf="eurDefaultBank.swiftBic && getAccountType(eurDefaultBank) === 'INTERNATIONAL'">
+              <span class="bankFieldLabel">{{ 'REQUESTS.FIELDS.SWIFT_BIC' | translate }}</span>
+              <span class="bankFieldValue font-mono">{{ eurDefaultBank.swiftBic }}</span>
+            </div>
+
+            <div class="bankField" *ngIf="eurDefaultBank.accountHolderName">
+              <span class="bankFieldLabel">{{ 'REQUESTS.FIELDS.ACCOUNT_HOLDER_NAME' | translate }}</span>
+              <span class="bankFieldValue">{{ eurDefaultBank.accountHolderName }}</span>
+            </div>
+
+            <div class="bankField" *ngIf="eurDefaultBank.accountHolderAddress">
+              <span class="bankFieldLabel">{{ 'REQUESTS.FIELDS.ACCOUNT_HOLDER_ADDRESS' | translate }}</span>
+              <span class="bankFieldValue">{{ eurDefaultBank.accountHolderAddress }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Empty State for Profile Default Bank Accounts -->
+      <div class="emptyInlineBox" *ngIf="!isLoadingDetails && !hasProfileBankAccounts">
+        <ion-icon name="wallet-outline"></ion-icon>
+        <span>{{ 'CONFIGURATIONS.USER_DETAILS.NO_SAVED_BANK_ACCOUNTS' | translate }}</span>
+      </div>
+
+      <!-- Additional Accounts Used in Submitted Requests -->
+      <div class="subBlock additionalAccountsBlock" *ngIf="requestUsedBankAccounts.length > 0">
+        <span class="subBlockLabel">{{ 'CONFIGURATIONS.USER_DETAILS.REQUEST_BANK_ACCOUNTS' | translate }}</span>
+        <div class="bankAccountsGrid">
+          <div class="bankAccountCard secondaryCard" *ngFor="let acc of requestUsedBankAccounts">
+            <div class="bankCardTop">
+              <div class="bankBadgeGroup">
+                <span class="currencyBadge" [ngClass]="acc.currency.toLowerCase()">{{ acc.currency }}</span>
+                <span class="typeBadge">
+                  {{ (acc.accountType === 'DOMESTIC' ? 'REQUESTS.BANK_DOMESTIC' : 'REQUESTS.BANK_INTERNATIONAL') | translate }}
+                </span>
+                <span class="usageCountTag">
+                  {{ 'CONFIGURATIONS.USER_DETAILS.USED_IN_REQUESTS_COUNT' | translate:{ count: acc.requestsCount } }}
+                </span>
+              </div>
+              <button
+                type="button"
+                class="copyIbanBtn"
+                (click)="copyValue(acc.iban)"
+                [title]="'COMMON.COPY' | translate"
+              >
+                <ion-icon name="copy-outline"></ion-icon>
+                <span>{{ 'COMMON.COPY' | translate }}</span>
+              </button>
+            </div>
+
+            <div class="bankFieldsList">
+              <div class="bankField">
+                <span class="bankFieldLabel">
+                  {{ (acc.accountType === 'DOMESTIC' ? 'COMMON.BANK_ACCOUNT_NUMBER' : 'REQUESTS.FIELDS.IBAN') | translate }}
+                </span>
+                <span class="bankFieldValue font-mono break-anywhere">
+                  {{ formatAccount(acc.iban, acc.accountType, acc.swiftBic) }}
+                </span>
+              </div>
+              <div class="bankField" *ngIf="acc.swiftBic && acc.accountType === 'INTERNATIONAL'">
+                <span class="bankFieldLabel">{{ 'REQUESTS.FIELDS.SWIFT_BIC' | translate }}</span>
+                <span class="bankFieldValue font-mono">{{ acc.swiftBic }}</span>
+              </div>
+              <div class="bankField" *ngIf="acc.accountHolderName">
+                <span class="bankFieldLabel">{{ 'REQUESTS.FIELDS.ACCOUNT_HOLDER_NAME' | translate }}</span>
+                <span class="bankFieldValue">{{ acc.accountHolderName }}</span>
+              </div>
+              <div class="bankField" *ngIf="acc.accountHolderAddress">
+                <span class="bankFieldLabel">{{ 'REQUESTS.FIELDS.ACCOUNT_HOLDER_ADDRESS' | translate }}</span>
+                <span class="bankFieldValue">{{ acc.accountHolderAddress }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Submitted Financial Requests Section -->
+    <div class="detailCard">
+      <div class="cardSectionHeader">
+        <div class="headerTitleGroup">
+          <ion-icon name="document-text-outline"></ion-icon>
+          <h3>
+            {{ 'CONFIGURATIONS.USER_DETAILS.SUBMITTED_REQUESTS_SECTION' | translate }}
+            <span class="countPill" *ngIf="!isLoadingRequests && !requestsAccessDenied">
+              {{ submittedRequests.length }}
+            </span>
+          </h3>
+        </div>
+      </div>
+
+      <!-- Loading -->
+      <div class="loadingRequestsBox" *ngIf="isLoadingRequests">
+        <ion-spinner name="crescent" color="primary"></ion-spinner>
+        <span>{{ 'COMMON.LOADING' | translate }}</span>
+      </div>
+
+      <!-- Access Denied -->
+      <div class="emptyInlineBox" *ngIf="!isLoadingRequests && requestsAccessDenied">
+        <ion-icon name="lock-closed-outline"></ion-icon>
+        <span>{{ 'CONFIGURATIONS.USER_DETAILS.REQUESTS_NO_PERMISSION' | translate }}</span>
+      </div>
+
+      <!-- Error -->
+      <div class="emptyInlineBox errorBox" *ngIf="!isLoadingRequests && requestsLoadError">
+        <ion-icon name="warning-outline"></ion-icon>
+        <span>{{ 'CONFIGURATIONS.USER_DETAILS.REQUESTS_LOAD_ERROR' | translate }}</span>
+      </div>
+
+      <!-- Empty -->
+      <div class="emptyInlineBox" *ngIf="!isLoadingRequests && !requestsAccessDenied && !requestsLoadError && submittedRequests.length === 0">
+        <ion-icon name="folder-open-outline"></ion-icon>
+        <span>{{ 'CONFIGURATIONS.USER_DETAILS.NO_SUBMITTED_REQUESTS' | translate }}</span>
+      </div>
+
+      <!-- Summary + Filter + Requests List -->
+      <ng-container *ngIf="!isLoadingRequests && !requestsAccessDenied && !requestsLoadError && submittedRequests.length > 0">
+        <div class="requestsStatsStrip">
+          <div class="statTile">
+            <span class="statLbl">{{ 'CONFIGURATIONS.USER_DETAILS.TOTAL_REQUESTS' | translate }}</span>
+            <strong class="statVal">{{ submittedRequests.length }}</strong>
+          </div>
+          <div class="statTile">
+            <span class="statLbl">{{ 'CONFIGURATIONS.USER_DETAILS.PAID_REQUESTS' | translate }}</span>
+            <strong class="statVal">{{ paidRequestsCount }}</strong>
+          </div>
+          <div class="statTile" *ngIf="totalSubmittedPln > 0 || totalSubmittedEur === 0">
+            <span class="statLbl">{{ 'CONFIGURATIONS.USER_DETAILS.TOTAL_PLN' | translate }}</span>
+            <strong class="statVal">{{ totalSubmittedPln | number:'1.2-2' }} PLN</strong>
+          </div>
+          <div class="statTile" *ngIf="totalSubmittedEur > 0">
+            <span class="statLbl">{{ 'CONFIGURATIONS.USER_DETAILS.TOTAL_EUR' | translate }}</span>
+            <strong class="statVal">{{ totalSubmittedEur | number:'1.2-2' }} EUR</strong>
+          </div>
+        </div>
+
+        <div class="statusFilterBar" *ngIf="availableStatusFilters.length > 2">
+          <button
+            *ngFor="let item of availableStatusFilters"
+            type="button"
+            class="statusFilterChip"
+            [class.active]="selectedRequestStatus === item.status"
+            (click)="selectedRequestStatus = item.status"
+          >
+            <span>
+              {{ item.status === 'ALL' ? ('COMMON.ALL' | translate) : (('REQUESTS.STATUSES.' + item.status) | translate) }}
+            </span>
+            <span class="chipCount">{{ item.count }}</span>
+          </button>
+        </div>
+
+        <div class="requestsList">
+          <div
+            *ngFor="let req of filteredRequests"
+            class="userRequestRow"
+            (click)="openRequest(req)"
+            [title]="'CONFIGURATIONS.USER_DETAILS.CLICK_TO_OPEN_REQUEST' | translate"
+          >
+            <div class="reqRowTop">
+              <div class="reqIdGroup">
+                <span class="reqId">{{ req.displayId }}</span>
+                <span class="reqTypeBadge">{{ ('REQUESTS.TYPES.' + req.requestType) | translate }}</span>
+                <span class="reqDocCount" *ngIf="req.documents && req.documents.length > 0">
+                  {{ req.documents.length }} {{ 'REQUESTS.DOCUMENTS_COUNT' | translate }}
+                </span>
+              </div>
+              <span class="statusBadge" [ngClass]="'status-' + req.status.toLowerCase()">
+                {{ ('REQUESTS.STATUSES.' + req.status) | translate }}
+              </span>
+            </div>
+
+            <div class="reqRowMiddle">
+              <span class="reqMetaItem" *ngIf="req.position">
+                <span class="reqMetaLabel">{{ 'COMMON.POSITION' | translate }}:</span>
+                <span class="reqMetaVal">{{ req.position }}</span>
+              </span>
+              <span class="reqMetaItem" *ngIf="req.sourceOfFunding">
+                <span class="reqMetaLabel">{{ 'COMMON.SOURCE_OF_FUNDING' | translate }}:</span>
+                <span class="reqMetaVal">{{ req.sourceOfFunding }}</span>
+              </span>
+              <span class="reqMetaItem">
+                <span class="reqMetaLabel">{{ 'REQUESTS.CREATED_AT' | translate }}:</span>
+                <span class="reqMetaVal">{{ (req.submittedAt || req.createdAt) | appDate }}</span>
+              </span>
+            </div>
+
+            <div class="reqRowBottom">
+              <div class="reqAmount">
+                <span *ngIf="!req.isMixedCurrency()">
+                  {{ req.totalGrossAmount | number:'1.2-2' }} {{ req.currency }}
+                </span>
+                <span *ngIf="req.isMixedCurrency()">
+                  {{ req.getGrossAmountPLN() | number:'1.2-2' }} PLN · {{ req.getGrossAmountEUR() | number:'1.2-2' }} EUR
+                </span>
+              </div>
+              <span class="openRequestHint">
+                <span>{{ 'COMMON.OPEN' | translate }}</span>
+                <ion-icon name="chevron-forward-outline"></ion-icon>
+              </span>
+            </div>
+          </div>
+        </div>
+      </ng-container>
+    </div>
+
+    <!-- Email Notification Preferences (when registered and customized) -->
+    <div
+      class="detailCard"
+      *ngIf="!isUnregistered && ((displayUser.disabledEmailNotifications && displayUser.disabledEmailNotifications.length > 0) || (displayUser.enabledEmailNotifications && displayUser.enabledEmailNotifications.length > 0))"
+    >
+      <div class="cardSectionHeader">
+        <div class="headerTitleGroup">
+          <ion-icon name="notifications-outline"></ion-icon>
+          <h3>{{ 'CONFIGURATIONS.USER_DETAILS.NOTIFICATIONS_SECTION' | translate }}</h3>
+        </div>
+      </div>
+
+      <div class="subBlock" *ngIf="displayUser.disabledEmailNotifications && displayUser.disabledEmailNotifications.length > 0">
+        <span class="subBlockLabel">{{ 'CONFIGURATIONS.USER_DETAILS.CUSTOMIZED_DISABLED' | translate }}</span>
+        <div class="tagsList">
+          <span *ngFor="let t of displayUser.disabledEmailNotifications" class="tagPill mutedTag">
+            {{ ('CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.' + t) | translate }}
+          </span>
+        </div>
+      </div>
+
+      <div class="subBlock" *ngIf="displayUser.enabledEmailNotifications && displayUser.enabledEmailNotifications.length > 0">
+        <span class="subBlockLabel">{{ 'CONFIGURATIONS.USER_DETAILS.CUSTOMIZED_ENABLED' | translate }}</span>
+        <div class="tagsList">
+          <span *ngFor="let t of displayUser.enabledEmailNotifications" class="tagPill isPrimary">
+            {{ ('CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.' + t) | translate }}
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
+</ion-content>

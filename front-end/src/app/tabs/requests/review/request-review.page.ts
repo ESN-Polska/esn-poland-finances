@@ -4,10 +4,12 @@ import { AlertController, ModalController, ToastController } from '@ionic/angula
 import { TranslateService } from '@ngx-translate/core';
 import { AttachmentFile, FinancialRequest, FinancialRequestStatus, RequestStatus } from '@models/financial-request.model';
 import { AppPermission, UsersOriginDisplayOptions } from '@models/configurations.model';
+import { User } from '@models/user.model';
 import { RequestsService } from '../../../services/requests.service';
 import { AppService } from '../../../app.service';
 import { NavigationHistoryService } from '../../../services/navigation-history.service';
 import { MarkPaidModalComponent } from '../markPaidModal.component';
+import { UserDetailsModalComponent } from '../../configurations/userDetailsModal.component';
 
 @Component({
   selector: 'app-request-review',
@@ -160,8 +162,38 @@ export class RequestReviewPage implements OnInit {
     this.navHistory.goBack('/t/requests/manage');
   }
 
-  public openAccountsProfile(identifier?: string | any): void {
-    this.appService.openAccountsProfile(identifier || this.request);
+  public async openUserSummary(): Promise<void> {
+    if (!this.request || this.request.isGuest) return;
+    const seedUser = new User({
+      userId: this.request.userId,
+      nickname: this.request.userNickname || this.request.userPreferredUsername,
+      preferredUsername: this.request.userPreferredUsername || this.request.userNickname,
+      name: this.request.userDisplayName,
+      email: this.request.userEmail,
+      avatarURL: this.request.userAvatarURL,
+      section: this.request.section,
+      country: this.request.country,
+      extendedRoles: this.request.extendedRoles || []
+    });
+
+    const candidateIds = [seedUser.userId, seedUser.nickname, seedUser.preferredUsername]
+      .filter(Boolean)
+      .map(id => id.replace(/^@+/, '').trim().toLowerCase());
+    const isSuspended = (this.appService.configurations?.blockedUserIds || []).some(id =>
+      candidateIds.includes(String(id || '').replace(/^@+/, '').trim().toLowerCase())
+    );
+
+    const modal = await this.modalCtrl.create({
+      component: UserDetailsModalComponent,
+      cssClass: 'userDetailsModal',
+      componentProps: {
+        user: seedUser,
+        isSuspended,
+        canSuspend: false,
+        canRestore: false
+      }
+    });
+    await modal.present();
   }
 
   public getSubmitterSection(): string {

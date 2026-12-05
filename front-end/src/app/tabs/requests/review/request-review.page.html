@@ -489,7 +489,7 @@
           <div class="section-header">
             <div class="header-icon-title">
               <ion-icon name="card-outline"></ion-icon>
-              <h3>{{ (request.isMixedCurrency?.() ? 'REQUESTS.PLN_PAYOUT_ACCOUNT' : 'REQUESTS.REVIEW_PANEL.PAYOUT_VERIFICATION') | translate }}</h3>
+              <h3>{{ (request.isMixedCurrency?.() ? 'REQUESTS.PLN_PAYOUT_ACCOUNT' : ((request.currency || '').toUpperCase() === 'EUR' ? 'REQUESTS.EUR_PAYOUT_ACCOUNT' : 'REQUESTS.REVIEW_PANEL.PAYOUT_VERIFICATION')) | translate }}</h3>
             </div>
           </div>
           <div class="info-grid single-col">
@@ -553,7 +553,7 @@
         </div>
 
         <!-- EUR Payout Bank Account Details Card -->
-        <div class="section-card payout-card" *ngIf="request.requestType !== 'INVOICE_TO_PAY' && (request.isMixedCurrency?.() || request.ibanEUR)" style="margin-top: 1rem;">
+        <div class="section-card payout-card" *ngIf="request.requestType !== 'INVOICE_TO_PAY' && request.isMixedCurrency?.()" style="margin-top: 1rem;">
           <div class="section-header">
             <div class="header-icon-title">
               <ion-icon name="card-outline"></ion-icon>
@@ -643,9 +643,9 @@
           </div>
           <div
             class="user-summary"
-            [class.clickable-user]="!request.isGuest && (request.userNickname || request.userPreferredUsername)"
-            (click)="!request.isGuest && (request.userNickname || request.userPreferredUsername) && openAccountsProfile(request)"
-            [title]="(!request.isGuest && (request.userNickname || request.userPreferredUsername)) ? ('USER.VIEW_ON_ACCOUNTS' | translate) : ''"
+            [class.clickable-user]="!request.isGuest && (request.userId || request.userNickname || request.userPreferredUsername)"
+            (click)="!request.isGuest && (request.userId || request.userNickname || request.userPreferredUsername) && openUserSummary()"
+            [title]="(!request.isGuest && (request.userId || request.userNickname || request.userPreferredUsername)) ? ('CONFIGURATIONS.USER_DETAILS.VIEW_USER_DETAILS' | translate) : ''"
           >
             <div class="user-avatar-circle" [class.guest-avatar]="request.isGuest">
               <img
@@ -663,7 +663,7 @@
               <div class="user-name-row">
                 <span class="user-name">{{ request.userDisplayName }}</span>
                 <span class="guest-pill" *ngIf="request.isGuest">{{ 'CONFIGURATIONS.GUEST_BADGE' | translate }}</span>
-                <ion-icon *ngIf="!request.isGuest" name="open-outline" class="user-external-icon"></ion-icon>
+                <ion-icon *ngIf="!request.isGuest && (request.userId || request.userNickname || request.userPreferredUsername)" name="chevron-forward-outline" class="user-external-icon"></ion-icon>
               </div>
               <span class="user-email">{{ request.userEmail }}</span>
               <span class="user-section" *ngIf="!request.isGuest && getSubmitterSection()">{{ getSubmitterSection() }}</span>

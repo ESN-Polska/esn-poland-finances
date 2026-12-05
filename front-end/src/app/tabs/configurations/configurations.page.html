@@ -322,7 +322,14 @@
         </ion-item>
 
         <!-- User Items List -->
-        <ion-item *ngFor="let u of filteredUsers" class="userDirectoryItem">
+        <ion-item
+          *ngFor="let u of filteredUsers"
+          class="userDirectoryItem"
+          button
+          detail
+          (click)="openUserDetails(u)"
+          [title]="'CONFIGURATIONS.USER_DETAILS.VIEW_USER_DETAILS' | translate"
+        >
           <ion-avatar slot="start" class="userDirectoryAvatar">
             <img *ngIf="u.avatarURL" [src]="u.avatarURL" [alt]="getUserDisplayName(u)" />
             <div *ngIf="!u.avatarURL" class="avatarInitials">
@@ -373,14 +380,14 @@
           </ion-label>
 
           <!-- End Slot Actions -->
-          <div slot="end" class="userActionButtons">
+          <div slot="end" class="userActionButtons" (click)="$event.stopPropagation()">
             <!-- View Profile -->
             <ion-button
               fill="clear"
               color="medium"
               *ngIf="!isUnregisteredUser(u) && getUserNickname(u)"
               [title]="'CONFIGURATIONS.VIEW_PROFILE' | translate"
-              (click)="openAccountsProfile(u)"
+              (click)="openAccountsProfile(u); $event.stopPropagation()"
             >
               <ion-icon name="open-outline" slot="icon-only"></ion-icon>
             </ion-button>
@@ -391,7 +398,7 @@
               color="danger"
               *ngIf="canModifyUsers() && !isUserSuspended(u.userId)"
               [title]="'COMMON.SUSPEND_USER' | translate"
-              (click)="suspendUser(u)"
+              (click)="suspendUser(u); $event.stopPropagation()"
             >
               <ion-icon name="pause-circle-outline" slot="icon-only"></ion-icon>
             </ion-button>
@@ -402,7 +409,7 @@
               color="success"
               *ngIf="canModifyUsers() && isUserSuspended(u.userId)"
               [title]="'CONFIGURATIONS.RESTORE_USER' | translate"
-              (click)="restoreUser(u.userId)"
+              (click)="restoreUser(u.userId); $event.stopPropagation()"
             >
               <ion-icon name="checkmark-circle-outline" slot="icon-only"></ion-icon>
             </ion-button>
@@ -2411,7 +2418,28 @@
 
 
       <!-- KSeF 2.0 Integration & Certificate -->
-      <ion-list class="aList" *ngIf="configurations.financesConfig?.ksefConfig as ksef">
+      <ion-list class="aList" *ngIf="canModifyFinances() && !ksefConfigLoaded && (ksefStatusLoading || ksefStatusLoadError)">
+        <ion-list-header>
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.FINANCES_KSEF_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.FINANCES_KSEF_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
+        <ion-item *ngIf="ksefStatusLoading">
+          <ion-spinner slot="start" name="crescent"></ion-spinner>
+          <ion-label>{{ 'COMMON.LOADING' | translate }}</ion-label>
+        </ion-item>
+        <ion-item *ngIf="!ksefStatusLoading && ksefStatusLoadError">
+          <ion-icon slot="start" name="alert-circle-outline" color="warning"></ion-icon>
+          <ion-label class="ion-text-wrap">{{ 'COMMON.OPERATION_FAILED' | translate }}</ion-label>
+          <ion-button slot="end" fill="outline" size="small" (click)="loadKsefStatus()">
+            <ion-icon slot="start" name="refresh-outline"></ion-icon>
+            {{ 'COMMON.REFRESH' | translate }}
+          </ion-button>
+        </ion-item>
+      </ion-list>
+
+      <ion-list class="aList" *ngIf="ksefConfigLoaded && configurations.financesConfig?.ksefConfig as ksef">
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.FINANCES_KSEF_TITLE' | translate }}</h2>

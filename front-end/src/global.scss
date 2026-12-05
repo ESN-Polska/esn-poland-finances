@@ -540,6 +540,16 @@ ion-modal.creditsModal {
   }
 }
 
+ion-modal.userDetailsModal {
+  @media only screen and (min-width: 768px) {
+    --width: 820px;
+    --max-width: 92vw;
+    --height: 88vh;
+    --max-height: 920px;
+    --border-radius: 14px;
+  }
+}
+
 /*
  * Primary Section Selection Modal
  * -------------------------------------------

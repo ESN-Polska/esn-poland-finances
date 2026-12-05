@@ -299,6 +299,53 @@ export class RequestsService {
   }
 
   /**
+   * Loads submitted requests for a specific user (for reviewers/admins/auditors or the user themselves)
+   */
+  public async getRequestsByUser(
+    userId: string
+  ): Promise<{ requests: FinancialRequest[]; accessDenied?: boolean }> {
+    const cleanTarget = (userId || '').trim().toLowerCase();
+    if (!cleanTarget) return { requests: [] };
+
+    const currentUser = this.appService.currentUser;
+    const isSelf =
+      !!currentUser &&
+      (currentUser.userId?.toLowerCase() === cleanTarget ||
+        currentUser.nickname?.toLowerCase() === cleanTarget ||
+        currentUser.preferredUsername?.toLowerCase() === cleanTarget ||
+        currentUser.email?.toLowerCase() === cleanTarget);
+
+    const canViewAll =
+      currentUser?.isAdministrator ||
+      currentUser?.isManager ||
+      currentUser?.isAuditor ||
+      currentUser?.hasPermission(AppPermission.REQUESTS.VIEW_ALL) ||
+      currentUser?.hasPermission(AppPermission.REQUESTS.MANAGE) ||
+      currentUser?.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
+      currentUser?.hasPermission(AppPermission.REQUESTS.PARENT);
+
+    if (!canViewAll && !isSelf) {
+      return { requests: [], accessDenied: true };
+    }
+
+    try {
+      const apiRequests: any[] = await this.api.getResource('requests', { params: { userId: cleanTarget } });
+      if (Array.isArray(apiRequests)) {
+        const mapped = apiRequests
+          .map((r) => new FinancialRequest(r))
+          .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        return { requests: mapped };
+      }
+      return { requests: [] };
+    } catch (err: any) {
+      if (err?.status === 403 || err?.statusCode === 403 || err?.message?.includes('Access denied')) {
+        return { requests: [], accessDenied: true };
+      }
+      throw err;
+    }
+  }
+
+  /**
    * Update request status and optional reviewer comments / remarks (for managers & administrators)
    */
   public async updateRequestStatus(

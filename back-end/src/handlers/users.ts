@@ -343,6 +343,7 @@ class UsersRC extends ResourceController {
     const includeRoleAssignments = this.queryParams?.roleAssignments === 'true';
     const canViewRoleAssignments =
       this.callerUser?.isAdministrator ||
+      this.callerUser?.isAuditor ||
       this.callerUser?.hasPermission(AppPermission.CONFIGURATIONS.USERS) ||
       this.callerUser?.hasPermission(AppPermission.CONFIGURATIONS.ROLES);
 
