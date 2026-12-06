@@ -120,27 +120,32 @@ export class AppService {
     const langToUse = savedLang || (browserLang && ['en', 'pl'].includes(browserLang) ? browserLang : 'en');
     await this.setLanguage(langToUse);
 
+    // Load saved auth token first so initial configurations request carries auth when available
+    const savedToken = await this._storage.get(TOKEN_KEY);
+    const savedUser = await this._storage.get(USER_KEY);
+    if (savedToken && this.isTokenValid(savedToken)) {
+      this.api.authToken = savedToken;
+      this.tokenSubject.next(savedToken);
+    }
+
     // Load configurations from backend
     await this.loadConfigurations();
 
-    // Load saved auth state
-    const savedToken = await this._storage.get(TOKEN_KEY);
-    const savedUser = await this._storage.get(USER_KEY);
-
     if (savedToken && this.isTokenValid(savedToken)) {
-      this.tokenSubject.next(savedToken);
-      this.api.authToken = savedToken;
-
       let u: User | null = null;
       if (savedUser) {
         u = new User(savedUser);
-        User.applyConfigurationPermissions(u, this.configurations);
+        if ((this.configurations as any)?._hasRoleDefinitions || u.isGuest) {
+          User.applyConfigurationPermissions(u, this.configurations);
+        }
         this.userSubject.next(u);
       } else {
         const parsed = this.parseTokenPayload(savedToken);
         if (parsed) {
           u = new User(parsed);
-          User.applyConfigurationPermissions(u, this.configurations);
+          if ((this.configurations as any)?._hasRoleDefinitions || u.isGuest) {
+            User.applyConfigurationPermissions(u, this.configurations);
+          }
           this.userSubject.next(u);
           await this._storage.set(USER_KEY, parsed);
         }
@@ -177,7 +182,8 @@ export class AppService {
   public async loadConfigurations(): Promise<Configurations> {
     try {
       this.configurations = await this.configurationsService.get();
-      if (this.currentUser) {
+      const hasRoleDefinitions = Boolean((this.configurations as any)?._hasRoleDefinitions);
+      if (this.currentUser && (hasRoleDefinitions || this.currentUser.isGuest)) {
         if (this.isImpersonating) {
           if (this.originalUser) {
             User.applyConfigurationPermissions(this.originalUser, this.configurations);
@@ -221,13 +227,16 @@ export class AppService {
     }
 
     this.api.authToken = token;
+    this.tokenSubject.next(token);
     const payload = this.parseTokenPayload(token);
     await this._storage?.set(TOKEN_KEY, token);
 
     let user: User | null = null;
     if (payload) {
       user = new User(payload);
-      User.applyConfigurationPermissions(user, this.configurations);
+      if ((this.configurations as any)?._hasRoleDefinitions || user.isGuest) {
+        User.applyConfigurationPermissions(user, this.configurations);
+      }
       await this._storage?.set(USER_KEY, JSON.parse(JSON.stringify(user)));
       this.userSubject.next(user);
       this.lastAccessTouchAt = Date.now();
@@ -244,8 +253,11 @@ export class AppService {
       localStorage.removeItem('esn_finances_request_draft');
     } catch (_) {}
 
-    this.tokenSubject.next(token);
-    return user;
+    await this.loadConfigurations().catch(() => {});
+    if (this.currentUser) {
+      await this._storage?.set(USER_KEY, JSON.parse(JSON.stringify(this.currentUser)));
+    }
+    return this.currentUser || user;
   }
 
   public async updateCurrentUserRecord(userRecord: any): Promise<void> {
@@ -255,7 +267,9 @@ export class AppService {
     if (userRecord?.primarySectionChosen !== undefined) {
       current.primarySectionChosen = Boolean(userRecord.primarySectionChosen);
     }
-    User.applyConfigurationPermissions(current, this.configurations);
+    if ((this.configurations as any)?._hasRoleDefinitions || current.isGuest) {
+      User.applyConfigurationPermissions(current, this.configurations);
+    }
     const userId = current.userId?.toLowerCase();
     if (current.defaultBankDetails && this._storage) {
       if (userId) {
@@ -275,7 +289,9 @@ export class AppService {
       if (userRecord?.primarySectionChosen !== undefined) {
         this.originalUser.primarySectionChosen = Boolean(userRecord.primarySectionChosen);
       }
-      User.applyConfigurationPermissions(this.originalUser, this.configurations);
+      if ((this.configurations as any)?._hasRoleDefinitions || this.originalUser.isGuest) {
+        User.applyConfigurationPermissions(this.originalUser, this.configurations);
+      }
     }
     await this._storage?.set(USER_KEY, JSON.parse(JSON.stringify(current)));
     this.userSubject.next(current);
@@ -1043,18 +1059,20 @@ export class AppService {
 
   public isLocalUrl(url?: string | null): boolean {
     if (!url) return false;
-    return (
-      url.includes('localhost') ||
-      url.includes('127.0.0.1') ||
-      /192\.168\.\d{1,3}\.\d{1,3}/.test(url) ||
-      /10\.\d{1,3}\.\d{1,3}\.\d{1,3}/.test(url) ||
-      /172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}/.test(url)
-    );
+    try {
+      const parsed = new URL(url.trim());
+      return this.isLocalHost(parsed.hostname.toLowerCase());
+    } catch {
+      return false;
+    }
   }
 
   public getPublicRedirectUri(): string {
+    if (typeof window !== 'undefined' && window.location?.origin && !this.isLocalHost(window.location.hostname)) {
+      return `${window.location.origin.replace(/\/+$/, '')}/auth`;
+    }
     const stage = env.stage || env.idea?.api?.stage || 'dev';
-    const domain = stage === 'prod' ? 'finances.esn-poland.link' : 'dev.finances.esn-poland.link';
+    const domain = stage === 'prod' ? (env.parameters?.frontEndCertificateARN ? 'finances.esn.pl' : 'finances.esn-poland.link') : 'dev.finances.esn-poland.link';
     return `https://${domain}/auth`;
   }
 
@@ -1089,7 +1107,7 @@ export class AppService {
     // Normalize known routes without '/t/' prefix (e.g. /requests/view/1/2026 -> /t/requests/view/1/2026)
     const cleanLeading = trimmed.replace(/^\/+/, '');
     const firstSegment = cleanLeading.split('/')[0].split('?')[0];
-    const knownTabs = ['requests', 'rules', 'profile', 'configurations', 'credits'];
+    const knownTabs = ['requests', 'finances', 'my-section', 'my-budget', 'rules', 'profile', 'configurations', 'credits'];
     if (knownTabs.includes(firstSegment)) {
       trimmed = `/t/${cleanLeading}`;
     }

@@ -284,7 +284,10 @@ export class GuestInviteModalComponent implements OnInit {
           inviteId: this.createdInvitation.id,
           lang: this.guestEmailLang,
           subject: this.customizeEmail && this.guestEmailSubject.trim() ? this.guestEmailSubject.trim() : undefined,
-          content: this.customizeEmail && this.guestEmailMessage.trim() ? this.guestEmailMessage.trim().replace(/\n/g, '<br />') : undefined
+          content:
+            this.customizeEmail && this.guestEmailMessage.trim()
+              ? this.escapeHtml(this.guestEmailMessage.trim()).replace(/\n/g, '<br />')
+              : undefined
         });
 
         const toast = await this.toastCtrl.create({
@@ -311,6 +314,15 @@ export class GuestInviteModalComponent implements OnInit {
     }
 
     this.modalCtrl.dismiss({ invitation: this.createdInvitation });
+  }
+
+  private escapeHtml(str: string): string {
+    return str
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   public close(): void {

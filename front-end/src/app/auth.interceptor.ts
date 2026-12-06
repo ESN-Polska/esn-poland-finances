@@ -33,9 +33,9 @@ export class AuthInterceptor implements HttpInterceptor {
               );
             if (
               (error.status === 401 ||
-                (error.status === 403 && (appService.configurations?.appLocked || isSuspended))) &&
-              appService.isAuthenticated &&
-              !appService.currentUser?.isAdministrator
+                (error.status === 403 &&
+                  ((appService.configurations?.appLocked && !appService.currentUser?.isAdministrator) || isSuspended))) &&
+              appService.isAuthenticated
             ) {
               if (isSuspended) {
                 appService.logout('suspended');

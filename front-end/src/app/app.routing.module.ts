@@ -32,7 +32,7 @@ const routes: Routes = [
         const url = state?.url || '';
         const clean = url.replace(/^\/+/, '');
         const firstSegment = clean.split('/')[0].split('?')[0];
-        const knownTabs = ['home', 'rules', 'requests', 'profile', 'configurations', 'credits'];
+        const knownTabs = ['home', 'rules', 'requests', 'finances', 'my-section', 'my-budget', 'profile', 'configurations', 'credits'];
         if (knownTabs.includes(firstSegment)) {
           return router.parseUrl('/t/' + clean);
         }

@@ -10,7 +10,12 @@ export class ConfigurationsService {
    * Load the platform configurations from the backend.
    */
   async get(): Promise<Configurations> {
-    return new Configurations(await this.api.getResource('configurations'));
+    const raw = await this.api.getResource('configurations');
+    const cfg = new Configurations(raw);
+    (cfg as any)._hasRoleDefinitions = Boolean(
+      raw && typeof raw === 'object' && ('administratorsIds' in raw || 'customRoles' in raw)
+    );
+    return cfg;
   }
 
   /**

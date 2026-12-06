@@ -18,6 +18,7 @@ export class AuthPage implements OnInit {
   public isGuestLogin = false;
   public guestErrorKey: string | null = null;
   public pendingGuestToken: string | null = null;
+  private isHandlingAuthCallback = false;
 
   public get isGuestInvitation(): boolean {
     return !!this.pendingGuestToken && !this.guestErrorKey && !this.isAppLocked;
@@ -65,15 +66,15 @@ export class AuthPage implements OnInit {
 
   public openTermsOfService(): void {
     const url = this.appService.configurations?.termsOfServiceURL;
-    if (url) {
-      window.open(url, '_blank');
+    if (url && /^https?:\/\//i.test(url.trim())) {
+      window.open(url.trim(), '_blank', 'noopener,noreferrer');
     }
   }
 
   public openPrivacyPolicy(): void {
     const url = this.appService.configurations?.privacyPolicyURL;
-    if (url) {
-      window.open(url, '_blank');
+    if (url && /^https?:\/\//i.test(url.trim())) {
+      window.open(url.trim(), '_blank', 'noopener,noreferrer');
     }
   }
 
@@ -120,6 +121,12 @@ export class AuthPage implements OnInit {
       ]
     });
     await actionSheet.present();
+  }
+
+  public ionViewWillEnter(): void {
+    if (!this.isHandlingAuthCallback) {
+      this.isProcessing = false;
+    }
   }
 
   public async ngOnInit(): Promise<void> {
@@ -182,18 +189,30 @@ export class AuthPage implements OnInit {
       ) {
         const raw = state.replace('local:', '');
         const parts = raw.split(':');
-        const localTarget = `${parts[0]}:${parts[1]}`;
-        const verifier = parts[2] || sessionStorage.getItem('oauth_verifier') || '';
-        const bounceReturnUrl =
-          (parts[3] ? decodeURIComponent(parts.slice(3).join(':')) : null) ||
-          this.returnUrl ||
-          this.route.snapshot.queryParamMap.get('returnUrl') ||
-          this.appService.getReturnUrl();
-        const returnUrlQuery = bounceReturnUrl ? `&returnUrl=${encodeURIComponent(bounceReturnUrl)}` : '';
-        window.location.href = `http://${localTarget}/auth?code=${encodeURIComponent(code)}&v=${encodeURIComponent(verifier)}${returnUrlQuery}`;
-        return;
+        const targetHost = (parts[0] || '').trim().toLowerCase();
+        const targetPort = (parts[1] || '').trim();
+        const portNum = Number(targetPort);
+        if (
+          this.appService.isLocalHost(targetHost) &&
+          /^\d{1,5}$/.test(targetPort) &&
+          portNum >= 1 &&
+          portNum <= 65535
+        ) {
+          const localTarget = `${targetHost}:${targetPort}`;
+          const verifier = parts[2] || sessionStorage.getItem('oauth_verifier') || '';
+          const bounceReturnUrl =
+            (parts[3] ? this.appService.getValidReturnUrl(decodeURIComponent(parts.slice(3).join(':'))) : null) ||
+            this.returnUrl ||
+            this.route.snapshot.queryParamMap.get('returnUrl') ||
+            this.appService.getReturnUrl();
+          const validBounce = this.appService.getValidReturnUrl(bounceReturnUrl);
+          const returnUrlQuery = validBounce ? `&returnUrl=${encodeURIComponent(validBounce)}` : '';
+          window.location.href = `http://${localTarget}/auth?code=${encodeURIComponent(code)}&v=${encodeURIComponent(verifier)}${returnUrlQuery}`;
+          return;
+        }
       }
 
+      this.isHandlingAuthCallback = true;
       this.isProcessing = true;
       try {
         const codeVerifier =
@@ -213,7 +232,6 @@ export class AuthPage implements OnInit {
         return;
       } catch (err: any) {
         console.error('Failed to process OAuth code authentication', err);
-        this.isProcessing = false;
         sessionStorage.removeItem('oauth_verifier');
         sessionStorage.removeItem('oauth_redirect_uri');
         sessionStorage.removeItem('oauth_localhost');
@@ -247,16 +265,22 @@ export class AuthPage implements OnInit {
           position: 'bottom'
         });
         await toast.present();
+      } finally {
+        this.isHandlingAuthCallback = false;
+        this.isProcessing = false;
       }
     } else if (guestToken) {
       this.pendingGuestToken = guestToken;
     } else if (queryToken) {
+      this.isHandlingAuthCallback = true;
       this.isProcessing = true;
       try {
         await this.appService.setToken(queryToken);
         await this.navigateToReturnUrlOrHome();
       } catch (err) {
         console.error('Failed to process authentication token', err);
+      } finally {
+        this.isHandlingAuthCallback = false;
         this.isProcessing = false;
       }
     } else if (this.appService.isAuthenticated) {
@@ -325,7 +349,7 @@ export class AuthPage implements OnInit {
     }
   }
 
-  public login(): void {
+  public async login(): Promise<void> {
     this.isProcessing = true;
     const queryReturnUrl = this.returnUrl || this.route.snapshot.queryParamMap.get('returnUrl');
     const resolvedReturnUrl =
@@ -334,7 +358,13 @@ export class AuthPage implements OnInit {
     if (resolvedReturnUrl) {
       this.appService.setReturnUrl(resolvedReturnUrl);
     }
-    this.appService.startLoginFlow(resolvedReturnUrl || undefined);
+    try {
+      await this.appService.startLoginFlow(resolvedReturnUrl || undefined);
+    } catch (err) {
+      console.error('Failed to start OAuth login flow', err);
+      this.isProcessing = false;
+      await this.showToast('AUTH.LOGIN_FAILED', 'danger');
+    }
   }
 
   private async navigateToReturnUrlOrHome(): Promise<void> {

@@ -230,6 +230,9 @@ export class EmailTemplateComponent implements OnInit {
       return styleBlock.replace(/\bbody\s*\{/gi, '.emailPreviewFrame, body {');
     });
 
+    // Defense-in-depth: strip script tags; template is also rendered inside <iframe sandbox="">
+    rendered = rendered.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '');
+
     this.previewHtml = this.sanitizer.bypassSecurityTrustHtml(rendered);
   }
 
