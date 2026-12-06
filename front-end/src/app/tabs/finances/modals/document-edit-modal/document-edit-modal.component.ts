@@ -18,6 +18,7 @@ import {
 } from '@models/accounting-document.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AdvanceRecord, DelegationRecord } from '@models/subledgers.model';
+import { DocumentInboxDraftFields, DocumentInboxItem } from '@models/document-inbox.model';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import {
   extractOcrAmount,
@@ -60,13 +61,15 @@ const OCR_FIELD_META: Record<OcrFieldKey, { labelKey: string; kind: OcrTargetFie
   workingNotes: { labelKey: 'FINANCES.DOCUMENTS.SECTION_WORKING_NOTES', kind: 'text' }
 };
 import { FinancesService } from '../../../../services/finances.service';
+import { computeAvailableYears } from '../../../../services/finances-state.service';
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { AppService } from '../../../../app.service';
 import { MediaService } from '../../../../common/media.service';
 import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
 import { CompensationModalComponent } from '../compensation-modal/compensation-modal.component';
 import { fetchNbpRateBeforeDate } from '../../utils/nbp-currency.util';
-import { confirmFinancesDrawerContinue } from '../../utils/finances-drawer.util';
+import { FinancesDrawerEditor, confirmFinancesDrawerContinue, confirmInboxDrawerContinue } from '../../utils/finances-drawer.util';
+import { InboxDuplicateMatch } from '../../services/document-inbox-queue.service';
 import { formatFinanceAmount } from '../../../../utils/number-utils';
 
 @Component({
@@ -74,7 +77,7 @@ import { formatFinanceAmount } from '../../../../utils/number-utils';
   templateUrl: './document-edit-modal.component.html',
   styleUrls: ['./document-edit-modal.component.scss']
 })
-export class DocumentEditModalComponent implements OnInit, OnChanges {
+export class DocumentEditModalComponent implements OnInit, OnChanges, FinancesDrawerEditor {
   private alertCtrl = inject(AlertController);
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
@@ -92,6 +95,12 @@ export class DocumentEditModalComponent implements OnInit, OnChanges {
   @Input() leftPaneMode: 'TABLE' | 'PREVIEW' = 'TABLE';
   @Input() hasPrevDocument: boolean = false;
   @Input() hasNextDocument: boolean = false;
+  @Input() inboxItem?: DocumentInboxItem;
+  @Input() inboxPositionIndex: number = 0;
+  @Input() inboxTotalCount: number = 0;
+  @Input() inboxHasPrev: boolean = false;
+  @Input() inboxHasNext: boolean = false;
+  @Input() inboxDuplicateMatch?: InboxDuplicateMatch | null;
 
   @Output() leftPaneModeChange = new EventEmitter<'TABLE' | 'PREVIEW'>();
   @Output() navigateDocument = new EventEmitter<'PREV' | 'NEXT'>();
@@ -100,6 +109,13 @@ export class DocumentEditModalComponent implements OnInit, OnChanges {
   @Output() attachmentsUpdated = new EventEmitter<DocumentAttachmentItem[]>();
   @Output() openRelatedDocument = new EventEmitter<{ docId: string; year?: number }>();
   @Output() openCompensationRequested = new EventEmitter<{ compId?: string; preselectedDoc?: DocumentRecord }>();
+  @Output() saveInboxDraftRequested = new EventEmitter<DocumentInboxItem>();
+  @Output() removeInboxItemRequested = new EventEmitter<void>();
+  @Output() backToInboxListRequested = new EventEmitter<void>();
+  @Output() navigateInbox = new EventEmitter<'PREV' | 'NEXT'>();
+
+  public inboxTargetYear: number = new Date().getFullYear();
+  private inboxYearManuallySet: boolean = false;
 
   public isNew: boolean = true;
   public loading: boolean = false;
@@ -188,7 +204,11 @@ export class DocumentEditModalComponent implements OnInit, OnChanges {
   }
 
   ngOnChanges(changes: SimpleChanges): void {
-    if ((changes['document'] && !changes['document'].firstChange) || (changes['year'] && !changes['year'].firstChange)) {
+    if (
+      (changes['document'] && !changes['document'].firstChange) ||
+      (changes['inboxItem'] && !changes['inboxItem'].firstChange) ||
+      (changes['year'] && !changes['year'].firstChange)
+    ) {
       this.initFromInputs();
     }
   }
@@ -203,8 +223,86 @@ export class DocumentEditModalComponent implements OnInit, OnChanges {
     this.autoSuggestedBudgetCode = undefined;
     this.activeOcrFieldKey = null;
     this.lastFocusedOcrEl = null;
+    this.inboxYearManuallySet = false;
 
-    if (this.document) {
+    if (this.inboxItem) {
+      const draft = this.inboxItem.draftFields || {};
+      this.isNew = true;
+      this.docType = draft.documentType === 'REVENUE' ? 'REVENUE' : 'COST';
+      this.invoiceNumber = draft.invoiceNumber || '';
+      this.ksefNumber = draft.ksefNumber || '';
+      this.issuedBy = draft.issuedBy || '';
+      this.issuedByTaxId = draft.issuedByTaxId || '';
+      this.issuedTo = draft.issuedTo || '';
+      this.issuedToTaxId = draft.issuedToTaxId || '';
+      this.applyDefaultEntityForDocType(this.docType);
+      this.issuedOn = (draft.issuedOn || '').substring(0, 10) || new Date().toISOString().substring(0, 10);
+      this.saleDate = (draft.saleDate || '').substring(0, 10);
+      this.paymentDeadline = (draft.paymentDeadline || '').substring(0, 10);
+
+      const draftCurr = String(draft.currency || 'PLN').toUpperCase();
+      if (draftCurr === 'EUR') {
+        this.currency = 'EUR';
+        this.originalCurrency = '';
+        this.selectedCurrency = 'EUR';
+      } else if (draftCurr !== 'PLN' && (NBP_TABLE_A_OTHER_CURRENCIES as readonly string[]).includes(draftCurr)) {
+        this.currency = 'PLN';
+        this.originalCurrency = draftCurr;
+        this.selectedCurrency = draftCurr;
+      } else {
+        this.currency = 'PLN';
+        this.originalCurrency = '';
+        this.selectedCurrency = 'PLN';
+      }
+
+      this.invoiceSubtotalGrossAmount = undefined;
+      this.settlementCharges = [];
+      this.isVatDeductible = true;
+      this.exchangeRate = undefined;
+      this.exchangeDate = undefined;
+      this.manualExchangeRate = false;
+      this.displayGrossAmount = draft.grossAmount !== undefined ? Number(draft.grossAmount) : null;
+      if (draft.vatAmount !== undefined) {
+        this.displayVatAmount = Number(draft.vatAmount) || 0;
+      } else if (draft.grossAmount !== undefined && draft.netAmount !== undefined) {
+        this.displayVatAmount = Math.max(
+          0,
+          Math.round((Number(draft.grossAmount) - Number(draft.netAmount)) * 100) / 100
+        );
+      } else {
+        this.displayVatAmount = 0;
+      }
+
+      this.paymentOrigin = 'TRANSACTIONS';
+      this.linkedAdvanceId = undefined;
+      this.linkedAdvanceAmount = undefined;
+      this.linkedDelegationId = undefined;
+      this.linkedTransactions = [];
+      this.ksefInvoiceType = '';
+      this.ksefCorrectedInvoiceNumbers = [];
+      this.ksefCorrectedKsefNumbers = [];
+      this.documentRelations = [];
+      this.correctionGroupId = '';
+      this.correctionGroupMembers = [];
+      this.groupTargetGrossAmount = undefined;
+      this.groupNetPaidAmount = undefined;
+      this.linkedCompensations = [];
+      this.notes = draft.notes || '';
+      this.workingNotes = '';
+      this.attachments = this.inboxItem.attachment ? [{ ...this.inboxItem.attachment }] : [];
+      this.codeAllocations = [{ code: '', allocatedGrossAmount: 0, allocatedNetAmount: 0 }];
+      this.lastSyncedSingleAllocAmount = 0;
+      this.syncAmountsFromDisplay();
+
+      const detectedYr = Number(draft.year);
+      const issuedYr = /^\d{4}/.test(this.issuedOn) ? Number(this.issuedOn.slice(0, 4)) : NaN;
+      this.inboxTargetYear =
+        Number.isFinite(detectedYr) && detectedYr >= 2000
+          ? detectedYr
+          : Number.isFinite(issuedYr) && issuedYr >= 2000
+          ? issuedYr
+          : this.year;
+    } else if (this.document) {
       this.isNew = false;
       this.docType = this.document.documentType || 'COST';
       this.invoiceNumber = this.document.invoiceNumber || '';
@@ -419,8 +517,99 @@ export class DocumentEditModalComponent implements OnInit, OnChanges {
         })),
       attachments: this.attachments.map((att) => att.fileId || att.s3Key || att.fileName),
       notes: this.notes.trim(),
-      workingNotes: this.workingNotes.trim()
+      workingNotes: this.workingNotes.trim(),
+      inboxTargetYear: this.inboxItem ? this.inboxTargetYear : undefined
     });
+  }
+
+  public get effectiveYear(): number {
+    return this.inboxItem ? this.inboxTargetYear : this.year;
+  }
+
+  public isYearClosed(yr: number): boolean {
+    return Boolean(this.app.configurations?.financesConfig?.closedYears?.[String(yr)]?.isClosed);
+  }
+
+  public get isEffectiveYearClosed(): boolean {
+    return this.isYearClosed(this.effectiveYear);
+  }
+
+  public get availableInboxYears(): number[] {
+    const configured = computeAvailableYears(this.app.configurations?.financesConfig?.firstYear);
+    const set = new Set<number>([this.year, this.inboxTargetYear, ...configured]);
+    return Array.from(set)
+      .filter((y) => Number.isFinite(y) && y >= 2000 && y <= 2100)
+      .sort((a, b) => b - a);
+  }
+
+  public onInboxTargetYearChange(val: number): void {
+    this.inboxYearManuallySet = true;
+    this.inboxTargetYear = Number(val) || this.year;
+    void this.loadPrerequisites();
+  }
+
+  public onIssuedOnChanged(): void {
+    if (this.inboxItem && !this.inboxYearManuallySet && /^\d{4}-/.test(this.issuedOn)) {
+      const yr = Number(this.issuedOn.slice(0, 4));
+      if (Number.isFinite(yr) && yr >= 2000 && yr <= 2100 && yr !== this.inboxTargetYear) {
+        this.inboxTargetYear = yr;
+      }
+    }
+    this.onFxDateChange();
+  }
+
+  public hasOcrAutoValue(fieldKey: string): boolean {
+    return Boolean(this.inboxItem?.fieldConfidence?.[fieldKey]);
+  }
+
+  public buildInboxDraftFields(): DocumentInboxDraftFields {
+    return {
+      year: this.inboxTargetYear,
+      documentType: this.docType === 'REVENUE' ? 'REVENUE' : 'COST',
+      invoiceNumber: this.invoiceNumber.trim() || undefined,
+      ksefNumber: this.ksefNumber.trim() || undefined,
+      issuedOn: this.issuedOn || undefined,
+      saleDate: this.saleDate || undefined,
+      paymentDeadline: this.paymentDeadline || undefined,
+      issuedBy: this.issuedBy.trim() || undefined,
+      issuedByTaxId: this.issuedByTaxId.trim() || undefined,
+      issuedTo: this.issuedTo.trim() || undefined,
+      issuedToTaxId: this.issuedToTaxId.trim() || undefined,
+      currency: this.selectedCurrency || 'PLN',
+      grossAmount: this.isGrossAmountMissing ? undefined : Number(this.displayGrossAmount),
+      netAmount: this.displayNetAmount,
+      vatAmount: this.displayVatAmount,
+      notes: this.notes.trim() || undefined
+    };
+  }
+
+  public async saveInboxDraftAndReturn(): Promise<boolean> {
+    if (!this.inboxItem || this.isSaving) return false;
+    this.isSaving = true;
+    try {
+      this.inboxItem.draftFields = this.buildInboxDraftFields();
+      const saved = await this.financesService.saveDocumentInboxItem(this.inboxItem);
+      this.inboxItem = saved;
+      this.initialSnapshot = this.buildDirtySnapshot();
+      this.saveInboxDraftRequested.emit(saved);
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.INBOX.SAVE_DRAFT_SUCCESS'),
+        duration: 2000,
+        color: 'success'
+      });
+      await toast.present();
+      return true;
+    } catch (err: any) {
+      const toast = await this.toastCtrl.create({
+        message: err?.message || this.translate.instant('FINANCES.DOCUMENTS.SAVE_ERROR'),
+        duration: 3500,
+        color: 'danger'
+      });
+      await toast.present();
+      return false;
+    } finally {
+      this.isSaving = false;
+    }
   }
 
   public hasUnsavedChanges(): boolean {
@@ -566,24 +755,25 @@ export class DocumentEditModalComponent implements OnInit, OnChanges {
     const isUnmodified = () => this.buildDirtySnapshot() === baselineSnapshot;
     this.loading = true;
     try {
-      const openYears = [this.year];
-      if (!this.app.configurations?.isYearClosed?.(this.year - 1)) openYears.push(this.year - 1);
-      if (!this.app.configurations?.isYearClosed?.(this.year + 1)) openYears.push(this.year + 1);
+      const activeYr = this.effectiveYear;
+      const openYears = [activeYr];
+      if (!this.app.configurations?.isYearClosed?.(activeYr - 1)) openYears.push(activeYr - 1);
+      if (!this.app.configurations?.isYearClosed?.(activeYr + 1)) openYears.push(activeYr + 1);
 
       const needLazyKsefXml =
         !this.isNew &&
         Boolean(this.document?.id) &&
         Boolean(this.document?.ksefXmlS3Key) &&
-        !this.app.configurations?.isYearClosed?.(this.year) &&
+        !this.app.configurations?.isYearClosed?.(activeYr) &&
         (!this.document?.ksefSettlementChecked ||
           (String(this.ksefInvoiceType || '').toUpperCase().startsWith('KOR') &&
             this.ksefCorrectedInvoiceNumbers.length === 0 &&
             this.ksefCorrectedKsefNumbers.length === 0));
 
       const [advances, delegations, transactions, freshDoc, ...yearDocLists] = await Promise.all([
-        this.financesService.getAdvances(this.year).catch(() => []),
-        this.financesService.getDelegations(this.year).catch(() => []),
-        this.financesService.getTransactions(this.year).catch(() => []),
+        this.financesService.getAdvances(activeYr).catch(() => []),
+        this.financesService.getDelegations(activeYr).catch(() => []),
+        this.financesService.getTransactions(activeYr).catch(() => []),
         needLazyKsefXml && this.document?.id
           ? this.financesService.getDocumentById(this.document.id).catch(() => null)
           : Promise.resolve(null),
@@ -1010,7 +1200,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges {
   }
 
   public get canSubmitDocument(): boolean {
-    return !this.isSaving;
+    return !this.isSaving && (!this.inboxItem || !this.isEffectiveYearClosed);
   }
 
   public get hasCorrectionGroup(): boolean {
@@ -1669,8 +1859,18 @@ export class DocumentEditModalComponent implements OnInit, OnChanges {
       return null;
     }
 
+    if (this.inboxItem && this.isEffectiveYearClosed) {
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.INBOX.CLOSED_YEAR_WARNING', { year: this.effectiveYear }),
+        duration: 3500,
+        color: 'warning'
+      });
+      await toast.present();
+      return null;
+    }
+
     const docData: any = this.document ? { ...this.document } : {};
-    docData.year = this.year;
+    docData.year = this.effectiveYear;
     docData.documentType = this.docType;
     docData.invoiceNumber = this.invoiceNumber.trim();
     docData.ksefNumber = this.ksefNumber.trim() || undefined;
@@ -1851,12 +2051,44 @@ export class DocumentEditModalComponent implements OnInit, OnChanges {
     }
   }
 
-  public dismiss(): void {
+  public async onInboxBackClick(): Promise<void> {
+    if (this.embeddedMode) {
+      this.backToInboxListRequested.emit();
+      return;
+    }
+    const canLeave = await confirmInboxDrawerContinue(this.alertCtrl, this.translate, this);
+    if (!canLeave) return;
+    await this.modalCtrl.dismiss({ inboxAction: 'BACK' }, 'inboxAction');
+  }
+
+  public async onInboxNavigateClick(dir: 'PREV' | 'NEXT'): Promise<void> {
+    if (this.embeddedMode) {
+      this.navigateInbox.emit(dir);
+      return;
+    }
+    const canLeave = await confirmInboxDrawerContinue(this.alertCtrl, this.translate, this);
+    if (!canLeave) return;
+    await this.modalCtrl.dismiss({ inboxAction: dir }, 'inboxAction');
+  }
+
+  public onInboxRemoveClick(): void {
+    if (this.embeddedMode) {
+      this.removeInboxItemRequested.emit();
+      return;
+    }
+    void this.modalCtrl.dismiss({ inboxAction: 'REMOVE' }, 'inboxAction');
+  }
+
+  public async dismiss(): Promise<void> {
     if (this.embeddedMode) {
       this.closedPanel.emit(this.hasExternalChanges ? { externalChanges: true } : {});
       return;
     }
-    this.modalCtrl.dismiss(
+    if (this.inboxItem) {
+      const canLeave = await confirmInboxDrawerContinue(this.alertCtrl, this.translate, this);
+      if (!canLeave) return;
+    }
+    await this.modalCtrl.dismiss(
       this.hasExternalChanges ? { externalChanges: true } : null,
       'cancel'
     );

@@ -45,6 +45,7 @@ function extractHostname(hostOrUrl?: string | null): string {
   }
 }
 
+/** Allows only loopback and RFC 1918 LAN hosts so local Ionic dev servers can complete OAuth without opening arbitrary redirects. */
 function isPrivateOrLocalHostname(hostname: string): boolean {
   if (!hostname) return false;
   if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1') {
@@ -60,6 +61,7 @@ function isLocalHost(hostOrUrl?: string | null): boolean {
   return isPrivateOrLocalHostname(extractHostname(hostOrUrl));
 }
 
+/** Constrains public OAuth redirects to HTTPS `/auth` on explicitly allowlisted application domains to prevent token/code leakage. */
 function resolveAllowedPublicRedirectUri(candidate?: string | null): string | null {
   if (!candidate || typeof candidate !== 'string') return null;
   try {

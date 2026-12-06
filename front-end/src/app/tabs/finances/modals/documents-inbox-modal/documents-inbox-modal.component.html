@@ -1,0 +1,226 @@
+<!-- Desktop Embedded Split-Workspace Drawer Mode -->
+<app-finances-drawer-shell
+  *ngIf="embeddedMode; else modalInboxTpl"
+  [title]="'FINANCES.INBOX.TITLE' | translate"
+  [badge]="pendingCount > 0 ? '' + pendingCount : ''"
+  [showPaneSwitch]="false"
+  [showNavigation]="false"
+  [showSaveButton]="false"
+  (closeClicked)="dismiss()"
+>
+  <ng-container *ngTemplateOutlet="inboxBodyTpl"></ng-container>
+</app-finances-drawer-shell>
+
+<ng-template #modalInboxTpl>
+  <ion-header>
+    <ion-toolbar color="primary">
+      <ion-title>
+        {{ 'FINANCES.INBOX.TITLE' | translate }}
+        <span class="titleCountBadge" *ngIf="pendingCount > 0">({{ pendingCount }})</span>
+      </ion-title>
+      <ion-buttons slot="end">
+        <ion-button (click)="dismiss()">
+          <ion-icon slot="icon-only" name="close"></ion-icon>
+        </ion-button>
+      </ion-buttons>
+    </ion-toolbar>
+  </ion-header>
+
+  <ion-content class="modalContent">
+    <ng-container *ngTemplateOutlet="inboxBodyTpl"></ng-container>
+  </ion-content>
+</ng-template>
+
+<ng-template #inboxBodyTpl>
+  <div class="inboxContainer">
+    <p class="inboxDesc">{{ 'FINANCES.INBOX.DESC' | translate }}</p>
+
+    <!-- Multi-file PDF & Image Dropzone -->
+    <label
+      *ngIf="canEdit"
+      class="dropzoneCard"
+      [class.dragOver]="isDragOver"
+      (dragover)="onDragOver($event)"
+      (dragleave)="onDragLeave($event)"
+      (drop)="onDrop($event)"
+    >
+      <input
+        type="file"
+        multiple
+        accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,application/pdf,image/png,image/jpeg,image/tiff"
+        hidden
+        (change)="onFileInputChange($event)"
+      />
+      <div class="dropIconWrap">
+        <ion-icon name="cloud-upload-outline"></ion-icon>
+      </div>
+      <div class="dropTextBlock">
+        <strong>{{ 'FINANCES.INBOX.DROPZONE_TITLE' | translate }}</strong>
+        <span>{{ 'FINANCES.INBOX.DROPZONE_HINT' | translate }}</span>
+      </div>
+    </label>
+
+    <!-- Action Bar -->
+    <div class="inboxToolbarRow">
+      <div class="toolbarLeft">
+        <span class="queueStats" *ngIf="items.length > 0">
+          {{ 'FINANCES.INBOX.QUEUE_COUNT' | translate:{ count: items.length } }}
+        </span>
+      </div>
+      <div class="toolbarBtns">
+        <ion-button fill="outline" size="small" color="medium" (click)="refreshInbox()" [disabled]="loading">
+          <ion-icon slot="start" name="refresh-outline"></ion-icon>
+          {{ 'COMMON.REFRESH' | translate }}
+        </ion-button>
+        <ion-button
+          *ngIf="reviewableItems.length > 0"
+          fill="solid"
+          size="small"
+          color="primary"
+          (click)="startReviewAll()"
+        >
+          <ion-icon slot="start" name="play-outline"></ion-icon>
+          {{ 'FINANCES.INBOX.START_REVIEW_BTN' | translate:{ count: reviewableItems.length } }}
+        </ion-button>
+      </div>
+    </div>
+
+    <!-- Active Transient Uploads -->
+    <div class="transientList" *ngIf="transientUploads.length > 0">
+      <div class="transientRow" *ngFor="let up of transientUploads" [class.hasError]="up.phase === 'ERROR'">
+        <ion-spinner *ngIf="up.phase !== 'ERROR'" name="crescent" class="upSpinner"></ion-spinner>
+        <ion-icon *ngIf="up.phase === 'ERROR'" name="alert-circle-outline" color="danger"></ion-icon>
+        <div class="upInfo">
+          <strong>{{ up.fileName }}</strong>
+          <span>
+            {{
+              (up.phase === 'UPLOADING'
+                ? 'FINANCES.INBOX.PHASE_UPLOADING'
+                : up.phase === 'OCR'
+                ? 'FINANCES.INBOX.PHASE_OCR'
+                : 'FINANCES.INBOX.PHASE_ERROR') | translate
+            }}
+            <ng-container *ngIf="up.errorMessage"> — {{ up.errorMessage }}</ng-container>
+          </span>
+        </div>
+        <button
+          *ngIf="up.phase === 'ERROR'"
+          type="button"
+          class="iconActionBtn"
+          (click)="queueService.dismissTransientError(up.localId)"
+        >
+          <ion-icon name="close-outline"></ion-icon>
+        </button>
+      </div>
+    </div>
+
+    <!-- Loading -->
+    <div class="loadingBox" *ngIf="loading && items.length === 0">
+      <ion-spinner name="crescent" color="primary"></ion-spinner>
+      <span>{{ 'COMMON.LOADING' | translate }}</span>
+    </div>
+
+    <!-- Empty State -->
+    <div class="emptyInboxState" *ngIf="!loading && items.length === 0 && transientUploads.length === 0">
+      <ion-icon name="file-tray-outline"></ion-icon>
+      <h4>{{ 'FINANCES.INBOX.EMPTY_TITLE' | translate }}</h4>
+      <p>{{ 'FINANCES.INBOX.EMPTY_DESC' | translate }}</p>
+    </div>
+
+    <!-- Persisted Queue Items -->
+    <div class="inboxItemsList" *ngIf="items.length > 0">
+      <div
+        class="inboxItemCard"
+        *ngFor="let item of items"
+        [class.isPending]="item.status === 'OCR_PENDING'"
+        [class.isError]="item.status === 'ERROR'"
+        [class.isDuplicate]="duplicateMap.has(item.id)"
+        (click)="reviewItem(item)"
+      >
+        <div class="itemTopRow">
+          <div class="itemTitleWrap">
+            <span class="fmtBadge">{{ getFormatLabel(item) }}</span>
+            <strong class="fileName">{{ item.attachment?.fileName }}</strong>
+          </div>
+          <div class="itemBadges">
+            <span class="dupBadge" *ngIf="duplicateMap.get(item.id) as dup">
+              <ion-icon name="copy-outline"></ion-icon>
+              {{ 'FINANCES.INBOX.POSSIBLE_DUPLICATE_TAG' | translate:{ num: dup.invoiceNumber } }}
+            </span>
+            <span class="statusBadge pending" *ngIf="item.status === 'OCR_PENDING'">
+              <ion-spinner name="dots"></ion-spinner>
+              {{ 'FINANCES.INBOX.STATUS_OCR_PENDING' | translate }}
+            </span>
+            <span class="statusBadge ready" *ngIf="item.status === 'READY'">
+              {{ 'FINANCES.INBOX.STATUS_READY' | translate }}
+            </span>
+            <span class="statusBadge warn" *ngIf="item.status === 'NEEDS_REVIEW'">
+              {{ 'FINANCES.INBOX.STATUS_NEEDS_REVIEW' | translate }}
+            </span>
+            <span class="statusBadge err" *ngIf="item.status === 'ERROR'">
+              {{ 'FINANCES.INBOX.STATUS_ERROR' | translate }}
+            </span>
+          </div>
+        </div>
+
+        <!-- Extracted Summary Preview -->
+        <div class="extractedPreview" *ngIf="item.status !== 'OCR_PENDING'">
+          <span class="previewChip type" [class.rev]="item.draftFields?.documentType === 'REVENUE'">
+            {{
+              (item.draftFields?.documentType === 'REVENUE'
+                ? 'FINANCES.DOCUMENTS.TYPE_REVENUE'
+                : 'FINANCES.DOCUMENTS.TYPE_COST') | translate
+            }}
+          </span>
+          <span class="previewVal strong" *ngIf="item.draftFields?.invoiceNumber">
+            {{ item.draftFields.invoiceNumber }}
+          </span>
+          <span class="previewVal" *ngIf="getCounterpartyPreview(item) as party">
+            {{ party }}
+          </span>
+          <span class="previewVal" *ngIf="item.draftFields?.issuedOn">
+            {{ item.draftFields.issuedOn | appDate }}
+          </span>
+          <span class="previewVal amount" *ngIf="item.draftFields?.grossAmount !== undefined">
+            {{ item.draftFields.grossAmount | financeNumber:{ currency: item.draftFields.currency || 'PLN' } }}
+          </span>
+        </div>
+
+        <div class="itemErrorMsg" *ngIf="item.status === 'ERROR' && item.ocrSummary?.errorMessage">
+          {{ item.ocrSummary?.errorMessage }}
+        </div>
+
+        <div class="itemActionsRow" (click)="$event.stopPropagation()">
+          <button
+            *ngIf="canEdit && (item.status === 'ERROR' || item.status === 'NEEDS_REVIEW')"
+            type="button"
+            class="rowTextBtn"
+            (click)="retryItemOcr(item, $event)"
+          >
+            <ion-icon name="refresh-outline"></ion-icon>
+            {{ 'FINANCES.INBOX.RETRY_OCR_BTN' | translate }}
+          </button>
+          <button
+            *ngIf="canEdit"
+            type="button"
+            class="rowTextBtn danger"
+            (click)="deleteInboxItem(item, $event)"
+          >
+            <ion-icon name="trash-outline"></ion-icon>
+            {{ 'FINANCES.INBOX.REMOVE_BTN' | translate }}
+          </button>
+          <span class="spacer"></span>
+          <button
+            type="button"
+            class="rowPrimaryBtn"
+            [disabled]="item.status === 'OCR_PENDING'"
+            (click)="reviewItem(item)"
+          >
+            <span>{{ 'FINANCES.INBOX.REVIEW_ITEM_BTN' | translate }}</span>
+            <ion-icon name="chevron-forward-outline"></ion-icon>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</ng-template>

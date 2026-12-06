@@ -2,9 +2,10 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Platform } from '@ionic/angular';
 import { IDEAApiService } from '@idea-ionic/common';
-import { firstValueFrom, Subject } from 'rxjs';
+import { BehaviorSubject, firstValueFrom, Subject } from 'rxjs';
 import { AnnualBudget, BudgetAmendment, BudgetAmendmentDraft, DynamicBudgetCategory } from '@models/annual-budget.model';
 import { DocumentOcrResult, DocumentRecord } from '@models/accounting-document.model';
+import { DocumentInboxItem } from '@models/document-inbox.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { KsefModuleConfiguration } from '@models/configurations.model';
 import { FiscalMonthlyReport } from '@models/fiscal-report.model';
@@ -351,7 +352,19 @@ export class FinancesService {
     contentType?: string;
     forceRefresh?: boolean;
   }): Promise<DocumentOcrResult> {
-    return this.api.postResource(['accounting-documents', 'ocr'], { body: params });
+    let result: DocumentOcrResult = await this.api.postResource(['accounting-documents', 'ocr'], { body: params });
+    // Resume async multi-page PDF Textract job across <20s Lambda slices so API Gateway's 30s limit is never hit
+    for (let attempt = 0; attempt < 6 && result?.inProgress && result?.jobId; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      result = await this.api.postResource(['accounting-documents', 'ocr'], {
+        body: {
+          ...params,
+          forceRefresh: true,
+          jobId: result.jobId
+        }
+      });
+    }
+    return result;
   }
 
   // ==========================================
@@ -750,6 +763,54 @@ export class FinancesService {
         throw new Error(serverMessage);
       }
       throw err;
+    }
+  }
+
+  public documentInboxUpdated$ = new BehaviorSubject<DocumentInboxItem[] | null>(null);
+  private documentInboxCache: { data: DocumentInboxItem[]; expiresAt: number } | null = null;
+
+  public async getDocumentInbox(options?: { forceRefresh?: boolean; skipSign?: boolean }): Promise<DocumentInboxItem[]> {
+    const useCache = !options?.forceRefresh && !options?.skipSign;
+    if (useCache && this.documentInboxCache && this.documentInboxCache.expiresAt > Date.now()) {
+      return this.documentInboxCache.data;
+    }
+    const params: any = {};
+    if (options?.skipSign) {
+      params.skipSign = '1';
+    }
+    const rawList: any[] = await this.api.getResource(['document-inbox'], { params });
+    const list = Array.isArray(rawList) ? rawList.map((x) => new DocumentInboxItem(x)) : [];
+    if (!options?.skipSign) {
+      this.documentInboxCache = { data: list, expiresAt: Date.now() + 60000 };
+      this.documentInboxUpdated$.next(list);
+    }
+    return list;
+  }
+
+  public async saveDocumentInboxItem(item: DocumentInboxItem): Promise<DocumentInboxItem> {
+    const raw = item.id
+      ? await this.api.putResource(['document-inbox', item.id], { body: item })
+      : await this.api.postResource(['document-inbox'], { body: item });
+    const saved = new DocumentInboxItem(raw);
+    const current = this.documentInboxCache?.data || this.documentInboxUpdated$.value || [];
+    const idx = current.findIndex((x) => x.id === saved.id);
+    const nextList = idx >= 0
+      ? current.map((x) => (x.id === saved.id ? saved : x))
+      : [saved, ...current];
+    this.documentInboxCache = { data: nextList, expiresAt: Date.now() + 60000 };
+    this.documentInboxUpdated$.next(nextList);
+    return saved;
+  }
+
+  public async deleteDocumentInboxItem(id: string): Promise<void> {
+    await this.api.deleteResource(['document-inbox', id]);
+    const current = this.documentInboxCache?.data || this.documentInboxUpdated$.value;
+    if (current) {
+      const nextList = current.filter((x) => x.id !== id);
+      this.documentInboxCache = { data: nextList, expiresAt: Date.now() + 60000 };
+      this.documentInboxUpdated$.next(nextList);
+    } else {
+      this.documentInboxCache = null;
     }
   }
 

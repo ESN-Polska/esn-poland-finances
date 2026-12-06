@@ -1,6 +1,6 @@
 {
   "name": "esn-poland-finances-backend",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Serverless AWS CDK backend for ESN Poland Finances",
   "scripts": {
     "lint": "eslint --ext .ts",
@@ -8,7 +8,7 @@
     "compile": "tsc --build",
     "test": "./node_modules/.bin/esbuild test/ksef.test.ts --bundle --platform=node --target=node22 --packages=external --outfile=cdk.out/ksef.test.cjs && ./node_modules/.bin/esbuild test/fxBudgetExecution.test.ts --bundle --platform=node --target=node22 --packages=external --outfile=cdk.out/fxBudgetExecution.test.cjs && ./node_modules/.bin/esbuild test/financesSync.test.ts --bundle --platform=node --target=node22 --packages=external --outfile=cdk.out/financesSync.test.cjs && ./node_modules/.bin/esbuild test/sesRenderedTemplateParser.test.ts --bundle --platform=node --target=node22 --packages=external --outfile=cdk.out/sesRenderedTemplateParser.test.cjs && ./node_modules/.bin/esbuild test/requestEmailLanguage.test.ts --bundle --platform=node --target=node22 --packages=external --outfile=cdk.out/requestEmailLanguage.test.cjs && ./node_modules/.bin/esbuild test/documentOcr.test.ts --bundle --platform=node --target=node22 --packages=external --outfile=cdk.out/documentOcr.test.cjs && ./node_modules/.bin/esbuild test/securityAudit.test.ts --bundle --platform=node --target=node22 --packages=external --outfile=cdk.out/securityAudit.test.cjs && NODE_PATH=\"$PWD/node_modules\" node --test cdk.out/ksef.test.cjs cdk.out/fxBudgetExecution.test.cjs cdk.out/financesSync.test.cjs cdk.out/sesRenderedTemplateParser.test.cjs cdk.out/requestEmailLanguage.test.cjs cdk.out/documentOcr.test.cjs cdk.out/securityAudit.test.cjs",
     "deploy": "cdk deploy",
-    "logs": "aws logs tail /aws/lambda/esn-poland-finances-dev-api-Fn_auth --follow --profile esn-finances",
+    "logs": "aws logs tail /aws/lambda/esn-poland-finances-dev-api-Fn_auth --follow --profile national-assembly",
     "validate:swagger": "node -e \"const p = require('@apidevtools/swagger-parser'); p.validate('swagger.yaml').then(() => console.log('swagger.yaml is valid')).catch(err => { console.error(err); process.exit(1); });\"",
     "cdk": "cdk"
   },

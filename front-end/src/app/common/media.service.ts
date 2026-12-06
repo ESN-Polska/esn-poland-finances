@@ -5,6 +5,7 @@ import { ToastController } from '@ionic/angular';
 export type AttachmentContextType =
   | 'request'
   | 'document'
+  | 'document_inbox'
   | 'subledger'
   | 'fiscal'
   | 'closed_year'

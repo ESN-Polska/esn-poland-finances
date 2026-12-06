@@ -32,6 +32,11 @@ function round2(val: number): number {
   return Math.round((Number(val) || 0) * 100) / 100;
 }
 
+/**
+ * Recomputes a document's paid state (`paidAmount`, `compensatedAmount`, `isPaid`, `status`) from
+ * linked bank transactions, sub-ledger settlements (advances/delegations), mutual compensations,
+ * and correction group totals. Uses 0.01 PLN tolerance for rounding drift.
+ */
 export function recomputeDocumentPaymentState(doc: DocumentRecord): DocumentRecord {
   const txPaidSum = getSignedDocumentCashPaid(doc.documentType, doc.linkedTransactions);
   const isAdvanceSettled =

@@ -46,6 +46,7 @@ export async function fetchNbpEurRateOnOrBefore(targetDate?: string | Date): Pro
     dateObj.setDate(dateObj.getDate() - 1);
   }
 
+  // Retry up to 15 working days backwards to bridge Polish bank holidays or pre-publication hours.
   let attempts = 0;
   while (attempts < 15) {
     const y = dateObj.getFullYear();

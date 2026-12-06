@@ -26,6 +26,7 @@ const apiResources: ResourceController[] = [
   { name: 'sesNotifications' },
   { name: 'budgets', paths: ['/budgets', '/budgets/{year}', '/budgets/{year}/amendments', '/budgets/{year}/export', '/budgets/{year}/amendment-draft'] },
   { name: 'accountingDocuments', paths: ['/accounting-documents', '/accounting-documents/ocr', '/accounting-documents/{id}'] },
+  { name: 'documentInbox', paths: ['/document-inbox', '/document-inbox/{id}'] },
   { name: 'cashflowTransactions', paths: ['/cashflow-transactions', '/cashflow-transactions/import', '/cashflow-transactions/{id}'] },
   { name: 'fiscalReports', paths: ['/fiscal-reports', '/fiscal-reports/{year}', '/fiscal-reports/{year}/{month}'] },
   { name: 'financialSubledgers', paths: ['/financial-subledgers', '/financial-subledgers/{type}', '/financial-subledgers/{type}/{id}'] },
@@ -82,6 +83,9 @@ const tables: { [tableName: string]: DDBTable } = {
         partitionKey: { name: 'ksefNumber', type: DDB.AttributeType.STRING }
       }
     ]
+  },
+  document_inbox: {
+    PK: { name: 'id', type: DDB.AttributeType.STRING }
   },
   cashflow_transactions: {
     PK: { name: 'id', type: DDB.AttributeType.STRING },

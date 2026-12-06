@@ -377,6 +377,7 @@ class AccountingDocumentsRC extends ResourceController {
     const fileName = this.body?.fileName ? String(this.body.fileName).trim() : undefined;
     const contentType = this.body?.contentType ? String(this.body.contentType).trim() : undefined;
     const forceRefresh = Boolean(this.body?.forceRefresh);
+    const jobId = this.body?.jobId ? String(this.body.jobId).trim() : undefined;
 
     let existingDoc: DocumentRecord | null = null;
     if (docId) {
@@ -413,10 +414,19 @@ class AccountingDocumentsRC extends ResourceController {
       fileName: fileName || matchedAtt?.fileName || matchedAtt?.name,
       contentType: contentType || matchedAtt?.contentType,
       existingOcrS3Key: matchedAtt?.ocrS3Key,
-      forceRefresh
+      forceRefresh,
+      jobId,
+      // Keep well below API Gateway HTTP API's 30s integration timeout; client resumes with jobId
+      maxAsyncWaitMs: 18000
     });
 
-    if (existingDoc && matchedAtt && ocrResult.ocrS3Key && matchedAtt.ocrS3Key !== ocrResult.ocrS3Key) {
+    if (
+      !ocrResult.inProgress &&
+      existingDoc &&
+      matchedAtt &&
+      ocrResult.ocrS3Key &&
+      matchedAtt.ocrS3Key !== ocrResult.ocrS3Key
+    ) {
       matchedAtt.ocrS3Key = ocrResult.ocrS3Key;
       existingDoc.updatedAt = new Date().toISOString();
       await ddb.put({ TableName: DDB_TABLES.documents, Item: existingDoc }).catch(() => {});

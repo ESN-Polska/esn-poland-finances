@@ -19,6 +19,7 @@ import { BudgetGroupModalComponent } from './modals/budget-group-modal/budget-gr
 import { CsvImportModalComponent } from './modals/csv-import-modal/csv-import-modal.component';
 import { BudgetHistoryModalComponent } from './modals/budget-history-modal/budget-history-modal.component';
 import { DocumentEditModalComponent } from './modals/document-edit-modal/document-edit-modal.component';
+import { DocumentsInboxModalComponent } from './modals/documents-inbox-modal/documents-inbox-modal.component';
 import { TransactionOptionsModalComponent } from './modals/transaction-options-modal/transaction-options-modal.component';
 import { TransactionPickerModalComponent } from './modals/transaction-picker-modal/transaction-picker-modal.component';
 import { SectionEditModalComponent } from './modals/section-edit-modal/section-edit-modal.component';
@@ -73,6 +74,7 @@ import { ProtectedAttachmentDirective } from '../../common/protected-attachment.
     CsvImportModalComponent,
     BudgetHistoryModalComponent,
     DocumentEditModalComponent,
+    DocumentsInboxModalComponent,
     TransactionOptionsModalComponent,
     TransactionPickerModalComponent,
     SectionEditModalComponent,

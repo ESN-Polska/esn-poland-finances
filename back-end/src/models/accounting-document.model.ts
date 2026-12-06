@@ -85,6 +85,7 @@ function round2(v: number): number {
 }
 
 export function isDocumentUsingGrossMode(doc: Partial<DocumentRecord>, isGlobalGrossMode: boolean): boolean {
+  // Non-deductible VAT is treated as a real cost even when global execution uses NET amounts.
   return Boolean(isGlobalGrossMode || (doc.documentType !== 'REVENUE' && doc.isVatDeductible === false));
 }
 
@@ -103,6 +104,7 @@ export function getDocumentAllocationDisplayAmount(
   const totalAllocGross = allocs.reduce((s, a) => s + (Number(a.allocatedGrossAmount ?? a.amount) || 0), 0);
   const docGross = Number(doc.grossAmount) || 0;
   const docNet = Number(doc.netAmount) || 0;
+  // Historical records sometimes copied gross amounts into allocatedNetAmount; rescale from net/gross ratio when detected.
   const looksLikeLegacyGrossCopy =
     Math.abs(docGross) > 0 &&
     Math.abs(docGross - docNet) > 0.05 &&
@@ -141,6 +143,11 @@ export function getSignedDocumentCashPaid(
   return round2(sum);
 }
 
+/**
+ * Evaluates payment coverage and budget-code allocation consistency for a document.
+ * When a document belongs to a correction group, payment status is assessed against the
+ * combined group payable (`groupTargetGrossAmount` vs `groupNetPaidAmount`) using 0.01 PLN tolerance.
+ */
 export function evaluateDocumentReconciliation(
   doc: Partial<DocumentRecord>,
   isGlobalGrossMode: boolean
@@ -263,6 +270,8 @@ export interface DocumentOcrResult {
   s3Key?: string;
   ocrS3Key?: string;
   fromCache?: boolean;
+  inProgress?: boolean;
+  jobId?: string;
   pageCount: number;
   tokens: DocumentOcrToken[];
   generatedAt: string;

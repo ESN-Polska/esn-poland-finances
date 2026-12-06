@@ -312,10 +312,11 @@ export class ApiStack extends cdk.Stack {
     grantTables('users', [], ['users', 'configurations']);
     grantTables('contributors', ['contributors']);
     grantTables('refreshContributors', [], ['contributors']);
-    grantTables('media', ['configurations', 'financial_requests', 'accounting_documents', 'financial_subledgers', 'fiscal_reports', 'users']);
+    grantTables('media', ['configurations', 'financial_requests', 'accounting_documents', 'document_inbox', 'financial_subledgers', 'fiscal_reports', 'users']);
     grantTables('sesNotifications', [], ['idea_emailsBlocklist']);
     grantTables('budgets', ['configurations'], ['annual_budgets', 'accounting_documents', 'cashflow_transactions', 'financial_subledgers', 'fiscal_reports']);
     grantTables('accountingDocuments', ['annual_budgets', 'configurations'], ['accounting_documents', 'cashflow_transactions', 'financial_subledgers']);
+    grantTables('documentInbox', ['configurations'], ['document_inbox']);
     grantTables('cashflowTransactions', ['configurations'], ['cashflow_transactions', 'accounting_documents', 'financial_subledgers', 'fiscal_reports']);
     grantTables('fiscalReports', ['accounting_documents', 'financial_subledgers', 'configurations'], ['fiscal_reports', 'cashflow_transactions']);
     grantTables('financialSubledgers', ['annual_budgets', 'configurations'], ['financial_subledgers', 'accounting_documents', 'cashflow_transactions', 'fiscal_reports']);
@@ -347,6 +348,10 @@ export class ApiStack extends cdk.Stack {
       `ocr-cache/*`
     ]);
     grantS3Prefixes('accountingDocuments', ['s3:GetObject'], [`receipts/${props.stage}/*`]);
+    grantS3Prefixes('documentInbox', ['s3:GetObject'], [
+      `documents/${props.stage}/*`,
+      `ocr-cache/*`
+    ]);
     grantS3Prefixes('fiscalReports', ['s3:GetObject'], [`documents/${props.stage}/*`]);
     grantS3Prefixes('financialSubledgers', ['s3:GetObject'], [`documents/${props.stage}/*`]);
     grantS3Prefixes('ksef', ['s3:GetObject', 's3:PutObject'], [`documents/${props.stage}/*`]);

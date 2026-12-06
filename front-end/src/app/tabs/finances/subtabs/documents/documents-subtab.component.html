@@ -16,13 +16,13 @@
 
     <ng-container workspace-preview>
       <app-document-attachment-preview
-        *ngIf="desktopDrawerMode === 'DOC_EDIT'"
+        *ngIf="desktopDrawerMode === 'DOC_EDIT' || desktopDrawerMode === 'INBOX_REVIEW'"
         [attachments]="desktopActiveAttachments"
-        [documentId]="desktopActiveDoc?.id"
-        contextType="document"
-        [contextId]="desktopActiveDoc?.id"
-        [invoiceLabel]="desktopActiveDoc?.invoiceNumber || desktopActiveDoc?.ksefNumber || ''"
-        [canEdit]="canEdit && !isArchived"
+        [documentId]="desktopDrawerMode === 'DOC_EDIT' ? desktopActiveDoc?.id : undefined"
+        [contextType]="desktopDrawerMode === 'INBOX_REVIEW' ? 'document_inbox' : 'document'"
+        [contextId]="desktopDrawerMode === 'INBOX_REVIEW' ? desktopActiveInboxItem?.id : desktopActiveDoc?.id"
+        [invoiceLabel]="desktopPreviewLabel"
+        [canEdit]="desktopDrawerMode === 'INBOX_REVIEW' ? canEdit : (canEdit && !isArchived)"
         [activeTargetLabel]="drawerEditorRef?.activeOcrFieldLabel || ''"
         [activeTargetKind]="drawerEditorRef?.activeOcrFieldKind || null"
         (switchToTable)="onLeftPaneModeChange('TABLE')"
@@ -50,6 +50,38 @@
         (openRelatedDocument)="onOpenRelatedDocumentFromEditor($event)"
         (openCompensationRequested)="onOpenCompensationFromEditor($event)"
       ></app-document-edit-modal>
+
+      <app-document-edit-modal
+        *ngSwitchCase="'INBOX_REVIEW'"
+        [embeddedMode]="true"
+        [inboxItem]="desktopActiveInboxItem"
+        [inboxPositionIndex]="desktopInboxIndex >= 0 ? desktopInboxIndex + 1 : 1"
+        [inboxTotalCount]="reviewableInboxItems.length"
+        [inboxHasPrev]="desktopInboxHasPrev"
+        [inboxHasNext]="desktopInboxHasNext"
+        [inboxDuplicateMatch]="desktopActiveInboxDuplicate"
+        [year]="stateService.activeYear"
+        [canEdit]="canEdit"
+        [leftPaneMode]="desktopLeftPaneMode"
+        (leftPaneModeChange)="onLeftPaneModeChange($event)"
+        (navigateInbox)="onNavigateInboxFromEditor($event)"
+        (savedDocument)="onDesktopDocSaved($event)"
+        (saveInboxDraftRequested)="onSaveInboxDraftFromEditor($event)"
+        (removeInboxItemRequested)="onRemoveInboxItemFromEditor()"
+        (backToInboxListRequested)="onBackToInboxListFromEditor()"
+        (closedPanel)="onDesktopPanelClosed($event)"
+        (attachmentsUpdated)="desktopActiveAttachments = $event"
+      ></app-document-edit-modal>
+
+      <app-documents-inbox-modal
+        *ngSwitchCase="'INBOX'"
+        [embeddedMode]="true"
+        [activeYear]="stateService.activeYear"
+        [canEdit]="canEdit"
+        [knownDocuments]="documents"
+        (reviewRequested)="onStartInboxReviewFromDrawer($event)"
+        (closedPanel)="onDesktopPanelClosed({})"
+      ></app-documents-inbox-modal>
 
       <app-compensation-modal
         *ngSwitchCase="'COMPENSATIONS'"
@@ -116,6 +148,16 @@
           >
             <ion-icon slot="start" name="swap-horizontal-outline"></ion-icon>
             {{ 'FINANCES.COMPENSATIONS.TOOLBAR_BTN' | translate }}
+          </ion-button>
+
+          <ion-button
+            fill="outline"
+            size="small"
+            [color]="inboxPendingCount > 0 ? 'primary' : 'secondary'"
+            (click)="openInboxModal()"
+          >
+            <ion-icon slot="start" name="file-tray-full-outline"></ion-icon>
+            {{ 'FINANCES.INBOX.TOOLBAR_BTN' | translate }}<ng-container *ngIf="inboxPendingCount > 0"> ({{ inboxPendingCount }})</ng-container>
           </ion-button>
 
           <ng-container *ngIf="canEdit && !isArchived">

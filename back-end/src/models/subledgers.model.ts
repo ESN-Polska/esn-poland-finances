@@ -230,6 +230,7 @@ export class MeetingRecord extends Resource {
   /** ESN Accounts scoped role patterns (e.g. PL:country-auditor) granted read-only access in My Budget tab */
   viewerRolePatterns?: string[];
 
+  // Legacy property aliases preserved for backwards compatibility with older DynamoDB records and UI callers.
   get meetingCode(): string {
     return this.code;
   }
@@ -410,6 +411,7 @@ export class AdvanceRecord extends Resource {
   operationType?: 'RETURN' | 'TOP_UP' | 'ZERO';
   notes?: string;
 
+  // Legacy property aliases preserved for backwards compatibility with older DynamoDB records and UI callers.
   get purpose(): string {
     return this.explanationAndBudget || '';
   }
@@ -550,6 +552,7 @@ export class DelegationRecord extends Resource {
   linkedDocumentIds?: string[]; // Linked accounting documents (reference / settled by delegation)
   linkedDocumentSummaries?: DelegationDocumentSummary[];
 
+  // Legacy property aliases preserved for backwards compatibility with older DynamoDB records and UI callers.
   get costsAmount(): number {
     return Math.round(((Number(this.ticketsAmount) || 0) + (Number(this.otherExpensesAmount) || 0)) * 100) / 100;
   }
@@ -714,6 +717,7 @@ export class SectionSubAccount extends Resource {
   universityName?: string;
   universityNips: string[];
 
+  // Legacy property aliases preserved for backwards compatibility with older DynamoDB records and UI callers.
   get openingBalance(): number {
     return this.startingBalance;
   }

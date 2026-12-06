@@ -248,11 +248,13 @@
   }
 
   @media (max-width: 768px) {
+    padding: 12px;
     gap: 12px;
 
     .toolbarTopRow {
       flex-direction: column;
       align-items: stretch;
+      gap: 10px;
     }
 
     .searchWrapper {
@@ -262,11 +264,25 @@
 
     .toolbarActions {
       width: 100%;
-      flex-wrap: wrap;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+
+      ion-button {
+        width: 100%;
+        min-width: 0;
+        margin: 0;
+      }
 
       .addDocBtn {
-        flex: 1;
-        min-width: 140px;
+        grid-column: 1 / -1;
+      }
+    }
+
+    @media (max-width: 360px) {
+      .toolbarActions ion-button[size='small'] {
+        --padding-start: 6px;
+        --padding-end: 6px;
       }
     }
 
@@ -288,10 +304,11 @@
 
         &.dateRangeGroup {
           justify-content: flex-start;
+          gap: 8px;
 
           .dateFilterInput {
             flex: 1;
-            min-width: 125px;
+            min-width: 112px;
           }
         }
       }

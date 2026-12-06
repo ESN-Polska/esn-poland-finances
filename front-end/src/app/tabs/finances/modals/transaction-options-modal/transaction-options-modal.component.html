@@ -356,6 +356,26 @@
           >
             {{ 'FINANCES.TRANSACTIONS.FILTER_CAT_FISCAL' | translate:{ count: countByCategory.FISCAL_DAILY_REPORT } }}
           </button>
+          <button
+            *ngIf="remainingDelta > 0.005"
+            type="button"
+            class="catChip matchFilter"
+            [class.active]="amountMatchOnly"
+            (click)="toggleAmountMatchOnly()"
+          >
+            <ion-icon name="checkmark-circle-outline"></ion-icon>
+            {{ 'COMMON.AMOUNT_MATCH' | translate }} ({{ amountMatchCount }})
+          </button>
+          <button
+            *ngIf="hasTxTitle"
+            type="button"
+            class="catChip titleMatchFilter"
+            [class.active]="titleMatchOnly"
+            (click)="toggleTitleMatchOnly()"
+          >
+            <ion-icon name="document-text-outline"></ion-icon>
+            {{ 'COMMON.TITLE_MATCH' | translate }} ({{ titleMatchCount }})
+          </button>
         </div>
 
         <div class="toggleFiltersRow">
@@ -382,7 +402,8 @@
           <div
             class="candidateRow"
             *ngFor="let cand of visibleCandidates"
-            [class.exactHighlight]="cand.exactAmountMatch"
+            [class.exactMatch]="isFullMatch(cand)"
+            [class.singleMatch]="isSingleMatch(cand)"
           >
             <div class="candMain">
               <div class="candBadges">
@@ -399,7 +420,12 @@
                 </span>
                 <span class="yearTag" *ngIf="cand.year !== year">{{ cand.year }}</span>
                 <span class="matchChip exact" *ngIf="cand.exactAmountMatch">
+                  <ion-icon name="checkmark-circle-outline"></ion-icon>
                   {{ 'COMMON.AMOUNT_MATCH' | translate }}
+                </span>
+                <span class="matchChip titleMatch" *ngIf="cand.titleMatch">
+                  <ion-icon name="document-text-outline"></ion-icon>
+                  {{ 'COMMON.TITLE_MATCH' | translate }}
                 </span>
                 <span class="matchChip party" *ngIf="cand.partyMatch">
                   {{ 'FINANCES.TRANSACTIONS.BADGE_PARTY_MATCH' | translate }}

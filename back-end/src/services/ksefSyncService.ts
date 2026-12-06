@@ -52,6 +52,7 @@ const SSM_PATHS = {
 };
 
 const SYNC_STATE_ID = 'ksef_sync_state';
+// Must exceed the 5-minute KSeF Lambda timeout so a crashed run releases its lock automatically.
 const SYNC_LOCK_TTL_MS = 6 * 60 * 1000;
 
 const ddb = new DynamoDB();
@@ -368,6 +369,10 @@ export async function validateKsefSyncPreflight(): Promise<{
   };
 }
 
+/**
+ * Acquires a DynamoDB conditional-write lock on `ksef_sync_state` to prevent overlapping
+ * EventBridge and manual KSeF runs. Automatically reclaims stale locks past `lockExpiresAt`.
+ */
 export async function acquireKsefSyncLock(params: {
   trigger: 'SCHEDULE' | 'MANUAL';
   runId: string;

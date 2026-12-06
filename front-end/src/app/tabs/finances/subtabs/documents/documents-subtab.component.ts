@@ -19,11 +19,15 @@ import {
 import { AppPermission } from '@models/configurations.model';
 import { DocumentEditModalComponent } from '../../modals/document-edit-modal/document-edit-modal.component';
 import { CompensationModalComponent } from '../../modals/compensation-modal/compensation-modal.component';
+import { DocumentsInboxModalComponent } from '../../modals/documents-inbox-modal/documents-inbox-modal.component';
+import { DocumentInboxItem } from '@models/document-inbox.model';
+import { DocumentInboxQueueService, InboxDuplicateMatch } from '../../services/document-inbox-queue.service';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip, formatExportAmount } from '../../utils/finances-table-export.util';
 import {
   FINANCES_HIGHLIGHT_DURATION_MS,
   FinancesDrawerEditor,
   confirmFinancesDrawerContinue,
+  confirmInboxDrawerContinue,
   isFinancesDesktopViewport,
   scrollActiveFinancesRowIntoView
 } from '../../utils/finances-drawer.util';
@@ -42,11 +46,13 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   @ViewChild('tableCard', { read: ElementRef }) tableCardRef?: ElementRef<HTMLElement>;
   @ViewChild(DocumentEditModalComponent) drawerEditorRef?: DocumentEditModalComponent;
   @ViewChild(CompensationModalComponent) drawerCompRef?: CompensationModalComponent;
+  @ViewChild(DocumentsInboxModalComponent) drawerInboxRef?: DocumentsInboxModalComponent;
 
   public stateService = inject(FinancesStateService);
   public navService = inject(FinancesNavigationService);
   private financesService = inject(FinancesService);
   public ksefSyncService = inject(KsefSyncService);
+  public inboxQueueService = inject(DocumentInboxQueueService);
   public app = inject(AppService);
   private router = inject(Router);
   private route = inject(ActivatedRoute);
@@ -63,7 +69,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   readonly pageSizeOptions = ALLOWED_PAGE_SIZES;
 
   // Desktop split-workspace drawer state
-  desktopDrawerMode: 'DOC_EDIT' | 'COMPENSATIONS' | null = null;
+  desktopDrawerMode: 'DOC_EDIT' | 'COMPENSATIONS' | 'INBOX' | 'INBOX_REVIEW' | null = null;
   desktopActiveDoc?: DocumentRecord;
   desktopActiveAttachments: DocumentAttachmentItem[] = [];
   desktopLeftPaneMode: 'TABLE' | 'PREVIEW' = 'TABLE';
@@ -72,14 +78,20 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   desktopCompNonce: number = 0;
   desktopCompReturnDocId?: string;
   desktopCompReturnHadExternalChanges: boolean = false;
+  desktopActiveInboxItem?: DocumentInboxItem;
+  desktopInboxItems: DocumentInboxItem[] = [];
+  inboxPendingCount: number = 0;
 
   get isDesktopWorkspaceOpen(): boolean {
     return Boolean(this.desktopDrawerMode);
   }
 
   private get activeDesktopDrawerEditor(): FinancesDrawerEditor | undefined {
-    if (this.desktopDrawerMode === 'DOC_EDIT') return this.drawerEditorRef;
+    if (this.desktopDrawerMode === 'DOC_EDIT' || this.desktopDrawerMode === 'INBOX_REVIEW') {
+      return this.drawerEditorRef;
+    }
     if (this.desktopDrawerMode === 'COMPENSATIONS') return this.drawerCompRef;
+    if (this.desktopDrawerMode === 'INBOX') return this.drawerInboxRef;
     return undefined;
   }
 
@@ -137,6 +149,18 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     if (this.canEdit) {
       this.ksefSyncService.refreshStatus().catch(() => {});
     }
+
+    const updatePendingCount = () => {
+      const items = this.inboxQueueService.items$.value || [];
+      const activeUps = (this.inboxQueueService.transientUploads$.value || []).filter((u) => u.phase !== 'ERROR');
+      this.desktopInboxItems = items;
+      this.inboxPendingCount = items.length + activeUps.length;
+    };
+    this.subs.push(
+      this.inboxQueueService.items$.subscribe(() => updatePendingCount()),
+      this.inboxQueueService.transientUploads$.subscribe(() => updatePendingCount())
+    );
+    void this.inboxQueueService.loadInbox().catch(() => {});
 
     this.restoreViewState(this.stateService.activeYear);
 
@@ -902,11 +926,16 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     this.desktopCompReturnHadExternalChanges = false;
   }
 
+  private clearDesktopInboxReviewState(): void {
+    this.desktopActiveInboxItem = undefined;
+  }
+
   private closeDesktopWorkspace(): void {
     this.desktopDrawerMode = null;
     this.desktopActiveDoc = undefined;
     this.desktopActiveAttachments = [];
     this.clearDesktopCompState();
+    this.clearDesktopInboxReviewState();
     this.clearHighlightNow();
   }
 
@@ -950,7 +979,246 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   }
 
   private confirmDesktopContinue(): Promise<boolean> {
+    if (this.desktopDrawerMode === 'INBOX_REVIEW') {
+      return confirmInboxDrawerContinue(this.alertCtrl, this.translate, this.activeDesktopDrawerEditor);
+    }
     return confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.activeDesktopDrawerEditor);
+  }
+
+  public get desktopPreviewLabel(): string {
+    if (this.desktopDrawerMode === 'INBOX_REVIEW' && this.desktopActiveInboxItem) {
+      return (
+        this.desktopActiveInboxItem.draftFields?.invoiceNumber ||
+        this.desktopActiveInboxItem.attachment?.fileName ||
+        ''
+      );
+    }
+    return this.desktopActiveDoc?.invoiceNumber || this.desktopActiveDoc?.ksefNumber || '';
+  }
+
+  public get reviewableInboxItems(): DocumentInboxItem[] {
+    return (this.desktopInboxItems || []).filter((i) => i.status !== 'OCR_PENDING');
+  }
+
+  public get desktopInboxIndex(): number {
+    if (!this.desktopActiveInboxItem?.id) return -1;
+    return this.reviewableInboxItems.findIndex((i) => i.id === this.desktopActiveInboxItem?.id);
+  }
+
+  public get desktopInboxHasPrev(): boolean {
+    return this.desktopInboxIndex > 0;
+  }
+
+  public get desktopInboxHasNext(): boolean {
+    const idx = this.desktopInboxIndex;
+    return idx >= 0 && idx < this.reviewableInboxItems.length - 1;
+  }
+
+  public get desktopActiveInboxDuplicate(): InboxDuplicateMatch | null {
+    if (!this.desktopActiveInboxItem) return null;
+    return this.inboxQueueService.findDuplicateMatch(this.desktopActiveInboxItem, this.documents);
+  }
+
+  async openInboxModal(): Promise<void> {
+    if (this.isDesktopViewport) {
+      if (this.desktopDrawerMode === 'INBOX') return;
+      if (this.isDesktopWorkspaceOpen) {
+        const canContinue = await this.confirmDesktopContinue();
+        if (!canContinue) return;
+      }
+      this.clearDesktopCompState();
+      this.clearDesktopInboxReviewState();
+      this.desktopActiveDoc = undefined;
+      this.desktopActiveAttachments = [];
+      this.desktopLeftPaneMode = 'TABLE';
+      this.desktopDrawerMode = 'INBOX';
+      this.clearHighlightNow();
+      return;
+    }
+
+    const modal = await this.modalCtrl.create({
+      component: DocumentsInboxModalComponent,
+      componentProps: {
+        activeYear: this.stateService.activeYear,
+        canEdit: this.canEdit,
+        knownDocuments: this.documents
+      },
+      cssClass: 'modal-large'
+    });
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+    if (data?.action === 'REVIEW' && data?.item) {
+      await this.openInboxReviewMobileModal(data.item);
+    }
+  }
+
+  onStartInboxReviewFromDrawer(item: DocumentInboxItem): void {
+    if (!item) return;
+    this.clearDesktopCompState();
+    this.desktopActiveDoc = undefined;
+    this.desktopActiveInboxItem = item;
+    this.desktopActiveAttachments = item.attachment ? [{ ...item.attachment }] : [];
+    this.desktopLeftPaneMode = 'PREVIEW';
+    this.desktopDrawerMode = 'INBOX_REVIEW';
+  }
+
+  async onBackToInboxListFromEditor(): Promise<void> {
+    const canContinue = await this.confirmDesktopContinue();
+    if (!canContinue) return;
+    this.clearDesktopInboxReviewState();
+    this.desktopActiveAttachments = [];
+    this.desktopLeftPaneMode = 'TABLE';
+    this.desktopDrawerMode = 'INBOX';
+  }
+
+  async onNavigateInboxFromEditor(dir: 'PREV' | 'NEXT'): Promise<void> {
+    const list = this.reviewableInboxItems;
+    const idx = this.desktopInboxIndex;
+    if (idx < 0) return;
+    const nextIdx = dir === 'PREV' ? idx - 1 : idx + 1;
+    if (nextIdx < 0 || nextIdx >= list.length) return;
+    const canContinue = await this.confirmDesktopContinue();
+    if (!canContinue) return;
+    this.onStartInboxReviewFromDrawer(list[nextIdx]);
+  }
+
+  onSaveInboxDraftFromEditor(savedItem: DocumentInboxItem): void {
+    this.desktopActiveInboxItem = savedItem;
+  }
+
+  async onRemoveInboxItemFromEditor(): Promise<void> {
+    const target = this.desktopActiveInboxItem;
+    if (!target?.id || !this.canEdit) return;
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('FINANCES.INBOX.DELETE_TITLE'),
+      message: this.translate.instant('FINANCES.INBOX.DELETE_CONFIRM', {
+        name: target.attachment?.fileName || target.draftFields?.invoiceNumber || ''
+      }),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.DELETE'),
+          role: 'destructive',
+          handler: async () => {
+            await this.advanceOrReturnAfterInboxAction(target.id, true);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  private async advanceOrReturnAfterInboxAction(removedId: string, showAllDoneToast: boolean = false): Promise<void> {
+    const prevList = this.reviewableInboxItems;
+    const prevIdx = prevList.findIndex((i) => i.id === removedId);
+    await this.inboxQueueService.removeItem(removedId);
+    const remaining = this.reviewableInboxItems;
+    if (remaining.length > 0) {
+      const nextItem = remaining[Math.min(Math.max(0, prevIdx), remaining.length - 1)];
+      this.onStartInboxReviewFromDrawer(nextItem);
+      return;
+    }
+    this.clearDesktopInboxReviewState();
+    this.desktopActiveAttachments = [];
+    this.desktopLeftPaneMode = 'TABLE';
+    this.desktopDrawerMode = 'INBOX';
+    if (showAllDoneToast) {
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.INBOX.ALL_REVIEWED_MSG'),
+        duration: 2500,
+        color: 'success'
+      });
+      await toast.present();
+    }
+  }
+
+  private async openInboxReviewMobileModal(item: DocumentInboxItem): Promise<void> {
+    const list = this.reviewableInboxItems;
+    const idx = list.findIndex((i) => i.id === item.id);
+    const dup = this.inboxQueueService.findDuplicateMatch(item, this.documents);
+
+    const modal = await this.modalCtrl.create({
+      component: DocumentEditModalComponent,
+      componentProps: {
+        inboxItem: item,
+        inboxPositionIndex: idx >= 0 ? idx + 1 : 1,
+        inboxTotalCount: Math.max(1, list.length),
+        inboxHasPrev: idx > 0,
+        inboxHasNext: idx >= 0 && idx < list.length - 1,
+        inboxDuplicateMatch: dup,
+        year: this.stateService.activeYear,
+        canEdit: this.canEdit
+      },
+      cssClass: 'modal-large'
+    });
+    await modal.present();
+    const { data, role } = await modal.onWillDismiss();
+    if (data?.inboxAction === 'BACK') {
+      await this.openInboxModal();
+      return;
+    }
+    if (data?.inboxAction === 'PREV' || data?.inboxAction === 'NEXT') {
+      const nextIdx = data.inboxAction === 'PREV' ? idx - 1 : idx + 1;
+      if (nextIdx >= 0 && nextIdx < list.length) {
+        await this.openInboxReviewMobileModal(list[nextIdx]);
+      }
+      return;
+    }
+    if (data?.inboxAction === 'REMOVE') {
+      const alert = await this.alertCtrl.create({
+        header: this.translate.instant('FINANCES.INBOX.DELETE_TITLE'),
+        message: this.translate.instant('FINANCES.INBOX.DELETE_CONFIRM', {
+          name: item.attachment?.fileName || item.draftFields?.invoiceNumber || ''
+        }),
+        buttons: [
+          {
+            text: this.translate.instant('COMMON.CANCEL'),
+            role: 'cancel',
+            handler: () => {
+              void this.openInboxReviewMobileModal(item);
+            }
+          },
+          {
+            text: this.translate.instant('COMMON.DELETE'),
+            role: 'destructive',
+            handler: async () => {
+              await this.inboxQueueService.removeItem(item.id);
+              const remaining = this.reviewableInboxItems;
+              if (remaining.length > 0) {
+                const nextItem = remaining[Math.min(Math.max(0, idx), remaining.length - 1)];
+                await this.openInboxReviewMobileModal(nextItem);
+              } else {
+                await this.openInboxModal();
+              }
+            }
+          }
+        ]
+      });
+      await alert.present();
+      return;
+    }
+    if (role === 'saved' || data?.savedDocument) {
+      const savedDoc: DocumentRecord | undefined = data?.savedDocument;
+      if (savedDoc?.year && savedDoc.year !== this.stateService.activeYear) {
+        this.financesService.invalidateDocumentsCache(savedDoc.year);
+      } else {
+        await this.loadDocumentsPage(this.stateService.activeYear, { forceRefresh: true });
+      }
+      await this.inboxQueueService.removeItem(item.id);
+      const remaining = this.reviewableInboxItems;
+      if (remaining.length > 0) {
+        const nextItem = remaining[Math.min(Math.max(0, idx), remaining.length - 1)];
+        await this.openInboxReviewMobileModal(nextItem);
+      } else {
+        const toast = await this.toastCtrl.create({
+          message: this.translate.instant('FINANCES.INBOX.ALL_REVIEWED_MSG'),
+          duration: 2500,
+          color: 'success'
+        });
+        await toast.present();
+        await this.openInboxModal();
+      }
+    }
   }
 
   async onNavigateSiblingDocument(dir: 'PREV' | 'NEXT'): Promise<void> {
@@ -961,7 +1229,20 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     await this.openEditDocumentModal(this.documents[nextIdx], { scrollToRow: true });
   }
 
-  onDesktopDocSaved(saved: DocumentRecord): void {
+  async onDesktopDocSaved(saved: DocumentRecord): Promise<void> {
+    if (this.desktopDrawerMode === 'INBOX_REVIEW' && this.desktopActiveInboxItem) {
+      const reviewedId = this.desktopActiveInboxItem.id;
+      if (saved.year && saved.year !== this.stateService.activeYear) {
+        this.financesService.invalidateDocumentsCache(saved.year);
+      } else {
+        this.highlightedDocId = saved.id;
+        this.scheduleClearHighlight();
+        void this.loadDocumentsPage(this.stateService.activeYear, { forceRefresh: true });
+      }
+      await this.advanceOrReturnAfterInboxAction(reviewedId, true);
+      return;
+    }
+
     this.desktopActiveDoc = saved;
     this.desktopActiveAttachments = [...(saved.attachments || [])];
     this.highlightedDocId = saved.id;

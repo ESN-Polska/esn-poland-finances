@@ -108,6 +108,7 @@ export async function resolveNbpRateBeforeDate(
 
   const todayIso = options?.todayIso || getWarsawTodayIso();
   const endDate = prevDay > todayIso ? todayIso : prevDay;
+  // Query a 14-day window backwards to cover weekends and extended Polish bank holidays.
   const startDate = shiftIsoDate(endDate, -14);
   if (!startDate || startDate > endDate) return null;
 
