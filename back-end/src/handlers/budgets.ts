@@ -60,7 +60,13 @@ class BudgetsRC extends ResourceController {
       this.configurations = new Configurations();
     }
 
-    const httpMethod = (this.event as any)?.httpMethod || (this.event as any)?.requestContext?.httpMethod || 'GET';
+    const httpMethod = String(
+      this.httpMethod ||
+        (this.event as any)?.requestContext?.http?.method ||
+        (this.event as any)?.httpMethod ||
+        (this.event as any)?.requestContext?.httpMethod ||
+        ''
+    ).toUpperCase();
     const isReadMethod = httpMethod === 'GET';
 
     const canView =
@@ -375,6 +381,10 @@ class BudgetsRC extends ResourceController {
   protected async postResource(): Promise<any> {
     const rawPath = (this.event as any)?.rawPath || (this.event as any)?.path || '';
     if (rawPath.endsWith('/amendments')) {
+      if (!this.hasFullBudgetWriteAccess()) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - write access required to adopt budget amendment');
+      }
       const year = this.getYearParam();
       assertYearOpenForMutation(this.configurations, year);
       const budgetData = await ddb.get({

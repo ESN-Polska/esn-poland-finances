@@ -4,6 +4,7 @@ import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { syncFiscalToTransactions } from '../services/financesSync';
 import { assertYearOpenForMutation } from '../services/closedYearGuard';
+import { signS3GetUrl } from '../services/s3SignedUrls';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
@@ -53,7 +54,13 @@ class FiscalReportsRC extends ResourceController {
       this.configurations = new Configurations();
     }
 
-    const httpMethod = (this.event as any)?.httpMethod || (this.event as any)?.requestContext?.httpMethod || 'GET';
+    const httpMethod = String(
+      this.httpMethod ||
+        (this.event as any)?.requestContext?.http?.method ||
+        (this.event as any)?.httpMethod ||
+        (this.event as any)?.requestContext?.httpMethod ||
+        ''
+    ).toUpperCase();
     const isReadMethod = httpMethod === 'GET';
 
     const canView =
@@ -136,7 +143,7 @@ class FiscalReportsRC extends ResourceController {
   private async signReportAttachment(report: FiscalMonthlyReport): Promise<FiscalMonthlyReport> {
     if (report.reportAttachment?.s3Key) {
       try {
-        report.reportAttachment.url = (await s3.signedURLGet(S3_BUCKET_MEDIA, report.reportAttachment.s3Key)).url;
+        report.reportAttachment.url = await signS3GetUrl(s3, S3_BUCKET_MEDIA, report.reportAttachment.s3Key);
       } catch {
         // Preserve existing url if presigning fails
       }
@@ -185,6 +192,9 @@ class FiscalReportsRC extends ResourceController {
       Key: { id: report.id }
     }).catch(() => null);
     const existingReport = existingRaw ? new FiscalMonthlyReport(existingRaw) : null;
+    if (existingReport?.year && existingReport.year !== report.year) {
+      assertYearOpenForMutation(this.configurations, existingReport.year);
+    }
 
     await ddb.put({
       TableName: DDB_TABLES.fiscalReports,

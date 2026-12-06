@@ -24,6 +24,8 @@ tags:
     description: Registered users and permissions
   - name: Media
     description: Media and image uploads
+  - name: Finances
+    description: Annual budgets, accounting documents, cashflow transactions, fiscal reports, and financial subledgers
 
 paths:
   /login:
@@ -478,6 +480,61 @@ paths:
           $ref: '#/components/responses/NotFound'
 
   /media:
+    get:
+      summary: Get a fresh presigned S3 GET URL for a protected media/document attachment
+      description: Generates a fresh presigned S3 GET URL (or public CDN URL for public prefixes) after verifying user access to the referenced resource.
+      tags: [Media]
+      security:
+        - AuthFunction: []
+      parameters:
+        - in: query
+          name: s3Key
+          required: true
+          schema:
+            type: string
+          description: S3 object key (e.g. documents/prod/invoice_123.pdf)
+        - in: query
+          name: contextType
+          required: false
+          schema:
+            type: string
+            enum: [request, document, subledger, fiscal, closed_year, assigned_context]
+        - in: query
+          name: contextId
+          required: false
+          schema:
+            type: string
+        - in: query
+          name: itemKind
+          required: false
+          schema:
+            type: string
+        - in: query
+          name: itemId
+          required: false
+          schema:
+            type: string
+      responses:
+        200:
+          description: Fresh presigned URL
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url:
+                    type: string
+                  s3Key:
+                    type: string
+                  expiresIn:
+                    type: integer
+                    nullable: true
+        400:
+          $ref: '#/components/responses/BadParameters'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
     post:
       summary: Get presigned S3 URL to upload an image or document
       description: Generate a presigned S3 PUT URL for image or PDF document upload. Requires Administrator, configurations.options, or rules.update permission.
@@ -493,9 +550,9 @@ paths:
               properties:
                 type:
                   type: string
-                  enum: [image, document]
+                  enum: [image, document, public_document]
                   default: image
-                  description: Type of media to upload. For document, only PDF files are allowed.
+                  description: Type of media to upload (private document, public resource document, or image).
                 extension:
                   type: string
                   example: pdf
@@ -729,6 +786,344 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         403:
           $ref: '#/components/responses/Forbidden'
+
+  /budgets:
+    get:
+      summary: List annual budgets
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: List of annual budgets
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
+    put:
+      summary: Create or update an annual budget
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Saved annual budget
+        400:
+          $ref: '#/components/responses/BadParameters'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
+
+  /budgets/{year}:
+    parameters:
+      - name: year
+        in: path
+        required: true
+        schema:
+          type: integer
+    get:
+      summary: Get annual budget with live execution totals
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Annual budget with execution data
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
+        404:
+          $ref: '#/components/responses/NotFound'
+    put:
+      summary: Update annual budget for a specific year
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Updated annual budget
+        400:
+          $ref: '#/components/responses/BadParameters'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
+
+  /budgets/{year}/amendments:
+    parameters:
+      - name: year
+        in: path
+        required: true
+        schema:
+          type: integer
+    post:
+      summary: Adopt a budget amendment
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Amended budget
+        400:
+          $ref: '#/components/responses/BadParameters'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
+
+  /budgets/{year}/amendment-draft:
+    parameters:
+      - name: year
+        in: path
+        required: true
+        schema:
+          type: integer
+    put:
+      summary: Save budget amendment draft
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Updated budget with draft amendment
+    delete:
+      summary: Discard budget amendment draft
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Draft discarded
+
+  /budgets/{year}/export:
+    parameters:
+      - name: year
+        in: path
+        required: true
+        schema:
+          type: integer
+    post:
+      summary: Export budget plan or execution CSV
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Exported CSV payload
+
+  /accounting-documents:
+    get:
+      summary: List accounting documents
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Accounting documents list or paginated result
+    put:
+      summary: Create or update an accounting document
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Saved accounting document
+
+  /accounting-documents/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Get an accounting document by ID or list documents by year
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Accounting document or year list
+    delete:
+      summary: Delete an accounting document
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Deletion result
+
+  /cashflow-transactions:
+    get:
+      summary: List cashflow bank transactions
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Bank transactions list or paginated result
+    put:
+      summary: Create or update a cashflow transaction
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Saved bank transaction
+
+  /cashflow-transactions/import:
+    post:
+      summary: Batch import bank transactions
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Import summary
+
+  /cashflow-transactions/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Get a cashflow transaction by ID or list by year
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Bank transaction or year list
+    delete:
+      summary: Delete a cashflow transaction
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Deletion result
+
+  /fiscal-reports:
+    get:
+      summary: List fiscal monthly reports
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Fiscal monthly reports
+    put:
+      summary: Create or update a fiscal monthly report
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Saved fiscal report
+
+  /fiscal-reports/{year}:
+    parameters:
+      - name: year
+        in: path
+        required: true
+        schema:
+          type: integer
+    get:
+      summary: Get fiscal reports for a year
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Fiscal reports for the specified year
+
+  /fiscal-reports/{year}/{month}:
+    parameters:
+      - name: year
+        in: path
+        required: true
+        schema:
+          type: integer
+      - name: month
+        in: path
+        required: true
+        schema:
+          type: integer
+    get:
+      summary: Get fiscal report for a month
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Fiscal report
+
+  /financial-subledgers:
+    get:
+      summary: List financial subledger records
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Subledger records
+    put:
+      summary: Create or update a financial subledger record
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Saved subledger record
+
+  /financial-subledgers/{type}:
+    parameters:
+      - name: type
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: List subledger records by type (or assigned_contexts / assigned_context_items)
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Subledger records of the specified type
+
+  /financial-subledgers/{type}/{id}:
+    parameters:
+      - name: type
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Get a subledger record by ID
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Subledger record
+    delete:
+      summary: Delete a subledger record by ID
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Deletion result
 
 components:
   securitySchemes:

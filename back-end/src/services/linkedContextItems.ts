@@ -25,6 +25,7 @@ export interface SanitizedItemAttachment {
   fileName: string;
   contentType: string;
   url: string;
+  s3Key?: string;
 }
 
 export type ContextItemKind =
@@ -125,7 +126,8 @@ async function resolveAttachmentItems(
       resolved.push({
         fileName: att.fileName || att.name || 'document.pdf',
         contentType: att.contentType || 'application/pdf',
-        url
+        url,
+        ...(att.s3Key ? { s3Key: att.s3Key } : {})
       });
     }
   }

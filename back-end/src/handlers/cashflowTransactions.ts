@@ -55,7 +55,13 @@ class CashflowTransactionsRC extends ResourceController {
       this.configurations = new Configurations();
     }
 
-    const httpMethod = (this.event as any)?.httpMethod || (this.event as any)?.requestContext?.httpMethod || 'GET';
+    const httpMethod = String(
+      this.httpMethod ||
+        (this.event as any)?.requestContext?.http?.method ||
+        (this.event as any)?.httpMethod ||
+        (this.event as any)?.requestContext?.httpMethod ||
+        ''
+    ).toUpperCase();
     const isReadMethod = httpMethod === 'GET';
 
     const canView =
@@ -243,6 +249,9 @@ class CashflowTransactionsRC extends ResourceController {
       Key: { id: tx.id }
     }).catch(() => null);
     const existingTx = existing ? new BankTransactionRecord(existing) : null;
+    if (existingTx?.year && existingTx.year !== tx.year) {
+      assertYearOpenForMutation(this.configurations, existingTx.year);
+    }
 
     if ((tx.currency || 'PLN').toUpperCase() === 'EUR') {
       const baseDate = (tx.bookingDate || tx.operationDate || '').substring(0, 10);
