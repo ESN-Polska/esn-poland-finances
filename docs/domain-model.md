@@ -14,6 +14,7 @@ erDiagram
   SectionSubAccount }o--|| SectionProfileRecord : "merges NIP & ESN section code"
 
   DocumentRecord ||--o{ DocumentCodeAllocation : "allocates to BUDGET / MEETING / SECTION / OUT_OF_BUDGET"
+  DocumentInboxItem }o--o| DocumentRecord : "reviewed & promoted into"
   DocumentRecord }o--o{ DocumentRecord : "CORRECTION_OF / CORRECTED_BY"
   DocumentRecord }o--o{ DocumentCompensationRecord : "mutual offset"
   AdvanceRecord ||--o{ DocumentRecord : "settles via ADVANCE origin"
@@ -75,13 +76,18 @@ Source: [`financial-request.model.ts`](../back-end/src/models/financial-request.
 
 ### D. Accounting Documents, Bank Transactions & Fiscal Reports
 
-Source: [`accounting-document.model.ts`](../back-end/src/models/accounting-document.model.ts), [`cashflow-transaction.model.ts`](../back-end/src/models/cashflow-transaction.model.ts), [`fiscal-report.model.ts`](../back-end/src/models/fiscal-report.model.ts)
+Source: [`accounting-document.model.ts`](../back-end/src/models/accounting-document.model.ts), [`document-inbox.model.ts`](../back-end/src/models/document-inbox.model.ts), [`cashflow-transaction.model.ts`](../back-end/src/models/cashflow-transaction.model.ts), [`fiscal-report.model.ts`](../back-end/src/models/fiscal-report.model.ts)
 
 - **Accounting Documents (`DocumentRecord`)**:
   - Types: `COST`, `REVENUE`, `COMMISSION`.
   - Sources: `MANUAL`, `KSEF`, `REQUEST` (`REQUEST` exists in the `DocumentSource` type union, while active entries are created via `MANUAL` entry or `KSEF` sync).
   - Payment origins: `TRANSACTIONS` (bank statement matching), `ADVANCE`, `DELEGATION`.
   - Code allocations (`DocumentCodeAllocation`) distribute gross/net amounts across `BUDGET_CODE`, `MEETING_CODE`, `SECTION_CODE`, or `OUT_OF_BUDGET_CODE`.
+- **Document Inbox (`DocumentInboxItem`)**:
+  - Stored in a global year-independent staging table (`document_inbox`) for bulk PDF and image uploads (`1 file = 1 inbox item`).
+  - Statuses: `OCR_PENDING`, `READY`, `NEEDS_REVIEW`, `ERROR`.
+  - Runs AWS Textract `DetectDocumentText` / async `StartDocumentTextDetection` + deterministic field extraction ([`ocr-field-parser.util.ts`](../back-end/src/models/ocr-field-parser.util.ts)) to prefill `draftFields` (`documentType`, `invoiceNumber`, `ksefNumber`, dates, parties/NIPs, currency, totals, and accounting note metadata).
+  - Potential duplicates against existing `DocumentRecord` entries are flagged for manual inspection; approved items are promoted to `accounting_documents` via normal `DocumentRecord` validation and removed from the inbox queue.
 - **Bank Transactions (`BankTransactionRecord`)**:
   - Imported via [`cashflowImport.ts`](../back-end/src/services/cashflowImport.ts) (`ERSTE_BANK_POLSKA` scheme), fixing Polish encoding mojibake and deduplicating via deterministic hash / canonical key that preserves `balanceAfter` so identical same-day transfers are not dropped.
   - Settlements (`TransactionSettlement`) link inflows/outflows to `DOCUMENT`, `FISCAL_DAILY_REPORT`, `ADVANCE`, `DELEGATION`, or `DIRECT_BUDGET_LINE` (with multi-code splits via `directCodeSplits`).

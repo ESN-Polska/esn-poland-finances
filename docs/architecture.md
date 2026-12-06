@@ -17,7 +17,7 @@ flowchart LR
   APIGW --> AuthFn["Lambda: auth (Authorizer)"]
   APIGW --> Handlers["Resource Lambdas (Node.js 22 ARM64)"]
 
-  Handlers --> DDB["Amazon DynamoDB (10 Tables, Pay-Per-Request)"]
+  Handlers --> DDB["Amazon DynamoDB (11 Tables, Pay-Per-Request)"]
   Handlers --> S3_Media["S3 Media Bucket (Private + Public Prefixes)"]
   Handlers --> SSM["SSM Parameter Store + KMS (KsefSecretsKey)"]
   Handlers --> SES["Amazon SES (SESStack)"]
@@ -63,7 +63,7 @@ All other Lambdas are explicitly denied access to KSeF SSM parameters via an inl
 
 ### Public vs. Authenticated Routes
 - **Unauthenticated**: `GET /configurations` (startup theme/app settings), `GET/POST /login` (OAuth2/OIDC + guest token exchange), `GET /contributors`.
-- **Authenticated (`HttpAuthorizer`)**: `PUT/PATCH /configurations` and all endpoints for `/requests`, `/users`, `/media`, `/budgets`, `/accounting-documents`, `/cashflow-transactions`, `/fiscal-reports`, `/financial-subledgers`, `/ksef/*`.
+- **Authenticated (`HttpAuthorizer`)**: `PUT/PATCH /configurations` and all endpoints for `/requests`, `/users`, `/media`, `/budgets`, `/accounting-documents`, `/document-inbox`, `/cashflow-transactions`, `/fiscal-reports`, `/financial-subledgers`, `/ksef/*`.
 
 ---
 
@@ -79,6 +79,7 @@ All other Lambdas are explicitly denied access to KSeF SSM parameters via an inl
 | `financial_requests` | `requestId` (S) | `byUser`, `byStatus` | Reimbursements, invoices to pay, advances, delegation settlements |
 | `annual_budgets` | `year` (N) | — | Annual budgets, opening balances, amendment history, active draft |
 | `accounting_documents` | `id` (S) | `byYear`, `byKsefNumber` | Cost/revenue/commission documents, KSeF metadata, code allocations, relations |
+| `document_inbox` | `id` (S) | — | Global Document Inbox staging queue for PDF/image uploads, OCR draft fields, confidence metadata, and review status |
 | `cashflow_transactions` | `id` (S) | `byYear` | Imported PLN/EUR bank transactions, settlements, direct budget coding |
 | `fiscal_reports` | `id` (S) | `byYear` | Monthly/daily fiscal cash register reports |
 | `financial_subledgers` | `id` (S) | `byYearType` | Sub-budgets/meetings, advances, delegations, section sub-accounts, section profiles, internal transfers, term deposits, compensations, KSeF sync state |
@@ -119,6 +120,7 @@ sequenceDiagram
 ```
 
 ### Private Attachment & OCR Flow
-1. Front-end requests an upload/view presigned URL from `/media` (`back-end/src/handlers/media.ts`), which verifies ownership/RBAC before issuing a short-lived S3 URL (`s3SignedUrls.ts`).
+1. Front-end requests an upload/view presigned URL from `/media` (`back-end/src/handlers/media.ts`), which verifies ownership/RBAC (`request`, `document`, `document_inbox`, `subledger`, `fiscal`, `closed_year`, `assigned_context`) before issuing a short-lived S3 URL (`s3SignedUrls.ts`).
 2. When OCR is triggered (`POST /accounting-documents/ocr`), `documentOcrService.ts` checks `ocr-cache/<s3Key>.ocr.json` first.
-3. On cache miss, it invokes AWS Textract (`DetectDocumentText` for images, `StartDocumentTextDetection` + polling for PDFs), extracts normalised `LINE`/`WORD` tokens with bounding boxes, and persists the result to `ocr-cache/` for future instant loads.
+3. On cache miss, it invokes AWS Textract (`DetectDocumentText` for images/single-page PDFs, or `StartDocumentTextDetection` + bounded polling with non-blocking `jobId` resumption for multi-page PDFs), extracts normalised `LINE`/`WORD` tokens with bounding boxes, and persists the result to `ocr-cache/` for future instant loads.
+4. For files staged in **Document Inbox** (`/document-inbox`), the front-end runs deterministic field extraction (`extractDocumentDraftFromOcrTokens`) on those OCR tokens, saves draft suggestions into `document_inbox`, and lets a reviewer inspect, edit, or discard items before saving them as final `DocumentRecord` entries in `accounting_documents`.

@@ -498,7 +498,7 @@ paths:
           required: false
           schema:
             type: string
-            enum: [request, document, subledger, fiscal, closed_year, assigned_context]
+            enum: [request, document, document_inbox, subledger, fiscal, closed_year, assigned_context]
         - in: query
           name: contextId
           required: false
@@ -777,9 +777,12 @@ paths:
                   type: string
                 forceRefresh:
                   type: boolean
+                jobId:
+                  type: string
+                  description: Optional AWS Textract StartDocumentTextDetection jobId to resume async multi-page PDF polling
       responses:
         200:
-          description: Normalized OCR token list with bounding boxes
+          description: Normalized OCR token list with bounding boxes (or inProgress/jobId status for long async PDFs)
         400:
           $ref: '#/components/responses/BadParameters'
         401:
@@ -954,6 +957,169 @@ paths:
       responses:
         200:
           description: Deletion result
+
+  /document-inbox:
+    get:
+      summary: List all queued Document Inbox items (global across fiscal years)
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      parameters:
+        - in: query
+          name: skipSign
+          required: false
+          schema:
+            type: boolean
+          description: When true, skip presigning attachment and OCR cache S3 URLs
+      responses:
+        200:
+          description: List of Document Inbox items sorted newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DocumentInboxItem'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
+    put:
+      summary: Create or update a Document Inbox item
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocumentInboxItem'
+      responses:
+        200:
+          description: Saved Document Inbox item with presigned attachment URLs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentInboxItem'
+        400:
+          $ref: '#/components/responses/BadParameters'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
+    post:
+      summary: Create or update a Document Inbox item
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocumentInboxItem'
+      responses:
+        200:
+          description: Saved Document Inbox item with presigned attachment URLs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentInboxItem'
+        400:
+          $ref: '#/components/responses/BadParameters'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
+
+  /document-inbox/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Get a Document Inbox item by ID
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Document Inbox item
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentInboxItem'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
+        404:
+          $ref: '#/components/responses/NotFound'
+    put:
+      summary: Create or update a Document Inbox item by ID
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocumentInboxItem'
+      responses:
+        200:
+          description: Saved Document Inbox item
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentInboxItem'
+        400:
+          $ref: '#/components/responses/BadParameters'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
+    post:
+      summary: Create or update a Document Inbox item by ID
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocumentInboxItem'
+      responses:
+        200:
+          description: Saved Document Inbox item
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentInboxItem'
+        400:
+          $ref: '#/components/responses/BadParameters'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
+    delete:
+      summary: Delete a Document Inbox item
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          $ref: '#/components/responses/OperationCompleted'
+        400:
+          $ref: '#/components/responses/BadParameters'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
 
   /cashflow-transactions:
     get:
@@ -1922,6 +2088,111 @@ components:
           example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
         user:
           $ref: '#/components/schemas/User'
+
+    DocumentInboxItem:
+      type: object
+      required:
+        - attachment
+      properties:
+        id:
+          type: string
+          example: inbox_1796500000_ab12cd34
+        status:
+          type: string
+          enum: [OCR_PENDING, READY, NEEDS_REVIEW, ERROR]
+          default: OCR_PENDING
+        attachment:
+          type: object
+          required:
+            - s3Key
+          properties:
+            fileId:
+              type: string
+            fileName:
+              type: string
+            name:
+              type: string
+            fileSize:
+              type: integer
+            contentType:
+              type: string
+            s3Key:
+              type: string
+            url:
+              type: string
+            ocrS3Key:
+              type: string
+            ocrUrl:
+              type: string
+            uploadedAt:
+              type: string
+              format: date-time
+        draftFields:
+          type: object
+          properties:
+            year:
+              type: integer
+            documentType:
+              type: string
+              enum: [COST, REVENUE, COMMISSION]
+            invoiceNumber:
+              type: string
+            ksefNumber:
+              type: string
+            issuedOn:
+              type: string
+              format: date
+            saleDate:
+              type: string
+              format: date
+            paymentDeadline:
+              type: string
+              format: date
+            issuedBy:
+              type: string
+            issuedByTaxId:
+              type: string
+            issuedTo:
+              type: string
+            issuedToTaxId:
+              type: string
+            currency:
+              type: string
+            grossAmount:
+              type: number
+            netAmount:
+              type: number
+            vatAmount:
+              type: number
+            notes:
+              type: string
+        fieldConfidence:
+          type: object
+          additionalProperties:
+            type: string
+            enum: [HIGH, MEDIUM, LOW]
+        ocrSummary:
+          type: object
+          properties:
+            pageCount:
+              type: integer
+            processedAt:
+              type: string
+              format: date-time
+            errorMessage:
+              type: string
+            warnings:
+              type: array
+              items:
+                type: string
+        uploadedBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
 
     ErrorResponse:
       type: object
