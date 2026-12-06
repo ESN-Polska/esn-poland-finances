@@ -1,4 +1,4 @@
-import { Component, Input, OnInit, inject } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { OAUTH_ROLE_OPTIONS } from '@models/configurations.model';
@@ -16,6 +16,7 @@ import { UsersService } from '../../../../common/users.service';
 import { FinancesService } from '../../../../services/finances.service';
 import { findCrossModuleCodeConflict, formatCodeConflictMessage } from '../../utils/code-uniqueness.util';
 import { parseLocaleNumber } from '../../../../utils/number-utils';
+import { FinancesDrawerEditor } from '../../utils/finances-drawer.util';
 
 export interface SubBudgetLineDraft {
   id: string;
@@ -31,7 +32,7 @@ export interface SubBudgetLineDraft {
   templateUrl: './sub-budget-edit-modal.component.html',
   styleUrls: ['./sub-budget-edit-modal.component.scss']
 })
-export class SubBudgetEditModalComponent implements OnInit {
+export class SubBudgetEditModalComponent implements OnInit, OnChanges, FinancesDrawerEditor {
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
@@ -48,8 +49,18 @@ export class SubBudgetEditModalComponent implements OnInit {
   @Input() defaultKind: SubBudgetKind = 'EVENT';
   @Input() folders: MeetingFolderRecord[] = [];
   @Input() defaultFolderId?: string;
+  @Input() embeddedMode: boolean = false;
+  @Input() hasPrevMeeting: boolean = false;
+  @Input() hasNextMeeting: boolean = false;
+
+  @Output() navigateMeeting = new EventEmitter<'PREV' | 'NEXT'>();
+  @Output() savedMeeting = new EventEmitter<{ meeting: MeetingRecord; replaceMeetingId?: string; expandFolderId?: string }>();
+  @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean }>();
 
   public isNew: boolean = true;
+  private initialSnapshot: string = '';
+  private replacingMeetingId?: string;
+  private expandFolderIdOnSave?: string;
   public subBudgetKind: SubBudgetKind = 'EVENT';
   public name: string = '';
   public code: string = '';
@@ -79,11 +90,31 @@ export class SubBudgetEditModalComponent implements OnInit {
   private searchBlurTimer?: ReturnType<typeof setTimeout>;
 
   ngOnInit(): void {
+    this.initFromInputs();
+    void this.loadDirectoryUsers();
+    void this.refreshOAuthRoleOptions();
+  }
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (
+      (changes['meeting'] && !changes['meeting'].firstChange) ||
+      (changes['duplicateFrom'] && !changes['duplicateFrom'].firstChange) ||
+      (changes['defaultKind'] && !changes['defaultKind'].firstChange) ||
+      (changes['defaultFolderId'] && !changes['defaultFolderId'].firstChange) ||
+      (changes['year'] && !changes['year'].firstChange)
+    ) {
+      this.initFromInputs();
+    }
+  }
+
+  private initFromInputs(): void {
     const currentMonth = new Date().getMonth() + 1;
     const suggestedTerm: SubBudgetTermPeriod = currentMonth <= 6 ? 'H1' : 'H2';
 
     if (this.meeting) {
       this.isNew = false;
+      this.replacingMeetingId = this.meeting.id;
+      this.expandFolderIdOnSave = undefined;
       this.subBudgetKind = this.meeting.subBudgetKind === 'GROUP' ? 'GROUP' : 'EVENT';
       this.name = this.meeting.name || '';
       this.code = this.meeting.code || '';
@@ -115,6 +146,8 @@ export class SubBudgetEditModalComponent implements OnInit {
     } else if (this.duplicateFrom) {
       const src = this.duplicateFrom;
       this.isNew = true;
+      this.replacingMeetingId = undefined;
+      this.expandFolderIdOnSave = src.folderId;
       this.subBudgetKind = src.subBudgetKind === 'GROUP' ? 'GROUP' : 'EVENT';
       this.name = src.name || '';
       this.code = src.code || '';
@@ -143,18 +176,65 @@ export class SubBudgetEditModalComponent implements OnInit {
       this.initViewerAccessState(src);
     } else {
       this.isNew = true;
+      this.replacingMeetingId = undefined;
+      this.expandFolderIdOnSave = this.defaultFolderId;
       this.subBudgetKind = this.defaultKind || 'EVENT';
+      this.name = '';
+      this.code = '';
       this.folderId = this.defaultFolderId || '';
-      this.termPeriod = suggestedTerm;
+      this.revenueBudgetCode = '';
+      this.expenseBudgetCode = '';
+      this.budgetUrl = '';
+      this.status = 'OPEN';
       this.isActive = true;
+      this.termPeriod = suggestedTerm;
+      this.startDate = '';
+      this.endDate = '';
+      this.notes = '';
+      this.groupLines = [];
       if (this.subBudgetKind === 'GROUP') {
         this.addGroupLine();
       }
       this.initViewerAccessState(undefined);
     }
 
-    void this.loadDirectoryUsers();
-    void this.refreshOAuthRoleOptions();
+    this.initialSnapshot = this.buildSnapshot();
+  }
+
+  private buildSnapshot(): string {
+    return JSON.stringify({
+      subBudgetKind: this.subBudgetKind,
+      name: (this.name || '').trim(),
+      code: (this.code || '').trim(),
+      folderId: this.folderId || '',
+      revenueBudgetCode: (this.revenueBudgetCode || '').trim(),
+      expenseBudgetCode: (this.expenseBudgetCode || '').trim(),
+      budgetUrl: (this.budgetUrl || '').trim(),
+      status: this.status,
+      isActive: Boolean(this.isActive),
+      termPeriod: this.termPeriod,
+      startDate: this.startDate || '',
+      endDate: this.endDate || '',
+      notes: (this.notes || '').trim(),
+      groupLines: (this.groupLines || []).map((ln) => ({
+        code: (ln.code || '').trim(),
+        name: (ln.name || '').trim(),
+        plannedAmountInput: (ln.plannedAmountInput || '').trim(),
+        expenseBudgetCode: (ln.expenseBudgetCode || '').trim(),
+        notes: (ln.notes || '').trim()
+      })),
+      viewerUsernames: [...(this.viewerUsernames || [])],
+      selectedRoles: Object.keys(this.selectedViewerRoles || {}).filter((k) => this.selectedViewerRoles[k]).sort(),
+      customViewerRolePatterns: (this.customViewerRolePatterns || '').trim()
+    });
+  }
+
+  public hasUnsavedChanges(): boolean {
+    return this.buildSnapshot() !== this.initialSnapshot;
+  }
+
+  public async saveAndReturn(): Promise<boolean> {
+    return this.saveInternal();
   }
 
   private async refreshOAuthRoleOptions(): Promise<void> {
@@ -181,6 +261,7 @@ export class SubBudgetEditModalComponent implements OnInit {
       }
       this.selectedViewerRoles = nextSelected;
       this.customViewerRolePatterns = nextCustom.join('\n');
+      this.initialSnapshot = this.buildSnapshot();
     } catch {
       // Keep already initialized options
     }
@@ -402,20 +483,24 @@ export class SubBudgetEditModalComponent implements OnInit {
   }
 
   public async save(): Promise<void> {
-    if (!this.canEdit || this.saving) return;
+    await this.saveInternal();
+  }
+
+  private async saveInternal(): Promise<boolean> {
+    if (!this.canEdit || this.saving) return false;
 
     const trimmedName = (this.name || '').trim();
     const trimmedExp = (this.expenseBudgetCode || '').trim();
 
     if (!trimmedName) {
       await this.showWarning('FINANCES.MEETINGS.VALIDATION_NAME');
-      return;
+      return false;
     }
 
     if (this.subBudgetKind === 'GROUP') {
       if (this.groupLines.length === 0) {
         await this.showWarning('FINANCES.MEETINGS.VALIDATION_LINES_REQUIRED');
-        return;
+        return false;
       }
 
       const seenLineCodes = new Set<string>();
@@ -430,14 +515,14 @@ export class SubBudgetEditModalComponent implements OnInit {
 
         if (!lnCode) {
           await this.showWarning('FINANCES.MEETINGS.VALIDATION_LINE_CODE');
-          return;
+          return false;
         }
         const lnLower = lnCode.toLowerCase();
         if (seenLineCodes.has(lnLower)) {
           await this.showWarningText(
             this.translate.instant('FINANCES.MEETINGS.VALIDATION_DUPLICATE_LINE_CODE', { code: lnCode })
           );
-          return;
+          return false;
         }
         seenLineCodes.add(lnLower);
 
@@ -445,13 +530,13 @@ export class SubBudgetEditModalComponent implements OnInit {
           await this.showWarningText(
             this.translate.instant('FINANCES.MEETINGS.VALIDATION_LINE_NAME', { code: lnCode })
           );
-          return;
+          return false;
         }
         if (isNaN(lnPlan) || lnPlan < 0) {
           await this.showWarningText(
             this.translate.instant('FINANCES.MEETINGS.VALIDATION_LINE_PLAN', { code: lnCode })
           );
-          return;
+          return false;
         }
 
         const lnExpOverride = (draft.expenseBudgetCode || '').trim();
@@ -468,11 +553,10 @@ export class SubBudgetEditModalComponent implements OnInit {
 
       if (!trimmedExp && builtLines.some((l) => !l.expenseBudgetCode)) {
         await this.showWarning('FINANCES.MEETINGS.VALIDATION_GROUP_EXPENSE_CODE');
-        return;
+        return false;
       }
 
-      await this.persistGroupSubBudget(trimmedName, trimmedExp, builtLines);
-      return;
+      return this.persistGroupSubBudget(trimmedName, trimmedExp, builtLines);
     }
 
     // EVENT sub-budget
@@ -481,18 +565,20 @@ export class SubBudgetEditModalComponent implements OnInit {
 
     if (!trimmedCode) {
       await this.showWarning('FINANCES.MEETINGS.VALIDATION_CODE');
-      return;
+      return false;
     }
     if (!trimmedRev && !trimmedExp) {
       await this.showWarning('FINANCES.MEETINGS.VALIDATION_BUDGET_CODE');
-      return;
+      return false;
     }
 
     this.saving = true;
-    const loading = await this.loadingCtrl.create({
-      message: this.translate.instant('COMMON.SAVING')
-    });
-    await loading.present();
+    const loading = this.embeddedMode
+      ? null
+      : await this.loadingCtrl.create({
+          message: this.translate.instant('COMMON.SAVING')
+        });
+    if (loading) await loading.present();
 
     try {
       const targetYear = this.meeting?.year || this.year;
@@ -511,13 +597,13 @@ export class SubBudgetEditModalComponent implements OnInit {
       });
       if (conflict) {
         await this.showWarningText(formatCodeConflictMessage(this.translate, conflict), 3800);
-        return;
+        return false;
       }
 
       const viewerAccess = this.buildViewerAccessPayload();
       if (viewerAccess.invalidPattern) {
         await this.showWarning('CONFIGURATIONS.INVALID_ROLE_PATTERN');
-        return;
+        return false;
       }
 
       const payload = new MeetingRecord({
@@ -543,12 +629,14 @@ export class SubBudgetEditModalComponent implements OnInit {
 
       const saved = await this.financesService.saveMeeting(payload);
       await this.presentSaveSuccessAndClose(saved);
+      return true;
     } catch (err: any) {
       console.error('Failed to save sub-budget', err);
       await this.presentSaveError(err);
+      return false;
     } finally {
       this.saving = false;
-      await loading.dismiss();
+      if (loading) await loading.dismiss();
     }
   }
 
@@ -556,12 +644,14 @@ export class SubBudgetEditModalComponent implements OnInit {
     trimmedName: string,
     trimmedExp: string,
     builtLines: SubBudgetLineItem[]
-  ): Promise<void> {
+  ): Promise<boolean> {
     this.saving = true;
-    const loading = await this.loadingCtrl.create({
-      message: this.translate.instant('COMMON.SAVING')
-    });
-    await loading.present();
+    const loading = this.embeddedMode
+      ? null
+      : await this.loadingCtrl.create({
+          message: this.translate.instant('COMMON.SAVING')
+        });
+    if (loading) await loading.present();
 
     try {
       const targetYear = this.meeting?.year || this.year;
@@ -582,14 +672,14 @@ export class SubBudgetEditModalComponent implements OnInit {
         });
         if (conflict) {
           await this.showWarningText(formatCodeConflictMessage(this.translate, conflict), 4000);
-          return;
+          return false;
         }
       }
 
       const viewerAccess = this.buildViewerAccessPayload();
       if (viewerAccess.invalidPattern) {
         await this.showWarning('CONFIGURATIONS.INVALID_ROLE_PATTERN');
-        return;
+        return false;
       }
 
       const payload = new MeetingRecord({
@@ -621,23 +711,42 @@ export class SubBudgetEditModalComponent implements OnInit {
 
       const saved = await this.financesService.saveMeeting(payload);
       await this.presentSaveSuccessAndClose(saved);
+      return true;
     } catch (err: any) {
       console.error('Failed to save group sub-budget', err);
       await this.presentSaveError(err);
+      return false;
     } finally {
       this.saving = false;
-      await loading.dismiss();
+      if (loading) await loading.dismiss();
     }
   }
 
   private async presentSaveSuccessAndClose(saved: MeetingRecord): Promise<void> {
+    const replaceId = this.replacingMeetingId;
+    const expandId = this.expandFolderIdOnSave;
+    this.meeting = saved;
+    this.duplicateFrom = undefined;
+    this.isNew = false;
+    this.replacingMeetingId = saved.id;
+    this.expandFolderIdOnSave = undefined;
+    this.initialSnapshot = this.buildSnapshot();
+
     const toast = await this.toastCtrl.create({
       message: this.translate.instant('FINANCES.MEETINGS.SAVE_SUCCESS'),
       duration: 2500,
       color: 'success'
     });
     await toast.present();
-    await this.modalCtrl.dismiss({ savedMeeting: saved }, 'saved');
+    if (this.embeddedMode) {
+      this.savedMeeting.emit({
+        meeting: saved,
+        replaceMeetingId: replaceId,
+        expandFolderId: expandId
+      });
+    } else {
+      await this.modalCtrl.dismiss({ savedMeeting: saved }, 'saved');
+    }
   }
 
   private async presentSaveError(err: any): Promise<void> {
@@ -663,6 +772,10 @@ export class SubBudgetEditModalComponent implements OnInit {
   }
 
   public dismiss(): void {
-    this.modalCtrl.dismiss();
+    if (this.embeddedMode) {
+      this.closedPanel.emit({});
+    } else {
+      this.modalCtrl.dismiss();
+    }
   }
 }

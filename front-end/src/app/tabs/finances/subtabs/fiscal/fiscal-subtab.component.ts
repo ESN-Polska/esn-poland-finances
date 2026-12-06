@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, inject } from '@angular/core';
+import { Component, OnInit, OnDestroy, ViewChild, inject } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { ToastController, AlertController, ModalController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
@@ -18,6 +18,14 @@ import { DocumentAttachmentItem } from '@models/accounting-document.model';
 import { AppPermission } from '@models/configurations.model';
 import { FiscalDailyReportModalComponent } from '../../modals/fiscal-daily-report-modal/fiscal-daily-report-modal.component';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, formatExportAmount } from '../../utils/finances-table-export.util';
+import {
+  FINANCES_HIGHLIGHT_DURATION_MS,
+  confirmFinancesDrawerContinue,
+  isFinancesDesktopViewport,
+  scrollActiveFinancesRowIntoView
+} from '../../utils/finances-drawer.util';
+
+const FISCAL_LEFT_PANE_STORAGE_KEY = 'finances_fiscal_left_pane_mode';
 
 @Component({
   selector: 'app-fiscal-subtab',
@@ -25,6 +33,7 @@ import { exportFinancesTableToCsv, exportFinancesTableToPdf, formatExportAmount 
   styleUrls: ['./fiscal-subtab.component.scss']
 })
 export class FiscalSubtabComponent implements OnInit, OnDestroy {
+  @ViewChild(FiscalDailyReportModalComponent) drawerEditorRef?: FiscalDailyReportModalComponent;
   public stateService = inject(FinancesStateService);
   public navService = inject(FinancesNavigationService);
   private financesService = inject(FinancesService);
@@ -45,7 +54,16 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
   monthlyNotesDraft: string = '';
   savingMonthlyNotes: boolean = false;
   highlightedDailyId: string | null = null;
+
+  // Desktop split-workspace drawer state
+  isDesktopWorkspaceOpen: boolean = false;
+  desktopActiveMonthReport: FiscalMonthlyReport | null = null;
+  desktopActiveDailyReport?: FiscalDailyReport;
+  desktopActiveDailyIndex: number = -1;
+  desktopLeftPaneMode: 'TABLE' | 'PREVIEW' = 'TABLE';
+
   private pendingTargetReportId: string | null = null;
+  private pendingOpenTargetId: string | null = null;
   private activeLoadedYear: number | null = null;
   private restoredMonthNumber: number | null = null;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
@@ -66,6 +84,18 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
         if (target?.subtab === 'FISCAL' && target.targetId) {
           this.stateService.cancelPendingScrollRestore('FISCAL');
           this.pendingTargetReportId = target.targetId;
+          if (target.openEditor) {
+            this.pendingOpenTargetId = target.targetId;
+          } else if (this.isDesktopWorkspaceOpen && this.desktopActiveDailyReport?.id !== target.targetId) {
+            if (!this.drawerEditorRef?.hasUnsavedChanges()) {
+              this.pendingOpenTargetId = target.targetId;
+            } else {
+              this.isDesktopWorkspaceOpen = false;
+              this.desktopActiveMonthReport = null;
+              this.desktopActiveDailyReport = undefined;
+              this.desktopActiveDailyIndex = -1;
+            }
+          }
           if (this.reports.length > 0) {
             this.resolveAndHighlightJumpTarget(target.targetId);
           }
@@ -158,11 +188,16 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
       this.clearHighlightTimer = setTimeout(() => {
         this.highlightedDailyId = null;
         this.clearHighlightTimer = undefined;
-      }, 4000);
-      setTimeout(() => {
-        const el = document.getElementById(`fiscal-daily-${matchedDailyId}`);
-        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }, 120);
+      }, FINANCES_HIGHLIGHT_DURATION_MS);
+      scrollActiveFinancesRowIntoView(`fiscal-daily-${matchedDailyId}`, 'smooth', 120);
+      if (this.pendingOpenTargetId && (this.pendingOpenTargetId === rawTargetId || this.pendingOpenTargetId === matchedDailyId)) {
+        this.pendingOpenTargetId = null;
+        const targetDaily = (matchedMonth.dailyReports || []).find((d) => d.id === matchedDailyId);
+        if (targetDaily) {
+          const origIdx = (matchedMonth.dailyReports || []).indexOf(targetDaily);
+          void this.editDailyReport(matchedMonth, targetDaily, origIdx, undefined, { skipUnsavedCheck: true });
+        }
+      }
     }
 
     return true;
@@ -316,8 +351,139 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
+  get isDesktopViewport(): boolean {
+    return isFinancesDesktopViewport();
+  }
+
+  get desktopMonthAttachments(): DocumentAttachmentItem[] {
+    const att = this.desktopActiveMonthReport?.reportAttachment || this.selectedMonthReport?.reportAttachment;
+    return att ? [att] : [];
+  }
+
+  get hasDesktopMonthAttachment(): boolean {
+    const att = this.desktopActiveMonthReport?.reportAttachment || this.selectedMonthReport?.reportAttachment;
+    return Boolean(att?.url || att?.s3Key);
+  }
+
+  get activeDesktopDailyIndexInSorted(): number {
+    if (!this.desktopActiveDailyReport?.id) return -1;
+    return this.sortedDailyReports.findIndex((d) => d.id === this.desktopActiveDailyReport?.id);
+  }
+
+  get hasPrevDesktopDaily(): boolean {
+    return this.activeDesktopDailyIndexInSorted > 0;
+  }
+
+  get hasNextDesktopDaily(): boolean {
+    const idx = this.activeDesktopDailyIndexInSorted;
+    return idx >= 0 && idx < this.sortedDailyReports.length - 1;
+  }
+
+  private getSavedLeftPaneMode(): 'TABLE' | 'PREVIEW' | null {
+    try {
+      const val = localStorage.getItem(FISCAL_LEFT_PANE_STORAGE_KEY);
+      if (val === 'TABLE' || val === 'PREVIEW') return val;
+    } catch {
+      // Ignore storage errors
+    }
+    return null;
+  }
+
+  private saveLeftPaneMode(mode: 'TABLE' | 'PREVIEW'): void {
+    try {
+      localStorage.setItem(FISCAL_LEFT_PANE_STORAGE_KEY, mode);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  onLeftPaneModeChange(mode: 'TABLE' | 'PREVIEW'): void {
+    if (mode === 'PREVIEW' && !this.hasDesktopMonthAttachment) return;
+    this.desktopLeftPaneMode = mode;
+    this.saveLeftPaneMode(mode);
+    if (mode === 'TABLE' && this.desktopActiveDailyReport?.id) {
+      scrollActiveFinancesRowIntoView(`fiscal-daily-${this.desktopActiveDailyReport.id}`, 'auto', 50);
+    }
+  }
+
+  private scheduleClearHighlight(): void {
+    if (this.clearHighlightTimer) clearTimeout(this.clearHighlightTimer);
+    this.clearHighlightTimer = setTimeout(() => {
+      this.highlightedDailyId = null;
+      this.clearHighlightTimer = undefined;
+    }, FINANCES_HIGHLIGHT_DURATION_MS);
+  }
+
+  private clearHighlightNow(): void {
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+      this.clearHighlightTimer = undefined;
+    }
+    this.highlightedDailyId = null;
+  }
+
+  onDesktopViewportShrink(): void {
+    if (!this.isDesktopWorkspaceOpen) return;
+    if (!this.drawerEditorRef?.hasUnsavedChanges()) {
+      this.isDesktopWorkspaceOpen = false;
+      this.desktopActiveMonthReport = null;
+      this.desktopActiveDailyReport = undefined;
+      this.desktopActiveDailyIndex = -1;
+      this.clearHighlightNow();
+    }
+  }
+
+  async onNavigateSiblingDaily(dir: 'PREV' | 'NEXT'): Promise<void> {
+    if (!this.desktopActiveMonthReport) return;
+    const idx = this.activeDesktopDailyIndexInSorted;
+    if (idx < 0) return;
+    const nextIdx = dir === 'PREV' ? idx - 1 : idx + 1;
+    if (nextIdx < 0 || nextIdx >= this.sortedDailyReports.length) return;
+    const nextDaily = this.sortedDailyReports[nextIdx];
+    const origIdx = this.getDailyReportOriginalIndex(nextDaily);
+    await this.editDailyReport(this.desktopActiveMonthReport, nextDaily, origIdx, undefined, { scrollToRow: true });
+  }
+
+  onDesktopDailySaved(ev: { savedReport: FiscalMonthlyReport; savedDailyId: string }): void {
+    this.replaceSavedReport(ev.savedReport);
+    this.desktopActiveMonthReport = ev.savedReport;
+    const savedDaily = (ev.savedReport.dailyReports || []).find((d) => d.id === ev.savedDailyId);
+    this.desktopActiveDailyReport = savedDaily;
+    this.desktopActiveDailyIndex = savedDaily ? (ev.savedReport.dailyReports || []).indexOf(savedDaily) : -1;
+    this.highlightedDailyId = ev.savedDailyId || null;
+    this.scheduleClearHighlight();
+  }
+
+  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
+    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+    if (!canClose) return;
+    this.isDesktopWorkspaceOpen = false;
+    this.desktopActiveMonthReport = null;
+    this.desktopActiveDailyReport = undefined;
+    this.desktopActiveDailyIndex = -1;
+    this.clearHighlightNow();
+    if (ev?.externalChanges) {
+      await this.loadFiscalReports(this.stateService.activeYear);
+    }
+  }
+
   async addDailyReport(monthReport: FiscalMonthlyReport): Promise<void> {
     if (!this.canEdit || this.isArchived) return;
+
+    if (this.isDesktopViewport) {
+      if (this.isDesktopWorkspaceOpen) {
+        const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+        if (!canContinue) return;
+      }
+      const savedPref = this.getSavedLeftPaneMode();
+      const hasAtt = Boolean(monthReport.reportAttachment?.url || monthReport.reportAttachment?.s3Key);
+      this.desktopActiveMonthReport = monthReport;
+      this.desktopActiveDailyReport = undefined;
+      this.desktopActiveDailyIndex = -1;
+      this.desktopLeftPaneMode = hasAtt && savedPref === 'PREVIEW' ? 'PREVIEW' : 'TABLE';
+      this.isDesktopWorkspaceOpen = true;
+      return;
+    }
 
     const modal = await this.modalCtrl.create({
       component: FiscalDailyReportModalComponent,
@@ -338,9 +504,35 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
     monthReport: FiscalMonthlyReport,
     daily: FiscalDailyReport,
     index: number,
-    event?: MouseEvent
+    event?: MouseEvent,
+    options?: { skipUnsavedCheck?: boolean; scrollToRow?: boolean }
   ): Promise<void> {
     if (event) event.stopPropagation();
+
+    if (this.isDesktopViewport) {
+      const wasOpen = this.isDesktopWorkspaceOpen;
+      if (wasOpen) {
+        if (this.desktopActiveDailyReport?.id === daily.id && this.desktopActiveMonthReport?.id === monthReport.id) return;
+        if (!options?.skipUnsavedCheck) {
+          const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+          if (!canSwitch) return;
+        }
+      } else {
+        const savedPref = this.getSavedLeftPaneMode();
+        const hasAtt = Boolean(monthReport.reportAttachment?.url || monthReport.reportAttachment?.s3Key);
+        this.desktopLeftPaneMode = hasAtt && savedPref === 'PREVIEW' ? 'PREVIEW' : 'TABLE';
+      }
+      this.desktopActiveMonthReport = monthReport;
+      this.desktopActiveDailyReport = daily;
+      this.desktopActiveDailyIndex = index;
+      this.highlightedDailyId = daily.id || null;
+      this.scheduleClearHighlight();
+      this.isDesktopWorkspaceOpen = true;
+      if (daily.id && this.desktopLeftPaneMode === 'TABLE' && (!wasOpen || options?.scrollToRow)) {
+        scrollActiveFinancesRowIntoView(`fiscal-daily-${daily.id}`, options?.scrollToRow ? 'smooth' : 'auto', 50);
+      }
+      return;
+    }
 
     const modal = await this.modalCtrl.create({
       component: FiscalDailyReportModalComponent,

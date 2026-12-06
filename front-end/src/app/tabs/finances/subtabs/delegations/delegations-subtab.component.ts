@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, inject } from '@angular/core';
+import { Component, OnInit, OnDestroy, ViewChild, inject } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { ToastController, AlertController, ModalController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
@@ -8,6 +8,7 @@ import { FinancesNavigationService } from '../../../../services/finances-navigat
 import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import { DelegationRecord } from '@models/subledgers.model';
+import { DocumentAttachmentItem } from '@models/accounting-document.model';
 import {
   AnnualBudget,
   BudgetLineItem,
@@ -20,6 +21,14 @@ import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AppPermission } from '@models/configurations.model';
 import { DelegationEditModalComponent } from '../../modals/delegation-edit-modal/delegation-edit-modal.component';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip, formatExportAmount } from '../../utils/finances-table-export.util';
+import {
+  FINANCES_HIGHLIGHT_DURATION_MS,
+  confirmFinancesDrawerContinue,
+  isFinancesDesktopViewport,
+  scrollActiveFinancesRowIntoView
+} from '../../utils/finances-drawer.util';
+
+const DELEGATION_LEFT_PANE_STORAGE_KEY = 'finances_delegations_left_pane_mode';
 
 export type DelegationTxFilter = 'ALL' | 'LINKED' | 'UNLINKED';
 
@@ -29,6 +38,7 @@ export type DelegationTxFilter = 'ALL' | 'LINKED' | 'UNLINKED';
   styleUrls: ['./delegations-subtab.component.scss']
 })
 export class DelegationsSubtabComponent implements OnInit, OnDestroy {
+  @ViewChild(DelegationEditModalComponent) drawerEditorRef?: DelegationEditModalComponent;
   public stateService = inject(FinancesStateService);
   public navService = inject(FinancesNavigationService);
   private financesService = inject(FinancesService);
@@ -57,7 +67,14 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
   pageSize: number = 25;
   readonly pageSizeOptions: number[] = [25, 50, 100];
 
+  // Desktop split-workspace drawer state
+  isDesktopWorkspaceOpen: boolean = false;
+  desktopActiveDelegation?: DelegationRecord;
+  desktopActiveAttachments: DocumentAttachmentItem[] = [];
+  desktopLeftPaneMode: 'TABLE' | 'PREVIEW' = 'TABLE';
+
   private activeLoadedYear: number | null = null;
+  private pendingOpenTargetId: string | null = null;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private subs: Subscription[] = [];
 
@@ -90,7 +107,20 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
         if (target?.subtab === 'DELEGATIONS' && target.targetId) {
           this.stateService.cancelPendingScrollRestore('DELEGATIONS');
           this.highlightedDelegationId = target.targetId;
-          this.focusHighlightedDelegation(target.targetId);
+          if (target.openEditor) {
+            this.pendingOpenTargetId = target.targetId;
+          } else if (this.isDesktopWorkspaceOpen && this.desktopActiveDelegation?.id !== target.targetId) {
+            if (!this.drawerEditorRef?.hasUnsavedChanges()) {
+              this.pendingOpenTargetId = target.targetId;
+            } else {
+              this.isDesktopWorkspaceOpen = false;
+              this.desktopActiveDelegation = undefined;
+              this.desktopActiveAttachments = [];
+            }
+          }
+          if (!this.loading && this.delegations.length > 0) {
+            this.focusHighlightedDelegation(target.targetId);
+          }
         }
       })
     );
@@ -221,10 +251,14 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     }
     this.navService.clearJumpTarget({ keepCode: true, replaceUrl: true });
     this.scheduleClearHighlight();
-    setTimeout(() => {
-      const el = document.getElementById(`del-${delId}`);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 200);
+    scrollActiveFinancesRowIntoView(`del-${delId}`, 'smooth', 200);
+    if (this.pendingOpenTargetId === delId) {
+      this.pendingOpenTargetId = null;
+      const targetDel = this.delegations.find((d) => d.id === delId);
+      if (targetDel) {
+        void this.openDelegationModal(targetDel, { skipUnsavedCheck: true });
+      }
+    }
   }
 
   private scheduleClearHighlight(): void {
@@ -234,7 +268,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     this.clearHighlightTimer = setTimeout(() => {
       this.highlightedDelegationId = null;
       this.clearHighlightTimer = undefined;
-    }, 4000);
+    }, FINANCES_HIGHLIGHT_DURATION_MS);
   }
 
   private clearHighlightNow(): void {
@@ -526,6 +560,98 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
+  get isDesktopViewport(): boolean {
+    return isFinancesDesktopViewport();
+  }
+
+  get activeDesktopIndex(): number {
+    if (!this.desktopActiveDelegation?.id) return -1;
+    return this.pagedDelegations.findIndex((d) => d.id === this.desktopActiveDelegation?.id);
+  }
+
+  get hasPrevDesktopDelegation(): boolean {
+    return this.activeDesktopIndex > 0;
+  }
+
+  get hasNextDesktopDelegation(): boolean {
+    const idx = this.activeDesktopIndex;
+    return idx >= 0 && idx < this.pagedDelegations.length - 1;
+  }
+
+  private getSavedLeftPaneMode(): 'TABLE' | 'PREVIEW' | null {
+    try {
+      const val = localStorage.getItem(DELEGATION_LEFT_PANE_STORAGE_KEY);
+      if (val === 'TABLE' || val === 'PREVIEW') return val;
+    } catch {
+      // Ignore storage errors
+    }
+    return null;
+  }
+
+  private saveLeftPaneMode(mode: 'TABLE' | 'PREVIEW'): void {
+    try {
+      localStorage.setItem(DELEGATION_LEFT_PANE_STORAGE_KEY, mode);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  onLeftPaneModeChange(mode: 'TABLE' | 'PREVIEW'): void {
+    this.desktopLeftPaneMode = mode;
+    this.saveLeftPaneMode(mode);
+    if (mode === 'TABLE' && this.desktopActiveDelegation?.id) {
+      scrollActiveFinancesRowIntoView(`del-${this.desktopActiveDelegation.id}`, 'auto', 50);
+    }
+  }
+
+  onDesktopAttachmentUpdated(att?: DocumentAttachmentItem): void {
+    this.desktopActiveAttachments = att ? [att] : [];
+  }
+
+  async onPreviewUploadRequested(file: File): Promise<void> {
+    if (this.drawerEditorRef) {
+      await this.drawerEditorRef.uploadAttachmentFile(file);
+    }
+  }
+
+  onDesktopViewportShrink(): void {
+    if (!this.isDesktopWorkspaceOpen) return;
+    if (!this.drawerEditorRef?.hasUnsavedChanges()) {
+      this.isDesktopWorkspaceOpen = false;
+      this.desktopActiveDelegation = undefined;
+      this.desktopActiveAttachments = [];
+      this.clearHighlightNow();
+    }
+  }
+
+  async onNavigateSiblingDelegation(dir: 'PREV' | 'NEXT'): Promise<void> {
+    const idx = this.activeDesktopIndex;
+    if (idx < 0) return;
+    const nextIdx = dir === 'PREV' ? idx - 1 : idx + 1;
+    if (nextIdx < 0 || nextIdx >= this.pagedDelegations.length) return;
+    await this.openDelegationModal(this.pagedDelegations[nextIdx], { scrollToRow: true });
+  }
+
+  onDesktopDelegationSaved(saved: DelegationRecord): void {
+    this.desktopActiveDelegation = saved;
+    this.desktopActiveAttachments = saved.delegationFormAttachment ? [saved.delegationFormAttachment] : [];
+    this.highlightedDelegationId = saved.id;
+    this.scheduleClearHighlight();
+    void this.loadDelegations(this.stateService.activeYear);
+  }
+
+  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
+    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+    if (!canClose) return;
+    this.isDesktopWorkspaceOpen = false;
+    this.desktopActiveDelegation = undefined;
+    this.desktopActiveAttachments = [];
+    this.clearHighlightNow();
+    if (ev?.externalChanges) {
+      await this.loadDelegations(this.stateService.activeYear);
+    }
+  }
+
   async addDelegation(): Promise<void> {
     if (!this.canEdit || this.isArchived) return;
     await this.openDelegationModal();
@@ -537,7 +663,34 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     await this.openDelegationModal(del);
   }
 
-  private async openDelegationModal(delegation?: DelegationRecord): Promise<void> {
+  private async openDelegationModal(
+    delegation?: DelegationRecord,
+    options?: { skipUnsavedCheck?: boolean; scrollToRow?: boolean }
+  ): Promise<void> {
+    if (this.isDesktopViewport) {
+      const wasOpen = this.isDesktopWorkspaceOpen;
+      if (wasOpen) {
+        if (delegation && this.desktopActiveDelegation?.id === delegation.id) return;
+        if (!delegation && !this.desktopActiveDelegation) return;
+        if (!options?.skipUnsavedCheck) {
+          const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+          if (!canSwitch) return;
+        }
+      } else {
+        const savedPref = this.getSavedLeftPaneMode();
+        this.desktopLeftPaneMode = savedPref || (delegation?.delegationFormAttachment ? 'PREVIEW' : 'TABLE');
+      }
+      this.desktopActiveDelegation = delegation;
+      this.desktopActiveAttachments = delegation?.delegationFormAttachment ? [delegation.delegationFormAttachment] : [];
+      this.highlightedDelegationId = delegation?.id || null;
+      this.scheduleClearHighlight();
+      this.isDesktopWorkspaceOpen = true;
+      if (delegation?.id && this.desktopLeftPaneMode === 'TABLE' && (!wasOpen || options?.scrollToRow)) {
+        scrollActiveFinancesRowIntoView(`del-${delegation.id}`, options?.scrollToRow ? 'smooth' : 'auto', 50);
+      }
+      return;
+    }
+
     const modal = await this.modalCtrl.create({
       component: DelegationEditModalComponent,
       componentProps: {

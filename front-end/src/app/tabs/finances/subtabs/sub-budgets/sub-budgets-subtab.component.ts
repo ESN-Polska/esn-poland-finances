@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, inject } from '@angular/core';
+import { Component, OnInit, OnDestroy, ViewChild, inject } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { CdkDragDrop, moveItemInArray } from '@angular/cdk/drag-drop';
 import { ToastController, AlertController, ModalController, LoadingController } from '@ionic/angular';
@@ -23,6 +23,12 @@ import { SubBudgetEditModalComponent } from '../../modals/sub-budget-edit-modal/
 import { SubBudgetFolderModalComponent } from '../../modals/sub-budget-folder-modal/sub-budget-folder-modal.component';
 import { BudgetLinkedItemsModalComponent } from '../../modals/budget-linked-items-modal/budget-linked-items-modal.component';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip } from '../../utils/finances-table-export.util';
+import {
+  FINANCES_HIGHLIGHT_DURATION_MS,
+  confirmFinancesDrawerContinue,
+  isFinancesDesktopViewport,
+  scrollActiveFinancesRowIntoView
+} from '../../utils/finances-drawer.util';
 
 export type SubBudgetActivityFilter = 'ALL' | 'ACTIVE' | 'INACTIVE';
 
@@ -42,6 +48,7 @@ export interface FolderBucket {
   styleUrls: ['./sub-budgets-subtab.component.scss']
 })
 export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
+  @ViewChild(SubBudgetEditModalComponent) drawerEditorRef?: SubBudgetEditModalComponent;
   public stateService = inject(FinancesStateService);
   public navService = inject(FinancesNavigationService);
   private route = inject(ActivatedRoute);
@@ -84,8 +91,22 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
 
   private activeLoadedYear: number | null = null;
   private pendingTargetKey: string | null = null;
+  private pendingOpenTargetKey: string | null = null;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private subs: Subscription[] = [];
+
+  // Desktop split-workspace drawer state
+  desktopDrawerMode: 'EDIT' | 'LINKED_ITEMS' | null = null;
+  desktopLinkedProps: any = null;
+  desktopActiveMeeting?: MeetingRecord;
+  desktopDuplicateFrom?: MeetingRecord;
+  desktopNextDisplayOrder?: number;
+  desktopDefaultKind: SubBudgetKind = 'EVENT';
+  desktopDefaultFolderId?: string;
+
+  get isDesktopWorkspaceOpen(): boolean {
+    return Boolean(this.desktopDrawerMode);
+  }
 
   ngOnInit(): void {
     this.restoreViewState(this.stateService.activeYear);
@@ -101,6 +122,19 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
         if (target?.subtab === 'SUB_BUDGETS' && (target.targetId || target.code)) {
           this.stateService.cancelPendingScrollRestore('SUB_BUDGETS');
           this.pendingTargetKey = target.code || target.targetId || null;
+          if (target.openEditor) {
+            this.pendingOpenTargetKey = this.pendingTargetKey;
+          } else if (this.isDesktopWorkspaceOpen && (this.desktopDrawerMode !== 'EDIT' || this.desktopActiveMeeting?.id !== target.targetId)) {
+            const editor = this.desktopDrawerMode === 'EDIT' ? this.drawerEditorRef : undefined;
+            if (!editor?.hasUnsavedChanges()) {
+              this.pendingOpenTargetKey = this.pendingTargetKey;
+            } else {
+              this.desktopDrawerMode = null;
+              this.desktopLinkedProps = null;
+              this.desktopActiveMeeting = undefined;
+              this.desktopDuplicateFrom = undefined;
+            }
+          }
           if (this.pendingTargetKey && !this.loading && this.meetings.length > 0) {
             this.resolveHighlightTarget(this.pendingTargetKey);
           }
@@ -242,13 +276,16 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
       this.highlightedMeetingId = null;
       this.highlightedLineCode = null;
       this.clearHighlightTimer = undefined;
-    }, 4000);
+    }, FINANCES_HIGHLIGHT_DURATION_MS);
 
     const domId = matchedChildCode ? `sub-line-${matchedChildCode}` : `meeting-${match.id}`;
-    setTimeout(() => {
-      const el = document.getElementById(domId);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 120);
+    scrollActiveFinancesRowIntoView(domId, 'smooth', 120);
+    if (this.pendingOpenTargetKey && this.canEdit && !this.isArchived) {
+      this.pendingOpenTargetKey = null;
+      void this.openEditSubBudgetModal(match, undefined, { skipUnsavedCheck: true });
+    } else {
+      this.pendingOpenTargetKey = null;
+    }
   }
 
   get canEdit(): boolean {
@@ -660,6 +697,19 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
   }
 
   private async presentLinkedItemsModal(props: Record<string, any>): Promise<void> {
+    if (this.isDesktopViewport) {
+      if (this.isDesktopWorkspaceOpen) {
+        const editor = this.desktopDrawerMode === 'EDIT' ? this.drawerEditorRef : undefined;
+        const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, editor);
+        if (!canSwitch) return;
+      }
+      this.desktopActiveMeeting = undefined;
+      this.desktopDuplicateFrom = undefined;
+      this.desktopLinkedProps = { ...props };
+      this.desktopDrawerMode = 'LINKED_ITEMS';
+      return;
+    }
+
     const modal = await this.modalCtrl.create({
       component: BudgetLinkedItemsModalComponent,
       componentProps: {
@@ -881,6 +931,105 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
+  get isDesktopViewport(): boolean {
+    return isFinancesDesktopViewport();
+  }
+
+  get orderedMeetingsForDrawer(): MeetingRecord[] {
+    return [...this.eventMeetings, ...this.operationalBudgets];
+  }
+
+  get activeDesktopIndex(): number {
+    if (!this.desktopActiveMeeting?.id) return -1;
+    return this.orderedMeetingsForDrawer.findIndex((m) => m.id === this.desktopActiveMeeting?.id);
+  }
+
+  get hasPrevDesktopMeeting(): boolean {
+    return this.activeDesktopIndex > 0;
+  }
+
+  get hasNextDesktopMeeting(): boolean {
+    const idx = this.activeDesktopIndex;
+    return idx >= 0 && idx < this.orderedMeetingsForDrawer.length - 1;
+  }
+
+  private scheduleClearHighlight(): void {
+    if (this.clearHighlightTimer) clearTimeout(this.clearHighlightTimer);
+    this.clearHighlightTimer = setTimeout(() => {
+      this.highlightedMeetingId = null;
+      this.highlightedLineCode = null;
+      this.clearHighlightTimer = undefined;
+    }, FINANCES_HIGHLIGHT_DURATION_MS);
+  }
+
+  private clearHighlightNow(): void {
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+      this.clearHighlightTimer = undefined;
+    }
+    this.highlightedMeetingId = null;
+    this.highlightedLineCode = null;
+  }
+
+  onDesktopViewportShrink(): void {
+    if (!this.isDesktopWorkspaceOpen) return;
+    const editor = this.desktopDrawerMode === 'EDIT' ? this.drawerEditorRef : undefined;
+    if (!editor?.hasUnsavedChanges()) {
+      this.desktopDrawerMode = null;
+      this.desktopLinkedProps = null;
+      this.desktopActiveMeeting = undefined;
+      this.desktopDuplicateFrom = undefined;
+      this.clearHighlightNow();
+    }
+  }
+
+  async onNavigateSiblingMeeting(dir: 'PREV' | 'NEXT'): Promise<void> {
+    const list = this.orderedMeetingsForDrawer;
+    const idx = this.activeDesktopIndex;
+    if (idx < 0) return;
+    const nextIdx = dir === 'PREV' ? idx - 1 : idx + 1;
+    if (nextIdx < 0 || nextIdx >= list.length) return;
+    await this.openEditSubBudgetModal(list[nextIdx], undefined, { scrollToRow: true });
+  }
+
+  async onDesktopMeetingSaved(ev: {
+    meeting: MeetingRecord;
+    replaceMeetingId?: string;
+    expandFolderId?: string;
+  }): Promise<void> {
+    if (ev.replaceMeetingId) {
+      const idx = this.meetings.findIndex((item) => item.id === ev.replaceMeetingId);
+      if (idx >= 0) {
+        this.meetings[idx] = ev.meeting;
+      }
+    } else {
+      this.meetings.push(ev.meeting);
+      if (ev.expandFolderId) {
+        this.collapsedFolderIds.delete(ev.expandFolderId);
+      }
+    }
+    this.desktopActiveMeeting = ev.meeting;
+    this.desktopDuplicateFrom = undefined;
+    this.highlightedMeetingId = ev.meeting.id;
+    this.scheduleClearHighlight();
+    this.refreshViewModel();
+    await this.ensureOrderedMeetingsPersisted();
+  }
+
+  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
+    const editor = this.desktopDrawerMode === 'EDIT' ? this.drawerEditorRef : undefined;
+    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, editor);
+    if (!canClose) return;
+    this.desktopDrawerMode = null;
+    this.desktopLinkedProps = null;
+    this.desktopActiveMeeting = undefined;
+    this.desktopDuplicateFrom = undefined;
+    this.clearHighlightNow();
+    if (ev?.externalChanges) {
+      await this.loadData(this.stateService.activeYear);
+    }
+  }
+
   async openAddSubBudgetModal(
     kind: SubBudgetKind = 'EVENT',
     defaultFolderId?: string,
@@ -919,7 +1068,11 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     );
   }
 
-  async openEditSubBudgetModal(m: MeetingRecord, event?: Event): Promise<void> {
+  async openEditSubBudgetModal(
+    m: MeetingRecord,
+    event?: Event,
+    options?: { skipUnsavedCheck?: boolean; scrollToRow?: boolean }
+  ): Promise<void> {
     if (event) event.stopPropagation();
     if (!this.canEdit || this.isArchived) return;
 
@@ -930,7 +1083,11 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
         canEdit: this.canEdit && !this.isArchived,
         folders: this.folders
       },
-      { replaceMeetingId: m.id }
+      {
+        replaceMeetingId: m.id,
+        skipUnsavedCheck: options?.skipUnsavedCheck,
+        scrollToRow: options?.scrollToRow
+      }
     );
   }
 
@@ -944,8 +1101,41 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
 
   private async presentSubBudgetModal(
     componentProps: Record<string, any>,
-    opts?: { replaceMeetingId?: string; expandFolderId?: string }
+    opts?: {
+      replaceMeetingId?: string;
+      expandFolderId?: string;
+      skipUnsavedCheck?: boolean;
+      scrollToRow?: boolean;
+    }
   ): Promise<void> {
+    if (this.isDesktopViewport) {
+      const targetMeeting: MeetingRecord | undefined = componentProps['meeting'];
+      const wasEditOpen = this.desktopDrawerMode === 'EDIT';
+      if (this.isDesktopWorkspaceOpen) {
+        if (wasEditOpen && targetMeeting && this.desktopActiveMeeting?.id === targetMeeting.id && !componentProps['duplicateFrom']) {
+          return;
+        }
+        if (!opts?.skipUnsavedCheck) {
+          const editor = wasEditOpen ? this.drawerEditorRef : undefined;
+          const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, editor);
+          if (!canSwitch) return;
+        }
+      }
+      this.desktopLinkedProps = null;
+      this.desktopActiveMeeting = targetMeeting;
+      this.desktopDuplicateFrom = componentProps['duplicateFrom'];
+      this.desktopNextDisplayOrder = componentProps['nextDisplayOrder'];
+      this.desktopDefaultKind = componentProps['defaultKind'] || targetMeeting?.subBudgetKind || 'EVENT';
+      this.desktopDefaultFolderId = componentProps['defaultFolderId'];
+      this.highlightedMeetingId = targetMeeting?.id || null;
+      this.scheduleClearHighlight();
+      this.desktopDrawerMode = 'EDIT';
+      if (targetMeeting?.id && (!wasEditOpen || opts?.scrollToRow)) {
+        scrollActiveFinancesRowIntoView(`meeting-${targetMeeting.id}`, opts?.scrollToRow ? 'smooth' : 'auto', 50);
+      }
+      return;
+    }
+
     const modal = await this.modalCtrl.create({
       component: SubBudgetEditModalComponent,
       componentProps,

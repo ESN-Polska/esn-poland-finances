@@ -1,17 +1,55 @@
-<ion-header>
-  <ion-toolbar color="ideaToolbar">
-    <ion-title>
-      {{ (isNew ? 'FINANCES.DEPOSITS.MODAL_ADD_TITLE' : 'FINANCES.DEPOSITS.MODAL_EDIT_TITLE') | translate }}
-    </ion-title>
-    <ion-buttons slot="end">
-      <ion-button (click)="dismiss()">
-        <ion-icon slot="icon-only" name="close-outline"></ion-icon>
-      </ion-button>
-    </ion-buttons>
-  </ion-toolbar>
-</ion-header>
+<app-finances-drawer-shell
+  *ngIf="embeddedMode; else standardModalTpl"
+  [title]="(isNew ? 'FINANCES.DEPOSITS.MODAL_ADD_TITLE' : 'FINANCES.DEPOSITS.MODAL_EDIT_TITLE') | translate"
+  [isDirty]="hasUnsavedChanges()"
+  [showPaneSwitch]="false"
+  [showNavigation]="!isNew"
+  [hasPrev]="hasPrevDeposit"
+  [hasNext]="hasNextDeposit"
+  [canEdit]="canEdit"
+  [isSaving]="saving"
+  [saveLabel]="(isNew ? 'COMMON.ADD' : 'COMMON.SAVE') | translate"
+  (navigate)="navigateDeposit.emit($event)"
+  (closeClicked)="dismiss()"
+  (saveClicked)="save()"
+>
+  <ng-container *ngTemplateOutlet="depositFormBodyTpl"></ng-container>
+</app-finances-drawer-shell>
 
-<ion-content class="modalContent">
+<ng-template #standardModalTpl>
+  <ion-header>
+    <ion-toolbar color="ideaToolbar">
+      <ion-title>
+        {{ (isNew ? 'FINANCES.DEPOSITS.MODAL_ADD_TITLE' : 'FINANCES.DEPOSITS.MODAL_EDIT_TITLE') | translate }}
+      </ion-title>
+      <ion-buttons slot="end">
+        <ion-button (click)="dismiss()">
+          <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+        </ion-button>
+      </ion-buttons>
+    </ion-toolbar>
+  </ion-header>
+
+  <ion-content class="modalContent">
+    <ng-container *ngTemplateOutlet="depositFormBodyTpl"></ng-container>
+  </ion-content>
+
+  <ion-footer>
+    <ion-toolbar>
+      <div class="modalFooterActions">
+        <ion-button fill="clear" color="medium" (click)="dismiss()">
+          {{ 'COMMON.CANCEL' | translate }}
+        </ion-button>
+        <ion-button fill="solid" color="primary" [disabled]="!canEdit || saving" (click)="save()">
+          <ion-icon slot="start" name="save-outline"></ion-icon>
+          {{ (isNew ? 'COMMON.ADD' : 'COMMON.SAVE') | translate }}
+        </ion-button>
+      </div>
+    </ion-toolbar>
+  </ion-footer>
+</ng-template>
+
+<ng-template #depositFormBodyTpl>
   <div class="formContainer">
     <!-- Basic Information -->
     <div class="formSection">
@@ -227,9 +265,6 @@
                     [disabled]="!canEdit"
                     [placeholder]="(isRowAmountRequired(row) ? 'FINANCES.DEPOSITS.MANUAL_AMOUNT_PH' : 'FINANCES.DEPOSITS.UPCOMING_AMOUNT_PH') | translate"
                   />
-                  <span class="dueBadge" *ngIf="isRowMissingRequiredAmount(row)">
-                    {{ 'FINANCES.DEPOSITS.REQUIRED_BADGE' | translate }}
-                  </span>
                 </div>
               </td>
               <td *ngIf="canEdit" style="text-align: center">
@@ -277,18 +312,4 @@
       </div>
     </div>
   </div>
-</ion-content>
-
-<ion-footer>
-  <ion-toolbar>
-    <div class="modalFooterActions">
-      <ion-button fill="clear" color="medium" (click)="dismiss()">
-        {{ 'COMMON.CANCEL' | translate }}
-      </ion-button>
-      <ion-button fill="solid" color="primary" [disabled]="!canEdit || saving" (click)="save()">
-        <ion-icon slot="start" name="save-outline"></ion-icon>
-        {{ (isNew ? 'COMMON.ADD' : 'COMMON.SAVE') | translate }}
-      </ion-button>
-    </div>
-  </ion-toolbar>
-</ion-footer>
+</ng-template>

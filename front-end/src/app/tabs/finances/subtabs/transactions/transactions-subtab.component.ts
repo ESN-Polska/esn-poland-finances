@@ -12,6 +12,12 @@ import { AppPermission } from '@models/configurations.model';
 import { CsvImportModalComponent } from '../../modals/csv-import-modal/csv-import-modal.component';
 import { TransactionOptionsModalComponent } from '../../modals/transaction-options-modal/transaction-options-modal.component';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip, formatExportAmount } from '../../utils/finances-table-export.util';
+import {
+  FINANCES_HIGHLIGHT_DURATION_MS,
+  confirmFinancesDrawerContinue,
+  isFinancesDesktopViewport,
+  scrollActiveFinancesRowIntoView
+} from '../../utils/finances-drawer.util';
 import { localizeSettlementNotes, localizeSettlementTargetLabel } from '../../utils/settlement-label.util';
 
 const PAGE_SIZE_STORAGE_KEY = 'finances_txs_page_size';
@@ -24,6 +30,7 @@ const ALLOWED_PAGE_SIZES = [25, 50, 100];
 })
 export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   @ViewChild('tableCard', { read: ElementRef }) tableCardRef?: ElementRef<HTMLElement>;
+  @ViewChild(TransactionOptionsModalComponent) drawerEditorRef?: TransactionOptionsModalComponent;
 
   public stateService = inject(FinancesStateService);
   public navService = inject(FinancesNavigationService);
@@ -42,6 +49,10 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   readonly skeletonRows = Array.from({ length: 8 });
   readonly pageSizeOptions = ALLOWED_PAGE_SIZES;
 
+  // Desktop split-workspace drawer state
+  isDesktopWorkspaceOpen: boolean = false;
+  desktopActiveTx?: BankTransactionRecord;
+
   currentPage: number = 1;
   pageSize: number = this.loadSavedPageSize();
   totalItems: number = 0;
@@ -56,6 +67,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   highlightedTxId: string | null = null;
 
   private pendingTargetId: string | null = null;
+  private pendingOpenTargetId: string | null = null;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private activeLoadedYear: number | null = null;
   private requestSeq = 0;
@@ -114,6 +126,16 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
           if (target.targetId) {
             this.highlightedTxId = target.targetId;
             this.pendingTargetId = target.targetId;
+            if (target.openEditor) {
+              this.pendingOpenTargetId = target.targetId;
+            } else if (this.isDesktopWorkspaceOpen && this.desktopActiveTx?.id !== target.targetId) {
+              if (!this.drawerEditorRef?.hasUnsavedChanges()) {
+                this.pendingOpenTargetId = target.targetId;
+              } else {
+                this.isDesktopWorkspaceOpen = false;
+                this.desktopActiveTx = undefined;
+              }
+            }
           }
           const targetYear = target.year || this.stateService.activeYear;
           this.saveViewState(targetYear);
@@ -292,6 +314,13 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
 
       if (targetId) {
         this.scrollToHighlightedRow(targetId);
+        if (this.pendingOpenTargetId === targetId) {
+          this.pendingOpenTargetId = null;
+          const targetTx = this.transactions.find((t) => t.id === targetId);
+          if (targetTx) {
+            void this.openTransactionOptionsModal(targetTx, { skipUnsavedCheck: true });
+          }
+        }
       }
     } catch (err: any) {
       if (seq === this.requestSeq) {
@@ -313,10 +342,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   private scrollToHighlightedRow(txId: string): void {
     this.navService.clearJumpTarget({ keepCode: true, replaceUrl: true });
     this.scheduleClearHighlight();
-    setTimeout(() => {
-      const el = document.getElementById(`tx-${txId}`);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 100);
+    scrollActiveFinancesRowIntoView(`tx-${txId}`, 'smooth', 100);
   }
 
   private scheduleClearHighlight(): void {
@@ -326,7 +352,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     this.clearHighlightTimer = setTimeout(() => {
       this.highlightedTxId = null;
       this.clearHighlightTimer = undefined;
-    }, 4000);
+    }, FINANCES_HIGHLIGHT_DURATION_MS);
   }
 
   private clearHighlightNow(): void {
@@ -459,8 +485,83 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
       .join(', ');
   }
 
-  async openTransactionOptionsModal(tx: BankTransactionRecord): Promise<void> {
+  get isDesktopViewport(): boolean {
+    return isFinancesDesktopViewport();
+  }
+
+  get activeDesktopIndex(): number {
+    if (!this.desktopActiveTx?.id) return -1;
+    return this.transactions.findIndex((t) => t.id === this.desktopActiveTx?.id);
+  }
+
+  get hasPrevDesktopTx(): boolean {
+    return this.activeDesktopIndex > 0;
+  }
+
+  get hasNextDesktopTx(): boolean {
+    const idx = this.activeDesktopIndex;
+    return idx >= 0 && idx < this.transactions.length - 1;
+  }
+
+  onDesktopViewportShrink(): void {
+    if (!this.isDesktopWorkspaceOpen) return;
+    if (!this.drawerEditorRef?.hasUnsavedChanges()) {
+      this.isDesktopWorkspaceOpen = false;
+      this.desktopActiveTx = undefined;
+      this.clearHighlightNow();
+    }
+  }
+
+  async onNavigateSiblingTransaction(dir: 'PREV' | 'NEXT'): Promise<void> {
+    const idx = this.activeDesktopIndex;
+    if (idx < 0) return;
+    const nextIdx = dir === 'PREV' ? idx - 1 : idx + 1;
+    if (nextIdx < 0 || nextIdx >= this.transactions.length) return;
+    await this.openTransactionOptionsModal(this.transactions[nextIdx], { scrollToRow: true });
+  }
+
+  onDesktopTxSaved(saved: BankTransactionRecord): void {
+    this.desktopActiveTx = saved;
+    this.highlightedTxId = saved.id;
+    this.scheduleClearHighlight();
+    void this.loadTransactionsPage(this.stateService.activeYear, { forceRefresh: true });
+  }
+
+  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
+    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+    if (!canClose) return;
+    this.isDesktopWorkspaceOpen = false;
+    this.desktopActiveTx = undefined;
     this.clearHighlightNow();
+    if (ev?.externalChanges) {
+      await this.loadTransactionsPage(this.stateService.activeYear, { forceRefresh: true });
+    }
+  }
+
+  async openTransactionOptionsModal(
+    tx: BankTransactionRecord,
+    options?: { skipUnsavedCheck?: boolean; scrollToRow?: boolean }
+  ): Promise<void> {
+    this.clearHighlightNow();
+    if (this.isDesktopViewport) {
+      const wasOpen = this.isDesktopWorkspaceOpen;
+      if (wasOpen) {
+        if (this.desktopActiveTx?.id === tx.id) return;
+        if (!options?.skipUnsavedCheck) {
+          const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+          if (!canSwitch) return;
+        }
+      }
+      this.desktopActiveTx = tx;
+      this.highlightedTxId = tx.id;
+      this.scheduleClearHighlight();
+      this.isDesktopWorkspaceOpen = true;
+      if (!wasOpen || options?.scrollToRow) {
+        scrollActiveFinancesRowIntoView(`tx-${tx.id}`, options?.scrollToRow ? 'smooth' : 'auto', 50);
+      }
+      return;
+    }
+
     const modal = await this.modalCtrl.create({
       component: TransactionOptionsModalComponent,
       componentProps: {

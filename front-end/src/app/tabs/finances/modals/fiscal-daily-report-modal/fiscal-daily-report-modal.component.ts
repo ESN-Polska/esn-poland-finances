@@ -1,5 +1,5 @@
-import { Component, Input, OnInit, inject } from '@angular/core';
-import { ModalController, ToastController, LoadingController } from '@ionic/angular';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { AlertController, ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import {
   FiscalMonthlyReport,
@@ -12,17 +12,42 @@ import { FinancesService } from '../../../../services/finances.service';
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { AppService } from '../../../../app.service';
 import { formatLocaleNumber, parseLocaleNumber } from '../../../../utils/number-utils';
+import {
+  extractOcrAmount,
+  extractOcrIsoDate,
+  mergeOcrTextValue,
+  OcrTargetFieldKind
+} from '@models/ocr-field-parser.util';
+import { FinancesDrawerEditor, confirmFinancesDrawerContinue } from '../../utils/finances-drawer.util';
 import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
+
+type FiscalOcrFieldKey =
+  | 'reportNumber'
+  | 'saleDate'
+  | 'printDate'
+  | 'grossInput'
+  | 'vatInput'
+  | 'notes';
+
+const FISCAL_OCR_FIELD_META: Record<FiscalOcrFieldKey, { labelKey: string; kind: OcrTargetFieldKind }> = {
+  reportNumber: { labelKey: 'FINANCES.FISCAL.FIELD_REPORT_NO', kind: 'invoiceNumber' },
+  saleDate: { labelKey: 'COMMON.SALE_DATE', kind: 'date' },
+  printDate: { labelKey: 'FINANCES.FISCAL.COL_PRINT_DATE', kind: 'date' },
+  grossInput: { labelKey: 'FINANCES.FISCAL.COL_GROSS', kind: 'amount' },
+  vatInput: { labelKey: 'FINANCES.FISCAL.COL_VAT', kind: 'amount' },
+  notes: { labelKey: 'FINANCES.FISCAL.FIELD_NOTES', kind: 'text' }
+};
 
 @Component({
   selector: 'app-fiscal-daily-report-modal',
   templateUrl: './fiscal-daily-report-modal.component.html',
   styleUrls: ['./fiscal-daily-report-modal.component.scss']
 })
-export class FiscalDailyReportModalComponent implements OnInit {
+export class FiscalDailyReportModalComponent implements OnInit, OnChanges, FinancesDrawerEditor {
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
+  private alertCtrl = inject(AlertController);
   private financesService = inject(FinancesService);
   private navService = inject(FinancesNavigationService);
   public app = inject(AppService);
@@ -32,6 +57,16 @@ export class FiscalDailyReportModalComponent implements OnInit {
   @Input() dailyReport?: FiscalDailyReport;
   @Input() dailyIndex: number = -1;
   @Input() canEdit: boolean = true;
+  @Input() embeddedMode: boolean = false;
+  @Input() hasMonthAttachment: boolean = false;
+  @Input() leftPaneMode: 'TABLE' | 'PREVIEW' = 'TABLE';
+  @Input() hasPrevReport: boolean = false;
+  @Input() hasNextReport: boolean = false;
+
+  @Output() leftPaneModeChange = new EventEmitter<'TABLE' | 'PREVIEW'>();
+  @Output() navigateReport = new EventEmitter<'PREV' | 'NEXT'>();
+  @Output() savedReport = new EventEmitter<{ savedReport: FiscalMonthlyReport; savedDailyId: string }>();
+  @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean }>();
 
   public isNew: boolean = true;
   public reportNumber: string = '';
@@ -44,12 +79,34 @@ export class FiscalDailyReportModalComponent implements OnInit {
   public codeAllocations: Partial<DocumentCodeAllocation>[] = [];
   public availableTransactions: BankTransactionRecord[] = [];
   public saving: boolean = false;
+  public activeOcrFieldKey: FiscalOcrFieldKey | null = null;
+  private lastFocusedOcrEl: HTMLInputElement | HTMLTextAreaElement | null = null;
+  private initialSnapshot: string = '';
+  private loadedYear?: number;
 
   private printDateManuallyEdited: boolean = false;
   private prerequisitesPromise?: Promise<void>;
   private lastSyncedSingleAllocAmount: number = 0;
 
   ngOnInit(): void {
+    this.initFromInputs();
+  }
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (
+      (changes['dailyReport'] && !changes['dailyReport'].firstChange) ||
+      (changes['monthReport'] && !changes['monthReport'].firstChange) ||
+      (changes['dailyIndex'] && !changes['dailyIndex'].firstChange)
+    ) {
+      this.initFromInputs();
+    }
+  }
+
+  private initFromInputs(): void {
+    if (!this.monthReport) return;
+    this.activeOcrFieldKey = null;
+    this.lastFocusedOcrEl = null;
+
     if (this.dailyReport) {
       this.isNew = false;
       this.reportNumber = this.dailyReport.reportNumber || this.dailyReport.dailyReportNumber || '';
@@ -87,18 +144,128 @@ export class FiscalDailyReportModalComponent implements OnInit {
         now.getFullYear() === this.monthReport.year &&
         now.getMonth() + 1 === this.monthReport.monthNumber;
 
+      this.reportNumber = '';
       this.saleDate = sameMonthAndYear
         ? now.toISOString().split('T')[0]
         : `${this.monthReport.year}-${String(this.monthReport.monthNumber).padStart(2, '0')}-01`;
       this.printDate = this.saleDate;
+      this.printDateManuallyEdited = false;
+      this.grossInput = '';
+      this.vatInput = '';
+      this.notes = '';
+      this.linkedTransactions = [];
       this.codeAllocations = [{ code: '', allocatedGrossAmount: 0, allocatedNetAmount: 0 }];
+      this.lastSyncedSingleAllocAmount = 0;
     }
 
-    this.prerequisitesPromise = this.loadPrerequisites();
+    this.initialSnapshot = this.buildSnapshot();
+    if (this.loadedYear !== this.monthReport.year) {
+      this.prerequisitesPromise = this.loadPrerequisites();
+    }
+  }
+
+  private buildSnapshot(): string {
+    return JSON.stringify({
+      reportNumber: (this.reportNumber || '').trim(),
+      saleDate: this.saleDate || '',
+      printDate: this.printDate || '',
+      grossInput: (this.grossInput || '').trim(),
+      vatInput: (this.vatInput || '').trim(),
+      notes: (this.notes || '').trim(),
+      linkedTransactions: (this.linkedTransactions || []).map((lt) => ({
+        txId: lt.txId,
+        amount: Math.round((Number(lt.amount) || 0) * 100) / 100
+      })),
+      codeAllocations: (this.codeAllocations || []).map((a) => ({
+        code: (a.code || a.linkedCode || '').trim(),
+        gross: Math.round((Number(a.allocatedGrossAmount) || 0) * 100) / 100,
+        net: Math.round((Number(a.allocatedNetAmount) || 0) * 100) / 100
+      }))
+    });
+  }
+
+  public hasUnsavedChanges(): boolean {
+    if (!this.monthReport) return false;
+    return this.buildSnapshot() !== this.initialSnapshot;
+  }
+
+  public async saveAndReturn(): Promise<boolean> {
+    return this.saveInternal();
+  }
+
+  public get activeOcrFieldLabel(): string {
+    if (!this.activeOcrFieldKey) return '';
+    return this.translate.instant(FISCAL_OCR_FIELD_META[this.activeOcrFieldKey].labelKey);
+  }
+
+  public get activeOcrFieldKind(): OcrTargetFieldKind | null {
+    if (!this.activeOcrFieldKey) return null;
+    return FISCAL_OCR_FIELD_META[this.activeOcrFieldKey].kind;
+  }
+
+  public onFormFocusIn(event: FocusEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (!target) return;
+    const fieldEl = target.closest?.('[data-ocr-field]') as HTMLInputElement | HTMLTextAreaElement | null;
+    if (!fieldEl) return;
+    const key = fieldEl.getAttribute('data-ocr-field') as FiscalOcrFieldKey | null;
+    if (!key || !(key in FISCAL_OCR_FIELD_META)) return;
+    this.activeOcrFieldKey = key;
+    this.lastFocusedOcrEl = fieldEl;
+  }
+
+  public onFormFocusOut(event: FocusEvent): void {
+    const nextTarget = event.relatedTarget as HTMLElement | null;
+    if (nextTarget?.closest?.('[data-ocr-field]')) return;
+    this.activeOcrFieldKey = null;
+    this.lastFocusedOcrEl = null;
+  }
+
+  public async applyOcrClickedText(rawText: string, append: boolean = false): Promise<void> {
+    if (!this.canEdit) return;
+    const key = this.activeOcrFieldKey;
+    if (!key) {
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.DOCUMENTS.OCR_SELECT_FIELD_HINT'),
+        duration: 2400,
+        color: 'warning'
+      });
+      await toast.present();
+      return;
+    }
+
+    const meta = FISCAL_OCR_FIELD_META[key];
+    if (meta.kind === 'date') {
+      const iso = extractOcrIsoDate(rawText);
+      if (!iso) {
+        await this.showWarning('FINANCES.DOCUMENTS.OCR_UNABLE_PARSE_DATE', { text: rawText });
+        return;
+      }
+      if (key === 'saleDate') {
+        this.onSaleDateChange(iso);
+      } else if (key === 'printDate') {
+        this.onPrintDateChange(iso);
+      }
+    } else if (meta.kind === 'amount') {
+      const amt = extractOcrAmount(rawText);
+      if (amt === null) {
+        await this.showWarning('FINANCES.DOCUMENTS.OCR_UNABLE_PARSE_AMOUNT', { text: rawText });
+        return;
+      }
+      if (key === 'grossInput' || key === 'vatInput') {
+        this[key] = this.formatEditableNumber(amt);
+        this.onAmountsChange();
+      }
+    } else if (key === 'reportNumber' || key === 'notes') {
+      this[key] = mergeOcrTextValue(this[key], rawText, append);
+    }
+
+    this.lastFocusedOcrEl?.focus();
   }
 
   private async loadPrerequisites(): Promise<void> {
     if (!this.monthReport?.year) return;
+    this.loadedYear = this.monthReport.year;
     try {
       this.availableTransactions = await this.financesService.getTransactions(this.monthReport.year);
     } catch {
@@ -250,10 +417,15 @@ export class FiscalDailyReportModalComponent implements OnInit {
   public async jumpToTransaction(lt: FiscalLinkedTransaction, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
     if (!lt?.txId) return;
+    if (this.embeddedMode) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this);
+      if (!canContinue) return;
+    } else {
+      await this.modalCtrl.dismiss(null, 'cancel');
+    }
     const parsedYear = lt.date && /^\d{4}/.test(lt.date) ? Number(lt.date.substring(0, 4)) : NaN;
     const targetYear = !isNaN(parsedYear) && parsedYear >= 2000 ? parsedYear : this.monthReport.year;
-    await this.modalCtrl.dismiss(null, 'cancel');
-    this.navService.jumpToTransaction(lt.txId, targetYear);
+    this.navService.jumpToTransaction(lt.txId, targetYear, { openEditor: true });
   }
 
   public onSaleDateChange(newDate: string): void {
@@ -269,30 +441,34 @@ export class FiscalDailyReportModalComponent implements OnInit {
   }
 
   public async save(): Promise<void> {
-    if (!this.canEdit || this.saving) return;
+    await this.saveInternal();
+  }
+
+  private async saveInternal(): Promise<boolean> {
+    if (!this.canEdit || this.saving) return false;
 
     const trimmedNo = this.reportNumber.trim();
     if (!trimmedNo) {
       await this.showWarning('FINANCES.FISCAL.VALIDATION_REPORT_NO');
-      return;
+      return false;
     }
 
     if (!this.saleDate) {
       await this.showWarning('FINANCES.FISCAL.VALIDATION_SALE_DATE');
-      return;
+      return false;
     }
 
     const gross = parseLocaleNumber(this.grossInput);
     if (gross === undefined) {
       await this.showWarning('FINANCES.FISCAL.VALIDATION_GROSS');
-      return;
+      return false;
     }
 
     const vatTrimmed = (this.vatInput || '').trim();
     const vat = vatTrimmed === '' ? 0 : parseLocaleNumber(vatTrimmed);
     if (vat === undefined) {
       await this.showWarning('FINANCES.FISCAL.VALIDATION_VAT');
-      return;
+      return false;
     }
 
     const net = Math.round((gross - vat) * 100) / 100;
@@ -335,10 +511,12 @@ export class FiscalDailyReportModalComponent implements OnInit {
     }));
 
     this.saving = true;
-    const loading = await this.loadingCtrl.create({
-      message: this.translate.instant('COMMON.SAVING')
-    });
-    await loading.present();
+    const loading = this.embeddedMode
+      ? null
+      : await this.loadingCtrl.create({
+          message: this.translate.instant('COMMON.SAVING')
+        });
+    if (loading) await loading.present();
 
     try {
       const updatedDaily: FiscalDailyReport = {
@@ -376,14 +554,24 @@ export class FiscalDailyReportModalComponent implements OnInit {
 
       updatedReport.recalculateMonthlyTotals();
       const savedReport = await this.financesService.saveFiscalReport(updatedReport);
+      const wasNew = this.isNew;
+      this.monthReport = savedReport;
+      this.dailyReport = savedReport.dailyReports?.find((d) => d.id === updatedDaily.id) || updatedDaily;
+      this.isNew = false;
+      this.initialSnapshot = this.buildSnapshot();
 
       const toast = await this.toastCtrl.create({
-        message: this.translate.instant(this.isNew ? 'FINANCES.FISCAL.ADD_SUCCESS' : 'FINANCES.FISCAL.EDIT_SUCCESS'),
+        message: this.translate.instant(wasNew ? 'FINANCES.FISCAL.ADD_SUCCESS' : 'FINANCES.FISCAL.EDIT_SUCCESS'),
         duration: 2200,
         color: 'success'
       });
       await toast.present();
-      await this.modalCtrl.dismiss({ savedReport }, 'saved');
+      if (this.embeddedMode) {
+        this.savedReport.emit({ savedReport, savedDailyId: dailyId });
+      } else {
+        await this.modalCtrl.dismiss({ savedReport }, 'saved');
+      }
+      return true;
     } catch (err: any) {
       const toast = await this.toastCtrl.create({
         message: err?.error?.message || err?.message || this.translate.instant('COMMON.OPERATION_FAILED'),
@@ -391,15 +579,16 @@ export class FiscalDailyReportModalComponent implements OnInit {
         color: 'danger'
       });
       await toast.present();
+      return false;
     } finally {
       this.saving = false;
-      await loading.dismiss();
+      if (loading) await loading.dismiss();
     }
   }
 
-  private async showWarning(key: string): Promise<void> {
+  private async showWarning(key: string, params?: Record<string, any>): Promise<void> {
     const toast = await this.toastCtrl.create({
-      message: this.translate.instant(key),
+      message: this.translate.instant(key, params),
       duration: 2800,
       color: 'warning'
     });
@@ -407,6 +596,10 @@ export class FiscalDailyReportModalComponent implements OnInit {
   }
 
   public dismiss(): void {
-    this.modalCtrl.dismiss();
+    if (this.embeddedMode) {
+      this.closedPanel.emit({});
+    } else {
+      this.modalCtrl.dismiss();
+    }
   }
 }

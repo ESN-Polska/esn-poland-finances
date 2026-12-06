@@ -363,12 +363,15 @@
     .folderRight {
       display: flex;
       align-items: center;
-      gap: 12px;
+      flex-wrap: wrap;
+      gap: 8px 12px;
       margin-left: auto;
+      max-width: 100%;
 
       .folderTotals {
         display: inline-flex;
         align-items: center;
+        flex-wrap: wrap;
         gap: 6px;
         font-size: 0.8rem;
         font-variant-numeric: tabular-nums;
@@ -448,7 +451,7 @@
   }
 
   &.highlightedRow {
-    animation: highlightRowFade 4s ease-out forwards;
+    animation: highlightRowFade 1.2s ease-out forwards;
   }
 }
 
@@ -659,7 +662,7 @@
     }
 
     &.highlightedRow {
-      animation: highlightRowFade 4s ease-out forwards;
+      animation: highlightRowFade 1.2s ease-out forwards;
     }
 
     &.settledRow {
@@ -865,6 +868,7 @@
   border-radius: 6px;
   color: var(--ion-color-step-400, #94a3b8);
   cursor: grab;
+  touch-action: none;
   font-size: 1.2rem;
 
   &:hover {

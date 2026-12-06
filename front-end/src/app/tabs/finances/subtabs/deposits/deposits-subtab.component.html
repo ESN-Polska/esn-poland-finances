@@ -1,10 +1,37 @@
-<div class="depositsSubtabContainer">
+<div class="depositsSubtabContainer" [class.workspaceOpen]="isDesktopWorkspaceOpen">
   <div class="loadingWrapper" *ngIf="loading">
     <ion-spinner name="crescent" color="primary"></ion-spinner>
     <p>{{ 'FINANCES.DEPOSITS.LOADING' | translate }}</p>
   </div>
 
-  <div *ngIf="!loading" class="depositsContent">
+  <div *ngIf="!loading && !isDesktopWorkspaceOpen" class="depositsContent">
+    <ng-container *ngTemplateOutlet="depositsMainContentTpl"></ng-container>
+  </div>
+
+  <app-finances-split-workspace
+    *ngIf="!loading && isDesktopWorkspaceOpen"
+    leftPaneMode="TABLE"
+    (viewportShrink)="onDesktopViewportShrink()"
+  >
+    <div workspace-left class="depositsContent">
+      <ng-container *ngTemplateOutlet="depositsMainContentTpl"></ng-container>
+    </div>
+
+    <app-deposit-edit-modal
+      workspace-drawer
+      [embeddedMode]="true"
+      [deposit]="desktopActiveDeposit"
+      [year]="stateService.activeYear"
+      [canEdit]="canEdit && !isArchived"
+      [hasPrevDeposit]="hasPrevDesktopDeposit"
+      [hasNextDeposit]="hasNextDesktopDeposit"
+      (navigateDeposit)="onNavigateSiblingDeposit($event)"
+      (savedDeposit)="onDesktopDepositSaved($event)"
+      (closedPanel)="onDesktopPanelClosed($event)"
+    ></app-deposit-edit-modal>
+  </app-finances-split-workspace>
+
+  <ng-template #depositsMainContentTpl>
     <!-- Totals Ribbon -->
     <div class="depositsRibbon">
       <div class="ribbonCol">
@@ -69,6 +96,7 @@
               *ngFor="let d of deposits"
               [id]="'deposit-' + d.id"
               [class.highlightedRow]="highlightedDepositId === d.id"
+              [class.activeDesktopRow]="isDesktopWorkspaceOpen && desktopActiveDeposit?.id === d.id"
               [class.clickableRow]="canEdit && !isArchived"
               (click)="canEdit && !isArchived && editDeposit(d)"
             >
@@ -170,5 +198,5 @@
         <p>{{ 'FINANCES.DEPOSITS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
       </div>
     </div>
-  </div>
+  </ng-template>
 </div>

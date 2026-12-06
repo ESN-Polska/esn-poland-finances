@@ -1,4 +1,4 @@
-import { Component, Input, OnInit, inject } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { InternalTransfer } from '@models/subledgers.model';
@@ -6,13 +6,14 @@ import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import { UniversalCodeOption } from '../../components/code-select/code-select.component';
 import { parseLocaleNumber } from '../../../../utils/number-utils';
+import { FinancesDrawerEditor } from '../../utils/finances-drawer.util';
 
 @Component({
   selector: 'app-transfer-edit-modal',
   templateUrl: './transfer-edit-modal.component.html',
   styleUrls: ['./transfer-edit-modal.component.scss']
 })
-export class TransferEditModalComponent implements OnInit {
+export class TransferEditModalComponent implements OnInit, OnChanges, FinancesDrawerEditor {
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
@@ -23,8 +24,16 @@ export class TransferEditModalComponent implements OnInit {
   @Input() transfer?: InternalTransfer;
   @Input() year: number = new Date().getFullYear();
   @Input() canEdit: boolean = true;
+  @Input() embeddedMode: boolean = false;
+  @Input() hasPrevTransfer: boolean = false;
+  @Input() hasNextTransfer: boolean = false;
+
+  @Output() navigateTransfer = new EventEmitter<'PREV' | 'NEXT'>();
+  @Output() savedTransfer = new EventEmitter<InternalTransfer>();
+  @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean }>();
 
   public isNew: boolean = true;
+  private initialSnapshot: string = '';
   public date: string = '';
   public fromBudgetCode: string = '';
   public toBudgetCode: string = '';
@@ -35,6 +44,19 @@ export class TransferEditModalComponent implements OnInit {
   public saving: boolean = false;
 
   ngOnInit(): void {
+    this.initFromInputs();
+  }
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (
+      (changes['transfer'] && !changes['transfer'].firstChange) ||
+      (changes['year'] && !changes['year'].firstChange)
+    ) {
+      this.initFromInputs();
+    }
+  }
+
+  private initFromInputs(): void {
     if (this.transfer) {
       this.isNew = false;
       this.date = this.transfer.date || new Date().toISOString().split('T')[0];
@@ -51,7 +73,32 @@ export class TransferEditModalComponent implements OnInit {
         now.getFullYear() === this.year
           ? now.toISOString().split('T')[0]
           : `${this.year}-01-01`;
+      this.fromBudgetCode = '';
+      this.toBudgetCode = '';
+      this.fromCodeType = 'BUDGET_LINE';
+      this.toCodeType = 'BUDGET_LINE';
+      this.amountInput = '';
+      this.justification = '';
     }
+    this.initialSnapshot = this.buildSnapshot();
+  }
+
+  private buildSnapshot(): string {
+    return JSON.stringify({
+      date: this.date || '',
+      fromBudgetCode: (this.fromBudgetCode || '').trim(),
+      toBudgetCode: (this.toBudgetCode || '').trim(),
+      amountInput: (this.amountInput || '').trim(),
+      justification: (this.justification || '').trim()
+    });
+  }
+
+  public hasUnsavedChanges(): boolean {
+    return this.buildSnapshot() !== this.initialSnapshot;
+  }
+
+  public async saveAndReturn(): Promise<boolean> {
+    return this.saveInternal();
   }
 
   private formatEditableNumber(val: number | undefined): string {
@@ -74,39 +121,45 @@ export class TransferEditModalComponent implements OnInit {
   }
 
   public async save(): Promise<void> {
-    if (!this.canEdit || this.saving) return;
+    await this.saveInternal();
+  }
+
+  private async saveInternal(): Promise<boolean> {
+    if (!this.canEdit || this.saving) return false;
 
     const fromCode = (this.fromBudgetCode || '').trim();
     const toCode = (this.toBudgetCode || '').trim();
 
     if (!fromCode) {
       await this.showWarning('FINANCES.TRANSFERS.VALIDATION_FROM_REQUIRED');
-      return;
+      return false;
     }
     if (!toCode) {
       await this.showWarning('FINANCES.TRANSFERS.VALIDATION_TO_REQUIRED');
-      return;
+      return false;
     }
     if (fromCode.toLowerCase() === toCode.toLowerCase()) {
       await this.showWarning('FINANCES.TRANSFERS.VALIDATION_SAME_CODES');
-      return;
+      return false;
     }
     if (!this.date) {
       await this.showWarning('FINANCES.TRANSFERS.VALIDATION_DATE_REQUIRED');
-      return;
+      return false;
     }
 
     const parsedAmount = parseLocaleNumber(this.amountInput);
     if (parsedAmount === undefined || parsedAmount <= 0) {
       await this.showWarning('FINANCES.TRANSFERS.VALIDATION_AMOUNT');
-      return;
+      return false;
     }
 
     this.saving = true;
-    const loading = await this.loadingCtrl.create({
-      message: this.translate.instant('COMMON.SAVING')
-    });
-    await loading.present();
+    const loading = this.embeddedMode
+      ? null
+      : await this.loadingCtrl.create({
+          message: this.translate.instant('COMMON.SAVING')
+        });
+    if (loading) await loading.present();
 
     try {
       const payload = new InternalTransfer({
@@ -124,15 +177,24 @@ export class TransferEditModalComponent implements OnInit {
       });
 
       const saved = await this.financesService.saveTransfer(payload);
+      const wasNew = this.isNew;
+      this.transfer = saved;
+      this.isNew = false;
+      this.initialSnapshot = this.buildSnapshot();
       const toast = await this.toastCtrl.create({
         message: this.translate.instant(
-          this.isNew ? 'FINANCES.TRANSFERS.SAVE_SUCCESS' : 'FINANCES.TRANSFERS.EDIT_SUCCESS'
+          wasNew ? 'FINANCES.TRANSFERS.SAVE_SUCCESS' : 'FINANCES.TRANSFERS.EDIT_SUCCESS'
         ),
         duration: 2200,
         color: 'success'
       });
       await toast.present();
-      await this.modalCtrl.dismiss({ savedTransfer: saved }, 'saved');
+      if (this.embeddedMode) {
+        this.savedTransfer.emit(saved);
+      } else {
+        await this.modalCtrl.dismiss({ savedTransfer: saved }, 'saved');
+      }
+      return true;
     } catch (err: any) {
       const toast = await this.toastCtrl.create({
         message: err?.error?.message || err?.message || this.translate.instant('COMMON.OPERATION_FAILED'),
@@ -140,9 +202,10 @@ export class TransferEditModalComponent implements OnInit {
         color: 'danger'
       });
       await toast.present();
+      return false;
     } finally {
       this.saving = false;
-      await loading.dismiss();
+      if (loading) await loading.dismiss();
     }
   }
 
@@ -156,6 +219,10 @@ export class TransferEditModalComponent implements OnInit {
   }
 
   public dismiss(): void {
-    this.modalCtrl.dismiss();
+    if (this.embeddedMode) {
+      this.closedPanel.emit({});
+    } else {
+      this.modalCtrl.dismiss();
+    }
   }
 }

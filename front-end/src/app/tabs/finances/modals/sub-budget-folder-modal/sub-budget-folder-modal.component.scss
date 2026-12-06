@@ -36,6 +36,28 @@
   }
 }
 
+.stdTextarea {
+  width: 100%;
+  min-height: 76px;
+  padding: 10px 12px;
+  border: 1px solid var(--ion-color-step-200, #e2e8f0);
+  border-radius: 10px;
+  background: var(--ion-color-step-50, #f8fafc);
+  color: var(--ion-color-step-900, #0f172a);
+  font-family: inherit;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  outline: none;
+  box-sizing: border-box;
+  resize: vertical;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+
+  &:focus {
+    border-color: var(--ion-color-primary, #00aeef);
+    box-shadow: 0 0 0 3px rgba(0, 174, 239, 0.12);
+  }
+}
+
 .bilingualHint {
   display: flex;
   align-items: flex-start;
@@ -77,6 +99,12 @@ body.dark {
 
   .inputItem {
     --background: rgba(255, 255, 255, 0.05);
+    border-color: rgba(255, 255, 255, 0.14);
+    color: #f8fafc;
+  }
+
+  .stdTextarea {
+    background: rgba(255, 255, 255, 0.05);
     border-color: rgba(255, 255, 255, 0.14);
     color: #f8fafc;
   }

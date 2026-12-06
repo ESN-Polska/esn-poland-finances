@@ -1,10 +1,39 @@
-<div class="advancesSubtabContainer">
+<div class="advancesSubtabContainer" [class.workspaceOpen]="isDesktopWorkspaceOpen">
   <div class="loadingWrapper" *ngIf="loading">
     <ion-spinner name="crescent" color="primary"></ion-spinner>
     <p>{{ 'FINANCES.ADVANCES.LOADING' | translate }}</p>
   </div>
 
-  <div *ngIf="!loading" class="advancesContent">
+  <div *ngIf="!loading && !isDesktopWorkspaceOpen" class="advancesContent">
+    <ng-container *ngTemplateOutlet="advancesMainContentTpl"></ng-container>
+  </div>
+
+  <app-finances-split-workspace
+    *ngIf="!loading && isDesktopWorkspaceOpen"
+    leftPaneMode="TABLE"
+    (viewportShrink)="onDesktopViewportShrink()"
+  >
+    <div workspace-left class="advancesContent">
+      <ng-container *ngTemplateOutlet="advancesMainContentTpl"></ng-container>
+    </div>
+
+    <app-advance-edit-modal
+      workspace-drawer
+      [embeddedMode]="true"
+      [advance]="desktopActiveAdvance"
+      [year]="stateService.activeYear"
+      [canEdit]="canEdit && !isArchived"
+      [transactions]="transactions"
+      [existingAdvances]="advances"
+      [hasPrevAdvance]="hasPrevDesktopAdvance"
+      [hasNextAdvance]="hasNextDesktopAdvance"
+      (navigateAdvance)="onNavigateSiblingAdvance($event)"
+      (savedAdvance)="onDesktopAdvanceSaved($event)"
+      (closedPanel)="onDesktopPanelClosed($event)"
+    ></app-advance-edit-modal>
+  </app-finances-split-workspace>
+
+  <ng-template #advancesMainContentTpl>
     <!-- Totals Ribbon -->
     <div class="advancesRibbon">
       <div class="ribbonCol">
@@ -107,6 +136,7 @@
               *ngFor="let adv of pagedAdvances"
               [id]="'adv-' + adv.id"
               [class.highlightedRow]="highlightedAdvanceId === adv.id"
+              [class.activeDesktopRow]="isDesktopWorkspaceOpen && desktopActiveAdvance?.id === adv.id"
               class="clickableRow"
               (click)="editAdvance(adv)"
             >
@@ -283,5 +313,5 @@
         <p>{{ 'FINANCES.ADVANCES.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
       </div>
     </div>
-  </div>
+  </ng-template>
 </div>

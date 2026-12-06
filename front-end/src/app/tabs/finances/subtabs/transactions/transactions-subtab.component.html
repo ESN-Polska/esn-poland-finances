@@ -1,5 +1,32 @@
-<div class="transactionsSubtabContainer">
-  <div class="txContent">
+<div class="transactionsSubtabContainer" [class.workspaceOpen]="isDesktopWorkspaceOpen">
+  <div class="txContent" *ngIf="!isDesktopWorkspaceOpen">
+    <ng-container *ngTemplateOutlet="txMainContentTpl"></ng-container>
+  </div>
+
+  <app-finances-split-workspace
+    *ngIf="isDesktopWorkspaceOpen"
+    leftPaneMode="TABLE"
+    (viewportShrink)="onDesktopViewportShrink()"
+  >
+    <div workspace-left class="txContent">
+      <ng-container *ngTemplateOutlet="txMainContentTpl"></ng-container>
+    </div>
+
+    <app-transaction-options-modal
+      workspace-drawer
+      [embeddedMode]="true"
+      [transaction]="desktopActiveTx!"
+      [year]="stateService.activeYear"
+      [canEdit]="canEdit && !isArchived"
+      [hasPrevTransaction]="hasPrevDesktopTx"
+      [hasNextTransaction]="hasNextDesktopTx"
+      (navigateTransaction)="onNavigateSiblingTransaction($event)"
+      (savedTransaction)="onDesktopTxSaved($event)"
+      (closedPanel)="onDesktopPanelClosed($event)"
+    ></app-transaction-options-modal>
+  </app-finances-split-workspace>
+
+  <ng-template #txMainContentTpl>
     <!-- Filters & Search Toolbar -->
     <div class="toolbarCard">
       <div class="toolbarTopRow">
@@ -190,6 +217,7 @@
               *ngFor="let tx of transactions; let i = index; trackBy: trackByTxId"
               [id]="'tx-' + tx.id"
               [class.highlightedRow]="highlightedTxId === tx.id"
+              [class.activeDesktopRow]="isDesktopWorkspaceOpen && desktopActiveTx?.id === tx.id"
               (click)="openTransactionOptionsModal(tx)"
               class="clickableRow"
             >
@@ -365,5 +393,5 @@
         <p>{{ 'FINANCES.TRANSACTIONS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
       </div>
     </div>
-  </div>
+  </ng-template>
 </div>

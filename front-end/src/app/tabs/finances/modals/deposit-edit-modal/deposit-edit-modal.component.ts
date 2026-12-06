@@ -1,4 +1,4 @@
-import { Component, Input, OnInit, inject } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import {
@@ -11,6 +11,7 @@ import { Currency } from '@models/financial-request.model';
 import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import { parseLocaleNumber } from '../../../../utils/number-utils';
+import { FinancesDrawerEditor } from '../../utils/finances-drawer.util';
 
 export interface EditableCapitalizationRow {
   date: string;
@@ -25,7 +26,7 @@ const MAX_SCHEDULE_PERIODS = 366;
   templateUrl: './deposit-edit-modal.component.html',
   styleUrls: ['./deposit-edit-modal.component.scss']
 })
-export class DepositEditModalComponent implements OnInit {
+export class DepositEditModalComponent implements OnInit, OnChanges, FinancesDrawerEditor {
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
@@ -36,8 +37,16 @@ export class DepositEditModalComponent implements OnInit {
   @Input() deposit?: TermDeposit;
   @Input() year: number = new Date().getFullYear();
   @Input() canEdit: boolean = true;
+  @Input() embeddedMode: boolean = false;
+  @Input() hasPrevDeposit: boolean = false;
+  @Input() hasNextDeposit: boolean = false;
+
+  @Output() navigateDeposit = new EventEmitter<'PREV' | 'NEXT'>();
+  @Output() savedDeposit = new EventEmitter<TermDeposit>();
+  @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean }>();
 
   public isNew: boolean = true;
+  private initialSnapshot: string = '';
   public bankName: string = '';
   public status: 'ACTIVE' | 'CLOSED' | 'MATURED' | 'BROKEN' = 'ACTIVE';
   public currency: Currency = 'PLN';
@@ -55,6 +64,19 @@ export class DepositEditModalComponent implements OnInit {
   public readonly todayStr: string = new Date().toISOString().split('T')[0];
 
   ngOnInit(): void {
+    this.initFromInputs();
+  }
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (
+      (changes['deposit'] && !changes['deposit'].firstChange) ||
+      (changes['year'] && !changes['year'].firstChange)
+    ) {
+      this.initFromInputs();
+    }
+  }
+
+  private initFromInputs(): void {
     if (this.deposit) {
       this.isNew = false;
       this.bankName = this.deposit.bankName || '';
@@ -95,9 +117,49 @@ export class DepositEditModalComponent implements OnInit {
       });
     } else {
       this.isNew = true;
-      this.startDate = this.defaultStartDate();
+      this.bankName = '';
+      this.status = 'ACTIVE';
+      this.currency = 'PLN';
+      this.principalInput = '';
+      this.interestRateInput = '';
+      this.capitalizationIntervalUnit = 'AT_MATURITY';
+      this.capitalizationIntervalValue = 3;
       this.capitalizedInterestInput = '';
+      this.capitalizationRows = [];
+      this.startDate = this.defaultStartDate();
+      this.maturityDate = '';
+      this.notes = '';
     }
+    this.initialSnapshot = this.buildSnapshot();
+  }
+
+  private buildSnapshot(): string {
+    return JSON.stringify({
+      bankName: (this.bankName || '').trim(),
+      status: this.status,
+      currency: this.currency,
+      principalInput: (this.principalInput || '').trim(),
+      interestRateInput: (this.interestRateInput || '').trim(),
+      capitalizationIntervalUnit: this.capitalizationIntervalUnit,
+      capitalizationIntervalValue: Number(this.capitalizationIntervalValue) || 3,
+      capitalizedInterestInput: (this.capitalizedInterestInput || '').trim(),
+      capitalizationRows: (this.capitalizationRows || []).map((r) => ({
+        date: r.date || '',
+        amountInput: (r.amountInput || '').trim(),
+        isSettled: Boolean(r.isSettled)
+      })),
+      startDate: this.startDate || '',
+      maturityDate: this.maturityDate || '',
+      notes: (this.notes || '').trim()
+    });
+  }
+
+  public hasUnsavedChanges(): boolean {
+    return this.buildSnapshot() !== this.initialSnapshot;
+  }
+
+  public async saveAndReturn(): Promise<boolean> {
+    return this.saveInternal();
   }
 
   public get isPeriodic(): boolean {
@@ -316,34 +378,38 @@ export class DepositEditModalComponent implements OnInit {
   }
 
   public async save(): Promise<void> {
-    if (!this.canEdit || this.saving) return;
+    await this.saveInternal();
+  }
+
+  private async saveInternal(): Promise<boolean> {
+    if (!this.canEdit || this.saving) return false;
 
     const trimmedName = (this.bankName || '').trim();
     if (!trimmedName) {
       await this.showWarning('FINANCES.DEPOSITS.VALIDATION_NAME');
-      return;
+      return false;
     }
 
     const parsedPrincipal = parseLocaleNumber(this.principalInput);
     if (parsedPrincipal === undefined || parsedPrincipal <= 0) {
       await this.showWarning('FINANCES.DEPOSITS.VALIDATION_PRINCIPAL');
-      return;
+      return false;
     }
 
     const parsedRate = this.parseRate(this.interestRateInput);
     if (parsedRate === undefined || parsedRate < 0) {
       await this.showWarning('FINANCES.DEPOSITS.VALIDATION_RATE');
-      return;
+      return false;
     }
 
     if (!this.startDate) {
       await this.showWarning('FINANCES.DEPOSITS.VALIDATION_START_DATE');
-      return;
+      return false;
     }
 
     if (this.maturityDate && this.maturityDate < this.startDate) {
       await this.showWarning('FINANCES.DEPOSITS.VALIDATION_DATE_ORDER');
-      return;
+      return false;
     }
 
     let parsedInterest = 0;
@@ -355,30 +421,30 @@ export class DepositEditModalComponent implements OnInit {
       const safeVal = Math.round(Number(this.capitalizationIntervalValue) || 0);
       if (safeVal < 1) {
         await this.showWarning('FINANCES.DEPOSITS.VALIDATION_INTERVAL_VALUE');
-        return;
+        return false;
       }
       intervalValueToSave = safeVal;
 
       if (this.capitalizationRows.length === 0) {
         await this.showWarning('FINANCES.DEPOSITS.VALIDATION_PERIODS_EMPTY');
-        return;
+        return false;
       }
 
       for (const row of this.capitalizationRows) {
         if (!row.date) {
           await this.showWarning('FINANCES.DEPOSITS.VALIDATION_PERIOD_DATE');
-          return;
+          return false;
         }
         const rawAmt = String(row.amountInput ?? '').trim();
         if (row.date <= this.todayStr && !rawAmt) {
           await this.showWarning('FINANCES.DEPOSITS.VALIDATION_AMOUNT_REQUIRED_FOR_DATE', { date: row.date });
-          return;
+          return false;
         }
 
         const rowAmt = rawAmt ? parseLocaleNumber(rawAmt) : 0;
         if (rowAmt === undefined || rowAmt < 0) {
           await this.showWarning('FINANCES.DEPOSITS.VALIDATION_INTEREST');
-          return;
+          return false;
         }
         serializedCaps.push({
           date: row.date,
@@ -394,12 +460,12 @@ export class DepositEditModalComponent implements OnInit {
       const interestRaw = String(this.capitalizedInterestInput ?? '').trim();
       if (this.isSingleCapitalizationRequired() && !interestRaw) {
         await this.showWarning('FINANCES.DEPOSITS.VALIDATION_SINGLE_AMOUNT_REQUIRED');
-        return;
+        return false;
       }
       const singleInterest = interestRaw ? parseLocaleNumber(interestRaw) : 0;
       if (singleInterest === undefined || singleInterest < 0) {
         await this.showWarning('FINANCES.DEPOSITS.VALIDATION_INTEREST');
-        return;
+        return false;
       }
       parsedInterest = singleInterest;
       serializedCaps = [];
@@ -417,10 +483,12 @@ export class DepositEditModalComponent implements OnInit {
     }
 
     this.saving = true;
-    const loading = await this.loadingCtrl.create({
-      message: this.translate.instant('COMMON.SAVING')
-    });
-    await loading.present();
+    const loading = this.embeddedMode
+      ? null
+      : await this.loadingCtrl.create({
+          message: this.translate.instant('COMMON.SAVING')
+        });
+    if (loading) await loading.present();
 
     try {
       const payload = new TermDeposit({
@@ -444,13 +512,22 @@ export class DepositEditModalComponent implements OnInit {
       });
 
       const saved = await this.financesService.saveDeposit(payload);
+      const wasNew = this.isNew;
+      this.deposit = saved;
+      this.isNew = false;
+      this.initialSnapshot = this.buildSnapshot();
       const toast = await this.toastCtrl.create({
-        message: this.translate.instant(this.isNew ? 'FINANCES.DEPOSITS.SAVE_SUCCESS' : 'FINANCES.DEPOSITS.EDIT_SUCCESS'),
+        message: this.translate.instant(wasNew ? 'FINANCES.DEPOSITS.SAVE_SUCCESS' : 'FINANCES.DEPOSITS.EDIT_SUCCESS'),
         duration: 2500,
         color: 'success'
       });
       await toast.present();
-      await this.modalCtrl.dismiss({ savedDeposit: saved }, 'saved');
+      if (this.embeddedMode) {
+        this.savedDeposit.emit(saved);
+      } else {
+        await this.modalCtrl.dismiss({ savedDeposit: saved }, 'saved');
+      }
+      return true;
     } catch (err: any) {
       console.error('Failed to save term deposit', err);
       const toast = await this.toastCtrl.create({
@@ -459,9 +536,10 @@ export class DepositEditModalComponent implements OnInit {
         color: 'danger'
       });
       await toast.present();
+      return false;
     } finally {
       this.saving = false;
-      await loading.dismiss();
+      if (loading) await loading.dismiss();
     }
   }
 
@@ -475,6 +553,10 @@ export class DepositEditModalComponent implements OnInit {
   }
 
   public async dismiss(): Promise<void> {
-    await this.modalCtrl.dismiss(null, 'cancel');
+    if (this.embeddedMode) {
+      this.closedPanel.emit({});
+    } else {
+      await this.modalCtrl.dismiss(null, 'cancel');
+    }
   }
 }

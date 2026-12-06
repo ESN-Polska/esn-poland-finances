@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, inject } from '@angular/core';
+import { Component, OnInit, OnDestroy, ViewChild, inject } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { ToastController, AlertController, ModalController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
@@ -14,6 +14,12 @@ import { AppPermission } from '@models/configurations.model';
 import { AdvanceEditModalComponent } from '../../modals/advance-edit-modal/advance-edit-modal.component';
 import { fetchNbpRateBeforeToday, NbpClientRateResult } from '../../utils/nbp-currency.util';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip, formatExportAmount } from '../../utils/finances-table-export.util';
+import {
+  FINANCES_HIGHLIGHT_DURATION_MS,
+  confirmFinancesDrawerContinue,
+  isFinancesDesktopViewport,
+  scrollActiveFinancesRowIntoView
+} from '../../utils/finances-drawer.util';
 
 export type AdvanceStatusFilter = 'ALL' | 'OPEN' | 'PARTIALLY_SETTLED' | 'SETTLED';
 
@@ -23,6 +29,7 @@ export type AdvanceStatusFilter = 'ALL' | 'OPEN' | 'PARTIALLY_SETTLED' | 'SETTLE
   styleUrls: ['./advances-subtab.component.scss']
 })
 export class AdvancesSubtabComponent implements OnInit, OnDestroy {
+  @ViewChild(AdvanceEditModalComponent) drawerEditorRef?: AdvanceEditModalComponent;
   public stateService = inject(FinancesStateService);
   public navService = inject(FinancesNavigationService);
   private financesService = inject(FinancesService);
@@ -48,7 +55,12 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
   pageSize: number = 25;
   readonly pageSizeOptions: number[] = [25, 50, 100];
 
+  // Desktop split-workspace drawer state
+  isDesktopWorkspaceOpen: boolean = false;
+  desktopActiveAdvance?: AdvanceRecord;
+
   private activeLoadedYear: number | null = null;
+  private pendingOpenTargetId: string | null = null;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private subs: Subscription[] = [];
 
@@ -81,7 +93,19 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
         if (target?.subtab === 'ADVANCES' && target.targetId) {
           this.stateService.cancelPendingScrollRestore('ADVANCES');
           this.highlightedAdvanceId = target.targetId;
-          this.focusHighlightedAdvance(target.targetId);
+          if (target.openEditor) {
+            this.pendingOpenTargetId = target.targetId;
+          } else if (this.isDesktopWorkspaceOpen && this.desktopActiveAdvance?.id !== target.targetId) {
+            if (!this.drawerEditorRef?.hasUnsavedChanges()) {
+              this.pendingOpenTargetId = target.targetId;
+            } else {
+              this.isDesktopWorkspaceOpen = false;
+              this.desktopActiveAdvance = undefined;
+            }
+          }
+          if (!this.loading && this.advances.length > 0) {
+            this.focusHighlightedAdvance(target.targetId);
+          }
         }
       })
     );
@@ -196,10 +220,14 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     }
     this.navService.clearJumpTarget({ keepCode: true, replaceUrl: true });
     this.scheduleClearHighlight();
-    setTimeout(() => {
-      const el = document.getElementById(`adv-${advId}`);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 200);
+    scrollActiveFinancesRowIntoView(`adv-${advId}`, 'smooth', 200);
+    if (this.pendingOpenTargetId === advId) {
+      this.pendingOpenTargetId = null;
+      const targetAdv = this.advances.find((a) => a.id === advId);
+      if (targetAdv) {
+        void this.openAdvanceModal(targetAdv, { skipUnsavedCheck: true });
+      }
+    }
   }
 
   private scheduleClearHighlight(): void {
@@ -209,7 +237,7 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     this.clearHighlightTimer = setTimeout(() => {
       this.highlightedAdvanceId = null;
       this.clearHighlightTimer = undefined;
-    }, 4000);
+    }, FINANCES_HIGHLIGHT_DURATION_MS);
   }
 
   private clearHighlightNow(): void {
@@ -480,6 +508,59 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
+  get isDesktopViewport(): boolean {
+    return isFinancesDesktopViewport();
+  }
+
+  get activeDesktopIndex(): number {
+    if (!this.desktopActiveAdvance?.id) return -1;
+    return this.pagedAdvances.findIndex((a) => a.id === this.desktopActiveAdvance?.id);
+  }
+
+  get hasPrevDesktopAdvance(): boolean {
+    return this.activeDesktopIndex > 0;
+  }
+
+  get hasNextDesktopAdvance(): boolean {
+    const idx = this.activeDesktopIndex;
+    return idx >= 0 && idx < this.pagedAdvances.length - 1;
+  }
+
+  onDesktopViewportShrink(): void {
+    if (!this.isDesktopWorkspaceOpen) return;
+    if (!this.drawerEditorRef?.hasUnsavedChanges()) {
+      this.isDesktopWorkspaceOpen = false;
+      this.desktopActiveAdvance = undefined;
+      this.clearHighlightNow();
+    }
+  }
+
+  async onNavigateSiblingAdvance(dir: 'PREV' | 'NEXT'): Promise<void> {
+    const idx = this.activeDesktopIndex;
+    if (idx < 0) return;
+    const nextIdx = dir === 'PREV' ? idx - 1 : idx + 1;
+    if (nextIdx < 0 || nextIdx >= this.pagedAdvances.length) return;
+    await this.openAdvanceModal(this.pagedAdvances[nextIdx], { scrollToRow: true });
+  }
+
+  onDesktopAdvanceSaved(saved: AdvanceRecord): void {
+    this.desktopActiveAdvance = saved;
+    this.highlightedAdvanceId = saved.id;
+    this.scheduleClearHighlight();
+    void this.loadAdvances(this.stateService.activeYear);
+  }
+
+  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
+    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+    if (!canClose) return;
+    this.isDesktopWorkspaceOpen = false;
+    this.desktopActiveAdvance = undefined;
+    this.clearHighlightNow();
+    if (ev?.externalChanges) {
+      await this.loadAdvances(this.stateService.activeYear);
+    }
+  }
+
   async addAdvance(): Promise<void> {
     if (!this.canEdit || this.isArchived) return;
     await this.openAdvanceModal();
@@ -491,7 +572,30 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     await this.openAdvanceModal(adv);
   }
 
-  private async openAdvanceModal(advance?: AdvanceRecord): Promise<void> {
+  private async openAdvanceModal(
+    advance?: AdvanceRecord,
+    options?: { skipUnsavedCheck?: boolean; scrollToRow?: boolean }
+  ): Promise<void> {
+    if (this.isDesktopViewport) {
+      const wasOpen = this.isDesktopWorkspaceOpen;
+      if (wasOpen) {
+        if (advance && this.desktopActiveAdvance?.id === advance.id) return;
+        if (!advance && !this.desktopActiveAdvance) return;
+        if (!options?.skipUnsavedCheck) {
+          const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+          if (!canSwitch) return;
+        }
+      }
+      this.desktopActiveAdvance = advance;
+      this.highlightedAdvanceId = advance?.id || null;
+      this.scheduleClearHighlight();
+      this.isDesktopWorkspaceOpen = true;
+      if (advance?.id && (!wasOpen || options?.scrollToRow)) {
+        scrollActiveFinancesRowIntoView(`adv-${advance.id}`, options?.scrollToRow ? 'smooth' : 'auto', 50);
+      }
+      return;
+    }
+
     const modal = await this.modalCtrl.create({
       component: AdvanceEditModalComponent,
       componentProps: {

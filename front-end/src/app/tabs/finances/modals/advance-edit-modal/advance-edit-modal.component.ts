@@ -1,5 +1,5 @@
-import { Component, Input, OnInit, inject } from '@angular/core';
-import { ModalController, ToastController, LoadingController } from '@ionic/angular';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { AlertController, ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { AdvanceDocumentSummary, AdvanceRecord } from '@models/subledgers.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
@@ -9,16 +9,18 @@ import { FinancesNavigationService } from '../../../../services/finances-navigat
 import { parseLocaleNumber } from '../../../../utils/number-utils';
 import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
 import { fetchNbpRateBeforeDate, fetchNbpRateBeforeToday } from '../../utils/nbp-currency.util';
+import { FinancesDrawerEditor, confirmFinancesDrawerContinue } from '../../utils/finances-drawer.util';
 
 @Component({
   selector: 'app-advance-edit-modal',
   templateUrl: './advance-edit-modal.component.html',
   styleUrls: ['./advance-edit-modal.component.scss']
 })
-export class AdvanceEditModalComponent implements OnInit {
+export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDrawerEditor {
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
+  private alertCtrl = inject(AlertController);
   private financesService = inject(FinancesService);
   private navService = inject(FinancesNavigationService);
   private translate = inject(TranslateService);
@@ -28,9 +30,17 @@ export class AdvanceEditModalComponent implements OnInit {
   @Input() canEdit: boolean = true;
   @Input() transactions: BankTransactionRecord[] = [];
   @Input() existingAdvances: AdvanceRecord[] = [];
+  @Input() embeddedMode: boolean = false;
+  @Input() hasPrevAdvance: boolean = false;
+  @Input() hasNextAdvance: boolean = false;
+
+  @Output() navigateAdvance = new EventEmitter<'PREV' | 'NEXT'>();
+  @Output() savedAdvance = new EventEmitter<AdvanceRecord>();
+  @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean }>();
 
   public isNew: boolean = true;
   public saving: boolean = false;
+  private initialSnapshot: string = '';
 
   // Payout fields
   public advanceNumber: string = '';
@@ -65,6 +75,19 @@ export class AdvanceEditModalComponent implements OnInit {
   public todayExchangeDate: string = '';
 
   async ngOnInit(): Promise<void> {
+    await this.initFromInputs();
+  }
+
+  async ngOnChanges(changes: SimpleChanges): Promise<void> {
+    if (
+      (changes['advance'] && !changes['advance'].firstChange) ||
+      (changes['year'] && !changes['year'].firstChange)
+    ) {
+      await this.initFromInputs();
+    }
+  }
+
+  private async initFromInputs(): Promise<void> {
     if (this.advance) {
       this.isNew = false;
       this.advanceNumber = this.advance.advanceNumber || '';
@@ -77,6 +100,7 @@ export class AdvanceEditModalComponent implements OnInit {
       const amt = Number(this.advance.payoutGrossAmount ?? this.advance.amount) || 0;
       this.payoutAmountInput = amt > 0 ? this.formatNumberInput(amt) : '';
       this.payoutTxId = this.advance.payoutTxId || '';
+      this.linkedPayoutTx = undefined;
 
       this.usedGrossAmount = Number(this.advance.usedGrossAmount ?? this.advance.settledAmount) || 0;
       this.usedNetAmount = Number(this.advance.usedNetAmount) || 0;
@@ -85,6 +109,7 @@ export class AdvanceEditModalComponent implements OnInit {
       this.isSettled = Boolean(this.advance.isSettled);
       this.settledDate = (this.advance.settledDate || '').substring(0, 10);
       this.settlementTxId = this.advance.settlementTxId || '';
+      this.linkedSettlementTx = undefined;
       this.notes = this.advance.notes || '';
       this.payoutExchangeRate = Number(this.advance.payoutExchangeRate) > 0 ? Number(this.advance.payoutExchangeRate) : null;
       this.payoutExchangeDate = this.advance.payoutExchangeDate || '';
@@ -94,10 +119,58 @@ export class AdvanceEditModalComponent implements OnInit {
       this.isNew = true;
       this.payoutDate = new Date().toISOString().substring(0, 10);
       this.advanceNumber = this.computeNextAdvanceNumber(this.existingAdvances);
+      this.recipientName = '';
+      this.iban = '';
+      this.explanationAndBudget = '';
+      this.budgetCode = '';
+      this.currency = 'PLN';
+      this.payoutAmountInput = '';
+      this.payoutTxId = '';
+      this.linkedPayoutTx = undefined;
+      this.usedGrossAmount = 0;
+      this.usedNetAmount = 0;
+      this.settledDocumentSummaries = [];
+      this.isSettled = false;
+      this.settledDate = '';
+      this.settlementTxId = '';
+      this.linkedSettlementTx = undefined;
+      this.notes = '';
+      this.payoutExchangeRate = null;
+      this.payoutExchangeDate = '';
+      this.settlementExchangeRate = null;
+      this.settlementExchangeDate = '';
     }
 
+    this.initialSnapshot = this.buildSnapshot();
     await this.loadTransactions();
     await this.refreshFxRates();
+    this.initialSnapshot = this.buildSnapshot();
+  }
+
+  private buildSnapshot(): string {
+    return JSON.stringify({
+      advanceNumber: (this.advanceNumber || '').trim(),
+      payoutDate: this.payoutDate || '',
+      recipientName: (this.recipientName || '').trim(),
+      iban: (this.iban || '').trim(),
+      explanationAndBudget: (this.explanationAndBudget || '').trim(),
+      budgetCode: (this.budgetCode || '').trim(),
+      currency: this.currency,
+      payoutAmountInput: (this.payoutAmountInput || '').trim(),
+      payoutTxId: this.payoutTxId || '',
+      isSettled: Boolean(this.isSettled),
+      settledDate: this.settledDate || '',
+      settlementTxId: this.settlementTxId || '',
+      notes: (this.notes || '').trim()
+    });
+  }
+
+  public hasUnsavedChanges(): boolean {
+    return this.buildSnapshot() !== this.initialSnapshot;
+  }
+
+  public async saveAndReturn(): Promise<boolean> {
+    return this.saveInternal();
   }
 
   public async onCurrencyOrDateChange(): Promise<void> {
@@ -335,41 +408,52 @@ export class AdvanceEditModalComponent implements OnInit {
 
   public async jumpToDocument(docId: string): Promise<void> {
     if (!docId) return;
-    await this.modalCtrl.dismiss();
-    this.navService.jumpToDocument(docId, this.year);
+    if (this.embeddedMode) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this);
+      if (!canContinue) return;
+    } else {
+      await this.modalCtrl.dismiss();
+    }
+    this.navService.jumpToDocument(docId, this.year, { openEditor: true });
   }
 
   public async save(): Promise<void> {
-    if (!this.canEdit || this.saving) return;
+    await this.saveInternal();
+  }
+
+  private async saveInternal(): Promise<boolean> {
+    if (!this.canEdit || this.saving) return false;
 
     const advNum = (this.advanceNumber || '').trim();
     if (!advNum || !/^\d{1,3}\/\d{4}$/.test(advNum)) {
       await this.showWarning('FINANCES.ADVANCES.VALIDATION_NUMBER');
-      return;
+      return false;
     }
 
     const name = (this.recipientName || '').trim();
     if (!name) {
       await this.showWarning('FINANCES.ADVANCES.VALIDATION_RECIPIENT');
-      return;
+      return false;
     }
 
     if (!this.payoutDate) {
       await this.showWarning('FINANCES.ADVANCES.VALIDATION_DATE');
-      return;
+      return false;
     }
 
     const payoutVal = parseLocaleNumber(this.payoutAmountInput);
     if (payoutVal === undefined || payoutVal <= 0) {
       await this.showWarning('FINANCES.ADVANCES.VALIDATION_AMOUNT');
-      return;
+      return false;
     }
 
     this.saving = true;
-    const loading = await this.loadingCtrl.create({
-      message: this.translate.instant('COMMON.SAVING')
-    });
-    await loading.present();
+    const loading = this.embeddedMode
+      ? null
+      : await this.loadingCtrl.create({
+          message: this.translate.instant('COMMON.SAVING')
+        });
+    if (loading) await loading.present();
 
     try {
       const roundedPayout = Math.round(payoutVal * 100) / 100;
@@ -400,13 +484,22 @@ export class AdvanceEditModalComponent implements OnInit {
       });
 
       const saved = await this.financesService.saveAdvance(payload);
+      const wasNew = this.isNew;
+      this.advance = saved;
+      this.isNew = false;
+      this.initialSnapshot = this.buildSnapshot();
       const toast = await this.toastCtrl.create({
-        message: this.translate.instant(this.isNew ? 'FINANCES.ADVANCES.SAVE_SUCCESS' : 'FINANCES.ADVANCES.EDIT_SUCCESS'),
+        message: this.translate.instant(wasNew ? 'FINANCES.ADVANCES.SAVE_SUCCESS' : 'FINANCES.ADVANCES.EDIT_SUCCESS'),
         duration: 2400,
         color: 'success'
       });
       await toast.present();
-      await this.modalCtrl.dismiss({ savedAdvance: saved }, 'saved');
+      if (this.embeddedMode) {
+        this.savedAdvance.emit(saved);
+      } else {
+        await this.modalCtrl.dismiss({ savedAdvance: saved }, 'saved');
+      }
+      return true;
     } catch (err: any) {
       console.error('Failed to save advance', err);
       const toast = await this.toastCtrl.create({
@@ -415,9 +508,10 @@ export class AdvanceEditModalComponent implements OnInit {
         color: 'danger'
       });
       await toast.present();
+      return false;
     } finally {
       this.saving = false;
-      await loading.dismiss();
+      if (loading) await loading.dismiss();
     }
   }
 
@@ -431,6 +525,10 @@ export class AdvanceEditModalComponent implements OnInit {
   }
 
   public dismiss(): void {
-    this.modalCtrl.dismiss(null, 'cancel');
+    if (this.embeddedMode) {
+      this.closedPanel.emit({});
+    } else {
+      this.modalCtrl.dismiss(null, 'cancel');
+    }
   }
 }

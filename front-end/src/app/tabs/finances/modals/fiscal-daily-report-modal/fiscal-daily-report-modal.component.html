@@ -1,18 +1,58 @@
-<ion-header>
-  <ion-toolbar color="ideaToolbar">
-    <ion-title>
-      {{ (isNew ? 'FINANCES.FISCAL.MODAL_ADD_TITLE' : 'FINANCES.FISCAL.MODAL_EDIT_TITLE') | translate }}
-    </ion-title>
-    <ion-buttons slot="end">
-      <ion-button (click)="dismiss()">
-        <ion-icon slot="icon-only" name="close-outline"></ion-icon>
-      </ion-button>
-    </ion-buttons>
-  </ion-toolbar>
-</ion-header>
+<app-finances-drawer-shell
+  *ngIf="embeddedMode; else standardModalTpl"
+  [title]="(isNew ? 'FINANCES.FISCAL.MODAL_ADD_TITLE' : 'FINANCES.FISCAL.MODAL_EDIT_TITLE') | translate"
+  [isDirty]="hasUnsavedChanges()"
+  [showPaneSwitch]="hasMonthAttachment"
+  [leftPaneMode]="leftPaneMode"
+  [showNavigation]="!isNew"
+  [hasPrev]="hasPrevReport"
+  [hasNext]="hasNextReport"
+  [canEdit]="canEdit"
+  [isSaving]="saving"
+  [saveLabel]="(isNew ? 'COMMON.ADD' : 'COMMON.SAVE') | translate"
+  (leftPaneModeChange)="leftPaneModeChange.emit($event)"
+  (navigate)="navigateReport.emit($event)"
+  (closeClicked)="dismiss()"
+  (saveClicked)="save()"
+>
+  <ng-container *ngTemplateOutlet="fiscalFormBodyTpl"></ng-container>
+</app-finances-drawer-shell>
 
-<ion-content class="modalContent">
-  <div class="formContainer">
+<ng-template #standardModalTpl>
+  <ion-header>
+    <ion-toolbar color="ideaToolbar">
+      <ion-title>
+        {{ (isNew ? 'FINANCES.FISCAL.MODAL_ADD_TITLE' : 'FINANCES.FISCAL.MODAL_EDIT_TITLE') | translate }}
+      </ion-title>
+      <ion-buttons slot="end">
+        <ion-button (click)="dismiss()">
+          <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+        </ion-button>
+      </ion-buttons>
+    </ion-toolbar>
+  </ion-header>
+
+  <ion-content class="modalContent">
+    <ng-container *ngTemplateOutlet="fiscalFormBodyTpl"></ng-container>
+  </ion-content>
+
+  <ion-footer>
+    <ion-toolbar>
+      <div class="modalFooterActions">
+        <ion-button fill="clear" color="medium" (click)="dismiss()">
+          {{ 'COMMON.CANCEL' | translate }}
+        </ion-button>
+        <ion-button fill="solid" color="primary" [disabled]="!canEdit || saving" (click)="save()">
+          <ion-icon slot="start" name="save-outline"></ion-icon>
+          {{ (isNew ? 'COMMON.ADD' : 'COMMON.SAVE') | translate }}
+        </ion-button>
+      </div>
+    </ion-toolbar>
+  </ion-footer>
+</ng-template>
+
+<ng-template #fiscalFormBodyTpl>
+  <div class="formContainer" (focusin)="onFormFocusIn($event)" (focusout)="onFormFocusOut($event)">
     <div class="contextPill" *ngIf="monthReport">
       <ion-icon name="calendar-outline"></ion-icon>
       <span>{{ monthReport.getMonthName(app.currentLanguage) }} {{ monthReport.year }}</span>
@@ -25,6 +65,7 @@
         </label>
         <input
           id="fiscalReportNumber"
+          data-ocr-field="reportNumber"
           type="text"
           class="stdInput"
           [(ngModel)]="reportNumber"
@@ -40,6 +81,7 @@
           </label>
           <input
             id="fiscalSaleDate"
+            data-ocr-field="saleDate"
             type="date"
             class="stdInput"
             [ngModel]="saleDate"
@@ -54,6 +96,7 @@
           </label>
           <input
             id="fiscalPrintDate"
+            data-ocr-field="printDate"
             type="date"
             class="stdInput"
             [ngModel]="printDate"
@@ -70,6 +113,7 @@
           </label>
           <input
             id="fiscalGrossAmount"
+            data-ocr-field="grossInput"
             type="text"
             inputmode="decimal"
             class="stdInput amountInput"
@@ -86,6 +130,7 @@
           </label>
           <input
             id="fiscalVatAmount"
+            data-ocr-field="vatInput"
             type="text"
             inputmode="decimal"
             class="stdInput amountInput"
@@ -256,6 +301,7 @@
         </label>
         <textarea
           id="fiscalDailyNotes"
+          data-ocr-field="notes"
           class="stdTextarea"
           rows="3"
           [(ngModel)]="notes"
@@ -265,18 +311,4 @@
       </div>
     </div>
   </div>
-</ion-content>
-
-<ion-footer>
-  <ion-toolbar>
-    <div class="modalFooterActions">
-      <ion-button fill="clear" color="medium" (click)="dismiss()">
-        {{ 'COMMON.CANCEL' | translate }}
-      </ion-button>
-      <ion-button fill="solid" color="primary" [disabled]="!canEdit || saving" (click)="save()">
-        <ion-icon slot="start" name="save-outline"></ion-icon>
-        {{ (isNew ? 'COMMON.ADD' : 'COMMON.SAVE') | translate }}
-      </ion-button>
-    </div>
-  </ion-toolbar>
-</ion-footer>
+</ng-template>

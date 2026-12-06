@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, inject } from '@angular/core';
+import { Component, OnInit, OnDestroy, ViewChild, inject } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { ToastController, AlertController, ModalController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
@@ -12,6 +12,12 @@ import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { AppPermission } from '@models/configurations.model';
 import { TransferEditModalComponent } from '../../modals/transfer-edit-modal/transfer-edit-modal.component';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip, formatExportAmount } from '../../utils/finances-table-export.util';
+import {
+  FINANCES_HIGHLIGHT_DURATION_MS,
+  confirmFinancesDrawerContinue,
+  isFinancesDesktopViewport,
+  scrollActiveFinancesRowIntoView
+} from '../../utils/finances-drawer.util';
 
 @Component({
   selector: 'app-transfers-subtab',
@@ -19,6 +25,7 @@ import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilte
   styleUrls: ['./transfers-subtab.component.scss']
 })
 export class TransfersSubtabComponent implements OnInit, OnDestroy {
+  @ViewChild(TransferEditModalComponent) drawerEditorRef?: TransferEditModalComponent;
   public stateService = inject(FinancesStateService);
   private navService = inject(FinancesNavigationService);
   private route = inject(ActivatedRoute);
@@ -43,9 +50,14 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
 
   highlightedTransferId: string | null = null;
   private pendingTargetId: string | null = null;
+  private pendingOpenTargetId: string | null = null;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private activeLoadedYear: number | null = null;
   private subs: Subscription[] = [];
+
+  // Desktop split-workspace drawer state
+  isDesktopWorkspaceOpen: boolean = false;
+  desktopActiveTransfer?: InternalTransfer;
 
   ngOnInit(): void {
     this.restoreViewState(this.stateService.activeYear);
@@ -61,6 +73,16 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
         if (target?.subtab === 'INTERNAL' && target.targetId) {
           this.stateService.cancelPendingScrollRestore('INTERNAL');
           this.pendingTargetId = target.targetId;
+          if (target.openEditor) {
+            this.pendingOpenTargetId = target.targetId;
+          } else if (this.isDesktopWorkspaceOpen && this.desktopActiveTransfer?.id !== target.targetId) {
+            if (!this.drawerEditorRef?.hasUnsavedChanges()) {
+              this.pendingOpenTargetId = target.targetId;
+            } else {
+              this.isDesktopWorkspaceOpen = false;
+              this.desktopActiveTransfer = undefined;
+            }
+          }
           if (!this.loading && this.transfers.length > 0) {
             this.resolveHighlightTarget(target.targetId);
           }
@@ -149,11 +171,17 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
     this.clearHighlightTimer = setTimeout(() => {
       this.highlightedTransferId = null;
       this.clearHighlightTimer = undefined;
-    }, 4000);
-    setTimeout(() => {
-      const el = document.getElementById(`transfer-${targetId}`);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 100);
+    }, FINANCES_HIGHLIGHT_DURATION_MS);
+    scrollActiveFinancesRowIntoView(`transfer-${targetId}`, 'smooth', 100);
+    if (this.pendingOpenTargetId === targetId && this.canEdit && !this.isArchived) {
+      this.pendingOpenTargetId = null;
+      const targetTr = this.transfers.find((t) => t.id === targetId);
+      if (targetTr) {
+        void this.editTransfer(targetTr, undefined, { skipUnsavedCheck: true });
+      }
+    } else {
+      this.pendingOpenTargetId = null;
+    }
   }
 
   get canEdit(): boolean {
@@ -345,8 +373,87 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
+  get isDesktopViewport(): boolean {
+    return isFinancesDesktopViewport();
+  }
+
+  get activeDesktopIndex(): number {
+    if (!this.desktopActiveTransfer?.id) return -1;
+    return this.pagedTransfers.findIndex((t) => t.id === this.desktopActiveTransfer?.id);
+  }
+
+  get hasPrevDesktopTransfer(): boolean {
+    return this.activeDesktopIndex > 0;
+  }
+
+  get hasNextDesktopTransfer(): boolean {
+    const idx = this.activeDesktopIndex;
+    return idx >= 0 && idx < this.pagedTransfers.length - 1;
+  }
+
+  private scheduleClearHighlight(): void {
+    if (this.clearHighlightTimer) clearTimeout(this.clearHighlightTimer);
+    this.clearHighlightTimer = setTimeout(() => {
+      this.highlightedTransferId = null;
+      this.clearHighlightTimer = undefined;
+    }, FINANCES_HIGHLIGHT_DURATION_MS);
+  }
+
+  private clearHighlightNow(): void {
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+      this.clearHighlightTimer = undefined;
+    }
+    this.highlightedTransferId = null;
+  }
+
+  onDesktopViewportShrink(): void {
+    if (!this.isDesktopWorkspaceOpen) return;
+    if (!this.drawerEditorRef?.hasUnsavedChanges()) {
+      this.isDesktopWorkspaceOpen = false;
+      this.desktopActiveTransfer = undefined;
+      this.clearHighlightNow();
+    }
+  }
+
+  async onNavigateSiblingTransfer(dir: 'PREV' | 'NEXT'): Promise<void> {
+    const idx = this.activeDesktopIndex;
+    if (idx < 0) return;
+    const nextIdx = dir === 'PREV' ? idx - 1 : idx + 1;
+    if (nextIdx < 0 || nextIdx >= this.pagedTransfers.length) return;
+    await this.editTransfer(this.pagedTransfers[nextIdx], undefined, { scrollToRow: true });
+  }
+
+  onDesktopTransferSaved(saved: InternalTransfer): void {
+    this.desktopActiveTransfer = saved;
+    this.highlightedTransferId = saved.id;
+    this.scheduleClearHighlight();
+    void this.loadTransfers(this.stateService.activeYear);
+  }
+
+  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
+    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+    if (!canClose) return;
+    this.isDesktopWorkspaceOpen = false;
+    this.desktopActiveTransfer = undefined;
+    this.clearHighlightNow();
+    if (ev?.externalChanges) {
+      await this.loadTransfers(this.stateService.activeYear);
+    }
+  }
+
   async addTransfer(): Promise<void> {
     if (!this.canEdit || this.isArchived) return;
+
+    if (this.isDesktopViewport) {
+      if (this.isDesktopWorkspaceOpen) {
+        const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+        if (!canContinue) return;
+      }
+      this.desktopActiveTransfer = undefined;
+      this.isDesktopWorkspaceOpen = true;
+      return;
+    }
 
     const modal = await this.modalCtrl.create({
       component: TransferEditModalComponent,
@@ -363,9 +470,32 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
-  async editTransfer(t: InternalTransfer, event?: MouseEvent): Promise<void> {
+  async editTransfer(
+    t: InternalTransfer,
+    event?: MouseEvent,
+    options?: { skipUnsavedCheck?: boolean; scrollToRow?: boolean }
+  ): Promise<void> {
     if (event) event.stopPropagation();
     if (!this.canEdit || this.isArchived) return;
+
+    if (this.isDesktopViewport) {
+      const wasOpen = this.isDesktopWorkspaceOpen;
+      if (wasOpen) {
+        if (this.desktopActiveTransfer?.id === t.id) return;
+        if (!options?.skipUnsavedCheck) {
+          const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+          if (!canSwitch) return;
+        }
+      }
+      this.desktopActiveTransfer = t;
+      this.highlightedTransferId = t.id;
+      this.scheduleClearHighlight();
+      this.isDesktopWorkspaceOpen = true;
+      if (!wasOpen || options?.scrollToRow) {
+        scrollActiveFinancesRowIntoView(`transfer-${t.id}`, options?.scrollToRow ? 'smooth' : 'auto', 50);
+      }
+      return;
+    }
 
     const modal = await this.modalCtrl.create({
       component: TransferEditModalComponent,

@@ -173,7 +173,7 @@
       }
 
       &.highlightedRow {
-        animation: highlightRowFade 4s ease-out forwards;
+        animation: highlightRowFade 1.2s ease-out forwards;
       }
 
       &:hover {
@@ -438,6 +438,9 @@
       color: var(--ion-color-step-900, #0f172a);
       outline: none;
       box-sizing: border-box;
+      resize: vertical;
+      min-height: 64px;
+      line-height: 1.45;
 
       &:focus {
         border-color: var(--ion-color-primary, #00aeef);

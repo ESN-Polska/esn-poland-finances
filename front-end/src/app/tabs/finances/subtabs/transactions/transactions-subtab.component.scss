@@ -44,6 +44,8 @@
     display: flex;
     align-items: center;
     gap: 10px;
+    flex-wrap: wrap;
+    max-width: 100%;
     flex-shrink: 0;
   }
 
@@ -376,7 +378,7 @@
     }
 
     &.highlightedRow {
-      animation: highlightRowFade 4s ease-out forwards;
+      animation: highlightRowFade 1.2s ease-out forwards;
     }
 
     td {

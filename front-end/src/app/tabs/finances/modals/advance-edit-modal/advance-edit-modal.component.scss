@@ -1,3 +1,8 @@
+:host-context(.workspaceRightDrawer) {
+  display: block;
+  height: 100%;
+}
+
 .modalContent {
   --background: var(--bg-body, #f8fafc);
 }
@@ -158,6 +163,12 @@
   &:disabled {
     opacity: 0.65;
   }
+}
+
+.stdTextarea {
+  resize: vertical;
+  min-height: 72px;
+  line-height: 1.45;
 }
 
 .stdInput {

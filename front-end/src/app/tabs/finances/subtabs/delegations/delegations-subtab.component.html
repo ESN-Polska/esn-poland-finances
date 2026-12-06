@@ -1,10 +1,55 @@
-<div class="delegationsSubtabContainer">
+<div class="delegationsSubtabContainer" [class.workspaceOpen]="isDesktopWorkspaceOpen">
   <div class="loadingWrapper" *ngIf="loading">
     <ion-spinner name="crescent" color="primary"></ion-spinner>
     <p>{{ 'FINANCES.DELEGATIONS.LOADING' | translate }}</p>
   </div>
 
-  <div *ngIf="!loading" class="delegationsContent">
+  <div *ngIf="!loading && !isDesktopWorkspaceOpen" class="delegationsContent">
+    <ng-container *ngTemplateOutlet="delegationsMainContentTpl"></ng-container>
+  </div>
+
+  <app-finances-split-workspace
+    *ngIf="!loading && isDesktopWorkspaceOpen"
+    [leftPaneMode]="desktopLeftPaneMode"
+    (viewportShrink)="onDesktopViewportShrink()"
+  >
+    <div workspace-left class="delegationsContent">
+      <ng-container *ngTemplateOutlet="delegationsMainContentTpl"></ng-container>
+    </div>
+
+    <app-document-attachment-preview
+      workspace-preview
+      [attachments]="desktopActiveAttachments"
+      [invoiceLabel]="desktopActiveDelegation?.sequenceNumber || desktopActiveDelegation?.recipientName || ''"
+      [canEdit]="canEdit && !isArchived"
+      [activeTargetLabel]="drawerEditorRef?.activeOcrFieldLabel || ''"
+      [activeTargetKind]="drawerEditorRef?.activeOcrFieldKind || null"
+      (switchToTable)="onLeftPaneModeChange('TABLE')"
+      (uploadRequested)="onPreviewUploadRequested($event)"
+      (ocrTextClicked)="drawerEditorRef?.applyOcrClickedText($event.text, $event.append)"
+      (attachmentOcrCached)="drawerEditorRef?.markAttachmentOcrCached($event.s3Key, $event.ocrS3Key)"
+    ></app-document-attachment-preview>
+
+    <app-delegation-edit-modal
+      workspace-drawer
+      [embeddedMode]="true"
+      [delegation]="desktopActiveDelegation"
+      [year]="stateService.activeYear"
+      [canEdit]="canEdit && !isArchived"
+      [transactions]="transactions"
+      [defaultDiemsBudgetLineCode]="defaultDiemsBudgetLineCode"
+      [leftPaneMode]="desktopLeftPaneMode"
+      [hasPrevDelegation]="hasPrevDesktopDelegation"
+      [hasNextDelegation]="hasNextDesktopDelegation"
+      (leftPaneModeChange)="onLeftPaneModeChange($event)"
+      (navigateDelegation)="onNavigateSiblingDelegation($event)"
+      (savedDelegation)="onDesktopDelegationSaved($event)"
+      (closedPanel)="onDesktopPanelClosed($event)"
+      (attachmentUpdated)="onDesktopAttachmentUpdated($event)"
+    ></app-delegation-edit-modal>
+  </app-finances-split-workspace>
+
+  <ng-template #delegationsMainContentTpl>
     <!-- Totals Ribbon -->
     <div class="delegationsRibbon">
       <div class="ribbonCol">
@@ -165,6 +210,7 @@
               *ngFor="let del of pagedDelegations"
               [id]="'del-' + del.id"
               [class.highlightedRow]="highlightedDelegationId === del.id"
+              [class.activeDesktopRow]="isDesktopWorkspaceOpen && desktopActiveDelegation?.id === del.id"
               class="clickableRow"
               (click)="editDelegation(del)"
             >
@@ -295,5 +341,5 @@
         <p>{{ 'FINANCES.DELEGATIONS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
       </div>
     </div>
-  </div>
+  </ng-template>
 </div>

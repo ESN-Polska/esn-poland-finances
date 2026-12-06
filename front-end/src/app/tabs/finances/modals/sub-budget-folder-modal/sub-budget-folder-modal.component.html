@@ -46,16 +46,14 @@
 
     <div class="fieldCol">
       <label for="folderDescription">{{ 'FINANCES.MEETINGS.FOLDER_DESC_LABEL' | translate }}</label>
-      <ion-item lines="none" class="inputItem textareaItem">
-        <ion-textarea
-          id="folderDescription"
-          name="description"
-          [(ngModel)]="description"
-          [autoGrow]="true"
-          rows="2"
-          [placeholder]="'FINANCES.MEETINGS.FOLDER_DESC_PH' | translate"
-        ></ion-textarea>
-      </ion-item>
+      <textarea
+        id="folderDescription"
+        name="description"
+        class="stdTextarea"
+        rows="3"
+        [(ngModel)]="description"
+        [placeholder]="'FINANCES.MEETINGS.FOLDER_DESC_PH' | translate"
+      ></textarea>
     </div>
 
     <div class="modalActions">

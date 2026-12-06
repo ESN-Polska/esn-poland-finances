@@ -1,15 +1,71 @@
-<ion-header>
-  <ion-toolbar color="primary">
-    <ion-title>{{ 'FINANCES.TRANSACTIONS.MODAL_OPTIONS_TITLE' | translate }}</ion-title>
-    <ion-buttons slot="end">
-      <ion-button (click)="dismiss()">
-        <ion-icon slot="icon-only" name="close"></ion-icon>
-      </ion-button>
-    </ion-buttons>
-  </ion-toolbar>
-</ion-header>
+<app-finances-drawer-shell
+  *ngIf="embeddedMode; else standardModalTpl"
+  [title]="'FINANCES.TRANSACTIONS.MODAL_OPTIONS_TITLE' | translate"
+  [isDirty]="hasUnsavedChanges()"
+  [showPaneSwitch]="false"
+  [showNavigation]="true"
+  [hasPrev]="hasPrevTransaction"
+  [hasNext]="hasNextTransaction"
+  [canEdit]="canEdit"
+  [isSaving]="isSaving"
+  [canSubmit]="!hasNegativeAllocation"
+  (navigate)="navigateTransaction.emit($event)"
+  (closeClicked)="dismiss()"
+  (saveClicked)="save()"
+>
+  <ng-container *ngTemplateOutlet="txOptionsBodyTpl"></ng-container>
+</app-finances-drawer-shell>
 
-<ion-content class="modalContent">
+<ng-template #standardModalTpl>
+  <ion-header>
+    <ion-toolbar color="primary">
+      <ion-title>{{ 'FINANCES.TRANSACTIONS.MODAL_OPTIONS_TITLE' | translate }}</ion-title>
+      <ion-buttons slot="end">
+        <ion-button (click)="dismiss()">
+          <ion-icon slot="icon-only" name="close"></ion-icon>
+        </ion-button>
+      </ion-buttons>
+    </ion-toolbar>
+  </ion-header>
+
+  <ion-content class="modalContent">
+    <ng-container *ngTemplateOutlet="txOptionsBodyTpl"></ng-container>
+  </ion-content>
+
+  <ion-footer>
+    <ion-toolbar>
+      <div class="modalFooter">
+        <div class="footerLeft">
+          <ion-button
+            fill="clear"
+            color="danger"
+            *ngIf="canEdit && (settlements.length > 0 || directSplits.length > 0 || transaction.settlements?.length || transaction.directCodeSplits?.length || transaction.directBudgetCode)"
+            (click)="clearAllAssignments()"
+          >
+            <ion-icon slot="start" name="close-circle-outline"></ion-icon>
+            {{ 'FINANCES.TRANSACTIONS.CLEAR_ASSIGNMENT_BTN' | translate }}
+          </ion-button>
+        </div>
+
+        <div class="footerRight">
+          <ion-button fill="clear" color="medium" (click)="dismiss()">
+            {{ 'COMMON.CANCEL' | translate }}
+          </ion-button>
+          <ion-button
+            fill="solid"
+            color="primary"
+            [disabled]="!canEdit || hasNegativeAllocation || isSaving"
+            (click)="save()"
+          >
+            {{ 'COMMON.SAVE' | translate }}
+          </ion-button>
+        </div>
+      </div>
+    </ion-toolbar>
+  </ion-footer>
+</ng-template>
+
+<ng-template #txOptionsBodyTpl>
   <div class="optionsContainer">
     <!-- 1. Sticky Transaction Summary & Allocation Meter -->
     <div class="txSummaryCard">
@@ -523,37 +579,21 @@
         [placeholder]="'FINANCES.DOCUMENTS.FIELD_NOTES_PH' | translate"
       ></textarea>
     </div>
-  </div>
-</ion-content>
 
-<ion-footer>
-  <ion-toolbar>
-    <div class="modalFooter">
-      <div class="footerLeft">
-        <ion-button
-          fill="clear"
-          color="danger"
-          *ngIf="canEdit && (settlements.length > 0 || directSplits.length > 0 || transaction.settlements?.length || transaction.directCodeSplits?.length || transaction.directBudgetCode)"
-          (click)="clearAllAssignments()"
-        >
-          <ion-icon slot="start" name="close-circle-outline"></ion-icon>
-          {{ 'FINANCES.TRANSACTIONS.CLEAR_ASSIGNMENT_BTN' | translate }}
-        </ion-button>
-      </div>
-
-      <div class="footerRight">
-        <ion-button fill="clear" color="medium" (click)="dismiss()">
-          {{ 'COMMON.CANCEL' | translate }}
-        </ion-button>
-        <ion-button
-          fill="solid"
-          color="primary"
-          [disabled]="!canEdit || hasNegativeAllocation"
-          (click)="save()"
-        >
-          {{ 'COMMON.SAVE' | translate }}
-        </ion-button>
-      </div>
+    <div
+      class="drawerClearBar"
+      *ngIf="embeddedMode && canEdit && (settlements.length > 0 || directSplits.length > 0 || transaction.settlements?.length || transaction.directCodeSplits?.length || transaction.directBudgetCode)"
+    >
+      <ion-button
+        fill="outline"
+        size="small"
+        color="danger"
+        [disabled]="isSaving"
+        (click)="clearAllAssignments()"
+      >
+        <ion-icon slot="start" name="close-circle-outline"></ion-icon>
+        {{ 'FINANCES.TRANSACTIONS.CLEAR_ASSIGNMENT_BTN' | translate }}
+      </ion-button>
     </div>
-  </ion-toolbar>
-</ion-footer>
+  </div>
+</ng-template>

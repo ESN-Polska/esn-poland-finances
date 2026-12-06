@@ -1,4 +1,4 @@
-import { Component, Input, OnInit, inject } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { SectionSubAccount } from '@models/subledgers.model';
@@ -6,13 +6,14 @@ import { formatNip, isValidPolishNip, normalizeNip } from '@models/nip.util';
 import { AppService } from '../../../../app.service';
 import { FinancesService } from '../../../../services/finances.service';
 import { findCrossModuleCodeConflict, formatCodeConflictMessage } from '../../utils/code-uniqueness.util';
+import { FinancesDrawerEditor } from '../../utils/finances-drawer.util';
 
 @Component({
   selector: 'app-section-edit-modal',
   templateUrl: './section-edit-modal.component.html',
   styleUrls: ['./section-edit-modal.component.scss']
 })
-export class SectionEditModalComponent implements OnInit {
+export class SectionEditModalComponent implements OnInit, OnChanges, FinancesDrawerEditor {
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
@@ -23,8 +24,17 @@ export class SectionEditModalComponent implements OnInit {
   @Input() section?: SectionSubAccount;
   @Input() year: number = new Date().getFullYear();
   @Input() canEdit: boolean = true;
+  @Input() embeddedMode: boolean = false;
+  @Input() hasPrevSection: boolean = false;
+  @Input() hasNextSection: boolean = false;
+
+  @Output() navigateSection = new EventEmitter<'PREV' | 'NEXT'>();
+  @Output() savedSection = new EventEmitter<SectionSubAccount>();
+  @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean }>();
 
   public isNew: boolean = true;
+  public saving: boolean = false;
+  private initialSnapshot: string = '';
   public sectionCode: string = '';
   public esnAccountsSectionCode: string = '';
   public sectionName: string = '';
@@ -37,6 +47,19 @@ export class SectionEditModalComponent implements OnInit {
   public notes: string = '';
 
   ngOnInit(): void {
+    this.initFromInputs();
+  }
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (
+      (changes['section'] && !changes['section'].firstChange) ||
+      (changes['year'] && !changes['year'].firstChange)
+    ) {
+      this.initFromInputs();
+    }
+  }
+
+  private initFromInputs(): void {
     if (this.section) {
       this.isNew = false;
       this.sectionCode = this.section.sectionCode || '';
@@ -44,12 +67,48 @@ export class SectionEditModalComponent implements OnInit {
       this.sectionName = this.section.sectionName || '';
       this.startingBalance = Number(this.section.startingBalance) || 0;
       this.sectionNips = [...(this.section.sectionNips || [])].slice(0, 1);
+      this.newSectionNipInput = '';
       this.universityName = this.section.universityName || '';
       this.universityNips = [...(this.section.universityNips || [])].slice(0, 1);
+      this.newUniversityNipInput = '';
       this.notes = this.section.notes || '';
     } else {
       this.isNew = true;
+      this.sectionCode = '';
+      this.esnAccountsSectionCode = '';
+      this.sectionName = '';
+      this.startingBalance = 0;
+      this.sectionNips = [];
+      this.newSectionNipInput = '';
+      this.universityName = '';
+      this.universityNips = [];
+      this.newUniversityNipInput = '';
+      this.notes = '';
     }
+    this.initialSnapshot = this.buildSnapshot();
+  }
+
+  private buildSnapshot(): string {
+    return JSON.stringify({
+      sectionCode: (this.sectionCode || '').trim(),
+      esnAccountsSectionCode: (this.esnAccountsSectionCode || '').trim(),
+      sectionName: (this.sectionName || '').trim(),
+      startingBalance: Number(this.startingBalance) || 0,
+      sectionNips: [...(this.sectionNips || [])],
+      newSectionNipInput: (this.newSectionNipInput || '').trim(),
+      universityName: (this.universityName || '').trim(),
+      universityNips: [...(this.universityNips || [])],
+      newUniversityNipInput: (this.newUniversityNipInput || '').trim(),
+      notes: (this.notes || '').trim()
+    });
+  }
+
+  public hasUnsavedChanges(): boolean {
+    return this.buildSnapshot() !== this.initialSnapshot;
+  }
+
+  public async saveAndReturn(): Promise<boolean> {
+    return this.saveInternal();
   }
 
   public formatNipDisplay(nip: string): string {
@@ -105,7 +164,11 @@ export class SectionEditModalComponent implements OnInit {
   }
 
   public async save(): Promise<void> {
-    if (!this.canEdit) return;
+    await this.saveInternal();
+  }
+
+  private async saveInternal(): Promise<boolean> {
+    if (!this.canEdit || this.saving) return false;
     if (!this.sectionCode.trim() || !this.sectionName.trim()) {
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('FINANCES.SECTIONS.VALIDATION_REQUIRED'),
@@ -113,16 +176,19 @@ export class SectionEditModalComponent implements OnInit {
         color: 'warning'
       });
       await toast.present();
-      return;
+      return false;
     }
 
-    if (!(await this.addSectionNip())) return;
-    if (!(await this.addUniversityNip())) return;
+    if (!(await this.addSectionNip())) return false;
+    if (!(await this.addUniversityNip())) return false;
 
-    const loading = await this.loadingCtrl.create({
-      message: this.translate.instant('COMMON.SAVING')
-    });
-    await loading.present();
+    this.saving = true;
+    const loading = this.embeddedMode
+      ? null
+      : await this.loadingCtrl.create({
+          message: this.translate.instant('COMMON.SAVING')
+        });
+    if (loading) await loading.present();
 
     try {
       const targetYear = this.section?.year || this.year;
@@ -146,7 +212,7 @@ export class SectionEditModalComponent implements OnInit {
           color: 'warning'
         });
         await toast.present();
-        return;
+        return false;
       }
 
       const payload = new SectionSubAccount({
@@ -165,13 +231,21 @@ export class SectionEditModalComponent implements OnInit {
       });
 
       const saved = await this.financesService.saveSection(payload);
+      this.section = saved;
+      this.isNew = false;
+      this.initialSnapshot = this.buildSnapshot();
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('COMMON.SAVE_SUCCESS'),
         duration: 2200,
         color: 'success'
       });
       await toast.present();
-      await this.modalCtrl.dismiss({ savedSection: saved }, 'saved');
+      if (this.embeddedMode) {
+        this.savedSection.emit(saved);
+      } else {
+        await this.modalCtrl.dismiss({ savedSection: saved }, 'saved');
+      }
+      return true;
     } catch (err: any) {
       const toast = await this.toastCtrl.create({
         message: err?.error?.message || err?.message || this.translate.instant('COMMON.OPERATION_FAILED'),
@@ -179,12 +253,18 @@ export class SectionEditModalComponent implements OnInit {
         color: 'danger'
       });
       await toast.present();
+      return false;
     } finally {
-      await loading.dismiss();
+      this.saving = false;
+      if (loading) await loading.dismiss();
     }
   }
 
   public dismiss(): void {
-    this.modalCtrl.dismiss();
+    if (this.embeddedMode) {
+      this.closedPanel.emit({});
+    } else {
+      this.modalCtrl.dismiss();
+    }
   }
 }

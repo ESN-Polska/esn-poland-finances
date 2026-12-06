@@ -1,4 +1,4 @@
-import { Component, Input, OnInit, inject } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { ModalController, ToastController, LoadingController, AlertController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import {
@@ -16,6 +16,7 @@ import { FinancesNavigationService } from '../../../../services/finances-navigat
 import { AppService } from '../../../../app.service';
 import { fetchNbpRateBeforeDate } from '../../utils/nbp-currency.util';
 import { localizeSettlementNotes, localizeSettlementTargetLabel } from '../../utils/settlement-label.util';
+import { FinancesDrawerEditor, confirmFinancesDrawerContinue } from '../../utils/finances-drawer.util';
 
 export type PickerCategoryFilter = 'ALL' | 'DOCUMENT' | 'DELEGATION' | 'ADVANCE' | 'FISCAL_DAILY_REPORT';
 export type AdvanceLinkRole = 'PAYOUT' | 'SETTLEMENT';
@@ -53,7 +54,7 @@ function round2(val: number): number {
   templateUrl: './transaction-options-modal.component.html',
   styleUrls: ['./transaction-options-modal.component.scss']
 })
-export class TransactionOptionsModalComponent implements OnInit {
+export class TransactionOptionsModalComponent implements OnInit, OnChanges, FinancesDrawerEditor {
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
@@ -66,8 +67,18 @@ export class TransactionOptionsModalComponent implements OnInit {
   @Input() transaction!: BankTransactionRecord;
   @Input() year: number = new Date().getFullYear();
   @Input() canEdit: boolean = true;
+  @Input() embeddedMode: boolean = false;
+  @Input() hasPrevTransaction: boolean = false;
+  @Input() hasNextTransaction: boolean = false;
+
+  @Output() navigateTransaction = new EventEmitter<'PREV' | 'NEXT'>();
+  @Output() savedTransaction = new EventEmitter<BankTransactionRecord>();
+  @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean }>();
 
   public loading: boolean = false;
+  public isSaving: boolean = false;
+  public hasExternalChanges: boolean = false;
+  private initialSnapshot: string = '';
   public loadingAdjacent: boolean = false;
   public isLoadingExchangeRate: boolean = false;
   public resolvedExchangeRate?: number;
@@ -108,11 +119,24 @@ export class TransactionOptionsModalComponent implements OnInit {
   };
 
   ngOnInit(): void {
+    this.initFromTransaction(true);
+  }
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if ((changes['transaction'] && !changes['transaction'].firstChange) || (changes['year'] && !changes['year'].firstChange)) {
+      const yearChanged = Boolean(changes['year'] && !changes['year'].firstChange);
+      this.initFromTransaction(yearChanged);
+    }
+  }
+
+  private initFromTransaction(shouldLoadYearData: boolean = false): void {
+    if (!this.transaction) return;
     this.settlements = (this.transaction.settlements || []).map((s) => ({ ...s }));
     this.notes = this.transaction.notes || '';
     this.resolvedExchangeRate =
       Number(this.transaction.exchangeRate) > 0 ? Number(this.transaction.exchangeRate) : undefined;
     this.resolvedExchangeDate = this.transaction.exchangeDate || undefined;
+    this.searchQuery = '';
 
     if ((this.transaction?.currency || 'PLN').toUpperCase() === 'EUR' && (!this.resolvedExchangeRate || !this.resolvedExchangeDate)) {
       this.loadEurExchangeRateIfMissing();
@@ -136,7 +160,52 @@ export class TransactionOptionsModalComponent implements OnInit {
       this.showDirectSection = false;
     }
 
-    this.loadYearData(this.year, true);
+    this.initialSnapshot = this.buildSnapshot();
+
+    if (shouldLoadYearData || !this.docsByYear.has(this.year)) {
+      this.loadYearData(this.year, !this.docsByYear.has(this.year));
+    } else {
+      this.rebuildCandidates();
+    }
+  }
+
+  private buildSnapshot(): string {
+    return JSON.stringify({
+      settlements: (this.settlements || []).map((s) => ({
+        targetType: s.targetType,
+        targetId: s.targetId,
+        allocatedAmount: round2(Number(s.allocatedAmount) || 0),
+        targetAllocatedAmount: round2(Number(s.targetAllocatedAmount) || 0),
+        targetCurrency: s.targetCurrency || '',
+        notes: s.notes || ''
+      })),
+      directSplits: (this.directSplits || []).map((d) => ({
+        code: (d.code || '').trim(),
+        codeType: d.codeType || 'BUDGET_CODE',
+        amount: round2(Number(d.amount) || 0),
+        description: d.description || ''
+      })),
+      notes: (this.notes || '').trim(),
+      showDirectSection: this.showDirectSection
+    });
+  }
+
+  public hasUnsavedChanges(): boolean {
+    if (!this.transaction) return false;
+    return this.buildSnapshot() !== this.initialSnapshot;
+  }
+
+  public async saveAndReturn(): Promise<boolean> {
+    if (this.hasNegativeAllocation) {
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.DELEGATIONS.VALIDATION_AMOUNTS'),
+        duration: 3000,
+        color: 'warning'
+      });
+      await toast.present();
+      return false;
+    }
+    return this.persistTransaction();
   }
 
   private async loadEurExchangeRateIfMissing(): Promise<void> {
@@ -824,17 +893,23 @@ export class TransactionOptionsModalComponent implements OnInit {
     this.applyCandidateFilters();
   }
 
-  public jumpToTarget(s: TransactionSettlement): void {
+  public async jumpToTarget(s: TransactionSettlement): Promise<void> {
+    if (this.embeddedMode) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this);
+      if (!canContinue) return;
+    } else {
+      await this.modalCtrl.dismiss(null, 'cancel');
+    }
+
     const targetYear = this.getCandidateForSettlement(s)?.year || this.year;
-    this.modalCtrl.dismiss(null, 'cancel');
     if (s.targetType === 'DOCUMENT') {
-      this.navService.jumpToDocument(s.targetId, targetYear);
+      this.navService.jumpToDocument(s.targetId, targetYear, { openEditor: true });
     } else if (s.targetType === 'DELEGATION') {
-      this.navService.jumpToDelegation(s.targetId, targetYear);
+      this.navService.jumpToDelegation(s.targetId, targetYear, { openEditor: true });
     } else if (s.targetType === 'ADVANCE') {
-      this.navService.jumpToAdvance(s.targetId, targetYear);
+      this.navService.jumpToAdvance(s.targetId, targetYear, { openEditor: true });
     } else if (s.targetType === 'FISCAL_DAILY_REPORT') {
-      this.navService.jumpToFiscal(s.targetId, targetYear);
+      this.navService.jumpToFiscal(s.targetId, targetYear, { openEditor: true });
     }
   }
 
@@ -890,20 +965,10 @@ export class TransactionOptionsModalComponent implements OnInit {
   }
 
   public async save(): Promise<void> {
-    if (this.hasNegativeAllocation) {
-      const toast = await this.toastCtrl.create({
-        message: this.translate.instant('FINANCES.DELEGATIONS.VALIDATION_AMOUNTS'),
-        duration: 3000,
-        color: 'warning'
-      });
-      await toast.present();
-      return;
-    }
-
-    await this.persistTransaction();
+    await this.saveAndReturn();
   }
 
-  private async persistTransaction(): Promise<void> {
+  private async persistTransaction(): Promise<boolean> {
     const cleanedSettlements: TransactionSettlement[] = this.settlements
       .filter((s) => (Number(s.allocatedAmount) || 0) > 0)
       .map((s) => {
@@ -945,10 +1010,13 @@ export class TransactionOptionsModalComponent implements OnInit {
     this.transaction.isBankFeeOrInterest = cleanedSplits.length > 0 && cleanedSettlements.length === 0;
     this.transaction.recomputeReconciliationStatus();
 
-    const loading = await this.loadingCtrl.create({
-      message: this.translate.instant('COMMON.SAVING')
-    });
-    await loading.present();
+    this.isSaving = true;
+    const loading = this.embeddedMode
+      ? null
+      : await this.loadingCtrl.create({
+          message: this.translate.instant('COMMON.SAVING')
+        });
+    if (loading) await loading.present();
 
     try {
       const saved = await this.financesService.saveTransaction(this.transaction);
@@ -956,20 +1024,45 @@ export class TransactionOptionsModalComponent implements OnInit {
         this.financesService.invalidateDocumentsCache(y);
         this.financesService.invalidateTransactionsCache(y);
       }
-      await loading.dismiss();
-      this.modalCtrl.dismiss({ savedTransaction: saved, role: 'saved' });
+      this.settlements = (saved.settlements || []).map((s) => ({ ...s }));
+      this.directSplits = (saved.directCodeSplits || []).map((s) => ({ ...s }));
+      this.showDirectSection = this.directSplits.length > 0;
+      this.notes = saved.notes || '';
+      this.hasExternalChanges = false;
+      this.initialSnapshot = this.buildSnapshot();
+      if (loading) await loading.dismiss();
+
+      if (this.embeddedMode) {
+        const toast = await this.toastCtrl.create({
+          message: this.translate.instant('COMMON.SAVE_SUCCESS'),
+          duration: 1800,
+          color: 'success'
+        });
+        await toast.present();
+        this.savedTransaction.emit(saved);
+      } else {
+        this.modalCtrl.dismiss({ savedTransaction: saved, role: 'saved' });
+      }
+      return true;
     } catch (err: any) {
-      await loading.dismiss();
+      if (loading) await loading.dismiss();
       const toast = await this.toastCtrl.create({
         message: err?.message || this.translate.instant('COMMON.SAVE_ERROR'),
         duration: 4000,
         color: 'danger'
       });
       await toast.present();
+      return false;
+    } finally {
+      this.isSaving = false;
     }
   }
 
   public dismiss(): void {
-    this.modalCtrl.dismiss(null, 'cancel');
+    if (this.embeddedMode) {
+      this.closedPanel.emit({ externalChanges: this.hasExternalChanges });
+    } else {
+      this.modalCtrl.dismiss(null, 'cancel');
+    }
   }
 }

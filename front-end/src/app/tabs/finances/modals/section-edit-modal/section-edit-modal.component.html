@@ -1,17 +1,54 @@
-<ion-header>
-  <ion-toolbar color="primary">
-    <ion-title>
-      {{ (isNew ? 'FINANCES.SECTIONS.ADD_SECTION_TITLE' : 'FINANCES.SECTIONS.EDIT_SECTION_TITLE') | translate }}
-    </ion-title>
-    <ion-buttons slot="end">
-      <ion-button (click)="dismiss()">
-        <ion-icon slot="icon-only" name="close"></ion-icon>
-      </ion-button>
-    </ion-buttons>
-  </ion-toolbar>
-</ion-header>
+<app-finances-drawer-shell
+  *ngIf="embeddedMode; else standardModalTpl"
+  [title]="(isNew ? 'FINANCES.SECTIONS.ADD_SECTION_TITLE' : 'FINANCES.SECTIONS.EDIT_SECTION_TITLE') | translate"
+  [isDirty]="hasUnsavedChanges()"
+  [showPaneSwitch]="false"
+  [showNavigation]="!isNew"
+  [hasPrev]="hasPrevSection"
+  [hasNext]="hasNextSection"
+  [canEdit]="canEdit"
+  [isSaving]="saving"
+  [saveLabel]="(isNew ? 'COMMON.CREATE' : 'COMMON.SAVE') | translate"
+  (navigate)="navigateSection.emit($event)"
+  (closeClicked)="dismiss()"
+  (saveClicked)="save()"
+>
+  <ng-container *ngTemplateOutlet="sectionFormBodyTpl"></ng-container>
+</app-finances-drawer-shell>
 
-<ion-content class="modalContent">
+<ng-template #standardModalTpl>
+  <ion-header>
+    <ion-toolbar color="primary">
+      <ion-title>
+        {{ (isNew ? 'FINANCES.SECTIONS.ADD_SECTION_TITLE' : 'FINANCES.SECTIONS.EDIT_SECTION_TITLE') | translate }}
+      </ion-title>
+      <ion-buttons slot="end">
+        <ion-button (click)="dismiss()">
+          <ion-icon slot="icon-only" name="close"></ion-icon>
+        </ion-button>
+      </ion-buttons>
+    </ion-toolbar>
+  </ion-header>
+
+  <ion-content class="modalContent">
+    <ng-container *ngTemplateOutlet="sectionFormBodyTpl"></ng-container>
+  </ion-content>
+
+  <ion-footer>
+    <ion-toolbar>
+      <div class="modalFooterActions">
+        <ion-button fill="clear" color="medium" (click)="dismiss()">
+          {{ 'COMMON.CANCEL' | translate }}
+        </ion-button>
+        <ion-button fill="solid" color="primary" [disabled]="!canEdit || saving" (click)="save()">
+          {{ (isNew ? 'COMMON.CREATE' : 'COMMON.SAVE') | translate }}
+        </ion-button>
+      </div>
+    </ion-toolbar>
+  </ion-footer>
+</ng-template>
+
+<ng-template #sectionFormBodyTpl>
   <div class="formContainer">
     <div class="formSection">
       <h4 class="sectionHeading">{{ 'FINANCES.SECTIONS.MODAL_BASIC_INFO' | translate }}</h4>
@@ -153,17 +190,4 @@
       </div>
     </div>
   </div>
-</ion-content>
-
-<ion-footer>
-  <ion-toolbar>
-    <div class="modalFooterActions">
-      <ion-button fill="clear" color="medium" (click)="dismiss()">
-        {{ 'COMMON.CANCEL' | translate }}
-      </ion-button>
-      <ion-button fill="solid" color="primary" [disabled]="!canEdit" (click)="save()">
-        {{ (isNew ? 'COMMON.CREATE' : 'COMMON.SAVE') | translate }}
-      </ion-button>
-    </div>
-  </ion-toolbar>
-</ion-footer>
+</ng-template>

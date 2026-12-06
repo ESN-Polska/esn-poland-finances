@@ -1,10 +1,61 @@
-<div class="meetingsSubtabContainer">
+<div class="meetingsSubtabContainer" [class.workspaceOpen]="isDesktopWorkspaceOpen">
   <div class="loadingWrapper" *ngIf="loading">
     <ion-spinner name="crescent" color="primary"></ion-spinner>
     <p>{{ 'FINANCES.MEETINGS.LOADING' | translate }}</p>
   </div>
 
-  <div *ngIf="!loading" class="meetingsContent">
+  <div *ngIf="!loading && !isDesktopWorkspaceOpen" class="meetingsContent">
+    <ng-container *ngTemplateOutlet="subBudgetsMainContentTpl"></ng-container>
+  </div>
+
+  <app-finances-split-workspace
+    *ngIf="!loading && isDesktopWorkspaceOpen"
+    leftPaneMode="TABLE"
+    (viewportShrink)="onDesktopViewportShrink()"
+  >
+    <div workspace-left class="meetingsContent">
+      <ng-container *ngTemplateOutlet="subBudgetsMainContentTpl"></ng-container>
+    </div>
+
+    <ng-container workspace-drawer [ngSwitch]="desktopDrawerMode">
+      <app-sub-budget-edit-modal
+        *ngSwitchCase="'EDIT'"
+        [embeddedMode]="true"
+        [meeting]="desktopActiveMeeting"
+        [duplicateFrom]="desktopDuplicateFrom"
+        [year]="stateService.activeYear"
+        [canEdit]="canEdit && !isArchived"
+        [nextDisplayOrder]="desktopNextDisplayOrder"
+        [defaultKind]="desktopDefaultKind"
+        [folders]="folders"
+        [defaultFolderId]="desktopDefaultFolderId"
+        [hasPrevMeeting]="hasPrevDesktopMeeting"
+        [hasNextMeeting]="hasNextDesktopMeeting"
+        (navigateMeeting)="onNavigateSiblingMeeting($event)"
+        (savedMeeting)="onDesktopMeetingSaved($event)"
+        (closedPanel)="onDesktopPanelClosed($event)"
+      ></app-sub-budget-edit-modal>
+
+      <app-budget-linked-items-modal
+        *ngSwitchCase="'LINKED_ITEMS'"
+        [embeddedMode]="true"
+        [year]="stateService.activeYear"
+        [budget]="budget"
+        [canEdit]="canEdit"
+        [isArchived]="isArchived"
+        [title]="desktopLinkedProps?.title || ''"
+        [code]="desktopLinkedProps?.code"
+        [number]="desktopLinkedProps?.number"
+        [isGroup]="!!desktopLinkedProps?.isGroup"
+        [lineType]="desktopLinkedProps?.lineType"
+        [targets]="desktopLinkedProps?.targets"
+        [plannedAmount]="desktopLinkedProps?.plannedAmount"
+        (closedPanel)="onDesktopPanelClosed($event)"
+      ></app-budget-linked-items-modal>
+    </ng-container>
+  </app-finances-split-workspace>
+
+  <ng-template #subBudgetsMainContentTpl>
     <!-- Top Search + Activity Filter -->
     <div class="toolbarCard">
       <div class="searchWrapper">
@@ -399,6 +450,7 @@
             [cdkDragDisabled]="!canReorder"
             [class.inactiveGroup]="!isItemActive(g)"
             [class.highlightedRow]="highlightedMeetingId === g.id"
+            [class.activeDesktopRow]="isDesktopWorkspaceOpen && desktopActiveMeeting?.id === g.id"
           >
             <div class="opGroupHeader" (click)="toggleGroupCollapse(g.id)">
               <div class="opHeaderLeft">
@@ -592,6 +644,7 @@
               *ngFor="let m of items; trackBy: trackByMeetingId"
               [id]="'meeting-' + m.id"
               [class.highlightedRow]="highlightedMeetingId === m.id"
+              [class.activeDesktopRow]="isDesktopWorkspaceOpen && desktopActiveMeeting?.id === m.id"
               cdkDrag
               [cdkDragDisabled]="!canReorder"
               [class.settledRow]="m.status === 'SETTLED'"
@@ -711,5 +764,5 @@
         </table>
       </div>
     </ng-template>
-  </div>
+  </ng-template>
 </div>

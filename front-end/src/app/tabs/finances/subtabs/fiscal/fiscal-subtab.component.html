@@ -1,10 +1,52 @@
-<div class="fiscalSubtabContainer">
+<div class="fiscalSubtabContainer" [class.workspaceOpen]="isDesktopWorkspaceOpen">
   <div class="loadingWrapper" *ngIf="loading">
     <ion-spinner name="crescent" color="primary"></ion-spinner>
     <p>{{ 'FINANCES.FISCAL.LOADING' | translate }}</p>
   </div>
 
-  <div *ngIf="!loading" class="fiscalContent">
+  <div *ngIf="!loading && !isDesktopWorkspaceOpen" class="fiscalContent">
+    <ng-container *ngTemplateOutlet="fiscalMainContentTpl"></ng-container>
+  </div>
+
+  <app-finances-split-workspace
+    *ngIf="!loading && isDesktopWorkspaceOpen && desktopActiveMonthReport"
+    [leftPaneMode]="desktopLeftPaneMode"
+    (viewportShrink)="onDesktopViewportShrink()"
+  >
+    <div workspace-left class="fiscalContent">
+      <ng-container *ngTemplateOutlet="fiscalMainContentTpl"></ng-container>
+    </div>
+
+    <app-document-attachment-preview
+      workspace-preview
+      [attachments]="desktopMonthAttachments"
+      [invoiceLabel]="desktopActiveMonthReport.getMonthName(app.currentLanguage) + ' ' + desktopActiveMonthReport.year"
+      [canEdit]="canEdit && !isArchived"
+      [activeTargetLabel]="drawerEditorRef?.activeOcrFieldLabel || ''"
+      [activeTargetKind]="drawerEditorRef?.activeOcrFieldKind || null"
+      (switchToTable)="onLeftPaneModeChange('TABLE')"
+      (ocrTextClicked)="drawerEditorRef?.applyOcrClickedText($event.text, $event.append)"
+    ></app-document-attachment-preview>
+
+    <app-fiscal-daily-report-modal
+      workspace-drawer
+      [embeddedMode]="true"
+      [monthReport]="desktopActiveMonthReport"
+      [dailyReport]="desktopActiveDailyReport"
+      [dailyIndex]="desktopActiveDailyIndex"
+      [canEdit]="canEdit && !isArchived"
+      [hasMonthAttachment]="hasDesktopMonthAttachment"
+      [leftPaneMode]="desktopLeftPaneMode"
+      [hasPrevReport]="hasPrevDesktopDaily"
+      [hasNextReport]="hasNextDesktopDaily"
+      (leftPaneModeChange)="onLeftPaneModeChange($event)"
+      (navigateReport)="onNavigateSiblingDaily($event)"
+      (savedReport)="onDesktopDailySaved($event)"
+      (closedPanel)="onDesktopPanelClosed($event)"
+    ></app-fiscal-daily-report-modal>
+  </app-finances-split-workspace>
+
+  <ng-template #fiscalMainContentTpl>
     <!-- Top Month Selector -->
     <div class="monthsScrollWrapper">
       <div class="monthsRow">
@@ -90,6 +132,7 @@
               *ngFor="let d of sortedDailyReports"
               [id]="'fiscal-daily-' + d.id"
               [class.highlightedRow]="highlightedDailyId === d.id"
+              [class.activeDesktopRow]="isDesktopWorkspaceOpen && desktopActiveDailyReport?.id === d.id"
               (click)="editDailyReport(selectedMonthReport, d, getDailyReportOriginalIndex(d))"
               class="clickableRow"
             >
@@ -378,5 +421,5 @@
         </div>
       </div>
     </div>
-  </div>
+  </ng-template>
 </div>

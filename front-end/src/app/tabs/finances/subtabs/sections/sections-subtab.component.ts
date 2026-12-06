@@ -1,6 +1,6 @@
-import { Component, OnInit, OnDestroy, inject } from '@angular/core';
+import { Component, OnInit, OnDestroy, ViewChild, inject } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
-import { ToastController, LoadingController, ModalController } from '@ionic/angular';
+import { AlertController, ToastController, LoadingController, ModalController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 import { FinancesStateService } from '../../../../services/finances-state.service';
@@ -10,6 +10,12 @@ import { KsefSyncService } from '../../../../services/ksef-sync.service';
 import { AppService } from '../../../../app.service';
 import { copyTextToClipboard } from '../../../../utils/clipboard-utils';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, formatExportAmount } from '../../utils/finances-table-export.util';
+import {
+  FINANCES_HIGHLIGHT_DURATION_MS,
+  confirmFinancesDrawerContinue,
+  isFinancesDesktopViewport,
+  scrollActiveFinancesRowIntoView
+} from '../../utils/finances-drawer.util';
 import { DocumentRecord, evaluateDocumentReconciliation } from '@models/accounting-document.model';
 import { formatNip, normalizeNip } from '@models/nip.util';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
@@ -50,11 +56,14 @@ export interface SectionDrilldownEntry {
   styleUrls: ['./sections-subtab.component.scss']
 })
 export class SectionsSubtabComponent implements OnInit, OnDestroy {
+  @ViewChild(SectionEditModalComponent) drawerEditorRef?: SectionEditModalComponent;
+
   public stateService = inject(FinancesStateService);
   public navService = inject(FinancesNavigationService);
   private financesService = inject(FinancesService);
   private ksefSyncService = inject(KsefSyncService);
   public app = inject(AppService);
+  private alertCtrl = inject(AlertController);
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
   private modalCtrl = inject(ModalController);
@@ -77,8 +86,13 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
 
   private activeLoadedYear: number | null = null;
   private pendingTargetKey: string | null = null;
+  private pendingOpenTargetKey: string | null = null;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private subs: Subscription[] = [];
+
+  // Desktop split-workspace drawer state
+  isDesktopWorkspaceOpen: boolean = false;
+  desktopActiveSection?: SectionSubAccount;
 
   ngOnInit(): void {
     this.restoreViewState(this.stateService.activeYear);
@@ -94,6 +108,16 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
         if (target?.subtab === 'SECTIONS' && (target.targetId || target.code)) {
           this.stateService.cancelPendingScrollRestore('SECTIONS');
           this.pendingTargetKey = target.targetId || target.code || null;
+          if (target.openEditor) {
+            this.pendingOpenTargetKey = this.pendingTargetKey;
+          } else if (this.isDesktopWorkspaceOpen && this.desktopActiveSection?.id !== target.targetId) {
+            if (!this.drawerEditorRef?.hasUnsavedChanges()) {
+              this.pendingOpenTargetKey = this.pendingTargetKey;
+            } else {
+              this.isDesktopWorkspaceOpen = false;
+              this.desktopActiveSection = undefined;
+            }
+          }
           if (this.pendingTargetKey && !this.loading && this.sections.length > 0) {
             this.resolveHighlightTarget(this.pendingTargetKey);
           }
@@ -188,11 +212,12 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
     this.clearHighlightTimer = setTimeout(() => {
       this.highlightedSectionId = null;
       this.clearHighlightTimer = undefined;
-    }, 4000);
-    setTimeout(() => {
-      const el = document.getElementById(`section-${match.id}`);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 100);
+    }, FINANCES_HIGHLIGHT_DURATION_MS);
+    scrollActiveFinancesRowIntoView(`section-${match.id}`, 'smooth', 100);
+    if (this.pendingOpenTargetKey) {
+      this.pendingOpenTargetKey = null;
+      void this.openEditSectionModal(match, undefined, { skipUnsavedCheck: true });
+    }
   }
 
   get canEdit(): boolean {
@@ -641,8 +666,87 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
+  get isDesktopViewport(): boolean {
+    return isFinancesDesktopViewport();
+  }
+
+  get activeDesktopIndex(): number {
+    if (!this.desktopActiveSection?.id) return -1;
+    return this.filteredSections.findIndex((s) => s.id === this.desktopActiveSection?.id);
+  }
+
+  get hasPrevDesktopSection(): boolean {
+    return this.activeDesktopIndex > 0;
+  }
+
+  get hasNextDesktopSection(): boolean {
+    const idx = this.activeDesktopIndex;
+    return idx >= 0 && idx < this.filteredSections.length - 1;
+  }
+
+  private scheduleClearHighlight(): void {
+    if (this.clearHighlightTimer) clearTimeout(this.clearHighlightTimer);
+    this.clearHighlightTimer = setTimeout(() => {
+      this.highlightedSectionId = null;
+      this.clearHighlightTimer = undefined;
+    }, FINANCES_HIGHLIGHT_DURATION_MS);
+  }
+
+  private clearHighlightNow(): void {
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+      this.clearHighlightTimer = undefined;
+    }
+    this.highlightedSectionId = null;
+  }
+
+  onDesktopViewportShrink(): void {
+    if (!this.isDesktopWorkspaceOpen) return;
+    if (!this.drawerEditorRef?.hasUnsavedChanges()) {
+      this.isDesktopWorkspaceOpen = false;
+      this.desktopActiveSection = undefined;
+      this.clearHighlightNow();
+    }
+  }
+
+  async onNavigateSiblingSection(dir: 'PREV' | 'NEXT'): Promise<void> {
+    const idx = this.activeDesktopIndex;
+    if (idx < 0) return;
+    const nextIdx = dir === 'PREV' ? idx - 1 : idx + 1;
+    if (nextIdx < 0 || nextIdx >= this.filteredSections.length) return;
+    await this.openEditSectionModal(this.filteredSections[nextIdx], undefined, { scrollToRow: true });
+  }
+
+  onDesktopSectionSaved(saved: SectionSubAccount): void {
+    this.desktopActiveSection = saved;
+    this.highlightedSectionId = saved.id;
+    this.scheduleClearHighlight();
+    void this.loadSectionsData(this.stateService.activeYear);
+  }
+
+  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
+    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+    if (!canClose) return;
+    this.isDesktopWorkspaceOpen = false;
+    this.desktopActiveSection = undefined;
+    this.clearHighlightNow();
+    if (ev?.externalChanges) {
+      await this.loadSectionsData(this.stateService.activeYear);
+    }
+  }
+
   async openAddSectionAlert(): Promise<void> {
     if (!this.canEdit || this.isArchived) return;
+    if (this.isDesktopViewport) {
+      if (this.isDesktopWorkspaceOpen) {
+        const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+        if (!canContinue) return;
+      }
+      this.desktopActiveSection = undefined;
+      this.isDesktopWorkspaceOpen = true;
+      return;
+    }
+
     const modal = await this.modalCtrl.create({
       component: SectionEditModalComponent,
       componentProps: {
@@ -657,8 +761,31 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
-  async openEditSectionModal(s: SectionSubAccount, event?: MouseEvent): Promise<void> {
+  async openEditSectionModal(
+    s: SectionSubAccount,
+    event?: MouseEvent,
+    options?: { skipUnsavedCheck?: boolean; scrollToRow?: boolean }
+  ): Promise<void> {
     if (event) event.stopPropagation();
+    if (this.isDesktopViewport) {
+      const wasOpen = this.isDesktopWorkspaceOpen;
+      if (wasOpen) {
+        if (this.desktopActiveSection?.id === s.id) return;
+        if (!options?.skipUnsavedCheck) {
+          const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+          if (!canSwitch) return;
+        }
+      }
+      this.desktopActiveSection = s;
+      this.highlightedSectionId = s.id;
+      this.scheduleClearHighlight();
+      this.isDesktopWorkspaceOpen = true;
+      if (!wasOpen || options?.scrollToRow) {
+        scrollActiveFinancesRowIntoView(`section-${s.id}`, options?.scrollToRow ? 'smooth' : 'auto', 50);
+      }
+      return;
+    }
+
     const modal = await this.modalCtrl.create({
       component: SectionEditModalComponent,
       componentProps: {

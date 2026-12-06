@@ -1,23 +1,61 @@
-<ion-header>
-  <ion-toolbar color="ideaToolbar">
-    <ion-title>
-      {{
-        isNew
-          ? (subBudgetKind === 'GROUP'
-              ? ('FINANCES.MEETINGS.ADD_OPERATIONAL_BUDGET' | translate)
-              : ('FINANCES.MEETINGS.ADD_MEETING_PROJECT' | translate))
-          : ('FINANCES.MEETINGS.EDIT_SUB_BUDGET' | translate)
-      }}
-    </ion-title>
-    <ion-buttons slot="end">
-      <ion-button (click)="dismiss()">
-        <ion-icon slot="icon-only" name="close-outline"></ion-icon>
-      </ion-button>
-    </ion-buttons>
-  </ion-toolbar>
-</ion-header>
+<app-finances-drawer-shell
+  *ngIf="embeddedMode; else standardModalTpl"
+  [title]="(isNew ? (subBudgetKind === 'GROUP' ? 'FINANCES.MEETINGS.ADD_OPERATIONAL_BUDGET' : 'FINANCES.MEETINGS.ADD_MEETING_PROJECT') : 'FINANCES.MEETINGS.EDIT_SUB_BUDGET') | translate"
+  [isDirty]="hasUnsavedChanges()"
+  [showPaneSwitch]="false"
+  [showNavigation]="!isNew"
+  [hasPrev]="hasPrevMeeting"
+  [hasNext]="hasNextMeeting"
+  [canEdit]="canEdit"
+  [isSaving]="saving"
+  [saveLabel]="(isNew ? 'COMMON.ADD' : 'COMMON.SAVE') | translate"
+  (navigate)="navigateMeeting.emit($event)"
+  (closeClicked)="dismiss()"
+  (saveClicked)="save()"
+>
+  <ng-container *ngTemplateOutlet="subBudgetFormBodyTpl"></ng-container>
+</app-finances-drawer-shell>
 
-<ion-content class="modalContent">
+<ng-template #standardModalTpl>
+  <ion-header>
+    <ion-toolbar color="ideaToolbar">
+      <ion-title>
+        {{
+          isNew
+            ? (subBudgetKind === 'GROUP'
+                ? ('FINANCES.MEETINGS.ADD_OPERATIONAL_BUDGET' | translate)
+                : ('FINANCES.MEETINGS.ADD_MEETING_PROJECT' | translate))
+            : ('FINANCES.MEETINGS.EDIT_SUB_BUDGET' | translate)
+        }}
+      </ion-title>
+      <ion-buttons slot="end">
+        <ion-button (click)="dismiss()">
+          <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+        </ion-button>
+      </ion-buttons>
+    </ion-toolbar>
+  </ion-header>
+
+  <ion-content class="modalContent">
+    <ng-container *ngTemplateOutlet="subBudgetFormBodyTpl"></ng-container>
+  </ion-content>
+
+  <ion-footer>
+    <ion-toolbar>
+      <div class="modalFooterActions">
+        <ion-button fill="clear" color="medium" (click)="dismiss()">
+          {{ 'COMMON.CANCEL' | translate }}
+        </ion-button>
+        <ion-button fill="solid" color="primary" [disabled]="!canEdit || saving" (click)="save()">
+          <ion-icon slot="start" name="save-outline"></ion-icon>
+          {{ (isNew ? 'COMMON.ADD' : 'COMMON.SAVE') | translate }}
+        </ion-button>
+      </div>
+    </ion-toolbar>
+  </ion-footer>
+</ng-template>
+
+<ng-template #subBudgetFormBodyTpl>
   <div class="formContainer">
     <!-- Basic Info -->
     <div class="formSection">
@@ -436,18 +474,4 @@
       </div>
     </div>
   </div>
-</ion-content>
-
-<ion-footer>
-  <ion-toolbar>
-    <div class="modalFooterActions">
-      <ion-button fill="clear" color="medium" (click)="dismiss()">
-        {{ 'COMMON.CANCEL' | translate }}
-      </ion-button>
-      <ion-button fill="solid" color="primary" [disabled]="!canEdit || saving" (click)="save()">
-        <ion-icon slot="start" name="save-outline"></ion-icon>
-        {{ (isNew ? 'COMMON.ADD' : 'COMMON.SAVE') | translate }}
-      </ion-button>
-    </div>
-  </ion-toolbar>
-</ion-footer>
+</ng-template>

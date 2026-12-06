@@ -1,10 +1,37 @@
-<div class="transfersSubtabContainer">
+<div class="transfersSubtabContainer" [class.workspaceOpen]="isDesktopWorkspaceOpen">
   <div class="loadingWrapper" *ngIf="loading">
     <ion-spinner name="crescent" color="primary"></ion-spinner>
     <p>{{ 'FINANCES.TRANSFERS.LOADING' | translate }}</p>
   </div>
 
-  <div *ngIf="!loading" class="transfersContent">
+  <div *ngIf="!loading && !isDesktopWorkspaceOpen" class="transfersContent">
+    <ng-container *ngTemplateOutlet="transfersMainContentTpl"></ng-container>
+  </div>
+
+  <app-finances-split-workspace
+    *ngIf="!loading && isDesktopWorkspaceOpen"
+    leftPaneMode="TABLE"
+    (viewportShrink)="onDesktopViewportShrink()"
+  >
+    <div workspace-left class="transfersContent">
+      <ng-container *ngTemplateOutlet="transfersMainContentTpl"></ng-container>
+    </div>
+
+    <app-transfer-edit-modal
+      workspace-drawer
+      [embeddedMode]="true"
+      [transfer]="desktopActiveTransfer"
+      [year]="stateService.activeYear"
+      [canEdit]="canEdit && !isArchived"
+      [hasPrevTransfer]="hasPrevDesktopTransfer"
+      [hasNextTransfer]="hasNextDesktopTransfer"
+      (navigateTransfer)="onNavigateSiblingTransfer($event)"
+      (savedTransfer)="onDesktopTransferSaved($event)"
+      (closedPanel)="onDesktopPanelClosed($event)"
+    ></app-transfer-edit-modal>
+  </app-finances-split-workspace>
+
+  <ng-template #transfersMainContentTpl>
     <!-- Toolbar: Search & Add -->
     <div class="toolbarCard">
       <div class="searchWrapper">
@@ -102,6 +129,9 @@
               *ngFor="let t of pagedTransfers; let i = index"
               [id]="'transfer-' + t.id"
               [class.highlightedRow]="highlightedTransferId === t.id"
+              [class.activeDesktopRow]="isDesktopWorkspaceOpen && desktopActiveTransfer?.id === t.id"
+              [class.clickableRow]="canEdit && !isArchived"
+              (click)="canEdit && !isArchived && editTransfer(t)"
             >
               <td class="colIndex">{{ sortOrder === 'asc' ? ((currentPage - 1) * pageSize + i + 1) : (totalItems - ((currentPage - 1) * pageSize + i)) }}</td>
               <td style="font-weight: 700; white-space: nowrap">{{ t.date | appDate }}</td>
@@ -156,5 +186,5 @@
         <p *ngIf="searchQuery.trim() || dateFrom || dateTo">{{ 'FINANCES.TRANSFERS.NO_SEARCH_RESULTS' | translate }}</p>
       </div>
     </div>
-  </div>
+  </ng-template>
 </div>

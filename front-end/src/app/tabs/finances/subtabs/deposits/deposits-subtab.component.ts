@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, inject } from '@angular/core';
+import { Component, OnInit, OnDestroy, ViewChild, inject } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { ModalController, ToastController, AlertController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
@@ -19,6 +19,12 @@ import { AppPermission } from '@models/configurations.model';
 import { DepositEditModalComponent } from '../../modals/deposit-edit-modal/deposit-edit-modal.component';
 import { fetchNbpRateBeforeToday, NbpClientRateResult } from '../../utils/nbp-currency.util';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, formatExportAmount } from '../../utils/finances-table-export.util';
+import {
+  FINANCES_HIGHLIGHT_DURATION_MS,
+  confirmFinancesDrawerContinue,
+  isFinancesDesktopViewport,
+  scrollActiveFinancesRowIntoView
+} from '../../utils/finances-drawer.util';
 
 @Component({
   selector: 'app-deposits-subtab',
@@ -26,6 +32,7 @@ import { exportFinancesTableToCsv, exportFinancesTableToPdf, formatExportAmount 
   styleUrls: ['./deposits-subtab.component.scss']
 })
 export class DepositsSubtabComponent implements OnInit, OnDestroy {
+  @ViewChild(DepositEditModalComponent) drawerEditorRef?: DepositEditModalComponent;
   public stateService = inject(FinancesStateService);
   private navService = inject(FinancesNavigationService);
   private route = inject(ActivatedRoute);
@@ -44,7 +51,12 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
   fallbackEurRate: number = 1;
   private activeLoadedYear: number | null = null;
   private pendingTargetId: string | null = null;
+  private pendingOpenTargetId: string | null = null;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
+
+  // Desktop split-workspace drawer state
+  isDesktopWorkspaceOpen: boolean = false;
+  desktopActiveDeposit?: TermDeposit;
 
   private subs: Subscription[] = [];
 
@@ -62,6 +74,16 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
         if (target?.subtab === 'DEPOSITS' && target.targetId) {
           this.stateService.cancelPendingScrollRestore('DEPOSITS');
           this.pendingTargetId = target.targetId;
+          if (target.openEditor) {
+            this.pendingOpenTargetId = target.targetId;
+          } else if (this.isDesktopWorkspaceOpen && this.desktopActiveDeposit?.id !== target.targetId) {
+            if (!this.drawerEditorRef?.hasUnsavedChanges()) {
+              this.pendingOpenTargetId = target.targetId;
+            } else {
+              this.isDesktopWorkspaceOpen = false;
+              this.desktopActiveDeposit = undefined;
+            }
+          }
           if (!this.loading && this.deposits.length > 0) {
             this.resolveHighlightTarget(target.targetId);
           }
@@ -110,11 +132,17 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
     this.clearHighlightTimer = setTimeout(() => {
       this.highlightedDepositId = null;
       this.clearHighlightTimer = undefined;
-    }, 4000);
-    setTimeout(() => {
-      const el = document.getElementById(`deposit-${targetId}`);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 100);
+    }, FINANCES_HIGHLIGHT_DURATION_MS);
+    scrollActiveFinancesRowIntoView(`deposit-${targetId}`, 'smooth', 100);
+    if (this.pendingOpenTargetId === targetId && this.canEdit && !this.isArchived) {
+      this.pendingOpenTargetId = null;
+      const targetDep = this.deposits.find((d) => d.id === targetId);
+      if (targetDep) {
+        void this.openDepositModal(targetDep, { skipUnsavedCheck: true });
+      }
+    } else {
+      this.pendingOpenTargetId = null;
+    }
   }
 
   get canEdit(): boolean {
@@ -361,6 +389,83 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
+  get isDesktopViewport(): boolean {
+    return isFinancesDesktopViewport();
+  }
+
+  get activeDesktopIndex(): number {
+    if (!this.desktopActiveDeposit?.id) return -1;
+    return this.deposits.findIndex((d) => d.id === this.desktopActiveDeposit?.id);
+  }
+
+  get hasPrevDesktopDeposit(): boolean {
+    return this.activeDesktopIndex > 0;
+  }
+
+  get hasNextDesktopDeposit(): boolean {
+    const idx = this.activeDesktopIndex;
+    return idx >= 0 && idx < this.deposits.length - 1;
+  }
+
+  private scheduleClearHighlight(): void {
+    if (this.clearHighlightTimer) clearTimeout(this.clearHighlightTimer);
+    this.clearHighlightTimer = setTimeout(() => {
+      this.highlightedDepositId = null;
+      this.clearHighlightTimer = undefined;
+    }, FINANCES_HIGHLIGHT_DURATION_MS);
+  }
+
+  private clearHighlightNow(): void {
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+      this.clearHighlightTimer = undefined;
+    }
+    this.highlightedDepositId = null;
+  }
+
+  onDesktopViewportShrink(): void {
+    if (!this.isDesktopWorkspaceOpen) return;
+    if (!this.drawerEditorRef?.hasUnsavedChanges()) {
+      this.isDesktopWorkspaceOpen = false;
+      this.desktopActiveDeposit = undefined;
+      this.clearHighlightNow();
+    }
+  }
+
+  async onNavigateSiblingDeposit(dir: 'PREV' | 'NEXT'): Promise<void> {
+    const idx = this.activeDesktopIndex;
+    if (idx < 0) return;
+    const nextIdx = dir === 'PREV' ? idx - 1 : idx + 1;
+    if (nextIdx < 0 || nextIdx >= this.deposits.length) return;
+    await this.openDepositModal(this.deposits[nextIdx], { scrollToRow: true });
+  }
+
+  onDesktopDepositSaved(saved: TermDeposit): void {
+    const visibleNow = isTermDepositVisibleInYear(saved, this.stateService.activeYear);
+    const without = this.deposits.filter((x) => x.id !== saved.id);
+    this.deposits = visibleNow ? this.sortDeposits([...without, saved]) : without;
+    if (visibleNow) {
+      this.desktopActiveDeposit = saved;
+      this.highlightedDepositId = saved.id;
+      this.scheduleClearHighlight();
+    } else {
+      this.isDesktopWorkspaceOpen = false;
+      this.desktopActiveDeposit = undefined;
+      this.clearHighlightNow();
+    }
+  }
+
+  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
+    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+    if (!canClose) return;
+    this.isDesktopWorkspaceOpen = false;
+    this.desktopActiveDeposit = undefined;
+    this.clearHighlightNow();
+    if (ev?.externalChanges) {
+      await this.loadDeposits(this.stateService.activeYear);
+    }
+  }
+
   async addDeposit(): Promise<void> {
     if (!this.canEdit || this.isArchived) return;
     await this.openDepositModal();
@@ -372,7 +477,30 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
     await this.openDepositModal(d);
   }
 
-  private async openDepositModal(deposit?: TermDeposit): Promise<void> {
+  private async openDepositModal(
+    deposit?: TermDeposit,
+    options?: { skipUnsavedCheck?: boolean; scrollToRow?: boolean }
+  ): Promise<void> {
+    if (this.isDesktopViewport) {
+      const wasOpen = this.isDesktopWorkspaceOpen;
+      if (wasOpen) {
+        if (deposit && this.desktopActiveDeposit?.id === deposit.id) return;
+        if (!deposit && !this.desktopActiveDeposit) return;
+        if (!options?.skipUnsavedCheck) {
+          const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+          if (!canSwitch) return;
+        }
+      }
+      this.desktopActiveDeposit = deposit;
+      this.highlightedDepositId = deposit?.id || null;
+      this.scheduleClearHighlight();
+      this.isDesktopWorkspaceOpen = true;
+      if (deposit?.id && (!wasOpen || options?.scrollToRow)) {
+        scrollActiveFinancesRowIntoView(`deposit-${deposit.id}`, options?.scrollToRow ? 'smooth' : 'auto', 50);
+      }
+      return;
+    }
+
     const modal = await this.modalCtrl.create({
       component: DepositEditModalComponent,
       componentProps: {

@@ -1,3 +1,14 @@
+:host-context(.workspaceRightDrawer) {
+  display: block;
+  height: 100%;
+}
+
+.drawerClearBar {
+  display: flex;
+  justify-content: flex-start;
+  padding-top: 2px;
+}
+
 .modalContent {
   --background: var(--ion-background-color, #f8fafc);
 }
@@ -820,7 +831,18 @@
 
 :host-context(body.dark),
 body.dark {
-  .modalContent {
+  :host-context(.workspaceRightDrawer) {
+  display: block;
+  height: 100%;
+}
+
+.drawerClearBar {
+  display: flex;
+  justify-content: flex-start;
+  padding-top: 2px;
+}
+
+.modalContent {
     --background: #141414;
   }
 
