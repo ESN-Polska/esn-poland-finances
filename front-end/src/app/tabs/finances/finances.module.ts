@@ -59,6 +59,7 @@ import { FinancesTemplateDragHandleDirective } from './directives/template-drag-
 // Pipes
 import { FinanceNumberPipe } from './pipes/finance-number.pipe';
 import { AppDatePipe } from '../../pipes/app-date.pipe';
+import { ProtectedAttachmentDirective } from '../../common/protected-attachment.directive';
 
 @NgModule({
   declarations: [
@@ -122,7 +123,8 @@ import { AppDatePipe } from '../../pipes/app-date.pipe';
     OverlayModule,
     FinancesRoutingModule,
     AppDatePipe,
-    FinanceNumberPipe
+    FinanceNumberPipe,
+    ProtectedAttachmentDirective
   ]
 })
 export class FinancesModule {}

@@ -8,6 +8,7 @@ import { User } from '@models/user.model';
 import { RequestsService } from '../../../services/requests.service';
 import { AppService } from '../../../app.service';
 import { NavigationHistoryService } from '../../../services/navigation-history.service';
+import { MediaService } from '../../../common/media.service';
 import { MarkPaidModalComponent } from '../markPaidModal.component';
 import { UserDetailsModalComponent } from '../../configurations/userDetailsModal.component';
 import { resolveRequestIdFromRoute } from '../utils/request-route.util';
@@ -57,6 +58,7 @@ export class RequestReviewPage implements OnInit {
     private translate: TranslateService,
     private requestsService: RequestsService,
     private navHistory: NavigationHistoryService,
+    private mediaService: MediaService,
     public appService: AppService
   ) {}
 
@@ -230,14 +232,10 @@ export class RequestReviewPage implements OnInit {
 
   public openAttachment(attachment: any): void {
     if (!attachment) return;
-    if (attachment.url) {
-      window.open(attachment.url, '_blank', 'noopener,noreferrer');
-      return;
-    }
-    if (attachment.s3Key) {
-      const url = `https://media.finances.esn-poland.link/${attachment.s3Key.replace(/^\/+/, '')}`;
-      window.open(url, '_blank', 'noopener,noreferrer');
-    }
+    void this.mediaService.openProtectedAttachment(attachment, {
+      contextType: 'request',
+      contextId: this.request?.requestId
+    });
   }
 
   public async copyToClipboard(text?: string, fieldName = ''): Promise<void> {

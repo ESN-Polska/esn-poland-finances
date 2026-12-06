@@ -9,6 +9,7 @@ export interface SanitizedItemAttachment {
   fileName: string;
   contentType: string;
   url: string;
+  s3Key?: string;
 }
 
 export interface ScopedLinkedTransaction {

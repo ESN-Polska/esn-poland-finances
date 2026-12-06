@@ -162,7 +162,7 @@ export class RulesPage {
 
         if (data.filePl) {
           uploadPromises.push(
-            this.mediaService.uploadDocument(data.filePl).then(({ url }) => {
+            this.mediaService.uploadPublicDocument(data.filePl).then(({ url }) => {
               currentRules.pl = url;
             })
           );
@@ -170,7 +170,7 @@ export class RulesPage {
 
         if (data.fileEn) {
           uploadPromises.push(
-            this.mediaService.uploadDocument(data.fileEn).then(({ url }) => {
+            this.mediaService.uploadPublicDocument(data.fileEn).then(({ url }) => {
               currentRules.en = url;
             })
           );

@@ -7,11 +7,13 @@ import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { AppDatePipe } from '../pipes/app-date.pipe';
 import { FinanceNumberPipe } from '../tabs/finances/pipes/finance-number.pipe';
 import { ContextItemKind, SanitizedItemAttachment, ScopedContextItem } from '../services/assigned-contexts.service';
+import { AttachmentContextType } from '../common/media.service';
+import { ProtectedAttachmentDirective } from '../common/protected-attachment.directive';
 
 @Component({
   selector: 'app-scoped-items-list',
   standalone: true,
-  imports: [CommonModule, FormsModule, IonicModule, TranslateModule, AppDatePipe, FinanceNumberPipe],
+  imports: [CommonModule, FormsModule, IonicModule, TranslateModule, AppDatePipe, FinanceNumberPipe, ProtectedAttachmentDirective],
   template: `
     <div class="scopedCard">
       <div class="scopedHeader">
@@ -198,6 +200,11 @@ import { ContextItemKind, SanitizedItemAttachment, ScopedContextItem } from '../
                     <a
                       *ngFor="let att of item.attachments"
                       [href]="att.url"
+                      [appProtectedAttachment]="att"
+                      [attachmentContextType]="attachmentContextType"
+                      [attachmentContextId]="attachmentContextId"
+                      [attachmentItemKind]="item.kind"
+                      [attachmentItemId]="item.id"
                       target="_blank"
                       rel="noopener noreferrer"
                       class="fileBtn"
@@ -235,6 +242,8 @@ export class ScopedItemsListComponent {
   @Input() paymentStatusDisplay: 'CHIP' | 'COLUMN' | 'NONE' = 'CHIP';
   @Input() enableIssuedInvoiceFilters: boolean = false;
   @Input() enableFlowFilter: boolean = false;
+  @Input() attachmentContextType?: AttachmentContextType;
+  @Input() attachmentContextId?: string;
 
   public searchQuery: string = '';
   public selectedKind: 'ALL' | ContextItemKind = 'ALL';

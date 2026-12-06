@@ -91,8 +91,11 @@
       </div>
 
       <a
-        *ngIf="att.url"
+        *ngIf="att.url || att.s3Key"
         [href]="att.url"
+        [appProtectedAttachment]="att"
+        [attachmentContextType]="resolvedContextType"
+        [attachmentContextId]="resolvedContextId"
         target="_blank"
         rel="noopener noreferrer"
         class="openExternalBtn"
@@ -191,7 +194,7 @@
       <!-- Image Preview + Click-to-Fill & Selectable Text Layers -->
       <div class="imageScrollArea" *ngIf="isImage(att) && att.url">
         <div class="imageStage" [style.width.px]="getPageDisplayWidth()">
-          <img [src]="att.url" [alt]="getAttachmentDisplayName(att)" class="previewImg" (load)="onImageLoaded($event)" />
+          <img [src]="att.url" [alt]="getAttachmentDisplayName(att)" class="previewImg" (load)="onImageLoaded($event)" (error)="onImageLoadError(att)" />
 
           <div class="ocrOverlayLayer" *ngIf="ocrResult && showOcrOverlay && canEdit">
             <button
@@ -476,13 +479,16 @@
       </ng-container>
 
       <!-- Unsupported inline file (or XML load error / no signed URL) -->
-      <div class="fallbackFileCard" *ngIf="((!isPdf(att) && !isImage(att) && !isXml(att)) || (isXml(att) && xmlLoadError)) || !att.url">
+      <div class="fallbackFileCard" *ngIf="((!isPdf(att) && !isImage(att) && !isXml(att)) || (isXml(att) && xmlLoadError)) || (!att.url && !att.s3Key)">
         <ion-icon name="document-text-outline" class="fallbackIcon"></ion-icon>
         <h4>{{ getAttachmentDisplayName(att) }}</h4>
         <p>{{ (isXml(att) && xmlLoadError ? 'FINANCES.DOCUMENTS.XML_LOAD_ERROR' : 'FINANCES.DOCUMENTS.PREVIEW_UNSUPPORTED_DESC') | translate }}</p>
         <a
-          *ngIf="att.url"
+          *ngIf="att.url || att.s3Key"
           [href]="att.url"
+          [appProtectedAttachment]="att"
+          [attachmentContextType]="resolvedContextType"
+          [attachmentContextId]="resolvedContextId"
           target="_blank"
           rel="noopener noreferrer"
           class="primaryFallbackBtn"

@@ -214,6 +214,8 @@
           [onClearCodeFilter]="clearLineCodeFilter"
           [forceSignForAmounts]="sb.subBudgetKind !== 'GROUP'"
           [showCodeColumn]="sb.subBudgetKind === 'GROUP'"
+          attachmentContextType="assigned_context"
+          [attachmentContextId]="'SUB_BUDGET:' + sb.id"
         ></app-scoped-items-list>
 
         <!-- Info items (Advances, Settlement txs) -->
@@ -226,6 +228,8 @@
           [filterCode]="filterLineCode"
           [onClearCodeFilter]="clearLineCodeFilter"
           [showCodeColumn]="sb.subBudgetKind === 'GROUP'"
+          attachmentContextType="assigned_context"
+          [attachmentContextId]="'SUB_BUDGET:' + sb.id"
         ></app-scoped-items-list>
       </ng-container>
     </ng-container>

@@ -2334,10 +2334,19 @@
             <p>{{ 'CONFIGURATIONS.FINANCES_FINANCIAL_STATEMENTS_HINT' | translate }}</p>
             <div class="closedYearFilesList" *ngIf="getClosedYearSlotFiles(selectedOpeningBalanceYear, 'statement') as stmtFiles" style="margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px;">
               <div *ngFor="let att of stmtFiles; let i = index" style="display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 6px; background: rgba(0, 174, 239, 0.1); font-size: 0.8rem;">
-                <a *ngIf="att.url" [href]="att.url" target="_blank" rel="noopener noreferrer" style="color: #0284c7; font-weight: 600; text-decoration: none;">
+                <a
+                  *ngIf="att.url || att.s3Key"
+                  [href]="att.url"
+                  [appProtectedAttachment]="att"
+                  attachmentContextType="closed_year"
+                  [attachmentContextId]="'' + selectedOpeningBalanceYear"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style="color: #0284c7; font-weight: 600; text-decoration: none;"
+                >
                   {{ att.fileName || att.name || 'File' }}
                 </a>
-                <span *ngIf="!att.url">{{ att.fileName || att.name || 'File' }}</span>
+                <span *ngIf="!att.url && !att.s3Key">{{ att.fileName || att.name || 'File' }}</span>
                 <button
                   *ngIf="canModifyFinances()"
                   type="button"
@@ -2378,10 +2387,19 @@
             <p>{{ 'CONFIGURATIONS.FINANCES_APPROVAL_RESOLUTIONS_HINT' | translate }}</p>
             <div class="closedYearFilesList" *ngIf="getClosedYearSlotFiles(selectedOpeningBalanceYear, 'resolution') as resFiles" style="margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px;">
               <div *ngFor="let att of resFiles; let i = index" style="display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 6px; background: rgba(16, 185, 129, 0.1); font-size: 0.8rem;">
-                <a *ngIf="att.url" [href]="att.url" target="_blank" rel="noopener noreferrer" style="color: #059669; font-weight: 600; text-decoration: none;">
+                <a
+                  *ngIf="att.url || att.s3Key"
+                  [href]="att.url"
+                  [appProtectedAttachment]="att"
+                  attachmentContextType="closed_year"
+                  [attachmentContextId]="'' + selectedOpeningBalanceYear"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style="color: #059669; font-weight: 600; text-decoration: none;"
+                >
                   {{ att.fileName || att.name || 'File' }}
                 </a>
-                <span *ngIf="!att.url">{{ att.fileName || att.name || 'File' }}</span>
+                <span *ngIf="!att.url && !att.s3Key">{{ att.fileName || att.name || 'File' }}</span>
                 <button
                   *ngIf="canModifyFinances()"
                   type="button"

@@ -7,6 +7,7 @@ import { AppPermission, UsersOriginDisplayOptions } from '@models/configurations
 import { RequestsService } from '../../../services/requests.service';
 import { AppService } from '../../../app.service';
 import { NavigationHistoryService } from '../../../services/navigation-history.service';
+import { MediaService } from '../../../common/media.service';
 import { formatIbanDisplay } from '../../../utils/bank-utils';
 import { resolveRequestIdFromRoute } from '../utils/request-route.util';
 
@@ -77,6 +78,7 @@ export class RequestViewPage implements OnInit {
     private translate: TranslateService,
     private requestsService: RequestsService,
     private navHistory: NavigationHistoryService,
+    private mediaService: MediaService,
     public appService: AppService
   ) {}
 
@@ -254,14 +256,10 @@ export class RequestViewPage implements OnInit {
 
   public openAttachment(attachment: any): void {
     if (!attachment) return;
-    if (attachment.url) {
-      window.open(attachment.url, '_blank', 'noopener,noreferrer');
-      return;
-    }
-    if (attachment.s3Key) {
-      const url = `https://media.finances.esn-poland.link/${attachment.s3Key.replace(/^\/+/, '')}`;
-      window.open(url, '_blank', 'noopener,noreferrer');
-    }
+    void this.mediaService.openProtectedAttachment(attachment, {
+      contextType: 'request',
+      contextId: this.request?.requestId
+    });
   }
 
   private async showToast(messageKey: string, color: string): Promise<void> {

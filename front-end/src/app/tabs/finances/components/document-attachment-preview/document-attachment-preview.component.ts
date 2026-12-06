@@ -26,6 +26,7 @@ import {
   OcrTargetFieldKind
 } from '@models/ocr-field-parser.util';
 import { FinancesService } from '@app/services/finances.service';
+import { AttachmentContextType, AttachmentSignContext, MediaService } from '@app/common/media.service';
 import { ParsedXmlPreview, parseXmlForPreview } from '../../utils/xml-preview.util';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'assets/pdfjs/pdf.worker.min.js';
@@ -46,11 +47,14 @@ export class DocumentAttachmentPreviewComponent implements AfterViewInit, OnChan
 
   private sanitizer = inject(DomSanitizer);
   private financesService = inject(FinancesService);
+  private mediaService = inject(MediaService);
   private toastCtrl = inject(ToastController);
   private translate = inject(TranslateService);
 
   @Input() attachments: DocumentAttachmentItem[] = [];
   @Input() documentId?: string;
+  @Input() contextType?: AttachmentContextType;
+  @Input() contextId?: string;
   @Input() invoiceLabel: string = '';
   @Input() canEdit: boolean = false;
   @Input() activeTargetLabel: string = '';
@@ -92,6 +96,22 @@ export class DocumentAttachmentPreviewComponent implements AfterViewInit, OnChan
   private ocrResultCache = new Map<string, DocumentOcrResult>();
   private xmlPreviewCache = new Map<string, ParsedXmlPreview>();
   private contextTokensByPage = new Map<number, DocumentOcrToken[]>();
+  private retriedImageKeys = new Set<string>();
+
+  public get resolvedContextType(): AttachmentContextType | undefined {
+    return this.contextType || (this.documentId ? 'document' : undefined);
+  }
+
+  public get resolvedContextId(): string | undefined {
+    return this.contextId || this.documentId;
+  }
+
+  private getAttachmentSignContext(): AttachmentSignContext | undefined {
+    const type = this.resolvedContextType;
+    const id = this.resolvedContextId;
+    if (!type && !id) return undefined;
+    return { contextType: type, contextId: id };
+  }
 
   ngAfterViewInit(): void {
     this.measureViewportWidth();
@@ -407,7 +427,31 @@ export class DocumentAttachmentPreviewComponent implements AfterViewInit, OnChan
     this.xmlLoadError = false;
 
     const att = this.selectedAttachment;
-    if (!att || !att.url) {
+    if (!att) {
+      this.safePdfUrl = null;
+      this.lastUrlKey = '';
+      return;
+    }
+
+    const signCtx = this.getAttachmentSignContext();
+    if (att.s3Key) {
+      try {
+        await this.mediaService.ensureFreshAttachmentUrl(att, signCtx);
+      } catch {
+        // Keep existing URL fallback if refresh fails
+      }
+      if (seq !== this.renderSeq) return;
+    }
+    if (att.ocrS3Key) {
+      try {
+        await this.mediaService.ensureFreshOcrUrl(att, signCtx);
+      } catch {
+        // Ignore OCR URL refresh failure
+      }
+      if (seq !== this.renderSeq) return;
+    }
+
+    if (!att.url) {
       this.safePdfUrl = null;
       this.lastUrlKey = '';
       return;
@@ -463,7 +507,16 @@ export class DocumentAttachmentPreviewComponent implements AfterViewInit, OnChan
     this.isLoadingXml = true;
     this.xmlLoadError = false;
     try {
-      const resp = await fetch(att.url);
+      let resp = await fetch(att.url);
+      if (!resp.ok && att.s3Key) {
+        const freshUrl = await this.mediaService
+          .ensureFreshAttachmentUrl(att, this.getAttachmentSignContext(), { forceRefresh: true })
+          .catch(() => undefined);
+        if (seq !== this.renderSeq) return;
+        if (freshUrl) {
+          resp = await fetch(freshUrl);
+        }
+      }
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const rawXml = await resp.text();
       const parsed = parseXmlForPreview(rawXml);
@@ -487,7 +540,16 @@ export class DocumentAttachmentPreviewComponent implements AfterViewInit, OnChan
   private async loadSignedCachedOcr(att: DocumentAttachmentItem, seq: number): Promise<void> {
     if (!att.ocrUrl) return;
     try {
-      const resp = await fetch(att.ocrUrl);
+      let resp = await fetch(att.ocrUrl);
+      if (!resp.ok && att.ocrS3Key) {
+        const freshOcrUrl = await this.mediaService
+          .ensureFreshOcrUrl(att, this.getAttachmentSignContext(), { forceRefresh: true })
+          .catch(() => undefined);
+        if (seq !== this.renderSeq) return;
+        if (freshOcrUrl) {
+          resp = await fetch(freshOcrUrl);
+        }
+      }
       if (!resp.ok) return;
       const parsed = (await resp.json()) as DocumentOcrResult;
       if (!parsed || !Array.isArray(parsed.tokens)) return;
@@ -507,8 +569,27 @@ export class DocumentAttachmentPreviewComponent implements AfterViewInit, OnChan
     this.isRenderingPdf = true;
     let loadingTask: any;
     try {
-      loadingTask = pdfjsLib.getDocument({ url: att.url, withCredentials: false });
-      const pdfDoc = await loadingTask.promise;
+      let pdfDoc: any;
+      try {
+        loadingTask = pdfjsLib.getDocument({ url: att.url, withCredentials: false });
+        pdfDoc = await loadingTask.promise;
+      } catch (firstErr) {
+        if (seq === this.renderSeq && att.s3Key) {
+          if (loadingTask) {
+            await loadingTask.destroy().catch(() => {});
+          }
+          const freshUrl = await this.mediaService
+            .ensureFreshAttachmentUrl(att, this.getAttachmentSignContext(), { forceRefresh: true })
+            .catch(() => undefined);
+          if (seq !== this.renderSeq) return;
+          if (!freshUrl) throw firstErr;
+          this.updateSafePdfUrl(att);
+          loadingTask = pdfjsLib.getDocument({ url: freshUrl, withCredentials: false });
+          pdfDoc = await loadingTask.promise;
+        } else {
+          throw firstErr;
+        }
+      }
       if (seq !== this.renderSeq) {
         await loadingTask.destroy().catch(() => {});
         return;
@@ -599,6 +680,16 @@ export class DocumentAttachmentPreviewComponent implements AfterViewInit, OnChan
         this.isRenderingPdf = false;
       }
     }
+  }
+
+  public async onImageLoadError(att: DocumentAttachmentItem): Promise<void> {
+    if (!att?.s3Key) return;
+    const retryKey = att.s3Key;
+    if (this.retriedImageKeys.has(retryKey)) return;
+    this.retriedImageKeys.add(retryKey);
+    await this.mediaService
+      .ensureFreshAttachmentUrl(att, this.getAttachmentSignContext(), { forceRefresh: true })
+      .catch(() => undefined);
   }
 
   private clearRenderedPages(): void {

@@ -20,6 +20,8 @@
     <app-document-attachment-preview
       workspace-preview
       [attachments]="desktopMonthAttachments"
+      contextType="fiscal"
+      [contextId]="desktopActiveMonthReport.id"
       [invoiceLabel]="desktopActiveMonthReport.getMonthName(app.currentLanguage) + ' ' + desktopActiveMonthReport.year"
       [canEdit]="canEdit && !isArchived"
       [activeTargetLabel]="drawerEditorRef?.activeOcrFieldLabel || ''"
@@ -60,7 +62,7 @@
           <span class="mName">
             {{ rep.getMonthName(app.currentLanguage) }}
             <ion-icon
-              *ngIf="rep.reportAttachment?.url"
+              *ngIf="rep.reportAttachment?.url || rep.reportAttachment?.s3Key"
               name="attach-outline"
               class="mAttachIcon"
             ></ion-icon>
@@ -256,7 +258,7 @@
               {{ 'FINANCES.FISCAL.MONTHLY_ATTACHMENT' | translate }}
             </span>
             <ion-button
-              *ngIf="canEdit && !isArchived && !selectedMonthReport.reportAttachment?.url"
+              *ngIf="canEdit && !isArchived && !selectedMonthReport.reportAttachment?.url && !selectedMonthReport.reportAttachment?.s3Key"
               fill="clear"
               size="small"
               color="primary"
@@ -267,21 +269,27 @@
             </ion-button>
           </div>
 
-          <div *ngIf="selectedMonthReport.reportAttachment?.url as attUrl" class="attachmentCard">
+          <div *ngIf="selectedMonthReport.reportAttachment?.url || selectedMonthReport.reportAttachment?.s3Key" class="attachmentCard">
             <a
               *ngIf="isAttachmentImage(selectedMonthReport.reportAttachment)"
-              [href]="attUrl"
+              [href]="selectedMonthReport.reportAttachment?.url"
+              [appProtectedAttachment]="selectedMonthReport.reportAttachment"
+              attachmentContextType="fiscal"
+              [attachmentContextId]="selectedMonthReport.id"
               target="_blank"
               rel="noopener noreferrer"
               class="attachmentThumbLink"
               [title]="'FINANCES.FISCAL.OPEN_ATTACHMENT' | translate"
             >
-              <img [src]="attUrl" [alt]="selectedMonthReport.reportAttachment?.fileName || 'Monthly report'" class="attachmentThumb" />
+              <img [src]="selectedMonthReport.reportAttachment?.url" [alt]="selectedMonthReport.reportAttachment?.fileName || 'Monthly report'" class="attachmentThumb" (error)="onAttachmentImageError(selectedMonthReport)" />
             </a>
 
             <a
               *ngIf="!isAttachmentImage(selectedMonthReport.reportAttachment)"
-              [href]="attUrl"
+              [href]="selectedMonthReport.reportAttachment?.url"
+              [appProtectedAttachment]="selectedMonthReport.reportAttachment"
+              attachmentContextType="fiscal"
+              [attachmentContextId]="selectedMonthReport.id"
               target="_blank"
               rel="noopener noreferrer"
               class="attachmentPdfBadge"
@@ -293,7 +301,10 @@
 
             <div class="attachmentInfo">
               <a
-                [href]="attUrl"
+                [href]="selectedMonthReport.reportAttachment?.url"
+                [appProtectedAttachment]="selectedMonthReport.reportAttachment"
+                attachmentContextType="fiscal"
+                [attachmentContextId]="selectedMonthReport.id"
                 target="_blank"
                 rel="noopener noreferrer"
                 class="attachmentFileName"
@@ -307,7 +318,10 @@
 
             <div class="attachmentActions">
               <a
-                [href]="attUrl"
+                [href]="selectedMonthReport.reportAttachment?.url"
+                [appProtectedAttachment]="selectedMonthReport.reportAttachment"
+                attachmentContextType="fiscal"
+                [attachmentContextId]="selectedMonthReport.id"
                 target="_blank"
                 rel="noopener noreferrer"
                 class="actionIconBtn"

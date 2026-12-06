@@ -16,6 +16,7 @@ import { OAuthRolesModalComponent } from './oauthRolesModal.component';
 import { ThreadSubjectModalComponent } from './threadSubjectModal.component';
 import { UserDetailsModalComponent } from './userDetailsModal.component';
 import { AppDatePipe } from '../../pipes/app-date.pipe';
+import { ProtectedAttachmentDirective } from '../../common/protected-attachment.directive';
 
 @NgModule({
   imports: [
@@ -25,7 +26,8 @@ import { AppDatePipe } from '../../pipes/app-date.pipe';
     TranslateModule,
     ConfigurationsPageRoutingModule,
     AppDatePipe,
-    UserDetailsModalComponent
+    UserDetailsModalComponent,
+    ProtectedAttachmentDirective
   ],
   declarations: [
     ConfigurationsPage,

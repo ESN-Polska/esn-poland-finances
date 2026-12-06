@@ -166,6 +166,8 @@
           [showCodeColumn]="false"
           paymentStatusDisplay="NONE"
           [enableFlowFilter]="true"
+          attachmentContextType="assigned_context"
+          [attachmentContextId]="'SECTION:' + selectedSectionCode"
         ></app-scoped-items-list>
 
         <!-- Group 2: Issued invoices matched by NIP (informational) -->
@@ -179,6 +181,8 @@
           [showTypeColumn]="false"
           paymentStatusDisplay="COLUMN"
           [enableIssuedInvoiceFilters]="true"
+          attachmentContextType="assigned_context"
+          [attachmentContextId]="'SECTION:' + selectedSectionCode"
         ></app-scoped-items-list>
       </ng-container>
     </ng-container>

@@ -354,7 +354,14 @@
           </label>
         </div>
         <div class="attRow" *ngFor="let att of attachments; let i = index">
-          <a [href]="att.url" target="_blank">{{ att.fileName || att.name }}</a>
+          <a
+            [href]="att.url"
+            [appProtectedAttachment]="att"
+            attachmentContextType="subledger"
+            [attachmentContextId]="editingId"
+            target="_blank"
+            rel="noopener noreferrer"
+          >{{ att.fileName || att.name }}</a>
           <button *ngIf="canEdit" type="button" class="removeIconBtn" (click)="removeAttachment(i)">
             <ion-icon name="trash-outline"></ion-icon>
           </button>

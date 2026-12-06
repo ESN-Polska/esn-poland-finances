@@ -663,14 +663,10 @@ export class MarkPaidModalComponent implements OnInit {
   public openExistingAttachment(att: AttachmentFile, event?: Event): void {
     if (event) event.stopPropagation();
     if (!att) return;
-    if (att.url) {
-      window.open(att.url, '_blank', 'noopener,noreferrer');
-      return;
-    }
-    if (att.s3Key) {
-      const url = `https://media.finances.esn-poland.link/${att.s3Key.replace(/^\/+/, '')}`;
-      window.open(url, '_blank', 'noopener,noreferrer');
-    }
+    void this.mediaService.openProtectedAttachment(att, {
+      contextType: 'request',
+      contextId: this.request?.requestId
+    });
   }
 
   public isPdf(filename: string): boolean {

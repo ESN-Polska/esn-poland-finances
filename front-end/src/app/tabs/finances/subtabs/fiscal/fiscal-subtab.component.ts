@@ -281,12 +281,36 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
     return (this.selectedMonthReport?.dailyReports || []).indexOf(daily);
   }
 
+  private retriedFiscalImgIds = new Set<string>();
+
   selectMonth(report: FiscalMonthlyReport): void {
     this.stateService.cancelPendingScrollRestore('FISCAL');
     this.selectedMonthReport = report;
     this.restoredMonthNumber = report?.monthNumber ?? null;
     this.editingMonthlyNotes = false;
     this.saveViewState();
+    if (report?.reportAttachment?.s3Key) {
+      void this.mediaService
+        .ensureFreshAttachmentUrl(report.reportAttachment, {
+          contextType: 'fiscal',
+          contextId: report.id
+        })
+        .catch(() => undefined);
+    }
+  }
+
+  public async onAttachmentImageError(report: FiscalMonthlyReport): Promise<void> {
+    const att = report?.reportAttachment;
+    if (!att?.s3Key || !report?.id) return;
+    if (this.retriedFiscalImgIds.has(report.id)) return;
+    this.retriedFiscalImgIds.add(report.id);
+    await this.mediaService
+      .ensureFreshAttachmentUrl(
+        att,
+        { contextType: 'fiscal', contextId: report.id },
+        { forceRefresh: true }
+      )
+      .catch(() => undefined);
   }
 
   private replaceSavedReport(saved: FiscalMonthlyReport): void {

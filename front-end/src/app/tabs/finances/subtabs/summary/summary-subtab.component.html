@@ -64,10 +64,14 @@
                   <span class="monthName">{{ (app.currentLanguage === 'en' ? m.monthName.en : m.monthName.pl) || m.monthName.pl || m.monthName.en }}</span>
                   <div class="statementLinks">
                     <!-- PLN Statement -->
-                    <div class="statementBadgeWrapper" *ngIf="m.plnStatementAttachment?.url">
+                    <div class="statementBadgeWrapper" *ngIf="m.plnStatementAttachment?.url || m.plnStatementAttachment?.s3Key">
                       <a
                         [href]="m.plnStatementAttachment!.url"
+                        [appProtectedAttachment]="m.plnStatementAttachment"
+                        attachmentContextType="subledger"
+                        [attachmentContextId]="reconciliationRecord?.id"
                         target="_blank"
+                        rel="noopener noreferrer"
                         class="statementBadge plnBadge"
                         [title]="'FINANCES.SUMMARY.DOWNLOAD_PLN_STMT' | translate"
                       >
@@ -83,7 +87,7 @@
                       </button>
                     </div>
                     <button
-                      *ngIf="!m.plnStatementAttachment?.url && canEdit && !isArchived"
+                      *ngIf="!m.plnStatementAttachment?.url && !m.plnStatementAttachment?.s3Key && canEdit && !isArchived"
                       class="statementAddBtn"
                       (click)="attachStatement(m, 'PLN')"
                       [title]="'FINANCES.SUMMARY.ATTACH_PLN_STMT' | translate"
@@ -92,10 +96,14 @@
                     </button>
 
                     <!-- EUR Statement -->
-                    <div class="statementBadgeWrapper" *ngIf="m.eurStatementAttachment?.url">
+                    <div class="statementBadgeWrapper" *ngIf="m.eurStatementAttachment?.url || m.eurStatementAttachment?.s3Key">
                       <a
                         [href]="m.eurStatementAttachment!.url"
+                        [appProtectedAttachment]="m.eurStatementAttachment"
+                        attachmentContextType="subledger"
+                        [attachmentContextId]="reconciliationRecord?.id"
                         target="_blank"
+                        rel="noopener noreferrer"
                         class="statementBadge eurBadge"
                         [title]="'FINANCES.SUMMARY.DOWNLOAD_EUR_STMT' | translate"
                       >
@@ -111,7 +119,7 @@
                       </button>
                     </div>
                     <button
-                      *ngIf="!m.eurStatementAttachment?.url && canEdit && !isArchived"
+                      *ngIf="!m.eurStatementAttachment?.url && !m.eurStatementAttachment?.s3Key && canEdit && !isArchived"
                       class="statementAddBtn"
                       (click)="attachStatement(m, 'EUR')"
                       [title]="'FINANCES.SUMMARY.ATTACH_EUR_STMT' | translate"

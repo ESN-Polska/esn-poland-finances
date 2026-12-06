@@ -65,6 +65,9 @@
       <a
         *ngFor="let att of closedYearStatements"
         [href]="att.url"
+        [appProtectedAttachment]="att"
+        attachmentContextType="closed_year"
+        [attachmentContextId]="'' + activeYear"
         target="_blank"
         rel="noopener noreferrer"
         class="archiveDocChip"
@@ -76,6 +79,9 @@
       <a
         *ngFor="let att of closedYearResolutions"
         [href]="att.url"
+        [appProtectedAttachment]="att"
+        attachmentContextType="closed_year"
+        [attachmentContextId]="'' + activeYear"
         target="_blank"
         rel="noopener noreferrer"
         class="archiveDocChip resChip"

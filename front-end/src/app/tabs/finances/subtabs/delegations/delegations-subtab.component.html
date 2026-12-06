@@ -20,6 +20,8 @@
     <app-document-attachment-preview
       workspace-preview
       [attachments]="desktopActiveAttachments"
+      contextType="subledger"
+      [contextId]="desktopActiveDelegation?.id"
       [invoiceLabel]="desktopActiveDelegation?.sequenceNumber || desktopActiveDelegation?.recipientName || ''"
       [canEdit]="canEdit && !isArchived"
       [activeTargetLabel]="drawerEditorRef?.activeOcrFieldLabel || ''"
@@ -272,8 +274,11 @@
               </td>
               <td style="text-align: center" (click)="$event.stopPropagation()">
                 <a
-                  *ngIf="del.delegationFormAttachment?.url"
+                  *ngIf="del.delegationFormAttachment?.url || del.delegationFormAttachment?.s3Key"
                   [href]="del.delegationFormAttachment!.url"
+                  [appProtectedAttachment]="del.delegationFormAttachment"
+                  attachmentContextType="subledger"
+                  [attachmentContextId]="del.id"
                   target="_blank"
                   rel="noopener noreferrer"
                   class="pdfIconBtn"
@@ -281,7 +286,7 @@
                 >
                   <ion-icon name="document-text-outline"></ion-icon>
                 </a>
-                <span *ngIf="!del.delegationFormAttachment?.url" class="mutedDash">—</span>
+                <span *ngIf="!del.delegationFormAttachment?.url && !del.delegationFormAttachment?.s3Key" class="mutedDash">—</span>
               </td>
               <td (click)="$event.stopPropagation()">
                 <button

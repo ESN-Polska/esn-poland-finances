@@ -342,15 +342,18 @@
         <div class="attInfo">
           <ion-icon name="document-attach-outline"></ion-icon>
           <a
-            *ngIf="att.url"
+            *ngIf="att.url || att.s3Key"
             [href]="att.url"
+            [appProtectedAttachment]="att"
+            attachmentContextType="subledger"
+            [attachmentContextId]="delegation?.id"
             target="_blank"
             rel="noopener noreferrer"
             class="attLink"
           >
             {{ att.fileName || att.name || 'Delegacja.pdf' }}
           </a>
-          <span *ngIf="!att.url">{{ att.fileName || att.name || 'Delegacja.pdf' }}</span>
+          <span *ngIf="!att.url && !att.s3Key">{{ att.fileName || att.name || 'Delegacja.pdf' }}</span>
         </div>
         <button
           *ngIf="canEdit"

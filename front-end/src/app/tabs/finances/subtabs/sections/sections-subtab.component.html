@@ -300,6 +300,9 @@
                                   <a
                                     *ngFor="let att of entry.doc?.attachments"
                                     [href]="att.url"
+                                    [appProtectedAttachment]="att"
+                                    attachmentContextType="document"
+                                    [attachmentContextId]="entry.doc?.id"
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     class="ddDocFileLink"
@@ -309,8 +312,11 @@
                                     <ion-icon [name]="isXmlAttachment(att) ? 'code-slash-outline' : 'document-outline'"></ion-icon>
                                   </a>
                                   <a
-                                    *ngIf="entry.delegation?.delegationFormAttachment?.url"
+                                    *ngIf="entry.delegation?.delegationFormAttachment?.url || entry.delegation?.delegationFormAttachment?.s3Key"
                                     [href]="entry.delegation!.delegationFormAttachment!.url"
+                                    [appProtectedAttachment]="entry.delegation!.delegationFormAttachment"
+                                    attachmentContextType="subledger"
+                                    [attachmentContextId]="entry.delegation?.id"
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     class="ddDocFileLink"
@@ -439,7 +445,11 @@
                             <a
                               *ngFor="let att of doc.attachments"
                               [href]="att.url"
+                              [appProtectedAttachment]="att"
+                              attachmentContextType="document"
+                              [attachmentContextId]="doc.id"
                               target="_blank"
+                              rel="noopener noreferrer"
                               class="ddDocFileLink"
                               (click)="$event.stopPropagation()"
                               [title]="att.fileName || att.name || 'Document'"

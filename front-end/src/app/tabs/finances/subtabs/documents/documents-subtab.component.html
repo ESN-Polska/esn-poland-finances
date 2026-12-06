@@ -19,6 +19,8 @@
         *ngIf="desktopDrawerMode === 'DOC_EDIT'"
         [attachments]="desktopActiveAttachments"
         [documentId]="desktopActiveDoc?.id"
+        contextType="document"
+        [contextId]="desktopActiveDoc?.id"
         [invoiceLabel]="desktopActiveDoc?.invoiceNumber || desktopActiveDoc?.ksefNumber || ''"
         [canEdit]="canEdit && !isArchived"
         [activeTargetLabel]="drawerEditorRef?.activeOcrFieldLabel || ''"
@@ -618,7 +620,11 @@
                   <a
                     *ngIf="doc.attachments?.length"
                     [href]="doc.attachments[0].url"
+                    [appProtectedAttachment]="doc.attachments[0]"
+                    attachmentContextType="document"
+                    [attachmentContextId]="doc.id"
                     target="_blank"
+                    rel="noopener noreferrer"
                     class="fileIconBtn"
                     [title]="'FINANCES.DOCUMENTS.OPEN_ATTACHMENT' | translate"
                   >

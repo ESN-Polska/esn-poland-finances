@@ -1512,7 +1512,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     await loading.present();
 
     try {
-      const { url } = await this.mediaService.uploadDocument(file);
+      const { url } = await this.mediaService.uploadPublicDocument(file);
       const updated = new Configurations(this.configurations);
       updated.delegationSettlementSheetURL = url;
       await this.updateConfigurations(updated);
@@ -1603,7 +1603,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     await loading.present();
 
     try {
-      const { url } = await this.mediaService.uploadDocument(file);
+      const { url } = await this.mediaService.uploadPublicDocument(file);
       const updated = new Configurations(this.configurations);
       updated.delegationInstructionsURL = url;
       await this.updateConfigurations(updated);
@@ -1851,7 +1851,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     await loading.present();
 
     try {
-      const { url } = await this.mediaService.uploadDocument(file);
+      const { url } = await this.mediaService.uploadPublicDocument(file);
       const updated = new Configurations(this.configurations);
       updated.termsOfServiceURL = url;
       await this.updateConfigurations(updated);
@@ -1942,7 +1942,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     await loading.present();
 
     try {
-      const { url } = await this.mediaService.uploadDocument(file);
+      const { url } = await this.mediaService.uploadPublicDocument(file);
       const updated = new Configurations(this.configurations);
       updated.privacyPolicyURL = url;
       await this.updateConfigurations(updated);
