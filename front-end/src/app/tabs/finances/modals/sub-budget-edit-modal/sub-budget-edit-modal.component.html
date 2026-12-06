@@ -1,0 +1,477 @@
+<app-finances-drawer-shell
+  *ngIf="embeddedMode; else standardModalTpl"
+  [title]="(isNew ? (subBudgetKind === 'GROUP' ? 'FINANCES.MEETINGS.ADD_OPERATIONAL_BUDGET' : 'FINANCES.MEETINGS.ADD_MEETING_PROJECT') : 'FINANCES.MEETINGS.EDIT_SUB_BUDGET') | translate"
+  [isDirty]="hasUnsavedChanges()"
+  [showPaneSwitch]="false"
+  [showNavigation]="!isNew"
+  [hasPrev]="hasPrevMeeting"
+  [hasNext]="hasNextMeeting"
+  [canEdit]="canEdit"
+  [isSaving]="saving"
+  [saveLabel]="(isNew ? 'COMMON.ADD' : 'COMMON.SAVE') | translate"
+  (navigate)="navigateMeeting.emit($event)"
+  (closeClicked)="dismiss()"
+  (saveClicked)="save()"
+>
+  <ng-container *ngTemplateOutlet="subBudgetFormBodyTpl"></ng-container>
+</app-finances-drawer-shell>
+
+<ng-template #standardModalTpl>
+  <ion-header>
+    <ion-toolbar color="ideaToolbar">
+      <ion-title>
+        {{
+          isNew
+            ? (subBudgetKind === 'GROUP'
+                ? ('FINANCES.MEETINGS.ADD_OPERATIONAL_BUDGET' | translate)
+                : ('FINANCES.MEETINGS.ADD_MEETING_PROJECT' | translate))
+            : ('FINANCES.MEETINGS.EDIT_SUB_BUDGET' | translate)
+        }}
+      </ion-title>
+      <ion-buttons slot="end">
+        <ion-button (click)="dismiss()">
+          <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+        </ion-button>
+      </ion-buttons>
+    </ion-toolbar>
+  </ion-header>
+
+  <ion-content class="modalContent">
+    <ng-container *ngTemplateOutlet="subBudgetFormBodyTpl"></ng-container>
+  </ion-content>
+
+  <ion-footer>
+    <ion-toolbar>
+      <div class="modalFooterActions">
+        <ion-button fill="clear" color="medium" (click)="dismiss()">
+          {{ 'COMMON.CANCEL' | translate }}
+        </ion-button>
+        <ion-button fill="solid" color="primary" [disabled]="!canEdit || saving" (click)="save()">
+          <ion-icon slot="start" name="save-outline"></ion-icon>
+          {{ (isNew ? 'COMMON.ADD' : 'COMMON.SAVE') | translate }}
+        </ion-button>
+      </div>
+    </ion-toolbar>
+  </ion-footer>
+</ng-template>
+
+<ng-template #subBudgetFormBodyTpl>
+  <div class="formContainer">
+    <!-- Basic Info -->
+    <div class="formSection">
+      <h4 class="sectionHeading">{{ 'FINANCES.MEETINGS.MODAL_BASIC_SECTION' | translate }}</h4>
+
+      <div class="inputField">
+        <label class="fieldLabel" for="subBudgetName">{{ 'FINANCES.MEETINGS.NAME_LABEL' | translate }} *</label>
+        <input
+          id="subBudgetName"
+          type="text"
+          class="stdInput"
+          [(ngModel)]="name"
+          [disabled]="!canEdit"
+          [placeholder]="(subBudgetKind === 'GROUP' ? 'FINANCES.MEETINGS.OWNER_PH' : 'FINANCES.MEETINGS.NAME_PH') | translate"
+        />
+      </div>
+
+      <!-- EVENT-specific fields -->
+      <ng-container *ngIf="subBudgetKind === 'EVENT'">
+        <div class="inputGrid2">
+          <div class="inputField">
+            <label class="fieldLabel" for="subBudgetCode">{{ 'FINANCES.MEETINGS.CODE_LABEL' | translate }} *</label>
+            <input
+              id="subBudgetCode"
+              type="text"
+              class="stdInput codeInput"
+              [(ngModel)]="code"
+              [disabled]="!canEdit"
+              [placeholder]="'FINANCES.MEETINGS.CODE_PH' | translate"
+            />
+            <small class="codeRenameHint" *ngIf="!isNew && code.trim() && code.trim() !== (meeting?.code || '').trim()">
+              {{ 'FINANCES.BUDGET.CODE_RENAME_CASCADE_HINT' | translate }}
+            </small>
+          </div>
+
+          <div class="inputField">
+            <label class="fieldLabel" for="subBudgetFolder">{{ 'FINANCES.MEETINGS.FOLDER_LABEL' | translate }}</label>
+            <select
+              id="subBudgetFolder"
+              class="stdSelect"
+              [(ngModel)]="folderId"
+              [disabled]="!canEdit"
+            >
+              <option value="">{{ 'FINANCES.MEETINGS.NO_FOLDER' | translate }}</option>
+              <option *ngFor="let f of availableFolders" [value]="f.id">{{ getFolderDisplayName(f) }}</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="inputGrid2">
+          <div class="inputField">
+            <label class="fieldLabel" for="subBudgetStatus">{{ 'COMMON.STATUS' | translate }}</label>
+            <select
+              id="subBudgetStatus"
+              class="stdSelect"
+              [(ngModel)]="status"
+              [disabled]="!canEdit"
+            >
+              <option value="OPEN">{{ 'FINANCES.MEETINGS.STATUS_OPEN' | translate }}</option>
+              <option value="SETTLED">{{ 'FINANCES.MEETINGS.STATUS_SETTLED' | translate }}</option>
+            </select>
+          </div>
+
+          <div class="inputField activeToggleBox">
+            <label class="fieldLabel">{{ 'FINANCES.MEETINGS.IS_ACTIVE_LABEL' | translate }}</label>
+            <div class="toggleRow">
+              <ion-toggle [(ngModel)]="isActive" [disabled]="!canEdit" color="primary"></ion-toggle>
+              <span class="toggleStateLbl">{{ (isActive ? 'COMMON.ACTIVE' : 'COMMON.INACTIVE') | translate }}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel">{{ 'FINANCES.MEETINGS.PARENT_REVENUE_LINE_LABEL' | translate }}</label>
+          <app-code-select
+            [year]="year"
+            [allowedCategories]="['BUDGET_LINE']"
+            budgetLineType="REVENUE"
+            [disabled]="!canEdit"
+            [(ngModel)]="revenueBudgetCode"
+            [placeholder]="'FINANCES.MEETINGS.SELECT_REVENUE_LINE_PH' | translate"
+          ></app-code-select>
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel">{{ 'FINANCES.MEETINGS.PARENT_EXPENSE_LINE_LABEL' | translate }}</label>
+          <app-code-select
+            [year]="year"
+            [allowedCategories]="['BUDGET_LINE']"
+            budgetLineType="EXPENSE"
+            [disabled]="!canEdit"
+            [(ngModel)]="expenseBudgetCode"
+            [placeholder]="'FINANCES.MEETINGS.SELECT_EXPENSE_LINE_PH' | translate"
+          ></app-code-select>
+        </div>
+      </ng-container>
+
+      <!-- GROUP (Operational / Coordinator) fields -->
+      <ng-container *ngIf="subBudgetKind === 'GROUP'">
+        <div class="inputGrid2">
+          <div class="inputField">
+            <label class="fieldLabel" for="groupTermPeriod">{{ 'FINANCES.MEETINGS.TERM_LABEL' | translate }}</label>
+            <select
+              id="groupTermPeriod"
+              class="stdSelect"
+              [(ngModel)]="termPeriod"
+              [disabled]="!canEdit"
+            >
+              <option value="H1">{{ 'FINANCES.MEETINGS.TERM_H1' | translate }}</option>
+              <option value="H2">{{ 'FINANCES.MEETINGS.TERM_H2' | translate }}</option>
+              <option value="FULL_YEAR">{{ 'FINANCES.MEETINGS.TERM_FULL_YEAR' | translate }}</option>
+              <option value="CUSTOM">{{ 'FINANCES.MEETINGS.TERM_CUSTOM' | translate }}</option>
+            </select>
+          </div>
+
+          <div class="inputField">
+            <label class="fieldLabel" for="groupFolder">{{ 'FINANCES.MEETINGS.FOLDER_LABEL' | translate }}</label>
+            <select
+              id="groupFolder"
+              class="stdSelect"
+              [(ngModel)]="folderId"
+              [disabled]="!canEdit"
+            >
+              <option value="">{{ 'FINANCES.MEETINGS.NO_FOLDER' | translate }}</option>
+              <option *ngFor="let f of availableFolders" [value]="f.id">{{ getFolderDisplayName(f) }}</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="inputGrid2" *ngIf="termPeriod === 'CUSTOM'">
+          <div class="inputField">
+            <label class="fieldLabel" for="groupStartDate">{{ 'FINANCES.MEETINGS.START_DATE_LABEL' | translate }}</label>
+            <input id="groupStartDate" type="date" class="stdInput" [(ngModel)]="startDate" [disabled]="!canEdit" />
+          </div>
+          <div class="inputField">
+            <label class="fieldLabel" for="groupEndDate">{{ 'FINANCES.MEETINGS.END_DATE_LABEL' | translate }}</label>
+            <input id="groupEndDate" type="date" class="stdInput" [(ngModel)]="endDate" [disabled]="!canEdit" />
+          </div>
+        </div>
+
+        <div class="activeBannerRow">
+          <div class="activeText">
+            <strong>{{ 'FINANCES.MEETINGS.IS_ACTIVE_LABEL' | translate }}</strong>
+            <span>{{ 'FINANCES.MEETINGS.IS_ACTIVE_HINT' | translate }}</span>
+          </div>
+          <ion-toggle [(ngModel)]="isActive" [disabled]="!canEdit" color="primary"></ion-toggle>
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel">{{ 'FINANCES.MEETINGS.DEFAULT_EXPENSE_LINE_LABEL' | translate }}</label>
+          <app-code-select
+            [year]="year"
+            [allowedCategories]="['BUDGET_LINE']"
+            budgetLineType="EXPENSE"
+            [disabled]="!canEdit"
+            [(ngModel)]="expenseBudgetCode"
+            [placeholder]="'FINANCES.MEETINGS.SELECT_EXPENSE_LINE_PH' | translate"
+          ></app-code-select>
+        </div>
+      </ng-container>
+    </div>
+
+    <!-- GROUP Lines Builder -->
+    <div class="formSection" *ngIf="subBudgetKind === 'GROUP'">
+      <div class="sectionHeadingRow">
+        <div class="headingLeft">
+          <h4 class="sectionHeading">{{ 'FINANCES.MEETINGS.LINES_SECTION_TITLE' | translate }}</h4>
+          <span class="totalPlanPill">
+            {{ 'COMMON.PLAN' | translate }}:
+            <strong>{{ totalGroupPlannedAmount | financeNumber:{ currency: 'PLN' } }}</strong>
+          </span>
+        </div>
+        <ion-button
+          *ngIf="canEdit"
+          fill="outline"
+          size="small"
+          color="primary"
+          (click)="addGroupLine()"
+        >
+          <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+          {{ 'COMMON.ADD_LINE' | translate }}
+        </ion-button>
+      </div>
+
+      <div class="linesList">
+        <div class="groupLineCard" *ngFor="let ln of groupLines; let i = index">
+          <div class="lineCardTop">
+            <span class="lineIndexTag">#{{ i + 1 }}</span>
+            <div class="lineCardControls" *ngIf="canEdit">
+              <button type="button" class="miniIconBtn" [disabled]="i === 0" (click)="moveGroupLine(i, -1)">
+                <ion-icon name="arrow-up-outline"></ion-icon>
+              </button>
+              <button type="button" class="miniIconBtn" [disabled]="i === groupLines.length - 1" (click)="moveGroupLine(i, 1)">
+                <ion-icon name="arrow-down-outline"></ion-icon>
+              </button>
+              <button type="button" class="miniIconBtn danger" [disabled]="groupLines.length <= 1" (click)="removeGroupLine(i)">
+                <ion-icon name="trash-outline"></ion-icon>
+              </button>
+            </div>
+          </div>
+
+          <div class="lineFieldsGrid">
+            <div class="inputField">
+              <label class="fieldLabel">{{ 'FINANCES.MEETINGS.LINE_CODE_LABEL' | translate }} *</label>
+              <input
+                type="text"
+                class="stdInput codeInput"
+                [(ngModel)]="ln.code"
+                [disabled]="!canEdit"
+                [placeholder]="'FINANCES.MEETINGS.LINE_CODE_PH' | translate"
+              />
+            </div>
+
+            <div class="inputField">
+              <label class="fieldLabel">{{ 'FINANCES.MEETINGS.LINE_NAME_LABEL' | translate }} *</label>
+              <input
+                type="text"
+                class="stdInput"
+                [(ngModel)]="ln.name"
+                [disabled]="!canEdit"
+                [placeholder]="'FINANCES.MEETINGS.LINE_NAME_PH' | translate"
+              />
+            </div>
+
+            <div class="inputField">
+              <label class="fieldLabel">{{ 'FINANCES.MEETINGS.LINE_PLAN_LABEL' | translate }} *</label>
+              <input
+                type="text"
+                inputmode="decimal"
+                class="stdInput numInput"
+                [(ngModel)]="ln.plannedAmountInput"
+                [disabled]="!canEdit"
+              />
+            </div>
+          </div>
+
+          <div class="lineExtraGrid">
+            <div class="inputField">
+              <label class="fieldLabel">{{ 'FINANCES.MEETINGS.LINE_PARENT_OVERRIDE_LABEL' | translate }}</label>
+              <app-code-select
+                [year]="year"
+                [allowedCategories]="['BUDGET_LINE']"
+                budgetLineType="EXPENSE"
+                [disabled]="!canEdit"
+                [(ngModel)]="ln.expenseBudgetCode"
+                [placeholder]="expenseBudgetCode || ('FINANCES.MEETINGS.LINE_PARENT_INHERIT_PH' | translate)"
+              ></app-code-select>
+            </div>
+
+            <div class="inputField">
+              <label class="fieldLabel">{{ 'COMMON.NOTES' | translate }}</label>
+              <input
+                type="text"
+                class="stdInput"
+                [(ngModel)]="ln.notes"
+                [disabled]="!canEdit"
+                [placeholder]="'FINANCES.MEETINGS.LINE_NOTES_PH' | translate"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Links & Notes (EVENT only) -->
+    <div class="formSection" *ngIf="subBudgetKind === 'EVENT'">
+      <h4 class="sectionHeading">{{ 'FINANCES.MEETINGS.MODAL_LINKS_NOTES_SECTION' | translate }}</h4>
+
+      <div class="inputField">
+        <label class="fieldLabel" for="subBudgetUrl">{{ 'FINANCES.MEETINGS.SPREADSHEET_URL_LABEL' | translate }}</label>
+        <input
+          id="subBudgetUrl"
+          type="url"
+          class="stdInput"
+          [(ngModel)]="budgetUrl"
+          [disabled]="!canEdit"
+          placeholder="https://docs.google.com/spreadsheets/..."
+        />
+      </div>
+
+      <div class="inputField">
+        <label class="fieldLabel" for="subBudgetNotes">{{ 'COMMON.NOTES' | translate }}</label>
+        <textarea
+          id="subBudgetNotes"
+          class="stdTextarea"
+          rows="2"
+          [(ngModel)]="notes"
+          [disabled]="!canEdit"
+          [placeholder]="'FINANCES.MEETINGS.NOTES_PH' | translate"
+        ></textarea>
+      </div>
+    </div>
+
+    <!-- Viewer Access (Configuration > Roles style, available for both EVENT and GROUP) -->
+    <div class="formSection">
+      <div class="sectionHeadingRow">
+        <div class="headingLeftCol">
+          <h4 class="sectionHeading">{{ 'FINANCES.MEETINGS.VIEWER_ACCESS_SECTION' | translate }}</h4>
+          <p class="sectionSubHint">{{ 'FINANCES.MEETINGS.VIEWER_ACCESS_HINT' | translate }}</p>
+        </div>
+        <ion-button
+          *ngIf="canEdit"
+          fill="clear"
+          size="small"
+          (click)="toggleBulkUsersMode()"
+        >
+          {{ (bulkUsersMode ? 'CONFIGURATIONS.LIST_VIEW' : 'CONFIGURATIONS.PASTE_USERNAMES') | translate }}
+        </ion-button>
+      </div>
+
+      <!-- Users (ESN Accounts handles) -->
+      <div class="viewerSubsection">
+        <label class="fieldLabel">{{ 'CONFIGURATIONS.ROLE_USERS' | translate }}</label>
+
+        <div class="inputField" *ngIf="bulkUsersMode">
+          <textarea
+            class="stdTextarea"
+            rows="3"
+            [disabled]="!canEdit"
+            [(ngModel)]="bulkUsernamesText"
+            [placeholder]="'CONFIGURATIONS.ROLE_USERS_PLACEHOLDER' | translate"
+          ></textarea>
+        </div>
+
+        <ng-container *ngIf="!bulkUsersMode">
+          <div class="viewerUsersList" *ngIf="viewerUsernames.length > 0">
+            <div class="viewerUserRow" *ngFor="let uid of viewerUsernames">
+              <div class="viewerUserMeta">
+                <span class="viewerUserName">{{ getViewerUserLabel(uid) }}</span>
+                <span class="unregisteredBadge" *ngIf="isUnregisteredViewer(uid)">
+                  {{ 'CONFIGURATIONS.USER_NOT_REGISTERED' | translate }}
+                </span>
+              </div>
+              <div class="viewerUserBtns">
+                <button
+                  type="button"
+                  class="miniIconBtn"
+                  (click)="openViewerAccountsProfile(uid)"
+                  [title]="'COMMON.OPEN' | translate"
+                >
+                  <ion-icon name="open-outline"></ion-icon>
+                </button>
+                <button
+                  *ngIf="canEdit"
+                  type="button"
+                  class="miniIconBtn danger"
+                  (click)="removeViewerUser(uid)"
+                  [title]="'COMMON.DELETE' | translate"
+                >
+                  <ion-icon name="trash-outline"></ion-icon>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="addUserWrapper" *ngIf="canEdit">
+            <div class="addUserRow">
+              <input
+                type="text"
+                class="stdInput"
+                [(ngModel)]="userSearchInput"
+                [placeholder]="'CONFIGURATIONS.USERNAME_PLACEHOLDER' | translate"
+                (keyup.enter)="addViewerUser(userSearchInput)"
+                (focus)="showUserSuggestions = true"
+                (blur)="onUserSearchBlur()"
+              />
+              <ion-button
+                size="small"
+                fill="outline"
+                color="primary"
+                [disabled]="!userSearchInput?.trim()"
+                (click)="addViewerUser(userSearchInput)"
+              >
+                {{ 'COMMON.ADD' | translate }}
+              </ion-button>
+            </div>
+
+            <div class="suggestionsDropdown" *ngIf="showUserSuggestions && userSuggestions.length > 0">
+              <div
+                class="suggestionRow"
+                *ngFor="let s of userSuggestions"
+                (mousedown)="addViewerUser(s)"
+              >
+                <span class="suggestionName">{{ s.getDisplayName() }}</span>
+                <span class="suggestionHandle">@{{ s.preferredUsername || s.nickname || s.userId }}</span>
+                <span class="suggestionSection" *ngIf="s.section">{{ s.section }}</span>
+              </div>
+            </div>
+          </div>
+        </ng-container>
+      </div>
+
+      <!-- OAuth ESN Accounts roles -->
+      <div class="viewerSubsection">
+        <label class="fieldLabel">{{ 'CONFIGURATIONS.OAUTH_ROLES' | translate }}</label>
+        <div class="oauthRolesGrid">
+          <label class="oauthRoleCheck" *ngFor="let roleOpt of availableOAuthRoleOptions">
+            <ion-checkbox
+              [disabled]="!canEdit"
+              [(ngModel)]="selectedViewerRoles[roleOpt]"
+            ></ion-checkbox>
+            <span>{{ roleOpt }}</span>
+          </label>
+        </div>
+
+        <div class="inputField" style="margin-top: 8px;">
+          <label class="fieldLabel">{{ 'CONFIGURATIONS.CUSTOM_OAUTH_PATTERNS' | translate }}</label>
+          <textarea
+            class="stdTextarea"
+            rows="2"
+            [disabled]="!canEdit"
+            [(ngModel)]="customViewerRolePatterns"
+            [placeholder]="'CONFIGURATIONS.CUSTOM_OAUTH_PATTERNS_PLACEHOLDER' | translate"
+          ></textarea>
+        </div>
+      </div>
+    </div>
+  </div>
+</ng-template>

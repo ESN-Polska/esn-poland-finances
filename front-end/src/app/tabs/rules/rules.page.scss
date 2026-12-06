@@ -1,0 +1,191 @@
+.rulesContent {
+  --background: var(--bg-body);
+}
+
+.rulesContainer {
+  max-width: 760px;
+  margin: 36px auto;
+  padding: 0 16px;
+}
+
+.rulesCard {
+  background: var(--bg-card);
+  border-radius: 12px;
+  padding: 40px 32px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
+  text-align: center;
+
+  .rulesHeader {
+    margin-bottom: 24px;
+
+    .rulesTitle {
+      font-size: 1.6rem;
+      font-weight: 700;
+      color: var(--text-dark);
+      margin: 0;
+      letter-spacing: -0.01em;
+    }
+  }
+
+  .noticeContainer {
+    margin: 0 auto 32px;
+    max-width: 600px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+
+    .rulesNotice {
+      font-size: 1rem;
+      line-height: 1.6;
+      color: var(--text-medium);
+      margin: 0 auto 8px;
+      text-align: center;
+      white-space: pre-line;
+      overflow-wrap: break-word;
+    }
+
+    .actionButtons {
+      margin-top: 4px;
+
+      .editBtn {
+        --color: var(--ion-color-medium);
+        font-size: 0.85rem;
+        height: 32px;
+        text-transform: none;
+
+        ion-icon {
+          font-size: 1rem;
+          margin-right: 4px;
+        }
+      }
+    }
+  }
+
+  .downloadSection {
+    margin-bottom: 28px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+
+    .downloadButtonsGroup {
+      display: flex;
+      flex-direction: row;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+    }
+
+    .downloadBtn {
+      --border-radius: 8px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      height: 48px;
+      min-width: 240px;
+      text-transform: none;
+      --box-shadow: none !important;
+      box-shadow: none !important;
+      outline: none !important;
+      margin: 0;
+
+      ion-icon {
+        font-size: 1.25rem;
+        margin-right: 8px;
+      }
+
+      &.primaryDownloadBtn {
+        --background: var(--ion-color-primary, #00aeef);
+        --background-hover: var(--ion-color-primary-shade, #0099d2);
+        --background-activated: var(--ion-color-primary-tint, #0087ba);
+        --color: var(--ion-color-primary-contrast, #ffffff);
+      }
+
+      &.secondaryDownloadBtn {
+        --color: var(--ion-color-primary, #00aeef);
+        --border-color: var(--ion-color-primary, #00aeef);
+        --border-width: 1.5px;
+        --background-hover: rgba(0, 174, 239, 0.08);
+      }
+    }
+
+    .updateAction {
+      .updateBtn {
+        --border-radius: 8px;
+        --color: var(--ion-color-medium);
+        --border-color: var(--border-color);
+        font-size: 0.85rem;
+        height: 34px;
+        text-transform: none;
+
+        ion-icon {
+          font-size: 1rem;
+          margin-right: 6px;
+        }
+      }
+    }
+  }
+
+  .revisionFooter {
+    border-top: 1px solid var(--border-color);
+    padding-top: 18px;
+
+    .revisionText {
+      font-size: 0.85rem;
+      color: var(--text-medium);
+      margin: 0;
+
+      em {
+        font-style: italic;
+      }
+    }
+  }
+}
+
+@media (max-width: 600px) {
+  .rulesContainer {
+    margin: 16px auto;
+    padding: 0 12px;
+  }
+
+  .rulesCard {
+    padding: 24px 16px;
+    border-radius: 10px;
+
+    .rulesHeader {
+      margin-bottom: 18px;
+
+      .rulesTitle {
+        font-size: 1.35rem;
+      }
+    }
+
+    .rulesNotice {
+      font-size: 0.95rem;
+      margin-bottom: 24px;
+    }
+
+    .downloadSection {
+      .downloadBtn {
+        min-width: 100%;
+        width: 100%;
+      }
+    }
+  }
+}
+
+body.dark {
+  .rulesCard {
+    border: none !important;
+    outline: none !important;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  }
+
+
+
+  .revisionFooter {
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+  }
+}
+

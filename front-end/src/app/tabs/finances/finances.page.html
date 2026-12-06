@@ -1,0 +1,112 @@
+<ion-header class="ion-no-border financesHeader">
+  <ion-toolbar class="financesToolbar">
+    <!-- Year Switcher on Left -->
+    <ion-buttons slot="start" class="yearPickerButtons">
+      <div class="yearSwitcherPill">
+        <span class="yearLabel">{{ 'COMMON.YEAR' | translate }}:</span>
+        <ion-select
+          interface="popover"
+          [value]="activeYear"
+          (ionChange)="onYearChange($event.detail.value)"
+          class="yearSelect"
+        >
+          <ion-select-option *ngFor="let yr of availableYears" [value]="yr">
+            {{ yr }}
+          </ion-select-option>
+        </ion-select>
+        <ion-badge color="warning" class="archiveBadge" *ngIf="stateService.isArchived">
+          {{ 'FINANCES.ARCHIVE' | translate }}
+        </ion-badge>
+      </div>
+    </ion-buttons>
+
+    <!-- Subtabs Horizontal Scrollable Navigation (Desktop >= 768px) -->
+    <div class="subtabsNavWrapper">
+      <ion-segment
+        [scrollable]="true"
+        [value]="activeSubtab"
+        (ionChange)="onSubtabChange($event.detail.value)"
+        class="financesSegments"
+      >
+        <ion-segment-button *ngFor="let tab of configuredSubtabs" [value]="tab">
+          <ion-label>{{ 'FINANCES.PAGE_SECTIONS.' + tab | translate }}</ion-label>
+        </ion-segment-button>
+      </ion-segment>
+    </div>
+
+    <!-- Mobile Compact Section Selector (< 768px) -->
+    <div class="mobileSubtabSelectorWrap">
+      <div class="mobileSectionPill">
+        <ion-select
+          interface="popover"
+          [value]="activeSubtab"
+          (ionChange)="onSubtabChange($event.detail.value)"
+          [selectedText]="'FINANCES.PAGE_SECTIONS.' + activeSubtab | translate"
+          [attr.aria-label]="'FINANCES.SELECT_SECTION_LABEL' | translate"
+          class="mobileSectionSelect"
+        >
+          <ion-select-option *ngFor="let tab of configuredSubtabs" [value]="tab">
+            {{ 'FINANCES.PAGE_SECTIONS.' + tab | translate }}
+          </ion-select-option>
+        </ion-select>
+      </div>
+    </div>
+  </ion-toolbar>
+
+  <!-- Archived Notice Banner -->
+  <div class="archiveNoticeBanner" *ngIf="stateService.isArchived">
+    <div class="archiveBannerMain">
+      <ion-icon name="lock-closed-outline"></ion-icon>
+      <span>
+        {{ 'FINANCES.ARCHIVED_NOTICE' | translate:{ year: activeYear } }}
+      </span>
+    </div>
+    <div class="archiveBannerFiles" *ngIf="closedYearStatements.length > 0 || closedYearResolutions.length > 0">
+      <a
+        *ngFor="let att of closedYearStatements"
+        [href]="att.url"
+        [appProtectedAttachment]="att"
+        attachmentContextType="closed_year"
+        [attachmentContextId]="'' + activeYear"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="archiveDocChip"
+        [title]="att.fileName || att.name || ('CONFIGURATIONS.FINANCES_FINANCIAL_STATEMENTS' | translate)"
+      >
+        <ion-icon name="document-text-outline"></ion-icon>
+        <span>{{ att.fileName || att.name || ('CONFIGURATIONS.FINANCES_FINANCIAL_STATEMENTS' | translate) }}</span>
+      </a>
+      <a
+        *ngFor="let att of closedYearResolutions"
+        [href]="att.url"
+        [appProtectedAttachment]="att"
+        attachmentContextType="closed_year"
+        [attachmentContextId]="'' + activeYear"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="archiveDocChip resChip"
+        [title]="att.fileName || att.name || ('CONFIGURATIONS.FINANCES_APPROVAL_RESOLUTIONS' | translate)"
+      >
+        <ion-icon name="ribbon-outline"></ion-icon>
+        <span>{{ att.fileName || att.name || ('CONFIGURATIONS.FINANCES_APPROVAL_RESOLUTIONS' | translate) }}</span>
+      </a>
+    </div>
+  </div>
+</ion-header>
+
+<ion-content class="financesContent" [scrollEvents]="true" (ionScrollStart)="onUserScrollActivity()">
+  <div class="maxWidthContainer">
+    <!-- Active Subtab Rendering -->
+    <app-summary-subtab *ngIf="activeSubtab === 'SUMMARY' && canAccessSubtab('SUMMARY')"></app-summary-subtab>
+    <app-budget-subtab *ngIf="activeSubtab === 'BUDGET' && canAccessSubtab('BUDGET')"></app-budget-subtab>
+    <app-documents-subtab *ngIf="activeSubtab === 'DOCUMENTS' && canAccessSubtab('DOCUMENTS')"></app-documents-subtab>
+    <app-fiscal-subtab *ngIf="activeSubtab === 'FISCAL' && canAccessSubtab('FISCAL')"></app-fiscal-subtab>
+    <app-transactions-subtab *ngIf="activeSubtab === 'TRANSACTIONS' && canAccessSubtab('TRANSACTIONS')"></app-transactions-subtab>
+    <app-sections-subtab *ngIf="activeSubtab === 'SECTIONS' && canAccessSubtab('SECTIONS')"></app-sections-subtab>
+    <app-sub-budgets-subtab *ngIf="activeSubtab === 'SUB_BUDGETS' && canAccessSubtab('SUB_BUDGETS')"></app-sub-budgets-subtab>
+    <app-advances-subtab *ngIf="activeSubtab === 'ADVANCES' && canAccessSubtab('ADVANCES')"></app-advances-subtab>
+    <app-delegations-subtab *ngIf="activeSubtab === 'DELEGATIONS' && canAccessSubtab('DELEGATIONS')"></app-delegations-subtab>
+    <app-transfers-subtab *ngIf="activeSubtab === 'INTERNAL' && canAccessSubtab('INTERNAL')"></app-transfers-subtab>
+    <app-deposits-subtab *ngIf="activeSubtab === 'DEPOSITS' && canAccessSubtab('DEPOSITS')"></app-deposits-subtab>
+  </div>
+</ion-content>

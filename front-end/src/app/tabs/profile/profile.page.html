@@ -1,0 +1,506 @@
+<ion-content class="profileContent ion-padding">
+  <div class="profileContainer" *ngIf="user">
+    <!-- Profile Info Card -->
+    <div class="profileCard">
+      <div class="profileHeroHeader">
+        <div class="heroAvatarWrapper">
+          <img
+            *ngIf="user.avatarURL && !avatarError"
+            [src]="user.avatarURL"
+            (error)="avatarError = true"
+            class="heroAvatarImg"
+            alt="User profile picture"
+          />
+          <span *ngIf="!user.avatarURL || avatarError" class="heroAvatarInitial">
+            {{ user.getDisplayName().charAt(0) || 'U' }}
+          </span>
+        </div>
+
+        <div class="heroMeta">
+          <div class="heroDetails">
+            <h1 class="heroName">
+              {{ user.getDisplayName() }}
+            </h1>
+            <div class="heroMetaRow">
+              <span class="heroUsername font-mono" *ngIf="user.nickname">{{ user.nickname }}</span>
+              <span
+                class="userRoleChip role-{{ app.getUserRoleKey(user).toLowerCase() }}"
+                *ngIf="app.hasElevatedRole(user)"
+              >
+                {{ app.getUserRoleName(user) }}
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            class="accountsLinkBtn"
+            *ngIf="!user.isGuest && (user.preferredUsername || user.nickname)"
+            (click)="openAccountsProfile(user)"
+            [title]="'USER.VIEW_ON_ACCOUNTS' | translate"
+          >
+            <ion-icon name="open-outline"></ion-icon>
+            <span>{{ 'USER.VIEW_ON_ACCOUNTS' | translate }}</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="profileGrid">
+        <div class="infoField" *ngIf="userRoles.length">
+          <span class="fieldLabel">{{ 'PROFILE.ROLES' | translate }}</span>
+          <div class="rolesChipsContainer">
+            <span
+              *ngFor="let role of userRoles"
+              class="userRoleChip {{ role.key }}"
+              [title]="role.title || role.name"
+            >
+              {{ role.name }}
+            </span>
+          </div>
+        </div>
+
+        <div class="infoField" *ngIf="user.email">
+          <span class="fieldLabel">{{ 'USER.EMAIL' | translate }}</span>
+          <span class="fieldValue">{{ user.email }}</span>
+        </div>
+
+        <div class="infoField" *ngIf="user.country && !user.isGuest">
+          <span class="fieldLabel">{{ 'USER.COUNTRY' | translate }}</span>
+          <span class="fieldValue">{{ user.country }}</span>
+        </div>
+
+        <div class="infoField" *ngIf="(user.section || (user.availableSections && user.availableSections.length > 0)) && !user.isGuest">
+          <div class="fieldLabelRow">
+            <span class="fieldLabel">{{ 'COMMON.SECTION' | translate }}</span>
+            <span class="fieldBadge" *ngIf="user.availableSections && user.availableSections.length > 1">
+              {{ 'USER.MULTIPLE_SECTIONS_COUNT' | translate: { count: user.availableSections.length } }}
+            </span>
+          </div>
+          <div *ngIf="user.availableSections && user.availableSections.length > 1; else singleSection" class="selectFieldWrapper">
+            <ion-select
+              interface="popover"
+              [value]="user.sectionCode || user.section"
+              (ionChange)="onSectionChange($event)"
+              [disabled]="isSavingOrigin"
+              class="originSelect"
+            >
+              <ion-select-option
+                *ngFor="let s of user.availableSections"
+                [value]="s.code || s.name"
+              >
+                {{ s.name || s.code }}
+              </ion-select-option>
+            </ion-select>
+            <ion-spinner *ngIf="isSavingOrigin" name="crescent" class="selectSpinner"></ion-spinner>
+          </div>
+          <ng-template #singleSection>
+            <span class="fieldValue">{{ user.section }}</span>
+          </ng-template>
+        </div>
+      </div>
+    </div>
+
+    <!-- Default Payout Bank Details Card -->
+    <div class="profileCard">
+      <div class="cardHeader">
+        <div>
+          <h2 class="cardTitle">{{ 'PROFILE.DEFAULT_BANK_TITLE' | translate }}</h2>
+          <p class="cardSubtitle">{{ 'PROFILE.DEFAULT_BANK_DESC' | translate }}</p>
+        </div>
+      </div>
+
+      <form (ngSubmit)="saveBankDetails()" class="bankForm">
+        <!-- Currency Tab Segment -->
+        <div class="currencySegmentContainer">
+          <div class="currencySegmentBar">
+            <button
+              type="button"
+              class="currencyTabBtn"
+              [class.active]="activeCurrencyTab === 'PLN'"
+              (click)="activeCurrencyTab = 'PLN'"
+            >
+              <ion-icon name="cash-outline"></ion-icon>
+              <span>{{ 'PROFILE.PLN_ACCOUNT' | translate }}</span>
+            </button>
+            <button
+              type="button"
+              class="currencyTabBtn"
+              [class.active]="activeCurrencyTab === 'EUR'"
+              (click)="activeCurrencyTab = 'EUR'"
+            >
+              <ion-icon name="card-outline"></ion-icon>
+              <span>{{ 'PROFILE.EUR_ACCOUNT' | translate }}</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- PLN Bank Account Details Form -->
+        <div *ngIf="activeCurrencyTab === 'PLN'" class="currencyTabContent">
+          <!-- Bank Account Type Toggle for PLN -->
+          <div class="bankTypeToggleRow">
+            <label class="inputLabel">{{ 'COMMON.BANK_ACCOUNT_TYPE' | translate }}</label>
+            <div class="bankTypeSegment">
+              <button
+                type="button"
+                class="segmentBtn"
+                [class.active]="plnBankAccountType === 'DOMESTIC'"
+                (click)="setPlnBankAccountType('DOMESTIC')"
+              >
+                <ion-icon name="home-outline"></ion-icon>
+                {{ 'REQUESTS.BANK_DOMESTIC' | translate }}
+              </button>
+              <button
+                type="button"
+                class="segmentBtn"
+                [class.active]="plnBankAccountType === 'INTERNATIONAL'"
+                (click)="setPlnBankAccountType('INTERNATIONAL')"
+              >
+                <ion-icon name="globe-outline"></ion-icon>
+                {{ 'REQUESTS.BANK_INTERNATIONAL' | translate }}
+              </button>
+            </div>
+          </div>
+
+          <div class="formGroup">
+            <label class="inputLabel">{{ 'REQUESTS.FIELDS.ACCOUNT_HOLDER_NAME' | translate }}</label>
+            <input
+              type="text"
+              class="formInput"
+              [class.is-invalid]="isPlnFieldInvalid('accountHolderName')"
+              [(ngModel)]="plnBankDetails.accountHolderName"
+              name="plnAccountHolderName"
+              [placeholder]="'REQUESTS.FIELDS.ACCOUNT_HOLDER_NAME' | translate"
+            />
+            <span class="errorText" *ngIf="isPlnFieldInvalid('accountHolderName')">
+              {{ 'REQUESTS.VALIDATION.ACCOUNT_HOLDER_REQUIRED' | translate }}
+            </span>
+          </div>
+
+          <div class="formGroup">
+            <label class="inputLabel">{{ 'REQUESTS.FIELDS.ACCOUNT_HOLDER_ADDRESS' | translate }}</label>
+            <input
+              type="text"
+              class="formInput"
+              [class.is-invalid]="isPlnFieldInvalid('accountHolderAddress')"
+              [(ngModel)]="plnBankDetails.accountHolderAddress"
+              name="plnAccountHolderAddress"
+              [placeholder]="'REQUESTS.FIELDS.ACCOUNT_HOLDER_ADDRESS' | translate"
+            />
+            <span class="errorText" *ngIf="isPlnFieldInvalid('accountHolderAddress')">
+              {{ 'REQUESTS.VALIDATION.ACCOUNT_ADDRESS_REQUIRED' | translate }}
+            </span>
+          </div>
+
+          <div class="formGrid">
+            <div class="formGroup" [class.fullWidth]="plnBankAccountType === 'DOMESTIC'">
+              <label class="inputLabel">
+                {{ (plnBankAccountType === 'DOMESTIC' ? 'COMMON.BANK_ACCOUNT_NUMBER' : 'REQUESTS.FIELDS.IBAN') | translate }}
+              </label>
+              <input
+                type="text"
+                class="formInput font-mono"
+                [class.is-invalid]="isPlnFieldInvalid('iban')"
+                [(ngModel)]="plnBankDetails.iban"
+                (input)="onPlnIbanInput($event)"
+                name="plnIban"
+                [placeholder]="plnBankAccountType === 'DOMESTIC' ? '00 0000 0000 0000 0000 0000 0000' : 'DE00 0000 0000 0000 0000 00'"
+              />
+              <span class="errorText" *ngIf="isPlnFieldInvalid('iban')">
+                {{ (plnBankAccountType === 'DOMESTIC' ? 'REQUESTS.VALIDATION.INVALID_DOMESTIC_ACCOUNT' : 'REQUESTS.VALIDATION.INVALID_IBAN') | translate }}
+              </span>
+            </div>
+
+            <div class="formGroup" *ngIf="plnBankAccountType === 'INTERNATIONAL'">
+              <label class="inputLabel">{{ 'REQUESTS.FIELDS.SWIFT_BIC' | translate }}</label>
+              <input
+                type="text"
+                class="formInput font-mono"
+                [class.is-invalid]="isPlnFieldInvalid('swiftBic')"
+                [(ngModel)]="plnBankDetails.swiftBic"
+                (input)="onPlnSwiftInput($event)"
+                name="plnSwiftBic"
+                placeholder="PKOPPLPW"
+              />
+              <span class="errorText" *ngIf="isPlnFieldInvalid('swiftBic')">
+                {{ 'REQUESTS.VALIDATION.INVALID_SWIFT' | translate }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- EUR Bank Account Details Form -->
+        <div *ngIf="activeCurrencyTab === 'EUR'" class="currencyTabContent">
+          <!-- Bank Account Type Toggle for EUR -->
+          <div class="bankTypeToggleRow">
+            <label class="inputLabel">{{ 'COMMON.BANK_ACCOUNT_TYPE' | translate }}</label>
+            <div class="bankTypeSegment">
+              <button
+                type="button"
+                class="segmentBtn"
+                [class.active]="eurBankAccountType === 'DOMESTIC'"
+                (click)="setEurBankAccountType('DOMESTIC')"
+              >
+                <ion-icon name="home-outline"></ion-icon>
+                {{ 'REQUESTS.BANK_DOMESTIC' | translate }}
+              </button>
+              <button
+                type="button"
+                class="segmentBtn"
+                [class.active]="eurBankAccountType === 'INTERNATIONAL'"
+                (click)="setEurBankAccountType('INTERNATIONAL')"
+              >
+                <ion-icon name="globe-outline"></ion-icon>
+                {{ 'REQUESTS.BANK_INTERNATIONAL' | translate }}
+              </button>
+            </div>
+          </div>
+
+          <div class="formGroup">
+            <label class="inputLabel">{{ 'REQUESTS.FIELDS.ACCOUNT_HOLDER_NAME' | translate }}</label>
+            <input
+              type="text"
+              class="formInput"
+              [class.is-invalid]="isEurFieldInvalid('accountHolderName')"
+              [(ngModel)]="eurBankDetails.accountHolderName"
+              name="eurAccountHolderName"
+              [placeholder]="'REQUESTS.FIELDS.ACCOUNT_HOLDER_NAME' | translate"
+            />
+            <span class="errorText" *ngIf="isEurFieldInvalid('accountHolderName')">
+              {{ 'REQUESTS.VALIDATION.ACCOUNT_HOLDER_REQUIRED' | translate }}
+            </span>
+          </div>
+
+          <div class="formGroup">
+            <label class="inputLabel">{{ 'REQUESTS.FIELDS.ACCOUNT_HOLDER_ADDRESS' | translate }}</label>
+            <input
+              type="text"
+              class="formInput"
+              [class.is-invalid]="isEurFieldInvalid('accountHolderAddress')"
+              [(ngModel)]="eurBankDetails.accountHolderAddress"
+              name="eurAccountHolderAddress"
+              [placeholder]="'REQUESTS.FIELDS.ACCOUNT_HOLDER_ADDRESS' | translate"
+            />
+            <span class="errorText" *ngIf="isEurFieldInvalid('accountHolderAddress')">
+              {{ 'REQUESTS.VALIDATION.ACCOUNT_ADDRESS_REQUIRED' | translate }}
+            </span>
+          </div>
+
+          <div class="formGrid">
+            <div class="formGroup" [class.fullWidth]="eurBankAccountType === 'DOMESTIC'">
+              <label class="inputLabel">
+                {{ (eurBankAccountType === 'DOMESTIC' ? 'COMMON.BANK_ACCOUNT_NUMBER' : 'REQUESTS.FIELDS.IBAN') | translate }}
+              </label>
+              <input
+                type="text"
+                class="formInput font-mono"
+                [class.is-invalid]="isEurFieldInvalid('iban')"
+                [(ngModel)]="eurBankDetails.iban"
+                (input)="onEurIbanInput($event)"
+                name="eurIban"
+                [placeholder]="eurBankAccountType === 'DOMESTIC' ? '00 0000 0000 0000 0000 0000 0000' : 'DE00 0000 0000 0000 0000 00'"
+              />
+              <span class="errorText" *ngIf="isEurFieldInvalid('iban')">
+                {{ (eurBankAccountType === 'DOMESTIC' ? 'REQUESTS.VALIDATION.INVALID_DOMESTIC_ACCOUNT' : 'REQUESTS.VALIDATION.INVALID_IBAN') | translate }}
+              </span>
+            </div>
+
+            <div class="formGroup" *ngIf="eurBankAccountType === 'INTERNATIONAL'">
+              <label class="inputLabel">{{ 'REQUESTS.FIELDS.SWIFT_BIC' | translate }}</label>
+              <input
+                type="text"
+                class="formInput font-mono"
+                [class.is-invalid]="isEurFieldInvalid('swiftBic')"
+                [(ngModel)]="eurBankDetails.swiftBic"
+                (input)="onEurSwiftInput($event)"
+                name="eurSwiftBic"
+                placeholder="PKOPPLPW"
+              />
+              <span class="errorText" *ngIf="isEurFieldInvalid('swiftBic')">
+                {{ 'REQUESTS.VALIDATION.INVALID_SWIFT' | translate }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="formActions">
+          <ion-button type="submit" class="saveBtn" [disabled]="isSaving">
+            <ion-icon slot="start" name="save-outline"></ion-icon>
+            {{ 'COMMON.SAVE' | translate }}
+          </ion-button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Email Notifications Card -->
+    <div class="profileCard">
+      <div class="cardHeader">
+        <div class="cardHeaderWithActions">
+          <div>
+            <h2 class="cardTitle">{{ 'PROFILE.NOTIFICATIONS_TITLE' | translate }}</h2>
+            <p class="cardSubtitle">{{ 'PROFILE.NOTIFICATIONS_DESC' | translate }}</p>
+          </div>
+          <div class="headerActions">
+            <button
+              type="button"
+              class="quickActionBtn"
+              (click)="setAllNotifications(true)"
+              [disabled]="isSavingNotifications"
+            >
+              {{ 'PROFILE.ENABLE_ALL' | translate }}
+            </button>
+            <span class="actionDivider">·</span>
+            <button
+              type="button"
+              class="quickActionBtn"
+              (click)="setAllNotifications(false)"
+              [disabled]="isSavingNotifications"
+            >
+              {{ 'PROFILE.DISABLE_ALL' | translate }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="notificationsList">
+        <ng-container *ngFor="let item of notificationTypes">
+          <div class="notificationsDivider" *ngIf="item.dividerBefore"></div>
+          <div
+            class="notificationRow"
+            [class.disabledRow]="!isNotificationEnabled(item.type)"
+          >
+            <div class="notificationIconWrapper" [ngClass]="item.colorClass">
+              <ion-icon [name]="item.icon"></ion-icon>
+            </div>
+            <div class="notificationDetails">
+              <span class="notificationName">{{ item.titleKey | translate }}</span>
+              <span class="notificationHint">{{ item.descKey | translate }}</span>
+            </div>
+            <div class="notificationToggleWrapper">
+              <ion-toggle
+                [checked]="isNotificationEnabled(item.type)"
+                (ionChange)="onNotificationToggle(item.type, $event.detail.checked)"
+                [disabled]="isSavingNotifications"
+                color="primary"
+              ></ion-toggle>
+            </div>
+          </div>
+        </ng-container>
+      </div>
+    </div>
+
+    <!-- Appearance Card -->
+    <div class="profileCard">
+      <div class="cardHeader">
+        <div>
+          <h2 class="cardTitle">{{ 'PROFILE.APPEARANCE' | translate }}</h2>
+        </div>
+      </div>
+
+      <ion-list lines="none" class="appearanceList">
+        <ion-item lines="none" class="themeProfileItem">
+          <ion-icon [name]="app.getThemeIcon()" slot="start"></ion-icon>
+          <ion-select
+            [label]="'COMMON.THEME' | translate"
+            interface="popover"
+            justify="space-between"
+            [value]="app.themePreference"
+            (ionChange)="app.setThemePreference($event.detail.value)"
+          >
+            <ion-select-option value="auto">{{ 'COMMON.THEME_AUTO' | translate }}</ion-select-option>
+            <ion-select-option value="light">{{ 'COMMON.THEME_LIGHT' | translate }}</ion-select-option>
+            <ion-select-option value="dark">{{ 'COMMON.THEME_DARK' | translate }}</ion-select-option>
+          </ion-select>
+        </ion-item>
+
+        <ion-item lines="none" class="themeProfileItem" *ngIf="!app.isLanguageForced()">
+          <ion-icon name="globe-outline" slot="start"></ion-icon>
+          <ion-select
+            [label]="'COMMON.LANGUAGE' | translate"
+            interface="popover"
+            justify="space-between"
+            [value]="app.currentLanguage"
+            (ionChange)="app.setLanguage($event.detail.value)"
+          >
+            <ion-select-option value="en">{{ 'COMMON.ENGLISH' | translate }}</ion-select-option>
+            <ion-select-option value="pl">{{ 'COMMON.POLISH' | translate }}</ion-select-option>
+          </ion-select>
+        </ion-item>
+
+        <ion-item lines="none" class="themeProfileItem">
+          <ion-icon name="color-palette-outline" slot="start"></ion-icon>
+          <ion-select
+            interface="popover"
+            justify="space-between"
+            [value]="app.accentColor"
+            (ionChange)="app.setAccentColor($event.detail.value)"
+          >
+            <div slot="label" class="accentSelectLabel">
+              <span>{{ 'PROFILE.ACCENT_COLOR' | translate }}</span>
+              <ion-icon
+                id="accentHintTrigger"
+                name="information-circle-outline"
+                class="accentHintIcon"
+                (pointerdown)="$event.stopPropagation(); $event.preventDefault()"
+                (mousedown)="$event.stopPropagation(); $event.preventDefault()"
+                (touchstart)="$event.stopPropagation()"
+                (click)="$event.stopPropagation(); $event.preventDefault(); accentHintPopover.present($event)"
+              ></ion-icon>
+            </div>
+            <ion-select-option value="default">{{ 'PROFILE.ACCENT_DEFAULT' | translate }}</ion-select-option>
+            <ion-select-option value="cyan">ESN Cyan</ion-select-option>
+            <ion-select-option value="pink">ESN Magenta</ion-select-option>
+            <ion-select-option value="green">ESN Green</ion-select-option>
+            <ion-select-option value="orange">ESN Orange</ion-select-option>
+            <ion-select-option value="darkBlue">ESN Dark Blue</ion-select-option>
+          </ion-select>
+          <ion-popover
+            #accentHintPopover
+            trigger="accentHintTrigger"
+            triggerAction="click"
+            class="accentHintPopover"
+          >
+            <ng-template>
+              <ion-content class="ion-padding">
+                <p style="margin: 0; font-size: 0.88em; line-height: 1.4;">
+                  {{ 'PROFILE.ACCENT_DEFAULT_HINT' | translate }}
+                </p>
+              </ion-content>
+            </ng-template>
+          </ion-popover>
+        </ion-item>
+      </ion-list>
+    </div>
+
+    <!-- About Card -->
+    <div class="profileCard">
+      <div class="cardHeader">
+        <div>
+          <h2 class="cardTitle">{{ 'PROFILE.ABOUT' | translate }}</h2>
+        </div>
+      </div>
+
+      <ion-list lines="none" class="aboutList">
+        <ion-item
+          button
+          detail
+          lines="none"
+          class="aboutItem"
+          *ngIf="supportEmail"
+          (click)="openSupportContact()"
+        >
+          <ion-icon name="help-buoy-outline" slot="start"></ion-icon>
+          <ion-label>
+            <h3>{{ 'SUPPORT.TITLE' | translate }}</h3>
+            <p>{{ supportEmail }}</p>
+          </ion-label>
+        </ion-item>
+
+        <ion-item button detail lines="none" class="aboutItem" (click)="openCredits()">
+          <ion-icon name="document-text-outline" slot="start"></ion-icon>
+          <ion-label>{{ 'PROFILE.CREDITS_AND_LICENSE' | translate }}</ion-label>
+        </ion-item>
+      </ion-list>
+    </div>
+  </div>
+</ion-content>
+

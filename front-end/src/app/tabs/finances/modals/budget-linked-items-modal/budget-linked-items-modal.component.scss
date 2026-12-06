@@ -1,0 +1,537 @@
+:host-context(.workspaceRightDrawer) {
+  display: block;
+  height: 100%;
+}
+
+.modalContent {
+  --background: var(--bg-body, #f8fafc);
+}
+
+.linkedContainer {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.summaryBanner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: var(--ion-card-background, #ffffff);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 10px;
+  padding: 10px 14px;
+
+  .summaryTitleCol {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+
+    .badgesRow {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .typeBadge {
+      font-size: 0.66rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      padding: 2px 7px;
+      border-radius: 5px;
+
+      &.revenue {
+        background: rgba(34, 197, 94, 0.12);
+        color: #16a34a;
+      }
+
+      &.expense {
+        background: rgba(239, 68, 68, 0.12);
+        color: #dc2626;
+      }
+    }
+
+    .groupKindBadge {
+      font-size: 0.66rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: rgba(99, 102, 241, 0.14);
+      color: #4f46e5;
+    }
+
+    .numBadge {
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--ion-color-step-600, #475569);
+      background: var(--ion-color-step-100, #f1f5f9);
+      padding: 2px 7px;
+      border-radius: 5px;
+    }
+
+    .codeCopyBtn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      border: none;
+      border-radius: 5px;
+      padding: 2px 7px;
+      font-family: monospace;
+      font-size: 0.78rem;
+      font-weight: 700;
+      background: rgba(0, 174, 239, 0.14);
+      color: #0284c7;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+
+      ion-icon {
+        font-size: 0.8rem;
+      }
+
+      &:hover {
+        background: #00aeef;
+        color: #ffffff;
+      }
+    }
+
+    .summaryName {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--ion-color-step-900, #0f172a);
+    }
+  }
+
+  .summaryStatsRow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+
+    .statBox {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      background: var(--ion-color-step-50, #f8fafc);
+      border: 1px solid var(--ion-color-step-150, #edf2f7);
+      border-radius: 7px;
+      padding: 5px 10px;
+
+      .statLbl {
+        font-size: 0.64rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.25px;
+        color: var(--ion-color-step-500, #64748b);
+      }
+
+      .statVal {
+        font-size: 0.94rem;
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+        color: var(--ion-color-step-900, #0f172a);
+
+        &.pctWarning {
+          color: #d97706;
+        }
+
+        &.pctDanger {
+          color: #dc2626;
+        }
+      }
+    }
+  }
+}
+
+.controlsBar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.searchRow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  background: var(--ion-card-background, #ffffff);
+  border: 1px solid var(--ion-color-step-200, #cbd5e1);
+  border-radius: 10px;
+  padding: 0 10px;
+
+  .searchIcon {
+    font-size: 1.05rem;
+    color: var(--ion-color-step-400, #94a3b8);
+    margin-right: 8px;
+  }
+
+  .searchInput {
+    flex: 1;
+    border: none;
+    outline: none;
+    background: transparent;
+    padding: 9px 0;
+    font-size: 0.9rem;
+    color: var(--ion-color-step-900, #0f172a);
+  }
+
+  .clearBtn {
+    background: transparent;
+    border: none;
+    color: var(--ion-color-step-400, #94a3b8);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    font-size: 1.1rem;
+  }
+}
+
+.filterChipsRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+
+  .filterChip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--ion-color-step-200, #cbd5e1);
+    background: var(--ion-card-background, #ffffff);
+    color: var(--ion-color-step-700, #334155);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+
+    .chipCount {
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--ion-color-step-100, #f1f5f9);
+    }
+
+    &:hover {
+      border-color: var(--ion-color-primary, #00aeef);
+    }
+
+    &.active {
+      background: var(--ion-color-primary, #00aeef);
+      border-color: var(--ion-color-primary, #00aeef);
+      color: #ffffff;
+
+      .chipCount {
+        background: rgba(255, 255, 255, 0.25);
+        color: #ffffff;
+      }
+    }
+  }
+}
+
+.loadingBox,
+.emptyStateBox {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 20px;
+  gap: 10px;
+  color: var(--ion-color-step-500, #64748b);
+  text-align: center;
+
+  ion-icon {
+    font-size: 2.6rem;
+    color: var(--ion-color-step-300, #cbd5e1);
+  }
+
+  p {
+    margin: 0;
+    font-size: 0.92rem;
+  }
+}
+
+.sectionsStack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.itemsSection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  .sectionHeader {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+
+    h4 {
+      margin: 0;
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: var(--ion-color-step-600, #475569);
+    }
+
+    .sectionHint {
+      font-size: 0.75rem;
+      color: var(--ion-color-step-500, #64748b);
+      font-style: italic;
+    }
+  }
+}
+
+.itemsList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.itemCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--ion-card-background, #ffffff);
+  border: 1px solid var(--ion-color-step-200, #e2e8f0);
+  border-radius: 10px;
+  padding: 10px 14px;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.12s ease;
+
+  &.clickableCard {
+    cursor: pointer;
+
+    &:hover {
+      border-color: var(--ion-color-primary, #00aeef);
+      background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.04);
+    }
+  }
+
+  &.infoCard {
+    background: var(--ion-color-step-50, #f8fafc);
+    border-style: dashed;
+  }
+
+  .itemMain {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+
+    .itemTopRow {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .itemTitle {
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: var(--ion-color-step-900, #0f172a);
+      word-break: break-word;
+    }
+
+    .itemSubtitle {
+      font-size: 0.78rem;
+      color: var(--ion-color-step-600, #475569);
+      word-break: break-word;
+    }
+  }
+
+  .itemRight {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+
+    .amountCol {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      font-variant-numeric: tabular-nums;
+
+      .execAmount {
+        font-size: 0.94rem;
+        font-weight: 800;
+        color: var(--ion-color-step-900, #0f172a);
+
+        &.negative {
+          color: #dc2626;
+        }
+      }
+
+      .infoAmount {
+        font-size: 0.88rem;
+        font-weight: 700;
+        color: var(--ion-color-step-600, #475569);
+      }
+
+      .nativeAmount {
+        font-size: 0.73rem;
+        color: var(--ion-color-step-500, #64748b);
+      }
+    }
+
+    .quickEditBtn {
+      background: var(--ion-color-step-100, #f1f5f9);
+      border: 1px solid var(--ion-color-step-200, #e2e8f0);
+      border-radius: 8px;
+      width: 32px;
+      height: 32px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--ion-color-step-700, #334155);
+      cursor: pointer;
+      font-size: 1.05rem;
+      transition: all 0.14s ease;
+
+      &:hover {
+        background: var(--ion-color-primary, #00aeef);
+        border-color: var(--ion-color-primary, #00aeef);
+        color: #ffffff;
+      }
+    }
+  }
+}
+
+.kindBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--ion-color-step-100, #e2e8f0);
+  color: var(--ion-color-step-700, #334155);
+
+  &.document { background: rgba(0, 174, 239, 0.14); color: #0284c7; }
+  &.fiscal_daily { background: rgba(142, 68, 173, 0.14); color: #8e44ad; }
+  &.transaction { background: rgba(59, 130, 246, 0.14); color: #2563eb; }
+  &.delegation { background: rgba(245, 158, 11, 0.15); color: #b45309; }
+  &.advance { background: rgba(16, 185, 129, 0.14); color: #047857; }
+  &.sub_budget { background: rgba(236, 72, 153, 0.14); color: #be185d; }
+  &.transfer { background: rgba(99, 102, 241, 0.14); color: #4338ca; }
+  &.deposit { background: rgba(34, 197, 94, 0.14); color: #15803d; }
+}
+
+.dateText {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ion-color-step-500, #64748b);
+}
+
+.viaTag,
+.codeTag {
+  font-size: 0.71rem;
+  font-weight: 700;
+  font-family: monospace;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(236, 72, 153, 0.1);
+  color: #be185d;
+}
+
+.codeTag {
+  background: rgba(0, 174, 239, 0.1);
+  color: #0284c7;
+}
+
+.modalFooterActions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 6px 12px;
+}
+
+:host-context(body.dark),
+body.dark {
+  .summaryBanner,
+  .searchRow,
+  .itemCard {
+    background: var(--ion-card-background, #1e293b);
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .summaryBanner .summaryTitleCol .summaryName,
+  .summaryBanner .summaryStatsRow .statBox .statVal,
+  .itemCard .itemMain .itemTitle,
+  .itemCard .itemRight .amountCol .execAmount,
+  .searchRow .searchInput {
+    color: #f8fafc;
+  }
+
+  .summaryBanner .summaryStatsRow .statBox,
+  .itemCard.infoCard {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .filterChipsRow .filterChip {
+    background: var(--ion-card-background, #1e293b);
+    border-color: rgba(255, 255, 255, 0.14);
+    color: #e2e8f0;
+
+    .chipCount {
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    &.active {
+      background: var(--ion-color-primary, #00aeef);
+      border-color: var(--ion-color-primary, #00aeef);
+      color: #ffffff;
+    }
+  }
+
+  .itemCard .itemRight .quickEditBtn {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.14);
+    color: #e2e8f0;
+  }
+
+  .summaryBanner .summaryTitleCol {
+    .groupKindBadge {
+      background: rgba(99, 102, 241, 0.24);
+      color: #a5b4fc;
+    }
+
+    .codeCopyBtn {
+      background: rgba(56, 189, 248, 0.18);
+      color: #38bdf8;
+    }
+  }
+
+  .kindBadge {
+    &.document { background: rgba(56, 189, 248, 0.18); color: #38bdf8; }
+    &.fiscal_daily { background: rgba(192, 132, 252, 0.18); color: #d8b4fe; }
+    &.transaction { background: rgba(59, 130, 246, 0.22); color: #93c5fd; }
+    &.delegation { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
+    &.advance { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+    &.sub_budget { background: rgba(236, 72, 153, 0.18); color: #f472b6; }
+    &.transfer { background: rgba(99, 102, 241, 0.22); color: #a5b4fc; }
+    &.deposit { background: rgba(34, 197, 94, 0.18); color: #4ade80; }
+  }
+
+  .viaTag {
+    background: rgba(236, 72, 153, 0.18);
+    color: #f472b6;
+  }
+
+  .codeTag {
+    background: rgba(56, 189, 248, 0.18);
+    color: #38bdf8;
+  }
+}

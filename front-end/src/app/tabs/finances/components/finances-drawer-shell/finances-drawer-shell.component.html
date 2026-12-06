@@ -1,0 +1,85 @@
+<div class="embeddedDrawerShell">
+  <div class="drawerHeaderBar">
+    <div class="drawerTitleGroup">
+      <h4 class="drawerTitle">{{ title }}</h4>
+      <span class="drawerBadgeChip" *ngIf="badge">{{ badge }}</span>
+      <span class="dirtyIndicator" *ngIf="isDirty">• {{ 'FINANCES.DOCUMENTS.UNSAVED_BADGE' | translate }}</span>
+    </div>
+
+    <div class="drawerHeaderControls">
+      <div class="leftPaneSwitch" role="group" *ngIf="showPaneSwitch">
+        <button
+          type="button"
+          class="paneSwitchBtn"
+          [class.active]="leftPaneMode === 'TABLE'"
+          (click)="leftPaneModeChange.emit('TABLE')"
+          [title]="'FINANCES.DOCUMENTS.WORKSPACE_SHOW_TABLE' | translate"
+        >
+          <ion-icon name="list-outline"></ion-icon>
+          <span>{{ 'FINANCES.DOCUMENTS.WORKSPACE_PANE_TABLE' | translate }}</span>
+        </button>
+        <button
+          type="button"
+          class="paneSwitchBtn"
+          [class.active]="leftPaneMode === 'PREVIEW'"
+          (click)="leftPaneModeChange.emit('PREVIEW')"
+          [title]="'FINANCES.DOCUMENTS.WORKSPACE_SHOW_PREVIEW' | translate"
+        >
+          <ion-icon name="document-outline"></ion-icon>
+          <span>{{ 'FINANCES.DOCUMENTS.WORKSPACE_PANE_PREVIEW' | translate }}</span>
+        </button>
+      </div>
+
+      <div class="navSiblingGroup" *ngIf="showNavigation">
+        <button
+          type="button"
+          class="navSiblingBtn"
+          [disabled]="!hasPrev"
+          (click)="navigate.emit('PREV')"
+          [title]="'FINANCES.DOCUMENTS.PREV_DOCUMENT' | translate"
+        >
+          <ion-icon name="chevron-up-outline"></ion-icon>
+        </button>
+        <button
+          type="button"
+          class="navSiblingBtn"
+          [disabled]="!hasNext"
+          (click)="navigate.emit('NEXT')"
+          [title]="'FINANCES.DOCUMENTS.NEXT_DOCUMENT' | translate"
+        >
+          <ion-icon name="chevron-down-outline"></ion-icon>
+        </button>
+      </div>
+
+      <button
+        type="button"
+        class="closeDrawerBtn"
+        (click)="closeClicked.emit()"
+        [title]="'COMMON.CLOSE' | translate"
+      >
+        <ion-icon name="close"></ion-icon>
+      </button>
+    </div>
+  </div>
+
+  <div class="drawerScrollBody">
+    <ng-content></ng-content>
+  </div>
+
+  <div class="drawerFooterBar">
+    <div class="modalFooterActions">
+      <ion-button fill="clear" color="medium" (click)="closeClicked.emit()">
+        {{ 'COMMON.CLOSE' | translate }}
+      </ion-button>
+      <ion-button
+        *ngIf="showSaveButton"
+        fill="solid"
+        color="primary"
+        [disabled]="!canEdit || !canSubmit || isSaving"
+        (click)="saveClicked.emit()"
+      >
+        {{ saveLabel || ('COMMON.SAVE' | translate) }}
+      </ion-button>
+    </div>
+  </div>
+</div>

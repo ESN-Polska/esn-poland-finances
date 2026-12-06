@@ -1,0 +1,397 @@
+<div class="transactionsSubtabContainer" [class.workspaceOpen]="isDesktopWorkspaceOpen">
+  <div class="txContent" *ngIf="!isDesktopWorkspaceOpen">
+    <ng-container *ngTemplateOutlet="txMainContentTpl"></ng-container>
+  </div>
+
+  <app-finances-split-workspace
+    *ngIf="isDesktopWorkspaceOpen"
+    leftPaneMode="TABLE"
+    (viewportShrink)="onDesktopViewportShrink()"
+  >
+    <div workspace-left class="txContent">
+      <ng-container *ngTemplateOutlet="txMainContentTpl"></ng-container>
+    </div>
+
+    <app-transaction-options-modal
+      workspace-drawer
+      [embeddedMode]="true"
+      [transaction]="desktopActiveTx!"
+      [year]="stateService.activeYear"
+      [canEdit]="canEdit && !isArchived"
+      [hasPrevTransaction]="hasPrevDesktopTx"
+      [hasNextTransaction]="hasNextDesktopTx"
+      (navigateTransaction)="onNavigateSiblingTransaction($event)"
+      (savedTransaction)="onDesktopTxSaved($event)"
+      (closedPanel)="onDesktopPanelClosed($event)"
+    ></app-transaction-options-modal>
+  </app-finances-split-workspace>
+
+  <ng-template #txMainContentTpl>
+    <!-- Filters & Search Toolbar -->
+    <div class="toolbarCard">
+      <div class="toolbarTopRow">
+        <div class="searchWrapper">
+          <ion-icon name="search-outline" class="searchIcon"></ion-icon>
+          <input
+            type="text"
+            class="searchInput"
+            [ngModel]="searchQuery"
+            (ngModelChange)="onSearchChange($event)"
+            [placeholder]="'FINANCES.TRANSACTIONS.SEARCH_PLACEHOLDER' | translate"
+          />
+          <button *ngIf="searchQuery" class="clearBtn" (click)="clearSearch()">
+            <ion-icon name="close-circle"></ion-icon>
+          </button>
+        </div>
+
+        <div class="toolbarActions">
+          <ion-button
+            *ngIf="stateService.canExport"
+            fill="outline"
+            size="small"
+            color="medium"
+            (click)="exportTransactions('CSV')"
+            [title]="'FINANCES.EXPORT.CSV_TITLE' | translate"
+          >
+            <ion-icon slot="start" name="download-outline"></ion-icon>
+            CSV
+          </ion-button>
+          <ion-button
+            *ngIf="stateService.canExport"
+            fill="outline"
+            size="small"
+            color="medium"
+            (click)="exportTransactions('PDF')"
+            [title]="'FINANCES.EXPORT.PDF_TITLE' | translate"
+          >
+            <ion-icon slot="start" name="document-text-outline"></ion-icon>
+            PDF
+          </ion-button>
+
+          <ion-button
+            *ngIf="canEdit && !isArchived"
+            fill="solid"
+            color="primary"
+            class="importBtn"
+            (click)="openImportModal()"
+          >
+            <ion-icon slot="start" name="cloud-upload-outline"></ion-icon>
+            {{ 'FINANCES.TRANSACTIONS.IMPORT_CSV_BTN' | translate }}
+          </ion-button>
+        </div>
+      </div>
+
+      <div class="filterDropdowns">
+        <!-- Currency Filter -->
+        <div class="dropdownGroup">
+          <span class="dropdownLabel">{{ 'COMMON.CURRENCY' | translate }}:</span>
+          <ion-select
+            interface="popover"
+            class="filterSelect currencySelect"
+            [(ngModel)]="currencyFilter"
+            (ngModelChange)="onFilterChange()"
+          >
+            <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
+            <ion-select-option value="PLN">PLN</ion-select-option>
+            <ion-select-option value="EUR">EUR</ion-select-option>
+          </ion-select>
+        </div>
+
+        <!-- Settlement Status Filter -->
+        <div class="dropdownGroup">
+          <span class="dropdownLabel">{{ 'COMMON.STATUS' | translate }}:</span>
+          <ion-select
+            interface="popover"
+            class="filterSelect statusSelect"
+            [(ngModel)]="settlementFilter"
+            (ngModelChange)="onFilterChange()"
+          >
+            <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
+            <ion-select-option value="SETTLED">{{ 'FINANCES.TRANSACTIONS.STATUS_SETTLED' | translate }}</ion-select-option>
+            <ion-select-option value="DISCREPANCY">{{ 'FINANCES.DOCUMENTS.STATUS_DISCREPANCY' | translate }}</ion-select-option>
+            <ion-select-option value="UNSETTLED">{{ 'FINANCES.TRANSACTIONS.STATUS_UNSETTLED' | translate }}</ion-select-option>
+          </ion-select>
+        </div>
+
+        <!-- Date Range Filter -->
+        <div class="dropdownGroup dateRangeGroup">
+          <span class="dropdownLabel">{{ 'COMMON.FROM' | translate }}:</span>
+          <input
+            type="date"
+            class="dateFilterInput"
+            [(ngModel)]="dateFrom"
+            (ngModelChange)="onFilterChange()"
+          />
+          <span class="dropdownLabel">{{ 'FINANCES.DATE_TO' | translate }}:</span>
+          <input
+            type="date"
+            class="dateFilterInput"
+            [(ngModel)]="dateTo"
+            (ngModelChange)="onFilterChange()"
+          />
+          <button
+            *ngIf="dateFrom || dateTo"
+            type="button"
+            class="clearDateBtn"
+            (click)="clearDateFilter()"
+            [title]="'COMMON.CLEAR' | translate"
+          >
+            <ion-icon name="close-circle"></ion-icon>
+          </button>
+        </div>
+
+        <!-- Sort Order -->
+        <div class="dropdownGroup">
+          <span class="dropdownLabel">{{ 'FINANCES.SORT.LABEL' | translate }}:</span>
+          <ion-select
+            interface="popover"
+            class="filterSelect sortSelect"
+            [(ngModel)]="sortOrder"
+            (ngModelChange)="onFilterChange()"
+          >
+            <ion-select-option value="desc">{{ 'FINANCES.SORT.NEWEST' | translate }}</ion-select-option>
+            <ion-select-option value="asc">{{ 'FINANCES.SORT.OLDEST' | translate }}</ion-select-option>
+          </ion-select>
+        </div>
+      </div>
+    </div>
+
+    <!-- Transactions Table -->
+    <div class="tableCard" #tableCard>
+      <ion-progress-bar
+        *ngIf="isFetchingPage && !initialLoading"
+        type="indeterminate"
+        color="primary"
+        class="tableProgressBar"
+      ></ion-progress-bar>
+
+      <!-- Initial Skeleton Loading -->
+      <div class="tableWrapper" *ngIf="initialLoading">
+        <table class="modernTable">
+          <thead>
+            <tr>
+              <th class="colIndex">{{ 'COMMON.NO_LP' | translate }}</th>
+              <th class="colDate">{{ 'FINANCES.TRANSACTIONS.COL_DATE' | translate }}</th>
+              <th class="colParty">{{ 'COMMON.SENDER_RECIPIENT' | translate }}</th>
+              <th class="colTitle">{{ 'COMMON.OPERATION_TITLE' | translate }}</th>
+              <th class="colAmount">{{ 'COMMON.AMOUNT' | translate }}</th>
+              <th class="colCurrency">{{ 'COMMON.CURRENCY' | translate }}</th>
+              <th class="colCode">{{ 'COMMON.LINKED' | translate }}</th>
+              <th class="colStatus">{{ 'COMMON.STATUS' | translate }}</th>
+              <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'COMMON.OPTIONS' | translate }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let _ of skeletonRows" class="skeletonRow">
+              <td class="colIndex"><ion-skeleton-text [animated]="true" style="width: 24px; height: 14px;"></ion-skeleton-text></td>
+              <td class="colDate"><ion-skeleton-text [animated]="true" style="width: 78px; height: 14px;"></ion-skeleton-text></td>
+              <td class="colParty"><ion-skeleton-text [animated]="true" style="width: 150px; height: 16px;"></ion-skeleton-text></td>
+              <td class="colTitle"><ion-skeleton-text [animated]="true" style="width: 220px; height: 16px;"></ion-skeleton-text></td>
+              <td class="colAmount"><ion-skeleton-text [animated]="true" style="width: 82px; height: 16px; margin-left: auto;"></ion-skeleton-text></td>
+              <td class="colCurrency"><ion-skeleton-text [animated]="true" style="width: 38px; height: 20px; margin: 0 auto; border-radius: 6px;"></ion-skeleton-text></td>
+              <td class="colCode"><ion-skeleton-text [animated]="true" style="width: 96px; height: 22px; border-radius: 8px;"></ion-skeleton-text></td>
+              <td class="colStatus"><ion-skeleton-text [animated]="true" style="width: 76px; height: 22px; border-radius: 12px;"></ion-skeleton-text></td>
+              <td class="colActions" *ngIf="canEdit && !isArchived"><ion-skeleton-text [animated]="true" style="width: 96px; height: 28px; border-radius: 8px;"></ion-skeleton-text></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="tableWrapper" [class.isFetching]="isFetchingPage" *ngIf="!initialLoading && transactions.length > 0">
+        <table class="modernTable">
+          <thead>
+            <tr>
+              <th class="colIndex">{{ 'COMMON.NO_LP' | translate }}</th>
+              <th class="colDate">{{ 'FINANCES.TRANSACTIONS.COL_DATE' | translate }}</th>
+              <th class="colParty">{{ 'COMMON.SENDER_RECIPIENT' | translate }}</th>
+              <th class="colTitle">{{ 'COMMON.OPERATION_TITLE' | translate }}</th>
+              <th class="colAmount">{{ 'COMMON.AMOUNT' | translate }}</th>
+              <th class="colCurrency">{{ 'COMMON.CURRENCY' | translate }}</th>
+              <th class="colCode">{{ 'COMMON.LINKED' | translate }}</th>
+              <th class="colStatus">{{ 'COMMON.STATUS' | translate }}</th>
+              <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'COMMON.OPTIONS' | translate }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              *ngFor="let tx of transactions; let i = index; trackBy: trackByTxId"
+              [id]="'tx-' + tx.id"
+              [class.highlightedRow]="highlightedTxId === tx.id"
+              [class.activeDesktopRow]="isDesktopWorkspaceOpen && desktopActiveTx?.id === tx.id"
+              (click)="openTransactionOptionsModal(tx)"
+              class="clickableRow"
+            >
+              <!-- Row index -->
+              <td class="colIndex">{{ sortOrder === 'asc' ? ((currentPage - 1) * pageSize + i + 1) : (totalItems - ((currentPage - 1) * pageSize + i)) }}</td>
+
+              <!-- Date -->
+              <td class="colDate">
+                <span class="mainDate">{{ tx.bookingDate | appDate }}</span>
+                <span class="subDate" *ngIf="tx.valueDate && tx.valueDate !== tx.bookingDate">{{ 'FINANCES.TRANSACTIONS.VALUE_DATE' | translate:{ date: (tx.valueDate | appDate) } }}</span>
+              </td>
+
+              <!-- Counterparty -->
+              <td class="colParty">
+                <span class="partyName">{{ tx.counterparty || '-' }}</span>
+              </td>
+
+              <!-- Title -->
+              <td class="colTitle">
+                <span class="titleText">{{ tx.title }}</span>
+                <span class="txNotes" *ngIf="tx.notes">{{ tx.notes }}</span>
+              </td>
+
+              <!-- Amount -->
+              <td class="colAmount" [class.negative]="tx.amount < 0" [class.positive]="tx.amount > 0">
+                {{ tx.amount | financeNumber:{ forceSign: true } }}
+              </td>
+
+              <!-- Currency -->
+              <td class="colCurrency">
+                <span
+                  class="currencyBadge"
+                  [class.pln]="(tx.currency || 'PLN') === 'PLN'"
+                  [class.eur]="tx.currency === 'EUR'"
+                  [title]="tx.currency === 'EUR' && tx.exchangeRate ? ('1 EUR = ' + tx.exchangeRate + ' PLN (' + (tx.exchangeDate || '') + ')') : ''"
+                >
+                  {{ tx.currency || 'PLN' }}
+                </span>
+              </td>
+
+              <!-- Linked documents / delegations / fiscal reports OR direct budget codes -->
+              <td class="colCode">
+                <!-- Case 1: Linked documents / delegations / fiscal reports -->
+                <div *ngIf="tx.settlements?.length" class="settlementsBadgeGroup">
+                  <button
+                    *ngFor="let s of tx.settlements"
+                    type="button"
+                    class="linkedPillBtn"
+                    [class.docPill]="s.targetType === 'DOCUMENT'"
+                    [class.delPill]="s.targetType === 'DELEGATION'"
+                    [class.advPill]="s.targetType === 'ADVANCE'"
+                    [class.fiscalPill]="s.targetType === 'FISCAL_DAILY_REPORT'"
+                    (click)="jumpToSettlement(s, $event)"
+                    [title]="getSettlementTitle(s, tx)"
+                  >
+                    <ion-icon
+                      [name]="
+                        s.targetType === 'DOCUMENT'
+                          ? 'document-text-outline'
+                          : s.targetType === 'DELEGATION'
+                          ? 'airplane-outline'
+                          : s.targetType === 'ADVANCE'
+                          ? 'wallet-outline'
+                          : 'receipt-outline'
+                      "
+                    ></ion-icon>
+                    <span class="pillText">{{ getSettlementLabel(s) }}</span>
+                    <span class="pillAmt" *ngIf="tx.settlements.length > 1 || (s.allocatedAmount && (s.allocatedAmount - (tx.amount < 0 ? -tx.amount : tx.amount) > 0.01 || (tx.amount < 0 ? -tx.amount : tx.amount) - s.allocatedAmount > 0.01))">
+                      {{ s.allocatedAmount | number:'1.2-2' }}
+                    </span>
+                  </button>
+                </div>
+
+                <!-- Case 2: Direct multi-code split (or direct code splits combined with settlements) -->
+                <div
+                  *ngIf="tx.directCodeSplits?.length && (tx.directCodeSplits.length > 1 || tx.settlements?.length)"
+                  class="splitBadgeGroup"
+                >
+                  <button
+                    *ngFor="let sp of tx.directCodeSplits"
+                    type="button"
+                    class="codeBadgeBtn"
+                    (click)="jumpToBudgetLine(sp.code); $event.stopPropagation()"
+                    [title]="getSplitTooltip(tx)"
+                  >
+                    <ion-icon name="git-branch-outline"></ion-icon>
+                    <span>{{ sp.code }}</span>
+                    <span class="splitAmt">{{ sp.amount | number:'1.2-2' }}</span>
+                  </button>
+                </div>
+
+                <!-- Case 3: Single direct code (when no settlements are linked) -->
+                <div *ngIf="!tx.settlements?.length && ((tx.directBudgetCode && !tx.directCodeSplits?.length) || tx.directCodeSplits?.length === 1)" class="codeWrapper">
+                  <button
+                    type="button"
+                    class="codeBadgeBtn"
+                    (click)="jumpToBudgetLine(tx.directBudgetCode || tx.directCodeSplits![0].code); $event.stopPropagation()"
+                    [title]="tx.directCodeSplits?.length === 1 ? getSplitTooltip(tx) : ('COMMON.BUDGET_LINE' | translate)"
+                  >
+                    <ion-icon name="pricetag-outline"></ion-icon>
+                    <span>{{ tx.directBudgetLineCode || tx.directCodeSplits![0].code }}</span>
+                    <span class="splitAmt" *ngIf="isSingleDirectSplitPartial(tx)">
+                      {{ tx.directCodeSplits![0].amount | number:'1.2-2' }}
+                    </span>
+                  </button>
+                </div>
+
+                <!-- Case 4: Unassigned -->
+                <span class="unassignedBadge" *ngIf="!tx.settlements?.length && !tx.directBudgetCode && !tx.directCodeSplits?.length">
+                  {{ 'FINANCES.TRANSACTIONS.UNASSIGNED' | translate }}
+                </span>
+              </td>
+
+              <!-- Status -->
+              <td class="colStatus">
+                <span
+                  class="txStatusBadge"
+                  [class.settled]="tx.settlementStatus === 'SETTLED'"
+                  [class.discrepancy]="tx.reconciliationStatus === 'DISCREPANCY'"
+                  [class.unsettled]="tx.settlementStatus !== 'SETTLED' && tx.reconciliationStatus !== 'DISCREPANCY'"
+                >
+                  {{
+                    tx.settlementStatus === 'SETTLED'
+                      ? ('FINANCES.TRANSACTIONS.STATUS_SETTLED' | translate)
+                      : tx.reconciliationStatus === 'DISCREPANCY'
+                      ? ('FINANCES.DOCUMENTS.STATUS_DISCREPANCY' | translate)
+                      : ('FINANCES.TRANSACTIONS.STATUS_UNSETTLED' | translate)
+                  }}
+                </span>
+              </td>
+
+              <!-- Actions -->
+              <td class="colActions" *ngIf="canEdit && !isArchived">
+                <div class="actionsRow" (click)="$event.stopPropagation()">
+                  <button
+                    type="button"
+                    class="actionIconBtn"
+                    (click)="openTransactionOptionsModal(tx)"
+                    [title]="'FINANCES.TRANSACTIONS.OPTIONS_BTN' | translate"
+                  >
+                    <ion-icon name="create-outline"></ion-icon>
+                  </button>
+                  <button
+                    type="button"
+                    class="actionIconBtn dangerBtn"
+                    (click)="confirmDeleteTransaction(tx, $event)"
+                    [title]="'COMMON.DELETE' | translate"
+                  >
+                    <ion-icon name="trash-outline"></ion-icon>
+                  </button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <app-table-pagination
+        *ngIf="!initialLoading && totalItems > 0"
+        [page]="currentPage"
+        [pageSize]="pageSize"
+        [totalItems]="totalItems"
+        [totalPages]="totalPages"
+        [pageSizeOptions]="pageSizeOptions"
+        [disabled]="isFetchingPage"
+        (pageChange)="onPageChange($event)"
+        (pageSizeChange)="onPageSizeChange($event)"
+      ></app-table-pagination>
+
+      <!-- Empty state -->
+      <div class="emptyState" *ngIf="!initialLoading && transactions.length === 0">
+        <ion-icon name="receipt-outline"></ion-icon>
+        <p>{{ 'FINANCES.TRANSACTIONS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
+      </div>
+    </div>
+  </ng-template>
+</div>

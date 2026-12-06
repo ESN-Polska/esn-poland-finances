@@ -1,0 +1,1101 @@
+<ion-content class="formContent ion-padding">
+  <div class="formContainer">
+    <!-- Header -->
+    <div class="formHeader">
+      <div class="headerLeft">
+        <ion-button fill="clear" class="backBtn" (click)="goBack()">
+          <ion-icon slot="icon-only" name="arrow-back-outline"></ion-icon>
+        </ion-button>
+        <div>
+          <h1 class="pageTitle">
+            {{ (isEditMode ? 'REQUESTS.EDIT_TITLE' : 'REQUESTS.NEW_TITLE') | translate }}
+            <span *ngIf="isEditMode" class="idBadge" [class.isDraftPlaceholder]="isDraft">{{ requestDisplayId }}</span>
+          </h1>
+          <p class="pageSubtitle">{{ 'REQUESTS.FORM_SUBTITLE' | translate }}</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Admin Changes Requested Banner -->
+    <div class="changesAlert" *ngIf="isChangesRequested && request.adminRemarks">
+      <ion-icon name="warning-outline" class="alertIcon"></ion-icon>
+      <div class="alertContent">
+        <h3 class="alertTitle">{{ 'REQUESTS.CHANGES_REQUESTED_TITLE' | translate }}</h3>
+        <p class="alertText">{{ request.adminRemarks }}</p>
+      </div>
+    </div>
+
+    <!-- Guest Notice Banner -->
+    <div class="guestNoticeBanner" *ngIf="appService.currentUser?.isGuest">
+      <div class="guestBannerIcon">
+        <ion-icon name="person-circle-outline"></ion-icon>
+      </div>
+      <div class="guestBannerContent">
+        <h3 class="guestBannerTitle">{{ 'CONFIGURATIONS.GUEST_BANNER_TITLE' | translate }}</h3>
+        <p class="guestBannerSubtitle">
+          {{ (appService.currentUser?.guestPurpose
+            ? ('CONFIGURATIONS.GUEST_BANNER_SUBTITLE' | translate:{ purpose: appService.currentUser?.guestPurpose })
+            : ('CONFIGURATIONS.GUEST_BANNER_SUBTITLE_NO_PURPOSE' | translate)) }}
+        </p>
+        <p *ngIf="appService.currentUser?.guestMaxAmount" class="guestLimit">
+          {{ 'CONFIGURATIONS.GUEST_LIMIT_HELPER' | translate:{ amount: appService.currentUser?.guestMaxAmount } }}
+        </p>
+        <div *ngIf="guestInstructionsText" class="guestInstructionsBox">
+          <p>{{ guestInstructionsText }}</p>
+        </div>
+      </div>
+    </div>
+
+    <form #requestForm="ngForm" (ngSubmit)="save('SUBMITTED')" class="mainForm">
+      <!-- Section 1: General Info -->
+      <div class="formCard">
+        <h2 class="cardTitle">1. {{ 'REQUESTS.SECTIONS.GENERAL_INFO' | translate }}</h2>
+
+        <div class="formGrid">
+          <div class="formGroup">
+            <label class="inputLabel">{{ 'COMMON.POSITION' | translate }} *</label>
+            <input
+              type="text"
+              class="formInput"
+              [class.readOnlyInput]="isPositionLocked"
+              [class.is-invalid]="isFieldInvalid('position')"
+              [readonly]="isPositionLocked"
+              [(ngModel)]="request.position"
+              name="position"
+              maxlength="100"
+              required
+              [placeholder]="'REQUESTS.PLACEHOLDERS.POSITION' | translate"
+            />
+            <span class="errorText" *ngIf="isFieldInvalid('position')">
+              {{ 'REQUESTS.VALIDATION.POSITION_REQUIRED' | translate }}
+            </span>
+          </div>
+
+          <div class="formGroup">
+            <label class="inputLabel">{{ 'COMMON.SOURCE_OF_FUNDING' | translate }} *</label>
+            <input
+              type="text"
+              class="formInput"
+              [class.readOnlyInput]="isSourceOfFundingLocked"
+              [class.is-invalid]="isFieldInvalid('sourceOfFunding')"
+              [readonly]="isSourceOfFundingLocked"
+              [(ngModel)]="request.sourceOfFunding"
+              name="sourceOfFunding"
+              maxlength="100"
+              required
+              [placeholder]="'REQUESTS.PLACEHOLDERS.FUNDING_SOURCE' | translate"
+            />
+            <span class="errorText" *ngIf="isFieldInvalid('sourceOfFunding')">
+              {{ 'REQUESTS.VALIDATION.FUNDING_REQUIRED' | translate }}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section 2: Type of Request Selection -->
+      <div class="formCard">
+        <h2 class="cardTitle">2. {{ 'REQUESTS.SECTIONS.TYPE_SELECTION' | translate }}</h2>
+        <p class="sectionHelp">{{ 'REQUESTS.TYPE_QUESTION' | translate }}</p>
+
+        <div class="typeSelectionGrid">
+          <div
+            *ngIf="isTypeAllowed('INVOICE_REIMBURSEMENT')"
+            class="typeCard"
+            [class.active]="request.requestType === 'INVOICE_REIMBURSEMENT'"
+            (click)="selectType('INVOICE_REIMBURSEMENT')"
+          >
+            <div class="radioCircle"><div class="innerDot"></div></div>
+            <div class="typeInfo">
+              <span class="typeName">{{ 'REQUESTS.TYPES.INVOICE_REIMBURSEMENT' | translate }}</span>
+              <span class="typeDesc">{{ 'REQUESTS.TYPES_DESC.INVOICE_REIMBURSEMENT' | translate }}</span>
+            </div>
+          </div>
+
+          <div
+            *ngIf="isTypeAllowed('INVOICE_TO_PAY')"
+            class="typeCard"
+            [class.active]="request.requestType === 'INVOICE_TO_PAY'"
+            (click)="selectType('INVOICE_TO_PAY')"
+          >
+            <div class="radioCircle"><div class="innerDot"></div></div>
+            <div class="typeInfo">
+              <span class="typeName">{{ 'REQUESTS.TYPES.INVOICE_TO_PAY' | translate }}</span>
+              <span class="typeDesc">{{ 'REQUESTS.TYPES_DESC.INVOICE_TO_PAY' | translate }}</span>
+            </div>
+          </div>
+
+          <div
+            *ngIf="isTypeAllowed('ADVANCE_PAYMENT')"
+            class="typeCard"
+            [class.active]="request.requestType === 'ADVANCE_PAYMENT'"
+            (click)="selectType('ADVANCE_PAYMENT')"
+          >
+            <div class="radioCircle"><div class="innerDot"></div></div>
+            <div class="typeInfo">
+              <span class="typeName">{{ 'REQUESTS.TYPES.ADVANCE_PAYMENT' | translate }}</span>
+              <span class="typeDesc">{{ 'REQUESTS.TYPES_DESC.ADVANCE_PAYMENT' | translate }}</span>
+            </div>
+          </div>
+
+          <div
+            *ngIf="isTypeAllowed('DELEGATION_SETTLEMENT')"
+            class="typeCard"
+            [class.active]="request.requestType === 'DELEGATION_SETTLEMENT'"
+            (click)="selectType('DELEGATION_SETTLEMENT')"
+          >
+            <div class="radioCircle"><div class="innerDot"></div></div>
+            <div class="typeInfo">
+              <span class="typeName">{{ 'REQUESTS.TYPES.DELEGATION_SETTLEMENT' | translate }}</span>
+              <span class="typeDesc">{{ 'REQUESTS.TYPES_DESC.DELEGATION_SETTLEMENT' | translate }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section 3: Conditional Details -->
+
+      <!-- Type A & B: Invoices (Multi-Document Supported) -->
+      <div class="formCard" *ngIf="request.requestType === 'INVOICE_TO_PAY' || request.requestType === 'INVOICE_REIMBURSEMENT'">
+        <div class="cardHeaderRow">
+          <div>
+            <h2 class="cardTitle">3. {{ 'COMMON.DOCUMENTS_BREAKDOWN' | translate }}</h2>
+            <p class="sectionHelp">{{ 'REQUESTS.MULTI_DOC_HELP' | translate }}</p>
+          </div>
+
+          <ion-button
+            fill="outline"
+            size="small"
+            class="addDocBtn"
+            (click)="addDocumentItem()"
+            [disabled]="(request.documents?.length || 0) >= maxDocuments"
+          >
+            <ion-icon slot="start" name="add-outline"></ion-icon>
+            {{ 'REQUESTS.ADD_ANOTHER_DOCUMENT' | translate }}
+          </ion-button>
+        </div>
+
+        <!-- Document Cards List -->
+        <div class="documentsList">
+          <div class="documentItemCard" *ngFor="let doc of request.documents; let i = index">
+            <div class="docCardHeader">
+              <span class="docIndex">{{ 'COMMON.DOCUMENT' | translate }} #{{ i + 1 }}</span>
+              <button
+                *ngIf="(request.documents?.length || 0) > 1"
+                type="button"
+                class="removeDocBtn"
+                (click)="removeDocumentItem(i)"
+              >
+                <ion-icon name="trash-outline"></ion-icon>
+                {{ 'COMMON.REMOVE' | translate }}
+              </button>
+            </div>
+
+            <div class="docGrid">
+              <!-- Top Row: Invoice Number, KSeF, Issued By -->
+              <div class="formGroup fullWidth">
+                <div class="formGrid grid-3">
+                  <!-- Invoice Number -->
+                  <div class="formGroup">
+                    <label class="inputLabel">{{ 'REQUESTS.FIELDS.INVOICE_NUMBER' | translate }} *</label>
+                    <input
+                      type="text"
+                      class="formInput"
+                      [class.is-invalid]="isDocFieldInvalid(doc, 'invoiceNumber')"
+                      [(ngModel)]="doc.invoiceNumber"
+                      [name]="'invoiceNumber_' + i"
+                      maxlength="100"
+                      required
+                      placeholder="FV/2026/01"
+                    />
+                    <span class="errorText" *ngIf="isDocFieldInvalid(doc, 'invoiceNumber')">
+                      {{ 'REQUESTS.VALIDATION.DOC_NUMBER_REQUIRED' | translate }}
+                    </span>
+                  </div>
+
+                  <!-- KSeF Number -->
+                  <div class="formGroup">
+                    <label class="inputLabel">
+                      {{ 'COMMON.KSEF_NUMBER' | translate }}
+                      <span class="optionalLabel">({{ 'COMMON.OPTIONAL' | translate }})</span>
+                    </label>
+                    <input
+                      type="text"
+                      class="formInput font-mono"
+                      [(ngModel)]="doc.ksefNumber"
+                      [name]="'ksefNumber_' + i"
+                      maxlength="100"
+                      placeholder="1234567890-20260101-XXXXXXXXXXXX-XX"
+                    />
+                  </div>
+
+                  <!-- Issued By -->
+                  <div class="formGroup">
+                    <label class="inputLabel">{{ 'REQUESTS.FIELDS.ISSUED_BY' | translate }} *</label>
+                    <input
+                      type="text"
+                      class="formInput"
+                      [class.is-invalid]="isDocFieldInvalid(doc, 'issuedBy')"
+                      [(ngModel)]="doc.issuedBy"
+                      [name]="'issuedBy_' + i"
+                      maxlength="100"
+                      required
+                      [placeholder]="'REQUESTS.PLACEHOLDERS.ISSUED_BY' | translate"
+                    />
+                    <span class="errorText" *ngIf="isDocFieldInvalid(doc, 'issuedBy')">
+                      {{ 'REQUESTS.VALIDATION.ISSUER_REQUIRED' | translate }}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Dates Row -->
+              <div class="formGroup fullWidth">
+                <div [ngClass]="['formGrid', (request.requestType === 'INVOICE_REIMBURSEMENT' && doc.hasDifferentSaleDate) ? 'grid-4' : 'grid-3']">
+                  <!-- Issued On -->
+                  <div class="formGroup">
+                    <label class="inputLabel">{{ 'COMMON.ISSUED_ON' | translate }} *</label>
+                    <input
+                      type="date"
+                      class="formInput"
+                      [class.is-invalid]="isDocFieldInvalid(doc, 'issuedOn')"
+                      [(ngModel)]="doc.issuedOn"
+                      [name]="'issuedOn_' + i"
+                      (change)="onForeignDateChange(doc)"
+                      required
+                    />
+                    <span class="errorText" *ngIf="isDocFieldInvalid(doc, 'issuedOn')">
+                      {{ 'REQUESTS.VALIDATION.ISSUE_DATE_REQUIRED' | translate }}
+                    </span>
+                    <!-- Sale Date Checkbox (for INVOICE_REIMBURSEMENT) -->
+                    <label *ngIf="request.requestType === 'INVOICE_REIMBURSEMENT'" style="display: flex; align-items: center; gap: 8px; font-size: 0.85rem; cursor: pointer; margin-top: 8px;">
+                      <input type="checkbox" [(ngModel)]="doc.hasDifferentSaleDate" [name]="'hasDifferentSaleDate_' + i" (change)="onForeignDateChange(doc)" />
+                      {{ 'REQUESTS.FIELDS.DIFFERENT_SALE_DATE' | translate }}
+                    </label>
+                  </div>
+
+                  <!-- Sale Date Input -->
+                  <div class="formGroup" *ngIf="request.requestType === 'INVOICE_REIMBURSEMENT' && doc.hasDifferentSaleDate">
+                    <label class="inputLabel">{{ 'REQUESTS.FIELDS.SALE_DATE' | translate }} *</label>
+                    <input
+                      type="date"
+                      class="formInput"
+                      [class.is-invalid]="isDocFieldInvalid(doc, 'saleDate')"
+                      [(ngModel)]="doc.saleDate"
+                      [name]="'saleDate_' + i"
+                      (change)="onForeignDateChange(doc)"
+                      required
+                    />
+                    <span class="errorText" *ngIf="isDocFieldInvalid(doc, 'saleDate')">
+                      {{ 'REQUESTS.VALIDATION.SALE_DATE_REQUIRED' | translate }}
+                    </span>
+                  </div>
+
+                  <!-- Type A: Payment Deadline -->
+                  <div class="formGroup" *ngIf="request.requestType === 'INVOICE_TO_PAY'">
+                    <label class="inputLabel">{{ 'COMMON.PAYMENT_DEADLINE' | translate }} *</label>
+                    <input
+                      type="date"
+                      class="formInput"
+                      [class.is-invalid]="isDocFieldInvalid(doc, 'paymentDeadline')"
+                      [(ngModel)]="doc.paymentDeadline"
+                      [name]="'paymentDeadline_' + i"
+                      required
+                    />
+                    <span class="errorText" *ngIf="isDocFieldInvalid(doc, 'paymentDeadline')">
+                      {{ 'REQUESTS.VALIDATION.DEADLINE_REQUIRED' | translate }}
+                    </span>
+                  </div>
+
+                  <!-- Type B: Paid On -->
+                  <div class="formGroup" *ngIf="request.requestType === 'INVOICE_REIMBURSEMENT'">
+                    <label class="inputLabel">{{ 'COMMON.PAID_ON' | translate }} *</label>
+                    <input
+                      type="date"
+                      class="formInput"
+                      [class.is-invalid]="isDocFieldInvalid(doc, 'paidOn')"
+                      [(ngModel)]="doc.paidOn"
+                      [name]="'paidOn_' + i"
+                      required
+                    />
+                    <span class="errorText" *ngIf="isDocFieldInvalid(doc, 'paidOn')">
+                      {{ 'REQUESTS.VALIDATION.PAID_ON_REQUIRED' | translate }}
+                    </span>
+                  </div>
+                  
+                  <!-- Currency -->
+                  <div class="formGroup">
+                    <label class="inputLabel">{{ 'COMMON.CURRENCY' | translate }} *</label>
+                    <select
+                      class="formInput"
+                      [(ngModel)]="doc.currency"
+                      [name]="'currency_' + i"
+                      (change)="onCurrencyChange(doc)"
+                    >
+                      <option value="PLN">PLN</option>
+                      <option value="EUR">EUR</option>
+                      <option disabled *ngIf="request.requestType === 'INVOICE_REIMBURSEMENT' && availableCurrencies.length > 0">──────────</option>
+                      <ng-container *ngIf="request.requestType === 'INVOICE_REIMBURSEMENT'">
+                        <option *ngFor="let curr of availableCurrencies" [value]="curr">{{ curr }}</option>
+                      </ng-container>
+                    </select>
+                    <!-- NBP Exchange Rate Info -->
+                    <div *ngIf="doc.currency !== 'PLN' && doc.currency !== 'EUR' && doc.exchangeRate" style="font-size: 0.85rem; color: var(--ion-color-medium, #92949c); margin-top: 4px; text-align: center;">
+                      Exchange Rate: <a [href]="'https://api.nbp.pl/api/exchangerates/rates/A/' + doc.originalCurrency + '/' + doc.exchangeDate + '/'" target="_blank" rel="noopener noreferrer" style="color: var(--ion-color-primary, #3880ff); text-decoration: none;">{{ doc.exchangeRate }}</a>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+
+
+              <!-- Amounts Row -->
+              <div class="formGroup fullWidth">
+                <div class="formGrid grid-3">
+                  <!-- Gross Amount -->
+                  <div class="formGroup">
+                    <label class="inputLabel">
+                      {{ 'REQUESTS.FIELDS.GROSS_AMOUNT' | translate }} *
+                    </label>
+                    
+                    <div class="currencyInputWrapper">
+                      <!-- Input for PLN or EUR -->
+                      <input
+                        *ngIf="doc.currency === 'PLN' || doc.currency === 'EUR'"
+                        type="text"
+                        inputmode="decimal"
+                        class="formInput font-bold"
+                        [class.is-invalid]="isDocFieldInvalid(doc, 'grossAmount')"
+                        [(ngModel)]="doc.grossAmount"
+                        [name]="'grossAmount_' + i"
+                        (input)="recalculateTotals()"
+                        maxlength="15"
+                        required
+                        placeholder="0,00"
+                      />
+
+                      <!-- Input for Foreign Currency -->
+                      <input
+                        *ngIf="doc.currency !== 'PLN' && doc.currency !== 'EUR'"
+                        type="text"
+                        inputmode="decimal"
+                        class="formInput font-bold"
+                        [class.is-invalid]="isDocFieldInvalid(doc, 'grossAmount')"
+                        [(ngModel)]="doc.originalAmount"
+                        [name]="'originalAmount_' + i"
+                        (input)="onForeignAmountChange(doc)"
+                        maxlength="15"
+                        required
+                        placeholder="0,00"
+                      />
+                      <span class="currencySuffix">{{ doc.currency !== 'PLN' && doc.currency !== 'EUR' ? doc.originalCurrency : doc.currency }}</span>
+                    </div>
+                    
+                    <span class="errorText" *ngIf="isDocFieldInvalid(doc, 'grossAmount')">
+                      {{ 'REQUESTS.VALIDATION.AMOUNT_GREATER_ZERO' | translate }}
+                    </span>
+                    
+                    <!-- Conversion UI Helper Text -->
+                    <div *ngIf="doc.currency !== 'PLN' && doc.currency !== 'EUR' && doc.exchangeRate" style="font-size: 0.85rem; color: var(--ion-color-medium, #92949c); margin-top: 4px; text-align: center;">
+                      Calculated as {{ (doc.grossAmount || 0) | number:'1.2-2' }} PLN
+                    </div>
+                  </div>
+
+                  <!-- VAT Amount -->
+                  <div class="formGroup">
+                    <label class="inputLabel">{{ 'COMMON.VAT_AMOUNT' | translate }} *</label>
+                    <div class="currencyInputWrapper">
+                      <!-- Input for PLN or EUR -->
+                      <input
+                        *ngIf="doc.currency === 'PLN' || doc.currency === 'EUR'"
+                        type="text"
+                        inputmode="decimal"
+                        class="formInput"
+                        [class.is-invalid]="isDocFieldInvalid(doc, 'vatAmount')"
+                        [(ngModel)]="doc.vatAmount"
+                        [name]="'vatAmount_' + i"
+                        (input)="recalculateTotals()"
+                        maxlength="15"
+                        required
+                        placeholder="0,00"
+                      />
+
+                      <!-- Input for Foreign Currency -->
+                      <input
+                        *ngIf="doc.currency !== 'PLN' && doc.currency !== 'EUR'"
+                        type="text"
+                        inputmode="decimal"
+                        class="formInput"
+                        [class.is-invalid]="isDocFieldInvalid(doc, 'vatAmount')"
+                        [(ngModel)]="doc.originalVatAmount"
+                        [name]="'originalVatAmount_' + i"
+                        (input)="onForeignAmountChange(doc)"
+                        maxlength="15"
+                        required
+                        placeholder="0,00"
+                      />
+                      <span class="currencySuffix">{{ doc.currency !== 'PLN' && doc.currency !== 'EUR' ? doc.originalCurrency : doc.currency }}</span>
+                    </div>
+
+                    <span class="errorText" *ngIf="isDocFieldInvalid(doc, 'vatAmount')">
+                      {{ getVatValidationMessage(doc) | translate }}
+                    </span>
+
+                    <!-- Conversion UI Helper Text for VAT -->
+                    <div *ngIf="doc.currency !== 'PLN' && doc.currency !== 'EUR' && doc.exchangeRate" style="font-size: 0.85rem; color: var(--ion-color-medium, #92949c); margin-top: 4px; text-align: center;">
+                      Calculated as {{ (doc.vatAmount || 0) | number:'1.2-2' }} PLN
+                    </div>
+                  </div>
+
+                  <!-- Net Amount (Calculated Display) -->
+                  <div class="formGroup">
+                    <label class="inputLabel">{{ 'REQUESTS.FIELDS.NET_AMOUNT' | translate }}</label>
+                    <div class="currencyInputWrapper">
+                      <input
+                        type="text"
+                        readonly
+                        tabindex="-1"
+                        class="formInput font-mono readOnlyInput"
+                        [value]="(getDocNet(doc) | number:'1.2-2')"
+                      />
+                      <span class="currencySuffix">{{ doc.currency !== 'PLN' && doc.currency !== 'EUR' ? doc.originalCurrency : doc.currency }}</span>
+                    </div>
+
+                    <!-- Conversion UI Helper Text for Net Amount -->
+                    <div *ngIf="doc.currency !== 'PLN' && doc.currency !== 'EUR' && doc.exchangeRate" style="font-size: 0.85rem; color: var(--ion-color-medium, #92949c); margin-top: 4px; text-align: center;">
+                      Calculated as {{ getDocNetPLN(doc) | number:'1.2-2' }} PLN
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Type A: Seller Bank Details -->
+              <div class="formGroup fullWidth" *ngIf="request.requestType === 'INVOICE_TO_PAY'">
+                <label class="inputLabel">{{ 'REQUESTS.FIELDS.SELLER_BANK_DETAILS' | translate }} *</label>
+                <input
+                  type="text"
+                  class="formInput font-mono"
+                  [class.is-invalid]="isDocFieldInvalid(doc, 'bankAccountDetails')"
+                  [(ngModel)]="doc.bankAccountDetails"
+                  (input)="onSellerIbanInput($event, doc)"
+                  [name]="'bankAccountDetails_' + i"
+                  maxlength="34"
+                  required
+                  placeholder="00 0000 0000 0000 0000 0000 0000 (lub PL...)"
+                />
+                <span class="errorText" *ngIf="isDocFieldInvalid(doc, 'bankAccountDetails')">
+                  {{ (!doc.bankAccountDetails?.trim() ? 'REQUESTS.VALIDATION.SELLER_BANK_REQUIRED' : 'REQUESTS.VALIDATION.INVALID_DOMESTIC_ACCOUNT') | translate }}
+                </span>
+              </div>
+
+              <!-- Explanation -->
+              <div class="formGroup fullWidth">
+                <label class="inputLabel">{{ 'REQUESTS.FIELDS.EXPLANATION' | translate }}</label>
+                <textarea
+                  class="formTextarea"
+                  rows="2"
+                  [(ngModel)]="doc.explanation"
+                  [name]="'explanation_' + i"
+                  maxlength="500"
+                  [placeholder]="'REQUESTS.PLACEHOLDERS.EXPLANATION' | translate"
+                ></textarea>
+              </div>
+
+              <!-- File Upload for Invoice/Receipt -->
+              <div class="formGroup fullWidth">
+                <label class="inputLabel">{{ 'REQUESTS.FIELDS.INVOICE_FILE' | translate }} *</label>
+                <div class="fileUploadBox" [class.is-invalid]="isDocFieldInvalid(doc, 'attachment')">
+                  <input
+                    type="file"
+                    class="hiddenFileInput"
+                    #invoiceFileInput
+                    (change)="onFileSelected($event, doc, 'attachment')"
+                    accept=".pdf,image/png,image/jpeg"
+                  />
+                  <div *ngIf="!doc.attachment" class="uploadPlaceholder" (click)="invoiceFileInput.click()">
+                    <ion-icon name="cloud-upload-outline"></ion-icon>
+                    <span>{{ 'REQUESTS.CLICK_TO_UPLOAD' | translate }}</span>
+                    <span class="fileHints">(PDF, PNG, JPG &le; {{ MAX_FILE_SIZE_MB }}MB)</span>
+                  </div>
+                  <div *ngIf="doc.attachment" class="fileAttachedRow">
+                    <ion-icon name="document-text-outline" class="docIcon"></ion-icon>
+                    <span class="attachedName">{{ doc.attachment.fileName }}</span>
+                    <button type="button" class="removeFileBtn" (click)="removeAttachment(doc, 'attachment')">
+                      <ion-icon name="close-circle"></ion-icon>
+                    </button>
+                  </div>
+                </div>
+                <span class="errorText" *ngIf="isDocFieldInvalid(doc, 'attachment')">
+                  {{ 'REQUESTS.VALIDATION.INVOICE_FILE_REQUIRED' | translate }}
+                </span>
+              </div>
+
+              <!-- Type B: Proof of Payment Attachment -->
+              <div class="formGroup fullWidth" *ngIf="request.requestType === 'INVOICE_REIMBURSEMENT'">
+                <label class="inputLabel">
+                  {{ 'REQUESTS.FIELDS.PROOF_OF_PAYMENT' | translate }}
+                  <span class="optionalLabel">({{ 'COMMON.OPTIONAL' | translate }})</span>
+                </label>
+                <div class="fileUploadBox">
+                  <input
+                    type="file"
+                    class="hiddenFileInput"
+                    #proofFileInput
+                    (change)="onFileSelected($event, doc, 'proofOfPaymentAttachment')"
+                    accept=".pdf,image/png,image/jpeg"
+                  />
+                  <div *ngIf="!doc.proofOfPaymentAttachment" class="uploadPlaceholder" (click)="proofFileInput.click()">
+                    <ion-icon name="cloud-upload-outline"></ion-icon>
+                    <span>{{ 'REQUESTS.ATTACH_PROOF_PAYMENT' | translate }}</span>
+                  </div>
+                  <div *ngIf="doc.proofOfPaymentAttachment" class="fileAttachedRow">
+                    <ion-icon name="checkmark-circle-outline" class="docIcon success"></ion-icon>
+                    <span class="attachedName">{{ doc.proofOfPaymentAttachment.fileName }}</span>
+                    <button type="button" class="removeFileBtn" (click)="removeAttachment(doc, 'proofOfPaymentAttachment')">
+                      <ion-icon name="close-circle"></ion-icon>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Totals Summary Bar (Single Currency) -->
+        <div class="totalsSummaryBar" *ngIf="!isMixedCurrency">
+          <div class="totalItem">
+            <span class="totalLabel">{{ 'REQUESTS.TOTAL_NET_AMOUNT' | translate }}:</span>
+            <span class="totalValue">{{ totalNetAmount | number:'1.2-2' }} {{ request.currency }}</span>
+          </div>
+          <div class="totalItem">
+            <span class="totalLabel">{{ 'REQUESTS.TOTAL_VAT_AMOUNT' | translate }}:</span>
+            <span class="totalValue">{{ request.totalVatAmount | number:'1.2-2' }} {{ request.currency }}</span>
+          </div>
+          <div class="totalItem highlight">
+            <span class="totalLabel">{{ 'REQUESTS.TOTAL_GROSS_AMOUNT' | translate }}:</span>
+            <span class="totalValue font-bold">{{ request.totalGrossAmount | number:'1.2-2' }} {{ request.currency }}</span>
+          </div>
+        </div>
+
+        <!-- Mixed Currency Summaries (Separate PLN and EUR) -->
+        <div class="mixedTotalsContainer" *ngIf="isMixedCurrency">
+          <div class="mixedTotalsHeader">
+            <ion-icon name="swap-horizontal-outline"></ion-icon>
+            <span>{{ 'REQUESTS.MIXED_CURRENCY_SUMMARY' | translate }}</span>
+          </div>
+          <div class="mixedTotalsGrid">
+            <!-- PLN Summary Card -->
+            <div class="currencySummaryCard plnSummaryCard">
+              <div class="cardCurrencyPill plnPill">PLN</div>
+              <div class="currencyMetricRow">
+                <span class="mLabel">{{ 'REQUESTS.TOTAL_NET_AMOUNT' | translate }}:</span>
+                <span class="mVal">{{ totalNetPLN | number:'1.2-2' }} PLN</span>
+              </div>
+              <div class="currencyMetricRow">
+                <span class="mLabel">{{ 'REQUESTS.TOTAL_VAT_AMOUNT' | translate }}:</span>
+                <span class="mVal">{{ totalVatPLN | number:'1.2-2' }} PLN</span>
+              </div>
+              <div class="currencyMetricRow highlight">
+                <span class="mLabel">{{ 'REQUESTS.TOTAL_GROSS_AMOUNT' | translate }}:</span>
+                <span class="mVal font-bold">{{ totalGrossPLN | number:'1.2-2' }} PLN</span>
+              </div>
+            </div>
+
+            <!-- EUR Summary Card -->
+            <div class="currencySummaryCard eurSummaryCard">
+              <div class="cardCurrencyPill eurPill">EUR</div>
+              <div class="currencyMetricRow">
+                <span class="mLabel">{{ 'REQUESTS.TOTAL_NET_AMOUNT' | translate }}:</span>
+                <span class="mVal">{{ totalNetEUR | number:'1.2-2' }} EUR</span>
+              </div>
+              <div class="currencyMetricRow">
+                <span class="mLabel">{{ 'REQUESTS.TOTAL_VAT_AMOUNT' | translate }}:</span>
+                <span class="mVal">{{ totalVatEUR | number:'1.2-2' }} EUR</span>
+              </div>
+              <div class="currencyMetricRow highlight">
+                <span class="mLabel">{{ 'REQUESTS.TOTAL_GROSS_AMOUNT' | translate }}:</span>
+                <span class="mVal font-bold">{{ totalGrossEUR | number:'1.2-2' }} EUR</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Direct Seller Payout Notice for INVOICE_TO_PAY -->
+        <div class="sellerPaymentNotice" *ngIf="request.requestType === 'INVOICE_TO_PAY'">
+          <ion-icon name="information-circle-outline"></ion-icon>
+          <span>{{ 'REQUESTS.DIRECT_SELLER_PAYMENT_NOTE' | translate }}</span>
+        </div>
+      </div>
+
+      <!-- Type C: Advance Payment -->
+      <div class="formCard" *ngIf="request.requestType === 'ADVANCE_PAYMENT'">
+        <h2 class="cardTitle">3. {{ 'REQUESTS.SECTIONS.ADVANCE_PAYMENT_DETAILS' | translate }}</h2>
+
+        <div class="formGrid grid-2" style="grid-template-columns: 100px 1fr;">
+          <!-- Currency -->
+          <div class="formGroup">
+            <label class="inputLabel">{{ 'COMMON.CURRENCY' | translate }} *</label>
+            <select
+              class="formInput"
+              [(ngModel)]="request.currency"
+              name="advanceCurrency"
+              (change)="onAdvanceAmountChange()"
+            >
+              <option value="PLN">PLN</option>
+              <option value="EUR">EUR</option>
+            </select>
+          </div>
+
+          <!-- Requested Amount -->
+          <div class="formGroup">
+            <label class="inputLabel">{{ 'REQUESTS.REQUESTED_AMOUNT' | translate }} *</label>
+            <div class="currencyInputWrapper">
+              <input
+                type="text"
+                inputmode="decimal"
+                class="formInput font-bold"
+                [class.is-invalid]="isFieldInvalid('requestedAmountPLN')"
+                [(ngModel)]="request.requestedAmountPLN"
+                name="requestedAmountPLN"
+                (input)="onAdvanceAmountChange()"
+                (change)="onAdvanceAmountChange()"
+                maxlength="15"
+                required
+                placeholder="0,00"
+              />
+              <span class="currencySuffix">{{ request.currency || 'PLN' }}</span>
+            </div>
+            <span class="errorText" *ngIf="isFieldInvalid('requestedAmountPLN')">
+              {{ 'REQUESTS.VALIDATION.ADVANCE_AMOUNT_REQUIRED' | translate }}
+            </span>
+          </div>
+        </div>
+
+        <div class="formGroup mt-4">
+          <label class="inputLabel">{{ 'COMMON.EXPLANATION_BUDGET' | translate }} *</label>
+          <textarea
+            class="formTextarea"
+            rows="5"
+            [class.is-invalid]="isFieldInvalid('explanationAndBudget')"
+            [(ngModel)]="request.explanationAndBudget"
+            name="explanationAndBudget"
+            maxlength="1500"
+            required
+            [placeholder]="'REQUESTS.PLACEHOLDERS.EXPLANATION_BUDGET' | translate"
+          ></textarea>
+          <span class="errorText" *ngIf="isFieldInvalid('explanationAndBudget')">
+            {{ 'REQUESTS.VALIDATION.EXPLANATION_REQUIRED' | translate }}
+          </span>
+        </div>
+      </div>
+
+      <!-- Type D: Delegation Settlement -->
+      <div class="formCard" *ngIf="request.requestType === 'DELEGATION_SETTLEMENT'">
+        <h2 class="cardTitle">3. {{ 'REQUESTS.SECTIONS.DELEGATION_DETAILS' | translate }}</h2>
+
+        <!-- Filled Delegation Template -->
+        <div class="formGroup">
+          <div class="cardHeaderRow" *ngIf="appService.configurations?.delegationSettlementSheetURL || appService.configurations?.delegationInstructionsURL">
+            <label class="inputLabel">{{ 'REQUESTS.FIELDS.DELEGATION_TEMPLATE_FILE' | translate }} *</label>
+            <div class="headerActionsRow">
+              <a
+                *ngIf="appService.configurations?.delegationSettlementSheetURL"
+                [href]="appService.configurations?.delegationSettlementSheetURL"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inlineAddBtn downloadTemplateLink"
+              >
+                <ion-icon name="cloud-download-outline"></ion-icon>
+                {{ 'REQUESTS.DOWNLOAD_DELEGATION_TEMPLATE' | translate }}
+              </a>
+              <a
+                *ngIf="appService.configurations?.delegationInstructionsURL"
+                [href]="appService.configurations?.delegationInstructionsURL"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inlineAddBtn downloadTemplateLink instructionsLink"
+              >
+                <ion-icon name="help-circle-outline"></ion-icon>
+                {{ 'REQUESTS.DELEGATION_INSTRUCTIONS' | translate }}
+              </a>
+            </div>
+          </div>
+          <label class="inputLabel" *ngIf="!appService.configurations?.delegationSettlementSheetURL && !appService.configurations?.delegationInstructionsURL">
+            {{ 'REQUESTS.FIELDS.DELEGATION_TEMPLATE_FILE' | translate }} *
+          </label>
+          <div class="fileUploadBox" [class.is-invalid]="isFieldInvalid('delegationFormAttachment')">
+            <input
+              type="file"
+              class="hiddenFileInput"
+              #delegationFileInput
+              (change)="onSingleFileSelected($event, 'delegationFormAttachment')"
+              accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+            />
+            <div *ngIf="!request.delegationFormAttachment" class="uploadPlaceholder" (click)="delegationFileInput.click()">
+              <ion-icon name="cloud-upload-outline"></ion-icon>
+              <span>{{ 'REQUESTS.UPLOAD_DELEGATION_TEMPLATE' | translate }}</span>
+            </div>
+            <div *ngIf="request.delegationFormAttachment" class="fileAttachedRow">
+              <ion-icon name="document-text-outline" class="docIcon"></ion-icon>
+              <span class="attachedName">{{ request.delegationFormAttachment.fileName }}</span>
+              <button type="button" class="removeFileBtn" (click)="request.delegationFormAttachment = undefined">
+                <ion-icon name="close-circle"></ion-icon>
+              </button>
+            </div>
+          </div>
+          <span class="errorText" *ngIf="isFieldInvalid('delegationFormAttachment')">
+            {{ 'REQUESTS.VALIDATION.DELEGATION_FILE_REQUIRED' | translate }}
+          </span>
+        </div>
+
+        <!-- Tickets (Multiple Supported) -->
+        <div class="formGroup mt-4">
+          <div class="cardHeaderRow">
+            <label class="inputLabel">{{ 'REQUESTS.FIELDS.TICKETS_FILES' | translate }} *</label>
+            <button type="button" class="inlineAddBtn" (click)="ticketsFileInput.click()">
+              <ion-icon name="add-circle-outline"></ion-icon>
+              {{ 'REQUESTS.ADD_TICKET_FILE' | translate }}
+            </button>
+          </div>
+          <input
+            type="file"
+            multiple
+            class="hiddenFileInput"
+            #ticketsFileInput
+            (change)="onMultipleFilesSelected($event, 'ticketAttachments')"
+            accept=".pdf,image/png,image/jpeg"
+          />
+          <div class="multiFilesList" *ngIf="request.ticketAttachments && request.ticketAttachments.length > 0">
+            <div class="fileAttachedRow" *ngFor="let ticket of request.ticketAttachments; let ti = index">
+              <ion-icon name="airplane-outline" class="docIcon"></ion-icon>
+              <span class="attachedName">{{ ticket.fileName }}</span>
+              <button type="button" class="removeFileBtn" (click)="removeMultipleFile('ticketAttachments', ti)">
+                <ion-icon name="close-circle"></ion-icon>
+              </button>
+            </div>
+          </div>
+          <div *ngIf="!request.ticketAttachments || request.ticketAttachments.length === 0" class="uploadPlaceholder" [class.is-invalid]="isFieldInvalid('ticketAttachments')" (click)="ticketsFileInput.click()">
+            <ion-icon name="cloud-upload-outline"></ion-icon>
+            <span>{{ 'REQUESTS.UPLOAD_TICKETS' | translate }}</span>
+          </div>
+          <span class="errorText" *ngIf="isFieldInvalid('ticketAttachments')">
+            {{ 'REQUESTS.VALIDATION.TICKETS_REQUIRED' | translate }}
+          </span>
+        </div>
+
+        <!-- Total Delegation Amount -->
+        <div class="formGroup mt-4">
+          <label class="inputLabel">{{ 'REQUESTS.FIELDS.TOTAL_DELEGATION_AMOUNT' | translate }} *</label>
+          <div class="currencyInputWrapper">
+            <input
+              type="text"
+              inputmode="decimal"
+              class="formInput font-bold"
+              [class.is-invalid]="isFieldInvalid('delegationTotalAmount')"
+              [(ngModel)]="request.delegationTotalAmount"
+              name="delegationTotalAmount"
+              (input)="onDelegationAmountChange()"
+              (change)="onDelegationAmountChange()"
+              maxlength="15"
+              required
+              placeholder="0,00"
+            />
+            <span class="currencySuffix">PLN</span>
+          </div>
+          <span class="errorText" *ngIf="isFieldInvalid('delegationTotalAmount')">
+            {{ 'REQUESTS.VALIDATION.DELEGATION_AMOUNT_REQUIRED' | translate }}
+          </span>
+        </div>
+      </div>
+
+      <!-- Section 4: Financial Information (Payout Bank Details - shown for reimbursement, advance, delegation) -->
+      <div class="formCard" *ngIf="request.requestType !== 'INVOICE_TO_PAY'">
+        <div class="cardHeaderRow">
+          <div>
+            <h2 class="cardTitle">4. {{ 'REQUESTS.SECTIONS.FINANCIAL_INFO' | translate }}</h2>
+            <p class="sectionHelp">{{ 'REQUESTS.PAYOUT_BANK_HELP' | translate }}</p>
+          </div>
+
+          <ion-button
+            fill="outline"
+            size="small"
+            class="prefillBankBtn"
+            (click)="loadBankDetailsFromProfile(true)"
+            [title]="'REQUESTS.LOAD_PROFILE_BANK_TOOLTIP' | translate"
+          >
+            <ion-icon slot="start" name="sync-outline"></ion-icon>
+            {{ 'REQUESTS.LOAD_PROFILE_BANK' | translate }}
+          </ion-button>
+        </div>
+
+        <!-- Mixed Currency Notice -->
+        <div class="mixedCurrencyNotice" *ngIf="isMixedCurrency" style="margin-bottom: 1.25rem; padding: 0.85rem 1rem; background: rgba(var(--ion-color-warning-rgb, 255, 196, 9), 0.12); border-left: 4px solid var(--ion-color-warning, #ffc409); border-radius: 8px;">
+          <div style="display: flex; align-items: center; gap: 0.5rem; font-weight: 600;">
+            <ion-icon name="information-circle-outline" style="font-size: 1.25rem; color: var(--ion-color-warning, #ffc409);"></ion-icon>
+            <span>{{ 'REQUESTS.MIXED_CURRENCY_TITLE' | translate }}</span>
+          </div>
+          <p style="margin: 0.25rem 0 0 0; font-size: 0.9em; opacity: 0.9;">
+            {{ 'REQUESTS.MIXED_CURRENCY_HELP' | translate }}
+          </p>
+        </div>
+
+        <!-- Sub-section: Payout Bank Account -->
+        <div class="bankSubSection">
+          <h3
+            class="subSectionTitle"
+            style="font-size: 1rem; font-weight: 600; margin-bottom: 0.75rem; color: var(--ion-color-primary, #3880ff);"
+          >
+            {{ (!isMixedCurrency && request.currency === 'EUR' ? 'REQUESTS.EUR_PAYOUT_ACCOUNT' : 'REQUESTS.PLN_PAYOUT_ACCOUNT') | translate }}
+          </h3>
+
+          <!-- Bank Account Type Toggle for PLN -->
+          <div class="bankTypeToggleRow">
+            <label class="inputLabel">{{ 'COMMON.BANK_ACCOUNT_TYPE' | translate }}</label>
+            <div class="bankTypeSegment">
+              <button
+                type="button"
+                class="segmentBtn"
+                [class.active]="bankAccountType === 'DOMESTIC'"
+                (click)="setBankAccountType('DOMESTIC')"
+              >
+                <ion-icon name="home-outline"></ion-icon>
+                {{ 'REQUESTS.BANK_DOMESTIC' | translate }}
+              </button>
+              <button
+                type="button"
+                class="segmentBtn"
+                [class.active]="bankAccountType === 'INTERNATIONAL'"
+                (click)="setBankAccountType('INTERNATIONAL')"
+              >
+                <ion-icon name="globe-outline"></ion-icon>
+                {{ 'REQUESTS.BANK_INTERNATIONAL' | translate }}
+              </button>
+            </div>
+          </div>
+
+          <div class="formGroup">
+            <label class="inputLabel">{{ 'REQUESTS.FIELDS.ACCOUNT_HOLDER_NAME' | translate }} *</label>
+            <input
+              type="text"
+              class="formInput"
+              [class.is-invalid]="isFieldInvalid('accountHolderName')"
+              [(ngModel)]="request.accountHolderName"
+              name="accountHolderName"
+              required
+              maxlength="100"
+              [placeholder]="'REQUESTS.FIELDS.ACCOUNT_HOLDER_NAME' | translate"
+            />
+            <span class="errorText" *ngIf="isFieldInvalid('accountHolderName')">
+              {{ (!request.accountHolderName || !request.accountHolderName.trim() ? 'REQUESTS.VALIDATION.ACCOUNT_HOLDER_REQUIRED' : 'REQUESTS.VALIDATION.INVALID_ACCOUNT_HOLDER') | translate }}
+            </span>
+          </div>
+
+          <div class="formGroup">
+            <label class="inputLabel">{{ 'REQUESTS.FIELDS.ACCOUNT_HOLDER_ADDRESS' | translate }} *</label>
+            <input
+              type="text"
+              class="formInput"
+              [class.is-invalid]="isFieldInvalid('accountHolderAddress')"
+              [(ngModel)]="request.accountHolderAddress"
+              name="accountHolderAddress"
+              required
+              maxlength="150"
+              [placeholder]="'REQUESTS.FIELDS.ACCOUNT_HOLDER_ADDRESS' | translate"
+            />
+            <span class="errorText" *ngIf="isFieldInvalid('accountHolderAddress')">
+              {{ 'REQUESTS.VALIDATION.ACCOUNT_ADDRESS_REQUIRED' | translate }}
+            </span>
+          </div>
+
+          <div class="formGrid">
+            <div class="formGroup" [class.fullWidth]="bankAccountType === 'DOMESTIC'">
+              <label class="inputLabel">
+                {{ (bankAccountType === 'DOMESTIC' ? 'COMMON.BANK_ACCOUNT_NUMBER' : 'REQUESTS.FIELDS.IBAN') | translate }} *
+              </label>
+              <input
+                type="text"
+                class="formInput font-mono"
+                [class.is-invalid]="isFieldInvalid('iban')"
+                [(ngModel)]="request.iban"
+                (input)="onPayoutIbanInput($event)"
+                name="iban"
+                required
+                maxlength="42"
+                [placeholder]="bankAccountType === 'DOMESTIC' ? '00 0000 0000 0000 0000 0000 0000' : 'DE00 0000 0000 0000 0000 00'"
+              />
+              <span class="errorText" *ngIf="isFieldInvalid('iban')">
+                {{ (bankAccountType === 'DOMESTIC' ? 'REQUESTS.VALIDATION.INVALID_DOMESTIC_ACCOUNT' : 'REQUESTS.VALIDATION.INVALID_IBAN') | translate }}
+              </span>
+            </div>
+
+            <div class="formGroup" *ngIf="bankAccountType === 'INTERNATIONAL'">
+              <label class="inputLabel">{{ 'REQUESTS.FIELDS.SWIFT_BIC' | translate }} *</label>
+              <input
+                type="text"
+                class="formInput font-mono"
+                [class.is-invalid]="isFieldInvalid('swiftBic')"
+                [(ngModel)]="request.swiftBic"
+                (input)="onPayoutSwiftInput($event)"
+                name="swiftBic"
+                required
+                maxlength="11"
+                placeholder="PKOPPLPW"
+              />
+              <span class="errorText" *ngIf="isFieldInvalid('swiftBic')">
+                {{ 'REQUESTS.VALIDATION.INVALID_SWIFT' | translate }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sub-section: EUR Payout Bank Account (Required for Mixed Currency) -->
+        <div class="bankSubSection" *ngIf="isMixedCurrency" style="margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px dashed var(--ion-color-light-shade, #e0e0e0);">
+          <h3 class="subSectionTitle" style="font-size: 1rem; font-weight: 600; margin-bottom: 0.75rem; color: var(--ion-color-primary, #3880ff);">
+            {{ 'REQUESTS.EUR_PAYOUT_ACCOUNT' | translate }}
+          </h3>
+
+          <!-- Bank Account Type Toggle for EUR -->
+          <div class="bankTypeToggleRow">
+            <label class="inputLabel">{{ 'COMMON.BANK_ACCOUNT_TYPE' | translate }}</label>
+            <div class="bankTypeSegment">
+              <button
+                type="button"
+                class="segmentBtn"
+                [class.active]="eurBankAccountType === 'DOMESTIC'"
+                (click)="setEurBankAccountType('DOMESTIC')"
+              >
+                <ion-icon name="home-outline"></ion-icon>
+                {{ 'REQUESTS.BANK_DOMESTIC' | translate }}
+              </button>
+              <button
+                type="button"
+                class="segmentBtn"
+                [class.active]="eurBankAccountType === 'INTERNATIONAL'"
+                (click)="setEurBankAccountType('INTERNATIONAL')"
+              >
+                <ion-icon name="globe-outline"></ion-icon>
+                {{ 'REQUESTS.BANK_INTERNATIONAL' | translate }}
+              </button>
+            </div>
+          </div>
+
+          <div class="formGroup">
+            <label class="inputLabel">{{ 'REQUESTS.FIELDS.ACCOUNT_HOLDER_NAME' | translate }} *</label>
+            <input
+              type="text"
+              class="formInput"
+              [class.is-invalid]="isFieldInvalid('accountHolderNameEUR')"
+              [(ngModel)]="request.accountHolderNameEUR"
+              name="accountHolderNameEUR"
+              required
+              maxlength="100"
+              [placeholder]="'REQUESTS.FIELDS.ACCOUNT_HOLDER_NAME' | translate"
+            />
+            <span class="errorText" *ngIf="isFieldInvalid('accountHolderNameEUR')">
+              {{ (!request.accountHolderNameEUR || !request.accountHolderNameEUR.trim() ? 'REQUESTS.VALIDATION.ACCOUNT_HOLDER_REQUIRED' : 'REQUESTS.VALIDATION.INVALID_ACCOUNT_HOLDER') | translate }}
+            </span>
+          </div>
+
+          <div class="formGroup">
+            <label class="inputLabel">{{ 'REQUESTS.FIELDS.ACCOUNT_HOLDER_ADDRESS' | translate }} *</label>
+            <input
+              type="text"
+              class="formInput"
+              [class.is-invalid]="isFieldInvalid('accountHolderAddressEUR')"
+              [(ngModel)]="request.accountHolderAddressEUR"
+              name="accountHolderAddressEUR"
+              required
+              maxlength="150"
+              [placeholder]="'REQUESTS.FIELDS.ACCOUNT_HOLDER_ADDRESS' | translate"
+            />
+            <span class="errorText" *ngIf="isFieldInvalid('accountHolderAddressEUR')">
+              {{ 'REQUESTS.VALIDATION.ACCOUNT_ADDRESS_REQUIRED' | translate }}
+            </span>
+          </div>
+
+          <div class="formGrid">
+            <div class="formGroup" [class.fullWidth]="eurBankAccountType === 'DOMESTIC'">
+              <label class="inputLabel">
+                {{ (eurBankAccountType === 'DOMESTIC' ? 'COMMON.BANK_ACCOUNT_NUMBER' : 'REQUESTS.FIELDS.IBAN') | translate }} *
+              </label>
+              <input
+                type="text"
+                class="formInput font-mono"
+                [class.is-invalid]="isFieldInvalid('ibanEUR')"
+                [(ngModel)]="request.ibanEUR"
+                (input)="onEurPayoutIbanInput($event)"
+                name="ibanEUR"
+                required
+                maxlength="42"
+                [placeholder]="eurBankAccountType === 'DOMESTIC' ? '00 0000 0000 0000 0000 0000 0000' : 'DE00 0000 0000 0000 0000 00'"
+              />
+              <span class="errorText" *ngIf="isFieldInvalid('ibanEUR')">
+                {{ (eurBankAccountType === 'DOMESTIC' ? 'REQUESTS.VALIDATION.INVALID_DOMESTIC_ACCOUNT' : 'REQUESTS.VALIDATION.INVALID_IBAN') | translate }}
+              </span>
+            </div>
+
+            <div class="formGroup" *ngIf="eurBankAccountType === 'INTERNATIONAL'">
+              <label class="inputLabel">{{ 'REQUESTS.FIELDS.SWIFT_BIC' | translate }} *</label>
+              <input
+                type="text"
+                class="formInput font-mono"
+                [class.is-invalid]="isFieldInvalid('swiftBicEUR')"
+                [(ngModel)]="request.swiftBicEUR"
+                (input)="onEurPayoutSwiftInput($event)"
+                name="swiftBicEUR"
+                required
+                maxlength="11"
+                placeholder="PKOPPLPW"
+              />
+              <span class="errorText" *ngIf="isFieldInvalid('swiftBicEUR')">
+                {{ 'REQUESTS.VALIDATION.INVALID_SWIFT' | translate }}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section 5: Additional Information -->
+      <div class="formCard">
+        <h2 class="cardTitle">
+          {{ (request.requestType === 'INVOICE_TO_PAY' ? '4. ' : '5. ') + ('REQUESTS.SECTIONS.ADDITIONAL_INFO' | translate) }}
+        </h2>
+
+        <div class="formGroup">
+          <label class="inputLabel">{{ 'REQUESTS.FIELDS.ADDITIONAL_REMARKS' | translate }}</label>
+          <textarea
+            class="formTextarea"
+            rows="3"
+            [(ngModel)]="request.additionalRemarks"
+            name="additionalRemarks"
+            maxlength="1500"
+            [placeholder]="'REQUESTS.PLACEHOLDERS.ADDITIONAL_REMARKS' | translate"
+          ></textarea>
+        </div>
+      </div>
+
+      <!-- Bottom Actions -->
+      <div class="bottomActions">
+        <ion-button fill="clear" color="medium" class="cancelBtn" (click)="goBack()">
+          {{ 'COMMON.CANCEL' | translate }}
+        </ion-button>
+
+        <div class="actionGroup">
+          <ion-button fill="clear" color="danger" class="resetBtn" (click)="resetForm()" [disabled]="isSubmitting">
+            <ion-icon slot="start" name="refresh-outline"></ion-icon>
+            {{ 'COMMON.RESET' | translate }}
+          </ion-button>
+
+          <ion-button fill="outline" class="draftBtn" (click)="save('DRAFT')" [disabled]="isSubmitting">
+            <ion-icon slot="start" name="save-outline"></ion-icon>
+            {{ 'REQUESTS.SAVE_DRAFT' | translate }}
+          </ion-button>
+
+          <ion-button class="submitBtn" (click)="save('SUBMITTED')" [disabled]="isSubmitting">
+            <ion-icon slot="start" name="checkmark-circle-outline"></ion-icon>
+            {{ (isChangesRequested ? 'REQUESTS.RESUBMIT_REQUEST' : 'COMMON.SUBMIT_REQUEST') | translate }}
+          </ion-button>
+        </div>
+      </div>
+    </form>
+  </div>
+</ion-content>

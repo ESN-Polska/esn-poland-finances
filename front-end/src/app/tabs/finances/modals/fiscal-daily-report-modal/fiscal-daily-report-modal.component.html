@@ -1,0 +1,314 @@
+<app-finances-drawer-shell
+  *ngIf="embeddedMode; else standardModalTpl"
+  [title]="(isNew ? 'FINANCES.FISCAL.MODAL_ADD_TITLE' : 'FINANCES.FISCAL.MODAL_EDIT_TITLE') | translate"
+  [isDirty]="hasUnsavedChanges()"
+  [showPaneSwitch]="hasMonthAttachment"
+  [leftPaneMode]="leftPaneMode"
+  [showNavigation]="!isNew"
+  [hasPrev]="hasPrevReport"
+  [hasNext]="hasNextReport"
+  [canEdit]="canEdit"
+  [isSaving]="saving"
+  [saveLabel]="(isNew ? 'COMMON.ADD' : 'COMMON.SAVE') | translate"
+  (leftPaneModeChange)="leftPaneModeChange.emit($event)"
+  (navigate)="navigateReport.emit($event)"
+  (closeClicked)="dismiss()"
+  (saveClicked)="save()"
+>
+  <ng-container *ngTemplateOutlet="fiscalFormBodyTpl"></ng-container>
+</app-finances-drawer-shell>
+
+<ng-template #standardModalTpl>
+  <ion-header>
+    <ion-toolbar color="ideaToolbar">
+      <ion-title>
+        {{ (isNew ? 'FINANCES.FISCAL.MODAL_ADD_TITLE' : 'FINANCES.FISCAL.MODAL_EDIT_TITLE') | translate }}
+      </ion-title>
+      <ion-buttons slot="end">
+        <ion-button (click)="dismiss()">
+          <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+        </ion-button>
+      </ion-buttons>
+    </ion-toolbar>
+  </ion-header>
+
+  <ion-content class="modalContent">
+    <ng-container *ngTemplateOutlet="fiscalFormBodyTpl"></ng-container>
+  </ion-content>
+
+  <ion-footer>
+    <ion-toolbar>
+      <div class="modalFooterActions">
+        <ion-button fill="clear" color="medium" (click)="dismiss()">
+          {{ 'COMMON.CANCEL' | translate }}
+        </ion-button>
+        <ion-button fill="solid" color="primary" [disabled]="!canEdit || saving" (click)="save()">
+          <ion-icon slot="start" name="save-outline"></ion-icon>
+          {{ (isNew ? 'COMMON.ADD' : 'COMMON.SAVE') | translate }}
+        </ion-button>
+      </div>
+    </ion-toolbar>
+  </ion-footer>
+</ng-template>
+
+<ng-template #fiscalFormBodyTpl>
+  <div class="formContainer" (focusin)="onFormFocusIn($event)" (focusout)="onFormFocusOut($event)">
+    <div class="contextPill" *ngIf="monthReport">
+      <ion-icon name="calendar-outline"></ion-icon>
+      <span>{{ monthReport.getMonthName(app.currentLanguage) }} {{ monthReport.year }}</span>
+    </div>
+
+    <div class="formSection">
+      <div class="inputField">
+        <label class="fieldLabel" for="fiscalReportNumber">
+          {{ 'FINANCES.FISCAL.FIELD_REPORT_NO' | translate }} *
+        </label>
+        <input
+          id="fiscalReportNumber"
+          data-ocr-field="reportNumber"
+          type="text"
+          class="stdInput"
+          [(ngModel)]="reportNumber"
+          [disabled]="!canEdit"
+          [placeholder]="'FINANCES.FISCAL.REPORT_NO_PH' | translate"
+        />
+      </div>
+
+      <div class="inputGrid2">
+        <div class="inputField">
+          <label class="fieldLabel" for="fiscalSaleDate">
+            {{ 'COMMON.SALE_DATE' | translate }} *
+          </label>
+          <input
+            id="fiscalSaleDate"
+            data-ocr-field="saleDate"
+            type="date"
+            class="stdInput"
+            [ngModel]="saleDate"
+            (ngModelChange)="onSaleDateChange($event)"
+            [disabled]="!canEdit"
+          />
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel" for="fiscalPrintDate">
+            {{ 'FINANCES.FISCAL.COL_PRINT_DATE' | translate }}
+          </label>
+          <input
+            id="fiscalPrintDate"
+            data-ocr-field="printDate"
+            type="date"
+            class="stdInput"
+            [ngModel]="printDate"
+            (ngModelChange)="onPrintDateChange($event)"
+            [disabled]="!canEdit"
+          />
+        </div>
+      </div>
+
+      <div class="inputGrid3">
+        <div class="inputField">
+          <label class="fieldLabel" for="fiscalGrossAmount">
+            {{ 'FINANCES.FISCAL.COL_GROSS' | translate }} *
+          </label>
+          <input
+            id="fiscalGrossAmount"
+            data-ocr-field="grossInput"
+            type="text"
+            inputmode="decimal"
+            class="stdInput amountInput"
+            [(ngModel)]="grossInput"
+            (ngModelChange)="onAmountsChange()"
+            [disabled]="!canEdit"
+            placeholder="0,00"
+          />
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel" for="fiscalVatAmount">
+            {{ 'FINANCES.FISCAL.COL_VAT' | translate }}
+          </label>
+          <input
+            id="fiscalVatAmount"
+            data-ocr-field="vatInput"
+            type="text"
+            inputmode="decimal"
+            class="stdInput amountInput"
+            [(ngModel)]="vatInput"
+            (ngModelChange)="onAmountsChange()"
+            [disabled]="!canEdit"
+            placeholder="0,00"
+          />
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel" for="fiscalNetAmount">
+            {{ 'FINANCES.FISCAL.COL_NET' | translate }}
+            <span class="autoCalcTag">{{ 'FINANCES.FISCAL.NET_AUTO_TAG' | translate }}</span>
+          </label>
+          <input
+            id="fiscalNetAmount"
+            type="text"
+            class="stdInput amountInput readonlyNetInput"
+            [value]="formattedNetPreview"
+            readonly
+            tabindex="-1"
+          />
+        </div>
+      </div>
+    </div>
+
+    <!-- Linked Bank Transactions -->
+    <div class="formSection">
+      <div class="sectionHeaderRow">
+        <h4 class="sectionHeading">{{ 'FINANCES.FISCAL.LINKED_TRANSACTIONS_TITLE' | translate }}</h4>
+        <div class="paymentStatusChip" [class]="calculatedStatus.toLowerCase()">
+          <span class="statusDot"></span>
+          {{
+            calculatedStatus === 'PAID'
+              ? ('FINANCES.DOCUMENTS.STATUS_PAID' | translate)
+              : calculatedStatus === 'DISCREPANCY'
+              ? ('FINANCES.DOCUMENTS.STATUS_DISCREPANCY_AMT' | translate:{ paid: (totalPaidAmount | number:'1.2-2'), gross: (parsedGrossAmount | number:'1.2-2'), currency: 'PLN' })
+              : calculatedStatus === 'PARTIALLY_PAID'
+              ? ('FINANCES.DOCUMENTS.STATUS_PARTIALLY_PAID' | translate:{ paid: (totalPaidAmount | number:'1.2-2'), gross: (parsedGrossAmount | number:'1.2-2'), currency: 'PLN' })
+              : ('FINANCES.DOCUMENTS.STATUS_UNPAID' | translate)
+          }}
+        </div>
+      </div>
+
+      <div class="addTxRow" *ngIf="canEdit">
+        <ion-button
+          fill="outline"
+          color="primary"
+          class="openTxPickerBtn"
+          (click)="openTransactionPickerModal()"
+        >
+          <ion-icon slot="start" name="search-outline"></ion-icon>
+          {{ 'FINANCES.DOCUMENTS.SELECT_AND_LINK_TX_BTN' | translate }}
+        </ion-button>
+      </div>
+
+      <div class="linkedTxList" *ngIf="linkedTransactions.length > 0">
+        <div class="linkedTxItem" *ngFor="let lt of linkedTransactions; let i = index">
+          <button
+            type="button"
+            class="ltInfo ltInfoBtn"
+            (click)="jumpToTransaction(lt, $event)"
+            [title]="'FINANCES.DOCUMENTS.JUMP_TX_TITLE' | translate"
+          >
+            <span class="ltDateRow">
+              <span class="ltDate">{{ lt.date | appDate }}</span>
+              <ion-icon name="open-outline" class="ltJumpIcon"></ion-icon>
+            </span>
+            <span class="ltParty">{{ lt.counterparty || lt.transferTitle }}</span>
+            <span class="ltTitle" *ngIf="lt.counterparty && lt.transferTitle && lt.transferTitle !== lt.counterparty">{{ lt.transferTitle }}</span>
+          </button>
+          <div class="ltAmountBox">
+            <label>{{ 'FINANCES.DOCUMENTS.ALLOCATED_TX_AMOUNT' | translate }}:</label>
+            <input
+              type="number"
+              step="0.01"
+              class="stdInput allocInput"
+              [(ngModel)]="lt.amount"
+              [disabled]="!canEdit"
+            />
+            <span class="currencyTag">PLN</span>
+            <button
+              *ngIf="canEdit"
+              type="button"
+              class="removeBtn"
+              (click)="removeLinkedTransaction(i)"
+            >
+              <ion-icon name="trash-outline"></ion-icon>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <p class="emptyHint" *ngIf="linkedTransactions.length === 0">
+        {{ 'FINANCES.FISCAL.NO_DAILY_LINKED_TRANSACTIONS' | translate }}
+      </p>
+    </div>
+
+    <!-- Code Allocations (split onto budget lines, sub-budgets, sections, out-of-budget) -->
+    <div class="formSection">
+      <div class="sectionHeaderRow">
+        <div class="sectionTitleWithTag">
+          <h4 class="sectionHeading">{{ 'FINANCES.DOCUMENTS.SECTION_ALLOCATIONS' | translate }}</h4>
+          <span class="allocModeTag" [class.grossMode]="isGrossCalculationMode">
+            {{ (isGrossCalculationMode ? 'COMMON.GROSS' : 'COMMON.NET') | translate }}
+          </span>
+        </div>
+        <div class="deltaBadge" [class.valid]="allocationDelta === 0" [class.invalid]="allocationDelta !== 0">
+          {{ 'FINANCES.DOCUMENTS.ALLOCATION_DELTA' | translate }}: {{ allocationDelta | number:'1.2-2' }} PLN
+        </div>
+      </div>
+
+      <div class="allocationRowsList">
+        <div class="allocationRow" *ngFor="let alloc of codeAllocations; let i = index">
+          <div class="allocCodeCol">
+            <app-code-select
+              [year]="monthReport?.year"
+              [disabled]="!canEdit"
+              budgetLineType="REVENUE"
+              [(ngModel)]="alloc.code"
+              [placeholder]="'FINANCES.SELECT_CODE_PH' | translate"
+            ></app-code-select>
+          </div>
+
+          <div class="allocAmountCol">
+            <input
+              *ngIf="isGrossCalculationMode"
+              type="number"
+              step="0.01"
+              class="stdInput"
+              [(ngModel)]="alloc.allocatedGrossAmount"
+              [disabled]="!canEdit"
+              placeholder="0.00"
+            />
+            <input
+              *ngIf="!isGrossCalculationMode"
+              type="number"
+              step="0.01"
+              class="stdInput"
+              [(ngModel)]="alloc.allocatedNetAmount"
+              [disabled]="!canEdit"
+              placeholder="0.00"
+            />
+            <span class="currencyTag">PLN</span>
+          </div>
+
+          <div class="allocActionCol" *ngIf="canEdit && codeAllocations.length > 1">
+            <button type="button" class="removeBtn" (click)="removeAllocationRow(i)">
+              <ion-icon name="trash-outline"></ion-icon>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="allocActionsRow" *ngIf="canEdit">
+        <ion-button fill="outline" size="small" color="primary" (click)="addAllocationRow()">
+          <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+          {{ 'FINANCES.DOCUMENTS.ADD_ALLOCATION_ROW' | translate }}
+        </ion-button>
+      </div>
+    </div>
+
+    <div class="formSection">
+      <div class="inputField">
+        <label class="fieldLabel" for="fiscalDailyNotes">
+          {{ 'FINANCES.FISCAL.FIELD_NOTES' | translate }}
+        </label>
+        <textarea
+          id="fiscalDailyNotes"
+          data-ocr-field="notes"
+          class="stdTextarea"
+          rows="3"
+          [(ngModel)]="notes"
+          [disabled]="!canEdit"
+          [placeholder]="'FINANCES.FISCAL.NOTES_PH' | translate"
+        ></textarea>
+      </div>
+    </div>
+  </div>
+</ng-template>

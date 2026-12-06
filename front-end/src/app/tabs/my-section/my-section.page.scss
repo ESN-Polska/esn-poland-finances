@@ -1,0 +1,353 @@
+.portalContent {
+  --background: var(--bg-body, #f8fafc);
+}
+
+.portalContainer {
+  max-width: 1220px;
+  margin: 0 auto;
+  padding: 18px 16px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.loadingWrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 64px 20px;
+  gap: 12px;
+  color: var(--ion-color-step-600, #64748b);
+}
+
+.portalToolbar {
+  background: var(--ion-card-background, #ffffff);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 14px;
+  padding: 14px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+
+  .toolbarLeft {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+
+    .titleIconWrap {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      background: rgba(0, 174, 239, 0.12);
+      color: var(--ion-color-primary, #00aeef);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.35rem;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.15rem;
+      font-weight: 800;
+      color: var(--ion-color-step-900, #0f172a);
+    }
+
+    .subtitle {
+      margin: 2px 0 0;
+      font-size: 0.8rem;
+      color: var(--ion-color-step-600, #64748b);
+    }
+  }
+
+  .toolbarRight {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .previewTogglePill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--ion-color-step-50, #f8fafc);
+    border: 1px solid var(--ion-color-step-200, #cbd5e1);
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--ion-color-step-800, #1e293b);
+    cursor: pointer;
+  }
+
+  .controlGroup {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    .ctrlLbl {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--ion-color-step-600, #475569);
+    }
+
+    .portalSelect {
+      --background: var(--ion-color-step-50, #f8fafc);
+      background: var(--ion-color-step-50, #f8fafc);
+      border: 1px solid var(--ion-color-step-200, #cbd5e1);
+      border-radius: 8px;
+      height: 38px;
+      min-height: 38px;
+      min-width: 180px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      --padding-start: 12px;
+      --padding-end: 10px;
+
+      &.yearSelect {
+        min-width: 96px;
+      }
+    }
+  }
+}
+
+.sectionOverviewCard {
+  background: var(--ion-card-background, #ffffff);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 14px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+
+  .overviewTop {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+
+    .overviewTitle {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+
+      h2 {
+        margin: 0;
+        font-size: 1.2rem;
+        font-weight: 800;
+        color: var(--ion-color-step-900, #0f172a);
+      }
+
+      .badgesRow {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+    }
+
+    .saldoHero {
+      text-align: right;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+
+      .heroLabel {
+        font-size: 0.74rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        color: var(--ion-color-step-500, #64748b);
+      }
+
+      .heroValue {
+        font-size: 1.45rem;
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+
+        &.pos {
+          color: #16a34a;
+        }
+        &.neg {
+          color: #dc2626;
+        }
+      }
+    }
+  }
+}
+
+.esnBadge {
+  font-family: monospace;
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(0, 174, 239, 0.14);
+  color: #0284c7;
+}
+
+.statusBadge {
+  font-size: 0.73rem;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+
+  &.active {
+    background: rgba(22, 163, 74, 0.14);
+    color: #15803d;
+  }
+  &.inactive {
+    background: rgba(148, 163, 184, 0.22);
+    color: #64748b;
+  }
+}
+
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+
+  .kpiTile {
+    background: var(--ion-color-step-50, #f8fafc);
+    border: 1px solid var(--ion-color-step-150, #e2e8f0);
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+
+    .kpiLbl {
+      font-size: 0.73rem;
+      font-weight: 600;
+      color: var(--ion-color-step-600, #64748b);
+    }
+
+    .kpiVal {
+      font-size: 0.98rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: var(--ion-color-step-900, #0f172a);
+
+      &.rev {
+        color: #16a34a;
+      }
+      &.exp {
+        color: #dc2626;
+      }
+    }
+  }
+}
+
+.metaFooter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--ion-color-step-100, #f1f5f9);
+  font-size: 0.78rem;
+  color: var(--ion-color-step-600, #475569);
+
+  .metaPill {
+    background: var(--ion-color-step-50, #f8fafc);
+    border: 1px solid var(--ion-color-step-200, #e2e8f0);
+    padding: 3px 8px;
+    border-radius: 6px;
+  }
+
+  .metaNotes {
+    font-style: italic;
+  }
+}
+
+.itemsLoadingBar {
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.copyableChip {
+  cursor: pointer;
+  transition: filter 0.15s ease;
+
+  &:hover {
+    filter: brightness(0.94);
+  }
+}
+
+.emptyPortalCard {
+  background: var(--ion-card-background, #ffffff);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 14px;
+  padding: 48px 20px;
+  text-align: center;
+  color: var(--ion-color-step-600, #64748b);
+
+  ion-icon {
+    font-size: 2.5rem;
+    color: var(--ion-color-step-400, #94a3b8);
+  }
+
+  h3 {
+    margin: 10px 0 4px;
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--ion-color-step-800, #1e293b);
+  }
+
+  p {
+    margin: 0;
+    font-size: 0.86rem;
+  }
+}
+
+:host-context(body.dark),
+body.dark {
+  .portalToolbar,
+  .sectionOverviewCard,
+  .emptyPortalCard {
+    background: #1e1e1e;
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+
+  .copyableChip:hover {
+    filter: brightness(1.18);
+  }
+
+  .portalToolbar .toolbarLeft h1,
+  .sectionOverviewCard .overviewTop .overviewTitle h2,
+  .emptyPortalCard h3 {
+    color: #f8fafc;
+  }
+
+  .portalToolbar .previewTogglePill,
+  .portalToolbar .controlGroup .portalSelect,
+  .kpiGrid .kpiTile,
+  .metaFooter .metaPill {
+    background: #252525;
+    --background: #252525;
+    border-color: rgba(255, 255, 255, 0.12);
+    color: #f1f5f9;
+  }
+
+  .kpiGrid .kpiTile .kpiVal:not(.rev):not(.exp) {
+    color: #f8fafc;
+  }
+
+  .sectionOverviewCard .overviewTop .badgesRow {
+    .esnBadge {
+      background: rgba(56, 189, 248, 0.18);
+      color: #38bdf8;
+    }
+
+    .statusBadge.active {
+      background: rgba(34, 197, 94, 0.18);
+      color: #4ade80;
+    }
+  }
+}

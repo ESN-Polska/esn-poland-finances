@@ -1,0 +1,768 @@
+<div class="meetingsSubtabContainer" [class.workspaceOpen]="isDesktopWorkspaceOpen">
+  <div class="loadingWrapper" *ngIf="loading">
+    <ion-spinner name="crescent" color="primary"></ion-spinner>
+    <p>{{ 'FINANCES.MEETINGS.LOADING' | translate }}</p>
+  </div>
+
+  <div *ngIf="!loading && !isDesktopWorkspaceOpen" class="meetingsContent">
+    <ng-container *ngTemplateOutlet="subBudgetsMainContentTpl"></ng-container>
+  </div>
+
+  <app-finances-split-workspace
+    *ngIf="!loading && isDesktopWorkspaceOpen"
+    leftPaneMode="TABLE"
+    (viewportShrink)="onDesktopViewportShrink()"
+  >
+    <div workspace-left class="meetingsContent">
+      <ng-container *ngTemplateOutlet="subBudgetsMainContentTpl"></ng-container>
+    </div>
+
+    <ng-container workspace-drawer [ngSwitch]="desktopDrawerMode">
+      <app-sub-budget-edit-modal
+        *ngSwitchCase="'EDIT'"
+        [embeddedMode]="true"
+        [meeting]="desktopActiveMeeting"
+        [duplicateFrom]="desktopDuplicateFrom"
+        [year]="stateService.activeYear"
+        [canEdit]="canEdit && !isArchived"
+        [nextDisplayOrder]="desktopNextDisplayOrder"
+        [defaultKind]="desktopDefaultKind"
+        [folders]="folders"
+        [defaultFolderId]="desktopDefaultFolderId"
+        [hasPrevMeeting]="hasPrevDesktopMeeting"
+        [hasNextMeeting]="hasNextDesktopMeeting"
+        (navigateMeeting)="onNavigateSiblingMeeting($event)"
+        (savedMeeting)="onDesktopMeetingSaved($event)"
+        (closedPanel)="onDesktopPanelClosed($event)"
+      ></app-sub-budget-edit-modal>
+
+      <app-budget-linked-items-modal
+        *ngSwitchCase="'LINKED_ITEMS'"
+        [embeddedMode]="true"
+        [year]="stateService.activeYear"
+        [budget]="budget"
+        [canEdit]="canEdit"
+        [isArchived]="isArchived"
+        [title]="desktopLinkedProps?.title || ''"
+        [code]="desktopLinkedProps?.code"
+        [number]="desktopLinkedProps?.number"
+        [isGroup]="!!desktopLinkedProps?.isGroup"
+        [lineType]="desktopLinkedProps?.lineType"
+        [targets]="desktopLinkedProps?.targets"
+        [plannedAmount]="desktopLinkedProps?.plannedAmount"
+        (closedPanel)="onDesktopPanelClosed($event)"
+      ></app-budget-linked-items-modal>
+    </ng-container>
+  </app-finances-split-workspace>
+
+  <ng-template #subBudgetsMainContentTpl>
+    <!-- Top Search + Activity Filter -->
+    <div class="toolbarCard">
+      <div class="searchWrapper">
+        <ion-icon name="search-outline" class="searchIcon"></ion-icon>
+        <input
+          type="text"
+          class="searchInput"
+          [(ngModel)]="searchQuery"
+          (ngModelChange)="refreshViewModel()"
+          [placeholder]="'FINANCES.MEETINGS.SEARCH_PLACEHOLDER' | translate"
+        />
+        <button *ngIf="searchQuery" type="button" class="clearBtn" (click)="searchQuery = ''; refreshViewModel()">
+          <ion-icon name="close-circle"></ion-icon>
+        </button>
+      </div>
+
+      <div class="filterDropdowns" style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <div class="dropdownGroup">
+          <span class="dropdownLabel">{{ 'COMMON.STATUS' | translate }}:</span>
+          <ion-select
+            interface="popover"
+            class="filterSelect statusSelect"
+            [(ngModel)]="activityFilter"
+            (ngModelChange)="refreshViewModel()"
+          >
+            <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
+            <ion-select-option value="ACTIVE">{{ 'FINANCES.MEETINGS.FILTER_ACTIVE' | translate }}</ion-select-option>
+            <ion-select-option value="INACTIVE">{{ 'FINANCES.MEETINGS.FILTER_INACTIVE' | translate }}</ion-select-option>
+          </ion-select>
+        </div>
+
+        <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportSubBudgets('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
+          <ion-icon slot="start" name="download-outline"></ion-icon>
+          CSV
+        </ion-button>
+        <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportSubBudgets('PDF')" [title]="'FINANCES.EXPORT.PDF_TITLE' | translate">
+          <ion-icon slot="start" name="document-text-outline"></ion-icon>
+          PDF
+        </ion-button>
+      </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- SECTION 1: MEETINGS & PROJECTS (EVENT)     -->
+    <!-- ========================================== -->
+    <div class="sectionBlock">
+      <div class="sectionHeader" (click)="isMeetingsSectionCollapsed = !isMeetingsSectionCollapsed">
+        <div class="sectionHeaderLeft">
+          <ion-icon
+            class="collapseIcon"
+            [name]="isMeetingsSectionCollapsed ? 'chevron-forward-outline' : 'chevron-down-outline'"
+          ></ion-icon>
+          <div class="sectionTitleCol">
+            <div class="titleLine">
+              <h3>{{ 'FINANCES.MEETINGS.SECTION_MEETINGS_TITLE' | translate }}</h3>
+              <span class="countPill">{{ eventMeetings.length }}</span>
+            </div>
+            <span class="sectionSubtitle">{{ 'FINANCES.MEETINGS.SECTION_MEETINGS_SUBTITLE' | translate }}</span>
+          </div>
+        </div>
+
+        <div class="sectionHeaderRight" (click)="$event.stopPropagation()">
+          <div class="sectionKpis" *ngIf="eventMeetings.length > 0">
+            <span class="kpiChip rev">{{ 'COMMON.REVENUE' | translate }}: <strong>{{ eventTotals.revenue | financeNumber:{ currency: 'PLN' } }}</strong></span>
+            <span class="kpiChip exp">{{ 'COMMON.EXPENSES' | translate }}: <strong>{{ eventTotals.cost | financeNumber:{ currency: 'PLN' } }}</strong></span>
+            <span class="kpiChip" [class.pos]="eventTotals.result >= 0" [class.neg]="eventTotals.result < 0">
+              {{ 'FINANCES.MEETINGS.COL_RESULT' | translate }}: <strong>{{ eventTotals.result | financeNumber:{ currency: 'PLN', forceSign: true } }}</strong>
+            </span>
+          </div>
+
+          <div class="sectionBtns">
+            <ion-button
+              *ngIf="folderBuckets.length > 0"
+              fill="outline"
+              size="small"
+              color="medium"
+              (click)="toggleMeetingFoldersCollapse($event)"
+              [title]="(areAllMeetingFoldersCollapsed ? 'FINANCES.BUDGET.EXPAND_ALL_BTN' : 'FINANCES.BUDGET.COLLAPSE_ALL_BTN') | translate"
+            >
+              <ion-icon slot="start" [name]="areAllMeetingFoldersCollapsed ? 'chevron-expand-outline' : 'chevron-collapse-outline'"></ion-icon>
+              {{ (areAllMeetingFoldersCollapsed ? 'FINANCES.BUDGET.EXPAND_ALL_BTN' : 'FINANCES.BUDGET.COLLAPSE_ALL_BTN') | translate }}
+            </ion-button>
+            <ng-container *ngIf="canEdit && !isArchived">
+              <ion-button fill="outline" size="small" color="medium" (click)="openAddFolderAlert('EVENT', $event)">
+                <ion-icon slot="start" name="folder-open-outline"></ion-icon>
+                {{ 'FINANCES.MEETINGS.ADD_FOLDER' | translate }}
+              </ion-button>
+              <ion-button fill="solid" size="small" color="primary" (click)="openAddSubBudgetModal('EVENT', undefined, $event)">
+                <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+                {{ 'COMMON.ADD' | translate }}
+              </ion-button>
+            </ng-container>
+          </div>
+        </div>
+      </div>
+
+      <div class="sectionBody" *ngIf="!isMeetingsSectionCollapsed">
+        <!-- Categorized Folders -->
+        <div
+          class="foldersDropList"
+          *ngIf="folderBuckets.length > 0"
+          cdkDropList
+          [cdkDropListDisabled]="!canReorder"
+          (cdkDropListDropped)="onDropFolders(folderBuckets, $event)"
+        >
+          <div
+            class="folderAccordion"
+            *ngFor="let bucket of folderBuckets; trackBy: trackByBucketId"
+            cdkDrag
+            [cdkDragDisabled]="!canReorder"
+          >
+            <div class="folderHeader" (click)="toggleFolderCollapse(bucket.folder.id)">
+              <div class="folderLeft">
+                <span
+                  class="dragHandle folderDragHandle"
+                  *ngIf="canReorder"
+                  cdkDragHandle
+                  (click)="$event.stopPropagation()"
+                  [title]="'COMMON.DRAG_TO_REORDER' | translate"
+                >
+                  <ion-icon name="reorder-two-outline"></ion-icon>
+                </span>
+                <ion-icon
+                  class="collapseIcon"
+                  [name]="isFolderCollapsed(bucket.folder.id) ? 'chevron-forward-outline' : 'chevron-down-outline'"
+                ></ion-icon>
+              <ion-icon class="folderIcon" name="folder-outline"></ion-icon>
+              <div class="folderNameCol">
+                <div class="folderNameRow">
+                  <strong>{{ getFolderDisplayName(bucket.folder) }}</strong>
+                  <span class="countPill">{{ bucket.items.length }}</span>
+                </div>
+                <span class="folderDesc" *ngIf="bucket.folder.description">{{ bucket.folder.description }}</span>
+              </div>
+            </div>
+
+            <div class="folderRight" (click)="$event.stopPropagation()">
+              <div class="folderTotals">
+                <span class="rev">{{ bucket.totalRevenue | financeNumber:{ currency: 'PLN' } }}</span>
+                <span class="sep">/</span>
+                <span class="exp">{{ bucket.totalCost | financeNumber:{ currency: 'PLN' } }}</span>
+                <span class="sep">=</span>
+                <strong [class.pos]="bucket.actualResult >= 0" [class.neg]="bucket.actualResult < 0">
+                  {{ bucket.actualResult | financeNumber:{ currency: 'PLN', forceSign: true } }}
+                </strong>
+              </div>
+
+              <div class="folderActions" *ngIf="canEdit && !isArchived">
+                <ion-button
+                  *ngIf="bucket.items.length > 0"
+                  fill="clear"
+                  size="small"
+                  [color]="hasActiveItems(bucket.items) ? 'warning' : 'success'"
+                  (click)="toggleFolderItemsActive(bucket, $event)"
+                  [title]="(hasActiveItems(bucket.items) ? 'FINANCES.MEETINGS.DEACTIVATE_FOLDER_ITEMS' : 'FINANCES.MEETINGS.ACTIVATE_FOLDER_ITEMS') | translate"
+                >
+                  <ion-icon slot="icon-only" [name]="hasActiveItems(bucket.items) ? 'pause-circle-outline' : 'play-circle-outline'"></ion-icon>
+                </ion-button>
+                <ion-button fill="clear" size="small" color="primary" (click)="openAddSubBudgetModal('EVENT', bucket.folder.id, $event)" [title]="'FINANCES.MEETINGS.ADD_MEETING_PROJECT' | translate">
+                  <ion-icon slot="icon-only" name="add-circle-outline"></ion-icon>
+                </ion-button>
+                <ion-button fill="clear" size="small" color="medium" (click)="openEditFolderAlert(bucket.folder, $event)" [title]="'FINANCES.MEETINGS.EDIT_FOLDER' | translate">
+                  <ion-icon slot="icon-only" name="create-outline"></ion-icon>
+                </ion-button>
+                <ion-button fill="clear" size="small" color="danger" (click)="deleteFolder(bucket.folder, $event)" [title]="'FINANCES.MEETINGS.DELETE_FOLDER' | translate">
+                  <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
+                </ion-button>
+              </div>
+            </div>
+          </div>
+
+          <div class="folderBody" *ngIf="!isFolderCollapsed(bucket.folder.id)">
+            <ng-container *ngIf="bucket.items.length > 0; else emptyFolderTpl">
+              <ng-container *ngTemplateOutlet="eventsTableTpl; context: { items: bucket.items }"></ng-container>
+            </ng-container>
+            <ng-template #emptyFolderTpl>
+              <div class="emptyMini">{{ 'FINANCES.MEETINGS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</div>
+            </ng-template>
+          </div>
+          </div>
+        </div>
+
+        <!-- Unassigned Projects / Meetings (no folder) -->
+        <div class="unassignedBlock" *ngIf="unassignedEventMeetings.length > 0 || folderBuckets.length === 0">
+          <div class="unassignedLabel" *ngIf="folderBuckets.length > 0 && unassignedEventMeetings.length > 0">
+            <ion-icon name="albums-outline"></ion-icon>
+            <span>{{ 'FINANCES.MEETINGS.UNASSIGNED_PROJECTS_HEADER' | translate }}</span>
+            <span class="countPill">{{ unassignedEventMeetings.length }}</span>
+          </div>
+
+          <ng-container *ngIf="unassignedEventMeetings.length > 0; else emptyEventsTpl">
+            <ng-container *ngTemplateOutlet="eventsTableTpl; context: { items: unassignedEventMeetings }"></ng-container>
+          </ng-container>
+
+          <ng-template #emptyEventsTpl>
+            <div class="emptyState" *ngIf="folderBuckets.length === 0">
+              <ion-icon name="folder-open-outline" class="emptyIcon"></ion-icon>
+              <p>{{ 'FINANCES.MEETINGS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
+            </div>
+          </ng-template>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- SECTION 2: OPERATIONAL / GROUP BUDGETS     -->
+    <!-- ========================================== -->
+    <div class="sectionBlock">
+      <div class="sectionHeader" (click)="isOperationalSectionCollapsed = !isOperationalSectionCollapsed">
+        <div class="sectionHeaderLeft">
+          <ion-icon
+            class="collapseIcon"
+            [name]="isOperationalSectionCollapsed ? 'chevron-forward-outline' : 'chevron-down-outline'"
+          ></ion-icon>
+          <div class="sectionTitleCol">
+            <div class="titleLine">
+              <h3>{{ 'FINANCES.MEETINGS.SECTION_OPERATIONAL_TITLE' | translate }}</h3>
+              <span class="countPill group">{{ operationalBudgets.length }}</span>
+            </div>
+            <span class="sectionSubtitle">{{ 'FINANCES.MEETINGS.SECTION_OPERATIONAL_SUBTITLE' | translate }}</span>
+          </div>
+        </div>
+
+        <div class="sectionHeaderRight" (click)="$event.stopPropagation()">
+          <div class="sectionKpis" *ngIf="operationalBudgets.length > 0">
+            <span class="kpiChip">{{ 'COMMON.PLAN' | translate }}: <strong>{{ operationalTotals.planned | financeNumber:{ currency: 'PLN' } }}</strong></span>
+            <span class="kpiChip exec">{{ 'COMMON.EXECUTION' | translate }}: <strong>{{ operationalTotals.actual | financeNumber:{ currency: 'PLN' } }}</strong></span>
+            <span class="kpiChip" *ngIf="operationalTotals.pct !== null">
+              <strong>{{ operationalTotals.pct | number:'1.1-1' }}%</strong>
+            </span>
+          </div>
+
+          <div class="sectionBtns">
+            <ion-button
+              *ngIf="operationalBudgets.length > 0 || operationalFolderBuckets.length > 0"
+              fill="outline"
+              size="small"
+              color="medium"
+              (click)="toggleOperationalChildrenCollapse($event)"
+              [title]="(areAllOperationalChildrenCollapsed ? 'FINANCES.BUDGET.EXPAND_ALL_BTN' : 'FINANCES.BUDGET.COLLAPSE_ALL_BTN') | translate"
+            >
+              <ion-icon slot="start" [name]="areAllOperationalChildrenCollapsed ? 'chevron-expand-outline' : 'chevron-collapse-outline'"></ion-icon>
+              {{ (areAllOperationalChildrenCollapsed ? 'FINANCES.BUDGET.EXPAND_ALL_BTN' : 'FINANCES.BUDGET.COLLAPSE_ALL_BTN') | translate }}
+            </ion-button>
+            <ng-container *ngIf="canEdit && !isArchived">
+              <ion-button fill="outline" size="small" color="medium" (click)="openAddFolderAlert('GROUP', $event)">
+                <ion-icon slot="start" name="folder-open-outline"></ion-icon>
+                {{ 'FINANCES.MEETINGS.ADD_FOLDER' | translate }}
+              </ion-button>
+              <ion-button fill="solid" size="small" color="primary" (click)="openAddSubBudgetModal('GROUP', undefined, $event)">
+                <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+                {{ 'COMMON.ADD' | translate }}
+              </ion-button>
+            </ng-container>
+          </div>
+        </div>
+      </div>
+
+      <div class="sectionBody" *ngIf="!isOperationalSectionCollapsed">
+        <!-- Categorized Operational Folders -->
+        <div
+          class="foldersDropList"
+          *ngIf="operationalFolderBuckets.length > 0"
+          cdkDropList
+          [cdkDropListDisabled]="!canReorder"
+          (cdkDropListDropped)="onDropFolders(operationalFolderBuckets, $event)"
+        >
+          <div
+            class="folderAccordion"
+            *ngFor="let bucket of operationalFolderBuckets; trackBy: trackByBucketId"
+            cdkDrag
+            [cdkDragDisabled]="!canReorder"
+          >
+            <div class="folderHeader" (click)="toggleFolderCollapse(bucket.folder.id)">
+              <div class="folderLeft">
+                <span
+                  class="dragHandle folderDragHandle"
+                  *ngIf="canReorder"
+                  cdkDragHandle
+                  (click)="$event.stopPropagation()"
+                  [title]="'COMMON.DRAG_TO_REORDER' | translate"
+                >
+                  <ion-icon name="reorder-two-outline"></ion-icon>
+                </span>
+                <ion-icon
+                  class="collapseIcon"
+                  [name]="isFolderCollapsed(bucket.folder.id) ? 'chevron-forward-outline' : 'chevron-down-outline'"
+                ></ion-icon>
+              <ion-icon class="folderIcon" name="folder-outline"></ion-icon>
+              <div class="folderNameCol">
+                <div class="folderNameRow">
+                  <strong>{{ getFolderDisplayName(bucket.folder) }}</strong>
+                  <span class="countPill group">{{ bucket.items.length }}</span>
+                </div>
+                <span class="folderDesc" *ngIf="bucket.folder.description">{{ bucket.folder.description }}</span>
+              </div>
+            </div>
+
+            <div class="folderRight" (click)="$event.stopPropagation()">
+              <div class="folderTotals">
+                <span class="planLbl">{{ 'COMMON.PLAN' | translate }}: <strong>{{ bucket.plannedAmount | financeNumber:{ currency: 'PLN' } }}</strong></span>
+                <span class="sep">/</span>
+                <span class="execLbl">{{ 'COMMON.EXECUTION' | translate }}: <strong class="exec">{{ bucket.totalCost | financeNumber:{ currency: 'PLN' } }}</strong></span>
+                <ng-container *ngIf="bucket.pct !== null">
+                  <span class="sep">•</span>
+                  <strong>{{ bucket.pct | number:'1.1-1' }}%</strong>
+                </ng-container>
+              </div>
+
+              <div class="folderActions">
+                <ion-button
+                  *ngIf="bucket.items.length > 0"
+                  fill="clear"
+                  size="small"
+                  color="medium"
+                  (click)="toggleOperationalFolderGroupsCollapse(bucket, $event)"
+                  [title]="(areFolderGroupsCollapsed(bucket) ? 'FINANCES.MEETINGS.EXPAND_FOLDER_GROUPS' : 'FINANCES.MEETINGS.COLLAPSE_FOLDER_GROUPS') | translate"
+                >
+                  <ion-icon slot="icon-only" [name]="areFolderGroupsCollapsed(bucket) ? 'chevron-expand-outline' : 'chevron-collapse-outline'"></ion-icon>
+                </ion-button>
+                <ng-container *ngIf="canEdit && !isArchived">
+                  <ion-button
+                    *ngIf="bucket.items.length > 0"
+                    fill="clear"
+                    size="small"
+                    [color]="hasActiveItems(bucket.items) ? 'warning' : 'success'"
+                    (click)="toggleFolderItemsActive(bucket, $event)"
+                    [title]="(hasActiveItems(bucket.items) ? 'FINANCES.MEETINGS.DEACTIVATE_FOLDER_ITEMS' : 'FINANCES.MEETINGS.ACTIVATE_FOLDER_ITEMS') | translate"
+                  >
+                    <ion-icon slot="icon-only" [name]="hasActiveItems(bucket.items) ? 'pause-circle-outline' : 'play-circle-outline'"></ion-icon>
+                  </ion-button>
+                  <ion-button fill="clear" size="small" color="primary" (click)="openAddSubBudgetModal('GROUP', bucket.folder.id, $event)" [title]="'FINANCES.MEETINGS.ADD_OPERATIONAL_BUDGET' | translate">
+                    <ion-icon slot="icon-only" name="add-circle-outline"></ion-icon>
+                  </ion-button>
+                  <ion-button fill="clear" size="small" color="medium" (click)="openEditFolderAlert(bucket.folder, $event)" [title]="'FINANCES.MEETINGS.EDIT_FOLDER' | translate">
+                    <ion-icon slot="icon-only" name="create-outline"></ion-icon>
+                  </ion-button>
+                  <ion-button fill="clear" size="small" color="danger" (click)="deleteFolder(bucket.folder, $event)" [title]="'FINANCES.MEETINGS.DELETE_FOLDER' | translate">
+                    <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
+                  </ion-button>
+                </ng-container>
+              </div>
+            </div>
+          </div>
+
+          <div class="folderBody" *ngIf="!isFolderCollapsed(bucket.folder.id)">
+            <ng-container *ngIf="bucket.items.length > 0; else emptyOpFolderTpl">
+              <ng-container *ngTemplateOutlet="operationalGroupsTpl; context: { items: bucket.items }"></ng-container>
+            </ng-container>
+            <ng-template #emptyOpFolderTpl>
+              <div class="emptyMini">{{ 'FINANCES.MEETINGS.NO_OPERATIONAL_BUDGETS' | translate:{ year: stateService.activeYear } }}</div>
+            </ng-template>
+          </div>
+          </div>
+        </div>
+
+        <!-- Unassigned Operational Budgets (no folder) -->
+        <div class="unassignedBlock" *ngIf="unassignedOperationalBudgets.length > 0 || operationalFolderBuckets.length === 0">
+          <div class="unassignedLabel" *ngIf="operationalFolderBuckets.length > 0 && unassignedOperationalBudgets.length > 0">
+            <ion-icon name="albums-outline"></ion-icon>
+            <span>{{ 'FINANCES.MEETINGS.UNASSIGNED_PROJECTS_HEADER' | translate }}</span>
+            <span class="countPill group">{{ unassignedOperationalBudgets.length }}</span>
+          </div>
+
+          <ng-container *ngIf="unassignedOperationalBudgets.length > 0; else emptyOperationalTpl">
+            <ng-container *ngTemplateOutlet="operationalGroupsTpl; context: { items: unassignedOperationalBudgets }"></ng-container>
+          </ng-container>
+
+          <ng-template #emptyOperationalTpl>
+            <div class="emptyState" *ngIf="operationalFolderBuckets.length === 0">
+              <ion-icon name="layers-outline" class="emptyIcon"></ion-icon>
+              <p>{{ 'FINANCES.MEETINGS.NO_OPERATIONAL_BUDGETS' | translate:{ year: stateService.activeYear } }}</p>
+            </div>
+          </ng-template>
+        </div>
+      </div>
+    </div>
+
+    <!-- Reusable Operational Group Cards Template -->
+    <ng-template #operationalGroupsTpl let-items="items">
+      <div
+        class="groupsStack"
+        cdkDropList
+        [cdkDropListDisabled]="!canReorder"
+        (cdkDropListDropped)="onDropBucketMeetings(items, $event)"
+      >
+        <div
+          class="opGroupCard"
+          *ngFor="let g of items; trackBy: trackByMeetingId"
+            [id]="'meeting-' + g.id"
+            cdkDrag
+            [cdkDragDisabled]="!canReorder"
+            [class.inactiveGroup]="!isItemActive(g)"
+            [class.highlightedRow]="highlightedMeetingId === g.id"
+            [class.activeDesktopRow]="isDesktopWorkspaceOpen && desktopActiveMeeting?.id === g.id"
+          >
+            <div class="opGroupHeader" (click)="toggleGroupCollapse(g.id)">
+              <div class="opHeaderLeft">
+                <span class="dragHandle" *ngIf="canReorder" cdkDragHandle (click)="$event.stopPropagation()">
+                  <ion-icon name="reorder-two-outline"></ion-icon>
+                </span>
+                <ion-icon
+                  class="collapseIcon"
+                  [name]="isGroupCollapsed(g.id) ? 'chevron-forward-outline' : 'chevron-down-outline'"
+                ></ion-icon>
+                <div class="opTitleCol">
+                  <div class="opBadgesTop">
+                    <span class="termBadge" *ngIf="g.termPeriod">{{ getTermLabelKey(g.termPeriod) | translate }}</span>
+                    <button
+                      type="button"
+                      class="activePill"
+                      [class.active]="isItemActive(g)"
+                      [class.inactive]="!isItemActive(g)"
+                      [disabled]="!canEdit || isArchived"
+                      (click)="toggleGroupActive(g, $event)"
+                      [title]="'FINANCES.MEETINGS.IS_ACTIVE_HINT' | translate"
+                    >
+                      {{ (isItemActive(g) ? 'COMMON.ACTIVE' : 'COMMON.INACTIVE') | translate }}
+                    </button>
+                  </div>
+                  <strong class="opGroupName">{{ g.name }}</strong>
+                  <span class="opGroupNotes" *ngIf="g.notes">{{ g.notes }}</span>
+                </div>
+              </div>
+
+              <div class="opHeaderRight" (click)="$event.stopPropagation()">
+                <div class="opMetricsRow">
+                  <div class="opMetric">
+                    <span class="mLbl">{{ 'COMMON.PLAN' | translate }}</span>
+                    <strong class="mVal">{{ g.plannedAmount | financeNumber:{ currency: 'PLN' } }}</strong>
+                  </div>
+                  <div class="opMetric">
+                    <span class="mLbl">{{ 'COMMON.EXECUTION' | translate }}</span>
+                    <strong class="mVal exec">{{ g.totalCost | financeNumber:{ currency: 'PLN' } }}</strong>
+                  </div>
+                  <div class="opMetric pctCol">
+                    <span class="mLbl">{{ 'FINANCES.MEETINGS.COL_PCT' | translate }}</span>
+                    <ng-container *ngIf="getPct(g.totalCost, g.plannedAmount) as gPct; else emptyPctTpl">
+                      <strong class="mVal" [class.warning]="gPct > 85 && gPct <= 100" [class.danger]="gPct > 100">
+                        {{ gPct | number:'1.1-1' }}%
+                      </strong>
+                    </ng-container>
+                    <ng-template #emptyPctTpl><strong class="mVal mutedDash">—</strong></ng-template>
+                  </div>
+                </div>
+
+                <div class="opActionsRow">
+                  <ion-button fill="clear" size="small" color="primary" (click)="openLinkedItemsForGroup(g, $event)" [title]="'FINANCES.MEETINGS.VIEW_LINKED_ITEMS' | translate">
+                    <ion-icon slot="icon-only" name="layers-outline"></ion-icon>
+                  </ion-button>
+                  <ng-container *ngIf="canEdit && !isArchived">
+                    <ion-button fill="clear" size="small" color="secondary" (click)="openDuplicateSubBudgetModal(g, $event)" [title]="'FINANCES.MEETINGS.DUPLICATE_BTN' | translate">
+                      <ion-icon slot="icon-only" name="copy-outline"></ion-icon>
+                    </ion-button>
+                    <ion-button fill="clear" size="small" color="medium" (click)="openEditSubBudgetModal(g, $event)" [title]="'COMMON.EDIT' | translate">
+                      <ion-icon slot="icon-only" name="create-outline"></ion-icon>
+                    </ion-button>
+                    <ion-button fill="clear" size="small" color="danger" (click)="deleteSubBudget(g, $event)" [title]="'COMMON.DELETE' | translate">
+                      <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
+                    </ion-button>
+                  </ng-container>
+                </div>
+              </div>
+            </div>
+
+            <div class="opGroupBody" *ngIf="!isGroupCollapsed(g.id)">
+              <div class="tableWrapper" *ngIf="g.lines && g.lines.length > 0; else emptyGroupLinesTpl">
+                <table class="modernTable linesTable">
+                  <thead>
+                    <tr>
+                      <th style="width: 150px">{{ 'COMMON.CODE' | translate }}</th>
+                      <th>{{ 'COMMON.NAME' | translate }}</th>
+                      <th style="width: 160px">{{ 'FINANCES.MEETINGS.COL_PARENT_LINE' | translate }}</th>
+                      <th style="text-align: right; width: 120px">{{ 'COMMON.PLAN' | translate }}</th>
+                      <th style="text-align: right; width: 120px">{{ 'COMMON.EXECUTION' | translate }}</th>
+                      <th style="text-align: center; width: 90px">{{ 'FINANCES.MEETINGS.COL_PCT' | translate }}</th>
+                      <th style="text-align: right; width: 64px">{{ 'COMMON.OPTIONS' | translate }}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      *ngFor="let ln of g.lines"
+                      [id]="'sub-line-' + ln.code"
+                      [class.highlightedRow]="highlightedLineCode === ln.code"
+                    >
+                      <td>
+                        <button
+                          type="button"
+                          class="codeBadge clickableCode"
+                          (click)="copyCode(ln.code, $event)"
+                          [title]="'FINANCES.BUDGET.COPY_CODE_TITLE' | translate:{ code: ln.code }"
+                        >
+                          {{ ln.code }}
+                        </button>
+                      </td>
+                      <td class="colName">
+                        <span class="subBudgetName">{{ ln.name }}</span>
+                        <span class="subBudgetMeta" *ngIf="ln.notes">{{ ln.notes }}</span>
+                      </td>
+                      <td>
+                        <button
+                          *ngIf="ln.expenseBudgetCode || g.expenseBudgetCode; else noGroupParentLineTpl"
+                          type="button"
+                          class="budgetLineBtn expLineBtn compact"
+                          (click)="jumpToBudgetLine((ln.expenseBudgetCode || g.expenseBudgetCode)!, $event)"
+                        >
+                          <ion-icon name="trending-down-outline"></ion-icon>
+                          <span>{{ ln.expenseBudgetCode || g.expenseBudgetCode }}</span>
+                        </button>
+                        <ng-template #noGroupParentLineTpl>
+                          <span class="mutedDash">—</span>
+                        </ng-template>
+                      </td>
+                      <td style="text-align: right; font-weight: 600">
+                        {{ ln.plannedAmount | financeNumber:{ currency: 'PLN' } }}
+                      </td>
+                      <td style="text-align: right; font-weight: 700; color: var(--ion-color-primary, #00aeef)">
+                        {{ (ln.actualAmount || 0) | financeNumber:{ currency: 'PLN' } }}
+                      </td>
+                      <td style="text-align: center">
+                        <ng-container *ngIf="getPct(ln.actualAmount, ln.plannedAmount) as lnPct; else noLnPctTpl">
+                          <div class="pctMeter">
+                            <span class="pctText" [class.warning]="lnPct > 85 && lnPct <= 100" [class.danger]="lnPct > 100">
+                              {{ lnPct | number:'1.1-1' }}%
+                            </span>
+                            <div class="microBar">
+                              <div
+                                class="microBarFill"
+                                [style.width.%]="lnPct > 100 ? 100 : (lnPct < 0 ? 0 : lnPct)"
+                                [class.warning]="lnPct > 85 && lnPct <= 100"
+                                [class.danger]="lnPct > 100"
+                              ></div>
+                            </div>
+                          </div>
+                        </ng-container>
+                        <ng-template #noLnPctTpl><span class="mutedDash">—</span></ng-template>
+                      </td>
+                      <td class="colActions">
+                        <ion-button
+                          fill="clear"
+                          size="small"
+                          color="primary"
+                          (click)="openLinkedItemsForGroupLine(g, ln, $event)"
+                          [title]="'FINANCES.MEETINGS.VIEW_LINKED_ITEMS' | translate"
+                        >
+                          <ion-icon slot="icon-only" name="layers-outline"></ion-icon>
+                        </ion-button>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <ng-template #emptyGroupLinesTpl>
+                <div class="emptyMini">{{ 'FINANCES.MEETINGS.NO_LINES_IN_GROUP' | translate }}</div>
+              </ng-template>
+            </div>
+          </div>
+        </div>
+    </ng-template>
+
+    <!-- Reusable Events Table Template -->
+    <ng-template #eventsTableTpl let-items="items">
+      <div class="tableWrapper">
+        <table class="modernTable">
+          <thead>
+            <tr>
+              <th class="colDragHead" *ngIf="canReorder"></th>
+              <th>{{ 'COMMON.CODE' | translate }}</th>
+              <th>{{ 'COMMON.NAME' | translate }}</th>
+              <th style="text-align: right">{{ 'COMMON.REVENUE' | translate }}</th>
+              <th style="text-align: right">{{ 'COMMON.EXPENSES' | translate }}</th>
+              <th style="text-align: right">{{ 'FINANCES.MEETINGS.COL_RESULT' | translate }}</th>
+              <th style="text-align: center">{{ 'FINANCES.MEETINGS.COL_LINK' | translate }}</th>
+              <th>{{ 'COMMON.BUDGET_LINE' | translate }}</th>
+              <th style="text-align: center">{{ 'COMMON.STATUS' | translate }}</th>
+              <th style="text-align: right">{{ 'COMMON.OPTIONS' | translate }}</th>
+            </tr>
+          </thead>
+          <tbody
+            cdkDropList
+            [cdkDropListDisabled]="!canReorder"
+            (cdkDropListDropped)="onDropBucketMeetings(items, $event)"
+            class="subBudgetsDropList"
+          >
+            <tr
+              *ngFor="let m of items; trackBy: trackByMeetingId"
+              [id]="'meeting-' + m.id"
+              [class.highlightedRow]="highlightedMeetingId === m.id"
+              [class.activeDesktopRow]="isDesktopWorkspaceOpen && desktopActiveMeeting?.id === m.id"
+              cdkDrag
+              [cdkDragDisabled]="!canReorder"
+              [class.settledRow]="m.status === 'SETTLED'"
+            >
+              <td class="colDragHandle" *ngIf="canReorder">
+                <span
+                  class="dragHandle"
+                  cdkDragHandle
+                  (click)="$event.stopPropagation()"
+                  [title]="'COMMON.DRAG_TO_REORDER' | translate"
+                >
+                  <ion-icon name="reorder-two-outline"></ion-icon>
+                </span>
+              </td>
+              <td>
+                <button
+                  type="button"
+                  class="codeBadge clickableCode"
+                  (click)="copyCode(m.code, $event)"
+                  [title]="'FINANCES.BUDGET.COPY_CODE_TITLE' | translate:{ code: m.code }"
+                >
+                  {{ m.code }}
+                </button>
+              </td>
+              <td class="colName">
+                <span class="subBudgetName">{{ m.name }}</span>
+                <span class="subBudgetMeta" *ngIf="m.city || m.startDate">
+                  <span *ngIf="m.startDate">{{ m.startDate | appDate }} </span>
+                  <span *ngIf="m.city">({{ m.city }})</span>
+                </span>
+                <span class="subBudgetMeta" *ngIf="m.notes">{{ m.notes }}</span>
+              </td>
+              <td style="text-align: right; color: #16a34a; font-weight: 600">
+                {{ m.totalRevenue | financeNumber:{ currency: 'PLN' } }}
+              </td>
+              <td style="text-align: right; color: #dc2626; font-weight: 600">
+                {{ m.totalCost | financeNumber:{ currency: 'PLN' } }}
+              </td>
+              <td
+                style="text-align: right; font-weight: 800"
+                [class.negative]="m.actualResult < 0"
+                [class.positive]="m.actualResult >= 0"
+              >
+                {{ m.actualResult | financeNumber:{ currency: 'PLN', forceSign: true } }}
+              </td>
+              <td style="text-align: center">
+                <a
+                  *ngIf="m.budgetUrl"
+                  [href]="m.budgetUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="spreadsheetLinkBtn"
+                  [title]="'FINANCES.MEETINGS.OPEN_SPREADSHEET' | translate"
+                >
+                  <ion-icon name="open-outline"></ion-icon>
+                  <span>Link</span>
+                </a>
+                <span *ngIf="!m.budgetUrl" class="mutedDash">—</span>
+              </td>
+              <td>
+                <div class="budgetLinesCell" *ngIf="m.revenueBudgetCode || m.expenseBudgetCode || m.budgetCode; else noBudgetLineTpl">
+                  <button
+                    *ngIf="m.revenueBudgetCode"
+                    type="button"
+                    class="budgetLineBtn revLineBtn"
+                    (click)="jumpToBudgetLine(m.revenueBudgetCode)"
+                    [title]="'FINANCES.MEETINGS.PARENT_REVENUE_LINE_LABEL' | translate"
+                  >
+                    <ion-icon name="trending-up-outline"></ion-icon>
+                    <span>{{ m.revenueBudgetCode }}</span>
+                  </button>
+                  <button
+                    *ngIf="m.expenseBudgetCode || (!m.revenueBudgetCode && m.budgetCode)"
+                    type="button"
+                    class="budgetLineBtn expLineBtn"
+                    (click)="jumpToBudgetLine((m.expenseBudgetCode || m.budgetCode)!)"
+                    [title]="'FINANCES.MEETINGS.PARENT_EXPENSE_LINE_LABEL' | translate"
+                  >
+                    <ion-icon name="trending-down-outline"></ion-icon>
+                    <span>{{ m.expenseBudgetCode || m.budgetCode }}</span>
+                  </button>
+                </div>
+                <ng-template #noBudgetLineTpl>
+                  <span class="mutedDash">—</span>
+                </ng-template>
+              </td>
+              <td style="text-align: center">
+                <button
+                  type="button"
+                  class="statusBadgeBtn"
+                  [class.statusSettled]="m.status === 'SETTLED'"
+                  [class.statusOpen]="m.status !== 'SETTLED'"
+                  [disabled]="!canEdit || isArchived"
+                  (click)="toggleStatus(m)"
+                >
+                  {{ (m.status === 'SETTLED' ? 'FINANCES.MEETINGS.STATUS_SETTLED' : 'FINANCES.MEETINGS.STATUS_OPEN') | translate }}
+                </button>
+              </td>
+              <td class="colActions">
+                <ion-button fill="clear" size="small" color="primary" (click)="openLinkedItemsForEvent(m, $event)" [title]="'FINANCES.MEETINGS.VIEW_LINKED_ITEMS' | translate">
+                  <ion-icon slot="icon-only" name="layers-outline"></ion-icon>
+                </ion-button>
+                <ng-container *ngIf="canEdit && !isArchived">
+                  <ion-button fill="clear" size="small" color="secondary" (click)="openDuplicateSubBudgetModal(m, $event)" [title]="'FINANCES.MEETINGS.DUPLICATE_BTN' | translate">
+                    <ion-icon slot="icon-only" name="copy-outline"></ion-icon>
+                  </ion-button>
+                  <ion-button fill="clear" size="small" color="medium" (click)="openEditSubBudgetModal(m, $event)" [title]="'COMMON.EDIT' | translate">
+                    <ion-icon slot="icon-only" name="create-outline"></ion-icon>
+                  </ion-button>
+                  <ion-button fill="clear" size="small" color="danger" (click)="deleteSubBudget(m, $event)" [title]="'COMMON.DELETE' | translate">
+                    <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
+                  </ion-button>
+                </ng-container>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </ng-template>
+  </ng-template>
+</div>

@@ -1,0 +1,661 @@
+import { Component, OnInit, OnDestroy, ViewChild, inject } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
+import { ToastController, AlertController, ModalController, LoadingController } from '@ionic/angular';
+import { TranslateService } from '@ngx-translate/core';
+import { Subscription } from 'rxjs';
+import { FinancesStateService } from '../../../../services/finances-state.service';
+import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
+import { FinancesService } from '../../../../services/finances.service';
+import { AppService } from '../../../../app.service';
+import { AdvanceRecord } from '@models/subledgers.model';
+import { BankTransactionRecord } from '@models/cashflow-transaction.model';
+import { matchesSearch, normalizeSearchText } from '@models/search.util';
+import { AppPermission } from '@models/configurations.model';
+import { AdvanceEditModalComponent } from '../../modals/advance-edit-modal/advance-edit-modal.component';
+import { fetchNbpRateBeforeToday, NbpClientRateResult } from '../../utils/nbp-currency.util';
+import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip, formatExportAmount } from '../../utils/finances-table-export.util';
+import {
+  FINANCES_HIGHLIGHT_DURATION_MS,
+  confirmFinancesDrawerContinue,
+  isFinancesDesktopViewport,
+  scrollActiveFinancesRowIntoView
+} from '../../utils/finances-drawer.util';
+
+export type AdvanceStatusFilter = 'ALL' | 'OPEN' | 'PARTIALLY_SETTLED' | 'SETTLED';
+
+@Component({
+  selector: 'app-advances-subtab',
+  templateUrl: './advances-subtab.component.html',
+  styleUrls: ['./advances-subtab.component.scss']
+})
+export class AdvancesSubtabComponent implements OnInit, OnDestroy {
+  @ViewChild(AdvanceEditModalComponent) drawerEditorRef?: AdvanceEditModalComponent;
+  public stateService = inject(FinancesStateService);
+  public navService = inject(FinancesNavigationService);
+  private financesService = inject(FinancesService);
+  public app = inject(AppService);
+  private toastCtrl = inject(ToastController);
+  private alertCtrl = inject(AlertController);
+  private modalCtrl = inject(ModalController);
+  private loadingCtrl = inject(LoadingController);
+  private translate = inject(TranslateService);
+  private route = inject(ActivatedRoute);
+
+  advances: AdvanceRecord[] = [];
+  transactions: BankTransactionRecord[] = [];
+  loading: boolean = true;
+  currentNbpRate: NbpClientRateResult | null = null;
+  fallbackEurRate: number = 1;
+  searchQuery: string = '';
+  statusFilter: AdvanceStatusFilter = 'ALL';
+  sortOrder: 'desc' | 'asc' = 'desc';
+  highlightedAdvanceId: string | null = null;
+
+  currentPage: number = 1;
+  pageSize: number = 25;
+  readonly pageSizeOptions: number[] = [25, 50, 100];
+
+  // Desktop split-workspace drawer state
+  isDesktopWorkspaceOpen: boolean = false;
+  desktopActiveAdvance?: AdvanceRecord;
+
+  private activeLoadedYear: number | null = null;
+  private pendingOpenTargetId: string | null = null;
+  private clearHighlightTimer?: ReturnType<typeof setTimeout>;
+  private subs: Subscription[] = [];
+
+  ngOnInit(): void {
+    this.restoreViewState(this.stateService.activeYear);
+
+    const snapTarget = this.route.snapshot.queryParams['targetId'];
+    if (snapTarget) {
+      this.highlightedAdvanceId = snapTarget;
+      this.stateService.cancelPendingScrollRestore('ADVANCES');
+    }
+
+    this.subs.push(
+      this.stateService.activeYear$.subscribe((year) => {
+        const prevYear = this.activeLoadedYear;
+        const yearChanged = prevYear !== null && prevYear !== year;
+        if (yearChanged && prevYear !== null) {
+          this.saveViewState(prevYear);
+        }
+        this.activeLoadedYear = year;
+        if (yearChanged) {
+          this.restoreViewState(year, { resetIfUnset: true });
+        }
+        this.loadAdvances(year);
+      })
+    );
+
+    this.subs.push(
+      this.navService.jumpTarget$.subscribe((target) => {
+        if (target?.subtab === 'ADVANCES' && target.targetId) {
+          this.stateService.cancelPendingScrollRestore('ADVANCES');
+          this.highlightedAdvanceId = target.targetId;
+          if (target.openEditor) {
+            this.pendingOpenTargetId = target.targetId;
+          } else if (this.isDesktopWorkspaceOpen && this.desktopActiveAdvance?.id !== target.targetId) {
+            if (!this.drawerEditorRef?.hasUnsavedChanges()) {
+              this.pendingOpenTargetId = target.targetId;
+            } else {
+              this.isDesktopWorkspaceOpen = false;
+              this.desktopActiveAdvance = undefined;
+            }
+          }
+          if (!this.loading && this.advances.length > 0) {
+            this.focusHighlightedAdvance(target.targetId);
+          }
+        }
+      })
+    );
+  }
+
+  ngOnDestroy(): void {
+    this.saveViewState();
+    this.subs.forEach((s) => s.unsubscribe());
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+    }
+  }
+
+  private restoreViewState(year: number, opts?: { resetIfUnset?: boolean }): void {
+    const saved = this.stateService.getSubtabViewState('ADVANCES', year);
+    const reset = Boolean(opts?.resetIfUnset);
+    if (saved.page !== undefined) this.currentPage = saved.page;
+    else if (reset) this.currentPage = 1;
+
+    if (saved.pageSize !== undefined) this.pageSize = saved.pageSize;
+
+    if (saved.searchQuery !== undefined) this.searchQuery = saved.searchQuery;
+    else if (reset) this.searchQuery = '';
+
+    if (saved.sortOrder !== undefined) this.sortOrder = saved.sortOrder;
+    else if (reset) this.sortOrder = 'desc';
+
+    const f = saved.filters || {};
+    if (f['statusFilter'] !== undefined) this.statusFilter = f['statusFilter'] as AdvanceStatusFilter;
+    else if (reset) this.statusFilter = 'ALL';
+  }
+
+  private saveViewState(year: number = this.activeLoadedYear ?? this.stateService.activeYear): void {
+    this.stateService.saveSubtabViewState(
+      'ADVANCES',
+      {
+        page: this.currentPage,
+        pageSize: this.pageSize,
+        searchQuery: this.searchQuery,
+        sortOrder: this.sortOrder,
+        filters: {
+          statusFilter: this.statusFilter
+        }
+      },
+      year
+    );
+  }
+
+  get canEdit(): boolean {
+    const user = this.app.currentUser;
+    if (!user) return false;
+    return (
+      user.isAdministrator ||
+      user.isManager ||
+      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+      user.hasPermission(AppPermission.FINANCES.PARENT)
+    );
+  }
+
+  get isArchived(): boolean {
+    return this.stateService.isArchived;
+  }
+
+  async loadAdvances(year: number): Promise<void> {
+    this.loading = true;
+    const hadTarget = Boolean(this.highlightedAdvanceId);
+    try {
+      const [advances, transactions, nbpRate, budget] = await Promise.all([
+        this.financesService.getAdvances(year),
+        this.financesService.getTransactions(year).catch(() => []),
+        fetchNbpRateBeforeToday('EUR').catch(() => null),
+        this.financesService.getBudget(year).catch(() => null)
+      ]);
+      this.currentNbpRate = nbpRate;
+      this.fallbackEurRate = Number(budget?.openingBalances?.eurExchangeRate) || 1;
+      this.advances = (advances || []).sort((a, b) => {
+        const dateCmp = (b.payoutDate || '').localeCompare(a.payoutDate || '');
+        if (dateCmp !== 0) return dateCmp;
+        return (b.advanceNumber || '').localeCompare(a.advanceNumber || '', 'pl', { numeric: true });
+      });
+      this.transactions = transactions || [];
+
+      if (this.highlightedAdvanceId) {
+        this.focusHighlightedAdvance(this.highlightedAdvanceId);
+      }
+      if (this.currentPage > this.totalPages) {
+        this.currentPage = this.totalPages;
+      }
+      this.saveViewState(year);
+    } catch (err: any) {
+      console.error('Failed to load advances', err);
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.ADVANCES.LOAD_ERROR'),
+        duration: 3000,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      this.loading = false;
+      if (hadTarget || this.highlightedAdvanceId) {
+        this.stateService.cancelPendingScrollRestore('ADVANCES');
+      } else {
+        this.stateService.notifyContentRendered('ADVANCES', year);
+      }
+    }
+  }
+
+  private focusHighlightedAdvance(advId: string): void {
+    const idx = this.filteredAdvances.findIndex((a) => a.id === advId);
+    if (idx >= 0) {
+      this.currentPage = Math.floor(idx / this.pageSize) + 1;
+    }
+    this.navService.clearJumpTarget({ keepCode: true, replaceUrl: true });
+    this.scheduleClearHighlight();
+    scrollActiveFinancesRowIntoView(`adv-${advId}`, 'smooth', 200);
+    if (this.pendingOpenTargetId === advId) {
+      this.pendingOpenTargetId = null;
+      const targetAdv = this.advances.find((a) => a.id === advId);
+      if (targetAdv) {
+        void this.openAdvanceModal(targetAdv, { skipUnsavedCheck: true });
+      }
+    }
+  }
+
+  private scheduleClearHighlight(): void {
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+    }
+    this.clearHighlightTimer = setTimeout(() => {
+      this.highlightedAdvanceId = null;
+      this.clearHighlightTimer = undefined;
+    }, FINANCES_HIGHLIGHT_DURATION_MS);
+  }
+
+  private clearHighlightNow(): void {
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+      this.clearHighlightTimer = undefined;
+    }
+    this.highlightedAdvanceId = null;
+  }
+
+  get currentEurRate(): number {
+    return Number(this.currentNbpRate?.rate) || this.fallbackEurRate || 1;
+  }
+
+  getAdvancePayoutRate(adv: AdvanceRecord): number {
+    return Number(adv.payoutExchangeRate) || this.fallbackEurRate || 1;
+  }
+
+  getAdvanceSettlementRate(adv: AdvanceRecord): number {
+    return Number(adv.settlementExchangeRate) || Number(adv.payoutExchangeRate) || this.currentEurRate;
+  }
+
+  getAdvancePayoutPln(adv: AdvanceRecord): number {
+    const val = Number(adv.payoutGrossAmount) || 0;
+    if ((adv.currency || 'PLN').toUpperCase() !== 'EUR') return val;
+    return Math.round(val * this.getAdvancePayoutRate(adv) * 100) / 100;
+  }
+
+  getAdvanceUsedPln(adv: AdvanceRecord): number {
+    const val = Number(adv.usedGrossAmount) || 0;
+    if ((adv.currency || 'PLN').toUpperCase() !== 'EUR') return val;
+    return Math.round(val * this.getAdvanceSettlementRate(adv) * 100) / 100;
+  }
+
+  getAdvanceRemainingPln(adv: AdvanceRecord): number {
+    const val = Number(adv.remainingBalance) || 0;
+    if ((adv.currency || 'PLN').toUpperCase() !== 'EUR') return val;
+    // Unsettled EUR advances use current NBP rate strictly before today per accounting requirement
+    const rate = adv.isSettled ? this.getAdvanceSettlementRate(adv) : this.currentEurRate;
+    return Math.round(val * rate * 100) / 100;
+  }
+
+  get totalPayoutPln(): number {
+    return (
+      Math.round(this.filteredAdvances.reduce((s, a) => s + this.getAdvancePayoutPln(a), 0) * 100) /
+      100
+    );
+  }
+
+  get totalUsedGrossPln(): number {
+    return (
+      Math.round(this.filteredAdvances.reduce((s, a) => s + this.getAdvanceUsedPln(a), 0) * 100) /
+      100
+    );
+  }
+
+  get totalUsedNetPln(): number {
+    return (
+      Math.round(
+        this.filteredAdvances.reduce((s, a) => {
+          const val = Number(a.usedNetAmount) || 0;
+          if ((a.currency || 'PLN').toUpperCase() !== 'EUR') return s + val;
+          return s + Math.round(val * this.getAdvanceSettlementRate(a) * 100) / 100;
+        }, 0) * 100
+      ) / 100
+    );
+  }
+
+  get totalUnsettledBalancePln(): number {
+    return (
+      Math.round(
+        this.filteredAdvances
+          .filter((a) => !a.isSettled)
+          .reduce((s, a) => s + this.getAdvanceRemainingPln(a), 0) * 100
+      ) / 100
+    );
+  }
+
+  get filteredAdvances(): AdvanceRecord[] {
+    const q = normalizeSearchText((this.searchQuery || '').trim());
+    const list = this.advances.filter((a) => {
+      if (this.statusFilter !== 'ALL' && a.status !== this.statusFilter) return false;
+      if (!q) return true;
+      const docMatch = (a.settledDocumentSummaries || []).some(
+        (d) => matchesSearch(d.invoiceNumber, q) || matchesSearch(d.issuedBy, q)
+      );
+      return (
+        docMatch ||
+        matchesSearch(a.advanceNumber, q) ||
+        matchesSearch(a.recipientName, q) ||
+        matchesSearch(a.purpose, q) ||
+        matchesSearch(a.budgetCode, q) ||
+        matchesSearch(a.iban, q) ||
+        matchesSearch(a.notes, q) ||
+        matchesSearch(a.id, q)
+      );
+    });
+    const mult = this.sortOrder === 'asc' ? 1 : -1;
+    return list.sort((a, b) => {
+      const dateCmp = (a.payoutDate || '').localeCompare(b.payoutDate || '') * mult;
+      if (dateCmp !== 0) return dateCmp;
+      return (a.advanceNumber || '').localeCompare(b.advanceNumber || '', 'pl', { numeric: true }) * mult;
+    });
+  }
+
+  get totalItems(): number {
+    return this.filteredAdvances.length;
+  }
+
+  get totalPages(): number {
+    return Math.max(1, Math.ceil(this.totalItems / this.pageSize));
+  }
+
+  get pagedAdvances(): AdvanceRecord[] {
+    const safePage = Math.min(Math.max(1, this.currentPage), this.totalPages);
+    const start = (safePage - 1) * this.pageSize;
+    return this.filteredAdvances.slice(start, start + this.pageSize);
+  }
+
+  onSearchChange(): void {
+    this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('ADVANCES');
+    this.currentPage = 1;
+    this.saveViewState();
+  }
+
+  clearSearch(): void {
+    this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('ADVANCES');
+    this.searchQuery = '';
+    this.currentPage = 1;
+    this.saveViewState();
+    this.navService.clearJumpTarget();
+  }
+
+  setStatusFilter(filter: AdvanceStatusFilter): void {
+    this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('ADVANCES');
+    this.statusFilter = filter;
+    this.currentPage = 1;
+    this.saveViewState();
+  }
+
+  toggleSortOrder(): void {
+    this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('ADVANCES');
+    this.sortOrder = this.sortOrder === 'desc' ? 'asc' : 'desc';
+    this.currentPage = 1;
+    this.saveViewState();
+  }
+
+  onSortChange(order: 'desc' | 'asc'): void {
+    this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('ADVANCES');
+    this.sortOrder = order === 'asc' ? 'asc' : 'desc';
+    this.currentPage = 1;
+    this.saveViewState();
+  }
+
+  onPageChange(page: number): void {
+    this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('ADVANCES');
+    this.currentPage = page;
+    this.saveViewState();
+  }
+
+  onPageSizeChange(size: number): void {
+    this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('ADVANCES');
+    this.pageSize = size;
+    this.currentPage = 1;
+    this.saveViewState();
+  }
+
+  getLinkedTransaction(txId?: string): BankTransactionRecord | undefined {
+    if (!txId) return undefined;
+    return this.transactions.find((t) => t.id === txId);
+  }
+
+  getOperationLabelKey(adv: AdvanceRecord): string {
+    if (adv.operationType === 'RETURN') return 'FINANCES.ADVANCES.OP_RETURN';
+    if (adv.operationType === 'TOP_UP') return 'FINANCES.ADVANCES.OP_TOP_UP';
+    return 'FINANCES.ADVANCES.OP_ZERO';
+  }
+
+  jumpToDocument(docId: string, event?: Event): void {
+    if (event) event.stopPropagation();
+    this.navService.jumpToDocument(docId, this.stateService.activeYear);
+  }
+
+  jumpToTransaction(txId: string, event?: Event): void {
+    if (event) event.stopPropagation();
+    if (!txId) return;
+    this.navService.jumpToTransaction(txId, this.stateService.activeYear);
+  }
+
+  jumpToCode(code?: string, event?: Event): void {
+    if (event) event.stopPropagation();
+    if (!code) return;
+    this.navService.jumpToBudgetLine(code, this.stateService.activeYear);
+  }
+
+  exportAdvances(format: 'CSV' | 'PDF'): void {
+    if (!this.stateService.canExport) return;
+    const year = this.stateService.activeYear;
+    const isEn = this.app.currentLanguage === 'en';
+    const rows = this.filteredAdvances;
+    const activeFilters: FinancesExportFilterChip[] = [];
+    if (this.searchQuery.trim()) activeFilters.push({ label: this.translate.instant('COMMON.SEARCH'), value: this.searchQuery.trim() });
+    if (this.statusFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.STATUS'), value: this.statusFilter });
+
+    const numberLocale = this.app.numberFormatLocale;
+    const numberFormatMode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
+    const calcAsLabel = this.translate.instant('REQUESTS.FIELDS.CALCULATED_AS');
+    const isEur = (a: AdvanceRecord) => (a.currency || 'PLN').toUpperCase() === 'EUR';
+
+    const opts = {
+      title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.ADVANCES')} (${year})`,
+      subtitle: this.app.getAppOrganisation(),
+      filenameBase: `advances_${year}`,
+      rows,
+      activeFilters,
+      kpis: [
+        { label: this.translate.instant('FINANCES.ADVANCES.RIBBON_PAYOUT'), value: formatExportAmount(this.totalPayoutPln, 'PLN', numberLocale, numberFormatMode) },
+        { label: this.translate.instant('FINANCES.ADVANCES.RIBBON_USED'), value: formatExportAmount(this.totalUsedGrossPln, 'PLN', numberLocale, numberFormatMode) },
+        { label: this.translate.instant('FINANCES.ADVANCES.RIBBON_UNSETTLED'), value: formatExportAmount(this.totalUnsettledBalancePln, 'PLN', numberLocale, numberFormatMode) }
+      ],
+      csvSettings: this.app.configurations?.csvExportSettings,
+      isEn,
+      numberFormatMode,
+      numberLocale,
+      logoUrl: this.app.getOrganisationLogo(),
+      columns: [
+        { header: this.translate.instant('COMMON.NUMBER'), value: (a: AdvanceRecord) => a.advanceNumber || '' },
+        { header: this.translate.instant('FINANCES.ADVANCES.COL_DATE'), value: (a: AdvanceRecord) => (a.payoutDate || a.issuedDate || '').substring(0, 10) },
+        { header: this.translate.instant('FINANCES.ADVANCES.COL_RECIPIENT'), value: (a: AdvanceRecord) => a.recipientName || '' },
+        { header: this.translate.instant('FINANCES.ADVANCES.COL_PURPOSE'), value: (a: AdvanceRecord) => a.explanationAndBudget || a.purpose || '' },
+        {
+          header: this.translate.instant('FINANCES.ADVANCES.COL_AMOUNT'),
+          value: (a: AdvanceRecord) => Number(a.payoutGrossAmount) || 0,
+          currency: (a: AdvanceRecord) => (a.currency || 'PLN').toUpperCase(),
+          subValue: (a: AdvanceRecord) => (isEur(a) ? `${calcAsLabel} ${formatExportAmount(this.getAdvancePayoutPln(a), 'PLN', numberLocale, numberFormatMode)}` : ''),
+          isNumeric: true
+        },
+        {
+          header: this.translate.instant('FINANCES.ADVANCES.COL_SETTLED_AMOUNT'),
+          value: (a: AdvanceRecord) => Number(a.usedGrossAmount) || 0,
+          currency: (a: AdvanceRecord) => (a.currency || 'PLN').toUpperCase(),
+          subValue: (a: AdvanceRecord) => (isEur(a) ? `${calcAsLabel} ${formatExportAmount(this.getAdvanceUsedPln(a), 'PLN', numberLocale, numberFormatMode)}` : ''),
+          isNumeric: true
+        },
+        {
+          header: this.translate.instant('FINANCES.ADVANCES.COL_REMAINING'),
+          value: (a: AdvanceRecord) => Number(a.remainingBalance) || 0,
+          currency: (a: AdvanceRecord) => (a.currency || 'PLN').toUpperCase(),
+          subValue: (a: AdvanceRecord) => (isEur(a) ? `${calcAsLabel} ${formatExportAmount(this.getAdvanceRemainingPln(a), 'PLN', numberLocale, numberFormatMode)}` : ''),
+          isNumeric: true
+        },
+        { header: this.translate.instant('COMMON.CURRENCY'), value: (a: AdvanceRecord) => (a.currency || 'PLN').toUpperCase() },
+        { header: this.translate.instant('COMMON.STATUS'), value: (a: AdvanceRecord) => Boolean(a.isSettled) }
+      ]
+    };
+
+    if (format === 'CSV') {
+      exportFinancesTableToCsv(opts);
+    } else {
+      exportFinancesTableToPdf(opts);
+    }
+  }
+
+  get isDesktopViewport(): boolean {
+    return isFinancesDesktopViewport();
+  }
+
+  get activeDesktopIndex(): number {
+    if (!this.desktopActiveAdvance?.id) return -1;
+    return this.pagedAdvances.findIndex((a) => a.id === this.desktopActiveAdvance?.id);
+  }
+
+  get hasPrevDesktopAdvance(): boolean {
+    return this.activeDesktopIndex > 0;
+  }
+
+  get hasNextDesktopAdvance(): boolean {
+    const idx = this.activeDesktopIndex;
+    return idx >= 0 && idx < this.pagedAdvances.length - 1;
+  }
+
+  onDesktopViewportShrink(): void {
+    if (!this.isDesktopWorkspaceOpen) return;
+    if (!this.drawerEditorRef?.hasUnsavedChanges()) {
+      this.isDesktopWorkspaceOpen = false;
+      this.desktopActiveAdvance = undefined;
+      this.clearHighlightNow();
+    }
+  }
+
+  async onNavigateSiblingAdvance(dir: 'PREV' | 'NEXT'): Promise<void> {
+    const idx = this.activeDesktopIndex;
+    if (idx < 0) return;
+    const nextIdx = dir === 'PREV' ? idx - 1 : idx + 1;
+    if (nextIdx < 0 || nextIdx >= this.pagedAdvances.length) return;
+    await this.openAdvanceModal(this.pagedAdvances[nextIdx], { scrollToRow: true });
+  }
+
+  onDesktopAdvanceSaved(saved: AdvanceRecord): void {
+    this.desktopActiveAdvance = saved;
+    this.highlightedAdvanceId = saved.id;
+    this.scheduleClearHighlight();
+    void this.loadAdvances(this.stateService.activeYear);
+  }
+
+  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
+    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+    if (!canClose) return;
+    this.isDesktopWorkspaceOpen = false;
+    this.desktopActiveAdvance = undefined;
+    this.clearHighlightNow();
+    if (ev?.externalChanges) {
+      await this.loadAdvances(this.stateService.activeYear);
+    }
+  }
+
+  async addAdvance(): Promise<void> {
+    if (!this.canEdit || this.isArchived) return;
+    await this.openAdvanceModal();
+  }
+
+  async editAdvance(adv: AdvanceRecord, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    this.clearHighlightNow();
+    await this.openAdvanceModal(adv);
+  }
+
+  private async openAdvanceModal(
+    advance?: AdvanceRecord,
+    options?: { skipUnsavedCheck?: boolean; scrollToRow?: boolean }
+  ): Promise<void> {
+    if (this.isDesktopViewport) {
+      const wasOpen = this.isDesktopWorkspaceOpen;
+      if (wasOpen) {
+        if (advance && this.desktopActiveAdvance?.id === advance.id) return;
+        if (!advance && !this.desktopActiveAdvance) return;
+        if (!options?.skipUnsavedCheck) {
+          const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+          if (!canSwitch) return;
+        }
+      }
+      this.desktopActiveAdvance = advance;
+      this.highlightedAdvanceId = advance?.id || null;
+      this.scheduleClearHighlight();
+      this.isDesktopWorkspaceOpen = true;
+      if (advance?.id && (!wasOpen || options?.scrollToRow)) {
+        scrollActiveFinancesRowIntoView(`adv-${advance.id}`, options?.scrollToRow ? 'smooth' : 'auto', 50);
+      }
+      return;
+    }
+
+    const modal = await this.modalCtrl.create({
+      component: AdvanceEditModalComponent,
+      componentProps: {
+        advance,
+        year: this.stateService.activeYear,
+        canEdit: this.canEdit && !this.isArchived,
+        transactions: this.transactions,
+        existingAdvances: this.advances
+      },
+      cssClass: 'modal-large'
+    });
+    await modal.present();
+    const { data, role } = await modal.onWillDismiss();
+    if (role === 'saved' || data?.savedAdvance) {
+      await this.loadAdvances(this.stateService.activeYear);
+    }
+  }
+
+  async deleteAdvance(adv: AdvanceRecord, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!this.canEdit || this.isArchived) return;
+
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('FINANCES.ADVANCES.CONFIRM_DELETE_TITLE'),
+      message: this.translate.instant('FINANCES.ADVANCES.CONFIRM_DELETE_MSG', {
+        num: adv.advanceNumber || adv.recipientName
+      }),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.DELETE'),
+          role: 'destructive',
+          handler: async () => {
+            const loading = await this.loadingCtrl.create({
+              message: this.translate.instant('COMMON.DELETING')
+            });
+            await loading.present();
+            try {
+              await this.financesService.deleteSubledgerItem('advances', adv.id);
+              await this.loadAdvances(this.stateService.activeYear);
+              const toast = await this.toastCtrl.create({
+                message: this.translate.instant('FINANCES.ADVANCES.DELETE_SUCCESS'),
+                duration: 2200,
+                color: 'success'
+              });
+              await toast.present();
+            } catch (err: any) {
+              const toast = await this.toastCtrl.create({
+                message: err?.error?.message || err?.message || this.translate.instant('COMMON.DELETE_ERROR'),
+                duration: 4000,
+                color: 'danger'
+              });
+              await toast.present();
+            } finally {
+              await loading.dismiss();
+            }
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+}

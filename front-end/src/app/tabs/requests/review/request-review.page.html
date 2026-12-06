@@ -1,0 +1,722 @@
+<ion-content class="request-review-content ion-padding">
+  <div class="review-container" *ngIf="request && !isLoading">
+
+    <!-- Top Navigation Bar -->
+    <div class="top-nav-bar">
+      <div class="nav-left">
+        <button class="back-link-btn" (click)="goBack()">
+          <ion-icon name="arrow-back-outline"></ion-icon>
+          <span>{{ 'COMMON.BACK' | translate }}</span>
+        </button>
+
+        <!-- Review Mode Badge (Mobile: aligned top-right next to Back to List) -->
+        <div class="review-mode-pill mobile-badge">
+          <ion-icon name="shield-checkmark-outline"></ion-icon>
+          <span>{{ 'REQUESTS.REVIEW_PANEL.BADGE' | translate }}</span>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <!-- Switch to applicant / standard view -->
+        <button
+          class="btn-outline"
+          (click)="navigateToView()"
+          [title]="'REQUESTS.REVIEW_PANEL.SWITCH_TO_VIEW' | translate"
+        >
+          <ion-icon name="eye-outline"></ion-icon>
+          <span>{{ 'REQUESTS.REVIEW_PANEL.SWITCH_TO_VIEW' | translate }}</span>
+        </button>
+
+        <!-- Export CSV -->
+        <button
+          *ngIf="canExport"
+          class="btn-outline"
+          (click)="exportCurrentRequest()"
+        >
+          <ion-icon name="download-outline"></ion-icon>
+          <span>{{ 'REQUESTS.MANAGE_PANEL.EXPORT_CSV' | translate }}</span>
+        </button>
+
+        <!-- Review Mode Badge (Desktop: aligned to the right) -->
+        <div class="review-mode-pill desktop-badge">
+          <ion-icon name="shield-checkmark-outline"></ion-icon>
+          <span>{{ 'REQUESTS.REVIEW_PANEL.BADGE' | translate }}</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Sticky Review Decision Bar -->
+    <div class="review-decision-card">
+      <div class="decision-left">
+        <div class="request-id-row">
+          <span class="decision-id" [class.isDraftPlaceholder]="request.isDraft">{{ request.displayId }}</span>
+          <span class="guest-badge" *ngIf="request.isGuest">
+            <ion-icon name="person-outline"></ion-icon>
+            {{ 'CONFIGURATIONS.GUEST_BADGE' | translate }}
+          </span>
+          <span class="status-badge status-{{ request.status | lowercase }}">
+            {{ 'REQUESTS.STATUSES.' + request.status | translate }}
+          </span>
+        </div>
+
+        <div class="decision-applicant-meta">
+          <span class="applicant-name">{{ request.userDisplayName || request.userId }}</span>
+          <span class="divider-dot" *ngIf="getSubmitterSection()">•</span>
+          <span class="applicant-section" *ngIf="getSubmitterSection()">{{ getSubmitterSection() }}</span>
+          <span class="divider-dot">•</span>
+          <span class="request-type-tag">{{ ('REQUESTS.TYPES_SHORT.' + request.requestType) | translate }}</span>
+        </div>
+        
+        <div class="decision-dates-meta" style="font-size: 0.8rem; color: var(--text-medium); margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+          <span *ngIf="request.submittedAt">
+            {{ 'REQUESTS.SUBMITTED_ON' | translate }}: <strong style="color: var(--text-dark); font-weight: 600;">{{ request.submittedAt | appDate }}</strong>
+          </span>
+          <span class="divider-dot" *ngIf="request.submittedAt && request.updatedAt">•</span>
+          <span *ngIf="request.updatedAt">
+            {{ 'REQUESTS.LAST_UPDATED' | translate }}: <strong style="color: var(--text-dark); font-weight: 600;">{{ request.updatedAt | appDate }}</strong>
+          </span>
+        </div>
+      </div>
+
+      <div class="decision-amount-box">
+        <span class="amount-title">{{ 'REQUESTS.TOTAL_GROSS' | translate }}</span>
+        <ng-container *ngIf="!request.isMixedCurrency()">
+          <div class="amount-val-group">
+            <span class="amount-val">{{ request.totalGrossAmount | number:'1.2-2' }}</span>
+            <span class="amount-curr">{{ request.currency }}</span>
+          </div>
+          <span class="vat-sub">
+            VAT: {{ request.totalVatAmount | number:'1.2-2' }} {{ request.currency }}<br>
+            Net: {{ (request.totalGrossAmount - request.totalVatAmount) | number:'1.2-2' }} {{ request.currency }}
+          </span>
+        </ng-container>
+        <ng-container *ngIf="request.isMixedCurrency()">
+          <div class="amount-val-group">
+            <span class="amount-val">{{ request.getGrossAmountPLN() | number:'1.2-2' }}</span>
+            <span class="amount-curr">PLN</span>
+          </div>
+          <span class="vat-sub">
+            VAT: {{ request.getVatAmountPLN() | number:'1.2-2' }} PLN<br>
+            Net: {{ (request.getGrossAmountPLN() - request.getVatAmountPLN()) | number:'1.2-2' }} PLN
+          </span>
+          <div class="amount-val-group" style="margin-top: 4px;">
+            <span class="amount-val">{{ request.getGrossAmountEUR() | number:'1.2-2' }}</span>
+            <span class="amount-curr">EUR</span>
+          </div>
+          <span class="vat-sub">
+            VAT: {{ request.getVatAmountEUR() | number:'1.2-2' }} EUR<br>
+            Net: {{ (request.getGrossAmountEUR() - request.getVatAmountEUR()) | number:'1.2-2' }} EUR
+          </span>
+        </ng-container>
+      </div>
+
+      <div class="decision-actions-group">
+        <!-- Approve -->
+        <ion-button
+          *ngIf="request.status === 'SUBMITTED' || request.status === 'IN_REVIEW'"
+          fill="solid"
+          color="success"
+          size="default"
+          class="decision-btn approve-btn"
+          [disabled]="isUpdatingStatus"
+          (click)="promptApprove()"
+        >
+          <ion-icon slot="start" name="checkmark-circle-outline"></ion-icon>
+          {{ 'REQUESTS.STATUSES.APPROVED' | translate }}
+        </ion-button>
+
+        <!-- Request Changes -->
+        <ion-button
+          *ngIf="request.status === 'SUBMITTED' || request.status === 'IN_REVIEW'"
+          fill="outline"
+          color="warning"
+          size="default"
+          class="decision-btn changes-btn"
+          [disabled]="isUpdatingStatus"
+          (click)="promptRequestChanges()"
+        >
+          <ion-icon slot="start" name="create-outline"></ion-icon>
+          {{ 'REQUESTS.STATUSES.CHANGES_REQUESTED' | translate }}
+        </ion-button>
+
+        <!-- Mark Paid (when APPROVED) -->
+        <ion-button
+          *ngIf="request.status === 'APPROVED'"
+          fill="solid"
+          color="tertiary"
+          size="default"
+          class="decision-btn paid-btn"
+          [disabled]="isUpdatingStatus"
+          (click)="promptMarkPaid()"
+        >
+          <ion-icon slot="start" name="cash-outline"></ion-icon>
+          {{ 'REQUESTS.STATUSES.PAID' | translate }}
+        </ion-button>
+
+        <!-- Reject -->
+        <ion-button
+          *ngIf="request.status !== 'PAID' && request.status !== 'REJECTED'"
+          fill="clear"
+          color="danger"
+          size="default"
+          class="decision-btn reject-btn"
+          [disabled]="isUpdatingStatus"
+          (click)="promptReject()"
+        >
+          <ion-icon slot="start" name="close-circle-outline"></ion-icon>
+          {{ 'REQUESTS.STATUSES.REJECTED' | translate }}
+        </ion-button>
+      </div>
+    </div>
+
+    <!-- Changes Requested Banner if applicable -->
+    <div class="alert-box alert-changes-requested" *ngIf="request.status === 'CHANGES_REQUESTED'">
+      <div class="alert-icon">
+        <ion-icon name="alert-circle-outline"></ion-icon>
+      </div>
+      <div class="alert-body">
+        <h3 class="alert-title">{{ 'REQUESTS.CHANGES_REQUESTED_TITLE' | translate }}</h3>
+        <p class="alert-message">{{ 'REQUESTS.CHANGES_REQUESTED_DESC' | translate }}</p>
+        <div class="remarks-quote" *ngIf="request.adminRemarks">
+          <strong>{{ 'REQUESTS.REVIEWER_REMARKS' | translate }}:</strong>
+          <p>{{ request.adminRemarks }}</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Rejection Banner if applicable -->
+    <div class="alert-box alert-rejected" *ngIf="request.status === 'REJECTED'">
+      <div class="alert-icon">
+        <ion-icon name="close-circle-outline"></ion-icon>
+      </div>
+      <div class="alert-body">
+        <h3 class="alert-title">{{ 'REQUESTS.STATUSES.REJECTED' | translate }}</h3>
+        <p class="alert-message">{{ 'REQUESTS.REJECTED_NOTICE' | translate }}</p>
+        <div class="remarks-quote" *ngIf="request.adminRemarks">
+          <strong>{{ 'REQUESTS.REJECTION_REASON' | translate }}:</strong>
+          <p>{{ request.adminRemarks }}</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Grid -->
+    <div class="details-grid">
+      <!-- Left Column: Verification & Documents -->
+      <div class="details-main">
+
+        <!-- Payment Confirmation Section (when available) -->
+        <div class="section-card payment-confirmation-card" *ngIf="getPaymentConfirmations().length > 0">
+          <div class="section-header">
+            <div class="header-icon-title">
+              <ion-icon name="checkmark-done-circle-outline" style="color: #10b981; font-size: 1.4rem;"></ion-icon>
+              <h3>{{ 'REQUESTS.PAYMENT_CONFIRMATION' | translate }}</h3>
+            </div>
+          </div>
+          <p style="margin: 4px 0 12px 0; font-size: 0.88rem; color: var(--text-medium, #64748b);">
+            {{ 'REQUESTS.PAYMENT_CONFIRMATION_ATTACHED' | translate }}
+          </p>
+          <div style="display: flex; flex-direction: column; gap: 8px;">
+            <a class="attachment-item mt-1" *ngFor="let att of getPaymentConfirmations()" (click)="openAttachment(att)" style="text-decoration: none; color: inherit; cursor: pointer;">
+              <ion-icon name="document-text-outline" style="color: #10b981; font-size: 1.5rem;"></ion-icon>
+              <div class="att-meta">
+                <span class="att-name">{{ att.fileName }}</span>
+                <span class="att-sub">{{ (att.fileSize / 1024) | number:'1.0-1' }} KB</span>
+              </div>
+              <ion-icon name="download-outline" slot="end" style="margin-left: auto; font-size: 1.25rem; color: var(--text-medium, #64748b);"></ion-icon>
+            </a>
+          </div>
+        </div>
+
+        <!-- General Info Section -->
+        <div class="section-card">
+          <div class="section-header">
+            <div class="header-icon-title">
+              <ion-icon name="information-circle-outline"></ion-icon>
+              <h3>{{ 'REQUESTS.GENERAL_INFO' | translate }}</h3>
+            </div>
+            <span class="type-pill-header">{{ 'REQUESTS.TYPES.' + request.requestType | translate }}</span>
+          </div>
+
+          <div class="info-grid">
+            <div class="info-cell">
+              <span class="cell-lbl">{{ 'COMMON.POSITION' | translate }}</span>
+              <span class="cell-val">{{ request.position }}</span>
+            </div>
+            <div class="info-cell">
+              <span class="cell-lbl">{{ 'COMMON.SOURCE_OF_FUNDING' | translate }}</span>
+              <span class="cell-val">{{ request.sourceOfFunding }}</span>
+            </div>
+            <div class="info-cell full-width" *ngIf="request.additionalRemarks">
+              <span class="cell-lbl">{{ 'REQUESTS.ADDITIONAL_REMARKS' | translate }}</span>
+              <span class="cell-val preserve-text">{{ request.additionalRemarks }}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Invoices & Documents Inspector (Types A & B) -->
+        <div
+          class="section-card"
+          *ngIf="request.requestType === 'INVOICE_TO_PAY' || request.requestType === 'INVOICE_REIMBURSEMENT'"
+        >
+          <div class="section-header">
+            <div class="header-icon-title">
+              <ion-icon name="document-text-outline"></ion-icon>
+              <h3>{{ 'COMMON.DOCUMENTS_BREAKDOWN' | translate }} ({{ request.documents?.length || 0 }})</h3>
+            </div>
+          </div>
+
+          <div class="doc-list">
+            <div class="doc-card" *ngFor="let doc of request.documents; let idx = index">
+              <div class="doc-card-header">
+                <div class="doc-title-row">
+                  <span class="doc-idx">{{ 'REQUESTS.DOCUMENT_ITEM' | translate }} #{{ idx + 1 }}</span>
+                </div>
+                <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+                  <span class="paid-badge" *ngIf="doc.payoutPaidOn || request.status === 'PAID'" style="background-color: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3); font-size: 0.8rem; padding: 2px 8px; border-radius: 4px; font-weight: 600;">
+                    ✓ {{ 'REQUESTS.STATUSES.DOCUMENT_PAID' | translate }}
+                  </span>
+                  <span class="doc-gross-badge" *ngIf="doc.originalCurrency && doc.exchangeRate" style="background-color: transparent; color: var(--text-medium); border: 1px solid var(--border-color); font-size: 0.8rem; padding: 2px 8px; box-shadow: none;">
+                    1 {{ doc.originalCurrency }} = <a [href]="'https://api.nbp.pl/api/exchangerates/rates/A/' + doc.originalCurrency + '/' + doc.exchangeDate + '/'" target="_blank" rel="noopener noreferrer" style="color: inherit; text-decoration: none;">{{ doc.exchangeRate }}</a> PLN
+                  </span>
+                  <span class="doc-gross-badge">{{ doc.grossAmount | number:'1.2-2' }} {{ doc.currency }}</span>
+                </div>
+              </div>
+
+              <div class="doc-details-grid">
+                <div class="info-cell">
+                  <span class="cell-lbl">{{ 'REQUESTS.DOC_INVOICE_NUMBER' | translate }}</span>
+                  <div class="copy-field-row">
+                    <span class="cell-val font-semibold">{{ doc.invoiceNumber }}</span>
+                    <button
+                      class="copy-mini-btn"
+                      (click)="copyToClipboard(doc.invoiceNumber, 'inv_' + idx)"
+                      [title]="'COMMON.COPY' | translate"
+                    >
+                      <ion-icon [name]="copiedField === 'inv_' + idx ? 'checkmark-outline' : 'copy-outline'"></ion-icon>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="info-cell">
+                  <span class="cell-lbl">{{ 'REQUESTS.DOC_ISSUED_BY' | translate }}</span>
+                  <span class="cell-val">{{ doc.issuedBy }}</span>
+                </div>
+
+                <div class="info-cell full-width" *ngIf="doc.ksefNumber">
+                  <span class="cell-lbl">{{ 'COMMON.KSEF_NUMBER' | translate }}</span>
+                  <div class="copy-field-row">
+                    <span class="cell-val font-mono">{{ doc.ksefNumber }}</span>
+                    <button
+                      class="copy-mini-btn"
+                      (click)="copyToClipboard(doc.ksefNumber, 'ksef_' + idx)"
+                      [title]="'COMMON.COPY' | translate"
+                    >
+                      <ion-icon [name]="copiedField === 'ksef_' + idx ? 'checkmark-outline' : 'copy-outline'"></ion-icon>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="info-cell-row full-width">
+                  <div class="info-cell">
+                    <span class="cell-lbl">{{ 'COMMON.ISSUED_ON' | translate }}</span>
+                    <span class="cell-val">{{ doc.issuedOn | appDate }}</span>
+                  </div>
+                  <div class="info-cell" *ngIf="request.requestType === 'INVOICE_REIMBURSEMENT' && doc.hasDifferentSaleDate && doc.saleDate">
+                    <span class="cell-lbl">{{ 'REQUESTS.FIELDS.SALE_DATE' | translate }}</span>
+                    <span class="cell-val">{{ doc.saleDate | appDate }}</span>
+                  </div>
+                  <div class="info-cell" *ngIf="doc.paymentDeadline">
+                    <span class="cell-lbl">{{ 'COMMON.PAYMENT_DEADLINE' | translate }}</span>
+                    <span class="cell-val font-semibold">{{ doc.paymentDeadline | appDate }}</span>
+                  </div>
+                  <div class="info-cell" *ngIf="doc.paidOn">
+                    <span class="cell-lbl">{{ 'COMMON.PAID_ON' | translate }}</span>
+                    <span class="cell-val">{{ doc.paidOn | appDate }}</span>
+                  </div>
+                </div>
+
+                <!-- Amounts Row -->
+                <div class="info-cell-row full-width" style="margin-top: 0.5rem;">
+                  <!-- GROSS -->
+                  <div class="info-cell">
+                    <span class="cell-lbl">
+                      {{ 'REQUESTS.FIELDS.GROSS_AMOUNT' | translate }}
+                    </span>
+                    <div class="copy-field-row">
+                      <span class="cell-val">
+                        {{ (doc.originalCurrency ? (doc.originalAmount ?? 0) : doc.grossAmount) | number:'1.2-2' }} {{ doc.originalCurrency || doc.currency }}
+                      </span>
+                      <button class="copy-mini-btn" (click)="copyToClipboard((doc.originalCurrency ? (doc.originalAmount ?? 0) : doc.grossAmount) + '', 'gross_' + idx)" [title]="'COMMON.COPY' | translate">
+                        <ion-icon [name]="copiedField === 'gross_' + idx ? 'checkmark-outline' : 'copy-outline'"></ion-icon>
+                      </button>
+                    </div>
+                    <div *ngIf="doc.originalCurrency && doc.exchangeRate" style="font-size: 0.85rem; color: var(--text-medium); margin-top: 4px;">
+                      {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ doc.grossAmount | number:'1.2-2' }} PLN
+                    </div>
+                  </div>
+                  
+                  <!-- VAT -->
+                  <div class="info-cell">
+                    <span class="cell-lbl">{{ 'COMMON.VAT_AMOUNT' | translate }}</span>
+                    <span class="cell-val">
+                      {{ (doc.originalCurrency ? (doc.originalVatAmount ?? 0) : doc.vatAmount) | number:'1.2-2' }} {{ doc.originalCurrency || doc.currency }}
+                    </span>
+                    <div *ngIf="doc.originalCurrency && doc.exchangeRate" style="font-size: 0.85rem; color: var(--text-medium); margin-top: 4px;">
+                      {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ doc.vatAmount | number:'1.2-2' }} PLN
+                    </div>
+                  </div>
+                  
+                  <!-- NET -->
+                  <div class="info-cell">
+                    <span class="cell-lbl">{{ 'REQUESTS.FIELDS.NET_AMOUNT' | translate }}</span>
+                    <span class="cell-val">
+                      {{ ((doc.originalCurrency ? (doc.originalAmount ?? 0) : doc.grossAmount) - (doc.originalCurrency ? (doc.originalVatAmount ?? 0) : doc.vatAmount)) | number:'1.2-2' }} {{ doc.originalCurrency || doc.currency }}
+                    </span>
+                    <div *ngIf="doc.originalCurrency && doc.exchangeRate" style="font-size: 0.85rem; color: var(--text-medium); margin-top: 4px;">
+                      {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ (doc.grossAmount - doc.vatAmount) | number:'1.2-2' }} PLN
+                    </div>
+                  </div>
+                </div>
+                
+                <!-- Removed bulky Exchange Rate cell -->
+
+                <div class="info-cell full-width" *ngIf="doc.bankAccountDetails">
+                  <span class="cell-lbl">{{ 'REQUESTS.DOC_BANK_ACCOUNT' | translate }}</span>
+                  <div class="copy-field-row">
+                    <span class="cell-val font-mono">{{ doc.bankAccountDetails }}</span>
+                    <button
+                      class="copy-mini-btn"
+                      (click)="copyToClipboard(doc.bankAccountDetails, 'bank_' + idx)"
+                      [title]="'COMMON.COPY' | translate"
+                    >
+                      <ion-icon [name]="copiedField === 'bank_' + idx ? 'checkmark-outline' : 'copy-outline'"></ion-icon>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="info-cell full-width" *ngIf="doc.explanation">
+                  <span class="cell-lbl">{{ 'REQUESTS.DOC_EXPLANATION' | translate }}</span>
+                  <span class="cell-val">{{ doc.explanation }}</span>
+                </div>
+              </div>
+
+              <!-- Attachments for this invoice -->
+              <div class="attachments-list" *ngIf="doc.attachment || doc.proofOfPaymentAttachment">
+                <a class="attachment-item" *ngIf="doc.attachment" (click)="openAttachment(doc.attachment)" style="text-decoration: none; color: inherit; cursor: pointer;">
+                  <ion-icon name="document-attach-outline"></ion-icon>
+                  <div class="att-meta">
+                    <span class="att-name">{{ doc.attachment.fileName }}</span>
+                    <span class="att-sub">{{ (doc.attachment.fileSize / 1024) | number:'1.0-1' }} KB</span>
+                  </div>
+                </a>
+
+                <a class="attachment-item" *ngIf="doc.proofOfPaymentAttachment" (click)="openAttachment(doc.proofOfPaymentAttachment)" style="text-decoration: none; color: inherit; cursor: pointer;">
+                  <ion-icon name="checkmark-done-circle-outline"></ion-icon>
+                  <div class="att-meta">
+                    <span class="att-name">{{ doc.proofOfPaymentAttachment.fileName }}</span>
+                    <span class="att-sub">{{ (doc.proofOfPaymentAttachment.fileSize / 1024) | number:'1.0-1' }} KB</span>
+                  </div>
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Advance Payment Details (Type C) -->
+        <div class="section-card" *ngIf="request.requestType === 'ADVANCE_PAYMENT'">
+          <div class="section-header">
+            <div class="header-icon-title">
+              <ion-icon name="cash-outline"></ion-icon>
+              <h3>{{ 'REQUESTS.ADVANCE_DETAILS' | translate }}</h3>
+            </div>
+          </div>
+          <div class="info-grid">
+            <div class="info-cell">
+              <span class="cell-lbl">{{ 'REQUESTS.REQUESTED_AMOUNT' | translate }}</span>
+              <span class="cell-val font-semibold">{{ (request.requestedAmountPLN ?? request.totalGrossAmount) | number:'1.2-2' }} {{ request.currency || 'PLN' }}</span>
+            </div>
+            <div class="info-cell full-width" *ngIf="request.explanationAndBudget">
+              <span class="cell-lbl">{{ 'COMMON.EXPLANATION_BUDGET' | translate }}</span>
+              <span class="cell-val preserve-text">{{ request.explanationAndBudget }}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Delegation Settlement Details (Type D) -->
+        <div class="section-card" *ngIf="request.requestType === 'DELEGATION_SETTLEMENT'">
+          <div class="section-header">
+            <div class="header-icon-title">
+              <ion-icon name="airplane-outline"></ion-icon>
+              <h3>{{ 'REQUESTS.DELEGATION_DETAILS' | translate }}</h3>
+            </div>
+          </div>
+          <div class="info-grid">
+            <div class="info-cell">
+              <span class="cell-lbl">{{ 'REQUESTS.DELEGATION_TOTAL_SETTLEMENT' | translate }}</span>
+              <span class="cell-val font-semibold">{{ (request.delegationTotalAmount ?? request.totalGrossAmount) | number:'1.2-2' }} PLN</span>
+            </div>
+            <div class="info-cell full-width" *ngIf="request.delegationFormAttachment">
+              <span class="cell-lbl">{{ 'REQUESTS.DELEGATION_SIGNED_FORM' | translate }}</span>
+              <a class="attachment-item mt-1" (click)="openAttachment(request.delegationFormAttachment)" style="text-decoration: none; color: inherit; cursor: pointer;">
+                <ion-icon name="document-text-outline"></ion-icon>
+                <div class="att-meta">
+                  <span class="att-name">{{ request.delegationFormAttachment.fileName }}</span>
+                  <span class="att-sub">{{ (request.delegationFormAttachment.fileSize / 1024) | number:'1.0-1' }} KB</span>
+                </div>
+              </a>
+            </div>
+            <div class="info-cell full-width" *ngIf="request.ticketAttachments && request.ticketAttachments.length > 0">
+              <span class="cell-lbl">{{ 'REQUESTS.TICKETS_ATTACHMENTS' | translate }} ({{ request.ticketAttachments.length }})</span>
+              <div class="attachments-list mt-1">
+                <a class="attachment-item" *ngFor="let t of request.ticketAttachments" (click)="openAttachment(t)" style="text-decoration: none; color: inherit; cursor: pointer;">
+                  <ion-icon name="ticket-outline"></ion-icon>
+                  <div class="att-meta">
+                    <span class="att-name">{{ t.fileName }}</span>
+                    <span class="att-sub">{{ (t.fileSize / 1024) | number:'1.0-1' }} KB</span>
+                  </div>
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Column: Payout Bank Details, Submitter, Progress & History -->
+      <div class="details-sidebar">
+
+        <!-- Payout Bank Account Details (with quick copy) -->
+        <div class="section-card payout-card" *ngIf="request.requestType !== 'INVOICE_TO_PAY'">
+          <div class="section-header">
+            <div class="header-icon-title">
+              <ion-icon name="card-outline"></ion-icon>
+              <h3>{{ (request.isMixedCurrency?.() ? 'REQUESTS.PLN_PAYOUT_ACCOUNT' : ((request.currency || '').toUpperCase() === 'EUR' ? 'REQUESTS.EUR_PAYOUT_ACCOUNT' : 'REQUESTS.REVIEW_PANEL.PAYOUT_VERIFICATION')) | translate }}</h3>
+            </div>
+          </div>
+          <div class="info-grid single-col">
+            <div class="info-cell">
+              <span class="cell-lbl">{{ 'REQUESTS.ACCOUNT_HOLDER_NAME' | translate }}</span>
+              <div class="copy-field-row">
+                <span class="cell-val font-semibold">{{ request.accountHolderName }}</span>
+                <button
+                  class="copy-mini-btn"
+                  (click)="copyToClipboard(request.accountHolderName, 'holder')"
+                  [title]="'COMMON.COPY' | translate"
+                >
+                  <ion-icon [name]="copiedField === 'holder' ? 'checkmark-outline' : 'copy-outline'"></ion-icon>
+                </button>
+              </div>
+            </div>
+
+            <div class="info-cell">
+              <span class="cell-lbl">{{ 'REQUESTS.ACCOUNT_HOLDER_ADDRESS' | translate }}</span>
+              <div class="copy-field-row">
+                <span class="cell-val">{{ request.accountHolderAddress }}</span>
+                <button
+                  class="copy-mini-btn"
+                  (click)="copyToClipboard(request.accountHolderAddress, 'address')"
+                  [title]="'COMMON.COPY' | translate"
+                >
+                  <ion-icon [name]="copiedField === 'address' ? 'checkmark-outline' : 'copy-outline'"></ion-icon>
+                </button>
+              </div>
+            </div>
+
+            <div class="info-cell">
+              <span class="cell-lbl">{{ (request.swiftBic ? 'REQUESTS.IBAN' : 'COMMON.BANK_ACCOUNT_NUMBER') | translate }}</span>
+              <div class="copy-field-row iban-highlight-row">
+                <span class="cell-val font-mono iban-text">{{ request.iban }}</span>
+                <button
+                  class="btn-copy-iban"
+                  (click)="copyToClipboard(request.iban, 'iban')"
+                  [title]="'COMMON.COPY' | translate"
+                >
+                  <ion-icon [name]="copiedField === 'iban' ? 'checkmark-outline' : 'copy-outline'"></ion-icon>
+                  <span>{{ (copiedField === 'iban' ? 'COMMON.COPY_SUCCESS' : 'COMMON.COPY') | translate }}</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="info-cell" *ngIf="request.swiftBic">
+              <span class="cell-lbl">{{ 'REQUESTS.SWIFT_BIC' | translate }}</span>
+              <div class="copy-field-row">
+                <span class="cell-val font-mono">{{ request.swiftBic }}</span>
+                <button
+                  class="copy-mini-btn"
+                  (click)="copyToClipboard(request.swiftBic, 'bic')"
+                  [title]="'COMMON.COPY' | translate"
+                >
+                  <ion-icon [name]="copiedField === 'bic' ? 'checkmark-outline' : 'copy-outline'"></ion-icon>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- EUR Payout Bank Account Details Card -->
+        <div class="section-card payout-card" *ngIf="request.requestType !== 'INVOICE_TO_PAY' && request.isMixedCurrency?.()" style="margin-top: 1rem;">
+          <div class="section-header">
+            <div class="header-icon-title">
+              <ion-icon name="card-outline"></ion-icon>
+              <h3>{{ 'REQUESTS.EUR_PAYOUT_ACCOUNT' | translate }}</h3>
+            </div>
+          </div>
+          <div class="info-grid single-col">
+            <div class="info-cell" *ngIf="request.accountHolderNameEUR">
+              <span class="cell-lbl">{{ 'REQUESTS.ACCOUNT_HOLDER_NAME' | translate }}</span>
+              <div class="copy-field-row">
+                <span class="cell-val font-semibold">{{ request.accountHolderNameEUR }}</span>
+                <button
+                  class="copy-mini-btn"
+                  (click)="copyToClipboard(request.accountHolderNameEUR, 'holderEUR')"
+                  [title]="'COMMON.COPY' | translate"
+                >
+                  <ion-icon [name]="copiedField === 'holderEUR' ? 'checkmark-outline' : 'copy-outline'"></ion-icon>
+                </button>
+              </div>
+            </div>
+
+            <div class="info-cell" *ngIf="request.accountHolderAddressEUR">
+              <span class="cell-lbl">{{ 'REQUESTS.ACCOUNT_HOLDER_ADDRESS' | translate }}</span>
+              <div class="copy-field-row">
+                <span class="cell-val">{{ request.accountHolderAddressEUR }}</span>
+                <button
+                  class="copy-mini-btn"
+                  (click)="copyToClipboard(request.accountHolderAddressEUR, 'addressEUR')"
+                  [title]="'COMMON.COPY' | translate"
+                >
+                  <ion-icon [name]="copiedField === 'addressEUR' ? 'checkmark-outline' : 'copy-outline'"></ion-icon>
+                </button>
+              </div>
+            </div>
+
+            <div class="info-cell" *ngIf="request.ibanEUR">
+              <span class="cell-lbl">{{ 'REQUESTS.IBAN' | translate }}</span>
+              <div class="copy-field-row iban-highlight-row">
+                <span class="cell-val font-mono iban-text">{{ request.ibanEUR }}</span>
+                <button
+                  class="btn-copy-iban"
+                  (click)="copyToClipboard(request.ibanEUR, 'ibanEUR')"
+                  [title]="'COMMON.COPY' | translate"
+                >
+                  <ion-icon [name]="copiedField === 'ibanEUR' ? 'checkmark-outline' : 'copy-outline'"></ion-icon>
+                  <span>{{ (copiedField === 'ibanEUR' ? 'COMMON.COPY_SUCCESS' : 'COMMON.COPY') | translate }}</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="info-cell" *ngIf="request.swiftBicEUR">
+              <span class="cell-lbl">{{ 'REQUESTS.SWIFT_BIC' | translate }}</span>
+              <div class="copy-field-row">
+                <span class="cell-val font-mono">{{ request.swiftBicEUR }}</span>
+                <button
+                  class="copy-mini-btn"
+                  (click)="copyToClipboard(request.swiftBicEUR, 'bicEUR')"
+                  [title]="'COMMON.COPY' | translate"
+                >
+                  <ion-icon [name]="copiedField === 'bicEUR' ? 'checkmark-outline' : 'copy-outline'"></ion-icon>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Direct seller notice if INVOICE_TO_PAY -->
+        <div class="section-card payout-card" *ngIf="request.requestType === 'INVOICE_TO_PAY'">
+          <div class="section-header">
+            <div class="header-icon-title">
+              <ion-icon name="card-outline"></ion-icon>
+              <h3>{{ 'REQUESTS.PAYOUT_BANK_ACCOUNT' | translate }}</h3>
+            </div>
+          </div>
+          <p class="seller-notice-view">
+            {{ 'REQUESTS.DIRECT_SELLER_PAYMENT_NOTE' | translate }}
+          </p>
+        </div>
+
+        <!-- Submitter Profile Card -->
+        <div class="section-card">
+          <div class="section-header">
+            <div class="header-icon-title">
+              <ion-icon name="person-outline"></ion-icon>
+              <h3>{{ 'REQUESTS.SUBMITTER_PROFILE' | translate }}</h3>
+            </div>
+          </div>
+          <div
+            class="user-summary"
+            [class.clickable-user]="!request.isGuest && (request.userId || request.userNickname || request.userPreferredUsername)"
+            (click)="!request.isGuest && (request.userId || request.userNickname || request.userPreferredUsername) && openUserSummary()"
+            [title]="(!request.isGuest && (request.userId || request.userNickname || request.userPreferredUsername)) ? ('CONFIGURATIONS.USER_DETAILS.VIEW_USER_DETAILS' | translate) : ''"
+          >
+            <div class="user-avatar-circle" [class.guest-avatar]="request.isGuest">
+              <img
+                *ngIf="request.userAvatarURL && !avatarError && !request.isGuest"
+                [src]="request.userAvatarURL"
+                (error)="avatarError = true"
+                class="user-avatar-img"
+                alt="Submitter avatar"
+              />
+              <span *ngIf="!request.userAvatarURL || avatarError || request.isGuest">
+                {{ request.userDisplayName?.charAt(0) || 'G' }}
+              </span>
+            </div>
+            <div class="user-meta">
+              <div class="user-name-row">
+                <span class="user-name">{{ request.userDisplayName }}</span>
+                <span class="guest-pill" *ngIf="request.isGuest">{{ 'CONFIGURATIONS.GUEST_BADGE' | translate }}</span>
+                <ion-icon *ngIf="!request.isGuest && (request.userId || request.userNickname || request.userPreferredUsername)" name="chevron-forward-outline" class="user-external-icon"></ion-icon>
+              </div>
+              <span class="user-email">{{ request.userEmail }}</span>
+              <span class="user-section" *ngIf="!request.isGuest && getSubmitterSection()">{{ getSubmitterSection() }}</span>
+              <span class="guest-purpose" *ngIf="request.isGuest && request.guestPurpose">
+                <strong>{{ 'CONFIGURATIONS.GUEST_PURPOSE' | translate }}:</strong> {{ request.guestPurpose }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Progression Stepper -->
+        <div class="section-card" *ngIf="request.status !== 'DRAFT'">
+          <div class="section-header">
+            <div class="header-icon-title">
+              <ion-icon name="git-branch-outline"></ion-icon>
+              <h3>{{ 'REQUESTS.STATUS_PROGRESS' | translate }}</h3>
+            </div>
+          </div>
+          <app-request-status-stepper [request]="request"></app-request-status-stepper>
+        </div>
+
+        <!-- Status History Timeline -->
+        <div class="section-card" *ngIf="request.statusHistory && request.statusHistory.length > 0">
+          <div class="section-header">
+            <div class="header-icon-title">
+              <ion-icon name="time-outline"></ion-icon>
+              <h3>{{ 'REQUESTS.STATUS_HISTORY' | translate }}</h3>
+            </div>
+          </div>
+          <div class="history-timeline">
+            <div class="history-item" *ngFor="let h of request.statusHistory">
+              <div class="history-bullet"></div>
+              <div class="history-content">
+                <div class="history-header">
+                  <span class="history-status status-{{ h.status | lowercase }}">
+                    {{ 'REQUESTS.STATUSES.' + h.status | translate }}
+                  </span>
+                  <span class="history-date">{{ h.timestamp | appDate:'withTime' }}</span>
+                </div>
+                <span class="history-user">{{ h.updatedBy }}</span>
+                <p class="history-note" *ngIf="h.comment">{{ h.comment | statusComment:h.status }}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- Loading State -->
+  <div class="loading-state" *ngIf="isLoading">
+    <ion-spinner name="crescent" color="primary"></ion-spinner>
+    <p>{{ 'COMMON.LOADING' | translate }}</p>
+  </div>
+</ion-content>

@@ -1,0 +1,1840 @@
+:host-context(.workspaceRightDrawer) {
+  display: block;
+  height: 100%;
+}
+
+.modalContent {
+  --background: var(--ion-background-color, #f8fafc);
+}
+
+.formContainer {
+  padding: 16px 20px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 850px;
+  margin: 0 auto;
+}
+
+.formSection {
+  background: var(--ion-card-background, #ffffff);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 12px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02);
+
+  .sectionHeading {
+    margin: 0 0 2px;
+    font-size: 0.94rem;
+    font-weight: 700;
+    color: var(--ion-color-step-850, #1e293b);
+  }
+
+  .sectionHeaderRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+}
+
+.docTypeSegmentedControl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--ion-color-step-100, #f1f5f9);
+  border: 1px solid var(--ion-color-step-200, #e2e8f0);
+  margin-bottom: 4px;
+
+  &.disabled {
+    opacity: 0.72;
+  }
+
+  .docTypeBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 7px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ion-color-step-600, #64748b);
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+
+    ion-icon {
+      font-size: 1rem;
+      flex-shrink: 0;
+    }
+
+    &:hover:not(:disabled):not(.active) {
+      background: rgba(148, 163, 184, 0.14);
+      color: var(--ion-color-step-800, #1e293b);
+    }
+
+    &:disabled {
+      cursor: default;
+    }
+
+    &.cost.active {
+      background: rgba(239, 68, 68, 0.12);
+      border-color: rgba(239, 68, 68, 0.35);
+      color: #dc2626;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+    }
+
+    &.revenue.active {
+      background: rgba(34, 197, 94, 0.12);
+      border-color: rgba(34, 197, 94, 0.35);
+      color: #16a34a;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+    }
+  }
+}
+
+.inputGrid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.inputGrid3 {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 14px;
+}
+
+.inputGrid4 {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr 150px;
+  gap: 14px;
+}
+
+@media (max-width: 640px) {
+  .inputGrid2, .inputGrid3, .inputGrid4 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.inputField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+
+  .fieldLabel {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--ion-color-step-600, #475569);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+
+  &.activeCalcField {
+    .fieldLabel {
+      color: var(--ion-color-primary, #00aeef);
+    }
+
+    .stdInput {
+      border-color: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.55);
+      background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.04);
+    }
+  }
+
+  &.hasError {
+    .fieldLabel {
+      color: var(--ion-color-danger, #ef4444);
+    }
+
+    .stdInput {
+      border-color: var(--ion-color-danger, #ef4444);
+      background: rgba(var(--ion-color-danger-rgb, 239, 68, 68), 0.04);
+    }
+  }
+
+  .fieldErrorMsg {
+    font-size: 0.76rem;
+    font-weight: 500;
+    color: var(--ion-color-danger, #ef4444);
+    line-height: 1.3;
+  }
+}
+
+.stdInput, .stdSelect, .stdTextarea {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--ion-color-step-200, #cbd5e1);
+  border-radius: 8px;
+  background: var(--ion-card-background, #ffffff);
+  color: var(--ion-color-step-900, #0f172a);
+  font-size: 0.88rem;
+  outline: none;
+  transition: border-color 0.15s ease;
+
+  &:focus {
+    border-color: var(--ion-color-primary, #00aeef);
+  }
+
+  &:disabled,
+  &.readonlyInput {
+    background: var(--ion-color-step-50, #f8fafc);
+    color: var(--ion-color-step-500, #64748b);
+    cursor: default;
+  }
+
+  &.boldInput {
+    font-weight: 700;
+    font-size: 1rem;
+  }
+}
+
+.stdTextarea {
+  resize: vertical;
+  min-height: 72px;
+  line-height: 1.45;
+}
+
+.fxSubHint {
+  font-size: 0.78rem;
+  color: var(--ion-color-step-500, #64748b);
+  text-align: center;
+  margin-top: 2px;
+  line-height: 1.3;
+
+  ion-spinner {
+    width: 18px;
+    height: 18px;
+  }
+
+  .nbpInlineLink {
+    color: var(--ion-color-primary, #00aeef);
+    font-weight: 600;
+    text-decoration: none;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+}
+
+.fxRateEditRow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+  min-width: 0;
+
+  .fxRateInputGroup {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .fxRateLbl {
+    font-size: 0.72rem;
+    color: var(--ion-color-step-600, #475569);
+    white-space: nowrap;
+  }
+
+  .fxRateInput {
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 4px 6px;
+    border-radius: 6px;
+    border: 1px solid var(--ion-color-step-250, #cbd5e1);
+    background: var(--ion-card-background, #ffffff);
+    color: var(--ion-color-step-900, #0f172a);
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-align: right;
+  }
+
+  .fxResetBtn {
+    flex-shrink: 0;
+    background: transparent;
+    border: none;
+    color: var(--ion-color-primary, #00aeef);
+    cursor: pointer;
+    padding: 2px;
+    display: inline-flex;
+    align-items: center;
+    font-size: 0.95rem;
+  }
+
+  .fxManualTag {
+    color: #d97706;
+    font-weight: 600;
+  }
+}
+
+.amountsHeaderActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.chargesSubHint {
+  margin-top: 3px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #b45309;
+  line-height: 1.25;
+}
+
+.settlementChargesBox {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  .chargesBoxHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 0.8rem;
+  }
+
+  .chargesBoxTitle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 700;
+    color: #b45309;
+
+    ion-icon {
+      font-size: 1rem;
+    }
+  }
+
+  .chargesSummaryMeta {
+    font-size: 0.76rem;
+    color: var(--ion-color-step-700, #334155);
+
+    .chargesSumVal {
+      color: #b45309;
+
+      &.negative {
+        color: #0f766e;
+      }
+    }
+  }
+
+  .chargesList {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .chargeRow {
+    display: grid;
+    grid-template-columns: 1fr 145px auto;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .chargeAmountWrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .chargeAmountInput {
+    text-align: right;
+    font-weight: 700;
+  }
+
+  .addChargeForm {
+    display: grid;
+    grid-template-columns: 1fr 130px auto;
+    align-items: center;
+    gap: 8px;
+    padding-top: 4px;
+  }
+
+  @media (max-width: 720px) {
+    .chargeRow,
+    .addChargeForm {
+      grid-template-columns: 1fr;
+    }
+  }
+}
+
+.vatDeductibleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 4px;
+
+  .vatCheckboxLabel {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--ion-color-step-800, #1e293b);
+    cursor: pointer;
+
+    input[type='checkbox'] {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--ion-color-primary, #00aeef);
+      cursor: pointer;
+    }
+  }
+
+  .budgetGrossPill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    background: rgba(245, 158, 11, 0.14);
+    color: #b45309;
+    border: 1px solid rgba(245, 158, 11, 0.35);
+  }
+}
+
+.sectionTitleWithTag {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+
+  .allocModeTag {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.12);
+    color: var(--ion-color-primary, #00aeef);
+
+    &.grossMode {
+      background: rgba(245, 158, 11, 0.15);
+      color: #b45309;
+    }
+  }
+}
+
+.originSelector {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+
+  @media (max-width: 700px) {
+    grid-template-columns: 1fr;
+  }
+
+  .originRadio {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 14px;
+    border: 1px solid var(--ion-color-step-200, #cbd5e1);
+    border-radius: 8px;
+    cursor: pointer;
+    background: var(--ion-color-step-50, #f8fafc);
+    transition: all 0.15s ease;
+
+    input {
+      margin-top: 3px;
+    }
+
+    .radioContent {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+
+      strong {
+        font-size: 0.86rem;
+        color: var(--ion-color-step-800, #1e293b);
+      }
+
+      span {
+        font-size: 0.76rem;
+        color: var(--ion-color-step-500, #64748b);
+      }
+    }
+
+    &.selected {
+      border-color: var(--ion-color-primary, #00aeef);
+      background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.06);
+    }
+  }
+}
+
+.paymentStatusChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 12px;
+  font-size: 0.76rem;
+  font-weight: 700;
+
+  .statusDot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+  }
+
+  &.paid {
+    background: rgba(34, 197, 94, 0.12);
+    color: #16a34a;
+    .statusDot { background: #16a34a; }
+  }
+
+  &.partially_paid,
+  &.discrepancy {
+    background: rgba(234, 179, 8, 0.15);
+    color: #b45309;
+    .statusDot { background: #b45309; }
+  }
+
+  &.unpaid {
+    background: rgba(239, 68, 68, 0.12);
+    color: #dc2626;
+    .statusDot { background: #dc2626; }
+  }
+}
+
+.advancePickerBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: var(--ion-color-step-50, #f8fafc);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 8px;
+
+  .fieldLabel {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--ion-color-step-600, #475569);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+
+  .advanceSelectRow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    .advanceSelectControl {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .advanceJumpBtn {
+      flex-shrink: 0;
+      width: 34px;
+      height: 34px;
+      border: 1px solid rgba(2, 132, 199, 0.28);
+      border-radius: 8px;
+      background: rgba(2, 132, 199, 0.08);
+      color: #0284c7;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 1.08rem;
+      transition: background 0.15s ease, color 0.15s ease;
+
+      &:hover {
+        background: rgba(2, 132, 199, 0.18);
+      }
+    }
+  }
+
+  .advanceSuggestedCodeRow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 0.78rem;
+    color: var(--ion-color-step-600, #475569);
+
+    .sugCodeChip {
+      font-family: monospace;
+      font-weight: 700;
+      font-size: 0.76rem;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: rgba(39, 174, 96, 0.12);
+      color: #16a34a;
+    }
+
+    .applySugBtn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: rgba(0, 174, 239, 0.12);
+      color: #0284c7;
+      border: none;
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      cursor: pointer;
+
+      &:hover {
+        background: #00aeef;
+        color: #ffffff;
+      }
+    }
+  }
+
+  .fieldHint {
+    margin: 4px 0 0;
+    font-size: 0.78rem;
+    color: #b45309;
+  }
+}
+
+.delegationPickerBlock {
+  .selectedDelegationCard {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: rgba(14, 165, 233, 0.08);
+    border: 1px solid rgba(14, 165, 233, 0.3);
+
+    .delCardInfo {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .delCardTop {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 0.85rem;
+    }
+
+    .delAmtTag {
+      font-weight: 800;
+      color: var(--ion-color-step-700, #334155);
+      margin-left: auto;
+    }
+
+    .delCardSub {
+      font-size: 0.76rem;
+      color: var(--ion-color-step-500, #64748b);
+    }
+
+    .delCardActions {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .delActionBtn {
+      background: transparent;
+      border: none;
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 1.05rem;
+
+      &.jump {
+        color: #0284c7;
+        &:hover {
+          background: rgba(2, 132, 199, 0.14);
+        }
+      }
+
+      &.remove {
+        color: #dc2626;
+        &:hover {
+          background: rgba(220, 38, 38, 0.12);
+        }
+      }
+    }
+  }
+
+  .delSeqBadge {
+    font-family: monospace;
+    font-weight: 700;
+    font-size: 0.74rem;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: var(--ion-color-step-100, #e2e8f0);
+    color: var(--ion-color-step-800, #1e293b);
+    flex-shrink: 0;
+  }
+
+  .delegationPickerSearch {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+
+    .stdInput {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--ion-color-step-200, #cbd5e1);
+      background: #ffffff;
+      font-size: 0.84rem;
+    }
+  }
+
+  .delegationOptionsList {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 190px;
+    overflow-y: auto;
+    padding-right: 2px;
+  }
+
+  .delegationOptionBtn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    padding: 7px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--ion-color-step-150, #e2e8f0);
+    background: #ffffff;
+    cursor: pointer;
+    font-size: 0.8rem;
+    transition: border-color 0.12s ease, background 0.12s ease;
+
+    &:hover {
+      border-color: var(--ion-color-primary, #00aeef);
+      background: rgba(0, 174, 239, 0.06);
+    }
+
+    &.selected {
+      border-color: var(--ion-color-primary, #00aeef);
+      background: rgba(0, 174, 239, 0.1);
+    }
+
+    .delOptMain {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--ion-color-step-600, #475569);
+
+      strong {
+        color: var(--ion-color-step-900, #0f172a);
+      }
+    }
+
+    .delOptRight {
+      font-weight: 700;
+      color: var(--ion-color-step-800, #1e293b);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+  }
+}
+
+.transactionsPickerBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  .addTxRow {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+
+    .openTxPickerBtn {
+      margin: 0;
+      text-transform: none;
+      font-weight: 600;
+      --border-radius: 8px;
+    }
+  }
+
+  .linkedTxList {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+
+    .linkedTxItem {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 12px;
+      border: 1px solid var(--ion-color-step-200, #cbd5e1);
+      border-radius: 8px;
+      background: var(--ion-color-step-50, #f8fafc);
+
+      .ltInfo {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+        flex: 1;
+        background: transparent;
+        border: none;
+        padding: 4px 6px;
+        margin: -4px 0 -4px -6px;
+        border-radius: 6px;
+        text-align: left;
+        cursor: pointer;
+        transition: background 0.14s ease;
+
+        &:hover {
+          background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.08);
+
+          .ltParty {
+            color: var(--ion-color-primary, #00aeef);
+          }
+
+          .ltJumpIcon {
+            opacity: 1;
+            color: var(--ion-color-primary, #00aeef);
+          }
+        }
+
+        .ltDateRow {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+        }
+
+        .ltJumpIcon {
+          font-size: 0.78rem;
+          color: var(--ion-color-step-500, #64748b);
+          opacity: 0.7;
+          transition: opacity 0.14s ease, color 0.14s ease;
+        }
+
+        .ltDate {
+          font-size: 0.74rem;
+          color: var(--ion-color-step-500, #64748b);
+        }
+        .ltParty {
+          font-size: 0.84rem;
+          font-weight: 600;
+          color: var(--ion-color-step-850, #1e293b);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .ltTitle {
+          font-size: 0.75rem;
+          color: var(--ion-color-step-500, #64748b);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+      }
+
+      .ltAmountBox {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+
+        label {
+          font-size: 0.76rem;
+          color: var(--ion-color-step-500, #64748b);
+        }
+
+        .allocInput {
+          width: 90px;
+          padding: 4px 8px;
+          text-align: right;
+          font-weight: 600;
+        }
+
+        .currencyTag {
+          font-size: 0.76rem;
+          color: var(--ion-color-step-500, #64748b);
+        }
+      }
+    }
+  }
+}
+
+.deltaBadge {
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 6px;
+
+  &.valid {
+    background: rgba(34, 197, 94, 0.12);
+    color: #16a34a;
+  }
+  &.invalid {
+    background: rgba(239, 68, 68, 0.12);
+    color: #dc2626;
+  }
+  &.notApplicable {
+    background: rgba(100, 116, 139, 0.14);
+    color: #475569;
+  }
+}
+
+.delegationAllocSkippedBox {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(14, 165, 233, 0.08);
+  border: 1px dashed rgba(14, 165, 233, 0.35);
+
+  .skippedMsg {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--ion-color-step-700, #334155);
+
+    ion-icon {
+      font-size: 1.15rem;
+      color: #0284c7;
+      flex-shrink: 0;
+    }
+  }
+
+  .overrideAllocBtn {
+    background: transparent;
+    border: none;
+    padding: 4px 6px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: #0284c7;
+    cursor: pointer;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+}
+
+.allocationRowsList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  .allocationRow {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+
+    .allocCodeCol {
+      flex: 1;
+      min-width: 220px;
+    }
+
+    .allocAmountCol {
+      width: 140px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+
+      .currencyTag {
+        font-size: 0.78rem;
+        color: var(--ion-color-step-500, #64748b);
+      }
+    }
+
+    .allocActionCol {
+      width: 32px;
+    }
+  }
+}
+
+.allocActionsRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.korTitleChip {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  vertical-align: middle;
+}
+
+.compensationSubBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--ion-color-step-50, #f8fafc);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+
+  .compSubHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .compSubTitle {
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--ion-color-step-600, #475569);
+    letter-spacing: 0.02em;
+  }
+}
+
+.compFullySettledBanner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: rgba(34, 197, 94, 0.12);
+  color: #15803d;
+  font-size: 0.8rem;
+  font-weight: 600;
+
+  ion-icon {
+    font-size: 1rem;
+    flex-shrink: 0;
+  }
+}
+
+.compLinksBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.compLinkRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--ion-card-background, #ffffff);
+  border: 1px solid var(--ion-color-step-200, #cbd5e1);
+
+  .compInfoBtn {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 7px;
+    background: transparent;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    font-size: 0.8rem;
+  }
+
+  .compNumPill {
+    font-family: monospace;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: rgba(13, 148, 136, 0.14);
+    color: #0f766e;
+  }
+
+  .compDate,
+  .compCounterDocs {
+    color: var(--ion-color-step-600, #475569);
+    font-size: 0.76rem;
+  }
+
+  .compAmt {
+    font-weight: 800;
+    color: #0f766e;
+    white-space: nowrap;
+  }
+}
+
+.remainingAfterCompHint {
+  font-size: 0.78rem;
+  color: var(--ion-color-step-600, #475569);
+}
+
+.ksefSuggestionBanner {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(14, 165, 233, 0.08);
+  border: 1px solid rgba(14, 165, 233, 0.3);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  .sugHeader {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: #0369a1;
+  }
+
+  .sugTargetRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 0.82rem;
+
+    .sugTargetLabel {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+  }
+}
+
+.correctionGroupBox {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--ion-color-step-50, #f8fafc);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  .groupBoxHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--ion-color-step-700, #334155);
+  }
+
+  .groupMembersList {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .groupMemberRow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    padding: 6px 9px;
+    border-radius: 6px;
+    background: #ffffff;
+    border: 1px solid var(--ion-color-step-150, #e2e8f0);
+    cursor: pointer;
+    font-size: 0.8rem;
+
+    &.currentDoc {
+      border-color: var(--ion-color-primary, #00aeef);
+      background: rgba(0, 174, 239, 0.06);
+    }
+
+    .gmRoleBadge {
+      font-size: 0.68rem;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: rgba(245, 158, 11, 0.16);
+      color: #b45309;
+
+      &.root {
+        background: rgba(14, 165, 233, 0.14);
+        color: #0369a1;
+      }
+    }
+
+    .gmDate {
+      color: var(--ion-color-step-500, #64748b);
+      font-size: 0.75rem;
+    }
+
+    .gmAmt {
+      margin-left: auto;
+      font-weight: 700;
+
+      &.negative {
+        color: #dc2626;
+      }
+    }
+
+    .gmJumpIcon {
+      font-size: 0.9rem;
+      color: #0284c7;
+    }
+  }
+}
+
+.relationsList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.relationRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: var(--ion-color-step-50, #f8fafc);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+
+  .relMainBtn {
+    flex: 1;
+    min-width: 0;
+    background: transparent;
+    border: none;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 7px;
+    text-align: left;
+    cursor: pointer;
+    font-size: 0.8rem;
+  }
+
+  .relRolePill {
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: rgba(245, 158, 11, 0.16);
+    color: #b45309;
+
+    &.corrected_by {
+      background: rgba(14, 165, 233, 0.14);
+      color: #0369a1;
+    }
+
+    &.reference {
+      background: var(--ion-color-step-150, #e2e8f0);
+      color: var(--ion-color-step-700, #334155);
+    }
+  }
+
+  .relDocMeta {
+    color: var(--ion-color-step-500, #64748b);
+    font-size: 0.75rem;
+  }
+}
+
+.emptyRelHint {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--ion-color-step-500, #64748b);
+}
+
+.relationPickerDrawer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--ion-color-step-200, #cbd5e1);
+
+  .pickerControlsRow {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+
+    .roleSelect {
+      width: 210px;
+      flex-shrink: 0;
+    }
+
+    .relSearchInput {
+      flex: 1;
+      min-width: 180px;
+    }
+  }
+
+  .adjOpenYearCheck {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.78rem;
+    color: var(--ion-color-step-600, #475569);
+    cursor: pointer;
+  }
+
+  .relCandidatesList {
+    max-height: 180px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .relCandBtn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    padding: 6px 9px;
+    border-radius: 6px;
+    background: var(--ion-color-step-50, #f8fafc);
+    border: 1px solid var(--ion-color-step-150, #e2e8f0);
+    cursor: pointer;
+    font-size: 0.78rem;
+
+    &:hover {
+      border-color: var(--ion-color-primary, #00aeef);
+    }
+
+    .candInvNum {
+      font-weight: 700;
+      color: var(--text-dark, #0f172a);
+    }
+
+    .candParty {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--ion-color-step-600, #475569);
+    }
+
+    .candDate {
+      color: var(--ion-color-step-500, #64748b);
+      white-space: nowrap;
+    }
+
+    .candGross {
+      font-weight: 700;
+      color: #0284c7;
+      white-space: nowrap;
+    }
+  }
+}
+
+.removeBtn {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: var(--ion-color-step-400, #94a3b8);
+  font-size: 1.15rem;
+  display: flex;
+  align-items: center;
+  padding: 2px;
+
+  &:hover {
+    color: var(--ion-color-danger, #ef4444);
+  }
+}
+
+.attachmentsBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  .uploadBtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border: 1px dashed var(--ion-color-primary, #00aeef);
+    border-radius: 8px;
+    background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.05);
+    color: var(--ion-color-primary, #00aeef);
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:hover {
+      background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.12);
+    }
+  }
+
+  .attachmentsList {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+
+    .attachmentItem {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      background: var(--ion-color-step-50, #f8fafc);
+      border: 1px solid var(--ion-color-step-200, #cbd5e1);
+      border-radius: 6px;
+
+      .attIcon {
+        font-size: 1.15rem;
+        color: var(--ion-color-primary, #00aeef);
+      }
+
+      .attInfo {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+
+        .attLink {
+          font-size: 0.84rem;
+          color: var(--ion-color-step-900, #0f172a);
+          text-decoration: underline;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+
+        .attSize {
+          font-size: 0.74rem;
+          color: var(--ion-color-step-400, #94a3b8);
+        }
+      }
+    }
+  }
+}
+
+.modalFooterActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 0 16px;
+  width: 100%;
+}
+
+:host-context(body.dark),
+body.dark {
+  :host-context(.workspaceRightDrawer) {
+  display: block;
+  height: 100%;
+}
+
+.modalContent {
+    --background: #141414;
+  }
+
+  .formSection {
+    background: #1e1e1e;
+    border-color: rgba(255, 255, 255, 0.1);
+
+    .sectionHeading {
+      color: #f1f5f9;
+    }
+  }
+
+  .stdInput, .stdSelect, .stdTextarea {
+    background: #252525;
+    border-color: rgba(255, 255, 255, 0.15);
+    color: #f1f5f9;
+
+    &:disabled,
+    &.readonlyInput {
+      background: #1e1e1e;
+      color: #94a3b8;
+    }
+  }
+
+  .inputField.activeCalcField {
+    .fieldLabel {
+      color: #38bdf8;
+    }
+
+    .stdInput {
+      border-color: rgba(56, 189, 248, 0.65);
+      background: rgba(56, 189, 248, 0.08);
+    }
+  }
+
+  .originSelector .originRadio {
+    background: #252525;
+    border-color: rgba(255, 255, 255, 0.12);
+
+    .radioContent strong { color: #f1f5f9; }
+    .radioContent span { color: #94a3b8; }
+  }
+
+  .advancePickerBlock {
+    background: #252525;
+    border-color: rgba(255, 255, 255, 0.1);
+
+    .fieldLabel { color: #cbd5e1; }
+    .fieldHint { color: #fbbf24; }
+    .advanceSuggestedCodeRow {
+      color: #cbd5e1;
+      .sugCodeChip {
+        background: rgba(74, 222, 128, 0.14);
+        color: #4ade80;
+      }
+      .applySugBtn {
+        background: rgba(56, 189, 248, 0.16);
+        color: #38bdf8;
+      }
+    }
+  }
+
+  .transactionsPickerBlock .linkedTxList .linkedTxItem {
+    background: #252525;
+    border-color: rgba(255, 255, 255, 0.1);
+
+    .ltInfo .ltParty { color: #f1f5f9; }
+    .ltInfo.ltInfoBtn:hover {
+      background: rgba(56, 189, 248, 0.12);
+      .ltParty { color: #38bdf8; }
+      .ltJumpIcon { color: #38bdf8; }
+    }
+  }
+
+  .attachmentsBlock .attachmentsList .attachmentItem {
+    background: #252525;
+    border-color: rgba(255, 255, 255, 0.1);
+    .attInfo .attLink { color: #f1f5f9; }
+  }
+
+  .fxSubHint {
+    color: #94a3b8;
+  }
+
+  .fxRateEditRow {
+    .fxRateLbl,
+    .fxRateInputGroup { color: #cbd5e1; }
+    .fxRateInput {
+      background: #252525;
+      border-color: rgba(255, 255, 255, 0.16);
+      color: #f8fafc;
+    }
+  }
+
+  .vatDeductibleRow {
+    .vatCheckboxLabel {
+      color: #e2e8f0;
+    }
+
+    .budgetGrossPill {
+      background: rgba(245, 158, 11, 0.16);
+      color: #fbbf24;
+      border-color: rgba(245, 158, 11, 0.35);
+    }
+  }
+
+  .sectionTitleWithTag .allocModeTag {
+    color: #38bdf8;
+
+    &.grossMode {
+      background: rgba(245, 158, 11, 0.18);
+      color: #fbbf24;
+    }
+  }
+
+  .paymentStatusChip {
+    &.paid {
+      background: rgba(34, 197, 94, 0.18);
+      color: #4ade80;
+      .statusDot { background: #4ade80; }
+    }
+
+    &.partially_paid,
+    &.discrepancy {
+      background: rgba(245, 158, 11, 0.2);
+      color: #fbbf24;
+      .statusDot { background: #fbbf24; }
+    }
+
+    &.unpaid {
+      background: rgba(239, 68, 68, 0.18);
+      color: #f87171;
+      .statusDot { background: #f87171; }
+    }
+  }
+
+  .delegationPickerBlock {
+    .selectedDelegationCard {
+      background: rgba(56, 189, 248, 0.12);
+      border-color: rgba(56, 189, 248, 0.35);
+
+      .delCardTop strong { color: #f1f5f9; }
+      .delAmtTag { color: #e2e8f0; }
+      .delCardSub { color: #94a3b8; }
+      .delActionBtn.jump { color: #38bdf8; }
+      .delActionBtn.remove { color: #f87171; }
+    }
+
+    .delSeqBadge {
+      background: rgba(255, 255, 255, 0.12);
+      color: #e2e8f0;
+    }
+
+    .delegationPickerSearch .stdInput {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: rgba(255, 255, 255, 0.16);
+      color: #f8fafc;
+    }
+
+    .delegationOptionBtn {
+      background: rgba(255, 255, 255, 0.04);
+      border-color: rgba(255, 255, 255, 0.12);
+
+      &:hover,
+      &.selected {
+        background: rgba(56, 189, 248, 0.14);
+        border-color: rgba(56, 189, 248, 0.5);
+      }
+
+      .delOptMain {
+        color: #cbd5e1;
+        strong { color: #f1f5f9; }
+      }
+
+      .delOptRight {
+        color: #f8fafc;
+      }
+    }
+  }
+
+  .deltaBadge.notApplicable {
+    background: rgba(148, 163, 184, 0.16);
+    color: #cbd5e1;
+  }
+
+  .delegationAllocSkippedBox {
+    background: rgba(56, 189, 248, 0.1);
+    border-color: rgba(56, 189, 248, 0.35);
+
+    .skippedMsg {
+      color: #e2e8f0;
+      ion-icon { color: #38bdf8; }
+    }
+
+    .overrideAllocBtn {
+      color: #38bdf8;
+    }
+  }
+
+  .compLinkRow {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: rgba(255, 255, 255, 0.14);
+
+    .compNumPill {
+      background: rgba(45, 212, 191, 0.16);
+      color: #5eead4;
+    }
+
+    .compDate,
+    .compCounterDocs { color: #cbd5e1; }
+    .compAmt { color: #5eead4; }
+  }
+
+  .ksefSuggestionBanner {
+    background: rgba(56, 189, 248, 0.12);
+    border-color: rgba(56, 189, 248, 0.35);
+
+    .sugHeader { color: #38bdf8; }
+    .sugTargetLabel { color: #f1f5f9; }
+  }
+
+  .correctionGroupBox {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.12);
+
+    .groupBoxHeader { color: #e2e8f0; }
+
+    .groupMemberRow {
+      background: rgba(255, 255, 255, 0.04);
+      border-color: rgba(255, 255, 255, 0.1);
+      color: #e2e8f0;
+
+      &.currentDoc {
+        border-color: rgba(56, 189, 248, 0.55);
+        background: rgba(56, 189, 248, 0.12);
+      }
+
+      .gmAmt.negative { color: #f87171; }
+    }
+  }
+
+  .relationRow {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.12);
+
+    .relDocNum { color: #f8fafc; }
+    .relDocMeta { color: #cbd5e1; }
+  }
+
+  .relationPickerDrawer .relCandBtn {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.12);
+
+    .candInvNum { color: #f8fafc; }
+    .candParty,
+    .candDate { color: #cbd5e1; }
+    .candGross { color: #38bdf8; }
+  }
+
+  .chargesSubHint {
+    color: #fbbf24;
+  }
+
+  .settlementChargesBox {
+    background: rgba(245, 158, 11, 0.1);
+    border-color: rgba(251, 191, 36, 0.35);
+
+    .chargesBoxTitle {
+      color: #fbbf24;
+    }
+
+    .chargesSummaryMeta {
+      color: #e2e8f0;
+
+      .chargesSumVal {
+        color: #fbbf24;
+
+        &.negative {
+          color: #5eead4;
+        }
+      }
+    }
+  }
+
+  .compensationSubBlock {
+    background: rgba(255, 255, 255, 0.03);
+    border-color: rgba(255, 255, 255, 0.12);
+
+    .compSubTitle {
+      color: #cbd5e1;
+    }
+  }
+
+  .compFullySettledBanner {
+    background: rgba(34, 197, 94, 0.16);
+    color: #4ade80;
+  }
+
+  .embeddedDrawerShell {
+    background: var(--ion-background-color, #111827);
+  }
+
+  .drawerHeaderBar,
+  .drawerFooterBar {
+    background: var(--ion-card-background, #1e293b);
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .drawerTitleGroup {
+    .drawerTitle { color: #f8fafc; }
+    .drawerKorChip { background: rgba(251, 191, 36, 0.18); color: #fbbf24; }
+    .dirtyIndicator { color: #fbbf24; }
+  }
+
+  .leftPaneSwitch {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: rgba(255, 255, 255, 0.12);
+
+    .paneSwitchBtn {
+      color: #cbd5e1;
+
+      &.active {
+        background: rgba(56, 189, 248, 0.18);
+        color: #38bdf8;
+      }
+    }
+  }
+
+  .navSiblingGroup {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.14);
+
+    .navSiblingBtn {
+      color: #e2e8f0;
+
+      &:first-child {
+        border-right-color: rgba(255, 255, 255, 0.14);
+      }
+    }
+  }
+
+  .closeDrawerBtn {
+    color: #cbd5e1;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: #ffffff;
+    }
+  }
+
+  .docTypeSegmentedControl {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.1);
+
+    .docTypeBtn {
+      color: #94a3b8;
+
+      &:hover:not(:disabled):not(.active) {
+        background: rgba(255, 255, 255, 0.06);
+        color: #f1f5f9;
+      }
+
+      &.cost.active {
+        background: rgba(239, 68, 68, 0.18);
+        border-color: rgba(248, 113, 113, 0.45);
+        color: #f87171;
+      }
+
+      &.revenue.active {
+        background: rgba(34, 197, 94, 0.18);
+        border-color: rgba(74, 222, 128, 0.45);
+        color: #4ade80;
+      }
+    }
+  }
+}

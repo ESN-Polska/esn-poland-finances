@@ -1,0 +1,1024 @@
+:host {
+  display: block;
+  height: 100%;
+}
+
+.impersonationBanner {
+  background: linear-gradient(90deg, #d97706, #b45309);
+  color: #ffffff;
+  padding: 8px 20px;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  position: relative;
+  z-index: 1000;
+
+  .impersonationInfo {
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    gap: 10px;
+    font-size: 14px;
+    letter-spacing: 0.2px;
+
+    ion-icon {
+      font-size: 20px;
+      flex-shrink: 0;
+    }
+
+    span {
+      white-space: nowrap;
+      font-weight: 500;
+      flex-shrink: 0;
+    }
+
+    .personaSelect {
+      --placeholder-color: #ffffff;
+      --placeholder-opacity: 1;
+      --padding-top: 0;
+      --padding-bottom: 0;
+      --padding-start: 8px;
+      --padding-end: 6px;
+      padding: 0;
+      width: fit-content;
+      max-width: fit-content;
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 13px;
+      background: rgba(255, 255, 255, 0.22);
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      border-radius: 6px;
+      min-height: 28px;
+      height: 28px;
+      cursor: pointer;
+      transition: all 0.15s ease-in-out;
+      flex-shrink: 0;
+
+      &:hover {
+        background: rgba(255, 255, 255, 0.35);
+      }
+
+      &::part(icon) {
+        color: #ffffff;
+        opacity: 0.9;
+        font-size: 13px;
+        margin-inline-start: 4px;
+        margin-inline-end: 0;
+      }
+
+      &::part(text) {
+        font-weight: 700;
+      }
+    }
+
+    .previewContextsToggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: 6px;
+      padding: 3px 9px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      flex-shrink: 0;
+
+      ion-checkbox {
+        --size: 16px;
+        --checkbox-background: rgba(255, 255, 255, 0.2);
+        --checkbox-background-checked: #ffffff;
+        --checkmark-color: #b45309;
+        --border-color: rgba(255, 255, 255, 0.85);
+        --border-color-checked: #ffffff;
+        margin: 0;
+      }
+    }
+  }
+
+  .exitPreviewBtn {
+    --color: #78350f;
+    --background: #ffffff;
+    --background-hover: #f3f4f6;
+    font-weight: 600;
+    font-size: 13px;
+    text-transform: none;
+    margin: 0;
+    flex-shrink: 0;
+    white-space: nowrap;
+    height: 32px;
+
+    ion-icon {
+      font-size: 16px;
+    }
+  }
+}
+
+@media (max-width: 600px) {
+  .impersonationBanner {
+    padding: 6px 12px;
+    gap: 8px;
+
+    .impersonationInfo {
+      font-size: 13px;
+      gap: 6px;
+      flex-wrap: wrap;
+
+      .previewContextsToggle {
+        margin-left: 0;
+        font-size: 11px;
+        padding: 2px 7px;
+      }
+
+      ion-icon {
+        font-size: 18px;
+      }
+
+      span {
+        white-space: nowrap;
+      }
+
+      .personaSelect {
+        --padding-start: 6px;
+        --padding-end: 4px;
+        font-size: 11px;
+        min-height: 24px;
+        height: 24px;
+      }
+    }
+
+    .exitPreviewBtn {
+      font-size: 12px;
+      --padding-start: 10px;
+      --padding-end: 10px;
+      height: 28px;
+    }
+  }
+}
+
+ion-tabs ion-tab-bar {
+  --border: 0;
+
+  ion-tab-button {
+    border-bottom: 2px solid transparent;
+  }
+
+  ion-tab-button.tab-selected {
+    border-bottom-color: white;
+
+    ion-label {
+      font-weight: bold;
+    }
+  }
+}
+
+ion-tabs.desktopTabs {
+  ion-tab-bar {
+    justify-content: start;
+    align-items: center;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+
+  ion-tab-button {
+    flex: none;
+    min-width: auto;
+    padding-inline: 10px;
+    --padding-start: 10px;
+    --padding-end: 10px;
+
+    ion-label {
+      white-space: nowrap;
+    }
+  }
+
+  .desktopBrandWrapper {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    cursor: pointer;
+    padding: 0 16px 0 14px;
+    user-select: none;
+    transition: opacity 0.15s ease;
+    text-align: left;
+    flex-shrink: 0;
+
+    &:hover {
+      opacity: 0.9;
+    }
+
+    .desktopHeaderLogo {
+      height: 36px;
+      width: 36px;
+      min-width: 36px;
+      object-fit: contain;
+    }
+
+    .desktopBrandTexts {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      text-align: left;
+
+      .desktopAppTitle {
+        font-size: 0.95rem;
+        font-weight: 700;
+        color: #ffffff;
+        line-height: 1.2;
+        letter-spacing: -0.01em;
+        white-space: nowrap;
+        text-align: left;
+      }
+
+      .desktopAppSubtitle {
+        font-size: 0.72rem;
+        color: rgba(255, 255, 255, 0.75);
+        line-height: 1.2;
+        white-space: nowrap;
+        text-align: left;
+      }
+    }
+  }
+
+  .themeSwitcherDesktop {
+    margin-inline-start: auto;
+    display: flex;
+    align-items: center;
+    padding-inline: 12px;
+    gap: 12px;
+    flex-shrink: 0;
+
+    .themeToggleBtn {
+      --color: #ffffff;
+      --color-hover: #ffffff;
+      --background-hover: rgba(255, 255, 255, 0.15);
+      --border-radius: 50%;
+      --padding-start: 0;
+      --padding-end: 0;
+      width: 36px;
+      height: 36px;
+      margin: 0;
+      transition: transform 0.15s ease-in-out;
+
+      &:hover {
+        transform: scale(1.1);
+      }
+
+      ion-icon {
+        font-size: 20px;
+      }
+    }
+
+    .langSelector {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 6px;
+      padding: 2px 8px;
+
+      .langBtn {
+        background: transparent;
+        border: none;
+        outline: none !important;
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: rgba(255, 255, 255, 0.7);
+        cursor: pointer;
+        padding: 2px 4px;
+        transition: all 0.15s ease;
+
+        &:hover {
+          color: #ffffff;
+        }
+
+        &.active {
+          color: #ffffff;
+          font-weight: 700;
+        }
+      }
+
+      .langDivider {
+        color: rgba(255, 255, 255, 0.35);
+        font-size: 0.75rem;
+      }
+    }
+
+    .userChip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 20px;
+      padding: 3px 10px 3px 4px;
+      cursor: pointer;
+      outline: none !important;
+      transition: all 0.15s ease;
+
+      &:hover {
+        background: rgba(255, 255, 255, 0.2);
+        transform: translateY(-1px);
+      }
+
+      .userChipAvatarWrapper {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        overflow: hidden;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--esn-cyan);
+        flex-shrink: 0;
+
+        .userChipAvatarImg {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          border-radius: 50%;
+        }
+
+        .userChipAvatarInitial {
+          font-size: 0.8rem;
+          font-weight: 700;
+          color: #ffffff;
+          line-height: 1;
+        }
+      }
+
+      .userName {
+        color: #ffffff;
+        font-size: 0.85rem;
+        font-weight: 600;
+      }
+
+      .userRoleChip {
+        font-size: 0.62rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        padding: 2px 7px;
+        border-radius: 9999px;
+        line-height: 1.2;
+        white-space: nowrap;
+
+        &.role-administrator {
+          background: rgba(139, 92, 246, 0.32);
+          color: #ddd6fe;
+          border: 1px solid rgba(196, 181, 253, 0.55);
+        }
+        &.role-manager {
+          background: rgba(14, 165, 233, 0.32);
+          color: #bae6fd;
+          border: 1px solid rgba(125, 211, 252, 0.55);
+        }
+        &.role-auditor {
+          background: rgba(245, 158, 11, 0.32);
+          color: #fef3c7;
+          border: 1px solid rgba(253, 230, 138, 0.55);
+        }
+        &.role-custom {
+          background: rgba(20, 184, 166, 0.32);
+          color: #ccfbf1;
+          border: 1px solid rgba(153, 246, 228, 0.55);
+        }
+      }
+
+      .userChipChevron {
+        font-size: 0.85rem;
+        color: rgba(255, 255, 255, 0.8);
+        transition: transform 0.2s ease;
+      }
+    }
+  }
+
+  @media (max-width: 1250px) {
+    .desktopBrandWrapper {
+      padding: 0 12px 0 10px;
+      gap: 8px;
+
+      .desktopBrandTexts .desktopAppSubtitle {
+        display: none;
+      }
+    }
+
+    .themeSwitcherDesktop {
+      gap: 8px;
+      padding-inline: 8px;
+
+      .userChip {
+        .userRoleChip {
+          display: none;
+        }
+      }
+    }
+
+    ion-tab-button {
+      padding-inline: 8px;
+      --padding-start: 8px;
+      --padding-end: 8px;
+      font-size: 0.85rem;
+    }
+  }
+
+  @media (max-width: 1050px) {
+    .themeSwitcherDesktop {
+      gap: 6px;
+      padding-inline: 6px;
+
+      .userChip {
+        padding: 2px 6px 2px 4px;
+
+        .userName {
+          max-width: 80px;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+      }
+    }
+
+    ion-tab-button {
+      padding-inline: 6px;
+      --padding-start: 6px;
+      --padding-end: 6px;
+      font-size: 0.82rem;
+    }
+  }
+
+  @media (max-width: 900px) {
+    .desktopBrandWrapper {
+      .desktopHeaderLogo {
+        height: 30px;
+        width: 30px;
+        min-width: 30px;
+      }
+
+      .desktopBrandTexts .desktopAppTitle {
+        font-size: 0.85rem;
+      }
+    }
+
+    .themeSwitcherDesktop {
+      .userChip {
+        .userName {
+          display: none;
+        }
+      }
+    }
+
+    ion-tab-button {
+      padding-inline: 5px;
+      --padding-start: 5px;
+      --padding-end: 5px;
+      font-size: 0.8rem;
+    }
+  }
+}
+
+.tabsContainer {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
+}
+
+/* Stationary Mobile Top Header */
+.mobileTopHeader {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding-top: env(safe-area-inset-top, 0px);
+  box-sizing: border-box;
+  z-index: 10005 !important;
+  pointer-events: auto !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
+  background: var(--ion-color-ideaToolbar, #222428);
+
+  .mobileImpersonationBanner {
+    box-shadow: none;
+    border-radius: 0;
+    margin: 0;
+  }
+
+  ion-toolbar {
+    --color: #ffffff;
+    --border-width: 0;
+    padding: 0 10px;
+    height: 56px;
+    min-height: 56px;
+
+    .mobileBrandWrapper {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      max-width: calc(100vw - 68px);
+      padding: 2px 0;
+
+      .mobileHeaderLogo {
+        height: 34px;
+        width: 34px;
+        min-width: 34px;
+        object-fit: contain;
+      }
+
+      .mobileBrandTexts {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        text-align: left;
+        min-width: 0;
+        overflow: hidden;
+
+        .mobileAppTitle {
+          font-size: clamp(0.82rem, 3.6vw, 0.92rem);
+          font-weight: 700;
+          color: #ffffff;
+          line-height: 1.2;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          max-width: 100%;
+        }
+
+        .mobileAppSubtitle {
+          font-size: clamp(0.64rem, 2.8vw, 0.7rem);
+          color: rgba(255, 255, 255, 0.75);
+          line-height: 1.2;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          max-width: 100%;
+        }
+      }
+    }
+
+    .mobileEndButtons {
+      margin-inline-start: auto;
+
+      .hamburgerBtn {
+        --color: #ffffff;
+        --padding-start: 4px;
+        --padding-end: 4px;
+        margin: 0;
+        width: 44px;
+        height: 44px;
+        cursor: pointer;
+        pointer-events: auto !important;
+
+        ion-icon {
+          font-size: 28px;
+          transition: transform 0.2s ease-in-out;
+        }
+      }
+    }
+  }
+}
+
+/* Mobile Tabs Routed Container */
+ion-tabs.mobileTabs {
+  height: 100%;
+  box-sizing: border-box;
+  padding-top: calc(56px + env(safe-area-inset-top, 0px));
+}
+
+:host.has-impersonation {
+  ion-tabs.mobileTabs {
+    padding-top: calc(56px + 40px + env(safe-area-inset-top, 0px));
+  }
+
+  ion-menu {
+    top: calc(56px + 40px + env(safe-area-inset-top, 0px)) !important;
+    height: calc(100% - 56px - 40px - env(safe-area-inset-top, 0px)) !important;
+  }
+}
+
+/* Mobile Slide-Out Drawer (ion-menu) */
+ion-menu {
+  --width: 100%;
+  max-width: 100vw;
+  width: 100%;
+  top: calc(56px + env(safe-area-inset-top, 0px)) !important;
+  height: calc(100% - 56px - env(safe-area-inset-top, 0px)) !important;
+  z-index: 9999 !important;
+
+  .menuContent {
+    --background: var(--bg-body, #f8fafc);
+  }
+
+  .menuUserCard {
+    background: var(--bg-card, #ffffff);
+    border: 1px solid var(--border-color, #e2e8f0);
+    border-radius: 12px;
+    padding: 14px;
+    margin: 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    cursor: pointer;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+    transition: transform 0.15s ease, background 0.15s ease;
+
+    &:hover {
+      transform: translateY(-1px);
+      border-color: var(--ion-color-primary, #00aeef);
+    }
+
+    .menuAvatarWrapper {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--ion-color-primary, #00aeef);
+      color: var(--ion-color-primary-contrast, #ffffff);
+      flex-shrink: 0;
+
+      .menuAvatarImg {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+
+      .menuAvatarInitial {
+        font-size: 1.15rem;
+        font-weight: 700;
+        color: var(--ion-color-primary-contrast, #ffffff);
+      }
+    }
+
+    .menuUserInfo {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+
+      .menuUserName {
+        font-size: 0.95rem;
+        font-weight: 700;
+        color: var(--text-dark, #0f172a);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .menuUserRoleRow {
+        display: flex;
+        align-items: center;
+        margin: 1px 0 2px 0;
+      }
+
+      .menuUserSub {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+
+        .accountsLink {
+          display: inline-flex;
+          align-items: center;
+          gap: 3px;
+          font-size: 0.75rem;
+          color: var(--text-medium, #64748b);
+
+          ion-icon {
+            font-size: 0.75rem;
+          }
+        }
+      }
+    }
+  }
+
+  .menuSection {
+    padding: 0 16px;
+    margin-bottom: 20px;
+
+    .menuSectionHeader {
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-medium, #64748b);
+      margin-bottom: 8px;
+      padding-left: 4px;
+    }
+
+    .menuNavItem {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      color: var(--text-dark, #0f172a);
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      margin-bottom: 4px;
+      transition: all 0.15s ease;
+
+      ion-icon {
+        font-size: 1.25rem;
+        color: var(--ion-color-primary, #00aeef);
+        flex-shrink: 0;
+      }
+
+      &:hover {
+        background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.08);
+      }
+
+      &.active {
+        background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.14);
+        color: var(--ion-color-primary, #00aeef);
+        font-weight: 700;
+      }
+    }
+
+    .menuSettingRow {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: var(--bg-card, #ffffff);
+      border: 1px solid var(--border-color, #e2e8f0);
+      margin-bottom: 8px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+
+      &:hover {
+        border-color: var(--ion-color-primary, #00aeef);
+        background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.04);
+      }
+
+      .settingLeft {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 0.9rem;
+        font-weight: 600;
+        color: var(--text-dark, #0f172a);
+
+        ion-icon {
+          font-size: 1.15rem;
+          color: var(--ion-color-primary, #00aeef);
+        }
+      }
+
+      .settingValue {
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: var(--ion-color-primary, #00aeef);
+        background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.1);
+        padding: 3px 8px;
+        border-radius: 6px;
+      }
+
+      .langSelector {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        background: rgba(0, 0, 0, 0.05);
+        border-radius: 6px;
+        padding: 2px 6px;
+
+        .langBtn {
+          background: transparent;
+          border: none;
+          outline: none !important;
+          font-size: 0.75rem;
+          font-weight: 600;
+          color: var(--text-medium, #64748b);
+          cursor: pointer;
+          padding: 2px 4px;
+
+          &.active {
+            color: var(--ion-color-primary, #00aeef);
+            font-weight: 700;
+          }
+        }
+
+        .langDivider {
+          color: var(--text-medium, #64748b);
+          font-size: 0.7rem;
+          opacity: 0.5;
+        }
+      }
+    }
+  }
+
+  .menuLogoutWrapper {
+    padding: 0 16px calc(24px + env(safe-area-inset-bottom, 0px)) 16px;
+    margin-top: 10px;
+
+    .menuLogoutBtn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(239, 68, 68, 0.3);
+      background: rgba(239, 68, 68, 0.08);
+      color: #ef4444;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+
+      ion-icon {
+        font-size: 1.2rem;
+      }
+
+      &:hover {
+        background: #ef4444;
+        color: #ffffff;
+      }
+    }
+  }
+}
+
+/* Desktop User Popover Dropdown */
+ion-popover.desktopUserPopover {
+  --width: 250px;
+  --backdrop-opacity: 0.15;
+  --box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16);
+
+  &::part(content) {
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--bg-card, #ffffff);
+    border: 1px solid var(--border-color, #e2e8f0);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16);
+  }
+
+  .popoverContent {
+    background: var(--bg-card, #ffffff);
+    padding: 8px 0;
+  }
+
+  .popoverUserHeader {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px 12px 16px;
+
+    .popoverAvatarWrapper {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: var(--ion-color-primary, #00aeef);
+      color: var(--ion-color-primary-contrast, #ffffff);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      flex-shrink: 0;
+
+      .popoverAvatarImg {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+
+      .popoverAvatarInitial {
+        font-size: 1.1rem;
+        font-weight: 700;
+        color: var(--ion-color-primary-contrast, #ffffff);
+      }
+    }
+
+    .popoverUserInfo {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      gap: 2px;
+
+      .popoverUserName {
+        font-size: 0.95rem;
+        font-weight: 700;
+        color: var(--text-dark, #0f172a);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .popoverUserMetaRow {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-top: 1px;
+
+        .popoverUserHandle {
+          font-size: 0.78rem;
+          color: var(--text-medium, #64748b);
+        }
+      }
+    }
+  }
+
+  .popoverDivider {
+    height: 1px;
+    background: var(--border-color, #e2e8f0);
+    margin: 4px 0;
+  }
+
+  .popoverMenuList {
+    display: flex;
+    flex-direction: column;
+    padding: 4px 8px;
+
+    .popoverMenuItem {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      color: var(--text-dark, #0f172a);
+      font-size: 0.9rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+
+      ion-icon {
+        font-size: 1.15rem;
+        color: var(--ion-color-primary, #00aeef);
+        flex-shrink: 0;
+      }
+
+      &:hover {
+        background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.08);
+        color: var(--ion-color-primary, #00aeef);
+      }
+
+      &.logoutItem {
+        color: #ef4444;
+
+        ion-icon {
+          color: #ef4444;
+        }
+
+        &:hover {
+          background: rgba(239, 68, 68, 0.1);
+          color: #dc2626;
+
+          ion-icon {
+            color: #dc2626;
+          }
+        }
+      }
+    }
+  }
+}
+
+body.dark {
+  ion-menu {
+    .menuUserCard {
+      background: rgba(255, 255, 255, 0.04);
+      border-color: rgba(255, 255, 255, 0.08);
+    }
+
+    .menuSettingRow {
+      background: rgba(255, 255, 255, 0.04);
+      border-color: rgba(255, 255, 255, 0.08);
+
+      .langSelector {
+        background: rgba(255, 255, 255, 0.08);
+      }
+    }
+  }
+
+  ion-popover.desktopUserPopover {
+    &::part(content) {
+      background: var(--bg-card, #1e293b);
+      border-color: rgba(255, 255, 255, 0.1);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+    }
+
+    .popoverContent {
+      background: var(--bg-card, #1e293b);
+    }
+
+    .popoverDivider {
+      background: rgba(255, 255, 255, 0.08);
+    }
+  }
+}
+

@@ -1,0 +1,417 @@
+// Official ESN Brand Colors (matching esn-poland-assembly)
+$esn-cyan: #00aeef;
+$esn-dark-blue: #002b49;
+$esn-pink: #ec008c;
+$esn-green: #7ac143;
+$esn-orange: #f47b20;
+
+// Portal Neutrals & Surfaces
+$bg-body: #f4f5f8;
+$bg-card: #ffffff;
+$bg-toolbar: $esn-dark-blue;
+
+$border-color: #e2e8f0;
+$border-light: #edf2f7;
+
+$text-dark: #222428;
+$text-medium: #64748b;
+$text-light: #94a3b8;
+$text-white: #ffffff;
+
+:root {
+  --ion-font-family: 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-family: 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+
+  /** primary: adapts automatically (ESN Dark Blue in light, ESN Cyan in dark) **/
+  --ion-color-primary: var(--ion-color-ESNdarkBlue);
+  --ion-color-primary-rgb: var(--ion-color-ESNdarkBlue-rgb);
+  --ion-color-primary-contrast: var(--ion-color-ESNdarkBlue-contrast);
+  --ion-color-primary-contrast-rgb: var(--ion-color-ESNdarkBlue-contrast-rgb);
+  --ion-color-primary-shade: var(--ion-color-ESNdarkBlue-shade);
+  --ion-color-primary-tint: var(--ion-color-ESNdarkBlue-tint);
+
+  /** Highlights: match accent color instead of forcing green **/
+  --highlight-color-valid: var(--ion-color-primary);
+  --highlight-color-focused: var(--ion-color-primary);
+
+  /** secondary: ESN Dark Blue #002b49 **/
+  --ion-color-secondary: #002b49;
+  --ion-color-secondary-rgb: 0, 43, 73;
+  --ion-color-secondary-contrast: #ffffff;
+  --ion-color-secondary-contrast-rgb: 255, 255, 255;
+  --ion-color-secondary-shade: #002640;
+  --ion-color-secondary-tint: #1a405b;
+
+  /** tertiary: ESN Pink #ec008c **/
+  --ion-color-tertiary: #ec008c;
+  --ion-color-tertiary-rgb: 236, 0, 140;
+  --ion-color-tertiary-contrast: #ffffff;
+  --ion-color-tertiary-contrast-rgb: 255, 255, 255;
+  --ion-color-tertiary-shade: #d0007b;
+  --ion-color-tertiary-tint: #ee1a98;
+
+  /** success: ESN Green #7ac143 **/
+  --ion-color-success: #7ac143;
+  --ion-color-success-rgb: 122, 193, 67;
+  --ion-color-success-contrast: #ffffff;
+  --ion-color-success-contrast-rgb: 255, 255, 255;
+  --ion-color-success-shade: #6baa3b;
+  --ion-color-success-tint: #87c756;
+
+  /** warning: ESN Orange #f47b20 **/
+  --ion-color-warning: #f47b20;
+  --ion-color-warning-rgb: 244, 123, 32;
+  --ion-color-warning-contrast: #ffffff;
+  --ion-color-warning-contrast-rgb: 255, 255, 255;
+  --ion-color-warning-shade: #d76c1c;
+  --ion-color-warning-tint: #f58836;
+
+  /** danger **/
+  --ion-color-danger: #eb445a;
+  --ion-color-danger-rgb: 235, 68, 90;
+  --ion-color-danger-contrast: #ffffff;
+  --ion-color-danger-contrast-rgb: 255, 255, 255;
+  --ion-color-danger-shade: #cf3c4f;
+  --ion-color-danger-tint: #ed576b;
+
+  /** dark **/
+  --ion-color-dark: #222428;
+  --ion-color-dark-rgb: 34, 36, 40;
+  --ion-color-dark-contrast: #ffffff;
+  --ion-color-dark-contrast-rgb: 255, 255, 255;
+  --ion-color-dark-shade: #1e2023;
+  --ion-color-dark-tint: #383a3e;
+
+  /** medium **/
+  --ion-color-medium: #64748b;
+  --ion-color-medium-rgb: 100, 116, 139;
+  --ion-color-medium-contrast: #ffffff;
+  --ion-color-medium-contrast-rgb: 255, 255, 255;
+  --ion-color-medium-shade: #58667a;
+  --ion-color-medium-tint: #748297;
+
+  /** light **/
+  --ion-color-light: #f4f5f8;
+  --ion-color-light-rgb: 244, 245, 248;
+  --ion-color-light-contrast: #000000;
+  --ion-color-light-contrast-rgb: 0, 0, 0;
+  --ion-color-light-shade: #d7d8da;
+  --ion-color-light-tint: #f5f6f9;
+
+  /** ideaToolbar (matching esn-poland-assembly) **/
+  --ion-color-ideaToolbar: #222428;
+  --ion-color-ideaToolbar-rgb: 34, 36, 40;
+  --ion-color-ideaToolbar-contrast: #ffffff;
+  --ion-color-ideaToolbar-contrast-rgb: 255, 255, 255;
+  --ion-color-ideaToolbar-shade: #202226;
+  --ion-color-ideaToolbar-tint: #2d2f33;
+
+  --esn-cyan: var(--ion-color-primary);
+  --esn-dark-blue: #{$esn-dark-blue};
+  --esn-pink: #{$esn-pink};
+  --esn-green: #{$esn-green};
+  --esn-orange: #{$esn-orange};
+
+  --ion-color-ESNcyan: #00aeef;
+  --ion-color-ESNcyan-rgb: 0, 174, 239;
+  --ion-color-ESNcyan-contrast: #ffffff;
+  --ion-color-ESNcyan-contrast-rgb: 255, 255, 255;
+  --ion-color-ESNcyan-shade: #0084b6;
+  --ion-color-ESNcyan-tint: #3dc1f3;
+
+  --ion-color-ESNgreen: #7ac143;
+  --ion-color-ESNgreen-rgb: 122, 193, 67;
+  --ion-color-ESNgreen-contrast: #ffffff;
+  --ion-color-ESNgreen-contrast-rgb: 255, 255, 255;
+  --ion-color-ESNgreen-shade: #5d9333;
+  --ion-color-ESNgreen-tint: #9ad070;
+
+  --ion-color-ESNpink: #ec008c;
+  --ion-color-ESNpink-rgb: 236, 0, 140;
+  --ion-color-ESNpink-contrast: #ffffff;
+  --ion-color-ESNpink-contrast-rgb: 255, 255, 255;
+  --ion-color-ESNpink-shade: #e10589;
+  --ion-color-ESNpink-tint: #f13da8;
+
+  --ion-color-ESNorange: #f47b20;
+  --ion-color-ESNorange-rgb: 244, 123, 32;
+  --ion-color-ESNorange-contrast: #ffffff;
+  --ion-color-ESNorange-contrast-rgb: 255, 255, 255;
+  --ion-color-ESNorange-shade: #b95d18;
+  --ion-color-ESNorange-tint: #f79b56;
+
+  --ion-color-ESNdarkBlue: #2e3192;
+  --ion-color-ESNdarkBlue-rgb: 46, 49, 146;
+  --ion-color-ESNdarkBlue-contrast: #ffffff;
+  --ion-color-ESNdarkBlue-contrast-rgb: 255, 255, 255;
+  --ion-color-ESNdarkBlue-shade: #23256f;
+  --ion-color-ESNdarkBlue-tint: #6062ac;
+
+  --bg-body: #{$bg-body};
+  --bg-card: #{$bg-card};
+  --bg-toolbar: #{$bg-toolbar};
+  --table-row-hover-bg: #f1f5f9;
+
+  --border-color: #{$border-color};
+  --border-light: #{$border-light};
+
+  --text-dark: #{$text-dark};
+  --text-medium: #{$text-medium};
+  --text-light: #{$text-light};
+
+  // Centralized Notice & Banner Tokens
+  --notice-info-bg: rgba(0, 174, 239, 0.08);
+  --notice-info-border: rgba(0, 174, 239, 0.25);
+  --notice-info-text: #0077a8;
+  --notice-info-icon: #00aeef;
+
+  --notice-warning-bg: #fff7ed;
+  --notice-warning-border: #fed7aa;
+  --notice-warning-accent: #ea580c;
+  --notice-warning-text: #9a3412;
+  --notice-warning-icon: #ea580c;
+
+  --notice-danger-bg: #fff5f5;
+  --notice-danger-border: #fed7d7;
+  --notice-danger-accent: #dc2626;
+  --notice-danger-text: #991b1b;
+  --notice-danger-icon: #dc2626;
+
+  --notice-success-bg: #f0fdf4;
+  --notice-success-border: #bbf7d0;
+  --notice-success-accent: #16a34a;
+  --notice-success-text: #166534;
+  --notice-success-icon: #16a34a;
+
+  --notice-quote-bg: #ffffff;
+  --notice-quote-text: #1e293b;
+
+  --input-warning-bg: #fffbeb;
+  --input-warning-border: #f59e0b;
+  --input-warning-text: #78350f;
+  --input-warning-focus-border: #d97706;
+  --input-error-bg: #fef2f2;
+  --input-error-border: #ef4444;
+  --input-error-text: #991b1b;
+  --input-error-focus-border: #dc2626;
+
+  --chip-id-bg: #e2e8f0;
+  --chip-id-text: #1e293b;
+  --chip-id-hover-bg: #cbd5e1;
+  --chip-type-opacity: 0.12;
+  --chip-domestic-bg: #ecfdf5;
+  --chip-domestic-text: #059669;
+  --chip-international-bg: #f5f3ff;
+  --chip-international-text: #7c3aed;
+}
+
+.ion-color-ideaToolbar {
+  --ion-color-base: var(--ion-color-ideaToolbar) !important;
+  --ion-color-base-rgb: var(--ion-color-ideaToolbar-rgb) !important;
+  --ion-color-contrast: var(--ion-color-ideaToolbar-contrast) !important;
+  --ion-color-contrast-rgb: var(--ion-color-ideaToolbar-contrast-rgb) !important;
+  --ion-color-shade: var(--ion-color-ideaToolbar-shade) !important;
+  --ion-color-tint: var(--ion-color-ideaToolbar-tint) !important;
+}
+
+.ion-color-ESNcyan {
+  --ion-color-base: var(--ion-color-ESNcyan) !important;
+  --ion-color-base-rgb: var(--ion-color-ESNcyan-rgb) !important;
+  --ion-color-contrast: var(--ion-color-ESNcyan-contrast) !important;
+  --ion-color-contrast-rgb: var(--ion-color-ESNcyan-contrast-rgb) !important;
+  --ion-color-shade: var(--ion-color-ESNcyan-shade) !important;
+  --ion-color-tint: var(--ion-color-ESNcyan-tint) !important;
+}
+
+.ion-color-ESNgreen {
+  --ion-color-base: var(--ion-color-ESNgreen) !important;
+  --ion-color-base-rgb: var(--ion-color-ESNgreen-rgb) !important;
+  --ion-color-contrast: var(--ion-color-ESNgreen-contrast) !important;
+  --ion-color-contrast-rgb: var(--ion-color-ESNgreen-contrast-rgb) !important;
+  --ion-color-shade: var(--ion-color-ESNgreen-shade) !important;
+  --ion-color-tint: var(--ion-color-ESNgreen-tint) !important;
+}
+
+.ion-color-ESNpink {
+  --ion-color-base: var(--ion-color-ESNpink) !important;
+  --ion-color-base-rgb: var(--ion-color-ESNpink-rgb) !important;
+  --ion-color-contrast: var(--ion-color-ESNpink-contrast) !important;
+  --ion-color-contrast-rgb: var(--ion-color-ESNpink-contrast-rgb) !important;
+  --ion-color-shade: var(--ion-color-ESNpink-shade) !important;
+  --ion-color-tint: var(--ion-color-ESNpink-tint) !important;
+}
+
+.ion-color-ESNorange {
+  --ion-color-base: var(--ion-color-ESNorange) !important;
+  --ion-color-base-rgb: var(--ion-color-ESNorange-rgb) !important;
+  --ion-color-contrast: var(--ion-color-ESNorange-contrast) !important;
+  --ion-color-contrast-rgb: var(--ion-color-ESNorange-contrast-rgb) !important;
+  --ion-color-shade: var(--ion-color-ESNorange-shade) !important;
+  --ion-color-tint: var(--ion-color-ESNorange-tint) !important;
+}
+
+.ion-color-ESNdarkBlue {
+  --ion-color-base: var(--ion-color-ESNdarkBlue) !important;
+  --ion-color-base-rgb: var(--ion-color-ESNdarkBlue-rgb) !important;
+  --ion-color-contrast: var(--ion-color-ESNdarkBlue-contrast) !important;
+  --ion-color-contrast-rgb: var(--ion-color-ESNdarkBlue-contrast-rgb) !important;
+  --ion-color-shade: var(--ion-color-ESNdarkBlue-shade) !important;
+  --ion-color-tint: var(--ion-color-ESNdarkBlue-tint) !important;
+}
+
+/* Dark Theme (matching esn-poland-assembly) */
+body.dark {
+  --ion-color-primary: var(--ion-color-ESNcyan);
+  --ion-color-primary-rgb: var(--ion-color-ESNcyan-rgb);
+  --ion-color-primary-contrast: var(--ion-color-ESNcyan-contrast);
+  --ion-color-primary-contrast-rgb: var(--ion-color-ESNcyan-contrast-rgb);
+  --ion-color-primary-shade: var(--ion-color-ESNcyan-shade);
+  --ion-color-primary-tint: var(--ion-color-ESNcyan-tint);
+
+  --ion-color-secondary: #38bdf8;
+  --ion-color-secondary-rgb: 56, 189, 248;
+  --ion-color-secondary-contrast: #0f172a;
+  --ion-color-secondary-contrast-rgb: 15, 23, 42;
+
+  --bg-body: #121212;
+  --bg-card: #1e1e1e;
+  --bg-toolbar: #121212;
+  --table-row-hover-bg: #282828;
+
+  --ion-color-ideaToolbar: #121212;
+  --ion-color-ideaToolbar-rgb: 18, 18, 18;
+  --ion-color-ideaToolbar-contrast: #ffffff;
+  --ion-color-ideaToolbar-contrast-rgb: 255, 255, 255;
+  --ion-color-ideaToolbar-shade: #080808;
+  --ion-color-ideaToolbar-tint: #222;
+
+  --border-color: transparent;
+  --border-light: transparent;
+
+  --text-dark: #f8fafc;
+  --text-medium: #94a3b8;
+  --text-light: #64748b;
+
+  --ion-background-color: #121212;
+  --ion-background-color-rgb: 18, 18, 18;
+  --ion-text-color: #f8fafc;
+  --ion-text-color-rgb: 248, 250, 252;
+
+  --ion-item-background: #1e1e1e;
+  --ion-card-background: #1e1e1e;
+  --ion-border-color: transparent;
+
+  --ion-color-step-50: #1e1e1e;
+  --ion-color-step-100: #2a2a2a;
+  --ion-color-step-150: #363636;
+  --ion-color-step-200: #414141;
+  --ion-color-step-250: #4d4d4d;
+  --ion-color-step-300: #595959;
+  --ion-color-step-350: #656565;
+  --ion-color-step-400: #717171;
+  --ion-color-step-450: #7d7d7d;
+  --ion-color-step-500: #898989;
+  --ion-color-step-550: #949494;
+  --ion-color-step-600: #a0a0a0;
+  --ion-color-step-650: #acacac;
+  --ion-color-step-700: #b8b8b8;
+  --ion-color-step-750: #c4c4c4;
+  --ion-color-step-800: #d0d0d0;
+  --ion-color-step-850: #dbdbdb;
+  --ion-color-step-900: #e7e7e7;
+  --ion-color-step-950: #f3f3f3;
+
+  // Dark Notice & Banner Tokens
+  --notice-info-bg: rgba(0, 174, 239, 0.15);
+  --notice-info-border: rgba(0, 174, 239, 0.35);
+  --notice-info-text: #38bdf8;
+  --notice-info-icon: #38bdf8;
+
+  --notice-warning-bg: rgba(234, 88, 12, 0.15);
+  --notice-warning-border: rgba(234, 88, 12, 0.35);
+  --notice-warning-accent: #ea580c;
+  --notice-warning-text: #fdba74;
+  --notice-warning-icon: #fb923c;
+
+  --notice-danger-bg: rgba(220, 38, 38, 0.15);
+  --notice-danger-border: rgba(220, 38, 38, 0.35);
+  --notice-danger-accent: #dc2626;
+  --notice-danger-text: #fca5a5;
+  --notice-danger-icon: #f87171;
+
+  --notice-success-bg: rgba(22, 163, 74, 0.15);
+  --notice-success-border: rgba(22, 163, 74, 0.35);
+  --notice-success-accent: #22c55e;
+  --notice-success-text: #86efac;
+  --notice-success-icon: #4ade80;
+
+  --notice-quote-bg: rgba(0, 0, 0, 0.35);
+  --notice-quote-text: #f8fafc;
+
+  --input-warning-bg: rgba(245, 158, 11, 0.16);
+  --input-warning-border: #f59e0b;
+  --input-warning-text: #fef08a;
+  --input-warning-focus-border: #fbbf24;
+  --input-error-bg: rgba(239, 68, 68, 0.16);
+  --input-error-border: #ef4444;
+  --input-error-text: #fca5a5;
+  --input-error-focus-border: #f87171;
+
+  --chip-id-bg: rgba(255, 255, 255, 0.12);
+  --chip-id-text: #f8fafc;
+  --chip-id-hover-bg: rgba(255, 255, 255, 0.2);
+  --chip-type-opacity: 0.18;
+  --chip-domestic-bg: rgba(16, 185, 129, 0.15);
+  --chip-domestic-text: #34d399;
+  --chip-international-bg: rgba(139, 92, 246, 0.15);
+  --chip-international-text: #c4b5fd;
+}
+
+/*
+ * Accent Color Variations (matching esn-poland-assembly)
+ * -------------------------------------------
+ */
+body.accent-cyan {
+  --ion-color-primary: var(--ion-color-ESNcyan);
+  --ion-color-primary-rgb: var(--ion-color-ESNcyan-rgb);
+  --ion-color-primary-contrast: var(--ion-color-ESNcyan-contrast);
+  --ion-color-primary-contrast-rgb: var(--ion-color-ESNcyan-contrast-rgb);
+  --ion-color-primary-shade: var(--ion-color-ESNcyan-shade);
+  --ion-color-primary-tint: var(--ion-color-ESNcyan-tint);
+}
+
+body.accent-pink {
+  --ion-color-primary: var(--ion-color-ESNpink);
+  --ion-color-primary-rgb: var(--ion-color-ESNpink-rgb);
+  --ion-color-primary-contrast: var(--ion-color-ESNpink-contrast);
+  --ion-color-primary-contrast-rgb: var(--ion-color-ESNpink-contrast-rgb);
+  --ion-color-primary-shade: var(--ion-color-ESNpink-shade);
+  --ion-color-primary-tint: var(--ion-color-ESNpink-tint);
+}
+
+body.accent-green {
+  --ion-color-primary: var(--ion-color-ESNgreen);
+  --ion-color-primary-rgb: var(--ion-color-ESNgreen-rgb);
+  --ion-color-primary-contrast: var(--ion-color-ESNgreen-contrast);
+  --ion-color-primary-contrast-rgb: var(--ion-color-ESNgreen-contrast-rgb);
+  --ion-color-primary-shade: var(--ion-color-ESNgreen-shade);
+  --ion-color-primary-tint: var(--ion-color-ESNgreen-tint);
+}
+
+body.accent-orange {
+  --ion-color-primary: var(--ion-color-ESNorange);
+  --ion-color-primary-rgb: var(--ion-color-ESNorange-rgb);
+  --ion-color-primary-contrast: var(--ion-color-ESNorange-contrast);
+  --ion-color-primary-contrast-rgb: var(--ion-color-ESNorange-contrast-rgb);
+  --ion-color-primary-shade: var(--ion-color-ESNorange-shade);
+  --ion-color-primary-tint: var(--ion-color-ESNorange-tint);
+}
+
+body.accent-darkBlue {
+  --ion-color-primary: var(--ion-color-ESNdarkBlue);
+  --ion-color-primary-rgb: var(--ion-color-ESNdarkBlue-rgb);
+  --ion-color-primary-contrast: var(--ion-color-ESNdarkBlue-contrast);
+  --ion-color-primary-contrast-rgb: var(--ion-color-ESNdarkBlue-contrast-rgb);
+  --ion-color-primary-shade: var(--ion-color-ESNdarkBlue-shade);
+  --ion-color-primary-tint: var(--ion-color-ESNdarkBlue-tint);
+}

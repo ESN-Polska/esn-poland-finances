@@ -1,0 +1,478 @@
+<div class="sectionsSubtabContainer" [class.workspaceOpen]="isDesktopWorkspaceOpen">
+  <div class="loadingWrapper" *ngIf="loading">
+    <ion-spinner name="crescent" color="primary"></ion-spinner>
+    <p>{{ 'FINANCES.SECTIONS.LOADING' | translate }}</p>
+  </div>
+
+  <div *ngIf="!loading && !isDesktopWorkspaceOpen" class="sectionsContent">
+    <ng-container *ngTemplateOutlet="sectionsMainContentTpl"></ng-container>
+  </div>
+
+  <app-finances-split-workspace
+    *ngIf="!loading && isDesktopWorkspaceOpen"
+    leftPaneMode="TABLE"
+    (viewportShrink)="onDesktopViewportShrink()"
+  >
+    <div workspace-left class="sectionsContent">
+      <ng-container *ngTemplateOutlet="sectionsMainContentTpl"></ng-container>
+    </div>
+
+    <app-section-edit-modal
+      workspace-drawer
+      [embeddedMode]="true"
+      [section]="desktopActiveSection"
+      [year]="stateService.activeYear"
+      [canEdit]="canEdit && !isArchived"
+      [hasPrevSection]="hasPrevDesktopSection"
+      [hasNextSection]="hasNextDesktopSection"
+      (navigateSection)="onNavigateSiblingSection($event)"
+      (savedSection)="onDesktopSectionSaved($event)"
+      (closedPanel)="onDesktopPanelClosed($event)"
+    ></app-section-edit-modal>
+  </app-finances-split-workspace>
+
+  <ng-template #sectionsMainContentTpl>
+    <!-- Toolbar Card -->
+    <div class="toolbarCard">
+      <div class="searchWrapper">
+        <ion-icon name="search-outline" class="searchIcon"></ion-icon>
+        <input
+          type="text"
+          class="searchInput"
+          [(ngModel)]="searchQuery"
+          (ngModelChange)="onSearchInputChange()"
+          [placeholder]="'FINANCES.SECTIONS.SEARCH_PLACEHOLDER' | translate"
+        />
+        <button *ngIf="searchQuery" class="clearBtn" (click)="clearSearch()">
+          <ion-icon name="close-circle"></ion-icon>
+        </button>
+      </div>
+
+      <div class="toolbarRight">
+        <div class="totalSaldoBadge">
+          <span class="totalLabel">{{ 'FINANCES.SECTIONS.TOTAL_SALDO' | translate }}</span>
+          <strong class="totalVal">{{ totalSectionsSaldo | financeNumber:{ currency: 'PLN' } }}</strong>
+        </div>
+
+        <ion-button
+          *ngIf="stateService.canExport"
+          fill="outline"
+          size="small"
+          color="medium"
+          (click)="exportSections('CSV')"
+          [title]="'FINANCES.EXPORT.CSV_TITLE' | translate"
+        >
+          <ion-icon slot="start" name="download-outline"></ion-icon>
+          CSV
+        </ion-button>
+        <ion-button
+          *ngIf="stateService.canExport"
+          fill="outline"
+          size="small"
+          color="medium"
+          (click)="exportSections('PDF')"
+          [title]="'FINANCES.EXPORT.PDF_TITLE' | translate"
+        >
+          <ion-icon slot="start" name="document-text-outline"></ion-icon>
+          PDF
+        </ion-button>
+
+        <ion-button
+          *ngIf="canEdit && !isArchived"
+          fill="solid"
+          color="primary"
+          class="addSecBtn"
+          (click)="openAddSectionAlert()"
+        >
+          <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+          {{ 'FINANCES.SECTIONS.ADD_SECTION_BTN' | translate }}
+        </ion-button>
+      </div>
+    </div>
+
+    <!-- Sections Table Card -->
+    <div class="tableCard">
+      <div class="tableWrapper" *ngIf="filteredSections.length > 0">
+        <table class="modernTable">
+          <thead>
+            <tr>
+              <th class="colSecName">{{ 'COMMON.SECTION' | translate }}</th>
+              <th class="colSecCode">{{ 'COMMON.CODE' | translate }}</th>
+              <th class="colNumHead">{{ 'FINANCES.SECTIONS.COL_STARTING' | translate }}</th>
+              <th class="colNumHead">{{ 'FINANCES.SECTIONS.COL_INFLOWS' | translate }}</th>
+              <th class="colNumHead">{{ 'FINANCES.SECTIONS.COL_OUTFLOWS' | translate }}</th>
+              <th class="colNumHead">{{ 'FINANCES.SECTIONS.COL_TX_BALANCE' | translate }}</th>
+              <th class="colNumHead colSaldoHead">{{ 'FINANCES.SECTIONS.COL_SALDO' | translate }}</th>
+              <th class="colStatusHead">{{ 'COMMON.STATUS' | translate }}</th>
+              <th class="colActionsHead"></th>
+            </tr>
+          </thead>
+          <tbody>
+            <ng-container *ngFor="let s of filteredSections">
+              <tr
+                class="secRow"
+                [id]="'section-' + s.id"
+                [class.inactiveRow]="!s.isActive"
+                [class.expandedRow]="expandedSectionId === s.id"
+                [class.highlightedRow]="highlightedSectionId === s.id"
+                [class.activeDesktopRow]="isDesktopWorkspaceOpen && desktopActiveSection?.id === s.id"
+                (click)="toggleDrilldown(s.id)"
+              >
+                <!-- Name -->
+                <td class="colSecName">
+                  <div class="nameBlock">
+                    <div class="nameWrapper">
+                      <ion-icon
+                        class="expandIcon"
+                        [name]="expandedSectionId === s.id ? 'chevron-down' : 'chevron-forward'"
+                      ></ion-icon>
+                      <span class="secNameText">{{ s.sectionName }}</span>
+                      <span
+                        class="issuedDocsBadge"
+                        *ngIf="getSectionIssuedDocuments(s).length > 0"
+                        [title]="'FINANCES.SECTIONS.DRILLDOWN_ISSUED_DOCS_TITLE' | translate"
+                      >
+                        <ion-icon name="document-text-outline"></ion-icon>
+                        {{ getSectionIssuedDocuments(s).length }}
+                      </span>
+                    </div>
+                    <div class="sectionNipSubrow" *ngIf="s.esnAccountsSectionCode || s.sectionNips?.length || s.universityNips?.length">
+                      <span
+                        class="miniNipTag esnAccTag"
+                        *ngIf="s.esnAccountsSectionCode"
+                        (click)="copyChipValue(s.esnAccountsSectionCode, $event)"
+                        [title]="('COMMON.CLICK_TO_COPY' | translate) + ': ' + s.esnAccountsSectionCode"
+                      >
+                        ESN Accounts: {{ s.esnAccountsSectionCode }}
+                      </span>
+                      <span
+                        class="miniNipTag secNip"
+                        *ngFor="let n of s.sectionNips"
+                        (click)="copyChipValue(n, $event)"
+                        [title]="('COMMON.CLICK_TO_COPY' | translate) + ': ' + n"
+                      >
+                        {{ 'FINANCES.SECTIONS.FIELD_SECTION_NIPS' | translate }}: {{ formatNipDisplay(n) }}
+                      </span>
+                      <span
+                        class="miniNipTag uniNip"
+                        *ngFor="let n of s.universityNips"
+                        (click)="copyChipValue(n, $event)"
+                        [title]="('COMMON.CLICK_TO_COPY' | translate) + ': ' + n"
+                      >
+                        {{ 'FINANCES.SECTIONS.BADGE_UNIVERSITY_NIP' | translate }}: {{ formatNipDisplay(n) }}
+                      </span>
+                    </div>
+                  </div>
+                </td>
+
+                <!-- Code -->
+                <td class="colSecCode">
+                  <span
+                    class="codeBadge"
+                    (click)="copyChipValue(s.sectionCode, $event)"
+                    [title]="('COMMON.CLICK_TO_COPY' | translate) + ': ' + s.sectionCode"
+                  >{{ s.sectionCode }}</span>
+                </td>
+
+                <!-- Stan początkowy -->
+                <td class="colNumVal startingVal">
+                  {{ s.startingBalance | financeNumber:{ currency: 'PLN' } }}
+                </td>
+
+                <!-- Wpływy -->
+                <td class="colNumVal revVal">
+                  {{ s.operationsInflows | financeNumber:{ currency: 'PLN' } }}
+                </td>
+
+                <!-- Wydatki -->
+                <td class="colNumVal costVal">
+                  {{ s.operationsOutflows | financeNumber:{ currency: 'PLN' } }}
+                </td>
+
+                <!-- Bilans operacji -->
+                <td
+                  class="colNumVal txBalanceVal"
+                  [class.positive]="s.operationsBalance > 0"
+                  [class.negative]="s.operationsBalance < 0"
+                >
+                  {{ s.operationsBalance | financeNumber:{ currency: 'PLN', forceSign: true } }}
+                </td>
+
+                <!-- SALDO -->
+                <td
+                  class="colNumVal saldoVal"
+                  [class.positive]="s.saldo >= 0"
+                  [class.negative]="s.saldo < 0"
+                >
+                  {{ s.saldo | financeNumber:{ currency: 'PLN' } }}
+                </td>
+
+                <!-- Status -->
+                <td class="colStatusCell">
+                  <span class="statusBadge" [class.active]="s.isActive" [class.inactive]="!s.isActive">
+                    {{ (s.isActive ? 'FINANCES.SECTIONS.STATUS_ACTIVE' : 'FINANCES.SECTIONS.STATUS_INACTIVE') | translate }}
+                  </span>
+                </td>
+
+                <!-- Actions -->
+                <td class="colActionsCell" (click)="$event.stopPropagation()">
+                  <div class="actionsBtnGroup" *ngIf="canEdit && !isArchived">
+                    <button
+                      type="button"
+                      class="actionToggleBtn"
+                      (click)="openEditSectionModal(s, $event)"
+                      [title]="'COMMON.EDIT' | translate"
+                    >
+                      <ion-icon name="create-outline"></ion-icon>
+                    </button>
+                    <button
+                      type="button"
+                      class="actionToggleBtn"
+                      [class.btnActive]="s.isActive"
+                      (click)="toggleSectionActive(s, $event)"
+                      [title]="(s.isActive ? 'COMMON.DEACTIVATE' : 'COMMON.ACTIVATE') | translate"
+                    >
+                      <ion-icon [name]="s.isActive ? 'pause-circle-outline' : 'play-circle-outline'"></ion-icon>
+                    </button>
+                  </div>
+                </td>
+              </tr>
+
+              <!-- Expandable Drilldown Drawer -->
+              <tr class="drilldownRow" *ngIf="expandedSectionId === s.id">
+                <td colspan="9">
+                  <div class="drilldownContainer">
+                    <h5 class="drilldownHeading">
+                      <ion-icon name="analytics-outline"></ion-icon>
+                      {{ 'FINANCES.SECTIONS.DRILLDOWN_TITLE' | translate }}: {{ s.sectionName }} ({{ s.sectionCode }})
+                    </h5>
+
+                    <div class="drilldownGrid2">
+                      <!-- Left: Unified Balance-Affecting Section Operations (chronological) -->
+                      <div class="ddCard">
+                        <div class="ddCardHeader">
+                          <ion-icon name="receipt-outline" class="txIcon"></ion-icon>
+                          <span>{{ 'FINANCES.SECTIONS.DRILLDOWN_OPERATIONS_TITLE' | translate }} ({{ getSectionUnifiedOperations(s.sectionCode).length }})</span>
+                        </div>
+                        <div class="ddItemsList" *ngIf="getSectionUnifiedOperations(s.sectionCode).length > 0; else noOps">
+                          <div
+                            class="ddItem ddEntryItem"
+                            *ngFor="let entry of getSectionUnifiedOperations(s.sectionCode)"
+                            [class.clickableEntry]="entry.kind === 'DOCUMENT' && entry.doc"
+                            (click)="entry.doc && openDocumentModal(entry.doc, $event)"
+                          >
+                            <div class="ddEntryMain">
+                              <div class="ddEntryTopRow">
+                                <div class="ddItemLeft">
+                                  <span class="ddDate">
+                                    {{ entry.date ? (entry.date | appDate) : '—' }}
+                                    <span
+                                      class="entryKindTag"
+                                      [class.direct]="entry.kind === 'TRANSACTION'"
+                                      [class.transfer]="entry.kind === 'TRANSFER'"
+                                      [class.delegation]="entry.kind === 'DELEGATION'"
+                                    >
+                                      {{
+                                        (entry.kind === 'DOCUMENT'
+                                          ? 'FINANCES.BUDGET.KIND_DOCUMENT'
+                                          : entry.kind === 'TRANSACTION'
+                                          ? 'FINANCES.SECTIONS.DIRECT_TX_BADGE'
+                                          : entry.kind === 'TRANSFER'
+                                          ? 'FINANCES.SECTIONS.TRANSFER_TAG'
+                                          : 'FINANCES.SECTIONS.DELEGATION_TAG') | translate
+                                      }}
+                                    </span>
+                                  </span>
+                                  <span class="ddTitle" [title]="entry.title">
+                                    <span
+                                      class="directionTag"
+                                      *ngIf="entry.kind === 'TRANSFER' && entry.transferDirectionTag"
+                                      [class.inflow]="entry.transferInflow"
+                                      [class.outflow]="!entry.transferInflow"
+                                    >
+                                      {{ entry.transferDirectionTag }}
+                                    </span>
+                                    {{ entry.title }}
+                                  </span>
+                                  <span class="ddSubText" *ngIf="entry.subtitle" [title]="entry.subtitle">{{ entry.subtitle }}</span>
+                                </div>
+                                <div class="ddEntryRight">
+                                  <a
+                                    *ngFor="let att of entry.doc?.attachments"
+                                    [href]="att.url"
+                                    [appProtectedAttachment]="att"
+                                    attachmentContextType="document"
+                                    [attachmentContextId]="entry.doc?.id"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="ddDocFileLink"
+                                    (click)="$event.stopPropagation()"
+                                    [title]="att.fileName || att.name || 'Document'"
+                                  >
+                                    <ion-icon [name]="isXmlAttachment(att) ? 'code-slash-outline' : 'document-outline'"></ion-icon>
+                                  </a>
+                                  <a
+                                    *ngIf="entry.delegation?.delegationFormAttachment?.url || entry.delegation?.delegationFormAttachment?.s3Key"
+                                    [href]="entry.delegation!.delegationFormAttachment!.url"
+                                    [appProtectedAttachment]="entry.delegation!.delegationFormAttachment"
+                                    attachmentContextType="subledger"
+                                    [attachmentContextId]="entry.delegation?.id"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="ddDocFileLink"
+                                    (click)="$event.stopPropagation()"
+                                    [title]="entry.delegation!.delegationFormAttachment!.fileName || ('FINANCES.DELEGATIONS.OPEN_PDF' | translate)"
+                                  >
+                                    <ion-icon name="document-outline"></ion-icon>
+                                  </a>
+                                  <span class="ddAmount" [class.positive]="entry.amountPln > 0" [class.negative]="entry.amountPln < 0">
+                                    {{ entry.displayAmount | financeNumber:{ currency: entry.currency, forceSign: true } }}
+                                    <span class="amtPlnSub" *ngIf="entry.currency === 'EUR'">
+                                      ({{ entry.amountPln | financeNumber:{ currency: 'PLN', forceSign: true } }})
+                                    </span>
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div class="ddLinkedTxList" *ngIf="entry.linkedTransactions?.length">
+                                <div class="ddLinkedTxRow" *ngFor="let lt of entry.linkedTransactions">
+                                  <ion-icon name="return-down-forward-outline"></ion-icon>
+                                  <span class="ltDate">{{ lt.date ? (lt.date | appDate) : '—' }}</span>
+                                  <span class="ltTitle" [title]="lt.title">{{ lt.title }}</span>
+                                  <span class="ltAmount">
+                                    ({{ 'FINANCES.SECTIONS.LINKED_TX_PREFIX' | translate }}: {{ lt.allocatedAmount | financeNumber:{ currency: lt.currency } }})
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                        <ng-template #noOps>
+                          <div class="ddEmpty">{{ 'FINANCES.SECTIONS.NO_DRILLDOWN_OPERATIONS' | translate:{ year: stateService.activeYear } }}</div>
+                        </ng-template>
+                      </div>
+
+                      <!-- Right: Documents Issued by ESN Poland (Matched by Section / University NIP) -->
+                      <div class="ddIssuedDocsCard">
+                      <div class="ddIssuedDocsHeader">
+                        <div class="ddIssuedDocsTitleGroup">
+                          <ion-icon name="document-text-outline" class="docsIcon"></ion-icon>
+                          <span>
+                            {{ 'FINANCES.SECTIONS.DRILLDOWN_ISSUED_DOCS_TITLE' | translate }} ({{ getSectionIssuedDocuments(s).length }})
+                          </span>
+                        </div>
+                        <button
+                          *ngIf="canEdit && !isArchived && s.getAllNips().length === 0"
+                          type="button"
+                          class="configureNipBtn"
+                          (click)="openEditSectionModal(s, $event)"
+                        >
+                          <ion-icon name="add-circle-outline"></ion-icon>
+                          {{ 'FINANCES.SECTIONS.CONFIGURE_NIPS_BTN' | translate }}
+                        </button>
+                      </div>
+
+                      <div class="ddIssuedDocsEmpty" *ngIf="s.getAllNips().length === 0">
+                        {{ 'FINANCES.SECTIONS.NO_NIPS_CONFIGURED' | translate }}
+                      </div>
+
+                      <div class="ddIssuedDocsEmpty" *ngIf="s.getAllNips().length > 0 && getSectionIssuedDocuments(s).length === 0">
+                        {{ 'FINANCES.SECTIONS.NO_ISSUED_DOCS' | translate:{ year: stateService.activeYear } }}
+                      </div>
+
+                      <div class="ddIssuedDocsList" *ngIf="getSectionIssuedDocuments(s).length > 0">
+                        <div
+                          class="ddIssuedDocRow"
+                          *ngFor="let doc of getSectionIssuedDocuments(s)"
+                          (click)="openDocumentModal(doc, $event)"
+                        >
+                          <div class="ddDocMain">
+                            <div class="ddDocTopLine">
+                              <span class="ddDocNum">{{ doc.invoiceNumber }}</span>
+                              <span
+                                class="matchTypePill"
+                                [class.university]="getIssuedDocMatchType(s, doc) === 'UNIVERSITY'"
+                              >
+                                {{
+                                  (getIssuedDocMatchType(s, doc) === 'UNIVERSITY'
+                                    ? 'FINANCES.SECTIONS.MATCH_UNIVERSITY'
+                                    : getIssuedDocMatchType(s, doc) === 'BOTH'
+                                    ? 'FINANCES.SECTIONS.MATCH_BOTH'
+                                    : 'FINANCES.SECTIONS.FIELD_SECTION_NIPS') | translate
+                                }}
+                              </span>
+                              <span class="ksefMiniTag" *ngIf="doc.ksefNumber" [title]="doc.ksefNumber">
+                                KSeF: {{ doc.ksefNumber | slice:0:18 }}...
+                              </span>
+                            </div>
+                            <div class="ddDocMetaLine">
+                              <span>{{ doc.issuedOn | appDate }}</span>
+                              <span *ngIf="doc.paymentDeadline">• {{ 'FINANCES.DOCUMENTS.FIELD_DUE_DATE' | translate }}: {{ doc.paymentDeadline | appDate }}</span>
+                              <span *ngIf="doc.issuedTo">• {{ doc.issuedTo }}</span>
+                              <span *ngIf="doc.issuedToTaxId">({{ formatNipDisplay(doc.issuedToTaxId) }})</span>
+                            </div>
+                            <div class="ddLinkedTxList" *ngIf="getDocLinkedTransactions(doc) as docLts" [hidden]="docLts.length === 0">
+                                <div class="ddLinkedTxRow" *ngFor="let lt of docLts">
+                                  <ion-icon name="return-down-forward-outline"></ion-icon>
+                                  <span class="ltDate">{{ lt.date ? (lt.date | appDate) : '—' }}</span>
+                                  <span class="ltTitle" [title]="lt.title">{{ lt.title }}</span>
+                                  <span class="ltAmount">
+                                    ({{ 'FINANCES.SECTIONS.LINKED_TX_PREFIX' | translate }}: {{ lt.allocatedAmount | financeNumber:{ currency: lt.currency } }})
+                                  </span>
+                                </div>
+                            </div>
+                          </div>
+
+                          <div class="ddDocRight">
+                            <span class="ddDocAmount">{{ doc.grossAmount | financeNumber:{ currency: doc.currency } }}</span>
+                            <span
+                              class="ddDocStatusBadge"
+                              [class.paid]="isIssuedDocPaid(doc)"
+                              [class.discrepancy]="isIssuedDocDiscrepancy(doc)"
+                              [class.partiallyPaid]="isIssuedDocPartiallyPaid(doc)"
+                              [class.unpaid]="!isIssuedDocDiscrepancy(doc) && !isIssuedDocPaid(doc) && !isIssuedDocPartiallyPaid(doc)"
+                            >
+                              {{
+                                isIssuedDocDiscrepancy(doc)
+                                  ? ('FINANCES.DOCUMENTS.STATUS_DISCREPANCY' | translate)
+                                  : isIssuedDocPaid(doc)
+                                  ? ('FINANCES.DOCUMENTS.STATUS_PAID' | translate)
+                                  : isIssuedDocPartiallyPaid(doc)
+                                  ? ('FINANCES.DOCUMENTS.STATUS_PARTIALLY_PAID' | translate:{ paid: (doc.paidAmount | number:'1.2-2'), gross: (doc.grossAmount | number:'1.2-2'), currency: (doc.currency || 'PLN') })
+                                  : ('FINANCES.DOCUMENTS.STATUS_UNPAID' | translate)
+                              }}
+                            </span>
+                            <a
+                              *ngFor="let att of doc.attachments"
+                              [href]="att.url"
+                              [appProtectedAttachment]="att"
+                              attachmentContextType="document"
+                              [attachmentContextId]="doc.id"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              class="ddDocFileLink"
+                              (click)="$event.stopPropagation()"
+                              [title]="att.fileName || att.name || 'Document'"
+                            >
+                              <ion-icon [name]="(att.contentType || '').includes('xml') ? 'code-slash-outline' : 'document-outline'"></ion-icon>
+                            </a>
+                          </div>
+                        </div>
+                      </div>
+                      </div>
+                    </div>
+                  </div>
+                </td>
+              </tr>
+            </ng-container>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="emptyState" *ngIf="filteredSections.length === 0">
+        <ion-icon name="business-outline"></ion-icon>
+        <p>{{ 'FINANCES.SECTIONS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
+      </div>
+    </div>
+  </ng-template>
+</div>

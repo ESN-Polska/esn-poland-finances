@@ -1,0 +1,206 @@
+<ion-content class="homeContent ion-padding">
+  <div class="homeContainer">
+
+    <!-- Announcement Notice Banner (When Active) -->
+    <div *ngIf="isNoticeActive" class="homeNoticeBanner" [ngClass]="'notice-' + noticeType">
+      <div class="noticeContent">
+        <div class="noticeIcon">
+          <ion-icon [name]="noticeType === 'warning' ? 'warning-outline' : (noticeType === 'success' ? 'checkmark-circle-outline' : 'information-circle-outline')"></ion-icon>
+        </div>
+        <div class="noticeText">
+          <p>{{ noticeText }}</p>
+        </div>
+      </div>
+      <div class="noticeActions" *ngIf="canEditHomeNotice()">
+        <ion-button fill="clear" size="small" class="noticeEditBtn" (click)="editHomeNotice()">
+          <ion-icon name="create-outline" slot="start"></ion-icon>
+          {{ 'COMMON.EDIT' | translate }}
+        </ion-button>
+      </div>
+    </div>
+
+    <!-- Welcome Hero -->
+    <div class="welcomeHero">
+      <div class="heroHeaderActions" *ngIf="canEditHomeText() || (canEditHomeNotice() && !isNoticeActive)">
+        <ion-button fill="clear" size="small" class="heroActionBtn" *ngIf="canEditHomeText()" (click)="editHomeText()">
+          <ion-icon name="create-outline" slot="start"></ion-icon>
+          {{ 'HOME.EDIT_WELCOME_TEXT' | translate }}
+        </ion-button>
+        <ion-button fill="clear" size="small" class="heroActionBtn" *ngIf="canEditHomeNotice() && !isNoticeActive" (click)="editHomeNotice()">
+          <ion-icon name="megaphone-outline" slot="start"></ion-icon>
+          {{ 'HOME.ADD_NOTICE' | translate }}
+        </ion-button>
+      </div>
+
+      <h1 class="welcomeTitle">{{ welcomeTitle }}</h1>
+      <p class="welcomeSubtitle">{{ welcomeSubtitle }}</p>
+
+      <!-- Primary Actions: Read Rules & Submit Request -->
+      <div class="primaryActionWrapper">
+        <ion-button class="readRulesBtn" fill="outline" color="primary" (click)="goToRules()">
+          <ion-icon slot="start" name="book-outline"></ion-icon>
+          {{ 'HOME.READ_RULES' | translate }}
+        </ion-button>
+        <ion-button class="submitRequestBtn" (click)="goToSubmit()">
+          <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+          {{ 'COMMON.SUBMIT_REQUEST' | translate }}
+        </ion-button>
+      </div>
+    </div>
+
+    <!-- Recent Activity Widget (Applicant) -->
+    <div *ngIf="latestRequest" class="recentActivitySection">
+      <h2 class="sectionTitle">{{ 'HOME.RECENT_ACTIVITY' | translate }}</h2>
+
+      <div class="latestRequestCard" (click)="viewRequest(latestRequest.requestId)">
+        <div class="cardHeader">
+          <div class="requestIdent">
+            <span class="requestId" [class.isDraftPlaceholder]="latestRequest.isDraft">{{ latestRequest.displayId }}</span>
+            <span class="requestTypeBadge">{{ ('REQUESTS.TYPES.' + latestRequest.requestType) | translate }}</span>
+          </div>
+          <span class="statusBadge" [ngClass]="'status-' + latestRequest.status.toLowerCase()">
+            {{ ('REQUESTS.STATUSES.' + latestRequest.status) | translate }}
+          </span>
+        </div>
+
+        <div class="cardBody">
+          <div class="amountRow">
+            <span class="amountLabel">{{ 'REQUESTS.TOTAL_AMOUNT' | translate }}:</span>
+            <span class="amountValue" *ngIf="!latestRequest.isMixedCurrency()">{{ latestRequest.totalGrossAmount | number:'1.2-2' }} {{ latestRequest.currency }}</span>
+            <span class="amountValue mixedAmountTag" *ngIf="latestRequest.isMixedCurrency()">
+              <span>{{ latestRequest.getGrossAmountPLN() | number:'1.2-2' }} PLN</span>
+              <span class="dividerDot">·</span>
+              <span>{{ latestRequest.getGrossAmountEUR() | number:'1.2-2' }} EUR</span>
+            </span>
+          </div>
+
+          <div class="dateRow">
+            <span class="dateLabel">{{ 'REQUESTS.SUBMITTED_ON' | translate }}:</span>
+            <span class="dateValue">{{ latestRequest.createdAt | appDate }}</span>
+          </div>
+        </div>
+
+        <div class="cardFooter">
+          <span class="viewDetailsLink">
+            {{ 'COMMON.VIEW_DETAILS' | translate }} &rarr;
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Access Statistics (esn-poland-assembly dashboard style) -->
+    <div *ngIf="canViewStatistics()" class="statisticsSection">
+      <div class="sectionHeader">
+        <h2 class="sectionTitle">{{ 'HOME.STATISTICS_TITLE' | translate }}</h2>
+        <ion-button
+          fill="clear"
+          size="small"
+          class="refreshStatsBtn"
+          (click)="loadAccessStatistics()"
+          [disabled]="isLoadingUsers"
+          [title]="'COMMON.REFRESH' | translate"
+        >
+          <ion-icon name="refresh-outline" slot="icon-only"></ion-icon>
+        </ion-button>
+      </div>
+
+      <div class="statisticsCard">
+        <!-- Search Bar -->
+        <ion-searchbar
+          [(ngModel)]="usersSearchQuery"
+          (ionInput)="applyUsersFilter()"
+          [placeholder]="'HOME.SEARCH_USERS_PLACEHOLDER' | translate"
+          class="usersSearchBar"
+          [debounce]="150"
+        ></ion-searchbar>
+
+        <!-- Loading State -->
+        <div *ngIf="isLoadingUsers" class="loadingState">
+          <ion-spinner name="crescent"></ion-spinner>
+        </div>
+
+        <!-- Empty State -->
+        <div *ngIf="!isLoadingUsers && filteredAccessedUsers.length === 0" class="emptyUsersState">
+          <ion-icon name="people-outline"></ion-icon>
+          <p>{{ 'HOME.NO_USERS_FOUND' | translate }}</p>
+        </div>
+
+        <!-- Users List -->
+        <ion-list *ngIf="!isLoadingUsers && filteredAccessedUsers.length > 0" class="accessedUsersList" lines="full">
+          <ion-item *ngFor="let u of filteredAccessedUsers" class="userItem">
+            <ion-avatar slot="start" class="userAvatar">
+              <img *ngIf="u.avatarURL && !u.isGuest" [src]="u.avatarURL" alt="" />
+              <div *ngIf="!u.avatarURL || u.isGuest" class="avatarInitials" [class.guestAvatar]="u.isGuest">
+                <ion-icon *ngIf="u.isGuest" name="person-outline"></ion-icon>
+                <span *ngIf="!u.isGuest">
+                  {{ (u.firstName?.[0] || u.nickname?.[0] || u.preferredUsername?.[0] || u.userId?.[0] || '').toUpperCase() }}{{ (u.lastName?.[0] || '').toUpperCase() }}
+                </span>
+              </div>
+            </ion-avatar>
+            <ion-label class="userLabel">
+              <div class="userNameRow">
+                <h3 class="userName">{{ u.getDisplayName() }}</h3>
+                <ion-button
+                  fill="clear"
+                  class="openAccountsBtn desktopOpenBtn"
+                  *ngIf="!u.isGuest && (u.preferredUsername || u.nickname)"
+                  (click)="$event.stopPropagation(); app.openAccountsProfile(u)"
+                  [title]="'COMMON.OPEN' | translate"
+                >
+                  <ion-icon name="open-outline" slot="icon-only"></ion-icon>
+                </ion-button>
+                <span
+                  *ngIf="app.hasElevatedRole(u)"
+                  class="userRoleChip role-{{ app.getUserRoleKey(u).toLowerCase() }}"
+                >
+                  {{ app.getUserRoleName(u) }}
+                </span>
+              </div>
+              <p class="userOrigin" *ngIf="getUserOrigin(u)">
+                {{ (u.isGuest && !u.guestPosition?.trim()) ? ('CONFIGURATIONS.GUEST_BADGE' | translate) : getUserOrigin(u) }}
+              </p>
+              <div class="mobileLoginTime">
+                <ion-icon name="time-outline"></ion-icon>
+                <span>{{ formatAccessDate(u.lastAccessedAt || u.lastLoginAt) }}</span>
+              </div>
+            </ion-label>
+            <div slot="end" class="userItemEnd">
+              <div class="desktopLoginTime">
+                <span class="timeLabel">{{ 'HOME.LAST_ACCESS' | translate }}:</span>
+                <span class="timeValue">{{ formatAccessDate(u.lastAccessedAt || u.lastLoginAt) }}</span>
+              </div>
+              <ion-button
+                fill="clear"
+                class="openAccountsBtn mobileOpenBtn"
+                *ngIf="!u.isGuest && (u.preferredUsername || u.nickname)"
+                (click)="$event.stopPropagation(); app.openAccountsProfile(u)"
+                [title]="'COMMON.OPEN' | translate"
+              >
+                <ion-icon name="open-outline" slot="icon-only"></ion-icon>
+              </ion-button>
+            </div>
+          </ion-item>
+        </ion-list>
+      </div>
+    </div>
+
+    <!-- Legal Notice Footer -->
+    <div *ngIf="hasAnyLegalDocument" class="legalNoticeFooter">
+      <p class="legalNoticeText">
+        {{ 'HOME.LEGAL_AGREEMENT_PREFIX' | translate }}
+        <ng-container *ngIf="hasTermsOfService && hasPrivacyPolicy">
+          <button type="button" class="legalLink" (click)="openTermsOfService()">{{ 'AUTH.TERMS_OF_SERVICE' | translate }}</button>
+          {{ 'AUTH.LEGAL_AGREEMENT_AND' | translate }}
+          <button type="button" class="legalLink" (click)="openPrivacyPolicy()">{{ 'AUTH.PRIVACY_POLICY' | translate }}</button>.
+        </ng-container>
+        <ng-container *ngIf="hasTermsOfService && !hasPrivacyPolicy">
+          <button type="button" class="legalLink" (click)="openTermsOfService()">{{ 'AUTH.TERMS_OF_SERVICE' | translate }}</button>.
+        </ng-container>
+        <ng-container *ngIf="!hasTermsOfService && hasPrivacyPolicy">
+          <button type="button" class="legalLink" (click)="openPrivacyPolicy()">{{ 'AUTH.PRIVACY_POLICY' | translate }}</button>.
+        </ng-container>
+      </p>
+    </div>
+
+  </div>
+</ion-content>

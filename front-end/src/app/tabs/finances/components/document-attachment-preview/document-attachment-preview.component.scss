@@ -1,0 +1,937 @@
+.previewPaneContainer {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg-card, #ffffff);
+  overflow: hidden;
+}
+
+.previewToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border-color, #e2e8f0);
+  background: var(--ion-color-step-50, #f8fafc);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.previewLeftMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 140px;
+  flex-wrap: wrap;
+}
+
+.attachmentTabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.attTabBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--ion-color-step-200, #cbd5e1);
+  background: var(--ion-card-background, #ffffff);
+  color: var(--ion-color-step-700, #334155);
+  font-size: 0.76rem;
+  font-weight: 600;
+  max-width: 210px;
+  cursor: pointer;
+
+  &.active {
+    border-color: var(--ion-color-primary, #00aeef);
+    background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.12);
+    color: #0284c7;
+  }
+
+  .attTypeBadge {
+    font-size: 0.65rem;
+    font-weight: 800;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(148, 163, 184, 0.2);
+    flex-shrink: 0;
+  }
+
+  .attName {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.previewRightActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.ocrControlsGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ocrScanningBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.12);
+  color: #0284c7;
+  white-space: nowrap;
+
+  .ocrBtnSpinner {
+    width: 13px;
+    height: 13px;
+  }
+}
+
+.ocrToggleBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--ion-color-step-200, #cbd5e1);
+  background: var(--ion-card-background, #ffffff);
+  color: var(--ion-color-step-600, #475569);
+  cursor: pointer;
+
+  &.active {
+    border-color: var(--ion-color-primary, #00aeef);
+    color: var(--ion-color-primary, #00aeef);
+    background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.1);
+  }
+}
+
+.ocrRunBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: none;
+  background: var(--ion-color-primary, #00aeef);
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.xmlControlsGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.xmlViewSwitch {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--ion-color-step-200, #cbd5e1);
+  border-radius: 7px;
+  background: var(--ion-card-background, #ffffff);
+  overflow: hidden;
+
+  .xmlModeBtn {
+    background: transparent;
+    border: none;
+    padding: 4px 9px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: var(--ion-color-step-600, #475569);
+    cursor: pointer;
+
+    &.active {
+      background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.14);
+      color: #0284c7;
+    }
+  }
+}
+
+.imgZoomControls {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--ion-color-step-200, #cbd5e1);
+  border-radius: 7px;
+  background: var(--ion-card-background, #ffffff);
+  overflow: hidden;
+
+  .iconActionBtn,
+  .zoomPctBtn {
+    background: transparent;
+    border: none;
+    padding: 4px 8px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: var(--ion-color-step-700, #334155);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+
+    &:hover {
+      background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.08);
+    }
+  }
+}
+
+.openExternalBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.35);
+  background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.08);
+  color: #0284c7;
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+
+  &:hover {
+    background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.16);
+  }
+}
+
+.ocrTargetBanner {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  background: rgba(14, 165, 233, 0.08);
+  border-bottom: 1px solid rgba(14, 165, 233, 0.2);
+  color: #0369a1;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+
+  &.manualMode {
+    background: rgba(100, 116, 139, 0.08);
+    border-bottom-color: rgba(100, 116, 139, 0.2);
+    color: var(--ion-color-step-700, #334155);
+  }
+
+  ion-icon {
+    font-size: 0.95rem;
+    flex-shrink: 0;
+  }
+
+  .shiftTipPill {
+    margin-left: auto;
+    font-size: 0.69rem;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: rgba(14, 165, 233, 0.14);
+    color: #0284c7;
+  }
+}
+
+.previewViewport {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--ion-color-step-100, #e2e8f0);
+}
+
+.pdfLoadingState {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  color: var(--ion-color-step-600, #475569);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.documentPagesScroll {
+  flex: 1;
+  overflow: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+.pageStage {
+  position: relative;
+  flex-shrink: 0;
+  background: #ffffff;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.16);
+  border-radius: 4px;
+  overflow: hidden;
+
+  .pageCanvasImg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    user-select: none;
+  }
+}
+
+.pdfFrame {
+  width: 100%;
+  height: 100%;
+  border: none;
+  flex: 1;
+  background: #ffffff;
+}
+
+.imageScrollArea {
+  flex: 1;
+  overflow: auto;
+  padding: 16px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+
+  .imageStage {
+    position: relative;
+    flex-shrink: 0;
+    border-radius: 6px;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.14);
+    background: #ffffff;
+    overflow: hidden;
+  }
+
+  .previewImg {
+    width: 100%;
+    height: auto;
+    display: block;
+    user-select: none;
+  }
+}
+
+.ocrOverlayLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+}
+
+.ocrTokenBtn {
+  position: absolute;
+  padding: 0;
+  margin: 0;
+  border: 1px solid rgba(14, 165, 233, 0.24);
+  background: rgba(14, 165, 233, 0.05);
+  border-radius: 3px;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease;
+
+  &.contextMatch {
+    border-color: rgba(16, 185, 129, 0.72);
+    background: rgba(16, 185, 129, 0.14);
+  }
+
+  &.contextMuted {
+    opacity: 0.28;
+    border-color: rgba(148, 163, 184, 0.2);
+    background: transparent;
+
+    &:hover {
+      opacity: 1;
+    }
+  }
+
+  &:hover {
+    background: rgba(14, 165, 233, 0.24);
+    border-color: #0284c7;
+    box-shadow: 0 0 0 1px rgba(2, 132, 199, 0.35);
+    z-index: 6;
+  }
+
+  &.clickedFlash {
+    background: rgba(34, 197, 94, 0.42);
+    border-color: #16a34a;
+    box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.45);
+    z-index: 7;
+  }
+}
+
+.ocrSelectableTextLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: auto;
+  user-select: text;
+  overflow: hidden;
+
+  .ocrSelectSpan {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    line-height: 1;
+    white-space: pre;
+    color: transparent;
+    cursor: text;
+    user-select: text;
+
+    &::selection {
+      background: rgba(0, 174, 239, 0.32);
+      color: transparent;
+    }
+  }
+}
+
+.xmlScrollContainer {
+  flex: 1;
+  overflow: auto;
+  padding: 16px;
+}
+
+.ksefXmlCard {
+  max-width: 820px;
+  margin: 0 auto;
+  background: var(--ion-card-background, #ffffff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 12px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.05);
+}
+
+.ksefHeaderRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-color, #e2e8f0);
+}
+
+.ksefTitleWrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  .ksefSchemaTag {
+    font-size: 0.7rem;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: rgba(14, 165, 233, 0.12);
+    color: #0284c7;
+  }
+
+  .ksefTypePill {
+    font-size: 0.7rem;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: rgba(139, 92, 246, 0.12);
+    color: #7c3aed;
+  }
+
+  .ksefDocNum {
+    font-size: 1.05rem;
+    font-weight: 800;
+    color: var(--ion-color-step-900, #0f172a);
+    font-family: monospace;
+  }
+}
+
+.ksefDatesRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+
+  .ksefMetaChip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: var(--ion-color-step-50, #f8fafc);
+    border: 1px solid var(--ion-color-step-150, #e2e8f0);
+    font-size: 0.75rem;
+    color: var(--ion-color-step-700, #334155);
+  }
+
+  .ksefCurrPill {
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 0.74rem;
+    font-weight: 800;
+    background: rgba(34, 197, 94, 0.14);
+    color: #16a34a;
+  }
+}
+
+.xmlClickableVal {
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 1px 4px;
+  border-radius: 5px;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  transition: background 0.12s ease, border-color 0.12s ease;
+
+  &:not(:disabled):hover {
+    background: rgba(14, 165, 233, 0.12);
+    border-color: rgba(14, 165, 233, 0.35);
+  }
+
+  &:disabled {
+    cursor: default;
+  }
+}
+
+.ksefPartiesGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+@media (max-width: 720px) {
+  .ksefPartiesGrid,
+  .ksefFooterGrid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+.ksefPartyCard {
+  background: var(--ion-color-step-50, #f8fafc);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 9px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+
+  .partyRoleLabel {
+    font-size: 0.69rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--ion-color-step-500, #64748b);
+  }
+
+  .partyNameBtn {
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: var(--ion-color-step-900, #0f172a);
+  }
+
+  .partyNipBtn {
+    font-size: 0.78rem;
+    font-weight: 600;
+    font-family: monospace;
+    color: #0284c7;
+  }
+
+  .partyAddress {
+    font-size: 0.76rem;
+    color: var(--ion-color-step-600, #475569);
+    line-height: 1.35;
+  }
+}
+
+.ksefSubSection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  &.warn {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: rgba(245, 158, 11, 0.08);
+    border: 1px solid rgba(245, 158, 11, 0.28);
+  }
+
+  .subSecTitle {
+    font-size: 0.74rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--ion-color-step-500, #64748b);
+  }
+
+  .corrReason {
+    font-size: 0.82rem;
+    color: var(--ion-color-step-800, #1e293b);
+  }
+
+  .corrRefsList {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 0.78rem;
+    font-weight: 600;
+  }
+}
+
+.monoRef {
+  font-family: monospace;
+  font-size: 0.75rem;
+}
+
+.ksefTableScroll {
+  overflow-x: auto;
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 8px;
+}
+
+.ksefItemsTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+
+  th {
+    background: var(--ion-color-step-50, #f8fafc);
+    color: var(--ion-color-step-600, #475569);
+    font-weight: 700;
+    text-align: left;
+    padding: 7px 9px;
+    border-bottom: 1px solid var(--ion-color-step-150, #e2e8f0);
+    white-space: nowrap;
+
+    &.num {
+      text-align: right;
+    }
+  }
+
+  td {
+    padding: 7px 9px;
+    border-bottom: 1px solid var(--ion-color-step-100, #f1f5f9);
+    vertical-align: top;
+    color: var(--ion-color-step-800, #1e293b);
+
+    &.idxCell {
+      color: var(--ion-color-step-500, #64748b);
+      font-weight: 600;
+    }
+
+    &.num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    &.bold {
+      font-weight: 700;
+    }
+  }
+
+  tbody tr:last-child td {
+    border-bottom: none;
+  }
+
+  .itemNameBtn {
+    font-weight: 600;
+    line-height: 1.35;
+  }
+
+  .itemIdxSub {
+    font-size: 0.7rem;
+    color: var(--ion-color-step-500, #64748b);
+    font-family: monospace;
+    margin-top: 2px;
+  }
+}
+
+.ksefChargeRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: rgba(245, 158, 11, 0.08);
+  font-size: 0.8rem;
+  color: #b45309;
+
+  &.deduction {
+    background: rgba(13, 148, 136, 0.08);
+    color: #0f766e;
+  }
+}
+
+.ksefFooterGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-color, #e2e8f0);
+}
+
+.ksefTotalsBox,
+.ksefPaymentBox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--ion-color-step-50, #f8fafc);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 9px;
+  padding: 10px 12px;
+}
+
+.totItem,
+.payRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.8rem;
+  color: var(--ion-color-step-700, #334155);
+
+  &.grand {
+    margin-top: 4px;
+    padding-top: 6px;
+    border-top: 1px solid var(--ion-color-step-200, #cbd5e1);
+    font-size: 0.92rem;
+    font-weight: 800;
+    color: var(--ion-color-step-900, #0f172a);
+  }
+}
+
+.xmlSourceViewer {
+  max-width: 900px;
+  margin: 0 auto;
+  background: var(--ion-card-background, #ffffff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 10px;
+  padding: 12px 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.77rem;
+  line-height: 1.55;
+  overflow-x: auto;
+  user-select: text;
+
+  .xmlCodeLine {
+    padding-right: 14px;
+    white-space: pre;
+
+    &:hover {
+      background: rgba(14, 165, 233, 0.06);
+    }
+  }
+
+  .xmlDecl { color: #94a3b8; }
+  .xmlBracket { color: #64748b; }
+  .xmlTag { color: #0284c7; font-weight: 700; }
+  .xmlAttrs { color: #9333ea; }
+  .xmlText { color: var(--ion-color-step-900, #0f172a); }
+}
+
+.fallbackFileCard {
+  margin: auto;
+  padding: 28px 24px;
+  max-width: 400px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+
+  .fallbackIcon {
+    font-size: 2.6rem;
+    color: var(--ion-color-step-500, #64748b);
+  }
+
+  h4 {
+    margin: 0;
+    font-size: 0.96rem;
+    font-weight: 700;
+    color: var(--ion-color-step-800, #1e293b);
+    word-break: break-word;
+  }
+
+  p {
+    margin: 0;
+    font-size: 0.82rem;
+    color: var(--ion-color-step-600, #475569);
+    line-height: 1.45;
+  }
+}
+
+.fallbackActionsRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.primaryFallbackBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: none;
+  background: var(--ion-color-primary, #00aeef);
+  color: #ffffff;
+  border: none;
+}
+
+:host-context(body.dark),
+body.dark {
+  .previewPaneContainer {
+    background: var(--ion-card-background, #1e293b);
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .previewToolbar {
+    background: rgba(255, 255, 255, 0.03);
+    border-bottom-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .attTabBtn,
+  .imgZoomControls,
+  .ocrToggleBtn,
+  .xmlViewSwitch {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: rgba(255, 255, 255, 0.14);
+    color: #e2e8f0;
+  }
+
+  .attTabBtn.active,
+  .xmlViewSwitch .xmlModeBtn.active {
+    border-color: rgba(56, 189, 248, 0.65);
+    background: rgba(56, 189, 248, 0.16);
+    color: #38bdf8;
+  }
+
+  .xmlViewSwitch .xmlModeBtn {
+    color: #cbd5e1;
+  }
+
+  .ksefXmlCard,
+  .xmlSourceViewer {
+    background: var(--ion-card-background, #1e293b);
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .ksefHeaderRow,
+  .ksefFooterGrid {
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .ksefTitleWrap .ksefDocNum { color: #f8fafc; }
+
+  .ksefDatesRow .ksefMetaChip,
+  .ksefPartyCard,
+  .ksefTotalsBox,
+  .ksefPaymentBox {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.1);
+    color: #e2e8f0;
+  }
+
+  .ksefPartyCard {
+    .partyNameBtn { color: #f8fafc; }
+    .partyNipBtn { color: #38bdf8; }
+    .partyAddress { color: #94a3b8; }
+  }
+
+  .ksefTableScroll {
+    border-color: rgba(255, 255, 255, 0.12);
+  }
+
+  .ksefItemsTable {
+    th {
+      background: rgba(255, 255, 255, 0.05);
+      border-bottom-color: rgba(255, 255, 255, 0.12);
+      color: #cbd5e1;
+    }
+
+    td {
+      border-bottom-color: rgba(255, 255, 255, 0.07);
+      color: #e2e8f0;
+    }
+  }
+
+  .totItem,
+  .payRow {
+    color: #cbd5e1;
+
+    &.grand {
+      border-top-color: rgba(255, 255, 255, 0.14);
+      color: #f8fafc;
+    }
+  }
+
+  .xmlSourceViewer {
+    .xmlTag { color: #38bdf8; }
+    .xmlAttrs { color: #c084fc; }
+    .xmlText { color: #f1f5f9; }
+  }
+
+  .ocrScanningBadge {
+    background: rgba(56, 189, 248, 0.16);
+    color: #38bdf8;
+  }
+
+  .imgZoomControls .iconActionBtn,
+  .imgZoomControls .zoomPctBtn {
+    color: #e2e8f0;
+  }
+
+  .openExternalBtn {
+    border-color: rgba(56, 189, 248, 0.4);
+    background: rgba(56, 189, 248, 0.12);
+    color: #38bdf8;
+  }
+
+  .ocrTargetBanner {
+    background: rgba(56, 189, 248, 0.1);
+    border-bottom-color: rgba(56, 189, 248, 0.22);
+    color: #7dd3fc;
+
+    &.manualMode {
+      background: rgba(255, 255, 255, 0.05);
+      border-bottom-color: rgba(255, 255, 255, 0.12);
+      color: #cbd5e1;
+    }
+
+    .shiftTipPill {
+      background: rgba(56, 189, 248, 0.16);
+      color: #38bdf8;
+    }
+  }
+
+  .previewViewport {
+    background: #0f172a;
+  }
+
+  .fallbackFileCard {
+    h4 { color: #f1f5f9; }
+    p { color: #cbd5e1; }
+  }
+}

@@ -1,0 +1,489 @@
+:host-context(.workspaceRightDrawer) {
+  display: block;
+  height: 100%;
+}
+
+.modalContent {
+  --background: var(--bg-body, #f8fafc);
+}
+
+.formContainer {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.contextPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.12);
+  color: var(--ion-color-primary, #00aeef);
+}
+
+.formSection {
+  background: var(--bg-card, #ffffff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.inputGrid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+
+  @media (max-width: 520px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.inputGrid3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+
+  @media (max-width: 560px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.inputField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fieldLabel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-medium, #475569);
+}
+
+.autoCalcTag {
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.1);
+  color: var(--ion-color-primary, #00aeef);
+}
+
+.stdInput,
+.stdTextarea {
+  width: 100%;
+  border: 1px solid var(--border-color, #cbd5e1);
+  border-radius: 8px;
+  padding: 9px 11px;
+  font-size: 0.92rem;
+  background: var(--ion-color-step-50, #f8fafc);
+  color: var(--text-dark, #0f172a);
+  outline: none;
+  box-sizing: border-box;
+
+  &:focus {
+    border-color: var(--ion-color-primary, #00aeef);
+  }
+
+  &:disabled {
+    opacity: 0.65;
+  }
+}
+
+.stdTextarea {
+  resize: vertical;
+  min-height: 72px;
+  line-height: 1.45;
+}
+
+.amountInput {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.readonlyNetInput {
+  background: var(--ion-color-step-100, #f1f5f9);
+  color: var(--ion-color-step-700, #334155);
+  border-style: dashed;
+  cursor: default;
+
+  &:focus {
+    border-color: var(--border-color, #cbd5e1);
+  }
+}
+
+.sectionHeaderRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sectionHeading {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--ion-color-step-700, #334155);
+}
+
+.sectionTitleWithTag {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+
+  .allocModeTag {
+    display: inline-block;
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.12);
+    color: var(--ion-color-primary, #00aeef);
+
+    &.grossMode {
+      background: rgba(245, 158, 11, 0.14);
+      color: #b45309;
+    }
+  }
+}
+
+.paymentStatusChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 12px;
+  font-size: 0.76rem;
+  font-weight: 700;
+
+  .statusDot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+  }
+
+  &.paid {
+    background: rgba(34, 197, 94, 0.12);
+    color: #16a34a;
+    .statusDot { background: #16a34a; }
+  }
+
+  &.partially_paid,
+  &.discrepancy {
+    background: rgba(234, 179, 8, 0.15);
+    color: #b45309;
+    .statusDot { background: #b45309; }
+  }
+
+  &.unpaid {
+    background: rgba(239, 68, 68, 0.12);
+    color: #dc2626;
+    .statusDot { background: #dc2626; }
+  }
+}
+
+.addTxRow {
+  display: flex;
+  align-items: center;
+
+  .openTxPickerBtn {
+    margin: 0;
+    text-transform: none;
+    font-weight: 600;
+    --border-radius: 8px;
+  }
+}
+
+.linkedTxList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  .linkedTxItem {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 12px;
+    border: 1px solid var(--ion-color-step-200, #cbd5e1);
+    border-radius: 8px;
+    background: var(--ion-color-step-50, #f8fafc);
+
+    @media (max-width: 560px) {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .ltInfo {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+      flex: 1;
+      background: transparent;
+      border: none;
+      padding: 4px 6px;
+      margin: -4px 0 -4px -6px;
+      border-radius: 6px;
+      text-align: left;
+      cursor: pointer;
+      transition: background 0.14s ease;
+
+      &:hover {
+        background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.08);
+        .ltParty { color: var(--ion-color-primary, #00aeef); }
+        .ltJumpIcon { opacity: 1; color: var(--ion-color-primary, #00aeef); }
+      }
+
+      .ltDateRow {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+
+      .ltJumpIcon {
+        font-size: 0.78rem;
+        color: var(--ion-color-step-500, #64748b);
+        opacity: 0.7;
+      }
+
+      .ltDate {
+        font-size: 0.74rem;
+        color: var(--ion-color-step-500, #64748b);
+      }
+
+      .ltParty {
+        font-size: 0.84rem;
+        font-weight: 600;
+        color: var(--ion-color-step-850, #1e293b);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .ltTitle {
+        font-size: 0.75rem;
+        color: var(--ion-color-step-500, #64748b);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+    }
+
+    .ltAmountBox {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+
+      label {
+        font-size: 0.76rem;
+        color: var(--ion-color-step-500, #64748b);
+      }
+
+      .allocInput {
+        width: 92px;
+        padding: 4px 8px;
+        text-align: right;
+        font-weight: 600;
+      }
+
+      .currencyTag {
+        font-size: 0.76rem;
+        color: var(--ion-color-step-500, #64748b);
+      }
+    }
+  }
+}
+
+.emptyHint {
+  margin: 0;
+  font-size: 0.82rem;
+  font-style: italic;
+  color: var(--ion-color-step-400, #94a3b8);
+}
+
+.deltaBadge {
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 6px;
+
+  &.valid {
+    background: rgba(34, 197, 94, 0.12);
+    color: #16a34a;
+  }
+
+  &.invalid {
+    background: rgba(234, 179, 8, 0.16);
+    color: #b45309;
+  }
+}
+
+.allocationRowsList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  .allocationRow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    .allocCodeCol {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .allocAmountCol {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 150px;
+      flex-shrink: 0;
+
+      .stdInput {
+        text-align: right;
+        font-weight: 600;
+        padding: 7px 10px;
+      }
+
+      .currencyTag {
+        font-size: 0.76rem;
+        color: var(--ion-color-step-500, #64748b);
+      }
+    }
+
+    .allocActionCol {
+      flex-shrink: 0;
+    }
+  }
+}
+
+.removeBtn {
+  background: transparent;
+  border: none;
+  color: var(--ion-color-step-500, #64748b);
+  cursor: pointer;
+  padding: 5px;
+  border-radius: 6px;
+  font-size: 1.05rem;
+  display: inline-flex;
+  align-items: center;
+
+  &:hover {
+    color: var(--ion-color-danger, #ef4444);
+    background: rgba(239, 68, 68, 0.1);
+  }
+}
+
+.allocActionsRow {
+  display: flex;
+  justify-content: flex-start;
+
+  ion-button {
+    margin: 0;
+    text-transform: none;
+    font-weight: 600;
+  }
+}
+
+.modalFooterActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 6px 12px;
+}
+
+:host-context(body.dark),
+body.dark {
+  .formSection {
+    background: var(--ion-card-background, #1e293b);
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .fieldLabel {
+    color: #cbd5e1;
+  }
+
+  .stdInput,
+  .stdTextarea {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #f8fafc;
+  }
+
+  .readonlyNetInput {
+    background: rgba(255, 255, 255, 0.03);
+    color: #cbd5e1;
+    border-color: rgba(255, 255, 255, 0.14);
+  }
+
+  .sectionHeading {
+    color: #f1f5f9;
+  }
+
+  .sectionTitleWithTag .allocModeTag {
+    color: #38bdf8;
+    &.grossMode {
+      background: rgba(245, 158, 11, 0.18);
+      color: #fbbf24;
+    }
+  }
+
+  .linkedTxList .linkedTxItem {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.12);
+
+    .ltInfo .ltParty { color: #f1f5f9; }
+    .ltInfo.ltInfoBtn:hover {
+      background: rgba(56, 189, 248, 0.12);
+      .ltParty { color: #38bdf8; }
+      .ltJumpIcon { color: #38bdf8; }
+    }
+  }
+
+  .paymentStatusChip {
+    &.paid {
+      background: rgba(34, 197, 94, 0.18);
+      color: #4ade80;
+      .statusDot { background: #4ade80; }
+    }
+
+    &.partially_paid,
+    &.discrepancy {
+      background: rgba(245, 158, 11, 0.2);
+      color: #fbbf24;
+      .statusDot { background: #fbbf24; }
+    }
+
+    &.unpaid {
+      background: rgba(239, 68, 68, 0.18);
+      color: #f87171;
+      .statusDot { background: #f87171; }
+    }
+  }
+
+  .deltaBadge.invalid {
+    background: rgba(245, 158, 11, 0.2);
+    color: #fbbf24;
+  }
+}

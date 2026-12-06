@@ -1,0 +1,490 @@
+:host-context(.workspaceRightDrawer) {
+  display: block;
+  height: 100%;
+}
+
+.modalContent {
+  --background: var(--bg-body, #f8fafc);
+}
+
+.formContainer {
+  padding: 16px 20px 140px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 820px;
+  margin: 0 auto;
+}
+
+.formSection {
+  background: var(--bg-card, #ffffff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+
+  .sectionHeading {
+    margin: 0;
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--text-dark, #0f172a);
+  }
+
+  .sectionHeaderRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+}
+
+.inputGrid2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+
+  &.recipientIbanGrid {
+    grid-template-columns: minmax(0, 0.78fr) minmax(0, 1.22fr);
+  }
+
+  @media (max-width: 600px) {
+    grid-template-columns: minmax(0, 1fr);
+
+    &.recipientIbanGrid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}
+
+.inputGrid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+
+  @media (max-width: 640px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.inputGrid4 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+
+  @media (max-width: 480px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.fxHintText {
+  font-size: 0.74rem;
+  color: var(--text-medium, #64748b);
+  line-height: 1.3;
+
+  .fxRateLink {
+    color: var(--ion-color-primary, #00aeef);
+    text-decoration: none;
+    margin-left: 4px;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+}
+
+.fxBalanceSub {
+  font-size: 0.74rem;
+  font-weight: 500;
+  opacity: 0.9;
+}
+
+.inputField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fieldLabel {
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--text-medium, #475569);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+@media (min-width: 481px) {
+  .inputGrid4 > .inputField > .fieldLabel {
+    min-height: 20px;
+    display: flex;
+    align-items: flex-end;
+  }
+}
+
+@media (min-width: 601px) {
+  .inputGrid2 > .inputField > .fieldLabel {
+    min-height: 20px;
+    display: flex;
+    align-items: flex-end;
+  }
+}
+
+@media (min-width: 641px) {
+  .inputGrid3 > .inputField > .fieldLabel {
+    min-height: 28px;
+    display: flex;
+    align-items: flex-end;
+  }
+}
+
+.stdInput,
+.stdTextarea {
+  width: 100%;
+  border: 1px solid var(--border-color, #cbd5e1);
+  border-radius: 8px;
+  padding: 8px 11px;
+  font-size: 0.9rem;
+  background: var(--ion-color-step-50, #f8fafc);
+  color: var(--text-dark, #0f172a);
+  outline: none;
+  box-sizing: border-box;
+
+  &:focus {
+    border-color: var(--ion-color-primary, #00aeef);
+  }
+
+  &:disabled {
+    opacity: 0.65;
+  }
+}
+
+.stdTextarea {
+  resize: vertical;
+  min-height: 72px;
+  line-height: 1.45;
+}
+
+.stdInput {
+  height: 40px;
+}
+
+.codeInput {
+  font-family: monospace;
+  font-weight: 700;
+}
+
+.ibanInput {
+  font-size: 0.84rem;
+  letter-spacing: 0;
+}
+
+.amountInput {
+  text-align: right;
+  font-weight: 700;
+}
+
+.subBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border-color, #e2e8f0);
+
+  .subBlockTitle {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--text-medium, #475569);
+  }
+}
+
+.linkedTxCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(0, 174, 239, 0.35);
+  background: rgba(0, 174, 239, 0.06);
+
+  .txCardInfo {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .txCardTop {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    .txDate {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--ion-color-step-600, #475569);
+    }
+
+    .txAmt {
+      font-size: 0.92rem;
+      font-weight: 800;
+
+      &.positive {
+        color: #16a34a;
+      }
+
+      &.negative {
+        color: #dc2626;
+      }
+    }
+  }
+
+  .txParty {
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: var(--text-dark, #0f172a);
+  }
+
+  .txTitle {
+    font-size: 0.78rem;
+    color: var(--ion-color-step-500, #64748b);
+    word-break: break-word;
+  }
+}
+
+.removeInlineBtn {
+  background: transparent;
+  border: none;
+  color: #dc2626;
+  font-size: 1.2rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px;
+  flex-shrink: 0;
+}
+
+.emptyHintBox {
+  font-size: 0.82rem;
+  color: var(--ion-color-step-500, #64748b);
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--ion-color-step-50, #f8fafc);
+  border: 1px dashed var(--ion-color-step-200, #cbd5e1);
+}
+
+.utilizationTotals {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+
+  .uBadge {
+    font-size: 0.78rem;
+    padding: 4px 10px;
+    border-radius: 999px;
+
+    &.gross {
+      background: rgba(59, 130, 246, 0.12);
+      color: #1d4ed8;
+    }
+
+    &.net {
+      background: rgba(16, 185, 129, 0.12);
+      color: #047857;
+    }
+  }
+}
+
+.docsSummaryList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  .docSummaryCard {
+    width: 100%;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border-color, #e2e8f0);
+    background: var(--ion-color-step-50, #f8fafc);
+    cursor: pointer;
+
+    &:hover {
+      border-color: var(--ion-color-primary, #00aeef);
+    }
+
+    .docCardLeft {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+
+      .docNumRow {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.86rem;
+
+        ion-icon {
+          color: var(--ion-color-primary, #00aeef);
+        }
+
+        .docDate {
+          font-size: 0.74rem;
+          color: var(--ion-color-step-500, #64748b);
+        }
+      }
+
+      .docParty {
+        font-size: 0.76rem;
+        color: var(--ion-color-step-500, #64748b);
+      }
+    }
+
+    .docCardRight {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+
+      .docGross {
+        font-size: 0.88rem;
+        font-weight: 700;
+      }
+
+      .docNet {
+        font-size: 0.72rem;
+        color: var(--ion-color-step-500, #64748b);
+      }
+    }
+  }
+}
+
+.balancePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+
+  &.return {
+    background: rgba(245, 158, 11, 0.16);
+    color: #b45309;
+  }
+
+  &.top_up {
+    background: rgba(239, 68, 68, 0.14);
+    color: #b91c1c;
+  }
+
+  &.zero {
+    background: rgba(34, 197, 94, 0.14);
+    color: #15803d;
+  }
+}
+
+.settledToggleCard {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color, #cbd5e1);
+  background: var(--ion-color-step-50, #f8fafc);
+  cursor: pointer;
+  font-size: 0.86rem;
+  font-weight: 600;
+
+  &.active {
+    border-color: #16a34a;
+    background: rgba(22, 163, 74, 0.1);
+    color: #15803d;
+  }
+}
+
+.modalFooterActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 6px 12px;
+}
+
+:host-context(body.dark),
+body.dark {
+  .formSection {
+    background: var(--ion-card-background, #1e293b);
+    border-color: rgba(255, 255, 255, 0.1);
+
+    .sectionHeading {
+      color: #f8fafc;
+    }
+  }
+
+  .fieldLabel {
+    color: #cbd5e1;
+  }
+
+  .stdInput,
+  .stdTextarea,
+  .settledToggleCard,
+  .docsSummaryList .docSummaryCard,
+  .emptyHintBox {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #f8fafc;
+  }
+
+  .linkedTxCard {
+    background: rgba(0, 174, 239, 0.12);
+
+    .txParty {
+      color: #f8fafc;
+    }
+  }
+
+  .utilizationTotals .uBadge {
+    &.gross {
+      background: rgba(59, 130, 246, 0.22);
+      color: #93c5fd;
+    }
+
+    &.net {
+      background: rgba(16, 185, 129, 0.22);
+      color: #6ee7b7;
+    }
+  }
+
+  .balancePill {
+    &.return {
+      background: rgba(245, 158, 11, 0.2);
+      color: #fbbf24;
+    }
+
+    &.top_up {
+      background: rgba(239, 68, 68, 0.2);
+      color: #f87171;
+    }
+
+    &.zero {
+      background: rgba(34, 197, 94, 0.2);
+      color: #4ade80;
+    }
+  }
+
+  .settledToggleCard.active {
+    background: rgba(34, 197, 94, 0.16);
+    color: #4ade80;
+  }
+}

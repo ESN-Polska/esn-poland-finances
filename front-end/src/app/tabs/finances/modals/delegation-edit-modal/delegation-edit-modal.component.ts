@@ -1,0 +1,610 @@
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { AlertController, ModalController, ToastController, LoadingController } from '@ionic/angular';
+import { TranslateService } from '@ngx-translate/core';
+import { DelegationRecord } from '@models/subledgers.model';
+import { DocumentAttachmentItem, DocumentRecord } from '@models/accounting-document.model';
+import { BankTransactionRecord } from '@models/cashflow-transaction.model';
+import { FinancesService } from '../../../../services/finances.service';
+import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
+import { MediaService } from '../../../../common/media.service';
+import { parseLocaleNumber } from '../../../../utils/number-utils';
+import {
+  extractOcrAmount,
+  extractOcrIsoDate,
+  mergeOcrTextValue,
+  OcrTargetFieldKind
+} from '@models/ocr-field-parser.util';
+import { FinancesDrawerEditor, confirmFinancesDrawerContinue } from '../../utils/finances-drawer.util';
+import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
+
+type DelegationOcrFieldKey =
+  | 'sequenceNumber'
+  | 'receivedDate'
+  | 'settledDate'
+  | 'recipientName'
+  | 'recipientRole'
+  | 'iban'
+  | 'purpose'
+  | 'costsAmountInput'
+  | 'diemAmountInput'
+  | 'notes';
+
+const DELEGATION_OCR_FIELD_META: Record<DelegationOcrFieldKey, { labelKey: string; kind: OcrTargetFieldKind }> = {
+  sequenceNumber: { labelKey: 'FINANCES.DELEGATIONS.FIELD_NUMBER', kind: 'invoiceNumber' },
+  receivedDate: { labelKey: 'FINANCES.DELEGATIONS.FIELD_RECEIVED_DATE', kind: 'date' },
+  settledDate: { labelKey: 'FINANCES.DELEGATIONS.FIELD_SETTLED_DATE', kind: 'date' },
+  recipientName: { labelKey: 'FINANCES.DELEGATIONS.FIELD_RECIPIENT_NAME', kind: 'partyName' },
+  recipientRole: { labelKey: 'FINANCES.DELEGATIONS.FIELD_RECIPIENT_ROLE', kind: 'text' },
+  iban: { labelKey: 'FINANCES.DELEGATIONS.FIELD_IBAN', kind: 'text' },
+  purpose: { labelKey: 'FINANCES.DELEGATIONS.FIELD_PURPOSE', kind: 'text' },
+  costsAmountInput: { labelKey: 'FINANCES.DELEGATIONS.FIELD_COSTS_AMOUNT', kind: 'amount' },
+  diemAmountInput: { labelKey: 'FINANCES.DELEGATIONS.FIELD_DIEM_AMOUNT', kind: 'amount' },
+  notes: { labelKey: 'FINANCES.DELEGATIONS.FIELD_NOTES', kind: 'text' }
+};
+
+function getTodayIsoDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+@Component({
+  selector: 'app-delegation-edit-modal',
+  templateUrl: './delegation-edit-modal.component.html',
+  styleUrls: ['./delegation-edit-modal.component.scss']
+})
+export class DelegationEditModalComponent implements OnInit, OnChanges, FinancesDrawerEditor {
+  private modalCtrl = inject(ModalController);
+  private toastCtrl = inject(ToastController);
+  private loadingCtrl = inject(LoadingController);
+  private alertCtrl = inject(AlertController);
+  private financesService = inject(FinancesService);
+  private navService = inject(FinancesNavigationService);
+  private mediaService = inject(MediaService);
+  private translate = inject(TranslateService);
+
+  @Input() delegation?: DelegationRecord;
+  @Input() year: number = new Date().getFullYear();
+  @Input() canEdit: boolean = true;
+  @Input() transactions: BankTransactionRecord[] = [];
+  @Input() defaultDiemsBudgetLineCode?: string;
+  @Input() embeddedMode: boolean = false;
+  @Input() leftPaneMode: 'TABLE' | 'PREVIEW' = 'TABLE';
+  @Input() hasPrevDelegation: boolean = false;
+  @Input() hasNextDelegation: boolean = false;
+
+  @Output() leftPaneModeChange = new EventEmitter<'TABLE' | 'PREVIEW'>();
+  @Output() navigateDelegation = new EventEmitter<'PREV' | 'NEXT'>();
+  @Output() savedDelegation = new EventEmitter<DelegationRecord>();
+  @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean }>();
+  @Output() attachmentUpdated = new EventEmitter<DocumentAttachmentItem | undefined>();
+
+  public isNew: boolean = true;
+  public saving: boolean = false;
+  public isUploading: boolean = false;
+  public activeOcrFieldKey: DelegationOcrFieldKey | null = null;
+  private lastFocusedOcrEl: HTMLInputElement | HTMLTextAreaElement | null = null;
+  private initialSnapshot: string = '';
+
+  // Form fields
+  public sequenceNumber: string = '';
+  public expensesBudgetCode: string = '';
+  public diemsBudgetCode: string = '';
+  public budgetDefaultDiemsCode: string = '';
+
+  public receivedDate: string = getTodayIsoDate();
+  public settledDate: string = getTodayIsoDate();
+
+  public recipientName: string = '';
+  public recipientRole: string = '';
+  public iban: string = '';
+  public purpose: string = '';
+
+  public costsAmountInput: string = '';
+  public diemAmountInput: string = '';
+
+  public payoutTxId: string = '';
+  public linkedTransaction?: BankTransactionRecord;
+
+  public linkedDocumentItems: Array<{
+    id: string;
+    invoiceNumber: string;
+    ksefNumber?: string;
+    issuedBy: string;
+    issuedOn: string;
+    grossAmount: number;
+    currency: string;
+    codes: string[];
+  }> = [];
+
+  public delegationFormAttachment?: DocumentAttachmentItem;
+  public notes: string = '';
+
+  async ngOnInit(): Promise<void> {
+    await this.initFromInputs();
+  }
+
+  async ngOnChanges(changes: SimpleChanges): Promise<void> {
+    if (
+      (changes['delegation'] && !changes['delegation'].firstChange) ||
+      (changes['year'] && !changes['year'].firstChange)
+    ) {
+      await this.initFromInputs();
+    }
+  }
+
+  private async initFromInputs(): Promise<void> {
+    this.budgetDefaultDiemsCode = (this.defaultDiemsBudgetLineCode || '').trim();
+    this.activeOcrFieldKey = null;
+    this.lastFocusedOcrEl = null;
+
+    if (this.delegation) {
+      this.isNew = false;
+      this.sequenceNumber = this.delegation.sequenceNumber || '';
+      this.expensesBudgetCode = this.delegation.expensesBudgetCode || '';
+      this.diemsBudgetCode = this.delegation.diemsBudgetCode || '';
+      this.receivedDate = (this.delegation.receivedDate || this.delegation.startDate || '').substring(0, 10);
+      this.settledDate = (this.delegation.settledDate || '').substring(0, 10);
+      this.recipientName = this.delegation.recipientName || '';
+      this.recipientRole = this.delegation.recipientRole || '';
+      this.iban = this.delegation.iban || '';
+      this.purpose = this.delegation.purpose || this.delegation.destination || '';
+      const costs = Number(this.delegation.costsAmount) || 0;
+      const diem = Number(this.delegation.diemAmount) || 0;
+      this.costsAmountInput = costs > 0 ? this.formatNumberInput(costs) : '';
+      this.diemAmountInput = diem > 0 ? this.formatNumberInput(diem) : '';
+      this.payoutTxId = this.delegation.payoutTxId || '';
+      this.linkedTransaction = undefined;
+      this.linkedDocumentItems = (this.delegation.linkedDocumentSummaries || []).map((sum) => ({
+        id: sum.id,
+        invoiceNumber: sum.invoiceNumber || sum.id,
+        issuedBy: sum.issuedBy || '',
+        issuedOn: (sum.issuedOn || '').substring(0, 10),
+        grossAmount: Number(sum.grossAmount) || 0,
+        currency: sum.currency || 'PLN',
+        codes: []
+      }));
+      this.delegationFormAttachment = this.delegation.delegationFormAttachment
+        ? { ...this.delegation.delegationFormAttachment }
+        : undefined;
+      this.notes = this.delegation.notes || '';
+    } else {
+      this.isNew = true;
+      const today = getTodayIsoDate();
+      this.sequenceNumber = '';
+      this.expensesBudgetCode = '';
+      this.receivedDate = today;
+      this.settledDate = today;
+      this.diemsBudgetCode = this.budgetDefaultDiemsCode;
+      this.recipientName = '';
+      this.recipientRole = '';
+      this.iban = '';
+      this.purpose = '';
+      this.costsAmountInput = '';
+      this.diemAmountInput = '';
+      this.payoutTxId = '';
+      this.linkedTransaction = undefined;
+      this.linkedDocumentItems = [];
+      this.delegationFormAttachment = undefined;
+      this.notes = '';
+    }
+
+    this.attachmentUpdated.emit(this.delegationFormAttachment);
+    this.initialSnapshot = this.buildSnapshot();
+    await this.loadPrerequisites();
+    this.initialSnapshot = this.buildSnapshot();
+  }
+
+  private buildSnapshot(): string {
+    return JSON.stringify({
+      sequenceNumber: (this.sequenceNumber || '').trim(),
+      expensesBudgetCode: (this.expensesBudgetCode || '').trim(),
+      diemsBudgetCode: (this.diemsBudgetCode || '').trim(),
+      receivedDate: this.receivedDate || '',
+      settledDate: this.settledDate || '',
+      recipientName: (this.recipientName || '').trim(),
+      recipientRole: (this.recipientRole || '').trim(),
+      iban: (this.iban || '').trim(),
+      purpose: (this.purpose || '').trim(),
+      costsAmountInput: (this.costsAmountInput || '').trim(),
+      diemAmountInput: (this.diemAmountInput || '').trim(),
+      payoutTxId: this.payoutTxId || '',
+      attachmentKey: this.delegationFormAttachment?.s3Key || this.delegationFormAttachment?.url || '',
+      notes: (this.notes || '').trim()
+    });
+  }
+
+  public hasUnsavedChanges(): boolean {
+    return this.buildSnapshot() !== this.initialSnapshot;
+  }
+
+  public async saveAndReturn(): Promise<boolean> {
+    return this.saveInternal();
+  }
+
+  public get activeOcrFieldLabel(): string {
+    if (!this.activeOcrFieldKey) return '';
+    return this.translate.instant(DELEGATION_OCR_FIELD_META[this.activeOcrFieldKey].labelKey);
+  }
+
+  public get activeOcrFieldKind(): OcrTargetFieldKind | null {
+    if (!this.activeOcrFieldKey) return null;
+    return DELEGATION_OCR_FIELD_META[this.activeOcrFieldKey].kind;
+  }
+
+  public onFormFocusIn(event: FocusEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (!target) return;
+    const fieldEl = target.closest?.('[data-ocr-field]') as HTMLInputElement | HTMLTextAreaElement | null;
+    if (!fieldEl) return;
+    const key = fieldEl.getAttribute('data-ocr-field') as DelegationOcrFieldKey | null;
+    if (!key || !(key in DELEGATION_OCR_FIELD_META)) return;
+    this.activeOcrFieldKey = key;
+    this.lastFocusedOcrEl = fieldEl;
+  }
+
+  public onFormFocusOut(event: FocusEvent): void {
+    const nextTarget = event.relatedTarget as HTMLElement | null;
+    if (nextTarget?.closest?.('[data-ocr-field]')) return;
+    this.activeOcrFieldKey = null;
+    this.lastFocusedOcrEl = null;
+  }
+
+  public markAttachmentOcrCached(s3Key: string, ocrS3Key: string): void {
+    if (!s3Key || !ocrS3Key) return;
+    if (this.delegationFormAttachment?.s3Key === s3Key) {
+      this.delegationFormAttachment.ocrS3Key = ocrS3Key;
+    }
+  }
+
+  public async applyOcrClickedText(rawText: string, append: boolean = false): Promise<void> {
+    if (!this.canEdit) return;
+    const key = this.activeOcrFieldKey;
+    if (!key) {
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.DOCUMENTS.OCR_SELECT_FIELD_HINT'),
+        duration: 2400,
+        color: 'warning'
+      });
+      await toast.present();
+      return;
+    }
+
+    const meta = DELEGATION_OCR_FIELD_META[key];
+    if (meta.kind === 'date') {
+      const iso = extractOcrIsoDate(rawText);
+      if (!iso) {
+        await this.showWarning('FINANCES.DOCUMENTS.OCR_UNABLE_PARSE_DATE', { text: rawText });
+        return;
+      }
+      if (key === 'receivedDate' || key === 'settledDate') {
+        this[key] = iso;
+      }
+    } else if (meta.kind === 'amount') {
+      const amt = extractOcrAmount(rawText);
+      if (amt === null) {
+        await this.showWarning('FINANCES.DOCUMENTS.OCR_UNABLE_PARSE_AMOUNT', { text: rawText });
+        return;
+      }
+      if (key === 'costsAmountInput' || key === 'diemAmountInput') {
+        this[key] = this.formatNumberInput(amt);
+      }
+    } else if (
+      key === 'sequenceNumber' ||
+      key === 'recipientName' ||
+      key === 'recipientRole' ||
+      key === 'iban' ||
+      key === 'purpose' ||
+      key === 'notes'
+    ) {
+      this[key] = mergeOcrTextValue(this[key], rawText, append);
+    }
+
+    this.lastFocusedOcrEl?.focus();
+  }
+
+  private async loadPrerequisites(): Promise<void> {
+    const [budget, txs] = await Promise.all([
+      !this.budgetDefaultDiemsCode ? this.financesService.getBudget(this.year).catch(() => null) : Promise.resolve(null),
+      (!this.transactions || this.transactions.length === 0)
+        ? this.financesService.getTransactions(this.year).catch(() => [])
+        : Promise.resolve(this.transactions)
+    ]);
+
+    if (budget?.diemsBudgetLineCode) {
+      this.budgetDefaultDiemsCode = budget.diemsBudgetLineCode.trim();
+      if (!this.diemsBudgetCode) {
+        this.diemsBudgetCode = this.budgetDefaultDiemsCode;
+      }
+    }
+
+    if (txs && txs.length > 0) {
+      this.transactions = txs;
+    }
+
+    if (this.payoutTxId) {
+      this.linkedTransaction = this.transactions.find((t) => t.id === this.payoutTxId);
+    }
+
+    if (!this.isNew && this.delegation?.id) {
+      void this.loadLinkedDocumentsReadOnly(this.delegation.id);
+    }
+  }
+
+  private async loadLinkedDocumentsReadOnly(delId: string): Promise<void> {
+    const docs = await this.financesService.getDocuments(this.year, { skipSign: true }).catch(() => []);
+    const matched = (docs || [])
+      .filter(
+        (d: DocumentRecord) =>
+          d.status !== 'CANCELLED' &&
+          d.status !== 'DRAFT' &&
+          d.paymentOrigin === 'DELEGATION' &&
+          (d.linkedDelegationId === delId || d.delegationId === delId)
+      )
+      .sort((a: DocumentRecord, b: DocumentRecord) => (b.issuedOn || '').localeCompare(a.issuedOn || ''));
+
+    this.linkedDocumentItems = matched.map((doc: DocumentRecord) => ({
+      id: doc.id,
+      invoiceNumber: doc.invoiceNumber || doc.ksefNumber || doc.id,
+      ksefNumber: doc.ksefNumber,
+      issuedBy: doc.issuedBy || '',
+      issuedOn: (doc.issuedOn || '').substring(0, 10),
+      grossAmount: Number(doc.grossAmount) || 0,
+      currency: doc.currency || 'PLN',
+      codes: (doc.codeAllocations || []).map((a) => (a.code || a.linkedCode || '').trim()).filter(Boolean)
+    }));
+  }
+
+  public async jumpToDocument(docId: string): Promise<void> {
+    if (!docId) return;
+    if (this.embeddedMode) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this);
+      if (!canContinue) return;
+    } else {
+      await this.modalCtrl.dismiss(null, 'cancel');
+    }
+    this.navService.jumpToDocument(docId, this.year, { openEditor: true });
+  }
+
+  private formatNumberInput(val: number): string {
+    return val.toFixed(2).replace('.', ',');
+  }
+
+  public get parsedCostsAmount(): number {
+    return parseLocaleNumber(this.costsAmountInput) || 0;
+  }
+
+  public get parsedDiemAmount(): number {
+    return parseLocaleNumber(this.diemAmountInput) || 0;
+  }
+
+  public get totalAmount(): number {
+    return Math.round((this.parsedCostsAmount + this.parsedDiemAmount) * 100) / 100;
+  }
+
+  public get isDiemsOverridden(): boolean {
+    return Boolean(
+      this.budgetDefaultDiemsCode &&
+      this.diemsBudgetCode &&
+      this.diemsBudgetCode.trim().toLowerCase() !== this.budgetDefaultDiemsCode.trim().toLowerCase()
+    );
+  }
+
+  public resetDiemsToDefault(): void {
+    if (!this.canEdit || !this.budgetDefaultDiemsCode) return;
+    this.diemsBudgetCode = this.budgetDefaultDiemsCode;
+  }
+
+  public async openTransactionPicker(): Promise<void> {
+    if (!this.canEdit) return;
+
+    const delWord = this.translate.instant('FINANCES.TRANSACTIONS.TYPE_DELEGATION');
+    const labelParts = [
+      this.sequenceNumber ? `${delWord} ${this.sequenceNumber}` : '',
+      this.recipientName.trim()
+    ].filter(Boolean);
+
+    const modal = await this.modalCtrl.create({
+      component: TransactionPickerModalComponent,
+      componentProps: {
+        transactions: this.transactions,
+        year: this.year,
+        alreadyLinkedIds: this.payoutTxId ? [this.payoutTxId] : [],
+        documentType: 'COST',
+        documentNumber: this.sequenceNumber.trim(),
+        documentLabel: labelParts.join(' • ') || this.translate.instant('FINANCES.DELEGATIONS.LINK_TX_TITLE'),
+        documentGrossAmount: this.totalAmount,
+        remainingToPay: this.totalAmount,
+        documentCurrency: 'PLN',
+        partyName: this.recipientName.trim(),
+        initialDirectionFilter: 'OUTFLOW',
+        customTitle: this.translate.instant('FINANCES.DELEGATIONS.LINK_TX_TITLE'),
+        customAmountLabel: this.translate.instant('FINANCES.DELEGATIONS.COL_TOTAL')
+      },
+      cssClass: 'modal-large'
+    });
+
+    await modal.present();
+    const { data, role } = await modal.onWillDismiss();
+    if (role === 'selected' && data?.transaction) {
+      const tx: BankTransactionRecord = data.transaction;
+      this.payoutTxId = tx.id;
+      this.linkedTransaction = tx;
+      if (!this.settledDate && (tx.bookingDate || tx.operationDate)) {
+        this.settledDate = (tx.bookingDate || tx.operationDate).substring(0, 10);
+      }
+    }
+  }
+
+  public clearLinkedTransaction(): void {
+    if (!this.canEdit) return;
+    this.payoutTxId = '';
+    this.linkedTransaction = undefined;
+  }
+
+  public async onFileSelected(event: any): Promise<void> {
+    const file = event.target?.files?.[0];
+    if (!file) return;
+    await this.uploadAttachmentFile(file);
+    if (event.target) event.target.value = '';
+  }
+
+  public async uploadAttachmentFile(file: File): Promise<void> {
+    if (!this.canEdit || !file) return;
+
+    this.isUploading = true;
+    try {
+      const uploadRes = await this.mediaService.uploadDocument(file);
+      this.delegationFormAttachment = {
+        fileId: uploadRes.id,
+        fileName: file.name,
+        name: file.name,
+        fileSize: file.size,
+        contentType: file.type || 'application/pdf',
+        url: uploadRes.url,
+        s3Key: uploadRes.s3Key,
+        uploadedAt: new Date().toISOString()
+      };
+      this.attachmentUpdated.emit(this.delegationFormAttachment);
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.DOCUMENTS.UPLOAD_SUCCESS'),
+        duration: 2000,
+        color: 'success'
+      });
+      await toast.present();
+    } catch (err: any) {
+      const toast = await this.toastCtrl.create({
+        message: err?.message || this.translate.instant('FINANCES.DOCUMENTS.UPLOAD_ERROR'),
+        duration: 4000,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      this.isUploading = false;
+    }
+  }
+
+  public removeAttachment(): void {
+    if (!this.canEdit) return;
+    this.delegationFormAttachment = undefined;
+    this.attachmentUpdated.emit(undefined);
+  }
+
+  public async save(): Promise<void> {
+    await this.saveInternal();
+  }
+
+  private async saveInternal(): Promise<boolean> {
+    if (!this.canEdit || this.saving) return false;
+
+    const seq = (this.sequenceNumber || '').trim();
+    if (!seq || !/^\d{1,2}\/\d{2}\/\d{4}$/.test(seq)) {
+      await this.showWarning('FINANCES.DELEGATIONS.VALIDATION_NUMBER');
+      return false;
+    }
+
+    const name = (this.recipientName || '').trim();
+    if (!name) {
+      await this.showWarning('FINANCES.DELEGATIONS.VALIDATION_RECIPIENT');
+      return false;
+    }
+
+    const expCode = (this.expensesBudgetCode || '').trim();
+    if (!expCode) {
+      await this.showWarning('FINANCES.DELEGATIONS.VALIDATION_EXPENSE_CODE');
+      return false;
+    }
+
+    const costsVal = this.costsAmountInput.trim() ? parseLocaleNumber(this.costsAmountInput) : 0;
+    const diemVal = this.diemAmountInput.trim() ? parseLocaleNumber(this.diemAmountInput) : 0;
+    if (costsVal === undefined || diemVal === undefined) {
+      await this.showWarning('FINANCES.DELEGATIONS.VALIDATION_AMOUNTS');
+      return false;
+    }
+
+    const total = Math.round((costsVal + diemVal) * 100) / 100;
+
+    this.saving = true;
+    const loading = this.embeddedMode
+      ? null
+      : await this.loadingCtrl.create({
+          message: this.translate.instant('COMMON.SAVING')
+        });
+    if (loading) await loading.present();
+
+    try {
+      const payload = new DelegationRecord({
+        ...(this.delegation || {}),
+        year: this.delegation?.year || this.year,
+        sequenceNumber: seq,
+        expensesBudgetCode: expCode,
+        diemsBudgetCode: (this.diemsBudgetCode || '').trim(),
+        receivedDate: this.receivedDate || undefined,
+        startDate: this.delegation?.startDate || this.receivedDate || undefined,
+        settledDate: this.settledDate || undefined,
+        recipientName: name,
+        recipientRole: (this.recipientRole || '').trim(),
+        iban: (this.iban || '').trim(),
+        purpose: (this.purpose || '').trim(),
+        destination: (this.purpose || '').trim() || this.delegation?.destination || '',
+        costsAmount: Math.round(costsVal * 100) / 100,
+        diemAmount: Math.round(diemVal * 100) / 100,
+        requestedTotalAmount: total,
+        totalSettledAmount: total,
+        isSplitAssigned: true,
+        payoutTxId: this.payoutTxId || '',
+        delegationFormAttachment: this.delegationFormAttachment,
+        notes: (this.notes || '').trim()
+      });
+
+      const saved = await this.financesService.saveDelegation(payload);
+      const wasNew = this.isNew;
+      this.delegation = saved;
+      this.isNew = false;
+      this.initialSnapshot = this.buildSnapshot();
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant(wasNew ? 'FINANCES.DELEGATIONS.SAVE_SUCCESS' : 'FINANCES.DELEGATIONS.EDIT_SUCCESS'),
+        duration: 2400,
+        color: 'success'
+      });
+      await toast.present();
+      if (this.embeddedMode) {
+        this.savedDelegation.emit(saved);
+      } else {
+        await this.modalCtrl.dismiss({ savedDelegation: saved }, 'saved');
+      }
+      return true;
+    } catch (err: any) {
+      console.error('Failed to save delegation', err);
+      const toast = await this.toastCtrl.create({
+        message: err?.error?.message || err?.message || this.translate.instant('COMMON.SAVE_ERROR'),
+        duration: 4000,
+        color: 'danger'
+      });
+      await toast.present();
+      return false;
+    } finally {
+      this.saving = false;
+      if (loading) await loading.dismiss();
+    }
+  }
+
+  private async showWarning(key: string, params?: Record<string, any>): Promise<void> {
+    const toast = await this.toastCtrl.create({
+      message: this.translate.instant(key, params),
+      duration: 3000,
+      color: 'warning'
+    });
+    await toast.present();
+  }
+
+  public dismiss(): void {
+    if (this.embeddedMode) {
+      this.closedPanel.emit({});
+    } else {
+      this.modalCtrl.dismiss(null, 'cancel');
+    }
+  }
+}

@@ -1,0 +1,2933 @@
+<ion-header class="ion-no-border">
+  <ion-toolbar class="configSubnavToolbar">
+    <ion-segment [scrollable]="true" [(ngModel)]="pageSection" (ionChange)="onPageSectionChange($event.detail.value)">
+      <ng-container *ngFor="let section of pageSections">
+        <ion-segment-button *ngIf="canAccessPageSection(section)" [value]="section">
+          <ion-label>{{ 'CONFIGURATIONS.PAGE_SECTIONS.' + section | translate }}</ion-label>
+        </ion-segment-button>
+      </ng-container>
+    </ion-segment>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="configContent">
+  <div class="maxWidthContainer" *ngIf="configurations">
+    <!-- SUBTAB: GUEST ACCESS -->
+    <div *ngIf="pageSection === 'GUESTS'">
+      <!-- Global Guest Policy -->
+      <ion-list class="aList">
+        <ion-list-header>
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.GUEST_ACCESS_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.GUEST_ACCESS_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
+
+        <!-- Master Switch -->
+        <ion-item>
+          <ion-label class="ion-text-wrap">
+            {{ 'CONFIGURATIONS.GUEST_ACCESS_ENABLED' | translate }}
+            <p>{{ 'CONFIGURATIONS.GUEST_ACCESS_ENABLED_I' | translate }}</p>
+          </ion-label>
+          <ion-toggle
+            slot="end"
+            [disabled]="!canModifyGuests()"
+            [(ngModel)]="configurations.guestAccessEnabled"
+            (ionChange)="updateConfigurations()"
+          ></ion-toggle>
+        </ion-item>
+
+        <!-- Default Expiration (Days) -->
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.GUEST_DEFAULT_EXPIRATION' | translate }}</ion-label>
+          <ion-input
+            type="number"
+            min="1"
+            max="365"
+            [readonly]="!canModifyGuests()"
+            [(ngModel)]="configurations.guestAccessDefaultExpirationDays"
+            (ionChange)="updateConfigurations()"
+          ></ion-input>
+        </ion-item>
+
+        <!-- Require Purpose -->
+        <ion-item>
+          <ion-label class="ion-text-wrap">
+            {{ 'CONFIGURATIONS.GUEST_REQUIRE_PURPOSE' | translate }}
+            <p>{{ 'CONFIGURATIONS.GUEST_REQUIRE_PURPOSE_I' | translate }}</p>
+          </ion-label>
+          <ion-toggle
+            slot="end"
+            [disabled]="!canModifyGuests()"
+            [(ngModel)]="configurations.guestAccessRequirePurpose"
+            (ionChange)="updateConfigurations()"
+          ></ion-toggle>
+        </ion-item>
+
+        <!-- Defaults -->
+        <ion-list-header class="ion-padding-top">
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.GUEST_DEFAULTS_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.GUEST_DEFAULTS_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
+
+        <ion-item>
+          <ion-checkbox
+            slot="start"
+            [disabled]="!canModifyGuests()"
+            [checked]="isGuestRequestTypeAllowed('INVOICE_REIMBURSEMENT')"
+            (ionChange)="toggleGuestRequestType('INVOICE_REIMBURSEMENT')"
+          ></ion-checkbox>
+          <ion-label>{{ 'REQUESTS.TYPES.INVOICE_REIMBURSEMENT' | translate }}</ion-label>
+        </ion-item>
+
+        <ion-item>
+          <ion-checkbox
+            slot="start"
+            [disabled]="!canModifyGuests()"
+            [checked]="isGuestRequestTypeAllowed('DELEGATION_SETTLEMENT')"
+            (ionChange)="toggleGuestRequestType('DELEGATION_SETTLEMENT')"
+          ></ion-checkbox>
+          <ion-label>{{ 'REQUESTS.TYPES.DELEGATION_SETTLEMENT' | translate }}</ion-label>
+        </ion-item>
+
+        <ion-item>
+          <ion-checkbox
+            slot="start"
+            [disabled]="!canModifyGuests()"
+            [checked]="isGuestRequestTypeAllowed('INVOICE_TO_PAY')"
+            (ionChange)="toggleGuestRequestType('INVOICE_TO_PAY')"
+          ></ion-checkbox>
+          <ion-label>{{ 'REQUESTS.TYPES.INVOICE_TO_PAY' | translate }}</ion-label>
+        </ion-item>
+
+        <ion-item>
+          <ion-checkbox
+            slot="start"
+            [disabled]="!canModifyGuests()"
+            [checked]="isGuestRequestTypeAllowed('ADVANCE_PAYMENT')"
+            (ionChange)="toggleGuestRequestType('ADVANCE_PAYMENT')"
+          ></ion-checkbox>
+          <ion-label>{{ 'REQUESTS.TYPES.ADVANCE_PAYMENT' | translate }}</ion-label>
+        </ion-item>
+
+        <!-- Default Guest Instructions -->
+        <ion-item button detail (click)="changeGuestInstructions()" [disabled]="!canModifyGuests()">
+          <ion-label class="ion-text-wrap">
+            <h2>{{ 'CONFIGURATIONS.GUEST_INSTRUCTIONS' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.GUEST_INSTRUCTIONS_I' | translate }}</p>
+          </ion-label>
+        </ion-item>
+      </ion-list>
+
+      <!-- Active Invitations & Links List -->
+      <ion-list class="aList">
+        <ion-list-header class="ion-padding-top">
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.GUEST_INVITATIONS' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.GUEST_INVITATIONS_I' | translate }}</p>
+          </ion-label>
+          <ion-button size="small" *ngIf="canModifyGuests()" (click)="openCreateGuestInviteModal()">
+            <ion-icon name="add-outline" slot="start"></ion-icon>
+            {{ 'CONFIGURATIONS.GENERATE_GUEST_LINK' | translate }}
+          </ion-button>
+        </ion-list-header>
+
+        <!-- Search and Status Filter Toolbar -->
+        <div class="guestFilterToolbar">
+          <ion-searchbar
+            [(ngModel)]="guestSearchQuery"
+            [placeholder]="'CONFIGURATIONS.SEARCH_GUESTS_PLACEHOLDER' | translate"
+            [debounce]="200"
+          ></ion-searchbar>
+          <ion-segment [scrollable]="true" [(ngModel)]="guestFilterStatus" class="guestFilterSegment">
+            <ion-segment-button value="ALL">
+              <ion-label>{{ 'COMMON.ALL' | translate }}</ion-label>
+            </ion-segment-button>
+            <ion-segment-button value="ACTIVE">
+              <ion-label>{{ 'CONFIGURATIONS.STATUS_ACTIVE' | translate }}</ion-label>
+            </ion-segment-button>
+            <ion-segment-button value="USED">
+              <ion-label>{{ 'CONFIGURATIONS.STATUS_USED' | translate }}</ion-label>
+            </ion-segment-button>
+            <ion-segment-button value="EXPIRED">
+              <ion-label>{{ 'CONFIGURATIONS.STATUS_EXPIRED' | translate }}</ion-label>
+            </ion-segment-button>
+            <ion-segment-button value="REVOKED">
+              <ion-label>{{ 'CONFIGURATIONS.STATUS_REVOKED' | translate }}</ion-label>
+            </ion-segment-button>
+          </ion-segment>
+        </div>
+
+        <!-- Empty State -->
+        <ion-item class="noElements" *ngIf="filteredGuestInvitations.length === 0">
+          <ion-label>{{ 'CONFIGURATIONS.NO_GUEST_INVITATIONS' | translate }}</ion-label>
+        </ion-item>
+
+        <!-- Invitations List -->
+        <ion-item *ngFor="let invite of filteredGuestInvitations" class="guestInviteItem">
+          <ion-label class="ion-text-wrap">
+            <div class="guestInviteHeader">
+              <span class="guestName">{{ invite.guestName }}</span>
+              <span class="status-chip" [ngClass]="'status-' + getGuestStatus(invite).toLowerCase()">
+                {{ 'CONFIGURATIONS.STATUS_' + getGuestStatus(invite) | translate }}
+              </span>
+            </div>
+
+            <div class="guestInviteMeta">
+              <span>{{ invite.guestEmail }}</span>
+              <span *ngIf="invite.position"> · <em>{{ invite.position }}</em></span>
+              <span *ngIf="invite.purpose"> · <span class="guestPurpose">{{ invite.purpose }}</span></span>
+              <span *ngIf="invite.maxAmount"> · <strong>{{ invite.maxAmount }} PLN max</strong></span>
+              <span *ngIf="invite.instructions && (invite.instructions.en || invite.instructions.pl)"> · <ion-badge color="medium" mode="ios">{{ 'CONFIGURATIONS.GUEST_HAS_CUSTOM_INSTRUCTIONS' | translate }}</ion-badge></span>
+            </div>
+
+            <div class="guestInviteMeta">
+              <span>{{ 'CONFIGURATIONS.GUEST_EXPIRATION' | translate }}: {{ invite.expiresAt | appDate }}</span>
+              <span *ngIf="invite.createdBy"> · {{ invite.createdBy }}</span>
+            </div>
+
+            <div class="guestInviteMeta" *ngIf="invite.submittedRequestId">
+              <ion-button
+                fill="clear"
+                size="small"
+                color="primary"
+                class="guestRequestLinkBtn ion-no-padding"
+                (click)="viewGuestRequest(invite.submittedRequestId)"
+              >
+                <ion-icon name="document-text-outline" slot="start"></ion-icon>
+                {{ 'CONFIGURATIONS.VIEW_SUBMITTED_REQUEST' | translate }}: #{{ invite.submittedRequestId }}
+              </ion-button>
+            </div>
+          </ion-label>
+
+          <!-- Actions -->
+          <div slot="end" class="guestActionButtons">
+            <!-- Copy Link -->
+            <ion-button
+              fill="clear"
+              color="primary"
+              [title]="'CONFIGURATIONS.COPY_LINK' | translate"
+              (click)="copyGuestLink(invite)"
+            >
+              <ion-icon name="copy-outline" slot="icon-only"></ion-icon>
+            </ion-button>
+
+            <!-- Edit (Active, Expired, Revoked) -->
+            <ion-button
+              fill="clear"
+              color="primary"
+              *ngIf="canModifyGuests() && getGuestStatus(invite) !== 'USED'"
+              [title]="'CONFIGURATIONS.EDIT_INVITE' | translate"
+              (click)="openEditGuestInviteModal(invite)"
+            >
+              <ion-icon name="create-outline" slot="icon-only"></ion-icon>
+            </ion-button>
+
+            <!-- Change Validity (Active or Expired) -->
+            <ion-button
+              fill="clear"
+              color="medium"
+              *ngIf="canModifyGuests() && (getGuestStatus(invite) === 'ACTIVE' || getGuestStatus(invite) === 'EXPIRED')"
+              [title]="'CONFIGURATIONS.CHANGE_VALIDITY' | translate"
+              (click)="changeGuestInviteValidity(invite)"
+            >
+              <ion-icon name="calendar-outline" slot="icon-only"></ion-icon>
+            </ion-button>
+
+            <!-- Revoke (Active) -->
+            <ion-button
+              fill="clear"
+              color="warning"
+              *ngIf="canModifyGuests() && getGuestStatus(invite) === 'ACTIVE'"
+              [title]="'CONFIGURATIONS.REVOKE_INVITE' | translate"
+              (click)="revokeGuestInvite(invite)"
+            >
+              <ion-icon name="ban-outline" slot="icon-only"></ion-icon>
+            </ion-button>
+
+            <!-- Restore / Unrevoke (Revoked) -->
+            <ion-button
+              fill="clear"
+              color="success"
+              *ngIf="canModifyGuests() && getGuestStatus(invite) === 'REVOKED'"
+              [title]="'CONFIGURATIONS.UNREVOKE_INVITE' | translate"
+              (click)="unrevokeGuestInvite(invite)"
+            >
+              <ion-icon name="checkmark-circle-outline" slot="icon-only"></ion-icon>
+            </ion-button>
+
+            <!-- Delete -->
+            <ion-button
+              fill="clear"
+              color="danger"
+              *ngIf="canModifyGuests()"
+              (click)="deleteGuestInvite(invite)"
+            >
+              <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
+            </ion-button>
+          </div>
+        </ion-item>
+      </ion-list>
+    </div>
+
+    <!-- SUBTAB: USERS (DIRECTORY & MODERATION) -->
+    <div *ngIf="pageSection === 'USERS'">
+      <ion-list class="aList">
+        <ion-list-header>
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.USERS_DIRECTORY_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.USERS_DIRECTORY_I' | translate }}</p>
+          </ion-label>
+          <div class="userHeaderActionBtns">
+            <ion-button size="small" *ngIf="canModifyUsers()" (click)="promptSuspendUser()">
+              <ion-icon name="pause-circle-outline" slot="start"></ion-icon>
+              {{ 'COMMON.SUSPEND_USER' | translate }}
+            </ion-button>
+            <ion-button size="small" fill="clear" color="medium" [disabled]="loadingUsers" (click)="loadUsers(true)" [title]="'COMMON.REFRESH' | translate">
+              <ion-icon name="refresh-outline" slot="icon-only"></ion-icon>
+            </ion-button>
+          </div>
+        </ion-list-header>
+
+        <!-- Search & Status Filter Toolbar -->
+        <div class="guestFilterToolbar userFilterToolbar">
+          <ion-searchbar
+            [(ngModel)]="userSearchQuery"
+            [placeholder]="'CONFIGURATIONS.SEARCH_USERS_PLACEHOLDER' | translate"
+            [debounce]="200"
+          ></ion-searchbar>
+          <ion-segment [scrollable]="true" [(ngModel)]="userFilterStatus" class="guestFilterSegment">
+            <ion-segment-button value="ALL">
+              <ion-label>{{ 'COMMON.ALL' | translate }} ({{ totalUsersCount }})</ion-label>
+            </ion-segment-button>
+            <ion-segment-button value="ACTIVE">
+              <ion-label>{{ 'CONFIGURATIONS.STATUS_ACTIVE' | translate }} ({{ activeUsersCount }})</ion-label>
+            </ion-segment-button>
+            <ion-segment-button value="SUSPENDED">
+              <ion-label>{{ 'CONFIGURATIONS.STATUS_SUSPENDED' | translate }} ({{ suspendedUsersCount }})</ion-label>
+            </ion-segment-button>
+          </ion-segment>
+        </div>
+
+        <!-- Loading State -->
+        <ion-item *ngIf="loadingUsers && !usersList.length">
+          <ion-label><ion-skeleton-text animated style="width: 60%;"></ion-skeleton-text></ion-label>
+        </ion-item>
+
+        <!-- Empty State -->
+        <ion-item class="noElements" *ngIf="!loadingUsers && filteredUsers.length === 0">
+          <ion-label>{{ 'CONFIGURATIONS.NO_USERS_FOUND' | translate }}</ion-label>
+        </ion-item>
+
+        <!-- User Items List -->
+        <ion-item
+          *ngFor="let u of filteredUsers"
+          class="userDirectoryItem"
+          button
+          detail
+          (click)="openUserDetails(u)"
+          [title]="'CONFIGURATIONS.USER_DETAILS.VIEW_USER_DETAILS' | translate"
+        >
+          <ion-avatar slot="start" class="userDirectoryAvatar">
+            <img *ngIf="u.avatarURL" [src]="u.avatarURL" [alt]="getUserDisplayName(u)" />
+            <div *ngIf="!u.avatarURL" class="avatarInitials">
+              {{ getUserInitials(u) }}
+            </div>
+          </ion-avatar>
+
+          <ion-label class="ion-text-wrap">
+            <div class="userItemHeader">
+              <span class="userDisplayName" *ngIf="u.firstName || u.lastName">{{ getUserDisplayName(u) }}</span>
+              <span class="userHandle" *ngIf="u.nickname">{{ u.nickname }}</span>
+              <span
+                class="status-chip"
+                [ngClass]="isUserSuspended(u.userId) ? 'status-suspended' : 'status-active'"
+              >
+                {{ (isUserSuspended(u.userId) ? 'CONFIGURATIONS.STATUS_SUSPENDED' : 'CONFIGURATIONS.STATUS_ACTIVE') | translate }}
+              </span>
+            </div>
+
+            <div class="userItemMeta" *ngIf="isUnregisteredUser(u)">
+              <span class="unregisteredNotice">{{ 'CONFIGURATIONS.USER_NOT_REGISTERED' | translate }}</span>
+            </div>
+
+            <div class="userItemMeta" *ngIf="!isUnregisteredUser(u) && (u.email || u.country || u.section)">
+              <span *ngIf="u.email">{{ u.email }}</span>
+              <span *ngIf="u.country">{{ u.email ? ' · ' : '' }}{{ u.country }}</span>
+              <span *ngIf="u.section">{{ (u.email || u.country) ? ' · ' : '' }}{{ u.section }}</span>
+              <span *ngIf="u.sectionCode && u.section !== u.sectionCode"> ({{ u.sectionCode }})</span>
+            </div>
+
+            <div class="userItemMeta" *ngIf="!isUnregisteredUser(u)">
+              <span>{{ 'COMMON.LAST_LOGIN' | translate }}: {{ getLastLoginLabel(u.lastLoginAt) }}</span>
+            </div>
+
+            <!-- Roles Chips -->
+            <div class="userRolesWrapper" *ngIf="getUserRoles(u).length">
+              <span class="userRolesLabel">{{ 'CONFIGURATIONS.ROLES_LABEL' | translate }}:</span>
+              <div class="userRoleTags">
+                <span
+                  *ngFor="let role of getUserRoles(u)"
+                  class="userRoleChip {{ role.key }}"
+                  [title]="role.title || role.name"
+                >
+                  {{ role.name }}
+                </span>
+              </div>
+            </div>
+          </ion-label>
+
+          <!-- End Slot Actions -->
+          <div slot="end" class="userActionButtons" (click)="$event.stopPropagation()">
+            <!-- View Profile -->
+            <ion-button
+              fill="clear"
+              color="medium"
+              *ngIf="!isUnregisteredUser(u) && getUserNickname(u)"
+              [title]="'CONFIGURATIONS.VIEW_PROFILE' | translate"
+              (click)="openAccountsProfile(u); $event.stopPropagation()"
+            >
+              <ion-icon name="open-outline" slot="icon-only"></ion-icon>
+            </ion-button>
+
+            <!-- Suspend Button -->
+            <ion-button
+              fill="clear"
+              color="danger"
+              *ngIf="canModifyUsers() && !isUserSuspended(u.userId)"
+              [title]="'COMMON.SUSPEND_USER' | translate"
+              (click)="suspendUser(u); $event.stopPropagation()"
+            >
+              <ion-icon name="pause-circle-outline" slot="icon-only"></ion-icon>
+            </ion-button>
+
+            <!-- Restore Button -->
+            <ion-button
+              fill="clear"
+              color="success"
+              *ngIf="canModifyUsers() && isUserSuspended(u.userId)"
+              [title]="'CONFIGURATIONS.RESTORE_USER' | translate"
+              (click)="restoreUser(u.userId); $event.stopPropagation()"
+            >
+              <ion-icon name="checkmark-circle-outline" slot="icon-only"></ion-icon>
+            </ion-button>
+          </div>
+        </ion-item>
+      </ion-list>
+    </div>
+
+    <!-- SUBTAB: ROLES -->
+    <ion-list class="aList" *ngIf="pageSection === 'ROLES'">
+      <!-- Preview Mode (restricted: hidden for auditors) -->
+      <ng-container *ngIf="canUsePreview()">
+        <ion-list-header class="ion-padding-top">
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.SEE_AS' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.SEE_AS_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
+        <ion-item button detail (click)="app.seeAsStandardUser()">
+          <ion-icon name="person-outline" slot="start" color="primary"></ion-icon>
+          <ion-label>{{ 'CONFIGURATIONS.SEE_AS_STANDARD_USER' | translate }}</ion-label>
+        </ion-item>
+        <ion-item button detail (click)="app.seeAsManager()">
+          <ion-icon name="cash-outline" slot="start" color="primary"></ion-icon>
+          <ion-label>{{ 'CONFIGURATIONS.SEE_AS_MANAGER' | translate }}</ion-label>
+        </ion-item>
+        <ion-item button detail (click)="app.seeAsAuditor()">
+          <ion-icon name="clipboard-outline" slot="start" color="primary"></ion-icon>
+          <ion-label>{{ 'CONFIGURATIONS.SEE_AS_AUDITOR' | translate }}</ion-label>
+        </ion-item>
+        <ion-item *ngIf="configurations?.customRoles?.length" class="customRoleSelectItem">
+          <ion-icon name="people-outline" slot="start" color="primary"></ion-icon>
+          <ion-label>{{ 'CONFIGURATIONS.SEE_AS_CUSTOM_ROLE' | translate }}</ion-label>
+          <ion-select
+            #customRoleSelect
+            interface="popover"
+            [placeholder]="'COMMON.SELECT' | translate"
+            [value]="selectedCustomRoleId || undefined"
+            (ionChange)="seeAsCustomRole($event.detail.value)"
+          >
+            <ion-select-option *ngFor="let role of configurations.customRoles" [value]="role.id">
+              {{ role.name }}
+            </ion-select-option>
+          </ion-select>
+        </ion-item>
+        <ion-item lines="none">
+          <ion-checkbox
+            slot="start"
+            [checked]="app.ignoreAssignedContextsInPreview"
+            (ionChange)="app.setIgnoreAssignedContextsInPreview($event.detail.checked)"
+          ></ion-checkbox>
+          <ion-label class="ion-text-wrap">
+            {{ 'CONFIGURATIONS.IGNORE_ASSIGNED_CONTEXTS_IN_PREVIEW' | translate }}
+            <p>{{ 'CONFIGURATIONS.IGNORE_ASSIGNED_CONTEXTS_IN_PREVIEW_I' | translate }}</p>
+          </ion-label>
+        </ion-item>
+      </ng-container>
+
+      <!-- Automatic Role Assignments (OAuth patterns) -->
+      <ion-list-header class="ion-padding-top">
+        <ion-label>
+          <h2>{{ 'CONFIGURATIONS.AUTOMATIC_ROLE_ASSIGNMENTS' | translate }}</h2>
+          <p>{{ 'CONFIGURATIONS.AUTOMATIC_ROLE_ASSIGNMENTS_I' | translate }}</p>
+        </ion-label>
+      </ion-list-header>
+      <ion-item button detail (click)="manageAutomaticRole('ADMINISTRATOR')">
+        <ion-label>
+          {{ 'CONFIGURATIONS.ADMINISTRATORS' | translate }}
+          <p *ngIf="getAutomaticRoleAssignmentCount('ADMINISTRATOR') > 0">
+            {{ getAutomaticRoleAssignmentCount('ADMINISTRATOR') }}
+            {{ (getAutomaticRoleAssignmentCount('ADMINISTRATOR') === 1 ? 'CONFIGURATIONS.ESN_ACCOUNTS_ROLE_ONE' : 'CONFIGURATIONS.ESN_ACCOUNTS_ROLES_MANY') | translate }}
+          </p>
+        </ion-label>
+      </ion-item>
+      <ion-item button detail (click)="manageAutomaticRole('MANAGER')">
+        <ion-label>
+          {{ 'CONFIGURATIONS.MANAGERS' | translate }}
+          <p *ngIf="getAutomaticRoleAssignmentCount('MANAGER') > 0">
+            {{ getAutomaticRoleAssignmentCount('MANAGER') }}
+            {{ (getAutomaticRoleAssignmentCount('MANAGER') === 1 ? 'CONFIGURATIONS.ESN_ACCOUNTS_ROLE_ONE' : 'CONFIGURATIONS.ESN_ACCOUNTS_ROLES_MANY') | translate }}
+          </p>
+        </ion-label>
+      </ion-item>
+      <ion-item button detail (click)="manageAutomaticRole('AUDITOR')">
+        <ion-label>
+          {{ 'CONFIGURATIONS.AUDITORS' | translate }}
+          <p *ngIf="getAutomaticRoleAssignmentCount('AUDITOR') > 0">
+            {{ getAutomaticRoleAssignmentCount('AUDITOR') }}
+            {{ (getAutomaticRoleAssignmentCount('AUDITOR') === 1 ? 'CONFIGURATIONS.ESN_ACCOUNTS_ROLE_ONE' : 'CONFIGURATIONS.ESN_ACCOUNTS_ROLES_MANY') | translate }}
+          </p>
+        </ion-label>
+      </ion-item>
+
+      <!-- Administrators List -->
+      <ion-list-header class="ion-padding-top">
+        <ion-label>
+          <h2>{{ 'CONFIGURATIONS.ADMINISTRATORS' | translate }}</h2>
+          <p>{{ 'CONFIGURATIONS.ADMINISTRATORS_I' | translate }}</p>
+        </ion-label>
+      </ion-list-header>
+      <ion-item class="noElements" *ngIf="configurations?.administratorsIds && !configurations.administratorsIds.length">
+        <ion-label>{{ 'CONFIGURATIONS.NO_USERS_ADDED' | translate }}</ion-label>
+      </ion-item>
+      <ion-item *ngFor="let adminId of configurations?.administratorsIds">
+        <ion-label class="ion-text-wrap">
+          <span>{{ getUserIdentifier(adminId) }}</span>
+          <span class="unregisteredBadge" *ngIf="isUnregisteredUser(adminId)">
+            {{ 'CONFIGURATIONS.USER_NOT_REGISTERED' | translate }}
+          </span>
+        </ion-label>
+        <ion-button fill="clear" color="medium" slot="end" *ngIf="getUserNickname(adminId)" (click)="openAccountsProfile(adminId)">
+          <ion-icon name="open-outline" slot="icon-only"></ion-icon>
+        </ion-button>
+        <ion-button
+          fill="clear"
+          color="danger"
+          slot="end"
+          *ngIf="canModifyRoles() && canRemoveAdministrator()"
+          (click)="removeAdministratorById(adminId)"
+        >
+          <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
+        </ion-button>
+      </ion-item>
+
+      <!-- Add Administrator Directory Selector -->
+      <div class="addUserWrapper" *ngIf="canModifyRoles()">
+        <div class="addUserInputRow">
+          <ion-input
+            #adminInput
+            [(ngModel)]="adminSearchInput"
+            [placeholder]="'CONFIGURATIONS.USERNAME_PLACEHOLDER' | translate"
+            (keyup.enter)="addAdministrator(adminSearchInput)"
+            (ionFocus)="showAdminSuggestions = true"
+            (ionBlur)="onAdminSearchBlur()"
+          ></ion-input>
+          <ion-button
+            size="small"
+            [disabled]="!adminSearchInput?.trim()"
+            (click)="addAdministrator(adminSearchInput)"
+          >
+            {{ 'COMMON.ADD' | translate }}
+          </ion-button>
+        </div>
+
+        <div class="suggestionsList" *ngIf="showAdminSuggestions && adminSuggestions.length > 0">
+          <div
+            class="suggestionItem"
+            *ngFor="let suggestion of adminSuggestions"
+            (mousedown)="addAdministrator(suggestion)"
+          >
+            <span class="suggestionName">{{ getUserIdentifier(suggestion) }}</span>
+            <span class="suggestionSection" *ngIf="suggestion.section">{{ suggestion.section }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Managers List -->
+      <ion-list-header class="ion-padding-top">
+        <ion-label>
+          <h2>{{ 'CONFIGURATIONS.MANAGERS' | translate }}</h2>
+          <p>{{ 'CONFIGURATIONS.MANAGERS_I' | translate }}</p>
+        </ion-label>
+      </ion-list-header>
+      <ion-item class="noElements" *ngIf="configurations?.managersIds && !configurations.managersIds.length">
+        <ion-label>{{ 'CONFIGURATIONS.NO_USERS_ADDED' | translate }}</ion-label>
+      </ion-item>
+      <ion-item *ngFor="let managerId of configurations?.managersIds">
+        <ion-label class="ion-text-wrap">
+          <span>{{ getUserIdentifier(managerId) }}</span>
+          <span class="unregisteredBadge" *ngIf="isUnregisteredUser(managerId)">
+            {{ 'CONFIGURATIONS.USER_NOT_REGISTERED' | translate }}
+          </span>
+        </ion-label>
+        <ion-button fill="clear" color="medium" slot="end" *ngIf="getUserNickname(managerId)" (click)="openAccountsProfile(managerId)">
+          <ion-icon name="open-outline" slot="icon-only"></ion-icon>
+        </ion-button>
+        <ion-button fill="clear" color="danger" slot="end" *ngIf="canModifyRoles()" (click)="removeManagerById(managerId)">
+          <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
+        </ion-button>
+      </ion-item>
+
+      <!-- Add Manager Directory Selector -->
+      <div class="addUserWrapper" *ngIf="canModifyRoles()">
+        <div class="addUserInputRow">
+          <ion-input
+            #managerInput
+            [(ngModel)]="managerSearchInput"
+            [placeholder]="'CONFIGURATIONS.USERNAME_PLACEHOLDER' | translate"
+            (keyup.enter)="addManager(managerSearchInput)"
+            (ionFocus)="showManagerSuggestions = true"
+            (ionBlur)="onManagerSearchBlur()"
+          ></ion-input>
+          <ion-button
+            size="small"
+            [disabled]="!managerSearchInput?.trim()"
+            (click)="addManager(managerSearchInput)"
+          >
+            {{ 'COMMON.ADD' | translate }}
+          </ion-button>
+        </div>
+
+        <div class="suggestionsList" *ngIf="showManagerSuggestions && managerSuggestions.length > 0">
+          <div
+            class="suggestionItem"
+            *ngFor="let suggestion of managerSuggestions"
+            (mousedown)="addManager(suggestion)"
+          >
+            <span class="suggestionName">{{ getUserIdentifier(suggestion) }}</span>
+            <span class="suggestionSection" *ngIf="suggestion.section">{{ suggestion.section }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Auditors List -->
+      <ion-list-header class="ion-padding-top">
+        <ion-label>
+          <h2>{{ 'CONFIGURATIONS.AUDITORS' | translate }}</h2>
+          <p>{{ 'CONFIGURATIONS.AUDITORS_I' | translate }}</p>
+        </ion-label>
+      </ion-list-header>
+      <ion-item class="noElements" *ngIf="configurations?.auditorsIds && !configurations.auditorsIds.length">
+        <ion-label>{{ 'CONFIGURATIONS.NO_USERS_ADDED' | translate }}</ion-label>
+      </ion-item>
+      <ion-item *ngFor="let auditorId of configurations?.auditorsIds">
+        <ion-label class="ion-text-wrap">
+          <span>{{ getUserIdentifier(auditorId) }}</span>
+          <span class="unregisteredBadge" *ngIf="isUnregisteredUser(auditorId)">
+            {{ 'CONFIGURATIONS.USER_NOT_REGISTERED' | translate }}
+          </span>
+        </ion-label>
+        <ion-button fill="clear" color="medium" slot="end" *ngIf="getUserNickname(auditorId)" (click)="openAccountsProfile(auditorId)">
+          <ion-icon name="open-outline" slot="icon-only"></ion-icon>
+        </ion-button>
+        <ion-button fill="clear" color="danger" slot="end" *ngIf="canModifyRoles()" (click)="removeAuditorById(auditorId)">
+          <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
+        </ion-button>
+      </ion-item>
+
+      <!-- Add Auditor Directory Selector -->
+      <div class="addUserWrapper" *ngIf="canModifyRoles()">
+        <div class="addUserInputRow">
+          <ion-input
+            #auditorInput
+            [(ngModel)]="auditorSearchInput"
+            [placeholder]="'CONFIGURATIONS.USERNAME_PLACEHOLDER' | translate"
+            (keyup.enter)="addAuditor(auditorSearchInput)"
+            (ionFocus)="showAuditorSuggestions = true"
+            (ionBlur)="onAuditorSearchBlur()"
+          ></ion-input>
+          <ion-button
+            size="small"
+            [disabled]="!auditorSearchInput?.trim()"
+            (click)="addAuditor(auditorSearchInput)"
+          >
+            {{ 'COMMON.ADD' | translate }}
+          </ion-button>
+        </div>
+
+        <div class="suggestionsList" *ngIf="showAuditorSuggestions && auditorSuggestions.length > 0">
+          <div
+            class="suggestionItem"
+            *ngFor="let suggestion of auditorSuggestions"
+            (mousedown)="addAuditor(suggestion)"
+          >
+            <span class="suggestionName">{{ getUserIdentifier(suggestion) }}</span>
+            <span class="suggestionSection" *ngIf="suggestion.section">{{ suggestion.section }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Custom Roles -->
+      <ion-list-header class="ion-padding-top">
+        <ion-label>
+          <h2>{{ 'CONFIGURATIONS.CUSTOM_ROLES' | translate }}</h2>
+          <p>{{ 'CONFIGURATIONS.CUSTOM_ROLES_I' | translate }}</p>
+        </ion-label>
+        <ion-button size="small" *ngIf="canModifyRoles()" (click)="addCustomRole()">{{ 'COMMON.ADD' | translate }}</ion-button>
+      </ion-list-header>
+      <ion-item class="noElements" *ngIf="configurations?.customRoles && !configurations.customRoles.length">
+        <ion-label>{{ 'CONFIGURATIONS.NO_CUSTOM_ROLES' | translate }}</ion-label>
+      </ion-item>
+      <ion-item button detail class="customRoleItem" *ngFor="let role of configurations?.customRoles" (click)="manageCustomRole(role)">
+        <ion-label class="ion-text-wrap">
+          <h2>{{ role.name }}</h2>
+          <p class="customRoleSummary">
+            <span>
+              {{ role.userIds?.length || 0 }}
+              {{ ((role.userIds?.length || 0) === 1 ? 'CONFIGURATIONS.USER_ONE' : 'CONFIGURATIONS.USERS_MANY') | translate }}
+            </span>
+            <span> · </span>
+            <span>
+              {{ role.extendedRolePatterns?.length || 0 }}
+              {{ ((role.extendedRolePatterns?.length || 0) === 1 ? 'CONFIGURATIONS.ESN_ACCOUNTS_ROLE_ONE' : 'CONFIGURATIONS.ESN_ACCOUNTS_ROLES_MANY') | translate }}
+            </span>
+            <span> · </span>
+            <span>
+              {{ role.permissions?.length || 0 }}
+              {{ ((role.permissions?.length || 0) === 1 ? 'CONFIGURATIONS.PERMISSION_ONE' : 'CONFIGURATIONS.PERMISSIONS_MANY') | translate }}
+            </span>
+          </p>
+        </ion-label>
+        <ion-button fill="clear" color="danger" slot="end" *ngIf="canModifyRoles()" (click)="$event.stopPropagation(); removeCustomRole(role)">
+          <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
+        </ion-button>
+      </ion-item>
+
+      <!-- ESN Accounts Matched Users -->
+      <ion-list-header class="ion-padding-top">
+        <ion-label>
+          <h2>{{ 'CONFIGURATIONS.OAUTH_MATCHED_USERS' | translate }}</h2>
+          <p>{{ 'CONFIGURATIONS.OAUTH_MATCHED_USERS_I' | translate }}</p>
+        </ion-label>
+        <ion-button size="small" (click)="openUserRoleMappings()">
+          <ion-icon name="open-outline" slot="start"></ion-icon>
+          {{ 'COMMON.OPEN' | translate }}
+        </ion-button>
+      </ion-list-header>
+    </ion-list>
+
+    <!-- SUBTAB: RESOURCES -->
+    <ion-list class="aList" *ngIf="pageSection === 'RESOURCES'">
+      <ion-list-header>
+        <ion-label>
+          <h2>{{ 'CONFIGURATIONS.RESOURCES_TITLE' | translate }}</h2>
+          <p>{{ 'CONFIGURATIONS.RESOURCES_I' | translate }}</p>
+        </ion-label>
+      </ion-list-header>
+
+      <!-- Delegation Settlement Sheet URL -->
+      <ion-item>
+        <ion-label position="stacked">
+          {{ 'CONFIGURATIONS.DELEGATION_SHEET_URL' | translate }}
+        </ion-label>
+        <ion-input
+          readonly
+          [placeholder]="'COMMON.HTTPS_PLACEHOLDER' | translate"
+          [value]="configurations.delegationSettlementSheetURL || ''"
+        ></ion-input>
+        <ion-note slot="helper">{{ 'CONFIGURATIONS.DELEGATION_SHEET_URL_I' | translate }}</ion-note>
+
+        <ion-buttons slot="end" class="ion-margin-top">
+          <ion-button
+            fill="clear"
+            color="primary"
+            *ngIf="configurations.delegationSettlementSheetURL"
+            (click)="testDelegationSheetURL()"
+            [title]="'COMMON.OPEN' | translate"
+          >
+            <ion-icon name="open-outline" slot="icon-only"></ion-icon>
+          </ion-button>
+          <ion-button
+            fill="clear"
+            color="medium"
+            *ngIf="canModifyResources()"
+            (click)="changeDelegationSheetURL()"
+            [title]="'COMMON.EDIT' | translate"
+          >
+            <ion-icon name="pencil" slot="icon-only"></ion-icon>
+          </ion-button>
+          <ion-button
+            fill="clear"
+            color="primary"
+            *ngIf="canModifyResources()"
+            (click)="delegationFileInput.click()"
+            [title]="'COMMON.UPLOAD' | translate"
+          >
+            <ion-icon name="cloud-upload-outline" slot="icon-only"></ion-icon>
+          </ion-button>
+          <ion-button
+            fill="clear"
+            color="danger"
+            *ngIf="canModifyResources() && configurations.delegationSettlementSheetURL"
+            (click)="clearDelegationSheetURL()"
+            [title]="'COMMON.DELETE' | translate"
+          >
+            <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
+          </ion-button>
+        </ion-buttons>
+
+        <input
+          type="file"
+          #delegationFileInput
+          hidden
+          accept=".xlsx,.xls"
+          (change)="uploadDelegationSheetFile($event)"
+        />
+      </ion-item>
+
+      <!-- Delegation Instructions Guide URL -->
+      <ion-item>
+        <ion-label position="stacked">
+          {{ 'CONFIGURATIONS.DELEGATION_INSTRUCTIONS_URL' | translate }}
+        </ion-label>
+        <ion-input
+          readonly
+          [placeholder]="'COMMON.HTTPS_PLACEHOLDER' | translate"
+          [value]="configurations.delegationInstructionsURL || ''"
+        ></ion-input>
+        <ion-note slot="helper">{{ 'CONFIGURATIONS.DELEGATION_INSTRUCTIONS_URL_I' | translate }}</ion-note>
+
+        <ion-buttons slot="end" class="ion-margin-top">
+          <ion-button
+            fill="clear"
+            color="primary"
+            *ngIf="configurations.delegationInstructionsURL"
+            (click)="testDelegationInstructionsURL()"
+            [title]="'COMMON.OPEN' | translate"
+          >
+            <ion-icon name="open-outline" slot="icon-only"></ion-icon>
+          </ion-button>
+          <ion-button
+            fill="clear"
+            color="medium"
+            *ngIf="canModifyResources()"
+            (click)="changeDelegationInstructionsURL()"
+            [title]="'COMMON.EDIT' | translate"
+          >
+            <ion-icon name="pencil" slot="icon-only"></ion-icon>
+          </ion-button>
+          <ion-button
+            fill="clear"
+            color="primary"
+            *ngIf="canModifyResources()"
+            (click)="instructionsFileInput.click()"
+            [title]="'COMMON.UPLOAD' | translate"
+          >
+            <ion-icon name="cloud-upload-outline" slot="icon-only"></ion-icon>
+          </ion-button>
+          <ion-button
+            fill="clear"
+            color="danger"
+            *ngIf="canModifyResources() && configurations.delegationInstructionsURL"
+            (click)="clearDelegationInstructionsURL()"
+            [title]="'COMMON.DELETE' | translate"
+          >
+            <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
+          </ion-button>
+        </ion-buttons>
+
+        <input
+          type="file"
+          #instructionsFileInput
+          hidden
+          accept=".pdf,.docx,.doc"
+          (change)="uploadDelegationInstructionsFile($event)"
+        />
+      </ion-item>
+
+      <!-- Terms of Service PDF URL -->
+      <ion-item>
+        <ion-label position="stacked">
+          {{ 'CONFIGURATIONS.TERMS_OF_SERVICE_URL' | translate }}
+        </ion-label>
+        <ion-input
+          readonly
+          [placeholder]="'COMMON.URL_OR_UPLOAD_PDF_PLACEHOLDER' | translate"
+          [value]="configurations.termsOfServiceURL || ''"
+        ></ion-input>
+        <ion-note slot="helper">{{ 'CONFIGURATIONS.TERMS_OF_SERVICE_URL_I' | translate }}</ion-note>
+
+        <ion-buttons slot="end" class="ion-margin-top">
+          <ion-button
+            fill="clear"
+            color="primary"
+            *ngIf="configurations.termsOfServiceURL"
+            (click)="testTermsOfServiceURL()"
+            [title]="'COMMON.OPEN' | translate"
+          >
+            <ion-icon name="open-outline" slot="icon-only"></ion-icon>
+          </ion-button>
+          <ion-button
+            fill="clear"
+            color="medium"
+            *ngIf="canModifyResources()"
+            (click)="changeTermsOfServiceURL()"
+            [title]="'COMMON.EDIT' | translate"
+          >
+            <ion-icon name="pencil" slot="icon-only"></ion-icon>
+          </ion-button>
+          <ion-button
+            fill="clear"
+            color="primary"
+            *ngIf="canModifyResources()"
+            (click)="termsFileInput.click()"
+            [title]="'COMMON.UPLOAD' | translate"
+          >
+            <ion-icon name="cloud-upload-outline" slot="icon-only"></ion-icon>
+          </ion-button>
+          <ion-button
+            fill="clear"
+            color="danger"
+            *ngIf="canModifyResources() && configurations.termsOfServiceURL"
+            (click)="clearTermsOfServiceURL()"
+            [title]="'COMMON.DELETE' | translate"
+          >
+            <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
+          </ion-button>
+        </ion-buttons>
+
+        <input
+          type="file"
+          #termsFileInput
+          hidden
+          accept=".pdf"
+          (change)="uploadTermsOfServiceFile($event)"
+        />
+      </ion-item>
+
+      <!-- Privacy Policy PDF URL -->
+      <ion-item>
+        <ion-label position="stacked">
+          {{ 'CONFIGURATIONS.PRIVACY_POLICY_URL' | translate }}
+        </ion-label>
+        <ion-input
+          readonly
+          [placeholder]="'COMMON.URL_OR_UPLOAD_PDF_PLACEHOLDER' | translate"
+          [value]="configurations.privacyPolicyURL || ''"
+        ></ion-input>
+        <ion-note slot="helper">{{ 'CONFIGURATIONS.PRIVACY_POLICY_URL_I' | translate }}</ion-note>
+
+        <ion-buttons slot="end" class="ion-margin-top">
+          <ion-button
+            fill="clear"
+            color="primary"
+            *ngIf="configurations.privacyPolicyURL"
+            (click)="testPrivacyPolicyURL()"
+            [title]="'COMMON.OPEN' | translate"
+          >
+            <ion-icon name="open-outline" slot="icon-only"></ion-icon>
+          </ion-button>
+          <ion-button
+            fill="clear"
+            color="medium"
+            *ngIf="canModifyResources()"
+            (click)="changePrivacyPolicyURL()"
+            [title]="'COMMON.EDIT' | translate"
+          >
+            <ion-icon name="pencil" slot="icon-only"></ion-icon>
+          </ion-button>
+          <ion-button
+            fill="clear"
+            color="primary"
+            *ngIf="canModifyResources()"
+            (click)="privacyFileInput.click()"
+            [title]="'COMMON.UPLOAD' | translate"
+          >
+            <ion-icon name="cloud-upload-outline" slot="icon-only"></ion-icon>
+          </ion-button>
+          <ion-button
+            fill="clear"
+            color="danger"
+            *ngIf="canModifyResources() && configurations.privacyPolicyURL"
+            (click)="clearPrivacyPolicyURL()"
+            [title]="'COMMON.DELETE' | translate"
+          >
+            <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
+          </ion-button>
+        </ion-buttons>
+
+        <input
+          type="file"
+          #privacyFileInput
+          hidden
+          accept=".pdf"
+          (change)="uploadPrivacyPolicyFile($event)"
+        />
+      </ion-item>
+    </ion-list>
+
+    <!-- SUBTAB: SES TEMPLATES -->
+    <ion-list class="aList" *ngIf="pageSection === 'TEMPLATES'">
+      <ion-list-header>
+        <ion-label>
+          <h2>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES' | translate }}</h2>
+          <p>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_I' | translate }}</p>
+        </ion-label>
+        <ion-button
+          size="small"
+          fill="outline"
+          color="danger"
+          *ngIf="canModifyTemplates()"
+          (click)="askAndResetAllTemplates()"
+        >
+          <ion-icon name="refresh-outline" slot="start"></ion-icon>
+          {{ 'CONFIGURATIONS.RESET_ALL' | translate }}
+        </ion-button>
+      </ion-list-header>
+
+      <!-- Guest Invitations Category Header -->
+      <ion-item-divider class="categoryDivider">
+        <ion-label>{{ 'CONFIGURATIONS.EMAIL_CATEGORIES.GUESTS' | translate }}</ion-label>
+      </ion-item-divider>
+
+      <ion-item button detail (click)="openTemplateEmailModal(EmailTemplateTypes.GUEST_INVITATION)">
+        <ion-icon name="mail-outline" slot="start" class="templateIconSubmitted" style="color: #0284c7;"></ion-icon>
+        <ion-label class="ion-text-wrap">
+          <h3>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.GUEST_INVITATION' | translate }}</h3>
+          <p>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.GUEST_INVITATION_I' | translate }}</p>
+        </ion-label>
+      </ion-item>
+
+      <!-- Requests Category Header -->
+      <ion-item-divider class="categoryDivider">
+        <ion-label>{{ 'CONFIGURATIONS.EMAIL_CATEGORIES.REQUESTS' | translate }}</ion-label>
+      </ion-item-divider>
+
+      <!-- Threading Switch for Financial Requests -->
+      <ion-item>
+        <ion-icon name="git-merge-outline" slot="start" color="primary"></ion-icon>
+        <ion-label class="ion-text-wrap">
+          <h3>{{ 'CONFIGURATIONS.THREAD_REQUEST_EMAILS' | translate }}</h3>
+          <p>{{ 'CONFIGURATIONS.THREAD_REQUEST_EMAILS_I' | translate }}</p>
+        </ion-label>
+        <ion-toggle
+          slot="end"
+          [disabled]="!canModifyTemplates()"
+          [(ngModel)]="configurations.threadRequestEmails"
+          (ionChange)="updateConfigurations()"
+        ></ion-toggle>
+      </ion-item>
+
+      <!-- Unified Thread Subject Config (active when threading is enabled) -->
+      <ion-item
+        button
+        detail
+        *ngIf="configurations.threadRequestEmails"
+        [disabled]="!canModifyTemplates()"
+        (click)="openThreadSubjectModal()"
+      >
+        <ion-icon name="text-outline" slot="start" color="primary"></ion-icon>
+        <ion-label class="ion-text-wrap">
+          <h3>{{ 'CONFIGURATIONS.THREAD_SUBJECT_TITLE' | translate }}</h3>
+          <p>{{ getThreadSubjectDisplay() }}</p>
+        </ion-label>
+      </ion-item>
+
+      <ion-item button detail (click)="openTemplateEmailModal(EmailTemplateTypes.REQUEST_SUBMITTED)">
+        <ion-icon name="send-outline" slot="start" class="templateIconSubmitted" style="color: #0284c7;"></ion-icon>
+        <ion-label class="ion-text-wrap">
+          <h3>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.REQUEST_SUBMITTED' | translate }}</h3>
+          <p>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.REQUEST_SUBMITTED_I' | translate }}</p>
+        </ion-label>
+      </ion-item>
+
+      <ion-item button detail (click)="openTemplateEmailModal(EmailTemplateTypes.REQUEST_SUBMITTED_REVIEWER)">
+        <ion-icon name="clipboard-outline" slot="start" color="primary"></ion-icon>
+        <ion-label class="ion-text-wrap">
+          <h3>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.REQUEST_SUBMITTED_REVIEWER' | translate }}</h3>
+          <p>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.REQUEST_SUBMITTED_REVIEWER_I' | translate }}</p>
+        </ion-label>
+      </ion-item>
+
+      <ion-item button detail (click)="openTemplateEmailModal(EmailTemplateTypes.REQUEST_CHANGES_REQUESTED)">
+        <ion-icon name="alert-circle-outline" slot="start" color="warning"></ion-icon>
+        <ion-label class="ion-text-wrap">
+          <h3>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.REQUEST_CHANGES_REQUESTED' | translate }}</h3>
+          <p>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.REQUEST_CHANGES_REQUESTED_I' | translate }}</p>
+        </ion-label>
+      </ion-item>
+
+      <ion-item button detail (click)="openTemplateEmailModal(EmailTemplateTypes.REQUEST_APPROVED)">
+        <ion-icon name="checkmark-circle-outline" slot="start" color="success"></ion-icon>
+        <ion-label class="ion-text-wrap">
+          <h3>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.REQUEST_APPROVED' | translate }}</h3>
+          <p>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.REQUEST_APPROVED_I' | translate }}</p>
+        </ion-label>
+      </ion-item>
+
+      <ion-item button detail (click)="openTemplateEmailModal(EmailTemplateTypes.REQUEST_PAID)">
+        <ion-icon name="cash-outline" slot="start" class="templateIconPaid" style="color: #8b5cf6;"></ion-icon>
+        <ion-label class="ion-text-wrap">
+          <h3>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.REQUEST_PAID' | translate }}</h3>
+          <p>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.REQUEST_PAID_I' | translate }}</p>
+        </ion-label>
+      </ion-item>
+
+      <ion-item button detail (click)="openTemplateEmailModal(EmailTemplateTypes.REQUEST_REJECTED)">
+        <ion-icon name="close-circle-outline" slot="start" color="danger"></ion-icon>
+        <ion-label class="ion-text-wrap">
+          <h3>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.REQUEST_REJECTED' | translate }}</h3>
+          <p>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.REQUEST_REJECTED_I' | translate }}</p>
+        </ion-label>
+      </ion-item>
+    </ion-list>
+
+    <!-- SUBTAB: EXPORTS -->
+    <div *ngIf="pageSection === 'EXPORTS'">
+      <!-- Exports Subnav Tabs -->
+      <div class="exportsSubnavWrap">
+        <ion-segment [(ngModel)]="exportSubtab" class="exportsSubnavSegment">
+          <ion-segment-button value="REQUESTS">
+            <ion-icon name="document-text-outline"></ion-icon>
+            <ion-label>{{ 'COMMON.REQUESTS' | translate }}</ion-label>
+          </ion-segment-button>
+          <ion-segment-button value="BANK">
+            <ion-icon name="card-outline"></ion-icon>
+            <ion-label>{{ 'CONFIGURATIONS.EXPORTS_SUBTAB_BANK' | translate }}</ion-label>
+          </ion-segment-button>
+        </ion-segment>
+      </div>
+
+      <!-- SUBTAB 1: REQUESTS EXPORTS (CSV / EXCEL) -->
+      <div *ngIf="exportSubtab === 'REQUESTS'">
+        <!-- Format and Locale Options -->
+        <ion-list class="aList">
+        <ion-list-header>
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.EXPORTS_FORMAT_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.EXPORTS_FORMAT_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
+
+        <!-- Delimiter -->
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.EXPORTS_DELIMITER' | translate }}</ion-label>
+          <ion-select
+            interface="popover"
+            [disabled]="!canModifyExports()"
+            [(ngModel)]="configurations.csvExportSettings.delimiter"
+            (ionChange)="updateConfigurations()"
+          >
+            <ion-select-option value=";">{{ 'CONFIGURATIONS.EXPORTS_DELIMITER_SEMICOLON' | translate }}</ion-select-option>
+            <ion-select-option value=",">{{ 'CONFIGURATIONS.EXPORTS_DELIMITER_COMMA' | translate }}</ion-select-option>
+            <ion-select-option value="&#9;">{{ 'CONFIGURATIONS.EXPORTS_DELIMITER_TAB' | translate }}</ion-select-option>
+          </ion-select>
+        </ion-item>
+
+        <!-- Date Format -->
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.EXPORTS_DATE_FORMAT' | translate }}</ion-label>
+          <ion-select
+            interface="popover"
+            [disabled]="!canModifyExports()"
+            [(ngModel)]="configurations.csvExportSettings.dateFormat"
+            (ionChange)="updateConfigurations()"
+          >
+            <ion-select-option value="YYYY-MM-DD">YYYY-MM-DD (ISO)</ion-select-option>
+            <ion-select-option value="DD.MM.YYYY">DD.MM.YYYY (PL / EU)</ion-select-option>
+            <ion-select-option value="DD/MM/YYYY">DD/MM/YYYY</ion-select-option>
+          </ion-select>
+        </ion-item>
+
+        <!-- Decimal Separator -->
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.EXPORTS_DECIMAL_SEPARATOR' | translate }}</ion-label>
+          <ion-select
+            interface="popover"
+            [disabled]="!canModifyExports()"
+            [(ngModel)]="configurations.csvExportSettings.decimalSeparator"
+            (ionChange)="updateConfigurations()"
+          >
+            <ion-select-option value=",">{{ 'CONFIGURATIONS.EXPORTS_DECIMAL_COMMA' | translate }}</ion-select-option>
+            <ion-select-option value=".">{{ 'CONFIGURATIONS.EXPORTS_DECIMAL_DOT' | translate }}</ion-select-option>
+          </ion-select>
+        </ion-item>
+
+        <!-- Boolean Values Format -->
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.EXPORTS_BOOLEAN_FORMAT' | translate }}</ion-label>
+          <ion-select
+            interface="popover"
+            [disabled]="!canModifyExports()"
+            [(ngModel)]="configurations.csvExportSettings.booleanFormat"
+            (ionChange)="updateConfigurations()"
+          >
+            <ion-select-option value="TRUE_FALSE">{{ 'CONFIGURATIONS.EXPORTS_BOOLEAN_TRUE_FALSE' | translate }}</ion-select-option>
+            <ion-select-option value="1_0">{{ 'CONFIGURATIONS.EXPORTS_BOOLEAN_1_0' | translate }}</ion-select-option>
+          </ion-select>
+        </ion-item>
+
+        <!-- UTF-8 BOM Toggle -->
+        <ion-item>
+          <ion-label class="ion-text-wrap">
+            {{ 'CONFIGURATIONS.EXPORTS_INCLUDE_BOM' | translate }}
+            <p>{{ 'CONFIGURATIONS.EXPORTS_INCLUDE_BOM_I' | translate }}</p>
+          </ion-label>
+          <ion-toggle
+            slot="end"
+            [disabled]="!canModifyExports()"
+            [(ngModel)]="configurations.csvExportSettings.includeBom"
+            (ionChange)="updateConfigurations()"
+          ></ion-toggle>
+        </ion-item>
+      </ion-list>
+
+      <!-- Columns & Headers -->
+      <ion-list class="aList ion-margin-top">
+        <ion-list-header>
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.EXPORTS_COLUMNS_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.EXPORTS_COLUMNS_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
+
+        <!-- Actions & Category Filter Chips -->
+        <div class="exportActionsBar ion-padding-horizontal">
+          <div class="categoryFilterSegment">
+            <ion-segment
+              [scrollable]="true"
+              [(ngModel)]="selectedExportCategory"
+              class="subFilterSegment"
+            >
+              <ion-segment-button *ngFor="let cat of exportCategories" [value]="cat">
+                <ion-label>{{ 'CONFIGURATIONS.EXPORTS_CATEGORIES.' + cat | translate }}</ion-label>
+              </ion-segment-button>
+            </ion-segment>
+          </div>
+
+          <div class="exportButtonsRow" *ngIf="canModifyExports()">
+            <ion-button
+              size="small"
+              fill="outline"
+              (click)="setAllExportColumns(true)"
+              [disabled]="isAllExportColumnsEnabled"
+            >
+              <ion-icon name="checkmark-done-outline" slot="start"></ion-icon>
+              {{ 'CONFIGURATIONS.EXPORTS_SELECT_ALL' | translate }}
+            </ion-button>
+            <ion-button
+              size="small"
+              fill="outline"
+              color="medium"
+              (click)="setAllExportColumns(false)"
+            >
+              <ion-icon name="close-outline" slot="start"></ion-icon>
+              {{ 'CONFIGURATIONS.EXPORTS_DESELECT_ALL' | translate }}
+            </ion-button>
+            <ion-button
+              size="small"
+              fill="clear"
+              color="warning"
+              (click)="resetExportSettingsConfirm()"
+            >
+              <ion-icon name="refresh-outline" slot="start"></ion-icon>
+              {{ 'COMMON.RESET_TO_DEFAULTS' | translate }}
+            </ion-button>
+          </div>
+        </div>
+
+        <!-- Language switcher for header editing (EN / PL) -->
+        <div class="headerLangTabs ion-padding-horizontal ion-margin-top">
+          <ion-segment [(ngModel)]="exportHeaderLangTab" class="subFilterSegment">
+            <ion-segment-button value="en">
+              <ion-label>{{ 'CONFIGURATIONS.EXPORTS_HEADER_EN' | translate }}</ion-label>
+            </ion-segment-button>
+            <ion-segment-button value="pl">
+              <ion-label>{{ 'CONFIGURATIONS.EXPORTS_HEADER_PL' | translate }}</ion-label>
+            </ion-segment-button>
+          </ion-segment>
+        </div>
+
+        <!-- Reorderable List of Columns -->
+        <ion-reorder-group
+          [disabled]="!canModifyExports()"
+          (ionItemReorder)="reorderExportColumns($event)"
+        >
+          <ion-item
+            *ngFor="let col of filteredExportColumns; trackBy: trackByColumnId"
+            class="exportColumnItem"
+          >
+            <!-- Checkbox -->
+            <ion-checkbox
+              slot="start"
+              [disabled]="!canModifyExports()"
+              [checked]="col.enabled"
+              (ionChange)="toggleExportColumn(col.id)"
+            ></ion-checkbox>
+
+            <ion-label class="exportColLabel">
+              <div class="exportColMeta">
+                <span class="exportColCategoryBadge">
+                  {{ 'CONFIGURATIONS.EXPORTS_CATEGORIES.' + col.category | translate }}
+                </span>
+                <span class="exportColKey">{{ col.id }}</span>
+              </div>
+              <p class="exportDefaultHeader">
+                {{ 'CONFIGURATIONS.EXPORTS_DEFAULT_HEADER' | translate: { header: exportHeaderLangTab === 'pl' ? col.defaultHeader.pl : col.defaultHeader.en } }}
+              </p>
+            </ion-label>
+
+            <!-- Custom Header Input -->
+            <div class="customHeaderInputWrap" slot="end" *ngIf="canModifyExports()">
+              <ion-input
+                class="customHeaderInput"
+                type="text"
+                [placeholder]="exportHeaderLangTab === 'pl' ? col.defaultHeader.pl : col.defaultHeader.en"
+                [value]="col.customHeader ? (exportHeaderLangTab === 'pl' ? (col.customHeader.pl || '') : (col.customHeader.en || '')) : ''"
+                (ionBlur)="onCustomHeaderChange(col, exportHeaderLangTab, $event.target.value)"
+              ></ion-input>
+            </div>
+
+            <div class="customHeaderReadonly" slot="end" *ngIf="!canModifyExports()">
+              <span class="customHeaderDisplay">
+                {{ col.customHeader ? (exportHeaderLangTab === 'pl' ? (col.customHeader.pl || col.defaultHeader.pl) : (col.customHeader.en || col.defaultHeader.en)) : (exportHeaderLangTab === 'pl' ? col.defaultHeader.pl : col.defaultHeader.en) }}
+              </span>
+            </div>
+
+            <!-- Reorder Handle -->
+            <ion-reorder slot="end" *ngIf="canModifyExports()"></ion-reorder>
+          </ion-item>
+        </ion-reorder-group>
+      </ion-list>
+
+      <!-- Live CSV Preview -->
+      <ion-list class="aList ion-margin-top">
+        <ion-list-header>
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.EXPORTS_PREVIEW_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.EXPORTS_PREVIEW_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
+
+        <div class="exportPreviewContainer ion-padding">
+          <pre class="exportPreviewCode"><code>{{ exportCsvPreview }}</code></pre>
+        </div>
+      </ion-list>
+      </div>
+
+      <!-- SUBTAB 2: BANK TRANSFERS EXPORT (.TXT / ERSTE BANK) -->
+      <div *ngIf="exportSubtab === 'BANK'">
+        <!-- Bank Transfer Export Settings (.txt / Erste Bank Polska) -->
+        <ion-list class="aList" *ngIf="configurations.bankExportSettings">
+        <ion-list-header>
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.BANK_EXPORT_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.BANK_EXPORT_SUBTITLE' | translate }}</p>
+          </ion-label>
+          <ion-button
+            fill="clear"
+            size="small"
+            color="medium"
+            *ngIf="canModifyExports()"
+            (click)="resetBankExportSettings()"
+          >
+            <ion-icon name="refresh-outline" slot="start"></ion-icon>
+            {{ 'CONFIGURATIONS.BANK_EXPORT_RESET' | translate }}
+          </ion-button>
+        </ion-list-header>
+
+        <!-- Sender Bank Account Number -->
+        <ion-item>
+          <ion-label position="stacked">
+            {{ 'CONFIGURATIONS.BANK_EXPORT_SENDER_ACCOUNT' | translate }}
+          </ion-label>
+          <ion-input
+            type="text"
+            class="font-mono"
+            [disabled]="!canModifyExports()"
+            [(ngModel)]="configurations.bankExportSettings.senderAccountNumber"
+            (ionInput)="onBankSenderAccountInput($event)"
+            (ionBlur)="updateConfigurations()"
+            placeholder="00 0000 0000 0000 0000 0000 0000"
+          ></ion-input>
+          <ion-note slot="helper">{{ 'CONFIGURATIONS.BANK_EXPORT_SENDER_ACCOUNT_I' | translate }}</ion-note>
+          <ion-note slot="error" *ngIf="!isBankSenderAccountValid()">
+            {{ 'CONFIGURATIONS.BANK_EXPORT_INVALID_ACCOUNT' | translate }}
+          </ion-note>
+        </ion-item>
+
+        <!-- Granularity / Grouping -->
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.BANK_EXPORT_GROUPING' | translate }}</ion-label>
+          <ion-select
+            interface="popover"
+            [disabled]="!canModifyExports()"
+            [(ngModel)]="configurations.bankExportSettings.grouping"
+            (ionChange)="updateConfigurations()"
+          >
+            <ion-select-option value="PER_DOCUMENT">{{ 'CONFIGURATIONS.BANK_EXPORT_GROUPING_DOC' | translate }}</ion-select-option>
+            <ion-select-option value="PER_REQUEST">{{ 'CONFIGURATIONS.BANK_EXPORT_GROUPING_REQ' | translate }}</ion-select-option>
+          </ion-select>
+          <ion-note slot="helper">{{ 'CONFIGURATIONS.BANK_EXPORT_GROUPING_I' | translate }}</ion-note>
+        </ion-item>
+
+        <!-- Transfer Type (Elixir) -->
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.BANK_EXPORT_TRANSFER_TYPE' | translate }}</ion-label>
+          <ion-select
+            interface="popover"
+            [disabled]="!canModifyExports()"
+            [(ngModel)]="configurations.bankExportSettings.transferType"
+            (ionChange)="updateConfigurations()"
+          >
+            <ion-select-option value="1">{{ 'CONFIGURATIONS.BANK_EXPORT_TYPE_STANDARD' | translate }} (1 - Standard Elixir)</ion-select-option>
+            <ion-select-option value="6">{{ 'CONFIGURATIONS.BANK_EXPORT_TYPE_EXPRESS' | translate }} (6 - Express Elixir)</ion-select-option>
+            <ion-select-option value="8">{{ 'CONFIGURATIONS.BANK_EXPORT_TYPE_SORBNET' | translate }} (8 - Sorbnet)</ion-select-option>
+          </ion-select>
+        </ion-item>
+
+        <!-- Template Version & Package Type -->
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.BANK_EXPORT_TEMPLATE_VERSION' | translate }}</ion-label>
+          <ion-input
+            type="text"
+            class="font-mono"
+            [disabled]="!canModifyExports()"
+            [(ngModel)]="configurations.bankExportSettings.templateVersion"
+            (ionBlur)="updateConfigurations()"
+            placeholder="4120414"
+          ></ion-input>
+          <ion-note slot="helper">{{ 'CONFIGURATIONS.BANK_EXPORT_TEMPLATE_VERSION_I' | translate }}</ion-note>
+        </ion-item>
+
+        <!-- Include Execution Date Toggle -->
+        <ion-item>
+          <ion-label class="ion-text-wrap">
+            {{ 'CONFIGURATIONS.BANK_EXPORT_INCLUDE_DATE' | translate }}
+            <p>{{ 'CONFIGURATIONS.BANK_EXPORT_INCLUDE_DATE_I' | translate }}</p>
+          </ion-label>
+          <ion-toggle
+            slot="end"
+            [disabled]="!canModifyExports()"
+            [(ngModel)]="configurations.bankExportSettings.includeExecutionDate"
+            (ionChange)="updateConfigurations()"
+          ></ion-toggle>
+        </ion-item>
+
+        <!-- Include Address Toggle -->
+        <ion-item>
+          <ion-label class="ion-text-wrap">
+            {{ 'CONFIGURATIONS.BANK_EXPORT_INCLUDE_ADDRESS' | translate }}
+            <p>{{ 'CONFIGURATIONS.BANK_EXPORT_INCLUDE_ADDRESS_I' | translate }}</p>
+          </ion-label>
+          <ion-toggle
+            slot="end"
+            [disabled]="!canModifyExports()"
+            [(ngModel)]="configurations.bankExportSettings.includeAddress"
+            (ionChange)="updateConfigurations()"
+          ></ion-toggle>
+        </ion-item>
+
+        <!-- Warn on Unresolved Placeholders Toggle -->
+        <ion-item>
+          <ion-label class="ion-text-wrap">
+            {{ 'CONFIGURATIONS.BANK_EXPORT_DETECT_PLACEHOLDERS' | translate }}
+            <p>{{ 'CONFIGURATIONS.BANK_EXPORT_DETECT_PLACEHOLDERS_I' | translate }}</p>
+          </ion-label>
+          <ion-toggle
+            slot="end"
+            [disabled]="!canModifyExports()"
+            [(ngModel)]="configurations.bankExportSettings.detectUnresolvedPlaceholders"
+            (ionChange)="updateConfigurations()"
+          ></ion-toggle>
+        </ion-item>
+
+        <!-- Placeholder Tag Input -->
+        <ion-item *ngIf="configurations.bankExportSettings.detectUnresolvedPlaceholders !== false">
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.BANK_EXPORT_PLACEHOLDER_TAG' | translate }}</ion-label>
+          <ion-input
+            type="text"
+            class="font-mono"
+            maxlength="20"
+            [disabled]="!canModifyExports()"
+            [(ngModel)]="configurations.bankExportSettings.unresolvedPlaceholderTag"
+            (ionBlur)="updateConfigurations()"
+            placeholder="XX"
+          ></ion-input>
+          <ion-note slot="helper">{{ 'CONFIGURATIONS.BANK_EXPORT_PLACEHOLDER_TAG_I' | translate }}</ion-note>
+        </ion-item>
+      </ion-list>
+
+      <!-- Bank Transfer Title Templates -->
+      <ion-list class="aList ion-margin-top" *ngIf="configurations.bankExportSettings">
+        <ion-list-header>
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.BANK_EXPORT_TITLES_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.BANK_EXPORT_TITLES_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
+
+        <!-- Variable Explanation Card -->
+        <div class="templateVariablesCard">
+          <div class="cardHeader">
+            <ion-icon name="information-circle-outline"></ion-icon>
+            <span class="cardTitle">{{ 'CONFIGURATIONS.BANK_EXPORT_VARIABLES_TITLE' | translate }}</span>
+          </div>
+          <div class="variablesGrid">
+            <div class="varItem">
+              <span class="varToken font-mono">&#123;displayId&#125;</span>
+              <span class="varDesc">{{ 'CONFIGURATIONS.BANK_VAR_DISPLAY_ID' | translate }}</span>
+            </div>
+            <div class="varItem">
+              <span class="varToken font-mono">&#123;year&#125;</span>
+              <span class="varDesc">{{ 'CONFIGURATIONS.BANK_VAR_YEAR' | translate }}</span>
+            </div>
+            <div class="varItem">
+              <span class="varToken font-mono">&#123;applicantName&#125;</span>
+              <span class="varDesc">{{ 'CONFIGURATIONS.BANK_VAR_APPLICANT_NAME' | translate }}</span>
+            </div>
+            <div class="varItem">
+              <span class="varToken font-mono">&#123;invoiceNumber&#125;</span>
+              <span class="varDesc">{{ 'CONFIGURATIONS.BANK_VAR_INVOICE_NUMBER' | translate }}</span>
+            </div>
+            <div class="varItem">
+              <span class="varToken font-mono">&#123;invoiceNumbers&#125;</span>
+              <span class="varDesc">{{ 'CONFIGURATIONS.BANK_VAR_INVOICE_NUMBERS' | translate }}</span>
+            </div>
+            <div class="varItem">
+              <span class="varToken font-mono">&#123;ksefNumber&#125;</span>
+              <span class="varDesc">{{ 'CONFIGURATIONS.BANK_VAR_KSEF_NUMBER' | translate }}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Invoice Reimbursement (Single Invoice) -->
+        <ion-item class="templateEditorItem">
+          <ion-label position="stacked">
+            {{ 'CONFIGURATIONS.BANK_TITLE_REIMBURSEMENT' | translate }}
+          </ion-label>
+          <ion-input
+            type="text"
+            [disabled]="!canModifyExports()"
+            [(ngModel)]="configurations.bankExportSettings.reimbursementTitleTemplate"
+            (ionBlur)="updateConfigurations()"
+            maxlength="140"
+          ></ion-input>
+          <div class="templateChipBar" *ngIf="canModifyExports()">
+            <span class="chipLabel">{{ 'CONFIGURATIONS.INSERT_PLACEHOLDER' | translate }}:</span>
+            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('reimbursementTitleTemplate', '{invoiceNumber}')" [innerText]="'{invoiceNumber}'"></ion-chip>
+            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('reimbursementTitleTemplate', '{ksefNumber}')" [innerText]="'{ksefNumber}'"></ion-chip>
+            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('reimbursementTitleTemplate', '{year}')" [innerText]="'{year}'"></ion-chip>
+            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('reimbursementTitleTemplate', '{displayId}')" [innerText]="'{displayId}'"></ion-chip>
+            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('reimbursementTitleTemplate', '{applicantName}')" [innerText]="'{applicantName}'"></ion-chip>
+          </div>
+        </ion-item>
+
+        <!-- Invoice Reimbursement (Multiple Invoices Aggregated) -->
+        <ion-item class="templateEditorItem">
+          <ion-label position="stacked">
+            {{ 'CONFIGURATIONS.BANK_TITLE_REIMBURSEMENT_MULTIPLE' | translate }}
+          </ion-label>
+          <ion-input
+            type="text"
+            [disabled]="!canModifyExports()"
+            [(ngModel)]="configurations.bankExportSettings.reimbursementMultipleTitleTemplate"
+            (ionBlur)="updateConfigurations()"
+            maxlength="140"
+          ></ion-input>
+          <div class="templateChipBar" *ngIf="canModifyExports()">
+            <span class="chipLabel">{{ 'CONFIGURATIONS.INSERT_PLACEHOLDER' | translate }}:</span>
+            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('reimbursementMultipleTitleTemplate', '{invoiceNumbers}')" [innerText]="'{invoiceNumbers}'"></ion-chip>
+            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('reimbursementMultipleTitleTemplate', '{year}')" [innerText]="'{year}'"></ion-chip>
+            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('reimbursementMultipleTitleTemplate', '{displayId}')" [innerText]="'{displayId}'"></ion-chip>
+            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('reimbursementMultipleTitleTemplate', '{applicantName}')" [innerText]="'{applicantName}'"></ion-chip>
+          </div>
+        </ion-item>
+
+        <!-- Invoice to Pay -->
+        <ion-item class="templateEditorItem">
+          <ion-label position="stacked">
+            {{ 'CONFIGURATIONS.BANK_TITLE_INVOICE_TO_PAY' | translate }}
+          </ion-label>
+          <ion-input
+            type="text"
+            [disabled]="!canModifyExports()"
+            [(ngModel)]="configurations.bankExportSettings.invoiceToPayTitleTemplate"
+            (ionBlur)="updateConfigurations()"
+            maxlength="140"
+          ></ion-input>
+          <div class="templateChipBar" *ngIf="canModifyExports()">
+            <span class="chipLabel">{{ 'CONFIGURATIONS.INSERT_PLACEHOLDER' | translate }}:</span>
+            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('invoiceToPayTitleTemplate', '{invoiceNumber}')" [innerText]="'{invoiceNumber}'"></ion-chip>
+            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('invoiceToPayTitleTemplate', '{ksefNumber}')" [innerText]="'{ksefNumber}'"></ion-chip>
+          </div>
+        </ion-item>
+
+        <!-- Advance Payment -->
+        <ion-item class="templateEditorItem">
+          <ion-label position="stacked">
+            {{ 'CONFIGURATIONS.BANK_TITLE_ADVANCE' | translate }}
+          </ion-label>
+          <ion-input
+            type="text"
+            [disabled]="!canModifyExports()"
+            [(ngModel)]="configurations.bankExportSettings.advanceTitleTemplate"
+            (ionBlur)="updateConfigurations()"
+            maxlength="140"
+          ></ion-input>
+          <div class="templateChipBar" *ngIf="canModifyExports()">
+            <span class="chipLabel">{{ 'CONFIGURATIONS.INSERT_PLACEHOLDER' | translate }}:</span>
+            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('advanceTitleTemplate', '{year}')" [innerText]="'{year}'"></ion-chip>
+            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('advanceTitleTemplate', '{displayId}')" [innerText]="'{displayId}'"></ion-chip>
+            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('advanceTitleTemplate', '{applicantName}')" [innerText]="'{applicantName}'"></ion-chip>
+          </div>
+        </ion-item>
+
+        <!-- Delegation Settlement -->
+        <ion-item class="templateEditorItem">
+          <ion-label position="stacked">
+            {{ 'CONFIGURATIONS.BANK_TITLE_DELEGATION' | translate }}
+          </ion-label>
+          <ion-input
+            type="text"
+            [disabled]="!canModifyExports()"
+            [(ngModel)]="configurations.bankExportSettings.delegationTitleTemplate"
+            (ionBlur)="updateConfigurations()"
+            maxlength="140"
+          ></ion-input>
+          <div class="templateChipBar" *ngIf="canModifyExports()">
+            <span class="chipLabel">{{ 'CONFIGURATIONS.INSERT_PLACEHOLDER' | translate }}:</span>
+            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('delegationTitleTemplate', '{year}')" [innerText]="'{year}'"></ion-chip>
+            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('delegationTitleTemplate', '{displayId}')" [innerText]="'{displayId}'"></ion-chip>
+            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('delegationTitleTemplate', '{applicantName}')" [innerText]="'{applicantName}'"></ion-chip>
+          </div>
+        </ion-item>
+      </ion-list>
+
+      <!-- Live Erste Bank .txt Preview -->
+      <ion-list class="aList ion-margin-top" *ngIf="configurations.bankExportSettings">
+        <ion-list-header>
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.BANK_EXPORT_PREVIEW_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.BANK_EXPORT_PREVIEW_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
+
+        <div class="exportPreviewContainer ion-padding">
+          <pre class="exportPreviewCode"><code>{{ exportBankPreview }}</code></pre>
+        </div>
+      </ion-list>
+      </div>
+    </div>
+
+    <!-- SUBTAB: OPTIONS -->
+    <ion-list class="aList" *ngIf="pageSection === 'OPTIONS'">
+      <ion-list-header>
+        <ion-label>
+          <h2>{{ 'CONFIGURATIONS.DISPLAY_OPTIONS' | translate }}</h2>
+          <p>{{ 'CONFIGURATIONS.DISPLAY_OPTIONS_I' | translate }}</p>
+        </ion-label>
+      </ion-list-header>
+
+      <!-- Language Mode (Forced Language) -->
+      <ion-item>
+        <ion-label position="stacked">
+          {{ 'CONFIGURATIONS.LANGUAGE_MODE' | translate }}
+        </ion-label>
+        <ion-select
+          interface="popover"
+          [disabled]="!canModifyOptions()"
+          [value]="configurations.forcedLanguage || 'ALL'"
+          (ionChange)="onForcedLanguageChange($event.detail.value)"
+        >
+          <ion-select-option value="ALL">{{ 'CONFIGURATIONS.LANGUAGES.ALL' | translate }}</ion-select-option>
+          <ion-select-option value="en">{{ 'CONFIGURATIONS.LANGUAGES.EN_ONLY' | translate }}</ion-select-option>
+          <ion-select-option value="pl">{{ 'CONFIGURATIONS.LANGUAGES.PL_ONLY' | translate }}</ion-select-option>
+        </ion-select>
+        <ion-note slot="helper">{{ 'CONFIGURATIONS.LANGUAGE_MODE_I' | translate }}</ion-note>
+      </ion-item>
+
+      <!-- Number Format Mode -->
+      <ion-item>
+        <ion-label position="stacked">
+          {{ 'CONFIGURATIONS.NUMBER_FORMAT_MODE' | translate }}
+        </ion-label>
+        <ion-select
+          interface="popover"
+          [disabled]="!canModifyOptions()"
+          [value]="configurations.numberFormatMode || 'MATCH_LANGUAGE'"
+          (ionChange)="onNumberFormatModeChange($event.detail.value)"
+        >
+          <ion-select-option value="MATCH_LANGUAGE">
+            {{ 'CONFIGURATIONS.NUMBER_FORMAT_MODES.MATCH_LANGUAGE' | translate }}
+          </ion-select-option>
+          <ion-select-option value="pl">
+            {{ 'CONFIGURATIONS.NUMBER_FORMAT_MODES.PL' | translate }}
+          </ion-select-option>
+          <ion-select-option value="en">
+            {{ 'CONFIGURATIONS.NUMBER_FORMAT_MODES.EN' | translate }}
+          </ion-select-option>
+        </ion-select>
+        <ion-note slot="helper">{{ 'CONFIGURATIONS.NUMBER_FORMAT_MODE_I' | translate }}</ion-note>
+      </ion-item>
+
+      <!-- Date Format -->
+      <ion-item>
+        <ion-label position="stacked">
+          {{ 'CONFIGURATIONS.DATE_FORMAT' | translate }}
+        </ion-label>
+        <ion-select
+          interface="popover"
+          [disabled]="!canModifyOptions()"
+          [value]="configurations.dateFormat || 'DD.MM.YYYY'"
+          (ionChange)="onDateFormatChange($event.detail.value)"
+        >
+          <ion-select-option value="DD.MM.YYYY">
+            {{ 'CONFIGURATIONS.DATE_FORMATS.DD_MM_YYYY' | translate }}
+          </ion-select-option>
+          <ion-select-option value="YYYY-MM-DD">
+            {{ 'CONFIGURATIONS.DATE_FORMATS.YYYY_MM_DD' | translate }}
+          </ion-select-option>
+          <ion-select-option value="DD/MM/YYYY">
+            {{ 'CONFIGURATIONS.DATE_FORMATS.DD_SLASH_MM_YYYY' | translate }}
+          </ion-select-option>
+        </ion-select>
+        <ion-note slot="helper">{{ 'CONFIGURATIONS.DATE_FORMAT_I' | translate }}</ion-note>
+      </ion-item>
+
+      <!-- App Title (English) -->
+      <ion-item *ngIf="isLanguageAvailable('en')">
+        <ion-label position="stacked">{{ 'CONFIGURATIONS.APP_TITLE_EN' | translate }}</ion-label>
+        <ion-input readonly [(ngModel)]="configurations.appTitle.en"></ion-input>
+        <ion-button slot="end" fill="clear" color="medium" class="ion-margin-top" *ngIf="canModifyOptions()" (click)="changeAppTitle('en')">
+          <ion-icon name="pencil" slot="icon-only"></ion-icon>
+        </ion-button>
+      </ion-item>
+
+      <!-- App Title (Polish) -->
+      <ion-item *ngIf="isLanguageAvailable('pl')">
+        <ion-label position="stacked">{{ 'CONFIGURATIONS.APP_TITLE_PL' | translate }}</ion-label>
+        <ion-input readonly [(ngModel)]="configurations.appTitle.pl"></ion-input>
+        <ion-button slot="end" fill="clear" color="medium" class="ion-margin-top" *ngIf="canModifyOptions()" (click)="changeAppTitle('pl')">
+          <ion-icon name="pencil" slot="icon-only"></ion-icon>
+        </ion-button>
+      </ion-item>
+
+      <!-- App Organisation (English) -->
+      <ion-item *ngIf="isLanguageAvailable('en')">
+        <ion-label position="stacked">{{ 'CONFIGURATIONS.APP_ORGANISATION_EN' | translate }}</ion-label>
+        <ion-input readonly [(ngModel)]="configurations.appOrganisation.en"></ion-input>
+        <ion-button slot="end" fill="clear" color="medium" class="ion-margin-top" *ngIf="canModifyOptions()" (click)="changeAppOrganisation('en')">
+          <ion-icon name="pencil" slot="icon-only"></ion-icon>
+        </ion-button>
+      </ion-item>
+
+      <!-- App Organisation (Polish) -->
+      <ion-item *ngIf="isLanguageAvailable('pl')">
+        <ion-label position="stacked">{{ 'CONFIGURATIONS.APP_ORGANISATION_PL' | translate }}</ion-label>
+        <ion-input readonly [(ngModel)]="configurations.appOrganisation.pl"></ion-input>
+        <ion-button slot="end" fill="clear" color="medium" class="ion-margin-top" *ngIf="canModifyOptions()" (click)="changeAppOrganisation('pl')">
+          <ion-icon name="pencil" slot="icon-only"></ion-icon>
+        </ion-button>
+      </ion-item>
+
+      <!-- Support Email -->
+      <ion-item>
+        <ion-label position="stacked">{{ 'CONFIGURATIONS.SUPPORT_EMAIL' | translate }}</ion-label>
+        <ion-input readonly [(ngModel)]="configurations.supportEmail"></ion-input>
+        <ion-button slot="end" fill="clear" color="medium" class="ion-margin-top" *ngIf="canModifyOptions()" (click)="changeSupportEmail()">
+          <ion-icon name="pencil" slot="icon-only"></ion-icon>
+        </ion-button>
+        <ion-button
+          slot="end"
+          fill="clear"
+          color="danger"
+          class="ion-margin-top"
+          *ngIf="canModifyOptions() && configurations.supportEmail?.trim()"
+          (click)="clearSupportEmail()"
+          [title]="'COMMON.DELETE' | translate"
+        >
+          <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
+        </ion-button>
+      </ion-item>
+
+      <!-- App Logo Light Mode -->
+      <ion-item>
+        <ion-label class="ion-text-wrap">
+          {{ 'CONFIGURATIONS.APP_LOGO_LIGHT' | translate }}
+          <p>{{ 'CONFIGURATIONS.APP_LOGO_LIGHT_I' | translate }}</p>
+        </ion-label>
+        <ion-thumbnail slot="end" class="logoThumbnail">
+          <ion-img [src]="configurations.appLogoURL || app.getIcon()"></ion-img>
+        </ion-thumbnail>
+        <input #appLogoInput type="file" accept="image/*" style="display: none" (change)="uploadAppLogo($event)" />
+        <ion-button slot="end" fill="clear" color="medium" *ngIf="canModifyOptions()" (click)="appLogoInput.click()">
+          <ion-icon name="cloud-upload-outline" slot="icon-only"></ion-icon>
+        </ion-button>
+        <ion-button slot="end" fill="clear" color="danger" (click)="resetAppLogo()" *ngIf="canModifyOptions() && configurations.appLogoURL">
+          <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
+        </ion-button>
+      </ion-item>
+
+      <!-- App Logo Dark Mode -->
+      <ion-item>
+        <ion-label class="ion-text-wrap">
+          {{ 'CONFIGURATIONS.APP_LOGO_DARK' | translate }}
+          <p>{{ 'CONFIGURATIONS.APP_LOGO_DARK_I' | translate }}</p>
+        </ion-label>
+        <ion-thumbnail slot="end" class="logoThumbnail darkThumbnail">
+          <ion-img [src]="configurations.appLogoURLDarkMode || app.getIcon(true)"></ion-img>
+        </ion-thumbnail>
+        <input #appLogoDarkModeInput type="file" accept="image/*" style="display: none" (change)="uploadAppLogo($event, true)" />
+        <ion-button slot="end" fill="clear" color="medium" *ngIf="canModifyOptions()" (click)="appLogoDarkModeInput.click()">
+          <ion-icon name="cloud-upload-outline" slot="icon-only"></ion-icon>
+        </ion-button>
+        <ion-button slot="end" fill="clear" color="danger" (click)="resetAppLogo(true)" *ngIf="canModifyOptions() && configurations.appLogoURLDarkMode">
+          <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
+        </ion-button>
+      </ion-item>
+
+      <!-- App Logo Email -->
+      <ion-item>
+        <ion-label class="ion-text-wrap">
+          {{ 'CONFIGURATIONS.APP_LOGO_EMAIL' | translate }}
+          <p>{{ 'CONFIGURATIONS.APP_LOGO_EMAIL_I' | translate }}</p>
+        </ion-label>
+        <ion-thumbnail slot="end" class="logoThumbnail">
+          <ion-img [src]="getAppLogoEmailSrc()"></ion-img>
+        </ion-thumbnail>
+        <input #appLogoEmailInput type="file" accept="image/*" style="display: none" (change)="uploadAppLogoEmail($event)" />
+        <ion-button slot="end" fill="clear" color="medium" *ngIf="canModifyOptions()" (click)="appLogoEmailInput.click()">
+          <ion-icon name="cloud-upload-outline" slot="icon-only"></ion-icon>
+        </ion-button>
+        <ion-button slot="end" fill="clear" color="danger" (click)="resetAppLogoEmail()" *ngIf="canModifyOptions() && configurations.appLogoURLEmail">
+          <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
+        </ion-button>
+      </ion-item>
+
+      <!-- Organisation Logo -->
+      <ion-item>
+        <ion-label class="ion-text-wrap">
+          {{ 'CONFIGURATIONS.ORGANISATION_LOGO' | translate }}
+          <p>{{ 'CONFIGURATIONS.ORGANISATION_LOGO_I' | translate }}</p>
+        </ion-label>
+        <ion-thumbnail slot="end" class="logoThumbnail">
+          <ion-img [src]="configurations.organisationLogoURL || app.getOrganisationLogo()"></ion-img>
+        </ion-thumbnail>
+        <input #organisationLogoInput type="file" accept="image/*" style="display: none" (change)="uploadOrganisationLogo($event)" />
+        <ion-button slot="end" fill="clear" color="medium" *ngIf="canModifyOptions()" (click)="organisationLogoInput.click()">
+          <ion-icon name="cloud-upload-outline" slot="icon-only"></ion-icon>
+        </ion-button>
+        <ion-button slot="end" fill="clear" color="danger" (click)="resetOrganisationLogo()" *ngIf="canModifyOptions() && configurations.organisationLogoURL">
+          <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
+        </ion-button>
+      </ion-item>
+
+
+      <!-- Users Origin Display Preference -->
+      <ion-item>
+        <ion-label position="stacked">{{ 'CONFIGURATIONS.ORIGIN_DISPLAY_PREFERENCE' | translate }}</ion-label>
+        <ion-select
+          interface="popover"
+          [disabled]="!canModifyOptions()"
+          [(ngModel)]="configurations.usersOriginDisplay"
+          (ionChange)="updateConfigurations()"
+        >
+          <ion-select-option *ngFor="let opt of usersOriginDisplayOptions" [value]="opt.value">
+            {{ 'CONFIGURATIONS.ORIGIN_DISPLAY_PREFERENCES.' + opt.key | translate }}
+          </ion-select-option>
+        </ion-select>
+        <ion-note slot="helper">{{ 'CONFIGURATIONS.ORIGIN_DISPLAY_PREFERENCE_I' | translate }}</ion-note>
+      </ion-item>
+
+      <!-- Timezone -->
+      <ion-item>
+        <ion-label position="stacked">{{ 'CONFIGURATIONS.TIMEZONE_OF_REFERENCE' | translate }}</ion-label>
+        <ion-select interface="popover" [disabled]="!canModifyOptions()" [(ngModel)]="configurations.timezone" (ionChange)="updateConfigurations()">
+          <ion-select-option *ngFor="let tz of timezones" [value]="tz">{{ tz }}</ion-select-option>
+        </ion-select>
+      </ion-item>
+    </ion-list>
+
+    <!-- SUBTAB: OPTIONS - APPLICATION LOCKING -->
+    <ion-list class="aList" *ngIf="pageSection === 'OPTIONS'">
+      <ion-list-header>
+        <ion-label>
+          <h2>{{ 'CONFIGURATIONS.APP_LOCK_SECTION' | translate }}</h2>
+          <p>{{ 'CONFIGURATIONS.APP_LOCK_SECTION_I' | translate }}</p>
+        </ion-label>
+      </ion-list-header>
+
+      <!-- App Lock Toggle -->
+      <ion-item>
+        <ion-label class="ion-text-wrap">
+          {{ 'CONFIGURATIONS.APP_LOCK' | translate }}
+          <p>{{ 'CONFIGURATIONS.APP_LOCK_I' | translate }}</p>
+        </ion-label>
+        <ion-toggle
+          slot="end"
+          [disabled]="!canModifyOptions()"
+          [checked]="configurations.appLocked"
+          (click)="$event.preventDefault(); toggleAppLock()"
+        ></ion-toggle>
+      </ion-item>
+
+      <!-- Default Lock Message (works the same as default guest instructions) -->
+      <ion-item button detail (click)="changeAppLockMessage()" [disabled]="!canModifyOptions()">
+        <ion-label class="ion-text-wrap">
+          <h2>{{ 'CONFIGURATIONS.APP_LOCK_MESSAGE' | translate }}</h2>
+          <p>{{ 'CONFIGURATIONS.APP_LOCK_MESSAGE_I' | translate }}</p>
+        </ion-label>
+      </ion-item>
+    </ion-list>
+
+    <!-- SUBTAB: OPTIONS - OAUTH ROLE OPTIONS -->
+    <ion-list class="aList" *ngIf="pageSection === 'OPTIONS'">
+      <ion-list-header>
+        <ion-label>
+          <h2>{{ 'CONFIGURATIONS.OAUTH_ROLES_SECTION' | translate }}</h2>
+          <p>{{ 'CONFIGURATIONS.OAUTH_ROLES_SECTION_I' | translate }}</p>
+        </ion-label>
+        <ion-button
+          fill="clear"
+          color="primary"
+          *ngIf="canModifyOptions()"
+          (click)="addOAuthRoleOption()"
+        >
+          <ion-icon name="add" slot="start"></ion-icon>
+          {{ 'COMMON.ADD' | translate }}
+        </ion-button>
+        <ion-button
+          fill="clear"
+          color="primary"
+          *ngIf="canModifyOptions()"
+          (click)="editOAuthRoleOptions()"
+        >
+          <ion-icon name="create-outline" slot="start"></ion-icon>
+          {{ 'COMMON.EDIT_LIST' | translate }}
+        </ion-button>
+        <ion-button
+          fill="clear"
+          color="medium"
+          *ngIf="canModifyOptions()"
+          (click)="resetOAuthRoleOptionsToDefault()"
+        >
+          <ion-icon name="refresh-outline" slot="start"></ion-icon>
+          {{ 'COMMON.RESET_TO_DEFAULTS' | translate }}
+        </ion-button>
+      </ion-list-header>
+
+      <ion-reorder-group [disabled]="!canModifyOptions()" (ionItemReorder)="reorderOAuthRoleOptions($event)">
+        <ion-item *ngFor="let role of oauthRoleOptions; let i = index; trackBy: trackByRole">
+          <ion-label class="ion-text-wrap">
+            {{ role }}
+          </ion-label>
+          <ion-button
+            slot="end"
+            fill="clear"
+            color="danger"
+            *ngIf="canModifyOptions()"
+            (click)="removeOAuthRoleOption(i)"
+          >
+            <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
+          </ion-button>
+          <ion-reorder slot="end" *ngIf="canModifyOptions()"></ion-reorder>
+        </ion-item>
+      </ion-reorder-group>
+    </ion-list>
+
+    <!-- SUBTAB: OPTIONS - PAGE SECTIONS ORDER (Users with full configurations rights) -->
+    <ion-list class="aList" *ngIf="pageSection === 'OPTIONS' && canReorderPageSections()">
+      <ion-list-header>
+        <ion-label>
+          <h2>{{ 'CONFIGURATIONS.PAGE_SECTIONS_ORDER' | translate }}</h2>
+          <p>{{ 'CONFIGURATIONS.PAGE_SECTIONS_ORDER_I' | translate }}</p>
+        </ion-label>
+        <ion-button
+          fill="clear"
+          size="small"
+          color="medium"
+          [disabled]="isPageSectionsDefaultOrder()"
+          (click)="resetPageSectionsOrder()"
+        >
+          <ion-icon name="refresh-outline" slot="start"></ion-icon>
+          {{ 'COMMON.RESET' | translate }}
+        </ion-button>
+      </ion-list-header>
+      <ion-reorder-group [disabled]="false" (ionItemReorder)="reorderPageSections($event)">
+        <ion-item *ngFor="let section of pageSections; trackBy: trackBySection">
+          <ion-label>{{ 'CONFIGURATIONS.PAGE_SECTIONS.' + section | translate }}</ion-label>
+          <ion-reorder slot="end"></ion-reorder>
+        </ion-item>
+      </ion-reorder-group>
+    </ion-list>
+
+    <!-- SUBTAB: REQUESTS MODULE SETTINGS -->
+    <div *ngIf="pageSection === 'REQUESTS'">
+      <ion-list class="aList" *ngIf="configurations.requestsConfig">
+        <ion-list-header>
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.REQUESTS_MODULE_SETTINGS_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.REQUESTS_MODULE_SETTINGS_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
+
+        <!-- Max Documents Per Request -->
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.MAX_DOCUMENTS_PER_REQUEST' | translate }}</ion-label>
+          <ion-input
+            type="number"
+            min="1"
+            max="100"
+            [readonly]="!canModifyRequestsConfig()"
+            [(ngModel)]="configurations.requestsConfig.maxDocumentsPerRequest"
+            (ionChange)="updateConfigurations()"
+          ></ion-input>
+          <ion-note slot="helper">{{ 'CONFIGURATIONS.MAX_DOCUMENTS_PER_REQUEST_I' | translate }}</ion-note>
+        </ion-item>
+
+        <!-- Max Financial Gross Amount -->
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.MAX_FINANCIAL_AMOUNT' | translate }}</ion-label>
+          <ion-input
+            type="number"
+            min="100"
+            max="100000000"
+            [readonly]="!canModifyRequestsConfig()"
+            [(ngModel)]="configurations.requestsConfig.maxFinancialAmount"
+            (ionChange)="updateConfigurations()"
+          ></ion-input>
+          <ion-note slot="helper">{{ 'CONFIGURATIONS.MAX_FINANCIAL_AMOUNT_I' | translate }}</ion-note>
+        </ion-item>
+      </ion-list>
+    </div>
+
+    <!-- SUBTAB: FINANCES -->
+    <div *ngIf="pageSection === 'FINANCES'">
+      <!-- General Calculation Settings -->
+      <ion-list class="aList">
+        <ion-list-header>
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.FINANCES_GENERAL_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.FINANCES_GENERAL_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
+
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_FIRST_YEAR' | translate }}</ion-label>
+          <ion-input
+            readonly
+            [value]="configurations.financesConfig?.firstYear"
+            [placeholder]="'CONFIGURATIONS.FINANCES_FIRST_YEAR_PLACEHOLDER' | translate"
+            (click)="canModifyFinances() && changeFinancesFirstYear()"
+          ></ion-input>
+          <ion-note slot="helper">{{ 'CONFIGURATIONS.FINANCES_FIRST_YEAR_I' | translate }}</ion-note>
+          <ion-button
+            slot="end"
+            fill="clear"
+            color="medium"
+            class="ion-margin-top"
+            *ngIf="canModifyFinances()"
+            (click)="changeFinancesFirstYear()"
+            [title]="'COMMON.EDIT' | translate"
+          >
+            <ion-icon name="pencil" slot="icon-only"></ion-icon>
+          </ion-button>
+        </ion-item>
+
+        <!-- Budget Organisation (English) -->
+        <ion-item *ngIf="isLanguageAvailable('en')">
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_BUDGET_ORGANISATION_EN' | translate }}</ion-label>
+          <ion-input
+            readonly
+            [value]="configurations.financesConfig?.budgetOrganisationName?.en || 'ESN Poland'"
+            [placeholder]="'CONFIGURATIONS.FINANCES_BUDGET_ORGANISATION_EN_PH' | translate"
+            (click)="canModifyFinances() && changeBudgetOrganisationName('en')"
+          ></ion-input>
+          <ion-note slot="helper">{{ 'CONFIGURATIONS.FINANCES_BUDGET_ORGANISATION_EN_I' | translate }}</ion-note>
+          <ion-button
+            slot="end"
+            fill="clear"
+            color="medium"
+            class="ion-margin-top"
+            *ngIf="canModifyFinances()"
+            (click)="changeBudgetOrganisationName('en')"
+            [title]="'COMMON.EDIT' | translate"
+          >
+            <ion-icon name="pencil" slot="icon-only"></ion-icon>
+          </ion-button>
+        </ion-item>
+
+        <!-- Budget Organisation (Polish) -->
+        <ion-item *ngIf="isLanguageAvailable('pl')">
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_BUDGET_ORGANISATION_PL' | translate }}</ion-label>
+          <ion-input
+            readonly
+            [value]="configurations.financesConfig?.budgetOrganisationName?.pl || 'ESN Polska'"
+            [placeholder]="'CONFIGURATIONS.FINANCES_BUDGET_ORGANISATION_PL_PH' | translate"
+            (click)="canModifyFinances() && changeBudgetOrganisationName('pl')"
+          ></ion-input>
+          <ion-note slot="helper">{{ 'CONFIGURATIONS.FINANCES_BUDGET_ORGANISATION_PL_I' | translate }}</ion-note>
+          <ion-button
+            slot="end"
+            fill="clear"
+            color="medium"
+            class="ion-margin-top"
+            *ngIf="canModifyFinances()"
+            (click)="changeBudgetOrganisationName('pl')"
+            [title]="'COMMON.EDIT' | translate"
+          >
+            <ion-icon name="pencil" slot="icon-only"></ion-icon>
+          </ion-button>
+        </ion-item>
+
+        <!-- Default Document Entity Name -->
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_NAME' | translate }}</ion-label>
+          <ion-input
+            readonly
+            [value]="configurations.financesConfig?.defaultDocumentEntityName || ''"
+            [placeholder]="'COMMON.NOT_SET_LEAVE_BLANK' | translate"
+            (click)="canModifyFinances() && changeDefaultDocumentEntityName()"
+          ></ion-input>
+          <ion-note slot="helper">{{ 'CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_NAME_I' | translate }}</ion-note>
+          <ion-button
+            slot="end"
+            fill="clear"
+            color="medium"
+            class="ion-margin-top"
+            *ngIf="canModifyFinances()"
+            (click)="changeDefaultDocumentEntityName()"
+            [title]="'COMMON.EDIT' | translate"
+          >
+            <ion-icon name="pencil" slot="icon-only"></ion-icon>
+          </ion-button>
+        </ion-item>
+
+        <!-- Default Document Entity NIP -->
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_NIP' | translate }}</ion-label>
+          <ion-input
+            readonly
+            [value]="configurations.financesConfig?.defaultDocumentEntityNip || ''"
+            [placeholder]="'COMMON.NOT_SET_LEAVE_BLANK' | translate"
+            (click)="canModifyFinances() && changeDefaultDocumentEntityNip()"
+          ></ion-input>
+          <ion-note slot="helper">{{ 'CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_NIP_I' | translate }}</ion-note>
+          <ion-button
+            slot="end"
+            fill="clear"
+            color="medium"
+            class="ion-margin-top"
+            *ngIf="canModifyFinances()"
+            (click)="changeDefaultDocumentEntityNip()"
+            [title]="'COMMON.EDIT' | translate"
+          >
+            <ion-icon name="pencil" slot="icon-only"></ion-icon>
+          </ion-button>
+        </ion-item>
+
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_CALCULATION_MODE' | translate }}</ion-label>
+          <ion-select
+            interface="popover"
+            [disabled]="!canModifyFinances()"
+            [(ngModel)]="configurations.financesConfig.budgetExecutionCalculationMode"
+            (ionChange)="updateConfigurations()"
+          >
+            <ion-select-option value="NET">{{ 'CONFIGURATIONS.FINANCES_CALCULATION_MODE_NET' | translate }}</ion-select-option>
+            <ion-select-option value="GROSS">{{ 'CONFIGURATIONS.FINANCES_CALCULATION_MODE_GROSS' | translate }}</ion-select-option>
+          </ion-select>
+        </ion-item>
+
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_NUMBER_FORMAT' | translate }}</ion-label>
+          <ion-select
+            interface="popover"
+            [disabled]="!canModifyFinances()"
+            [(ngModel)]="configurations.financesConfig.numberDisplayFormat"
+            (ionChange)="updateConfigurations()"
+          >
+            <ion-select-option value="STANDARD">{{ 'CONFIGURATIONS.FINANCES_NUMBER_FORMAT_STANDARD' | translate }}</ion-select-option>
+            <ion-select-option value="ACCOUNTING">{{ 'CONFIGURATIONS.FINANCES_NUMBER_FORMAT_ACCOUNTING' | translate }}</ion-select-option>
+          </ion-select>
+        </ion-item>
+
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_CSV_IMPORT_SCHEME' | translate }}</ion-label>
+          <ion-select
+            interface="popover"
+            [disabled]="!canModifyFinances()"
+            [(ngModel)]="configurations.financesConfig.csvImportScheme"
+            (ionChange)="updateConfigurations()"
+          >
+            <ion-select-option value="ERSTE_BANK_POLSKA">{{ 'CONFIGURATIONS.FINANCES_CSV_SCHEME_ERSTE' | translate }}</ion-select-option>
+          </ion-select>
+        </ion-item>
+      </ion-list>
+
+      <!-- Budget Opening Balances Lock Management -->
+      <ion-list class="aList">
+        <ion-list-header>
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.FINANCES_OPENING_BALANCES_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.FINANCES_OPENING_BALANCES_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
+
+        <!-- Year selection -->
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_OPENING_BALANCE_YEAR' | translate }}</ion-label>
+          <ion-select
+            interface="popover"
+            [disabled]="!canModifyFinances()"
+            [(ngModel)]="selectedOpeningBalanceYear"
+            (ionChange)="loadOpeningBalanceForYear(selectedOpeningBalanceYear)"
+          >
+            <ion-select-option *ngFor="let yr of availableFinancesYears" [value]="yr">
+              {{ yr }}
+            </ion-select-option>
+          </ion-select>
+        </ion-item>
+
+        <!-- Status Item -->
+        <ion-item>
+          <ion-icon
+            slot="start"
+            [name]="isOpeningBalanceLockedForYear(selectedOpeningBalanceYear) ? 'lock-closed' : 'lock-open-outline'"
+            [color]="isOpeningBalanceLockedForYear(selectedOpeningBalanceYear) ? 'warning' : 'success'"
+          ></ion-icon>
+          <ion-label class="ion-text-wrap">
+            <h3>
+              {{ 'CONFIGURATIONS.FINANCES_OPENING_BALANCE_STATUS' | translate }} ({{ selectedOpeningBalanceYear }})
+            </h3>
+            <p>
+              {{ (isOpeningBalanceLockedForYear(selectedOpeningBalanceYear)
+                ? 'CONFIGURATIONS.FINANCES_OPENING_BALANCE_LOCKED_DESC'
+                : 'CONFIGURATIONS.FINANCES_OPENING_BALANCE_UNLOCKED_DESC') | translate }}
+            </p>
+          </ion-label>
+          <ion-badge
+            slot="end"
+            [color]="isOpeningBalanceLockedForYear(selectedOpeningBalanceYear) ? 'warning' : 'success'"
+          >
+            {{ (isOpeningBalanceLockedForYear(selectedOpeningBalanceYear)
+              ? 'FINANCES.BUDGET.OPENING_BALANCES_LOCKED'
+              : 'FINANCES.BUDGET.OPENING_BALANCES_UNLOCKED') | translate }}
+          </ion-badge>
+        </ion-item>
+
+        <!-- Current Balances preview if budget loaded -->
+        <ion-item *ngIf="openingBalanceBudgetMap[selectedOpeningBalanceYear]?.openingBalances as ob">
+          <ion-label class="ion-text-wrap">
+            <p style="font-size: 0.85rem; color: var(--ion-color-step-600);">
+              PLN: {{ formatMoney(ob.bankPln) }} •
+              EUR: {{ formatMoney(ob.bankEurInPln) }} •
+              {{ 'COMMON.TERM_DEPOSITS' | translate }}: {{ formatMoney(ob.termDepositsPln) }} •
+              <strong>{{ 'FINANCES.BUDGET.OPENING_BALANCE' | translate }}: {{ formatMoney(ob.totalOpeningBalance) }}</strong>
+            </p>
+          </ion-label>
+        </ion-item>
+
+        <!-- Lock / Unlock Action Button -->
+        <ion-item *ngIf="canModifyFinances()">
+          <ion-button
+            *ngIf="isOpeningBalanceLockedForYear(selectedOpeningBalanceYear)"
+            fill="solid"
+            color="warning"
+            (click)="unlockOpeningBalance(selectedOpeningBalanceYear)"
+            [disabled]="isUpdatingOpeningBalanceLock || isOpeningBalanceLoading"
+          >
+            <ion-icon slot="start" name="lock-open-outline"></ion-icon>
+            {{ 'CONFIGURATIONS.FINANCES_UNLOCK_OPENING_BALANCE_BTN' | translate:{ year: selectedOpeningBalanceYear } }}
+          </ion-button>
+
+          <ion-button
+            *ngIf="!isOpeningBalanceLockedForYear(selectedOpeningBalanceYear)"
+            fill="outline"
+            color="medium"
+            (click)="lockOpeningBalance(selectedOpeningBalanceYear)"
+            [disabled]="isUpdatingOpeningBalanceLock || isOpeningBalanceLoading"
+          >
+            <ion-icon slot="start" name="lock-closed-outline"></ion-icon>
+            {{ 'CONFIGURATIONS.FINANCES_LOCK_OPENING_BALANCE_BTN' | translate:{ year: selectedOpeningBalanceYear } }}
+          </ion-button>
+        </ion-item>
+
+        <!-- Budget Status & Revert to Draft -->
+        <ion-item *ngIf="openingBalanceBudgetMap[selectedOpeningBalanceYear] as b">
+          <ion-icon
+            slot="start"
+            [name]="b.status === 'DRAFT' ? 'document-text-outline' : 'checkmark-done-circle-outline'"
+            [color]="b.status === 'DRAFT' ? 'medium' : 'primary'"
+          ></ion-icon>
+          <ion-label class="ion-text-wrap">
+            <h3>{{ 'CONFIGURATIONS.FINANCES_BUDGET_STATUS' | translate }}: {{ b.status === 'ADOPTED' ? ('FINANCES.BUDGET.STATUS_ADOPTED' | translate) : (b.status === 'AMENDED' ? ('FINANCES.BUDGET.STATUS_AMENDED' | translate) : ('FINANCES.BUDGET.STATUS_DRAFT' | translate)) }}</h3>
+            <p *ngIf="b.status !== 'DRAFT'">
+              {{ 'CONFIGURATIONS.FINANCES_REVERT_TO_DRAFT_DESC' | translate }}
+            </p>
+          </ion-label>
+          <ion-button
+            *ngIf="b.status !== 'DRAFT' && canModifyFinances()"
+            slot="end"
+            fill="outline"
+            color="danger"
+            size="small"
+            (click)="revertBudgetToDraft(selectedOpeningBalanceYear)"
+            [disabled]="isUpdatingOpeningBalanceLock || isOpeningBalanceLoading"
+          >
+            <ion-icon slot="start" name="arrow-undo-outline"></ion-icon>
+            {{ 'FINANCES.BUDGET.REVERT_TO_DRAFT' | translate }}
+          </ion-button>
+        </ion-item>
+      </ion-list>
+
+      <!-- Year Closure & Financial Reporting Attachments -->
+      <ion-list class="aList">
+        <ion-list-header>
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.FINANCES_YEAR_CLOSURE_TITLE' | translate }} ({{ selectedOpeningBalanceYear }})</h2>
+            <p>{{ 'CONFIGURATIONS.FINANCES_YEAR_CLOSURE_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
+
+        <ion-item>
+          <ion-icon
+            slot="start"
+            [name]="isYearClosedInConfig(selectedOpeningBalanceYear) ? 'lock-closed' : 'lock-open-outline'"
+            [color]="isYearClosedInConfig(selectedOpeningBalanceYear) ? 'warning' : 'success'"
+          ></ion-icon>
+          <ion-label class="ion-text-wrap">
+            <h3>{{ 'CONFIGURATIONS.FINANCES_YEAR_CLOSURE_STATUS' | translate }} ({{ selectedOpeningBalanceYear }})</h3>
+            <p>
+              {{ (isYearClosedInConfig(selectedOpeningBalanceYear)
+                ? 'CONFIGURATIONS.FINANCES_YEAR_CLOSURE_CLOSED_DESC'
+                : 'CONFIGURATIONS.FINANCES_YEAR_CLOSURE_OPEN_DESC') | translate }}
+            </p>
+          </ion-label>
+          <ion-toggle
+            #yearClosedToggle
+            slot="end"
+            [disabled]="!canModifyFinances() || !!uploadingClosedYearSlot"
+            [checked]="isYearClosedInConfig(selectedOpeningBalanceYear)"
+            (ionChange)="onYearClosedToggleChange(selectedOpeningBalanceYear, $event, yearClosedToggle)"
+          ></ion-toggle>
+        </ion-item>
+
+        <!-- Financial Statement Attachments (unlimited files, any format) -->
+        <ion-item>
+          <ion-label class="ion-text-wrap">
+            <h3>{{ 'CONFIGURATIONS.FINANCES_FINANCIAL_STATEMENTS' | translate }} *</h3>
+            <p>{{ 'CONFIGURATIONS.FINANCES_FINANCIAL_STATEMENTS_HINT' | translate }}</p>
+            <div class="closedYearFilesList" *ngIf="getClosedYearSlotFiles(selectedOpeningBalanceYear, 'statement') as stmtFiles" style="margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px;">
+              <div *ngFor="let att of stmtFiles; let i = index" style="display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 6px; background: rgba(0, 174, 239, 0.1); font-size: 0.8rem;">
+                <a
+                  *ngIf="att.url || att.s3Key"
+                  [href]="att.url"
+                  [appProtectedAttachment]="att"
+                  attachmentContextType="closed_year"
+                  [attachmentContextId]="'' + selectedOpeningBalanceYear"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style="color: #0284c7; font-weight: 600; text-decoration: none;"
+                >
+                  {{ att.fileName || att.name || 'File' }}
+                </a>
+                <span *ngIf="!att.url && !att.s3Key">{{ att.fileName || att.name || 'File' }}</span>
+                <button
+                  *ngIf="canModifyFinances()"
+                  type="button"
+                  (click)="removeClosedYearFile(selectedOpeningBalanceYear, 'statement', i)"
+                  style="background: transparent; border: none; color: #dc2626; cursor: pointer; padding: 0; display: inline-flex;"
+                  [title]="'COMMON.DELETE' | translate"
+                >
+                  <ion-icon name="close-circle-outline"></ion-icon>
+                </button>
+              </div>
+            </div>
+          </ion-label>
+          <ng-container *ngIf="canModifyFinances()">
+            <input
+              #stmtUploadInput
+              type="file"
+              multiple
+              hidden
+              (change)="onUploadClosedYearFiles(selectedOpeningBalanceYear, 'statement', $event)"
+            />
+            <ion-button
+              slot="end"
+              fill="outline"
+              size="small"
+              (click)="stmtUploadInput.click()"
+              [disabled]="!!uploadingClosedYearSlot"
+            >
+              <ion-icon slot="start" name="cloud-upload-outline"></ion-icon>
+              {{ 'CONFIGURATIONS.UPLOAD_FILES' | translate }}
+            </ion-button>
+          </ng-container>
+        </ion-item>
+
+        <!-- Approval Resolution Attachments (unlimited files, any format) -->
+        <ion-item>
+          <ion-label class="ion-text-wrap">
+            <h3>{{ 'CONFIGURATIONS.FINANCES_APPROVAL_RESOLUTIONS' | translate }} *</h3>
+            <p>{{ 'CONFIGURATIONS.FINANCES_APPROVAL_RESOLUTIONS_HINT' | translate }}</p>
+            <div class="closedYearFilesList" *ngIf="getClosedYearSlotFiles(selectedOpeningBalanceYear, 'resolution') as resFiles" style="margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px;">
+              <div *ngFor="let att of resFiles; let i = index" style="display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 6px; background: rgba(16, 185, 129, 0.1); font-size: 0.8rem;">
+                <a
+                  *ngIf="att.url || att.s3Key"
+                  [href]="att.url"
+                  [appProtectedAttachment]="att"
+                  attachmentContextType="closed_year"
+                  [attachmentContextId]="'' + selectedOpeningBalanceYear"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style="color: #059669; font-weight: 600; text-decoration: none;"
+                >
+                  {{ att.fileName || att.name || 'File' }}
+                </a>
+                <span *ngIf="!att.url && !att.s3Key">{{ att.fileName || att.name || 'File' }}</span>
+                <button
+                  *ngIf="canModifyFinances()"
+                  type="button"
+                  (click)="removeClosedYearFile(selectedOpeningBalanceYear, 'resolution', i)"
+                  style="background: transparent; border: none; color: #dc2626; cursor: pointer; padding: 0; display: inline-flex;"
+                  [title]="'COMMON.DELETE' | translate"
+                >
+                  <ion-icon name="close-circle-outline"></ion-icon>
+                </button>
+              </div>
+            </div>
+          </ion-label>
+          <ng-container *ngIf="canModifyFinances()">
+            <input
+              #resUploadInput
+              type="file"
+              multiple
+              hidden
+              (change)="onUploadClosedYearFiles(selectedOpeningBalanceYear, 'resolution', $event)"
+            />
+            <ion-button
+              slot="end"
+              fill="outline"
+              size="small"
+              (click)="resUploadInput.click()"
+              [disabled]="!!uploadingClosedYearSlot"
+            >
+              <ion-icon slot="start" name="cloud-upload-outline"></ion-icon>
+              {{ 'CONFIGURATIONS.UPLOAD_FILES' | translate }}
+            </ion-button>
+          </ng-container>
+        </ion-item>
+      </ion-list>
+
+
+      <!-- KSeF 2.0 Integration & Certificate -->
+      <ion-list class="aList" *ngIf="canModifyFinances() && !ksefConfigLoaded && (ksefStatusLoading || ksefStatusLoadError)">
+        <ion-list-header>
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.FINANCES_KSEF_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.FINANCES_KSEF_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
+        <ion-item *ngIf="ksefStatusLoading">
+          <ion-spinner slot="start" name="crescent"></ion-spinner>
+          <ion-label>{{ 'COMMON.LOADING' | translate }}</ion-label>
+        </ion-item>
+        <ion-item *ngIf="!ksefStatusLoading && ksefStatusLoadError">
+          <ion-icon slot="start" name="alert-circle-outline" color="warning"></ion-icon>
+          <ion-label class="ion-text-wrap">{{ 'COMMON.OPERATION_FAILED' | translate }}</ion-label>
+          <ion-button slot="end" fill="outline" size="small" (click)="loadKsefStatus()">
+            <ion-icon slot="start" name="refresh-outline"></ion-icon>
+            {{ 'COMMON.REFRESH' | translate }}
+          </ion-button>
+        </ion-item>
+      </ion-list>
+
+      <ion-list class="aList" *ngIf="ksefConfigLoaded && configurations.financesConfig?.ksefConfig as ksef">
+        <ion-list-header>
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.FINANCES_KSEF_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.FINANCES_KSEF_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
+
+        <ion-item>
+          <ion-label class="ion-text-wrap">
+            <h3>{{ 'CONFIGURATIONS.FINANCES_KSEF_ENABLED' | translate }}</h3>
+            <p>{{ 'CONFIGURATIONS.FINANCES_KSEF_ENABLED_I' | translate }}</p>
+          </ion-label>
+          <ion-toggle
+            slot="end"
+            [disabled]="!canModifyFinances()"
+            [(ngModel)]="ksef.enabled"
+            (ionChange)="onKsefSettingChange()"
+          ></ion-toggle>
+        </ion-item>
+
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_KSEF_ENV' | translate }}</ion-label>
+          <ion-select
+            interface="popover"
+            [disabled]="!canModifyFinances()"
+            [(ngModel)]="ksef.environment"
+            (ionChange)="onKsefSettingChange()"
+          >
+            <ion-select-option value="TEST">{{ 'CONFIGURATIONS.FINANCES_KSEF_ENV_TEST' | translate }}</ion-select-option>
+            <ion-select-option value="DEMO">{{ 'CONFIGURATIONS.FINANCES_KSEF_ENV_DEMO' | translate }}</ion-select-option>
+            <ion-select-option value="PROD">{{ 'CONFIGURATIONS.FINANCES_KSEF_ENV_PROD' | translate }}</ion-select-option>
+          </ion-select>
+        </ion-item>
+
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_KSEF_NIP' | translate }}</ion-label>
+          <ion-input
+            readonly
+            [value]="ksef.esnPolandNip"
+            placeholder="5252412345"
+            (click)="canModifyFinances() && changeKsefNip()"
+          ></ion-input>
+          <ion-note slot="helper">{{ 'CONFIGURATIONS.FINANCES_KSEF_NIP_I' | translate }}</ion-note>
+          <ion-button
+            slot="end"
+            fill="clear"
+            color="medium"
+            class="ion-margin-top"
+            *ngIf="canModifyFinances()"
+            (click)="changeKsefNip()"
+            [title]="'COMMON.EDIT' | translate"
+          >
+            <ion-icon name="pencil" slot="icon-only"></ion-icon>
+          </ion-button>
+        </ion-item>
+
+        <ion-item>
+          <ion-label class="ion-text-wrap">
+            <h3>{{ 'CONFIGURATIONS.FINANCES_KSEF_AUTOSYNC' | translate }}</h3>
+            <p>{{ 'CONFIGURATIONS.FINANCES_KSEF_AUTOSYNC_I' | translate }}</p>
+          </ion-label>
+          <ion-toggle
+            slot="end"
+            [disabled]="!canModifyFinances() || !ksef.enabled"
+            [(ngModel)]="ksef.autoSyncEnabled"
+            (ionChange)="onKsefSettingChange()"
+          ></ion-toggle>
+        </ion-item>
+
+        <ion-item>
+          <ion-label class="ion-text-wrap">
+            <h3>{{ 'CONFIGURATIONS.FINANCES_KSEF_GENERATE_PDF' | translate }}</h3>
+            <p>{{ 'CONFIGURATIONS.FINANCES_KSEF_GENERATE_PDF_I' | translate }}</p>
+          </ion-label>
+          <ion-toggle
+            slot="end"
+            [disabled]="!canModifyFinances()"
+            [(ngModel)]="ksef.generatePdfOnSync"
+            (ionChange)="onKsefSettingChange()"
+          ></ion-toggle>
+        </ion-item>
+
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_KSEF_INITIAL_FROM' | translate }}</ion-label>
+          <ion-input
+            type="date"
+            [disabled]="!canModifyFinances()"
+            [(ngModel)]="ksef.initialSyncFromDate"
+            (ionBlur)="onKsefSettingChange()"
+          ></ion-input>
+          <ion-note slot="helper">{{ 'CONFIGURATIONS.FINANCES_KSEF_INITIAL_FROM_I' | translate }}</ion-note>
+        </ion-item>
+
+        <!-- Certificate & Private Key Status -->
+        <ion-item>
+          <ion-icon
+            slot="start"
+            [name]="ksefStatusData?.credentials?.hasCertificate && ksefStatusData?.credentials?.hasPrivateKey ? 'shield-checkmark-outline' : 'key-outline'"
+            [color]="ksefStatusData?.credentials?.certificateInfo?.isExpired ? 'danger' : (ksefStatusData?.credentials?.hasCertificate && ksefStatusData?.credentials?.hasPrivateKey ? 'success' : 'medium')"
+          ></ion-icon>
+          <ion-label class="ion-text-wrap">
+            <h3>{{ 'CONFIGURATIONS.FINANCES_KSEF_CERT_STATUS' | translate }}</h3>
+            <p *ngIf="ksefStatusLoading">{{ 'COMMON.LOADING' | translate }}</p>
+            <p *ngIf="!ksefStatusLoading && ksefStatusData?.credentials?.certificateInfo as certInfo">
+              {{ certInfo.subject }} ({{ certInfo.keyType | uppercase }})<br />
+              {{ 'CONFIGURATIONS.FINANCES_KSEF_CERT_VALID_TO' | translate }}: {{ certInfo.validTo | appDate }}
+              • SHA-256: {{ certInfo.fingerprintSha256 | slice:0:16 }}...
+            </p>
+            <p *ngIf="!ksefStatusLoading && !hasKsefCredentials">
+              {{ 'CONFIGURATIONS.FINANCES_KSEF_CERT_MISSING' | translate }}
+            </p>
+            <p *ngIf="!ksefStatusLoading && hasKsefCredentials" style="margin-top: 4px; opacity: 0.75;">
+              {{ 'CONFIGURATIONS.FINANCES_KSEF_ONE_CRED_LIMIT' | translate }}
+            </p>
+            <p *ngIf="ksefStatusData?.syncState?.lastSyncAt" style="margin-top: 4px;">
+              {{ 'CONFIGURATIONS.FINANCES_KSEF_LAST_SYNC' | translate }}: {{ ksefStatusData.syncState.lastSyncAt | appDate }}
+              ({{ ksefStatusData.syncState.lastStatus || '-' }})
+            </p>
+            <p *ngIf="ksefStatusData?.syncState?.lastError" style="color: var(--ion-color-danger); margin-top: 4px;">
+              {{ ksefStatusData.syncState.lastError }}
+            </p>
+          </ion-label>
+          <ion-badge
+            slot="end"
+            [color]="ksefStatusData?.credentials?.certificateInfo?.isExpired ? 'danger' : (ksefStatusData?.credentials?.hasCertificate && ksefStatusData?.credentials?.hasPrivateKey ? 'success' : 'warning')"
+          >
+            {{
+              (ksefStatusData?.credentials?.certificateInfo?.isExpired
+                ? 'CONFIGURATIONS.FINANCES_KSEF_CERT_EXPIRED'
+                : ksefStatusData?.credentials?.hasCertificate && ksefStatusData?.credentials?.hasPrivateKey
+                ? 'CONFIGURATIONS.FINANCES_KSEF_CERT_CONFIGURED'
+                : 'CONFIGURATIONS.FINANCES_KSEF_CERT_NOT_SET') | translate
+            }}
+          </ion-badge>
+        </ion-item>
+
+        <!-- Action Buttons Row -->
+        <ion-item *ngIf="canModifyFinances()">
+          <div class="ksefActionsRow">
+            <ion-button
+              *ngIf="!hasKsefCredentials"
+              fill="outline"
+              size="small"
+              color="primary"
+              [disabled]="ksefStatusLoading"
+              (click)="showKsefCredentialsForm = !showKsefCredentialsForm"
+            >
+              <ion-icon slot="start" name="key-outline"></ion-icon>
+              {{ (showKsefCredentialsForm ? 'COMMON.CANCEL' : 'CONFIGURATIONS.FINANCES_KSEF_CONFIGURE_CREDS') | translate }}
+            </ion-button>
+
+            <ion-button
+              *ngIf="ksefStatusData?.credentials?.hasCertificate && ksefStatusData?.credentials?.hasPrivateKey"
+              fill="outline"
+              size="small"
+              color="secondary"
+              [disabled]="isTestingKsef || !ksef.esnPolandNip"
+              (click)="testKsefConnection()"
+            >
+              <ion-icon slot="start" name="pulse-outline"></ion-icon>
+              {{ (isTestingKsef ? 'COMMON.LOADING' : 'CONFIGURATIONS.FINANCES_KSEF_TEST_BTN') | translate }}
+            </ion-button>
+
+            <ion-button
+              *ngIf="ksefStatusData?.credentials?.hasCertificate && ksefStatusData?.credentials?.hasPrivateKey && ksef.enabled"
+              fill="solid"
+              size="small"
+              color="primary"
+              [disabled]="isSyncingKsef"
+              (click)="triggerKsefSyncFromSettings()"
+            >
+              <ion-icon slot="start" name="sync-outline"></ion-icon>
+              {{ (isSyncingKsef ? 'FINANCES.DOCUMENTS.KSEF_SYNCING' : 'FINANCES.DOCUMENTS.SYNC_KSEF_BTN') | translate }}
+            </ion-button>
+
+            <ion-button
+              *ngIf="hasKsefCredentials"
+              fill="clear"
+              size="small"
+              color="danger"
+              (click)="deleteKsefCredentialsConfirm()"
+            >
+              <ion-icon slot="start" name="trash-outline"></ion-icon>
+              {{ 'CONFIGURATIONS.FINANCES_KSEF_REMOVE_CREDS' | translate }}
+            </ion-button>
+          </div>
+        </ion-item>
+
+        <!-- Fetch single invoice by KSeF number -->
+        <ion-item *ngIf="canModifyFinances() && hasKsefCredentials && ksef.enabled">
+          <div class="ksefSingleImportBox">
+            <div class="ksefSingleImportText">
+              <h3>{{ 'CONFIGURATIONS.FINANCES_KSEF_IMPORT_SINGLE_TITLE' | translate }}</h3>
+              <p>{{ 'CONFIGURATIONS.FINANCES_KSEF_IMPORT_SINGLE_I' | translate }}</p>
+            </div>
+            <div class="ksefSingleImportRow">
+              <input
+                type="text"
+                class="ksefTextInput"
+                [(ngModel)]="ksefSingleInvoiceNumber"
+                [disabled]="isImportingKsefInvoice"
+                [placeholder]="'CONFIGURATIONS.FINANCES_KSEF_IMPORT_SINGLE_PH' | translate"
+                (keyup.enter)="importSingleKsefInvoice()"
+              />
+              <ion-button
+                fill="outline"
+                size="small"
+                color="primary"
+                [disabled]="isImportingKsefInvoice || !ksefSingleInvoiceNumber.trim()"
+                (click)="importSingleKsefInvoice()"
+              >
+                <ion-icon slot="start" name="cloud-download-outline"></ion-icon>
+                {{ (isImportingKsefInvoice ? 'COMMON.LOADING' : 'CONFIGURATIONS.FINANCES_KSEF_IMPORT_SINGLE_BTN') | translate }}
+              </ion-button>
+            </div>
+          </div>
+        </ion-item>
+
+        <!-- Certificate + Private Key Upload Form -->
+        <div class="ksefCredentialsPanel" *ngIf="showKsefCredentialsForm && !hasKsefCredentials && canModifyFinances()">
+          <div class="ksefFieldBlock">
+            <div class="ksefFieldHeader">
+              <label>{{ 'CONFIGURATIONS.FINANCES_KSEF_CERT_PEM' | translate }}</label>
+              <label class="ksefFileBtn">
+                <input type="file" accept=".pem,.crt,.cer" (change)="onKsefFilePicked($event, 'cert')" hidden />
+                {{ 'CONFIGURATIONS.FINANCES_KSEF_LOAD_FILE' | translate }}
+              </label>
+            </div>
+            <textarea
+              class="ksefPemTextarea"
+              rows="4"
+              [(ngModel)]="ksefCertPemInput"
+              placeholder="-----BEGIN CERTIFICATE-----&#10;...&#10;-----END CERTIFICATE-----"
+            ></textarea>
+          </div>
+
+          <div class="ksefFieldBlock">
+            <div class="ksefFieldHeader">
+              <label>{{ 'CONFIGURATIONS.FINANCES_KSEF_KEY_PEM' | translate }}</label>
+              <label class="ksefFileBtn">
+                <input type="file" accept=".pem,.key" (change)="onKsefFilePicked($event, 'key')" hidden />
+                {{ 'CONFIGURATIONS.FINANCES_KSEF_LOAD_FILE' | translate }}
+              </label>
+            </div>
+            <textarea
+              class="ksefPemTextarea"
+              rows="4"
+              [(ngModel)]="ksefKeyPemInput"
+              placeholder="-----BEGIN PRIVATE KEY-----&#10;...&#10;-----END PRIVATE KEY-----"
+            ></textarea>
+          </div>
+
+          <div class="ksefFieldGrid">
+            <div class="ksefFieldBlock">
+              <label>{{ 'CONFIGURATIONS.FINANCES_KSEF_PASSPHRASE' | translate }}</label>
+              <input
+                type="password"
+                class="ksefTextInput"
+                [(ngModel)]="ksefPassphraseInput"
+                [placeholder]="'CONFIGURATIONS.FINANCES_KSEF_PASSPHRASE_PH' | translate"
+              />
+            </div>
+
+            <div class="ksefFieldBlock">
+              <label>{{ 'CONFIGURATIONS.FINANCES_KSEF_SUBJECT_TYPE' | translate }}</label>
+              <select class="ksefTextInput" [(ngModel)]="ksefSubjectIdentifierType">
+                <option value="certificateSubject">certificateSubject</option>
+                <option value="certificateFingerprint">certificateFingerprint</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="ksefSaveRow">
+            <ion-button
+              fill="solid"
+              color="primary"
+              [disabled]="isSavingKsefCredentials"
+              (click)="saveKsefCredentials()"
+            >
+              <ion-icon slot="start" name="save-outline"></ion-icon>
+              {{ (isSavingKsefCredentials ? 'COMMON.SAVING' : 'CONFIGURATIONS.FINANCES_KSEF_SAVE_CREDS') | translate }}
+            </ion-button>
+          </div>
+        </div>
+      </ion-list>
+
+      <!-- Finances Subtabs Reordering -->
+      <ion-list class="aList">
+        <ion-list-header>
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.FINANCES_SUBTABS_ORDER_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.FINANCES_SUBTABS_ORDER_I' | translate }}</p>
+          </ion-label>
+          <ion-button
+            fill="clear"
+            size="small"
+            color="medium"
+            *ngIf="canModifyFinances()"
+            [disabled]="isFinancesSubtabsDefaultOrder()"
+            (click)="resetFinancesSubtabsOrder()"
+          >
+            <ion-icon name="refresh-outline" slot="start"></ion-icon>
+            {{ 'COMMON.RESET' | translate }}
+          </ion-button>
+        </ion-list-header>
+
+        <ion-reorder-group [disabled]="!canModifyFinances()" (ionItemReorder)="reorderFinancesSubtabs($event)">
+          <ion-item *ngFor="let tab of financesSubtabs; trackBy: trackByFinancesSection">
+            <ion-label>{{ 'CONFIGURATIONS.FINANCES_PAGE_SECTIONS.' + tab | translate }}</ion-label>
+            <ion-reorder slot="end"></ion-reorder>
+          </ion-item>
+        </ion-reorder-group>
+      </ion-list>
+    </div>
+
+    <!-- SUBTAB: SECTION PORTAL ACCESS -->
+    <div *ngIf="pageSection === 'SECTION_PORTAL'">
+      <ion-list class="aList">
+        <ng-container *ngIf="assignedContextsService.canUserPreviewAll">
+          <ion-list-header>
+            <ion-label>
+              <h2>{{ 'CONFIGURATIONS.PORTAL_PERSONAL_TITLE' | translate }}</h2>
+              <p>{{ 'CONFIGURATIONS.PORTAL_PERSONAL_I' | translate }}</p>
+            </ion-label>
+          </ion-list-header>
+
+          <ion-item>
+            <ion-label class="ion-text-wrap">
+              <h3>{{ 'CONFIGURATIONS.SECTION_PORTAL_ADMIN_PREVIEW' | translate }}</h3>
+              <p>{{ 'CONFIGURATIONS.SECTION_PORTAL_ADMIN_PREVIEW_I' | translate }}</p>
+            </ion-label>
+            <ion-toggle
+              slot="end"
+              [ngModel]="assignedContextsService.isAdminPreviewEnabled('SECTION')"
+              (ngModelChange)="assignedContextsService.setAdminPreviewEnabled('SECTION', $event)"
+            ></ion-toggle>
+          </ion-item>
+        </ng-container>
+
+        <ion-list-header [class.ion-padding-top]="assignedContextsService.canUserPreviewAll">
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.SECTION_PORTAL_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.SECTION_PORTAL_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
+
+        <ion-item>
+          <ion-label class="ion-text-wrap">
+            <h3>{{ 'CONFIGURATIONS.SECTION_PORTAL_ENABLED' | translate }}</h3>
+            <p>{{ 'CONFIGURATIONS.SECTION_PORTAL_ENABLED_I' | translate }}</p>
+          </ion-label>
+          <ion-toggle
+            slot="end"
+            [disabled]="!canModifyFinances()"
+            [(ngModel)]="configurations.sectionPortalConfig.enabled"
+            (ionChange)="updateConfigurations()"
+          ></ion-toggle>
+        </ion-item>
+
+        <ion-list-header class="ion-padding-top">
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.SECTION_PORTAL_ROLES_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.SECTION_PORTAL_ROLES_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
+
+        <ion-item *ngFor="let suffix of sectionOAuthRoleSuffixes">
+          <ion-checkbox
+            slot="start"
+            [disabled]="!canModifyFinances()"
+            [checked]="isSectionPortalRoleSelected(suffix)"
+            (ionChange)="toggleSectionPortalRole(suffix)"
+          ></ion-checkbox>
+          <ion-label class="ion-text-wrap">
+            <h3>{{ 'CONFIGURATIONS.SECTION_ROLE_NAMES.' + suffix | translate }}</h3>
+            <p><code>[SECTION-CODE]:{{ suffix }}</code></p>
+          </ion-label>
+        </ion-item>
+      </ion-list>
+    </div>
+
+    <!-- SUBTAB: BUDGET PORTAL ACCESS -->
+    <div *ngIf="pageSection === 'BUDGET_PORTAL'">
+      <ion-list class="aList">
+        <ng-container *ngIf="assignedContextsService.canUserPreviewAll">
+          <ion-list-header>
+            <ion-label>
+              <h2>{{ 'CONFIGURATIONS.PORTAL_PERSONAL_TITLE' | translate }}</h2>
+              <p>{{ 'CONFIGURATIONS.PORTAL_PERSONAL_I' | translate }}</p>
+            </ion-label>
+          </ion-list-header>
+
+          <ion-item>
+            <ion-label class="ion-text-wrap">
+              <h3>{{ 'CONFIGURATIONS.BUDGET_PORTAL_ADMIN_PREVIEW' | translate }}</h3>
+              <p>{{ 'CONFIGURATIONS.BUDGET_PORTAL_ADMIN_PREVIEW_I' | translate }}</p>
+            </ion-label>
+            <ion-toggle
+              slot="end"
+              [ngModel]="assignedContextsService.isAdminPreviewEnabled('BUDGET')"
+              (ngModelChange)="assignedContextsService.setAdminPreviewEnabled('BUDGET', $event)"
+            ></ion-toggle>
+          </ion-item>
+        </ng-container>
+
+        <ion-list-header [class.ion-padding-top]="assignedContextsService.canUserPreviewAll">
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.BUDGET_PORTAL_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.BUDGET_PORTAL_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
+
+        <ion-item>
+          <ion-label class="ion-text-wrap">
+            <h3>{{ 'CONFIGURATIONS.BUDGET_PORTAL_ENABLED' | translate }}</h3>
+            <p>{{ 'CONFIGURATIONS.BUDGET_PORTAL_ENABLED_I' | translate }}</p>
+          </ion-label>
+          <ion-toggle
+            slot="end"
+            [disabled]="!canModifyFinances()"
+            [(ngModel)]="configurations.budgetPortalConfig.enabled"
+            (ionChange)="updateConfigurations()"
+          ></ion-toggle>
+        </ion-item>
+
+        <ion-item>
+          <ion-label class="ion-text-wrap">
+            <h3>{{ 'CONFIGURATIONS.BUDGET_PORTAL_SHOW_INACTIVE' | translate }}</h3>
+            <p>{{ 'CONFIGURATIONS.BUDGET_PORTAL_SHOW_INACTIVE_I' | translate }}</p>
+          </ion-label>
+          <ion-toggle
+            slot="end"
+            [disabled]="!canModifyFinances()"
+            [(ngModel)]="configurations.budgetPortalConfig.showInactiveSubBudgets"
+            (ionChange)="updateConfigurations()"
+          ></ion-toggle>
+        </ion-item>
+
+        <ion-list-header class="ion-padding-top">
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.BUDGET_PORTAL_GLOBAL_ROLES_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.BUDGET_PORTAL_GLOBAL_ROLES_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
+
+        <ion-item *ngFor="let roleOpt of oauthRoleOptions; trackBy: trackByRole">
+          <ion-checkbox
+            slot="start"
+            [disabled]="!canModifyFinances()"
+            [checked]="isBudgetPortalRoleSelected(roleOpt)"
+            (ionChange)="toggleBudgetPortalRole(roleOpt)"
+          ></ion-checkbox>
+          <ion-label class="ion-text-wrap">
+            <code>{{ roleOpt }}</code>
+          </ion-label>
+        </ion-item>
+
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.BUDGET_PORTAL_CUSTOM_PATTERNS' | translate }}</ion-label>
+          <ion-textarea
+            rows="3"
+            [autoGrow]="true"
+            [readonly]="!canModifyFinances()"
+            [(ngModel)]="customBudgetRolePatternsText"
+            (ionBlur)="saveCustomBudgetRolePatterns()"
+            [placeholder]="'CONFIGURATIONS.BUDGET_PORTAL_CUSTOM_PATTERNS_PH' | translate"
+          ></ion-textarea>
+          <ion-note slot="helper">{{ 'CONFIGURATIONS.BUDGET_PORTAL_CUSTOM_PATTERNS_I' | translate }}</ion-note>
+        </ion-item>
+      </ion-list>
+    </div>
+  </div>
+</ion-content>

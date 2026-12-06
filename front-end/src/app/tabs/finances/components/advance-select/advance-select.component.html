@@ -1,0 +1,127 @@
+<div class="advanceSelectWrapper" [class.disabled]="disabled" [class.isOpen]="isOpen">
+  <div
+    class="triggerBox"
+    cdkOverlayOrigin
+    #triggerOrigin="cdkOverlayOrigin"
+    (click)="toggleOpen()"
+  >
+    <ng-container *ngIf="selectedAdvance as adv; else placeholderTpl">
+      <div class="selectedSummary">
+        <span class="advNumBadge">
+          {{ 'COMMON.ADVANCE' | translate }} {{ adv.advanceNumber || '—' }}
+        </span>
+        <span class="recipientText">{{ adv.recipientName }}</span>
+        <span class="budgetCodePill" *ngIf="adv.budgetCode">{{ adv.budgetCode }}</span>
+        <span class="balanceBadge" [ngClass]="getBalanceClass(adv)">
+          {{ adv.remainingBalance | financeNumber:{ currency: adv.currency || 'PLN' } }}
+        </span>
+      </div>
+    </ng-container>
+
+    <ng-template #placeholderTpl>
+      <span class="placeholderText">{{ placeholder || ('FINANCES.DOCUMENTS.SELECT_ADVANCE_PH' | translate) }}</span>
+    </ng-template>
+
+    <div class="triggerActions">
+      <ion-spinner *ngIf="loading" name="dots" class="loadingSpinner"></ion-spinner>
+      <button
+        type="button"
+        class="clearBtn"
+        *ngIf="value && allowClear && !disabled"
+        (click)="clearSelection($event)"
+        [title]="'FINANCES.CODE_SELECT.CLEAR' | translate"
+      >
+        <ion-icon name="close-circle"></ion-icon>
+      </button>
+      <ion-icon class="chevronIcon" [name]="isOpen ? 'chevron-up' : 'chevron-down'"></ion-icon>
+    </div>
+  </div>
+
+  <ng-template
+    cdkConnectedOverlay
+    [cdkConnectedOverlayOrigin]="triggerOrigin"
+    [cdkConnectedOverlayOpen]="isOpen"
+    [cdkConnectedOverlayPositions]="overlayPositions"
+    [cdkConnectedOverlayViewportMargin]="12"
+    [cdkConnectedOverlayFlexibleDimensions]="true"
+    [cdkConnectedOverlayPush]="true"
+    [cdkConnectedOverlayMinWidth]="overlayMinWidth"
+    (attach)="onOverlayAttach()"
+    (overlayOutsideClick)="onOverlayOutsideClick($event)"
+    (detach)="onOverlayDetach()"
+  >
+    <div #dropdownPanel class="dropdownOverlay">
+      <div class="searchBarWrapper">
+        <ion-icon name="search-outline" class="searchIcon"></ion-icon>
+        <input
+          #searchInput
+          type="text"
+          class="searchInput"
+          [placeholder]="'FINANCES.DOCUMENTS.ADVANCE_SEARCH_PH' | translate"
+          [(ngModel)]="searchQuery"
+          (click)="$event.stopPropagation()"
+          autofocus
+        />
+        <button
+          type="button"
+          class="clearSearchBtn"
+          *ngIf="searchQuery"
+          (click)="searchQuery = ''; $event.stopPropagation()"
+        >
+          <ion-icon name="close-circle-outline"></ion-icon>
+        </button>
+      </div>
+
+      <div class="optionsList">
+        <div
+          class="optionItem"
+          *ngFor="let adv of filteredAdvances"
+          [class.selected]="adv.id === value"
+          (click)="selectAdvance(adv)"
+        >
+          <div class="optionMain">
+            <div class="optionTopRow">
+              <span class="advNumBadge">{{ adv.advanceNumber || '—' }}</span>
+              <strong class="optionRecipient">{{ adv.recipientName }}</strong>
+              <span class="budgetCodePill" *ngIf="adv.budgetCode">{{ adv.budgetCode }}</span>
+              <span class="settledTag" *ngIf="adv.isSettled">
+                {{ 'FINANCES.ADVANCES.STATUS_SETTLED' | translate }}
+              </span>
+            </div>
+            <div class="optionSub" *ngIf="adv.purpose || adv.payoutDate">
+              <span *ngIf="adv.payoutDate">{{ adv.payoutDate | appDate }}</span>
+              <span *ngIf="adv.payoutDate && adv.purpose"> • </span>
+              <span *ngIf="adv.purpose">{{ adv.purpose }}</span>
+            </div>
+          </div>
+
+          <div class="optionRight">
+            <div class="optionRemaining" [ngClass]="getBalanceClass(adv)">
+              {{ adv.remainingBalance | financeNumber:{ currency: adv.currency || 'PLN' } }}
+            </div>
+            <div class="optionTotal">
+              / {{ adv.payoutGrossAmount | financeNumber:{ currency: adv.currency || 'PLN' } }}
+            </div>
+          </div>
+
+          <ion-icon
+            *ngIf="adv.id === value"
+            name="checkmark-circle"
+            class="selectedCheckIcon"
+          ></ion-icon>
+        </div>
+
+        <div class="emptyList" *ngIf="filteredAdvances.length === 0">
+          <ion-icon name="wallet-outline"></ion-icon>
+          <span>
+            {{
+              (advances.length === 0
+                ? 'FINANCES.DOCUMENTS.NO_UNSETTLED_ADVANCES'
+                : 'FINANCES.DOCUMENTS.ADVANCE_NO_MATCHES') | translate
+            }}
+          </span>
+        </div>
+      </div>
+    </div>
+  </ng-template>
+</div>

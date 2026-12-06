@@ -1,0 +1,722 @@
+.transactionsSubtabContainer {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 4px 0 32px 0;
+}
+
+.loadingWrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 60px 20px;
+  gap: 12px;
+  color: var(--ion-color-step-600, #64748b);
+}
+
+.txContent {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Toolbar Card */
+.toolbarCard {
+  background: var(--bg-card, #ffffff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02);
+
+  .toolbarTopRow {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .toolbarActions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    max-width: 100%;
+    flex-shrink: 0;
+  }
+
+  .searchWrapper {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex: 1;
+    min-width: 240px;
+
+    .searchIcon {
+      position: absolute;
+      left: 14px;
+      font-size: 1.15rem;
+      color: var(--text-medium, #64748b);
+      pointer-events: none;
+    }
+
+    .searchInput {
+      width: 100%;
+      height: 42px;
+      background: var(--bg-body, #f8fafc);
+      border: 1px solid var(--border-color, #e2e8f0);
+      border-radius: 8px;
+      padding: 0 38px;
+      font-size: 0.92rem;
+      color: var(--text-dark, #222428);
+      outline: none !important;
+      transition: border-color 0.15s ease;
+
+      &:focus {
+        border-color: var(--ion-color-primary, #00aeef);
+      }
+
+      &:disabled {
+        opacity: 0.65;
+        cursor: not-allowed;
+      }
+    }
+
+    .clearBtn {
+      position: absolute;
+      right: 12px;
+      background: transparent;
+      border: none;
+      color: var(--text-medium, #64748b);
+      font-size: 1.1rem;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      padding: 0;
+    }
+  }
+
+  .filterDropdowns {
+    display: flex;
+    align-items: center;
+    gap: 12px 16px;
+    flex-wrap: wrap;
+
+    .dropdownGroup {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+
+      &.dateRangeGroup {
+        flex-wrap: wrap;
+      }
+
+      .dropdownLabel {
+        font-size: 0.85rem;
+        font-weight: 500;
+        color: var(--text-medium, #64748b);
+        white-space: nowrap;
+      }
+
+      .filterSelect {
+        --background: var(--bg-body, #f8fafc);
+        background: var(--bg-body, #f8fafc);
+        border: 1px solid var(--border-color, #e2e8f0);
+        border-radius: 8px;
+        font-size: 0.92rem;
+        font-weight: 500;
+        color: var(--text-dark, #222428);
+        height: 42px;
+        min-height: 42px;
+        min-width: 130px;
+        display: flex;
+        align-items: center;
+        --padding-start: 14px;
+        --padding-end: 12px;
+        --padding-top: 0;
+        --padding-bottom: 0;
+        padding: 0;
+        box-sizing: border-box;
+        outline: none !important;
+        box-shadow: none !important;
+        --border-color: transparent !important;
+        --border-width: 0px !important;
+        --highlight-color: transparent !important;
+        --highlight-color-focused: transparent !important;
+        --highlight-color-valid: transparent !important;
+        --highlight-color-invalid: transparent !important;
+
+        &::part(placeholder),
+        &::part(text) {
+          color: var(--text-dark, #222428);
+          font-weight: 500;
+          font-size: 0.92rem;
+        }
+
+        &::part(icon) {
+          color: var(--text-medium, #64748b);
+          opacity: 0.8;
+          font-size: 1.05rem;
+        }
+
+        &::part(container) {
+          outline: none !important;
+          box-shadow: none !important;
+          border: none !important;
+        }
+
+        &:hover,
+        &:focus,
+        &:focus-visible,
+        &.ion-focused,
+        &:active {
+          outline: none !important;
+          box-shadow: none !important;
+          border-color: var(--border-color, #e2e8f0) !important;
+        }
+
+        &.select-disabled,
+        &[disabled] {
+          opacity: 0.65;
+          cursor: not-allowed;
+          pointer-events: none;
+        }
+
+        &.currencySelect {
+          min-width: 100px;
+        }
+
+        &.statusSelect {
+          min-width: 145px;
+        }
+      }
+
+      .dateFilterInput {
+        height: 42px;
+        background: var(--bg-body, #f8fafc);
+        border: 1px solid var(--border-color, #e2e8f0);
+        border-radius: 8px;
+        padding: 0 10px;
+        font-size: 0.88rem;
+        font-weight: 500;
+        color: var(--text-dark, #222428);
+        outline: none;
+        box-sizing: border-box;
+
+        &:focus {
+          border-color: var(--ion-color-primary, #00aeef);
+        }
+      }
+
+      .clearDateBtn {
+        background: transparent;
+        border: none;
+        padding: 0;
+        cursor: pointer;
+        color: var(--text-medium, #64748b);
+        font-size: 1.15rem;
+        display: inline-flex;
+        align-items: center;
+
+        &:hover {
+          color: var(--ion-color-danger, #ef4444);
+        }
+      }
+    }
+  }
+
+  .importBtn {
+    --border-radius: 8px;
+    font-weight: 600;
+    text-transform: none;
+    height: 42px;
+    margin: 0;
+    font-size: 0.88rem;
+    flex-shrink: 0;
+  }
+
+  @media (max-width: 768px) {
+    gap: 12px;
+
+    .toolbarTopRow {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .searchWrapper {
+      min-width: 0;
+      width: 100%;
+    }
+
+    .toolbarActions {
+      width: 100%;
+      flex-wrap: wrap;
+
+      .importBtn {
+        flex: 1;
+        min-width: 140px;
+      }
+    }
+
+    .filterDropdowns {
+      width: 100%;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 10px;
+
+      .dropdownGroup {
+        width: 100%;
+        justify-content: space-between;
+
+        .filterSelect {
+          flex: 1;
+          min-width: 0;
+          max-width: 65%;
+        }
+
+        &.dateRangeGroup {
+          justify-content: flex-start;
+
+          .dateFilterInput {
+            flex: 1;
+            min-width: 125px;
+          }
+        }
+      }
+    }
+  }
+}
+
+.tableCard {
+  position: relative;
+  background: var(--ion-card-background, #ffffff);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 14px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  overflow: hidden;
+}
+
+.tableProgressBar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: 3;
+}
+
+.tableWrapper {
+  overflow-x: auto;
+  transition: opacity 0.15s ease;
+
+  &.isFetching {
+    opacity: 0.6;
+    pointer-events: none;
+  }
+}
+
+.skeletonRow td {
+  padding-top: 14px;
+  padding-bottom: 14px;
+
+  ion-skeleton-text {
+    --border-radius: 6px;
+    margin: 0;
+  }
+}
+
+.modernTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+
+  thead tr {
+    background: var(--ion-color-step-50, #f8fafc);
+    border-bottom: 2px solid var(--ion-color-step-200, #e2e8f0);
+
+    th {
+      padding: 10px 12px;
+      text-align: left;
+      font-size: 0.74rem;
+      font-weight: 700;
+      color: var(--ion-color-step-500, #64748b);
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+
+      &.colIndex {
+        width: 44px;
+        text-align: center;
+      }
+
+      &.colAmount {
+        text-align: right;
+      }
+      &.colCurrency {
+        width: 72px;
+        text-align: center;
+        white-space: nowrap;
+      }
+      &.colStatus {
+        text-align: center;
+      }
+      &.colActions {
+        text-align: center;
+      }
+    }
+  }
+
+  tbody tr {
+    border-bottom: 1px solid var(--ion-color-step-150, #edf2f7);
+    transition: background 0.15s ease;
+
+    &:not(.skeletonRow):hover {
+      background: var(--table-row-hover-bg, #f1f5f9);
+    }
+
+    &.highlightedRow {
+      animation: highlightRowFade 1.2s ease-out forwards;
+    }
+
+    td {
+      padding: 10px 12px;
+      vertical-align: middle;
+
+      &.colIndex {
+        width: 44px;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+        font-weight: 600;
+        color: var(--ion-color-step-500, #64748b);
+      }
+
+      &.colAmount {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        font-weight: 700;
+        font-size: 0.95rem;
+
+        &.positive {
+          color: #27ae60;
+        }
+        &.negative {
+          color: #c0392b;
+        }
+      }
+
+      &.colCurrency {
+        width: 72px;
+        text-align: center;
+        white-space: nowrap;
+      }
+    }
+  }
+}
+
+.currencyBadge {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-family: monospace;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(34, 197, 94, 0.14);
+  color: #16a34a;
+
+  &.pln {
+    background: rgba(34, 197, 94, 0.14);
+    color: #16a34a;
+  }
+
+  &.eur {
+    background: rgba(59, 130, 246, 0.14);
+    color: #2563eb;
+  }
+}
+
+.colDate {
+  .mainDate {
+    display: block;
+    font-weight: 700;
+    color: var(--ion-color-step-900, #0f172a);
+  }
+
+  .subDate {
+    display: block;
+    margin-top: 2px;
+    font-size: 0.72rem;
+    color: var(--ion-color-step-500, #64748b);
+  }
+}
+
+.partyName {
+  font-weight: 600;
+  color: var(--ion-color-step-800, #1e293b);
+}
+
+.titleText {
+  color: var(--ion-color-step-700, #334155);
+  display: block;
+  max-width: 320px;
+}
+
+.txNotes {
+  font-size: 0.74rem;
+  color: var(--ion-color-step-500, #64748b);
+  display: block;
+}
+
+.clickableRow {
+  cursor: pointer;
+  transition: background 0.15s ease;
+
+  &:hover {
+    background: var(--table-row-hover-bg, #f1f5f9);
+  }
+}
+
+.codeBadgeBtn {
+  background: var(--ion-color-step-100, #e2e8f0);
+  border: 1px solid var(--ion-color-step-200, #cbd5e1);
+  border-radius: 6px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  font-family: monospace;
+  padding: 2px 7px;
+  cursor: pointer;
+  color: var(--ion-color-step-800, #1e293b);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+
+  &:hover {
+    background: var(--ion-color-primary, #00aeef);
+    color: #ffffff;
+  }
+
+  .splitAmt {
+    opacity: 0.78;
+    font-weight: 500;
+  }
+}
+
+.splitBadgeGroup {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+
+  .codeBadgeBtn .splitAmt {
+    opacity: 0.75;
+    font-weight: 500;
+  }
+}
+
+.settlementsBadgeGroup {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+
+  & + .splitBadgeGroup,
+  & + .codeWrapper {
+    margin-top: 4px;
+  }
+
+  .linkedPillBtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: none;
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.14s ease;
+    max-width: 240px;
+
+    .pillText {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .pillAmt {
+      font-weight: 500;
+      opacity: 0.82;
+      font-variant-numeric: tabular-nums;
+    }
+
+    &.docPill {
+      background: rgba(0, 174, 239, 0.12);
+      color: #0284c7;
+
+      &:hover {
+        background: #00aeef;
+        color: #ffffff;
+      }
+    }
+
+    &.delPill {
+      background: rgba(245, 158, 11, 0.14);
+      color: #b45309;
+
+      &:hover {
+        background: #d97706;
+        color: #ffffff;
+      }
+    }
+
+    &.advPill {
+      background: rgba(16, 185, 129, 0.14);
+      color: #047857;
+
+      &:hover {
+        background: #059669;
+        color: #ffffff;
+      }
+    }
+
+    &.fiscalPill {
+      background: rgba(142, 68, 173, 0.12);
+      color: #8e44ad;
+
+      &:hover {
+        background: #8e44ad;
+        color: #ffffff;
+      }
+    }
+  }
+}
+
+.unassignedBadge {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: var(--ion-color-step-100, #f1f5f9);
+  color: var(--ion-color-step-400, #94a3b8);
+}
+
+.actionsRow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+
+  .actionIconBtn {
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    font-size: 1.15rem;
+    color: var(--ion-color-step-600, #475569);
+    padding: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    transition: all 0.12s ease;
+
+    &:hover {
+      color: var(--ion-color-primary, #00aeef);
+      background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.1);
+    }
+
+    &.dangerBtn:hover {
+      color: var(--ion-color-danger, #ef4444);
+      background: rgba(239, 68, 68, 0.12);
+    }
+  }
+}
+
+.settlementCount {
+  font-size: 0.74rem;
+  color: var(--ion-color-step-500, #64748b);
+}
+
+.noCodeText {
+  color: var(--ion-color-step-400, #94a3b8);
+}
+
+.txStatusBadge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 12px;
+  display: inline-block;
+
+  &.settled {
+    background: rgba(46, 204, 113, 0.18);
+    color: #27ae60;
+  }
+  &.discrepancy {
+    background: rgba(217, 119, 6, 0.15);
+    color: #b45309;
+  }
+  &.unsettled {
+    background: var(--ion-color-step-150, #e2e8f0);
+    color: var(--ion-color-step-600, #64748b);
+  }
+}
+
+.emptyState {
+  padding: 48px 20px;
+  text-align: center;
+  color: var(--ion-color-step-500, #64748b);
+
+  ion-icon {
+    font-size: 3rem;
+    color: var(--ion-color-step-300, #cbd5e1);
+    margin-bottom: 8px;
+  }
+
+  p {
+    margin: 0;
+    font-size: 0.95rem;
+  }
+}
+
+:host-context(body.dark),
+body.dark {
+  .settlementsBadgeGroup .linkedPillBtn {
+    &.docPill {
+      background: rgba(0, 174, 239, 0.16);
+      color: #38bdf8;
+    }
+
+    &.delPill {
+      background: rgba(245, 158, 11, 0.18);
+      color: #fbbf24;
+    }
+
+    &.advPill {
+      background: rgba(16, 185, 129, 0.18);
+      color: #34d399;
+    }
+
+    &.fiscalPill {
+      background: rgba(168, 85, 247, 0.18);
+      color: #c084fc;
+    }
+  }
+
+  .currencyBadge {
+    color: #4ade80;
+
+    &.pln {
+      color: #4ade80;
+    }
+
+    &.eur {
+      color: #60a5fa;
+    }
+  }
+
+  .txStatusBadge.discrepancy {
+    background: rgba(245, 158, 11, 0.2);
+    color: #fbbf24;
+  }
+}

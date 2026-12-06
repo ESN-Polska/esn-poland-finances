@@ -1,0 +1,522 @@
+:host-context(.workspaceRightDrawer) {
+  display: block;
+  height: 100%;
+}
+
+.modalContent {
+  --background: var(--bg-body, #f8fafc);
+}
+
+.formContainer {
+  padding: 16px 20px 140px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 780px;
+  margin: 0 auto;
+}
+
+.formSection {
+  background: var(--bg-card, #ffffff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 12px;
+  padding: 15px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+
+  .sectionHeading {
+    margin: 0;
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: var(--text-dark, #0f172a);
+  }
+}
+
+.sectionHeadingRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+
+  .headingLeft {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .totalPlanPill {
+    font-size: 0.78rem;
+    padding: 3px 9px;
+    border-radius: 6px;
+    background: var(--ion-color-step-100, #f1f5f9);
+    color: var(--text-medium, #475569);
+
+    strong {
+      color: var(--text-dark, #0f172a);
+      font-variant-numeric: tabular-nums;
+    }
+  }
+}
+
+.inputGrid2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+
+  @media (max-width: 520px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.inputField {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.fieldLabel {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-medium, #475569);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.stdInput,
+.stdSelect,
+.stdTextarea {
+  width: 100%;
+  border: 1px solid var(--border-color, #cbd5e1);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 0.9rem;
+  background: var(--ion-color-step-50, #f8fafc);
+  color: var(--text-dark, #0f172a);
+  outline: none;
+  box-sizing: border-box;
+
+  &:focus {
+    border-color: var(--ion-color-primary, #00aeef);
+  }
+
+  &:disabled {
+    opacity: 0.65;
+  }
+}
+
+.stdTextarea {
+  resize: vertical;
+  min-height: 72px;
+  line-height: 1.45;
+}
+
+.codeInput {
+  font-family: monospace;
+  font-weight: 700;
+}
+
+.numInput {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.activeToggleBox {
+  .toggleRow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 36px;
+
+    .toggleStateLbl {
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--text-dark, #0f172a);
+    }
+  }
+}
+
+.activeBannerRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--ion-color-step-50, #f8fafc);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+
+  .activeText {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+
+    strong {
+      font-size: 0.84rem;
+      color: var(--text-dark, #0f172a);
+    }
+
+    span {
+      font-size: 0.74rem;
+      color: var(--text-medium, #64748b);
+    }
+  }
+}
+
+.linesList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.groupLineCard {
+  background: var(--ion-color-step-50, #f8fafc);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 10px;
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  .lineCardTop {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    .lineIndexTag {
+      font-size: 0.72rem;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: rgba(99, 102, 241, 0.14);
+      color: #4f46e5;
+    }
+
+    .lineCardControls {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+
+      .miniIconBtn {
+        border: 1px solid var(--ion-color-step-200, #cbd5e1);
+        background: var(--bg-card, #ffffff);
+        color: var(--text-medium, #475569);
+        width: 26px;
+        height: 26px;
+        border-radius: 6px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+
+        &:disabled {
+          opacity: 0.35;
+          cursor: default;
+        }
+
+        &.danger:not(:disabled):hover {
+          border-color: rgba(239, 68, 68, 0.45);
+          color: #dc2626;
+        }
+      }
+    }
+  }
+
+  .lineFieldsGrid {
+    display: grid;
+    grid-template-columns: 1fr 1.5fr 0.9fr;
+    gap: 10px;
+
+    @media (max-width: 620px) {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .lineExtraGrid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+
+    @media (max-width: 620px) {
+      grid-template-columns: 1fr;
+    }
+  }
+}
+
+.modalFooterActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 6px 12px;
+}
+
+.headingLeftCol {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+
+  .sectionSubHint {
+    margin: 0;
+    font-size: 0.76rem;
+    color: var(--text-medium, #64748b);
+  }
+}
+
+.viewerSubsection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.viewerUsersList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  .viewerUserRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: var(--ion-color-step-50, #f8fafc);
+    border: 1px solid var(--ion-color-step-150, #e2e8f0);
+
+    .viewerUserMeta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      min-width: 0;
+
+      .viewerUserName {
+        font-size: 0.84rem;
+        font-weight: 600;
+        color: var(--text-dark, #0f172a);
+      }
+
+      .unregisteredBadge {
+        font-size: 0.7rem;
+        font-weight: 700;
+        padding: 1px 7px;
+        border-radius: 999px;
+        background: rgba(245, 158, 11, 0.14);
+        color: #b45309;
+      }
+    }
+
+    .viewerUserBtns {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+
+      .miniIconBtn {
+        width: 26px;
+        height: 26px;
+        border-radius: 6px;
+        border: 1px solid var(--border-color, #cbd5e1);
+        background: #ffffff;
+        color: var(--text-dark, #334155);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+
+        &.danger {
+          color: #dc2626;
+        }
+      }
+    }
+  }
+}
+
+.addUserWrapper {
+  position: relative;
+
+  .addUserRow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    ion-button {
+      margin: 0;
+      height: 36px;
+    }
+  }
+
+  .suggestionsDropdown {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(100% + 4px);
+    z-index: 40;
+    background: var(--ion-card-background, #ffffff);
+    border: 1px solid var(--ion-color-step-200, #cbd5e1);
+    border-radius: 9px;
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.14);
+    max-height: 220px;
+    overflow-y: auto;
+
+    .suggestionRow {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      cursor: pointer;
+      font-size: 0.83rem;
+      border-bottom: 1px solid var(--ion-color-step-100, #f1f5f9);
+
+      &:hover {
+        background: rgba(0, 174, 239, 0.08);
+      }
+
+      .suggestionName {
+        font-weight: 600;
+        color: var(--text-dark, #0f172a);
+      }
+
+      .suggestionHandle {
+        font-family: monospace;
+        font-size: 0.76rem;
+        color: var(--ion-color-primary, #0284c7);
+      }
+
+      .suggestionSection {
+        margin-left: auto;
+        font-size: 0.74rem;
+        color: var(--text-medium, #64748b);
+      }
+    }
+  }
+}
+
+.oauthRolesGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 6px 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--ion-color-step-50, #f8fafc);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  max-height: 185px;
+  overflow-y: auto;
+
+  .oauthRoleCheck {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.8rem;
+    color: var(--text-dark, #0f172a);
+    cursor: pointer;
+
+    span {
+      font-family: monospace;
+      font-size: 0.77rem;
+    }
+  }
+}
+
+:host-context(body.dark),
+body.dark {
+  .formSection {
+    background: var(--ion-card-background, #1e293b);
+    border-color: rgba(255, 255, 255, 0.1);
+
+    .sectionHeading {
+      color: #f8fafc;
+    }
+  }
+
+  .sectionHeadingRow .totalPlanPill {
+    background: rgba(255, 255, 255, 0.08);
+    color: #cbd5e1;
+
+    strong {
+      color: #f8fafc;
+    }
+  }
+
+  .activeBannerRow,
+  .groupLineCard {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .activeBannerRow .activeText strong,
+  .activeToggleBox .toggleRow .toggleStateLbl {
+    color: #f8fafc;
+  }
+
+  .activeBannerRow .activeText span,
+  .fieldLabel {
+    color: #cbd5e1;
+  }
+
+  .groupLineCard .lineCardTop .lineCardControls .miniIconBtn {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #e2e8f0;
+  }
+
+  .stdInput,
+  .stdSelect,
+  .stdTextarea {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #f8fafc;
+  }
+
+  .headingLeftCol .sectionSubHint {
+    color: #94a3b8;
+  }
+
+  .viewerUsersList .viewerUserRow,
+  .oauthRolesGrid {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .viewerUsersList .viewerUserRow .viewerUserMeta .viewerUserName,
+  .oauthRolesGrid .oauthRoleCheck {
+    color: #f8fafc;
+  }
+
+  .viewerUsersList .viewerUserRow .viewerUserBtns .miniIconBtn {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #e2e8f0;
+  }
+
+  .addUserWrapper .suggestionsDropdown {
+    background: #1e293b;
+    border-color: rgba(255, 255, 255, 0.16);
+
+    .suggestionRow {
+      border-bottom-color: rgba(255, 255, 255, 0.08);
+
+      .suggestionName {
+        color: #f8fafc;
+      }
+
+      .suggestionHandle {
+        color: #38bdf8;
+      }
+    }
+  }
+
+  .groupLineCard .lineCardTop .lineIndexTag {
+    background: rgba(99, 102, 241, 0.24);
+    color: #a5b4fc;
+  }
+
+  .viewerUsersList .viewerUserRow .viewerUserMeta .unregisteredBadge {
+    background: rgba(245, 158, 11, 0.18);
+    color: #fbbf24;
+  }
+}

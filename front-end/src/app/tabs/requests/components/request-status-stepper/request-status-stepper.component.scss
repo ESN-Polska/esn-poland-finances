@@ -1,0 +1,239 @@
+:host {
+  display: block;
+}
+
+.stepper-wrapper {
+  padding: 0.5rem 0;
+}
+
+.stepper {
+  display: flex;
+  justify-content: space-between;
+  position: relative;
+
+  .stepper-track {
+    position: absolute;
+    top: 15px;
+    left: 12.5%;
+    right: 12.5%;
+    height: 2px;
+    display: flex;
+    z-index: 1;
+    pointer-events: none;
+
+    .stepper-segment {
+      flex: 1;
+      height: 100%;
+      background: var(--ion-color-step-200, #cbd5e1);
+      transition: background-color 0.25s ease;
+
+      &.active {
+        background: var(--ion-color-primary, #00aeef);
+      }
+
+      &.completed {
+        background: #27ae60;
+      }
+
+      &.warning {
+        background: #f59e0b;
+      }
+
+      &.rejected {
+        background: #e74c3c;
+      }
+    }
+  }
+
+  .step-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    position: relative;
+    z-index: 2;
+    flex: 1;
+    min-width: 0;
+
+    .step-circle {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--bg-card, #ffffff);
+      border: 2px solid var(--ion-color-step-200, #cbd5e1);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--text-medium, #64748b);
+      margin-bottom: 0.4rem;
+      transition: all 0.2s ease;
+    }
+
+    .step-label {
+      font-size: 0.75rem;
+      font-weight: 500;
+      color: var(--text-medium, #64748b);
+      text-align: center;
+      padding: 0 0.25rem;
+      line-height: 1.25;
+      word-break: break-word;
+    }
+
+    &.completed {
+      .step-circle {
+        background: #27ae60;
+        border-color: #27ae60;
+        color: #ffffff;
+      }
+      .step-label {
+        color: #27ae60;
+        font-weight: 600;
+      }
+    }
+
+    &.active {
+      .step-circle {
+        background: var(--ion-color-primary, #00aeef);
+        border-color: var(--ion-color-primary, #00aeef);
+        color: #ffffff;
+        box-shadow: 0 0 0 4px rgba(0, 174, 239, 0.18);
+      }
+      .step-label {
+        color: var(--ion-color-primary, #00aeef);
+        font-weight: 700;
+      }
+    }
+
+    &.waiting {
+      .step-circle {
+        background: var(--bg-card, #ffffff);
+        border-color: var(--ion-color-primary, #00aeef);
+        color: var(--ion-color-primary, #00aeef);
+      }
+      .step-label {
+        color: var(--ion-color-primary, #00aeef);
+        font-weight: 600;
+      }
+    }
+
+    &.warning {
+      .step-circle {
+        background: #f59e0b;
+        border-color: #f59e0b;
+        color: #ffffff;
+      }
+      .step-label {
+        color: #d97706;
+        font-weight: 700;
+      }
+    }
+
+    &.rejected {
+      .step-circle {
+        background: #e74c3c;
+        border-color: #e74c3c;
+        color: #ffffff;
+      }
+      .step-label {
+        color: #e74c3c;
+        font-weight: 700;
+      }
+    }
+
+    &.cancelled {
+      .step-circle {
+        border-style: dashed;
+        opacity: 0.45;
+      }
+      .step-label {
+        opacity: 0.45;
+        text-decoration: line-through;
+      }
+    }
+  }
+}
+
+.stepper-wrapper.compact {
+  padding-top: 0.5rem;
+  padding-bottom: 0;
+
+  @media (max-width: 600px) {
+    .stepper .stepper-track {
+      top: 12px;
+    }
+
+    .stepper .step-item {
+      .step-circle {
+        width: 26px;
+        height: 26px;
+        font-size: 0.72rem;
+      }
+
+      .step-label {
+        font-size: 0.68rem;
+      }
+    }
+  }
+}
+
+:host-context(body.dark) {
+  .stepper {
+    .stepper-track .stepper-segment {
+      background: rgba(255, 255, 255, 0.14);
+
+      &.active {
+        background: var(--ion-color-primary, #00aeef);
+      }
+
+      &.completed {
+        background: #27ae60;
+      }
+
+      &.warning {
+        background: #f59e0b;
+      }
+
+      &.rejected {
+        background: #e74c3c;
+      }
+    }
+
+    .step-item {
+      .step-circle {
+        background: var(--bg-card, #1e1e1e);
+        border-color: rgba(255, 255, 255, 0.22);
+      }
+
+      &.completed .step-circle {
+        background: #27ae60;
+        border-color: #27ae60;
+      }
+
+      &.active .step-circle {
+        background: var(--ion-color-primary, #00aeef);
+        border-color: var(--ion-color-primary, #00aeef);
+      }
+
+      &.waiting .step-circle {
+        background: var(--bg-card, #1e1e1e);
+        border-color: var(--ion-color-primary, #00aeef);
+      }
+
+      &.warning {
+        .step-circle {
+          background: #f59e0b;
+          border-color: #f59e0b;
+        }
+        .step-label {
+          color: #fbbf24;
+        }
+      }
+
+      &.rejected .step-circle {
+        background: #e74c3c;
+        border-color: #e74c3c;
+      }
+    }
+  }
+}

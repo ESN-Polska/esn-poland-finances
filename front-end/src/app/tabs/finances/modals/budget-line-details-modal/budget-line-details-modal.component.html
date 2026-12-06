@@ -1,0 +1,284 @@
+<app-finances-drawer-shell
+  *ngIf="embeddedMode; else standardModalTpl"
+  [title]="isGroupMode ? ('FINANCES.BUDGET.GROUP_DETAILS_MODAL_TITLE' | translate:{ name: primaryName }) : ('FINANCES.BUDGET.LINE_DETAILS_MODAL_TITLE' | translate:{ code: targetCode })"
+  [isDirty]="hasUnsavedChanges()"
+  [showPaneSwitch]="false"
+  [showNavigation]="false"
+  [showSaveButton]="false"
+  (closeClicked)="dismiss()"
+>
+  <ng-container *ngTemplateOutlet="lineDetailsBodyTpl"></ng-container>
+</app-finances-drawer-shell>
+
+<ng-template #standardModalTpl>
+  <ion-header>
+    <ion-toolbar color="ideaToolbar">
+      <ion-title>
+        {{
+          isGroupMode
+            ? ('FINANCES.BUDGET.GROUP_DETAILS_MODAL_TITLE' | translate:{ name: primaryName })
+            : ('FINANCES.BUDGET.LINE_DETAILS_MODAL_TITLE' | translate:{ code: targetCode })
+        }}
+      </ion-title>
+      <ion-buttons slot="end">
+        <ion-button (click)="dismiss()">
+          <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+        </ion-button>
+      </ion-buttons>
+    </ion-toolbar>
+  </ion-header>
+
+  <ion-content class="modalContent">
+    <ng-container *ngTemplateOutlet="lineDetailsBodyTpl"></ng-container>
+  </ion-content>
+
+  <ion-footer>
+    <ion-toolbar>
+      <div class="modalFooterActions">
+        <ion-button fill="outline" color="ESNcyan" (click)="openLinkedItems()">
+          <ion-icon slot="start" name="layers-outline"></ion-icon>
+          {{ 'FINANCES.BUDGET.VIEW_LINKED_ITEMS_TITLE' | translate }}
+        </ion-button>
+        <ion-button fill="solid" color="primary" (click)="dismiss()">
+          {{ 'COMMON.CLOSE' | translate }}
+        </ion-button>
+      </div>
+    </ion-toolbar>
+  </ion-footer>
+</ng-template>
+
+<ng-template #lineDetailsBodyTpl>
+  <div class="detailsContainer" *ngIf="activeNode as node">
+    <!-- Top Info Card -->
+    <div class="headerCard">
+      <div class="badgesRow">
+        <span class="typeBadge" [class]="lineType.toLowerCase()">
+          {{ (lineType === 'REVENUE' ? 'FINANCES.BUDGET.KPI_REVENUE' : 'FINANCES.BUDGET.KPI_EXPENSES') | translate }}
+        </span>
+        <span class="numBadge" *ngIf="targetNumber">{{ targetNumber }}</span>
+        <span class="groupKindBadge" *ngIf="isGroupMode">
+          {{ 'FINANCES.BUDGET.GROUP_LABEL' | translate }}
+        </span>
+        <button
+          *ngIf="!isGroupMode && targetCode"
+          type="button"
+          class="codeCopyBtn"
+          (click)="copyCode()"
+          [title]="'FINANCES.BUDGET.COPY_CODE_TITLE' | translate:{ code: targetCode }"
+        >
+          <span>{{ targetCode }}</span>
+          <ion-icon name="copy-outline"></ion-icon>
+        </button>
+        <button
+          *ngIf="canEditCode && !isGroupMode && !editingCode"
+          type="button"
+          class="codeRenameBtn"
+          (click)="startEditingCode()"
+          [title]="'FINANCES.BUDGET.RENAME_CODE_BTN' | translate"
+        >
+          <ion-icon name="pencil-outline"></ion-icon>
+          <span>{{ 'FINANCES.BUDGET.RENAME_CODE_BTN' | translate }}</span>
+        </button>
+        <span class="catContextText" *ngIf="categoryName">{{ categoryName }}</span>
+      </div>
+
+      <div class="codeRenameBox" *ngIf="editingCode && !isGroupMode">
+        <div class="codeRenameInputsRow">
+          <input
+            type="text"
+            class="codeRenameInput"
+            [(ngModel)]="codeDraft"
+            [disabled]="savingCode"
+            [placeholder]="'FINANCES.MODALS.BUDGET_LINE.CODE_PH' | translate"
+          />
+          <ion-button fill="clear" size="small" color="medium" (click)="cancelEditingCode()" [disabled]="savingCode">
+            {{ 'COMMON.CANCEL' | translate }}
+          </ion-button>
+          <ion-button fill="solid" size="small" color="primary" (click)="saveCodeRename()" [disabled]="savingCode">
+            <ion-icon slot="start" name="save-outline"></ion-icon>
+            {{ 'COMMON.SAVE' | translate }}
+          </ion-button>
+        </div>
+        <small class="codeRenameHint">{{ 'FINANCES.BUDGET.CODE_RENAME_CASCADE_HINT' | translate }}</small>
+      </div>
+
+      <div class="titleRow">
+        <h3 class="lineTitle">{{ primaryName }}</h3>
+        <span class="lineSubtitle" *ngIf="secondaryName">{{ secondaryName }}</span>
+      </div>
+
+      <div class="metricsGrid">
+        <div class="metricBox">
+          <span class="metricLbl">{{ 'FINANCES.BUDGET.COL_PLANNED' | translate }}</span>
+          <strong class="metricVal">{{ basePlannedAmount | financeNumber:{ currency: 'PLN' } }}</strong>
+        </div>
+        <div class="metricBox">
+          <span class="metricLbl">{{ 'FINANCES.BUDGET.COL_AMENDMENTS' | translate }}</span>
+          <strong
+            class="metricVal"
+            [class.favorable]="isDeltaFavorable(amendmentsDelta)"
+            [class.unfavorable]="isDeltaUnfavorable(amendmentsDelta)"
+          >
+            {{ amendmentsDelta !== 0 ? (amendmentsDelta | financeNumber:{ currency: 'PLN', forceSign: true }) : '—' }}
+          </strong>
+        </div>
+        <div class="metricBox">
+          <span class="metricLbl">{{ 'FINANCES.BUDGET.COL_CURRENT_PLAN' | translate }}</span>
+          <strong class="metricVal">{{ currentPlannedAmount | financeNumber:{ currency: 'PLN' } }}</strong>
+        </div>
+        <div class="metricBox">
+          <span class="metricLbl">{{ 'COMMON.EXECUTION' | translate }}</span>
+          <strong class="metricVal">
+            {{ actualAmount | financeNumber:{ currency: 'PLN' } }}
+            <span class="pctInline" *ngIf="executionPercentage !== null">
+              ({{ executionPercentage | number:'1.1-1' }}%)
+            </span>
+          </strong>
+        </div>
+      </div>
+    </div>
+
+    <!-- Justification, Descriptions & Internal Notes Card -->
+    <div class="sectionCard">
+      <div class="sectionHeaderBetween">
+        <div class="sectionHeader">
+          <ion-icon name="document-text-outline"></ion-icon>
+          <h4>{{ 'FINANCES.BUDGET.LINE_DETAILS_DESC_SECTION' | translate }}</h4>
+        </div>
+
+        <ion-button
+          *ngIf="canEditNotes && !editingMetadata"
+          fill="clear"
+          size="small"
+          color="primary"
+          class="editNotesBtn"
+          (click)="startEditingMetadata()"
+        >
+          <ion-icon slot="start" name="create-outline"></ion-icon>
+          {{ 'FINANCES.BUDGET.EDIT_DESC_NOTES_BTN' | translate }}
+        </ion-button>
+      </div>
+
+      <ng-container *ngIf="!editingMetadata">
+        <div class="descStack" *ngIf="hasDescriptionsOrNotes; else emptyDescTpl">
+          <div class="descBlock" *ngIf="node.description?.pl?.trim()">
+            <span class="langTag">PL</span>
+            <p class="descText">{{ node.description?.pl }}</p>
+          </div>
+
+          <div class="descBlock" *ngIf="node.description?.en?.trim()">
+            <span class="langTag">EN</span>
+            <p class="descText">{{ node.description?.en }}</p>
+          </div>
+
+          <div class="notesBlock" *ngIf="node.notes?.trim()">
+            <span class="notesLabel">{{ 'FINANCES.MODALS.BUDGET_LINE.NOTES' | translate }}:</span>
+            <p class="descText">{{ node.notes }}</p>
+          </div>
+        </div>
+
+        <ng-template #emptyDescTpl>
+          <p class="emptyHint">{{ 'FINANCES.BUDGET.LINE_DETAILS_NO_DESC' | translate }}</p>
+        </ng-template>
+      </ng-container>
+
+      <!-- Inline Editor (available even on Adopted/Amended budgets) -->
+      <div class="metadataEditor" *ngIf="editingMetadata">
+        <div class="editField">
+          <label class="editLabel">{{ 'FINANCES.MODALS.BUDGET_LINE.DESC_PL' | translate }}</label>
+          <textarea
+            class="editTextarea"
+            rows="2"
+            [(ngModel)]="descPlDraft"
+            [disabled]="savingMetadata"
+            [placeholder]="'FINANCES.MODALS.BUDGET_LINE.DESC_PL_PH' | translate"
+          ></textarea>
+        </div>
+
+        <div class="editField">
+          <label class="editLabel">{{ 'FINANCES.MODALS.BUDGET_LINE.DESC_EN' | translate }}</label>
+          <textarea
+            class="editTextarea"
+            rows="2"
+            [(ngModel)]="descEnDraft"
+            [disabled]="savingMetadata"
+            [placeholder]="'FINANCES.MODALS.BUDGET_LINE.DESC_EN_PH' | translate"
+          ></textarea>
+        </div>
+
+        <div class="editField">
+          <label class="editLabel">{{ 'FINANCES.MODALS.BUDGET_LINE.NOTES' | translate }}</label>
+          <textarea
+            class="editTextarea"
+            rows="2"
+            [(ngModel)]="notesDraft"
+            [disabled]="savingMetadata"
+            [placeholder]="'FINANCES.MODALS.BUDGET_LINE.NOTES_PH' | translate"
+          ></textarea>
+        </div>
+
+        <div class="editActionsRow">
+          <ion-button fill="clear" size="small" color="medium" (click)="cancelEditingMetadata()" [disabled]="savingMetadata">
+            {{ 'COMMON.CANCEL' | translate }}
+          </ion-button>
+          <ion-button fill="solid" size="small" color="primary" (click)="saveMetadata()" [disabled]="savingMetadata">
+            <ion-icon slot="start" name="save-outline"></ion-icon>
+            {{ 'COMMON.SAVE' | translate }}
+          </ion-button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Amendments / Resolution History -->
+    <div class="sectionCard">
+      <div class="sectionHeader">
+        <ion-icon name="git-commit-outline"></ion-icon>
+        <h4>{{ 'FINANCES.BUDGET.LINE_DETAILS_HISTORY_SECTION' | translate }}</h4>
+      </div>
+
+      <div class="historyList" *ngIf="lineAmendmentsHistory.length > 0 || budget?.initialResolutionNumber || budget?.resolutionNumber">
+        <div class="historyItem" *ngFor="let h of lineAmendmentsHistory">
+          <div class="historyTop">
+            <span class="resLabel">{{ h.resolutionLabel }}</span>
+            <span class="histCodeBadge" *ngIf="isGroupMode && h.code">{{ h.code }}</span>
+            <span class="dateLabel" *ngIf="h.date">{{ h.date | appDate }}</span>
+            <span
+              class="deltaPill"
+              [class.favorable]="isDeltaFavorable(h.delta)"
+              [class.unfavorable]="isDeltaUnfavorable(h.delta)"
+            >
+              {{ h.delta | financeNumber:{ currency: 'PLN', forceSign: true } }}
+            </span>
+          </div>
+          <div class="amountTransition">
+            {{ h.previousAmount | financeNumber:{ currency: 'PLN' } }} → <strong>{{ h.proposedAmount | financeNumber:{ currency: 'PLN' } }}</strong>
+          </div>
+          <p class="historyJust" *ngIf="h.justification">{{ h.justification }}</p>
+        </div>
+
+        <div class="historyItem initialItem" *ngIf="budget?.initialResolutionNumber || budget?.resolutionNumber">
+          <div class="historyTop">
+            <span class="resLabel">{{ budget?.initialResolutionNumber || budget?.resolutionNumber }}</span>
+            <span class="dateLabel" *ngIf="budget?.initialAdoptedDate || budget?.adoptedDate">
+              {{ (budget?.initialAdoptedDate || budget?.adoptedDate) | appDate }}
+            </span>
+          </div>
+          <div class="initialText">
+            {{ 'FINANCES.BUDGET.INITIAL_ADOPTION_DESC' | translate }} ({{ basePlannedAmount | financeNumber:{ currency: 'PLN' } }})
+          </div>
+        </div>
+      </div>
+
+      <p class="emptyHint" *ngIf="lineAmendmentsHistory.length === 0 && !budget?.initialResolutionNumber && !budget?.resolutionNumber">
+        {{ 'FINANCES.BUDGET.LINE_DETAILS_NO_HISTORY' | translate }}
+      </p>
+    </div>
+
+    <div class="drawerLinkedAction" *ngIf="embeddedMode">
+      <ion-button fill="outline" color="ESNcyan" size="small" (click)="openLinkedItems()">
+        <ion-icon slot="start" name="layers-outline"></ion-icon>
+        {{ 'FINANCES.BUDGET.VIEW_LINKED_ITEMS_TITLE' | translate }}
+      </ion-button>
+    </div>
+  </div>
+</ng-template>

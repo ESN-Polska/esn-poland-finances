@@ -1,0 +1,699 @@
+:host-context(.workspaceRightDrawer) {
+  display: block;
+  height: 100%;
+
+  .twoSidesGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.modalContent {
+  --background: var(--ion-background-color, #f8fafc);
+}
+
+.compContainer {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  box-sizing: border-box;
+  overflow-x: hidden;
+}
+
+.embeddedSubToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+
+  .embeddedBackBtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 7px;
+    border: 1px solid var(--ion-color-step-200, #cbd5e1);
+    background: var(--ion-card-background, #ffffff);
+    color: var(--ion-text-color, #0f172a);
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+
+    ion-icon {
+      font-size: 0.95rem;
+    }
+
+    &:hover {
+      border-color: var(--ion-color-primary, #00aeef);
+      color: var(--ion-color-primary, #00aeef);
+    }
+  }
+}
+
+.loadingBox {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 36px;
+  color: var(--ion-color-step-500, #64748b);
+}
+
+.listTopBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+
+  .descText {
+    margin: 0;
+    font-size: 0.84rem;
+    color: var(--ion-color-step-600, #475569);
+    flex: 1;
+  }
+}
+
+.emptyStateBox {
+  padding: 20px;
+  text-align: center;
+  border-radius: 10px;
+  background: var(--ion-card-background, #ffffff);
+  border: 1px dashed var(--ion-color-step-200, #cbd5e1);
+  color: var(--ion-color-step-500, #64748b);
+  font-size: 0.85rem;
+}
+
+.compCardsList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.compCard {
+  background: var(--ion-card-background, #ffffff);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 10px;
+  padding: 12px 14px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  &:hover {
+    border-color: var(--ion-color-primary, #00aeef);
+  }
+
+  .compCardTop {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 0.86rem;
+
+    .numBadge {
+      font-family: monospace;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: rgba(14, 165, 233, 0.14);
+      color: #0369a1;
+    }
+
+    .dateVal {
+      color: var(--ion-color-step-500, #64748b);
+      font-size: 0.8rem;
+    }
+
+    .partyVal {
+      color: var(--text-dark, #0f172a);
+    }
+
+    .nipTag {
+      font-size: 0.74rem;
+      color: var(--ion-color-step-500, #64748b);
+    }
+
+    .totalVal {
+      margin-left: auto;
+      font-weight: 800;
+      color: #0284c7;
+    }
+  }
+
+  .compPairsRow {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+
+    .pairCol {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+
+    .sideLbl {
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      padding: 1px 6px;
+      border-radius: 4px;
+
+      &.cost {
+        background: rgba(239, 68, 68, 0.12);
+        color: #dc2626;
+      }
+
+      &.rev {
+        background: rgba(34, 197, 94, 0.12);
+        color: #16a34a;
+      }
+    }
+
+    .docRefChip {
+      background: var(--ion-color-step-100, #f1f5f9);
+      border: 1px solid var(--ion-color-step-200, #cbd5e1);
+      color: var(--ion-color-step-800, #1e293b);
+      border-radius: 5px;
+      padding: 2px 7px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
+
+      &:hover {
+        border-color: var(--ion-color-primary, #00aeef);
+      }
+    }
+
+    .swapMidIcon {
+      font-size: 1rem;
+      color: var(--ion-color-step-400, #94a3b8);
+    }
+  }
+
+  .compCardFooter {
+    display: flex;
+    justify-content: flex-end;
+
+    .deleteTextBtn {
+      background: transparent;
+      border: none;
+      color: #dc2626;
+      font-size: 0.76rem;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+    }
+  }
+}
+
+.formSection {
+  background: var(--ion-card-background, #ffffff);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fieldsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.inputField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fieldLabel {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--ion-color-step-600, #475569);
+}
+
+.stdInput,
+.stdSelect,
+.stdTextarea {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--ion-color-step-200, #cbd5e1);
+  background: var(--ion-color-step-50, #f8fafc);
+  color: var(--text-dark, #0f172a);
+  font-size: 0.84rem;
+}
+
+.stdTextarea {
+  resize: vertical;
+  min-height: 68px;
+  line-height: 1.45;
+}
+
+.adjYearToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.8rem;
+  color: var(--ion-color-step-600, #475569);
+  cursor: pointer;
+}
+
+.twoSidesGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+
+  @media (max-width: 820px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.sidePanel {
+  background: var(--ion-card-background, #ffffff);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+
+  .sideHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+
+    h5 {
+      margin: 0;
+      font-size: 0.86rem;
+      font-weight: 700;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
+    .sideSum {
+      font-weight: 800;
+      font-size: 0.88rem;
+      color: var(--text-dark, #0f172a);
+      white-space: nowrap;
+    }
+  }
+}
+
+.selectedLinesList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  .selectedLine {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex-shrink: 0;
+    padding: 8px 10px;
+    border-radius: 7px;
+    background: rgba(14, 165, 233, 0.08);
+    border: 1px solid rgba(14, 165, 233, 0.25);
+    min-width: 0;
+
+    &.overLimit,
+    &.invalidAmt {
+      border-color: rgba(245, 158, 11, 0.65);
+      background: rgba(245, 158, 11, 0.08);
+    }
+
+    .selectedLineTop {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .lineInfo {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      line-height: 1.3;
+      font-size: 0.78rem;
+
+      strong,
+      span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      span {
+        font-size: 0.72rem;
+        color: var(--ion-color-step-500, #64748b);
+      }
+    }
+
+    .lineInputGroup {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .amtInput {
+      width: 92px;
+      flex-shrink: 0;
+      padding: 4px 6px;
+      border-radius: 6px;
+      border: 1px solid var(--ion-color-step-200, #cbd5e1);
+      text-align: right;
+      font-weight: 700;
+      font-size: 0.82rem;
+    }
+
+    .lineCoverageRow {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+
+      .lineCoverageTextWrap {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .lineCoverageText {
+        font-size: 0.73rem;
+        color: var(--ion-color-step-600, #475569);
+        line-height: 1.3;
+      }
+
+      .fillAvailBtn {
+        border: 1px solid rgba(2, 132, 199, 0.35);
+        background: rgba(14, 165, 233, 0.1);
+        color: #0284c7;
+        border-radius: 5px;
+        padding: 1px 7px;
+        font-size: 0.7rem;
+        font-weight: 700;
+        cursor: pointer;
+        flex-shrink: 0;
+
+        &:hover {
+          background: rgba(14, 165, 233, 0.18);
+        }
+      }
+
+      .lineCoverageBar {
+        height: 4px;
+        border-radius: 999px;
+        background: rgba(148, 163, 184, 0.25);
+        overflow: hidden;
+
+        .lineCoverageFill {
+          height: 100%;
+          border-radius: 999px;
+          background: #0ea5e9;
+          transition: width 150ms ease;
+
+          &.over {
+            background: #f59e0b;
+          }
+        }
+      }
+
+      .lineOverHint {
+        font-size: 0.71rem;
+        font-weight: 600;
+        color: #b45309;
+      }
+    }
+  }
+}
+
+.removeIconBtn {
+  background: transparent;
+  border: none;
+  color: #dc2626;
+  font-size: 1.15rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+}
+
+.pickerSubBox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.candidatesList {
+  max-height: 240px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-right: 4px;
+
+  .candRowBtn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-shrink: 0;
+    width: 100%;
+    min-width: 0;
+    min-height: 46px;
+    overflow: hidden;
+    text-align: left;
+    padding: 8px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--ion-color-step-150, #e2e8f0);
+    background: var(--ion-color-step-50, #f8fafc);
+    cursor: pointer;
+
+    &:hover {
+      border-color: var(--ion-color-primary, #00aeef);
+    }
+
+    .cLeft {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      line-height: 1.35;
+      font-size: 0.8rem;
+
+      strong,
+      span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      span {
+        font-size: 0.73rem;
+        color: var(--ion-color-step-500, #64748b);
+      }
+    }
+
+    .cAmtCol {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      flex-shrink: 0;
+      line-height: 1.25;
+    }
+
+    .cAmt {
+      font-weight: 700;
+      font-size: 0.78rem;
+      color: #0284c7;
+      white-space: nowrap;
+    }
+
+    .cGrossSub {
+      font-size: 0.69rem;
+      color: var(--ion-color-step-500, #64748b);
+      white-space: nowrap;
+    }
+  }
+
+  .noCands {
+    font-size: 0.78rem;
+    color: var(--ion-color-step-500, #64748b);
+    padding: 6px 2px;
+  }
+}
+
+.balanceBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 9px;
+  font-size: 0.84rem;
+  font-weight: 700;
+
+  .balText {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  &.ok {
+    background: rgba(34, 197, 94, 0.12);
+    color: #15803d;
+  }
+
+  &.info {
+    background: rgba(14, 165, 233, 0.12);
+    color: #0369a1;
+  }
+
+  &.warn {
+    background: rgba(245, 158, 11, 0.14);
+    color: #b45309;
+  }
+}
+
+.attHeaderRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  .uploadLink {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: #0284c7;
+    cursor: pointer;
+  }
+}
+
+.attRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.82rem;
+
+  a {
+    color: #0284c7;
+  }
+}
+
+.footerActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 6px 12px;
+}
+
+:host-context(body.dark),
+body.dark {
+  .compCard,
+  .formSection,
+  .sidePanel,
+  .emptyStateBox {
+    background: var(--ion-card-background, #1e293b);
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .compCard .compCardTop {
+    .numBadge {
+      background: rgba(56, 189, 248, 0.18);
+      color: #38bdf8;
+    }
+
+    .partyVal { color: #f8fafc; }
+    .totalVal { color: #38bdf8; }
+  }
+
+  .compCard .compPairsRow .docRefChip {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #e2e8f0;
+  }
+
+  .fieldLabel { color: #cbd5e1; }
+  .adjYearToggle { color: #cbd5e1; }
+  .sidePanel .sideHeader .sideSum { color: #f8fafc; }
+
+  .stdInput,
+  .stdSelect,
+  .stdTextarea,
+  .selectedLinesList .selectedLine .amtInput {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #f8fafc;
+  }
+
+  .selectedLinesList .selectedLine {
+    background: rgba(56, 189, 248, 0.12);
+    border-color: rgba(56, 189, 248, 0.32);
+
+    &.overLimit,
+    &.invalidAmt {
+      border-color: rgba(251, 191, 36, 0.65);
+      background: rgba(245, 158, 11, 0.14);
+    }
+
+    .lineInfo strong { color: #f8fafc; }
+    .lineInfo span { color: #cbd5e1; }
+    .lineCoverageRow .lineCoverageText { color: #cbd5e1; }
+    .lineCoverageRow .fillAvailBtn { color: #38bdf8; border-color: rgba(56, 189, 248, 0.4); }
+    .lineCoverageRow .lineOverHint { color: #fbbf24; }
+  }
+
+  .candidatesList .candRowBtn {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.12);
+
+    .cLeft strong { color: #f8fafc; }
+    .cLeft span { color: #cbd5e1; }
+    .cAmt { color: #38bdf8; }
+    .cGrossSub { color: #94a3b8; }
+  }
+
+  .balanceBanner {
+    &.ok {
+      background: rgba(34, 197, 94, 0.18);
+      color: #4ade80;
+    }
+
+    &.info {
+      background: rgba(56, 189, 248, 0.16);
+      color: #38bdf8;
+    }
+
+    &.warn {
+      background: rgba(245, 158, 11, 0.18);
+      color: #fbbf24;
+    }
+  }
+
+  .embeddedSubToolbar .embeddedBackBtn {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #f8fafc;
+  }
+}

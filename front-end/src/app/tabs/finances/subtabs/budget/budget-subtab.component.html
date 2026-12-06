@@ -1,0 +1,1762 @@
+<div class="budgetSubtabContainer" [class.workspaceOpen]="isDesktopWorkspaceOpen">
+  <!-- Loading State -->
+  <div class="loadingWrapper" *ngIf="loading">
+    <ion-spinner name="crescent" color="primary"></ion-spinner>
+    <p>{{ 'FINANCES.BUDGET.LOADING' | translate }}</p>
+  </div>
+
+  <!-- Empty State when no budget exists for this year -->
+  <div class="emptyStateCard" *ngIf="!loading && !budget">
+    <h3>{{ 'FINANCES.BUDGET.NO_BUDGET_TITLE' | translate:{ year: stateService.activeYear } }}</h3>
+    <p>{{ 'FINANCES.BUDGET.NO_BUDGET_DESC' | translate }}</p>
+    <div class="emptyStateActions" *ngIf="canEdit">
+      <ion-button
+        fill="solid"
+        color="primary"
+        class="createBudgetBtn cloneBtn"
+        (click)="cloneBudgetFromPreviousYear()"
+      >
+        <ion-icon slot="start" name="copy-outline"></ion-icon>
+        {{ 'FINANCES.BUDGET.CLONE_PREVIOUS_YEAR_BTN' | translate:{ prevYear: stateService.activeYear - 1 } }}
+      </ion-button>
+
+      <ion-button
+        fill="outline"
+        color="medium"
+        class="createBudgetBtn blankBtn"
+        (click)="createNewBudget()"
+      >
+        <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+        {{ 'FINANCES.BUDGET.CREATE_BLANK_BUDGET_BTN' | translate:{ year: stateService.activeYear } }}
+      </ion-button>
+    </div>
+  </div>
+
+  <div *ngIf="!loading && budget && !isDesktopWorkspaceOpen" class="budgetContent">
+    <ng-container *ngTemplateOutlet="budgetMainContentTpl"></ng-container>
+  </div>
+
+  <app-finances-split-workspace
+    *ngIf="!loading && budget && isDesktopWorkspaceOpen"
+    leftPaneMode="TABLE"
+    (viewportShrink)="onDesktopViewportShrink()"
+  >
+    <div workspace-left class="budgetContent">
+      <ng-container *ngTemplateOutlet="budgetMainContentTpl"></ng-container>
+    </div>
+
+    <ng-container workspace-drawer [ngSwitch]="desktopDrawerMode">
+      <app-budget-linked-items-modal
+        *ngSwitchCase="'LINKED_ITEMS'"
+        [embeddedMode]="true"
+        [year]="stateService.activeYear"
+        [budget]="budget"
+        [canEdit]="canEdit"
+        [isArchived]="isArchived"
+        [title]="desktopLinkedProps?.title || ''"
+        [code]="desktopLinkedProps?.code"
+        [number]="desktopLinkedProps?.number"
+        [isGroup]="!!desktopLinkedProps?.isGroup"
+        [lineType]="desktopLinkedProps?.lineType"
+        [targets]="desktopLinkedProps?.targets"
+        [plannedAmount]="desktopLinkedProps?.plannedAmount"
+        (closedPanel)="onDesktopPanelClosed($event)"
+      ></app-budget-linked-items-modal>
+
+      <app-budget-line-details-modal
+        *ngSwitchCase="'LINE_DETAILS'"
+        [embeddedMode]="true"
+        [line]="desktopLineDetailsProps?.line"
+        [group]="desktopLineDetailsProps?.group"
+        [groupMetrics]="desktopLineDetailsProps?.groupMetrics"
+        [lineType]="desktopLineDetailsProps?.lineType || 'EXPENSE'"
+        [budget]="budget"
+        [year]="stateService.activeYear"
+        [canEditNotes]="!!desktopLineDetailsProps?.canEditNotes"
+        [canEditCode]="!!desktopLineDetailsProps?.canEditCode"
+        [validateCodeFn]="desktopLineDetailsProps?.validateCodeFn"
+        [onSaveCodeRename]="desktopLineDetailsProps?.onSaveCodeRename"
+        [onSaveMetadata]="desktopLineDetailsProps?.onSaveMetadata"
+        (openLinkedItemsRequested)="onDesktopDetailsOpenLinkedItems()"
+        (closedPanel)="onDesktopPanelClosed($event)"
+      ></app-budget-line-details-modal>
+
+      <app-budget-line-modal
+        *ngSwitchCase="'LINE_EDIT'"
+        [embeddedMode]="true"
+        [lineItem]="desktopLineEditProps?.lineItem"
+        [groupCodePrefix]="desktopLineEditProps?.groupCodePrefix || ''"
+        [existingCodes]="desktopLineEditProps?.existingCodes || []"
+        [validateCodeFn]="desktopLineEditProps?.validateCodeFn"
+        [lineType]="desktopLineEditProps?.lineType"
+        [isNew]="desktopLineEditProps?.isNew ?? true"
+        [allowCodeEdit]="!!desktopLineEditProps?.allowCodeEdit"
+        [isAmending]="!!desktopLineEditProps?.isAmending"
+        [currentApprovedAmount]="desktopLineEditProps?.currentApprovedAmount || 0"
+        [initialJustification]="desktopLineEditProps?.initialJustification || ''"
+        (savedLine)="onDesktopLineEditSaved($event)"
+        (closedPanel)="onDesktopPanelClosed($event)"
+      ></app-budget-line-modal>
+
+      <app-budget-group-modal
+        *ngSwitchCase="'GROUP_EDIT'"
+        [embeddedMode]="true"
+        [group]="desktopGroupEditProps?.group"
+        [categoryName]="desktopGroupEditProps?.categoryName || ''"
+        [isNew]="desktopGroupEditProps?.isNew ?? true"
+        (savedGroup)="onDesktopGroupEditSaved($event)"
+        (closedPanel)="onDesktopPanelClosed($event)"
+      ></app-budget-group-modal>
+
+      <app-amendment-removal-modal
+        *ngSwitchCase="'REMOVAL_EDIT'"
+        [embeddedMode]="true"
+        [targetKind]="desktopRemovalProps?.targetKind || 'LINE'"
+        [code]="desktopRemovalProps?.code || ''"
+        [name]="desktopRemovalProps?.name || ''"
+        [childCount]="desktopRemovalProps?.childCount || 0"
+        [previousAmount]="desktopRemovalProps?.previousAmount || 0"
+        [initialJustification]="desktopRemovalProps?.initialJustification || ''"
+        [editOnly]="!!desktopRemovalProps?.editOnly"
+        (savedRemoval)="onDesktopRemovalSaved($event)"
+        (closedPanel)="onDesktopPanelClosed($event)"
+      ></app-amendment-removal-modal>
+
+      <app-budget-history-modal
+        *ngSwitchCase="'VERSION_HISTORY'"
+        [embeddedMode]="true"
+        [budget]="budget"
+        [activeSnapshotId]="activeSnapshotView?.id"
+        [canEdit]="canEdit && !isArchived"
+        (viewSnapshotRequested)="onDesktopHistoryViewSnapshot($event)"
+        (budgetUpdated)="onDesktopHistoryBudgetUpdated($event)"
+        (closedPanel)="onDesktopPanelClosed($event)"
+      ></app-budget-history-modal>
+    </ng-container>
+  </app-finances-split-workspace>
+
+  <ng-template #budgetMainContentTpl>
+    <ng-container *ngIf="budget">
+    <!-- Snapshot View Banner -->
+    <div class="snapshotBanner" *ngIf="activeSnapshotView">
+      <div class="snapshotBannerContent">
+        <div class="snapshotBannerIcon">
+          <ion-icon name="time-outline"></ion-icon>
+        </div>
+        <div class="snapshotBannerText">
+          <h4>{{ (activeSnapshotView.adoptedDate ? 'FINANCES.BUDGET.SNAPSHOT_VIEW_BANNER' : 'FINANCES.BUDGET.SNAPSHOT_VIEW_BANNER_NO_DATE') | translate:{ number: activeSnapshotView.resolutionNumber, date: formatDate(activeSnapshotView.adoptedDate) } }}</h4>
+          <p *ngIf="activeSnapshotView.description">{{ activeSnapshotView.description }}</p>
+        </div>
+      </div>
+      <div class="snapshotBannerActions">
+        <ion-button fill="solid" color="light" size="small" class="exitSnapBtn" (click)="exitSnapshotView()">
+          <ion-icon slot="start" name="arrow-back-outline"></ion-icon>
+          {{ 'FINANCES.BUDGET.EXIT_SNAPSHOT_VIEW_BTN' | translate }}
+        </ion-button>
+      </div>
+    </div>
+
+    <!-- Draft Amendment Saved Banner (User can resume anytime) -->
+    <div class="draftAmendmentBanner" *ngIf="!isAmending && hasDraftAmendment && !activeSnapshotView">
+      <div class="draftBannerContent">
+        <div class="draftBannerIcon">
+          <ion-icon name="git-pull-request-outline"></ion-icon>
+        </div>
+        <div class="draftBannerText">
+          <h4>{{ 'FINANCES.BUDGET.DRAFT_AMENDMENT_BANNER' | translate:{ date: formatDate(budget.draftAmendment?.updatedAt) } }}</h4>
+          <p>
+            {{ 'FINANCES.BUDGET.MODIFIED_LINES_COUNT' | translate:{ count: budget.draftAmendment?.itemsDiff?.length || 0 } }}
+            <span *ngIf="budget.draftAmendment?.netBudgetDelta !== undefined">
+              • {{ 'FINANCES.BUDGET.NET_DELTA' | translate }}: {{ budget.draftAmendment?.netBudgetDelta | financeNumber:{ currency: 'PLN', forceSign: true } }}
+            </span>
+          </p>
+        </div>
+      </div>
+      <div class="draftBannerActions" *ngIf="canEdit && !isArchived">
+        <ion-button fill="solid" color="warning" size="small" class="resumeDraftBtn" (click)="startOrContinueAmendment()">
+          <ion-icon slot="start" name="create-outline"></ion-icon>
+          {{ 'FINANCES.BUDGET.CONTINUE_AMENDMENT_BTN' | translate }}
+        </ion-button>
+        <ion-button fill="outline" color="danger" size="small" class="discardDraftBtn" (click)="discardAmendmentDraft()">
+          <ion-icon slot="start" name="trash-outline"></ion-icon>
+          {{ 'FINANCES.BUDGET.DISCARD_AMENDMENT_DRAFT_BTN' | translate }}
+        </ion-button>
+      </div>
+    </div>
+
+    <!-- Amendment Mode Toolbar & Ribbon -->
+    <div class="amendModeToolbar" *ngIf="isAmending">
+      <div class="amendToolbarHeader">
+        <div class="amendModeTitle">
+          <div class="amendIconBadge">
+            <ion-icon name="create-outline"></ion-icon>
+          </div>
+          <div class="amendTitleText">
+            <h3>
+              {{ 'FINANCES.BUDGET.AMEND_MODE_TITLE' | translate }}
+              <span class="amendUnsavedBadge" *ngIf="hasUnsavedAmendmentChanges">
+                {{ 'FINANCES.DOCUMENTS.UNSAVED_BADGE' | translate }}
+              </span>
+            </h3>
+            <p>{{ 'FINANCES.BUDGET.AMEND_MODE_SUBTITLE' | translate }}</p>
+          </div>
+        </div>
+
+        <div class="amendToolbarActions">
+          <div class="amendActionsGroup amendSecondaryActions">
+            <ion-button class="exitAmendBtn" fill="outline" color="medium" size="small" [disabled]="isSavingAmendmentDraft" (click)="exitAmendmentMode()">
+              <ion-icon slot="start" name="arrow-back-outline"></ion-icon>
+              {{ 'FINANCES.BUDGET.EXIT_AMENDMENT_BTN' | translate }}
+            </ion-button>
+
+            <ion-button *ngIf="stateService.canExport" fill="outline" color="primary" size="small" (click)="openExportAmendmentDraftModal()">
+              <ion-icon slot="start" name="download-outline"></ion-icon>
+              {{ 'FINANCES.BUDGET.EXPORT_AMENDMENT_DRAFT_BTN' | translate }}
+            </ion-button>
+
+            <ion-button fill="outline" color="danger" size="small" (click)="discardAmendmentDraft()">
+              <ion-icon slot="start" name="trash-outline"></ion-icon>
+              {{ 'FINANCES.BUDGET.DISCARD_AMENDMENT_DRAFT_BTN' | translate }}
+            </ion-button>
+          </div>
+
+          <div class="amendActionsGroup amendPrimaryActions">
+            <ion-button
+              [fill]="hasUnsavedAmendmentChanges ? 'solid' : 'outline'"
+              color="primary"
+              size="small"
+              [disabled]="isSavingAmendmentDraft || !hasUnsavedAmendmentChanges"
+              (click)="saveDraftAmendment(false)"
+            >
+              <ion-icon slot="start" name="save-outline"></ion-icon>
+              {{ 'FINANCES.BUDGET.SAVE_AMENDMENT_DRAFT_BTN' | translate }}
+            </ion-button>
+
+            <ion-button fill="solid" color="success" size="small" (click)="openAdoptAmendmentModal()">
+              <ion-icon slot="start" name="checkmark-done-circle-outline"></ion-icon>
+              {{ 'FINANCES.BUDGET.ADOPT_AMENDMENT_BTN' | translate }}
+            </ion-button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Delta metrics strip -->
+      <div class="amendDeltaStrip">
+        <div class="deltaCard">
+          <span class="deltaLabel">{{ 'FINANCES.BUDGET.MODIFIED_LINES_COUNT' | translate:{ count: amendmentItemsDiff.length } }}</span>
+          <span class="deltaValue info">{{ amendmentItemsDiff.length }}</span>
+        </div>
+        <div class="deltaCard">
+          <span class="deltaLabel">{{ 'FINANCES.BUDGET.REVENUE_DELTA' | translate }}</span>
+          <span class="deltaValue" [class.positive]="amendmentRevenueDelta > 0" [class.negative]="amendmentRevenueDelta < 0">
+            {{ amendmentRevenueDelta | financeNumber:{ currency: 'PLN', forceSign: true } }}
+          </span>
+        </div>
+        <div class="deltaCard">
+          <span class="deltaLabel">{{ 'FINANCES.BUDGET.EXPENSE_DELTA' | translate }}</span>
+          <span class="deltaValue" [class.positive]="amendmentExpenseDelta < 0" [class.negative]="amendmentExpenseDelta > 0">
+            {{ amendmentExpenseDelta | financeNumber:{ currency: 'PLN', forceSign: true } }}
+          </span>
+        </div>
+        <div class="deltaCard">
+          <span class="deltaLabel">{{ 'FINANCES.BUDGET.NET_DELTA' | translate }}</span>
+          <span class="deltaValue" [class.positive]="amendmentNetDelta > 0" [class.negative]="amendmentNetDelta < 0">
+            {{ amendmentNetDelta | financeNumber:{ currency: 'PLN', forceSign: true } }}
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Top Action Bar -->
+    <div class="budgetTopBar" *ngIf="!isAmending">
+      <div class="budgetTitleBlock">
+        <div class="titleRow">
+          <h2>{{ budgetTitle }}</h2>
+          <span
+            class="statusBadge"
+            [class]="budget.status.toLowerCase()"
+          >
+            {{ budget.status === 'ADOPTED' ? ('FINANCES.BUDGET.STATUS_ADOPTED' | translate) : (budget.status === 'AMENDED' ? ('FINANCES.BUDGET.STATUS_AMENDED' | translate) : ('FINANCES.BUDGET.STATUS_DRAFT' | translate)) }}
+          </span>
+        </div>
+        <div class="resolutionRow" *ngIf="currentResolutionNumber || (budget.versionHistory && budget.versionHistory.length > 0)">
+          <p
+            class="resolutionNote"
+            *ngIf="currentResolutionNumber"
+          >
+            <ng-container *ngIf="currentAdoptedDate; else noDateResolution">
+              {{ 'FINANCES.BUDGET.RESOLUTION_FULL' | translate:{ number: currentResolutionNumber, date: formatDate(currentAdoptedDate) } }}
+            </ng-container>
+            <ng-template #noDateResolution>
+              {{ 'FINANCES.BUDGET.RESOLUTION_WITHOUT_DATE' | translate:{ number: currentResolutionNumber } }}
+            </ng-template>
+          </p>
+
+          <!-- History chip next to resolution -->
+          <button
+            type="button"
+            class="historyChip"
+            *ngIf="budget && !isAmending && (budget.versionHistory?.length || budget.status !== 'DRAFT')"
+            (click)="openVersionHistoryModal()"
+            [title]="'FINANCES.BUDGET.VERSION_HISTORY_BTN' | translate"
+          >
+            <ion-icon name="time-outline"></ion-icon>
+            <span>{{ 'FINANCES.BUDGET.VERSION_HISTORY_BTN' | translate }}</span>
+            <span class="historyCount" *ngIf="budget.versionHistory?.length">({{ budget.versionHistory.length }})</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="topActions">
+        <!-- Uchwal budżet: only when status is DRAFT -->
+        <ion-button
+          fill="solid"
+          color="success"
+          class="actionBtn adoptBtn"
+          *ngIf="canEdit && !isArchived && isDraft"
+          (click)="openAdoptBudgetAlert()"
+        >
+          <ion-icon slot="start" name="checkmark-circle-outline"></ion-icon>
+          {{ 'FINANCES.BUDGET.ADOPT_BUDGET_BTN' | translate }}
+        </ion-button>
+
+        <!-- Dodaj kategorię: only when canModifyStructure -->
+        <ion-button
+          fill="solid"
+          color="primary"
+          class="actionBtn addCategoryBtn"
+          *ngIf="canModifyStructure"
+          (click)="openAddCategoryModal()"
+        >
+          <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+          {{ 'FINANCES.BUDGET.ADD_CATEGORY_BTN' | translate }}
+        </ion-button>
+
+        <!-- Nowelizuj budżet / Kontynuuj nowelizację: only when isAdopted and !activeSnapshotView -->
+        <ion-button
+          fill="solid"
+          class="actionBtn amendBtn"
+          *ngIf="canEdit && !isArchived && isAdopted && !activeSnapshotView"
+          (click)="startOrContinueAmendment()"
+        >
+          <ion-icon slot="start" name="git-pull-request-outline"></ion-icon>
+          {{ (hasDraftAmendment ? 'FINANCES.BUDGET.CONTINUE_AMENDMENT_BTN' : 'FINANCES.BUDGET.AMENDMENT_BTN') | translate }}
+        </ion-button>
+
+        <!-- Eksportuj raport -->
+        <ion-button
+          fill="solid"
+          color="primary"
+          class="actionBtn exportBtn"
+          *ngIf="!isAmending && stateService.canExport"
+          (click)="openExportModal()"
+        >
+          <ion-icon slot="start" name="download-outline"></ion-icon>
+          {{ 'FINANCES.BUDGET.EXPORT_BTN' | translate }}
+        </ion-button>
+      </div>
+    </div>
+
+    <!-- KPI Metric Ribbon -->
+    <div class="kpiRibbonGrid">
+      <!-- 1. Revenue -->
+      <div class="kpiCard revenueCard">
+        <div class="kpiHeader">
+          <span class="kpiLabel">{{ 'FINANCES.BUDGET.KPI_REVENUE' | translate }}</span>
+          <ion-icon name="trending-up-outline"></ion-icon>
+        </div>
+        <div class="kpiValue">{{ totalActualRevenue | financeNumber:{ currency: 'PLN' } }}</div>
+        <div class="kpiMeta">
+          <span>{{ 'COMMON.PLAN' | translate }}: {{ totalPlannedRevenue | financeNumber:{ currency: 'PLN' } }}</span>
+          <span class="kpiPct" [class.success]="revenueExecutionPct >= 100">{{ revenueExecutionPct | number:'1.1-1' }}%</span>
+        </div>
+      </div>
+
+      <!-- 2. Expenses -->
+      <div class="kpiCard expensesCard">
+        <div class="kpiHeader">
+          <span class="kpiLabel">{{ 'FINANCES.BUDGET.KPI_EXPENSES' | translate }}</span>
+          <ion-icon name="trending-down-outline"></ion-icon>
+        </div>
+        <div class="kpiValue">{{ totalActualExpenses | financeNumber:{ currency: 'PLN' } }}</div>
+        <div class="kpiMeta">
+          <span>{{ 'COMMON.PLAN' | translate }}: {{ totalPlannedExpenses | financeNumber:{ currency: 'PLN' } }}</span>
+          <span
+            class="kpiPct"
+            [class.warning]="expensesExecutionPct > 80 && expensesExecutionPct <= 100"
+            [class.danger]="expensesExecutionPct > 100"
+          >
+            {{ expensesExecutionPct | number:'1.1-1' }}%
+          </span>
+        </div>
+      </div>
+
+      <!-- 3. Net Result -->
+      <div class="kpiCard resultCard">
+        <div class="kpiHeader">
+          <span class="kpiLabel">{{ (isGrossCalculationMode ? 'FINANCES.BUDGET.KPI_GROSS_RESULT' : 'FINANCES.BUDGET.KPI_NET_RESULT') | translate }}</span>
+          <ion-icon name="calculator-outline"></ion-icon>
+        </div>
+        <div
+          class="kpiValue"
+          [class.positive]="actualResult >= 0"
+          [class.negative]="actualResult < 0"
+        >
+          {{ actualResult | financeNumber:{ currency: 'PLN', forceSign: true } }}
+        </div>
+        <div class="kpiMeta">
+          <span>{{ 'COMMON.PLAN' | translate }}: {{ plannedResult | financeNumber:{ currency: 'PLN', forceSign: true } }}</span>
+          <span class="kpiPct" *ngIf="resultExecutionPct !== null" [class.success]="actualResult >= plannedResult" [class.danger]="actualResult < 0">
+            {{ resultExecutionPct | number:'1.1-1' }}%
+          </span>
+        </div>
+      </div>
+
+      <!-- 4. Cash Position -->
+      <div class="kpiCard cashCard">
+        <div class="kpiHeader">
+          <span class="kpiLabel">{{ 'FINANCES.BUDGET.KPI_CASH_TOTAL' | translate }}</span>
+          <ion-icon name="wallet-outline"></ion-icon>
+        </div>
+        <div class="kpiValue">{{ (currentBalances ? currentBalances.totalFunds : (totalOpeningBalance + actualResult)) | financeNumber:{ currency: 'PLN' } }}</div>
+        <div class="kpiMeta">
+          <span>{{ 'FINANCES.BUDGET.KPI_OPENING_BALANCE' | translate:{ amount: (totalOpeningBalance | financeNumber:{ currency: 'PLN' }) } }}</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Opening Balances Card -->
+    <div class="openingBalancesCard">
+      <div class="obHeader">
+        <div class="obTitle">
+          <ion-icon name="calendar-outline"></ion-icon>
+          <h3>{{ 'FINANCES.BUDGET.OPENING_BALANCE_DATE' | translate }}</h3>
+          <span
+            class="obLockBadge"
+            *ngIf="isOpeningBalancesLocked"
+            [title]="'FINANCES.BUDGET.OPENING_BALANCES_LOCKED_TOOLTIP' | translate"
+          >
+            <ion-icon name="lock-closed"></ion-icon>
+            {{ 'FINANCES.BUDGET.OPENING_BALANCES_LOCKED' | translate }}
+          </span>
+        </div>
+        <div class="obActions" *ngIf="canEdit && !isArchived && !isAmending && !activeSnapshotView">
+          <ion-button
+            *ngIf="!isEditingOpeningBalances && !isOpeningBalancesLocked"
+            fill="clear"
+            size="small"
+            color="primary"
+            (click)="startEditingOpeningBalances()"
+          >
+            <ion-icon slot="start" name="create-outline"></ion-icon>
+            {{ 'FINANCES.BUDGET.EDIT_OPENING_BALANCES' | translate }}
+          </ion-button>
+          <ion-button
+            *ngIf="!isEditingOpeningBalances && isOpeningBalancesLocked && canModifyConfigurations"
+            fill="clear"
+            size="small"
+            color="medium"
+            (click)="goToConfigurationsFinances()"
+            [title]="'FINANCES.BUDGET.OPENING_BALANCES_UNLOCK_IN_CONFIG_TOOLTIP' | translate"
+          >
+            <ion-icon slot="start" name="settings-outline"></ion-icon>
+            {{ 'FINANCES.BUDGET.OPENING_BALANCES_UNLOCK_IN_CONFIG' | translate }}
+          </ion-button>
+          <div *ngIf="isEditingOpeningBalances" class="editBtnsGroup">
+            <ion-button fill="outline" size="small" color="medium" (click)="cancelEditingOpeningBalances()">
+              {{ 'COMMON.CANCEL' | translate }}
+            </ion-button>
+            <ion-button fill="solid" size="small" color="success" (click)="saveOpeningBalances()">
+              {{ 'COMMON.SAVE' | translate }}
+            </ion-button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Read-only View -->
+      <div class="obGrid" *ngIf="!isEditingOpeningBalances">
+        <div class="obCol">
+          <span class="obColLabel">{{ 'COMMON.PLN_BANK_ACCOUNT' | translate }}</span>
+          <span class="obColValue">{{ budget.openingBalances.bankPln | financeNumber:{ currency: 'PLN' } }}</span>
+        </div>
+        <div class="obCol">
+          <span class="obColLabel">{{ 'COMMON.EUR_ACCOUNT_IN_PLN' | translate }}</span>
+          <span class="obColValue">{{ budget.openingBalances.bankEurInPln | financeNumber:{ currency: 'PLN' } }}</span>
+          <span class="obColSub" *ngIf="budget.openingBalances.bankEurStartingBalance || budget.openingBalances.bankEur">
+            {{ (budget.openingBalances.bankEurStartingBalance || budget.openingBalances.bankEur) | financeNumber:{ currency: 'EUR' } }}
+            <span *ngIf="budget.openingBalances.eurExchangeRate">
+              ({{ 'FINANCES.BUDGET.NBP_RATE_PREFIX' | translate }}: <a [href]="'https://api.nbp.pl/api/exchangerates/rates/A/EUR/' + budget.openingBalances.eurExchangeDate + '/'" target="_blank" rel="noopener noreferrer" class="nbpLink">{{ budget.openingBalances.eurExchangeRate }}</a> {{ 'FINANCES.BUDGET.NBP_DATE_PREFIX' | translate:{ date: formatDate(budget.openingBalances.eurExchangeDate) } }})
+            </span>
+          </span>
+        </div>
+        <div class="obCol">
+          <span class="obColLabel">{{ 'COMMON.TERM_DEPOSITS' | translate }}</span>
+          <span class="obColValue">{{ budget.openingBalances.termDepositsPln | financeNumber:{ currency: 'PLN' } }}</span>
+        </div>
+        <div class="obCol totalCol">
+          <span class="obColLabel">{{ 'FINANCES.BUDGET.OPENING_BALANCE' | translate }}</span>
+          <span class="obColValue">{{ budget.openingBalances.totalOpeningBalance | financeNumber:{ currency: 'PLN' } }}</span>
+        </div>
+      </div>
+
+      <!-- Current Balances Section -->
+      <div class="currentBalancesSection" *ngIf="!isEditingOpeningBalances && currentBalances">
+        <div class="currentBalancesHeader">
+          <div class="cbTitle">
+            <ion-icon name="wallet-outline"></ion-icon>
+            <h4 *ngIf="currentBalances.lastBookingDate; else fallbackCbTitle">
+              {{ 'FINANCES.BUDGET.CURRENT_BALANCES_TITLE' | translate:{ date: formatDate(currentBalances.lastBookingDate) } }}
+            </h4>
+            <ng-template #fallbackCbTitle>
+              <h4>{{ 'FINANCES.BUDGET.CURRENT_BALANCES_TITLE_NO_DATE' | translate }}</h4>
+            </ng-template>
+          </div>
+        </div>
+
+        <div class="obGrid currentGrid">
+          <div class="obCol">
+            <span class="obColLabel">{{ 'COMMON.PLN_BANK_ACCOUNT' | translate }}</span>
+            <span class="obColValue">{{ currentBalances.bankPln | financeNumber:{ currency: 'PLN' } }}</span>
+          </div>
+          <div class="obCol">
+            <span class="obColLabel">{{ 'COMMON.EUR_ACCOUNT_IN_PLN' | translate }}</span>
+            <span class="obColValue">{{ currentBalances.bankEurInPln | financeNumber:{ currency: 'PLN' } }}</span>
+            <span class="obColSub" *ngIf="currentBalances.bankEur">
+              {{ currentBalances.bankEur | financeNumber:{ currency: 'EUR' } }}
+              <span *ngIf="currentBalances.eurExchangeRate">
+                ({{ 'FINANCES.BUDGET.NBP_RATE_PREFIX' | translate }}: <a [href]="'https://api.nbp.pl/api/exchangerates/rates/A/EUR/' + currentBalances.eurExchangeDate + '/'" target="_blank" rel="noopener noreferrer" class="nbpLink">{{ currentBalances.eurExchangeRate }}</a> {{ 'FINANCES.BUDGET.NBP_DATE_PREFIX' | translate:{ date: formatDate(currentBalances.eurExchangeDate) } }})
+              </span>
+            </span>
+          </div>
+          <div class="obCol">
+            <span class="obColLabel">{{ 'COMMON.TERM_DEPOSITS' | translate }}</span>
+            <span class="obColValue">{{ currentBalances.termDepositsPln | financeNumber:{ currency: 'PLN' } }}</span>
+          </div>
+          <div class="obCol totalCol currentTotalCol">
+            <span class="obColLabel">{{ 'FINANCES.BUDGET.CURRENT_TOTAL_FUNDS' | translate }}</span>
+            <span class="obColValue">{{ currentBalances.totalFunds | financeNumber:{ currency: 'PLN' } }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Editable View -->
+      <div class="obEditGrid" *ngIf="isEditingOpeningBalances">
+        <div class="obInputCol">
+          <label>{{ 'COMMON.PLN_BANK_ACCOUNT' | translate }}</label>
+          <ion-input type="text" inputmode="decimal" [(ngModel)]="editingOpeningBalances.bankPln"></ion-input>
+        </div>
+        <div class="obInputCol">
+          <label>{{ 'FINANCES.BUDGET.BANK_EUR_LABEL' | translate }}</label>
+          <ion-input
+            type="text"
+            inputmode="decimal"
+            [(ngModel)]="editingOpeningBalances.bankEur"
+            (ionInput)="onEurAmountChange()"
+            placeholder="0.00 EUR"
+          ></ion-input>
+          <span class="ratePreview" *ngIf="editingOpeningBalances.eurExchangeRate">
+            = {{ editingOpeningBalances.bankEurInPln | financeNumber:{ currency: 'PLN' } }} ({{ 'FINANCES.BUDGET.NBP_RATE_PREFIX' | translate }}: <a [href]="'https://api.nbp.pl/api/exchangerates/rates/A/EUR/' + editingOpeningBalances.eurExchangeDate + '/'" target="_blank" rel="noopener noreferrer" class="nbpLink">{{ editingOpeningBalances.eurExchangeRate }}</a> {{ 'FINANCES.BUDGET.NBP_DATE_PREFIX' | translate:{ date: formatDate(editingOpeningBalances.eurExchangeDate) } }})
+          </span>
+          <span class="rateLoading" *ngIf="isLoadingNbpRate">
+            <ion-spinner name="dots"></ion-spinner> {{ 'FINANCES.BUDGET.FETCHING_NBP_RATE' | translate }}
+          </span>
+        </div>
+        <div class="obInputCol">
+          <label>{{ 'COMMON.TERM_DEPOSITS' | translate }}</label>
+          <ion-input type="text" inputmode="decimal" [(ngModel)]="editingOpeningBalances.termDepositsPln"></ion-input>
+        </div>
+      </div>
+    </div>
+
+    <!-- Search & Filter Controls -->
+    <div class="toolbarCard">
+      <div class="searchWrapper">
+        <ion-icon name="search-outline" class="searchIcon"></ion-icon>
+        <input
+          type="text"
+          class="searchInput"
+          [(ngModel)]="searchQuery"
+          (ngModelChange)="onViewFilterChange()"
+          [placeholder]="'FINANCES.BUDGET.SEARCH_PLACEHOLDER' | translate"
+        />
+        <button *ngIf="searchQuery" class="clearBtn" (click)="clearSearch()">
+          <ion-icon name="close-circle"></ion-icon>
+        </button>
+      </div>
+
+      <div class="filterDropdowns">
+        <!-- Type Filter: ALL, REVENUE, EXPENSE -->
+        <div class="dropdownGroup">
+          <span class="dropdownLabel">{{ 'COMMON.TYPE' | translate }}:</span>
+          <ion-select
+            interface="popover"
+            class="filterSelect typeSelect"
+            [(ngModel)]="selectedTypeFilter"
+            (ngModelChange)="onViewFilterChange()"
+          >
+            <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
+            <ion-select-option value="REVENUE">{{ 'COMMON.REVENUES' | translate }}</ion-select-option>
+            <ion-select-option value="EXPENSE">{{ 'COMMON.EXPENSES' | translate }}</ion-select-option>
+          </ion-select>
+        </div>
+
+        <button
+          *ngIf="filteredCategories.length > 0"
+          type="button"
+          class="collapseAllBtn"
+          [disabled]="!!searchQuery.trim()"
+          (click)="toggleCollapseAll()"
+        >
+          <ion-icon [name]="areAllCategoriesCollapsed ? 'chevron-expand-outline' : 'chevron-collapse-outline'"></ion-icon>
+          <span>{{ (areAllCategoriesCollapsed ? 'FINANCES.BUDGET.EXPAND_ALL_BTN' : 'FINANCES.BUDGET.COLLAPSE_ALL_BTN') | translate }}</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Tier 1: Categories Drag-and-Drop List -->
+    <div
+      cdkDropList
+      (cdkDropListDropped)="onDropCategory($event)"
+      class="budgetTreeSection categoryDropList"
+      [class.hasPrevYearCol]="showPrevYearComparison"
+      [class.canEditStructure]="canModifyStructure"
+    >
+      <div
+        *ngFor="let category of filteredCategories; let cIdx = index"
+        cdkDrag
+        [cdkDragDisabled]="!canModifyStructure"
+        class="categoryAccordionWrapper"
+      >
+        <div class="categoryAccordion" [class.isCollapsed]="isCategoryCollapsed(category)">
+          <div class="categoryScrollWrapper">
+            <!-- Category Header -->
+            <div
+              class="categoryHeaderBar"
+              [class.isCollapsed]="isCategoryCollapsed(category)"
+              (click)="toggleCategoryCollapse(category)"
+            >
+              <div class="catTitleRow">
+                <!-- Drag Handle for Category -->
+                <span
+                  class="catDragHandle"
+                  *ngIf="canModifyStructure"
+                  cdkDragHandle
+                  (click)="$event.stopPropagation()"
+                  [title]="'FINANCES.BUDGET.DRAG_HANDLE_CATEGORY' | translate"
+                >
+                  <ion-icon name="reorder-two-outline"></ion-icon>
+                </span>
+                <ion-icon
+                  class="collapseToggleIcon"
+                  [name]="isCategoryCollapsed(category) ? 'chevron-forward-outline' : 'chevron-down-outline'"
+                ></ion-icon>
+                <span class="categoryNumberBadge">{{ category.number || (cIdx + 1) }}</span>
+                <span class="categoryName">{{ (app.currentLanguage === 'en' ? category.name.en : category.name.pl) || category.name.pl || category.name.en }}</span>
+              </div>
+
+              <ng-container *ngIf="getCategoryMetrics(category) as catMetrics">
+                <ng-container *ngTemplateOutlet="summaryMetricsCells; context: { metrics: catMetrics, lineType: 'REVENUE', forceSign: true, showSubLabels: isCategoryCollapsed(category) }"></ng-container>
+              </ng-container>
+
+              <div class="cellActions">
+                <div class="actionButtonsRow" *ngIf="canModifyStructure" (click)="$event.stopPropagation()">
+                  <ion-button
+                    *ngIf="!category.revenues"
+                    fill="clear"
+                    size="small"
+                    color="success"
+                    (click)="addRevenueSection(category, $event)"
+                    [title]="'FINANCES.BUDGET.ADD_REVENUE_SECTION' | translate"
+                  >
+                    <ion-icon slot="icon-only" name="trending-up-outline"></ion-icon>
+                  </ion-button>
+
+                  <ion-button
+                    *ngIf="!category.expenses"
+                    fill="clear"
+                    size="small"
+                    color="danger"
+                    (click)="addExpenseSection(category, $event)"
+                    [title]="'FINANCES.BUDGET.ADD_EXPENSE_SECTION' | translate"
+                  >
+                    <ion-icon slot="icon-only" name="trending-down-outline"></ion-icon>
+                  </ion-button>
+
+                  <ion-button
+                    fill="clear"
+                    size="small"
+                    color="medium"
+                    (click)="openEditCategoryModal(category, $event)"
+                    [title]="'FINANCES.BUDGET.EDIT_CATEGORY_TITLE' | translate"
+                  >
+                    <ion-icon slot="icon-only" name="create-outline"></ion-icon>
+                  </ion-button>
+
+                  <ion-button
+                    fill="clear"
+                    size="small"
+                    color="danger"
+                    (click)="confirmDeleteCategory(category, $event)"
+                    [title]="'FINANCES.BUDGET.DELETE_CATEGORY_TITLE' | translate"
+                  >
+                    <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
+                  </ion-button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Category Body Content -->
+            <div class="categoryContentBody" *ngIf="!isCategoryCollapsed(category)">
+              <!-- Empty state if category has no sections -->
+              <div
+                class="emptyCategoryNotice"
+                *ngIf="(!category.revenues || category.revenues.enabled === false) && (!category.expenses || category.expenses.enabled === false)"
+              >
+                <p>{{ 'FINANCES.BUDGET.NO_SECTIONS_IN_CAT' | translate }}</p>
+                <div class="emptyCatActions" *ngIf="canModifyStructure">
+                  <ion-button fill="outline" color="success" size="small" (click)="addRevenueSection(category)">
+                    <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+                    {{ 'FINANCES.BUDGET.ADD_REVENUE_SECTION' | translate }}
+                  </ion-button>
+                  <ion-button fill="outline" color="danger" size="small" (click)="addExpenseSection(category)">
+                    <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+                    {{ 'FINANCES.BUDGET.ADD_EXPENSE_SECTION' | translate }}
+                  </ion-button>
+                </div>
+              </div>
+
+              <!-- ========================================== -->
+              <!-- 1. REVENUES SECTION (ALWAYS ON TOP)        -->
+              <!-- ========================================== -->
+              <ng-container *ngIf="category.revenues && category.revenues.enabled !== false && (selectedTypeFilter === 'ALL' || selectedTypeFilter === 'REVENUE')">
+                <ng-container *ngTemplateOutlet="sectionBlock; context: { category: category, section: category.revenues, cIdx: cIdx, secType: 'REVENUE' }"></ng-container>
+              </ng-container>
+
+              <!-- ========================================== -->
+              <!-- 2. EXPENSES SECTION (ALWAYS BELOW REVENUES)-->
+              <!-- ========================================== -->
+              <ng-container *ngIf="category.expenses && category.expenses.enabled !== false && (selectedTypeFilter === 'ALL' || selectedTypeFilter === 'EXPENSE')">
+                <ng-container *ngTemplateOutlet="sectionBlock; context: { category: category, section: category.expenses, cIdx: cIdx, secType: 'EXPENSE' }"></ng-container>
+              </ng-container>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="emptyCategoriesMsg" *ngIf="filteredCategories.length === 0">
+        <p>{{ 'FINANCES.BUDGET.NO_CATEGORIES' | translate }}</p>
+        <ion-button
+          *ngIf="canModifyStructure"
+          fill="solid"
+          color="primary"
+          class="addCatEmptyBtn"
+          (click)="openAddCategoryModal()"
+        >
+          <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+          {{ 'FINANCES.BUDGET.ADD_CATEGORY_BTN' | translate }}
+        </ion-button>
+      </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- UNBUDGETED CASH FLOWS CARD                -->
+    <!-- ========================================== -->
+    <div class="unbudgetedCashflowsCard" *ngIf="budget && !isAmending">
+      <div class="ubHeader">
+        <div class="ubTitleGroup">
+          <div class="ubIconBadge">
+            <ion-icon name="wallet-outline"></ion-icon>
+          </div>
+          <div>
+            <div class="ubTitleRow">
+              <h3 class="ubTitle">
+                {{ 'FINANCES.BUDGET.UNBUDGETED_CASHFLOWS_TITLE' | translate }}
+                <span class="ubCountText" *ngIf="unbudgetedCashFlows.length > 0">({{ unbudgetedCashFlows.length }})</span>
+              </h3>
+            </div>
+            <p class="ubSubtitle">{{ 'FINANCES.BUDGET.UNBUDGETED_CASHFLOWS_DESC' | translate }}</p>
+          </div>
+        </div>
+
+        <div class="ubHeaderActions" *ngIf="unbudgetedCashFlows.length > 0">
+          <ion-button
+            fill="outline"
+            size="small"
+            class="ubToggleBtn"
+            (click)="toggleUnbudgetedDetails()"
+          >
+            <ion-icon
+              slot="start"
+              [name]="showUnbudgetedDetails ? 'chevron-up-outline' : 'chevron-down-outline'"
+            ></ion-icon>
+            {{ (showUnbudgetedDetails ? 'FINANCES.BUDGET.HIDE_UNBUDGETED_TRANSACTIONS' : 'FINANCES.BUDGET.SHOW_UNBUDGETED_TRANSACTIONS') | translate }}
+          </ion-button>
+        </div>
+      </div>
+
+      <!-- KPI Ribbon: Revenues, Expenses, Net result -->
+      <div class="ubRibbonGrid">
+        <!-- Revenues -->
+        <div class="ubMetricCard revCard">
+          <div class="ubMetricHeader">
+            <span class="ubMetricLabel">{{ 'FINANCES.BUDGET.UNBUDGETED_REVENUES' | translate }}</span>
+            <ion-icon name="trending-up-outline"></ion-icon>
+          </div>
+          <div class="ubMetricValue revVal">
+            {{ unbudgetedRevenueTotalPln | financeNumber:{ currency: 'PLN' } }}
+          </div>
+          <span class="ubItemCount" *ngIf="unbudgetedRevenues.length > 0">({{ unbudgetedRevenues.length }})</span>
+        </div>
+
+        <!-- Expenses -->
+        <div class="ubMetricCard expCard">
+          <div class="ubMetricHeader">
+            <span class="ubMetricLabel">{{ 'FINANCES.BUDGET.UNBUDGETED_EXPENSES' | translate }}</span>
+            <ion-icon name="trending-down-outline"></ion-icon>
+          </div>
+          <div class="ubMetricValue expVal">
+            {{ unbudgetedExpenseTotalPln | financeNumber:{ currency: 'PLN' } }}
+          </div>
+          <span class="ubItemCount" *ngIf="unbudgetedExpenses.length > 0">({{ unbudgetedExpenses.length }})</span>
+        </div>
+
+        <!-- Net result -->
+        <div class="ubMetricCard netCard">
+          <div class="ubMetricHeader">
+            <span class="ubMetricLabel">{{ 'FINANCES.BUDGET.KPI_NET' | translate }}</span>
+            <ion-icon name="calculator-outline"></ion-icon>
+          </div>
+          <div
+            class="ubMetricValue"
+            [class.revVal]="unbudgetedNetResultPln >= 0"
+            [class.expVal]="unbudgetedNetResultPln < 0"
+          >
+            {{ unbudgetedNetResultPln | financeNumber:{ currency: 'PLN', forceSign: true } }}
+          </div>
+        </div>
+      </div>
+
+      <!-- Empty state when all reconciled -->
+      <div class="ubEmptyState" *ngIf="unbudgetedCashFlows.length === 0">
+        <ion-icon name="checkmark-circle-outline"></ion-icon>
+        <span>{{ 'FINANCES.BUDGET.UNBUDGETED_EMPTY' | translate }}</span>
+      </div>
+
+      <!-- Expandable Transactions List -->
+      <div class="ubTransactionsSection" *ngIf="showUnbudgetedDetails && unbudgetedCashFlows.length > 0">
+        <div class="ubTableResponsive">
+          <table class="ubTable">
+            <thead>
+              <tr>
+                <th>{{ 'FINANCES.TRANSACTIONS.COL_DATE' | translate }}</th>
+                <th>{{ 'COMMON.TYPE' | translate }}</th>
+                <th>{{ 'COMMON.SENDER_RECIPIENT' | translate }} / {{ 'COMMON.OPERATION_TITLE' | translate }}</th>
+                <th class="colAmountHead">{{ 'COMMON.AMOUNT' | translate }}</th>
+                <th class="colActionHead"></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let flow of unbudgetedCashFlows" class="ubRow">
+                <td class="colDate">
+                  {{ (flow.tx.bookingDate || flow.tx.operationDate) | date:'yyyy-MM-dd' }}
+                </td>
+                <td class="colType">
+                  <span
+                    class="ubTypeBadge"
+                    [class.ubRevBadge]="flow.type === 'REVENUE'"
+                    [class.ubExpBadge]="flow.type === 'EXPENSE'"
+                  >
+                    {{ (flow.type === 'REVENUE' ? 'FINANCES.BUDGET.KPI_REVENUE' : 'FINANCES.BUDGET.KPI_EXPENSES') | translate }}
+                  </span>
+                </td>
+                <td class="colDetails">
+                  <div class="ubParty" *ngIf="flow.tx.partyName">{{ flow.tx.partyName }}</div>
+                  <div class="ubTitleText">{{ flow.tx.transferTitle || '-' }}</div>
+                </td>
+                <td class="colAmount" [class.revVal]="flow.type === 'REVENUE'" [class.expVal]="flow.type === 'EXPENSE'">
+                  <div class="ubOrigAmount">
+                    {{ (flow.type === 'EXPENSE' ? -flow.unallocatedAmount : flow.unallocatedAmount) | financeNumber:{ currency: flow.tx.currency, forceSign: true } }}
+                  </div>
+                  <div class="ubPlnEquiv" *ngIf="flow.tx.currency === 'EUR'">
+                    ≈ {{ (flow.type === 'EXPENSE' ? -flow.unallocatedAmountPln : flow.unallocatedAmountPln) | financeNumber:{ currency: 'PLN', forceSign: true } }}
+                  </div>
+                </td>
+                <td class="colAction">
+                  <ion-button
+                    fill="clear"
+                    size="small"
+                    class="ubJumpBtn"
+                    (click)="jumpToTransaction(flow.tx.id)"
+                    [title]="'FINANCES.BUDGET.VIEW_IN_TRANSACTIONS' | translate"
+                  >
+                    <ion-icon slot="icon-only" name="arrow-forward-circle-outline"></ion-icon>
+                  </ion-button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- BUDGET CHARTS & VISUALIZATIONS CARD        -->
+    <!-- ========================================== -->
+    <div class="systemMappingsCard budgetChartsCard" *ngIf="budget && !isAmending">
+      <div class="smHeader">
+        <div class="smTitleGroup">
+          <div class="smIconBadge">
+            <ion-icon name="pie-chart-outline"></ion-icon>
+          </div>
+          <div>
+            <div class="smTitleRow">
+              <h3 class="smTitle">
+                {{ 'FINANCES.BUDGET.CHARTS.CARD_TITLE' | translate }}
+              </h3>
+            </div>
+            <p class="smSubtitle">{{ 'FINANCES.BUDGET.CHARTS.CARD_DESC' | translate }}</p>
+          </div>
+        </div>
+
+        <div class="smHeaderActions">
+          <ion-button
+            fill="outline"
+            size="small"
+            class="smToggleBtn"
+            (click)="toggleBudgetCharts()"
+          >
+            <ion-icon
+              slot="start"
+              [name]="showBudgetCharts ? 'chevron-up-outline' : 'chevron-down-outline'"
+            ></ion-icon>
+            {{ (showBudgetCharts ? 'COMMON.HIDE' : 'COMMON.SHOW') | translate }}
+          </ion-button>
+        </div>
+      </div>
+
+      <div class="smBody" *ngIf="showBudgetCharts">
+        <app-budget-charts
+          [budget]="budget"
+          [categories]="displayCategories"
+          [previousYearBudget]="previousYearBudgetForCharts"
+        ></app-budget-charts>
+      </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- SYSTEM MAPPINGS & OUT-OF-BUDGET CODES CARD -->
+    <!-- ========================================== -->
+    <div class="systemMappingsCard" *ngIf="budget && !isAmending">
+      <div class="smHeader">
+        <div class="smTitleGroup">
+          <div class="smIconBadge">
+            <ion-icon name="git-network-outline"></ion-icon>
+          </div>
+          <div>
+            <div class="smTitleRow">
+              <h3 class="smTitle">
+                {{ 'FINANCES.BUDGET.SYSTEM_MAPPINGS_AND_OOB_TITLE' | translate }}
+              </h3>
+            </div>
+            <p class="smSubtitle">{{ 'FINANCES.BUDGET.SYSTEM_MAPPINGS_AND_OOB_DESC' | translate }}</p>
+          </div>
+        </div>
+
+        <div class="smHeaderActions">
+          <ion-button
+            fill="outline"
+            size="small"
+            class="smToggleBtn"
+            (click)="toggleSystemMappings()"
+          >
+            <ion-icon
+              slot="start"
+              [name]="showSystemMappings ? 'chevron-up-outline' : 'chevron-down-outline'"
+            ></ion-icon>
+            {{ (showSystemMappings ? 'COMMON.HIDE' : 'COMMON.SHOW') | translate }}
+          </ion-button>
+        </div>
+      </div>
+
+      <div class="smBody" *ngIf="showSystemMappings">
+        <!-- Annual System Mappings Subsection -->
+        <div class="smSection">
+          <div class="smSectionHeader">
+            <h4 class="smSectionTitle">{{ 'FINANCES.BUDGET.MAPPINGS_SUBSECTION_TITLE' | translate }}</h4>
+            <p class="smSectionDesc">{{ 'FINANCES.BUDGET.MAPPINGS_SUBSECTION_DESC' | translate }}</p>
+          </div>
+          <div class="smMappingsGrid">
+            <!-- Diems Budget Line -->
+            <div class="smSelectCard">
+              <div class="smSelectHeader">
+                <ion-icon name="airplane-outline" class="diemsIcon"></ion-icon>
+                <span class="smSelectLabel">{{ 'FINANCES.BUDGET.DIEMS_BUDGET_LINE_LABEL' | translate }}</span>
+              </div>
+              <app-code-select
+                [placeholder]="'FINANCES.BUDGET.DIEMS_BUDGET_LINE_PLACEHOLDER' | translate"
+                [disabled]="!canEdit"
+                [year]="stateService.activeYear"
+                [allowedCategories]="['BUDGET_LINE']"
+                budgetLineType="EXPENSE"
+                [ngModel]="budget.diemsBudgetLineCode || ''"
+                (ngModelChange)="onDiemsBudgetLineChange($event)"
+              ></app-code-select>
+            </div>
+
+            <!-- Term Deposits Interest Budget Line -->
+            <div class="smSelectCard">
+              <div class="smSelectHeader">
+                <ion-icon name="trending-up-outline" class="interestIcon"></ion-icon>
+                <span class="smSelectLabel">{{ 'FINANCES.BUDGET.DEPOSITS_INTEREST_BUDGET_LINE_LABEL' | translate }}</span>
+              </div>
+              <app-code-select
+                [placeholder]="'FINANCES.BUDGET.DEPOSITS_INTEREST_BUDGET_LINE_PLACEHOLDER' | translate"
+                [disabled]="!canEdit"
+                [year]="stateService.activeYear"
+                [allowedCategories]="['BUDGET_LINE']"
+                budgetLineType="REVENUE"
+                [ngModel]="budget.depositsInterestBudgetLineCode || ''"
+                (ngModelChange)="onDepositsInterestBudgetLineChange($event)"
+              ></app-code-select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Technical & Out-of-Budget Codes Subsection -->
+        <div class="smSection oobSection">
+          <div class="smSectionHeader smBetween">
+            <div>
+              <h4 class="smSectionTitle">{{ 'FINANCES.BUDGET.OOB_CODES_SUBSECTION_TITLE' | translate }}</h4>
+              <p class="smSectionDesc">{{ 'FINANCES.BUDGET.OOB_CODES_SUBSECTION_DESC' | translate }}</p>
+            </div>
+            <ion-button *ngIf="canEdit" size="small" fill="outline" color="primary" class="addOobBtn" (click)="openAddOutOfBudgetCodeAlert()">
+              <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+              {{ 'FINANCES.BUDGET.ADD_OOB_CODE_BTN' | translate }}
+            </ion-button>
+          </div>
+
+          <div class="smTableResponsive">
+            <table class="smTable">
+              <thead>
+                <tr>
+                  <th *ngIf="canReorderOutOfBudgetCodes" class="colOobDragHead"></th>
+                  <th>{{ 'COMMON.CODE' | translate }}</th>
+                  <th>{{ 'COMMON.NAME' | translate }}</th>
+                  <th>{{ 'FINANCES.BUDGET.OOB_COL_DESC' | translate }}</th>
+                  <th style="text-align: right">{{ 'FINANCES.BUDGET.OOB_COL_AMOUNT' | translate }}</th>
+                  <th>{{ 'COMMON.STATUS' | translate }}</th>
+                  <th class="colActionHead">{{ 'COMMON.ACTIONS' | translate }}</th>
+                </tr>
+              </thead>
+              <tbody
+                cdkDropList
+                [cdkDropListDisabled]="!canReorderOutOfBudgetCodes"
+                (cdkDropListDropped)="onDropOutOfBudgetCode($event)"
+                class="oobDropList"
+              >
+                <tr *ngIf="outOfBudgetCodes.length === 0" class="emptyOobRow">
+                  <td [attr.colspan]="6 + (canReorderOutOfBudgetCodes ? 1 : 0)" class="emptyOobCell">
+                    {{ 'FINANCES.BUDGET.NO_OOB_CODES' | translate }}
+                  </td>
+                </tr>
+                <tr
+                  *ngFor="let item of outOfBudgetCodes"
+                  [id]="'oob-' + item.code"
+                  [class.highlightedRow]="highlightedLineCode === item.code"
+                  cdkDrag
+                  [cdkDragDisabled]="!canReorderOutOfBudgetCodes"
+                  [class.inactiveRow]="!item.isActive"
+                  class="oobRow"
+                >
+                  <td *ngIf="canReorderOutOfBudgetCodes" class="colOobDragHandle">
+                    <span
+                      class="oobDragHandle"
+                      cdkDragHandle
+                      [title]="'COMMON.DRAG_TO_REORDER' | translate"
+                    >
+                      <ion-icon name="reorder-two-outline"></ion-icon>
+                    </span>
+                  </td>
+                  <td class="colOobCode">
+                    <button
+                      type="button"
+                      class="oobCodeBadge clickableCode"
+                      (click)="copyBudgetCode(item.code, $event)"
+                      [title]="'FINANCES.BUDGET.COPY_CODE_TITLE' | translate:{ code: item.code }"
+                    >
+                      {{ item.code }}
+                    </button>
+                  </td>
+                  <td class="colOobName">{{ item.name }}</td>
+                  <td class="colOobDesc">{{ item.description || '—' }}</td>
+                  <td
+                    class="colOobAmount"
+                    [class.positive]="(item.actualAmount || 0) > 0.005"
+                    [class.negative]="(item.actualAmount || 0) < -0.005"
+                    [class.zeroMuted]="!(item.actualAmount && (item.actualAmount > 0.005 || item.actualAmount < -0.005))"
+                  >
+                    {{ (item.actualAmount || 0) | financeNumber:{ currency: 'PLN', forceSign: (item.actualAmount || 0) !== 0 } }}
+                  </td>
+                  <td>
+                    <span class="statusBadge" [class.statusActive]="item.isActive" [class.statusInactive]="!item.isActive">
+                      {{ (item.isActive ? 'COMMON.ACTIVE' : 'COMMON.INACTIVE') | translate }}
+                    </span>
+                  </td>
+                  <td class="colActionCell">
+                    <ion-button
+                      fill="clear"
+                      size="small"
+                      class="jumpBtn"
+                      (click)="openOobLinkedItemsModal(item)"
+                      [title]="'FINANCES.BUDGET.VIEW_LINKED_ITEMS_TITLE' | translate"
+                    >
+                      <ion-icon slot="icon-only" name="layers-outline"></ion-icon>
+                    </ion-button>
+                    <ng-container *ngIf="canEdit">
+                      <ion-button fill="clear" size="small" color="medium" (click)="openEditOutOfBudgetCodeAlert(item)" [title]="'COMMON.EDIT' | translate">
+                        <ion-icon slot="icon-only" name="create-outline"></ion-icon>
+                      </ion-button>
+                      <ion-button fill="clear" size="small" [color]="item.isActive ? 'warning' : 'success'" (click)="toggleOutOfBudgetCodeActive(item)" [title]="item.isActive ? ('COMMON.DEACTIVATE' | translate) : ('COMMON.ACTIVATE' | translate)">
+                        <ion-icon slot="icon-only" [name]="item.isActive ? 'pause-circle-outline' : 'play-circle-outline'"></ion-icon>
+                      </ion-button>
+                      <ion-button fill="clear" size="small" color="danger" (click)="deleteOutOfBudgetCode(item)" [title]="'COMMON.DELETE' | translate">
+                        <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
+                      </ion-button>
+                    </ng-container>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- REUSABLE TEMPLATE: SECTION (REV / EXP)     -->
+    <!-- ========================================== -->
+    <ng-template
+      #sectionBlock
+      let-category="category"
+      let-section="section"
+      let-cIdx="cIdx"
+      let-secType="secType"
+    >
+      <div
+        class="sectionContainer"
+        [class.revenuesSection]="secType === 'REVENUE'"
+        [class.expensesSection]="secType === 'EXPENSE'"
+        [class.isCollapsed]="isSectionCollapsed(category, secType)"
+      >
+        <div class="sectionScrollWrapper">
+          <div
+            class="sectionHeaderBar"
+            [class.revHeaderBar]="secType === 'REVENUE'"
+            [class.expHeaderBar]="secType === 'EXPENSE'"
+            [class.isCollapsed]="isSectionCollapsed(category, secType)"
+            (click)="toggleSectionCollapse(category, secType)"
+          >
+            <div class="secTitleGroup">
+              <ion-icon
+                class="collapseToggleIcon"
+                [name]="isSectionCollapsed(category, secType) ? 'chevron-forward-outline' : 'chevron-down-outline'"
+              ></ion-icon>
+              <span
+                class="secBadge"
+                [class.revBadge]="secType === 'REVENUE'"
+                [class.expBadge]="secType === 'EXPENSE'"
+              >
+                {{ category.number || (cIdx + 1) }}.{{ secType === 'REVENUE' ? 'A' : 'B' }}
+                {{ (secType === 'REVENUE' ? 'COMMON.REVENUES' : 'COMMON.EXPENSES') | translate }}
+              </span>
+            </div>
+
+            <ng-container *ngIf="getSectionMetrics(section, secType) as secMetrics">
+              <ng-container *ngTemplateOutlet="summaryMetricsCells; context: { metrics: secMetrics, lineType: secType, showSubLabels: isSectionCollapsed(category, secType) }"></ng-container>
+            </ng-container>
+
+            <div class="cellActions">
+              <div class="actionButtonsRow" *ngIf="canModifyStructure" (click)="$event.stopPropagation()">
+                <ion-button
+                  fill="clear"
+                  size="small"
+                  color="primary"
+                  (click)="openAddLineModal(section, secType)"
+                  [title]="'FINANCES.BUDGET.ADD_LINE' | translate"
+                >
+                  <ion-icon slot="icon-only" name="add-circle-outline"></ion-icon>
+                </ion-button>
+
+                <ion-button
+                  fill="clear"
+                  size="small"
+                  color="primary"
+                  (click)="openAddGroupModal(section, category, $event)"
+                  [title]="'FINANCES.BUDGET.ADD_GROUP' | translate"
+                >
+                  <ion-icon slot="icon-only" name="folder-open-outline"></ion-icon>
+                </ion-button>
+
+                <ion-button
+                  fill="clear"
+                  size="small"
+                  color="medium"
+                  (click)="confirmRemoveSection(category, secType, $event)"
+                  [title]="'FINANCES.BUDGET.REMOVE_SECTION_TITLE' | translate"
+                >
+                  <ion-icon slot="icon-only" name="close-circle-outline"></ion-icon>
+                </ion-button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tier 2: Section Drop List -->
+          <div
+            *ngIf="!isSectionCollapsed(category, secType)"
+            cdkDropList
+            (cdkDropListDropped)="onDropSectionItem(section, $event)"
+            class="sectionDropList"
+          >
+            <div class="emptySectionMsg" *ngIf="section.items?.length === 0">
+              <p>{{ 'FINANCES.BUDGET.NO_ITEMS_IN_SECTION' | translate }}</p>
+              <div class="emptySecBtnRow" *ngIf="canModifyStructure">
+                <ion-button
+                  fill="outline"
+                  size="small"
+                  color="primary"
+                  (click)="openAddLineModal(section, secType)"
+                >
+                  <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+                  {{ 'FINANCES.BUDGET.ADD_LINE' | translate }}
+                </ion-button>
+                <ion-button
+                  fill="outline"
+                  size="small"
+                  color="primary"
+                  (click)="openAddGroupModal(section, category, $event)"
+                >
+                  <ion-icon slot="start" name="folder-open-outline"></ion-icon>
+                  {{ 'FINANCES.BUDGET.ADD_GROUP' | translate }}
+                </ion-button>
+              </div>
+            </div>
+
+            <ng-container *ngIf="section.items?.length">
+              <ng-container *ngTemplateOutlet="columnsHeaderRow"></ng-container>
+            </ng-container>
+
+            <div
+              *ngFor="let item of section.items"
+              cdkDrag
+              #dragSectionItem="cdkDrag"
+              [cdkDragDisabled]="!canModifyStructure || (isAmending && !!$any(item).markedForRemoval)"
+              class="draggableItemWrapper"
+            >
+              <!-- If item is a direct Line -->
+              <div *ngIf="isLine(item)" class="standaloneLineRowWrapper">
+                <ng-container *ngTemplateOutlet="lineRow; context: { line: asLine(item), parentContainer: section, defaultType: secType, dragHost: dragSectionItem }"></ng-container>
+              </div>
+
+              <!-- If item is a Group -->
+              <div *ngIf="isGroup(item)" class="groupItemWrapper">
+                <ng-container *ngTemplateOutlet="groupNode; context: { group: asGroup(item), parentContainer: section, category: category, secType: secType, level: 0, dragHost: dragSectionItem }"></ng-container>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </ng-template>
+
+    <!-- ========================================== -->
+    <!-- REUSABLE TEMPLATE: RECURSIVE GROUP NODE    -->
+    <!-- ========================================== -->
+    <ng-template
+      #groupNode
+      let-group="group"
+      let-parentContainer="parentContainer"
+      let-category="category"
+      let-secType="secType"
+      let-level="level"
+      let-dragHost="dragHost"
+    >
+      <div
+        class="groupBlock"
+        [id]="'group-' + (group.id || group.code || '')"
+        [class.highlightedRow]="group.code && highlightedLineCode === group.code"
+        [class.nestedGroupBlock]="level > 0"
+        [class.isCollapsed]="isGroupCollapsed(group)"
+        [class.markedForRemoval]="isAmending && !!group.markedForRemoval"
+      >
+        <!-- Group Bar -->
+        <div
+          class="groupBar"
+          [class.isCollapsed]="isGroupCollapsed(group)"
+          (click)="toggleGroupCollapse(group)"
+        >
+          <div class="groupInfo">
+            <span
+              class="itemDragHandle"
+              *ngIf="canModifyStructure && !(isAmending && group.markedForRemoval)"
+              cdkDragHandle
+              [appTemplateDragHandle]="dragHost"
+              (click)="$event.stopPropagation()"
+              [title]="'COMMON.DRAG_TO_REORDER' | translate"
+            >
+              <ion-icon name="reorder-two-outline"></ion-icon>
+            </span>
+            <ion-icon
+              class="collapseToggleIcon"
+              [name]="isGroupCollapsed(group) ? 'chevron-forward-outline' : 'chevron-down-outline'"
+            ></ion-icon>
+            <span class="groupNumberBadge" *ngIf="group.number">{{ group.number }}</span>
+            <div class="groupTitleStack">
+              <span class="groupName">
+                {{ (app.currentLanguage === 'en' ? group.name.en : group.name.pl) || group.name.pl || group.name.en }}
+                <span class="removePendingBadge" *ngIf="isAmending && group.markedForRemoval">
+                  <ion-icon name="remove-circle-outline"></ion-icon>
+                  {{ 'FINANCES.BUDGET.PENDING_REMOVAL_BADGE' | translate }}
+                </span>
+              </span>
+              <span class="groupNotesSub" *ngIf="group.notes">{{ group.notes }}</span>
+            </div>
+          </div>
+
+          <ng-container *ngIf="getGroupMetrics(group, secType) as grpMetrics">
+            <ng-container *ngTemplateOutlet="summaryMetricsCells; context: { metrics: grpMetrics, lineType: secType }"></ng-container>
+          </ng-container>
+
+          <div class="cellActions">
+            <div class="actionButtonsRow" (click)="$event.stopPropagation()">
+              <ion-button
+                fill="clear"
+                size="small"
+                class="jumpBtn"
+                (click)="openGroupLinkedItemsModal(group, secType, $event)"
+                [title]="'FINANCES.BUDGET.VIEW_LINKED_ITEMS_TITLE' | translate"
+              >
+                <ion-icon slot="icon-only" name="layers-outline"></ion-icon>
+              </ion-button>
+
+              <ion-button
+                fill="clear"
+                size="small"
+                class="jumpBtn"
+                (click)="openGroupDetailsModal(group, secType, $event)"
+                [title]="'FINANCES.BUDGET.LINE_DETAILS_TITLE' | translate"
+              >
+                <ion-icon slot="icon-only" name="information-circle-outline"></ion-icon>
+              </ion-button>
+
+              <ng-container *ngIf="canModifyStructure && !(isAmending && group.markedForRemoval)">
+                <ion-button
+                  fill="clear"
+                  size="small"
+                  color="primary"
+                  (click)="openAddLineModal(group, secType)"
+                  [title]="'FINANCES.BUDGET.ADD_LINE' | translate"
+                >
+                  <ion-icon slot="icon-only" name="add-circle-outline"></ion-icon>
+                </ion-button>
+
+                <ion-button
+                  fill="clear"
+                  size="small"
+                  color="primary"
+                  (click)="openAddGroupModal(group, category, $event)"
+                  [title]="'FINANCES.BUDGET.ADD_SUBGROUP' | translate"
+                >
+                  <ion-icon slot="icon-only" name="folder-open-outline"></ion-icon>
+                </ion-button>
+
+                <ion-button
+                  fill="clear"
+                  size="small"
+                  color="medium"
+                  (click)="openEditGroupModal(group, category, $event)"
+                  [title]="'FINANCES.BUDGET.EDIT_GROUP_TITLE' | translate"
+                >
+                  <ion-icon slot="icon-only" name="create-outline"></ion-icon>
+                </ion-button>
+
+                <ion-button
+                  fill="clear"
+                  size="small"
+                  color="danger"
+                  (click)="confirmDeleteGroup(parentContainer, group, $event, secType)"
+                  [title]="'FINANCES.BUDGET.DELETE_GROUP_TITLE' | translate"
+                >
+                  <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
+                </ion-button>
+              </ng-container>
+
+              <ng-container *ngIf="canModifyStructure && isAmending && group.markedForRemoval">
+                <ion-button
+                  *ngIf="!isContainerMarkedForRemoval(parentContainer)"
+                  fill="clear"
+                  size="small"
+                  color="medium"
+                  (click)="editGroupRemovalJustification(group, $event, secType)"
+                  [title]="'FINANCES.BUDGET.EDIT_REMOVAL_JUSTIFICATION_TITLE' | translate"
+                >
+                  <ion-icon slot="icon-only" name="chatbox-ellipses-outline"></ion-icon>
+                </ion-button>
+
+                <ion-button
+                  *ngIf="!isContainerMarkedForRemoval(parentContainer)"
+                  fill="clear"
+                  size="small"
+                  color="warning"
+                  (click)="restoreRemovedGroup(group, $event, secType)"
+                  [title]="'FINANCES.BUDGET.UNDO_REMOVAL_BTN' | translate"
+                >
+                  <ion-icon slot="icon-only" name="arrow-undo-outline"></ion-icon>
+                </ion-button>
+              </ng-container>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tier 3: Child Items Drop List inside Group -->
+        <div
+          *ngIf="!isGroupCollapsed(group)"
+          cdkDropList
+          (cdkDropListDropped)="onDropGroupItem(group, $event)"
+          class="groupDropList"
+        >
+          <!-- Empty items in group -->
+          <div class="emptyLinesInGroup" *ngIf="!group.items || group.items.length === 0">
+            <p>{{ 'FINANCES.BUDGET.NO_ITEMS_IN_GROUP' | translate }}</p>
+            <div class="emptyGrpBtnRow" *ngIf="canModifyStructure">
+              <ion-button
+                fill="outline"
+                size="small"
+                color="primary"
+                (click)="openAddLineModal(group, secType)"
+              >
+                <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+                {{ 'FINANCES.BUDGET.ADD_LINE' | translate }}
+              </ion-button>
+              <ion-button
+                fill="outline"
+                size="small"
+                color="primary"
+                (click)="openAddGroupModal(group, category, $event)"
+              >
+                <ion-icon slot="start" name="folder-open-outline"></ion-icon>
+                {{ 'FINANCES.BUDGET.ADD_SUBGROUP' | translate }}
+              </ion-button>
+            </div>
+          </div>
+
+          <!-- Drag and drop children inside group -->
+          <div
+            *ngFor="let child of group.items"
+            cdkDrag
+            #dragGroupChild="cdkDrag"
+            [cdkDragDisabled]="!canModifyStructure || (isAmending && !!$any(child).markedForRemoval)"
+            class="draggableChildWrapper"
+          >
+            <!-- Child Line -->
+            <div *ngIf="isLine(child)" class="groupLineRowWrapper">
+              <ng-container *ngTemplateOutlet="lineRow; context: { line: asLine(child), parentContainer: group, defaultType: secType, dragHost: dragGroupChild }"></ng-container>
+            </div>
+
+            <!-- Child Nested Subgroup (group in group!) -->
+            <div *ngIf="isGroup(child)" class="nestedGroupItemWrapper">
+              <ng-container *ngTemplateOutlet="groupNode; context: { group: asGroup(child), parentContainer: group, category: category, secType: secType, level: level + 1, dragHost: dragGroupChild }"></ng-container>
+            </div>
+          </div>
+        </div>
+      </div>
+    </ng-template>
+
+    <!-- ========================================== -->
+    <!-- REUSABLE TEMPLATES: SUMMARY & CELL HELPERS -->
+    <!-- ========================================== -->
+    <ng-template #prevYearCompCell let-comp="comp" let-showSubLabel="showSubLabel">
+      <div class="cellPrevYear" *ngIf="showPrevYearComparison" [class.hasSubLabel]="showSubLabel">
+        <span class="cellMobileLabel">{{ 'FINANCES.BUDGET.COL_VS_PREV_YEAR' | translate:{ year: previousYearNumber } }}:</span>
+        <span class="colSubLabel" *ngIf="showSubLabel">{{ 'FINANCES.BUDGET.COL_VS_PREV_YEAR' | translate:{ year: previousYearNumber } }}</span>
+        <ng-container *ngIf="comp as prevComp; else noPrevYearLine">
+          <div
+            class="prevCompContent"
+            [title]="'FINANCES.BUDGET.PREV_YEAR_TOOLTIP' | translate:{ year: prevComp.prevYear, plan: (prevComp.prevPlanned | financeNumber:{ currency: 'PLN' }), actual: (prevComp.prevActual | financeNumber:{ currency: 'PLN' }) }"
+          >
+            <div
+              class="prevCompDelta"
+              [class.favorable]="prevComp.diffTone === 'favorable'"
+              [class.unfavorable]="prevComp.diffTone === 'unfavorable'"
+              [class.neutral]="prevComp.diffTone === 'neutral'"
+            >
+              <span>{{ prevComp.diff | financeNumber:{ forceSign: true } }}</span>
+              <span class="prevCompPct" *ngIf="prevComp.pct !== null">
+                ({{ prevComp.pct > 0 ? '+' : '' }}{{ prevComp.pct | number:'1.1-1' }}%)
+              </span>
+            </div>
+            <div class="prevCompBase">
+              {{ prevComp.prevYear }}: {{ prevComp.prevPlanned | financeNumber }}
+            </div>
+          </div>
+        </ng-container>
+        <ng-template #noPrevYearLine>
+          <span
+            class="prevCompEmpty"
+            [title]="'FINANCES.BUDGET.PREV_YEAR_MISSING_TOOLTIP' | translate:{ year: previousYearNumber }"
+          >—</span>
+        </ng-template>
+      </div>
+    </ng-template>
+
+    <ng-template #pctMeterCell let-pct="pct" let-showSubLabel="showSubLabel">
+      <div class="cellPct" [class.hasSubLabel]="showSubLabel">
+        <span class="colSubLabel" *ngIf="showSubLabel">{{ 'FINANCES.BUDGET.COL_PCT' | translate }}</span>
+        <div class="pctMeter" *ngIf="pct !== null && pct !== undefined; else emptyPct">
+          <span
+            class="pctText"
+            [class.danger]="pct > 100"
+            [class.warning]="pct > 85 && pct <= 100"
+          >
+            {{ pct | number:'1.1-1' }}%
+          </span>
+          <div class="microBar">
+            <div
+              class="microBarFill"
+              [style.width.%]="pct > 100 ? 100 : (pct < 0 ? 0 : pct)"
+              [class.overLimit]="pct > 100"
+            ></div>
+          </div>
+        </div>
+        <ng-template #emptyPct>
+          <span class="pctEmpty">—</span>
+        </ng-template>
+      </div>
+    </ng-template>
+
+    <ng-template #summaryMetricsCells let-metrics="metrics" let-lineType="lineType" let-forceSign="forceSign" let-showSubLabels="showSubLabels">
+      <div class="cellNum cellPlanned" [class.hasSubLabel]="showSubLabels">
+        <span class="colSubLabel" *ngIf="showSubLabels">{{ 'FINANCES.BUDGET.COL_PLANNED' | translate }}</span>
+        <span>{{ metrics.basePlanned | financeNumber:{ forceSign: !!forceSign } }}</span>
+      </div>
+
+      <ng-container *ngTemplateOutlet="prevYearCompCell; context: { comp: metrics.prevYearComp, showSubLabel: showSubLabels }"></ng-container>
+
+      <div
+        class="cellNum cellAmendments"
+        [class.hasSubLabel]="showSubLabels"
+        [class.positive]="isDeltaFavorable(metrics.amendmentsDelta, lineType)"
+        [class.negative]="isDeltaUnfavorable(metrics.amendmentsDelta, lineType)"
+      >
+        <span class="colSubLabel" *ngIf="showSubLabels">{{ 'FINANCES.BUDGET.COL_AMENDMENTS' | translate }}</span>
+        <span>{{ metrics.amendmentsDelta !== 0 ? (metrics.amendmentsDelta | financeNumber:{ forceSign: true }) : '-' }}</span>
+      </div>
+
+      <div class="cellNum cellCurrentPlan" [class.hasSubLabel]="showSubLabels">
+        <span class="colSubLabel" *ngIf="showSubLabels">{{ 'FINANCES.BUDGET.COL_CURRENT_PLAN' | translate }}</span>
+        <strong>{{ metrics.currentPlanned | financeNumber:{ forceSign: !!forceSign } }}</strong>
+      </div>
+
+      <div class="cellNum cellActual" [class.hasSubLabel]="showSubLabels">
+        <span class="colSubLabel" *ngIf="showSubLabels">{{ 'COMMON.EXECUTION' | translate }}</span>
+        <strong>{{ metrics.actual | financeNumber:{ forceSign: !!forceSign } }}</strong>
+      </div>
+
+      <ng-container *ngTemplateOutlet="pctMeterCell; context: { pct: metrics.executionPct, showSubLabel: showSubLabels }"></ng-container>
+    </ng-template>
+
+    <!-- ========================================== -->
+    <!-- REUSABLE TEMPLATE: COLUMNS HEADER ROW      -->
+    <!-- ========================================== -->
+    <ng-template #columnsHeaderRow>
+      <div class="budgetColumnsHeaderRow">
+        <div class="cellDragHandle" *ngIf="canModifyStructure"></div>
+        <div class="cellLineNum">{{ 'COMMON.NO_NR' | translate }}</div>
+        <div class="cellCode">{{ 'COMMON.CODE' | translate }}</div>
+        <div class="cellName">{{ 'FINANCES.BUDGET.COL_NAME' | translate }}</div>
+        <div class="cellNum">{{ 'FINANCES.BUDGET.COL_PLANNED' | translate }}</div>
+        <div class="cellPrevYear" *ngIf="showPrevYearComparison">{{ 'FINANCES.BUDGET.COL_VS_PREV_YEAR' | translate:{ year: previousYearNumber } }}</div>
+        <div class="cellNum">{{ 'FINANCES.BUDGET.COL_AMENDMENTS' | translate }}</div>
+        <div class="cellNum">{{ 'FINANCES.BUDGET.COL_CURRENT_PLAN' | translate }}</div>
+        <div class="cellNum">{{ 'COMMON.EXECUTION' | translate }}</div>
+        <div class="cellPct">{{ 'FINANCES.BUDGET.COL_PCT' | translate }}</div>
+        <div class="cellActions">{{ 'COMMON.ACTIONS' | translate }}</div>
+      </div>
+    </ng-template>
+
+    <!-- ========================================== -->
+    <!-- REUSABLE TEMPLATE: BUDGET LINE ROW         -->
+    <!-- ========================================== -->
+    <ng-template
+      #lineRow
+      let-line="line"
+      let-parentContainer="parentContainer"
+      let-defaultType="defaultType"
+      let-dragHost="dragHost"
+    >
+      <div
+        class="budgetLineRow"
+        [id]="'line-' + line.code"
+        [class.highlightedRow]="highlightedLineCode === line.code"
+        [class.activeDesktopRow]="isDesktopWorkspaceOpen && activeDesktopBudgetCode === line.code"
+        [class.markedForRemoval]="isAmending && !!line.markedForRemoval"
+      >
+        <!-- Drag Handle for Line -->
+        <div class="cellDragHandle" *ngIf="canModifyStructure">
+          <span
+            *ngIf="!(isAmending && line.markedForRemoval)"
+            class="itemDragHandle"
+            cdkDragHandle
+            [appTemplateDragHandle]="dragHost"
+            [title]="'COMMON.DRAG_TO_REORDER' | translate"
+          >
+            <ion-icon name="reorder-two-outline"></ion-icon>
+          </span>
+        </div>
+
+        <!-- Line Number -->
+        <div class="cellLineNum">
+          <span class="lineNumberBadge">{{ line.number || '—' }}</span>
+        </div>
+
+        <!-- Code -->
+        <div class="cellCode">
+          <button
+            type="button"
+            class="lineCodeTag clickableCode"
+            [class.is-truncated]="isCodeTruncated(line.code)"
+            (click)="copyBudgetCode(line.code, $event)"
+            [title]="'FINANCES.BUDGET.COPY_CODE_TITLE' | translate:{ code: line.code }"
+          >{{ line.code || '—' }}</button>
+        </div>
+
+        <!-- Name & notes -->
+        <div class="cellName">
+          <div class="lineName">
+            <span class="lineNameLabel">{{ (app.currentLanguage === 'en' ? line.name.en : line.name.pl) || line.name.pl || line.name.en }}</span>
+            <span
+              class="amendDiffBadge"
+              *ngIf="getLineDiff(line.code, line.type) as diff"
+              [class.positive]="diff.changeType !== 'ADD_LINE' && diff.changeType !== 'REMOVE_LINE' && isDeltaFavorable(diff.difference, line.type || defaultType)"
+              [class.negative]="diff.changeType !== 'ADD_LINE' && diff.changeType !== 'REMOVE_LINE' && isDeltaUnfavorable(diff.difference, line.type || defaultType)"
+              [class.added]="diff.changeType === 'ADD_LINE'"
+              [class.removed]="diff.changeType === 'REMOVE_LINE'"
+            >
+              <ion-icon [name]="diff.changeType === 'ADD_LINE' ? 'add-circle-outline' : diff.changeType === 'REMOVE_LINE' ? 'remove-circle-outline' : 'git-commit-outline'"></ion-icon>
+              <span *ngIf="diff.changeType === 'ADD_LINE'">{{ 'COMMON.NEW_LINE' | translate }}</span>
+              <span *ngIf="diff.changeType === 'REMOVE_LINE'">
+                {{ 'FINANCES.BUDGET.PENDING_REMOVAL_BADGE' | translate }} ({{ diff.difference | financeNumber:{ currency: 'PLN', forceSign: true } }})
+              </span>
+              <span *ngIf="diff.changeType !== 'ADD_LINE' && diff.changeType !== 'REMOVE_LINE'">{{ diff.difference | financeNumber:{ currency: 'PLN', forceSign: true } }}</span>
+            </span>
+          </div>
+          <div class="lineDesc" *ngIf="line.notes">
+            {{ line.notes }}
+          </div>
+        </div>
+
+        <!-- Baseline Plan -->
+        <div class="cellNum cellPlanned">
+          <span class="cellMobileLabel">{{ 'FINANCES.BUDGET.COL_PLANNED' | translate }}:</span>
+          <span>{{ (line.budgetedAmount ?? line.plannedAmount) | financeNumber }}</span>
+        </div>
+
+        <!-- Previous Year Comparison (only for first draft & recurring lines) -->
+        <ng-container *ngTemplateOutlet="prevYearCompCell; context: { comp: showPrevYearComparison ? getPreviousYearComparison(line, defaultType) : null }"></ng-container>
+
+        <!-- Amendments -->
+        <div
+          class="cellNum cellAmendments"
+          [class.positive]="isDeltaFavorable(line.amendmentsDelta, line.type || defaultType)"
+          [class.negative]="isDeltaUnfavorable(line.amendmentsDelta, line.type || defaultType)"
+        >
+          <span class="cellMobileLabel">{{ 'FINANCES.BUDGET.COL_AMENDMENTS' | translate }}:</span>
+          <span>{{ (line.amendmentsDelta || 0) !== 0 ? (line.amendmentsDelta | financeNumber:{ forceSign: true }) : '-' }}</span>
+        </div>
+
+        <!-- Current Plan -->
+        <div class="cellNum cellCurrentPlan">
+          <span class="cellMobileLabel">{{ 'FINANCES.BUDGET.COL_CURRENT_PLAN' | translate }}:</span>
+          <strong>{{ (line.plannedAmount ?? ((line.budgetedAmount || 0) + (line.amendmentsDelta || 0))) | financeNumber }}</strong>
+        </div>
+
+        <!-- Actual Execution -->
+        <div class="cellNum cellActual">
+          <span class="cellMobileLabel">{{ 'COMMON.EXECUTION' | translate }}:</span>
+          <strong>{{ line.actualAmount | financeNumber }}</strong>
+        </div>
+
+        <!-- Execution % -->
+        <ng-container *ngTemplateOutlet="pctMeterCell; context: { pct: line.executionPercentage }"></ng-container>
+
+        <!-- Actions -->
+        <div class="cellActions">
+          <div class="actionButtonsRow">
+            <ion-button
+              fill="clear"
+              size="small"
+              class="jumpBtn"
+              (click)="openLineLinkedItemsModal(line, defaultType)"
+              [title]="'FINANCES.BUDGET.VIEW_LINKED_ITEMS_TITLE' | translate"
+            >
+              <ion-icon slot="icon-only" name="layers-outline"></ion-icon>
+            </ion-button>
+
+            <ion-button
+              fill="clear"
+              size="small"
+              class="jumpBtn"
+              (click)="openLineDetailsModal(line, defaultType)"
+              [title]="'FINANCES.BUDGET.LINE_DETAILS_TITLE' | translate"
+            >
+              <ion-icon slot="icon-only" name="information-circle-outline"></ion-icon>
+            </ion-button>
+
+            <ion-button
+              *ngIf="canModifyStructure && !(isAmending && line.markedForRemoval)"
+              fill="clear"
+              size="small"
+              color="medium"
+              (click)="openEditLineModal(parentContainer, line)"
+              [title]="'FINANCES.BUDGET.EDIT_LINE_TITLE' | translate"
+            >
+              <ion-icon slot="icon-only" name="create-outline"></ion-icon>
+            </ion-button>
+
+            <ion-button
+              *ngIf="canModifyStructure && !(isAmending && line.markedForRemoval)"
+              fill="clear"
+              size="small"
+              color="danger"
+              (click)="confirmDeleteLine(parentContainer, line)"
+              [title]="'FINANCES.BUDGET.DELETE_LINE_TITLE' | translate"
+            >
+              <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
+            </ion-button>
+
+            <ng-container *ngIf="canModifyStructure && isAmending && line.markedForRemoval && !isContainerMarkedForRemoval(parentContainer)">
+              <ion-button
+                fill="clear"
+                size="small"
+                color="medium"
+                (click)="editLineRemovalJustification(line)"
+                [title]="'FINANCES.BUDGET.EDIT_REMOVAL_JUSTIFICATION_TITLE' | translate"
+              >
+                <ion-icon slot="icon-only" name="chatbox-ellipses-outline"></ion-icon>
+              </ion-button>
+
+              <ion-button
+                fill="clear"
+                size="small"
+                color="warning"
+                (click)="restoreRemovedLine(line, defaultType)"
+                [title]="'FINANCES.BUDGET.UNDO_REMOVAL_BTN' | translate"
+              >
+                <ion-icon slot="icon-only" name="arrow-undo-outline"></ion-icon>
+              </ion-button>
+            </ng-container>
+          </div>
+        </div>
+      </div>
+    </ng-template>
+    </ng-container>
+  </ng-template>
+</div>

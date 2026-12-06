@@ -1,0 +1,517 @@
+<div class="previewPaneContainer">
+  <!-- Top Bar -->
+  <div class="previewToolbar" *ngIf="attachments.length > 0">
+    <div class="previewLeftMeta">
+      <div class="attachmentTabs">
+        <button
+          type="button"
+          class="attTabBtn"
+          *ngFor="let att of attachments; let i = index"
+          [class.active]="i === selectedIndex"
+          (click)="selectAttachment(i)"
+          [title]="getAttachmentDisplayName(att)"
+        >
+          <span class="attTypeBadge">{{ getAttachmentBadge(att) }}</span>
+          <span class="attName">{{ getAttachmentDisplayName(att) }}</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="previewRightActions" *ngIf="selectedAttachment as att">
+      <!-- OCR Controls -->
+      <div class="ocrControlsGroup" *ngIf="isPdf(att) || isImage(att)">
+        <span class="ocrScanningBadge" *ngIf="isRunningOcr">
+          <ion-spinner name="crescent" class="ocrBtnSpinner"></ion-spinner>
+          <span>{{ 'FINANCES.DOCUMENTS.OCR_RUNNING' | translate }}</span>
+        </span>
+
+        <button
+          *ngIf="ocrError && !isRunningOcr && canEdit && isTextractSupported(att)"
+          type="button"
+          class="ocrRunBtn"
+          (click)="runTextractOcr(false)"
+        >
+          <ion-icon name="refresh-outline"></ion-icon>
+          <span>{{ 'FINANCES.DOCUMENTS.OCR_RETRY_BTN' | translate }}</span>
+        </button>
+
+        <button
+          *ngIf="ocrResult && canEdit"
+          type="button"
+          class="ocrToggleBtn"
+          [class.active]="showOcrOverlay"
+          (click)="toggleOcrOverlay()"
+          [title]="(showOcrOverlay ? 'FINANCES.DOCUMENTS.OCR_TOGGLE_BOXES_HIDE' : 'FINANCES.DOCUMENTS.OCR_TOGGLE_BOXES_SHOW') | translate"
+        >
+          <ion-icon [name]="showOcrOverlay ? 'eye-outline' : 'eye-off-outline'"></ion-icon>
+        </button>
+      </div>
+
+      <!-- XML View Controls -->
+      <div class="xmlControlsGroup" *ngIf="isXml(att) && parsedXml">
+        <div class="xmlViewSwitch" *ngIf="parsedXml.isKsef">
+          <button
+            type="button"
+            class="xmlModeBtn"
+            [class.active]="xmlViewMode === 'VISUAL'"
+            (click)="xmlViewMode = 'VISUAL'"
+          >
+            {{ 'FINANCES.DOCUMENTS.XML_VIEW_VISUAL' | translate }}
+          </button>
+          <button
+            type="button"
+            class="xmlModeBtn"
+            [class.active]="xmlViewMode === 'SOURCE'"
+            (click)="xmlViewMode = 'SOURCE'"
+          >
+            {{ 'FINANCES.DOCUMENTS.XML_VIEW_SOURCE' | translate }}
+          </button>
+        </div>
+        <button
+          type="button"
+          class="ocrToggleBtn"
+          (click)="copyXmlToClipboard()"
+          [title]="'FINANCES.DOCUMENTS.XML_COPY_BTN' | translate"
+        >
+          <ion-icon name="copy-outline"></ion-icon>
+        </button>
+      </div>
+
+      <!-- Zoom Controls (PDF pages & Images) -->
+      <div class="imgZoomControls" *ngIf="(isPdf(att) && renderedPages.length > 0) || isImage(att)">
+        <button type="button" class="iconActionBtn" (mousedown)="onTokenMouseDown($event)" (click)="zoomOut()" title="Zoom -">
+          <ion-icon name="remove-outline"></ion-icon>
+        </button>
+        <button type="button" class="zoomPctBtn" (mousedown)="onTokenMouseDown($event)" (click)="resetZoom()" title="100%">
+          {{ zoomPct }}%
+        </button>
+        <button type="button" class="iconActionBtn" (mousedown)="onTokenMouseDown($event)" (click)="zoomIn()" title="Zoom +">
+          <ion-icon name="add-outline"></ion-icon>
+        </button>
+      </div>
+
+      <a
+        *ngIf="att.url || att.s3Key"
+        [href]="att.url"
+        [appProtectedAttachment]="att"
+        [attachmentContextType]="resolvedContextType"
+        [attachmentContextId]="resolvedContextId"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="openExternalBtn"
+        [title]="'FINANCES.DOCUMENTS.PREVIEW_OPEN_NEW_TAB' | translate"
+      >
+        <ion-icon name="open-outline"></ion-icon>
+        <span>{{ 'FINANCES.DOCUMENTS.PREVIEW_OPEN_NEW_TAB' | translate }}</span>
+      </a>
+    </div>
+  </div>
+
+  <!-- OCR Target / Manual Selection Banner -->
+  <div
+    class="ocrTargetBanner"
+    *ngIf="canEdit && ocrResult"
+    [class.manualMode]="!showOcrOverlay"
+  >
+    <ng-container *ngIf="showOcrOverlay; else manualSelectBannerTpl">
+      <ion-icon name="hand-left-outline"></ion-icon>
+      <span *ngIf="activeTargetLabel; else noTargetSelectedTpl">
+        {{ 'FINANCES.DOCUMENTS.OCR_TARGET_HINT' | translate:{ field: activeTargetLabel } }}
+      </span>
+      <ng-template #noTargetSelectedTpl>
+        <span>{{ 'FINANCES.DOCUMENTS.OCR_SELECT_FIELD_HINT' | translate }}</span>
+      </ng-template>
+      <span class="shiftTipPill">{{ 'FINANCES.DOCUMENTS.OCR_SHIFT_APPEND_TIP' | translate }}</span>
+    </ng-container>
+    <ng-template #manualSelectBannerTpl>
+      <ion-icon name="copy-outline"></ion-icon>
+      <span>{{ 'FINANCES.DOCUMENTS.OCR_MANUAL_SELECT_HINT' | translate }}</span>
+    </ng-template>
+  </div>
+
+  <!-- Body -->
+  <div class="previewViewport" #previewViewport>
+    <ng-container *ngIf="selectedAttachment as att; else emptyAttachmentTpl">
+      <!-- PDF Preview via PDF.js + Click-to-Fill & Selectable Text Layers -->
+      <ng-container *ngIf="isPdf(att) && att.url">
+        <div class="pdfLoadingState" *ngIf="isRenderingPdf && renderedPages.length === 0">
+          <ion-spinner name="crescent"></ion-spinner>
+          <span>{{ 'COMMON.LOADING' | translate }}</span>
+        </div>
+
+        <div class="documentPagesScroll" *ngIf="renderedPages.length > 0">
+          <div
+            class="pageStage"
+            *ngFor="let page of renderedPages"
+            [style.width.px]="getPageDisplayWidth()"
+            [style.height.px]="getPageDisplayHeight(page)"
+          >
+            <img [src]="page.imageUrl" [alt]="getAttachmentDisplayName(att) + ' #' + page.pageNumber" class="pageCanvasImg" />
+
+            <!-- Click-to-Fill Token Overlay -->
+            <div class="ocrOverlayLayer" *ngIf="ocrResult && showOcrOverlay && canEdit">
+              <button
+                type="button"
+                class="ocrTokenBtn"
+                *ngFor="let tok of getTokensForPage(page.pageNumber); let ti = index"
+                [class.contextMatch]="activeTargetKind && isTokenRelevant(tok)"
+                [class.contextMuted]="activeTargetKind && !isTokenRelevant(tok)"
+                [class.clickedFlash]="lastClickedTokenKey === getTokenKey(tok, ti)"
+                [style.left.%]="tok.bbox.left * 100"
+                [style.top.%]="tok.bbox.top * 100"
+                [style.width.%]="tok.bbox.width * 100"
+                [style.height.%]="tok.bbox.height * 100"
+                [title]="tok.text"
+                (mousedown)="onTokenMouseDown($event)"
+                (click)="onTokenClick(tok, ti, $event)"
+              ></button>
+            </div>
+
+            <!-- Manual Copyable Transparent Text Layer (when OCR overlay is hidden or readonly) -->
+            <div class="ocrSelectableTextLayer" *ngIf="ocrResult && (!showOcrOverlay || !canEdit)">
+              <span
+                class="ocrSelectSpan"
+                *ngFor="let tok of getSelectableTokensForPage(page.pageNumber)"
+                [style.left.%]="tok.bbox.left * 100"
+                [style.top.%]="tok.bbox.top * 100"
+                [style.minWidth.%]="tok.bbox.width * 100"
+                [style.height.%]="tok.bbox.height * 100"
+                [style.fontSize.px]="getSelectableFontSizePx(tok, getPageDisplayHeight(page))"
+              >{{ tok.text + ' ' }}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Fallback iframe if pdfjs rendering failed -->
+        <iframe
+          *ngIf="pdfRenderFailed && safePdfUrl"
+          class="pdfFrame"
+          [src]="safePdfUrl"
+          [title]="getAttachmentDisplayName(att)"
+        ></iframe>
+      </ng-container>
+
+      <!-- Image Preview + Click-to-Fill & Selectable Text Layers -->
+      <div class="imageScrollArea" *ngIf="isImage(att) && att.url">
+        <div class="imageStage" [style.width.px]="getPageDisplayWidth()">
+          <img [src]="att.url" [alt]="getAttachmentDisplayName(att)" class="previewImg" (load)="onImageLoaded($event)" (error)="onImageLoadError(att)" />
+
+          <div class="ocrOverlayLayer" *ngIf="ocrResult && showOcrOverlay && canEdit">
+            <button
+              type="button"
+              class="ocrTokenBtn"
+              *ngFor="let tok of getTokensForPage(1); let ti = index"
+              [class.contextMatch]="activeTargetKind && isTokenRelevant(tok)"
+              [class.contextMuted]="activeTargetKind && !isTokenRelevant(tok)"
+              [class.clickedFlash]="lastClickedTokenKey === getTokenKey(tok, ti)"
+              [style.left.%]="tok.bbox.left * 100"
+              [style.top.%]="tok.bbox.top * 100"
+              [style.width.%]="tok.bbox.width * 100"
+              [style.height.%]="tok.bbox.height * 100"
+              [title]="tok.text"
+              (mousedown)="onTokenMouseDown($event)"
+              (click)="onTokenClick(tok, ti, $event)"
+            ></button>
+          </div>
+
+          <div class="ocrSelectableTextLayer" *ngIf="ocrResult && (!showOcrOverlay || !canEdit)">
+            <span
+              class="ocrSelectSpan"
+              *ngFor="let tok of getSelectableTokensForPage(1)"
+              [style.left.%]="tok.bbox.left * 100"
+              [style.top.%]="tok.bbox.top * 100"
+              [style.minWidth.%]="tok.bbox.width * 100"
+              [style.height.%]="tok.bbox.height * 100"
+              [style.fontSize.px]="getSelectableFontSizePx(tok, getPageDisplayWidth() * imageNaturalAspectRatio)"
+            >{{ tok.text + ' ' }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- XML Preview (KSeF Structured Invoice + Pretty XML Source) -->
+      <ng-container *ngIf="isXml(att) && att.url">
+        <div class="pdfLoadingState" *ngIf="isLoadingXml">
+          <ion-spinner name="crescent"></ion-spinner>
+          <span>{{ 'COMMON.LOADING' | translate }}</span>
+        </div>
+
+        <div class="xmlScrollContainer" *ngIf="!isLoadingXml && parsedXml as xml">
+          <!-- KSeF Structured Visualization -->
+          <div class="ksefXmlCard" *ngIf="xmlViewMode === 'VISUAL' && xml.ksefSummary as ksef">
+            <div class="ksefHeaderRow">
+              <div class="ksefTitleWrap">
+                <span class="ksefSchemaTag">{{ ksef.schemaLabel || 'KSeF XML' }}</span>
+                <span class="ksefTypePill">{{ ksef.invoiceType }}</span>
+                <button
+                  type="button"
+                  class="xmlClickableVal ksefDocNum"
+                  [disabled]="!canEdit"
+                  (mousedown)="onTokenMouseDown($event)"
+                  (click)="onXmlFieldClick(ksef.invoiceNumber, $event)"
+                >
+                  {{ ksef.invoiceNumber }}
+                </button>
+              </div>
+              <div class="ksefDatesRow">
+                <button
+                  *ngIf="ksef.issuedOn"
+                  type="button"
+                  class="xmlClickableVal ksefMetaChip"
+                  [disabled]="!canEdit"
+                  (mousedown)="onTokenMouseDown($event)"
+                  (click)="onXmlFieldClick(ksef.issuedOn, $event)"
+                >
+                  <span>{{ 'FINANCES.DOCUMENTS.FIELD_ISSUE_DATE' | translate }}:</span>
+                  <strong>{{ ksef.issuedOn | appDate }}</strong>
+                </button>
+                <button
+                  *ngIf="ksef.saleDate"
+                  type="button"
+                  class="xmlClickableVal ksefMetaChip"
+                  [disabled]="!canEdit"
+                  (mousedown)="onTokenMouseDown($event)"
+                  (click)="onXmlFieldClick(ksef.saleDate, $event)"
+                >
+                  <span>{{ 'COMMON.SALE_DATE' | translate }}:</span>
+                  <strong>{{ ksef.saleDate | appDate }}</strong>
+                </button>
+                <span class="ksefMetaChip plain" *ngIf="ksef.issuePlace">{{ ksef.issuePlace }}</span>
+                <span class="ksefCurrPill">{{ ksef.currency }}</span>
+              </div>
+            </div>
+
+            <!-- Parties -->
+            <div class="ksefPartiesGrid">
+              <div class="ksefPartyCard">
+                <div class="partyRoleLabel">{{ 'FINANCES.DOCUMENTS.XML_SELLER' | translate }}</div>
+                <button
+                  type="button"
+                  class="xmlClickableVal partyNameBtn"
+                  [disabled]="!canEdit"
+                  (mousedown)="onTokenMouseDown($event)"
+                  (click)="onXmlFieldClick(ksef.seller.name, $event)"
+                >
+                  {{ ksef.seller.name || '—' }}
+                </button>
+                <button
+                  *ngIf="ksef.seller.taxId"
+                  type="button"
+                  class="xmlClickableVal partyNipBtn"
+                  [disabled]="!canEdit"
+                  (mousedown)="onTokenMouseDown($event)"
+                  (click)="onXmlFieldClick(ksef.seller.taxId, $event)"
+                >
+                  NIP: {{ ksef.seller.taxId }}
+                </button>
+                <div class="partyAddress" *ngIf="ksef.seller.address">{{ ksef.seller.address }}</div>
+              </div>
+
+              <div class="ksefPartyCard">
+                <div class="partyRoleLabel">{{ 'FINANCES.DOCUMENTS.XML_BUYER' | translate }}</div>
+                <button
+                  type="button"
+                  class="xmlClickableVal partyNameBtn"
+                  [disabled]="!canEdit"
+                  (mousedown)="onTokenMouseDown($event)"
+                  (click)="onXmlFieldClick(ksef.buyer.name, $event)"
+                >
+                  {{ ksef.buyer.name || '—' }}
+                </button>
+                <button
+                  *ngIf="ksef.buyer.taxId"
+                  type="button"
+                  class="xmlClickableVal partyNipBtn"
+                  [disabled]="!canEdit"
+                  (mousedown)="onTokenMouseDown($event)"
+                  (click)="onXmlFieldClick(ksef.buyer.taxId, $event)"
+                >
+                  NIP: {{ ksef.buyer.taxId }}
+                </button>
+                <div class="partyAddress" *ngIf="ksef.buyer.address">{{ ksef.buyer.address }}</div>
+              </div>
+            </div>
+
+            <!-- Correction Info -->
+            <div class="ksefSubSection warn" *ngIf="ksef.correctionReason || ksef.correctedInvoices.length > 0">
+              <div class="subSecTitle">{{ 'FINANCES.DOCUMENTS.XML_CORRECTION_INFO' | translate }}</div>
+              <div class="corrReason" *ngIf="ksef.correctionReason">{{ ksef.correctionReason }}</div>
+              <div class="corrRefsList" *ngFor="let ref of ksef.correctedInvoices">
+                <span *ngIf="ref.invoiceNumber">{{ ref.invoiceNumber }}</span>
+                <span *ngIf="ref.issuedOn">• {{ ref.issuedOn | appDate }}</span>
+                <span class="monoRef" *ngIf="ref.ksefNumber">• {{ ref.ksefNumber }}</span>
+              </div>
+            </div>
+
+            <!-- Line Items Table -->
+            <div class="ksefSubSection" *ngIf="ksef.lineItems.length > 0">
+              <div class="subSecTitle">{{ 'FINANCES.DOCUMENTS.XML_LINE_ITEMS' | translate }}</div>
+              <div class="ksefTableScroll">
+                <table class="ksefItemsTable">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>{{ 'FINANCES.DOCUMENTS.XML_COL_ITEM' | translate }}</th>
+                      <th class="num">{{ 'FINANCES.DOCUMENTS.XML_COL_QTY' | translate }}</th>
+                      <th class="num">{{ 'FINANCES.DOCUMENTS.XML_COL_PRICE' | translate }}</th>
+                      <th class="num">{{ 'FINANCES.DOCUMENTS.XML_COL_NET' | translate }}</th>
+                      <th class="num">{{ 'FINANCES.DOCUMENTS.XML_COL_VAT' | translate }}</th>
+                      <th class="num">{{ 'FINANCES.DOCUMENTS.XML_COL_GROSS' | translate }}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr *ngFor="let item of ksef.lineItems">
+                      <td class="idxCell">{{ item.lineNo }}</td>
+                      <td>
+                        <button
+                          type="button"
+                          class="xmlClickableVal itemNameBtn"
+                          [disabled]="!canEdit"
+                          (mousedown)="onTokenMouseDown($event)"
+                          (click)="onXmlFieldClick(item.name, $event)"
+                        >
+                          {{ item.name }}
+                        </button>
+                        <div class="itemIdxSub" *ngIf="item.indexCode">{{ item.indexCode }}</div>
+                      </td>
+                      <td class="num">{{ item.quantity || '—' }} {{ item.unit || '' }}</td>
+                      <td class="num">{{ item.unitPrice || '—' }}</td>
+                      <td class="num">{{ item.netAmount || '—' }}</td>
+                      <td class="num">{{ item.vatRate || '—' }}</td>
+                      <td class="num bold">{{ item.grossAmount || '—' }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Additional Charges / Deductions (e.g. bottle deposits) -->
+            <div class="ksefSubSection" *ngIf="ksef.charges.length > 0">
+              <div class="subSecTitle">{{ 'FINANCES.DOCUMENTS.XML_CHARGES_DEDUCTIONS' | translate }}</div>
+              <div class="ksefChargeRow" *ngFor="let ch of ksef.charges" [class.deduction]="ch.kind === 'DEDUCTION'">
+                <span>{{ ch.reason || ch.kind }}</span>
+                <strong>{{ ch.kind === 'DEDUCTION' ? '-' : '+' }}{{ ch.amount }} {{ ksef.currency }}</strong>
+              </div>
+            </div>
+
+            <!-- Totals & Payment -->
+            <div class="ksefFooterGrid">
+              <div class="ksefTotalsBox">
+                <div class="totItem" *ngIf="ksef.netTotal">
+                  <span>{{ 'FINANCES.DOCUMENTS.XML_COL_NET' | translate }}</span>
+                  <button
+                    type="button"
+                    class="xmlClickableVal"
+                    [disabled]="!canEdit"
+                    (mousedown)="onTokenMouseDown($event)"
+                    (click)="onXmlFieldClick(ksef.netTotal, $event)"
+                  >
+                    {{ ksef.netTotal }} {{ ksef.currency }}
+                  </button>
+                </div>
+                <div class="totItem" *ngIf="ksef.vatTotal">
+                  <span>{{ 'FINANCES.DOCUMENTS.XML_COL_VAT' | translate }}</span>
+                  <button
+                    type="button"
+                    class="xmlClickableVal"
+                    [disabled]="!canEdit"
+                    (mousedown)="onTokenMouseDown($event)"
+                    (click)="onXmlFieldClick(ksef.vatTotal, $event)"
+                  >
+                    {{ ksef.vatTotal }} {{ ksef.currency }}
+                  </button>
+                </div>
+                <div class="totItem grand" *ngIf="ksef.grossTotal">
+                  <span>{{ 'FINANCES.DOCUMENTS.XML_TOTAL_DUE' | translate }}</span>
+                  <button
+                    type="button"
+                    class="xmlClickableVal"
+                    [disabled]="!canEdit"
+                    (mousedown)="onTokenMouseDown($event)"
+                    (click)="onXmlFieldClick(ksef.grossTotal, $event)"
+                  >
+                    {{ ksef.grossTotal }} {{ ksef.currency }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="ksefPaymentBox" *ngIf="ksef.paymentStatus || ksef.paymentDeadline || ksef.bankAccount">
+                <div class="subSecTitle">{{ 'FINANCES.DOCUMENTS.XML_PAYMENT' | translate }}</div>
+                <div class="payRow" *ngIf="ksef.paidOn">
+                  <span>{{ 'FINANCES.DOCUMENTS.STATUS_PAID' | translate }}:</span>
+                  <strong>{{ ksef.paidOn | appDate }}</strong>
+                </div>
+                <div class="payRow" *ngIf="ksef.paymentDeadline">
+                  <span>{{ 'FINANCES.DOCUMENTS.FIELD_DUE_DATE' | translate }}:</span>
+                  <button
+                    type="button"
+                    class="xmlClickableVal"
+                    [disabled]="!canEdit"
+                    (mousedown)="onTokenMouseDown($event)"
+                    (click)="onXmlFieldClick(ksef.paymentDeadline, $event)"
+                  >
+                    {{ ksef.paymentDeadline | appDate }}
+                  </button>
+                </div>
+                <div class="payRow" *ngIf="ksef.bankAccount">
+                  <span>{{ 'FINANCES.DOCUMENTS.XML_BANK_ACCOUNT' | translate }}:</span>
+                  <span class="monoRef">{{ ksef.bankAccount }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Formatted Pretty XML Source Code View -->
+          <div class="xmlSourceViewer" *ngIf="xmlViewMode === 'SOURCE' || !xml.isKsef">
+            <div class="xmlCodeLine" *ngFor="let ln of xml.syntaxLines" [style.paddingLeft.px]="12 + ln.indent * 16">
+              <span class="xmlDecl" *ngIf="ln.declaration">{{ ln.declaration }}</span>
+              <ng-container *ngIf="ln.openTag">
+                <span class="xmlBracket">&lt;</span><span class="xmlTag">{{ ln.openTag }}</span>
+                <span class="xmlAttrs" *ngIf="ln.attrs"> {{ ln.attrs }}</span>
+                <span class="xmlBracket">{{ ln.selfClosing ? ' /&gt;' : '&gt;' }}</span>
+              </ng-container>
+              <span class="xmlText" *ngIf="ln.text">{{ ln.text }}</span>
+              <ng-container *ngIf="ln.closeTag">
+                <span class="xmlBracket">&lt;/</span><span class="xmlTag">{{ ln.closeTag }}</span><span class="xmlBracket">&gt;</span>
+              </ng-container>
+            </div>
+          </div>
+        </div>
+      </ng-container>
+
+      <!-- Unsupported inline file (or XML load error / no signed URL) -->
+      <div class="fallbackFileCard" *ngIf="((!isPdf(att) && !isImage(att) && !isXml(att)) || (isXml(att) && xmlLoadError)) || (!att.url && !att.s3Key)">
+        <ion-icon name="document-text-outline" class="fallbackIcon"></ion-icon>
+        <h4>{{ getAttachmentDisplayName(att) }}</h4>
+        <p>{{ (isXml(att) && xmlLoadError ? 'FINANCES.DOCUMENTS.XML_LOAD_ERROR' : 'FINANCES.DOCUMENTS.PREVIEW_UNSUPPORTED_DESC') | translate }}</p>
+        <a
+          *ngIf="att.url || att.s3Key"
+          [href]="att.url"
+          [appProtectedAttachment]="att"
+          [attachmentContextType]="resolvedContextType"
+          [attachmentContextId]="resolvedContextId"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="primaryFallbackBtn"
+        >
+          <ion-icon name="open-outline"></ion-icon>
+          <span>{{ 'FINANCES.DOCUMENTS.PREVIEW_OPEN_NEW_TAB' | translate }}</span>
+        </a>
+      </div>
+    </ng-container>
+
+    <ng-template #emptyAttachmentTpl>
+      <div class="fallbackFileCard">
+        <ion-icon name="document-attach-outline" class="fallbackIcon"></ion-icon>
+        <h4>{{ invoiceLabel || ('FINANCES.DOCUMENTS.PREVIEW_EMPTY_TITLE' | translate) }}</h4>
+        <p>{{ 'FINANCES.DOCUMENTS.PREVIEW_EMPTY_DESC' | translate }}</p>
+        <div class="fallbackActionsRow" *ngIf="canEdit">
+          <label class="primaryFallbackBtn">
+            <input type="file" accept=".pdf,image/*" hidden (change)="onFilePicked($event)" />
+            <ion-icon name="cloud-upload-outline"></ion-icon>
+            <span>{{ 'FINANCES.DOCUMENTS.UPLOAD_FILE_BTN' | translate }}</span>
+          </label>
+        </div>
+      </div>
+    </ng-template>
+  </div>
+</div>

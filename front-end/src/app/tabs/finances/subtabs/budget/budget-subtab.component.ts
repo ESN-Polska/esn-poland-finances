@@ -1,0 +1,3655 @@
+import { Component, OnInit, OnDestroy, ViewChild, inject } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
+import { ModalController, ToastController, LoadingController, AlertController } from '@ionic/angular';
+import { TranslateService } from '@ngx-translate/core';
+import { Subscription } from 'rxjs';
+import { CdkDragDrop, moveItemInArray } from '@angular/cdk/drag-drop';
+import { FinancesStateService } from '../../../../services/finances-state.service';
+import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
+import { FinancesService } from '../../../../services/finances.service';
+import { AppService } from '../../../../app.service';
+import {
+  AnnualBudget,
+  DynamicBudgetCategory,
+  CategorySection,
+  DynamicBudgetGroup,
+  BudgetLineItem,
+  BudgetLineType,
+  BudgetVersionSnapshot,
+  BudgetAmendment,
+  BudgetAmendmentDraft,
+  BudgetAmendmentItem,
+  OutOfBudgetCode,
+  isBudgetGroup,
+  isBudgetLine,
+  isBudgetDeltaFavorable,
+  isBudgetDeltaUnfavorable,
+  assignBudgetHierarchicalNumbers
+} from '@models/annual-budget.model';
+import { BankTransactionRecord } from '@models/cashflow-transaction.model';
+import { MeetingRecord, SectionSubAccount, TermDeposit } from '@models/subledgers.model';
+import { matchesSearch, normalizeSearchText } from '@models/search.util';
+import { AppPermission } from '@models/configurations.model';
+import { BudgetExportModalComponent } from '../../modals/budget-export-modal/budget-export-modal.component';
+import { AmendmentModalComponent } from '../../modals/amendment-modal/amendment-modal.component';
+import { AmendmentRemovalModalComponent } from '../../modals/amendment-removal-modal/amendment-removal-modal.component';
+import { BudgetLineModalComponent } from '../../modals/budget-line-modal/budget-line-modal.component';
+import { BudgetCategoryModalComponent } from '../../modals/budget-category-modal/budget-category-modal.component';
+import { BudgetGroupModalComponent } from '../../modals/budget-group-modal/budget-group-modal.component';
+import { BudgetHistoryModalComponent } from '../../modals/budget-history-modal/budget-history-modal.component';
+import { BudgetLinkedItemsModalComponent } from '../../modals/budget-linked-items-modal/budget-linked-items-modal.component';
+import { BudgetLineDetailsModalComponent } from '../../modals/budget-line-details-modal/budget-line-details-modal.component';
+import { BudgetLinkedCodeTarget } from '../../utils/budget-linked-items.util';
+import { findCrossModuleCodeConflict, formatCodeConflictMessage } from '../../utils/code-uniqueness.util';
+import { parseLocaleNumber } from '../../../../utils/number-utils';
+import {
+  FINANCES_HIGHLIGHT_DURATION_MS,
+  FinancesDrawerEditor,
+  confirmFinancesDrawerContinue,
+  isFinancesDesktopViewport
+} from '../../utils/finances-drawer.util';
+import {
+  CurrentBankBalances,
+  computeCurrentBankBalances,
+  fetchNbpEurRateBeforeToday,
+  generateAmendmentDraftCsvContent,
+  generateAmendmentDraftHtmlReport,
+  downloadCsvFile,
+  openPrintablePdf,
+  AmendmentDraftExportOptions
+} from './budget-export.util';
+
+@Component({
+  selector: 'app-budget-subtab',
+  templateUrl: './budget-subtab.component.html',
+  styleUrls: ['./budget-subtab.component.scss']
+})
+export class BudgetSubtabComponent implements OnInit, OnDestroy {
+  @ViewChild(BudgetLineModalComponent) lineEditorRef?: BudgetLineModalComponent;
+  @ViewChild(BudgetGroupModalComponent) groupEditorRef?: BudgetGroupModalComponent;
+  @ViewChild(AmendmentRemovalModalComponent) removalEditorRef?: AmendmentRemovalModalComponent;
+  @ViewChild(BudgetLineDetailsModalComponent) lineDetailsEditorRef?: BudgetLineDetailsModalComponent;
+
+  public stateService = inject(FinancesStateService);
+  public navService = inject(FinancesNavigationService);
+  private route = inject(ActivatedRoute);
+  private financesService = inject(FinancesService);
+  public app = inject(AppService);
+  private modalCtrl = inject(ModalController);
+  private toastCtrl = inject(ToastController);
+  private loadingCtrl = inject(LoadingController);
+  private alertCtrl = inject(AlertController);
+  private translate = inject(TranslateService);
+
+  budget: AnnualBudget | null = null;
+  loading: boolean = true;
+  searchQuery: string = '';
+  selectedTypeFilter: 'ALL' | 'REVENUE' | 'EXPENSE' = 'ALL';
+  highlightedLineCode: string | null = null;
+
+  isEditingOpeningBalances: boolean = false;
+  isLoadingNbpRate: boolean = false;
+  editingOpeningBalances = {
+    bankPln: 0,
+    bankEur: 0,
+    bankEurInPln: 0,
+    eurExchangeRate: 0,
+    eurExchangeDate: '',
+    termDepositsPln: 0
+  };
+
+  cachedTxs: BankTransactionRecord[] = [];
+  cachedDeposits: TermDeposit[] = [];
+  cachedSections: SectionSubAccount[] = [];
+  cachedMeetings: MeetingRecord[] = [];
+  cachedCurrentNbpRate: { rate: number; date: string } | null = null;
+  currentBalances: CurrentBankBalances | null = null;
+
+  previousYearBudget: AnnualBudget | null = null;
+  private previousYearLinesMap = new Map<string, BudgetLineItem>();
+  private collapsedCategoryKeys = new Set<string>();
+  private collapsedSectionKeys = new Set<string>();
+  private collapsedGroupKeys = new Set<string>();
+
+  // Desktop split-workspace drawer state
+  desktopDrawerMode: 'LINKED_ITEMS' | 'LINE_EDIT' | 'GROUP_EDIT' | 'REMOVAL_EDIT' | 'LINE_DETAILS' | 'VERSION_HISTORY' | null = null;
+  desktopLinkedProps: any = null;
+  desktopLineDetailsProps: any = null;
+  desktopLineEditProps: any = null;
+  desktopGroupEditProps: any = null;
+  desktopRemovalProps: any = null;
+
+  get isDesktopViewport(): boolean {
+    return isFinancesDesktopViewport();
+  }
+
+  get isDesktopWorkspaceOpen(): boolean {
+    return Boolean(this.desktopDrawerMode);
+  }
+
+  get activeDesktopBudgetCode(): string | null {
+    if (this.desktopDrawerMode === 'LINKED_ITEMS') {
+      return this.desktopLinkedProps?.code || null;
+    }
+    if (this.desktopDrawerMode === 'LINE_DETAILS') {
+      return this.desktopLineDetailsProps?.line?.code || this.desktopLineDetailsProps?.group?.code || null;
+    }
+    if (this.desktopDrawerMode === 'LINE_EDIT') {
+      return this.desktopLineEditProps?.lineItem?.code || null;
+    }
+    if (this.desktopDrawerMode === 'REMOVAL_EDIT') {
+      return this.desktopRemovalProps?.code || null;
+    }
+    return null;
+  }
+
+  private get activeBudgetDrawerEditor(): FinancesDrawerEditor | undefined {
+    if (this.desktopDrawerMode === 'LINE_EDIT') return this.lineEditorRef;
+    if (this.desktopDrawerMode === 'GROUP_EDIT') return this.groupEditorRef;
+    if (this.desktopDrawerMode === 'REMOVAL_EDIT') return this.removalEditorRef;
+    if (this.desktopDrawerMode === 'LINE_DETAILS') return this.lineDetailsEditorRef;
+    return undefined;
+  }
+
+  onDesktopViewportShrink(): void {
+    if (!this.isDesktopWorkspaceOpen) return;
+    if (!this.activeBudgetDrawerEditor?.hasUnsavedChanges()) {
+      this.closeDesktopDrawerState();
+    }
+  }
+
+  private closeDesktopDrawerState(): void {
+    this.desktopDrawerMode = null;
+    this.desktopLinkedProps = null;
+    this.desktopLineDetailsProps = null;
+    this.desktopLineEditProps = null;
+    this.desktopGroupEditProps = null;
+    this.desktopRemovalProps = null;
+    this.highlightedLineCode = null;
+  }
+
+  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
+    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.activeBudgetDrawerEditor);
+    if (!canClose) return;
+    this.closeDesktopDrawerState();
+    if (ev?.externalChanges) {
+      await this.loadBudget(this.stateService.activeYear);
+    }
+  }
+
+  async onDesktopLineEditSaved(ev: { line: BudgetLineItem; justification: string }): Promise<void> {
+    const props = this.desktopLineEditProps;
+    if (!props || !ev?.line) return;
+    await this.persistLineModalResult(
+      props.targetContainer,
+      props.defaultType,
+      props.lineItem,
+      ev
+    );
+    this.closeDesktopDrawerState();
+  }
+
+  async onDesktopGroupEditSaved(savedGroup: DynamicBudgetGroup): Promise<void> {
+    const props = this.desktopGroupEditProps;
+    if (!props || !savedGroup) return;
+    await this.persistGroupModalResult(props.targetContainer, props.group, savedGroup);
+    this.closeDesktopDrawerState();
+  }
+
+  onDesktopRemovalSaved(ev: { justification: string }): void {
+    const props = this.desktopRemovalProps;
+    if (!props) return;
+    this.applyRemovalModalResult(props, ev?.justification || '');
+    this.closeDesktopDrawerState();
+  }
+
+  async onDesktopDetailsOpenLinkedItems(): Promise<void> {
+    const props = this.desktopLineDetailsProps;
+    if (!props) return;
+    if (props.line) {
+      await this.openLineLinkedItemsModal(props.line, props.defaultType || 'EXPENSE');
+    } else if (props.group) {
+      await this.openGroupLinkedItemsModal(props.group, props.defaultType || 'EXPENSE');
+    }
+  }
+
+  // ==========================================
+  // AMENDMENT DRAFT & VERSION HISTORY STATE
+  // ==========================================
+  isAmending: boolean = false;
+  isSavingAmendmentDraft: boolean = false;
+  activeSnapshotView: BudgetVersionSnapshot | null = null;
+  amendmentWorkingCategories: DynamicBudgetCategory[] = [];
+  amendmentItemsDiff: BudgetAmendmentItem[] = [];
+  amendmentJustifications: Record<string, string> = {};
+  private amendmentSavedSnapshot: string = '';
+  amendmentOriginalLinesMap = new Map<string, {
+    lineId?: string;
+    lineNumber?: string;
+    code: string;
+    plannedAmount: number;
+    name: { pl: string; en: string };
+    type: BudgetLineType;
+    categoryPath: string;
+    actualAmountAtTime: number;
+  }>();
+
+  formatDate(date: string | Date | number | null | undefined): string {
+    return this.app.formatDate(date);
+  }
+
+  isGroup(item: any): boolean {
+    return isBudgetGroup(item);
+  }
+
+  isLine(item: any): boolean {
+    return isBudgetLine(item);
+  }
+
+  asGroup(item: any): DynamicBudgetGroup {
+    return item as DynamicBudgetGroup;
+  }
+
+  asLine(item: any): BudgetLineItem {
+    return item as BudgetLineItem;
+  }
+
+  private activeLoadedYear: number | null = null;
+  private subs: Subscription[] = [];
+
+  ngOnInit(): void {
+    this.restoreViewState(this.stateService.activeYear);
+
+    const snapCode = this.route.snapshot.queryParams['code'];
+    if (snapCode) {
+      this.pendingJumpCode = String(snapCode);
+      this.stateService.cancelPendingScrollRestore('BUDGET');
+    }
+
+    // Listen to year changes
+    this.subs.push(
+      this.stateService.activeYear$.subscribe((year) => {
+        const prevYear = this.activeLoadedYear;
+        const yearChanged = prevYear !== null && prevYear !== year;
+        if (yearChanged && prevYear !== null) {
+          this.saveViewState(prevYear);
+          this.restoreViewState(year, { resetIfUnset: true });
+        }
+        this.activeLoadedYear = year;
+        this.loadBudget(year);
+      })
+    );
+
+    // Listen to jump target
+    this.subs.push(
+      this.navService.jumpTarget$.subscribe((target) => {
+        if (target?.subtab === 'BUDGET' && target.code) {
+          this.stateService.cancelPendingScrollRestore('BUDGET');
+          this.pendingJumpCode = target.code;
+          if (!this.loading && this.budget) {
+            this.resolveAndScrollToTarget(target.code);
+          }
+        }
+      })
+    );
+  }
+
+  private pendingJumpCode: string | null = null;
+  private clearHighlightTimer?: ReturnType<typeof setTimeout>;
+  private scrollTargetTimer?: ReturnType<typeof setTimeout>;
+
+  private resolveAndScrollToTarget(rawCode: string): void {
+    const codeLower = (rawCode || '').trim().toLowerCase();
+    if (!codeLower || !this.budget) return;
+
+    this.pendingJumpCode = null;
+    this.navService.clearJumpTarget({ keepCode: true, replaceUrl: true });
+
+    let elementId: string | null = null;
+    let highlightValue: string = rawCode;
+
+    // 1. Search budget categories / sections / groups / lines
+    const findLineInItems = (
+      items: (DynamicBudgetGroup | BudgetLineItem)[] | undefined,
+      ancestorGroups: DynamicBudgetGroup[]
+    ): { line?: BudgetLineItem; group?: DynamicBudgetGroup; ancestors: DynamicBudgetGroup[] } | null => {
+      for (const node of items || []) {
+        if (isBudgetLine(node)) {
+          if ((node.code || '').trim().toLowerCase() === codeLower) {
+            return { line: node, ancestors: ancestorGroups };
+          }
+        } else if (isBudgetGroup(node)) {
+          if ((node.code || '').trim().toLowerCase() === codeLower) {
+            return { group: node, ancestors: ancestorGroups };
+          }
+          const nested = findLineInItems(node.items, [...ancestorGroups, node]);
+          if (nested) return nested;
+        }
+      }
+      return null;
+    };
+
+    for (const cat of this.displayCategories) {
+      for (const [secType, secItems] of [
+        ['REVENUE', cat.revenues?.items] as const,
+        ['EXPENSE', cat.expenses?.items] as const
+      ]) {
+        const hit = findLineInItems(secItems, []);
+        if (hit) {
+          if (this.selectedTypeFilter !== 'ALL' && this.selectedTypeFilter !== secType) {
+            this.selectedTypeFilter = 'ALL';
+          }
+          if (this.searchQuery.trim()) {
+            this.searchQuery = '';
+          }
+          this.collapsedCategoryKeys.delete(this.getCategoryKey(cat));
+          this.collapsedSectionKeys.delete(this.getSectionKey(cat, secType));
+          for (const grp of hit.ancestors) {
+            this.collapsedGroupKeys.delete(this.getGroupKey(grp));
+          }
+          if (hit.line) {
+            highlightValue = hit.line.code;
+            elementId = `line-${hit.line.code}`;
+          } else if (hit.group) {
+            highlightValue = hit.group.code || rawCode;
+            elementId = `group-${hit.group.id || hit.group.code}`;
+          }
+          break;
+        }
+      }
+      if (elementId) break;
+    }
+
+    // 2. Fallback: search technical / out-of-budget codes
+    if (!elementId) {
+      const oobHit = this.outOfBudgetCodes.find(
+        (c) => (c.code || '').trim().toLowerCase() === codeLower
+      );
+      if (oobHit) {
+        this.showSystemMappings = true;
+        highlightValue = oobHit.code;
+        elementId = `oob-${oobHit.code}`;
+      }
+    }
+
+    if (!elementId) {
+      elementId = `line-${rawCode}`;
+    }
+
+    this.highlightedLineCode = highlightValue;
+    if (this.clearHighlightTimer) clearTimeout(this.clearHighlightTimer);
+    this.clearHighlightTimer = setTimeout(() => {
+      this.highlightedLineCode = null;
+      this.clearHighlightTimer = undefined;
+    }, FINANCES_HIGHLIGHT_DURATION_MS);
+
+    if (this.scrollTargetTimer) clearTimeout(this.scrollTargetTimer);
+    this.scrollTargetTimer = setTimeout(() => {
+      const el = document.getElementById(elementId!);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      this.scrollTargetTimer = undefined;
+    }, 150);
+  }
+
+  ngOnDestroy(): void {
+    this.saveViewState();
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+    }
+    if (this.scrollTargetTimer) {
+      clearTimeout(this.scrollTargetTimer);
+    }
+    this.subs.forEach((s) => s.unsubscribe());
+  }
+
+  private restoreViewState(year: number, opts?: { resetIfUnset?: boolean }): void {
+    const saved = this.stateService.getSubtabViewState('BUDGET', year);
+    const reset = Boolean(opts?.resetIfUnset);
+    if (saved.searchQuery !== undefined) this.searchQuery = saved.searchQuery;
+    else if (reset) this.searchQuery = '';
+
+    const f = saved.filters || {};
+    if (f['selectedTypeFilter'] !== undefined) {
+      this.selectedTypeFilter = f['selectedTypeFilter'] as 'ALL' | 'REVENUE' | 'EXPENSE';
+    } else if (reset) {
+      this.selectedTypeFilter = 'ALL';
+    }
+
+    if (Array.isArray(f['collapsedCategoryKeys'])) {
+      this.collapsedCategoryKeys = new Set<string>(f['collapsedCategoryKeys']);
+    } else if (reset) {
+      this.collapsedCategoryKeys.clear();
+    }
+
+    if (Array.isArray(f['collapsedSectionKeys'])) {
+      this.collapsedSectionKeys = new Set<string>(f['collapsedSectionKeys']);
+    } else if (reset) {
+      this.collapsedSectionKeys.clear();
+    }
+
+    if (Array.isArray(f['collapsedGroupKeys'])) {
+      this.collapsedGroupKeys = new Set<string>(f['collapsedGroupKeys']);
+    } else if (reset) {
+      this.collapsedGroupKeys.clear();
+    }
+  }
+
+  private saveViewState(year: number = this.activeLoadedYear ?? this.stateService.activeYear): void {
+    this.stateService.saveSubtabViewState(
+      'BUDGET',
+      {
+        searchQuery: this.searchQuery,
+        filters: {
+          selectedTypeFilter: this.selectedTypeFilter,
+          collapsedCategoryKeys: Array.from(this.collapsedCategoryKeys),
+          collapsedSectionKeys: Array.from(this.collapsedSectionKeys),
+          collapsedGroupKeys: Array.from(this.collapsedGroupKeys)
+        }
+      },
+      year
+    );
+  }
+
+  onViewFilterChange(): void {
+    this.stateService.cancelPendingScrollRestore('BUDGET');
+    this.saveViewState();
+  }
+
+  async loadBudget(year: number): Promise<void> {
+    this.loading = true;
+    this.setPreviousYearBudget(null);
+    this.fetchedPrevChartsYear = null;
+    try {
+      const [budget, txs, deposits, nbpCurrent, sections, meetings] = await Promise.all([
+        this.financesService.getBudget(year),
+        this.financesService.getTransactions(year).catch(() => []),
+        this.financesService.getDeposits(year).catch(() => []),
+        fetchNbpEurRateBeforeToday().catch(() => null),
+        this.financesService.getSections(year).catch(() => []),
+        this.financesService.getMeetings(year).catch(() => [])
+      ]);
+      this.budget = budget;
+      this.isAmending = false;
+      this.activeSnapshotView = null;
+      this.amendmentWorkingCategories = [];
+      this.amendmentItemsDiff = [];
+      this.amendmentJustifications = {};
+      this.amendmentSavedSnapshot = '';
+      this.cachedTxs = txs || [];
+      this.cachedDeposits = deposits || [];
+      this.cachedSections = sections || [];
+      this.cachedMeetings = meetings || [];
+      this.cachedCurrentNbpRate = nbpCurrent;
+      await this.initOpeningBalancesState();
+      if (this.isFirstDraft) {
+        await this.loadPreviousYearBudget(year);
+      }
+      this.recomputeCurrentBalances();
+    } catch (err: any) {
+      if (
+        err?.status === 404 ||
+        err?.statusCode === 404 ||
+        err?.error?.status === 404 ||
+        err?.error?.statusCode === 404 ||
+        err?.message?.includes('not found') ||
+        err?.message?.includes('404')
+      ) {
+        this.budget = null;
+      } else {
+        console.error('Failed to load annual budget', err);
+        const toast = await this.toastCtrl.create({
+          message: this.translate.instant('FINANCES.BUDGET.LOAD_ERROR', { year }),
+          duration: 3500,
+          color: 'danger'
+        });
+        await toast.present();
+      }
+    } finally {
+      const hadJump = Boolean(this.pendingJumpCode || this.highlightedLineCode);
+      this.loading = false;
+      if (this.pendingJumpCode && this.budget) {
+        this.resolveAndScrollToTarget(this.pendingJumpCode);
+      }
+      if (hadJump) {
+        this.stateService.cancelPendingScrollRestore('BUDGET');
+      } else {
+        this.stateService.notifyContentRendered('BUDGET', year);
+      }
+    }
+  }
+
+  async createNewBudget(): Promise<void> {
+    const year = this.stateService.activeYear;
+    const orgPl = this.app.getBudgetOrganisation('pl');
+    const orgEn = this.app.getBudgetOrganisation('en');
+    const newBudget = new AnnualBudget({
+      year,
+      title: {
+        pl: `Budżet ${orgPl} ${year}`,
+        en: `${orgEn} Annual Budget ${year}`
+      },
+      status: 'DRAFT',
+      categories: [],
+      amendments: []
+    });
+    newBudget.recalculateTotals();
+
+    const nbp = await this.fetchNbpEurRateForYear(year);
+    if (nbp) {
+      newBudget.openingBalances.eurExchangeRate = nbp.rate;
+      newBudget.openingBalances.eurExchangeDate = nbp.date;
+    }
+
+    this.budget = newBudget;
+    await this.initOpeningBalancesState();
+    await this.loadPreviousYearBudget(year);
+    await this.saveBudgetChanges();
+  }
+
+  async cloneBudgetFromPreviousYear(): Promise<void> {
+    const targetYear = this.stateService.activeYear;
+    const sourceYear = targetYear - 1;
+
+    const loading = await this.loadingCtrl.create({
+      message: this.translate.instant('FINANCES.BUDGET.CLONING_PROGRESS', { sourceYear, targetYear })
+    });
+    await loading.present();
+
+    try {
+      const source = await this.financesService.getBudget(sourceYear);
+      if (!source || !source.categories || source.categories.length === 0) {
+        await loading.dismiss();
+        const alert = await this.alertCtrl.create({
+          header: this.translate.instant('FINANCES.BUDGET.CLONE_NO_SOURCE_TITLE'),
+          message: this.translate.instant('FINANCES.BUDGET.CLONE_NO_SOURCE_MSG', { sourceYear }),
+          buttons: [
+            { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+            {
+              text: this.translate.instant('FINANCES.BUDGET.CREATE_BLANK_BUDGET_BTN', { year: targetYear }),
+              handler: () => {
+                this.createNewBudget();
+              }
+            }
+          ]
+        });
+        await alert.present();
+        return;
+      }
+
+      const cloneNode = (item: any): any => {
+        if (isBudgetGroup(item)) {
+          return {
+            id: `grp_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+            name: { pl: item.name?.pl || '', en: item.name?.en || '' },
+            displayOrder: item.displayOrder ?? 0,
+            items: (item.items || []).map((ch: any) => cloneNode(ch))
+          };
+        } else {
+          return {
+            id: `line_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+            code: item.code || '',
+            name: { pl: item.name?.pl || '', en: item.name?.en || '' },
+            description: { pl: item.description?.pl || '', en: item.description?.en || '' },
+            type: item.type,
+            budgetedAmount: item.budgetedAmount || item.plannedAmount || 0,
+            plannedAmount: item.budgetedAmount || item.plannedAmount || 0,
+            actualAmount: 0,
+            variance: item.budgetedAmount || item.plannedAmount || 0,
+            executionPercentage: 0,
+            amendmentsDelta: 0,
+            notes: '',
+            displayOrder: item.displayOrder ?? 0,
+            isActive: item.isActive !== false
+          };
+        }
+      };
+
+      const clonedCategories = (source.categories || []).map((cat, cIdx) => ({
+        id: `cat_${cIdx + 1}`,
+        number: cIdx + 1,
+        name: { pl: cat.name?.pl || '', en: cat.name?.en || '' },
+        displayOrder: cIdx,
+        categoryResultExplanation: { pl: '', en: '' },
+        revenues: cat.revenues
+          ? {
+              enabled: cat.revenues.enabled !== false,
+              type: 'REVENUE' as BudgetLineType,
+              items: (cat.revenues.items || []).map((it) => cloneNode(it))
+            }
+          : undefined,
+        expenses: cat.expenses
+          ? {
+              enabled: cat.expenses.enabled !== false,
+              type: 'EXPENSE' as BudgetLineType,
+              items: (cat.expenses.items || []).map((it) => cloneNode(it))
+            }
+          : undefined
+      }));
+
+      const nbp = await this.fetchNbpEurRateForYear(targetYear);
+      const orgPl = this.app.getBudgetOrganisation('pl');
+      const orgEn = this.app.getBudgetOrganisation('en');
+
+      const newBudget = new AnnualBudget({
+        year: targetYear,
+        title: {
+          pl: `Budżet ${orgPl} ${targetYear}`,
+          en: `${orgEn} Annual Budget ${targetYear}`
+        },
+        status: 'DRAFT',
+        resolutionNumber: '',
+        adoptedDate: '',
+        currency: 'PLN',
+        categories: clonedCategories,
+        openingBalances: {
+          bankPln: 0,
+          bankPlnStartingBalance: 0,
+          bankEurStartingBalance: 0,
+          bankEurInPln: 0,
+          eurExchangeRate: nbp?.rate || 0,
+          eurExchangeDate: nbp?.date || '',
+          termDepositsPln: 0,
+          termDepositsStartingBalance: 0,
+          totalOpeningBalance: 0
+        },
+        amendments: []
+      });
+
+      newBudget.recalculateTotals();
+      this.budget = newBudget;
+      this.setPreviousYearBudget(source);
+      await this.initOpeningBalancesState();
+      await this.saveBudgetChanges();
+
+      await loading.dismiss();
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.BUDGET.CLONE_SUCCESS', { sourceYear }),
+        duration: 3000,
+        color: 'success'
+      });
+      await toast.present();
+    } catch (err: any) {
+      await loading.dismiss();
+      console.error('Failed to clone budget', err);
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.BUDGET.CLONE_ERROR', { sourceYear }),
+        duration: 4000,
+        color: 'danger'
+      });
+      await toast.present();
+    }
+  }
+
+  // ==========================================
+  // ADOPTION ALERT
+  // ==========================================
+
+  async openAdoptBudgetAlert(): Promise<void> {
+    if (!this.budget) return;
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('FINANCES.BUDGET.ADOPT_MODAL_TITLE'),
+      message: this.translate.instant('FINANCES.BUDGET.ADOPT_MODAL_DESC', { year: this.budget.year }),
+      inputs: [
+        {
+          name: 'resolutionNumber',
+          type: 'text',
+          placeholder: this.translate.instant('COMMON.RESOLUTION_NO_PH'),
+          value: this.budget.resolutionNumber || ''
+        },
+        {
+          name: 'adoptedDate',
+          type: 'date',
+          value: this.budget.adoptedDate || new Date().toISOString().substring(0, 10)
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('FINANCES.BUDGET.ADOPT_BUDGET_BTN'),
+          handler: async (data) => {
+            if (!this.budget) return;
+            if (!data.resolutionNumber?.trim()) {
+              const toast = await this.toastCtrl.create({
+                message: this.translate.instant('FINANCES.BUDGET.RESOLUTION_REQUIRED'),
+                duration: 2500,
+                color: 'warning'
+              });
+              await toast.present();
+              return false;
+            }
+            const res = data.resolutionNumber.trim();
+            const date = data.adoptedDate || new Date().toISOString().substring(0, 10);
+            this.budget.adopt(res, date, this.app.currentUser?.userId);
+            await this.saveBudgetChanges();
+            return true;
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  get currentResolutionNumber(): string {
+    if (this.activeSnapshotView) {
+      return this.activeSnapshotView.resolutionNumber;
+    }
+    if (this.budget?.amendments && this.budget.amendments.length > 0) {
+      const latest = this.budget.amendments[this.budget.amendments.length - 1];
+      if (latest?.resolutionNumber) {
+        return latest.resolutionNumber;
+      }
+    }
+    return this.budget?.resolutionNumber || '';
+  }
+
+  get currentAdoptedDate(): string {
+    if (this.activeSnapshotView) {
+      return this.activeSnapshotView.adoptedDate || '';
+    }
+    if (this.budget?.amendments && this.budget.amendments.length > 0) {
+      const latest = this.budget.amendments[this.budget.amendments.length - 1];
+      if (latest?.adoptedDate || latest?.date) {
+        return latest.adoptedDate || latest.date || '';
+      }
+    }
+    return this.budget?.adoptedDate || '';
+  }
+
+  enterSnapshotView(snap: BudgetVersionSnapshot): void {
+    this.activeSnapshotView = snap;
+  }
+
+  private async initOpeningBalancesState(): Promise<void> {
+    if (this.budget?.openingBalances) {
+      let bEur = this.budget.openingBalances.bankEurStartingBalance || this.budget.openingBalances.bankEur || 0;
+      let rate = this.budget.openingBalances.eurExchangeRate || 0;
+      let date = this.budget.openingBalances.eurExchangeDate || '';
+
+      if (this.budget.year) {
+        const nbp = await this.fetchNbpEurRateForYear(this.budget.year);
+        if (nbp) {
+          rate = nbp.rate;
+          date = nbp.date;
+        }
+      }
+
+      // If EUR starting balance was not explicitly set, but bankEurInPln exists,
+      // it means the user entered the opening balance in EUR, but it was stored under bankEurInPln:
+      if (!bEur && this.budget.openingBalances.bankEurInPln) {
+        bEur = this.budget.openingBalances.bankEurInPln;
+        this.budget.openingBalances.bankEurStartingBalance = bEur;
+        this.budget.openingBalances.bankEur = bEur;
+      }
+
+      const bEurInPln = rate > 0 && bEur > 0
+        ? Math.round(bEur * rate * 100) / 100
+        : (this.budget.openingBalances.bankEurInPln || 0);
+
+      this.editingOpeningBalances = {
+        bankPln: this.budget.openingBalances.bankPln || this.budget.openingBalances.bankPlnStartingBalance || 0,
+        bankEur: bEur,
+        bankEurInPln: bEurInPln,
+        eurExchangeRate: rate,
+        eurExchangeDate: date,
+        termDepositsPln: this.budget.openingBalances.termDepositsPln || this.budget.openingBalances.termDepositsStartingBalance || 0
+      };
+
+      if (rate) {
+        this.budget.openingBalances.eurExchangeRate = rate;
+        this.budget.openingBalances.eurExchangeDate = date;
+        this.budget.openingBalances.bankEurInPln = bEurInPln;
+        this.budget.openingBalances.totalOpeningBalance =
+          (this.budget.openingBalances.bankPln || 0) + bEurInPln + (this.budget.openingBalances.termDepositsPln || 0);
+      }
+    }
+    this.recomputeCurrentBalances();
+  }
+
+  recomputeCurrentBalances(): void {
+    if (this.budget) {
+      this.currentBalances = computeCurrentBankBalances(
+        this.budget,
+        this.cachedTxs,
+        this.cachedDeposits,
+        this.cachedCurrentNbpRate
+      );
+    } else {
+      this.currentBalances = null;
+    }
+  }
+
+  get canEdit(): boolean {
+    const user = this.app.currentUser;
+    if (!user) return false;
+    return (
+      user.isAdministrator ||
+      user.isManager ||
+      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+      user.hasPermission(AppPermission.FINANCES.PARENT)
+    );
+  }
+
+  get isOpeningBalancesLocked(): boolean {
+    if (this.budget?.openingBalances?.isLocked !== undefined) {
+      return Boolean(this.budget.openingBalances.isLocked);
+    }
+    return Boolean(
+      this.budget?.openingBalances?.totalOpeningBalance &&
+      this.budget.openingBalances.totalOpeningBalance > 0
+    );
+  }
+
+  get canModifyConfigurations(): boolean {
+    const user = this.app.currentUser;
+    if (!user) return false;
+    return (
+      user.isAdministrator ||
+      user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
+      user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
+    );
+  }
+
+  goToConfigurationsFinances(): void {
+    this.app.goTo(['/t/configurations'], { queryParams: { section: 'FINANCES' } });
+  }
+
+  get isArchived(): boolean {
+    return this.stateService.isArchived;
+  }
+
+  get isDraft(): boolean {
+    return this.budget?.status === 'DRAFT';
+  }
+
+  get isFirstDraft(): boolean {
+    return (
+      this.isDraft &&
+      !this.isAmending &&
+      !this.activeSnapshotView &&
+      (!this.budget?.versionHistory || this.budget.versionHistory.length === 0) &&
+      (!this.budget?.amendments || this.budget.amendments.length === 0) &&
+      !this.budget?.initialResolutionNumber
+    );
+  }
+
+  get previousYearNumber(): number {
+    return this.previousYearBudget?.year || ((this.budget?.year || this.stateService.activeYear) - 1);
+  }
+
+  get showPrevYearComparison(): boolean {
+    return this.isFirstDraft && this.previousYearLinesMap.size > 0;
+  }
+
+  get isAdopted(): boolean {
+    return this.budget?.status === 'ADOPTED' || this.budget?.status === 'AMENDED';
+  }
+
+  get hasDraftAmendment(): boolean {
+    return !!this.budget?.draftAmendment && (
+      (this.budget.draftAmendment.itemsDiff && this.budget.draftAmendment.itemsDiff.length > 0) ||
+      (this.budget.draftAmendment.draftCategories && this.budget.draftAmendment.draftCategories.length > 0)
+    );
+  }
+
+  get canModifyStructure(): boolean {
+    return this.canEdit && !this.isArchived && !this.activeSnapshotView && (this.isDraft || this.isAmending);
+  }
+
+  get displayCategories(): DynamicBudgetCategory[] {
+    if (this.activeSnapshotView) {
+      return this.activeSnapshotView.categories || [];
+    }
+    if (this.isAmending) {
+      return this.amendmentWorkingCategories;
+    }
+    return this.budget?.categories || [];
+  }
+
+  get amendmentRevenueDelta(): number {
+    return this.amendmentItemsDiff
+      .filter((i) => i.type === 'REVENUE')
+      .reduce((sum, i) => sum + (i.deltaAmount || i.difference || 0), 0);
+  }
+
+  get amendmentExpenseDelta(): number {
+    return this.amendmentItemsDiff
+      .filter((i) => i.type === 'EXPENSE')
+      .reduce((sum, i) => sum + (i.deltaAmount || i.difference || 0), 0);
+  }
+
+  get amendmentNetDelta(): number {
+    return this.amendmentRevenueDelta - this.amendmentExpenseDelta;
+  }
+
+  // ==========================================
+  // METRICS COMPUTATIONS
+  // ==========================================
+
+  get totalPlannedRevenue(): number {
+    if (this.activeSnapshotView) {
+      return this.activeSnapshotView.totalRevenue || 0;
+    }
+    if (this.isAmending) {
+      return (this.budget?.totalPlannedRevenue || 0) + this.amendmentRevenueDelta;
+    }
+    return this.budget?.totalPlannedRevenue || 0;
+  }
+
+  get totalActualRevenue(): number {
+    return this.budget?.totalActualRevenue || 0;
+  }
+
+  get revenueExecutionPct(): number {
+    if (!this.totalPlannedRevenue) return 0;
+    return (this.totalActualRevenue / this.totalPlannedRevenue) * 100;
+  }
+
+  get totalPlannedExpenses(): number {
+    if (this.activeSnapshotView) {
+      return this.activeSnapshotView.totalExpense || 0;
+    }
+    if (this.isAmending) {
+      return (this.budget?.totalPlannedExpenses || 0) + this.amendmentExpenseDelta;
+    }
+    return this.budget?.totalPlannedExpenses || 0;
+  }
+
+  get totalActualExpenses(): number {
+    return this.budget?.totalActualExpenses || 0;
+  }
+
+  get expensesExecutionPct(): number {
+    if (!this.totalPlannedExpenses) return 0;
+    return (this.totalActualExpenses / this.totalPlannedExpenses) * 100;
+  }
+
+  get plannedResult(): number {
+    if (this.activeSnapshotView) {
+      return this.activeSnapshotView.netResult || 0;
+    }
+    if (this.isAmending) {
+      return this.totalPlannedRevenue - this.totalPlannedExpenses;
+    }
+    return this.budget?.plannedNetResult || 0;
+  }
+
+  get actualResult(): number {
+    return this.budget?.actualNetResult || 0;
+  }
+
+  get resultExecutionPct(): number | null {
+    if (!this.plannedResult) return null;
+    return (this.actualResult / this.plannedResult) * 100;
+  }
+
+  get budgetTitle(): string {
+    const isEn = this.app.currentLanguage === 'en';
+    const orgPl = this.app.getBudgetOrganisation('pl');
+    const orgEn = this.app.getBudgetOrganisation('en');
+    const yr = this.budget?.year || this.stateService.activeYear;
+
+    const saved = isEn ? this.budget?.title?.en : this.budget?.title?.pl;
+    if (!saved || saved.includes('Annual Budget') || saved.startsWith('Budżet ')) {
+      return isEn ? `${orgEn} Annual Budget ${yr}` : `Budżet ${orgPl} ${yr}`;
+    }
+    return saved;
+  }
+
+  get isGrossCalculationMode(): boolean {
+    return this.app.configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
+  }
+
+  get totalOpeningBalance(): number {
+    return this.budget?.openingBalances?.totalOpeningBalance || 0;
+  }
+
+  // ==========================================
+  // FILTERING & SEARCH
+  // ==========================================
+
+  get filteredCategories(): DynamicBudgetCategory[] {
+    const list = this.displayCategories;
+    if (!list || list.length === 0) return [];
+    let res = list;
+
+    if (this.selectedTypeFilter === 'REVENUE') {
+      res = res.filter((c) => c.revenues && c.revenues.enabled !== false && ((c.revenues.items && c.revenues.items.length > 0) || (c.totalPlannedRevenue || 0) > 0));
+    } else if (this.selectedTypeFilter === 'EXPENSE') {
+      res = res.filter((c) => c.expenses && c.expenses.enabled !== false && ((c.expenses.items && c.expenses.items.length > 0) || (c.totalPlannedExpense || 0) > 0));
+    }
+
+    if (!this.searchQuery.trim()) {
+      return res;
+    }
+
+    const q = normalizeSearchText(this.searchQuery.trim());
+    return res.filter((cat) => {
+      if (matchesSearch(cat.name?.pl, q) || matchesSearch(cat.name?.en, q) || String(cat.number).includes(q)) {
+        return true;
+      }
+      const checkItems = (items: (DynamicBudgetGroup | BudgetLineItem)[]): boolean => {
+        for (const it of items || []) {
+          if (isBudgetLine(it)) {
+            if (
+              matchesSearch(it.number, q) ||
+              matchesSearch(it.code, q) ||
+              matchesSearch(it.name?.pl, q) ||
+              matchesSearch(it.name?.en, q) ||
+              matchesSearch(it.notes, q) ||
+              matchesSearch(it.description?.pl, q) ||
+              matchesSearch(it.description?.en, q)
+            ) {
+              return true;
+            }
+          } else if (isBudgetGroup(it)) {
+            if (
+              matchesSearch(it.number, q) ||
+              matchesSearch(it.code, q) ||
+              matchesSearch(it.name?.pl, q) ||
+              matchesSearch(it.name?.en, q)
+            ) {
+              return true;
+            }
+            if (checkItems(it.items || [])) return true;
+          }
+        }
+        return false;
+      };
+
+      if (cat.revenues?.items && checkItems(cat.revenues.items)) return true;
+      if (cat.expenses?.items && checkItems(cat.expenses.items)) return true;
+      return false;
+    });
+  }
+
+  private getCategoryKey(category: DynamicBudgetCategory): string {
+    return category.id || String(category.number || '');
+  }
+
+  isCategoryCollapsed(category: DynamicBudgetCategory): boolean {
+    if (this.searchQuery.trim()) return false;
+    return this.collapsedCategoryKeys.has(this.getCategoryKey(category));
+  }
+
+  toggleCategoryCollapse(category: DynamicBudgetCategory, event?: Event): void {
+    if (event) event.stopPropagation();
+    const key = this.getCategoryKey(category);
+    if (!key) return;
+    if (this.collapsedCategoryKeys.has(key)) {
+      this.collapsedCategoryKeys.delete(key);
+    } else {
+      this.collapsedCategoryKeys.add(key);
+    }
+  }
+
+  private getSectionKey(category: DynamicBudgetCategory, secType: BudgetLineType): string {
+    return `${category.id || category.number}:${secType}`;
+  }
+
+  private getGroupKey(group: DynamicBudgetGroup): string {
+    return group.id || group.number || group.name?.pl || group.name?.en || '';
+  }
+
+  isSectionCollapsed(category: DynamicBudgetCategory, secType: BudgetLineType): boolean {
+    if (this.searchQuery.trim()) return false;
+    return this.collapsedSectionKeys.has(this.getSectionKey(category, secType));
+  }
+
+  toggleSectionCollapse(category: DynamicBudgetCategory, secType: BudgetLineType, event?: Event): void {
+    if (event) event.stopPropagation();
+    const key = this.getSectionKey(category, secType);
+    if (this.collapsedSectionKeys.has(key)) {
+      this.collapsedSectionKeys.delete(key);
+    } else {
+      this.collapsedSectionKeys.add(key);
+    }
+  }
+
+  isGroupCollapsed(group: DynamicBudgetGroup): boolean {
+    if (this.searchQuery.trim()) return false;
+    return this.collapsedGroupKeys.has(this.getGroupKey(group));
+  }
+
+  toggleGroupCollapse(group: DynamicBudgetGroup, event?: Event): void {
+    if (event) event.stopPropagation();
+    const key = this.getGroupKey(group);
+    if (!key) return;
+    if (this.collapsedGroupKeys.has(key)) {
+      this.collapsedGroupKeys.delete(key);
+    } else {
+      this.collapsedGroupKeys.add(key);
+    }
+  }
+
+  get areAllCategoriesCollapsed(): boolean {
+    if (this.searchQuery.trim() || this.filteredCategories.length === 0) return false;
+    return this.filteredCategories.every((cat) =>
+      this.collapsedCategoryKeys.has(this.getCategoryKey(cat))
+    );
+  }
+
+  toggleCollapseAll(): void {
+    if (this.areAllCategoriesCollapsed) {
+      this.collapsedCategoryKeys.clear();
+      this.collapsedSectionKeys.clear();
+      this.collapsedGroupKeys.clear();
+      return;
+    }
+    for (const cat of this.displayCategories) {
+      const key = this.getCategoryKey(cat);
+      if (key) {
+        this.collapsedCategoryKeys.add(key);
+      }
+    }
+  }
+
+  clearSearch(): void {
+    this.stateService.cancelPendingScrollRestore('BUDGET');
+    this.searchQuery = '';
+    this.saveViewState();
+  }
+
+  isCodeTruncated(code?: string): boolean {
+    return !!code && code.trim().length >= 10;
+  }
+
+  getAllExistingCodes(type?: BudgetLineType): string[] {
+    const codes: string[] = [];
+    const collect = (items: (DynamicBudgetGroup | BudgetLineItem)[]) => {
+      for (const it of items || []) {
+        if (isBudgetLine(it)) {
+          if (it.code) codes.push(it.code);
+        } else if (isBudgetGroup(it)) {
+          collect(it.items || []);
+        }
+      }
+    };
+    for (const cat of this.displayCategories) {
+      if ((!type || type === 'REVENUE') && cat.revenues?.items) collect(cat.revenues.items);
+      if ((!type || type === 'EXPENSE') && cat.expenses?.items) collect(cat.expenses.items);
+    }
+    return codes;
+  }
+
+  getAllExistingGroupCodes(): string[] {
+    const codes: string[] = [];
+    const collect = (items: (DynamicBudgetGroup | BudgetLineItem)[]) => {
+      for (const it of items || []) {
+        if (isBudgetGroup(it)) {
+          if (it.code) codes.push(it.code);
+          collect(it.items || []);
+        }
+      }
+    };
+    for (const cat of this.displayCategories) {
+      if (cat.revenues?.items) collect(cat.revenues.items);
+      if (cat.expenses?.items) collect(cat.expenses.items);
+    }
+    return codes;
+  }
+
+  private setPreviousYearBudget(prev: AnnualBudget | null): void {
+    this.previousYearBudget = prev;
+    this.previousYearBudgetForCharts = prev;
+    this.previousYearLinesMap.clear();
+    if (!prev) return;
+    const lines = typeof prev.getAllLines === 'function' ? prev.getAllLines() : new AnnualBudget(prev).getAllLines();
+    for (const ln of lines) {
+      if (!ln.code) continue;
+      const normCode = ln.code.toLowerCase().trim();
+      const lineType = ln.type || 'EXPENSE';
+      this.previousYearLinesMap.set(`${lineType}:${normCode}`, ln);
+    }
+  }
+
+  private async loadPreviousYearBudget(year: number): Promise<void> {
+    const prevYr = year - 1;
+    const firstYear = this.app.configurations?.financesConfig?.firstYear;
+    if (prevYr < 2000 || (firstYear && prevYr < firstYear)) {
+      this.setPreviousYearBudget(null);
+      return;
+    }
+    const prev = await this.financesService.getBudget(prevYr).catch(() => null);
+    this.fetchedPrevChartsYear = prevYr;
+    this.setPreviousYearBudget(prev);
+  }
+
+  getPreviousYearComparison(
+    line: BudgetLineItem,
+    defaultType?: BudgetLineType
+  ): {
+    prevYear: number;
+    prevPlanned: number;
+    prevActual: number;
+    diff: number;
+    pct: number | null;
+    diffTone: 'favorable' | 'unfavorable' | 'neutral';
+  } | null {
+    if (!this.showPrevYearComparison || !line?.code) return null;
+    const normCode = line.code.toLowerCase().trim();
+    const lineType: BudgetLineType = line.type || defaultType || 'EXPENSE';
+    const prevLine = this.previousYearLinesMap.get(`${lineType}:${normCode}`);
+    if (!prevLine) return null;
+
+    const prevPlanned = Number(prevLine.plannedAmount ?? prevLine.budgetedAmount) || 0;
+    const prevActual = Number(prevLine.actualAmount) || 0;
+    const currPlanned = Number(line.plannedAmount ?? line.budgetedAmount) || 0;
+    const diff = Math.round((currPlanned - prevPlanned) * 100) / 100;
+
+    let pct: number | null = null;
+    if (prevPlanned !== 0) {
+      pct = Math.round((diff / Math.abs(prevPlanned)) * 1000) / 10;
+    } else if (Math.abs(diff) < 0.005) {
+      pct = 0;
+    }
+
+    let diffTone: 'favorable' | 'unfavorable' | 'neutral' = 'neutral';
+    if (isBudgetDeltaFavorable(diff, lineType)) {
+      diffTone = 'favorable';
+    } else if (isBudgetDeltaUnfavorable(diff, lineType)) {
+      diffTone = 'unfavorable';
+    }
+
+    return {
+      prevYear: this.previousYearNumber,
+      prevPlanned,
+      prevActual,
+      diff,
+      pct,
+      diffTone
+    };
+  }
+
+  getCategoryMetrics(category: DynamicBudgetCategory | undefined) {
+    const revMetrics =
+      category?.revenues && category.revenues.enabled !== false
+        ? this.getSectionMetrics(category.revenues, 'REVENUE')
+        : null;
+    const expMetrics =
+      category?.expenses && category.expenses.enabled !== false
+        ? this.getSectionMetrics(category.expenses, 'EXPENSE')
+        : null;
+
+    const basePlanned = Math.round(((revMetrics?.basePlanned || 0) - (expMetrics?.basePlanned || 0)) * 100) / 100;
+    const amendmentsDelta = Math.round(((revMetrics?.amendmentsDelta || 0) - (expMetrics?.amendmentsDelta || 0)) * 100) / 100;
+    const currentPlanned = Math.round(((revMetrics?.currentPlanned || 0) - (expMetrics?.currentPlanned || 0)) * 100) / 100;
+    const actual = Math.round(((revMetrics?.actual || 0) - (expMetrics?.actual || 0)) * 100) / 100;
+    const executionPct = currentPlanned !== 0 ? Math.round((actual / currentPlanned) * 10000) / 100 : null;
+
+    let prevYearComp: {
+      prevYear: number;
+      prevPlanned: number;
+      prevActual: number;
+      diff: number;
+      pct: number | null;
+      diffTone: 'favorable' | 'unfavorable' | 'neutral';
+    } | null = null;
+
+    if (this.showPrevYearComparison && (revMetrics?.prevYearComp || expMetrics?.prevYearComp)) {
+      const prevPlanned = Math.round(
+        ((revMetrics?.prevYearComp?.prevPlanned || 0) - (expMetrics?.prevYearComp?.prevPlanned || 0)) * 100
+      ) / 100;
+      const prevActual = Math.round(
+        ((revMetrics?.prevYearComp?.prevActual || 0) - (expMetrics?.prevYearComp?.prevActual || 0)) * 100
+      ) / 100;
+      const diff = Math.round((currentPlanned - prevPlanned) * 100) / 100;
+
+      let pct: number | null = null;
+      if (prevPlanned !== 0) {
+        pct = Math.round((diff / Math.abs(prevPlanned)) * 1000) / 10;
+      } else if (Math.abs(diff) < 0.005) {
+        pct = 0;
+      }
+
+      let diffTone: 'favorable' | 'unfavorable' | 'neutral' = 'neutral';
+      if (isBudgetDeltaFavorable(diff, 'REVENUE')) {
+        diffTone = 'favorable';
+      } else if (isBudgetDeltaUnfavorable(diff, 'REVENUE')) {
+        diffTone = 'unfavorable';
+      }
+
+      prevYearComp = {
+        prevYear: this.previousYearNumber,
+        prevPlanned,
+        prevActual,
+        diff,
+        pct,
+        diffTone
+      };
+    }
+
+    return {
+      basePlanned,
+      amendmentsDelta,
+      currentPlanned,
+      actual,
+      executionPct,
+      prevYearComp
+    };
+  }
+
+  getSectionMetrics(section: CategorySection | undefined, type: BudgetLineType) {
+    return this.computeItemsMetrics(section?.items, type);
+  }
+
+  getGroupMetrics(group: DynamicBudgetGroup | undefined, type: BudgetLineType) {
+    return this.computeItemsMetrics(group?.items, type);
+  }
+
+  private computeItemsMetrics(
+    items: (DynamicBudgetGroup | BudgetLineItem)[] | undefined,
+    type: BudgetLineType
+  ): {
+    basePlanned: number;
+    amendmentsDelta: number;
+    currentPlanned: number;
+    actual: number;
+    executionPct: number;
+    prevYearComp: {
+      prevYear: number;
+      prevPlanned: number;
+      prevActual: number;
+      diff: number;
+      pct: number | null;
+      diffTone: 'favorable' | 'unfavorable' | 'neutral';
+    } | null;
+  } {
+    let basePlanned = 0;
+    let amendmentsDelta = 0;
+    let currentPlanned = 0;
+    let actual = 0;
+    let matchedCount = 0;
+    let prevPlannedSum = 0;
+    let prevActualSum = 0;
+
+    const collect = (nodes: (DynamicBudgetGroup | BudgetLineItem)[] | undefined) => {
+      for (const node of nodes || []) {
+        if (isBudgetLine(node)) {
+          if (node.isActive === false) continue;
+          const lineBase = Number(node.budgetedAmount ?? node.plannedAmount) || 0;
+          const lineDelta = Number(node.amendmentsDelta) || 0;
+          const lineCurr = Number(node.plannedAmount ?? (lineBase + lineDelta)) || 0;
+          const lineAct = Number(node.actualAmount) || 0;
+
+          basePlanned += lineBase;
+          amendmentsDelta += lineDelta;
+          currentPlanned += lineCurr;
+          actual += lineAct;
+
+          if (this.showPrevYearComparison && node.code) {
+            const lineType: BudgetLineType = node.type || type;
+            const prevLine = this.previousYearLinesMap.get(`${lineType}:${node.code.toLowerCase().trim()}`);
+            if (prevLine) {
+              matchedCount++;
+              prevPlannedSum += Number(prevLine.plannedAmount ?? prevLine.budgetedAmount) || 0;
+              prevActualSum += Number(prevLine.actualAmount) || 0;
+            }
+          }
+        } else if (isBudgetGroup(node)) {
+          collect(node.items);
+        }
+      }
+    };
+
+    collect(items);
+
+    basePlanned = Math.round(basePlanned * 100) / 100;
+    amendmentsDelta = Math.round(amendmentsDelta * 100) / 100;
+    currentPlanned = Math.round(currentPlanned * 100) / 100;
+    actual = Math.round(actual * 100) / 100;
+    const executionPct = currentPlanned !== 0 ? Math.round((actual / currentPlanned) * 10000) / 100 : 0;
+
+    let prevYearComp: {
+      prevYear: number;
+      prevPlanned: number;
+      prevActual: number;
+      diff: number;
+      pct: number | null;
+      diffTone: 'favorable' | 'unfavorable' | 'neutral';
+    } | null = null;
+
+    if (this.showPrevYearComparison && matchedCount > 0) {
+      prevPlannedSum = Math.round(prevPlannedSum * 100) / 100;
+      prevActualSum = Math.round(prevActualSum * 100) / 100;
+      const diff = Math.round((currentPlanned - prevPlannedSum) * 100) / 100;
+
+      let pct: number | null = null;
+      if (prevPlannedSum !== 0) {
+        pct = Math.round((diff / Math.abs(prevPlannedSum)) * 1000) / 10;
+      } else if (Math.abs(diff) < 0.005) {
+        pct = 0;
+      }
+
+      let diffTone: 'favorable' | 'unfavorable' | 'neutral' = 'neutral';
+      if (isBudgetDeltaFavorable(diff, type)) {
+        diffTone = 'favorable';
+      } else if (isBudgetDeltaUnfavorable(diff, type)) {
+        diffTone = 'unfavorable';
+      }
+
+      prevYearComp = {
+        prevYear: this.previousYearNumber,
+        prevPlanned: prevPlannedSum,
+        prevActual: prevActualSum,
+        diff,
+        pct,
+        diffTone
+      };
+    }
+
+    return {
+      basePlanned,
+      amendmentsDelta,
+      currentPlanned,
+      actual,
+      executionPct,
+      prevYearComp
+    };
+  }
+
+  // ==========================================
+  // BUDGET CHARTS SECTION
+  // ==========================================
+  showBudgetCharts = false;
+  previousYearBudgetForCharts: AnnualBudget | null = null;
+  private fetchedPrevChartsYear: number | null = null;
+
+  async toggleBudgetCharts(): Promise<void> {
+    this.showBudgetCharts = !this.showBudgetCharts;
+    if (this.showBudgetCharts && this.budget) {
+      const prevYr = this.budget.year - 1;
+      if (prevYr >= 2000 && this.fetchedPrevChartsYear !== prevYr) {
+        this.fetchedPrevChartsYear = prevYr;
+        const prev = await this.financesService.getBudget(prevYr).catch(() => null);
+        this.setPreviousYearBudget(prev);
+      }
+    }
+  }
+
+  // ==========================================
+  // SYSTEM MAPPINGS & OUT-OF-BUDGET CODES
+  // ==========================================
+  showSystemMappings = false;
+
+  get allExpenseBudgetLines(): BudgetLineItem[] {
+    const lines: BudgetLineItem[] = [];
+    const collect = (items: (DynamicBudgetGroup | BudgetLineItem)[]) => {
+      for (const it of items || []) {
+        if (isBudgetLine(it)) {
+          lines.push(it);
+        } else if (isBudgetGroup(it)) {
+          collect(it.items || []);
+        }
+      }
+    };
+    for (const cat of this.displayCategories) {
+      if (cat.expenses?.items) collect(cat.expenses.items);
+    }
+    return lines;
+  }
+
+  get allRevenueBudgetLines(): BudgetLineItem[] {
+    const lines: BudgetLineItem[] = [];
+    const collect = (items: (DynamicBudgetGroup | BudgetLineItem)[]) => {
+      for (const it of items || []) {
+        if (isBudgetLine(it)) {
+          lines.push(it);
+        } else if (isBudgetGroup(it)) {
+          collect(it.items || []);
+        }
+      }
+    };
+    for (const cat of this.displayCategories) {
+      if (cat.revenues?.items) collect(cat.revenues.items);
+    }
+    return lines;
+  }
+
+  get outOfBudgetCodes(): OutOfBudgetCode[] {
+    if (!this.budget) return [];
+    if (!this.budget.outOfBudgetCodes) {
+      this.budget.outOfBudgetCodes = [];
+    }
+    return this.budget.outOfBudgetCodes;
+  }
+
+  get canReorderOutOfBudgetCodes(): boolean {
+    return this.canEdit && !this.isArchived && !this.activeSnapshotView && this.outOfBudgetCodes.length > 1;
+  }
+
+  toggleSystemMappings(): void {
+    this.showSystemMappings = !this.showSystemMappings;
+  }
+
+  async onDiemsBudgetLineChange(code: string | null): Promise<void> {
+    if (!this.budget) return;
+    this.budget.diemsBudgetLineCode = code || undefined;
+    await this.saveBudgetChanges();
+  }
+
+  async onDepositsInterestBudgetLineChange(code: string | null): Promise<void> {
+    if (!this.budget) return;
+    this.budget.depositsInterestBudgetLineCode = code || undefined;
+    await this.saveBudgetChanges();
+  }
+
+  async openAddOutOfBudgetCodeAlert(): Promise<void> {
+    if (!this.budget) return;
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('FINANCES.BUDGET.OOB_CODE_ADD_TITLE'),
+      inputs: [
+        {
+          name: 'code',
+          type: 'text',
+          placeholder: this.translate.instant('FINANCES.BUDGET.OOB_CODE_FIELD_CODE')
+        },
+        {
+          name: 'name',
+          type: 'text',
+          placeholder: this.translate.instant('COMMON.NAME')
+        },
+        {
+          name: 'description',
+          type: 'text',
+          placeholder: this.translate.instant('FINANCES.BUDGET.OOB_CODE_FIELD_DESC')
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.SAVE'),
+          handler: async (data) => {
+            const code = (data.code || '').trim().toLowerCase().replace(/\s+/g, '-');
+            const name = (data.name || '').trim();
+            const description = (data.description || '').trim();
+            if (!code || !name) return false;
+
+            const conflict = findCrossModuleCodeConflict({
+              code,
+              budget: this.budget,
+              categories: this.displayCategories,
+              sections: this.cachedSections,
+              meetings: this.cachedMeetings,
+              isEn: this.app.currentLanguage === 'en'
+            });
+            if (conflict) {
+              const toast = await this.toastCtrl.create({
+                message: formatCodeConflictMessage(this.translate, conflict),
+                duration: 3800,
+                color: 'warning'
+              });
+              await toast.present();
+              return false;
+            }
+
+            this.budget!.outOfBudgetCodes = [
+              ...this.outOfBudgetCodes,
+              { code, name, description, isActive: true }
+            ];
+            await this.saveBudgetChanges();
+            return true;
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async openEditOutOfBudgetCodeAlert(item: OutOfBudgetCode): Promise<void> {
+    if (!this.budget) return;
+    const allowCodeEdit = this.canEdit && !this.isArchived && !this.activeSnapshotView && !this.isAmending;
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('FINANCES.BUDGET.OOB_CODE_EDIT_TITLE'),
+      inputs: [
+        {
+          name: 'code',
+          type: 'text',
+          value: item.code,
+          disabled: !allowCodeEdit,
+          placeholder: this.translate.instant('FINANCES.BUDGET.OOB_CODE_FIELD_CODE')
+        },
+        {
+          name: 'name',
+          type: 'text',
+          value: item.name,
+          placeholder: this.translate.instant('COMMON.NAME')
+        },
+        {
+          name: 'description',
+          type: 'text',
+          value: item.description || '',
+          placeholder: this.translate.instant('FINANCES.BUDGET.OOB_CODE_FIELD_DESC')
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.SAVE'),
+          handler: async (data) => {
+            const oldCode = (item.code || '').trim();
+            const newCode = allowCodeEdit ? (data.code || '').trim() : oldCode;
+            const name = (data.name || '').trim();
+            const description = (data.description || '').trim();
+            if (!newCode || !name) return false;
+
+            if (newCode !== oldCode) {
+              const conflict = findCrossModuleCodeConflict({
+                code: newCode,
+                budget: this.budget,
+                categories: this.displayCategories,
+                sections: this.cachedSections,
+                meetings: this.cachedMeetings,
+                isEn: this.app.currentLanguage === 'en',
+                excludeOobCode: oldCode
+              });
+              if (conflict) {
+                const toast = await this.toastCtrl.create({
+                  message: formatCodeConflictMessage(this.translate, conflict),
+                  duration: 3800,
+                  color: 'warning'
+                });
+                await toast.present();
+                return false;
+              }
+            }
+
+            item.code = newCode;
+            item.name = name;
+            item.description = description;
+            const renames = newCode !== oldCode
+              ? [{ oldCode, newCode, codeType: 'OUT_OF_BUDGET_CODE' as const }]
+              : undefined;
+            await this.saveBudgetChanges(renames);
+            return true;
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async toggleOutOfBudgetCodeActive(item: OutOfBudgetCode): Promise<void> {
+    if (!this.budget) return;
+    item.isActive = !item.isActive;
+    await this.saveBudgetChanges();
+  }
+
+  async deleteOutOfBudgetCode(item: OutOfBudgetCode): Promise<void> {
+    if (!this.budget) return;
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('COMMON.CONFIRM'),
+      message: this.translate.instant('FINANCES.BUDGET.OOB_CODE_DELETE_CONFIRM', { code: item.code }),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.DELETE'),
+          role: 'destructive',
+          handler: async () => {
+            this.budget!.outOfBudgetCodes = this.outOfBudgetCodes.filter((c) => c.code !== item.code);
+            await this.saveBudgetChanges();
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async onDropOutOfBudgetCode(event: CdkDragDrop<OutOfBudgetCode[]>): Promise<void> {
+    if (!this.budget || !this.canReorderOutOfBudgetCodes) return;
+    if (event.previousIndex === event.currentIndex) return;
+    const list = [...this.outOfBudgetCodes];
+    moveItemInArray(list, event.previousIndex, event.currentIndex);
+    this.budget.outOfBudgetCodes = list;
+    await this.saveBudgetChanges();
+  }
+
+  // ==========================================
+  // DRAG AND DROP REORDERING HANDLERS
+  // ==========================================
+
+  /**
+   * Tier 1: Reordering entire categories via drag-and-drop
+   */
+  onDropCategory(event: CdkDragDrop<DynamicBudgetCategory[]>): void {
+    const targetList = this.isAmending ? this.amendmentWorkingCategories : this.budget?.categories;
+    if (!targetList) return;
+    moveItemInArray(targetList, event.previousIndex, event.currentIndex);
+    targetList.forEach((cat, idx) => {
+      cat.displayOrder = idx;
+      cat.number = idx + 1;
+    });
+    if (this.isAmending) {
+      this.refreshWorkingAmendmentState();
+    } else {
+      this.budget?.recalculateTotals();
+      this.saveBudgetChanges();
+    }
+  }
+
+  /**
+   * Tier 2: Reordering direct lines and top-level groups within a section (revenues or expenses)
+   */
+  onDropSectionItem(section: CategorySection, event: CdkDragDrop<any[]>): void {
+    if (!section?.items) return;
+    moveItemInArray(section.items, event.previousIndex, event.currentIndex);
+    section.items.forEach((it, idx) => {
+      it.displayOrder = idx;
+    });
+    if (this.isAmending) {
+      this.refreshWorkingAmendmentState();
+    } else {
+      this.budget?.recalculateTotals();
+      this.saveBudgetChanges();
+    }
+  }
+
+  /**
+   * Tier 3: Reordering lines and sub-groups within any group
+   */
+  onDropGroupItem(group: DynamicBudgetGroup, event: CdkDragDrop<any[]>): void {
+    if (!group?.items) return;
+    moveItemInArray(group.items, event.previousIndex, event.currentIndex);
+    group.items.forEach((it, idx) => {
+      it.displayOrder = idx;
+    });
+    if (this.isAmending) {
+      this.refreshWorkingAmendmentState();
+    } else {
+      this.budget?.recalculateTotals();
+      this.saveBudgetChanges();
+    }
+  }
+
+  // ==========================================
+  // ACTIONS: CATEGORIES MANAGEMENT
+  // ==========================================
+
+  async openAddCategoryModal(): Promise<void> {
+    const list = this.isAmending ? this.amendmentWorkingCategories : (this.budget?.categories || []);
+    const nextNumber = list.length + 1;
+    const modal = await this.modalCtrl.create({
+      component: BudgetCategoryModalComponent,
+      componentProps: {
+        isNew: true,
+        defaultType: this.selectedTypeFilter,
+        nextNumber
+      }
+    });
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+    if (data?.category) {
+      data.category.displayOrder = list.length;
+      data.category.number = list.length + 1;
+      list.push(data.category);
+      if (this.isAmending) {
+        this.refreshWorkingAmendmentState();
+      } else if (this.budget) {
+        this.budget.categories = list;
+        this.budget.recalculateTotals();
+        await this.saveBudgetChanges();
+      }
+    }
+  }
+
+  async openEditCategoryModal(category: DynamicBudgetCategory, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    const list = this.isAmending ? this.amendmentWorkingCategories : this.budget?.categories;
+    if (!list) return;
+    const modal = await this.modalCtrl.create({
+      component: BudgetCategoryModalComponent,
+      componentProps: {
+        category,
+        isNew: false
+      }
+    });
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+    if (data?.category) {
+      const idx = list.findIndex((c) => c.id === category.id);
+      if (idx !== -1) {
+        if (data.category.revenues && category.revenues) {
+          data.category.revenues.items = category.revenues.items;
+        }
+        if (data.category.expenses && category.expenses) {
+          data.category.expenses.items = category.expenses.items;
+        }
+        data.category.number = category.number;
+        data.category.displayOrder = category.displayOrder;
+        list[idx] = data.category;
+        if (this.isAmending) {
+          this.refreshWorkingAmendmentState();
+        } else if (this.budget) {
+          this.budget.recalculateTotals();
+          await this.saveBudgetChanges();
+        }
+      }
+    }
+  }
+
+  async confirmDeleteCategory(category: DynamicBudgetCategory, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('FINANCES.BUDGET.CONFIRM_DELETE_CAT_TITLE'),
+      message: this.translate.instant('FINANCES.BUDGET.CONFIRM_DELETE_CAT_MSG', {
+        name: `${category.number} ${(this.app.currentLanguage === 'en' ? category.name?.en : category.name?.pl) || category.name?.pl || category.name?.en || category.id}`
+      }),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.DELETE'),
+          role: 'destructive',
+          handler: async () => {
+            if (this.isAmending) {
+              this.amendmentWorkingCategories = this.amendmentWorkingCategories.filter((c) => c.id !== category.id);
+              this.amendmentWorkingCategories.forEach((cat, idx) => {
+                cat.displayOrder = idx;
+                cat.number = idx + 1;
+              });
+              this.refreshWorkingAmendmentState();
+            } else if (this.budget) {
+              this.budget.categories = (this.budget.categories || []).filter((c) => c.id !== category.id);
+              this.budget.categories.forEach((cat, idx) => {
+                cat.displayOrder = idx;
+                cat.number = idx + 1;
+              });
+              this.budget.recalculateTotals();
+              await this.saveBudgetChanges();
+            }
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  // ==========================================
+  // ACTIONS: REVENUE / EXPENSE SECTIONS
+  // ==========================================
+
+  async addRevenueSection(category: DynamicBudgetCategory, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    category.revenues = {
+      enabled: true,
+      type: 'REVENUE',
+      items: []
+    };
+    if (this.isAmending) {
+      this.refreshWorkingAmendmentState();
+    } else {
+      this.budget?.recalculateTotals();
+      await this.saveBudgetChanges();
+    }
+  }
+
+  async addExpenseSection(category: DynamicBudgetCategory, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    category.expenses = {
+      enabled: true,
+      type: 'EXPENSE',
+      items: []
+    };
+    if (this.isAmending) {
+      this.refreshWorkingAmendmentState();
+    } else {
+      this.budget?.recalculateTotals();
+      await this.saveBudgetChanges();
+    }
+  }
+
+  async confirmRemoveSection(category: DynamicBudgetCategory, type: 'REVENUE' | 'EXPENSE', event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('FINANCES.BUDGET.REMOVE_SECTION_TITLE'),
+      message: this.translate.instant('FINANCES.BUDGET.REMOVE_SECTION_MSG'),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.DELETE'),
+          role: 'destructive',
+          handler: async () => {
+            if (type === 'REVENUE') {
+              category.revenues = undefined;
+            } else {
+              category.expenses = undefined;
+            }
+            if (this.isAmending) {
+              this.refreshWorkingAmendmentState();
+            } else {
+              this.budget?.recalculateTotals();
+              await this.saveBudgetChanges();
+            }
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  // ==========================================
+  // ACTIONS: GROUPS & SUBGROUPS
+  // ==========================================
+
+  async openAddGroupModal(
+    targetContainer: CategorySection | DynamicBudgetGroup,
+    category: DynamicBudgetCategory,
+    event?: Event
+  ): Promise<void> {
+    if (event) event.stopPropagation();
+    const categoryName = `${category.number} ${(this.app.currentLanguage === 'en' ? category.name.en : category.name.pl) || category.name.pl || category.name.en}`;
+
+    if (this.isDesktopViewport) {
+      if (this.isDesktopWorkspaceOpen) {
+        const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.activeBudgetDrawerEditor);
+        if (!canSwitch) return;
+      }
+      this.desktopGroupEditProps = {
+        targetContainer,
+        group: undefined,
+        categoryName,
+        isNew: true
+      };
+      this.desktopDrawerMode = 'GROUP_EDIT';
+      return;
+    }
+
+    const modal = await this.modalCtrl.create({
+      component: BudgetGroupModalComponent,
+      componentProps: {
+        categoryName,
+        isNew: true
+      }
+    });
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+    if (data?.group) {
+      await this.persistGroupModalResult(targetContainer, undefined, data.group);
+    }
+  }
+
+  async openEditGroupModal(
+    group: DynamicBudgetGroup,
+    category: DynamicBudgetCategory,
+    event?: Event
+  ): Promise<void> {
+    if (event) event.stopPropagation();
+    const categoryName = `${category.number} ${(this.app.currentLanguage === 'en' ? category.name.en : category.name.pl) || category.name.pl || category.name.en}`;
+
+    if (this.isDesktopViewport) {
+      if (this.isDesktopWorkspaceOpen) {
+        if (this.desktopDrawerMode === 'GROUP_EDIT' && this.desktopGroupEditProps?.group === group) return;
+        const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.activeBudgetDrawerEditor);
+        if (!canSwitch) return;
+      }
+      this.desktopGroupEditProps = {
+        targetContainer: undefined,
+        group,
+        categoryName,
+        isNew: false
+      };
+      this.desktopDrawerMode = 'GROUP_EDIT';
+      return;
+    }
+
+    const modal = await this.modalCtrl.create({
+      component: BudgetGroupModalComponent,
+      componentProps: {
+        group,
+        categoryName,
+        isNew: false
+      }
+    });
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+    if (data?.group) {
+      await this.persistGroupModalResult(undefined, group, data.group);
+    }
+  }
+
+  private async persistGroupModalResult(
+    targetContainer: CategorySection | DynamicBudgetGroup | undefined,
+    existingGroup: DynamicBudgetGroup | undefined,
+    savedGroup: DynamicBudgetGroup
+  ): Promise<void> {
+    if (existingGroup) {
+      delete existingGroup.code;
+      existingGroup.name = savedGroup.name;
+      existingGroup.description = savedGroup.description;
+      existingGroup.notes = savedGroup.notes;
+    } else if (targetContainer) {
+      delete savedGroup.code;
+      targetContainer.items = targetContainer.items || [];
+      savedGroup.displayOrder = targetContainer.items.length;
+      targetContainer.items.push(savedGroup);
+    }
+    if (this.isAmending) {
+      this.refreshWorkingAmendmentState();
+    } else {
+      this.budget?.recalculateTotals();
+      await this.saveBudgetChanges();
+    }
+  }
+
+  async confirmDeleteGroup(
+    targetContainer: CategorySection | DynamicBudgetGroup,
+    group: DynamicBudgetGroup,
+    event?: Event,
+    defaultType: BudgetLineType = 'EXPENSE'
+  ): Promise<void> {
+    if (event) event.stopPropagation();
+
+    if (this.isAmending) {
+      const baselineLines = this.collectGroupBaselineLines(group, defaultType);
+      if (baselineLines.length > 0) {
+        const groupName =
+          (this.app.currentLanguage === 'en' ? group.name?.en : group.name?.pl) ||
+          group.name?.pl ||
+          group.name?.en ||
+          '';
+        const totalPrevious = baselineLines.reduce((sum, entry) => sum + (Number(entry.orig.plannedAmount) || 0), 0);
+        const firstKey = `${baselineLines[0].lineType}:${baselineLines[0].line.code}`;
+        const existingJust =
+          this.amendmentJustifications[firstKey] ||
+          this.amendmentJustifications[baselineLines[0].line.code] ||
+          '';
+
+        await this.openRemovalDialogOrDrawer({
+          targetKind: 'GROUP',
+          name: groupName,
+          childCount: baselineLines.length,
+          previousAmount: totalPrevious,
+          initialJustification: existingJust,
+          editOnly: false,
+          group,
+          defaultType
+        });
+        return;
+      }
+    }
+
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('FINANCES.BUDGET.CONFIRM_DELETE_GRP_TITLE'),
+      message: this.translate.instant('FINANCES.BUDGET.CONFIRM_DELETE_GRP_MSG', {
+        name: (this.app.currentLanguage === 'en' ? group.name?.en : group.name?.pl) || group.name?.pl || group.name?.en
+      }),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.DELETE'),
+          role: 'destructive',
+          handler: async () => {
+            targetContainer.items = (targetContainer.items || []).filter((it) => it !== group);
+            if (this.isAmending) {
+              this.refreshWorkingAmendmentState();
+            } else {
+              this.budget?.recalculateTotals();
+              await this.saveBudgetChanges();
+            }
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async editGroupRemovalJustification(
+    group: DynamicBudgetGroup,
+    event?: Event,
+    defaultType: BudgetLineType = 'EXPENSE'
+  ): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!this.isAmending) return;
+    const baselineLines = this.collectGroupBaselineLines(group, defaultType);
+    const groupName =
+      (this.app.currentLanguage === 'en' ? group.name?.en : group.name?.pl) ||
+      group.name?.pl ||
+      group.name?.en ||
+      '';
+    const totalPrevious = baselineLines.reduce((sum, entry) => sum + (Number(entry.orig.plannedAmount) || 0), 0);
+    const firstKey = baselineLines[0] ? `${baselineLines[0].lineType}:${baselineLines[0].line.code}` : '';
+    const existingJust =
+      (firstKey && (this.amendmentJustifications[firstKey] || this.amendmentJustifications[baselineLines[0].line.code])) ||
+      '';
+
+    await this.openRemovalDialogOrDrawer({
+      targetKind: 'GROUP',
+      name: groupName,
+      childCount: baselineLines.length,
+      previousAmount: totalPrevious,
+      initialJustification: existingJust,
+      editOnly: true,
+      group,
+      defaultType
+    });
+  }
+
+  async restoreRemovedGroup(
+    group: DynamicBudgetGroup,
+    event?: Event,
+    defaultType: BudgetLineType = 'EXPENSE'
+  ): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!this.isAmending) return;
+    this.restoreGroupSubtreeFromRemoval(group, defaultType);
+    this.refreshWorkingAmendmentState();
+  }
+
+  private collectGroupBaselineLines(
+    group: DynamicBudgetGroup,
+    defaultType: BudgetLineType
+  ): Array<{ line: BudgetLineItem; lineType: BudgetLineType; orig: any }> {
+    const res: Array<{ line: BudgetLineItem; lineType: BudgetLineType; orig: any }> = [];
+    for (const child of group.items || []) {
+      if (isBudgetGroup(child)) {
+        res.push(...this.collectGroupBaselineLines(child, defaultType));
+      } else if (isBudgetLine(child)) {
+        const lineType = child.type || defaultType;
+        const orig = this.amendmentOriginalLinesMap.get(`${lineType}:${child.code}`);
+        if (orig) {
+          res.push({ line: child, lineType, orig });
+        }
+      }
+    }
+    return res;
+  }
+
+  private markGroupSubtreeForRemoval(
+    group: DynamicBudgetGroup,
+    defaultType: BudgetLineType,
+    justification: string
+  ): void {
+    group.markedForRemoval = true;
+    const nextItems: (DynamicBudgetGroup | BudgetLineItem)[] = [];
+    for (const child of group.items || []) {
+      if (isBudgetGroup(child)) {
+        if (this.collectGroupBaselineLines(child, defaultType).length > 0) {
+          this.markGroupSubtreeForRemoval(child, defaultType, justification);
+          nextItems.push(child);
+        }
+      } else if (isBudgetLine(child)) {
+        const lineType = child.type || defaultType;
+        const key = `${lineType}:${child.code}`;
+        const orig = this.amendmentOriginalLinesMap.get(key);
+        if (orig) {
+          child.markedForRemoval = true;
+          if (justification) {
+            this.amendmentJustifications[key] = justification;
+            this.amendmentJustifications[child.code] = justification;
+          } else {
+            delete this.amendmentJustifications[key];
+            delete this.amendmentJustifications[child.code];
+          }
+          nextItems.push(child);
+        }
+      }
+    }
+    group.items = nextItems;
+  }
+
+  private restoreGroupSubtreeFromRemoval(group: DynamicBudgetGroup, defaultType: BudgetLineType): void {
+    delete group.markedForRemoval;
+    for (const child of group.items || []) {
+      if (isBudgetGroup(child)) {
+        this.restoreGroupSubtreeFromRemoval(child, defaultType);
+      } else if (isBudgetLine(child)) {
+        this.restoreSingleLineFromRemoval(child, defaultType);
+      }
+    }
+  }
+
+  private restoreSingleLineFromRemoval(lineItem: BudgetLineItem, defaultType: BudgetLineType = 'EXPENSE'): void {
+    delete lineItem.markedForRemoval;
+    const lineType = lineItem.type || defaultType;
+    const key = `${lineType}:${lineItem.code}`;
+    const orig = this.amendmentOriginalLinesMap.get(key);
+    if (orig) {
+      const restoredPlanned = Number(orig.plannedAmount) || 0;
+      const base = Number(lineItem.budgetedAmount ?? restoredPlanned) || 0;
+      lineItem.plannedAmount = restoredPlanned;
+      lineItem.amendmentsDelta = Math.round((restoredPlanned - base) * 100) / 100;
+    }
+    delete this.amendmentJustifications[key];
+    delete this.amendmentJustifications[lineItem.code];
+  }
+
+  // ==========================================
+  // ACTIONS: BUDGET LINES
+  // ==========================================
+
+  async openAddLineModal(
+    targetContainer: CategorySection | DynamicBudgetGroup,
+    defaultType: BudgetLineType = 'EXPENSE'
+  ): Promise<void> {
+    const isGrp = isBudgetGroup(targetContainer);
+    const prefix = isGrp ? (targetContainer as DynamicBudgetGroup).code || '' : '';
+    const componentProps = {
+      groupCodePrefix: prefix,
+      existingCodes: this.getAllExistingCodes(defaultType),
+      validateCodeFn: (candidateCode: string) => {
+        const conflict = findCrossModuleCodeConflict({
+          code: candidateCode,
+          budget: this.budget,
+          categories: this.displayCategories,
+          sections: this.cachedSections,
+          meetings: this.cachedMeetings,
+          isEn: this.app.currentLanguage === 'en'
+        });
+        return conflict ? formatCodeConflictMessage(this.translate, conflict) : null;
+      },
+      lineType: defaultType,
+      isNew: true,
+      isAmending: this.isAmending,
+      currentApprovedAmount: 0,
+      initialJustification: ''
+    };
+
+    if (this.isDesktopViewport) {
+      if (this.isDesktopWorkspaceOpen) {
+        const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.activeBudgetDrawerEditor);
+        if (!canSwitch) return;
+      }
+      this.desktopLineEditProps = {
+        ...componentProps,
+        targetContainer,
+        defaultType
+      };
+      this.desktopDrawerMode = 'LINE_EDIT';
+      return;
+    }
+
+    const modal = await this.modalCtrl.create({
+      component: BudgetLineModalComponent,
+      componentProps
+    });
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+    if (data?.line) {
+      await this.persistLineModalResult(targetContainer, defaultType, undefined, data);
+    }
+  }
+
+  async openEditLineModal(
+    targetContainer: CategorySection | DynamicBudgetGroup,
+    lineItem: BudgetLineItem
+  ): Promise<void> {
+    const isGrp = isBudgetGroup(targetContainer);
+    const prefix = isGrp ? (targetContainer as DynamicBudgetGroup).code || '' : '';
+    const lineType = lineItem.type || 'EXPENSE';
+    const orig = this.amendmentOriginalLinesMap.get(`${lineType}:${lineItem.code}`);
+    const currentApproved = orig ? orig.plannedAmount : (this.isAmending ? 0 : (lineItem.plannedAmount || 0));
+    const existingJustification =
+      this.amendmentJustifications[`${lineType}:${lineItem.code}`] ||
+      this.amendmentJustifications[lineItem.code] ||
+      '';
+
+    const componentProps = {
+      lineItem,
+      groupCodePrefix: prefix,
+      existingCodes: this.getAllExistingCodes(lineType).filter(
+        (c) => c.toLowerCase().trim() !== (lineItem.code || '').toLowerCase().trim()
+      ),
+      validateCodeFn: (candidateCode: string) => {
+        const conflict = findCrossModuleCodeConflict({
+          code: candidateCode,
+          budget: this.budget,
+          categories: this.displayCategories,
+          sections: this.cachedSections,
+          meetings: this.cachedMeetings,
+          isEn: this.app.currentLanguage === 'en',
+          excludeBudgetLineCode: lineItem.code,
+          excludeBudgetLineType: lineType
+        });
+        return conflict ? formatCodeConflictMessage(this.translate, conflict) : null;
+      },
+      lineType,
+      isNew: false,
+      allowCodeEdit: this.canEdit && !this.isArchived && !this.activeSnapshotView && !this.isAmending,
+      isAmending: this.isAmending,
+      currentApprovedAmount: currentApproved,
+      initialJustification: existingJustification
+    };
+
+    if (this.isDesktopViewport) {
+      if (this.isDesktopWorkspaceOpen) {
+        const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.activeBudgetDrawerEditor);
+        if (!canSwitch) return;
+      }
+      this.desktopLineEditProps = {
+        ...componentProps,
+        targetContainer,
+        defaultType: lineType
+      };
+      this.desktopDrawerMode = 'LINE_EDIT';
+      return;
+    }
+
+    const modal = await this.modalCtrl.create({
+      component: BudgetLineModalComponent,
+      componentProps
+    });
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+    if (data?.line) {
+      await this.persistLineModalResult(targetContainer, lineType, lineItem, data);
+    }
+  }
+
+  private async persistLineModalResult(
+    targetContainer: CategorySection | DynamicBudgetGroup,
+    lineType: BudgetLineType,
+    existingLine: BudgetLineItem | undefined,
+    data: { line: BudgetLineItem; justification?: string }
+  ): Promise<void> {
+    if (!existingLine) {
+      data.line.type = lineType;
+      targetContainer.items = targetContainer.items || [];
+      data.line.displayOrder = targetContainer.items.length;
+      targetContainer.items.push(data.line);
+
+      if (this.isAmending) {
+        if (data.justification) {
+          this.amendmentJustifications[data.line.code] = data.justification;
+        }
+        this.refreshWorkingAmendmentState();
+      } else if (this.budget) {
+        this.budget.recalculateTotals();
+        await this.saveBudgetChanges();
+      }
+      return;
+    }
+
+    const idx = (targetContainer.items || []).findIndex((it) => isBudgetLine(it) && it.code === existingLine.code);
+    if (idx !== -1) {
+      data.line.type = existingLine.type;
+      targetContainer.items[idx] = data.line;
+
+      if (this.isAmending) {
+        if (data.justification !== undefined) {
+          this.amendmentJustifications[data.line.code] = data.justification;
+        }
+        this.refreshWorkingAmendmentState();
+      } else if (this.budget) {
+        const oldCode = existingLine.code;
+        const newCode = data.line.code;
+        let codeRenames:
+          | Array<{
+              oldCode: string;
+              newCode: string;
+              codeType?: 'BUDGET_CODE' | 'OUT_OF_BUDGET_CODE';
+              lineType?: 'REVENUE' | 'EXPENSE';
+            }>
+          | undefined;
+        if (oldCode && newCode && oldCode !== newCode) {
+          if (this.budget.diemsBudgetLineCode === oldCode && lineType === 'EXPENSE') {
+            this.budget.diemsBudgetLineCode = newCode;
+          }
+          if (this.budget.depositsInterestBudgetLineCode === oldCode && lineType === 'REVENUE') {
+            this.budget.depositsInterestBudgetLineCode = newCode;
+          }
+          codeRenames = [{ oldCode, newCode, codeType: 'BUDGET_CODE', lineType }];
+        }
+        this.budget.recalculateTotals();
+        await this.saveBudgetChanges(codeRenames);
+      }
+    }
+  }
+
+  async confirmDeleteLine(
+    targetContainer: CategorySection | DynamicBudgetGroup,
+    lineItem: BudgetLineItem
+  ): Promise<void> {
+    if (this.isAmending) {
+      const lineType = lineItem.type || 'EXPENSE';
+      const key = `${lineType}:${lineItem.code}`;
+      const orig = this.amendmentOriginalLinesMap.get(key);
+
+      if (orig) {
+        const lineName =
+          (this.app.currentLanguage === 'en' ? lineItem.name?.en : lineItem.name?.pl) ||
+          lineItem.name?.pl ||
+          lineItem.name?.en ||
+          lineItem.code;
+        const existingJust =
+          this.amendmentJustifications[key] || this.amendmentJustifications[lineItem.code] || '';
+
+        await this.openRemovalDialogOrDrawer({
+          targetKind: 'LINE',
+          code: lineItem.code,
+          name: lineName,
+          previousAmount: Number(orig.plannedAmount) || 0,
+          initialJustification: existingJust,
+          editOnly: false,
+          lineItem
+        });
+        return;
+      }
+    }
+
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('FINANCES.BUDGET.CONFIRM_DELETE_TITLE'),
+      message: this.translate.instant('FINANCES.BUDGET.CONFIRM_DELETE_MSG', { code: lineItem.code }),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.DELETE'),
+          role: 'destructive',
+          handler: async () => {
+            targetContainer.items = (targetContainer.items || []).filter((it) => !isBudgetLine(it) || it.code !== lineItem.code);
+            if (this.isAmending) {
+              this.refreshWorkingAmendmentState();
+            } else if (this.budget) {
+              this.budget.recalculateTotals();
+              await this.saveBudgetChanges();
+            }
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async editLineRemovalJustification(lineItem: BudgetLineItem): Promise<void> {
+    if (!this.isAmending) return;
+    const lineType = lineItem.type || 'EXPENSE';
+    const key = `${lineType}:${lineItem.code}`;
+    const orig = this.amendmentOriginalLinesMap.get(key);
+    const lineName =
+      (this.app.currentLanguage === 'en' ? lineItem.name?.en : lineItem.name?.pl) ||
+      lineItem.name?.pl ||
+      lineItem.name?.en ||
+      lineItem.code;
+    const existingJust =
+      this.amendmentJustifications[key] || this.amendmentJustifications[lineItem.code] || '';
+
+    await this.openRemovalDialogOrDrawer({
+      targetKind: 'LINE',
+      code: lineItem.code,
+      name: lineName,
+      previousAmount: Number(orig?.plannedAmount ?? 0) || 0,
+      initialJustification: existingJust,
+      editOnly: true,
+      lineItem
+    });
+  }
+
+  private async openRemovalDialogOrDrawer(props: {
+    targetKind: 'LINE' | 'GROUP';
+    code?: string;
+    name: string;
+    childCount?: number;
+    previousAmount: number;
+    initialJustification: string;
+    editOnly: boolean;
+    lineItem?: BudgetLineItem;
+    group?: DynamicBudgetGroup;
+    defaultType?: BudgetLineType;
+  }): Promise<void> {
+    if (this.isDesktopViewport) {
+      if (this.isDesktopWorkspaceOpen) {
+        const isSameTarget =
+          this.desktopDrawerMode === 'REMOVAL_EDIT' &&
+          this.desktopRemovalProps?.targetKind === props.targetKind &&
+          ((props.lineItem && this.desktopRemovalProps?.lineItem === props.lineItem) ||
+            (props.group && this.desktopRemovalProps?.group === props.group));
+        if (isSameTarget) return;
+        const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.activeBudgetDrawerEditor);
+        if (!canSwitch) return;
+      }
+      this.desktopRemovalProps = props;
+      this.desktopDrawerMode = 'REMOVAL_EDIT';
+      return;
+    }
+
+    const modal = await this.modalCtrl.create({
+      component: AmendmentRemovalModalComponent,
+      componentProps: {
+        targetKind: props.targetKind,
+        code: props.code || '',
+        name: props.name,
+        childCount: props.childCount || 0,
+        previousAmount: props.previousAmount,
+        initialJustification: props.initialJustification,
+        editOnly: props.editOnly
+      }
+    });
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+    if (!data?.confirmed) return;
+
+    this.applyRemovalModalResult(props, data.justification || '');
+  }
+
+  private applyRemovalModalResult(
+    props: {
+      targetKind: 'LINE' | 'GROUP';
+      editOnly: boolean;
+      lineItem?: BudgetLineItem;
+      group?: DynamicBudgetGroup;
+      defaultType?: BudgetLineType;
+    },
+    rawJustification: string
+  ): void {
+    const just = (rawJustification || '').trim();
+    if (props.targetKind === 'GROUP' && props.group) {
+      const defType = props.defaultType || 'EXPENSE';
+      if (props.editOnly) {
+        const baselineLines = this.collectGroupBaselineLines(props.group, defType);
+        for (const entry of baselineLines) {
+          const key = `${entry.lineType}:${entry.line.code}`;
+          if (just) {
+            this.amendmentJustifications[key] = just;
+            this.amendmentJustifications[entry.line.code] = just;
+          } else {
+            delete this.amendmentJustifications[key];
+            delete this.amendmentJustifications[entry.line.code];
+          }
+        }
+        this.recomputeAmendmentDiff();
+      } else {
+        this.markGroupSubtreeForRemoval(props.group, defType, just);
+        this.refreshWorkingAmendmentState();
+      }
+      return;
+    }
+
+    if (props.targetKind === 'LINE' && props.lineItem) {
+      const lineType = props.lineItem.type || 'EXPENSE';
+      const key = `${lineType}:${props.lineItem.code}`;
+      if (!props.editOnly) {
+        props.lineItem.markedForRemoval = true;
+      }
+      if (just) {
+        this.amendmentJustifications[key] = just;
+        this.amendmentJustifications[props.lineItem.code] = just;
+      } else {
+        delete this.amendmentJustifications[key];
+        delete this.amendmentJustifications[props.lineItem.code];
+      }
+      if (props.editOnly) {
+        this.recomputeAmendmentDiff();
+      } else {
+        this.refreshWorkingAmendmentState();
+      }
+    }
+  }
+
+  async restoreRemovedLine(lineItem: BudgetLineItem, defaultType: BudgetLineType = 'EXPENSE'): Promise<void> {
+    if (!this.isAmending) return;
+    this.restoreSingleLineFromRemoval(lineItem, defaultType);
+    this.refreshWorkingAmendmentState();
+  }
+
+  isContainerMarkedForRemoval(container: CategorySection | DynamicBudgetGroup | undefined | null): boolean {
+    return Boolean(container && isBudgetGroup(container) && container.markedForRemoval);
+  }
+
+  // ==========================================
+  // AMENDMENT LIFECYCLE METHODS
+  // ==========================================
+
+  isDeltaFavorable(delta: number | undefined | null, type?: BudgetLineType): boolean {
+    return isBudgetDeltaFavorable(delta, type);
+  }
+
+  isDeltaUnfavorable(delta: number | undefined | null, type?: BudgetLineType): boolean {
+    return isBudgetDeltaUnfavorable(delta, type);
+  }
+
+  getLineDiff(code: string, type?: BudgetLineType): BudgetAmendmentItem | undefined {
+    if (!this.isAmending) return undefined;
+    return this.amendmentItemsDiff.find((d) => {
+      const matchesCode = d.budgetCode === code || d.lineCode === code;
+      if (!matchesCode) return false;
+      if (type && d.type && d.type !== type) return false;
+      return true;
+    });
+  }
+
+  recalculateWorkingTotals(): void {
+    const tempBudget = new AnnualBudget({ categories: this.amendmentWorkingCategories });
+    tempBudget.recalculateTotals();
+    this.amendmentWorkingCategories = tempBudget.categories;
+  }
+
+  private buildLinesMap(categories: DynamicBudgetCategory[]): Map<string, {
+    lineId?: string;
+    lineNumber?: string;
+    code: string;
+    plannedAmount: number;
+    name: { pl: string; en: string };
+    type: BudgetLineType;
+    categoryPath: string;
+    actualAmountAtTime: number;
+  }> {
+    const map = new Map();
+    for (const cat of categories || []) {
+      const catName = (this.app.currentLanguage === 'en' ? cat.name?.en : cat.name?.pl) || cat.name?.pl || cat.name?.en || `Kategoria ${cat.number}`;
+      if (cat.revenues?.items) {
+        this.collectLinesIntoMap(cat.revenues.items, `${catName} > Przychody`, 'REVENUE', map);
+      }
+      if (cat.expenses?.items) {
+        this.collectLinesIntoMap(cat.expenses.items, `${catName} > Koszty`, 'EXPENSE', map);
+      }
+    }
+    return map;
+  }
+
+  private collectLinesIntoMap(
+    items: (DynamicBudgetGroup | BudgetLineItem)[],
+    currentPath: string,
+    defaultType: BudgetLineType,
+    map: Map<string, any>
+  ): void {
+    for (const item of items || []) {
+      if (isBudgetGroup(item)) {
+        const grpName = (this.app.currentLanguage === 'en' ? item.name?.en : item.name?.pl) || item.name?.pl || item.name?.en || item.id;
+        this.collectLinesIntoMap(item.items || [], `${currentPath} > ${grpName}`, defaultType, map);
+      } else if (isBudgetLine(item)) {
+        const lineType = item.type || defaultType;
+        map.set(`${lineType}:${item.code}`, {
+          lineId: item.id || item.code,
+          lineNumber: item.number || '',
+          code: item.code,
+          plannedAmount: Number(item.plannedAmount ?? item.budgetedAmount) || 0,
+          name: { pl: item.name?.pl || '', en: item.name?.en || '' },
+          type: lineType,
+          categoryPath: currentPath,
+          actualAmountAtTime: Number(item.actualAmount) || 0
+        });
+      }
+    }
+  }
+
+  private extractAllLinesWithPaths(categories: DynamicBudgetCategory[]): { line: BudgetLineItem; categoryPath: string }[] {
+    const list: { line: BudgetLineItem; categoryPath: string }[] = [];
+    for (const cat of categories || []) {
+      const catName = (this.app.currentLanguage === 'en' ? cat.name?.en : cat.name?.pl) || cat.name?.pl || cat.name?.en || `Kategoria ${cat.number}`;
+      if (cat.revenues?.items) {
+        this.collectLinesWithPaths(cat.revenues.items, `${catName} > Przychody`, 'REVENUE', list);
+      }
+      if (cat.expenses?.items) {
+        this.collectLinesWithPaths(cat.expenses.items, `${catName} > Koszty`, 'EXPENSE', list);
+      }
+    }
+    return list;
+  }
+
+  private collectLinesWithPaths(
+    items: (DynamicBudgetGroup | BudgetLineItem)[],
+    currentPath: string,
+    defaultType: BudgetLineType,
+    list: { line: BudgetLineItem; categoryPath: string }[]
+  ): void {
+    for (const item of items || []) {
+      if (isBudgetGroup(item)) {
+        const grpName = (this.app.currentLanguage === 'en' ? item.name?.en : item.name?.pl) || item.name?.pl || item.name?.en || item.id;
+        this.collectLinesWithPaths(item.items || [], `${currentPath} > ${grpName}`, defaultType, list);
+      } else if (isBudgetLine(item)) {
+        list.push({ line: item, categoryPath: currentPath });
+      }
+    }
+  }
+
+  recomputeAmendmentDiff(): void {
+    const workingLines = this.extractAllLinesWithPaths(this.amendmentWorkingCategories);
+    const diffItems: BudgetAmendmentItem[] = [];
+    const seenKeys = new Set<string>();
+
+    for (const w of workingLines) {
+      if (w.line.markedForRemoval) {
+        continue;
+      }
+      const lineType = w.line.type || 'EXPENSE';
+      const key = `${lineType}:${w.line.code}`;
+      seenKeys.add(key);
+      const orig = this.amendmentOriginalLinesMap.get(key);
+      const justification = this.amendmentJustifications[key] || this.amendmentJustifications[w.line.code] || '';
+
+      if (!orig) {
+        // Newly added line
+        const proposed = Number(w.line.plannedAmount) || 0;
+        diffItems.push({
+          lineId: w.line.id || w.line.code,
+          lineNumber: w.line.number || '',
+          budgetCode: w.line.code,
+          lineCode: w.line.code,
+          lineName: { pl: w.line.name?.pl || '', en: w.line.name?.en || '' },
+          newLineName: { pl: w.line.name?.pl || '', en: w.line.name?.en || '' },
+          type: lineType,
+          changeType: 'ADD_LINE',
+          currentAmount: 0,
+          previousAmount: 0,
+          proposedAmount: proposed,
+          newAmount: proposed,
+          deltaAmount: proposed,
+          difference: proposed,
+          actualAmountAtTime: 0,
+          explanation: justification,
+          justification,
+          categoryPath: w.categoryPath
+        });
+      } else {
+        const proposed = Number(w.line.plannedAmount) || 0;
+        const current = Number(orig.plannedAmount) || 0;
+        const delta = Math.round((proposed - current) * 100) / 100;
+        const nameChanged = (w.line.name?.pl || '') !== orig.name.pl || (w.line.name?.en || '') !== orig.name.en;
+        const amountChanged = Math.abs(delta) > 0.001;
+
+        if (amountChanged || nameChanged) {
+          diffItems.push({
+            lineId: orig.lineId || w.line.code,
+            lineNumber: w.line.number || orig.lineNumber || '',
+            budgetCode: w.line.code,
+            lineCode: w.line.code,
+            lineName: { pl: w.line.name?.pl || '', en: w.line.name?.en || '' },
+            oldLineName: { pl: orig.name.pl, en: orig.name.en },
+            newLineName: { pl: w.line.name?.pl || '', en: w.line.name?.en || '' },
+            type: orig.type,
+            changeType: amountChanged ? 'MODIFY_LINE' : 'RENAME_LINE',
+            currentAmount: current,
+            previousAmount: current,
+            proposedAmount: proposed,
+            newAmount: proposed,
+            deltaAmount: delta,
+            difference: delta,
+            actualAmountAtTime: orig.actualAmountAtTime,
+            explanation: justification,
+            justification,
+            categoryPath: w.categoryPath
+          });
+        }
+      }
+    }
+
+    // Lines removed in draft
+    for (const [key, orig] of this.amendmentOriginalLinesMap.entries()) {
+      if (!seenKeys.has(key)) {
+        const current = Number(orig.plannedAmount) || 0;
+        const justification = this.amendmentJustifications[key] || this.amendmentJustifications[orig.code] || '';
+        diffItems.push({
+          lineId: orig.lineId || orig.code,
+          lineNumber: orig.lineNumber || '',
+          budgetCode: orig.code,
+          lineCode: orig.code,
+          lineName: { pl: orig.name.pl, en: orig.name.en },
+          oldLineName: { pl: orig.name.pl, en: orig.name.en },
+          type: orig.type,
+          changeType: 'REMOVE_LINE',
+          currentAmount: current,
+          previousAmount: current,
+          proposedAmount: 0,
+          newAmount: 0,
+          deltaAmount: -current,
+          difference: -current,
+          actualAmountAtTime: orig.actualAmountAtTime,
+          explanation: justification,
+          justification,
+          categoryPath: orig.categoryPath
+        });
+      }
+    }
+
+    this.amendmentItemsDiff = diffItems;
+  }
+
+  get hasUnsavedAmendmentChanges(): boolean {
+    if (!this.isAmending) return false;
+    return this.buildAmendmentSnapshot() !== this.amendmentSavedSnapshot;
+  }
+
+  private buildAmendmentSnapshot(): string {
+    return JSON.stringify({
+      categories: this.amendmentWorkingCategories || [],
+      justifications: this.amendmentJustifications || {}
+    });
+  }
+
+  private refreshWorkingAmendmentState(): void {
+    this.recalculateWorkingTotals();
+    this.recomputeAmendmentDiff();
+  }
+
+  private clearLocalAmendmentSession(): void {
+    this.isAmending = false;
+    this.amendmentWorkingCategories = [];
+    this.amendmentItemsDiff = [];
+    this.amendmentJustifications = {};
+    this.amendmentSavedSnapshot = '';
+  }
+
+  async startOrContinueAmendment(): Promise<void> {
+    if (!this.budget) return;
+
+    this.amendmentOriginalLinesMap = this.buildLinesMap(this.budget.categories || []);
+
+    if (this.budget.draftAmendment && this.budget.draftAmendment.draftCategories?.length) {
+      this.amendmentWorkingCategories = JSON.parse(JSON.stringify(this.budget.draftAmendment.draftCategories));
+      this.amendmentJustifications = {};
+      for (const it of this.budget.draftAmendment.itemsDiff || []) {
+        const c = it.budgetCode || it.lineCode;
+        if (c && (it.explanation || it.justification)) {
+          const key = it.type ? `${it.type}:${c}` : c;
+          this.amendmentJustifications[key] = it.explanation || it.justification || '';
+          this.amendmentJustifications[c] = it.explanation || it.justification || '';
+        }
+      }
+    } else {
+      this.amendmentWorkingCategories = JSON.parse(JSON.stringify(this.budget.categories || []));
+      this.amendmentJustifications = {};
+    }
+
+    this.recalculateWorkingTotals();
+    this.recomputeAmendmentDiff();
+    this.amendmentSavedSnapshot = this.buildAmendmentSnapshot();
+    this.isAmending = true;
+  }
+
+  async saveDraftAmendment(silent: boolean = false): Promise<boolean> {
+    if (!this.budget || this.isSavingAmendmentDraft) return false;
+    this.isSavingAmendmentDraft = true;
+    this.recalculateWorkingTotals();
+    this.recomputeAmendmentDiff();
+
+    const draft: BudgetAmendmentDraft = {
+      id: this.budget.draftAmendment?.id || `draft_amend_${Date.now()}`,
+      updatedAt: new Date().toISOString(),
+      draftCategories: this.amendmentWorkingCategories,
+      itemsDiff: this.amendmentItemsDiff,
+      totalRevenueDelta: this.amendmentRevenueDelta,
+      totalExpenseDelta: this.amendmentExpenseDelta,
+      netBudgetDelta: this.amendmentNetDelta
+    };
+
+    try {
+      const updated = await this.financesService.saveAmendmentDraft(this.budget.year, draft, this.budget);
+      this.budget = updated;
+      this.budget.draftAmendment = updated.draftAmendment || draft;
+      this.amendmentSavedSnapshot = this.buildAmendmentSnapshot();
+      if (!silent) {
+        const toast = await this.toastCtrl.create({
+          message: this.translate.instant('FINANCES.BUDGET.DRAFT_SAVED_CAN_RESUME'),
+          duration: 2500,
+          color: 'success'
+        });
+        await toast.present();
+      }
+      return true;
+    } catch (err: any) {
+      console.error('Failed to save amendment draft:', err);
+      if (!silent) {
+        const toast = await this.toastCtrl.create({
+          message: err?.message || this.translate.instant('COMMON.SAVE_ERROR'),
+          duration: 3500,
+          color: 'danger'
+        });
+        await toast.present();
+      }
+      return false;
+    } finally {
+      this.isSavingAmendmentDraft = false;
+    }
+  }
+
+  async exitAmendmentMode(): Promise<void> {
+    if (this.isDesktopWorkspaceOpen) {
+      const canCloseDrawer = await confirmFinancesDrawerContinue(
+        this.alertCtrl,
+        this.translate,
+        this.activeBudgetDrawerEditor
+      );
+      if (!canCloseDrawer) return;
+      this.closeDesktopDrawerState();
+    }
+
+    if (!this.hasUnsavedAmendmentChanges) {
+      this.clearLocalAmendmentSession();
+      return;
+    }
+
+    const choice = await new Promise<'STAY' | 'DISCARD' | 'SAVE'>(async (resolve) => {
+      let resolved = false;
+      const done = (val: 'STAY' | 'DISCARD' | 'SAVE') => {
+        if (!resolved) {
+          resolved = true;
+          resolve(val);
+        }
+      };
+
+      const alert = await this.alertCtrl.create({
+        header: this.translate.instant('FINANCES.DOCUMENTS.UNSAVED_CHANGES_TITLE'),
+        message: this.translate.instant('FINANCES.BUDGET.UNSAVED_AMENDMENT_CHANGES_MSG'),
+        buttons: [
+          {
+            text: this.translate.instant('FINANCES.DOCUMENTS.UNSAVED_STAY_BTN'),
+            role: 'cancel',
+            handler: () => done('STAY')
+          },
+          {
+            text: this.translate.instant('FINANCES.DOCUMENTS.UNSAVED_DISCARD_BTN'),
+            role: 'destructive',
+            handler: () => done('DISCARD')
+          },
+          {
+            text: this.translate.instant('FINANCES.DOCUMENTS.UNSAVED_SAVE_BTN'),
+            handler: () => done('SAVE')
+          }
+        ]
+      });
+      await alert.present();
+    });
+
+    if (choice === 'STAY') return;
+
+    if (choice === 'SAVE') {
+      const saved = await this.saveDraftAmendment(false);
+      if (!saved) return;
+    }
+
+    this.clearLocalAmendmentSession();
+  }
+
+  async discardAmendmentDraft(): Promise<void> {
+    if (!this.budget) return;
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('FINANCES.BUDGET.CONFIRM_DISCARD_AMENDMENT_TITLE'),
+      message: this.translate.instant('FINANCES.BUDGET.CONFIRM_DISCARD_AMENDMENT_MSG'),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('FINANCES.BUDGET.DISCARD_AMENDMENT_DRAFT_BTN'),
+          role: 'destructive',
+          handler: async () => {
+            if (!this.budget) return;
+            try {
+              const updated = await this.financesService.discardAmendmentDraft(this.budget.year, this.budget);
+              this.budget = updated;
+              this.budget.draftAmendment = null;
+              this.clearLocalAmendmentSession();
+              const toast = await this.toastCtrl.create({
+                message: this.translate.instant('FINANCES.BUDGET.DISCARD_AMENDMENT_SUCCESS'),
+                duration: 2500,
+                color: 'success'
+              });
+              await toast.present();
+            } catch (err: any) {
+              console.error('Failed to discard amendment draft:', err);
+              const toast = await this.toastCtrl.create({
+                message: err?.message || this.translate.instant('COMMON.SAVE_ERROR'),
+                duration: 3500,
+                color: 'danger'
+              });
+              await toast.present();
+            }
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async openAdoptAmendmentModal(): Promise<void> {
+    if (!this.budget) return;
+    if (this.amendmentItemsDiff.length === 0) {
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.BUDGET.NO_CHANGES_TO_ADOPT'),
+        duration: 3000,
+        color: 'warning'
+      });
+      await toast.present();
+      return;
+    }
+
+    const modal = await this.modalCtrl.create({
+      component: AmendmentModalComponent,
+      componentProps: {
+        budget: this.budget,
+        year: this.budget.year,
+        itemsDiff: this.amendmentItemsDiff,
+        draftCategories: this.amendmentWorkingCategories
+      }
+    });
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+    if (data?.saved && data?.budget) {
+      this.budget = data.budget;
+      this.clearLocalAmendmentSession();
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.BUDGET.AMENDMENT_ADOPTED_SUCCESS'),
+        duration: 3000,
+        color: 'success'
+      });
+      await toast.present();
+    }
+  }
+
+  async openExportAmendmentDraftModal(): Promise<void> {
+    if (!this.budget || !this.stateService.canExport) return;
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('FINANCES.BUDGET.EXPORT_AMENDMENT_DRAFT_TITLE'),
+      message: this.translate.instant('FINANCES.BUDGET.EXPORT_AMENDMENT_DRAFT_DESC'),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('FINANCES.BUDGET.EXPORT_PDF_BTN'),
+          handler: () => {
+            this.exportAmendmentDraft('PDF');
+          }
+        },
+        {
+          text: this.translate.instant('FINANCES.BUDGET.EXPORT_CSV_BTN'),
+          handler: () => {
+            this.exportAmendmentDraft('CSV');
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  exportAmendmentDraft(format: 'PDF' | 'CSV'): void {
+    if (!this.budget || !this.stateService.canExport) return;
+    const isEn = this.app.currentLanguage === 'en';
+
+    const options: AmendmentDraftExportOptions = {
+      language: isEn ? 'en' : 'pl',
+      organisationNamePl: this.app.getBudgetOrganisation('pl'),
+      organisationNameEn: this.app.getBudgetOrganisation('en'),
+      logoUrl: this.app.getOrganisationLogo(),
+      description: this.budget.draftAmendment?.description,
+      dateFormat: this.app.dateFormat,
+      numberFormatMode: this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD'
+    };
+
+    if (format === 'PDF') {
+      const html = generateAmendmentDraftHtmlReport(this.budget, this.amendmentItemsDiff, options);
+      openPrintablePdf(html);
+    } else {
+      const csv = generateAmendmentDraftCsvContent(this.budget, this.amendmentItemsDiff, options);
+      const filename = `ESN_Poland_Projekt_Nowelizacji_${this.budget.year}.csv`;
+      downloadCsvFile(filename, csv);
+    }
+  }
+
+  onDesktopHistoryBudgetUpdated(updated: AnnualBudget): void {
+    if (!updated) return;
+    this.budget = updated;
+    this.budget.recalculateTotals();
+    this.recomputeCurrentBalances();
+  }
+
+  onDesktopHistoryViewSnapshot(ev: { snapshot: BudgetVersionSnapshot; budget?: AnnualBudget }): void {
+    if (ev?.budget) {
+      this.onDesktopHistoryBudgetUpdated(ev.budget);
+    }
+    if (ev?.snapshot) {
+      assignBudgetHierarchicalNumbers(ev.snapshot.categories);
+      this.activeSnapshotView = ev.snapshot;
+    }
+  }
+
+  async openVersionHistoryModal(): Promise<void> {
+    if (!this.budget) return;
+    if (this.isDesktopViewport) {
+      if (this.desktopDrawerMode === 'VERSION_HISTORY') return;
+      if (this.isDesktopWorkspaceOpen) {
+        const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.activeBudgetDrawerEditor);
+        if (!canSwitch) return;
+      }
+      this.highlightedLineCode = null;
+      this.desktopDrawerMode = 'VERSION_HISTORY';
+      return;
+    }
+
+    const modal = await this.modalCtrl.create({
+      component: BudgetHistoryModalComponent,
+      componentProps: {
+        budget: this.budget,
+        activeSnapshotId: this.activeSnapshotView?.id,
+        canEdit: this.canEdit && !this.isArchived
+      }
+    });
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+    if (data?.budget) {
+      this.budget = data.budget;
+      this.budget.recalculateTotals();
+      this.recomputeCurrentBalances();
+    }
+    if (data?.action === 'VIEW_SNAPSHOT' && data.snapshot) {
+      assignBudgetHierarchicalNumbers(data.snapshot.categories);
+      this.activeSnapshotView = data.snapshot;
+    }
+  }
+
+  exitSnapshotView(): void {
+    this.activeSnapshotView = null;
+  }
+
+  // ==========================================
+  // ACTIONS: EXPORT & AMENDMENT
+  // ==========================================
+
+  async openExportModal(): Promise<void> {
+    if (!this.budget || !this.stateService.canExport) return;
+    const modal = await this.modalCtrl.create({
+      component: BudgetExportModalComponent,
+      componentProps: {
+        budget: this.budget,
+        year: this.stateService.activeYear,
+        currentBalances: this.currentBalances
+      }
+    });
+    await modal.present();
+    const { data } = await modal.onDidDismiss();
+    if (data?.exported) {
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.MODALS.BUDGET_EXPORT.EXPORT_SUCCESS'),
+        duration: 3000,
+        color: 'success'
+      });
+      await toast.present();
+    }
+  }
+
+  async openAmendmentModal(): Promise<void> {
+    if (!this.budget) return;
+    const modal = await this.modalCtrl.create({
+      component: AmendmentModalComponent,
+      componentProps: {
+        budget: this.budget,
+        year: this.stateService.activeYear
+      }
+    });
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+    if (data?.saved && data?.budget) {
+      this.budget = data.budget;
+    }
+  }
+
+  // ==========================================
+  // VIEW LINKED ITEMS FOR LINE / GROUP / OOB
+  // ==========================================
+
+  private collectGroupCodeTargets(group: DynamicBudgetGroup, defaultType: BudgetLineType): BudgetLinkedCodeTarget[] {
+    const targets: BudgetLinkedCodeTarget[] = [];
+    if (group.code) {
+      targets.push({ code: group.code, lineType: defaultType });
+    }
+    const walk = (nodes: (DynamicBudgetGroup | BudgetLineItem)[] | undefined) => {
+      for (const node of nodes || []) {
+        if (isBudgetLine(node)) {
+          if (node.code) {
+            targets.push({ code: node.code, lineType: node.type || defaultType });
+          }
+        } else if (isBudgetGroup(node)) {
+          if (node.code) targets.push({ code: node.code, lineType: defaultType });
+          walk(node.items);
+        }
+      }
+    };
+    walk(group.items);
+    return targets;
+  }
+
+  private async presentLinkedItemsModal(props: Record<string, any>): Promise<void> {
+    if (this.isDesktopViewport) {
+      if (this.isDesktopWorkspaceOpen) {
+        const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.activeBudgetDrawerEditor);
+        if (!canSwitch) return;
+      }
+      this.desktopLinkedProps = { ...props };
+      this.desktopDrawerMode = 'LINKED_ITEMS';
+      return;
+    }
+
+    const modal = await this.modalCtrl.create({
+      component: BudgetLinkedItemsModalComponent,
+      componentProps: {
+        year: this.stateService.activeYear,
+        budget: this.budget,
+        canEdit: this.canEdit,
+        isArchived: this.isArchived,
+        ...props
+      },
+      cssClass: 'modal-large'
+    });
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+    if (data?.needsReload) {
+      await this.loadBudget(this.stateService.activeYear);
+    }
+  }
+
+  async openLineDetailsModal(line: BudgetLineItem, defaultType: BudgetLineType): Promise<void> {
+    if (!line?.code) return;
+    const canEditNotes = this.canEdit && !this.isArchived && !this.activeSnapshotView;
+    const canEditCode = canEditNotes && !this.isAmending;
+    const effectiveLineType = line.type || defaultType;
+    let currentLine = line;
+    const componentProps = {
+      line,
+      lineType: effectiveLineType,
+      budget: this.budget,
+      year: this.stateService.activeYear,
+      canEditNotes,
+      canEditCode,
+      validateCodeFn: (candidateCode: string) => {
+        const conflict = findCrossModuleCodeConflict({
+          code: candidateCode,
+          budget: this.budget,
+          categories: this.displayCategories,
+          sections: this.cachedSections,
+          meetings: this.cachedMeetings,
+          isEn: this.app.currentLanguage === 'en',
+          excludeBudgetLineCode: currentLine.code,
+          excludeBudgetLineType: effectiveLineType
+        });
+        return conflict ? formatCodeConflictMessage(this.translate, conflict) : null;
+      },
+      onSaveCodeRename: async (newCode: string) => {
+        if (!this.budget) return;
+        const oldCode = currentLine.code;
+        if (!oldCode || !newCode || oldCode === newCode) return;
+        currentLine.code = newCode;
+        if (this.budget.diemsBudgetLineCode === oldCode && effectiveLineType === 'EXPENSE') {
+          this.budget.diemsBudgetLineCode = newCode;
+        }
+        if (this.budget.depositsInterestBudgetLineCode === oldCode && effectiveLineType === 'REVENUE') {
+          this.budget.depositsInterestBudgetLineCode = newCode;
+        }
+        this.budget.recalculateTotals();
+        await this.saveBudgetChanges([{ oldCode, newCode, codeType: 'BUDGET_CODE', lineType: effectiveLineType }]);
+        const refreshedLine = this.budget?.findLineByCode(newCode, effectiveLineType);
+        if (refreshedLine) {
+          currentLine = refreshedLine;
+        }
+        return { budget: this.budget, line: currentLine };
+      },
+      onSaveMetadata: async (payload: { description: { pl: string; en: string }; notes: string }) => {
+        const liveTarget = (!this.isAmending && this.budget?.findLineByCode(currentLine.code, effectiveLineType)) || currentLine;
+        liveTarget.description = payload.description;
+        liveTarget.notes = payload.notes;
+        currentLine.description = payload.description;
+        currentLine.notes = payload.notes;
+        if (this.isAmending) {
+          this.refreshWorkingAmendmentState();
+        } else {
+          await this.saveBudgetChanges();
+        }
+      }
+    };
+
+    if (this.isDesktopViewport) {
+      if (this.isDesktopWorkspaceOpen) {
+        const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.activeBudgetDrawerEditor);
+        if (!canSwitch) return;
+      }
+      this.desktopLineDetailsProps = {
+        ...componentProps,
+        defaultType
+      };
+      this.desktopDrawerMode = 'LINE_DETAILS';
+      return;
+    }
+
+    const modal = await this.modalCtrl.create({
+      component: BudgetLineDetailsModalComponent,
+      componentProps,
+      cssClass: 'modal-large'
+    });
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+    if (data?.openLinkedItems) {
+      await this.openLineLinkedItemsModal(currentLine, defaultType);
+    }
+  }
+
+  async openGroupDetailsModal(
+    group: DynamicBudgetGroup,
+    secType: BudgetLineType,
+    event?: Event
+  ): Promise<void> {
+    if (event) event.stopPropagation();
+    const canEditNotes = this.canEdit && !this.isArchived && !this.activeSnapshotView;
+    const grpMetrics = this.getGroupMetrics(group, secType);
+    const componentProps = {
+      group,
+      groupMetrics: grpMetrics,
+      lineType: secType,
+      budget: this.budget,
+      year: this.stateService.activeYear,
+      canEditNotes,
+      onSaveMetadata: async (payload: { description: { pl: string; en: string }; notes: string }) => {
+        group.description = payload.description;
+        group.notes = payload.notes;
+        if (this.isAmending) {
+          this.refreshWorkingAmendmentState();
+        } else {
+          await this.saveBudgetChanges();
+        }
+      }
+    };
+
+    if (this.isDesktopViewport) {
+      if (this.isDesktopWorkspaceOpen) {
+        const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.activeBudgetDrawerEditor);
+        if (!canSwitch) return;
+      }
+      this.desktopLineDetailsProps = {
+        ...componentProps,
+        defaultType: secType
+      };
+      this.desktopDrawerMode = 'LINE_DETAILS';
+      return;
+    }
+
+    const modal = await this.modalCtrl.create({
+      component: BudgetLineDetailsModalComponent,
+      componentProps,
+      cssClass: 'modal-large'
+    });
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+    if (data?.openLinkedItems) {
+      await this.openGroupLinkedItemsModal(group, secType);
+    }
+  }
+
+  async copyBudgetCode(code: string | undefined, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    const clean = (code || '').trim();
+    if (!clean) return;
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(clean);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = clean;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+      }
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.BUDGET.CODE_COPIED', { code: clean }),
+        duration: 1800,
+        color: 'success'
+      });
+      await toast.present();
+    } catch {
+      // Clipboard write unavailable
+    }
+  }
+
+  async openLineLinkedItemsModal(line: BudgetLineItem, defaultType: BudgetLineType): Promise<void> {
+    if (!line?.code) return;
+    const isEn = this.app.currentLanguage === 'en';
+    const title = (isEn ? line.name?.en : line.name?.pl) || line.name?.pl || line.name?.en || line.code;
+    const lineType = line.type || defaultType;
+    const plannedAmount = Number(line.plannedAmount ?? ((line.budgetedAmount || 0) + (line.amendmentsDelta || 0)));
+    await this.presentLinkedItemsModal({
+      title,
+      code: line.code,
+      number: line.number,
+      lineType,
+      targets: [{ code: line.code, lineType }],
+      plannedAmount
+    });
+  }
+
+  async openGroupLinkedItemsModal(
+    group: DynamicBudgetGroup,
+    secType: BudgetLineType,
+    event?: Event
+  ): Promise<void> {
+    if (event) event.stopPropagation();
+    const isEn = this.app.currentLanguage === 'en';
+    const title = (isEn ? group.name?.en : group.name?.pl) || group.name?.pl || group.name?.en || group.code || '';
+    const targets = this.collectGroupCodeTargets(group, secType);
+    const grpMetrics = this.getGroupMetrics(group, secType);
+    await this.presentLinkedItemsModal({
+      title,
+      code: group.code,
+      number: group.number,
+      isGroup: true,
+      lineType: secType,
+      targets,
+      plannedAmount: grpMetrics.currentPlanned
+    });
+  }
+
+  async openOobLinkedItemsModal(item: OutOfBudgetCode): Promise<void> {
+    if (!item?.code) return;
+    await this.presentLinkedItemsModal({
+      title: item.name || item.code,
+      code: item.code,
+      targets: [{ code: item.code }]
+    });
+  }
+
+  // ==========================================
+  // UNBUDGETED CASH FLOWS
+  // ==========================================
+
+  showUnbudgetedDetails: boolean = false;
+
+  get unbudgetedCashFlows(): {
+    tx: BankTransactionRecord;
+    unallocatedAmount: number;
+    unallocatedAmountPln: number;
+    type: 'REVENUE' | 'EXPENSE';
+  }[] {
+    if (!this.cachedTxs || !this.cachedTxs.length) return [];
+    const eurRate = this.cachedCurrentNbpRate?.rate || this.budget?.openingBalances?.eurExchangeRate || 1;
+    const result: {
+      tx: BankTransactionRecord;
+      unallocatedAmount: number;
+      unallocatedAmountPln: number;
+      type: 'REVENUE' | 'EXPENSE';
+    }[] = [];
+
+    for (const tx of this.cachedTxs) {
+      if (tx.directBudgetLineCode || tx.directBudgetCode || (tx.directCodeSplits && tx.directCodeSplits.length > 0)) continue;
+      const allocated = (tx.settlements || []).reduce((acc, s) => acc + (Number(s.allocatedAmount) || 0), 0);
+      const absAmount = Math.abs(tx.amount || 0);
+      const remaining = Math.round((absAmount - allocated) * 100) / 100;
+      if (remaining > 0.01) {
+        const isRevenue = (tx.amount || 0) > 0 || tx.direction === 'INFLOW';
+        const rate = (tx.currency || 'PLN').toUpperCase() === 'EUR' ? (Number(tx.exchangeRate) || eurRate) : 1;
+        const remainingPln = Math.round(remaining * rate * 100) / 100;
+        result.push({
+          tx,
+          unallocatedAmount: remaining,
+          unallocatedAmountPln: remainingPln,
+          type: isRevenue ? 'REVENUE' : 'EXPENSE'
+        });
+      }
+    }
+
+    return result.sort((a, b) => {
+      const dateA = a.tx.bookingDate || a.tx.operationDate || '';
+      const dateB = b.tx.bookingDate || b.tx.operationDate || '';
+      return dateB.localeCompare(dateA);
+    });
+  }
+
+  get unbudgetedRevenues() {
+    return this.unbudgetedCashFlows.filter((f) => f.type === 'REVENUE');
+  }
+
+  get unbudgetedExpenses() {
+    return this.unbudgetedCashFlows.filter((f) => f.type === 'EXPENSE');
+  }
+
+  get unbudgetedRevenueTotalPln(): number {
+    return Math.round(this.unbudgetedRevenues.reduce((acc, f) => acc + f.unallocatedAmountPln, 0) * 100) / 100;
+  }
+
+  get unbudgetedExpenseTotalPln(): number {
+    return Math.round(this.unbudgetedExpenses.reduce((acc, f) => acc + f.unallocatedAmountPln, 0) * 100) / 100;
+  }
+
+  get unbudgetedNetResultPln(): number {
+    return Math.round((this.unbudgetedRevenueTotalPln - this.unbudgetedExpenseTotalPln) * 100) / 100;
+  }
+
+  toggleUnbudgetedDetails(): void {
+    this.showUnbudgetedDetails = !this.showUnbudgetedDetails;
+  }
+
+  jumpToTransaction(txId: string): void {
+    if (!this.budget) return;
+    this.navService.jumpTo({
+      subtab: 'TRANSACTIONS',
+      targetId: txId,
+      year: this.budget.year
+    });
+  }
+
+  // ==========================================
+  // OPENING BALANCES MANAGEMENT
+  // ==========================================
+
+  async fetchNbpEurRateForYear(year: number): Promise<{ rate: number; date: string } | null> {
+    let dateObj = new Date(year - 1, 11, 31, 12, 0, 0);
+    while (dateObj.getDay() === 0 || dateObj.getDay() === 6) {
+      dateObj.setDate(dateObj.getDate() - 1);
+    }
+
+    let attempts = 0;
+    while (attempts < 10) {
+      const y = dateObj.getFullYear();
+      const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+      const d = String(dateObj.getDate()).padStart(2, '0');
+      const dateStr = `${y}-${m}-${d}`;
+
+      try {
+        const response = await fetch(`https://api.nbp.pl/api/exchangerates/rates/A/EUR/${dateStr}?format=JSON`);
+        if (response.ok) {
+          const data = await response.json();
+          if (data && data.rates && data.rates[0]) {
+            return {
+              rate: data.rates[0].mid,
+              date: dateStr
+            };
+          }
+        }
+      } catch (err) {
+        // ignore
+      }
+      dateObj.setDate(dateObj.getDate() - 1);
+      while (dateObj.getDay() === 0 || dateObj.getDay() === 6) {
+        dateObj.setDate(dateObj.getDate() - 1);
+      }
+      attempts++;
+    }
+    return null;
+  }
+
+  async startEditingOpeningBalances(): Promise<void> {
+    if (this.isOpeningBalancesLocked) {
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.BUDGET.OPENING_BALANCES_LOCKED_TOOLTIP'),
+        duration: 3500,
+        color: 'warning'
+      });
+      await toast.present();
+      return;
+    }
+    this.isEditingOpeningBalances = true;
+    if (this.budget) {
+      this.isLoadingNbpRate = true;
+      try {
+        const nbp = await this.fetchNbpEurRateForYear(this.budget.year);
+        if (nbp) {
+          this.editingOpeningBalances.eurExchangeRate = nbp.rate;
+          this.editingOpeningBalances.eurExchangeDate = nbp.date;
+          this.onEurAmountChange();
+        }
+      } finally {
+        this.isLoadingNbpRate = false;
+      }
+    }
+  }
+
+  onEurAmountChange(): void {
+    const bEur = parseLocaleNumber(this.editingOpeningBalances.bankEur) || 0;
+    const rate = this.editingOpeningBalances.eurExchangeRate || 0;
+    if (rate > 0) {
+      this.editingOpeningBalances.bankEurInPln = Math.round(bEur * rate * 100) / 100;
+    }
+  }
+
+  cancelEditingOpeningBalances(): void {
+    this.isEditingOpeningBalances = false;
+    this.initOpeningBalancesState();
+  }
+
+  async saveOpeningBalances(): Promise<void> {
+    if (!this.budget) return;
+    const bPln = parseLocaleNumber(this.editingOpeningBalances.bankPln) || 0;
+    const bEur = parseLocaleNumber(this.editingOpeningBalances.bankEur) || 0;
+    const rate = this.editingOpeningBalances.eurExchangeRate || 0;
+    const date = this.editingOpeningBalances.eurExchangeDate || '';
+    const bEurInPln = rate > 0 ? Math.round(bEur * rate * 100) / 100 : (parseLocaleNumber(this.editingOpeningBalances.bankEurInPln) || 0);
+    const dep = parseLocaleNumber(this.editingOpeningBalances.termDepositsPln) || 0;
+
+    this.budget.openingBalances = {
+      ...this.budget.openingBalances,
+      bankPln: bPln,
+      bankPlnStartingBalance: bPln,
+      bankEurStartingBalance: bEur,
+      bankEurInPln: bEurInPln,
+      eurExchangeRate: rate,
+      eurExchangeDate: date,
+      termDepositsPln: dep,
+      termDepositsStartingBalance: dep,
+      totalOpeningBalance: bPln + bEurInPln + dep,
+      isLocked: true,
+      lockedAt: new Date().toISOString(),
+      lockedBy: this.app.currentUser?.userId || ''
+    };
+    this.budget.recalculateTotals();
+    await this.saveBudgetChanges();
+    this.recomputeCurrentBalances();
+    this.isEditingOpeningBalances = false;
+  }
+
+  private async saveBudgetChanges(
+    codeRenames?: Array<{
+      oldCode: string;
+      newCode: string;
+      codeType?: 'BUDGET_CODE' | 'OUT_OF_BUDGET_CODE';
+      lineType?: 'REVENUE' | 'EXPENSE';
+    }>
+  ): Promise<void> {
+    if (!this.budget) return;
+    const loading = await this.loadingCtrl.create({ message: this.translate.instant('FINANCES.BUDGET.SAVING') });
+    await loading.present();
+    try {
+      this.budget = await this.financesService.saveBudget(this.budget, codeRenames);
+      if (codeRenames && codeRenames.length > 0) {
+        await this.loadBudget(this.stateService.activeYear);
+      }
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.BUDGET.SAVE_SUCCESS'),
+        duration: 2500,
+        color: 'success'
+      });
+      await toast.present();
+    } catch (err: any) {
+      const toast = await this.toastCtrl.create({
+        message: err?.message || this.translate.instant('FINANCES.BUDGET.SAVE_ERROR'),
+        duration: 4000,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      await loading.dismiss();
+    }
+  }
+}

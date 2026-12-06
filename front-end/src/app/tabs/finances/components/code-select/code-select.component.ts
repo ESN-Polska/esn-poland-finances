@@ -1,0 +1,445 @@
+import {
+  Component,
+  Input,
+  Output,
+  EventEmitter,
+  OnInit,
+  OnDestroy,
+  OnChanges,
+  SimpleChanges,
+  forwardRef,
+  ElementRef,
+  ViewChild,
+  HostListener,
+  inject
+} from '@angular/core';
+import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
+import { CdkConnectedOverlay, CdkOverlayOrigin, ConnectedPosition } from '@angular/cdk/overlay';
+import { TranslateService } from '@ngx-translate/core';
+import { Subscription } from 'rxjs';
+import { FinancesService } from '../../../../services/finances.service';
+import { FinancesStateService } from '../../../../services/finances-state.service';
+import { AppService } from '../../../../app.service';
+import { isBudgetGroup, isBudgetLine, BudgetLineItem } from '@models/annual-budget.model';
+import { matchesSearch, normalizeSearchText } from '@models/search.util';
+
+export type UniversalCodeCategory = 'ALL' | 'BUDGET_LINE' | 'SECTION' | 'SUB_BUDGET' | 'OUT_OF_BUDGET';
+
+export interface UniversalCodeOption {
+  code: string;
+  lineNumber?: string;
+  name: string;
+  category: 'BUDGET_LINE' | 'SECTION' | 'SUB_BUDGET' | 'OUT_OF_BUDGET';
+  categoryLabel?: string;
+  subtitle?: string;
+  icon?: string;
+  isActive?: boolean;
+}
+
+@Component({
+  selector: 'app-code-select',
+  templateUrl: './code-select.component.html',
+  styleUrls: ['./code-select.component.scss'],
+  providers: [
+    {
+      provide: NG_VALUE_ACCESSOR,
+      useExisting: forwardRef(() => CodeSelectComponent),
+      multi: true
+    }
+  ]
+})
+export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, ControlValueAccessor {
+  private financesService = inject(FinancesService);
+  public stateService = inject(FinancesStateService);
+  public app = inject(AppService);
+  private translate = inject(TranslateService);
+  private elementRef = inject(ElementRef);
+
+  @Input() placeholder: string = '';
+  @Input() disabled: boolean = false;
+  @Input() allowClear: boolean = true;
+  @Input() year?: number;
+  @Input() allowedCategories?: ('BUDGET_LINE' | 'SECTION' | 'SUB_BUDGET' | 'OUT_OF_BUDGET')[];
+  @Input() budgetLineType?: 'REVENUE' | 'EXPENSE' | 'COST' | 'ALL' = 'ALL';
+  @Input() includeInactive: boolean = false;
+
+  @Output() codeSelected = new EventEmitter<UniversalCodeOption | null>();
+  @ViewChild('searchInput') searchInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('triggerOrigin') triggerOrigin?: CdkOverlayOrigin;
+  @ViewChild('dropdownPanel') dropdownPanel?: ElementRef<HTMLElement>;
+  @ViewChild(CdkConnectedOverlay) connectedOverlay?: CdkConnectedOverlay;
+
+  public value: string = '';
+  public isOpen: boolean = false;
+  public searchQuery: string = '';
+  public selectedCategory: UniversalCodeCategory = 'ALL';
+  public loading: boolean = false;
+  public overlayMinWidth: number = 340;
+
+  public readonly overlayPositions: ConnectedPosition[] = [
+    { originX: 'start', originY: 'bottom', overlayX: 'start', overlayY: 'top', offsetY: 6 },
+    { originX: 'end', originY: 'bottom', overlayX: 'end', overlayY: 'top', offsetY: 6 },
+    { originX: 'start', originY: 'top', overlayX: 'start', overlayY: 'bottom', offsetY: -6 },
+    { originX: 'end', originY: 'top', overlayX: 'end', overlayY: 'bottom', offsetY: -6 }
+  ];
+
+  public allOptions: UniversalCodeOption[] = [];
+  private sub?: Subscription;
+  private langSub?: Subscription;
+  private modifiedModalEl: HTMLElement | null = null;
+  private modalHadDisableClass: boolean = false;
+  private focusTimer?: ReturnType<typeof setTimeout>;
+  private scrollCaptureHandler = (event: Event) => {
+    if (!this.isOpen) return;
+    const panelEl = this.dropdownPanel?.nativeElement;
+    if (panelEl && event.target instanceof Node && panelEl.contains(event.target)) {
+      return;
+    }
+    this.connectedOverlay?.overlayRef?.updatePosition();
+  };
+
+  // ControlValueAccessor callbacks
+  private onChange: (value: string) => void = () => {};
+  private onTouched: () => void = () => {};
+
+  ngOnInit(): void {
+    this.sub = this.stateService.activeYear$.subscribe((y) => {
+      if (!this.year) {
+        this.loadCodes(y);
+      }
+    });
+    this.langSub = this.translate.onLangChange.subscribe(() => {
+      this.loadCodes(this.targetYear);
+    });
+    window.addEventListener('scroll', this.scrollCaptureHandler, true);
+    this.loadCodes(this.targetYear);
+  }
+
+  ngOnDestroy(): void {
+    this.sub?.unsubscribe();
+    this.langSub?.unsubscribe();
+    if (this.focusTimer) clearTimeout(this.focusTimer);
+    this.setModalFocusTrapDisabled(false);
+    window.removeEventListener('scroll', this.scrollCaptureHandler, true);
+  }
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if ((changes['year'] && !changes['year'].firstChange) || changes['budgetLineType'] || changes['allowedCategories']) {
+      this.loadCodes(this.targetYear);
+    }
+  }
+
+  get showCategoryChips(): boolean {
+    if (!this.allowedCategories) return true;
+    return this.allowedCategories.length > 1;
+  }
+
+  get targetYear(): number {
+    return this.year || this.stateService.activeYear || new Date().getFullYear();
+  }
+
+  // CVA Methods
+  writeValue(val: string): void {
+    this.value = val || '';
+  }
+
+  registerOnChange(fn: (value: string) => void): void {
+    this.onChange = fn;
+  }
+
+  registerOnTouched(fn: () => void): void {
+    this.onTouched = fn;
+  }
+
+  setDisabledState?(isDisabled: boolean): void {
+    this.disabled = isDisabled;
+  }
+
+  public async loadCodes(year: number): Promise<void> {
+    this.loading = true;
+    try {
+      const needMeetings = !this.allowedCategories || this.allowedCategories.includes('SUB_BUDGET');
+      const needSections = !this.allowedCategories || this.allowedCategories.includes('SECTION');
+
+      const [budget, meetings, sections] = await Promise.all([
+        this.financesService.getBudget(year).catch(() => null),
+        needMeetings ? this.financesService.getMeetings(year).catch(() => []) : Promise.resolve([]),
+        needSections ? this.financesService.getSections(year).catch(() => []) : Promise.resolve([])
+      ]);
+
+      const options: UniversalCodeOption[] = [];
+
+      // 1. Budget lines
+      if (budget && (!this.allowedCategories || this.allowedCategories.includes('BUDGET_LINE'))) {
+        const collectLines = (items: any[], type: 'REVENUE' | 'EXPENSE') => {
+          for (const item of items || []) {
+            if (isBudgetLine(item)) {
+              if (item.code) {
+                const localizedName = typeof item.name === 'string'
+                  ? item.name
+                  : (this.app.currentLanguage === 'en' ? item.name?.en : item.name?.pl) || item.name?.pl || item.name?.en || item.code;
+                options.push({
+                  code: item.code,
+                  lineNumber: item.number || undefined,
+                  name: localizedName,
+                  category: 'BUDGET_LINE',
+                  icon: type === 'REVENUE' ? 'trending-up-outline' : 'trending-down-outline',
+                  isActive: true
+                });
+              }
+            } else if (isBudgetGroup(item)) {
+              collectLines(item.items || [], type);
+            }
+          }
+        };
+
+        const isExpense = this.budgetLineType === 'EXPENSE' || this.budgetLineType === 'COST';
+        const isRevenue = this.budgetLineType === 'REVENUE';
+        const allowAll = !this.budgetLineType || this.budgetLineType === 'ALL';
+
+        for (const cat of budget.categories || []) {
+          if ((allowAll || isRevenue) && cat.revenues?.items) {
+            collectLines(cat.revenues.items, 'REVENUE');
+          }
+          if ((allowAll || isExpense) && cat.expenses?.items) {
+            collectLines(cat.expenses.items, 'EXPENSE');
+          }
+        }
+
+        // 2. Out of budget codes
+        if (!this.allowedCategories || this.allowedCategories.includes('OUT_OF_BUDGET')) {
+          const oobList = budget.outOfBudgetCodes || [];
+
+          for (const oob of oobList) {
+            if (this.includeInactive || oob.isActive !== false) {
+              options.push({
+                code: oob.code,
+                name: oob.name,
+                category: 'OUT_OF_BUDGET',
+                subtitle: oob.description || this.translate.instant('FINANCES.CODE_SELECT.SUBTITLE_OUT_OF_BUDGET'),
+                icon: 'construct-outline',
+                isActive: oob.isActive !== false
+              });
+            }
+          }
+        }
+      }
+
+      // 3. Sub-budgets (Meetings & Projects + Operational Group Sub-budget child lines)
+      const isRevenueOnlySelector = this.budgetLineType === 'REVENUE';
+      for (const m of meetings || []) {
+        const isMeetingActive = m.isActive !== false && m.status !== 'SETTLED';
+        if (m.subBudgetKind === 'GROUP') {
+          if (isRevenueOnlySelector) continue;
+          const groupDefaultExp = (m.expenseBudgetCode || m.budgetCode || '').trim();
+          const groupMeta = [m.name, m.ownerName, m.termPeriod].filter(Boolean).join(' • ');
+          for (const ln of m.lines || []) {
+            if (!ln.code) continue;
+            const isSelectedHistorical = Boolean(
+              this.value && this.value.trim().toLowerCase() === ln.code.trim().toLowerCase()
+            );
+            if (!this.includeInactive && !isMeetingActive && !isSelectedHistorical) continue;
+            const parentLine = ln.expenseBudgetCode || groupDefaultExp;
+            const lineSub = parentLine
+              ? `${groupMeta} • ${parentLine}`
+              : groupMeta;
+            options.push({
+              code: ln.code,
+              name: ln.name || ln.code,
+              category: 'SUB_BUDGET',
+              subtitle: lineSub,
+              icon: 'layers-outline',
+              isActive: isMeetingActive
+            });
+          }
+          continue;
+        }
+
+        if (m.code) {
+          const isSelectedHistorical = Boolean(
+            this.value && this.value.trim().toLowerCase() === m.code.trim().toLowerCase()
+          );
+          if (!this.includeInactive && !isMeetingActive && !isSelectedHistorical) continue;
+          const linkedCodes = [m.revenueBudgetCode, m.expenseBudgetCode || m.budgetCode]
+            .filter((c, idx, arr) => !!c && arr.indexOf(c) === idx)
+            .join(' / ');
+          options.push({
+            code: m.code,
+            name: m.name,
+            category: 'SUB_BUDGET',
+            subtitle: this.translate.instant('FINANCES.CODE_SELECT.SUBTITLE_SUB_BUDGET', {
+              lines: linkedCodes || this.translate.instant('FINANCES.CODE_SELECT.NO_LINKED_LINE')
+            }),
+            icon: 'people-outline',
+            isActive: isMeetingActive
+          });
+        }
+      }
+
+      // 4. Section subaccounts
+      for (const s of sections || []) {
+        const sCode = s.sectionCode || (s as any).code;
+        if (sCode) {
+          if (this.includeInactive || s.isActive !== false) {
+            options.push({
+              code: sCode,
+              name: s.sectionName || (s as any).name || sCode,
+              category: 'SECTION',
+              subtitle: this.translate.instant('FINANCES.CODE_SELECT.SUBTITLE_SECTION', {
+                balance: (s.saldo ?? s.currentBalance ?? 0).toFixed(2)
+              }),
+              icon: 'business-outline',
+              isActive: s.isActive !== false
+            });
+          }
+        }
+      }
+
+      this.allOptions = options;
+    } catch {
+      this.allOptions = [];
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  get filteredOptions(): UniversalCodeOption[] {
+    let list = this.allOptions;
+
+    // Filter inactive codes out of selectable dropdown (keep visible if already set in closed historical items when includeInactive is true)
+    if (!this.includeInactive) {
+      list = list.filter((o) => o.isActive !== false);
+    }
+
+    // Filter by allowed categories
+    if (this.allowedCategories && this.allowedCategories.length > 0) {
+      list = list.filter((o) => this.allowedCategories!.includes(o.category));
+    }
+
+    // Filter by active category tab
+    if (this.selectedCategory !== 'ALL') {
+      list = list.filter((o) => o.category === this.selectedCategory);
+    }
+
+    // Filter by search text
+    const query = normalizeSearchText((this.searchQuery || '').trim());
+    if (query) {
+      list = list.filter(
+        (o) =>
+          matchesSearch(o.code, query) ||
+          matchesSearch(o.lineNumber, query) ||
+          matchesSearch(o.name, query) ||
+          matchesSearch(o.subtitle, query)
+      );
+    }
+
+    return list;
+  }
+
+  get selectedOption(): UniversalCodeOption | undefined {
+    return this.allOptions.find((o) => o.code === this.value);
+  }
+
+  public getCategoryCount(cat: UniversalCodeCategory): number {
+    const visible = this.includeInactive
+      ? this.allOptions
+      : this.allOptions.filter((o) => o.isActive !== false);
+    if (cat === 'ALL') {
+      if (this.allowedCategories && this.allowedCategories.length > 0) {
+        return visible.filter((o) => this.allowedCategories!.includes(o.category)).length;
+      }
+      return visible.length;
+    }
+    return visible.filter((o) => o.category === cat).length;
+  }
+
+  public isCategoryAllowed(cat: UniversalCodeCategory): boolean {
+    if (cat === 'ALL') return true;
+    if (!this.allowedCategories || this.allowedCategories.length === 0) return true;
+    return this.allowedCategories.includes(cat);
+  }
+
+  private setModalFocusTrapDisabled(disable: boolean): void {
+    if (disable) {
+      if (this.modifiedModalEl) return;
+      const modal = this.elementRef.nativeElement?.closest?.('ion-modal') as HTMLElement | null;
+      if (modal) {
+        this.modifiedModalEl = modal;
+        this.modalHadDisableClass = modal.classList.contains('ion-disable-focus-trap');
+        if (!this.modalHadDisableClass) {
+          modal.classList.add('ion-disable-focus-trap');
+        }
+      }
+      return;
+    }
+
+    if (this.modifiedModalEl) {
+      if (!this.modalHadDisableClass) {
+        this.modifiedModalEl.classList.remove('ion-disable-focus-trap');
+      }
+      this.modifiedModalEl = null;
+      this.modalHadDisableClass = false;
+    }
+  }
+
+  private setOpenState(nextOpen: boolean): void {
+    if (this.isOpen === nextOpen) return;
+    this.isOpen = nextOpen;
+    this.setModalFocusTrapDisabled(nextOpen);
+
+    if (nextOpen) {
+      const triggerEl = this.triggerOrigin?.elementRef?.nativeElement as HTMLElement | undefined;
+      const triggerWidth = triggerEl ? triggerEl.getBoundingClientRect().width : 340;
+      const maxViewportWidth = Math.max(240, window.innerWidth - 24);
+      this.overlayMinWidth = Math.min(Math.max(triggerWidth, 340), maxViewportWidth);
+      this.searchQuery = '';
+      this.onTouched();
+    } else if (this.focusTimer) {
+      clearTimeout(this.focusTimer);
+      this.focusTimer = undefined;
+    }
+  }
+
+  public onOverlayAttach(): void {
+    if (!this.isOpen) return;
+    this.setModalFocusTrapDisabled(true);
+    this.connectedOverlay?.overlayRef?.updatePosition();
+    if (this.focusTimer) clearTimeout(this.focusTimer);
+    this.focusTimer = setTimeout(() => {
+      if (!this.isOpen) return;
+      this.searchInput?.nativeElement?.focus({ preventScroll: true });
+    }, 0);
+  }
+
+  public onOverlayDetach(): void {
+    this.setOpenState(false);
+  }
+
+  public toggleOpen(): void {
+    if (this.disabled) return;
+    this.setOpenState(!this.isOpen);
+  }
+
+  public selectCode(option: UniversalCodeOption): void {
+    this.value = option.code;
+    this.onChange(this.value);
+    this.codeSelected.emit(option);
+    this.setOpenState(false);
+    this.searchQuery = '';
+  }
+
+  public clearSelection(event?: MouseEvent): void {
+    if (event) event.stopPropagation();
+    this.value = '';
+    this.onChange('');
+    this.codeSelected.emit(null);
+  }
+
+  public onOverlayOutsideClick(event: MouseEvent): void {
+    const triggerEl = this.triggerOrigin?.elementRef?.nativeElement as HTMLElement | undefined;
+    if (triggerEl && event.target instanceof Node && triggerEl.contains(event.target)) {
+      return;
+    }
+    this.setOpenState(false);
+  }
+}

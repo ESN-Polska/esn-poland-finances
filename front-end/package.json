@@ -1,0 +1,49 @@
+{
+  "name": "esn-poland-finances",
+  "version": "1.0.0",
+  "description": "ESN Poland Finances app",
+  "scripts": {
+    "ng": "ng",
+    "start": "ionic serve --no-open --external",
+    "build": "ionic build --prod",
+    "lint": "eslint --ext .ts"
+  },
+  "private": true,
+  "dependencies": {
+    "@angular/animations": "^16.1.8",
+    "@angular/cdk": "^16.2.14",
+    "@angular/common": "^16.1.8",
+    "@angular/core": "^16.1.8",
+    "@angular/forms": "^16.1.8",
+    "@angular/platform-browser": "^16.1.8",
+    "@angular/platform-browser-dynamic": "^16.1.8",
+    "@angular/router": "^16.1.8",
+    "@capacitor/app": "5.0.6",
+    "@capacitor/browser": "^5.0.6",
+    "@capacitor/core": "^5.2.2",
+    "@capacitor/network": "^5.0.8",
+    "@capacitor/push-notifications": "^5.1.2",
+    "@fontsource/poppins": "^5.3.0",
+    "@idea-ionic/common": "7.1.4",
+    "@ionic/angular": "^7.4.1",
+    "@ionic/storage-angular": "^4.0.0",
+    "@ngx-translate/core": "^15.0.0",
+    "@ngx-translate/http-loader": "^8.0.0",
+    "date-fns": "^2.30.0",
+    "idea-toolbox": "7.0.1",
+    "ionicons": "^7.0.0",
+    "pdfjs-dist": "^3.11.174",
+    "rxjs": "~7.8.0",
+    "tslib": "^2.4.1",
+    "zone.js": "~0.13.0"
+  },
+  "devDependencies": {
+    "@angular-devkit/build-angular": "^16.1.8",
+    "@angular/cli": "^16.1.8",
+    "@angular/compiler": "^16.1.8",
+    "@angular/compiler-cli": "^16.1.8",
+    "@capacitor/cli": "5.2.2",
+    "@types/node": "^16.18.40",
+    "typescript": "5.1.6"
+  }
+}

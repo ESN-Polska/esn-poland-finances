@@ -1,0 +1,557 @@
+import { Component, OnInit } from '@angular/core';
+import { Router } from '@angular/router';
+import { AlertController, ModalController, ToastController } from '@ionic/angular';
+import { TranslateService } from '@ngx-translate/core';
+import {
+  AttachmentFile,
+  FinancialRequest,
+  FinancialRequestType,
+  RequestStatus
+} from '@models/financial-request.model';
+import { AppPermission } from '@models/configurations.model';
+import { RequestsService } from '../../../services/requests.service';
+import { AppService } from '../../../app.service';
+import { MarkPaidModalComponent } from '../markPaidModal.component';
+
+@Component({
+  selector: 'app-manage-requests',
+  templateUrl: './manage-requests.page.html',
+  styleUrls: ['./manage-requests.page.scss']
+})
+export class ManageRequestsPage implements OnInit {
+  public allRequests: FinancialRequest[] = [];
+  public filteredRequests: FinancialRequest[] = [];
+  public isLoading = true;
+  private loadPromise: Promise<void> | null = null;
+
+  public currentYear = new Date().getFullYear();
+
+  // Filter state
+  public searchQuery = '';
+  public selectedStatus: string = 'ALL';
+  public selectedType: string = 'ALL';
+  public selectedYear: string = new Date().getFullYear().toString();
+  public availableYears: number[] = [];
+
+  public readonly allStatuses: RequestStatus[] = [
+    'SUBMITTED',
+    'IN_REVIEW',
+    'CHANGES_REQUESTED',
+    'APPROVED',
+    'PAID',
+    'REJECTED'
+  ];
+
+  public readonly allTypes: FinancialRequestType[] = [
+    'INVOICE_REIMBURSEMENT',
+    'INVOICE_TO_PAY',
+    'ADVANCE_PAYMENT',
+    'DELEGATION_SETTLEMENT'
+  ];
+
+  public get canManage(): boolean {
+    const user = this.appService.currentUser;
+    if (!user) return false;
+    return (
+      user.isAdministrator ||
+      user.isManager ||
+      user.hasPermission(AppPermission.REQUESTS.PARENT) ||
+      user.hasPermission(AppPermission.REQUESTS.MANAGE)
+    );
+  }
+
+  public get canExport(): boolean {
+    const user = this.appService.currentUser;
+    if (!user) return false;
+    return (
+      user.isAdministrator ||
+      user.isManager ||
+      user.isAuditor ||
+      user.hasPermission(AppPermission.REQUESTS.PARENT) ||
+      user.hasPermission(AppPermission.REQUESTS.EXPORT)
+    );
+  }
+
+  public get canAccessManage(): boolean {
+    const user = this.appService.currentUser;
+    if (!user) return false;
+    return (
+      user.isAdministrator ||
+      user.isManager ||
+      user.isAuditor ||
+      user.hasPermission(AppPermission.REQUESTS.VIEW_ALL) ||
+      user.hasPermission(AppPermission.REQUESTS.MANAGE) ||
+      user.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
+      user.hasPermission(AppPermission.REQUESTS.PARENT)
+    );
+  }
+
+  public get canAccessPayouts(): boolean {
+    const user = this.appService.currentUser;
+    if (!user) return false;
+    return (
+      user.isAdministrator ||
+      user.isManager ||
+      user.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
+      user.hasPermission(AppPermission.REQUESTS.PARENT)
+    );
+  }
+
+  public get isAuditorOnly(): boolean {
+    return !!this.appService.currentUser?.isAuditorOnly;
+  }
+
+  // Summary Metrics scoped to active filter criteria
+  public get baseFilteredRequests(): FinancialRequest[] {
+    return this.allRequests.filter((req) => this.matchesBaseFilters(req));
+  }
+
+  public get pendingCount(): number {
+    return this.baseFilteredRequests.filter((r) => r.status === 'SUBMITTED').length;
+  }
+
+  public get inReviewCount(): number {
+    return this.baseFilteredRequests.filter((r) => r.status === 'IN_REVIEW').length;
+  }
+
+  public get changesRequestedCount(): number {
+    return this.baseFilteredRequests.filter((r) => r.status === 'CHANGES_REQUESTED').length;
+  }
+
+  public get approvedCount(): number {
+    return this.baseFilteredRequests.filter((r) => r.status === 'APPROVED').length;
+  }
+
+  public get approvedTransactionsCount(): number {
+    const approved = this.allRequests.filter((r) => r.status === 'APPROVED');
+    return this.requestsService.buildBankTransactions(approved).length;
+  }
+
+  public get paidCount(): number {
+    return this.baseFilteredRequests.filter((r) => r.status === 'PAID').length;
+  }
+
+  public get rejectedCount(): number {
+    return this.baseFilteredRequests.filter((r) => r.status === 'REJECTED').length;
+  }
+
+  private calculatePaidSumByCurrency(currency: string): number {
+    const isPln = currency.toUpperCase() === 'PLN';
+    const targetRequests = this.allRequests.filter((req) => {
+      if (req.status !== 'PAID') {
+        return false;
+      }
+      if (this.selectedType !== 'ALL' && req.requestType !== this.selectedType) {
+        return false;
+      }
+      if (this.selectedYear !== 'ALL') {
+        const reqYear = req.year || (req.createdAt ? new Date(req.createdAt).getFullYear() : null);
+        if (reqYear !== Number(this.selectedYear)) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    const sum = targetRequests.reduce((acc, r) => {
+      const amount = isPln
+        ? (typeof r.getGrossAmountPLN === 'function' ? r.getGrossAmountPLN() : ((r.currency || 'PLN').toUpperCase() === 'PLN' ? r.totalGrossAmount : 0))
+        : (typeof r.getGrossAmountEUR === 'function' ? r.getGrossAmountEUR() : ((r.currency || '').toUpperCase() === 'EUR' ? r.totalGrossAmount : 0));
+      return acc + (Number(amount) || 0);
+    }, 0);
+    return Math.round(sum * 100) / 100;
+  }
+
+  public get totalPaidAmountPLN(): number {
+    return this.calculatePaidSumByCurrency('PLN');
+  }
+
+  public get totalPaidAmountEUR(): number {
+    return this.calculatePaidSumByCurrency('EUR');
+  }
+
+  constructor(
+    private router: Router,
+    private alertCtrl: AlertController,
+    private modalCtrl: ModalController,
+    private toastCtrl: ToastController,
+    private translate: TranslateService,
+    private requestsService: RequestsService,
+    public appService: AppService
+  ) {}
+
+  public async ngOnInit(): Promise<void> {
+    if (!this.canAccessManage) {
+      await this.showToast('REQUESTS.ACCESS_DENIED', 'danger');
+      this.router.navigate(['/t/requests']);
+      return;
+    }
+    await this.loadRequests();
+  }
+
+  public async ionViewWillEnter(): Promise<void> {
+    if (!this.canAccessManage) {
+      this.router.navigate(['/t/requests']);
+      return;
+    }
+    await this.loadRequests();
+  }
+
+  public async loadRequests(): Promise<void> {
+    if (this.loadPromise) {
+      return this.loadPromise;
+    }
+
+    this.isLoading = true;
+    this.loadPromise = (async () => {
+      try {
+        const loaded = await this.requestsService.loadAllRequests();
+        this.allRequests = (loaded || []).filter((r) => r.status !== 'DRAFT');
+        this.extractAvailableYears();
+        this.applyFilters();
+      } catch (err) {
+        console.error('Failed to load requests for management', err);
+        this.showToast('REQUESTS.LOAD_ERROR', 'danger');
+      } finally {
+        this.isLoading = false;
+        this.loadPromise = null;
+      }
+    })();
+
+    return this.loadPromise;
+  }
+
+  public async doRefresh(event: any): Promise<void> {
+    try {
+      const loaded = await this.requestsService.loadAllRequests();
+      this.allRequests = (loaded || []).filter((r) => r.status !== 'DRAFT');
+      this.extractAvailableYears();
+      this.applyFilters();
+    } catch (err) {
+      console.error('Failed to refresh requests for management', err);
+      this.showToast('REQUESTS.LOAD_ERROR', 'danger');
+    } finally {
+      if (event?.target?.complete) {
+        event.target.complete();
+      }
+    }
+  }
+
+  private extractAvailableYears(): void {
+    const yearsSet = new Set<number>();
+    for (const r of this.allRequests) {
+      if (r.year) yearsSet.add(r.year);
+      else if (r.createdAt) yearsSet.add(new Date(r.createdAt).getFullYear());
+    }
+    const currentYear = new Date().getFullYear();
+    yearsSet.add(currentYear);
+    this.availableYears = Array.from(yearsSet).sort((a, b) => b - a);
+  }
+
+  private matchesBaseFilters(req: FinancialRequest): boolean {
+    // Type filter
+    if (this.selectedType !== 'ALL' && req.requestType !== this.selectedType) {
+      return false;
+    }
+
+    // Year filter
+    if (this.selectedYear !== 'ALL') {
+      const reqYear = req.year || (req.createdAt ? new Date(req.createdAt).getFullYear() : null);
+      if (reqYear !== Number(this.selectedYear)) return false;
+    }
+
+    // Search query
+    const q = this.searchQuery.trim().toLowerCase();
+    if (!q) return true;
+
+    const applicant = (req.userDisplayName || '').toLowerCase();
+    const email = (req.userEmail || '').toLowerCase();
+    const id = (req.displayId || req.requestId || '').toLowerCase();
+    const position = (req.position || '').toLowerCase();
+    const funding = (req.sourceOfFunding || '').toLowerCase();
+    const section = (typeof req.getSectionOrCountry === 'function' ? req.getSectionOrCountry() : req.section || req.country || '').toLowerCase();
+    const iban = (req.iban || '').toLowerCase();
+
+    const docMatch = req.documents?.some(
+      (d) =>
+        d.invoiceNumber?.toLowerCase().includes(q) ||
+        d.issuedBy?.toLowerCase().includes(q) ||
+        d.explanation?.toLowerCase().includes(q)
+    );
+
+    return (
+      id.includes(q) ||
+      applicant.includes(q) ||
+      email.includes(q) ||
+      position.includes(q) ||
+      funding.includes(q) ||
+      section.includes(q) ||
+      iban.includes(q) ||
+      !!docMatch
+    );
+  }
+
+  public applyFilters(): void {
+    if (this.selectedStatus === 'ALL') {
+      this.filteredRequests = this.baseFilteredRequests;
+    } else {
+      this.filteredRequests = this.baseFilteredRequests.filter((req) => req.status === this.selectedStatus);
+    }
+  }
+
+  public setStatusFilter(status: string): void {
+    this.selectedStatus = status;
+    this.applyFilters();
+  }
+
+  public clearSearch(): void {
+    this.searchQuery = '';
+    this.applyFilters();
+  }
+
+  public resetFilters(): void {
+    this.selectedStatus = 'ALL';
+    this.selectedType = 'ALL';
+    this.selectedYear = this.currentYear.toString();
+    this.searchQuery = '';
+    this.applyFilters();
+  }
+
+  public get isFiltered(): boolean {
+    return (
+      this.selectedStatus !== 'ALL' ||
+      this.selectedType !== 'ALL' ||
+      this.selectedYear !== this.currentYear.toString() ||
+      !!this.searchQuery
+    );
+  }
+
+  public viewRequest(requestId: string, event?: Event): void {
+    if (event) event.stopPropagation();
+    const [seq, year] = requestId.split('/');
+    if (year && seq) {
+      this.router.navigate(['/t/requests/view', year, seq]);
+    } else {
+      this.router.navigate(['/t/requests/view', encodeURIComponent(requestId)]);
+    }
+  }
+
+  public reviewRequest(requestId: string, event?: Event): void {
+    if (event) event.stopPropagation();
+    if (!this.canManage) {
+      this.viewRequest(requestId);
+      return;
+    }
+    const [seq, year] = requestId.split('/');
+    if (year && seq) {
+      this.router.navigate(['/t/requests/review', year, seq]);
+    } else {
+      this.router.navigate(['/t/requests/review', encodeURIComponent(requestId)]);
+    }
+  }
+
+  public openRequest(req: FinancialRequest): void {
+    if (this.canManage) {
+      this.reviewRequest(req.requestId);
+    } else {
+      this.viewRequest(req.requestId);
+    }
+  }
+
+  public exportData(): void {
+    if (!this.canExport) return;
+    this.requestsService.exportToCsv(
+      this.filteredRequests,
+      `esn-finances-requests-${this.selectedStatus.toLowerCase()}-${new Date().toISOString().slice(0, 10)}.csv`
+    );
+    this.showToast('REQUESTS.MANAGE_PANEL.EXPORT_SUCCESS', 'success');
+  }
+
+  public goBackToMyRequests(): void {
+    this.router.navigate(['/t/requests']);
+  }
+
+  public goToPayouts(): void {
+    this.router.navigate(['/t/requests/payouts']);
+  }
+
+  // --- Manager Status Actions ---
+
+  public async takeInReview(req: FinancialRequest, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!this.canManage) return;
+
+    try {
+      await this.requestsService.updateRequestStatus(
+        req.requestId,
+        'IN_REVIEW',
+        'REQUESTS.HISTORY_COMMENTS.IN_REVIEW'
+      );
+      await this.loadRequests();
+      await this.showToast('REQUESTS.MANAGE_PANEL.STATUS_UPDATED', 'success');
+    } catch (err: any) {
+      this.showToast(err.message || 'Error updating status', 'danger');
+    }
+  }
+
+  public async promptApprove(req: FinancialRequest, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!this.canManage) return;
+
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('REQUESTS.MANAGE_PANEL.APPROVE_HEADER') || 'Approve Request',
+      message: `${this.translate.instant('REQUESTS.MANAGE_PANEL.APPROVE_CONFIRM')} ${req.displayId}?`,
+      inputs: [
+        {
+          name: 'comment',
+          type: 'text',
+          placeholder: this.translate.instant('REQUESTS.MANAGE_PANEL.OPTIONAL_COMMENT') || 'Optional approval note'
+        }
+      ],
+      buttons: [
+        {
+          text: this.translate.instant('COMMON.CANCEL') || 'Cancel',
+          role: 'cancel'
+        },
+        {
+          text: this.translate.instant('REQUESTS.STATUSES.APPROVED') || 'Approve',
+          handler: async (data) => {
+            const comment = (data.comment || '').trim();
+            await this.executeStatusChange(req.requestId, 'APPROVED', comment || 'REQUESTS.HISTORY_COMMENTS.REQUEST_APPROVED');
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  public async promptRequestChanges(req: FinancialRequest, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!this.canManage) return;
+
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('REQUESTS.MANAGE_PANEL.REQUEST_CHANGES_HEADER') || 'Request Changes',
+      message: this.translate.instant('REQUESTS.MANAGE_PANEL.REQUEST_CHANGES_DESC') || 'Provide clear instructions for what needs to be changed by the applicant:',
+      inputs: [
+        {
+          name: 'remarks',
+          type: 'textarea',
+          placeholder: this.translate.instant('REQUESTS.MANAGE_PANEL.REQUIRED_CHANGES_PLACEHOLDER') || 'Explain required modifications...'
+        }
+      ],
+      buttons: [
+        {
+          text: this.translate.instant('COMMON.CANCEL') || 'Cancel',
+          role: 'cancel'
+        },
+        {
+          text: this.translate.instant('REQUESTS.MANAGE_PANEL.SEND_REQUEST_CHANGES') || 'Request Changes',
+          handler: async (data) => {
+            const remarks = (data.remarks || '').trim();
+            if (!remarks) {
+              this.showToast('REQUESTS.MANAGE_PANEL.REMARKS_REQUIRED', 'warning');
+              return false;
+            }
+            await this.executeStatusChange(req.requestId, 'CHANGES_REQUESTED', remarks, remarks);
+            return true;
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  public async promptMarkPaid(req: FinancialRequest, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!this.canManage) return;
+
+    const modal = await this.modalCtrl.create({
+      component: MarkPaidModalComponent,
+      componentProps: { request: req }
+    });
+    await modal.present();
+
+    const { data, role } = await modal.onWillDismiss();
+    if (role === 'confirm' && data) {
+      await this.executeStatusChange(
+        req.requestId,
+        'PAID',
+        data.comment || 'REQUESTS.HISTORY_COMMENTS.PAYOUT_COMPLETED',
+        undefined,
+        data.paymentConfirmationAttachment,
+        data.paymentConfirmationAttachments
+      );
+    }
+  }
+
+  public async promptReject(req: FinancialRequest, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!this.canManage) return;
+
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('REQUESTS.MANAGE_PANEL.REJECT_HEADER') || 'Reject Request',
+      message: this.translate.instant('REQUESTS.MANAGE_PANEL.REJECT_DESC') || 'Provide the rejection reason for the applicant:',
+      inputs: [
+        {
+          name: 'reason',
+          type: 'textarea',
+          placeholder: this.translate.instant('REQUESTS.MANAGE_PANEL.REJECTION_REASON_PLACEHOLDER') || 'Enter rejection reason...'
+        }
+      ],
+      buttons: [
+        {
+          text: this.translate.instant('COMMON.CANCEL') || 'Cancel',
+          role: 'cancel'
+        },
+        {
+          text: this.translate.instant('REQUESTS.STATUSES.REJECTED') || 'Reject',
+          role: 'destructive',
+          handler: async (data) => {
+            const reason = (data.reason || '').trim();
+            if (!reason) {
+              this.showToast('REQUESTS.MANAGE_PANEL.REASON_REQUIRED', 'warning');
+              return false;
+            }
+            await this.executeStatusChange(req.requestId, 'REJECTED', reason, reason);
+            return true;
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  private async executeStatusChange(
+    requestId: string,
+    newStatus: RequestStatus,
+    comment?: string,
+    adminRemarks?: string,
+    paymentConfirmationAttachment?: AttachmentFile,
+    paymentConfirmationAttachments?: AttachmentFile[]
+  ): Promise<void> {
+    try {
+      await this.requestsService.updateRequestStatus(
+        requestId,
+        newStatus,
+        comment,
+        adminRemarks,
+        paymentConfirmationAttachment,
+        paymentConfirmationAttachments
+      );
+      await this.loadRequests();
+      await this.showToast('REQUESTS.MANAGE_PANEL.STATUS_UPDATED', 'success');
+    } catch (err: any) {
+      this.showToast(err.message || 'Error updating status', 'danger');
+    }
+  }
+
+  private async showToast(messageKey: string, color: 'success' | 'warning' | 'danger'): Promise<void> {
+    const toast = await this.toastCtrl.create({
+      message: this.translate.instant(messageKey) || messageKey,
+      duration: 3500,
+      position: 'bottom',
+      color
+    });
+    await toast.present();
+  }
+}

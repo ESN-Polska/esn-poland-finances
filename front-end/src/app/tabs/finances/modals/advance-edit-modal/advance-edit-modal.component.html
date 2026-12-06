@@ -1,0 +1,361 @@
+<app-finances-drawer-shell
+  *ngIf="embeddedMode; else standardModalTpl"
+  [title]="(isNew ? 'FINANCES.ADVANCES.MODAL_ADD_TITLE' : 'FINANCES.ADVANCES.MODAL_EDIT_TITLE') | translate"
+  [isDirty]="hasUnsavedChanges()"
+  [showPaneSwitch]="false"
+  [showNavigation]="!isNew"
+  [hasPrev]="hasPrevAdvance"
+  [hasNext]="hasNextAdvance"
+  [canEdit]="canEdit"
+  [isSaving]="saving"
+  [saveLabel]="(isNew ? 'COMMON.ADD' : 'COMMON.SAVE') | translate"
+  (navigate)="navigateAdvance.emit($event)"
+  (closeClicked)="dismiss()"
+  (saveClicked)="save()"
+>
+  <ng-container *ngTemplateOutlet="advanceFormBodyTpl"></ng-container>
+</app-finances-drawer-shell>
+
+<ng-template #standardModalTpl>
+  <ion-header>
+    <ion-toolbar color="ideaToolbar">
+      <ion-title>
+        {{ (isNew ? 'FINANCES.ADVANCES.MODAL_ADD_TITLE' : 'FINANCES.ADVANCES.MODAL_EDIT_TITLE') | translate }}
+      </ion-title>
+      <ion-buttons slot="end">
+        <ion-button (click)="dismiss()">
+          <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+        </ion-button>
+      </ion-buttons>
+    </ion-toolbar>
+  </ion-header>
+
+  <ion-content class="modalContent">
+    <ng-container *ngTemplateOutlet="advanceFormBodyTpl"></ng-container>
+  </ion-content>
+
+  <ion-footer>
+    <ion-toolbar>
+      <div class="modalFooterActions">
+        <ion-button fill="clear" color="medium" (click)="dismiss()">
+          {{ 'COMMON.CANCEL' | translate }}
+        </ion-button>
+        <ion-button fill="solid" color="primary" [disabled]="!canEdit || saving" (click)="save()">
+          <ion-icon slot="start" name="save-outline"></ion-icon>
+          {{ (isNew ? 'COMMON.ADD' : 'COMMON.SAVE') | translate }}
+        </ion-button>
+      </div>
+    </ion-toolbar>
+  </ion-footer>
+</ng-template>
+
+<ng-template #advanceFormBodyTpl>
+  <div class="formContainer">
+    <!-- 1. Payout Details -->
+    <div class="formSection">
+      <h4 class="sectionHeading">{{ 'FINANCES.ADVANCES.MODAL_PAYOUT_SECTION' | translate }}</h4>
+
+      <div class="inputGrid4">
+        <div class="inputField">
+          <label class="fieldLabel" for="advNumber">{{ 'FINANCES.ADVANCES.FIELD_NUMBER' | translate }} *</label>
+          <input
+            id="advNumber"
+            type="text"
+            class="stdInput codeInput"
+            [(ngModel)]="advanceNumber"
+            [disabled]="!canEdit"
+            placeholder="01/2026"
+          />
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel" for="advPayoutDate">{{ 'FINANCES.ADVANCES.COL_DATE' | translate }} *</label>
+          <input
+            id="advPayoutDate"
+            type="date"
+            class="stdInput"
+            [(ngModel)]="payoutDate"
+            (ngModelChange)="onCurrencyOrDateChange()"
+            [disabled]="!canEdit"
+          />
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel" for="advPayoutAmt">{{ 'FINANCES.ADVANCES.FIELD_PAYOUT_AMOUNT' | translate }} ({{ currency }}) *</label>
+          <input
+            id="advPayoutAmt"
+            type="text"
+            inputmode="decimal"
+            class="stdInput amountInput"
+            [(ngModel)]="payoutAmountInput"
+            [disabled]="!canEdit"
+            placeholder="0,00"
+          />
+          <div class="fxHintText" *ngIf="currency === 'EUR' && payoutPlnValue !== null">
+            {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ payoutPlnValue | financeNumber:{ currency: 'PLN' } }}
+            <a
+              *ngIf="payoutExchangeDate"
+              class="fxRateLink"
+              [href]="'https://nbp.pl/statystyka-i-sprawozdawczosc/kursy/archiwum-kursow-srednich-tabela-a/'"
+              target="_blank"
+              rel="noopener noreferrer"
+            >({{ payoutExchangeRate | number:'1.4-4' }} • {{ payoutExchangeDate | appDate }})</a>
+          </div>
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel" for="advCurrency">{{ 'FINANCES.DEPOSITS.COL_CURRENCY' | translate }}</label>
+          <select
+            id="advCurrency"
+            class="stdInput"
+            [(ngModel)]="currency"
+            (ngModelChange)="onCurrencyOrDateChange()"
+            [disabled]="!canEdit"
+          >
+            <option value="PLN">PLN</option>
+            <option value="EUR">EUR</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="inputGrid2 recipientIbanGrid">
+        <div class="inputField">
+          <label class="fieldLabel" for="advRecipient">{{ 'FINANCES.ADVANCES.COL_RECIPIENT' | translate }} *</label>
+          <input
+            id="advRecipient"
+            type="text"
+            class="stdInput"
+            [(ngModel)]="recipientName"
+            [disabled]="!canEdit"
+            [placeholder]="'FINANCES.ADVANCES.RECIPIENT_PH' | translate"
+          />
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel" for="advIban">{{ 'FINANCES.DELEGATIONS.FIELD_IBAN' | translate }}</label>
+          <input
+            id="advIban"
+            type="text"
+            class="stdInput codeInput ibanInput"
+            [(ngModel)]="iban"
+            [disabled]="!canEdit"
+            placeholder="00 0000 0000 0000 0000 0000 0000"
+          />
+        </div>
+      </div>
+
+      <div class="inputField">
+        <label class="fieldLabel" for="advPurpose">{{ 'FINANCES.ADVANCES.COL_PURPOSE' | translate }}</label>
+        <input
+          id="advPurpose"
+          type="text"
+          class="stdInput"
+          [(ngModel)]="explanationAndBudget"
+          [disabled]="!canEdit"
+          [placeholder]="'FINANCES.ADVANCES.PURPOSE_PH' | translate"
+        />
+      </div>
+
+      <div class="inputField">
+        <label class="fieldLabel">{{ 'FINANCES.ADVANCES.FIELD_SUGGESTED_CODE' | translate }}</label>
+        <app-code-select
+          [year]="year"
+          budgetLineType="EXPENSE"
+          [disabled]="!canEdit"
+          [(ngModel)]="budgetCode"
+          [placeholder]="'FINANCES.SELECT_CODE_PH' | translate"
+        ></app-code-select>
+      </div>
+
+      <!-- Payout Bank Transaction Picker -->
+      <div class="subBlock">
+        <div class="sectionHeaderRow">
+          <span class="subBlockTitle">{{ 'FINANCES.ADVANCES.PAYOUT_TX_LABEL' | translate }}</span>
+          <ion-button
+            *ngIf="canEdit"
+            fill="outline"
+            size="small"
+            color="primary"
+            (click)="openPayoutTxPicker()"
+          >
+            <ion-icon slot="start" name="search-outline"></ion-icon>
+            {{ (payoutTxId ? 'FINANCES.DELEGATIONS.CHANGE_TX_BTN' : 'COMMON.LINK_TRANSACTION') | translate }}
+          </ion-button>
+        </div>
+
+        <div class="linkedTxCard" *ngIf="payoutTxId">
+          <div class="txCardInfo" *ngIf="linkedPayoutTx as tx; else rawPayoutTxTpl">
+            <div class="txCardTop">
+              <span class="txDate">{{ (tx.bookingDate || tx.operationDate) | appDate }}</span>
+              <strong class="txAmt negative">{{ tx.amount | financeNumber:{ currency: tx.currency, forceSign: true } }}</strong>
+            </div>
+            <div class="txParty">{{ tx.partyName || '-' }}</div>
+            <div class="txTitle" *ngIf="tx.transferTitle">{{ tx.transferTitle }}</div>
+          </div>
+          <ng-template #rawPayoutTxTpl>
+            <div class="txCardInfo">
+              <span class="txTitle">{{ payoutTxId }}</span>
+            </div>
+          </ng-template>
+          <button
+            *ngIf="canEdit"
+            type="button"
+            class="removeInlineBtn"
+            (click)="clearPayoutTx()"
+            [title]="'FINANCES.DELEGATIONS.UNLINK_TX' | translate"
+          >
+            <ion-icon name="close-circle-outline"></ion-icon>
+          </button>
+        </div>
+
+        <div class="emptyHintBox" *ngIf="!payoutTxId">
+          {{ 'FINANCES.ADVANCES.NO_PAYOUT_TX' | translate }}
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. Utilization (Auto-aggregated from Documents) -->
+    <div class="formSection" *ngIf="!isNew">
+      <div class="sectionHeaderRow">
+        <h4 class="sectionHeading">{{ 'FINANCES.ADVANCES.MODAL_UTILIZATION_SECTION' | translate }}</h4>
+        <div class="utilizationTotals">
+          <span class="uBadge gross">
+            {{ 'FINANCES.ADVANCES.COL_SETTLED_AMOUNT' | translate }}:
+            <strong>{{ usedGrossAmount | financeNumber:{ currency: currency } }}</strong>
+            <ng-container *ngIf="currency === 'EUR' && usedPlnValue !== null">
+              ({{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ usedPlnValue | financeNumber:{ currency: 'PLN' } }})
+            </ng-container>
+          </span>
+        </div>
+      </div>
+
+      <div class="docsSummaryList" *ngIf="settledDocumentSummaries.length > 0; else noDocsTpl">
+        <button
+          *ngFor="let doc of settledDocumentSummaries"
+          type="button"
+          class="docSummaryCard"
+          (click)="jumpToDocument(doc.id)"
+        >
+          <div class="docCardLeft">
+            <div class="docNumRow">
+              <ion-icon name="document-text-outline"></ion-icon>
+              <strong>{{ doc.invoiceNumber }}</strong>
+              <span class="docDate" *ngIf="doc.issuedOn">{{ doc.issuedOn | appDate }}</span>
+            </div>
+            <div class="docParty" *ngIf="doc.issuedBy">{{ doc.issuedBy }}</div>
+          </div>
+          <div class="docCardRight">
+            <span class="docGross">{{ doc.allocatedAmount | financeNumber:{ currency: doc.currency } }}</span>
+          </div>
+        </button>
+      </div>
+
+      <ng-template #noDocsTpl>
+        <div class="emptyHintBox">
+          {{ 'FINANCES.ADVANCES.NO_LINKED_DOCS_HINT' | translate }}
+        </div>
+      </ng-template>
+    </div>
+
+    <!-- 3. Final Settlement (Return / Top-Up / Zero) -->
+    <div class="formSection">
+      <div class="sectionHeaderRow">
+        <h4 class="sectionHeading">{{ 'FINANCES.ADVANCES.MODAL_SETTLEMENT_SECTION' | translate }}</h4>
+        <div class="balancePill" [class]="operationType.toLowerCase()">
+          <span>{{ operationLabelKey | translate }}:</span>
+          <strong>{{ remainingBalance | financeNumber:{ currency: currency, forceSign: true } }}</strong>
+          <span class="fxBalanceSub" *ngIf="currency === 'EUR' && remainingPlnValue !== null">
+            ({{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ remainingPlnValue | financeNumber:{ currency: 'PLN', forceSign: true } }}
+            @ {{ activeSettlementRate | number:'1.4-4' }} • {{ activeSettlementRateDate | appDate }})
+          </span>
+        </div>
+      </div>
+
+      <div class="inputGrid2">
+        <div class="inputField">
+          <label class="fieldLabel" for="advSettledDate">{{ 'FINANCES.ADVANCES.FIELD_SETTLED_DATE' | translate }}</label>
+          <input
+            id="advSettledDate"
+            type="date"
+            class="stdInput"
+            [(ngModel)]="settledDate"
+            (ngModelChange)="onCurrencyOrDateChange()"
+            [disabled]="!canEdit"
+          />
+        </div>
+
+        <div class="inputField checkboxField">
+          <label class="fieldLabel">{{ 'COMMON.STATUS' | translate }}</label>
+          <label class="settledToggleCard" [class.active]="isSettled">
+            <input
+              type="checkbox"
+              [(ngModel)]="isSettled"
+              [disabled]="!canEdit"
+            />
+            <span>{{ 'FINANCES.ADVANCES.MARK_SETTLED_LABEL' | translate }}</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Settlement Bank Transaction Picker -->
+      <div class="subBlock">
+        <div class="sectionHeaderRow">
+          <span class="subBlockTitle">{{ 'FINANCES.ADVANCES.SETTLEMENT_TX_LABEL' | translate }}</span>
+          <ion-button
+            *ngIf="canEdit"
+            fill="outline"
+            size="small"
+            color="primary"
+            (click)="openSettlementTxPicker()"
+          >
+            <ion-icon slot="start" name="search-outline"></ion-icon>
+            {{ (settlementTxId ? 'FINANCES.DELEGATIONS.CHANGE_TX_BTN' : 'COMMON.LINK_TRANSACTION') | translate }}
+          </ion-button>
+        </div>
+
+        <div class="linkedTxCard" *ngIf="settlementTxId">
+          <div class="txCardInfo" *ngIf="linkedSettlementTx as tx; else rawSettlementTxTpl">
+            <div class="txCardTop">
+              <span class="txDate">{{ (tx.bookingDate || tx.operationDate) | appDate }}</span>
+              <strong class="txAmt" [class.positive]="tx.amount > 0" [class.negative]="tx.amount < 0">
+                {{ tx.amount | financeNumber:{ currency: tx.currency, forceSign: true } }}
+              </strong>
+            </div>
+            <div class="txParty">{{ tx.partyName || '-' }}</div>
+            <div class="txTitle" *ngIf="tx.transferTitle">{{ tx.transferTitle }}</div>
+          </div>
+          <ng-template #rawSettlementTxTpl>
+            <div class="txCardInfo">
+              <span class="txTitle">{{ settlementTxId }}</span>
+            </div>
+          </ng-template>
+          <button
+            *ngIf="canEdit"
+            type="button"
+            class="removeInlineBtn"
+            (click)="clearSettlementTx()"
+            [title]="'FINANCES.DELEGATIONS.UNLINK_TX' | translate"
+          >
+            <ion-icon name="close-circle-outline"></ion-icon>
+          </button>
+        </div>
+
+        <div class="emptyHintBox" *ngIf="!settlementTxId">
+          {{ 'FINANCES.ADVANCES.NO_SETTLEMENT_TX' | translate }}
+        </div>
+      </div>
+
+      <div class="inputField">
+        <label class="fieldLabel" for="advNotes">{{ 'FINANCES.DELEGATIONS.FIELD_NOTES' | translate }}</label>
+        <textarea
+          id="advNotes"
+          class="stdTextarea"
+          rows="2"
+          [(ngModel)]="notes"
+          [disabled]="!canEdit"
+          [placeholder]="'FINANCES.ADVANCES.NOTES_PH' | translate"
+        ></textarea>
+      </div>
+    </div>
+  </div>
+</ng-template>

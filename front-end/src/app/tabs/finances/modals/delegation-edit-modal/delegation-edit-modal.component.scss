@@ -1,0 +1,468 @@
+:host-context(.workspaceRightDrawer) {
+  display: block;
+  height: 100%;
+}
+
+.modalContent {
+  --background: var(--bg-body, #f8fafc);
+}
+
+.formContainer {
+  padding: 16px 20px 140px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 820px;
+  margin: 0 auto;
+}
+
+.formSection {
+  background: var(--bg-card, #ffffff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+
+  .sectionHeading {
+    margin: 0;
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--text-dark, #0f172a);
+  }
+
+  .sectionHeaderRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+}
+
+.inputGrid2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+
+  @media (max-width: 600px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.inputGrid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+
+  @media (max-width: 640px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.inputField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.labelWithAction {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+@media (min-width: 601px) {
+  .inputGrid2 > .inputField > .fieldLabel,
+  .inputGrid2 > .inputField > .labelWithAction {
+    min-height: 20px;
+    display: flex;
+    align-items: flex-end;
+  }
+}
+
+@media (min-width: 641px) {
+  .inputGrid3 > .inputField > .fieldLabel {
+    min-height: 28px;
+    display: flex;
+    align-items: flex-end;
+  }
+}
+
+.resetDefaultBtn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--ion-color-primary, #00aeef);
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.fieldLabel {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-medium, #475569);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.fieldHint {
+  font-size: 0.74rem;
+  color: var(--ion-color-step-500, #64748b);
+
+  &.warningHint {
+    color: #d97706;
+  }
+}
+
+.stdInput,
+.stdSelect,
+.stdTextarea {
+  width: 100%;
+  border: 1px solid var(--border-color, #cbd5e1);
+  border-radius: 8px;
+  padding: 8px 11px;
+  font-size: 0.9rem;
+  background: var(--ion-color-step-50, #f8fafc);
+  color: var(--text-dark, #0f172a);
+  outline: none;
+  box-sizing: border-box;
+
+  &:focus {
+    border-color: var(--ion-color-primary, #00aeef);
+  }
+
+  &:disabled {
+    opacity: 0.65;
+  }
+}
+
+.stdTextarea {
+  resize: vertical;
+  min-height: 72px;
+  line-height: 1.45;
+}
+
+.stdInput,
+.stdSelect {
+  height: 40px;
+}
+
+.codeInput {
+  font-family: monospace;
+  font-weight: 700;
+}
+
+.ibanInput {
+  font-size: 0.84rem;
+  letter-spacing: 0;
+}
+
+.amountInput {
+  text-align: right;
+  font-weight: 700;
+}
+
+.totalSummaryPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(0, 174, 239, 0.12);
+  color: var(--ion-color-primary, #00aeef);
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.84rem;
+  font-weight: 600;
+
+  strong {
+    font-weight: 800;
+  }
+}
+
+.linkedTxCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(0, 174, 239, 0.35);
+  background: rgba(0, 174, 239, 0.06);
+
+  .txCardInfo {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .txCardTop {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    .txDate {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--ion-color-step-600, #475569);
+    }
+
+    .txAmt {
+      font-size: 0.92rem;
+      font-weight: 800;
+
+      &.negative {
+        color: #dc2626;
+      }
+    }
+  }
+
+  .txParty {
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: var(--text-dark, #0f172a);
+  }
+
+  .txTitle {
+    font-size: 0.78rem;
+    color: var(--ion-color-step-500, #64748b);
+    word-break: break-word;
+  }
+}
+
+.readOnlyInfoBadge {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--ion-color-step-500, #64748b);
+}
+
+.linkedDocsList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.linkedDocCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(14, 165, 233, 0.08);
+  border: 1px solid rgba(14, 165, 233, 0.25);
+
+  .docCardMain {
+    flex: 1;
+    min-width: 0;
+    background: transparent;
+    border: none;
+    padding: 0;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .docCardTop {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 0.84rem;
+
+    .docNum {
+      color: var(--text-dark, #0f172a);
+    }
+
+    .docAmt {
+      margin-left: auto;
+      font-weight: 800;
+      color: var(--text-dark, #0f172a);
+      white-space: nowrap;
+    }
+
+    .docJumpIcon {
+      font-size: 0.95rem;
+      color: #0284c7;
+      flex-shrink: 0;
+    }
+  }
+
+  .docCardMeta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 0.76rem;
+    color: var(--ion-color-step-500, #64748b);
+  }
+}
+
+.docBadge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+
+  &.ksef {
+    background: rgba(14, 165, 233, 0.14);
+    color: #0369a1;
+  }
+}
+
+.docCodePill {
+  font-family: monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--ion-color-step-100, #e2e8f0);
+  color: var(--ion-color-step-800, #1e293b);
+}
+
+.emptyHintBox {
+  font-size: 0.82rem;
+  color: var(--ion-color-step-500, #64748b);
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--ion-color-step-50, #f8fafc);
+  border: 1px dashed var(--ion-color-step-200, #cbd5e1);
+}
+
+.attachmentRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--ion-color-step-50, #f8fafc);
+  border: 1px solid var(--ion-color-step-200, #cbd5e1);
+
+  .attInfo {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-size: 0.86rem;
+    font-weight: 600;
+
+    ion-icon {
+      font-size: 1.15rem;
+      color: var(--ion-color-primary, #00aeef);
+      flex-shrink: 0;
+    }
+
+    .attLink {
+      color: var(--ion-color-primary, #00aeef);
+      text-decoration: underline;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+}
+
+.removeInlineBtn {
+  background: transparent;
+  border: none;
+  color: #dc2626;
+  font-size: 1.2rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px;
+  flex-shrink: 0;
+}
+
+.modalFooterActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 6px 12px;
+}
+
+:host-context(body.dark),
+body.dark {
+  .formSection {
+    background: var(--ion-card-background, #1e293b);
+    border-color: rgba(255, 255, 255, 0.1);
+
+    .sectionHeading {
+      color: #f8fafc;
+    }
+  }
+
+  .fieldLabel {
+    color: #cbd5e1;
+  }
+
+  .stdInput,
+  .stdSelect,
+  .stdTextarea {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #f8fafc;
+  }
+
+  .linkedTxCard {
+    background: rgba(0, 174, 239, 0.12);
+
+    .txParty {
+      color: #f8fafc;
+    }
+  }
+
+  .emptyHintBox,
+  .attachmentRow {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.14);
+  }
+
+  .readOnlyInfoBadge {
+    color: #94a3b8;
+  }
+
+  .linkedDocCard {
+    background: rgba(56, 189, 248, 0.12);
+    border-color: rgba(56, 189, 248, 0.32);
+
+    .docCardTop {
+      .docNum,
+      .docAmt {
+        color: #f8fafc;
+      }
+
+      .docJumpIcon {
+        color: #38bdf8;
+      }
+    }
+
+    .docCardMeta {
+      color: #cbd5e1;
+    }
+  }
+
+  .docBadge.ksef {
+    background: rgba(56, 189, 248, 0.18);
+    color: #38bdf8;
+  }
+
+  .docCodePill {
+    background: rgba(255, 255, 255, 0.12);
+    color: #e2e8f0;
+  }
+}

@@ -1,0 +1,298 @@
+.budgetChartsStudio {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.chartsControlsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 14px;
+}
+
+.controlGroup {
+  background: var(--ion-color-step-50, #f8fafc);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+
+  .controlGroupTitle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--ion-color-step-700, #334155);
+
+    ion-icon {
+      font-size: 1.05rem;
+      color: var(--ion-color-primary, #00aeef);
+    }
+  }
+}
+
+.controlFieldsRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+
+  &.titlesRow {
+    align-items: flex-end;
+  }
+
+  .fieldBox {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1 1 130px;
+    min-width: 120px;
+
+    &.wideField {
+      flex: 1.6 1 180px;
+    }
+
+    &.toggleBox {
+      flex: 0 1 auto;
+      min-width: 110px;
+      align-items: flex-start;
+
+      ion-toggle {
+        margin-top: 4px;
+        --track-background: var(--ion-color-step-250, #cbd5e1);
+        --track-background-checked: var(--ion-color-primary, #00aeef);
+      }
+    }
+
+    label {
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--ion-color-step-500, #64748b);
+    }
+
+    .studioSelect {
+      background: var(--ion-card-background, #ffffff);
+      border: 1px solid var(--ion-color-step-200, #cbd5e1);
+      border-radius: 8px;
+      --padding-start: 10px;
+      --padding-end: 8px;
+      min-height: 36px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--ion-color-step-900, #0f172a);
+    }
+
+    .studioTextInput {
+      background: var(--ion-card-background, #ffffff);
+      border: 1px solid var(--ion-color-step-200, #cbd5e1);
+      border-radius: 8px;
+      padding: 0 10px;
+      height: 36px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--ion-color-step-900, #0f172a);
+      outline: none;
+      width: 100%;
+      box-sizing: border-box;
+
+      &:focus {
+        border-color: var(--ion-color-primary, #00aeef);
+      }
+    }
+    .colorPickerGroup {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+
+      .colorPickerInput {
+        width: 36px;
+        height: 36px;
+        padding: 2px;
+        border: 1px solid var(--ion-color-step-200, #cbd5e1);
+        border-radius: 8px;
+        background: var(--ion-card-background, #ffffff);
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+
+      .colorHexInput {
+        width: 96px;
+        font-family: monospace;
+        text-transform: uppercase;
+      }
+    }
+  }
+
+  .resetTitleBtn {
+    margin: 0;
+    height: 36px;
+    width: 36px;
+  }
+}
+
+.previewContainer {
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--ion-card-background, #ffffff);
+
+  .previewToolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 10px 14px;
+    background: var(--ion-color-step-50, #f8fafc);
+    border-bottom: 1px solid var(--ion-color-step-150, #e2e8f0);
+
+    .previewHint {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.8rem;
+      font-weight: 500;
+      color: var(--ion-color-step-600, #475569);
+
+      ion-icon {
+        font-size: 1.1rem;
+        color: var(--ion-color-primary, #00aeef);
+      }
+    }
+
+    .previewActions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+
+      ion-button {
+        margin: 0;
+        --border-radius: 8px;
+        font-weight: 600;
+        font-size: 0.78rem;
+        text-transform: none;
+      }
+    }
+  }
+
+  .svgStage {
+    padding: 18px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    overflow-x: auto;
+
+    &.transparentChecker {
+      background-color: #f8fafc;
+      background-image:
+        linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
+        linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+    }
+
+    &.lightStage {
+      background: #e2e8f0;
+    }
+
+    &.darkStage {
+      background: #020617;
+    }
+
+    &.customStage {
+      background: #cbd5e1;
+    }
+
+    .svgPreviewInner {
+      width: 100%;
+      max-width: 960px;
+      display: flex;
+      justify-content: center;
+
+      ::ng-deep svg {
+        width: 100%;
+        height: auto;
+        max-height: 540px;
+      }
+    }
+
+    &.lightStage .svgPreviewInner ::ng-deep svg,
+    &.darkStage .svgPreviewInner ::ng-deep svg,
+    &.customStage .svgPreviewInner ::ng-deep svg {
+      border-radius: 10px;
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.14);
+    }
+  }
+}
+
+:host-context(body.dark),
+:host-context(.dark) {
+  .controlGroup {
+    background: #252525;
+    border-color: rgba(255, 255, 255, 0.08);
+
+    .controlGroupTitle {
+      color: #e2e8f0;
+    }
+  }
+
+  .controlFieldsRow .fieldBox {
+    label {
+      color: #94a3b8;
+    }
+
+    .studioSelect,
+    .studioTextInput,
+    .colorPickerGroup .colorPickerInput {
+      background: #1e1e1e;
+      border-color: rgba(255, 255, 255, 0.14);
+      color: #f8fafc;
+    }
+  }
+
+  .previewContainer {
+    background: #1e1e1e;
+    border-color: rgba(255, 255, 255, 0.1);
+
+    .svgStage.transparentChecker {
+      background-color: #0f172a;
+      background-image:
+        linear-gradient(45deg, #1e293b 25%, transparent 25%),
+        linear-gradient(-45deg, #1e293b 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #1e293b 75%),
+        linear-gradient(-45deg, transparent 75%, #1e293b 75%);
+    }
+
+    .svgStage.customStage {
+      background: #0f172a;
+    }
+
+    .previewToolbar {
+      background: #252525;
+      border-bottom-color: rgba(255, 255, 255, 0.08);
+
+      .previewHint {
+        color: #cbd5e1;
+      }
+
+      .previewActions {
+        ion-button[fill="outline"][color="medium"] {
+          --color: #e2e8f0;
+          --border-color: rgba(226, 232, 240, 0.35);
+        }
+
+        ion-button[fill="outline"][color="primary"] {
+          --color: #38bdf8;
+          --border-color: #38bdf8;
+        }
+      }
+    }
+  }
+}

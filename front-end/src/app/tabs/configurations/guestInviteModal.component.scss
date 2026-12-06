@@ -1,0 +1,279 @@
+.guestModalContent {
+  --background: var(--bg-body);
+}
+
+.maxWidthContainer {
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 16px 16px calc(40px + env(safe-area-inset-bottom, 0px));
+
+  @media (max-width: 600px) {
+    padding: 12px 12px calc(32px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+.expirationSegment {
+  margin-bottom: 12px;
+  --background: var(--bg-card);
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+}
+
+.customDateItem {
+  margin-bottom: 12px;
+}
+
+.currencySuffix {
+  font-weight: 600;
+  color: var(--text-medium);
+  font-size: 0.9rem;
+  padding-left: 8px;
+}
+
+.submitWrapper {
+  margin-top: 24px;
+}
+
+.actionBtn {
+  --border-radius: 8px;
+  font-weight: 600;
+}
+
+/* STEP 2: Created state */
+.createdContainer {
+  display: flex;
+  justify-content: center;
+  padding-top: 20px;
+}
+
+.successCard {
+  width: 100%;
+  max-width: 600px;
+  text-align: center;
+  background: var(--bg-card);
+  padding: 32px 24px;
+  border-radius: 16px;
+  border: 1px solid var(--border-color);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+
+  .successIconWrapper {
+    font-size: 4rem;
+    margin-bottom: 12px;
+  }
+
+  h2 {
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: var(--text-dark);
+    margin: 0 0 8px;
+  }
+
+  .successSubtitle {
+    font-size: 0.95rem;
+    color: var(--text-medium);
+    margin: 0 0 24px;
+    line-height: 1.4;
+  }
+}
+
+.linkBox {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  background: var(--bg-body);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 6px 12px;
+  margin-bottom: 16px;
+
+  @media (max-width: 600px) {
+    flex-direction: column;
+    align-items: stretch;
+
+    .copyBtn {
+      width: 100%;
+    }
+  }
+
+  .linkInput {
+    --color: var(--text-dark);
+    font-size: 0.9rem;
+    text-align: left;
+  }
+
+  .copyBtn {
+    --border-radius: 8px;
+    font-weight: 600;
+    flex-shrink: 0;
+  }
+}
+
+.emailTemplateWrapper {
+  margin-bottom: 24px;
+}
+
+.summaryCard {
+  margin: 0 0 24px;
+  border-radius: 12px;
+  border: 1px solid var(--border-color);
+  box-shadow: none;
+  background: var(--bg-body);
+  text-align: left;
+
+  .summaryRow {
+    display: flex;
+    justify-content: space-between;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border-color);
+    font-size: 0.9rem;
+
+    &:last-child {
+      border-bottom: none;
+    }
+
+    .summaryLabel {
+      color: var(--text-medium);
+      font-weight: 500;
+    }
+
+    .summaryValue {
+      color: var(--text-dark);
+      font-weight: 600;
+    }
+  }
+}
+
+.emailGuestCard {
+  margin: 0 0 24px;
+  border-radius: 12px;
+  border: 1px solid var(--border-color);
+  box-shadow: none;
+  background: var(--bg-body);
+  text-align: left;
+
+  ion-card-content {
+    padding: 12px 16px;
+  }
+
+  .emailToggleItem {
+    --padding-start: 0;
+    --inner-padding-end: 0;
+    --background: transparent;
+
+    ion-icon {
+      font-size: 1.5rem;
+      margin-right: 12px;
+    }
+
+    h3 {
+      font-weight: 600;
+      font-size: 0.95rem;
+      margin: 0 0 4px;
+    }
+
+    p {
+      font-size: 0.8rem;
+      color: var(--text-medium);
+      margin: 0;
+    }
+  }
+
+  .emailOptionsWrapper {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border-color);
+
+    .langSelectRow {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+      gap: 12px;
+
+      .langSelectLabel {
+        font-size: 0.85rem;
+        font-weight: 500;
+        color: var(--text-medium);
+        white-space: nowrap;
+      }
+
+      .guestLangSegment {
+        max-width: 260px;
+        --background: var(--surface-color, rgba(0, 0, 0, 0.04));
+
+        ion-segment-button {
+          min-height: 32px;
+          font-size: 0.8rem;
+        }
+      }
+    }
+
+    .customizeToggleItem {
+      --padding-start: 0;
+      --inner-padding-end: 0;
+      --background: transparent;
+      font-size: 0.85rem;
+
+      p {
+        font-size: 0.75rem;
+        color: var(--text-medium);
+      }
+    }
+
+    .customEmailEditor {
+      margin-top: 8px;
+      padding: 12px;
+      border-radius: 8px;
+      background: var(--surface-color, #f9fafb);
+      border: 1px solid var(--border-color);
+
+      ion-item {
+        --background: transparent;
+        --padding-start: 0;
+        --inner-padding-end: 0;
+      }
+    }
+  }
+}
+
+.doneWrapper {
+  margin-top: 16px;
+}
+
+body.dark {
+  .successCard {
+    border: none !important;
+    outline: none !important;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+  }
+
+  .linkBox {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+
+  .summaryCard,
+  .emailGuestCard {
+    border: none !important;
+    outline: none !important;
+    background: rgba(255, 255, 255, 0.04);
+  }
+
+  .summaryCard .summaryRow {
+    border-bottom-color: rgba(255, 255, 255, 0.06);
+  }
+
+  .emailGuestCard .emailOptionsWrapper {
+    border-top-color: rgba(255, 255, 255, 0.06);
+
+    .guestLangSegment {
+      --background: rgba(255, 255, 255, 0.06);
+    }
+
+    .customEmailEditor {
+      background: rgba(255, 255, 255, 0.04);
+      border-color: rgba(255, 255, 255, 0.08);
+    }
+  }
+}
+

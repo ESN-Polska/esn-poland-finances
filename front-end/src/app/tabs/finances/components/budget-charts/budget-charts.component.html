@@ -1,0 +1,347 @@
+<div class="budgetChartsStudio">
+  <!-- Controls Panel -->
+  <div class="chartsControlsGrid">
+    <!-- Left Column: Data & Chart Type -->
+    <div class="controlGroup">
+      <div class="controlGroupTitle">
+        <ion-icon name="analytics-outline"></ion-icon>
+        <span>{{ 'FINANCES.BUDGET.CHARTS.DATA_SECTION' | translate }}</span>
+      </div>
+
+      <div class="controlFieldsRow">
+        <div class="fieldBox wideField">
+          <label>{{ 'FINANCES.BUDGET.CHARTS.MODE_LABEL' | translate }}</label>
+          <ion-select
+            interface="popover"
+            [ngModel]="chartMode"
+            (ngModelChange)="onModeChange($event)"
+            class="studioSelect"
+          >
+            <ion-select-option value="STRUCTURE">{{ 'FINANCES.BUDGET.CHARTS.MODE_STRUCTURE' | translate }}</ion-select-option>
+            <ion-select-option value="REV_VS_EXP">{{ 'FINANCES.BUDGET.CHARTS.MODE_REV_VS_EXP' | translate }}</ion-select-option>
+            <ion-select-option value="PLAN_VS_EXEC">{{ 'FINANCES.BUDGET.CHARTS.MODE_PLAN_VS_EXEC' | translate }}</ion-select-option>
+            <ion-select-option value="NET_RESULT">{{ 'FINANCES.BUDGET.CHARTS.MODE_NET_RESULT' | translate }}</ion-select-option>
+            <ion-select-option *ngIf="hasPreviousYearData" value="YOY_COMPARISON">
+              {{ 'FINANCES.BUDGET.CHARTS.MODE_YOY' | translate:{ prevYear: (previousYearBudget?.year || ((budget?.year || 0) - 1)), year: budget?.year } }}
+            </ion-select-option>
+          </ion-select>
+        </div>
+
+        <div class="fieldBox">
+          <label>{{ 'FINANCES.BUDGET.CHARTS.VISUAL_TYPE_LABEL' | translate }}</label>
+          <ion-select
+            interface="popover"
+            [(ngModel)]="visualType"
+            (ngModelChange)="rebuildChart()"
+            class="studioSelect"
+          >
+            <ion-select-option *ngIf="supportsCircularVisual" value="DONUT">{{ 'FINANCES.BUDGET.CHARTS.VISUAL_DONUT' | translate }}</ion-select-option>
+            <ion-select-option *ngIf="supportsCircularVisual" value="PIE">{{ 'FINANCES.BUDGET.CHARTS.VISUAL_PIE' | translate }}</ion-select-option>
+            <ion-select-option value="BAR_V">{{ 'FINANCES.BUDGET.CHARTS.VISUAL_BAR_V' | translate }}</ion-select-option>
+            <ion-select-option value="BAR_H">{{ 'FINANCES.BUDGET.CHARTS.VISUAL_BAR_H' | translate }}</ion-select-option>
+          </ion-select>
+        </div>
+
+        <div class="fieldBox" *ngIf="chartMode === 'STRUCTURE' || chartMode === 'PLAN_VS_EXEC' || chartMode === 'YOY_COMPARISON'">
+          <label>{{ 'FINANCES.BUDGET.CHARTS.SIDE_LABEL' | translate }}</label>
+          <ion-select
+            interface="popover"
+            [(ngModel)]="dataSide"
+            (ngModelChange)="rebuildChart()"
+            class="studioSelect"
+          >
+            <ion-select-option value="EXPENSE">{{ 'COMMON.EXPENSES' | translate }}</ion-select-option>
+            <ion-select-option value="REVENUE">{{ 'COMMON.REVENUES' | translate }}</ion-select-option>
+          </ion-select>
+        </div>
+
+        <div class="fieldBox" *ngIf="chartMode === 'STRUCTURE' || chartMode === 'REV_VS_EXP' || chartMode === 'NET_RESULT'">
+          <label>{{ 'FINANCES.BUDGET.CHARTS.BASIS_LABEL' | translate }}</label>
+          <ion-select
+            interface="popover"
+            [(ngModel)]="metricBasis"
+            (ngModelChange)="rebuildChart()"
+            class="studioSelect"
+          >
+            <ion-select-option value="PLANNED">{{ 'FINANCES.BUDGET.COL_CURRENT_PLAN' | translate }}</ion-select-option>
+            <ion-select-option value="ACTUAL">{{ 'COMMON.EXECUTION' | translate }}</ion-select-option>
+          </ion-select>
+        </div>
+      </div>
+
+      <div class="controlFieldsRow">
+        <div class="fieldBox" *ngIf="supportsCategoryDetail">
+          <label>{{ 'FINANCES.BUDGET.CHARTS.SCOPE_LABEL' | translate }}</label>
+          <ion-select
+            interface="popover"
+            [(ngModel)]="scopeLevel"
+            (ngModelChange)="rebuildChart()"
+            class="studioSelect"
+          >
+            <ion-select-option value="CATEGORIES">{{ 'FINANCES.BUDGET.CHARTS.SCOPE_CATEGORIES' | translate }}</ion-select-option>
+            <ion-select-option value="CATEGORY_DETAIL">{{ 'FINANCES.BUDGET.CHARTS.SCOPE_CATEGORY_DETAIL' | translate }}</ion-select-option>
+          </ion-select>
+        </div>
+
+        <div class="fieldBox wideField" *ngIf="supportsCategoryDetail && scopeLevel === 'CATEGORY_DETAIL'">
+          <label>{{ 'FINANCES.BUDGET.CHARTS.CATEGORY_PICK_LABEL' | translate }}</label>
+          <ion-select
+            interface="popover"
+            [(ngModel)]="selectedCategoryId"
+            (ngModelChange)="rebuildChart()"
+            class="studioSelect"
+          >
+            <ion-select-option *ngFor="let c of categories" [value]="c.id">
+              {{ c.number }} {{ (app.currentLanguage === 'en' ? c.name.en : c.name.pl) || c.name.pl || c.name.en }}
+            </ion-select-option>
+          </ion-select>
+        </div>
+
+        <div class="fieldBox" *ngIf="supportsCategoryDetail && scopeLevel === 'CATEGORY_DETAIL'">
+          <label>{{ 'FINANCES.BUDGET.CHARTS.GRANULARITY_LABEL' | translate }}</label>
+          <ion-select
+            interface="popover"
+            [(ngModel)]="detailGranularity"
+            (ngModelChange)="rebuildChart()"
+            class="studioSelect"
+          >
+            <ion-select-option value="GROUPS">{{ 'FINANCES.BUDGET.CHARTS.GRANULARITY_GROUPS' | translate }}</ion-select-option>
+            <ion-select-option value="LINES">{{ 'FINANCES.BUDGET.CHARTS.GRANULARITY_LINES' | translate }}</ion-select-option>
+          </ion-select>
+        </div>
+
+        <div class="fieldBox">
+          <label>{{ 'FINANCES.BUDGET.CHARTS.SORT_LABEL' | translate }}</label>
+          <ion-select
+            interface="popover"
+            [(ngModel)]="sortBy"
+            (ngModelChange)="rebuildChart()"
+            class="studioSelect"
+          >
+            <ion-select-option value="VALUE_DESC">{{ 'FINANCES.BUDGET.CHARTS.SORT_DESC' | translate }}</ion-select-option>
+            <ion-select-option value="BUDGET_ORDER">{{ 'FINANCES.BUDGET.CHARTS.SORT_ORDER' | translate }}</ion-select-option>
+          </ion-select>
+        </div>
+
+        <div class="fieldBox" *ngIf="chartMode === 'STRUCTURE'">
+          <label>{{ 'FINANCES.BUDGET.CHARTS.OTHER_THRESHOLD_LABEL' | translate }}</label>
+          <ion-select
+            interface="popover"
+            [(ngModel)]="otherThresholdPct"
+            (ngModelChange)="rebuildChart()"
+            class="studioSelect"
+          >
+            <ion-select-option [value]="0">{{ 'FINANCES.BUDGET.CHARTS.THRESHOLD_NONE' | translate }}</ion-select-option>
+            <ion-select-option [value]="3">&lt; 3%</ion-select-option>
+            <ion-select-option [value]="5">&lt; 5%</ion-select-option>
+            <ion-select-option [value]="10">&lt; 10%</ion-select-option>
+          </ion-select>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Column: Presentation Styling -->
+    <div class="controlGroup">
+      <div class="controlGroupTitle">
+        <ion-icon name="color-palette-outline"></ion-icon>
+        <span>{{ 'FINANCES.BUDGET.CHARTS.STYLE_SECTION' | translate }}</span>
+      </div>
+
+      <div class="controlFieldsRow">
+        <div class="fieldBox">
+          <label>{{ 'FINANCES.BUDGET.CHARTS.LANG_LABEL' | translate }}</label>
+          <ion-select
+            interface="popover"
+            [(ngModel)]="chartLang"
+            (ngModelChange)="onLangChange()"
+            class="studioSelect"
+          >
+            <ion-select-option value="pl">Polski (PL)</ion-select-option>
+            <ion-select-option value="en">English (EN)</ion-select-option>
+          </ion-select>
+        </div>
+
+        <div class="fieldBox">
+          <label>{{ 'FINANCES.BUDGET.CHARTS.BG_LABEL' | translate }}</label>
+          <ion-select
+            interface="popover"
+            [(ngModel)]="bgTheme"
+            (ngModelChange)="renderSvgOnly()"
+            class="studioSelect"
+          >
+            <ion-select-option value="TRANSPARENT">{{ 'FINANCES.BUDGET.CHARTS.BG_TRANSPARENT' | translate }}</ion-select-option>
+            <ion-select-option value="LIGHT">{{ 'FINANCES.BUDGET.CHARTS.BG_LIGHT' | translate }}</ion-select-option>
+            <ion-select-option value="DARK">{{ 'FINANCES.BUDGET.CHARTS.BG_DARK' | translate }}</ion-select-option>
+            <ion-select-option value="CUSTOM">{{ 'FINANCES.BUDGET.CHARTS.BG_CUSTOM' | translate }}</ion-select-option>
+          </ion-select>
+        </div>
+
+        <div class="fieldBox" *ngIf="bgTheme === 'CUSTOM'">
+          <label>{{ 'FINANCES.BUDGET.CHARTS.BG_CUSTOM_COLOR_LABEL' | translate }}</label>
+          <div class="colorPickerGroup">
+            <input
+              type="color"
+              class="colorPickerInput"
+              [ngModel]="customBgColor"
+              (ngModelChange)="onCustomBgColorInput($event)"
+            />
+            <input
+              type="text"
+              class="studioTextInput colorHexInput"
+              [ngModel]="customBgColor"
+              (ngModelChange)="onCustomBgColorInput($event)"
+              maxlength="7"
+              placeholder="#EEF2FF"
+            />
+          </div>
+        </div>
+
+        <div class="fieldBox">
+          <label>{{ 'FINANCES.BUDGET.CHARTS.PALETTE_LABEL' | translate }}</label>
+          <ion-select
+            interface="popover"
+            [(ngModel)]="palette"
+            (ngModelChange)="renderSvgOnly()"
+            class="studioSelect"
+          >
+            <ion-select-option value="ESN">{{ 'FINANCES.BUDGET.CHARTS.PALETTE_ESN' | translate }}</ion-select-option>
+            <ion-select-option value="CLASSIC">{{ 'FINANCES.BUDGET.CHARTS.PALETTE_CLASSIC' | translate }}</ion-select-option>
+            <ion-select-option value="MONOCHROME">{{ 'FINANCES.BUDGET.CHARTS.PALETTE_MONO' | translate }}</ion-select-option>
+          </ion-select>
+        </div>
+
+        <div class="fieldBox">
+          <label>{{ 'FINANCES.BUDGET.CHARTS.RATIO_LABEL' | translate }}</label>
+          <ion-select
+            interface="popover"
+            [(ngModel)]="aspectRatio"
+            (ngModelChange)="renderSvgOnly()"
+            class="studioSelect"
+          >
+            <ion-select-option value="WIDE">16:9 ({{ 'FINANCES.BUDGET.CHARTS.RATIO_WIDE' | translate }})</ion-select-option>
+            <ion-select-option value="STANDARD">4:3</ion-select-option>
+            <ion-select-option value="SQUARE">1:1</ion-select-option>
+          </ion-select>
+        </div>
+      </div>
+
+      <div class="controlFieldsRow">
+        <div class="fieldBox">
+          <label>{{ 'FINANCES.BUDGET.CHARTS.LABELS_DISPLAY' | translate }}</label>
+          <ion-select
+            interface="popover"
+            [(ngModel)]="labelDisplay"
+            (ngModelChange)="renderSvgOnly()"
+            class="studioSelect"
+          >
+            <ion-select-option value="BOTH">{{ 'FINANCES.BUDGET.CHARTS.LABELS_BOTH' | translate }}</ion-select-option>
+            <ion-select-option value="AMOUNT">{{ 'FINANCES.BUDGET.CHARTS.LABELS_AMOUNT' | translate }}</ion-select-option>
+            <ion-select-option value="PERCENT">{{ 'FINANCES.BUDGET.CHARTS.LABELS_PERCENT' | translate }}</ion-select-option>
+            <ion-select-option value="NONE">{{ 'FINANCES.BUDGET.CHARTS.LABELS_NONE' | translate }}</ion-select-option>
+          </ion-select>
+        </div>
+
+        <div class="fieldBox">
+          <label>{{ 'FINANCES.BUDGET.CHARTS.LEGEND_LABEL' | translate }}</label>
+          <ion-select
+            interface="popover"
+            [(ngModel)]="legendPosition"
+            (ngModelChange)="renderSvgOnly()"
+            class="studioSelect"
+          >
+            <ion-select-option value="RIGHT">{{ 'FINANCES.BUDGET.CHARTS.LEGEND_RIGHT' | translate }}</ion-select-option>
+            <ion-select-option value="BOTTOM">{{ 'FINANCES.BUDGET.CHARTS.LEGEND_BOTTOM' | translate }}</ion-select-option>
+            <ion-select-option value="NONE">{{ 'FINANCES.BUDGET.CHARTS.LEGEND_NONE' | translate }}</ion-select-option>
+          </ion-select>
+        </div>
+
+        <div class="fieldBox toggleBox">
+          <label>{{ 'FINANCES.BUDGET.CHARTS.COMPACT_NUMS' | translate }}</label>
+          <ion-toggle [(ngModel)]="compactNumbers" (ngModelChange)="renderSvgOnly()" color="primary"></ion-toggle>
+        </div>
+
+        <div class="fieldBox toggleBox" *ngIf="visualType === 'BAR_V' || visualType === 'BAR_H'">
+          <label>{{ 'FINANCES.BUDGET.CHARTS.SHOW_GRID' | translate }}</label>
+          <ion-toggle [(ngModel)]="showGrid" (ngModelChange)="renderSvgOnly()" color="primary"></ion-toggle>
+        </div>
+      </div>
+
+      <!-- Editable Title & Subtitle -->
+      <div class="controlFieldsRow titlesRow">
+        <div class="fieldBox wideField">
+          <label>{{ 'FINANCES.BUDGET.CHARTS.TITLE_INPUT_LABEL' | translate }}</label>
+          <input
+            type="text"
+            class="studioTextInput"
+            [(ngModel)]="chartTitle"
+            (ngModelChange)="onTitleInput()"
+          />
+        </div>
+        <div class="fieldBox wideField">
+          <label>{{ 'FINANCES.BUDGET.CHARTS.SUBTITLE_INPUT_LABEL' | translate }}</label>
+          <input
+            type="text"
+            class="studioTextInput"
+            [(ngModel)]="chartSubtitle"
+            (ngModelChange)="onSubtitleInput()"
+          />
+        </div>
+        <ion-button
+          *ngIf="isCustomTitle || isCustomSubtitle"
+          fill="clear"
+          size="small"
+          color="medium"
+          class="resetTitleBtn"
+          (click)="resetAutoTitles()"
+          [title]="'FINANCES.BUDGET.CHARTS.RESET_TITLES' | translate"
+        >
+          <ion-icon slot="icon-only" name="refresh-outline"></ion-icon>
+        </ion-button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Action Toolbar & Preview -->
+  <div class="previewContainer">
+    <div class="previewToolbar">
+      <div class="previewHint">
+        <ion-icon name="easel-outline"></ion-icon>
+        <span>{{ 'FINANCES.BUDGET.CHARTS.PREVIEW_HINT' | translate }}</span>
+      </div>
+
+      <div class="previewActions">
+        <ion-button
+          fill="solid"
+          size="small"
+          color="primary"
+          (click)="copyPngToClipboard()"
+          [disabled]="isCopyingPng"
+        >
+          <ion-spinner *ngIf="isCopyingPng" name="crescent" slot="start"></ion-spinner>
+          <ion-icon *ngIf="!isCopyingPng" slot="start" name="copy-outline"></ion-icon>
+          {{ 'FINANCES.BUDGET.CHARTS.COPY_PNG_BTN' | translate }}
+        </ion-button>
+
+        <ion-button fill="outline" size="small" color="primary" (click)="downloadPng()">
+          <ion-icon slot="start" name="image-outline"></ion-icon>
+          {{ 'FINANCES.BUDGET.CHARTS.DOWNLOAD_PNG_BTN' | translate }}
+        </ion-button>
+
+        <ion-button fill="outline" size="small" color="medium" (click)="downloadSvg()">
+          <ion-icon slot="start" name="code-slash-outline"></ion-icon>
+          {{ 'FINANCES.BUDGET.CHARTS.DOWNLOAD_SVG_BTN' | translate }}
+        </ion-button>
+      </div>
+    </div>
+
+    <div
+      class="svgStage"
+      [class.transparentChecker]="bgTheme === 'TRANSPARENT'"
+      [class.darkStage]="bgTheme === 'DARK'"
+      [class.lightStage]="bgTheme === 'LIGHT'"
+      [class.customStage]="bgTheme === 'CUSTOM'"
+    >
+      <div class="svgPreviewInner" [innerHTML]="safeSvgHtml"></div>
+    </div>
+  </div>
+</div>

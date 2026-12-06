@@ -1,0 +1,439 @@
+<div class="fiscalSubtabContainer" [class.workspaceOpen]="isDesktopWorkspaceOpen">
+  <div class="loadingWrapper" *ngIf="loading">
+    <ion-spinner name="crescent" color="primary"></ion-spinner>
+    <p>{{ 'FINANCES.FISCAL.LOADING' | translate }}</p>
+  </div>
+
+  <div *ngIf="!loading && !isDesktopWorkspaceOpen" class="fiscalContent">
+    <ng-container *ngTemplateOutlet="fiscalMainContentTpl"></ng-container>
+  </div>
+
+  <app-finances-split-workspace
+    *ngIf="!loading && isDesktopWorkspaceOpen && desktopActiveMonthReport"
+    [leftPaneMode]="desktopLeftPaneMode"
+    (viewportShrink)="onDesktopViewportShrink()"
+  >
+    <div workspace-left class="fiscalContent">
+      <ng-container *ngTemplateOutlet="fiscalMainContentTpl"></ng-container>
+    </div>
+
+    <app-document-attachment-preview
+      workspace-preview
+      [attachments]="desktopMonthAttachments"
+      contextType="fiscal"
+      [contextId]="desktopActiveMonthReport.id"
+      [invoiceLabel]="desktopActiveMonthReport.getMonthName(app.currentLanguage) + ' ' + desktopActiveMonthReport.year"
+      [canEdit]="canEdit && !isArchived"
+      [activeTargetLabel]="drawerEditorRef?.activeOcrFieldLabel || ''"
+      [activeTargetKind]="drawerEditorRef?.activeOcrFieldKind || null"
+      (switchToTable)="onLeftPaneModeChange('TABLE')"
+      (ocrTextClicked)="drawerEditorRef?.applyOcrClickedText($event.text, $event.append)"
+    ></app-document-attachment-preview>
+
+    <app-fiscal-daily-report-modal
+      workspace-drawer
+      [embeddedMode]="true"
+      [monthReport]="desktopActiveMonthReport"
+      [dailyReport]="desktopActiveDailyReport"
+      [dailyIndex]="desktopActiveDailyIndex"
+      [canEdit]="canEdit && !isArchived"
+      [hasMonthAttachment]="hasDesktopMonthAttachment"
+      [leftPaneMode]="desktopLeftPaneMode"
+      [hasPrevReport]="hasPrevDesktopDaily"
+      [hasNextReport]="hasNextDesktopDaily"
+      (leftPaneModeChange)="onLeftPaneModeChange($event)"
+      (navigateReport)="onNavigateSiblingDaily($event)"
+      (savedReport)="onDesktopDailySaved($event)"
+      (closedPanel)="onDesktopPanelClosed($event)"
+    ></app-fiscal-daily-report-modal>
+  </app-finances-split-workspace>
+
+  <ng-template #fiscalMainContentTpl>
+    <!-- Top Month Selector -->
+    <div class="monthsScrollWrapper">
+      <div class="monthsRow">
+        <button
+          type="button"
+          class="monthTabBtn"
+          *ngFor="let rep of reports"
+          [class.active]="selectedMonthReport?.id === rep.id"
+          (click)="selectMonth(rep)"
+        >
+          <span class="mName">
+            {{ rep.getMonthName(app.currentLanguage) }}
+            <ion-icon
+              *ngIf="rep.reportAttachment?.url || rep.reportAttachment?.s3Key"
+              name="attach-outline"
+              class="mAttachIcon"
+            ></ion-icon>
+          </span>
+          <span class="mTotal">{{ rep.grossTotal | financeNumber:{ currency: 'PLN', minDecimals: 0, maxDecimals: 0 } }}</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Month Summary Card -->
+    <div class="monthDetailsCard" *ngIf="selectedMonthReport">
+      <div class="monthCardHeader">
+        <div class="headerLeft">
+          <h3>{{ 'FINANCES.FISCAL.TITLE_MONTH' | translate:{ month: selectedMonthReport.getMonthName(app.currentLanguage), year: selectedMonthReport.year } }}</h3>
+          <p>{{ 'FINANCES.FISCAL.SUBTITLE' | translate }}</p>
+        </div>
+        <div class="headerRight" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportFiscalMonth('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
+            <ion-icon slot="start" name="download-outline"></ion-icon>
+            CSV
+          </ion-button>
+          <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportFiscalMonth('PDF')" [title]="'FINANCES.EXPORT.PDF_TITLE' | translate">
+            <ion-icon slot="start" name="document-text-outline"></ion-icon>
+            PDF
+          </ion-button>
+          <ion-button *ngIf="canEdit && !isArchived" fill="outline" size="small" color="primary" (click)="addDailyReport(selectedMonthReport)">
+            <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+            {{ 'FINANCES.FISCAL.ADD_DAILY_BTN' | translate }}
+          </ion-button>
+        </div>
+      </div>
+
+      <!-- Totals row -->
+      <div class="totalsRow">
+        <div class="totalCol">
+          <span class="lbl">{{ 'FINANCES.FISCAL.GROSS_SALES' | translate }}</span>
+          <span class="val">{{ selectedMonthReport.grossTotal | financeNumber:{ currency: 'PLN' } }}</span>
+        </div>
+        <div class="totalCol">
+          <span class="lbl">{{ 'FINANCES.FISCAL.VAT_TAX' | translate }}</span>
+          <span class="val">{{ selectedMonthReport.vatTotal | financeNumber:{ currency: 'PLN' } }}</span>
+        </div>
+        <div class="totalCol">
+          <span class="lbl">{{ 'FINANCES.FISCAL.NET_SALES' | translate }}</span>
+          <span class="val">{{ selectedMonthReport.netTotal | financeNumber:{ currency: 'PLN' } }}</span>
+        </div>
+      </div>
+
+      <!-- Daily Reports Table -->
+      <div class="dailyTableWrapper" *ngIf="selectedMonthReport.dailyReports?.length">
+        <table class="dailyTable">
+          <thead>
+            <tr>
+              <th>{{ 'FINANCES.FISCAL.COL_REPORT_NO' | translate }}</th>
+              <th>{{ 'COMMON.SALE_DATE' | translate }}</th>
+              <th>{{ 'FINANCES.FISCAL.COL_PRINT_DATE' | translate }}</th>
+              <th style="text-align: right">{{ 'FINANCES.FISCAL.COL_GROSS' | translate }}</th>
+              <th style="text-align: right">{{ 'FINANCES.FISCAL.COL_VAT' | translate }}</th>
+              <th style="text-align: right">{{ 'FINANCES.FISCAL.COL_NET' | translate }}</th>
+              <th>{{ 'FINANCES.DOCUMENTS.COL_ALLOC' | translate }}</th>
+              <th>{{ 'COMMON.LINKED' | translate }}</th>
+              <th style="text-align: center">{{ 'COMMON.STATUS' | translate }}</th>
+              <th>{{ 'COMMON.NOTES' | translate }}</th>
+              <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'COMMON.ACTIONS' | translate }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              *ngFor="let d of sortedDailyReports"
+              [id]="'fiscal-daily-' + d.id"
+              [class.highlightedRow]="highlightedDailyId === d.id"
+              [class.activeDesktopRow]="isDesktopWorkspaceOpen && desktopActiveDailyReport?.id === d.id"
+              (click)="editDailyReport(selectedMonthReport, d, getDailyReportOriginalIndex(d))"
+              class="clickableRow"
+            >
+              <td style="font-weight: 700">{{ d.reportNumber || d.dailyReportNumber }}</td>
+              <td>{{ d.saleDate | appDate }}</td>
+              <td>{{ d.printDate | appDate }}</td>
+              <td style="text-align: right; font-weight: 700">{{ d.grossAmount | financeNumber }}</td>
+              <td style="text-align: right">{{ d.vatAmount | financeNumber }}</td>
+              <td style="text-align: right">{{ d.netAmount | financeNumber }}</td>
+              <td class="colAlloc">
+                <span class="unassignedBadge" *ngIf="!d.codeAllocations?.length">
+                  {{ 'FINANCES.TRANSACTIONS.UNASSIGNED' | translate }}
+                </span>
+
+                <button
+                  *ngIf="d.codeAllocations?.length === 1"
+                  type="button"
+                  class="codeBadgeBtn"
+                  (click)="jumpToBudgetLine(d.codeAllocations![0].code || d.codeAllocations![0].linkedCode, $event)"
+                  [title]="('FINANCES.DOCUMENTS.JUMP_BUDGET_TITLE' | translate:{ code: d.codeAllocations![0].code || d.codeAllocations![0].linkedCode }) + ' • ' + (getDailyAllocationDisplayAmount(d, d.codeAllocations![0]) | financeNumber:{ currency: 'PLN' })"
+                >
+                  <ion-icon name="pricetag-outline"></ion-icon>
+                  <span>{{ d.codeAllocations![0].code || d.codeAllocations![0].linkedCode }}</span>
+                </button>
+
+                <div class="splitAllocGroup" *ngIf="d.codeAllocations && d.codeAllocations.length > 1">
+                  <button
+                    *ngFor="let a of d.codeAllocations"
+                    type="button"
+                    class="codeBadgeBtn splitBadge"
+                    (click)="jumpToBudgetLine(a.code || a.linkedCode, $event)"
+                    [title]="'FINANCES.DOCUMENTS.JUMP_BUDGET_TITLE' | translate:{ code: a.code || a.linkedCode }"
+                  >
+                    <ion-icon name="git-branch-outline"></ion-icon>
+                    <span>{{ a.code || a.linkedCode }}</span>
+                    <span class="splitAmt">{{ getDailyAllocationDisplayAmount(d, a) | financeNumber:{ currency: 'PLN' } }}</span>
+                  </button>
+                </div>
+              </td>
+              <td class="colLinked">
+                <div *ngIf="d.linkedTransactions?.length; else dailyUnassignedTxTpl" class="linkedTxGroup">
+                  <button
+                    *ngFor="let lt of d.linkedTransactions"
+                    type="button"
+                    class="linkedPillBtn txPill"
+                    (click)="jumpToTransaction(lt.txId, lt.date, $event)"
+                    [title]="getLinkedTxTooltip(lt)"
+                  >
+                    <ion-icon name="swap-horizontal-outline"></ion-icon>
+                    <span class="pillText" *ngIf="lt.date; else txFallbackTpl">{{ lt.date | appDate }}</span>
+                    <ng-template #txFallbackTpl>
+                      <span class="pillText">{{ lt.counterparty || lt.transferTitle || (lt.txId | slice:0:10) }}</span>
+                    </ng-template>
+                    <span class="pillAmt" *ngIf="shouldShowDailyLinkedTxAmount(d, lt)">
+                      {{ lt.amount | number:'1.2-2' }} PLN
+                    </span>
+                  </button>
+                </div>
+                <ng-template #dailyUnassignedTxTpl>
+                  <span class="unassignedBadge">
+                    {{ 'FINANCES.TRANSACTIONS.UNASSIGNED' | translate }}
+                  </span>
+                </ng-template>
+              </td>
+              <td style="text-align: center">
+                <span
+                  class="docStatusBadge"
+                  [class.paid]="isDailyPaid(d)"
+                  [class.discrepancy]="isDailyDiscrepancy(d)"
+                  [class.partially_paid]="isDailyPartiallyPaid(d)"
+                  [class.unpaid]="!isDailyDiscrepancy(d) && !isDailyPaid(d) && !isDailyPartiallyPaid(d)"
+                  [title]="getDailyDiscrepancyTooltip(d)"
+                >
+                  {{
+                    isDailyDiscrepancy(d) ? ('FINANCES.DOCUMENTS.STATUS_DISCREPANCY' | translate) :
+                    isDailyPaid(d) ? ('FINANCES.DOCUMENTS.STATUS_PAID' | translate) :
+                    isDailyPartiallyPaid(d) ? ('FINANCES.DOCUMENTS.STATUS_PARTIALLY_PAID' | translate:{ paid: (d.paidAmount | number:'1.2-2'), gross: (d.grossAmount | number:'1.2-2'), currency: 'PLN' }) :
+                    ('FINANCES.DOCUMENTS.STATUS_UNPAID' | translate)
+                  }}
+                </span>
+              </td>
+              <td class="colNotes">
+                <span class="notesCellText" [class.empty]="!d.notes">{{ d.notes || '-' }}</span>
+              </td>
+              <td class="colActions" *ngIf="canEdit && !isArchived" (click)="$event.stopPropagation()">
+                <div class="actionsRow">
+                  <button
+                    type="button"
+                    class="actionIconBtn"
+                    (click)="editDailyReport(selectedMonthReport, d, getDailyReportOriginalIndex(d), $event)"
+                    [title]="'COMMON.EDIT' | translate"
+                  >
+                    <ion-icon name="create-outline"></ion-icon>
+                  </button>
+                  <button
+                    type="button"
+                    class="actionIconBtn dangerBtn"
+                    (click)="deleteDailyReport(selectedMonthReport, d, getDailyReportOriginalIndex(d), $event)"
+                    [title]="'COMMON.DELETE' | translate"
+                  >
+                    <ion-icon name="trash-outline"></ion-icon>
+                  </button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="emptyState" *ngIf="!selectedMonthReport.dailyReports?.length">
+        <p>{{ 'FINANCES.FISCAL.EMPTY_DAILY' | translate }}</p>
+      </div>
+
+      <!-- Monthly Report Attachment & Notes -->
+      <div class="monthlyMetaGrid">
+        <!-- Monthly Report Attachment (PDF / Image) -->
+        <div class="monthlyAttachmentBox">
+          <div class="monthlyMetaHeader">
+            <span class="monthlyMetaTitle">
+              <ion-icon name="attach-outline"></ion-icon>
+              {{ 'FINANCES.FISCAL.MONTHLY_ATTACHMENT' | translate }}
+            </span>
+            <ion-button
+              *ngIf="canEdit && !isArchived && !selectedMonthReport.reportAttachment?.url && !selectedMonthReport.reportAttachment?.s3Key"
+              fill="clear"
+              size="small"
+              color="primary"
+              (click)="uploadMonthlyAttachment(selectedMonthReport)"
+            >
+              <ion-icon slot="start" name="cloud-upload-outline"></ion-icon>
+              {{ 'FINANCES.FISCAL.UPLOAD_ATTACHMENT_BTN' | translate }}
+            </ion-button>
+          </div>
+
+          <div *ngIf="selectedMonthReport.reportAttachment?.url || selectedMonthReport.reportAttachment?.s3Key" class="attachmentCard">
+            <a
+              *ngIf="isAttachmentImage(selectedMonthReport.reportAttachment)"
+              [href]="selectedMonthReport.reportAttachment?.url"
+              [appProtectedAttachment]="selectedMonthReport.reportAttachment"
+              attachmentContextType="fiscal"
+              [attachmentContextId]="selectedMonthReport.id"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="attachmentThumbLink"
+              [title]="'FINANCES.FISCAL.OPEN_ATTACHMENT' | translate"
+            >
+              <img [src]="selectedMonthReport.reportAttachment?.url" [alt]="selectedMonthReport.reportAttachment?.fileName || 'Monthly report'" class="attachmentThumb" (error)="onAttachmentImageError(selectedMonthReport)" />
+            </a>
+
+            <a
+              *ngIf="!isAttachmentImage(selectedMonthReport.reportAttachment)"
+              [href]="selectedMonthReport.reportAttachment?.url"
+              [appProtectedAttachment]="selectedMonthReport.reportAttachment"
+              attachmentContextType="fiscal"
+              [attachmentContextId]="selectedMonthReport.id"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="attachmentPdfBadge"
+              [title]="'FINANCES.FISCAL.OPEN_ATTACHMENT' | translate"
+            >
+              <ion-icon name="document-text-outline"></ion-icon>
+              <span>PDF</span>
+            </a>
+
+            <div class="attachmentInfo">
+              <a
+                [href]="selectedMonthReport.reportAttachment?.url"
+                [appProtectedAttachment]="selectedMonthReport.reportAttachment"
+                attachmentContextType="fiscal"
+                [attachmentContextId]="selectedMonthReport.id"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="attachmentFileName"
+              >
+                {{ selectedMonthReport.reportAttachment?.fileName || selectedMonthReport.reportAttachment?.name || ('FINANCES.FISCAL.MONTHLY_ATTACHMENT' | translate) }}
+              </a>
+              <span class="attachmentFileMeta" *ngIf="selectedMonthReport.reportAttachment?.fileSize">
+                {{ formatFileSize(selectedMonthReport.reportAttachment?.fileSize) }}
+              </span>
+            </div>
+
+            <div class="attachmentActions">
+              <a
+                [href]="selectedMonthReport.reportAttachment?.url"
+                [appProtectedAttachment]="selectedMonthReport.reportAttachment"
+                attachmentContextType="fiscal"
+                [attachmentContextId]="selectedMonthReport.id"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="actionIconBtn"
+                [title]="'FINANCES.FISCAL.OPEN_ATTACHMENT' | translate"
+              >
+                <ion-icon name="open-outline"></ion-icon>
+              </a>
+              <button
+                *ngIf="canEdit && !isArchived"
+                type="button"
+                class="actionIconBtn"
+                (click)="uploadMonthlyAttachment(selectedMonthReport)"
+                [title]="'FINANCES.FISCAL.REPLACE_ATTACHMENT_BTN' | translate"
+              >
+                <ion-icon name="cloud-upload-outline"></ion-icon>
+              </button>
+              <button
+                *ngIf="canEdit && !isArchived"
+                type="button"
+                class="actionIconBtn dangerBtn"
+                (click)="removeMonthlyAttachment(selectedMonthReport)"
+                [title]="'COMMON.DELETE' | translate"
+              >
+                <ion-icon name="trash-outline"></ion-icon>
+              </button>
+            </div>
+          </div>
+
+          <p class="monthlyNotesEmpty" *ngIf="!selectedMonthReport.reportAttachment?.url">
+            {{ 'FINANCES.FISCAL.MONTHLY_ATTACHMENT_EMPTY' | translate }}
+          </p>
+        </div>
+
+        <!-- Monthly Report Notes -->
+        <div class="monthlyNotesBox">
+          <div class="monthlyMetaHeader">
+            <span class="monthlyMetaTitle">
+              <ion-icon name="document-text-outline"></ion-icon>
+              {{ 'FINANCES.FISCAL.MONTHLY_NOTES' | translate }}
+            </span>
+            <ion-button
+              *ngIf="canEdit && !isArchived && !editingMonthlyNotes"
+              fill="clear"
+              size="small"
+              color="primary"
+              (click)="startEditingMonthlyNotes(selectedMonthReport)"
+            >
+              <ion-icon slot="start" name="create-outline"></ion-icon>
+              {{ (selectedMonthReport.notes ? 'COMMON.EDIT' : 'FINANCES.FISCAL.ADD_NOTE_BTN') | translate }}
+            </ion-button>
+          </div>
+
+          <div class="monthlyNotesView" *ngIf="!editingMonthlyNotes">
+            <p class="monthlyNotesText" *ngIf="selectedMonthReport.notes">{{ selectedMonthReport.notes }}</p>
+            <p class="monthlyNotesEmpty" *ngIf="!selectedMonthReport.notes">
+              {{ 'FINANCES.FISCAL.MONTHLY_NOTES_EMPTY' | translate }}
+            </p>
+          </div>
+
+          <div class="monthlyNotesEdit" *ngIf="editingMonthlyNotes">
+            <textarea
+              class="monthlyNotesTextarea"
+              rows="2"
+              [(ngModel)]="monthlyNotesDraft"
+              [placeholder]="'FINANCES.FISCAL.MONTHLY_NOTES_PH' | translate"
+            ></textarea>
+            <div class="monthlyNotesActions">
+              <ion-button fill="clear" size="small" color="medium" (click)="cancelEditingMonthlyNotes()" [disabled]="savingMonthlyNotes">
+                {{ 'COMMON.CANCEL' | translate }}
+              </ion-button>
+              <ion-button fill="solid" size="small" color="primary" (click)="saveMonthlyNotes(selectedMonthReport)" [disabled]="savingMonthlyNotes">
+                {{ 'COMMON.SAVE' | translate }}
+              </ion-button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Legacy Monthly Linked Transactions (shown only if present for cleanup) -->
+      <div class="monthlyLinkedTxBox" *ngIf="selectedMonthReport.linkedTransactions?.length">
+        <div class="monthlyMetaHeader">
+          <span class="monthlyMetaTitle">
+            <ion-icon name="swap-horizontal-outline"></ion-icon>
+            {{ 'FINANCES.FISCAL.LEGACY_MONTHLY_LINKS_TITLE' | translate }}
+          </span>
+        </div>
+
+        <div class="linkedTxList">
+          <div class="linkedTxChip" *ngFor="let lt of selectedMonthReport.linkedTransactions">
+            <button
+              type="button"
+              class="linkedTxJumpBtn"
+              (click)="jumpToTransaction(lt.txId, lt.date, $event)"
+            >
+              <ion-icon name="receipt-outline"></ion-icon>
+              <span>{{ lt.date | appDate }}</span>
+              <span class="txSep" *ngIf="lt.counterparty || lt.transferTitle">•</span>
+              <span class="txLabel">{{ lt.counterparty || lt.transferTitle || lt.txId }}</span>
+              <strong>{{ lt.amount | financeNumber:{ currency: 'PLN' } }}</strong>
+            </button>
+            <button
+              *ngIf="canEdit && !isArchived"
+              type="button"
+              class="actionIconBtn dangerBtn"
+              (click)="unlinkTransactionFromMonth(selectedMonthReport, lt.txId)"
+              [title]="'COMMON.DELETE' | translate"
+            >
+              <ion-icon name="close-circle-outline"></ion-icon>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </ng-template>
+</div>

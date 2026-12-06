@@ -1,0 +1,190 @@
+<div class="transfersSubtabContainer" [class.workspaceOpen]="isDesktopWorkspaceOpen">
+  <div class="loadingWrapper" *ngIf="loading">
+    <ion-spinner name="crescent" color="primary"></ion-spinner>
+    <p>{{ 'FINANCES.TRANSFERS.LOADING' | translate }}</p>
+  </div>
+
+  <div *ngIf="!loading && !isDesktopWorkspaceOpen" class="transfersContent">
+    <ng-container *ngTemplateOutlet="transfersMainContentTpl"></ng-container>
+  </div>
+
+  <app-finances-split-workspace
+    *ngIf="!loading && isDesktopWorkspaceOpen"
+    leftPaneMode="TABLE"
+    (viewportShrink)="onDesktopViewportShrink()"
+  >
+    <div workspace-left class="transfersContent">
+      <ng-container *ngTemplateOutlet="transfersMainContentTpl"></ng-container>
+    </div>
+
+    <app-transfer-edit-modal
+      workspace-drawer
+      [embeddedMode]="true"
+      [transfer]="desktopActiveTransfer"
+      [year]="stateService.activeYear"
+      [canEdit]="canEdit && !isArchived"
+      [hasPrevTransfer]="hasPrevDesktopTransfer"
+      [hasNextTransfer]="hasNextDesktopTransfer"
+      (navigateTransfer)="onNavigateSiblingTransfer($event)"
+      (savedTransfer)="onDesktopTransferSaved($event)"
+      (closedPanel)="onDesktopPanelClosed($event)"
+    ></app-transfer-edit-modal>
+  </app-finances-split-workspace>
+
+  <ng-template #transfersMainContentTpl>
+    <!-- Toolbar: Search & Add -->
+    <div class="toolbarCard">
+      <div class="searchWrapper">
+        <ion-icon name="search-outline" class="searchIcon"></ion-icon>
+        <input
+          type="text"
+          class="searchInput"
+          [(ngModel)]="searchQuery"
+          (ngModelChange)="onSearchChange()"
+          [placeholder]="'FINANCES.TRANSFERS.SEARCH_PLACEHOLDER' | translate"
+        />
+        <button *ngIf="searchQuery" type="button" class="clearBtn" (click)="clearSearch()">
+          <ion-icon name="close-circle"></ion-icon>
+        </button>
+      </div>
+
+      <div class="dateRangeGroup">
+        <span class="dropdownLabel">{{ 'COMMON.FROM' | translate }}:</span>
+        <input
+          type="date"
+          class="dateFilterInput"
+          [(ngModel)]="dateFrom"
+          (ngModelChange)="onDateFilterChange()"
+        />
+        <span class="dropdownLabel">{{ 'FINANCES.DATE_TO' | translate }}:</span>
+        <input
+          type="date"
+          class="dateFilterInput"
+          [(ngModel)]="dateTo"
+          (ngModelChange)="onDateFilterChange()"
+        />
+        <button
+          *ngIf="dateFrom || dateTo"
+          type="button"
+          class="clearDateBtn"
+          (click)="clearDateFilter()"
+          [title]="'COMMON.CLEAR' | translate"
+        >
+          <ion-icon name="close-circle"></ion-icon>
+        </button>
+      </div>
+
+      <div class="dropdownGroup">
+        <span class="dropdownLabel">{{ 'FINANCES.SORT.LABEL' | translate }}:</span>
+        <ion-select
+          interface="popover"
+          class="filterSelect sortSelect"
+          [(ngModel)]="sortOrder"
+          (ngModelChange)="onSortChange($event)"
+        >
+          <ion-select-option value="desc">{{ 'FINANCES.SORT.NEWEST' | translate }}</ion-select-option>
+          <ion-select-option value="asc">{{ 'FINANCES.SORT.OLDEST' | translate }}</ion-select-option>
+        </ion-select>
+      </div>
+
+      <div class="toolbarActions" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportTransfers('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
+          <ion-icon slot="start" name="download-outline"></ion-icon>
+          CSV
+        </ion-button>
+        <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportTransfers('PDF')" [title]="'FINANCES.EXPORT.PDF_TITLE' | translate">
+          <ion-icon slot="start" name="document-text-outline"></ion-icon>
+          PDF
+        </ion-button>
+        <ion-button
+          *ngIf="canEdit && !isArchived"
+          fill="solid"
+          color="primary"
+          size="small"
+          class="addTransferBtn"
+          (click)="addTransfer()"
+        >
+          <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+          {{ 'FINANCES.TRANSFERS.ADD_TRANSFER' | translate }}
+        </ion-button>
+      </div>
+    </div>
+
+    <div class="tableCard">
+      <div class="tableWrapper" *ngIf="pagedTransfers.length > 0">
+        <table class="modernTable">
+          <thead>
+            <tr>
+              <th class="colIndex">{{ 'COMMON.NO_LP' | translate }}</th>
+              <th>{{ 'COMMON.DATE' | translate }}</th>
+              <th>{{ 'FINANCES.TRANSFERS.COL_FROM' | translate }}</th>
+              <th>{{ 'FINANCES.TRANSFERS.COL_TO' | translate }}</th>
+              <th style="text-align: right">{{ 'COMMON.AMOUNT' | translate }}</th>
+              <th>{{ 'FINANCES.TRANSFERS.COL_JUSTIFICATION' | translate }}</th>
+              <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'COMMON.ACTIONS' | translate }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              *ngFor="let t of pagedTransfers; let i = index"
+              [id]="'transfer-' + t.id"
+              [class.highlightedRow]="highlightedTransferId === t.id"
+              [class.activeDesktopRow]="isDesktopWorkspaceOpen && desktopActiveTransfer?.id === t.id"
+              [class.clickableRow]="canEdit && !isArchived"
+              (click)="canEdit && !isArchived && editTransfer(t)"
+            >
+              <td class="colIndex">{{ sortOrder === 'asc' ? ((currentPage - 1) * pageSize + i + 1) : (totalItems - ((currentPage - 1) * pageSize + i)) }}</td>
+              <td style="font-weight: 700; white-space: nowrap">{{ t.date | appDate }}</td>
+              <td>
+                <span class="codePill fromPill">{{ t.fromBudgetCode }}</span>
+              </td>
+              <td>
+                <span class="codePill toPill">{{ t.toBudgetCode }}</span>
+              </td>
+              <td style="text-align: right; font-weight: 800; font-size: 0.95rem; white-space: nowrap">
+                {{ t.amount | financeNumber:{ currency: 'PLN' } }}
+              </td>
+              <td>{{ t.justification || '-' }}</td>
+              <td class="colActions" *ngIf="canEdit && !isArchived">
+                <div class="actionsRow">
+                  <button
+                    type="button"
+                    class="actionIconBtn"
+                    (click)="editTransfer(t, $event)"
+                    [title]="'COMMON.EDIT' | translate"
+                  >
+                    <ion-icon name="create-outline"></ion-icon>
+                  </button>
+                  <button
+                    type="button"
+                    class="actionIconBtn dangerBtn"
+                    (click)="deleteTransfer(t, $event)"
+                    [title]="'COMMON.DELETE' | translate"
+                  >
+                    <ion-icon name="trash-outline"></ion-icon>
+                  </button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <app-table-pagination
+        *ngIf="totalItems > 0"
+        [page]="currentPage"
+        [pageSize]="pageSize"
+        [totalItems]="totalItems"
+        [totalPages]="totalPages"
+        [pageSizeOptions]="pageSizeOptions"
+        (pageChange)="onPageChange($event)"
+        (pageSizeChange)="onPageSizeChange($event)"
+      ></app-table-pagination>
+
+      <div class="emptyState" *ngIf="pagedTransfers.length === 0">
+        <p *ngIf="!searchQuery.trim() && !dateFrom && !dateTo">{{ 'FINANCES.TRANSFERS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
+        <p *ngIf="searchQuery.trim() || dateFrom || dateTo">{{ 'FINANCES.TRANSFERS.NO_SEARCH_RESULTS' | translate }}</p>
+      </div>
+    </div>
+  </ng-template>
+</div>

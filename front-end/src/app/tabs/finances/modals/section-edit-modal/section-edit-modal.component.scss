@@ -1,0 +1,156 @@
+:host-context(.workspaceRightDrawer) {
+  display: block;
+  height: 100%;
+}
+
+.modalContent {
+  --background: var(--bg-body, #f8fafc);
+}
+
+.formContainer {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.formSection {
+  background: var(--bg-card, #ffffff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.sectionHeading {
+  margin: 0 0 8px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text-dark, #0f172a);
+}
+
+.sectionHint {
+  margin: 0 0 12px;
+  font-size: 0.8rem;
+  color: var(--text-medium, #64748b);
+}
+
+.inputGrid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+
+  @media (max-width: 600px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.inputField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fieldLabel {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-medium, #475569);
+}
+
+.fieldHint {
+  margin: 2px 0 0;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--ion-color-primary, #00aeef);
+}
+
+.stdInput,
+.stdTextarea {
+  width: 100%;
+  border: 1px solid var(--border-color, #cbd5e1);
+  border-radius: 8px;
+  padding: 8px 11px;
+  font-size: 0.9rem;
+  background: var(--ion-color-step-50, #f8fafc);
+  color: var(--text-dark, #0f172a);
+  outline: none;
+
+  &:focus {
+    border-color: var(--ion-color-primary, #00aeef);
+  }
+  &:disabled {
+    opacity: 0.65;
+  }
+}
+
+.stdTextarea {
+  resize: vertical;
+  min-height: 72px;
+  line-height: 1.45;
+}
+
+.nipInputRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nipChipsList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.nipChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-family: monospace;
+  font-size: 0.8rem;
+  font-weight: 600;
+
+  &.sectionNip {
+    background: rgba(0, 174, 239, 0.12);
+    color: #0284c7;
+  }
+
+  &.universityNip {
+    background: rgba(245, 158, 11, 0.14);
+    color: #b45309;
+  }
+
+  .removeChipBtn {
+    background: transparent;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    color: inherit;
+    display: inline-flex;
+    align-items: center;
+    font-size: 1rem;
+  }
+}
+
+.modalFooterActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 6px 12px;
+}
+
+:host-context(body.dark),
+body.dark {
+  .nipChip {
+    &.sectionNip {
+      background: rgba(0, 174, 239, 0.16);
+      color: #38bdf8;
+    }
+
+    &.universityNip {
+      background: rgba(245, 158, 11, 0.18);
+      color: #fbbf24;
+    }
+  }
+}

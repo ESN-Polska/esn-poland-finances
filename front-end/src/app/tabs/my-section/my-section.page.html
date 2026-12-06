@@ -1,0 +1,190 @@
+<ion-content class="portalContent">
+  <div class="portalContainer">
+    <div class="loadingWrapper" *ngIf="loading">
+      <ion-spinner name="crescent" color="primary"></ion-spinner>
+      <p>{{ 'COMMON.LOADING' | translate }}</p>
+    </div>
+
+    <ng-container *ngIf="!loading">
+      <!-- Top Bar: Section Switcher, Year Switcher, Admin Preview -->
+      <div class="portalToolbar">
+        <div class="toolbarLeft">
+          <div class="titleIconWrap">
+            <ion-icon name="business-outline"></ion-icon>
+          </div>
+          <div>
+            <h1>{{ 'TABS.MY_SECTION' | translate }}</h1>
+            <p class="subtitle">{{ 'PORTAL.MY_SECTION_SUBTITLE' | translate }}</p>
+          </div>
+        </div>
+
+        <div class="toolbarRight">
+          <!-- Admin / Finance Preview Switcher -->
+          <label class="previewTogglePill" *ngIf="canPreviewAll">
+            <ion-toggle
+              [ngModel]="previewAll"
+              (ngModelChange)="onTogglePreviewAll($event)"
+              color="primary"
+            ></ion-toggle>
+            <span>{{ 'PORTAL.PREVIEW_ALL_TOGGLE' | translate }}</span>
+          </label>
+
+          <!-- Context Selector (when > 1 section accessible) -->
+          <div class="controlGroup" *ngIf="contexts.length > 1">
+            <span class="ctrlLbl">{{ 'PORTAL.SELECT_SECTION' | translate }}:</span>
+            <ion-select
+              interface="popover"
+              class="portalSelect"
+              [ngModel]="selectedSectionCode"
+              (ngModelChange)="onSectionChange($event)"
+            >
+              <ion-select-option *ngFor="let ctx of contexts" [value]="ctx.sectionCode">
+                {{ ctx.sectionName }}{{ ctx.esnAccountsSectionCode ? ' (' + ctx.esnAccountsSectionCode + ')' : '' }}{{ !ctx.isActiveLatest ? ' — ' + ('COMMON.INACTIVE' | translate) : '' }}
+              </ion-select-option>
+            </ion-select>
+          </div>
+
+          <!-- Year Selector -->
+          <div class="controlGroup" *ngIf="availableYears.length > 0">
+            <span class="ctrlLbl">{{ 'COMMON.YEAR' | translate }}:</span>
+            <ion-select
+              interface="popover"
+              class="portalSelect yearSelect"
+              [ngModel]="selectedYear"
+              (ngModelChange)="onYearChange($event)"
+            >
+              <ion-select-option *ngFor="let y of availableYears" [value]="y">{{ y }}</ion-select-option>
+            </ion-select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Empty State -->
+      <div class="emptyPortalCard" *ngIf="!activeSection">
+        <ion-icon name="business-outline"></ion-icon>
+        <h3>{{ 'PORTAL.NO_SECTIONS_TITLE' | translate }}</h3>
+        <p>{{ 'PORTAL.NO_SECTIONS_DESC' | translate }}</p>
+      </div>
+
+      <!-- Selected Section Dashboard -->
+      <ng-container *ngIf="activeSection as sec">
+        <div class="sectionOverviewCard">
+          <div class="overviewTop">
+            <div class="overviewTitle">
+              <h2>{{ sec.sectionName }}</h2>
+              <div class="badgesRow">
+                <span
+                  class="esnBadge copyableChip"
+                  *ngIf="sec.esnAccountsSectionCode"
+                  (click)="copyChipValue(sec.esnAccountsSectionCode, $event)"
+                  [title]="('COMMON.CLICK_TO_COPY' | translate) + ': ' + sec.esnAccountsSectionCode"
+                >
+                  ESN Accounts: {{ sec.esnAccountsSectionCode }}
+                </span>
+                <span class="statusBadge" [class.active]="sec.isActive !== false" [class.inactive]="sec.isActive === false">
+                  {{ (sec.isActive !== false ? 'FINANCES.SECTIONS.STATUS_ACTIVE' : 'FINANCES.SECTIONS.STATUS_INACTIVE') | translate }}
+                </span>
+              </div>
+            </div>
+
+            <div class="saldoHero">
+              <span class="heroLabel">{{ 'FINANCES.SECTIONS.COL_SALDO' | translate }} ({{ selectedYear }})</span>
+              <strong
+                class="heroValue"
+                [class.pos]="sec.saldo >= 0"
+                [class.neg]="sec.saldo < 0"
+              >
+                {{ sec.saldo | financeNumber:{ currency: 'PLN' } }}
+              </strong>
+            </div>
+          </div>
+
+          <!-- KPI Grid -->
+          <div class="kpiGrid">
+            <div class="kpiTile">
+              <span class="kpiLbl">{{ 'FINANCES.SECTIONS.COL_STARTING' | translate }}</span>
+              <strong class="kpiVal">{{ sec.startingBalance | financeNumber:{ currency: 'PLN' } }}</strong>
+            </div>
+            <div class="kpiTile">
+              <span class="kpiLbl">{{ 'FINANCES.SECTIONS.COL_INFLOWS' | translate }}</span>
+              <strong class="kpiVal rev">{{ sec.operationsInflows | financeNumber:{ currency: 'PLN' } }}</strong>
+            </div>
+            <div class="kpiTile">
+              <span class="kpiLbl">{{ 'FINANCES.SECTIONS.COL_OUTFLOWS' | translate }}</span>
+              <strong class="kpiVal exp">{{ sec.operationsOutflows | financeNumber:{ currency: 'PLN' } }}</strong>
+            </div>
+            <div class="kpiTile">
+              <span class="kpiLbl">{{ 'FINANCES.SECTIONS.COL_TX_BALANCE' | translate }}</span>
+              <strong class="kpiVal" [class.rev]="sec.operationsBalance >= 0" [class.exp]="sec.operationsBalance < 0">
+                {{ sec.operationsBalance | financeNumber:{ currency: 'PLN', forceSign: true } }}
+              </strong>
+            </div>
+          </div>
+
+          <!-- Metadata / NIPs / Notes -->
+          <div class="metaFooter" *ngIf="sec.sectionNips?.length || sec.universityName || sec.universityNips?.length || sec.notes">
+            <span
+              class="metaPill copyableChip"
+              *ngFor="let n of sec.sectionNips"
+              (click)="copyChipValue(n, $event)"
+              [title]="('COMMON.CLICK_TO_COPY' | translate) + ': ' + n"
+            >
+              <strong>{{ 'FINANCES.SECTIONS.FIELD_SECTION_NIPS' | translate }}:</strong> {{ formatNipDisplay(n) }}
+            </span>
+            <span
+              class="metaPill copyableChip"
+              *ngFor="let n of sec.universityNips"
+              (click)="copyChipValue(n, $event)"
+              [title]="('COMMON.CLICK_TO_COPY' | translate) + ': ' + n"
+            >
+              <strong>{{ 'FINANCES.SECTIONS.BADGE_UNIVERSITY_NIP' | translate }}:</strong> {{ formatNipDisplay(n) }}
+            </span>
+            <span
+              class="metaPill copyableChip"
+              *ngIf="sec.universityName"
+              (click)="copyChipValue(sec.universityName, $event)"
+              [title]="('COMMON.CLICK_TO_COPY' | translate) + ': ' + sec.universityName"
+            >
+              <strong>{{ 'FINANCES.SECTIONS.FIELD_UNIVERSITY_NAME' | translate }}:</strong> {{ sec.universityName }}
+            </span>
+            <span class="metaNotes" *ngIf="sec.notes">{{ sec.notes }}</span>
+          </div>
+        </div>
+
+        <div class="itemsLoadingBar" *ngIf="loadingItems">
+          <ion-progress-bar type="indeterminate"></ion-progress-bar>
+        </div>
+
+        <!-- Group 1: Balance-affecting operations -->
+        <app-scoped-items-list
+          [title]="'PORTAL.BALANCE_OPERATIONS_TITLE' | translate"
+          [subtitle]="'PORTAL.BALANCE_OPERATIONS_SUBTITLE' | translate"
+          icon="swap-horizontal-outline"
+          [items]="balanceItems"
+          [emptyText]="'PORTAL.NO_BALANCE_OPERATIONS' | translate"
+          [forceSignForAmounts]="true"
+          [showCodeColumn]="false"
+          paymentStatusDisplay="NONE"
+          [enableFlowFilter]="true"
+          attachmentContextType="assigned_context"
+          [attachmentContextId]="'SECTION:' + selectedSectionCode"
+        ></app-scoped-items-list>
+
+        <!-- Group 2: Issued invoices matched by NIP (informational) -->
+        <app-scoped-items-list
+          [title]="'PORTAL.SECTION_DOCUMENTS_TITLE' | translate"
+          [subtitle]="'PORTAL.SECTION_DOCUMENTS_SUBTITLE' | translate"
+          icon="document-text-outline"
+          [items]="documentItems"
+          [emptyText]="'PORTAL.NO_SECTION_DOCUMENTS' | translate"
+          [showCodeColumn]="false"
+          [showTypeColumn]="false"
+          paymentStatusDisplay="COLUMN"
+          [enableIssuedInvoiceFilters]="true"
+          attachmentContextType="assigned_context"
+          [attachmentContextId]="'SECTION:' + selectedSectionCode"
+        ></app-scoped-items-list>
+      </ng-container>
+    </ng-container>
+  </div>
+</ion-content>

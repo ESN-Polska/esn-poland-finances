@@ -1,0 +1,466 @@
+<!-- Desktop Preview Mode Impersonation Banner -->
+<div class="impersonationBanner" *ngIf="app.isImpersonating && !app.isInMobileMode()">
+  <div class="impersonationInfo">
+    <ion-icon name="eye-outline"></ion-icon>
+    <span>{{ 'CONFIGURATIONS.VIEWING_AS' | translate }}:</span>
+    <ion-select
+      class="personaSelect"
+      interface="popover"
+      [value]="app.impersonatedRole"
+      (ionChange)="app.changeImpersonatedRole($event.detail.value)"
+    >
+      <ion-select-option value="STANDARD_USER">{{ 'CONFIGURATIONS.STANDARD_USER' | translate }}</ion-select-option>
+      <ion-select-option value="MANAGER">{{ 'CONFIGURATIONS.MANAGER' | translate }}</ion-select-option>
+      <ion-select-option value="AUDITOR">{{ 'CONFIGURATIONS.AUDITOR' | translate }}</ion-select-option>
+      <ion-select-option *ngFor="let role of app.configurations?.customRoles" [value]="'CUSTOM_ROLE:' + role.id">
+        {{ role.name }}
+      </ion-select-option>
+    </ion-select>
+    <label class="previewContextsToggle">
+      <ion-checkbox
+        [checked]="app.ignoreAssignedContextsInPreview"
+        (ionChange)="app.setIgnoreAssignedContextsInPreview($event.detail.checked)"
+      ></ion-checkbox>
+      <span>{{ 'CONFIGURATIONS.IGNORE_ASSIGNED_CONTEXTS_SHORT' | translate }}</span>
+    </label>
+  </div>
+  <ion-button size="small" fill="solid" color="light" class="exitPreviewBtn" (click)="app.exitPreview()">
+    <ion-icon slot="start" name="arrow-undo-outline"></ion-icon>
+    {{ 'CONFIGURATIONS.EXIT_PREVIEW' | translate }}
+  </ion-button>
+</div>
+
+<!-- Mobile Slide-Out Drawer Menu -->
+<ion-menu
+  side="end"
+  menuId="mainMenu"
+  contentId="main-tabs-content"
+  (ionWillOpen)="isMenuOpen = true"
+  (ionDidOpen)="isMenuOpen = true"
+  (ionWillClose)="isMenuOpen = false"
+  (ionDidClose)="isMenuOpen = false"
+>
+  <ion-content class="menuContent">
+    <!-- User Profile Card (if logged in) -->
+    <div
+      class="menuUserCard"
+      *ngIf="app.currentUser as user"
+      (click)="!user.isGuest && (user.preferredUsername || user.nickname) && openAccountsProfile(user)"
+      [title]="(!user.isGuest && (user.preferredUsername || user.nickname)) ? ('USER.VIEW_ON_ACCOUNTS' | translate) : ''"
+      [style.cursor]="(user.isGuest || (!user.nickname && !user.preferredUsername)) ? 'default' : 'pointer'"
+    >
+      <div class="menuAvatarWrapper">
+        <img
+          *ngIf="user.avatarURL && !avatarError"
+          [src]="user.avatarURL"
+          (error)="avatarError = true"
+          class="menuAvatarImg"
+          alt="Avatar"
+        />
+        <span *ngIf="!user.avatarURL || avatarError" class="menuAvatarInitial">
+          {{ user.getDisplayName().charAt(0) || 'U' }}
+        </span>
+      </div>
+      <div class="menuUserInfo">
+        <div class="menuUserName">{{ user.getDisplayName() }}</div>
+        <div class="menuUserRoleRow" *ngIf="app.hasElevatedRole(user)">
+          <span class="userRoleChip role-{{ app.getUserRoleKey(user).toLowerCase() }}">
+            {{ app.getUserRoleName(user) }}
+          </span>
+        </div>
+        <div class="menuUserSub" *ngIf="!user.isGuest">
+          <span class="accountsLink">
+            <ion-icon name="open-outline"></ion-icon>
+            {{ 'USER.VIEW_ON_ACCOUNTS' | translate }}
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Navigation Section -->
+    <div class="menuSection">
+      <div class="menuSectionHeader">{{ 'MENU.NAVIGATION' | translate }}</div>
+
+      <div
+        class="menuNavItem"
+        [class.active]="isCurrentRoute('/t/home')"
+        (click)="navigateAndClose(['/t/home'])"
+      >
+        <ion-icon name="home-outline"></ion-icon>
+        <span>{{ 'TABS.HOME' | translate }}</span>
+      </div>
+
+      <div
+        class="menuNavItem"
+        [class.active]="isCurrentRoute('/t/rules')"
+        (click)="navigateAndClose(['/t/rules'])"
+      >
+        <ion-icon name="book-outline"></ion-icon>
+        <span>{{ 'TABS.RULES' | translate }}</span>
+      </div>
+
+      <div
+        class="menuNavItem"
+        [class.active]="isCurrentRoute('/t/requests')"
+        (click)="navigateAndClose(['/t/requests'])"
+      >
+        <ion-icon name="document-text-outline"></ion-icon>
+        <span>{{ 'COMMON.REQUESTS' | translate }}</span>
+      </div>
+
+      <div
+        class="menuNavItem"
+        *ngIf="canAccessFinances()"
+        [class.active]="isCurrentRoute('/t/finances')"
+        (click)="navigateAndClose(['/t/finances'])"
+      >
+        <ion-icon name="cash-outline"></ion-icon>
+        <span>{{ 'COMMON.FINANCES' | translate }}</span>
+      </div>
+
+      <div
+        class="menuNavItem"
+        *ngIf="canAccessMySection()"
+        [class.active]="isCurrentRoute('/t/my-section')"
+        (click)="navigateAndClose(['/t/my-section'])"
+      >
+        <ion-icon name="business-outline"></ion-icon>
+        <span>{{ 'TABS.MY_SECTION' | translate }}</span>
+      </div>
+
+      <div
+        class="menuNavItem"
+        *ngIf="canAccessMyBudget()"
+        [class.active]="isCurrentRoute('/t/my-budget')"
+        (click)="navigateAndClose(['/t/my-budget'])"
+      >
+        <ion-icon name="wallet-outline"></ion-icon>
+        <span>{{ 'TABS.MY_BUDGET' | translate }}</span>
+      </div>
+
+      <div
+        class="menuNavItem"
+        [class.active]="isCurrentRoute('/t/profile')"
+        (click)="navigateAndClose(['/t/profile'])"
+      >
+        <ion-icon name="person-outline"></ion-icon>
+        <span>{{ 'TABS.PROFILE' | translate }}</span>
+      </div>
+
+      <div
+        class="menuNavItem"
+        *ngIf="canAccessConfigurations()"
+        [class.active]="isCurrentRoute('/t/configurations')"
+        (click)="navigateAndClose(['/t/configurations'])"
+      >
+        <ion-icon name="settings-outline"></ion-icon>
+        <span>{{ 'TABS.CONFIGURATIONS' | translate }}</span>
+      </div>
+    </div>
+
+    <!-- Preferences Section -->
+    <div class="menuSection">
+      <div class="menuSectionHeader">{{ 'MENU.PREFERENCES' | translate }}</div>
+
+      <!-- Theme Switcher -->
+      <div class="menuSettingRow" (click)="app.cycleThemePreference()">
+        <div class="settingLeft">
+          <ion-icon [name]="app.getThemeIcon()"></ion-icon>
+          <span>{{ 'COMMON.THEME' | translate }}</span>
+        </div>
+        <span class="settingValue">{{ app.getThemeLabel() }}</span>
+      </div>
+
+      <!-- Language Selector: Click row to toggle language -->
+      <div class="menuSettingRow clickableRow" (click)="toggleLanguage()" *ngIf="!app.isLanguageForced()">
+        <div class="settingLeft">
+          <ion-icon name="globe-outline"></ion-icon>
+          <span>{{ 'COMMON.LANGUAGE' | translate }}</span>
+        </div>
+        <div class="langSelector">
+          <button
+            type="button"
+            class="langBtn"
+            [class.active]="app.currentLanguage === 'en'"
+            (click)="$event.stopPropagation(); app.setLanguage('en')"
+          >
+            EN
+          </button>
+          <span class="langDivider">|</span>
+          <button
+            type="button"
+            class="langBtn"
+            [class.active]="app.currentLanguage === 'pl'"
+            (click)="$event.stopPropagation(); app.setLanguage('pl')"
+          >
+            PL
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Log Out Section -->
+    <div class="menuLogoutWrapper">
+      <button type="button" class="menuLogoutBtn" (click)="logout()">
+        <ion-icon name="log-out-outline"></ion-icon>
+        <span>{{ 'COMMON.LOGOUT' | translate }}</span>
+      </button>
+    </div>
+  </ion-content>
+</ion-menu>
+
+<!-- Stationary Mobile Header (Outside of main-tabs-content so pointer events are never blocked when menu is open) -->
+<div class="mobileTopHeader" *ngIf="app.isInMobileMode()" [class.hasImpersonation]="app.isImpersonating">
+  <!-- Mobile Preview Mode Impersonation Banner -->
+  <div class="impersonationBanner mobileImpersonationBanner" *ngIf="app.isImpersonating">
+    <div class="impersonationInfo">
+      <ion-icon name="eye-outline"></ion-icon>
+      <span>{{ 'CONFIGURATIONS.VIEWING_AS' | translate }}:</span>
+      <ion-select
+        class="personaSelect"
+        interface="popover"
+        [value]="app.impersonatedRole"
+        (ionChange)="app.changeImpersonatedRole($event.detail.value)"
+      >
+        <ion-select-option value="STANDARD_USER">{{ 'CONFIGURATIONS.STANDARD_USER' | translate }}</ion-select-option>
+        <ion-select-option value="MANAGER">{{ 'CONFIGURATIONS.MANAGER' | translate }}</ion-select-option>
+        <ion-select-option value="AUDITOR">{{ 'CONFIGURATIONS.AUDITOR' | translate }}</ion-select-option>
+        <ion-select-option *ngFor="let role of app.configurations?.customRoles" [value]="'CUSTOM_ROLE:' + role.id">
+          {{ role.name }}
+        </ion-select-option>
+      </ion-select>
+      <label class="previewContextsToggle">
+        <ion-checkbox
+          [checked]="app.ignoreAssignedContextsInPreview"
+          (ionChange)="app.setIgnoreAssignedContextsInPreview($event.detail.checked)"
+        ></ion-checkbox>
+        <span>{{ 'CONFIGURATIONS.IGNORE_ASSIGNED_CONTEXTS_SHORT' | translate }}</span>
+      </label>
+    </div>
+    <ion-button size="small" fill="solid" color="light" class="exitPreviewBtn" (click)="app.exitPreview()">
+      <ion-icon slot="start" name="arrow-undo-outline"></ion-icon>
+      {{ 'CONFIGURATIONS.EXIT_PREVIEW' | translate }}
+    </ion-button>
+  </div>
+
+  <ion-toolbar color="ideaToolbar">
+    <!-- Brand on the left: Logo + Title + Subtitle -->
+    <ion-buttons slot="start">
+      <div class="mobileBrandWrapper" (click)="app.goTo(['/t/home'])">
+        <ion-img [src]="app.getIcon(app.isInDarkMode())" class="mobileHeaderLogo"></ion-img>
+        <div class="mobileBrandTexts">
+          <span class="mobileAppTitle">{{ app.getAppTitle() }}</span>
+          <span class="mobileAppSubtitle">{{ app.getAppOrganisation() }}</span>
+        </div>
+      </div>
+    </ion-buttons>
+
+    <!-- Right: Hamburger button that toggles between menu-outline and close-outline -->
+    <ion-buttons slot="end" class="mobileEndButtons">
+      <ion-button fill="clear" class="hamburgerBtn" (click)="toggleMenu()" aria-label="Toggle menu">
+        <ion-icon slot="icon-only" [name]="isMenuOpen ? 'close-outline' : 'menu-outline'"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+</div>
+
+<!-- Main Container for contentId -->
+<div class="tabsContainer" id="main-tabs-content">
+  <!-- Desktop Tabs (>= 768px) -->
+  <ion-tabs class="desktopTabs" *ngIf="!app.isInMobileMode()">
+    <ion-tab-bar color="ideaToolbar" slot="top">
+      <!-- Brand Logo + Title + Subtitle -->
+      <div class="desktopBrandWrapper" (click)="app.goTo(['/t/home'])">
+        <ion-img [src]="app.getIcon(app.isInDarkMode())" class="desktopHeaderLogo"></ion-img>
+        <div class="desktopBrandTexts">
+          <span class="desktopAppTitle">{{ app.getAppTitle() }}</span>
+          <span class="desktopAppSubtitle">{{ app.getAppOrganisation() }}</span>
+        </div>
+      </div>
+
+      <!-- Text-Only Navigation Tabs (No icons) -->
+      <ion-tab-button tab="home">
+        <ion-label>{{ 'TABS.HOME' | translate }}</ion-label>
+      </ion-tab-button>
+
+      <ion-tab-button tab="rules">
+        <ion-label>{{ 'TABS.RULES' | translate }}</ion-label>
+      </ion-tab-button>
+
+      <ion-tab-button tab="requests">
+        <ion-label>{{ 'COMMON.REQUESTS' | translate }}</ion-label>
+      </ion-tab-button>
+
+      <ion-tab-button tab="finances" *ngIf="canAccessFinances()">
+        <ion-label>{{ 'COMMON.FINANCES' | translate }}</ion-label>
+      </ion-tab-button>
+
+      <ion-tab-button tab="my-section" *ngIf="canAccessMySection()">
+        <ion-label>{{ 'TABS.MY_SECTION' | translate }}</ion-label>
+      </ion-tab-button>
+
+      <ion-tab-button tab="my-budget" *ngIf="canAccessMyBudget()">
+        <ion-label>{{ 'TABS.MY_BUDGET' | translate }}</ion-label>
+      </ion-tab-button>
+
+      <ion-tab-button tab="profile">
+        <ion-label>{{ 'TABS.PROFILE' | translate }}</ion-label>
+      </ion-tab-button>
+
+      <ion-tab-button tab="configurations" *ngIf="canAccessConfigurations()">
+        <ion-label>{{ 'TABS.CONFIGURATIONS' | translate }}</ion-label>
+      </ion-tab-button>
+
+      <!-- Controls on Right -->
+      <div class="themeSwitcherDesktop">
+        <!-- Theme Switcher -->
+        <ion-button
+          fill="clear"
+          class="themeToggleBtn"
+          (click)="app.cycleThemePreference()"
+          [title]="('COMMON.THEME' | translate) + ': ' + app.getThemeLabel()"
+        >
+          <ion-icon slot="icon-only" [name]="app.getThemeIcon()"></ion-icon>
+        </ion-button>
+
+        <!-- Language Selector -->
+        <div class="langSelector" *ngIf="!app.isLanguageForced()">
+          <button
+            type="button"
+            class="langBtn"
+            [class.active]="app.currentLanguage === 'en'"
+            (click)="app.setLanguage('en')"
+          >
+            EN
+          </button>
+          <span class="langDivider">|</span>
+          <button
+            type="button"
+            class="langBtn"
+            [class.active]="app.currentLanguage === 'pl'"
+            (click)="app.setLanguage('pl')"
+          >
+            PL
+          </button>
+        </div>
+
+        <!-- User Chip Trigger for Dropdown -->
+        <div
+          class="userChip"
+          id="desktop-user-menu-trigger"
+          *ngIf="app.currentUser as user"
+        >
+          <div class="userChipAvatarWrapper">
+            <img
+              *ngIf="user.avatarURL && !avatarError"
+              [src]="user.avatarURL"
+              (error)="avatarError = true"
+              class="userChipAvatarImg"
+              alt="Avatar"
+            />
+            <span *ngIf="!user.avatarURL || avatarError" class="userChipAvatarInitial">
+              {{ user.getDisplayName().charAt(0) || 'U' }}
+            </span>
+          </div>
+          <span class="userName">{{ user.getDisplayName() }}</span>
+          <span
+            class="userRoleChip role-{{ app.getUserRoleKey(user).toLowerCase() }}"
+            *ngIf="app.hasElevatedRole(user)"
+          >
+            {{ app.getUserRoleName(user) }}
+          </span>
+          <ion-icon name="chevron-down-outline" class="userChipChevron"></ion-icon>
+        </div>
+
+        <!-- User Dropdown Popover -->
+        <ion-popover
+          trigger="desktop-user-menu-trigger"
+          [dismissOnSelect]="true"
+          side="bottom"
+          alignment="end"
+          class="desktopUserPopover"
+          *ngIf="app.currentUser as user"
+        >
+          <ng-template>
+            <div class="popoverContent">
+              <!-- User Summary Header (No section code) -->
+              <div class="popoverUserHeader">
+                <div class="popoverAvatarWrapper">
+                  <img
+                    *ngIf="user.avatarURL && !avatarError"
+                    [src]="user.avatarURL"
+                    (error)="avatarError = true"
+                    class="popoverAvatarImg"
+                    alt="Avatar"
+                  />
+                  <span *ngIf="!user.avatarURL || avatarError" class="popoverAvatarInitial">
+                    {{ user.getDisplayName().charAt(0) || 'U' }}
+                  </span>
+                </div>
+                <div class="popoverUserInfo">
+                  <div class="popoverUserName">{{ user.getDisplayName() }}</div>
+                  <div class="popoverUserMetaRow">
+                    <span class="popoverUserHandle font-mono" *ngIf="user.nickname">{{ user.nickname }}</span>
+                    <span
+                      class="userRoleChip role-{{ app.getUserRoleKey(user).toLowerCase() }}"
+                      *ngIf="app.hasElevatedRole(user)"
+                    >
+                      {{ app.getUserRoleName(user) }}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="popoverDivider"></div>
+
+              <!-- Menu Items -->
+              <div class="popoverMenuList">
+                <div class="popoverMenuItem" (click)="app.goTo(['/t/profile'])">
+                  <ion-icon name="person-outline"></ion-icon>
+                  <span>{{ 'TABS.PROFILE' | translate }}</span>
+                </div>
+
+                <div class="popoverMenuItem" *ngIf="canAccessFinances()" (click)="app.goTo(['/t/finances'])">
+                  <ion-icon name="cash-outline"></ion-icon>
+                  <span>{{ 'COMMON.FINANCES' | translate }}</span>
+                </div>
+
+                <div class="popoverMenuItem" *ngIf="canAccessMySection()" (click)="app.goTo(['/t/my-section'])">
+                  <ion-icon name="business-outline"></ion-icon>
+                  <span>{{ 'TABS.MY_SECTION' | translate }}</span>
+                </div>
+
+                <div class="popoverMenuItem" *ngIf="canAccessMyBudget()" (click)="app.goTo(['/t/my-budget'])">
+                  <ion-icon name="wallet-outline"></ion-icon>
+                  <span>{{ 'TABS.MY_BUDGET' | translate }}</span>
+                </div>
+
+                <div class="popoverMenuItem" *ngIf="canAccessConfigurations()" (click)="app.goTo(['/t/configurations'])">
+                  <ion-icon name="settings-outline"></ion-icon>
+                  <span>{{ 'TABS.CONFIGURATIONS' | translate }}</span>
+                </div>
+
+                <div class="popoverMenuItem" *ngIf="!user.isGuest && (user.preferredUsername || user.nickname)" (click)="openAccountsProfile(user)">
+                  <ion-icon name="open-outline"></ion-icon>
+                  <span>{{ 'USER.VIEW_ON_ACCOUNTS' | translate }}</span>
+                </div>
+
+                <div class="popoverDivider"></div>
+
+                <div class="popoverMenuItem logoutItem" (click)="logout()">
+                  <ion-icon name="log-out-outline"></ion-icon>
+                  <span>{{ 'COMMON.LOGOUT' | translate }}</span>
+                </div>
+              </div>
+            </div>
+          </ng-template>
+        </ion-popover>
+      </div>
+    </ion-tab-bar>
+  </ion-tabs>
+
+  <!-- Mobile Mode (< 768px): Routed Content Container -->
+  <ion-tabs class="mobileTabs" *ngIf="app.isInMobileMode()">
+  </ion-tabs>
+</div>
+

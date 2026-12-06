@@ -1,0 +1,4120 @@
+import { Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
+import { AlertController, IonInput, IonSelect, LoadingController, ModalController, ToastController } from '@ionic/angular';
+import { TranslateService } from '@ngx-translate/core';
+import { Subscription } from 'rxjs';
+
+import { AppService } from '@app/app.service';
+import { ConfigurationsService } from './configurations.service';
+import { MediaService } from '@app/common/media.service';
+import { UsersService } from '@app/common/users.service';
+import { RoleEditorComponent } from './roleEditor.component';
+import { UserRoleMappingsComponent } from './userRoleMappings.component';
+import { GuestInviteModalComponent } from './guestInviteModal.component';
+import { GuestInstructionsModalComponent } from './guestInstructionsModal.component';
+import { AppLockMessageModalComponent } from './appLockMessageModal.component';
+import { EmailTemplateComponent } from './emailTemplate/emailTemplate.component';
+import { OAuthRolesModalComponent } from './oauthRolesModal.component';
+import { ThreadSubjectModalComponent } from './threadSubjectModal.component';
+import { UserDetailsModalComponent } from './userDetailsModal.component';
+import { FinancesStateService } from '@app/services/finances-state.service';
+import { FinancesService } from '@app/services/finances.service';
+import { KsefSyncService } from '@app/services/ksef-sync.service';
+import { AssignedContextsService } from '@app/services/assigned-contexts.service';
+import { AnnualBudget } from '@models/annual-budget.model';
+
+import {
+  AppPermission,
+  Configurations,
+  ConfigurationPageSection,
+  CustomRole,
+  DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER,
+  BuiltInRole,
+  GuestInvitation,
+  FinancialRequestType,
+  EmailTemplates,
+  EmailTemplateTypes,
+  OAUTH_ROLE_OPTIONS,
+  SECTION_OAUTH_ROLE_SUFFIXES,
+  DEFAULT_SECTION_PORTAL_CONFIGURATION,
+  DEFAULT_BUDGET_PORTAL_CONFIGURATION,
+  UsersOriginDisplayOptions,
+  CsvColumnCategory,
+  CsvExportColumnConfig,
+  DEFAULT_CSV_EXPORT_SETTINGS,
+  BankExportSettings,
+  DEFAULT_BANK_EXPORT_SETTINGS,
+  DEFAULT_FINANCES_PAGE_SECTIONS_ORDER,
+  FinancesPageSection,
+  CsvImportScheme,
+  NumberFormatMode,
+  DateFormatOption,
+  DEFAULT_FINANCES_CONFIGURATIONS,
+  DEFAULT_KSEF_CONFIGURATION,
+  cleanKsefModuleConfiguration,
+  KsefModuleConfiguration,
+  ClosedYearAttachment,
+  ClosedYearRecord
+} from '@models/configurations.model';
+import { isValidPolishNip, normalizeNip } from '@models/nip.util';
+import { User } from '@models/user.model';
+import {
+  transliteratePolishToAscii,
+  cleanPolishBankAccount,
+  formatBankTransferTitle
+} from '@app/services/requests.service';
+
+@Component({
+  selector: 'app-configurations',
+  templateUrl: './configurations.page.html',
+  styleUrls: ['./configurations.page.scss']
+})
+export class ConfigurationsPage implements OnInit, OnDestroy {
+  public EmailTemplates = EmailTemplates;
+  public EmailTemplateTypes = EmailTemplateTypes;
+  public UODP = UsersOriginDisplayOptions;
+  public usersOriginDisplayOptions = [
+    { key: 'BOTH', value: UsersOriginDisplayOptions.BOTH },
+    { key: 'COUNTRY', value: UsersOriginDisplayOptions.COUNTRY },
+    { key: 'SECTION', value: UsersOriginDisplayOptions.SECTION }
+  ];
+
+  configurations: Configurations =
+    this.app?.configurations || new Configurations({ PK: Configurations.PK });
+
+  @ViewChild('customRoleSelect') customRoleSelect?: IonSelect;
+  @ViewChild('adminInput') adminInput?: IonInput;
+  @ViewChild('managerInput') managerInput?: IonInput;
+  @ViewChild('auditorInput') auditorInput?: IonInput;
+
+  adminSearchInput: string = '';
+  showAdminSuggestions: boolean = false;
+
+  managerSearchInput: string = '';
+  showManagerSuggestions: boolean = false;
+
+  auditorSearchInput: string = '';
+  showAuditorSuggestions: boolean = false;
+
+  selectedCustomRoleId: string | null = null;
+
+  private handledImpersonationSessionId = -1;
+  private userSub?: Subscription;
+
+  pageSection: ConfigurationPageSection = DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER[0];
+  pageSections: ConfigurationPageSection[] =
+    this.configurations?.configurationPageSectionsOrder?.length
+      ? [...this.configurations.configurationPageSectionsOrder]
+      : [...DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER];
+
+  timezones: string[] = (Intl as any).supportedValuesOf
+    ? (Intl as any).supportedValuesOf('timeZone')
+    : ['Europe/Warsaw', 'UTC'];
+
+  guestFilterStatus: 'ALL' | 'ACTIVE' | 'USED' | 'EXPIRED' | 'REVOKED' = 'ALL';
+  guestSearchQuery: string = '';
+  oauthRoleOptions: string[] = [];
+
+  usersList: User[] = [];
+  loadingUsers: boolean = false;
+  userSearchQuery: string = '';
+  userFilterStatus: 'ALL' | 'ACTIVE' | 'SUSPENDED' = 'ALL';
+
+  selectedExportCategory: CsvColumnCategory | 'ALL' = 'ALL';
+  exportCategories: (CsvColumnCategory | 'ALL')[] = [
+    'ALL',
+    'METADATA',
+    'APPLICANT',
+    'FINANCIAL',
+    'BANKING',
+    'REMARKS'
+  ];
+  exportHeaderLangTab: 'en' | 'pl' = 'en';
+  exportSubtab: 'REQUESTS' | 'BANK' = 'REQUESTS';
+
+  selectedOpeningBalanceYear: number = new Date().getFullYear();
+  openingBalanceBudgetMap: Record<number, AnnualBudget | null> = {};
+  isOpeningBalanceLoading: boolean = false;
+  isUpdatingOpeningBalanceLock: boolean = false;
+  uploadingClosedYearSlot: string | null = null;
+  closedYearSignedUrlsMap: Record<number, { statement: ClosedYearAttachment[]; resolution: ClosedYearAttachment[] }> = {};
+
+  // KSeF Settings & Credentials state
+  ksefStatusLoading: boolean = false;
+  ksefConfigLoaded: boolean = false;
+  ksefStatusLoadError: boolean = false;
+  private isApplyingKsefConfig: boolean = false;
+  private lastSavedKsefConfigJson: string | null = null;
+  ksefStatusData: any = null;
+  ksefCertPemInput: string = '';
+  ksefKeyPemInput: string = '';
+  ksefPassphraseInput: string = '';
+  ksefSubjectIdentifierType: 'certificateSubject' | 'certificateFingerprint' = 'certificateSubject';
+
+  readonly sectionOAuthRoleSuffixes = SECTION_OAUTH_ROLE_SUFFIXES;
+  customBudgetRolePatternsText: string = '';
+  showKsefCredentialsForm: boolean = false;
+  isSavingKsefCredentials: boolean = false;
+  isTestingKsef: boolean = false;
+  ksefSingleInvoiceNumber: string = '';
+  isImportingKsefInvoice: boolean = false;
+
+  get isSyncingKsef(): boolean {
+    return this.ksefSyncService.isSyncing;
+  }
+
+  constructor(
+    private modalCtrl: ModalController,
+    private alertCtrl: AlertController,
+    private loadingCtrl: LoadingController,
+    private toastCtrl: ToastController,
+    private translate: TranslateService,
+    private configurationsService: ConfigurationsService,
+    private mediaService: MediaService,
+    private usersService: UsersService,
+    private route: ActivatedRoute,
+    public app: AppService,
+    private financesStateService: FinancesStateService,
+    private financesService: FinancesService,
+    public ksefSyncService: KsefSyncService,
+    public assignedContextsService: AssignedContextsService
+  ) {}
+
+  ionViewWillEnter(): void {
+    if (this.app.isImpersonating) {
+      if (
+        this.handledImpersonationSessionId !== this.app.impersonationSessionId ||
+        !this.canAccessPageSection(this.pageSection)
+      ) {
+        this.handledImpersonationSessionId = this.app.impersonationSessionId;
+        const firstAccessible = this.pageSections.find(s => this.canAccessPageSection(s));
+        if (firstAccessible) {
+          this.pageSection = firstAccessible;
+          if (this.pageSection === 'USERS' || this.pageSection === 'ROLES') {
+            this.loadUsers();
+          }
+        }
+      }
+      return;
+    }
+
+    this.handledImpersonationSessionId = this.app.impersonationSessionId;
+
+    const targetSection = (
+      this.route.snapshot.queryParamMap.get('section') || ''
+    ).toUpperCase() as ConfigurationPageSection;
+    if (
+      targetSection &&
+      this.pageSections.includes(targetSection) &&
+      this.canAccessPageSection(targetSection)
+    ) {
+      this.pageSection = targetSection;
+      if (this.pageSection === 'USERS' || this.pageSection === 'ROLES') {
+        this.loadUsers();
+      } else if (this.pageSection === 'FINANCES') {
+        this.initFinancesOpeningBalanceSection();
+        this.loadKsefStatus();
+      }
+      this.app.goTo(['/t/configurations'], { replaceUrl: true, queryParams: {} });
+      return;
+    }
+
+    if (!this.canAccessPageSection(this.pageSection)) {
+      const accessible = this.pageSections.find(s => this.canAccessPageSection(s));
+      if (accessible) {
+        this.pageSection = accessible;
+        if (this.pageSection === 'USERS' || this.pageSection === 'ROLES') {
+          this.loadUsers();
+        }
+      }
+    }
+
+    if (this.pageSection === 'FINANCES') {
+      this.initFinancesOpeningBalanceSection();
+      this.loadKsefStatus();
+    }
+  }
+
+  async ngOnInit(): Promise<void> {
+    this.userSub = this.app.user$.subscribe(user => {
+      if (!user) return;
+      if (!this.canAccessPageSection(this.pageSection)) {
+        const accessible = this.pageSections.find(s => this.canAccessPageSection(s));
+        if (accessible) {
+          this.pageSection = accessible;
+          this.onPageSectionChange(accessible);
+        } else {
+          this.app.goTo(['/t/home']);
+        }
+      }
+    });
+    this.route.queryParams.subscribe(params => {
+      if (this.app.isImpersonating) return;
+      const targetSection = (params?.['section'] || '').toUpperCase() as ConfigurationPageSection;
+      const targetSubtab = (params?.['subtab'] || '').toUpperCase();
+      if (targetSubtab === 'BANK' || targetSubtab === 'REQUESTS') {
+        this.exportSubtab = targetSubtab;
+      }
+      if (
+        targetSection &&
+        this.pageSections.includes(targetSection) &&
+        this.canAccessPageSection(targetSection)
+      ) {
+        this.pageSection = targetSection;
+        if (this.pageSection === 'USERS' || this.pageSection === 'ROLES') {
+          this.loadUsers();
+        } else if (this.pageSection === 'FINANCES') {
+          this.initFinancesOpeningBalanceSection();
+          this.loadKsefStatus();
+        }
+        this.app.goTo(['/t/configurations'], { replaceUrl: true, queryParams: {} });
+      }
+    });
+
+    if (this.app?.configurations) {
+      this.configurations = this.app.configurations;
+      if (this.configurations.configurationPageSectionsOrder?.length) {
+        this.pageSections = this.configurations.configurationPageSectionsOrder;
+      }
+      this.oauthRoleOptions = this.getActiveOAuthRoleOptions();
+      this.syncBudgetPortalPatternsText();
+    }
+
+    if (this.app.isImpersonating) {
+      this.handledImpersonationSessionId = this.app.impersonationSessionId;
+      const firstAccessible = this.pageSections.find(s => this.canAccessPageSection(s));
+      if (firstAccessible) {
+        this.pageSection = firstAccessible;
+        if (this.pageSection === 'USERS' || this.pageSection === 'ROLES') {
+          this.loadUsers();
+        }
+      } else {
+        this.app.goTo(['/t/home']);
+        return;
+      }
+    } else {
+      const paramSection = (
+        this.route.snapshot.queryParamMap.get('section') || ''
+      ).toUpperCase() as ConfigurationPageSection;
+      const requestedSection =
+        paramSection &&
+        this.pageSections.includes(paramSection) &&
+        this.canAccessPageSection(paramSection)
+          ? paramSection
+          : null;
+
+      const firstAccessible =
+        requestedSection || this.pageSections.find(s => this.canAccessPageSection(s));
+      if (firstAccessible) {
+        this.pageSection = firstAccessible;
+        if (this.pageSection === 'USERS' || this.pageSection === 'ROLES') {
+          this.loadUsers();
+        }
+      } else {
+        this.app.goTo(['/t/home']);
+        return;
+      }
+
+      if (paramSection) {
+        this.app.goTo(['/t/configurations'], { replaceUrl: true, queryParams: {} });
+      }
+    }
+
+    await this.loadData();
+  }
+
+  ngOnDestroy(): void {
+    this.userSub?.unsubscribe();
+  }
+
+  async loadData(): Promise<void> {
+    try {
+      const loaded = await this.configurationsService.get();
+      if (this.ksefConfigLoaded && this.ksefStatusData?.ksefConfig) {
+        if (!loaded.financesConfig) {
+          loaded.financesConfig = { ...DEFAULT_FINANCES_CONFIGURATIONS };
+        }
+        loaded.financesConfig.ksefConfig = cleanKsefModuleConfiguration(this.ksefStatusData.ksefConfig);
+      }
+      this.configurations = loaded;
+      this.ensureSectionPortalConfig();
+      this.ensureBudgetPortalConfig();
+      this.syncBudgetPortalPatternsText();
+      this.app.configurations = this.configurations;
+      this.oauthRoleOptions = this.getActiveOAuthRoleOptions();
+      if (this.app.currentUser && !this.app.isImpersonating) {
+        User.applyConfigurationPermissions(this.app.currentUser, this.configurations);
+      }
+
+      if (this.configurations.configurationPageSectionsOrder?.length) {
+        this.pageSections = this.configurations.configurationPageSectionsOrder;
+      }
+
+      if (!this.canAccessPageSection(this.pageSection)) {
+        const accessible = this.pageSections.find(s => this.canAccessPageSection(s));
+        if (accessible) {
+          this.pageSection = accessible;
+        } else {
+          this.app.goTo(['/t/home']);
+        }
+      }
+
+      if (this.pageSection === 'USERS' || this.pageSection === 'ROLES') {
+        this.loadUsers();
+      } else if (this.pageSection === 'FINANCES' && !this.ksefConfigLoaded && !this.ksefStatusLoading) {
+        this.initFinancesOpeningBalanceSection();
+        this.loadKsefStatus();
+      }
+    } catch (e) {
+      console.error('Failed to load configurations', e);
+    }
+  }
+
+  trackByRole(_index: number, role: string): string {
+    return role;
+  }
+
+  trackBySection(_index: number, section: ConfigurationPageSection): string {
+    return section;
+  }
+
+  canAccessPageSection(section: ConfigurationPageSection): boolean {
+    const user = this.app.currentUser;
+    if (!user) return false;
+    if (user.isAdministrator || user.isAuditor) return true;
+
+    if (section === 'OPTIONS') {
+      return user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS);
+    }
+    if (section === 'USERS') {
+      return user.hasPermission(AppPermission.CONFIGURATIONS.USERS);
+    }
+    if (section === 'ROLES') {
+      return user.hasPermission(AppPermission.CONFIGURATIONS.ROLES);
+    }
+    if (section === 'GUESTS') {
+      return user.hasPermission(AppPermission.CONFIGURATIONS.GUESTS);
+    }
+    if (section === 'TEMPLATES') {
+      return user.hasPermission(AppPermission.CONFIGURATIONS.TEMPLATES);
+    }
+    if (section === 'EXPORTS') {
+      return (
+        user.hasPermission(AppPermission.CONFIGURATIONS.EXPORTS) ||
+        user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
+      );
+    }
+    if (section === 'RESOURCES') {
+      return (
+        user.hasPermission(AppPermission.CONFIGURATIONS.RESOURCES) ||
+        user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
+      );
+    }
+    if (section === 'REQUESTS') {
+      return (
+        user.hasPermission(AppPermission.CONFIGURATIONS.REQUESTS) ||
+        user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
+      );
+    }
+    if (section === 'FINANCES') {
+      return (
+        user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
+        user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
+      );
+    }
+    if (section === 'SECTION_PORTAL' || section === 'BUDGET_PORTAL') {
+      return (
+        user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
+        user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
+      );
+    }
+    return false;
+  }
+
+  canModifyRequestsConfig(): boolean {
+    const user = this.app.currentUser;
+    if (!user) return false;
+    if (user.isAdministrator) return true;
+    if (user.isAuditorOnly) return false;
+    return (
+      user.hasPermission(AppPermission.CONFIGURATIONS.REQUESTS) ||
+      user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
+    );
+  }
+
+  canModifyFinances(): boolean {
+    const user = this.app.currentUser;
+    if (!user) return false;
+    if (user.isAdministrator) return true;
+    if (user.isAuditorOnly) return false;
+    return (
+      user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
+      user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
+    );
+  }
+
+  async changeFinancesFirstYear(): Promise<void> {
+    if (!this.canModifyFinances() || !this.configurations?.financesConfig) return;
+    const currentVal = this.configurations.financesConfig.firstYear || new Date().getFullYear();
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.FINANCES_FIRST_YEAR'),
+      subHeader: this.translate.instant('CONFIGURATIONS.FINANCES_FIRST_YEAR_I'),
+      inputs: [
+        {
+          name: 'firstYear',
+          type: 'number',
+          min: 2000,
+          max: 2100,
+          value: currentVal,
+          placeholder: this.translate.instant('CONFIGURATIONS.FINANCES_FIRST_YEAR_PLACEHOLDER')
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.SAVE'),
+          handler: async data => {
+            const val = Number(data.firstYear);
+            if (!val || isNaN(val) || val < 1900 || val > 2100) {
+              const toast = await this.toastCtrl.create({
+                message: this.translate.instant('COMMON.FORM_HAS_ERROR_TO_CHECK'),
+                duration: 2500,
+                color: 'warning'
+              });
+              await toast.present();
+              return false;
+            }
+            const updated = new Configurations(this.configurations);
+            updated.financesConfig.firstYear = Math.floor(val);
+            this.configurations.financesConfig.firstYear = Math.floor(val);
+            await this.updateConfigurations(updated);
+            this.financesStateService.refreshAvailableYears(updated.financesConfig.firstYear);
+            return true;
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async changeBudgetOrganisationName(lang: 'en' | 'pl' = 'en'): Promise<void> {
+    if (!this.canModifyFinances() || !this.configurations?.financesConfig) return;
+    const isPl = lang === 'pl';
+    const headerKey = isPl
+      ? 'CONFIGURATIONS.FINANCES_BUDGET_ORGANISATION_PL'
+      : 'CONFIGURATIONS.FINANCES_BUDGET_ORGANISATION_EN';
+    const placeholderKey = isPl
+      ? 'CONFIGURATIONS.FINANCES_BUDGET_ORGANISATION_PL_PH'
+      : 'CONFIGURATIONS.FINANCES_BUDGET_ORGANISATION_EN_PH';
+    const hintKey = isPl
+      ? 'CONFIGURATIONS.FINANCES_BUDGET_ORGANISATION_PL_HINT'
+      : 'CONFIGURATIONS.FINANCES_BUDGET_ORGANISATION_EN_I';
+
+    const currentVal =
+      (this.configurations.financesConfig.budgetOrganisationName as any)?.[lang] ||
+      (isPl ? 'ESN Polska' : 'ESN Poland');
+
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant(headerKey),
+      subHeader: this.translate.instant(hintKey),
+      inputs: [
+        {
+          name: 'budgetOrgName',
+          type: 'text',
+          value: currentVal,
+          placeholder: this.translate.instant(placeholderKey)
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.SAVE'),
+          handler: async data => {
+            const updated = new Configurations(this.configurations);
+            if (!updated.financesConfig) {
+              updated.financesConfig = { ...DEFAULT_FINANCES_CONFIGURATIONS };
+            }
+            if (!updated.financesConfig.budgetOrganisationName) {
+              updated.financesConfig.budgetOrganisationName = { en: 'ESN Poland', pl: 'ESN Polska' };
+            }
+            const val = data.budgetOrgName?.trim() || (isPl ? 'ESN Polska' : 'ESN Poland');
+            updated.financesConfig.budgetOrganisationName[lang] = val;
+            if (!this.configurations.financesConfig.budgetOrganisationName) {
+              this.configurations.financesConfig.budgetOrganisationName = { en: 'ESN Poland', pl: 'ESN Polska' };
+            }
+            this.configurations.financesConfig.budgetOrganisationName[lang] = val;
+            await this.updateConfigurations(updated);
+            return true;
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async changeDefaultDocumentEntityName(): Promise<void> {
+    if (!this.canModifyFinances() || !this.configurations?.financesConfig) return;
+    const currentVal = this.configurations.financesConfig.defaultDocumentEntityName || '';
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_NAME'),
+      subHeader: this.translate.instant('CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_NAME_I'),
+      inputs: [
+        {
+          name: 'entityName',
+          type: 'text',
+          value: currentVal,
+          placeholder: this.translate.instant('COMMON.NOT_SET_LEAVE_BLANK')
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.SAVE'),
+          handler: async data => {
+            const val = String(data.entityName || '').trim();
+            const updated = new Configurations(this.configurations);
+            if (!updated.financesConfig) {
+              updated.financesConfig = { ...DEFAULT_FINANCES_CONFIGURATIONS };
+            }
+            updated.financesConfig.defaultDocumentEntityName = val;
+            this.configurations.financesConfig!.defaultDocumentEntityName = val;
+            await this.updateConfigurations(updated);
+            return true;
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async changeDefaultDocumentEntityNip(): Promise<void> {
+    if (!this.canModifyFinances() || !this.configurations?.financesConfig) return;
+    const currentNip = this.configurations.financesConfig.defaultDocumentEntityNip || '';
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_NIP'),
+      subHeader: this.translate.instant('CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_NIP_I'),
+      inputs: [
+        {
+          name: 'entityNip',
+          type: 'text',
+          value: currentNip,
+          placeholder: '5252412345'
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.SAVE'),
+          handler: async data => {
+            const raw = String(data.entityNip || '').trim();
+            const normalized = normalizeNip(raw);
+            if (raw && !isValidPolishNip(raw)) {
+              const toast = await this.toastCtrl.create({
+                message: this.translate.instant('FINANCES.SECTIONS.INVALID_NIP'),
+                duration: 2800,
+                color: 'warning'
+              });
+              await toast.present();
+              return false;
+            }
+            const updated = new Configurations(this.configurations);
+            if (!updated.financesConfig) {
+              updated.financesConfig = { ...DEFAULT_FINANCES_CONFIGURATIONS };
+            }
+            updated.financesConfig.defaultDocumentEntityNip = normalized;
+            this.configurations.financesConfig!.defaultDocumentEntityNip = normalized;
+            await this.updateConfigurations(updated);
+            return true;
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+
+  canModifyExports(): boolean {
+    const user = this.app.currentUser;
+    if (!user) return false;
+    if (user.isAdministrator) return true;
+    if (user.isAuditorOnly) return false;
+    return (
+      user.hasPermission(AppPermission.CONFIGURATIONS.EXPORTS) ||
+      user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
+    );
+  }
+
+  canModifyResources(): boolean {
+    const user = this.app.currentUser;
+    if (!user) return false;
+    if (user.isAdministrator) return true;
+    if (user.isAuditorOnly) return false;
+    return (
+      user.hasPermission(AppPermission.CONFIGURATIONS.RESOURCES) ||
+      user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
+    );
+  }
+
+  canModifyOptions(): boolean {
+    const user = this.app.currentUser;
+    if (!user) return false;
+    if (user.isAdministrator) return true;
+    if (user.isAuditorOnly) return false;
+    return user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS);
+  }
+
+  canModifyRoles(): boolean {
+    const user = this.app.currentUser;
+    if (!user) return false;
+    if (user.isAdministrator) return true;
+    if (user.isAuditorOnly) return false;
+    return user.hasPermission(AppPermission.CONFIGURATIONS.ROLES);
+  }
+
+  canModifyUsers(): boolean {
+    const user = this.app.currentUser;
+    if (!user) return false;
+    if (user.isAdministrator) return true;
+    if (user.isAuditorOnly) return false;
+    return user.hasPermission(AppPermission.CONFIGURATIONS.USERS);
+  }
+
+  canModifyGuests(): boolean {
+    const user = this.app.currentUser;
+    if (!user) return false;
+    if (user.isAdministrator) return true;
+    if (user.isAuditorOnly) return false;
+    return user.hasPermission(AppPermission.CONFIGURATIONS.GUESTS);
+  }
+
+  canModifyTemplates(): boolean {
+    const user = this.app.currentUser;
+    if (!user) return false;
+    if (user.isAdministrator) return true;
+    if (user.isAuditorOnly) return false;
+    return user.hasPermission(AppPermission.CONFIGURATIONS.TEMPLATES);
+  }
+
+  canUsePreview(): boolean {
+    const user = this.app.currentUser;
+    if (!user) return false;
+    if (user.isAdministrator) return true;
+    if (user.isAuditorOnly) return false;
+    return user.hasPermission(AppPermission.CONFIGURATIONS.ROLES);
+  }
+
+  onPageSectionChange(section: ConfigurationPageSection): void {
+    if (section === 'USERS' || section === 'ROLES') {
+      this.loadUsers();
+    }
+    if (section === 'FINANCES') {
+      this.initFinancesOpeningBalanceSection();
+      this.loadKsefStatus();
+    }
+    if (section === 'SECTION_PORTAL') {
+      this.ensureSectionPortalConfig();
+    }
+    if (section === 'BUDGET_PORTAL') {
+      this.oauthRoleOptions = this.getActiveOAuthRoleOptions();
+      this.ensureBudgetPortalConfig();
+      this.syncBudgetPortalPatternsText();
+    }
+  }
+
+  isGuestUser(u: User | any): boolean {
+    if (!u) return false;
+    return Boolean(
+      u.isGuest ||
+      (u.userId && String(u.userId).toLowerCase().startsWith('guest_')) ||
+      (Array.isArray(u.roles) && u.roles.includes('GUEST'))
+    );
+  }
+
+  isUnregisteredUser(u: User | string | any): boolean {
+    if (!u) return false;
+    if (typeof u === 'string') {
+      const clean = u.replace(/^@+/, '').trim().toLowerCase();
+      const found = (this.allDirectoryUsers || []).find(
+        user => (user.userId || '').toLowerCase() === clean ||
+                (user.nickname || '').toLowerCase() === clean ||
+                (user.preferredUsername || '').toLowerCase() === clean
+      );
+      if (!found) return true;
+      return Boolean((found as any)?.isUnregistered || !found.lastLoginAt);
+    }
+    return Boolean((u as any)?.isUnregistered || !u.lastLoginAt);
+  }
+
+  getRoleUserSuggestions(query: string, existingIds: string[] = []): User[] {
+    const q = (query || '').trim().toLowerCase().replace(/^@+/, '');
+    if (!q) return [];
+    const existingSet = new Set(
+      (existingIds || []).map(id => (id || '').replace(/^@+/, '').trim().toLowerCase())
+    );
+    return (this.allDirectoryUsers || [])
+      .filter(u => {
+        const uid = (u.userId || '').toLowerCase();
+        const unick = (u.nickname || '').toLowerCase();
+        const upref = (u.preferredUsername || '').toLowerCase();
+        if ((uid && existingSet.has(uid)) || (unick && existingSet.has(unick)) || (upref && existingSet.has(upref))) return false;
+        return (
+          (uid && uid.includes(q)) ||
+          (unick && unick.includes(q)) ||
+          (upref && upref.includes(q)) ||
+          (u.firstName || '').toLowerCase().includes(q) ||
+          (u.lastName || '').toLowerCase().includes(q) ||
+          (typeof u.getDisplayName === 'function' && u.getDisplayName().toLowerCase().includes(q))
+        );
+      })
+      .slice(0, 5);
+  }
+
+  get adminSuggestions(): User[] {
+    return this.getRoleUserSuggestions(this.adminSearchInput, this.configurations?.administratorsIds);
+  }
+
+  get managerSuggestions(): User[] {
+    return this.getRoleUserSuggestions(this.managerSearchInput, this.configurations?.managersIds);
+  }
+
+  get auditorSuggestions(): User[] {
+    return this.getRoleUserSuggestions(this.auditorSearchInput, this.configurations?.auditorsIds);
+  }
+
+  onAdminSearchBlur(): void {
+    setTimeout(() => {
+      this.showAdminSuggestions = false;
+    }, 200);
+  }
+
+  onManagerSearchBlur(): void {
+    setTimeout(() => {
+      this.showManagerSuggestions = false;
+    }, 200);
+  }
+
+  onAuditorSearchBlur(): void {
+    setTimeout(() => {
+      this.showAuditorSuggestions = false;
+    }, 200);
+  }
+
+  get nonGuestUsers(): User[] {
+    return (this.usersList || []).filter(u => !this.isGuestUser(u));
+  }
+
+  get unregisteredBlockedUsers(): User[] {
+    const registeredIds = new Set((this.usersList || []).map(u => (u.userId || '').replace(/^@+/, '').trim().toLowerCase()));
+    return (this.configurations?.blockedUserIds || [])
+      .map(id => (id || '').replace(/^@+/, '').trim())
+      .filter(id => id && !registeredIds.has(id.toLowerCase()))
+      .map(id => {
+        const u = new User({
+          userId: id,
+          roles: [],
+          extendedRoles: [],
+          customRoleIds: []
+        } as any);
+        (u as any).isUnregistered = true;
+        return u;
+      });
+  }
+
+  get allDirectoryUsers(): User[] {
+    return [...this.nonGuestUsers, ...this.unregisteredBlockedUsers];
+  }
+
+  get filteredUsers(): User[] {
+    const rawQuery = this.userSearchQuery.trim().toLowerCase();
+    const cleanQuery = rawQuery.replace(/^@+/, '');
+
+    return this.allDirectoryUsers
+      .filter(user => {
+        const isSuspended = this.isUserSuspended(user.userId);
+        if (this.userFilterStatus === 'ACTIVE' && isSuspended) return false;
+        if (this.userFilterStatus === 'SUSPENDED' && !isSuspended) return false;
+        return true;
+      })
+      .filter(user => {
+        if (!rawQuery) return true;
+        const displayName = this.getUserDisplayName(user).toLowerCase();
+        const matchesName = displayName.includes(rawQuery) ||
+          displayName.includes(cleanQuery) ||
+          (user.firstName || '').toLowerCase().includes(rawQuery) ||
+          (user.firstName || '').toLowerCase().includes(cleanQuery) ||
+          (user.lastName || '').toLowerCase().includes(rawQuery) ||
+          (user.lastName || '').toLowerCase().includes(cleanQuery);
+        const matchesId =
+          (user.nickname || '').toLowerCase().includes(cleanQuery) ||
+          `@${user.nickname || ''}`.toLowerCase().includes(rawQuery) ||
+          (user.userId || '').toLowerCase().includes(cleanQuery);
+        const matchesCountry = (user.country || '').toLowerCase().includes(cleanQuery);
+        const matchesSection = (user.section || '').toLowerCase().includes(cleanQuery) ||
+          (user.sectionCode || '').toLowerCase().includes(cleanQuery);
+        const matchesEmail = (user.email || '').toLowerCase().includes(cleanQuery);
+        return matchesName || matchesId || matchesCountry || matchesSection || matchesEmail;
+      });
+  }
+
+  get totalUsersCount(): number {
+    return this.allDirectoryUsers.length;
+  }
+
+  get suspendedUsersCount(): number {
+    return this.allDirectoryUsers.filter(u => this.isUserSuspended(u.userId)).length;
+  }
+
+  get activeUsersCount(): number {
+    return Math.max(0, this.totalUsersCount - this.suspendedUsersCount);
+  }
+
+  getUserDisplayName(user: User): string {
+    if (!user) return '';
+    if (typeof user.getDisplayName === 'function') {
+      const name = user.getDisplayName();
+      if (name && name !== user.userId) return name;
+    }
+    const parts = [user.firstName, user.lastName].filter(Boolean);
+    if (parts.length > 0) return parts.join(' ');
+    if ((user as any).name) return (user as any).name;
+    return user.nickname ? user.nickname : '';
+  }
+
+  getUserIdentifier(userOrId: User | string): string {
+    const raw = typeof userOrId === 'string' ? userOrId.replace(/^@/, '').trim().toLowerCase() : '';
+    const user = typeof userOrId === 'string'
+      ? this.allDirectoryUsers.find(
+          u => (u.userId || '').toLowerCase() === raw ||
+               (u.nickname || '').toLowerCase() === raw ||
+               (u.preferredUsername || '').toLowerCase() === raw
+        )
+      : userOrId;
+    if (user) {
+      const parts = [user.firstName, user.lastName].filter(Boolean);
+      if (parts.length > 0) {
+        return user.nickname ? `${parts.join(' ')} (${user.nickname})` : parts.join(' ');
+      }
+      if (typeof user.getDisplayName === 'function') {
+        const name = user.getDisplayName();
+        if (name && name !== user.userId) {
+          return user.nickname && !name.includes(user.nickname) ? `${name} (${user.nickname})` : name;
+        }
+      }
+      return user.nickname ? user.nickname : '';
+    }
+    const cleanId = String(userOrId || '').replace(/^@/, '').trim();
+    return cleanId ? (cleanId.length > 20 ? cleanId.slice(0, 8) + '...' : cleanId) : '';
+  }
+
+  getUserNickname(userOrId: User | string): string | undefined {
+    if (!userOrId) return undefined;
+    if (typeof userOrId === 'object') {
+      return userOrId.nickname || userOrId.preferredUsername || undefined;
+    }
+    const raw = typeof userOrId === 'string' ? userOrId.replace(/^@/, '').trim().toLowerCase() : '';
+    const user = this.allDirectoryUsers.find(
+      u => (u.userId || '').toLowerCase() === raw || (u.nickname || '').toLowerCase() === raw || (u.preferredUsername || '').toLowerCase() === raw
+    );
+    if (user?.nickname) return user.nickname;
+    if (user?.preferredUsername) return user.preferredUsername;
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw);
+    return isUuid ? undefined : (raw || undefined);
+  }
+
+  openAccountsProfile(userOrId: User | string): void {
+    if (typeof userOrId === 'object' && userOrId !== null) {
+      this.app.openAccountsProfile(userOrId);
+      return;
+    }
+    const raw = typeof userOrId === 'string' ? userOrId.replace(/^@/, '').trim().toLowerCase() : '';
+    const user = this.allDirectoryUsers.find(
+      u => (u.userId || '').toLowerCase() === raw || (u.nickname || '').toLowerCase() === raw || (u.preferredUsername || '').toLowerCase() === raw
+    );
+    this.app.openAccountsProfile(user || userOrId);
+  }
+
+  async openUserDetails(user: User): Promise<void> {
+    if (!user) return;
+    const isSuspended = this.isUserSuspended(user.userId);
+    const isAdmin = user.isAdministrator || this.isAdministratorId(user.userId);
+    const canModify = this.canModifyUsers();
+
+    const modal = await this.modalCtrl.create({
+      component: UserDetailsModalComponent,
+      cssClass: 'userDetailsModal',
+      componentProps: {
+        user,
+        isSuspended,
+        canSuspend: canModify && !isAdmin,
+        canRestore: canModify,
+        roleSources: user.roleAssignmentSources || []
+      }
+    });
+
+    await modal.present();
+    const { data } = await modal.onDidDismiss();
+    if (data?.action === 'suspend' && data?.user) {
+      await this.suspendUser(data.user);
+    } else if (data?.action === 'restore' && data?.user?.userId) {
+      await this.restoreUser(data.user.userId);
+    }
+  }
+
+  getUserInitials(user: User): string {
+    if (!user) return '?';
+    const first = (user.firstName?.[0] || user.nickname?.[0] || user.preferredUsername?.[0] || (user as any).name?.[0] || '').toUpperCase();
+    const last = (user.lastName?.[0] || '').toUpperCase();
+    return `${first}${last}`.trim() || first || '?';
+  }
+
+  getUserRoles(user: User): Array<{ key: string; name: string; title?: string }> {
+    return this.app.getUserRoles(user, false);
+  }
+
+  async loadUsers(force = false): Promise<void> {
+    if (this.loadingUsers || (this.usersList.length > 0 && !force)) return;
+    this.loadingUsers = true;
+    try {
+      const allUsers = await this.usersService.getAll({ roleAssignments: true });
+      let list = (allUsers || []).filter(u => !this.isGuestUser(u));
+
+      // Ensure any configured users (administrators, managers, auditors, suspended users, custom role users) appear
+      const existingUserIds = new Set(
+        list.reduce((acc, u) => {
+          if (u.userId) acc.push(u.userId.toLowerCase());
+          if (u.nickname) acc.push(u.nickname.toLowerCase());
+          if (u.preferredUsername) acc.push(u.preferredUsername.toLowerCase());
+          return acc;
+        }, [] as string[])
+      );
+      const knownConfigUserIds = Array.from(new Set([
+        ...(this.configurations?.administratorsIds || []),
+        ...(this.configurations?.managersIds || []),
+        ...(this.configurations?.auditorsIds || []),
+        ...(this.configurations?.blockedUserIds || []),
+        ...(this.configurations?.customRoles || []).reduce((acc, r) => [...acc, ...(r.userIds || [])], [] as string[])
+      ].map(id => String(id || '').toLowerCase().trim()).filter(Boolean)));
+
+      for (const id of knownConfigUserIds) {
+        if (!existingUserIds.has(id) && !id.startsWith('guest_')) {
+          const syntheticUser = new User({
+            userId: id,
+            nickname: id,
+            preferredUsername: id,
+            firstName: '',
+            lastName: '',
+            email: '',
+            section: '',
+            sectionCode: '',
+            country: '',
+            roles: [],
+            extendedRoles: [],
+            lastLoginAt: ''
+          });
+          (syntheticUser as any).isUnregistered = true;
+          if (this.configurations) {
+            User.applyConfigurationPermissions(syntheticUser, this.configurations);
+          }
+          list.push(syntheticUser);
+          existingUserIds.add(id);
+        }
+      }
+      this.usersList = list;
+    } catch (err) {
+      console.error('Failed to load users list', err);
+      this.usersList = [];
+    } finally {
+      this.loadingUsers = false;
+    }
+  }
+
+  isUserSuspended(userIdOrUser: string | User): boolean {
+    if (!userIdOrUser || !this.configurations?.blockedUserIds) return false;
+    let userId: string;
+    let nickname: string | undefined;
+    let preferredUsername: string | undefined;
+
+    if (typeof userIdOrUser === 'string') {
+      const clean = userIdOrUser.replace(/^@+/, '').trim().toLowerCase();
+      const found = (this.allDirectoryUsers || []).find(
+        u => (u.userId || '').toLowerCase() === clean ||
+             (u.nickname || '').toLowerCase() === clean ||
+             (u.preferredUsername || '').toLowerCase() === clean
+      );
+      if (found) {
+        userId = found.userId.toLowerCase();
+        nickname = found.nickname?.toLowerCase();
+        preferredUsername = found.preferredUsername?.toLowerCase();
+      } else {
+        userId = clean;
+      }
+    } else {
+      userId = (userIdOrUser.userId || '').toLowerCase();
+      nickname = (userIdOrUser.nickname || '').toLowerCase();
+      preferredUsername = (userIdOrUser.preferredUsername || '').toLowerCase();
+    }
+
+    return this.configurations.blockedUserIds.some(id => {
+      const clean = id.replace(/^@+/, '').trim().toLowerCase();
+      return clean === userId ||
+        (!!nickname && clean === nickname) ||
+        (!!preferredUsername && clean === preferredUsername);
+    });
+  }
+
+  isUserBlocked(userId: string): boolean {
+    return this.isUserSuspended(userId);
+  }
+
+  getUserInheritedSources(user: User): User['roleAssignmentSources'] {
+    return (user.roleAssignmentSources || []).filter(source => source.matchedExtendedRole !== 'manual');
+  }
+
+  getLastLoginLabel(lastLoginAt: string): string {
+    if (!lastLoginAt) return this.translate.instant('CONFIGURATIONS.NEVER');
+    const elapsed = Math.max(0, Date.now() - new Date(lastLoginAt).getTime());
+    const minutes = Math.floor(elapsed / 60000);
+    if (minutes < 1) return this.translate.instant('CONFIGURATIONS.JUST_NOW');
+    if (minutes < 60) return this.translate.instant('CONFIGURATIONS.MINUTES_AGO', { count: minutes });
+    const hours = Math.floor(minutes / 60);
+    if (hours <= 24) return this.translate.instant('CONFIGURATIONS.HOURS_AGO', { count: hours });
+    const d = new Date(lastLoginAt);
+    return this.app.formatDate(d);
+  }
+
+  isAdministratorId(userId: string): boolean {
+    if (!userId || !this.configurations) return false;
+    const cleanId = userId.replace(/^@+/, '').trim().toLowerCase();
+    const adminIds = new Set(
+      (this.configurations.administratorsIds || []).map(id => id.replace(/^@+/, '').trim().toLowerCase())
+    );
+    if (adminIds.has(cleanId)) return true;
+
+    const user = (this.allDirectoryUsers || []).find(
+      u => (u.userId || '').replace(/^@+/, '').trim().toLowerCase() === cleanId ||
+           (u.nickname || '').replace(/^@+/, '').trim().toLowerCase() === cleanId ||
+           (u.preferredUsername || '').replace(/^@+/, '').trim().toLowerCase() === cleanId
+    );
+    if (user) {
+      if (
+        adminIds.has((user.userId || '').toLowerCase()) ||
+        (user.nickname && adminIds.has(user.nickname.toLowerCase())) ||
+        (user.preferredUsername && adminIds.has(user.preferredUsername.toLowerCase()))
+      ) {
+        return true;
+      }
+      User.applyConfigurationPermissions(user, this.configurations);
+      if (user.isAdministrator) return true;
+    }
+    return false;
+  }
+
+  async suspendUser(user: User): Promise<void> {
+    if (!this.canModifyUsers()) return;
+    if (user.isAdministrator || this.isAdministratorId(user.userId)) {
+      const alert = await this.alertCtrl.create({
+        header: this.translate.instant('COMMON.WARNING'),
+        message: this.translate.instant('CONFIGURATIONS.CANNOT_SUSPEND_ADMIN'),
+        buttons: [this.translate.instant('COMMON.OK')]
+      });
+      await alert.present();
+      return;
+    }
+
+    const identifier = this.getUserIdentifier(user);
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.SUSPEND_USER_CONFIRM_TITLE'),
+      message: this.translate.instant('CONFIGURATIONS.SUSPEND_USER_CONFIRM_MSG', {
+        name: identifier,
+        userId: user.nickname ? user.nickname : user.userId
+      }),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('CONFIGURATIONS.SUSPEND_BUTTON'),
+          role: 'destructive',
+          handler: async () => {
+            const current = (this.configurations.blockedUserIds || []).map(id => id.replace(/^@+/, '').trim().toLowerCase());
+            const targetId = user.userId.replace(/^@+/, '').trim().toLowerCase();
+            if (!current.includes(targetId)) {
+              this.configurations.blockedUserIds = [...current, targetId];
+              await this.updateConfigurations();
+            }
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async blockUser(user: User): Promise<void> {
+    return this.suspendUser(user);
+  }
+
+  async restoreUser(userId: string): Promise<void> {
+    if (!this.canModifyUsers()) return;
+    const targetId = userId.replace(/^@+/, '').trim().toLowerCase();
+    const found = (this.allDirectoryUsers || []).find(
+      u => (u.userId || '').toLowerCase() === targetId ||
+           (u.nickname || '').toLowerCase() === targetId ||
+           (u.preferredUsername || '').toLowerCase() === targetId
+    );
+    const idsToRemove = new Set([targetId]);
+    if (found) {
+      if (found.userId) idsToRemove.add(found.userId.toLowerCase());
+      if (found.nickname) idsToRemove.add(found.nickname.toLowerCase());
+      if (found.preferredUsername) idsToRemove.add(found.preferredUsername.toLowerCase());
+    }
+    const identifier = this.getUserIdentifier(targetId);
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.RESTORE_USER_CONFIRM_TITLE'),
+      message: this.translate.instant('CONFIGURATIONS.RESTORE_USER_CONFIRM_MSG', {
+        name: identifier,
+        userId: targetId
+      }),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('CONFIGURATIONS.RESTORE_BUTTON'),
+          handler: async () => {
+            this.configurations.blockedUserIds = (this.configurations.blockedUserIds || [])
+              .filter(id => !idsToRemove.has(id.replace(/^@+/, '').trim().toLowerCase()));
+            await this.updateConfigurations();
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async unblockUser(userId: string): Promise<void> {
+    return this.restoreUser(userId);
+  }
+
+  async promptSuspendUser(): Promise<void> {
+    if (!this.canModifyUsers()) return;
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('COMMON.SUSPEND_USER'),
+      message: this.translate.instant('CONFIGURATIONS.SUSPEND_USER_MANUALLY_MSG'),
+      inputs: [
+        {
+          name: 'userId',
+          type: 'text',
+          placeholder: this.translate.instant('CONFIGURATIONS.USERNAME_PLACEHOLDER')
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('CONFIGURATIONS.SUSPEND_BUTTON'),
+          role: 'destructive',
+          handler: async (data: any) => {
+            const rawId = (data.userId || '').trim().replace(/^@+/, '').toLowerCase();
+            if (!rawId) return false;
+
+            if (this.isAdministratorId(rawId)) {
+              const warning = await this.alertCtrl.create({
+                header: this.translate.instant('COMMON.WARNING'),
+                message: this.translate.instant('CONFIGURATIONS.CANNOT_SUSPEND_ADMIN'),
+                buttons: [this.translate.instant('COMMON.OK')]
+              });
+              await warning.present();
+              return false;
+            }
+
+            const found = (this.allDirectoryUsers || []).find(
+              u => (u.nickname || '').toLowerCase() === rawId ||
+                   (u.preferredUsername || '').toLowerCase() === rawId ||
+                   (u.userId || '').toLowerCase() === rawId
+            );
+            const targetId = found ? found.userId : rawId;
+            const current = (this.configurations.blockedUserIds || []).map(id => id.replace(/^@+/, '').trim().toLowerCase());
+            if (!current.includes(targetId)) {
+              this.configurations.blockedUserIds = [...current, targetId];
+              await this.updateConfigurations();
+            }
+            return true;
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async promptAddBlockedUser(): Promise<void> {
+    return this.promptSuspendUser();
+  }
+
+  canReorderPageSections(): boolean {
+    const user = this.app.currentUser;
+    if (!user) return false;
+    if (user.isAdministrator) return true;
+    if (user.isAuditorOnly) return false;
+
+    return (
+      DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER.every(section => this.canAccessPageSection(section)) &&
+      this.pageSections.every(section => this.canAccessPageSection(section))
+    );
+  }
+
+  async updateConfigurations(
+    newConfigurations: Configurations = this.configurations,
+    options: { silent?: boolean; noLoading?: boolean } | boolean = false
+  ): Promise<boolean> {
+    const silent = typeof options === 'boolean' ? options : !!options?.silent;
+    const noLoading = typeof options === 'object' ? !!options?.noLoading : false;
+
+    const loadedKsef =
+      this.ksefConfigLoaded && this.configurations?.financesConfig?.ksefConfig
+        ? { ...this.configurations.financesConfig.ksefConfig }
+        : undefined;
+
+    let loading: HTMLIonLoadingElement | null = null;
+    if (!noLoading) {
+      loading = await this.loadingCtrl.create({ message: this.translate.instant('COMMON.SAVING') });
+      await loading.present();
+    }
+    try {
+      this.configurations = await this.configurationsService.update(newConfigurations);
+      if (loadedKsef) {
+        if (!this.configurations.financesConfig) {
+          this.configurations.financesConfig = { ...DEFAULT_FINANCES_CONFIGURATIONS };
+        }
+        this.configurations.financesConfig.ksefConfig = loadedKsef;
+      }
+      this.oauthRoleOptions = this.getActiveOAuthRoleOptions();
+      this.syncBudgetPortalPatternsText();
+      this.app.configurations = this.configurations;
+      if (this.app.isLanguageForced() && this.app.currentLanguage !== this.app.getForcedLanguage()) {
+        await this.app.setLanguage(this.app.getForcedLanguage()!);
+      }
+      if (this.app.currentUser && !this.app.isImpersonating) {
+        User.applyConfigurationPermissions(this.app.currentUser, this.configurations);
+      }
+      this.app.updateTitle();
+      this.financesStateService.refreshAvailableYears(this.configurations.financesConfig?.firstYear);
+      this.financesStateService.refreshArchivedStatus();
+      if (!silent) {
+        const toast = await this.toastCtrl.create({
+          message: this.translate.instant('COMMON.OPERATION_COMPLETED'),
+          duration: 3000,
+          color: 'success'
+        });
+        await toast.present();
+      }
+      return true;
+    } catch (err: any) {
+      await this.loadData();
+      const isConflict =
+        err?.status === 409 ||
+        err?.statusCode === 409 ||
+        err?.error?.message?.includes('CONFIGURATIONS_CONFLICT') ||
+        err?.message?.includes('CONFIGURATIONS_CONFLICT') ||
+        String(err).includes('CONFIGURATIONS_CONFLICT');
+
+      if (isConflict) {
+        const alert = await this.alertCtrl.create({
+          header: this.translate.instant('COMMON.OPERATION_FAILED'),
+          message: this.translate.instant('CONFIGURATIONS.CONFLICT_ALERT'),
+          buttons: [{ text: this.translate.instant('COMMON.CONFIRM'), role: 'cancel' }]
+        });
+        await alert.present();
+      } else {
+        const rawMessage =
+          err?.error?.message ||
+          (typeof err?.error === 'string' ? err.error : null) ||
+          err?.message ||
+          '';
+
+        let displayMessage = rawMessage || this.translate.instant('COMMON.OPERATION_FAILED');
+        if (displayMessage.includes('oauthRoleOptions') || displayMessage.includes('Invalid fields')) {
+          displayMessage = `${this.translate.instant('CONFIGURATIONS.INVALID_ROLE_PATTERN')}\n\n(${displayMessage})`;
+        }
+
+        const alert = await this.alertCtrl.create({
+          header: this.translate.instant('COMMON.OPERATION_FAILED'),
+          message: displayMessage,
+          buttons: [{ text: this.translate.instant('COMMON.CONFIRM'), role: 'cancel' }]
+        });
+        await alert.present();
+      }
+      return false;
+    } finally {
+      if (loading) {
+        await loading.dismiss();
+      }
+    }
+  }
+
+  async openTemplateEmailModal(templateType: EmailTemplateTypes | EmailTemplates): Promise<void> {
+    const modal = await this.modalCtrl.create({
+      component: EmailTemplateComponent,
+      componentProps: {
+        templateType,
+        readOnly: !this.canModifyTemplates()
+      }
+    });
+    await modal.present();
+  }
+
+  async openThreadSubjectModal(): Promise<void> {
+    if (!this.canModifyTemplates()) return;
+    const modal = await this.modalCtrl.create({
+      component: ThreadSubjectModalComponent,
+      componentProps: {
+        subject: this.configurations.threadRequestEmailsSubject
+      }
+    });
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+    if (data?.subject) {
+      const updated = new Configurations(this.configurations);
+      updated.threadRequestEmailsSubject = data.subject;
+      await this.updateConfigurations(updated);
+    }
+  }
+
+  getThreadSubjectDisplay(): string {
+    const lang = this.app.currentLanguage || 'pl';
+    return this.configurations?.getThreadRequestEmailsSubject?.(lang) ||
+      (lang === 'en' ? 'Financial request {{requestId}}' : 'Wniosek finansowy {{requestId}}');
+  }
+
+  async askAndResetAllTemplates(): Promise<void> {
+    if (!this.canModifyTemplates()) return;
+
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.RESET_ALL_TEMPLATES'),
+      message: this.translate.instant('CONFIGURATIONS.RESET_ALL_TEMPLATES_CONFIRM'),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('CONFIGURATIONS.RESET_ALL'),
+          role: 'destructive',
+          handler: async () => {
+            const loading = await this.loadingCtrl.create({
+              message: this.translate.instant('COMMON.RESETTING')
+            });
+            await loading.present();
+            try {
+              await this.configurationsService.resetAllEmailTemplates();
+              const toast = await this.toastCtrl.create({
+                message: this.translate.instant('COMMON.OPERATION_COMPLETED'),
+                color: 'success',
+                duration: 3000
+              });
+              await toast.present();
+            } catch (err) {
+              console.error('Failed to reset all email templates', err);
+              const toast = await this.toastCtrl.create({
+                message: this.translate.instant('COMMON.OPERATION_FAILED'),
+                color: 'danger',
+                duration: 3000
+              });
+              await toast.present();
+            } finally {
+              await loading.dismiss();
+            }
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  //
+  // OPTIONS SUBTAB
+  //
+
+  isLanguageAvailable(lang: string): boolean {
+    if (!this.configurations?.forcedLanguage || this.configurations.forcedLanguage === 'ALL') {
+      return true;
+    }
+    return this.configurations.forcedLanguage === lang;
+  }
+
+  async onForcedLanguageChange(newLang: string): Promise<void> {
+    if (this.configurations.forcedLanguage === newLang) return;
+    const updated = new Configurations(this.configurations);
+    updated.forcedLanguage = newLang;
+    const success = await this.updateConfigurations(updated);
+    if (success && newLang !== 'ALL') {
+      await this.app.setLanguage(newLang);
+    }
+  }
+
+  async onNumberFormatModeChange(newMode: NumberFormatMode): Promise<void> {
+    if (this.configurations.numberFormatMode === newMode) return;
+    const updated = new Configurations(this.configurations);
+    updated.numberFormatMode = newMode;
+    await this.updateConfigurations(updated);
+    this.app.notifyNumberFormatChanged();
+  }
+
+  async onDateFormatChange(newFormat: DateFormatOption): Promise<void> {
+    if (this.configurations.dateFormat === newFormat) return;
+    const updated = new Configurations(this.configurations);
+    updated.dateFormat = newFormat;
+    await this.updateConfigurations(updated);
+    this.app.notifyDateFormatChanged();
+  }
+
+  testDelegationSheetURL(): void {
+    if (this.configurations?.delegationSettlementSheetURL) {
+      window.open(this.configurations.delegationSettlementSheetURL, '_blank');
+    }
+  }
+
+  async changeDelegationSheetURL(): Promise<void> {
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.EDIT_DELEGATION_SHEET_URL'),
+      inputs: [
+        {
+          name: 'url',
+          type: 'url',
+          placeholder: this.translate.instant('COMMON.HTTPS_PLACEHOLDER'),
+          value: this.configurations.delegationSettlementSheetURL || ''
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.SAVE'),
+          handler: async (data: { url?: string }) => {
+            const trimmed = (data?.url || '').trim();
+            if (trimmed && !/^https?:\/\//i.test(trimmed)) {
+              const toast = await this.toastCtrl.create({
+                message: this.translate.instant('CONFIGURATIONS.ENTER_VALID_URL'),
+                duration: 3000,
+                color: 'warning'
+              });
+              await toast.present();
+              return false;
+            }
+            const updated = new Configurations(this.configurations);
+            updated.delegationSettlementSheetURL = trimmed;
+            await this.updateConfigurations(updated);
+            return true;
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async uploadDelegationSheetFile(event: any): Promise<void> {
+    const file = event?.target?.files?.[0];
+    if (!file) return;
+
+    const loading = await this.loadingCtrl.create({
+      message: this.translate.instant('COMMON.UPLOADING')
+    });
+    await loading.present();
+
+    try {
+      const { url } = await this.mediaService.uploadPublicDocument(file);
+      const updated = new Configurations(this.configurations);
+      updated.delegationSettlementSheetURL = url;
+      await this.updateConfigurations(updated);
+    } catch (err: any) {
+      console.error(err);
+      const toast = await this.toastCtrl.create({
+        message: err?.error?.message || err?.message || this.translate.instant('COMMON.OPERATION_FAILED'),
+        duration: 3500,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      await loading.dismiss();
+      if (event?.target) event.target.value = '';
+    }
+  }
+
+  async clearDelegationSheetURL(): Promise<void> {
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('COMMON.CONFIRM'),
+      message: this.translate.instant('CONFIGURATIONS.CLEAR_DELEGATION_SHEET_URL_CONFIRM'),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.CONFIRM'),
+          role: 'destructive',
+          handler: async () => {
+            const updated = new Configurations(this.configurations);
+            updated.delegationSettlementSheetURL = '';
+            await this.updateConfigurations(updated);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  testDelegationInstructionsURL(): void {
+    if (this.configurations?.delegationInstructionsURL) {
+      window.open(this.configurations.delegationInstructionsURL, '_blank');
+    }
+  }
+
+  async changeDelegationInstructionsURL(): Promise<void> {
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.EDIT_DELEGATION_INSTRUCTIONS_URL'),
+      inputs: [
+        {
+          name: 'url',
+          type: 'url',
+          placeholder: this.translate.instant('COMMON.HTTPS_PLACEHOLDER'),
+          value: this.configurations.delegationInstructionsURL || ''
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.SAVE'),
+          handler: async (data: { url?: string }) => {
+            const trimmed = (data?.url || '').trim();
+            if (trimmed && !/^https?:\/\//i.test(trimmed)) {
+              const toast = await this.toastCtrl.create({
+                message: this.translate.instant('CONFIGURATIONS.ENTER_VALID_URL'),
+                duration: 3000,
+                color: 'warning'
+              });
+              await toast.present();
+              return false;
+            }
+            const updated = new Configurations(this.configurations);
+            updated.delegationInstructionsURL = trimmed;
+            await this.updateConfigurations(updated);
+            return true;
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async uploadDelegationInstructionsFile(event: any): Promise<void> {
+    const file = event?.target?.files?.[0];
+    if (!file) return;
+
+    const loading = await this.loadingCtrl.create({
+      message: this.translate.instant('COMMON.UPLOADING')
+    });
+    await loading.present();
+
+    try {
+      const { url } = await this.mediaService.uploadPublicDocument(file);
+      const updated = new Configurations(this.configurations);
+      updated.delegationInstructionsURL = url;
+      await this.updateConfigurations(updated);
+    } catch (err: any) {
+      console.error(err);
+      const toast = await this.toastCtrl.create({
+        message: err?.error?.message || err?.message || this.translate.instant('COMMON.OPERATION_FAILED'),
+        duration: 3500,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      await loading.dismiss();
+      if (event?.target) event.target.value = '';
+    }
+  }
+
+  async clearDelegationInstructionsURL(): Promise<void> {
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('COMMON.CONFIRM'),
+      message: this.translate.instant('CONFIGURATIONS.CLEAR_DELEGATION_INSTRUCTIONS_URL_CONFIRM'),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.CONFIRM'),
+          role: 'destructive',
+          handler: async () => {
+            const updated = new Configurations(this.configurations);
+            updated.delegationInstructionsURL = '';
+            await this.updateConfigurations(updated);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async changeAppTitle(lang: 'en' | 'pl' = 'en'): Promise<void> {
+    const isPl = lang === 'pl';
+    const headerKey = isPl ? 'CONFIGURATIONS.APP_TITLE_PL' : 'CONFIGURATIONS.APP_TITLE_EN';
+    const placeholderKey = isPl ? 'CONFIGURATIONS.APP_TITLE_PL_PLACEHOLDER' : 'CONFIGURATIONS.APP_TITLE_EN_PLACEHOLDER';
+    const currentVal = (this.configurations.appTitle as any)?.[lang] || '';
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant(headerKey),
+      inputs: [
+        {
+          name: 'appTitle',
+          type: 'text',
+          value: currentVal,
+          placeholder: this.translate.instant(placeholderKey)
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.CONFIRM'),
+          handler: async data => {
+            if (!data.appTitle?.trim()) return;
+            const updated = new Configurations(this.configurations);
+            if (!updated.appTitle || typeof updated.appTitle === 'string') {
+              updated.appTitle = { en: '', pl: '' };
+            }
+            updated.appTitle[lang] = data.appTitle.trim();
+            await this.updateConfigurations(updated);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async changeAppOrganisation(lang: 'en' | 'pl' = 'en'): Promise<void> {
+    const isPl = lang === 'pl';
+    const headerKey = isPl ? 'CONFIGURATIONS.APP_ORGANISATION_PL' : 'CONFIGURATIONS.APP_ORGANISATION_EN';
+    const placeholderKey = isPl ? 'CONFIGURATIONS.APP_ORGANISATION_PL_PLACEHOLDER' : 'CONFIGURATIONS.APP_ORGANISATION_EN_PLACEHOLDER';
+    const currentVal = (this.configurations.appOrganisation as any)?.[lang] || '';
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant(headerKey),
+      inputs: [
+        {
+          name: 'appOrganisation',
+          type: 'text',
+          value: currentVal,
+          placeholder: this.translate.instant(placeholderKey)
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.CONFIRM'),
+          handler: async data => {
+            const updated = new Configurations(this.configurations);
+            if (!updated.appOrganisation || typeof updated.appOrganisation === 'string') {
+              updated.appOrganisation = { en: '', pl: '' };
+            }
+            updated.appOrganisation[lang] = data.appOrganisation?.trim() || '';
+            await this.updateConfigurations(updated);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async changeSupportEmail(): Promise<void> {
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.SUPPORT_EMAIL'),
+      inputs: [
+        {
+          name: 'supportEmail',
+          type: 'email',
+          value: this.configurations.supportEmail,
+          placeholder: this.translate.instant('CONFIGURATIONS.SUPPORT_EMAIL_PLACEHOLDER')
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.CONFIRM'),
+          handler: async data => {
+            const updated = new Configurations(this.configurations);
+            updated.supportEmail = data.supportEmail?.trim() || '';
+            await this.updateConfigurations(updated);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async clearSupportEmail(): Promise<void> {
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.CLEAR_SUPPORT_EMAIL'),
+      message: this.translate.instant('CONFIGURATIONS.CLEAR_SUPPORT_EMAIL_CONFIRM'),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.REMOVE'),
+          role: 'destructive',
+          handler: async () => {
+            const updated = new Configurations(this.configurations);
+            updated.supportEmail = '';
+            await this.updateConfigurations(updated);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async toggleAppLock(): Promise<void> {
+    const targetState = !this.configurations.appLocked;
+    const confirmMessage = targetState
+      ? this.translate.instant('CONFIGURATIONS.APP_LOCK_CONFIRM')
+      : this.translate.instant('CONFIGURATIONS.APP_UNLOCK_CONFIRM');
+
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.APP_LOCK'),
+      message: confirmMessage,
+      buttons: [
+        {
+          text: this.translate.instant('COMMON.CANCEL'),
+          role: 'cancel'
+        },
+        {
+          text: this.translate.instant('COMMON.CONFIRM'),
+          handler: async () => {
+            const updated = new Configurations(this.configurations);
+            updated.appLocked = targetState;
+            await this.updateConfigurations(updated);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async changeAppLockMessage(): Promise<void> {
+    const modal = await this.modalCtrl.create({
+      component: AppLockMessageModalComponent,
+      componentProps: {
+        message: this.configurations.appLockMessage
+      }
+    });
+
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+    if (data?.message) {
+      const updated = new Configurations(this.configurations);
+      updated.appLockMessage = data.message;
+      await this.updateConfigurations(updated);
+    }
+  }
+
+  testTermsOfServiceURL(): void {
+    if (this.configurations?.termsOfServiceURL) {
+      window.open(this.configurations.termsOfServiceURL, '_blank');
+    }
+  }
+
+  async changeTermsOfServiceURL(): Promise<void> {
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.EDIT_TERMS_OF_SERVICE_URL'),
+      inputs: [
+        {
+          name: 'url',
+          type: 'url',
+          placeholder: this.translate.instant('COMMON.URL_OR_UPLOAD_PDF_PLACEHOLDER'),
+          value: this.configurations.termsOfServiceURL || ''
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.SAVE'),
+          handler: async (data: { url?: string }) => {
+            const trimmed = (data?.url || '').trim();
+            if (trimmed && !/^https?:\/\//i.test(trimmed)) {
+              const toast = await this.toastCtrl.create({
+                message: this.translate.instant('CONFIGURATIONS.ENTER_VALID_URL'),
+                duration: 3000,
+                color: 'warning'
+              });
+              await toast.present();
+              return false;
+            }
+            const updated = new Configurations(this.configurations);
+            updated.termsOfServiceURL = trimmed;
+            await this.updateConfigurations(updated);
+            return true;
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async uploadTermsOfServiceFile(event: any): Promise<void> {
+    const file = event.target?.files?.[0];
+    if (!file) return;
+
+    const loading = await this.loadingCtrl.create({
+      message: this.translate.instant('COMMON.UPLOADING')
+    });
+    await loading.present();
+
+    try {
+      const { url } = await this.mediaService.uploadPublicDocument(file);
+      const updated = new Configurations(this.configurations);
+      updated.termsOfServiceURL = url;
+      await this.updateConfigurations(updated);
+    } catch (err: any) {
+      console.error(err);
+      const toast = await this.toastCtrl.create({
+        message: err?.error?.message || err?.message || this.translate.instant('COMMON.OPERATION_FAILED'),
+        duration: 3500,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      await loading.dismiss();
+      if (event.target) event.target.value = '';
+    }
+  }
+
+  async clearTermsOfServiceURL(): Promise<void> {
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('COMMON.CONFIRM'),
+      message: this.translate.instant('CONFIGURATIONS.CLEAR_TERMS_OF_SERVICE_URL_CONFIRM'),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.CONFIRM'),
+          role: 'destructive',
+          handler: async () => {
+            const updated = new Configurations(this.configurations);
+            updated.termsOfServiceURL = '';
+            await this.updateConfigurations(updated);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  testPrivacyPolicyURL(): void {
+    if (this.configurations?.privacyPolicyURL) {
+      window.open(this.configurations.privacyPolicyURL, '_blank');
+    }
+  }
+
+  async changePrivacyPolicyURL(): Promise<void> {
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.EDIT_PRIVACY_POLICY_URL'),
+      inputs: [
+        {
+          name: 'url',
+          type: 'url',
+          placeholder: this.translate.instant('COMMON.URL_OR_UPLOAD_PDF_PLACEHOLDER'),
+          value: this.configurations.privacyPolicyURL || ''
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.SAVE'),
+          handler: async (data: { url?: string }) => {
+            const trimmed = (data?.url || '').trim();
+            if (trimmed && !/^https?:\/\//i.test(trimmed)) {
+              const toast = await this.toastCtrl.create({
+                message: this.translate.instant('CONFIGURATIONS.ENTER_VALID_URL'),
+                duration: 3000,
+                color: 'warning'
+              });
+              await toast.present();
+              return false;
+            }
+            const updated = new Configurations(this.configurations);
+            updated.privacyPolicyURL = trimmed;
+            await this.updateConfigurations(updated);
+            return true;
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async uploadPrivacyPolicyFile(event: any): Promise<void> {
+    const file = event.target?.files?.[0];
+    if (!file) return;
+
+    const loading = await this.loadingCtrl.create({
+      message: this.translate.instant('COMMON.UPLOADING')
+    });
+    await loading.present();
+
+    try {
+      const { url } = await this.mediaService.uploadPublicDocument(file);
+      const updated = new Configurations(this.configurations);
+      updated.privacyPolicyURL = url;
+      await this.updateConfigurations(updated);
+    } catch (err: any) {
+      console.error(err);
+      const toast = await this.toastCtrl.create({
+        message: err?.error?.message || err?.message || this.translate.instant('COMMON.OPERATION_FAILED'),
+        duration: 3500,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      await loading.dismiss();
+      if (event.target) event.target.value = '';
+    }
+  }
+
+  async clearPrivacyPolicyURL(): Promise<void> {
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('COMMON.CONFIRM'),
+      message: this.translate.instant('CONFIGURATIONS.CLEAR_PRIVACY_POLICY_URL_CONFIRM'),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.CONFIRM'),
+          role: 'destructive',
+          handler: async () => {
+            const updated = new Configurations(this.configurations);
+            updated.privacyPolicyURL = '';
+            await this.updateConfigurations(updated);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async uploadAppLogo(event: any, darkMode = false): Promise<void> {
+    const file = event.target?.files?.[0];
+    if (!file) return;
+
+    const loading = await this.loadingCtrl.create({ message: this.translate.instant('COMMON.UPLOADING') });
+    await loading.present();
+    try {
+      const imageURI = await this.mediaService.uploadImage(file);
+      const updated = new Configurations(this.configurations);
+      const url = this.app.getImageURLByURI(imageURI);
+      if (darkMode) {
+        updated.appLogoURLDarkMode = url;
+      } else {
+        updated.appLogoURL = url;
+      }
+      await this.updateConfigurations(updated);
+    } finally {
+      await loading.dismiss();
+      event.target.value = '';
+    }
+  }
+
+  private async rasterizeSvgToPng(svgFile: File, size = 256): Promise<File> {
+    const text = await svgFile.text();
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(text, 'image/svg+xml');
+    const svgEl = doc.querySelector('svg');
+    if (svgEl) {
+      if (!svgEl.getAttribute('width') || !svgEl.getAttribute('height')) {
+        const viewBox = svgEl.getAttribute('viewBox');
+        if (viewBox) {
+          const parts = viewBox.trim().split(/[\s,]+/).filter(Boolean);
+          if (parts.length === 4) {
+            svgEl.setAttribute('width', parts[2]);
+            svgEl.setAttribute('height', parts[3]);
+          }
+        } else {
+          svgEl.setAttribute('width', String(size));
+          svgEl.setAttribute('height', String(size));
+        }
+      }
+    }
+    const serializedSvg = new XMLSerializer().serializeToString(doc);
+    const svgBlob = new Blob([serializedSvg], { type: 'image/svg+xml;charset=utf-8' });
+    const blobUrl = URL.createObjectURL(svgBlob);
+
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            URL.revokeObjectURL(blobUrl);
+            reject(new Error('Canvas 2D context not available'));
+            return;
+          }
+          ctx.clearRect(0, 0, size, size);
+          ctx.drawImage(img, 0, 0, size, size);
+          URL.revokeObjectURL(blobUrl);
+
+          canvas.toBlob(blob => {
+            if (blob) {
+              const fileName = svgFile.name.replace(/\.[^/.]+$/, '') + '-email.png';
+              const pngFile = new File([blob], fileName, { type: 'image/png' });
+              resolve(pngFile);
+            } else {
+              reject(new Error('Failed to generate PNG blob from canvas'));
+            }
+          }, 'image/png');
+        } catch (err) {
+          URL.revokeObjectURL(blobUrl);
+          reject(err);
+        }
+      };
+      img.onerror = err => {
+        URL.revokeObjectURL(blobUrl);
+        reject(err);
+      };
+      img.src = blobUrl;
+    });
+  }
+
+  async resetAppLogo(darkMode = false): Promise<void> {
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.RESET_APP_LOGO'),
+      message: this.translate.instant('CONFIGURATIONS.RESET_APP_LOGO_I'),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.RESET'),
+          handler: async () => {
+            const updated = new Configurations(this.configurations);
+            if (darkMode) {
+              updated.appLogoURLDarkMode = '';
+            } else {
+              updated.appLogoURL = '';
+            }
+            await this.updateConfigurations(updated);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  getAppLogoEmailSrc(): string {
+    if (this.configurations?.appLogoURLEmail) {
+      return this.configurations.appLogoURLEmail;
+    }
+    const light = this.configurations?.appLogoURL;
+    if (light && !light.toLowerCase().endsWith('.svg')) {
+      return light;
+    }
+    return 'assets/icons/icon.png';
+  }
+
+  async uploadAppLogoEmail(event: any): Promise<void> {
+    const file = event.target?.files?.[0];
+    if (!file) return;
+
+    const loading = await this.loadingCtrl.create({ message: this.translate.instant('COMMON.UPLOADING') });
+    await loading.present();
+    try {
+      const isSvg = file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg');
+      let uploadFile = file;
+      if (isSvg) {
+        try {
+          uploadFile = await this.rasterizeSvgToPng(file);
+        } catch (err) {
+          console.warn('Failed to rasterize SVG logo for email:', err);
+        }
+      }
+      const imageURI = await this.mediaService.uploadImage(uploadFile);
+      const updated = new Configurations(this.configurations);
+      updated.appLogoURLEmail = this.app.getImageURLByURI(imageURI);
+      await this.updateConfigurations(updated);
+    } finally {
+      await loading.dismiss();
+      event.target.value = '';
+    }
+  }
+
+  async resetAppLogoEmail(): Promise<void> {
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.RESET_APP_LOGO_EMAIL'),
+      message: this.translate.instant('CONFIGURATIONS.RESET_APP_LOGO_EMAIL_I'),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.RESET'),
+          handler: async () => {
+            const updated = new Configurations(this.configurations);
+            updated.appLogoURLEmail = '';
+            await this.updateConfigurations(updated);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async uploadOrganisationLogo(event: any): Promise<void> {
+    const file = event.target?.files?.[0];
+    if (!file) return;
+
+    const loading = await this.loadingCtrl.create({ message: this.translate.instant('COMMON.UPLOADING') });
+    await loading.present();
+    try {
+      const imageURI = await this.mediaService.uploadImage(file);
+      const updated = new Configurations(this.configurations);
+      updated.organisationLogoURL = this.app.getImageURLByURI(imageURI);
+      await this.updateConfigurations(updated);
+    } finally {
+      await loading.dismiss();
+      event.target.value = '';
+    }
+  }
+
+  async resetOrganisationLogo(): Promise<void> {
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.RESET_ORGANISATION_LOGO'),
+      message: this.translate.instant('CONFIGURATIONS.RESET_ORGANISATION_LOGO_I'),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.RESET'),
+          handler: async () => {
+            const updated = new Configurations(this.configurations);
+            updated.organisationLogoURL = '';
+            await this.updateConfigurations(updated);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async reorderPageSections(event: any): Promise<void> {
+    const reordered = event.detail.complete(this.pageSections);
+    const updated = new Configurations(this.configurations);
+    updated.configurationPageSectionsOrder = reordered;
+    this.pageSections = reordered;
+    await this.updateConfigurations(updated, { silent: true, noLoading: true });
+  }
+
+  isPageSectionsDefaultOrder(): boolean {
+    return (
+      this.pageSections.length === DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER.length &&
+      this.pageSections.every((section, idx) => section === DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER[idx])
+    );
+  }
+
+  async resetPageSectionsOrder(): Promise<void> {
+    if (!this.canReorderPageSections()) return;
+    const updated = new Configurations(this.configurations);
+    updated.configurationPageSectionsOrder = [...DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER];
+    this.configurations.configurationPageSectionsOrder = [...DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER];
+    this.pageSections = [...DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER];
+    await this.updateConfigurations(updated);
+  }
+
+  trackByFinancesSection(_index: number, section: FinancesPageSection): string {
+    return section;
+  }
+
+  get financesSubtabs(): FinancesPageSection[] {
+    return this.configurations?.financesPageSectionsOrder?.length
+      ? this.configurations.financesPageSectionsOrder
+      : [...DEFAULT_FINANCES_PAGE_SECTIONS_ORDER];
+  }
+
+  async reorderFinancesSubtabs(event: any): Promise<void> {
+    const currentList = [...this.financesSubtabs];
+    const reordered = event.detail.complete(currentList);
+    const updated = new Configurations(this.configurations);
+    updated.financesPageSectionsOrder = reordered;
+    this.configurations.financesPageSectionsOrder = reordered;
+    await this.updateConfigurations(updated, { silent: true, noLoading: true });
+  }
+
+  isFinancesSubtabsDefaultOrder(): boolean {
+    const current = this.financesSubtabs;
+    return (
+      current.length === DEFAULT_FINANCES_PAGE_SECTIONS_ORDER.length &&
+      current.every((tab, idx) => tab === DEFAULT_FINANCES_PAGE_SECTIONS_ORDER[idx])
+    );
+  }
+
+  async resetFinancesSubtabsOrder(): Promise<void> {
+    if (!this.canModifyFinances()) return;
+    const updated = new Configurations(this.configurations);
+    updated.financesPageSectionsOrder = [...DEFAULT_FINANCES_PAGE_SECTIONS_ORDER];
+    this.configurations.financesPageSectionsOrder = [...DEFAULT_FINANCES_PAGE_SECTIONS_ORDER];
+    await this.updateConfigurations(updated);
+  }
+
+  // ==========================================
+  // FINANCES: BUDGET OPENING BALANCES LOCK
+  // ==========================================
+
+  get availableFinancesYears(): number[] {
+    const firstYear = this.configurations?.financesConfig?.firstYear || 2020;
+    const nextYear = new Date().getFullYear() + 1;
+    const years: number[] = [];
+    for (let y = nextYear; y >= firstYear; y--) {
+      years.push(y);
+    }
+    return years;
+  }
+
+  initFinancesOpeningBalanceSection(): void {
+    if (!this.selectedOpeningBalanceYear) {
+      this.selectedOpeningBalanceYear = this.financesStateService.activeYear || new Date().getFullYear();
+    }
+    this.loadOpeningBalanceForYear(this.selectedOpeningBalanceYear);
+  }
+
+  async loadOpeningBalanceForYear(year: number): Promise<void> {
+    if (!year) return;
+    this.isOpeningBalanceLoading = true;
+    try {
+      const [budget, closedAtts] = await Promise.all([
+        this.financesService.getBudget(year).catch(() => null),
+        this.financesService.getClosedYearAttachments(year).catch(() => null)
+      ]);
+      this.openingBalanceBudgetMap[year] = budget;
+      if (closedAtts) {
+        this.closedYearSignedUrlsMap[year] = {
+          statement: closedAtts.financialStatementAttachments || [],
+          resolution: closedAtts.resolutionAttachments || []
+        };
+      }
+    } finally {
+      this.isOpeningBalanceLoading = false;
+    }
+  }
+
+  getClosedYearEntry(year: number): ClosedYearRecord | undefined {
+    return this.configurations?.financesConfig?.closedYears?.[String(year)];
+  }
+
+  isYearClosedInConfig(year: number): boolean {
+    return Boolean(this.getClosedYearEntry(year)?.isClosed);
+  }
+
+  getClosedYearSlotFiles(year: number, slot: 'statement' | 'resolution'): ClosedYearAttachment[] {
+    const signed = this.closedYearSignedUrlsMap[year]?.[slot];
+    const entry = this.getClosedYearEntry(year);
+    const raw =
+      slot === 'statement'
+        ? entry?.financialStatementAttachments || []
+        : entry?.resolutionAttachments || [];
+    if (!signed?.length) return raw;
+    return raw.map((att, i) => ({
+      ...att,
+      url: signed[i]?.url || att.url
+    }));
+  }
+
+  async onUploadClosedYearFiles(
+    year: number,
+    slot: 'statement' | 'resolution',
+    event: Event
+  ): Promise<void> {
+    if (!this.canModifyFinances()) return;
+    const input = event.target as HTMLInputElement;
+    const files = input?.files ? Array.from(input.files) : [];
+    if (files.length === 0) return;
+
+    this.uploadingClosedYearSlot = `${year}:${slot}`;
+    const loading = await this.loadingCtrl.create({ message: this.translate.instant('COMMON.UPLOADING') });
+    await loading.present();
+    try {
+      const uploaded: ClosedYearAttachment[] = [];
+      for (const file of files) {
+        const res = await this.mediaService.uploadDocument(file);
+        uploaded.push({
+          fileId: res.id,
+          fileName: file.name,
+          name: file.name,
+          fileSize: file.size,
+          contentType: file.type || 'application/octet-stream',
+          s3Key: res.s3Key,
+          url: res.url,
+          uploadedAt: new Date().toISOString()
+        });
+      }
+
+      const updated = new Configurations(this.configurations);
+      if (!updated.financesConfig) updated.financesConfig = { ...DEFAULT_FINANCES_CONFIGURATIONS };
+      if (!updated.financesConfig.closedYears) updated.financesConfig.closedYears = {};
+      const key = String(year);
+      const existing: ClosedYearRecord = updated.financesConfig.closedYears[key]
+        ? { ...updated.financesConfig.closedYears[key] }
+        : { year, isClosed: false, financialStatementAttachments: [], resolutionAttachments: [] };
+
+      if (slot === 'statement') {
+        existing.financialStatementAttachments = [
+          ...(existing.financialStatementAttachments || []),
+          ...uploaded
+        ];
+      } else {
+        existing.resolutionAttachments = [
+          ...(existing.resolutionAttachments || []),
+          ...uploaded
+        ];
+      }
+      updated.financesConfig.closedYears[key] = existing;
+      const ok = await this.updateConfigurations(updated, { noLoading: true });
+      if (ok) {
+        await this.loadOpeningBalanceForYear(year);
+      }
+    } catch (err: any) {
+      const toast = await this.toastCtrl.create({
+        message: err?.message || this.translate.instant('CONFIGURATIONS.FINANCES_YEAR_CLOSURE_UPLOAD_ERROR'),
+        duration: 4000,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      this.uploadingClosedYearSlot = null;
+      if (input) input.value = '';
+      await loading.dismiss();
+    }
+  }
+
+  async removeClosedYearFile(
+    year: number,
+    slot: 'statement' | 'resolution',
+    index: number
+  ): Promise<void> {
+    if (!this.canModifyFinances()) return;
+    const entry = this.getClosedYearEntry(year);
+    if (!entry) return;
+
+    const currentList =
+      slot === 'statement'
+        ? entry.financialStatementAttachments || []
+        : entry.resolutionAttachments || [];
+    if (entry.isClosed && currentList.length <= 1) {
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('CONFIGURATIONS.FINANCES_YEAR_CLOSURE_FILES_REQUIRED', { year }),
+        duration: 3500,
+        color: 'warning'
+      });
+      await toast.present();
+      return;
+    }
+
+    const updated = new Configurations(this.configurations);
+    if (!updated.financesConfig) updated.financesConfig = { ...DEFAULT_FINANCES_CONFIGURATIONS };
+    if (!updated.financesConfig.closedYears) updated.financesConfig.closedYears = {};
+    const key = String(year);
+    const nextEntry: ClosedYearRecord = { ...(updated.financesConfig.closedYears[key] || { year, isClosed: false }) };
+    if (slot === 'statement') {
+      nextEntry.financialStatementAttachments = (nextEntry.financialStatementAttachments || []).filter((_, i) => i !== index);
+    } else {
+      nextEntry.resolutionAttachments = (nextEntry.resolutionAttachments || []).filter((_, i) => i !== index);
+    }
+    updated.financesConfig.closedYears[key] = nextEntry;
+    const ok = await this.updateConfigurations(updated);
+    if (ok) {
+      await this.loadOpeningBalanceForYear(year);
+    }
+  }
+
+  async onYearClosedToggleChange(year: number, event: any, toggle?: any): Promise<void> {
+    const close = Boolean(event?.detail?.checked);
+    const currentClosed = this.isYearClosedInConfig(year);
+    if (close === currentClosed) return;
+    await this.setYearClosedStatus(year, close, toggle);
+  }
+
+  async setYearClosedStatus(year: number, close: boolean, toggle?: any): Promise<void> {
+    const currentClosed = this.isYearClosedInConfig(year);
+    const revertToggle = () => {
+      if (toggle) {
+        toggle.checked = currentClosed;
+      }
+    };
+
+    if (!this.canModifyFinances()) {
+      revertToggle();
+      return;
+    }
+
+    const entry = this.getClosedYearEntry(year);
+    const stmtCount = (entry?.financialStatementAttachments || []).length;
+    const resCount = (entry?.resolutionAttachments || []).length;
+    if (close && (stmtCount === 0 || resCount === 0)) {
+      revertToggle();
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('CONFIGURATIONS.FINANCES_YEAR_CLOSURE_FILES_REQUIRED', { year }),
+        duration: 4000,
+        color: 'warning'
+      });
+      await toast.present();
+      return;
+    }
+
+    const applyChange = async () => {
+      const updated = new Configurations(this.configurations);
+      if (!updated.financesConfig) updated.financesConfig = { ...DEFAULT_FINANCES_CONFIGURATIONS };
+      if (!updated.financesConfig.closedYears) updated.financesConfig.closedYears = {};
+      const key = String(year);
+      const nextEntry: ClosedYearRecord = updated.financesConfig.closedYears[key]
+        ? { ...updated.financesConfig.closedYears[key] }
+        : { year, isClosed: false, financialStatementAttachments: [], resolutionAttachments: [] };
+      nextEntry.isClosed = close;
+      if (close) {
+        nextEntry.closedAt = new Date().toISOString();
+        nextEntry.closedBy = this.app.currentUser?.userId || '';
+      }
+      updated.financesConfig.closedYears[key] = nextEntry;
+      const ok = await this.updateConfigurations(updated);
+      if (!ok) {
+        revertToggle();
+        return;
+      }
+      this.financesStateService.refreshArchivedStatus();
+    };
+
+    if (!close) {
+      const alert = await this.alertCtrl.create({
+        header: this.translate.instant('CONFIGURATIONS.FINANCES_REOPEN_YEAR_CONFIRM_TITLE', { year }),
+        message: this.translate.instant('CONFIGURATIONS.FINANCES_REOPEN_YEAR_CONFIRM_MSG', { year }),
+        buttons: [
+          {
+            text: this.translate.instant('COMMON.CANCEL'),
+            role: 'cancel'
+          },
+          {
+            text: this.translate.instant('CONFIGURATIONS.FINANCES_REOPEN_YEAR_BTN', { year }),
+            role: 'confirm',
+            handler: () => { void applyChange(); }
+          }
+        ]
+      });
+      await alert.present();
+      const { role } = await alert.onDidDismiss();
+      if (role !== 'confirm') {
+        revertToggle();
+      }
+      return;
+    }
+
+    await applyChange();
+  }
+
+  isOpeningBalanceLockedForYear(year: number): boolean {
+    const b = this.openingBalanceBudgetMap[year];
+    if (!b || !b.openingBalances) return false;
+    if (b.openingBalances.isLocked !== undefined) {
+      return Boolean(b.openingBalances.isLocked);
+    }
+    return Boolean(b.openingBalances.totalOpeningBalance && b.openingBalances.totalOpeningBalance > 0);
+  }
+
+  async unlockOpeningBalance(year: number): Promise<void> {
+    if (!this.canModifyFinances()) return;
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.FINANCES_UNLOCK_OPENING_BALANCE_CONFIRM_TITLE'),
+      message: this.translate.instant('CONFIGURATIONS.FINANCES_UNLOCK_OPENING_BALANCE_CONFIRM_MSG', { year }),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('CONFIGURATIONS.FINANCES_UNLOCK_OPENING_BALANCE_BTN', { year }),
+          handler: async () => {
+            await this.setOpeningBalanceLock(year, false);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async lockOpeningBalance(year: number): Promise<void> {
+    if (!this.canModifyFinances()) return;
+    await this.setOpeningBalanceLock(year, true);
+  }
+
+  private async setOpeningBalanceLock(year: number, locked: boolean): Promise<void> {
+    this.isUpdatingOpeningBalanceLock = true;
+    const loading = await this.loadingCtrl.create({
+      message: this.translate.instant('COMMON.SAVING')
+    });
+    await loading.present();
+    try {
+      let budget = this.openingBalanceBudgetMap[year];
+      if (!budget) {
+        budget = await this.financesService.getBudget(year);
+      }
+      if (!budget.openingBalances) {
+        budget.openingBalances = {};
+      }
+      budget.openingBalances.isLocked = locked;
+      if (locked) {
+        budget.openingBalances.lockedAt = new Date().toISOString();
+        budget.openingBalances.lockedBy = this.app.currentUser?.userId || '';
+      }
+      const saved = await this.financesService.saveBudget(budget);
+      this.openingBalanceBudgetMap[year] = saved;
+
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant(
+          locked
+            ? 'CONFIGURATIONS.FINANCES_LOCK_OPENING_BALANCE_SUCCESS'
+            : 'CONFIGURATIONS.FINANCES_UNLOCK_OPENING_BALANCE_SUCCESS',
+          { year }
+        ),
+        duration: 3000,
+        color: 'success'
+      });
+      await toast.present();
+    } catch (err: any) {
+      const toast = await this.toastCtrl.create({
+        message: err?.message || this.translate.instant('FINANCES.BUDGET.SAVE_ERROR'),
+        duration: 4000,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      this.isUpdatingOpeningBalanceLock = false;
+      await loading.dismiss();
+    }
+  }
+
+  formatMoney(val?: number): string {
+    const amount = Number(val) || 0;
+    return `${amount.toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} PLN`;
+  }
+
+  // ==========================================
+  // FINANCES: KSEF INTEGRATION & CREDENTIALS
+  // ==========================================
+
+  ensureKsefConfig(): void {
+    if (!this.configurations.financesConfig) {
+      this.configurations.financesConfig = { ...DEFAULT_FINANCES_CONFIGURATIONS };
+    }
+    if (!this.configurations.financesConfig.ksefConfig) {
+      this.configurations.financesConfig.ksefConfig = { ...DEFAULT_KSEF_CONFIGURATION };
+    }
+  }
+
+  get hasKsefCredentials(): boolean {
+    return Boolean(
+      this.ksefStatusData?.credentials?.hasCertificate ||
+      this.ksefStatusData?.credentials?.hasPrivateKey
+    );
+  }
+
+  async loadKsefStatus(): Promise<void> {
+    if (!this.canModifyFinances()) return;
+    this.ksefStatusLoading = true;
+    this.ksefStatusLoadError = false;
+    try {
+      const status = await this.ksefSyncService.refreshStatus();
+      this.ksefStatusData = status;
+      if (status?.ksefConfig) {
+        this.isApplyingKsefConfig = true;
+        try {
+          this.ensureKsefConfig();
+          const resolved = cleanKsefModuleConfiguration(status.ksefConfig);
+          this.configurations.financesConfig!.ksefConfig = resolved;
+          this.lastSavedKsefConfigJson = JSON.stringify(resolved);
+          this.ksefConfigLoaded = true;
+        } finally {
+          setTimeout(() => {
+            this.isApplyingKsefConfig = false;
+          });
+        }
+      } else {
+        this.ksefConfigLoaded = false;
+        this.ksefStatusLoadError = true;
+      }
+      if (this.hasKsefCredentials) {
+        this.showKsefCredentialsForm = false;
+      }
+      if (status?.credentials?.subjectIdentifierType) {
+        this.ksefSubjectIdentifierType = status.credentials.subjectIdentifierType;
+      }
+    } catch {
+      this.ksefStatusData = null;
+      this.ksefConfigLoaded = false;
+      this.ksefStatusLoadError = true;
+      this.lastSavedKsefConfigJson = null;
+      if (this.configurations?.financesConfig?.ksefConfig) {
+        delete this.configurations.financesConfig.ksefConfig;
+      }
+    } finally {
+      this.ksefStatusLoading = false;
+    }
+  }
+
+  private async saveKsefConfigUpdate(nextKsefConfig: Partial<KsefModuleConfiguration>): Promise<boolean> {
+    if (!this.canModifyFinances() || !this.ksefConfigLoaded) return false;
+    const loading = await this.loadingCtrl.create({ message: this.translate.instant('COMMON.SAVING') });
+    await loading.present();
+    try {
+      const res = await this.financesService.saveKsefConfig(nextKsefConfig);
+      const resolved = cleanKsefModuleConfiguration(res?.ksefConfig || nextKsefConfig);
+      this.isApplyingKsefConfig = true;
+      try {
+        this.ensureKsefConfig();
+        this.configurations.financesConfig!.ksefConfig = resolved;
+        this.lastSavedKsefConfigJson = JSON.stringify(resolved);
+        this.ksefStatusData = {
+          ...(this.ksefStatusData || {}),
+          ksefConfig: resolved
+        };
+        if (res?.updatedAt) {
+          this.configurations.updatedAt = res.updatedAt;
+          if (this.app.configurations) {
+            this.app.configurations.updatedAt = res.updatedAt;
+          }
+        }
+        this.ksefSyncService.setKsefConfig(resolved);
+      } finally {
+        setTimeout(() => {
+          this.isApplyingKsefConfig = false;
+        });
+      }
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('COMMON.OPERATION_COMPLETED'),
+        duration: 2500,
+        color: 'success'
+      });
+      await toast.present();
+      return true;
+    } catch (err: any) {
+      await this.loadKsefStatus();
+      const toast = await this.toastCtrl.create({
+        message: err?.error?.message || err?.message || this.translate.instant('COMMON.OPERATION_FAILED'),
+        duration: 4000,
+        color: 'danger'
+      });
+      await toast.present();
+      return false;
+    } finally {
+      await loading.dismiss();
+    }
+  }
+
+  async changeKsefNip(): Promise<void> {
+    if (!this.canModifyFinances() || !this.ksefConfigLoaded) return;
+    const currentNip = this.configurations.financesConfig?.ksefConfig?.esnPolandNip || '';
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_NIP'),
+      subHeader: this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_NIP_I'),
+      inputs: [
+        {
+          name: 'nip',
+          type: 'text',
+          value: currentNip,
+          placeholder: '5252412345'
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.SAVE'),
+          handler: async data => {
+            const raw = String(data.nip || '').trim();
+            const normalized = normalizeNip(raw);
+            if (raw && !isValidPolishNip(raw)) {
+              const toast = await this.toastCtrl.create({
+                message: this.translate.instant('FINANCES.SECTIONS.INVALID_NIP'),
+                duration: 2800,
+                color: 'warning'
+              });
+              await toast.present();
+              return false;
+            }
+            const current = this.configurations.financesConfig?.ksefConfig || { ...DEFAULT_KSEF_CONFIGURATION };
+            await this.saveKsefConfigUpdate({ ...current, esnPolandNip: normalized });
+            return true;
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async onKsefSettingChange(): Promise<void> {
+    if (!this.canModifyFinances() || !this.ksefConfigLoaded || this.isApplyingKsefConfig) return;
+    const current = this.configurations?.financesConfig?.ksefConfig;
+    if (!current) return;
+    const cleaned = cleanKsefModuleConfiguration(current);
+    if (JSON.stringify(cleaned) === this.lastSavedKsefConfigJson) return;
+    await this.saveKsefConfigUpdate(cleaned);
+  }
+
+  onKsefFilePicked(event: any, target: 'cert' | 'key'): void {
+    const file: File | undefined = event?.target?.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = typeof reader.result === 'string' ? reader.result : '';
+      if (target === 'cert') {
+        this.ksefCertPemInput = content;
+      } else {
+        this.ksefKeyPemInput = content;
+      }
+    };
+    reader.readAsText(file);
+    if (event?.target) {
+      event.target.value = '';
+    }
+  }
+
+  async saveKsefCredentials(): Promise<void> {
+    if (!this.canModifyFinances()) return;
+    if (this.hasKsefCredentials) {
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_ONE_CRED_LIMIT'),
+        duration: 3500,
+        color: 'warning'
+      });
+      await toast.present();
+      return;
+    }
+    if (!this.ksefCertPemInput.trim() || !this.ksefKeyPemInput.trim()) {
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_CREDS_REQUIRED'),
+        duration: 3000,
+        color: 'warning'
+      });
+      await toast.present();
+      return;
+    }
+
+    this.isSavingKsefCredentials = true;
+    try {
+      const res = await this.financesService.saveKsefCredentials({
+        certificatePem: this.ksefCertPemInput.trim(),
+        privateKeyPem: this.ksefKeyPemInput.trim(),
+        passphrase: this.ksefPassphraseInput || undefined,
+        subjectIdentifierType: this.ksefSubjectIdentifierType
+      });
+      this.ksefStatusData = {
+        ...(this.ksefStatusData || {}),
+        credentials: res?.credentials || this.ksefStatusData?.credentials
+      };
+      this.ksefCertPemInput = '';
+      this.ksefKeyPemInput = '';
+      this.ksefPassphraseInput = '';
+      this.showKsefCredentialsForm = false;
+
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_CREDS_SAVED'),
+        duration: 3000,
+        color: 'success'
+      });
+      await toast.present();
+      await this.loadKsefStatus();
+    } catch (err: any) {
+      const toast = await this.toastCtrl.create({
+        message: err?.error?.message || err?.message || this.translate.instant('COMMON.OPERATION_FAILED'),
+        duration: 4500,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      this.isSavingKsefCredentials = false;
+    }
+  }
+
+  async deleteKsefCredentialsConfirm(): Promise<void> {
+    if (!this.canModifyFinances()) return;
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_REMOVE_CREDS'),
+      message: this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_REMOVE_CREDS_CONFIRM'),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.DELETE'),
+          role: 'destructive',
+          handler: async () => {
+            try {
+              await this.financesService.deleteKsefCredentials();
+              await this.loadKsefStatus();
+              const toast = await this.toastCtrl.create({
+                message: this.translate.instant('COMMON.OPERATION_COMPLETED'),
+                duration: 2500,
+                color: 'success'
+              });
+              await toast.present();
+            } catch (err: any) {
+              const toast = await this.toastCtrl.create({
+                message: err?.error?.message || err?.message || this.translate.instant('COMMON.OPERATION_FAILED'),
+                duration: 4000,
+                color: 'danger'
+              });
+              await toast.present();
+            }
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async testKsefConnection(): Promise<void> {
+    if (!this.canModifyFinances()) return;
+    this.isTestingKsef = true;
+    try {
+      const res = await this.financesService.testKsefConnection();
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_TEST_SUCCESS', {
+          env: res?.environment || '',
+          nip: res?.nip || ''
+        }),
+        duration: 3500,
+        color: 'success'
+      });
+      await toast.present();
+    } catch (err: any) {
+      const toast = await this.toastCtrl.create({
+        message: err?.error?.message || err?.message || this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_TEST_ERROR'),
+        duration: 4500,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      this.isTestingKsef = false;
+    }
+  }
+
+  async triggerKsefSyncFromSettings(): Promise<void> {
+    if (!this.canModifyFinances()) return;
+    await this.ksefSyncService.syncNow();
+    await this.loadKsefStatus();
+  }
+
+  async importSingleKsefInvoice(): Promise<void> {
+    if (!this.canModifyFinances() || this.isImportingKsefInvoice) return;
+    const ksefNumber = (this.ksefSingleInvoiceNumber || '').trim();
+    if (!ksefNumber) return;
+
+    this.isImportingKsefInvoice = true;
+    try {
+      const res = await this.financesService.importSingleKsefInvoice(ksefNumber);
+      this.ksefSingleInvoiceNumber = '';
+      await this.loadKsefStatus();
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_IMPORT_SINGLE_SUCCESS', {
+          num: res?.document?.invoiceNumber || ksefNumber,
+          year: res?.document?.year || ''
+        }),
+        duration: 3500,
+        color: 'success'
+      });
+      await toast.present();
+    } catch (err: any) {
+      const toast = await this.toastCtrl.create({
+        message:
+          err?.error?.message ||
+          err?.message ||
+          this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_IMPORT_SINGLE_ERROR'),
+        duration: 4500,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      this.isImportingKsefInvoice = false;
+    }
+  }
+
+  async revertBudgetToDraft(year: number): Promise<void> {
+    if (!this.canModifyFinances()) return;
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('FINANCES.BUDGET.REVERT_TO_DRAFT'),
+      message: this.translate.instant('CONFIGURATIONS.FINANCES_REVERT_TO_DRAFT_CONFIRM_MSG', { year }),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('FINANCES.BUDGET.REVERT_TO_DRAFT'),
+          role: 'destructive',
+          handler: async () => {
+            this.isUpdatingOpeningBalanceLock = true;
+            const loading = await this.loadingCtrl.create({
+              message: this.translate.instant('COMMON.SAVING')
+            });
+            await loading.present();
+            try {
+              let budget = this.openingBalanceBudgetMap[year];
+              if (!budget) {
+                budget = await this.financesService.getBudget(year);
+              }
+              budget.revertToDraft();
+              const saved = await this.financesService.saveBudget(budget);
+              this.openingBalanceBudgetMap[year] = saved;
+
+              const toast = await this.toastCtrl.create({
+                message: this.translate.instant('CONFIGURATIONS.FINANCES_REVERT_TO_DRAFT_SUCCESS', { year }),
+                duration: 3500,
+                color: 'success'
+              });
+              await toast.present();
+            } catch (err: any) {
+              const toast = await this.toastCtrl.create({
+                message: err?.message || this.translate.instant('COMMON.SAVE_ERROR'),
+                duration: 4000,
+                color: 'danger'
+              });
+              await toast.present();
+            } finally {
+              this.isUpdatingOpeningBalanceLock = false;
+              await loading.dismiss();
+            }
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  //
+  // USERS SUBTAB
+  //
+
+  async addAdministrator(userOrString?: User | string): Promise<void> {
+    if (!userOrString) {
+      if (this.adminInput) {
+        this.adminInput.setFocus();
+      }
+      this.showAdminSuggestions = true;
+      return;
+    }
+
+    let targetId = '';
+    let rawId = '';
+    if (typeof userOrString === 'object') {
+      targetId = userOrString.userId || userOrString.nickname || '';
+      rawId = (userOrString.nickname || userOrString.userId || '').toLowerCase();
+    } else {
+      rawId = userOrString.trim().replace(/^@+/, '').toLowerCase();
+      if (!rawId) return;
+      const found = (this.allDirectoryUsers || []).find(
+        u => (u.nickname || '').toLowerCase() === rawId ||
+             (u.preferredUsername || '').toLowerCase() === rawId ||
+             (u.userId || '').toLowerCase() === rawId
+      );
+      targetId = found ? (found.userId || found.nickname || rawId) : rawId;
+    }
+    if (!targetId) return;
+
+    const cleanTarget = targetId.trim().replace(/^@+/, '');
+    const cleanRaw = rawId.trim().replace(/^@+/, '');
+    const updated = new Configurations(this.configurations);
+    const idsToUnblock = new Set([cleanRaw.toLowerCase(), cleanTarget.toLowerCase()]);
+    const foundUser = (this.allDirectoryUsers || []).find(
+      u => (u.userId || '').toLowerCase() === cleanTarget.toLowerCase() ||
+           (u.nickname || '').toLowerCase() === cleanRaw.toLowerCase() ||
+           (u.preferredUsername || '').toLowerCase() === cleanRaw.toLowerCase()
+    );
+    if (foundUser?.nickname) idsToUnblock.add(foundUser.nickname.toLowerCase());
+    if (foundUser?.userId) idsToUnblock.add(foundUser.userId.toLowerCase());
+    if (foundUser?.preferredUsername) idsToUnblock.add(foundUser.preferredUsername.toLowerCase());
+
+    updated.blockedUserIds = (updated.blockedUserIds || []).filter(
+      id => !idsToUnblock.has(id.replace(/^@+/, '').trim().toLowerCase())
+    );
+
+    const alreadyAdmin = (updated.administratorsIds || []).some(id => {
+      const c = id.replace(/^@+/, '').trim().toLowerCase();
+      return c === cleanTarget.toLowerCase() || c === cleanRaw.toLowerCase() ||
+        (foundUser?.nickname && c === foundUser.nickname.toLowerCase()) ||
+        (foundUser?.userId && c === foundUser.userId.toLowerCase()) ||
+        (foundUser?.preferredUsername && c === foundUser.preferredUsername.toLowerCase());
+    });
+
+    if (!alreadyAdmin) {
+      updated.administratorsIds = [...(updated.administratorsIds || []), cleanTarget];
+      await this.updateConfigurations(updated);
+    }
+    this.adminSearchInput = '';
+    this.showAdminSuggestions = false;
+  }
+
+  hasAdminGroup(): boolean {
+    const assignment = (this.configurations?.automaticRoleAssignments || []).find(
+      a => a.roleId === 'ADMINISTRATOR'
+    );
+    return !!assignment && (assignment.extendedRolePatterns?.length || 0) > 0;
+  }
+
+  canRemoveAdministrator(): boolean {
+    if (!this.configurations?.administratorsIds?.length) return false;
+    if (this.configurations.administratorsIds.length > 1) return true;
+    return this.configurations.administratorsIds.length === 1 && this.hasAdminGroup();
+  }
+
+  async removeAdministratorById(userId: string): Promise<void> {
+    if (!this.canRemoveAdministrator()) return;
+    const cleanId = (userId || '').replace(/^@+/, '').trim().toLowerCase();
+    const found = (this.allDirectoryUsers || []).find(
+      u => (u.userId || '').toLowerCase() === cleanId ||
+           (u.nickname || '').toLowerCase() === cleanId ||
+           (u.preferredUsername || '').toLowerCase() === cleanId
+    );
+    const idsToRemove = new Set([cleanId]);
+    if (found) {
+      if (found.userId) idsToRemove.add(found.userId.toLowerCase());
+      if (found.nickname) idsToRemove.add(found.nickname.toLowerCase());
+      if (found.preferredUsername) idsToRemove.add(found.preferredUsername.toLowerCase());
+    }
+    const identifier = this.getUserIdentifier(cleanId);
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('COMMON.CONFIRM'),
+      message: this.translate.instant('CONFIGURATIONS.REMOVE_ADMINISTRATOR_CONFIRM', {
+        userId: identifier,
+        name: identifier
+      }),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.DELETE'),
+          role: 'destructive',
+          handler: async () => {
+            const updated = new Configurations(this.configurations);
+            updated.administratorsIds = updated.administratorsIds.filter(
+              id => !idsToRemove.has(id.replace(/^@+/, '').trim().toLowerCase())
+            );
+            await this.updateConfigurations(updated);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async addManager(userOrString?: User | string): Promise<void> {
+    if (!userOrString) {
+      if (this.managerInput) {
+        this.managerInput.setFocus();
+      }
+      this.showManagerSuggestions = true;
+      return;
+    }
+
+    let targetId = '';
+    let rawId = '';
+    if (typeof userOrString === 'object') {
+      targetId = userOrString.userId || userOrString.nickname || '';
+      rawId = (userOrString.nickname || userOrString.userId || '').toLowerCase();
+    } else {
+      rawId = userOrString.trim().replace(/^@+/, '').toLowerCase();
+      if (!rawId) return;
+      const found = (this.allDirectoryUsers || []).find(
+        u => (u.nickname || '').toLowerCase() === rawId ||
+             (u.preferredUsername || '').toLowerCase() === rawId ||
+             (u.userId || '').toLowerCase() === rawId
+      );
+      targetId = found ? (found.userId || found.nickname || rawId) : rawId;
+    }
+    if (!targetId) return;
+
+    const cleanTarget = targetId.trim().replace(/^@+/, '');
+    const cleanRaw = rawId.trim().replace(/^@+/, '');
+    const updated = new Configurations(this.configurations);
+    const foundUser = (this.allDirectoryUsers || []).find(
+      u => (u.userId || '').toLowerCase() === cleanTarget.toLowerCase() ||
+           (u.nickname || '').toLowerCase() === cleanRaw.toLowerCase() ||
+           (u.preferredUsername || '').toLowerCase() === cleanRaw.toLowerCase()
+    );
+
+    const alreadyManager = (updated.managersIds || []).some(id => {
+      const c = id.replace(/^@+/, '').trim().toLowerCase();
+      return c === cleanTarget.toLowerCase() || c === cleanRaw.toLowerCase() ||
+        (foundUser?.nickname && c === foundUser.nickname.toLowerCase()) ||
+        (foundUser?.userId && c === foundUser.userId.toLowerCase()) ||
+        (foundUser?.preferredUsername && c === foundUser.preferredUsername.toLowerCase());
+    });
+
+    if (!alreadyManager) {
+      updated.managersIds = [...(updated.managersIds || []), cleanTarget];
+      await this.updateConfigurations(updated);
+    }
+    this.managerSearchInput = '';
+    this.showManagerSuggestions = false;
+  }
+
+  async removeManagerById(userId: string): Promise<void> {
+    const cleanId = (userId || '').replace(/^@+/, '').trim().toLowerCase();
+    const found = (this.allDirectoryUsers || []).find(
+      u => (u.userId || '').toLowerCase() === cleanId ||
+           (u.nickname || '').toLowerCase() === cleanId ||
+           (u.preferredUsername || '').toLowerCase() === cleanId
+    );
+    const idsToRemove = new Set([cleanId]);
+    if (found) {
+      if (found.userId) idsToRemove.add(found.userId.toLowerCase());
+      if (found.nickname) idsToRemove.add(found.nickname.toLowerCase());
+      if (found.preferredUsername) idsToRemove.add(found.preferredUsername.toLowerCase());
+    }
+    const identifier = this.getUserIdentifier(cleanId);
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('COMMON.CONFIRM'),
+      message: this.translate.instant('CONFIGURATIONS.REMOVE_MANAGER_CONFIRM', {
+        userId: identifier,
+        name: identifier
+      }),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.DELETE'),
+          role: 'destructive',
+          handler: async () => {
+            const updated = new Configurations(this.configurations);
+            updated.managersIds = updated.managersIds.filter(
+              id => !idsToRemove.has(id.replace(/^@+/, '').trim().toLowerCase())
+            );
+            await this.updateConfigurations(updated);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async addAuditor(userOrString?: User | string): Promise<void> {
+    if (!userOrString) {
+      if (this.auditorInput) {
+        this.auditorInput.setFocus();
+      }
+      this.showAuditorSuggestions = true;
+      return;
+    }
+
+    let targetId = '';
+    let rawId = '';
+    if (typeof userOrString === 'object') {
+      targetId = userOrString.userId || userOrString.nickname || '';
+      rawId = (userOrString.nickname || userOrString.userId || '').toLowerCase();
+    } else {
+      rawId = userOrString.trim().replace(/^@+/, '').toLowerCase();
+      if (!rawId) return;
+      const found = (this.allDirectoryUsers || []).find(
+        u => (u.nickname || '').toLowerCase() === rawId ||
+             (u.preferredUsername || '').toLowerCase() === rawId ||
+             (u.userId || '').toLowerCase() === rawId
+      );
+      targetId = found ? (found.userId || found.nickname || rawId) : rawId;
+    }
+    if (!targetId) return;
+
+    const cleanTarget = targetId.trim().replace(/^@+/, '');
+    const cleanRaw = rawId.trim().replace(/^@+/, '');
+    const updated = new Configurations(this.configurations);
+    const foundUser = (this.allDirectoryUsers || []).find(
+      u => (u.userId || '').toLowerCase() === cleanTarget.toLowerCase() ||
+           (u.nickname || '').toLowerCase() === cleanRaw.toLowerCase() ||
+           (u.preferredUsername || '').toLowerCase() === cleanRaw.toLowerCase()
+    );
+
+    const alreadyAuditor = (updated.auditorsIds || []).some(id => {
+      const c = id.replace(/^@+/, '').trim().toLowerCase();
+      return c === cleanTarget.toLowerCase() || c === cleanRaw.toLowerCase() ||
+        (foundUser?.nickname && c === foundUser.nickname.toLowerCase()) ||
+        (foundUser?.userId && c === foundUser.userId.toLowerCase()) ||
+        (foundUser?.preferredUsername && c === foundUser.preferredUsername.toLowerCase());
+    });
+
+    if (!alreadyAuditor) {
+      updated.auditorsIds = [...(updated.auditorsIds || []), cleanTarget];
+      await this.updateConfigurations(updated);
+    }
+    this.auditorSearchInput = '';
+    this.showAuditorSuggestions = false;
+  }
+
+  async removeAuditorById(userId: string): Promise<void> {
+    const cleanId = (userId || '').replace(/^@+/, '').trim().toLowerCase();
+    const found = (this.allDirectoryUsers || []).find(
+      u => (u.userId || '').toLowerCase() === cleanId ||
+           (u.nickname || '').toLowerCase() === cleanId ||
+           (u.preferredUsername || '').toLowerCase() === cleanId
+    );
+    const idsToRemove = new Set([cleanId]);
+    if (found) {
+      if (found.userId) idsToRemove.add(found.userId.toLowerCase());
+      if (found.nickname) idsToRemove.add(found.nickname.toLowerCase());
+      if (found.preferredUsername) idsToRemove.add(found.preferredUsername.toLowerCase());
+    }
+    const identifier = this.getUserIdentifier(cleanId);
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('COMMON.CONFIRM'),
+      message: this.translate.instant('CONFIGURATIONS.REMOVE_AUDITOR_CONFIRM', {
+        userId: identifier,
+        name: identifier
+      }),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.DELETE'),
+          role: 'destructive',
+          handler: async () => {
+            const updated = new Configurations(this.configurations);
+            updated.auditorsIds = updated.auditorsIds.filter(
+              id => !idsToRemove.has(id.replace(/^@+/, '').trim().toLowerCase())
+            );
+            await this.updateConfigurations(updated);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  getAutomaticRoleAssignmentCount(roleId: BuiltInRole): number {
+    const assignment = (this.configurations?.automaticRoleAssignments || []).find(a => a.roleId === roleId);
+    return assignment?.extendedRolePatterns?.length || 0;
+  }
+
+  async manageAutomaticRole(roleId: BuiltInRole): Promise<void> {
+    const existing = (this.configurations?.automaticRoleAssignments || []).find(a => a.roleId === roleId);
+    const requirePatterns =
+      roleId === 'ADMINISTRATOR' &&
+      (!this.configurations?.administratorsIds || !this.configurations.administratorsIds.length);
+    const readOnly = !this.canModifyRoles();
+
+    const modal = await this.modalCtrl.create({
+      component: RoleEditorComponent,
+      componentProps: {
+        mode: 'automatic',
+        roleId,
+        assignment: existing || { roleId, extendedRolePatterns: [] },
+        requirePatterns,
+        readOnly,
+        casPermissionOptions: this.configurations?.getOAuthRoleOptions()
+      }
+    });
+    await modal.present();
+    const { data } = await modal.onDidDismiss();
+    if (!data?.extendedRolePatterns || readOnly) return;
+
+    if (
+      roleId === 'ADMINISTRATOR' &&
+      !data.extendedRolePatterns.length &&
+      (!this.configurations?.administratorsIds || !this.configurations.administratorsIds.length)
+    ) {
+      const alert = await this.alertCtrl.create({
+        header: this.translate.instant('COMMON.OPERATION_FAILED'),
+        message: this.translate.instant('CONFIGURATIONS.CANNOT_REMOVE_LAST_ADMIN_GROUP'),
+        buttons: [{ text: this.translate.instant('COMMON.CONFIRM'), role: 'cancel' }]
+      });
+      await alert.present();
+      return;
+    }
+
+    const updated = new Configurations(this.configurations);
+    const filtered = (updated.automaticRoleAssignments || []).filter(a => a.roleId !== roleId);
+    if (data.extendedRolePatterns.length) {
+      filtered.push({ roleId, extendedRolePatterns: data.extendedRolePatterns });
+    }
+    updated.automaticRoleAssignments = filtered;
+    await this.updateConfigurations(updated);
+  }
+
+  async addCustomRole(): Promise<void> {
+    const modal = await this.modalCtrl.create({
+      component: RoleEditorComponent,
+      componentProps: {
+        mode: 'custom',
+        allUsers: this.allDirectoryUsers,
+        casPermissionOptions: this.configurations?.getOAuthRoleOptions()
+      }
+    });
+    await modal.present();
+    const { data } = await modal.onDidDismiss();
+    if (!data?.role) return;
+
+    const updated = new Configurations(this.configurations);
+    updated.customRoles = [...(updated.customRoles || []), data.role];
+    await this.updateConfigurations(updated);
+  }
+
+  async manageCustomRole(role: CustomRole): Promise<void> {
+    const readOnly = !this.canModifyRoles();
+    const modal = await this.modalCtrl.create({
+      component: RoleEditorComponent,
+      componentProps: {
+        mode: 'custom',
+        role,
+        readOnly,
+        allUsers: this.allDirectoryUsers,
+        casPermissionOptions: this.configurations?.getOAuthRoleOptions()
+      }
+    });
+    await modal.present();
+    const { data } = await modal.onDidDismiss();
+    if (!data?.role || readOnly) return;
+
+    const updated = new Configurations(this.configurations);
+    updated.customRoles = (updated.customRoles || []).map(r => (r.id === role.id ? data.role : r));
+    await this.updateConfigurations(updated);
+  }
+
+  async removeCustomRole(role: CustomRole): Promise<void> {
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('COMMON.CONFIRM'),
+      message: `Delete custom role "${role.name}"?`,
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.DELETE'),
+          role: 'destructive',
+          handler: async () => {
+            const updated = new Configurations(this.configurations);
+            updated.customRoles = (updated.customRoles || []).filter(r => r.id !== role.id);
+            await this.updateConfigurations(updated);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async openUserRoleMappings(): Promise<void> {
+    const modal = await this.modalCtrl.create({
+      component: UserRoleMappingsComponent
+    });
+    await modal.present();
+  }
+
+  seeAsCustomRole(roleId: string): void {
+    const role = this.configurations?.customRoles?.find(customRole => customRole.id === roleId);
+    if (role) {
+      this.app.seeAsCustomRole(role);
+    }
+    setTimeout(() => this.resetCustomRoleSelector());
+  }
+
+  private resetCustomRoleSelector(): void {
+    this.selectedCustomRoleId = null;
+    if (this.customRoleSelect) {
+      this.customRoleSelect.value = null;
+    }
+  }
+
+  get filteredGuestInvitations(): GuestInvitation[] {
+    const invites = this.configurations?.guestInvitations || [];
+    const query = this.guestSearchQuery.trim().toLowerCase();
+    const now = new Date().toISOString();
+
+    return invites.filter(inv => {
+      let effectiveStatus = inv.status;
+      if (inv.status === 'ACTIVE' && inv.expiresAt && inv.expiresAt < now) {
+        effectiveStatus = 'EXPIRED';
+      }
+
+      const matchesStatus =
+        this.guestFilterStatus === 'ALL' || effectiveStatus === this.guestFilterStatus;
+
+      const matchesSearch =
+        !query ||
+        inv.guestName?.toLowerCase().includes(query) ||
+        inv.guestEmail?.toLowerCase().includes(query) ||
+        (inv.purpose && inv.purpose.toLowerCase().includes(query)) ||
+        (inv.submittedRequestId && inv.submittedRequestId.toLowerCase().includes(query));
+
+      return matchesStatus && matchesSearch;
+    });
+  }
+
+  getGuestStatus(invite: GuestInvitation): string {
+    const now = new Date().toISOString();
+    if (invite.status === 'ACTIVE' && invite.expiresAt && invite.expiresAt < now) {
+      return 'EXPIRED';
+    }
+    return invite.status;
+  }
+
+  async openCreateGuestInviteModal(existing?: GuestInvitation): Promise<void> {
+    const modal = await this.modalCtrl.create({
+      component: GuestInviteModalComponent,
+      componentProps: {
+        configurations: this.configurations,
+        existingInvite: existing
+      }
+    });
+
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+
+    if (data?.invitation && !existing) {
+      const updated = new Configurations(this.configurations);
+      updated.guestAccessEnabled = true;
+      updated.guestInvitations = [data.invitation, ...(updated.guestInvitations || [])];
+      await this.updateConfigurations(updated);
+    }
+  }
+
+  async openEditGuestInviteModal(invite: GuestInvitation): Promise<void> {
+    const modal = await this.modalCtrl.create({
+      component: GuestInviteModalComponent,
+      componentProps: {
+        configurations: this.configurations,
+        existingInvite: invite,
+        isEditMode: true
+      }
+    });
+
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+
+    if (data?.invitation && data?.isEdit) {
+      const updated = new Configurations(this.configurations);
+      const list = [...(updated.guestInvitations || [])];
+      const idx = list.findIndex(i => i.id === invite.id);
+      if (idx !== -1) {
+        list[idx] = data.invitation;
+        updated.guestInvitations = list;
+        await this.updateConfigurations(updated);
+        const toast = await this.toastCtrl.create({
+          message: this.translate.instant('CONFIGURATIONS.INVITE_UPDATED'),
+          duration: 2500,
+          color: 'success',
+          position: 'bottom'
+        });
+        await toast.present();
+      }
+    }
+  }
+
+  async copyGuestLink(invite: GuestInvitation): Promise<void> {
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://finances.esn-poland.link';
+    const link = `${origin}/auth?guestToken=${encodeURIComponent(invite.id)}`;
+
+    try {
+      await navigator.clipboard.writeText(link);
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('CONFIGURATIONS.LINK_COPIED'),
+        duration: 2500,
+        color: 'success',
+        position: 'bottom'
+      });
+      await toast.present();
+    } catch {
+      // Fallback
+    }
+  }
+
+  async changeGuestInviteValidity(invite: GuestInvitation): Promise<void> {
+    const currentExpiry = invite.expiresAt ? new Date(invite.expiresAt) : new Date();
+    const currentDateStr = currentExpiry.toISOString().substring(0, 10);
+
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.CHANGE_VALIDITY'),
+      inputs: [
+        {
+          name: 'validityDate',
+          type: 'date',
+          value: currentDateStr
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.SAVE'),
+          handler: async (data: { validityDate?: string }) => {
+            if (!data?.validityDate) return;
+            const updated = new Configurations(this.configurations);
+            const target = (updated.guestInvitations || []).find(i => i.id === invite.id);
+            if (!target) return;
+
+            const newDate = new Date(data.validityDate);
+            newDate.setHours(23, 59, 59, 999);
+            target.expiresAt = newDate.toISOString();
+            if (target.status === 'EXPIRED' && newDate.getTime() > Date.now()) {
+              target.status = 'ACTIVE';
+            }
+
+            await this.updateConfigurations(updated);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async revokeGuestInvite(invite: GuestInvitation): Promise<void> {
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('COMMON.CONFIRM'),
+      message: this.translate.instant('CONFIGURATIONS.REVOKE_INVITE_CONFIRM'),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('CONFIGURATIONS.REVOKE_INVITE'),
+          role: 'destructive',
+          handler: async () => {
+            const updated = new Configurations(this.configurations);
+            const target = (updated.guestInvitations || []).find(i => i.id === invite.id);
+            if (target) {
+              target.status = 'REVOKED';
+              await this.updateConfigurations(updated);
+            }
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async unrevokeGuestInvite(invite: GuestInvitation): Promise<void> {
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('COMMON.CONFIRM'),
+      message: this.translate.instant('CONFIGURATIONS.UNREVOKE_INVITE_CONFIRM'),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('CONFIGURATIONS.UNREVOKE_INVITE'),
+          handler: async () => {
+            const updated = new Configurations(this.configurations);
+            const target = (updated.guestInvitations || []).find(i => i.id === invite.id);
+            if (target) {
+              target.status = 'ACTIVE';
+              const now = new Date();
+              if (target.expiresAt && new Date(target.expiresAt).getTime() <= now.getTime()) {
+                const days = this.configurations?.guestAccessDefaultExpirationDays || 7;
+                const newExp = new Date();
+                newExp.setDate(newExp.getDate() + days);
+                newExp.setHours(23, 59, 59, 999);
+                target.expiresAt = newExp.toISOString();
+              }
+              await this.updateConfigurations(updated);
+              const toast = await this.toastCtrl.create({
+                message: this.translate.instant('CONFIGURATIONS.UNREVOKE_INVITE_SUCCESS'),
+                duration: 2500,
+                color: 'success',
+                position: 'bottom'
+              });
+              await toast.present();
+            }
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async deleteGuestInvite(invite: GuestInvitation): Promise<void> {
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('COMMON.CONFIRM'),
+      message: this.translate.instant('CONFIGURATIONS.DELETE_INVITE_CONFIRM'),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.DELETE'),
+          role: 'destructive',
+          handler: async () => {
+            const updated = new Configurations(this.configurations);
+            updated.guestInvitations = (updated.guestInvitations || []).filter(i => i.id !== invite.id);
+            await this.updateConfigurations(updated);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  viewGuestRequest(requestId?: string): void {
+    if (!requestId) return;
+    const parts = requestId.split('/');
+    if (parts.length === 2) {
+      this.app.goTo(['/t/requests/view', parts[1], parts[0]]);
+    } else {
+      this.app.goTo(['/t/requests/view', encodeURIComponent(requestId)]);
+    }
+  }
+
+  isGuestRequestTypeAllowed(type: FinancialRequestType): boolean {
+    const allowed = this.configurations?.guestAccessAllowedRequestTypes || [];
+    return allowed.includes(type);
+  }
+
+  async toggleGuestRequestType(type: FinancialRequestType): Promise<void> {
+    const updated = new Configurations(this.configurations);
+    const current = new Set(updated.guestAccessAllowedRequestTypes || []);
+    if (current.has(type)) {
+      current.delete(type);
+    } else {
+      current.add(type);
+    }
+    updated.guestAccessAllowedRequestTypes = Array.from(current);
+    await this.updateConfigurations(updated);
+  }
+
+  async changeGuestInstructions(lang?: 'en' | 'pl'): Promise<void> {
+    const modal = await this.modalCtrl.create({
+      component: GuestInstructionsModalComponent,
+      componentProps: {
+        instructions: this.configurations.guestAccessInstructions,
+        initialLang: lang || 'pl'
+      }
+    });
+
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+    if (data?.instructions) {
+      const updated = new Configurations(this.configurations);
+      updated.guestAccessInstructions = data.instructions;
+      await this.updateConfigurations(updated);
+    }
+  }
+
+  getActiveOAuthRoleOptions(): string[] {
+    return this.configurations?.getOAuthRoleOptions() || OAUTH_ROLE_OPTIONS;
+  }
+
+  async addOAuthRoleOption(): Promise<void> {
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.ADD_OAUTH_ROLE'),
+      inputs: [
+        {
+          name: 'rolePattern',
+          type: 'text',
+          placeholder: this.translate.instant('CONFIGURATIONS.ROLE_OPTION_PLACEHOLDER')
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.ADD'),
+          handler: async data => {
+            const role = data.rolePattern?.trim();
+            if (!role) return;
+            const current = [...this.getActiveOAuthRoleOptions()];
+            if (!current.includes(role)) {
+              current.push(role);
+              const updated = new Configurations(this.configurations);
+              updated.oauthRoleOptions = current;
+              await this.updateConfigurations(updated);
+            }
+            return true;
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async editOAuthRoleOptions(rolesToEdit?: string[]): Promise<void> {
+    const modal = await this.modalCtrl.create({
+      component: OAuthRolesModalComponent,
+      componentProps: {
+        roles: rolesToEdit || this.getActiveOAuthRoleOptions()
+      }
+    });
+    await modal.present();
+    const { data } = await modal.onDidDismiss();
+    if (data?.roles) {
+      const updated = new Configurations(this.configurations);
+      updated.oauthRoleOptions = data.roles;
+      const success = await this.updateConfigurations(updated);
+      if (!success) {
+        await this.editOAuthRoleOptions(data.roles);
+      }
+    }
+  }
+
+  async removeOAuthRoleOption(index: number): Promise<void> {
+    const current = [...this.getActiveOAuthRoleOptions()];
+    if (index >= 0 && index < current.length) {
+      current.splice(index, 1);
+      const updated = new Configurations(this.configurations);
+      updated.oauthRoleOptions = current;
+      await this.updateConfigurations(updated);
+    }
+  }
+
+  async resetOAuthRoleOptionsToDefault(): Promise<void> {
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('COMMON.CONFIRM'),
+      message: this.translate.instant('CONFIGURATIONS.RESET_OAUTH_ROLES_CONFIRM'),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.RESET_TO_DEFAULTS'),
+          role: 'destructive',
+          handler: async () => {
+            const updated = new Configurations(this.configurations);
+            updated.oauthRoleOptions = [...OAUTH_ROLE_OPTIONS];
+            await this.updateConfigurations(updated);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async reorderOAuthRoleOptions(event: any): Promise<void> {
+    const reordered = event.detail.complete(this.oauthRoleOptions);
+    this.oauthRoleOptions = reordered;
+    const updated = new Configurations(this.configurations);
+    updated.oauthRoleOptions = reordered;
+    await this.updateConfigurations(updated, { silent: true, noLoading: true });
+  }
+
+  //
+  // EXPORTS SUBTAB
+  //
+
+  get filteredExportColumns(): CsvExportColumnConfig[] {
+    const cols = this.configurations?.csvExportSettings?.columns || [];
+    if (this.selectedExportCategory === 'ALL') return cols;
+    return cols.filter(c => c.category === this.selectedExportCategory);
+  }
+
+  get isAllExportColumnsEnabled(): boolean {
+    const target = this.filteredExportColumns;
+    return target.length > 0 && target.every(c => c.enabled);
+  }
+
+  async toggleExportColumn(colId: string): Promise<void> {
+    if (!this.canModifyExports() || !this.configurations?.csvExportSettings) return;
+    const col = this.configurations.csvExportSettings.columns.find(c => c.id === colId);
+    if (!col) return;
+    col.enabled = !col.enabled;
+    const updated = new Configurations(this.configurations);
+    await this.updateConfigurations(updated, { silent: true, noLoading: true });
+  }
+
+  async setAllExportColumns(enabled: boolean): Promise<void> {
+    if (!this.canModifyExports() || !this.configurations?.csvExportSettings) return;
+    const target = this.filteredExportColumns;
+    for (const c of target) {
+      c.enabled = enabled;
+    }
+    const updated = new Configurations(this.configurations);
+    await this.updateConfigurations(updated);
+  }
+
+  async reorderExportColumns(event: any): Promise<void> {
+    if (!this.canModifyExports() || !this.configurations?.csvExportSettings) {
+      event.detail.complete();
+      return;
+    }
+    const allCols = [...this.configurations.csvExportSettings.columns];
+    if (this.selectedExportCategory === 'ALL') {
+      const reordered = event.detail.complete(allCols);
+      this.configurations.csvExportSettings.columns = reordered;
+    } else {
+      const filtered = this.filteredExportColumns;
+      const fromIdx = event.detail.from;
+      const toIdx = event.detail.to;
+      const movedItem = filtered[fromIdx];
+      event.detail.complete();
+      if (!movedItem) return;
+      const currentGlobalIdx = allCols.indexOf(movedItem);
+      allCols.splice(currentGlobalIdx, 1);
+      const targetItem = filtered[toIdx];
+      const targetGlobalIdx = allCols.indexOf(targetItem);
+      if (toIdx > fromIdx) {
+        allCols.splice(targetGlobalIdx + 1, 0, movedItem);
+      } else {
+        allCols.splice(targetGlobalIdx, 0, movedItem);
+      }
+      this.configurations.csvExportSettings.columns = allCols;
+    }
+    const updated = new Configurations(this.configurations);
+    await this.updateConfigurations(updated, { silent: true, noLoading: true });
+  }
+
+  async onCustomHeaderChange(col: CsvExportColumnConfig, lang: 'en' | 'pl', value: any): Promise<void> {
+    if (!this.canModifyExports()) return;
+    const strVal = String(value || '').trim();
+    if (!col.customHeader) {
+      col.customHeader = {};
+    }
+    col.customHeader[lang] = strVal ? strVal : undefined;
+    if (!col.customHeader.en && !col.customHeader.pl) {
+      col.customHeader = undefined;
+    }
+    const updated = new Configurations(this.configurations);
+    await this.updateConfigurations(updated, { silent: true, noLoading: true });
+  }
+
+  async resetExportSettingsConfirm(): Promise<void> {
+    if (!this.canModifyExports()) return;
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('COMMON.RESET_TO_DEFAULTS'),
+      message: this.translate.instant('CONFIGURATIONS.EXPORTS_RESET_CONFIRM'),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.RESET'),
+          handler: async () => {
+            if (!this.configurations) return;
+            const updated = new Configurations(this.configurations);
+            updated.csvExportSettings = JSON.parse(JSON.stringify(DEFAULT_CSV_EXPORT_SETTINGS));
+            this.configurations = updated;
+            await this.updateConfigurations(updated);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  trackByColumnId(_: number, col: CsvExportColumnConfig): string {
+    return col.id;
+  }
+
+  get exportCsvPreview(): string {
+    const settings = this.configurations?.csvExportSettings || DEFAULT_CSV_EXPORT_SETTINGS;
+    const previewLang: 'en' | 'pl' = this.exportHeaderLangTab || 'en';
+
+    const enabledColumns = (settings.columns || []).filter(c => c.enabled);
+    if (!enabledColumns.length) {
+      return '(No columns selected for export)';
+    }
+
+    const headers = enabledColumns.map(col => {
+      const custom = col.customHeader
+        ? col.customHeader[previewLang] ||
+          (typeof col.customHeader === 'string' ? col.customHeader : '')
+        : '';
+      if (custom && custom.trim()) return custom.trim();
+      return col.defaultHeader?.[previewLang] || col.defaultHeader?.['en'] || col.id;
+    });
+
+    const delimiter = settings.delimiter || ';';
+
+    const sampleValues: Record<string, string> = {
+      displayId: '"1/2026"',
+      createdAt:
+        settings.dateFormat === 'DD.MM.YYYY'
+          ? '"15.03.2026"'
+          : settings.dateFormat === 'DD/MM/YYYY'
+          ? '"15/03/2026"'
+          : '"2026-03-15"',
+      submittedAt:
+        settings.dateFormat === 'DD.MM.YYYY'
+          ? '"16.03.2026"'
+          : settings.dateFormat === 'DD/MM/YYYY'
+          ? '"16/03/2026"'
+          : '"2026-03-16"',
+      status: '"APPROVED"',
+      requestType: '"INVOICE_REIMBURSEMENT"',
+      applicantName: '"Jan Kowalski"',
+      applicantEmail: '"jan.kowalski@esn.pl"',
+      sectionOrCountry: '"ESN Warsaw"',
+      isGuest: settings.booleanFormat === '1_0' ? '"0"' : '"FALSE"',
+      position: '"Treasurer"',
+      sourceOfFunding: '"National Board Grant"',
+      grossPLN: settings.decimalSeparator === ',' ? '"1250,50"' : '"1250.50"',
+      vatPLN: settings.decimalSeparator === ',' ? '"287,62"' : '"287.62"',
+      plnIban: '"PL61109010140000071219812874"',
+      plnSwift: '"WBKPPLLPP"',
+      plnAccountHolder: '"Jan Kowalski"',
+      grossEUR: settings.decimalSeparator === ',' ? '"0,00"' : '"0.00"',
+      vatEUR: settings.decimalSeparator === ',' ? '"0,00"' : '"0.00"',
+      eurIban: '""',
+      eurSwift: '""',
+      eurAccountHolder: '""',
+      adminRemarks: '"Approved for payment"',
+      currency: '"PLN"',
+      totalGrossAmount: settings.decimalSeparator === ',' ? '"1250,50"' : '"1250.50"',
+      totalVatAmount: settings.decimalSeparator === ',' ? '"287,62"' : '"287.62"',
+      generalExplanation: '"Reimbursement for printouts"',
+      accountHolderAddress: '"ul. Krakowska 10, 00-001 Warszawa"',
+      accountHolderAddressEUR: '""',
+      guestPurpose: '""'
+    };
+
+    const sampleRow = enabledColumns.map(col => sampleValues[col.id] || '""').join(delimiter);
+    const headerRow = headers.map(h => `"${h.replace(/"/g, '""')}"`).join(delimiter);
+    return `${headerRow}\n${sampleRow}`;
+  }
+
+  isBankSenderAccountValid(): boolean {
+    const raw = this.configurations?.bankExportSettings?.senderAccountNumber;
+    if (!raw || !raw.trim()) return true; // empty by default is valid for storage until export
+    const clean = cleanPolishBankAccount(raw);
+    return clean.length === 26;
+  }
+
+  onBankSenderAccountInput(event: any): void {
+    if (!this.canModifyExports() || !this.configurations?.bankExportSettings) return;
+    const val = event?.target?.value || '';
+    const digitsOnly = val.replace(/[^0-9]/g, '').slice(0, 26);
+    this.configurations.bankExportSettings.senderAccountNumber = digitsOnly;
+  }
+
+  insertBankTitlePlaceholder(
+    field: 'reimbursementTitleTemplate' | 'reimbursementMultipleTitleTemplate' | 'invoiceToPayTitleTemplate' | 'advanceTitleTemplate' | 'delegationTitleTemplate',
+    token: string
+  ): void {
+    if (!this.canModifyExports() || !this.configurations?.bankExportSettings) return;
+    const current = this.configurations.bankExportSettings[field] || '';
+    if (!current.includes(token)) {
+      this.configurations.bankExportSettings[field] = current ? `${current} ${token}` : token;
+      this.updateConfigurations();
+    }
+  }
+
+  async resetBankExportSettings(): Promise<void> {
+    if (!this.canModifyExports()) return;
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.BANK_EXPORT_RESET_DEFAULTS'),
+      message: this.translate.instant('CONFIGURATIONS.BANK_EXPORT_RESET_CONFIRM'),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.RESET'),
+          handler: async () => {
+            if (!this.configurations) return;
+            const updated = new Configurations(this.configurations);
+            updated.bankExportSettings = JSON.parse(JSON.stringify(DEFAULT_BANK_EXPORT_SETTINGS));
+            this.configurations = updated;
+            await this.updateConfigurations(updated);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  get exportBankPreview(): string {
+    const s = this.configurations?.bankExportSettings || DEFAULT_BANK_EXPORT_SETTINGS;
+    const sender = cleanPolishBankAccount(s.senderAccountNumber) || '27105012141000002345678901';
+    const header = `${s.templateVersion || '4120414'}|${s.packageType || '1'}`;
+    const execDate = s.includeExecutionDate ? '30-09-2026' : '';
+    const type = s.transferType || '1';
+
+    // Sample 1: Reimbursement
+    const titleReimburse = transliteratePolishToAscii(
+      formatBankTransferTitle(s.reimbursementTitleTemplate, {
+        invoiceNumber: 'FV/2026/09/01',
+        displayId: '12/2026',
+        requestId: '12/2026',
+        applicantName: 'Jan Kowalski',
+        year: 2026
+      })
+    ).substring(0, 140);
+    const addr1 = s.includeAddress ? transliteratePolishToAscii('ul. Krakowska 10, 00-001 Warszawa').substring(0, 105) : '';
+    const line1 = `1|${sender}|61109010140000071219812874|Jan Kowalski|${addr1}|29,95|${type}|${titleReimburse}|${execDate}||`;
+
+    // Sample 2: Invoice to pay
+    const titlePay = transliteratePolishToAscii(
+      formatBankTransferTitle(s.invoiceToPayTitleTemplate, {
+        invoiceNumber: 'FV/552/2026',
+        displayId: '13/2026',
+        requestId: '13/2026',
+        applicantName: 'Drukarnia ABC Sp. z o.o.',
+        year: 2026
+      })
+    ).substring(0, 140);
+    const line2 = `1|${sender}|12102030000000456789012345|Drukarnia ABC Sp. z o.o.||450,00|${type}|${titlePay}|${execDate}|1234567890|`;
+
+    // Sample 3: Advance
+    const titleAdv = transliteratePolishToAscii(
+      formatBankTransferTitle(s.advanceTitleTemplate, {
+        displayId: '14/2026',
+        requestId: '14/2026',
+        applicantName: 'Anna Nowak',
+        year: 2026
+      })
+    ).substring(0, 140);
+    const line3 = `1|${sender}|98109010140000071219812999|Anna Nowak||1200,00|${type}|${titleAdv}|${execDate}||`;
+
+    return `${header}\r\n${line1}\r\n${line2}\r\n${line3}`;
+  }
+
+  // ==========================================
+  // SECTION PORTAL ACCESS CONFIGURATION
+  // ==========================================
+
+  ensureSectionPortalConfig(): void {
+    if (!this.configurations) return;
+    if (!this.configurations.sectionPortalConfig) {
+      this.configurations.sectionPortalConfig = {
+        enabled: DEFAULT_SECTION_PORTAL_CONFIGURATION.enabled,
+        allowedSectionRoles: [...DEFAULT_SECTION_PORTAL_CONFIGURATION.allowedSectionRoles],
+        customSectionRolePatterns: [...DEFAULT_SECTION_PORTAL_CONFIGURATION.customSectionRolePatterns]
+      };
+    }
+  }
+
+  isSectionPortalRoleSelected(suffix: string): boolean {
+    const list = this.configurations?.sectionPortalConfig?.allowedSectionRoles || [];
+    return list.includes(suffix.toLowerCase());
+  }
+
+  async toggleSectionPortalRole(suffix: string): Promise<void> {
+    if (!this.canModifyFinances() || !this.configurations) return;
+    this.ensureSectionPortalConfig();
+    const clean = suffix.toLowerCase();
+    const list = [...(this.configurations.sectionPortalConfig.allowedSectionRoles || [])];
+    const idx = list.indexOf(clean);
+    if (idx >= 0) {
+      list.splice(idx, 1);
+    } else {
+      list.push(clean);
+    }
+    const updated = new Configurations(this.configurations);
+    updated.sectionPortalConfig.allowedSectionRoles = list;
+    this.configurations.sectionPortalConfig.allowedSectionRoles = list;
+    await this.updateConfigurations(updated);
+  }
+
+  // ==========================================
+  // BUDGET PORTAL ACCESS CONFIGURATION
+  // ==========================================
+
+  ensureBudgetPortalConfig(): void {
+    if (!this.configurations) return;
+    if (!this.configurations.budgetPortalConfig) {
+      this.configurations.budgetPortalConfig = {
+        enabled: DEFAULT_BUDGET_PORTAL_CONFIGURATION.enabled,
+        showInactiveSubBudgets: DEFAULT_BUDGET_PORTAL_CONFIGURATION.showInactiveSubBudgets,
+        globalViewerRolePatterns: [...DEFAULT_BUDGET_PORTAL_CONFIGURATION.globalViewerRolePatterns]
+      };
+    }
+  }
+
+  syncBudgetPortalPatternsText(): void {
+    const allPatterns = this.configurations?.budgetPortalConfig?.globalViewerRolePatterns || [];
+    const presetSet = new Set(this.oauthRoleOptions.map(o => o.toLowerCase()));
+    const customOnly = allPatterns.filter(p => !presetSet.has(p.toLowerCase()));
+    this.customBudgetRolePatternsText = customOnly.join('\n');
+  }
+
+  isBudgetPortalRoleSelected(rolePattern: string): boolean {
+    const list = this.configurations?.budgetPortalConfig?.globalViewerRolePatterns || [];
+    const target = rolePattern.toLowerCase();
+    return list.some(p => p.toLowerCase() === target);
+  }
+
+  async toggleBudgetPortalRole(rolePattern: string): Promise<void> {
+    if (!this.canModifyFinances() || !this.configurations) return;
+    this.ensureBudgetPortalConfig();
+    const cleanTarget = rolePattern.trim();
+    const list = [...(this.configurations.budgetPortalConfig.globalViewerRolePatterns || [])];
+    const idx = list.findIndex(p => p.toLowerCase() === cleanTarget.toLowerCase());
+    if (idx >= 0) {
+      list.splice(idx, 1);
+    } else {
+      list.push(cleanTarget);
+    }
+    const updated = new Configurations(this.configurations);
+    updated.budgetPortalConfig.globalViewerRolePatterns = list;
+    this.configurations.budgetPortalConfig.globalViewerRolePatterns = list;
+    await this.updateConfigurations(updated);
+  }
+
+  async saveCustomBudgetRolePatterns(): Promise<void> {
+    if (!this.canModifyFinances() || !this.configurations) return;
+    this.ensureBudgetPortalConfig();
+    const presetSelected = (this.configurations.budgetPortalConfig.globalViewerRolePatterns || []).filter(p =>
+      this.oauthRoleOptions.some(opt => opt.toLowerCase() === p.toLowerCase())
+    );
+    const parsedCustom = Array.from(
+      new Set(
+        (this.customBudgetRolePatternsText || '')
+          .split(/[\n,]+/)
+          .map(s => s.trim())
+          .filter(Boolean)
+      )
+    );
+    const merged = Array.from(new Set([...presetSelected, ...parsedCustom]));
+    const current = this.configurations.budgetPortalConfig.globalViewerRolePatterns || [];
+    if (merged.length === current.length && merged.every((v, i) => v === current[i])) {
+      return;
+    }
+    const updated = new Configurations(this.configurations);
+    updated.budgetPortalConfig.globalViewerRolePatterns = merged;
+    this.configurations.budgetPortalConfig.globalViewerRolePatterns = merged;
+    this.syncBudgetPortalPatternsText();
+    await this.updateConfigurations(updated);
+  }
+}

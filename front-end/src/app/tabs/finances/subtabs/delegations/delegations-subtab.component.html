@@ -1,0 +1,350 @@
+<div class="delegationsSubtabContainer" [class.workspaceOpen]="isDesktopWorkspaceOpen">
+  <div class="loadingWrapper" *ngIf="loading">
+    <ion-spinner name="crescent" color="primary"></ion-spinner>
+    <p>{{ 'FINANCES.DELEGATIONS.LOADING' | translate }}</p>
+  </div>
+
+  <div *ngIf="!loading && !isDesktopWorkspaceOpen" class="delegationsContent">
+    <ng-container *ngTemplateOutlet="delegationsMainContentTpl"></ng-container>
+  </div>
+
+  <app-finances-split-workspace
+    *ngIf="!loading && isDesktopWorkspaceOpen"
+    [leftPaneMode]="desktopLeftPaneMode"
+    (viewportShrink)="onDesktopViewportShrink()"
+  >
+    <div workspace-left class="delegationsContent">
+      <ng-container *ngTemplateOutlet="delegationsMainContentTpl"></ng-container>
+    </div>
+
+    <app-document-attachment-preview
+      workspace-preview
+      [attachments]="desktopActiveAttachments"
+      contextType="subledger"
+      [contextId]="desktopActiveDelegation?.id"
+      [invoiceLabel]="desktopActiveDelegation?.sequenceNumber || desktopActiveDelegation?.recipientName || ''"
+      [canEdit]="canEdit && !isArchived"
+      [activeTargetLabel]="drawerEditorRef?.activeOcrFieldLabel || ''"
+      [activeTargetKind]="drawerEditorRef?.activeOcrFieldKind || null"
+      (switchToTable)="onLeftPaneModeChange('TABLE')"
+      (uploadRequested)="onPreviewUploadRequested($event)"
+      (ocrTextClicked)="drawerEditorRef?.applyOcrClickedText($event.text, $event.append)"
+      (attachmentOcrCached)="drawerEditorRef?.markAttachmentOcrCached($event.s3Key, $event.ocrS3Key)"
+    ></app-document-attachment-preview>
+
+    <app-delegation-edit-modal
+      workspace-drawer
+      [embeddedMode]="true"
+      [delegation]="desktopActiveDelegation"
+      [year]="stateService.activeYear"
+      [canEdit]="canEdit && !isArchived"
+      [transactions]="transactions"
+      [defaultDiemsBudgetLineCode]="defaultDiemsBudgetLineCode"
+      [leftPaneMode]="desktopLeftPaneMode"
+      [hasPrevDelegation]="hasPrevDesktopDelegation"
+      [hasNextDelegation]="hasNextDesktopDelegation"
+      (leftPaneModeChange)="onLeftPaneModeChange($event)"
+      (navigateDelegation)="onNavigateSiblingDelegation($event)"
+      (savedDelegation)="onDesktopDelegationSaved($event)"
+      (closedPanel)="onDesktopPanelClosed($event)"
+      (attachmentUpdated)="onDesktopAttachmentUpdated($event)"
+    ></app-delegation-edit-modal>
+  </app-finances-split-workspace>
+
+  <ng-template #delegationsMainContentTpl>
+    <!-- Totals Ribbon -->
+    <div class="delegationsRibbon">
+      <div class="ribbonCol">
+        <span class="lbl">{{ 'FINANCES.DELEGATIONS.RIBBON_COUNT' | translate }}</span>
+        <span class="val">{{ filteredDelegations.length }}</span>
+      </div>
+      <div class="ribbonCol">
+        <span class="lbl">{{ 'FINANCES.DELEGATIONS.RIBBON_COSTS' | translate }}</span>
+        <span class="val">{{ totalCostsPln | financeNumber:{ currency: 'PLN' } }}</span>
+      </div>
+      <div class="ribbonCol">
+        <span class="lbl">{{ 'FINANCES.DELEGATIONS.RIBBON_DIEMS' | translate }}</span>
+        <span class="val">{{ totalDiemsPln | financeNumber:{ currency: 'PLN' } }}</span>
+      </div>
+      <div class="ribbonCol totalCol">
+        <span class="lbl">{{ 'FINANCES.DELEGATIONS.RIBBON_TOTAL' | translate }}</span>
+        <span class="val grandVal">{{ grandTotalPln | financeNumber:{ currency: 'PLN' } }}</span>
+      </div>
+      <div class="ribbonCol defaultDiemsCol">
+        <span class="lbl">{{ 'FINANCES.DELEGATIONS.RIBBON_DEFAULT_DIEMS' | translate }}</span>
+        <div class="defaultDiemsVal" *ngIf="hasDefaultDiemsBudgetLine; else unsetDiemsTpl">
+          <button
+            type="button"
+            class="codeBadgeBtn"
+            (click)="jumpToCode(defaultDiemsBudgetLineCode)"
+            [title]="defaultDiemsLineTitle || defaultDiemsBudgetLineCode"
+          >
+            {{ defaultDiemsBudgetLineCode }}
+          </button>
+          <span class="diemsLineName" *ngIf="defaultDiemsLineTitle" [title]="defaultDiemsLineTitle">
+            {{ defaultDiemsLineTitle }}
+          </span>
+        </div>
+        <ng-template #unsetDiemsTpl>
+          <button
+            *ngIf="canEdit && !isArchived; else notSetTextTpl"
+            type="button"
+            class="unsetDiemsLink"
+            (click)="goToBudgetSettings()"
+            [title]="'FINANCES.DELEGATIONS.DIEMS_DEFAULT_MISSING_HINT' | translate"
+          >
+            {{ 'FINANCES.DELEGATIONS.DEFAULT_DIEMS_NOT_SET' | translate }}
+          </button>
+          <ng-template #notSetTextTpl>
+            <span class="mutedRibbonVal">{{ 'FINANCES.DELEGATIONS.DEFAULT_DIEMS_NOT_SET' | translate }}</span>
+          </ng-template>
+        </ng-template>
+      </div>
+      <div class="ribbonAction">
+        <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportDelegations('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
+          <ion-icon slot="start" name="download-outline"></ion-icon>
+          CSV
+        </ion-button>
+        <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportDelegations('PDF')" [title]="'FINANCES.EXPORT.PDF_TITLE' | translate">
+          <ion-icon slot="start" name="document-text-outline"></ion-icon>
+          PDF
+        </ion-button>
+        <ion-button *ngIf="canEdit && !isArchived" fill="solid" color="primary" size="small" class="addDelBtn" (click)="addDelegation()">
+          <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+          {{ 'FINANCES.DELEGATIONS.ADD_DELEGATION' | translate }}
+        </ion-button>
+      </div>
+    </div>
+
+    <!-- Toolbar: Search, Date Range, Select Filter -->
+    <div class="toolbarCard">
+      <div class="searchWrapper">
+        <ion-icon name="search-outline" class="searchIcon"></ion-icon>
+        <input
+          type="text"
+          class="searchInput"
+          [(ngModel)]="searchQuery"
+          (ngModelChange)="onSearchChange()"
+          [placeholder]="'FINANCES.DELEGATIONS.SEARCH_PLACEHOLDER' | translate"
+        />
+        <button *ngIf="searchQuery" type="button" class="clearBtn" (click)="clearSearch()">
+          <ion-icon name="close-circle"></ion-icon>
+        </button>
+      </div>
+
+      <div class="filterDropdowns">
+        <div class="dropdownGroup">
+          <span class="dropdownLabel">{{ 'FINANCES.DELEGATIONS.COL_LINKED_TX' | translate }}:</span>
+          <ion-select
+            interface="popover"
+            class="filterSelect"
+            [(ngModel)]="txFilter"
+            (ngModelChange)="setTxFilter($event)"
+          >
+            <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
+            <ion-select-option value="LINKED">{{ 'FINANCES.DELEGATIONS.FILTER_LINKED' | translate }}</ion-select-option>
+            <ion-select-option value="UNLINKED">{{ 'FINANCES.DELEGATIONS.FILTER_UNLINKED' | translate }}</ion-select-option>
+          </ion-select>
+        </div>
+
+        <div class="dropdownGroup dateRangeGroup">
+          <span class="dropdownLabel">{{ 'COMMON.FROM' | translate }}:</span>
+          <input
+            type="date"
+            class="dateFilterInput"
+            [(ngModel)]="dateFrom"
+            (ngModelChange)="onDateFilterChange()"
+          />
+          <span class="dropdownLabel">{{ 'FINANCES.DATE_TO' | translate }}:</span>
+          <input
+            type="date"
+            class="dateFilterInput"
+            [(ngModel)]="dateTo"
+            (ngModelChange)="onDateFilterChange()"
+          />
+          <button
+            *ngIf="dateFrom || dateTo"
+            type="button"
+            class="clearDateBtn"
+            (click)="clearDateFilter()"
+            [title]="'COMMON.CLEAR' | translate"
+          >
+            <ion-icon name="close-circle"></ion-icon>
+          </button>
+        </div>
+
+        <div class="dropdownGroup">
+          <span class="dropdownLabel">{{ 'FINANCES.SORT.LABEL' | translate }}:</span>
+          <ion-select
+            interface="popover"
+            class="filterSelect sortSelect"
+            [(ngModel)]="sortOrder"
+            (ngModelChange)="onSortChange($event)"
+          >
+            <ion-select-option value="desc">{{ 'FINANCES.SORT.NEWEST' | translate }}</ion-select-option>
+            <ion-select-option value="asc">{{ 'FINANCES.SORT.OLDEST' | translate }}</ion-select-option>
+          </ion-select>
+        </div>
+      </div>
+    </div>
+
+    <!-- Table Card -->
+    <div class="tableCard">
+      <div class="tableWrapper" *ngIf="pagedDelegations.length > 0">
+        <table class="modernTable">
+          <thead>
+            <tr>
+              <th>{{ 'COMMON.NUMBER' | translate }}</th>
+              <th>{{ 'FINANCES.DELEGATIONS.COL_CODE' | translate }}</th>
+              <th>{{ 'COMMON.DATES' | translate }}</th>
+              <th>{{ 'FINANCES.DELEGATIONS.COL_ATTENDEE' | translate }}</th>
+              <th>{{ 'FINANCES.DELEGATIONS.FIELD_PURPOSE' | translate }}</th>
+              <th style="text-align: right">{{ 'FINANCES.DELEGATIONS.COL_COSTS' | translate }}</th>
+              <th style="text-align: right">{{ 'FINANCES.DELEGATIONS.COL_DIEMS' | translate }}</th>
+              <th style="text-align: right">{{ 'FINANCES.DELEGATIONS.COL_TOTAL' | translate }}</th>
+              <th style="text-align: center">{{ 'COMMON.DOCUMENT' | translate }}</th>
+              <th>{{ 'FINANCES.DELEGATIONS.COL_LINKED_TX' | translate }}</th>
+              <th *ngIf="canEdit && !isArchived" class="colActions">{{ 'COMMON.OPTIONS' | translate }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              *ngFor="let del of pagedDelegations"
+              [id]="'del-' + del.id"
+              [class.highlightedRow]="highlightedDelegationId === del.id"
+              [class.activeDesktopRow]="isDesktopWorkspaceOpen && desktopActiveDelegation?.id === del.id"
+              class="clickableRow"
+              (click)="editDelegation(del)"
+            >
+              <td>
+                <span class="seqBadge">{{ del.sequenceNumber || '—' }}</span>
+              </td>
+              <td>
+                <button
+                  *ngIf="del.expensesBudgetCode"
+                  type="button"
+                  class="codeBadgeBtn"
+                  (click)="jumpToCode(del.expensesBudgetCode, $event)"
+                >
+                  {{ del.expensesBudgetCode }}
+                </button>
+                <span *ngIf="!del.expensesBudgetCode" class="mutedDash">—</span>
+              </td>
+              <td style="white-space: nowrap">
+                <div class="dateMain">{{ (del.receivedDate || del.startDate) | appDate }}</div>
+                <div class="dateSub" *ngIf="del.settledDate">
+                  {{ 'FINANCES.DELEGATIONS.SETTLED_SHORT' | translate }}: {{ del.settledDate | appDate }}
+                </div>
+              </td>
+              <td>
+                <div class="personName">{{ del.recipientName || '—' }}</div>
+                <div class="personMeta" *ngIf="del.recipientRole">{{ del.recipientRole }}</div>
+              </td>
+              <td>
+                <span class="dest">{{ del.purpose || del.destination || '—' }}</span>
+                <span class="purp" *ngIf="del.notes">{{ del.notes }}</span>
+              </td>
+              <td style="text-align: right; font-weight: 600; white-space: nowrap">
+                {{ del.costsAmount | financeNumber:{ currency: 'PLN' } }}
+              </td>
+              <td style="text-align: right; white-space: nowrap">
+                <div>{{ del.diemAmount | financeNumber:{ currency: 'PLN' } }}</div>
+                <button
+                  *ngIf="del.diemAmount > 0 && getOverriddenDiemCode(del) as diemCode; else missingDiemCodeTpl"
+                  type="button"
+                  class="codeBadgeBtn codeBadgeCompact"
+                  (click)="jumpToCode(diemCode, $event)"
+                >
+                  {{ diemCode }}
+                </button>
+                <ng-template #missingDiemCodeTpl>
+                  <button
+                    *ngIf="del.diemAmount > 0 && isDiemCodeMissing(del)"
+                    type="button"
+                    class="codeMissingChip"
+                    (click)="$event.stopPropagation(); goToBudgetSettings()"
+                    [title]="'FINANCES.DELEGATIONS.DIEMS_DEFAULT_MISSING_HINT' | translate"
+                  >
+                    {{ 'FINANCES.DELEGATIONS.NO_DIEM_CODE' | translate }}
+                  </button>
+                </ng-template>
+              </td>
+              <td style="text-align: right; font-weight: 800; white-space: nowrap">
+                {{ (del.totalSettledAmount || del.requestedTotalAmount || 0) | financeNumber:{ currency: 'PLN' } }}
+              </td>
+              <td style="text-align: center" (click)="$event.stopPropagation()">
+                <a
+                  *ngIf="del.delegationFormAttachment?.url || del.delegationFormAttachment?.s3Key"
+                  [href]="del.delegationFormAttachment!.url"
+                  [appProtectedAttachment]="del.delegationFormAttachment"
+                  attachmentContextType="subledger"
+                  [attachmentContextId]="del.id"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="pdfIconBtn"
+                  [title]="del.delegationFormAttachment!.fileName || ('FINANCES.DELEGATIONS.OPEN_PDF' | translate)"
+                >
+                  <ion-icon name="document-text-outline"></ion-icon>
+                </a>
+                <span *ngIf="!del.delegationFormAttachment?.url && !del.delegationFormAttachment?.s3Key" class="mutedDash">—</span>
+              </td>
+              <td (click)="$event.stopPropagation()">
+                <button
+                  *ngIf="del.payoutTxId; else noLinkedTxTpl"
+                  type="button"
+                  class="linkedTxBtn"
+                  (click)="jumpToTransaction(del.payoutTxId, $event)"
+                  [title]="getLinkedTransaction(del.payoutTxId)?.transferTitle || del.payoutTxId"
+                >
+                  <ion-icon name="swap-horizontal-outline"></ion-icon>
+                  <span *ngIf="getLinkedTransaction(del.payoutTxId) as ltx; else rawTxIdTpl">
+                    {{ ltx.bookingDate | appDate }}<ng-container *ngIf="shouldShowLinkedTxAmount(del, ltx)"> ({{ ltx.amount | financeNumber:{ currency: ltx.currency || 'PLN' } }})</ng-container>
+                  </span>
+                  <ng-template #rawTxIdTpl>{{ del.payoutTxId | slice:0:12 }}...</ng-template>
+                </button>
+                <ng-template #noLinkedTxTpl>
+                  <span class="noTxText">{{ 'FINANCES.DELEGATIONS.NO_LINKED_TX' | translate }}</span>
+                </ng-template>
+              </td>
+              <td *ngIf="canEdit && !isArchived" class="colActions" (click)="$event.stopPropagation()">
+                <div class="actionsRow">
+                  <button
+                    type="button"
+                    class="actionIconBtn"
+                    (click)="editDelegation(del, $event)"
+                    [title]="'COMMON.EDIT' | translate"
+                  >
+                    <ion-icon name="create-outline"></ion-icon>
+                  </button>
+                  <button
+                    type="button"
+                    class="actionIconBtn dangerBtn"
+                    (click)="deleteDelegation(del, $event)"
+                    [title]="'COMMON.DELETE' | translate"
+                  >
+                    <ion-icon name="trash-outline"></ion-icon>
+                  </button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <app-table-pagination
+        *ngIf="totalItems > 0"
+        [page]="currentPage"
+        [pageSize]="pageSize"
+        [totalItems]="totalItems"
+        [totalPages]="totalPages"
+        [pageSizeOptions]="pageSizeOptions"
+        (pageChange)="onPageChange($event)"
+        (pageSizeChange)="onPageSizeChange($event)"
+      ></app-table-pagination>
+
+      <div class="emptyState" *ngIf="pagedDelegations.length === 0">
+        <p>{{ 'FINANCES.DELEGATIONS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
+      </div>
+    </div>
+  </ng-template>
+</div>

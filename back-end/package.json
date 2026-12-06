@@ -1,0 +1,49 @@
+{
+  "name": "esn-poland-finances-backend",
+  "version": "1.0.0",
+  "description": "Serverless AWS CDK backend for ESN Poland Finances",
+  "scripts": {
+    "lint": "eslint --ext .ts",
+    "clean": "find src deploy -name '*.js' -o -name '*.js.map' -delete",
+    "compile": "tsc --build",
+    "test": "./node_modules/.bin/esbuild test/ksef.test.ts --bundle --platform=node --target=node22 --packages=external --outfile=cdk.out/ksef.test.cjs && ./node_modules/.bin/esbuild test/fxBudgetExecution.test.ts --bundle --platform=node --target=node22 --packages=external --outfile=cdk.out/fxBudgetExecution.test.cjs && ./node_modules/.bin/esbuild test/financesSync.test.ts --bundle --platform=node --target=node22 --packages=external --outfile=cdk.out/financesSync.test.cjs && ./node_modules/.bin/esbuild test/sesRenderedTemplateParser.test.ts --bundle --platform=node --target=node22 --packages=external --outfile=cdk.out/sesRenderedTemplateParser.test.cjs && ./node_modules/.bin/esbuild test/requestEmailLanguage.test.ts --bundle --platform=node --target=node22 --packages=external --outfile=cdk.out/requestEmailLanguage.test.cjs && ./node_modules/.bin/esbuild test/documentOcr.test.ts --bundle --platform=node --target=node22 --packages=external --outfile=cdk.out/documentOcr.test.cjs && ./node_modules/.bin/esbuild test/securityAudit.test.ts --bundle --platform=node --target=node22 --packages=external --outfile=cdk.out/securityAudit.test.cjs && NODE_PATH=\"$PWD/node_modules\" node --test cdk.out/ksef.test.cjs cdk.out/fxBudgetExecution.test.cjs cdk.out/financesSync.test.cjs cdk.out/sesRenderedTemplateParser.test.cjs cdk.out/requestEmailLanguage.test.cjs cdk.out/documentOcr.test.cjs cdk.out/securityAudit.test.cjs",
+    "deploy": "cdk deploy",
+    "logs": "aws logs tail /aws/lambda/esn-poland-finances-dev-api-Fn_auth --follow --profile esn-finances",
+    "validate:swagger": "node -e \"const p = require('@apidevtools/swagger-parser'); p.validate('swagger.yaml').then(() => console.log('swagger.yaml is valid')).catch(err => { console.error(err); process.exit(1); });\"",
+    "cdk": "cdk"
+  },
+  "dependencies": {
+    "@mdab25/ksef-pdf": "^1.1.4",
+    "@react-pdf/renderer": "^4.9.0",
+    "@types/react": "^19.3.0",
+    "@xmldom/xmldom": "^0.9.12",
+    "axios": "^1.7.0",
+    "date-fns": "^3.6.0",
+    "fast-xml-parser": "^5.12.1",
+    "idea-aws": "4.3.4",
+    "idea-toolbox": "7.0.1",
+    "jsonwebtoken": "^9.0.2",
+    "react": "^19.3.0",
+    "xml-crypto": "^6.4.0"
+  },
+  "devDependencies": {
+    "@apidevtools/swagger-parser": "^10.1.0",
+    "@aws-cdk/aws-apigatewayv2-alpha": "^2.102.0-alpha.0",
+    "@aws-cdk/aws-apigatewayv2-authorizers-alpha": "^2.102.0-alpha.0",
+    "@aws-cdk/aws-apigatewayv2-integrations-alpha": "^2.102.0-alpha.0",
+    "@aws-sdk/client-dynamodb": "^3.650.0",
+    "@aws-sdk/client-s3": "^3.650.0",
+    "@aws-sdk/client-ses": "^3.650.0",
+    "@aws-sdk/client-textract": "^3.1185.0",
+    "@aws-sdk/lib-dynamodb": "^3.650.0",
+    "@iter-idea/ses-verify-identities": "^1.0.2",
+    "@types/aws-lambda": "^8.10.145",
+    "@types/jsonwebtoken": "^9.0.6",
+    "@types/node": "^20.14.0",
+    "aws-cdk": "^2.158.0",
+    "aws-cdk-lib": "^2.158.0",
+    "constructs": "^10.3.0",
+    "esbuild": "^0.23.0",
+    "typescript": "^5.5.0"
+  }
+}

@@ -1,0 +1,69 @@
+<ion-header>
+  <ion-toolbar color="ideaToolbar">
+    <ion-title>
+      {{ (isNew ? 'FINANCES.MEETINGS.ADD_FOLDER' : 'FINANCES.MEETINGS.EDIT_FOLDER') | translate }}
+    </ion-title>
+    <ion-buttons slot="end">
+      <ion-button (click)="close()" [disabled]="saving">
+        <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="ion-padding folderModalContent">
+  <form class="folderModalWrapper" (ngSubmit)="save()">
+    <div class="fieldCol">
+      <label for="folderNamePl">{{ 'FINANCES.MEETINGS.FOLDER_NAME_PL_LABEL' | translate }}</label>
+      <ion-item lines="none" class="inputItem">
+        <ion-input
+          id="folderNamePl"
+          name="namePl"
+          type="text"
+          [(ngModel)]="namePl"
+          [placeholder]="'FINANCES.MEETINGS.FOLDER_NAME_PL_PH' | translate"
+        ></ion-input>
+      </ion-item>
+    </div>
+
+    <div class="fieldCol">
+      <label for="folderNameEn">{{ 'FINANCES.MEETINGS.FOLDER_NAME_EN_LABEL' | translate }}</label>
+      <ion-item lines="none" class="inputItem">
+        <ion-input
+          id="folderNameEn"
+          name="nameEn"
+          type="text"
+          [(ngModel)]="nameEn"
+          [placeholder]="'FINANCES.MEETINGS.FOLDER_NAME_EN_PH' | translate"
+        ></ion-input>
+      </ion-item>
+    </div>
+
+    <div class="bilingualHint">
+      <ion-icon name="information-circle-outline"></ion-icon>
+      <span>{{ 'FINANCES.MEETINGS.FOLDER_BILINGUAL_HINT' | translate }}</span>
+    </div>
+
+    <div class="fieldCol">
+      <label for="folderDescription">{{ 'FINANCES.MEETINGS.FOLDER_DESC_LABEL' | translate }}</label>
+      <textarea
+        id="folderDescription"
+        name="description"
+        class="stdTextarea"
+        rows="3"
+        [(ngModel)]="description"
+        [placeholder]="'FINANCES.MEETINGS.FOLDER_DESC_PH' | translate"
+      ></textarea>
+    </div>
+
+    <div class="modalActions">
+      <ion-button fill="outline" color="medium" type="button" (click)="close()" [disabled]="saving">
+        {{ 'COMMON.CANCEL' | translate }}
+      </ion-button>
+      <ion-button fill="solid" color="primary" type="submit" [disabled]="saving || (!namePl.trim() && !nameEn.trim())">
+        <ion-icon slot="start" name="checkmark-outline"></ion-icon>
+        {{ 'COMMON.SAVE' | translate }}
+      </ion-button>
+    </div>
+  </form>
+</ion-content>

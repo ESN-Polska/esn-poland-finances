@@ -1,0 +1,725 @@
+import { Component, ElementRef, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
+import { ToastController, LoadingController, AlertController, ModalController } from '@ionic/angular';
+import { TranslateService } from '@ngx-translate/core';
+import { Subject, Subscription, debounceTime, distinctUntilChanged } from 'rxjs';
+import { FinancesStateService } from '../../../../services/finances-state.service';
+import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
+import { FinancesService } from '../../../../services/finances.service';
+import { AppService } from '../../../../app.service';
+import { BankTransactionRecord, TransactionSettlement } from '@models/cashflow-transaction.model';
+import { AppPermission } from '@models/configurations.model';
+import { CsvImportModalComponent } from '../../modals/csv-import-modal/csv-import-modal.component';
+import { TransactionOptionsModalComponent } from '../../modals/transaction-options-modal/transaction-options-modal.component';
+import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip, formatExportAmount } from '../../utils/finances-table-export.util';
+import {
+  FINANCES_HIGHLIGHT_DURATION_MS,
+  confirmFinancesDrawerContinue,
+  isFinancesDesktopViewport,
+  scrollActiveFinancesRowIntoView
+} from '../../utils/finances-drawer.util';
+import { localizeSettlementNotes, localizeSettlementTargetLabel } from '../../utils/settlement-label.util';
+
+const PAGE_SIZE_STORAGE_KEY = 'finances_txs_page_size';
+const ALLOWED_PAGE_SIZES = [25, 50, 100];
+
+@Component({
+  selector: 'app-transactions-subtab',
+  templateUrl: './transactions-subtab.component.html',
+  styleUrls: ['./transactions-subtab.component.scss']
+})
+export class TransactionsSubtabComponent implements OnInit, OnDestroy {
+  @ViewChild('tableCard', { read: ElementRef }) tableCardRef?: ElementRef<HTMLElement>;
+  @ViewChild(TransactionOptionsModalComponent) drawerEditorRef?: TransactionOptionsModalComponent;
+
+  public stateService = inject(FinancesStateService);
+  public navService = inject(FinancesNavigationService);
+  private financesService = inject(FinancesService);
+  public app = inject(AppService);
+  private route = inject(ActivatedRoute);
+  private toastCtrl = inject(ToastController);
+  private loadingCtrl = inject(LoadingController);
+  private alertCtrl = inject(AlertController);
+  private modalCtrl = inject(ModalController);
+  private translate = inject(TranslateService);
+
+  transactions: BankTransactionRecord[] = [];
+  initialLoading: boolean = true;
+  isFetchingPage: boolean = false;
+  readonly skeletonRows = Array.from({ length: 8 });
+  readonly pageSizeOptions = ALLOWED_PAGE_SIZES;
+
+  // Desktop split-workspace drawer state
+  isDesktopWorkspaceOpen: boolean = false;
+  desktopActiveTx?: BankTransactionRecord;
+
+  currentPage: number = 1;
+  pageSize: number = this.loadSavedPageSize();
+  totalItems: number = 0;
+  totalPages: number = 1;
+
+  searchQuery: string = '';
+  currencyFilter: 'ALL' | 'PLN' | 'EUR' = 'ALL';
+  settlementFilter: 'ALL' | 'SETTLED' | 'UNSETTLED' | 'DISCREPANCY' = 'ALL';
+  dateFrom: string = '';
+  dateTo: string = '';
+  sortOrder: 'desc' | 'asc' = 'desc';
+  highlightedTxId: string | null = null;
+
+  private pendingTargetId: string | null = null;
+  private pendingOpenTargetId: string | null = null;
+  private clearHighlightTimer?: ReturnType<typeof setTimeout>;
+  private activeLoadedYear: number | null = null;
+  private requestSeq = 0;
+  private readonly searchSubject = new Subject<string>();
+  private subs: Subscription[] = [];
+
+  private loadSavedPageSize(): number {
+    try {
+      const saved = Number(localStorage.getItem(PAGE_SIZE_STORAGE_KEY));
+      if (ALLOWED_PAGE_SIZES.includes(saved)) return saved;
+    } catch {
+      // Ignore storage access failures
+    }
+    return 25;
+  }
+
+  private savePageSize(size: number): void {
+    try {
+      localStorage.setItem(PAGE_SIZE_STORAGE_KEY, String(size));
+    } catch {
+      // Ignore storage access failures
+    }
+  }
+
+  ngOnInit(): void {
+    this.restoreViewState(this.stateService.activeYear);
+
+    const snapParams = this.route.snapshot.queryParams;
+    if (snapParams['code']) {
+      this.searchQuery = snapParams['code'];
+      this.currentPage = 1;
+      this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
+    }
+    if (snapParams['targetId']) {
+      this.pendingTargetId = snapParams['targetId'];
+      this.highlightedTxId = snapParams['targetId'];
+      this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
+    }
+
+    this.subs.push(
+      this.searchSubject.pipe(debounceTime(300), distinctUntilChanged()).subscribe(() => {
+        this.currentPage = 1;
+        this.saveViewState();
+        this.loadTransactionsPage(this.stateService.activeYear);
+      })
+    );
+
+    this.subs.push(
+      this.navService.jumpTarget$.subscribe((target) => {
+        if (target?.subtab === 'TRANSACTIONS') {
+          this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
+          if (target.code) {
+            this.searchQuery = target.code;
+            this.currentPage = 1;
+          }
+          if (target.targetId) {
+            this.highlightedTxId = target.targetId;
+            this.pendingTargetId = target.targetId;
+            if (target.openEditor) {
+              this.pendingOpenTargetId = target.targetId;
+            } else if (this.isDesktopWorkspaceOpen && this.desktopActiveTx?.id !== target.targetId) {
+              if (!this.drawerEditorRef?.hasUnsavedChanges()) {
+                this.pendingOpenTargetId = target.targetId;
+              } else {
+                this.isDesktopWorkspaceOpen = false;
+                this.desktopActiveTx = undefined;
+              }
+            }
+          }
+          const targetYear = target.year || this.stateService.activeYear;
+          this.saveViewState(targetYear);
+          if (this.activeLoadedYear !== null) {
+            this.loadTransactionsPage(targetYear);
+          }
+        }
+      })
+    );
+
+    this.subs.push(
+      this.stateService.activeYear$.subscribe((year) => {
+        const prevYear = this.activeLoadedYear;
+        const yearChanged = prevYear !== year;
+        const hadLoadedYear = prevYear !== null;
+        if (hadLoadedYear && yearChanged && prevYear !== null) {
+          this.saveViewState(prevYear);
+        }
+        this.activeLoadedYear = year;
+        if (yearChanged) {
+          if (hadLoadedYear) {
+            this.restoreViewState(year, { resetIfUnset: true });
+          }
+          this.transactions = [];
+          this.initialLoading = true;
+        }
+        this.loadTransactionsPage(year);
+      })
+    );
+  }
+
+  ngOnDestroy(): void {
+    this.saveViewState();
+    this.subs.forEach((s) => s.unsubscribe());
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+    }
+  }
+
+  private restoreViewState(year: number, opts?: { resetIfUnset?: boolean }): void {
+    const saved = this.stateService.getSubtabViewState('TRANSACTIONS', year);
+    const reset = Boolean(opts?.resetIfUnset);
+    if (saved.page !== undefined) this.currentPage = saved.page;
+    else if (reset) this.currentPage = 1;
+
+    if (saved.pageSize !== undefined) this.pageSize = saved.pageSize;
+
+    if (saved.searchQuery !== undefined) this.searchQuery = saved.searchQuery;
+    else if (reset) this.searchQuery = '';
+
+    if (saved.sortOrder !== undefined) this.sortOrder = saved.sortOrder;
+    else if (reset) this.sortOrder = 'desc';
+
+    const f = saved.filters || {};
+    if (f['currencyFilter'] !== undefined) this.currencyFilter = f['currencyFilter'] as 'ALL' | 'PLN' | 'EUR';
+    else if (reset) this.currencyFilter = 'ALL';
+
+    if (f['settlementFilter'] !== undefined) {
+      this.settlementFilter = f['settlementFilter'] as 'ALL' | 'SETTLED' | 'UNSETTLED' | 'DISCREPANCY';
+    } else if (reset) {
+      this.settlementFilter = 'ALL';
+    }
+
+    if (f['dateFrom'] !== undefined) this.dateFrom = f['dateFrom'];
+    else if (reset) this.dateFrom = '';
+
+    if (f['dateTo'] !== undefined) this.dateTo = f['dateTo'];
+    else if (reset) this.dateTo = '';
+  }
+
+  private saveViewState(year: number = this.activeLoadedYear ?? this.stateService.activeYear): void {
+    this.stateService.saveSubtabViewState(
+      'TRANSACTIONS',
+      {
+        page: this.currentPage,
+        pageSize: this.pageSize,
+        searchQuery: this.searchQuery,
+        sortOrder: this.sortOrder,
+        filters: {
+          currencyFilter: this.currencyFilter,
+          settlementFilter: this.settlementFilter,
+          dateFrom: this.dateFrom,
+          dateTo: this.dateTo
+        }
+      },
+      year
+    );
+  }
+
+  get canEdit(): boolean {
+    const user = this.app.currentUser;
+    if (!user) return false;
+    return (
+      user.isAdministrator ||
+      user.isManager ||
+      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+      user.hasPermission(AppPermission.FINANCES.PARENT)
+    );
+  }
+
+  get isArchived(): boolean {
+    return this.stateService.isArchived;
+  }
+
+  getSettlementLabel(s: TransactionSettlement): string {
+    return localizeSettlementTargetLabel(s.targetType, s.targetLabel, this.translate);
+  }
+
+  getSettlementTitle(s: TransactionSettlement, tx: BankTransactionRecord): string {
+    const note = localizeSettlementNotes(s.targetType, s.notes, this.translate);
+    const amt = (Number(s.allocatedAmount) || 0).toFixed(2);
+    return `${note ? `${note} • ` : ''}${amt} ${tx.currency || 'PLN'}`;
+  }
+
+  async loadTransactionsPage(
+    year: number,
+    options?: { forceRefresh?: boolean; retriedTargetWithoutFilters?: boolean }
+  ): Promise<void> {
+    const seq = ++this.requestSeq;
+    const targetId = this.pendingTargetId || undefined;
+    this.pendingTargetId = null;
+
+    if (this.transactions.length === 0 && !options?.forceRefresh) {
+      this.initialLoading = true;
+    } else {
+      this.isFetchingPage = true;
+    }
+
+    try {
+      const res = await this.financesService.getTransactionsPage(
+        year,
+        {
+          page: this.currentPage,
+          pageSize: this.pageSize,
+          search: this.searchQuery,
+          currency: this.currencyFilter,
+          settlement: this.settlementFilter,
+          dateFrom: this.dateFrom,
+          dateTo: this.dateTo,
+          sortOrder: this.sortOrder,
+          targetId
+        },
+        { forceRefresh: options?.forceRefresh }
+      );
+
+      if (seq !== this.requestSeq) return;
+
+      // If jumping to a target transaction hidden by active filters, reset filters once and retry
+      if (targetId && res.targetPage === undefined && !options?.retriedTargetWithoutFilters) {
+        const hasFilters =
+          this.currencyFilter !== 'ALL' ||
+          this.settlementFilter !== 'ALL' ||
+          Boolean(this.dateFrom) ||
+          Boolean(this.dateTo) ||
+          Boolean(this.searchQuery.trim());
+        if (hasFilters) {
+          this.currencyFilter = 'ALL';
+          this.settlementFilter = 'ALL';
+          this.dateFrom = '';
+          this.dateTo = '';
+          this.searchQuery = '';
+          this.pendingTargetId = targetId;
+          await this.loadTransactionsPage(year, {
+            forceRefresh: options?.forceRefresh,
+            retriedTargetWithoutFilters: true
+          });
+          return;
+        }
+      }
+
+      this.transactions = res.items;
+      this.totalItems = res.total;
+      this.totalPages = res.totalPages;
+      this.currentPage = res.page;
+      this.saveViewState(year);
+
+      if (targetId) {
+        this.scrollToHighlightedRow(targetId);
+        if (this.pendingOpenTargetId === targetId) {
+          this.pendingOpenTargetId = null;
+          const targetTx = this.transactions.find((t) => t.id === targetId);
+          if (targetTx) {
+            void this.openTransactionOptionsModal(targetTx, { skipUnsavedCheck: true });
+          }
+        }
+      }
+    } catch (err: any) {
+      if (seq === this.requestSeq) {
+        console.error('Failed to load transactions', err);
+      }
+    } finally {
+      if (seq === this.requestSeq) {
+        this.initialLoading = false;
+        this.isFetchingPage = false;
+        if (targetId || this.highlightedTxId) {
+          this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
+        } else {
+          this.stateService.notifyContentRendered('TRANSACTIONS', year);
+        }
+      }
+    }
+  }
+
+  private scrollToHighlightedRow(txId: string): void {
+    this.navService.clearJumpTarget({ keepCode: true, replaceUrl: true });
+    this.scheduleClearHighlight();
+    scrollActiveFinancesRowIntoView(`tx-${txId}`, 'smooth', 100);
+  }
+
+  private scheduleClearHighlight(): void {
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+    }
+    this.clearHighlightTimer = setTimeout(() => {
+      this.highlightedTxId = null;
+      this.clearHighlightTimer = undefined;
+    }, FINANCES_HIGHLIGHT_DURATION_MS);
+  }
+
+  private clearHighlightNow(): void {
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+      this.clearHighlightTimer = undefined;
+    }
+    this.highlightedTxId = null;
+  }
+
+  trackByTxId(_index: number, tx: BankTransactionRecord): string {
+    return tx.id;
+  }
+
+  onSearchChange(value: string): void {
+    this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
+    this.searchQuery = value;
+    this.searchSubject.next(value);
+  }
+
+  onFilterChange(): void {
+    this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
+    this.currentPage = 1;
+    this.saveViewState();
+    this.loadTransactionsPage(this.stateService.activeYear);
+  }
+
+  toggleSortOrder(): void {
+    this.sortOrder = this.sortOrder === 'desc' ? 'asc' : 'desc';
+    this.onFilterChange();
+  }
+
+  clearDateFilter(): void {
+    this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
+    this.dateFrom = '';
+    this.dateTo = '';
+    this.currentPage = 1;
+    this.saveViewState();
+    this.loadTransactionsPage(this.stateService.activeYear);
+  }
+
+  onPageChange(page: number): void {
+    this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
+    this.currentPage = page;
+    this.saveViewState();
+    this.loadTransactionsPage(this.stateService.activeYear);
+    this.tableCardRef?.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  onPageSizeChange(size: number): void {
+    this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
+    this.pageSize = size;
+    this.savePageSize(size);
+    this.currentPage = 1;
+    this.saveViewState();
+    this.loadTransactionsPage(this.stateService.activeYear);
+  }
+
+  clearSearch(): void {
+    this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
+    this.searchQuery = '';
+    this.currentPage = 1;
+    this.saveViewState();
+    this.navService.clearJumpTarget();
+    this.loadTransactionsPage(this.stateService.activeYear);
+  }
+
+  async openImportModal(): Promise<void> {
+    const modal = await this.modalCtrl.create({
+      component: CsvImportModalComponent,
+      componentProps: {
+        year: this.stateService.activeYear,
+        scheme: this.app.configurations?.financesConfig?.csvImportScheme || 'ERSTE_BANK_POLSKA'
+      }
+    });
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+    if (data && (data.imported !== undefined || data.duplicates !== undefined)) {
+      await this.loadTransactionsPage(this.stateService.activeYear, { forceRefresh: true });
+    }
+  }
+
+  jumpToBudgetLine(code: string): void {
+    this.navService.jumpToBudgetLine(code, this.stateService.activeYear);
+  }
+
+  jumpToSettlement(s: TransactionSettlement, event?: Event): void {
+    if (event) event.stopPropagation();
+    const year = this.stateService.activeYear;
+    if (s.targetType === 'DOCUMENT' && s.targetId) {
+      this.navService.jumpToDocument(s.targetId, year);
+    } else if (s.targetType === 'DELEGATION' && s.targetId) {
+      this.navService.jumpToDelegation(s.targetId, year);
+    } else if (s.targetType === 'ADVANCE' && s.targetId) {
+      this.navService.jumpToAdvance(s.targetId, year);
+    } else if (s.targetType === 'FISCAL_DAILY_REPORT') {
+      this.navService.jumpToFiscal(s.targetId, year);
+    }
+  }
+
+  hasDocumentSettlement(tx: BankTransactionRecord): boolean {
+    return !!tx.settlements?.some((s) => s.targetType === 'DOCUMENT');
+  }
+
+  getDocumentSettlementsCount(tx: BankTransactionRecord): number {
+    return tx.settlements?.filter((s) => s.targetType === 'DOCUMENT').length || 0;
+  }
+
+  hasFiscalSettlement(tx: BankTransactionRecord): boolean {
+    return !!tx.settlements?.some((s) => s.targetType === 'FISCAL_DAILY_REPORT');
+  }
+
+  isSingleDirectSplitPartial(tx: BankTransactionRecord): boolean {
+    if (!tx.directCodeSplits || tx.directCodeSplits.length !== 1) return false;
+    const splitAmt = Number(tx.directCodeSplits[0].amount) || 0;
+    const absTx = Math.abs(Number(tx.amount) || 0);
+    return Math.abs(splitAmt - absTx) > 0.01;
+  }
+
+  getSplitTooltip(tx: BankTransactionRecord): string {
+    if (!tx.directCodeSplits?.length) return '';
+    return tx.directCodeSplits
+      .map((s) => `${s.code}: ${s.amount} ${tx.currency}${s.description ? ' (' + s.description + ')' : ''}`)
+      .join(', ');
+  }
+
+  get isDesktopViewport(): boolean {
+    return isFinancesDesktopViewport();
+  }
+
+  get activeDesktopIndex(): number {
+    if (!this.desktopActiveTx?.id) return -1;
+    return this.transactions.findIndex((t) => t.id === this.desktopActiveTx?.id);
+  }
+
+  get hasPrevDesktopTx(): boolean {
+    return this.activeDesktopIndex > 0;
+  }
+
+  get hasNextDesktopTx(): boolean {
+    const idx = this.activeDesktopIndex;
+    return idx >= 0 && idx < this.transactions.length - 1;
+  }
+
+  onDesktopViewportShrink(): void {
+    if (!this.isDesktopWorkspaceOpen) return;
+    if (!this.drawerEditorRef?.hasUnsavedChanges()) {
+      this.isDesktopWorkspaceOpen = false;
+      this.desktopActiveTx = undefined;
+      this.clearHighlightNow();
+    }
+  }
+
+  async onNavigateSiblingTransaction(dir: 'PREV' | 'NEXT'): Promise<void> {
+    const idx = this.activeDesktopIndex;
+    if (idx < 0) return;
+    const nextIdx = dir === 'PREV' ? idx - 1 : idx + 1;
+    if (nextIdx < 0 || nextIdx >= this.transactions.length) return;
+    await this.openTransactionOptionsModal(this.transactions[nextIdx], { scrollToRow: true });
+  }
+
+  onDesktopTxSaved(saved: BankTransactionRecord): void {
+    this.desktopActiveTx = saved;
+    this.highlightedTxId = saved.id;
+    this.scheduleClearHighlight();
+    void this.loadTransactionsPage(this.stateService.activeYear, { forceRefresh: true });
+  }
+
+  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
+    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+    if (!canClose) return;
+    this.isDesktopWorkspaceOpen = false;
+    this.desktopActiveTx = undefined;
+    this.clearHighlightNow();
+    if (ev?.externalChanges) {
+      await this.loadTransactionsPage(this.stateService.activeYear, { forceRefresh: true });
+    }
+  }
+
+  async openTransactionOptionsModal(
+    tx: BankTransactionRecord,
+    options?: { skipUnsavedCheck?: boolean; scrollToRow?: boolean }
+  ): Promise<void> {
+    this.clearHighlightNow();
+    if (this.isDesktopViewport) {
+      const wasOpen = this.isDesktopWorkspaceOpen;
+      if (wasOpen) {
+        if (this.desktopActiveTx?.id === tx.id) return;
+        if (!options?.skipUnsavedCheck) {
+          const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+          if (!canSwitch) return;
+        }
+      }
+      this.desktopActiveTx = tx;
+      this.highlightedTxId = tx.id;
+      this.scheduleClearHighlight();
+      this.isDesktopWorkspaceOpen = true;
+      if (!wasOpen || options?.scrollToRow) {
+        scrollActiveFinancesRowIntoView(`tx-${tx.id}`, options?.scrollToRow ? 'smooth' : 'auto', 50);
+      }
+      return;
+    }
+
+    const modal = await this.modalCtrl.create({
+      component: TransactionOptionsModalComponent,
+      componentProps: {
+        transaction: tx,
+        year: this.stateService.activeYear,
+        canEdit: this.canEdit && !this.isArchived
+      },
+      cssClass: 'modal-large'
+    });
+    await modal.present();
+    const { data, role } = await modal.onWillDismiss();
+    if (role === 'saved' || data?.savedTransaction) {
+      await this.loadTransactionsPage(this.stateService.activeYear, { forceRefresh: true });
+    }
+  }
+
+  async exportTransactions(format: 'CSV' | 'PDF'): Promise<void> {
+    if (!this.stateService.canExport) return;
+    const year = this.stateService.activeYear;
+    const isEn = this.app.currentLanguage === 'en';
+    const loading = await this.loadingCtrl.create({
+      message: this.translate.instant('COMMON.EXPORTING')
+    });
+    await loading.present();
+    try {
+      const rows = await this.financesService.exportTransactions(year, {
+        search: this.searchQuery,
+        currency: this.currencyFilter,
+        settlement: this.settlementFilter,
+        dateFrom: this.dateFrom,
+        dateTo: this.dateTo,
+        sortOrder: this.sortOrder
+      });
+
+      const activeFilters: FinancesExportFilterChip[] = [];
+      if (this.searchQuery.trim()) activeFilters.push({ label: this.translate.instant('COMMON.SEARCH'), value: this.searchQuery.trim() });
+      if (this.currencyFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.CURRENCY'), value: this.currencyFilter });
+      if (this.settlementFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.STATUS'), value: this.settlementFilter });
+      if (this.dateFrom) activeFilters.push({ label: this.translate.instant('COMMON.FROM'), value: this.dateFrom });
+      if (this.dateTo) activeFilters.push({ label: this.translate.instant('FINANCES.DATE_TO'), value: this.dateTo });
+
+      const numberLocale = this.app.numberFormatLocale;
+      const numberFormatMode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
+      const opts = {
+        title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.TRANSACTIONS')} (${year})`,
+        subtitle: this.app.getAppOrganisation(),
+        filenameBase: `transactions_${year}`,
+        rows,
+        activeFilters,
+        csvSettings: this.app.configurations?.csvExportSettings,
+        isEn,
+        numberFormatMode,
+        numberLocale,
+        logoUrl: this.app.getOrganisationLogo(),
+        columns: [
+          {
+            header: this.translate.instant('COMMON.NO_LP'),
+            value: (_t: BankTransactionRecord, idx: number = 0) =>
+              this.sortOrder === 'asc' ? idx + 1 : rows.length - idx,
+            align: 'center' as const,
+            nowrap: true,
+            decimals: 0
+          },
+          { header: this.translate.instant('FINANCES.TRANSACTIONS.COL_DATE'), value: (t: BankTransactionRecord) => (t.bookingDate || t.operationDate || '').substring(0, 10) },
+          { header: this.translate.instant('COMMON.SENDER_RECIPIENT'), value: (t: BankTransactionRecord) => t.partyName || '' },
+          { header: this.translate.instant('COMMON.OPERATION_TITLE'), value: (t: BankTransactionRecord) => t.transferTitle || '' },
+          {
+            header: this.translate.instant('COMMON.AMOUNT'),
+            value: (t: BankTransactionRecord) => Number(t.amount) || 0,
+            currency: (t: BankTransactionRecord) => t.currency || 'PLN',
+            forceSign: true,
+            isNumeric: true
+          },
+          { header: this.translate.instant('COMMON.CURRENCY'), value: (t: BankTransactionRecord) => t.currency || 'PLN' },
+          {
+            header: this.translate.instant('COMMON.LINKED'),
+            value: (t: BankTransactionRecord) => {
+              if (t.directCodeSplits && t.directCodeSplits.length > 0) {
+                return t.directCodeSplits
+                  .map((s) => `${s.code} (${formatExportAmount(Number(s.amount) || 0, t.currency || 'PLN', numberLocale, numberFormatMode)})`)
+                  .join('; ');
+              }
+              return t.directBudgetCode || '';
+            },
+            items: (t: BankTransactionRecord) => {
+              if (t.directCodeSplits && t.directCodeSplits.length > 0) {
+                return t.directCodeSplits.map((s) => ({
+                  label: s.code || '',
+                  sub: formatExportAmount(Number(s.amount) || 0, t.currency || 'PLN', numberLocale, numberFormatMode)
+                }));
+              }
+              return t.directBudgetCode ? [{ label: t.directBudgetCode }] : [];
+            }
+          },
+          { header: this.translate.instant('COMMON.STATUS'), value: (t: BankTransactionRecord) => t.reconciliationStatus || 'UNLINKED' }
+        ]
+      };
+
+      if (format === 'CSV') {
+        exportFinancesTableToCsv(opts);
+      } else {
+        exportFinancesTableToPdf(opts);
+      }
+    } finally {
+      await loading.dismiss();
+    }
+  }
+
+  async directCodeBankFee(tx: BankTransactionRecord): Promise<void> {
+    await this.openTransactionOptionsModal(tx);
+  }
+
+  async confirmDeleteTransaction(tx: BankTransactionRecord, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!this.canEdit || this.isArchived) return;
+
+    const label = tx.counterparty || tx.title || tx.bookingDate || tx.id;
+    const amountStr = `${Number(tx.amount || 0).toFixed(2)} ${tx.currency || 'PLN'}`;
+
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('FINANCES.TRANSACTIONS.CONFIRM_DELETE_TX_TITLE'),
+      message: this.translate.instant('FINANCES.TRANSACTIONS.CONFIRM_DELETE_TX_MSG', {
+        label,
+        amount: amountStr
+      }),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.DELETE'),
+          role: 'destructive',
+          handler: async () => {
+            const loading = await this.loadingCtrl.create({
+              message: this.translate.instant('COMMON.DELETING')
+            });
+            await loading.present();
+            try {
+              await this.financesService.deleteTransaction(tx.id, tx.year || this.stateService.activeYear);
+              const toast = await this.toastCtrl.create({
+                message: this.translate.instant('FINANCES.TRANSACTIONS.DELETE_TX_SUCCESS'),
+                duration: 2400,
+                color: 'success'
+              });
+              await toast.present();
+              await this.loadTransactionsPage(this.stateService.activeYear, { forceRefresh: true });
+            } catch (err: any) {
+              const toast = await this.toastCtrl.create({
+                message: err?.error?.message || err?.message || this.translate.instant('FINANCES.TRANSACTIONS.DELETE_TX_ERROR'),
+                duration: 3500,
+                color: 'danger'
+              });
+              await toast.present();
+            } finally {
+              await loading.dismiss();
+            }
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+}

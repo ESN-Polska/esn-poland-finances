@@ -1,0 +1,966 @@
+:host-context(.workspaceRightDrawer) {
+  display: block;
+  height: 100%;
+}
+
+.drawerClearBar {
+  display: flex;
+  justify-content: flex-start;
+  padding-top: 2px;
+}
+
+.modalContent {
+  --background: var(--ion-background-color, #f8fafc);
+}
+
+.optionsContainer {
+  padding: 16px 20px 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+.txSummaryCard {
+  background: var(--ion-card-background, #ffffff);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 12px;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03);
+
+  .txSummaryTop {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .txSummaryLeft {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    flex: 1;
+
+    .txMetaRow {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+
+      .directionBadge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 0.7rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        padding: 2px 8px;
+        border-radius: 6px;
+
+        &.outflow {
+          background: rgba(239, 68, 68, 0.12);
+          color: #dc2626;
+        }
+        &.inflow {
+          background: rgba(34, 197, 94, 0.12);
+          color: #16a34a;
+        }
+      }
+
+      .txDate {
+        font-size: 0.78rem;
+        color: var(--ion-color-step-500, #64748b);
+        font-weight: 600;
+      }
+
+      .statusBadge {
+        font-size: 0.7rem;
+        font-weight: 700;
+        padding: 2px 8px;
+        border-radius: 999px;
+
+        &.matched {
+          background: rgba(34, 197, 94, 0.14);
+          color: #16a34a;
+        }
+        &.discrepancy {
+          background: rgba(245, 158, 11, 0.16);
+          color: #b45309;
+        }
+        &.unlinked {
+          background: var(--ion-color-step-100, #f1f5f9);
+          color: var(--ion-color-step-600, #64748b);
+        }
+      }
+    }
+
+    .txParty {
+      margin: 2px 0 0;
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--ion-color-step-900, #0f172a);
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .txTitle {
+      margin: 0;
+      font-size: 0.84rem;
+      color: var(--ion-color-step-600, #475569);
+    }
+  }
+
+  .txSummaryRight {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    flex-shrink: 0;
+
+    .txAmount {
+      font-size: 1.38rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+
+      &.positive { color: #16a34a; }
+      &.negative { color: #dc2626; }
+    }
+
+    .txPlnHint {
+      font-size: 0.73rem;
+      color: #2563eb;
+      font-weight: 600;
+
+      .nbpInlineLink {
+        color: var(--ion-color-primary, #00aeef);
+        font-weight: 700;
+        text-decoration: none;
+        white-space: nowrap;
+
+        &:hover {
+          text-decoration: underline;
+        }
+      }
+    }
+  }
+}
+
+.allocationMeterBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ion-color-step-100, #f1f5f9);
+
+  .meterTrack {
+    width: 100%;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--ion-color-step-100, #e2e8f0);
+    overflow: hidden;
+    display: flex;
+
+    .meterFill {
+      height: 100%;
+      transition: width 0.2s ease;
+
+      &.targets {
+        background: var(--ion-color-primary, #00aeef);
+      }
+      &.direct {
+        background: #8b5cf6;
+      }
+    }
+  }
+
+  .meterLegend {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+    font-size: 0.8rem;
+    color: var(--ion-color-step-600, #475569);
+
+    .legendItem {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+
+        &.targets { background: var(--ion-color-primary, #00aeef); }
+        &.direct { background: #8b5cf6; }
+      }
+
+      &.remainder {
+        margin-left: auto;
+        color: #b45309;
+
+        &.matched { color: #16a34a; }
+        &.over { color: #dc2626; }
+      }
+    }
+  }
+
+  .overWarnBanner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 12px;
+    border-radius: 8px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    background: rgba(239, 68, 68, 0.1);
+    border: 1px solid rgba(239, 68, 68, 0.28);
+    color: #dc2626;
+  }
+}
+
+.workbenchCard {
+  background: var(--ion-card-background, #ffffff);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 12px;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02);
+
+  .sectionHeaderRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+
+    .sectionTitle {
+      margin: 0;
+      font-size: 0.94rem;
+      font-weight: 700;
+      color: var(--ion-color-step-850, #1e293b);
+    }
+
+    .sectionDesc {
+      margin: 3px 0 0;
+      font-size: 0.78rem;
+      color: var(--ion-color-step-500, #64748b);
+    }
+  }
+}
+
+.stdInput,
+.stdSelect,
+.stdTextarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  border: 1px solid var(--ion-color-step-200, #cbd5e1);
+  border-radius: 8px;
+  background: var(--ion-card-background, #ffffff);
+  color: var(--ion-color-step-900, #0f172a);
+  font-size: 0.86rem;
+  outline: none;
+  transition: border-color 0.15s ease;
+
+  &:focus {
+    border-color: var(--ion-color-primary, #00aeef);
+  }
+}
+
+.stdTextarea {
+  resize: vertical;
+  font-family: inherit;
+}
+
+.sTypeBadge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 4px;
+  flex-shrink: 0;
+
+  &.document {
+    background: rgba(0, 174, 239, 0.12);
+    color: #0284c7;
+  }
+  &.delegation {
+    background: rgba(245, 158, 11, 0.14);
+    color: #d97706;
+  }
+  &.advance {
+    background: rgba(155, 89, 182, 0.15);
+    color: #8e44ad;
+  }
+  &.fiscal_daily_report {
+    background: rgba(16, 185, 129, 0.14);
+    color: #059669;
+  }
+}
+
+.settlementsList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  .settlementItem {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 10px 14px;
+    background: var(--ion-color-step-50, #f8fafc);
+    border: 1px solid var(--ion-color-step-150, #e2e8f0);
+    border-radius: 10px;
+
+    .sInfo {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      min-width: 220px;
+      flex: 1;
+
+      .sLabels {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+
+        .sLabelTop {
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 6px;
+
+          .sTargetLabel {
+            font-size: 0.88rem;
+            color: var(--ion-color-step-900, #0f172a);
+          }
+
+          .jumpTargetBtn {
+            background: transparent;
+            border: none;
+            color: var(--ion-color-primary, #00aeef);
+            display: inline-flex;
+            align-items: center;
+            padding: 2px;
+            cursor: pointer;
+            font-size: 0.92rem;
+          }
+        }
+
+        .sNotes {
+          font-size: 0.74rem;
+          color: var(--ion-color-step-600, #475569);
+        }
+
+        .sRemainingMeta {
+          font-size: 0.72rem;
+          color: var(--ion-color-step-500, #64748b);
+        }
+      }
+    }
+
+    .sControlsRight {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-left: auto;
+
+      .advRoleSelect {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+
+        label {
+          font-size: 0.74rem;
+          color: var(--ion-color-step-500, #64748b);
+        }
+
+        .compactSelect {
+          width: auto;
+          padding: 4px 8px;
+          font-size: 0.78rem;
+        }
+      }
+
+      .sAmountBox {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        flex-wrap: wrap;
+        gap: 6px;
+
+        .allocInput {
+          width: 104px;
+          padding: 5px 8px;
+          text-align: right;
+          font-weight: 700;
+        }
+
+        .currencyTag {
+          font-size: 0.76rem;
+          color: var(--ion-color-step-500, #64748b);
+          font-weight: 600;
+        }
+
+        .fxArrowIcon {
+          font-size: 0.85rem;
+          color: var(--ion-color-step-400, #94a3b8);
+          padding: 0 2px;
+        }
+      }
+    }
+  }
+}
+
+.emptySettlementsCompact {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px dashed var(--ion-color-step-200, #cbd5e1);
+  font-size: 0.82rem;
+  color: var(--ion-color-step-500, #64748b);
+
+  ion-icon {
+    font-size: 1.15rem;
+  }
+}
+
+.collapsePickerBtn {
+  background: transparent;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ion-color-primary, #00aeef);
+  cursor: pointer;
+}
+
+.pickerBody {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  .searchInputBox {
+    position: relative;
+    display: flex;
+    align-items: center;
+
+    .searchIcon {
+      position: absolute;
+      left: 11px;
+      color: var(--ion-color-step-400, #94a3b8);
+      font-size: 1rem;
+      pointer-events: none;
+    }
+
+    .searchField {
+      padding-left: 34px;
+      padding-right: 32px;
+    }
+
+    .clearSearchBtn {
+      position: absolute;
+      right: 8px;
+      background: transparent;
+      border: none;
+      color: var(--ion-color-step-400, #94a3b8);
+      font-size: 1.05rem;
+      display: flex;
+      padding: 0;
+      cursor: pointer;
+    }
+  }
+
+  .categoryChipsRow {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+
+    .catChip {
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--ion-color-step-200, #cbd5e1);
+      background: var(--ion-color-step-50, #f8fafc);
+      color: var(--ion-color-step-700, #334155);
+      font-size: 0.76rem;
+      font-weight: 600;
+      cursor: pointer;
+
+      &.active {
+        background: var(--ion-color-primary, #00aeef);
+        border-color: var(--ion-color-primary, #00aeef);
+        color: #ffffff;
+      }
+    }
+  }
+
+  .toggleFiltersRow {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+
+    .toggleCheck {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--ion-color-step-600, #475569);
+      cursor: pointer;
+
+      input[type='checkbox'] {
+        accent-color: var(--ion-color-primary, #00aeef);
+      }
+
+      .inlineSpin {
+        width: 16px;
+        height: 16px;
+      }
+    }
+  }
+
+  .loadingTargetsBox {
+    display: flex;
+    justify-content: center;
+    padding: 20px;
+  }
+
+  .candidatesList {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 290px;
+    overflow-y: auto;
+    padding-right: 2px;
+
+    .candidateRow {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--ion-color-step-150, #e2e8f0);
+      background: var(--ion-color-step-50, #f8fafc);
+
+      &.exactHighlight {
+        border-color: rgba(34, 197, 94, 0.45);
+        background: rgba(34, 197, 94, 0.05);
+      }
+
+      .candMain {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 0;
+        flex: 1;
+
+        .candBadges {
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 5px;
+        }
+
+        .candTitleRow {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          font-size: 0.86rem;
+          color: var(--ion-color-step-900, #0f172a);
+
+          .candDate {
+            font-size: 0.74rem;
+            color: var(--ion-color-step-500, #64748b);
+          }
+        }
+
+        .candSub {
+          font-size: 0.75rem;
+          color: var(--ion-color-step-600, #475569);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+      }
+
+      .candRight {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-shrink: 0;
+
+        .candAmounts {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-end;
+          font-variant-numeric: tabular-nums;
+
+          .candRemaining {
+            font-size: 0.86rem;
+            font-weight: 700;
+            color: var(--ion-color-step-900, #0f172a);
+          }
+
+          .candTotal {
+            font-size: 0.7rem;
+            color: var(--ion-color-step-500, #64748b);
+          }
+        }
+      }
+    }
+
+    .showMoreRow {
+      display: flex;
+      justify-content: center;
+      padding-top: 4px;
+    }
+  }
+
+  .emptyTargetsBox {
+    padding: 18px;
+    text-align: center;
+    font-size: 0.82rem;
+    color: var(--ion-color-step-500, #64748b);
+  }
+}
+
+.yearTag {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--ion-color-step-200, #cbd5e1);
+  color: var(--ion-color-step-800, #1e293b);
+}
+
+.matchChip {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+
+  &.exact {
+    background: rgba(34, 197, 94, 0.15);
+    color: #16a34a;
+  }
+  &.party {
+    background: rgba(0, 174, 239, 0.14);
+    color: #0284c7;
+  }
+}
+
+.warnChip {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+}
+
+.quickFillBtn {
+  background: var(--ion-color-step-100, #e2e8f0);
+  border: 1px solid var(--ion-color-step-200, #cbd5e1);
+  border-radius: 8px;
+  padding: 5px 10px;
+  min-height: 32px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ion-color-step-700, #334155);
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--ion-color-primary, #00aeef);
+    border-color: var(--ion-color-primary, #00aeef);
+    color: #ffffff;
+  }
+}
+
+.removeBtn {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: var(--ion-color-step-400, #94a3b8);
+  font-size: 1.15rem;
+  display: flex;
+  align-items: center;
+  padding: 3px;
+
+  &:hover {
+    color: var(--ion-color-danger, #ef4444);
+  }
+}
+
+.fxNote {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: nowrap;
+  gap: 8px;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: #1d4ed8;
+  background: rgba(59, 130, 246, 0.1);
+  padding: 8px 11px;
+  border-radius: 6px;
+
+  ion-icon {
+    flex-shrink: 0;
+    font-size: 0.95rem;
+    margin-top: 2px;
+  }
+
+  > span {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nbpInlineLink {
+    color: var(--ion-color-primary, #00aeef);
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+}
+
+.splitsList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  .splitRowItem {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px 12px;
+    background: var(--ion-color-step-50, #f8fafc);
+    border: 1px solid var(--ion-color-step-150, #e2e8f0);
+    border-radius: 10px;
+
+    .splitCodeCol {
+      width: 100%;
+      min-width: 0;
+    }
+
+    .splitControlsRow {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: 10px;
+
+      .splitAmountCol {
+        width: 155px;
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+
+        .amountInput {
+          min-height: 38px;
+          font-weight: 600;
+          text-align: right;
+        }
+
+        .currencyTag {
+          font-size: 0.78rem;
+          color: var(--ion-color-step-500, #64748b);
+          flex-shrink: 0;
+        }
+      }
+
+      .splitActionsRight {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+    }
+
+    .splitMetaRow {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+
+      .splitDescInput {
+        flex: 1;
+        min-width: 0;
+        min-height: 36px;
+      }
+    }
+  }
+}
+
+.modalFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0 16px;
+
+  .footerRight {
+    display: flex;
+    gap: 10px;
+  }
+}
+
+:host-context(body.dark),
+body.dark {
+  :host-context(.workspaceRightDrawer) {
+  display: block;
+  height: 100%;
+}
+
+.drawerClearBar {
+  display: flex;
+  justify-content: flex-start;
+  padding-top: 2px;
+}
+
+.modalContent {
+    --background: #141414;
+  }
+
+  .txSummaryCard,
+  .workbenchCard {
+    background: #1e1e1e;
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .txSummaryCard {
+    .txSummaryLeft {
+      .txParty { color: #f1f5f9; }
+      .txTitle { color: #94a3b8; }
+      .txMetaRow .statusBadge.unlinked {
+        background: rgba(255, 255, 255, 0.08);
+        color: #94a3b8;
+      }
+    }
+
+    .txSummaryRight .txPlnHint {
+      color: #93c5fd;
+    }
+  }
+
+  .fxNote {
+    color: #bfdbfe;
+    background: rgba(59, 130, 246, 0.18);
+  }
+
+  .allocationMeterBlock {
+    border-top-color: rgba(255, 255, 255, 0.08);
+
+    .meterTrack { background: rgba(255, 255, 255, 0.08); }
+    .meterLegend { color: #cbd5e1; }
+  }
+
+  .workbenchCard .sectionHeaderRow .sectionTitle {
+    color: #f1f5f9;
+  }
+
+  .stdInput,
+  .stdSelect,
+  .stdTextarea {
+    background: #252525;
+    border-color: rgba(255, 255, 255, 0.15);
+    color: #f1f5f9;
+  }
+
+  .settlementsList .settlementItem,
+  .pickerBody .candidatesList .candidateRow {
+    background: #252525;
+    border-color: rgba(255, 255, 255, 0.08);
+
+    .sTargetLabel,
+    .candTitleRow,
+    .candRemaining {
+      color: #f1f5f9;
+    }
+
+    &.exactHighlight {
+      border-color: rgba(34, 197, 94, 0.45);
+      background: rgba(34, 197, 94, 0.09);
+    }
+  }
+
+  .pickerBody {
+    .categoryChipsRow .catChip {
+      background: #252525;
+      border-color: rgba(255, 255, 255, 0.12);
+      color: #cbd5e1;
+
+      &.active {
+        background: var(--ion-color-primary, #00aeef);
+        border-color: var(--ion-color-primary, #00aeef);
+        color: #ffffff;
+      }
+    }
+
+    .toggleFiltersRow .toggleCheck {
+      color: #cbd5e1;
+    }
+  }
+
+  .quickFillBtn {
+    background: #252525;
+    border-color: rgba(255, 255, 255, 0.15);
+    color: #e2e8f0;
+
+    &:hover {
+      background: var(--ion-color-primary, #00aeef);
+      border-color: var(--ion-color-primary, #00aeef);
+      color: #ffffff;
+    }
+  }
+
+  .warnChip {
+    color: #fbbf24;
+  }
+
+  .splitsList .splitRowItem {
+    background: #252525;
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+
+  .sTypeBadge {
+    &.document { background: rgba(56, 189, 248, 0.18); color: #38bdf8; }
+    &.delegation { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
+    &.advance { background: rgba(192, 132, 252, 0.18); color: #d8b4fe; }
+    &.fiscal_daily_report { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+  }
+
+  .txSummaryCard .txSummaryLeft .txMetaRow .statusBadge.discrepancy,
+  .allocationMeterBlock .meterLegend .remainder {
+    color: #fbbf24;
+  }
+
+  .matchChip {
+    &.exact { color: #4ade80; }
+    &.party { background: rgba(56, 189, 248, 0.18); color: #38bdf8; }
+  }
+}

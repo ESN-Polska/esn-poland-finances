@@ -1,0 +1,370 @@
+:host-context(.workspaceRightDrawer) {
+  display: block;
+  height: 100%;
+}
+
+.modalContent {
+  --background: var(--bg-body, #f8fafc);
+}
+
+.formContainer {
+  padding: 16px 20px 60px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 780px;
+  margin: 0 auto;
+}
+
+.formSection {
+  background: var(--bg-card, #ffffff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+
+  .sectionHeading {
+    margin: 0;
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--text-dark, #0f172a);
+  }
+
+  .sectionHint {
+    margin: 3px 0 0;
+    font-size: 0.78rem;
+    color: var(--text-medium, #64748b);
+  }
+}
+
+.sectionHeaderRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.scheduleHeaderActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+
+  ion-button {
+    --border-radius: 8px;
+    text-transform: none;
+    font-weight: 600;
+    margin: 0;
+  }
+}
+
+.inputGrid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+
+  @media (max-width: 520px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.inputGridWideLeft {
+  display: grid;
+  grid-template-columns: 1fr 200px;
+  gap: 12px;
+
+  @media (max-width: 520px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.inputField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fieldLabel {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-medium, #475569);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.stdInput,
+.stdSelect,
+.stdTextarea {
+  width: 100%;
+  border: 1px solid var(--border-color, #cbd5e1);
+  border-radius: 8px;
+  padding: 9px 11px;
+  font-size: 0.92rem;
+  background: var(--ion-color-step-50, #f8fafc);
+  color: var(--text-dark, #0f172a);
+  outline: none;
+  box-sizing: border-box;
+
+  &:focus {
+    border-color: var(--ion-color-primary, #00aeef);
+  }
+
+  &:disabled {
+    opacity: 0.65;
+  }
+}
+
+.stdTextarea {
+  resize: vertical;
+  min-height: 72px;
+  line-height: 1.45;
+}
+
+.compactInput {
+  padding: 6px 8px;
+  font-size: 0.85rem;
+}
+
+.codeInput {
+  font-family: monospace;
+  font-weight: 700;
+}
+
+.amountInput {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.intervalBuilderRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  .intervalValueInput {
+    width: 78px;
+    flex-shrink: 0;
+    text-align: center;
+    font-weight: 700;
+  }
+
+  .intervalUnitSelect {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.quickTermChips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+
+  .termChip {
+    background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.1);
+    color: var(--ion-color-primary, #00aeef);
+    border: 1px solid rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.25);
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    cursor: pointer;
+
+    &:hover {
+      background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.18);
+    }
+
+    &.activeChip {
+      background: var(--ion-color-primary, #00aeef);
+      border-color: var(--ion-color-primary, #00aeef);
+      color: #ffffff;
+    }
+  }
+}
+
+.quartersTableWrapper {
+  overflow-x: auto;
+}
+
+.quartersTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+
+  th {
+    padding: 6px 8px;
+    text-align: left;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--text-medium, #64748b);
+    border-bottom: 1px solid var(--border-color, #e2e8f0);
+    white-space: nowrap;
+  }
+
+  td {
+    padding: 6px 6px;
+    vertical-align: middle;
+    border-bottom: 1px solid var(--border-color, #f1f5f9);
+  }
+
+  .qIndex {
+    font-family: monospace;
+    font-weight: 700;
+    color: var(--ion-color-primary, #00aeef);
+    white-space: nowrap;
+  }
+}
+
+.amountCellWrapper {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 150px;
+}
+
+.inputWarning {
+  border-color: #f59e0b !important;
+}
+
+.fieldHintText {
+  font-size: 0.78rem;
+  color: #d97706;
+  font-weight: 500;
+}
+
+.fieldInfoText {
+  font-size: 0.78rem;
+  color: var(--text-medium, #64748b);
+  font-weight: 500;
+
+  strong {
+    color: var(--text-dark, #0f172a);
+  }
+}
+
+.dueMissingRow {
+  background: rgba(245, 158, 11, 0.05);
+}
+
+.removeRowBtn {
+  background: transparent;
+  border: none;
+  color: var(--text-medium, #64748b);
+  cursor: pointer;
+  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+  font-size: 1.05rem;
+
+  &:hover {
+    color: var(--ion-color-danger, #ef4444);
+  }
+}
+
+.emptyQuartersHint {
+  padding: 14px;
+  text-align: center;
+  font-size: 0.84rem;
+  color: var(--text-medium, #64748b);
+  border: 1px dashed var(--border-color, #cbd5e1);
+  border-radius: 8px;
+}
+
+.quartersSummaryStrip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.08);
+  font-size: 0.84rem;
+  color: var(--text-dark, #0f172a);
+
+  strong {
+    color: #16a34a;
+  }
+}
+
+.modalFooterActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 6px 12px;
+}
+
+:host-context(body.dark),
+body.dark {
+  .formSection {
+    background: var(--ion-card-background, #1e293b);
+    border-color: rgba(255, 255, 255, 0.1);
+
+    .sectionHeading {
+      color: #f8fafc;
+    }
+
+    .sectionHint {
+      color: #94a3b8;
+    }
+  }
+
+  .fieldLabel {
+    color: #cbd5e1;
+  }
+
+  .stdInput,
+  .stdSelect,
+  .stdTextarea {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #f8fafc;
+  }
+
+  .stdSelect option {
+    background: #1e293b;
+    color: #f8fafc;
+  }
+
+  .quartersTable {
+    th {
+      color: #94a3b8;
+      border-bottom-color: rgba(255, 255, 255, 0.12);
+    }
+
+    td {
+      border-bottom-color: rgba(255, 255, 255, 0.06);
+    }
+  }
+
+  .fieldHintText {
+    color: #fbbf24;
+  }
+
+  .fieldInfoText {
+    color: #94a3b8;
+
+    strong {
+      color: #f8fafc;
+    }
+  }
+
+  .dueMissingRow {
+    background: rgba(245, 158, 11, 0.08);
+  }
+
+  .emptyQuartersHint {
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #94a3b8;
+  }
+
+  .quartersSummaryStrip {
+    background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.14);
+    color: #f8fafc;
+  }
+}

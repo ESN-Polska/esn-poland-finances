@@ -1,0 +1,27 @@
+<div class="stepper-wrapper" [class.compact]="compact" *ngIf="request && request.status !== 'DRAFT'">
+  <div class="stepper">
+    <div class="stepper-track" aria-hidden="true">
+      <div
+        class="stepper-segment"
+        *ngFor="let seg of model.segments"
+        [ngClass]="seg"
+      ></div>
+    </div>
+
+    <div
+      *ngFor="let step of model.steps"
+      class="step-item"
+      [ngClass]="step.state"
+    >
+      <div class="step-circle">
+        <ion-icon *ngIf="step.state === 'completed'" name="checkmark-outline"></ion-icon>
+        <ion-icon *ngIf="step.state === 'active'" name="radio-button-on-outline"></ion-icon>
+        <ion-icon *ngIf="step.state === 'warning'" name="alert-circle-outline"></ion-icon>
+        <ion-icon *ngIf="step.state === 'rejected'" name="close-outline"></ion-icon>
+        <ion-icon *ngIf="step.state === 'waiting'" name="time-outline"></ion-icon>
+        <span *ngIf="step.state === 'pending' || step.state === 'cancelled'">{{ step.number }}</span>
+      </div>
+      <span class="step-label">{{ step.labelKey | translate }}</span>
+    </div>
+  </div>
+</div>

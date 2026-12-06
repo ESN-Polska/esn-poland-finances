@@ -1,0 +1,89 @@
+.desktopSplitWorkspace {
+  position: fixed;
+  left: 0;
+  right: 0;
+  z-index: 500;
+  display: flex;
+  align-items: stretch;
+  background: var(--bg-body, #f4f7f9);
+  border-top: 1px solid var(--border-color, #e2e8f0);
+  overflow: hidden;
+}
+
+.workspaceLeftPane {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+
+  &.previewActive {
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .leftTableWrap {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+  }
+
+  ::ng-deep app-document-attachment-preview {
+    flex: 1;
+    min-height: 0;
+    display: block;
+    height: 100%;
+  }
+
+  ::ng-deep tr.activeDesktopRow,
+  ::ng-deep .activeDesktopRow {
+    background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.1) !important;
+    box-shadow: inset 3px 0 0 var(--ion-color-primary, #00aeef);
+  }
+}
+
+.workspaceRightDrawer {
+  width: min(760px, 55vw);
+  flex-shrink: 0;
+  height: 100%;
+  border-left: 1px solid var(--border-color, #cbd5e1);
+  box-shadow: -8px 0 28px rgba(15, 23, 42, 0.12);
+  overflow: hidden;
+  animation: financesDrawerSlideIn 0.18s ease-out;
+}
+
+@keyframes financesDrawerSlideIn {
+  from {
+    transform: translateX(36px);
+    opacity: 0.7;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+:host-context(body.dark),
+body.dark {
+  .desktopSplitWorkspace {
+    background: var(--bg-body, #111827);
+    border-top-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .workspaceLeftPane {
+    ::ng-deep tr.activeDesktopRow,
+    ::ng-deep .activeDesktopRow {
+      background: rgba(56, 189, 248, 0.14) !important;
+      box-shadow: inset 3px 0 0 #38bdf8;
+    }
+  }
+
+  .workspaceRightDrawer {
+    border-left-color: rgba(255, 255, 255, 0.14);
+    box-shadow: -8px 0 28px rgba(0, 0, 0, 0.45);
+  }
+}

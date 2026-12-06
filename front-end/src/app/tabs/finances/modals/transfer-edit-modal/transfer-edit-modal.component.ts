@@ -1,0 +1,228 @@
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { ModalController, ToastController, LoadingController } from '@ionic/angular';
+import { TranslateService } from '@ngx-translate/core';
+import { InternalTransfer } from '@models/subledgers.model';
+import { FinancesService } from '../../../../services/finances.service';
+import { AppService } from '../../../../app.service';
+import { UniversalCodeOption } from '../../components/code-select/code-select.component';
+import { parseLocaleNumber } from '../../../../utils/number-utils';
+import { FinancesDrawerEditor } from '../../utils/finances-drawer.util';
+
+@Component({
+  selector: 'app-transfer-edit-modal',
+  templateUrl: './transfer-edit-modal.component.html',
+  styleUrls: ['./transfer-edit-modal.component.scss']
+})
+export class TransferEditModalComponent implements OnInit, OnChanges, FinancesDrawerEditor {
+  private modalCtrl = inject(ModalController);
+  private toastCtrl = inject(ToastController);
+  private loadingCtrl = inject(LoadingController);
+  private financesService = inject(FinancesService);
+  public app = inject(AppService);
+  private translate = inject(TranslateService);
+
+  @Input() transfer?: InternalTransfer;
+  @Input() year: number = new Date().getFullYear();
+  @Input() canEdit: boolean = true;
+  @Input() embeddedMode: boolean = false;
+  @Input() hasPrevTransfer: boolean = false;
+  @Input() hasNextTransfer: boolean = false;
+
+  @Output() navigateTransfer = new EventEmitter<'PREV' | 'NEXT'>();
+  @Output() savedTransfer = new EventEmitter<InternalTransfer>();
+  @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean }>();
+
+  public isNew: boolean = true;
+  private initialSnapshot: string = '';
+  public date: string = '';
+  public fromBudgetCode: string = '';
+  public toBudgetCode: string = '';
+  public fromCodeType: 'BUDGET_LINE' | 'SUB_BUDGET' | 'SECTION' | 'OUT_OF_BUDGET' = 'BUDGET_LINE';
+  public toCodeType: 'BUDGET_LINE' | 'SUB_BUDGET' | 'SECTION' | 'OUT_OF_BUDGET' = 'BUDGET_LINE';
+  public amountInput: string = '';
+  public justification: string = '';
+  public saving: boolean = false;
+
+  ngOnInit(): void {
+    this.initFromInputs();
+  }
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (
+      (changes['transfer'] && !changes['transfer'].firstChange) ||
+      (changes['year'] && !changes['year'].firstChange)
+    ) {
+      this.initFromInputs();
+    }
+  }
+
+  private initFromInputs(): void {
+    if (this.transfer) {
+      this.isNew = false;
+      this.date = this.transfer.date || new Date().toISOString().split('T')[0];
+      this.fromBudgetCode = this.transfer.fromBudgetCode || '';
+      this.toBudgetCode = this.transfer.toBudgetCode || '';
+      this.fromCodeType = this.transfer.fromCodeType || 'BUDGET_LINE';
+      this.toCodeType = this.transfer.toCodeType || 'BUDGET_LINE';
+      this.amountInput = this.formatEditableNumber(this.transfer.amount);
+      this.justification = this.transfer.justification || '';
+    } else {
+      this.isNew = true;
+      const now = new Date();
+      this.date =
+        now.getFullYear() === this.year
+          ? now.toISOString().split('T')[0]
+          : `${this.year}-01-01`;
+      this.fromBudgetCode = '';
+      this.toBudgetCode = '';
+      this.fromCodeType = 'BUDGET_LINE';
+      this.toCodeType = 'BUDGET_LINE';
+      this.amountInput = '';
+      this.justification = '';
+    }
+    this.initialSnapshot = this.buildSnapshot();
+  }
+
+  private buildSnapshot(): string {
+    return JSON.stringify({
+      date: this.date || '',
+      fromBudgetCode: (this.fromBudgetCode || '').trim(),
+      toBudgetCode: (this.toBudgetCode || '').trim(),
+      amountInput: (this.amountInput || '').trim(),
+      justification: (this.justification || '').trim()
+    });
+  }
+
+  public hasUnsavedChanges(): boolean {
+    return this.buildSnapshot() !== this.initialSnapshot;
+  }
+
+  public async saveAndReturn(): Promise<boolean> {
+    return this.saveInternal();
+  }
+
+  private formatEditableNumber(val: number | undefined): string {
+    const num = Number(val) || 0;
+    const isPl = (this.app.currentLanguage || 'pl').toLowerCase().startsWith('pl');
+    const fixed = num.toFixed(2);
+    return isPl ? fixed.replace('.', ',') : fixed;
+  }
+
+  public onFromCodeSelected(option: UniversalCodeOption | null): void {
+    if (option) {
+      this.fromCodeType = option.category;
+    }
+  }
+
+  public onToCodeSelected(option: UniversalCodeOption | null): void {
+    if (option) {
+      this.toCodeType = option.category;
+    }
+  }
+
+  public async save(): Promise<void> {
+    await this.saveInternal();
+  }
+
+  private async saveInternal(): Promise<boolean> {
+    if (!this.canEdit || this.saving) return false;
+
+    const fromCode = (this.fromBudgetCode || '').trim();
+    const toCode = (this.toBudgetCode || '').trim();
+
+    if (!fromCode) {
+      await this.showWarning('FINANCES.TRANSFERS.VALIDATION_FROM_REQUIRED');
+      return false;
+    }
+    if (!toCode) {
+      await this.showWarning('FINANCES.TRANSFERS.VALIDATION_TO_REQUIRED');
+      return false;
+    }
+    if (fromCode.toLowerCase() === toCode.toLowerCase()) {
+      await this.showWarning('FINANCES.TRANSFERS.VALIDATION_SAME_CODES');
+      return false;
+    }
+    if (!this.date) {
+      await this.showWarning('FINANCES.TRANSFERS.VALIDATION_DATE_REQUIRED');
+      return false;
+    }
+
+    const parsedAmount = parseLocaleNumber(this.amountInput);
+    if (parsedAmount === undefined || parsedAmount <= 0) {
+      await this.showWarning('FINANCES.TRANSFERS.VALIDATION_AMOUNT');
+      return false;
+    }
+
+    this.saving = true;
+    const loading = this.embeddedMode
+      ? null
+      : await this.loadingCtrl.create({
+          message: this.translate.instant('COMMON.SAVING')
+        });
+    if (loading) await loading.present();
+
+    try {
+      const payload = new InternalTransfer({
+        ...(this.transfer || {}),
+        id: this.transfer?.id || `tr_${Date.now()}`,
+        year: this.transfer?.year || this.year,
+        date: this.date,
+        fromBudgetCode: fromCode,
+        toBudgetCode: toCode,
+        fromCodeType: this.fromCodeType,
+        toCodeType: this.toCodeType,
+        amount: Math.round(parsedAmount * 100) / 100,
+        justification: (this.justification || '').trim(),
+        approvedBy: this.transfer?.approvedBy || this.app.currentUser?.userId || ''
+      });
+
+      const saved = await this.financesService.saveTransfer(payload);
+      const wasNew = this.isNew;
+      this.transfer = saved;
+      this.isNew = false;
+      this.initialSnapshot = this.buildSnapshot();
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant(
+          wasNew ? 'FINANCES.TRANSFERS.SAVE_SUCCESS' : 'FINANCES.TRANSFERS.EDIT_SUCCESS'
+        ),
+        duration: 2200,
+        color: 'success'
+      });
+      await toast.present();
+      if (this.embeddedMode) {
+        this.savedTransfer.emit(saved);
+      } else {
+        await this.modalCtrl.dismiss({ savedTransfer: saved }, 'saved');
+      }
+      return true;
+    } catch (err: any) {
+      const toast = await this.toastCtrl.create({
+        message: err?.error?.message || err?.message || this.translate.instant('COMMON.OPERATION_FAILED'),
+        duration: 4000,
+        color: 'danger'
+      });
+      await toast.present();
+      return false;
+    } finally {
+      this.saving = false;
+      if (loading) await loading.dismiss();
+    }
+  }
+
+  private async showWarning(key: string): Promise<void> {
+    const toast = await this.toastCtrl.create({
+      message: this.translate.instant(key),
+      duration: 2800,
+      color: 'warning'
+    });
+    await toast.present();
+  }
+
+  public dismiss(): void {
+    if (this.embeddedMode) {
+      this.closedPanel.emit({});
+    } else {
+      this.modalCtrl.dismiss();
+    }
+  }
+}

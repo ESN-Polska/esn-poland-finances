@@ -1,0 +1,383 @@
+<app-finances-drawer-shell
+  *ngIf="embeddedMode; else standardModalTpl"
+  [title]="(isNew ? 'FINANCES.DELEGATIONS.MODAL_ADD_TITLE' : 'FINANCES.DELEGATIONS.MODAL_EDIT_TITLE') | translate"
+  [isDirty]="hasUnsavedChanges()"
+  [showPaneSwitch]="true"
+  [leftPaneMode]="leftPaneMode"
+  [showNavigation]="!isNew"
+  [hasPrev]="hasPrevDelegation"
+  [hasNext]="hasNextDelegation"
+  [canEdit]="canEdit"
+  [isSaving]="saving || isUploading"
+  [saveLabel]="(isNew ? 'COMMON.ADD' : 'COMMON.SAVE') | translate"
+  (leftPaneModeChange)="leftPaneModeChange.emit($event)"
+  (navigate)="navigateDelegation.emit($event)"
+  (closeClicked)="dismiss()"
+  (saveClicked)="save()"
+>
+  <ng-container *ngTemplateOutlet="delegationFormBodyTpl"></ng-container>
+</app-finances-drawer-shell>
+
+<ng-template #standardModalTpl>
+  <ion-header>
+    <ion-toolbar color="ideaToolbar">
+      <ion-title>
+        {{ (isNew ? 'FINANCES.DELEGATIONS.MODAL_ADD_TITLE' : 'FINANCES.DELEGATIONS.MODAL_EDIT_TITLE') | translate }}
+      </ion-title>
+      <ion-buttons slot="end">
+        <ion-button (click)="dismiss()">
+          <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+        </ion-button>
+      </ion-buttons>
+    </ion-toolbar>
+  </ion-header>
+
+  <ion-content class="modalContent">
+    <ng-container *ngTemplateOutlet="delegationFormBodyTpl"></ng-container>
+  </ion-content>
+
+  <ion-footer>
+    <ion-toolbar>
+      <div class="modalFooterActions">
+        <ion-button fill="clear" color="medium" (click)="dismiss()">
+          {{ 'COMMON.CANCEL' | translate }}
+        </ion-button>
+        <ion-button fill="solid" color="primary" [disabled]="!canEdit || saving || isUploading" (click)="save()">
+          <ion-icon slot="start" name="save-outline"></ion-icon>
+          {{ (isNew ? 'COMMON.ADD' : 'COMMON.SAVE') | translate }}
+        </ion-button>
+      </div>
+    </ion-toolbar>
+  </ion-footer>
+</ng-template>
+
+<ng-template #delegationFormBodyTpl>
+  <div class="formContainer" (focusin)="onFormFocusIn($event)" (focusout)="onFormFocusOut($event)">
+    <!-- 1. Formal Info, Number & Codes -->
+    <div class="formSection">
+      <h4 class="sectionHeading">{{ 'FINANCES.DELEGATIONS.MODAL_BASIC_SECTION' | translate }}</h4>
+
+      <div class="inputGrid3">
+        <div class="inputField">
+          <label class="fieldLabel" for="delSeqNum">{{ 'FINANCES.DELEGATIONS.FIELD_NUMBER' | translate }} *</label>
+          <input
+            id="delSeqNum"
+            data-ocr-field="sequenceNumber"
+            type="text"
+            class="stdInput codeInput"
+            [(ngModel)]="sequenceNumber"
+            [disabled]="!canEdit"
+            [placeholder]="'FINANCES.DELEGATIONS.NUMBER_PH' | translate"
+          />
+          <span class="fieldHint">{{ 'FINANCES.DELEGATIONS.NUMBER_HINT' | translate }}</span>
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel" for="delReceivedDate">{{ 'FINANCES.DELEGATIONS.FIELD_RECEIVED_DATE' | translate }}</label>
+          <input
+            id="delReceivedDate"
+            data-ocr-field="receivedDate"
+            type="date"
+            class="stdInput"
+            [(ngModel)]="receivedDate"
+            [disabled]="!canEdit"
+          />
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel" for="delSettledDate">{{ 'FINANCES.DELEGATIONS.FIELD_SETTLED_DATE' | translate }}</label>
+          <input
+            id="delSettledDate"
+            data-ocr-field="settledDate"
+            type="date"
+            class="stdInput"
+            [(ngModel)]="settledDate"
+            [disabled]="!canEdit"
+          />
+        </div>
+      </div>
+
+      <div class="inputField">
+        <label class="fieldLabel">{{ 'FINANCES.DELEGATIONS.FIELD_EXPENSES_CODE' | translate }} *</label>
+        <app-code-select
+          [year]="year"
+          budgetLineType="EXPENSE"
+          [disabled]="!canEdit"
+          [(ngModel)]="expensesBudgetCode"
+          [placeholder]="'FINANCES.SELECT_CODE_PH' | translate"
+        ></app-code-select>
+        <span class="fieldHint">{{ 'FINANCES.DELEGATIONS.EXPENSES_CODE_HINT' | translate }}</span>
+      </div>
+
+      <div class="inputField">
+        <div class="labelWithAction">
+          <label class="fieldLabel">{{ 'FINANCES.DELEGATIONS.FIELD_DIEMS_CODE' | translate }}</label>
+          <button
+            *ngIf="canEdit && isDiemsOverridden && budgetDefaultDiemsCode"
+            type="button"
+            class="resetDefaultBtn"
+            (click)="resetDiemsToDefault()"
+          >
+            {{ 'FINANCES.DELEGATIONS.RESET_DIEMS_DEFAULT' | translate:{ code: budgetDefaultDiemsCode } }}
+          </button>
+        </div>
+        <app-code-select
+          [year]="year"
+          budgetLineType="EXPENSE"
+          [disabled]="!canEdit"
+          [(ngModel)]="diemsBudgetCode"
+          [placeholder]="'FINANCES.SELECT_CODE_PH' | translate"
+        ></app-code-select>
+        <span class="fieldHint" *ngIf="budgetDefaultDiemsCode">
+          {{ 'FINANCES.DELEGATIONS.DIEMS_CODE_HINT' | translate:{ code: budgetDefaultDiemsCode } }}
+        </span>
+        <span class="fieldHint warningHint" *ngIf="!budgetDefaultDiemsCode && !diemsBudgetCode">
+          {{ 'FINANCES.DELEGATIONS.DIEMS_DEFAULT_MISSING_HINT' | translate }}
+        </span>
+      </div>
+    </div>
+
+    <!-- 2. Traveler & Purpose -->
+    <div class="formSection">
+      <h4 class="sectionHeading">{{ 'FINANCES.DELEGATIONS.MODAL_PERSON_SECTION' | translate }}</h4>
+
+      <div class="inputGrid2">
+        <div class="inputField">
+          <label class="fieldLabel" for="delRecipientName">{{ 'FINANCES.DELEGATIONS.FIELD_RECIPIENT_NAME' | translate }} *</label>
+          <input
+            id="delRecipientName"
+            data-ocr-field="recipientName"
+            type="text"
+            class="stdInput"
+            [(ngModel)]="recipientName"
+            [disabled]="!canEdit"
+            [placeholder]="'FINANCES.DELEGATIONS.RECIPIENT_NAME_PH' | translate"
+          />
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel" for="delRecipientRole">{{ 'FINANCES.DELEGATIONS.FIELD_RECIPIENT_ROLE' | translate }}</label>
+          <input
+            id="delRecipientRole"
+            data-ocr-field="recipientRole"
+            type="text"
+            class="stdInput"
+            [(ngModel)]="recipientRole"
+            [disabled]="!canEdit"
+            [placeholder]="'FINANCES.DELEGATIONS.RECIPIENT_ROLE_PH' | translate"
+          />
+        </div>
+      </div>
+
+      <div class="inputField">
+        <label class="fieldLabel" for="delIban">{{ 'FINANCES.DELEGATIONS.FIELD_IBAN' | translate }}</label>
+        <input
+          id="delIban"
+          data-ocr-field="iban"
+          type="text"
+          class="stdInput codeInput ibanInput"
+          [(ngModel)]="iban"
+          [disabled]="!canEdit"
+          placeholder="00 0000 0000 0000 0000 0000 0000"
+        />
+      </div>
+
+      <div class="inputField">
+        <label class="fieldLabel" for="delPurpose">{{ 'FINANCES.DELEGATIONS.FIELD_PURPOSE' | translate }}</label>
+        <input
+          id="delPurpose"
+          data-ocr-field="purpose"
+          type="text"
+          class="stdInput"
+          [(ngModel)]="purpose"
+          [disabled]="!canEdit"
+          [placeholder]="'FINANCES.DELEGATIONS.PURPOSE_PH' | translate"
+        />
+      </div>
+    </div>
+
+    <!-- 3. Amounts (Costs + Diems = Total) -->
+    <div class="formSection">
+      <div class="sectionHeaderRow">
+        <h4 class="sectionHeading">{{ 'FINANCES.DELEGATIONS.MODAL_AMOUNTS_SECTION' | translate }}</h4>
+        <div class="totalSummaryPill">
+          <span>{{ 'FINANCES.DELEGATIONS.COL_TOTAL' | translate }}:</span>
+          <strong>{{ totalAmount | financeNumber:{ currency: 'PLN' } }}</strong>
+        </div>
+      </div>
+
+      <div class="inputGrid2">
+        <div class="inputField">
+          <label class="fieldLabel" for="delCostsAmount">{{ 'FINANCES.DELEGATIONS.FIELD_COSTS_AMOUNT' | translate }}</label>
+          <input
+            id="delCostsAmount"
+            data-ocr-field="costsAmountInput"
+            type="text"
+            inputmode="decimal"
+            class="stdInput amountInput"
+            [(ngModel)]="costsAmountInput"
+            [disabled]="!canEdit"
+            placeholder="0,00"
+          />
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel" for="delDiemAmount">{{ 'FINANCES.DELEGATIONS.FIELD_DIEM_AMOUNT' | translate }}</label>
+          <input
+            id="delDiemAmount"
+            data-ocr-field="diemAmountInput"
+            type="text"
+            inputmode="decimal"
+            class="stdInput amountInput"
+            [(ngModel)]="diemAmountInput"
+            [disabled]="!canEdit"
+            placeholder="0,00"
+          />
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. Linked Bank Payout Transaction -->
+    <div class="formSection">
+      <div class="sectionHeaderRow">
+        <h4 class="sectionHeading">{{ 'FINANCES.DELEGATIONS.MODAL_TX_SECTION' | translate }}</h4>
+        <ion-button
+          *ngIf="canEdit"
+          fill="outline"
+          size="small"
+          color="primary"
+          (click)="openTransactionPicker()"
+        >
+          <ion-icon slot="start" name="search-outline"></ion-icon>
+          {{ (payoutTxId ? 'FINANCES.DELEGATIONS.CHANGE_TX_BTN' : 'COMMON.LINK_TRANSACTION') | translate }}
+        </ion-button>
+      </div>
+
+      <div class="linkedTxCard" *ngIf="payoutTxId">
+        <div class="txCardInfo" *ngIf="linkedTransaction as tx; else rawTxCardTpl">
+          <div class="txCardTop">
+            <span class="txDate">{{ (tx.bookingDate || tx.operationDate) | appDate }}</span>
+            <strong class="txAmt negative">{{ tx.amount | financeNumber:{ currency: tx.currency, forceSign: true } }}</strong>
+          </div>
+          <div class="txParty">{{ tx.partyName || '-' }}</div>
+          <div class="txTitle" *ngIf="tx.transferTitle">{{ tx.transferTitle }}</div>
+        </div>
+        <ng-template #rawTxCardTpl>
+          <div class="txCardInfo">
+            <span class="txTitle">{{ payoutTxId }}</span>
+          </div>
+        </ng-template>
+        <button
+          *ngIf="canEdit"
+          type="button"
+          class="removeInlineBtn"
+          (click)="clearLinkedTransaction()"
+          [title]="'FINANCES.DELEGATIONS.UNLINK_TX' | translate"
+        >
+          <ion-icon name="close-circle-outline"></ion-icon>
+        </button>
+      </div>
+
+      <div class="emptyHintBox" *ngIf="!payoutTxId">
+        {{ 'FINANCES.DELEGATIONS.NO_LINKED_TX' | translate }}
+      </div>
+    </div>
+
+    <!-- 5. Linked Invoices (Read-only Reference from Documents) -->
+    <div class="formSection" *ngIf="!isNew && linkedDocumentItems.length > 0">
+      <div class="sectionHeaderRow">
+        <h4 class="sectionHeading">{{ 'FINANCES.DELEGATIONS.MODAL_DOCS_SECTION' | translate }}</h4>
+        <span class="readOnlyInfoBadge">{{ 'FINANCES.DELEGATIONS.LINKED_DOCS_READONLY_TAG' | translate }}</span>
+      </div>
+
+      <div class="linkedDocsList">
+        <div class="linkedDocCard" *ngFor="let item of linkedDocumentItems">
+          <button
+            type="button"
+            class="docCardMain"
+            (click)="jumpToDocument(item.id)"
+            [title]="'FINANCES.DELEGATIONS.JUMP_TO_INVOICE' | translate"
+          >
+            <div class="docCardTop">
+              <strong class="docNum">{{ item.invoiceNumber }}</strong>
+              <span class="docBadge ksef" *ngIf="item.ksefNumber">KSeF</span>
+              <span class="docAmt">{{ item.grossAmount | financeNumber:{ currency: item.currency } }}</span>
+              <ion-icon name="open-outline" class="docJumpIcon"></ion-icon>
+            </div>
+            <div class="docCardMeta">
+              <span *ngIf="item.issuedBy">{{ item.issuedBy }}</span>
+              <span *ngIf="item.issuedOn"> • {{ item.issuedOn | appDate }}</span>
+              <span class="docCodePill" *ngFor="let c of item.codes">{{ c }}</span>
+            </div>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 6. Attachment PDF & Notes -->
+    <div class="formSection">
+      <h4 class="sectionHeading">{{ 'FINANCES.DOCUMENTS.SECTION_ATTACHMENTS' | translate }}</h4>
+
+      <div class="uploadActionRow" *ngIf="canEdit">
+        <input
+          #fileInput
+          type="file"
+          accept=".pdf,image/*"
+          hidden
+          (change)="onFileSelected($event)"
+        />
+        <ion-button
+          fill="outline"
+          size="small"
+          color="primary"
+          [disabled]="isUploading"
+          (click)="fileInput.click()"
+        >
+          <ion-icon slot="start" name="cloud-upload-outline"></ion-icon>
+          {{ (isUploading ? 'FINANCES.DOCUMENTS.UPLOADING' : 'FINANCES.DELEGATIONS.UPLOAD_PDF_BTN') | translate }}
+        </ion-button>
+      </div>
+
+      <div class="attachmentRow" *ngIf="delegationFormAttachment as att">
+        <div class="attInfo">
+          <ion-icon name="document-attach-outline"></ion-icon>
+          <a
+            *ngIf="att.url || att.s3Key"
+            [href]="att.url"
+            [appProtectedAttachment]="att"
+            attachmentContextType="subledger"
+            [attachmentContextId]="delegation?.id"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="attLink"
+          >
+            {{ att.fileName || att.name || 'Delegacja.pdf' }}
+          </a>
+          <span *ngIf="!att.url && !att.s3Key">{{ att.fileName || att.name || 'Delegacja.pdf' }}</span>
+        </div>
+        <button
+          *ngIf="canEdit"
+          type="button"
+          class="removeInlineBtn"
+          (click)="removeAttachment()"
+          [title]="'COMMON.DELETE' | translate"
+        >
+          <ion-icon name="trash-outline"></ion-icon>
+        </button>
+      </div>
+
+      <div class="inputField">
+        <label class="fieldLabel" for="delNotes">{{ 'FINANCES.DELEGATIONS.FIELD_NOTES' | translate }}</label>
+        <textarea
+          id="delNotes"
+          data-ocr-field="notes"
+          class="stdTextarea"
+          rows="2"
+          [(ngModel)]="notes"
+          [disabled]="!canEdit"
+          [placeholder]="'FINANCES.DELEGATIONS.NOTES_PH' | translate"
+        ></textarea>
+      </div>
+    </div>
+  </div>
+</ng-template>

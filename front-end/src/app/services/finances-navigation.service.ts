@@ -1,0 +1,270 @@
+import { Injectable, inject } from '@angular/core';
+import { Router } from '@angular/router';
+import { BehaviorSubject, Observable, skip } from 'rxjs';
+import {
+  AnnualBudget,
+  BudgetLineItem,
+  DynamicBudgetGroup,
+  isBudgetGroup,
+  isBudgetLine
+} from '@models/annual-budget.model';
+import { FinancesStateService } from './finances-state.service';
+import { FinancesService } from './finances.service';
+
+export interface JumpTarget {
+  subtab: string;
+  targetId?: string;
+  code?: string;
+  year?: number;
+  highlight?: boolean;
+  openEditor?: boolean;
+}
+
+@Injectable({ providedIn: 'root' })
+export class FinancesNavigationService {
+  private router = inject(Router);
+  private stateService = inject(FinancesStateService);
+  private financesService = inject(FinancesService);
+
+  private readonly _jumpTarget$ = new BehaviorSubject<JumpTarget | null>(null);
+  public readonly jumpTarget$: Observable<JumpTarget | null> = this._jumpTarget$.asObservable();
+  private isNavigatingJump = false;
+
+  constructor() {
+    this.stateService.activeSubtab$.pipe(skip(1)).subscribe(() => {
+      if (!this.isNavigatingJump && this._jumpTarget$.value) {
+        this._jumpTarget$.next(null);
+      }
+    });
+    this.stateService.activeYear$.pipe(skip(1)).subscribe(() => {
+      if (!this.isNavigatingJump && this._jumpTarget$.value) {
+        this._jumpTarget$.next(null);
+      }
+    });
+  }
+
+  /**
+   * Jump to any finances subtab and optionally target a specific record or code.
+   */
+  public jumpTo(target: JumpTarget): void {
+    const year = target.year || this.stateService.activeYear;
+    this.isNavigatingJump = true;
+    try {
+      this.stateService.setYear(year, false);
+      this.stateService.setSubtab(target.subtab, false);
+      this._jumpTarget$.next(target);
+    } finally {
+      this.isNavigatingJump = false;
+    }
+
+    this.router.navigate(['/t/finances'], {
+      queryParams: {
+        year,
+        subtab: target.subtab,
+        ...(target.targetId ? { targetId: target.targetId } : {}),
+        ...(target.code ? { code: target.code } : {})
+      },
+      queryParamsHandling: 'merge'
+    });
+  }
+
+  /**
+   * Clear active jump target after the target component has highlighted or opened the record.
+   */
+  public clearJumpTarget(options?: { replaceUrl?: boolean; keepCode?: boolean }): void {
+    this._jumpTarget$.next(null);
+    this.router.navigate([], {
+      queryParams: options?.keepCode ? { targetId: null } : { code: null, targetId: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: options?.replaceUrl ?? true
+    });
+  }
+
+  /**
+   * Jump helpers for common relationships
+   */
+  /**
+   * Smart code jump: routes budget/out-of-budget codes to BUDGET,
+   * section subaccount codes to SECTIONS, and sub-budget codes to SUB_BUDGETS.
+   */
+  public async jumpToCode(code: string, year?: number): Promise<void> {
+    const clean = (code || '').trim();
+    if (!clean) return;
+
+    const targetYear = year || this.stateService.activeYear;
+    const cleanLower = clean.toLowerCase();
+
+    try {
+      const [budget, sections, meetings] = await Promise.all([
+        this.financesService.getBudget(targetYear).catch(() => null),
+        this.financesService.getSections(targetYear).catch(() => []),
+        this.financesService.getMeetings(targetYear).catch(() => [])
+      ]);
+
+      if (this.hasCodeInBudget(budget, cleanLower)) {
+        this.jumpTo({ subtab: 'BUDGET', code: clean, year: targetYear });
+        return;
+      }
+
+      const matchedSection = (sections || []).find((s) => {
+        const sCode = (s.sectionCode || (s as any).code || '').trim().toLowerCase();
+        return s.id === clean || sCode === cleanLower;
+      });
+      if (matchedSection) {
+        const secCode = (matchedSection.sectionCode || (matchedSection as any).code || clean).trim();
+        this.jumpTo({
+          subtab: 'SECTIONS',
+          targetId: matchedSection.id || secCode,
+          code: secCode,
+          year: targetYear
+        });
+        return;
+      }
+
+      for (const m of meetings || []) {
+        if (m.subBudgetKind === 'GROUP') {
+          const matchedLine = (m.lines || []).find(
+            (ln) => (ln.code || '').trim().toLowerCase() === cleanLower
+          );
+          if (matchedLine || m.id === clean) {
+            this.jumpTo({
+              subtab: 'SUB_BUDGETS',
+              targetId: m.id,
+              code: matchedLine ? matchedLine.code.trim() : clean,
+              year: targetYear
+            });
+            return;
+          }
+          continue;
+        }
+        const mCode = (m.code || '').trim().toLowerCase();
+        if (m.id === clean || mCode === cleanLower) {
+          this.jumpTo({
+            subtab: 'SUB_BUDGETS',
+            targetId: m.id || m.code || clean,
+            code: (m.code || clean).trim(),
+            year: targetYear
+          });
+          return;
+        }
+      }
+    } catch {
+      // Fallback to budget tab below
+    }
+
+    this.jumpTo({ subtab: 'BUDGET', code: clean, year: targetYear });
+  }
+
+  private hasCodeInBudget(budget: AnnualBudget | null | undefined, cleanLower: string): boolean {
+    if (!budget || !cleanLower) return false;
+
+    const checkNodes = (nodes: (DynamicBudgetGroup | BudgetLineItem)[] | undefined): boolean => {
+      for (const node of nodes || []) {
+        if (isBudgetLine(node)) {
+          if ((node.code || '').trim().toLowerCase() === cleanLower) return true;
+        } else if (isBudgetGroup(node)) {
+          if ((node.code || '').trim().toLowerCase() === cleanLower) return true;
+          if (checkNodes(node.items)) return true;
+        }
+      }
+      return false;
+    };
+
+    for (const cat of budget.categories || []) {
+      if (checkNodes(cat.revenues?.items) || checkNodes(cat.expenses?.items)) {
+        return true;
+      }
+    }
+
+    return (budget.outOfBudgetCodes || []).some(
+      (oob) => (oob.code || '').trim().toLowerCase() === cleanLower
+    );
+  }
+
+  public jumpToBudgetLine(code: string, year?: number): void {
+    void this.jumpToCode(code, year);
+  }
+
+  public jumpToDocument(documentId: string, year?: number, options?: { openEditor?: boolean }): void {
+    this.jumpTo({
+      subtab: 'DOCUMENTS',
+      targetId: documentId,
+      year,
+      ...(options?.openEditor ? { openEditor: true } : {})
+    });
+  }
+
+  public jumpToTransaction(transactionId: string, year?: number, options?: { openEditor?: boolean }): void {
+    this.jumpTo({
+      subtab: 'TRANSACTIONS',
+      targetId: transactionId,
+      year,
+      ...(options?.openEditor ? { openEditor: true } : {})
+    });
+  }
+
+  public jumpToAdvance(advanceId: string, year?: number, options?: { openEditor?: boolean }): void {
+    this.jumpTo({
+      subtab: 'ADVANCES',
+      targetId: advanceId,
+      year,
+      ...(options?.openEditor ? { openEditor: true } : {})
+    });
+  }
+
+  public jumpToMeeting(meetingIdOrCode: string, year?: number, options?: { openEditor?: boolean }): void {
+    this.jumpTo({
+      subtab: 'SUB_BUDGETS',
+      code: meetingIdOrCode,
+      targetId: meetingIdOrCode,
+      year,
+      ...(options?.openEditor ? { openEditor: true } : {})
+    });
+  }
+
+  public jumpToSection(sectionIdOrCode: string, year?: number, options?: { openEditor?: boolean }): void {
+    this.jumpTo({
+      subtab: 'SECTIONS',
+      code: sectionIdOrCode,
+      targetId: sectionIdOrCode,
+      year,
+      ...(options?.openEditor ? { openEditor: true } : {})
+    });
+  }
+
+  public jumpToDelegation(delegationId: string, year?: number, options?: { openEditor?: boolean }): void {
+    this.jumpTo({
+      subtab: 'DELEGATIONS',
+      targetId: delegationId,
+      year,
+      ...(options?.openEditor ? { openEditor: true } : {})
+    });
+  }
+
+  public jumpToFiscal(reportId?: string, year?: number, options?: { openEditor?: boolean }): void {
+    this.jumpTo({
+      subtab: 'FISCAL',
+      targetId: reportId,
+      year,
+      ...(options?.openEditor ? { openEditor: true } : {})
+    });
+  }
+
+  public jumpToTransfer(transferId: string, year?: number, options?: { openEditor?: boolean }): void {
+    this.jumpTo({
+      subtab: 'INTERNAL',
+      targetId: transferId,
+      year,
+      ...(options?.openEditor ? { openEditor: true } : {})
+    });
+  }
+
+  public jumpToDeposit(depositId: string, year?: number, options?: { openEditor?: boolean }): void {
+    this.jumpTo({
+      subtab: 'DEPOSITS',
+      targetId: depositId,
+      year,
+      ...(options?.openEditor ? { openEditor: true } : {})
+    });
+  }
+}

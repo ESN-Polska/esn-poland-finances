@@ -1,0 +1,192 @@
+<ion-content class="auth-content ion-padding">
+  <div class="auth-wrapper">
+    <div class="top-controls">
+      <ion-button
+        fill="clear"
+        class="theme-toggle-btn"
+        (click)="appService.cycleThemePreference()"
+        [title]="('COMMON.THEME' | translate) + ': ' + appService.getThemeLabel()"
+      >
+        <ion-icon slot="icon-only" [name]="appService.getThemeIcon()"></ion-icon>
+      </ion-button>
+
+      <div class="lang-selector" *ngIf="!appService.isLanguageForced()">
+        <button
+          type="button"
+          class="lang-btn"
+          [class.active]="currentLang === 'en'"
+          (click)="setLang('en')"
+        >
+          EN
+        </button>
+        <span class="lang-divider">|</span>
+        <button
+          type="button"
+          class="lang-btn"
+          [class.active]="currentLang === 'pl'"
+          (click)="setLang('pl')"
+        >
+          PL
+        </button>
+      </div>
+    </div>
+
+    <ion-card class="auth-card">
+      <ion-card-content class="ion-text-center">
+        <div class="logo-container">
+          <img
+            [src]="appService.getIcon(appService.isInDarkMode())"
+            [alt]="appService.configurations?.appTitle || 'ESN Poland'"
+            class="app-logo"
+          />
+        </div>
+
+        <p class="app-subtitle">{{ appService.getAppOrganisation() }}</p>
+        <h1 class="app-title">{{ appService.getAppTitle() }}</h1>
+
+        <div class="divider"></div>
+
+        <div *ngIf="isProcessing" class="loading-state">
+          <ion-spinner name="crescent" color="primary"></ion-spinner>
+          <p class="loading-text">{{ (isGuestLogin ? 'AUTH.GUEST_VERIFYING' : 'AUTH.LOGGING_IN') | translate }}</p>
+        </div>
+
+        <!-- Guest Link Error Notice (replaces login button) -->
+        <div *ngIf="!isProcessing && guestErrorKey" class="guestErrorCard">
+          <div class="guestErrorIcon">
+            <ion-icon name="alert-circle-outline"></ion-icon>
+          </div>
+          <h3 class="guestErrorTitle">{{ 'AUTH.GUEST_LINK_UNAVAILABLE' | translate }}</h3>
+          <p class="guestErrorDesc">{{ guestErrorKey | translate }}</p>
+
+          <div class="auth-support-container" *ngIf="supportEmail">
+            <button type="button" class="auth-support-btn" (click)="openSupportContact()">
+              <ion-icon name="help-buoy-outline" class="support-btn-icon"></ion-icon>
+              <div class="support-btn-text">
+                <span class="support-btn-title">{{ 'SUPPORT.TITLE' | translate }}</span>
+                <span class="support-btn-email">{{ supportEmail }}</span>
+              </div>
+              <ion-icon name="chevron-forward-outline" class="support-btn-arrow"></ion-icon>
+            </button>
+          </div>
+        </div>
+
+        <!-- App Locked Notice (replaces login button) -->
+        <div *ngIf="!isProcessing && !guestErrorKey && isAppLocked" class="appLockedCard">
+          <div class="appLockedIcon">
+            <ion-icon name="lock-closed-outline"></ion-icon>
+          </div>
+          <h3 class="appLockedTitle">{{ 'AUTH.APP_LOCKED_TITLE' | translate }}</h3>
+          <p class="appLockedDesc">{{ appLockMessage }}</p>
+
+          <div class="auth-support-container" *ngIf="supportEmail">
+            <button type="button" class="auth-support-btn" (click)="openSupportContact()">
+              <ion-icon name="help-buoy-outline" class="support-btn-icon"></ion-icon>
+              <div class="support-btn-text">
+                <span class="support-btn-title">{{ 'SUPPORT.TITLE' | translate }}</span>
+                <span class="support-btn-email">{{ supportEmail }}</span>
+              </div>
+              <ion-icon name="chevron-forward-outline" class="support-btn-arrow"></ion-icon>
+            </button>
+          </div>
+
+          <div class="admin-bypass-container">
+            <ion-button
+              fill="clear"
+              size="small"
+              class="admin-login-toggle-btn"
+              (click)="login()"
+            >
+              {{ 'AUTH.ADMIN_SIGN_IN' | translate }}
+            </ion-button>
+          </div>
+        </div>
+
+        <!-- Guest Welcome Card (when guestToken is present) -->
+        <div *ngIf="!isProcessing && !guestErrorKey && !isAppLocked && isGuestInvitation" class="guestWelcomeCard">
+          <h3 class="guestWelcomeTitle">{{ 'COMMON.GUEST_ACCESS' | translate }}</h3>
+          <p class="guestWelcomeDesc">{{ 'AUTH.GUEST_WELCOME_DESC' | translate }}</p>
+
+          <ion-button
+            expand="block"
+            class="login-button guest-continue-btn"
+            (click)="continueGuestLogin()"
+          >
+            <ion-icon slot="start" name="arrow-forward-outline"></ion-icon>
+            {{ 'AUTH.GUEST_CONTINUE_BUTTON' | translate }}
+          </ion-button>
+
+          <!-- Legal Notice (Guest) -->
+          <div *ngIf="hasAnyLegalDocument" class="legal-notice-container">
+            <p class="legal-notice-text">
+              <ng-container *ngIf="hasTermsOfService && hasPrivacyPolicy">
+                {{ 'AUTH.LEGAL_AGREEMENT_GUEST_PREFIX' | translate }}
+                <button type="button" class="legal-link" (click)="openTermsOfService()">
+                  {{ 'AUTH.TERMS_OF_SERVICE' | translate }}
+                </button>
+                {{ 'AUTH.LEGAL_AGREEMENT_AND' | translate }}
+                <button type="button" class="legal-link" (click)="openPrivacyPolicy()">
+                  {{ 'AUTH.PRIVACY_POLICY' | translate }}
+                </button>.
+              </ng-container>
+              <ng-container *ngIf="hasTermsOfService && !hasPrivacyPolicy">
+                {{ 'AUTH.LEGAL_AGREEMENT_GUEST_PREFIX' | translate }}
+                <button type="button" class="legal-link" (click)="openTermsOfService()">
+                  {{ 'AUTH.TERMS_OF_SERVICE' | translate }}
+                </button>.
+              </ng-container>
+              <ng-container *ngIf="!hasTermsOfService && hasPrivacyPolicy">
+                {{ 'AUTH.LEGAL_AGREEMENT_GUEST_PREFIX' | translate }}
+                <button type="button" class="legal-link" (click)="openPrivacyPolicy()">
+                  {{ 'AUTH.PRIVACY_POLICY' | translate }}
+                </button>.
+              </ng-container>
+            </p>
+          </div>
+        </div>
+
+        <!-- Standard Login Button (hidden if guest link error notice is displayed, guest welcome card is shown, or app is locked) -->
+        <div *ngIf="!isProcessing && !guestErrorKey && !isAppLocked && !isGuestInvitation" class="action-section">
+          <ion-button
+            expand="block"
+            class="login-button"
+            (click)="login()"
+          >
+            <ion-icon slot="start" name="log-in-outline"></ion-icon>
+            {{ 'AUTH.LOGIN_BUTTON' | translate }}
+          </ion-button>
+
+          <!-- Legal Notice (Standard Users) -->
+          <div *ngIf="hasAnyLegalDocument" class="legal-notice-container">
+            <p class="legal-notice-text">
+              <ng-container *ngIf="hasTermsOfService && hasPrivacyPolicy">
+                {{ 'AUTH.LEGAL_AGREEMENT_PREFIX' | translate }}
+                <button type="button" class="legal-link" (click)="openTermsOfService()">
+                  {{ 'AUTH.TERMS_OF_SERVICE' | translate }}
+                </button>
+                {{ 'AUTH.LEGAL_AGREEMENT_AND' | translate }}
+                <button type="button" class="legal-link" (click)="openPrivacyPolicy()">
+                  {{ 'AUTH.PRIVACY_POLICY' | translate }}
+                </button>.
+              </ng-container>
+              <ng-container *ngIf="hasTermsOfService && !hasPrivacyPolicy">
+                {{ 'AUTH.LEGAL_AGREEMENT_PREFIX' | translate }}
+                <button type="button" class="legal-link" (click)="openTermsOfService()">
+                  {{ 'AUTH.TERMS_OF_SERVICE' | translate }}
+                </button>.
+              </ng-container>
+              <ng-container *ngIf="!hasTermsOfService && hasPrivacyPolicy">
+                {{ 'AUTH.LEGAL_AGREEMENT_PREFIX' | translate }}
+                <button type="button" class="legal-link" (click)="openPrivacyPolicy()">
+                  {{ 'AUTH.PRIVACY_POLICY' | translate }}
+                </button>.
+              </ng-container>
+            </p>
+          </div>
+        </div>
+
+        <p class="version">v{{ version }}</p>
+      </ion-card-content>
+    </ion-card>
+  </div>
+</ion-content>
