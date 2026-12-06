@@ -1162,7 +1162,9 @@ export class RequestsService {
   }
 
   /**
-   * Export transactions to Erste Bank Polska .txt format (4120414|1)
+   * Exports domestic PLN payouts to Erste Bank Polska's pipe-delimited `.txt` batch format (`templateVersion|packageType` header).
+   * Enforces bank constraints: ASCII transliteration, `|` stripping, 105-char name/address and 140-char title caps,
+   * comma decimal separator, and `DD-MM-YYYY` execution date.
    */
   public exportToErsteBankTxt(
     transactions: BankTransactionItem[],

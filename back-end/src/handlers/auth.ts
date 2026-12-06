@@ -18,6 +18,11 @@ interface HTTPAuthResult {
   };
 }
 
+/**
+ * HTTP API Lambda Authoriser. Enforces fail-closed validation: denies on configuration lookup
+ * errors, blocked user IDs, active application lock (including sessions issued before `appLockedAt`),
+ * and revoked or expired guest invitations.
+ */
 export const handler = async (event: APIGatewayProxyEventV2): Promise<HTTPAuthResult> => {
   const authorization = event?.headers?.authorization || event?.headers?.Authorization;
   const result: HTTPAuthResult = { isAuthorized: false };

@@ -47,6 +47,7 @@ function resolveCodeAllocationAmount(
   const net = Number(alloc?.allocatedNetAmount);
   const totalAllocNet = allAllocs.reduce((s, a) => s + (Number(a.allocatedNetAmount) || 0), 0);
   const totalAllocGross = allAllocs.reduce((s, a) => s + (Number(a.allocatedGrossAmount ?? a.amount) || 0), 0);
+  // Historical records sometimes stored gross amounts inside allocatedNetAmount; rescale proportionally when detected.
   const looksLikeLegacyGrossCopy =
     Math.abs(totalGross) > 0 &&
     Math.abs(totalGross - (totalNet || 0)) > 0.05 &&
@@ -63,6 +64,7 @@ function resolveCodeAllocationAmount(
 }
 
 function getDocumentAllocationAmount(doc: DocumentRecord, alloc: any, isGrossMode: boolean): number {
+  // Non-deductible VAT on cost/commission documents is an effective budget cost even in global NET mode.
   const useGross = isGrossMode || (doc.documentType !== 'REVENUE' && doc.isVatDeductible === false);
   return resolveCodeAllocationAmount(doc.grossAmount, doc.netAmount || 0, doc.codeAllocations || [], alloc, useGross);
 }

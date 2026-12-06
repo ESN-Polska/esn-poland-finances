@@ -10,6 +10,10 @@ const LEGACY_SECRETS_PATH = `/${PROJECT}/auth`;
 const systemsManager = new SystemsManager();
 let cachedJwtSecret: string | null = null;
 
+/**
+ * Resolves the HS256 JWT signing secret (env override -> warm Lambda cache -> stage SSM -> legacy unscoped SSM).
+ * The legacy path fallback preserves compatibility with environments provisioned before stage-scoped SSM secrets.
+ */
 export async function getJwtSecret(): Promise<string> {
   if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
   if (cachedJwtSecret) return cachedJwtSecret;
