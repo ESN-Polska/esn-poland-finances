@@ -464,6 +464,15 @@ export function mapKsefInvoiceToDocumentRecord(params: {
     paymentDeadline: existing?.paymentDeadline || parsed.paymentDeadline || '',
     currency: existing?.currency || parsed.currency,
     originalCurrency: parsed.originalCurrency || existing?.originalCurrency || '',
+    originalGrossAmount: parsed.originalCurrency
+      ? (existing?.originalGrossAmount !== undefined ? existing.originalGrossAmount : parsed.grossAmount)
+      : existing?.originalGrossAmount,
+    originalVatAmount: parsed.originalCurrency
+      ? (existing?.originalVatAmount !== undefined ? existing.originalVatAmount : parsed.vatAmount)
+      : existing?.originalVatAmount,
+    originalNetAmount: parsed.originalCurrency
+      ? (existing?.originalNetAmount !== undefined ? existing.originalNetAmount : parsed.netAmount)
+      : existing?.originalNetAmount,
     grossAmount: resolvedGrossAmount,
     vatAmount: existing?.vatAmount !== undefined ? existing.vatAmount : parsed.vatAmount,
     netAmount: resolvedNetAmount,

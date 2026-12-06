@@ -24,7 +24,7 @@ import { clearWarmKsefTokenCache, KsefApiClient, KsefRateLimitError, KsefSubject
 import { renderKsefInvoicePdfBuffer } from './ksefPdfRenderer';
 import { mapKsefInvoiceToDocumentRecord, parseKsefInvoiceXml } from './ksefXmlParser';
 import { recomputeDocumentPaymentState, syncDocumentRelations } from './financesSync';
-import { resolveNbpEurRateBeforeDate } from './nbpExchangeRate';
+import { resolveNbpEurRateBeforeDate, resolveNbpRateBeforeDate } from './nbpExchangeRate';
 import { assertYearOpenForMutation } from './closedYearGuard';
 import {
   KsefSubjectIdentifierType,
@@ -1082,7 +1082,21 @@ async function processAndSaveKsefInvoiceXml(params: {
     xmlAttachment
   });
 
-  if ((record.currency || 'PLN').toUpperCase() === 'EUR' && (!record.exchangeRate || !record.exchangeDate)) {
+  if (record.originalCurrency && (!record.exchangeRate || !record.exchangeDate)) {
+    const baseDate = (record.saleDate || record.issuedOn || '').substring(0, 10);
+    if (baseDate) {
+      const nbp = await resolveNbpRateBeforeDate(record.originalCurrency, baseDate);
+      if (nbp && nbp.rate > 0) {
+        record.exchangeRate = nbp.rate;
+        record.exchangeDate = nbp.date;
+        if (record.originalGrossAmount !== undefined) {
+          record.grossAmount = Math.round(record.originalGrossAmount * nbp.rate * 100) / 100;
+          record.vatAmount = Math.round((record.originalVatAmount || 0) * nbp.rate * 100) / 100;
+          record.netAmount = Math.round((record.grossAmount - record.vatAmount) * 100) / 100;
+        }
+      }
+    }
+  } else if ((record.currency || 'PLN').toUpperCase() === 'EUR' && (!record.exchangeRate || !record.exchangeDate)) {
     const baseDate = (record.saleDate || record.issuedOn || '').substring(0, 10);
     if (baseDate) {
       const nbp = await resolveNbpEurRateBeforeDate(baseDate);
