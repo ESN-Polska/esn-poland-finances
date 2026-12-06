@@ -11,19 +11,19 @@ erDiagram
   AnnualBudget ||--o{ BudgetLineItem : contains
   AnnualBudget ||--o{ BudgetAmendment : tracks
   MeetingRecord }o--|| BudgetLineItem : "maps via revenueBudgetCode / expenseBudgetCode"
-  SectionSubAccount }o--|| SectionProfileRecord : "persists NIP & ESN section code"
-
-  FinancialRequest ||--o| AdvanceRecord : "creates on payout (ADVANCE_PAYMENT)"
-  FinancialRequest ||--o| DelegationRecord : "creates on payout (DELEGATION_SETTLEMENT)"
-  FinancialRequest }o--o{ DocumentRecord : "carries or links invoices"
+  SectionSubAccount }o--|| SectionProfileRecord : "merges NIP & ESN section code"
 
   DocumentRecord ||--o{ DocumentCodeAllocation : "allocates to BUDGET / MEETING / SECTION / OUT_OF_BUDGET"
   DocumentRecord }o--o{ DocumentRecord : "CORRECTION_OF / CORRECTED_BY"
   DocumentRecord }o--o{ DocumentCompensationRecord : "mutual offset"
+  AdvanceRecord ||--o{ DocumentRecord : "settles via ADVANCE origin"
+  DelegationRecord ||--o{ DocumentRecord : "links reference documents"
 
   BankTransactionRecord ||--o{ TransactionSettlement : "settles DOCUMENT / FISCAL / ADVANCE / DELEGATION / DIRECT_BUDGET_LINE"
   FiscalMonthlyReport ||--o{ FiscalDailyReport : contains
   TermDeposit }o--o| BudgetLineItem : "credits interest to interestBudgetLineCode"
+
+  FinancialRequest ||--o{ InvoiceDocumentItem : "embeds submitted invoices"
 ```
 
 ---
@@ -71,6 +71,7 @@ Source: [`financial-request.model.ts`](../back-end/src/models/financial-request.
 - **Lifecycle**: `DRAFT` → `SUBMITTED` → `IN_REVIEW` ↔ `CHANGES_REQUESTED` → `APPROVED` → `PAID` (or `REJECTED`).
 - **Guest Access**: External submitters without an ESN Account authenticate via a scoped `guestInvitationId` (`isGuest: true`, `guestPurpose`).
 - **Bilingual Email Threading**: Requests store `preferredLanguage` (`pl` | `en`) and lock `threadEmailSubject` on the first email so subsequent status notifications stay in one email thread.
+- **Separation from Accounting & Sub-Ledgers**: `FinancialRequest` operates solely on the `financial_requests` table (review, approval, Erste Bank `.txt` payout export, and marking `PAID`). It does **not** automatically create `DocumentRecord`, `AdvanceRecord`, or `DelegationRecord` entries in `accounting_documents` or `financial_subledgers`.
 
 ### D. Accounting Documents, Bank Transactions & Fiscal Reports
 
@@ -78,7 +79,7 @@ Source: [`accounting-document.model.ts`](../back-end/src/models/accounting-docum
 
 - **Accounting Documents (`DocumentRecord`)**:
   - Types: `COST`, `REVENUE`, `COMMISSION`.
-  - Sources: `MANUAL`, `KSEF`, `REQUEST`.
+  - Sources: `MANUAL`, `KSEF`, `REQUEST` (`REQUEST` exists in the `DocumentSource` type union, while active entries are created via `MANUAL` entry or `KSEF` sync).
   - Payment origins: `TRANSACTIONS` (bank statement matching), `ADVANCE`, `DELEGATION`.
   - Code allocations (`DocumentCodeAllocation`) distribute gross/net amounts across `BUDGET_CODE`, `MEETING_CODE`, `SECTION_CODE`, or `OUT_OF_BUDGET_CODE`.
 - **Bank Transactions (`BankTransactionRecord`)**:
