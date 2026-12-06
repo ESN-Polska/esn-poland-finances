@@ -270,6 +270,8 @@ export interface DocumentOcrResult {
   s3Key?: string;
   ocrS3Key?: string;
   fromCache?: boolean;
+  inProgress?: boolean;
+  jobId?: string;
   pageCount: number;
   tokens: DocumentOcrToken[];
   generatedAt: string;

@@ -17,6 +17,8 @@ export interface RunDocumentOcrParams {
   contentType?: string;
   existingOcrS3Key?: string;
   forceRefresh?: boolean;
+  jobId?: string;
+  maxAsyncWaitMs?: number;
   s3Client?: S3Client;
   textractClient?: TextractClient;
 }
@@ -123,25 +125,15 @@ async function sleepMs(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function detectMultiPagePdfWithTextract(
+async function pollMultiPagePdfWithTextract(
   textract: TextractClient,
-  bucket: string,
-  s3Key: string
-): Promise<Block[]> {
-  const start = await textract.send(
-    new StartDocumentTextDetectionCommand({
-      DocumentLocation: { S3Object: { Bucket: bucket, Name: s3Key } }
-    })
-  );
-  const jobId = start.JobId;
-  if (!jobId) {
-    throw new HandledError('AWS Textract did not return a JobId');
-  }
-
-  const deadline = Date.now() + MAX_ASYNC_WAIT_MS;
+  jobId: string,
+  maxWaitMs: number
+): Promise<{ blocks?: Block[]; jobId: string }> {
+  const deadline = Date.now() + maxWaitMs;
   const allBlocks: Block[] = [];
 
-  while (Date.now() < deadline) {
+  do {
     await sleepMs(POLL_INTERVAL_MS);
     const firstPage = await textract.send(new GetDocumentTextDetectionCommand({ JobId: jobId }));
     const status = firstPage.JobStatus;
@@ -167,10 +159,23 @@ async function detectMultiPagePdfWithTextract(
       }
       nextToken = nextPage.NextToken;
     }
-    return allBlocks;
-  }
+    return { blocks: allBlocks, jobId };
+  } while (Date.now() < deadline);
 
-  throw new HandledError('AWS Textract timed out while processing multi-page PDF');
+  return { jobId };
+}
+
+function buildInProgressOcrResult(s3Key: string, jobId: string, fileId?: string): DocumentOcrResult {
+  return {
+    source: 'TEXTRACT',
+    ...(fileId ? { fileId } : {}),
+    s3Key,
+    inProgress: true,
+    jobId,
+    pageCount: 1,
+    tokens: [],
+    generatedAt: new Date().toISOString()
+  };
 }
 
 /**
@@ -185,6 +190,7 @@ export async function runDocumentAttachmentOcr(params: RunDocumentOcrParams): Pr
   const s3Client = params.s3Client || new S3Client({});
   const textractClient = params.textractClient || new TextractClient({});
   const cacheKey = params.existingOcrS3Key ? validateOcrS3Key(params.existingOcrS3Key) : buildOcrCacheKey(s3Key);
+  const maxWaitMs = params.maxAsyncWaitMs !== undefined ? Math.max(0, params.maxAsyncWaitMs) : MAX_ASYNC_WAIT_MS;
 
   if (!params.forceRefresh) {
     const cached = await readCachedOcrJson(s3Client, params.bucket, cacheKey);
@@ -194,21 +200,42 @@ export async function runDocumentAttachmentOcr(params: RunDocumentOcrParams): Pr
   let blocks: Block[] = [];
   const isPdf = isPdfAttachmentHint(params.fileName, params.contentType, s3Key);
 
-  try {
-    const syncRes = await textractClient.send(
-      new DetectDocumentTextCommand({
-        Document: { S3Object: { Bucket: params.bucket, Name: s3Key } }
-      })
-    );
-    blocks = syncRes.Blocks || [];
-  } catch (err: any) {
-    const errName = String(err?.name || err?.Code || '');
-    const shouldFallbackAsync =
-      isPdf && (errName === 'UnsupportedDocumentException' || String(err?.message || '').toLowerCase().includes('unsupported'));
-    if (!shouldFallbackAsync) {
-      throw err;
+  if (params.jobId) {
+    const polled = await pollMultiPagePdfWithTextract(textractClient, params.jobId, maxWaitMs);
+    if (!polled.blocks) {
+      return buildInProgressOcrResult(s3Key, polled.jobId, params.fileId);
     }
-    blocks = await detectMultiPagePdfWithTextract(textractClient, params.bucket, s3Key);
+    blocks = polled.blocks;
+  } else {
+    try {
+      const syncRes = await textractClient.send(
+        new DetectDocumentTextCommand({
+          Document: { S3Object: { Bucket: params.bucket, Name: s3Key } }
+        })
+      );
+      blocks = syncRes.Blocks || [];
+    } catch (err: any) {
+      const errName = String(err?.name || err?.Code || '');
+      const shouldFallbackAsync =
+        isPdf && (errName === 'UnsupportedDocumentException' || String(err?.message || '').toLowerCase().includes('unsupported'));
+      if (!shouldFallbackAsync) {
+        throw err;
+      }
+      const start = await textractClient.send(
+        new StartDocumentTextDetectionCommand({
+          DocumentLocation: { S3Object: { Bucket: params.bucket, Name: s3Key } }
+        })
+      );
+      const jobId = start.JobId;
+      if (!jobId) {
+        throw new HandledError('AWS Textract did not return a JobId');
+      }
+      const polled = await pollMultiPagePdfWithTextract(textractClient, jobId, maxWaitMs);
+      if (!polled.blocks) {
+        return buildInProgressOcrResult(s3Key, polled.jobId, params.fileId);
+      }
+      blocks = polled.blocks;
+    }
   }
 
   const tokens = extractTextractTokens(blocks, 1);

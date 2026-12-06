@@ -312,6 +312,36 @@ function clampBoxVal(v: number): number {
   return Math.round(Math.min(1, Math.max(0, v)) * 10000) / 10000;
 }
 
+function clusterTokensIntoVisualLines(tokens: SimpleOcrToken[]): SimpleOcrToken[][] {
+  const sortedByTop = [...tokens].sort((a, b) => a.bbox.top - b.bbox.top || a.bbox.left - b.bbox.left);
+  const lines: SimpleOcrToken[][] = [];
+
+  for (const tok of sortedByTop) {
+    const cy = tok.bbox.top + tok.bbox.height / 2;
+    let matchedLine: SimpleOcrToken[] | null = null;
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const line = lines[i];
+      const ref = line[0];
+      const refCy = ref.bbox.top + ref.bbox.height / 2;
+      const tol = Math.max(0.008, Math.max(ref.bbox.height, tok.bbox.height) * 0.55);
+      if (Math.abs(cy - refCy) <= tol) {
+        matchedLine = line;
+        break;
+      }
+    }
+    if (matchedLine) {
+      matchedLine.push(tok);
+    } else {
+      lines.push([tok]);
+    }
+  }
+
+  for (const line of lines) {
+    line.sort((a, b) => a.bbox.left - b.bbox.left);
+  }
+  return lines;
+}
+
 /**
  * Groups word-level OCR tokens from a single page into semantic, label-stripped phrases:
  * - Strips invoice field prefixes ("Nazwa:", "Sprzedawca:", "NIP:", "Data wystawienia, z zastrzeżeniem...:", "z dnia", etc.)
@@ -359,34 +389,12 @@ export function buildContextAwareOcrTokens(rawPageTokens: SimpleOcrToken[]): Sim
   }
 
   // 2. Cluster into visual lines using vertical center proximity
-  const sortedByTop = [...cleanedTokens].sort((a, b) => a.bbox.top - b.bbox.top || a.bbox.left - b.bbox.left);
-  const lines: SimpleOcrToken[][] = [];
+  const lines = clusterTokensIntoVisualLines(cleanedTokens);
 
-  for (const tok of sortedByTop) {
-    const cy = tok.bbox.top + tok.bbox.height / 2;
-    let matchedLine: SimpleOcrToken[] | null = null;
-    for (let i = lines.length - 1; i >= 0; i--) {
-      const line = lines[i];
-      const ref = line[0];
-      const refCy = ref.bbox.top + ref.bbox.height / 2;
-      const tol = Math.max(0.008, Math.max(ref.bbox.height, tok.bbox.height) * 0.55);
-      if (Math.abs(cy - refCy) <= tol) {
-        matchedLine = line;
-        break;
-      }
-    }
-    if (matchedLine) {
-      matchedLine.push(tok);
-    } else {
-      lines.push([tok]);
-    }
-  }
-
-  // 3. Within each line: sort L->R, split on wide column gaps & strip field labels
+  // 3. Within each line: split on wide column gaps & strip field labels
   const result: SimpleOcrToken[] = [];
 
   for (const line of lines) {
-    line.sort((a, b) => a.bbox.left - b.bbox.left);
 
     // Split line into column chunks first based on horizontal gap relative to font height
     const chunks: SimpleOcrToken[][] = [];
@@ -630,9 +638,707 @@ export function isOcrTokenRelevantForFieldKind(
       );
     const words = raw.split(/\s+/).filter((w) => /[A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż]{2,}/.test(w));
     // Highlight multi-word entity names or single recognized company/institution names
-    return hasLegalOrOrgWord || (words.length >= 2 && words.length <= 7 && !/\d{5,}/.test(raw));
+    return hasLegalOrOrgWord || (words.length >= 2 && words.length <= 10 && !/\d{5,}/.test(raw));
   }
 
   return true;
+}
+
+export interface ExtractedDocumentDraftResult {
+  draftFields: {
+    year?: number;
+    documentType?: 'COST' | 'REVENUE';
+    invoiceNumber?: string;
+    ksefNumber?: string;
+    issuedOn?: string;
+    saleDate?: string;
+    paymentDeadline?: string;
+    issuedBy?: string;
+    issuedByTaxId?: string;
+    issuedTo?: string;
+    issuedToTaxId?: string;
+    currency?: string;
+    grossAmount?: number;
+    netAmount?: number;
+    vatAmount?: number;
+    notes?: string;
+  };
+  fieldConfidence: Record<string, 'HIGH' | 'MEDIUM' | 'LOW'>;
+  warnings: string[];
+}
+
+interface PositionedSegment {
+  page: number;
+  rowIndex: number;
+  text: string;
+  norm: string;
+  left: number;
+  right: number;
+  top: number;
+}
+
+const KSEF_NUMBER_RE = /\b(\d{10}-\d{8}-[0-9A-Fa-f]{6,14}-[0-9A-Fa-f]{2})\b/;
+const INVOICE_LABEL_RE =
+  /(?:faktura(?:\s+vat)?(?:\s+koryguj[aą]ca)?\s*(?:nr|no\.?|numer)?|nr\s+faktury|numer\s+faktury|nr\s+dokumentu|numer\s+dokumentu|nota\s+ksi[eę]gowa(?:\s+nr)?|nota\s+obci[aą][zż]eniowa(?:\s+nr)?|nota\s+uznaniowa(?:\s+nr)?|nota\s+rozliczeniowa(?:\s+nr)?|paragon(?:\s+fiskalny)?\s*(?:nr|no\.?)?|invoice\s*(?:number|no\.?|#)|document\s*(?:number|no\.?))\s*[:#-]?\s*(.*)$/i;
+const TAX_ID_INLINE_RE =
+  /(?:nip|vat(?:\s*(?:id|number|no\.?))?|tax\s*(?:id|number))\s*[:#-]?\s*([A-Z]{2}[\s.-]*\d[\d\s.-]{6,14}|\d[\d\s-]{8,14})/i;
+const EU_VAT_RE = /\b([A-Z]{2}[\s.-]*[A-Z0-9]{2,4}[\s.-]*\d{4,10})\b/;
+
+function resolveCanonicalNotePrefix(text: string): string | null {
+  const s = String(text || '');
+  if (/\bnota\s+ksi[eę]gowa\b/i.test(s)) return 'Nota księgowa';
+  if (/\bnota\s+obci[aą][zż]eniowa\b/i.test(s)) return 'Nota obciążeniowa';
+  if (/\bnota\s+uznaniowa\b/i.test(s)) return 'Nota uznaniowa';
+  if (/\bnota\s+rozliczeniowa\b/i.test(s)) return 'Nota rozliczeniowa';
+  return null;
+}
+
+function isLikelyAddressLine(text: string): boolean {
+  const raw = String(text || '').trim();
+  if (!raw) return false;
+  if (/^(?:ul\.?|al\.?|aleja|os\.?|pl\.?|plac|rue|str\.?|street)\b/i.test(raw)) return true;
+  const hasOrgMarker =
+    /\b(?:s\.a\.?|sa|sp\.?\s*z\s*o\.o\.?|sp\.?\s*j\.?|stowarzysze[nń]|zwi[aą]zek|fundacja|aisbl|gmbh|ltd|llc|inc|esn)\b/i.test(
+      raw
+    );
+  if (hasOrgMarker) return false;
+  if (/\b\d{2}-\d{3}\b/.test(raw)) return true;
+  if (/\b\d{4,5}\s+[A-ZĄĆĘŁŃÓŚŹŻ][a-ząćęłńóśźż]{2,}\b/.test(raw)) return true;
+  if (
+    /^[A-ZĄĆĘŁŃÓŚŹŻ][a-ząćęłńóśźż.\-]+(?:\s+[A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż.\-]+){0,2}\s+\d{1,4}[A-Za-z]?(?:\s*\/\s*\d{1,4}[A-Za-z]?)?(?:,|$)/.test(
+      raw
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function splitRowSegments(row: SimpleOcrToken[]): SimpleOcrToken[][] {
+  const chunks: SimpleOcrToken[][] = [];
+  let current: SimpleOcrToken[] = [];
+  for (const tok of row) {
+    if (current.length === 0) {
+      current.push(tok);
+      continue;
+    }
+    const prev = current[current.length - 1];
+    const prevRight = prev.bbox.left + prev.bbox.width;
+    const gap = tok.bbox.left - prevRight;
+    const avgH = Math.max(0.01, (prev.bbox.height + tok.bbox.height) / 2);
+    if (gap > Math.max(0.025, avgH * 1.5)) {
+      chunks.push(current);
+      current = [tok];
+    } else {
+      current.push(tok);
+    }
+  }
+  if (current.length > 0) chunks.push(current);
+  return chunks;
+}
+
+function buildOrderedSegments(tokens: SimpleOcrToken[]): PositionedSegment[] {
+  const byPage = new Map<number, SimpleOcrToken[]>();
+  for (const t of tokens || []) {
+    if (!t || !(t.text || '').trim()) continue;
+    const page = Number(t.page) > 0 ? Number(t.page) : 1;
+    const arr = byPage.get(page) || [];
+    arr.push(t);
+    byPage.set(page, arr);
+  }
+
+  const segments: PositionedSegment[] = [];
+  const sortedPages = Array.from(byPage.keys()).sort((a, b) => a - b);
+
+  for (const page of sortedPages) {
+    const rawPageTokens = byPage.get(page)!;
+    const lineTokens = rawPageTokens.filter((t) => t.kind === 'LINE');
+    const wordTokens = rawPageTokens.filter((t) => t.kind === 'WORD');
+    const source = wordTokens.length > 0 ? wordTokens : lineTokens;
+    const rows = clusterTokensIntoVisualLines(source);
+
+    rows.forEach((row, rowIndex) => {
+      const chunks = splitRowSegments(row);
+      for (const grp of chunks) {
+        const text = grp.map((t) => t.text).join(' ').replace(/\s+/g, ' ').trim();
+        if (!text) continue;
+        const left = Math.min(...grp.map((t) => t.bbox.left));
+        const right = Math.max(...grp.map((t) => t.bbox.left + t.bbox.width));
+        const top = Math.min(...grp.map((t) => t.bbox.top));
+        segments.push({
+          page,
+          rowIndex,
+          text,
+          norm: normalizeLabelCheck(text),
+          left,
+          right,
+          top
+        });
+      }
+    });
+  }
+
+  return segments;
+}
+
+function detectDominantCurrency(segments: PositionedSegment[]): string {
+  const counts = new Map<string, number>();
+  const bump = (curr: string, weight: number) => {
+    counts.set(curr, (counts.get(curr) || 0) + weight);
+  };
+
+  for (const seg of segments) {
+    const t = seg.text;
+    const isTotalLine = /(?:razem|suma|total|do\s+zap[łl]aty|brutto|amount\s+due|currency|waluta)/i.test(t);
+    const weight = isTotalLine ? 3 : 1;
+    if (/\bPLN\b|\bz[łl]\b/i.test(t)) bump('PLN', weight);
+    if (/\bEUR\b|€/.test(t)) bump('EUR', weight);
+    if (/\bUSD\b|\$\s*\d|\d\s*\$/.test(t)) bump('USD', weight);
+    if (/\bGBP\b|£/.test(t)) bump('GBP', weight);
+    if (/\bCHF\b/.test(t)) bump('CHF', weight);
+    if (/\bCZK\b/.test(t)) bump('CZK', weight);
+  }
+
+  let best = 'PLN';
+  let bestScore = 0;
+  for (const [curr, score] of counts.entries()) {
+    if (score > bestScore) {
+      best = curr;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+function normalizeCompactNip(val: string | undefined): string {
+  return extractOcrTaxId(val || '').replace(/[^A-Z0-9]/g, '');
+}
+
+/**
+ * Deterministic extractor for invoice/receipt OCR tokens produced by AWS Textract DetectDocumentText.
+ * Populates initial DocumentRecord draft fields and per-field confidence without any LLM calls.
+ */
+export function extractDocumentDraftFromOcrTokens(
+  tokens: SimpleOcrToken[],
+  options?: { ownNips?: string[]; fallbackYear?: number }
+): ExtractedDocumentDraftResult {
+  const draftFields: ExtractedDocumentDraftResult['draftFields'] = {};
+  const fieldConfidence: Record<string, 'HIGH' | 'MEDIUM' | 'LOW'> = {};
+  const warnings: string[] = [];
+
+  const segments = buildOrderedSegments(tokens || []);
+  const ownNipSet = new Set(
+    (options?.ownNips || [])
+      .map((n) => normalizeCompactNip(n))
+      .filter((n) => n.length >= 6)
+  );
+  const fallbackYear = Number(options?.fallbackYear) > 2000 ? Number(options?.fallbackYear) : new Date().getFullYear();
+
+  if (segments.length === 0) {
+    return {
+      draftFields: { documentType: 'COST', currency: 'PLN', year: fallbackYear },
+      fieldConfidence: {},
+      warnings: ['NO_OCR_TEXT', 'MISSING_INVOICE_NUMBER', 'MISSING_ISSUED_ON', 'MISSING_GROSS_AMOUNT', 'MISSING_COUNTERPARTY']
+    };
+  }
+
+  const findNextSameRowOrColumnSegment = (idx: number): PositionedSegment | undefined => {
+    const curr = segments[idx];
+    const currCenter = (curr.left + curr.right) / 2;
+    const sameRowRight = segments.find(
+      (s, i) => i > idx && s.page === curr.page && s.rowIndex === curr.rowIndex && s.left > curr.left
+    );
+    if (sameRowRight) return sameRowRight;
+    return segments.find(
+      (s, i) =>
+        i > idx &&
+        s.page === curr.page &&
+        s.rowIndex > curr.rowIndex &&
+        s.rowIndex <= curr.rowIndex + 2 &&
+        (Math.abs(s.left - curr.left) < 0.25 || Math.abs((s.left + s.right) / 2 - currCenter) < 0.25)
+    );
+  };
+
+  let detectedNotePrefix: string | null = null;
+  for (const seg of segments) {
+    if (seg.page > 1 || seg.top > 0.55) continue;
+    const noteMatch = resolveCanonicalNotePrefix(seg.text);
+    if (noteMatch) {
+      detectedNotePrefix = noteMatch;
+      break;
+    }
+  }
+
+  // 1. KSeF number
+  for (const seg of segments) {
+    const ksefMatch = seg.text.match(KSEF_NUMBER_RE);
+    if (ksefMatch) {
+      draftFields.ksefNumber = ksefMatch[1];
+      fieldConfidence.ksefNumber = 'HIGH';
+      break;
+    }
+  }
+
+  // 2. Currency
+  const detectedCurrency = detectDominantCurrency(segments);
+  draftFields.currency = detectedCurrency;
+  fieldConfidence.currency = detectedCurrency === 'PLN' ? 'MEDIUM' : 'HIGH';
+  if (detectedCurrency !== 'PLN') {
+    warnings.push('FOREIGN_CURRENCY');
+  }
+
+  // 3. Dates (issuedOn, saleDate, paymentDeadline)
+  const assignDate = (
+    key: 'issuedOn' | 'saleDate' | 'paymentDeadline',
+    segIdx: number,
+    inlineRemainder?: string
+  ) => {
+    if (draftFields[key]) return;
+    const direct = extractOcrIsoDate(inlineRemainder || segments[segIdx].text);
+    if (direct) {
+      draftFields[key] = direct;
+      fieldConfidence[key] = 'HIGH';
+      return;
+    }
+    const next = findNextSameRowOrColumnSegment(segIdx);
+    const nextDate = next ? extractOcrIsoDate(next.text) : null;
+    if (nextDate) {
+      draftFields[key] = nextDate;
+      fieldConfidence[key] = 'HIGH';
+    }
+  };
+
+  for (let i = 0; i < segments.length; i++) {
+    const t = segments[i].text;
+    if (/termin\s+p[łl]atno[sś]ci|termin\s+zap[łl]aty|due\s*date|payment\s*(?:deadline|due)|p[łl]atne\s+do/i.test(t)) {
+      assignDate('paymentDeadline', i);
+    }
+    if (/data\s+sprzeda[zż]y|data\s+wykonania|data\s+dostawy|sale\s*date|delivery\s*date|service\s*date/i.test(t)) {
+      assignDate('saleDate', i);
+    }
+    if (
+      /data\s+wystawienia|wystawiono\s+dnia|issue\s*date|invoice\s*date|date\s*of\s*issue|data\s+dokumentu/i.test(t) ||
+      (segments[i].page === 1 &&
+        segments[i].top <= 0.5 &&
+        /\bz\s+dnia\b/i.test(t) &&
+        !/\b(?:umow|uchwa[łl]|aneks|protok[oó][łl]|ksef|zap[łl]at)\b/i.test(t))
+    ) {
+      assignDate('issuedOn', i);
+    }
+  }
+
+  if (!draftFields.issuedOn) {
+    // Fallback to date near top of page 1 that is not payment deadline or KSeF timestamp label
+    for (const seg of segments) {
+      if (seg.page !== 1 || seg.top > 0.55) continue;
+      if (/ksef|termin|due\s*date|urodz/i.test(seg.text)) continue;
+      const iso = extractOcrIsoDate(seg.text);
+      if (iso) {
+        draftFields.issuedOn = iso;
+        fieldConfidence.issuedOn = 'MEDIUM';
+        break;
+      }
+    }
+  }
+
+  if (draftFields.issuedOn) {
+    const yr = Number(draftFields.issuedOn.slice(0, 4));
+    draftFields.year = Number.isFinite(yr) && yr >= 2000 && yr <= 2100 ? yr : fallbackYear;
+    if (detectedNotePrefix && !draftFields.saleDate) {
+      draftFields.saleDate = draftFields.issuedOn;
+      fieldConfidence.saleDate = fieldConfidence.issuedOn || 'MEDIUM';
+    }
+  } else {
+    draftFields.year = fallbackYear;
+    warnings.push('MISSING_ISSUED_ON');
+  }
+
+  // 4. Invoice number
+  const cleanCandidateInvNum = (raw: string): string => {
+    const cleaned = raw
+      .replace(/^(?:nr|no\.?|#|:|-)\s*/i, '')
+      .replace(/\s+(?:z\s+dnia|dnia|data|date|original|orygina[łl]|kopia|copy).*$/i, '')
+      .trim();
+    if (!cleaned || cleaned.length < 2 || cleaned.length > 48) return '';
+    if (KSEF_NUMBER_RE.test(cleaned)) return '';
+    if (extractOcrIsoDate(cleaned) === cleaned) return '';
+    if (/^(?:vat|orygina[łl]|kopia|korekta|z\s+dnia)$/i.test(cleaned)) return '';
+    if (!/\d/.test(cleaned)) return '';
+    return cleaned;
+  };
+
+  const formatExtractedDocNumber = (rawNum: string, matchedLabelText?: string): string => {
+    const notePrefix = resolveCanonicalNotePrefix(matchedLabelText || '') || detectedNotePrefix;
+    if (notePrefix && !/^nota\b/i.test(rawNum)) {
+      return `${notePrefix} ${rawNum}`;
+    }
+    return rawNum;
+  };
+
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    if (seg.page > 1 && seg.top > 0.4) continue;
+    if (/ksef|rachunku\s+bank|konta|telefon|fax|zam[oó]wienia|order\s*no/i.test(seg.text)) continue;
+
+    const match = seg.text.match(INVOICE_LABEL_RE);
+    if (!match) continue;
+    const inlineVal = cleanCandidateInvNum(match[1] || '');
+    if (inlineVal) {
+      draftFields.invoiceNumber = formatExtractedDocNumber(inlineVal, seg.text);
+      fieldConfidence.invoiceNumber = 'HIGH';
+      break;
+    }
+    const next = findNextSameRowOrColumnSegment(i);
+    if (next) {
+      const nextVal = cleanCandidateInvNum(next.text);
+      if (nextVal) {
+        draftFields.invoiceNumber = formatExtractedDocNumber(nextVal, seg.text);
+        fieldConfidence.invoiceNumber = 'HIGH';
+        break;
+      }
+    }
+  }
+
+  if (!draftFields.invoiceNumber) {
+    for (const seg of segments) {
+      if (seg.page !== 1 || seg.top > 0.45) continue;
+      if (isOcrTokenRelevantForFieldKind(seg.text, 'invoiceNumber')) {
+        const cleaned = cleanCandidateInvNum(seg.text);
+        if (cleaned) {
+          draftFields.invoiceNumber = formatExtractedDocNumber(cleaned);
+          fieldConfidence.invoiceNumber = 'MEDIUM';
+          break;
+        }
+      }
+    }
+  }
+
+  if (!draftFields.invoiceNumber) {
+    warnings.push('MISSING_INVOICE_NUMBER');
+  }
+
+  // 5. Parties & NIPs (determine COST vs REVENUE and counterparty details)
+  interface DetectedPartyTaxEntry {
+    taxId: string;
+    role: 'SELLER' | 'BUYER' | 'UNKNOWN';
+    segIdx: number;
+    columnCenter: number;
+    partyName?: string;
+    isOwn: boolean;
+  }
+
+  const guessPartyNameNearSegment = (segIdx: number): string | undefined => {
+    const anchor = segments[segIdx];
+    const colAnchor = (anchor.left + anchor.right) / 2;
+
+    const candidates = segments
+      .map((s, idx) => ({ s, idx }))
+      .filter(({ s, idx }) => {
+        if (idx === segIdx || s.page !== anchor.page) return false;
+        if (s.rowIndex < anchor.rowIndex - 6 || s.rowIndex > anchor.rowIndex + 1) return false;
+        const center = (s.left + s.right) / 2;
+        if (Math.abs(center - colAnchor) > 0.35 && Math.abs(s.left - anchor.left) > 0.25) return false;
+        if (STANDALONE_LABEL_PHRASES.has(s.norm)) return false;
+        if (isLikelyAddressLine(s.text)) return false;
+        if (/^erasmus\s+student\s+network(?:\s+poland)?$/i.test(s.text.trim()) && s.top < 0.14) return false;
+        if (/\b(?:IBAN|SWIFT|BIC|NIP|VAT|KSeF|Tel|Email|www\.|http)\b/i.test(s.text) && !/[A-Za-zĄĆĘŁŃÓŚŹŻ]{4,}.*\b(?:S\.A\.|Sp\.|GmbH|AISBL|Fundacja|Stowarzyszenie)\b/i.test(s.text)) {
+          return false;
+        }
+        return isOcrTokenRelevantForFieldKind(s.text, 'partyName');
+      });
+
+    // Prefer lines right above the NIP line
+    candidates.sort((a, b) => {
+      const da = a.s.rowIndex <= anchor.rowIndex ? anchor.rowIndex - a.s.rowIndex : 10 + a.s.rowIndex - anchor.rowIndex;
+      const db = b.s.rowIndex <= anchor.rowIndex ? anchor.rowIndex - b.s.rowIndex : 10 + b.s.rowIndex - anchor.rowIndex;
+      return da - db;
+    });
+    return candidates[0]?.s.text;
+  };
+
+  const detectedParties: DetectedPartyTaxEntry[] = [];
+  const seenTaxIds = new Set<string>();
+
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    if (seg.page > 2) continue;
+    if (KSEF_NUMBER_RE.test(seg.text)) continue;
+
+    let candidateTaxRaw = '';
+    const nipMatch = seg.text.match(TAX_ID_INLINE_RE);
+    if (nipMatch) {
+      candidateTaxRaw = nipMatch[1];
+    } else if (/^\s*(?:nip|vat)\b/i.test(seg.text)) {
+      const next = findNextSameRowOrColumnSegment(i);
+      if (next) candidateTaxRaw = next.text;
+    } else if (EU_VAT_RE.test(seg.text) && !/\b(?:IBAN|PL\d{26})\b/i.test(seg.text)) {
+      candidateTaxRaw = seg.text.match(EU_VAT_RE)![1];
+    }
+
+    if (!candidateTaxRaw) continue;
+    const taxId = normalizeCompactNip(candidateTaxRaw);
+    if (!taxId || (!/^\d{10}$/.test(taxId) && !/^[A-Z]{2}[A-Z0-9]{6,14}$/.test(taxId))) continue;
+    if (seenTaxIds.has(taxId)) continue;
+    seenTaxIds.add(taxId);
+
+    // Infer role from nearest section header above in same column
+    let role: 'SELLER' | 'BUYER' | 'UNKNOWN' = 'UNKNOWN';
+    for (let j = i; j >= 0 && seg.rowIndex - segments[j].rowIndex <= 8; j--) {
+      const prev = segments[j];
+      if (prev.page !== seg.page) break;
+      if (Math.abs(prev.left - seg.left) > 0.32) continue;
+      if (/\b(?:sprzedawca|wystawca|seller|issuer|podmiot\s*1|od)\b/i.test(prev.text)) {
+        role = 'SELLER';
+        break;
+      }
+      if (/\b(?:nabywca|odbiorca|p[łl]atnik|buyer|recipient|client|podmiot\s*2)\b/i.test(prev.text)) {
+        role = 'BUYER';
+        break;
+      }
+    }
+
+    detectedParties.push({
+      taxId,
+      role,
+      segIdx: i,
+      columnCenter: (seg.left + seg.right) / 2,
+      partyName: guessPartyNameNearSegment(i),
+      isOwn: ownNipSet.has(taxId)
+    });
+  }
+
+  // Assign positional SELLER / BUYER roles when header labels are omitted (common on accounting notes)
+  const topHeaderParties = detectedParties.filter(
+    (p) => segments[p.segIdx].page === 1 && segments[p.segIdx].top <= 0.48
+  );
+  if (topHeaderParties.length >= 2 && topHeaderParties.every((p) => p.role === 'UNKNOWN')) {
+    const byCol = [...topHeaderParties].sort((a, b) => a.columnCenter - b.columnCenter);
+    if (byCol[byCol.length - 1].columnCenter - byCol[0].columnCenter >= 0.22) {
+      byCol[0].role = 'SELLER';
+      byCol[byCol.length - 1].role = 'BUYER';
+    } else {
+      topHeaderParties[0].role = 'SELLER';
+      topHeaderParties[1].role = 'BUYER';
+    }
+  }
+
+  const sellerEntry =
+    detectedParties.find((p) => p.role === 'SELLER') ||
+    detectedParties.find((p) => !p.isOwn && p.role !== 'BUYER') ||
+    detectedParties[0];
+  const buyerEntry =
+    detectedParties.find((p) => p.role === 'BUYER' && p !== sellerEntry) ||
+    detectedParties.find((p) => p.isOwn && p !== sellerEntry) ||
+    detectedParties.find((p) => p !== sellerEntry);
+
+  const ownAsSeller = detectedParties.some((p) => p.isOwn && p.role === 'SELLER');
+  draftFields.documentType = ownAsSeller ? 'REVENUE' : 'COST';
+  fieldConfidence.documentType = ownAsSeller || detectedParties.some((p) => p.isOwn) ? 'HIGH' : 'MEDIUM';
+
+  if (draftFields.documentType === 'COST') {
+    const counterparty = detectedParties.find((p) => !p.isOwn && p.role === 'SELLER') || detectedParties.find((p) => !p.isOwn) || sellerEntry;
+    if (counterparty) {
+      draftFields.issuedByTaxId = counterparty.taxId;
+      fieldConfidence.issuedByTaxId = 'HIGH';
+      if (counterparty.partyName) {
+        draftFields.issuedBy = counterparty.partyName;
+        fieldConfidence.issuedBy = 'MEDIUM';
+      }
+    }
+    const ownBuyer = detectedParties.find((p) => p.isOwn) || buyerEntry;
+    if (ownBuyer) {
+      draftFields.issuedToTaxId = ownBuyer.taxId;
+      if (ownBuyer.partyName) draftFields.issuedTo = ownBuyer.partyName;
+    }
+  } else {
+    const ownSeller = detectedParties.find((p) => p.isOwn);
+    if (ownSeller) {
+      draftFields.issuedByTaxId = ownSeller.taxId;
+      if (ownSeller.partyName) draftFields.issuedBy = ownSeller.partyName;
+    }
+    const customer = detectedParties.find((p) => !p.isOwn && p.role === 'BUYER') || detectedParties.find((p) => !p.isOwn) || buyerEntry;
+    if (customer) {
+      draftFields.issuedToTaxId = customer.taxId;
+      fieldConfidence.issuedToTaxId = 'HIGH';
+      if (customer.partyName) {
+        draftFields.issuedTo = customer.partyName;
+        fieldConfidence.issuedTo = 'MEDIUM';
+      }
+    }
+  }
+
+  // Fallback party name from page 1 top if no NIP entry yielded a company name
+  if (draftFields.documentType === 'COST' && !draftFields.issuedBy) {
+    const topParty = segments.find(
+      (s) =>
+        s.page === 1 &&
+        s.top <= 0.35 &&
+        isOcrTokenRelevantForFieldKind(s.text, 'partyName') &&
+        !/esn\s+poland/i.test(s.text)
+    );
+    if (topParty) {
+      draftFields.issuedBy = topParty.text;
+      fieldConfidence.issuedBy = 'LOW';
+    }
+  }
+
+  if (
+    (draftFields.documentType === 'COST' && !draftFields.issuedBy && !draftFields.issuedByTaxId) ||
+    (draftFields.documentType === 'REVENUE' && !draftFields.issuedTo && !draftFields.issuedToTaxId)
+  ) {
+    warnings.push('MISSING_COUNTERPARTY');
+  }
+
+  // 6. Monetary amounts (gross, net, vat)
+  const extractRowRightmostAmount = (segIdx: number): number | null => {
+    const anchor = segments[segIdx];
+    // Strip label part before colon/keyword first
+    const afterLabel = anchor.text.includes(':') ? anchor.text.slice(anchor.text.indexOf(':') + 1).trim() : anchor.text;
+    if (isOcrTokenRelevantForFieldKind(afterLabel, 'amount')) {
+      const amt = extractOcrAmount(afterLabel);
+      if (amt !== null) return amt;
+    }
+    const rightCols = segments
+      .filter((s, idx) => idx > segIdx && s.page === anchor.page && s.rowIndex === anchor.rowIndex && s.left > anchor.left)
+      .sort((a, b) => b.left - a.left);
+    for (const col of rightCols) {
+      if (isOcrTokenRelevantForFieldKind(col.text, 'amount')) {
+        const amt = extractOcrAmount(col.text);
+        if (amt !== null) return amt;
+      }
+    }
+    // Embedded inline number at end of summary phrase (e.g. "Razem do zapłaty 1 234,56" or "Razem 500 PLN")
+    const tailNum = anchor.text.match(
+      /([-+]?\d[\d\s\u00a0.,]*[,.]\d{2})\s*(?:PLN|EUR|USD|GBP|CHF|CZK|zł|zl)?$|([-+]?\d[\d\s\u00a0.,]*)\s+(?:PLN|EUR|USD|GBP|CHF|CZK|zł|zl)$/i
+    );
+    if (tailNum) {
+      return extractOcrAmount(tailNum[1] || tailNum[2]);
+    }
+    return null;
+  };
+
+  let grossPriority = -1;
+  for (let i = 0; i < segments.length; i++) {
+    const t = segments[i].text;
+    const isStrongGross = /(?:razem\s+do\s+zap[łl]aty|do\s+zap[łl]aty|kwota\s+nale[zż]no[sś]ci\s+og[oó][łl]em|grand\s+total|amount\s+due|total\s+to\s+pay)/i.test(t);
+    const isMediumGross =
+      !/(?:netto|net\b|vat\b|podatku)/i.test(t) &&
+      /(?:warto[sś][cć]\s+brutto|razem\s+brutto|kwota\s+brutto|razem(?:\s*:|\s+\d)|suma\s*:|total\s*:|og[oó][łl]em|obci[aą][zż]yli[sś]my|kwota\s+noty)/i.test(
+        t
+      );
+
+    if (isStrongGross || isMediumGross) {
+      const prio = isStrongGross ? 2 : 1;
+      const amt = extractRowRightmostAmount(i);
+      if (amt !== null && prio >= grossPriority) {
+        draftFields.grossAmount = amt;
+        fieldConfidence.grossAmount = isStrongGross ? 'HIGH' : 'MEDIUM';
+        grossPriority = prio;
+      }
+    }
+
+    if (
+      draftFields.netAmount === undefined &&
+      /(?:razem\s+netto|warto[sś][cć]\s+netto|kwota\s+netto|subtotal|net\s*(?:total|amount))/i.test(t)
+    ) {
+      const net = extractRowRightmostAmount(i);
+      if (net !== null) {
+        draftFields.netAmount = net;
+        fieldConfidence.netAmount = 'MEDIUM';
+      }
+    }
+
+    if (
+      draftFields.vatAmount === undefined &&
+      /(?:razem\s+vat|kwota\s+vat|warto[sś][cć]\s+vat|podatek\s+vat|vat\s+amount|tax\s+amount)/i.test(t)
+    ) {
+      const vat = extractRowRightmostAmount(i);
+      if (vat !== null) {
+        draftFields.vatAmount = vat;
+        fieldConfidence.vatAmount = 'MEDIUM';
+      }
+    }
+  }
+
+  if (detectedNotePrefix && draftFields.grossAmount !== undefined) {
+    if (draftFields.vatAmount === undefined) {
+      draftFields.vatAmount = 0;
+      fieldConfidence.vatAmount = 'HIGH';
+    }
+    if (draftFields.netAmount === undefined) {
+      draftFields.netAmount = Math.round((draftFields.grossAmount - draftFields.vatAmount) * 100) / 100;
+      fieldConfidence.netAmount = 'HIGH';
+    }
+  }
+
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    if (seg.page > 1) break;
+    const noteSubjectMatch = seg.text.match(/^(?:dotyczy|tytu[łl]|przedmiot(?:\s+noty)?)\s*:\s*(.+)$/i);
+    if (noteSubjectMatch) {
+      const val = noteSubjectMatch[1].trim();
+      if (val.length >= 4 && !STANDALONE_LABEL_PHRASES.has(normalizeLabelCheck(val))) {
+        draftFields.notes = val;
+        fieldConfidence.notes = 'MEDIUM';
+        break;
+      }
+    }
+  }
+
+  if (draftFields.grossAmount === undefined) {
+    // Bottom half / last page fallback: largest plausible monetary token near lower right
+    const maxPage = Math.max(...segments.map((s) => s.page));
+    let bestFallback: number | undefined;
+    for (const seg of segments) {
+      if (seg.page < maxPage && segments.length > 20) continue;
+      if (seg.top < 0.35 || seg.left < 0.4) continue;
+      if (!isOcrTokenRelevantForFieldKind(seg.text, 'amount')) continue;
+      const amt = extractOcrAmount(seg.text);
+      if (amt !== null && amt > 0 && (bestFallback === undefined || amt > bestFallback)) {
+        bestFallback = amt;
+      }
+    }
+    if (bestFallback !== undefined) {
+      draftFields.grossAmount = bestFallback;
+      fieldConfidence.grossAmount = 'LOW';
+    }
+  }
+
+  if (detectedNotePrefix && draftFields.grossAmount !== undefined) {
+    if (draftFields.vatAmount === undefined) {
+      draftFields.vatAmount = 0;
+      fieldConfidence.vatAmount = 'HIGH';
+    }
+    if (draftFields.netAmount === undefined) {
+      draftFields.netAmount = Math.round((draftFields.grossAmount - draftFields.vatAmount) * 100) / 100;
+      fieldConfidence.netAmount = 'HIGH';
+    }
+  }
+
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    if (seg.page > 1) break;
+    const noteSubjectMatch = seg.text.match(/^(?:dotyczy|tytu[łl]|przedmiot(?:\s+noty)?)\s*:\s*(.+)$/i);
+    if (noteSubjectMatch) {
+      const val = noteSubjectMatch[1].trim();
+      if (val.length >= 4 && !STANDALONE_LABEL_PHRASES.has(normalizeLabelCheck(val))) {
+        draftFields.notes = val;
+        fieldConfidence.notes = 'MEDIUM';
+        break;
+      }
+    }
+  }
+
+  if (draftFields.grossAmount === undefined) {
+    warnings.push('MISSING_GROSS_AMOUNT');
+  } else if (
+    draftFields.netAmount !== undefined &&
+    draftFields.vatAmount !== undefined &&
+    Math.abs(draftFields.netAmount + draftFields.vatAmount - draftFields.grossAmount) > 0.05
+  ) {
+    warnings.push('AMOUNT_MISMATCH');
+  }
+
+  return { draftFields, fieldConfidence, warnings };
 }
 
