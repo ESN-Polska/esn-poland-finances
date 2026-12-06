@@ -94,6 +94,21 @@ export class TabsComponent implements OnInit, OnDestroy {
     // Triggers change detection on resize to smoothly adapt mode
   }
 
+  @HostListener('window:keydown.escape', ['$event'])
+  public onEscapeKey(event: KeyboardEvent): void {
+    if (event.defaultPrevented || event.repeat || !this.isMenuOpen) {
+      return;
+    }
+    const overlays = Array.from(
+      document.querySelectorAll('ion-modal, ion-alert, ion-popover, ion-action-sheet, ion-loading, ion-picker')
+    );
+    if (overlays.some((el) => !el.classList.contains('overlay-hidden'))) {
+      return;
+    }
+    event.preventDefault();
+    void this.closeMenu();
+  }
+
   public async toggleMenu(): Promise<void> {
     const isOpen = await this.menuCtrl.isOpen('mainMenu');
     if (isOpen || this.isMenuOpen) {

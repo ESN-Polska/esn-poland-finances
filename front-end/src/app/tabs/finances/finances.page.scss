@@ -56,6 +56,7 @@
 
 .subtabsNavWrapper {
   flex: 1;
+  min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
   &::-webkit-scrollbar {
@@ -72,6 +73,92 @@
       min-height: 42px;
       padding: 0 14px;
     }
+  }
+}
+
+.mobileSubtabSelectorWrap {
+  display: none;
+}
+
+.mobileSectionPill {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  background: var(--ion-color-step-100, #f1f5f9);
+  border: 1px solid var(--ion-color-step-200, #cbd5e1);
+  border-radius: 20px;
+  padding: 4px 12px;
+  cursor: pointer;
+
+  .mobileSectionSelect {
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+    --padding-start: 0;
+    --padding-end: 0;
+    --padding-top: 0;
+    --padding-bottom: 0;
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--ion-color-step-900, #0f172a);
+
+    &::part(text) {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    &::part(icon) {
+      color: var(--ion-color-step-600, #64748b);
+      margin-left: 6px;
+    }
+  }
+}
+
+@media (max-width: 767px) {
+  .financesToolbar {
+    --padding-start: 10px;
+    --padding-end: 10px;
+    --min-height: 52px;
+  }
+
+  .yearPickerButtons {
+    margin-right: 8px;
+  }
+
+  .yearSwitcherPill,
+  .mobileSectionPill {
+    height: 36px;
+    min-height: 36px;
+    padding: 0 12px;
+    gap: 4px;
+    box-sizing: border-box;
+  }
+
+  .yearSwitcherPill .yearSelect,
+  .mobileSectionPill .mobileSectionSelect {
+    min-height: 0;
+    height: 100%;
+    display: flex;
+    align-items: center;
+  }
+
+  .subtabsNavWrapper {
+    display: none;
+  }
+
+  .mobileSubtabSelectorWrap {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .yearSwitcherPill .yearLabel {
+    display: none;
   }
 }
 
@@ -131,7 +218,23 @@
 }
 
 :host-context(body.dark),
+:host-context(.dark),
 body.dark {
+  .yearSwitcherPill,
+  .mobileSectionPill {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.14);
+  }
+
+  .yearSwitcherPill .yearLabel {
+    color: #94a3b8;
+  }
+
+  .yearSwitcherPill .yearSelect,
+  .mobileSectionPill .mobileSectionSelect {
+    color: #f8fafc;
+  }
+
   .archiveNoticeBanner {
     background: rgba(245, 158, 11, 0.12);
     border-bottom: 1px solid rgba(245, 158, 11, 0.22);

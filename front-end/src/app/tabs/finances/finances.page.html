@@ -20,7 +20,7 @@
       </div>
     </ion-buttons>
 
-    <!-- Subtabs Horizontal Scrollable Navigation -->
+    <!-- Subtabs Horizontal Scrollable Navigation (Desktop >= 768px) -->
     <div class="subtabsNavWrapper">
       <ion-segment
         [scrollable]="true"
@@ -32,6 +32,24 @@
           <ion-label>{{ 'FINANCES.PAGE_SECTIONS.' + tab | translate }}</ion-label>
         </ion-segment-button>
       </ion-segment>
+    </div>
+
+    <!-- Mobile Compact Section Selector (< 768px) -->
+    <div class="mobileSubtabSelectorWrap">
+      <div class="mobileSectionPill">
+        <ion-select
+          interface="popover"
+          [value]="activeSubtab"
+          (ionChange)="onSubtabChange($event.detail.value)"
+          [selectedText]="'FINANCES.PAGE_SECTIONS.' + activeSubtab | translate"
+          [attr.aria-label]="'FINANCES.SELECT_SECTION_LABEL' | translate"
+          class="mobileSectionSelect"
+        >
+          <ion-select-option *ngFor="let tab of configuredSubtabs" [value]="tab">
+            {{ 'FINANCES.PAGE_SECTIONS.' + tab | translate }}
+          </ion-select-option>
+        </ion-select>
+      </div>
     </div>
   </ion-toolbar>
 
