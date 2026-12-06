@@ -22,6 +22,7 @@ const DDB_TABLES = {
   configurations: process.env.DDB_TABLE_configurations,
   requests: process.env.DDB_TABLE_financial_requests || `${PROJECT}-${STAGE}-financial_requests`,
   documents: process.env.DDB_TABLE_accounting_documents || `${PROJECT}-${STAGE}-accounting_documents`,
+  documentInbox: process.env.DDB_TABLE_document_inbox || `${PROJECT}-${STAGE}-document_inbox`,
   subledgers: process.env.DDB_TABLE_financial_subledgers || `${PROJECT}-${STAGE}-financial_subledgers`,
   fiscalReports: process.env.DDB_TABLE_fiscal_reports || `${PROJECT}-${STAGE}-fiscal_reports`
 };
@@ -302,6 +303,28 @@ class MediaRC extends ResourceController {
         throw new HandledError('Forbidden');
       }
       if (!this.documentContainsS3Key(doc, s3Key)) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden');
+      }
+      return;
+    }
+
+    if (contextType === 'document_inbox') {
+      const canViewInbox =
+        this.hasFullFinancesView(user) || user.hasPermission(AppPermission.FINANCES.DOCUMENTS);
+      if (!canViewInbox || !contextId) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden');
+      }
+      const inboxItem = await ddb
+        .get({ TableName: DDB_TABLES.documentInbox, Key: { id: contextId } })
+        .catch(() => null);
+      if (!inboxItem) {
+        this.returnStatusCode = 404;
+        throw new HandledError('Document inbox item not found');
+      }
+      const att = inboxItem.attachment;
+      if (!att || (att.s3Key !== s3Key && att.ocrS3Key !== s3Key)) {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden');
       }
