@@ -1,4 +1,4 @@
-<div class="budgetSubtabContainer">
+<div class="budgetSubtabContainer" [class.workspaceOpen]="isDesktopWorkspaceOpen">
   <!-- Loading State -->
   <div class="loadingWrapper" *ngIf="loading">
     <ion-spinner name="crescent" color="primary"></ion-spinner>
@@ -32,7 +32,111 @@
     </div>
   </div>
 
-  <div *ngIf="!loading && budget" class="budgetContent">
+  <div *ngIf="!loading && budget && !isDesktopWorkspaceOpen" class="budgetContent">
+    <ng-container *ngTemplateOutlet="budgetMainContentTpl"></ng-container>
+  </div>
+
+  <app-finances-split-workspace
+    *ngIf="!loading && budget && isDesktopWorkspaceOpen"
+    leftPaneMode="TABLE"
+    (viewportShrink)="onDesktopViewportShrink()"
+  >
+    <div workspace-left class="budgetContent">
+      <ng-container *ngTemplateOutlet="budgetMainContentTpl"></ng-container>
+    </div>
+
+    <ng-container workspace-drawer [ngSwitch]="desktopDrawerMode">
+      <app-budget-linked-items-modal
+        *ngSwitchCase="'LINKED_ITEMS'"
+        [embeddedMode]="true"
+        [year]="stateService.activeYear"
+        [budget]="budget"
+        [canEdit]="canEdit"
+        [isArchived]="isArchived"
+        [title]="desktopLinkedProps?.title || ''"
+        [code]="desktopLinkedProps?.code"
+        [number]="desktopLinkedProps?.number"
+        [isGroup]="!!desktopLinkedProps?.isGroup"
+        [lineType]="desktopLinkedProps?.lineType"
+        [targets]="desktopLinkedProps?.targets"
+        [plannedAmount]="desktopLinkedProps?.plannedAmount"
+        (closedPanel)="onDesktopPanelClosed($event)"
+      ></app-budget-linked-items-modal>
+
+      <app-budget-line-details-modal
+        *ngSwitchCase="'LINE_DETAILS'"
+        [embeddedMode]="true"
+        [line]="desktopLineDetailsProps?.line"
+        [group]="desktopLineDetailsProps?.group"
+        [groupMetrics]="desktopLineDetailsProps?.groupMetrics"
+        [lineType]="desktopLineDetailsProps?.lineType || 'EXPENSE'"
+        [budget]="budget"
+        [year]="stateService.activeYear"
+        [canEditNotes]="!!desktopLineDetailsProps?.canEditNotes"
+        [canEditCode]="!!desktopLineDetailsProps?.canEditCode"
+        [validateCodeFn]="desktopLineDetailsProps?.validateCodeFn"
+        [onSaveCodeRename]="desktopLineDetailsProps?.onSaveCodeRename"
+        [onSaveMetadata]="desktopLineDetailsProps?.onSaveMetadata"
+        (openLinkedItemsRequested)="onDesktopDetailsOpenLinkedItems()"
+        (closedPanel)="onDesktopPanelClosed($event)"
+      ></app-budget-line-details-modal>
+
+      <app-budget-line-modal
+        *ngSwitchCase="'LINE_EDIT'"
+        [embeddedMode]="true"
+        [lineItem]="desktopLineEditProps?.lineItem"
+        [groupCodePrefix]="desktopLineEditProps?.groupCodePrefix || ''"
+        [existingCodes]="desktopLineEditProps?.existingCodes || []"
+        [validateCodeFn]="desktopLineEditProps?.validateCodeFn"
+        [lineType]="desktopLineEditProps?.lineType"
+        [isNew]="desktopLineEditProps?.isNew ?? true"
+        [allowCodeEdit]="!!desktopLineEditProps?.allowCodeEdit"
+        [isAmending]="!!desktopLineEditProps?.isAmending"
+        [currentApprovedAmount]="desktopLineEditProps?.currentApprovedAmount || 0"
+        [initialJustification]="desktopLineEditProps?.initialJustification || ''"
+        (savedLine)="onDesktopLineEditSaved($event)"
+        (closedPanel)="onDesktopPanelClosed($event)"
+      ></app-budget-line-modal>
+
+      <app-budget-group-modal
+        *ngSwitchCase="'GROUP_EDIT'"
+        [embeddedMode]="true"
+        [group]="desktopGroupEditProps?.group"
+        [categoryName]="desktopGroupEditProps?.categoryName || ''"
+        [isNew]="desktopGroupEditProps?.isNew ?? true"
+        (savedGroup)="onDesktopGroupEditSaved($event)"
+        (closedPanel)="onDesktopPanelClosed($event)"
+      ></app-budget-group-modal>
+
+      <app-amendment-removal-modal
+        *ngSwitchCase="'REMOVAL_EDIT'"
+        [embeddedMode]="true"
+        [targetKind]="desktopRemovalProps?.targetKind || 'LINE'"
+        [code]="desktopRemovalProps?.code || ''"
+        [name]="desktopRemovalProps?.name || ''"
+        [childCount]="desktopRemovalProps?.childCount || 0"
+        [previousAmount]="desktopRemovalProps?.previousAmount || 0"
+        [initialJustification]="desktopRemovalProps?.initialJustification || ''"
+        [editOnly]="!!desktopRemovalProps?.editOnly"
+        (savedRemoval)="onDesktopRemovalSaved($event)"
+        (closedPanel)="onDesktopPanelClosed($event)"
+      ></app-amendment-removal-modal>
+
+      <app-budget-history-modal
+        *ngSwitchCase="'VERSION_HISTORY'"
+        [embeddedMode]="true"
+        [budget]="budget"
+        [activeSnapshotId]="activeSnapshotView?.id"
+        [canEdit]="canEdit && !isArchived"
+        (viewSnapshotRequested)="onDesktopHistoryViewSnapshot($event)"
+        (budgetUpdated)="onDesktopHistoryBudgetUpdated($event)"
+        (closedPanel)="onDesktopPanelClosed($event)"
+      ></app-budget-history-modal>
+    </ng-container>
+  </app-finances-split-workspace>
+
+  <ng-template #budgetMainContentTpl>
+    <ng-container *ngIf="budget">
     <!-- Snapshot View Banner -->
     <div class="snapshotBanner" *ngIf="activeSnapshotView">
       <div class="snapshotBannerContent">
@@ -40,7 +144,7 @@
           <ion-icon name="time-outline"></ion-icon>
         </div>
         <div class="snapshotBannerText">
-          <h4>{{ 'FINANCES.BUDGET.SNAPSHOT_VIEW_BANNER' | translate:{ title: activeSnapshotView.title, number: activeSnapshotView.resolutionNumber, date: formatDate(activeSnapshotView.adoptedDate) } }}</h4>
+          <h4>{{ (activeSnapshotView.adoptedDate ? 'FINANCES.BUDGET.SNAPSHOT_VIEW_BANNER' : 'FINANCES.BUDGET.SNAPSHOT_VIEW_BANNER_NO_DATE') | translate:{ number: activeSnapshotView.resolutionNumber, date: formatDate(activeSnapshotView.adoptedDate) } }}</h4>
           <p *ngIf="activeSnapshotView.description">{{ activeSnapshotView.description }}</p>
         </div>
       </div>
@@ -88,31 +192,51 @@
             <ion-icon name="create-outline"></ion-icon>
           </div>
           <div class="amendTitleText">
-            <h3>{{ 'FINANCES.BUDGET.AMEND_MODE_TITLE' | translate }}</h3>
+            <h3>
+              {{ 'FINANCES.BUDGET.AMEND_MODE_TITLE' | translate }}
+              <span class="amendUnsavedBadge" *ngIf="hasUnsavedAmendmentChanges">
+                {{ 'FINANCES.DOCUMENTS.UNSAVED_BADGE' | translate }}
+              </span>
+            </h3>
             <p>{{ 'FINANCES.BUDGET.AMEND_MODE_SUBTITLE' | translate }}</p>
           </div>
         </div>
 
         <div class="amendToolbarActions">
-          <ion-button fill="outline" color="medium" size="small" (click)="exitAmendmentMode()">
-            <ion-icon slot="start" name="arrow-back-outline"></ion-icon>
-            {{ 'FINANCES.BUDGET.EXIT_AMENDMENT_BTN' | translate }}
-          </ion-button>
+          <div class="amendActionsGroup amendSecondaryActions">
+            <ion-button class="exitAmendBtn" fill="outline" color="medium" size="small" [disabled]="isSavingAmendmentDraft" (click)="exitAmendmentMode()">
+              <ion-icon slot="start" name="arrow-back-outline"></ion-icon>
+              {{ 'FINANCES.BUDGET.EXIT_AMENDMENT_BTN' | translate }}
+            </ion-button>
 
-          <ion-button *ngIf="stateService.canExport" fill="outline" color="primary" size="small" (click)="openExportAmendmentDraftModal()">
-            <ion-icon slot="start" name="download-outline"></ion-icon>
-            {{ 'FINANCES.BUDGET.EXPORT_AMENDMENT_DRAFT_BTN' | translate }}
-          </ion-button>
+            <ion-button *ngIf="stateService.canExport" fill="outline" color="primary" size="small" (click)="openExportAmendmentDraftModal()">
+              <ion-icon slot="start" name="download-outline"></ion-icon>
+              {{ 'FINANCES.BUDGET.EXPORT_AMENDMENT_DRAFT_BTN' | translate }}
+            </ion-button>
 
-          <ion-button fill="outline" color="danger" size="small" (click)="discardAmendmentDraft()">
-            <ion-icon slot="start" name="trash-outline"></ion-icon>
-            {{ 'FINANCES.BUDGET.DISCARD_AMENDMENT_DRAFT_BTN' | translate }}
-          </ion-button>
+            <ion-button fill="outline" color="danger" size="small" (click)="discardAmendmentDraft()">
+              <ion-icon slot="start" name="trash-outline"></ion-icon>
+              {{ 'FINANCES.BUDGET.DISCARD_AMENDMENT_DRAFT_BTN' | translate }}
+            </ion-button>
+          </div>
 
-          <ion-button fill="solid" color="success" size="small" (click)="openAdoptAmendmentModal()">
-            <ion-icon slot="start" name="checkmark-done-circle-outline"></ion-icon>
-            {{ 'FINANCES.BUDGET.ADOPT_AMENDMENT_BTN' | translate }}
-          </ion-button>
+          <div class="amendActionsGroup amendPrimaryActions">
+            <ion-button
+              [fill]="hasUnsavedAmendmentChanges ? 'solid' : 'outline'"
+              color="primary"
+              size="small"
+              [disabled]="isSavingAmendmentDraft || !hasUnsavedAmendmentChanges"
+              (click)="saveDraftAmendment(false)"
+            >
+              <ion-icon slot="start" name="save-outline"></ion-icon>
+              {{ 'FINANCES.BUDGET.SAVE_AMENDMENT_DRAFT_BTN' | translate }}
+            </ion-button>
+
+            <ion-button fill="solid" color="success" size="small" (click)="openAdoptAmendmentModal()">
+              <ion-icon slot="start" name="checkmark-done-circle-outline"></ion-icon>
+              {{ 'FINANCES.BUDGET.ADOPT_AMENDMENT_BTN' | translate }}
+            </ion-button>
+          </div>
         </div>
       </div>
 
@@ -1124,17 +1248,18 @@
             <div
               *ngFor="let item of section.items"
               cdkDrag
-              [cdkDragDisabled]="!canModifyStructure"
+              #dragSectionItem="cdkDrag"
+              [cdkDragDisabled]="!canModifyStructure || (isAmending && !!$any(item).markedForRemoval)"
               class="draggableItemWrapper"
             >
               <!-- If item is a direct Line -->
               <div *ngIf="isLine(item)" class="standaloneLineRowWrapper">
-                <ng-container *ngTemplateOutlet="lineRow; context: { line: asLine(item), parentContainer: section, defaultType: secType }"></ng-container>
+                <ng-container *ngTemplateOutlet="lineRow; context: { line: asLine(item), parentContainer: section, defaultType: secType, dragHost: dragSectionItem }"></ng-container>
               </div>
 
               <!-- If item is a Group -->
               <div *ngIf="isGroup(item)" class="groupItemWrapper">
-                <ng-container *ngTemplateOutlet="groupNode; context: { group: asGroup(item), parentContainer: section, category: category, secType: secType, level: 0 }"></ng-container>
+                <ng-container *ngTemplateOutlet="groupNode; context: { group: asGroup(item), parentContainer: section, category: category, secType: secType, level: 0, dragHost: dragSectionItem }"></ng-container>
               </div>
             </div>
           </div>
@@ -1152,6 +1277,7 @@
       let-category="category"
       let-secType="secType"
       let-level="level"
+      let-dragHost="dragHost"
     >
       <div
         class="groupBlock"
@@ -1159,6 +1285,7 @@
         [class.highlightedRow]="group.code && highlightedLineCode === group.code"
         [class.nestedGroupBlock]="level > 0"
         [class.isCollapsed]="isGroupCollapsed(group)"
+        [class.markedForRemoval]="isAmending && !!group.markedForRemoval"
       >
         <!-- Group Bar -->
         <div
@@ -1169,8 +1296,9 @@
           <div class="groupInfo">
             <span
               class="itemDragHandle"
-              *ngIf="canModifyStructure"
+              *ngIf="canModifyStructure && !(isAmending && group.markedForRemoval)"
               cdkDragHandle
+              [appTemplateDragHandle]="dragHost"
               (click)="$event.stopPropagation()"
               [title]="'COMMON.DRAG_TO_REORDER' | translate"
             >
@@ -1182,7 +1310,13 @@
             ></ion-icon>
             <span class="groupNumberBadge" *ngIf="group.number">{{ group.number }}</span>
             <div class="groupTitleStack">
-              <span class="groupName">{{ (app.currentLanguage === 'en' ? group.name.en : group.name.pl) || group.name.pl || group.name.en }}</span>
+              <span class="groupName">
+                {{ (app.currentLanguage === 'en' ? group.name.en : group.name.pl) || group.name.pl || group.name.en }}
+                <span class="removePendingBadge" *ngIf="isAmending && group.markedForRemoval">
+                  <ion-icon name="remove-circle-outline"></ion-icon>
+                  {{ 'FINANCES.BUDGET.PENDING_REMOVAL_BADGE' | translate }}
+                </span>
+              </span>
               <span class="groupNotesSub" *ngIf="group.notes">{{ group.notes }}</span>
             </div>
           </div>
@@ -1213,7 +1347,7 @@
                 <ion-icon slot="icon-only" name="information-circle-outline"></ion-icon>
               </ion-button>
 
-              <ng-container *ngIf="canModifyStructure">
+              <ng-container *ngIf="canModifyStructure && !(isAmending && group.markedForRemoval)">
                 <ion-button
                   fill="clear"
                   size="small"
@@ -1248,10 +1382,34 @@
                   fill="clear"
                   size="small"
                   color="danger"
-                  (click)="confirmDeleteGroup(parentContainer, group, $event)"
+                  (click)="confirmDeleteGroup(parentContainer, group, $event, secType)"
                   [title]="'FINANCES.BUDGET.DELETE_GROUP_TITLE' | translate"
                 >
                   <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
+                </ion-button>
+              </ng-container>
+
+              <ng-container *ngIf="canModifyStructure && isAmending && group.markedForRemoval">
+                <ion-button
+                  *ngIf="!isContainerMarkedForRemoval(parentContainer)"
+                  fill="clear"
+                  size="small"
+                  color="medium"
+                  (click)="editGroupRemovalJustification(group, $event, secType)"
+                  [title]="'FINANCES.BUDGET.EDIT_REMOVAL_JUSTIFICATION_TITLE' | translate"
+                >
+                  <ion-icon slot="icon-only" name="chatbox-ellipses-outline"></ion-icon>
+                </ion-button>
+
+                <ion-button
+                  *ngIf="!isContainerMarkedForRemoval(parentContainer)"
+                  fill="clear"
+                  size="small"
+                  color="warning"
+                  (click)="restoreRemovedGroup(group, $event, secType)"
+                  [title]="'FINANCES.BUDGET.UNDO_REMOVAL_BTN' | translate"
+                >
+                  <ion-icon slot="icon-only" name="arrow-undo-outline"></ion-icon>
                 </ion-button>
               </ng-container>
             </div>
@@ -1294,17 +1452,18 @@
           <div
             *ngFor="let child of group.items"
             cdkDrag
-            [cdkDragDisabled]="!canModifyStructure"
+            #dragGroupChild="cdkDrag"
+            [cdkDragDisabled]="!canModifyStructure || (isAmending && !!$any(child).markedForRemoval)"
             class="draggableChildWrapper"
           >
             <!-- Child Line -->
             <div *ngIf="isLine(child)" class="groupLineRowWrapper">
-              <ng-container *ngTemplateOutlet="lineRow; context: { line: asLine(child), parentContainer: group, defaultType: secType }"></ng-container>
+              <ng-container *ngTemplateOutlet="lineRow; context: { line: asLine(child), parentContainer: group, defaultType: secType, dragHost: dragGroupChild }"></ng-container>
             </div>
 
             <!-- Child Nested Subgroup (group in group!) -->
             <div *ngIf="isGroup(child)" class="nestedGroupItemWrapper">
-              <ng-container *ngTemplateOutlet="groupNode; context: { group: asGroup(child), parentContainer: group, category: category, secType: secType, level: level + 1 }"></ng-container>
+              <ng-container *ngTemplateOutlet="groupNode; context: { group: asGroup(child), parentContainer: group, category: category, secType: secType, level: level + 1, dragHost: dragGroupChild }"></ng-container>
             </div>
           </div>
         </div>
@@ -1431,17 +1590,22 @@
       let-line="line"
       let-parentContainer="parentContainer"
       let-defaultType="defaultType"
+      let-dragHost="dragHost"
     >
       <div
         class="budgetLineRow"
         [id]="'line-' + line.code"
         [class.highlightedRow]="highlightedLineCode === line.code"
+        [class.activeDesktopRow]="isDesktopWorkspaceOpen && activeDesktopBudgetCode === line.code"
+        [class.markedForRemoval]="isAmending && !!line.markedForRemoval"
       >
         <!-- Drag Handle for Line -->
         <div class="cellDragHandle" *ngIf="canModifyStructure">
           <span
+            *ngIf="!(isAmending && line.markedForRemoval)"
             class="itemDragHandle"
             cdkDragHandle
+            [appTemplateDragHandle]="dragHost"
             [title]="'COMMON.DRAG_TO_REORDER' | translate"
           >
             <ion-icon name="reorder-two-outline"></ion-icon>
@@ -1467,17 +1631,21 @@
         <!-- Name & notes -->
         <div class="cellName">
           <div class="lineName">
-            {{ (app.currentLanguage === 'en' ? line.name.en : line.name.pl) || line.name.pl || line.name.en }}
+            <span class="lineNameLabel">{{ (app.currentLanguage === 'en' ? line.name.en : line.name.pl) || line.name.pl || line.name.en }}</span>
             <span
               class="amendDiffBadge"
               *ngIf="getLineDiff(line.code, line.type) as diff"
-              [class.positive]="diff.changeType !== 'ADD_LINE' && isDeltaFavorable(diff.difference, line.type || defaultType)"
-              [class.negative]="diff.changeType !== 'ADD_LINE' && isDeltaUnfavorable(diff.difference, line.type || defaultType)"
+              [class.positive]="diff.changeType !== 'ADD_LINE' && diff.changeType !== 'REMOVE_LINE' && isDeltaFavorable(diff.difference, line.type || defaultType)"
+              [class.negative]="diff.changeType !== 'ADD_LINE' && diff.changeType !== 'REMOVE_LINE' && isDeltaUnfavorable(diff.difference, line.type || defaultType)"
               [class.added]="diff.changeType === 'ADD_LINE'"
+              [class.removed]="diff.changeType === 'REMOVE_LINE'"
             >
-              <ion-icon [name]="diff.changeType === 'ADD_LINE' ? 'add-circle-outline' : 'git-commit-outline'"></ion-icon>
+              <ion-icon [name]="diff.changeType === 'ADD_LINE' ? 'add-circle-outline' : diff.changeType === 'REMOVE_LINE' ? 'remove-circle-outline' : 'git-commit-outline'"></ion-icon>
               <span *ngIf="diff.changeType === 'ADD_LINE'">{{ 'COMMON.NEW_LINE' | translate }}</span>
-              <span *ngIf="diff.changeType !== 'ADD_LINE'">{{ diff.difference | financeNumber:{ currency: 'PLN', forceSign: true } }}</span>
+              <span *ngIf="diff.changeType === 'REMOVE_LINE'">
+                {{ 'FINANCES.BUDGET.PENDING_REMOVAL_BADGE' | translate }} ({{ diff.difference | financeNumber:{ currency: 'PLN', forceSign: true } }})
+              </span>
+              <span *ngIf="diff.changeType !== 'ADD_LINE' && diff.changeType !== 'REMOVE_LINE'">{{ diff.difference | financeNumber:{ currency: 'PLN', forceSign: true } }}</span>
             </span>
           </div>
           <div class="lineDesc" *ngIf="line.notes">
@@ -1543,7 +1711,7 @@
             </ion-button>
 
             <ion-button
-              *ngIf="canModifyStructure"
+              *ngIf="canModifyStructure && !(isAmending && line.markedForRemoval)"
               fill="clear"
               size="small"
               color="medium"
@@ -1554,7 +1722,7 @@
             </ion-button>
 
             <ion-button
-              *ngIf="canModifyStructure"
+              *ngIf="canModifyStructure && !(isAmending && line.markedForRemoval)"
               fill="clear"
               size="small"
               color="danger"
@@ -1563,9 +1731,32 @@
             >
               <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
             </ion-button>
+
+            <ng-container *ngIf="canModifyStructure && isAmending && line.markedForRemoval && !isContainerMarkedForRemoval(parentContainer)">
+              <ion-button
+                fill="clear"
+                size="small"
+                color="medium"
+                (click)="editLineRemovalJustification(line)"
+                [title]="'FINANCES.BUDGET.EDIT_REMOVAL_JUSTIFICATION_TITLE' | translate"
+              >
+                <ion-icon slot="icon-only" name="chatbox-ellipses-outline"></ion-icon>
+              </ion-button>
+
+              <ion-button
+                fill="clear"
+                size="small"
+                color="warning"
+                (click)="restoreRemovedLine(line, defaultType)"
+                [title]="'FINANCES.BUDGET.UNDO_REMOVAL_BTN' | translate"
+              >
+                <ion-icon slot="icon-only" name="arrow-undo-outline"></ion-icon>
+              </ion-button>
+            </ng-container>
           </div>
         </div>
       </div>
     </ng-template>
-  </div>
+    </ng-container>
+  </ng-template>
 </div>

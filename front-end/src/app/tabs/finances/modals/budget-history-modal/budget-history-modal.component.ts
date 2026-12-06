@@ -1,4 +1,4 @@
-import { Component, Input, OnInit, inject } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { ModalController, ToastController, AlertController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { AnnualBudget, BudgetVersionSnapshot, BudgetAmendment } from '@models/annual-budget.model';
@@ -13,13 +13,14 @@ import {
 } from '../../subtabs/budget/budget-export.util';
 import { AppService } from '../../../../app.service';
 import { FinancesService } from '../../../../services/finances.service';
+import { FinancesDrawerEditor } from '../../utils/finances-drawer.util';
 
 @Component({
   selector: 'app-budget-history-modal',
   templateUrl: './budget-history-modal.component.html',
   styleUrls: ['./budget-history-modal.component.scss']
 })
-export class BudgetHistoryModalComponent implements OnInit {
+export class BudgetHistoryModalComponent implements OnInit, OnChanges, FinancesDrawerEditor {
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
   private alertCtrl = inject(AlertController);
@@ -28,15 +29,38 @@ export class BudgetHistoryModalComponent implements OnInit {
   private financesService = inject(FinancesService);
   public app = inject(AppService);
 
+  @Input() embeddedMode: boolean = false;
   @Input() budget!: AnnualBudget;
   @Input() activeSnapshotId?: string;
   @Input() canEdit: boolean = false;
+
+  @Output() viewSnapshotRequested = new EventEmitter<{ snapshot: BudgetVersionSnapshot; budget?: AnnualBudget }>();
+  @Output() budgetUpdated = new EventEmitter<AnnualBudget>();
+  @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean }>();
 
   versionHistory: BudgetVersionSnapshot[] = [];
   dateFormat: DateFormatOption = DEFAULT_DATE_FORMAT;
   hasBudgetBeenUpdated: boolean = false;
 
   ngOnInit(): void {
+    this.syncHistoryFromBudget();
+  }
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes['budget'] && !changes['budget'].firstChange) {
+      this.syncHistoryFromBudget();
+    }
+  }
+
+  hasUnsavedChanges(): boolean {
+    return false;
+  }
+
+  saveAndReturn(): Promise<boolean> {
+    return Promise.resolve(true);
+  }
+
+  private syncHistoryFromBudget(): void {
     if (this.budget?.versionHistory && this.budget.versionHistory.length > 0) {
       // Sort newest to oldest
       this.versionHistory = [...this.budget.versionHistory].sort(
@@ -58,10 +82,16 @@ export class BudgetHistoryModalComponent implements OnInit {
       };
       this.versionHistory = [fallbackSnap];
       this.budget.versionHistory = [fallbackSnap];
+    } else {
+      this.versionHistory = [];
     }
   }
 
   close(): void {
+    if (this.embeddedMode) {
+      this.closedPanel.emit({ externalChanges: this.hasBudgetBeenUpdated });
+      return;
+    }
     this.modalCtrl.dismiss({
       action: this.hasBudgetBeenUpdated ? 'BUDGET_UPDATED' : undefined,
       budget: this.hasBudgetBeenUpdated ? this.budget : undefined
@@ -73,6 +103,13 @@ export class BudgetHistoryModalComponent implements OnInit {
   }
 
   viewSnapshot(snap: BudgetVersionSnapshot): void {
+    if (this.embeddedMode) {
+      this.viewSnapshotRequested.emit({
+        snapshot: snap,
+        budget: this.hasBudgetBeenUpdated ? this.budget : undefined
+      });
+      return;
+    }
     this.modalCtrl.dismiss({
       action: 'VIEW_SNAPSHOT',
       snapshot: snap,
@@ -210,11 +247,8 @@ export class BudgetHistoryModalComponent implements OnInit {
     try {
       this.budget = await this.financesService.saveBudget(this.budget);
       this.hasBudgetBeenUpdated = true;
-      if (this.budget?.versionHistory) {
-        this.versionHistory = [...this.budget.versionHistory].sort(
-          (a, b) => new Date(b.adoptedDate || b.createdAt).getTime() - new Date(a.adoptedDate || a.createdAt).getTime()
-        );
-      }
+      this.syncHistoryFromBudget();
+      this.budgetUpdated.emit(this.budget);
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('FINANCES.BUDGET.SAVE_SUCCESS'),
         duration: 2500,

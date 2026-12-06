@@ -1,21 +1,53 @@
-<ion-header>
-  <ion-toolbar color="ideaToolbar">
-    <ion-title>
-      {{
-        isGroupMode
-          ? ('FINANCES.BUDGET.GROUP_DETAILS_MODAL_TITLE' | translate:{ name: primaryName })
-          : ('FINANCES.BUDGET.LINE_DETAILS_MODAL_TITLE' | translate:{ code: targetCode })
-      }}
-    </ion-title>
-    <ion-buttons slot="end">
-      <ion-button (click)="dismiss()">
-        <ion-icon slot="icon-only" name="close-outline"></ion-icon>
-      </ion-button>
-    </ion-buttons>
-  </ion-toolbar>
-</ion-header>
+<app-finances-drawer-shell
+  *ngIf="embeddedMode; else standardModalTpl"
+  [title]="isGroupMode ? ('FINANCES.BUDGET.GROUP_DETAILS_MODAL_TITLE' | translate:{ name: primaryName }) : ('FINANCES.BUDGET.LINE_DETAILS_MODAL_TITLE' | translate:{ code: targetCode })"
+  [isDirty]="hasUnsavedChanges()"
+  [showPaneSwitch]="false"
+  [showNavigation]="false"
+  [showSaveButton]="false"
+  (closeClicked)="dismiss()"
+>
+  <ng-container *ngTemplateOutlet="lineDetailsBodyTpl"></ng-container>
+</app-finances-drawer-shell>
 
-<ion-content class="modalContent">
+<ng-template #standardModalTpl>
+  <ion-header>
+    <ion-toolbar color="ideaToolbar">
+      <ion-title>
+        {{
+          isGroupMode
+            ? ('FINANCES.BUDGET.GROUP_DETAILS_MODAL_TITLE' | translate:{ name: primaryName })
+            : ('FINANCES.BUDGET.LINE_DETAILS_MODAL_TITLE' | translate:{ code: targetCode })
+        }}
+      </ion-title>
+      <ion-buttons slot="end">
+        <ion-button (click)="dismiss()">
+          <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+        </ion-button>
+      </ion-buttons>
+    </ion-toolbar>
+  </ion-header>
+
+  <ion-content class="modalContent">
+    <ng-container *ngTemplateOutlet="lineDetailsBodyTpl"></ng-container>
+  </ion-content>
+
+  <ion-footer>
+    <ion-toolbar>
+      <div class="modalFooterActions">
+        <ion-button fill="outline" color="ESNcyan" (click)="openLinkedItems()">
+          <ion-icon slot="start" name="layers-outline"></ion-icon>
+          {{ 'FINANCES.BUDGET.VIEW_LINKED_ITEMS_TITLE' | translate }}
+        </ion-button>
+        <ion-button fill="solid" color="primary" (click)="dismiss()">
+          {{ 'COMMON.CLOSE' | translate }}
+        </ion-button>
+      </div>
+    </ion-toolbar>
+  </ion-footer>
+</ng-template>
+
+<ng-template #lineDetailsBodyTpl>
   <div class="detailsContainer" *ngIf="activeNode as node">
     <!-- Top Info Card -->
     <div class="headerCard">
@@ -241,19 +273,12 @@
         {{ 'FINANCES.BUDGET.LINE_DETAILS_NO_HISTORY' | translate }}
       </p>
     </div>
-  </div>
-</ion-content>
 
-<ion-footer>
-  <ion-toolbar>
-    <div class="modalFooterActions">
-      <ion-button fill="outline" color="ESNcyan" (click)="openLinkedItems()">
+    <div class="drawerLinkedAction" *ngIf="embeddedMode">
+      <ion-button fill="outline" color="ESNcyan" size="small" (click)="openLinkedItems()">
         <ion-icon slot="start" name="layers-outline"></ion-icon>
         {{ 'FINANCES.BUDGET.VIEW_LINKED_ITEMS_TITLE' | translate }}
       </ion-button>
-      <ion-button fill="solid" color="primary" (click)="dismiss()">
-        {{ 'COMMON.CLOSE' | translate }}
-      </ion-button>
     </div>
-  </ion-toolbar>
-</ion-footer>
+  </div>
+</ng-template>

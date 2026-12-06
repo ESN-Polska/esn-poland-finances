@@ -1,3 +1,8 @@
+:host-context(.workspaceRightDrawer) {
+  display: block;
+  height: 100%;
+}
+
 .modalContent {
   --background: var(--bg-body, #f8fafc);
 }

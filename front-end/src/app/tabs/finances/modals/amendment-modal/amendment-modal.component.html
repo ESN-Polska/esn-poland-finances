@@ -40,14 +40,12 @@
 
     <div class="formField">
       <label class="fieldLabel">{{ 'FINANCES.MODALS.AMENDMENT.JUSTIFICATION' | translate }}</label>
-      <ion-item lines="none" class="inputItem textareaItem">
-        <ion-textarea
-          [(ngModel)]="description"
-          [autoGrow]="true"
-          rows="2"
-          [placeholder]="'FINANCES.MODALS.AMENDMENT.JUSTIFICATION_PH' | translate"
-        ></ion-textarea>
-      </ion-item>
+      <textarea
+        class="stdTextarea"
+        rows="3"
+        [(ngModel)]="description"
+        [placeholder]="'FINANCES.MODALS.AMENDMENT.JUSTIFICATION_PH' | translate"
+      ></textarea>
     </div>
 
     <!-- Lines table/list -->
@@ -135,14 +133,12 @@
               <label class="fieldLabelSub">
                 {{ 'FINANCES.MODALS.AMENDMENT.LINE_JUSTIFICATION' | translate }}
               </label>
-              <ion-item lines="none" class="inputItem smallTextarea">
-                <ion-textarea
-                  [(ngModel)]="it.justification"
-                  [autoGrow]="true"
-                  rows="1"
-                  [placeholder]="'FINANCES.MODALS.AMENDMENT.LINE_JUSTIFICATION_PH' | translate"
-                ></ion-textarea>
-              </ion-item>
+              <textarea
+                class="stdTextarea compactTextarea"
+                rows="2"
+                [(ngModel)]="it.justification"
+                [placeholder]="'FINANCES.MODALS.AMENDMENT.LINE_JUSTIFICATION_PH' | translate"
+              ></textarea>
             </div>
           </div>
         </ng-container>
@@ -219,14 +215,12 @@
               <!-- Justification -->
               <div class="cardField fullWidth">
                 <label>{{ 'FINANCES.MODALS.AMENDMENT.LINE_JUSTIFICATION' | translate }}</label>
-                <ion-item lines="none" class="inputItem smallTextarea">
-                  <ion-textarea
-                    [(ngModel)]="it.justification"
-                    [autoGrow]="true"
-                    rows="1"
-                    [placeholder]="'FINANCES.MODALS.AMENDMENT.LINE_JUSTIFICATION_PH' | translate"
-                  ></ion-textarea>
-                </ion-item>
+                <textarea
+                  class="stdTextarea compactTextarea"
+                  rows="2"
+                  [(ngModel)]="it.justification"
+                  [placeholder]="'FINANCES.MODALS.AMENDMENT.LINE_JUSTIFICATION_PH' | translate"
+                ></textarea>
               </div>
             </div>
           </div>

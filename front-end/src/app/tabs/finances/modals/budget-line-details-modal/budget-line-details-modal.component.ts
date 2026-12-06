@@ -1,4 +1,4 @@
-import { Component, Input, inject } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, Output, SimpleChanges, inject } from '@angular/core';
 import { ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import {
@@ -14,6 +14,7 @@ import {
   isBudgetLine
 } from '@models/annual-budget.model';
 import { AppService } from '../../../../app.service';
+import { FinancesDrawerEditor } from '../../utils/finances-drawer.util';
 
 export interface LineAmendmentEntry {
   resolutionLabel: string;
@@ -31,7 +32,7 @@ export interface LineAmendmentEntry {
   templateUrl: './budget-line-details-modal.component.html',
   styleUrls: ['./budget-line-details-modal.component.scss']
 })
-export class BudgetLineDetailsModalComponent {
+export class BudgetLineDetailsModalComponent implements OnChanges, FinancesDrawerEditor {
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
   private translate = inject(TranslateService);
@@ -60,6 +61,10 @@ export class BudgetLineDetailsModalComponent {
   @Input() onSaveCodeRename?: (
     newCode: string
   ) => Promise<void | { budget?: AnnualBudget | null; line?: BudgetLineItem }>;
+  @Input() embeddedMode: boolean = false;
+
+  @Output() openLinkedItemsRequested = new EventEmitter<void>();
+  @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean }>();
 
   public editingMetadata: boolean = false;
   public savingMetadata: boolean = false;
@@ -70,6 +75,34 @@ export class BudgetLineDetailsModalComponent {
   public editingCode: boolean = false;
   public savingCode: boolean = false;
   public codeDraft: string = '';
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (
+      (changes['line'] && !changes['line'].firstChange) ||
+      (changes['group'] && !changes['group'].firstChange) ||
+      (changes['year'] && !changes['year'].firstChange)
+    ) {
+      this.editingMetadata = false;
+      this.editingCode = false;
+      this.savingMetadata = false;
+      this.savingCode = false;
+    }
+  }
+
+  public hasUnsavedChanges(): boolean {
+    return this.editingMetadata || this.editingCode;
+  }
+
+  public async saveAndReturn(): Promise<boolean> {
+    if (this.editingCode) {
+      await this.saveCodeRename();
+      if (this.editingCode) return false;
+    }
+    if (this.editingMetadata) {
+      await this.saveMetadata();
+    }
+    return !this.editingCode && !this.editingMetadata;
+  }
 
   get isGroupMode(): boolean {
     return Boolean(this.group && !this.line);
@@ -332,10 +365,18 @@ export class BudgetLineDetailsModalComponent {
   }
 
   public openLinkedItems(): void {
-    this.modalCtrl.dismiss({ openLinkedItems: true });
+    if (this.embeddedMode) {
+      this.openLinkedItemsRequested.emit();
+    } else {
+      this.modalCtrl.dismiss({ openLinkedItems: true });
+    }
   }
 
   public dismiss(): void {
-    this.modalCtrl.dismiss();
+    if (this.embeddedMode) {
+      this.closedPanel.emit({});
+    } else {
+      this.modalCtrl.dismiss();
+    }
   }
 }

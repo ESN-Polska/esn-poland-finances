@@ -1,15 +1,45 @@
-<ion-header>
-  <ion-toolbar color="ideaToolbar">
-    <ion-title>{{ (isNew ? 'FINANCES.MODALS.BUDGET_GROUP.TITLE_NEW' : 'FINANCES.MODALS.BUDGET_GROUP.TITLE_EDIT') | translate:{ name: (namePl || nameEn) } }}</ion-title>
-    <ion-buttons slot="end">
-      <ion-button (click)="close()">
-        <ion-icon slot="icon-only" name="close-outline"></ion-icon>
-      </ion-button>
-    </ion-buttons>
-  </ion-toolbar>
-</ion-header>
+<app-finances-drawer-shell
+  *ngIf="embeddedMode; else standardModalTpl"
+  [title]="(isNew ? 'FINANCES.MODALS.BUDGET_GROUP.TITLE_NEW' : 'FINANCES.MODALS.BUDGET_GROUP.TITLE_EDIT') | translate:{ name: (namePl || nameEn) }"
+  [isDirty]="hasUnsavedChanges()"
+  [showPaneSwitch]="false"
+  [showNavigation]="false"
+  [saveLabel]="'COMMON.SAVE' | translate"
+  (closeClicked)="close()"
+  (saveClicked)="save()"
+>
+  <div class="drawerPadWrap">
+    <ng-container *ngTemplateOutlet="groupFormBodyTpl"></ng-container>
+  </div>
+</app-finances-drawer-shell>
 
-<ion-content class="ion-padding groupModalContent">
+<ng-template #standardModalTpl>
+  <ion-header>
+    <ion-toolbar color="ideaToolbar">
+      <ion-title>{{ (isNew ? 'FINANCES.MODALS.BUDGET_GROUP.TITLE_NEW' : 'FINANCES.MODALS.BUDGET_GROUP.TITLE_EDIT') | translate:{ name: (namePl || nameEn) } }}</ion-title>
+      <ion-buttons slot="end">
+        <ion-button (click)="close()">
+          <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+        </ion-button>
+      </ion-buttons>
+    </ion-toolbar>
+  </ion-header>
+
+  <ion-content class="ion-padding groupModalContent">
+    <ng-container *ngTemplateOutlet="groupFormBodyTpl"></ng-container>
+    <div class="modalActions">
+      <ion-button fill="outline" color="medium" (click)="close()">
+        {{ 'COMMON.CANCEL' | translate }}
+      </ion-button>
+      <ion-button fill="solid" color="primary" (click)="save()">
+        <ion-icon slot="start" name="checkmark-outline"></ion-icon>
+        {{ 'COMMON.SAVE' | translate }}
+      </ion-button>
+    </div>
+  </ion-content>
+</ng-template>
+
+<ng-template #groupFormBodyTpl>
   <div class="groupModalWrapper">
     <p class="categoryContext" *ngIf="categoryName">
       <ion-icon name="folder-outline"></ion-icon>
@@ -43,27 +73,23 @@
     <!-- Description PL -->
     <div class="fieldCol">
       <label>{{ 'FINANCES.MODALS.BUDGET_LINE.DESC_PL' | translate }}</label>
-      <ion-item lines="none" class="inputItem textareaItem">
-        <ion-textarea
-          [(ngModel)]="descriptionPl"
-          [autoGrow]="true"
-          rows="2"
-          [placeholder]="'FINANCES.MODALS.BUDGET_LINE.DESC_PL_PH' | translate"
-        ></ion-textarea>
-      </ion-item>
+      <textarea
+        class="stdTextarea"
+        rows="3"
+        [(ngModel)]="descriptionPl"
+        [placeholder]="'FINANCES.MODALS.BUDGET_LINE.DESC_PL_PH' | translate"
+      ></textarea>
     </div>
 
     <!-- Description EN -->
     <div class="fieldCol">
       <label>{{ 'FINANCES.MODALS.BUDGET_LINE.DESC_EN' | translate }}</label>
-      <ion-item lines="none" class="inputItem textareaItem">
-        <ion-textarea
-          [(ngModel)]="descriptionEn"
-          [autoGrow]="true"
-          rows="2"
-          [placeholder]="'FINANCES.MODALS.BUDGET_LINE.DESC_EN_PH' | translate"
-        ></ion-textarea>
-      </ion-item>
+      <textarea
+        class="stdTextarea"
+        rows="3"
+        [(ngModel)]="descriptionEn"
+        [placeholder]="'FINANCES.MODALS.BUDGET_LINE.DESC_EN_PH' | translate"
+      ></textarea>
     </div>
 
     <!-- Internal Notes -->
@@ -78,15 +104,5 @@
       </ion-item>
     </div>
 
-    <!-- Actions -->
-    <div class="modalActions">
-      <ion-button fill="outline" color="medium" (click)="close()">
-        {{ 'COMMON.CANCEL' | translate }}
-      </ion-button>
-      <ion-button fill="solid" color="primary" (click)="save()">
-        <ion-icon slot="start" name="checkmark-outline"></ion-icon>
-        {{ 'COMMON.SAVE' | translate }}
-      </ion-button>
-    </div>
   </div>
-</ion-content>
+</ng-template>

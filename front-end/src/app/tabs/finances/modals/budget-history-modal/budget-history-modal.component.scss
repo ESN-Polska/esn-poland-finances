@@ -1,3 +1,12 @@
+:host-context(.workspaceRightDrawer) {
+  display: block;
+  height: 100%;
+}
+
+.drawerHistoryPad {
+  padding: 16px;
+}
+
 .historyModalContent {
   --background: var(--ion-background-color, #ffffff);
 }
@@ -98,6 +107,7 @@
 
 .timelineCardContent {
   flex-grow: 1;
+  min-width: 0;
   background: var(--ion-color-step-50, #f8fafc);
   border: 1px solid var(--ion-color-step-200, #e2e8f0);
   border-radius: 12px;
@@ -189,7 +199,7 @@
 
 .totalsRibbon {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 10px;
   background: var(--ion-background-color, #ffffff);
   border: 1px solid var(--ion-color-step-150, #e2e8f0);

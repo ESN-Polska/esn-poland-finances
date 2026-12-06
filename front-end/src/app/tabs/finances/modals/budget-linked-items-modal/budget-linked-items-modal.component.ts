@@ -1,4 +1,4 @@
-import { Component, Input, OnInit, inject } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { AnnualBudget, BudgetLineType } from '@models/annual-budget.model';
@@ -36,7 +36,7 @@ export interface LinkedFilterChip {
   templateUrl: './budget-linked-items-modal.component.html',
   styleUrls: ['./budget-linked-items-modal.component.scss']
 })
-export class BudgetLinkedItemsModalComponent implements OnInit {
+export class BudgetLinkedItemsModalComponent implements OnInit, OnChanges {
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
   private financesService = inject(FinancesService);
@@ -55,6 +55,9 @@ export class BudgetLinkedItemsModalComponent implements OnInit {
   @Input() budget?: AnnualBudget | null;
   @Input() canEdit: boolean = true;
   @Input() isArchived: boolean = false;
+  @Input() embeddedMode: boolean = false;
+
+  @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean }>();
 
   public loading: boolean = true;
   public loadError: boolean = false;
@@ -73,6 +76,20 @@ export class BudgetLinkedItemsModalComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadData();
+  }
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (
+      (changes['code'] && !changes['code'].firstChange) ||
+      (changes['targets'] && !changes['targets'].firstChange) ||
+      (changes['title'] && !changes['title'].firstChange) ||
+      (changes['year'] && !changes['year'].firstChange)
+    ) {
+      this.searchQuery = '';
+      this.selectedKind = 'ALL';
+      this.hasModifiedData = false;
+      void this.loadData(false);
+    }
   }
 
   get displayCodeLabel(): string {
@@ -295,31 +312,33 @@ export class BudgetLinkedItemsModalComponent implements OnInit {
   }
 
   public async jumpToItem(item: LinkedBudgetObjectItem): Promise<void> {
-    await this.modalCtrl.dismiss({ needsReload: this.hasModifiedData });
+    if (!this.embeddedMode) {
+      await this.modalCtrl.dismiss({ needsReload: this.hasModifiedData });
+    }
     switch (item.kind) {
       case 'DOCUMENT':
-        this.navService.jumpToDocument(item.id, Number(item.rawRef?.year) || this.year);
+        this.navService.jumpToDocument(item.id, Number(item.rawRef?.year) || this.year, { openEditor: true });
         break;
       case 'FISCAL_DAILY':
-        this.navService.jumpToFiscal(item.id, Number(item.parentFiscalMonth?.year) || this.year);
+        this.navService.jumpToFiscal(item.id, Number(item.parentFiscalMonth?.year) || this.year, { openEditor: true });
         break;
       case 'TRANSACTION':
-        this.navService.jumpToTransaction(item.id, Number(item.rawRef?.year) || this.year);
+        this.navService.jumpToTransaction(item.id, Number(item.rawRef?.year) || this.year, { openEditor: true });
         break;
       case 'DELEGATION':
-        this.navService.jumpToDelegation(item.id, this.year);
+        this.navService.jumpToDelegation(item.id, this.year, { openEditor: true });
         break;
       case 'ADVANCE':
-        this.navService.jumpToAdvance(item.id, this.year);
+        this.navService.jumpToAdvance(item.id, this.year, { openEditor: true });
         break;
       case 'SUB_BUDGET':
-        this.navService.jumpToMeeting(item.id, this.year);
+        this.navService.jumpToMeeting(item.id, this.year, { openEditor: true });
         break;
       case 'TRANSFER':
-        this.navService.jumpToTransfer(item.id, this.year);
+        this.navService.jumpToTransfer(item.id, this.year, { openEditor: true });
         break;
       case 'DEPOSIT':
-        this.navService.jumpToDeposit(item.id, this.year);
+        this.navService.jumpToDeposit(item.id, this.year, { openEditor: true });
         break;
     }
   }
@@ -449,6 +468,10 @@ export class BudgetLinkedItemsModalComponent implements OnInit {
   }
 
   public dismiss(): void {
-    this.modalCtrl.dismiss({ needsReload: this.hasModifiedData });
+    if (this.embeddedMode) {
+      this.closedPanel.emit({ externalChanges: this.hasModifiedData });
+    } else {
+      this.modalCtrl.dismiss({ needsReload: this.hasModifiedData });
+    }
   }
 }

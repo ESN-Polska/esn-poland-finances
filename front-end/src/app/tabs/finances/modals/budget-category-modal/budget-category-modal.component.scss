@@ -96,22 +96,26 @@
   border-radius: 10px;
   --padding-start: 12px;
   --padding-end: 12px;
+}
 
-  &.textareaItem {
-    --padding-top: 0;
-    --padding-bottom: 0;
-    --min-height: unset;
-    align-items: flex-start;
+.stdTextarea {
+  width: 100%;
+  min-height: 76px;
+  padding: 10px 12px;
+  border: 1px solid var(--ion-color-step-200, #e2e8f0);
+  border-radius: 10px;
+  background: var(--ion-color-step-50, #f8fafc);
+  color: var(--ion-color-step-900, #0f172a);
+  font-family: inherit;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  outline: none;
+  box-sizing: border-box;
+  resize: vertical;
+  transition: border-color 0.15s ease;
 
-    ion-textarea {
-      --padding-top: 8px;
-      --padding-bottom: 8px;
-      --padding-start: 0;
-      --padding-end: 0;
-      margin: 0;
-      font-size: 0.9rem;
-      line-height: 1.4;
-    }
+  &:focus {
+    border-color: var(--ion-color-primary, #00aeef);
   }
 }
 
@@ -164,6 +168,12 @@ body.dark {
 
   .inputItem {
     --background: rgba(255, 255, 255, 0.05);
+    border-color: rgba(255, 255, 255, 0.12);
+    color: #f8fafc;
+  }
+
+  .stdTextarea {
+    background: rgba(255, 255, 255, 0.05);
     border-color: rgba(255, 255, 255, 0.12);
     color: #f8fafc;
   }

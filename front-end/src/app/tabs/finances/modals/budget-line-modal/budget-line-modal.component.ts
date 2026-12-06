@@ -1,4 +1,4 @@
-import { Component, Input, OnInit, inject } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import {
@@ -8,13 +8,14 @@ import {
   isBudgetDeltaUnfavorable
 } from '@models/annual-budget.model';
 import { parseLocaleNumber } from '../../../../utils/number-utils';
+import { FinancesDrawerEditor } from '../../utils/finances-drawer.util';
 
 @Component({
   selector: 'app-budget-line-modal',
   templateUrl: './budget-line-modal.component.html',
   styleUrls: ['./budget-line-modal.component.scss']
 })
-export class BudgetLineModalComponent implements OnInit {
+export class BudgetLineModalComponent implements OnInit, OnChanges, FinancesDrawerEditor {
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
   private translate = inject(TranslateService);
@@ -29,6 +30,12 @@ export class BudgetLineModalComponent implements OnInit {
   @Input() isAmending: boolean = false;
   @Input() currentApprovedAmount: number = 0;
   @Input() initialJustification: string = '';
+  @Input() embeddedMode: boolean = false;
+
+  @Output() savedLine = new EventEmitter<{ line: BudgetLineItem; justification: string }>();
+  @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean }>();
+
+  private initialSnapshot: string = '';
 
   code: string = '';
   namePl: string = '';
@@ -57,6 +64,20 @@ export class BudgetLineModalComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.initFromInputs();
+  }
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (
+      (changes['lineItem'] && !changes['lineItem'].firstChange) ||
+      (changes['isNew'] && !changes['isNew'].firstChange) ||
+      (changes['lineType'] && !changes['lineType'].firstChange)
+    ) {
+      this.initFromInputs();
+    }
+  }
+
+  private initFromInputs(): void {
     if (this.lineItem) {
       this.code = this.lineItem.code;
       this.namePl = this.lineItem.name?.pl || '';
@@ -67,17 +88,51 @@ export class BudgetLineModalComponent implements OnInit {
       this.notes = this.lineItem.notes || '';
     } else {
       this.code = '';
+      this.namePl = '';
+      this.nameEn = '';
+      this.plannedAmount = 0;
+      this.descriptionPl = '';
+      this.descriptionEn = '';
+      this.notes = '';
     }
-    if (this.initialJustification) {
-      this.justification = this.initialJustification;
-    }
+    this.justification = this.initialJustification || '';
+    this.initialSnapshot = this.buildSnapshot();
+  }
+
+  private buildSnapshot(): string {
+    return JSON.stringify({
+      code: (this.code || '').trim(),
+      namePl: (this.namePl || '').trim(),
+      nameEn: (this.nameEn || '').trim(),
+      plannedAmount: String(this.plannedAmount ?? ''),
+      descriptionPl: (this.descriptionPl || '').trim(),
+      descriptionEn: (this.descriptionEn || '').trim(),
+      notes: (this.notes || '').trim(),
+      justification: (this.justification || '').trim()
+    });
+  }
+
+  public hasUnsavedChanges(): boolean {
+    return this.buildSnapshot() !== this.initialSnapshot;
+  }
+
+  public async saveAndReturn(): Promise<boolean> {
+    return this.saveInternal();
   }
 
   close(): void {
-    this.modalCtrl.dismiss();
+    if (this.embeddedMode) {
+      this.closedPanel.emit({});
+    } else {
+      this.modalCtrl.dismiss();
+    }
   }
 
   async save(): Promise<void> {
+    await this.saveInternal();
+  }
+
+  private async saveInternal(): Promise<boolean> {
     const trimmedCode = this.code?.trim();
     if (!trimmedCode) {
       const toast = await this.toastCtrl.create({
@@ -86,7 +141,7 @@ export class BudgetLineModalComponent implements OnInit {
         color: 'warning'
       });
       await toast.present();
-      return;
+      return false;
     }
 
     if (this.isCodeEditable) {
@@ -98,7 +153,7 @@ export class BudgetLineModalComponent implements OnInit {
           color: 'warning'
         });
         await toast.present();
-        return;
+        return false;
       }
 
       const normalizedCode = trimmedCode.toLowerCase();
@@ -109,7 +164,7 @@ export class BudgetLineModalComponent implements OnInit {
           color: 'warning'
         });
         await toast.present();
-        return;
+        return false;
       }
     }
 
@@ -120,7 +175,7 @@ export class BudgetLineModalComponent implements OnInit {
         color: 'warning'
       });
       await toast.present();
-      return;
+      return false;
     }
 
     const parsedAmount = parseLocaleNumber(this.plannedAmount) || 0;
@@ -153,6 +208,12 @@ export class BudgetLineModalComponent implements OnInit {
       notes: this.notes.trim()
     };
 
-    this.modalCtrl.dismiss({ line: resultLine, justification: this.justification });
+    if (this.embeddedMode) {
+      this.initialSnapshot = this.buildSnapshot();
+      this.savedLine.emit({ line: resultLine, justification: this.justification });
+    } else {
+      this.modalCtrl.dismiss({ line: resultLine, justification: this.justification });
+    }
+    return true;
   }
 }

@@ -35,6 +35,9 @@
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
 
   .budgetTitleBlock {
+    flex: 1 1 240px;
+    min-width: 0;
+
     .titleRow {
       display: flex;
       align-items: center;
@@ -311,12 +314,16 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 14px;
     margin-bottom: 12px;
 
     .obTitle {
       display: flex;
       align-items: center;
+      flex-wrap: wrap;
       gap: 8px;
+      min-width: 0;
 
       ion-icon {
         color: var(--ion-color-primary, #00aeef);
@@ -353,7 +360,10 @@
 
     .editBtnsGroup {
       display: flex;
+      align-items: center;
+      flex-wrap: wrap;
       gap: 8px;
+      max-width: 100%;
     }
   }
 
@@ -702,6 +712,7 @@
     overflow-x: auto;
     overflow-y: hidden;
     -webkit-overflow-scrolling: touch;
+    touch-action: pan-x pan-y;
 
     &::-webkit-scrollbar {
       height: 6px;
@@ -751,6 +762,7 @@
 
       .catDragHandle {
         cursor: grab;
+        touch-action: none;
         display: flex;
         align-items: center;
         color: var(--ion-color-step-400, #94a3b8);
@@ -1037,6 +1049,7 @@
 
       .itemDragHandle {
         cursor: grab;
+        touch-action: none;
         display: flex;
         align-items: center;
         color: var(--ion-color-step-400, #94a3b8);
@@ -1401,7 +1414,23 @@
   }
 
   &.highlightedRow {
-    animation: highlightRowFade 4s ease-out forwards;
+    animation: highlightRowFade 1.2s ease-out forwards;
+  }
+
+  &.markedForRemoval {
+    background: rgba(239, 68, 68, 0.04);
+
+    .cellCode .lineCodeTag,
+    .cellName .lineName .lineNameLabel,
+    .cellNum {
+      text-decoration: line-through;
+      opacity: 0.62;
+    }
+
+    .cellNum.cellActual,
+    .cellNum.cellCurrentPlan {
+      opacity: 0.72;
+    }
   }
 
   .cellDragHandle {
@@ -1414,6 +1443,7 @@
 
     .itemDragHandle {
       cursor: grab;
+      touch-action: none;
       color: var(--ion-color-step-400, #94a3b8);
       font-size: 1.15rem;
 
@@ -2124,13 +2154,21 @@ body.dark {
     display: flex;
     align-items: center;
     gap: 14px;
+    flex: 1 1 240px;
+    min-width: 0;
 
-    .snapshotBannerIcon ion-icon {
-      font-size: 2rem;
-      color: #818cf8;
+    .snapshotBannerIcon {
+      flex-shrink: 0;
+
+      ion-icon {
+        font-size: 2rem;
+        color: #818cf8;
+      }
     }
 
     .snapshotBannerText {
+      min-width: 0;
+
       h4 {
         margin: 0;
         font-size: 1.05rem;
@@ -2147,14 +2185,28 @@ body.dark {
   }
 
   .snapshotBannerActions {
+    display: flex;
+    flex-wrap: wrap;
+    max-width: 100%;
+
     .exitSnapBtn {
       --background: rgba(255, 255, 255, 0.15);
       --color: #ffffff;
       --border-radius: 8px;
       font-weight: 600;
+      text-transform: none;
+      margin: 0;
 
       &:hover {
         --background: rgba(255, 255, 255, 0.25);
+      }
+    }
+
+    @media (max-width: 640px) {
+      width: 100%;
+
+      .exitSnapBtn {
+        width: 100%;
       }
     }
   }
@@ -2168,7 +2220,7 @@ body.dark {
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 16px;
+  gap: 14px 16px;
   background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
   border: 1px solid #fcd34d;
   border-left: 6px solid #f59e0b;
@@ -2180,13 +2232,21 @@ body.dark {
     display: flex;
     align-items: center;
     gap: 14px;
+    flex: 1 1 260px;
+    min-width: 0;
 
-    .draftBannerIcon ion-icon {
-      font-size: 2rem;
-      color: #d97706;
+    .draftBannerIcon {
+      flex-shrink: 0;
+
+      ion-icon {
+        font-size: 2rem;
+        color: #d97706;
+      }
     }
 
     .draftBannerText {
+      min-width: 0;
+
       h4 {
         margin: 0;
         font-size: 1rem;
@@ -2205,16 +2265,54 @@ body.dark {
   .draftBannerActions {
     display: flex;
     align-items: center;
-    gap: 10px;
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    max-width: 100%;
 
-    .resumeDraftBtn {
-      --border-radius: 8px;
-      font-weight: 600;
-    }
-
+    .resumeDraftBtn,
     .discardDraftBtn {
       --border-radius: 8px;
       font-weight: 600;
+      text-transform: none;
+      margin: 0;
+    }
+  }
+
+  @media (max-width: 640px) {
+    padding: 12px 14px;
+    gap: 12px;
+
+    .draftBannerContent {
+      align-items: flex-start;
+      gap: 10px;
+
+      .draftBannerIcon ion-icon {
+        font-size: 1.55rem;
+      }
+    }
+
+    .draftBannerActions {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+
+      ion-button {
+        width: 100%;
+        height: auto;
+        min-height: 36px;
+        --padding-start: 10px;
+        --padding-end: 10px;
+        font-size: 0.8rem;
+        margin: 0;
+
+        &::part(native) {
+          white-space: normal;
+          line-height: 1.2;
+          padding-top: 6px;
+          padding-bottom: 6px;
+        }
+      }
     }
   }
 }
@@ -2235,9 +2333,8 @@ body.dark {
 
   .amendToolbarHeader {
     display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
+    flex-direction: column;
+    align-items: stretch;
     gap: 12px;
 
     .amendModeTitle {
@@ -2262,10 +2359,24 @@ body.dark {
 
       .amendTitleText {
         h3 {
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 8px;
           margin: 0;
           font-size: 1.15rem;
           font-weight: 700;
           color: var(--ion-color-step-900, #0f172a);
+        }
+
+        .amendUnsavedBadge {
+          font-size: 0.72rem;
+          font-weight: 700;
+          padding: 2px 8px;
+          border-radius: 999px;
+          background: rgba(245, 158, 11, 0.16);
+          color: #b45309;
+          border: 1px solid rgba(245, 158, 11, 0.35);
         }
 
         p {
@@ -2279,14 +2390,90 @@ body.dark {
     .amendToolbarActions {
       display: flex;
       align-items: center;
-      gap: 8px;
+      justify-content: space-between;
+      gap: 8px 12px;
       flex-wrap: wrap;
+      width: 100%;
+
+      .amendActionsGroup {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .amendPrimaryActions {
+        margin-left: auto;
+        gap: 10px;
+      }
 
       ion-button {
         --border-radius: 8px;
+        --padding-start: 12px;
+        --padding-end: 12px;
+        height: 34px;
+        min-height: 34px;
         font-weight: 600;
-        font-size: 0.85rem;
+        font-size: 0.82rem;
+        text-transform: none;
+        letter-spacing: 0.01em;
         margin: 0;
+      }
+
+      @media (max-width: 640px) {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+
+        .amendSecondaryActions {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 8px;
+
+          .exitAmendBtn {
+            grid-column: 1 / -1;
+          }
+        }
+
+        .amendPrimaryActions {
+          margin-left: 0;
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 8px;
+        }
+
+        ion-button {
+          width: 100%;
+          --padding-start: 8px;
+          --padding-end: 8px;
+          height: 36px;
+          min-height: 36px;
+          font-size: 0.8rem;
+        }
+      }
+    }
+  }
+
+  @media (max-width: 640px) {
+    padding: 12px 14px;
+    gap: 10px;
+
+    .amendToolbarHeader .amendModeTitle {
+      align-items: flex-start;
+      gap: 10px;
+
+      .amendIconBadge {
+        width: 34px;
+        height: 34px;
+        flex-shrink: 0;
+
+        ion-icon {
+          font-size: 1.15rem;
+        }
+      }
+
+      .amendTitleText h3 {
+        font-size: 1.02rem;
       }
     }
   }
@@ -2299,11 +2486,22 @@ body.dark {
     border-top: 1px dashed var(--ion-color-step-200, #e2e8f0);
 
     @media (max-width: 900px) {
-      grid-template-columns: repeat(2, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
     }
 
-    @media (max-width: 500px) {
-      grid-template-columns: 1fr;
+    @media (max-width: 640px) {
+      .deltaCard {
+        padding: 8px 10px;
+
+        .deltaLabel {
+          font-size: 0.68rem;
+        }
+
+        .deltaValue {
+          font-size: 0.96rem;
+        }
+      }
     }
 
     .deltaCard {
@@ -2382,6 +2580,55 @@ body.dark {
     color: #b91c1c;
     border-color: rgba(239, 68, 68, 0.3);
   }
+
+  &.removed {
+    background: rgba(239, 68, 68, 0.14);
+    color: #b91c1c;
+    border-color: rgba(239, 68, 68, 0.38);
+    text-decoration: none;
+  }
+}
+
+.removePendingBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  margin-left: 8px;
+  vertical-align: middle;
+  background: rgba(239, 68, 68, 0.14);
+  color: #b91c1c;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  text-decoration: none;
+
+  ion-icon {
+    font-size: 0.82rem;
+  }
+}
+
+.groupBlock.markedForRemoval {
+  border-color: rgba(239, 68, 68, 0.28);
+
+  > .groupBar {
+    background: rgba(239, 68, 68, 0.07);
+
+    .groupName {
+      color: var(--ion-color-step-600, #64748b);
+    }
+
+    .groupNumberBadge,
+    .groupName > :not(.removePendingBadge) {
+      text-decoration: line-through;
+    }
+
+    .cellNum {
+      text-decoration: line-through;
+      opacity: 0.65;
+    }
+  }
 }
 
 /* Dark mode overrides for new elements */
@@ -2458,6 +2705,11 @@ body.dark {
     .amendTitleText h3 {
       color: #f8fafc;
     }
+    .amendUnsavedBadge {
+      background: rgba(245, 158, 11, 0.22);
+      color: #fbbf24;
+      border-color: rgba(245, 158, 11, 0.45);
+    }
     .amendTitleText p {
       color: #94a3b8;
     }
@@ -2505,6 +2757,26 @@ body.dark {
       color: #f87171;
       border-color: rgba(239, 68, 68, 0.4);
     }
+
+    &.removed {
+      background: rgba(239, 68, 68, 0.24);
+      color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.45);
+    }
+  }
+
+  .removePendingBadge {
+    background: rgba(239, 68, 68, 0.24);
+    color: #fca5a5;
+    border-color: rgba(239, 68, 68, 0.45);
+  }
+
+  .budgetLineRow.markedForRemoval {
+    background: rgba(239, 68, 68, 0.07);
+  }
+
+  .groupBlock.markedForRemoval > .groupBar {
+    background: rgba(239, 68, 68, 0.11);
   }
 }
 
@@ -3043,7 +3315,7 @@ body.dark {
             }
 
             &.highlightedRow {
-              animation: highlightRowFade 4s ease-out forwards;
+              animation: highlightRowFade 1.2s ease-out forwards;
             }
 
             .emptyOobCell {
@@ -3067,6 +3339,7 @@ body.dark {
 
                 .oobDragHandle {
                   cursor: grab;
+                  touch-action: none;
                   display: inline-flex;
                   align-items: center;
                   justify-content: center;

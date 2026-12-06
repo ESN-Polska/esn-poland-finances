@@ -61,27 +61,23 @@
     <!-- Optional result narrative explanation (PL) -->
     <div class="fieldCol">
       <label>{{ 'FINANCES.MODALS.BUDGET_CATEGORY.EXPLANATION_PL' | translate }}</label>
-      <ion-item lines="none" class="inputItem textareaItem">
-        <ion-textarea
-          [(ngModel)]="explanationPl"
-          [autoGrow]="true"
-          rows="3"
-          [placeholder]="'FINANCES.MODALS.BUDGET_CATEGORY.EXPLANATION_PL_PH' | translate"
-        ></ion-textarea>
-      </ion-item>
+      <textarea
+        class="stdTextarea"
+        rows="3"
+        [(ngModel)]="explanationPl"
+        [placeholder]="'FINANCES.MODALS.BUDGET_CATEGORY.EXPLANATION_PL_PH' | translate"
+      ></textarea>
     </div>
 
     <!-- Optional result narrative explanation (EN) -->
     <div class="fieldCol">
       <label>{{ 'FINANCES.MODALS.BUDGET_CATEGORY.EXPLANATION_EN' | translate }}</label>
-      <ion-item lines="none" class="inputItem textareaItem">
-        <ion-textarea
-          [(ngModel)]="explanationEn"
-          [autoGrow]="true"
-          rows="3"
-          [placeholder]="'FINANCES.MODALS.BUDGET_CATEGORY.EXPLANATION_EN_PH' | translate"
-        ></ion-textarea>
-      </ion-item>
+      <textarea
+        class="stdTextarea"
+        rows="3"
+        [(ngModel)]="explanationEn"
+        [placeholder]="'FINANCES.MODALS.BUDGET_CATEGORY.EXPLANATION_EN_PH' | translate"
+      ></textarea>
     </div>
 
     <!-- Actions -->

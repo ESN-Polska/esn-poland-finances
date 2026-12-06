@@ -10,7 +10,8 @@ import {
   BudgetLineType,
   BudgetAmendmentType,
   isBudgetDeltaFavorable,
-  isBudgetDeltaUnfavorable
+  isBudgetDeltaUnfavorable,
+  stripRemovedAmendmentNodes
 } from '@models/annual-budget.model';
 import { parseLocaleNumber } from '../../../../utils/number-utils';
 
@@ -283,10 +284,11 @@ export class AmendmentModalComponent implements OnInit {
         createdAt: new Date().toISOString()
       };
 
+      const sanitizedCategories = this.draftCategories ? stripRemovedAmendmentNodes(this.draftCategories) : undefined;
       const updatedBudget = await this.financesService.adoptAmendment(
         this.year,
         amendment,
-        this.draftCategories
+        sanitizedCategories
       );
 
       await loading.dismiss();

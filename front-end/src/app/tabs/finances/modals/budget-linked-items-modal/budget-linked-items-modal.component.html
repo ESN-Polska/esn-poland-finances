@@ -1,17 +1,44 @@
-<ion-header>
-  <ion-toolbar color="ideaToolbar">
-    <ion-title>
-      {{ 'FINANCES.BUDGET.LINKED_MODAL_TITLE' | translate:{ title: title || code || '' } }}
-    </ion-title>
-    <ion-buttons slot="end">
-      <ion-button (click)="dismiss()">
-        <ion-icon slot="icon-only" name="close-outline"></ion-icon>
-      </ion-button>
-    </ion-buttons>
-  </ion-toolbar>
-</ion-header>
+<app-finances-drawer-shell
+  *ngIf="embeddedMode; else standardModalTpl"
+  [title]="'FINANCES.BUDGET.LINKED_MODAL_TITLE' | translate:{ title: title || code || '' }"
+  [showPaneSwitch]="false"
+  [showNavigation]="false"
+  [showSaveButton]="false"
+  (closeClicked)="dismiss()"
+>
+  <ng-container *ngTemplateOutlet="linkedItemsBodyTpl"></ng-container>
+</app-finances-drawer-shell>
 
-<ion-content class="modalContent">
+<ng-template #standardModalTpl>
+  <ion-header>
+    <ion-toolbar color="ideaToolbar">
+      <ion-title>
+        {{ 'FINANCES.BUDGET.LINKED_MODAL_TITLE' | translate:{ title: title || code || '' } }}
+      </ion-title>
+      <ion-buttons slot="end">
+        <ion-button (click)="dismiss()">
+          <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+        </ion-button>
+      </ion-buttons>
+    </ion-toolbar>
+  </ion-header>
+
+  <ion-content class="modalContent">
+    <ng-container *ngTemplateOutlet="linkedItemsBodyTpl"></ng-container>
+  </ion-content>
+
+  <ion-footer>
+    <ion-toolbar>
+      <div class="modalFooterActions">
+        <ion-button fill="solid" color="primary" (click)="dismiss()">
+          {{ 'COMMON.CLOSE' | translate }}
+        </ion-button>
+      </div>
+    </ion-toolbar>
+  </ion-footer>
+</ng-template>
+
+<ng-template #linkedItemsBodyTpl>
   <div class="linkedContainer">
     <!-- Header Summary Strip -->
     <div class="summaryBanner">
@@ -262,14 +289,4 @@
       </div>
     </div>
   </div>
-</ion-content>
-
-<ion-footer>
-  <ion-toolbar>
-    <div class="modalFooterActions">
-      <ion-button fill="solid" color="primary" (click)="dismiss()">
-        {{ 'COMMON.CLOSE' | translate }}
-      </ion-button>
-    </div>
-  </ion-toolbar>
-</ion-footer>
+</ng-template>

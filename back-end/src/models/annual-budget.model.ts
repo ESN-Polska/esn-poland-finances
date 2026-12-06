@@ -43,6 +43,8 @@ export interface BudgetLineItem {
   notes?: string;
   displayOrder?: number;
   isActive?: boolean;
+  /** Draft-only flag when marked for strikethrough removal in an active amendment draft */
+  markedForRemoval?: boolean;
 }
 
 export interface DynamicBudgetGroup {
@@ -69,6 +71,8 @@ export interface DynamicBudgetGroup {
   totalActual?: number;
   subtotalActual?: number;
   executionPercentage?: number;
+  /** Draft-only flag when marked for strikethrough removal in an active amendment draft */
+  markedForRemoval?: boolean;
 }
 
 export interface CategorySection {
@@ -119,6 +123,33 @@ export function isBudgetGroup(item: any): item is DynamicBudgetGroup {
 
 export function isBudgetLine(item: any): item is BudgetLineItem {
   return item && typeof item === 'object' && typeof (item as BudgetLineItem).code === 'string' && !Array.isArray((item as any).items);
+}
+
+/**
+ * Strips any draft-only markedForRemoval groups/lines when finalizing/adopting an amendment.
+ */
+export function stripRemovedAmendmentNodes(categories: DynamicBudgetCategory[]): DynamicBudgetCategory[] {
+  const filterNodes = (items: (DynamicBudgetGroup | BudgetLineItem)[]): (DynamicBudgetGroup | BudgetLineItem)[] => {
+    const result: (DynamicBudgetGroup | BudgetLineItem)[] = [];
+    for (const item of items || []) {
+      if ((item as any).markedForRemoval) continue;
+      if (isBudgetGroup(item)) {
+        result.push({
+          ...item,
+          items: filterNodes(item.items || [])
+        });
+      } else {
+        result.push(item);
+      }
+    }
+    return result;
+  };
+
+  return (categories || []).map((cat) => ({
+    ...cat,
+    ...(cat.revenues ? { revenues: { ...cat.revenues, items: filterNodes(cat.revenues.items || []) } } : {}),
+    ...(cat.expenses ? { expenses: { ...cat.expenses, items: filterNodes(cat.expenses.items || []) } } : {})
+  }));
 }
 
 /**
@@ -385,7 +416,8 @@ export class AnnualBudget extends Resource {
         },
         notes: this.clean(it.notes, String, ''),
         displayOrder: this.clean(it.displayOrder, Number, idx),
-        items: children
+        items: children,
+        ...(it.markedForRemoval ? { markedForRemoval: true } : {})
       };
       return grp;
     } else {
@@ -407,7 +439,8 @@ export class AnnualBudget extends Resource {
         amendmentsDelta: this.clean(it.amendmentsDelta, Number, 0),
         notes: this.clean(it.notes, String, ''),
         displayOrder: this.clean(it.displayOrder, Number, idx),
-        isActive: it.isActive !== false
+        isActive: it.isActive !== false,
+        ...(it.markedForRemoval ? { markedForRemoval: true } : {})
       };
       return ln;
     }
@@ -660,7 +693,7 @@ export class AnnualBudget extends Resource {
           const lineType = it.type || defaultType;
           const key = it.code ? `${lineType}:${it.code.toLowerCase().trim()}` : '';
           const baseBudgeted = key && baseMap.has(key) ? (baseMap.get(key) as number) : 0;
-          const activePlanned = Number(it.plannedAmount ?? it.budgetedAmount) || 0;
+          const activePlanned = it.markedForRemoval ? 0 : (Number(it.plannedAmount ?? it.budgetedAmount) || 0);
           it.budgetedAmount = baseBudgeted;
           it.plannedAmount = activePlanned;
           it.amendmentsDelta = Math.round((activePlanned - baseBudgeted) * 100) / 100;
@@ -695,9 +728,18 @@ export class AnnualBudget extends Resource {
     if (isBudgetLine(node)) {
       if (node.isActive === false) return { planned: 0, actual: 0 };
       const baseBudgeted = Number(node.budgetedAmount ?? node.plannedAmount) || 0;
+      const actual = Number(node.actualAmount) || 0;
+      if (node.markedForRemoval) {
+        node.budgetedAmount = baseBudgeted;
+        node.plannedAmount = 0;
+        node.amendmentsDelta = Math.round((-baseBudgeted) * 100) / 100;
+        node.actualAmount = actual;
+        node.variance = -actual;
+        node.executionPercentage = 0;
+        return { planned: 0, actual };
+      }
       const delta = Number(node.amendmentsDelta) || 0;
       const activePlanned = baseBudgeted + delta;
-      const actual = Number(node.actualAmount) || 0;
 
       node.budgetedAmount = baseBudgeted;
       node.amendmentsDelta = delta;
@@ -983,7 +1025,7 @@ export class AnnualBudget extends Resource {
       const initSnap = this.versionHistory?.find((s) => s.type === 'INITIAL_ADOPTION');
       const baseSource = initSnap?.categories?.length ? initSnap.categories : this.categories;
       const baseMap = this.collectBaseAmountsMap(baseSource);
-      this.categories = updatedCategories;
+      this.categories = stripRemovedAmendmentNodes(updatedCategories);
       this.applyBaseAmountsToCategories(this.categories, baseMap);
     } else {
       for (const item of amendment.items || []) {
