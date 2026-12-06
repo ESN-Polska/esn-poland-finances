@@ -9,6 +9,7 @@ import { FinancesService } from '../../../../services/finances.service';
 import { KsefSyncService } from '../../../../services/ksef-sync.service';
 import { AppService } from '../../../../app.service';
 import {
+  DocumentAttachmentItem,
   DocumentCompensationLink,
   DocumentLinkedTransaction,
   DocumentRecord,
@@ -19,9 +20,17 @@ import { AppPermission } from '@models/configurations.model';
 import { DocumentEditModalComponent } from '../../modals/document-edit-modal/document-edit-modal.component';
 import { CompensationModalComponent } from '../../modals/compensation-modal/compensation-modal.component';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip, formatExportAmount } from '../../utils/finances-table-export.util';
+import {
+  FINANCES_HIGHLIGHT_DURATION_MS,
+  FinancesDrawerEditor,
+  confirmFinancesDrawerContinue,
+  isFinancesDesktopViewport,
+  scrollActiveFinancesRowIntoView
+} from '../../utils/finances-drawer.util';
 import { formatFinanceAmount } from '../../../../utils/number-utils';
 
 const PAGE_SIZE_STORAGE_KEY = 'finances_docs_page_size';
+const LEFT_PANE_STORAGE_KEY = 'finances_docs_left_pane_mode';
 const ALLOWED_PAGE_SIZES = [25, 50, 100];
 
 @Component({
@@ -31,6 +40,8 @@ const ALLOWED_PAGE_SIZES = [25, 50, 100];
 })
 export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   @ViewChild('tableCard', { read: ElementRef }) tableCardRef?: ElementRef<HTMLElement>;
+  @ViewChild(DocumentEditModalComponent) drawerEditorRef?: DocumentEditModalComponent;
+  @ViewChild(CompensationModalComponent) drawerCompRef?: CompensationModalComponent;
 
   public stateService = inject(FinancesStateService);
   public navService = inject(FinancesNavigationService);
@@ -50,6 +61,27 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   isFetchingPage: boolean = false;
   readonly skeletonRows = Array.from({ length: 8 });
   readonly pageSizeOptions = ALLOWED_PAGE_SIZES;
+
+  // Desktop split-workspace drawer state
+  desktopDrawerMode: 'DOC_EDIT' | 'COMPENSATIONS' | null = null;
+  desktopActiveDoc?: DocumentRecord;
+  desktopActiveAttachments: DocumentAttachmentItem[] = [];
+  desktopLeftPaneMode: 'TABLE' | 'PREVIEW' = 'TABLE';
+  desktopCompInitialId?: string;
+  desktopCompPreselectedDoc?: DocumentRecord;
+  desktopCompNonce: number = 0;
+  desktopCompReturnDocId?: string;
+  desktopCompReturnHadExternalChanges: boolean = false;
+
+  get isDesktopWorkspaceOpen(): boolean {
+    return Boolean(this.desktopDrawerMode);
+  }
+
+  private get activeDesktopDrawerEditor(): FinancesDrawerEditor | undefined {
+    if (this.desktopDrawerMode === 'DOC_EDIT') return this.drawerEditorRef;
+    if (this.desktopDrawerMode === 'COMPENSATIONS') return this.drawerCompRef;
+    return undefined;
+  }
 
   currentPage: number = 1;
   pageSize: number = this.loadSavedPageSize();
@@ -76,6 +108,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   private delegationNumberById = new Map<string, string>();
   private delegationsLoadedYear: number | null = null;
   private pendingTargetId: string | null = null;
+  private pendingOpenTargetId: string | null = null;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private activeLoadedYear: number | null = null;
   private requestSeq = 0;
@@ -148,6 +181,15 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
           if (target.targetId) {
             this.highlightedDocId = target.targetId;
             this.pendingTargetId = target.targetId;
+            if (target.openEditor) {
+              this.pendingOpenTargetId = target.targetId;
+            } else if (this.isDesktopWorkspaceOpen && this.desktopActiveDoc?.id !== target.targetId) {
+              if (!this.activeDesktopDrawerEditor?.hasUnsavedChanges()) {
+                this.pendingOpenTargetId = target.targetId;
+              } else {
+                this.closeDesktopWorkspace();
+              }
+            }
           }
           const targetYear = target.year || this.stateService.activeYear;
           this.saveViewState(targetYear);
@@ -168,6 +210,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
         }
         this.activeLoadedYear = year;
         if (yearChanged) {
+          this.closeDesktopWorkspace();
           if (hadLoadedYear) {
             this.restoreViewState(year, { resetIfUnset: true });
           }
@@ -402,6 +445,13 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
 
       if (targetId) {
         this.scrollToHighlightedRow(targetId);
+        if (this.pendingOpenTargetId === targetId) {
+          this.pendingOpenTargetId = null;
+          const targetDoc = this.documents.find((d) => d.id === targetId);
+          if (targetDoc) {
+            void this.openEditDocumentModal(targetDoc, { skipUnsavedCheck: true });
+          }
+        }
       }
     } catch (err: any) {
       if (seq === this.requestSeq) {
@@ -423,10 +473,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   private scrollToHighlightedRow(docId: string): void {
     this.navService.clearJumpTarget({ keepCode: true, replaceUrl: true });
     this.scheduleClearHighlight();
-    setTimeout(() => {
-      const el = document.getElementById(`doc-${docId}`);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 100);
+    scrollActiveFinancesRowIntoView(`doc-${docId}`, 'smooth', 100);
   }
 
   private scheduleClearHighlight(): void {
@@ -436,7 +483,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     this.clearHighlightTimer = setTimeout(() => {
       this.highlightedDocId = null;
       this.clearHighlightTimer = undefined;
-    }, 4000);
+    }, FINANCES_HIGHLIGHT_DURATION_MS);
   }
 
   private clearHighlightNow(): void {
@@ -777,6 +824,31 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   }
 
   async openCompensationsModal(initialCompensationId?: string): Promise<void> {
+    if (this.isDesktopViewport) {
+      if (this.isDesktopWorkspaceOpen) {
+        if (
+          this.desktopDrawerMode === 'COMPENSATIONS' &&
+          !initialCompensationId &&
+          this.drawerCompRef?.viewMode === 'LIST'
+        ) {
+          return;
+        }
+        const canContinue = await this.confirmDesktopContinue();
+        if (!canContinue) return;
+      }
+      this.desktopCompReturnDocId = undefined;
+      this.desktopCompReturnHadExternalChanges = false;
+      this.desktopCompInitialId = initialCompensationId;
+      this.desktopCompPreselectedDoc = undefined;
+      this.desktopActiveDoc = undefined;
+      this.desktopActiveAttachments = [];
+      this.desktopLeftPaneMode = 'TABLE';
+      this.desktopCompNonce++;
+      this.desktopDrawerMode = 'COMPENSATIONS';
+      this.clearHighlightNow();
+      return;
+    }
+
     const modal = await this.modalCtrl.create({
       component: CompensationModalComponent,
       componentProps: {
@@ -805,8 +877,190 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     this.navService.jumpToDocument(docId, docYear || this.stateService.activeYear);
   }
 
+  get isDesktopViewport(): boolean {
+    return isFinancesDesktopViewport();
+  }
+
+  get activeDesktopIndex(): number {
+    if (!this.desktopActiveDoc?.id) return -1;
+    return this.documents.findIndex((d) => d.id === this.desktopActiveDoc?.id);
+  }
+
+  get hasPrevDesktopDoc(): boolean {
+    return this.activeDesktopIndex > 0;
+  }
+
+  get hasNextDesktopDoc(): boolean {
+    const idx = this.activeDesktopIndex;
+    return idx >= 0 && idx < this.documents.length - 1;
+  }
+
+  private clearDesktopCompState(): void {
+    this.desktopCompInitialId = undefined;
+    this.desktopCompPreselectedDoc = undefined;
+    this.desktopCompReturnDocId = undefined;
+    this.desktopCompReturnHadExternalChanges = false;
+  }
+
+  private closeDesktopWorkspace(): void {
+    this.desktopDrawerMode = null;
+    this.desktopActiveDoc = undefined;
+    this.desktopActiveAttachments = [];
+    this.clearDesktopCompState();
+    this.clearHighlightNow();
+  }
+
+  onDesktopViewportShrink(): void {
+    if (!this.isDesktopWorkspaceOpen) return;
+    if (!this.activeDesktopDrawerEditor?.hasUnsavedChanges()) {
+      this.closeDesktopWorkspace();
+    }
+  }
+
+  private getSavedLeftPaneMode(): 'TABLE' | 'PREVIEW' | null {
+    try {
+      const val = localStorage.getItem(LEFT_PANE_STORAGE_KEY);
+      if (val === 'TABLE' || val === 'PREVIEW') return val;
+    } catch {
+      // Ignore storage access errors
+    }
+    return null;
+  }
+
+  private saveLeftPaneMode(mode: 'TABLE' | 'PREVIEW'): void {
+    try {
+      localStorage.setItem(LEFT_PANE_STORAGE_KEY, mode);
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+
+  onLeftPaneModeChange(mode: 'TABLE' | 'PREVIEW'): void {
+    this.desktopLeftPaneMode = mode;
+    this.saveLeftPaneMode(mode);
+    if (mode === 'TABLE' && this.desktopActiveDoc?.id) {
+      scrollActiveFinancesRowIntoView(`doc-${this.desktopActiveDoc.id}`, 'auto', 50);
+    }
+  }
+
+  async onPreviewUploadRequested(file: File): Promise<void> {
+    if (this.drawerEditorRef) {
+      await this.drawerEditorRef.uploadAttachmentFile(file);
+    }
+  }
+
+  private confirmDesktopContinue(): Promise<boolean> {
+    return confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.activeDesktopDrawerEditor);
+  }
+
+  async onNavigateSiblingDocument(dir: 'PREV' | 'NEXT'): Promise<void> {
+    const idx = this.activeDesktopIndex;
+    if (idx < 0) return;
+    const nextIdx = dir === 'PREV' ? idx - 1 : idx + 1;
+    if (nextIdx < 0 || nextIdx >= this.documents.length) return;
+    await this.openEditDocumentModal(this.documents[nextIdx], { scrollToRow: true });
+  }
+
+  onDesktopDocSaved(saved: DocumentRecord): void {
+    this.desktopActiveDoc = saved;
+    this.desktopActiveAttachments = [...(saved.attachments || [])];
+    this.highlightedDocId = saved.id;
+    this.scheduleClearHighlight();
+    void this.loadDocumentsPage(this.stateService.activeYear, { forceRefresh: true });
+  }
+
+  async onDesktopPanelClosed(ev: { externalChanges?: boolean; skipUnsavedCheck?: boolean }): Promise<void> {
+    if (!ev?.skipUnsavedCheck) {
+      const canClose = await this.confirmDesktopContinue();
+      if (!canClose) return;
+    }
+    this.closeDesktopWorkspace();
+    if (ev?.externalChanges) {
+      await this.loadDocumentsPage(this.stateService.activeYear, { forceRefresh: true });
+    }
+  }
+
+  onCompensationsChangedFromDrawer(): void {
+    if (this.desktopCompReturnDocId) {
+      this.desktopCompReturnHadExternalChanges = true;
+    }
+    void this.loadDocumentsPage(this.stateService.activeYear, { forceRefresh: true });
+  }
+
+  async onOpenCompensationFromEditor(ev: { compId?: string; preselectedDoc?: DocumentRecord }): Promise<void> {
+    if (!this.isDesktopViewport) return;
+    this.desktopCompReturnDocId = this.desktopActiveDoc?.id || ev.preselectedDoc?.id;
+    this.desktopCompReturnHadExternalChanges = Boolean(this.drawerEditorRef?.hasExternalChanges);
+    this.desktopCompInitialId = ev.compId;
+    this.desktopCompPreselectedDoc = ev.preselectedDoc;
+    this.desktopLeftPaneMode = 'TABLE';
+    this.desktopCompNonce++;
+    this.desktopDrawerMode = 'COMPENSATIONS';
+  }
+
+  async onDesktopCompClosed(ev: { changed?: boolean; skipUnsavedCheck?: boolean }): Promise<void> {
+    if (!ev?.skipUnsavedCheck) {
+      const canClose = await this.confirmDesktopContinue();
+      if (!canClose) return;
+    }
+    const returnDocId = this.desktopCompReturnDocId;
+    const shouldRefresh = Boolean(ev?.changed || this.desktopCompReturnHadExternalChanges);
+    if (shouldRefresh) {
+      await this.loadDocumentsPage(this.stateService.activeYear, { forceRefresh: true });
+    }
+    if (returnDocId) {
+      const fresh =
+        (await this.financesService.getDocumentById(returnDocId).catch(() => null)) ||
+        this.documents.find((d) => d.id === returnDocId);
+      this.clearDesktopCompState();
+      if (fresh) {
+        await this.openEditDocumentModal(fresh, { skipUnsavedCheck: true });
+        return;
+      }
+    }
+    this.closeDesktopWorkspace();
+  }
+
+  async onOpenDocFromCompDrawer(ev: { docId: string; year?: number }): Promise<void> {
+    if (!ev?.docId) return;
+    const canContinue = await this.confirmDesktopContinue();
+    if (!canContinue) return;
+
+    this.desktopCompReturnDocId = undefined;
+    this.desktopCompReturnHadExternalChanges = false;
+    const targetYear = ev.year || this.stateService.activeYear;
+    if (targetYear === this.stateService.activeYear) {
+      const localDoc =
+        this.documents.find((d) => d.id === ev.docId) ||
+        (await this.financesService.getDocumentById(ev.docId).catch(() => null));
+      if (localDoc) {
+        this.highlightedDocId = localDoc.id;
+        await this.openEditDocumentModal(localDoc, { skipUnsavedCheck: true, scrollToRow: true });
+        return;
+      }
+    }
+
+    this.closeDesktopWorkspace();
+    this.pendingOpenTargetId = ev.docId;
+    this.navService.jumpToDocument(ev.docId, targetYear, { openEditor: true });
+  }
+
   async openAddDocumentModal(): Promise<void> {
     if (!this.canEdit || this.isArchived) return;
+    if (this.isDesktopViewport) {
+      if (this.isDesktopWorkspaceOpen) {
+        const canContinue = await this.confirmDesktopContinue();
+        if (!canContinue) return;
+      }
+      const savedPref = this.getSavedLeftPaneMode();
+      this.clearDesktopCompState();
+      this.desktopActiveDoc = undefined;
+      this.desktopActiveAttachments = [];
+      this.desktopLeftPaneMode = savedPref || 'TABLE';
+      this.desktopDrawerMode = 'DOC_EDIT';
+      return;
+    }
+
     const modal = await this.modalCtrl.create({
       component: DocumentEditModalComponent,
       componentProps: {
@@ -822,8 +1076,58 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
-  async openEditDocumentModal(doc: DocumentRecord): Promise<void> {
+  async onOpenRelatedDocumentFromEditor(ev: { docId: string; year?: number }): Promise<void> {
+    if (!ev?.docId || ev.docId === this.desktopActiveDoc?.id) return;
+    const canContinue = await this.confirmDesktopContinue();
+    if (!canContinue) return;
+
+    const targetYear = ev.year || this.stateService.activeYear;
+    const hasExternalChanges = Boolean(this.drawerEditorRef?.hasExternalChanges);
+    if (targetYear === this.stateService.activeYear && !hasExternalChanges) {
+      const localDoc = this.documents.find((d) => d.id === ev.docId);
+      if (localDoc) {
+        this.highlightedDocId = localDoc.id;
+        await this.openEditDocumentModal(localDoc, { skipUnsavedCheck: true });
+        this.scrollToHighlightedRow(localDoc.id);
+        return;
+      }
+    }
+
+    if (hasExternalChanges) {
+      this.financesService.invalidateDocumentsCache(this.stateService.activeYear);
+    }
+    this.pendingOpenTargetId = ev.docId;
+    this.navService.jumpToDocument(ev.docId, targetYear, { openEditor: true });
+  }
+
+  async openEditDocumentModal(
+    doc: DocumentRecord,
+    options?: { skipUnsavedCheck?: boolean; scrollToRow?: boolean }
+  ): Promise<void> {
     this.clearHighlightNow();
+    if (this.isDesktopViewport) {
+      const wasDocEditOpen = this.desktopDrawerMode === 'DOC_EDIT';
+      if (wasDocEditOpen && this.desktopActiveDoc?.id === doc.id) return;
+      if (this.isDesktopWorkspaceOpen && !options?.skipUnsavedCheck) {
+        const canSwitch = await this.confirmDesktopContinue();
+        if (!canSwitch) return;
+      }
+      if (!wasDocEditOpen) {
+        const savedPref = this.getSavedLeftPaneMode();
+        this.desktopLeftPaneMode = savedPref || ((doc.attachments?.length || 0) > 0 ? 'PREVIEW' : 'TABLE');
+      }
+      this.clearDesktopCompState();
+      this.desktopActiveDoc = doc;
+      this.desktopActiveAttachments = [...(doc.attachments || [])];
+      this.highlightedDocId = doc.id;
+      this.scheduleClearHighlight();
+      this.desktopDrawerMode = 'DOC_EDIT';
+      if (this.desktopLeftPaneMode === 'TABLE' && (!wasDocEditOpen || options?.scrollToRow)) {
+        scrollActiveFinancesRowIntoView(`doc-${doc.id}`, options?.scrollToRow ? 'smooth' : 'auto', 50);
+      }
+      return;
+    }
+
     const modal = await this.modalCtrl.create({
       component: DocumentEditModalComponent,
       componentProps: {
@@ -890,20 +1194,32 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     this.navService.jumpToBudgetLine(code, this.stateService.activeYear);
   }
 
-  jumpToAdvance(advanceId: string): void {
-    this.navService.jumpToAdvance(advanceId, this.stateService.activeYear);
+  async jumpToAdvance(advanceId: string): Promise<void> {
+    if (this.isDesktopWorkspaceOpen) {
+      const canContinue = await this.confirmDesktopContinue();
+      if (!canContinue) return;
+    }
+    this.navService.jumpToAdvance(advanceId, this.stateService.activeYear, { openEditor: true });
   }
 
-  jumpToDelegation(delegationId: string): void {
-    this.navService.jumpToDelegation(delegationId, this.stateService.activeYear);
+  async jumpToDelegation(delegationId: string): Promise<void> {
+    if (this.isDesktopWorkspaceOpen) {
+      const canContinue = await this.confirmDesktopContinue();
+      if (!canContinue) return;
+    }
+    this.navService.jumpToDelegation(delegationId, this.stateService.activeYear, { openEditor: true });
   }
 
-  jumpToTransaction(txId: string, txDate?: string, event?: Event): void {
+  async jumpToTransaction(txId: string, txDate?: string, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
     if (!txId) return;
+    if (this.isDesktopWorkspaceOpen) {
+      const canContinue = await this.confirmDesktopContinue();
+      if (!canContinue) return;
+    }
     const parsedYear = txDate && /^\d{4}/.test(txDate) ? Number(txDate.substring(0, 4)) : NaN;
     const targetYear = !isNaN(parsedYear) && parsedYear >= 2000 ? parsedYear : this.stateService.activeYear;
-    this.navService.jumpToTransaction(txId, targetYear);
+    this.navService.jumpToTransaction(txId, targetYear, { openEditor: true });
   }
 
   shouldShowLinkedTxAmount(doc: DocumentRecord, lt: DocumentLinkedTransaction): boolean {
@@ -1071,7 +1387,8 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
                   : ''
               }))
           },
-          { header: this.translate.instant('COMMON.STATUS'), value: (d: DocumentRecord) => d.status || '' }
+          { header: this.translate.instant('COMMON.STATUS'), value: (d: DocumentRecord) => d.status || '' },
+          { header: this.translate.instant('FINANCES.DOCUMENTS.COL_WORKING_NOTES'), value: (d: DocumentRecord) => d.workingNotes || '' }
         ]
       };
 

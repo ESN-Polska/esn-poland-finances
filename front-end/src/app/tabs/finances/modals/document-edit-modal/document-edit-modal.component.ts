@@ -1,9 +1,10 @@
-import { Component, Input, OnInit, inject } from '@angular/core';
-import { ModalController, ToastController, LoadingController } from '@ionic/angular';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { AlertController, ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import {
   AccountingDocumentType,
   CorrectionGroupMemberSummary,
+  DocumentAttachmentItem,
   DocumentCodeAllocation,
   DocumentCompensationLink,
   DocumentLinkedTransaction,
@@ -18,6 +19,46 @@ import {
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AdvanceRecord, DelegationRecord } from '@models/subledgers.model';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
+import {
+  extractOcrAmount,
+  extractOcrIsoDate,
+  extractOcrTaxId,
+  mergeOcrTextValue,
+  OcrTargetFieldKind
+} from '@models/ocr-field-parser.util';
+
+type OcrFieldKey =
+  | 'invoiceNumber'
+  | 'ksefNumber'
+  | 'issuedBy'
+  | 'issuedByTaxId'
+  | 'issuedTo'
+  | 'issuedToTaxId'
+  | 'issuedOn'
+  | 'saleDate'
+  | 'paymentDeadline'
+  | 'displayGrossAmount'
+  | 'displayVatAmount'
+  | 'exchangeRate'
+  | 'notes'
+  | 'workingNotes';
+
+const OCR_FIELD_META: Record<OcrFieldKey, { labelKey: string; kind: OcrTargetFieldKind }> = {
+  invoiceNumber: { labelKey: 'FINANCES.DOCUMENTS.FIELD_INVOICE_NUM', kind: 'invoiceNumber' },
+  ksefNumber: { labelKey: 'COMMON.KSEF_NUMBER', kind: 'ksefNumber' },
+  issuedBy: { labelKey: 'FINANCES.DOCUMENTS.FIELD_ISSUED_BY', kind: 'partyName' },
+  issuedByTaxId: { labelKey: 'FINANCES.DOCUMENTS.FIELD_ISSUED_BY_NIP', kind: 'nip' },
+  issuedTo: { labelKey: 'FINANCES.DOCUMENTS.FIELD_ISSUED_TO', kind: 'partyName' },
+  issuedToTaxId: { labelKey: 'FINANCES.DOCUMENTS.FIELD_ISSUED_TO_NIP', kind: 'nip' },
+  issuedOn: { labelKey: 'FINANCES.DOCUMENTS.FIELD_ISSUE_DATE', kind: 'date' },
+  saleDate: { labelKey: 'COMMON.SALE_DATE', kind: 'date' },
+  paymentDeadline: { labelKey: 'FINANCES.DOCUMENTS.FIELD_DUE_DATE', kind: 'date' },
+  displayGrossAmount: { labelKey: 'COMMON.GROSS', kind: 'amount' },
+  displayVatAmount: { labelKey: 'FINANCES.DOCUMENTS.COL_VAT', kind: 'amount' },
+  exchangeRate: { labelKey: 'REQUESTS.FIELDS.EXCHANGE_RATE', kind: 'amount' },
+  notes: { labelKey: 'FINANCES.DOCUMENTS.FIELD_DETAILS', kind: 'text' },
+  workingNotes: { labelKey: 'FINANCES.DOCUMENTS.SECTION_WORKING_NOTES', kind: 'text' }
+};
 import { FinancesService } from '../../../../services/finances.service';
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { AppService } from '../../../../app.service';
@@ -25,6 +66,7 @@ import { MediaService } from '../../../../common/media.service';
 import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
 import { CompensationModalComponent } from '../compensation-modal/compensation-modal.component';
 import { fetchNbpRateBeforeDate } from '../../utils/nbp-currency.util';
+import { confirmFinancesDrawerContinue } from '../../utils/finances-drawer.util';
 import { formatFinanceAmount } from '../../../../utils/number-utils';
 
 @Component({
@@ -32,7 +74,8 @@ import { formatFinanceAmount } from '../../../../utils/number-utils';
   templateUrl: './document-edit-modal.component.html',
   styleUrls: ['./document-edit-modal.component.scss']
 })
-export class DocumentEditModalComponent implements OnInit {
+export class DocumentEditModalComponent implements OnInit, OnChanges {
+  private alertCtrl = inject(AlertController);
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
@@ -45,11 +88,25 @@ export class DocumentEditModalComponent implements OnInit {
   @Input() document?: DocumentRecord;
   @Input() year: number = new Date().getFullYear();
   @Input() canEdit: boolean = true;
+  @Input() embeddedMode: boolean = false;
+  @Input() leftPaneMode: 'TABLE' | 'PREVIEW' = 'TABLE';
+  @Input() hasPrevDocument: boolean = false;
+  @Input() hasNextDocument: boolean = false;
+
+  @Output() leftPaneModeChange = new EventEmitter<'TABLE' | 'PREVIEW'>();
+  @Output() navigateDocument = new EventEmitter<'PREV' | 'NEXT'>();
+  @Output() savedDocument = new EventEmitter<DocumentRecord>();
+  @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean; skipUnsavedCheck?: boolean }>();
+  @Output() attachmentsUpdated = new EventEmitter<DocumentAttachmentItem[]>();
+  @Output() openRelatedDocument = new EventEmitter<{ docId: string; year?: number }>();
+  @Output() openCompensationRequested = new EventEmitter<{ compId?: string; preselectedDoc?: DocumentRecord }>();
 
   public isNew: boolean = true;
   public loading: boolean = false;
   public isUploading: boolean = false;
+  public isSaving: boolean = false;
   public hasExternalChanges: boolean = false;
+  private initialSnapshot: string = '';
 
   // Form Model
   public docType: AccountingDocumentType = 'COST';
@@ -112,7 +169,10 @@ export class DocumentEditModalComponent implements OnInit {
   public includeAdjacentOpenYears: boolean = false;
 
   public notes: string = '';
+  public workingNotes: string = '';
   public attachments: any[] = [];
+  public activeOcrFieldKey: OcrFieldKey | null = null;
+  private lastFocusedOcrEl: HTMLInputElement | HTMLTextAreaElement | null = null;
 
   // Available data for linking
   public availableAdvances: AdvanceRecord[] = [];
@@ -123,6 +183,25 @@ export class DocumentEditModalComponent implements OnInit {
   private prerequisitesPromise?: Promise<void>;
 
   ngOnInit(): void {
+    this.initFromInputs();
+  }
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if ((changes['document'] && !changes['document'].firstChange) || (changes['year'] && !changes['year'].firstChange)) {
+      this.initFromInputs();
+    }
+  }
+
+  private initFromInputs(): void {
+    this.hasExternalChanges = false;
+    this.showRelationPicker = false;
+    this.showAddChargeForm = false;
+    this.newChargeAmount = undefined;
+    this.newChargeReason = '';
+    this.autoSuggestedBudgetCode = undefined;
+    this.activeOcrFieldKey = null;
+    this.lastFocusedOcrEl = null;
+
     if (this.document) {
       this.isNew = false;
       this.docType = this.document.documentType || 'COST';
@@ -152,6 +231,7 @@ export class DocumentEditModalComponent implements OnInit {
       const hasRateContext = this.currency === 'EUR' || Boolean(this.originalCurrency);
       this.exchangeRate = hasRateContext ? this.document.exchangeRate : undefined;
       this.exchangeDate = hasRateContext ? this.document.exchangeDate : undefined;
+      this.manualExchangeRate = false;
 
       if (this.originalCurrency) {
         const rate = Number(this.exchangeRate) || 0;
@@ -235,20 +315,115 @@ export class DocumentEditModalComponent implements OnInit {
       this.linkedCompensations = (this.document.linkedCompensations || []).map((c) => ({ ...c }));
 
       this.notes = this.document.notes || '';
+      this.workingNotes = this.document.workingNotes || '';
       this.attachments = (this.document.attachments || []).map((att) => ({ ...att }));
+      this.lastSyncedSingleAllocAmount = this.targetAllocationTotal;
     } else {
       this.isNew = true;
+      this.docType = 'COST';
+      this.invoiceNumber = '';
+      this.ksefNumber = '';
+      this.issuedBy = '';
+      this.issuedByTaxId = '';
+      this.issuedTo = '';
+      this.issuedToTaxId = '';
+      this.issuedOn = new Date().toISOString().substring(0, 10);
+      this.saleDate = '';
+      this.paymentDeadline = '';
+      this.currency = 'PLN';
+      this.originalCurrency = '';
+      this.selectedCurrency = 'PLN';
+      this.grossAmount = 0;
+      this.netAmount = 0;
+      this.vatAmount = 0;
+      this.displayGrossAmount = 0;
+      this.displayVatAmount = 0;
+      this.displayNetAmount = 0;
+      this.invoiceSubtotalGrossAmount = undefined;
+      this.settlementCharges = [];
       this.isVatDeductible = true;
+      this.exchangeRate = undefined;
+      this.exchangeDate = undefined;
+      this.manualExchangeRate = false;
+      this.paymentOrigin = 'TRANSACTIONS';
+      this.linkedAdvanceId = undefined;
+      this.linkedAdvanceAmount = undefined;
+      this.linkedDelegationId = undefined;
+      this.linkedTransactions = [];
+      this.ksefInvoiceType = '';
+      this.ksefCorrectedInvoiceNumbers = [];
+      this.ksefCorrectedKsefNumbers = [];
+      this.documentRelations = [];
+      this.correctionGroupId = '';
+      this.correctionGroupMembers = [];
+      this.groupTargetGrossAmount = undefined;
+      this.groupNetPaidAmount = undefined;
+      this.linkedCompensations = [];
+      this.notes = '';
+      this.workingNotes = '';
+      this.attachments = [];
       this.codeAllocations = [
         { code: '', allocatedGrossAmount: 0, allocatedNetAmount: 0 }
       ];
+      this.lastSyncedSingleAllocAmount = 0;
       this.applyDefaultEntityForDocType(this.docType);
     }
 
+    this.initialSnapshot = this.buildDirtySnapshot();
     this.prerequisitesPromise = this.loadPrerequisites();
     if (this.selectedCurrency !== 'PLN' && (!this.exchangeRate || !this.exchangeDate)) {
-      this.refreshExchangeRate();
+      void this.refreshExchangeRate();
     }
+  }
+
+  private buildDirtySnapshot(): string {
+    return JSON.stringify({
+      docType: this.docType,
+      invoiceNumber: this.invoiceNumber.trim(),
+      ksefNumber: this.ksefNumber.trim(),
+      issuedBy: this.issuedBy.trim(),
+      issuedByTaxId: this.issuedByTaxId.trim(),
+      issuedTo: this.issuedTo.trim(),
+      issuedToTaxId: this.issuedToTaxId.trim(),
+      issuedOn: this.issuedOn,
+      saleDate: this.saleDate,
+      paymentDeadline: this.paymentDeadline,
+      selectedCurrency: this.selectedCurrency,
+      exchangeRate: this.exchangeRate || null,
+      displayGrossAmount: Number(this.displayGrossAmount) || 0,
+      displayVatAmount: Number(this.displayVatAmount) || 0,
+      isVatDeductible: this.isVatDeductible,
+      settlementCharges: this.settlementCharges.map((sc) => ({
+        amount: Number(sc.amount) || 0,
+        reason: (sc.reason || '').trim()
+      })),
+      paymentOrigin: this.paymentOrigin,
+      linkedAdvanceId: this.linkedAdvanceId || '',
+      linkedDelegationId: this.linkedDelegationId || '',
+      linkedTransactions: this.linkedTransactions.map((lt) => ({
+        txId: lt.txId,
+        amount: Number(lt.amount) || 0
+      })),
+      documentRelations: this.documentRelations.map((r) => ({
+        targetDocId: r.targetDocId,
+        role: r.role
+      })),
+      codeAllocations: this.codeAllocations
+        .filter((a) => Boolean((a.code || '').trim()))
+        .map((a) => ({
+          code: (a.code || '').trim(),
+          gross: Number(a.allocatedGrossAmount) || 0,
+          net: Number(a.allocatedNetAmount) || 0
+        })),
+      attachments: this.attachments.map((att) => att.fileId || att.s3Key || att.fileName),
+      notes: this.notes.trim(),
+      workingNotes: this.workingNotes.trim()
+    });
+  }
+
+  public hasUnsavedChanges(): boolean {
+    if (!this.canEdit) return false;
+    return this.buildDirtySnapshot() !== this.initialSnapshot;
   }
 
   public onCurrencyChange(newCurrency: string): void {
@@ -301,11 +476,15 @@ export class DocumentEditModalComponent implements OnInit {
     try {
       const nbp = await fetchNbpRateBeforeDate(targetCurr, baseDate);
       if (seq !== this.fxRequestSeq || this.selectedCurrency !== targetCurr) return;
+      const wasClean = !this.hasUnsavedChanges();
       if (nbp) {
         this.exchangeRate = nbp.rate;
         this.exchangeDate = nbp.date;
         this.manualExchangeRate = false;
         this.syncAmountsFromDisplay();
+        if (wasClean && !forceResetManual) {
+          this.initialSnapshot = this.buildDirtySnapshot();
+        }
       }
     } catch {
       // Backend resolves rate on save as fallback
@@ -314,6 +493,12 @@ export class DocumentEditModalComponent implements OnInit {
         this.isLoadingExchangeRate = false;
       }
     }
+  }
+
+  public setDocType(newType: AccountingDocumentType): void {
+    if (!this.canEdit || this.docType === newType) return;
+    this.docType = newType;
+    this.onDocTypeChange(newType);
   }
 
   public onDocTypeChange(newType: AccountingDocumentType): void {
@@ -375,6 +560,8 @@ export class DocumentEditModalComponent implements OnInit {
   }
 
   private async loadPrerequisites(): Promise<void> {
+    const baselineSnapshot = this.initialSnapshot;
+    const isUnmodified = () => this.buildDirtySnapshot() === baselineSnapshot;
     this.loading = true;
     try {
       const openYears = [this.year];
@@ -401,9 +588,13 @@ export class DocumentEditModalComponent implements OnInit {
         ...openYears.map((yr) => this.financesService.getDocuments(yr, { skipSign: true }).catch(() => []))
       ]);
       if (freshDoc) {
+        const cleanBefore = isUnmodified();
         this.ksefCorrectedInvoiceNumbers = [...(freshDoc.ksefCorrectedInvoiceNumbers || [])];
         this.ksefCorrectedKsefNumbers = [...(freshDoc.ksefCorrectedKsefNumbers || [])];
         this.applyFreshXmlDocumentState(freshDoc);
+        if (cleanBefore) {
+          this.initialSnapshot = this.buildDirtySnapshot();
+        }
       }
       const docMap = new Map<string, DocumentRecord>();
       for (const list of yearDocLists) {
@@ -759,12 +950,33 @@ export class DocumentEditModalComponent implements OnInit {
     this.linkedDelegationId = undefined;
   }
 
+  private async confirmAndLeaveHost(): Promise<boolean> {
+    const canLeave = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this);
+    if (!canLeave) return false;
+    if (this.embeddedMode) {
+      this.closedPanel.emit({ externalChanges: this.hasExternalChanges, skipUnsavedCheck: true });
+    } else {
+      await this.modalCtrl.dismiss(this.hasExternalChanges ? { externalChanges: true } : null, 'cancel');
+    }
+    return true;
+  }
+
+  public async jumpToSelectedAdvance(): Promise<void> {
+    if (!this.linkedAdvanceId) return;
+    const advYear = this.selectedAdvanceRecord?.year || this.year;
+    const targetId = this.linkedAdvanceId;
+    const canLeave = await this.confirmAndLeaveHost();
+    if (!canLeave) return;
+    this.navService.jumpToAdvance(targetId, advYear, { openEditor: true });
+  }
+
   public async jumpToSelectedDelegation(): Promise<void> {
     if (!this.linkedDelegationId) return;
     const delYear = this.selectedDelegationRecord?.year || this.year;
     const targetId = this.linkedDelegationId;
-    await this.modalCtrl.dismiss(null, 'cancel');
-    this.navService.jumpToDelegation(targetId, delYear);
+    const canLeave = await this.confirmAndLeaveHost();
+    if (!canLeave) return;
+    this.navService.jumpToDelegation(targetId, delYear, { openEditor: true });
   }
 
   public get isCurrentYearClosed(): boolean {
@@ -951,8 +1163,15 @@ export class DocumentEditModalComponent implements OnInit {
   public async jumpToRelatedDoc(docId: string, docYear?: number, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
     if (!docId || docId === this.document?.id) return;
-    await this.modalCtrl.dismiss(null, 'cancel');
-    this.navService.jumpToDocument(docId, docYear || this.year);
+    const targetYear = docYear || this.year;
+    if (this.embeddedMode) {
+      this.openRelatedDocument.emit({ docId, year: targetYear });
+      return;
+    }
+    const canLeave = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this);
+    if (!canLeave) return;
+    await this.modalCtrl.dismiss(this.hasExternalChanges ? { externalChanges: true } : null, 'cancel');
+    this.navService.jumpToDocument(docId, targetYear, { openEditor: true });
   }
 
   public async openCompensationModal(compId?: string): Promise<void> {
@@ -963,6 +1182,16 @@ export class DocumentEditModalComponent implements OnInit {
         color: 'warning'
       });
       await toast.present();
+      return;
+    }
+
+    if (this.embeddedMode) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this);
+      if (!canContinue) return;
+      this.openCompensationRequested.emit({
+        compId,
+        preselectedDoc: compId ? undefined : this.document
+      });
       return;
     }
 
@@ -1155,8 +1384,9 @@ export class DocumentEditModalComponent implements OnInit {
     if (!lt?.txId) return;
     const parsedYear = lt.date && /^\d{4}/.test(lt.date) ? Number(lt.date.substring(0, 4)) : NaN;
     const targetYear = !isNaN(parsedYear) && parsedYear >= 2000 ? parsedYear : this.year;
-    await this.modalCtrl.dismiss(null, 'cancel');
-    this.navService.jumpToTransaction(lt.txId, targetYear);
+    const canLeave = await this.confirmAndLeaveHost();
+    if (!canLeave) return;
+    this.navService.jumpToTransaction(lt.txId, targetYear, { openEditor: true });
   }
 
   public get totalPaidAmount(): number {
@@ -1202,20 +1432,31 @@ export class DocumentEditModalComponent implements OnInit {
   public async onFileSelected(event: any): Promise<void> {
     const file = event.target?.files?.[0];
     if (!file) return;
+    await this.uploadAttachmentFile(file);
+    if (event?.target) {
+      event.target.value = '';
+    }
+  }
 
+  public async uploadAttachmentFile(file: File): Promise<void> {
+    if (!file || !this.canEdit) return;
     this.isUploading = true;
     try {
       const uploadRes = await this.mediaService.uploadDocument(file);
-      this.attachments.push({
-        fileId: uploadRes.id,
-        fileName: file.name,
-        name: file.name,
-        fileSize: file.size,
-        contentType: file.type || 'application/pdf',
-        url: uploadRes.url,
-        s3Key: uploadRes.s3Key,
-        uploadedAt: new Date().toISOString()
-      });
+      this.attachments = [
+        ...this.attachments,
+        {
+          fileId: uploadRes.id,
+          fileName: file.name,
+          name: file.name,
+          fileSize: file.size,
+          contentType: file.type || 'application/pdf',
+          url: uploadRes.url,
+          s3Key: uploadRes.s3Key,
+          uploadedAt: new Date().toISOString()
+        }
+      ];
+      this.attachmentsUpdated.emit([...this.attachments]);
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('FINANCES.DOCUMENTS.UPLOAD_SUCCESS'),
         duration: 2000,
@@ -1231,16 +1472,133 @@ export class DocumentEditModalComponent implements OnInit {
       await toast.present();
     } finally {
       this.isUploading = false;
-      event.target.value = '';
     }
   }
 
   public removeAttachment(index: number): void {
     this.attachments.splice(index, 1);
+    this.attachments = [...this.attachments];
+    this.attachmentsUpdated.emit([...this.attachments]);
+  }
+
+  public get activeOcrFieldLabel(): string {
+    if (!this.activeOcrFieldKey) return '';
+    return this.translate.instant(OCR_FIELD_META[this.activeOcrFieldKey].labelKey);
+  }
+
+  public get activeOcrFieldKind(): OcrTargetFieldKind | null {
+    if (!this.activeOcrFieldKey) return null;
+    return OCR_FIELD_META[this.activeOcrFieldKey].kind;
+  }
+
+  public onFormFocusIn(event: FocusEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (!target) return;
+    const fieldEl = target.closest?.('[data-ocr-field]') as HTMLInputElement | HTMLTextAreaElement | null;
+    if (!fieldEl) return;
+    const key = fieldEl.getAttribute('data-ocr-field') as OcrFieldKey | null;
+    if (!key || !(key in OCR_FIELD_META)) return;
+    this.activeOcrFieldKey = key;
+    this.lastFocusedOcrEl = fieldEl;
+  }
+
+  public onFormFocusOut(event: FocusEvent): void {
+    const nextTarget = event.relatedTarget as HTMLElement | null;
+    if (nextTarget?.closest?.('[data-ocr-field]')) {
+      return;
+    }
+    this.activeOcrFieldKey = null;
+    this.lastFocusedOcrEl = null;
+  }
+
+  public markAttachmentOcrCached(s3Key: string, ocrS3Key: string): void {
+    if (!s3Key || !ocrS3Key) return;
+    const att = this.attachments.find((a) => a?.s3Key === s3Key);
+    if (att) {
+      att.ocrS3Key = ocrS3Key;
+    }
+  }
+
+  public async applyOcrClickedText(rawText: string, append: boolean = false): Promise<void> {
+    if (!this.canEdit) return;
+    const key = this.activeOcrFieldKey;
+    if (!key) {
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.DOCUMENTS.OCR_SELECT_FIELD_HINT'),
+        duration: 2400,
+        color: 'warning'
+      });
+      await toast.present();
+      return;
+    }
+
+    const meta = OCR_FIELD_META[key];
+    if (meta.kind === 'date') {
+      const iso = extractOcrIsoDate(rawText);
+      if (!iso) {
+        const toast = await this.toastCtrl.create({
+          message: this.translate.instant('FINANCES.DOCUMENTS.OCR_UNABLE_PARSE_DATE', { text: rawText }),
+          duration: 2400,
+          color: 'warning'
+        });
+        await toast.present();
+        return;
+      }
+      if (key === 'issuedOn' || key === 'saleDate' || key === 'paymentDeadline') {
+        this[key] = iso;
+        if (key === 'issuedOn' || key === 'saleDate') {
+          this.onFxDateChange();
+        }
+      }
+    } else if (meta.kind === 'amount') {
+      const amt = extractOcrAmount(rawText);
+      if (amt === null) {
+        const toast = await this.toastCtrl.create({
+          message: this.translate.instant('FINANCES.DOCUMENTS.OCR_UNABLE_PARSE_AMOUNT', { text: rawText }),
+          duration: 2400,
+          color: 'warning'
+        });
+        await toast.present();
+        return;
+      }
+      if (key === 'displayGrossAmount') {
+        this.displayGrossAmount = amt;
+        this.onGrossAmountChange();
+      } else if (key === 'displayVatAmount') {
+        this.displayVatAmount = amt;
+        this.onVatAmountChange();
+      } else if (key === 'exchangeRate') {
+        this.onExchangeRateChange(amt);
+      }
+    } else if (meta.kind === 'nip') {
+      const nip = extractOcrTaxId(rawText);
+      if (!nip) return;
+      if (key === 'issuedByTaxId' || key === 'issuedToTaxId') {
+        this[key] = nip;
+      }
+    } else {
+      if (
+        key === 'invoiceNumber' ||
+        key === 'ksefNumber' ||
+        key === 'issuedBy' ||
+        key === 'issuedTo' ||
+        key === 'notes' ||
+        key === 'workingNotes'
+      ) {
+        this[key] = mergeOcrTextValue(this[key], rawText, append);
+      }
+    }
+
+    this.lastFocusedOcrEl?.focus();
   }
 
   // Submit
   public async save(): Promise<void> {
+    await this.saveAndReturn();
+  }
+
+  public async saveAndReturn(): Promise<DocumentRecord | null> {
+    if (this.isSaving) return null;
     if (!this.invoiceNumber.trim() && !this.ksefNumber.trim()) {
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('FINANCES.DOCUMENTS.VALIDATION_DOC_NUM'),
@@ -1248,7 +1606,7 @@ export class DocumentEditModalComponent implements OnInit {
         color: 'warning'
       });
       await toast.present();
-      return;
+      return null;
     }
 
     if (!this.canSubmitDocument) {
@@ -1258,7 +1616,7 @@ export class DocumentEditModalComponent implements OnInit {
         color: 'warning'
       });
       await toast.present();
-      return;
+      return null;
     }
 
     if (!this.isFullySettledByCompensation && this.docType !== 'REVENUE' && this.paymentOrigin === 'ADVANCE' && !this.linkedAdvanceId) {
@@ -1268,7 +1626,7 @@ export class DocumentEditModalComponent implements OnInit {
         color: 'warning'
       });
       await toast.present();
-      return;
+      return null;
     }
 
     if (!this.isFullySettledByCompensation && this.docType !== 'REVENUE' && this.paymentOrigin === 'DELEGATION' && !this.linkedDelegationId) {
@@ -1278,7 +1636,7 @@ export class DocumentEditModalComponent implements OnInit {
         color: 'warning'
       });
       await toast.present();
-      return;
+      return null;
     }
 
     const docData: any = this.document ? { ...this.document } : {};
@@ -1417,8 +1775,10 @@ export class DocumentEditModalComponent implements OnInit {
       });
 
     docData.notes = this.notes.trim();
+    docData.workingNotes = this.workingNotes.trim();
     docData.attachments = this.attachments;
 
+    this.isSaving = true;
     const loading = await this.loadingCtrl.create({
       message: this.translate.instant('FINANCES.DOCUMENTS.SAVING')
     });
@@ -1428,7 +1788,24 @@ export class DocumentEditModalComponent implements OnInit {
       const record = new DocumentRecord(docData);
       const saved = await this.financesService.saveDocument(record);
       await loading.dismiss();
+
+      if (this.embeddedMode) {
+        this.document = saved;
+        this.isNew = false;
+        this.initialSnapshot = this.buildDirtySnapshot();
+        this.hasExternalChanges = false;
+        this.savedDocument.emit(saved);
+        const toast = await this.toastCtrl.create({
+          message: this.translate.instant('FINANCES.DOCUMENTS.SAVE_SUCCESS'),
+          duration: 2000,
+          color: 'success'
+        });
+        await toast.present();
+        return saved;
+      }
+
       this.modalCtrl.dismiss({ savedDocument: saved, role: 'saved' });
+      return saved;
     } catch (err: any) {
       await loading.dismiss();
       const toast = await this.toastCtrl.create({
@@ -1437,10 +1814,17 @@ export class DocumentEditModalComponent implements OnInit {
         color: 'danger'
       });
       await toast.present();
+      return null;
+    } finally {
+      this.isSaving = false;
     }
   }
 
   public dismiss(): void {
+    if (this.embeddedMode) {
+      this.closedPanel.emit(this.hasExternalChanges ? { externalChanges: true } : {});
+      return;
+    }
     this.modalCtrl.dismiss(
       this.hasExternalChanges ? { externalChanges: true } : null,
       'cancel'

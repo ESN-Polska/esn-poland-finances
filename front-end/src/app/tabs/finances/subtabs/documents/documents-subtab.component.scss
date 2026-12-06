@@ -44,6 +44,8 @@
     display: flex;
     align-items: center;
     gap: 10px;
+    flex-wrap: wrap;
+    max-width: 100%;
     flex-shrink: 0;
   }
 
@@ -389,6 +391,11 @@
         text-align: center;
         white-space: nowrap;
       }
+
+      &.colWorkingNotes {
+        min-width: 140px;
+        max-width: 240px;
+      }
       &.colStatus {
         text-align: center;
       }
@@ -407,7 +414,7 @@
     }
 
     &.highlightedRow {
-      animation: highlightRowFade 4s ease-out forwards;
+      animation: highlightRowFade 1.2s ease-out forwards;
     }
 
     td {
@@ -449,6 +456,27 @@
         width: 96px;
         text-align: center;
         white-space: nowrap;
+      }
+
+      &.colWorkingNotes {
+        min-width: 140px;
+        max-width: 240px;
+
+        .workingNotesText {
+          display: -webkit-box;
+          -webkit-line-clamp: 3;
+          -webkit-box-orient: vertical;
+          overflow: hidden;
+          font-size: 0.78rem;
+          line-height: 1.35;
+          color: var(--ion-color-step-750, #334155);
+          white-space: pre-wrap;
+          word-break: break-word;
+
+          &.empty {
+            color: var(--ion-color-step-400, #94a3b8);
+          }
+        }
       }
 
       .fxSubHint {
@@ -1043,6 +1071,29 @@ body.dark {
 
     &.deduction {
       color: #5eead4;
+    }
+  }
+
+  .desktopSplitWorkspace {
+    background: var(--bg-body, #111827);
+    border-top-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .workspaceRightDrawer {
+    border-left-color: rgba(255, 255, 255, 0.14);
+    box-shadow: -8px 0 28px rgba(0, 0, 0, 0.45);
+  }
+
+  tr.activeDesktopRow {
+    background: rgba(56, 189, 248, 0.14) !important;
+    box-shadow: inset 3px 0 0 #38bdf8;
+  }
+
+  .modernTable tbody tr td.colWorkingNotes .workingNotesText {
+    color: #cbd5e1;
+
+    &.empty {
+      color: #64748b;
     }
   }
 }

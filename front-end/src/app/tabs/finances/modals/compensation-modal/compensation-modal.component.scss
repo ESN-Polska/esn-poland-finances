@@ -1,3 +1,12 @@
+:host-context(.workspaceRightDrawer) {
+  display: block;
+  height: 100%;
+
+  .twoSidesGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .modalContent {
   --background: var(--ion-background-color, #f8fafc);
 }
@@ -10,6 +19,35 @@
   width: 100%;
   box-sizing: border-box;
   overflow-x: hidden;
+}
+
+.embeddedSubToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+
+  .embeddedBackBtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 7px;
+    border: 1px solid var(--ion-color-step-200, #cbd5e1);
+    background: var(--ion-card-background, #ffffff);
+    color: var(--ion-text-color, #0f172a);
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+
+    ion-icon {
+      font-size: 0.95rem;
+    }
+
+    &:hover {
+      border-color: var(--ion-color-primary, #00aeef);
+      color: var(--ion-color-primary, #00aeef);
+    }
+  }
 }
 
 .loadingBox {
@@ -214,6 +252,12 @@
   font-size: 0.84rem;
 }
 
+.stdTextarea {
+  resize: vertical;
+  min-height: 68px;
+  line-height: 1.45;
+}
+
 .adjYearToggle {
   display: inline-flex;
   align-items: center;
@@ -275,14 +319,27 @@
 
   .selectedLine {
     display: flex;
-    align-items: center;
-    gap: 8px;
+    flex-direction: column;
+    gap: 6px;
     flex-shrink: 0;
     padding: 8px 10px;
     border-radius: 7px;
     background: rgba(14, 165, 233, 0.08);
     border: 1px solid rgba(14, 165, 233, 0.25);
     min-width: 0;
+
+    &.overLimit,
+    &.invalidAmt {
+      border-color: rgba(245, 158, 11, 0.65);
+      background: rgba(245, 158, 11, 0.08);
+    }
+
+    .selectedLineTop {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
 
     .lineInfo {
       flex: 1;
@@ -306,8 +363,15 @@
       }
     }
 
+    .lineInputGroup {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
     .amtInput {
-      width: 86px;
+      width: 92px;
       flex-shrink: 0;
       padding: 4px 6px;
       border-radius: 6px;
@@ -315,6 +379,67 @@
       text-align: right;
       font-weight: 700;
       font-size: 0.82rem;
+    }
+
+    .lineCoverageRow {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+
+      .lineCoverageTextWrap {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .lineCoverageText {
+        font-size: 0.73rem;
+        color: var(--ion-color-step-600, #475569);
+        line-height: 1.3;
+      }
+
+      .fillAvailBtn {
+        border: 1px solid rgba(2, 132, 199, 0.35);
+        background: rgba(14, 165, 233, 0.1);
+        color: #0284c7;
+        border-radius: 5px;
+        padding: 1px 7px;
+        font-size: 0.7rem;
+        font-weight: 700;
+        cursor: pointer;
+        flex-shrink: 0;
+
+        &:hover {
+          background: rgba(14, 165, 233, 0.18);
+        }
+      }
+
+      .lineCoverageBar {
+        height: 4px;
+        border-radius: 999px;
+        background: rgba(148, 163, 184, 0.25);
+        overflow: hidden;
+
+        .lineCoverageFill {
+          height: 100%;
+          border-radius: 999px;
+          background: #0ea5e9;
+          transition: width 150ms ease;
+
+          &.over {
+            background: #f59e0b;
+          }
+        }
+      }
+
+      .lineOverHint {
+        font-size: 0.71rem;
+        font-weight: 600;
+        color: #b45309;
+      }
     }
   }
 }
@@ -387,10 +512,24 @@
       }
     }
 
+    .cAmtCol {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      flex-shrink: 0;
+      line-height: 1.25;
+    }
+
     .cAmt {
       font-weight: 700;
       font-size: 0.78rem;
       color: #0284c7;
+      white-space: nowrap;
+    }
+
+    .cGrossSub {
+      font-size: 0.69rem;
+      color: var(--ion-color-step-500, #64748b);
       white-space: nowrap;
     }
   }
@@ -512,8 +651,17 @@ body.dark {
     background: rgba(56, 189, 248, 0.12);
     border-color: rgba(56, 189, 248, 0.32);
 
+    &.overLimit,
+    &.invalidAmt {
+      border-color: rgba(251, 191, 36, 0.65);
+      background: rgba(245, 158, 11, 0.14);
+    }
+
     .lineInfo strong { color: #f8fafc; }
     .lineInfo span { color: #cbd5e1; }
+    .lineCoverageRow .lineCoverageText { color: #cbd5e1; }
+    .lineCoverageRow .fillAvailBtn { color: #38bdf8; border-color: rgba(56, 189, 248, 0.4); }
+    .lineCoverageRow .lineOverHint { color: #fbbf24; }
   }
 
   .candidatesList .candRowBtn {
@@ -523,6 +671,7 @@ body.dark {
     .cLeft strong { color: #f8fafc; }
     .cLeft span { color: #cbd5e1; }
     .cAmt { color: #38bdf8; }
+    .cGrossSub { color: #94a3b8; }
   }
 
   .balanceBanner {
@@ -540,5 +689,11 @@ body.dark {
       background: rgba(245, 158, 11, 0.18);
       color: #fbbf24;
     }
+  }
+
+  .embeddedSubToolbar .embeddedBackBtn {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #f8fafc;
   }
 }

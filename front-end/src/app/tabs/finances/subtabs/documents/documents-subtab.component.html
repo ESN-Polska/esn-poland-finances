@@ -1,5 +1,70 @@
-<div class="documentsSubtabContainer">
-  <div class="docsContent">
+<div class="documentsSubtabContainer" [class.workspaceOpen]="isDesktopWorkspaceOpen">
+  <!-- Standard View (no desktop drawer open) -->
+  <div class="docsContent" *ngIf="!isDesktopWorkspaceOpen">
+    <ng-container *ngTemplateOutlet="docsMainContentTpl"></ng-container>
+  </div>
+
+  <!-- Desktop Split-Workspace (Docked Full-Width Overlay below Finances Header) -->
+  <app-finances-split-workspace
+    *ngIf="isDesktopWorkspaceOpen"
+    [leftPaneMode]="desktopLeftPaneMode"
+    (viewportShrink)="onDesktopViewportShrink()"
+  >
+    <div workspace-left class="docsContent">
+      <ng-container *ngTemplateOutlet="docsMainContentTpl"></ng-container>
+    </div>
+
+    <ng-container workspace-preview>
+      <app-document-attachment-preview
+        *ngIf="desktopDrawerMode === 'DOC_EDIT'"
+        [attachments]="desktopActiveAttachments"
+        [documentId]="desktopActiveDoc?.id"
+        [invoiceLabel]="desktopActiveDoc?.invoiceNumber || desktopActiveDoc?.ksefNumber || ''"
+        [canEdit]="canEdit && !isArchived"
+        [activeTargetLabel]="drawerEditorRef?.activeOcrFieldLabel || ''"
+        [activeTargetKind]="drawerEditorRef?.activeOcrFieldKind || null"
+        (switchToTable)="onLeftPaneModeChange('TABLE')"
+        (uploadRequested)="onPreviewUploadRequested($event)"
+        (ocrTextClicked)="drawerEditorRef?.applyOcrClickedText($event.text, $event.append)"
+        (attachmentOcrCached)="drawerEditorRef?.markAttachmentOcrCached($event.s3Key, $event.ocrS3Key)"
+      ></app-document-attachment-preview>
+    </ng-container>
+
+    <ng-container workspace-drawer [ngSwitch]="desktopDrawerMode">
+      <app-document-edit-modal
+        *ngSwitchCase="'DOC_EDIT'"
+        [embeddedMode]="true"
+        [document]="desktopActiveDoc"
+        [year]="stateService.activeYear"
+        [canEdit]="canEdit && !isArchived"
+        [leftPaneMode]="desktopLeftPaneMode"
+        [hasPrevDocument]="hasPrevDesktopDoc"
+        [hasNextDocument]="hasNextDesktopDoc"
+        (leftPaneModeChange)="onLeftPaneModeChange($event)"
+        (navigateDocument)="onNavigateSiblingDocument($event)"
+        (savedDocument)="onDesktopDocSaved($event)"
+        (closedPanel)="onDesktopPanelClosed($event)"
+        (attachmentsUpdated)="desktopActiveAttachments = $event"
+        (openRelatedDocument)="onOpenRelatedDocumentFromEditor($event)"
+        (openCompensationRequested)="onOpenCompensationFromEditor($event)"
+      ></app-document-edit-modal>
+
+      <app-compensation-modal
+        *ngSwitchCase="'COMPENSATIONS'"
+        [embeddedMode]="true"
+        [year]="stateService.activeYear"
+        [canEdit]="canEdit && !isArchived"
+        [initialCompensationId]="desktopCompInitialId"
+        [preselectedDoc]="desktopCompPreselectedDoc"
+        [selectionNonce]="desktopCompNonce"
+        (compensationsChanged)="onCompensationsChangedFromDrawer()"
+        (openDocumentRequested)="onOpenDocFromCompDrawer($event)"
+        (closedPanel)="onDesktopCompClosed($event)"
+      ></app-compensation-modal>
+    </ng-container>
+  </app-finances-split-workspace>
+
+  <ng-template #docsMainContentTpl>
     <!-- Filters & Search Toolbar -->
     <div class="toolbarCard">
       <div class="toolbarTopRow">
@@ -219,6 +284,7 @@
               <th class="colAlloc">{{ 'FINANCES.DOCUMENTS.COL_ALLOC' | translate }}</th>
               <th class="colLinked">{{ 'COMMON.LINKED' | translate }}</th>
               <th class="colStatus">{{ 'COMMON.STATUS' | translate }}</th>
+              <th class="colWorkingNotes">{{ 'FINANCES.DOCUMENTS.COL_WORKING_NOTES' | translate }}</th>
               <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'COMMON.OPTIONS' | translate }}</th>
             </tr>
           </thead>
@@ -236,6 +302,7 @@
               <td class="colAlloc"><ion-skeleton-text [animated]="true" style="width: 90px; height: 20px;"></ion-skeleton-text></td>
               <td class="colLinked"><ion-skeleton-text [animated]="true" style="width: 84px; height: 20px;"></ion-skeleton-text></td>
               <td class="colStatus"><ion-skeleton-text [animated]="true" style="width: 72px; height: 22px; border-radius: 12px;"></ion-skeleton-text></td>
+              <td class="colWorkingNotes"><ion-skeleton-text [animated]="true" style="width: 110px; height: 14px;"></ion-skeleton-text></td>
               <td class="colActions" *ngIf="canEdit && !isArchived"><ion-skeleton-text [animated]="true" style="width: 56px; height: 24px;"></ion-skeleton-text></td>
             </tr>
           </tbody>
@@ -258,6 +325,7 @@
               <th class="colAlloc">{{ 'FINANCES.DOCUMENTS.COL_ALLOC' | translate }}</th>
               <th class="colLinked">{{ 'COMMON.LINKED' | translate }}</th>
               <th class="colStatus">{{ 'COMMON.STATUS' | translate }}</th>
+              <th class="colWorkingNotes">{{ 'FINANCES.DOCUMENTS.COL_WORKING_NOTES' | translate }}</th>
               <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'COMMON.OPTIONS' | translate }}</th>
             </tr>
           </thead>
@@ -266,6 +334,7 @@
               *ngFor="let doc of documents; let i = index; trackBy: trackByDocId"
               [id]="'doc-' + doc.id"
               [class.highlightedRow]="highlightedDocId === doc.id"
+              [class.activeDesktopRow]="isDesktopWorkspaceOpen && desktopActiveDoc?.id === doc.id"
               (click)="openEditDocumentModal(doc)"
               class="clickableRow"
             >
@@ -534,6 +603,15 @@
                 </div>
               </td>
 
+              <!-- Working Notes -->
+              <td class="colWorkingNotes">
+                <span
+                  class="workingNotesText"
+                  [class.empty]="!doc.workingNotes"
+                  [title]="doc.workingNotes || ''"
+                >{{ doc.workingNotes || '-' }}</span>
+              </td>
+
               <!-- Actions -->
               <td class="colActions" *ngIf="canEdit && !isArchived">
                 <div class="actionsRow" (click)="$event.stopPropagation()">
@@ -587,5 +665,5 @@
         <p>{{ 'FINANCES.DOCUMENTS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
       </div>
     </div>
-  </div>
+  </ng-template>
 </div>

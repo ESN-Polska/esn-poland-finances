@@ -1,4 +1,4 @@
-import { Component, Input, OnInit, inject } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { AlertController, LoadingController, ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { DocumentAttachmentItem, DocumentRecord } from '@models/accounting-document.model';
@@ -7,13 +7,13 @@ import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import {
   CompensationLineItem,
   DocumentCompensationRecord,
-  getCompensationEffectiveDate,
-  scaleCompensationSideToTarget
+  getCompensationEffectiveDate
 } from '@models/subledgers.model';
 import { FinancesService } from '../../../../services/finances.service';
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { AppService } from '../../../../app.service';
 import { MediaService } from '../../../../common/media.service';
+import { FinancesDrawerEditor, confirmFinancesDrawerContinue } from '../../utils/finances-drawer.util';
 
 function round2(v: number): number {
   return Math.round((Number(v) || 0) * 100) / 100;
@@ -29,7 +29,7 @@ function getTodayIso(): string {
   templateUrl: './compensation-modal.component.html',
   styleUrls: ['./compensation-modal.component.scss']
 })
-export class CompensationModalComponent implements OnInit {
+export class CompensationModalComponent implements OnInit, OnChanges, FinancesDrawerEditor {
   private modalCtrl = inject(ModalController);
   private alertCtrl = inject(AlertController);
   private toastCtrl = inject(ToastController);
@@ -40,10 +40,20 @@ export class CompensationModalComponent implements OnInit {
   private translate = inject(TranslateService);
   public app = inject(AppService);
 
+  @Input() embeddedMode: boolean = false;
   @Input() year: number = new Date().getFullYear();
   @Input() canEdit: boolean = true;
   @Input() preselectedDoc?: DocumentRecord;
   @Input() initialCompensationId?: string;
+  @Input() selectionNonce: number = 0;
+
+  @Output() savedCompensation = new EventEmitter<DocumentCompensationRecord>();
+  @Output() compensationsChanged = new EventEmitter<void>();
+  @Output() openDocumentRequested = new EventEmitter<{ docId: string; year?: number }>();
+  @Output() closedPanel = new EventEmitter<{ changed?: boolean; skipUnsavedCheck?: boolean }>();
+
+  private initialized: boolean = false;
+  private initialFormSnapshot: string = '';
 
   public viewMode: 'LIST' | 'FORM' = 'LIST';
   public loading: boolean = true;
@@ -53,6 +63,7 @@ export class CompensationModalComponent implements OnInit {
 
   public compensations: DocumentCompensationRecord[] = [];
   public allCandidateDocs: DocumentRecord[] = [];
+  private docsById = new Map<string, DocumentRecord>();
   public includeAdjacentOpenYears: boolean = false;
 
   // Editing form state
@@ -69,7 +80,26 @@ export class CompensationModalComponent implements OnInit {
   public revSearchQuery: string = '';
 
   async ngOnInit(): Promise<void> {
-    await this.loadData();
+    await this.applyInputs(true);
+    this.initialized = true;
+  }
+
+  async ngOnChanges(changes: SimpleChanges): Promise<void> {
+    if (!this.initialized) return;
+    if (
+      changes['year'] ||
+      changes['initialCompensationId'] ||
+      changes['preselectedDoc'] ||
+      changes['selectionNonce']
+    ) {
+      await this.applyInputs(true);
+    }
+  }
+
+  private async applyInputs(reloadData: boolean): Promise<void> {
+    if (reloadData) {
+      await this.loadData();
+    }
     if (this.initialCompensationId) {
       const hit = this.compensations.find((c) => c.id === this.initialCompensationId);
       if (hit) {
@@ -79,7 +109,42 @@ export class CompensationModalComponent implements OnInit {
     }
     if (this.preselectedDoc) {
       this.startNewWithDocument(this.preselectedDoc);
+      return;
     }
+    this.editingId = undefined;
+    this.initialFormSnapshot = '';
+    this.viewMode = 'LIST';
+  }
+
+  public get drawerTitle(): string {
+    if (this.viewMode === 'LIST') {
+      return this.translate.instant('FINANCES.COMPENSATIONS.TITLE');
+    }
+    return this.translate.instant(
+      this.editingId ? 'FINANCES.COMPENSATIONS.EDIT_TITLE' : 'FINANCES.COMPENSATIONS.ADD_TITLE'
+    );
+  }
+
+  private buildFormSnapshot(): string {
+    return JSON.stringify({
+      editingId: this.editingId || '',
+      counterpartyName: this.counterpartyName.trim(),
+      counterpartyTaxId: this.counterpartyTaxId.trim(),
+      currency: this.currency,
+      costItems: (this.costItems || []).map((i) => ({ docId: i.docId, amt: round2(i.compensatedAmount) })),
+      revenueItems: (this.revenueItems || []).map((i) => ({ docId: i.docId, amt: round2(i.compensatedAmount) })),
+      attachments: (this.attachments || []).map((a) => a.s3Key || a.fileId || a.url || a.fileName || a.name || ''),
+      notes: this.notes.trim()
+    });
+  }
+
+  public hasUnsavedChanges(): boolean {
+    if (this.viewMode !== 'FORM' || !this.initialFormSnapshot) return false;
+    return this.buildFormSnapshot() !== this.initialFormSnapshot;
+  }
+
+  public async saveAndReturn(): Promise<boolean> {
+    return this.saveCompensation();
   }
 
   public isYearClosed(yr: number): boolean {
@@ -111,6 +176,10 @@ export class CompensationModalComponent implements OnInit {
           }
         }
       }
+      if (this.preselectedDoc?.id && !docMap.has(this.preselectedDoc.id)) {
+        docMap.set(this.preselectedDoc.id, this.preselectedDoc);
+      }
+      this.docsById = docMap;
       this.allCandidateDocs = Array.from(docMap.values());
     } finally {
       this.loading = false;
@@ -133,6 +202,7 @@ export class CompensationModalComponent implements OnInit {
     this.costSearchQuery = '';
     this.revSearchQuery = '';
     this.viewMode = 'FORM';
+    this.initialFormSnapshot = this.buildFormSnapshot();
   }
 
   public startNewWithDocument(doc: DocumentRecord): void {
@@ -144,6 +214,7 @@ export class CompensationModalComponent implements OnInit {
     if (!doc.originalCurrency) {
       this.addDocToSide(doc, isRev ? 'REVENUE' : 'COST');
     }
+    this.initialFormSnapshot = this.buildFormSnapshot();
   }
 
   public openEditForm(comp: DocumentCompensationRecord): void {
@@ -158,27 +229,83 @@ export class CompensationModalComponent implements OnInit {
     this.costSearchQuery = '';
     this.revSearchQuery = '';
     this.viewMode = 'FORM';
+    this.initialFormSnapshot = this.buildFormSnapshot();
   }
 
-  public backToList(): void {
+  public async backToList(): Promise<void> {
     if (this.preselectedDoc && !this.editingId) {
       this.dismiss();
       return;
     }
+    if (this.hasUnsavedChanges()) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this);
+      if (!canContinue) return;
+    }
+    this.initialFormSnapshot = '';
     this.viewMode = 'LIST';
   }
 
-  public getDocRemaining(doc: DocumentRecord): number {
-    const targetGross =
+  public getDocTargetGross(doc: DocumentRecord): number {
+    return round2(
       doc.correctionGroupId && doc.groupTargetGrossAmount !== undefined
         ? Number(doc.groupTargetGrossAmount) || 0
-        : Number(doc.grossAmount) || 0;
+        : Number(doc.grossAmount) || 0
+    );
+  }
+
+  public getDocRemaining(doc: DocumentRecord): number {
+    const targetGross = this.getDocTargetGross(doc);
     const txPaid = Number(doc.paidAmount) || 0;
     const otherCompAmt = (doc.linkedCompensations || [])
       .filter((c) => c.compensationId !== this.editingId)
       .reduce((s, c) => s + (Number(c.amount) || 0), 0);
     const nonOtherCompPaid = Math.max(0, txPaid - (Number(doc.compensatedAmount) || 0) + otherCompAmt);
     return Math.max(0, round2(targetGross - nonOtherCompPaid));
+  }
+
+  public getLineNumAmount(item: CompensationLineItem): number {
+    return Math.max(0, round2(Number(item?.compensatedAmount) || 0));
+  }
+
+  public getLineDocTargetGross(item: CompensationLineItem): number | null {
+    const doc = item?.docId ? this.docsById.get(item.docId) : undefined;
+    return doc ? this.getDocTargetGross(doc) : null;
+  }
+
+  public getLineDocAvailable(item: CompensationLineItem): number | null {
+    const doc = item?.docId ? this.docsById.get(item.docId) : undefined;
+    return doc ? this.getDocRemaining(doc) : null;
+  }
+
+  public isLineFullAvailable(item: CompensationLineItem): boolean {
+    const available = this.getLineDocAvailable(item);
+    if (available === null || available <= 0) return false;
+    return Math.abs(this.getLineNumAmount(item) - available) <= 0.005;
+  }
+
+  public isLineOverAvailable(item: CompensationLineItem): boolean {
+    const available = this.getLineDocAvailable(item);
+    if (available === null) return false;
+    return round2(Number(item?.compensatedAmount) || 0) > round2(available) + 0.005;
+  }
+
+  public getLineCompPercent(item: CompensationLineItem): number {
+    const refTotal = this.getLineDocAvailable(item) ?? this.getLineDocTargetGross(item);
+    if (!refTotal || refTotal <= 0) return 0;
+    return Math.min(100, Math.round((this.getLineNumAmount(item) / refTotal) * 100));
+  }
+
+  public setLineToAvailable(item: CompensationLineItem): void {
+    const available = this.getLineDocAvailable(item);
+    if (available !== null && available >= 0) {
+      item.compensatedAmount = round2(available);
+    }
+  }
+
+  public get hasNonPositiveLineAmount(): boolean {
+    return [...this.costItems, ...this.revenueItems].some(
+      (i) => !Number.isFinite(Number(i.compensatedAmount)) || round2(Number(i.compensatedAmount) || 0) <= 0
+    );
   }
 
   public get costTotal(): number {
@@ -194,7 +321,7 @@ export class CompensationModalComponent implements OnInit {
   }
 
   public get isBalanced(): boolean {
-    return this.costTotal > 0 && this.revenueTotal > 0 && this.imbalanceDelta <= 0.01;
+    return this.costTotal > 0 && this.revenueTotal > 0 && this.imbalanceDelta === 0;
   }
 
   public get effectiveOffsetAmount(): number {
@@ -202,7 +329,7 @@ export class CompensationModalComponent implements OnInit {
   }
 
   public get canSaveCompensation(): boolean {
-    return this.costTotal > 0 && this.revenueTotal > 0;
+    return this.isBalanced && !this.hasNonPositiveLineAmount;
   }
 
   public getCandidates(side: 'COST' | 'REVENUE'): DocumentRecord[] {
@@ -329,25 +456,37 @@ export class CompensationModalComponent implements OnInit {
 
   public async jumpToDoc(docId: string, docYear?: number): Promise<void> {
     if (!docId) return;
+    if (this.embeddedMode) {
+      this.openDocumentRequested.emit({ docId, year: docYear || this.year });
+      return;
+    }
     await this.modalCtrl.dismiss({ changed: this.hasChanges }, this.hasChanges ? 'saved' : 'cancel');
-    this.navService.jumpToDocument(docId, docYear || this.year);
+    this.navService.jumpToDocument(docId, docYear || this.year, { openEditor: true });
   }
 
-  public async saveCompensation(): Promise<void> {
-    if (!this.canEdit || this.saving) return;
+  public async saveCompensation(): Promise<boolean> {
+    if (!this.canEdit || this.saving) return false;
     if (!this.canSaveCompensation) {
+      const msgKey = this.hasNonPositiveLineAmount
+        ? 'FINANCES.COMPENSATIONS.VALIDATION_POSITIVE_AMOUNTS'
+        : this.costTotal <= 0 || this.revenueTotal <= 0
+          ? 'FINANCES.COMPENSATIONS.VALIDATION_BALANCE'
+          : 'FINANCES.COMPENSATIONS.VALIDATION_EQUAL_SIDES';
       const toast = await this.toastCtrl.create({
-        message: this.translate.instant('FINANCES.COMPENSATIONS.VALIDATION_BALANCE'),
+        message: this.translate.instant(msgKey),
         duration: 3500,
         color: 'warning'
       });
       await toast.present();
-      return;
+      return false;
     }
 
-    const effectiveOffset = this.effectiveOffsetAmount;
-    const scaledCostItems = scaleCompensationSideToTarget(this.costItems, effectiveOffset);
-    const scaledRevenueItems = scaleCompensationSideToTarget(this.revenueItems, effectiveOffset);
+    const effectiveOffset = this.costTotal;
+    const normalizedCostItems = this.costItems.map((i) => ({ ...i, compensatedAmount: round2(i.compensatedAmount) }));
+    const normalizedRevenueItems = this.revenueItems.map((i) => ({
+      ...i,
+      compensatedAmount: round2(i.compensatedAmount)
+    }));
 
     this.saving = true;
     const loading = await this.loadingCtrl.create({ message: this.translate.instant('COMMON.SAVING') });
@@ -357,14 +496,14 @@ export class CompensationModalComponent implements OnInit {
         id: this.editingId,
         year: this.year,
         compensationDate: getCompensationEffectiveDate({
-          costItems: scaledCostItems,
-          revenueItems: scaledRevenueItems
+          costItems: normalizedCostItems,
+          revenueItems: normalizedRevenueItems
         }),
         counterpartyName: this.counterpartyName.trim() || '-',
         counterpartyTaxId: this.counterpartyTaxId.trim(),
         currency: this.currency,
-        costItems: scaledCostItems,
-        revenueItems: scaledRevenueItems,
+        costItems: normalizedCostItems,
+        revenueItems: normalizedRevenueItems,
         totalCompensatedAmount: effectiveOffset,
         attachments: this.attachments,
         notes: this.notes.trim()
@@ -372,6 +511,8 @@ export class CompensationModalComponent implements OnInit {
 
       const saved = await this.financesService.saveCompensation(payload);
       this.hasChanges = true;
+      this.savedCompensation.emit(saved);
+      this.compensationsChanged.emit();
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('FINANCES.COMPENSATIONS.SAVE_SUCCESS'),
         duration: 2500,
@@ -379,13 +520,26 @@ export class CompensationModalComponent implements OnInit {
       });
       await toast.present();
 
+      if (this.embeddedMode) {
+        this.initialFormSnapshot = '';
+        if (this.preselectedDoc) {
+          this.closedPanel.emit({ changed: true, skipUnsavedCheck: true });
+          return true;
+        }
+        await this.loadData();
+        this.viewMode = 'LIST';
+        return true;
+      }
+
       if (this.preselectedDoc) {
         await this.modalCtrl.dismiss({ compensation: saved, changed: true }, 'saved');
-        return;
+        return true;
       }
 
       await this.loadData();
+      this.initialFormSnapshot = '';
       this.viewMode = 'LIST';
+      return true;
     } catch (err: any) {
       const toast = await this.toastCtrl.create({
         message: err?.message || this.translate.instant('COMMON.SAVE_ERROR'),
@@ -393,6 +547,7 @@ export class CompensationModalComponent implements OnInit {
         color: 'danger'
       });
       await toast.present();
+      return false;
     } finally {
       this.saving = false;
       await loading.dismiss();
@@ -423,6 +578,7 @@ export class CompensationModalComponent implements OnInit {
             try {
               await this.financesService.deleteCompensation(comp.id, comp.year);
               this.hasChanges = true;
+              this.compensationsChanged.emit();
               await this.loadData();
               const toast = await this.toastCtrl.create({
                 message: this.translate.instant('COMMON.DELETE_SUCCESS'),
@@ -448,6 +604,10 @@ export class CompensationModalComponent implements OnInit {
   }
 
   public dismiss(): void {
+    if (this.embeddedMode) {
+      this.closedPanel.emit({ changed: this.hasChanges });
+      return;
+    }
     this.modalCtrl.dismiss({ changed: this.hasChanges }, this.hasChanges ? 'saved' : 'cancel');
   }
 }

@@ -1,27 +1,66 @@
-<ion-header>
-  <ion-toolbar>
-    <ion-buttons slot="start" *ngIf="viewMode === 'FORM' && !preselectedDoc">
-      <ion-button (click)="backToList()">
-        <ion-icon slot="icon-only" name="arrow-back-outline"></ion-icon>
-      </ion-button>
-    </ion-buttons>
-    <ion-title>
-      {{
-        viewMode === 'LIST'
-          ? ('FINANCES.COMPENSATIONS.TITLE' | translate)
-          : (editingId ? 'FINANCES.COMPENSATIONS.EDIT_TITLE' : 'FINANCES.COMPENSATIONS.ADD_TITLE') | translate
-      }}
-    </ion-title>
-    <ion-buttons slot="end">
-      <ion-button (click)="dismiss()">
-        <ion-icon slot="icon-only" name="close"></ion-icon>
-      </ion-button>
-    </ion-buttons>
-  </ion-toolbar>
-</ion-header>
+<!-- Desktop Embedded Split-Workspace Drawer Mode -->
+<app-finances-drawer-shell
+  *ngIf="embeddedMode; else modalCompTpl"
+  [title]="drawerTitle"
+  [isDirty]="hasUnsavedChanges()"
+  [showPaneSwitch]="false"
+  [showNavigation]="false"
+  [canEdit]="canEdit"
+  [isSaving]="saving"
+  [canSubmit]="canSaveCompensation && !isUploading"
+  [showSaveButton]="viewMode === 'FORM'"
+  (closeClicked)="dismiss()"
+  (saveClicked)="saveCompensation()"
+>
+  <ng-container *ngTemplateOutlet="compBodyTpl"></ng-container>
+</app-finances-drawer-shell>
 
-<ion-content class="modalContent">
+<ng-template #modalCompTpl>
+  <ion-header>
+    <ion-toolbar>
+      <ion-buttons slot="start" *ngIf="viewMode === 'FORM' && !preselectedDoc">
+        <ion-button (click)="backToList()">
+          <ion-icon slot="icon-only" name="arrow-back-outline"></ion-icon>
+        </ion-button>
+      </ion-buttons>
+      <ion-title>
+        {{ drawerTitle }}
+      </ion-title>
+      <ion-buttons slot="end">
+        <ion-button (click)="dismiss()">
+          <ion-icon slot="icon-only" name="close"></ion-icon>
+        </ion-button>
+      </ion-buttons>
+    </ion-toolbar>
+  </ion-header>
+
+  <ion-content class="modalContent">
+    <ng-container *ngTemplateOutlet="compBodyTpl"></ng-container>
+  </ion-content>
+
+  <ion-footer *ngIf="viewMode === 'FORM'">
+    <ion-toolbar>
+      <div class="footerActions">
+        <ion-button fill="clear" color="medium" (click)="backToList()">
+          {{ 'COMMON.CANCEL' | translate }}
+        </ion-button>
+        <ion-button fill="solid" color="primary" [disabled]="!canEdit || saving || !canSaveCompensation" (click)="saveCompensation()">
+          {{ 'COMMON.SAVE' | translate }}
+        </ion-button>
+      </div>
+    </ion-toolbar>
+  </ion-footer>
+</ng-template>
+
+<ng-template #compBodyTpl>
   <div class="compContainer">
+    <div class="embeddedSubToolbar" *ngIf="embeddedMode && viewMode === 'FORM' && !preselectedDoc">
+      <button type="button" class="embeddedBackBtn" (click)="backToList()">
+        <ion-icon name="arrow-back-outline"></ion-icon>
+        <span>{{ 'FINANCES.COMPENSATIONS.BACK_TO_LIST' | translate }}</span>
+      </button>
+    </div>
+
     <!-- Loading -->
     <div class="loadingBox" *ngIf="loading">
       <ion-spinner name="crescent"></ion-spinner>
@@ -60,7 +99,8 @@
                 *ngFor="let ci of c.costItems"
                 (click)="jumpToDoc(ci.docId, ci.year)"
               >
-                {{ ci.invoiceNumber }} ({{ ci.compensatedAmount | financeNumber:{ currency: ci.currency } }})
+                {{ ci.invoiceNumber }}
+                ({{ ci.compensatedAmount | financeNumber:{ currency: ci.currency } }}<ng-container *ngIf="getLineDocTargetGross(ci) as docGross"> / {{ docGross | financeNumber:{ currency: ci.currency } }}</ng-container>)
               </button>
             </div>
             <ion-icon name="swap-horizontal-outline" class="swapMidIcon"></ion-icon>
@@ -72,7 +112,8 @@
                 *ngFor="let ri of c.revenueItems"
                 (click)="jumpToDoc(ri.docId, ri.year)"
               >
-                {{ ri.invoiceNumber }} ({{ ri.compensatedAmount | financeNumber:{ currency: ri.currency } }})
+                {{ ri.invoiceNumber }}
+                ({{ ri.compensatedAmount | financeNumber:{ currency: ri.currency } }}<ng-container *ngIf="getLineDocTargetGross(ri) as docGross"> / {{ docGross | financeNumber:{ currency: ri.currency } }}</ng-container>)
               </button>
             </div>
           </div>
@@ -123,24 +164,9 @@
             <span class="sideSum">{{ costTotal | financeNumber:{ currency: currency } }}</span>
           </div>
 
-          <div class="selectedLinesList" *ngIf="costItems.length > 0">
-            <div class="selectedLine" *ngFor="let item of costItems; let i = index">
-              <div class="lineInfo">
-                <strong>{{ item.invoiceNumber }}</strong>
-                <span *ngIf="item.issuedOn">{{ item.issuedOn | appDate }}</span>
-              </div>
-              <input
-                type="number"
-                step="0.01"
-                class="amtInput"
-                [(ngModel)]="item.compensatedAmount"
-                [disabled]="!canEdit"
-              />
-              <button *ngIf="canEdit" type="button" class="removeIconBtn" (click)="removeLine('COST', i)">
-                <ion-icon name="close-circle-outline"></ion-icon>
-              </button>
-            </div>
-          </div>
+          <ng-container
+            *ngTemplateOutlet="selectedLinesSideTpl; context: { items: costItems, side: 'COST' }"
+          ></ng-container>
 
           <div class="pickerSubBox" *ngIf="canEdit">
             <input
@@ -160,7 +186,12 @@
                   <strong>{{ d.invoiceNumber || d.ksefNumber }}</strong>
                   <span>{{ getDocPartyLabel(d) }} • {{ d.issuedOn | appDate }}</span>
                 </div>
-                <span class="cAmt">{{ getDocRemaining(d) | financeNumber:{ currency: currency } }}</span>
+                <div class="cAmtCol">
+                  <span class="cAmt">{{ getDocRemaining(d) | financeNumber:{ currency: currency } }}</span>
+                  <span class="cGrossSub" *ngIf="getDocTargetGross(d) - getDocRemaining(d) > 0.005">
+                    / {{ getDocTargetGross(d) | financeNumber:{ currency: currency } }}
+                  </span>
+                </div>
               </button>
               <div class="noCands" *ngIf="costCands.length === 0">
                 {{ 'FINANCES.COMPENSATIONS.NO_CANDIDATES' | translate }}
@@ -176,24 +207,9 @@
             <span class="sideSum">{{ revenueTotal | financeNumber:{ currency: currency } }}</span>
           </div>
 
-          <div class="selectedLinesList" *ngIf="revenueItems.length > 0">
-            <div class="selectedLine" *ngFor="let item of revenueItems; let i = index">
-              <div class="lineInfo">
-                <strong>{{ item.invoiceNumber }}</strong>
-                <span *ngIf="item.issuedOn">{{ item.issuedOn | appDate }}</span>
-              </div>
-              <input
-                type="number"
-                step="0.01"
-                class="amtInput"
-                [(ngModel)]="item.compensatedAmount"
-                [disabled]="!canEdit"
-              />
-              <button *ngIf="canEdit" type="button" class="removeIconBtn" (click)="removeLine('REVENUE', i)">
-                <ion-icon name="close-circle-outline"></ion-icon>
-              </button>
-            </div>
-          </div>
+          <ng-container
+            *ngTemplateOutlet="selectedLinesSideTpl; context: { items: revenueItems, side: 'REVENUE' }"
+          ></ng-container>
 
           <div class="pickerSubBox" *ngIf="canEdit">
             <input
@@ -213,7 +229,12 @@
                   <strong>{{ d.invoiceNumber || d.ksefNumber }}</strong>
                   <span>{{ getDocPartyLabel(d) }} • {{ d.issuedOn | appDate }}</span>
                 </div>
-                <span class="cAmt">{{ getDocRemaining(d) | financeNumber:{ currency: currency } }}</span>
+                <div class="cAmtCol">
+                  <span class="cAmt">{{ getDocRemaining(d) | financeNumber:{ currency: currency } }}</span>
+                  <span class="cGrossSub" *ngIf="getDocTargetGross(d) - getDocRemaining(d) > 0.005">
+                    / {{ getDocTargetGross(d) | financeNumber:{ currency: currency } }}
+                  </span>
+                </div>
               </button>
               <div class="noCands" *ngIf="revCands.length === 0">
                 {{ 'FINANCES.COMPENSATIONS.NO_CANDIDATES' | translate }}
@@ -223,28 +244,101 @@
         </div>
       </div>
 
+      <!-- Shared Selected Lines Template -->
+      <ng-template #selectedLinesSideTpl let-items="items" let-side="side">
+        <div class="selectedLinesList" *ngIf="items.length > 0">
+          <div
+            class="selectedLine"
+            *ngFor="let item of items; let i = index"
+            [class.overLimit]="isLineOverAvailable(item)"
+            [class.invalidAmt]="getLineNumAmount(item) <= 0"
+          >
+            <div class="selectedLineTop">
+              <div class="lineInfo">
+                <strong>{{ item.invoiceNumber }}</strong>
+                <span *ngIf="item.issuedOn">{{ item.issuedOn | appDate }}</span>
+              </div>
+              <div class="lineInputGroup">
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  class="amtInput"
+                  [(ngModel)]="item.compensatedAmount"
+                  [disabled]="!canEdit"
+                />
+                <button *ngIf="canEdit" type="button" class="removeIconBtn" (click)="removeLine(side, i)">
+                  <ion-icon name="close-circle-outline"></ion-icon>
+                </button>
+              </div>
+            </div>
+
+            <div class="lineCoverageRow" *ngIf="getLineDocTargetGross(item) !== null || getLineDocAvailable(item) !== null">
+              <div class="lineCoverageTextWrap">
+                <span class="lineCoverageText">
+                  {{
+                    'FINANCES.COMPENSATIONS.LINE_COMPENSATING_OF' | translate:{
+                      amount: (getLineNumAmount(item) | financeNumber:{ currency: item.currency }),
+                      available: ((getLineDocAvailable(item) ?? getLineDocTargetGross(item) ?? 0) | financeNumber:{ currency: item.currency })
+                    }
+                  }}
+                  <ng-container *ngIf="isLineFullAvailable(item)">
+                    • <strong>{{ 'FINANCES.COMPENSATIONS.FULL_DOC_LABEL' | translate }}</strong>
+                  </ng-container>
+                  <ng-container *ngIf="getLineDocAvailable(item) as avail">
+                    <ng-container *ngIf="(getLineDocTargetGross(item) ?? avail) - avail > 0.005">
+                      ({{ 'FINANCES.COMPENSATIONS.OF_GROSS_HINT' | translate:{ gross: (getLineDocTargetGross(item)! | financeNumber:{ currency: item.currency }) } }})
+                    </ng-container>
+                  </ng-container>
+                </span>
+                <button
+                  *ngIf="canEdit && (getLineDocAvailable(item) ?? 0) > 0 && !isLineFullAvailable(item)"
+                  type="button"
+                  class="fillAvailBtn"
+                  (click)="setLineToAvailable(item)"
+                >
+                  {{ 'FINANCES.COMPENSATIONS.USE_FULL_AVAILABLE_BTN' | translate }}
+                </button>
+              </div>
+              <div class="lineCoverageBar">
+                <div
+                  class="lineCoverageFill"
+                  [class.over]="isLineOverAvailable(item)"
+                  [style.width.%]="getLineCompPercent(item)"
+                ></div>
+              </div>
+              <span class="lineOverHint" *ngIf="isLineOverAvailable(item)">
+                {{ 'FINANCES.COMPENSATIONS.OVER_AVAILABLE_HINT' | translate:{ available: ((getLineDocAvailable(item) ?? 0) | financeNumber:{ currency: item.currency }) } }}
+              </span>
+            </div>
+          </div>
+        </div>
+      </ng-template>
+
       <!-- Balance Summary Bar -->
       <div
         class="balanceBanner"
         [class.ok]="isBalanced"
-        [class.info]="!isBalanced && costTotal > 0 && revenueTotal > 0"
-        [class.warn]="costTotal <= 0 || revenueTotal <= 0"
+        [class.warn]="!isBalanced"
       >
         <div class="balText">
           <ion-icon
-            [name]="isBalanced ? 'checkmark-circle-outline' : (costTotal > 0 && revenueTotal > 0 ? 'information-circle-outline' : 'alert-circle-outline')"
+            [name]="isBalanced ? 'checkmark-circle-outline' : 'alert-circle-outline'"
           ></ion-icon>
           <span *ngIf="costTotal <= 0 || revenueTotal <= 0">
             {{ 'FINANCES.COMPENSATIONS.SELECT_BOTH_SIDES_HINT' | translate }}
           </span>
-          <span *ngIf="isBalanced">
+          <span *ngIf="isBalanced && hasNonPositiveLineAmount">
+            {{ 'FINANCES.COMPENSATIONS.VALIDATION_POSITIVE_AMOUNTS' | translate }}
+          </span>
+          <span *ngIf="isBalanced && !hasNonPositiveLineAmount">
             {{ 'FINANCES.COMPENSATIONS.BALANCED_MSG' | translate:{ amount: (costTotal | financeNumber:{ currency: currency }) } }}
           </span>
           <span *ngIf="!isBalanced && costTotal > 0 && revenueTotal > 0 && costTotal > revenueTotal">
-            {{ 'FINANCES.COMPENSATIONS.RESULT_SURPLUS_COST' | translate:{ offset: (effectiveOffsetAmount | financeNumber:{ currency: currency }), diff: (imbalanceDelta | financeNumber:{ currency: currency }) } }}
+            {{ 'FINANCES.COMPENSATIONS.RESULT_SURPLUS_COST' | translate:{ diff: (imbalanceDelta | financeNumber:{ currency: currency }) } }}
           </span>
           <span *ngIf="!isBalanced && costTotal > 0 && revenueTotal > 0 && revenueTotal > costTotal">
-            {{ 'FINANCES.COMPENSATIONS.RESULT_SURPLUS_REV' | translate:{ offset: (effectiveOffsetAmount | financeNumber:{ currency: currency }), diff: (imbalanceDelta | financeNumber:{ currency: currency }) } }}
+            {{ 'FINANCES.COMPENSATIONS.RESULT_SURPLUS_REV' | translate:{ diff: (imbalanceDelta | financeNumber:{ currency: currency }) } }}
           </span>
         </div>
       </div>
@@ -275,17 +369,4 @@
       </div>
     </ng-container>
   </div>
-</ion-content>
-
-<ion-footer *ngIf="viewMode === 'FORM'">
-  <ion-toolbar>
-    <div class="footerActions">
-      <ion-button fill="clear" color="medium" (click)="backToList()">
-        {{ 'COMMON.CANCEL' | translate }}
-      </ion-button>
-      <ion-button fill="solid" color="primary" [disabled]="!canEdit || saving || !canSaveCompensation" (click)="saveCompensation()">
-        {{ 'COMMON.SAVE' | translate }}
-      </ion-button>
-    </div>
-  </ion-toolbar>
-</ion-footer>
+</ng-template>

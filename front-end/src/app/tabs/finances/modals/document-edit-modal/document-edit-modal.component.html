@@ -1,32 +1,89 @@
-<ion-header>
-  <ion-toolbar color="primary">
-    <ion-title>
-      {{ (isNew ? 'FINANCES.DOCUMENTS.MODAL_ADD_TITLE' : 'FINANCES.DOCUMENTS.MODAL_EDIT_TITLE') | translate }}
-      <span class="korTitleChip" *ngIf="isCorrectionDocument">{{ 'FINANCES.DOCUMENTS.CORRECTION_TAG' | translate }}</span>
-    </ion-title>
-    <ion-buttons slot="end">
-      <ion-button (click)="dismiss()">
-        <ion-icon slot="icon-only" name="close"></ion-icon>
-      </ion-button>
-    </ion-buttons>
-  </ion-toolbar>
-</ion-header>
+<!-- Embedded Slide-Over Drawer Mode (Desktop >= 1100px) -->
+<app-finances-drawer-shell
+  *ngIf="embeddedMode; else standardModalTpl"
+  [title]="(isNew ? 'FINANCES.DOCUMENTS.MODAL_ADD_TITLE' : 'FINANCES.DOCUMENTS.MODAL_EDIT_TITLE') | translate"
+  [badge]="isCorrectionDocument ? ('FINANCES.DOCUMENTS.CORRECTION_TAG' | translate) : ''"
+  [isDirty]="hasUnsavedChanges()"
+  [showPaneSwitch]="true"
+  [leftPaneMode]="leftPaneMode"
+  [showNavigation]="!isNew"
+  [hasPrev]="hasPrevDocument"
+  [hasNext]="hasNextDocument"
+  [canEdit]="canEdit"
+  [isSaving]="isSaving"
+  [canSubmit]="canSubmitDocument"
+  [saveLabel]="(isNew ? 'COMMON.CREATE' : 'COMMON.SAVE') | translate"
+  (leftPaneModeChange)="leftPaneModeChange.emit($event)"
+  (navigate)="navigateDocument.emit($event)"
+  (closeClicked)="dismiss()"
+  (saveClicked)="save()"
+>
+  <ng-container *ngTemplateOutlet="documentFormBodyTpl"></ng-container>
+</app-finances-drawer-shell>
 
-<ion-content class="modalContent">
-  <div class="formContainer">
+<!-- Standard Modal Mode (Mobile / Narrow Screens) -->
+<ng-template #standardModalTpl>
+  <ion-header>
+    <ion-toolbar color="primary">
+      <ion-title>
+        {{ (isNew ? 'FINANCES.DOCUMENTS.MODAL_ADD_TITLE' : 'FINANCES.DOCUMENTS.MODAL_EDIT_TITLE') | translate }}
+        <span class="korTitleChip" *ngIf="isCorrectionDocument">{{ 'FINANCES.DOCUMENTS.CORRECTION_TAG' | translate }}</span>
+      </ion-title>
+      <ion-buttons slot="end">
+        <ion-button (click)="dismiss()">
+          <ion-icon slot="icon-only" name="close"></ion-icon>
+        </ion-button>
+      </ion-buttons>
+    </ion-toolbar>
+  </ion-header>
+
+  <ion-content class="modalContent">
+    <ng-container *ngTemplateOutlet="documentFormBodyTpl"></ng-container>
+  </ion-content>
+
+  <ion-footer>
+    <ion-toolbar>
+      <div class="modalFooterActions">
+        <ion-button fill="clear" color="medium" (click)="dismiss()">
+          {{ 'COMMON.CANCEL' | translate }}
+        </ion-button>
+        <ion-button fill="solid" color="primary" [disabled]="!canEdit || !canSubmitDocument || isSaving" (click)="save()">
+          {{ (isNew ? 'COMMON.CREATE' : 'COMMON.SAVE') | translate }}
+        </ion-button>
+      </div>
+    </ion-toolbar>
+  </ion-footer>
+</ng-template>
+
+<ng-template #documentFormBodyTpl>
+  <div class="formContainer" (focusin)="onFormFocusIn($event)" (focusout)="onFormFocusOut($event)">
     <!-- 1. Document Type & Numbers -->
     <div class="formSection">
-      <div class="typeSegmentWrapper">
-        <ion-segment [(ngModel)]="docType" (ngModelChange)="onDocTypeChange($event)" [disabled]="!canEdit" class="typeSegment">
-          <ion-segment-button value="COST">
-            <ion-icon name="trending-down-outline"></ion-icon>
-            <ion-label>{{ 'FINANCES.DOCUMENTS.TYPE_COST' | translate }}</ion-label>
-          </ion-segment-button>
-          <ion-segment-button value="REVENUE">
-            <ion-icon name="trending-up-outline"></ion-icon>
-            <ion-label>{{ 'COMMON.REVENUE' | translate }}</ion-label>
-          </ion-segment-button>
-        </ion-segment>
+      <div class="docTypeSegmentedControl" role="radiogroup" [class.disabled]="!canEdit">
+        <button
+          type="button"
+          class="docTypeBtn cost"
+          role="radio"
+          [attr.aria-checked]="docType === 'COST'"
+          [class.active]="docType === 'COST'"
+          [disabled]="!canEdit"
+          (click)="setDocType('COST')"
+        >
+          <ion-icon name="trending-down-outline"></ion-icon>
+          <span>{{ 'FINANCES.DOCUMENTS.TYPE_COST' | translate }}</span>
+        </button>
+        <button
+          type="button"
+          class="docTypeBtn revenue"
+          role="radio"
+          [attr.aria-checked]="docType === 'REVENUE'"
+          [class.active]="docType === 'REVENUE'"
+          [disabled]="!canEdit"
+          (click)="setDocType('REVENUE')"
+        >
+          <ion-icon name="trending-up-outline"></ion-icon>
+          <span>{{ 'COMMON.REVENUE' | translate }}</span>
+        </button>
       </div>
 
       <div class="inputGrid2">
@@ -35,6 +92,7 @@
           <input
             type="text"
             class="stdInput"
+            data-ocr-field="invoiceNumber"
             [(ngModel)]="invoiceNumber"
             [disabled]="!canEdit"
             [placeholder]="'FINANCES.DOCUMENTS.FIELD_INVOICE_NUM_PH' | translate"
@@ -46,6 +104,7 @@
           <input
             type="text"
             class="stdInput"
+            data-ocr-field="ksefNumber"
             [(ngModel)]="ksefNumber"
             [disabled]="!canEdit"
             placeholder="np. 1234567890-20261125-..."
@@ -59,6 +118,7 @@
           <input
             type="text"
             class="stdInput"
+            data-ocr-field="issuedBy"
             [(ngModel)]="issuedBy"
             [disabled]="!canEdit"
             [placeholder]="'FINANCES.DOCUMENTS.FIELD_ISSUED_BY_PH' | translate"
@@ -66,10 +126,11 @@
         </div>
 
         <div class="inputField">
-          <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.FIELD_NIP' | translate }}</label>
+          <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.FIELD_ISSUED_BY_NIP' | translate }}</label>
           <input
             type="text"
             class="stdInput"
+            data-ocr-field="issuedByTaxId"
             [(ngModel)]="issuedByTaxId"
             [disabled]="!canEdit"
             [placeholder]="'FINANCES.DOCUMENTS.FIELD_ISSUED_BY_NIP_PH' | translate"
@@ -83,6 +144,7 @@
           <input
             type="text"
             class="stdInput"
+            data-ocr-field="issuedTo"
             [(ngModel)]="issuedTo"
             [disabled]="!canEdit"
             [placeholder]="'FINANCES.DOCUMENTS.FIELD_ISSUED_TO_PH' | translate"
@@ -94,6 +156,7 @@
           <input
             type="text"
             class="stdInput"
+            data-ocr-field="issuedToTaxId"
             [(ngModel)]="issuedToTaxId"
             [disabled]="!canEdit"
             [placeholder]="'FINANCES.DOCUMENTS.FIELD_ISSUED_TO_NIP_PH' | translate"
@@ -111,6 +174,7 @@
           <input
             type="date"
             class="stdInput"
+            data-ocr-field="issuedOn"
             [(ngModel)]="issuedOn"
             (ngModelChange)="onFxDateChange()"
             [disabled]="!canEdit"
@@ -122,6 +186,7 @@
           <input
             type="date"
             class="stdInput"
+            data-ocr-field="saleDate"
             [(ngModel)]="saleDate"
             (ngModelChange)="onFxDateChange()"
             [disabled]="!canEdit"
@@ -133,6 +198,7 @@
           <input
             type="date"
             class="stdInput"
+            data-ocr-field="paymentDeadline"
             [(ngModel)]="paymentDeadline"
             [disabled]="!canEdit"
           />
@@ -175,6 +241,7 @@
             step="0.01"
             class="stdInput"
             [class.boldInput]="effectiveUseGrossForBudget"
+            data-ocr-field="displayGrossAmount"
             [(ngModel)]="displayGrossAmount"
             (ngModelChange)="onGrossAmountChange()"
             [disabled]="!canEdit"
@@ -194,6 +261,7 @@
             type="number"
             step="0.01"
             class="stdInput"
+            data-ocr-field="displayVatAmount"
             [(ngModel)]="displayVatAmount"
             (ngModelChange)="onVatAmountChange()"
             [disabled]="!canEdit"
@@ -241,6 +309,7 @@
                 step="0.0001"
                 min="0"
                 class="fxRateInput"
+                data-ocr-field="exchangeRate"
                 [ngModel]="exchangeRate"
                 (ngModelChange)="onExchangeRateChange($event)"
                 [disabled]="!canEdit"
@@ -427,14 +496,26 @@
       <!-- Advance Picker if ADVANCE -->
       <div class="advancePickerBlock" *ngIf="!isFullySettledByCompensation && docType !== 'REVENUE' && paymentOrigin === 'ADVANCE'">
         <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.SELECT_ADVANCE_LABEL' | translate }}</label>
-        <app-advance-select
-          [advances]="availableAdvances"
-          [loading]="loading"
-          [disabled]="!canEdit"
-          [(ngModel)]="linkedAdvanceId"
-          (advanceSelected)="onAdvanceSelected($event)"
-          [placeholder]="'FINANCES.DOCUMENTS.SELECT_ADVANCE_PH' | translate"
-        ></app-advance-select>
+        <div class="advanceSelectRow">
+          <app-advance-select
+            class="advanceSelectControl"
+            [advances]="availableAdvances"
+            [loading]="loading"
+            [disabled]="!canEdit"
+            [(ngModel)]="linkedAdvanceId"
+            (advanceSelected)="onAdvanceSelected($event)"
+            [placeholder]="'FINANCES.DOCUMENTS.SELECT_ADVANCE_PH' | translate"
+          ></app-advance-select>
+          <button
+            *ngIf="linkedAdvanceId"
+            type="button"
+            class="advanceJumpBtn"
+            (click)="jumpToSelectedAdvance()"
+            [title]="'FINANCES.DOCUMENTS.OPEN_SELECTED_ADVANCE' | translate"
+          >
+            <ion-icon name="open-outline"></ion-icon>
+          </button>
+        </div>
 
         <div class="advanceSuggestedCodeRow" *ngIf="canApplyAdvanceSuggestedCode && selectedAdvanceRecord?.budgetCode as sugCode">
           <span class="sugLabel">{{ 'FINANCES.DOCUMENTS.ADVANCE_SUGGESTED_CODE_HINT' | translate }}</span>
@@ -840,9 +921,9 @@
       </div>
     </div>
 
-    <!-- 6. File Attachments & Notes -->
+    <!-- 6. File Attachments & Details -->
     <div class="formSection">
-      <h4 class="sectionHeading">{{ 'FINANCES.DOCUMENTS.SECTION_ATTACHMENTS' | translate }}</h4>
+      <h4 class="sectionHeading">{{ 'FINANCES.DOCUMENTS.SECTION_ATTACHMENTS_DETAILS' | translate }}</h4>
       <div class="attachmentsBlock">
         <div class="uploadTriggerRow" *ngIf="canEdit">
           <label class="uploadBtn">
@@ -873,28 +954,31 @@
       </div>
 
       <div class="inputField notesField">
-        <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.FIELD_NOTES' | translate }}</label>
+        <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.FIELD_DETAILS' | translate }}</label>
         <textarea
           class="stdTextarea"
           rows="2"
+          data-ocr-field="notes"
           [(ngModel)]="notes"
           [disabled]="!canEdit"
-          [placeholder]="'FINANCES.DOCUMENTS.FIELD_NOTES_PH' | translate"
+          [placeholder]="'FINANCES.DOCUMENTS.FIELD_DETAILS_PH' | translate"
+        ></textarea>
+      </div>
+    </div>
+
+    <!-- 7. Separate Working Notes (displayed in the table Notes column) -->
+    <div class="formSection workingNotesSection">
+      <h4 class="sectionHeading">{{ 'FINANCES.DOCUMENTS.SECTION_WORKING_NOTES' | translate }}</h4>
+      <div class="inputField workingNotesField">
+        <textarea
+          class="stdTextarea"
+          rows="3"
+          data-ocr-field="workingNotes"
+          [(ngModel)]="workingNotes"
+          [disabled]="!canEdit"
+          [placeholder]="'FINANCES.DOCUMENTS.FIELD_WORKING_NOTES_PH' | translate"
         ></textarea>
       </div>
     </div>
   </div>
-</ion-content>
-
-<ion-footer>
-  <ion-toolbar>
-    <div class="modalFooterActions">
-      <ion-button fill="clear" color="medium" (click)="dismiss()">
-        {{ 'COMMON.CANCEL' | translate }}
-      </ion-button>
-      <ion-button fill="solid" color="primary" [disabled]="!canEdit || !canSubmitDocument" (click)="save()">
-        {{ (isNew ? 'COMMON.CREATE' : 'COMMON.SAVE') | translate }}
-      </ion-button>
-    </div>
-  </ion-toolbar>
-</ion-footer>
+</ng-template>
