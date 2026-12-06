@@ -20,6 +20,7 @@ export const stages: { [stage: string]: Stage } = {
   prod: {
     domain: DOMAIN,
     alternativeDomains: PROD_CUSTOM_DOMAIN ? [PROD_CUSTOM_DOMAIN] : undefined,
+    frontEndCertificateARN: parameters.frontEndCertificateARN,
     destroyDataOnDelete: false,
     logLevel: 'INFO'
   },
@@ -40,6 +41,7 @@ export interface Parameters {
 export interface Stage {
   domain: string;
   alternativeDomains?: string[];
+  frontEndCertificateARN?: string;
   destroyDataOnDelete: boolean;
   logLevel?: 'TRACE' | 'DEBUG' | 'INFO' | 'WARN' | 'ERROR' | 'FATAL';
 }

@@ -39,6 +39,17 @@ echo -e "${C}Target domain: ${DOMAIN}${NC}"
 echo -e "${C}Installing npm modules...${NC}"
 npm i --silent 1>/dev/null
 
+echo -e "${C}Configuring environment stage (${ACTION})...${NC}"
+ENV_IDEA_FILE="src/environments/environment.idea.ts"
+ORIG_STAGE=$(grep -E "^const STAGE = " "${ENV_IDEA_FILE}" | head -n 1 || true)
+restore_stage() {
+  if [ -n "${ORIG_STAGE}" ]; then
+    sed -i "s/^const STAGE = .*/${ORIG_STAGE}/" "${ENV_IDEA_FILE}" 2>/dev/null || true
+  fi
+}
+trap restore_stage EXIT
+sed -i "s/^const STAGE = .*/const STAGE = '${ACTION}';/" "${ENV_IDEA_FILE}"
+
 echo -e "${C}Compiling...${NC}"
 ionic build --prod 1>/dev/null
 

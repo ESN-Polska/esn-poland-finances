@@ -182,7 +182,8 @@ for (const [stageName, stageConfig] of Object.entries(activeStages)) {
     stage: stageName,
     domain: stageConfig.domain,
     alternativeDomains: stageConfig.alternativeDomains,
-    certificateARN: parameters.frontEndCertificateARN
+    certificateARN: stageConfig.frontEndCertificateARN,
+    removalPolicy: stageConfig.destroyDataOnDelete ? cdk.RemovalPolicy.DESTROY : cdk.RemovalPolicy.RETAIN
   });
 }
 

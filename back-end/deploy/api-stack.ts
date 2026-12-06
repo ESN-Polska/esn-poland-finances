@@ -155,7 +155,16 @@ export class ApiStack extends cdk.Stack {
           ApiGwAlpha.CorsHttpMethod.DELETE,
           ApiGwAlpha.CorsHttpMethod.OPTIONS
         ],
-        allowOrigins: ['*']
+        allowOrigins: Array.from(
+          new Set([
+            `https://${props.appDomain}`,
+            'https://finances.esn-poland.link',
+            'https://dev.finances.esn-poland.link',
+            'https://finances.esn.pl',
+            'http://localhost:8100',
+            'http://localhost:4200'
+          ])
+        )
       }
     });
 
@@ -176,19 +185,6 @@ export class ApiStack extends cdk.Stack {
         }
       });
       this.functions[controller.name] = fn;
-
-      // Grant permissions to all DynamoDB tables
-      for (const table of Object.values(this.ddbTables)) {
-        table.grantReadWriteData(fn);
-      }
-
-      // Grant permissions to S3 media bucket
-      fn.addToRolePolicy(
-        new IAM.PolicyStatement({
-          actions: ['s3:GetObject', 's3:PutObject', 's3:DeleteObject', 's3:ListBucket'],
-          resources: [`${props.mediaBucketArn}/*`, props.mediaBucketArn]
-        })
-      );
 
       // Register routes if controller specifies paths
       if (controller.paths && controller.paths.length > 0) {
@@ -247,28 +243,124 @@ export class ApiStack extends cdk.Stack {
       }
     }
 
-    // 6. Common IAM Policies (Systems Manager & SES access)
-    const accessSystemsManagerPolicy = new IAM.Policy(this, 'AccessSystemsManager', {
-      statements: [
+    // 6. Least-Privilege IAM Policies (DynamoDB, S3, SSM, SES)
+    const account = cdk.Stack.of(this).account;
+    const ssmParamArn = (suffix: string) =>
+      `arn:aws:ssm:${region}:${account}:parameter/${props.project}/${suffix}`;
+    const ksefSsmArnPattern = ssmParamArn(`${props.stage}/ksef/*`);
+
+    const grantTables = (fnName: string, readTables: string[], writeTables: string[] = []) => {
+      const fn = this.functions[fnName];
+      if (!fn) return;
+      for (const tbl of readTables) {
+        this.ddbTables[tbl]?.grantReadData(fn);
+      }
+      for (const tbl of writeTables) {
+        this.ddbTables[tbl]?.grantReadWriteData(fn);
+      }
+    };
+
+    const grantS3Prefixes = (fnName: string, actions: string[], prefixes: string[]) => {
+      const fn = this.functions[fnName];
+      if (!fn) return;
+      fn.addToRolePolicy(
+        new IAM.PolicyStatement({
+          effect: IAM.Effect.ALLOW,
+          actions,
+          resources: prefixes.map(p => `${props.mediaBucketArn}/${p}`)
+        })
+      );
+    };
+
+    const grantSsmRead = (fnName: string, paramPatterns: string[]) => {
+      const fn = this.functions[fnName];
+      if (!fn) return;
+      fn.addToRolePolicy(
         new IAM.PolicyStatement({
           effect: IAM.Effect.ALLOW,
           actions: ['ssm:GetParameter', 'ssm:GetParameters'],
-          resources: ['*']
+          resources: paramPatterns.map(ssmParamArn)
         })
-      ]
-    });
+      );
+    };
 
-    const accessSESPolicy = new IAM.Policy(this, 'ManageSES', {
-      statements: [
+    const grantSesSendAndTemplates = (fnName: string) => {
+      const fn = this.functions[fnName];
+      if (!fn) return;
+      fn.addToRolePolicy(
         new IAM.PolicyStatement({
           effect: IAM.Effect.ALLOW,
-          actions: ['ses:*'],
+          actions: [
+            'ses:SendEmail',
+            'ses:SendRawEmail',
+            'ses:SendTemplatedEmail',
+            'ses:GetTemplate',
+            'ses:CreateTemplate',
+            'ses:UpdateTemplate',
+            'ses:TestRenderEmailTemplate'
+          ],
           resources: ['*']
         })
-      ]
-    });
+      );
+    };
 
-    const ksefSsmArnPattern = `arn:aws:ssm:${region}:${cdk.Stack.of(this).account}:parameter/${props.project}/${props.stage}/ksef/*`;
+    // Per-function DynamoDB permissions
+    grantTables('auth', ['configurations']);
+    grantTables('login', [], ['configurations', 'users']);
+    grantTables('requests', ['users', 'idea_emailsBlocklist'], ['financial_requests', 'configurations']);
+    grantTables('configurations', ['idea_emailsBlocklist'], ['configurations']);
+    grantTables('users', [], ['users', 'configurations']);
+    grantTables('contributors', ['contributors']);
+    grantTables('refreshContributors', [], ['contributors']);
+    grantTables('media', ['configurations', 'financial_requests', 'accounting_documents', 'financial_subledgers', 'fiscal_reports', 'users']);
+    grantTables('sesNotifications', [], ['idea_emailsBlocklist']);
+    grantTables('budgets', ['configurations'], ['annual_budgets', 'accounting_documents', 'cashflow_transactions', 'financial_subledgers', 'fiscal_reports']);
+    grantTables('accountingDocuments', ['annual_budgets', 'configurations'], ['accounting_documents', 'cashflow_transactions', 'financial_subledgers']);
+    grantTables('cashflowTransactions', ['configurations'], ['cashflow_transactions', 'accounting_documents', 'financial_subledgers', 'fiscal_reports']);
+    grantTables('fiscalReports', ['accounting_documents', 'financial_subledgers', 'configurations'], ['fiscal_reports', 'cashflow_transactions']);
+    grantTables('financialSubledgers', ['annual_budgets', 'configurations'], ['financial_subledgers', 'accounting_documents', 'cashflow_transactions', 'fiscal_reports']);
+    grantTables('ksef', ['cashflow_transactions'], ['configurations', 'accounting_documents', 'financial_subledgers']);
+    grantTables('ksefSync', ['cashflow_transactions'], ['configurations', 'accounting_documents', 'financial_subledgers']);
+
+    // Per-function S3 permissions
+    grantS3Prefixes('login', ['s3:GetObject', 's3:PutObject', 's3:DeleteObject'], [`avatars/${props.stage}/*`]);
+    grantS3Prefixes('media', ['s3:PutObject'], [
+      `documents/${props.stage}/*`,
+      `public-documents/${props.stage}/*`,
+      `images/${props.stage}/*`
+    ]);
+    grantS3Prefixes('media', ['s3:GetObject'], [
+      `documents/${props.stage}/*`,
+      `receipts/${props.stage}/*`,
+      `ocr-cache/*`
+    ]);
+    grantS3Prefixes('requests', ['s3:GetObject', 's3:DeleteObject'], [`documents/${props.stage}/*`]);
+    grantS3Prefixes('requests', ['s3:GetObject'], [`assets/${props.stage}/*`]);
+    grantS3Prefixes('configurations', ['s3:DeleteObject'], [
+      `documents/${props.stage}/*`,
+      `public-documents/${props.stage}/*`,
+      `images/${props.stage}/*`
+    ]);
+    grantS3Prefixes('configurations', ['s3:GetObject'], [`assets/${props.stage}/*`]);
+    grantS3Prefixes('accountingDocuments', ['s3:GetObject', 's3:PutObject'], [
+      `documents/${props.stage}/*`,
+      `ocr-cache/*`
+    ]);
+    grantS3Prefixes('accountingDocuments', ['s3:GetObject'], [`receipts/${props.stage}/*`]);
+    grantS3Prefixes('fiscalReports', ['s3:GetObject'], [`documents/${props.stage}/*`]);
+    grantS3Prefixes('financialSubledgers', ['s3:GetObject'], [`documents/${props.stage}/*`]);
+    grantS3Prefixes('ksef', ['s3:GetObject', 's3:PutObject'], [`documents/${props.stage}/*`]);
+    grantS3Prefixes('ksefSync', ['s3:GetObject', 's3:PutObject'], [`documents/${props.stage}/*`]);
+
+    // Per-function SSM & SES permissions
+    grantSsmRead('auth', [`${props.stage}/auth`, 'auth']);
+    grantSsmRead('configurations', [`${props.stage}/auth`, 'auth']);
+    grantSsmRead('login', [`${props.stage}/auth`, 'auth', `${props.stage}/oauth/*`]);
+    grantSsmRead('ksef', [`${props.stage}/ksef/*`]);
+    grantSsmRead('ksefSync', [`${props.stage}/ksef/*`]);
+
+    grantSesSendAndTemplates('requests');
+    grantSesSendAndTemplates('configurations');
 
     const denyKsefSsmPolicy = new IAM.Policy(this, 'DenyKsefSsmAccess', {
       statements: [
@@ -286,26 +378,9 @@ export class ApiStack extends cdk.Stack {
       ]
     });
 
-    // Grant SSM & DDB to auth function if present (explicitly denying KSeF SSM paths)
-    if (authController && this.functions[authController.name]) {
-      const authFn = this.functions[authController.name];
-      if (authFn.role) {
-        authFn.role.attachInlinePolicy(accessSystemsManagerPolicy);
-        authFn.role.attachInlinePolicy(denyKsefSsmPolicy);
-      }
-      for (const table of Object.values(this.ddbTables)) {
-        table.grantReadData(authFn);
-      }
-    }
-
-    // Attach SSM & SES policy to all functions; deny KSeF SSM paths for non-KSeF functions
     for (const [fnName, fn] of Object.entries(this.functions)) {
-      if (fn.role) {
-        fn.role.attachInlinePolicy(accessSystemsManagerPolicy);
-        fn.role.attachInlinePolicy(accessSESPolicy);
-        if (fnName !== 'ksef' && fnName !== 'ksefSync') {
-          fn.role.attachInlinePolicy(denyKsefSsmPolicy);
-        }
+      if (fn.role && fnName !== 'ksef' && fnName !== 'ksefSync') {
+        fn.role.attachInlinePolicy(denyKsefSsmPolicy);
       }
     }
 

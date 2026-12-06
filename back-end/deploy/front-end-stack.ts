@@ -14,6 +14,7 @@ export interface FrontEndProps extends cdk.StackProps {
   domain: string;
   alternativeDomains?: string[];
   certificateARN?: string;
+  removalPolicy?: RemovalPolicy;
 }
 
 export class FrontEndStack extends cdk.Stack {
@@ -25,7 +26,7 @@ export class FrontEndStack extends cdk.Stack {
       publicReadAccess: false,
       websiteIndexDocument: 'index.html',
       websiteErrorDocument: 'index.html',
-      removalPolicy: RemovalPolicy.DESTROY,
+      removalPolicy: props.removalPolicy ?? RemovalPolicy.RETAIN,
       blockPublicAccess: S3.BlockPublicAccess.BLOCK_ALL
     });
 
@@ -45,6 +46,23 @@ export class FrontEndStack extends cdk.Stack {
 
     const frontEndDistributionOAI = new CloudFront.OriginAccessIdentity(this, 'DistributionOAI', {
       comment: `OAI for https://${props.domain}`
+    });
+
+    const securityHeadersPolicy = new CloudFront.ResponseHeadersPolicy(this, 'FrontEndSecurityHeaders', {
+      securityHeadersBehavior: {
+        contentTypeOptions: { override: true },
+        frameOptions: { frameOption: CloudFront.HeadersFrameOption.SAMEORIGIN, override: true },
+        referrerPolicy: {
+          referrerPolicy: CloudFront.HeadersReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN,
+          override: true
+        },
+        strictTransportSecurity: {
+          accessControlMaxAge: cdk.Duration.days(365),
+          includeSubdomains: true,
+          override: true
+        },
+        xssProtection: { protection: true, modeBlock: true, override: true }
+      }
     });
 
     const frontEndDistribution = new CloudFront.CloudFrontWebDistribution(this, 'Distribution', {
@@ -68,6 +86,11 @@ export class FrontEndStack extends cdk.Stack {
       })
     });
 
+    (frontEndDistribution.node.defaultChild as CloudFront.CfnDistribution).addPropertyOverride(
+      'DistributionConfig.DefaultCacheBehavior.ResponseHeadersPolicyId',
+      securityHeadersPolicy.responseHeadersPolicyId
+    );
+
     new cdk.CfnOutput(this, 'CloudFrontDistributionID', { value: frontEndDistribution.distributionId });
 
     frontEndBucket.addToResourcePolicy(
@@ -85,5 +108,16 @@ export class FrontEndStack extends cdk.Stack {
       recordName: props.domain,
       target: Route53.RecordTarget.fromAlias(new Route53Targets.CloudFrontTarget(frontEndDistribution))
     });
+
+    const zoneDomain = props.domain.split('.').slice(-2).join('.');
+    for (const altDomain of props.alternativeDomains || []) {
+      if (altDomain === zoneDomain || altDomain.endsWith(`.${zoneDomain}`)) {
+        new Route53.ARecord(this, `AltDomainRecord_${altDomain.replace(/[^a-zA-Z0-9]/g, '_')}`, {
+          zone,
+          recordName: altDomain,
+          target: Route53.RecordTarget.fromAlias(new Route53Targets.CloudFrontTarget(frontEndDistribution))
+        });
+      }
+    }
   }
 }
