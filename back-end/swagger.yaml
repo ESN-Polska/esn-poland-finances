@@ -692,6 +692,44 @@ paths:
         429:
           description: KSeF rate limit exceeded
 
+  /accounting-documents/ocr:
+    post:
+      summary: Run or load cached AWS Textract OCR for a document attachment in S3
+      tags:
+        - Media
+      security:
+        - AuthFunction: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - s3Key
+              properties:
+                docId:
+                  type: string
+                s3Key:
+                  type: string
+                fileId:
+                  type: string
+                fileName:
+                  type: string
+                contentType:
+                  type: string
+                forceRefresh:
+                  type: boolean
+      responses:
+        200:
+          description: Normalized OCR token list with bounding boxes
+        400:
+          $ref: '#/components/responses/BadParameters'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
+
 components:
   securitySchemes:
     AuthFunction:

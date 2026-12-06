@@ -239,6 +239,35 @@ export interface DocumentLinkedTransaction {
   counterparty?: string;
 }
 
+export interface DocumentOcrBoundingBox {
+  left: number;   // 0..1 normalized
+  top: number;    // 0..1 normalized
+  width: number;  // 0..1
+  height: number; // 0..1
+}
+
+export type DocumentOcrTokenKind = 'LINE' | 'WORD';
+export type DocumentOcrSource = 'PDF_TEXT' | 'TEXTRACT';
+
+export interface DocumentOcrToken {
+  page: number;   // 1-based
+  text: string;
+  kind: DocumentOcrTokenKind;
+  bbox: DocumentOcrBoundingBox;
+  confidence?: number;
+}
+
+export interface DocumentOcrResult {
+  source: DocumentOcrSource;
+  fileId?: string;
+  s3Key?: string;
+  ocrS3Key?: string;
+  fromCache?: boolean;
+  pageCount: number;
+  tokens: DocumentOcrToken[];
+  generatedAt: string;
+}
+
 export interface DocumentAttachmentItem {
   fileId?: string;
   fileName?: string;
@@ -248,6 +277,8 @@ export interface DocumentAttachmentItem {
   s3Key?: string;
   url?: string;
   uploadedAt?: string;
+  ocrS3Key?: string;
+  ocrUrl?: string;
 }
 
 export type DocumentSettlementChargeKind = 'CHARGE' | 'DEDUCTION';
@@ -329,7 +360,10 @@ export class DocumentRecord extends Resource {
   attachments: DocumentAttachmentItem[];
   status: DocumentRecordStatus;
 
+  /** Document / invoice line details */
   notes?: string;
+  /** Separate working remarks / notes displayed in the table column */
+  workingNotes?: string;
   createdAt: string;
   updatedAt: string;
   createdBy?: string;
@@ -629,6 +663,8 @@ export class DocumentRecord extends Resource {
     this.attachments = Array.isArray(x.attachments)
       ? x.attachments.map((att: any) => {
           const fName = this.clean(att.fileName || att.name, String, 'attachment.pdf');
+          const ocrS3Key = this.clean(att.ocrS3Key, String, '') || undefined;
+          const ocrUrl = this.clean(att.ocrUrl, String, '') || undefined;
           return {
             fileId: this.clean(att.fileId, String, `file_${Date.now()}`),
             fileName: fName,
@@ -637,12 +673,15 @@ export class DocumentRecord extends Resource {
             contentType: this.clean(att.contentType, String, 'application/pdf'),
             s3Key: this.clean(att.s3Key, String, ''),
             url: this.clean(att.url, String, ''),
-            uploadedAt: this.clean(att.uploadedAt, String, new Date().toISOString())
+            uploadedAt: this.clean(att.uploadedAt, String, new Date().toISOString()),
+            ...(ocrS3Key ? { ocrS3Key } : {}),
+            ...(ocrUrl ? { ocrUrl } : {})
           };
         })
       : [];
 
     this.notes = this.clean(x.notes, String, '');
+    this.workingNotes = this.clean(x.workingNotes, String, '');
     this.createdAt = this.clean(x.createdAt, String, new Date().toISOString());
     this.updatedAt = this.clean(x.updatedAt, String, new Date().toISOString());
     this.createdBy = this.clean(x.createdBy, String, '');

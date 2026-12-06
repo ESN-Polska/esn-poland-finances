@@ -25,7 +25,7 @@ const apiResources: ResourceController[] = [
   { name: 'media', paths: ['/media'] },
   { name: 'sesNotifications' },
   { name: 'budgets', paths: ['/budgets', '/budgets/{year}', '/budgets/{year}/amendments', '/budgets/{year}/export', '/budgets/{year}/amendment-draft'] },
-  { name: 'accountingDocuments', paths: ['/accounting-documents', '/accounting-documents/{id}'] },
+  { name: 'accountingDocuments', paths: ['/accounting-documents', '/accounting-documents/ocr', '/accounting-documents/{id}'] },
   { name: 'cashflowTransactions', paths: ['/cashflow-transactions', '/cashflow-transactions/import', '/cashflow-transactions/{id}'] },
   { name: 'fiscalReports', paths: ['/fiscal-reports', '/fiscal-reports/{year}', '/fiscal-reports/{year}/{month}'] },
   { name: 'financialSubledgers', paths: ['/financial-subledgers', '/financial-subledgers/{type}', '/financial-subledgers/{type}/{id}'] },

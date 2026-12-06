@@ -164,9 +164,11 @@ export class ApiStack extends cdk.Stack {
       if (controller.isAuthFunction) continue;
 
       const isHeavyKsefFn = controller.name === 'ksef' || controller.name === 'ksefSync';
+      const isOcrDocsFn = controller.name === 'accountingDocuments';
       const fn = new NodejsFunction(this, `Fn_${controller.name}`, {
         ...defaultLambdaFnProps,
         ...(isHeavyKsefFn ? { timeout: Duration.minutes(5), memorySize: 1024 } : {}),
+        ...(isOcrDocsFn ? { timeout: Duration.seconds(60) } : {}),
         entry: `src/handlers/${controller.name}.ts`,
         environment: {
           ...lambdaEnv,
@@ -305,6 +307,21 @@ export class ApiStack extends cdk.Stack {
           fn.role.attachInlinePolicy(denyKsefSsmPolicy);
         }
       }
+    }
+
+    // Grant accountingDocuments access to AWS Textract for attachment OCR
+    if (this.functions['accountingDocuments']?.role) {
+      this.functions['accountingDocuments'].addToRolePolicy(
+        new IAM.PolicyStatement({
+          effect: IAM.Effect.ALLOW,
+          actions: [
+            'textract:DetectDocumentText',
+            'textract:StartDocumentTextDetection',
+            'textract:GetDocumentTextDetection'
+          ],
+          resources: ['*']
+        })
+      );
     }
 
     // Grant KSeF handler write/delete access to KSeF SSM parameters and KMS encrypt/decrypt

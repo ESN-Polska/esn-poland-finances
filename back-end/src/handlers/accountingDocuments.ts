@@ -6,6 +6,7 @@ import { syncDocumentRelations, syncDocumentToAdvances, syncDocumentToDelegation
 import { resolveNbpEurRateBeforeDate, resolveNbpRateBeforeDate } from '../services/nbpExchangeRate';
 import { assertYearOpenForMutation } from '../services/closedYearGuard';
 import { addIgnoredKsefNumber, hydrateLegacyKsefDocumentFromS3 } from '../services/ksefSyncService';
+import { runDocumentAttachmentOcr } from '../services/documentOcrService';
 import { matchesSearch, normalizeSearchText } from '../models/search.util';
 import { paginateItems, parsePaginationParams } from '../utils/pagination';
 
@@ -120,6 +121,13 @@ class AccountingDocumentsRC extends ResourceController {
             // Preserve existing url if presigning fails
           }
         }
+        if (att?.ocrS3Key) {
+          try {
+            att.ocrUrl = (await s3.signedURLGet(S3_BUCKET_MEDIA, att.ocrS3Key)).url;
+          } catch {
+            // Ignore presign failure for cached OCR JSON
+          }
+        }
       })
     );
     return doc;
@@ -206,6 +214,7 @@ class AccountingDocumentsRC extends ResourceController {
         matchesSearch(d.issuedTo, normalizedSearch) ||
         matchesSearch(d.issuedToTaxId, normalizedSearch) ||
         matchesSearch(d.notes, normalizedSearch) ||
+        matchesSearch(d.workingNotes, normalizedSearch) ||
         d.codeAllocations?.some(
           (a) =>
             matchesSearch(a.code || a.linkedCode, normalizedSearch) ||
@@ -335,7 +344,7 @@ class AccountingDocumentsRC extends ResourceController {
   }
 
   protected async postResources(): Promise<any> {
-    return this.putResource();
+    return this.postResource();
   }
 
   protected async putResources(): Promise<any> {
@@ -343,7 +352,59 @@ class AccountingDocumentsRC extends ResourceController {
   }
 
   protected async postResource(): Promise<any> {
+    const rawPath = (this.event as any)?.rawPath || (this.event as any)?.path || '';
+    const routeKey = (this.event as any)?.routeKey || '';
+    const pathParamId = (this.pathParameters as any)?.id;
+    const isOcr = rawPath.endsWith('/ocr') || routeKey.endsWith('/ocr') || pathParamId === 'ocr';
+
+    if (isOcr) {
+      return this.handleOcrRequest();
+    }
     return this.putResource();
+  }
+
+  private async handleOcrRequest(): Promise<any> {
+    const docId = String(this.body?.docId || '').trim();
+    const s3Key = String(this.body?.s3Key || '').trim();
+    const fileId = this.body?.fileId ? String(this.body.fileId).trim() : undefined;
+    const fileName = this.body?.fileName ? String(this.body.fileName).trim() : undefined;
+    const contentType = this.body?.contentType ? String(this.body.contentType).trim() : undefined;
+    const forceRefresh = Boolean(this.body?.forceRefresh);
+
+    let existingDoc: DocumentRecord | null = null;
+    if (docId) {
+      const rawDoc = await ddb.get({ TableName: DDB_TABLES.documents, Key: { id: docId } }).catch(() => null);
+      if (rawDoc) {
+        existingDoc = new DocumentRecord(rawDoc);
+      }
+    }
+
+    const matchedAtt = existingDoc?.attachments?.find(
+      (a) => (s3Key && a.s3Key === s3Key) || (fileId && a.fileId === fileId)
+    );
+    const resolvedS3Key = s3Key || matchedAtt?.s3Key || '';
+    if (!resolvedS3Key) {
+      this.returnStatusCode = 400;
+      throw new HandledError('s3Key is required for OCR');
+    }
+
+    const ocrResult = await runDocumentAttachmentOcr({
+      bucket: S3_BUCKET_MEDIA,
+      s3Key: resolvedS3Key,
+      fileId: fileId || matchedAtt?.fileId,
+      fileName: fileName || matchedAtt?.fileName || matchedAtt?.name,
+      contentType: contentType || matchedAtt?.contentType,
+      existingOcrS3Key: matchedAtt?.ocrS3Key,
+      forceRefresh
+    });
+
+    if (existingDoc && matchedAtt && ocrResult.ocrS3Key && matchedAtt.ocrS3Key !== ocrResult.ocrS3Key) {
+      matchedAtt.ocrS3Key = ocrResult.ocrS3Key;
+      existingDoc.updatedAt = new Date().toISOString();
+      await ddb.put({ TableName: DDB_TABLES.documents, Item: existingDoc }).catch(() => {});
+    }
+
+    return ocrResult;
   }
 
   protected async putResource(): Promise<any> {

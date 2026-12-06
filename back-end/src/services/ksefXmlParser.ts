@@ -477,6 +477,7 @@ export function mapKsefInvoiceToDocumentRecord(params: {
     attachments: nextAttachments,
     status: existing?.status || 'UNPAID',
     notes: existing?.notes !== undefined && existing.notes !== '' ? existing.notes : parsed.notesSummary,
+    workingNotes: existing?.workingNotes || '',
     createdAt: existing?.createdAt || nowIso,
     updatedAt: nowIso,
     createdBy: existing?.createdBy || 'ksef-sync',
