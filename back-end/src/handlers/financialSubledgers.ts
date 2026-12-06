@@ -1,6 +1,6 @@
 import { DynamoDB, HandledError, ResourceController, S3 } from 'idea-aws';
 import { AnnualBudget } from '../models/annual-budget.model';
-import { DocumentRecord } from '../models/accounting-document.model';
+import { DocumentRecord, sanitizeDocumentRecordForDynamo } from '../models/accounting-document.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { isValidPolishNip, normalizeNipList } from '../models/nip.util';
 import {
@@ -45,6 +45,7 @@ import {
   syncDelegationToTransaction,
   unlinkDeletedDelegationFromDocuments
 } from '../services/financesSync';
+import { signS3GetUrl } from '../services/s3SignedUrls';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
@@ -95,7 +96,13 @@ class FinancialSubledgersRC extends ResourceController {
       this.configurations = new Configurations();
     }
 
-    const httpMethod = (this.event as any)?.httpMethod || (this.event as any)?.requestContext?.httpMethod || 'GET';
+    const httpMethod = String(
+      this.httpMethod ||
+        (this.event as any)?.requestContext?.http?.method ||
+        (this.event as any)?.httpMethod ||
+        (this.event as any)?.requestContext?.httpMethod ||
+        ''
+    ).toUpperCase();
     const isReadMethod = httpMethod === 'GET';
 
     const typeParam = (this.pathParameters as any)?.type || (this.queryParams as any)?.type;
@@ -120,16 +127,21 @@ class FinancialSubledgersRC extends ResourceController {
     }
 
     if (!isReadMethod) {
-      const canEdit =
-        this.user.isAdministrator ||
+      this.assertWriteAccess();
+    }
+  }
+
+  private assertWriteAccess(): void {
+    const canEdit =
+      this.user &&
+      (this.user.isAdministrator ||
         this.user.isManager ||
         this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-        this.user.hasPermission(AppPermission.FINANCES.PARENT);
+        this.user.hasPermission(AppPermission.FINANCES.PARENT));
 
-      if (!canEdit) {
-        this.returnStatusCode = 403;
-        throw new HandledError('Forbidden - write access required');
-      }
+    if (!canEdit) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden - write access required');
     }
   }
 
@@ -261,11 +273,28 @@ class FinancialSubledgersRC extends ResourceController {
   private async signAttachmentItem(att: any): Promise<void> {
     if (att?.s3Key) {
       try {
-        att.url = (await s3.signedURLGet(S3_BUCKET_MEDIA, att.s3Key)).url;
+        att.url = await signS3GetUrl(s3, S3_BUCKET_MEDIA, att.s3Key);
       } catch {
         // Preserve existing url if presigning fails
       }
     }
+  }
+
+  private async signReconciliationAttachments(record: any): Promise<any> {
+    if (!record || record.subledgerType !== 'reconciliation' || !Array.isArray(record.months)) {
+      return record;
+    }
+    const tasks: Promise<void>[] = [];
+    for (const month of record.months) {
+      if (month?.plnStatementAttachment) {
+        tasks.push(this.signAttachmentItem(month.plnStatementAttachment));
+      }
+      if (month?.eurStatementAttachment) {
+        tasks.push(this.signAttachmentItem(month.eurStatementAttachment));
+      }
+    }
+    await Promise.all(tasks);
+    return record;
   }
 
   private async signDelegationAttachments(record: any): Promise<any> {
@@ -430,7 +459,7 @@ class FinancialSubledgersRC extends ResourceController {
   private async signS3AttachmentKey(s3Key: string): Promise<string | undefined> {
     if (!s3Key) return undefined;
     try {
-      return (await s3.signedURLGet(S3_BUCKET_MEDIA, s3Key)).url;
+      return await signS3GetUrl(s3, S3_BUCKET_MEDIA, s3Key);
     } catch {
       return undefined;
     }
@@ -842,6 +871,10 @@ class FinancialSubledgersRC extends ResourceController {
         });
         return items;
       }
+      if (type === 'reconciliation' && items && items.length > 0) {
+        await Promise.all(items.map((item) => this.signReconciliationAttachments(item)));
+        return items;
+      }
       return items || [];
     }
 
@@ -885,6 +918,8 @@ class FinancialSubledgersRC extends ResourceController {
       await this.signDelegationAttachments(item);
     } else if (item.subledgerType === 'compensations' && Array.isArray(item.attachments)) {
       await Promise.all(item.attachments.map((att: any) => this.signAttachmentItem(att)));
+    } else if (item.subledgerType === 'reconciliation') {
+      await this.signReconciliationAttachments(item);
     }
     return item;
   }
@@ -1058,7 +1093,7 @@ class FinancialSubledgersRC extends ResourceController {
       }
       if (docChanged) {
         doc.updatedAt = now;
-        docPuts.push(doc);
+        docPuts.push(sanitizeDocumentRecordForDynamo(doc));
       }
     }
 
@@ -1134,6 +1169,7 @@ class FinancialSubledgersRC extends ResourceController {
   }
 
   protected async putResource(): Promise<any> {
+    this.assertWriteAccess();
     const record = this.body;
     if (record.subledgerType === 'reconciliation' && record.year) {
       record.id = record.id || `reconciliation_${record.year}`;
@@ -1158,6 +1194,9 @@ class FinancialSubledgersRC extends ResourceController {
 
     if (record.subledgerType !== 'section_profile') {
       assertYearOpenForMutation(this.configurations, Number(record.year || existing?.year));
+      if (existing?.year && record.year && Number(existing.year) !== Number(record.year)) {
+        assertYearOpenForMutation(this.configurations, Number(existing.year));
+      }
     }
 
     if (record.subledgerType === 'sections') {
@@ -1510,6 +1549,7 @@ class FinancialSubledgersRC extends ResourceController {
   }
 
   protected async deleteResource(): Promise<any> {
+    this.assertWriteAccess();
     const id = (this.pathParameters as any)?.id;
     if (!id) {
       this.returnStatusCode = 400;

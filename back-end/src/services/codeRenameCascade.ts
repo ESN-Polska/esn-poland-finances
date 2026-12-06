@@ -1,5 +1,5 @@
 import { DynamoDB } from 'idea-aws';
-import { LinkedCodeType } from '../models/accounting-document.model';
+import { LinkedCodeType, sanitizeDocumentRecordForDynamo } from '../models/accounting-document.model';
 import { BudgetLineType } from '../models/annual-budget.model';
 
 export interface CodeRenamePair {
@@ -373,7 +373,7 @@ export async function cascadeYearCodeRenames(params: {
       }
       if (docChanged) {
         doc.updatedAt = now;
-        docPuts.push(doc);
+        docPuts.push(sanitizeDocumentRecordForDynamo(doc));
       }
     }
   }

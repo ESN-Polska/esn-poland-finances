@@ -291,6 +291,23 @@ export interface DocumentSettlementChargeItem {
   source: 'KSEF' | 'MANUAL';
 }
 
+/**
+ * Removes empty GSI key attributes before writing raw document items to DynamoDB
+ * (`idea-aws` uses `convertEmptyValues: true`, which converts `""` to `NULL` and fails GSI type checks).
+ */
+export function sanitizeDocumentRecordForDynamo<T extends Record<string, any>>(doc: T): T {
+  if (doc && typeof doc === 'object') {
+    const record = doc as Record<string, any>;
+    const kn = String(record.ksefNumber ?? '').trim();
+    if (!kn) {
+      delete record.ksefNumber;
+    } else {
+      record.ksefNumber = kn;
+    }
+  }
+  return doc;
+}
+
 export class DocumentRecord extends Resource {
   id: string;
   year: number;
@@ -382,7 +399,8 @@ export class DocumentRecord extends Resource {
     this.year = this.clean(x.year, Number, new Date().getFullYear());
     this.documentType = this.clean(x.documentType, String, 'COST') as AccountingDocumentType;
     this.invoiceNumber = this.clean(x.invoiceNumber, String, '');
-    this.ksefNumber = this.clean(x.ksefNumber, String, '');
+    const ksefNumber = this.clean(x.ksefNumber, String, '').trim();
+    this.ksefNumber = ksefNumber || undefined;
     this.issuedBy = this.clean(x.issuedBy, String, '');
     this.issuedByTaxId = normalizeTaxId(this.clean(x.issuedByTaxId, String, ''));
     this.issuedTo = this.clean(x.issuedTo, String, '');
@@ -409,7 +427,8 @@ export class DocumentRecord extends Resource {
       : [];
     this.ksefSettlementChecked = Boolean(x.ksefSettlementChecked);
     this.sellerBankAccount = this.clean(x.sellerBankAccount, String, '');
-    this.issuedOn = this.clean(x.issuedOn, String, new Date().toISOString().substring(0, 10));
+    const issuedOn = this.clean(x.issuedOn, String, '').trim();
+    this.issuedOn = issuedOn || new Date().toISOString().substring(0, 10);
     this.saleDate = this.clean(x.saleDate, String, this.issuedOn);
     this.paymentDeadline = this.clean(x.paymentDeadline, String, '');
     this.paidOn = this.clean(x.paidOn, String, '');
@@ -686,6 +705,23 @@ export class DocumentRecord extends Resource {
     this.updatedAt = this.clean(x.updatedAt, String, new Date().toISOString());
     this.createdBy = this.clean(x.createdBy, String, '');
     this.updatedBy = this.clean(x.updatedBy, String, '');
+  }
+
+  /**
+   * Validates required document fields.
+   */
+  validate(): string[] {
+    const errors = super.validate();
+    if (!String(this.invoiceNumber || '').trim()) {
+      errors.push('invoiceNumber is required.');
+    }
+    if (!String(this.issuedOn || '').trim()) {
+      errors.push('issuedOn is required.');
+    }
+    if (!Number.isFinite(Number(this.grossAmount))) {
+      errors.push('grossAmount must be a finite number.');
+    }
+    return errors;
   }
 
   /**

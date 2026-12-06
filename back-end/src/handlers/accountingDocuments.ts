@@ -9,6 +9,7 @@ import { addIgnoredKsefNumber, hydrateLegacyKsefDocumentFromS3 } from '../servic
 import { runDocumentAttachmentOcr } from '../services/documentOcrService';
 import { matchesSearch, normalizeSearchText } from '../models/search.util';
 import { paginateItems, parsePaginationParams } from '../utils/pagination';
+import { signS3GetUrl } from '../services/s3SignedUrls';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
@@ -58,7 +59,13 @@ class AccountingDocumentsRC extends ResourceController {
       this.configurations = new Configurations();
     }
 
-    const httpMethod = (this.event as any)?.httpMethod || (this.event as any)?.requestContext?.httpMethod || 'GET';
+    const httpMethod = String(
+      this.httpMethod ||
+        (this.event as any)?.requestContext?.http?.method ||
+        (this.event as any)?.httpMethod ||
+        (this.event as any)?.requestContext?.httpMethod ||
+        ''
+    ).toUpperCase();
     const isReadMethod = httpMethod === 'GET';
 
     const canViewFullDocs =
@@ -116,14 +123,14 @@ class AccountingDocumentsRC extends ResourceController {
       doc.attachments.map(async (att) => {
         if (att?.s3Key) {
           try {
-            att.url = (await s3.signedURLGet(S3_BUCKET_MEDIA, att.s3Key)).url;
+            att.url = await signS3GetUrl(s3, S3_BUCKET_MEDIA, att.s3Key);
           } catch {
             // Preserve existing url if presigning fails
           }
         }
         if (att?.ocrS3Key) {
           try {
-            att.ocrUrl = (await s3.signedURLGet(S3_BUCKET_MEDIA, att.ocrS3Key)).url;
+            att.ocrUrl = await signS3GetUrl(s3, S3_BUCKET_MEDIA, att.ocrS3Key);
           } catch {
             // Ignore presign failure for cached OCR JSON
           }
@@ -387,6 +394,17 @@ class AccountingDocumentsRC extends ResourceController {
       this.returnStatusCode = 400;
       throw new HandledError('s3Key is required for OCR');
     }
+    const allowedPrefix = `documents/${STAGE}/`;
+    const allowedReceiptsPrefix = `receipts/${STAGE}/`;
+    const matchesExistingAttachment = Boolean(matchedAtt && matchedAtt.s3Key === resolvedS3Key);
+    if (
+      !matchesExistingAttachment &&
+      !resolvedS3Key.startsWith(allowedPrefix) &&
+      !resolvedS3Key.startsWith(allowedReceiptsPrefix)
+    ) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden - OCR key outside allowed stage folder');
+    }
 
     const ocrResult = await runDocumentAttachmentOcr({
       bucket: S3_BUCKET_MEDIA,
@@ -408,6 +426,29 @@ class AccountingDocumentsRC extends ResourceController {
   }
 
   protected async putResource(): Promise<any> {
+    const rawInvoiceNum = String(this.body?.invoiceNumber || '').trim();
+    const rawIssuedOn = String(this.body?.issuedOn || '').trim();
+    const rawGross = this.body?.grossAmount;
+    const bodyErrors: string[] = [];
+    if (!rawInvoiceNum) {
+      bodyErrors.push('invoiceNumber is required');
+    }
+    if (!rawIssuedOn || !/^\d{4}-\d{2}-\d{2}/.test(rawIssuedOn)) {
+      bodyErrors.push('issuedOn is required (YYYY-MM-DD)');
+    }
+    if (
+      rawGross === undefined ||
+      rawGross === null ||
+      String(rawGross).trim() === '' ||
+      !Number.isFinite(Number(rawGross))
+    ) {
+      bodyErrors.push('grossAmount is required');
+    }
+    if (bodyErrors.length > 0) {
+      this.returnStatusCode = 400;
+      throw new HandledError(`Validation errors: ${bodyErrors.join('; ')}`);
+    }
+
     const doc = new DocumentRecord(this.body);
     if (!doc.id) {
       doc.id = `doc_${Date.now()}`;
