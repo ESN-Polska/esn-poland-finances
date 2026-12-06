@@ -87,7 +87,7 @@ body.dark .compactSortGroup {
 
 @keyframes highlightRowFade {
   0%,
-  55% {
+  25% {
     background-color: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.18);
     outline: 2px solid var(--ion-color-primary, #00aeef);
     outline-offset: -2px;

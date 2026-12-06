@@ -28,6 +28,11 @@
                 "glob": "**/*.svg",
                 "input": "node_modules/ionicons/dist/ionicons/svg",
                 "output": "./svg"
+              },
+              {
+                "glob": "pdf.worker.min.js",
+                "input": "node_modules/pdfjs-dist/legacy/build",
+                "output": "assets/pdfjs"
               }
             ],
             "styles": ["src/theme/variables.scss", "src/global.scss"],
@@ -42,7 +47,9 @@
             "allowedCommonJsDependencies": [
               "idea-toolbox",
               "isomorphic-unfetch",
-              "localforage"
+              "localforage",
+              "pdfjs-dist",
+              "pdfjs-dist/legacy/build/pdf"
             ]
           },
           "configurations": {

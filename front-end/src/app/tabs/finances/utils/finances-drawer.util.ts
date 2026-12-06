@@ -1,0 +1,89 @@
+import { AlertController } from '@ionic/angular';
+import { TranslateService } from '@ngx-translate/core';
+
+export const FINANCES_DESKTOP_BREAKPOINT_PX = 1100;
+export const FINANCES_HIGHLIGHT_DURATION_MS = 1200;
+
+export interface FinancesDrawerEditor {
+  hasUnsavedChanges(): boolean;
+  saveAndReturn(): Promise<any>;
+}
+
+export function isFinancesDesktopViewport(): boolean {
+  return typeof window !== 'undefined' && window.innerWidth >= FINANCES_DESKTOP_BREAKPOINT_PX;
+}
+
+export function scrollActiveFinancesRowIntoView(
+  elementId: string,
+  behavior: ScrollBehavior = 'auto',
+  delayMs: number = 55
+): void {
+  if (!elementId) return;
+  setTimeout(() => {
+    const el = document.getElementById(elementId);
+    if (el) {
+      el.scrollIntoView({ behavior, block: 'center', inline: 'nearest' });
+    }
+  }, delayMs);
+}
+
+let isConfirmingFinancesDrawer = false;
+
+/**
+ * Prompts Save / Discard / Stay if the active drawer editor has unsaved changes.
+ */
+export async function confirmFinancesDrawerContinue(
+  alertCtrl: AlertController,
+  translate: TranslateService,
+  editor?: FinancesDrawerEditor | null
+): Promise<boolean> {
+  if (!editor?.hasUnsavedChanges()) {
+    return true;
+  }
+  if (isConfirmingFinancesDrawer) {
+    return false;
+  }
+  isConfirmingFinancesDrawer = true;
+
+  return new Promise<boolean>(async (resolve) => {
+    let resolved = false;
+    const done = (val: boolean) => {
+      if (!resolved) {
+        resolved = true;
+        isConfirmingFinancesDrawer = false;
+        resolve(val);
+      }
+    };
+
+    try {
+      const alert = await alertCtrl.create({
+        header: translate.instant('FINANCES.DOCUMENTS.UNSAVED_CHANGES_TITLE'),
+        message: translate.instant('FINANCES.DOCUMENTS.UNSAVED_CHANGES_MSG'),
+        buttons: [
+          {
+            text: translate.instant('FINANCES.DOCUMENTS.UNSAVED_STAY_BTN'),
+            role: 'cancel',
+            handler: () => done(false)
+          },
+          {
+            text: translate.instant('FINANCES.DOCUMENTS.UNSAVED_DISCARD_BTN'),
+            role: 'destructive',
+            handler: () => done(true)
+          },
+          {
+            text: translate.instant('FINANCES.DOCUMENTS.UNSAVED_SAVE_BTN'),
+            handler: async () => {
+              const saved = await editor.saveAndReturn();
+              done(Boolean(saved));
+              return true;
+            }
+          }
+        ]
+      });
+      await alert.present();
+      void alert.onDidDismiss().then(() => done(false));
+    } catch {
+      done(false);
+    }
+  });
+}

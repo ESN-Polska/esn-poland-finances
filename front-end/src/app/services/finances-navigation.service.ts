@@ -17,6 +17,7 @@ export interface JumpTarget {
   code?: string;
   year?: number;
   highlight?: boolean;
+  openEditor?: boolean;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -184,39 +185,86 @@ export class FinancesNavigationService {
     void this.jumpToCode(code, year);
   }
 
-  public jumpToDocument(documentId: string, year?: number): void {
-    this.jumpTo({ subtab: 'DOCUMENTS', targetId: documentId, year });
+  public jumpToDocument(documentId: string, year?: number, options?: { openEditor?: boolean }): void {
+    this.jumpTo({
+      subtab: 'DOCUMENTS',
+      targetId: documentId,
+      year,
+      ...(options?.openEditor ? { openEditor: true } : {})
+    });
   }
 
-  public jumpToTransaction(transactionId: string, year?: number): void {
-    this.jumpTo({ subtab: 'TRANSACTIONS', targetId: transactionId, year });
+  public jumpToTransaction(transactionId: string, year?: number, options?: { openEditor?: boolean }): void {
+    this.jumpTo({
+      subtab: 'TRANSACTIONS',
+      targetId: transactionId,
+      year,
+      ...(options?.openEditor ? { openEditor: true } : {})
+    });
   }
 
-  public jumpToAdvance(advanceId: string, year?: number): void {
-    this.jumpTo({ subtab: 'ADVANCES', targetId: advanceId, year });
+  public jumpToAdvance(advanceId: string, year?: number, options?: { openEditor?: boolean }): void {
+    this.jumpTo({
+      subtab: 'ADVANCES',
+      targetId: advanceId,
+      year,
+      ...(options?.openEditor ? { openEditor: true } : {})
+    });
   }
 
-  public jumpToMeeting(meetingIdOrCode: string, year?: number): void {
-    this.jumpTo({ subtab: 'SUB_BUDGETS', code: meetingIdOrCode, targetId: meetingIdOrCode, year });
+  public jumpToMeeting(meetingIdOrCode: string, year?: number, options?: { openEditor?: boolean }): void {
+    this.jumpTo({
+      subtab: 'SUB_BUDGETS',
+      code: meetingIdOrCode,
+      targetId: meetingIdOrCode,
+      year,
+      ...(options?.openEditor ? { openEditor: true } : {})
+    });
   }
 
-  public jumpToSection(sectionIdOrCode: string, year?: number): void {
-    this.jumpTo({ subtab: 'SECTIONS', code: sectionIdOrCode, targetId: sectionIdOrCode, year });
+  public jumpToSection(sectionIdOrCode: string, year?: number, options?: { openEditor?: boolean }): void {
+    this.jumpTo({
+      subtab: 'SECTIONS',
+      code: sectionIdOrCode,
+      targetId: sectionIdOrCode,
+      year,
+      ...(options?.openEditor ? { openEditor: true } : {})
+    });
   }
 
-  public jumpToDelegation(delegationId: string, year?: number): void {
-    this.jumpTo({ subtab: 'DELEGATIONS', targetId: delegationId, year });
+  public jumpToDelegation(delegationId: string, year?: number, options?: { openEditor?: boolean }): void {
+    this.jumpTo({
+      subtab: 'DELEGATIONS',
+      targetId: delegationId,
+      year,
+      ...(options?.openEditor ? { openEditor: true } : {})
+    });
   }
 
-  public jumpToFiscal(reportId?: string, year?: number): void {
-    this.jumpTo({ subtab: 'FISCAL', targetId: reportId, year });
+  public jumpToFiscal(reportId?: string, year?: number, options?: { openEditor?: boolean }): void {
+    this.jumpTo({
+      subtab: 'FISCAL',
+      targetId: reportId,
+      year,
+      ...(options?.openEditor ? { openEditor: true } : {})
+    });
   }
 
-  public jumpToTransfer(transferId: string, year?: number): void {
-    this.jumpTo({ subtab: 'INTERNAL', targetId: transferId, year });
+  public jumpToTransfer(transferId: string, year?: number, options?: { openEditor?: boolean }): void {
+    this.jumpTo({
+      subtab: 'INTERNAL',
+      targetId: transferId,
+      year,
+      ...(options?.openEditor ? { openEditor: true } : {})
+    });
   }
 
-  public jumpToDeposit(depositId: string, year?: number): void {
-    this.jumpTo({ subtab: 'DEPOSITS', targetId: depositId, year });
+  public jumpToDeposit(depositId: string, year?: number, options?: { openEditor?: boolean }): void {
+    this.jumpTo({
+      subtab: 'DEPOSITS',
+      targetId: depositId,
+      year,
+      ...(options?.openEditor ? { openEditor: true } : {})
+    });
   }
 }

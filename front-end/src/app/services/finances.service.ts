@@ -4,7 +4,7 @@ import { Platform } from '@ionic/angular';
 import { IDEAApiService } from '@idea-ionic/common';
 import { firstValueFrom, Subject } from 'rxjs';
 import { AnnualBudget, BudgetAmendment, BudgetAmendmentDraft, DynamicBudgetCategory } from '@models/annual-budget.model';
-import { DocumentRecord } from '@models/accounting-document.model';
+import { DocumentOcrResult, DocumentRecord } from '@models/accounting-document.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { KsefModuleConfiguration } from '@models/configurations.model';
 import { FiscalMonthlyReport } from '@models/fiscal-report.model';
@@ -341,6 +341,17 @@ export class FinancesService {
     await this.api.deleteResource(['accounting-documents', id]);
     this.invalidateDocumentsCache(year);
     this.invalidateTransactionsCache(year);
+  }
+
+  public async runAttachmentOcr(params: {
+    docId?: string;
+    s3Key: string;
+    fileId?: string;
+    fileName?: string;
+    contentType?: string;
+    forceRefresh?: boolean;
+  }): Promise<DocumentOcrResult> {
+    return this.api.postResource(['accounting-documents', 'ocr'], { body: params });
   }
 
   // ==========================================

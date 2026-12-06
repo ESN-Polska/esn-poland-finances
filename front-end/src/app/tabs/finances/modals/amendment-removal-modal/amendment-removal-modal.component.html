@@ -1,0 +1,94 @@
+<app-finances-drawer-shell
+  *ngIf="embeddedMode; else standardModalTpl"
+  [title]="(editOnly
+    ? 'FINANCES.BUDGET.EDIT_REMOVAL_JUSTIFICATION_TITLE'
+    : targetKind === 'GROUP'
+      ? 'FINANCES.BUDGET.AMENDMENT_REMOVE_GROUP_TITLE'
+      : 'FINANCES.BUDGET.AMENDMENT_REMOVE_LINE_TITLE') | translate"
+  [isDirty]="hasUnsavedChanges()"
+  [showPaneSwitch]="false"
+  [showNavigation]="false"
+  [saveLabel]="(editOnly ? 'COMMON.SAVE' : 'FINANCES.MODALS.AMENDMENT.CHANGE_REMOVE') | translate"
+  (closeClicked)="close()"
+  (saveClicked)="confirm()"
+>
+  <div class="drawerPadWrap">
+    <ng-container *ngTemplateOutlet="removalBodyTpl"></ng-container>
+  </div>
+</app-finances-drawer-shell>
+
+<ng-template #standardModalTpl>
+  <ion-header>
+    <ion-toolbar color="ideaToolbar">
+      <ion-title>
+        {{
+          (editOnly
+            ? 'FINANCES.BUDGET.EDIT_REMOVAL_JUSTIFICATION_TITLE'
+            : targetKind === 'GROUP'
+              ? 'FINANCES.BUDGET.AMENDMENT_REMOVE_GROUP_TITLE'
+              : 'FINANCES.BUDGET.AMENDMENT_REMOVE_LINE_TITLE') | translate
+        }}
+      </ion-title>
+      <ion-buttons slot="end">
+        <ion-button (click)="close()">
+          <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+        </ion-button>
+      </ion-buttons>
+    </ion-toolbar>
+  </ion-header>
+
+  <ion-content class="ion-padding removalModalContent">
+    <ng-container *ngTemplateOutlet="removalBodyTpl"></ng-container>
+    <div class="modalActions">
+      <ion-button fill="outline" color="medium" (click)="close()">
+        {{ 'COMMON.CANCEL' | translate }}
+      </ion-button>
+      <ion-button fill="solid" [color]="editOnly ? 'primary' : 'danger'" (click)="confirm()">
+        <ion-icon slot="start" [name]="editOnly ? 'checkmark-outline' : 'remove-circle-outline'"></ion-icon>
+        {{ (editOnly ? 'COMMON.SAVE' : 'FINANCES.MODALS.AMENDMENT.CHANGE_REMOVE') | translate }}
+      </ion-button>
+    </div>
+  </ion-content>
+</ng-template>
+
+<ng-template #removalBodyTpl>
+  <div class="removalWrapper">
+    <div class="summaryCard">
+      <div class="summaryTop">
+        <span class="codePill" *ngIf="targetKind === 'LINE' && code">{{ code }}</span>
+        <span class="kindPill" *ngIf="targetKind === 'GROUP'">
+          <ion-icon name="folder-outline"></ion-icon>
+          {{ 'FINANCES.BUDGET.GROUP_LABEL' | translate }}
+        </span>
+        <strong class="targetName">{{ name }}</strong>
+      </div>
+
+      <p class="summaryDesc">
+        {{
+          (targetKind === 'GROUP'
+            ? 'FINANCES.BUDGET.AMENDMENT_REMOVE_GROUP_MSG'
+            : 'FINANCES.BUDGET.AMENDMENT_REMOVE_LINE_MSG')
+            | translate:{ code: code, name: name, count: childCount }
+        }}
+      </p>
+
+      <div class="deltaStrip">
+        <span class="metricTag">{{ previousAmount | financeNumber:{ currency: 'PLN' } }}</span>
+        <ion-icon name="arrow-forward-outline"></ion-icon>
+        <span class="metricTag zeroTag">{{ 0 | financeNumber:{ currency: 'PLN' } }}</span>
+        <span class="deltaVal">{{ (-previousAmount) | financeNumber:{ currency: 'PLN', forceSign: true } }}</span>
+      </div>
+    </div>
+
+    <div class="fieldCol">
+      <label for="removalJustificationInput">{{ 'FINANCES.MODALS.AMENDMENT.LINE_JUSTIFICATION' | translate }}</label>
+      <textarea
+        id="removalJustificationInput"
+        class="stdTextarea"
+        rows="4"
+        [(ngModel)]="justification"
+        [placeholder]="'FINANCES.MODALS.AMENDMENT.LINE_JUSTIFICATION_PH' | translate"
+      ></textarea>
+    </div>
+  </div>
+</ng-template>

@@ -12,6 +12,7 @@ import { FinancesPage } from './finances.page';
 // Modals
 import { BudgetExportModalComponent } from './modals/budget-export-modal/budget-export-modal.component';
 import { AmendmentModalComponent } from './modals/amendment-modal/amendment-modal.component';
+import { AmendmentRemovalModalComponent } from './modals/amendment-removal-modal/amendment-removal-modal.component';
 import { BudgetLineModalComponent } from './modals/budget-line-modal/budget-line-modal.component';
 import { BudgetCategoryModalComponent } from './modals/budget-category-modal/budget-category-modal.component';
 import { BudgetGroupModalComponent } from './modals/budget-group-modal/budget-group-modal.component';
@@ -50,6 +51,10 @@ import { CodeSelectComponent } from './components/code-select/code-select.compon
 import { AdvanceSelectComponent } from './components/advance-select/advance-select.component';
 import { BudgetChartsComponent } from './components/budget-charts/budget-charts.component';
 import { TablePaginationComponent } from './components/table-pagination/table-pagination.component';
+import { DocumentAttachmentPreviewComponent } from './components/document-attachment-preview/document-attachment-preview.component';
+import { FinancesSplitWorkspaceComponent } from './components/finances-split-workspace/finances-split-workspace.component';
+import { FinancesDrawerShellComponent } from './components/finances-drawer-shell/finances-drawer-shell.component';
+import { FinancesTemplateDragHandleDirective } from './directives/template-drag-handle.directive';
 
 // Pipes
 import { FinanceNumberPipe } from './pipes/finance-number.pipe';
@@ -60,6 +65,7 @@ import { AppDatePipe } from '../../pipes/app-date.pipe';
     FinancesPage,
     BudgetExportModalComponent,
     AmendmentModalComponent,
+    AmendmentRemovalModalComponent,
     BudgetLineModalComponent,
     BudgetCategoryModalComponent,
     BudgetGroupModalComponent,
@@ -93,7 +99,11 @@ import { AppDatePipe } from '../../pipes/app-date.pipe';
     CodeSelectComponent,
     AdvanceSelectComponent,
     BudgetChartsComponent,
-    TablePaginationComponent
+    TablePaginationComponent,
+    DocumentAttachmentPreviewComponent,
+    FinancesSplitWorkspaceComponent,
+    FinancesDrawerShellComponent,
+    FinancesTemplateDragHandleDirective
   ],
   exports: [
     CodeSelectComponent,

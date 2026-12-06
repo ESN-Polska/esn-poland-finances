@@ -1,0 +1,18 @@
+<div
+  class="desktopSplitWorkspace"
+  [ngStyle]="{ top: topOffsetPx + 'px', bottom: bottomOffsetPx + 'px' }"
+>
+  <div class="workspaceLeftPane" [class.previewActive]="leftPaneMode === 'PREVIEW'">
+    <div class="leftTableWrap" *ngIf="leftPaneMode === 'TABLE'; else previewSlotTpl">
+      <ng-content select="[workspace-left]"></ng-content>
+    </div>
+
+    <ng-template #previewSlotTpl>
+      <ng-content select="[workspace-preview]"></ng-content>
+    </ng-template>
+  </div>
+
+  <div class="workspaceRightDrawer">
+    <ng-content select="[workspace-drawer]"></ng-content>
+  </div>
+</div>
