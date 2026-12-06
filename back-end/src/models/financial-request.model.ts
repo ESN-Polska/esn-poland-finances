@@ -219,6 +219,14 @@ export class FinancialRequest extends Resource {
       }
       this.totalVatAmount = 0;
       this.currency = 'PLN';
+    } else if (
+      (this.requestType === 'INVOICE_TO_PAY' || this.requestType === 'INVOICE_REIMBURSEMENT') &&
+      this.documents.length > 0
+    ) {
+      const grossSum = this.documents.reduce((acc, d) => acc + (Math.max(0, Number(d?.grossAmount) || 0)), 0);
+      const vatSum = this.documents.reduce((acc, d) => acc + (Math.max(0, Number(d?.vatAmount) || 0)), 0);
+      this.totalGrossAmount = Math.round(grossSum * 100) / 100;
+      this.totalVatAmount = Math.round(vatSum * 100) / 100;
     }
 
     this.delegationFormAttachment = x.delegationFormAttachment || undefined;
@@ -303,9 +311,10 @@ export class FinancialRequest extends Resource {
     if (reqPref && userCandidateIds.includes(reqPref)) {
       return true;
     }
-    // Match against request's userEmail if present
+    // Match against request's userEmail if present (never cross-match guest accounts by email)
+    const isGuestBoundary = Boolean(this.isGuest || (user as any)?.isGuest);
     const userEmail = clean(user.email);
-    if (reqEmail && userEmail && reqEmail === userEmail) {
+    if (!isGuestBoundary && reqEmail && userEmail && reqEmail === userEmail) {
       return true;
     }
     return false;
