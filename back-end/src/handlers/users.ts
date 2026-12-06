@@ -13,6 +13,7 @@ export const handler = (ev: any, _: any, cb: any): Promise<void> => new UsersRC(
 
 class UsersRC extends ResourceController {
   callerUser: User;
+  configurations: Configurations = new Configurations({ PK: Configurations.PK });
   targetUser: any;
   targetUserFromDb = false;
   isSelfRequest = false;
@@ -90,7 +91,28 @@ class UsersRC extends ResourceController {
   protected async checkAuthBeforeRequest(): Promise<void> {
     if (!this.callerUser) throw new HandledError('Unauthorized');
 
-    if (!this.resourceId) return;
+    if (DDB_TABLES.configurations) {
+      try {
+        const configData = await ddb.get({
+          TableName: DDB_TABLES.configurations,
+          Key: { PK: Configurations.PK }
+        });
+        if (configData) {
+          this.configurations = new Configurations(configData);
+          User.applyConfigurationPermissions(this.callerUser, this.configurations);
+        }
+      } catch {
+        // Keep token-evaluated permissions if config lookup fails
+      }
+    }
+
+    if (!this.resourceId) {
+      if (this.callerUser.isGuest || !this.canListUsers()) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden: insufficient permissions to list users');
+      }
+      return;
+    }
 
     const userId = this.resourceId.toLowerCase();
     const isSelf = this.isCallerSelf(userId);
@@ -136,11 +158,68 @@ class UsersRC extends ResourceController {
     }
   }
 
+  private canListUsers(): boolean {
+    if (!this.callerUser || this.callerUser.isGuest) return false;
+    return Boolean(
+      this.callerUser.isAdministrator ||
+        this.callerUser.isManager ||
+        this.callerUser.isAuditor ||
+        this.callerUser.hasPermission(AppPermission.CONFIGURATIONS.USERS) ||
+        this.callerUser.hasPermission(AppPermission.CONFIGURATIONS.ROLES) ||
+        this.callerUser.hasPermission(AppPermission.CONFIGURATIONS.GUESTS) ||
+        this.callerUser.hasPermission(AppPermission.HOME.STATISTICS) ||
+        this.callerUser.hasPermission(AppPermission.REQUESTS.VIEW_ALL) ||
+        this.callerUser.hasPermission(AppPermission.REQUESTS.MANAGE) ||
+        this.callerUser.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
+        this.callerUser.hasPermission(AppPermission.FINANCES.PARENT) ||
+        this.callerUser.hasPermission(AppPermission.FINANCES.VIEW) ||
+        this.callerUser.hasPermission(AppPermission.FINANCES.MANAGE) ||
+        this.callerUser.hasPermission(AppPermission.FINANCES.SUB_BUDGETS)
+    );
+  }
+
+  private canReadOtherUserDetails(): boolean {
+    if (!this.callerUser || this.callerUser.isGuest) return false;
+    return Boolean(
+      this.callerUser.isAdministrator ||
+        this.callerUser.isManager ||
+        this.callerUser.isAuditor ||
+        this.callerUser.hasPermission(AppPermission.CONFIGURATIONS.USERS) ||
+        this.callerUser.hasPermission(AppPermission.CONFIGURATIONS.ROLES) ||
+        this.callerUser.hasPermission(AppPermission.HOME.STATISTICS) ||
+        this.callerUser.hasPermission(AppPermission.REQUESTS.VIEW_ALL) ||
+        this.callerUser.hasPermission(AppPermission.REQUESTS.MANAGE) ||
+        this.callerUser.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
+        this.callerUser.hasPermission(AppPermission.FINANCES.PARENT) ||
+        this.callerUser.hasPermission(AppPermission.FINANCES.VIEW) ||
+        this.callerUser.hasPermission(AppPermission.FINANCES.MANAGE)
+    );
+  }
+
+  private sanitizeUserForOutput(rawUser: any, includeBankDetails: boolean): any {
+    if (!rawUser || typeof rawUser !== 'object') return rawUser;
+    const cloned = JSON.parse(JSON.stringify(rawUser));
+    if (!includeBankDetails) {
+      delete cloned.defaultBankDetails;
+    }
+    return cloned;
+  }
+
   protected async getResource(): Promise<any> {
+    if (!this.isSelfRequest && !this.canReadOtherUserDetails()) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden: you can only view your own profile');
+    }
     if (this.isSelfRequest && this.targetUserFromDb) {
       await this.touchUserLastAccessed(this.targetUser);
     }
-    return this.targetUser;
+    const includeBankDetails = Boolean(
+      this.isSelfRequest ||
+        this.callerUser.isAdministrator ||
+        this.callerUser.hasPermission(AppPermission.CONFIGURATIONS.USERS) ||
+        this.callerUser.hasPermission(AppPermission.REQUESTS.PAYOUTS)
+    );
+    return this.sanitizeUserForOutput(this.targetUser, includeBankDetails);
   }
 
   protected async patchResource(): Promise<any> {
@@ -347,18 +426,17 @@ class UsersRC extends ResourceController {
       this.callerUser?.hasPermission(AppPermission.CONFIGURATIONS.USERS) ||
       this.callerUser?.hasPermission(AppPermission.CONFIGURATIONS.ROLES);
 
-    let configurations = new Configurations({ PK: Configurations.PK });
-    if (DDB_TABLES.configurations) {
-      try {
-        const configData = await ddb.get({
-          TableName: DDB_TABLES.configurations,
-          Key: { PK: Configurations.PK }
-        });
-        if (configData) configurations = new Configurations(configData);
-      } catch {}
-    }
+    const configurations = this.configurations || new Configurations({ PK: Configurations.PK });
 
-    const includeGuests = this.queryParams?.includeGuests === 'true';
+    const canIncludeGuests = Boolean(
+      this.callerUser?.isAdministrator ||
+        this.callerUser?.isManager ||
+        this.callerUser?.isAuditor ||
+        this.callerUser?.hasPermission(AppPermission.CONFIGURATIONS.USERS) ||
+        this.callerUser?.hasPermission(AppPermission.CONFIGURATIONS.GUESTS) ||
+        this.callerUser?.hasPermission(AppPermission.HOME.STATISTICS)
+    );
+    const includeGuests = canIncludeGuests && this.queryParams?.includeGuests === 'true';
     let rawUsers: any[] = (await ddb.scan({ TableName: DDB_TABLES.users })) || [];
 
     // Skip guest users unless specifically requested with ?includeGuests=true
@@ -434,11 +512,12 @@ class UsersRC extends ResourceController {
           const aTime = new Date(a.lastAccessedAt || a.lastLoginAt).getTime() || 0;
           const bTime = new Date(b.lastAccessedAt || b.lastLoginAt).getTime() || 0;
           return bTime - aTime;
-        });
+        })
+        .map(u => this.sanitizeUserForOutput(u, false));
     }
 
     if (!canViewRoleAssignments || !includeRoleAssignments) {
-      return rawUsers.slice(0, 50);
+      return rawUsers.slice(0, 50).map(u => this.sanitizeUserForOutput(u, false));
     }
 
     return rawUsers.map(rawUser => {
@@ -521,7 +600,7 @@ class UsersRC extends ResourceController {
       }
 
       return {
-        ...rawUser,
+        ...this.sanitizeUserForOutput(rawUser, false),
         roleAssignmentSources: [...manualSources, ...builtInSources, ...customSources]
       };
     });

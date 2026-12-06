@@ -1,10 +1,10 @@
 import { default as Axios } from 'axios';
-import { sign } from 'jsonwebtoken';
 import { DynamoDB, HandledError, ResourceController, SystemsManager, S3 } from 'idea-aws';
 
 import { User, UserMembershipGroup } from '../models/user.model';
 import { Configurations } from '../models/configurations.model';
 import { findCountryMatch, resolveCountriesForSections } from '../services/esnCountries';
+import { signAppJwt } from '../services/jwtAuth';
 
 const OAUTH_TOKEN_URL = 'https://accounts.esn.org/oauth/token';
 const OAUTH_USERINFO_URL = 'https://accounts.esn.org/oauth/v2/userinfo';
@@ -23,20 +23,76 @@ const DDB_TABLES = {
 const ddb = new DynamoDB();
 const s3 = new S3();
 
-const SECRETS_PATH = `/${PROJECT}/auth`;
 const systemsManager = new SystemsManager();
 
-let JWT_SECRET: string;
+const ALLOWED_PUBLIC_REDIRECT_HOSTS = new Set([
+  APP_DOMAIN.toLowerCase(),
+  'finances.esn-poland.link',
+  'dev.finances.esn-poland.link',
+  'finances.esn.pl'
+]);
+
+function extractHostname(hostOrUrl?: string | null): string {
+  if (!hostOrUrl || typeof hostOrUrl !== 'string') return '';
+  const trimmed = hostOrUrl.trim();
+  if (!trimmed) return '';
+  try {
+    const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed) ? trimmed : `http://${trimmed}`;
+    const parsed = new URL(withScheme);
+    return parsed.hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+function isPrivateOrLocalHostname(hostname: string): boolean {
+  if (!hostname) return false;
+  if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1') {
+    return true;
+  }
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true;
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true;
+  if (/^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true;
+  return false;
+}
 
 function isLocalHost(hostOrUrl?: string | null): boolean {
-  if (!hostOrUrl) return false;
-  return (
-    hostOrUrl.includes('localhost') ||
-    hostOrUrl.includes('127.0.0.1') ||
-    /192\.168\.\d{1,3}\.\d{1,3}/.test(hostOrUrl) ||
-    /10\.\d{1,3}\.\d{1,3}\.\d{1,3}/.test(hostOrUrl) ||
-    /172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}/.test(hostOrUrl)
-  );
+  return isPrivateOrLocalHostname(extractHostname(hostOrUrl));
+}
+
+function resolveAllowedPublicRedirectUri(candidate?: string | null): string | null {
+  if (!candidate || typeof candidate !== 'string') return null;
+  try {
+    const parsed = new URL(candidate.trim());
+    if (parsed.protocol !== 'https:') return null;
+    if (!ALLOWED_PUBLIC_REDIRECT_HOSTS.has(parsed.hostname.toLowerCase())) return null;
+    return `${parsed.origin}/auth`;
+  } catch {
+    return null;
+  }
+}
+
+function resolveLocalRedirectBase(localParam: string): string | null {
+  const raw = String(localParam || '').trim();
+  if (!raw) return null;
+  if (/^\d{1,5}$/.test(raw)) {
+    const portNum = Number(raw);
+    if (portNum >= 1 && portNum <= 65535) {
+      return `http://localhost:${portNum}`;
+    }
+    return null;
+  }
+  try {
+    const withScheme = /^https?:\/\//i.test(raw) ? raw : `http://${raw}`;
+    const parsed = new URL(withScheme);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (parsed.username || parsed.password) return null;
+    if (parsed.pathname !== '/' && parsed.pathname !== '') return null;
+    if (!isPrivateOrLocalHostname(parsed.hostname.toLowerCase())) return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
 }
 
 export const handler = (ev: any, _: any, cb: any): Promise<void> => new Login(ev, cb).handleRequest();
@@ -77,8 +133,7 @@ class Login extends ResourceController {
     }
 
     const origin = (this.event.headers?.origin || this.event.headers?.Origin || '') as string;
-    const isLocalOrigin = isLocalHost(origin);
-    const defaultRedirectUri = (!isLocalOrigin && origin) ? `${origin.replace(/\/+$/, '')}/auth` : `${APP_URL}/auth`;
+    const defaultRedirectUri = resolveAllowedPublicRedirectUri(origin) || `${APP_URL}/auth`;
 
     return {
       clientId: clientId || '',
@@ -124,9 +179,8 @@ class Login extends ResourceController {
     }
 
     const origin = (this.event.headers?.origin || this.event.headers?.Origin || '') as string;
-    const isLocalOrigin = isLocalHost(origin);
-    const defaultRedirectUri = (!isLocalOrigin && origin) ? `${origin.replace(/\/+$/, '')}/auth` : `${APP_URL}/auth`;
-    const effectiveRedirectUri = (redirectUri && !isLocalHost(redirectUri)) ? redirectUri : defaultRedirectUri;
+    const defaultRedirectUri = resolveAllowedPublicRedirectUri(origin) || `${APP_URL}/auth`;
+    const effectiveRedirectUri = resolveAllowedPublicRedirectUri(redirectUri) || defaultRedirectUri;
 
     let accessToken: string;
     try {
@@ -422,8 +476,7 @@ class Login extends ResourceController {
 
 
     const userData = JSON.parse(JSON.stringify(user));
-    const secret = await getJwtSecret();
-    const token = sign(userData, secret, { expiresIn: JWT_EXPIRE_TIME });
+    const token = await signAppJwt(userData, JWT_EXPIRE_TIME);
 
     const acceptsJson = (this.event.headers?.accept || '').includes('application/json');
     if (this.httpMethod === 'POST' || (acceptsJson && !this.queryParams?.redirect)) {
@@ -561,8 +614,7 @@ class Login extends ResourceController {
     }
 
     const userData = JSON.parse(JSON.stringify(guestUser));
-    const secret = await getJwtSecret();
-    const token = sign(userData, secret, { expiresIn: JWT_EXPIRE_TIME });
+    const token = await signAppJwt(userData, JWT_EXPIRE_TIME);
 
     // Return JSON payload unless explicit redirect parameter was provided
     if (!this.queryParams.redirect) {
@@ -571,13 +623,9 @@ class Login extends ResourceController {
 
     let appURL = APP_URL;
     if (this.queryParams.localhost) {
-      const local = String(this.queryParams.localhost);
-      const isLocal =
-        /^\d+$/.test(local) ||
-        isLocalHost(local);
-
-      if (isLocal) {
-        appURL = local.includes(':') || local.includes('.') ? `http://${local}` : `http://localhost:${local}`;
+      const localBase = resolveLocalRedirectBase(String(this.queryParams.localhost));
+      if (localBase) {
+        appURL = localBase;
       }
     }
 
@@ -742,11 +790,18 @@ class Login extends ResourceController {
 
     for (const url of candidateUrls) {
       try {
+        const parsedCandidate = new URL(url);
+        if (parsedCandidate.protocol !== 'https:' && parsedCandidate.protocol !== 'http:') {
+          continue;
+        }
+        if (isPrivateOrLocalHostname(parsedCandidate.hostname.toLowerCase())) {
+          continue;
+        }
         const headers: Record<string, string> = {
           'User-Agent': 'ESN-Poland-Finances/1.0',
-          Accept: 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8'
+          Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8'
         };
-        if (accessToken && url.includes('accounts.esn.org')) {
+        if (accessToken && parsedCandidate.protocol === 'https:' && parsedCandidate.hostname.toLowerCase() === 'accounts.esn.org') {
           headers['Authorization'] = `Bearer ${accessToken}`;
         }
 
@@ -789,6 +844,10 @@ class Login extends ResourceController {
     let ext = 'jpg';
     let mimeType = 'image/jpeg';
 
+    if (contentType.includes('svg')) {
+      return null;
+    }
+
     if (contentType.includes('png') || (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47)) {
       ext = 'png';
       mimeType = 'image/png';
@@ -798,16 +857,13 @@ class Login extends ResourceController {
     } else if (contentType.includes('gif') || buffer.subarray(0, 4).toString() === 'GIF8') {
       ext = 'gif';
       mimeType = 'image/gif';
-    } else if (contentType.includes('svg')) {
-      ext = 'svg';
-      mimeType = 'image/svg+xml';
     } else if (contentType.includes('jpeg') || contentType.includes('jpg') || (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff)) {
       ext = 'jpg';
       mimeType = 'image/jpeg';
     } else {
       try {
         const parsed = new URL(successfulUrl || avatarUrl);
-        const match = parsed.pathname.match(/\.(jpe?g|png|webp|gif|svg)$/i);
+        const match = parsed.pathname.match(/\.(jpe?g|png|webp|gif)$/i);
         if (match) {
           const matchedExt = match[1].toLowerCase();
           if (matchedExt === 'jpeg' || matchedExt === 'jpg') {
@@ -822,9 +878,6 @@ class Login extends ResourceController {
           } else if (matchedExt === 'gif') {
             ext = 'gif';
             mimeType = 'image/gif';
-          } else if (matchedExt === 'svg') {
-            ext = 'svg';
-            mimeType = 'image/svg+xml';
           }
         }
       } catch {}
@@ -919,9 +972,3 @@ class Login extends ResourceController {
     }
   }
 }
-
-const getJwtSecret = async (): Promise<string> => {
-  if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
-  if (!JWT_SECRET) JWT_SECRET = await systemsManager.getSecretByName(SECRETS_PATH);
-  return JWT_SECRET;
-};

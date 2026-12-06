@@ -7,6 +7,7 @@ import {
   formatSenderName
 } from '../models/configurations.model';
 import { User } from '../models/user.model';
+import { verifyAppJwt } from '../services/jwtAuth';
 import { isEmailInBlockList } from './sesNotifications';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
@@ -61,6 +62,38 @@ class ConfigurationsRC extends ResourceController {
         throw new HandledError('Error loading configuration');
       }
     }
+
+    if (!this.user) {
+      const authHeader =
+        (this.event as any)?.headers?.authorization ||
+        (this.event as any)?.headers?.Authorization;
+      const verified = await verifyAppJwt(authHeader);
+      if (verified) {
+        const candidateUser = verified.user;
+        User.applyConfigurationPermissions(candidateUser, this.configurations);
+        const isBlocked = (this.configurations.blockedUserIds || []).some((b: string) => {
+          const clean = b.toLowerCase();
+          return (
+            (candidateUser.userId && candidateUser.userId.toLowerCase() === clean) ||
+            (candidateUser.nickname && candidateUser.nickname.toLowerCase() === clean) ||
+            (candidateUser.preferredUsername && candidateUser.preferredUsername.toLowerCase() === clean)
+          );
+        });
+        const isAppLockedOut = Boolean(this.configurations.appLocked && !candidateUser.isAdministrator);
+        let isRevokedByLock = false;
+        if (this.configurations.appLockedAt && !candidateUser.isAdministrator && verified.iat) {
+          const lockedAtEpoch = Math.floor(new Date(this.configurations.appLockedAt).getTime() / 1000);
+          if (verified.iat < lockedAtEpoch) {
+            isRevokedByLock = true;
+          }
+        }
+        if (!isBlocked && !isAppLockedOut && !isRevokedByLock) {
+          this.user = candidateUser;
+        }
+      }
+    } else {
+      User.applyConfigurationPermissions(this.user, this.configurations);
+    }
   }
 
   private sanitizeConfigurationsForResponse(configs?: Configurations): Configurations {
@@ -70,6 +103,83 @@ class ConfigurationsRC extends ResourceController {
     if (sanitized.financesConfig?.ksefConfig !== undefined) {
       delete sanitized.financesConfig.ksefConfig;
     }
+
+    if (!this.user || this.user.isGuest) {
+      const publicFields = [
+        'PK',
+        'updatedAt',
+        'appTitle',
+        'appOrganisation',
+        'homeWelcomeTitle',
+        'homeWelcomeSubtitle',
+        'homeNotice',
+        'supportEmail',
+        'appLogoURL',
+        'appLogoURLDarkMode',
+        'appLogoURLEmail',
+        'organisationLogoURL',
+        'timezone',
+        'usersOriginDisplay',
+        'forcedLanguage',
+        'numberFormatMode',
+        'dateFormat',
+        'appLocked',
+        'appLockedAt',
+        'appLockMessage',
+        'termsOfServiceURL',
+        'privacyPolicyURL',
+        'rulesWarningText',
+        'rulesFileURL',
+        'rulesResolutionNumber',
+        'rulesRevisionDate',
+        'delegationSettlementSheetURL',
+        'delegationInstructionsURL',
+        'guestAccessEnabled',
+        'guestAccessAllowedRequestTypes',
+        'guestAccessDefaultExpirationDays',
+        'guestAccessInstructions',
+        'guestAccessRequirePurpose',
+        'requestsConfig'
+      ];
+      const publicSubset: Record<string, any> = {};
+      for (const field of publicFields) {
+        if (sanitized[field] !== undefined) {
+          publicSubset[field] = sanitized[field];
+        }
+      }
+      return publicSubset as Configurations;
+    }
+
+    const canViewGuestInvitations =
+      this.user.isAdministrator ||
+      this.user.isManager ||
+      this.user.isAuditor ||
+      this.user.hasPermission(AppPermission.CONFIGURATIONS.GUESTS) ||
+      this.user.hasPermission(AppPermission.HOME.STATISTICS);
+
+    if (!canViewGuestInvitations) {
+      delete sanitized.guestInvitations;
+    }
+
+    const canViewBankingDetails =
+      this.user.isAdministrator ||
+      this.user.isManager ||
+      this.user.isAuditor ||
+      this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
+      this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
+      this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+      this.user.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
+      this.user.hasPermission(AppPermission.CONFIGURATIONS.EXPORTS) ||
+      this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
+      this.user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS);
+
+    if (!canViewBankingDetails) {
+      if (sanitized.financesConfig?.bankAccounts !== undefined) {
+        delete sanitized.financesConfig.bankAccounts;
+      }
+      delete sanitized.bankExportSettings;
+    }
+
     return sanitized;
   }
 
@@ -530,7 +640,7 @@ class ConfigurationsRC extends ResourceController {
       const mediaDomain = process.env.MEDIA_DOMAIN || 'media.finances.esn-poland.link';
       if (url.hostname === mediaDomain) {
         const key = url.pathname.replace(/^\/+/, '');
-        if (key && (key.startsWith('documents/') || key.startsWith('images/'))) {
+        if (key && (key.startsWith('documents/') || key.startsWith('public-documents/') || key.startsWith('images/'))) {
           await s3.deleteObject({ bucket: S3_BUCKET_MEDIA, key });
         }
       }
