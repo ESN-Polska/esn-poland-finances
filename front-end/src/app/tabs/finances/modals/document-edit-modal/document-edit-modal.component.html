@@ -87,7 +87,7 @@
       </div>
 
       <div class="inputGrid2">
-        <div class="inputField">
+        <div class="inputField" [class.hasError]="submitAttempted && isInvoiceNumberInvalid">
           <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.FIELD_INVOICE_NUM' | translate }} *</label>
           <input
             type="text"
@@ -97,6 +97,9 @@
             [disabled]="!canEdit"
             [placeholder]="'FINANCES.DOCUMENTS.FIELD_INVOICE_NUM_PH' | translate"
           />
+          <div class="fieldErrorMsg" *ngIf="submitAttempted && isInvoiceNumberInvalid">
+            {{ 'FINANCES.DOCUMENTS.VALIDATION_DOC_NUM' | translate }}
+          </div>
         </div>
 
         <div class="inputField">
@@ -169,7 +172,7 @@
     <div class="formSection">
       <h4 class="sectionHeading">{{ 'COMMON.DATES' | translate }}</h4>
       <div class="inputGrid3">
-        <div class="inputField">
+        <div class="inputField" [class.hasError]="submitAttempted && isIssuedOnInvalid">
           <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.FIELD_ISSUE_DATE' | translate }} *</label>
           <input
             type="date"
@@ -179,6 +182,9 @@
             (ngModelChange)="onFxDateChange()"
             [disabled]="!canEdit"
           />
+          <div class="fieldErrorMsg" *ngIf="submitAttempted && isIssuedOnInvalid">
+            {{ 'FINANCES.DOCUMENTS.VALIDATION_ISSUE_DATE' | translate }}
+          </div>
         </div>
 
         <div class="inputField">
@@ -234,7 +240,7 @@
         </div>
       </div>
       <div class="inputGrid4">
-        <div class="inputField" [class.activeCalcField]="effectiveUseGrossForBudget">
+        <div class="inputField" [class.activeCalcField]="effectiveUseGrossForBudget" [class.hasError]="submitAttempted && isGrossAmountMissing">
           <label class="fieldLabel">{{ 'COMMON.GROSS' | translate }} ({{ selectedCurrency }}) *</label>
           <input
             type="number"
@@ -247,6 +253,9 @@
             [disabled]="!canEdit"
             placeholder="0.00"
           />
+          <div class="fieldErrorMsg" *ngIf="submitAttempted && isGrossAmountMissing">
+            {{ 'FINANCES.DOCUMENTS.VALIDATION_GROSS_REQUIRED' | translate }}
+          </div>
           <div class="fxSubHint" *ngIf="selectedCurrency !== 'PLN' && exchangeRate">
             {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ (originalCurrency ? grossAmount : ((displayGrossAmount || 0) * exchangeRate)) | financeNumber:{ currency: 'PLN' } }}
           </div>
@@ -943,7 +952,15 @@
           <div class="attachmentItem" *ngFor="let att of attachments; let i = index">
             <ion-icon name="document-attach-outline" class="attIcon"></ion-icon>
             <div class="attInfo">
-              <a [href]="att.url" target="_blank" class="attLink">{{ att.fileName || att.name || 'Dokument' }}</a>
+              <a
+                [href]="att.url"
+                [appProtectedAttachment]="att"
+                attachmentContextType="document"
+                [attachmentContextId]="document?.id"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="attLink"
+              >{{ att.fileName || att.name || 'Dokument' }}</a>
               <span class="attSize" *ngIf="att.fileSize">{{ (att.fileSize / 1024) | number:'1.0-1' }} KB</span>
             </div>
             <button *ngIf="canEdit" type="button" class="removeBtn" (click)="removeAttachment(i)">

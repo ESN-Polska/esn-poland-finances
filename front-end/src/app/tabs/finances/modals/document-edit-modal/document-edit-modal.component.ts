@@ -105,6 +105,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges {
   public loading: boolean = false;
   public isUploading: boolean = false;
   public isSaving: boolean = false;
+  public submitAttempted: boolean = false;
   public hasExternalChanges: boolean = false;
   private initialSnapshot: string = '';
 
@@ -124,7 +125,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges {
   public originalCurrency: string = '';
   public readonly otherCurrencies = NBP_TABLE_A_OTHER_CURRENCIES;
 
-  public displayGrossAmount: number = 0;
+  public displayGrossAmount: number | null = null;
   public displayVatAmount: number = 0;
   public displayNetAmount: number = 0;
   public grossAmount: number = 0;
@@ -193,6 +194,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges {
   }
 
   private initFromInputs(): void {
+    this.submitAttempted = false;
     this.hasExternalChanges = false;
     this.showRelationPicker = false;
     this.showAddChargeForm = false;
@@ -336,7 +338,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges {
       this.grossAmount = 0;
       this.netAmount = 0;
       this.vatAmount = 0;
-      this.displayGrossAmount = 0;
+      this.displayGrossAmount = null;
       this.displayVatAmount = 0;
       this.displayNetAmount = 0;
       this.invoiceSubtotalGrossAmount = undefined;
@@ -390,7 +392,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges {
       paymentDeadline: this.paymentDeadline,
       selectedCurrency: this.selectedCurrency,
       exchangeRate: this.exchangeRate || null,
-      displayGrossAmount: Number(this.displayGrossAmount) || 0,
+      displayGrossAmount: this.isGrossAmountMissing ? null : Number(this.displayGrossAmount),
       displayVatAmount: Number(this.displayVatAmount) || 0,
       isVatDeductible: this.isVatDeductible,
       settlementCharges: this.settlementCharges.map((sc) => ({
@@ -666,7 +668,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges {
 
   // Calculate Net automatically from Gross and VAT, and convert foreign currencies to PLN
   private syncAmountsFromDisplay(): void {
-    const rawGross = Number(this.displayGrossAmount) || 0;
+    const rawGross = this.isGrossAmountMissing ? 0 : Number(this.displayGrossAmount);
     const rawVat = Number(this.displayVatAmount) || 0;
     this.displayNetAmount = Math.round((rawGross - rawVat) * 100) / 100;
 
@@ -991,8 +993,24 @@ export class DocumentEditModalComponent implements OnInit, OnChanges {
     );
   }
 
+  public get isInvoiceNumberInvalid(): boolean {
+    return !this.invoiceNumber.trim();
+  }
+
+  public get isIssuedOnInvalid(): boolean {
+    const trimmed = (this.issuedOn || '').trim();
+    return !trimmed || !/^\d{4}-\d{2}-\d{2}$/.test(trimmed);
+  }
+
+  public get isGrossAmountMissing(): boolean {
+    if (this.displayGrossAmount === null || this.displayGrossAmount === undefined) return true;
+    const str = String(this.displayGrossAmount).trim();
+    if (!str) return true;
+    return !Number.isFinite(Number(this.displayGrossAmount));
+  }
+
   public get canSubmitDocument(): boolean {
-    return Number.isFinite(Number(this.grossAmount)) && Number.isFinite(Number(this.vatAmount));
+    return !this.isSaving;
   }
 
   public get hasCorrectionGroup(): boolean {
@@ -1599,17 +1617,29 @@ export class DocumentEditModalComponent implements OnInit, OnChanges {
 
   public async saveAndReturn(): Promise<DocumentRecord | null> {
     if (this.isSaving) return null;
-    if (!this.invoiceNumber.trim() && !this.ksefNumber.trim()) {
+    this.submitAttempted = true;
+
+    const missingErrors: string[] = [];
+    if (this.isInvoiceNumberInvalid) {
+      missingErrors.push(this.translate.instant('FINANCES.DOCUMENTS.VALIDATION_DOC_NUM'));
+    }
+    if (this.isIssuedOnInvalid) {
+      missingErrors.push(this.translate.instant('FINANCES.DOCUMENTS.VALIDATION_ISSUE_DATE'));
+    }
+    if (this.isGrossAmountMissing) {
+      missingErrors.push(this.translate.instant('FINANCES.DOCUMENTS.VALIDATION_GROSS_REQUIRED'));
+    }
+    if (missingErrors.length > 0) {
       const toast = await this.toastCtrl.create({
-        message: this.translate.instant('FINANCES.DOCUMENTS.VALIDATION_DOC_NUM'),
-        duration: 3000,
+        message: missingErrors.join(' • '),
+        duration: 3500,
         color: 'warning'
       });
       await toast.present();
       return null;
     }
 
-    if (!this.canSubmitDocument) {
+    if (!Number.isFinite(Number(this.grossAmount)) || !Number.isFinite(Number(this.vatAmount))) {
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('FINANCES.DOCUMENTS.VALIDATION_AMOUNT'),
         duration: 3000,
@@ -1643,7 +1673,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges {
     docData.year = this.year;
     docData.documentType = this.docType;
     docData.invoiceNumber = this.invoiceNumber.trim();
-    docData.ksefNumber = this.ksefNumber.trim();
+    docData.ksefNumber = this.ksefNumber.trim() || undefined;
     docData.issuedBy = this.issuedBy.trim();
     docData.issuedByTaxId = this.issuedByTaxId.trim();
     docData.issuedTo = this.issuedTo.trim();
@@ -1792,6 +1822,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges {
       if (this.embeddedMode) {
         this.document = saved;
         this.isNew = false;
+        this.submitAttempted = false;
         this.initialSnapshot = this.buildDirtySnapshot();
         this.hasExternalChanges = false;
         this.savedDocument.emit(saved);

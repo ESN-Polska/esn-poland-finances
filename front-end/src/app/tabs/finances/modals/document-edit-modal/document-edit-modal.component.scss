@@ -151,6 +151,24 @@
       background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.04);
     }
   }
+
+  &.hasError {
+    .fieldLabel {
+      color: var(--ion-color-danger, #ef4444);
+    }
+
+    .stdInput {
+      border-color: var(--ion-color-danger, #ef4444);
+      background: rgba(var(--ion-color-danger-rgb, 239, 68, 68), 0.04);
+    }
+  }
+
+  .fieldErrorMsg {
+    font-size: 0.76rem;
+    font-weight: 500;
+    color: var(--ion-color-danger, #ef4444);
+    line-height: 1.3;
+  }
 }
 
 .stdInput, .stdSelect, .stdTextarea {
