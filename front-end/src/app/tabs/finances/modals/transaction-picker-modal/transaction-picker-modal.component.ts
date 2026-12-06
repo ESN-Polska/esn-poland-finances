@@ -5,7 +5,11 @@ import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AccountingDocumentType } from '@models/accounting-document.model';
 import { normalizeSearchText } from '@models/search.util';
 import { FinancesService } from '../../../../services/finances.service';
-import { localizeSettlementTargetLabel } from '../../utils/settlement-label.util';
+import {
+  doesPartyNameMatch,
+  doesTransferTitleMatchIdentifier,
+  localizeSettlementTargetLabel
+} from '../../utils/settlement-label.util';
 
 export type TxDirectionFilter = 'ALL' | 'OUTFLOW' | 'INFLOW';
 
@@ -220,11 +224,7 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
   }
 
   public isPartyMatch(tx: BankTransactionRecord): boolean {
-    const hint = this.effectivePartyHint;
-    if (!hint || hint.length < 3) return false;
-    const txParty = normalizeSearchText(tx.partyName || '');
-    if (!txParty) return false;
-    return txParty.includes(hint.slice(0, 8)) || hint.includes(txParty.slice(0, 8));
+    return doesPartyNameMatch(this.effectivePartyHint, tx.partyName);
   }
 
   private applyFilters(): void {
@@ -356,20 +356,7 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
   }
 
   public isTitleMatch(tx: BankTransactionRecord): boolean {
-    const rawDoc = this.effectiveDocumentNumber;
-    if (!rawDoc) return false;
-    const rawTitle = (tx.transferTitle || '').trim();
-    if (!rawTitle) return false;
-
-    const docNorm = normalizeSearchText(rawDoc);
-    const titleNorm = normalizeSearchText(rawTitle);
-    if (docNorm.length >= 3 && titleNorm.includes(docNorm)) {
-      return true;
-    }
-
-    const docCompact = docNorm.replace(/[^a-z0-9]/g, '');
-    const titleCompact = titleNorm.replace(/[^a-z0-9]/g, '');
-    return docCompact.length >= 4 && titleCompact.includes(docCompact);
+    return doesTransferTitleMatchIdentifier(tx.transferTitle, this.effectiveDocumentNumber);
   }
 
   public isFullMatch(tx: BankTransactionRecord): boolean {

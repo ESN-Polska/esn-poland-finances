@@ -496,6 +496,9 @@
     gap: 6px;
 
     .catChip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
       padding: 4px 10px;
       border-radius: 999px;
       border: 1px solid var(--ion-color-step-200, #cbd5e1);
@@ -509,6 +512,26 @@
         background: var(--ion-color-primary, #00aeef);
         border-color: var(--ion-color-primary, #00aeef);
         color: #ffffff;
+      }
+
+      &.matchFilter.active {
+        background: #16a34a;
+        border-color: #16a34a;
+      }
+
+      &.titleMatchFilter.active {
+        background: #0284c7;
+        border-color: #0284c7;
+      }
+
+      &.matchFilter.active {
+        background: #16a34a;
+        border-color: #16a34a;
+      }
+
+      &.titleMatchFilter.active {
+        background: #0284c7;
+        border-color: #0284c7;
       }
     }
   }
@@ -561,11 +584,29 @@
       padding: 9px 12px;
       border-radius: 8px;
       border: 1px solid var(--ion-color-step-150, #e2e8f0);
-      background: var(--ion-color-step-50, #f8fafc);
+      background: var(--ion-card-background, #ffffff);
+      transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
 
-      &.exactHighlight {
-        border-color: rgba(34, 197, 94, 0.45);
-        background: rgba(34, 197, 94, 0.05);
+      &.exactMatch {
+        border-color: rgba(22, 163, 74, 0.45);
+        background: rgba(34, 197, 94, 0.06);
+
+        &:hover {
+          border-color: rgba(22, 163, 74, 0.7);
+          background: rgba(34, 197, 94, 0.11);
+          box-shadow: 0 3px 10px rgba(22, 163, 74, 0.12);
+        }
+      }
+
+      &.singleMatch {
+        border-color: rgba(2, 132, 199, 0.45);
+        background: rgba(14, 165, 233, 0.06);
+
+        &:hover {
+          border-color: rgba(2, 132, 199, 0.7);
+          background: rgba(14, 165, 233, 0.11);
+          box-shadow: 0 3px 10px rgba(14, 165, 233, 0.12);
+        }
       }
 
       .candMain {
@@ -655,14 +696,21 @@
 }
 
 .matchChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   font-size: 0.68rem;
   font-weight: 700;
-  padding: 1px 6px;
-  border-radius: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
 
   &.exact {
-    background: rgba(34, 197, 94, 0.15);
-    color: #16a34a;
+    background: rgba(34, 197, 94, 0.16);
+    color: #15803d;
+  }
+  &.titleMatch {
+    background: rgba(14, 165, 233, 0.15);
+    color: #0284c7;
   }
   &.party {
     background: rgba(0, 174, 239, 0.14);
@@ -902,9 +950,38 @@ body.dark {
       color: #f1f5f9;
     }
 
-    &.exactHighlight {
+    &.exactMatch {
       border-color: rgba(34, 197, 94, 0.45);
       background: rgba(34, 197, 94, 0.09);
+
+      &:hover {
+        border-color: rgba(34, 197, 94, 0.7);
+        background: rgba(34, 197, 94, 0.15);
+        box-shadow: 0 3px 10px rgba(34, 197, 94, 0.14);
+      }
+    }
+
+    &.singleMatch {
+      border-color: rgba(56, 189, 248, 0.45);
+      background: rgba(14, 165, 233, 0.09);
+
+      &:hover {
+        border-color: rgba(56, 189, 248, 0.7);
+        background: rgba(14, 165, 233, 0.15);
+        box-shadow: 0 3px 10px rgba(56, 189, 248, 0.14);
+      }
+    }
+  }
+
+  .matchChip {
+    &.exact {
+      background: rgba(34, 197, 94, 0.22);
+      color: #4ade80;
+    }
+    &.titleMatch,
+    &.party {
+      background: rgba(56, 189, 248, 0.2);
+      color: #38bdf8;
     }
   }
 
@@ -918,6 +995,16 @@ body.dark {
         background: var(--ion-color-primary, #00aeef);
         border-color: var(--ion-color-primary, #00aeef);
         color: #ffffff;
+      }
+
+      &.matchFilter.active {
+        background: #16a34a;
+        border-color: #16a34a;
+      }
+
+      &.titleMatchFilter.active {
+        background: #0284c7;
+        border-color: #0284c7;
       }
     }
 

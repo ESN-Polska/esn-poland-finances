@@ -15,7 +15,12 @@ import { FinancesService } from '../../../../services/finances.service';
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { AppService } from '../../../../app.service';
 import { fetchNbpRateBeforeDate } from '../../utils/nbp-currency.util';
-import { localizeSettlementNotes, localizeSettlementTargetLabel } from '../../utils/settlement-label.util';
+import {
+  doesPartyNameMatch,
+  doesTransferTitleMatchIdentifier,
+  localizeSettlementNotes,
+  localizeSettlementTargetLabel
+} from '../../utils/settlement-label.util';
 import { FinancesDrawerEditor, confirmFinancesDrawerContinue } from '../../utils/finances-drawer.util';
 
 export type PickerCategoryFilter = 'ALL' | 'DOCUMENT' | 'DELEGATION' | 'ADVANCE' | 'FISCAL_DAILY_REPORT';
@@ -41,6 +46,7 @@ export interface TargetCandidate {
   hasCompensation?: boolean;
   advanceSuggestedRole?: AdvanceLinkRole;
   exactAmountMatch?: boolean;
+  titleMatch?: boolean;
   partyMatch?: boolean;
   searchBlob: string;
 }
@@ -96,8 +102,12 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
   public categoryFilter: PickerCategoryFilter = 'ALL';
   public matchDirectionOnly: boolean = true;
   public unsettledOnly: boolean = true;
+  public amountMatchOnly: boolean = false;
+  public titleMatchOnly: boolean = false;
   public includeAdjacentYears: boolean = false;
   public displayLimit: number = 40;
+  public amountMatchCount: number = 0;
+  public titleMatchCount: number = 0;
 
   // Loaded records indexed by year
   private docsByYear = new Map<number, DocumentRecord[]>();
@@ -339,7 +349,8 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
     const seen = new Set<string>();
     const map = new Map<string, TargetCandidate>();
 
-    const txPartyNorm = normalizeSearchText(this.transaction.partyName || this.transaction.counterparty || '');
+    const rawTxTitle = (this.transaction.transferTitle || this.transaction.title || '').trim();
+    const rawTxParty = (this.transaction.partyName || this.transaction.counterparty || '').trim();
 
     for (const yr of this.loadedYearsForPicker) {
       // 1. Documents
@@ -424,7 +435,8 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
           isDelegationOriginDoc,
           hasCorrectionAdjustment: hasGroup,
           hasCompensation: compensated > 0.005,
-          partyMatch: Boolean(txPartyNorm && party && normalizeSearchText(party).includes(txPartyNorm.slice(0, 8))),
+          titleMatch: doesTransferTitleMatchIdentifier(rawTxTitle, doc.invoiceNumber, doc.ksefNumber),
+          partyMatch: doesPartyNameMatch(rawTxParty, party),
           searchBlob: normalizeSearchText(
             [doc.invoiceNumber, doc.ksefNumber, party, doc.notes, effectiveGross.toFixed(2), remaining.toFixed(2)].join(' ')
           )
@@ -459,9 +471,8 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
           remainingAmount: remaining,
           isSettled: Boolean(del.payoutTxId),
           matchesDirection: this.isOutflow,
-          partyMatch: Boolean(
-            txPartyNorm && del.recipientName && normalizeSearchText(del.recipientName).includes(txPartyNorm.slice(0, 8))
-          ),
+          titleMatch: doesTransferTitleMatchIdentifier(rawTxTitle, del.sequenceNumber),
+          partyMatch: doesPartyNameMatch(rawTxParty, del.recipientName),
           searchBlob: normalizeSearchText(
             [label, 'Delegacja', 'Delegation', del.sequenceNumber, del.recipientName, del.purpose, del.destination, total.toFixed(2)].join(' ')
           )
@@ -508,9 +519,8 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
           isSettled: this.isOutflow ? (!needsPayoutLink && !needsTopUpLink) : Boolean(adv.isSettled && !needsReturnLink),
           matchesDirection,
           advanceSuggestedRole: suggestedRole,
-          partyMatch: Boolean(
-            txPartyNorm && adv.recipientName && normalizeSearchText(adv.recipientName).includes(txPartyNorm.slice(0, 8))
-          ),
+          titleMatch: doesTransferTitleMatchIdentifier(rawTxTitle, adv.advanceNumber),
+          partyMatch: doesPartyNameMatch(rawTxParty, adv.recipientName),
           searchBlob: normalizeSearchText(
             [label, 'Zaliczka', 'Advance', adv.advanceNumber, adv.recipientName, adv.purpose, payoutGross.toFixed(2), targetAmt.toFixed(2)].join(' ')
           )
@@ -554,6 +564,7 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
             remainingAmount: remaining,
             isSettled: total === 0 || remaining <= 0.01,
             matchesDirection: !this.isOutflow,
+            titleMatch: doesTransferTitleMatchIdentifier(rawTxTitle, drNum),
             searchBlob: normalizeSearchText(
               [label, 'Raport', 'Report', drNum, drDate, monthLabel, codes.join(' '), dr.notes, total.toFixed(2)].join(' ')
             )
@@ -592,6 +603,17 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
       return true;
     });
 
+    const txCurrency = (this.transaction.currency || 'PLN').toUpperCase();
+    const remDeltaCents = Math.round(remDelta * 100);
+    baseMatched.forEach((c) => {
+      c.exactAmountMatch =
+        remDeltaCents > 0 &&
+        c.matchesDirection &&
+        c.remainingAmount > 0 &&
+        (c.currency || 'PLN').toUpperCase() === txCurrency &&
+        Math.round(c.remainingAmount * 100) === remDeltaCents;
+    });
+
     this.countByCategory = {
       ALL: baseMatched.length,
       DOCUMENT: baseMatched.filter((c) => c.targetType === 'DOCUMENT').length,
@@ -600,22 +622,24 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
       FISCAL_DAILY_REPORT: baseMatched.filter((c) => c.targetType === 'FISCAL_DAILY_REPORT').length
     };
 
-    const filtered =
+    const afterCategory =
       this.categoryFilter === 'ALL'
         ? baseMatched
         : baseMatched.filter((c) => c.targetType === this.categoryFilter);
 
-    const txCurrency = (this.transaction.currency || 'PLN').toUpperCase();
-    const remDeltaCents = Math.round(remDelta * 100);
-    filtered.forEach((c) => {
-      c.exactAmountMatch =
-        remDeltaCents > 0 &&
-        c.remainingAmount > 0 &&
-        (c.currency || 'PLN').toUpperCase() === txCurrency &&
-        Math.round(c.remainingAmount * 100) === remDeltaCents;
+    this.amountMatchCount = afterCategory.filter((c) => c.exactAmountMatch).length;
+    this.titleMatchCount = afterCategory.filter((c) => c.titleMatch).length;
+
+    const filtered = afterCategory.filter((c) => {
+      if (this.amountMatchOnly && !c.exactAmountMatch) return false;
+      if (this.titleMatchOnly && !c.titleMatch) return false;
+      return true;
     });
 
     filtered.sort((a, b) => {
+      const scoreA = (a.exactAmountMatch ? 1 : 0) + (a.titleMatch ? 1 : 0);
+      const scoreB = (b.exactAmountMatch ? 1 : 0) + (b.titleMatch ? 1 : 0);
+      if (scoreA !== scoreB) return scoreB - scoreA;
       if (Boolean(a.exactAmountMatch) !== Boolean(b.exactAmountMatch)) {
         return a.exactAmountMatch ? -1 : 1;
       }
@@ -630,6 +654,28 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
 
     this.filteredCandidates = filtered;
     this.visibleCandidates = filtered.slice(0, this.displayLimit);
+  }
+
+  public get hasTxTitle(): boolean {
+    return Boolean((this.transaction?.transferTitle || this.transaction?.title || '').trim());
+  }
+
+  public isFullMatch(cand: TargetCandidate): boolean {
+    return Boolean(cand.exactAmountMatch && cand.titleMatch);
+  }
+
+  public isSingleMatch(cand: TargetCandidate): boolean {
+    return Boolean(cand.exactAmountMatch) !== Boolean(cand.titleMatch);
+  }
+
+  public toggleAmountMatchOnly(): void {
+    this.amountMatchOnly = !this.amountMatchOnly;
+    this.onFilterChange();
+  }
+
+  public toggleTitleMatchOnly(): void {
+    this.titleMatchOnly = !this.titleMatchOnly;
+    this.onFilterChange();
   }
 
   public onFilterChange(): void {
