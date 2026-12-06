@@ -480,122 +480,6 @@
   }
 }
 
-/* Stepper */
-.stepper-wrapper {
-  padding-top: 0.5rem;
-}
-
-.stepper {
-  display: flex;
-  justify-content: space-between;
-  position: relative;
-
-  &::before {
-    content: '';
-    position: absolute;
-    top: 14px;
-    left: 40px;
-    right: 40px;
-    height: 2px;
-    background: var(--border-color);
-    z-index: 0;
-
-    @media (max-width: 600px) {
-      left: 18px;
-      right: 18px;
-    }
-  }
-
-  .step-item {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    position: relative;
-    z-index: 1;
-    min-width: 0;
-    flex: 1;
-
-    .step-circle {
-      width: 30px;
-      height: 30px;
-      border-radius: 50%;
-      background: var(--bg-card);
-      color: var(--text-medium);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 0.8rem;
-      font-weight: 700;
-      border: 2px solid var(--bg-card);
-      box-shadow: 0 0 0 2px var(--border-color);
-      transition: all 0.2s ease;
-
-      @media (max-width: 600px) {
-        width: 26px;
-        height: 26px;
-        font-size: 0.72rem;
-      }
-    }
-
-    .step-label {
-      font-size: 0.75rem;
-      font-weight: 500;
-      color: var(--text-medium);
-      margin-top: 0.5rem;
-      text-align: center;
-
-      @media (max-width: 600px) {
-        font-size: 0.65rem;
-        margin-top: 0.3rem;
-        line-height: 1.2;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        display: -webkit-box;
-        -webkit-line-clamp: 2;
-        -webkit-box-orient: vertical;
-        word-break: break-word;
-        max-width: 100%;
-      }
-    }
-
-    &.active {
-      .step-circle {
-        background: var(--ion-color-primary, #00aeef);
-        color: #ffffff;
-        box-shadow: 0 0 0 2px var(--ion-color-primary, #00aeef);
-      }
-      .step-label {
-        font-weight: 700;
-        color: var(--ion-color-primary, #00aeef);
-      }
-    }
-
-    &.completed {
-      .step-circle {
-        background: #16a34a;
-        color: #ffffff;
-        box-shadow: 0 0 0 2px #16a34a;
-      }
-      .step-label {
-        color: var(--text-dark);
-        font-weight: 600;
-      }
-    }
-
-    &.rejected {
-      .step-circle {
-        background: #e53e3e;
-        color: #ffffff;
-        box-shadow: 0 0 0 2px #e53e3e;
-      }
-      .step-label {
-        color: #e53e3e;
-        font-weight: 700;
-      }
-    }
-  }
-}
-
 /* Details Grid */
 .details-grid {
   display: grid;
@@ -1058,16 +942,6 @@ body.dark {
   .role-pill {
     border: none !important;
     outline: none !important;
-    background: rgba(255, 255, 255, 0.08);
-  }
-
-  .stepper::before {
-    background: rgba(255, 255, 255, 0.1);
-  }
-
-  .step-circle {
-    box-shadow: none !important;
-    border: none !important;
     background: rgba(255, 255, 255, 0.08);
   }
 

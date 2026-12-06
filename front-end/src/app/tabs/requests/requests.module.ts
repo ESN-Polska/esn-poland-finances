@@ -12,6 +12,7 @@ import { RequestReviewPage } from './review/request-review.page';
 import { ManageRequestsPage } from './manage/manage-requests.page';
 import { StatusCommentPipe } from './pipes/status-comment.pipe';
 import { MarkPaidModalComponent } from './markPaidModal.component';
+import { RequestStatusStepperComponent } from './components/request-status-stepper/request-status-stepper.component';
 import { PayoutsPage } from './payouts/payouts.page';
 import { BankExportModalComponent } from './payouts/bank-export-modal/bank-export-modal.component';
 import { AppDatePipe } from '../../pipes/app-date.pipe';
@@ -25,6 +26,7 @@ import { AppDatePipe } from '../../pipes/app-date.pipe';
     ManageRequestsPage,
     StatusCommentPipe,
     MarkPaidModalComponent,
+    RequestStatusStepperComponent,
     PayoutsPage,
     BankExportModalComponent
   ],

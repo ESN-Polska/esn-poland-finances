@@ -2,12 +2,13 @@ import { Component, OnInit } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AlertController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
-import { AttachmentFile, FinancialRequest, FinancialRequestStatus, RequestStatus } from '@models/financial-request.model';
+import { AttachmentFile, FinancialRequest, RequestStatus } from '@models/financial-request.model';
 import { AppPermission, UsersOriginDisplayOptions } from '@models/configurations.model';
 import { RequestsService } from '../../../services/requests.service';
 import { AppService } from '../../../app.service';
 import { NavigationHistoryService } from '../../../services/navigation-history.service';
 import { formatIbanDisplay } from '../../../utils/bank-utils';
+import { resolveRequestIdFromRoute } from '../utils/request-route.util';
 
 @Component({
   selector: 'app-request-view',
@@ -18,13 +19,7 @@ export class RequestViewPage implements OnInit {
   public request?: FinancialRequest;
   public isLoading = true;
   public avatarError = false;
-
-  public statusSteps: { key: FinancialRequestStatus; label: string }[] = [
-    { key: 'SUBMITTED', label: 'REQUESTS.STATUSES.SUBMITTED' },
-    { key: 'IN_REVIEW', label: 'REQUESTS.STATUSES.IN_REVIEW' },
-    { key: 'APPROVED', label: 'REQUESTS.STATUSES.APPROVED' },
-    { key: 'PAID', label: 'REQUESTS.STATUSES.PAID' }
-  ];
+  private loadPromise: Promise<void> | null = null;
 
   public get canManage(): boolean {
     const user = this.appService.currentUser;
@@ -86,20 +81,15 @@ export class RequestViewPage implements OnInit {
   ) {}
 
   public async ngOnInit(): Promise<void> {
-    const year = this.route.snapshot.paramMap.get('year');
-    const id = this.route.snapshot.paramMap.get('id');
-    let requestId: string | null = null;
+    await this.refreshRequest();
+  }
 
-    if (year && id) {
-      if (/^\d{4}$/.test(id) && !/^\d{4}$/.test(year)) {
-        requestId = `${year}/${id}`;
-      } else {
-        requestId = `${id}/${year}`;
-      }
-    } else if (id) {
-      requestId = decodeURIComponent(id);
-    }
+  public async ionViewWillEnter(): Promise<void> {
+    await this.refreshRequest();
+  }
 
+  private async refreshRequest(): Promise<void> {
+    const requestId = resolveRequestIdFromRoute(this.route);
     if (!requestId) {
       this.router.navigate(['/t/requests']);
       return;
@@ -108,35 +98,47 @@ export class RequestViewPage implements OnInit {
   }
 
   public async loadRequest(requestId: string): Promise<void> {
-    this.isLoading = true;
-    try {
-      const found = await this.requestsService.getRequestById(requestId);
-      if (!found) {
-        await this.showToast('REQUESTS.NOT_FOUND', 'danger');
-        this.router.navigate(['/t/requests']);
-        return;
-      }
-
-      const currentUser = this.appService.currentUser;
-      const isOwner = found.isOwnedBy(currentUser);
-      if (!this.canViewAll && !isOwner) {
-        await this.showToast('REQUESTS.ACCESS_DENIED', 'danger');
-        this.router.navigate(['/t/requests']);
-        return;
-      }
-
-      this.request = found;
-    } catch (err: any) {
-      console.error('Failed to load request', err);
-      if (err?.message?.includes('Access denied') || err?.status === 403 || err?.statusCode === 403) {
-        await this.showToast('REQUESTS.ACCESS_DENIED', 'danger');
-      } else {
-        await this.showToast('REQUESTS.LOAD_ERROR', 'danger');
-      }
-      this.router.navigate(['/t/requests']);
-    } finally {
-      this.isLoading = false;
+    if (this.loadPromise) {
+      return this.loadPromise;
     }
+
+    if (!this.request || this.request.requestId !== requestId) {
+      this.isLoading = true;
+    }
+
+    this.loadPromise = (async () => {
+      try {
+        const found = await this.requestsService.getRequestById(requestId);
+        if (!found) {
+          await this.showToast('REQUESTS.NOT_FOUND', 'danger');
+          this.router.navigate(['/t/requests']);
+          return;
+        }
+
+        const currentUser = this.appService.currentUser;
+        const isOwner = found.isOwnedBy(currentUser);
+        if (!this.canViewAll && !isOwner) {
+          await this.showToast('REQUESTS.ACCESS_DENIED', 'danger');
+          this.router.navigate(['/t/requests']);
+          return;
+        }
+
+        this.request = found;
+      } catch (err: any) {
+        console.error('Failed to load request', err);
+        if (err?.message?.includes('Access denied') || err?.status === 403 || err?.statusCode === 403) {
+          await this.showToast('REQUESTS.ACCESS_DENIED', 'danger');
+        } else {
+          await this.showToast('REQUESTS.LOAD_ERROR', 'danger');
+        }
+        this.router.navigate(['/t/requests']);
+      } finally {
+        this.isLoading = false;
+        this.loadPromise = null;
+      }
+    })();
+
+    return this.loadPromise;
   }
 
   public openAccountsProfile(identifier?: string | any): void {
@@ -210,23 +212,6 @@ export class RequestViewPage implements OnInit {
     });
 
     await alert.present();
-  }
-
-  public getStepStatus(stepKey: FinancialRequestStatus): 'active' | 'completed' | 'pending' | 'rejected' {
-    if (!this.request) return 'pending';
-    const current = this.request.status;
-
-    if (current === 'REJECTED') {
-      return stepKey === 'SUBMITTED' ? 'completed' : 'rejected';
-    }
-
-    const order: FinancialRequestStatus[] = ['DRAFT', 'CHANGES_REQUESTED', 'SUBMITTED', 'IN_REVIEW', 'APPROVED', 'PAID'];
-    const currentIndex = order.indexOf(current);
-    const stepIndex = order.indexOf(stepKey);
-
-    if (currentIndex === stepIndex) return 'active';
-    if (currentIndex > stepIndex) return 'completed';
-    return 'pending';
   }
 
   public goBack(): void {

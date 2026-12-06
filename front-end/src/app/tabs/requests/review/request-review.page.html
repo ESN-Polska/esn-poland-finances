@@ -682,23 +682,7 @@
               <h3>{{ 'REQUESTS.STATUS_PROGRESS' | translate }}</h3>
             </div>
           </div>
-          <div class="stepper-wrapper">
-            <div class="stepper">
-              <div
-                *ngFor="let step of statusSteps; let i = index"
-                class="step-item"
-                [ngClass]="getStepStatus(step.key)"
-              >
-                <div class="step-circle">
-                  <ion-icon *ngIf="getStepStatus(step.key) === 'completed'" name="checkmark-outline"></ion-icon>
-                  <ion-icon *ngIf="getStepStatus(step.key) === 'active'" name="radio-button-on-outline"></ion-icon>
-                  <span *ngIf="getStepStatus(step.key) === 'pending'">{{ i + 1 }}</span>
-                  <ion-icon *ngIf="getStepStatus(step.key) === 'rejected'" name="close-outline"></ion-icon>
-                </div>
-                <span class="step-label">{{ step.label | translate }}</span>
-              </div>
-            </div>
-          </div>
+          <app-request-status-stepper [request]="request"></app-request-status-stepper>
         </div>
 
         <!-- Status History Timeline -->

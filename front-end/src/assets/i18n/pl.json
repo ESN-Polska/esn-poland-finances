@@ -504,6 +504,7 @@
       "IN_REVIEW": "W weryfikacji",
       "CHANGES_REQUESTED": "Poprawki",
       "APPROVED": "Zatwierdzony",
+      "AWAITING_PAYOUT": "Do wypłaty",
       "PAID": "Opłacony",
       "DOCUMENT_PAID": "Opłacony",
       "REJECTED": "Odrzucony"
