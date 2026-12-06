@@ -22,7 +22,7 @@ It streamlines federation and section budgeting, budget control, reimbursement a
 - [System Architecture](docs/architecture.md) — AWS CDK stacks, compute/storage layers, and auth/OCR flows.
 - [Domain Model & Accounting Rules](docs/domain-model.md) — Budgets, sub-ledgers, requests, KSeF/bank reconciliation, and integrity guards.
 - [Operations & Developer Runbook](docs/runbook.md) — Local setup, tests, SSM secrets, deployments, and troubleshooting.
-- [Handover Checklist](docs/handover-checklist.md) — Transition checklist for outgoing and incoming Boards, Treasurers, Audit Commissions, and IT Coordinators.
+- [Handover Checklist](docs/handover-checklist.md) — Transition checklist for outgoing and incoming Boards, Treasurers, Audit Commissions, and IT responsibles.
 - [OpenAPI Specification](back-end/swagger.yaml) — HTTP API endpoint contracts (`npm run validate:swagger` inside `back-end/`).
 
 ## Relationship to ESN Assembly

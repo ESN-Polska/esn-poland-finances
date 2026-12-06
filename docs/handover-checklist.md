@@ -1,6 +1,6 @@
 # Handover Checklist (Board & IT Transition)
 
-Use this checklist when transitioning **ESN Poland Finances** between outgoing and incoming National Boards, Treasurers, Audit Commissions, and IT Coordinators.
+Use this checklist when transitioning **ESN Poland Finances** between outgoing and incoming National Boards, Treasurers, Audit Commissions, and IT responsibles.
 
 For technical commands, SSM parameter details, and troubleshooting steps, see the [Operations & Developer Runbook](runbook.md).
 
