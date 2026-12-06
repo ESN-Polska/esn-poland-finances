@@ -1,20 +1,20 @@
 <!-- Embedded Slide-Over Drawer Mode (Desktop >= 1100px) -->
 <app-finances-drawer-shell
   *ngIf="embeddedMode; else standardModalTpl"
-  [title]="(isNew ? 'FINANCES.DOCUMENTS.MODAL_ADD_TITLE' : 'FINANCES.DOCUMENTS.MODAL_EDIT_TITLE') | translate"
-  [badge]="isCorrectionDocument ? ('FINANCES.DOCUMENTS.CORRECTION_TAG' | translate) : ''"
+  [title]="inboxItem ? ('FINANCES.INBOX.TITLE' | translate) : ((isNew ? 'FINANCES.DOCUMENTS.MODAL_ADD_TITLE' : 'FINANCES.DOCUMENTS.MODAL_EDIT_TITLE') | translate)"
+  [badge]="inboxItem ? ('FINANCES.INBOX.REVIEW_PROGRESS' | translate:{ current: inboxPositionIndex, total: inboxTotalCount }) : (isCorrectionDocument ? ('FINANCES.DOCUMENTS.CORRECTION_TAG' | translate) : '')"
   [isDirty]="hasUnsavedChanges()"
   [showPaneSwitch]="true"
   [leftPaneMode]="leftPaneMode"
-  [showNavigation]="!isNew"
-  [hasPrev]="hasPrevDocument"
-  [hasNext]="hasNextDocument"
-  [canEdit]="canEdit"
+  [showNavigation]="inboxItem ? true : !isNew"
+  [hasPrev]="inboxItem ? inboxHasPrev : hasPrevDocument"
+  [hasNext]="inboxItem ? inboxHasNext : hasNextDocument"
+  [canEdit]="inboxItem ? (canEdit && !isEffectiveYearClosed) : canEdit"
   [isSaving]="isSaving"
   [canSubmit]="canSubmitDocument"
-  [saveLabel]="(isNew ? 'COMMON.CREATE' : 'COMMON.SAVE') | translate"
+  [saveLabel]="inboxItem ? ((inboxHasNext ? 'FINANCES.INBOX.SAVE_AND_NEXT' : 'FINANCES.INBOX.SAVE_TO_DOCS') | translate) : ((isNew ? 'COMMON.CREATE' : 'COMMON.SAVE') | translate)"
   (leftPaneModeChange)="leftPaneModeChange.emit($event)"
-  (navigate)="navigateDocument.emit($event)"
+  (navigate)="inboxItem ? navigateInbox.emit($event) : navigateDocument.emit($event)"
   (closeClicked)="dismiss()"
   (saveClicked)="save()"
 >
@@ -26,8 +26,11 @@
   <ion-header>
     <ion-toolbar color="primary">
       <ion-title>
-        {{ (isNew ? 'FINANCES.DOCUMENTS.MODAL_ADD_TITLE' : 'FINANCES.DOCUMENTS.MODAL_EDIT_TITLE') | translate }}
-        <span class="korTitleChip" *ngIf="isCorrectionDocument">{{ 'FINANCES.DOCUMENTS.CORRECTION_TAG' | translate }}</span>
+        {{ (inboxItem ? 'FINANCES.INBOX.TITLE' : (isNew ? 'FINANCES.DOCUMENTS.MODAL_ADD_TITLE' : 'FINANCES.DOCUMENTS.MODAL_EDIT_TITLE')) | translate }}
+        <span class="korTitleChip" *ngIf="inboxItem">
+          {{ 'FINANCES.INBOX.REVIEW_PROGRESS' | translate:{ current: inboxPositionIndex, total: inboxTotalCount } }}
+        </span>
+        <span class="korTitleChip" *ngIf="!inboxItem && isCorrectionDocument">{{ 'FINANCES.DOCUMENTS.CORRECTION_TAG' | translate }}</span>
       </ion-title>
       <ion-buttons slot="end">
         <ion-button (click)="dismiss()">
@@ -47,8 +50,17 @@
         <ion-button fill="clear" color="medium" (click)="dismiss()">
           {{ 'COMMON.CANCEL' | translate }}
         </ion-button>
+        <ion-button
+          *ngIf="inboxItem && canEdit"
+          fill="outline"
+          color="medium"
+          [disabled]="isSaving"
+          (click)="saveInboxDraftAndReturn()"
+        >
+          {{ 'FINANCES.INBOX.SAVE_DRAFT_IN_INBOX_BTN' | translate }}
+        </ion-button>
         <ion-button fill="solid" color="primary" [disabled]="!canEdit || !canSubmitDocument || isSaving" (click)="save()">
-          {{ (isNew ? 'COMMON.CREATE' : 'COMMON.SAVE') | translate }}
+          {{ (inboxItem ? (inboxHasNext ? 'FINANCES.INBOX.SAVE_AND_NEXT' : 'FINANCES.INBOX.SAVE_TO_DOCS') : (isNew ? 'COMMON.CREATE' : 'COMMON.SAVE')) | translate }}
         </ion-button>
       </div>
     </ion-toolbar>
@@ -57,6 +69,85 @@
 
 <ng-template #documentFormBodyTpl>
   <div class="formContainer" (focusin)="onFormFocusIn($event)" (focusout)="onFormFocusOut($event)">
+    <!-- Document Inbox Review Header -->
+    <div class="inboxReviewBar" *ngIf="inboxItem">
+      <div class="inboxBarTop">
+        <div class="inboxBarControls">
+          <button type="button" class="inboxMiniBtn" (click)="onInboxBackClick()">
+            <ion-icon name="arrow-back-outline"></ion-icon>
+            <span>{{ 'FINANCES.INBOX.BACK_TO_INBOX_LIST' | translate }}</span>
+          </button>
+          <div class="inboxYearField">
+            <label>{{ 'FINANCES.INBOX.TARGET_YEAR_LABEL' | translate }}:</label>
+            <select
+              class="inboxYearSelect"
+              [ngModel]="inboxTargetYear"
+              (ngModelChange)="onInboxTargetYearChange($event)"
+              [disabled]="!canEdit"
+            >
+              <option *ngFor="let yr of availableInboxYears" [value]="yr">
+                {{ yr }}{{ isYearClosed(yr) ? ' (zamknięty)' : '' }}
+              </option>
+            </select>
+          </div>
+        </div>
+
+        <div class="inboxBarActions" *ngIf="canEdit">
+          <button
+            type="button"
+            class="inboxMiniBtn primary"
+            [disabled]="isSaving || !hasUnsavedChanges()"
+            (click)="saveInboxDraftAndReturn()"
+          >
+            <ion-icon name="bookmark-outline"></ion-icon>
+            <span>{{ 'FINANCES.INBOX.SAVE_DRAFT_IN_INBOX_BTN' | translate }}</span>
+          </button>
+          <button
+            type="button"
+            class="inboxMiniBtn"
+            *ngIf="!embeddedMode && inboxHasPrev"
+            (click)="onInboxNavigateClick('PREV')"
+          >
+            <ion-icon name="chevron-back-outline"></ion-icon>
+          </button>
+          <button
+            type="button"
+            class="inboxMiniBtn"
+            *ngIf="inboxHasNext"
+            (click)="onInboxNavigateClick('NEXT')"
+          >
+            <span>{{ 'FINANCES.INBOX.SKIP_NEXT' | translate }}</span>
+            <ion-icon name="play-skip-forward-outline"></ion-icon>
+          </button>
+          <button type="button" class="inboxMiniBtn danger" (click)="onInboxRemoveClick()">
+            <ion-icon name="trash-outline"></ion-icon>
+            <span>{{ 'FINANCES.INBOX.REMOVE_BTN' | translate }}</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="inboxWarnBanner dup" *ngIf="inboxDuplicateMatch as dup">
+        <ion-icon name="copy-outline"></ion-icon>
+        <span>
+          {{
+            (dup.matchReason === 'KSEF'
+              ? 'FINANCES.INBOX.DUPLICATE_BANNER_KSEF'
+              : 'FINANCES.INBOX.DUPLICATE_BANNER_MATCH') | translate:{ num: dup.invoiceNumber, year: dup.year }
+          }}
+        </span>
+      </div>
+
+      <div class="inboxWarnBanner closed" *ngIf="isEffectiveYearClosed">
+        <ion-icon name="lock-closed-outline"></ion-icon>
+        <span>{{ 'FINANCES.INBOX.CLOSED_YEAR_WARNING' | translate:{ year: effectiveYear } }}</span>
+      </div>
+
+      <div class="inboxWarnBanner info" *ngIf="(inboxItem.ocrSummary?.warnings?.length || 0) > 0">
+        <ion-icon name="sparkles-outline"></ion-icon>
+        <span>{{ 'FINANCES.INBOX.OCR_WARNINGS_HINT' | translate }}</span>
+      </div>
+    </div>
+
     <!-- 1. Document Type & Numbers -->
     <div class="formSection">
       <div class="docTypeSegmentedControl" role="radiogroup" [class.disabled]="!canEdit">
@@ -179,7 +270,7 @@
             class="stdInput"
             data-ocr-field="issuedOn"
             [(ngModel)]="issuedOn"
-            (ngModelChange)="onFxDateChange()"
+            (ngModelChange)="onIssuedOnChanged()"
             [disabled]="!canEdit"
           />
           <div class="fieldErrorMsg" *ngIf="submitAttempted && isIssuedOnInvalid">
