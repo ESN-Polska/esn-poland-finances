@@ -17,6 +17,14 @@ It streamlines federation and section budgeting, budget control, reimbursement a
 - `front-end/` — Angular 16 + Ionic 7 + Capacitor 5 SPA (`@ngx-translate/core`, `@idea-ionic/common`, `pdfjs-dist`), deployed to Amazon S3 + CloudFront.
 - `back-end/` — Serverless AWS CDK (TypeScript) backend running on Node.js 22 AWS Lambda (`idea-aws`, `idea-toolbox`), API Gateway v2 HTTP API, Amazon DynamoDB, Amazon S3, Amazon SES, Amazon SNS, Amazon Textract, and EventBridge.
 
+## Documentation
+
+- [System Architecture](docs/architecture.md) — AWS CDK stacks, compute/storage layers, and auth/OCR flows.
+- [Domain Model & Accounting Rules](docs/domain-model.md) — Budgets, sub-ledgers, requests, KSeF/bank reconciliation, and integrity guards.
+- [Operations & Developer Runbook](docs/runbook.md) — Local setup, tests, SSM secrets, deployments, and troubleshooting.
+- [Handover Checklist](docs/handover-checklist.md) — Transition checklist for outgoing and incoming Boards, Treasurers, Audit Commissions, and IT Coordinators.
+- [OpenAPI Specification](back-end/swagger.yaml) — HTTP API endpoint contracts (`npm run validate:swagger` inside `back-end/`).
+
 ## Relationship to ESN Assembly
 
 The project's AWS CDK multi-stack deployment pattern (`SESStack`, `ApiDomainStack`, `FrontEndStack` and the single-Lambda-per-resource layout), SES bounce blocklist handler (`sesNotifications`), use of the [Iter-IDEA](https://github.com/iter-idea) open-source packages (`idea-aws`, `idea-toolbox`, `@idea-ionic/common`), and foundational ESN brand theming/UI conventions were adapted from **[ESN Assembly app](https://github.com/uatisdeproblem/esn-assembly)** created by [Matteo Carbone](https://matteocarbone.com) for the [Erasmus Student Network](https://esn.org).
