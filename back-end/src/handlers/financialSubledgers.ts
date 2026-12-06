@@ -12,7 +12,6 @@ import {
   isTermDepositVisibleInYear,
   MeetingFolderRecord,
   MeetingRecord,
-  scaleCompensationSideToTarget,
   SectionProfileRecord,
   SectionSubAccount
 } from '../models/subledgers.model';
@@ -1294,10 +1293,17 @@ class FinancialSubledgersRC extends ResourceController {
         this.returnStatusCode = 400;
         throw new HandledError('Compensation requires positive amounts on both payables and receivables sides');
       }
-      const effectiveOffset = Math.round(Math.min(costSum, revSum) * 100) / 100;
-      comp.costItems = scaleCompensationSideToTarget(comp.costItems, effectiveOffset);
-      comp.revenueItems = scaleCompensationSideToTarget(comp.revenueItems, effectiveOffset);
-      comp.totalCompensatedAmount = effectiveOffset;
+      if (Math.abs(costSum - revSum) > 0.005) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Compensation payables and receivables totals must be equal');
+      }
+      comp.costItems = comp.costItems
+        .filter((i) => (Number(i.compensatedAmount) || 0) > 0)
+        .map((i) => ({ ...i, compensatedAmount: Math.round((Number(i.compensatedAmount) || 0) * 100) / 100 }));
+      comp.revenueItems = comp.revenueItems
+        .filter((i) => (Number(i.compensatedAmount) || 0) > 0)
+        .map((i) => ({ ...i, compensatedAmount: Math.round((Number(i.compensatedAmount) || 0) * 100) / 100 }));
+      comp.totalCompensatedAmount = costSum;
       comp.compensationDate = getCompensationEffectiveDate(comp) || comp.compensationDate;
       const updatedAt = new Date().toISOString();
       const prevComp = existing && existing.subledgerType === 'compensations' ? new DocumentCompensationRecord(existing) : null;
