@@ -214,7 +214,7 @@
         </div>
       </div>
 
-      <div class="inputGrid2">
+      <div class="inputGrid2" *ngIf="showIssuedBySection">
         <div class="inputField">
           <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.FIELD_ISSUED_BY' | translate }}</label>
           <input
@@ -240,7 +240,7 @@
         </div>
       </div>
 
-      <div class="inputGrid2" style="margin-top: 10px;">
+      <div class="inputGrid2" *ngIf="showIssuedToSection" [style.margin-top.px]="showIssuedBySection ? 10 : 0">
         <div class="inputField">
           <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.FIELD_ISSUED_TO' | translate }}</label>
           <input
@@ -728,6 +728,7 @@
       <div class="transactionsPickerBlock" *ngIf="docType === 'REVENUE' || paymentOrigin === 'TRANSACTIONS' || isFullySettledByCompensation">
         <div class="addTxRow" *ngIf="canEdit && !isFullySettledByCompensation">
           <ion-button
+            type="button"
             fill="outline"
             color="primary"
             class="openTxPickerBtn"
@@ -750,7 +751,7 @@
           <div class="damList">
             <div
               class="damRow"
-              *ngFor="let sug of suggestedTransactions"
+              *ngFor="let sug of suggestedTransactions; trackBy: trackBySuggestedTx"
               [class.highConfidence]="sug.eval.confidence === 'HIGH'"
             >
               <div class="damMain">
@@ -789,7 +790,7 @@
                     {{ 'FINANCES.DOCUMENTS.TX_PICKER_FREE_AMOUNT' | translate }}: {{ sug.remainingUnsettled | financeNumber:{ currency: sug.tx.currency } }}
                   </span>
                 </div>
-                <ion-button fill="solid" size="small" color="success" (click)="addLinkedTransactionRecord(sug.tx)">
+                <ion-button type="button" fill="solid" size="small" color="success" (click)="addLinkedTransactionRecord(sug.tx)">
                   <ion-icon slot="start" name="link-outline"></ion-icon>
                   {{ 'FINANCES.AUTO_MATCH.LINK_BTN' | translate }}
                 </ion-button>

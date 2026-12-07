@@ -192,7 +192,7 @@
 
         <div class="itemActionsRow" (click)="$event.stopPropagation()">
           <button
-            *ngIf="canEdit && (item.status === 'ERROR' || item.status === 'NEEDS_REVIEW')"
+            *ngIf="canEdit && (item.status === 'ERROR' || item.status === 'NEEDS_REVIEW' || (item.status === 'OCR_PENDING' && !isItemActivelyScanning(item)))"
             type="button"
             class="rowTextBtn"
             (click)="retryItemOcr(item, $event)"
@@ -213,7 +213,7 @@
           <button
             type="button"
             class="rowPrimaryBtn"
-            [disabled]="item.status === 'OCR_PENDING'"
+            [disabled]="isItemActivelyScanning(item)"
             (click)="reviewItem(item)"
           >
             <span>{{ 'FINANCES.INBOX.REVIEW_ITEM_BTN' | translate }}</span>

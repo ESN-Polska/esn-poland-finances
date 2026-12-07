@@ -173,7 +173,6 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     }
     if (snapParams['targetId']) {
       this.pendingTargetId = snapParams['targetId'];
-      this.highlightedDocId = snapParams['targetId'];
       this.stateService.cancelPendingScrollRestore('DOCUMENTS');
     }
 
@@ -215,7 +214,6 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
             this.currentPage = 1;
           }
           if (target.targetId) {
-            this.highlightedDocId = target.targetId;
             this.pendingTargetId = target.targetId;
             if (target.openEditor) {
               this.pendingOpenTargetId = target.targetId;
@@ -266,6 +264,9 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
         if (summary && (summary.createdCount > 0 || summary.updatedCount > 0)) {
           this.financesService.invalidateDocumentsCache(this.stateService.activeYear);
           this.loadDocumentsPage(this.stateService.activeYear, { forceRefresh: true });
+          if (this.inboxQueueService.duplicateCheckDocs$.value.length > 0) {
+            void this.inboxQueueService.ensureDuplicateCheckDocs(this.stateService.activeYear, { forceRefresh: true });
+          }
         }
       })
     );
@@ -508,8 +509,15 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
 
   private scrollToHighlightedRow(docId: string): void {
     this.navService.clearJumpTarget({ keepCode: true, replaceUrl: true });
-    this.scheduleClearHighlight();
-    scrollActiveFinancesRowIntoView(`doc-${docId}`, 'smooth', 100);
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+      this.clearHighlightTimer = undefined;
+    }
+    this.highlightedDocId = null;
+    scrollActiveFinancesRowIntoView(`doc-${docId}`, 'smooth', 100, () => {
+      this.highlightedDocId = docId;
+      this.scheduleClearHighlight();
+    });
   }
 
   private scheduleClearHighlight(): void {
@@ -899,6 +907,11 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     if (role === 'saved' || data?.changed) {
       await this.loadDocumentsPage(this.stateService.activeYear, { forceRefresh: true });
     }
+    if (data?.jumpToDoc?.docId) {
+      this.navService.jumpToDocument(data.jumpToDoc.docId, data.jumpToDoc.year || this.stateService.activeYear, {
+        openEditor: true
+      });
+    }
   }
 
   openCompensationById(compId: string, event?: Event): void {
@@ -907,10 +920,18 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     void this.openCompensationsModal(compId);
   }
 
-  jumpToDocument(docId: string, docYear?: number, event?: Event): void {
+  async jumpToDocument(docId: string, docYear?: number, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
     if (!docId) return;
-    this.navService.jumpToDocument(docId, docYear || this.stateService.activeYear);
+    if (this.isDesktopWorkspaceOpen) {
+      const canContinue = await this.confirmDesktopContinue();
+      if (!canContinue) return;
+    }
+    this.navService.jumpToDocument(
+      docId,
+      docYear || this.stateService.activeYear,
+      this.isDesktopWorkspaceOpen ? { openEditor: true } : undefined
+    );
   }
 
   get isDesktopViewport(): boolean {
@@ -1009,7 +1030,9 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   }
 
   public get reviewableInboxItems(): DocumentInboxItem[] {
-    return (this.desktopInboxItems || []).filter((i) => i.status !== 'OCR_PENDING');
+    return (this.desktopInboxItems || []).filter(
+      (i) => i.status !== 'OCR_PENDING' || !this.inboxQueueService.isActivelyProcessing(i.id)
+    );
   }
 
   public get desktopInboxIndex(): number {
@@ -1028,10 +1051,12 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
 
   public get desktopActiveInboxDuplicate(): InboxDuplicateMatch | null {
     if (!this.desktopActiveInboxItem) return null;
-    return this.inboxQueueService.findDuplicateMatch(this.desktopActiveInboxItem, this.documents);
+    const pool = this.inboxQueueService.getDuplicatePoolWithSeed(this.documents);
+    return this.inboxQueueService.findDuplicateMatch(this.desktopActiveInboxItem, pool);
   }
 
   async openInboxModal(): Promise<void> {
+    void this.inboxQueueService.ensureDuplicateCheckDocs(this.stateService.activeYear, { seedDocs: this.documents });
     if (this.isDesktopViewport) {
       if (this.desktopDrawerMode === 'INBOX') return;
       if (this.isDesktopWorkspaceOpen) {
@@ -1066,6 +1091,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
 
   onStartInboxReviewFromDrawer(item: DocumentInboxItem): void {
     if (!item) return;
+    void this.inboxQueueService.ensureDuplicateCheckDocs(this.stateService.activeYear, { seedDocs: this.documents });
     this.clearDesktopCompState();
     this.desktopActiveDoc = undefined;
     this.desktopActiveInboxItem = item;
@@ -1151,7 +1177,10 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   private async openInboxReviewMobileModal(item: DocumentInboxItem): Promise<void> {
     const list = this.reviewableInboxItems;
     const idx = list.findIndex((i) => i.id === item.id);
-    const dup = this.inboxQueueService.findDuplicateMatch(item, this.documents);
+    const dupPool = await this.inboxQueueService.ensureDuplicateCheckDocs(this.stateService.activeYear, {
+      seedDocs: this.documents
+    });
+    const dup = this.inboxQueueService.findDuplicateMatch(item, dupPool);
 
     const modal = await this.modalCtrl.create({
       component: DocumentEditModalComponent,
@@ -1221,6 +1250,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
         await this.loadDocumentsPage(this.stateService.activeYear, { forceRefresh: true });
       }
       await this.inboxQueueService.removeItem(item.id);
+      this.inboxQueueService.mergeKnownDuplicateCheckDocs([savedDoc]);
       const remaining = this.reviewableInboxItems;
       if (remaining.length > 0) {
         const nextItem = remaining[Math.min(Math.max(0, idx), remaining.length - 1)];
@@ -1246,6 +1276,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   }
 
   async onDesktopDocSaved(saved: DocumentRecord): Promise<void> {
+    this.inboxQueueService.mergeKnownDuplicateCheckDocs([saved]);
     if (this.desktopDrawerMode === 'INBOX_REVIEW' && this.desktopActiveInboxItem) {
       const reviewedId = this.desktopActiveInboxItem.id;
       if (saved.year && saved.year !== this.stateService.activeYear) {
@@ -1497,7 +1528,11 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
       const canContinue = await this.confirmDesktopContinue();
       if (!canContinue) return;
     }
-    this.navService.jumpToAdvance(advanceId, this.stateService.activeYear, { openEditor: true });
+    this.navService.jumpToAdvance(
+      advanceId,
+      this.stateService.activeYear,
+      this.isDesktopWorkspaceOpen ? { openEditor: true } : undefined
+    );
   }
 
   async jumpToDelegation(delegationId: string): Promise<void> {
@@ -1505,7 +1540,11 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
       const canContinue = await this.confirmDesktopContinue();
       if (!canContinue) return;
     }
-    this.navService.jumpToDelegation(delegationId, this.stateService.activeYear, { openEditor: true });
+    this.navService.jumpToDelegation(
+      delegationId,
+      this.stateService.activeYear,
+      this.isDesktopWorkspaceOpen ? { openEditor: true } : undefined
+    );
   }
 
   async jumpToTransaction(txId: string, txDate?: string, event?: Event): Promise<void> {
@@ -1517,7 +1556,11 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     }
     const parsedYear = txDate && /^\d{4}/.test(txDate) ? Number(txDate.substring(0, 4)) : NaN;
     const targetYear = !isNaN(parsedYear) && parsedYear >= 2000 ? parsedYear : this.stateService.activeYear;
-    this.navService.jumpToTransaction(txId, targetYear, { openEditor: true });
+    this.navService.jumpToTransaction(
+      txId,
+      targetYear,
+      this.isDesktopWorkspaceOpen ? { openEditor: true } : undefined
+    );
   }
 
   shouldShowLinkedTxAmount(doc: DocumentRecord, lt: DocumentLinkedTransaction): boolean {

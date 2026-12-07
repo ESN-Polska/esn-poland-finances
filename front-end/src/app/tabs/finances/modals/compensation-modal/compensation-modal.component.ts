@@ -470,8 +470,12 @@ export class CompensationModalComponent implements OnInit, OnChanges, OnDestroy,
       this.openDocumentRequested.emit({ docId, year: docYear || this.year });
       return;
     }
-    await this.modalCtrl.dismiss({ changed: this.hasChanges }, this.hasChanges ? 'saved' : 'cancel');
-    this.navService.jumpToDocument(docId, docYear || this.year, { openEditor: true });
+    const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this);
+    if (!canContinue) return;
+    await this.modalCtrl.dismiss(
+      { changed: this.hasChanges, jumpToDoc: { docId, year: docYear || this.year } },
+      this.hasChanges ? 'saved' : 'cancel'
+    );
   }
 
   public async saveCompensation(): Promise<boolean> {
