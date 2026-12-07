@@ -1,5 +1,9 @@
-import { AlertController } from '@ionic/angular';
+import { DestroyRef } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { AlertController, ModalController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
+import { Observable } from 'rxjs';
+import { FinancesDeletedEntityEvent } from '../../../services/finances.service';
 
 export const FINANCES_DESKTOP_BREAKPOINT_PX = 1100;
 export const FINANCES_HIGHLIGHT_DURATION_MS = 2600;
@@ -150,5 +154,22 @@ export async function confirmInboxDrawerContinue(
     } catch {
       done(false);
     }
+  });
+}
+
+/**
+ * Dismisses a modal automatically (without prompting unsaved changes) if the record it is editing is deleted.
+ */
+export function closeModalOnEntityDeleted(
+  destroyRef: DestroyRef,
+  entityDeleted$: Observable<FinancesDeletedEntityEvent>,
+  modalCtrl: ModalController,
+  matches: (ev: FinancesDeletedEntityEvent) => boolean,
+  onBeforeDismiss?: () => void
+): void {
+  entityDeleted$.pipe(takeUntilDestroyed(destroyRef)).subscribe((ev) => {
+    if (!matches(ev)) return;
+    onBeforeDismiss?.();
+    void modalCtrl.dismiss({ deleted: true }, 'deleted').catch(() => {});
   });
 }

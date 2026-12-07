@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { Component, DestroyRef, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { OAUTH_ROLE_OPTIONS } from '@models/configurations.model';
@@ -16,7 +16,7 @@ import { UsersService } from '../../../../common/users.service';
 import { FinancesService } from '../../../../services/finances.service';
 import { findCrossModuleCodeConflict, formatCodeConflictMessage } from '../../utils/code-uniqueness.util';
 import { parseLocaleNumber } from '../../../../utils/number-utils';
-import { FinancesDrawerEditor } from '../../utils/finances-drawer.util';
+import { FinancesDrawerEditor, closeModalOnEntityDeleted } from '../../utils/finances-drawer.util';
 
 export interface SubBudgetLineDraft {
   id: string;
@@ -33,6 +33,7 @@ export interface SubBudgetLineDraft {
   styleUrls: ['./sub-budget-edit-modal.component.scss']
 })
 export class SubBudgetEditModalComponent implements OnInit, OnChanges, FinancesDrawerEditor {
+  private destroyRef = inject(DestroyRef);
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
@@ -91,6 +92,17 @@ export class SubBudgetEditModalComponent implements OnInit, OnChanges, FinancesD
 
   ngOnInit(): void {
     this.initFromInputs();
+    closeModalOnEntityDeleted(
+      this.destroyRef,
+      this.financesService.entityDeleted$,
+      this.modalCtrl,
+      (ev) =>
+        !this.embeddedMode &&
+        ev.kind === 'SUBLEDGER' &&
+        ev.subledgerType === 'meetings' &&
+        Boolean(this.meeting?.id) &&
+        ev.id === this.meeting!.id
+    );
     void this.loadDirectoryUsers();
     void this.refreshOAuthRoleOptions();
   }

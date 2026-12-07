@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { Component, DestroyRef, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { AlertController, ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import {
@@ -18,7 +18,7 @@ import {
   mergeOcrTextValue,
   OcrTargetFieldKind
 } from '@models/ocr-field-parser.util';
-import { FinancesDrawerEditor, confirmFinancesDrawerContinue } from '../../utils/finances-drawer.util';
+import { FinancesDrawerEditor, closeModalOnEntityDeleted, confirmFinancesDrawerContinue } from '../../utils/finances-drawer.util';
 import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
 
 type FiscalOcrFieldKey =
@@ -44,6 +44,7 @@ const FISCAL_OCR_FIELD_META: Record<FiscalOcrFieldKey, { labelKey: string; kind:
   styleUrls: ['./fiscal-daily-report-modal.component.scss']
 })
 export class FiscalDailyReportModalComponent implements OnInit, OnChanges, FinancesDrawerEditor {
+  private destroyRef = inject(DestroyRef);
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
@@ -90,6 +91,17 @@ export class FiscalDailyReportModalComponent implements OnInit, OnChanges, Finan
 
   ngOnInit(): void {
     this.initFromInputs();
+    closeModalOnEntityDeleted(
+      this.destroyRef,
+      this.financesService.entityDeleted$,
+      this.modalCtrl,
+      (ev) =>
+        !this.embeddedMode &&
+        ev.kind === 'FISCAL_DAILY_REPORT' &&
+        Boolean(this.dailyReport?.id) &&
+        ev.id === this.dailyReport!.id &&
+        (!ev.parentId || ev.parentId === this.monthReport?.id)
+    );
   }
 
   ngOnChanges(changes: SimpleChanges): void {

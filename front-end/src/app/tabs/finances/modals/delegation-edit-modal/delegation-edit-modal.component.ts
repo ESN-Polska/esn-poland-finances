@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { Component, DestroyRef, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { AlertController, ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { DelegationRecord } from '@models/subledgers.model';
@@ -14,7 +14,7 @@ import {
   mergeOcrTextValue,
   OcrTargetFieldKind
 } from '@models/ocr-field-parser.util';
-import { FinancesDrawerEditor, confirmFinancesDrawerContinue } from '../../utils/finances-drawer.util';
+import { FinancesDrawerEditor, closeModalOnEntityDeleted, confirmFinancesDrawerContinue } from '../../utils/finances-drawer.util';
 import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
 
 type DelegationOcrFieldKey =
@@ -56,6 +56,7 @@ function getTodayIsoDate(): string {
   styleUrls: ['./delegation-edit-modal.component.scss']
 })
 export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestroy, FinancesDrawerEditor {
+  private destroyRef = inject(DestroyRef);
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
@@ -124,6 +125,18 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
   public notes: string = '';
 
   async ngOnInit(): Promise<void> {
+    closeModalOnEntityDeleted(
+      this.destroyRef,
+      this.financesService.entityDeleted$,
+      this.modalCtrl,
+      (ev) =>
+        !this.embeddedMode &&
+        ev.kind === 'SUBLEDGER' &&
+        ev.subledgerType === 'delegations' &&
+        Boolean(this.delegation?.id) &&
+        ev.id === this.delegation!.id,
+      () => this.uploadTracker.cleanupAll()
+    );
     await this.initFromInputs();
   }
 

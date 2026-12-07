@@ -1,4 +1,5 @@
-import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { Component, DestroyRef, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AlertController, LoadingController, ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { DocumentAttachmentItem, DocumentRecord } from '@models/accounting-document.model';
@@ -30,6 +31,7 @@ function getTodayIso(): string {
   styleUrls: ['./compensation-modal.component.scss']
 })
 export class CompensationModalComponent implements OnInit, OnChanges, OnDestroy, FinancesDrawerEditor {
+  private destroyRef = inject(DestroyRef);
   private modalCtrl = inject(ModalController);
   private alertCtrl = inject(AlertController);
   private toastCtrl = inject(ToastController);
@@ -85,6 +87,19 @@ export class CompensationModalComponent implements OnInit, OnChanges, OnDestroy,
   public revSearchQuery: string = '';
 
   async ngOnInit(): Promise<void> {
+    this.financesService.entityDeleted$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((ev) => {
+      if (
+        ev.kind === 'SUBLEDGER' &&
+        ev.subledgerType === 'compensations' &&
+        Boolean(this.editingId) &&
+        ev.id === this.editingId
+      ) {
+        this.uploadTracker.cleanupAll();
+        this.editingId = undefined;
+        this.initialFormSnapshot = '';
+        this.viewMode = 'LIST';
+      }
+    });
     await this.applyInputs(true);
     this.initialized = true;
   }
@@ -592,6 +607,12 @@ export class CompensationModalComponent implements OnInit, OnChanges, OnDestroy,
             await loading.present();
             try {
               await this.financesService.deleteCompensation(comp.id, comp.year);
+              if (this.editingId === comp.id) {
+                this.uploadTracker.cleanupAll();
+                this.editingId = undefined;
+                this.initialFormSnapshot = '';
+                this.viewMode = 'LIST';
+              }
               this.hasChanges = true;
               this.compensationsChanged.emit();
               await this.loadData();

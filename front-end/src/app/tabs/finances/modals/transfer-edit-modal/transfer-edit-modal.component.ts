@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { Component, DestroyRef, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { InternalTransfer } from '@models/subledgers.model';
@@ -6,7 +6,7 @@ import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import { UniversalCodeOption } from '../../components/code-select/code-select.component';
 import { parseLocaleNumber } from '../../../../utils/number-utils';
-import { FinancesDrawerEditor } from '../../utils/finances-drawer.util';
+import { FinancesDrawerEditor, closeModalOnEntityDeleted } from '../../utils/finances-drawer.util';
 
 @Component({
   selector: 'app-transfer-edit-modal',
@@ -14,6 +14,7 @@ import { FinancesDrawerEditor } from '../../utils/finances-drawer.util';
   styleUrls: ['./transfer-edit-modal.component.scss']
 })
 export class TransferEditModalComponent implements OnInit, OnChanges, FinancesDrawerEditor {
+  private destroyRef = inject(DestroyRef);
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
@@ -45,6 +46,17 @@ export class TransferEditModalComponent implements OnInit, OnChanges, FinancesDr
 
   ngOnInit(): void {
     this.initFromInputs();
+    closeModalOnEntityDeleted(
+      this.destroyRef,
+      this.financesService.entityDeleted$,
+      this.modalCtrl,
+      (ev) =>
+        !this.embeddedMode &&
+        ev.kind === 'SUBLEDGER' &&
+        ev.subledgerType === 'transfers' &&
+        Boolean(this.transfer?.id) &&
+        ev.id === this.transfer!.id
+    );
   }
 
   ngOnChanges(changes: SimpleChanges): void {

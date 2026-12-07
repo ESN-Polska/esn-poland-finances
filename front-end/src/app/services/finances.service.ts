@@ -65,6 +65,13 @@ export interface TransactionsPageQuery {
   targetId?: string;
 }
 
+export interface FinancesDeletedEntityEvent {
+  kind: 'DOCUMENT' | 'TRANSACTION' | 'SUBLEDGER' | 'INBOX' | 'FISCAL_DAILY_REPORT';
+  id: string;
+  subledgerType?: string;
+  parentId?: string;
+}
+
 interface CacheEntry<T> {
   value: T;
   expiresAt: number;
@@ -83,6 +90,11 @@ export class FinancesService {
   private readonly transactionsCache = new Map<string, CacheEntry<any>>();
   private readonly inFlightRequests = new Map<string, Promise<any>>();
   public readonly compensationsChanged$ = new Subject<void>();
+  public readonly entityDeleted$ = new Subject<FinancesDeletedEntityEvent>();
+
+  public notifyEntityDeleted(ev: FinancesDeletedEntityEvent): void {
+    this.entityDeleted$.next(ev);
+  }
 
   private getCached<T>(cache: Map<string, CacheEntry<T>>, key: string): T | null {
     const entry = cache.get(key);
@@ -342,6 +354,7 @@ export class FinancesService {
     await this.api.deleteResource(['accounting-documents', id]);
     this.invalidateDocumentsCache(year);
     this.invalidateTransactionsCache(year);
+    this.entityDeleted$.next({ kind: 'DOCUMENT', id });
   }
 
   public async runAttachmentOcr(params: {
@@ -473,6 +486,7 @@ export class FinancesService {
     await this.api.deleteResource(['cashflow-transactions', id]);
     this.invalidateTransactionsCache(year);
     this.invalidateDocumentsCache(year);
+    this.entityDeleted$.next({ kind: 'TRANSACTION', id });
   }
 
   public async importTransactions(
@@ -652,6 +666,7 @@ export class FinancesService {
         this.compensationsChanged$.next();
       }
     }
+    this.entityDeleted$.next({ kind: 'SUBLEDGER', id, subledgerType: type });
   }
 
   // ==========================================
@@ -817,6 +832,7 @@ export class FinancesService {
     } else {
       this.documentInboxCache = null;
     }
+    this.entityDeleted$.next({ kind: 'INBOX', id });
   }
 
   public async importSingleKsefInvoice(ksefNumber: string): Promise<{

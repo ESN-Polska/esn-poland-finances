@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { Component, DestroyRef, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { AlertController, ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import {
@@ -71,7 +71,7 @@ import { MediaService } from '../../../../common/media.service';
 import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
 import { CompensationModalComponent } from '../compensation-modal/compensation-modal.component';
 import { fetchNbpRateBeforeDate } from '../../utils/nbp-currency.util';
-import { FinancesDrawerEditor, confirmFinancesDrawerContinue, confirmInboxDrawerContinue } from '../../utils/finances-drawer.util';
+import { FinancesDrawerEditor, closeModalOnEntityDeleted, confirmFinancesDrawerContinue, confirmInboxDrawerContinue } from '../../utils/finances-drawer.util';
 import {
   TxDocMatchEvaluation,
   getTransactionRemainingUnsettled,
@@ -87,6 +87,7 @@ import { formatFinanceAmount } from '../../../../utils/number-utils';
 })
 export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy, FinancesDrawerEditor {
   private alertCtrl = inject(AlertController);
+  private destroyRef = inject(DestroyRef);
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
@@ -217,6 +218,16 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
 
   ngOnInit(): void {
     this.initFromInputs();
+    closeModalOnEntityDeleted(
+      this.destroyRef,
+      this.financesService.entityDeleted$,
+      this.modalCtrl,
+      (ev) =>
+        !this.embeddedMode &&
+        ((ev.kind === 'DOCUMENT' && Boolean(this.document?.id) && ev.id === this.document!.id) ||
+          (ev.kind === 'INBOX' && !this.document?.id && Boolean(this.inboxItem?.id) && ev.id === this.inboxItem!.id)),
+      () => this.uploadTracker.cleanupAll()
+    );
   }
 
   ngOnChanges(changes: SimpleChanges): void {
