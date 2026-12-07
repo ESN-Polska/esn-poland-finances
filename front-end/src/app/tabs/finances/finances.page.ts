@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, OnInit, OnDestroy, ViewChild, inject } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, OnInit, OnDestroy, ViewChild, inject } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { IonContent } from '@ionic/angular';
 import { Subscription } from 'rxjs';
@@ -20,6 +20,7 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
   public stateService = inject(FinancesStateService);
   private financesService = inject(FinancesService);
   private route = inject(ActivatedRoute);
+  private hostElRef = inject(ElementRef<HTMLElement>);
   public app = inject(AppService);
 
   @ViewChild(IonContent) private content?: IonContent;
@@ -43,6 +44,13 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
   private readonly onElementScroll = () => {
     if (!this.isProgrammaticScroll) {
       this.onUserScrollActivity();
+      if (this.hasScrollableOuterContent()) {
+        this.stateService.setLiveOuterScrollTop(
+          this.activeSubtab,
+          this.activeYear,
+          Math.max(0, Math.round(this.scrollEl?.scrollTop || 0))
+        );
+      }
     }
   };
 
@@ -120,6 +128,14 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
         }
       })
     );
+    this.subs.push(
+      this.stateService.postWorkspaceScrollRestore$.subscribe((req) => {
+        if (req.year !== this.activeYear || req.subtab !== this.activeSubtab) {
+          return;
+        }
+        void this.restoreScrollAfterWorkspaceClose(req);
+      })
+    );
   }
 
   ionViewWillEnter(): void {
@@ -194,6 +210,75 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
     }
   }
 
+  private isSplitWorkspaceOpenInDom(): boolean {
+    return Boolean(this.hostElRef.nativeElement?.querySelector?.('app-finances-split-workspace'));
+  }
+
+  private hasScrollableOuterContent(): boolean {
+    return Boolean(
+      this.scrollEl &&
+        !this.isSplitWorkspaceOpenInDom() &&
+        this.scrollEl.scrollHeight > this.scrollEl.clientHeight + 2
+    );
+  }
+
+  private async restoreScrollAfterWorkspaceClose(req: {
+    year: number;
+    subtab: string;
+    scrollTop: number;
+    anchorDomId?: string;
+    anchorOffsetTop?: number;
+    focusActiveRowDomId?: string;
+  }): Promise<void> {
+    const { year, subtab, scrollTop, anchorDomId, anchorOffsetTop, focusActiveRowDomId } = req;
+    this.cancelScheduledRestoreFrames();
+    const el = await this.ensureScrollElement();
+    if (!el) return;
+
+    this.restoreFrameId = requestAnimationFrame(() => {
+      this.restoreFrameId2 = requestAnimationFrame(() => {
+        this.restoreFrameId = undefined;
+        this.restoreFrameId2 = undefined;
+        if (year !== this.activeYear || subtab !== this.activeSubtab || this.isSplitWorkspaceOpenInDom()) {
+          return;
+        }
+
+        const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
+        const clampedTop = Math.min(Math.max(0, scrollTop), maxScroll);
+        this.isProgrammaticScroll = true;
+        el.scrollTo({ top: clampedTop, behavior: 'auto' });
+
+        if (focusActiveRowDomId) {
+          const rowEl = document.getElementById(focusActiveRowDomId);
+          if (rowEl) {
+            const contRect = el.getBoundingClientRect();
+            const rowRect = rowEl.getBoundingClientRect();
+            const isVisible = rowRect.top >= contRect.top && rowRect.bottom <= contRect.bottom;
+            if (!isVisible) {
+              rowEl.scrollIntoView({ block: 'center', behavior: 'auto' });
+            }
+          }
+        } else if (anchorDomId && anchorOffsetTop !== undefined) {
+          const anchorEl = document.getElementById(anchorDomId);
+          if (anchorEl) {
+            const contRect = el.getBoundingClientRect();
+            const anchorRect = anchorEl.getBoundingClientRect();
+            const delta = (anchorRect.top - contRect.top) - anchorOffsetTop;
+            if (Math.abs(delta) > 2) {
+              const adjusted = Math.min(Math.max(0, Math.round(el.scrollTop + delta)), maxScroll);
+              el.scrollTo({ top: adjusted, behavior: 'auto' });
+            }
+          }
+        }
+
+        this.stateService.setLiveOuterScrollTop(subtab, year, Math.max(0, Math.round(el.scrollTop || 0)));
+        requestAnimationFrame(() => {
+          this.isProgrammaticScroll = false;
+        });
+      });
+    });
+  }
+
   private persistCurrentScrollState(year: number, subtab: string): void {
     if (!subtab || !this.scrollEl) return;
     // Do not overwrite a saved position with 0 if the subtab had not finished restoring yet
@@ -205,7 +290,9 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
     ) {
       return;
     }
-    const scrollTop = Math.max(0, Math.round(this.scrollEl.scrollTop || 0));
+    const scrollTop = this.hasScrollableOuterContent()
+      ? Math.max(0, Math.round(this.scrollEl.scrollTop || 0))
+      : this.stateService.getLiveOuterScrollTop(subtab, year);
     this.stateService.saveSubtabViewState(subtab, { scrollTop }, year);
   }
 

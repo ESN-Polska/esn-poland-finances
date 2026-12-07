@@ -2,7 +2,12 @@
   class="desktopSplitWorkspace"
   [ngStyle]="{ top: topOffsetPx + 'px', bottom: bottomOffsetPx + 'px' }"
 >
-  <div class="workspaceLeftPane" [class.previewActive]="leftPaneMode === 'PREVIEW'">
+  <div
+    class="workspaceLeftPane"
+    #leftPane
+    [class.previewActive]="leftPaneMode === 'PREVIEW'"
+    (scroll)="onLeftPaneScroll()"
+  >
     <div class="leftTableWrap" *ngIf="leftPaneMode === 'TABLE'; else previewSlotTpl">
       <ng-content select="[workspace-left]"></ng-content>
     </div>

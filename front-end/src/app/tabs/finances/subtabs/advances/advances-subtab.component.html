@@ -227,7 +227,7 @@
                   {{ adv.budgetCode }}
                 </button>
               </td>
-              <td style="text-align: right; white-space: nowrap" (click)="$event.stopPropagation()">
+              <td style="text-align: right; white-space: nowrap">
                 <div class="payoutVal">{{ adv.payoutGrossAmount | financeNumber:{ currency: adv.currency } }}</div>
                 <div class="fxSubHint" *ngIf="(adv.currency || 'PLN') === 'EUR'">
                   {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ getAdvancePayoutPln(adv) | financeNumber:{ currency: 'PLN' } }}
@@ -243,7 +243,7 @@
                   {{ getLinkedTransaction(adv.payoutTxId)?.bookingDate ? (getLinkedTransaction(adv.payoutTxId)!.bookingDate | appDate) : ('FINANCES.ADVANCES.PAYOUT_TX_LINK' | translate) }}
                 </button>
               </td>
-              <td (click)="$event.stopPropagation()">
+              <td>
                 <div class="docLinks" *ngIf="adv.settledDocumentSummaries?.length; else legacyDocsTpl">
                   <button
                     *ngFor="let doc of adv.settledDocumentSummaries"
@@ -291,7 +291,7 @@
                   {{ getOperationLabelKey(adv) | translate }}
                 </span>
               </td>
-              <td (click)="$event.stopPropagation()" style="white-space: nowrap">
+              <td style="white-space: nowrap">
                 <div class="settlementMeta">
                   <span *ngIf="adv.settledDate" class="settledDateText">{{ adv.settledDate | appDate }}</span>
                   <button
@@ -307,7 +307,7 @@
                   <span *ngIf="!adv.settledDate && !adv.settlementTxId" class="mutedDash">—</span>
                 </div>
               </td>
-              <td style="text-align: center" (click)="$event.stopPropagation()">
+              <td style="text-align: center">
                 <span class="currencyBadge" [class.eur]="(adv.currency || 'PLN') === 'EUR'" [class.pln]="(adv.currency || 'PLN') === 'PLN'">
                   {{ adv.currency || 'PLN' }}
                 </span>
@@ -320,6 +320,7 @@
                       target="_blank"
                       rel="noopener noreferrer"
                       class="nbpInlineLink"
+                      (click)="$event.stopPropagation()"
                     >{{ adv.payoutExchangeRate | number:'1.4-4' }}</a>
                     <ng-template #plainPayRateTpl>{{ adv.payoutExchangeRate | number:'1.4-4' }}</ng-template>
                   </div>
@@ -331,6 +332,7 @@
                       target="_blank"
                       rel="noopener noreferrer"
                       class="nbpInlineLink"
+                      (click)="$event.stopPropagation()"
                     >{{ adv.settlementExchangeRate | number:'1.4-4' }}</a>
                     <ng-template #plainSetRateTpl>{{ adv.settlementExchangeRate | number:'1.4-4' }}</ng-template>
                   </div>

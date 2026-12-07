@@ -342,7 +342,7 @@
               <td style="text-align: right; font-weight: 800; white-space: nowrap">
                 {{ (del.totalSettledAmount || del.requestedTotalAmount || 0) | financeNumber:{ currency: 'PLN' } }}
               </td>
-              <td style="text-align: center" (click)="$event.stopPropagation()">
+              <td style="text-align: center">
                 <a
                   *ngIf="del.delegationFormAttachment?.url || del.delegationFormAttachment?.s3Key"
                   [href]="del.delegationFormAttachment!.url"
@@ -352,13 +352,14 @@
                   target="_blank"
                   rel="noopener noreferrer"
                   class="pdfIconBtn"
+                  (click)="$event.stopPropagation()"
                   [title]="del.delegationFormAttachment!.fileName || ('FINANCES.DELEGATIONS.OPEN_PDF' | translate)"
                 >
                   <ion-icon name="document-text-outline"></ion-icon>
                 </a>
                 <span *ngIf="!del.delegationFormAttachment?.url && !del.delegationFormAttachment?.s3Key" class="mutedDash">—</span>
               </td>
-              <td (click)="$event.stopPropagation()">
+              <td>
                 <button
                   *ngIf="del.payoutTxId; else noLinkedTxTpl"
                   type="button"
