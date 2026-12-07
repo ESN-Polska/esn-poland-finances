@@ -10,23 +10,15 @@ import {
 import { AppService } from '../../../app.service';
 import { MediaService } from '../../../common/media.service';
 import { FinancesService } from '../../../services/finances.service';
+import { InboxDuplicateMatch, findRegistryDuplicateMatch } from '../utils/document-duplicate-match.util';
+
+export type { InboxDuplicateMatch } from '../utils/document-duplicate-match.util';
 
 export interface TransientInboxUpload {
   localId: string;
   fileName: string;
   phase: 'UPLOADING' | 'OCR' | 'ERROR';
   errorMessage?: string;
-}
-
-export interface InboxDuplicateMatch {
-  docId: string;
-  year: number;
-  invoiceNumber: string;
-  matchReason: 'KSEF' | 'INVOICE_NIP_AMOUNT';
-  issuedOn?: string;
-  grossAmount?: number;
-  currency?: string;
-  counterparty?: string;
 }
 
 const SUPPORTED_EXT_RE = /\.(pdf|png|jpe?g|tiff?)$/i;
@@ -377,8 +369,8 @@ export class DocumentInboxQueueService {
   }
 
   /**
-   * Matches an inbox item against already-loaded registry documents by KSeF number or
-   * (invoiceNumber + issuer tax ID + gross amount) to warn users of possible duplicates.
+   * Matches an inbox item against already-loaded registry documents by KSeF number,
+   * invoice number + counterparty/name + amount, or counterparty + issue date + amount.
    */
   public findDuplicateMatch(
     item: DocumentInboxItem,
@@ -387,67 +379,6 @@ export class DocumentInboxQueueService {
     const pool = this.getDuplicatePoolWithSeed(docs);
     const draft = item?.draftFields;
     if (!draft || pool.length === 0) return null;
-
-    const cleanKsef = String(draft.ksefNumber || '').trim().toUpperCase();
-    if (cleanKsef) {
-      const ksefHit = pool.find(
-        (d) => d.status !== 'CANCELLED' && String(d.ksefNumber || '').trim().toUpperCase() === cleanKsef
-      );
-      if (ksefHit) {
-        return {
-          docId: ksefHit.id,
-          year: ksefHit.year,
-          invoiceNumber: ksefHit.invoiceNumber || ksefHit.ksefNumber || ksefHit.id,
-          matchReason: 'KSEF',
-          issuedOn: ksefHit.issuedOn,
-          grossAmount: ksefHit.grossAmount,
-          currency: ksefHit.currency || 'PLN',
-          counterparty: ksefHit.documentType === 'REVENUE'
-            ? (ksefHit.issuedTo || ksefHit.issuedBy || undefined)
-            : (ksefHit.issuedBy || undefined)
-        };
-      }
-    }
-
-    const normInv = String(draft.invoiceNumber || '')
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9]/g, '');
-    const issuerNip = normalizeTaxId(draft.issuedByTaxId || '');
-    const draftGross = Number(draft.grossAmount);
-    if (!normInv || normInv.length < 3 || !Number.isFinite(draftGross) || draftGross <= 0) {
-      return null;
-    }
-
-    const hit = pool.find((d) => {
-      if (d.status === 'CANCELLED') return false;
-      const docInv = String(d.invoiceNumber || '')
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9]/g, '');
-      if (!docInv || docInv !== normInv) return false;
-      const amtMatch = Math.abs((Number(d.grossAmount) || 0) - draftGross) <= 0.05 ||
-        Math.abs((Number(d.originalGrossAmount) || 0) - draftGross) <= 0.05;
-      if (!amtMatch) return false;
-      if (issuerNip) {
-        const docNip = normalizeTaxId(d.issuedByTaxId || d.issuedToTaxId || '');
-        if (docNip && docNip !== issuerNip) return false;
-      }
-      return true;
-    });
-
-    if (!hit) return null;
-    return {
-      docId: hit.id,
-      year: hit.year,
-      invoiceNumber: hit.invoiceNumber || hit.ksefNumber || hit.id,
-      matchReason: 'INVOICE_NIP_AMOUNT',
-      issuedOn: hit.issuedOn,
-      grossAmount: hit.grossAmount,
-      currency: hit.currency || 'PLN',
-      counterparty: hit.documentType === 'REVENUE'
-        ? (hit.issuedTo || hit.issuedBy || undefined)
-        : (hit.issuedBy || undefined)
-    };
+    return findRegistryDuplicateMatch(draft, pool);
   }
 }

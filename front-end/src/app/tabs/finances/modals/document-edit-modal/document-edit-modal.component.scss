@@ -1794,8 +1794,13 @@
       flex: 1 1 100%;
     }
   }
+}
 
-  .inboxWarnBanner {
+.standaloneDupWrap {
+  margin-bottom: 10px;
+}
+
+.inboxWarnBanner {
     display: flex;
     align-items: flex-start;
     gap: 7px;
@@ -1874,7 +1879,6 @@
       }
     }
   }
-}
 
 :host-context(body.dark),
 body.dark {
@@ -2286,25 +2290,25 @@ body.dark {
       &.primary { color: #38bdf8; }
       &.danger { color: #f87171; }
     }
+  }
 
-    .inboxWarnBanner {
-      &.dup,
-      &.closed {
-        color: #fbbf24;
-      }
-      &.info {
-        color: #38bdf8;
-      }
+  .inboxWarnBanner {
+    &.dup,
+    &.closed {
+      color: #fbbf24;
+    }
+    &.info {
+      color: #38bdf8;
+    }
 
-      .dupJumpBtn {
-        border-color: rgba(251, 191, 36, 0.4);
-        background: rgba(245, 158, 11, 0.16);
-        color: #fde68a;
+    .dupJumpBtn {
+      border-color: rgba(251, 191, 36, 0.4);
+      background: rgba(245, 158, 11, 0.16);
+      color: #fde68a;
 
-        &:hover {
-          background: rgba(245, 158, 11, 0.28);
-          border-color: rgba(251, 191, 36, 0.7);
-        }
+      &:hover {
+        background: rgba(245, 158, 11, 0.28);
+        border-color: rgba(251, 191, 36, 0.7);
       }
     }
   }

@@ -117,14 +117,36 @@
         </div>
       </div>
 
-      <div class="inboxWarnBanner dup" *ngIf="inboxDuplicateMatch as dup">
+      <ng-container *ngTemplateOutlet="duplicateBannerTpl"></ng-container>
+
+      <div class="inboxWarnBanner closed" *ngIf="isEffectiveYearClosed">
+        <ion-icon name="lock-closed-outline"></ion-icon>
+        <span>{{ 'FINANCES.INBOX.CLOSED_YEAR_WARNING' | translate:{ year: effectiveYear } }}</span>
+      </div>
+
+      <div class="inboxWarnBanner info" *ngIf="(inboxItem.ocrSummary?.warnings?.length || 0) > 0">
+        <span>{{ 'FINANCES.INBOX.OCR_WARNINGS_HINT' | translate }}</span>
+      </div>
+    </div>
+
+    <div class="standaloneDupWrap" *ngIf="!inboxItem && activeDuplicateMatch">
+      <ng-container *ngTemplateOutlet="duplicateBannerTpl"></ng-container>
+    </div>
+
+    <ng-template #duplicateBannerTpl>
+      <div class="inboxWarnBanner dup" *ngIf="activeDuplicateMatch as dup">
         <ion-icon name="copy-outline"></ion-icon>
         <div class="dupBannerBody">
           <span>
             {{
-              (dup.matchReason === 'KSEF'
-                ? 'FINANCES.INBOX.DUPLICATE_BANNER_KSEF'
-                : 'FINANCES.INBOX.DUPLICATE_BANNER_MATCH') | translate:{ num: dup.invoiceNumber, year: dup.year }
+              (inboxItem
+                ? (dup.matchReason === 'KSEF'
+                    ? 'FINANCES.INBOX.DUPLICATE_BANNER_KSEF'
+                    : 'FINANCES.INBOX.DUPLICATE_BANNER_MATCH')
+                : (dup.matchReason === 'KSEF'
+                    ? 'FINANCES.DOCUMENTS.DUPLICATE_BANNER_KSEF'
+                    : 'FINANCES.DOCUMENTS.DUPLICATE_BANNER_MATCH')
+              ) | translate:{ num: dup.invoiceNumber, year: dup.year }
             }}
           </span>
           <div class="dupDetailsRow">
@@ -145,16 +167,7 @@
           </div>
         </div>
       </div>
-
-      <div class="inboxWarnBanner closed" *ngIf="isEffectiveYearClosed">
-        <ion-icon name="lock-closed-outline"></ion-icon>
-        <span>{{ 'FINANCES.INBOX.CLOSED_YEAR_WARNING' | translate:{ year: effectiveYear } }}</span>
-      </div>
-
-      <div class="inboxWarnBanner info" *ngIf="(inboxItem.ocrSummary?.warnings?.length || 0) > 0">
-        <span>{{ 'FINANCES.INBOX.OCR_WARNINGS_HINT' | translate }}</span>
-      </div>
-    </div>
+    </ng-template>
 
     <!-- 1. Document Type & Numbers -->
     <div class="formSection">
@@ -193,6 +206,7 @@
             class="stdInput"
             data-ocr-field="invoiceNumber"
             [(ngModel)]="invoiceNumber"
+            (ngModelChange)="onDuplicateRelevantFieldChange()"
             [disabled]="!canEdit"
             [placeholder]="'FINANCES.DOCUMENTS.FIELD_INVOICE_NUM_PH' | translate"
           />
@@ -208,6 +222,7 @@
             class="stdInput"
             data-ocr-field="ksefNumber"
             [(ngModel)]="ksefNumber"
+            (ngModelChange)="onDuplicateRelevantFieldChange()"
             [disabled]="!canEdit"
             placeholder="np. 1234567890-20261125-..."
           />
@@ -222,6 +237,7 @@
             class="stdInput"
             data-ocr-field="issuedBy"
             [(ngModel)]="issuedBy"
+            (ngModelChange)="onDuplicateRelevantFieldChange()"
             [disabled]="!canEdit"
             [placeholder]="'FINANCES.DOCUMENTS.FIELD_ISSUED_BY_PH' | translate"
           />
@@ -234,6 +250,7 @@
             class="stdInput"
             data-ocr-field="issuedByTaxId"
             [(ngModel)]="issuedByTaxId"
+            (ngModelChange)="onDuplicateRelevantFieldChange()"
             [disabled]="!canEdit"
             [placeholder]="'FINANCES.DOCUMENTS.FIELD_ISSUED_BY_NIP_PH' | translate"
           />
@@ -248,6 +265,7 @@
             class="stdInput"
             data-ocr-field="issuedTo"
             [(ngModel)]="issuedTo"
+            (ngModelChange)="onDuplicateRelevantFieldChange()"
             [disabled]="!canEdit"
             [placeholder]="'FINANCES.DOCUMENTS.FIELD_ISSUED_TO_PH' | translate"
           />
@@ -260,6 +278,7 @@
             class="stdInput"
             data-ocr-field="issuedToTaxId"
             [(ngModel)]="issuedToTaxId"
+            (ngModelChange)="onDuplicateRelevantFieldChange()"
             [disabled]="!canEdit"
             [placeholder]="'FINANCES.DOCUMENTS.FIELD_ISSUED_TO_NIP_PH' | translate"
           />

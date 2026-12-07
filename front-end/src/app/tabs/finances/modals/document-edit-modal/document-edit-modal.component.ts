@@ -77,7 +77,8 @@ import {
   getTransactionRemainingUnsettled,
   scoreTransactionDocumentMatch
 } from '../../utils/transaction-document-match.util';
-import { InboxDuplicateMatch } from '../../services/document-inbox-queue.service';
+import { DocumentInboxQueueService, InboxDuplicateMatch } from '../../services/document-inbox-queue.service';
+import { findRegistryDuplicateMatch } from '../../utils/document-duplicate-match.util';
 import { formatFinanceAmount } from '../../../../utils/number-utils';
 
 @Component({
@@ -92,6 +93,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
   private financesService = inject(FinancesService);
+  private inboxQueueService = inject(DocumentInboxQueueService);
   private navService = inject(FinancesNavigationService);
   public app = inject(AppService);
   private mediaService = inject(MediaService);
@@ -164,6 +166,8 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
   public showAddChargeForm: boolean = false;
   public isRefreshingKsefXml: boolean = false;
   public isVatDeductible: boolean = true;
+  public liveDuplicateMatch: InboxDuplicateMatch | null = null;
+  private hasEvaluatedLiveDuplicate: boolean = false;
   public exchangeRate?: number;
   public exchangeDate?: string;
   public manualExchangeRate: boolean = false;
@@ -509,6 +513,8 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
     }
 
     this.initialSnapshot = this.buildDirtySnapshot();
+    this.hasEvaluatedLiveDuplicate = false;
+    this.recomputeLiveDuplicateMatch();
     this.prerequisitesPromise = this.loadPrerequisites();
     if (this.selectedCurrency !== 'PLN' && (!this.exchangeRate || !this.exchangeDate)) {
       void this.refreshExchangeRate();
@@ -595,6 +601,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
       }
     }
     this.onFxDateChange();
+    this.recomputeLiveDuplicateMatch();
   }
 
   public hasOcrAutoValue(fieldKey: string): boolean {
@@ -680,6 +687,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
       this.syncAmountsFromDisplay();
       this.refreshExchangeRate(true);
     }
+    this.recomputeLiveDuplicateMatch();
   }
 
   public onFxDateChange(): void {
@@ -693,6 +701,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
     this.exchangeRate = Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
     this.manualExchangeRate = true;
     this.syncAmountsFromDisplay();
+    this.recomputeLiveDuplicateMatch();
   }
 
   public async refreshExchangeRate(forceResetManual: boolean = false): Promise<void> {
@@ -752,6 +761,42 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
     }
     this.applyDefaultEntityForDocType(newType, { overwriteProtectedOwnSide: this.isNew || Boolean(this.inboxItem) });
     this.syncSingleAllocationAmount();
+    this.recomputeLiveDuplicateMatch();
+  }
+
+  public get activeDuplicateMatch(): InboxDuplicateMatch | null {
+    return this.hasEvaluatedLiveDuplicate ? this.liveDuplicateMatch : (this.inboxDuplicateMatch || null);
+  }
+
+  public onDuplicateRelevantFieldChange(): void {
+    this.recomputeLiveDuplicateMatch();
+  }
+
+  private recomputeLiveDuplicateMatch(forceEvaluate: boolean = false): void {
+    const pool = this.inboxQueueService.getDuplicatePoolWithSeed(this.availableDocumentsForRelations);
+    if (pool.length === 0 && !forceEvaluate) {
+      this.liveDuplicateMatch = this.inboxDuplicateMatch || null;
+      return;
+    }
+
+    this.hasEvaluatedLiveDuplicate = true;
+    this.liveDuplicateMatch = findRegistryDuplicateMatch(
+      {
+        docId: this.document?.id,
+        documentType: this.docType,
+        ksefNumber: this.ksefNumber,
+        invoiceNumber: this.invoiceNumber,
+        issuedBy: this.issuedBy,
+        issuedByTaxId: this.issuedByTaxId,
+        issuedTo: this.issuedTo,
+        issuedToTaxId: this.issuedToTaxId,
+        issuedOn: this.issuedOn,
+        grossAmount: this.isGrossAmountMissing ? undefined : this.grossAmount,
+        originalGrossAmount:
+          this.originalCurrency && !this.isGrossAmountMissing ? (this.displayGrossAmount ?? undefined) : undefined
+      },
+      pool
+    );
   }
 
   public get ownEntityPolicy(): DefaultDocumentEntityPolicy {
@@ -860,6 +905,8 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
       this.availableDocumentsForRelations = Array.from(docMap.values()).sort((a, b) =>
         (b.issuedOn || '').localeCompare(a.issuedOn || '')
       );
+      this.inboxQueueService.mergeKnownDuplicateCheckDocs(this.availableDocumentsForRelations);
+      this.recomputeLiveDuplicateMatch(true);
       // Only unsettled advances, plus currently selected advance if editing
       this.availableAdvances = advances
         .filter((a) => !a.isSettled || a.id === this.linkedAdvanceId)
@@ -952,6 +999,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
         Math.round(((Number(this.displayGrossAmount) || 0) - this.additionalChargesAmount) * 100) / 100;
     }
     this.syncAmountsFromDisplay();
+    this.recomputeLiveDuplicateMatch();
   }
 
   public get additionalChargesAmount(): number {
@@ -1986,6 +2034,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
     }
 
     this.lastFocusedOcrEl?.focus();
+    this.recomputeLiveDuplicateMatch();
   }
 
   // Submit
