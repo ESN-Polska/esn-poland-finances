@@ -254,11 +254,25 @@
 
     .toolbarActions {
       width: 100%;
-      flex-wrap: wrap;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+
+      ion-button {
+        width: 100%;
+        min-width: 0;
+        margin: 0;
+      }
 
       .importBtn {
-        flex: 1;
-        min-width: 140px;
+        grid-column: 1 / -1;
+      }
+    }
+
+    @media (max-width: 360px) {
+      .toolbarActions ion-button[size='small'] {
+        --padding-start: 6px;
+        --padding-end: 6px;
       }
     }
 
@@ -279,11 +293,23 @@
         }
 
         &.dateRangeGroup {
-          justify-content: flex-start;
+          display: grid;
+          grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+          align-items: center;
+          gap: 8px;
 
           .dateFilterInput {
-            flex: 1;
-            min-width: 125px;
+            width: 100%;
+            min-width: 0;
+          }
+
+          .clearDateBtn {
+            grid-column: 1 / -1;
+            justify-self: end;
+          }
+
+          @media (max-width: 520px) {
+            grid-template-columns: auto minmax(0, 1fr);
           }
         }
       }

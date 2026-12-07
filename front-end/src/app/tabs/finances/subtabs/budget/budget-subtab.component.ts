@@ -83,6 +83,9 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
 
   budget: AnnualBudget | null = null;
   loading: boolean = true;
+  readonly skeletonKpis = Array.from({ length: 4 });
+  readonly skeletonCategories = Array.from({ length: 3 });
+  readonly skeletonCategoryRows = Array.from({ length: 4 });
   searchQuery: string = '';
   selectedTypeFilter: 'ALL' | 'REVENUE' | 'EXPENSE' = 'ALL';
   highlightedLineCode: string | null = null;

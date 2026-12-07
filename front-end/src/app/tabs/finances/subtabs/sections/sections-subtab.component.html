@@ -1,7 +1,50 @@
 <div class="sectionsSubtabContainer" [class.workspaceOpen]="isDesktopWorkspaceOpen">
-  <div class="loadingWrapper" *ngIf="loading">
-    <ion-spinner name="crescent" color="primary"></ion-spinner>
-    <p>{{ 'FINANCES.SECTIONS.LOADING' | translate }}</p>
+  <!-- Skeleton Loading State -->
+  <div *ngIf="loading" class="sectionsContent" aria-busy="true">
+    <div class="toolbarCard">
+      <div class="searchWrapper">
+        <ion-skeleton-text [animated]="true" style="width: 100%; height: 42px; border-radius: 8px; margin: 0;"></ion-skeleton-text>
+      </div>
+      <div class="toolbarRight">
+        <ion-skeleton-text [animated]="true" style="width: 190px; height: 38px; border-radius: 8px; margin: 0;" class="totalSaldoBadge"></ion-skeleton-text>
+        <ion-skeleton-text [animated]="true" style="width: 72px; height: 32px; border-radius: 6px; margin: 0;"></ion-skeleton-text>
+        <ion-skeleton-text [animated]="true" style="width: 72px; height: 32px; border-radius: 6px; margin: 0;"></ion-skeleton-text>
+        <ion-skeleton-text *ngIf="canEdit && !isArchived" [animated]="true" style="width: 175px; height: 38px; border-radius: 8px; margin: 0;" class="addSecBtn"></ion-skeleton-text>
+      </div>
+    </div>
+
+    <div class="tableCard">
+      <div class="tableWrapper">
+        <table class="modernTable">
+          <thead>
+            <tr>
+              <th class="colSecName">{{ 'COMMON.SECTION' | translate }}</th>
+              <th class="colSecCode">{{ 'COMMON.CODE' | translate }}</th>
+              <th class="colNumHead">{{ 'FINANCES.SECTIONS.COL_STARTING' | translate }}</th>
+              <th class="colNumHead">{{ 'FINANCES.SECTIONS.COL_INFLOWS' | translate }}</th>
+              <th class="colNumHead">{{ 'FINANCES.SECTIONS.COL_OUTFLOWS' | translate }}</th>
+              <th class="colNumHead">{{ 'FINANCES.SECTIONS.COL_TX_BALANCE' | translate }}</th>
+              <th class="colNumHead colSaldoHead">{{ 'FINANCES.SECTIONS.COL_SALDO' | translate }}</th>
+              <th class="colStatusHead">{{ 'COMMON.STATUS' | translate }}</th>
+              <th class="colActionsHead"></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let _ of skeletonRows" class="skeletonRow">
+              <td><ion-skeleton-text [animated]="true" style="width: 170px; height: 16px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 76px; height: 22px; border-radius: 6px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 82px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 82px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 82px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 82px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 90px; height: 16px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 72px; height: 22px; margin: 0 auto; border-radius: 12px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 48px; height: 24px; margin-left: auto;"></ion-skeleton-text></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
   </div>
 
   <div *ngIf="!loading && !isDesktopWorkspaceOpen" class="sectionsContent">

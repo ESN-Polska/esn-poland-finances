@@ -21,6 +21,201 @@
   gap: 20px;
 }
 
+/* Yearly To-Do / Attention Bar */
+.todoBarCard {
+  background: var(--ion-card-background, #ffffff);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 14px;
+  padding: 18px 20px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+
+  .todoBarHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+
+    .todoTitleWrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+
+      .todoHeaderIcon {
+        font-size: 1.35rem;
+        color: var(--ion-color-primary, #00aeef);
+        flex-shrink: 0;
+      }
+
+      h4 {
+        margin: 0 0 2px 0;
+        font-size: 1.02rem;
+        font-weight: 700;
+        color: var(--ion-color-step-900, #0f172a);
+      }
+
+      p {
+        margin: 0;
+        font-size: 0.8rem;
+        color: var(--ion-color-step-500, #64748b);
+      }
+    }
+
+    .todoSummaryPill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      background: rgba(34, 197, 94, 0.14);
+      color: #15803d;
+    }
+  }
+
+  .todoGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
+  }
+
+  .todoTile {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px;
+    border-radius: 12px;
+    border: 1px solid var(--ion-color-step-150, #e2e8f0);
+    background: var(--ion-color-step-50, #f8fafc);
+    cursor: pointer;
+    transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+    outline: none;
+
+    &.skeletonTile {
+      cursor: default;
+      pointer-events: none;
+    }
+
+    &:hover,
+    &:focus-visible {
+      transform: translateY(-1px);
+      border-color: var(--ion-color-primary, #00aeef);
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+    }
+
+    &.hasItems.isWarning {
+      border-color: rgba(245, 158, 11, 0.4);
+      background: rgba(245, 158, 11, 0.06);
+    }
+
+    &.hasItems.isDanger {
+      border-color: rgba(239, 68, 68, 0.42);
+      background: rgba(239, 68, 68, 0.06);
+    }
+
+    &.hasItems.isInfo {
+      border-color: rgba(59, 130, 246, 0.35);
+      background: rgba(59, 130, 246, 0.06);
+    }
+
+    .tileTop {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .tileIconWrap {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.1rem;
+
+      &.warn {
+        background: rgba(245, 158, 11, 0.16);
+        color: #d97706;
+      }
+
+      &.danger {
+        background: rgba(239, 68, 68, 0.16);
+        color: #dc2626;
+      }
+
+      &.info {
+        background: rgba(59, 130, 246, 0.16);
+        color: #2563eb;
+      }
+    }
+
+    .tileCount {
+      font-size: 1.45rem;
+      font-weight: 800;
+      line-height: 1;
+      color: var(--ion-color-step-900, #0f172a);
+    }
+
+    .discrepancyChipBtn {
+      align-self: flex-start;
+      margin-top: 6px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      background: rgba(239, 68, 68, 0.14);
+      color: #b91c1c;
+      font-size: 0.72rem;
+      font-weight: 700;
+      cursor: pointer;
+
+      &:hover {
+        background: rgba(239, 68, 68, 0.24);
+      }
+    }
+
+    .tileBody {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding-right: 18px;
+
+      .tileLabel {
+        font-size: 0.86rem;
+        font-weight: 700;
+        color: var(--ion-color-step-850, #1e293b);
+      }
+
+      .tileHint {
+        font-size: 0.74rem;
+        color: var(--ion-color-step-500, #64748b);
+      }
+    }
+
+    .tileArrow {
+      position: absolute;
+      right: 12px;
+      bottom: 13px;
+      font-size: 0.95rem;
+      color: var(--ion-color-step-400, #94a3b8);
+      transition: transform 0.14s ease, color 0.14s ease;
+    }
+
+    &:hover .tileArrow {
+      transform: translateX(2px);
+      color: var(--ion-color-primary, #00aeef);
+    }
+  }
+}
+
 /* Matrix Card */
 .matrixCard {
   background: var(--ion-card-background, #ffffff);
@@ -56,6 +251,13 @@
       }
     }
 
+    .headerRightActions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
     .lastImportBadge {
       display: inline-flex;
       align-items: center;
@@ -80,6 +282,36 @@
       .lastImportValue {
         font-weight: 700;
         color: var(--ion-color-step-850, #1e293b);
+      }
+    }
+
+    @media (max-width: 768px) {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 12px;
+
+      .titleBlock {
+        min-width: 0;
+        width: 100%;
+      }
+
+      .headerRightActions {
+        width: 100%;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+
+        .lastImportBadge {
+          grid-column: 1 / -1;
+          width: 100%;
+          justify-content: center;
+        }
+
+        ion-button {
+          width: 100%;
+          min-width: 0;
+          margin: 0;
+        }
       }
     }
   }
@@ -340,6 +572,15 @@
   &.statusMissing {
     background: var(--ion-color-step-150, #e2e8f0);
     color: var(--ion-color-step-600, #64748b);
+  }
+  .reconciliationTable tbody tr.skeletonRow td {
+    padding-top: 12px;
+    padding-bottom: 12px;
+
+    ion-skeleton-text {
+      --border-radius: 6px;
+      margin: 0;
+    }
   }
 }
 

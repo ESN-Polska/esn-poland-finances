@@ -1,8 +1,60 @@
 <div class="budgetSubtabContainer" [class.workspaceOpen]="isDesktopWorkspaceOpen">
-  <!-- Loading State -->
-  <div class="loadingWrapper" *ngIf="loading">
-    <ion-spinner name="crescent" color="primary"></ion-spinner>
-    <p>{{ 'FINANCES.BUDGET.LOADING' | translate }}</p>
+  <!-- Skeleton Loading State -->
+  <div *ngIf="loading" class="budgetContent" aria-busy="true">
+    <div class="budgetTopBar">
+      <div class="budgetTitleBlock">
+        <div class="titleRow">
+          <ion-skeleton-text [animated]="true" style="width: 240px; max-width: 65vw; height: 24px; margin: 0;"></ion-skeleton-text>
+          <ion-skeleton-text [animated]="true" style="width: 82px; height: 22px; border-radius: 20px; margin: 0;"></ion-skeleton-text>
+        </div>
+        <div class="resolutionRow">
+          <ion-skeleton-text [animated]="true" style="width: 260px; max-width: 75vw; height: 14px; margin: 4px 0 0 0;"></ion-skeleton-text>
+        </div>
+      </div>
+      <div class="topActions">
+        <ion-skeleton-text [animated]="true" style="width: 150px; height: 36px; border-radius: 8px; margin: 0;"></ion-skeleton-text>
+        <ion-skeleton-text [animated]="true" style="width: 140px; height: 36px; border-radius: 8px; margin: 0;"></ion-skeleton-text>
+      </div>
+    </div>
+
+    <div class="kpiRibbonGrid">
+      <div class="kpiCard" *ngFor="let _ of skeletonKpis">
+        <div class="kpiHeader">
+          <ion-skeleton-text [animated]="true" style="width: 100px; height: 12px; margin: 0;"></ion-skeleton-text>
+          <ion-skeleton-text [animated]="true" style="width: 20px; height: 20px; border-radius: 6px; margin: 0;"></ion-skeleton-text>
+        </div>
+        <ion-skeleton-text [animated]="true" style="width: 62%; height: 26px; margin: 6px 0;"></ion-skeleton-text>
+        <div class="kpiMeta">
+          <ion-skeleton-text [animated]="true" style="width: 72%; height: 13px; margin: 0;"></ion-skeleton-text>
+        </div>
+      </div>
+    </div>
+
+    <div class="toolbarCard">
+      <div class="searchWrapper">
+        <ion-skeleton-text [animated]="true" style="width: 100%; height: 42px; border-radius: 8px; margin: 0;"></ion-skeleton-text>
+      </div>
+      <div class="filterDropdowns">
+        <ion-skeleton-text [animated]="true" style="width: 160px; height: 42px; border-radius: 8px; margin: 0;"></ion-skeleton-text>
+        <ion-skeleton-text [animated]="true" style="width: 130px; height: 42px; border-radius: 8px; margin: 0;"></ion-skeleton-text>
+      </div>
+    </div>
+
+    <div class="budgetTreeSection">
+      <div class="categoryAccordion" *ngFor="let _ of skeletonCategories">
+        <div class="skeletonCategoryHeader">
+          <ion-skeleton-text [animated]="true" style="width: 210px; max-width: 55%; height: 18px; margin: 0;"></ion-skeleton-text>
+          <ion-skeleton-text [animated]="true" style="width: 140px; height: 16px; margin: 0;"></ion-skeleton-text>
+        </div>
+        <div class="skeletonCategoryRow" *ngFor="let _ of skeletonCategoryRows">
+          <ion-skeleton-text [animated]="true" style="width: 68px; height: 20px; border-radius: 6px; margin: 0;"></ion-skeleton-text>
+          <ion-skeleton-text [animated]="true" style="flex: 1; height: 16px; margin: 0;"></ion-skeleton-text>
+          <ion-skeleton-text [animated]="true" style="width: 90px; height: 16px; margin: 0;"></ion-skeleton-text>
+          <ion-skeleton-text [animated]="true" style="width: 90px; height: 16px; margin: 0;"></ion-skeleton-text>
+          <ion-skeleton-text [animated]="true" style="width: 54px; height: 16px; margin: 0;"></ion-skeleton-text>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- Empty State when no budget exists for this year -->

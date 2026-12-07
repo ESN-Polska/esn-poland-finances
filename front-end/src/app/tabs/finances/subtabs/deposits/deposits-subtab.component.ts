@@ -45,6 +45,7 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
 
   deposits: TermDeposit[] = [];
   loading: boolean = true;
+  readonly skeletonRows = Array.from({ length: 8 });
   sortOrder: 'desc' | 'asc' = 'desc';
   highlightedDepositId: string | null = null;
   currentNbpRate: NbpClientRateResult | null = null;

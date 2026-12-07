@@ -114,6 +114,41 @@
       text-transform: none;
     }
   }
+
+  @media (max-width: 768px) {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 12px;
+    gap: 12px;
+
+    .searchWrapper {
+      min-width: 0;
+      width: 100%;
+    }
+
+    .toolbarRight {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+
+      .totalSaldoBadge {
+        grid-column: 1 / -1;
+        width: 100%;
+        justify-content: space-between;
+      }
+
+      ion-button {
+        width: 100%;
+        min-width: 0;
+        margin: 0;
+      }
+
+      .addSecBtn {
+        grid-column: 1 / -1;
+      }
+    }
+  }
 }
 
 /* Table Card */
@@ -156,6 +191,19 @@
       }
       &.colStatusHead {
         text-align: center;
+      }
+    }
+  }
+
+  tbody tr.skeletonRow {
+    border-bottom: 1px solid var(--ion-color-step-150, #edf2f7);
+
+    td {
+      padding: 14px;
+
+      ion-skeleton-text {
+        --border-radius: 6px;
+        margin: 0;
       }
     }
   }
@@ -881,7 +929,11 @@ body.dark {
       th { color: #94a3b8; }
     }
 
-    tbody tr.secRow {
+    tbody tr.skeletonRow {
+      border-bottom-color: rgba(255, 255, 255, 0.08);
+    }
+
+  tbody tr.secRow {
       border-bottom-color: rgba(255, 255, 255, 0.08);
 
       &:hover { background: var(--table-row-hover-bg, #282828); }

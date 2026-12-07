@@ -1,7 +1,78 @@
 <div class="fiscalSubtabContainer" [class.workspaceOpen]="isDesktopWorkspaceOpen">
-  <div class="loadingWrapper" *ngIf="loading">
-    <ion-spinner name="crescent" color="primary"></ion-spinner>
-    <p>{{ 'FINANCES.FISCAL.LOADING' | translate }}</p>
+  <!-- Skeleton Loading State -->
+  <div *ngIf="loading" class="fiscalContent" aria-busy="true">
+    <div class="monthsScrollWrapper">
+      <div class="monthsRow">
+        <div class="monthTabBtn skeletonMonthTab" *ngFor="let _ of skeletonMonths">
+          <ion-skeleton-text [animated]="true" style="width: 68px; height: 14px; margin: 0 0 4px 0;"></ion-skeleton-text>
+          <ion-skeleton-text [animated]="true" style="width: 54px; height: 12px; margin: 0;"></ion-skeleton-text>
+        </div>
+      </div>
+    </div>
+
+    <div class="monthDetailsCard">
+      <div class="monthCardHeader">
+        <div class="headerLeft">
+          <ion-skeleton-text [animated]="true" style="width: 240px; max-width: 68vw; height: 20px; margin: 0 0 6px 0;"></ion-skeleton-text>
+          <ion-skeleton-text [animated]="true" style="width: 300px; max-width: 80vw; height: 13px; margin: 0;"></ion-skeleton-text>
+        </div>
+        <div class="headerRight">
+          <ion-skeleton-text [animated]="true" style="width: 72px; height: 32px; border-radius: 6px; margin: 0;"></ion-skeleton-text>
+          <ion-skeleton-text [animated]="true" style="width: 72px; height: 32px; border-radius: 6px; margin: 0;"></ion-skeleton-text>
+          <ion-skeleton-text *ngIf="canEdit && !isArchived" [animated]="true" style="width: 175px; height: 32px; border-radius: 6px; margin: 0;" class="addDailyBtn"></ion-skeleton-text>
+        </div>
+      </div>
+
+      <div class="totalsRow">
+        <div class="totalCol">
+          <ion-skeleton-text [animated]="true" style="width: 110px; height: 12px; margin: 0 0 6px 0;"></ion-skeleton-text>
+          <ion-skeleton-text [animated]="true" style="width: 130px; height: 22px; margin: 0;"></ion-skeleton-text>
+        </div>
+        <div class="totalCol">
+          <ion-skeleton-text [animated]="true" style="width: 90px; height: 12px; margin: 0 0 6px 0;"></ion-skeleton-text>
+          <ion-skeleton-text [animated]="true" style="width: 115px; height: 22px; margin: 0;"></ion-skeleton-text>
+        </div>
+        <div class="totalCol">
+          <ion-skeleton-text [animated]="true" style="width: 110px; height: 12px; margin: 0 0 6px 0;"></ion-skeleton-text>
+          <ion-skeleton-text [animated]="true" style="width: 130px; height: 22px; margin: 0;"></ion-skeleton-text>
+        </div>
+      </div>
+
+      <div class="dailyTableWrapper">
+        <table class="dailyTable">
+          <thead>
+            <tr>
+              <th>{{ 'FINANCES.FISCAL.COL_REPORT_NO' | translate }}</th>
+              <th>{{ 'COMMON.SALE_DATE' | translate }}</th>
+              <th>{{ 'FINANCES.FISCAL.COL_PRINT_DATE' | translate }}</th>
+              <th style="text-align: right">{{ 'FINANCES.FISCAL.COL_GROSS' | translate }}</th>
+              <th style="text-align: right">{{ 'FINANCES.FISCAL.COL_VAT' | translate }}</th>
+              <th style="text-align: right">{{ 'FINANCES.FISCAL.COL_NET' | translate }}</th>
+              <th>{{ 'FINANCES.DOCUMENTS.COL_ALLOC' | translate }}</th>
+              <th>{{ 'COMMON.LINKED' | translate }}</th>
+              <th style="text-align: center">{{ 'COMMON.STATUS' | translate }}</th>
+              <th>{{ 'COMMON.NOTES' | translate }}</th>
+              <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'COMMON.ACTIONS' | translate }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let _ of skeletonRows" class="skeletonRow">
+              <td><ion-skeleton-text [animated]="true" style="width: 68px; height: 16px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 78px; height: 14px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 78px; height: 14px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 72px; height: 15px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 64px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 72px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 84px; height: 20px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 84px; height: 20px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 72px; height: 22px; margin: 0 auto; border-radius: 12px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 110px; height: 14px;"></ion-skeleton-text></td>
+              <td class="colActions" *ngIf="canEdit && !isArchived"><ion-skeleton-text [animated]="true" style="width: 56px; height: 24px; margin: 0 auto;"></ion-skeleton-text></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
   </div>
 
   <div *ngIf="!loading && !isDesktopWorkspaceOpen" class="fiscalContent">
@@ -79,7 +150,7 @@
           <h3>{{ 'FINANCES.FISCAL.TITLE_MONTH' | translate:{ month: selectedMonthReport.getMonthName(app.currentLanguage), year: selectedMonthReport.year } }}</h3>
           <p>{{ 'FINANCES.FISCAL.SUBTITLE' | translate }}</p>
         </div>
-        <div class="headerRight" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <div class="headerRight">
           <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportFiscalMonth('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
             <ion-icon slot="start" name="download-outline"></ion-icon>
             CSV
@@ -88,7 +159,7 @@
             <ion-icon slot="start" name="document-text-outline"></ion-icon>
             PDF
           </ion-button>
-          <ion-button *ngIf="canEdit && !isArchived" fill="outline" size="small" color="primary" (click)="addDailyReport(selectedMonthReport)">
+          <ion-button *ngIf="canEdit && !isArchived" fill="outline" size="small" color="primary" class="addDailyBtn" (click)="addDailyReport(selectedMonthReport)">
             <ion-icon slot="start" name="add-circle-outline"></ion-icon>
             {{ 'FINANCES.FISCAL.ADD_DAILY_BTN' | translate }}
           </ion-button>

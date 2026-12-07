@@ -78,6 +78,8 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
   private _unassignedOperationalBudgets: MeetingRecord[] = [];
 
   loading: boolean = true;
+  readonly skeletonSections = Array.from({ length: 2 });
+  readonly skeletonRows = Array.from({ length: 5 });
   searchQuery: string = '';
   activityFilter: SubBudgetActivityFilter = 'ALL';
 

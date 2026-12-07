@@ -21,7 +21,7 @@ import {
   scrollActiveFinancesRowIntoView
 } from '../../utils/finances-drawer.util';
 
-export type AdvanceStatusFilter = 'ALL' | 'OPEN' | 'PARTIALLY_SETTLED' | 'SETTLED';
+export type AdvanceStatusFilter = 'ALL' | 'UNSETTLED' | 'OPEN' | 'PARTIALLY_SETTLED' | 'SETTLED';
 
 @Component({
   selector: 'app-advances-subtab',
@@ -44,6 +44,7 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
   advances: AdvanceRecord[] = [];
   transactions: BankTransactionRecord[] = [];
   loading: boolean = true;
+  readonly skeletonRows = Array.from({ length: 8 });
   currentNbpRate: NbpClientRateResult | null = null;
   fallbackEurRate: number = 1;
   searchQuery: string = '';
@@ -90,21 +91,31 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
 
     this.subs.push(
       this.navService.jumpTarget$.subscribe((target) => {
-        if (target?.subtab === 'ADVANCES' && target.targetId) {
-          this.stateService.cancelPendingScrollRestore('ADVANCES');
-          this.highlightedAdvanceId = target.targetId;
-          if (target.openEditor) {
-            this.pendingOpenTargetId = target.targetId;
-          } else if (this.isDesktopWorkspaceOpen && this.desktopActiveAdvance?.id !== target.targetId) {
-            if (!this.drawerEditorRef?.hasUnsavedChanges()) {
-              this.pendingOpenTargetId = target.targetId;
-            } else {
-              this.isDesktopWorkspaceOpen = false;
-              this.desktopActiveAdvance = undefined;
-            }
+        if (target?.subtab === 'ADVANCES') {
+          if (target.filters) {
+            const f = target.filters;
+            this.searchQuery = '';
+            this.statusFilter = (f['statusFilter'] || 'ALL') as AdvanceStatusFilter;
+            this.currentPage = 1;
+            this.stateService.cancelPendingScrollRestore('ADVANCES');
+            this.saveViewState(target.year || this.stateService.activeYear);
           }
-          if (!this.loading && this.advances.length > 0) {
-            this.focusHighlightedAdvance(target.targetId);
+          if (target.targetId) {
+            this.stateService.cancelPendingScrollRestore('ADVANCES');
+            this.highlightedAdvanceId = target.targetId;
+            if (target.openEditor) {
+              this.pendingOpenTargetId = target.targetId;
+            } else if (this.isDesktopWorkspaceOpen && this.desktopActiveAdvance?.id !== target.targetId) {
+              if (!this.drawerEditorRef?.hasUnsavedChanges()) {
+                this.pendingOpenTargetId = target.targetId;
+              } else {
+                this.isDesktopWorkspaceOpen = false;
+                this.desktopActiveAdvance = undefined;
+              }
+            }
+            if (!this.loading && this.advances.length > 0) {
+              this.focusHighlightedAdvance(target.targetId);
+            }
           }
         }
       })
@@ -319,7 +330,11 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
   get filteredAdvances(): AdvanceRecord[] {
     const q = normalizeSearchText((this.searchQuery || '').trim());
     const list = this.advances.filter((a) => {
-      if (this.statusFilter !== 'ALL' && a.status !== this.statusFilter) return false;
+      if (this.statusFilter === 'UNSETTLED') {
+        if (a.isSettled) return false;
+      } else if (this.statusFilter !== 'ALL' && a.status !== this.statusFilter) {
+        return false;
+      }
       if (!q) return true;
       const docMatch = (a.settledDocumentSummaries || []).some(
         (d) => matchesSearch(d.invoiceNumber, q) || matchesSearch(d.issuedBy, q)

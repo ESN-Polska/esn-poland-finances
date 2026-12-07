@@ -1,11 +1,245 @@
 <div class="summarySubtabContainer">
-  <!-- Loading state -->
-  <div class="loadingWrapper" *ngIf="loading">
-    <ion-spinner name="crescent" color="primary"></ion-spinner>
-    <p>{{ 'FINANCES.SUMMARY.LOADING' | translate }}</p>
+  <!-- Skeleton Loading State -->
+  <div *ngIf="loading" class="summaryContent" aria-busy="true">
+    <div class="todoBarCard">
+      <div class="todoBarHeader">
+        <div class="todoTitleWrap">
+          <ion-skeleton-text [animated]="true" style="width: 22px; height: 22px; border-radius: 6px; margin: 0;"></ion-skeleton-text>
+          <div>
+            <ion-skeleton-text [animated]="true" style="width: 190px; height: 17px; margin: 0 0 6px 0;"></ion-skeleton-text>
+            <ion-skeleton-text [animated]="true" style="width: 280px; max-width: 65vw; height: 12px; margin: 0;"></ion-skeleton-text>
+          </div>
+        </div>
+        <ion-skeleton-text [animated]="true" style="width: 120px; height: 26px; border-radius: 999px; margin: 0;"></ion-skeleton-text>
+      </div>
+
+      <div class="todoGrid">
+        <div class="todoTile skeletonTile" *ngFor="let _ of skeletonTodoTiles">
+          <div class="tileTop">
+            <ion-skeleton-text [animated]="true" style="width: 34px; height: 34px; border-radius: 9px; margin: 0;"></ion-skeleton-text>
+            <ion-skeleton-text [animated]="true" style="width: 34px; height: 22px; margin: 0;"></ion-skeleton-text>
+          </div>
+          <div class="tileBody">
+            <ion-skeleton-text [animated]="true" style="width: 78%; height: 14px; margin: 0 0 6px 0;"></ion-skeleton-text>
+            <ion-skeleton-text [animated]="true" style="width: 52%; height: 12px; margin: 0;"></ion-skeleton-text>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="matrixCard">
+      <div class="matrixHeader">
+        <div class="titleBlock">
+          <ion-skeleton-text [animated]="true" style="width: 260px; max-width: 75vw; height: 18px; margin: 0 0 6px 0;"></ion-skeleton-text>
+          <ion-skeleton-text [animated]="true" style="width: 340px; max-width: 85vw; height: 13px; margin: 0;"></ion-skeleton-text>
+        </div>
+        <div class="headerRightActions">
+          <ion-skeleton-text [animated]="true" style="width: 170px; height: 32px; border-radius: 20px; margin: 0;" class="skeletonLastImport"></ion-skeleton-text>
+          <ion-skeleton-text [animated]="true" style="width: 74px; height: 32px; border-radius: 6px; margin: 0;"></ion-skeleton-text>
+          <ion-skeleton-text [animated]="true" style="width: 74px; height: 32px; border-radius: 6px; margin: 0;"></ion-skeleton-text>
+        </div>
+      </div>
+
+      <div class="tableWrapper">
+        <table class="reconciliationTable">
+          <thead>
+            <tr>
+              <th rowspan="2" class="colMonth">{{ 'FINANCES.SUMMARY.COL_MONTH' | translate }}</th>
+              <th colspan="5" class="colGroupHeader plnHeader">{{ 'FINANCES.SUMMARY.COL_PLN_ACCOUNT' | translate }}</th>
+              <th colspan="5" class="colGroupHeader eurHeader">{{ 'FINANCES.SUMMARY.COL_EUR_ACCOUNT' | translate }}</th>
+              <th rowspan="2" class="colNotes">{{ 'FINANCES.SUMMARY.COL_NOTES' | translate }}</th>
+              <th rowspan="2" class="colActions" *ngIf="canEdit && !isArchived">{{ 'FINANCES.SUMMARY.COL_ACTIONS' | translate }}</th>
+            </tr>
+            <tr class="subHeaderRow">
+              <th class="subCol">{{ 'FINANCES.SUMMARY.SUBCOL_INFLOWS' | translate }}</th>
+              <th class="subCol">{{ 'FINANCES.SUMMARY.SUBCOL_OUTFLOWS' | translate }}</th>
+              <th class="subCol">{{ 'FINANCES.SUMMARY.SUBCOL_BALANCE' | translate }}</th>
+              <th class="subCol">{{ 'FINANCES.SUMMARY.SUBCOL_EXPECTED' | translate }}</th>
+              <th class="subCol">{{ 'FINANCES.SUMMARY.SUBCOL_ACTUAL' | translate }}</th>
+              <th class="subCol">{{ 'FINANCES.SUMMARY.SUBCOL_INFLOWS' | translate }}</th>
+              <th class="subCol">{{ 'FINANCES.SUMMARY.SUBCOL_OUTFLOWS' | translate }}</th>
+              <th class="subCol">{{ 'FINANCES.SUMMARY.SUBCOL_BALANCE' | translate }}</th>
+              <th class="subCol">{{ 'FINANCES.SUMMARY.SUBCOL_EXPECTED' | translate }}</th>
+              <th class="subCol">{{ 'FINANCES.SUMMARY.SUBCOL_ACTUAL' | translate }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let _ of skeletonMonths" class="skeletonRow">
+              <td class="colMonth"><ion-skeleton-text [animated]="true" style="width: 96px; height: 16px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 72px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 72px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 72px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 76px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 76px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 68px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 68px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 68px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 72px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 72px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
+              <td class="colNotes"><ion-skeleton-text [animated]="true" style="width: 140px; height: 14px;"></ion-skeleton-text></td>
+              <td class="colActions" *ngIf="canEdit && !isArchived"><ion-skeleton-text [animated]="true" style="width: 64px; height: 24px; margin: 0 auto;"></ion-skeleton-text></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
   </div>
 
   <div *ngIf="!loading" class="summaryContent">
+    <!-- Yearly To-Do / Attention Bar -->
+    <div class="todoBarCard" *ngIf="hasAnyTodoSection">
+      <div class="todoBarHeader">
+        <div class="todoTitleWrap">
+          <ion-icon name="checkbox-outline" class="todoHeaderIcon"></ion-icon>
+          <div>
+            <h4>{{ 'FINANCES.SUMMARY.TODO_TITLE' | translate }}</h4>
+            <p>{{ 'FINANCES.SUMMARY.TODO_SUBTITLE' | translate }}</p>
+          </div>
+        </div>
+        <span class="todoSummaryPill allClear" *ngIf="totalTodoIssuesCount === 0">
+          <ion-icon name="checkmark-circle-outline"></ion-icon>
+          {{ 'FINANCES.SUMMARY.TODO_ALL_CLEAR' | translate }}
+        </span>
+      </div>
+
+      <div class="todoGrid">
+        <!-- 1. Documents needing budget coding -->
+        <div
+          *ngIf="canAccessDocuments"
+          class="todoTile"
+          role="button"
+          tabindex="0"
+          [class.hasItems]="needsCodingDocsCount > 0"
+          [class.isWarning]="needsCodingDocsCount > 0"
+          (click)="openNeedsCodingDocuments()"
+          (keydown.enter)="openNeedsCodingDocuments()"
+          (keydown.space)="$event.preventDefault(); openNeedsCodingDocuments()"
+        >
+          <div class="tileTop">
+            <span class="tileIconWrap warn">
+              <ion-icon name="pricetag-outline"></ion-icon>
+            </span>
+            <span class="tileCount">{{ needsCodingDocsCount }}</span>
+          </div>
+          <div class="tileBody">
+            <span class="tileLabel">{{ 'FINANCES.SUMMARY.TODO_NEEDS_CODING' | translate }}</span>
+            <span class="tileHint">
+              {{
+                needsCodingDocsCount > 0
+                  ? ('FINANCES.SUMMARY.TODO_OPEN_DOCS' | translate)
+                  : ('FINANCES.SUMMARY.TODO_NONE' | translate)
+              }}
+            </span>
+          </div>
+          <ion-icon name="arrow-forward-outline" class="tileArrow"></ion-icon>
+        </div>
+
+        <!-- 2. Overdue unpaid invoices -->
+        <div
+          *ngIf="canAccessDocuments"
+          class="todoTile"
+          role="button"
+          tabindex="0"
+          [class.hasItems]="overdueDocsCount > 0"
+          [class.isDanger]="overdueDocsCount > 0"
+          (click)="openOverdueDocuments()"
+          (keydown.enter)="openOverdueDocuments()"
+          (keydown.space)="$event.preventDefault(); openOverdueDocuments()"
+        >
+          <div class="tileTop">
+            <span class="tileIconWrap danger">
+              <ion-icon name="alarm-outline"></ion-icon>
+            </span>
+            <span class="tileCount">{{ overdueDocsCount }}</span>
+          </div>
+          <div class="tileBody">
+            <span class="tileLabel">{{ 'FINANCES.SUMMARY.TODO_OVERDUE_DOCS' | translate }}</span>
+            <span class="tileHint">
+              {{
+                overdueDocsCount > 0
+                  ? ('FINANCES.SUMMARY.TODO_OPEN_OVERDUE' | translate)
+                  : ('FINANCES.SUMMARY.TODO_NONE' | translate)
+              }}
+            </span>
+          </div>
+          <ion-icon name="arrow-forward-outline" class="tileArrow"></ion-icon>
+        </div>
+
+        <!-- 3. Unsettled bank transactions & discrepancies -->
+        <div
+          *ngIf="canAccessTransactions"
+          class="todoTile"
+          role="button"
+          tabindex="0"
+          [class.hasItems]="unsettledTxCount > 0 || discrepancyTxCount > 0"
+          [class.isDanger]="discrepancyTxCount > 0"
+          [class.isInfo]="unsettledTxCount > 0 && discrepancyTxCount === 0"
+          (click)="openUnsettledTransactions()"
+          (keydown.enter)="openUnsettledTransactions()"
+          (keydown.space)="$event.preventDefault(); openUnsettledTransactions()"
+        >
+          <div class="tileTop">
+            <span class="tileIconWrap" [class.danger]="discrepancyTxCount > 0" [class.info]="discrepancyTxCount === 0">
+              <ion-icon name="swap-horizontal-outline"></ion-icon>
+            </span>
+            <span class="tileCount">{{ unsettledTxCount }}</span>
+          </div>
+          <div class="tileBody">
+            <span class="tileLabel">{{ 'FINANCES.SUMMARY.TODO_UNSETTLED_TX' | translate }}</span>
+            <span class="tileHint">
+              {{
+                unsettledTxCount > 0 || discrepancyTxCount > 0
+                  ? ('FINANCES.SUMMARY.TODO_OPEN_TX' | translate)
+                  : ('FINANCES.SUMMARY.TODO_NONE' | translate)
+              }}
+            </span>
+            <button
+              *ngIf="discrepancyTxCount > 0"
+              type="button"
+              class="discrepancyChipBtn"
+              (click)="openDiscrepancyTransactions($event)"
+              [title]="'FINANCES.SUMMARY.TODO_TX_DISCREPANCY_HINT' | translate"
+            >
+              <ion-icon name="warning-outline"></ion-icon>
+              {{ 'FINANCES.SUMMARY.TODO_TX_DISCREPANCY_COUNT' | translate:{ count: discrepancyTxCount } }}
+            </button>
+          </div>
+          <ion-icon name="arrow-forward-outline" class="tileArrow"></ion-icon>
+        </div>
+
+        <!-- 4. Open / partially settled advances -->
+        <div
+          *ngIf="canAccessAdvances"
+          class="todoTile"
+          role="button"
+          tabindex="0"
+          [class.hasItems]="openAdvancesCount > 0"
+          [class.isWarning]="openAdvancesCount > 0"
+          (click)="openUnsettledAdvances()"
+          (keydown.enter)="openUnsettledAdvances()"
+          (keydown.space)="$event.preventDefault(); openUnsettledAdvances()"
+        >
+          <div class="tileTop">
+            <span class="tileIconWrap warn">
+              <ion-icon name="wallet-outline"></ion-icon>
+            </span>
+            <span class="tileCount">{{ openAdvancesCount }}</span>
+          </div>
+          <div class="tileBody">
+            <span class="tileLabel">{{ 'FINANCES.SUMMARY.TODO_OPEN_ADVANCES' | translate }}</span>
+            <span class="tileHint">
+              {{
+                openAdvancesCount > 0
+                  ? ('FINANCES.SUMMARY.TODO_OPEN_ADVANCES_HINT' | translate)
+                  : ('FINANCES.SUMMARY.TODO_NONE' | translate)
+              }}
+            </span>
+          </div>
+          <ion-icon name="arrow-forward-outline" class="tileArrow"></ion-icon>
+        </div>
+      </div>
+    </div>
+
     <!-- Reconciliation Matrix Card -->
     <div class="matrixCard">
       <div class="matrixHeader">
@@ -13,7 +247,7 @@
           <h3>{{ 'FINANCES.SUMMARY.RECONCILIATION_TITLE' | translate }}</h3>
           <p>{{ 'FINANCES.SUMMARY.RECONCILIATION_SUBTITLE' | translate }}</p>
         </div>
-        <div class="headerRightActions" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <div class="headerRightActions">
           <div class="lastImportBadge">
             <ion-icon name="sync-circle-outline"></ion-icon>
             <span class="lastImportLabel">{{ 'FINANCES.SUMMARY.LAST_IMPORT' | translate }}:</span>

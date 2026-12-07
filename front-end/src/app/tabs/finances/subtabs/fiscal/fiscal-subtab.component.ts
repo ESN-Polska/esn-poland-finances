@@ -48,6 +48,8 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
 
   reports: FiscalMonthlyReport[] = [];
   loading: boolean = true;
+  readonly skeletonMonths = Array.from({ length: 12 });
+  readonly skeletonRows = Array.from({ length: 6 });
   selectedMonthReport: FiscalMonthlyReport | null = null;
 
   editingMonthlyNotes: boolean = false;

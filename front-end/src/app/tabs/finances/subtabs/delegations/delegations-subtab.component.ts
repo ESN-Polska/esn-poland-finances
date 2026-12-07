@@ -56,6 +56,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
   defaultDiemsLineName?: { pl: string; en: string };
 
   loading: boolean = true;
+  readonly skeletonRows = Array.from({ length: 8 });
   searchQuery: string = '';
   dateFrom: string = '';
   dateTo: string = '';
