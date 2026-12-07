@@ -29,7 +29,8 @@ import {
   confirmFinancesDrawerContinue,
   confirmInboxDrawerContinue,
   isFinancesDesktopViewport,
-  scrollActiveFinancesRowIntoView
+  scrollActiveFinancesRowIntoView,
+  toggleFlaggableEntity
 } from '../../utils/finances-drawer.util';
 import { formatFinanceAmount } from '../../../../utils/number-utils';
 
@@ -81,6 +82,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   desktopActiveInboxItem?: DocumentInboxItem;
   desktopInboxItems: DocumentInboxItem[] = [];
   inboxPendingCount: number = 0;
+  desktopDocHistory: Array<{ docId: string; year?: number }> = [];
 
   get isDesktopWorkspaceOpen(): boolean {
     return Boolean(this.desktopDrawerMode);
@@ -109,11 +111,13 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   statusFilter: 'ALL' | 'UNPAID' | 'UNPAID_WITH_DEADLINE' | 'OVERDUE' | 'PARTIALLY_PAID' | 'PAID' | 'DISCREPANCY' = 'ALL';
   extraFilter: 'ALL' | 'NEEDS_CODING' | 'KSEF' | 'MANUAL' = 'ALL';
   currencyFilter: 'ALL' | 'PLN' | 'EUR' = 'ALL';
+  flaggedOnly: boolean = false;
   dateFrom: string = '';
   dateTo: string = '';
   sortOrder: 'desc' | 'asc' = 'desc';
   highlightedDocId: string | null = null;
   codeFilter: string | null = null;
+  togglingFlagIds = new Set<string>();
 
   private advanceNumberById = new Map<string, string>();
   private advancesLoadedYear: number | null = null;
@@ -121,6 +125,9 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   private delegationsLoadedYear: number | null = null;
   private pendingTargetId: string | null = null;
   private pendingOpenTargetId: string | null = null;
+  private relatedDocJumpSeq = 0;
+  private skipNextYearChangeDrawerReset = false;
+  private skipNextYearChangeLoad = false;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private activeLoadedYear: number | null = null;
   private requestSeq = 0;
@@ -204,6 +211,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
             this.statusFilter = (f['statusFilter'] || 'ALL') as any;
             this.extraFilter = (f['extraFilter'] || 'ALL') as any;
             this.currencyFilter = (f['currencyFilter'] || 'ALL') as any;
+            this.flaggedOnly = Boolean(f['flaggedOnly']);
             this.dateFrom = f['dateFrom'] || '';
             this.dateTo = f['dateTo'] || '';
             this.currentPage = 1;
@@ -244,7 +252,11 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
         }
         this.activeLoadedYear = year;
         if (yearChanged) {
-          this.closeDesktopWorkspace();
+          if (this.skipNextYearChangeDrawerReset) {
+            this.skipNextYearChangeDrawerReset = false;
+          } else {
+            this.closeDesktopWorkspace();
+          }
           if (hadLoadedYear) {
             this.restoreViewState(year, { resetIfUnset: true });
           }
@@ -254,6 +266,10 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
           this.advancesLoadedYear = null;
           this.delegationNumberById.clear();
           this.delegationsLoadedYear = null;
+        }
+        if (this.skipNextYearChangeLoad) {
+          this.skipNextYearChangeLoad = false;
+          return;
         }
         this.loadDocumentsPage(year);
       })
@@ -349,6 +365,9 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     if (f['currencyFilter'] !== undefined) this.currencyFilter = f['currencyFilter'] as 'ALL' | 'PLN' | 'EUR';
     else if (reset) this.currencyFilter = 'ALL';
 
+    if (f['flaggedOnly'] !== undefined) this.flaggedOnly = Boolean(f['flaggedOnly']);
+    else if (reset) this.flaggedOnly = false;
+
     if (f['dateFrom'] !== undefined) this.dateFrom = f['dateFrom'];
     else if (reset) this.dateFrom = '';
 
@@ -369,6 +388,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
           statusFilter: this.statusFilter,
           extraFilter: this.extraFilter,
           currencyFilter: this.currencyFilter,
+          flaggedOnly: this.flaggedOnly,
           dateFrom: this.dateFrom,
           dateTo: this.dateTo
         }
@@ -428,6 +448,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
           status: this.statusFilter,
           extra: this.extraFilter,
           currency: this.currencyFilter,
+          flaggedOnly: this.flaggedOnly,
           dateFrom: this.dateFrom,
           dateTo: this.dateTo,
           sortOrder: this.sortOrder,
@@ -445,6 +466,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
           this.statusFilter !== 'ALL' ||
           this.extraFilter !== 'ALL' ||
           this.currencyFilter !== 'ALL' ||
+          this.flaggedOnly ||
           Boolean(this.dateFrom) ||
           Boolean(this.dateTo) ||
           Boolean(this.searchQuery.trim());
@@ -453,6 +475,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
           this.statusFilter = 'ALL';
           this.extraFilter = 'ALL';
           this.currencyFilter = 'ALL';
+          this.flaggedOnly = false;
           this.dateFrom = '';
           this.dateTo = '';
           this.searchQuery = '';
@@ -576,6 +599,44 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   toggleSortOrder(): void {
     this.sortOrder = this.sortOrder === 'desc' ? 'asc' : 'desc';
     this.onFilterChange();
+  }
+
+  toggleFlaggedOnly(): void {
+    this.flaggedOnly = !this.flaggedOnly;
+    this.onFilterChange();
+  }
+
+  async toggleDocumentFlag(doc: DocumentRecord, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!this.canEdit || this.isArchived || !doc?.id || this.togglingFlagIds.has(doc.id)) return;
+    this.togglingFlagIds.add(doc.id);
+    try {
+      await toggleFlaggableEntity({
+        entity: doc,
+        persist: (nextFlagged) =>
+          this.financesService.setDocumentFlag(doc.id, nextFlagged, doc.year || this.stateService.activeYear),
+        toastCtrl: this.toastCtrl,
+        translate: this.translate,
+        onSuccess: (nextFlagged) => {
+          this.onDesktopDocFlagChanged(doc, nextFlagged);
+        }
+      });
+    } finally {
+      this.togglingFlagIds.delete(doc.id);
+    }
+  }
+
+  onDesktopDocFlagChanged(doc: DocumentRecord, nextFlagged: boolean = Boolean(doc.isFlagged)): void {
+    const localDoc = this.documents.find((d) => d.id === doc.id);
+    if (localDoc && localDoc !== doc) {
+      localDoc.isFlagged = nextFlagged;
+    }
+    if (this.desktopActiveDoc?.id === doc.id && this.desktopActiveDoc !== doc) {
+      this.desktopActiveDoc.isFlagged = nextFlagged;
+    }
+    if (this.flaggedOnly && !nextFlagged) {
+      void this.loadDocumentsPage(this.stateService.activeYear, { forceRefresh: true });
+    }
   }
 
   clearDateFilter(): void {
@@ -937,14 +998,10 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     if (event) event.stopPropagation();
     if (!docId) return;
     if (this.isDesktopWorkspaceOpen) {
-      const canContinue = await this.confirmDesktopContinue();
-      if (!canContinue) return;
+      await this.openRelatedOrTargetDocument(docId, docYear);
+      return;
     }
-    this.navService.jumpToDocument(
-      docId,
-      docYear || this.stateService.activeYear,
-      this.isDesktopWorkspaceOpen ? { openEditor: true } : undefined
-    );
+    this.navService.jumpToDocument(docId, docYear || this.stateService.activeYear);
   }
 
   get isDesktopViewport(): boolean {
@@ -980,6 +1037,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     this.desktopDrawerMode = null;
     this.desktopActiveDoc = undefined;
     this.desktopActiveAttachments = [];
+    this.desktopDocHistory = [];
     this.clearDesktopCompState();
     this.clearDesktopInboxReviewState();
     this.clearHighlightNow();
@@ -1364,26 +1422,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
 
   async onOpenDocFromCompDrawer(ev: { docId: string; year?: number }): Promise<void> {
     if (!ev?.docId) return;
-    const canContinue = await this.confirmDesktopContinue();
-    if (!canContinue) return;
-
-    this.desktopCompReturnDocId = undefined;
-    this.desktopCompReturnHadExternalChanges = false;
-    const targetYear = ev.year || this.stateService.activeYear;
-    if (targetYear === this.stateService.activeYear) {
-      const localDoc =
-        this.documents.find((d) => d.id === ev.docId) ||
-        (await this.financesService.getDocumentById(ev.docId).catch(() => null));
-      if (localDoc) {
-        this.highlightedDocId = localDoc.id;
-        await this.openEditDocumentModal(localDoc, { skipUnsavedCheck: true, scrollToRow: true });
-        return;
-      }
-    }
-
-    this.closeDesktopWorkspace();
-    this.pendingOpenTargetId = ev.docId;
-    this.navService.jumpToDocument(ev.docId, targetYear, { openEditor: true });
+    await this.openRelatedOrTargetDocument(ev.docId, ev.year, { clearCompReturn: true });
   }
 
   async openAddDocumentModal(): Promise<void> {
@@ -1395,6 +1434,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
       }
       const savedPref = this.getSavedLeftPaneMode();
       this.clearDesktopCompState();
+      this.desktopDocHistory = [];
       this.desktopActiveDoc = undefined;
       this.desktopActiveAttachments = [];
       this.desktopLeftPaneMode = savedPref || 'TABLE';
@@ -1418,32 +1458,110 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   }
 
   async onOpenRelatedDocumentFromEditor(ev: { docId: string; year?: number }): Promise<void> {
-    if (!ev?.docId || ev.docId === this.desktopActiveDoc?.id) return;
-    const canContinue = await this.confirmDesktopContinue();
-    if (!canContinue) return;
+    if (!ev?.docId) return;
+    if (this.desktopDrawerMode === 'DOC_EDIT' && ev.docId === this.desktopActiveDoc?.id) return;
+    await this.openRelatedOrTargetDocument(ev.docId, ev.year);
+  }
 
-    const targetYear = ev.year || this.stateService.activeYear;
-    const hasExternalChanges = Boolean(this.drawerEditorRef?.hasExternalChanges);
-    if (targetYear === this.stateService.activeYear && !hasExternalChanges) {
-      const localDoc = this.documents.find((d) => d.id === ev.docId);
+  async onNavigateBackDocument(): Promise<void> {
+    if (this.desktopDocHistory.length === 0) return;
+    const prev = this.desktopDocHistory[this.desktopDocHistory.length - 1];
+    const opened = await this.openRelatedOrTargetDocument(prev.docId, prev.year, { recordHistory: false });
+    if (opened && this.desktopDocHistory.length > 0) {
+      this.desktopDocHistory = this.desktopDocHistory.slice(0, -1);
+    }
+  }
+
+  /**
+   * Opens a related/target document in the desktop drawer (and preview) immediately,
+   * fetching the single record when it is not on the current table page and syncing
+   * the paginated table / active year in the background without blocking navigation.
+   */
+  private async openRelatedOrTargetDocument(
+    docId: string,
+    preferredYear?: number,
+    options?: { clearCompReturn?: boolean; recordHistory?: boolean }
+  ): Promise<boolean> {
+    const canContinue = await this.confirmDesktopContinue();
+    if (!canContinue) return false;
+
+    const prevDocForHistory =
+      options?.recordHistory !== false &&
+      this.desktopDrawerMode === 'DOC_EDIT' &&
+      this.desktopActiveDoc?.id &&
+      this.desktopActiveDoc.id !== docId
+        ? {
+            docId: this.desktopActiveDoc.id,
+            year: this.desktopActiveDoc.year || this.stateService.activeYear
+          }
+        : null;
+
+    const pushHistoryIfNeeded = () => {
+      if (!prevDocForHistory) return;
+      const top = this.desktopDocHistory[this.desktopDocHistory.length - 1];
+      if (!top || top.docId !== prevDocForHistory.docId) {
+        this.desktopDocHistory = [...this.desktopDocHistory, prevDocForHistory];
+      }
+    };
+
+    const hasExternalChanges = Boolean(
+      this.drawerEditorRef?.hasExternalChanges || this.desktopCompReturnHadExternalChanges
+    );
+    if (options?.clearCompReturn) {
+      this.desktopCompReturnDocId = undefined;
+      this.desktopCompReturnHadExternalChanges = false;
+    }
+
+    const activeYear = this.stateService.activeYear;
+    const targetYear = preferredYear || activeYear;
+
+    if (targetYear === activeYear && !hasExternalChanges) {
+      const localDoc = this.documents.find((d) => d.id === docId);
       if (localDoc) {
-        this.highlightedDocId = localDoc.id;
-        await this.openEditDocumentModal(localDoc, { skipUnsavedCheck: true });
+        pushHistoryIfNeeded();
+        await this.openEditDocumentModal(localDoc, { skipUnsavedCheck: true, preserveHistory: true });
         this.scrollToHighlightedRow(localDoc.id);
-        return;
+        return true;
       }
     }
 
     if (hasExternalChanges) {
-      this.financesService.invalidateDocumentsCache(this.stateService.activeYear);
+      this.financesService.invalidateDocumentsCache(activeYear);
     }
-    this.pendingOpenTargetId = ev.docId;
-    this.navService.jumpToDocument(ev.docId, targetYear, { openEditor: true });
+
+    const seq = ++this.relatedDocJumpSeq;
+    const freshDoc = await this.financesService.getDocumentById(docId).catch(() => null);
+    if (seq !== this.relatedDocJumpSeq) return false;
+
+    if (!freshDoc) {
+      this.pendingOpenTargetId = docId;
+      this.navService.jumpToDocument(docId, targetYear, { openEditor: true });
+      return false;
+    }
+
+    const resolvedYear = freshDoc.year || targetYear;
+    pushHistoryIfNeeded();
+    await this.openEditDocumentModal(freshDoc, { skipUnsavedCheck: true, preserveHistory: true });
+
+    if (resolvedYear !== this.stateService.activeYear) {
+      // Preserve the freshly opened editor/preview across the year transition while syncing the new year's table.
+      this.skipNextYearChangeDrawerReset = true;
+      this.skipNextYearChangeLoad = true;
+      this.pendingTargetId = freshDoc.id;
+      this.pendingOpenTargetId = null;
+      this.navService.jumpToDocument(freshDoc.id, resolvedYear);
+      return true;
+    }
+
+    this.pendingTargetId = freshDoc.id;
+    this.pendingOpenTargetId = null;
+    void this.loadDocumentsPage(resolvedYear, { forceRefresh: hasExternalChanges });
+    return true;
   }
 
   async openEditDocumentModal(
     doc: DocumentRecord,
-    options?: { skipUnsavedCheck?: boolean; scrollToRow?: boolean }
+    options?: { skipUnsavedCheck?: boolean; scrollToRow?: boolean; preserveHistory?: boolean }
   ): Promise<void> {
     this.clearHighlightNow();
     if (this.isDesktopViewport) {
@@ -1452,6 +1570,9 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
       if (this.isDesktopWorkspaceOpen && !options?.skipUnsavedCheck) {
         const canSwitch = await this.confirmDesktopContinue();
         if (!canSwitch) return;
+      }
+      if (!options?.preserveHistory) {
+        this.desktopDocHistory = [];
       }
       if (!wasDocEditOpen) {
         const savedPref = this.getSavedLeftPaneMode();
@@ -1622,6 +1743,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
         status: this.statusFilter,
         extra: this.extraFilter,
         currency: this.currencyFilter,
+        flaggedOnly: this.flaggedOnly,
         dateFrom: this.dateFrom,
         dateTo: this.dateTo,
         sortOrder: this.sortOrder
@@ -1633,6 +1755,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
       if (this.statusFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.STATUS'), value: this.statusFilter });
       if (this.extraFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.FILTER'), value: this.extraFilter });
       if (this.currencyFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.CURRENCY'), value: this.currencyFilter });
+      if (this.flaggedOnly) activeFilters.push({ label: this.translate.instant('COMMON.FILTER'), value: this.translate.instant('FINANCES.FLAGS.ONLY_FLAGGED') });
       if (this.dateFrom) activeFilters.push({ label: this.translate.instant('COMMON.FROM'), value: this.dateFrom });
       if (this.dateTo) activeFilters.push({ label: this.translate.instant('FINANCES.DATE_TO'), value: this.dateTo });
 

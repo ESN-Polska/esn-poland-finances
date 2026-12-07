@@ -36,7 +36,7 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
   private translate = inject(TranslateService);
 
   loading: boolean = true;
-  readonly skeletonTodoTiles = Array.from({ length: 4 });
+  readonly skeletonTodoTiles = Array.from({ length: 5 });
   readonly skeletonMonths = Array.from({ length: 6 });
   reconciliationRecord: MonthlyReconciliationRecord | null = null;
   lastImportedBookingDate: string | null = null;
@@ -48,6 +48,8 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
   unsettledTxCount: number = 0;
   discrepancyTxCount: number = 0;
   openAdvancesCount: number = 0;
+  flaggedDocsCount: number = 0;
+  flaggedTxCount: number = 0;
 
   private loadSeq = 0;
   private subs: Subscription[] = [];
@@ -97,8 +99,8 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
 
   get totalTodoIssuesCount(): number {
     return (
-      (this.canAccessDocuments ? this.needsCodingDocsCount + this.overdueDocsCount : 0) +
-      (this.canAccessTransactions ? this.unsettledTxCount : 0) +
+      (this.canAccessDocuments ? this.needsCodingDocsCount + this.overdueDocsCount + this.flaggedDocsCount : 0) +
+      (this.canAccessTransactions ? this.unsettledTxCount + this.flaggedTxCount : 0) +
       (this.canAccessAdvances ? this.openAdvancesCount : 0)
     );
   }
@@ -126,6 +128,7 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
 
     let needsCoding = 0;
     let overdue = 0;
+    let flaggedDocs = 0;
     for (const d of docs || []) {
       if (!d) continue;
       if (isDocumentNeedingCoding(d)) {
@@ -134,10 +137,14 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
       if (isDocumentOverdue(d, isGrossMode, todayIso)) {
         overdue++;
       }
+      if (d.isFlagged) {
+        flaggedDocs++;
+      }
     }
 
     let unsettledTx = 0;
     let discrepancyTx = 0;
+    let flaggedTxs = 0;
     for (const tx of txs || []) {
       if (!tx) continue;
       if (tx.settlementStatus !== 'SETTLED') {
@@ -145,6 +152,9 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
       }
       if (tx.reconciliationStatus === 'DISCREPANCY') {
         discrepancyTx++;
+      }
+      if (tx.isFlagged) {
+        flaggedTxs++;
       }
     }
 
@@ -160,6 +170,8 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
     this.unsettledTxCount = unsettledTx;
     this.discrepancyTxCount = discrepancyTx;
     this.openAdvancesCount = openAdvances;
+    this.flaggedDocsCount = flaggedDocs;
+    this.flaggedTxCount = flaggedTxs;
   }
 
   openNeedsCodingDocuments(): void {
@@ -186,6 +198,16 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
   openUnsettledAdvances(): void {
     if (!this.canAccessAdvances) return;
     this.navService.jumpToFilteredAdvances({ statusFilter: 'UNSETTLED' }, this.stateService.activeYear);
+  }
+
+  openFlaggedDocuments(): void {
+    if (!this.canAccessDocuments) return;
+    this.navService.jumpToFilteredDocuments({ flaggedOnly: true }, this.stateService.activeYear);
+  }
+
+  openFlaggedTransactions(): void {
+    if (!this.canAccessTransactions) return;
+    this.navService.jumpToFilteredTransactions({ flaggedOnly: true }, this.stateService.activeYear);
   }
 
   async loadReconciliationData(year: number): Promise<void> {

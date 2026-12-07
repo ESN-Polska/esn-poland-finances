@@ -6,6 +6,7 @@
   <app-finances-split-workspace
     *ngIf="isDesktopWorkspaceOpen"
     leftPaneMode="TABLE"
+    [activeRowDomId]="desktopActiveTx ? 'tx-' + desktopActiveTx.id : undefined"
     (viewportShrink)="onDesktopViewportShrink()"
   >
     <div workspace-left class="txContent">
@@ -22,6 +23,7 @@
       [hasNextTransaction]="hasNextDesktopTx"
       (navigateTransaction)="onNavigateSiblingTransaction($event)"
       (savedTransaction)="onDesktopTxSaved($event)"
+      (flaggedTransaction)="onDesktopTxFlagChanged($event)"
       (closedPanel)="onDesktopPanelClosed($event)"
     ></app-transaction-options-modal>
   </app-finances-split-workspace>
@@ -30,17 +32,32 @@
     <!-- Filters & Search Toolbar -->
     <div class="toolbarCard">
       <div class="toolbarTopRow">
-        <div class="searchWrapper">
-          <ion-icon name="search-outline" class="searchIcon"></ion-icon>
-          <input
-            type="text"
-            class="searchInput"
-            [ngModel]="searchQuery"
-            (ngModelChange)="onSearchChange($event)"
-            [placeholder]="'FINANCES.TRANSACTIONS.SEARCH_PLACEHOLDER' | translate"
-          />
-          <button *ngIf="searchQuery" class="clearBtn" (click)="clearSearch()">
-            <ion-icon name="close-circle"></ion-icon>
+        <div class="searchRowGroup">
+          <div class="searchWrapper">
+            <ion-icon name="search-outline" class="searchIcon"></ion-icon>
+            <input
+              type="text"
+              class="searchInput"
+              [ngModel]="searchQuery"
+              (ngModelChange)="onSearchChange($event)"
+              [placeholder]="'FINANCES.TRANSACTIONS.SEARCH_PLACEHOLDER' | translate"
+            />
+            <button *ngIf="searchQuery" class="clearBtn" (click)="clearSearch()">
+              <ion-icon name="close-circle"></ion-icon>
+            </button>
+          </div>
+
+          <!-- Flagged Only Filter Toggle -->
+          <button
+            type="button"
+            class="flagFilterBtn"
+            [class.active]="flaggedOnly"
+            (click)="toggleFlaggedOnly()"
+            [attr.aria-pressed]="flaggedOnly"
+            [attr.aria-label]="'FINANCES.FLAGS.ONLY_FLAGGED' | translate"
+            [title]="'FINANCES.FLAGS.FILTER_ONLY_FLAGGED_HINT' | translate"
+          >
+            <ion-icon [name]="flaggedOnly ? 'flag' : 'flag-outline'"></ion-icon>
           </button>
         </div>
 
@@ -218,6 +235,7 @@
               [id]="'tx-' + tx.id"
               [class.highlightedRow]="highlightedTxId === tx.id"
               [class.activeDesktopRow]="isDesktopWorkspaceOpen && desktopActiveTx?.id === tx.id"
+              [class.flaggedRow]="tx.isFlagged"
               (click)="openTransactionOptionsModal(tx)"
               class="clickableRow"
             >
@@ -352,6 +370,16 @@
               <!-- Actions -->
               <td class="colActions" *ngIf="canEdit && !isArchived">
                 <div class="actionsRow" (click)="$event.stopPropagation()">
+                  <button
+                    type="button"
+                    class="actionIconBtn flagBtn"
+                    [class.flagged]="tx.isFlagged"
+                    [disabled]="togglingFlagIds.has(tx.id)"
+                    (click)="toggleTransactionFlag(tx, $event)"
+                    [title]="(tx.isFlagged ? 'FINANCES.FLAGS.UNFLAG_TITLE' : 'FINANCES.FLAGS.FLAG_TITLE') | translate"
+                  >
+                    <ion-icon [name]="tx.isFlagged ? 'flag' : 'flag-outline'"></ion-icon>
+                  </button>
                   <button
                     type="button"
                     class="actionIconBtn"

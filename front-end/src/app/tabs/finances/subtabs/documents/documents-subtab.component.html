@@ -8,6 +8,7 @@
   <app-finances-split-workspace
     *ngIf="isDesktopWorkspaceOpen"
     [leftPaneMode]="desktopLeftPaneMode"
+    [activeRowDomId]="desktopActiveDoc ? 'doc-' + desktopActiveDoc.id : undefined"
     (viewportShrink)="onDesktopViewportShrink()"
   >
     <div workspace-left class="docsContent">
@@ -42,9 +43,12 @@
         [leftPaneMode]="desktopLeftPaneMode"
         [hasPrevDocument]="hasPrevDesktopDoc"
         [hasNextDocument]="hasNextDesktopDoc"
+        [hasBackDocument]="desktopDocHistory.length > 0"
         (leftPaneModeChange)="onLeftPaneModeChange($event)"
         (navigateDocument)="onNavigateSiblingDocument($event)"
+        (backDocument)="onNavigateBackDocument()"
         (savedDocument)="onDesktopDocSaved($event)"
+        (flaggedDocument)="onDesktopDocFlagChanged($event)"
         (closedPanel)="onDesktopPanelClosed($event)"
         (attachmentsUpdated)="desktopActiveAttachments = $event"
         (openRelatedDocument)="onOpenRelatedDocumentFromEditor($event)"
@@ -103,17 +107,32 @@
     <!-- Filters & Search Toolbar -->
     <div class="toolbarCard">
       <div class="toolbarTopRow">
-        <div class="searchWrapper">
-          <ion-icon name="search-outline" class="searchIcon"></ion-icon>
-          <input
-            type="text"
-            class="searchInput"
-            [ngModel]="searchQuery"
-            (ngModelChange)="onSearchChange($event)"
-            [placeholder]="'FINANCES.DOCUMENTS.SEARCH_PLACEHOLDER' | translate"
-          />
-          <button *ngIf="searchQuery" class="clearBtn" (click)="clearSearch()">
-            <ion-icon name="close-circle"></ion-icon>
+        <div class="searchRowGroup">
+          <div class="searchWrapper">
+            <ion-icon name="search-outline" class="searchIcon"></ion-icon>
+            <input
+              type="text"
+              class="searchInput"
+              [ngModel]="searchQuery"
+              (ngModelChange)="onSearchChange($event)"
+              [placeholder]="'FINANCES.DOCUMENTS.SEARCH_PLACEHOLDER' | translate"
+            />
+            <button *ngIf="searchQuery" class="clearBtn" (click)="clearSearch()">
+              <ion-icon name="close-circle"></ion-icon>
+            </button>
+          </div>
+
+          <!-- Flagged Only Filter Toggle -->
+          <button
+            type="button"
+            class="flagFilterBtn"
+            [class.active]="flaggedOnly"
+            (click)="toggleFlaggedOnly()"
+            [attr.aria-pressed]="flaggedOnly"
+            [attr.aria-label]="'FINANCES.FLAGS.ONLY_FLAGGED' | translate"
+            [title]="'FINANCES.FLAGS.FILTER_ONLY_FLAGGED_HINT' | translate"
+          >
+            <ion-icon [name]="flaggedOnly ? 'flag' : 'flag-outline'"></ion-icon>
           </button>
         </div>
 
@@ -381,6 +400,7 @@
               [id]="'doc-' + doc.id"
               [class.highlightedRow]="highlightedDocId === doc.id"
               [class.activeDesktopRow]="isDesktopWorkspaceOpen && desktopActiveDoc?.id === doc.id"
+              [class.flaggedRow]="doc.isFlagged"
               (click)="openEditDocumentModal(doc)"
               class="clickableRow"
             >
@@ -674,6 +694,16 @@
                   >
                     <ion-icon name="attach-outline"></ion-icon>
                   </a>
+                  <button
+                    type="button"
+                    class="actionIconBtn flagBtn"
+                    [class.flagged]="doc.isFlagged"
+                    [disabled]="togglingFlagIds.has(doc.id)"
+                    (click)="toggleDocumentFlag(doc, $event)"
+                    [title]="(doc.isFlagged ? 'FINANCES.FLAGS.UNFLAG_TITLE' : 'FINANCES.FLAGS.FLAG_TITLE') | translate"
+                  >
+                    <ion-icon [name]="doc.isFlagged ? 'flag' : 'flag-outline'"></ion-icon>
+                  </button>
                   <button
                     type="button"
                     class="actionIconBtn"

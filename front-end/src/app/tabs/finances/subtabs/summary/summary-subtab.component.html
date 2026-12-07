@@ -237,6 +237,53 @@
           </div>
           <ion-icon name="arrow-forward-outline" class="tileArrow"></ion-icon>
         </div>
+
+        <!-- 5. Flagged Documents & Transactions (split tile with vertical divider) -->
+        <div
+          *ngIf="canAccessDocuments || canAccessTransactions"
+          class="todoTile splitFlaggedTile"
+          [class.hasItems]="(canAccessDocuments ? flaggedDocsCount : 0) + (canAccessTransactions ? flaggedTxCount : 0) > 0"
+          [class.isWarning]="(canAccessDocuments ? flaggedDocsCount : 0) + (canAccessTransactions ? flaggedTxCount : 0) > 0"
+        >
+          <div class="tileTop splitTileHeader">
+            <span class="tileIconWrap warn">
+              <ion-icon name="flag-outline"></ion-icon>
+            </span>
+            <span class="splitTileTitle">{{ 'FINANCES.SUMMARY.TODO_FLAGGED_TITLE' | translate }}</span>
+          </div>
+
+          <div class="splitTileHalves" [class.singleHalf]="!(canAccessDocuments && canAccessTransactions)">
+            <button
+              *ngIf="canAccessDocuments"
+              type="button"
+              class="splitHalfBtn"
+              (click)="openFlaggedDocuments()"
+              [title]="'FINANCES.FLAGS.FILTER_ONLY_FLAGGED_HINT' | translate"
+            >
+              <span class="splitHalfCount">{{ flaggedDocsCount }}</span>
+              <span class="splitHalfLabel">
+                {{ 'FINANCES.SUMMARY.TODO_FLAGGED_DOCS' | translate }}
+                <ion-icon name="arrow-forward-outline" class="splitHalfArrow"></ion-icon>
+              </span>
+            </button>
+
+            <div class="splitHalfDivider" *ngIf="canAccessDocuments && canAccessTransactions" aria-hidden="true"></div>
+
+            <button
+              *ngIf="canAccessTransactions"
+              type="button"
+              class="splitHalfBtn"
+              (click)="openFlaggedTransactions()"
+              [title]="'FINANCES.FLAGS.FILTER_ONLY_FLAGGED_HINT' | translate"
+            >
+              <span class="splitHalfCount">{{ flaggedTxCount }}</span>
+              <span class="splitHalfLabel">
+                {{ 'FINANCES.SUMMARY.TODO_FLAGGED_TX' | translate }}
+                <ion-icon name="arrow-forward-outline" class="splitHalfArrow"></ion-icon>
+              </span>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
 

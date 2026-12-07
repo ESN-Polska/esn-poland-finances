@@ -16,7 +16,8 @@ import {
   FINANCES_HIGHLIGHT_DURATION_MS,
   confirmFinancesDrawerContinue,
   isFinancesDesktopViewport,
-  scrollActiveFinancesRowIntoView
+  scrollActiveFinancesRowIntoView,
+  toggleFlaggableEntity
 } from '../../utils/finances-drawer.util';
 import { localizeSettlementNotes, localizeSettlementTargetLabel } from '../../utils/settlement-label.util';
 
@@ -61,13 +62,16 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   searchQuery: string = '';
   currencyFilter: 'ALL' | 'PLN' | 'EUR' = 'ALL';
   settlementFilter: 'ALL' | 'SETTLED' | 'UNSETTLED' | 'DISCREPANCY' = 'ALL';
+  flaggedOnly: boolean = false;
   dateFrom: string = '';
   dateTo: string = '';
   sortOrder: 'desc' | 'asc' = 'desc';
   highlightedTxId: string | null = null;
+  togglingFlagIds = new Set<string>();
 
   private pendingTargetId: string | null = null;
   private pendingOpenTargetId: string | null = null;
+  private targetTxJumpSeq = 0;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private activeLoadedYear: number | null = null;
   private requestSeq = 0;
@@ -123,6 +127,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
             this.searchQuery = '';
             this.currencyFilter = (f['currencyFilter'] || 'ALL') as any;
             this.settlementFilter = (f['settlementFilter'] || 'ALL') as any;
+            this.flaggedOnly = Boolean(f['flaggedOnly']);
             this.dateFrom = f['dateFrom'] || '';
             this.dateTo = f['dateTo'] || '';
             this.currentPage = 1;
@@ -131,13 +136,16 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
             this.searchQuery = target.code;
             this.currentPage = 1;
           }
+          let shouldOpenImmediately = false;
           if (target.targetId) {
             this.pendingTargetId = target.targetId;
             if (target.openEditor) {
               this.pendingOpenTargetId = target.targetId;
+              shouldOpenImmediately = true;
             } else if (this.isDesktopWorkspaceOpen && this.desktopActiveTx?.id !== target.targetId) {
               if (!this.drawerEditorRef?.hasUnsavedChanges()) {
                 this.pendingOpenTargetId = target.targetId;
+                shouldOpenImmediately = true;
               } else {
                 this.isDesktopWorkspaceOpen = false;
                 this.desktopActiveTx = undefined;
@@ -146,6 +154,9 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
           }
           const targetYear = target.year || this.stateService.activeYear;
           this.saveViewState(targetYear);
+          if (shouldOpenImmediately && target.targetId && this.isDesktopViewport) {
+            void this.fastOpenTargetTransaction(target.targetId, targetYear);
+          }
           if (this.activeLoadedYear !== null) {
             this.loadTransactionsPage(targetYear);
           }
@@ -214,6 +225,9 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
       this.settlementFilter = 'ALL';
     }
 
+    if (f['flaggedOnly'] !== undefined) this.flaggedOnly = Boolean(f['flaggedOnly']);
+    else if (reset) this.flaggedOnly = false;
+
     if (f['dateFrom'] !== undefined) this.dateFrom = f['dateFrom'];
     else if (reset) this.dateFrom = '';
 
@@ -232,6 +246,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
         filters: {
           currencyFilter: this.currencyFilter,
           settlementFilter: this.settlementFilter,
+          flaggedOnly: this.flaggedOnly,
           dateFrom: this.dateFrom,
           dateTo: this.dateTo
         }
@@ -265,6 +280,25 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     return `${note ? `${note} • ` : ''}${amt} ${tx.currency || 'PLN'}`;
   }
 
+  private async fastOpenTargetTransaction(txId: string, targetYear: number): Promise<void> {
+    if (!txId || !this.isDesktopViewport) return;
+    if (this.activeLoadedYear === targetYear) {
+      const localTx = this.transactions.find((t) => t.id === txId);
+      if (localTx) {
+        this.pendingOpenTargetId = null;
+        await this.openTransactionOptionsModal(localTx, { skipUnsavedCheck: true });
+        return;
+      }
+    }
+
+    const seq = ++this.targetTxJumpSeq;
+    const freshTx = await this.financesService.getTransactionById(txId).catch(() => null);
+    if (seq !== this.targetTxJumpSeq || !freshTx) return;
+
+    this.pendingOpenTargetId = null;
+    await this.openTransactionOptionsModal(freshTx, { skipUnsavedCheck: true });
+  }
+
   async loadTransactionsPage(
     year: number,
     options?: { forceRefresh?: boolean; retriedTargetWithoutFilters?: boolean }
@@ -288,6 +322,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
           search: this.searchQuery,
           currency: this.currencyFilter,
           settlement: this.settlementFilter,
+          flaggedOnly: this.flaggedOnly,
           dateFrom: this.dateFrom,
           dateTo: this.dateTo,
           sortOrder: this.sortOrder,
@@ -303,12 +338,14 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
         const hasFilters =
           this.currencyFilter !== 'ALL' ||
           this.settlementFilter !== 'ALL' ||
+          this.flaggedOnly ||
           Boolean(this.dateFrom) ||
           Boolean(this.dateTo) ||
           Boolean(this.searchQuery.trim());
         if (hasFilters) {
           this.currencyFilter = 'ALL';
           this.settlementFilter = 'ALL';
+          this.flaggedOnly = false;
           this.dateFrom = '';
           this.dateTo = '';
           this.searchQuery = '';
@@ -331,9 +368,11 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
         this.scrollToHighlightedRow(targetId);
         if (this.pendingOpenTargetId === targetId) {
           this.pendingOpenTargetId = null;
-          const targetTx = this.transactions.find((t) => t.id === targetId);
-          if (targetTx) {
-            void this.openTransactionOptionsModal(targetTx, { skipUnsavedCheck: true });
+          if (!this.isDesktopWorkspaceOpen || this.desktopActiveTx?.id !== targetId) {
+            const targetTx = this.transactions.find((t) => t.id === targetId);
+            if (targetTx) {
+              void this.openTransactionOptionsModal(targetTx, { skipUnsavedCheck: true });
+            }
           }
         }
       }
@@ -407,6 +446,44 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   toggleSortOrder(): void {
     this.sortOrder = this.sortOrder === 'desc' ? 'asc' : 'desc';
     this.onFilterChange();
+  }
+
+  toggleFlaggedOnly(): void {
+    this.flaggedOnly = !this.flaggedOnly;
+    this.onFilterChange();
+  }
+
+  async toggleTransactionFlag(tx: BankTransactionRecord, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!this.canEdit || this.isArchived || !tx?.id || this.togglingFlagIds.has(tx.id)) return;
+    this.togglingFlagIds.add(tx.id);
+    try {
+      await toggleFlaggableEntity({
+        entity: tx,
+        persist: (nextFlagged) =>
+          this.financesService.setTransactionFlag(tx.id, nextFlagged, tx.year || this.stateService.activeYear),
+        toastCtrl: this.toastCtrl,
+        translate: this.translate,
+        onSuccess: (nextFlagged) => {
+          this.onDesktopTxFlagChanged(tx, nextFlagged);
+        }
+      });
+    } finally {
+      this.togglingFlagIds.delete(tx.id);
+    }
+  }
+
+  onDesktopTxFlagChanged(tx: BankTransactionRecord, nextFlagged: boolean = Boolean(tx.isFlagged)): void {
+    const localTx = this.transactions.find((t) => t.id === tx.id);
+    if (localTx && localTx !== tx) {
+      localTx.isFlagged = nextFlagged;
+    }
+    if (this.desktopActiveTx?.id === tx.id && this.desktopActiveTx !== tx) {
+      this.desktopActiveTx.isFlagged = nextFlagged;
+    }
+    if (this.flaggedOnly && !nextFlagged) {
+      void this.loadTransactionsPage(this.stateService.activeYear, { forceRefresh: true });
+    }
   }
 
   clearDateFilter(): void {
@@ -604,7 +681,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     });
     await modal.present();
     const { data, role } = await modal.onWillDismiss();
-    if (role === 'saved' || data?.savedTransaction) {
+    if (role === 'saved' || data?.savedTransaction || data?.externalChanges) {
       await this.loadTransactionsPage(this.stateService.activeYear, { forceRefresh: true });
     }
   }
@@ -622,6 +699,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
         search: this.searchQuery,
         currency: this.currencyFilter,
         settlement: this.settlementFilter,
+        flaggedOnly: this.flaggedOnly,
         dateFrom: this.dateFrom,
         dateTo: this.dateTo,
         sortOrder: this.sortOrder
@@ -631,6 +709,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
       if (this.searchQuery.trim()) activeFilters.push({ label: this.translate.instant('COMMON.SEARCH'), value: this.searchQuery.trim() });
       if (this.currencyFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.CURRENCY'), value: this.currencyFilter });
       if (this.settlementFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.STATUS'), value: this.settlementFilter });
+      if (this.flaggedOnly) activeFilters.push({ label: this.translate.instant('COMMON.FILTER'), value: this.translate.instant('FINANCES.FLAGS.ONLY_FLAGGED') });
       if (this.dateFrom) activeFilters.push({ label: this.translate.instant('COMMON.FROM'), value: this.dateFrom });
       if (this.dateTo) activeFilters.push({ label: this.translate.instant('FINANCES.DATE_TO'), value: this.dateTo });
 
