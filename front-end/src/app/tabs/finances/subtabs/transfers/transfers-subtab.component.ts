@@ -105,6 +105,19 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
         this.loadTransfers(year);
       })
     );
+
+    this.subs.push(
+      this.financesService.entityDeleted$.subscribe((ev) => {
+        if (
+          ev.kind === 'SUBLEDGER' &&
+          ev.subledgerType === 'transfers' &&
+          this.isDesktopWorkspaceOpen &&
+          this.desktopActiveTransfer?.id === ev.id
+        ) {
+          this.closeDesktopWorkspace();
+        }
+      })
+    );
   }
 
   ngOnDestroy(): void {
@@ -432,12 +445,16 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
     void this.loadTransfers(this.stateService.activeYear);
   }
 
-  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
-    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
-    if (!canClose) return;
+  private closeDesktopWorkspace(): void {
     this.isDesktopWorkspaceOpen = false;
     this.desktopActiveTransfer = undefined;
     this.clearHighlightNow();
+  }
+
+  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
+    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+    if (!canClose) return;
+    this.closeDesktopWorkspace();
     if (ev?.externalChanges) {
       await this.loadTransfers(this.stateService.activeYear);
     }

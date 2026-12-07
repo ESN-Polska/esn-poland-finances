@@ -290,6 +290,19 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
         }
       })
     );
+
+    this.subs.push(
+      this.financesService.entityDeleted$.subscribe((ev) => {
+        if (ev.kind === 'DOCUMENT') {
+          if (this.desktopCompReturnDocId === ev.id) {
+            this.desktopCompReturnDocId = undefined;
+          }
+          if (this.desktopDrawerMode === 'DOC_EDIT' && this.desktopActiveDoc?.id === ev.id) {
+            this.closeDesktopWorkspace();
+          }
+        }
+      })
+    );
   }
 
   ngOnDestroy(): void {

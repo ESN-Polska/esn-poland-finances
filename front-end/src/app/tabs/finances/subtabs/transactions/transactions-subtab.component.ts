@@ -172,6 +172,14 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
         this.loadTransactionsPage(year);
       })
     );
+
+    this.subs.push(
+      this.financesService.entityDeleted$.subscribe((ev) => {
+        if (ev.kind === 'TRANSACTION' && this.isDesktopWorkspaceOpen && this.desktopActiveTx?.id === ev.id) {
+          this.closeDesktopWorkspace();
+        }
+      })
+    );
   }
 
   ngOnDestroy(): void {
@@ -546,12 +554,16 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     void this.loadTransactionsPage(this.stateService.activeYear, { forceRefresh: true });
   }
 
-  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
-    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
-    if (!canClose) return;
+  private closeDesktopWorkspace(): void {
     this.isDesktopWorkspaceOpen = false;
     this.desktopActiveTx = undefined;
     this.clearHighlightNow();
+  }
+
+  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
+    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+    if (!canClose) return;
+    this.closeDesktopWorkspace();
     if (ev?.externalChanges) {
       await this.loadTransactionsPage(this.stateService.activeYear, { forceRefresh: true });
     }

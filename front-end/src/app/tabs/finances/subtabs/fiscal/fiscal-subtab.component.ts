@@ -118,6 +118,19 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
         this.loadFiscalReports(year);
       })
     );
+
+    this.subs.push(
+      this.financesService.entityDeleted$.subscribe((ev) => {
+        if (
+          ev.kind === 'FISCAL_DAILY_REPORT' &&
+          this.isDesktopWorkspaceOpen &&
+          this.desktopActiveMonthReport?.id === ev.parentId &&
+          this.desktopActiveDailyReport?.id === ev.id
+        ) {
+          this.closeDesktopWorkspace();
+        }
+      })
+    );
   }
 
   ngOnDestroy(): void {
@@ -480,14 +493,18 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
     this.scheduleClearHighlight();
   }
 
-  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
-    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
-    if (!canClose) return;
+  private closeDesktopWorkspace(): void {
     this.isDesktopWorkspaceOpen = false;
     this.desktopActiveMonthReport = null;
     this.desktopActiveDailyReport = undefined;
     this.desktopActiveDailyIndex = -1;
     this.clearHighlightNow();
+  }
+
+  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
+    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+    if (!canClose) return;
+    this.closeDesktopWorkspace();
     if (ev?.externalChanges) {
       await this.loadFiscalReports(this.stateService.activeYear);
     }
@@ -612,6 +629,27 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
 
               const saved = await this.financesService.saveFiscalReport(updated);
               this.replaceSavedReport(saved);
+              if (daily.id) {
+                this.financesService.notifyEntityDeleted({
+                  kind: 'FISCAL_DAILY_REPORT',
+                  id: daily.id,
+                  parentId: monthReport.id
+                });
+              }
+              if (this.isDesktopWorkspaceOpen && this.desktopActiveMonthReport?.id === monthReport.id) {
+                if (
+                  this.desktopActiveDailyReport &&
+                  (this.desktopActiveDailyReport.id === daily.id ||
+                    (!this.desktopActiveDailyReport.id && this.desktopActiveDailyIndex === index))
+                ) {
+                  this.closeDesktopWorkspace();
+                } else if (this.desktopActiveDailyReport) {
+                  this.desktopActiveMonthReport = saved;
+                  this.desktopActiveDailyIndex = (saved.dailyReports || []).findIndex(
+                    (r) => r.id === this.desktopActiveDailyReport?.id
+                  );
+                }
+              }
 
               const toast = await this.toastCtrl.create({
                 message: this.translate.instant('FINANCES.FISCAL.DELETE_SUCCESS'),
@@ -883,6 +921,9 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
               updated.reportAttachment = undefined;
               const saved = await this.financesService.saveFiscalReport(updated);
               this.replaceSavedReport(saved);
+              if (this.isDesktopWorkspaceOpen && this.desktopActiveMonthReport?.id === monthReport.id) {
+                this.desktopActiveMonthReport = saved;
+              }
 
               const toast = await this.toastCtrl.create({
                 message: this.translate.instant('FINANCES.FISCAL.ATTACHMENT_REMOVE_SUCCESS'),

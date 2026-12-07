@@ -156,6 +156,16 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
         this.loadData(year);
       })
     );
+
+    this.subs.push(
+      this.financesService.entityDeleted$.subscribe((ev) => {
+        if (ev.kind === 'SUBLEDGER' && ev.subledgerType === 'meetings') {
+          if (this.desktopDrawerMode === 'EDIT' && this.desktopActiveMeeting?.id === ev.id) {
+            this.closeDesktopWorkspace();
+          }
+        }
+      })
+    );
   }
 
   ngOnDestroy(): void {
@@ -1018,15 +1028,19 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     await this.ensureOrderedMeetingsPersisted();
   }
 
-  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
-    const editor = this.desktopDrawerMode === 'EDIT' ? this.drawerEditorRef : undefined;
-    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, editor);
-    if (!canClose) return;
+  private closeDesktopWorkspace(): void {
     this.desktopDrawerMode = null;
     this.desktopLinkedProps = null;
     this.desktopActiveMeeting = undefined;
     this.desktopDuplicateFrom = undefined;
     this.clearHighlightNow();
+  }
+
+  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
+    const editor = this.desktopDrawerMode === 'EDIT' ? this.drawerEditorRef : undefined;
+    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, editor);
+    if (!canClose) return;
+    this.closeDesktopWorkspace();
     if (ev?.externalChanges) {
       await this.loadData(this.stateService.activeYear);
     }
@@ -1353,6 +1367,12 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
             await loading.present();
             try {
               await this.financesService.deleteSubledgerItem('meetings', m.id);
+              if (
+                this.desktopDrawerMode === 'EDIT' && this.desktopActiveMeeting?.id === m.id ||
+                this.desktopDrawerMode === 'LINKED_ITEMS' && this.desktopLinkedProps?.code === m.code
+              ) {
+                this.closeDesktopWorkspace();
+              }
               this.meetings = this.meetings.filter((item) => item.id !== m.id);
               this.refreshViewModel();
               const toast = await this.toastCtrl.create({

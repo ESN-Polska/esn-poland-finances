@@ -161,6 +161,45 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
+  private collectSubtreeTargets(items: Array<DynamicBudgetGroup | BudgetLineItem> = []): {
+    groups: Set<DynamicBudgetGroup>;
+    codes: Set<string>;
+  } {
+    const groups = new Set<DynamicBudgetGroup>();
+    const codes = new Set<string>();
+    const visit = (list: Array<DynamicBudgetGroup | BudgetLineItem>) => {
+      for (const item of list || []) {
+        if (isBudgetGroup(item)) {
+          groups.add(item);
+          visit(item.items || []);
+        } else if (isBudgetLine(item) && item.code) {
+          codes.add(item.code);
+        }
+      }
+    };
+    visit(items);
+    return { groups, codes };
+  }
+
+  private closeDrawerIfTargetingSubtree(targets: { groups: Set<DynamicBudgetGroup>; codes: Set<string> }): void {
+    if (!this.desktopDrawerMode) return;
+    if (
+      (this.desktopDrawerMode === 'GROUP_EDIT' && this.desktopGroupEditProps?.group && targets.groups.has(this.desktopGroupEditProps.group)) ||
+      (this.desktopDrawerMode === 'LINE_EDIT' && this.desktopLineEditProps?.lineItem?.code && targets.codes.has(this.desktopLineEditProps.lineItem.code)) ||
+      (this.desktopDrawerMode === 'LINE_DETAILS' &&
+        ((this.desktopLineDetailsProps?.group && targets.groups.has(this.desktopLineDetailsProps.group)) ||
+          (this.desktopLineDetailsProps?.line?.code && targets.codes.has(this.desktopLineDetailsProps.line.code)))) ||
+      (this.desktopDrawerMode === 'LINKED_ITEMS' &&
+        ((this.desktopLinkedProps?.code && targets.codes.has(this.desktopLinkedProps.code)) ||
+          (this.desktopLinkedProps?.targets || []).some((t: any) => t?.code && targets.codes.has(t.code)))) ||
+      (this.desktopDrawerMode === 'REMOVAL_EDIT' &&
+        ((this.desktopRemovalProps?.group && targets.groups.has(this.desktopRemovalProps.group)) ||
+          (this.desktopRemovalProps?.code && targets.codes.has(this.desktopRemovalProps.code))))
+    ) {
+      this.closeDesktopDrawerState();
+    }
+  }
+
   private closeDesktopDrawerState(): void {
     this.desktopDrawerMode = null;
     this.desktopLinkedProps = null;
@@ -1691,6 +1730,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
           role: 'destructive',
           handler: async () => {
             this.budget!.outOfBudgetCodes = this.outOfBudgetCodes.filter((c) => c.code !== item.code);
+            this.closeDrawerIfTargetingSubtree({ groups: new Set(), codes: new Set(item.code ? [item.code] : []) });
             await this.saveBudgetChanges();
           }
         }
@@ -1844,12 +1884,17 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
           text: this.translate.instant('COMMON.DELETE'),
           role: 'destructive',
           handler: async () => {
+            const subtreeTargets = this.collectSubtreeTargets([
+              ...(category.revenues?.items || []),
+              ...(category.expenses?.items || [])
+            ]);
             if (this.isAmending) {
               this.amendmentWorkingCategories = this.amendmentWorkingCategories.filter((c) => c.id !== category.id);
               this.amendmentWorkingCategories.forEach((cat, idx) => {
                 cat.displayOrder = idx;
                 cat.number = idx + 1;
               });
+              this.closeDrawerIfTargetingSubtree(subtreeTargets);
               this.refreshWorkingAmendmentState();
             } else if (this.budget) {
               this.budget.categories = (this.budget.categories || []).filter((c) => c.id !== category.id);
@@ -1857,6 +1902,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
                 cat.displayOrder = idx;
                 cat.number = idx + 1;
               });
+              this.closeDrawerIfTargetingSubtree(subtreeTargets);
               this.budget.recalculateTotals();
               await this.saveBudgetChanges();
             }
@@ -2083,6 +2129,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
           role: 'destructive',
           handler: async () => {
             targetContainer.items = (targetContainer.items || []).filter((it) => it !== group);
+            this.closeDrawerIfTargetingSubtree(this.collectSubtreeTargets([group]));
             if (this.isAmending) {
               this.refreshWorkingAmendmentState();
             } else {
@@ -2439,6 +2486,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
           role: 'destructive',
           handler: async () => {
             targetContainer.items = (targetContainer.items || []).filter((it) => !isBudgetLine(it) || it.code !== lineItem.code);
+            this.closeDrawerIfTargetingSubtree({ groups: new Set(), codes: new Set(lineItem.code ? [lineItem.code] : []) });
             if (this.isAmending) {
               this.refreshWorkingAmendmentState();
             } else if (this.budget) {

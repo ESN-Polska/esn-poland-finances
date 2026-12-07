@@ -120,6 +120,19 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
         }
       })
     );
+
+    this.subs.push(
+      this.financesService.entityDeleted$.subscribe((ev) => {
+        if (
+          ev.kind === 'SUBLEDGER' &&
+          ev.subledgerType === 'advances' &&
+          this.isDesktopWorkspaceOpen &&
+          this.desktopActiveAdvance?.id === ev.id
+        ) {
+          this.closeDesktopWorkspace();
+        }
+      })
+    );
   }
 
   ngOnDestroy(): void {
@@ -589,12 +602,16 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     void this.loadAdvances(this.stateService.activeYear);
   }
 
-  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
-    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
-    if (!canClose) return;
+  private closeDesktopWorkspace(): void {
     this.isDesktopWorkspaceOpen = false;
     this.desktopActiveAdvance = undefined;
     this.clearHighlightNow();
+  }
+
+  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
+    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+    if (!canClose) return;
+    this.closeDesktopWorkspace();
     if (ev?.externalChanges) {
       await this.loadAdvances(this.stateService.activeYear);
     }

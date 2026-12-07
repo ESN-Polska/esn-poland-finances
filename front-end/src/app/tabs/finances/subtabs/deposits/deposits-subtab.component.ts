@@ -104,6 +104,19 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
         this.loadDeposits(year);
       })
     );
+
+    this.subs.push(
+      this.financesService.entityDeleted$.subscribe((ev) => {
+        if (
+          ev.kind === 'SUBLEDGER' &&
+          ev.subledgerType === 'deposits' &&
+          this.isDesktopWorkspaceOpen &&
+          this.desktopActiveDeposit?.id === ev.id
+        ) {
+          this.closeDesktopWorkspace();
+        }
+      })
+    );
   }
 
   ngOnDestroy(): void {
@@ -456,12 +469,16 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
-  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
-    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
-    if (!canClose) return;
+  private closeDesktopWorkspace(): void {
     this.isDesktopWorkspaceOpen = false;
     this.desktopActiveDeposit = undefined;
     this.clearHighlightNow();
+  }
+
+  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
+    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+    if (!canClose) return;
+    this.closeDesktopWorkspace();
     if (ev?.externalChanges) {
       await this.loadDeposits(this.stateService.activeYear);
     }

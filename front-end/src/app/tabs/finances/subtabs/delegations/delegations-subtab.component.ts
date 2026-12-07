@@ -125,6 +125,19 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
         }
       })
     );
+
+    this.subs.push(
+      this.financesService.entityDeleted$.subscribe((ev) => {
+        if (
+          ev.kind === 'SUBLEDGER' &&
+          ev.subledgerType === 'delegations' &&
+          this.isDesktopWorkspaceOpen &&
+          this.desktopActiveDelegation?.id === ev.id
+        ) {
+          this.closeDesktopWorkspace();
+        }
+      })
+    );
   }
 
   ngOnDestroy(): void {
@@ -656,13 +669,17 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     void this.loadDelegations(this.stateService.activeYear);
   }
 
-  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
-    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
-    if (!canClose) return;
+  private closeDesktopWorkspace(): void {
     this.isDesktopWorkspaceOpen = false;
     this.desktopActiveDelegation = undefined;
     this.desktopActiveAttachments = [];
     this.clearHighlightNow();
+  }
+
+  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
+    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+    if (!canClose) return;
+    this.closeDesktopWorkspace();
     if (ev?.externalChanges) {
       await this.loadDelegations(this.stateService.activeYear);
     }
