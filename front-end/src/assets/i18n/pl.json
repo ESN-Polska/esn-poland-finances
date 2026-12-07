@@ -1676,6 +1676,8 @@
       "FILTER_NEEDS_CODING": "Do zakodowania",
       "FILTER_MANUAL": "Spoza KSeF (ręczne)",
       "FILTER_MORE_LABEL": "Filtr",
+      "DUPLICATE_BANNER_KSEF": "Możliwy duplikat: inny dokument z takim samym numerem KSeF istnieje już w rejestrze.",
+      "DUPLICATE_BANNER_MATCH": "Możliwy duplikat: podobny dokument istnieje już w rejestrze.",
       "SYNC_KSEF_BTN": "Synchronizuj KSeF",
       "KSEF_SYNCING": "Synchronizacja KSeF...",
       "KSEF_SYNCING_PROGRESS": "Pobieranie faktur z KSeF... ({{seconds}}s)",

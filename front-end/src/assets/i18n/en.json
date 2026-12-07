@@ -1676,6 +1676,8 @@
       "FILTER_NEEDS_CODING": "Needs coding",
       "FILTER_MANUAL": "Non-KSeF (manual)",
       "FILTER_MORE_LABEL": "Filter",
+      "DUPLICATE_BANNER_KSEF": "Possible duplicate: another document with the same KSeF number already exists in the registry.",
+      "DUPLICATE_BANNER_MATCH": "Possible duplicate: a similar document already exists in the registry.",
       "SYNC_KSEF_BTN": "Sync KSeF",
       "KSEF_SYNCING": "Syncing KSeF...",
       "KSEF_SYNCING_PROGRESS": "Syncing invoices from KSeF... ({{seconds}}s)",
