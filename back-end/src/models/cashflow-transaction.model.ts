@@ -1,5 +1,6 @@
 import { Resource } from 'idea-toolbox';
 import { Currency } from './financial-request.model';
+import { matchesSearch, normalizeSearchText } from './search.util';
 
 export type BankTransactionDirection = 'INFLOW' | 'OUTFLOW';
 export type TransactionReconciliationStatus = 'UNLINKED' | 'MATCHED' | 'DISCREPANCY' | 'DIRECT_CODED';
@@ -134,6 +135,7 @@ export class BankTransactionRecord extends Resource {
     this.recomputeReconciliationStatus();
 
     this.notes = this.clean(x.notes, String, '');
+    this.isFlagged = Boolean(x.isFlagged);
     if (x.isBankFeeOrInterest !== undefined) {
       this.isBankFeeOrInterest = Boolean(x.isBankFeeOrInterest);
     }
@@ -173,6 +175,8 @@ export class BankTransactionRecord extends Resource {
 
   notes?: string;
   isBankFeeOrInterest?: boolean;
+  /** Operational flag marker for transactions needing follow-up or review */
+  isFlagged?: boolean;
 
   get counterparty(): string {
     return this.partyName;
@@ -332,4 +336,80 @@ export class BankTransactionRecord extends Resource {
     const datePart = String(bookingDate || '').trim().substring(0, 10).replace(/-/g, '');
     return `tx_${Math.abs(hash).toString(36)}_${datePart}_${Math.abs(Math.round((Number(amount) || 0) * 100))}`;
   }
+}
+
+export interface TransactionFilterParams {
+  currency?: string;
+  settlement?: string;
+  flaggedOnly?: boolean;
+  dateFrom?: string;
+  dateTo?: string;
+  search?: string;
+}
+
+/**
+ * Pure filter predicate used by both paginated transaction endpoints and exports.
+ */
+export function filterBankTransactionRecords(
+  records: BankTransactionRecord[],
+  params: TransactionFilterParams
+): BankTransactionRecord[] {
+  const currencyFilter = String(params.currency || 'ALL').toUpperCase();
+  const settlementFilter = String(params.settlement || 'ALL').toUpperCase();
+  const dateFrom = String(params.dateFrom || '').trim().substring(0, 10);
+  const dateTo = String(params.dateTo || '').trim().substring(0, 10);
+
+  let list = records;
+  if (currencyFilter !== 'ALL') {
+    list = list.filter((t) => t.currency === currencyFilter);
+  }
+
+  if (settlementFilter === 'SETTLED') {
+    list = list.filter((t) => t.settlementStatus === 'SETTLED');
+  } else if (settlementFilter === 'DISCREPANCY') {
+    list = list.filter((t) => t.reconciliationStatus === 'DISCREPANCY');
+  } else if (settlementFilter === 'UNSETTLED') {
+    list = list.filter((t) => t.settlementStatus !== 'SETTLED');
+  }
+
+  if (params.flaggedOnly) {
+    list = list.filter((t) => Boolean(t.isFlagged));
+  }
+
+  if (dateFrom) {
+    list = list.filter((t) => {
+      const txDate = (t.bookingDate || t.operationDate || t.valueDate || '').substring(0, 10);
+      return Boolean(txDate) && txDate >= dateFrom;
+    });
+  }
+
+  if (dateTo) {
+    list = list.filter((t) => {
+      const txDate = (t.bookingDate || t.operationDate || t.valueDate || '').substring(0, 10);
+      return Boolean(txDate) && txDate <= dateTo;
+    });
+  }
+
+  const normalizedSearch = normalizeSearchText(params.search || '');
+  if (!normalizedSearch) return list;
+
+  return list.filter(
+    (t) =>
+      matchesSearch(t.partyName, normalizedSearch) ||
+      matchesSearch(t.counterparty, normalizedSearch) ||
+      matchesSearch(t.transferTitle, normalizedSearch) ||
+      matchesSearch(t.title, normalizedSearch) ||
+      matchesSearch(t.directBudgetLineCode, normalizedSearch) ||
+      matchesSearch(t.notes, normalizedSearch) ||
+      Boolean(
+        t.settlements?.some(
+          (s) => matchesSearch(s.targetLabel, normalizedSearch) || matchesSearch(s.notes, normalizedSearch)
+        )
+      ) ||
+      Boolean(
+        t.directCodeSplits?.some(
+          (sp) => matchesSearch(sp.code, normalizedSearch) || matchesSearch(sp.description, normalizedSearch)
+        )
+      )
+  );
 }

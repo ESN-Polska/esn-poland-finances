@@ -1,13 +1,13 @@
 import { DynamoDB, HandledError, ResourceController } from 'idea-aws';
-import { BankTransactionRecord } from '../models/cashflow-transaction.model';
+import { BankTransactionRecord, filterBankTransactionRecords } from '../models/cashflow-transaction.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { syncTransactionToTargets } from '../services/financesSync';
 import { importCashflowTransactions } from '../services/cashflowImport';
 import { resolveNbpEurRateBeforeDate } from '../services/nbpExchangeRate';
 import { assertYearOpenForMutation } from '../services/closedYearGuard';
-import { matchesSearch, normalizeSearchText } from '../models/search.util';
 import { paginateItems, parsePaginationParams } from '../utils/pagination';
+import { handleSetEntityFlag } from '../utils/flagUpdate';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
@@ -100,60 +100,14 @@ class CashflowTransactionsRC extends ResourceController {
 
   private filterTransactions(records: BankTransactionRecord[], search: string): BankTransactionRecord[] {
     const q = this.queryParams || {};
-    const currencyFilter = String(q.currency || 'ALL').toUpperCase();
-    const settlementFilter = String(q.settlement || 'ALL').toUpperCase();
-    const dateFrom = String(q.dateFrom || '').trim().substring(0, 10);
-    const dateTo = String(q.dateTo || '').trim().substring(0, 10);
-
-    let list = records;
-    if (currencyFilter !== 'ALL') {
-      list = list.filter((t) => t.currency === currencyFilter);
-    }
-
-    if (settlementFilter === 'SETTLED') {
-      list = list.filter((t) => t.settlementStatus === 'SETTLED');
-    } else if (settlementFilter === 'DISCREPANCY') {
-      list = list.filter((t) => t.reconciliationStatus === 'DISCREPANCY');
-    } else if (settlementFilter === 'UNSETTLED') {
-      list = list.filter((t) => t.settlementStatus !== 'SETTLED');
-    }
-
-    if (dateFrom) {
-      list = list.filter((t) => {
-        const txDate = (t.bookingDate || t.operationDate || t.valueDate || '').substring(0, 10);
-        return Boolean(txDate) && txDate >= dateFrom;
-      });
-    }
-
-    if (dateTo) {
-      list = list.filter((t) => {
-        const txDate = (t.bookingDate || t.operationDate || t.valueDate || '').substring(0, 10);
-        return Boolean(txDate) && txDate <= dateTo;
-      });
-    }
-
-    const normalizedSearch = normalizeSearchText(search);
-    if (!normalizedSearch) return list;
-
-    return list.filter(
-      (t) =>
-        matchesSearch(t.partyName, normalizedSearch) ||
-        matchesSearch(t.counterparty, normalizedSearch) ||
-        matchesSearch(t.transferTitle, normalizedSearch) ||
-        matchesSearch(t.title, normalizedSearch) ||
-        matchesSearch(t.directBudgetLineCode, normalizedSearch) ||
-        matchesSearch(t.notes, normalizedSearch) ||
-        Boolean(
-          t.settlements?.some(
-            (s) => matchesSearch(s.targetLabel, normalizedSearch) || matchesSearch(s.notes, normalizedSearch)
-          )
-        ) ||
-        Boolean(
-          t.directCodeSplits?.some(
-            (sp) => matchesSearch(sp.code, normalizedSearch) || matchesSearch(sp.description, normalizedSearch)
-          )
-        )
-    );
+    return filterBankTransactionRecords(records, {
+      currency: q.currency,
+      settlement: q.settlement,
+      flaggedOnly: q.flaggedOnly === '1' || q.flaggedOnly === 'true',
+      dateFrom: q.dateFrom,
+      dateTo: q.dateTo,
+      search
+    });
   }
 
   protected async getResources(forcedYear?: number): Promise<any> {
@@ -234,6 +188,24 @@ class CashflowTransactionsRC extends ResourceController {
 
   protected async putResources(): Promise<any> {
     return this.putResource();
+  }
+
+  protected async patchResources(): Promise<any> {
+    return this.patchResource();
+  }
+
+  protected async patchResource(): Promise<any> {
+    return handleSetEntityFlag({
+      ddb,
+      tableName: DDB_TABLES.transactions,
+      configurations: this.configurations,
+      id: (this.pathParameters as any)?.id,
+      body: this.body,
+      notFoundMessage: 'Transaction not found',
+      setReturnStatusCode: (code) => {
+        this.returnStatusCode = code;
+      }
+    });
   }
 
   protected async putResource(): Promise<any> {

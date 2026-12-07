@@ -1,9 +1,7 @@
 import { DynamoDB, HandledError, ResourceController, S3 } from 'idea-aws';
 import {
   DocumentRecord,
-  evaluateDocumentReconciliation,
-  isDocumentNeedingCoding,
-  isDocumentOverdue
+  filterDocumentRecords
 } from '../models/accounting-document.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
@@ -15,6 +13,7 @@ import { runDocumentAttachmentOcr } from '../services/documentOcrService';
 import { cleanupRemovedAttachmentsFromS3, cleanupUnreferencedAttachmentsFromS3 } from '../services/attachmentCleanup';
 import { matchesSearch, normalizeSearchText } from '../models/search.util';
 import { paginateItems, parsePaginationParams } from '../utils/pagination';
+import { handleSetEntityFlag } from '../utils/flagUpdate';
 import { signS3GetUrl } from '../services/s3SignedUrls';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
@@ -153,90 +152,20 @@ class AccountingDocumentsRC extends ResourceController {
     return this.configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
   }
 
-  private getDocStatus(d: DocumentRecord): 'PAID' | 'PARTIALLY_PAID' | 'UNPAID' | 'DISCREPANCY' {
-    return evaluateDocumentReconciliation(d, this.isGrossCalculationMode()).status;
-  }
-
   private filterDocuments(records: DocumentRecord[], search: string): DocumentRecord[] {
     const q = this.queryParams || {};
-    const typeFilter = String(q.type || 'ALL').toUpperCase();
-    const statusFilter = String(q.status || 'ALL').toUpperCase();
-    const extraFilter = String(q.extra || 'ALL').toUpperCase();
-    const currencyFilter = String(q.currency || 'ALL').toUpperCase();
-    const dateFrom = String(q.dateFrom || '').trim().substring(0, 10);
-    const dateTo = String(q.dateTo || '').trim().substring(0, 10);
-
-    let list = records;
-    if (typeFilter === 'COST') {
-      list = list.filter((d) => (d.documentType || 'COST') === 'COST');
-    } else if (typeFilter === 'REVENUE') {
-      list = list.filter((d) => d.documentType === 'REVENUE');
-    }
-
-    if (currencyFilter !== 'ALL') {
-      list = list.filter((d) => (d.currency || 'PLN').toUpperCase() === currencyFilter);
-    }
-
-    if (statusFilter === 'PAID') {
-      list = list.filter((d) => this.getDocStatus(d) === 'PAID');
-    } else if (statusFilter === 'PARTIALLY_PAID') {
-      list = list.filter((d) => this.getDocStatus(d) === 'PARTIALLY_PAID');
-    } else if (statusFilter === 'DISCREPANCY') {
-      list = list.filter((d) => this.getDocStatus(d) === 'DISCREPANCY');
-    } else if (statusFilter === 'UNPAID') {
-      list = list.filter((d) => this.getDocStatus(d) === 'UNPAID');
-    } else if (statusFilter === 'UNPAID_WITH_DEADLINE') {
-      list = list.filter((d) => {
-        const st = this.getDocStatus(d);
-        return (st === 'UNPAID' || st === 'PARTIALLY_PAID') && Boolean((d.paymentDeadline || '').trim());
-      });
-    } else if (statusFilter === 'OVERDUE') {
-      const todayIso = getWarsawTodayIso();
-      const isGross = this.isGrossCalculationMode();
-      list = list.filter((d) => isDocumentOverdue(d, isGross, todayIso));
-    }
-
-    if (extraFilter === 'NEEDS_CODING') {
-      list = list.filter((d) => isDocumentNeedingCoding(d));
-    } else if (extraFilter === 'KSEF') {
-      list = list.filter((d) => d.source === 'KSEF' || Boolean(d.ksefNumber));
-    } else if (extraFilter === 'MANUAL') {
-      list = list.filter((d) => d.source !== 'KSEF' && !d.ksefNumber);
-    }
-
-    if (dateFrom) {
-      list = list.filter((d) => {
-        const docDate = (d.issuedOn || d.saleDate || '').substring(0, 10);
-        return Boolean(docDate) && docDate >= dateFrom;
-      });
-    }
-
-    if (dateTo) {
-      list = list.filter((d) => {
-        const docDate = (d.issuedOn || d.saleDate || '').substring(0, 10);
-        return Boolean(docDate) && docDate <= dateTo;
-      });
-    }
-
-    const normalizedSearch = normalizeSearchText(search);
-    if (!normalizedSearch) return list;
-
-    return list.filter(
-      (d) =>
-        matchesSearch(d.invoiceNumber, normalizedSearch) ||
-        matchesSearch(d.ksefNumber, normalizedSearch) ||
-        matchesSearch(d.issuedBy, normalizedSearch) ||
-        matchesSearch(d.issuedByTaxId, normalizedSearch) ||
-        matchesSearch(d.issuedTo, normalizedSearch) ||
-        matchesSearch(d.issuedToTaxId, normalizedSearch) ||
-        matchesSearch(d.notes, normalizedSearch) ||
-        matchesSearch(d.workingNotes, normalizedSearch) ||
-        d.codeAllocations?.some(
-          (a) =>
-            matchesSearch(a.code || a.linkedCode, normalizedSearch) ||
-            matchesSearch(a.description, normalizedSearch)
-        )
-    );
+    return filterDocumentRecords(records, {
+      type: q.type,
+      status: q.status,
+      extra: q.extra,
+      currency: q.currency,
+      flaggedOnly: q.flaggedOnly === '1' || q.flaggedOnly === 'true',
+      dateFrom: q.dateFrom,
+      dateTo: q.dateTo,
+      search,
+      isGrossMode: this.isGrossCalculationMode(),
+      todayIso: getWarsawTodayIso()
+    });
   }
 
   protected async getResources(forcedYear?: number): Promise<any> {
@@ -365,6 +294,24 @@ class AccountingDocumentsRC extends ResourceController {
 
   protected async putResources(): Promise<any> {
     return this.putResource();
+  }
+
+  protected async patchResources(): Promise<any> {
+    return this.patchResource();
+  }
+
+  protected async patchResource(): Promise<any> {
+    return handleSetEntityFlag({
+      ddb,
+      tableName: DDB_TABLES.documents,
+      configurations: this.configurations,
+      id: (this.pathParameters as any)?.id,
+      body: this.body,
+      notFoundMessage: 'Document not found',
+      setReturnStatusCode: (code) => {
+        this.returnStatusCode = code;
+      }
+    });
   }
 
   protected async postResource(): Promise<any> {

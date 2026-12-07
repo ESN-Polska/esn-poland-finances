@@ -1,6 +1,7 @@
 import { Resource } from 'idea-toolbox';
 import { Currency } from './financial-request.model';
 import { normalizeTaxId } from './nip.util';
+import { matchesSearch, normalizeSearchText } from './search.util';
 
 export const NBP_TABLE_A_OTHER_CURRENCIES = [
   'AUD', 'BRL', 'CAD', 'CHF', 'CLP', 'CNY', 'CZK', 'DKK', 'GBP', 'HKD',
@@ -256,6 +257,108 @@ export function isDocumentOverdue(
   return /^\d{4}-\d{2}-\d{2}$/.test(deadline) && deadline < todayIso;
 }
 
+export interface DocumentFilterParams {
+  type?: string;
+  status?: string;
+  extra?: string;
+  currency?: string;
+  flaggedOnly?: boolean;
+  dateFrom?: string;
+  dateTo?: string;
+  search?: string;
+  isGrossMode?: boolean;
+  todayIso?: string;
+}
+
+/**
+ * Pure filter predicate used by both paginated document endpoints and exports.
+ */
+export function filterDocumentRecords(records: DocumentRecord[], params: DocumentFilterParams): DocumentRecord[] {
+  const typeFilter = String(params.type || 'ALL').toUpperCase();
+  const statusFilter = String(params.status || 'ALL').toUpperCase();
+  const extraFilter = String(params.extra || 'ALL').toUpperCase();
+  const currencyFilter = String(params.currency || 'ALL').toUpperCase();
+  const dateFrom = String(params.dateFrom || '').trim().substring(0, 10);
+  const dateTo = String(params.dateTo || '').trim().substring(0, 10);
+  const isGross = Boolean(params.isGrossMode);
+  const getDocStatus = (d: DocumentRecord) => evaluateDocumentReconciliation(d, isGross).status;
+
+  let list = records;
+  if (typeFilter === 'COST') {
+    list = list.filter((d) => (d.documentType || 'COST') === 'COST');
+  } else if (typeFilter === 'REVENUE') {
+    list = list.filter((d) => d.documentType === 'REVENUE');
+  }
+
+  if (currencyFilter !== 'ALL') {
+    list = list.filter((d) => (d.currency || 'PLN').toUpperCase() === currencyFilter);
+  }
+
+  if (params.flaggedOnly) {
+    list = list.filter((d) => Boolean(d.isFlagged));
+  }
+
+  if (statusFilter === 'PAID') {
+    list = list.filter((d) => getDocStatus(d) === 'PAID');
+  } else if (statusFilter === 'PARTIALLY_PAID') {
+    list = list.filter((d) => getDocStatus(d) === 'PARTIALLY_PAID');
+  } else if (statusFilter === 'DISCREPANCY') {
+    list = list.filter((d) => getDocStatus(d) === 'DISCREPANCY');
+  } else if (statusFilter === 'UNPAID') {
+    list = list.filter((d) => getDocStatus(d) === 'UNPAID');
+  } else if (statusFilter === 'UNPAID_WITH_DEADLINE') {
+    list = list.filter((d) => {
+      const st = getDocStatus(d);
+      return (st === 'UNPAID' || st === 'PARTIALLY_PAID') && Boolean((d.paymentDeadline || '').trim());
+    });
+  } else if (statusFilter === 'OVERDUE') {
+    const todayIso = params.todayIso || new Date().toISOString().substring(0, 10);
+    list = list.filter((d) => isDocumentOverdue(d, isGross, todayIso));
+  }
+
+  if (extraFilter === 'NEEDS_CODING') {
+    list = list.filter((d) => isDocumentNeedingCoding(d));
+  } else if (extraFilter === 'KSEF') {
+    list = list.filter((d) => d.source === 'KSEF' || Boolean(d.ksefNumber));
+  } else if (extraFilter === 'MANUAL') {
+    list = list.filter((d) => d.source !== 'KSEF' && !d.ksefNumber);
+  }
+
+  if (dateFrom) {
+    list = list.filter((d) => {
+      const docDate = (d.issuedOn || d.saleDate || '').substring(0, 10);
+      return Boolean(docDate) && docDate >= dateFrom;
+    });
+  }
+
+  if (dateTo) {
+    list = list.filter((d) => {
+      const docDate = (d.issuedOn || d.saleDate || '').substring(0, 10);
+      return Boolean(docDate) && docDate <= dateTo;
+    });
+  }
+
+  const normalizedSearch = normalizeSearchText(params.search || '');
+  if (!normalizedSearch) return list;
+
+  return list.filter(
+    (d) =>
+      matchesSearch(d.invoiceNumber, normalizedSearch) ||
+      matchesSearch(d.ksefNumber, normalizedSearch) ||
+      matchesSearch(d.issuedBy, normalizedSearch) ||
+      matchesSearch(d.issuedByTaxId, normalizedSearch) ||
+      matchesSearch(d.issuedTo, normalizedSearch) ||
+      matchesSearch(d.issuedToTaxId, normalizedSearch) ||
+      matchesSearch(d.notes, normalizedSearch) ||
+      matchesSearch(d.workingNotes, normalizedSearch) ||
+      d.codeAllocations?.some(
+        (a) =>
+          matchesSearch(a.code || a.linkedCode, normalizedSearch) ||
+          matchesSearch(a.description, normalizedSearch)
+      )
+  );
+}
+
 export interface DocumentThirdParty {
   name?: string;
   taxId?: string;
@@ -415,6 +518,8 @@ export class DocumentRecord extends Resource {
   notes?: string;
   /** Separate working remarks / notes displayed in the table column */
   workingNotes?: string;
+  /** Operational flag marker for items needing follow-up or review */
+  isFlagged?: boolean;
   createdAt: string;
   updatedAt: string;
   createdBy?: string;
@@ -735,6 +840,7 @@ export class DocumentRecord extends Resource {
 
     this.notes = this.clean(x.notes, String, '');
     this.workingNotes = this.clean(x.workingNotes, String, '');
+    this.isFlagged = Boolean(x.isFlagged);
     this.createdAt = this.clean(x.createdAt, String, new Date().toISOString());
     this.updatedAt = this.clean(x.updatedAt, String, new Date().toISOString());
     this.createdBy = this.clean(x.createdBy, String, '');

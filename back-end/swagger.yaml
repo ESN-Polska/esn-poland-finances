@@ -982,6 +982,14 @@ paths:
       responses:
         200:
           description: Accounting document or year list
+    patch:
+      summary: Partially update an accounting document (e.g. toggle operational flag)
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Updated flag state
     delete:
       summary: Delete an accounting document
       tags: [Finances]
@@ -1204,6 +1212,14 @@ paths:
       responses:
         200:
           description: Bank transaction or year list
+    patch:
+      summary: Partially update a cashflow transaction (e.g. toggle operational flag)
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Updated flag state
     delete:
       summary: Delete a cashflow transaction
       tags: [Finances]
