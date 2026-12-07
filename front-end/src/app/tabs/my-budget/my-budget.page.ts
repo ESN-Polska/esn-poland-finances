@@ -37,6 +37,8 @@ export class MyBudgetPage implements OnInit {
   public loading: boolean = true;
   public loadingItems: boolean = false;
   public previewAll: boolean = false;
+  public readonly skeletonKpiTiles = [1, 2, 3];
+  public readonly skeletonLineRows = [1, 2, 3];
 
   public subBudgets: MeetingRecord[] = [];
   public selectedMeetingId: string = '';
@@ -108,10 +110,54 @@ export class MyBudgetPage implements OnInit {
     this.filterLineCode = null;
   };
 
+  private applySubBudgetContexts(subBudgets: MeetingRecord[]): void {
+    this.subBudgets = subBudgets;
+    if (this.subBudgets.length > 0) {
+      const keep = this.subBudgets.find((m) => m.id === this.selectedMeetingId);
+      this.selectedMeetingId = (keep || this.subBudgets[0]).id;
+      this.filterLineCode = null;
+    } else {
+      this.selectedMeetingId = '';
+      this.executionItems = [];
+      this.infoItems = [];
+    }
+  }
+
   public async loadInitial(): Promise<void> {
+    const adminPreviewPreferred =
+      !this.previewAll &&
+      this.canPreviewAll &&
+      this.contextsService.isAdminPreviewEnabled('BUDGET') &&
+      Boolean(this.contextsService.currentContexts?.hasAnySubBudgets) &&
+      (this.contextsService.isIgnoringAssignedInPreview ||
+        (this.contextsService.currentContexts?.subBudgets?.length || 0) === 0);
+
+    if (adminPreviewPreferred) {
+      this.previewAll = true;
+    }
+
+    const cached = this.previewAll
+      ? this.contextsService.currentPreviewContexts
+      : !this.contextsService.isIgnoringAssignedInPreview
+        ? this.contextsService.currentContexts
+        : null;
+
+    if (cached) {
+      this.applySubBudgetContexts(cached.subBudgets || []);
+      this.loading = false;
+      if (this.subBudgets.length > 0) {
+        await this.loadItemsForSelection();
+      }
+      return;
+    }
+
     this.loading = true;
     try {
-      let res = await this.contextsService.fetchContexts({ previewAll: this.previewAll });
+      let res = this.previewAll
+        ? await this.contextsService.fetchContexts({ previewAll: true })
+        : (await this.contextsService.ensureLoaded()) ||
+          (await this.contextsService.fetchContexts({ previewAll: false }));
+
       const ignorePersonal = !this.previewAll && this.contextsService.isIgnoringAssignedInPreview;
       let subBudgets = ignorePersonal ? [] : res.subBudgets || [];
       if (
@@ -125,16 +171,10 @@ export class MyBudgetPage implements OnInit {
         res = await this.contextsService.fetchContexts({ previewAll: true });
         subBudgets = res.subBudgets || [];
       }
-      this.subBudgets = subBudgets;
+      this.applySubBudgetContexts(subBudgets);
+      this.loading = false;
       if (this.subBudgets.length > 0) {
-        const keep = this.subBudgets.find((m) => m.id === this.selectedMeetingId);
-        this.selectedMeetingId = (keep || this.subBudgets[0]).id;
-        this.filterLineCode = null;
         await this.loadItemsForSelection();
-      } else {
-        this.selectedMeetingId = '';
-        this.executionItems = [];
-        this.infoItems = [];
       }
     } finally {
       this.loading = false;

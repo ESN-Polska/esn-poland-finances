@@ -195,7 +195,28 @@
       font-size: 0.84rem;
       vertical-align: middle;
     }
+
+    &.skeletonRow {
+      &:hover {
+        background: transparent;
+      }
+
+      td {
+        padding: 12px;
+      }
+
+      ion-skeleton-text {
+        --border-radius: 6px;
+        margin: 0;
+      }
+    }
   }
+}
+
+.skeletonTitleStack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .colDate {

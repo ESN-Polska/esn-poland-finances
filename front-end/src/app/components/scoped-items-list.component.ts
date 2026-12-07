@@ -23,7 +23,8 @@ import { ProtectedAttachmentDirective } from '../common/protected-attachment.dir
             <h3>{{ title }}</h3>
             <p *ngIf="subtitle">{{ subtitle }}</p>
           </div>
-          <span class="countChip">{{ filteredItems.length }}</span>
+          <span class="countChip" *ngIf="!loading">{{ filteredItems.length }}</span>
+          <ion-skeleton-text *ngIf="loading" [animated]="true" style="width: 28px; height: 20px; border-radius: 999px; margin: 0;"></ion-skeleton-text>
         </div>
 
         <div class="scopedControls">
@@ -96,7 +97,40 @@ import { ProtectedAttachmentDirective } from '../common/protected-attachment.dir
         </div>
       </div>
 
-      <div class="tableWrapper" *ngIf="filteredItems.length > 0; else emptyTpl">
+      <div class="tableWrapper" *ngIf="loading" aria-busy="true">
+        <table class="scopedTable">
+          <thead>
+            <tr>
+              <th style="width: 110px">{{ 'COMMON.DATE' | translate }}</th>
+              <th style="width: 120px" *ngIf="showTypeColumn">{{ 'COMMON.TYPE' | translate }}</th>
+              <th class="colPayStatus" style="width: 1%" *ngIf="paymentStatusDisplay === 'COLUMN'">{{ 'PORTAL.PAYMENT_STATUS_COL' | translate }}</th>
+              <th>{{ 'PORTAL.DESCRIPTION_COL' | translate }}</th>
+              <th style="width: 110px" *ngIf="showCodeColumn">{{ 'COMMON.CODE' | translate }}</th>
+              <th style="text-align: right; width: 145px">{{ 'COMMON.AMOUNT' | translate }}</th>
+              <th style="text-align: right; width: 84px">{{ 'PORTAL.FILES_COL' | translate }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let _ of skeletonRows" class="skeletonRow">
+              <td><ion-skeleton-text [animated]="true" style="width: 78px; height: 14px;"></ion-skeleton-text></td>
+              <td *ngIf="showTypeColumn"><ion-skeleton-text [animated]="true" style="width: 86px; height: 22px; border-radius: 999px;"></ion-skeleton-text></td>
+              <td *ngIf="paymentStatusDisplay === 'COLUMN'"><ion-skeleton-text [animated]="true" style="width: 82px; height: 22px; border-radius: 999px;"></ion-skeleton-text></td>
+              <td>
+                <div class="skeletonTitleStack">
+                  <ion-skeleton-text [animated]="true" style="width: 58%; height: 15px;"></ion-skeleton-text>
+                  <ion-skeleton-text [animated]="true" style="width: 36%; height: 12px;"></ion-skeleton-text>
+                </div>
+              </td>
+              <td *ngIf="showCodeColumn"><ion-skeleton-text [animated]="true" style="width: 68px; height: 22px; border-radius: 6px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 88px; height: 16px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 30px; height: 28px; border-radius: 8px; margin-left: auto;"></ion-skeleton-text></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <ng-container *ngIf="!loading">
+        <div class="tableWrapper" *ngIf="filteredItems.length > 0; else emptyTpl">
         <table class="scopedTable">
           <thead>
             <tr>
@@ -221,9 +255,10 @@ import { ProtectedAttachmentDirective } from '../common/protected-attachment.dir
         </table>
       </div>
 
-      <ng-template #emptyTpl>
-        <div class="emptyState">{{ emptyText }}</div>
-      </ng-template>
+        <ng-template #emptyTpl>
+          <div class="emptyState">{{ emptyText }}</div>
+        </ng-template>
+      </ng-container>
     </div>
   `,
   styleUrls: ['./scoped-items-list.component.scss']
@@ -244,7 +279,9 @@ export class ScopedItemsListComponent {
   @Input() enableFlowFilter: boolean = false;
   @Input() attachmentContextType?: AttachmentContextType;
   @Input() attachmentContextId?: string;
+  @Input() loading: boolean = false;
 
+  public readonly skeletonRows = [1, 2, 3, 4];
   public searchQuery: string = '';
   public selectedKind: 'ALL' | ContextItemKind = 'ALL';
   public selectedFlowFilter: 'ALL' | 'INFLOW' | 'OUTFLOW' = 'ALL';

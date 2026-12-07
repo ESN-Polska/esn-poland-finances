@@ -1,8 +1,81 @@
 <ion-content class="portalContent">
   <div class="portalContainer">
-    <div class="loadingWrapper" *ngIf="loading">
-      <ion-spinner name="crescent" color="primary"></ion-spinner>
-      <p>{{ 'COMMON.LOADING' | translate }}</p>
+    <!-- Skeleton Loading State -->
+    <div class="skeletonPortalStack" *ngIf="loading" aria-busy="true">
+      <div class="portalToolbar">
+        <div class="toolbarLeft">
+          <ion-skeleton-text [animated]="true" style="width: 40px; height: 40px; border-radius: 10px; margin: 0;"></ion-skeleton-text>
+          <div class="skeletonTitleLines">
+            <ion-skeleton-text [animated]="true" style="width: 135px; height: 18px; margin: 0;"></ion-skeleton-text>
+            <ion-skeleton-text [animated]="true" style="width: 250px; height: 13px; margin: 0;"></ion-skeleton-text>
+          </div>
+        </div>
+        <div class="toolbarRight">
+          <ion-skeleton-text [animated]="true" style="width: 170px; height: 34px; border-radius: 999px; margin: 0;"></ion-skeleton-text>
+          <ion-skeleton-text [animated]="true" style="width: 220px; height: 38px; border-radius: 8px; margin: 0;"></ion-skeleton-text>
+        </div>
+      </div>
+
+      <div class="overviewCard">
+        <div class="overviewHeader">
+          <div class="titleBlock">
+            <ion-skeleton-text [animated]="true" style="width: 240px; height: 22px; margin: 0;"></ion-skeleton-text>
+            <div class="skeletonBadgesRow">
+              <ion-skeleton-text [animated]="true" style="width: 52px; height: 20px; border-radius: 6px; margin: 0;"></ion-skeleton-text>
+              <ion-skeleton-text [animated]="true" style="width: 82px; height: 20px; border-radius: 6px; margin: 0;"></ion-skeleton-text>
+              <ion-skeleton-text [animated]="true" style="width: 68px; height: 20px; border-radius: 999px; margin: 0;"></ion-skeleton-text>
+            </div>
+            <ion-skeleton-text [animated]="true" style="width: 185px; height: 13px; margin: 2px 0 0;"></ion-skeleton-text>
+          </div>
+          <ion-skeleton-text [animated]="true" style="width: 156px; height: 34px; border-radius: 8px; margin: 0;"></ion-skeleton-text>
+        </div>
+
+        <div class="kpiGrid">
+          <div class="kpiTile" *ngFor="let _ of skeletonKpiTiles">
+            <ion-skeleton-text [animated]="true" style="width: 88px; height: 12px; margin: 0;"></ion-skeleton-text>
+            <ion-skeleton-text [animated]="true" style="width: 120px; height: 18px; margin: 0;"></ion-skeleton-text>
+          </div>
+        </div>
+      </div>
+
+      <div class="linesCard">
+        <div class="linesCardHeader">
+          <ion-skeleton-text [animated]="true" style="width: 170px; height: 16px; margin: 0;"></ion-skeleton-text>
+          <ion-skeleton-text [animated]="true" style="width: 190px; height: 12px; margin: 0;"></ion-skeleton-text>
+        </div>
+        <div class="tableWrapper">
+          <table class="linesTable">
+            <thead>
+              <tr>
+                <th style="width: 150px">{{ 'COMMON.CODE' | translate }}</th>
+                <th>{{ 'COMMON.NAME' | translate }}</th>
+                <th style="width: 140px">{{ 'FINANCES.MEETINGS.COL_PARENT_LINE' | translate }}</th>
+                <th style="text-align: right; width: 120px">{{ 'COMMON.PLAN' | translate }}</th>
+                <th style="text-align: right; width: 120px">{{ 'COMMON.EXECUTION' | translate }}</th>
+                <th style="text-align: center; width: 90px">{{ 'FINANCES.MEETINGS.COL_PCT' | translate }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let _ of skeletonLineRows" class="skeletonLineRow">
+                <td><ion-skeleton-text [animated]="true" style="width: 84px; height: 22px; border-radius: 6px;"></ion-skeleton-text></td>
+                <td><ion-skeleton-text [animated]="true" style="width: 65%; height: 15px;"></ion-skeleton-text></td>
+                <td><ion-skeleton-text [animated]="true" style="width: 72px; height: 14px;"></ion-skeleton-text></td>
+                <td><ion-skeleton-text [animated]="true" style="width: 84px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
+                <td><ion-skeleton-text [animated]="true" style="width: 84px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
+                <td><ion-skeleton-text [animated]="true" style="width: 44px; height: 14px; margin: 0 auto;"></ion-skeleton-text></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <app-scoped-items-list
+        [title]="'FINANCES.BUDGET.LINKED_MODAL_SECTION_EXECUTION' | translate"
+        [subtitle]="'PORTAL.BUDGET_EXECUTION_SUBTITLE' | translate"
+        icon="receipt-outline"
+        [loading]="true"
+        [showCodeColumn]="true"
+      ></app-scoped-items-list>
     </div>
 
     <ng-container *ngIf="!loading">
@@ -199,15 +272,12 @@
           </ng-template>
         </div>
 
-        <div class="itemsLoadingBar" *ngIf="loadingItems">
-          <ion-progress-bar type="indeterminate"></ion-progress-bar>
-        </div>
-
         <!-- Execution items -->
         <app-scoped-items-list
           [title]="'FINANCES.BUDGET.LINKED_MODAL_SECTION_EXECUTION' | translate"
           [subtitle]="'PORTAL.BUDGET_EXECUTION_SUBTITLE' | translate"
           icon="receipt-outline"
+          [loading]="loadingItems"
           [items]="executionItems"
           [emptyText]="'PORTAL.NO_BUDGET_OPERATIONS' | translate"
           [filterCode]="filterLineCode"
@@ -223,6 +293,7 @@
           *ngIf="infoItems.length > 0"
           [title]="'FINANCES.BUDGET.LINKED_MODAL_SECTION_INFO' | translate"
           icon="information-circle-outline"
+          [loading]="loadingItems"
           [items]="infoItems"
           [emptyText]="'PORTAL.NO_BUDGET_OPERATIONS' | translate"
           [filterCode]="filterLineCode"

@@ -31,6 +31,7 @@ export class MySectionPage implements OnInit {
   public loading: boolean = true;
   public loadingItems: boolean = false;
   public previewAll: boolean = false;
+  public readonly skeletonKpiTiles = [1, 2, 3, 4];
 
   public contexts: AssignedSectionContext[] = [];
   public selectedSectionCode: string = '';
@@ -82,10 +83,59 @@ export class MySectionPage implements OnInit {
     await toast.present();
   }
 
+  private applySectionContexts(sections: AssignedSectionContext[]): void {
+    this.contexts = sections;
+    if (this.contexts.length > 0) {
+      const keepExisting = this.contexts.find(
+        (c) => c.sectionCode.toLowerCase() === this.selectedSectionCode.toLowerCase()
+      );
+      const picked = keepExisting || this.contexts[0];
+      this.selectedSectionCode = picked.sectionCode;
+      this.selectedYear = picked.selectedYear || picked.availableYears[0] || new Date().getFullYear();
+      this.activeSection = picked.section;
+    } else {
+      this.selectedSectionCode = '';
+      this.activeSection = undefined;
+      this.balanceItems = [];
+      this.documentItems = [];
+    }
+  }
+
   public async loadInitial(): Promise<void> {
+    const adminPreviewPreferred =
+      !this.previewAll &&
+      this.canPreviewAll &&
+      this.contextsService.isAdminPreviewEnabled('SECTION') &&
+      Boolean(this.contextsService.currentContexts?.hasAnySections) &&
+      (this.contextsService.isIgnoringAssignedInPreview ||
+        (this.contextsService.currentContexts?.sections?.length || 0) === 0);
+
+    if (adminPreviewPreferred) {
+      this.previewAll = true;
+    }
+
+    const cached = this.previewAll
+      ? this.contextsService.currentPreviewContexts
+      : !this.contextsService.isIgnoringAssignedInPreview
+        ? this.contextsService.currentContexts
+        : null;
+
+    if (cached) {
+      this.applySectionContexts(cached.sections || []);
+      this.loading = false;
+      if (this.contexts.length > 0) {
+        await this.loadItemsForActiveSelection();
+      }
+      return;
+    }
+
     this.loading = true;
     try {
-      let res = await this.contextsService.fetchContexts({ previewAll: this.previewAll });
+      let res = this.previewAll
+        ? await this.contextsService.fetchContexts({ previewAll: true })
+        : (await this.contextsService.ensureLoaded()) ||
+          (await this.contextsService.fetchContexts({ previewAll: false }));
+
       const ignorePersonal = !this.previewAll && this.contextsService.isIgnoringAssignedInPreview;
       let sections = ignorePersonal ? [] : res.sections || [];
       if (
@@ -99,21 +149,10 @@ export class MySectionPage implements OnInit {
         res = await this.contextsService.fetchContexts({ previewAll: true });
         sections = res.sections || [];
       }
-      this.contexts = sections;
+      this.applySectionContexts(sections);
+      this.loading = false;
       if (this.contexts.length > 0) {
-        const keepExisting = this.contexts.find(
-          (c) => c.sectionCode.toLowerCase() === this.selectedSectionCode.toLowerCase()
-        );
-        const picked = keepExisting || this.contexts[0];
-        this.selectedSectionCode = picked.sectionCode;
-        this.selectedYear = picked.selectedYear || picked.availableYears[0] || new Date().getFullYear();
-        this.activeSection = picked.section;
         await this.loadItemsForActiveSelection();
-      } else {
-        this.selectedSectionCode = '';
-        this.activeSection = undefined;
-        this.balanceItems = [];
-        this.documentItems = [];
       }
     } finally {
       this.loading = false;

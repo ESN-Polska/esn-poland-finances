@@ -46,32 +46,23 @@ export async function loadAndComputeSectionsAcrossYears(params: {
     docYearsNeeded.add(yr + 1);
   }
 
-  const allDocsById = new Map<string, DocumentRecord>();
-  if (tables.documents) {
-    const docLists = await Promise.all(
-      Array.from(docYearsNeeded).map((yr) =>
-        ddb
-          .query({
-            TableName: tables.documents!,
-            IndexName: 'byYear',
-            KeyConditionExpression: '#yr = :year',
-            ExpressionAttributeNames: { '#yr': 'year' },
-            ExpressionAttributeValues: { ':year': yr }
-          })
-          .catch(() => [])
+  const docsPromise = tables.documents
+    ? Promise.all(
+        Array.from(docYearsNeeded).map((yr) =>
+          ddb
+            .query({
+              TableName: tables.documents!,
+              IndexName: 'byYear',
+              KeyConditionExpression: '#yr = :year',
+              ExpressionAttributeNames: { '#yr': 'year' },
+              ExpressionAttributeValues: { ':year': yr }
+            })
+            .catch(() => [])
+        )
       )
-    );
-    for (const list of docLists) {
-      for (const rawD of list || []) {
-        if (rawD?.id && !allDocsById.has(rawD.id)) {
-          allDocsById.set(rawD.id, new DocumentRecord(rawD));
-        }
-      }
-    }
-  }
-  const allDocs = Array.from(allDocsById.values());
+    : Promise.resolve([] as any[][]);
 
-  const yearDataList = await Promise.all(
+  const yearsPromise = Promise.all(
     sortedYears.map(async (yr) => {
       const [rawSections, rawTxs, rawTransfers, rawDelegations, budgetData] = await Promise.all([
         ddb
@@ -136,15 +127,31 @@ export async function loadAndComputeSectionsAcrossYears(params: {
       return {
         year: yr,
         sections: mergedSections,
-        documents: allDocs,
         transactions: (rawTxs || []).map((t: any) => new BankTransactionRecord(t)),
         transfers: (rawTransfers || []).map((tr: any) => new InternalTransfer(tr)),
         delegations: (rawDelegations || []).map((d: any) => new DelegationRecord(d)),
         isGrossMode: Boolean(isGrossMode),
         fallbackEurRate: Number(budgetData?.openingBalances?.eurExchangeRate) || 1
-      } as YearSectionInputs;
+      };
     })
   );
+
+  const [docLists, partialYearDataList] = await Promise.all([docsPromise, yearsPromise]);
+
+  const allDocsById = new Map<string, DocumentRecord>();
+  for (const list of docLists) {
+    for (const rawD of list || []) {
+      if (rawD?.id && !allDocsById.has(rawD.id)) {
+        allDocsById.set(rawD.id, new DocumentRecord(rawD));
+      }
+    }
+  }
+  const allDocs = Array.from(allDocsById.values());
+
+  const yearDataList: YearSectionInputs[] = partialYearDataList.map((yd) => ({
+    ...yd,
+    documents: allDocs
+  }));
 
   let prevSaldoMap = new Map<string, number>();
   const allComputed: SectionSubAccount[] = [];

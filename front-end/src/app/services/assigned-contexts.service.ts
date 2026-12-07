@@ -97,9 +97,23 @@ export class AssignedContextsService {
 
   private loadedForUserId: string | null = null;
   private inFlightPromise: Promise<AssignedContextsResponse | null> | null = null;
+  private previewContextsCache: { userId: string; value: AssignedContextsResponse } | null = null;
+  private previewInFlightPromise: Promise<AssignedContextsResponse> | null = null;
+  private itemsCache = new Map<string, { expiresAt: number; value: any }>();
+  private itemsInFlight = new Map<string, Promise<any>>();
+
+  private static readonly ITEMS_CACHE_TTL_MS = 45_000;
 
   public get currentContexts(): AssignedContextsResponse | null {
     return this.contextsSubject.value;
+  }
+
+  public get currentPreviewContexts(): AssignedContextsResponse | null {
+    const uid = this.app.currentUser?.userId || this.app.currentUser?.nickname || '';
+    if (this.previewContextsCache && this.previewContextsCache.userId === uid) {
+      return this.previewContextsCache.value;
+    }
+    return null;
   }
 
   public get canUserPreviewAll(): boolean {
@@ -167,6 +181,10 @@ export class AssignedContextsService {
   public clear(): void {
     this.loadedForUserId = null;
     this.inFlightPromise = null;
+    this.previewContextsCache = null;
+    this.previewInFlightPromise = null;
+    this.itemsCache.clear();
+    this.itemsInFlight.clear();
     this.contextsSubject.next(null);
   }
 
@@ -193,7 +211,16 @@ export class AssignedContextsService {
     year?: number;
     sectionCode?: string;
     previewAll?: boolean;
+    forceRefresh?: boolean;
   }): Promise<AssignedContextsResponse> {
+    const isUnfilteredPreviewAll =
+      Boolean(options?.previewAll) && !options?.year && !options?.sectionCode;
+    if (isUnfilteredPreviewAll && !options?.forceRefresh) {
+      const cachedPreview = this.currentPreviewContexts;
+      if (cachedPreview) return cachedPreview;
+      if (this.previewInFlightPromise) return this.previewInFlightPromise;
+    }
+
     const params: Record<string, string | number | boolean> = {
       type: 'assigned_contexts'
     };
@@ -201,59 +228,109 @@ export class AssignedContextsService {
     if (options?.sectionCode) params['sectionCode'] = options.sectionCode;
     if (options?.previewAll) params['previewAll'] = '1';
 
-    const raw = await this.api.getResource(['financial-subledgers'], { params });
-    const normalized: AssignedContextsResponse = {
-      canPreviewAll: Boolean(raw?.canPreviewAll),
-      isPreviewingAll: Boolean(raw?.isPreviewingAll),
-      hasAnySections: Boolean(raw?.hasAnySections),
-      hasAnySubBudgets: Boolean(raw?.hasAnySubBudgets),
-      sections: Array.isArray(raw?.sections)
-        ? raw.sections.map((s: any) => ({
-            ...s,
-            section: s.section ? new SectionSubAccount(s.section) : undefined
-          }))
-        : [],
-      subBudgets: Array.isArray(raw?.subBudgets)
-        ? raw.subBudgets.map((m: any) => new MeetingRecord(m))
-        : []
-    };
-    if (!options?.previewAll && !normalized.isPreviewingAll) {
-      const user = this.app.currentUser;
-      this.loadedForUserId = user ? user.userId || user.nickname || '' : null;
-      this.contextsSubject.next(normalized);
+    const requestPromise = this.api.getResource(['financial-subledgers'], { params }).then((raw) => {
+      const normalized: AssignedContextsResponse = {
+        canPreviewAll: Boolean(raw?.canPreviewAll),
+        isPreviewingAll: Boolean(raw?.isPreviewingAll),
+        hasAnySections: Boolean(raw?.hasAnySections),
+        hasAnySubBudgets: Boolean(raw?.hasAnySubBudgets),
+        sections: Array.isArray(raw?.sections)
+          ? raw.sections.map((s: any) => ({
+              ...s,
+              section: s.section ? new SectionSubAccount(s.section) : undefined
+            }))
+          : [],
+        subBudgets: Array.isArray(raw?.subBudgets)
+          ? raw.subBudgets.map((m: any) => new MeetingRecord(m))
+          : []
+      };
+      const uid = this.app.currentUser?.userId || this.app.currentUser?.nickname || '';
+      if (!options?.previewAll && !normalized.isPreviewingAll) {
+        this.loadedForUserId = this.app.currentUser ? uid : null;
+        this.contextsSubject.next(normalized);
+      } else if (isUnfilteredPreviewAll && uid) {
+        this.previewContextsCache = { userId: uid, value: normalized };
+      }
+      return normalized;
+    });
+
+    if (isUnfilteredPreviewAll) {
+      this.previewInFlightPromise = requestPromise.finally(() => {
+        this.previewInFlightPromise = null;
+      });
+      return this.previewInFlightPromise;
     }
-    return normalized;
+    return requestPromise;
+  }
+
+  private async fetchCachedScopedItems<T>(
+    cacheKey: string,
+    params: Record<string, string | number | boolean>,
+    forceRefresh: boolean = false
+  ): Promise<T> {
+    if (!forceRefresh) {
+      const cached = this.itemsCache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        return cached.value as T;
+      }
+      const inFlight = this.itemsInFlight.get(cacheKey);
+      if (inFlight) {
+        return inFlight as Promise<T>;
+      }
+    }
+
+    const req = this.api
+      .getResource(['financial-subledgers'], { params })
+      .then((res) => {
+        this.itemsCache.set(cacheKey, {
+          expiresAt: Date.now() + AssignedContextsService.ITEMS_CACHE_TTL_MS,
+          value: res
+        });
+        return res as T;
+      })
+      .finally(() => {
+        this.itemsInFlight.delete(cacheKey);
+      });
+
+    this.itemsInFlight.set(cacheKey, req);
+    return req;
   }
 
   public async fetchSectionItems(
     sectionCode: string,
     year: number,
-    previewAll: boolean = false
+    previewAll: boolean = false,
+    forceRefresh: boolean = false
   ): Promise<ScopedSectionItemsResponse> {
+    const lang = this.app.currentLanguage === 'en' ? 'en' : 'pl';
     const params: Record<string, string | number | boolean> = {
       type: 'assigned_context_items',
       kind: 'SECTION',
       targetId: sectionCode,
       year,
-      lang: this.app.currentLanguage === 'en' ? 'en' : 'pl'
+      lang
     };
     if (previewAll) params['previewAll'] = '1';
-    return await this.api.getResource(['financial-subledgers'], { params });
+    const cacheKey = `SEC:${previewAll ? 1 : 0}:${lang}:${year}:${sectionCode.toLowerCase()}`;
+    return this.fetchCachedScopedItems<ScopedSectionItemsResponse>(cacheKey, params, forceRefresh);
   }
 
   public async fetchSubBudgetItems(
     meetingId: string,
     year: number,
-    previewAll: boolean = false
+    previewAll: boolean = false,
+    forceRefresh: boolean = false
   ): Promise<ScopedSubBudgetItemsResponse> {
+    const lang = this.app.currentLanguage === 'en' ? 'en' : 'pl';
     const params: Record<string, string | number | boolean> = {
       type: 'assigned_context_items',
       kind: 'SUB_BUDGET',
       targetId: meetingId,
       year,
-      lang: this.app.currentLanguage === 'en' ? 'en' : 'pl'
+      lang
     };
     if (previewAll) params['previewAll'] = '1';
-    return await this.api.getResource(['financial-subledgers'], { params });
+    const cacheKey = `SB:${previewAll ? 1 : 0}:${lang}:${year}:${meetingId}`;
+    return this.fetchCachedScopedItems<ScopedSubBudgetItemsResponse>(cacheKey, params, forceRefresh);
   }
 }

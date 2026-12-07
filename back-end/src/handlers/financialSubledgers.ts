@@ -482,20 +482,6 @@ class FinancialSubledgersRC extends ResourceController {
     ]);
 
     const isGrossMode = this.configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
-    const allComputedSections = await loadAndComputeSectionsAcrossYears({
-      ddb,
-      tables: DDB_TABLES,
-      years,
-      profileMap,
-      isGrossMode
-    });
-
-    const accessibleSections = resolveAccessibleSections({
-      user,
-      allSections: allComputedSections,
-      configurations: this.configurations,
-      previewAll: allowPreviewAll
-    });
 
     const allMeetings = meetingLists.flat().map((m: any) => new MeetingRecord(m));
     const showInactiveSubBudgets = this.configurations?.budgetPortalConfig?.showInactiveSubBudgets !== false;
@@ -517,20 +503,36 @@ class FinancialSubledgersRC extends ResourceController {
     }
 
     const computedSubBudgets: MeetingRecord[] = [];
-    await Promise.all(
-      Array.from(meetingsByYear.entries()).map(async ([yr, group]) => {
-        const fallbackRate = await this.getFallbackEurRateForYear(yr);
-        const computed = await applyLiveSubBudgetsExecution(
-          ddb,
-          DDB_TABLES,
-          group,
-          yr,
-          fallbackRate,
-          this.configurations
-        );
-        computedSubBudgets.push(...computed);
-      })
-    );
+    const [allComputedSections] = await Promise.all([
+      loadAndComputeSectionsAcrossYears({
+        ddb,
+        tables: DDB_TABLES,
+        years,
+        profileMap,
+        isGrossMode
+      }),
+      Promise.all(
+        Array.from(meetingsByYear.entries()).map(async ([yr, group]) => {
+          const fallbackRate = await this.getFallbackEurRateForYear(yr);
+          const computed = await applyLiveSubBudgetsExecution(
+            ddb,
+            DDB_TABLES,
+            group,
+            yr,
+            fallbackRate,
+            this.configurations
+          );
+          computedSubBudgets.push(...computed);
+        })
+      )
+    ]);
+
+    const accessibleSections = resolveAccessibleSections({
+      user,
+      allSections: allComputedSections,
+      configurations: this.configurations,
+      previewAll: allowPreviewAll
+    });
 
     computedSubBudgets.sort((a, b) => {
       if (b.year !== a.year) return b.year - a.year;
