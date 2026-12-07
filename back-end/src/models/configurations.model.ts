@@ -60,6 +60,7 @@ export interface KsefModuleConfiguration {
   autoSyncEnabled: boolean;
   syncIntervalMinutes?: number;
   generatePdfOnSync: boolean;
+  syncSubject3?: boolean;
   initialSyncFromDate?: string;
 }
 
@@ -70,6 +71,7 @@ export const DEFAULT_KSEF_CONFIGURATION: KsefModuleConfiguration = {
   autoSyncEnabled: false,
   syncIntervalMinutes: 30,
   generatePdfOnSync: true,
+  syncSubject3: false,
   initialSyncFromDate: ''
 };
 
@@ -96,6 +98,10 @@ export function cleanKsefModuleConfiguration(raw: any): KsefModuleConfiguration 
       src.generatePdfOnSync !== undefined
         ? Boolean(src.generatePdfOnSync)
         : DEFAULT_KSEF_CONFIGURATION.generatePdfOnSync,
+    syncSubject3:
+      src.syncSubject3 !== undefined
+        ? Boolean(src.syncSubject3)
+        : Boolean(DEFAULT_KSEF_CONFIGURATION.syncSubject3),
     initialSyncFromDate: typeof src.initialSyncFromDate === 'string' ? src.initialSyncFromDate.trim() : ''
   };
 }
@@ -134,6 +140,7 @@ export interface FinancialModuleConfigurations {
   budgetOrganisationName?: LocalizedText;
   defaultDocumentEntityName?: string;
   defaultDocumentEntityNip?: string;
+  hideAndProtectDefaultDocumentEntity?: boolean;
   ksefConfig?: KsefModuleConfiguration;
   closedYears?: Record<string, ClosedYearRecord>;
 }
@@ -146,6 +153,7 @@ export const DEFAULT_FINANCES_CONFIGURATIONS: FinancialModuleConfigurations = {
   csvImportScheme: 'ERSTE_BANK_POLSKA',
   defaultDocumentEntityName: '',
   defaultDocumentEntityNip: '',
+  hideAndProtectDefaultDocumentEntity: true,
   budgetOrganisationName: {
     en: 'ESN Poland',
     pl: 'ESN Polska'
@@ -1050,6 +1058,10 @@ export class Configurations extends Resource {
       defaultDocumentEntityName: this.clean(x.financesConfig?.defaultDocumentEntityName, String, '').trim(),
       defaultDocumentEntityNip: normalizeNip(this.clean(x.financesConfig?.defaultDocumentEntityNip, String, '')) ||
         this.clean(x.financesConfig?.defaultDocumentEntityNip, String, '').trim(),
+      hideAndProtectDefaultDocumentEntity:
+        x.financesConfig?.hideAndProtectDefaultDocumentEntity !== undefined
+          ? Boolean(x.financesConfig.hideAndProtectDefaultDocumentEntity)
+          : true,
       ksefConfig: x.financesConfig?.ksefConfig
         ? cleanKsefModuleConfiguration(x.financesConfig.ksefConfig)
         : undefined,

@@ -20,7 +20,13 @@ import {
 } from '../models/configurations.model';
 import { isValidPolishNip, normalizeNip } from '../models/nip.util';
 import { KsefSyncRunSummary, KsefSyncStateRecord } from '../models/subledgers.model';
-import { clearWarmKsefTokenCache, KsefApiClient, KsefRateLimitError, KsefSubjectType } from './ksefClient';
+import {
+  clearWarmKsefTokenCache,
+  KsefApiClient,
+  KsefBatchDeadlineError,
+  KsefRateLimitError,
+  KsefSubjectType
+} from './ksefClient';
 import { renderKsefInvoicePdfBuffer } from './ksefPdfRenderer';
 import { mapKsefInvoiceToDocumentRecord, parseKsefInvoiceXml } from './ksefXmlParser';
 import { recomputeDocumentPaymentState, syncDocumentRelations } from './financesSync';
@@ -614,6 +620,7 @@ function getEffectiveSyncSettings(configs: Configurations): {
   nip: string;
   autoSyncEnabled: boolean;
   generatePdfOnSync: boolean;
+  syncSubject3: boolean;
   initialSyncFromDate?: string;
 } {
   const ksef = configs.financesConfig?.ksefConfig;
@@ -623,8 +630,28 @@ function getEffectiveSyncSettings(configs: Configurations): {
     nip: normalizeNip(ksef?.esnPolandNip),
     autoSyncEnabled: Boolean(ksef?.autoSyncEnabled),
     generatePdfOnSync: ksef?.generatePdfOnSync !== false,
+    syncSubject3: Boolean(ksef?.syncSubject3),
     initialSyncFromDate: ksef?.initialSyncFromDate
   };
+}
+
+const SUBJECT_WATERMARK_FIELDS: Record<
+  KsefSubjectType,
+  'lastWatermarkSubject1' | 'lastWatermarkSubject2' | 'lastWatermarkSubject3'
+> = {
+  Subject1: 'lastWatermarkSubject1',
+  Subject2: 'lastWatermarkSubject2',
+  Subject3: 'lastWatermarkSubject3'
+};
+
+export function resolveSyncSubjectTypes(
+  syncSubject3: boolean,
+  override?: KsefSubjectType[]
+): KsefSubjectType[] {
+  if (override?.length) {
+    return override;
+  }
+  return syncSubject3 ? ['Subject1', 'Subject2', 'Subject3'] : ['Subject1', 'Subject2'];
 }
 
 async function loadKsefAuthBundle(): Promise<{
@@ -679,7 +706,7 @@ export async function testKsefAuthentication(): Promise<{
   };
 }
 
-function computeWindowFrom(
+export function computeKsefSyncWindowFrom(
   overrideFromDate: string | undefined,
   watermarkIso: string | undefined,
   initialSyncFromDate: string | undefined
@@ -741,9 +768,7 @@ export async function runKsefSync(options: KsefSyncOptions): Promise<KsefSyncRun
   }
 
   const syncState = await getKsefSyncState();
-  const subjectTypes: KsefSubjectType[] = options.subjectTypes?.length
-    ? options.subjectTypes
-    : ['Subject1', 'Subject2', 'Subject3'];
+  const subjectTypes = resolveSyncSubjectTypes(settings.syncSubject3, options.subjectTypes);
 
   let fetchedCount = 0;
   let createdCount = 0;
@@ -752,35 +777,29 @@ export async function runKsefSync(options: KsefSyncOptions): Promise<KsefSyncRun
   let hasMore = false;
   let retryAfterSeconds: number | undefined;
   let partialReason = '';
+  let anyWatermarkAdvanced = false;
 
   const isManual = options.trigger === 'MANUAL';
   const isInline = Boolean(options.inline);
-  // Async worker (Fn_ksefSync) has a 5m timeout and can sleep through KSeF 429 windows;
-  // inline HTTP fallback respects APIGW's 29s ceiling.
+  // Async worker (Fn_ksefSync) has a 5m timeout; fail fast on long 429s during MANUAL clicks
+  // while letting scheduled runs wait through short 1-minute KSeF rate-limit windows.
   const maxRunMs = isInline ? 21000 : 240000;
-  const maxRetryWaitMs = isInline ? 5000 : 75000;
+  const maxRetryWaitMs = isInline ? 5000 : isManual ? 25000 : 65000;
   const deadlineMs = Date.now() + maxRunMs;
-
-  const setSubjectWatermark = (subjectType: KsefSubjectType, value: string) => {
-    if (options.fromDate || options.toDate || !value) return;
-    if (subjectType === 'Subject1') {
-      if (!syncState.lastWatermarkSubject1 || value > syncState.lastWatermarkSubject1) {
-        syncState.lastWatermarkSubject1 = value;
-      }
-    } else if (subjectType === 'Subject2') {
-      if (!syncState.lastWatermarkSubject2 || value > syncState.lastWatermarkSubject2) {
-        syncState.lastWatermarkSubject2 = value;
-      }
-    } else {
-      if (!syncState.lastWatermarkSubject3 || value > syncState.lastWatermarkSubject3) {
-        syncState.lastWatermarkSubject3 = value;
-      }
-    }
-  };
+  let activeSubjectLabel: string = subjectTypes[0] || 'Subject1';
 
   try {
     const creds = await loadKsefAuthBundle();
-    const client = new KsefApiClient(settings.environment, { maxRetryWaitMs, deadlineMs });
+    const client = new KsefApiClient(settings.environment, {
+      maxRetryWaitMs,
+      deadlineMs,
+      onRateLimitWait: async ({ retryAfterSeconds: waitSec }) => {
+        await updateKsefSyncProgress(
+          runId,
+          `${activeSubjectLabel}: KSeF limit (${waitSec}s wait, ${createdCount} new, ${skippedCount} existing)`
+        );
+      }
+    });
     const { accessToken } = await client.authenticateWithCertificate({
       nip: settings.nip,
       ...creds
@@ -795,134 +814,160 @@ export async function runKsefSync(options: KsefSyncOptions): Promise<KsefSyncRun
         break;
       }
 
+      activeSubjectLabel = subjectType;
+      const watermarkField = SUBJECT_WATERMARK_FIELDS[subjectType];
+      const watermark = syncState[watermarkField];
+      // Both MANUAL and SCHEDULE sync incrementally from the saved watermark;
+      // initialSyncFromDate is only consulted on the very first run before a watermark exists.
+      const fromIso = computeKsefSyncWindowFrom(options.fromDate, watermark, settings.initialSyncFromDate);
+
       await updateKsefSyncProgress(
         runId,
-        `${subjectType}: querying (${createdCount} new, ${skippedCount} existing)`
+        `${subjectType}: querying from ${fromIso.slice(0, 10)} (${createdCount} new, ${skippedCount} existing)`
       );
 
-      const watermark =
-        subjectType === 'Subject1'
-          ? syncState.lastWatermarkSubject1
-          : subjectType === 'Subject2'
-          ? syncState.lastWatermarkSubject2
-          : syncState.lastWatermarkSubject3;
-
-      // Manual sync sweeps from initialSyncFromDate (or 30d default) so deleted/backdated KSeF invoices re-sync;
-      // scheduled syncs remain incremental from the saved watermark.
-      const effectiveWatermark = isManual ? undefined : watermark;
-      const fromIso = computeWindowFrom(options.fromDate, effectiveWatermark, settings.initialSyncFromDate);
-      const metadataList = await client.queryInvoicesMetadata({
-        accessToken,
-        subjectType,
-        fromIso,
-        toIso,
-        dateType: 'PermanentStorage'
-      });
-
-      let latestStorageInSubject = effectiveWatermark || '';
+      const advanceSubjectWatermark = (candidateIso?: string) => {
+        if (!candidateIso) return;
+        if (
+          !options.fromDate &&
+          !options.toDate &&
+          (!syncState[watermarkField] || candidateIso > syncState[watermarkField]!)
+        ) {
+          syncState[watermarkField] = candidateIso;
+          anyWatermarkAdvanced = true;
+        }
+      };
 
       const lookupBatchSize = 15;
-      for (let offset = 0; offset < metadataList.length; offset += lookupBatchSize) {
-        const batch = metadataList.slice(offset, offset + lookupBatchSize);
-        const existingDocs = await Promise.all(
-          batch.map((item) =>
-            isKsefNumberIgnored(syncState.ignoredKsefNumbers, item.ksefNumber)
-              ? Promise.resolve(null)
-              : findExistingDocumentByKsefNumber(item.ksefNumber)
-          )
-        );
-
-        for (let idx = 0; idx < batch.length; idx++) {
-          if (Date.now() >= deadlineMs) {
-            hasMore = true;
-            partialReason = 'Batch time limit reached; remaining invoices will continue on next sync.';
-            setSubjectWatermark(subjectType, latestStorageInSubject);
-            break subjectLoop;
-          }
-
-          const meta = batch[idx];
-          const existing = existingDocs[idx];
-          fetchedCount += 1;
-
-          if (isKsefNumberIgnored(syncState.ignoredKsefNumbers, meta.ksefNumber)) {
-            skippedCount += 1;
-            if (meta.permanentStorageDate && meta.permanentStorageDate > latestStorageInSubject) {
-              latestStorageInSubject = meta.permanentStorageDate;
-            }
-            continue;
-          }
-
-          const alreadyHasKsefFiles =
-            Boolean(existing?.ksefSyncedAt) &&
-            Boolean(existing?.ksefXmlS3Key) &&
-            (!settings.generatePdfOnSync ||
-              Boolean(existing?.attachments?.some((a) => (a.contentType || '').includes('pdf'))));
-
-          if (alreadyHasKsefFiles) {
-            if (existing && !existing.ksefSettlementChecked && !configs?.isYearClosed?.(existing.year)) {
-              const hydrated = await hydrateLegacyKsefDocumentFromS3(existing, {
-                configurations: configs
-              }).catch(() => null);
-              if (hydrated?.updated) {
-                updatedCount += 1;
-              } else {
-                skippedCount += 1;
-              }
-            } else {
-              skippedCount += 1;
-            }
-            if (meta.permanentStorageDate && meta.permanentStorageDate > latestStorageInSubject) {
-              latestStorageInSubject = meta.permanentStorageDate;
-            }
-            continue;
-          }
-
-          let rawXml: string;
-          try {
-            rawXml = await client.downloadInvoiceXml(accessToken, meta.ksefNumber);
-          } catch (dlErr: any) {
-            if (dlErr instanceof KsefRateLimitError) {
-              hasMore = true;
-              retryAfterSeconds = dlErr.retryAfterSeconds;
-              partialReason = dlErr.message;
-              setSubjectWatermark(subjectType, latestStorageInSubject);
-              if (createdCount + updatedCount + skippedCount === 0) {
-                throw dlErr;
-              }
-              break subjectLoop;
-            }
-            throw dlErr;
-          }
-          await processAndSaveKsefInvoiceXml({
-            ksefNumber: meta.ksefNumber,
-            rawXml,
-            existing,
-            settings,
-            subjectHint: subjectType,
-            ksefAcquisitionDate: meta.invoicingDate || meta.permanentStorageDate,
-            configs
-          });
-
-          if (existing) {
-            updatedCount += 1;
-          } else {
-            createdCount += 1;
-          }
-
-          if ((createdCount + updatedCount) % 5 === 0) {
+      try {
+        for await (const page of client.iterateInvoicesMetadata({
+          accessToken,
+          subjectType,
+          fromIso,
+          toIso,
+          dateType: 'PermanentStorage'
+        })) {
+          if (page.invoices.length > 0 || page.pageOffset > 0) {
             await updateKsefSyncProgress(
               runId,
-              `${subjectType}: synced ${createdCount + updatedCount} (${skippedCount} existing)`
+              `${subjectType}: checking ${page.windowStartIso.slice(0, 10)} (${createdCount} new, ${skippedCount} existing)`
             );
           }
 
-          if (meta.permanentStorageDate && meta.permanentStorageDate > latestStorageInSubject) {
-            latestStorageInSubject = meta.permanentStorageDate;
+          for (let offset = 0; offset < page.invoices.length; offset += lookupBatchSize) {
+            const batch = page.invoices.slice(offset, offset + lookupBatchSize);
+            const existingDocs = await Promise.all(
+              batch.map((item) =>
+                isKsefNumberIgnored(syncState.ignoredKsefNumbers, item.ksefNumber)
+                  ? Promise.resolve(null)
+                  : findExistingDocumentByKsefNumber(item.ksefNumber)
+              )
+            );
+
+            for (let idx = 0; idx < batch.length; idx++) {
+              if (Date.now() >= deadlineMs) {
+                hasMore = true;
+                partialReason = 'Batch time limit reached; remaining invoices will continue on next sync.';
+                break subjectLoop;
+              }
+
+              const meta = batch[idx];
+              const existing = existingDocs[idx];
+              fetchedCount += 1;
+
+              if (isKsefNumberIgnored(syncState.ignoredKsefNumbers, meta.ksefNumber)) {
+                skippedCount += 1;
+                advanceSubjectWatermark(meta.permanentStorageDate);
+                continue;
+              }
+
+              const alreadyHasKsefFiles =
+                Boolean(existing?.ksefSyncedAt) &&
+                Boolean(existing?.ksefXmlS3Key) &&
+                (!settings.generatePdfOnSync ||
+                  Boolean(existing?.attachments?.some((a) => (a.contentType || '').includes('pdf'))));
+
+              if (alreadyHasKsefFiles) {
+                if (existing && !existing.ksefSettlementChecked && !configs?.isYearClosed?.(existing.year)) {
+                  const hydrated = await hydrateLegacyKsefDocumentFromS3(existing, {
+                    configurations: configs
+                  }).catch(() => null);
+                  if (hydrated?.updated) {
+                    updatedCount += 1;
+                  } else {
+                    skippedCount += 1;
+                  }
+                } else {
+                  skippedCount += 1;
+                }
+                advanceSubjectWatermark(meta.permanentStorageDate);
+                continue;
+              }
+
+              let rawXml: string;
+              try {
+                rawXml = await client.downloadInvoiceXml(accessToken, meta.ksefNumber);
+              } catch (dlErr: any) {
+                if (dlErr instanceof KsefRateLimitError) {
+                  hasMore = true;
+                  retryAfterSeconds = dlErr.retryAfterSeconds;
+                  partialReason = dlErr.message;
+                  if (createdCount + updatedCount + skippedCount === 0 && !anyWatermarkAdvanced) {
+                    throw dlErr;
+                  }
+                  break subjectLoop;
+                }
+                throw dlErr;
+              }
+              await processAndSaveKsefInvoiceXml({
+                ksefNumber: meta.ksefNumber,
+                rawXml,
+                existing,
+                settings,
+                subjectHint: subjectType,
+                ksefAcquisitionDate: meta.invoicingDate || meta.permanentStorageDate,
+                configs
+              });
+
+              if (existing) {
+                updatedCount += 1;
+              } else {
+                createdCount += 1;
+              }
+
+              if ((createdCount + updatedCount) % 5 === 0) {
+                await updateKsefSyncProgress(
+                  runId,
+                  `${subjectType}: synced ${createdCount + updatedCount} (${skippedCount} existing)`
+                );
+              }
+
+              advanceSubjectWatermark(meta.permanentStorageDate);
+            }
+          }
+
+          if (page.windowCompleted) {
+            advanceSubjectWatermark(page.windowEndIso);
           }
         }
+      } catch (iterErr: any) {
+        if (iterErr instanceof KsefBatchDeadlineError) {
+          hasMore = true;
+          partialReason = 'Batch time limit reached; remaining invoices will continue on next sync.';
+          break subjectLoop;
+        }
+        if (iterErr instanceof KsefRateLimitError) {
+          if (createdCount + updatedCount + skippedCount > 0 || anyWatermarkAdvanced) {
+            hasMore = true;
+            retryAfterSeconds = iterErr.retryAfterSeconds;
+            partialReason = iterErr.message;
+            break subjectLoop;
+          }
+        }
+        throw iterErr;
       }
 
-      setSubjectWatermark(subjectType, latestStorageInSubject);
+      advanceSubjectWatermark(toIso);
     }
 
     const finalStatus: 'SUCCESS' | 'PARTIAL' = hasMore ? 'PARTIAL' : 'SUCCESS';
@@ -947,7 +992,7 @@ export async function runKsefSync(options: KsefSyncOptions): Promise<KsefSyncRun
 
     return summary;
   } catch (err: any) {
-    if (err instanceof KsefRateLimitError && createdCount + updatedCount + skippedCount > 0) {
+    if (err instanceof KsefRateLimitError && (createdCount + updatedCount + skippedCount > 0 || anyWatermarkAdvanced)) {
       const summary: KsefSyncRunSummary = {
         runId,
         runAt: nowIso,
