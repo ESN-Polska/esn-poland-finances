@@ -38,6 +38,7 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
   private formSub?: Subscription;
   private readonly LEGACY_DRAFT_KEY = 'esn_finances_request_draft';
   private currentFormUserId: string | null = null;
+  private uploadTracker = this.mediaService.createSessionUploadTracker({ autoCleanupOnUnload: false });
 
   private get draftKey(): string {
     const userId = this.appService.currentUser?.userId?.toLowerCase();
@@ -196,6 +197,7 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
     if (this.formSub) {
       this.formSub.unsubscribe();
     }
+    this.uploadTracker.destroy({ skipCleanup: true });
   }
 
   public saveDraftLocally(): void {
@@ -1196,6 +1198,8 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
 
     try {
       const res = await this.mediaService.uploadDocument(file);
+      this.uploadTracker.release(targetDoc[field]?.s3Key);
+      this.uploadTracker.track(res.s3Key);
       targetDoc[field] = {
         fileId: res.id,
         fileName: file.name,
@@ -1217,7 +1221,9 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
     targetDoc: InvoiceDocumentItem,
     field: 'attachment' | 'proofOfPaymentAttachment'
   ): void {
+    const prevKey = targetDoc[field]?.s3Key;
     targetDoc[field] = undefined;
+    this.uploadTracker.release(prevKey);
   }
 
   public async onSingleFileSelected(event: any, field: 'delegationFormAttachment'): Promise<void> {
@@ -1235,6 +1241,8 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
 
     try {
       const res = await this.mediaService.uploadDocument(file);
+      this.uploadTracker.release(this.request[field]?.s3Key);
+      this.uploadTracker.track(res.s3Key);
       this.request[field] = {
         fileId: res.id,
         fileName: file.name,
@@ -1270,6 +1278,7 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
         }
 
         const res = await this.mediaService.uploadDocument(file);
+        this.uploadTracker.track(res.s3Key);
         this.request[field]!.push({
           fileId: res.id,
           fileName: file.name,
@@ -1290,7 +1299,8 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
 
   public removeMultipleFile(field: 'ticketAttachments', index: number): void {
     if (this.request[field]) {
-      this.request[field]!.splice(index, 1);
+      const [removed] = this.request[field]!.splice(index, 1);
+      this.uploadTracker.release(removed?.s3Key);
     }
   }
 
@@ -1374,6 +1384,20 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
           : targetStatus;
 
       const saved = await this.requestsService.saveRequest(requestToSave, effectiveStatus);
+      const savedKeys: Array<string | undefined> = [
+        saved.delegationFormAttachment?.s3Key,
+        ...(saved.ticketAttachments || []).map((a) => a?.s3Key),
+        ...(saved.otherReceipts || []).map((a) => a?.s3Key),
+        saved.paymentConfirmationAttachment?.s3Key,
+        ...(saved.paymentConfirmationAttachments || []).map((a) => a?.s3Key)
+      ];
+      for (const d of saved.documents || []) {
+        savedKeys.push(d?.attachment?.s3Key, d?.proofOfPaymentAttachment?.s3Key);
+        for (const a of d?.proofOfPaymentAttachments || []) {
+          savedKeys.push(a?.s3Key);
+        }
+      }
+      this.uploadTracker.markSaved(savedKeys);
 
       if (!this.isEditMode) {
         try {
@@ -1585,6 +1609,7 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
               await loading.present();
               try {
                 await this.loadExistingRequest(requestIdToReload);
+                this.uploadTracker.cleanupAll();
                 this.requestForm?.form.markAsPristine();
                 this.requestForm?.form.markAsUntouched();
                 this.requestForm?.form.updateValueAndValidity();
@@ -1596,6 +1621,7 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
                 await loading.dismiss();
               }
             } else if (!this.isEditMode) {
+              this.uploadTracker.cleanupAll();
               try {
                 localStorage.removeItem(this.draftKey);
                 localStorage.removeItem(this.LEGACY_DRAFT_KEY);

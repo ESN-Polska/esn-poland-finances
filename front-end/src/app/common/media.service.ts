@@ -125,6 +125,50 @@ export class MediaService {
     return this.uploadDocument(file, { isPublic: true });
   }
 
+  /**
+   * Deletes a newly uploaded private S3 attachment (and its OCR cache) only if it is
+   * not referenced by any persisted record in DynamoDB. Best-effort, never throws.
+   */
+  public deleteUnreferencedAttachment(s3Key?: string, options?: { keepalive?: boolean }): void {
+    const cleanKey = String(s3Key || '').replace(/^\/+/, '').trim();
+    if (!cleanKey) return;
+
+    if (options?.keepalive && typeof fetch === 'function') {
+      const baseUrl = String(this.api.baseURL || '').replace(/\/+$/, '');
+      if (baseUrl) {
+        const url = `${baseUrl}/media?s3Key=${encodeURIComponent(cleanKey)}`;
+        const sendKeepalive = (authHeader?: string | null) => {
+          const headers: Record<string, string> = {};
+          if (authHeader) headers['Authorization'] = authHeader;
+          if (this.api.apiKey) headers['X-API-Key'] = String(this.api.apiKey);
+          void fetch(url, { method: 'DELETE', headers, keepalive: true }).catch(() => {});
+        };
+        const rawTok = this.api.authToken as any;
+        if (typeof rawTok === 'function') {
+          void Promise.resolve(rawTok()).then((tok) => sendKeepalive(tok)).catch(() => {});
+        } else {
+          sendKeepalive(rawTok ? String(rawTok) : null);
+        }
+        return;
+      }
+    }
+
+    void this.api.deleteResource('media', { params: { s3Key: cleanKey } }).catch(() => {});
+  }
+
+  public deleteUnreferencedAttachments(keys: string[], options?: { keepalive?: boolean }): void {
+    const unique = Array.from(
+      new Set((keys || []).map((k) => String(k || '').replace(/^\/+/, '').trim()).filter(Boolean))
+    );
+    for (const key of unique) {
+      this.deleteUnreferencedAttachment(key, options);
+    }
+  }
+
+  public createSessionUploadTracker(options?: { autoCleanupOnUnload?: boolean }): SessionUploadTracker {
+    return new SessionUploadTracker(this, options);
+  }
+
   public needsRefresh(url?: string, s3Key?: string): boolean {
     if (!s3Key) return false;
     return !url || isPrivateCdnUrl(url) || isPresignedUrlExpired(url, 120);
@@ -253,6 +297,73 @@ export class MediaService {
         color: 'danger'
       });
       await toast.present();
+    }
+  }
+}
+
+/**
+ * Tracks private S3 attachment keys uploaded during an unsaved edit session so any
+ * key removed before saving — or abandoned when cancelling/closing the form — is
+ * cleaned up via `DELETE /media?s3Key=...`.
+ */
+export class SessionUploadTracker {
+  private readonly pendingKeys = new Set<string>();
+  private readonly pageHideHandler?: () => void;
+
+  constructor(
+    private readonly mediaService: MediaService,
+    options?: { autoCleanupOnUnload?: boolean }
+  ) {
+    if (options?.autoCleanupOnUnload !== false && typeof window !== 'undefined') {
+      this.pageHideHandler = () => {
+        this.cleanupAll({ keepalive: true });
+      };
+      window.addEventListener('pagehide', this.pageHideHandler);
+    }
+  }
+
+  public track(s3Key?: string): void {
+    const clean = String(s3Key || '').replace(/^\/+/, '').trim();
+    if (clean) this.pendingKeys.add(clean);
+  }
+
+  public release(s3Key?: string): void {
+    const clean = String(s3Key || '').replace(/^\/+/, '').trim();
+    if (!clean) return;
+    if (this.pendingKeys.delete(clean)) {
+      this.mediaService.deleteUnreferencedAttachment(clean);
+    }
+  }
+
+  public markSaved(savedKeys: Array<string | undefined>): void {
+    const savedSet = new Set(
+      (savedKeys || []).map((k) => String(k || '').replace(/^\/+/, '').trim()).filter(Boolean)
+    );
+    const abandoned: string[] = [];
+    for (const key of this.pendingKeys) {
+      if (!savedSet.has(key)) {
+        abandoned.push(key);
+      }
+    }
+    this.pendingKeys.clear();
+    if (abandoned.length > 0) {
+      this.mediaService.deleteUnreferencedAttachments(abandoned);
+    }
+  }
+
+  public cleanupAll(options?: { keepalive?: boolean }): void {
+    if (this.pendingKeys.size === 0) return;
+    const keys = Array.from(this.pendingKeys);
+    this.pendingKeys.clear();
+    this.mediaService.deleteUnreferencedAttachments(keys, options);
+  }
+
+  public destroy(options?: { skipCleanup?: boolean }): void {
+    if (this.pageHideHandler && typeof window !== 'undefined') {
+      window.removeEventListener('pagehide', this.pageHideHandler);
+    }
+    if (!options?.skipCleanup) {
+      this.cleanupAll();
     }
   }
 }

@@ -20,6 +20,10 @@ export interface InboxDuplicateMatch {
   year: number;
   invoiceNumber: string;
   matchReason: 'KSEF' | 'INVOICE_NIP_AMOUNT';
+  issuedOn?: string;
+  grossAmount?: number;
+  currency?: string;
+  counterparty?: string;
 }
 
 const SUPPORTED_EXT_RE = /\.(pdf|png|jpe?g|tiff?)$/i;
@@ -234,8 +238,8 @@ export class DocumentInboxQueueService {
     return saved;
   }
 
-  public async removeItem(id: string): Promise<void> {
-    await this.financesService.deleteDocumentInboxItem(id);
+  public async removeItem(id: string, options?: { deleteAttachment?: boolean }): Promise<void> {
+    await this.financesService.deleteDocumentInboxItem(id, options);
     await this.syncFromServiceCache();
   }
 
@@ -271,7 +275,13 @@ export class DocumentInboxQueueService {
           docId: ksefHit.id,
           year: ksefHit.year,
           invoiceNumber: ksefHit.invoiceNumber || ksefHit.ksefNumber || ksefHit.id,
-          matchReason: 'KSEF'
+          matchReason: 'KSEF',
+          issuedOn: ksefHit.issuedOn,
+          grossAmount: ksefHit.grossAmount,
+          currency: ksefHit.currency || 'PLN',
+          counterparty: ksefHit.documentType === 'REVENUE'
+            ? (ksefHit.issuedTo || ksefHit.issuedBy || undefined)
+            : (ksefHit.issuedBy || undefined)
         };
       }
     }
@@ -308,7 +318,13 @@ export class DocumentInboxQueueService {
       docId: hit.id,
       year: hit.year,
       invoiceNumber: hit.invoiceNumber || hit.ksefNumber || hit.id,
-      matchReason: 'INVOICE_NIP_AMOUNT'
+      matchReason: 'INVOICE_NIP_AMOUNT',
+      issuedOn: hit.issuedOn,
+      grossAmount: hit.grossAmount,
+      currency: hit.currency || 'PLN',
+      counterparty: hit.documentType === 'REVENUE'
+        ? (hit.issuedTo || hit.issuedBy || undefined)
+        : (hit.issuedBy || undefined)
     };
   }
 }
