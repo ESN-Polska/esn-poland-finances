@@ -78,6 +78,38 @@
       text-transform: none;
     }
   }
+
+  @media (max-width: 768px) {
+    .ribbonAction {
+      width: 100%;
+      margin-left: 0;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+
+      .compactSortGroup {
+        grid-column: 1 / -1;
+        width: 100%;
+        justify-content: space-between;
+
+        .sortSelect {
+          flex: 1;
+          min-width: 0;
+          max-width: 65%;
+        }
+      }
+
+      ion-button {
+        width: 100%;
+        min-width: 0;
+        margin: 0;
+      }
+
+      .addDepositBtn {
+        grid-column: 1 / -1;
+      }
+    }
+  }
 }
 
 .tableCard {
@@ -125,11 +157,21 @@
       cursor: pointer;
     }
 
+    &.skeletonRow td {
+      padding-top: 14px;
+      padding-bottom: 14px;
+
+      ion-skeleton-text {
+        --border-radius: 6px;
+        margin: 0;
+      }
+    }
+
     &.highlightedRow {
       animation: highlightRowFade 1.2s ease-out forwards;
     }
 
-    &:hover {
+    &:not(.skeletonRow):hover {
       background: var(--table-row-hover-bg, #f1f5f9);
     }
 

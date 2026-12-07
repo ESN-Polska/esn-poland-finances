@@ -284,6 +284,65 @@
       </ng-template>
     </div>
 
+    <!-- 2b. Auto-Match Suggestions -->
+    <div class="workbenchCard autoMatchCard" *ngIf="canEdit && remainingDelta > 0.01 && autoMatchSuggestions.length > 0">
+      <div class="sectionHeaderRow">
+        <div class="autoMatchHeaderTitle">
+          <h4 class="sectionTitle">{{ 'FINANCES.AUTO_MATCH.TITLE' | translate }}</h4>
+          <span class="autoMatchCountBadge">{{ autoMatchSuggestions.length }}</span>
+        </div>
+        <span class="autoMatchHint">{{ 'FINANCES.AUTO_MATCH.SUBTITLE_TX' | translate }}</span>
+      </div>
+
+      <div class="autoMatchList">
+        <div
+          class="autoMatchRow"
+          *ngFor="let cand of autoMatchSuggestions"
+          [class.highConfidence]="cand.matchConfidence === 'HIGH'"
+        >
+          <div class="candMain">
+            <div class="candBadges">
+              <span class="confidencePill" [class.high]="cand.matchConfidence === 'HIGH'">
+                {{ (cand.matchConfidence === 'HIGH' ? 'FINANCES.AUTO_MATCH.CONFIDENCE_HIGH' : 'FINANCES.AUTO_MATCH.CONFIDENCE_MEDIUM') | translate }}
+              </span>
+              <span class="yearTag" *ngIf="cand.year !== year">{{ cand.year }}</span>
+              <span class="matchChip exact" *ngIf="cand.exactAmountMatch">
+                <ion-icon name="checkmark-circle-outline"></ion-icon>
+                {{ 'COMMON.AMOUNT_MATCH' | translate }}
+              </span>
+              <span class="matchChip titleMatch" *ngIf="cand.titleMatch">
+                <ion-icon name="document-text-outline"></ion-icon>
+                {{ 'COMMON.TITLE_MATCH' | translate }}
+              </span>
+              <span class="matchChip nip" *ngIf="cand.nipMatch">
+                <ion-icon name="business-outline"></ion-icon>
+                {{ 'FINANCES.AUTO_MATCH.NIP_MATCH' | translate }}
+              </span>
+              <span class="matchChip party" *ngIf="cand.partyMatch">
+                {{ 'FINANCES.TRANSACTIONS.BADGE_PARTY_MATCH' | translate }}
+              </span>
+            </div>
+
+            <div class="candTitleRow">
+              <strong>{{ cand.label }}</strong>
+              <span class="candDate" *ngIf="cand.date">{{ cand.date | appDate }}</span>
+            </div>
+            <div class="candSub" *ngIf="cand.subtitle">{{ cand.subtitle }}</div>
+          </div>
+
+          <div class="candRight">
+            <div class="candAmounts">
+              <span class="candRemaining">{{ cand.remainingAmount | financeNumber:{ currency: cand.currency } }}</span>
+            </div>
+            <ion-button fill="solid" size="small" color="success" (click)="addCandidate(cand)">
+              <ion-icon slot="start" name="link-outline"></ion-icon>
+              {{ 'FINANCES.AUTO_MATCH.LINK_BTN' | translate }}
+            </ion-button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 3. Searchable Target Picker -->
     <div class="workbenchCard" *ngIf="canEdit">
       <div class="sectionHeaderRow">
@@ -426,6 +485,10 @@
                 <span class="matchChip titleMatch" *ngIf="cand.titleMatch">
                   <ion-icon name="document-text-outline"></ion-icon>
                   {{ 'COMMON.TITLE_MATCH' | translate }}
+                </span>
+                <span class="matchChip nip" *ngIf="cand.nipMatch">
+                  <ion-icon name="business-outline"></ion-icon>
+                  {{ 'FINANCES.AUTO_MATCH.NIP_MATCH' | translate }}
                 </span>
                 <span class="matchChip party" *ngIf="cand.partyMatch">
                   {{ 'FINANCES.TRANSACTIONS.BADGE_PARTY_MATCH' | translate }}

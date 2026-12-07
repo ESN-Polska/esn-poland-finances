@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: ESN Poland Finances app
-  version: 1.1.0
+  version: 1.2.0
   description: Serverless AWS CDK backend API for ESN Poland financial requests and management
   contact:
     name: Szymon Cichy
@@ -570,6 +570,39 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         403:
           $ref: '#/components/responses/Forbidden'
+    delete:
+      summary: Delete an unreferenced private S3 upload (and its OCR cache)
+      description: Cleans up an uploaded private document/receipt object if it is not referenced by any record across all DynamoDB tables.
+      tags: [Media]
+      security:
+        - AuthFunction: []
+      parameters:
+        - in: query
+          name: s3Key
+          required: true
+          schema:
+            type: string
+          description: S3 object key under documents/<stage>/ or receipts/<stage>/
+      responses:
+        200:
+          description: Cleanup check completed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  deletedKeys:
+                    type: array
+                    items:
+                      type: string
+        400:
+          $ref: '#/components/responses/BadParameters'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
 
   /ksef/status:
     get:
@@ -1111,6 +1144,13 @@ paths:
       tags: [Finances]
       security:
         - AuthFunction: []
+      parameters:
+        - in: query
+          name: deleteAttachment
+          required: false
+          schema:
+            type: boolean
+          description: When true, deletes the attachment and its OCR cache from S3 if not referenced anywhere else
       responses:
         200:
           $ref: '#/components/responses/OperationCompleted'

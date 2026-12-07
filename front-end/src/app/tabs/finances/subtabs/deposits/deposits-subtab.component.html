@@ -1,7 +1,59 @@
 <div class="depositsSubtabContainer" [class.workspaceOpen]="isDesktopWorkspaceOpen">
-  <div class="loadingWrapper" *ngIf="loading">
-    <ion-spinner name="crescent" color="primary"></ion-spinner>
-    <p>{{ 'FINANCES.DEPOSITS.LOADING' | translate }}</p>
+  <!-- Skeleton Loading State -->
+  <div *ngIf="loading" class="depositsContent" aria-busy="true">
+    <div class="depositsRibbon">
+      <div class="ribbonCol">
+        <ion-skeleton-text [animated]="true" style="width: 115px; height: 11px; margin: 0 0 6px 0;"></ion-skeleton-text>
+        <ion-skeleton-text [animated]="true" style="width: 130px; height: 22px; margin: 0;"></ion-skeleton-text>
+      </div>
+      <div class="ribbonCol">
+        <ion-skeleton-text [animated]="true" style="width: 105px; height: 11px; margin: 0 0 6px 0;"></ion-skeleton-text>
+        <ion-skeleton-text [animated]="true" style="width: 110px; height: 22px; margin: 0;"></ion-skeleton-text>
+      </div>
+      <div class="ribbonCol totalCol">
+        <ion-skeleton-text [animated]="true" style="width: 95px; height: 11px; margin: 0 0 6px 0;"></ion-skeleton-text>
+        <ion-skeleton-text [animated]="true" style="width: 135px; height: 22px; margin: 0;"></ion-skeleton-text>
+      </div>
+      <div class="ribbonAction">
+        <ion-skeleton-text [animated]="true" style="width: 155px; height: 32px; border-radius: 8px; margin: 0;" class="compactSortGroup"></ion-skeleton-text>
+        <ion-skeleton-text [animated]="true" style="width: 72px; height: 32px; border-radius: 6px; margin: 0;"></ion-skeleton-text>
+        <ion-skeleton-text [animated]="true" style="width: 72px; height: 32px; border-radius: 6px; margin: 0;"></ion-skeleton-text>
+        <ion-skeleton-text *ngIf="canEdit && !isArchived" [animated]="true" style="width: 130px; height: 32px; border-radius: 8px; margin: 0;" class="addDepositBtn"></ion-skeleton-text>
+      </div>
+    </div>
+
+    <div class="tableCard">
+      <div class="tableWrapper">
+        <table class="modernTable">
+          <thead>
+            <tr>
+              <th>{{ 'FINANCES.DEPOSITS.NAME_LABEL' | translate }}</th>
+              <th>{{ 'FINANCES.DEPOSITS.COL_PERIOD' | translate }}</th>
+              <th style="text-align: right">{{ 'FINANCES.DEPOSITS.COL_RATE' | translate }}</th>
+              <th style="text-align: right">{{ 'FINANCES.DEPOSITS.COL_PRINCIPAL' | translate }}</th>
+              <th style="text-align: right">{{ 'FINANCES.DEPOSITS.COL_INTEREST' | translate }}</th>
+              <th style="text-align: right">{{ 'FINANCES.DEPOSITS.COL_CURRENT_BALANCE' | translate }}</th>
+              <th style="text-align: center">{{ 'COMMON.CURRENCY' | translate }}</th>
+              <th>{{ 'COMMON.STATUS' | translate }}</th>
+              <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'COMMON.OPTIONS' | translate }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let _ of skeletonRows" class="skeletonRow">
+              <td><ion-skeleton-text [animated]="true" style="width: 165px; height: 16px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 115px; height: 14px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 48px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 82px; height: 15px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 72px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 86px; height: 16px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 38px; height: 20px; margin: 0 auto; border-radius: 6px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 72px; height: 22px; border-radius: 12px;"></ion-skeleton-text></td>
+              <td class="colActions" *ngIf="canEdit && !isArchived"><ion-skeleton-text [animated]="true" style="width: 56px; height: 24px; margin: 0 auto;"></ion-skeleton-text></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
   </div>
 
   <div *ngIf="!loading && !isDesktopWorkspaceOpen" class="depositsContent">

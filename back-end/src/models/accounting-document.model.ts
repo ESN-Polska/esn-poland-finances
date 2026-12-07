@@ -231,6 +231,31 @@ export function evaluateDocumentReconciliation(
   };
 }
 
+/**
+ * Returns true when an active document still requires budget/sub-budget/section coding.
+ */
+export function isDocumentNeedingCoding(doc: Partial<DocumentRecord>): boolean {
+  if (!doc || doc.status === 'CANCELLED' || doc.status === 'DRAFT') return false;
+  const isDelegationOrigin =
+    doc.paymentOrigin === 'DELEGATION' && Boolean(doc.linkedDelegationId || doc.delegationId);
+  return (!doc.codeAllocations || doc.codeAllocations.length === 0) && !isDelegationOrigin;
+}
+
+/**
+ * Returns true when an active unpaid/partially-paid document has a paymentDeadline strictly before `todayIso`.
+ */
+export function isDocumentOverdue(
+  doc: Partial<DocumentRecord>,
+  isGlobalGrossMode: boolean,
+  todayIso: string
+): boolean {
+  if (!doc || doc.status === 'CANCELLED' || doc.status === 'DRAFT') return false;
+  const status = evaluateDocumentReconciliation(doc, isGlobalGrossMode).status;
+  if (status !== 'UNPAID' && status !== 'PARTIALLY_PAID') return false;
+  const deadline = (doc.paymentDeadline || '').trim().substring(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(deadline) && deadline < todayIso;
+}
+
 export interface DocumentThirdParty {
   name?: string;
   taxId?: string;

@@ -45,6 +45,7 @@ import {
   syncDelegationToTransaction,
   unlinkDeletedDelegationFromDocuments
 } from '../services/financesSync';
+import { cleanupRemovedAttachmentsFromS3 } from '../services/attachmentCleanup';
 import { signS3GetUrl } from '../services/s3SignedUrls';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
@@ -54,6 +55,8 @@ const S3_BUCKET_MEDIA = process.env.S3_BUCKET_MEDIA || `${PROJECT}-media`;
 const DDB_TABLES = {
   subledgers: process.env.DDB_TABLE_financial_subledgers || `${PROJECT}-${STAGE}-financial_subledgers`,
   documents: process.env.DDB_TABLE_accounting_documents || `${PROJECT}-${STAGE}-accounting_documents`,
+  documentInbox: process.env.DDB_TABLE_document_inbox,
+  requests: process.env.DDB_TABLE_financial_requests,
   transactions: process.env.DDB_TABLE_cashflow_transactions || `${PROJECT}-${STAGE}-cashflow_transactions`,
   budgets: process.env.DDB_TABLE_annual_budgets || `${PROJECT}-${STAGE}-annual_budgets`,
   fiscalReports: process.env.DDB_TABLE_fiscal_reports || `${PROJECT}-${STAGE}-fiscal_reports`,
@@ -1284,6 +1287,7 @@ class FinancialSubledgersRC extends ResourceController {
         Item: plainDel
       });
       await syncDelegationToTransaction(ddb, DDB_TABLES, prevDel, del);
+      await this.cleanupRemovedSubledgerAttachments(existing, plainDel, plainDel.id);
       await this.signDelegationAttachments(plainDel);
       return plainDel;
     }
@@ -1366,6 +1370,7 @@ class FinancialSubledgersRC extends ResourceController {
         TableName: DDB_TABLES.subledgers,
         Item: plainComp
       });
+      await this.cleanupRemovedSubledgerAttachments(existing, plainComp, plainComp.id);
       await Promise.all((plainComp.attachments || []).map((att: any) => this.signAttachmentItem(att)));
       return plainComp;
     }
@@ -1498,6 +1503,8 @@ class FinancialSubledgersRC extends ResourceController {
       Item: record
     });
 
+    await this.cleanupRemovedSubledgerAttachments(existing, record, record.id);
+
     if (record.subledgerType === 'meetings' && record.year) {
       const meeting = new MeetingRecord(record);
       const renames: CodeRenamePair[] = [];
@@ -1548,6 +1555,23 @@ class FinancialSubledgersRC extends ResourceController {
     return record;
   }
 
+  private async cleanupRemovedSubledgerAttachments(prevRecord: any, nextRecord: any | null, id?: string): Promise<void> {
+    if (!prevRecord) return;
+    await cleanupRemovedAttachmentsFromS3({
+      ddb,
+      s3,
+      bucket: S3_BUCKET_MEDIA,
+      stage: STAGE,
+      tables: DDB_TABLES,
+      prevRecord,
+      nextRecord,
+      configurations: this.configurations,
+      excludeSubledgerId: id
+    }).catch((err) => {
+      console.warn('Failed to cleanup subledger attachments from S3', { id, err });
+    });
+  }
+
   protected async deleteResource(): Promise<any> {
     this.assertWriteAccess();
     const id = (this.pathParameters as any)?.id;
@@ -1583,6 +1607,8 @@ class FinancialSubledgersRC extends ResourceController {
       TableName: DDB_TABLES.subledgers,
       Key: { id }
     });
+
+    await this.cleanupRemovedSubledgerAttachments(existing, null, id);
 
     if (existing && existing.subledgerType === 'delegations') {
       const deletedDel = new DelegationRecord(existing);

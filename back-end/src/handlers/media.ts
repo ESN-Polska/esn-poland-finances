@@ -10,6 +10,14 @@ import {
   userHasSectionAccess,
   userHasSubBudgetAccess
 } from '../services/assignedBudgetsAccess';
+import {
+  cleanupUnreferencedAttachmentsFromS3,
+  closedYearsContainS3Key,
+  documentContainsS3Key,
+  isManagedPrivateAttachmentKey,
+  requestContainsS3Key,
+  subledgerContainsS3Key
+} from '../services/attachmentCleanup';
 import { SIGNED_URL_GET_EXPIRES_SEC, signS3GetUrl } from '../services/s3SignedUrls';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
@@ -58,8 +66,9 @@ class MediaRC extends ResourceController {
       throw new HandledError('Unauthorized');
     }
 
-    if (this.getHttpMethod() === 'GET') {
-      // Granular key/context authorization is enforced in getResources()
+    const method = this.getHttpMethod();
+    if (method === 'GET' || method === 'DELETE') {
+      // Granular key/context authorization and unreferenced checks are enforced in getResources() / deleteResources()
       return;
     }
 
@@ -122,6 +131,40 @@ class MediaRC extends ResourceController {
       s3Key,
       expiresIn: SIGNED_URL_GET_EXPIRES_SEC
     };
+  }
+
+  protected async deleteResources(): Promise<{ success: boolean; deletedKeys: string[] }> {
+    return this.handleDeleteKeyRequest();
+  }
+
+  protected async deleteResource(): Promise<{ success: boolean; deletedKeys: string[] }> {
+    return this.handleDeleteKeyRequest();
+  }
+
+  private async handleDeleteKeyRequest(): Promise<{ success: boolean; deletedKeys: string[] }> {
+    const rawKey = String(this.queryParams?.s3Key || this.queryParams?.key || this.body?.s3Key || '').trim();
+    const s3Key = rawKey.replace(/^\/+/, '');
+    if (!s3Key || s3Key.includes('..') || s3Key.includes('\\')) {
+      this.returnStatusCode = 400;
+      throw new HandledError('Invalid s3Key');
+    }
+    if (!isManagedPrivateAttachmentKey(s3Key, STAGE)) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden');
+    }
+
+    const configurations = await this.loadConfigurations();
+    const deletedKeys = await cleanupUnreferencedAttachmentsFromS3({
+      ddb,
+      s3,
+      bucket: S3_BUCKET_MEDIA,
+      stage: STAGE,
+      tables: DDB_TABLES,
+      attachments: [{ s3Key }],
+      configurations
+    });
+
+    return { success: true, deletedKeys };
   }
 
   protected async postResources(): Promise<SignedURL> {
@@ -271,7 +314,7 @@ class MediaRC extends ResourceController {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden');
       }
-      if (!this.requestContainsS3Key(raw, s3Key)) {
+      if (!requestContainsS3Key(raw, s3Key)) {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden');
       }
@@ -302,7 +345,7 @@ class MediaRC extends ResourceController {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden');
       }
-      if (!this.documentContainsS3Key(doc, s3Key)) {
+      if (!documentContainsS3Key(doc, s3Key)) {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden');
       }
@@ -371,7 +414,7 @@ class MediaRC extends ResourceController {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden');
       }
-      if (!this.subledgerContainsS3Key(item, s3Key)) {
+      if (!subledgerContainsS3Key(item, s3Key)) {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden');
       }
@@ -384,7 +427,7 @@ class MediaRC extends ResourceController {
         this.hasAnyFinancesReadPermission(user) ||
         user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
         user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS);
-      if (!canReadClosedYears || !this.closedYearsContainS3Key(configurations, s3Key)) {
+      if (!canReadClosedYears || !closedYearsContainS3Key(configurations, s3Key)) {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden');
       }
@@ -442,12 +485,12 @@ class MediaRC extends ResourceController {
         const doc = await ddb
           .get({ TableName: DDB_TABLES.documents, Key: { id: itemId } })
           .catch(() => null);
-        if (doc && this.documentContainsS3Key(doc, s3Key)) return;
+        if (doc && documentContainsS3Key(doc, s3Key)) return;
       } else if (itemKind === 'DELEGATION' && itemId) {
         const del = await ddb
           .get({ TableName: DDB_TABLES.subledgers, Key: { id: itemId } })
           .catch(() => null);
-        if (del && this.subledgerContainsS3Key(del, s3Key)) return;
+        if (del && subledgerContainsS3Key(del, s3Key)) return;
       }
       this.returnStatusCode = 403;
       throw new HandledError('Forbidden');
@@ -458,7 +501,7 @@ class MediaRC extends ResourceController {
       if (s3Key.startsWith('ocr-cache/') || s3Key.startsWith(`receipts/${STAGE}/`)) {
         return;
       }
-      if (this.closedYearsContainS3Key(configurations, s3Key)) {
+      if (closedYearsContainS3Key(configurations, s3Key)) {
         return;
       }
     }
@@ -467,7 +510,7 @@ class MediaRC extends ResourceController {
       (this.hasAnyFinancesReadPermission(user) ||
         user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
         user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)) &&
-      this.closedYearsContainS3Key(configurations, s3Key)
+      closedYearsContainS3Key(configurations, s3Key)
     ) {
       return;
     }
@@ -512,71 +555,9 @@ class MediaRC extends ResourceController {
     for (const list of lists) {
       for (const raw of list || []) {
         const req = new FinancialRequest(raw);
-        if (req.isOwnedBy(user) && this.requestContainsS3Key(raw, s3Key)) {
+        if (req.isOwnedBy(user) && requestContainsS3Key(raw, s3Key)) {
           return true;
         }
-      }
-    }
-    return false;
-  }
-
-  private requestContainsS3Key(raw: any, s3Key: string): boolean {
-    if (!raw) return false;
-    for (const doc of raw.documents || []) {
-      if (doc?.attachment?.s3Key === s3Key) return true;
-      if (doc?.proofOfPaymentAttachment?.s3Key === s3Key) return true;
-      for (const att of doc?.proofOfPaymentAttachments || []) {
-        if (att?.s3Key === s3Key) return true;
-      }
-    }
-    if (raw.delegationFormAttachment?.s3Key === s3Key) return true;
-    for (const att of raw.ticketAttachments || []) {
-      if (att?.s3Key === s3Key) return true;
-    }
-    for (const att of raw.otherReceipts || []) {
-      if (att?.s3Key === s3Key) return true;
-    }
-    if (raw.paymentConfirmationAttachment?.s3Key === s3Key) return true;
-    for (const att of raw.paymentConfirmationAttachments || []) {
-      if (att?.s3Key === s3Key) return true;
-    }
-    return false;
-  }
-
-  private documentContainsS3Key(doc: any, s3Key: string): boolean {
-    if (!doc || !Array.isArray(doc.attachments)) return false;
-    return doc.attachments.some((att: any) => att?.s3Key === s3Key || att?.ocrS3Key === s3Key);
-  }
-
-  private subledgerContainsS3Key(item: any, s3Key: string): boolean {
-    if (!item) return false;
-    if (item.delegationFormAttachment?.s3Key === s3Key) return true;
-    for (const att of item.ticketAttachments || []) {
-      if (att?.s3Key === s3Key) return true;
-    }
-    for (const att of item.otherReceipts || []) {
-      if (att?.s3Key === s3Key) return true;
-    }
-    for (const att of item.attachments || []) {
-      if (att?.s3Key === s3Key) return true;
-    }
-    for (const m of item.months || []) {
-      if (m?.plnStatementAttachment?.s3Key === s3Key) return true;
-      if (m?.eurStatementAttachment?.s3Key === s3Key) return true;
-    }
-    return false;
-  }
-
-  private closedYearsContainS3Key(configurations: Configurations, s3Key: string): boolean {
-    const closedYears = configurations?.financesConfig?.closedYears;
-    if (!closedYears || typeof closedYears !== 'object') return false;
-    for (const entry of Object.values(closedYears)) {
-      if (!entry) continue;
-      for (const att of entry.financialStatementAttachments || []) {
-        if (att?.s3Key === s3Key) return true;
-      }
-      for (const att of entry.resolutionAttachments || []) {
-        if (att?.s3Key === s3Key) return true;
       }
     }
     return false;

@@ -1,7 +1,74 @@
 <div class="advancesSubtabContainer" [class.workspaceOpen]="isDesktopWorkspaceOpen">
-  <div class="loadingWrapper" *ngIf="loading">
-    <ion-spinner name="crescent" color="primary"></ion-spinner>
-    <p>{{ 'FINANCES.ADVANCES.LOADING' | translate }}</p>
+  <!-- Skeleton Loading State -->
+  <div *ngIf="loading" class="advancesContent" aria-busy="true">
+    <div class="advancesRibbon">
+      <div class="ribbonCol">
+        <ion-skeleton-text [animated]="true" style="width: 115px; height: 11px; margin: 0 0 6px 0;"></ion-skeleton-text>
+        <ion-skeleton-text [animated]="true" style="width: 130px; height: 22px; margin: 0;"></ion-skeleton-text>
+      </div>
+      <div class="ribbonCol">
+        <ion-skeleton-text [animated]="true" style="width: 100px; height: 11px; margin: 0 0 6px 0;"></ion-skeleton-text>
+        <ion-skeleton-text [animated]="true" style="width: 120px; height: 22px; margin: 0;"></ion-skeleton-text>
+      </div>
+      <div class="ribbonCol totalCol">
+        <ion-skeleton-text [animated]="true" style="width: 125px; height: 11px; margin: 0 0 6px 0;"></ion-skeleton-text>
+        <ion-skeleton-text [animated]="true" style="width: 130px; height: 22px; margin: 0;"></ion-skeleton-text>
+      </div>
+      <div class="ribbonAction">
+        <ion-skeleton-text [animated]="true" style="width: 72px; height: 32px; border-radius: 6px; margin: 0;"></ion-skeleton-text>
+        <ion-skeleton-text [animated]="true" style="width: 72px; height: 32px; border-radius: 6px; margin: 0;"></ion-skeleton-text>
+        <ion-skeleton-text *ngIf="canEdit && !isArchived" [animated]="true" style="width: 145px; height: 32px; border-radius: 8px; margin: 0;" class="addAdvBtn"></ion-skeleton-text>
+      </div>
+    </div>
+
+    <div class="toolbarCard">
+      <div class="searchWrapper">
+        <ion-skeleton-text [animated]="true" style="width: 100%; height: 38px; border-radius: 8px; margin: 0;"></ion-skeleton-text>
+      </div>
+      <div class="filterDropdowns">
+        <ion-skeleton-text [animated]="true" style="width: 170px; height: 38px; border-radius: 8px; margin: 0;" class="dropdownGroup"></ion-skeleton-text>
+        <ion-skeleton-text [animated]="true" style="width: 170px; height: 38px; border-radius: 8px; margin: 0;" class="dropdownGroup"></ion-skeleton-text>
+      </div>
+    </div>
+
+    <div class="tableCard">
+      <div class="tableWrapper">
+        <table class="modernTable">
+          <thead>
+            <tr>
+              <th>{{ 'COMMON.NUMBER' | translate }}</th>
+              <th>{{ 'FINANCES.ADVANCES.COL_DATE' | translate }}</th>
+              <th>{{ 'FINANCES.ADVANCES.COL_RECIPIENT' | translate }}</th>
+              <th>{{ 'FINANCES.ADVANCES.COL_PURPOSE' | translate }}</th>
+              <th style="text-align: right">{{ 'FINANCES.ADVANCES.COL_AMOUNT' | translate }}</th>
+              <th>{{ 'FINANCES.ADVANCES.COL_DOCUMENTS' | translate }}</th>
+              <th style="text-align: right">{{ 'FINANCES.ADVANCES.COL_SETTLED_AMOUNT' | translate }}</th>
+              <th style="text-align: right">{{ 'FINANCES.ADVANCES.COL_REMAINING' | translate }}</th>
+              <th>{{ 'FINANCES.ADVANCES.COL_SETTLEMENT_INFO' | translate }}</th>
+              <th style="text-align: center">{{ 'COMMON.CURRENCY' | translate }}</th>
+              <th>{{ 'COMMON.STATUS' | translate }}</th>
+              <th *ngIf="canEdit && !isArchived" class="colActions">{{ 'COMMON.OPTIONS' | translate }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let _ of skeletonRows" class="skeletonRow">
+              <td><ion-skeleton-text [animated]="true" style="width: 72px; height: 22px; border-radius: 6px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 78px; height: 14px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 140px; height: 16px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 160px; height: 16px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 78px; height: 16px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 96px; height: 20px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 72px; height: 15px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 72px; height: 15px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 96px; height: 16px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 38px; height: 20px; margin: 0 auto; border-radius: 6px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 76px; height: 22px; border-radius: 12px;"></ion-skeleton-text></td>
+              <td *ngIf="canEdit && !isArchived" class="colActions"><ion-skeleton-text [animated]="true" style="width: 56px; height: 24px; margin: 0 auto;"></ion-skeleton-text></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
   </div>
 
   <div *ngIf="!loading && !isDesktopWorkspaceOpen" class="advancesContent">
@@ -90,6 +157,7 @@
             (ngModelChange)="setStatusFilter($event)"
           >
             <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
+            <ion-select-option value="UNSETTLED">{{ 'FINANCES.ADVANCES.FILTER_UNSETTLED' | translate }}</ion-select-option>
             <ion-select-option value="OPEN">{{ 'FINANCES.ADVANCES.STATUS_OPEN' | translate }}</ion-select-option>
             <ion-select-option value="PARTIALLY_SETTLED">{{ 'COMMON.PARTIAL' | translate }}</ion-select-option>
             <ion-select-option value="SETTLED">{{ 'FINANCES.ADVANCES.STATUS_SETTLED' | translate }}</ion-select-option>

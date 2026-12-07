@@ -50,15 +50,6 @@
         <ion-button fill="clear" color="medium" (click)="dismiss()">
           {{ 'COMMON.CANCEL' | translate }}
         </ion-button>
-        <ion-button
-          *ngIf="inboxItem && canEdit"
-          fill="outline"
-          color="medium"
-          [disabled]="isSaving"
-          (click)="saveInboxDraftAndReturn()"
-        >
-          {{ 'FINANCES.INBOX.SAVE_DRAFT_IN_INBOX_BTN' | translate }}
-        </ion-button>
         <ion-button fill="solid" color="primary" [disabled]="!canEdit || !canSubmitDocument || isSaving" (click)="save()">
           {{ (inboxItem ? (inboxHasNext ? 'FINANCES.INBOX.SAVE_AND_NEXT' : 'FINANCES.INBOX.SAVE_TO_DOCS') : (isNew ? 'COMMON.CREATE' : 'COMMON.SAVE')) | translate }}
         </ion-button>
@@ -99,12 +90,12 @@
             [disabled]="isSaving || !hasUnsavedChanges()"
             (click)="saveInboxDraftAndReturn()"
           >
-            <ion-icon name="bookmark-outline"></ion-icon>
+            <ion-icon name="save-outline"></ion-icon>
             <span>{{ 'FINANCES.INBOX.SAVE_DRAFT_IN_INBOX_BTN' | translate }}</span>
           </button>
           <button
             type="button"
-            class="inboxMiniBtn"
+            class="inboxMiniBtn iconOnly"
             *ngIf="!embeddedMode && inboxHasPrev"
             (click)="onInboxNavigateClick('PREV')"
           >
@@ -128,13 +119,31 @@
 
       <div class="inboxWarnBanner dup" *ngIf="inboxDuplicateMatch as dup">
         <ion-icon name="copy-outline"></ion-icon>
-        <span>
-          {{
-            (dup.matchReason === 'KSEF'
-              ? 'FINANCES.INBOX.DUPLICATE_BANNER_KSEF'
-              : 'FINANCES.INBOX.DUPLICATE_BANNER_MATCH') | translate:{ num: dup.invoiceNumber, year: dup.year }
-          }}
-        </span>
+        <div class="dupBannerBody">
+          <span>
+            {{
+              (dup.matchReason === 'KSEF'
+                ? 'FINANCES.INBOX.DUPLICATE_BANNER_KSEF'
+                : 'FINANCES.INBOX.DUPLICATE_BANNER_MATCH') | translate:{ num: dup.invoiceNumber, year: dup.year }
+            }}
+          </span>
+          <div class="dupDetailsRow">
+            <button
+              type="button"
+              class="dupJumpBtn"
+              (click)="jumpToRelatedDoc(dup.docId, dup.year, $event)"
+            >
+              <ion-icon name="document-text-outline"></ion-icon>
+              <span class="dupJumpMain">{{ dup.invoiceNumber }} ({{ dup.year }})</span>
+              <span class="dupJumpMeta" *ngIf="dup.counterparty || dup.issuedOn || dup.grossAmount !== undefined">
+                <ng-container *ngIf="dup.counterparty"> • {{ dup.counterparty }}</ng-container>
+                <ng-container *ngIf="dup.issuedOn"> • {{ dup.issuedOn | appDate }}</ng-container>
+                <ng-container *ngIf="dup.grossAmount !== undefined"> • {{ dup.grossAmount | financeNumber:{ currency: dup.currency || 'PLN' } }}</ng-container>
+              </span>
+              <ion-icon name="open-outline" class="dupJumpArrow"></ion-icon>
+            </button>
+          </div>
+        </div>
       </div>
 
       <div class="inboxWarnBanner closed" *ngIf="isEffectiveYearClosed">
@@ -143,7 +152,6 @@
       </div>
 
       <div class="inboxWarnBanner info" *ngIf="(inboxItem.ocrSummary?.warnings?.length || 0) > 0">
-        <ion-icon name="sparkles-outline"></ion-icon>
         <span>{{ 'FINANCES.INBOX.OCR_WARNINGS_HINT' | translate }}</span>
       </div>
     </div>
@@ -161,7 +169,7 @@
           (click)="setDocType('COST')"
         >
           <ion-icon name="trending-down-outline"></ion-icon>
-          <span>{{ 'FINANCES.DOCUMENTS.TYPE_COST' | translate }}</span>
+          <span>{{ 'COMMON.EXPENSE' | translate }}</span>
         </button>
         <button
           type="button"
@@ -728,6 +736,66 @@
             <ion-icon slot="start" name="search-outline"></ion-icon>
             {{ 'FINANCES.DOCUMENTS.SELECT_AND_LINK_TX_BTN' | translate }}
           </ion-button>
+        </div>
+
+        <!-- Auto-Match Suggested Bank Transactions -->
+        <div class="docAutoMatchBanner" *ngIf="suggestedTransactions.length > 0">
+          <div class="damHeader">
+            <div class="damTitleWrap">
+              <span>{{ 'FINANCES.AUTO_MATCH.TITLE_DOC' | translate }}</span>
+              <span class="damCount">{{ suggestedTransactions.length }}</span>
+            </div>
+            <span class="damSub">{{ 'FINANCES.AUTO_MATCH.SUBTITLE_DOC' | translate }}</span>
+          </div>
+          <div class="damList">
+            <div
+              class="damRow"
+              *ngFor="let sug of suggestedTransactions"
+              [class.highConfidence]="sug.eval.confidence === 'HIGH'"
+            >
+              <div class="damMain">
+                <div class="damBadges">
+                  <span class="damConfPill" [class.high]="sug.eval.confidence === 'HIGH'">
+                    {{ (sug.eval.confidence === 'HIGH' ? 'FINANCES.AUTO_MATCH.CONFIDENCE_HIGH' : 'FINANCES.AUTO_MATCH.CONFIDENCE_MEDIUM') | translate }}
+                  </span>
+                  <span class="damChip exact" *ngIf="sug.eval.exactAmountMatch">
+                    <ion-icon name="checkmark-circle-outline"></ion-icon>
+                    {{ 'COMMON.AMOUNT_MATCH' | translate }}
+                  </span>
+                  <span class="damChip titleMatch" *ngIf="sug.eval.titleMatch">
+                    <ion-icon name="document-text-outline"></ion-icon>
+                    {{ 'COMMON.TITLE_MATCH' | translate }}
+                  </span>
+                  <span class="damChip nip" *ngIf="sug.eval.nipMatch">
+                    <ion-icon name="business-outline"></ion-icon>
+                    {{ 'FINANCES.AUTO_MATCH.NIP_MATCH' | translate }}
+                  </span>
+                  <span class="damChip party" *ngIf="sug.eval.partyMatch">
+                    {{ 'FINANCES.TRANSACTIONS.BADGE_PARTY_MATCH' | translate }}
+                  </span>
+                </div>
+                <div class="damMetaLine">
+                  <span class="damDate">{{ (sug.tx.bookingDate || sug.tx.operationDate) | appDate }}</span>
+                  <strong class="damParty">{{ sug.tx.partyName || '-' }}</strong>
+                </div>
+                <div class="damTxTitle" *ngIf="sug.tx.transferTitle">{{ sug.tx.transferTitle }}</div>
+              </div>
+              <div class="damRight">
+                <div class="damAmounts">
+                  <span class="damAmt" [class.positive]="sug.tx.amount > 0" [class.negative]="sug.tx.amount < 0">
+                    {{ sug.tx.amount | financeNumber:{ currency: sug.tx.currency, forceSign: true } }}
+                  </span>
+                  <span class="damAvail" *ngIf="sug.remainingUnsettled < (sug.tx.amount < 0 ? -sug.tx.amount : sug.tx.amount) - 0.01">
+                    {{ 'FINANCES.DOCUMENTS.TX_PICKER_FREE_AMOUNT' | translate }}: {{ sug.remainingUnsettled | financeNumber:{ currency: sug.tx.currency } }}
+                  </span>
+                </div>
+                <ion-button fill="solid" size="small" color="success" (click)="addLinkedTransactionRecord(sug.tx)">
+                  <ion-icon slot="start" name="link-outline"></ion-icon>
+                  {{ 'FINANCES.AUTO_MATCH.LINK_BTN' | translate }}
+                </ion-button>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div class="linkedTxList" *ngIf="linkedTransactions.length > 0">

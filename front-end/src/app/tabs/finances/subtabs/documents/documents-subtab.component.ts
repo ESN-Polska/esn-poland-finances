@@ -106,7 +106,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     return this.ksefSyncService.isSyncing;
   }
   typeFilter: 'ALL' | 'COST' | 'REVENUE' = 'ALL';
-  statusFilter: 'ALL' | 'UNPAID' | 'UNPAID_WITH_DEADLINE' | 'PARTIALLY_PAID' | 'PAID' | 'DISCREPANCY' = 'ALL';
+  statusFilter: 'ALL' | 'UNPAID' | 'UNPAID_WITH_DEADLINE' | 'OVERDUE' | 'PARTIALLY_PAID' | 'PAID' | 'DISCREPANCY' = 'ALL';
   extraFilter: 'ALL' | 'NEEDS_CODING' | 'KSEF' | 'MANUAL' = 'ALL';
   currencyFilter: 'ALL' | 'PLN' | 'EUR' = 'ALL';
   dateFrom: string = '';
@@ -197,6 +197,18 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
       this.navService.jumpTarget$.subscribe((target) => {
         if (target?.subtab === 'DOCUMENTS') {
           this.stateService.cancelPendingScrollRestore('DOCUMENTS');
+          if (target.filters) {
+            const f = target.filters;
+            this.codeFilter = null;
+            this.searchQuery = '';
+            this.typeFilter = (f['typeFilter'] || 'ALL') as any;
+            this.statusFilter = (f['statusFilter'] || 'ALL') as any;
+            this.extraFilter = (f['extraFilter'] || 'ALL') as any;
+            this.currencyFilter = (f['currencyFilter'] || 'ALL') as any;
+            this.dateFrom = f['dateFrom'] || '';
+            this.dateTo = f['dateTo'] || '';
+            this.currentPage = 1;
+          }
           if (target.code) {
             this.codeFilter = target.code;
             this.searchQuery = target.code;
@@ -309,7 +321,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     else if (reset) this.typeFilter = 'ALL';
 
     if (f['statusFilter'] !== undefined) {
-      this.statusFilter = f['statusFilter'] as 'ALL' | 'UNPAID' | 'UNPAID_WITH_DEADLINE' | 'PARTIALLY_PAID' | 'PAID' | 'DISCREPANCY';
+      this.statusFilter = f['statusFilter'] as 'ALL' | 'UNPAID' | 'UNPAID_WITH_DEADLINE' | 'OVERDUE' | 'PARTIALLY_PAID' | 'PAID' | 'DISCREPANCY';
     } else if (reset) {
       this.statusFilter = 'ALL';
     }
@@ -1100,7 +1112,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
           text: this.translate.instant('COMMON.DELETE'),
           role: 'destructive',
           handler: async () => {
-            await this.advanceOrReturnAfterInboxAction(target.id, true);
+            await this.advanceOrReturnAfterInboxAction(target.id, true, true);
           }
         }
       ]
@@ -1108,10 +1120,14 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     await alert.present();
   }
 
-  private async advanceOrReturnAfterInboxAction(removedId: string, showAllDoneToast: boolean = false): Promise<void> {
+  private async advanceOrReturnAfterInboxAction(
+    removedId: string,
+    showAllDoneToast: boolean = false,
+    deleteAttachment: boolean = false
+  ): Promise<void> {
     const prevList = this.reviewableInboxItems;
     const prevIdx = prevList.findIndex((i) => i.id === removedId);
-    await this.inboxQueueService.removeItem(removedId);
+    await this.inboxQueueService.removeItem(removedId, { deleteAttachment });
     const remaining = this.reviewableInboxItems;
     if (remaining.length > 0) {
       const nextItem = remaining[Math.min(Math.max(0, prevIdx), remaining.length - 1)];
@@ -1182,7 +1198,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
             text: this.translate.instant('COMMON.DELETE'),
             role: 'destructive',
             handler: async () => {
-              await this.inboxQueueService.removeItem(item.id);
+              await this.inboxQueueService.removeItem(item.id, { deleteAttachment: true });
               const remaining = this.reviewableInboxItems;
               if (remaining.length > 0) {
                 const nextItem = remaining[Math.min(Math.max(0, idx), remaining.length - 1)];
@@ -1398,6 +1414,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
         this.desktopLeftPaneMode = savedPref || ((doc.attachments?.length || 0) > 0 ? 'PREVIEW' : 'TABLE');
       }
       this.clearDesktopCompState();
+      this.clearDesktopInboxReviewState();
       this.desktopActiveDoc = doc;
       this.desktopActiveAttachments = [...(doc.attachments || [])];
       this.highlightedDocId = doc.id;

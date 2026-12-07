@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { AlertController, LoadingController, ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { DocumentAttachmentItem, DocumentRecord } from '@models/accounting-document.model';
@@ -29,7 +29,7 @@ function getTodayIso(): string {
   templateUrl: './compensation-modal.component.html',
   styleUrls: ['./compensation-modal.component.scss']
 })
-export class CompensationModalComponent implements OnInit, OnChanges, FinancesDrawerEditor {
+export class CompensationModalComponent implements OnInit, OnChanges, OnDestroy, FinancesDrawerEditor {
   private modalCtrl = inject(ModalController);
   private alertCtrl = inject(AlertController);
   private toastCtrl = inject(ToastController);
@@ -39,6 +39,11 @@ export class CompensationModalComponent implements OnInit, OnChanges, FinancesDr
   private mediaService = inject(MediaService);
   private translate = inject(TranslateService);
   public app = inject(AppService);
+  private uploadTracker = this.mediaService.createSessionUploadTracker();
+
+  ngOnDestroy(): void {
+    this.uploadTracker.destroy();
+  }
 
   @Input() embeddedMode: boolean = false;
   @Input() year: number = new Date().getFullYear();
@@ -191,6 +196,7 @@ export class CompensationModalComponent implements OnInit, OnChanges, FinancesDr
   }
 
   public startNew(): void {
+    this.uploadTracker.cleanupAll();
     this.editingId = undefined;
     this.counterpartyName = '';
     this.counterpartyTaxId = '';
@@ -218,6 +224,7 @@ export class CompensationModalComponent implements OnInit, OnChanges, FinancesDr
   }
 
   public openEditForm(comp: DocumentCompensationRecord): void {
+    this.uploadTracker.cleanupAll();
     this.editingId = comp.id;
     this.counterpartyName = comp.counterpartyName || '';
     this.counterpartyTaxId = comp.counterpartyTaxId || '';
@@ -241,6 +248,7 @@ export class CompensationModalComponent implements OnInit, OnChanges, FinancesDr
       const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this);
       if (!canContinue) return;
     }
+    this.uploadTracker.cleanupAll();
     this.initialFormSnapshot = '';
     this.viewMode = 'LIST';
   }
@@ -427,6 +435,7 @@ export class CompensationModalComponent implements OnInit, OnChanges, FinancesDr
     this.isUploading = true;
     try {
       const uploadRes = await this.mediaService.uploadDocument(file);
+      this.uploadTracker.track(uploadRes.s3Key);
       this.attachments.push({
         fileId: uploadRes.id,
         fileName: file.name,
@@ -451,7 +460,8 @@ export class CompensationModalComponent implements OnInit, OnChanges, FinancesDr
   }
 
   public removeAttachment(idx: number): void {
-    this.attachments.splice(idx, 1);
+    const [removed] = this.attachments.splice(idx, 1);
+    this.uploadTracker.release(removed?.s3Key);
   }
 
   public async jumpToDoc(docId: string, docYear?: number): Promise<void> {
@@ -510,6 +520,7 @@ export class CompensationModalComponent implements OnInit, OnChanges, FinancesDr
       });
 
       const saved = await this.financesService.saveCompensation(payload);
+      this.uploadTracker.markSaved((saved.attachments || this.attachments).map((a: any) => a?.s3Key));
       this.hasChanges = true;
       this.savedCompensation.emit(saved);
       this.compensationsChanged.emit();
@@ -604,6 +615,7 @@ export class CompensationModalComponent implements OnInit, OnChanges, FinancesDr
   }
 
   public dismiss(): void {
+    this.uploadTracker.cleanupAll();
     if (this.embeddedMode) {
       this.closedPanel.emit({ changed: this.hasChanges });
       return;

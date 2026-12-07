@@ -789,6 +789,193 @@
     }
   }
 
+  .docAutoMatchBanner {
+    padding: 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(16, 185, 129, 0.36);
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.05), rgba(14, 165, 233, 0.04));
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+
+    .damHeader {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+
+      .damTitleWrap {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.84rem;
+        font-weight: 700;
+        color: var(--ion-color-step-900, #0f172a);
+
+        .damCount {
+          font-size: 0.7rem;
+          font-weight: 800;
+          padding: 1px 6px;
+          border-radius: 999px;
+          background: rgba(16, 185, 129, 0.18);
+          color: #047857;
+        }
+      }
+
+      .damSub {
+        font-size: 0.73rem;
+        color: var(--ion-color-step-500, #64748b);
+      }
+    }
+
+    .damList {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .damRow {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 11px;
+      border-radius: 8px;
+      border: 1px solid rgba(14, 165, 233, 0.28);
+      background: var(--ion-card-background, #ffffff);
+
+      &.highConfidence {
+        border-color: rgba(16, 185, 129, 0.48);
+      }
+
+      .damMain {
+        min-width: 0;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+
+      .damBadges {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+
+      .damConfPill {
+        font-size: 0.66rem;
+        font-weight: 800;
+        padding: 2px 7px;
+        border-radius: 999px;
+        background: rgba(14, 165, 233, 0.14);
+        color: #0369a1;
+
+        &.high {
+          background: rgba(16, 185, 129, 0.18);
+          color: #047857;
+        }
+      }
+
+      .damChip {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        font-size: 0.66rem;
+        font-weight: 700;
+        padding: 2px 7px;
+        border-radius: 999px;
+
+        &.exact {
+          background: rgba(34, 197, 94, 0.16);
+          color: #15803d;
+        }
+        &.titleMatch {
+          background: rgba(14, 165, 233, 0.15);
+          color: #0284c7;
+        }
+        &.nip {
+          background: rgba(168, 85, 247, 0.14);
+          color: #7e22ce;
+        }
+        &.party {
+          background: rgba(0, 174, 239, 0.14);
+          color: #0284c7;
+        }
+      }
+
+      .damMetaLine {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        flex-wrap: wrap;
+
+        .damDate {
+          font-size: 0.74rem;
+          font-weight: 600;
+          color: var(--ion-color-step-500, #64748b);
+          white-space: nowrap;
+        }
+
+        .damParty {
+          font-size: 0.84rem;
+          color: var(--ion-color-step-900, #0f172a);
+        }
+      }
+
+      .damTxTitle {
+        font-size: 0.76rem;
+        color: var(--ion-color-step-600, #475569);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .damRight {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+
+        .damAmounts {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-end;
+          gap: 1px;
+        }
+
+        .damAmt {
+          font-size: 0.86rem;
+          font-weight: 800;
+          white-space: nowrap;
+
+          &.positive {
+            color: #16a34a;
+          }
+          &.negative {
+            color: #dc2626;
+          }
+        }
+
+        .damAvail {
+          font-size: 0.7rem;
+          color: var(--ion-color-step-500, #64748b);
+          white-space: nowrap;
+        }
+      }
+
+      @media (max-width: 640px) {
+        flex-direction: column;
+        align-items: stretch;
+
+        .damRight {
+          justify-content: space-between;
+        }
+      }
+    }
+  }
+
   .linkedTxList {
     display: flex;
     flex-direction: column;
@@ -1449,7 +1636,8 @@
 .modalFooterActions {
   display: flex;
   justify-content: flex-end;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   padding: 0 16px;
   width: 100%;
 }
@@ -1457,7 +1645,7 @@
 .inboxReviewBar {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   padding: 10px 12px;
   border-radius: 10px;
   background: rgba(14, 165, 233, 0.08);
@@ -1465,31 +1653,58 @@
 
   .inboxBarTop {
     display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .inboxBarControls {
+    display: flex;
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 8px;
+    width: 100%;
   }
 
-  .inboxBarControls,
   .inboxBarActions {
     display: flex;
-    align-items: center;
+    align-items: stretch;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 8px;
+    width: 100%;
+    padding-top: 8px;
+    border-top: 1px solid rgba(14, 165, 233, 0.16);
+
+    .inboxMiniBtn {
+      flex: 1 1 0;
+      min-width: 110px;
+
+      &.primary {
+        flex: 1.4 1 160px;
+      }
+
+      &.iconOnly {
+        flex: 0 0 36px;
+        min-width: 36px;
+        padding: 0;
+      }
+    }
   }
 
   .inboxYearField {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    font-size: 0.76rem;
+    gap: 8px;
+    margin-left: auto;
+    font-size: 0.77rem;
     font-weight: 600;
     color: var(--ion-color-step-700, #334155);
 
     .inboxYearSelect {
-      padding: 3px 8px;
-      border-radius: 6px;
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 7px;
       border: 1px solid var(--ion-color-step-200, #cbd5e1);
       background: var(--ion-card-background, #ffffff);
       color: var(--ion-text-color, #0f172a);
@@ -1501,15 +1716,28 @@
   .inboxMiniBtn {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 4px 9px;
-    border-radius: 6px;
+    justify-content: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 11px;
+    border-radius: 7px;
     border: 1px solid var(--ion-color-step-200, #cbd5e1);
     background: var(--ion-card-background, #ffffff);
     color: var(--ion-color-step-700, #334155);
-    font-size: 0.75rem;
+    font-size: 0.76rem;
     font-weight: 600;
+    white-space: nowrap;
     cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+
+    ion-icon {
+      font-size: 0.95rem;
+      flex-shrink: 0;
+    }
+
+    &:hover:not(:disabled) {
+      filter: brightness(0.97);
+    }
 
     &.primary {
       border-color: rgba(2, 132, 199, 0.4);
@@ -1524,6 +1752,16 @@
     &:disabled {
       opacity: 0.5;
       cursor: not-allowed;
+    }
+  }
+
+  @media (max-width: 480px) {
+    .inboxYearField {
+      margin-left: 0;
+    }
+
+    .inboxBarActions .inboxMiniBtn.primary {
+      flex: 1 1 100%;
     }
   }
 
@@ -1552,6 +1790,58 @@
     &.info {
       background: rgba(14, 165, 233, 0.12);
       color: #0369a1;
+    }
+
+    .dupBannerBody {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex: 1;
+      min-width: 0;
+    }
+
+    .dupDetailsRow {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .dupJumpBtn {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 5px;
+      max-width: 100%;
+      padding: 4px 9px;
+      border-radius: 6px;
+      border: 1px solid rgba(217, 119, 6, 0.45);
+      background: rgba(245, 158, 11, 0.14);
+      color: #92400e;
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-align: left;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+
+      &:hover {
+        background: rgba(245, 158, 11, 0.24);
+        border-color: rgba(217, 119, 6, 0.7);
+      }
+
+      ion-icon {
+        font-size: 0.9rem;
+        margin-top: 0;
+      }
+
+      .dupJumpMeta {
+        font-weight: 600;
+        opacity: 0.9;
+      }
+
+      .dupJumpArrow {
+        margin-left: 2px;
+      }
     }
   }
 }
@@ -1944,6 +2234,10 @@ body.dark {
     background: rgba(14, 165, 233, 0.12);
     border-color: rgba(56, 189, 248, 0.3);
 
+    .inboxBarActions {
+      border-top-color: rgba(56, 189, 248, 0.22);
+    }
+
     .inboxYearField {
       color: #cbd5e1;
 
@@ -1970,6 +2264,17 @@ body.dark {
       }
       &.info {
         color: #38bdf8;
+      }
+
+      .dupJumpBtn {
+        border-color: rgba(251, 191, 36, 0.4);
+        background: rgba(245, 158, 11, 0.16);
+        color: #fde68a;
+
+        &:hover {
+          background: rgba(245, 158, 11, 0.28);
+          border-color: rgba(251, 191, 36, 0.7);
+        }
       }
     }
   }

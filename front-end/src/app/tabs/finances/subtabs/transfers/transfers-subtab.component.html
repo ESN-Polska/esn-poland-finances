@@ -1,7 +1,51 @@
 <div class="transfersSubtabContainer" [class.workspaceOpen]="isDesktopWorkspaceOpen">
-  <div class="loadingWrapper" *ngIf="loading">
-    <ion-spinner name="crescent" color="primary"></ion-spinner>
-    <p>{{ 'FINANCES.TRANSFERS.LOADING' | translate }}</p>
+  <!-- Skeleton Loading State -->
+  <div *ngIf="loading" class="transfersContent" aria-busy="true">
+    <div class="toolbarCard">
+      <div class="searchWrapper">
+        <ion-skeleton-text [animated]="true" style="width: 100%; height: 38px; border-radius: 8px; margin: 0;"></ion-skeleton-text>
+      </div>
+      <div class="dateRangeGroup">
+        <ion-skeleton-text [animated]="true" style="width: 240px; height: 38px; border-radius: 8px; margin: 0;"></ion-skeleton-text>
+      </div>
+      <div class="dropdownGroup">
+        <ion-skeleton-text [animated]="true" style="width: 165px; height: 36px; border-radius: 8px; margin: 0;"></ion-skeleton-text>
+      </div>
+      <div class="toolbarActions">
+        <ion-skeleton-text [animated]="true" style="width: 72px; height: 32px; border-radius: 6px; margin: 0;"></ion-skeleton-text>
+        <ion-skeleton-text [animated]="true" style="width: 72px; height: 32px; border-radius: 6px; margin: 0;"></ion-skeleton-text>
+        <ion-skeleton-text *ngIf="canEdit && !isArchived" [animated]="true" style="width: 185px; height: 32px; border-radius: 8px; margin: 0;" class="addTransferBtn"></ion-skeleton-text>
+      </div>
+    </div>
+
+    <div class="tableCard">
+      <div class="tableWrapper">
+        <table class="modernTable">
+          <thead>
+            <tr>
+              <th class="colIndex">{{ 'COMMON.NO_LP' | translate }}</th>
+              <th>{{ 'COMMON.DATE' | translate }}</th>
+              <th>{{ 'FINANCES.TRANSFERS.COL_FROM' | translate }}</th>
+              <th>{{ 'FINANCES.TRANSFERS.COL_TO' | translate }}</th>
+              <th style="text-align: right">{{ 'COMMON.AMOUNT' | translate }}</th>
+              <th>{{ 'FINANCES.TRANSFERS.COL_JUSTIFICATION' | translate }}</th>
+              <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'COMMON.ACTIONS' | translate }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let _ of skeletonRows" class="skeletonRow">
+              <td class="colIndex"><ion-skeleton-text [animated]="true" style="width: 24px; height: 14px; margin: 0 auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 82px; height: 14px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 96px; height: 22px; border-radius: 8px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 96px; height: 22px; border-radius: 8px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 88px; height: 16px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 200px; max-width: 100%; height: 15px;"></ion-skeleton-text></td>
+              <td class="colActions" *ngIf="canEdit && !isArchived"><ion-skeleton-text [animated]="true" style="width: 56px; height: 24px; margin: 0 auto;"></ion-skeleton-text></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
   </div>
 
   <div *ngIf="!loading && !isDesktopWorkspaceOpen" class="transfersContent">
@@ -87,7 +131,7 @@
         </ion-select>
       </div>
 
-      <div class="toolbarActions" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+      <div class="toolbarActions">
         <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportTransfers('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
           <ion-icon slot="start" name="download-outline"></ion-icon>
           CSV

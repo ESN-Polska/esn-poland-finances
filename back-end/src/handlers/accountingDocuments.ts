@@ -1,12 +1,18 @@
 import { DynamoDB, HandledError, ResourceController, S3 } from 'idea-aws';
-import { DocumentRecord, evaluateDocumentReconciliation } from '../models/accounting-document.model';
+import {
+  DocumentRecord,
+  evaluateDocumentReconciliation,
+  isDocumentNeedingCoding,
+  isDocumentOverdue
+} from '../models/accounting-document.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { syncDocumentRelations, syncDocumentToAdvances, syncDocumentToDelegations, syncDocumentToTransactions } from '../services/financesSync';
-import { resolveNbpEurRateBeforeDate, resolveNbpRateBeforeDate } from '../services/nbpExchangeRate';
+import { getWarsawTodayIso, resolveNbpEurRateBeforeDate, resolveNbpRateBeforeDate } from '../services/nbpExchangeRate';
 import { assertYearOpenForMutation } from '../services/closedYearGuard';
 import { addIgnoredKsefNumber, hydrateLegacyKsefDocumentFromS3 } from '../services/ksefSyncService';
 import { runDocumentAttachmentOcr } from '../services/documentOcrService';
+import { cleanupRemovedAttachmentsFromS3, cleanupUnreferencedAttachmentsFromS3 } from '../services/attachmentCleanup';
 import { matchesSearch, normalizeSearchText } from '../models/search.util';
 import { paginateItems, parsePaginationParams } from '../utils/pagination';
 import { signS3GetUrl } from '../services/s3SignedUrls';
@@ -17,8 +23,11 @@ const S3_BUCKET_MEDIA = process.env.S3_BUCKET_MEDIA || `${PROJECT}-media`;
 
 const DDB_TABLES = {
   documents: process.env.DDB_TABLE_accounting_documents || `${PROJECT}-${STAGE}-accounting_documents`,
+  documentInbox: process.env.DDB_TABLE_document_inbox,
+  requests: process.env.DDB_TABLE_financial_requests,
   transactions: process.env.DDB_TABLE_cashflow_transactions || `${PROJECT}-${STAGE}-cashflow_transactions`,
   subledgers: process.env.DDB_TABLE_financial_subledgers || `${PROJECT}-${STAGE}-financial_subledgers`,
+  fiscalReports: process.env.DDB_TABLE_fiscal_reports,
   budgets: process.env.DDB_TABLE_annual_budgets || `${PROJECT}-${STAGE}-annual_budgets`,
   configurations: process.env.DDB_TABLE_configurations
 };
@@ -181,14 +190,14 @@ class AccountingDocumentsRC extends ResourceController {
         const st = this.getDocStatus(d);
         return (st === 'UNPAID' || st === 'PARTIALLY_PAID') && Boolean((d.paymentDeadline || '').trim());
       });
+    } else if (statusFilter === 'OVERDUE') {
+      const todayIso = getWarsawTodayIso();
+      const isGross = this.isGrossCalculationMode();
+      list = list.filter((d) => isDocumentOverdue(d, isGross, todayIso));
     }
 
     if (extraFilter === 'NEEDS_CODING') {
-      list = list.filter(
-        (d) =>
-          (!d.codeAllocations || d.codeAllocations.length === 0) &&
-          !(d.paymentOrigin === 'DELEGATION' && Boolean(d.linkedDelegationId || d.delegationId))
-      );
+      list = list.filter((d) => isDocumentNeedingCoding(d));
     } else if (extraFilter === 'KSEF') {
       list = list.filter((d) => d.source === 'KSEF' || Boolean(d.ksefNumber));
     } else if (extraFilter === 'MANUAL') {
@@ -578,6 +587,22 @@ class AccountingDocumentsRC extends ResourceController {
       syncDocumentToDelegations(ddb, DDB_TABLES, existingDoc, doc)
     ]);
 
+    if (existingDoc) {
+      await cleanupRemovedAttachmentsFromS3({
+        ddb,
+        s3,
+        bucket: S3_BUCKET_MEDIA,
+        stage: STAGE,
+        tables: DDB_TABLES,
+        prevRecord: existingDoc,
+        nextRecord: doc,
+        configurations: this.configurations,
+        excludeDocumentId: doc.id
+      }).catch((err) => {
+        console.warn('Failed to cleanup removed document attachments from S3', { id: doc.id, err });
+      });
+    }
+
     return doc;
   }
 
@@ -634,6 +659,21 @@ class AccountingDocumentsRC extends ResourceController {
     if (existing?.ksefNumber) {
       await addIgnoredKsefNumber(existing.ksefNumber).catch((err) => {
         console.error('Failed to add deleted KSeF number to ignore list', err);
+      });
+    }
+
+    if (existing?.attachments?.length) {
+      await cleanupUnreferencedAttachmentsFromS3({
+        ddb,
+        s3,
+        bucket: S3_BUCKET_MEDIA,
+        stage: STAGE,
+        tables: DDB_TABLES,
+        attachments: existing.attachments,
+        configurations: this.configurations,
+        excludeDocumentId: id
+      }).catch((err) => {
+        console.warn('Failed to cleanup deleted document attachments from S3', { id, err });
       });
     }
 

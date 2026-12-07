@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { Router, ActivatedRoute, NavigationEnd } from '@angular/router';
 import { BehaviorSubject, Observable, Subject, filter } from 'rxjs';
-import { AppPermission } from '@models/configurations.model';
+import { AppPermission, FinancesPageSection } from '@models/configurations.model';
 import { AppService } from '../app.service';
 
 export interface SubtabViewState {
@@ -230,7 +230,8 @@ export class FinancesStateService {
   public saveSubtabViewState(
     subtab: string,
     patch: Partial<SubtabViewState>,
-    year: number = this._activeYear$.value
+    year: number = this._activeYear$.value,
+    options?: { replaceFilters?: boolean }
   ): void {
     const key = this.getViewStateKey(subtab, year);
     const prev = this.getSubtabViewState(subtab, year);
@@ -238,7 +239,11 @@ export class FinancesStateService {
       ...prev,
       ...patch,
       ...(patch.filters !== undefined
-        ? { filters: { ...(prev.filters || {}), ...patch.filters } }
+        ? {
+            filters: options?.replaceFilters
+              ? { ...patch.filters }
+              : { ...(prev.filters || {}), ...patch.filters }
+          }
         : {})
     };
     this.viewStateCache.set(key, next);
@@ -246,6 +251,48 @@ export class FinancesStateService {
       sessionStorage.setItem(`${VIEW_STATE_STORAGE_PREFIX}${key}`, JSON.stringify(next));
     } catch {
       // Ignore storage quota or access failures
+    }
+  }
+
+  public canAccessSubtab(subtab: FinancesPageSection): boolean {
+    const user = this.appService.currentUser;
+    if (!user) return false;
+    if (
+      user.isAdministrator ||
+      user.isManager ||
+      user.isAuditor ||
+      user.hasPermission(AppPermission.FINANCES.PARENT) ||
+      user.hasPermission(AppPermission.FINANCES.VIEW) ||
+      user.hasPermission(AppPermission.FINANCES.MANAGE)
+    ) {
+      return true;
+    }
+
+    switch (subtab) {
+      case 'SUMMARY':
+        return user.hasPermission(AppPermission.FINANCES.SUMMARY) || user.hasPermission(AppPermission.FINANCES.PARENT);
+      case 'BUDGET':
+        return user.hasPermission(AppPermission.FINANCES.BUDGET) || user.hasPermission(AppPermission.FINANCES.PARENT);
+      case 'DOCUMENTS':
+        return user.hasPermission(AppPermission.FINANCES.DOCUMENTS) || user.hasPermission(AppPermission.FINANCES.PARENT);
+      case 'FISCAL':
+        return user.hasPermission(AppPermission.FINANCES.FISCAL) || user.hasPermission(AppPermission.FINANCES.PARENT);
+      case 'TRANSACTIONS':
+        return user.hasPermission(AppPermission.FINANCES.TRANSACTIONS) || user.hasPermission(AppPermission.FINANCES.PARENT);
+      case 'SECTIONS':
+        return user.hasPermission(AppPermission.FINANCES.SECTIONS) || user.hasPermission(AppPermission.FINANCES.PARENT);
+      case 'SUB_BUDGETS':
+        return user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) || user.hasPermission(AppPermission.FINANCES.PARENT);
+      case 'ADVANCES':
+        return user.hasPermission(AppPermission.FINANCES.ADVANCES) || user.hasPermission(AppPermission.FINANCES.PARENT);
+      case 'DELEGATIONS':
+        return user.hasPermission(AppPermission.FINANCES.DELEGATIONS) || user.hasPermission(AppPermission.FINANCES.PARENT);
+      case 'INTERNAL':
+        return user.hasPermission(AppPermission.FINANCES.INTERNAL) || user.hasPermission(AppPermission.FINANCES.PARENT);
+      case 'DEPOSITS':
+        return user.hasPermission(AppPermission.FINANCES.DEPOSITS) || user.hasPermission(AppPermission.FINANCES.PARENT);
+      default:
+        return true;
     }
   }
 

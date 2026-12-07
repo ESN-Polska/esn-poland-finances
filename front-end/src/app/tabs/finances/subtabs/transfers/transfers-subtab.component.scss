@@ -151,11 +151,80 @@
     }
   }
 
+  .toolbarActions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
   .addTransferBtn {
     --border-radius: 8px;
     font-size: 0.84rem;
     font-weight: 600;
     text-transform: none;
+  }
+
+  @media (max-width: 768px) {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 12px;
+    gap: 12px;
+
+    .searchWrapper {
+      min-width: 0;
+      width: 100%;
+    }
+
+    .dateRangeGroup {
+      width: 100%;
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+      align-items: center;
+      gap: 8px;
+
+      .dateFilterInput {
+        width: 100%;
+        min-width: 0;
+      }
+
+      .clearDateBtn {
+        grid-column: 1 / -1;
+        justify-self: end;
+      }
+
+      @media (max-width: 520px) {
+        grid-template-columns: auto minmax(0, 1fr);
+      }
+    }
+
+    .dropdownGroup {
+      width: 100%;
+      justify-content: space-between;
+
+      .filterSelect {
+        flex: 1;
+        min-width: 0;
+        max-width: 65%;
+      }
+    }
+
+    .toolbarActions {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+
+      ion-button {
+        width: 100%;
+        min-width: 0;
+        margin: 0;
+      }
+
+      .addTransferBtn {
+        grid-column: 1 / -1;
+      }
+    }
   }
 }
 
@@ -206,8 +275,18 @@
     border-bottom: 1px solid var(--ion-color-step-150, #edf2f7);
     transition: background 0.15s ease;
 
-    &:hover {
+    &:not(.skeletonRow):hover {
       background: var(--table-row-hover-bg, #f1f5f9);
+    }
+
+    &.skeletonRow td {
+      padding-top: 14px;
+      padding-bottom: 14px;
+
+      ion-skeleton-text {
+        --border-radius: 6px;
+        margin: 0;
+      }
     }
 
     &.highlightedRow {

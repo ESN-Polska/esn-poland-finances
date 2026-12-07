@@ -119,6 +119,15 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
       this.navService.jumpTarget$.subscribe((target) => {
         if (target?.subtab === 'TRANSACTIONS') {
           this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
+          if (target.filters) {
+            const f = target.filters;
+            this.searchQuery = '';
+            this.currencyFilter = (f['currencyFilter'] || 'ALL') as any;
+            this.settlementFilter = (f['settlementFilter'] || 'ALL') as any;
+            this.dateFrom = f['dateFrom'] || '';
+            this.dateTo = f['dateTo'] || '';
+            this.currentPage = 1;
+          }
           if (target.code) {
             this.searchQuery = target.code;
             this.currentPage = 1;

@@ -8,6 +8,7 @@ import { isEmailInBlockList } from './sesNotifications';
 import { findCountryMatch, getCountriesLibrary } from '../services/esnCountries';
 import { parseSesRenderedTemplate, ParsedSesRenderedTemplate } from '../services/sesRenderedTemplateParser';
 import { resolveRequestEmailLanguage, resolveRequestThreadSubject } from '../services/requestEmailLanguage';
+import { cleanupRemovedAttachmentsFromS3 } from '../services/attachmentCleanup';
 import { signS3GetUrl } from '../services/s3SignedUrls';
 
 const STAGE = process.env.STAGE || 'dev';
@@ -20,6 +21,10 @@ const SES_CONFIG = {
 };
 const DDB_TABLES = {
   requests: process.env.DDB_TABLE_financial_requests || 'esn-poland-finances-dev-financial_requests',
+  documents: process.env.DDB_TABLE_accounting_documents,
+  documentInbox: process.env.DDB_TABLE_document_inbox,
+  subledgers: process.env.DDB_TABLE_financial_subledgers,
+  fiscalReports: process.env.DDB_TABLE_fiscal_reports,
   configurations: process.env.DDB_TABLE_configurations,
   users: process.env.DDB_TABLE_users
 };
@@ -731,6 +736,19 @@ class RequestsHandler extends ResourceController {
       }
     }
 
+    await cleanupRemovedAttachmentsFromS3({
+      ddb,
+      s3,
+      bucket: S3_BUCKET_MEDIA,
+      stage: STAGE,
+      tables: DDB_TABLES,
+      prevRecord: existing,
+      nextRecord: updated,
+      excludeRequestId: updated.requestId
+    }).catch((err) => {
+      this.logger.warn('Failed to cleanup removed request attachments from S3', { requestId: updated.requestId, err });
+    });
+
     // Send email notification on status transition
     if (existing.status !== finalStatus) {
       const emailComment = newHistoryEntries[newHistoryEntries.length - 1]?.comment || updates.historyNote || defaultComment;
@@ -779,7 +797,16 @@ class RequestsHandler extends ResourceController {
       Key: { requestId: decodedId }
     });
 
-    await this.cleanupDraftAttachmentsFromS3(existing).catch(err => {
+    await cleanupRemovedAttachmentsFromS3({
+      ddb,
+      s3,
+      bucket: S3_BUCKET_MEDIA,
+      stage: STAGE,
+      tables: DDB_TABLES,
+      prevRecord: existing,
+      nextRecord: null,
+      excludeRequestId: decodedId
+    }).catch(err => {
       this.logger.warn('Failed to cleanup S3 attachments for deleted draft', { requestId: decodedId, err });
     });
 
@@ -901,30 +928,6 @@ class RequestsHandler extends ResourceController {
     if (maxAmount && effectiveGross > maxAmount) {
       throw new HandledError(`Total gross amount exceeds guest limit of ${maxAmount} PLN`);
     }
-  }
-
-  private async cleanupDraftAttachmentsFromS3(request: FinancialRequest): Promise<void> {
-    const allowedPrefix = `documents/${STAGE}/`;
-    const keys = new Set<string>();
-    const addKey = (k?: string) => {
-      if (k && typeof k === 'string' && k.startsWith(allowedPrefix)) {
-        keys.add(k);
-      }
-    };
-    for (const doc of request.documents || []) {
-      addKey(doc.attachment?.s3Key);
-      addKey(doc.proofOfPaymentAttachment?.s3Key);
-      for (const att of doc.proofOfPaymentAttachments || []) addKey(att?.s3Key);
-    }
-    addKey(request.delegationFormAttachment?.s3Key);
-    for (const att of request.ticketAttachments || []) addKey(att?.s3Key);
-    for (const att of request.otherReceipts || []) addKey(att?.s3Key);
-    addKey(request.paymentConfirmationAttachment?.s3Key);
-    for (const att of request.paymentConfirmationAttachments || []) addKey(att?.s3Key);
-
-    await Promise.all(
-      Array.from(keys).map(key => s3.deleteObject({ bucket: S3_BUCKET_MEDIA, key }).catch(() => {}))
-    );
   }
 
   private async markGuestInvitationUsed(guestInvitationId: string, requestId: string): Promise<void> {

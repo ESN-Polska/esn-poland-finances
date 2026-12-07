@@ -167,6 +167,11 @@
               {{ 'COMMON.TITLE_MATCH' | translate }}
             </span>
 
+            <span class="nipMatchPill" *ngIf="!isAlreadyLinked(tx) && isNipMatch(tx)">
+              <ion-icon name="business-outline"></ion-icon>
+              {{ 'FINANCES.AUTO_MATCH.NIP_MATCH' | translate }}
+            </span>
+
             <span class="partyMatchPill" *ngIf="!isAlreadyLinked(tx) && isPartyMatch(tx)">
               {{ 'FINANCES.TRANSACTIONS.BADGE_PARTY_MATCH' | translate }}
             </span>

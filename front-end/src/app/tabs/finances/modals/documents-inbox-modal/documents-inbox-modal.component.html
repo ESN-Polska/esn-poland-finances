@@ -145,7 +145,7 @@
           <div class="itemBadges">
             <span class="dupBadge" *ngIf="duplicateMap.get(item.id) as dup">
               <ion-icon name="copy-outline"></ion-icon>
-              {{ 'FINANCES.INBOX.POSSIBLE_DUPLICATE_TAG' | translate:{ num: dup.invoiceNumber } }}
+              {{ 'FINANCES.INBOX.POSSIBLE_DUPLICATE_TAG' | translate }}
             </span>
             <span class="statusBadge pending" *ngIf="item.status === 'OCR_PENDING'">
               <ion-spinner name="dots"></ion-spinner>
@@ -168,8 +168,8 @@
           <span class="previewChip type" [class.rev]="item.draftFields?.documentType === 'REVENUE'">
             {{
               (item.draftFields?.documentType === 'REVENUE'
-                ? 'FINANCES.DOCUMENTS.TYPE_REVENUE'
-                : 'FINANCES.DOCUMENTS.TYPE_COST') | translate
+                ? 'COMMON.REVENUE'
+                : 'COMMON.EXPENSE') | translate
             }}
           </span>
           <span class="previewVal strong" *ngIf="item.draftFields?.invoiceNumber">

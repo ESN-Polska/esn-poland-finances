@@ -44,7 +44,7 @@ export interface DocumentsPageQuery {
   pageSize?: number;
   search?: string;
   type?: 'ALL' | 'COST' | 'REVENUE';
-  status?: 'ALL' | 'UNPAID' | 'UNPAID_WITH_DEADLINE' | 'PARTIALLY_PAID' | 'PAID' | 'DISCREPANCY';
+  status?: 'ALL' | 'UNPAID' | 'UNPAID_WITH_DEADLINE' | 'OVERDUE' | 'PARTIALLY_PAID' | 'PAID' | 'DISCREPANCY';
   extra?: 'ALL' | 'NEEDS_CODING' | 'KSEF' | 'MANUAL';
   currency?: 'ALL' | 'PLN' | 'EUR';
   dateFrom?: string;
@@ -802,8 +802,11 @@ export class FinancesService {
     return saved;
   }
 
-  public async deleteDocumentInboxItem(id: string): Promise<void> {
-    await this.api.deleteResource(['document-inbox', id]);
+  public async deleteDocumentInboxItem(id: string, options?: { deleteAttachment?: boolean }): Promise<void> {
+    await this.api.deleteResource(
+      ['document-inbox', id],
+      options?.deleteAttachment ? { params: { deleteAttachment: 'true' } } : undefined
+    );
     const current = this.documentInboxCache?.data || this.documentInboxUpdated$.value;
     if (current) {
       const nextList = current.filter((x) => x.id !== id);

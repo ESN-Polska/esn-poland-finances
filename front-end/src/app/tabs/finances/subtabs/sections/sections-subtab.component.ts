@@ -80,6 +80,7 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
   private delegationPayoutTxIds: Set<string> = new Set();
 
   loading: boolean = true;
+  readonly skeletonRows = Array.from({ length: 8 });
   searchQuery: string = '';
   expandedSectionId: string | null = null;
   highlightedSectionId: string | null = null;

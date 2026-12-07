@@ -32,7 +32,7 @@ Current test suites in `back-end/test/`:
 - `fxBudgetExecution.test.ts` — NBP FX & budget execution math
 - `financesSync.test.ts` — Document/transaction reconciliation & cascade sync
 - `sesRenderedTemplateParser.test.ts` & `requestEmailLanguage.test.ts` — Email rendering & bilingual threading
-- `documentOcr.test.ts` — Textract OCR token caching & parsing
+- `documentOcr.test.ts` — Textract OCR token caching, field parsing, and S3 attachment cleanup / orphan sweep invariants
 - `securityAudit.test.ts` — Auth/RBAC & security invariants
 
 ### Front-End (`front-end/`)
@@ -121,6 +121,15 @@ Replace `Fn_ksefSync` with any handler name from `apiResources` in [`main.ts`](.
 
 - Default Handlebars templates live in `back-end/assets/*.hbs` and are deployed to `s3://esn-poland-finances-media/assets/<stage>` during CDK deploy.
 - Bounced/complained addresses are pushed via SNS to `sesNotifications` and recorded in `idea_emailsBlocklist` (with TTL) so subsequent sends skip them.
+
+### S3 Attachment Cleanup (`cleanupOrphanMedia`)
+
+- Scheduled sweep runs weekly on Sunday at **02:00 UTC** (~`03:00 CET`) via EventBridge (`esn-poland-finances-<stage>-cleanupOrphanMedia`).
+- Only removes private stage objects (`documents/<stage>/`, `receipts/<stage>/`, `ocr-cache/`) older than **24 hours** that are unreferenced across all DynamoDB tables and `configurations`. Public CDN prefixes (`public-documents/`, `images/`, `avatars/`, `assets/`) are left untouched.
+- To run an on-demand sweep or inspect its summary logs:
+  ```bash
+  aws lambda invoke --function-name esn-poland-finances-prod-api-Fn_cleanupOrphanMedia --profile national-assembly /dev/stdout
+  ```
 
 ### Emergency Application Lock
 

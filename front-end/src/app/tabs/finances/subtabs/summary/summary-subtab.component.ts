@@ -3,10 +3,16 @@ import { ToastController, AlertController, LoadingController } from '@ionic/angu
 import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 import { FinancesStateService } from '../../../../services/finances-state.service';
+import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { FinancesService } from '../../../../services/finances.service';
 import { MediaService } from '../../../../common/media.service';
 import { AppService } from '../../../../app.service';
-import { MonthlyReconciliationRecord, MonthlyReconciliationRow, ReconciliationStatus } from '@models/subledgers.model';
+import {
+  DocumentRecord,
+  isDocumentNeedingCoding,
+  isDocumentOverdue
+} from '@models/accounting-document.model';
+import { AdvanceRecord, MonthlyReconciliationRecord, MonthlyReconciliationRow, ReconciliationStatus } from '@models/subledgers.model';
 import { AppPermission } from '@models/configurations.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AnnualBudget } from '@models/annual-budget.model';
@@ -20,6 +26,7 @@ import { exportFinancesTableToCsv, exportFinancesTableToPdf } from '../../utils/
 })
 export class SummarySubtabComponent implements OnInit, OnDestroy {
   public stateService = inject(FinancesStateService);
+  private navService = inject(FinancesNavigationService);
   private financesService = inject(FinancesService);
   private mediaService = inject(MediaService);
   public app = inject(AppService);
@@ -29,11 +36,20 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
   private translate = inject(TranslateService);
 
   loading: boolean = true;
+  readonly skeletonTodoTiles = Array.from({ length: 4 });
+  readonly skeletonMonths = Array.from({ length: 6 });
   reconciliationRecord: MonthlyReconciliationRecord | null = null;
   lastImportedBookingDate: string | null = null;
   cachedTxs: BankTransactionRecord[] = [];
   cachedBudget: AnnualBudget | null = null;
 
+  needsCodingDocsCount: number = 0;
+  overdueDocsCount: number = 0;
+  unsettledTxCount: number = 0;
+  discrepancyTxCount: number = 0;
+  openAdvancesCount: number = 0;
+
+  private loadSeq = 0;
   private subs: Subscription[] = [];
 
   ngOnInit(): void {
@@ -63,17 +79,136 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
     return this.stateService.isArchived;
   }
 
+  get canAccessDocuments(): boolean {
+    return this.stateService.canAccessSubtab('DOCUMENTS');
+  }
+
+  get canAccessTransactions(): boolean {
+    return this.stateService.canAccessSubtab('TRANSACTIONS');
+  }
+
+  get canAccessAdvances(): boolean {
+    return this.stateService.canAccessSubtab('ADVANCES');
+  }
+
+  get hasAnyTodoSection(): boolean {
+    return this.canAccessDocuments || this.canAccessTransactions || this.canAccessAdvances;
+  }
+
+  get totalTodoIssuesCount(): number {
+    return (
+      (this.canAccessDocuments ? this.needsCodingDocsCount + this.overdueDocsCount : 0) +
+      (this.canAccessTransactions ? this.unsettledTxCount : 0) +
+      (this.canAccessAdvances ? this.openAdvancesCount : 0)
+    );
+  }
+
+  private getWarsawTodayIso(): string {
+    try {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Europe/Warsaw',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).format(new Date());
+    } catch {
+      return new Date().toISOString().substring(0, 10);
+    }
+  }
+
+  private recomputeTodoCounts(
+    docs: DocumentRecord[],
+    txs: BankTransactionRecord[],
+    advances: AdvanceRecord[]
+  ): void {
+    const todayIso = this.getWarsawTodayIso();
+    const isGrossMode = this.app.configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
+
+    let needsCoding = 0;
+    let overdue = 0;
+    for (const d of docs || []) {
+      if (!d) continue;
+      if (isDocumentNeedingCoding(d)) {
+        needsCoding++;
+      }
+      if (isDocumentOverdue(d, isGrossMode, todayIso)) {
+        overdue++;
+      }
+    }
+
+    let unsettledTx = 0;
+    let discrepancyTx = 0;
+    for (const tx of txs || []) {
+      if (!tx) continue;
+      if (tx.settlementStatus !== 'SETTLED') {
+        unsettledTx++;
+      }
+      if (tx.reconciliationStatus === 'DISCREPANCY') {
+        discrepancyTx++;
+      }
+    }
+
+    let openAdvances = 0;
+    for (const adv of advances || []) {
+      if (adv && !adv.isSettled) {
+        openAdvances++;
+      }
+    }
+
+    this.needsCodingDocsCount = needsCoding;
+    this.overdueDocsCount = overdue;
+    this.unsettledTxCount = unsettledTx;
+    this.discrepancyTxCount = discrepancyTx;
+    this.openAdvancesCount = openAdvances;
+  }
+
+  openNeedsCodingDocuments(): void {
+    if (!this.canAccessDocuments) return;
+    this.navService.jumpToFilteredDocuments({ extraFilter: 'NEEDS_CODING' }, this.stateService.activeYear);
+  }
+
+  openOverdueDocuments(): void {
+    if (!this.canAccessDocuments) return;
+    this.navService.jumpToFilteredDocuments({ statusFilter: 'OVERDUE' }, this.stateService.activeYear);
+  }
+
+  openUnsettledTransactions(): void {
+    if (!this.canAccessTransactions) return;
+    this.navService.jumpToFilteredTransactions({ settlementFilter: 'UNSETTLED' }, this.stateService.activeYear);
+  }
+
+  openDiscrepancyTransactions(event?: Event): void {
+    if (event) event.stopPropagation();
+    if (!this.canAccessTransactions) return;
+    this.navService.jumpToFilteredTransactions({ settlementFilter: 'DISCREPANCY' }, this.stateService.activeYear);
+  }
+
+  openUnsettledAdvances(): void {
+    if (!this.canAccessAdvances) return;
+    this.navService.jumpToFilteredAdvances({ statusFilter: 'UNSETTLED' }, this.stateService.activeYear);
+  }
+
   async loadReconciliationData(year: number): Promise<void> {
+    const seq = ++this.loadSeq;
     this.loading = true;
     try {
-      const [records, txs, budget] = await Promise.all([
+      const [records, txs, budget, docs, advances] = await Promise.all([
         this.financesService.getReconciliations(year),
         this.financesService.getTransactions(year),
-        this.financesService.getBudget(year).catch(() => null)
+        this.financesService.getBudget(year).catch(() => null),
+        this.canAccessDocuments
+          ? this.financesService.getDocuments(year, { skipSign: true }).catch(() => [])
+          : Promise.resolve([]),
+        this.canAccessAdvances
+          ? this.financesService.getAdvances(year).catch(() => [])
+          : Promise.resolve([])
       ]);
+
+      if (seq !== this.loadSeq) return;
 
       this.cachedTxs = txs || [];
       this.cachedBudget = budget || null;
+      this.recomputeTodoCounts(docs || [], this.cachedTxs, advances || []);
 
       if (records && records.length > 0) {
         const sorted = [...records].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
@@ -95,8 +230,10 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
     } catch (err: any) {
       console.error('Failed to load reconciliations', err);
     } finally {
-      this.loading = false;
-      this.stateService.notifyContentRendered('SUMMARY', year);
+      if (seq === this.loadSeq) {
+        this.loading = false;
+        this.stateService.notifyContentRendered('SUMMARY', year);
+      }
     }
   }
 

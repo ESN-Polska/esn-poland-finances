@@ -39,6 +39,7 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
 
   transfers: InternalTransfer[] = [];
   loading: boolean = true;
+  readonly skeletonRows = Array.from({ length: 8 });
 
   searchQuery: string = '';
   dateFrom: string = '';

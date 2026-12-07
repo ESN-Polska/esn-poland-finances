@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { AlertController, ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { DelegationRecord } from '@models/subledgers.model';
@@ -55,7 +55,7 @@ function getTodayIsoDate(): string {
   templateUrl: './delegation-edit-modal.component.html',
   styleUrls: ['./delegation-edit-modal.component.scss']
 })
-export class DelegationEditModalComponent implements OnInit, OnChanges, FinancesDrawerEditor {
+export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestroy, FinancesDrawerEditor {
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
@@ -64,6 +64,7 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, Finances
   private navService = inject(FinancesNavigationService);
   private mediaService = inject(MediaService);
   private translate = inject(TranslateService);
+  private uploadTracker = this.mediaService.createSessionUploadTracker();
 
   @Input() delegation?: DelegationRecord;
   @Input() year: number = new Date().getFullYear();
@@ -135,7 +136,12 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, Finances
     }
   }
 
+  ngOnDestroy(): void {
+    this.uploadTracker.destroy();
+  }
+
   private async initFromInputs(): Promise<void> {
+    this.uploadTracker.cleanupAll();
     this.budgetDefaultDiemsCode = (this.defaultDiemsBudgetLineCode || '').trim();
     this.activeOcrFieldKey = null;
     this.lastFocusedOcrEl = null;
@@ -457,6 +463,8 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, Finances
     this.isUploading = true;
     try {
       const uploadRes = await this.mediaService.uploadDocument(file);
+      this.uploadTracker.release(this.delegationFormAttachment?.s3Key);
+      this.uploadTracker.track(uploadRes.s3Key);
       this.delegationFormAttachment = {
         fileId: uploadRes.id,
         fileName: file.name,
@@ -488,7 +496,9 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, Finances
 
   public removeAttachment(): void {
     if (!this.canEdit) return;
+    const prevKey = this.delegationFormAttachment?.s3Key;
     this.delegationFormAttachment = undefined;
+    this.uploadTracker.release(prevKey);
     this.attachmentUpdated.emit(undefined);
   }
 
@@ -560,6 +570,7 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, Finances
       });
 
       const saved = await this.financesService.saveDelegation(payload);
+      this.uploadTracker.markSaved([saved.delegationFormAttachment?.s3Key || this.delegationFormAttachment?.s3Key]);
       const wasNew = this.isNew;
       this.delegation = saved;
       this.isNew = false;
@@ -601,6 +612,7 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, Finances
   }
 
   public dismiss(): void {
+    this.uploadTracker.cleanupAll();
     if (this.embeddedMode) {
       this.closedPanel.emit({});
     } else {

@@ -64,6 +64,15 @@
         color: var(--ion-color-step-500, #64748b);
       }
 
+      &.skeletonMonthTab {
+        cursor: default;
+        pointer-events: none;
+
+        ion-skeleton-text {
+          --border-radius: 6px;
+        }
+      }
+
       &.active {
         background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.08);
         border-color: var(--ion-color-primary, #00aeef);
@@ -104,6 +113,35 @@
         margin: 0;
         font-size: 0.85rem;
         color: var(--ion-color-step-500, #64748b);
+      }
+    }
+
+    .headerRight {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    @media (max-width: 768px) {
+      flex-direction: column;
+      align-items: stretch;
+
+      .headerRight {
+        width: 100%;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+
+        ion-button {
+          width: 100%;
+          min-width: 0;
+          margin: 0;
+        }
+
+        .addDailyBtn {
+          grid-column: 1 / -1;
+        }
       }
     }
   }
@@ -176,8 +214,18 @@
         animation: highlightRowFade 1.2s ease-out forwards;
       }
 
-      &:hover {
+      &:not(.skeletonRow):hover {
         background: var(--table-row-hover-bg, #f1f5f9);
+      }
+    }
+
+    tbody tr.skeletonRow td {
+      padding-top: 12px;
+      padding-bottom: 12px;
+
+      ion-skeleton-text {
+        --border-radius: 6px;
+        margin: 0;
       }
     }
 
