@@ -47,6 +47,7 @@ export interface DocumentsPageQuery {
   status?: 'ALL' | 'UNPAID' | 'UNPAID_WITH_DEADLINE' | 'OVERDUE' | 'PARTIALLY_PAID' | 'PAID' | 'DISCREPANCY';
   extra?: 'ALL' | 'NEEDS_CODING' | 'KSEF' | 'MANUAL';
   currency?: 'ALL' | 'PLN' | 'EUR';
+  flaggedOnly?: boolean;
   dateFrom?: string;
   dateTo?: string;
   sortOrder?: 'desc' | 'asc';
@@ -59,6 +60,7 @@ export interface TransactionsPageQuery {
   search?: string;
   currency?: 'ALL' | 'PLN' | 'EUR';
   settlement?: 'ALL' | 'SETTLED' | 'UNSETTLED' | 'DISCREPANCY';
+  flaggedOnly?: boolean;
   dateFrom?: string;
   dateTo?: string;
   sortOrder?: 'desc' | 'asc';
@@ -88,6 +90,9 @@ export class FinancesService {
 
   private readonly documentsCache = new Map<string, CacheEntry<any>>();
   private readonly transactionsCache = new Map<string, CacheEntry<any>>();
+  private readonly budgetsCache = new Map<string, CacheEntry<AnnualBudget>>();
+  private readonly meetingsCache = new Map<string, CacheEntry<MeetingRecord[]>>();
+  private readonly sectionsCache = new Map<string, CacheEntry<SectionSubAccount[]>>();
   private readonly inFlightRequests = new Map<string, Promise<any>>();
   public readonly compensationsChanged$ = new Subject<void>();
   public readonly entityDeleted$ = new Subject<FinancesDeletedEntityEvent>();
@@ -145,13 +150,35 @@ export class FinancesService {
     this.clearCacheByYear(this.transactionsCache, year);
   }
 
+  public invalidateBudgetsCache(year?: number): void {
+    this.clearCacheByYear(this.budgetsCache, year);
+  }
+
+  public invalidateMeetingsCache(year?: number): void {
+    this.clearCacheByYear(this.meetingsCache, year);
+  }
+
+  public invalidateSectionsCache(year?: number): void {
+    this.clearCacheByYear(this.sectionsCache, year);
+  }
+
   // ==========================================
   // 1. BUDGET ENDPOINTS
   // ==========================================
 
-  public async getBudget(year: number): Promise<AnnualBudget> {
-    const raw = await this.api.getResource(['budgets', year.toString()]);
-    return new AnnualBudget(raw);
+  public async getBudget(year: number, options?: { forceRefresh?: boolean }): Promise<AnnualBudget> {
+    const cacheKey = `budget:${year}:full`;
+    if (!options?.forceRefresh) {
+      const cached = this.getCached<AnnualBudget>(this.budgetsCache, cacheKey);
+      if (cached) return cached;
+    }
+
+    return this.runDeduplicated(cacheKey, async () => {
+      const raw = await this.api.getResource(['budgets', year.toString()]);
+      const budget = new AnnualBudget(raw);
+      this.setCached(this.budgetsCache, cacheKey, budget);
+      return budget;
+    });
   }
 
   public async saveBudget(
@@ -166,7 +193,9 @@ export class FinancesService {
     const path = budget?.year ? ['budgets', budget.year.toString()] : 'budgets';
     const body = codeRenames?.length ? { ...(budget as any), codeRenames } : budget;
     const raw = await this.api.putResource(path, { body });
-    return new AnnualBudget(raw);
+    const saved = new AnnualBudget(raw);
+    this.invalidateBudgetsCache(saved.year || budget?.year);
+    return saved;
   }
 
   public async getClosedYearAttachments(year: number): Promise<{
@@ -182,7 +211,9 @@ export class FinancesService {
 
   public async addAmendment(year: number, amendment: BudgetAmendment): Promise<AnnualBudget> {
     const raw = await this.api.postResource(['budgets', year.toString(), 'amendments'], { body: amendment });
-    return new AnnualBudget(raw);
+    const saved = new AnnualBudget(raw);
+    this.invalidateBudgetsCache(saved.year || year);
+    return saved;
   }
 
   public async saveAmendmentDraft(
@@ -195,7 +226,9 @@ export class FinancesService {
       return this.saveBudget(currentBudget);
     }
     const raw = await this.api.putResource(['budgets', year.toString(), 'amendment-draft'], { body: draft });
-    return new AnnualBudget(raw);
+    const saved = new AnnualBudget(raw);
+    this.invalidateBudgetsCache(saved.year || year);
+    return saved;
   }
 
   public async discardAmendmentDraft(year: number, currentBudget?: AnnualBudget): Promise<AnnualBudget> {
@@ -204,7 +237,9 @@ export class FinancesService {
       return this.saveBudget(currentBudget);
     }
     const res = await this.api.deleteResource(['budgets', year.toString(), 'amendment-draft']);
-    return new AnnualBudget(res?.budget || res);
+    const saved = new AnnualBudget(res?.budget || res);
+    this.invalidateBudgetsCache(saved.year || year);
+    return saved;
   }
 
   public async adoptAmendment(
@@ -215,7 +250,9 @@ export class FinancesService {
     const raw = await this.api.postResource(['budgets', year.toString(), 'amendments'], {
       body: { amendment, draftCategories }
     });
-    return new AnnualBudget(raw);
+    const saved = new AnnualBudget(raw);
+    this.invalidateBudgetsCache(saved.year || year);
+    return saved;
   }
 
   public async exportBudget(year: number, options: BudgetExportOptions): Promise<any> {
@@ -263,6 +300,7 @@ export class FinancesService {
       currency: query.currency || 'ALL',
       sortOrder: query.sortOrder || 'desc'
     };
+    if (query.flaggedOnly) params['flaggedOnly'] = '1';
     if (search) params['search'] = search;
     if (query.dateFrom?.trim()) params['dateFrom'] = query.dateFrom.trim();
     if (query.dateTo?.trim()) params['dateTo'] = query.dateTo.trim();
@@ -283,6 +321,7 @@ export class FinancesService {
     const status = query.status || 'ALL';
     const extra = query.extra || 'ALL';
     const currency = query.currency || 'ALL';
+    const flaggedOnly = Boolean(query.flaggedOnly);
     const dateFrom = (query.dateFrom || '').trim();
     const dateTo = (query.dateTo || '').trim();
     const sortOrder = query.sortOrder || 'desc';
@@ -296,12 +335,13 @@ export class FinancesService {
       currency,
       sortOrder
     };
+    if (flaggedOnly) params['flaggedOnly'] = '1';
     if (search) params['search'] = search;
     if (dateFrom) params['dateFrom'] = dateFrom;
     if (dateTo) params['dateTo'] = dateTo;
     if (query.targetId) params['targetId'] = query.targetId;
 
-    const cacheKey = `docs:page:${year}:${page}:${pageSize}:${type}:${status}:${extra}:${currency}:${dateFrom}:${dateTo}:${sortOrder}:${search}`;
+    const cacheKey = `docs:page:${year}:${page}:${pageSize}:${type}:${status}:${extra}:${currency}:${flaggedOnly ? 1 : 0}:${dateFrom}:${dateTo}:${sortOrder}:${search}`;
     if (!options?.forceRefresh && !query.targetId) {
       const cached = this.getCached<PaginatedResponse<DocumentRecord>>(this.documentsCache, cacheKey);
       if (cached) return cached;
@@ -323,7 +363,7 @@ export class FinancesService {
         totalPages: typeof raw?.totalPages === 'number' ? raw.totalPages : 1,
         ...(typeof raw?.targetPage === 'number' ? { targetPage: raw.targetPage } : {})
       };
-      const resolvedKey = `docs:page:${year}:${res.page}:${res.pageSize}:${type}:${status}:${extra}:${currency}:${dateFrom}:${dateTo}:${sortOrder}:${search}`;
+      const resolvedKey = `docs:page:${year}:${res.page}:${res.pageSize}:${type}:${status}:${extra}:${currency}:${flaggedOnly ? 1 : 0}:${dateFrom}:${dateTo}:${sortOrder}:${search}`;
       this.setCached(this.documentsCache, resolvedKey, res);
       return res;
     });
@@ -347,6 +387,7 @@ export class FinancesService {
       this.invalidateDocumentsCache(saved.year || doc.year);
       this.invalidateTransactionsCache(saved.year || doc.year);
     }
+    this.invalidateSectionsCache(saved.year || doc.year);
     return saved;
   }
 
@@ -354,6 +395,7 @@ export class FinancesService {
     await this.api.deleteResource(['accounting-documents', id]);
     this.invalidateDocumentsCache(year);
     this.invalidateTransactionsCache(year);
+    this.invalidateSectionsCache(year);
     this.entityDeleted$.next({ kind: 'DOCUMENT', id });
   }
 
@@ -412,6 +454,7 @@ export class FinancesService {
       settlement: query.settlement || 'ALL',
       sortOrder: query.sortOrder || 'desc'
     };
+    if (query.flaggedOnly) params['flaggedOnly'] = '1';
     if (search) params['search'] = search;
     if (query.dateFrom?.trim()) params['dateFrom'] = query.dateFrom.trim();
     if (query.dateTo?.trim()) params['dateTo'] = query.dateTo.trim();
@@ -430,6 +473,7 @@ export class FinancesService {
     const search = (query.search || '').trim();
     const currency = query.currency || 'ALL';
     const settlement = query.settlement || 'ALL';
+    const flaggedOnly = Boolean(query.flaggedOnly);
     const dateFrom = (query.dateFrom || '').trim();
     const dateTo = (query.dateTo || '').trim();
     const sortOrder = query.sortOrder || 'desc';
@@ -441,12 +485,13 @@ export class FinancesService {
       settlement,
       sortOrder
     };
+    if (flaggedOnly) params['flaggedOnly'] = '1';
     if (search) params['search'] = search;
     if (dateFrom) params['dateFrom'] = dateFrom;
     if (dateTo) params['dateTo'] = dateTo;
     if (query.targetId) params['targetId'] = query.targetId;
 
-    const cacheKey = `txs:page:${year}:${page}:${pageSize}:${currency}:${settlement}:${dateFrom}:${dateTo}:${sortOrder}:${search}`;
+    const cacheKey = `txs:page:${year}:${page}:${pageSize}:${currency}:${settlement}:${flaggedOnly ? 1 : 0}:${dateFrom}:${dateTo}:${sortOrder}:${search}`;
     if (!options?.forceRefresh && !query.targetId) {
       const cached = this.getCached<PaginatedResponse<BankTransactionRecord>>(this.transactionsCache, cacheKey);
       if (cached) return cached;
@@ -468,10 +513,15 @@ export class FinancesService {
         totalPages: typeof raw?.totalPages === 'number' ? raw.totalPages : 1,
         ...(typeof raw?.targetPage === 'number' ? { targetPage: raw.targetPage } : {})
       };
-      const resolvedKey = `txs:page:${year}:${res.page}:${res.pageSize}:${currency}:${settlement}:${dateFrom}:${dateTo}:${sortOrder}:${search}`;
+      const resolvedKey = `txs:page:${year}:${res.page}:${res.pageSize}:${currency}:${settlement}:${flaggedOnly ? 1 : 0}:${dateFrom}:${dateTo}:${sortOrder}:${search}`;
       this.setCached(this.transactionsCache, resolvedKey, res);
       return res;
     });
+  }
+
+  public async getTransactionById(id: string): Promise<BankTransactionRecord> {
+    const raw = await this.api.getResource(['cashflow-transactions', id]);
+    return new BankTransactionRecord(raw);
   }
 
   public async saveTransaction(tx: BankTransactionRecord): Promise<BankTransactionRecord> {
@@ -479,6 +529,7 @@ export class FinancesService {
     const saved = new BankTransactionRecord(raw);
     this.invalidateTransactionsCache(saved.year || tx.year);
     this.invalidateDocumentsCache(saved.year || tx.year);
+    this.invalidateSectionsCache(saved.year || tx.year);
     return saved;
   }
 
@@ -486,6 +537,7 @@ export class FinancesService {
     await this.api.deleteResource(['cashflow-transactions', id]);
     this.invalidateTransactionsCache(year);
     this.invalidateDocumentsCache(year);
+    this.invalidateSectionsCache(year);
     this.entityDeleted$.next({ kind: 'TRANSACTION', id });
   }
 
@@ -542,19 +594,31 @@ export class FinancesService {
     return new MonthlyReconciliationRecord(raw);
   }
 
-  public async getMeetings(year: number): Promise<MeetingRecord[]> {
-    const raw = await this.api.getResource(['financial-subledgers', 'meetings'], { params: { year } });
-    const list = Array.isArray(raw) ? raw.map((x) => new MeetingRecord(x)) : [];
-    return list.sort((a, b) => {
-      const oa = a.displayOrder !== undefined ? a.displayOrder : Number.MAX_SAFE_INTEGER;
-      const ob = b.displayOrder !== undefined ? b.displayOrder : Number.MAX_SAFE_INTEGER;
-      return oa - ob;
+  public async getMeetings(year: number, options?: { forceRefresh?: boolean }): Promise<MeetingRecord[]> {
+    const cacheKey = `meetings:${year}:list`;
+    if (!options?.forceRefresh) {
+      const cached = this.getCached<MeetingRecord[]>(this.meetingsCache, cacheKey);
+      if (cached) return [...cached];
+    }
+
+    return this.runDeduplicated(cacheKey, async () => {
+      const raw = await this.api.getResource(['financial-subledgers', 'meetings'], { params: { year } });
+      const list = Array.isArray(raw) ? raw.map((x) => new MeetingRecord(x)) : [];
+      const sorted = list.sort((a, b) => {
+        const oa = a.displayOrder !== undefined ? a.displayOrder : Number.MAX_SAFE_INTEGER;
+        const ob = b.displayOrder !== undefined ? b.displayOrder : Number.MAX_SAFE_INTEGER;
+        return oa - ob;
+      });
+      this.setCached(this.meetingsCache, cacheKey, sorted);
+      return [...sorted];
     });
   }
 
   public async saveMeeting(m: MeetingRecord): Promise<MeetingRecord> {
     const raw = await this.api.putResource('financial-subledgers', { body: { subledgerType: 'meetings', ...m } });
-    return new MeetingRecord(raw);
+    const saved = new MeetingRecord(raw);
+    this.invalidateMeetingsCache(saved.year || m.year);
+    return saved;
   }
 
   public async getMeetingFolders(year: number): Promise<MeetingFolderRecord[]> {
@@ -600,21 +664,33 @@ export class FinancesService {
     return saved;
   }
 
-  public async getSections(year: number): Promise<SectionSubAccount[]> {
-    const raw = await this.api.getResource(['financial-subledgers', 'sections'], { params: { year } });
-    const list = Array.isArray(raw) ? raw.map((x) => new SectionSubAccount(x)) : [];
-    return list.sort((a, b) => {
-      const nameA = (a.sectionName || a.sectionCode || '').trim();
-      const nameB = (b.sectionName || b.sectionCode || '').trim();
-      const cmp = nameA.localeCompare(nameB, 'pl', { numeric: true, sensitivity: 'base' });
-      if (cmp !== 0) return cmp;
-      return (a.sectionCode || '').localeCompare(b.sectionCode || '', 'pl', { numeric: true, sensitivity: 'base' });
+  public async getSections(year: number, options?: { forceRefresh?: boolean }): Promise<SectionSubAccount[]> {
+    const cacheKey = `sections:${year}:list`;
+    if (!options?.forceRefresh) {
+      const cached = this.getCached<SectionSubAccount[]>(this.sectionsCache, cacheKey);
+      if (cached) return [...cached];
+    }
+
+    return this.runDeduplicated(cacheKey, async () => {
+      const raw = await this.api.getResource(['financial-subledgers', 'sections'], { params: { year } });
+      const list = Array.isArray(raw) ? raw.map((x) => new SectionSubAccount(x)) : [];
+      const sorted = list.sort((a, b) => {
+        const nameA = (a.sectionName || a.sectionCode || '').trim();
+        const nameB = (b.sectionName || b.sectionCode || '').trim();
+        const cmp = nameA.localeCompare(nameB, 'pl', { numeric: true, sensitivity: 'base' });
+        if (cmp !== 0) return cmp;
+        return (a.sectionCode || '').localeCompare(b.sectionCode || '', 'pl', { numeric: true, sensitivity: 'base' });
+      });
+      this.setCached(this.sectionsCache, cacheKey, sorted);
+      return [...sorted];
     });
   }
 
   public async saveSection(sec: SectionSubAccount): Promise<SectionSubAccount> {
     const raw = await this.api.putResource('financial-subledgers', { body: { subledgerType: 'sections', ...sec } });
-    return new SectionSubAccount(raw);
+    const saved = new SectionSubAccount(raw);
+    this.invalidateSectionsCache(saved.year || sec.year);
+    return saved;
   }
 
   public async getTransfers(year: number): Promise<InternalTransfer[]> {
@@ -624,7 +700,9 @@ export class FinancesService {
 
   public async saveTransfer(t: InternalTransfer): Promise<InternalTransfer> {
     const raw = await this.api.putResource('financial-subledgers', { body: { subledgerType: 'transfers', ...t } });
-    return new InternalTransfer(raw);
+    const saved = new InternalTransfer(raw);
+    this.invalidateSectionsCache(saved.year || t.year);
+    return saved;
   }
 
   public async getDeposits(year: number): Promise<TermDeposit[]> {
@@ -659,9 +737,16 @@ export class FinancesService {
 
   public async deleteSubledgerItem(type: string, id: string): Promise<void> {
     await this.api.deleteResource(['financial-subledgers', type, id]);
-    if (type === 'delegations' || type === 'advances' || type === 'compensations') {
+    if (type === 'meetings') {
+      this.invalidateMeetingsCache();
+    } else if (type === 'sections') {
+      this.invalidateSectionsCache();
+    } else if (type === 'transfers') {
+      this.invalidateSectionsCache();
+    } else if (type === 'delegations' || type === 'advances' || type === 'compensations') {
       this.invalidateDocumentsCache();
       this.invalidateTransactionsCache();
+      this.invalidateSectionsCache();
       if (type === 'compensations') {
         this.compensationsChanged$.next();
       }
@@ -848,5 +933,44 @@ export class FinancesService {
       created: Boolean(raw?.created),
       document: new DocumentRecord(raw?.document || {})
     };
+  }
+
+  private async setEntityFlag(
+    endpoint: 'accounting-documents' | 'cashflow-transactions',
+    id: string,
+    isFlagged: boolean,
+    year?: number
+  ): Promise<{ id: string; year?: number; isFlagged: boolean; updatedAt: string }> {
+    const res = await this.api.patchResource([endpoint, encodeURIComponent(id)], {
+      body: { action: 'SET_FLAG', isFlagged }
+    });
+    const resolvedYear = res?.year ?? year;
+    if (endpoint === 'accounting-documents') {
+      this.invalidateDocumentsCache(resolvedYear);
+    } else {
+      this.invalidateTransactionsCache(resolvedYear);
+    }
+    return {
+      id: res?.id || id,
+      year: resolvedYear,
+      isFlagged: Boolean(res?.isFlagged ?? isFlagged),
+      updatedAt: res?.updatedAt || new Date().toISOString()
+    };
+  }
+
+  public async setDocumentFlag(
+    id: string,
+    isFlagged: boolean,
+    year?: number
+  ): Promise<{ id: string; year?: number; isFlagged: boolean; updatedAt: string }> {
+    return this.setEntityFlag('accounting-documents', id, isFlagged, year);
+  }
+
+  public async setTransactionFlag(
+    id: string,
+    isFlagged: boolean,
+    year?: number
+  ): Promise<{ id: string; year?: number; isFlagged: boolean; updatedAt: string }> {
+    return this.setEntityFlag('cashflow-transactions', id, isFlagged, year);
   }
 }

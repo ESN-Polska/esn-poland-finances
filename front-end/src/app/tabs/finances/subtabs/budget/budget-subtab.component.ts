@@ -505,12 +505,12 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     this.fetchedPrevChartsYear = null;
     try {
       const [budget, txs, deposits, nbpCurrent, sections, meetings] = await Promise.all([
-        this.financesService.getBudget(year),
+        this.financesService.getBudget(year, { forceRefresh: true }),
         this.financesService.getTransactions(year).catch(() => []),
         this.financesService.getDeposits(year).catch(() => []),
         fetchNbpEurRateBeforeToday().catch(() => null),
-        this.financesService.getSections(year).catch(() => []),
-        this.financesService.getMeetings(year).catch(() => [])
+        this.financesService.getSections(year, { forceRefresh: true }).catch(() => []),
+        this.financesService.getMeetings(year, { forceRefresh: true }).catch(() => [])
       ]);
       this.budget = budget;
       this.isAmending = false;

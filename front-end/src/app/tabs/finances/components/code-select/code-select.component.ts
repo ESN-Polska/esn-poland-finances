@@ -84,6 +84,10 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
   ];
 
   public allOptions: UniversalCodeOption[] = [];
+  private initialized: boolean = false;
+  private loadSeq: number = 0;
+  private loadedContextKey: string = '';
+  private hasPartialFailure: boolean = false;
   private sub?: Subscription;
   private langSub?: Subscription;
   private modifiedModalEl: HTMLElement | null = null;
@@ -104,15 +108,16 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
 
   ngOnInit(): void {
     this.sub = this.stateService.activeYear$.subscribe((y) => {
-      if (!this.year) {
-        this.loadCodes(y);
+      if (this.initialized && !this.year) {
+        void this.loadCodes(y);
       }
     });
     this.langSub = this.translate.onLangChange.subscribe(() => {
-      this.loadCodes(this.targetYear);
+      void this.loadCodes(this.targetYear);
     });
     window.addEventListener('scroll', this.scrollCaptureHandler, true);
-    this.loadCodes(this.targetYear);
+    this.initialized = true;
+    void this.loadCodes(this.targetYear);
   }
 
   ngOnDestroy(): void {
@@ -124,8 +129,13 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
   }
 
   ngOnChanges(changes: SimpleChanges): void {
-    if ((changes['year'] && !changes['year'].firstChange) || changes['budgetLineType'] || changes['allowedCategories']) {
-      this.loadCodes(this.targetYear);
+    if (!this.isCategoryAllowed(this.selectedCategory)) {
+      this.selectedCategory = 'ALL';
+    }
+    if (!this.initialized) return;
+    if (changes['year'] || changes['budgetLineType'] || changes['allowedCategories']) {
+      this.selectedCategory = 'ALL';
+      void this.loadCodes(this.targetYear);
     }
   }
 
@@ -155,132 +165,174 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
     this.disabled = isDisabled;
   }
 
-  public async loadCodes(year: number): Promise<void> {
+  public async loadCodes(year: number, forceRetryOnFailure: boolean = false): Promise<void> {
+    const seq = ++this.loadSeq;
+    const contextKey = `${year}:${this.budgetLineType || 'ALL'}:${(this.allowedCategories || []).join(',')}`;
+    const sameContext = this.loadedContextKey === contextKey;
+    const prevOptions = sameContext ? this.allOptions : [];
+
     this.loading = true;
     try {
+      const needBudget =
+        !this.allowedCategories ||
+        this.allowedCategories.includes('BUDGET_LINE') ||
+        this.allowedCategories.includes('OUT_OF_BUDGET');
       const needMeetings = !this.allowedCategories || this.allowedCategories.includes('SUB_BUDGET');
       const needSections = !this.allowedCategories || this.allowedCategories.includes('SECTION');
 
+      const forceBudget = forceRetryOnFailure && this.hasPartialFailure;
+      const forceMeetings = forceRetryOnFailure && this.hasPartialFailure;
+      const forceSections = forceRetryOnFailure && this.hasPartialFailure;
+
+      let budgetOk = !needBudget;
+      let meetingsOk = !needMeetings;
+      let sectionsOk = !needSections;
+
       const [budget, meetings, sections] = await Promise.all([
-        this.financesService.getBudget(year).catch(() => null),
-        needMeetings ? this.financesService.getMeetings(year).catch(() => []) : Promise.resolve([]),
-        needSections ? this.financesService.getSections(year).catch(() => []) : Promise.resolve([])
+        needBudget
+          ? this.financesService
+              .getBudget(year, forceBudget ? { forceRefresh: true } : undefined)
+              .then((res) => {
+                budgetOk = Boolean(res);
+                return res;
+              })
+              .catch(() => null)
+          : Promise.resolve(null),
+        needMeetings
+          ? this.financesService
+              .getMeetings(year, forceMeetings ? { forceRefresh: true } : undefined)
+              .then((res) => {
+                meetingsOk = true;
+                return res;
+              })
+              .catch(() => [])
+          : Promise.resolve([]),
+        needSections
+          ? this.financesService
+              .getSections(year, forceSections ? { forceRefresh: true } : undefined)
+              .then((res) => {
+                sectionsOk = true;
+                return res;
+              })
+              .catch(() => [])
+          : Promise.resolve([])
       ]);
+
+      if (seq !== this.loadSeq) return;
 
       const options: UniversalCodeOption[] = [];
 
-      // 1. Budget lines
-      if (budget && (!this.allowedCategories || this.allowedCategories.includes('BUDGET_LINE'))) {
-        const collectLines = (items: any[], type: 'REVENUE' | 'EXPENSE') => {
-          for (const item of items || []) {
-            if (isBudgetLine(item)) {
-              if (item.code) {
-                const localizedName = typeof item.name === 'string'
-                  ? item.name
-                  : (this.app.currentLanguage === 'en' ? item.name?.en : item.name?.pl) || item.name?.pl || item.name?.en || item.code;
-                options.push({
-                  code: item.code,
-                  lineNumber: item.number || undefined,
-                  name: localizedName,
-                  category: 'BUDGET_LINE',
-                  icon: type === 'REVENUE' ? 'trending-up-outline' : 'trending-down-outline',
-                  isActive: true
-                });
+      // 1. Budget lines & 2. Out of budget codes
+      if (!budgetOk && sameContext) {
+        options.push(
+          ...prevOptions.filter((o) => o.category === 'BUDGET_LINE' || o.category === 'OUT_OF_BUDGET')
+        );
+      } else if (budget) {
+        if (!this.allowedCategories || this.allowedCategories.includes('BUDGET_LINE')) {
+          const collectLines = (items: any[], type: 'REVENUE' | 'EXPENSE') => {
+            for (const item of items || []) {
+              if (isBudgetLine(item)) {
+                if (item.code) {
+                  const localizedName = typeof item.name === 'string'
+                    ? item.name
+                    : (this.app.currentLanguage === 'en' ? item.name?.en : item.name?.pl) || item.name?.pl || item.name?.en || item.code;
+                  options.push({
+                    code: item.code,
+                    lineNumber: item.number || undefined,
+                    name: localizedName,
+                    category: 'BUDGET_LINE',
+                    icon: type === 'REVENUE' ? 'trending-up-outline' : 'trending-down-outline',
+                    isActive: true
+                  });
+                }
+              } else if (isBudgetGroup(item)) {
+                collectLines(item.items || [], type);
               }
-            } else if (isBudgetGroup(item)) {
-              collectLines(item.items || [], type);
             }
-          }
-        };
+          };
 
-        const isExpense = this.budgetLineType === 'EXPENSE' || this.budgetLineType === 'COST';
-        const isRevenue = this.budgetLineType === 'REVENUE';
-        const allowAll = !this.budgetLineType || this.budgetLineType === 'ALL';
+          const isExpense = this.budgetLineType === 'EXPENSE' || this.budgetLineType === 'COST';
+          const isRevenue = this.budgetLineType === 'REVENUE';
+          const allowAll = !this.budgetLineType || this.budgetLineType === 'ALL';
 
-        for (const cat of budget.categories || []) {
-          if ((allowAll || isRevenue) && cat.revenues?.items) {
-            collectLines(cat.revenues.items, 'REVENUE');
-          }
-          if ((allowAll || isExpense) && cat.expenses?.items) {
-            collectLines(cat.expenses.items, 'EXPENSE');
+          for (const cat of budget.categories || []) {
+            if ((allowAll || isRevenue) && cat.revenues?.items) {
+              collectLines(cat.revenues.items, 'REVENUE');
+            }
+            if ((allowAll || isExpense) && cat.expenses?.items) {
+              collectLines(cat.expenses.items, 'EXPENSE');
+            }
           }
         }
 
-        // 2. Out of budget codes
         if (!this.allowedCategories || this.allowedCategories.includes('OUT_OF_BUDGET')) {
-          const oobList = budget.outOfBudgetCodes || [];
-
-          for (const oob of oobList) {
-            if (this.includeInactive || oob.isActive !== false) {
-              options.push({
-                code: oob.code,
-                name: oob.name,
-                category: 'OUT_OF_BUDGET',
-                subtitle: oob.description || this.translate.instant('FINANCES.CODE_SELECT.SUBTITLE_OUT_OF_BUDGET'),
-                icon: 'construct-outline',
-                isActive: oob.isActive !== false
-              });
-            }
+          for (const oob of budget.outOfBudgetCodes || []) {
+            options.push({
+              code: oob.code,
+              name: oob.name,
+              category: 'OUT_OF_BUDGET',
+              subtitle: oob.description || this.translate.instant('FINANCES.CODE_SELECT.SUBTITLE_OUT_OF_BUDGET'),
+              icon: 'construct-outline',
+              isActive: oob.isActive !== false
+            });
           }
         }
       }
 
       // 3. Sub-budgets (Meetings & Projects + Operational Group Sub-budget child lines)
-      const isRevenueOnlySelector = this.budgetLineType === 'REVENUE';
-      for (const m of meetings || []) {
-        const isMeetingActive = m.isActive !== false && m.status !== 'SETTLED';
-        if (m.subBudgetKind === 'GROUP') {
-          if (isRevenueOnlySelector) continue;
-          const groupDefaultExp = (m.expenseBudgetCode || m.budgetCode || '').trim();
-          const groupMeta = [m.name, m.ownerName, m.termPeriod].filter(Boolean).join(' • ');
-          for (const ln of m.lines || []) {
-            if (!ln.code) continue;
-            const isSelectedHistorical = Boolean(
-              this.value && this.value.trim().toLowerCase() === ln.code.trim().toLowerCase()
-            );
-            if (!this.includeInactive && !isMeetingActive && !isSelectedHistorical) continue;
-            const parentLine = ln.expenseBudgetCode || groupDefaultExp;
-            const lineSub = parentLine
-              ? `${groupMeta} • ${parentLine}`
-              : groupMeta;
+      if (!meetingsOk && sameContext) {
+        options.push(...prevOptions.filter((o) => o.category === 'SUB_BUDGET'));
+      } else {
+        const isRevenueOnlySelector = this.budgetLineType === 'REVENUE';
+        for (const m of meetings || []) {
+          const isMeetingActive = m.isActive !== false && m.status !== 'SETTLED';
+          if (m.subBudgetKind === 'GROUP') {
+            if (isRevenueOnlySelector) continue;
+            const groupDefaultExp = (m.expenseBudgetCode || m.budgetCode || '').trim();
+            const groupMeta = [m.name, m.ownerName, m.termPeriod].filter(Boolean).join(' • ');
+            for (const ln of m.lines || []) {
+              if (!ln.code) continue;
+              const parentLine = ln.expenseBudgetCode || groupDefaultExp;
+              const lineSub = parentLine
+                ? `${groupMeta} • ${parentLine}`
+                : groupMeta;
+              options.push({
+                code: ln.code,
+                name: ln.name || ln.code,
+                category: 'SUB_BUDGET',
+                subtitle: lineSub,
+                icon: 'layers-outline',
+                isActive: isMeetingActive
+              });
+            }
+            continue;
+          }
+
+          if (m.code) {
+            const linkedCodes = [m.revenueBudgetCode, m.expenseBudgetCode || m.budgetCode]
+              .filter((c, idx, arr) => !!c && arr.indexOf(c) === idx)
+              .join(' / ');
             options.push({
-              code: ln.code,
-              name: ln.name || ln.code,
+              code: m.code,
+              name: m.name,
               category: 'SUB_BUDGET',
-              subtitle: lineSub,
-              icon: 'layers-outline',
+              subtitle: this.translate.instant('FINANCES.CODE_SELECT.SUBTITLE_SUB_BUDGET', {
+                lines: linkedCodes || this.translate.instant('FINANCES.CODE_SELECT.NO_LINKED_LINE')
+              }),
+              icon: 'people-outline',
               isActive: isMeetingActive
             });
           }
-          continue;
-        }
-
-        if (m.code) {
-          const isSelectedHistorical = Boolean(
-            this.value && this.value.trim().toLowerCase() === m.code.trim().toLowerCase()
-          );
-          if (!this.includeInactive && !isMeetingActive && !isSelectedHistorical) continue;
-          const linkedCodes = [m.revenueBudgetCode, m.expenseBudgetCode || m.budgetCode]
-            .filter((c, idx, arr) => !!c && arr.indexOf(c) === idx)
-            .join(' / ');
-          options.push({
-            code: m.code,
-            name: m.name,
-            category: 'SUB_BUDGET',
-            subtitle: this.translate.instant('FINANCES.CODE_SELECT.SUBTITLE_SUB_BUDGET', {
-              lines: linkedCodes || this.translate.instant('FINANCES.CODE_SELECT.NO_LINKED_LINE')
-            }),
-            icon: 'people-outline',
-            isActive: isMeetingActive
-          });
         }
       }
 
       // 4. Section subaccounts
-      for (const s of sections || []) {
-        const sCode = s.sectionCode || (s as any).code;
-        if (sCode) {
-          if (this.includeInactive || s.isActive !== false) {
+      if (!sectionsOk && sameContext) {
+        options.push(...prevOptions.filter((o) => o.category === 'SECTION'));
+      } else {
+        for (const s of sections || []) {
+          const sCode = s.sectionCode || (s as any).code;
+          if (sCode) {
             options.push({
               code: sCode,
               name: s.sectionName || (s as any).name || sCode,
@@ -296,19 +348,32 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
       }
 
       this.allOptions = options;
+      this.loadedContextKey = contextKey;
+      this.hasPartialFailure = !(budgetOk && meetingsOk && sectionsOk);
     } catch {
-      this.allOptions = [];
+      if (seq === this.loadSeq && !sameContext) {
+        this.allOptions = [];
+      }
+      if (seq === this.loadSeq) {
+        this.hasPartialFailure = true;
+      }
     } finally {
-      this.loading = false;
+      if (seq === this.loadSeq) {
+        this.loading = false;
+      }
     }
+  }
+
+  private isSelectedHistoricalCode(code: string): boolean {
+    return Boolean(this.value && code && this.value.trim().toLowerCase() === code.trim().toLowerCase());
   }
 
   get filteredOptions(): UniversalCodeOption[] {
     let list = this.allOptions;
 
-    // Filter inactive codes out of selectable dropdown (keep visible if already set in closed historical items when includeInactive is true)
+    // Filter inactive codes out of selectable dropdown (keep visible if already set or includeInactive is enabled)
     if (!this.includeInactive) {
-      list = list.filter((o) => o.isActive !== false);
+      list = list.filter((o) => o.isActive !== false || this.isSelectedHistoricalCode(o.code));
     }
 
     // Filter by allowed categories
@@ -393,10 +458,20 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
       const maxViewportWidth = Math.max(240, window.innerWidth - 24);
       this.overlayMinWidth = Math.min(Math.max(triggerWidth, 340), maxViewportWidth);
       this.searchQuery = '';
+      if (!this.isCategoryAllowed(this.selectedCategory)) {
+        this.selectedCategory = 'ALL';
+      }
+      if (this.hasPartialFailure || (this.allOptions.length === 0 && !this.loading)) {
+        void this.loadCodes(this.targetYear, true);
+      }
       this.onTouched();
-    } else if (this.focusTimer) {
-      clearTimeout(this.focusTimer);
-      this.focusTimer = undefined;
+    } else {
+      this.selectedCategory = 'ALL';
+      this.searchQuery = '';
+      if (this.focusTimer) {
+        clearTimeout(this.focusTimer);
+        this.focusTimer = undefined;
+      }
     }
   }
 

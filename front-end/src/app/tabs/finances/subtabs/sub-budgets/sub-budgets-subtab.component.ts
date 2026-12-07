@@ -324,7 +324,7 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     const hadTarget = Boolean(this.pendingTargetKey || this.highlightedMeetingId || this.highlightedLineCode);
     try {
       const [meetings, folders, budget] = await Promise.all([
-        this.financesService.getMeetings(year),
+        this.financesService.getMeetings(year, { forceRefresh: true }),
         this.financesService.getMeetingFolders(year).catch(() => []),
         this.financesService.getBudget(year).catch(() => null)
       ]);

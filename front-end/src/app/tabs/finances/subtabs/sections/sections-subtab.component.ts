@@ -255,7 +255,7 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
         docsNext,
         budget
       ] = await Promise.all([
-        this.financesService.getSections(year),
+        this.financesService.getSections(year, { forceRefresh: true }),
         this.financesService.getSections(year - 1).catch(() => []),
         this.financesService.getTransactions(year).catch(() => []),
         this.financesService.getTransfers(year).catch(() => []),
