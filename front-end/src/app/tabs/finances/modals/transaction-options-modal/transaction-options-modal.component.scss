@@ -712,9 +712,127 @@
     background: rgba(14, 165, 233, 0.15);
     color: #0284c7;
   }
+  &.nip {
+    background: rgba(168, 85, 247, 0.14);
+    color: #7e22ce;
+  }
   &.party {
     background: rgba(0, 174, 239, 0.14);
     color: #0284c7;
+  }
+}
+
+.autoMatchCard {
+  border-color: rgba(16, 185, 129, 0.35);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.05), rgba(14, 165, 233, 0.04));
+
+  .autoMatchHeaderTitle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    .autoMatchCountBadge {
+      font-size: 0.72rem;
+      font-weight: 800;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.18);
+      color: #047857;
+    }
+  }
+
+  .autoMatchHint {
+    font-size: 0.75rem;
+    color: var(--ion-color-step-500, #64748b);
+  }
+
+  .autoMatchList {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .autoMatchRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(14, 165, 233, 0.28);
+    background: var(--ion-card-background, #ffffff);
+
+    &.highConfidence {
+      border-color: rgba(16, 185, 129, 0.48);
+    }
+
+    .candMain {
+      min-width: 0;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .candBadges {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .confidencePill {
+      font-size: 0.67rem;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(14, 165, 233, 0.14);
+      color: #0369a1;
+
+      &.high {
+        background: rgba(16, 185, 129, 0.18);
+        color: #047857;
+      }
+    }
+
+    .candTitleRow {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      flex-wrap: wrap;
+
+      strong {
+        font-size: 0.88rem;
+        color: var(--ion-color-step-900, #0f172a);
+      }
+
+      .candDate {
+        font-size: 0.75rem;
+        color: var(--ion-color-step-500, #64748b);
+      }
+    }
+
+    .candSub {
+      font-size: 0.78rem;
+      color: var(--ion-color-step-600, #475569);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .candRight {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+
+      .candRemaining {
+        font-size: 0.88rem;
+        font-weight: 800;
+        color: var(--ion-color-step-900, #0f172a);
+        white-space: nowrap;
+      }
+    }
   }
 }
 

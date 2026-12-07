@@ -21,6 +21,13 @@ import {
   localizeSettlementNotes,
   localizeSettlementTargetLabel
 } from '../../utils/settlement-label.util';
+import {
+  AutoMatchConfidence,
+  doesDocumentMatchTransactionDirection,
+  doesPartyNameMatchEnhanced,
+  getDocumentRemainingForTx,
+  scoreTransactionDocumentMatch
+} from '../../utils/transaction-document-match.util';
 import { FinancesDrawerEditor, confirmFinancesDrawerContinue } from '../../utils/finances-drawer.util';
 
 export type PickerCategoryFilter = 'ALL' | 'DOCUMENT' | 'DELEGATION' | 'ADVANCE' | 'FISCAL_DAILY_REPORT';
@@ -48,6 +55,19 @@ export interface TargetCandidate {
   exactAmountMatch?: boolean;
   titleMatch?: boolean;
   partyMatch?: boolean;
+  nipMatch?: boolean;
+  dateProximityMatch?: boolean;
+  matchScore?: number;
+  matchConfidence?: AutoMatchConfidence;
+  isSuggestedMatch?: boolean;
+  taxId?: string;
+  docType?: string;
+  docGrossAmount?: number;
+  docGroupOverpaidRefund?: number;
+  docIssuedOn?: string;
+  docPaymentDeadline?: string;
+  docInvoiceNumber?: string;
+  docKsefNumber?: string;
   searchBlob: string;
 }
 
@@ -117,6 +137,7 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
   private candidateMap = new Map<string, TargetCandidate>();
 
   public allCandidates: TargetCandidate[] = [];
+  public autoMatchSuggestions: TargetCandidate[] = [];
   public filteredCandidates: TargetCandidate[] = [];
   public visibleCandidates: TargetCandidate[] = [];
 
@@ -362,54 +383,24 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
 
         const isRevenue = doc.documentType === 'REVENUE';
         const party = isRevenue ? (doc.issuedTo || doc.issuedBy || '') : (doc.issuedBy || '');
-        const isAdvanceOriginDoc = doc.paymentOrigin === 'ADVANCE' && Boolean(doc.linkedAdvanceId || doc.advanceId);
-        const isDelegationOriginDoc = doc.paymentOrigin === 'DELEGATION' && Boolean(doc.linkedDelegationId || doc.delegationId);
-        const isSubledgerOriginDoc = isAdvanceOriginDoc || isDelegationOriginDoc;
-        const paidByOtherTxs = (doc.linkedTransactions || [])
-          .filter((lt) => lt.txId !== this.transaction.id)
-          .reduce((sum, lt) => {
-            const amt = Number(lt.amount) || 0;
-            const expectedDir = isRevenue ? 'INFLOW' : 'OUTFLOW';
-            return lt.txDirection && lt.txDirection !== expectedDir ? sum - amt : sum + amt;
-          }, 0);
+        const docTaxId = isRevenue ? (doc.issuedToTaxId || doc.issuedByTaxId || '') : (doc.issuedByTaxId || '');
+        const {
+          remaining,
+          effectiveGross,
+          isAdvanceOriginDoc,
+          isDelegationOriginDoc,
+          isSubledgerOriginDoc,
+          hasGroup,
+          groupOverpaidRefund
+        } = getDocumentRemainingForTx(doc, this.transaction.id);
         const rawGross = Number(doc.grossAmount) || 0;
-        const hasGroup = Boolean(doc.correctionGroupId) && (doc.correctionGroupMembers?.length || 0) > 1;
-        const effectiveGross =
-          hasGroup && doc.groupTargetGrossAmount !== undefined
-            ? Number(doc.groupTargetGrossAmount) || 0
-            : rawGross;
         const compensated = Number(doc.compensatedAmount) || 0;
-        const groupNetPaid = hasGroup && doc.groupNetPaidAmount !== undefined ? Number(doc.groupNetPaidAmount) || 0 : undefined;
-        const paidByThisTx = (doc.linkedTransactions || [])
-          .filter((lt) => lt.txId === this.transaction.id)
-          .reduce((sum, lt) => {
-            const amt = Number(lt.amount) || 0;
-            const expectedDir = isRevenue ? 'INFLOW' : 'OUTFLOW';
-            return lt.txDirection && lt.txDirection !== expectedDir ? sum - amt : sum + amt;
-          }, 0);
-
-        const groupOverpaidRefund =
-          hasGroup && groupNetPaid !== undefined && groupNetPaid > effectiveGross + 0.01
-            ? round2(groupNetPaid - effectiveGross)
-            : 0;
-
-        let remaining = 0;
-        let matchesDirection = this.isOutflow ? !isRevenue : isRevenue;
-        if (effectiveGross < -0.005) {
-          // Standalone credit note waiting for counterparty refund
-          matchesDirection = this.isOutflow ? isRevenue : !isRevenue;
-          remaining = Math.max(0, round2(Math.abs(effectiveGross) - Math.abs(paidByOtherTxs)));
-        } else if (rawGross < -0.005 && groupOverpaidRefund > 0.01) {
-          // Refund needed for a correction on an already-paid base invoice
-          matchesDirection = this.isOutflow ? isRevenue : !isRevenue;
-          remaining = groupOverpaidRefund;
-        } else if (isSubledgerOriginDoc) {
-          remaining = Math.max(0, round2(effectiveGross));
-        } else if (hasGroup && groupNetPaid !== undefined) {
-          remaining = Math.max(0, round2(effectiveGross - (groupNetPaid - paidByThisTx)));
-        } else {
-          remaining = Math.max(0, round2(effectiveGross - paidByOtherTxs - compensated));
-        }
+        const matchesDirection = doesDocumentMatchTransactionDirection(
+          doc.documentType,
+          rawGross,
+          Number(this.transaction.amount) || 0,
+          groupOverpaidRefund
+        );
 
         const isSettled =
           doc.status === 'PAID' ||
@@ -436,9 +427,17 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
           hasCorrectionAdjustment: hasGroup,
           hasCompensation: compensated > 0.005,
           titleMatch: doesTransferTitleMatchIdentifier(rawTxTitle, doc.invoiceNumber, doc.ksefNumber),
-          partyMatch: doesPartyNameMatch(rawTxParty, party),
+          partyMatch: doesPartyNameMatchEnhanced(rawTxParty, party),
+          taxId: docTaxId,
+          docType: doc.documentType,
+          docGrossAmount: rawGross,
+          docGroupOverpaidRefund: groupOverpaidRefund,
+          docIssuedOn: doc.issuedOn || doc.saleDate || '',
+          docPaymentDeadline: doc.paymentDeadline || '',
+          docInvoiceNumber: doc.invoiceNumber || '',
+          docKsefNumber: doc.ksefNumber || '',
           searchBlob: normalizeSearchText(
-            [doc.invoiceNumber, doc.ksefNumber, party, doc.notes, effectiveGross.toFixed(2), remaining.toFixed(2)].join(' ')
+            [doc.invoiceNumber, doc.ksefNumber, party, docTaxId, doc.notes, effectiveGross.toFixed(2), remaining.toFixed(2)].join(' ')
           )
         };
         list.push(cand);
@@ -605,14 +604,66 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
 
     const txCurrency = (this.transaction.currency || 'PLN').toUpperCase();
     const remDeltaCents = Math.round(remDelta * 100);
-    baseMatched.forEach((c) => {
-      c.exactAmountMatch =
-        remDeltaCents > 0 &&
-        c.matchesDirection &&
-        c.remainingAmount > 0 &&
-        (c.currency || 'PLN').toUpperCase() === txCurrency &&
-        Math.round(c.remainingAmount * 100) === remDeltaCents;
-    });
+    const rawTxTitle = (this.transaction.transferTitle || this.transaction.title || '').trim();
+    const rawTxParty = (this.transaction.partyName || this.transaction.counterparty || '').trim();
+    const txBookingDate = this.transaction.bookingDate || this.transaction.operationDate || '';
+
+    for (const c of this.allCandidates) {
+      if (c.targetType === 'DOCUMENT') {
+        const evalRes = scoreTransactionDocumentMatch({
+          txAmount: Number(this.transaction.amount) || 0,
+          txCurrency,
+          txRemaining: remDelta,
+          txExchangeRate: this.resolvedExchangeRate,
+          txBookingDate,
+          txTransferTitle: rawTxTitle,
+          txPartyName: rawTxParty,
+          docType: c.docType,
+          docGrossAmount: c.docGrossAmount ?? c.totalAmount,
+          docRemaining: c.remainingAmount,
+          docGroupOverpaidRefund: c.docGroupOverpaidRefund,
+          docCurrency: c.currency,
+          docExchangeRate: c.exchangeRate,
+          docIssuedOn: c.docIssuedOn,
+          docPaymentDeadline: c.docPaymentDeadline,
+          docInvoiceNumber: c.docInvoiceNumber,
+          docKsefNumber: c.docKsefNumber,
+          docPartyName: c.subtitle,
+          docTaxId: c.taxId
+        });
+        c.exactAmountMatch = evalRes.exactAmountMatch;
+        c.titleMatch = evalRes.titleMatch;
+        c.partyMatch = evalRes.partyMatch;
+        c.nipMatch = evalRes.nipMatch;
+        c.dateProximityMatch = evalRes.dateProximityMatch;
+        c.matchScore = evalRes.score;
+        c.matchConfidence = evalRes.confidence;
+        c.isSuggestedMatch = evalRes.isSuggested && !c.isSettled && !assignedKeys.has(c.key);
+      } else {
+        c.exactAmountMatch =
+          remDeltaCents > 0 &&
+          c.matchesDirection &&
+          c.remainingAmount > 0 &&
+          (c.currency || 'PLN').toUpperCase() === txCurrency &&
+          Math.round(c.remainingAmount * 100) === remDeltaCents;
+        const subScore =
+          (c.titleMatch ? 45 : 0) +
+          (c.exactAmountMatch ? 40 : 0) +
+          (c.partyMatch ? 20 : 0);
+        c.matchScore = c.matchesDirection ? subScore : 0;
+        c.matchConfidence = subScore >= 75 ? 'HIGH' : subScore >= 45 ? 'MEDIUM' : 'LOW';
+        c.isSuggestedMatch = false;
+      }
+    }
+
+    this.autoMatchSuggestions = this.allCandidates
+      .filter((c) => c.isSuggestedMatch && c.matchesDirection && !c.isSettled && !assignedKeys.has(c.key))
+      .sort((a, b) => {
+        const diff = (b.matchScore || 0) - (a.matchScore || 0);
+        if (diff !== 0) return diff;
+        return (b.date || '').localeCompare(a.date || '');
+      })
+      .slice(0, 4);
 
     this.countByCategory = {
       ALL: baseMatched.length,
@@ -637,9 +688,8 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
     });
 
     filtered.sort((a, b) => {
-      const scoreA = (a.exactAmountMatch ? 1 : 0) + (a.titleMatch ? 1 : 0);
-      const scoreB = (b.exactAmountMatch ? 1 : 0) + (b.titleMatch ? 1 : 0);
-      if (scoreA !== scoreB) return scoreB - scoreA;
+      const scoreDiff = (b.matchScore || 0) - (a.matchScore || 0);
+      if (scoreDiff !== 0) return scoreDiff;
       if (Boolean(a.exactAmountMatch) !== Boolean(b.exactAmountMatch)) {
         return a.exactAmountMatch ? -1 : 1;
       }

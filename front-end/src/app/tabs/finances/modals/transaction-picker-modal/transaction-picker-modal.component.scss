@@ -286,6 +286,7 @@
       .statusPill,
       .matchPill,
       .titleMatchPill,
+      .nipMatchPill,
       .partyMatchPill,
       .currencyWarnPill,
       .yearPill,
@@ -322,6 +323,11 @@
       .titleMatchPill {
         background: rgba(14, 165, 233, 0.15);
         color: #0284c7;
+      }
+
+      .nipMatchPill {
+        background: rgba(168, 85, 247, 0.14);
+        color: #7e22ce;
       }
 
       .partyMatchPill {

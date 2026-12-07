@@ -10,6 +10,11 @@ import {
   doesTransferTitleMatchIdentifier,
   localizeSettlementTargetLabel
 } from '../../utils/settlement-label.util';
+import {
+  doesPartyNameMatchEnhanced,
+  doesTransactionMatchDocumentTaxId,
+  scoreTransactionDocumentMatch
+} from '../../utils/transaction-document-match.util';
 
 export type TxDirectionFilter = 'ALL' | 'OUTFLOW' | 'INFLOW';
 
@@ -30,11 +35,13 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
   @Input() alreadyLinkedIds: string[] = [];
   @Input() documentType?: AccountingDocumentType;
   @Input() documentNumber?: string;
+  @Input() ksefNumber?: string;
   @Input() documentLabel?: string;
   @Input() documentGrossAmount?: number;
   @Input() remainingToPay?: number;
   @Input() documentCurrency: string = 'PLN';
   @Input() partyName?: string;
+  @Input() partyTaxId?: string;
   @Input() initialDirectionFilter?: TxDirectionFilter;
   @Input() customTitle?: string;
   @Input() customAmountLabel?: string;
@@ -224,7 +231,11 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
   }
 
   public isPartyMatch(tx: BankTransactionRecord): boolean {
-    return doesPartyNameMatch(this.effectivePartyHint, tx.partyName);
+    return doesPartyNameMatchEnhanced(this.effectivePartyHint, tx.partyName);
+  }
+
+  public isNipMatch(tx: BankTransactionRecord): boolean {
+    return doesTransactionMatchDocumentTaxId(this.partyTaxId, tx.transferTitle, tx.partyName);
   }
 
   private applyFilters(): void {
@@ -265,19 +276,18 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
       );
     });
 
-    // Rank amount & counterparty matches to the top while keeping date desc order otherwise
+    // Rank matches using unified Auto-Match scoring while keeping date desc order otherwise
     filtered.sort((a, b) => {
       const linkedA = this.isAlreadyLinked(a);
       const linkedB = this.isAlreadyLinked(b);
       if (linkedA !== linkedB) return linkedA ? 1 : -1;
 
+      const scoreA = !linkedA ? this.getTxMatchScore(a) : -1;
+      const scoreB = !linkedB ? this.getTxMatchScore(b) : -1;
+      if (scoreA !== scoreB) return scoreB - scoreA;
+
       const amtA = !linkedA && this.isExactAmountMatch(a);
       const amtB = !linkedB && this.isExactAmountMatch(b);
-      const titleA = !linkedA && this.isTitleMatch(a);
-      const titleB = !linkedB && this.isTitleMatch(b);
-      const scoreA = (amtA ? 1 : 0) + (titleA ? 1 : 0);
-      const scoreB = (amtB ? 1 : 0) + (titleB ? 1 : 0);
-      if (scoreA !== scoreB) return scoreB - scoreA;
       if (amtA !== amtB) return amtA ? -1 : 1;
 
       const partyA = !linkedA && this.isPartyMatch(a);
@@ -356,7 +366,27 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
   }
 
   public isTitleMatch(tx: BankTransactionRecord): boolean {
-    return doesTransferTitleMatchIdentifier(tx.transferTitle, this.effectiveDocumentNumber);
+    return doesTransferTitleMatchIdentifier(tx.transferTitle, this.effectiveDocumentNumber, this.ksefNumber);
+  }
+
+  private getTxMatchScore(tx: BankTransactionRecord): number {
+    return scoreTransactionDocumentMatch({
+      txAmount: Number(tx.amount) || 0,
+      txCurrency: tx.currency,
+      txRemaining: this.getRemainingUnsettled(tx) || Math.abs(Number(tx.amount) || 0),
+      txExchangeRate: tx.exchangeRate,
+      txBookingDate: tx.bookingDate || tx.operationDate,
+      txTransferTitle: tx.transferTitle,
+      txPartyName: tx.partyName,
+      docType: this.documentType,
+      docGrossAmount: this.documentGrossAmount ?? this.targetMatchAmount,
+      docRemaining: this.targetMatchAmount,
+      docCurrency: this.documentCurrency,
+      docInvoiceNumber: this.effectiveDocumentNumber,
+      docKsefNumber: this.ksefNumber,
+      docPartyName: this.effectivePartyHint,
+      docTaxId: this.partyTaxId
+    }).score;
   }
 
   public isFullMatch(tx: BankTransactionRecord): boolean {
