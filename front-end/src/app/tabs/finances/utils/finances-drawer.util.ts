@@ -2,7 +2,7 @@ import { AlertController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 
 export const FINANCES_DESKTOP_BREAKPOINT_PX = 1100;
-export const FINANCES_HIGHLIGHT_DURATION_MS = 1200;
+export const FINANCES_HIGHLIGHT_DURATION_MS = 2600;
 
 export interface FinancesDrawerEditor {
   hasUnsavedChanges(): boolean;
@@ -17,7 +17,8 @@ export function isFinancesDesktopViewport(): boolean {
 export function scrollActiveFinancesRowIntoView(
   elementId: string,
   behavior: ScrollBehavior = 'auto',
-  delayMs: number = 55
+  delayMs: number = 55,
+  onScrolled?: () => void
 ): void {
   if (!elementId) return;
   setTimeout(() => {
@@ -25,6 +26,7 @@ export function scrollActiveFinancesRowIntoView(
     if (el) {
       el.scrollIntoView({ behavior, block: 'center', inline: 'nearest' });
     }
+    onScrolled?.();
   }, delayMs);
 }
 

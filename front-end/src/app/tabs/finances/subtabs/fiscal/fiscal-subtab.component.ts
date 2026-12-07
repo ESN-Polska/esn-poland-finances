@@ -770,12 +770,20 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
     this.navService.jumpToBudgetLine(code, this.stateService.activeYear);
   }
 
-  jumpToTransaction(txId: string, txDate?: string, event?: Event): void {
+  async jumpToTransaction(txId: string, txDate?: string, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
     if (!txId) return;
+    if (this.isDesktopWorkspaceOpen) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+      if (!canContinue) return;
+    }
     const parsedYear = txDate && /^\d{4}/.test(txDate) ? Number(txDate.substring(0, 4)) : NaN;
     const targetYear = !isNaN(parsedYear) && parsedYear >= 2000 ? parsedYear : this.stateService.activeYear;
-    this.navService.jumpToTransaction(txId, targetYear);
+    this.navService.jumpToTransaction(
+      txId,
+      targetYear,
+      this.isDesktopWorkspaceOpen ? { openEditor: true } : undefined
+    );
   }
 
   isAttachmentImage(att?: DocumentAttachmentItem): boolean {

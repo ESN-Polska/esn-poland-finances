@@ -103,7 +103,6 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     }
     if (snapParams['targetId']) {
       this.pendingTargetId = snapParams['targetId'];
-      this.highlightedTxId = snapParams['targetId'];
       this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
     }
 
@@ -133,7 +132,6 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
             this.currentPage = 1;
           }
           if (target.targetId) {
-            this.highlightedTxId = target.targetId;
             this.pendingTargetId = target.targetId;
             if (target.openEditor) {
               this.pendingOpenTargetId = target.targetId;
@@ -350,8 +348,15 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
 
   private scrollToHighlightedRow(txId: string): void {
     this.navService.clearJumpTarget({ keepCode: true, replaceUrl: true });
-    this.scheduleClearHighlight();
-    scrollActiveFinancesRowIntoView(`tx-${txId}`, 'smooth', 100);
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+      this.clearHighlightTimer = undefined;
+    }
+    this.highlightedTxId = null;
+    scrollActiveFinancesRowIntoView(`tx-${txId}`, 'smooth', 100, () => {
+      this.highlightedTxId = txId;
+      this.scheduleClearHighlight();
+    });
   }
 
   private scheduleClearHighlight(): void {
@@ -454,17 +459,22 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     this.navService.jumpToBudgetLine(code, this.stateService.activeYear);
   }
 
-  jumpToSettlement(s: TransactionSettlement, event?: Event): void {
+  async jumpToSettlement(s: TransactionSettlement, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
+    if (this.isDesktopWorkspaceOpen) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+      if (!canContinue) return;
+    }
     const year = this.stateService.activeYear;
+    const jumpOpts = this.isDesktopWorkspaceOpen ? { openEditor: true } : undefined;
     if (s.targetType === 'DOCUMENT' && s.targetId) {
-      this.navService.jumpToDocument(s.targetId, year);
+      this.navService.jumpToDocument(s.targetId, year, jumpOpts);
     } else if (s.targetType === 'DELEGATION' && s.targetId) {
-      this.navService.jumpToDelegation(s.targetId, year);
+      this.navService.jumpToDelegation(s.targetId, year, jumpOpts);
     } else if (s.targetType === 'ADVANCE' && s.targetId) {
-      this.navService.jumpToAdvance(s.targetId, year);
+      this.navService.jumpToAdvance(s.targetId, year, jumpOpts);
     } else if (s.targetType === 'FISCAL_DAILY_REPORT') {
-      this.navService.jumpToFiscal(s.targetId, year);
+      this.navService.jumpToFiscal(s.targetId, year, jumpOpts);
     }
   }
 

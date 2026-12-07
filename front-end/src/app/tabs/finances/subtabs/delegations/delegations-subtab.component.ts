@@ -251,8 +251,15 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
       this.currentPage = Math.floor(idx / this.pageSize) + 1;
     }
     this.navService.clearJumpTarget({ keepCode: true, replaceUrl: true });
-    this.scheduleClearHighlight();
-    scrollActiveFinancesRowIntoView(`del-${delId}`, 'smooth', 200);
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+      this.clearHighlightTimer = undefined;
+    }
+    this.highlightedDelegationId = null;
+    scrollActiveFinancesRowIntoView(`del-${delId}`, 'smooth', 120, () => {
+      this.highlightedDelegationId = delId;
+      this.scheduleClearHighlight();
+    });
     if (this.pendingOpenTargetId === delId) {
       this.pendingOpenTargetId = null;
       const targetDel = this.delegations.find((d) => d.id === delId);
@@ -499,10 +506,18 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     return Math.abs(Math.abs(Number(ltx.amount) || 0) - delTotal) > 0.01;
   }
 
-  jumpToTransaction(txId: string, event?: Event): void {
+  async jumpToTransaction(txId: string, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
     if (!txId) return;
-    this.navService.jumpToTransaction(txId, this.stateService.activeYear);
+    if (this.isDesktopWorkspaceOpen) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+      if (!canContinue) return;
+    }
+    this.navService.jumpToTransaction(
+      txId,
+      this.stateService.activeYear,
+      this.isDesktopWorkspaceOpen ? { openEditor: true } : undefined
+    );
   }
 
   jumpToCode(code?: string, event?: Event): void {

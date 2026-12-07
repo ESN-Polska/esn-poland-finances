@@ -230,8 +230,15 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
       this.currentPage = Math.floor(idx / this.pageSize) + 1;
     }
     this.navService.clearJumpTarget({ keepCode: true, replaceUrl: true });
-    this.scheduleClearHighlight();
-    scrollActiveFinancesRowIntoView(`adv-${advId}`, 'smooth', 200);
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+      this.clearHighlightTimer = undefined;
+    }
+    this.highlightedAdvanceId = null;
+    scrollActiveFinancesRowIntoView(`adv-${advId}`, 'smooth', 120, () => {
+      this.highlightedAdvanceId = advId;
+      this.scheduleClearHighlight();
+    });
     if (this.pendingOpenTargetId === advId) {
       this.pendingOpenTargetId = null;
       const targetAdv = this.advances.find((a) => a.id === advId);
@@ -438,15 +445,32 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     return 'FINANCES.ADVANCES.OP_ZERO';
   }
 
-  jumpToDocument(docId: string, event?: Event): void {
+  async jumpToDocument(docId: string, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
-    this.navService.jumpToDocument(docId, this.stateService.activeYear);
+    if (!docId) return;
+    if (this.isDesktopWorkspaceOpen) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+      if (!canContinue) return;
+    }
+    this.navService.jumpToDocument(
+      docId,
+      this.stateService.activeYear,
+      this.isDesktopWorkspaceOpen ? { openEditor: true } : undefined
+    );
   }
 
-  jumpToTransaction(txId: string, event?: Event): void {
+  async jumpToTransaction(txId: string, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
     if (!txId) return;
-    this.navService.jumpToTransaction(txId, this.stateService.activeYear);
+    if (this.isDesktopWorkspaceOpen) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+      if (!canContinue) return;
+    }
+    this.navService.jumpToTransaction(
+      txId,
+      this.stateService.activeYear,
+      this.isDesktopWorkspaceOpen ? { openEditor: true } : undefined
+    );
   }
 
   jumpToCode(code?: string, event?: Event): void {
