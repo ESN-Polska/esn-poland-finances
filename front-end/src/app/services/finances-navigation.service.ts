@@ -18,6 +18,8 @@ export interface JumpTarget {
   year?: number;
   highlight?: boolean;
   openEditor?: boolean;
+  filters?: Record<string, any>;
+  resetFilters?: boolean;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -48,6 +50,18 @@ export class FinancesNavigationService {
    */
   public jumpTo(target: JumpTarget): void {
     const year = target.year || this.stateService.activeYear;
+    if (target.filters) {
+      this.stateService.saveSubtabViewState(
+        target.subtab,
+        {
+          page: 1,
+          searchQuery: '',
+          filters: { ...target.filters }
+        },
+        year,
+        { replaceFilters: target.resetFilters !== false }
+      );
+    }
     this.isNavigatingJump = true;
     try {
       this.stateService.setYear(year, false);
@@ -61,8 +75,8 @@ export class FinancesNavigationService {
       queryParams: {
         year,
         subtab: target.subtab,
-        ...(target.targetId ? { targetId: target.targetId } : {}),
-        ...(target.code ? { code: target.code } : {})
+        targetId: target.targetId || null,
+        code: target.code || null
       },
       queryParamsHandling: 'merge'
     });
@@ -247,6 +261,66 @@ export class FinancesNavigationService {
       targetId: reportId,
       year,
       ...(options?.openEditor ? { openEditor: true } : {})
+    });
+  }
+
+  public jumpToFilteredDocuments(
+    filters: {
+      typeFilter?: 'ALL' | 'COST' | 'REVENUE';
+      statusFilter?: 'ALL' | 'UNPAID' | 'UNPAID_WITH_DEADLINE' | 'OVERDUE' | 'PARTIALLY_PAID' | 'PAID' | 'DISCREPANCY';
+      extraFilter?: 'ALL' | 'NEEDS_CODING' | 'KSEF' | 'MANUAL';
+      currencyFilter?: 'ALL' | 'PLN' | 'EUR';
+    },
+    year?: number
+  ): void {
+    this.jumpTo({
+      subtab: 'DOCUMENTS',
+      year,
+      resetFilters: true,
+      filters: {
+        typeFilter: filters.typeFilter || 'ALL',
+        statusFilter: filters.statusFilter || 'ALL',
+        extraFilter: filters.extraFilter || 'ALL',
+        currencyFilter: filters.currencyFilter || 'ALL',
+        dateFrom: '',
+        dateTo: ''
+      }
+    });
+  }
+
+  public jumpToFilteredTransactions(
+    filters: {
+      currencyFilter?: 'ALL' | 'PLN' | 'EUR';
+      settlementFilter?: 'ALL' | 'SETTLED' | 'UNSETTLED' | 'DISCREPANCY';
+    },
+    year?: number
+  ): void {
+    this.jumpTo({
+      subtab: 'TRANSACTIONS',
+      year,
+      resetFilters: true,
+      filters: {
+        currencyFilter: filters.currencyFilter || 'ALL',
+        settlementFilter: filters.settlementFilter || 'ALL',
+        dateFrom: '',
+        dateTo: ''
+      }
+    });
+  }
+
+  public jumpToFilteredAdvances(
+    filters: {
+      statusFilter?: 'ALL' | 'UNSETTLED' | 'OPEN' | 'PARTIALLY_SETTLED' | 'SETTLED';
+    },
+    year?: number
+  ): void {
+    this.jumpTo({
+      subtab: 'ADVANCES',
+      year,
+      resetFilters: true,
+      filters: {
+        statusFilter: filters.statusFilter || 'ALL'
+      }
     });
   }
 

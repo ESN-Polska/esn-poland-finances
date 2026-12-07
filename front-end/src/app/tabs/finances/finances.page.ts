@@ -6,7 +6,6 @@ import { FinancesStateService } from '../../services/finances-state.service';
 import { FinancesService } from '../../services/finances.service';
 import { AppService } from '../../app.service';
 import {
-  AppPermission,
   ClosedYearAttachment,
   DEFAULT_FINANCES_PAGE_SECTIONS_ORDER,
   FinancesPageSection
@@ -306,44 +305,6 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   canAccessSubtab(subtab: FinancesPageSection): boolean {
-    const user = this.app.currentUser;
-    if (!user) return false;
-    if (
-      user.isAdministrator ||
-      user.isManager ||
-      user.isAuditor ||
-      user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      user.hasPermission(AppPermission.FINANCES.VIEW) ||
-      user.hasPermission(AppPermission.FINANCES.MANAGE)
-    ) {
-      return true;
-    }
-
-    switch (subtab) {
-      case 'SUMMARY':
-        return user.hasPermission(AppPermission.FINANCES.SUMMARY) || user.hasPermission(AppPermission.FINANCES.PARENT);
-      case 'BUDGET':
-        return user.hasPermission(AppPermission.FINANCES.BUDGET) || user.hasPermission(AppPermission.FINANCES.PARENT);
-      case 'DOCUMENTS':
-        return user.hasPermission(AppPermission.FINANCES.DOCUMENTS) || user.hasPermission(AppPermission.FINANCES.PARENT);
-      case 'FISCAL':
-        return user.hasPermission(AppPermission.FINANCES.FISCAL) || user.hasPermission(AppPermission.FINANCES.PARENT);
-      case 'TRANSACTIONS':
-        return user.hasPermission(AppPermission.FINANCES.TRANSACTIONS) || user.hasPermission(AppPermission.FINANCES.PARENT);
-      case 'SECTIONS':
-        return user.hasPermission(AppPermission.FINANCES.SECTIONS) || user.hasPermission(AppPermission.FINANCES.PARENT);
-      case 'SUB_BUDGETS':
-        return user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) || user.hasPermission(AppPermission.FINANCES.PARENT);
-      case 'ADVANCES':
-        return user.hasPermission(AppPermission.FINANCES.ADVANCES) || user.hasPermission(AppPermission.FINANCES.PARENT);
-      case 'DELEGATIONS':
-        return user.hasPermission(AppPermission.FINANCES.DELEGATIONS) || user.hasPermission(AppPermission.FINANCES.PARENT);
-      case 'INTERNAL':
-        return user.hasPermission(AppPermission.FINANCES.INTERNAL) || user.hasPermission(AppPermission.FINANCES.PARENT);
-      case 'DEPOSITS':
-        return user.hasPermission(AppPermission.FINANCES.DEPOSITS) || user.hasPermission(AppPermission.FINANCES.PARENT);
-      default:
-        return true;
-    }
+    return this.stateService.canAccessSubtab(subtab);
   }
 }
