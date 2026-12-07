@@ -14,7 +14,12 @@ import {
   mergeOcrTextValue,
   OcrTargetFieldKind
 } from '@models/ocr-field-parser.util';
-import { FinancesDrawerEditor, closeModalOnEntityDeleted, confirmFinancesDrawerContinue } from '../../utils/finances-drawer.util';
+import {
+  FinancesDrawerEditor,
+  closeModalOnEntityDeleted,
+  confirmFinancesDrawerContinue,
+  copyOcrTextToClipboard
+} from '../../utils/finances-drawer.util';
 import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
 
 type DelegationOcrFieldKey =
@@ -279,17 +284,11 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
   }
 
   public async applyOcrClickedText(rawText: string, append: boolean = false): Promise<void> {
-    if (!this.canEdit) return;
-    const key = this.activeOcrFieldKey;
-    if (!key) {
-      const toast = await this.toastCtrl.create({
-        message: this.translate.instant('FINANCES.DOCUMENTS.OCR_SELECT_FIELD_HINT'),
-        duration: 2400,
-        color: 'warning'
-      });
-      await toast.present();
+    if (!this.canEdit || !this.activeOcrFieldKey) {
+      await copyOcrTextToClipboard(rawText, this.toastCtrl, this.translate);
       return;
     }
+    const key = this.activeOcrFieldKey;
 
     const meta = DELEGATION_OCR_FIELD_META[key];
     if (meta.kind === 'date') {

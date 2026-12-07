@@ -71,7 +71,14 @@ import { MediaService } from '../../../../common/media.service';
 import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
 import { CompensationModalComponent } from '../compensation-modal/compensation-modal.component';
 import { fetchNbpRateBeforeDate } from '../../utils/nbp-currency.util';
-import { FinancesDrawerEditor, closeModalOnEntityDeleted, confirmFinancesDrawerContinue, confirmInboxDrawerContinue } from '../../utils/finances-drawer.util';
+import {
+  FinancesDrawerEditor,
+  closeModalOnEntityDeleted,
+  confirmFinancesDrawerContinue,
+  confirmInboxDrawerContinue,
+  copyOcrTextToClipboard,
+  toggleFlaggableEntity
+} from '../../utils/finances-drawer.util';
 import {
   TxDocMatchEvaluation,
   getTransactionRemainingUnsettled,
@@ -107,6 +114,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
   @Input() leftPaneMode: 'TABLE' | 'PREVIEW' = 'TABLE';
   @Input() hasPrevDocument: boolean = false;
   @Input() hasNextDocument: boolean = false;
+  @Input() hasBackDocument: boolean = false;
   @Input() inboxItem?: DocumentInboxItem;
   @Input() inboxPositionIndex: number = 0;
   @Input() inboxTotalCount: number = 0;
@@ -116,6 +124,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
 
   @Output() leftPaneModeChange = new EventEmitter<'TABLE' | 'PREVIEW'>();
   @Output() navigateDocument = new EventEmitter<'PREV' | 'NEXT'>();
+  @Output() backDocument = new EventEmitter<void>();
   @Output() savedDocument = new EventEmitter<DocumentRecord>();
   @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean; skipUnsavedCheck?: boolean }>();
   @Output() attachmentsUpdated = new EventEmitter<DocumentAttachmentItem[]>();
@@ -125,6 +134,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
   @Output() removeInboxItemRequested = new EventEmitter<void>();
   @Output() backToInboxListRequested = new EventEmitter<void>();
   @Output() navigateInbox = new EventEmitter<'PREV' | 'NEXT'>();
+  @Output() flaggedDocument = new EventEmitter<DocumentRecord>();
 
   public inboxTargetYear: number = new Date().getFullYear();
   private inboxYearManuallySet: boolean = false;
@@ -133,6 +143,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
   public loading: boolean = false;
   public isUploading: boolean = false;
   public isSaving: boolean = false;
+  public isTogglingFlag: boolean = false;
   public submitAttempted: boolean = false;
   public hasExternalChanges: boolean = false;
   private initialSnapshot: string = '';
@@ -1091,6 +1102,27 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
     }
   }
 
+  public async toggleFlag(): Promise<void> {
+    const doc = this.document;
+    if (!this.canEdit || this.isNew || this.inboxItem || !doc?.id || this.isTogglingFlag) return;
+    this.isTogglingFlag = true;
+    try {
+      await toggleFlaggableEntity({
+        entity: doc,
+        persist: (nextFlagged) =>
+          this.financesService.setDocumentFlag(doc.id, nextFlagged, doc.year || this.effectiveYear),
+        toastCtrl: this.toastCtrl,
+        translate: this.translate,
+        onSuccess: () => {
+          this.hasExternalChanges = true;
+          this.flaggedDocument.emit(doc);
+        }
+      });
+    } finally {
+      this.isTogglingFlag = false;
+    }
+  }
+
   public formatPlainNumber(val: number): string {
     const mode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
     return formatFinanceAmount(val, mode);
@@ -1957,17 +1989,11 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
   }
 
   public async applyOcrClickedText(rawText: string, append: boolean = false): Promise<void> {
-    if (!this.canEdit) return;
-    const key = this.activeOcrFieldKey;
-    if (!key) {
-      const toast = await this.toastCtrl.create({
-        message: this.translate.instant('FINANCES.DOCUMENTS.OCR_SELECT_FIELD_HINT'),
-        duration: 2400,
-        color: 'warning'
-      });
-      await toast.present();
+    if (!this.canEdit || !this.activeOcrFieldKey) {
+      await copyOcrTextToClipboard(rawText, this.toastCtrl, this.translate);
       return;
     }
+    const key = this.activeOcrFieldKey;
 
     if (this.isOwnEntityProtected) {
       const isProtectedOwnField =

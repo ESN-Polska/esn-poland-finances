@@ -1,6 +1,6 @@
 import { DestroyRef } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { AlertController, ModalController } from '@ionic/angular';
+import { AlertController, ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { Observable } from 'rxjs';
 import { FinancesDeletedEntityEvent } from '../../../services/finances.service';
@@ -28,7 +28,8 @@ export function scrollActiveFinancesRowIntoView(
   setTimeout(() => {
     const el = document.getElementById(elementId);
     if (el) {
-      el.scrollIntoView({ behavior, block: 'center', inline: 'nearest' });
+      const block: ScrollLogicalPosition = behavior === 'smooth' ? 'center' : 'nearest';
+      el.scrollIntoView({ behavior, block, inline: 'nearest' });
     }
     onScrolled?.();
   }, delayMs);
@@ -172,4 +173,90 @@ export function closeModalOnEntityDeleted(
     onBeforeDismiss?.();
     void modalCtrl.dismiss({ deleted: true }, 'deleted').catch(() => {});
   });
+}
+
+/**
+ * Copies clicked OCR text to clipboard (with fallback) and shows a short confirmation toast.
+ */
+export async function copyOcrTextToClipboard(
+  rawText: string,
+  toastCtrl: ToastController,
+  translate: TranslateService
+): Promise<void> {
+  const cleanText = String(rawText || '').trim();
+  if (!cleanText) return;
+
+  let copied = false;
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(cleanText);
+      copied = true;
+    } catch {
+      copied = false;
+    }
+  }
+
+  if (!copied && typeof document !== 'undefined') {
+    try {
+      const textarea = document.createElement('textarea');
+      textarea.value = cleanText;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.focus();
+      textarea.select();
+      copied = document.execCommand('copy');
+      document.body.removeChild(textarea);
+    } catch {
+      copied = false;
+    }
+  }
+
+  if (copied) {
+    const previewText = cleanText.length > 60 ? `${cleanText.slice(0, 57)}...` : cleanText;
+    const toast = await toastCtrl.create({
+      message: translate.instant('FINANCES.DOCUMENTS.OCR_COPIED_TO_CLIPBOARD', { text: previewText }),
+      duration: 1800,
+      color: 'success'
+    });
+    await toast.present();
+  }
+}
+
+/**
+ * Optimistically toggles `isFlagged` on a document or transaction, rolls back on error,
+ * and shows uniform toast feedback.
+ */
+export async function toggleFlaggableEntity<T extends { id?: string; isFlagged?: boolean }>(params: {
+  entity: T;
+  persist: (nextFlagged: boolean) => Promise<{ isFlagged: boolean }>;
+  toastCtrl: ToastController;
+  translate: TranslateService;
+  onSuccess?: (nextFlagged: boolean) => void;
+}): Promise<boolean | null> {
+  const { entity, persist, toastCtrl, translate, onSuccess } = params;
+  const prevFlagged = Boolean(entity.isFlagged);
+  const nextFlagged = !prevFlagged;
+  entity.isFlagged = nextFlagged;
+  try {
+    const res = await persist(nextFlagged);
+    entity.isFlagged = Boolean(res.isFlagged);
+    onSuccess?.(entity.isFlagged);
+    const toast = await toastCtrl.create({
+      message: translate.instant(entity.isFlagged ? 'FINANCES.FLAGS.FLAGGED_ON' : 'FINANCES.FLAGS.FLAGGED_OFF'),
+      duration: 1800,
+      color: entity.isFlagged ? 'warning' : 'medium'
+    });
+    await toast.present();
+    return entity.isFlagged;
+  } catch (err: any) {
+    entity.isFlagged = prevFlagged;
+    const toast = await toastCtrl.create({
+      message: err?.error?.message || err?.message || translate.instant('FINANCES.FLAGS.FLAG_ERROR'),
+      duration: 3000,
+      color: 'danger'
+    });
+    await toast.present();
+    return null;
+  }
 }

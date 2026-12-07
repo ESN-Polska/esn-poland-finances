@@ -28,25 +28,51 @@ export class FinancesDrawerShellComponent {
   @Input() showSaveButton: boolean = true;
   @Input() saveLabel: string = '';
 
+  @Input() showFlagToggle: boolean = false;
+  @Input() isFlagged: boolean = false;
+  @Input() flagDisabled: boolean = false;
+
+  @Input() showBackButton: boolean = false;
+  @Input() backTitle: string = '';
+
   @Output() leftPaneModeChange = new EventEmitter<'TABLE' | 'PREVIEW'>();
   @Output() navigate = new EventEmitter<'PREV' | 'NEXT'>();
+  @Output() flagToggled = new EventEmitter<void>();
+  @Output() backClicked = new EventEmitter<void>();
   @Output() closeClicked = new EventEmitter<void>();
   @Output() saveClicked = new EventEmitter<void>();
+
+  private isDrawerActiveOnScreen(): boolean {
+    const hostEl = this.hostElRef.nativeElement;
+    if (!hostEl || hostEl.getClientRects().length === 0) {
+      return false;
+    }
+    const overlays = Array.from(document.querySelectorAll(BLOCKING_OVERLAY_SELECTOR));
+    return !overlays.some((el) => !el.classList.contains('overlay-hidden'));
+  }
 
   @HostListener('window:keydown.escape', ['$event'])
   public onEscapeKey(event: KeyboardEvent): void {
     if (event.defaultPrevented || event.repeat || this.isSaving) {
       return;
     }
-    const hostEl = this.hostElRef.nativeElement;
-    if (!hostEl || hostEl.getClientRects().length === 0) {
-      return;
-    }
-    const overlays = Array.from(document.querySelectorAll(BLOCKING_OVERLAY_SELECTOR));
-    if (overlays.some((el) => !el.classList.contains('overlay-hidden'))) {
+    if (!this.isDrawerActiveOnScreen()) {
       return;
     }
     event.preventDefault();
     this.closeClicked.emit();
+  }
+
+  @HostListener('window:keydown', ['$event'])
+  public onWindowKeydown(event: KeyboardEvent): void {
+    if (event.defaultPrevented || event.repeat) return;
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+    if (event.key.toLowerCase() !== 's') return;
+    if (!this.isDrawerActiveOnScreen()) return;
+
+    event.preventDefault();
+    if (this.showSaveButton && this.canEdit && this.canSubmit && !this.isSaving) {
+      this.saveClicked.emit();
+    }
   }
 }

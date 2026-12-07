@@ -28,7 +28,7 @@ import {
   getDocumentRemainingForTx,
   scoreTransactionDocumentMatch
 } from '../../utils/transaction-document-match.util';
-import { FinancesDrawerEditor, closeModalOnEntityDeleted, confirmFinancesDrawerContinue } from '../../utils/finances-drawer.util';
+import { FinancesDrawerEditor, closeModalOnEntityDeleted, confirmFinancesDrawerContinue, toggleFlaggableEntity } from '../../utils/finances-drawer.util';
 
 export type PickerCategoryFilter = 'ALL' | 'DOCUMENT' | 'DELEGATION' | 'ADVANCE' | 'FISCAL_DAILY_REPORT';
 export type AdvanceLinkRole = 'PAYOUT' | 'SETTLEMENT';
@@ -100,9 +100,11 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
 
   @Output() navigateTransaction = new EventEmitter<'PREV' | 'NEXT'>();
   @Output() savedTransaction = new EventEmitter<BankTransactionRecord>();
+  @Output() flaggedTransaction = new EventEmitter<BankTransactionRecord>();
   @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean }>();
 
   public loading: boolean = false;
+  public isTogglingFlag: boolean = false;
   public isSaving: boolean = false;
   public hasExternalChanges: boolean = false;
   private initialSnapshot: string = '';
@@ -1161,11 +1163,32 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
     }
   }
 
+  public async toggleFlag(): Promise<void> {
+    const tx = this.transaction;
+    if (!this.canEdit || !tx?.id || this.isTogglingFlag) return;
+    this.isTogglingFlag = true;
+    try {
+      await toggleFlaggableEntity({
+        entity: tx,
+        persist: (nextFlagged) =>
+          this.financesService.setTransactionFlag(tx.id, nextFlagged, tx.year || this.year),
+        toastCtrl: this.toastCtrl,
+        translate: this.translate,
+        onSuccess: () => {
+          this.hasExternalChanges = true;
+          this.flaggedTransaction.emit(tx);
+        }
+      });
+    } finally {
+      this.isTogglingFlag = false;
+    }
+  }
+
   public dismiss(): void {
     if (this.embeddedMode) {
       this.closedPanel.emit({ externalChanges: this.hasExternalChanges });
     } else {
-      this.modalCtrl.dismiss(null, 'cancel');
+      this.modalCtrl.dismiss(this.hasExternalChanges ? { externalChanges: true } : null, 'cancel');
     }
   }
 }
