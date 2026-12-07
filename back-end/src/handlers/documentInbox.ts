@@ -3,6 +3,7 @@ import { DynamoDB, HandledError, ResourceController, S3 } from 'idea-aws';
 import { DocumentInboxItem } from '../models/document-inbox.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
+import { cleanupUnreferencedAttachmentsFromS3 } from '../services/attachmentCleanup';
 import { signS3GetUrl } from '../services/s3SignedUrls';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
@@ -11,6 +12,10 @@ const S3_BUCKET_MEDIA = process.env.S3_BUCKET_MEDIA || `${PROJECT}-media`;
 
 const DDB_TABLES = {
   documentInbox: process.env.DDB_TABLE_document_inbox || `${PROJECT}-${STAGE}-document_inbox`,
+  documents: process.env.DDB_TABLE_accounting_documents || `${PROJECT}-${STAGE}-accounting_documents`,
+  requests: process.env.DDB_TABLE_financial_requests,
+  subledgers: process.env.DDB_TABLE_financial_subledgers,
+  fiscalReports: process.env.DDB_TABLE_fiscal_reports,
   configurations: process.env.DDB_TABLE_configurations
 };
 
@@ -207,10 +212,32 @@ class DocumentInboxRC extends ResourceController {
       throw new HandledError('Document inbox item ID is required');
     }
 
+    const deleteAttParam = String(this.queryParams?.deleteAttachment ?? '').toLowerCase();
+    const shouldDeleteAttachment = deleteAttParam === 'true' || deleteAttParam === '1';
+
+    const existing = shouldDeleteAttachment
+      ? await ddb.get({ TableName: DDB_TABLES.documentInbox, Key: { id } }).catch(() => null)
+      : null;
+
     await ddb.delete({
       TableName: DDB_TABLES.documentInbox,
       Key: { id }
     });
+
+    if (shouldDeleteAttachment && existing?.attachment?.s3Key) {
+      await cleanupUnreferencedAttachmentsFromS3({
+        ddb,
+        s3,
+        bucket: S3_BUCKET_MEDIA,
+        stage: STAGE,
+        tables: DDB_TABLES,
+        attachments: [existing.attachment],
+        configurations: this.configurations,
+        excludeInboxItemId: id
+      }).catch((err) => {
+        console.warn('Failed to cleanup rejected inbox attachment from S3', { id, err });
+      });
+    }
 
     return { success: true, deletedId: id };
   }

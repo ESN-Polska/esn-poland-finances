@@ -8,6 +8,7 @@ import {
 } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { verifyAppJwt } from '../services/jwtAuth';
+import { cleanupRemovedAttachmentsFromS3 } from '../services/attachmentCleanup';
 import { isEmailInBlockList } from './sesNotifications';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
@@ -22,7 +23,12 @@ const SES_CONFIG = {
   region: process.env.SES_REGION
 };
 const DDB_TABLES = {
-  configurations: process.env.DDB_TABLE_configurations
+  configurations: process.env.DDB_TABLE_configurations,
+  documents: process.env.DDB_TABLE_accounting_documents,
+  documentInbox: process.env.DDB_TABLE_document_inbox,
+  requests: process.env.DDB_TABLE_financial_requests,
+  subledgers: process.env.DDB_TABLE_financial_subledgers,
+  fiscalReports: process.env.DDB_TABLE_fiscal_reports
 };
 
 const ddb = new DynamoDB();
@@ -308,6 +314,18 @@ class ConfigurationsRC extends ResourceController {
       if (this.configurations?.organisationLogoURL && newConfigurations.organisationLogoURL !== this.configurations.organisationLogoURL) {
         await this.deleteOldS3File(this.configurations.organisationLogoURL);
       }
+      await cleanupRemovedAttachmentsFromS3({
+        ddb,
+        s3,
+        bucket: S3_BUCKET_MEDIA,
+        stage: STAGE,
+        tables: DDB_TABLES,
+        prevRecord: this.configurations,
+        nextRecord: newConfigurations,
+        configurations: newConfigurations
+      }).catch((err) => {
+        console.warn('Failed to cleanup removed closed-year attachments from S3', err);
+      });
     }
 
     this.configurations = newConfigurations;

@@ -26,6 +26,7 @@ flowchart LR
 
   EB_Ksef["EventBridge (30 min)"] --> KsefSync["Lambda: ksefSync"]
   EB_Contrib["EventBridge (1 day)"] --> RefreshContrib["Lambda: refreshContributors"]
+  EB_Sweep["EventBridge (Weekly Sun 02:00 UTC)"] --> CleanupOrphans["Lambda: cleanupOrphanMedia"]
   SES -->|"Bounce/Complaint SNS"| SesNotif["Lambda: sesNotifications"]
   S3_Media -->|"Public Prefixes Only"| CF_Media["CloudFront CDN (MediaStack)"]
 ```
@@ -58,6 +59,7 @@ Each logical resource maps to a dedicated Node.js 22 (`ARM_64`) Lambda bundled w
 - `auth`: `256 MB`, `30s` — HTTP API simple Lambda authorizer (`$request.header.Authorization`).
 - `ksef`, `ksefSync`: `1024 MB`, `5 min` timeout — KSeF v2 API sync, XAdES XML signing, XML parsing, and PDF generation; granted access to `KsefSecretsKey` (KMS) and `/esn-poland-finances/<stage>/ksef/*` SSM parameters.
 - `accountingDocuments`: `512 MB`, `60s` timeout — granted AWS Textract permissions (`DetectDocumentText`, `StartDocumentTextDetection`, `GetDocumentTextDetection`).
+- `cleanupOrphanMedia`: `512 MB`, `2 min` timeout — weekly Sunday `02:00 UTC` (~`03:00 CET`) sweep that removes unreferenced stage objects (`documents/`, `receipts/`, `ocr-cache/`) older than 24h after scanning all DynamoDB reference tables.
 
 All other Lambdas are explicitly denied access to KSeF SSM parameters via an inline `DenyKsefSsmAccess` IAM policy.
 
@@ -124,3 +126,9 @@ sequenceDiagram
 2. When OCR is triggered (`POST /accounting-documents/ocr`), `documentOcrService.ts` checks `ocr-cache/<s3Key>.ocr.json` first.
 3. On cache miss, it invokes AWS Textract (`DetectDocumentText` for images/single-page PDFs, or `StartDocumentTextDetection` + bounded polling with non-blocking `jobId` resumption for multi-page PDFs), extracts normalised `LINE`/`WORD` tokens with bounding boxes, and persists the result to `ocr-cache/` for future instant loads.
 4. For files staged in **Document Inbox** (`/document-inbox`), the front-end runs deterministic field extraction (`extractDocumentDraftFromOcrTokens`) on those OCR tokens, saves draft suggestions into `document_inbox`, and lets a reviewer inspect, edit, or discard items before saving them as final `DocumentRecord` entries in `accounting_documents`.
+
+### S3 Attachment Cleanup & Safety Guarantees (`attachmentCleanup.ts`)
+1. **Mutation / Deletion Diff Cleanup**: Deleting or editing records with attachments in `accountingDocuments`, `documentInbox` (`DELETE /document-inbox/{id}?deleteAttachment=true`), `financialSubledgers` (delegations, compensations, monthly `reconciliation` statements), `fiscalReports`, `requests`, or `configurations` (`closedYears`) computes removed/replaced S3 keys via `cleanupRemovedAttachmentsFromS3` and deletes unreferenced private files plus their `ocr-cache/` JSON files.
+2. **Unsaved Form Session Cleanup (`DELETE /media?s3Key=...`)**: Front-end editors (`SessionUploadTracker`) delete newly uploaded, unpersisted keys when removed before saving, on modal/drawer dismissal, or via `keepalive` fetch on `pagehide` (preserving local request drafts in `localStorage`).
+3. **Weekly Scheduled Orphan Sweep (`cleanupOrphanMedia`)**: Runs every Sunday at `02:00 UTC` (~`03:00 CET`) across `documents/<stage>/`, `receipts/<stage>/`, and `ocr-cache/` for objects older than `24h`.
+4. **Reference Guard & Fail-Safe**: Before any `s3:DeleteObject`, `attachmentCleanup.ts` checks all 6 DynamoDB tables (`accounting_documents` including `ksefXmlS3Key`, `document_inbox`, `financial_requests`, `financial_subledgers`, `fiscal_reports`, and all URLs/paths inside `configurations`, including `Konfiguracja > Zasoby`). If any reference table scan fails, cleanup aborts without deleting objects. Public CDN prefixes (`public-documents/`, `images/`, `avatars/`, `assets/`) are intentionally excluded from the sweep.

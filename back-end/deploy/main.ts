@@ -31,7 +31,8 @@ const apiResources: ResourceController[] = [
   { name: 'fiscalReports', paths: ['/fiscal-reports', '/fiscal-reports/{year}', '/fiscal-reports/{year}/{month}'] },
   { name: 'financialSubledgers', paths: ['/financial-subledgers', '/financial-subledgers/{type}', '/financial-subledgers/{type}/{id}'] },
   { name: 'ksef', paths: ['/ksef/status', '/ksef/credentials', '/ksef/test', '/ksef/sync', '/ksef/invoice'] },
-  { name: 'ksefSync' }
+  { name: 'ksefSync' },
+  { name: 'cleanupOrphanMedia' }
 ];
 
 //

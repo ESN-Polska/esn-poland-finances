@@ -174,10 +174,12 @@ export class ApiStack extends cdk.Stack {
 
       const isHeavyKsefFn = controller.name === 'ksef' || controller.name === 'ksefSync';
       const isOcrDocsFn = controller.name === 'accountingDocuments';
+      const isCleanupFn = controller.name === 'cleanupOrphanMedia';
       const fn = new NodejsFunction(this, `Fn_${controller.name}`, {
         ...defaultLambdaFnProps,
         ...(isHeavyKsefFn ? { timeout: Duration.minutes(5), memorySize: 1024 } : {}),
         ...(isOcrDocsFn ? { timeout: Duration.seconds(60) } : {}),
+        ...(isCleanupFn ? { timeout: Duration.minutes(2) } : {}),
         entry: `src/handlers/${controller.name}.ts`,
         environment: {
           ...lambdaEnv,
@@ -307,21 +309,22 @@ export class ApiStack extends cdk.Stack {
     // Per-function DynamoDB permissions
     grantTables('auth', ['configurations']);
     grantTables('login', [], ['configurations', 'users']);
-    grantTables('requests', ['users', 'idea_emailsBlocklist'], ['financial_requests', 'configurations']);
-    grantTables('configurations', ['idea_emailsBlocklist'], ['configurations']);
+    grantTables('requests', ['users', 'idea_emailsBlocklist', 'accounting_documents', 'document_inbox', 'financial_subledgers', 'fiscal_reports'], ['financial_requests', 'configurations']);
+    grantTables('configurations', ['idea_emailsBlocklist', 'accounting_documents', 'document_inbox', 'financial_requests', 'financial_subledgers', 'fiscal_reports'], ['configurations']);
     grantTables('users', [], ['users', 'configurations']);
     grantTables('contributors', ['contributors']);
     grantTables('refreshContributors', [], ['contributors']);
     grantTables('media', ['configurations', 'financial_requests', 'accounting_documents', 'document_inbox', 'financial_subledgers', 'fiscal_reports', 'users']);
     grantTables('sesNotifications', [], ['idea_emailsBlocklist']);
     grantTables('budgets', ['configurations'], ['annual_budgets', 'accounting_documents', 'cashflow_transactions', 'financial_subledgers', 'fiscal_reports']);
-    grantTables('accountingDocuments', ['annual_budgets', 'configurations'], ['accounting_documents', 'cashflow_transactions', 'financial_subledgers']);
-    grantTables('documentInbox', ['configurations'], ['document_inbox']);
+    grantTables('accountingDocuments', ['annual_budgets', 'configurations', 'document_inbox', 'financial_requests', 'fiscal_reports'], ['accounting_documents', 'cashflow_transactions', 'financial_subledgers']);
+    grantTables('documentInbox', ['configurations', 'accounting_documents', 'financial_requests', 'financial_subledgers', 'fiscal_reports'], ['document_inbox']);
     grantTables('cashflowTransactions', ['configurations'], ['cashflow_transactions', 'accounting_documents', 'financial_subledgers', 'fiscal_reports']);
-    grantTables('fiscalReports', ['accounting_documents', 'financial_subledgers', 'configurations'], ['fiscal_reports', 'cashflow_transactions']);
-    grantTables('financialSubledgers', ['annual_budgets', 'configurations'], ['financial_subledgers', 'accounting_documents', 'cashflow_transactions', 'fiscal_reports']);
+    grantTables('fiscalReports', ['accounting_documents', 'document_inbox', 'financial_requests', 'financial_subledgers', 'configurations'], ['fiscal_reports', 'cashflow_transactions']);
+    grantTables('financialSubledgers', ['annual_budgets', 'configurations', 'document_inbox', 'financial_requests'], ['financial_subledgers', 'accounting_documents', 'cashflow_transactions', 'fiscal_reports']);
     grantTables('ksef', ['cashflow_transactions'], ['configurations', 'accounting_documents', 'financial_subledgers']);
     grantTables('ksefSync', ['cashflow_transactions'], ['configurations', 'accounting_documents', 'financial_subledgers']);
+    grantTables('cleanupOrphanMedia', ['configurations', 'accounting_documents', 'document_inbox', 'financial_requests', 'financial_subledgers', 'fiscal_reports']);
 
     // Per-function S3 permissions
     grantS3Prefixes('login', ['s3:GetObject', 's3:PutObject', 's3:DeleteObject'], [`avatars/${props.stage}/*`]);
@@ -330,32 +333,61 @@ export class ApiStack extends cdk.Stack {
       `public-documents/${props.stage}/*`,
       `images/${props.stage}/*`
     ]);
-    grantS3Prefixes('media', ['s3:GetObject'], [
+    grantS3Prefixes('media', ['s3:GetObject', 's3:DeleteObject'], [
       `documents/${props.stage}/*`,
       `receipts/${props.stage}/*`,
       `ocr-cache/*`
     ]);
-    grantS3Prefixes('requests', ['s3:GetObject', 's3:DeleteObject'], [`documents/${props.stage}/*`]);
+    grantS3Prefixes('requests', ['s3:GetObject', 's3:DeleteObject'], [
+      `documents/${props.stage}/*`,
+      `receipts/${props.stage}/*`,
+      `ocr-cache/*`
+    ]);
     grantS3Prefixes('requests', ['s3:GetObject'], [`assets/${props.stage}/*`]);
     grantS3Prefixes('configurations', ['s3:DeleteObject'], [
       `documents/${props.stage}/*`,
+      `receipts/${props.stage}/*`,
+      `ocr-cache/*`,
       `public-documents/${props.stage}/*`,
       `images/${props.stage}/*`
     ]);
     grantS3Prefixes('configurations', ['s3:GetObject'], [`assets/${props.stage}/*`]);
-    grantS3Prefixes('accountingDocuments', ['s3:GetObject', 's3:PutObject'], [
+    grantS3Prefixes('accountingDocuments', ['s3:GetObject', 's3:PutObject', 's3:DeleteObject'], [
       `documents/${props.stage}/*`,
       `ocr-cache/*`
     ]);
-    grantS3Prefixes('accountingDocuments', ['s3:GetObject'], [`receipts/${props.stage}/*`]);
-    grantS3Prefixes('documentInbox', ['s3:GetObject'], [
+    grantS3Prefixes('accountingDocuments', ['s3:GetObject', 's3:DeleteObject'], [`receipts/${props.stage}/*`]);
+    grantS3Prefixes('documentInbox', ['s3:GetObject', 's3:DeleteObject'], [
       `documents/${props.stage}/*`,
+      `receipts/${props.stage}/*`,
       `ocr-cache/*`
     ]);
-    grantS3Prefixes('fiscalReports', ['s3:GetObject'], [`documents/${props.stage}/*`]);
-    grantS3Prefixes('financialSubledgers', ['s3:GetObject'], [`documents/${props.stage}/*`]);
+    grantS3Prefixes('fiscalReports', ['s3:GetObject', 's3:DeleteObject'], [
+      `documents/${props.stage}/*`,
+      `receipts/${props.stage}/*`,
+      `ocr-cache/*`
+    ]);
+    grantS3Prefixes('financialSubledgers', ['s3:GetObject', 's3:DeleteObject'], [
+      `documents/${props.stage}/*`,
+      `receipts/${props.stage}/*`,
+      `ocr-cache/*`
+    ]);
     grantS3Prefixes('ksef', ['s3:GetObject', 's3:PutObject'], [`documents/${props.stage}/*`]);
     grantS3Prefixes('ksefSync', ['s3:GetObject', 's3:PutObject'], [`documents/${props.stage}/*`]);
+    grantS3Prefixes('cleanupOrphanMedia', ['s3:GetObject', 's3:DeleteObject'], [
+      `documents/${props.stage}/*`,
+      `receipts/${props.stage}/*`,
+      `ocr-cache/*`
+    ]);
+    if (this.functions['cleanupOrphanMedia']) {
+      this.functions['cleanupOrphanMedia'].addToRolePolicy(
+        new IAM.PolicyStatement({
+          effect: IAM.Effect.ALLOW,
+          actions: ['s3:ListBucket'],
+          resources: [props.mediaBucketArn]
+        })
+      );
+    }
 
     // Per-function SSM & SES permissions
     grantSsmRead('auth', [`${props.stage}/auth`, 'auth']);
@@ -464,6 +496,15 @@ export class ApiStack extends cdk.Stack {
         schedule: Schedule.rate(Duration.minutes(30))
       });
       ksefRule.addTarget(new LambdaFunctionTarget(this.functions['ksefSync']));
+    }
+
+    // 9c. Weekly rule to clean up orphaned S3 attachments (Sunday 02:00 UTC ~= 03:00 CET)
+    if (this.functions['cleanupOrphanMedia']) {
+      const cleanupRule = new Rule(this, 'EventRuleCleanupOrphanMedia', {
+        ruleName: `${props.project}-${props.stage}-cleanupOrphanMedia`,
+        schedule: Schedule.cron({ minute: '0', hour: '2', weekDay: 'SUN' })
+      });
+      cleanupRule.addTarget(new LambdaFunctionTarget(this.functions['cleanupOrphanMedia']));
     }
 
     // 10. Custom Domain API Mapping

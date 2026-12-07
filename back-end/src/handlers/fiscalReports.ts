@@ -4,6 +4,7 @@ import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { syncFiscalToTransactions } from '../services/financesSync';
 import { assertYearOpenForMutation } from '../services/closedYearGuard';
+import { cleanupRemovedAttachmentsFromS3 } from '../services/attachmentCleanup';
 import { signS3GetUrl } from '../services/s3SignedUrls';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
@@ -14,6 +15,8 @@ const DDB_TABLES = {
   fiscalReports: process.env.DDB_TABLE_fiscal_reports || `${PROJECT}-${STAGE}-fiscal_reports`,
   transactions: process.env.DDB_TABLE_cashflow_transactions || `${PROJECT}-${STAGE}-cashflow_transactions`,
   documents: process.env.DDB_TABLE_accounting_documents || `${PROJECT}-${STAGE}-accounting_documents`,
+  documentInbox: process.env.DDB_TABLE_document_inbox,
+  requests: process.env.DDB_TABLE_financial_requests,
   subledgers: process.env.DDB_TABLE_financial_subledgers || `${PROJECT}-${STAGE}-financial_subledgers`,
   configurations: process.env.DDB_TABLE_configurations
 };
@@ -203,6 +206,68 @@ class FiscalReportsRC extends ResourceController {
 
     await syncFiscalToTransactions(ddb, DDB_TABLES, existingReport, report);
 
+    if (existingReport) {
+      await cleanupRemovedAttachmentsFromS3({
+        ddb,
+        s3,
+        bucket: S3_BUCKET_MEDIA,
+        stage: STAGE,
+        tables: DDB_TABLES,
+        prevRecord: existingReport,
+        nextRecord: report,
+        configurations: this.configurations,
+        excludeFiscalReportId: report.id
+      }).catch((err) => {
+        console.warn('Failed to cleanup removed fiscal report attachments from S3', { id: report.id, err });
+      });
+    }
+
     return this.signReportAttachment(report);
+  }
+
+  protected async deleteResource(): Promise<any> {
+    const pathParams = (this.pathParameters || {}) as any;
+    const id =
+      String(pathParams.id || '').trim() ||
+      (pathParams.year && pathParams.month ? `fisc_${pathParams.year}_${pathParams.month}` : '');
+    if (!id) {
+      this.returnStatusCode = 400;
+      throw new HandledError('Fiscal report ID required');
+    }
+
+    const existingRaw = await ddb
+      .get({
+        TableName: DDB_TABLES.fiscalReports,
+        Key: { id }
+      })
+      .catch(() => null);
+    const existingReport = existingRaw ? new FiscalMonthlyReport(existingRaw) : null;
+    if (existingReport?.year) {
+      assertYearOpenForMutation(this.configurations, existingReport.year);
+    }
+
+    await ddb.delete({
+      TableName: DDB_TABLES.fiscalReports,
+      Key: { id }
+    });
+
+    if (existingReport) {
+      await syncFiscalToTransactions(ddb, DDB_TABLES, existingReport, null);
+      await cleanupRemovedAttachmentsFromS3({
+        ddb,
+        s3,
+        bucket: S3_BUCKET_MEDIA,
+        stage: STAGE,
+        tables: DDB_TABLES,
+        prevRecord: existingReport,
+        nextRecord: null,
+        configurations: this.configurations,
+        excludeFiscalReportId: id
+      }).catch((err) => {
+        console.warn('Failed to cleanup deleted fiscal report attachments from S3', { id, err });
+      });
+    }
+
+    return { success: true, deletedId: id };
   }
 }
