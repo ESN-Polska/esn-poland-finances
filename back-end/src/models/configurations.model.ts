@@ -690,8 +690,8 @@ export const DEFAULT_CONFIGURATIONS = {
     pl: 'Prosimy o zapoznanie się z zasadami przed złożeniem wniosku. Niedopełnienie terminów określonych w dokumencie może skutkować odrzuceniem wniosku.'
   },
   rulesFileURL: {
-    en: 'https://media.finances.esn-poland.link/rules/finances-rules.pdf',
-    pl: 'https://media.finances.esn-poland.link/rules/finances-rules.pdf'
+    en: '',
+    pl: ''
   },
   rulesResolutionNumber: 'XX/XX',
   rulesRevisionDate: '',
