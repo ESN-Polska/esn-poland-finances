@@ -163,6 +163,16 @@ export interface SimpleOcrToken {
 }
 
 const STANDALONE_LABEL_PHRASES = new Set([
+  'lp',
+  'ilosc',
+  'rabat',
+  'cena netto',
+  'cena netto r',
+  'wartosc netto r',
+  'wartosc brutto r',
+  'nazwa stawki vat',
+  'tabela vat',
+  'tabela vat pln',
   'nazwa',
   'nazwa firmy',
   'nazwa skrocona',
@@ -175,7 +185,10 @@ const STANDALONE_LABEL_PHRASES = new Set([
   'nabywca',
   'wystawca',
   'wystawil',
+  'wystawil a',
   'odbiorca',
+  'odebral',
+  'odebral a',
   'odbierajacy',
   'platnik',
   'kontrahent',
@@ -237,6 +250,10 @@ const STANDALONE_LABEL_PHRASES = new Set([
   'netto',
   'vat',
   'slownie',
+  'slownie do zaplaty',
+  'do dnia',
+  'na rachunek',
+  'przelew',
   'nr konta',
   'numer konta',
   'nr rachunku',
@@ -271,10 +288,10 @@ const STANDALONE_LABEL_PHRASES = new Set([
 ]);
 
 const KNOWN_COLON_LABEL_START_RE =
-  /^(?:nazwa|sprzedawca|nabywca|wystawca|wystawił|wystawil|odbiorca|płatnik|platnik|kontrahent|firma|adres|opis|treść|tresc|tytuł|tytul|dotyczy|przedmiot|numer\s+|nr\s+|faktura\s+|ksef|nip|vat\s*(?:id|number|no)|tax\s*(?:id|number)|prefiks\s+|data\s+|termin\s+|metoda\s+|forma\s+|sposób\s+|sposob\s+|informacja\s+o\s+|miejsce\s+|kod\s+waluty|razem|suma|do\s+zapłaty|do\s+zaplaty|wartość\s+|wartosc\s+|kwota|brutto|netto|słownie|slownie|iban|bic\/swift|ing\s+bank|wise\s+bank|to\s+pay|invoice|issue|sale|due|payment|seller|buyer|issuer|recipient|contractor|total|description)/i;
+  /^(?:nazwa|sprzedawca|nabywca|wystawca|wystawi[łl](?:\(a\))?|odebra[łl](?:\(a\))?|odbiorca|płatnik|platnik|kontrahent|firma|adres|opis|treść|tresc|tytuł|tytul|dotyczy|przedmiot|numer\s+|nr\s+|faktura\s+|ksef|nip|vat\s*(?:id|number|no)|tax\s*(?:id|number)|prefiks\s+|data\s+|termin\s+|metoda\s+|forma\s+|sposób\s+|sposob\s+|informacja\s+o\s+|miejsce\s+|kod\s+waluty|razem|suma|do\s+zapłaty|do\s+zaplaty|wartość\s+|wartosc\s+|kwota|brutto|netto|słownie(?:\s+do\s+zap[łl]aty)?|slownie(?:\s+do\s+zaplaty)?|na\s+rachunek|iban|bic\/swift|ing\s+bank|wise\s+bank|to\s+pay|invoice|issue|sale|due|payment|seller|buyer|issuer|recipient|contractor|total|description)/i;
 
 const LEADING_INLINE_LABEL_RE =
-  /^(?:z\s+dnia|w\s+dniu|nazwa(?:\s+(?:firmy|skrócona|skrocona|towaru(?:\s+lub\s+usługi|\s+lub\s+uslugi)?|usługi|uslugi))?|sprzedawca|nabywca|wystawca|wystawił|wystawil|odbiorca|płatnik|platnik|kontrahent|firma|adres|opis|treść|tresc|tytuł|tytul|dotyczy|przedmiot|numer\s+faktury|nr\s+faktury|faktura(?:\s+vat)?\s*nr\.?|nr\s+dokumentu|numer\s+dokumentu|nr\s+ksef|numer\s+ksef|data\s+nadania\s+numeru\s+ksef|numer\s+eori|prefiks\s+vat|ksef|nip|vat\s*(?:id|number|no\.?)|tax\s*(?:id|number)|data\s+wystawienia|data\s+sprzedaży|data\s+sprzedazy|data\s+zapłaty|data\s+zaplaty|termin\s+płatności|termin\s+platnosci|data\s+płatności|data\s+platnosci|metoda\s+płatności|metoda\s+platnosci|forma\s+płatności|forma\s+platnosci|informacja\s+o\s+płatności|informacja\s+o\s+platnosci|miejsce\s+wystawienia|kod\s+waluty|razem(?:\s+do\s+zapłaty|\s+do\s+zaplaty)?|suma|do\s+zapłaty|do\s+zaplaty|kwota\s+należności\s+ogółem|kwota\s+naleznosci\s+ogolem|wartość\s+(?:netto|brutto)|wartosc\s+(?:netto|brutto)|kwota(?:\s+(?:netto|brutto|vat|podatku))?|brutto|netto|vat|słownie|slownie|nr\s+rachunku(?:\s+bankowego)?|nr\s+konta|iban|bic\/swift|ing\s+bank|wise\s+bank|to\s+pay|invoice\s*(?:number|n[°ºo]\.?)|issue\s+date|sale\s+date|due\s+date|seller|buyer|issuer|recipient|contractor|total|description)\s*(?::\s*|\s+(?=[A-Z0-9ĄĆĘŁŃÓŚŹŻ]))/i;
+  /^(?:z\s+dnia|do\s+dnia|w\s+dniu|nazwa(?:\s+(?:firmy|skrócona|skrocona|towaru(?:\s+lub\s+usługi|\s+lub\s+uslugi)?|usługi|uslugi))?|sprzedawca|nabywca|wystawca|wystawił(?:\(a\))?|wystawil(?:\(a\))?|odebrał(?:\(a\))?|odebral(?:\(a\))?|odbiorca|płatnik|platnik|kontrahent|firma|adres|opis|treść|tresc|tytuł|tytul|dotyczy|przedmiot|numer\s+faktury|nr\s+faktury|faktura(?:\s+vat)?(?:\s+koryguj[aą]ca)?\s*nr\.?|faktura(?:\s+vat)?(?:\s+koryguj[aą]ca)?(?=\s+(?:[A-Z]{1,6}\s+\d|\S*\d))|nr\s+dokumentu|numer\s+dokumentu|nr\s+ksef|numer\s+ksef|data\s+nadania\s+numeru\s+ksef|numer\s+eori|prefiks\s+vat|ksef|nip|vat\s*(?:id|number|no\.?)|tax\s*(?:id|number)|data\s+wystawienia|data\s+sprzedaży|data\s+sprzedazy|data\s+zapłaty|data\s+zaplaty|termin\s+płatności|termin\s+platnosci|data\s+płatności|data\s+platnosci|metoda\s+płatności|metoda\s+platnosci|forma\s+płatności|forma\s+platnosci|informacja\s+o\s+płatności|informacja\s+o\s+platnosci|miejsce\s+wystawienia|kod\s+waluty|razem(?:\s+do\s+zapłaty|\s+do\s+zaplaty)?|suma|do\s+zapłaty|do\s+zaplaty|kwota\s+należności\s+ogółem|kwota\s+naleznosci\s+ogolem|wartość\s+(?:netto|brutto)|wartosc\s+(?:netto|brutto)|kwota(?:\s+(?:netto|brutto|vat|podatku))?|brutto|netto|vat|słownie(?:\s+do\s+zap[łl]aty)?|slownie(?:\s+do\s+zaplaty)?|na\s+rachunek|nr\s+rachunku(?:\s+bankowego)?|nr\s+konta|iban|bic\/swift|ing\s+bank|wise\s+bank|to\s+pay|invoice\s*(?:number|n[°ºo]\.?)|issue\s+date|sale\s+date|due\s+date|seller|buyer|issuer|recipient|contractor|total|description)\s*(?::\s*|\s+(?=[A-Z0-9ĄĆĘŁŃÓŚŹŻ]))/i;
 
 function normalizeLabelCheck(text: string): string {
   return String(text || '')
@@ -342,6 +359,44 @@ function clusterTokensIntoVisualLines(tokens: SimpleOcrToken[]): SimpleOcrToken[
   return lines;
 }
 
+const NON_ITEM_NUMBER_FOLLOWERS_RE =
+  /^(?:szt\.?|op\.?|opak\.?|kpl\.?|kompl\.?|kg|g|dag|mg|l|ml|m|m2|m3|cm|mm|km|h|godz\.?|dni|doba|d[oó]b|mies\.?|mc|rok|lat|lata|pln|eur|usd|gbp|chf|czk|z[łl]|stycz(?:nia|e[nń])|lut(?:ego|y)|mar(?:ca|zec)|kwiet(?:nia|zie[nń])|maj(?:a)?|czerw(?:ca|iec)|lip(?:ca|iec)|sierp(?:nia|ie[nń])|wrze[sś](?:nia|ie[nń])|pa[zź]dziernika|listopad(?:a)?|grud(?:nia|zie[nń]))$/i;
+
+/**
+ * Decides whether the next horizontal OCR token starts a separate column/cell from `currentChunk`.
+ * Splits both wide column gaps and narrow table cell borders separating row ordinal numbers ("1") from text ("Karty").
+ */
+function shouldSplitTableColumnTokens(
+  currentChunk: SimpleOcrToken[],
+  nextTok: SimpleOcrToken,
+  minColGap: number,
+  heightMultiplier: number
+): boolean {
+  if (currentChunk.length === 0) return false;
+  const prev = currentChunk[currentChunk.length - 1];
+  const prevRight = prev.bbox.left + prev.bbox.width;
+  const gap = nextTok.bbox.left - prevRight;
+  const avgH = Math.max(0.01, (prev.bbox.height + nextTok.bbox.height) / 2);
+
+  if (gap > Math.max(minColGap, avgH * heightMultiplier)) {
+    return true;
+  }
+
+  const firstText = currentChunk[0].text.trim();
+  const nextText = nextTok.text.trim();
+  if (
+    currentChunk.length === 1 &&
+    /^\d{1,3}\.?$/.test(firstText) &&
+    gap > Math.max(0.007, avgH * 0.7) &&
+    /^[A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż]/.test(nextText) &&
+    !NON_ITEM_NUMBER_FOLLOWERS_RE.test(nextText)
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 /**
  * Groups word-level OCR tokens from a single page into semantic, label-stripped phrases:
  * - Strips invoice field prefixes ("Nazwa:", "Sprzedawca:", "NIP:", "Data wystawienia, z zastrzeżeniem...:", "z dnia", etc.)
@@ -405,13 +460,7 @@ export function buildContextAwareOcrTokens(rawPageTokens: SimpleOcrToken[]): Sim
         currentChunk.push(tok);
         continue;
       }
-      const prev = currentChunk[currentChunk.length - 1];
-      const prevRight = prev.bbox.left + prev.bbox.width;
-      const gap = tok.bbox.left - prevRight;
-      const avgH = Math.max(0.01, (prev.bbox.height + tok.bbox.height) / 2);
-      const colGapThreshold = Math.max(0.022, avgH * 1.45);
-
-      if (gap > colGapThreshold) {
+      if (shouldSplitTableColumnTokens(currentChunk, tok, 0.022, 1.45)) {
         chunks.push(currentChunk);
         currentChunk = [tok];
       } else {
@@ -607,7 +656,8 @@ export function isOcrTokenRelevantForFieldKind(
     if (/^\d[\d\s.,]*[,.]\d{2}$/.test(raw)) return false;
     // Reject long hashes/IBANs/UUIDs/EORI
     if (raw.length > 28 || /^[0-9A-F]{20,}$/i.test(raw)) return false;
-    // Typical invoice numbers: contains "/" with digits (WH/1529959/2026, 23/2026), or "-" with letters/digits, or 5-9 digit doc ID (22026095)
+    // Typical invoice numbers: "WH/1529959/2026", "FS 4/2026", "23/2026", "-", or 5-9 digit doc ID (22026095)
+    if (/^[A-Za-z]{1,6}\s+\d+(?:\/[A-Za-z0-9-]+)+$/.test(raw.trim())) return true;
     if (/[A-Za-z0-9]+\/\d+|\d+\/[A-Za-z0-9]+/.test(raw) && !/\s{1,}/.test(raw.trim())) return true;
     if (/^[A-Za-z0-9]{1,8}[-/][A-Za-z0-9/-]{2,20}$/.test(raw) && /\d/.test(raw)) return true;
     if (/^\d{5,9}$/.test(raw)) return true;
@@ -629,8 +679,9 @@ export function isOcrTokenRelevantForFieldKind(
     if (!/[A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż]{2,}/.test(raw)) return false;
     // Exclude obvious street address prefixes unless it also looks like company name
     if (/^(?:ul\.?|al\.?|aleja|os\.?|pl\.?|plac|rue)\s+/i.test(raw)) return false;
-    // Exclude IBAN/SWIFT bank details lines
+    // Exclude IBAN/SWIFT bank details lines and invoicing software footers
     if (/\b(?:IBAN|SWIFT|BIC|BE\d{2}|PL\d{2})\b/i.test(raw) && /\d{4}/.test(raw)) return false;
+    if (/\b(?:subiekt\s*123|insert\s+s\.a\.?|wfirma|ifirma|fakturownia|infakt|comarch\s+erp)\b/i.test(raw)) return false;
 
     const hasLegalOrOrgWord =
       /\b(?:s\.a\.?|sa|sp\.?\s*z\s*o\.o\.?|sp\.?\s*j\.?|spółka|spolka|aisbl|gmbh|ltd|llc|inc|esn|stowarzysze[nń]|fundacja|politechnika|uniwersytet|akademia|instytut|bank|intercity|network)\b/i.test(
@@ -642,6 +693,35 @@ export function isOcrTokenRelevantForFieldKind(
   }
 
   return true;
+}
+
+export interface DefaultDocumentEntityPolicy {
+  name?: string;
+  nip?: string;
+  hideAndProtect?: boolean;
+}
+
+export function isDefaultDocumentEntityProtected(policy?: DefaultDocumentEntityPolicy): boolean {
+  if (!policy || policy.hideAndProtect === false) return false;
+  return Boolean((policy.name || '').trim() && (policy.nip || '').trim());
+}
+
+export function doesEntityPartyMatchDefault(
+  partyName: string | undefined,
+  partyNip: string | undefined,
+  policy?: DefaultDocumentEntityPolicy
+): boolean {
+  const defName = (policy?.name || '').trim().toUpperCase();
+  const defNip = normalizeCompactNip(policy?.nip);
+  if (!defName || !defNip) return false;
+
+  const curName = (partyName || '').trim().toUpperCase();
+  const curNip = normalizeCompactNip(partyNip);
+  if (!curName && !curNip) return true;
+
+  const nipMatches = !curNip || curNip === defNip || curNip === `PL${defNip}` || defNip === `PL${curNip}`;
+  const nameMatches = !curName || curName === defName;
+  return nipMatches && nameMatches;
 }
 
 export interface ExtractedDocumentDraftResult {
@@ -722,11 +802,7 @@ function splitRowSegments(row: SimpleOcrToken[]): SimpleOcrToken[][] {
       current.push(tok);
       continue;
     }
-    const prev = current[current.length - 1];
-    const prevRight = prev.bbox.left + prev.bbox.width;
-    const gap = tok.bbox.left - prevRight;
-    const avgH = Math.max(0.01, (prev.bbox.height + tok.bbox.height) / 2);
-    if (gap > Math.max(0.025, avgH * 1.5)) {
+    if (shouldSplitTableColumnTokens(current, tok, 0.025, 1.5)) {
       chunks.push(current);
       current = [tok];
     } else {
@@ -789,6 +865,8 @@ function detectDominantCurrency(segments: PositionedSegment[]): string {
 
   for (const seg of segments) {
     const t = seg.text;
+    // "Tabela VAT - PLN" on Polish FX invoices only names the statutory tax conversion table, not the document's billing currency
+    if (/\btabela\s+vat\b/i.test(t)) continue;
     const isTotalLine = /(?:razem|suma|total|do\s+zap[łl]aty|brutto|amount\s+due|currency|waluta)/i.test(t);
     const weight = isTotalLine ? 3 : 1;
     if (/\bPLN\b|\bz[łl]\b/i.test(t)) bump('PLN', weight);
@@ -814,13 +892,257 @@ function normalizeCompactNip(val: string | undefined): string {
   return extractOcrTaxId(val || '').replace(/[^A-Z0-9]/g, '');
 }
 
+type VatTableColKind = 'net' | 'vat' | 'gross';
+
+interface VatTableColumn {
+  kind: VatTableColKind;
+  left: number;
+  right: number;
+  center: number;
+}
+
+const VAT_TABLE_NET_HDR_RE = /^(?:warto[sś][cć]\s+netto|kwota\s+netto|netto|net\s*(?:value|amount))(?:\s*\([a-z]\))?$/i;
+const VAT_TABLE_VAT_HDR_RE = /^(?:kwota\s+vat|warto[sś][cć]\s+vat|podatek\s+vat|vat\s+amount)(?:\s*\([a-z]\))?$/i;
+const VAT_TABLE_GROSS_HDR_RE = /^(?:warto[sś][cć]\s+brutto|kwota\s+brutto|brutto|gross\s*(?:value|amount))(?:\s*\([a-z]\))?$/i;
+
+function classifyVatTableHeader(text: string): VatTableColKind | null {
+  const clean = text.trim();
+  if (VAT_TABLE_NET_HDR_RE.test(clean)) return 'net';
+  if (VAT_TABLE_VAT_HDR_RE.test(clean)) return 'vat';
+  if (VAT_TABLE_GROSS_HDR_RE.test(clean)) return 'gross';
+  return null;
+}
+
+function findColumnAlignedAmount(rowSegs: PositionedSegment[], col: VatTableColumn): number | null {
+  let best: { dist: number; amount: number } | null = null;
+  for (const seg of rowSegs) {
+    if (!isOcrTokenRelevantForFieldKind(seg.text, 'amount')) continue;
+    const amt = extractOcrAmount(seg.text);
+    if (amt === null) continue;
+    const segCenter = (seg.left + seg.right) / 2;
+    const overlaps = seg.right >= col.left - 0.04 && seg.left <= col.right + 0.04;
+    const dist = Math.abs(segCenter - col.center);
+    if (!overlaps && dist > 0.12) continue;
+    if (!best || dist < best.dist) {
+      best = { dist, amount: amt };
+    }
+  }
+  return best ? best.amount : null;
+}
+
+/**
+ * Extracts Net / VAT / Gross totals from columnar invoice VAT summary tables (e.g. Subiekt 123 "Tabela VAT - PLN")
+ * where column headers sit one or more rows above the aligned rate and "Razem" rows.
+ */
+function extractVatSummaryTableAmounts(
+  segments: PositionedSegment[],
+  options?: { expectedCurrency?: string; expectedGross?: number }
+): {
+  net?: number;
+  vat?: number;
+  gross?: number;
+  hasTotalRow: boolean;
+} {
+  const rowsByKey = new Map<string, PositionedSegment[]>();
+  for (const seg of segments) {
+    const key = `${seg.page}:${seg.rowIndex}`;
+    const list = rowsByKey.get(key) || [];
+    list.push(seg);
+    rowsByKey.set(key, list);
+  }
+
+  const orderedRows = Array.from(rowsByKey.entries())
+    .map(([key, segs]) => {
+      const [pageStr, rowStr] = key.split(':');
+      return { page: Number(pageStr), rowIndex: Number(rowStr), segs };
+    })
+    .sort((a, b) => (a.page !== b.page ? a.page - b.page : a.rowIndex - b.rowIndex));
+
+  let bestResult: { net?: number; vat?: number; gross?: number; hasTotalRow: boolean; score: number } | null = null;
+
+  for (let r = 0; r < orderedRows.length; r++) {
+    const hdrRow = orderedRows[r];
+    const cols: VatTableColumn[] = [];
+
+    for (const seg of hdrRow.segs) {
+      let kind = classifyVatTableHeader(seg.text);
+      // Handle wrapped two-line column headers like "Wartość" above "netto (R)" / "brutto (R)"
+      if (!kind && /^warto[sś][cć]$/i.test(seg.text.trim()) && r + 1 < orderedRows.length && orderedRows[r + 1].page === hdrRow.page) {
+        const segCenter = (seg.left + seg.right) / 2;
+        const below = orderedRows[r + 1].segs.find(
+          (b) => Math.abs((b.left + b.right) / 2 - segCenter) < 0.06
+        );
+        if (below) {
+          kind = classifyVatTableHeader(`${seg.text} ${below.text}`);
+        }
+      }
+      if (kind && !cols.some((c) => c.kind === kind)) {
+        cols.push({ kind, left: seg.left, right: seg.right, center: (seg.left + seg.right) / 2 });
+      }
+    }
+
+    if (cols.length < 2) continue;
+
+    const prevRow = r > 0 && orderedRows[r - 1].page === hdrRow.page ? orderedRows[r - 1] : null;
+    const prevRowText = prevRow ? prevRow.segs.map((s) => s.text).join(' ') : '';
+    // Skip FX-converted Polish statutory VAT summary tables ("Tabela VAT PLN") on foreign-currency invoices
+    const tableCurrMatch = prevRowText.match(/\btabela\s+vat\b[\s:-]*\b(PLN|EUR|USD|GBP|CHF|CZK)\b/i);
+    if (
+      options?.expectedCurrency &&
+      tableCurrMatch &&
+      tableCurrMatch[1].toUpperCase() !== options.expectedCurrency.toUpperCase()
+    ) {
+      continue;
+    }
+
+    const isVatSummaryTable =
+      hdrRow.segs.some((s) => /stawki?\s+vat|kwota\s+vat/i.test(s.text)) ||
+      Boolean(prevRow && prevRow.segs.some((s) => /tabela\s+vat/i.test(s.text)));
+
+    let sumNet = 0;
+    let sumVat = 0;
+    let sumGross = 0;
+    let dataRowCount = 0;
+
+    for (let d = r + 1; d < orderedRows.length && d <= r + 15; d++) {
+      const dataRow = orderedRows[d];
+      if (dataRow.page !== hdrRow.page) break;
+      const rowText = dataRow.segs.map((s) => s.text).join(' ');
+      if (/^(?:razem\s+do\s+zap[łl]aty|do\s+zap[łl]aty|s[łl]ownie)\b/i.test(rowText.trim())) break;
+      if (d > r + 1 && dataRow.segs.filter((s) => classifyVatTableHeader(s.text) !== null).length >= 2) break;
+
+      const rowVals: Partial<Record<VatTableColKind, number>> = {};
+      for (const col of cols) {
+        const amt = findColumnAlignedAmount(dataRow.segs, col);
+        if (amt !== null) rowVals[col.kind] = amt;
+      }
+
+      const matchedCount = Object.keys(rowVals).length;
+      if (matchedCount < 2) continue;
+
+      const isTotalRow = /^(?:razem|suma|og[oó][łl]em|total)\b/i.test(rowText.trim());
+      if (
+        options?.expectedGross !== undefined &&
+        rowVals.gross !== undefined &&
+        Math.abs(rowVals.gross - options.expectedGross) > 0.05
+      ) {
+        continue;
+      }
+
+      const consistencyBonus =
+        rowVals.net !== undefined &&
+        rowVals.vat !== undefined &&
+        rowVals.gross !== undefined &&
+        Math.abs(rowVals.net + rowVals.vat - rowVals.gross) <= 0.03
+          ? 2
+          : 0;
+
+      if (isTotalRow) {
+        const score = (isVatSummaryTable ? 10 : 2) + 5 + matchedCount + consistencyBonus;
+        if (!bestResult || score > bestResult.score) {
+          bestResult = {
+            net: rowVals.net,
+            vat: rowVals.vat,
+            gross: rowVals.gross,
+            hasTotalRow: true,
+            score
+          };
+        }
+        break;
+      }
+
+      dataRowCount++;
+      if (rowVals.net !== undefined) sumNet += rowVals.net;
+      if (rowVals.vat !== undefined) sumVat += rowVals.vat;
+      if (rowVals.gross !== undefined) sumGross += rowVals.gross;
+    }
+
+    if (dataRowCount > 0) {
+      const round2 = (v: number) => Math.round(v * 100) / 100;
+      const hasNet = cols.some((c) => c.kind === 'net');
+      const hasVat = cols.some((c) => c.kind === 'vat');
+      const hasGross = cols.some((c) => c.kind === 'gross');
+      const score = (isVatSummaryTable ? 10 : 2) + cols.length;
+      if (!bestResult || score > bestResult.score) {
+        bestResult = {
+          net: hasNet ? round2(sumNet) : undefined,
+          vat: hasVat ? round2(sumVat) : undefined,
+          gross: hasGross ? round2(sumGross) : undefined,
+          hasTotalRow: false,
+          score
+        };
+      }
+    }
+  }
+
+  return bestResult
+    ? { net: bestResult.net, vat: bestResult.vat, gross: bestResult.gross, hasTotalRow: bestResult.hasTotalRow }
+    : { hasTotalRow: false };
+}
+
+/**
+ * Extracts invoice line-item names from the "Nazwa" / "Opis" table column as a fallback for `notes`.
+ */
+function extractInvoiceItemNotes(segments: PositionedSegment[]): string | undefined {
+  const itemHeader = segments.find(
+    (s) =>
+      s.page === 1 &&
+      /^(?:nazwa(?:\s+(?:towaru|us[łl]ugi)(?:\s*(?:lub|\/)\s*(?:us[łl]ugi|towaru))?)?|opis|towar\s+lub\s+us[łl]uga|item\s*(?:name|description)|description)$/i.test(
+        s.text.trim()
+      )
+  );
+  if (!itemHeader) return undefined;
+
+  const headerCenter = (itemHeader.left + itemHeader.right) / 2;
+  const items: string[] = [];
+
+  for (let rowOffset = 1; rowOffset <= 8; rowOffset++) {
+    const targetRow = itemHeader.rowIndex + rowOffset;
+    const rowSegs = segments.filter((s) => s.page === itemHeader.page && s.rowIndex === targetRow);
+    if (rowSegs.length === 0) continue;
+
+    const rowJoined = rowSegs.map((s) => s.text).join(' ');
+    if (/(?:tabela\s+vat|razem(?:\s+do\s+zap[łl]aty)?|do\s+zap[łl]aty|s[łl]ownie)/i.test(rowJoined)) break;
+
+    const candidate = rowSegs
+      .filter((s) => {
+        const c = (s.left + s.right) / 2;
+        return Math.abs(c - headerCenter) <= 0.14 || (s.right >= itemHeader.left - 0.05 && s.left <= itemHeader.right + 0.12);
+      })
+      .sort((a, b) => Math.abs((a.left + a.right) / 2 - headerCenter) - Math.abs((b.left + b.right) / 2 - headerCenter))[0];
+
+    if (!candidate) continue;
+
+    const cleaned = candidate.text
+      .replace(/^\d{1,3}\.?\s+(?=[A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż])/, '')
+      .trim();
+    const norm = normalizeLabelCheck(cleaned);
+    if (
+      cleaned.length < 3 ||
+      /^\d[\d\s.,%-]*$/.test(cleaned) ||
+      /^\d+\s*(?:szt\.?|op\.?|kpl\.?|kg|l|m|godz\.?)$/i.test(cleaned) ||
+      extractOcrIsoDate(cleaned) !== null ||
+      STANDALONE_LABEL_PHRASES.has(norm)
+    ) {
+      continue;
+    }
+
+    if (!items.includes(cleaned)) {
+      items.push(cleaned);
+    }
+    if (items.length >= 3) break;
+  }
+
+  return items.length > 0 ? items.join(', ') : undefined;
+}
+
 /**
  * Deterministic extractor for invoice/receipt OCR tokens produced by AWS Textract DetectDocumentText.
  * Populates initial DocumentRecord draft fields and per-field confidence without any LLM calls.
  */
 export function extractDocumentDraftFromOcrTokens(
   tokens: SimpleOcrToken[],
-  options?: { ownNips?: string[]; fallbackYear?: number }
+  options?: { ownNips?: string[]; fallbackYear?: number; defaultEntity?: DefaultDocumentEntityPolicy }
 ): ExtractedDocumentDraftResult {
   const draftFields: ExtractedDocumentDraftResult['draftFields'] = {};
   const fieldConfidence: Record<string, 'HIGH' | 'MEDIUM' | 'LOW'> = {};
@@ -910,7 +1232,12 @@ export function extractDocumentDraftFromOcrTokens(
 
   for (let i = 0; i < segments.length; i++) {
     const t = segments[i].text;
-    if (/termin\s+p[łl]atno[sś]ci|termin\s+zap[łl]aty|due\s*date|payment\s*(?:deadline|due)|p[łl]atne\s+do/i.test(t)) {
+    const isPaymentMethodOrDeadline =
+      /termin\s+p[łl]atno[sś]ci|termin\s+zap[łl]aty|due\s*date|payment\s*(?:deadline|due)|p[łl]atne\s+do/i.test(t) ||
+      (/\b(?:w\s+terminie\s+)?do\s+dnia\b/i.test(t) && !/\b(?:umow|uchwa[łl]|aneks|protok[oó][łl]|wa[zż]no[sś])\b/i.test(t)) ||
+      (segments[i].top >= 0.25 &&
+        /^(?:forma|spos[oó]b)\s+(?:p[łl]atno[sś]ci|zap[łl]aty)|^(?:przelew|przedp[łl]ata|karta|got[oó]wka)\b/i.test(t));
+    if (isPaymentMethodOrDeadline) {
       assignDate('paymentDeadline', i);
     }
     if (/data\s+sprzeda[zż]y|data\s+wykonania|data\s+dostawy|sale\s*date|delivery\s*date|service\s*date/i.test(t)) {
@@ -1135,6 +1462,10 @@ export function extractDocumentDraftFromOcrTokens(
   draftFields.documentType = ownAsSeller ? 'REVENUE' : 'COST';
   fieldConfidence.documentType = ownAsSeller || detectedParties.some((p) => p.isOwn) ? 'HIGH' : 'MEDIUM';
 
+  const protectOwnEntity = isDefaultDocumentEntityProtected(options?.defaultEntity);
+  const protectedOwnName = protectOwnEntity ? (options!.defaultEntity!.name || '').trim() : '';
+  const protectedOwnNip = protectOwnEntity ? normalizeCompactNip(options!.defaultEntity!.nip) : '';
+
   if (draftFields.documentType === 'COST') {
     const counterparty = detectedParties.find((p) => !p.isOwn && p.role === 'SELLER') || detectedParties.find((p) => !p.isOwn) || sellerEntry;
     if (counterparty) {
@@ -1145,16 +1476,30 @@ export function extractDocumentDraftFromOcrTokens(
         fieldConfidence.issuedBy = 'MEDIUM';
       }
     }
-    const ownBuyer = detectedParties.find((p) => p.isOwn) || buyerEntry;
-    if (ownBuyer) {
-      draftFields.issuedToTaxId = ownBuyer.taxId;
-      if (ownBuyer.partyName) draftFields.issuedTo = ownBuyer.partyName;
+    if (protectOwnEntity) {
+      draftFields.issuedTo = protectedOwnName;
+      draftFields.issuedToTaxId = protectedOwnNip;
+      fieldConfidence.issuedTo = 'HIGH';
+      fieldConfidence.issuedToTaxId = 'HIGH';
+    } else {
+      const ownBuyer = detectedParties.find((p) => p.isOwn) || buyerEntry;
+      if (ownBuyer) {
+        draftFields.issuedToTaxId = ownBuyer.taxId;
+        if (ownBuyer.partyName) draftFields.issuedTo = ownBuyer.partyName;
+      }
     }
   } else {
-    const ownSeller = detectedParties.find((p) => p.isOwn);
-    if (ownSeller) {
-      draftFields.issuedByTaxId = ownSeller.taxId;
-      if (ownSeller.partyName) draftFields.issuedBy = ownSeller.partyName;
+    if (protectOwnEntity) {
+      draftFields.issuedBy = protectedOwnName;
+      draftFields.issuedByTaxId = protectedOwnNip;
+      fieldConfidence.issuedBy = 'HIGH';
+      fieldConfidence.issuedByTaxId = 'HIGH';
+    } else {
+      const ownSeller = detectedParties.find((p) => p.isOwn);
+      if (ownSeller) {
+        draftFields.issuedByTaxId = ownSeller.taxId;
+        if (ownSeller.partyName) draftFields.issuedBy = ownSeller.partyName;
+      }
     }
     const customer = detectedParties.find((p) => !p.isOwn && p.role === 'BUYER') || detectedParties.find((p) => !p.isOwn) || buyerEntry;
     if (customer) {
@@ -1179,6 +1524,29 @@ export function extractDocumentDraftFromOcrTokens(
     if (topParty) {
       draftFields.issuedBy = topParty.text;
       fieldConfidence.issuedBy = 'LOW';
+    }
+  } else if (draftFields.documentType === 'REVENUE' && !draftFields.issuedTo) {
+    const buyerHdr = segments.find(
+      (s) =>
+        s.page === 1 &&
+        s.top <= 0.45 &&
+        /\b(?:nabywca|odbiorca|p[łl]atnik|buyer|recipient|client)\b/i.test(s.text)
+    );
+    if (buyerHdr) {
+      const hdrCenter = (buyerHdr.left + buyerHdr.right) / 2;
+      const buyerParty = segments.find(
+        (s) =>
+          s.page === buyerHdr.page &&
+          s.rowIndex > buyerHdr.rowIndex &&
+          s.rowIndex <= buyerHdr.rowIndex + 4 &&
+          Math.abs((s.left + s.right) / 2 - hdrCenter) <= 0.25 &&
+          !isLikelyAddressLine(s.text) &&
+          isOcrTokenRelevantForFieldKind(s.text, 'partyName')
+      );
+      if (buyerParty) {
+        draftFields.issuedTo = buyerParty.text;
+        fieldConfidence.issuedTo = 'MEDIUM';
+      }
     }
   }
 
@@ -1260,29 +1628,22 @@ export function extractDocumentDraftFromOcrTokens(
     }
   }
 
-  if (detectedNotePrefix && draftFields.grossAmount !== undefined) {
-    if (draftFields.vatAmount === undefined) {
-      draftFields.vatAmount = 0;
-      fieldConfidence.vatAmount = 'HIGH';
-    }
-    if (draftFields.netAmount === undefined) {
-      draftFields.netAmount = Math.round((draftFields.grossAmount - draftFields.vatAmount) * 100) / 100;
-      fieldConfidence.netAmount = 'HIGH';
-    }
+  const vatTableTotals = extractVatSummaryTableAmounts(segments, {
+    expectedCurrency: detectedCurrency,
+    expectedGross: draftFields.grossAmount
+  });
+  const vatTableConfidence: 'HIGH' | 'MEDIUM' = vatTableTotals.hasTotalRow ? 'HIGH' : 'MEDIUM';
+  if (draftFields.vatAmount === undefined && vatTableTotals.vat !== undefined) {
+    draftFields.vatAmount = vatTableTotals.vat;
+    fieldConfidence.vatAmount = vatTableConfidence;
   }
-
-  for (let i = 0; i < segments.length; i++) {
-    const seg = segments[i];
-    if (seg.page > 1) break;
-    const noteSubjectMatch = seg.text.match(/^(?:dotyczy|tytu[łl]|przedmiot(?:\s+noty)?)\s*:\s*(.+)$/i);
-    if (noteSubjectMatch) {
-      const val = noteSubjectMatch[1].trim();
-      if (val.length >= 4 && !STANDALONE_LABEL_PHRASES.has(normalizeLabelCheck(val))) {
-        draftFields.notes = val;
-        fieldConfidence.notes = 'MEDIUM';
-        break;
-      }
-    }
+  if (draftFields.netAmount === undefined && vatTableTotals.net !== undefined) {
+    draftFields.netAmount = vatTableTotals.net;
+    fieldConfidence.netAmount = vatTableConfidence;
+  }
+  if (draftFields.grossAmount === undefined && vatTableTotals.gross !== undefined) {
+    draftFields.grossAmount = vatTableTotals.gross;
+    fieldConfidence.grossAmount = vatTableConfidence;
   }
 
   if (draftFields.grossAmount === undefined) {
@@ -1326,6 +1687,14 @@ export function extractDocumentDraftFromOcrTokens(
         fieldConfidence.notes = 'MEDIUM';
         break;
       }
+    }
+  }
+
+  if (!draftFields.notes) {
+    const itemNotes = extractInvoiceItemNotes(segments);
+    if (itemNotes) {
+      draftFields.notes = itemNotes;
+      fieldConfidence.notes = 'MEDIUM';
     }
   }
 

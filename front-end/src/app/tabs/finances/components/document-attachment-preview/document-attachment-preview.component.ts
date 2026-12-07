@@ -353,6 +353,9 @@ export class DocumentAttachmentPreviewComponent implements AfterViewInit, OnChan
         contentType: att.contentType,
         forceRefresh
       });
+      if (res.inProgress) {
+        throw new Error('OCR processing timed out while waiting for Textract — please retry');
+      }
       this.ocrResultCache.set(att.s3Key, res);
       if (res.ocrS3Key) {
         att.ocrS3Key = res.ocrS3Key;
@@ -605,24 +608,46 @@ export class DocumentAttachmentPreviewComponent implements AfterViewInit, OnChan
         const baseViewport = page.getViewport({ scale: 1 });
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const targetRasterWidth = Math.max(960, Math.round(this.viewportFitWidthPx * Math.max(1.5, dpr)));
-        const renderScale = targetRasterWidth / Math.max(baseViewport.width, 1);
+        let renderScale = targetRasterWidth / Math.max(baseViewport.width, 1);
+        // Clamp raster dimensions & pixel budget so ultra-tall receipt PDFs cannot exhaust canvas memory or freeze the tab
+        const MAX_CANVAS_WIDTH = 2400;
+        const MAX_CANVAS_HEIGHT = 3600;
+        const MAX_CANVAS_PIXELS = 5_000_000;
+        if (baseViewport.width * renderScale > MAX_CANVAS_WIDTH) {
+          renderScale = MAX_CANVAS_WIDTH / Math.max(baseViewport.width, 1);
+        }
+        if (baseViewport.height * renderScale > MAX_CANVAS_HEIGHT) {
+          renderScale = MAX_CANVAS_HEIGHT / Math.max(baseViewport.height, 1);
+        }
+        const totalPx = baseViewport.width * baseViewport.height * renderScale * renderScale;
+        if (totalPx > MAX_CANVAS_PIXELS) {
+          renderScale *= Math.sqrt(MAX_CANVAS_PIXELS / totalPx);
+        }
         const renderViewport = page.getViewport({ scale: renderScale });
 
         const canvas = document.createElement('canvas');
-        canvas.width = Math.ceil(renderViewport.width);
-        canvas.height = Math.ceil(renderViewport.height);
+        canvas.width = Math.max(1, Math.ceil(renderViewport.width));
+        canvas.height = Math.max(1, Math.ceil(renderViewport.height));
         const ctx = canvas.getContext('2d');
-        if (ctx) {
-          await page.render({ canvasContext: ctx, viewport: renderViewport }).promise;
-          const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
-          if (seq !== this.renderSeq) break;
-          if (blob) {
-            nextPages.push({
-              pageNumber: pageNum,
-              aspectRatio: baseViewport.height / Math.max(baseViewport.width, 1),
-              imageUrl: URL.createObjectURL(blob)
-            });
+        try {
+          if (ctx) {
+            await page.render({ canvasContext: ctx, viewport: renderViewport }).promise;
+            const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+            if (seq !== this.renderSeq) break;
+            if (blob) {
+              nextPages.push({
+                pageNumber: pageNum,
+                aspectRatio: baseViewport.height / Math.max(baseViewport.width, 1),
+                imageUrl: URL.createObjectURL(blob)
+              });
+            }
           }
+        } finally {
+          canvas.width = 0;
+          canvas.height = 0;
+        }
+        if (pageNum < pdfDoc.numPages) {
+          await new Promise((resolve) => setTimeout(resolve, 0));
         }
 
         const textContent = await page.getTextContent();

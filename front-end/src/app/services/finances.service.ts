@@ -353,16 +353,18 @@ export class FinancesService {
     forceRefresh?: boolean;
   }): Promise<DocumentOcrResult> {
     let result: DocumentOcrResult = await this.api.postResource(['accounting-documents', 'ocr'], { body: params });
-    // Resume async multi-page PDF Textract job across <20s Lambda slices so API Gateway's 30s limit is never hit
-    for (let attempt = 0; attempt < 6 && result?.inProgress && result?.jobId; attempt++) {
+    // Resume async multi-page PDF Textract job across <15s Lambda slices so API Gateway's 30s limit is never hit
+    for (let attempt = 0; attempt < 12 && result?.inProgress && result?.jobId; attempt++) {
       await new Promise((resolve) => setTimeout(resolve, 1500));
       result = await this.api.postResource(['accounting-documents', 'ocr'], {
         body: {
           ...params,
-          forceRefresh: true,
           jobId: result.jobId
         }
       });
+    }
+    if (result?.inProgress) {
+      throw new Error('OCR processing timed out while waiting for Textract — please retry');
     }
     return result;
   }

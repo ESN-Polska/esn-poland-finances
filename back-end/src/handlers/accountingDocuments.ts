@@ -426,7 +426,7 @@ class AccountingDocumentsRC extends ResourceController {
       forceRefresh,
       jobId,
       // Keep well below API Gateway HTTP API's 30s integration timeout; client resumes with jobId
-      maxAsyncWaitMs: 18000
+      maxAsyncWaitMs: 12000
     });
 
     if (
