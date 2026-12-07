@@ -2143,9 +2143,9 @@
         <!-- Hide and Protect Default Document Entity -->
         <ion-item>
           <ion-label class="ion-text-wrap">
-            <h3>{{ 'CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_HIDE_PROTECT' | translate }}</h3>
-            <p>{{ 'CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_HIDE_PROTECT_I' | translate }}</p>
+            {{ 'CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_HIDE_PROTECT' | translate }}
           </ion-label>
+          <ion-note slot="helper">{{ 'CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_HIDE_PROTECT_I' | translate }}</ion-note>
           <ion-toggle
             slot="end"
             [disabled]="!canModifyFinances()"
