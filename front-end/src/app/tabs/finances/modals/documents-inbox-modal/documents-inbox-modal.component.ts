@@ -210,7 +210,7 @@ export class DocumentsInboxModalComponent implements OnInit, OnChanges, OnDestro
           text: this.translate.instant('COMMON.DELETE'),
           role: 'destructive',
           handler: async () => {
-            await this.queueService.removeItem(item.id);
+            await this.queueService.removeItem(item.id, { deleteAttachment: true });
           }
         }
       ]

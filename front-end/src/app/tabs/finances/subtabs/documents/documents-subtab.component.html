@@ -71,6 +71,7 @@
         (backToInboxListRequested)="onBackToInboxListFromEditor()"
         (closedPanel)="onDesktopPanelClosed($event)"
         (attachmentsUpdated)="desktopActiveAttachments = $event"
+        (openRelatedDocument)="onOpenRelatedDocumentFromEditor($event)"
       ></app-document-edit-modal>
 
       <app-documents-inbox-modal
@@ -214,6 +215,7 @@
             <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
             <ion-select-option value="UNPAID">{{ 'FINANCES.DOCUMENTS.FILTER_UNPAID' | translate }}</ion-select-option>
             <ion-select-option value="UNPAID_WITH_DEADLINE">{{ 'FINANCES.DOCUMENTS.FILTER_UNPAID_WITH_DEADLINE' | translate }}</ion-select-option>
+            <ion-select-option value="OVERDUE">{{ 'FINANCES.DOCUMENTS.FILTER_OVERDUE' | translate }}</ion-select-option>
             <ion-select-option value="PARTIALLY_PAID">{{ 'FINANCES.DOCUMENTS.FILTER_PARTIALLY_PAID' | translate }}</ion-select-option>
             <ion-select-option value="DISCREPANCY">{{ 'FINANCES.DOCUMENTS.STATUS_DISCREPANCY' | translate }}</ion-select-option>
             <ion-select-option value="PAID">{{ 'FINANCES.DOCUMENTS.FILTER_PAID' | translate }}</ion-select-option>
@@ -395,7 +397,7 @@
               <td class="colType">
                 <span class="typeBadge" [class]="(doc.documentType || 'COST').toLowerCase()">
                   <ion-icon [name]="doc.documentType === 'REVENUE' ? 'trending-up-outline' : 'trending-down-outline'"></ion-icon>
-                  {{ (doc.documentType === 'REVENUE' ? 'COMMON.REVENUE' : 'FINANCES.DOCUMENTS.TYPE_COST') | translate }}
+                  {{ (doc.documentType === 'REVENUE' ? 'COMMON.REVENUE' : 'COMMON.EXPENSE') | translate }}
                 </span>
               </td>
 

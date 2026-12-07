@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { AlertController, ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import {
@@ -69,6 +69,11 @@ import { TransactionPickerModalComponent } from '../transaction-picker-modal/tra
 import { CompensationModalComponent } from '../compensation-modal/compensation-modal.component';
 import { fetchNbpRateBeforeDate } from '../../utils/nbp-currency.util';
 import { FinancesDrawerEditor, confirmFinancesDrawerContinue, confirmInboxDrawerContinue } from '../../utils/finances-drawer.util';
+import {
+  TxDocMatchEvaluation,
+  getTransactionRemainingUnsettled,
+  scoreTransactionDocumentMatch
+} from '../../utils/transaction-document-match.util';
 import { InboxDuplicateMatch } from '../../services/document-inbox-queue.service';
 import { formatFinanceAmount } from '../../../../utils/number-utils';
 
@@ -77,7 +82,7 @@ import { formatFinanceAmount } from '../../../../utils/number-utils';
   templateUrl: './document-edit-modal.component.html',
   styleUrls: ['./document-edit-modal.component.scss']
 })
-export class DocumentEditModalComponent implements OnInit, OnChanges, FinancesDrawerEditor {
+export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy, FinancesDrawerEditor {
   private alertCtrl = inject(AlertController);
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
@@ -87,6 +92,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, FinancesDr
   public app = inject(AppService);
   private mediaService = inject(MediaService);
   private translate = inject(TranslateService);
+  private uploadTracker = this.mediaService.createSessionUploadTracker();
 
   @Input() document?: DocumentRecord;
   @Input() year: number = new Date().getFullYear();
@@ -213,7 +219,12 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, FinancesDr
     }
   }
 
+  ngOnDestroy(): void {
+    this.uploadTracker.destroy();
+  }
+
   private initFromInputs(): void {
+    this.uploadTracker.cleanupAll();
     this.submitAttempted = false;
     this.hasExternalChanges = false;
     this.showRelationPicker = false;
@@ -227,7 +238,10 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, FinancesDr
 
     if (this.inboxItem) {
       const draft = this.inboxItem.draftFields || {};
+      this.document = undefined;
       this.isNew = true;
+      this.delegationSearchQuery = '';
+      this.relationSearchQuery = '';
       this.docType = draft.documentType === 'REVENUE' ? 'REVENUE' : 'COST';
       this.invoiceNumber = draft.invoiceNumber || '';
       this.ksefNumber = draft.ksefNumber || '';
@@ -589,6 +603,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, FinancesDr
     try {
       this.inboxItem.draftFields = this.buildInboxDraftFields();
       const saved = await this.financesService.saveDocumentInboxItem(this.inboxItem);
+      this.uploadTracker.markSaved([this.inboxItem.attachment?.s3Key]);
       this.inboxItem = saved;
       this.initialSnapshot = this.buildDirtySnapshot();
       this.saveInboxDraftRequested.emit(saved);
@@ -1531,6 +1546,75 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, FinancesDr
   }
 
   // Linked transactions helpers
+  public get suggestedTransactions(): Array<{
+    tx: BankTransactionRecord;
+    eval: TxDocMatchEvaluation;
+    remainingUnsettled: number;
+  }> {
+    if (
+      !this.canEdit ||
+      this.isFullySettledByCompensation ||
+      (this.docType !== 'REVENUE' && this.paymentOrigin !== 'TRANSACTIONS')
+    ) {
+      return [];
+    }
+    const docRemaining = this.remainingBankPayableAmount;
+    if (docRemaining <= 0.01 || !this.availableTransactions?.length) {
+      return [];
+    }
+
+    const linkedSet = new Set(this.linkedTransactions.map((lt) => lt.txId));
+    const docParty = (this.docType === 'REVENUE' ? (this.issuedTo || this.issuedBy) : this.issuedBy).trim();
+    const docTaxId = (this.docType === 'REVENUE' ? (this.issuedToTaxId || this.issuedByTaxId) : this.issuedByTaxId).trim();
+    const results: Array<{
+      tx: BankTransactionRecord;
+      eval: TxDocMatchEvaluation;
+      remainingUnsettled: number;
+    }> = [];
+
+    for (const tx of this.availableTransactions) {
+      if (!tx?.id || linkedSet.has(tx.id)) continue;
+      if (tx.reconciliationStatus === 'MATCHED' || tx.reconciliationStatus === 'DIRECT_CODED') continue;
+      const txRem = getTransactionRemainingUnsettled(tx);
+      if (txRem <= 0.01) continue;
+
+      const evalRes = scoreTransactionDocumentMatch({
+        txAmount: Number(tx.amount) || 0,
+        txCurrency: tx.currency,
+        txRemaining: txRem,
+        txExchangeRate: tx.exchangeRate,
+        txBookingDate: tx.bookingDate || tx.operationDate,
+        txTransferTitle: tx.transferTitle,
+        txPartyName: tx.partyName,
+        docType: this.docType,
+        docGrossAmount: this.grossAmount,
+        docRemaining,
+        docCurrency: this.currency,
+        docExchangeRate: this.exchangeRate,
+        docIssuedOn: this.issuedOn || this.saleDate,
+        docPaymentDeadline: this.paymentDeadline,
+        docInvoiceNumber: this.invoiceNumber,
+        docKsefNumber: this.ksefNumber,
+        docPartyName: docParty,
+        docTaxId
+      });
+
+      if (evalRes.isSuggested) {
+        results.push({ tx, eval: evalRes, remainingUnsettled: txRem });
+      }
+    }
+
+    results.sort((a, b) => {
+      const scoreDiff = b.eval.score - a.eval.score;
+      if (scoreDiff !== 0) return scoreDiff;
+      return (b.tx.bookingDate || b.tx.operationDate || '').localeCompare(
+        a.tx.bookingDate || a.tx.operationDate || ''
+      );
+    });
+
+    return results.slice(0, 4);
+  }
+
   public async openTransactionPickerModal(): Promise<void> {
     if (!this.canEdit) return;
     if (this.prerequisitesPromise) {
@@ -1540,6 +1624,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, FinancesDr
     const delta = Math.round((this.grossAmount - this.totalPaidAmount) * 100) / 100;
     const remainingToPay = this.grossAmount < -0.005 ? Math.abs(Math.min(0, delta)) : Math.max(0, delta);
     const partyLabel = this.docType === 'REVENUE' ? (this.issuedTo || this.issuedBy) : this.issuedBy;
+    const partyTaxId = (this.docType === 'REVENUE' ? (this.issuedToTaxId || this.issuedByTaxId) : this.issuedByTaxId).trim();
     const documentLabel = [this.invoiceNumber.trim(), partyLabel.trim()].filter(Boolean).join(' • ');
 
     const modal = await this.modalCtrl.create({
@@ -1550,11 +1635,13 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, FinancesDr
         alreadyLinkedIds: this.linkedTransactions.map((lt) => lt.txId),
         documentType: this.docType,
         documentNumber: this.invoiceNumber.trim(),
+        ksefNumber: this.ksefNumber.trim(),
         documentLabel,
         documentGrossAmount: this.grossAmount,
         remainingToPay,
         documentCurrency: this.currency,
-        partyName: partyLabel.trim()
+        partyName: partyLabel.trim(),
+        partyTaxId
       },
       cssClass: 'modal-large'
     });
@@ -1571,7 +1658,9 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, FinancesDr
 
     const delta = Math.round((this.grossAmount - this.totalPaidAmount) * 100) / 100;
     const remainingToPay = this.grossAmount < -0.005 ? Math.abs(Math.min(0, delta)) : Math.max(0, delta);
-    const defaultAllocation = Math.min(Math.abs(tx.amount), remainingToPay || Math.abs(tx.amount));
+    const txRemaining = getTransactionRemainingUnsettled(tx);
+    const txAvailable = txRemaining > 0.01 ? txRemaining : Math.abs(tx.amount);
+    const defaultAllocation = Math.min(txAvailable, remainingToPay || txAvailable);
 
     this.linkedTransactions.push({
       txId: tx.id,
@@ -1651,6 +1740,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, FinancesDr
     this.isUploading = true;
     try {
       const uploadRes = await this.mediaService.uploadDocument(file);
+      this.uploadTracker.track(uploadRes.s3Key);
       this.attachments = [
         ...this.attachments,
         {
@@ -1684,7 +1774,8 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, FinancesDr
   }
 
   public removeAttachment(index: number): void {
-    this.attachments.splice(index, 1);
+    const [removed] = this.attachments.splice(index, 1);
+    this.uploadTracker.release(removed?.s3Key);
     this.attachments = [...this.attachments];
     this.attachmentsUpdated.emit([...this.attachments]);
   }
@@ -1869,7 +1960,10 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, FinancesDr
       return null;
     }
 
-    const docData: any = this.document ? { ...this.document } : {};
+    const docData: any = !this.inboxItem && this.document ? { ...this.document } : {};
+    if (this.inboxItem) {
+      delete docData.id;
+    }
     docData.year = this.effectiveYear;
     docData.documentType = this.docType;
     docData.invoiceNumber = this.invoiceNumber.trim();
@@ -2017,11 +2111,14 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, FinancesDr
     try {
       const record = new DocumentRecord(docData);
       const saved = await this.financesService.saveDocument(record);
+      this.uploadTracker.markSaved((saved.attachments || this.attachments).map((a: any) => a?.s3Key));
       await loading.dismiss();
 
       if (this.embeddedMode) {
-        this.document = saved;
-        this.isNew = false;
+        if (!this.inboxItem) {
+          this.document = saved;
+          this.isNew = false;
+        }
         this.submitAttempted = false;
         this.initialSnapshot = this.buildDirtySnapshot();
         this.hasExternalChanges = false;
@@ -2081,6 +2178,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, FinancesDr
 
   public async dismiss(): Promise<void> {
     if (this.embeddedMode) {
+      this.uploadTracker.cleanupAll();
       this.closedPanel.emit(this.hasExternalChanges ? { externalChanges: true } : {});
       return;
     }
@@ -2088,6 +2186,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, FinancesDr
       const canLeave = await confirmInboxDrawerContinue(this.alertCtrl, this.translate, this);
       if (!canLeave) return;
     }
+    this.uploadTracker.cleanupAll();
     await this.modalCtrl.dismiss(
       this.hasExternalChanges ? { externalChanges: true } : null,
       'cancel'
