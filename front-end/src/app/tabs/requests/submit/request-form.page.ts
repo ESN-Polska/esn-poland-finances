@@ -6,7 +6,6 @@ import { debounceTime } from 'rxjs/operators';
 import { ToastController, LoadingController, AlertController, ViewWillEnter } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import {
-  AttachmentFile,
   Currency,
   FinancialRequest,
   FinancialRequestType,
@@ -18,6 +17,8 @@ import { AppService } from '../../../app.service';
 import { RequestsService } from '../../../services/requests.service';
 import { MediaService } from '../../../common/media.service';
 import { parseLocaleNumber } from '../../../utils/number-utils';
+import { fetchNbpRateBeforeDate } from '../../../utils/nbp-currency.util';
+import { buildRequestRouteCommands, resolveRequestIdFromRoute } from '../utils/request-route.util';
 import {
   formatDomesticAccount,
   formatInternationalIban,
@@ -53,8 +54,12 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
   public bankAccountType: 'DOMESTIC' | 'INTERNATIONAL' = 'DOMESTIC';
   public eurBankAccountType: 'DOMESTIC' | 'INTERNATIONAL' = 'DOMESTIC';
   public hasAttemptedSubmit: boolean = false;
-  public readonly MAX_FILE_SIZE_MB = 20;
-  private readonly MAX_FILE_SIZE = this.MAX_FILE_SIZE_MB * 1024 * 1024;
+  public get MAX_FILE_SIZE_MB(): number {
+    return this.appService.getMaxFileUploadSizeMB();
+  }
+  private get MAX_FILE_SIZE(): number {
+    return this.MAX_FILE_SIZE_MB * 1024 * 1024;
+  }
 
   public isMixedCurrency = false;
   private lastResolvedCurrency: Currency = 'PLN';
@@ -122,20 +127,7 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
   }
 
   public async ngOnInit(): Promise<void> {
-    this.loadCurrencies();
-    const year = this.route.snapshot.paramMap.get('year');
-    const id = this.route.snapshot.paramMap.get('id');
-    let editId: string | null = null;
-
-    if (year && id) {
-      if (/^\d{4}$/.test(id) && !/^\d{4}$/.test(year)) {
-        editId = `${year}/${id}`;
-      } else {
-        editId = `${id}/${year}`;
-      }
-    } else if (id) {
-      editId = decodeURIComponent(id);
-    }
+    const editId = resolveRequestIdFromRoute(this.route);
 
     if (editId) {
       this.editId = editId;
@@ -148,19 +140,7 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
   }
 
   public async ionViewWillEnter(): Promise<void> {
-    const year = this.route.snapshot.paramMap.get('year');
-    const id = this.route.snapshot.paramMap.get('id');
-    let editId: string | null = null;
-
-    if (year && id) {
-      if (/^\d{4}$/.test(id) && !/^\d{4}$/.test(year)) {
-        editId = `${year}/${id}`;
-      } else {
-        editId = `${id}/${year}`;
-      }
-    } else if (id) {
-      editId = decodeURIComponent(id);
-    }
+    const editId = resolveRequestIdFromRoute(this.route);
 
     const currentUserId = this.appService.currentUser?.userId?.toLowerCase() || null;
     const userChanged = this.currentFormUserId !== currentUserId;
@@ -245,12 +225,7 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
     const currentUser = this.appService.currentUser;
     if (!currentUser || !existing.isEditableBy(currentUser)) {
       await this.showToast('REQUESTS.LOCKED_READONLY_NOTICE', 'warning');
-      const [seq, year] = requestId.split('/');
-      if (year && seq) {
-        this.router.navigate(['/t/requests/view', year, seq], { replaceUrl: true });
-      } else {
-        this.router.navigate(['/t/requests/view', encodeURIComponent(requestId)], { replaceUrl: true });
-      }
+      this.router.navigate(buildRequestRouteCommands('view', requestId), { replaceUrl: true });
       return;
     }
 
@@ -880,11 +855,6 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
     }
   }
 
-  public async loadCurrencies(): Promise<void> {
-    // Currencies are hardcoded in availableCurrencies array for reliability
-    // They represent the standard NBP Table A currencies (excluding PLN and EUR which are handled separately)
-  }
-
   public async onForeignCurrencyAmountOrDateChange(doc: InvoiceDocumentItem): Promise<void> {
     if (this.request.requestType !== 'INVOICE_REIMBURSEMENT') return;
     const currencyToUse = doc.originalCurrency || doc.currency;
@@ -895,40 +865,14 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
     const baseDate = doc.hasDifferentSaleDate ? doc.saleDate : doc.issuedOn;
     if (!baseDate) return;
 
-    let dateObj = new Date(baseDate);
-    dateObj.setDate(dateObj.getDate() - 1);
-    while (dateObj.getDay() === 0 || dateObj.getDay() === 6) {
-      dateObj.setDate(dateObj.getDate() - 1);
-    }
-
-    let foundRate = false;
-    let attempts = 0;
-    while (!foundRate && attempts < 10) {
-      const dateStr = dateObj.toISOString().split('T')[0];
-      try {
-        const response = await fetch(`https://api.nbp.pl/api/exchangerates/rates/A/${doc.originalCurrency}/${dateStr}?format=JSON`);
-        if (response.ok) {
-          const data = await response.json();
-          if (data && data.rates && data.rates[0]) {
-            doc.exchangeRate = data.rates[0].mid;
-            doc.exchangeDate = dateStr;
-            const originalGross = parseLocaleNumber(doc.originalAmount) || 0;
-            const originalVat = parseLocaleNumber(doc.originalVatAmount) || 0;
-            doc.grossAmount = Math.round((originalGross * doc.exchangeRate) * 100) / 100;
-            doc.vatAmount = Math.round((originalVat * doc.exchangeRate) * 100) / 100;
-            foundRate = true;
-          }
-        }
-      } catch (err) {
-        // ignore
-      }
-      if (!foundRate) {
-        dateObj.setDate(dateObj.getDate() - 1);
-        while (dateObj.getDay() === 0 || dateObj.getDay() === 6) {
-          dateObj.setDate(dateObj.getDate() - 1);
-        }
-        attempts++;
-      }
+    const rateRes = await fetchNbpRateBeforeDate(currencyToUse, baseDate);
+    if (rateRes) {
+      doc.exchangeRate = rateRes.rate;
+      doc.exchangeDate = rateRes.date;
+      const originalGross = parseLocaleNumber(doc.originalAmount) || 0;
+      const originalVat = parseLocaleNumber(doc.originalVatAmount) || 0;
+      doc.grossAmount = Math.round(originalGross * doc.exchangeRate * 100) / 100;
+      doc.vatAmount = Math.round(originalVat * doc.exchangeRate * 100) / 100;
     }
     this.recalculateTotals();
   }

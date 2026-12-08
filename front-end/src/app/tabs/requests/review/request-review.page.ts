@@ -3,7 +3,6 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { AlertController, ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { AttachmentFile, FinancialRequest, RequestStatus } from '@models/financial-request.model';
-import { AppPermission, UsersOriginDisplayOptions } from '@models/configurations.model';
 import { User } from '@models/user.model';
 import { RequestsService } from '../../../services/requests.service';
 import { AppService } from '../../../app.service';
@@ -11,7 +10,12 @@ import { NavigationHistoryService } from '../../../services/navigation-history.s
 import { MediaService } from '../../../common/media.service';
 import { MarkPaidModalComponent } from '../markPaidModal.component';
 import { UserDetailsModalComponent } from '../../configurations/userDetailsModal.component';
-import { resolveRequestIdFromRoute } from '../utils/request-route.util';
+import { copyTextToClipboard } from '../../../utils/clipboard-utils';
+import {
+  buildRequestRouteCommands,
+  getRequestOriginLabel,
+  resolveRequestIdFromRoute
+} from '../utils/request-route.util';
 
 @Component({
   selector: 'app-request-review',
@@ -27,26 +31,11 @@ export class RequestReviewPage implements OnInit {
   private loadPromise: Promise<void> | null = null;
 
   public get canManage(): boolean {
-    const user = this.appService.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.hasPermission(AppPermission.REQUESTS.PARENT) ||
-      user.hasPermission(AppPermission.REQUESTS.MANAGE)
-    );
+    return this.requestsService.canManageRequests();
   }
 
   public get canExport(): boolean {
-    const user = this.appService.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.isAuditor ||
-      user.hasPermission(AppPermission.REQUESTS.PARENT) ||
-      user.hasPermission(AppPermission.REQUESTS.EXPORT)
-    );
+    return this.requestsService.canExportRequests();
   }
 
   constructor(
@@ -153,13 +142,8 @@ export class RequestReviewPage implements OnInit {
       this.router.navigate(['/t/requests']);
       return;
     }
-    const [seq, year] = idToUse.split('/');
     const extras = replaceUrl ? { replaceUrl: true } : undefined;
-    if (year && seq) {
-      this.router.navigate(['/t/requests/view', year, seq], extras);
-    } else {
-      this.router.navigate(['/t/requests/view', encodeURIComponent(idToUse)], extras);
-    }
+    this.router.navigate(buildRequestRouteCommands('view', idToUse), extras);
   }
 
   public goBack(): void {
@@ -201,24 +185,7 @@ export class RequestReviewPage implements OnInit {
   }
 
   public getSubmitterSection(): string {
-    if (!this.request) return '';
-    const displayOption = this.appService.configurations?.usersOriginDisplay || UsersOriginDisplayOptions.BOTH;
-    if (typeof this.request.getOrigin === 'function') {
-      const origin = this.request.getOrigin(displayOption);
-      if (origin) return origin;
-    }
-    if (typeof this.request.getSectionOrCountry === 'function') {
-      return this.request.getSectionOrCountry(displayOption);
-    }
-    const cleanSection = this.request.section?.trim();
-    const cleanCountry = this.request.country?.trim();
-    if (displayOption === UsersOriginDisplayOptions.COUNTRY) return cleanCountry || '';
-    if (displayOption === UsersOriginDisplayOptions.SECTION) return cleanSection || '';
-    if (cleanCountry && cleanSection) {
-      if (cleanCountry === cleanSection) return cleanSection;
-      return `${cleanCountry} - ${cleanSection}`;
-    }
-    return cleanSection || cleanCountry || '';
+    return getRequestOriginLabel(this.request, this.appService.configurations?.usersOriginDisplay);
   }
 
   public exportCurrentRequest(): void {
@@ -240,15 +207,12 @@ export class RequestReviewPage implements OnInit {
 
   public async copyToClipboard(text?: string, fieldName = ''): Promise<void> {
     if (!text) return;
-    try {
-      await navigator.clipboard.writeText(text);
+    if (await copyTextToClipboard(text)) {
       this.copiedField = fieldName;
       setTimeout(() => {
         if (this.copiedField === fieldName) this.copiedField = null;
       }, 2000);
       this.showToast('COMMON.COPY_SUCCESS', 'medium');
-    } catch {
-      // Fallback
     }
   }
 

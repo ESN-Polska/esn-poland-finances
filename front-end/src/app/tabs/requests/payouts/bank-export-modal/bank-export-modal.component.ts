@@ -6,8 +6,7 @@ import { AppService } from '@app/app.service';
 import {
   BankTransactionItem,
   RequestsService,
-  cleanPolishBankAccount,
-  transliteratePolishToAscii
+  cleanPolishBankAccount
 } from '@app/services/requests.service';
 
 @Component({

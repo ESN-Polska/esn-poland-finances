@@ -2,14 +2,17 @@ import { Component, OnInit } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AlertController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
-import { AttachmentFile, FinancialRequest, RequestStatus } from '@models/financial-request.model';
-import { AppPermission, UsersOriginDisplayOptions } from '@models/configurations.model';
+import { AttachmentFile, FinancialRequest } from '@models/financial-request.model';
 import { RequestsService } from '../../../services/requests.service';
 import { AppService } from '../../../app.service';
 import { NavigationHistoryService } from '../../../services/navigation-history.service';
 import { MediaService } from '../../../common/media.service';
 import { formatIbanDisplay } from '../../../utils/bank-utils';
-import { resolveRequestIdFromRoute } from '../utils/request-route.util';
+import {
+  buildRequestRouteCommands,
+  getRequestOriginLabel,
+  resolveRequestIdFromRoute
+} from '../utils/request-route.util';
 
 @Component({
   selector: 'app-request-view',
@@ -23,40 +26,15 @@ export class RequestViewPage implements OnInit {
   private loadPromise: Promise<void> | null = null;
 
   public get canManage(): boolean {
-    const user = this.appService.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.hasPermission(AppPermission.REQUESTS.PARENT) ||
-      user.hasPermission(AppPermission.REQUESTS.MANAGE)
-    );
+    return this.requestsService.canManageRequests();
   }
 
   public get canExport(): boolean {
-    const user = this.appService.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.isAuditor ||
-      user.hasPermission(AppPermission.REQUESTS.PARENT) ||
-      user.hasPermission(AppPermission.REQUESTS.EXPORT)
-    );
+    return this.requestsService.canExportRequests();
   }
 
   public get canViewAll(): boolean {
-    const user = this.appService.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.isAuditor ||
-      user.hasPermission(AppPermission.REQUESTS.VIEW_ALL) ||
-      user.hasPermission(AppPermission.REQUESTS.MANAGE) ||
-      user.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
-      user.hasPermission(AppPermission.REQUESTS.PARENT)
-    );
+    return this.requestsService.canViewAllRequests();
   }
 
   public get isAuditorOnly(): boolean {
@@ -148,24 +126,7 @@ export class RequestViewPage implements OnInit {
   }
 
   public getSubmitterSection(): string {
-    if (!this.request) return '';
-    const displayOption = this.appService.configurations?.usersOriginDisplay || UsersOriginDisplayOptions.BOTH;
-    if (typeof this.request.getOrigin === 'function') {
-      const origin = this.request.getOrigin(displayOption);
-      if (origin) return origin;
-    }
-    if (typeof this.request.getSectionOrCountry === 'function') {
-      return this.request.getSectionOrCountry(displayOption);
-    }
-    const cleanSection = this.request.section?.trim();
-    const cleanCountry = this.request.country?.trim();
-    if (displayOption === UsersOriginDisplayOptions.COUNTRY) return cleanCountry || '';
-    if (displayOption === UsersOriginDisplayOptions.SECTION) return cleanSection || '';
-    if (cleanCountry && cleanSection) {
-      if (cleanCountry === cleanSection) return cleanSection;
-      return `${cleanCountry} - ${cleanSection}`;
-    }
-    return cleanSection || cleanCountry || '';
+    return getRequestOriginLabel(this.request, this.appService.configurations?.usersOriginDisplay);
   }
 
   public canEdit(): boolean {
@@ -182,12 +143,7 @@ export class RequestViewPage implements OnInit {
 
   public editRequest(): void {
     if (!this.request || !this.canEdit()) return;
-    const [seq, year] = this.request.requestId.split('/');
-    if (year && seq) {
-      this.router.navigate(['/t/requests/edit', year, seq]);
-    } else {
-      this.router.navigate(['/t/requests/edit', encodeURIComponent(this.request.requestId)]);
-    }
+    this.router.navigate(buildRequestRouteCommands('edit', this.request.requestId));
   }
 
   public async confirmDeleteDraft(): Promise<void> {
@@ -235,12 +191,7 @@ export class RequestViewPage implements OnInit {
 
   public goToReview(): void {
     if (!this.request || !this.canManage) return;
-    const [seq, year] = this.request.requestId.split('/');
-    if (year && seq) {
-      this.router.navigate(['/t/requests/review', year, seq]);
-    } else {
-      this.router.navigate(['/t/requests/review', encodeURIComponent(this.request.requestId)]);
-    }
+    this.router.navigate(buildRequestRouteCommands('review', this.request.requestId));
   }
 
   public getPaymentConfirmations(): AttachmentFile[] {

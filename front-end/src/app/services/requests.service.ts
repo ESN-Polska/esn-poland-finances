@@ -1,9 +1,7 @@
 import { Injectable } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
 import { Storage } from '@ionic/storage-angular';
 import { BehaviorSubject, Observable } from 'rxjs';
 import { IDEAApiService } from '@idea-ionic/common';
-import { environment as env } from '@env';
 import {
   AttachmentFile,
   FinancialRequest,
@@ -16,10 +14,9 @@ import {
   CsvExportSettings,
   DEFAULT_CSV_EXPORT_SETTINGS,
   BankExportSettings,
-  DEFAULT_BANK_EXPORT_SETTINGS,
-  BankExportElixirType,
-  BankExportGrouping
+  DEFAULT_BANK_EXPORT_SETTINGS
 } from '@models/configurations.model';
+import { User } from '@models/user.model';
 import { AppService } from '../app.service';
 import { parseLocaleNumber } from '../utils/number-utils';
 
@@ -181,6 +178,7 @@ export function formatBankTransferTitle(
 }
 
 const REQUESTS_STORAGE_KEY = 'financial_requests_list';
+const ALL_REQUESTS_STORAGE_KEY = 'financial_requests_all_list';
 const SEQUENCE_STORAGE_KEY = 'financial_requests_seq_';
 
 @Injectable({
@@ -193,10 +191,74 @@ export class RequestsService {
 
   constructor(
     private storage: Storage,
-    private http: HttpClient,
     private api: IDEAApiService,
     private appService: AppService
   ) {}
+
+  public canViewAllRequests(user: User | null | undefined = this.appService.currentUser): boolean {
+    if (!user) return false;
+    return Boolean(
+      user.isAdministrator ||
+        user.isManager ||
+        user.isAuditor ||
+        user.hasPermission(AppPermission.REQUESTS.VIEW_ALL) ||
+        user.hasPermission(AppPermission.REQUESTS.MANAGE) ||
+        user.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
+        user.hasPermission(AppPermission.REQUESTS.PARENT)
+    );
+  }
+
+  public canManageRequests(user: User | null | undefined = this.appService.currentUser): boolean {
+    if (!user) return false;
+    return Boolean(
+      user.isAdministrator ||
+        user.isManager ||
+        user.hasPermission(AppPermission.REQUESTS.PARENT) ||
+        user.hasPermission(AppPermission.REQUESTS.MANAGE)
+    );
+  }
+
+  public canExportRequests(user: User | null | undefined = this.appService.currentUser): boolean {
+    if (!user) return false;
+    return Boolean(
+      user.isAdministrator ||
+        user.isManager ||
+        user.isAuditor ||
+        user.hasPermission(AppPermission.REQUESTS.PARENT) ||
+        user.hasPermission(AppPermission.REQUESTS.EXPORT)
+    );
+  }
+
+  public canAccessPayouts(user: User | null | undefined = this.appService.currentUser): boolean {
+    if (!user) return false;
+    return Boolean(
+      user.isAdministrator ||
+        user.isManager ||
+        user.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
+        user.hasPermission(AppPermission.REQUESTS.PARENT)
+    );
+  }
+
+  public canManagePayouts(user: User | null | undefined = this.appService.currentUser): boolean {
+    if (!user) return false;
+    return Boolean(
+      user.isAdministrator ||
+        user.isManager ||
+        user.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
+        user.hasPermission(AppPermission.REQUESTS.MANAGE) ||
+        user.hasPermission(AppPermission.REQUESTS.PARENT)
+    );
+  }
+
+  public canConfigureBankExports(user: User | null | undefined = this.appService.currentUser): boolean {
+    if (!user) return false;
+    return Boolean(
+      user.isAdministrator ||
+        user.hasPermission(AppPermission.CONFIGURATIONS.EXPORTS) ||
+        user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS) ||
+        user.hasPermission(AppPermission.CONFIGURATIONS.PARENT)
+    );
+  }
 
   private async initStorage(): Promise<Storage> {
     if (!this._storage) {
@@ -262,17 +324,7 @@ export class RequestsService {
    * Loads all requests across all users (for managers, auditors, and administrators)
    */
   public async loadAllRequests(): Promise<FinancialRequest[]> {
-    const user = this.appService.currentUser;
-    const canViewAll =
-      user?.isAdministrator ||
-      user?.isManager ||
-      user?.isAuditor ||
-      user?.hasPermission(AppPermission.REQUESTS.VIEW_ALL) ||
-      user?.hasPermission(AppPermission.REQUESTS.MANAGE) ||
-      user?.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
-      user?.hasPermission(AppPermission.REQUESTS.PARENT);
-
-    if (!canViewAll) {
+    if (!this.canViewAllRequests()) {
       return [];
     }
 
@@ -281,7 +333,7 @@ export class RequestsService {
       if (Array.isArray(apiRequests)) {
         const mapped = apiRequests.map((r) => new FinancialRequest(r));
         const storage = await this.initStorage();
-        await storage.set(REQUESTS_STORAGE_KEY, apiRequests);
+        await storage.set(ALL_REQUESTS_STORAGE_KEY, apiRequests);
         return mapped;
       }
     } catch (err: any) {
@@ -291,7 +343,7 @@ export class RequestsService {
     }
 
     const storage = await this.initStorage();
-    const rawList: any[] = (await storage.get(REQUESTS_STORAGE_KEY)) || [];
+    const rawList: any[] = (await storage.get(ALL_REQUESTS_STORAGE_KEY)) || [];
     return rawList
       .filter((r) => (r.status || '').toUpperCase() !== 'DRAFT')
       .map((r) => new FinancialRequest(r))
@@ -315,14 +367,7 @@ export class RequestsService {
         currentUser.preferredUsername?.toLowerCase() === cleanTarget ||
         currentUser.email?.toLowerCase() === cleanTarget);
 
-    const canViewAll =
-      currentUser?.isAdministrator ||
-      currentUser?.isManager ||
-      currentUser?.isAuditor ||
-      currentUser?.hasPermission(AppPermission.REQUESTS.VIEW_ALL) ||
-      currentUser?.hasPermission(AppPermission.REQUESTS.MANAGE) ||
-      currentUser?.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
-      currentUser?.hasPermission(AppPermission.REQUESTS.PARENT);
+    const canViewAll = this.canViewAllRequests(currentUser);
 
     if (!canViewAll && !isSelf) {
       return { requests: [], accessDenied: true };
@@ -406,13 +451,7 @@ export class RequestsService {
 
       if (updatedRaw) {
         const updatedReq = new FinancialRequest(updatedRaw);
-        const storage = await this.initStorage();
-        const rawList: any[] = (await storage.get(REQUESTS_STORAGE_KEY)) || [];
-        const idx = rawList.findIndex((r) => r.requestId === requestId);
-        if (idx >= 0) {
-          rawList[idx] = updatedRaw;
-          await storage.set(REQUESTS_STORAGE_KEY, rawList);
-        }
+        await this.updateRequestInCache(updatedRaw);
         await this.loadMyRequests();
         return updatedReq;
       }
@@ -500,8 +539,7 @@ export class RequestsService {
       updatedAt: now
     };
 
-    rawList[idx] = updatedData;
-    await storage.set(REQUESTS_STORAGE_KEY, rawList);
+    await this.updateRequestInCache(updatedData);
     await this.loadMyRequests();
     return new FinancialRequest(updatedData);
   }
@@ -519,11 +557,6 @@ export class RequestsService {
   ): Promise<FinancialRequest> {
     const now = new Date().toISOString();
     const allDocs = request.documents ? JSON.parse(JSON.stringify(request.documents)) : [];
-
-    const confirmations: AttachmentFile[] = paymentConfirmationAttachments?.length
-      ? paymentConfirmationAttachments
-      : (paymentConfirmationAttachment ? [paymentConfirmationAttachment] : []);
-    const primaryConfirmation = confirmations[0] || paymentConfirmationAttachment;
 
     // If paymentConfirmationAttachments array was explicitly provided (e.g. managed in modal),
     // respect the user's full list (including additions and removals). Otherwise merge.
@@ -865,10 +898,6 @@ export class RequestsService {
       const year = req.year || new Date(req.createdAt).getFullYear();
       const applicantName = req.accountHolderName || req.userDisplayName || '';
       const applicantAddress = req.accountHolderAddress || '';
-      const isEur = (req.currency === 'EUR');
-      const applicantAccount = isEur && req.ibanEUR ? req.ibanEUR : (req.iban || req.ibanEUR || '');
-      const applicantSwift = isEur ? (req.ibanEUR ? (req.swiftBicEUR || '') : (req.swiftBic || '')) : (req.swiftBic || '');
-      const cleanAppAccount = cleanPolishBankAccount(applicantAccount);
 
       if (req.requestType === 'INVOICE_REIMBURSEMENT') {
         const allDocs = req.documents || [];
@@ -1283,17 +1312,12 @@ export class RequestsService {
     }
 
     const user = this.appService.currentUser;
-    const canViewAll =
-      user?.isAdministrator ||
-      user?.isManager ||
-      user?.isAuditor ||
-      user?.hasPermission(AppPermission.REQUESTS.VIEW_ALL) ||
-      user?.hasPermission(AppPermission.REQUESTS.MANAGE) ||
-      user?.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
-      user?.hasPermission(AppPermission.REQUESTS.PARENT);
+    const canViewAll = this.canViewAllRequests(user);
 
     const storage = await this.initStorage();
-    const rawList: any[] = (await storage.get(REQUESTS_STORAGE_KEY)) || [];
+    const myList: any[] = (await storage.get(REQUESTS_STORAGE_KEY)) || [];
+    const allList: any[] = canViewAll ? (await storage.get(ALL_REQUESTS_STORAGE_KEY)) || [] : [];
+    const rawList = [...myList, ...allList];
     const found = rawList.find(
       (r) => r.requestId === requestId || r.requestId === decodeURIComponent(requestId)
     );
@@ -1310,17 +1334,38 @@ export class RequestsService {
     return reqInstance;
   }
 
-  private async updateRequestInCache(req: FinancialRequest): Promise<void> {
+  private async updateRequestInCache(req: { requestId?: string }): Promise<void> {
+    if (!req?.requestId) return;
     try {
       const storage = await this.initStorage();
-      const rawList: any[] = (await storage.get(REQUESTS_STORAGE_KEY)) || [];
-      const idx = rawList.findIndex((r) => r.requestId === req.requestId);
-      if (idx >= 0) {
-        rawList[idx] = req;
-      } else {
-        rawList.unshift(req);
+      for (const key of [REQUESTS_STORAGE_KEY, ALL_REQUESTS_STORAGE_KEY]) {
+        const rawList: any[] = await storage.get(key);
+        if (!Array.isArray(rawList) && key === ALL_REQUESTS_STORAGE_KEY) continue;
+        const list = Array.isArray(rawList) ? rawList : [];
+        const idx = list.findIndex((r) => r.requestId === req.requestId);
+        if (idx >= 0) {
+          list[idx] = req;
+        } else if (key === REQUESTS_STORAGE_KEY) {
+          list.unshift(req);
+        }
+        await storage.set(key, list);
       }
-      await storage.set(REQUESTS_STORAGE_KEY, rawList);
+    } catch {
+      // Ignore cache errors
+    }
+  }
+
+  private async removeRequestFromCache(requestId: string): Promise<void> {
+    try {
+      const storage = await this.initStorage();
+      for (const key of [REQUESTS_STORAGE_KEY, ALL_REQUESTS_STORAGE_KEY]) {
+        const rawList: any[] = await storage.get(key);
+        if (!Array.isArray(rawList)) continue;
+        const nextList = rawList.filter((r) => r.requestId !== requestId);
+        if (nextList.length !== rawList.length) {
+          await storage.set(key, nextList);
+        }
+      }
     } catch {
       // Ignore cache errors
     }
@@ -1632,15 +1677,7 @@ export class RequestsService {
       }
     }
 
-    const storage = await this.initStorage();
-    const rawList: any[] = (await storage.get(REQUESTS_STORAGE_KEY)) || [];
-    const targetIndex = rawList.findIndex((r) => r.requestId === requestId);
-
-    if (targetIndex >= 0) {
-      rawList.splice(targetIndex, 1);
-      await storage.set(REQUESTS_STORAGE_KEY, rawList);
-    }
-
+    await this.removeRequestFromCache(requestId);
     await this.loadMyRequests();
     return true;
   }

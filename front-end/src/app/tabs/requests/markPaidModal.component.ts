@@ -3,6 +3,7 @@ import { ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { AttachmentFile, FinancialRequest } from '@models/financial-request.model';
 import { BankTransactionItem } from '@app/services/requests.service';
+import { AppService } from '@app/app.service';
 import { MediaService } from '../../common/media.service';
 
 @Component({
@@ -596,7 +597,8 @@ export class MarkPaidModalComponent implements OnInit {
     private modalCtrl: ModalController,
     private toastCtrl: ToastController,
     private translate: TranslateService,
-    private mediaService: MediaService
+    private mediaService: MediaService,
+    private app: AppService
   ) {}
 
   ngOnInit(): void {
@@ -629,11 +631,12 @@ export class MarkPaidModalComponent implements OnInit {
     const files: FileList = event?.target?.files;
     if (!files || files.length === 0) return;
 
-    const maxSize = 50 * 1024 * 1024;
+    const maxSizeMb = this.app.getMaxFileUploadSizeMB();
+    const maxSize = maxSizeMb * 1024 * 1024;
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
       if (file.size > maxSize) {
-        this.showToast('REQUESTS.FILE_TOO_LARGE', 'warning');
+        this.showToast('REQUESTS.VALIDATION.FILE_TOO_LARGE', 'warning', { max: `${maxSizeMb}MB` });
         continue;
       }
       if (
@@ -733,8 +736,8 @@ export class MarkPaidModalComponent implements OnInit {
     );
   }
 
-  private async showToast(messageKey: string, color: string): Promise<void> {
-    const msg = this.translate.instant(messageKey);
+  private async showToast(messageKey: string, color: string, params?: Record<string, unknown>): Promise<void> {
+    const msg = this.translate.instant(messageKey, params);
     const toast = await this.toastCtrl.create({
       message: msg && msg !== messageKey ? msg : messageKey,
       duration: 3500,

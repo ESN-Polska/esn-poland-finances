@@ -3,9 +3,8 @@ import { Router } from '@angular/router';
 import { AlertController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { FinancialRequest, RequestStatus } from '@models/financial-request.model';
-import { AppPermission } from '@models/configurations.model';
 import { RequestsService } from '../../services/requests.service';
-import { AppService } from '../../app.service';
+import { buildRequestRouteCommands } from './utils/request-route.util';
 
 @Component({
   selector: 'app-requests-tab',
@@ -32,17 +31,7 @@ export class RequestsPage implements OnInit {
   ];
 
   public get canAccessManage(): boolean {
-    const user = this.appService.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.isAuditor ||
-      user.hasPermission(AppPermission.REQUESTS.VIEW_ALL) ||
-      user.hasPermission(AppPermission.REQUESTS.MANAGE) ||
-      user.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
-      user.hasPermission(AppPermission.REQUESTS.PARENT)
-    );
+    return this.requestsService.canViewAllRequests();
   }
 
   public get isFiltered(): boolean {
@@ -67,8 +56,7 @@ export class RequestsPage implements OnInit {
     private alertCtrl: AlertController,
     private toastCtrl: ToastController,
     private translate: TranslateService,
-    private requestsService: RequestsService,
-    private appService: AppService
+    private requestsService: RequestsService
   ) {}
 
   public async ngOnInit(): Promise<void> {
@@ -184,21 +172,11 @@ export class RequestsPage implements OnInit {
   }
 
   public viewRequest(requestId: string): void {
-    const [seq, year] = requestId.split('/');
-    if (year && seq) {
-      this.router.navigate(['/t/requests/view', year, seq]);
-    } else {
-      this.router.navigate(['/t/requests/view', encodeURIComponent(requestId)]);
-    }
+    this.router.navigate(buildRequestRouteCommands('view', requestId));
   }
 
   public editRequest(requestId: string): void {
-    const [seq, year] = requestId.split('/');
-    if (year && seq) {
-      this.router.navigate(['/t/requests/edit', year, seq]);
-    } else {
-      this.router.navigate(['/t/requests/edit', encodeURIComponent(requestId)]);
-    }
+    this.router.navigate(buildRequestRouteCommands('edit', requestId));
   }
 
   public async confirmDelete(requestId: string): Promise<void> {
@@ -225,7 +203,7 @@ export class RequestsPage implements OnInit {
               await toast.present();
             } catch (err: any) {
               const toast = await this.toastCtrl.create({
-                message: err.message || 'Failed to delete request',
+                message: err?.message || this.translate.instant('REQUESTS.DELETE_ERROR'),
                 duration: 3000,
                 color: 'danger'
               });
