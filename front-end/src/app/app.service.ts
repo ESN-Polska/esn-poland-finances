@@ -8,7 +8,13 @@ import { ToastController } from '@ionic/angular';
 import { IDEAApiService } from '@idea-ionic/common';
 
 import { environment as env } from '@env';
-import { User, UserDefaultBankDetails } from '@models/user.model';
+import {
+  buildUserBankDetailsFromAccounts,
+  normalizeUserBankDetails,
+  User,
+  UserDefaultBankDetails,
+  UserSavedBankAccount
+} from '@models/user.model';
 import {
   ALL_APP_PERMISSIONS,
   BASE_AUDITOR_PERMISSIONS,
@@ -272,39 +278,70 @@ export class AppService {
 
   public async updateCurrentUserRecord(userRecord: any): Promise<void> {
     if (!this.currentUser) return;
-    const current = this.currentUser;
-    current.load(userRecord);
+    const isImpersonatedSelf = this.isImpersonating && userRecord === this.currentUser;
+    const targetUser = this.isImpersonating && this.originalUser ? this.originalUser : this.currentUser;
+
+    const preservedRoles = isImpersonatedSelf
+      ? {
+          isAdministrator: targetUser.isAdministrator,
+          isManager: targetUser.isManager,
+          isAuditor: targetUser.isAuditor,
+          canManageFinances: targetUser.canManageFinances,
+          permissions: [...(targetUser.permissions || [])],
+          customRoleIds: [...(targetUser.customRoleIds || [])],
+          roleAssignmentSources: [...(targetUser.roleAssignmentSources || [])]
+        }
+      : null;
+
+    targetUser.load(userRecord);
     if (userRecord?.primarySectionChosen !== undefined) {
-      current.primarySectionChosen = Boolean(userRecord.primarySectionChosen);
+      targetUser.primarySectionChosen = Boolean(userRecord.primarySectionChosen);
     }
-    if ((this.configurations as any)?._hasRoleDefinitions || current.isGuest) {
-      User.applyConfigurationPermissions(current, this.configurations);
+    if (preservedRoles) {
+      targetUser.isAdministrator = preservedRoles.isAdministrator;
+      targetUser.isManager = preservedRoles.isManager;
+      targetUser.isAuditor = preservedRoles.isAuditor;
+      targetUser.canManageFinances = preservedRoles.canManageFinances;
+      targetUser.permissions = preservedRoles.permissions;
+      targetUser.customRoleIds = preservedRoles.customRoleIds;
+      targetUser.roleAssignmentSources = preservedRoles.roleAssignmentSources;
     }
-    const userId = current.userId?.toLowerCase();
-    if (current.defaultBankDetails && this._storage) {
+    if ((this.configurations as any)?._hasRoleDefinitions || targetUser.isGuest) {
+      User.applyConfigurationPermissions(targetUser, this.configurations);
+    }
+
+    const userId = targetUser.userId?.toLowerCase();
+    if (targetUser.defaultBankDetails && this._storage) {
       if (userId) {
-        await this._storage.set(`${DEFAULT_BANK_KEY}_${userId}`, current.defaultBankDetails);
+        await this._storage.set(`${DEFAULT_BANK_KEY}_${userId}`, targetUser.defaultBankDetails);
         await this._storage.remove(DEFAULT_BANK_KEY);
       } else {
-        await this._storage.set(DEFAULT_BANK_KEY, current.defaultBankDetails);
+        await this._storage.set(DEFAULT_BANK_KEY, targetUser.defaultBankDetails);
       }
-    } else if (!current.defaultBankDetails && this._storage) {
+    } else if (!targetUser.defaultBankDetails && this._storage) {
       if (userId) {
         await this._storage.remove(`${DEFAULT_BANK_KEY}_${userId}`);
       }
       await this._storage.remove(DEFAULT_BANK_KEY);
     }
-    if (this.originalUser) {
-      this.originalUser.load(userRecord);
-      if (userRecord?.primarySectionChosen !== undefined) {
-        this.originalUser.primarySectionChosen = Boolean(userRecord.primarySectionChosen);
-      }
-      if ((this.configurations as any)?._hasRoleDefinitions || this.originalUser.isGuest) {
-        User.applyConfigurationPermissions(this.originalUser, this.configurations);
-      }
+
+    await this._storage?.set(USER_KEY, JSON.parse(JSON.stringify(targetUser)));
+
+    if (!this.currentUser) return;
+
+    if (this.isImpersonating && this.originalUser) {
+      const activeImpersonated = this.currentUser;
+      const impersonated = new User(this.originalUser);
+      impersonated.isAdministrator = false;
+      impersonated.isManager = activeImpersonated.isManager;
+      impersonated.isAuditor = activeImpersonated.isAuditor;
+      impersonated.canManageFinances = activeImpersonated.canManageFinances;
+      impersonated.permissions = [...(activeImpersonated.permissions || [])];
+      impersonated.customRoleIds = [...(activeImpersonated.customRoleIds || [])];
+      this.userSubject.next(impersonated);
+    } else {
+      this.userSubject.next(targetUser);
     }
-    await this._storage?.set(USER_KEY, JSON.parse(JSON.stringify(current)));
-    this.userSubject.next(current);
   }
 
   public async refreshUserProfile(userId?: string): Promise<User | null> {
@@ -741,8 +778,9 @@ export class AppService {
     if (!this._storage) await this.init();
 
     // 1. If currentUser already has defaultBankDetails from backend, prefer it
-    if (this.currentUser?.defaultBankDetails && (this.currentUser.defaultBankDetails.pln || this.currentUser.defaultBankDetails.eur)) {
-      return this.currentUser.defaultBankDetails;
+    const fromUser = normalizeUserBankDetails(this.currentUser?.defaultBankDetails);
+    if (fromUser) {
+      return fromUser;
     }
 
     const userId = this.currentUser?.userId;
@@ -761,55 +799,52 @@ export class AppService {
 
     if (!stored) return null;
 
-    // 4. Normalize legacy flat format if present
-    if (!stored.pln && !stored.eur && (stored.iban || stored.accountHolderName)) {
-      const normalized: UserDefaultBankDetails = {
-        pln: {
-          accountHolderName: stored.accountHolderName || '',
-          accountHolderAddress: stored.accountHolderAddress || '',
-          iban: stored.iban || '',
-          swiftBic: stored.swiftBic || '',
-          accountType: stored.accountType || (stored.swiftBic ? 'INTERNATIONAL' : 'DOMESTIC')
-        }
-      };
-      return normalized;
-    }
-
-    return stored;
+    // 4. Normalize legacy or multi-account format
+    return normalizeUserBankDetails(stored) || null;
   }
 
-  public async saveDefaultBankDetails(details: UserDefaultBankDetails | null): Promise<void> {
+  public async saveDefaultBankDetails(details: UserDefaultBankDetails | null): Promise<UserDefaultBankDetails | null> {
     if (!this._storage) await this.init();
 
+    const normalized = details ? normalizeUserBankDetails(details) || null : null;
     const userId = this.currentUser?.userId;
 
     // 1. Persist directly to backend first (server-authoritative)
     if (userId && !this.currentUser?.isGuest) {
       const updatedRaw = await this.api.patchResource(['users', encodeURIComponent(userId.toLowerCase())], {
-        body: { defaultBankDetails: details }
+        body: { defaultBankDetails: normalized }
       });
       if (updatedRaw) {
         await this.updateCurrentUserRecord(updatedRaw);
-        return;
+        return this.currentUser?.defaultBankDetails || null;
       }
     }
 
     // 2. Fallback for guest or offline mode
     if (this.currentUser) {
-      this.currentUser.defaultBankDetails = details || undefined;
+      this.currentUser.defaultBankDetails = normalized || undefined;
       await this.updateCurrentUserRecord(this.currentUser);
+    } else {
+      await this.syncStoredDefaultBankDetails(normalized);
     }
+    return normalized;
+  }
+
+  public async saveBankAccounts(accounts: UserSavedBankAccount[]): Promise<UserDefaultBankDetails | null> {
+    const payload = buildUserBankDetailsFromAccounts(accounts);
+    return this.saveDefaultBankDetails(payload);
   }
 
   public async syncStoredDefaultBankDetails(details: UserDefaultBankDetails | null): Promise<void> {
     if (!this._storage) await this.init();
+    const normalized = details ? normalizeUserBankDetails(details) || null : null;
     const userId = this.currentUser?.userId?.toLowerCase();
-    if (details && (details.pln || details.eur)) {
+    if (normalized) {
       if (userId) {
-        await this._storage?.set(`${DEFAULT_BANK_KEY}_${userId}`, details);
+        await this._storage?.set(`${DEFAULT_BANK_KEY}_${userId}`, normalized);
         await this._storage?.remove(DEFAULT_BANK_KEY);
       } else {
-        await this._storage?.set(DEFAULT_BANK_KEY, details);
+        await this._storage?.set(DEFAULT_BANK_KEY, normalized);
       }
     } else {
       if (userId) {

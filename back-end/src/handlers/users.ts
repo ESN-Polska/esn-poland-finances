@@ -1,6 +1,6 @@
 import { DynamoDB, HandledError, ResourceController } from 'idea-aws';
 import { AppPermission, Configurations } from '../models/configurations.model';
-import { User } from '../models/user.model';
+import { normalizeUserBankDetails, User } from '../models/user.model';
 import { getDdbRecordOrNull } from '../utils/ddbHelpers';
 import { findCountryMatch, getCountriesLibrary } from '../services/esnCountries';
 
@@ -347,41 +347,9 @@ class UsersRC extends ResourceController {
       if (this.body.defaultBankDetails === null) {
         delete userRecord.defaultBankDetails;
       } else if (typeof this.body.defaultBankDetails === 'object') {
-        const cleanAccount = (acc: any) => {
-          if (!acc || typeof acc !== 'object') return undefined;
-          const cleaned: any = {};
-          if (acc.accountHolderName !== undefined && String(acc.accountHolderName || '').trim()) {
-            cleaned.accountHolderName = String(acc.accountHolderName).trim();
-          }
-          if (acc.accountHolderAddress !== undefined && String(acc.accountHolderAddress || '').trim()) {
-            cleaned.accountHolderAddress = String(acc.accountHolderAddress).trim();
-          }
-          if (acc.iban !== undefined && String(acc.iban || '').trim()) {
-            cleaned.iban = String(acc.iban).replace(/\s+/g, '').toUpperCase();
-          }
-          if (acc.swiftBic !== undefined && String(acc.swiftBic || '').trim()) {
-            cleaned.swiftBic = String(acc.swiftBic).trim().toUpperCase();
-          }
-          if (acc.accountType === 'DOMESTIC' || acc.accountType === 'INTERNATIONAL') {
-            cleaned.accountType = acc.accountType;
-          } else if (cleaned.iban) {
-            cleaned.accountType = (cleaned.swiftBic || (/^[A-Za-z]{2}/.test(cleaned.iban) && !cleaned.iban.startsWith('PL')))
-              ? 'INTERNATIONAL'
-              : 'DOMESTIC';
-          }
-          if (cleaned.accountType === 'DOMESTIC') {
-            delete cleaned.swiftBic;
-          }
-          return (cleaned.accountHolderName || cleaned.accountHolderAddress || cleaned.iban || cleaned.swiftBic) ? cleaned : undefined;
-        };
-
-        const pln = cleanAccount(this.body.defaultBankDetails.pln);
-        const eur = cleanAccount(this.body.defaultBankDetails.eur);
-        if (pln || eur) {
-          userRecord.defaultBankDetails = {
-            ...(pln ? { pln } : {}),
-            ...(eur ? { eur } : {})
-          };
+        const normalized = normalizeUserBankDetails(this.body.defaultBankDetails);
+        if (normalized) {
+          userRecord.defaultBankDetails = normalized;
         } else {
           delete userRecord.defaultBankDetails;
         }

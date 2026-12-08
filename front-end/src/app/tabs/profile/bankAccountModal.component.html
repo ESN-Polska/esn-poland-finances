@@ -1,0 +1,186 @@
+<ion-header>
+  <ion-toolbar color="ideaToolbar">
+    <ion-buttons slot="start">
+      <ion-button [title]="'COMMON.CLOSE' | translate" (click)="close()">
+        <ion-icon name="close-circle-outline" slot="icon-only"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+    <ion-title>
+      {{ (isEditMode ? 'PROFILE.BANK_MODAL.EDIT_TITLE' : 'PROFILE.BANK_MODAL.ADD_TITLE') | translate }}
+    </ion-title>
+    <ion-buttons slot="end">
+      <ion-button (click)="save()" color="primary" [title]="'COMMON.SAVE' | translate">
+        <ion-icon name="checkmark-circle-outline" slot="icon-only"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="bankModalContent">
+  <form (ngSubmit)="save()" class="bankModalContainer">
+    <div class="modalFormCard">
+      <!-- Currency selector -->
+      <div class="formGroup">
+        <label class="inputLabel">{{ 'COMMON.CURRENCY' | translate }}</label>
+        <div class="currencySegmentBar">
+          <button
+            type="button"
+            class="currencyTabBtn"
+            [class.active]="selectedCurrency === 'PLN'"
+            (click)="setCurrency('PLN')"
+          >
+            <ion-icon name="cash-outline"></ion-icon>
+            <span>PLN</span>
+          </button>
+          <button
+            type="button"
+            class="currencyTabBtn"
+            [class.active]="selectedCurrency === 'EUR'"
+            (click)="setCurrency('EUR')"
+          >
+            <ion-icon name="card-outline"></ion-icon>
+            <span>EUR</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Optional account label / nickname -->
+      <div class="formGroup">
+        <label class="inputLabel">{{ 'PROFILE.BANK_MODAL.LABEL' | translate }}</label>
+        <input
+          type="text"
+          class="formInput"
+          [(ngModel)]="label"
+          name="accountLabel"
+          maxlength="80"
+          [placeholder]="'PROFILE.BANK_MODAL.LABEL_PLACEHOLDER' | translate"
+        />
+        <span class="fieldHint">{{ 'PROFILE.BANK_MODAL.LABEL_HINT' | translate }}</span>
+      </div>
+
+      <!-- Bank account type -->
+      <div class="formGroup">
+        <label class="inputLabel">{{ 'COMMON.BANK_ACCOUNT_TYPE' | translate }}</label>
+        <div class="bankTypeSegment">
+          <button
+            type="button"
+            class="segmentBtn"
+            [class.active]="accountType === 'DOMESTIC'"
+            (click)="setAccountType('DOMESTIC')"
+          >
+            <ion-icon name="home-outline"></ion-icon>
+            {{ 'REQUESTS.BANK_DOMESTIC' | translate }}
+          </button>
+          <button
+            type="button"
+            class="segmentBtn"
+            [class.active]="accountType === 'INTERNATIONAL'"
+            (click)="setAccountType('INTERNATIONAL')"
+          >
+            <ion-icon name="globe-outline"></ion-icon>
+            {{ 'REQUESTS.BANK_INTERNATIONAL' | translate }}
+          </button>
+        </div>
+      </div>
+
+      <!-- Account Holder Name -->
+      <div class="formGroup">
+        <label class="inputLabel">{{ 'REQUESTS.FIELDS.ACCOUNT_HOLDER_NAME' | translate }} *</label>
+        <input
+          type="text"
+          class="formInput"
+          [class.is-invalid]="isFieldInvalid('accountHolderName')"
+          [(ngModel)]="accountHolderName"
+          name="accountHolderName"
+          maxlength="150"
+          [placeholder]="'REQUESTS.FIELDS.ACCOUNT_HOLDER_NAME' | translate"
+        />
+        <span class="errorText" *ngIf="isFieldInvalid('accountHolderName')">
+          {{ 'REQUESTS.VALIDATION.ACCOUNT_HOLDER_REQUIRED' | translate }}
+        </span>
+      </div>
+
+      <!-- Account Holder Address -->
+      <div class="formGroup">
+        <label class="inputLabel">{{ 'REQUESTS.FIELDS.ACCOUNT_HOLDER_ADDRESS' | translate }}</label>
+        <input
+          type="text"
+          class="formInput"
+          [(ngModel)]="accountHolderAddress"
+          name="accountHolderAddress"
+          maxlength="250"
+          [placeholder]="'REQUESTS.FIELDS.ACCOUNT_HOLDER_ADDRESS' | translate"
+        />
+      </div>
+
+      <!-- IBAN & SWIFT -->
+      <div class="formGrid">
+        <div class="formGroup" [class.fullWidth]="accountType === 'DOMESTIC'">
+          <label class="inputLabel">
+            {{ (accountType === 'DOMESTIC' ? 'COMMON.BANK_ACCOUNT_NUMBER' : 'REQUESTS.FIELDS.IBAN') | translate }} *
+          </label>
+          <input
+            type="text"
+            class="formInput font-mono"
+            [class.is-invalid]="isFieldInvalid('iban')"
+            [(ngModel)]="iban"
+            (beforeinput)="onIbanBeforeInput($event)"
+            (paste)="onIbanPaste($event)"
+            (input)="onIbanInput($event)"
+            name="iban"
+            [maxlength]="ibanMaxLength"
+            [placeholder]="accountType === 'DOMESTIC' ? '00 0000 0000 0000 0000 0000 0000' : 'DE00 0000 0000 0000 0000 00'"
+          />
+          <span class="errorText" *ngIf="isFieldInvalid('iban')">
+            {{ (accountType === 'DOMESTIC' ? 'REQUESTS.VALIDATION.INVALID_DOMESTIC_ACCOUNT' : 'REQUESTS.VALIDATION.INVALID_IBAN') | translate }}
+          </span>
+        </div>
+
+        <div class="formGroup" *ngIf="accountType === 'INTERNATIONAL'">
+          <label class="inputLabel">{{ 'REQUESTS.FIELDS.SWIFT_BIC' | translate }} *</label>
+          <input
+            type="text"
+            class="formInput font-mono"
+            [class.is-invalid]="isFieldInvalid('swiftBic')"
+            [(ngModel)]="swiftBic"
+            (input)="onSwiftInput($event)"
+            name="swiftBic"
+            maxlength="11"
+            placeholder="PKOPPLPW"
+          />
+          <span class="errorText" *ngIf="isFieldInvalid('swiftBic')">
+            {{ 'REQUESTS.VALIDATION.INVALID_SWIFT' | translate }}
+          </span>
+        </div>
+      </div>
+
+      <!-- Default account toggle -->
+      <div class="defaultToggleRow">
+        <div class="defaultToggleMeta">
+          <span class="defaultToggleTitle">
+            {{ 'PROFILE.BANK_MODAL.SET_AS_DEFAULT' | translate:{ currency: selectedCurrency } }}
+          </span>
+          <span class="defaultToggleHint">
+            {{ (isOnlyAccountForSelectedCurrency ? 'PROFILE.BANK_MODAL.FIRST_DEFAULT_HINT' : 'PROFILE.BANK_MODAL.SET_AS_DEFAULT_HINT') | translate:{ currency: selectedCurrency } }}
+          </span>
+        </div>
+        <ion-toggle
+          [(ngModel)]="isDefault"
+          name="isDefault"
+          color="primary"
+          [disabled]="isOnlyAccountForSelectedCurrency"
+        ></ion-toggle>
+      </div>
+    </div>
+
+    <div class="modalActions">
+      <ion-button type="button" fill="outline" color="medium" class="cancelBtn" (click)="close()">
+        {{ 'COMMON.CANCEL' | translate }}
+      </ion-button>
+      <ion-button type="submit" class="saveBtn">
+        <ion-icon slot="start" name="save-outline"></ion-icon>
+        {{ 'COMMON.SAVE' | translate }}
+      </ion-button>
+    </div>
+  </form>
+</ion-content>

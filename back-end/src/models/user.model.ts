@@ -20,18 +20,199 @@ export interface UserMembershipGroup {
   name: string;
 }
 
+export type BankAccountCurrency = 'PLN' | 'EUR';
+export type BankAccountType = 'DOMESTIC' | 'INTERNATIONAL';
+
 export interface UserDefaultBankAccount {
   accountHolderName?: string;
   accountHolderAddress?: string;
   iban?: string;
   swiftBic?: string;
-  accountType?: 'DOMESTIC' | 'INTERNATIONAL';
+  accountType?: BankAccountType;
+}
+
+export interface UserSavedBankAccount extends UserDefaultBankAccount {
+  id: string;
+  currency: BankAccountCurrency;
+  label?: string;
+  isDefault?: boolean;
 }
 
 export interface UserDefaultBankDetails {
   pln?: UserDefaultBankAccount;
   eur?: UserDefaultBankAccount;
+  accounts?: UserSavedBankAccount[];
 }
+
+export const MAX_SAVED_BANK_ACCOUNTS = 20;
+
+const detectBankAccountType = (iban?: string, swiftBic?: string, explicit?: any): BankAccountType => {
+  if (explicit === 'DOMESTIC' || explicit === 'INTERNATIONAL') {
+    return explicit;
+  }
+  const cleanIban = String(iban || '').replace(/\s+/g, '').toUpperCase();
+  const cleanSwift = String(swiftBic || '').trim();
+  if (cleanSwift || (/^[A-Z]{2}/.test(cleanIban) && !cleanIban.startsWith('PL'))) {
+    return 'INTERNATIONAL';
+  }
+  return 'DOMESTIC';
+};
+
+const cleanBaseBankAccount = (acc: any): UserDefaultBankAccount | undefined => {
+  if (!acc || typeof acc !== 'object') return undefined;
+  const cleaned: UserDefaultBankAccount = {};
+  const holder = acc.accountHolderName !== undefined ? String(acc.accountHolderName || '').trim().slice(0, 150) : '';
+  const address = acc.accountHolderAddress !== undefined ? String(acc.accountHolderAddress || '').trim().slice(0, 250) : '';
+  const iban = acc.iban !== undefined ? String(acc.iban || '').replace(/\s+/g, '').toUpperCase().slice(0, 50) : '';
+  const swift = acc.swiftBic !== undefined ? String(acc.swiftBic || '').trim().toUpperCase().slice(0, 11) : '';
+
+  if (holder) cleaned.accountHolderName = holder;
+  if (address) cleaned.accountHolderAddress = address;
+  if (iban) cleaned.iban = iban;
+  if (swift) cleaned.swiftBic = swift;
+
+  if (acc.accountType === 'DOMESTIC' || acc.accountType === 'INTERNATIONAL' || iban || swift) {
+    cleaned.accountType = detectBankAccountType(iban, swift, acc.accountType);
+  }
+  if (cleaned.accountType === 'DOMESTIC') {
+    delete cleaned.swiftBic;
+  }
+
+  return cleaned.accountHolderName || cleaned.accountHolderAddress || cleaned.iban || cleaned.swiftBic
+    ? cleaned
+    : undefined;
+};
+
+const toLegacyDefaultAccount = (acc: UserSavedBankAccount): UserDefaultBankAccount => {
+  const result: UserDefaultBankAccount = {};
+  if (acc.accountHolderName) result.accountHolderName = acc.accountHolderName;
+  if (acc.accountHolderAddress) result.accountHolderAddress = acc.accountHolderAddress;
+  if (acc.iban) result.iban = acc.iban;
+  if (acc.accountType) result.accountType = acc.accountType;
+  if (acc.accountType === 'INTERNATIONAL' && acc.swiftBic) result.swiftBic = acc.swiftBic;
+  return result;
+};
+
+export const normalizeUserBankDetails = (raw: any): UserDefaultBankDetails | undefined => {
+  if (!raw || typeof raw !== 'object') return undefined;
+
+  const accounts: UserSavedBankAccount[] = [];
+  const seenIds = new Set<string>();
+
+  if (Array.isArray(raw.accounts)) {
+    for (let i = 0; i < raw.accounts.length && accounts.length < MAX_SAVED_BANK_ACCOUNTS; i++) {
+      const item = raw.accounts[i];
+      const base = cleanBaseBankAccount(item);
+      if (!base) continue;
+
+      const currency: BankAccountCurrency = String(item?.currency || '').toUpperCase() === 'EUR' ? 'EUR' : 'PLN';
+      let id = String(item?.id || '').trim().slice(0, 64);
+      if (!id || seenIds.has(id)) {
+        id = `acc_${currency.toLowerCase()}_${accounts.length + 1}`;
+        while (seenIds.has(id)) {
+          id = `${id}_${Math.random().toString(36).slice(2, 6)}`;
+        }
+      }
+      seenIds.add(id);
+
+      const label = item?.label !== undefined ? String(item.label || '').trim().slice(0, 80) : '';
+      accounts.push({
+        id,
+        currency,
+        ...(label ? { label } : {}),
+        isDefault: Boolean(item?.isDefault),
+        ...base
+      });
+    }
+  } else {
+    const legacyPln = cleanBaseBankAccount(raw.pln);
+    const legacyEur = cleanBaseBankAccount(raw.eur);
+    if (legacyPln) {
+      accounts.push({
+        id: 'legacy-pln',
+        currency: 'PLN',
+        isDefault: true,
+        ...legacyPln
+      });
+    }
+    if (legacyEur) {
+      accounts.push({
+        id: 'legacy-eur',
+        currency: 'EUR',
+        isDefault: true,
+        ...legacyEur
+      });
+    }
+    if (!legacyPln && !legacyEur) {
+      const flatLegacy = cleanBaseBankAccount(raw);
+      if (flatLegacy) {
+        accounts.push({
+          id: 'legacy-pln',
+          currency: 'PLN',
+          isDefault: true,
+          ...flatLegacy
+        });
+      }
+    }
+  }
+
+  if (accounts.length === 0) {
+    return undefined;
+  }
+
+  // Enforce exactly one default account per currency that has at least one account
+  for (const curr of ['PLN', 'EUR'] as BankAccountCurrency[]) {
+    const currAccounts = accounts.filter(a => a.currency === curr);
+    if (currAccounts.length === 0) continue;
+    let foundDefault = false;
+    for (const acc of currAccounts) {
+      if (acc.isDefault && !foundDefault) {
+        foundDefault = true;
+      } else {
+        acc.isDefault = false;
+      }
+    }
+    if (!foundDefault) {
+      currAccounts[0].isDefault = true;
+    }
+  }
+
+  const defaultPln = accounts.find(a => a.currency === 'PLN' && a.isDefault) || accounts.find(a => a.currency === 'PLN');
+  const defaultEur = accounts.find(a => a.currency === 'EUR' && a.isDefault) || accounts.find(a => a.currency === 'EUR');
+
+  return {
+    ...(defaultPln ? { pln: toLegacyDefaultAccount(defaultPln) } : {}),
+    ...(defaultEur ? { eur: toLegacyDefaultAccount(defaultEur) } : {}),
+    accounts
+  };
+};
+
+export const getUserBankAccounts = (
+  details?: UserDefaultBankDetails | null,
+  currency?: BankAccountCurrency
+): UserSavedBankAccount[] => {
+  const normalized = normalizeUserBankDetails(details);
+  if (!normalized?.accounts?.length) return [];
+  const list = currency
+    ? normalized.accounts.filter(a => a.currency === currency)
+    : [...normalized.accounts];
+  return list.sort((a, b) => Number(Boolean(b.isDefault)) - Number(Boolean(a.isDefault)));
+};
+
+export const getDefaultBankAccount = (
+  details?: UserDefaultBankDetails | null,
+  currency: BankAccountCurrency = 'PLN'
+): UserSavedBankAccount | undefined => {
+  const list = getUserBankAccounts(details, currency);
+  return list.find(a => a.isDefault) || list[0];
+};
+
+export const buildUserBankDetailsFromAccounts = (
+  accounts: UserSavedBankAccount[]
+): UserDefaultBankDetails | null => {
+  const normalized = normalizeUserBankDetails({ accounts });
+  return normalized || null;
+};
 
 export class User extends Resource {
   /** User identifier in ESN Accounts (UUID in OAuth v2, or legacy username) */
@@ -338,40 +519,7 @@ export class User extends Resource {
       !hasMultipleSections
     );
 
-    if (x.defaultBankDetails && typeof x.defaultBankDetails === 'object') {
-      const cleanAccount = (acc: any): UserDefaultBankAccount | undefined => {
-        if (!acc || typeof acc !== 'object') return undefined;
-        const cleaned: UserDefaultBankAccount = {};
-        if (acc.accountHolderName !== undefined) cleaned.accountHolderName = this.clean(acc.accountHolderName, String, '');
-        if (acc.accountHolderAddress !== undefined) cleaned.accountHolderAddress = this.clean(acc.accountHolderAddress, String, '');
-        if (acc.iban !== undefined) cleaned.iban = this.clean(acc.iban, String, '');
-        if (acc.swiftBic !== undefined) cleaned.swiftBic = this.clean(acc.swiftBic, String, '');
-        if (acc.accountType === 'DOMESTIC' || acc.accountType === 'INTERNATIONAL') {
-          cleaned.accountType = acc.accountType;
-        } else if (cleaned.iban) {
-          cleaned.accountType = (cleaned.swiftBic || (/^[A-Za-z]{2}/.test(cleaned.iban.trim()) && !cleaned.iban.trim().toUpperCase().startsWith('PL')))
-            ? 'INTERNATIONAL'
-            : 'DOMESTIC';
-        }
-        if (cleaned.accountType === 'DOMESTIC') {
-          delete cleaned.swiftBic;
-        }
-        return (cleaned.accountHolderName || cleaned.accountHolderAddress || cleaned.iban || cleaned.swiftBic) ? cleaned : undefined;
-      };
-
-      const pln = cleanAccount(x.defaultBankDetails.pln);
-      const eur = cleanAccount(x.defaultBankDetails.eur);
-      if (pln || eur) {
-        this.defaultBankDetails = {
-          ...(pln ? { pln } : {}),
-          ...(eur ? { eur } : {})
-        };
-      } else {
-        this.defaultBankDetails = undefined;
-      }
-    } else {
-      this.defaultBankDetails = undefined;
-    }
+    this.defaultBankDetails = normalizeUserBankDetails(x.defaultBankDetails);
   }
 
   isEmailNotificationEnabled(templateType: string): boolean {
