@@ -259,3 +259,11 @@ body.dark {
     padding: 12px 10px;
   }
 }
+
+.subtabPanel {
+  display: block;
+
+  &[hidden] {
+    display: none !important;
+  }
+}

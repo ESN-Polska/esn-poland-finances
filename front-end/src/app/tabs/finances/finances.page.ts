@@ -30,6 +30,7 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
   availableYears: number[] = [];
   closedYearStatements: ClosedYearAttachment[] = [];
   closedYearResolutions: ClosedYearAttachment[] = [];
+  private readonly visitedSubtabs = new Set<string>();
 
   private scrollEl: HTMLElement | null = null;
   private scrollElListenersAttached = false;
@@ -93,6 +94,9 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
         const initialMount = !hasInitialSubtab;
         hasInitialSubtab = true;
         this.activeSubtab = tab;
+        if (tab) {
+          this.visitedSubtabs.add(tab);
+        }
 
         if (!this.ensureAccessibleSubtabOrRedirect()) {
           return;
@@ -139,7 +143,9 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   ionViewWillEnter(): void {
-    this.ensureAccessibleSubtabOrRedirect();
+    if (this.ensureAccessibleSubtabOrRedirect()) {
+      this.stateService.notifyViewEntered();
+    }
   }
 
   private ensureAccessibleSubtabOrRedirect(): boolean {
@@ -152,10 +158,16 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
     if (!this.canAccessSubtab(this.activeSubtab as FinancesPageSection)) {
       const fallback = accessible[0];
       this.activeSubtab = fallback;
+      this.visitedSubtabs.add(fallback);
       this.stateService.setSubtab(fallback, Boolean(this.route.snapshot.queryParams['subtab']));
       return false;
     }
+    this.visitedSubtabs.add(this.activeSubtab);
     return true;
+  }
+
+  hasVisitedSubtab(subtab: string): boolean {
+    return this.visitedSubtabs.has(subtab) || this.activeSubtab === subtab;
   }
 
   async ngAfterViewInit(): Promise<void> {
@@ -211,7 +223,8 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private isSplitWorkspaceOpenInDom(): boolean {
-    return Boolean(this.hostElRef.nativeElement?.querySelector?.('app-finances-split-workspace'));
+    const activePanel = this.hostElRef.nativeElement?.querySelector?.('.subtabPanel:not([hidden])');
+    return Boolean(activePanel?.querySelector?.('app-finances-split-workspace'));
   }
 
   private hasScrollableOuterContent(): boolean {

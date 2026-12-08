@@ -4,6 +4,7 @@ import { IDEAApiService } from '@idea-ionic/common';
 import { AppPermission } from '@models/configurations.model';
 import { MeetingRecord, SectionSubAccount } from '@models/subledgers.model';
 import { AppService } from '../app.service';
+import { FinancesService } from './finances.service';
 
 export interface SanitizedItemAttachment {
   fileName: string;
@@ -91,6 +92,7 @@ export interface ScopedSubBudgetItemsResponse {
 export class AssignedContextsService {
   private api = inject(IDEAApiService);
   private app = inject(AppService);
+  private financesService = inject(FinancesService);
 
   private contextsSubject = new BehaviorSubject<AssignedContextsResponse | null>(null);
   public contexts$ = this.contextsSubject.asObservable();
@@ -101,8 +103,40 @@ export class AssignedContextsService {
   private previewInFlightPromise: Promise<AssignedContextsResponse> | null = null;
   private itemsCache = new Map<string, { expiresAt: number; value: any }>();
   private itemsInFlight = new Map<string, Promise<any>>();
+  private contextsFilterCache = new Map<string, { expiresAt: number; value: AssignedContextsResponse }>();
+  private contextsFilterInFlight = new Map<string, Promise<AssignedContextsResponse>>();
+  private readonly stalePortalScopes = new Set<'SECTION' | 'BUDGET'>();
+  private cacheGeneration = 0;
 
   private static readonly ITEMS_CACHE_TTL_MS = 45_000;
+
+  constructor() {
+    this.financesService.portalContextsDirty$.subscribe(() => {
+      this.invalidateCachesFromFinancesMutation();
+    });
+  }
+
+  public invalidateCachesFromFinancesMutation(): void {
+    // Keep contextsSubject intact so navigation tabs ("My Section" / "My Budget") stay visible;
+    // loadedForUserId = null + stalePortalScopes ensure fresh data is fetched on next entry.
+    this.cacheGeneration++;
+    this.loadedForUserId = null;
+    this.inFlightPromise = null;
+    this.previewContextsCache = null;
+    this.previewInFlightPromise = null;
+    this.itemsCache.clear();
+    this.itemsInFlight.clear();
+    this.contextsFilterCache.clear();
+    this.contextsFilterInFlight.clear();
+    this.stalePortalScopes.add('SECTION');
+    this.stalePortalScopes.add('BUDGET');
+  }
+
+  public consumePortalStale(scope: 'SECTION' | 'BUDGET'): boolean {
+    if (!this.stalePortalScopes.has(scope)) return false;
+    this.stalePortalScopes.delete(scope);
+    return true;
+  }
 
   public get currentContexts(): AssignedContextsResponse | null {
     return this.contextsSubject.value;
@@ -163,12 +197,15 @@ export class AssignedContextsService {
     currentPreviewAll: boolean;
     hasAnyKey: 'hasAnySections' | 'hasAnySubBudgets';
     listKey: 'sections' | 'subBudgets';
+    forceRefresh?: boolean;
     onBeforeFetch?: () => void;
   }): Promise<{ items: T[]; previewAll: boolean }> {
-    const { scope, hasAnyKey, listKey, onBeforeFetch } = options;
+    const { scope, hasAnyKey, listKey, forceRefresh, onBeforeFetch } = options;
     let previewAll = options.currentPreviewAll;
 
+    const uid = this.app.currentUser?.userId || this.app.currentUser?.nickname || '';
     const currentCtx = this.currentContexts;
+    const freshPersonalCtx = uid && this.loadedForUserId === uid ? currentCtx : null;
     const adminPreviewPreferred =
       !previewAll &&
       this.canUserPreviewAll &&
@@ -180,11 +217,13 @@ export class AssignedContextsService {
       previewAll = true;
     }
 
-    const cached = previewAll
-      ? this.currentPreviewContexts
-      : !this.isIgnoringAssignedInPreview
-        ? currentCtx
-        : null;
+    const cached = forceRefresh
+      ? null
+      : previewAll
+        ? this.currentPreviewContexts
+        : !this.isIgnoringAssignedInPreview
+          ? freshPersonalCtx
+          : null;
 
     if (cached) {
       return { items: (cached[listKey] || []) as T[], previewAll };
@@ -192,8 +231,8 @@ export class AssignedContextsService {
 
     onBeforeFetch?.();
     let res = previewAll
-      ? await this.fetchContexts({ previewAll: true })
-      : (await this.ensureLoaded()) || (await this.fetchContexts({ previewAll: false }));
+      ? await this.fetchContexts({ previewAll: true, forceRefresh })
+      : (await this.ensureLoaded(Boolean(forceRefresh))) || (await this.fetchContexts({ previewAll: false, forceRefresh }));
 
     const ignorePersonal = !previewAll && this.isIgnoringAssignedInPreview;
     let items = (ignorePersonal ? [] : res[listKey] || []) as T[];
@@ -211,37 +250,41 @@ export class AssignedContextsService {
     return { items, previewAll };
   }
 
-  public get canAccessMySectionTab(): boolean {
+  private canAccessPortalTab(
+    scope: 'SECTION' | 'BUDGET',
+    listKey: 'sections' | 'subBudgets',
+    hasAnyKey: 'hasAnySections' | 'hasAnySubBudgets'
+  ): boolean {
     const user = this.app.currentUser;
     if (!user || user.isGuest) return false;
     const ctx = this.contextsSubject.value;
     if (!ctx) return false;
-    const allowAdminPreview = this.canUserPreviewAll && this.isAdminPreviewEnabled('SECTION');
+    const allowAdminPreview = this.canUserPreviewAll && this.isAdminPreviewEnabled(scope);
     if (this.isIgnoringAssignedInPreview) {
-      return allowAdminPreview && Boolean(ctx.hasAnySections);
+      return allowAdminPreview && Boolean(ctx[hasAnyKey]);
     }
-    return (ctx.sections?.length || 0) > 0 || (allowAdminPreview && Boolean(ctx.hasAnySections));
+    return (ctx[listKey]?.length || 0) > 0 || (allowAdminPreview && Boolean(ctx[hasAnyKey]));
+  }
+
+  public get canAccessMySectionTab(): boolean {
+    return this.canAccessPortalTab('SECTION', 'sections', 'hasAnySections');
   }
 
   public get canAccessMyBudgetTab(): boolean {
-    const user = this.app.currentUser;
-    if (!user || user.isGuest) return false;
-    const ctx = this.contextsSubject.value;
-    if (!ctx) return false;
-    const allowAdminPreview = this.canUserPreviewAll && this.isAdminPreviewEnabled('BUDGET');
-    if (this.isIgnoringAssignedInPreview) {
-      return allowAdminPreview && Boolean(ctx.hasAnySubBudgets);
-    }
-    return (ctx.subBudgets?.length || 0) > 0 || (allowAdminPreview && Boolean(ctx.hasAnySubBudgets));
+    return this.canAccessPortalTab('BUDGET', 'subBudgets', 'hasAnySubBudgets');
   }
 
   public clear(): void {
+    this.cacheGeneration++;
     this.loadedForUserId = null;
     this.inFlightPromise = null;
     this.previewContextsCache = null;
     this.previewInFlightPromise = null;
     this.itemsCache.clear();
     this.itemsInFlight.clear();
+    this.contextsFilterCache.clear();
+    this.contextsFilterInFlight.clear();
+    this.stalePortalScopes.clear();
     this.contextsSubject.next(null);
   }
 
@@ -258,10 +301,14 @@ export class AssignedContextsService {
     if (this.inFlightPromise && !forceRefresh) {
       return this.inFlightPromise;
     }
-    this.inFlightPromise = this.fetchContexts({}).finally(() => {
-      this.inFlightPromise = null;
+    let promise!: Promise<AssignedContextsResponse | null>;
+    promise = this.fetchContexts({}).finally(() => {
+      if (this.inFlightPromise === promise) {
+        this.inFlightPromise = null;
+      }
     });
-    return this.inFlightPromise;
+    this.inFlightPromise = promise;
+    return promise;
   }
 
   public async fetchContexts(options?: {
@@ -272,10 +319,29 @@ export class AssignedContextsService {
   }): Promise<AssignedContextsResponse> {
     const isUnfilteredPreviewAll =
       Boolean(options?.previewAll) && !options?.year && !options?.sectionCode;
+    const isUnfilteredPersonal = !options?.previewAll && !options?.year && !options?.sectionCode;
+    const uid = this.app.currentUser?.userId || this.app.currentUser?.nickname || '';
+
     if (isUnfilteredPreviewAll && !options?.forceRefresh) {
       const cachedPreview = this.currentPreviewContexts;
       if (cachedPreview) return cachedPreview;
       if (this.previewInFlightPromise) return this.previewInFlightPromise;
+    }
+
+    const filterCacheKey =
+      !isUnfilteredPreviewAll && !isUnfilteredPersonal
+        ? `CTX:${uid}:${options?.previewAll ? 1 : 0}:${options?.year || 'ALL'}:${(options?.sectionCode || '').toLowerCase()}`
+        : null;
+
+    if (filterCacheKey && !options?.forceRefresh) {
+      const cached = this.contextsFilterCache.get(filterCacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        return cached.value;
+      }
+      const inFlight = this.contextsFilterInFlight.get(filterCacheKey);
+      if (inFlight) {
+        return inFlight;
+      }
     }
 
     const params: Record<string, string | number | boolean> = {
@@ -285,6 +351,7 @@ export class AssignedContextsService {
     if (options?.sectionCode) params['sectionCode'] = options.sectionCode;
     if (options?.previewAll) params['previewAll'] = '1';
 
+    const startGen = this.cacheGeneration;
     const requestPromise = this.api.getResource(['financial-subledgers'], { params }).then((raw) => {
       const normalized: AssignedContextsResponse = {
         canPreviewAll: Boolean(raw?.canPreviewAll),
@@ -301,21 +368,41 @@ export class AssignedContextsService {
           ? raw.subBudgets.map((m: any) => new MeetingRecord(m))
           : []
       };
-      const uid = this.app.currentUser?.userId || this.app.currentUser?.nickname || '';
-      if (!options?.previewAll && !normalized.isPreviewingAll) {
-        this.loadedForUserId = this.app.currentUser ? uid : null;
-        this.contextsSubject.next(normalized);
-      } else if (isUnfilteredPreviewAll && uid) {
-        this.previewContextsCache = { userId: uid, value: normalized };
+      if (startGen === this.cacheGeneration) {
+        if (isUnfilteredPersonal && !normalized.isPreviewingAll) {
+          this.loadedForUserId = this.app.currentUser ? uid : null;
+          this.contextsSubject.next(normalized);
+        } else if (isUnfilteredPreviewAll && uid) {
+          this.previewContextsCache = { userId: uid, value: normalized };
+        } else if (filterCacheKey) {
+          this.contextsFilterCache.set(filterCacheKey, {
+            expiresAt: Date.now() + AssignedContextsService.ITEMS_CACHE_TTL_MS,
+            value: normalized
+          });
+        }
       }
       return normalized;
     });
 
     if (isUnfilteredPreviewAll) {
-      this.previewInFlightPromise = requestPromise.finally(() => {
-        this.previewInFlightPromise = null;
+      let wrapped!: Promise<AssignedContextsResponse>;
+      wrapped = requestPromise.finally(() => {
+        if (this.previewInFlightPromise === wrapped) {
+          this.previewInFlightPromise = null;
+        }
       });
-      return this.previewInFlightPromise;
+      this.previewInFlightPromise = wrapped;
+      return wrapped;
+    }
+    if (filterCacheKey) {
+      let wrapped!: Promise<AssignedContextsResponse>;
+      wrapped = requestPromise.finally(() => {
+        if (this.contextsFilterInFlight.get(filterCacheKey) === wrapped) {
+          this.contextsFilterInFlight.delete(filterCacheKey);
+        }
+      });
+      this.contextsFilterInFlight.set(filterCacheKey, wrapped);
+      return wrapped;
     }
     return requestPromise;
   }
@@ -336,17 +423,23 @@ export class AssignedContextsService {
       }
     }
 
-    const req = this.api
+    const startGen = this.cacheGeneration;
+    let req!: Promise<T>;
+    req = this.api
       .getResource(['financial-subledgers'], { params })
       .then((res) => {
-        this.itemsCache.set(cacheKey, {
-          expiresAt: Date.now() + AssignedContextsService.ITEMS_CACHE_TTL_MS,
-          value: res
-        });
+        if (startGen === this.cacheGeneration) {
+          this.itemsCache.set(cacheKey, {
+            expiresAt: Date.now() + AssignedContextsService.ITEMS_CACHE_TTL_MS,
+            value: res
+          });
+        }
         return res as T;
       })
       .finally(() => {
-        this.itemsInFlight.delete(cacheKey);
+        if (this.itemsInFlight.get(cacheKey) === req) {
+          this.itemsInFlight.delete(cacheKey);
+        }
       });
 
     this.itemsInFlight.set(cacheKey, req);
@@ -365,7 +458,8 @@ export class AssignedContextsService {
       kind: 'SECTION',
       targetId: sectionCode,
       year,
-      lang
+      lang,
+      skipSign: 'true'
     };
     if (previewAll) params['previewAll'] = '1';
     const cacheKey = `SEC:${previewAll ? 1 : 0}:${lang}:${year}:${sectionCode.toLowerCase()}`;
@@ -384,7 +478,8 @@ export class AssignedContextsService {
       kind: 'SUB_BUDGET',
       targetId: meetingId,
       year,
-      lang
+      lang,
+      skipSign: 'true'
     };
     if (previewAll) params['previewAll'] = '1';
     const cacheKey = `SB:${previewAll ? 1 : 0}:${lang}:${year}:${meetingId}`;

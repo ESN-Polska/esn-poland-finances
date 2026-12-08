@@ -201,6 +201,13 @@ export class KsefSyncService {
 
   private async presentCompletionToast(summary: KsefSyncRunSummary | null): Promise<void> {
     await this.dismissActiveToast();
+    if (summary && (summary.createdCount > 0 || summary.updatedCount > 0)) {
+      this.financesService.invalidateDocumentsCache();
+      this.financesService.invalidateAdvancesCache();
+      this.financesService.invalidateBudgetsCache();
+      this.financesService.invalidateMeetingsCache();
+      this.financesService.invalidateSectionsCache();
+    }
     this.syncCompletedSubject.next(summary);
 
     const isPartial = summary?.status === 'PARTIAL';

@@ -52,6 +52,13 @@ export class FinancesStateService {
   private readonly _cancelScrollRestore$ = new Subject<string>();
   public readonly cancelScrollRestore$: Observable<string> = this._cancelScrollRestore$.asObservable();
 
+  private readonly _viewEntered$ = new Subject<void>();
+  public readonly viewEntered$: Observable<void> = this._viewEntered$.asObservable();
+
+  public notifyViewEntered(): void {
+    this._viewEntered$.next();
+  }
+
   private readonly _postWorkspaceScrollRestore$ = new Subject<{
     year: number;
     subtab: string;

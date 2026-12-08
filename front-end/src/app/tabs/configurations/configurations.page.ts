@@ -1278,6 +1278,11 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
       loading = await this.loadingCtrl.create({ message: this.translate.instant('COMMON.SAVING') });
       await loading.present();
     }
+    const prevFinances = this.app.configurations?.financesConfig;
+    const prevCalcMode = prevFinances?.budgetExecutionCalculationMode;
+    const prevFirstYear = prevFinances?.firstYear;
+    const prevClosedYearsJson = JSON.stringify(prevFinances?.closedYears || {});
+
     try {
       this.configurations = await this.configurationsService.update(newConfigurations);
       if (loadedKsef) {
@@ -1289,6 +1294,14 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
       this.oauthRoleOptions = this.getActiveOAuthRoleOptions();
       this.syncBudgetPortalPatternsText();
       this.app.configurations = this.configurations;
+      const nextFinances = this.configurations.financesConfig;
+      const executionAffectingConfigChanged =
+        prevCalcMode !== nextFinances?.budgetExecutionCalculationMode ||
+        prevFirstYear !== nextFinances?.firstYear ||
+        prevClosedYearsJson !== JSON.stringify(nextFinances?.closedYears || {});
+      if (executionAffectingConfigChanged) {
+        this.financesService.invalidateAllExecutionCaches();
+      }
       if (this.app.isLanguageForced() && this.app.currentLanguage !== this.app.getForcedLanguage()) {
         await this.app.setLanguage(this.app.getForcedLanguage()!);
       }
@@ -2516,6 +2529,10 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
       if (!ok) {
         revertToggle();
         return;
+      }
+      if (close) {
+        this.financesService.invalidateDocumentsCache(year);
+        this.financesService.invalidateTransactionsCache(year);
       }
       this.financesStateService.refreshArchivedStatus();
     };

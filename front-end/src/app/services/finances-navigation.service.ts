@@ -110,9 +110,9 @@ export class FinancesNavigationService {
 
     try {
       const [budget, sections, meetings] = await Promise.all([
-        this.financesService.getBudget(targetYear).catch(() => null),
-        this.financesService.getSections(targetYear).catch(() => []),
-        this.financesService.getMeetings(targetYear).catch(() => [])
+        this.financesService.getBudget(targetYear, { skipExecution: true }).catch(() => null),
+        this.financesService.getSections(targetYear, { skipExecution: true }).catch(() => []),
+        this.financesService.getMeetings(targetYear, { skipExecution: true }).catch(() => [])
       ]);
 
       if (this.hasCodeInBudget(budget, cleanLower)) {
