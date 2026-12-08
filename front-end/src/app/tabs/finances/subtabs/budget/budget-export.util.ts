@@ -380,6 +380,7 @@ export function generateBudgetCsvContent(
 
   const typeRev = isEn ? 'Revenue' : isBoth ? 'Przychody / Revenue' : 'Przychody';
   const typeExp = isEn ? 'Expense' : isBoth ? 'Koszty / Expense' : 'Koszty';
+  const currencyLabel = isEn ? 'Currency: PLN' : isBoth ? 'Waluta / Currency: PLN' : 'Waluta: PLN';
 
   const isGross = calculationMode === 'GROSS';
   const modeSuffixPl = isGross ? '(kwoty brutto)' : '(kwoty netto)';
@@ -404,7 +405,7 @@ export function generateBudgetCsvContent(
     if (budget.resolutionNumber) {
       lines.push(escapeCsv(formatResolutionString(budget.resolutionNumber, budget.adoptedDate, lang, dateFormat)));
     }
-    lines.push(escapeCsv('Waluta / Currency: PLN'));
+    lines.push(escapeCsv(currencyLabel));
     lines.push('');
 
     // Headers
@@ -648,7 +649,7 @@ export function generateBudgetCsvContent(
     if (hasPrevComp) {
       lines.push(escapeCsv(isEn ? `Comparison baseline: ${prevYr} budget plan` : `Baza porównawcza: plan budżetu ${prevYr}`));
     }
-    lines.push(escapeCsv('Waluta / Currency: PLN'));
+    lines.push(escapeCsv(currencyLabel));
     lines.push('');
 
     if (hasPrevComp) {
