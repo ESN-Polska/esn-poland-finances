@@ -265,10 +265,24 @@ class AccountingDocumentsRC extends ResourceController {
       forceRefresh
     }).catch(() => ({ record, updated: false }));
     if (hydration?.updated) {
-      await invalidateBudgetExecutionCache(ddb, DDB_TABLES, [record.year - 1, record.year, record.year + 1]);
+      await invalidateBudgetExecutionCache(ddb, DDB_TABLES, this.getDocumentAffectedYears(record));
     }
 
     return this.signDocumentAttachments(record);
+  }
+
+  private getDocumentAffectedYears(doc?: Pick<DocumentRecord, 'year' | 'saleDate'> | null): Array<number | undefined> {
+    if (!doc) return [];
+    const saleYearMatch = String(doc.saleDate || '').match(/^(\d{4})-/);
+    const saleYear = saleYearMatch ? parseInt(saleYearMatch[1], 10) : undefined;
+    return [
+      doc.year - 1,
+      doc.year,
+      doc.year + 1,
+      saleYear ? saleYear - 1 : undefined,
+      saleYear,
+      saleYear ? saleYear + 1 : undefined
+    ];
   }
 
   protected async postResources(): Promise<any> {
@@ -517,12 +531,8 @@ class AccountingDocumentsRC extends ResourceController {
       syncDocumentToDelegations(ddb, DDB_TABLES, existingDoc, doc)
     ]);
     await invalidateBudgetExecutionCache(ddb, DDB_TABLES, [
-      doc.year - 1,
-      doc.year,
-      doc.year + 1,
-      existingDoc?.year ? existingDoc.year - 1 : undefined,
-      existingDoc?.year,
-      existingDoc?.year ? existingDoc.year + 1 : undefined
+      ...this.getDocumentAffectedYears(doc),
+      ...this.getDocumentAffectedYears(existingDoc)
     ]);
 
     if (existingDoc) {
@@ -592,11 +602,7 @@ class AccountingDocumentsRC extends ResourceController {
         syncDocumentToAdvances(ddb, DDB_TABLES, deletedDoc, null),
         syncDocumentToDelegations(ddb, DDB_TABLES, deletedDoc, null)
       ]);
-      await invalidateBudgetExecutionCache(ddb, DDB_TABLES, [
-        deletedDoc.year - 1,
-        deletedDoc.year,
-        deletedDoc.year + 1
-      ]);
+      await invalidateBudgetExecutionCache(ddb, DDB_TABLES, this.getDocumentAffectedYears(deletedDoc));
     }
 
     if (existing?.ksefNumber) {

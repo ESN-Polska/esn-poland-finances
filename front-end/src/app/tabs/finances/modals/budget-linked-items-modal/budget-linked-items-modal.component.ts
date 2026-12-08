@@ -57,7 +57,9 @@ export class BudgetLinkedItemsModalComponent implements OnInit, OnChanges {
   @Input() canEdit: boolean = true;
   @Input() isArchived: boolean = false;
   @Input() embeddedMode: boolean = false;
+  @Input() onDataChanged?: () => void;
 
+  @Output() dataChanged = new EventEmitter<void>();
   @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean }>();
 
   public loading: boolean = true;
@@ -143,13 +145,13 @@ export class BudgetLinkedItemsModalComponent implements OnInit, OnChanges {
           this.financesService.getDocuments(yr, { skipSign: true, forceRefresh }).catch(() => []),
           this.financesService.getDocuments(yr + 1, { skipSign: true, forceRefresh }).catch(() => []),
           this.financesService.getTransactions(yr, { forceRefresh }).catch(() => []),
-          this.financesService.getDelegations(yr, { skipSign: true }).catch(() => []),
-          this.financesService.getAdvances(yr).catch(() => []),
-          this.financesService.getFiscalReports(yr).catch(() => []),
-          this.financesService.getMeetings(yr, { skipExecution: true }).catch(() => []),
-          this.financesService.getSections(yr, { skipExecution: true }).catch(() => []),
-          this.financesService.getTransfers(yr).catch(() => []),
-          this.financesService.getDeposits(yr).catch(() => [])
+          this.financesService.getDelegations(yr, { skipSign: true, forceRefresh }).catch(() => []),
+          this.financesService.getAdvances(yr, { forceRefresh }).catch(() => []),
+          this.financesService.getFiscalReports(yr, { forceRefresh }).catch(() => []),
+          this.financesService.getMeetings(yr, { skipExecution: true, forceRefresh }).catch(() => []),
+          this.financesService.getSections(yr, { skipExecution: true, forceRefresh }).catch(() => []),
+          this.financesService.getTransfers(yr, { forceRefresh }).catch(() => []),
+          this.financesService.getDeposits(yr, { forceRefresh }).catch(() => [])
         ]);
 
       this.loadedTransactions = txs || [];
@@ -433,10 +435,24 @@ export class BudgetLinkedItemsModalComponent implements OnInit, OnChanges {
     const { data, role } = await modal.onWillDismiss();
     const didSave =
       role === 'saved' ||
-      Boolean(data?.saved || data?.savedDocument || data?.savedTransaction || data?.savedReport || data?.role === 'saved');
+      Boolean(
+        data?.saved ||
+        data?.savedDocument ||
+        data?.savedTransaction ||
+        data?.savedReport ||
+        data?.savedDelegation ||
+        data?.savedAdvance ||
+        data?.savedMeeting ||
+        data?.savedTransfer ||
+        data?.savedDeposit ||
+        data?.externalChanges ||
+        data?.role === 'saved'
+      );
 
     if (didSave) {
       this.hasModifiedData = true;
+      this.dataChanged.emit();
+      this.onDataChanged?.();
       await this.loadData(true);
     }
   }

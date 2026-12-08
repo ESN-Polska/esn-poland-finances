@@ -98,6 +98,7 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
   private pendingOpenTargetKey: string | null = null;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private loadSeq = 0;
+  private lastSyncedMeetingsEpoch: number | null = null;
   private keepAliveSync?: SubtabKeepAliveHandle;
   private subs: Subscription[] = [];
 
@@ -327,18 +328,19 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     return this.canEdit && !this.isArchived && !this.searchQuery.trim() && this.activityFilter === 'ALL';
   }
 
-  async loadData(year: number, options?: { silent?: boolean }): Promise<void> {
+  async loadData(year: number, options?: { silent?: boolean; forceRefresh?: boolean }): Promise<void> {
     const seq = ++this.loadSeq;
     const epochSnapshot = this.financesService.getDomainEpoch('SUB_BUDGETS');
     const silent = Boolean(options?.silent);
+    const forceRefresh = Boolean(options?.forceRefresh);
     if (!silent) {
       this.loading = true;
     }
     const hadTarget = Boolean(this.pendingTargetKey || this.highlightedMeetingId || this.highlightedLineCode);
     try {
       const [meetings, folders, budget] = await Promise.all([
-        this.financesService.getMeetings(year),
-        this.financesService.getMeetingFolders(year).catch(() => []),
+        this.financesService.getMeetings(year, forceRefresh ? { forceRefresh: true } : undefined),
+        this.financesService.getMeetingFolders(year, forceRefresh ? { forceRefresh: true } : undefined).catch(() => []),
         this.financesService.getBudget(year, { skipExecution: true }).catch(() => null)
       ]);
       if (seq !== this.loadSeq) return;
@@ -350,6 +352,7 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
         this.resolveHighlightTarget(this.pendingTargetKey);
       }
       this.saveViewState(year);
+      this.lastSyncedMeetingsEpoch = epochSnapshot;
       this.keepAliveSync?.markLoaded(year, epochSnapshot);
     } catch (err: any) {
       if (seq !== this.loadSeq) return;
@@ -737,14 +740,15 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
         budget: this.budget,
         canEdit: this.canEdit,
         isArchived: this.isArchived,
+        onDataChanged: () => this.onLinkedItemsDataChanged(),
         ...props
       },
       cssClass: 'modal-large'
     });
     await modal.present();
     const { data } = await modal.onWillDismiss();
-    if (data?.needsReload) {
-      await this.loadData(this.stateService.activeYear, { silent: true });
+    if (data?.needsReload && this.lastSyncedMeetingsEpoch !== this.financesService.getDomainEpoch('SUB_BUDGETS')) {
+      await this.loadData(this.stateService.activeYear, { silent: true, forceRefresh: true });
     }
   }
 
@@ -1048,10 +1052,18 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     const editor = this.desktopDrawerMode === 'EDIT' ? this.drawerEditorRef : undefined;
     const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, editor);
     if (!canClose) return;
+    const wasLinkedItems = this.desktopDrawerMode === 'LINKED_ITEMS';
     this.closeDesktopWorkspace();
-    if (ev?.externalChanges) {
-      await this.loadData(this.stateService.activeYear, { silent: true });
+    if (
+      ev?.externalChanges &&
+      (!wasLinkedItems || this.lastSyncedMeetingsEpoch !== this.financesService.getDomainEpoch('SUB_BUDGETS'))
+    ) {
+      await this.loadData(this.stateService.activeYear, { silent: true, forceRefresh: true });
     }
+  }
+
+  onLinkedItemsDataChanged(): void {
+    void this.loadData(this.stateService.activeYear, { silent: true, forceRefresh: true });
   }
 
   async openAddSubBudgetModal(

@@ -229,10 +229,18 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
     const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.activeBudgetDrawerEditor);
     if (!canClose) return;
+    const wasLinkedItems = this.desktopDrawerMode === 'LINKED_ITEMS';
     this.closeDesktopDrawerState();
-    if (ev?.externalChanges) {
-      await this.loadBudget(this.stateService.activeYear, { silent: true });
+    if (
+      ev?.externalChanges &&
+      (!wasLinkedItems || this.lastSyncedBudgetEpoch !== this.financesService.getDomainEpoch('BUDGET'))
+    ) {
+      await this.loadBudget(this.stateService.activeYear, { silent: true, forceRefresh: true });
     }
+  }
+
+  onLinkedItemsDataChanged(): void {
+    void this.loadBudget(this.stateService.activeYear, { silent: true, forceRefresh: true });
   }
 
   async onDesktopLineEditSaved(ev: { line: BudgetLineItem; justification: string }): Promise<void> {
@@ -359,6 +367,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
 
   private pendingJumpCode: string | null = null;
   private loadSeq = 0;
+  private lastSyncedBudgetEpoch: number | null = null;
   private keepAliveSync?: SubtabKeepAliveHandle;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private scrollTargetTimer?: ReturnType<typeof setTimeout>;
@@ -526,10 +535,11 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     this.saveViewState();
   }
 
-  async loadBudget(year: number, options?: { silent?: boolean }): Promise<void> {
+  async loadBudget(year: number, options?: { silent?: boolean; forceRefresh?: boolean }): Promise<void> {
     const seq = ++this.loadSeq;
     const epochSnapshot = this.financesService.getDomainEpoch('BUDGET');
     const silent = Boolean(options?.silent);
+    const forceRefresh = Boolean(options?.forceRefresh);
     if (!silent) {
       this.loading = true;
       this.setPreviousYearBudget(null);
@@ -537,9 +547,9 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     }
     try {
       const [budget, txs, deposits, nbpCurrent, sections, meetings] = await Promise.all([
-        this.financesService.getBudget(year),
-        this.financesService.getTransactions(year).catch(() => []),
-        this.financesService.getDeposits(year).catch(() => []),
+        this.financesService.getBudget(year, forceRefresh ? { forceRefresh: true } : undefined),
+        this.financesService.getTransactions(year, forceRefresh ? { forceRefresh: true } : undefined).catch(() => []),
+        this.financesService.getDeposits(year, forceRefresh ? { forceRefresh: true } : undefined).catch(() => []),
         fetchNbpEurRateBeforeToday().catch(() => null),
         this.financesService.getSections(year, { skipExecution: true }).catch(() => []),
         this.financesService.getMeetings(year, { skipExecution: true }).catch(() => []),
@@ -570,6 +580,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         void this.loadPreviousYearBudget(year);
       }
       this.recomputeCurrentBalances();
+      this.lastSyncedBudgetEpoch = epochSnapshot;
       this.keepAliveSync?.markLoaded(year, epochSnapshot);
     } catch (err: any) {
       if (seq !== this.loadSeq) return;
@@ -3707,14 +3718,15 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         budget: this.budget,
         canEdit: this.canEdit,
         isArchived: this.isArchived,
+        onDataChanged: () => this.onLinkedItemsDataChanged(),
         ...props
       },
       cssClass: 'modal-large'
     });
     await modal.present();
     const { data } = await modal.onWillDismiss();
-    if (data?.needsReload) {
-      await this.loadBudget(this.stateService.activeYear, { silent: true });
+    if (data?.needsReload && this.lastSyncedBudgetEpoch !== this.financesService.getDomainEpoch('BUDGET')) {
+      await this.loadBudget(this.stateService.activeYear, { silent: true, forceRefresh: true });
     }
   }
 

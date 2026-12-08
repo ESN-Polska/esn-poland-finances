@@ -90,6 +90,7 @@
         [lineType]="desktopLinkedProps?.lineType"
         [targets]="desktopLinkedProps?.targets"
         [plannedAmount]="desktopLinkedProps?.plannedAmount"
+        (dataChanged)="onLinkedItemsDataChanged()"
         (closedPanel)="onDesktopPanelClosed($event)"
       ></app-budget-linked-items-modal>
     </ng-container>
