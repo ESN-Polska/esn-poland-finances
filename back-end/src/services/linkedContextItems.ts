@@ -96,7 +96,7 @@ async function resolveAttachmentItems(
         // Keep existing URL fallback if signing fails
       }
     }
-    if (url) {
+    if (url || att.s3Key) {
       resolved.push({
         fileName: att.fileName || att.name || 'document.pdf',
         contentType: att.contentType || 'application/pdf',

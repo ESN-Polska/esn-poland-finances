@@ -10,7 +10,9 @@ import { User } from '../models/user.model';
 import { verifyAppJwt } from '../services/jwtAuth';
 import { cleanupRemovedAttachmentsFromS3 } from '../services/attachmentCleanup';
 import { isUserBlocked, isUserLockedOut } from '../services/controllerAuth';
+import { invalidateBudgetExecutionCacheForAllYears } from '../services/budgetExecutionCache';
 import { toPlainObject } from '../utils/ddbHelpers';
+import { clearFlagsForYear } from '../utils/flagUpdate';
 import {
   ensureSesTemplateExists,
   getSESTemplateName,
@@ -32,6 +34,7 @@ const SES_CONFIG = {
 const DDB_TABLES = {
   configurations: process.env.DDB_TABLE_configurations,
   documents: process.env.DDB_TABLE_accounting_documents,
+  transactions: process.env.DDB_TABLE_cashflow_transactions,
   documentInbox: process.env.DDB_TABLE_document_inbox,
   requests: process.env.DDB_TABLE_financial_requests,
   subledgers: process.env.DDB_TABLE_financial_subledgers,
@@ -306,6 +309,46 @@ class ConfigurationsRC extends ResourceController {
       }).catch((err) => {
         console.warn('Failed to cleanup removed closed-year attachments from S3', err);
       });
+
+      const closedEntries = newConfigurations.financesConfig?.closedYears || {};
+      const newlyClosedYears = Object.entries(closedEntries)
+        .filter(([yrKey, rec]) => {
+          const yrNum = Number(yrKey);
+          return Boolean(rec?.isClosed) && Number.isFinite(yrNum) && !this.configurations?.isYearClosed?.(yrNum);
+        })
+        .map(([yrKey]) => Number(yrKey));
+
+      if (newlyClosedYears.length > 0) {
+        const flagClearedAt = new Date().toISOString();
+        const tablesToClear = [DDB_TABLES.documents, DDB_TABLES.transactions].filter((t): t is string => Boolean(t));
+        await Promise.all(
+          newlyClosedYears.flatMap((yrNum) =>
+            tablesToClear.map((tableName) =>
+              clearFlagsForYear({
+                ddb,
+                tableName,
+                year: yrNum,
+                updatedAt: flagClearedAt
+              }).catch((err) => {
+                console.warn('Failed to clear flags on newly closed year', { year: yrNum, tableName, err });
+                return 0;
+              })
+            )
+          )
+        );
+      }
+      const prevFinances = this.configurations?.financesConfig;
+      const nextFinances = newConfigurations.financesConfig;
+      const executionAffectingConfigChanged =
+        prevFinances?.budgetExecutionCalculationMode !== nextFinances?.budgetExecutionCalculationMode ||
+        prevFinances?.firstYear !== nextFinances?.firstYear ||
+        JSON.stringify(prevFinances?.closedYears || {}) !== JSON.stringify(nextFinances?.closedYears || {});
+
+      if (executionAffectingConfigChanged) {
+        await invalidateBudgetExecutionCacheForAllYears(ddb, DDB_TABLES).catch((err) => {
+          console.warn('Failed to invalidate budget execution cache after finances config update', err);
+        });
+      }
     }
 
     this.configurations = newConfigurations;

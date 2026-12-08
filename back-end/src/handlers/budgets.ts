@@ -2,7 +2,7 @@ import { DynamoDB, HandledError, ResourceController } from 'idea-aws';
 import { AnnualBudget } from '../models/annual-budget.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
-import { applyLiveBudgetExecution } from '../services/budgetExecution';
+import { invalidateBudgetExecutionCache, loadOrComputeLiveBudgetExecution } from '../services/budgetExecutionCache';
 import { checkBudgetCodesAgainstSubledgers } from '../services/codeUniqueness';
 import { assertYearOpenForMutation } from '../services/closedYearGuard';
 import { applyCodeRenamesToBudgetRecord, cascadeYearCodeRenames, CodeRenamePair } from '../services/codeRenameCascade';
@@ -109,6 +109,8 @@ class BudgetsRC extends ResourceController {
 
   protected async getResource(): Promise<any> {
     const year = this.getYearParam();
+    const skipExecutionRaw = String((this.queryParams as any)?.skipExecution || '').toLowerCase();
+    const skipExecution = skipExecutionRaw === '1' || skipExecutionRaw === 'true';
 
     const item = await ddb.get({
       TableName: DDB_TABLES.budgets,
@@ -117,7 +119,9 @@ class BudgetsRC extends ResourceController {
 
     if (item) {
       const budget = new AnnualBudget(item);
-      await applyLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
+      if (!skipExecution) {
+        await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
+      }
       return budget;
     }
 
@@ -185,6 +189,7 @@ class BudgetsRC extends ResourceController {
         TableName: DDB_TABLES.budgets,
         Item: budget
       });
+      await invalidateBudgetExecutionCache(ddb, DDB_TABLES, year);
       return budget;
     }
 
@@ -304,7 +309,12 @@ class BudgetsRC extends ResourceController {
         excludeBudgetYear: year
       });
     }
-    await applyLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
+    await invalidateBudgetExecutionCache(
+      ddb,
+      DDB_TABLES,
+      rawRenames.length > 0 ? [year - 1, year, year + 1] : year
+    );
+    await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
     return budget;
   }
 
@@ -341,6 +351,7 @@ class BudgetsRC extends ResourceController {
         TableName: DDB_TABLES.budgets,
         Item: budget
       });
+      await invalidateBudgetExecutionCache(ddb, DDB_TABLES, year);
       return { success: true, budget };
     }
 
@@ -376,7 +387,7 @@ class BudgetsRC extends ResourceController {
       }
 
       const budget = new AnnualBudget(budgetData);
-      await applyLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
+      await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
       const payload = this.body;
       const newAmendment = payload.amendment || payload;
       const updatedCategories = payload.draftCategories || payload.updatedCategories;
@@ -405,6 +416,7 @@ class BudgetsRC extends ResourceController {
         TableName: DDB_TABLES.budgets,
         Item: budget
       });
+      await invalidateBudgetExecutionCache(ddb, DDB_TABLES, year);
       return budget;
     }
 
@@ -422,7 +434,7 @@ class BudgetsRC extends ResourceController {
       }
 
       const budget = new AnnualBudget(item);
-      await applyLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations, options?.asOfDate);
+      await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations, options?.asOfDate);
       const csvContent = this.generateBudgetCsv(budget, options);
       const filename = `budzet_${year}_${(options.type || 'wykonanie').toLowerCase()}.csv`;
 

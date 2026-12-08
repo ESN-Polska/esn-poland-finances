@@ -6,6 +6,7 @@ import { syncTransactionToTargets } from '../services/financesSync';
 import { importCashflowTransactions } from '../services/cashflowImport';
 import { resolveNbpEurRateBeforeDate } from '../services/nbpExchangeRate';
 import { assertYearOpenForMutation } from '../services/closedYearGuard';
+import { invalidateBudgetExecutionCache } from '../services/budgetExecutionCache';
 import {
   assertFinancesWriteAccess,
   getAuthenticatedUser,
@@ -131,7 +132,7 @@ class CashflowTransactionsRC extends ResourceController {
     if (pagination.enabled) {
       sortTxs(records);
       const filtered = this.filterTransactions(records, pagination.search);
-      return paginateItems(filtered, pagination);
+      return paginateItems(filtered, pagination, records.length);
     }
 
     return records;
@@ -230,12 +231,15 @@ class CashflowTransactionsRC extends ResourceController {
       Item: tx
     });
 
-    await syncTransactionToTargets(
-      ddb,
-      DDB_TABLES,
-      existingTx,
-      tx
-    );
+    await syncTransactionToTargets(ddb, DDB_TABLES, existingTx, tx);
+    await invalidateBudgetExecutionCache(ddb, DDB_TABLES, [
+      tx.year - 1,
+      tx.year,
+      tx.year + 1,
+      existingTx?.year ? existingTx.year - 1 : undefined,
+      existingTx?.year,
+      existingTx?.year ? existingTx.year + 1 : undefined
+    ]);
 
     return tx;
   }
@@ -247,7 +251,7 @@ class CashflowTransactionsRC extends ResourceController {
     const isImport = rawPath.includes('/import') || routeKey.includes('/import') || pathParamId === 'import' || !!this.body?.transactions;
 
     if (isImport) {
-      return importCashflowTransactions(
+      const res = await importCashflowTransactions(
         {
           ddb,
           transactionsTable: DDB_TABLES.transactions,
@@ -255,6 +259,15 @@ class CashflowTransactionsRC extends ResourceController {
         },
         this.body
       );
+      if ((res?.imported || 0) > 0) {
+        const baseYears = [
+          parseInt(this.body?.year, 10) || undefined,
+          ...(res.items || []).map((i) => i.year)
+        ].filter((y): y is number => typeof y === 'number' && !isNaN(y) && y > 1990);
+        const affectedYears = baseYears.flatMap((y) => [y - 1, y, y + 1]);
+        await invalidateBudgetExecutionCache(ddb, DDB_TABLES, affectedYears);
+      }
+      return res;
     }
 
     return this.putResource();
@@ -287,6 +300,11 @@ class CashflowTransactionsRC extends ResourceController {
         DDB_TABLES,
         new BankTransactionRecord(existing),
         null
+      );
+      await invalidateBudgetExecutionCache(
+        ddb,
+        DDB_TABLES,
+        existing.year ? [existing.year - 1, existing.year, existing.year + 1] : []
       );
     }
 

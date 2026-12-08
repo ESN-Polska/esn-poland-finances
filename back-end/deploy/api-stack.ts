@@ -310,7 +310,7 @@ export class ApiStack extends cdk.Stack {
     grantTables('auth', ['configurations']);
     grantTables('login', [], ['configurations', 'users']);
     grantTables('requests', ['users', 'idea_emailsBlocklist', 'accounting_documents', 'document_inbox', 'financial_subledgers', 'fiscal_reports'], ['financial_requests', 'configurations']);
-    grantTables('configurations', ['idea_emailsBlocklist', 'accounting_documents', 'document_inbox', 'financial_requests', 'financial_subledgers', 'fiscal_reports'], ['configurations']);
+    grantTables('configurations', ['idea_emailsBlocklist', 'document_inbox', 'financial_requests', 'fiscal_reports'], ['configurations', 'accounting_documents', 'cashflow_transactions', 'financial_subledgers']);
     grantTables('users', [], ['users', 'configurations']);
     grantTables('contributors', ['contributors']);
     grantTables('refreshContributors', [], ['contributors']);
@@ -320,7 +320,7 @@ export class ApiStack extends cdk.Stack {
     grantTables('accountingDocuments', ['annual_budgets', 'configurations', 'document_inbox', 'financial_requests', 'fiscal_reports'], ['accounting_documents', 'cashflow_transactions', 'financial_subledgers']);
     grantTables('documentInbox', ['configurations', 'accounting_documents', 'financial_requests', 'financial_subledgers', 'fiscal_reports'], ['document_inbox']);
     grantTables('cashflowTransactions', ['configurations'], ['cashflow_transactions', 'accounting_documents', 'financial_subledgers', 'fiscal_reports']);
-    grantTables('fiscalReports', ['accounting_documents', 'document_inbox', 'financial_requests', 'financial_subledgers', 'configurations'], ['fiscal_reports', 'cashflow_transactions']);
+    grantTables('fiscalReports', ['accounting_documents', 'document_inbox', 'financial_requests', 'configurations'], ['fiscal_reports', 'cashflow_transactions', 'financial_subledgers']);
     grantTables('financialSubledgers', ['annual_budgets', 'configurations', 'document_inbox', 'financial_requests'], ['financial_subledgers', 'accounting_documents', 'cashflow_transactions', 'fiscal_reports']);
     grantTables('ksef', ['cashflow_transactions'], ['configurations', 'accounting_documents', 'financial_subledgers']);
     grantTables('ksefSync', ['cashflow_transactions'], ['configurations', 'accounting_documents', 'financial_subledgers']);

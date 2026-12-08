@@ -9,6 +9,7 @@ export interface PaginationParams {
 export interface PaginatedResult<T> {
   items: T[];
   total: number;
+  unfilteredTotal?: number;
   page: number;
   pageSize: number;
   totalPages: number;
@@ -41,7 +42,8 @@ export function parsePaginationParams(
 
 export function paginateItems<T extends { id?: string }>(
   items: T[],
-  params: PaginationParams
+  params: PaginationParams,
+  unfilteredTotal?: number
 ): PaginatedResult<T> {
   const total = items.length;
   const totalPages = Math.max(1, Math.ceil(total / params.pageSize));
@@ -60,6 +62,7 @@ export function paginateItems<T extends { id?: string }>(
   return {
     items: items.slice(start, start + params.pageSize),
     total,
+    ...(typeof unfilteredTotal === 'number' ? { unfilteredTotal } : {}),
     page: effectivePage,
     pageSize: params.pageSize,
     totalPages,

@@ -6,6 +6,7 @@ import { Configurations } from '../models/configurations.model';
 import { DelegationRecord, InternalTransfer, MeetingRecord, TermDeposit } from '../models/subledgers.model';
 import { FiscalDailyReport, FiscalMonthlyReport } from '../models/fiscal-report.model';
 import { NbpRateResult, resolveNbpEurRatesForDates } from './nbpExchangeRate';
+import { querySubledgersByType } from '../utils/ddbHelpers';
 
 export interface BudgetExecutionTables {
   documents: string;
@@ -177,24 +178,9 @@ async function loadExecutionInputs(
         ExpressionAttributeValues: { ':year': yr }
       })
       .catch(warnAndEmpty(`transactions(${yr})`)),
-    typeof (ddb as any).scan === 'function'
-      ? (ddb as any)
-          .scan({
-            TableName: tables.subledgers,
-            FilterExpression: '#tp = :type',
-            ExpressionAttributeNames: { '#tp': 'subledgerType' },
-            ExpressionAttributeValues: { ':type': 'deposits' }
-          })
-          .catch(warnAndEmpty('subledgers:deposits(scan)'))
-      : ddb
-          .query({
-            TableName: tables.subledgers,
-            IndexName: 'byYearType',
-            KeyConditionExpression: '#yr = :year AND #tp = :type',
-            ExpressionAttributeNames: { '#yr': 'year', '#tp': 'subledgerType' },
-            ExpressionAttributeValues: { ':year': yr, ':type': 'deposits' }
-          })
-          .catch(warnAndEmpty(`subledgers:deposits(${yr})`)),
+    querySubledgersByType(ddb, tables.subledgers, 'deposits', (err) => {
+      console.warn('[budgetExecution] Failed to query subledgers:deposits:', err);
+    }),
     tables.fiscalReports
       ? ddb
           .query({
@@ -364,6 +350,92 @@ async function loadExecutionInputs(
   };
 }
 
+function iterateExecutionCodeFlows(
+  inputs: Pick<
+    LoadedExecutionInputs,
+    'isGrossMode' | 'fallbackEurRate' | 'activeDocs' | 'activeDailyFiscalReports' | 'parsedDelegations' | 'directCodedTxs' | 'delegationPayoutTxIds'
+  >,
+  options: {
+    asOfDate?: string;
+    fallbackDiemsCode?: string;
+    onFlow: (code: string | undefined, plnAmount: number, flowType: 'REVENUE' | 'EXPENSE') => void;
+  }
+): void {
+  const {
+    isGrossMode,
+    fallbackEurRate,
+    activeDocs,
+    activeDailyFiscalReports,
+    parsedDelegations,
+    directCodedTxs,
+    delegationPayoutTxIds
+  } = inputs;
+  const { asOfDate, fallbackDiemsCode, onFlow } = options;
+
+  // 1. Documents (all active statuses: PAID & UNPAID), matched by saleDate (fallback issuedOn)
+  for (const doc of activeDocs) {
+    const rate = (doc.currency || 'PLN').toUpperCase() === 'EUR' ? (Number(doc.exchangeRate) || fallbackEurRate) : 1;
+    const docFlow: 'REVENUE' | 'EXPENSE' = doc.documentType === 'REVENUE' ? 'REVENUE' : 'EXPENSE';
+    for (const alloc of doc.codeAllocations || []) {
+      const code = alloc.linkedCode || alloc.code;
+      if (!code) continue;
+      const baseAmount = getDocumentAllocationAmount(doc, alloc, isGrossMode);
+      if (!baseAmount) continue;
+      onFlow(code, round2(baseAmount * rate), docFlow);
+    }
+  }
+
+  // 1b. Fiscal Daily Reports (cash-register sales -> REVENUE)
+  for (const dr of activeDailyFiscalReports) {
+    const allocs = dr.codeAllocations || [];
+    for (const alloc of allocs) {
+      const code = alloc.linkedCode || alloc.code;
+      if (!code) continue;
+      const baseAmount = resolveCodeAllocationAmount(dr.grossAmount, dr.netAmount || 0, allocs, alloc, isGrossMode);
+      if (!baseAmount) continue;
+      onFlow(code, round2(baseAmount), 'REVENUE');
+    }
+  }
+
+  // 2. Delegations (expenses + diems split codes)
+  for (const del of parsedDelegations) {
+    const delDate = (del.settledDate || del.startDate || del.receivedDate || '').substring(0, 10);
+    if (asOfDate && delDate && delDate > asOfDate) continue;
+
+    const expAmount = round2((Number(del.ticketsAmount) || 0) + (Number(del.otherExpensesAmount) || 0));
+    const expCode = del.expensesBudgetCode || del.travelBudgetCode;
+    if (expCode && expAmount !== 0) {
+      onFlow(expCode, expAmount, 'EXPENSE');
+    }
+
+    const diemAmount = round2(Number(del.diemAmount) || 0);
+    const diemCode = del.diemsBudgetCode || del.diemBudgetCode || fallbackDiemsCode;
+    if (diemCode && diemAmount !== 0) {
+      onFlow(diemCode, diemAmount, 'EXPENSE');
+    }
+  }
+
+  // 3. Direct-coded Bank Transactions (explicit directCodeSplits always apply; single legacy directBudgetCode only when no settlements are linked)
+  for (const tx of directCodedTxs) {
+    const rate = (tx.currency || 'PLN').toUpperCase() === 'EUR' ? (Number(tx.exchangeRate) || fallbackEurRate) : 1;
+    const txFlow: 'REVENUE' | 'EXPENSE' = (Number(tx.amount) || 0) >= 0 ? 'REVENUE' : 'EXPENSE';
+    const hasSettlements = Boolean(tx.settlements && tx.settlements.length > 0) || delegationPayoutTxIds.has(tx.id);
+    if (tx.directCodeSplits && tx.directCodeSplits.length > 0) {
+      for (const sp of tx.directCodeSplits) {
+        const spAmt = Math.abs(Number(sp.amount) || 0);
+        if (sp.code && spAmt > 0) {
+          onFlow(sp.code, round2(spAmt * rate), txFlow);
+        }
+      }
+    } else if (!hasSettlements && tx.directBudgetCode) {
+      const txAmt = Math.abs(Number(tx.amount) || 0);
+      if (txAmt > 0) {
+        onFlow(tx.directBudgetCode, round2(txAmt * rate), txFlow);
+      }
+    }
+  }
+}
+
 /**
  * Computes live budget execution (`actualAmount`) per budget line from:
  * 1. Active Documents for `budget.year` by saleDate (all active statuses: PAID & UNPAID) using NET or GROSS mode
@@ -385,19 +457,7 @@ export async function applyLiveBudgetExecution(
     return budget;
   }
 
-  const {
-    isGrossMode,
-    fallbackEurRate,
-    activeDocs,
-    activeDailyFiscalReports,
-    parsedDelegations,
-    rawMeetings,
-    parsedTransfers,
-    directCodedTxs,
-    delegationPayoutTxIds,
-    parsedDeposits,
-    resolvedDepositRates
-  } = await loadExecutionInputs(
+  const inputs = await loadExecutionInputs(
     ddb,
     tables,
     yr,
@@ -406,6 +466,7 @@ export async function applyLiveBudgetExecution(
     asOfDate,
     rateResolver
   );
+  const { fallbackEurRate, rawMeetings, parsedTransfers, parsedDeposits, resolvedDepositRates } = inputs;
 
   // Index budget lines by type and meeting sub-budget parent links
   const revenueLineCodes = new Set<string>();
@@ -525,68 +586,11 @@ export async function applyLiveBudgetExecution(
     }
   };
 
-  // 1. Documents (all active statuses: PAID & UNPAID), matched by saleDate (fallback issuedOn)
-  for (const doc of activeDocs) {
-    const rate = (doc.currency || 'PLN').toUpperCase() === 'EUR' ? (Number(doc.exchangeRate) || fallbackEurRate) : 1;
-    const docFlow: 'REVENUE' | 'EXPENSE' = doc.documentType === 'REVENUE' ? 'REVENUE' : 'EXPENSE';
-    for (const alloc of doc.codeAllocations || []) {
-      const code = alloc.linkedCode || alloc.code;
-      if (!code) continue;
-      const baseAmount = getDocumentAllocationAmount(doc, alloc, isGrossMode);
-      if (!baseAmount) continue;
-      addActual(code, round2(baseAmount * rate), docFlow);
-    }
-  }
-
-  // 1b. Fiscal Daily Reports (cash-register sales -> REVENUE)
-  for (const dr of activeDailyFiscalReports) {
-    const allocs = dr.codeAllocations || [];
-    for (const alloc of allocs) {
-      const code = alloc.linkedCode || alloc.code;
-      if (!code) continue;
-      const baseAmount = resolveCodeAllocationAmount(dr.grossAmount, dr.netAmount || 0, allocs, alloc, isGrossMode);
-      if (!baseAmount) continue;
-      addActual(code, round2(baseAmount), 'REVENUE');
-    }
-  }
-
-  // 2. Delegations (expenses + diems split codes)
-  for (const del of parsedDelegations) {
-    const delDate = (del.settledDate || del.startDate || del.receivedDate || '').substring(0, 10);
-    if (asOfDate && delDate && delDate > asOfDate) continue;
-
-    const expAmount = round2((Number(del.ticketsAmount) || 0) + (Number(del.otherExpensesAmount) || 0));
-    const expCode = del.expensesBudgetCode || del.travelBudgetCode;
-    if (expCode && expAmount !== 0) {
-      addActual(expCode, expAmount, 'EXPENSE');
-    }
-
-    const diemAmount = round2(Number(del.diemAmount) || 0);
-    const diemCode = del.diemsBudgetCode || del.diemBudgetCode || budget.diemsBudgetLineCode;
-    if (diemCode && diemAmount !== 0) {
-      addActual(diemCode, diemAmount, 'EXPENSE');
-    }
-  }
-
-  // 3. Direct-coded Bank Transactions (explicit directCodeSplits always apply; single legacy directBudgetCode only when no settlements are linked)
-  for (const tx of directCodedTxs) {
-    const rate = (tx.currency || 'PLN').toUpperCase() === 'EUR' ? (Number(tx.exchangeRate) || fallbackEurRate) : 1;
-    const txFlow: 'REVENUE' | 'EXPENSE' = (Number(tx.amount) || 0) >= 0 ? 'REVENUE' : 'EXPENSE';
-    const hasSettlements = Boolean(tx.settlements && tx.settlements.length > 0) || delegationPayoutTxIds.has(tx.id);
-    if (tx.directCodeSplits && tx.directCodeSplits.length > 0) {
-      for (const sp of tx.directCodeSplits) {
-        const spAmt = Math.abs(Number(sp.amount) || 0);
-        if (sp.code && spAmt > 0) {
-          addActual(sp.code, round2(spAmt * rate), txFlow);
-        }
-      }
-    } else if (!hasSettlements && tx.directBudgetCode) {
-      const txAmt = Math.abs(Number(tx.amount) || 0);
-      if (txAmt > 0) {
-        addActual(tx.directBudgetCode, round2(txAmt * rate), txFlow);
-      }
-    }
-  }
+  iterateExecutionCodeFlows(inputs, {
+    asOfDate,
+    fallbackDiemsCode: budget.diemsBudgetLineCode,
+    onFlow: (code, plnAmount, flowType) => addActual(code, plnAmount, flowType)
+  });
 
   // 4. Internal Transfers (money leaves fromBudgetCode [-amt] and enters toBudgetCode [+amt])
   for (const tr of parsedTransfers) {
@@ -661,15 +665,8 @@ export async function applyLiveSubBudgetsExecution(
 ): Promise<MeetingRecord[]> {
   if (!year || !meetings || meetings.length === 0) return meetings;
 
-  const {
-    isGrossMode,
-    activeDocs,
-    activeDailyFiscalReports,
-    parsedDelegations,
-    parsedTransfers,
-    directCodedTxs,
-    delegationPayoutTxIds
-  } = await loadExecutionInputs(ddb, tables, year, fallbackEurRate, configurations, asOfDate, rateResolver);
+  const inputs = await loadExecutionInputs(ddb, tables, year, fallbackEurRate, configurations, asOfDate, rateResolver);
+  const { parsedTransfers } = inputs;
 
   const revByCode = new Map<string, number>();
   const costByCode = new Map<string, number>();
@@ -686,69 +683,13 @@ export async function applyLiveSubBudgetsExecution(
     costByCode.set(key, round2((costByCode.get(key) || 0) + amount));
   };
 
-  // 1. Documents
-  for (const doc of activeDocs) {
-    const rate = (doc.currency || 'PLN').toUpperCase() === 'EUR' ? (Number(doc.exchangeRate) || fallbackEurRate) : 1;
-    for (const alloc of doc.codeAllocations || []) {
-      const code = alloc.linkedCode || alloc.code;
-      if (!code) continue;
-      const baseAmount = getDocumentAllocationAmount(doc, alloc, isGrossMode);
-      if (!baseAmount) continue;
-      const plnAmt = round2(baseAmount * rate);
-      if (doc.documentType === 'REVENUE') addRev(code, plnAmt);
-      else addCost(code, plnAmt);
+  iterateExecutionCodeFlows(inputs, {
+    asOfDate,
+    onFlow: (code, plnAmount, flowType) => {
+      if (flowType === 'REVENUE') addRev(code, plnAmount);
+      else addCost(code, plnAmount);
     }
-  }
-
-  // 1b. Fiscal Daily Reports
-  for (const dr of activeDailyFiscalReports) {
-    const allocs = dr.codeAllocations || [];
-    for (const alloc of allocs) {
-      const code = alloc.linkedCode || alloc.code;
-      if (!code) continue;
-      const baseAmount = resolveCodeAllocationAmount(dr.grossAmount, dr.netAmount || 0, allocs, alloc, isGrossMode);
-      if (!baseAmount) continue;
-      addRev(code, round2(baseAmount));
-    }
-  }
-
-  // 2. Delegations
-  for (const del of parsedDelegations) {
-    const delDate = (del.settledDate || del.startDate || del.receivedDate || '').substring(0, 10);
-    if (asOfDate && delDate && delDate > asOfDate) continue;
-
-    const expAmount = round2((Number(del.ticketsAmount) || 0) + (Number(del.otherExpensesAmount) || 0));
-    const expCode = del.expensesBudgetCode || del.travelBudgetCode;
-    if (expCode && expAmount !== 0) addCost(expCode, expAmount);
-
-    const diemAmount = round2(Number(del.diemAmount) || 0);
-    const diemCode = del.diemsBudgetCode || del.diemBudgetCode;
-    if (diemCode && diemAmount !== 0) addCost(diemCode, diemAmount);
-  }
-
-  // 3. Direct-coded Bank Transactions
-  for (const tx of directCodedTxs) {
-    const rate = (tx.currency || 'PLN').toUpperCase() === 'EUR' ? (Number(tx.exchangeRate) || fallbackEurRate) : 1;
-    const isInflow = (Number(tx.amount) || 0) >= 0;
-    const hasSettlements = Boolean(tx.settlements && tx.settlements.length > 0) || delegationPayoutTxIds.has(tx.id);
-    if (tx.directCodeSplits && tx.directCodeSplits.length > 0) {
-      for (const sp of tx.directCodeSplits) {
-        const spAmt = Math.abs(Number(sp.amount) || 0);
-        if (sp.code && spAmt > 0) {
-          const plnAmt = round2(spAmt * rate);
-          if (isInflow) addRev(sp.code, plnAmt);
-          else addCost(sp.code, plnAmt);
-        }
-      }
-    } else if (!hasSettlements && tx.directBudgetCode) {
-      const txAmt = Math.abs(Number(tx.amount) || 0);
-      if (txAmt > 0) {
-        const plnAmt = round2(txAmt * rate);
-        if (isInflow) addRev(tx.directBudgetCode, plnAmt);
-        else addCost(tx.directBudgetCode, plnAmt);
-      }
-    }
-  }
+  });
 
   // 4. Internal Transfers
   for (const tr of parsedTransfers) {

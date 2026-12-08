@@ -115,6 +115,11 @@ const tables: { [tableName: string]: DDBTable } = {
         indexName: 'byYearType',
         partitionKey: { name: 'year', type: DDB.AttributeType.NUMBER },
         sortKey: { name: 'subledgerType', type: DDB.AttributeType.STRING }
+      },
+      {
+        indexName: 'bySubledgerType',
+        partitionKey: { name: 'subledgerType', type: DDB.AttributeType.STRING },
+        sortKey: { name: 'year', type: DDB.AttributeType.NUMBER }
       }
     ]
   }

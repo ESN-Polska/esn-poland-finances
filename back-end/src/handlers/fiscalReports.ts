@@ -4,6 +4,7 @@ import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { syncFiscalToTransactions } from '../services/financesSync';
 import { assertYearOpenForMutation } from '../services/closedYearGuard';
+import { invalidateBudgetExecutionCache } from '../services/budgetExecutionCache';
 import { cleanupRemovedAttachmentsFromS3 } from '../services/attachmentCleanup';
 import {
   assertFinancesWriteAccess,
@@ -182,6 +183,7 @@ class FiscalReportsRC extends ResourceController {
     });
 
     await syncFiscalToTransactions(ddb, DDB_TABLES, existingReport, report);
+    await invalidateBudgetExecutionCache(ddb, DDB_TABLES, [report.year, existingReport?.year]);
 
     if (existingReport) {
       await cleanupRemovedAttachmentsFromS3({
@@ -230,6 +232,9 @@ class FiscalReportsRC extends ResourceController {
 
     if (existingReport) {
       await syncFiscalToTransactions(ddb, DDB_TABLES, existingReport, null);
+      if (existingReport.year) {
+        await invalidateBudgetExecutionCache(ddb, DDB_TABLES, existingReport.year);
+      }
       await cleanupRemovedAttachmentsFromS3({
         ddb,
         s3,

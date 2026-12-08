@@ -357,6 +357,39 @@ export class MeetingRecord extends Resource {
 // 3. ADVANCE PAYMENTS REGISTRY
 // ==========================================
 
+export interface SubledgerLinkedTxSummary {
+  id: string;
+  bookingDate?: string;
+  operationDate?: string;
+  transferTitle?: string;
+  partyName?: string;
+  amount?: number;
+  currency?: string;
+}
+
+export interface SummaryMonthlyTxAggregate {
+  month: number;
+  plnInflows: number;
+  plnOutflows: number;
+  plnFirstTxOpeningFallback?: number;
+  eurInflows: number;
+  eurOutflows: number;
+  eurFirstTxOpeningFallback?: number;
+}
+
+export interface SummaryCountersResponse {
+  year: number;
+  needsCodingDocsCount: number;
+  overdueDocsCount: number;
+  flaggedDocsCount: number;
+  unsettledTxCount: number;
+  discrepancyTxCount: number;
+  flaggedTxCount: number;
+  openAdvancesCount: number;
+  lastImportedBookingDate: string | null;
+  monthlyTxSummary: SummaryMonthlyTxAggregate[];
+}
+
 export interface AdvanceDocumentSummary {
   id: string;
   invoiceNumber: string;
@@ -397,6 +430,8 @@ export class AdvanceRecord extends Resource {
   settledDocumentSummaries?: AdvanceDocumentSummary[];
   payoutTxId?: string; // Linked bank outflow transaction
   settlementTxId?: string; // Linked bank return/top-up transaction
+  payoutTxSummary?: SubledgerLinkedTxSummary;
+  settlementTxSummary?: SubledgerLinkedTxSummary;
   operationType?: 'RETURN' | 'TOP_UP' | 'ZERO';
   notes?: string;
 
@@ -499,6 +534,9 @@ export class AdvanceRecord extends Resource {
       : [];
     this.payoutTxId = this.clean(x.payoutTxId, String, '');
     this.settlementTxId = this.clean(x.settlementTxId, String, '');
+    this.payoutTxSummary = x.payoutTxSummary && typeof x.payoutTxSummary === 'object' ? { ...x.payoutTxSummary } : undefined;
+    this.settlementTxSummary =
+      x.settlementTxSummary && typeof x.settlementTxSummary === 'object' ? { ...x.settlementTxSummary } : undefined;
     this.operationType = (
       this.remainingBalance > 0.005 ? 'RETURN' : this.remainingBalance < -0.005 ? 'TOP_UP' : 'ZERO'
     ) as 'RETURN' | 'TOP_UP' | 'ZERO';
@@ -538,6 +576,7 @@ export class DelegationRecord extends Resource {
   totalSettledAmount: number;
   isSplitAssigned: boolean;
   payoutTxId?: string; // Linked bank payout transaction
+  payoutTxSummary?: SubledgerLinkedTxSummary;
   linkedDocumentIds?: string[]; // Linked accounting documents (reference / settled by delegation)
   linkedDocumentSummaries?: DelegationDocumentSummary[];
 
@@ -659,6 +698,7 @@ export class DelegationRecord extends Resource {
     this.requestedTotalAmount = this.clean(x.requestedTotalAmount ?? x.totalAmount, Number, this.totalSettledAmount);
     this.isSplitAssigned = Boolean(x.isSplitAssigned) || Boolean(this.expensesBudgetCode);
     this.payoutTxId = this.clean(x.payoutTxId, String, '');
+    this.payoutTxSummary = x.payoutTxSummary && typeof x.payoutTxSummary === 'object' ? { ...x.payoutTxSummary } : undefined;
     this.linkedDocumentIds = Array.isArray(x.linkedDocumentIds)
       ? Array.from(new Set(x.linkedDocumentIds.map((id: any) => String(id || '').trim()).filter(Boolean)))
       : [];

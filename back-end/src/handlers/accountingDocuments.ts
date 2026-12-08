@@ -8,6 +8,7 @@ import { User } from '../models/user.model';
 import { syncDocumentRelations, syncDocumentToAdvances, syncDocumentToDelegations, syncDocumentToTransactions } from '../services/financesSync';
 import { getWarsawTodayIso, resolveNbpEurRateBeforeDate, resolveNbpRateBeforeDate } from '../services/nbpExchangeRate';
 import { assertYearOpenForMutation } from '../services/closedYearGuard';
+import { invalidateBudgetExecutionCache } from '../services/budgetExecutionCache';
 import { addIgnoredKsefNumber, hydrateLegacyKsefDocumentFromS3 } from '../services/ksefSyncService';
 import { runDocumentAttachmentOcr } from '../services/documentOcrService';
 import { cleanupRemovedAttachmentsFromS3, cleanupUnreferencedAttachmentsFromS3 } from '../services/attachmentCleanup';
@@ -191,6 +192,8 @@ class AccountingDocumentsRC extends ResourceController {
           )
         );
       }
+      const hydratedYears = pendingHydration.flatMap((r) => [r.year - 1, r.year, r.year + 1]);
+      await invalidateBudgetExecutionCache(ddb, DDB_TABLES, hydratedYears);
     }
 
     const sortDir = String(this.queryParams?.sortOrder || 'desc').toLowerCase() === 'asc' ? 'asc' : 'desc';
@@ -217,7 +220,7 @@ class AccountingDocumentsRC extends ResourceController {
 
     if (pagination.enabled) {
       const filtered = this.filterDocuments(records, pagination.search);
-      const result = paginateItems(filtered, pagination);
+      const result = paginateItems(filtered, pagination, records.length);
       if (!skipSign) {
         result.items = await Promise.all(result.items.map((r) => this.signDocumentAttachments(r)));
       }
@@ -257,10 +260,13 @@ class AccountingDocumentsRC extends ResourceController {
     }
 
     const forceRefresh = this.queryParams?.refreshXml === '1' || this.queryParams?.refreshXml === 'true';
-    await hydrateLegacyKsefDocumentFromS3(record, {
+    const hydration = await hydrateLegacyKsefDocumentFromS3(record, {
       configurations: this.configurations,
       forceRefresh
-    }).catch(() => {});
+    }).catch(() => ({ record, updated: false }));
+    if (hydration?.updated) {
+      await invalidateBudgetExecutionCache(ddb, DDB_TABLES, [record.year - 1, record.year, record.year + 1]);
+    }
 
     return this.signDocumentAttachments(record);
   }
@@ -510,6 +516,14 @@ class AccountingDocumentsRC extends ResourceController {
       syncDocumentToAdvances(ddb, DDB_TABLES, existingDoc, doc),
       syncDocumentToDelegations(ddb, DDB_TABLES, existingDoc, doc)
     ]);
+    await invalidateBudgetExecutionCache(ddb, DDB_TABLES, [
+      doc.year - 1,
+      doc.year,
+      doc.year + 1,
+      existingDoc?.year ? existingDoc.year - 1 : undefined,
+      existingDoc?.year,
+      existingDoc?.year ? existingDoc.year + 1 : undefined
+    ]);
 
     if (existingDoc) {
       await cleanupRemovedAttachmentsFromS3({
@@ -577,6 +591,11 @@ class AccountingDocumentsRC extends ResourceController {
         syncDocumentToTransactions(ddb, DDB_TABLES, deletedDoc, null),
         syncDocumentToAdvances(ddb, DDB_TABLES, deletedDoc, null),
         syncDocumentToDelegations(ddb, DDB_TABLES, deletedDoc, null)
+      ]);
+      await invalidateBudgetExecutionCache(ddb, DDB_TABLES, [
+        deletedDoc.year - 1,
+        deletedDoc.year,
+        deletedDoc.year + 1
       ]);
     }
 

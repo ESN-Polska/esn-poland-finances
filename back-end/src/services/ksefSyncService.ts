@@ -32,6 +32,7 @@ import { mapKsefInvoiceToDocumentRecord, parseKsefInvoiceXml } from './ksefXmlPa
 import { recomputeDocumentPaymentState, syncDocumentRelations } from './financesSync';
 import { resolveNbpEurRateBeforeDate, resolveNbpRateBeforeDate } from './nbpExchangeRate';
 import { assertYearOpenForMutation } from './closedYearGuard';
+import { invalidateBudgetExecutionCache } from './budgetExecutionCache';
 import {
   KsefSubjectIdentifierType,
   ParsedKsefCertificateInfo,
@@ -805,6 +806,8 @@ export async function runKsefSync(options: KsefSyncOptions): Promise<KsefSyncRun
     }
   };
 
+  const invalidatedYears = new Set<number>();
+
   try {
     const creds = await loadKsefAuthBundle();
     const client = new KsefApiClient(settings.environment, {
@@ -943,7 +946,8 @@ export async function runKsefSync(options: KsefSyncOptions): Promise<KsefSyncRun
                 settings,
                 subjectHint: subjectType,
                 ksefAcquisitionDate: meta.invoicingDate || meta.permanentStorageDate,
-                configs
+                configs,
+                invalidatedYearsCollector: invalidatedYears
               });
 
               if (existing) {
@@ -1046,6 +1050,10 @@ export async function runKsefSync(options: KsefSyncOptions): Promise<KsefSyncRun
       throw err;
     }
     throw new Error(message);
+  } finally {
+    if (invalidatedYears.size > 0) {
+      await invalidateBudgetExecutionCache(ddb, DDB_TABLES, Array.from(invalidatedYears)).catch(() => null);
+    }
   }
 }
 
@@ -1057,6 +1065,7 @@ async function processAndSaveKsefInvoiceXml(params: {
   subjectHint?: KsefSubjectType;
   ksefAcquisitionDate?: string;
   configs?: Configurations;
+  invalidatedYearsCollector?: Set<number>;
 }): Promise<DocumentRecord> {
   const parsed = parseKsefInvoiceXml(params.rawXml, params.ksefNumber);
   const docYear = parseInt(parsed.issuedOn.substring(0, 4), 10) || new Date().getFullYear();
@@ -1169,6 +1178,12 @@ async function processAndSaveKsefInvoiceXml(params: {
     TableName: DDB_TABLES.documents,
     Item: JSON.parse(JSON.stringify(record))
   });
+  const recordAffectedYears = [record.year - 1, record.year, record.year + 1];
+  if (params.invalidatedYearsCollector) {
+    for (const yr of recordAffectedYears) params.invalidatedYearsCollector.add(yr);
+  } else {
+    await invalidateBudgetExecutionCache(ddb, DDB_TABLES, recordAffectedYears);
+  }
 
   const isKsefCorrection = String(record.ksefInvoiceType || '').toUpperCase().startsWith('KOR');
   if (
@@ -1203,6 +1218,12 @@ async function processAndSaveKsefInvoiceXml(params: {
         await syncDocumentRelations(ddb, DDB_TABLES, params.existing, record, {
           configurations: params.configs
         });
+        const targetAffectedYears = validTargets.flatMap((t) => [t.year - 1, t.year, t.year + 1]);
+        if (params.invalidatedYearsCollector) {
+          for (const yr of targetAffectedYears) params.invalidatedYearsCollector.add(yr);
+        } else {
+          await invalidateBudgetExecutionCache(ddb, DDB_TABLES, targetAffectedYears);
+        }
       }
     } catch (relErr) {
       console.warn(`Auto-linking KSeF correction ${record.ksefNumber} failed:`, relErr);

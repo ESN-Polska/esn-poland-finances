@@ -208,6 +208,7 @@ export function canReadSubledgerType(
         user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
       );
     case 'reconciliation':
+    case 'summary_counters':
       return (
         user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
         user.hasPermission(AppPermission.FINANCES.BUDGET)
