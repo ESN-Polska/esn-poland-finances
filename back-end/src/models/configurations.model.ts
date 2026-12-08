@@ -5,6 +5,15 @@ export { FinancialRequestType };
 
 export const DEFAULT_TIMEZONE = 'Europe/Warsaw';
 
+export const FISCAL_YEAR_MIN = 1900;
+export const FISCAL_YEAR_MAX = 2100;
+export const AMOUNT_TOLERANCE = 0.01;
+export const ZERO_AMOUNT_TOLERANCE = 0.005;
+export const ALLOCATION_NET_GROSS_DIFF_THRESHOLD = 0.05;
+export const DEFAULT_MAX_FILE_UPLOAD_SIZE_MB = 50;
+export const MAX_FILE_UPLOAD_SIZE_MB_MIN = 1;
+export const MAX_FILE_UPLOAD_SIZE_MB_MAX = 500;
+
 export const SUPPORTED_LANGUAGES = ['en', 'pl'] as const;
 export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
 
@@ -410,9 +419,6 @@ export const DEFAULT_BUDGET_PORTAL_CONFIGURATION: BudgetPortalConfiguration = {
   globalViewerRolePatterns: []
 };
 
-/** Alias for existing front-end configuration components */
-export const CAS_PERMISSION_OPTIONS = OAUTH_ROLE_OPTIONS;
-
 export interface CustomRole {
   id: string;
   name: string;
@@ -716,6 +722,7 @@ export const DEFAULT_CONFIGURATIONS = {
   forcedLanguage: 'ALL',
   numberFormatMode: 'MATCH_LANGUAGE' as NumberFormatMode,
   dateFormat: DEFAULT_DATE_FORMAT,
+  maxFileUploadSizeMB: undefined as number | undefined,
   threadRequestEmails: false,
   threadRequestEmailsSubject: {
     en: 'Financial request {{requestId}}',
@@ -832,6 +839,8 @@ export class Configurations extends Resource {
   numberFormatMode: NumberFormatMode;
   /** Global date display format across the platform ('DD.MM.YYYY', 'YYYY-MM-DD', or 'DD/MM/YYYY'). Default is 'DD.MM.YYYY'. */
   dateFormat: DateFormatOption;
+  /** Maximum attachment upload size in MB (falls back to environment.idea.app.maxFileUploadSizeMB when unset). */
+  maxFileUploadSizeMB?: number;
   /** Whether financial request email notifications are grouped into a single unified thread. */
   threadRequestEmails: boolean;
   /** Configured unified email subject for financial requests in supported languages. */
@@ -879,45 +888,10 @@ export class Configurations extends Resource {
     }));
     this.blockedUserIds = dedupeList(x.blockedUserIds);
 
-    const defaultTitle = DEFAULT_CONFIGURATIONS.appTitle;
-    if (typeof x.appTitle === 'string') {
-      this.appTitle = { en: x.appTitle, pl: x.appTitle };
-    } else {
-      this.appTitle = {
-        en: this.clean(x.appTitle?.en, String, defaultTitle.en),
-        pl: this.clean(x.appTitle?.pl, String, defaultTitle.pl)
-      };
-    }
-
-    const defaultOrganisation = DEFAULT_CONFIGURATIONS.appOrganisation;
-    if (typeof x.appOrganisation === 'string') {
-      this.appOrganisation = { en: x.appOrganisation, pl: x.appOrganisation };
-    } else {
-      this.appOrganisation = {
-        en: this.clean(x.appOrganisation?.en, String, defaultOrganisation.en),
-        pl: this.clean(x.appOrganisation?.pl, String, defaultOrganisation.pl)
-      };
-    }
-
-    const defaultWelcomeTitle = DEFAULT_CONFIGURATIONS.homeWelcomeTitle;
-    if (typeof x.homeWelcomeTitle === 'string') {
-      this.homeWelcomeTitle = { en: x.homeWelcomeTitle, pl: x.homeWelcomeTitle };
-    } else {
-      this.homeWelcomeTitle = {
-        en: this.clean(x.homeWelcomeTitle?.en, String, defaultWelcomeTitle.en),
-        pl: this.clean(x.homeWelcomeTitle?.pl, String, defaultWelcomeTitle.pl)
-      };
-    }
-
-    const defaultWelcomeSubtitle = DEFAULT_CONFIGURATIONS.homeWelcomeSubtitle;
-    if (typeof x.homeWelcomeSubtitle === 'string') {
-      this.homeWelcomeSubtitle = { en: x.homeWelcomeSubtitle, pl: x.homeWelcomeSubtitle };
-    } else {
-      this.homeWelcomeSubtitle = {
-        en: this.clean(x.homeWelcomeSubtitle?.en, String, defaultWelcomeSubtitle.en),
-        pl: this.clean(x.homeWelcomeSubtitle?.pl, String, defaultWelcomeSubtitle.pl)
-      };
-    }
+    this.appTitle = this.parseLocalizedText(x.appTitle, DEFAULT_CONFIGURATIONS.appTitle);
+    this.appOrganisation = this.parseLocalizedText(x.appOrganisation, DEFAULT_CONFIGURATIONS.appOrganisation);
+    this.homeWelcomeTitle = this.parseLocalizedText(x.homeWelcomeTitle, DEFAULT_CONFIGURATIONS.homeWelcomeTitle);
+    this.homeWelcomeSubtitle = this.parseLocalizedText(x.homeWelcomeSubtitle, DEFAULT_CONFIGURATIONS.homeWelcomeSubtitle);
 
     const defaultNotice = DEFAULT_CONFIGURATIONS.homeNotice;
     const noticeType = ['info', 'warning', 'success'].includes(x.homeNotice?.type) ? x.homeNotice.type : 'info';
@@ -1113,15 +1087,7 @@ export class Configurations extends Resource {
       )
     };
 
-    const defaultWarning = DEFAULT_CONFIGURATIONS.rulesWarningText;
-    if (typeof x.rulesWarningText === 'string') {
-      this.rulesWarningText = { en: x.rulesWarningText, pl: x.rulesWarningText };
-    } else {
-      this.rulesWarningText = {
-        en: this.clean(x.rulesWarningText?.en, String, defaultWarning.en),
-        pl: this.clean(x.rulesWarningText?.pl, String, defaultWarning.pl)
-      };
-    }
+    this.rulesWarningText = this.parseLocalizedText(x.rulesWarningText, DEFAULT_CONFIGURATIONS.rulesWarningText);
 
     const defaultRulesFileURL = DEFAULT_CONFIGURATIONS.rulesFileURL;
     if (typeof x.rulesFileURL === 'string') {
@@ -1168,15 +1134,10 @@ export class Configurations extends Resource {
       Number,
       DEFAULT_CONFIGURATIONS.guestAccessDefaultExpirationDays
     );
-    const defaultGuestInstructions = DEFAULT_CONFIGURATIONS.guestAccessInstructions;
-    if (typeof x.guestAccessInstructions === 'string') {
-      this.guestAccessInstructions = { en: x.guestAccessInstructions, pl: x.guestAccessInstructions };
-    } else {
-      this.guestAccessInstructions = {
-        en: this.clean(x.guestAccessInstructions?.en, String, defaultGuestInstructions.en),
-        pl: this.clean(x.guestAccessInstructions?.pl, String, defaultGuestInstructions.pl)
-      };
-    }
+    this.guestAccessInstructions = this.parseLocalizedText(
+      x.guestAccessInstructions,
+      DEFAULT_CONFIGURATIONS.guestAccessInstructions
+    );
     this.guestAccessRequirePurpose =
       x.guestAccessRequirePurpose !== undefined
         ? Boolean(x.guestAccessRequirePurpose)
@@ -1214,15 +1175,7 @@ export class Configurations extends Resource {
         ? Boolean(x.appLocked)
         : DEFAULT_CONFIGURATIONS.appLocked;
     this.appLockedAt = this.clean(x.appLockedAt, String);
-    const defaultLockMessage = DEFAULT_CONFIGURATIONS.appLockMessage;
-    if (typeof x.appLockMessage === 'string') {
-      this.appLockMessage = { en: x.appLockMessage, pl: x.appLockMessage };
-    } else {
-      this.appLockMessage = {
-        en: this.clean(x.appLockMessage?.en, String, defaultLockMessage.en),
-        pl: this.clean(x.appLockMessage?.pl, String, defaultLockMessage.pl)
-      };
-    }
+    this.appLockMessage = this.parseLocalizedText(x.appLockMessage, DEFAULT_CONFIGURATIONS.appLockMessage);
     this.oauthRoleOptions = this.cleanArray(
       x.oauthRoleOptions,
       String,
@@ -1237,19 +1190,18 @@ export class Configurations extends Resource {
     this.dateFormat = validDateFormats.includes(x.dateFormat)
       ? x.dateFormat
       : DEFAULT_DATE_FORMAT;
+    this.maxFileUploadSizeMB =
+      x.maxFileUploadSizeMB !== undefined && x.maxFileUploadSizeMB !== null && x.maxFileUploadSizeMB !== ''
+        ? Math.floor(Number(x.maxFileUploadSizeMB))
+        : undefined;
     this.threadRequestEmails =
       x.threadRequestEmails !== undefined
         ? Boolean(x.threadRequestEmails)
         : DEFAULT_CONFIGURATIONS.threadRequestEmails;
-    const defaultThreadSubject = DEFAULT_CONFIGURATIONS.threadRequestEmailsSubject;
-    if (typeof x.threadRequestEmailsSubject === 'string') {
-      this.threadRequestEmailsSubject = { en: x.threadRequestEmailsSubject, pl: x.threadRequestEmailsSubject };
-    } else {
-      this.threadRequestEmailsSubject = {
-        en: this.clean(x.threadRequestEmailsSubject?.en, String, defaultThreadSubject.en),
-        pl: this.clean(x.threadRequestEmailsSubject?.pl, String, defaultThreadSubject.pl)
-      };
-    }
+    this.threadRequestEmailsSubject = this.parseLocalizedText(
+      x.threadRequestEmailsSubject,
+      DEFAULT_CONFIGURATIONS.threadRequestEmailsSubject
+    );
     this.termsOfServiceURL = this.clean(
       x.termsOfServiceURL,
       String,
@@ -1284,36 +1236,49 @@ export class Configurations extends Resource {
     return this.hasTermsOfService() || this.hasPrivacyPolicy();
   }
 
+  private parseLocalizedText(raw: any, fallback?: LocalizedText): LocalizedText {
+    if (typeof raw === 'string') {
+      return { en: raw, pl: raw };
+    }
+    return {
+      en: this.clean(raw?.en, String, fallback?.en ?? ''),
+      pl: this.clean(raw?.pl, String, fallback?.pl ?? '')
+    };
+  }
+
+  private resolveLocalized(
+    value: any,
+    lang: string = 'en',
+    options?: { defaultValue?: string; crossLangFallback?: boolean }
+  ): string {
+    const effectiveLang = this.forcedLanguage && this.forcedLanguage !== 'ALL' ? this.forcedLanguage : lang;
+    if (typeof value === 'string') return value;
+    if (options?.crossLangFallback) {
+      const alt = effectiveLang === 'en' ? value?.pl : value?.en;
+      return value?.[effectiveLang] || alt || value?.pl || value?.en || options?.defaultValue || '';
+    }
+    return value?.[effectiveLang] || value?.en || value?.pl || options?.defaultValue || '';
+  }
+
   getThreadRequestEmailsSubject(lang: string = 'en'): string {
-    const effectiveLang = (this.forcedLanguage && this.forcedLanguage !== 'ALL') ? this.forcedLanguage : lang;
-    if (typeof this.threadRequestEmailsSubject === 'string') return this.threadRequestEmailsSubject;
-    return (this.threadRequestEmailsSubject as any)?.[effectiveLang] ||
-      this.threadRequestEmailsSubject?.en ||
-      this.threadRequestEmailsSubject?.pl ||
-      (effectiveLang === 'en' ? 'Financial request {{requestId}}' : 'Wniosek finansowy {{requestId}}');
+    const effectiveLang = this.forcedLanguage && this.forcedLanguage !== 'ALL' ? this.forcedLanguage : lang;
+    const defaultSubject =
+      effectiveLang === 'en' ? 'Financial request {{requestId}}' : 'Wniosek finansowy {{requestId}}';
+    return this.resolveLocalized(this.threadRequestEmailsSubject, lang, { defaultValue: defaultSubject });
   }
 
   getAppTitle(lang: string = 'en'): string {
-    const effectiveLang = (this.forcedLanguage && this.forcedLanguage !== 'ALL') ? this.forcedLanguage : lang;
-    if (typeof this.appTitle === 'string') return this.appTitle;
-    return (this.appTitle as any)?.[effectiveLang] || this.appTitle?.en || this.appTitle?.pl || '';
+    return this.resolveLocalized(this.appTitle, lang);
   }
 
   getAppOrganisation(lang: string = 'en'): string {
-    const effectiveLang = (this.forcedLanguage && this.forcedLanguage !== 'ALL') ? this.forcedLanguage : lang;
-    if (typeof this.appOrganisation === 'string') return this.appOrganisation;
-    return (this.appOrganisation as any)?.[effectiveLang] || this.appOrganisation?.en || this.appOrganisation?.pl || '';
+    return this.resolveLocalized(this.appOrganisation, lang);
   }
 
   getBudgetOrganisation(lang: string = 'en'): string {
-    const effectiveLang = (this.forcedLanguage && this.forcedLanguage !== 'ALL') ? this.forcedLanguage : lang;
-    const org = this.financesConfig?.budgetOrganisationName;
-    if (org) {
-      if (typeof org === 'string') return org;
-      const val = (org as any)?.[effectiveLang] || org.en || org.pl;
-      if (val && typeof val === 'string' && val.trim()) return val.trim();
-    }
-    return effectiveLang === 'pl' ? 'ESN Polska' : 'ESN Poland';
+    const effectiveLang = this.forcedLanguage && this.forcedLanguage !== 'ALL' ? this.forcedLanguage : lang;
+    const resolved = this.resolveLocalized(this.financesConfig?.budgetOrganisationName, lang).trim();
+    return resolved || (effectiveLang === 'pl' ? 'ESN Polska' : 'ESN Poland');
   }
 
   getOrganisationLogo(): string {
@@ -1321,34 +1286,23 @@ export class Configurations extends Resource {
   }
 
   getRulesWarningText(lang: string = 'en'): string {
-    const effectiveLang = (this.forcedLanguage && this.forcedLanguage !== 'ALL') ? this.forcedLanguage : lang;
-    if (typeof this.rulesWarningText === 'string') return this.rulesWarningText;
-    return (this.rulesWarningText as any)?.[effectiveLang] || this.rulesWarningText?.en || this.rulesWarningText?.pl || '';
+    return this.resolveLocalized(this.rulesWarningText, lang);
   }
 
   getRulesFileURL(lang: string = 'en'): string {
-    const effectiveLang = (this.forcedLanguage && this.forcedLanguage !== 'ALL') ? this.forcedLanguage : lang;
-    if (typeof this.rulesFileURL === 'string') return this.rulesFileURL;
-    return (this.rulesFileURL as any)?.[effectiveLang] || (effectiveLang === 'en' ? this.rulesFileURL?.pl : this.rulesFileURL?.en) || this.rulesFileURL?.pl || this.rulesFileURL?.en || '';
+    return this.resolveLocalized(this.rulesFileURL, lang, { crossLangFallback: true });
   }
 
   getHomeWelcomeTitle(lang: string = 'en'): string {
-    const effectiveLang = (this.forcedLanguage && this.forcedLanguage !== 'ALL') ? this.forcedLanguage : lang;
-    if (typeof this.homeWelcomeTitle === 'string') return this.homeWelcomeTitle;
-    return (this.homeWelcomeTitle as any)?.[effectiveLang] || this.homeWelcomeTitle?.en || this.homeWelcomeTitle?.pl || '';
+    return this.resolveLocalized(this.homeWelcomeTitle, lang);
   }
 
   getHomeWelcomeSubtitle(lang: string = 'en'): string {
-    const effectiveLang = (this.forcedLanguage && this.forcedLanguage !== 'ALL') ? this.forcedLanguage : lang;
-    if (typeof this.homeWelcomeSubtitle === 'string') return this.homeWelcomeSubtitle;
-    return (this.homeWelcomeSubtitle as any)?.[effectiveLang] || this.homeWelcomeSubtitle?.en || this.homeWelcomeSubtitle?.pl || '';
+    return this.resolveLocalized(this.homeWelcomeSubtitle, lang);
   }
 
   getHomeNoticeText(lang: string = 'en'): string {
-    const effectiveLang = (this.forcedLanguage && this.forcedLanguage !== 'ALL') ? this.forcedLanguage : lang;
-    if (!this.homeNotice?.text) return '';
-    if (typeof this.homeNotice.text === 'string') return this.homeNotice.text;
-    return (this.homeNotice.text as any)?.[effectiveLang] || this.homeNotice.text?.en || this.homeNotice.text?.pl || '';
+    return this.resolveLocalized(this.homeNotice?.text, lang);
   }
 
   isHomeNoticeActive(): boolean {
@@ -1356,15 +1310,24 @@ export class Configurations extends Resource {
   }
 
   getAppLockMessage(lang: string = 'en'): string {
-    const effectiveLang = (this.forcedLanguage && this.forcedLanguage !== 'ALL') ? this.forcedLanguage : lang;
-    if (typeof this.appLockMessage === 'string') return this.appLockMessage;
-    return (this.appLockMessage as any)?.[effectiveLang] || this.appLockMessage?.en || this.appLockMessage?.pl || '';
+    return this.resolveLocalized(this.appLockMessage, lang);
   }
 
   getOAuthRoleOptions(): string[] {
     return (this.oauthRoleOptions && this.oauthRoleOptions.length > 0)
       ? this.oauthRoleOptions
       : OAUTH_ROLE_OPTIONS;
+  }
+
+  getMaxFileUploadSizeMB(defaultMb: number = DEFAULT_MAX_FILE_UPLOAD_SIZE_MB): number {
+    const val = Number(this.maxFileUploadSizeMB);
+    if (Number.isFinite(val) && val >= MAX_FILE_UPLOAD_SIZE_MB_MIN && val <= MAX_FILE_UPLOAD_SIZE_MB_MAX) {
+      return Math.floor(val);
+    }
+    const fallback = Number(defaultMb);
+    return Number.isFinite(fallback) && fallback >= MAX_FILE_UPLOAD_SIZE_MB_MIN
+      ? Math.floor(fallback)
+      : DEFAULT_MAX_FILE_UPLOAD_SIZE_MB;
   }
 
   safeLoad(newData: any, safeData: any): void {
@@ -1408,6 +1371,10 @@ export class Configurations extends Resource {
     this.appLockMessage = safeData.appLockMessage || DEFAULT_CONFIGURATIONS.appLockMessage;
     this.oauthRoleOptions = safeData.oauthRoleOptions !== undefined ? safeData.oauthRoleOptions : DEFAULT_CONFIGURATIONS.oauthRoleOptions;
     this.forcedLanguage = safeData.forcedLanguage !== undefined ? this.clean(safeData.forcedLanguage, String, DEFAULT_CONFIGURATIONS.forcedLanguage) : DEFAULT_CONFIGURATIONS.forcedLanguage;
+    this.maxFileUploadSizeMB =
+      safeData.maxFileUploadSizeMB !== undefined && safeData.maxFileUploadSizeMB !== null && safeData.maxFileUploadSizeMB !== ''
+        ? Math.floor(Number(safeData.maxFileUploadSizeMB))
+        : undefined;
     this.blockedUserIds = safeData.blockedUserIds !== undefined
       ? this.cleanArray(safeData.blockedUserIds, String).map((id: string) => String(id || '').replace(/^@+/, '').trim().toLowerCase()).filter(Boolean)
       : DEFAULT_CONFIGURATIONS.blockedUserIds;
@@ -1538,7 +1505,7 @@ export class Configurations extends Resource {
     }
 
     if (this.financesConfig?.firstYear !== undefined) {
-      if (isNaN(this.financesConfig.firstYear) || this.financesConfig.firstYear < 1900 || this.financesConfig.firstYear > 2100) {
+      if (isNaN(this.financesConfig.firstYear) || this.financesConfig.firstYear < FISCAL_YEAR_MIN || this.financesConfig.firstYear > FISCAL_YEAR_MAX) {
         errors.push('financesConfig.firstYear');
       }
     }
@@ -1581,12 +1548,22 @@ export class Configurations extends Resource {
       errors.push('dateFormat');
     }
 
+    if (this.maxFileUploadSizeMB !== undefined) {
+      if (
+        !Number.isFinite(this.maxFileUploadSizeMB) ||
+        this.maxFileUploadSizeMB < MAX_FILE_UPLOAD_SIZE_MB_MIN ||
+        this.maxFileUploadSizeMB > MAX_FILE_UPLOAD_SIZE_MB_MAX
+      ) {
+        errors.push('maxFileUploadSizeMB');
+      }
+    }
+
     return errors;
   }
 
   public isYearClosed(year: number): boolean {
     const yr = Number(year);
-    if (!Number.isFinite(yr) || yr < 1900) return false;
+    if (!Number.isFinite(yr) || yr < FISCAL_YEAR_MIN) return false;
     return Boolean(this.financesConfig?.closedYears?.[String(Math.floor(yr))]?.isClosed);
   }
 
@@ -1611,7 +1588,7 @@ export class Configurations extends Resource {
     const result: Record<string, ClosedYearRecord> = {};
     for (const [k, val] of Object.entries(raw)) {
       const yrNum = Math.floor(Number((val as any)?.year ?? k));
-      if (!Number.isFinite(yrNum) || yrNum < 1900 || yrNum > 2100) continue;
+      if (!Number.isFinite(yrNum) || yrNum < FISCAL_YEAR_MIN || yrNum > FISCAL_YEAR_MAX) continue;
       const entry = val as any;
       result[String(yrNum)] = {
         year: yrNum,

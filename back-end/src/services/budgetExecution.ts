@@ -1,5 +1,5 @@
 import { DynamoDB } from 'idea-aws';
-import { DocumentRecord } from '../models/accounting-document.model';
+import { DocumentRecord, isDocumentUsingGrossMode, resolveCodeAllocationAmount, round2 } from '../models/accounting-document.model';
 import { AnnualBudget, DynamicBudgetGroup, BudgetLineItem, isBudgetGroup, isBudgetLine } from '../models/annual-budget.model';
 import { BankTransactionRecord } from '../models/cashflow-transaction.model';
 import { Configurations } from '../models/configurations.model';
@@ -28,45 +28,14 @@ interface LoadedExecutionInputs {
   resolvedDepositRates: Map<string, number>;
 }
 
-function round2(val: number): number {
-  return Math.round((Number(val) || 0) * 100) / 100;
-}
-
-function resolveCodeAllocationAmount(
-  totalGross: number,
-  totalNet: number,
-  allAllocs: any[],
-  alloc: any,
-  useGross: boolean
-): number {
-  const gross = Number(alloc?.allocatedGrossAmount ?? alloc?.amount) || 0;
-  if (useGross) {
-    return gross;
-  }
-
-  const net = Number(alloc?.allocatedNetAmount);
-  const totalAllocNet = allAllocs.reduce((s, a) => s + (Number(a.allocatedNetAmount) || 0), 0);
-  const totalAllocGross = allAllocs.reduce((s, a) => s + (Number(a.allocatedGrossAmount ?? a.amount) || 0), 0);
-  // Historical records sometimes stored gross amounts inside allocatedNetAmount; rescale proportionally when detected.
-  const looksLikeLegacyGrossCopy =
-    Math.abs(totalGross) > 0 &&
-    Math.abs(totalGross - (totalNet || 0)) > 0.05 &&
-    Math.abs(totalAllocNet - totalAllocGross) <= 0.05 &&
-    Math.abs(totalAllocNet) > 0;
-
-  if (!looksLikeLegacyGrossCopy && !isNaN(net) && (net !== 0 || (totalNet || 0) === 0)) {
-    return net;
-  }
-  if (Math.abs(totalGross) > 0 && Math.abs(gross) > 0) {
-    return round2((gross / totalGross) * (totalNet || 0));
-  }
-  return 0;
-}
-
 function getDocumentAllocationAmount(doc: DocumentRecord, alloc: any, isGrossMode: boolean): number {
-  // Non-deductible VAT on cost/commission documents is an effective budget cost even in global NET mode.
-  const useGross = isGrossMode || (doc.documentType !== 'REVENUE' && doc.isVatDeductible === false);
-  return resolveCodeAllocationAmount(doc.grossAmount, doc.netAmount || 0, doc.codeAllocations || [], alloc, useGross);
+  return resolveCodeAllocationAmount(
+    doc.grossAmount,
+    doc.netAmount || 0,
+    doc.codeAllocations || [],
+    alloc,
+    isDocumentUsingGrossMode(doc, isGrossMode)
+  );
 }
 
 function extractDepositInterestEventsForYear(
@@ -139,6 +108,11 @@ async function loadExecutionInputs(
   const isGrossMode = configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
   const yearPrefix = String(yr);
 
+  const warnAndEmpty = (scope: string) => (err: any) => {
+    console.warn(`[budgetExecution] Failed to query ${scope}:`, err);
+    return [] as any[];
+  };
+
   const [docsPrev, docsCurr, docsNext, rawDelegations, rawMeetings, rawTransfers, rawTxs, rawDeposits, rawFiscal] = await Promise.all([
     ddb
       .query({
@@ -148,7 +122,7 @@ async function loadExecutionInputs(
         ExpressionAttributeNames: { '#yr': 'year' },
         ExpressionAttributeValues: { ':year': yr - 1 }
       })
-      .catch(() => []),
+      .catch(warnAndEmpty(`documents(${yr - 1})`)),
     ddb
       .query({
         TableName: tables.documents,
@@ -157,7 +131,7 @@ async function loadExecutionInputs(
         ExpressionAttributeNames: { '#yr': 'year' },
         ExpressionAttributeValues: { ':year': yr }
       })
-      .catch(() => []),
+      .catch(warnAndEmpty(`documents(${yr})`)),
     ddb
       .query({
         TableName: tables.documents,
@@ -166,7 +140,7 @@ async function loadExecutionInputs(
         ExpressionAttributeNames: { '#yr': 'year' },
         ExpressionAttributeValues: { ':year': yr + 1 }
       })
-      .catch(() => []),
+      .catch(warnAndEmpty(`documents(${yr + 1})`)),
     ddb
       .query({
         TableName: tables.subledgers,
@@ -175,7 +149,7 @@ async function loadExecutionInputs(
         ExpressionAttributeNames: { '#yr': 'year', '#tp': 'subledgerType' },
         ExpressionAttributeValues: { ':year': yr, ':type': 'delegations' }
       })
-      .catch(() => []),
+      .catch(warnAndEmpty(`subledgers:delegations(${yr})`)),
     ddb
       .query({
         TableName: tables.subledgers,
@@ -184,7 +158,7 @@ async function loadExecutionInputs(
         ExpressionAttributeNames: { '#yr': 'year', '#tp': 'subledgerType' },
         ExpressionAttributeValues: { ':year': yr, ':type': 'meetings' }
       })
-      .catch(() => []),
+      .catch(warnAndEmpty(`subledgers:meetings(${yr})`)),
     ddb
       .query({
         TableName: tables.subledgers,
@@ -193,7 +167,7 @@ async function loadExecutionInputs(
         ExpressionAttributeNames: { '#yr': 'year', '#tp': 'subledgerType' },
         ExpressionAttributeValues: { ':year': yr, ':type': 'transfers' }
       })
-      .catch(() => []),
+      .catch(warnAndEmpty(`subledgers:transfers(${yr})`)),
     ddb
       .query({
         TableName: tables.transactions,
@@ -202,7 +176,7 @@ async function loadExecutionInputs(
         ExpressionAttributeNames: { '#yr': 'year' },
         ExpressionAttributeValues: { ':year': yr }
       })
-      .catch(() => []),
+      .catch(warnAndEmpty(`transactions(${yr})`)),
     typeof (ddb as any).scan === 'function'
       ? (ddb as any)
           .scan({
@@ -211,7 +185,7 @@ async function loadExecutionInputs(
             ExpressionAttributeNames: { '#tp': 'subledgerType' },
             ExpressionAttributeValues: { ':type': 'deposits' }
           })
-          .catch(() => [])
+          .catch(warnAndEmpty('subledgers:deposits(scan)'))
       : ddb
           .query({
             TableName: tables.subledgers,
@@ -220,7 +194,7 @@ async function loadExecutionInputs(
             ExpressionAttributeNames: { '#yr': 'year', '#tp': 'subledgerType' },
             ExpressionAttributeValues: { ':year': yr, ':type': 'deposits' }
           })
-          .catch(() => []),
+          .catch(warnAndEmpty(`subledgers:deposits(${yr})`)),
     tables.fiscalReports
       ? ddb
           .query({
@@ -230,7 +204,7 @@ async function loadExecutionInputs(
             ExpressionAttributeNames: { '#yr': 'year' },
             ExpressionAttributeValues: { ':year': yr }
           })
-          .catch(() => [])
+          .catch(warnAndEmpty(`fiscalReports(${yr})`))
       : Promise.resolve([])
   ]);
 
@@ -318,7 +292,10 @@ async function loadExecutionInputs(
   const resolvedDepositRates = new Map<string, number>();
 
   if (missingRateDates.length > 0) {
-    const resolvedRates = await rateResolver(missingRateDates).catch(() => new Map<string, NbpRateResult | null>());
+    const resolvedRates = await rateResolver(missingRateDates).catch((err) => {
+      console.warn('[budgetExecution] Failed to resolve NBP EUR rates:', err);
+      return new Map<string, NbpRateResult | null>();
+    });
     const backfillWrites: Promise<unknown>[] = [];
 
     for (const dDate of depositEurDates) {
@@ -334,7 +311,9 @@ async function loadExecutionInputs(
         doc.exchangeRate = resolved.rate;
         doc.exchangeDate = resolved.date;
         backfillWrites.push(
-          ddb.put({ TableName: tables.documents, Item: JSON.parse(JSON.stringify(doc)) }).catch(() => {})
+          ddb
+            .put({ TableName: tables.documents, Item: JSON.parse(JSON.stringify(doc)) })
+            .catch((err) => console.warn('[budgetExecution] Failed document FX backfill write:', err))
         );
       }
     }
@@ -345,7 +324,9 @@ async function loadExecutionInputs(
         tx.exchangeRate = resolved.rate;
         tx.exchangeDate = resolved.date;
         backfillWrites.push(
-          ddb.put({ TableName: tables.transactions, Item: JSON.parse(JSON.stringify(tx)) }).catch(() => {})
+          ddb
+            .put({ TableName: tables.transactions, Item: JSON.parse(JSON.stringify(tx)) })
+            .catch((err) => console.warn('[budgetExecution] Failed transaction FX backfill write:', err))
         );
       }
     }

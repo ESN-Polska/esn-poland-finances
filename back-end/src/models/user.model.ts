@@ -132,17 +132,8 @@ export class User extends Resource {
     );
   }
 
-  /** Alias for backward compatibility */
-  static matchesExtendedCASPermission(user: User, permission: string): boolean {
-    return User.matchesRolePattern(user, permission);
-  }
-
   static hasAnyRole(user: User, patterns: string[]): boolean {
     return (patterns || []).some(p => User.matchesRolePattern(user, p));
-  }
-
-  static hasAnyCASPermission(user: User, permissions: string[]): boolean {
-    return User.hasAnyRole(user, permissions);
   }
 
   /**

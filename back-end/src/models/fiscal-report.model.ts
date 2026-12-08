@@ -2,7 +2,8 @@ import { Resource } from 'idea-toolbox';
 import {
   DocumentAttachmentItem,
   DocumentCodeAllocation,
-  EvaluatedDocumentStatus
+  EvaluatedDocumentStatus,
+  round2 as round2Fiscal
 } from './accounting-document.model';
 
 export interface FiscalLinkedTransaction {
@@ -271,10 +272,6 @@ export interface FiscalDailyReconciliationSummary {
   allocationDelta: number;
 }
 
-function round2Fiscal(v: number): number {
-  return Math.round((Number(v) || 0) * 100) / 100;
-}
-
 export function getFiscalDailyAllocationDisplayAmount(
   daily: Partial<FiscalDailyReport>,
   alloc: Partial<DocumentCodeAllocation>,
@@ -285,10 +282,10 @@ export function getFiscalDailyAllocationDisplayAmount(
   const net = Number(alloc?.allocatedNetAmount);
   const docNet = Number(daily.netAmount) || 0;
   const docGross = Number(daily.grossAmount) || 0;
-  if (!isNaN(net) && (net > 0 || docNet === 0)) {
+  if (!isNaN(net) && (net !== 0 || docNet === 0)) {
     return round2Fiscal(net);
   }
-  if (docGross > 0 && gross > 0) {
+  if (Math.abs(docGross) > 0 && Math.abs(gross) > 0) {
     return round2Fiscal((gross / docGross) * docNet);
   }
   return 0;

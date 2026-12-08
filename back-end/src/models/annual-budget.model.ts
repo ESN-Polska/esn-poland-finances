@@ -1,16 +1,17 @@
 import { Resource } from 'idea-toolbox';
+import { FISCAL_YEAR_MAX, FISCAL_YEAR_MIN, ZERO_AMOUNT_TOLERANCE } from './configurations.model';
 
 export type BudgetLineType = 'REVENUE' | 'EXPENSE';
 
 export function isBudgetDeltaFavorable(delta: number | undefined | null, type?: BudgetLineType): boolean {
   const val = Number(delta) || 0;
-  if (Math.abs(val) < 0.005) return false;
+  if (Math.abs(val) < ZERO_AMOUNT_TOLERANCE) return false;
   return type === 'REVENUE' ? val > 0 : val < 0;
 }
 
 export function isBudgetDeltaUnfavorable(delta: number | undefined | null, type?: BudgetLineType): boolean {
   const val = Number(delta) || 0;
-  if (Math.abs(val) < 0.005) return false;
+  if (Math.abs(val) < ZERO_AMOUNT_TOLERANCE) return false;
   return type === 'REVENUE' ? val < 0 : val > 0;
 }
 
@@ -1072,7 +1073,7 @@ export class AnnualBudget extends Resource {
 
   validate(): string[] {
     const errors: string[] = [];
-    if (!this.year || this.year < 2000 || this.year > 2100) {
+    if (!this.year || this.year < FISCAL_YEAR_MIN || this.year > FISCAL_YEAR_MAX) {
       errors.push('Invalid fiscal year');
     }
 
@@ -1115,10 +1116,6 @@ export class AnnualBudget extends Resource {
 
     return errors;
   }
-}
-
-function catExpExpOrZero(val: number): number {
-  return typeof val === 'number' && !isNaN(val) ? val : 0;
 }
 
 export interface CodeLabelEntry {

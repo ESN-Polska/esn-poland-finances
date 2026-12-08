@@ -5,7 +5,9 @@ import {
   DocumentRecord,
   DocumentRelationItem,
   DocumentRelationRole,
-  getSignedDocumentCashPaid
+  computeDocumentPaymentSummary,
+  getSignedDocumentCashPaid,
+  round2
 } from '../models/accounting-document.model';
 import { Configurations } from '../models/configurations.model';
 import { BankTransactionRecord, TransactionSettlement } from '../models/cashflow-transaction.model';
@@ -28,76 +30,14 @@ export interface FinancesSyncTables {
   fiscalReports?: string;
 }
 
-function round2(val: number): number {
-  return Math.round((Number(val) || 0) * 100) / 100;
-}
-
-/**
- * Recomputes a document's paid state (`paidAmount`, `compensatedAmount`, `isPaid`, `status`) from
- * linked bank transactions, sub-ledger settlements (advances/delegations), mutual compensations,
- * and correction group totals. Uses 0.01 PLN tolerance for rounding drift.
- */
 export function recomputeDocumentPaymentState(doc: DocumentRecord): DocumentRecord {
-  const txPaidSum = getSignedDocumentCashPaid(doc.documentType, doc.linkedTransactions);
-  const isAdvanceSettled =
-    doc.paymentOrigin === 'ADVANCE' && Boolean(doc.linkedAdvanceId || doc.advanceId);
-  const isDelegationSettled =
-    doc.paymentOrigin === 'DELEGATION' && Boolean(doc.linkedDelegationId || doc.delegationId);
-  const isSubledgerSettled = isAdvanceSettled || isDelegationSettled;
-  const compensatedPaid = round2(
-    (doc.linkedCompensations || []).reduce((acc, c) => acc + (Number(c.amount) || 0), 0)
-  );
-  const remainingAfterComp = Math.max(0, round2(doc.grossAmount - compensatedPaid));
-  const advancePaid = isAdvanceSettled
-    ? compensatedPaid > 0
-      ? doc.linkedAdvanceAmount && doc.linkedAdvanceAmount > 0
-        ? Math.min(Number(doc.linkedAdvanceAmount), remainingAfterComp)
-        : remainingAfterComp
-      : Number(doc.linkedAdvanceAmount) || doc.grossAmount
-    : 0;
-  const delegationPaid = isDelegationSettled
-    ? compensatedPaid > 0
-      ? remainingAfterComp
-      : Number(doc.grossAmount) || 0
-    : 0;
-  doc.compensatedAmount = compensatedPaid;
-  doc.paidAmount = round2(txPaidSum + advancePaid + delegationPaid + compensatedPaid);
-
-  const hasGroup = Boolean(doc.correctionGroupId) && (doc.correctionGroupMembers?.length || 0) > 1;
-  const effectiveTargetGross =
-    hasGroup && doc.groupTargetGrossAmount !== undefined ? doc.groupTargetGrossAmount : doc.grossAmount;
-  const effectivePaid =
-    hasGroup && doc.groupNetPaidAmount !== undefined ? doc.groupNetPaidAmount : doc.paidAmount;
-  doc.effectiveGrossAmount = effectiveTargetGross;
-  doc.correctionAdjustmentAmount = hasGroup ? round2(effectiveTargetGross - doc.grossAmount) : 0;
-
-  const paidMatchesTarget = Math.abs(effectivePaid - effectiveTargetGross) <= 0.01;
-  const isOverpaid =
-    !isSubledgerSettled &&
-    ((effectiveTargetGross > 0 && effectivePaid > effectiveTargetGross + 0.01) ||
-      (effectiveTargetGross < 0 && effectivePaid < effectiveTargetGross - 0.01) ||
-      (Math.abs(effectiveTargetGross) <= 0.005 && Math.abs(effectivePaid) > 0.01));
-  const isZeroSettled =
-    !isSubledgerSettled &&
-    Math.abs(effectiveTargetGross) <= 0.005 &&
-    Math.abs(effectivePaid) <= 0.01;
-
-  doc.isPaid =
-    (Math.abs(effectiveTargetGross) > 0 &&
-      paidMatchesTarget &&
-      ((doc.linkedTransactions || []).length > 0 || compensatedPaid > 0 || hasGroup)) ||
-    isZeroSettled ||
-    (isSubledgerSettled && Math.abs(doc.grossAmount) > 0);
-
-  if (doc.status !== 'CANCELLED' && doc.status !== 'DRAFT') {
-    doc.status = isOverpaid
-      ? 'DISCREPANCY'
-      : doc.isPaid
-      ? 'PAID'
-      : (effectiveTargetGross > 0 && effectivePaid > 0.005) || (effectiveTargetGross < 0 && effectivePaid < -0.005)
-      ? 'PARTIALLY_PAID'
-      : 'UNPAID';
-  }
+  const summary = computeDocumentPaymentSummary(doc);
+  doc.compensatedAmount = summary.compensatedAmount;
+  doc.paidAmount = summary.paidAmount;
+  doc.effectiveGrossAmount = summary.effectiveGrossAmount;
+  doc.correctionAdjustmentAmount = summary.correctionAdjustmentAmount;
+  doc.isPaid = summary.isPaid;
+  doc.status = summary.status;
   return doc;
 }
 

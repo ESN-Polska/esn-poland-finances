@@ -1,10 +1,6 @@
-import { DocumentRecord } from './accounting-document.model';
+import { DocumentRecord, isDocumentUsingGrossMode, resolveCodeAllocationAmount, round2 } from './accounting-document.model';
 import { BankTransactionRecord } from './cashflow-transaction.model';
 import { DelegationRecord, InternalTransfer, SectionSubAccount } from './subledgers.model';
-
-function round2(val: number): number {
-  return Math.round((Number(val) || 0) * 100) / 100;
-}
 
 export interface LinkedTransactionSummary {
   id: string;
@@ -50,31 +46,13 @@ export function resolveSectionDocAllocationAmount(
   alloc: any,
   isGrossMode: boolean
 ): number {
-  const gross = Number(alloc?.allocatedGrossAmount ?? alloc?.amount) || 0;
-  const useGross = isGrossMode || (doc.documentType !== 'REVENUE' && doc.isVatDeductible === false);
-  if (useGross) {
-    return gross;
-  }
-
-  const totalGross = Number(doc.grossAmount) || 0;
-  const totalNet = Number(doc.netAmount) || 0;
-  const allAllocs = doc.codeAllocations || [];
-  const net = Number(alloc?.allocatedNetAmount);
-  const totalAllocNet = allAllocs.reduce((s, a) => s + (Number(a.allocatedNetAmount) || 0), 0);
-  const totalAllocGross = allAllocs.reduce((s, a) => s + (Number(a.allocatedGrossAmount ?? a.amount) || 0), 0);
-  const looksLikeLegacyGrossCopy =
-    Math.abs(totalGross) > 0 &&
-    Math.abs(totalGross - totalNet) > 0.05 &&
-    Math.abs(totalAllocNet - totalAllocGross) <= 0.05 &&
-    Math.abs(totalAllocNet) > 0;
-
-  if (!looksLikeLegacyGrossCopy && !isNaN(net) && (net !== 0 || totalNet === 0)) {
-    return net;
-  }
-  if (Math.abs(totalGross) > 0 && Math.abs(gross) > 0) {
-    return round2((gross / totalGross) * totalNet);
-  }
-  return 0;
+  return resolveCodeAllocationAmount(
+    Number(doc.grossAmount) || 0,
+    Number(doc.netAmount) || 0,
+    doc.codeAllocations || [],
+    alloc,
+    isDocumentUsingGrossMode(doc, isGrossMode)
+  );
 }
 
 /**

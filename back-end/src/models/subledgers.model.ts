@@ -1,6 +1,7 @@
 import { Resource } from 'idea-toolbox';
 import { Currency } from './financial-request.model';
 import { AccountingDocumentType, DocumentAttachmentItem } from './accounting-document.model';
+import { FiscalMonthlyReport } from './fiscal-report.model';
 import { normalizeNipList, normalizeTaxId } from './nip.util';
 
 // ==========================================
@@ -63,21 +64,6 @@ export class MonthlyReconciliationRecord extends Resource {
     this.year = this.clean(x.year, Number, new Date().getFullYear());
     this.lastImportedBookingDate = this.clean(x.lastImportedBookingDate, String, '');
 
-    const monthNames = [
-      { pl: 'Styczeń', en: 'January' },
-      { pl: 'Luty', en: 'February' },
-      { pl: 'Marzec', en: 'March' },
-      { pl: 'Kwiecień', en: 'April' },
-      { pl: 'Maj', en: 'May' },
-      { pl: 'Czerwiec', en: 'June' },
-      { pl: 'Lipiec', en: 'July' },
-      { pl: 'Sierpień', en: 'August' },
-      { pl: 'Wrzesień', en: 'September' },
-      { pl: 'Październik', en: 'October' },
-      { pl: 'Listopad', en: 'November' },
-      { pl: 'Grudzień', en: 'December' }
-    ];
-
     this.months = Array.from({ length: 12 }, (_, i) => {
       const existing = (x.months || []).find((m: any) => m.month === i + 1) || {};
       const plnIn = this.clean(existing.plnInflows, Number, 0);
@@ -102,7 +88,10 @@ export class MonthlyReconciliationRecord extends Resource {
 
       return {
         month: i + 1,
-        monthName: monthNames[i],
+        monthName: {
+          pl: FiscalMonthlyReport.MONTH_NAMES.pl[i],
+          en: FiscalMonthlyReport.MONTH_NAMES.en[i]
+        },
         plnStartingBalance: plnStart,
         plnInflows: plnIn,
         plnOutflows: plnOut,
