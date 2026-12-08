@@ -61,10 +61,13 @@
     display: flex;
     align-items: center;
     gap: 12px;
+    min-width: 0;
 
     .titleIconWrap {
       width: 40px;
       height: 40px;
+      min-width: 40px;
+      flex-shrink: 0;
       border-radius: 10px;
       background: rgba(99, 102, 241, 0.14);
       color: #4f46e5;

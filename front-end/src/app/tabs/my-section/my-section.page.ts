@@ -46,8 +46,12 @@ export class MySectionPage implements OnInit {
   }
 
   ionViewWillEnter(): void {
-    if (!this.loading && this.contexts.length === 0) {
-      void this.loadInitial();
+    const isStale = this.contextsService.consumePortalStale('SECTION');
+    if (!this.loading && (isStale || this.contexts.length === 0)) {
+      void this.loadInitial({
+        silent: isStale && this.contexts.length > 0,
+        forceRefresh: isStale
+      });
     }
   }
 
@@ -101,22 +105,27 @@ export class MySectionPage implements OnInit {
     }
   }
 
-  public async loadInitial(): Promise<void> {
+  public async loadInitial(options?: { silent?: boolean; forceRefresh?: boolean }): Promise<void> {
+    const silent = Boolean(options?.silent);
+    const forceRefresh = Boolean(options?.forceRefresh);
     try {
       const { items, previewAll } = await this.contextsService.loadPortalContexts<AssignedSectionContext>({
         scope: 'SECTION',
         currentPreviewAll: this.previewAll,
         hasAnyKey: 'hasAnySections',
         listKey: 'sections',
+        forceRefresh,
         onBeforeFetch: () => {
-          this.loading = true;
+          if (!silent) {
+            this.loading = true;
+          }
         }
       });
       this.previewAll = previewAll;
       this.applySectionContexts(items);
       this.loading = false;
       if (this.contexts.length > 0) {
-        await this.loadItemsForActiveSelection();
+        await this.loadItemsForActiveSelection({ silent, forceRefresh });
       }
     } finally {
       this.loading = false;
@@ -186,19 +195,24 @@ export class MySectionPage implements OnInit {
     }
   }
 
-  private async loadItemsForActiveSelection(): Promise<void> {
+  private async loadItemsForActiveSelection(options?: { silent?: boolean; forceRefresh?: boolean }): Promise<void> {
     if (!this.selectedSectionCode || !this.selectedYear) return;
-    this.loadingItems = true;
+    if (!options?.silent) {
+      this.loadingItems = true;
+    }
     try {
       const itemsRes = await this.contextsService.fetchSectionItems(
         this.selectedSectionCode,
         this.selectedYear,
-        this.previewAll
+        this.previewAll,
+        Boolean(options?.forceRefresh)
       );
       this.balanceItems = itemsRes.balanceItems || [];
       this.documentItems = itemsRes.documentItems || [];
     } finally {
-      this.loadingItems = false;
+      if (!options?.silent) {
+        this.loadingItems = false;
+      }
     }
   }
 }

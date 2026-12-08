@@ -179,6 +179,7 @@ import { ProtectedAttachmentDirective } from '../common/protected-attachment.dir
                   <span
                     class="linkBadge"
                     *ngIf="item.linkSource && item.linkSource !== 'CODE'"
+                    [class]="'link-' + item.linkSource.toLowerCase()"
                   >
                     {{ getLinkSourceKey(item.linkSource) | translate }}
                   </span>
@@ -233,7 +234,7 @@ import { ProtectedAttachmentDirective } from '../common/protected-attachment.dir
                   <div class="filesBtns">
                     <a
                       *ngFor="let att of item.attachments"
-                      [href]="att.url"
+                      [href]="att.url || null"
                       [appProtectedAttachment]="att"
                       [attachmentContextType]="attachmentContextType"
                       [attachmentContextId]="attachmentContextId"

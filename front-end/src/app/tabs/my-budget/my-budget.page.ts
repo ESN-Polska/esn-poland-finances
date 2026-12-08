@@ -52,8 +52,12 @@ export class MyBudgetPage implements OnInit {
   }
 
   ionViewWillEnter(): void {
-    if (!this.loading && this.subBudgets.length === 0) {
-      void this.loadInitial();
+    const isStale = this.contextsService.consumePortalStale('BUDGET');
+    if (!this.loading && (isStale || this.subBudgets.length === 0)) {
+      void this.loadInitial({
+        silent: isStale && this.subBudgets.length > 0,
+        forceRefresh: isStale
+      });
     }
   }
 
@@ -123,22 +127,27 @@ export class MyBudgetPage implements OnInit {
     }
   }
 
-  public async loadInitial(): Promise<void> {
+  public async loadInitial(options?: { silent?: boolean; forceRefresh?: boolean }): Promise<void> {
+    const silent = Boolean(options?.silent);
+    const forceRefresh = Boolean(options?.forceRefresh);
     try {
       const { items, previewAll } = await this.contextsService.loadPortalContexts<MeetingRecord>({
         scope: 'BUDGET',
         currentPreviewAll: this.previewAll,
         hasAnyKey: 'hasAnySubBudgets',
         listKey: 'subBudgets',
+        forceRefresh,
         onBeforeFetch: () => {
-          this.loading = true;
+          if (!silent) {
+            this.loading = true;
+          }
         }
       });
       this.previewAll = previewAll;
       this.applySubBudgetContexts(items);
       this.loading = false;
       if (this.subBudgets.length > 0) {
-        await this.loadItemsForSelection();
+        await this.loadItemsForSelection({ silent, forceRefresh });
       }
     } finally {
       this.loading = false;
@@ -173,16 +182,25 @@ export class MyBudgetPage implements OnInit {
     await this.loadItemsForSelection();
   }
 
-  private async loadItemsForSelection(): Promise<void> {
+  private async loadItemsForSelection(options?: { silent?: boolean; forceRefresh?: boolean }): Promise<void> {
     const m = this.activeSubBudget;
     if (!m) return;
-    this.loadingItems = true;
+    if (!options?.silent) {
+      this.loadingItems = true;
+    }
     try {
-      const res = await this.contextsService.fetchSubBudgetItems(m.id, m.year, this.previewAll);
+      const res = await this.contextsService.fetchSubBudgetItems(
+        m.id,
+        m.year,
+        this.previewAll,
+        Boolean(options?.forceRefresh)
+      );
       this.executionItems = res.executionItems || [];
       this.infoItems = res.infoItems || [];
     } finally {
-      this.loadingItems = false;
+      if (!options?.silent) {
+        this.loadingItems = false;
+      }
     }
   }
 }

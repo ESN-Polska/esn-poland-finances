@@ -4,7 +4,7 @@
     <div class="skeletonPortalStack" *ngIf="loading" aria-busy="true">
       <div class="portalToolbar">
         <div class="toolbarLeft">
-          <ion-skeleton-text [animated]="true" style="width: 40px; height: 40px; border-radius: 10px; margin: 0;"></ion-skeleton-text>
+          <ion-skeleton-text [animated]="true" style="width: 40px; height: 40px; min-width: 40px; flex-shrink: 0; border-radius: 10px; margin: 0;"></ion-skeleton-text>
           <div class="skeletonTitleLines">
             <ion-skeleton-text [animated]="true" style="width: 140px; height: 18px; margin: 0;"></ion-skeleton-text>
             <ion-skeleton-text [animated]="true" style="width: 240px; height: 13px; margin: 0;"></ion-skeleton-text>
