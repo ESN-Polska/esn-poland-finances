@@ -5,6 +5,7 @@ import { AppPermission, EmailTemplateTypes } from '@models/configurations.model'
 import { User } from '@models/user.model';
 import { AppService } from '../../app.service';
 import { UsersService } from '../../common/users.service';
+import { copyTextToClipboard } from '../../utils/clipboard-utils';
 import {
   formatDomesticAccount,
   formatInternationalIban,
@@ -153,7 +154,8 @@ export class ProfilePage implements OnInit, ViewWillEnter {
           text: this.translate.instant('SUPPORT.ACTION_SEND'),
           icon: 'mail-outline',
           handler: () => {
-            const appTitle = this.app.configurations?.getAppTitle(this.app.currentLanguage) || 'ESN Finances';
+            const appTitle =
+              this.app.configurations?.getAppTitle(this.app.currentLanguage) || 'ESN Poland Finances';
             const handle = this.user?.nickname || this.user?.preferredUsername || this.user?.userId;
             const userIdentifier = this.user ? `${this.user.getDisplayName()}${handle ? ` (${handle})` : ''}` : 'User';
             const subject = encodeURIComponent(`[${appTitle}] Support Request - ${userIdentifier}`);
@@ -164,15 +166,9 @@ export class ProfilePage implements OnInit, ViewWillEnter {
           text: this.translate.instant('SUPPORT.ACTION_COPY'),
           icon: 'copy-outline',
           handler: () => {
-            if (navigator?.clipboard?.writeText) {
-              navigator.clipboard.writeText(email).then(() => {
-                this.showToast('SUPPORT.EMAIL_COPIED', 'success');
-              }).catch(() => {
-                this.showToast('SUPPORT.EMAIL_COPIED', 'success');
-              });
-            } else {
+            void copyTextToClipboard(email).then(() => {
               this.showToast('SUPPORT.EMAIL_COPIED', 'success');
-            }
+            });
           }
         },
         {

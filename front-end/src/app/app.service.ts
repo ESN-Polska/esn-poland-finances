@@ -9,7 +9,17 @@ import { IDEAApiService } from '@idea-ionic/common';
 
 import { environment as env } from '@env';
 import { User, UserDefaultBankDetails } from '@models/user.model';
-import { ALL_APP_PERMISSIONS, BASE_AUDITOR_PERMISSIONS, Configurations, CustomRole, AppPermission, DateFormatOption } from '@models/configurations.model';
+import {
+  ALL_APP_PERMISSIONS,
+  BASE_AUDITOR_PERMISSIONS,
+  Configurations,
+  CustomRole,
+  AppPermission,
+  DateFormatOption,
+  DEFAULT_MAX_FILE_UPLOAD_SIZE_MB,
+  MAX_FILE_UPLOAD_SIZE_MB_MIN,
+  MAX_FILE_UPLOAD_SIZE_MB_MAX
+} from '@models/configurations.model';
 import { formatDateOption, FormatDateOptions, clearDateFormatCache } from './utils/date-utils';
 import { ConfigurationsService } from './tabs/configurations/configurations.service';
 
@@ -564,13 +574,6 @@ export class AppService {
     }
   }
 
-  /**
-   * Backwards-compatible alias for openAccountsProfile.
-   */
-  public openUserProfileById(userIdOrNickname: string | User): Promise<void> {
-    return this.openAccountsProfile(userIdOrNickname);
-  }
-
   //
   // PREVIEW / IMPERSONATION SYSTEM
   //
@@ -613,7 +616,16 @@ export class AppService {
     }
   }
 
-  public seeAsStandardUser(navigate = true): void {
+  private applyImpersonationPersona(options: {
+    role: string;
+    personaTitle: string;
+    isManager?: boolean;
+    isAuditor?: boolean;
+    canManageFinances?: boolean;
+    permissions: User['permissions'];
+    customRoleIds?: string[];
+    navigate?: boolean;
+  }): void {
     const current = this.realUser;
     if (!current) return;
 
@@ -621,107 +633,70 @@ export class AppService {
       this.originalUser = new User(current);
     }
     this.isImpersonating = true;
-    this.impersonatedRole = 'STANDARD_USER';
-    this.impersonatedPersonaTitle = this.translate.instant('CONFIGURATIONS.STANDARD_USER');
+    this.impersonatedRole = options.role;
+    this.impersonatedPersonaTitle = options.personaTitle;
     this.impersonationSessionId++;
     this.persistImpersonationRole(this.impersonatedRole);
 
     const impersonated = new User(this.originalUser!);
     impersonated.isAdministrator = false;
-    impersonated.isManager = false;
-    impersonated.isAuditor = false;
-    impersonated.canManageFinances = false;
-    impersonated.permissions = [];
-    impersonated.customRoleIds = [];
+    impersonated.isManager = Boolean(options.isManager);
+    impersonated.isAuditor = Boolean(options.isAuditor);
+    impersonated.canManageFinances = Boolean(options.canManageFinances);
+    impersonated.permissions = options.permissions;
+    impersonated.customRoleIds = options.customRoleIds ?? [];
     this.userSubject.next(impersonated);
 
-    if (navigate) {
+    if (options.navigate !== false) {
       this.goTo(['/t/home']);
     }
+  }
+
+  public seeAsStandardUser(navigate = true): void {
+    this.applyImpersonationPersona({
+      role: 'STANDARD_USER',
+      personaTitle: this.translate.instant('CONFIGURATIONS.STANDARD_USER'),
+      permissions: [],
+      customRoleIds: [],
+      navigate
+    });
   }
 
   public seeAsManager(navigate = true): void {
-    const current = this.realUser;
-    if (!current) return;
-
-    if (!this.isImpersonating) {
-      this.originalUser = new User(current);
-    }
-    this.isImpersonating = true;
-    this.impersonatedRole = 'MANAGER';
-    this.impersonatedPersonaTitle = this.translate.instant('CONFIGURATIONS.MANAGER');
-    this.impersonationSessionId++;
-    this.persistImpersonationRole(this.impersonatedRole);
-
-    const impersonated = new User(this.originalUser!);
-    impersonated.isAdministrator = false;
-    impersonated.isManager = true;
-    impersonated.isAuditor = false;
-    impersonated.canManageFinances = true;
     // All current and future permissions except configurations
     const configurationsPrefix = AppPermission.CONFIGURATIONS.PARENT;
-    impersonated.permissions = ALL_APP_PERMISSIONS.filter(
-      perm => perm !== configurationsPrefix && !perm.startsWith(`${configurationsPrefix}.`)
-    );
-    this.userSubject.next(impersonated);
-
-    if (navigate) {
-      this.goTo(['/t/home']);
-    }
+    this.applyImpersonationPersona({
+      role: 'MANAGER',
+      personaTitle: this.translate.instant('CONFIGURATIONS.MANAGER'),
+      isManager: true,
+      canManageFinances: true,
+      permissions: ALL_APP_PERMISSIONS.filter(
+        perm => perm !== configurationsPrefix && !perm.startsWith(`${configurationsPrefix}.`)
+      ),
+      navigate
+    });
   }
 
   public seeAsAuditor(navigate = true): void {
-    const current = this.realUser;
-    if (!current) return;
-
-    if (!this.isImpersonating) {
-      this.originalUser = new User(current);
-    }
-    this.isImpersonating = true;
-    this.impersonatedRole = 'AUDITOR';
-    this.impersonatedPersonaTitle = this.translate.instant('CONFIGURATIONS.AUDITOR');
-    this.impersonationSessionId++;
-    this.persistImpersonationRole(this.impersonatedRole);
-
-    const impersonated = new User(this.originalUser!);
-    impersonated.isAdministrator = false;
-    impersonated.isManager = false;
-    impersonated.isAuditor = true;
-    impersonated.canManageFinances = false;
-    impersonated.permissions = [...BASE_AUDITOR_PERMISSIONS];
-    impersonated.customRoleIds = [];
-    this.userSubject.next(impersonated);
-
-    if (navigate) {
-      this.goTo(['/t/home']);
-    }
+    this.applyImpersonationPersona({
+      role: 'AUDITOR',
+      personaTitle: this.translate.instant('CONFIGURATIONS.AUDITOR'),
+      isAuditor: true,
+      permissions: [...BASE_AUDITOR_PERMISSIONS],
+      customRoleIds: [],
+      navigate
+    });
   }
 
   public seeAsCustomRole(customRole: CustomRole, navigate = true): void {
-    const current = this.realUser;
-    if (!current || !customRole) return;
-
-    if (!this.isImpersonating) {
-      this.originalUser = new User(current);
-    }
-    this.isImpersonating = true;
-    this.impersonatedRole = `CUSTOM_ROLE:${customRole.id}`;
-    this.impersonatedPersonaTitle = customRole.name;
-    this.impersonationSessionId++;
-    this.persistImpersonationRole(this.impersonatedRole);
-
-    const impersonated = new User(this.originalUser!);
-    impersonated.isAdministrator = false;
-    impersonated.isManager = false;
-    impersonated.isAuditor = false;
-    impersonated.canManageFinances = false;
-    impersonated.permissions = [...(customRole.permissions || [])];
-    impersonated.customRoleIds = [customRole.id];
-    this.userSubject.next(impersonated);
-
-    if (navigate) {
-      this.goTo(['/t/home']);
-    }
+    if (!customRole) return;
+    this.applyImpersonationPersona({
+      role: `CUSTOM_ROLE:${customRole.id}`,
+      personaTitle: customRole.name,
+      permissions: [...(customRole.permissions || [])],
+      customRoleIds: [customRole.id],
+      navigate
+    });
   }
 
   /**
@@ -760,10 +735,6 @@ export class AppService {
     if (navigate) {
       this.goTo(['/t/configurations'], { queryParams: { section: 'ROLES' } });
     }
-  }
-
-  public exitSeeAs(navigate = true): void {
-    this.exitPreview(navigate);
   }
 
   public async getDefaultBankDetails(): Promise<UserDefaultBankDetails | null> {
@@ -900,6 +871,22 @@ export class AppService {
 
   public getAppOrganisation(): string {
     return this.configurations?.getAppOrganisation(this.currentLanguage) || '';
+  }
+
+  public getMaxFileUploadSizeMB(): number {
+    const envDefault = env.idea?.app?.maxFileUploadSizeMB ?? DEFAULT_MAX_FILE_UPLOAD_SIZE_MB;
+    if (this.configurations?.getMaxFileUploadSizeMB) {
+      return this.configurations.getMaxFileUploadSizeMB(envDefault);
+    }
+    const configured = Number((this.configurations as any)?.maxFileUploadSizeMB);
+    if (
+      Number.isFinite(configured) &&
+      configured >= MAX_FILE_UPLOAD_SIZE_MB_MIN &&
+      configured <= MAX_FILE_UPLOAD_SIZE_MB_MAX
+    ) {
+      return Math.floor(configured);
+    }
+    return envDefault;
   }
 
   public getBudgetOrganisation(lang?: string): string {

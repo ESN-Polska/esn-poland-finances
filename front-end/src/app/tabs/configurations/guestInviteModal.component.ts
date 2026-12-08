@@ -2,9 +2,11 @@ import { Component, Input, OnInit } from '@angular/core';
 import { LoadingController, ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { Configurations, FinancialRequestType, GuestInvitation } from '@models/configurations.model';
+import { environment as env } from '@env';
 import { AppService } from '@app/app.service';
 import { ConfigurationsService } from './configurations.service';
 import { parseLocaleNumber } from '@app/utils/number-utils';
+import { copyTextToClipboard } from '@app/utils/clipboard-utils';
 
 @Component({
   selector: 'app-guest-invite-modal',
@@ -212,14 +214,16 @@ export class GuestInviteModalComponent implements OnInit {
   }
 
   public buildGuestLink(tokenId: string): string {
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://finances.esn-poland.link';
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : `https://${env.parameters.apiDomain.replace(/^api\./, '')}`;
     return `${origin}/auth?guestToken=${encodeURIComponent(tokenId)}`;
   }
 
   public async copyLink(): Promise<void> {
     if (!this.generatedLink) return;
-    try {
-      await navigator.clipboard.writeText(this.generatedLink);
+    if (await copyTextToClipboard(this.generatedLink)) {
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('CONFIGURATIONS.LINK_COPIED'),
         duration: 2500,
@@ -227,23 +231,20 @@ export class GuestInviteModalComponent implements OnInit {
         position: 'bottom'
       });
       await toast.present();
-    } catch {
-      // Fallback
     }
   }
 
   public async copyEmailTemplate(): Promise<void> {
     if (!this.createdInvitation) return;
     const expiresFormatted = this.app.formatDate(this.createdInvitation.expiresAt);
-    let template = this.translate.instant('CONFIGURATIONS.GUEST_INVITE_EMAIL_BODY', {
+    const template = this.translate.instant('CONFIGURATIONS.GUEST_INVITE_EMAIL_BODY', {
       name: this.createdInvitation.guestName,
       purpose: this.createdInvitation.purpose,
       link: this.generatedLink,
       expiresAt: expiresFormatted
     });
 
-    try {
-      await navigator.clipboard.writeText(template);
+    if (await copyTextToClipboard(template)) {
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('CONFIGURATIONS.EMAIL_TEMPLATE_COPIED'),
         duration: 2500,
@@ -251,8 +252,6 @@ export class GuestInviteModalComponent implements OnInit {
         position: 'bottom'
       });
       await toast.present();
-    } catch {
-      // Fallback
     }
   }
 

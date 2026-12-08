@@ -4,7 +4,9 @@ import { AlertController, IonInput, IonSelect, LoadingController, ModalControlle
 import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 
+import { environment as env } from '@env';
 import { AppService } from '@app/app.service';
+import { copyTextToClipboard } from '@app/utils/clipboard-utils';
 import { ConfigurationsService } from './configurations.service';
 import { MediaService } from '@app/common/media.service';
 import { UsersService } from '@app/common/users.service';
@@ -42,14 +44,15 @@ import {
   CsvColumnCategory,
   CsvExportColumnConfig,
   DEFAULT_CSV_EXPORT_SETTINGS,
-  BankExportSettings,
   DEFAULT_BANK_EXPORT_SETTINGS,
   DEFAULT_FINANCES_PAGE_SECTIONS_ORDER,
   FinancesPageSection,
-  CsvImportScheme,
   NumberFormatMode,
   DateFormatOption,
   DEFAULT_FINANCES_CONFIGURATIONS,
+  DEFAULT_MAX_FILE_UPLOAD_SIZE_MB,
+  MAX_FILE_UPLOAD_SIZE_MB_MIN,
+  MAX_FILE_UPLOAD_SIZE_MB_MAX,
   DEFAULT_KSEF_CONFIGURATION,
   cleanKsefModuleConfiguration,
   KsefModuleConfiguration,
@@ -152,6 +155,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   ksefSubjectIdentifierType: 'certificateSubject' | 'certificateFingerprint' = 'certificateSubject';
 
   readonly sectionOAuthRoleSuffixes = SECTION_OAUTH_ROLE_SUFFIXES;
+  readonly defaultMaxFileUploadSizeMB = env.idea?.app?.maxFileUploadSizeMB ?? DEFAULT_MAX_FILE_UPLOAD_SIZE_MB;
   customBudgetRolePatternsText: string = '';
   showKsefCredentialsForm: boolean = false;
   isSavingKsefCredentials: boolean = false;
@@ -1457,6 +1461,57 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     updated.dateFormat = newFormat;
     await this.updateConfigurations(updated);
     this.app.notifyDateFormatChanged();
+  }
+
+  async changeMaxFileUploadSizeMB(): Promise<void> {
+    if (!this.canModifyOptions()) return;
+    const currentVal = this.app.getMaxFileUploadSizeMB();
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.MAX_FILE_UPLOAD_SIZE_MB'),
+      subHeader: this.translate.instant('CONFIGURATIONS.MAX_FILE_UPLOAD_SIZE_MB_I', {
+        default: this.defaultMaxFileUploadSizeMB
+      }),
+      inputs: [
+        {
+          name: 'maxFileUploadSizeMB',
+          type: 'number',
+          min: MAX_FILE_UPLOAD_SIZE_MB_MIN,
+          max: MAX_FILE_UPLOAD_SIZE_MB_MAX,
+          value: currentVal,
+          placeholder: String(this.defaultMaxFileUploadSizeMB)
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.SAVE'),
+          handler: async data => {
+            const val = Number(data?.maxFileUploadSizeMB);
+            if (!Number.isFinite(val) || val < MAX_FILE_UPLOAD_SIZE_MB_MIN || val > MAX_FILE_UPLOAD_SIZE_MB_MAX) {
+              const toast = await this.toastCtrl.create({
+                message: this.translate.instant('COMMON.FORM_HAS_ERROR_TO_CHECK'),
+                duration: 2500,
+                color: 'warning'
+              });
+              await toast.present();
+              return false;
+            }
+            const updated = new Configurations(this.configurations);
+            updated.maxFileUploadSizeMB = Math.floor(val);
+            await this.updateConfigurations(updated);
+            return true;
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async resetMaxFileUploadSizeMB(): Promise<void> {
+    if (!this.canModifyOptions() || this.configurations.maxFileUploadSizeMB === undefined) return;
+    const updated = new Configurations(this.configurations);
+    updated.maxFileUploadSizeMB = undefined;
+    await this.updateConfigurations(updated);
   }
 
   testDelegationSheetURL(): void {
@@ -3471,11 +3526,13 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async copyGuestLink(invite: GuestInvitation): Promise<void> {
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://finances.esn-poland.link';
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : `https://${env.parameters.apiDomain.replace(/^api\./, '')}`;
     const link = `${origin}/auth?guestToken=${encodeURIComponent(invite.id)}`;
 
-    try {
-      await navigator.clipboard.writeText(link);
+    if (await copyTextToClipboard(link)) {
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('CONFIGURATIONS.LINK_COPIED'),
         duration: 2500,
@@ -3483,8 +3540,6 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
         position: 'bottom'
       });
       await toast.present();
-    } catch {
-      // Fallback
     }
   }
 
@@ -3855,7 +3910,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
 
     const enabledColumns = (settings.columns || []).filter(c => c.enabled);
     if (!enabledColumns.length) {
-      return '(No columns selected for export)';
+      return this.translate.instant('CONFIGURATIONS.EXPORTS_NO_COLUMNS');
     }
 
     const headers = enabledColumns.map(col => {

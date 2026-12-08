@@ -3,8 +3,10 @@ import { AlertController, LoadingController, ModalController, ToastController } 
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { TranslateService } from '@ngx-translate/core';
 import { ConfigurationsService } from '../configurations.service';
+import { environment as env } from '@env';
 import { AppService } from '@app/app.service';
 import { AppPermission, EmailTemplates, EmailTemplateTypes, getEmailTemplateKey } from '@models/configurations.model';
+import { copyTextToClipboard } from '@app/utils/clipboard-utils';
 
 @Component({
   selector: 'app-email-template',
@@ -192,12 +194,16 @@ export class EmailTemplateComponent implements OnInit {
     const isEn = this.currentLang === 'en';
     const isGuest = this.resolvedTemplateType === EmailTemplateTypes.GUEST_INVITATION;
 
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : `https://${env.parameters.apiDomain.replace(/^api\./, '')}`;
     const mockData: Record<string, string> = {
       user: this.app.currentUser?.getDisplayName() || (isEn ? 'John Smith' : 'Jan Kowalski'),
       title: isGuest ? (isEn ? 'Guest Speaker & Trainer' : 'Prelegent i trener') : (isEn ? 'Travel Reimbursement' : 'Zwrot kosztów podróży'),
       detail: isGuest ? '31.12.2026' : '250.00 PLN',
-      url: isGuest ? 'https://finances.esn-poland.link/auth?guestToken=abc123xyz' : 'https://finances.esn-poland.link/t/requests/view/2026/1',
-      portalUrl: 'https://finances.esn-poland.link',
+      url: isGuest ? `${origin}/auth?guestToken=abc123xyz` : `${origin}/t/requests/view/2026/1`,
+      portalUrl: origin,
       message: isEn ? 'Reviewer note or additional comments.' : 'Uwagi weryfikującego lub dodatkowe informacje.',
       requestId: '1/2026',
       status: isEn ? 'APPROVED' : 'ZATWIERDZONY',
@@ -401,31 +407,7 @@ export class EmailTemplateComponent implements OnInit {
   }
 
   public async copyVariable(variableCode: string): Promise<void> {
-    const textToCopy = `{{${variableCode}}}`;
-    let copied = false;
-    try {
-      if (navigator?.clipboard?.writeText) {
-        await navigator.clipboard.writeText(textToCopy);
-        copied = true;
-      }
-    } catch {
-      copied = false;
-    }
-
-    if (!copied) {
-      try {
-        const textarea = document.createElement('textarea');
-        textarea.value = textToCopy;
-        textarea.style.position = 'fixed';
-        textarea.style.opacity = '0';
-        document.body.appendChild(textarea);
-        textarea.select();
-        copied = document.execCommand('copy');
-        document.body.removeChild(textarea);
-      } catch {
-        copied = false;
-      }
-    }
+    const copied = await copyTextToClipboard(`{{${variableCode}}}`);
 
     if (copied) {
       this.copiedVariable = variableCode;

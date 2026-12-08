@@ -4,6 +4,7 @@ import { ActionSheetController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { environment as env } from '@env';
 import { AppService } from '../app.service';
+import { copyTextToClipboard } from '../utils/clipboard-utils';
 
 @Component({
   selector: 'app-auth',
@@ -90,10 +91,13 @@ export class AuthPage implements OnInit {
           text: this.translate.instant('SUPPORT.ACTION_SEND'),
           icon: 'mail-outline',
           handler: () => {
-            const appTitle = this.appService.configurations?.getAppTitle(this.appService.currentLanguage) || 'ESN Finances';
-            const context = this.guestErrorKey
-              ? 'Guest Invitation Issue'
-              : (this.isAppLocked ? 'Application Locked Inquiry' : 'Support Request');
+            const appTitle =
+              this.appService.configurations?.getAppTitle(this.appService.currentLanguage) ||
+              'ESN Poland Finances';
+            const contextKey = this.guestErrorKey
+              ? 'SUPPORT.SUBJECT_GUEST_INVITE'
+              : (this.isAppLocked ? 'SUPPORT.SUBJECT_APP_LOCKED' : 'SUPPORT.SUBJECT_DEFAULT');
+            const context = this.translate.instant(contextKey);
             const subject = encodeURIComponent(`[${appTitle}] ${context}`);
             window.location.href = `mailto:${email}?subject=${subject}`;
           }
@@ -102,15 +106,9 @@ export class AuthPage implements OnInit {
           text: this.translate.instant('SUPPORT.ACTION_COPY'),
           icon: 'copy-outline',
           handler: () => {
-            if (navigator?.clipboard?.writeText) {
-              navigator.clipboard.writeText(email).then(() => {
-                this.showToast('SUPPORT.EMAIL_COPIED', 'success');
-              }).catch(() => {
-                this.showToast('SUPPORT.EMAIL_COPIED', 'success');
-              });
-            } else {
+            void copyTextToClipboard(email).then(() => {
               this.showToast('SUPPORT.EMAIL_COPIED', 'success');
-            }
+            });
           }
         },
         {
@@ -132,7 +130,7 @@ export class AuthPage implements OnInit {
   public async ngOnInit(): Promise<void> {
     await this.appService.init();
 
-    // Check for error parameters (e.g. redirected from backend when app is locked or user is suspended)
+    // Check for error parameters (from backend redirects or OAuth provider)
     const queryError = this.route.snapshot.queryParamMap.get('error');
     if (queryError === 'user_suspended') {
       const toast = await this.toastCtrl.create({
@@ -150,11 +148,7 @@ export class AuthPage implements OnInit {
         position: 'bottom'
       });
       await toast.present();
-    }
-
-    // Check for OAuth error returned by ESN Accounts
-    const oauthError = this.route.snapshot.queryParamMap.get('error');
-    if (oauthError && oauthError !== 'app_locked' && oauthError !== 'user_suspended') {
+    } else if (queryError) {
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('AUTH.LOGIN_FAILED'),
         duration: 5000,

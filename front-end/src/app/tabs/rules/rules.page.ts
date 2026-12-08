@@ -1,7 +1,8 @@
 import { Component } from '@angular/core';
 import { AlertController, LoadingController, ModalController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
-import { AppPermission, Configurations, LocalizedText } from '@models/configurations.model';
+import { environment as env } from '@env';
+import { AppPermission, Configurations, DEFAULT_CONFIGURATIONS, LocalizedText } from '@models/configurations.model';
 import { AppService } from '../../app.service';
 import { ConfigurationsService } from '../configurations/configurations.service';
 import { MediaService } from '../../common/media.service';
@@ -30,13 +31,17 @@ export class RulesPage {
   }
 
   get revisionNoticeText(): string {
-    const number = this.configurations?.rulesResolutionNumber || 'XX/XX';
+    const number = this.configurations?.rulesResolutionNumber || DEFAULT_CONFIGURATIONS.rulesResolutionNumber;
     const date = this.configurations?.rulesRevisionDate;
     const formattedDate = this.formatDate(date);
     return this.translate.instant('RULES.REVISION_NOTICE', {
       number,
       date: formattedDate
     });
+  }
+
+  private get defaultRulesFallbackUrl(): string {
+    return `${env.idea.app.mediaUrl}/rules/finances-rules.pdf`;
   }
 
   get rulesFileURL(): LocalizedText {
@@ -48,8 +53,8 @@ export class RulesPage {
     }
     return (
       this.configurations?.rulesFileURL || {
-        en: 'https://media.finances.esn-poland.link/rules/finances-rules.pdf',
-        pl: 'https://media.finances.esn-poland.link/rules/finances-rules.pdf'
+        en: this.defaultRulesFallbackUrl,
+        pl: this.defaultRulesFallbackUrl
       }
     );
   }
@@ -92,7 +97,7 @@ export class RulesPage {
       this.configurations?.getRulesFileURL(targetLang) ||
       this.rulesFileURL?.[targetLang] ||
       (targetLang === 'en' ? this.rulesFileURL?.pl : this.rulesFileURL?.en) ||
-      'https://media.finances.esn-poland.link/rules/finances-rules.pdf';
+      this.defaultRulesFallbackUrl;
     window.open(url, '_blank');
   }
 

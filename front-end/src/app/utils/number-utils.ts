@@ -72,10 +72,15 @@ export function formatLocaleNumber(
 ): string {
   if (val === null || val === undefined || isNaN(val)) return '';
   const isPl = (locale || '').toLowerCase().startsWith('pl');
-  const fixed = val.toFixed(maxDecimals);
+  const safeMin = Math.max(0, Math.floor(minDecimals));
+  const safeMax = Math.max(safeMin, Math.floor(maxDecimals));
+  const fixed = val.toFixed(safeMax);
   const parts = fixed.split('.');
   const integerPart = parts[0];
-  const decimalPart = parts[1] || '';
+  let decimalPart = parts[1] || '';
+  while (decimalPart.length > safeMin && decimalPart.endsWith('0')) {
+    decimalPart = decimalPart.slice(0, -1);
+  }
 
   if (isPl) {
     // Polish convention: space thousands separator, comma decimal separator
