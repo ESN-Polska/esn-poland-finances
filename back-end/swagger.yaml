@@ -1310,7 +1310,7 @@ paths:
         schema:
           type: string
     get:
-      summary: List subledger records by type (or assigned_contexts / assigned_context_items)
+      summary: List subledger records by type (or assigned_contexts / assigned_contexts_access / assigned_context_items)
       tags: [Finances]
       security:
         - AuthFunction: []

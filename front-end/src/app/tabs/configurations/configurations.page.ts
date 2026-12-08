@@ -1282,6 +1282,8 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     const prevCalcMode = prevFinances?.budgetExecutionCalculationMode;
     const prevFirstYear = prevFinances?.firstYear;
     const prevClosedYearsJson = JSON.stringify(prevFinances?.closedYears || {});
+    const prevSectionPortalJson = JSON.stringify(this.app.configurations?.sectionPortalConfig || {});
+    const prevBudgetPortalJson = JSON.stringify(this.app.configurations?.budgetPortalConfig || {});
 
     try {
       this.configurations = await this.configurationsService.update(newConfigurations);
@@ -1301,6 +1303,14 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
         prevClosedYearsJson !== JSON.stringify(nextFinances?.closedYears || {});
       if (executionAffectingConfigChanged) {
         this.financesService.invalidateAllExecutionCaches();
+      }
+      const portalConfigChanged =
+        executionAffectingConfigChanged ||
+        prevSectionPortalJson !== JSON.stringify(this.configurations.sectionPortalConfig || {}) ||
+        prevBudgetPortalJson !== JSON.stringify(this.configurations.budgetPortalConfig || {});
+      if (portalConfigChanged) {
+        this.assignedContextsService.invalidateCachesFromFinancesMutation();
+        void this.assignedContextsService.ensureTabAccessLoaded(true).catch(() => {});
       }
       if (this.app.isLanguageForced() && this.app.currentLanguage !== this.app.getForcedLanguage()) {
         await this.app.setLanguage(this.app.getForcedLanguage()!);

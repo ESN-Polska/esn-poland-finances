@@ -31,7 +31,9 @@ import { BankTransactionRecord } from '../models/cashflow-transaction.model';
 import { FiscalMonthlyReport } from '../models/fiscal-report.model';
 import { InternalTransfer } from '../models/subledgers.model';
 import {
+  buildPortalTabAccessSummary,
   canPreviewAllAssignedContexts,
+  filterAccessiblePortalMeetings,
   resolveAccessibleSections,
   userHasSectionAccess,
   userHasSubBudgetAccess
@@ -112,7 +114,9 @@ class FinancialSubledgersRC extends ResourceController {
     const isPortalRead =
       isReadMethod &&
       !this.user.isGuest &&
-      (typeParam === 'assigned_contexts' || typeParam === 'assigned_context_items');
+      (typeParam === 'assigned_contexts' ||
+        typeParam === 'assigned_contexts_access' ||
+        typeParam === 'assigned_context_items');
 
     const canView =
       this.user.isAdministrator ||
@@ -649,6 +653,32 @@ class FinancialSubledgersRC extends ResourceController {
     }
   }
 
+  private async getAssignedContextsAccessResponse(): Promise<any> {
+    const user = this.user!;
+    const years = this.getPortalCandidateYears();
+    const canPreviewAll = canPreviewAllAssignedContexts(user);
+    const needSections = canPreviewAll || this.configurations?.sectionPortalConfig?.enabled !== false;
+    const needMeetings = canPreviewAll || this.configurations?.budgetPortalConfig?.enabled !== false;
+
+    const [profileMap, sectionLists, meetingLists] = await Promise.all([
+      needSections ? this.loadSectionProfilesMap() : Promise.resolve(new Map<string, SectionProfileRecord>()),
+      needSections ? Promise.all(years.map((yr) => this.queryYearSubledger(yr, 'sections'))) : Promise.resolve([]),
+      needMeetings ? Promise.all(years.map((yr) => this.queryYearSubledger(yr, 'meetings'))) : Promise.resolve([])
+    ]);
+
+    const allSections = this.mergeSectionProfiles(sectionLists.flat(), profileMap).map(
+      (s: any) => new SectionSubAccount(s)
+    );
+    const allMeetings = meetingLists.flat().map((m: any) => new MeetingRecord(m));
+
+    return buildPortalTabAccessSummary({
+      user,
+      allSections,
+      allMeetings,
+      configurations: this.configurations
+    });
+  }
+
   private async getAssignedContextsResponse(): Promise<any> {
     const user = this.user!;
     const previewRequested = String((this.queryParams as any)?.previewAll || '') === '1';
@@ -665,16 +695,12 @@ class FinancialSubledgersRC extends ResourceController {
     const isGrossMode = this.configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
 
     const allMeetings = meetingLists.flat().map((m: any) => new MeetingRecord(m));
-    const showInactiveSubBudgets = this.configurations?.budgetPortalConfig?.showInactiveSubBudgets !== false;
-    const accessibleMeetingsRaw = allowPreviewAll
-      ? allMeetings
-      : allMeetings.filter((m) => {
-          if (!userHasSubBudgetAccess(user, m, this.configurations)) return false;
-          if (!showInactiveSubBudgets) {
-            return m.isActive !== false && (m.subBudgetKind === 'GROUP' || m.status !== 'SETTLED');
-          }
-          return true;
-        });
+    const accessibleMeetingsRaw = filterAccessiblePortalMeetings({
+      user,
+      allMeetings,
+      configurations: this.configurations,
+      previewAll: allowPreviewAll
+    });
 
     const meetingsByYear = new Map<number, MeetingRecord[]>();
     for (const m of accessibleMeetingsRaw) {
@@ -944,6 +970,10 @@ class FinancialSubledgersRC extends ResourceController {
 
     if (type === 'assigned_contexts') {
       return await this.getAssignedContextsResponse();
+    }
+
+    if (type === 'assigned_contexts_access') {
+      return await this.getAssignedContextsAccessResponse();
     }
 
     if (type === 'assigned_context_items') {

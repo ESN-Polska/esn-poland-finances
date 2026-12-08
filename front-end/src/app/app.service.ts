@@ -220,6 +220,18 @@ export class AppService {
     return this.configurations;
   }
 
+  public getTokenUserSummary(token?: string | null): { userId: string; isGuest: boolean } | null {
+    const rawToken = token ?? this.currentToken;
+    if (!rawToken || !this.isTokenValid(rawToken)) return null;
+    const payload = this.parseTokenPayload(rawToken);
+    const userId = String(payload?.userId || payload?.nickname || '').trim();
+    if (!userId) return null;
+    return {
+      userId,
+      isGuest: Boolean(payload?.isGuest)
+    };
+  }
+
   public get currentUser(): User | null {
     return this.userSubject.value;
   }
@@ -857,6 +869,16 @@ export class AppService {
   public async clearAuth(): Promise<void> {
     this.api.authToken = null as any;
     const userId = this.currentUser?.userId?.toLowerCase();
+    const tabAccessIds = new Set(
+      [
+        this.currentUser?.userId,
+        this.currentUser?.nickname,
+        this.originalUser?.userId,
+        this.originalUser?.nickname
+      ]
+        .map((id) => String(id || '').trim().toLowerCase())
+        .filter(Boolean)
+    );
     if (this._storage) {
       await this._storage.remove(TOKEN_KEY);
       await this._storage.remove(USER_KEY);
@@ -866,6 +888,9 @@ export class AppService {
       localStorage.removeItem('esn_finances_request_draft');
       if (userId) {
         localStorage.removeItem(`esn_finances_request_draft_${userId}`);
+      }
+      for (const id of tabAccessIds) {
+        localStorage.removeItem(`portal_tab_access_${id}`);
       }
     } catch (_) {}
     this.tokenSubject.next(null);

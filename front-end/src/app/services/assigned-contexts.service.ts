@@ -62,6 +62,14 @@ export interface AssignedSectionContext {
   section?: SectionSubAccount;
 }
 
+export interface PortalTabAccessResponse {
+  canPreviewAll: boolean;
+  hasAnySections: boolean;
+  hasAnySubBudgets: boolean;
+  hasSectionAccess: boolean;
+  hasBudgetAccess: boolean;
+}
+
 export interface AssignedContextsResponse {
   canPreviewAll: boolean;
   isPreviewingAll: boolean;
@@ -96,9 +104,15 @@ export class AssignedContextsService {
 
   private contextsSubject = new BehaviorSubject<AssignedContextsResponse | null>(null);
   public contexts$ = this.contextsSubject.asObservable();
+  private tabAccessSubject = new BehaviorSubject<PortalTabAccessResponse | null>(null);
+  public tabAccess$ = this.tabAccessSubject.asObservable();
 
   private loadedForUserId: string | null = null;
   private inFlightPromise: Promise<AssignedContextsResponse | null> | null = null;
+  private tabAccessUserId: string | null = null;
+  private loadedAccessForUserId: string | null = null;
+  private accessInFlightPromise: Promise<PortalTabAccessResponse | null> | null = null;
+  private accessInFlightUserId: string | null = null;
   private previewContextsCache: { userId: string; value: AssignedContextsResponse } | null = null;
   private previewInFlightPromise: Promise<AssignedContextsResponse> | null = null;
   private itemsCache = new Map<string, { expiresAt: number; value: any }>();
@@ -109,19 +123,106 @@ export class AssignedContextsService {
   private cacheGeneration = 0;
 
   private static readonly ITEMS_CACHE_TTL_MS = 45_000;
+  private static readonly TAB_ACCESS_STORAGE_PREFIX = 'portal_tab_access_';
 
   constructor() {
     this.financesService.portalContextsDirty$.subscribe(() => {
       this.invalidateCachesFromFinancesMutation();
     });
+    this.app.token$.subscribe(() => {
+      this.syncWithAuthState();
+    });
+    this.app.user$.subscribe(() => {
+      this.syncWithAuthState();
+    });
+  }
+
+  private resolveUserKey(user?: { userId?: string; nickname?: string } | null): string {
+    return String(user?.userId || user?.nickname || '').trim().toLowerCase();
+  }
+
+  private getTabAccessStorageKey(uid: string): string {
+    const clean = uid.trim().toLowerCase();
+    return clean ? `${AssignedContextsService.TAB_ACCESS_STORAGE_PREFIX}${clean}` : '';
+  }
+
+  private hydrateTabAccessFromStorage(uid: string): void {
+    const cleanUid = uid.trim().toLowerCase();
+    if (!cleanUid || this.tabAccessUserId === cleanUid) return;
+    const key = this.getTabAccessStorageKey(cleanUid);
+    if (!key || typeof window === 'undefined' || !window.localStorage) return;
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return;
+      const hydrated: PortalTabAccessResponse = {
+        canPreviewAll: Boolean(parsed.canPreviewAll),
+        hasAnySections: Boolean(parsed.hasAnySections),
+        hasAnySubBudgets: Boolean(parsed.hasAnySubBudgets),
+        hasSectionAccess: Boolean(parsed.hasSectionAccess),
+        hasBudgetAccess: Boolean(parsed.hasBudgetAccess)
+      };
+      this.tabAccessUserId = cleanUid;
+      this.tabAccessSubject.next(hydrated);
+    } catch {
+      // Ignore malformed/blocked storage
+    }
+  }
+
+  private applyTabAccess(uid: string, access: PortalTabAccessResponse, markVerified: boolean): void {
+    const cleanUid = uid.trim().toLowerCase();
+    if (!cleanUid) return;
+    this.tabAccessUserId = cleanUid;
+    if (markVerified) {
+      this.loadedAccessForUserId = cleanUid;
+    }
+    this.tabAccessSubject.next(access);
+    const key = this.getTabAccessStorageKey(cleanUid);
+    if (!key || typeof window === 'undefined' || !window.localStorage) return;
+    try {
+      window.localStorage.setItem(key, JSON.stringify(access));
+    } catch {
+      // Ignore storage quota/availability errors
+    }
+  }
+
+  private syncWithAuthState(): void {
+    const user = this.app.currentUser;
+    if (user?.isGuest) {
+      this.clear();
+      return;
+    }
+    const tokenSummary = this.app.getTokenUserSummary();
+    if (tokenSummary?.isGuest) {
+      this.clear();
+      return;
+    }
+    const uid = this.resolveUserKey(user) || (tokenSummary?.userId || '').trim().toLowerCase();
+    if (!uid) {
+      if (
+        this.tabAccessSubject.value ||
+        this.contextsSubject.value ||
+        this.loadedAccessForUserId ||
+        this.loadedForUserId
+      ) {
+        this.clear();
+      }
+      return;
+    }
+    this.hydrateTabAccessFromStorage(uid);
+    void this.ensureTabAccessLoaded(false, uid).catch(() => {});
   }
 
   public invalidateCachesFromFinancesMutation(): void {
-    // Keep contextsSubject intact so navigation tabs ("My Section" / "My Budget") stay visible;
-    // loadedForUserId = null + stalePortalScopes ensure fresh data is fetched on next entry.
+    // Keep contextsSubject and tabAccessSubject intact so navigation tabs ("My Section" / "My Budget")
+    // stay visible; clearing loaded flags + stalePortalScopes ensures fresh data is fetched on next entry.
     this.cacheGeneration++;
     this.loadedForUserId = null;
+    this.loadedAccessForUserId = null;
     this.inFlightPromise = null;
+    this.accessInFlightPromise = null;
+    this.accessInFlightUserId = null;
     this.previewContextsCache = null;
     this.previewInFlightPromise = null;
     this.itemsCache.clear();
@@ -143,7 +244,7 @@ export class AssignedContextsService {
   }
 
   public get currentPreviewContexts(): AssignedContextsResponse | null {
-    const uid = this.app.currentUser?.userId || this.app.currentUser?.nickname || '';
+    const uid = this.resolveUserKey(this.app.currentUser);
     if (this.previewContextsCache && this.previewContextsCache.userId === uid) {
       return this.previewContextsCache.value;
     }
@@ -203,7 +304,7 @@ export class AssignedContextsService {
     const { scope, hasAnyKey, listKey, forceRefresh, onBeforeFetch } = options;
     let previewAll = options.currentPreviewAll;
 
-    const uid = this.app.currentUser?.userId || this.app.currentUser?.nickname || '';
+    const uid = this.resolveUserKey(this.app.currentUser);
     const currentCtx = this.currentContexts;
     const freshPersonalCtx = uid && this.loadedForUserId === uid ? currentCtx : null;
     const adminPreviewPreferred =
@@ -253,31 +354,47 @@ export class AssignedContextsService {
   private canAccessPortalTab(
     scope: 'SECTION' | 'BUDGET',
     listKey: 'sections' | 'subBudgets',
-    hasAnyKey: 'hasAnySections' | 'hasAnySubBudgets'
+    hasAnyKey: 'hasAnySections' | 'hasAnySubBudgets',
+    accessKey: 'hasSectionAccess' | 'hasBudgetAccess'
   ): boolean {
     const user = this.app.currentUser;
     if (!user || user.isGuest) return false;
-    const ctx = this.contextsSubject.value;
-    if (!ctx) return false;
+
+    const uid = this.resolveUserKey(user);
+    const freshCtx = uid && this.loadedForUserId === uid ? this.contextsSubject.value : null;
+    const access = uid && this.tabAccessUserId === uid ? this.tabAccessSubject.value : null;
+    const fallbackCtx = freshCtx || this.contextsSubject.value;
+    if (!fallbackCtx && !access) return false;
+
     const allowAdminPreview = this.canUserPreviewAll && this.isAdminPreviewEnabled(scope);
+    const useCtx = Boolean(freshCtx || (!access && fallbackCtx));
+    const hasAny = useCtx ? Boolean(fallbackCtx?.[hasAnyKey]) : Boolean(access?.[hasAnyKey]);
+    const hasPersonalAccess = useCtx
+      ? (fallbackCtx?.[listKey]?.length || 0) > 0
+      : Boolean(access?.[accessKey]);
+
     if (this.isIgnoringAssignedInPreview) {
-      return allowAdminPreview && Boolean(ctx[hasAnyKey]);
+      return allowAdminPreview && hasAny;
     }
-    return (ctx[listKey]?.length || 0) > 0 || (allowAdminPreview && Boolean(ctx[hasAnyKey]));
+    return hasPersonalAccess || (allowAdminPreview && hasAny);
   }
 
   public get canAccessMySectionTab(): boolean {
-    return this.canAccessPortalTab('SECTION', 'sections', 'hasAnySections');
+    return this.canAccessPortalTab('SECTION', 'sections', 'hasAnySections', 'hasSectionAccess');
   }
 
   public get canAccessMyBudgetTab(): boolean {
-    return this.canAccessPortalTab('BUDGET', 'subBudgets', 'hasAnySubBudgets');
+    return this.canAccessPortalTab('BUDGET', 'subBudgets', 'hasAnySubBudgets', 'hasBudgetAccess');
   }
 
   public clear(): void {
     this.cacheGeneration++;
     this.loadedForUserId = null;
     this.inFlightPromise = null;
+    this.tabAccessUserId = null;
+    this.loadedAccessForUserId = null;
+    this.accessInFlightPromise = null;
+    this.accessInFlightUserId = null;
     this.previewContextsCache = null;
     this.previewInFlightPromise = null;
     this.itemsCache.clear();
@@ -286,6 +403,67 @@ export class AssignedContextsService {
     this.contextsFilterInFlight.clear();
     this.stalePortalScopes.clear();
     this.contextsSubject.next(null);
+    this.tabAccessSubject.next(null);
+  }
+
+  public async ensureTabAccessLoaded(
+    forceRefresh: boolean = false,
+    explicitUid?: string
+  ): Promise<PortalTabAccessResponse | null> {
+    const user = this.app.currentUser;
+    if (user?.isGuest) {
+      this.clear();
+      return null;
+    }
+    const tokenSummary = !user ? this.app.getTokenUserSummary() : null;
+    if (tokenSummary?.isGuest) {
+      this.clear();
+      return null;
+    }
+
+    const uid = (explicitUid || this.resolveUserKey(user) || tokenSummary?.userId || '')
+      .trim()
+      .toLowerCase();
+    if (!uid) {
+      return null;
+    }
+
+    this.hydrateTabAccessFromStorage(uid);
+
+    if (!forceRefresh && this.loadedAccessForUserId === uid && this.tabAccessSubject.value) {
+      return this.tabAccessSubject.value;
+    }
+    if (!forceRefresh && this.accessInFlightPromise && this.accessInFlightUserId === uid) {
+      return this.accessInFlightPromise;
+    }
+
+    const startGen = this.cacheGeneration;
+    let promise!: Promise<PortalTabAccessResponse | null>;
+    promise = this.api
+      .getResource(['financial-subledgers'], { params: { type: 'assigned_contexts_access' } })
+      .then((raw) => {
+        const normalized: PortalTabAccessResponse = {
+          canPreviewAll: Boolean(raw?.canPreviewAll),
+          hasAnySections: Boolean(raw?.hasAnySections),
+          hasAnySubBudgets: Boolean(raw?.hasAnySubBudgets),
+          hasSectionAccess: Boolean(raw?.hasSectionAccess),
+          hasBudgetAccess: Boolean(raw?.hasBudgetAccess)
+        };
+        if (startGen === this.cacheGeneration) {
+          this.applyTabAccess(uid, normalized, true);
+        }
+        return normalized;
+      })
+      .finally(() => {
+        if (this.accessInFlightPromise === promise) {
+          this.accessInFlightPromise = null;
+          this.accessInFlightUserId = null;
+        }
+      });
+
+    this.accessInFlightUserId = uid;
+    this.accessInFlightPromise = promise;
+    return promise;
   }
 
   public async ensureLoaded(forceRefresh: boolean = false): Promise<AssignedContextsResponse | null> {
@@ -294,7 +472,7 @@ export class AssignedContextsService {
       this.clear();
       return null;
     }
-    const uid = user.userId || user.nickname || '';
+    const uid = this.resolveUserKey(user);
     if (!forceRefresh && this.loadedForUserId === uid && this.contextsSubject.value) {
       return this.contextsSubject.value;
     }
@@ -320,7 +498,7 @@ export class AssignedContextsService {
     const isUnfilteredPreviewAll =
       Boolean(options?.previewAll) && !options?.year && !options?.sectionCode;
     const isUnfilteredPersonal = !options?.previewAll && !options?.year && !options?.sectionCode;
-    const uid = this.app.currentUser?.userId || this.app.currentUser?.nickname || '';
+    const uid = this.resolveUserKey(this.app.currentUser);
 
     if (isUnfilteredPreviewAll && !options?.forceRefresh) {
       const cachedPreview = this.currentPreviewContexts;
@@ -372,6 +550,19 @@ export class AssignedContextsService {
         if (isUnfilteredPersonal && !normalized.isPreviewingAll) {
           this.loadedForUserId = this.app.currentUser ? uid : null;
           this.contextsSubject.next(normalized);
+          if (uid) {
+            this.applyTabAccess(
+              uid,
+              {
+                canPreviewAll: normalized.canPreviewAll,
+                hasAnySections: normalized.hasAnySections,
+                hasAnySubBudgets: normalized.hasAnySubBudgets,
+                hasSectionAccess: normalized.sections.length > 0,
+                hasBudgetAccess: normalized.subBudgets.length > 0
+              },
+              true
+            );
+          }
         } else if (isUnfilteredPreviewAll && uid) {
           this.previewContextsCache = { userId: uid, value: normalized };
         } else if (filterCacheKey) {

@@ -35,7 +35,17 @@ export class TabsComponent implements OnInit, OnDestroy {
     this.userSub = this.app.user$.subscribe(user => {
       this.checkAndPromptPrimarySection(user);
       if (user && !user.isGuest) {
-        void this.assignedContextsService.ensureLoaded().catch(() => {});
+        void this.assignedContextsService
+          .ensureTabAccessLoaded()
+          .then(() => {
+            if (
+              this.assignedContextsService.canAccessMySectionTab ||
+              this.assignedContextsService.canAccessMyBudgetTab
+            ) {
+              void this.assignedContextsService.ensureLoaded().catch(() => {});
+            }
+          })
+          .catch(() => {});
       } else {
         this.assignedContextsService.clear();
       }
