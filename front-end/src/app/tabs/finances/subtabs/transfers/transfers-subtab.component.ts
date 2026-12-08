@@ -535,8 +535,9 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
         const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
         if (!canContinue) return;
       }
+      const source = this.desktopActiveTransfer?.id === t.id ? this.desktopActiveTransfer : t;
       this.desktopActiveTransfer = undefined;
-      this.desktopDuplicateFrom = t;
+      this.desktopDuplicateFrom = source;
       this.clearHighlightNow();
       this.isDesktopWorkspaceOpen = true;
       return;
@@ -586,6 +587,7 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
       return;
     }
 
+    const epochBefore = this.financesService.getDomainEpoch('INTERNAL');
     const modal = await this.modalCtrl.create({
       component: TransferEditModalComponent,
       componentProps: {
@@ -597,7 +599,11 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
     });
     await modal.present();
     const { data, role } = await modal.onWillDismiss();
-    if (role === 'saved' || data?.savedTransfer) {
+    if (
+      role === 'saved' ||
+      data?.savedTransfer ||
+      epochBefore !== this.financesService.getDomainEpoch('INTERNAL')
+    ) {
       await this.loadTransfers(this.stateService.activeYear, { silent: true });
     }
   }

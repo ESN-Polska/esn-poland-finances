@@ -1,12 +1,17 @@
-import { Component, DestroyRef, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
-import { ModalController, ToastController, LoadingController } from '@ionic/angular';
+import { Component, DestroyRef, ElementRef, EventEmitter, HostListener, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { AlertController, ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { InternalTransfer } from '@models/subledgers.model';
 import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import { UniversalCodeOption } from '../../components/code-select/code-select.component';
 import { parseLocaleNumber } from '../../../../utils/number-utils';
-import { FinancesDrawerEditor, closeModalOnEntityDeleted } from '../../utils/finances-drawer.util';
+import {
+  FinancesDrawerEditor,
+  closeModalOnEntityDeleted,
+  confirmFinancesDrawerContinue,
+  isFinancesShortcutTargetActive
+} from '../../utils/finances-drawer.util';
 
 @Component({
   selector: 'app-transfer-edit-modal',
@@ -15,6 +20,8 @@ import { FinancesDrawerEditor, closeModalOnEntityDeleted } from '../../utils/fin
 })
 export class TransferEditModalComponent implements OnInit, OnChanges, FinancesDrawerEditor {
   private destroyRef = inject(DestroyRef);
+  private hostElRef = inject(ElementRef<HTMLElement>);
+  private alertCtrl = inject(AlertController);
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
@@ -33,9 +40,11 @@ export class TransferEditModalComponent implements OnInit, OnChanges, FinancesDr
   @Output() navigateTransfer = new EventEmitter<'PREV' | 'NEXT'>();
   @Output() savedTransfer = new EventEmitter<InternalTransfer>();
   @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean }>();
+  @Output() duplicateTransfer = new EventEmitter<InternalTransfer>();
 
   public isNew: boolean = true;
   private initialSnapshot: string = '';
+  private lastSavedInModal?: InternalTransfer;
   public date: string = '';
   public fromBudgetCode: string = '';
   public toBudgetCode: string = '';
@@ -144,11 +153,51 @@ export class TransferEditModalComponent implements OnInit, OnChanges, FinancesDr
     }
   }
 
+  @HostListener('window:keydown', ['$event'])
+  public onModalKeydown(event: KeyboardEvent): void {
+    if (this.embeddedMode) return;
+    if (event.defaultPrevented || event.repeat) return;
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+    if (event.key.toLowerCase() !== 'd') return;
+    if (this.isNew || !this.canEdit || !this.transfer) return;
+    if (!isFinancesShortcutTargetActive(this.hostElRef.nativeElement)) return;
+
+    event.preventDefault();
+    if (!this.saving) {
+      void this.duplicateInModalMode();
+    }
+  }
+
+  public onDuplicateShortcut(): void {
+    if (this.isNew || !this.canEdit || this.saving || !this.transfer) return;
+    if (this.embeddedMode) {
+      this.duplicateTransfer.emit(this.transfer);
+      return;
+    }
+    void this.duplicateInModalMode();
+  }
+
+  private async duplicateInModalMode(): Promise<void> {
+    if (this.isNew || !this.canEdit || this.saving || !this.transfer) return;
+    if (this.hasUnsavedChanges()) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, {
+        hasUnsavedChanges: () => this.hasUnsavedChanges(),
+        saveAndReturn: () => this.saveInternal(false)
+      });
+      if (!canContinue) return;
+    }
+    const source = this.transfer;
+    if (!source) return;
+    this.transfer = undefined;
+    this.duplicateFrom = source;
+    this.initFromInputs();
+  }
+
   public async save(): Promise<void> {
     await this.saveInternal();
   }
 
-  private async saveInternal(): Promise<boolean> {
+  private async saveInternal(dismissOnSave = true): Promise<boolean> {
     if (!this.canEdit || this.saving) return false;
 
     const fromCode = (this.fromBudgetCode || '').trim();
@@ -216,8 +265,10 @@ export class TransferEditModalComponent implements OnInit, OnChanges, FinancesDr
       await toast.present();
       if (this.embeddedMode) {
         this.savedTransfer.emit(saved);
-      } else {
+      } else if (dismissOnSave) {
         await this.modalCtrl.dismiss({ savedTransfer: saved }, 'saved');
+      } else {
+        this.lastSavedInModal = saved;
       }
       return true;
     } catch (err: any) {
@@ -246,6 +297,8 @@ export class TransferEditModalComponent implements OnInit, OnChanges, FinancesDr
   public dismiss(): void {
     if (this.embeddedMode) {
       this.closedPanel.emit({});
+    } else if (this.lastSavedInModal) {
+      this.modalCtrl.dismiss({ savedTransfer: this.lastSavedInModal }, 'saved');
     } else {
       this.modalCtrl.dismiss();
     }

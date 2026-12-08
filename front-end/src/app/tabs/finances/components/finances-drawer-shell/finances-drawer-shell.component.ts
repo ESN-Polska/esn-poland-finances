@@ -1,7 +1,5 @@
 import { Component, ElementRef, EventEmitter, HostListener, Input, Output, inject } from '@angular/core';
-
-const BLOCKING_OVERLAY_SELECTOR =
-  'ion-modal, ion-alert, ion-popover, ion-action-sheet, ion-loading, ion-picker, ion-menu.show-menu';
+import { isFinancesShortcutTargetActive } from '../../utils/finances-drawer.util';
 
 @Component({
   selector: 'app-finances-drawer-shell',
@@ -27,6 +25,7 @@ export class FinancesDrawerShellComponent {
   @Input() canSubmit: boolean = true;
   @Input() showSaveButton: boolean = true;
   @Input() saveLabel: string = '';
+  @Input() canDuplicate: boolean = false;
 
   @Input() showFlagToggle: boolean = false;
   @Input() isFlagged: boolean = false;
@@ -41,14 +40,10 @@ export class FinancesDrawerShellComponent {
   @Output() backClicked = new EventEmitter<void>();
   @Output() closeClicked = new EventEmitter<void>();
   @Output() saveClicked = new EventEmitter<void>();
+  @Output() duplicateClicked = new EventEmitter<void>();
 
   private isDrawerActiveOnScreen(): boolean {
-    const hostEl = this.hostElRef.nativeElement;
-    if (!hostEl || hostEl.getClientRects().length === 0) {
-      return false;
-    }
-    const overlays = Array.from(document.querySelectorAll(BLOCKING_OVERLAY_SELECTOR));
-    return !overlays.some((el) => !el.classList.contains('overlay-hidden'));
+    return isFinancesShortcutTargetActive(this.hostElRef.nativeElement);
   }
 
   @HostListener('window:keydown.escape', ['$event'])
@@ -67,12 +62,22 @@ export class FinancesDrawerShellComponent {
   public onWindowKeydown(event: KeyboardEvent): void {
     if (event.defaultPrevented || event.repeat) return;
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
-    if (event.key.toLowerCase() !== 's') return;
     if (!this.isDrawerActiveOnScreen()) return;
 
-    event.preventDefault();
-    if (this.showSaveButton && this.canEdit && this.canSubmit && !this.isSaving) {
-      this.saveClicked.emit();
+    const key = event.key.toLowerCase();
+    if (key === 's') {
+      event.preventDefault();
+      if (this.showSaveButton && this.canEdit && this.canSubmit && !this.isSaving) {
+        this.saveClicked.emit();
+      }
+      return;
+    }
+
+    if (key === 'd' && this.canDuplicate) {
+      event.preventDefault();
+      if (this.canEdit && !this.isSaving) {
+        this.duplicateClicked.emit();
+      }
     }
   }
 }

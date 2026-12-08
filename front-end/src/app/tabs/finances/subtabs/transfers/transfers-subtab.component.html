@@ -72,6 +72,7 @@
       [hasNextTransfer]="hasNextDesktopTransfer"
       (navigateTransfer)="onNavigateSiblingTransfer($event)"
       (savedTransfer)="onDesktopTransferSaved($event)"
+      (duplicateTransfer)="duplicateTransfer($event)"
       (closedPanel)="onDesktopPanelClosed($event)"
     ></app-transfer-edit-modal>
   </app-finances-split-workspace>

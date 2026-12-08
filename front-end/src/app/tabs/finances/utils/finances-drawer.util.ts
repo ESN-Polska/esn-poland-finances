@@ -9,6 +9,34 @@ import { copyTextToClipboard } from '../../../utils/clipboard-utils';
 export const FINANCES_DESKTOP_BREAKPOINT_PX = 1100;
 export const FINANCES_HIGHLIGHT_DURATION_MS = 2600;
 export const FINANCES_PAGE_SIZE_OPTIONS = [25, 50, 100];
+export const FINANCES_BLOCKING_OVERLAY_SELECTOR =
+  'ion-modal, ion-alert, ion-popover, ion-action-sheet, ion-loading, ion-picker, ion-menu.show-menu';
+
+/**
+ * Checks whether a drawer or modal editor host is currently visible and not obscured by
+ * a higher-priority Ionic overlay (alert, popover, loading, nested modal, etc.).
+ */
+export function isFinancesShortcutTargetActive(hostEl: HTMLElement | null | undefined): boolean {
+  if (!hostEl || hostEl.getClientRects().length === 0) {
+    return false;
+  }
+  const ownModal = hostEl.closest('ion-modal');
+  const overlays = Array.from(document.querySelectorAll(FINANCES_BLOCKING_OVERLAY_SELECTOR)).filter(
+    (el) => !el.classList.contains('overlay-hidden')
+  );
+  if (!ownModal) {
+    return overlays.length === 0;
+  }
+  if (!overlays.includes(ownModal)) {
+    return false;
+  }
+  const ownZIndex = Number(window.getComputedStyle(ownModal).zIndex) || 0;
+  return !overlays.some((el) => {
+    if (el === ownModal) return false;
+    const zIndex = Number(window.getComputedStyle(el).zIndex) || 0;
+    return zIndex >= ownZIndex;
+  });
+}
 
 export function loadSavedFinancesPageSize(storageKey: string, defaultSize = 25): number {
   try {
