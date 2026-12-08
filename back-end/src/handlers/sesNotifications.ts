@@ -9,8 +9,13 @@ import { GenericController, DynamoDB } from 'idea-aws';
 /// CONSTANTS, ENVIRONMENT VARIABLES, HANDLER
 ///
 
+const PROJECT = process.env.PROJECT || 'esn-poland-finances';
+const STAGE = process.env.STAGE || 'dev';
 const BOUNCES_NUM_DAYS_IN_BLOCK_LIST = Number(process.env.BOUNCES_NUM_DAYS_IN_BLOCK_LIST ?? 30);
-const DDB_TABLE_BLOCK_LIST = process.env.DDB_TABLE_BLOCK_LIST || 'idea_emailsBlocklist';
+const DDB_TABLE_BLOCK_LIST =
+  process.env.DDB_TABLE_idea_emailsBlocklist ||
+  process.env.DDB_TABLE_BLOCK_LIST ||
+  `${PROJECT}-${STAGE}-idea_emailsBlocklist`;
 const ddb = new DynamoDB();
 
 interface EmailInBlockList {

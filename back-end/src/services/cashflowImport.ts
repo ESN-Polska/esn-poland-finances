@@ -2,6 +2,7 @@ import { BankTransactionRecord } from '../models/cashflow-transaction.model';
 import { Configurations } from '../models/configurations.model';
 import { assertYearOpenForMutation } from './closedYearGuard';
 import { resolveNbpEurRatesForDates } from './nbpExchangeRate';
+import { getDdbRecordOrNull } from '../utils/ddbHelpers';
 
 export interface CashflowImportResult {
   imported: number;
@@ -61,7 +62,7 @@ export async function importCashflowTransactions(
       KeyConditionExpression: '#yr = :year',
       ExpressionAttributeNames: { '#yr': 'year' },
       ExpressionAttributeValues: { ':year': txYear }
-    }).catch(() => []);
+    });
 
     for (const ex of yearItems || []) {
       if (ex?.id) existingIds.add(String(ex.id));
@@ -106,10 +107,10 @@ export async function importCashflowTransactions(
 
     let isDuplicate = existingIds.has(hash) || existingDedupKeys.has(dedupKey);
     if (!isDuplicate) {
-      const existingById = await ddb.get({
+      const existingById = await getDdbRecordOrNull(ddb, {
         TableName: transactionsTable,
         Key: { id: hash }
-      }).catch(() => null);
+      });
       if (existingById) {
         isDuplicate = true;
         existingIds.add(hash);

@@ -788,6 +788,23 @@ export async function runKsefSync(options: KsefSyncOptions): Promise<KsefSyncRun
   const deadlineMs = Date.now() + maxRunMs;
   let activeSubjectLabel: string = subjectTypes[0] || 'Subject1';
 
+  const recordSyncOutcome = async (
+    status: 'SUCCESS' | 'PARTIAL' | 'ERROR',
+    summary: KsefSyncRunSummary,
+    lastError: string,
+    swallowSaveError: boolean
+  ): Promise<void> => {
+    syncState.lastSyncAt = nowIso;
+    syncState.lastStatus = status;
+    syncState.lastError = lastError;
+    syncState.recentRuns = [summary, ...(syncState.recentRuns || [])].slice(0, 10);
+    if (swallowSaveError) {
+      await saveKsefSyncState(syncState).catch(() => {});
+    } else {
+      await saveKsefSyncState(syncState);
+    }
+  };
+
   try {
     const creds = await loadKsefAuthBundle();
     const client = new KsefApiClient(settings.environment, {
@@ -984,12 +1001,7 @@ export async function runKsefSync(options: KsefSyncOptions): Promise<KsefSyncRun
       ...(hasMore ? { hasMore: true, retryAfterSeconds, error: partialReason.slice(0, 500) } : {})
     };
 
-    syncState.lastSyncAt = nowIso;
-    syncState.lastStatus = finalStatus;
-    syncState.lastError = hasMore ? partialReason.slice(0, 500) : '';
-    syncState.recentRuns = [summary, ...(syncState.recentRuns || [])].slice(0, 10);
-    await saveKsefSyncState(syncState);
-
+    await recordSyncOutcome(finalStatus, summary, hasMore ? partialReason.slice(0, 500) : '', false);
     return summary;
   } catch (err: any) {
     if (err instanceof KsefRateLimitError && (createdCount + updatedCount + skippedCount > 0 || anyWatermarkAdvanced)) {
@@ -1007,11 +1019,7 @@ export async function runKsefSync(options: KsefSyncOptions): Promise<KsefSyncRun
         retryAfterSeconds: err.retryAfterSeconds,
         error: err.message.slice(0, 500)
       };
-      syncState.lastSyncAt = nowIso;
-      syncState.lastStatus = 'PARTIAL';
-      syncState.lastError = summary.error;
-      syncState.recentRuns = [summary, ...(syncState.recentRuns || [])].slice(0, 10);
-      await saveKsefSyncState(syncState).catch(() => {});
+      await recordSyncOutcome('PARTIAL', summary, summary.error || '', true);
       return summary;
     }
 
@@ -1032,11 +1040,7 @@ export async function runKsefSync(options: KsefSyncOptions): Promise<KsefSyncRun
       error: message.slice(0, 1000)
     };
 
-    syncState.lastSyncAt = nowIso;
-    syncState.lastStatus = 'ERROR';
-    syncState.lastError = summary.error;
-    syncState.recentRuns = [summary, ...(syncState.recentRuns || [])].slice(0, 10);
-    await saveKsefSyncState(syncState).catch(() => {});
+    await recordSyncOutcome('ERROR', summary, summary.error || '', true);
 
     if (err instanceof KsefRateLimitError) {
       throw err;

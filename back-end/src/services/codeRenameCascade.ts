@@ -1,6 +1,7 @@
 import { DynamoDB } from 'idea-aws';
 import { LinkedCodeType, sanitizeDocumentRecordForDynamo } from '../models/accounting-document.model';
 import { BudgetLineType } from '../models/annual-budget.model';
+import { getDdbRecordOrNull } from '../utils/ddbHelpers';
 
 export interface CodeRenamePair {
   oldCode: string;
@@ -238,61 +239,51 @@ export async function cascadeYearCodeRenames(params: {
   const [subledgerLists, docLists, txList, fiscalList, budgetRecord] = await Promise.all([
     Promise.all(
       subledgerTypes.map((tp) =>
-        ddb
-          .query({
-            TableName: tables.subledgers,
-            IndexName: 'byYearType',
-            KeyConditionExpression: '#yr = :year AND #tp = :type',
-            ExpressionAttributeNames: { '#yr': 'year', '#tp': 'subledgerType' },
-            ExpressionAttributeValues: { ':year': year, ':type': tp }
-          })
-          .catch(() => [])
+        ddb.query({
+          TableName: tables.subledgers,
+          IndexName: 'byYearType',
+          KeyConditionExpression: '#yr = :year AND #tp = :type',
+          ExpressionAttributeNames: { '#yr': 'year', '#tp': 'subledgerType' },
+          ExpressionAttributeValues: { ':year': year, ':type': tp }
+        })
       )
     ),
     tables.documents
       ? Promise.all(
           docYears.map((yr) =>
-            ddb
-              .query({
-                TableName: tables.documents!,
-                IndexName: 'byYear',
-                KeyConditionExpression: '#yr = :year',
-                ExpressionAttributeNames: { '#yr': 'year' },
-                ExpressionAttributeValues: { ':year': yr }
-              })
-              .catch(() => [])
+            ddb.query({
+              TableName: tables.documents!,
+              IndexName: 'byYear',
+              KeyConditionExpression: '#yr = :year',
+              ExpressionAttributeNames: { '#yr': 'year' },
+              ExpressionAttributeValues: { ':year': yr }
+            })
           )
         )
       : Promise.resolve([]),
     tables.transactions
-      ? ddb
-          .query({
-            TableName: tables.transactions,
-            IndexName: 'byYear',
-            KeyConditionExpression: '#yr = :year',
-            ExpressionAttributeNames: { '#yr': 'year' },
-            ExpressionAttributeValues: { ':year': year }
-          })
-          .catch(() => [])
+      ? ddb.query({
+          TableName: tables.transactions,
+          IndexName: 'byYear',
+          KeyConditionExpression: '#yr = :year',
+          ExpressionAttributeNames: { '#yr': 'year' },
+          ExpressionAttributeValues: { ':year': year }
+        })
       : Promise.resolve([]),
     tables.fiscalReports
-      ? ddb
-          .query({
-            TableName: tables.fiscalReports,
-            IndexName: 'byYear',
-            KeyConditionExpression: '#yr = :year',
-            ExpressionAttributeNames: { '#yr': 'year' },
-            ExpressionAttributeValues: { ':year': year }
-          })
-          .catch(() => [])
+      ? ddb.query({
+          TableName: tables.fiscalReports,
+          IndexName: 'byYear',
+          KeyConditionExpression: '#yr = :year',
+          ExpressionAttributeNames: { '#yr': 'year' },
+          ExpressionAttributeValues: { ':year': year }
+        })
       : Promise.resolve([]),
     shouldUpdateBudgetRecord
-      ? ddb
-          .get({
-            TableName: tables.budgets!,
-            Key: { year }
-          })
-          .catch(() => null)
+      ? getDdbRecordOrNull(ddb, {
+          TableName: tables.budgets!,
+          Key: { year }
+        })
       : Promise.resolve(null)
   ]);
 

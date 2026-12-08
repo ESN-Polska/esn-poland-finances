@@ -4,7 +4,14 @@ import { DocumentInboxItem } from '../models/document-inbox.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { cleanupUnreferencedAttachmentsFromS3 } from '../services/attachmentCleanup';
+import {
+  assertFinancesWriteAccess,
+  getAuthenticatedUser,
+  getNormalizedHttpMethod,
+  loadConfigurationsAndApplyPermissions
+} from '../services/controllerAuth';
 import { signS3GetUrl } from '../services/s3SignedUrls';
+import { toPlainObject } from '../utils/ddbHelpers';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
@@ -32,38 +39,13 @@ class DocumentInboxRC extends ResourceController {
     super(event, callback, { resourceId: 'id' });
   }
 
-  private getAuthenticatedUser(): User {
-    const userRaw = (this.event as any)?.requestContext?.authorizer?.lambda?.user || (this.event as any)?.user;
-    if (!userRaw) {
-      this.returnStatusCode = 401;
-      throw new HandledError('Unauthorized');
-    }
-    return new User(userRaw);
-  }
-
   protected async checkAuthBeforeRequest(): Promise<void> {
-    this.user = this.getAuthenticatedUser();
+    this.user = getAuthenticatedUser(this.event, status => {
+      this.returnStatusCode = status;
+    });
+    this.configurations = await loadConfigurationsAndApplyPermissions(ddb, DDB_TABLES.configurations, this.user);
 
-    if (DDB_TABLES.configurations) {
-      const configsData = await ddb
-        .get({
-          TableName: DDB_TABLES.configurations,
-          Key: { PK: Configurations.PK }
-        })
-        .catch(() => null);
-      this.configurations = new Configurations(configsData || {});
-      User.applyConfigurationPermissions(this.user, this.configurations);
-    } else {
-      this.configurations = new Configurations();
-    }
-
-    const httpMethod = String(
-      this.httpMethod ||
-        (this.event as any)?.requestContext?.http?.method ||
-        (this.event as any)?.httpMethod ||
-        (this.event as any)?.requestContext?.httpMethod ||
-        ''
-    ).toUpperCase();
+    const httpMethod = getNormalizedHttpMethod(this.httpMethod, this.event);
     const isReadMethod = httpMethod === 'GET';
 
     const canViewDocs =
@@ -81,16 +63,11 @@ class DocumentInboxRC extends ResourceController {
     }
 
     if (!isReadMethod) {
-      const canEdit =
-        this.user.isAdministrator ||
-        this.user.isManager ||
-        this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-        this.user.hasPermission(AppPermission.FINANCES.PARENT);
-
-      if (!canEdit) {
-        this.returnStatusCode = 403;
-        throw new HandledError('Forbidden - write access required');
-      }
+      assertFinancesWriteAccess(this.user, {
+        onStatusCode: status => {
+          this.returnStatusCode = status;
+        }
+      });
     }
   }
 
@@ -192,7 +169,7 @@ class DocumentInboxRC extends ResourceController {
         '';
     }
 
-    const serialized = JSON.parse(JSON.stringify(item));
+    const serialized = toPlainObject(item);
     if (serialized.attachment) {
       delete serialized.attachment.ocrUrl;
     }

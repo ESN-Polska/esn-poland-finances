@@ -12,7 +12,7 @@ import * as ApiGwAlphaAuthorizers from '@aws-cdk/aws-apigatewayv2-authorizers-al
 import * as DDB from 'aws-cdk-lib/aws-dynamodb';
 import * as S3 from 'aws-cdk-lib/aws-s3';
 import * as S3Deployment from 'aws-cdk-lib/aws-s3-deployment';
-import { Subscription, SubscriptionProtocol, Topic } from 'aws-cdk-lib/aws-sns';
+import { Topic } from 'aws-cdk-lib/aws-sns';
 import { SnsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
 import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
 import { LambdaFunction as LambdaFunctionTarget } from 'aws-cdk-lib/aws-events-targets';
@@ -472,11 +472,6 @@ export class ApiStack extends cdk.Stack {
     // 8. Hook SES bounce topic to sesNotifications handler
     if (this.functions['sesNotifications']) {
       const topic = Topic.fromTopicArn(this, 'SESTopicToHandleSESBounces', props.ses.notificationTopicArn);
-      new Subscription(this, 'SESSubscriptionToHandleSESBounces', {
-        topic,
-        protocol: SubscriptionProtocol.LAMBDA,
-        endpoint: this.functions['sesNotifications'].functionArn
-      });
       this.functions['sesNotifications'].addEventSource(new SnsEventSource(topic));
     }
 

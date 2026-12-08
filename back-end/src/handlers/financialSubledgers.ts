@@ -1,7 +1,7 @@
 import { DynamoDB, HandledError, ResourceController, S3 } from 'idea-aws';
 import { AnnualBudget } from '../models/annual-budget.model';
 import { DocumentRecord, sanitizeDocumentRecordForDynamo } from '../models/accounting-document.model';
-import { AppPermission, Configurations } from '../models/configurations.model';
+import { AppPermission, Configurations, FISCAL_YEAR_MIN } from '../models/configurations.model';
 import { isValidPolishNip, normalizeNipList } from '../models/nip.util';
 import {
   AdvanceRecord,
@@ -38,6 +38,13 @@ import {
 import { assertYearOpenForMutation } from '../services/closedYearGuard';
 import { cascadeYearCodeRenames, CodeRenamePair } from '../services/codeRenameCascade';
 import { resolveNbpEurRatesForDates } from '../services/nbpExchangeRate';
+import {
+  assertFinancesWriteAccess,
+  canReadSubledgerType as canReadSubledgerTypeForUser,
+  getAuthenticatedUser,
+  getNormalizedHttpMethod,
+  loadConfigurationsAndApplyPermissions
+} from '../services/controllerAuth';
 import {
   applyDocsSummaryToAdvance,
   syncAdvanceToTransactions,
@@ -76,36 +83,13 @@ class FinancialSubledgersRC extends ResourceController {
     super(event, callback, { resourceId: 'id' });
   }
 
-  private getAuthenticatedUser(): User {
-    const userRaw = (this.event as any)?.requestContext?.authorizer?.lambda?.user || (this.event as any)?.user;
-    if (!userRaw) {
-      this.returnStatusCode = 401;
-      throw new HandledError('Unauthorized');
-    }
-    return new User(userRaw);
-  }
-
   protected async checkAuthBeforeRequest(): Promise<void> {
-    this.user = this.getAuthenticatedUser();
+    this.user = getAuthenticatedUser(this.event, status => {
+      this.returnStatusCode = status;
+    });
+    this.configurations = await loadConfigurationsAndApplyPermissions(ddb, DDB_TABLES.configurations, this.user);
 
-    if (DDB_TABLES.configurations) {
-      const configsData = await ddb.get({
-        TableName: DDB_TABLES.configurations,
-        Key: { PK: Configurations.PK }
-      }).catch(() => null);
-      this.configurations = new Configurations(configsData || {});
-      User.applyConfigurationPermissions(this.user, this.configurations);
-    } else {
-      this.configurations = new Configurations();
-    }
-
-    const httpMethod = String(
-      this.httpMethod ||
-        (this.event as any)?.requestContext?.http?.method ||
-        (this.event as any)?.httpMethod ||
-        (this.event as any)?.requestContext?.httpMethod ||
-        ''
-    ).toUpperCase();
+    const httpMethod = getNormalizedHttpMethod(this.httpMethod, this.event);
     const isReadMethod = httpMethod === 'GET';
 
     const typeParam = (this.pathParameters as any)?.type || (this.queryParams as any)?.type;
@@ -135,105 +119,18 @@ class FinancialSubledgersRC extends ResourceController {
   }
 
   private assertWriteAccess(): void {
-    const canEdit =
-      this.user &&
-      (this.user.isAdministrator ||
-        this.user.isManager ||
-        this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-        this.user.hasPermission(AppPermission.FINANCES.PARENT));
-
-    if (!canEdit) {
-      this.returnStatusCode = 403;
-      throw new HandledError('Forbidden - write access required');
-    }
-  }
-
-  private hasAnyFinancesReadPermission(): boolean {
-    if (!this.user) return false;
-    return [
-      AppPermission.FINANCES.PARENT,
-      AppPermission.FINANCES.VIEW,
-      AppPermission.FINANCES.MANAGE,
-      AppPermission.FINANCES.SUMMARY,
-      AppPermission.FINANCES.BUDGET,
-      AppPermission.FINANCES.DOCUMENTS,
-      AppPermission.FINANCES.FISCAL,
-      AppPermission.FINANCES.TRANSACTIONS,
-      AppPermission.FINANCES.SECTIONS,
-      AppPermission.FINANCES.SUB_BUDGETS,
-      AppPermission.FINANCES.ADVANCES,
-      AppPermission.FINANCES.DELEGATIONS,
-      AppPermission.FINANCES.INTERNAL,
-      AppPermission.FINANCES.DEPOSITS
-    ].some((p) => this.user!.hasPermission(p));
+    assertFinancesWriteAccess(this.user, {
+      onStatusCode: status => {
+        this.returnStatusCode = status;
+      }
+    });
   }
 
   private canReadSubledgerType(typeParam?: string): boolean {
-    if (!this.user) return false;
-    const t = String(typeParam || '').trim().toLowerCase();
-    if (!t) {
-      return Boolean((this.pathParameters as any)?.id) && this.hasAnyFinancesReadPermission();
-    }
-    switch (t) {
-      case 'closed_year_attachments':
-        return (
-          this.hasAnyFinancesReadPermission() ||
-          this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
-          this.user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
-        );
-      case 'reconciliation':
-        return (
-          this.user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
-          this.user.hasPermission(AppPermission.FINANCES.BUDGET)
-        );
-      case 'sections':
-      case 'section_profile':
-        return (
-          this.user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
-          this.user.hasPermission(AppPermission.FINANCES.BUDGET)
-        );
-      case 'meetings':
-      case 'meeting_folders':
-        return (
-          this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
-          this.user.hasPermission(AppPermission.FINANCES.BUDGET)
-        );
-      case 'advances':
-        return (
-          this.user.hasPermission(AppPermission.FINANCES.ADVANCES) ||
-          this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
-          this.user.hasPermission(AppPermission.FINANCES.BUDGET)
-        );
-      case 'delegations':
-        return (
-          this.user.hasPermission(AppPermission.FINANCES.DELEGATIONS) ||
-          this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
-          this.user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
-          this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
-          this.user.hasPermission(AppPermission.FINANCES.BUDGET)
-        );
-      case 'transfers':
-        return (
-          this.user.hasPermission(AppPermission.FINANCES.INTERNAL) ||
-          this.user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
-          this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
-          this.user.hasPermission(AppPermission.FINANCES.BUDGET)
-        );
-      case 'deposits':
-        return (
-          this.user.hasPermission(AppPermission.FINANCES.DEPOSITS) ||
-          this.user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
-          this.user.hasPermission(AppPermission.FINANCES.BUDGET)
-        );
-      case 'compensations':
-        return (
-          this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
-          this.user.hasPermission(AppPermission.FINANCES.TRANSACTIONS) ||
-          this.user.hasPermission(AppPermission.FINANCES.BUDGET)
-        );
-      default:
-        return false;
-    }
+    return canReadSubledgerTypeForUser(this.user, typeParam, {
+      allowByIdWithoutType: Boolean((this.pathParameters as any)?.id),
+      defaultAllow: false
+    });
   }
 
   private async loadSectionProfilesMap(): Promise<Map<string, SectionProfileRecord>> {
@@ -412,8 +309,8 @@ class FinancialSubledgersRC extends ResourceController {
   private getPortalCandidateYears(extraYear?: number): number[] {
     const currentYear = new Date().getFullYear();
     const firstYearRaw = Number(this.configurations?.financesConfig?.firstYear);
-    const startYear = Number.isFinite(firstYearRaw) && firstYearRaw >= 2000 ? Math.min(firstYearRaw, currentYear) : currentYear - 2;
-    const endYear = Math.max(currentYear + 1, Number.isFinite(extraYear) && extraYear! > 2000 ? extraYear! : 0);
+    const startYear = Number.isFinite(firstYearRaw) && firstYearRaw >= FISCAL_YEAR_MIN ? Math.min(firstYearRaw, currentYear) : currentYear - 2;
+    const endYear = Math.max(currentYear + 1, Number.isFinite(extraYear) && extraYear! >= FISCAL_YEAR_MIN ? extraYear! : 0);
     const years: number[] = [];
     for (let y = startYear; y <= endYear; y++) {
       years.push(y);
@@ -434,7 +331,7 @@ class FinancialSubledgersRC extends ResourceController {
   }
 
   private async queryDocumentsAcrossAdjacentYears(yr: number): Promise<DocumentRecord[]> {
-    const docYears = [yr - 1, yr, yr + 1].filter((y) => y > 1990);
+    const docYears = [yr - 1, yr, yr + 1].filter((y) => y >= FISCAL_YEAR_MIN);
     const lists = await Promise.all(
       docYears.map((y) =>
         ddb

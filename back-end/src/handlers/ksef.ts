@@ -3,6 +3,10 @@ import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { DynamoDB, HandledError, ResourceController } from 'idea-aws';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
+import {
+  getAuthenticatedUser,
+  loadConfigurationsAndApplyPermissions
+} from '../services/controllerAuth';
 import { KsefRateLimitError } from '../services/ksefClient';
 import {
   acquireKsefSyncLock,
@@ -39,30 +43,11 @@ class KsefRC extends ResourceController {
     super(event, callback);
   }
 
-  private getAuthenticatedUser(): User {
-    const userRaw = (this.event as any)?.requestContext?.authorizer?.lambda?.user || (this.event as any)?.user;
-    if (!userRaw) {
-      this.returnStatusCode = 401;
-      throw new HandledError('Unauthorized');
-    }
-    return new User(userRaw);
-  }
-
   protected async checkAuthBeforeRequest(): Promise<void> {
-    this.user = this.getAuthenticatedUser();
-
-    if (DDB_TABLES.configurations) {
-      const configsData = await ddb
-        .get({
-          TableName: DDB_TABLES.configurations,
-          Key: { PK: Configurations.PK }
-        })
-        .catch(() => null);
-      this.configurations = new Configurations(configsData || {});
-      User.applyConfigurationPermissions(this.user, this.configurations);
-    } else {
-      this.configurations = new Configurations();
-    }
+    this.user = getAuthenticatedUser(this.event, status => {
+      this.returnStatusCode = status;
+    });
+    this.configurations = await loadConfigurationsAndApplyPermissions(ddb, DDB_TABLES.configurations, this.user);
 
     const canManage =
       this.user.isAdministrator ||

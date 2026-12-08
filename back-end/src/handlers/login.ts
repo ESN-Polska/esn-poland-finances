@@ -4,6 +4,12 @@ import { DynamoDB, HandledError, ResourceController, SystemsManager, S3 } from '
 import { User, UserMembershipGroup } from '../models/user.model';
 import { Configurations } from '../models/configurations.model';
 import { findCountryMatch, resolveCountriesForSections } from '../services/esnCountries';
+import {
+  isUserBlocked,
+  isUserLockedOut,
+  loadConfigurationsAndApplyPermissions
+} from '../services/controllerAuth';
+import { isDdbNotFoundError, toPlainObject } from '../utils/ddbHelpers';
 import { signAppJwt } from '../services/jwtAuth';
 
 const OAUTH_TOKEN_URL = 'https://accounts.esn.org/oauth/token';
@@ -32,19 +38,6 @@ const ALLOWED_PUBLIC_REDIRECT_HOSTS = new Set([
   'finances.esn.pl'
 ]);
 
-function extractHostname(hostOrUrl?: string | null): string {
-  if (!hostOrUrl || typeof hostOrUrl !== 'string') return '';
-  const trimmed = hostOrUrl.trim();
-  if (!trimmed) return '';
-  try {
-    const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed) ? trimmed : `http://${trimmed}`;
-    const parsed = new URL(withScheme);
-    return parsed.hostname.toLowerCase();
-  } catch {
-    return '';
-  }
-}
-
 /** Allows only loopback and RFC 1918 LAN hosts so local Ionic dev servers can complete OAuth without opening arbitrary redirects. */
 function isPrivateOrLocalHostname(hostname: string): boolean {
   if (!hostname) return false;
@@ -55,10 +48,6 @@ function isPrivateOrLocalHostname(hostname: string): boolean {
   if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true;
   if (/^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true;
   return false;
-}
-
-function isLocalHost(hostOrUrl?: string | null): boolean {
-  return isPrivateOrLocalHostname(extractHostname(hostOrUrl));
 }
 
 /** Constrains public OAuth redirects to HTTPS `/auth` on explicitly allowlisted application domains to prevent token/code leakage. */
@@ -100,12 +89,9 @@ function resolveLocalRedirectBase(localParam: string): string | null {
 export const handler = (ev: any, _: any, cb: any): Promise<void> => new Login(ev, cb).handleRequest();
 
 class Login extends ResourceController {
-  host: string;
-
   constructor(event: any, callback: any) {
     super(event, callback);
     this.callback = callback;
-    this.host = event.headers?.host ?? null;
     if (process.env.STAGE) {
       this.stage = process.env.STAGE;
     }
@@ -403,12 +389,7 @@ class Login extends ResourceController {
     User.applyConfigurationPermissions(user, configurations);
     this.logger.info('ESN Accounts OAuth login successful', { userId: user.userId, nickname: user.nickname, section: user.sectionCode });
 
-    if ((configurations.blockedUserIds || []).some((b: string) => {
-      const clean = b.toLowerCase();
-      return user.userId.toLowerCase() === clean ||
-        (user.nickname && user.nickname.toLowerCase() === clean) ||
-        (user.preferredUsername && user.preferredUsername.toLowerCase() === clean);
-    })) {
+    if (isUserBlocked(user, configurations)) {
       this.logger.warn('Login rejected: user account is suspended', { userId: user.userId });
       const acceptsJson = (this.event.headers?.accept || '').includes('application/json');
       if (this.httpMethod === 'POST' || (acceptsJson && !this.queryParams?.redirect)) {
@@ -424,7 +405,7 @@ class Login extends ResourceController {
       return;
     }
 
-    if (configurations.appLocked && !user.isAdministrator) {
+    if (isUserLockedOut(user, configurations)) {
       this.logger.warn('Login rejected: application is locked', { userId: user.userId });
       const acceptsJson = (this.event.headers?.accept || '').includes('application/json');
       if (this.httpMethod === 'POST' || (acceptsJson && !this.queryParams?.redirect)) {
@@ -477,7 +458,7 @@ class Login extends ResourceController {
     }
 
 
-    const userData = JSON.parse(JSON.stringify(user));
+    const userData = toPlainObject(user);
     const token = await signAppJwt(userData, JWT_EXPIRE_TIME);
 
     const acceptsJson = (this.event.headers?.accept || '').includes('application/json');
@@ -494,7 +475,7 @@ class Login extends ResourceController {
   }
 
   private async handleGuestLogin(guestToken: string): Promise<any> {
-    const configurations = await this.loadConfigurations();
+    const configurations = await loadConfigurationsAndApplyPermissions(ddb, DDB_TABLES.configurations);
     if (configurations.appLocked) {
       throw new HandledError('The application is temporarily locked');
     }
@@ -607,7 +588,7 @@ class Login extends ResourceController {
           invTarget.lastAccessedAt = now;
           await ddb.put({
             TableName: DDB_TABLES.configurations,
-            Item: JSON.parse(JSON.stringify(configurations))
+            Item: toPlainObject(configurations)
           });
         }
       } catch (dbErr) {
@@ -615,7 +596,7 @@ class Login extends ResourceController {
       }
     }
 
-    const userData = JSON.parse(JSON.stringify(guestUser));
+    const userData = toPlainObject(guestUser);
     const token = await signAppJwt(userData, JWT_EXPIRE_TIME);
 
     // Return JSON payload unless explicit redirect parameter was provided
@@ -639,18 +620,6 @@ class Login extends ResourceController {
     });
   }
 
-  private async loadConfigurations(): Promise<Configurations> {
-    if (!DDB_TABLES.configurations) {
-      return new Configurations({ PK: Configurations.PK });
-    }
-    try {
-      const data = await ddb.get({ TableName: DDB_TABLES.configurations, Key: { PK: Configurations.PK } });
-      return new Configurations(data);
-    } catch {
-      return new Configurations({ PK: Configurations.PK });
-    }
-  }
-
   private async loadOrInitConfigurations(firstAdminId: string): Promise<Configurations> {
     if (!DDB_TABLES.configurations) {
       return new Configurations({ PK: Configurations.PK, administratorsIds: [firstAdminId] });
@@ -661,7 +630,7 @@ class Login extends ResourceController {
         await ddb.get({ TableName: DDB_TABLES.configurations, Key: { PK: Configurations.PK } })
       );
     } catch (err: any) {
-      if (String(err).includes('Not found') || err?.name === 'ResourceNotFoundException') {
+      if (isDdbNotFoundError(err)) {
         const configurations = new Configurations({
           PK: Configurations.PK,
           administratorsIds: [firstAdminId],
@@ -670,7 +639,7 @@ class Login extends ResourceController {
         try {
           await ddb.put({
             TableName: DDB_TABLES.configurations,
-            Item: JSON.parse(JSON.stringify(configurations)),
+            Item: toPlainObject(configurations),
             ConditionExpression: 'attribute_not_exists(PK)'
           });
         } catch {

@@ -1,6 +1,7 @@
 import { DynamoDB, HandledError, ResourceController } from 'idea-aws';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
+import { getDdbRecordOrNull } from '../utils/ddbHelpers';
 import { findCountryMatch, getCountriesLibrary } from '../services/esnCountries';
 
 const DDB_TABLES = {
@@ -120,14 +121,14 @@ class UsersRC extends ResourceController {
     this.isSelfRequest = isSelf;
     try {
       if (DDB_TABLES.users) {
-        this.targetUser = await ddb.get({ TableName: DDB_TABLES.users, Key: { userId } }).catch(() => null);
+        this.targetUser = await getDdbRecordOrNull(ddb, { TableName: DDB_TABLES.users, Key: { userId } });
         if (!this.targetUser) {
           const nickItems = await ddb.scan({
             TableName: DDB_TABLES.users,
             FilterExpression: '#nick = :n OR #pref = :n',
             ExpressionAttributeNames: { '#nick': 'nickname', '#pref': 'preferredUsername' },
             ExpressionAttributeValues: { ':n': userId }
-          }).catch(() => null);
+          });
           if (nickItems && nickItems.length > 0) {
             this.targetUser = nickItems[0];
           }
@@ -140,20 +141,21 @@ class UsersRC extends ResourceController {
           this.isCallerSelf(this.targetUser.userId) ||
           this.isCallerSelf(this.targetUser.nickname) ||
           this.isCallerSelf(this.targetUser.preferredUsername);
+      } else if (isSelf) {
+        this.targetUser = { ...this.callerUser, userId: this.callerUser.userId };
       } else {
-        if (isSelf) {
-          this.targetUser = JSON.parse(JSON.stringify(this.callerUser));
-          this.targetUser.userId = this.callerUser.userId;
-        } else {
-          throw new HandledError('User not found');
-        }
-      }
-    } catch {
-      if (isSelf) {
-        this.targetUser = JSON.parse(JSON.stringify(this.callerUser));
-        this.targetUser.userId = this.callerUser.userId;
-      } else {
+        this.returnStatusCode = 404;
         throw new HandledError('User not found');
+      }
+    } catch (err) {
+      if (err instanceof HandledError) {
+        throw err;
+      }
+      this.logger?.error?.('Failed to look up user profile from DynamoDB', { userId, isSelf, err });
+      if (isSelf) {
+        this.targetUser = { ...this.callerUser, userId: this.callerUser.userId };
+      } else {
+        throw err;
       }
     }
   }
@@ -198,7 +200,7 @@ class UsersRC extends ResourceController {
 
   private sanitizeUserForOutput(rawUser: any, includeBankDetails: boolean): any {
     if (!rawUser || typeof rawUser !== 'object') return rawUser;
-    const cloned = JSON.parse(JSON.stringify(rawUser));
+    const cloned = { ...rawUser };
     if (!includeBankDetails) {
       delete cloned.defaultBankDetails;
     }
@@ -243,38 +245,23 @@ class UsersRC extends ResourceController {
       userRecord = await ddb.get({ TableName: DDB_TABLES.users, Key: { userId } });
     }
     if (!userRecord) {
-      userRecord = JSON.parse(JSON.stringify(this.callerUser));
-      userRecord.userId = userId;
+      userRecord = { ...this.callerUser, userId };
     }
 
-    if (this.body?.disabledEmailNotifications !== undefined) {
-      if (!Array.isArray(this.body.disabledEmailNotifications)) {
-        throw new HandledError('disabledEmailNotifications must be an array of strings');
+    for (const notifField of ['disabledEmailNotifications', 'enabledEmailNotifications'] as const) {
+      if (this.body?.[notifField] !== undefined) {
+        const rawList = this.body[notifField];
+        if (!Array.isArray(rawList)) {
+          throw new HandledError(`${notifField} must be an array of strings`);
+        }
+        userRecord[notifField] = Array.from(
+          new Set(
+            rawList
+              .filter((item: any) => typeof item === 'string' && item.trim().length > 0)
+              .map((item: string) => item.trim())
+          )
+        );
       }
-      const rawList = this.body.disabledEmailNotifications;
-      const sanitized = Array.from(
-        new Set(
-          rawList
-            .filter((item: any) => typeof item === 'string' && item.trim().length > 0)
-            .map((item: string) => item.trim())
-        )
-      );
-      userRecord.disabledEmailNotifications = sanitized;
-    }
-
-    if (this.body?.enabledEmailNotifications !== undefined) {
-      if (!Array.isArray(this.body.enabledEmailNotifications)) {
-        throw new HandledError('enabledEmailNotifications must be an array of strings');
-      }
-      const rawList = this.body.enabledEmailNotifications;
-      const sanitized = Array.from(
-        new Set(
-          rawList
-            .filter((item: any) => typeof item === 'string' && item.trim().length > 0)
-            .map((item: string) => item.trim())
-        )
-      );
-      userRecord.enabledEmailNotifications = sanitized;
     }
 
     // Update primary section

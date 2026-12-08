@@ -3,6 +3,11 @@ import { DynamoDB } from 'idea-aws';
 
 import { User } from '../models/user.model';
 import { Configurations } from '../models/configurations.model';
+import {
+  isUserBlocked,
+  isUserLockedOut,
+  loadConfigurationsAndApplyPermissions
+} from '../services/controllerAuth';
 import { verifyAppJwt } from '../services/jwtAuth';
 
 const DDB_TABLES = {
@@ -45,26 +50,13 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<HTTPAuthRe
 
   if (configurations) {
     // If the user has been blocked/suspended, deny authorization immediately
-    if ((configurations.blockedUserIds || []).some((b: string) => {
-      const clean = b.toLowerCase();
-      return (user.userId && user.userId.toLowerCase() === clean) ||
-             (user.nickname && user.nickname.toLowerCase() === clean) ||
-             (user.preferredUsername && user.preferredUsername.toLowerCase() === clean);
-    })) {
+    if (isUserBlocked(user, configurations)) {
       return result;
     }
 
-    // If the app is currently locked, non-administrators are not authorized
-    if (configurations.appLocked && !user.isAdministrator) {
+    // If the app is locked or was locked after this token was issued, non-administrators are not authorized
+    if (isUserLockedOut(user, configurations, iat)) {
       return result;
-    }
-
-    // If the app was locked after this token was issued, the non-administrator session has been revoked
-    if (configurations.appLockedAt && !user.isAdministrator && iat) {
-      const lockedAtEpoch = Math.floor(new Date(configurations.appLockedAt).getTime() / 1000);
-      if (iat < lockedAtEpoch) {
-        return result;
-      }
     }
 
     // Validate guest session against live invitation status
@@ -99,20 +91,13 @@ const loadAndApplyPermissions = async (
 ): Promise<{ ok: boolean; configurations: Configurations | null }> => {
   if (!DDB_TABLES.configurations) return { ok: true, configurations: null };
   try {
-    const configData = await ddb.get({
-      TableName: DDB_TABLES.configurations,
-      Key: { PK: Configurations.PK }
-    });
-    if (configData) {
-      const configurations = new Configurations(configData);
-      User.applyConfigurationPermissions(user, configurations);
-      return { ok: true, configurations };
-    }
-    return { ok: true, configurations: null };
-  } catch (err: any) {
-    if (String(err).includes('Not found') || err?.name === 'ResourceNotFoundException') {
-      return { ok: true, configurations: null };
-    }
+    const configurations = await loadConfigurationsAndApplyPermissions(
+      ddb,
+      DDB_TABLES.configurations,
+      user
+    );
+    return { ok: true, configurations };
+  } catch {
     return { ok: false, configurations: null };
   }
 };
