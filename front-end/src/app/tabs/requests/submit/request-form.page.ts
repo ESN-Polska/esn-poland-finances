@@ -3,7 +3,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { NgForm } from '@angular/forms';
 import { Subscription } from 'rxjs';
 import { debounceTime } from 'rxjs/operators';
-import { ToastController, LoadingController, AlertController, ViewWillEnter } from '@ionic/angular';
+import { ToastController, LoadingController, AlertController, ViewWillEnter, ViewWillLeave } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import {
   Currency,
@@ -11,7 +11,14 @@ import {
   FinancialRequestType,
   InvoiceDocumentItem
 } from '@models/financial-request.model';
-import { UserDefaultBankDetails } from '@models/user.model';
+import {
+  BankAccountCurrency,
+  getDefaultBankAccount,
+  getUserBankAccounts,
+  MAX_SAVED_BANK_ACCOUNTS,
+  UserDefaultBankDetails,
+  UserSavedBankAccount
+} from '@models/user.model';
 import { NBP_TABLE_A_OTHER_CURRENCIES } from '@models/accounting-document.model';
 import { AppService } from '../../../app.service';
 import { RequestsService } from '../../../services/requests.service';
@@ -23,10 +30,18 @@ import {
   formatDomesticAccount,
   formatInternationalIban,
   formatIban,
+  formatPastedBankAccount,
   formatSwift,
+  generateBankAccountId,
+  getAccountIbanSuffix,
+  getBankAccountInputMaxLength,
+  guardBankAccountBeforeInput,
+  isValidAccountHolderName,
+  isValidBankAccountNumber,
   isValidDomesticAccount,
   isValidInternationalIban,
-  isValidSwift
+  isValidSwift,
+  normalizeIbanForComparison
 } from '../../../utils/bank-utils';
 
 @Component({
@@ -34,7 +49,7 @@ import {
   templateUrl: './request-form.page.html',
   styleUrls: ['./request-form.page.scss']
 })
-export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWillEnter {
+export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWillEnter, ViewWillLeave {
   @ViewChild('requestForm') requestForm?: NgForm;
   private formSub?: Subscription;
   private readonly LEGACY_DRAFT_KEY = 'esn_finances_request_draft';
@@ -53,6 +68,16 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
   public totalNetAmount = 0;
   public bankAccountType: 'DOMESTIC' | 'INTERNATIONAL' = 'DOMESTIC';
   public eurBankAccountType: 'DOMESTIC' | 'INTERNATIONAL' = 'DOMESTIC';
+  public readonly CUSTOM_ACCOUNT_VALUE = '__custom__';
+  public savedBankAccounts: UserSavedBankAccount[] = [];
+  public selectedPrimaryAccountId = '__custom__';
+  public selectedEurAccountId = '__custom__';
+  public savePrimaryAccountToProfile = false;
+  public savePrimaryAccountLabel = '';
+  public savePrimaryAccountAsDefault = false;
+  public saveEurAccountToProfile = false;
+  public saveEurAccountLabel = '';
+  public saveEurAccountAsDefault = false;
   public hasAttemptedSubmit: boolean = false;
   public get MAX_FILE_SIZE_MB(): number {
     return this.appService.getMaxFileUploadSizeMB();
@@ -151,6 +176,10 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
         this.isEditMode = true;
         this.currentFormUserId = currentUserId;
         await this.loadExistingRequest(editId);
+      } else {
+        await this.refreshSavedBankAccounts();
+        this.syncSelectedBankAccountIds();
+        this.cdr.markForCheck();
       }
     } else {
       if (this.isEditMode || userChanged || !this.request || Object.keys(this.request).length <= 2) {
@@ -173,9 +202,18 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
     }, 0);
   }
 
+  public ionViewWillLeave(): void {
+    if (!this.isEditMode && !this.hasAttemptedSubmit && this.requestForm?.dirty) {
+      this.saveDraftLocally();
+    }
+  }
+
   public ngOnDestroy(): void {
     if (this.formSub) {
       this.formSub.unsubscribe();
+    }
+    if (!this.isEditMode && !this.hasAttemptedSubmit && this.requestForm?.dirty) {
+      this.saveDraftLocally();
     }
     this.uploadTracker.destroy({ skipCleanup: true });
   }
@@ -195,6 +233,8 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
     const draft = {
       ...this.request,
       _draftUserId: user?.userId?.toLowerCase() || '',
+      _bankAccountType: this.bankAccountType,
+      _eurBankAccountType: this.eurBankAccountType,
       ticketAttachments: [] // Do not serialize files
     };
 
@@ -253,23 +293,6 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
       this.addDocumentItem();
     }
 
-    this.bankAccountType =
-      existing.swiftBic || (existing.iban && /^[A-Za-z]{2}/.test(existing.iban.trim()) && !existing.iban.trim().toUpperCase().startsWith('PL'))
-        ? 'INTERNATIONAL'
-        : 'DOMESTIC';
-
-    this.eurBankAccountType =
-      existing.swiftBicEUR || (existing.ibanEUR && /^[A-Za-z]{2}/.test(existing.ibanEUR.trim()) && !existing.ibanEUR.trim().toUpperCase().startsWith('PL'))
-        ? 'INTERNATIONAL'
-        : 'DOMESTIC';
-
-    if (this.request.iban) {
-      this.request.iban = this.formatIban(this.request.iban, this.bankAccountType);
-    }
-    if (this.request.ibanEUR) {
-      this.request.ibanEUR = this.formatIban(this.request.ibanEUR, this.eurBankAccountType);
-    }
-
     if (this.request.requestType === 'ADVANCE_PAYMENT') {
       if (this.request.requestedAmountPLN === undefined || this.request.requestedAmountPLN === null) {
         this.request.requestedAmountPLN = this.request.totalGrossAmount;
@@ -280,23 +303,413 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
       }
     }
 
-    this.recalculateTotals();
+    this.recalculateTotals(true);
+    this.lastResolvedCurrency = (this.request.currency || 'PLN') as Currency;
+    this.lastWasMixedCurrency = this.isMixedCurrency;
+    await this.refreshSavedBankAccounts();
+
+    this.bankAccountType = this.resolveExistingBankAccountType(
+      this.request.iban,
+      this.request.swiftBic,
+      undefined,
+      this.primarySavedAccounts
+    );
+    this.eurBankAccountType = this.resolveExistingBankAccountType(
+      this.request.ibanEUR,
+      this.request.swiftBicEUR,
+      undefined,
+      this.eurSavedAccounts
+    );
+    if (this.request.iban) {
+      this.request.iban = this.formatIban(this.request.iban, this.bankAccountType);
+    }
+    if (this.request.ibanEUR) {
+      this.request.ibanEUR = this.formatIban(this.request.ibanEUR, this.eurBankAccountType);
+    }
+
+    this.syncSelectedBankAccountIds();
+  }
+
+  public get primaryBankCurrency(): BankAccountCurrency {
+    return !this.isMixedCurrency && this.request.currency === 'EUR' ? 'EUR' : 'PLN';
+  }
+
+  public get primarySavedAccounts(): UserSavedBankAccount[] {
+    return this.savedBankAccounts.filter(a => a.currency === this.primaryBankCurrency);
+  }
+
+  public get eurSavedAccounts(): UserSavedBankAccount[] {
+    return this.savedBankAccounts.filter(a => a.currency === 'EUR');
+  }
+
+  public get isPrimaryIbanAlreadySaved(): boolean {
+    const norm = normalizeIbanForComparison(this.request.iban);
+    if (!norm) return false;
+    return this.primarySavedAccounts.some(a => normalizeIbanForComparison(a.iban) === norm);
+  }
+
+  public get isEurIbanAlreadySaved(): boolean {
+    const norm = normalizeIbanForComparison(this.request.ibanEUR);
+    if (!norm) return false;
+    return this.eurSavedAccounts.some(a => normalizeIbanForComparison(a.iban) === norm);
+  }
+
+  public get canSavePrimaryAccountToProfile(): boolean {
+    const user = this.appService.currentUser;
+    if (!user || user.isGuest) return false;
+    if (this.savedBankAccounts.length >= MAX_SAVED_BANK_ACCOUNTS) return false;
+    if (this.selectedPrimaryAccountId !== this.CUSTOM_ACCOUNT_VALUE) return false;
+    return !this.isPrimaryIbanAlreadySaved;
+  }
+
+  public get canSaveEurAccountToProfile(): boolean {
+    const user = this.appService.currentUser;
+    if (!user || user.isGuest) return false;
+    const projectedCount = this.savedBankAccounts.length + (this.savePrimaryAccountToProfile ? 1 : 0);
+    if (projectedCount >= MAX_SAVED_BANK_ACCOUNTS) return false;
+    if (this.selectedEurAccountId !== this.CUSTOM_ACCOUNT_VALUE) return false;
+    return !this.isEurIbanAlreadySaved;
+  }
+
+  public get selectedPrimaryAccount(): UserSavedBankAccount | undefined {
+    if (this.selectedPrimaryAccountId === this.CUSTOM_ACCOUNT_VALUE) return undefined;
+    return this.primarySavedAccounts.find(a => a.id === this.selectedPrimaryAccountId);
+  }
+
+  public get selectedEurAccount(): UserSavedBankAccount | undefined {
+    if (this.selectedEurAccountId === this.CUSTOM_ACCOUNT_VALUE) return undefined;
+    return this.eurSavedAccounts.find(a => a.id === this.selectedEurAccountId);
+  }
+
+  public isAccountPreviewComplete(
+    holder?: string,
+    address?: string,
+    iban?: string,
+    swift?: string,
+    type: 'DOMESTIC' | 'INTERNATIONAL' = 'DOMESTIC'
+  ): boolean {
+    if (!isValidAccountHolderName(holder)) return false;
+    if (!address?.trim()) return false;
+    if (!isValidBankAccountNumber(iban, type)) return false;
+    return type === 'DOMESTIC' ? true : this.isValidSwift(swift);
+  }
+
+  public get isPrimarySavedPreviewActive(): boolean {
+    if (!this.selectedPrimaryAccount) return false;
+    return this.isAccountPreviewComplete(
+      this.request.accountHolderName,
+      this.request.accountHolderAddress,
+      this.request.iban,
+      this.request.swiftBic,
+      this.bankAccountType
+    );
+  }
+
+  public get isEurSavedPreviewActive(): boolean {
+    if (!this.selectedEurAccount) return false;
+    return this.isAccountPreviewComplete(
+      this.request.accountHolderNameEUR,
+      this.request.accountHolderAddressEUR,
+      this.request.ibanEUR,
+      this.request.swiftBicEUR,
+      this.eurBankAccountType
+    );
+  }
+
+  public getAccountDisplayTitle(account: UserSavedBankAccount): string {
+    if (account.label?.trim()) {
+      return account.label.trim();
+    }
+    if (account.accountHolderName?.trim()) {
+      return account.accountHolderName.trim();
+    }
+    const base = this.translate.instant(account.currency === 'EUR' ? 'PROFILE.EUR_ACCOUNT' : 'PROFILE.PLN_ACCOUNT');
+    const suffix = getAccountIbanSuffix(account.iban);
+    return suffix ? `${base} (${suffix})` : base;
+  }
+
+  public formatAccountIbanForPreview(account: UserSavedBankAccount): string {
+    return formatIban(account.iban || '', this.resolveSavedAccountType(account));
+  }
+
+  public getResolvedAccountType(account: UserSavedBankAccount): 'DOMESTIC' | 'INTERNATIONAL' {
+    return this.resolveSavedAccountType(account);
+  }
+
+  public editPrimaryAccountManually(): void {
+    this.selectedPrimaryAccountId = this.CUSTOM_ACCOUNT_VALUE;
+    this.savePrimaryAccountToProfile = false;
+    this.cdr.markForCheck();
+  }
+
+  public editEurAccountManually(): void {
+    this.selectedEurAccountId = this.CUSTOM_ACCOUNT_VALUE;
+    this.saveEurAccountToProfile = false;
+    this.cdr.markForCheck();
+  }
+
+  public formatSavedAccountOption(account: UserSavedBankAccount): string {
+    const title =
+      account.label?.trim() ||
+      account.accountHolderName?.trim() ||
+      this.translate.instant(account.currency === 'EUR' ? 'PROFILE.EUR_ACCOUNT' : 'PROFILE.PLN_ACCOUNT');
+    const suffix = getAccountIbanSuffix(account.iban);
+    const withSuffix = suffix && !title.includes(suffix) ? `${title} (${suffix})` : title;
+    if (account.isDefault) {
+      const defaultTag = this.translate.instant('PROFILE.DEFAULT_BADGE');
+      return `${withSuffix} • ${defaultTag}`;
+    }
+    return withSuffix;
+  }
+
+  public get selectedPrimaryAccountText(): string {
+    if (this.selectedPrimaryAccountId === this.CUSTOM_ACCOUNT_VALUE) {
+      return this.translate.instant('REQUESTS.CUSTOM_BANK_ACCOUNT');
+    }
+    const found = this.primarySavedAccounts.find(a => a.id === this.selectedPrimaryAccountId);
+    return found ? this.formatSavedAccountOption(found) : this.translate.instant('REQUESTS.CUSTOM_BANK_ACCOUNT');
+  }
+
+  public get selectedEurAccountText(): string {
+    if (this.selectedEurAccountId === this.CUSTOM_ACCOUNT_VALUE) {
+      return this.translate.instant('REQUESTS.CUSTOM_BANK_ACCOUNT');
+    }
+    const found = this.eurSavedAccounts.find(a => a.id === this.selectedEurAccountId);
+    return found ? this.formatSavedAccountOption(found) : this.translate.instant('REQUESTS.CUSTOM_BANK_ACCOUNT');
+  }
+
+  private async refreshSavedBankAccounts(): Promise<UserDefaultBankDetails | null> {
+    const defaultBank = await this.appService.getDefaultBankDetails();
+    this.savedBankAccounts = getUserBankAccounts(defaultBank);
+    return defaultBank;
+  }
+
+  private resolveSavedAccountType(account: UserSavedBankAccount): 'DOMESTIC' | 'INTERNATIONAL' {
+    if (account.accountType === 'DOMESTIC' || account.accountType === 'INTERNATIONAL') {
+      return account.accountType;
+    }
+    const clean = normalizeIbanForComparison(account.iban);
+    return account.swiftBic || (/^[A-Z]{2}/.test(clean) && !clean.startsWith('PL'))
+      ? 'INTERNATIONAL'
+      : 'DOMESTIC';
+  }
+
+  private resolveExistingBankAccountType(
+    iban?: string,
+    swift?: string,
+    preferredType?: any,
+    candidateAccounts: UserSavedBankAccount[] = []
+  ): 'DOMESTIC' | 'INTERNATIONAL' {
+    if (preferredType === 'INTERNATIONAL') {
+      return 'INTERNATIONAL';
+    }
+    const cleanSwift = String(swift || '').trim();
+    const cleanIban = normalizeIbanForComparison(iban);
+    if (cleanSwift || (/^[A-Z]{2}/.test(cleanIban) && !cleanIban.startsWith('PL'))) {
+      return 'INTERNATIONAL';
+    }
+    if (cleanIban) {
+      const matched = candidateAccounts.find(a => normalizeIbanForComparison(a.iban) === cleanIban);
+      if (matched) {
+        return this.resolveSavedAccountType(matched);
+      }
+    }
+    return 'DOMESTIC';
+  }
+
+  private matchesAccountDetails(
+    account: UserSavedBankAccount,
+    holder?: string,
+    address?: string,
+    iban?: string,
+    swift?: string,
+    type?: 'DOMESTIC' | 'INTERNATIONAL'
+  ): boolean {
+    const normIban = normalizeIbanForComparison(iban);
+    const accIban = normalizeIbanForComparison(account.iban);
+    if (!normIban || normIban !== accIban) return false;
+    const accType = this.resolveSavedAccountType(account);
+    if (type && type !== accType) return false;
+    if ((holder || '').trim() !== (account.accountHolderName || '').trim()) return false;
+    if ((address || '').trim() !== (account.accountHolderAddress || '').trim()) return false;
+    if (accType === 'INTERNATIONAL' && (swift || '').trim().toUpperCase() !== (account.swiftBic || '').trim().toUpperCase()) {
+      return false;
+    }
+    return true;
+  }
+
+  public syncSelectedBankAccountIds(): void {
+    const matchedPrimary = this.primarySavedAccounts.find(acc =>
+      this.matchesAccountDetails(
+        acc,
+        this.request.accountHolderName,
+        this.request.accountHolderAddress,
+        this.request.iban,
+        this.request.swiftBic,
+        this.bankAccountType
+      )
+    );
+    this.selectedPrimaryAccountId = matchedPrimary ? matchedPrimary.id : this.CUSTOM_ACCOUNT_VALUE;
+    if (matchedPrimary) {
+      this.savePrimaryAccountToProfile = false;
+    }
+
+    if (this.isMixedCurrency) {
+      const matchedEur = this.eurSavedAccounts.find(acc =>
+        this.matchesAccountDetails(
+          acc,
+          this.request.accountHolderNameEUR,
+          this.request.accountHolderAddressEUR,
+          this.request.ibanEUR,
+          this.request.swiftBicEUR,
+          this.eurBankAccountType
+        )
+      );
+      this.selectedEurAccountId = matchedEur ? matchedEur.id : this.CUSTOM_ACCOUNT_VALUE;
+      if (matchedEur) {
+        this.saveEurAccountToProfile = false;
+      }
+    } else {
+      this.selectedEurAccountId = this.CUSTOM_ACCOUNT_VALUE;
+      this.saveEurAccountToProfile = false;
+    }
+  }
+
+  private applyAccountToPrimaryFields(account: UserSavedBankAccount): void {
+    const user = this.appService.currentUser;
+    const type = this.resolveSavedAccountType(account);
+    this.bankAccountType = type;
+    this.request.accountHolderName = account.accountHolderName || user?.getDisplayName() || '';
+    this.request.accountHolderAddress = account.accountHolderAddress || '';
+    this.request.iban = this.formatIban(account.iban || '', type);
+    this.request.swiftBic = type === 'INTERNATIONAL' ? (account.swiftBic || '') : '';
+    this.selectedPrimaryAccountId = account.id;
+    this.savePrimaryAccountToProfile = false;
+    this.savePrimaryAccountLabel = '';
+    this.savePrimaryAccountAsDefault = false;
+  }
+
+  private applyAccountToEurFields(account: UserSavedBankAccount): void {
+    const user = this.appService.currentUser;
+    const type = this.resolveSavedAccountType(account);
+    this.eurBankAccountType = type;
+    this.request.accountHolderNameEUR = account.accountHolderName || user?.getDisplayName() || '';
+    this.request.accountHolderAddressEUR = account.accountHolderAddress || '';
+    this.request.ibanEUR = this.formatIban(account.iban || '', type);
+    this.request.swiftBicEUR = type === 'INTERNATIONAL' ? (account.swiftBic || '') : '';
+    this.selectedEurAccountId = account.id;
+    this.saveEurAccountToProfile = false;
+    this.saveEurAccountLabel = '';
+    this.saveEurAccountAsDefault = false;
+  }
+
+  public onPrimaryAccountSelected(accountId: string): void {
+    if (!accountId || accountId === this.CUSTOM_ACCOUNT_VALUE) {
+      const wasSavedAccount = this.selectedPrimaryAccountId !== this.CUSTOM_ACCOUNT_VALUE;
+      this.selectedPrimaryAccountId = this.CUSTOM_ACCOUNT_VALUE;
+      if (wasSavedAccount) {
+        this.request.iban = '';
+        this.request.swiftBic = '';
+        this.bankAccountType = 'DOMESTIC';
+      }
+      this.savePrimaryAccountAsDefault = this.primarySavedAccounts.length === 0;
+      this.saveDraftLocally();
+      this.cdr.markForCheck();
+      return;
+    }
+
+    const chosen = this.primarySavedAccounts.find(a => a.id === accountId);
+    if (chosen) {
+      this.applyAccountToPrimaryFields(chosen);
+      this.requestForm?.form.markAsDirty();
+      this.saveDraftLocally();
+      this.cdr.markForCheck();
+    }
+  }
+
+  public onEurAccountSelected(accountId: string): void {
+    if (!accountId || accountId === this.CUSTOM_ACCOUNT_VALUE) {
+      const wasSavedAccount = this.selectedEurAccountId !== this.CUSTOM_ACCOUNT_VALUE;
+      this.selectedEurAccountId = this.CUSTOM_ACCOUNT_VALUE;
+      if (wasSavedAccount) {
+        this.request.ibanEUR = '';
+        this.request.swiftBicEUR = '';
+        this.eurBankAccountType = 'DOMESTIC';
+      }
+      this.saveEurAccountAsDefault = this.eurSavedAccounts.length === 0;
+      this.saveDraftLocally();
+      this.cdr.markForCheck();
+      return;
+    }
+
+    const chosen = this.eurSavedAccounts.find(a => a.id === accountId);
+    if (chosen) {
+      this.applyAccountToEurFields(chosen);
+      this.requestForm?.form.markAsDirty();
+      this.saveDraftLocally();
+      this.cdr.markForCheck();
+    }
+  }
+
+  public onPrimaryBankFieldEdited(): void {
+    this.syncSelectedBankAccountIds();
+    if (this.isPrimaryIbanAlreadySaved) {
+      this.savePrimaryAccountToProfile = false;
+    }
+    this.cdr.markForCheck();
+  }
+
+  public onEurBankFieldEdited(): void {
+    this.syncSelectedBankAccountIds();
+    if (this.isEurIbanAlreadySaved) {
+      this.saveEurAccountToProfile = false;
+    }
+    this.cdr.markForCheck();
+  }
+
+  public onSavePrimaryAccountToggle(checked: boolean): void {
+    this.savePrimaryAccountToProfile = checked;
+    if (checked && this.primarySavedAccounts.length === 0) {
+      this.savePrimaryAccountAsDefault = true;
+    }
+  }
+
+  public onSaveEurAccountToggle(checked: boolean): void {
+    this.saveEurAccountToProfile = checked;
+    if (checked && this.eurSavedAccounts.length === 0) {
+      this.saveEurAccountAsDefault = true;
+    }
+  }
+
+  public toggleSavePrimaryAccountAsDefault(): void {
+    if (this.primarySavedAccounts.length > 0) {
+      this.savePrimaryAccountAsDefault = !this.savePrimaryAccountAsDefault;
+    }
+  }
+
+  public toggleSaveEurAccountAsDefault(): void {
+    if (this.eurSavedAccounts.length > 0) {
+      this.saveEurAccountAsDefault = !this.saveEurAccountAsDefault;
+    }
   }
 
   public applyProfileBankDefaults(defaultBank: UserDefaultBankDetails | null, overrideExisting = false): void {
     const user = this.appService.currentUser;
-    if (!defaultBank) {
+    this.savedBankAccounts = getUserBankAccounts(defaultBank);
+
+    if (!defaultBank || this.savedBankAccounts.length === 0) {
       if (overrideExisting || !this.request.accountHolderName?.trim()) {
         this.request.accountHolderName = user?.getDisplayName() || '';
       }
       if (this.isMixedCurrency && (overrideExisting || !this.request.accountHolderNameEUR?.trim())) {
         this.request.accountHolderNameEUR = user?.getDisplayName() || '';
       }
+      this.syncSelectedBankAccountIds();
       return;
     }
 
-    const plnBank = defaultBank.pln;
-    const eurBank = defaultBank.eur;
+    const plnBank = getDefaultBankAccount(defaultBank, 'PLN');
+    const eurBank = getDefaultBankAccount(defaultBank, 'EUR');
     const isEur = this.request.currency === 'EUR' && !this.isMixedCurrency;
     const primaryBank = isEur ? (eurBank || plnBank) : plnBank;
 
@@ -308,17 +721,19 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
         this.request.accountHolderAddress = primaryBank.accountHolderAddress || '';
       }
       if (overrideExisting || !this.request.iban?.trim()) {
-        this.bankAccountType =
-          primaryBank.accountType ||
-          (primaryBank.swiftBic || (primaryBank.iban && /^[A-Za-z]{2}/.test(primaryBank.iban.trim()) && !primaryBank.iban.trim().toUpperCase().startsWith('PL'))
-            ? 'INTERNATIONAL'
-            : 'DOMESTIC');
+        this.bankAccountType = this.resolveSavedAccountType(primaryBank);
         this.request.iban = this.formatIban(primaryBank.iban || '', this.bankAccountType);
       } else if (this.request.iban) {
+        this.bankAccountType = this.resolveExistingBankAccountType(
+          this.request.iban,
+          this.request.swiftBic,
+          this.bankAccountType,
+          this.primarySavedAccounts
+        );
         this.request.iban = this.formatIban(this.request.iban, this.bankAccountType);
       }
       if (overrideExisting || !this.request.swiftBic?.trim()) {
-        this.request.swiftBic = primaryBank.swiftBic || '';
+        this.request.swiftBic = this.bankAccountType === 'INTERNATIONAL' ? (primaryBank.swiftBic || '') : '';
       }
     } else if (overrideExisting || !this.request.accountHolderName?.trim()) {
       this.request.accountHolderName = user?.getDisplayName() || '';
@@ -333,113 +748,200 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
           this.request.accountHolderAddressEUR = eurBank.accountHolderAddress || plnBank?.accountHolderAddress || '';
         }
         if (overrideExisting || !this.request.ibanEUR?.trim()) {
-          this.eurBankAccountType =
-            eurBank.accountType ||
-            (eurBank.swiftBic || (eurBank.iban && /^[A-Za-z]{2}/.test(eurBank.iban.trim()) && !eurBank.iban.trim().toUpperCase().startsWith('PL'))
-              ? 'INTERNATIONAL'
-              : 'DOMESTIC');
+          this.eurBankAccountType = this.resolveSavedAccountType(eurBank);
           this.request.ibanEUR = this.formatIban(eurBank.iban || '', this.eurBankAccountType);
         } else if (this.request.ibanEUR) {
+          this.eurBankAccountType = this.resolveExistingBankAccountType(
+            this.request.ibanEUR,
+            this.request.swiftBicEUR,
+            this.eurBankAccountType,
+            this.eurSavedAccounts
+          );
           this.request.ibanEUR = this.formatIban(this.request.ibanEUR, this.eurBankAccountType);
         }
         if (overrideExisting || !this.request.swiftBicEUR?.trim()) {
-          this.request.swiftBicEUR = eurBank.swiftBic || '';
+          this.request.swiftBicEUR = this.eurBankAccountType === 'INTERNATIONAL' ? (eurBank.swiftBic || '') : '';
         }
       } else if (overrideExisting || !this.request.accountHolderNameEUR?.trim()) {
         this.request.accountHolderNameEUR = user?.getDisplayName() || '';
       }
     }
+
+    this.syncSelectedBankAccountIds();
   }
 
   private async syncProfileBankDetailsIfNeeded(): Promise<void> {
-    const defaultBank = await this.appService.getDefaultBankDetails();
-    if (!defaultBank) return;
+    const defaultBank = await this.refreshSavedBankAccounts();
+    if (!defaultBank) {
+      this.syncSelectedBankAccountIds();
+      this.cdr.markForCheck();
+      return;
+    }
 
     const hasNoIban = !this.request.iban?.trim();
     const hasNoAddress = !this.request.accountHolderAddress?.trim();
     if (hasNoIban || hasNoAddress) {
       this.applyProfileBankDefaults(defaultBank, false);
-      this.cdr.markForCheck();
+    } else {
+      this.syncSelectedBankAccountIds();
     }
-  }
-
-  public async loadBankDetailsFromProfile(force = true): Promise<void> {
-    const defaultBank = await this.appService.getDefaultBankDetails();
-    if (!defaultBank || (!defaultBank.pln && !defaultBank.eur)) {
-      await this.showToast('REQUESTS.NO_PROFILE_BANK_SAVED', 'warning');
-      return;
-    }
-
-    this.applyProfileBankDefaults(defaultBank, force);
-    this.requestForm?.form.markAsDirty();
-    this.requestForm?.form.updateValueAndValidity();
     this.cdr.markForCheck();
-    await this.showToast('REQUESTS.PROFILE_BANK_LOADED', 'success');
   }
 
   private async syncBankDetailsOnCurrencyChange(newCurrency: Currency, isMixed: boolean): Promise<void> {
-    const defaultBank = await this.appService.getDefaultBankDetails();
+    const defaultBank = await this.refreshSavedBankAccounts();
     if (!defaultBank && !isMixed) return;
 
-    const plnIban = (defaultBank?.pln?.iban || '').replace(/\s+/g, '').toUpperCase();
-    const eurIban = (defaultBank?.eur?.iban || '').replace(/\s+/g, '').toUpperCase();
-    const currentIban = (this.request.iban || '').replace(/\s+/g, '').toUpperCase();
+    const plnAccounts = getUserBankAccounts(defaultBank, 'PLN');
+    const eurAccounts = getUserBankAccounts(defaultBank, 'EUR');
+    const defaultPln = getDefaultBankAccount(defaultBank, 'PLN');
+    const defaultEur = getDefaultBankAccount(defaultBank, 'EUR');
+
+    const currentIban = normalizeIbanForComparison(this.request.iban);
+    const isCurrentFromPln = Boolean(currentIban && plnAccounts.some(a => normalizeIbanForComparison(a.iban) === currentIban));
+    const isCurrentFromEur = Boolean(currentIban && eurAccounts.some(a => normalizeIbanForComparison(a.iban) === currentIban));
 
     if (!isMixed) {
-      if (!defaultBank) return;
       if (newCurrency === 'EUR') {
-        if (defaultBank.eur?.iban && (!currentIban || currentIban === plnIban)) {
-          this.bankAccountType = defaultBank.eur.accountType || (defaultBank.eur.swiftBic ? 'INTERNATIONAL' : 'DOMESTIC');
-          this.request.iban = this.formatIban(defaultBank.eur.iban, this.bankAccountType);
-          this.request.swiftBic = defaultBank.eur.swiftBic || '';
-          if (defaultBank.eur.accountHolderName) {
-            this.request.accountHolderName = defaultBank.eur.accountHolderName;
-          }
-          if (defaultBank.eur.accountHolderAddress) {
-            this.request.accountHolderAddress = defaultBank.eur.accountHolderAddress;
-          }
+        if (defaultEur?.iban && (!currentIban || isCurrentFromPln)) {
+          this.applyAccountToPrimaryFields(defaultEur);
         }
       } else if (newCurrency === 'PLN') {
-        if (defaultBank.pln?.iban && (!currentIban || currentIban === eurIban)) {
-          this.bankAccountType = defaultBank.pln.accountType || (defaultBank.pln.swiftBic ? 'INTERNATIONAL' : 'DOMESTIC');
-          this.request.iban = this.formatIban(defaultBank.pln.iban, this.bankAccountType);
-          this.request.swiftBic = defaultBank.pln.swiftBic || '';
-          if (defaultBank.pln.accountHolderName) {
-            this.request.accountHolderName = defaultBank.pln.accountHolderName;
-          }
-          if (defaultBank.pln.accountHolderAddress) {
-            this.request.accountHolderAddress = defaultBank.pln.accountHolderAddress;
-          }
+        if (defaultPln?.iban && (!currentIban || isCurrentFromEur)) {
+          this.applyAccountToPrimaryFields(defaultPln);
         }
       }
     } else {
-      if (defaultBank?.pln?.iban && (!currentIban || currentIban === eurIban)) {
-        this.bankAccountType = defaultBank.pln.accountType || (defaultBank.pln.swiftBic ? 'INTERNATIONAL' : 'DOMESTIC');
-        this.request.iban = this.formatIban(defaultBank.pln.iban, this.bankAccountType);
-        this.request.swiftBic = defaultBank.pln.swiftBic || '';
+      if (defaultPln?.iban && (!currentIban || isCurrentFromEur)) {
+        this.applyAccountToPrimaryFields(defaultPln);
       }
-      if (defaultBank?.eur?.iban && !this.request.ibanEUR?.trim()) {
-        this.eurBankAccountType = defaultBank.eur.accountType || (defaultBank.eur.swiftBic ? 'INTERNATIONAL' : 'DOMESTIC');
-        this.request.ibanEUR = this.formatIban(defaultBank.eur.iban, this.eurBankAccountType);
-        this.request.swiftBicEUR = defaultBank.eur.swiftBic || '';
+      if (defaultEur?.iban && !this.request.ibanEUR?.trim()) {
+        this.applyAccountToEurFields(defaultEur);
       }
       if (!this.request.accountHolderNameEUR?.trim()) {
         this.request.accountHolderNameEUR =
-          defaultBank?.eur?.accountHolderName || defaultBank?.pln?.accountHolderName || this.appService.currentUser?.getDisplayName() || '';
+          defaultEur?.accountHolderName || defaultPln?.accountHolderName || this.appService.currentUser?.getDisplayName() || '';
       }
-      if (!this.request.accountHolderAddressEUR?.trim() && (defaultBank?.eur?.accountHolderAddress || defaultBank?.pln?.accountHolderAddress)) {
-        this.request.accountHolderAddressEUR = defaultBank?.eur?.accountHolderAddress || defaultBank?.pln?.accountHolderAddress || '';
+      if (!this.request.accountHolderAddressEUR?.trim() && (defaultEur?.accountHolderAddress || defaultPln?.accountHolderAddress)) {
+        this.request.accountHolderAddressEUR = defaultEur?.accountHolderAddress || defaultPln?.accountHolderAddress || '';
       }
     }
+
+    this.syncSelectedBankAccountIds();
+    if (!this.isEditMode) {
+      this.saveDraftLocally();
+    }
     this.cdr.markForCheck();
+  }
+
+  private async persistSelectedNewBankAccountsToProfile(): Promise<void> {
+    const user = this.appService.currentUser;
+    if (!user || user.isGuest) return;
+    if (!this.savePrimaryAccountToProfile && !(this.isMixedCurrency && this.saveEurAccountToProfile)) {
+      return;
+    }
+
+    const currentBank = await this.appService.getDefaultBankDetails();
+    let nextAccounts: UserSavedBankAccount[] = [...getUserBankAccounts(currentBank)];
+    let addedAny = false;
+
+    const tryAddAccount = (
+      currency: BankAccountCurrency,
+      type: 'DOMESTIC' | 'INTERNATIONAL',
+      holder?: string,
+      address?: string,
+      iban?: string,
+      swift?: string,
+      label?: string,
+      makeDefault?: boolean
+    ) => {
+      if (nextAccounts.length >= MAX_SAVED_BANK_ACCOUNTS) return;
+      const cleanIban = normalizeIbanForComparison(iban);
+      if (!cleanIban) return;
+      const isValidIban =
+        type === 'DOMESTIC' ? this.isValidDomesticAccount(cleanIban) : this.isValidInternationalIban(cleanIban);
+      if (!isValidIban) return;
+      if (type === 'INTERNATIONAL' && !this.isValidSwift(swift)) return;
+
+      const alreadyExists = nextAccounts.some(
+        a => a.currency === currency && normalizeIbanForComparison(a.iban) === cleanIban
+      );
+      if (alreadyExists) return;
+
+      const hasCurrencyAccounts = nextAccounts.some(a => a.currency === currency);
+      const isDefault = Boolean(makeDefault) || !hasCurrencyAccounts;
+      if (isDefault) {
+        nextAccounts = nextAccounts.map(a => (a.currency === currency ? { ...a, isDefault: false } : a));
+      }
+
+      nextAccounts.push({
+        id: generateBankAccountId(),
+        currency,
+        ...(label?.trim() ? { label: label.trim().slice(0, 80) } : {}),
+        isDefault,
+        accountType: type,
+        ...(holder?.trim() ? { accountHolderName: holder.trim().slice(0, 150) } : {}),
+        ...(address?.trim() ? { accountHolderAddress: address.trim().slice(0, 250) } : {}),
+        iban: cleanIban,
+        ...(type === 'INTERNATIONAL' && swift?.trim() ? { swiftBic: swift.trim().toUpperCase() } : {})
+      });
+      addedAny = true;
+    };
+
+    if (this.savePrimaryAccountToProfile) {
+      tryAddAccount(
+        this.primaryBankCurrency,
+        this.bankAccountType,
+        this.request.accountHolderName,
+        this.request.accountHolderAddress,
+        this.request.iban,
+        this.request.swiftBic,
+        this.savePrimaryAccountLabel,
+        this.savePrimaryAccountAsDefault
+      );
+    }
+
+    if (this.isMixedCurrency && this.saveEurAccountToProfile) {
+      tryAddAccount(
+        'EUR',
+        this.eurBankAccountType,
+        this.request.accountHolderNameEUR,
+        this.request.accountHolderAddressEUR,
+        this.request.ibanEUR,
+        this.request.swiftBicEUR,
+        this.saveEurAccountLabel,
+        this.saveEurAccountAsDefault
+      );
+    }
+
+    if (!addedAny) return;
+
+    try {
+      const updated = await this.appService.saveBankAccounts(nextAccounts);
+      this.savedBankAccounts = getUserBankAccounts(updated);
+      this.savePrimaryAccountToProfile = false;
+      this.savePrimaryAccountLabel = '';
+      this.savePrimaryAccountAsDefault = false;
+      this.saveEurAccountToProfile = false;
+      this.saveEurAccountLabel = '';
+      this.saveEurAccountAsDefault = false;
+    } catch (err) {
+      console.warn('Request saved, but failed to save new bank account to profile', err);
+    }
   }
 
   private async initNewRequest(): Promise<void> {
     const user = this.appService.currentUser;
     const currentUserId = user?.userId?.toLowerCase() || null;
     this.currentFormUserId = currentUserId;
+    this.savePrimaryAccountToProfile = false;
+    this.savePrimaryAccountLabel = '';
+    this.savePrimaryAccountAsDefault = false;
+    this.saveEurAccountToProfile = false;
+    this.saveEurAccountLabel = '';
+    this.saveEurAccountAsDefault = false;
 
-    const defaultBank = await this.appService.getDefaultBankDetails();
+    const defaultBank = await this.refreshSavedBankAccounts();
 
     const allowed = this.allowedRequestTypes;
     const defaultType: FinancialRequestType = allowed.includes('INVOICE_REIMBURSEMENT')
@@ -467,6 +969,12 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
         const parsed = JSON.parse(savedDraft);
         const isDraftOwner = currentUserId && parsed._draftUserId && parsed._draftUserId === currentUserId;
         if (parsed && Object.keys(parsed).length > 0 && isDraftOwner) {
+          const savedPrimaryType = parsed._bankAccountType;
+          const savedEurType = parsed._eurBankAccountType;
+          delete parsed._draftUserId;
+          delete parsed._bankAccountType;
+          delete parsed._eurBankAccountType;
+
           this.request = parsed;
           this.request.section = initialSection;
           this.request.country = user?.country || '';
@@ -482,25 +990,33 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
               if (!d.saleDate) d.saleDate = today;
             });
           }
-          this.recalculateTotals();
+          this.recalculateTotals(true);
+          this.lastResolvedCurrency = (this.request.currency || 'PLN') as Currency;
+          this.lastWasMixedCurrency = this.isMixedCurrency;
+
+          this.bankAccountType = this.resolveExistingBankAccountType(
+            this.request.iban,
+            this.request.swiftBic,
+            savedPrimaryType,
+            this.primarySavedAccounts
+          );
+          this.eurBankAccountType = this.resolveExistingBankAccountType(
+            this.request.ibanEUR,
+            this.request.swiftBicEUR,
+            savedEurType,
+            this.eurSavedAccounts
+          );
 
           // Intelligently backfill empty bank fields from defaultBank without overriding existing draft values
           this.applyProfileBankDefaults(defaultBank, false);
 
-          this.bankAccountType =
-            this.request.swiftBic || (this.request.iban && /^[A-Za-z]{2}/.test(this.request.iban.trim()) && !this.request.iban.trim().toUpperCase().startsWith('PL'))
-              ? 'INTERNATIONAL'
-              : 'DOMESTIC';
-          this.eurBankAccountType =
-            this.request.swiftBicEUR || (this.request.ibanEUR && /^[A-Za-z]{2}/.test(this.request.ibanEUR.trim()) && !this.request.ibanEUR.trim().toUpperCase().startsWith('PL'))
-              ? 'INTERNATIONAL'
-              : 'DOMESTIC';
           if (this.request.iban) {
             this.request.iban = this.formatIban(this.request.iban, this.bankAccountType);
           }
           if (this.request.ibanEUR) {
             this.request.ibanEUR = this.formatIban(this.request.ibanEUR, this.eurBankAccountType);
           }
+          this.syncSelectedBankAccountIds();
           return;
         } else {
           // If draft does not match current user, remove it
@@ -517,6 +1033,8 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
     }
 
     this.isMixedCurrency = false;
+    this.lastResolvedCurrency = 'PLN';
+    this.lastWasMixedCurrency = false;
     this.request = {
       section: initialSection,
       country: user?.country || '',
@@ -692,7 +1210,7 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
     (event.target as HTMLElement)?.blur();
   }
 
-  public recalculateTotals(): void {
+  public recalculateTotals(skipBankSync = false): void {
     if (
       this.request.requestType === 'INVOICE_TO_PAY' ||
       this.request.requestType === 'INVOICE_REIMBURSEMENT'
@@ -766,6 +1284,7 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
     const isMixed = this.isMixedCurrency;
 
     if (
+      !skipBankSync &&
       !this.isEditMode &&
       (currentCurrency !== this.lastResolvedCurrency || isMixed !== this.lastWasMixedCurrency)
     ) {
@@ -885,6 +1404,7 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
     if (this.request.iban) {
       this.request.iban = this.formatIban(this.request.iban, type);
     }
+    this.onPrimaryBankFieldEdited();
   }
 
   public formatDomesticAccount(value: string): string {
@@ -911,32 +1431,75 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
     if (this.request.ibanEUR) {
       this.request.ibanEUR = this.formatIban(this.request.ibanEUR, type);
     }
+    this.onEurBankFieldEdited();
+  }
+
+  public getBankAccountMaxLength(type: 'DOMESTIC' | 'INTERNATIONAL'): number {
+    return getBankAccountInputMaxLength(type);
+  }
+
+  public onBankAccountBeforeInput(event: Event, type: 'DOMESTIC' | 'INTERNATIONAL'): void {
+    guardBankAccountBeforeInput(event, type);
+  }
+
+  public onPayoutIbanPaste(event: ClipboardEvent): void {
+    const formatted = formatPastedBankAccount(event, this.bankAccountType);
+    if (formatted !== null) {
+      this.request.iban = formatted;
+      this.onPrimaryBankFieldEdited();
+    }
+  }
+
+  public onEurPayoutIbanPaste(event: ClipboardEvent): void {
+    const formatted = formatPastedBankAccount(event, this.eurBankAccountType);
+    if (formatted !== null) {
+      this.request.ibanEUR = formatted;
+      this.onEurBankFieldEdited();
+    }
   }
 
   public onPayoutIbanInput(event: any): void {
-    const raw = event.target?.value || '';
+    const raw = event?.target?.value ?? '';
     const formatted = this.bankAccountType === 'DOMESTIC'
       ? this.formatDomesticAccount(raw)
       : this.formatInternationalIban(raw);
     this.request.iban = formatted;
+    if (event?.target && event.target.value !== formatted) {
+      event.target.value = formatted;
+    }
+    this.onPrimaryBankFieldEdited();
   }
 
   public onPayoutSwiftInput(event: any): void {
-    const raw = event.target?.value || '';
-    this.request.swiftBic = this.formatSwift(raw);
+    const raw = event?.target?.value ?? '';
+    const formatted = this.formatSwift(raw);
+    this.request.swiftBic = formatted;
+    if (event?.target && event.target.value !== formatted) {
+      event.target.value = formatted;
+    }
+    this.onPrimaryBankFieldEdited();
   }
 
   public onEurPayoutIbanInput(event: any): void {
-    const raw = event.target?.value || '';
+    const raw = event?.target?.value ?? '';
     const formatted = this.eurBankAccountType === 'DOMESTIC'
       ? this.formatDomesticAccount(raw)
       : this.formatInternationalIban(raw);
     this.request.ibanEUR = formatted;
+    if (event?.target && event.target.value !== formatted) {
+      event.target.value = formatted;
+    }
+    this.onEurBankFieldEdited();
   }
 
   public onEurPayoutSwiftInput(event: any): void {
-    const raw = event.target?.value || '';
-    this.request.swiftBicEUR = this.formatSwift(raw);
+    const raw = event?.target?.value ?? '';
+    const formatted = this.formatSwift(raw);
+    this.request.swiftBicEUR = formatted;
+    if (event?.target && event.target.value !== formatted) {
+      event.target.value = formatted;
+    }
+    this.onEurBankFieldEdited();
   }
 
   public onSellerIbanInput(event: any, doc: InvoiceDocumentItem): void {
@@ -999,17 +1562,13 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
       case 'accountHolderName':
         return (
           this.request.requestType !== 'INVOICE_TO_PAY' &&
-          (!this.request.accountHolderName?.trim() ||
-            !/[a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/.test(this.request.accountHolderName) ||
-            this.request.accountHolderName.trim().length < 2)
+          !isValidAccountHolderName(this.request.accountHolderName)
         );
       case 'accountHolderAddress':
         return this.request.requestType !== 'INVOICE_TO_PAY' && !this.request.accountHolderAddress?.trim();
       case 'iban':
         if (this.request.requestType === 'INVOICE_TO_PAY') return false;
-        return this.bankAccountType === 'DOMESTIC'
-          ? !this.isValidDomesticAccount(this.request.iban)
-          : !this.isValidInternationalIban(this.request.iban);
+        return !isValidBankAccountNumber(this.request.iban, this.bankAccountType);
       case 'swiftBic':
         return this.request.requestType !== 'INVOICE_TO_PAY' &&
           this.bankAccountType === 'INTERNATIONAL' &&
@@ -1018,9 +1577,7 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
         return (
           this.request.requestType !== 'INVOICE_TO_PAY' &&
           this.isMixedCurrency &&
-          (!this.request.accountHolderNameEUR?.trim() ||
-            !/[a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/.test(this.request.accountHolderNameEUR) ||
-            this.request.accountHolderNameEUR.trim().length < 2)
+          !isValidAccountHolderName(this.request.accountHolderNameEUR)
         );
       case 'accountHolderAddressEUR':
         return this.request.requestType !== 'INVOICE_TO_PAY' &&
@@ -1028,9 +1585,7 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
           !this.request.accountHolderAddressEUR?.trim();
       case 'ibanEUR':
         if (this.request.requestType === 'INVOICE_TO_PAY' || !this.isMixedCurrency) return false;
-        return this.eurBankAccountType === 'DOMESTIC'
-          ? !this.isValidDomesticAccount(this.request.ibanEUR)
-          : !this.isValidInternationalIban(this.request.ibanEUR);
+        return !isValidBankAccountNumber(this.request.ibanEUR, this.eurBankAccountType);
       case 'swiftBicEUR':
         return this.request.requestType !== 'INVOICE_TO_PAY' &&
           this.isMixedCurrency &&
@@ -1109,10 +1664,7 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
   }
 
   public onAdvanceAmountChange(): void {
-    this.request.totalGrossAmount = parseLocaleNumber(this.request.requestedAmountPLN) || 0;
-    this.request.totalVatAmount = 0;
-    this.request.currency = this.request.currency || 'PLN';
-    this.totalNetAmount = this.request.totalGrossAmount;
+    this.recalculateTotals();
   }
 
   public onDelegationAmountChange(): void {
@@ -1350,6 +1902,10 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
         } catch (_) {}
       }
 
+      if (this.request.requestType !== 'INVOICE_TO_PAY') {
+        await this.persistSelectedNewBankAccountsToProfile();
+      }
+
       const msgKey =
         targetStatus === 'DRAFT'
           ? 'REQUESTS.DRAFT_SAVED_SUCCESS'
@@ -1415,37 +1971,28 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
     // Only require personal payout bank account when federation pays the applicant directly
     if (this.request.requestType !== 'INVOICE_TO_PAY') {
       if (
-        !this.request.accountHolderName?.trim() ||
-        !/[a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/.test(this.request.accountHolderName) ||
-        this.request.accountHolderName.trim().length < 2
+        !this.isAccountPreviewComplete(
+          this.request.accountHolderName,
+          this.request.accountHolderAddress,
+          this.request.iban,
+          this.request.swiftBic,
+          this.bankAccountType
+        )
       ) {
         return false;
       }
-      if (!this.request.accountHolderAddress?.trim()) return false;
-      if (!this.request.iban?.trim()) return false;
-      if (this.bankAccountType === 'DOMESTIC') {
-        if (!this.isValidDomesticAccount(this.request.iban)) return false;
-      } else {
-        if (!this.isValidInternationalIban(this.request.iban)) return false;
-        if (!this.isValidSwift(this.request.swiftBic)) return false;
-      }
 
-      if (this.isMixedCurrency) {
-        if (
-          !this.request.accountHolderNameEUR?.trim() ||
-          !/[a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/.test(this.request.accountHolderNameEUR) ||
-          this.request.accountHolderNameEUR.trim().length < 2
-        ) {
-          return false;
-        }
-        if (!this.request.accountHolderAddressEUR?.trim()) return false;
-        if (!this.request.ibanEUR?.trim()) return false;
-        if (this.eurBankAccountType === 'DOMESTIC') {
-          if (!this.isValidDomesticAccount(this.request.ibanEUR)) return false;
-        } else {
-          if (!this.isValidInternationalIban(this.request.ibanEUR)) return false;
-          if (!this.isValidSwift(this.request.swiftBicEUR)) return false;
-        }
+      if (
+        this.isMixedCurrency &&
+        !this.isAccountPreviewComplete(
+          this.request.accountHolderNameEUR,
+          this.request.accountHolderAddressEUR,
+          this.request.ibanEUR,
+          this.request.swiftBicEUR,
+          this.eurBankAccountType
+        )
+      ) {
+        return false;
       }
     }
 
