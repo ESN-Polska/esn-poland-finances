@@ -14,7 +14,7 @@ import {
   isBudgetLine
 } from '@models/annual-budget.model';
 import { AppService } from '../../../../app.service';
-import { FinancesDrawerEditor } from '../../utils/finances-drawer.util';
+import { FinancesDrawerEditor, copyCodeWithToast } from '../../utils/finances-drawer.util';
 
 export interface LineAmendmentEntry {
   resolutionLabel: string;
@@ -338,30 +338,7 @@ export class BudgetLineDetailsModalComponent implements OnChanges, FinancesDrawe
   }
 
   public async copyCode(): Promise<void> {
-    const code = this.targetCode;
-    if (!code) return;
-    try {
-      if (navigator?.clipboard?.writeText) {
-        await navigator.clipboard.writeText(code);
-      } else {
-        const textarea = document.createElement('textarea');
-        textarea.value = code;
-        textarea.style.position = 'fixed';
-        textarea.style.opacity = '0';
-        document.body.appendChild(textarea);
-        textarea.select();
-        document.execCommand('copy');
-        document.body.removeChild(textarea);
-      }
-      const toast = await this.toastCtrl.create({
-        message: this.translate.instant('FINANCES.BUDGET.CODE_COPIED', { code }),
-        duration: 1800,
-        color: 'success'
-      });
-      await toast.present();
-    } catch {
-      // Clipboard write unavailable
-    }
+    await copyCodeWithToast(this.targetCode, this.toastCtrl, this.translate);
   }
 
   public openLinkedItems(): void {

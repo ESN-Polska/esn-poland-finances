@@ -154,6 +154,63 @@ export class AssignedContextsService {
     return Boolean(this.app.isImpersonating && this.app.ignoreAssignedContextsInPreview);
   }
 
+  /**
+   * Resolves scoped contexts for a portal tab (`SECTION` or `BUDGET`), handling admin preview
+   * preference, cached snapshots, and automatic fallback to preview-all when personal list is empty.
+   */
+  public async loadPortalContexts<T>(options: {
+    scope: 'SECTION' | 'BUDGET';
+    currentPreviewAll: boolean;
+    hasAnyKey: 'hasAnySections' | 'hasAnySubBudgets';
+    listKey: 'sections' | 'subBudgets';
+    onBeforeFetch?: () => void;
+  }): Promise<{ items: T[]; previewAll: boolean }> {
+    const { scope, hasAnyKey, listKey, onBeforeFetch } = options;
+    let previewAll = options.currentPreviewAll;
+
+    const currentCtx = this.currentContexts;
+    const adminPreviewPreferred =
+      !previewAll &&
+      this.canUserPreviewAll &&
+      this.isAdminPreviewEnabled(scope) &&
+      Boolean(currentCtx?.[hasAnyKey]) &&
+      (this.isIgnoringAssignedInPreview || (currentCtx?.[listKey]?.length || 0) === 0);
+
+    if (adminPreviewPreferred) {
+      previewAll = true;
+    }
+
+    const cached = previewAll
+      ? this.currentPreviewContexts
+      : !this.isIgnoringAssignedInPreview
+        ? currentCtx
+        : null;
+
+    if (cached) {
+      return { items: (cached[listKey] || []) as T[], previewAll };
+    }
+
+    onBeforeFetch?.();
+    let res = previewAll
+      ? await this.fetchContexts({ previewAll: true })
+      : (await this.ensureLoaded()) || (await this.fetchContexts({ previewAll: false }));
+
+    const ignorePersonal = !previewAll && this.isIgnoringAssignedInPreview;
+    let items = (ignorePersonal ? [] : res[listKey] || []) as T[];
+    if (
+      this.canUserPreviewAll &&
+      this.isAdminPreviewEnabled(scope) &&
+      !previewAll &&
+      items.length === 0 &&
+      res[hasAnyKey]
+    ) {
+      previewAll = true;
+      res = await this.fetchContexts({ previewAll: true });
+      items = (res[listKey] || []) as T[];
+    }
+    return { items, previewAll };
+  }
+
   public get canAccessMySectionTab(): boolean {
     const user = this.app.currentUser;
     if (!user || user.isGuest) return false;

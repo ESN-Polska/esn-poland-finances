@@ -26,6 +26,7 @@ import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilte
 import {
   FINANCES_HIGHLIGHT_DURATION_MS,
   confirmFinancesDrawerContinue,
+  copyCodeWithToast,
   isFinancesDesktopViewport,
   scrollActiveFinancesRowIntoView
 } from '../../utils/finances-drawer.util';
@@ -645,31 +646,7 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
   }
 
   async copyCode(code: string | undefined, event?: Event): Promise<void> {
-    if (event) event.stopPropagation();
-    const clean = (code || '').trim();
-    if (!clean) return;
-    try {
-      if (navigator?.clipboard?.writeText) {
-        await navigator.clipboard.writeText(clean);
-      } else {
-        const textarea = document.createElement('textarea');
-        textarea.value = clean;
-        textarea.style.position = 'fixed';
-        textarea.style.opacity = '0';
-        document.body.appendChild(textarea);
-        textarea.select();
-        document.execCommand('copy');
-        document.body.removeChild(textarea);
-      }
-      const toast = await this.toastCtrl.create({
-        message: this.translate.instant('FINANCES.BUDGET.CODE_COPIED', { code: clean }),
-        duration: 1800,
-        color: 'success'
-      });
-      await toast.present();
-    } catch {
-      // Clipboard unavailable
-    }
+    await copyCodeWithToast(code, this.toastCtrl, this.translate, event);
   }
 
   async openLinkedItemsForGroup(m: MeetingRecord, event?: Event): Promise<void> {

@@ -151,18 +151,21 @@ export class KsefSyncService {
       }
     }
 
-    throw new Error('Timed out waiting for background KSeF sync to finish.');
+    throw new Error(this.translate.instant('FINANCES.DOCUMENTS.KSEF_SYNC_TIMEOUT'));
   }
 
-  private async trackRunningJob(targetRunId?: string, initialProgress?: string): Promise<KsefSyncRunSummary | null> {
+  private async runWithProgressTracking(
+    initialProgress: string,
+    action: () => Promise<KsefSyncRunSummary | null>
+  ): Promise<KsefSyncRunSummary | null> {
     this.isSyncingSubject.next(true);
-    this.latestProgressDetail = initialProgress || '';
+    this.latestProgressDetail = initialProgress;
     const startedAt = Date.now();
     await this.showPersistentProgressToast(0);
     this.startElapsedTimer(startedAt);
 
     try {
-      const summary = await this.pollUntilComplete(targetRunId);
+      const summary = await action();
       await this.presentCompletionToast(summary);
       return summary;
     } catch (err: any) {
@@ -173,6 +176,10 @@ export class KsefSyncService {
       this.latestProgressDetail = '';
       this.isSyncingSubject.next(false);
     }
+  }
+
+  private async trackRunningJob(targetRunId?: string, initialProgress?: string): Promise<KsefSyncRunSummary | null> {
+    return this.runWithProgressTracking(initialProgress || '', () => this.pollUntilComplete(targetRunId));
   }
 
   private async executeSync(options?: {
@@ -180,32 +187,16 @@ export class KsefSyncService {
     toDate?: string;
     subjectTypes?: ('Subject1' | 'Subject2' | 'Subject3')[];
   }): Promise<KsefSyncRunSummary | null> {
-    this.isSyncingSubject.next(true);
-    this.latestProgressDetail = '';
-    const startedAt = Date.now();
-    await this.showPersistentProgressToast(0);
-    this.startElapsedTimer(startedAt);
-
-    try {
+    return this.runWithProgressTracking('', async () => {
       const res = await this.financesService.triggerKsefSync(options);
       if (res?.syncState?.progressMessage) {
         this.latestProgressDetail = res.syncState.progressMessage;
       }
 
-      const summary: KsefSyncRunSummary | null = res?.summary
+      return res?.summary
         ? res.summary
         : await this.pollUntilComplete(res?.runId || res?.syncState?.activeRunId);
-
-      await this.presentCompletionToast(summary);
-      return summary;
-    } catch (err: any) {
-      await this.presentErrorToast(err);
-      return null;
-    } finally {
-      this.stopElapsedTimer();
-      this.latestProgressDetail = '';
-      this.isSyncingSubject.next(false);
-    }
+    });
   }
 
   private async presentCompletionToast(summary: KsefSyncRunSummary | null): Promise<void> {

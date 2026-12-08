@@ -1,4 +1,5 @@
 import { Injectable, inject } from '@angular/core';
+import { TranslateService } from '@ngx-translate/core';
 import { BehaviorSubject } from 'rxjs';
 import { DocumentRecord } from '@models/accounting-document.model';
 import { DocumentInboxItem } from '@models/document-inbox.model';
@@ -36,6 +37,7 @@ export class DocumentInboxQueueService {
   private financesService = inject(FinancesService);
   private mediaService = inject(MediaService);
   private app = inject(AppService);
+  private translate = inject(TranslateService);
 
   public readonly items$ = new BehaviorSubject<DocumentInboxItem[]>([]);
   public readonly transientUploads$ = new BehaviorSubject<TransientInboxUpload[]>([]);
@@ -173,14 +175,14 @@ export class DocumentInboxQueueService {
         createdItem.status = 'ERROR';
         createdItem.ocrSummary = {
           pageCount: 1,
-          errorMessage: err?.message || 'OCR error'
+          errorMessage: err?.message || this.translate.instant('FINANCES.INBOX.OCR_ERROR')
         };
         await this.financesService.saveDocumentInboxItem(createdItem).catch(() => null);
         await this.syncFromServiceCache();
       } else {
         this.updateTransient(localId, {
           phase: 'ERROR',
-          errorMessage: err?.message || 'Upload error'
+          errorMessage: err?.message || this.translate.instant('FINANCES.INBOX.UPLOAD_ERROR')
         });
       }
     }
@@ -209,7 +211,7 @@ export class DocumentInboxQueueService {
       });
 
       if (ocrRes.inProgress) {
-        throw new Error('OCR job is still running — please retry');
+        throw new Error(this.translate.instant('FINANCES.INBOX.OCR_IN_PROGRESS_ERR'));
       }
 
       const extracted = extractDocumentDraftFromOcrTokens(ocrRes.tokens || [], {
@@ -244,7 +246,7 @@ export class DocumentInboxQueueService {
       item.status = 'ERROR';
       item.ocrSummary = {
         pageCount: item.ocrSummary?.pageCount || 1,
-        errorMessage: err?.message || 'OCR error'
+        errorMessage: err?.message || this.translate.instant('FINANCES.INBOX.OCR_ERROR')
       };
       const saved = await this.financesService.saveDocumentInboxItem(item);
       await this.syncFromServiceCache();

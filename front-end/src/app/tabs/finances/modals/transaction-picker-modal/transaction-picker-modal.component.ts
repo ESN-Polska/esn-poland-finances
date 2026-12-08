@@ -6,7 +6,6 @@ import { AccountingDocumentType } from '@models/accounting-document.model';
 import { normalizeSearchText } from '@models/search.util';
 import { FinancesService } from '../../../../services/finances.service';
 import {
-  doesPartyNameMatch,
   doesTransferTitleMatchIdentifier,
   localizeSettlementTargetLabel
 } from '../../utils/settlement-label.util';

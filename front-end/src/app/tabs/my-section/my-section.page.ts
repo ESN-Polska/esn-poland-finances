@@ -102,54 +102,18 @@ export class MySectionPage implements OnInit {
   }
 
   public async loadInitial(): Promise<void> {
-    const adminPreviewPreferred =
-      !this.previewAll &&
-      this.canPreviewAll &&
-      this.contextsService.isAdminPreviewEnabled('SECTION') &&
-      Boolean(this.contextsService.currentContexts?.hasAnySections) &&
-      (this.contextsService.isIgnoringAssignedInPreview ||
-        (this.contextsService.currentContexts?.sections?.length || 0) === 0);
-
-    if (adminPreviewPreferred) {
-      this.previewAll = true;
-    }
-
-    const cached = this.previewAll
-      ? this.contextsService.currentPreviewContexts
-      : !this.contextsService.isIgnoringAssignedInPreview
-        ? this.contextsService.currentContexts
-        : null;
-
-    if (cached) {
-      this.applySectionContexts(cached.sections || []);
-      this.loading = false;
-      if (this.contexts.length > 0) {
-        await this.loadItemsForActiveSelection();
-      }
-      return;
-    }
-
-    this.loading = true;
     try {
-      let res = this.previewAll
-        ? await this.contextsService.fetchContexts({ previewAll: true })
-        : (await this.contextsService.ensureLoaded()) ||
-          (await this.contextsService.fetchContexts({ previewAll: false }));
-
-      const ignorePersonal = !this.previewAll && this.contextsService.isIgnoringAssignedInPreview;
-      let sections = ignorePersonal ? [] : res.sections || [];
-      if (
-        this.canPreviewAll &&
-        this.contextsService.isAdminPreviewEnabled('SECTION') &&
-        !this.previewAll &&
-        sections.length === 0 &&
-        res.hasAnySections
-      ) {
-        this.previewAll = true;
-        res = await this.contextsService.fetchContexts({ previewAll: true });
-        sections = res.sections || [];
-      }
-      this.applySectionContexts(sections);
+      const { items, previewAll } = await this.contextsService.loadPortalContexts<AssignedSectionContext>({
+        scope: 'SECTION',
+        currentPreviewAll: this.previewAll,
+        hasAnyKey: 'hasAnySections',
+        listKey: 'sections',
+        onBeforeFetch: () => {
+          this.loading = true;
+        }
+      });
+      this.previewAll = previewAll;
+      this.applySectionContexts(items);
       this.loading = false;
       if (this.contexts.length > 0) {
         await this.loadItemsForActiveSelection();

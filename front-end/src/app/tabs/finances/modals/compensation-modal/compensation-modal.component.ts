@@ -11,18 +11,12 @@ import {
   getCompensationEffectiveDate
 } from '@models/subledgers.model';
 import { FinancesService } from '../../../../services/finances.service';
-import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { AppService } from '../../../../app.service';
 import { MediaService } from '../../../../common/media.service';
 import { FinancesDrawerEditor, confirmFinancesDrawerContinue } from '../../utils/finances-drawer.util';
 
 function round2(v: number): number {
   return Math.round((Number(v) || 0) * 100) / 100;
-}
-
-function getTodayIso(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
 @Component({
@@ -37,7 +31,6 @@ export class CompensationModalComponent implements OnInit, OnChanges, OnDestroy,
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
   private financesService = inject(FinancesService);
-  private navService = inject(FinancesNavigationService);
   private mediaService = inject(MediaService);
   private translate = inject(TranslateService);
   public app = inject(AppService);

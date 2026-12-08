@@ -1,5 +1,5 @@
 import { Component, ElementRef, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
-import { Router, ActivatedRoute } from '@angular/router';
+import { ActivatedRoute } from '@angular/router';
 import { ToastController, LoadingController, AlertController, ModalController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { Subject, Subscription, debounceTime, distinctUntilChanged } from 'rxjs';
@@ -25,10 +25,13 @@ import { DocumentInboxQueueService, InboxDuplicateMatch } from '../../services/d
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip, formatExportAmount } from '../../utils/finances-table-export.util';
 import {
   FINANCES_HIGHLIGHT_DURATION_MS,
+  FINANCES_PAGE_SIZE_OPTIONS,
   FinancesDrawerEditor,
   confirmFinancesDrawerContinue,
   confirmInboxDrawerContinue,
   isFinancesDesktopViewport,
+  loadSavedFinancesPageSize,
+  saveFinancesPageSize,
   scrollActiveFinancesRowIntoView,
   toggleFlaggableEntity
 } from '../../utils/finances-drawer.util';
@@ -36,7 +39,7 @@ import { formatFinanceAmount } from '../../../../utils/number-utils';
 
 const PAGE_SIZE_STORAGE_KEY = 'finances_docs_page_size';
 const LEFT_PANE_STORAGE_KEY = 'finances_docs_left_pane_mode';
-const ALLOWED_PAGE_SIZES = [25, 50, 100];
+const ALLOWED_PAGE_SIZES = FINANCES_PAGE_SIZE_OPTIONS;
 
 @Component({
   selector: 'app-documents-subtab',
@@ -55,7 +58,6 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   public ksefSyncService = inject(KsefSyncService);
   public inboxQueueService = inject(DocumentInboxQueueService);
   public app = inject(AppService);
-  private router = inject(Router);
   private route = inject(ActivatedRoute);
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
@@ -135,21 +137,11 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   private subs: Subscription[] = [];
 
   private loadSavedPageSize(): number {
-    try {
-      const saved = Number(localStorage.getItem(PAGE_SIZE_STORAGE_KEY));
-      if (ALLOWED_PAGE_SIZES.includes(saved)) return saved;
-    } catch {
-      // Ignore storage access failures
-    }
-    return 25;
+    return loadSavedFinancesPageSize(PAGE_SIZE_STORAGE_KEY);
   }
 
   private savePageSize(size: number): void {
-    try {
-      localStorage.setItem(PAGE_SIZE_STORAGE_KEY, String(size));
-    } catch {
-      // Ignore storage access failures
-    }
+    saveFinancesPageSize(PAGE_SIZE_STORAGE_KEY, size);
   }
 
   ngOnInit(): void {

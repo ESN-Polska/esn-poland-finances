@@ -10,7 +10,6 @@ import {
   forwardRef,
   ElementRef,
   ViewChild,
-  HostListener,
   inject
 } from '@angular/core';
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
@@ -20,7 +19,7 @@ import { Subscription } from 'rxjs';
 import { FinancesService } from '../../../../services/finances.service';
 import { FinancesStateService } from '../../../../services/finances-state.service';
 import { AppService } from '../../../../app.service';
-import { isBudgetGroup, isBudgetLine, BudgetLineItem } from '@models/annual-budget.model';
+import { isBudgetGroup, isBudgetLine } from '@models/annual-budget.model';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
 
 export type UniversalCodeCategory = 'ALL' | 'BUDGET_LINE' | 'SECTION' | 'SUB_BUDGET' | 'OUT_OF_BUDGET';

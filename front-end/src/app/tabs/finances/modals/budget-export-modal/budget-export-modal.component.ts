@@ -1,7 +1,7 @@
 import { Component, Input, OnInit, inject } from '@angular/core';
 import { ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
-import { FinancesService, BudgetExportOptions } from '../../../../services/finances.service';
+import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import { AnnualBudget } from '@models/annual-budget.model';
 import {
@@ -146,13 +146,6 @@ export class BudgetExportModalComponent implements OnInit {
     if (this.isExporting) return;
     this.isExporting = true;
     try {
-      const options: BudgetExportOptions = {
-        format: this.exportFormat,
-        type: this.exportType,
-        asOfDate: this.exportType === 'EXECUTION' ? this.asOfDate : undefined,
-        language: this.exportLanguage
-      };
-
       const calcMode = this.app.configurations?.financesConfig?.budgetExecutionCalculationMode || 'NET';
       const numFormat = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
 

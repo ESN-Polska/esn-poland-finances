@@ -27,6 +27,7 @@ import {
 } from '@models/ocr-field-parser.util';
 import { FinancesService } from '@app/services/finances.service';
 import { AttachmentContextType, AttachmentSignContext, MediaService } from '@app/common/media.service';
+import { copyTextToClipboard } from '@app/utils/clipboard-utils';
 import { ParsedXmlPreview, parseXmlForPreview } from '../../utils/xml-preview.util';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'assets/pdfjs/pdf.worker.min.js';
@@ -323,17 +324,14 @@ export class DocumentAttachmentPreviewComponent implements AfterViewInit, OnChan
   }
 
   public async copyXmlToClipboard(): Promise<void> {
-    if (!this.parsedXml?.rawXml || typeof navigator === 'undefined' || !navigator.clipboard) return;
-    try {
-      await navigator.clipboard.writeText(this.parsedXml.rawXml);
+    if (!this.parsedXml?.rawXml) return;
+    if (await copyTextToClipboard(this.parsedXml.rawXml)) {
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('FINANCES.DOCUMENTS.XML_COPIED'),
         duration: 1800,
         color: 'success'
       });
       await toast.present();
-    } catch {
-      // Clipboard write unavailable
     }
   }
 

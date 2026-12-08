@@ -14,15 +14,18 @@ import { TransactionOptionsModalComponent } from '../../modals/transaction-optio
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip, formatExportAmount } from '../../utils/finances-table-export.util';
 import {
   FINANCES_HIGHLIGHT_DURATION_MS,
+  FINANCES_PAGE_SIZE_OPTIONS,
   confirmFinancesDrawerContinue,
   isFinancesDesktopViewport,
+  loadSavedFinancesPageSize,
+  saveFinancesPageSize,
   scrollActiveFinancesRowIntoView,
   toggleFlaggableEntity
 } from '../../utils/finances-drawer.util';
 import { localizeSettlementNotes, localizeSettlementTargetLabel } from '../../utils/settlement-label.util';
 
 const PAGE_SIZE_STORAGE_KEY = 'finances_txs_page_size';
-const ALLOWED_PAGE_SIZES = [25, 50, 100];
+const ALLOWED_PAGE_SIZES = FINANCES_PAGE_SIZE_OPTIONS;
 
 @Component({
   selector: 'app-transactions-subtab',
@@ -79,21 +82,11 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   private subs: Subscription[] = [];
 
   private loadSavedPageSize(): number {
-    try {
-      const saved = Number(localStorage.getItem(PAGE_SIZE_STORAGE_KEY));
-      if (ALLOWED_PAGE_SIZES.includes(saved)) return saved;
-    } catch {
-      // Ignore storage access failures
-    }
-    return 25;
+    return loadSavedFinancesPageSize(PAGE_SIZE_STORAGE_KEY);
   }
 
   private savePageSize(size: number): void {
-    try {
-      localStorage.setItem(PAGE_SIZE_STORAGE_KEY, String(size));
-    } catch {
-      // Ignore storage access failures
-    }
+    saveFinancesPageSize(PAGE_SIZE_STORAGE_KEY, size);
   }
 
   ngOnInit(): void {

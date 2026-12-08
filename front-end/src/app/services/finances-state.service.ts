@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { Router, ActivatedRoute, NavigationEnd } from '@angular/router';
 import { BehaviorSubject, Observable, Subject, filter } from 'rxjs';
-import { AppPermission, FinancesPageSection } from '@models/configurations.model';
+import { AppPermission, FinancesPageSection, FISCAL_YEAR_MIN } from '@models/configurations.model';
 import { AppService } from '../app.service';
 
 export interface SubtabViewState {
@@ -18,7 +18,7 @@ const VIEW_STATE_STORAGE_PREFIX = 'esn_finances_view_v1_';
 export function computeAvailableYears(firstYear?: number): number[] {
   const currentYear = new Date().getFullYear();
   const nextYear = currentYear + 1;
-  const start = (firstYear && !isNaN(firstYear) && firstYear >= 1900) ? Math.floor(firstYear) : currentYear;
+  const start = (firstYear && !isNaN(firstYear) && firstYear >= FISCAL_YEAR_MIN) ? Math.floor(firstYear) : currentYear;
   const minYear = Math.min(start, currentYear);
   const maxYear = Math.max(start, nextYear);
   const years: number[] = [];

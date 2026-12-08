@@ -883,7 +883,7 @@ export class FinancesService {
     const rawList: any[] = await this.api.getResource(['document-inbox'], { params });
     const list = Array.isArray(rawList) ? rawList.map((x) => new DocumentInboxItem(x)) : [];
     if (!options?.skipSign) {
-      this.documentInboxCache = { data: list, expiresAt: Date.now() + 60000 };
+      this.documentInboxCache = { data: list, expiresAt: Date.now() + CACHE_TTL_MS };
       this.documentInboxUpdated$.next(list);
     }
     return list;
@@ -899,7 +899,7 @@ export class FinancesService {
     const nextList = idx >= 0
       ? current.map((x) => (x.id === saved.id ? saved : x))
       : [saved, ...current];
-    this.documentInboxCache = { data: nextList, expiresAt: Date.now() + 60000 };
+    this.documentInboxCache = { data: nextList, expiresAt: Date.now() + CACHE_TTL_MS };
     this.documentInboxUpdated$.next(nextList);
     return saved;
   }
@@ -912,7 +912,7 @@ export class FinancesService {
     const current = this.documentInboxCache?.data || this.documentInboxUpdated$.value;
     if (current) {
       const nextList = current.filter((x) => x.id !== id);
-      this.documentInboxCache = { data: nextList, expiresAt: Date.now() + 60000 };
+      this.documentInboxCache = { data: nextList, expiresAt: Date.now() + CACHE_TTL_MS };
       this.documentInboxUpdated$.next(nextList);
     } else {
       this.documentInboxCache = null;

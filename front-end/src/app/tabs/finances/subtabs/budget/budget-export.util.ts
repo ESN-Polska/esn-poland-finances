@@ -1,7 +1,8 @@
-import { AnnualBudget, BudgetLineType, DynamicBudgetCategory, DynamicBudgetGroup, BudgetLineItem, BudgetAmendmentItem, isBudgetGroup, isBudgetLine } from '@models/annual-budget.model';
+import { AnnualBudget, BudgetLineType, DynamicBudgetGroup, BudgetLineItem, BudgetAmendmentItem, isBudgetGroup, isBudgetLine } from '@models/annual-budget.model';
 import { DateFormatOption, DEFAULT_DATE_FORMAT } from '@models/configurations.model';
 import { formatFinanceAmount } from '../../../../utils/number-utils';
 import { formatDateOption } from '../../../../utils/date-utils';
+import { fetchNbpRateBeforeToday, fetchNbpRateOnOrBefore } from '../../../../utils/nbp-currency.util';
 
 export type BudgetExportType = 'BUDGET' | 'EXECUTION' | 'DOC_B' | 'DOC_A';
 export type BudgetExportFormat = 'PDF' | 'EXCEL';
@@ -23,69 +24,14 @@ export interface CurrentBankBalances {
  * or the last possible working day before that day if not available (weekend, holiday, future, before publishing time).
  */
 export async function fetchNbpEurRateOnOrBefore(targetDate?: string | Date): Promise<{ rate: number; date: string } | null> {
-  const now = new Date();
-  let dateObj: Date;
-
-  if (typeof targetDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(targetDate.trim())) {
-    const [y, m, d] = targetDate.trim().split('-').map(Number);
-    dateObj = new Date(y, m - 1, d, 12, 0, 0);
-  } else if (targetDate instanceof Date && !isNaN(targetDate.getTime())) {
-    dateObj = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), 12, 0, 0);
-  } else {
-    dateObj = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0);
-  }
-
-  // If target date is strictly in the future compared to today, cap at today
-  const todayNoon = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0);
-  if (dateObj > todayNoon) {
-    dateObj = todayNoon;
-  }
-
-  // If initial target date falls on Saturday or Sunday, move back to Friday
-  while (dateObj.getDay() === 0 || dateObj.getDay() === 6) {
-    dateObj.setDate(dateObj.getDate() - 1);
-  }
-
-  // Retry up to 15 working days backwards to bridge Polish bank holidays or pre-publication hours.
-  let attempts = 0;
-  while (attempts < 15) {
-    const y = dateObj.getFullYear();
-    const m = String(dateObj.getMonth() + 1).padStart(2, '0');
-    const d = String(dateObj.getDate()).padStart(2, '0');
-    const dateStr = `${y}-${m}-${d}`;
-
-    try {
-      const response = await fetch(`https://api.nbp.pl/api/exchangerates/rates/A/EUR/${dateStr}?format=JSON`);
-      if (response.ok) {
-        const data = await response.json();
-        if (data && data.rates && data.rates[0]) {
-          return {
-            rate: data.rates[0].mid,
-            date: dateStr
-          };
-        }
-      }
-    } catch (err) {
-      // ignore network errors
-    }
-
-    // Move to previous day and skip weekend
-    dateObj.setDate(dateObj.getDate() - 1);
-    while (dateObj.getDay() === 0 || dateObj.getDay() === 6) {
-      dateObj.setDate(dateObj.getDate() - 1);
-    }
-    attempts++;
-  }
-  return null;
+  return fetchNbpRateOnOrBefore('EUR', targetDate);
 }
 
 /**
  * Fetches EUR/PLN average exchange rate from NBP for the last working day before today.
  */
 export async function fetchNbpEurRateBeforeToday(): Promise<{ rate: number; date: string } | null> {
-  const today = new Date();
-  const dateObj = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1, 12, 0, 0);
-  return fetchNbpEurRateOnOrBefore(dateObj);
+  return fetchNbpRateBeforeToday('EUR');
 }
 
 export function computeCurrentBankBalances(

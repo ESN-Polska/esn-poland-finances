@@ -815,7 +815,6 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
 
     const loading = await this.loadingCtrl.create({ message: this.translate.instant('COMMON.SAVING') });
     await loading.present();
-    const hadTarget = Boolean(this.pendingTargetKey || this.highlightedSectionId);
     try {
       await this.financesService.saveSection(s);
       const toast = await this.toastCtrl.create({

@@ -5,7 +5,6 @@ import { Subscription } from 'rxjs';
 import { DocumentRecord } from '@models/accounting-document.model';
 import { DocumentInboxItem } from '@models/document-inbox.model';
 import { FinancesDrawerEditor } from '../../utils/finances-drawer.util';
-import { FinancesService } from '../../../../services/finances.service';
 import {
   DocumentInboxQueueService,
   InboxDuplicateMatch,
@@ -22,7 +21,6 @@ export class DocumentsInboxModalComponent implements OnInit, OnChanges, OnDestro
   private alertCtrl = inject(AlertController);
   private toastCtrl = inject(ToastController);
   private translate = inject(TranslateService);
-  private financesService = inject(FinancesService);
   public queueService = inject(DocumentInboxQueueService);
 
   @Input() embeddedMode: boolean = false;

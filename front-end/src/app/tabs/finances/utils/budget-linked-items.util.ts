@@ -1,7 +1,7 @@
 import { AnnualBudget, BudgetLineType, buildCodeLabelMap, resolveCodeLabel } from '@models/annual-budget.model';
-import { DocumentRecord } from '@models/accounting-document.model';
+import { DocumentRecord, resolveCodeAllocationAmount, round2 } from '@models/accounting-document.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
-import { FiscalDailyReport, FiscalMonthlyReport } from '@models/fiscal-report.model';
+import { FiscalMonthlyReport } from '@models/fiscal-report.model';
 import {
   AdvanceRecord,
   DelegationRecord,
@@ -75,40 +75,6 @@ export interface BuildBudgetLinkedItemsParams {
   transfers?: InternalTransfer[];
   deposits?: TermDeposit[];
   language?: 'pl' | 'en';
-}
-
-function round2(val: number): number {
-  return Math.round((Number(val) || 0) * 100) / 100;
-}
-
-function resolveCodeAllocationAmount(
-  totalGross: number,
-  totalNet: number,
-  allAllocs: any[],
-  alloc: any,
-  useGross: boolean
-): number {
-  const gross = Number(alloc?.allocatedGrossAmount ?? alloc?.amount) || 0;
-  if (useGross) {
-    return gross;
-  }
-
-  const net = Number(alloc?.allocatedNetAmount);
-  const totalAllocNet = allAllocs.reduce((s, a) => s + (Number(a.allocatedNetAmount) || 0), 0);
-  const totalAllocGross = allAllocs.reduce((s, a) => s + (Number(a.allocatedGrossAmount ?? a.amount) || 0), 0);
-  const looksLikeLegacyGrossCopy =
-    totalGross > 0 &&
-    Math.abs(totalGross - (totalNet || 0)) > 0.05 &&
-    Math.abs(totalAllocNet - totalAllocGross) <= 0.05 &&
-    totalAllocNet > 0;
-
-  if (!looksLikeLegacyGrossCopy && !isNaN(net) && (net > 0 || (totalNet || 0) === 0)) {
-    return net;
-  }
-  if (totalGross > 0 && gross > 0) {
-    return round2((gross / totalGross) * (totalNet || 0));
-  }
-  return 0;
 }
 
 function extractDepositInterestEventsForYear(

@@ -6,6 +6,8 @@ import { Subscription } from 'rxjs';
 import { CdkDragDrop, moveItemInArray } from '@angular/cdk/drag-drop';
 import { FinancesStateService } from '../../../../services/finances-state.service';
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
+import { fetchNbpRateBeforeDate } from '../../../../utils/nbp-currency.util';
+import { parseLocaleNumber } from '../../../../utils/number-utils';
 import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import {
@@ -16,7 +18,6 @@ import {
   BudgetLineItem,
   BudgetLineType,
   BudgetVersionSnapshot,
-  BudgetAmendment,
   BudgetAmendmentDraft,
   BudgetAmendmentItem,
   OutOfBudgetCode,
@@ -41,11 +42,11 @@ import { BudgetLinkedItemsModalComponent } from '../../modals/budget-linked-item
 import { BudgetLineDetailsModalComponent } from '../../modals/budget-line-details-modal/budget-line-details-modal.component';
 import { BudgetLinkedCodeTarget } from '../../utils/budget-linked-items.util';
 import { findCrossModuleCodeConflict, formatCodeConflictMessage } from '../../utils/code-uniqueness.util';
-import { parseLocaleNumber } from '../../../../utils/number-utils';
 import {
   FINANCES_HIGHLIGHT_DURATION_MS,
   FinancesDrawerEditor,
   confirmFinancesDrawerContinue,
+  copyCodeWithToast,
   isFinancesDesktopViewport
 } from '../../utils/finances-drawer.util';
 import {
@@ -3409,31 +3410,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   async copyBudgetCode(code: string | undefined, event?: Event): Promise<void> {
-    if (event) event.stopPropagation();
-    const clean = (code || '').trim();
-    if (!clean) return;
-    try {
-      if (navigator?.clipboard?.writeText) {
-        await navigator.clipboard.writeText(clean);
-      } else {
-        const textarea = document.createElement('textarea');
-        textarea.value = clean;
-        textarea.style.position = 'fixed';
-        textarea.style.opacity = '0';
-        document.body.appendChild(textarea);
-        textarea.select();
-        document.execCommand('copy');
-        document.body.removeChild(textarea);
-      }
-      const toast = await this.toastCtrl.create({
-        message: this.translate.instant('FINANCES.BUDGET.CODE_COPIED', { code: clean }),
-        duration: 1800,
-        color: 'success'
-      });
-      await toast.present();
-    } catch {
-      // Clipboard write unavailable
-    }
+    await copyCodeWithToast(code, this.toastCtrl, this.translate, event);
   }
 
   async openLineLinkedItemsModal(line: BudgetLineItem, defaultType: BudgetLineType): Promise<void> {
@@ -3566,39 +3543,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   // ==========================================
 
   async fetchNbpEurRateForYear(year: number): Promise<{ rate: number; date: string } | null> {
-    let dateObj = new Date(year - 1, 11, 31, 12, 0, 0);
-    while (dateObj.getDay() === 0 || dateObj.getDay() === 6) {
-      dateObj.setDate(dateObj.getDate() - 1);
-    }
-
-    let attempts = 0;
-    while (attempts < 10) {
-      const y = dateObj.getFullYear();
-      const m = String(dateObj.getMonth() + 1).padStart(2, '0');
-      const d = String(dateObj.getDate()).padStart(2, '0');
-      const dateStr = `${y}-${m}-${d}`;
-
-      try {
-        const response = await fetch(`https://api.nbp.pl/api/exchangerates/rates/A/EUR/${dateStr}?format=JSON`);
-        if (response.ok) {
-          const data = await response.json();
-          if (data && data.rates && data.rates[0]) {
-            return {
-              rate: data.rates[0].mid,
-              date: dateStr
-            };
-          }
-        }
-      } catch (err) {
-        // ignore
-      }
-      dateObj.setDate(dateObj.getDate() - 1);
-      while (dateObj.getDay() === 0 || dateObj.getDay() === 6) {
-        dateObj.setDate(dateObj.getDate() - 1);
-      }
-      attempts++;
-    }
-    return null;
+    return fetchNbpRateBeforeDate('EUR', `${year}-01-01`);
   }
 
   async startEditingOpeningBalances(): Promise<void> {

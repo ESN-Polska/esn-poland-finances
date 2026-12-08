@@ -6,6 +6,7 @@ import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AdvanceRecord } from '@models/subledgers.model';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { AppService } from '../../../../app.service';
+import { copyCodeWithToast } from '../../utils/finances-drawer.util';
 import { FinancesService } from '../../../../services/finances.service';
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import {
@@ -441,30 +442,7 @@ export class BudgetLinkedItemsModalComponent implements OnInit, OnChanges {
   }
 
   public async copyCode(): Promise<void> {
-    const clean = (this.code || this.displayCodeLabel || '').trim();
-    if (!clean) return;
-    try {
-      if (navigator?.clipboard?.writeText) {
-        await navigator.clipboard.writeText(clean);
-      } else {
-        const textarea = document.createElement('textarea');
-        textarea.value = clean;
-        textarea.style.position = 'fixed';
-        textarea.style.opacity = '0';
-        document.body.appendChild(textarea);
-        textarea.select();
-        document.execCommand('copy');
-        document.body.removeChild(textarea);
-      }
-      const toast = await this.toastCtrl.create({
-        message: this.translate.instant('FINANCES.BUDGET.CODE_COPIED', { code: clean }),
-        duration: 1800,
-        color: 'success'
-      });
-      await toast.present();
-    } catch {
-      // Clipboard write unavailable
-    }
+    await copyCodeWithToast(this.code || this.displayCodeLabel, this.toastCtrl, this.translate);
   }
 
   public dismiss(): void {

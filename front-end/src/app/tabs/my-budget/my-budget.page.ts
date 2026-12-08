@@ -124,54 +124,18 @@ export class MyBudgetPage implements OnInit {
   }
 
   public async loadInitial(): Promise<void> {
-    const adminPreviewPreferred =
-      !this.previewAll &&
-      this.canPreviewAll &&
-      this.contextsService.isAdminPreviewEnabled('BUDGET') &&
-      Boolean(this.contextsService.currentContexts?.hasAnySubBudgets) &&
-      (this.contextsService.isIgnoringAssignedInPreview ||
-        (this.contextsService.currentContexts?.subBudgets?.length || 0) === 0);
-
-    if (adminPreviewPreferred) {
-      this.previewAll = true;
-    }
-
-    const cached = this.previewAll
-      ? this.contextsService.currentPreviewContexts
-      : !this.contextsService.isIgnoringAssignedInPreview
-        ? this.contextsService.currentContexts
-        : null;
-
-    if (cached) {
-      this.applySubBudgetContexts(cached.subBudgets || []);
-      this.loading = false;
-      if (this.subBudgets.length > 0) {
-        await this.loadItemsForSelection();
-      }
-      return;
-    }
-
-    this.loading = true;
     try {
-      let res = this.previewAll
-        ? await this.contextsService.fetchContexts({ previewAll: true })
-        : (await this.contextsService.ensureLoaded()) ||
-          (await this.contextsService.fetchContexts({ previewAll: false }));
-
-      const ignorePersonal = !this.previewAll && this.contextsService.isIgnoringAssignedInPreview;
-      let subBudgets = ignorePersonal ? [] : res.subBudgets || [];
-      if (
-        this.canPreviewAll &&
-        this.contextsService.isAdminPreviewEnabled('BUDGET') &&
-        !this.previewAll &&
-        subBudgets.length === 0 &&
-        res.hasAnySubBudgets
-      ) {
-        this.previewAll = true;
-        res = await this.contextsService.fetchContexts({ previewAll: true });
-        subBudgets = res.subBudgets || [];
-      }
-      this.applySubBudgetContexts(subBudgets);
+      const { items, previewAll } = await this.contextsService.loadPortalContexts<MeetingRecord>({
+        scope: 'BUDGET',
+        currentPreviewAll: this.previewAll,
+        hasAnyKey: 'hasAnySubBudgets',
+        listKey: 'subBudgets',
+        onBeforeFetch: () => {
+          this.loading = true;
+        }
+      });
+      this.previewAll = previewAll;
+      this.applySubBudgetContexts(items);
       this.loading = false;
       if (this.subBudgets.length > 0) {
         await this.loadItemsForSelection();
