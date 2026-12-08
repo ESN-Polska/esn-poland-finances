@@ -293,7 +293,10 @@
     "TITLE": "Pomoc",
     "ACTION_SEND": "Napisz wiadomość",
     "ACTION_COPY": "Kopiuj adres e-mail",
-    "EMAIL_COPIED": "Skopiowano adres e-mail do schowka!"
+    "EMAIL_COPIED": "Skopiowano adres e-mail do schowka!",
+    "SUBJECT_GUEST_INVITE": "Problem z zaproszeniem gościa",
+    "SUBJECT_APP_LOCKED": "Pytanie o blokadę aplikacji",
+    "SUBJECT_DEFAULT": "Zgłoszenie do wsparcia"
   },
   "CREDITS": {
     "APP_NAME": "ESN Poland Finances app",
@@ -466,6 +469,7 @@
     },
     "DELETE_CONFIRM_MSG": "Czy na pewno chcesz bezpowrotnie usunąć tę wersję roboczą wniosku?",
     "DELETE_SUCCESS": "Wersja robocza została usunięta.",
+    "DELETE_ERROR": "Nie udało się usunąć wniosku.",
     "DRAFT_SAVED_SUCCESS": "Wersja robocza została zapisana pomyślnie.",
     "SUBMITTED_SUCCESS": "Wniosek finansowy został pomyślnie złożony!",
     "RESUBMITTED_SUCCESS": "Wniosek został poprawiony i przesłany ponownie!",
@@ -698,6 +702,8 @@
     "RESET_ORGANISATION_LOGO_I": "Przywróci domyślne logo organizacji.",
     "TIMEZONE_OF_REFERENCE": "Strefa czasowa",
     "TIMEZONE_OF_REFERENCE_I": "Strefa czasowa używana do wyświetlania dat i terminów.",
+    "MAX_FILE_UPLOAD_SIZE_MB": "Maksymalny rozmiar załącznika (MB)",
+    "MAX_FILE_UPLOAD_SIZE_MB_I": "Maksymalny dozwolony rozmiar jednego przesyłanego pliku w megabajtach (od 1 do 500 MB; domyślnie: {{default}} MB).",
     "APP_LOCK_SECTION": "Blokada aplikacji",
     "APP_LOCK_SECTION_I": "Tymczasowo zablokuj platformę, aby uniemożliwić logowanie i wyświetlić komunikat o pracach technicznych.",
     "APP_LOCK": "Zablokuj aplikację",
@@ -1154,6 +1160,7 @@
     "EXPORTS_SELECT_ALL": "Zaznacz wszystkie",
     "EXPORTS_DESELECT_ALL": "Odznacz wszystkie",
     "EXPORTS_RESET_CONFIRM": "Czy na pewno chcesz przywrócić domyślne ustawienia eksportu, wybrane kolumny, ich kolejność oraz domyślne nagłówki?",
+    "EXPORTS_NO_COLUMNS": "(Brak kolumn wybranych do eksportu)",
     "EXPORTS_HEADER_EN": "Angielski",
     "EXPORTS_HEADER_PL": "Polski",
     "EXPORTS_CUSTOM_HEADER": "Własny nagłówek",
@@ -1671,7 +1678,10 @@
       "DELETE_TITLE": "Usuń z bufora",
       "DELETE_CONFIRM": "Czy na pewno usunąć plik {{name}} z bufora dokumentów?",
       "BACK_TO_INBOX_LIST": "Lista bufora",
-      "ALL_REVIEWED_MSG": "Wszystkie dokumenty z bufora zostały przejrzane."
+      "ALL_REVIEWED_MSG": "Wszystkie dokumenty z bufora zostały przejrzane.",
+      "OCR_IN_PROGRESS_ERR": "Zadanie OCR jest w trakcie wykonywania — spróbuj ponownie.",
+      "OCR_ERROR": "Błąd OCR",
+      "UPLOAD_ERROR": "Błąd przesyłania"
     },
     "DOCUMENTS": {
       "TITLE": "Rejestr faktur i dokumentów kosztowych",
@@ -1694,6 +1704,7 @@
       "KSEF_SYNC_SUCCESS": "Synchronizacja KSeF zakończona: {{created}} nowych, {{updated}} zaktualizowanych, {{skipped}} pominiętych.",
       "KSEF_SYNC_PARTIAL": "Pobrano partię z KSeF: {{created}} nowych, {{updated}} zaktualizowanych, {{skipped}} pominiętych. Osiągnięto limit zapytań KSeF/czasu — uruchom ponownie za ~{{seconds}}s lub poczekaj na automatyczną synchronizację.",
       "KSEF_SYNC_ERROR": "Błąd podczas synchronizacji z KSeF.",
+      "KSEF_SYNC_TIMEOUT": "Przekroczono czas oczekiwania na zakończenie synchronizacji KSeF.",
       "FILTER_CODE_NOTICE": "Filtrowanie wg kodu pozycji budżetowej: {{code}}",
       "SHOW_ALL": "Pokaż wszystkie dokumenty",
       "COL_DATE": "Data wyst.",

@@ -293,7 +293,10 @@
     "TITLE": "Support",
     "ACTION_SEND": "Send Email",
     "ACTION_COPY": "Copy Email Address",
-    "EMAIL_COPIED": "Email address copied to clipboard!"
+    "EMAIL_COPIED": "Email address copied to clipboard!",
+    "SUBJECT_GUEST_INVITE": "Guest Invitation Issue",
+    "SUBJECT_APP_LOCKED": "Application Locked Inquiry",
+    "SUBJECT_DEFAULT": "Support Request"
   },
   "CREDITS": {
     "APP_NAME": "ESN Poland Finances app",
@@ -466,6 +469,7 @@
     },
     "DELETE_CONFIRM_MSG": "Are you sure you want to permanently delete this draft request? This action cannot be undone.",
     "DELETE_SUCCESS": "Draft request deleted.",
+    "DELETE_ERROR": "Failed to delete request.",
     "DRAFT_SAVED_SUCCESS": "Draft saved successfully.",
     "SUBMITTED_SUCCESS": "Financial request submitted successfully!",
     "RESUBMITTED_SUCCESS": "Financial request updated and resubmitted successfully!",
@@ -698,6 +702,8 @@
     "RESET_ORGANISATION_LOGO_I": "This will reset the organisation logo to the default one.",
     "TIMEZONE_OF_REFERENCE": "Timezone of reference",
     "TIMEZONE_OF_REFERENCE_I": "This timezone will be used to display dates and deadlines.",
+    "MAX_FILE_UPLOAD_SIZE_MB": "Max attachment upload size (MB)",
+    "MAX_FILE_UPLOAD_SIZE_MB_I": "Maximum allowed file size per uploaded attachment in megabytes (1 to 500 MB; default: {{default}} MB).",
     "APP_LOCK_SECTION": "Application locking",
     "APP_LOCK_SECTION_I": "Temporarily lock the platform to prevent logins and display an announcement or maintenance notice.",
     "APP_LOCK": "Lock application",
@@ -1154,6 +1160,7 @@
     "EXPORTS_SELECT_ALL": "Select all",
     "EXPORTS_DESELECT_ALL": "Deselect all",
     "EXPORTS_RESET_CONFIRM": "Are you sure you want to reset all export settings, column selections, ordering, and custom headers to system defaults?",
+    "EXPORTS_NO_COLUMNS": "(No columns selected for export)",
     "EXPORTS_HEADER_EN": "English",
     "EXPORTS_HEADER_PL": "Polish",
     "EXPORTS_CUSTOM_HEADER": "Custom header",
@@ -1671,7 +1678,10 @@
       "DELETE_TITLE": "Remove from inbox",
       "DELETE_CONFIRM": "Remove {{name}} from Document Inbox?",
       "BACK_TO_INBOX_LIST": "Inbox list",
-      "ALL_REVIEWED_MSG": "All items in the Document Inbox have been reviewed."
+      "ALL_REVIEWED_MSG": "All items in the Document Inbox have been reviewed.",
+      "OCR_IN_PROGRESS_ERR": "OCR job is still running — please retry.",
+      "OCR_ERROR": "OCR error",
+      "UPLOAD_ERROR": "Upload error"
     },
     "DOCUMENTS": {
       "TITLE": "Invoices & Cost Documents Registry",
@@ -1694,6 +1704,7 @@
       "KSEF_SYNC_SUCCESS": "KSeF sync complete: {{created}} created, {{updated}} updated, {{skipped}} skipped.",
       "KSEF_SYNC_PARTIAL": "KSeF batch synced: {{created}} created, {{updated}} updated, {{skipped}} skipped. KSeF rate/time limit reached — run again in ~{{seconds}}s or let background sync finish.",
       "KSEF_SYNC_ERROR": "Failed to synchronise with KSeF.",
+      "KSEF_SYNC_TIMEOUT": "Timed out waiting for background KSeF sync to finish.",
       "FILTER_CODE_NOTICE": "Filtering by budget line code: {{code}}",
       "SHOW_ALL": "Show all documents",
       "COL_DATE": "Issue date",
