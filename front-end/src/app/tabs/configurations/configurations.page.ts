@@ -1464,7 +1464,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async changeMaxFileUploadSizeMB(): Promise<void> {
-    if (!this.canModifyOptions()) return;
+    if (!this.canModifyRequestsConfig()) return;
     const currentVal = this.app.getMaxFileUploadSizeMB();
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('CONFIGURATIONS.MAX_FILE_UPLOAD_SIZE_MB'),
@@ -1508,7 +1508,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async resetMaxFileUploadSizeMB(): Promise<void> {
-    if (!this.canModifyOptions() || this.configurations.maxFileUploadSizeMB === undefined) return;
+    if (!this.canModifyRequestsConfig() || this.configurations.maxFileUploadSizeMB === undefined) return;
     const updated = new Configurations(this.configurations);
     updated.maxFileUploadSizeMB = undefined;
     await this.updateConfigurations(updated);

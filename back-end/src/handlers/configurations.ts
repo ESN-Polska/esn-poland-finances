@@ -725,7 +725,6 @@ class ConfigurationsRC extends ResourceController {
       'forcedLanguage',
       'numberFormatMode',
       'dateFormat',
-      'maxFileUploadSizeMB',
       'oauthRoleOptions',
       'appLocked',
       'appLockedAt',
@@ -743,7 +742,8 @@ class ConfigurationsRC extends ResourceController {
     ];
 
     const requestsFields = [
-      'requestsConfig'
+      'requestsConfig',
+      'maxFileUploadSizeMB'
     ];
 
     const financesFields = [
