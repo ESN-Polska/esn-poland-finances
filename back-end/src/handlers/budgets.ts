@@ -266,6 +266,10 @@ class BudgetsRC extends ResourceController {
       budget.amendments = [];
       budget.draftAmendment = null;
     } else if ((budget.status === 'ADOPTED' || budget.status === 'AMENDED') && budget.resolutionNumber) {
+      const preservedRemoved = Array.isArray(budget.draftRemovedPrevYearLines) && budget.draftRemovedPrevYearLines.length > 0
+        ? JSON.parse(JSON.stringify(budget.draftRemovedPrevYearLines))
+        : undefined;
+      budget.draftRemovedPrevYearLines = [];
       if (!budget.initialResolutionNumber) {
         budget.initialResolutionNumber = budget.resolutionNumber;
         budget.initialAdoptedDate = budget.adoptedDate;
@@ -278,7 +282,8 @@ class BudgetsRC extends ResourceController {
           'Initial budget adoption',
           '',
           undefined,
-          this.user?.userId || ''
+          this.user?.userId || '',
+          preservedRemoved
         );
       }
     }

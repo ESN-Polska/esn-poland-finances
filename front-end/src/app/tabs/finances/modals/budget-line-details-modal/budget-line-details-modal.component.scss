@@ -158,6 +158,23 @@
   color: #4f46e5;
 }
 
+.removedDraftBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(239, 68, 68, 0.14);
+  color: #b91c1c;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+
+  ion-icon {
+    font-size: 0.78rem;
+  }
+}
+
 .catContextText {
   font-size: 0.76rem;
   color: var(--ion-color-step-500, #64748b);

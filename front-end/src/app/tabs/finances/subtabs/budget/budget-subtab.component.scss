@@ -2755,6 +2755,25 @@ body.dark {
   }
 }
 
+.categoryAccordion.markedForRemoval {
+  border-color: rgba(239, 68, 68, 0.3);
+
+  .categoryHeaderBar {
+    background: rgba(239, 68, 68, 0.06);
+
+    .categoryNumberBadge,
+    .categoryName {
+      text-decoration: line-through;
+      opacity: 0.72;
+    }
+
+    .cellNum {
+      text-decoration: line-through;
+      opacity: 0.65;
+    }
+  }
+}
+
 /* Dark mode overrides for new elements */
 :host-context(body.dark),
 :host-context(.dark),
@@ -2901,6 +2920,10 @@ body.dark {
 
   .groupBlock.markedForRemoval > .groupBar {
     background: rgba(239, 68, 68, 0.11);
+  }
+
+  .categoryAccordion.markedForRemoval .categoryHeaderBar {
+    background: rgba(239, 68, 68, 0.1);
   }
 }
 

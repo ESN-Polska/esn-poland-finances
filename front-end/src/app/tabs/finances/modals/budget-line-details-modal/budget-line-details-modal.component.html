@@ -59,6 +59,10 @@
         <span class="groupKindBadge" *ngIf="isGroupMode">
           {{ 'FINANCES.BUDGET.GROUP_LABEL' | translate }}
         </span>
+        <span class="removedDraftBadge" *ngIf="isRemovedPrevYear">
+          <ion-icon name="remove-circle-outline"></ion-icon>
+          {{ 'FINANCES.BUDGET.DRAFT_REMOVED_BADGE' | translate }}
+        </span>
         <button
           *ngIf="!isGroupMode && targetCode"
           type="button"
@@ -107,6 +111,32 @@
         <span class="lineSubtitle" *ngIf="secondaryName">{{ secondaryName }}</span>
       </div>
 
+      <div class="metricsGrid" *ngIf="isRemovedPrevYear && prevYearComparison as prevComp; else standardMetricsGrid">
+        <div class="metricBox">
+          <span class="metricLbl">{{ 'FINANCES.BUDGET.PREV_YEAR_PLAN_LBL' | translate:{ year: prevComp.prevYear } }}</span>
+          <strong class="metricVal">{{ prevComp.prevPlanned | financeNumber:{ currency: 'PLN' } }}</strong>
+        </div>
+        <div class="metricBox">
+          <span class="metricLbl">{{ 'FINANCES.BUDGET.PREV_YEAR_EXEC_LBL' | translate:{ year: prevComp.prevYear } }}</span>
+          <strong class="metricVal">{{ prevComp.prevActual | financeNumber:{ currency: 'PLN' } }}</strong>
+        </div>
+        <div class="metricBox">
+          <span class="metricLbl">{{ 'FINANCES.BUDGET.DRAFT_YEAR_PLAN_LBL' | translate:{ year: year } }}</span>
+          <strong class="metricVal">{{ 0 | financeNumber:{ currency: 'PLN' } }}</strong>
+        </div>
+        <div class="metricBox">
+          <span class="metricLbl">{{ 'FINANCES.BUDGET.COL_VS_PREV_YEAR' | translate:{ year: prevComp.prevYear } }}</span>
+          <strong
+            class="metricVal"
+            [class.favorable]="isDeltaFavorable(prevComp.diff)"
+            [class.unfavorable]="isDeltaUnfavorable(prevComp.diff)"
+          >
+            {{ prevComp.diff | financeNumber:{ currency: 'PLN', forceSign: true } }}
+          </strong>
+        </div>
+      </div>
+
+      <ng-template #standardMetricsGrid>
       <div class="metricsGrid">
         <div class="metricBox">
           <span class="metricLbl">{{ 'FINANCES.BUDGET.COL_PLANNED' | translate }}</span>
@@ -136,6 +166,7 @@
           </strong>
         </div>
       </div>
+      </ng-template>
     </div>
 
     <!-- Justification, Descriptions & Internal Notes Card -->

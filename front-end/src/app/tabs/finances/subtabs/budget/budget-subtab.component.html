@@ -129,6 +129,9 @@
         [validateCodeFn]="desktopLineDetailsProps?.validateCodeFn"
         [onSaveCodeRename]="desktopLineDetailsProps?.onSaveCodeRename"
         [onSaveMetadata]="desktopLineDetailsProps?.onSaveMetadata"
+        [isRemovedPrevYear]="!!desktopLineDetailsProps?.isRemovedPrevYear"
+        [prevYearComparison]="desktopLineDetailsProps?.prevYearComparison"
+        [initialEditMetadata]="!!desktopLineDetailsProps?.initialEditMetadata"
         (openLinkedItemsRequested)="onDesktopDetailsOpenLinkedItems()"
         (closedPanel)="onDesktopPanelClosed($event)"
       ></app-budget-line-details-modal>
@@ -823,7 +826,62 @@
         </div>
       </div>
 
-      <div class="emptyCategoriesMsg" *ngIf="filteredCategories.length === 0">
+      <!-- Virtual Removed Previous-Year Categories (First Draft / Initial Snapshot Comparison) -->
+      <div
+        *ngFor="let vCat of filteredRemovedCategories"
+        class="categoryAccordionWrapper removedCategoryWrapper"
+      >
+        <div class="categoryAccordion markedForRemoval" [class.isCollapsed]="isRemovedCategoryCollapsed(vCat)">
+          <div class="categoryScrollWrapper">
+            <div
+              class="categoryHeaderBar"
+              [class.isCollapsed]="isRemovedCategoryCollapsed(vCat)"
+              (click)="toggleRemovedCategoryCollapse(vCat)"
+            >
+              <div class="catTitleRow">
+                <span class="catDragHandle" *ngIf="canModifyStructure"></span>
+                <ion-icon
+                  class="collapseToggleIcon"
+                  [name]="isRemovedCategoryCollapsed(vCat) ? 'chevron-forward-outline' : 'chevron-down-outline'"
+                ></ion-icon>
+                <span class="categoryNumberBadge">{{ vCat.number || '—' }}</span>
+                <span class="categoryName">{{ (app.currentLanguage === 'en' ? vCat.name.en : vCat.name.pl) || vCat.name.pl || vCat.name.en }}</span>
+                <span class="removePendingBadge">
+                  <ion-icon name="remove-circle-outline"></ion-icon>
+                  {{ 'FINANCES.BUDGET.DRAFT_REMOVED_BADGE' | translate }}
+                </span>
+              </div>
+
+              <ng-container *ngTemplateOutlet="summaryMetricsCells; context: { metrics: getRemovedCategoryMetrics(vCat), lineType: 'REVENUE', forceSign: true, showSubLabels: isRemovedCategoryCollapsed(vCat) }"></ng-container>
+
+              <div class="cellActions">
+                <div class="actionButtonsRow" *ngIf="canModifyStructure && isFirstDraft" (click)="$event.stopPropagation()">
+                  <ion-button
+                    fill="clear"
+                    size="small"
+                    color="warning"
+                    (click)="restoreRemovedPrevYearCategory(vCat, $event)"
+                    [title]="'FINANCES.BUDGET.RESTORE_PREV_YEAR_CATEGORY_BTN' | translate:{ year: previousYearNumber }"
+                  >
+                    <ion-icon slot="icon-only" name="arrow-undo-outline"></ion-icon>
+                  </ion-button>
+                </div>
+              </div>
+            </div>
+
+            <div class="categoryContentBody" *ngIf="!isRemovedCategoryCollapsed(vCat)">
+              <ng-container *ngIf="vCat.revenues && selectedTypeFilter !== 'EXPENSE'">
+                <ng-container *ngTemplateOutlet="removedSectionBlock; context: { vCat: vCat, vSec: vCat.revenues, secType: 'REVENUE', ancestorMatched: getRemovedCategoryDirectMatch(vCat) }"></ng-container>
+              </ng-container>
+              <ng-container *ngIf="vCat.expenses && selectedTypeFilter !== 'REVENUE'">
+                <ng-container *ngTemplateOutlet="removedSectionBlock; context: { vCat: vCat, vSec: vCat.expenses, secType: 'EXPENSE', ancestorMatched: getRemovedCategoryDirectMatch(vCat) }"></ng-container>
+              </ng-container>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="emptyCategoriesMsg" *ngIf="filteredCategories.length === 0 && filteredRemovedCategories.length === 0">
         <ion-icon *ngIf="hasActiveFilters" name="search-outline"></ion-icon>
         <p *ngIf="!hasActiveFilters">{{ 'FINANCES.BUDGET.NO_CATEGORIES' | translate }}</p>
         <p *ngIf="hasActiveFilters">{{ 'COMMON.NO_SEARCH_RESULTS' | translate }}</p>
@@ -1299,7 +1357,7 @@
             (cdkDropListDropped)="onDropSectionItem(section, $event)"
             class="sectionDropList"
           >
-            <div class="emptySectionMsg" *ngIf="section.items?.length === 0">
+            <div class="emptySectionMsg" *ngIf="section.items?.length === 0 && !hasRemovedItemsForContainer(section)">
               <p>{{ 'FINANCES.BUDGET.NO_ITEMS_IN_SECTION' | translate }}</p>
               <div class="emptySecBtnRow" *ngIf="canModifyStructure">
                 <ion-button
@@ -1323,7 +1381,7 @@
               </div>
             </div>
 
-            <ng-container *ngIf="section.items?.length">
+            <ng-container *ngIf="section.items?.length || hasRemovedItemsForContainer(section)">
               <ng-container *ngTemplateOutlet="columnsHeaderRow"></ng-container>
             </ng-container>
 
@@ -1344,6 +1402,19 @@
                 <div *ngIf="isGroup(item)" class="groupItemWrapper">
                   <ng-container *ngTemplateOutlet="groupNode; context: { group: asGroup(item), parentContainer: section, category: category, secType: secType, level: 0, dragHost: dragSectionItem, ancestorMatched: false }"></ng-container>
                 </div>
+              </div>
+            </ng-container>
+
+            <!-- Previous-year lines & groups removed from this section in draft -->
+            <ng-container *ngFor="let rLine of getRemovedDirectLines(section)">
+              <div *ngIf="isRemovedLineVisible(rLine, false, category)" class="standaloneLineRowWrapper">
+                <ng-container *ngTemplateOutlet="removedLineRow; context: { entry: rLine, containerMarkedForRemoval: false }"></ng-container>
+              </div>
+            </ng-container>
+
+            <ng-container *ngFor="let rGrp of getRemovedSubgroups(section)">
+              <div *ngIf="isRemovedGroupVisible(rGrp, false, category)" class="groupItemWrapper">
+                <ng-container *ngTemplateOutlet="removedGroupNode; context: { vGrp: rGrp, level: 0, containerMarkedForRemoval: false, ancestorMatched: false, category: category }"></ng-container>
               </div>
             </ng-container>
           </div>
@@ -1509,7 +1580,7 @@
           class="groupDropList"
         >
           <!-- Empty items in group -->
-          <div class="emptyLinesInGroup" *ngIf="!group.items || group.items.length === 0">
+          <div class="emptyLinesInGroup" *ngIf="(!group.items || group.items.length === 0) && !hasRemovedItemsForContainer(group)">
             <p>{{ 'FINANCES.BUDGET.NO_ITEMS_IN_GROUP' | translate }}</p>
             <div class="emptyGrpBtnRow" *ngIf="canModifyStructure">
               <ion-button
@@ -1551,6 +1622,25 @@
               <div *ngIf="isGroup(child)" class="nestedGroupItemWrapper">
                 <ng-container *ngTemplateOutlet="groupNode; context: { group: asGroup(child), parentContainer: group, category: category, secType: secType, level: level + 1, dragHost: dragGroupChild, ancestorMatched: isGroupSearchExpanded(category, group, ancestorMatched) }"></ng-container>
               </div>
+            </div>
+          </ng-container>
+
+          <!-- Previous-year lines & subgroups removed from this group in draft -->
+          <ng-container *ngFor="let rLine of getRemovedDirectLines(group)">
+            <div
+              *ngIf="isRemovedLineVisible(rLine, isGroupSearchExpanded(category, group, ancestorMatched), category)"
+              class="groupLineRowWrapper"
+            >
+              <ng-container *ngTemplateOutlet="removedLineRow; context: { entry: rLine, containerMarkedForRemoval: (isAmending && !!group.markedForRemoval) }"></ng-container>
+            </div>
+          </ng-container>
+
+          <ng-container *ngFor="let rGrp of getRemovedSubgroups(group)">
+            <div
+              *ngIf="isRemovedGroupVisible(rGrp, isGroupSearchExpanded(category, group, ancestorMatched), category)"
+              class="nestedGroupItemWrapper"
+            >
+              <ng-container *ngTemplateOutlet="removedGroupNode; context: { vGrp: rGrp, level: level + 1, containerMarkedForRemoval: (isAmending && !!group.markedForRemoval), ancestorMatched: isGroupSearchExpanded(category, group, ancestorMatched), category: category }"></ng-container>
             </div>
           </ng-container>
         </div>
@@ -1840,6 +1930,260 @@
               >
                 <ion-icon slot="icon-only" name="arrow-undo-outline"></ion-icon>
               </ion-button>
+            </ng-container>
+          </div>
+        </div>
+      </div>
+    </ng-template>
+
+    <!-- ========================================== -->
+    <!-- REUSABLE TEMPLATE: REMOVED PREV-YEAR ROW   -->
+    <!-- ========================================== -->
+    <ng-template
+      #removedLineRow
+      let-entry="entry"
+      let-containerMarkedForRemoval="containerMarkedForRemoval"
+    >
+      <div
+        class="budgetLineRow markedForRemoval removedPrevYearRow"
+        [id]="'removed-line-' + entry.prevLine.code"
+        [class.highlightedRow]="highlightedLineCode === entry.prevLine.code"
+        [class.activeDesktopRow]="isDesktopWorkspaceOpen && activeDesktopBudgetCode === entry.prevLine.code"
+      >
+        <div class="cellDragHandle" *ngIf="canModifyStructure"></div>
+
+        <div class="cellLineNum">
+          <span class="lineNumberBadge">—</span>
+        </div>
+
+        <div class="cellCode">
+          <button
+            type="button"
+            class="lineCodeTag clickableCode"
+            [class.is-truncated]="isCodeTruncated(entry.prevLine.code)"
+            (click)="copyBudgetCode(entry.prevLine.code, $event)"
+            [title]="'FINANCES.BUDGET.COPY_CODE_TITLE' | translate:{ code: entry.prevLine.code }"
+          >{{ entry.prevLine.code || '—' }}</button>
+        </div>
+
+        <div class="cellName">
+          <div class="lineName">
+            <span class="lineNameLabel">{{ (app.currentLanguage === 'en' ? entry.prevLine.name.en : entry.prevLine.name.pl) || entry.prevLine.name.pl || entry.prevLine.name.en }}</span>
+            <span class="amendDiffBadge removed">
+              <ion-icon name="remove-circle-outline"></ion-icon>
+              <span>
+                {{ 'FINANCES.BUDGET.DRAFT_REMOVED_BADGE' | translate }} ({{ entry.diff | financeNumber:{ currency: 'PLN', forceSign: true } }})
+              </span>
+            </span>
+          </div>
+          <div
+            class="lineDesc"
+            *ngIf="entry.displayLine.notes || entry.displayLine.description?.pl || entry.displayLine.description?.en"
+          >
+            {{ entry.displayLine.notes || (app.currentLanguage === 'en' ? entry.displayLine.description?.en : entry.displayLine.description?.pl) || entry.displayLine.description?.pl || entry.displayLine.description?.en }}
+          </div>
+        </div>
+
+        <div class="cellNum cellPlanned" *ngIf="showAmendmentColumns">
+          <span class="cellMobileLabel">{{ 'FINANCES.BUDGET.COL_PLANNED' | translate }}:</span>
+          <span>{{ 0 | financeNumber }}</span>
+        </div>
+
+        <ng-container *ngTemplateOutlet="prevYearCompCell; context: { comp: getRemovedLineComp(entry) }"></ng-container>
+
+        <div class="cellNum cellAmendments" *ngIf="showAmendmentColumns">
+          <span class="cellMobileLabel">{{ 'FINANCES.BUDGET.COL_AMENDMENTS' | translate }}:</span>
+          <span>-</span>
+        </div>
+
+        <div class="cellNum cellCurrentPlan">
+          <span class="cellMobileLabel">{{ 'COMMON.PLAN' | translate }}:</span>
+          <strong>{{ 0 | financeNumber }}</strong>
+        </div>
+
+        <div class="cellNum cellActual">
+          <span class="cellMobileLabel">{{ 'COMMON.EXECUTION' | translate }}:</span>
+          <strong>{{ 0 | financeNumber }}</strong>
+        </div>
+
+        <ng-container *ngTemplateOutlet="pctMeterCell; context: { pct: 0 }"></ng-container>
+
+        <div class="cellActions">
+          <div class="actionButtonsRow">
+            <ion-button
+              fill="clear"
+              size="small"
+              class="jumpBtn"
+              (click)="openLineLinkedItemsModal(entry.displayLine, entry.type)"
+              [title]="'FINANCES.BUDGET.VIEW_LINKED_ITEMS_TITLE' | translate"
+            >
+              <ion-icon slot="icon-only" name="layers-outline"></ion-icon>
+            </ion-button>
+
+            <ion-button
+              fill="clear"
+              size="small"
+              class="jumpBtn"
+              (click)="openRemovedPrevYearLineDetails(entry, false, $event)"
+              [title]="'FINANCES.BUDGET.LINE_DETAILS_TITLE' | translate"
+            >
+              <ion-icon slot="icon-only" name="information-circle-outline"></ion-icon>
+            </ion-button>
+
+            <ion-button
+              *ngIf="canModifyStructure && isFirstDraft"
+              fill="clear"
+              size="small"
+              color="medium"
+              (click)="openRemovedPrevYearLineDetails(entry, true, $event)"
+              [title]="'FINANCES.BUDGET.EDIT_DESC_NOTES_BTN' | translate"
+            >
+              <ion-icon slot="icon-only" name="create-outline"></ion-icon>
+            </ion-button>
+
+            <ion-button
+              *ngIf="canModifyStructure && isFirstDraft && !containerMarkedForRemoval"
+              fill="clear"
+              size="small"
+              color="warning"
+              (click)="restoreRemovedPrevYearLine(entry, $event)"
+              [title]="'FINANCES.BUDGET.RESTORE_PREV_YEAR_LINE_BTN' | translate:{ year: previousYearNumber }"
+            >
+              <ion-icon slot="icon-only" name="arrow-undo-outline"></ion-icon>
+            </ion-button>
+          </div>
+        </div>
+      </div>
+    </ng-template>
+
+    <!-- ========================================== -->
+    <!-- REUSABLE TEMPLATE: REMOVED PREV-YEAR GROUP -->
+    <!-- ========================================== -->
+    <ng-template
+      #removedGroupNode
+      let-vGrp="vGrp"
+      let-level="level"
+      let-containerMarkedForRemoval="containerMarkedForRemoval"
+      let-ancestorMatched="ancestorMatched"
+      let-category="category"
+    >
+      <div
+        class="groupBlock markedForRemoval"
+        [class.nestedGroupBlock]="level > 0"
+        [class.isCollapsed]="isRemovedGroupCollapsed(vGrp)"
+      >
+        <div
+          class="groupBar"
+          [class.isCollapsed]="isRemovedGroupCollapsed(vGrp)"
+          (click)="toggleRemovedGroupCollapse(vGrp)"
+        >
+          <div class="groupInfo">
+            <span class="itemDragHandle" *ngIf="canModifyStructure"></span>
+            <ion-icon
+              class="collapseToggleIcon"
+              [name]="isRemovedGroupCollapsed(vGrp) ? 'chevron-forward-outline' : 'chevron-down-outline'"
+            ></ion-icon>
+            <span class="groupNumberBadge">{{ vGrp.number || '—' }}</span>
+            <div class="groupTitleStack">
+              <span class="groupName">
+                {{ (app.currentLanguage === 'en' ? vGrp.name.en : vGrp.name.pl) || vGrp.name.pl || vGrp.name.en }}
+                <span class="removePendingBadge">
+                  <ion-icon name="remove-circle-outline"></ion-icon>
+                  {{ 'FINANCES.BUDGET.DRAFT_REMOVED_BADGE' | translate }}
+                </span>
+              </span>
+            </div>
+          </div>
+
+          <ng-container *ngTemplateOutlet="summaryMetricsCells; context: { metrics: getRemovedGroupMetrics(vGrp), lineType: vGrp.secType }"></ng-container>
+
+          <div class="cellActions">
+            <div class="actionButtonsRow" (click)="$event.stopPropagation()">
+              <ion-button
+                *ngIf="canModifyStructure && isFirstDraft && !containerMarkedForRemoval"
+                fill="clear"
+                size="small"
+                color="warning"
+                (click)="restoreRemovedPrevYearGroup(vGrp, $event)"
+                [title]="'FINANCES.BUDGET.RESTORE_PREV_YEAR_GROUP_BTN' | translate:{ year: previousYearNumber }"
+              >
+                <ion-icon slot="icon-only" name="arrow-undo-outline"></ion-icon>
+              </ion-button>
+            </div>
+          </div>
+        </div>
+
+        <div *ngIf="!isRemovedGroupCollapsed(vGrp)" class="groupDropList">
+          <ng-container *ngFor="let rLine of vGrp.removedLines">
+            <div
+              *ngIf="isRemovedLineVisible(rLine, isRemovedGroupSearchExpanded(vGrp, ancestorMatched, category), category)"
+              class="groupLineRowWrapper"
+            >
+              <ng-container *ngTemplateOutlet="removedLineRow; context: { entry: rLine, containerMarkedForRemoval: true }"></ng-container>
+            </div>
+          </ng-container>
+
+          <ng-container *ngFor="let subGrp of vGrp.removedSubgroups">
+            <div
+              *ngIf="isRemovedGroupVisible(subGrp, isRemovedGroupSearchExpanded(vGrp, ancestorMatched, category), category)"
+              class="nestedGroupItemWrapper"
+            >
+              <ng-container *ngTemplateOutlet="removedGroupNode; context: { vGrp: subGrp, level: level + 1, containerMarkedForRemoval: true, ancestorMatched: isRemovedGroupSearchExpanded(vGrp, ancestorMatched, category), category: category }"></ng-container>
+            </div>
+          </ng-container>
+        </div>
+      </div>
+    </ng-template>
+
+    <!-- ========================================== -->
+    <!-- REUSABLE TEMPLATE: REMOVED SECTION BLOCK   -->
+    <!-- ========================================== -->
+    <ng-template
+      #removedSectionBlock
+      let-vCat="vCat"
+      let-vSec="vSec"
+      let-secType="secType"
+      let-ancestorMatched="ancestorMatched"
+    >
+      <div
+        class="sectionContainer"
+        [class.revenuesSection]="secType === 'REVENUE'"
+        [class.expensesSection]="secType === 'EXPENSE'"
+      >
+        <div class="sectionScrollWrapper">
+          <div
+            class="sectionHeaderBar"
+            [class.revHeaderBar]="secType === 'REVENUE'"
+            [class.expHeaderBar]="secType === 'EXPENSE'"
+          >
+            <div class="secTitleGroup">
+              <span
+                class="secBadge"
+                [class.revBadge]="secType === 'REVENUE'"
+                [class.expBadge]="secType === 'EXPENSE'"
+              >
+                {{ vCat.number || '—' }}.{{ secType === 'REVENUE' ? 'A' : 'B' }}
+                {{ (secType === 'REVENUE' ? 'COMMON.REVENUES' : 'COMMON.EXPENSES') | translate }}
+              </span>
+            </div>
+
+            <ng-container *ngTemplateOutlet="summaryMetricsCells; context: { metrics: getRemovedSectionMetrics(vSec), lineType: secType, showSubLabels: false }"></ng-container>
+            <div class="cellActions"></div>
+          </div>
+
+          <div class="sectionDropList">
+            <ng-container *ngTemplateOutlet="columnsHeaderRow"></ng-container>
+
+            <ng-container *ngFor="let rLine of vSec.directRemovedLines">
+              <div *ngIf="isRemovedLineVisible(rLine, ancestorMatched)" class="standaloneLineRowWrapper">
+                <ng-container *ngTemplateOutlet="removedLineRow; context: { entry: rLine, containerMarkedForRemoval: true }"></ng-container>
+              </div>
+            </ng-container>
+
+            <ng-container *ngFor="let rGrp of vSec.removedGroups">
+              <div *ngIf="isRemovedGroupVisible(rGrp, ancestorMatched)" class="groupItemWrapper">
+                <ng-container *ngTemplateOutlet="removedGroupNode; context: { vGrp: rGrp, level: 0, containerMarkedForRemoval: true, ancestorMatched: ancestorMatched, category: undefined }"></ng-container>
+              </div>
             </ng-container>
           </div>
         </div>

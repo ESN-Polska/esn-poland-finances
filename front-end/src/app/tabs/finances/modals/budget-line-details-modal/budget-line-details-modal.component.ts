@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, OnChanges, Output, SimpleChanges, inject } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import {
@@ -32,7 +32,7 @@ export interface LineAmendmentEntry {
   templateUrl: './budget-line-details-modal.component.html',
   styleUrls: ['./budget-line-details-modal.component.scss']
 })
-export class BudgetLineDetailsModalComponent implements OnChanges, FinancesDrawerEditor {
+export class BudgetLineDetailsModalComponent implements OnInit, OnChanges, FinancesDrawerEditor {
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
   private translate = inject(TranslateService);
@@ -62,6 +62,14 @@ export class BudgetLineDetailsModalComponent implements OnChanges, FinancesDrawe
     newCode: string
   ) => Promise<void | { budget?: AnnualBudget | null; line?: BudgetLineItem }>;
   @Input() embeddedMode: boolean = false;
+  @Input() isRemovedPrevYear: boolean = false;
+  @Input() prevYearComparison?: {
+    prevYear: number;
+    prevPlanned: number;
+    prevActual: number;
+    diff: number;
+  } | null;
+  @Input() initialEditMetadata: boolean = false;
 
   @Output() openLinkedItemsRequested = new EventEmitter<void>();
   @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean }>();
@@ -76,16 +84,26 @@ export class BudgetLineDetailsModalComponent implements OnChanges, FinancesDrawe
   public savingCode: boolean = false;
   public codeDraft: string = '';
 
+  ngOnInit(): void {
+    if (this.initialEditMetadata && this.canEditNotes && this.activeNode) {
+      this.startEditingMetadata();
+    }
+  }
+
   ngOnChanges(changes: SimpleChanges): void {
     if (
       (changes['line'] && !changes['line'].firstChange) ||
       (changes['group'] && !changes['group'].firstChange) ||
-      (changes['year'] && !changes['year'].firstChange)
+      (changes['year'] && !changes['year'].firstChange) ||
+      (changes['initialEditMetadata'] && !changes['initialEditMetadata'].firstChange)
     ) {
       this.editingMetadata = false;
       this.editingCode = false;
       this.savingMetadata = false;
       this.savingCode = false;
+      if (this.initialEditMetadata && this.canEditNotes && this.activeNode) {
+        this.startEditingMetadata();
+      }
     }
   }
 

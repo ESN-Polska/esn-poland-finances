@@ -176,6 +176,10 @@ export class BudgetExportModalComponent implements OnInit {
       const budgetOrgName = this.app.configurations?.financesConfig?.budgetOrganisationName;
       const prevBudgetToCompare =
         this.exportType === 'BUDGET' && this.compareWithPreviousYear ? this.previousYearBudget : null;
+      const removedOverrides =
+        this.budget?.status === 'DRAFT'
+          ? this.budget?.draftRemovedPrevYearLines
+          : this.budget?.versionHistory?.find((s) => s.type === 'INITIAL_ADOPTION')?.removedPrevYearLines;
 
       if (this.exportFormat === 'EXCEL') {
         const { content, filename } = generateBudgetCsvContent(
@@ -189,7 +193,8 @@ export class BudgetExportModalComponent implements OnInit {
           dateFormat,
           budgetOrgName,
           prevBudgetToCompare,
-          this.includeOpeningBalance
+          this.includeOpeningBalance,
+          removedOverrides
         );
         downloadCsvFile(content, filename);
       } else {
@@ -206,7 +211,8 @@ export class BudgetExportModalComponent implements OnInit {
           dateFormat,
           budgetOrgName,
           prevBudgetToCompare,
-          this.includeOpeningBalance
+          this.includeOpeningBalance,
+          removedOverrides
         );
         const opened = openPrintablePdf(html);
         if (!opened) {

@@ -287,6 +287,16 @@ export class BudgetHistoryModalComponent implements OnInit, OnChanges, FinancesD
       };
 
       const numFormat = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
+      let prevBudgetToCompare: AnnualBudget | null = null;
+      if (snap.type === 'INITIAL_ADOPTION') {
+        const yr = this.budget?.year;
+        const prevYr = yr ? yr - 1 : 0;
+        const firstYear = this.app.configurations?.financesConfig?.firstYear;
+        if (prevYr >= 2000 && (!firstYear || prevYr >= firstYear)) {
+          prevBudgetToCompare = await this.financesService.getBudget(prevYr).catch(() => null);
+        }
+      }
+      const removedOverrides = snap.removedPrevYearLines;
 
       if (format === 'PDF') {
         const html = generateBudgetHtmlReport(
@@ -294,12 +304,15 @@ export class BudgetHistoryModalComponent implements OnInit, OnChanges, FinancesD
           'BUDGET',
           snap.adoptedDate,
           lang,
-          undefined,
+          this.app.getOrganisationLogo(),
           'NET',
           numFormat,
           undefined,
           this.dateFormat,
-          orgName
+          orgName,
+          prevBudgetToCompare,
+          true,
+          removedOverrides
         );
         openPrintablePdf(html);
       } else {
@@ -312,9 +325,12 @@ export class BudgetHistoryModalComponent implements OnInit, OnChanges, FinancesD
           numFormat,
           undefined,
           this.dateFormat,
-          orgName
+          orgName,
+          prevBudgetToCompare,
+          true,
+          removedOverrides
         );
-        downloadCsvFile(csv.filename, csv.content);
+        downloadCsvFile(csv.content, csv.filename);
       }
 
       const toast = await this.toastCtrl.create({

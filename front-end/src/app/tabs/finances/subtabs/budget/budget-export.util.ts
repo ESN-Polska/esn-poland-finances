@@ -1,8 +1,25 @@
-import { AnnualBudget, BudgetLineType, DynamicBudgetGroup, BudgetLineItem, BudgetAmendmentItem, isBudgetGroup, isBudgetLine } from '@models/annual-budget.model';
+import {
+  AnnualBudget,
+  BudgetLineType,
+  CategorySection,
+  DynamicBudgetGroup,
+  BudgetLineItem,
+  BudgetAmendmentItem,
+  RemovedPrevYearLineOverride,
+  isBudgetGroup,
+  isBudgetLine
+} from '@models/annual-budget.model';
 import { DateFormatOption, DEFAULT_DATE_FORMAT } from '@models/configurations.model';
 import { formatFinanceAmount } from '../../../../utils/number-utils';
 import { formatDateOption } from '../../../../utils/date-utils';
 import { fetchNbpRateBeforeToday, fetchNbpRateOnOrBefore } from '../../../../utils/nbp-currency.util';
+import {
+  DraftRemovedPrevYearCategory,
+  DraftRemovedPrevYearGroup,
+  DraftRemovedPrevYearLine,
+  DraftRemovedPrevYearSection,
+  computePrevYearRemovedDiff
+} from './prev-year-diff.util';
 
 export type BudgetExportType = 'BUDGET' | 'EXECUTION' | 'DOC_B' | 'DOC_A';
 export type BudgetExportFormat = 'PDF' | 'EXCEL';
@@ -343,7 +360,8 @@ export function generateBudgetCsvContent(
   dateFormat: DateFormatOption = DEFAULT_DATE_FORMAT,
   budgetOrgName?: { en?: string; pl?: string },
   previousYearBudget?: AnnualBudget | null,
-  includeOpeningBalance: boolean = true
+  includeOpeningBalance: boolean = true,
+  removedPrevYearOverrides?: RemovedPrevYearLineOverride[] | null
 ): { content: string; filename: string } {
   const yr = budget.year || new Date().getFullYear();
   const rawDateStr = asOfDate || new Date().toISOString().split('T')[0];
@@ -606,6 +624,14 @@ export function generateBudgetCsvContent(
     const prevYr = previousYearBudget?.year || (yr - 1);
 
     const prevLinesMap = hasPrevComp ? buildPrevLinesMap(previousYearBudget) : new Map<string, BudgetLineItem>();
+    const prevDiff = hasPrevComp
+      ? computePrevYearRemovedDiff(
+          budget.categories,
+          previousYearBudget,
+          removedPrevYearOverrides ?? budget.draftRemovedPrevYearLines
+        )
+      : null;
+    const removedBadgeText = isEn ? 'REMOVED' : isBoth ? 'USUNIĘTO / REMOVED' : 'USUNIĘTO';
 
     const docTitle = isEn
       ? `${orgEn.toUpperCase()} BUDGET ${yr} ${modeSuffixEn.toUpperCase()}${hasPrevComp ? ` (VS ${prevYr})` : ''}`
@@ -681,7 +707,64 @@ export function generateBudgetCsvContent(
       }
     }
 
-    const processPlanItems = (items: (DynamicBudgetGroup | BudgetLineItem)[], catNum: number, catName: string, secType: string, groupPath: string, prefix: string, lineType: BudgetLineType) => {
+    const emitRemovedCsvLine = (
+      entry: DraftRemovedPrevYearLine,
+      secType: string,
+      catLabel: string,
+      groupPath: string,
+      nodeNum: string
+    ) => {
+      const pctStr = entry.pct !== null ? `${entry.pct.toFixed(1).replace('.', ',')}%` : '-100,0%';
+      const lineTitle = `${getLangText(entry.prevLine.name, lang)} (${removedBadgeText})`;
+      lines.push([
+        escapeCsv(secType),
+        escapeCsv(catLabel),
+        escapeCsv(groupPath),
+        escapeCsv(nodeNum),
+        escapeCsv(entry.prevLine.code || ''),
+        escapeCsv(lineTitle),
+        formatNumber(entry.prevPlanned),
+        formatNumber(0),
+        formatVar(entry.diff),
+        escapeCsv(pctStr),
+        escapeCsv(getLangText(entry.displayLine.description, lang))
+      ].join(delim));
+    };
+
+    const emitRemovedCsvGroup = (
+      vGrp: DraftRemovedPrevYearGroup,
+      secType: string,
+      catLabel: string,
+      groupPath: string,
+      prefixNum: string
+    ) => {
+      const grpLabel = `${prefixNum} ${getLangText(vGrp.name, lang)} (${removedBadgeText})`;
+      const currentPath = groupPath ? `${groupPath} > ${grpLabel}` : grpLabel;
+      for (let i = 0; i < vGrp.removedLines.length; i++) {
+        emitRemovedCsvLine(
+          vGrp.removedLines[i],
+          secType,
+          catLabel,
+          currentPath,
+          vGrp.removedLines[i].prevLine.number || `${prefixNum}.${i + 1}`
+        );
+      }
+      for (let j = 0; j < vGrp.removedSubgroups.length; j++) {
+        const sub = vGrp.removedSubgroups[j];
+        emitRemovedCsvGroup(sub, secType, catLabel, currentPath, sub.number || `${prefixNum}.${vGrp.removedLines.length + j + 1}`);
+      }
+    };
+
+    const processPlanItems = (
+      items: (DynamicBudgetGroup | BudgetLineItem)[],
+      catNum: number,
+      catName: string,
+      secType: string,
+      groupPath: string,
+      prefix: string,
+      lineType: BudgetLineType,
+      container?: CategorySection | DynamicBudgetGroup
+    ) => {
       for (let idx = 0; idx < (items || []).length; idx++) {
         const it = items[idx];
         const nodeNum = `${prefix}.${idx + 1}`;
@@ -724,35 +807,74 @@ export function generateBudgetCsvContent(
         } else if (isBudgetGroup(it)) {
           const grpLabel = `${nodeNum} ${getLangText(it.name, lang)}`;
           const currentPath = groupPath ? `${groupPath} > ${grpLabel}` : grpLabel;
-          processPlanItems(it.items || [], catNum, catName, secType, currentPath, nodeNum, lineType);
+          processPlanItems(it.items || [], catNum, catName, secType, currentPath, nodeNum, lineType, it);
         }
       }
+
+      if (hasPrevComp && prevDiff && container) {
+        const directRemoved = prevDiff.removedDirectLinesByContainer.get(container) || [];
+        for (const rLine of directRemoved) {
+          emitRemovedCsvLine(rLine, secType, `${catNum} ${catName}`, groupPath, rLine.prevLine.number || '—');
+        }
+        const removedGroups = prevDiff.removedSubgroupsByContainer.get(container) || [];
+        for (const rGrp of removedGroups) {
+          emitRemovedCsvGroup(rGrp, secType, `${catNum} ${catName}`, groupPath, rGrp.number || '—');
+        }
+      }
+    };
+
+    const calcPrevPlanSum = (items: (DynamicBudgetGroup | BudgetLineItem)[], lineType: BudgetLineType, container?: CategorySection | DynamicBudgetGroup): number => {
+      if (!hasPrevComp) return 0;
+      let sum = 0;
+      for (const it of items || []) {
+        if (isBudgetLine(it)) {
+          const prevLine = findPrevLine(prevLinesMap, it, lineType);
+          if (prevLine) sum += (prevLine.plannedAmount ?? prevLine.budgetedAmount ?? 0);
+        } else if (isBudgetGroup(it)) {
+          sum += calcPrevPlanSum(it.items || [], lineType, it);
+        }
+      }
+      if (prevDiff && container) {
+        sum += prevDiff.directExtraMetricsByContainer.get(container)?.prevPlanned || 0;
+      }
+      return sum;
     };
 
     for (let cIdx = 0; cIdx < (budget.categories || []).length; cIdx++) {
       const cat = budget.categories[cIdx];
       const catNum = cat.number || (cIdx + 1);
       const catName = getLangText(cat.name, lang);
+      let catPrevRevSum = 0;
+      let catPrevExpSum = 0;
 
       if (cat.revenues && cat.revenues.enabled !== false && Array.isArray(cat.revenues.items)) {
-        processPlanItems(cat.revenues.items, catNum, catName, typeRev, '', `${catNum}.A`, 'REVENUE');
+        processPlanItems(cat.revenues.items, catNum, catName, typeRev, '', `${catNum}.A`, 'REVENUE', cat.revenues);
+        if (hasPrevComp) {
+          catPrevRevSum = calcPrevPlanSum(cat.revenues.items, 'REVENUE', cat.revenues);
+        }
       }
       if (cat.expenses && cat.expenses.enabled !== false && Array.isArray(cat.expenses.items)) {
-        processPlanItems(cat.expenses.items, catNum, catName, typeExp, '', `${catNum}.B`, 'EXPENSE');
+        processPlanItems(cat.expenses.items, catNum, catName, typeExp, '', `${catNum}.B`, 'EXPENSE', cat.expenses);
+        if (hasPrevComp) {
+          catPrevExpSum = calcPrevPlanSum(cat.expenses.items, 'EXPENSE', cat.expenses);
+        }
       }
 
       // Subtotal per category
       const catNetPlan = cat.plannedNetResult ?? ((cat.totalPlannedRevenue || 0) - (cat.totalPlannedExpense || 0));
       const sumLabel = isEn ? `RESULT: ${catNum} ${catName}` : isBoth ? `WYNIK / RESULT: ${catNum} ${catName}` : `WYNIK: ${catNum} ${catName}`;
       if (hasPrevComp) {
+        const catPrevNet = catPrevRevSum - catPrevExpSum;
+        const catNetDiff = catNetPlan - catPrevNet;
+        const catNetPct = catPrevNet !== 0 ? (((catNetPlan - catPrevNet) / Math.abs(catPrevNet)) * 100).toFixed(1).replace('.', ',') + '%' : '—';
         lines.push([
           escapeCsv(sumLabel),
           escapeCsv(`${catNum} ${catName}`),
           '', '', '', '',
-          '',
+          formatNumber(catPrevNet),
           formatNumber(catNetPlan),
-          '',
-          '',
+          formatVar(catNetDiff),
+          escapeCsv(catNetPct),
           escapeCsv(getLangText(cat.categoryResultExplanation, lang))
         ].join(delim));
       } else {
@@ -762,6 +884,35 @@ export function generateBudgetCsvContent(
           '', '', '', '',
           formatNumber(catNetPlan),
           escapeCsv(getLangText(cat.categoryResultExplanation, lang))
+        ].join(delim));
+      }
+    }
+
+    if (hasPrevComp && prevDiff && prevDiff.removedCategories.length > 0) {
+      for (const vCat of prevDiff.removedCategories) {
+        const catLabel = `${vCat.number || '—'} ${getLangText(vCat.name, lang)} (${removedBadgeText})`;
+        const emitVirtualSec = (vSec: DraftRemovedPrevYearSection | undefined, secLabel: string) => {
+          if (!vSec) return;
+          for (const rl of vSec.directRemovedLines) {
+            emitRemovedCsvLine(rl, secLabel, catLabel, '', rl.prevLine.number || '—');
+          }
+          for (const rg of vSec.removedGroups) {
+            emitRemovedCsvGroup(rg, secLabel, catLabel, '', rg.number || '—');
+          }
+        };
+        emitVirtualSec(vCat.revenues, typeRev);
+        emitVirtualSec(vCat.expenses, typeExp);
+        const sumLabel = isEn ? `RESULT: ${catLabel}` : isBoth ? `WYNIK / RESULT: ${catLabel}` : `WYNIK: ${catLabel}`;
+        const pctStr = vCat.pct !== null ? `${vCat.pct.toFixed(1).replace('.', ',')}%` : '—';
+        lines.push([
+          escapeCsv(sumLabel),
+          escapeCsv(catLabel),
+          '', '', '', '',
+          formatNumber(vCat.prevPlannedNet),
+          formatNumber(0),
+          formatVar(vCat.diff),
+          escapeCsv(pctStr),
+          ''
         ].join(delim));
       }
     }
@@ -904,7 +1055,8 @@ export function generateBudgetHtmlReport(
   dateFormat: DateFormatOption = DEFAULT_DATE_FORMAT,
   budgetOrgName?: { en?: string; pl?: string },
   previousYearBudget?: AnnualBudget | null,
-  includeOpeningBalance: boolean = true
+  includeOpeningBalance: boolean = true,
+  removedPrevYearOverrides?: RemovedPrevYearLineOverride[] | null
 ): string {
   const yr = budget.year || new Date().getFullYear();
   const rawDateStr = asOfDate || new Date().toISOString().split('T')[0];
@@ -1191,8 +1343,20 @@ export function generateBudgetHtmlReport(
     const prevYr = previousYearBudget?.year || (yr - 1);
 
     const prevLinesMap = hasPrevComp ? buildPrevLinesMap(previousYearBudget) : new Map<string, BudgetLineItem>();
+    const prevDiff = hasPrevComp
+      ? computePrevYearRemovedDiff(
+          budget.categories,
+          previousYearBudget,
+          removedPrevYearOverrides ?? budget.draftRemovedPrevYearLines
+        )
+      : null;
+    const removedBadgeHtmlLabel = isEn ? 'REMOVED' : isBoth ? 'USUNIĘTO / REMOVED' : 'USUNIĘTO';
 
-    const calcSectionPrevSum = (items: (DynamicBudgetGroup | BudgetLineItem)[], sectionType: BudgetLineType): number => {
+    const calcSectionPrevSum = (
+      items: (DynamicBudgetGroup | BudgetLineItem)[],
+      sectionType: BudgetLineType,
+      container?: CategorySection | DynamicBudgetGroup
+    ): number => {
       let sum = 0;
       for (const it of items || []) {
         if (isBudgetLine(it)) {
@@ -1201,8 +1365,11 @@ export function generateBudgetHtmlReport(
             sum += (pl.plannedAmount ?? pl.budgetedAmount ?? 0);
           }
         } else if (isBudgetGroup(it)) {
-          sum += calcSectionPrevSum(it.items || [], sectionType);
+          sum += calcSectionPrevSum(it.items || [], sectionType, it);
         }
+      }
+      if (prevDiff && container) {
+        sum += prevDiff.directExtraMetricsByContainer.get(container)?.prevPlanned || 0;
       }
       return sum;
     };
@@ -1217,7 +1384,65 @@ export function generateBudgetHtmlReport(
     const colChange = isEn ? 'Change %' : isBoth ? 'Zmiana % / Change %' : 'Zmiana %';
     const colNotes = isEn ? 'Description' : isBoth ? 'Opis / Description' : 'Opis';
 
-    const renderPlanItems = (items: (DynamicBudgetGroup | BudgetLineItem)[], depth = 0, isRevSec = false, prefix = ''): string => {
+    const renderRemovedLineRowHtml = (entry: DraftRemovedPrevYearLine, depth: number, isRevSec: boolean): string => {
+      const indent = 8 + depth * 16;
+      const lineDesc = getLangText(entry.displayLine.description, lang);
+      const diffColor = isRevSec ? '#dc2626' : (entry.diff < 0 ? '#16a34a' : '#64748b');
+      const pctStr = entry.pct !== null ? `${entry.pct.toFixed(1).replace('.', ',')}%` : '-100,0%';
+      return `
+        <tr style="background: rgba(239, 68, 68, 0.04);">
+          <td class="num-cell" style="color: #94a3b8; font-weight: 600;">${escapeHtml(entry.prevLine.number || '—')}</td>
+          <td style="padding-left: ${indent}px;">
+            <span style="text-decoration: line-through; color: #64748b;">${getLangText(entry.prevLine.name, lang)}</span>
+            <span class="badge" style="margin-left: 6px; background: rgba(239, 68, 68, 0.14); color: #b91c1c; font-weight: 700; font-size: 9px;">${removedBadgeHtmlLabel}</span>
+          </td>
+          <td style="text-align: right; color: #64748b; text-decoration: line-through;">${formatPln(entry.prevPlanned)}</td>
+          <td style="text-align: right; font-weight: 700; color: #64748b;">${formatPln(0)}</td>
+          <td style="text-align: right; font-weight: 700; color: ${diffColor};">${formatPlnWithSign(entry.diff)}</td>
+          <td style="text-align: center; font-size: 11px;">
+            <span class="badge" style="background: ${diffColor === '#16a34a' ? 'rgba(22, 163, 74, 0.12)' : 'rgba(220, 38, 38, 0.12)'}; color: ${diffColor}; font-weight: 700;">
+              ${pctStr}
+            </span>
+          </td>
+          <td style="font-size: 10px; color: #64748b;">${escapeHtml(lineDesc)}</td>
+        </tr>
+      `;
+    };
+
+    const renderRemovedGroupHtml = (vGrp: DraftRemovedPrevYearGroup, depth: number, isRevSec: boolean): string => {
+      const indent = 8 + depth * 16;
+      const diffColor = isRevSec ? '#dc2626' : (vGrp.diff < 0 ? '#16a34a' : '#64748b');
+      const pctStr = vGrp.pct !== null ? `${vGrp.pct.toFixed(1).replace('.', ',')}%` : '-100,0%';
+      let html = `
+        <tr class="grp-header-row" style="background: rgba(239, 68, 68, 0.06);">
+          <td class="num-cell" style="color: #94a3b8; font-weight: 700;">${escapeHtml(vGrp.number || '—')}</td>
+          <td style="padding-left: ${indent}px;">
+            <span style="font-weight: 600; color: #64748b; text-decoration: line-through;">${getLangText(vGrp.name, lang)}</span>
+            <span class="badge" style="margin-left: 6px; background: rgba(239, 68, 68, 0.14); color: #b91c1c; font-weight: 700; font-size: 9px;">${removedBadgeHtmlLabel}</span>
+          </td>
+          <td style="text-align: right; color: #64748b; text-decoration: line-through;">${formatPln(vGrp.prevPlanned)}</td>
+          <td style="text-align: right; font-weight: 600; color: #64748b;">${formatPln(0)}</td>
+          <td style="text-align: right; font-weight: 600; color: ${diffColor};">${formatPlnWithSign(vGrp.diff)}</td>
+          <td style="text-align: center; font-size: 11px;">${pctStr}</td>
+          <td></td>
+        </tr>
+      `;
+      for (const rl of vGrp.removedLines) {
+        html += renderRemovedLineRowHtml(rl, depth + 1, isRevSec);
+      }
+      for (const sub of vGrp.removedSubgroups) {
+        html += renderRemovedGroupHtml(sub, depth + 1, isRevSec);
+      }
+      return html;
+    };
+
+    const renderPlanItems = (
+      items: (DynamicBudgetGroup | BudgetLineItem)[],
+      depth = 0,
+      isRevSec = false,
+      prefix = '',
+      container?: CategorySection | DynamicBudgetGroup
+    ): string => {
       let html = '';
       for (let idx = 0; idx < (items || []).length; idx++) {
         const item = items[idx];
@@ -1232,7 +1457,7 @@ export function generateBudgetHtmlReport(
                 <span style="font-weight: 600; color: #475569;">${getLangText(item.name, lang)}</span>
               </td>
             </tr>
-            ${renderPlanItems(item.items || [], depth + 1, isRevSec, nodeNum)}
+            ${renderPlanItems(item.items || [], depth + 1, isRevSec, nodeNum, item)}
           `;
         } else if (isBudgetLine(item)) {
           const indent = 8 + depth * 16;
@@ -1304,6 +1529,16 @@ export function generateBudgetHtmlReport(
           }
         }
       }
+      if (hasPrevComp && prevDiff && container) {
+        const directRemoved = prevDiff.removedDirectLinesByContainer.get(container) || [];
+        for (const rLine of directRemoved) {
+          html += renderRemovedLineRowHtml(rLine, depth, isRevSec);
+        }
+        const removedGroups = prevDiff.removedSubgroupsByContainer.get(container) || [];
+        for (const rGrp of removedGroups) {
+          html += renderRemovedGroupHtml(rGrp, depth, isRevSec);
+        }
+      }
       return html;
     };
 
@@ -1340,9 +1575,15 @@ export function generateBudgetHtmlReport(
             let prevExpSum = 0;
 
             // Revenues section
-            if (cat.revenues && cat.revenues.enabled !== false && Array.isArray(cat.revenues.items) && cat.revenues.items.length > 0) {
+            const hasRemovedRev = Boolean(
+              prevDiff &&
+                cat.revenues &&
+                ((prevDiff.removedDirectLinesByContainer.get(cat.revenues)?.length || 0) > 0 ||
+                  (prevDiff.removedSubgroupsByContainer.get(cat.revenues)?.length || 0) > 0)
+            );
+            if (cat.revenues && cat.revenues.enabled !== false && Array.isArray(cat.revenues.items) && (cat.revenues.items.length > 0 || hasRemovedRev)) {
               const secPlan = cat.revenues.totalPlanned || 0;
-              prevRevSum = calcSectionPrevSum(cat.revenues.items, 'REVENUE');
+              prevRevSum = calcSectionPrevSum(cat.revenues.items, 'REVENUE', cat.revenues);
               const secDiff = secPlan - prevRevSum;
               const secPct = prevRevSum !== 0 ? (((secPlan - prevRevSum) / Math.abs(prevRevSum)) * 100).toFixed(1).replace('.', ',') + '%' : '—';
               catHtml += `
@@ -1357,14 +1598,20 @@ export function generateBudgetHtmlReport(
                   <td style="text-align: center; font-size: 11px;">${secPct}</td>
                   <td></td>
                 </tr>
-                ${renderPlanItems(cat.revenues.items, 0, true, `${catNum}.A`)}
+                ${renderPlanItems(cat.revenues.items, 0, true, `${catNum}.A`, cat.revenues)}
               `;
             }
 
             // Expenses section
-            if (cat.expenses && cat.expenses.enabled !== false && Array.isArray(cat.expenses.items) && cat.expenses.items.length > 0) {
+            const hasRemovedExp = Boolean(
+              prevDiff &&
+                cat.expenses &&
+                ((prevDiff.removedDirectLinesByContainer.get(cat.expenses)?.length || 0) > 0 ||
+                  (prevDiff.removedSubgroupsByContainer.get(cat.expenses)?.length || 0) > 0)
+            );
+            if (cat.expenses && cat.expenses.enabled !== false && Array.isArray(cat.expenses.items) && (cat.expenses.items.length > 0 || hasRemovedExp)) {
               const secPlan = cat.expenses.totalPlanned || 0;
-              prevExpSum = calcSectionPrevSum(cat.expenses.items, 'EXPENSE');
+              prevExpSum = calcSectionPrevSum(cat.expenses.items, 'EXPENSE', cat.expenses);
               const secDiff = secPlan - prevExpSum;
               const secPct = prevExpSum !== 0 ? (((secPlan - prevExpSum) / Math.abs(prevExpSum)) * 100).toFixed(1).replace('.', ',') + '%' : '—';
               catHtml += `
@@ -1379,7 +1626,7 @@ export function generateBudgetHtmlReport(
                   <td style="text-align: center; font-size: 11px;">${secPct}</td>
                   <td></td>
                 </tr>
-                ${renderPlanItems(cat.expenses.items, 0, false, `${catNum}.B`)}
+                ${renderPlanItems(cat.expenses.items, 0, false, `${catNum}.B`, cat.expenses)}
               `;
             }
 
@@ -1401,6 +1648,58 @@ export function generateBudgetHtmlReport(
             `;
 
             return catHtml;
+          }).join('')}
+          ${(prevDiff?.removedCategories || []).map((vCat: DraftRemovedPrevYearCategory) => {
+            const catNum = vCat.number || '—';
+            const catName = getLangText(vCat.name, lang);
+            const resultLabel = isEn ? 'RESULT' : isBoth ? 'WYNIK / RESULT' : 'WYNIK';
+            const renderRemovedSecHtml = (vSec: DraftRemovedPrevYearSection | undefined, isRev: boolean): string => {
+              if (!vSec) return '';
+              const secCode = `${catNum}.${isRev ? 'A' : 'B'}`;
+              const badgeCls = isRev ? 'badge-rev' : 'badge-exp';
+              const secLbl = isRev ? typeRev : typeExp;
+              const secPct = vSec.pct !== null ? `${vSec.pct.toFixed(1).replace('.', ',')}%` : '—';
+              const diffColor = isRev ? '#dc2626' : '#16a34a';
+              let sHtml = `
+                <tr class="sec-header-row ${isRev ? 'rev' : 'exp'}">
+                  <td class="num-cell" style="font-weight: 700;">${secCode}</td>
+                  <td><span class="badge ${badgeCls}">${secLbl}</span></td>
+                  <td style="text-align: right; font-weight: 600; color: #64748b; text-decoration: line-through;">${formatPln(vSec.prevPlanned)}</td>
+                  <td style="text-align: right; font-weight: 700; color: #64748b;">${formatPln(0)}</td>
+                  <td style="text-align: right; font-weight: 700; color: ${diffColor};">${formatPlnWithSign(vSec.diff)}</td>
+                  <td style="text-align: center; font-size: 11px;">${secPct}</td>
+                  <td></td>
+                </tr>
+              `;
+              for (const rl of vSec.directRemovedLines) {
+                sHtml += renderRemovedLineRowHtml(rl, 0, isRev);
+              }
+              for (const rg of vSec.removedGroups) {
+                sHtml += renderRemovedGroupHtml(rg, 0, isRev);
+              }
+              return sHtml;
+            };
+
+            const netPct = vCat.pct !== null ? `${vCat.pct.toFixed(1).replace('.', ',')}%` : '—';
+            return `
+              <tr class="cat-header-row" style="background: rgba(239, 68, 68, 0.08);">
+                <td class="num-cell" style="font-weight: 700; color: #64748b; text-decoration: line-through;">${catNum}</td>
+                <td colspan="6">
+                  <strong style="text-decoration: line-through; color: #64748b;">${catName}</strong>
+                  <span class="badge" style="margin-left: 8px; background: rgba(239, 68, 68, 0.14); color: #b91c1c; font-weight: 700; font-size: 9px;">${removedBadgeHtmlLabel}</span>
+                </td>
+              </tr>
+              ${renderRemovedSecHtml(vCat.revenues, true)}
+              ${renderRemovedSecHtml(vCat.expenses, false)}
+              <tr class="cat-result-row">
+                <td colspan="2" style="font-weight: 700; color: #64748b;">${resultLabel}</td>
+                <td style="text-align: right; font-weight: 600; color: #64748b; text-decoration: line-through;">${formatPlnWithSign(vCat.prevPlannedNet)}</td>
+                <td style="text-align: right; font-weight: 700; color: #64748b;">${formatPlnWithSign(0)}</td>
+                <td style="text-align: right; font-weight: 700; color: ${vCat.diff >= 0 ? '#16a34a' : '#dc2626'};">${formatPlnWithSign(vCat.diff)}</td>
+                <td style="text-align: center; font-size: 11px;">${netPct}</td>
+                <td></td>
+              </tr>
+            `;
           }).join('')}
         </tbody>
         <tbody class="table-summary-tbody">
