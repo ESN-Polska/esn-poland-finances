@@ -18,6 +18,7 @@ import {
 } from '@models/accounting-document.model';
 import { AppPermission } from '@models/configurations.model';
 import { DocumentEditModalComponent } from '../../modals/document-edit-modal/document-edit-modal.component';
+import { attachSubtabKeepAliveSync, SubtabKeepAliveHandle } from '../../utils/subtab-lifecycle.util';
 import { CompensationModalComponent } from '../../modals/compensation-modal/compensation-modal.component';
 import { DocumentsInboxModalComponent } from '../../modals/documents-inbox-modal/documents-inbox-modal.component';
 import { DocumentInboxItem } from '@models/document-inbox.model';
@@ -102,6 +103,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   currentPage: number = 1;
   pageSize: number = this.loadSavedPageSize();
   totalItems: number = 0;
+  totalAllItems: number = 0;
   totalPages: number = 1;
 
   searchQuery: string = '';
@@ -134,6 +136,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   private activeLoadedYear: number | null = null;
   private requestSeq = 0;
   private readonly searchSubject = new Subject<string>();
+  private keepAliveSync?: SubtabKeepAliveHandle;
   private subs: Subscription[] = [];
 
   private loadSavedPageSize(): number {
@@ -213,13 +216,16 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
             this.searchQuery = target.code;
             this.currentPage = 1;
           }
+          let shouldOpenImmediately = false;
           if (target.targetId) {
             this.pendingTargetId = target.targetId;
             if (target.openEditor) {
               this.pendingOpenTargetId = target.targetId;
+              shouldOpenImmediately = true;
             } else if (this.isDesktopWorkspaceOpen && this.desktopActiveDoc?.id !== target.targetId) {
               if (!this.activeDesktopDrawerEditor?.hasUnsavedChanges()) {
                 this.pendingOpenTargetId = target.targetId;
+                shouldOpenImmediately = true;
               } else {
                 this.closeDesktopWorkspace();
               }
@@ -227,6 +233,9 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
           }
           const targetYear = target.year || this.stateService.activeYear;
           this.saveViewState(targetYear);
+          if (shouldOpenImmediately && target.targetId && this.isDesktopViewport) {
+            void this.fastOpenTargetDocument(target.targetId, targetYear);
+          }
           if (this.activeLoadedYear !== null) {
             this.loadDocumentsPage(targetYear);
           }
@@ -234,24 +243,23 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
       })
     );
 
-    this.subs.push(
-      this.stateService.activeYear$.subscribe((year) => {
-        const prevYear = this.activeLoadedYear;
-        const yearChanged = prevYear !== year;
-        const hadLoadedYear = prevYear !== null;
-        if (hadLoadedYear && yearChanged && prevYear !== null) {
+    this.keepAliveSync = attachSubtabKeepAliveSync({
+      subtab: 'DOCUMENTS',
+      stateService: this.stateService,
+      financesService: this.financesService,
+      isLoading: () => this.initialLoading || this.isFetchingPage,
+      onYearChanged: (year, prevYear) => {
+        if (prevYear !== null) {
           this.saveViewState(prevYear);
         }
         this.activeLoadedYear = year;
-        if (yearChanged) {
+        if (prevYear !== null) {
           if (this.skipNextYearChangeDrawerReset) {
             this.skipNextYearChangeDrawerReset = false;
           } else {
             this.closeDesktopWorkspace();
           }
-          if (hadLoadedYear) {
-            this.restoreViewState(year, { resetIfUnset: true });
-          }
+          this.restoreViewState(year, { resetIfUnset: true });
           this.documents = [];
           this.initialLoading = true;
           this.advanceNumberById.clear();
@@ -259,21 +267,26 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
           this.delegationNumberById.clear();
           this.delegationsLoadedYear = null;
         }
+      },
+      load: (year) => {
         if (this.skipNextYearChangeLoad) {
           this.skipNextYearChangeLoad = false;
           return;
         }
-        this.loadDocumentsPage(year);
-      })
-    );
+        return this.loadDocumentsPage(year);
+      }
+    });
+    this.subs.push(this.keepAliveSync.subscription);
 
     this.subs.push(
       this.ksefSyncService.syncCompleted$.subscribe((summary) => {
         if (summary && (summary.createdCount > 0 || summary.updatedCount > 0)) {
           this.financesService.invalidateDocumentsCache(this.stateService.activeYear);
-          this.loadDocumentsPage(this.stateService.activeYear, { forceRefresh: true });
-          if (this.inboxQueueService.duplicateCheckDocs$.value.length > 0) {
-            void this.inboxQueueService.ensureDuplicateCheckDocs(this.stateService.activeYear, { forceRefresh: true });
+          if (this.stateService.activeSubtab === 'DOCUMENTS') {
+            this.loadDocumentsPage(this.stateService.activeYear, { forceRefresh: true });
+            if (this.inboxQueueService.duplicateCheckDocs$.value.length > 0) {
+              void this.inboxQueueService.ensureDuplicateCheckDocs(this.stateService.activeYear, { forceRefresh: true });
+            }
           }
         }
       })
@@ -281,6 +294,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
 
     this.subs.push(
       this.route.queryParams.subscribe((params) => {
+        if (this.stateService.activeSubtab !== 'DOCUMENTS') return;
         const code = params['code'] || null;
         if (code && code !== this.codeFilter) {
           this.codeFilter = code;
@@ -420,6 +434,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     options?: { forceRefresh?: boolean; retriedTargetWithoutFilters?: boolean }
   ): Promise<void> {
     const seq = ++this.requestSeq;
+    const epochSnapshot = this.financesService.getDomainEpoch('DOCUMENTS');
     const targetId = this.pendingTargetId || undefined;
     this.pendingTargetId = null;
 
@@ -483,9 +498,11 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
 
       this.documents = res.items;
       this.totalItems = res.total;
+      this.totalAllItems = res.unfilteredTotal ?? res.total;
       this.totalPages = res.totalPages;
       this.currentPage = res.page;
       this.saveViewState(year);
+      this.keepAliveSync?.markLoaded(year, epochSnapshot);
 
       const neededAdvanceIds = this.documents
         .filter((d) => d.paymentOrigin === 'ADVANCE')
@@ -512,9 +529,11 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
         this.scrollToHighlightedRow(targetId);
         if (this.pendingOpenTargetId === targetId) {
           this.pendingOpenTargetId = null;
-          const targetDoc = this.documents.find((d) => d.id === targetId);
-          if (targetDoc) {
-            void this.openEditDocumentModal(targetDoc, { skipUnsavedCheck: true });
+          if (!this.isDesktopWorkspaceOpen || this.desktopActiveDoc?.id !== targetId) {
+            const targetDoc = this.documents.find((d) => d.id === targetId);
+            if (targetDoc) {
+              void this.openEditDocumentModal(targetDoc, { skipUnsavedCheck: true });
+            }
           }
         }
       }
@@ -596,6 +615,62 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   toggleFlaggedOnly(): void {
     this.flaggedOnly = !this.flaggedOnly;
     this.onFilterChange();
+  }
+
+  get hasActiveFilters(): boolean {
+    return Boolean(
+      this.searchQuery.trim() ||
+        this.typeFilter !== 'ALL' ||
+        this.statusFilter !== 'ALL' ||
+        this.extraFilter !== 'ALL' ||
+        this.currencyFilter !== 'ALL' ||
+        this.flaggedOnly ||
+        this.dateFrom ||
+        this.dateTo ||
+        this.codeFilter
+    );
+  }
+
+  resetFilters(): void {
+    this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('DOCUMENTS');
+    this.searchQuery = '';
+    this.typeFilter = 'ALL';
+    this.statusFilter = 'ALL';
+    this.extraFilter = 'ALL';
+    this.currencyFilter = 'ALL';
+    this.flaggedOnly = false;
+    this.dateFrom = '';
+    this.dateTo = '';
+    this.codeFilter = null;
+    this.currentPage = 1;
+    this.saveViewState();
+    this.navService.clearJumpTarget();
+    this.loadDocumentsPage(this.stateService.activeYear);
+  }
+
+  private async fastOpenTargetDocument(docId: string, targetYear: number): Promise<void> {
+    if (!docId || !this.isDesktopViewport) return;
+    if (this.desktopDrawerMode === 'DOC_EDIT' && this.desktopActiveDoc?.id === docId) {
+      this.pendingOpenTargetId = null;
+      return;
+    }
+
+    if (this.activeLoadedYear === targetYear) {
+      const localDoc = this.documents.find((d) => d.id === docId);
+      if (localDoc) {
+        this.pendingOpenTargetId = null;
+        await this.openEditDocumentModal(localDoc, { skipUnsavedCheck: true });
+        return;
+      }
+    }
+
+    const seq = ++this.relatedDocJumpSeq;
+    const freshDoc = await this.financesService.getDocumentById(docId).catch(() => null);
+    if (seq !== this.relatedDocJumpSeq || !freshDoc) return;
+
+    this.pendingOpenTargetId = null;
+    await this.openEditDocumentModal(freshDoc, { skipUnsavedCheck: true });
   }
 
   async toggleDocumentFlag(doc: DocumentRecord, event?: Event): Promise<void> {
@@ -697,7 +772,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
 
   private async loadAdvanceNumbers(year: number, seq: number): Promise<void> {
     try {
-      const advances = await this.financesService.getAdvances(year);
+      const advances = await this.financesService.getAdvances(year, { summaryOnly: true });
       if (seq !== this.requestSeq) return;
       this.advancesLoadedYear = year;
       for (const adv of advances) {
@@ -717,7 +792,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
 
   private async loadDelegationNumbers(year: number, seq: number): Promise<void> {
     try {
-      const delegations = await this.financesService.getDelegations(year);
+      const delegations = await this.financesService.getDelegations(year, { skipSign: true });
       if (seq !== this.requestSeq) return;
       this.delegationsLoadedYear = year;
       for (const del of delegations) {
@@ -1405,7 +1480,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
         this.documents.find((d) => d.id === returnDocId);
       this.clearDesktopCompState();
       if (fresh) {
-        await this.openEditDocumentModal(fresh, { skipUnsavedCheck: true });
+        await this.openEditDocumentModal(fresh, { skipUnsavedCheck: true, preserveHistory: true });
         return;
       }
     }

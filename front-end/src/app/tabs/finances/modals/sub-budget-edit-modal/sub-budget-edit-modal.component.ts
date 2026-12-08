@@ -595,9 +595,9 @@ export class SubBudgetEditModalComponent implements OnInit, OnChanges, FinancesD
     try {
       const targetYear = this.meeting?.year || this.year;
       const [budget, sections, meetings] = await Promise.all([
-        this.financesService.getBudget(targetYear).catch(() => null),
-        this.financesService.getSections(targetYear).catch(() => []),
-        this.financesService.getMeetings(targetYear).catch(() => [])
+        this.financesService.getBudget(targetYear, { skipExecution: true }).catch(() => null),
+        this.financesService.getSections(targetYear, { skipExecution: true }).catch(() => []),
+        this.financesService.getMeetings(targetYear, { skipExecution: true }).catch(() => [])
       ]);
       const conflict = findCrossModuleCodeConflict({
         code: trimmedCode,
@@ -639,7 +639,9 @@ export class SubBudgetEditModalComponent implements OnInit, OnChanges, FinancesD
         viewerRolePatterns: viewerAccess.viewerRolePatterns
       });
 
-      const saved = await this.financesService.saveMeeting(payload);
+      const prevCode = (this.meeting?.code || '').trim().toLowerCase();
+      const codeRenamed = Boolean(this.meeting?.id && prevCode && prevCode !== trimmedCode.toLowerCase());
+      const saved = await this.financesService.saveMeeting(payload, { codeRenamed });
       await this.presentSaveSuccessAndClose(saved);
       return true;
     } catch (err: any) {
@@ -668,9 +670,9 @@ export class SubBudgetEditModalComponent implements OnInit, OnChanges, FinancesD
     try {
       const targetYear = this.meeting?.year || this.year;
       const [budget, sections, meetings] = await Promise.all([
-        this.financesService.getBudget(targetYear).catch(() => null),
-        this.financesService.getSections(targetYear).catch(() => []),
-        this.financesService.getMeetings(targetYear).catch(() => [])
+        this.financesService.getBudget(targetYear, { skipExecution: true }).catch(() => null),
+        this.financesService.getSections(targetYear, { skipExecution: true }).catch(() => []),
+        this.financesService.getMeetings(targetYear, { skipExecution: true }).catch(() => [])
       ]);
 
       for (const ln of builtLines) {
@@ -721,7 +723,17 @@ export class SubBudgetEditModalComponent implements OnInit, OnChanges, FinancesD
         viewerRolePatterns: viewerAccess.viewerRolePatterns
       });
 
-      const saved = await this.financesService.saveMeeting(payload);
+      const prevLinesById = new Map(
+        (this.meeting?.lines || []).map((ln) => [ln.id, (ln.code || '').trim().toLowerCase()])
+      );
+      const codeRenamed = Boolean(
+        this.meeting?.id &&
+          builtLines.some((ln) => {
+            const oldCode = prevLinesById.get(ln.id);
+            return Boolean(oldCode && oldCode !== (ln.code || '').trim().toLowerCase());
+          })
+      );
+      const saved = await this.financesService.saveMeeting(payload, { codeRenamed });
       await this.presentSaveSuccessAndClose(saved);
       return true;
     } catch (err: any) {

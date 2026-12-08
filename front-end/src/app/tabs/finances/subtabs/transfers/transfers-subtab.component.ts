@@ -11,6 +11,7 @@ import { InternalTransfer } from '@models/subledgers.model';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { AppPermission } from '@models/configurations.model';
 import { TransferEditModalComponent } from '../../modals/transfer-edit-modal/transfer-edit-modal.component';
+import { attachSubtabKeepAliveSync, SubtabKeepAliveHandle } from '../../utils/subtab-lifecycle.util';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip, formatExportAmount } from '../../utils/finances-table-export.util';
 import {
   FINANCES_HIGHLIGHT_DURATION_MS,
@@ -54,11 +55,14 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
   private pendingOpenTargetId: string | null = null;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private activeLoadedYear: number | null = null;
+  private loadSeq = 0;
+  private keepAliveSync?: SubtabKeepAliveHandle;
   private subs: Subscription[] = [];
 
   // Desktop split-workspace drawer state
   isDesktopWorkspaceOpen: boolean = false;
   desktopActiveTransfer?: InternalTransfer;
+  desktopDuplicateFrom?: InternalTransfer;
 
   ngOnInit(): void {
     this.restoreViewState(this.stateService.activeYear);
@@ -91,20 +95,22 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
       })
     );
 
-    this.subs.push(
-      this.stateService.activeYear$.subscribe((year) => {
-        const prevYear = this.activeLoadedYear;
-        const yearChanged = prevYear !== null && prevYear !== year;
-        if (yearChanged && prevYear !== null) {
+    this.keepAliveSync = attachSubtabKeepAliveSync({
+      subtab: 'INTERNAL',
+      stateService: this.stateService,
+      financesService: this.financesService,
+      isLoading: () => this.loading,
+      onYearChanged: (year, prevYear) => {
+        if (prevYear !== null) {
           this.saveViewState(prevYear);
-        }
-        this.activeLoadedYear = year;
-        if (yearChanged) {
+          this.closeDesktopWorkspace();
           this.restoreViewState(year, { resetIfUnset: true });
         }
-        this.loadTransfers(year);
-      })
-    );
+        this.activeLoadedYear = year;
+      },
+      load: (year, opts) => this.loadTransfers(year, opts)
+    });
+    this.subs.push(this.keepAliveSync.subscription);
 
     this.subs.push(
       this.financesService.entityDeleted$.subscribe((ev) => {
@@ -276,6 +282,19 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
     this.saveViewState();
   }
 
+  get hasActiveFilters(): boolean {
+    return Boolean(this.searchQuery.trim() || this.dateFrom || this.dateTo);
+  }
+
+  resetFilters(): void {
+    this.stateService.cancelPendingScrollRestore('INTERNAL');
+    this.searchQuery = '';
+    this.dateFrom = '';
+    this.dateTo = '';
+    this.currentPage = 1;
+    this.saveViewState();
+  }
+
   toggleSortOrder(): void {
     this.stateService.cancelPendingScrollRestore('INTERNAL');
     this.sortOrder = this.sortOrder === 'desc' ? 'asc' : 'desc';
@@ -303,11 +322,17 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
     this.saveViewState();
   }
 
-  async loadTransfers(year: number): Promise<void> {
-    this.loading = true;
+  async loadTransfers(year: number, options?: { silent?: boolean }): Promise<void> {
+    const seq = ++this.loadSeq;
+    const epochSnapshot = this.financesService.getDomainEpoch('INTERNAL');
+    const silent = Boolean(options?.silent);
+    if (!silent) {
+      this.loading = true;
+    }
     const hadTarget = Boolean(this.pendingTargetId || this.highlightedTransferId);
     try {
       const list = await this.financesService.getTransfers(year);
+      if (seq !== this.loadSeq) return;
       list.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
       this.transfers = list;
       if (this.currentPage > this.totalPages) {
@@ -317,7 +342,9 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
         this.resolveHighlightTarget(this.pendingTargetId);
       }
       this.saveViewState(year);
+      this.keepAliveSync?.markLoaded(year, epochSnapshot);
     } catch (err: any) {
+      if (seq !== this.loadSeq) return;
       console.error('Failed to load transfers', err);
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('FINANCES.TRANSFERS.LOAD_ERROR'),
@@ -326,11 +353,17 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
       });
       await toast.present();
     } finally {
-      this.loading = false;
-      if (hadTarget || this.highlightedTransferId) {
-        this.stateService.cancelPendingScrollRestore('INTERNAL');
-      } else {
-        this.stateService.notifyContentRendered('INTERNAL', year);
+      if (seq === this.loadSeq) {
+        if (!silent) {
+          this.loading = false;
+        }
+        if (hadTarget || this.highlightedTransferId) {
+          if (!silent) {
+            this.stateService.cancelPendingScrollRestore('INTERNAL');
+          }
+        } else {
+          this.stateService.notifyContentRendered('INTERNAL', year);
+        }
       }
     }
   }
@@ -439,15 +472,19 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
   }
 
   onDesktopTransferSaved(saved: InternalTransfer): void {
+    const without = this.transfers.filter((x) => x.id !== saved.id);
+    this.transfers = [saved, ...without].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
     this.desktopActiveTransfer = saved;
+    this.desktopDuplicateFrom = undefined;
     this.highlightedTransferId = saved.id;
     this.scheduleClearHighlight();
-    void this.loadTransfers(this.stateService.activeYear);
+    void this.loadTransfers(this.stateService.activeYear, { silent: true });
   }
 
   private closeDesktopWorkspace(): void {
     this.isDesktopWorkspaceOpen = false;
     this.desktopActiveTransfer = undefined;
+    this.desktopDuplicateFrom = undefined;
     this.clearHighlightNow();
   }
 
@@ -456,7 +493,7 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
     if (!canClose) return;
     this.closeDesktopWorkspace();
     if (ev?.externalChanges) {
-      await this.loadTransfers(this.stateService.activeYear);
+      await this.loadTransfers(this.stateService.activeYear, { silent: true });
     }
   }
 
@@ -469,6 +506,7 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
         if (!canContinue) return;
       }
       this.desktopActiveTransfer = undefined;
+      this.desktopDuplicateFrom = undefined;
       this.isDesktopWorkspaceOpen = true;
       return;
     }
@@ -484,7 +522,39 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
     await modal.present();
     const { data, role } = await modal.onWillDismiss();
     if (role === 'saved' || data?.savedTransfer) {
-      await this.loadTransfers(this.stateService.activeYear);
+      await this.loadTransfers(this.stateService.activeYear, { silent: true });
+    }
+  }
+
+  async duplicateTransfer(t: InternalTransfer, event?: MouseEvent): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!this.canEdit || this.isArchived) return;
+
+    if (this.isDesktopViewport) {
+      if (this.isDesktopWorkspaceOpen) {
+        const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+        if (!canContinue) return;
+      }
+      this.desktopActiveTransfer = undefined;
+      this.desktopDuplicateFrom = t;
+      this.clearHighlightNow();
+      this.isDesktopWorkspaceOpen = true;
+      return;
+    }
+
+    const modal = await this.modalCtrl.create({
+      component: TransferEditModalComponent,
+      componentProps: {
+        duplicateFrom: t,
+        year: this.stateService.activeYear,
+        canEdit: this.canEdit && !this.isArchived
+      },
+      cssClass: 'modal-large'
+    });
+    await modal.present();
+    const { data, role } = await modal.onWillDismiss();
+    if (role === 'saved' || data?.savedTransfer) {
+      await this.loadTransfers(this.stateService.activeYear, { silent: true });
     }
   }
 
@@ -506,6 +576,7 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
         }
       }
       this.desktopActiveTransfer = t;
+      this.desktopDuplicateFrom = undefined;
       this.highlightedTransferId = t.id;
       this.scheduleClearHighlight();
       this.isDesktopWorkspaceOpen = true;
@@ -527,7 +598,7 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
     await modal.present();
     const { data, role } = await modal.onWillDismiss();
     if (role === 'saved' || data?.savedTransfer) {
-      await this.loadTransfers(this.stateService.activeYear);
+      await this.loadTransfers(this.stateService.activeYear, { silent: true });
     }
   }
 
@@ -553,7 +624,7 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
             await loading.present();
             try {
               await this.financesService.deleteSubledgerItem('transfers', t.id);
-              await this.loadTransfers(this.stateService.activeYear);
+              await this.loadTransfers(this.stateService.activeYear, { silent: true });
               const toast = await this.toastCtrl.create({
                 message: this.translate.instant('FINANCES.TRANSFERS.DELETE_SUCCESS'),
                 duration: 2200,

@@ -325,7 +325,9 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
 
   private async loadPrerequisites(): Promise<void> {
     const [budget, txs] = await Promise.all([
-      !this.budgetDefaultDiemsCode ? this.financesService.getBudget(this.year).catch(() => null) : Promise.resolve(null),
+      !this.budgetDefaultDiemsCode
+        ? this.financesService.getBudget(this.year, { skipExecution: true }).catch(() => null)
+        : Promise.resolve(null),
       (!this.transactions || this.transactions.length === 0)
         ? this.financesService.getTransactions(this.year).catch(() => [])
         : Promise.resolve(this.transactions)

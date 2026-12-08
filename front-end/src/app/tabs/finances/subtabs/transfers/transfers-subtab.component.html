@@ -65,6 +65,7 @@
       workspace-drawer
       [embeddedMode]="true"
       [transfer]="desktopActiveTransfer"
+      [duplicateFrom]="desktopDuplicateFrom"
       [year]="stateService.activeYear"
       [canEdit]="canEdit && !isArchived"
       [hasPrevTransfer]="hasPrevDesktopTransfer"
@@ -154,6 +155,22 @@
       </div>
     </div>
 
+    <!-- Table Meta Bar (Count & Reset Filters) -->
+    <div class="tableResultsBar">
+      <span class="resultsCountText">
+        {{ 'COMMON.SHOWING_ITEMS_COUNT' | translate:{ current: filteredTransfers.length, total: transfers.length } }}
+      </span>
+      <button
+        *ngIf="hasActiveFilters"
+        type="button"
+        class="resetFiltersInlineBtn"
+        (click)="resetFilters()"
+      >
+        <ion-icon name="refresh-outline"></ion-icon>
+        <span>{{ 'COMMON.RESET_FILTERS' | translate }}</span>
+      </button>
+    </div>
+
     <div class="tableCard">
       <div class="tableWrapper" *ngIf="pagedTransfers.length > 0">
         <table class="modernTable">
@@ -194,6 +211,14 @@
                   <button
                     type="button"
                     class="actionIconBtn"
+                    (click)="duplicateTransfer(t, $event)"
+                    [title]="'COMMON.DUPLICATE' | translate"
+                  >
+                    <ion-icon name="copy-outline"></ion-icon>
+                  </button>
+                  <button
+                    type="button"
+                    class="actionIconBtn"
                     (click)="editTransfer(t, $event)"
                     [title]="'COMMON.EDIT' | translate"
                   >
@@ -226,8 +251,9 @@
       ></app-table-pagination>
 
       <div class="emptyState" *ngIf="pagedTransfers.length === 0">
-        <p *ngIf="!searchQuery.trim() && !dateFrom && !dateTo">{{ 'FINANCES.TRANSFERS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
-        <p *ngIf="searchQuery.trim() || dateFrom || dateTo">{{ 'FINANCES.TRANSFERS.NO_SEARCH_RESULTS' | translate }}</p>
+        <ion-icon [name]="hasActiveFilters ? 'search-outline' : 'swap-horizontal-outline'"></ion-icon>
+        <p *ngIf="!hasActiveFilters">{{ 'FINANCES.TRANSFERS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
+        <p *ngIf="hasActiveFilters">{{ 'COMMON.NO_SEARCH_RESULTS' | translate }}</p>
       </div>
     </div>
   </ng-template>

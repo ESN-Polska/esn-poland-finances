@@ -112,11 +112,22 @@
             <ion-spinner *ngIf="loadingAdjacent" name="dots" style="width: 14px; height: 14px;"></ion-spinner>
           </button>
         </div>
-
-        <span class="resultsCount">
-          {{ 'FINANCES.DOCUMENTS.TX_PICKER_RESULTS_COUNT' | translate:{ count: filteredTransactions.length } }}
-        </span>
       </div>
+    </div>
+
+    <div class="tableResultsBar" *ngIf="!loading">
+      <span class="resultsCountText">
+        {{ 'COMMON.SHOWING_ITEMS_COUNT' | translate:{ current: filteredTransactions.length, total: totalCount } }}
+      </span>
+      <button
+        *ngIf="hasActiveFilters"
+        type="button"
+        class="resetFiltersInlineBtn"
+        (click)="resetFilters()"
+      >
+        <ion-icon name="refresh-outline"></ion-icon>
+        <span>{{ 'COMMON.RESET_FILTERS' | translate }}</span>
+      </button>
     </div>
 
     <!-- Loading -->

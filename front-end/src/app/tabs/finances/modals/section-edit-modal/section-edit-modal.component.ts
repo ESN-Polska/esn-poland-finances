@@ -193,9 +193,9 @@ export class SectionEditModalComponent implements OnInit, OnChanges, FinancesDra
     try {
       const targetYear = this.section?.year || this.year;
       const [budget, sections, meetings] = await Promise.all([
-        this.financesService.getBudget(targetYear).catch(() => null),
-        this.financesService.getSections(targetYear).catch(() => []),
-        this.financesService.getMeetings(targetYear).catch(() => [])
+        this.financesService.getBudget(targetYear, { skipExecution: true }).catch(() => null),
+        this.financesService.getSections(targetYear, { skipExecution: true }).catch(() => []),
+        this.financesService.getMeetings(targetYear, { skipExecution: true }).catch(() => [])
       ]);
       const conflict = findCrossModuleCodeConflict({
         code: this.sectionCode.trim(),
@@ -230,7 +230,10 @@ export class SectionEditModalComponent implements OnInit, OnChanges, FinancesDra
         isActive: this.section ? this.section.isActive : true
       });
 
-      const saved = await this.financesService.saveSection(payload);
+      const prevCode = (this.section?.sectionCode || (this.section as any)?.code || '').trim().toLowerCase();
+      const nextCode = this.sectionCode.trim().toLowerCase();
+      const codeRenamed = Boolean(this.section?.id && prevCode && prevCode !== nextCode);
+      const saved = await this.financesService.saveSection(payload, { codeRenamed });
       this.section = saved;
       this.isNew = false;
       this.initialSnapshot = this.buildSnapshot();

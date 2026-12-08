@@ -888,8 +888,8 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
             this.ksefCorrectedKsefNumbers.length === 0));
 
       const [advances, delegations, transactions, freshDoc, ...yearDocLists] = await Promise.all([
-        this.financesService.getAdvances(activeYr).catch(() => []),
-        this.financesService.getDelegations(activeYr).catch(() => []),
+        this.financesService.getAdvances(activeYr, { summaryOnly: true }).catch(() => []),
+        this.financesService.getDelegations(activeYr, { skipSign: true }).catch(() => []),
         this.financesService.getTransactions(activeYr).catch(() => []),
         needLazyKsefXml && this.document?.id
           ? this.financesService.getDocumentById(this.document.id).catch(() => null)

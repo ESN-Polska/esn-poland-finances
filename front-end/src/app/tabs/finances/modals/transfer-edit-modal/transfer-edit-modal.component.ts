@@ -23,6 +23,7 @@ export class TransferEditModalComponent implements OnInit, OnChanges, FinancesDr
   private translate = inject(TranslateService);
 
   @Input() transfer?: InternalTransfer;
+  @Input() duplicateFrom?: InternalTransfer;
   @Input() year: number = new Date().getFullYear();
   @Input() canEdit: boolean = true;
   @Input() embeddedMode: boolean = false;
@@ -62,6 +63,7 @@ export class TransferEditModalComponent implements OnInit, OnChanges, FinancesDr
   ngOnChanges(changes: SimpleChanges): void {
     if (
       (changes['transfer'] && !changes['transfer'].firstChange) ||
+      (changes['duplicateFrom'] && !changes['duplicateFrom'].firstChange) ||
       (changes['year'] && !changes['year'].firstChange)
     ) {
       this.initFromInputs();
@@ -78,6 +80,16 @@ export class TransferEditModalComponent implements OnInit, OnChanges, FinancesDr
       this.toCodeType = this.transfer.toCodeType || 'BUDGET_LINE';
       this.amountInput = this.formatEditableNumber(this.transfer.amount);
       this.justification = this.transfer.justification || '';
+    } else if (this.duplicateFrom) {
+      const src = this.duplicateFrom;
+      this.isNew = true;
+      this.date = src.date || new Date().toISOString().split('T')[0];
+      this.fromBudgetCode = src.fromBudgetCode || '';
+      this.toBudgetCode = src.toBudgetCode || '';
+      this.fromCodeType = src.fromCodeType || 'BUDGET_LINE';
+      this.toCodeType = src.toCodeType || 'BUDGET_LINE';
+      this.amountInput = this.formatEditableNumber(src.amount);
+      this.justification = src.justification || '';
     } else {
       this.isNew = true;
       const now = new Date();
@@ -191,6 +203,7 @@ export class TransferEditModalComponent implements OnInit, OnChanges, FinancesDr
       const saved = await this.financesService.saveTransfer(payload);
       const wasNew = this.isNew;
       this.transfer = saved;
+      this.duplicateFrom = undefined;
       this.isNew = false;
       this.initialSnapshot = this.buildSnapshot();
       const toast = await this.toastCtrl.create({

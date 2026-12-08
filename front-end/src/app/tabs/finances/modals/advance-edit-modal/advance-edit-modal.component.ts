@@ -261,7 +261,7 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
       this.transactions = await this.financesService.getTransactions(this.year).catch(() => []);
     }
     if (this.isNew && !this.advanceNumber && this.existingAdvances.length === 0) {
-      const list = await this.financesService.getAdvances(this.year).catch(() => []);
+      const list = await this.financesService.getAdvances(this.year, { summaryOnly: true }).catch(() => []);
       this.advanceNumber = this.computeNextAdvanceNumber(list);
     }
     if (this.payoutTxId) {

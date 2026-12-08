@@ -8,6 +8,7 @@ import { FinancesNavigationService } from '../../../../services/finances-navigat
 import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import { DelegationRecord } from '@models/subledgers.model';
+import type { SubledgerLinkedTxSummary } from '@models/subledgers.model';
 import { DocumentAttachmentItem } from '@models/accounting-document.model';
 import {
   AnnualBudget,
@@ -20,6 +21,7 @@ import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AppPermission } from '@models/configurations.model';
 import { DelegationEditModalComponent } from '../../modals/delegation-edit-modal/delegation-edit-modal.component';
+import { attachSubtabKeepAliveSync, SubtabKeepAliveHandle } from '../../utils/subtab-lifecycle.util';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip, formatExportAmount } from '../../utils/finances-table-export.util';
 import {
   FINANCES_HIGHLIGHT_DURATION_MS,
@@ -77,6 +79,8 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
   private activeLoadedYear: number | null = null;
   private pendingOpenTargetId: string | null = null;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
+  private loadSeq = 0;
+  private keepAliveSync?: SubtabKeepAliveHandle;
   private subs: Subscription[] = [];
 
   ngOnInit(): void {
@@ -88,20 +92,22 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
       this.stateService.cancelPendingScrollRestore('DELEGATIONS');
     }
 
-    this.subs.push(
-      this.stateService.activeYear$.subscribe((year) => {
-        const prevYear = this.activeLoadedYear;
-        const yearChanged = prevYear !== null && prevYear !== year;
-        if (yearChanged && prevYear !== null) {
+    this.keepAliveSync = attachSubtabKeepAliveSync({
+      subtab: 'DELEGATIONS',
+      stateService: this.stateService,
+      financesService: this.financesService,
+      isLoading: () => this.loading,
+      onYearChanged: (year, prevYear) => {
+        if (prevYear !== null) {
           this.saveViewState(prevYear);
-        }
-        this.activeLoadedYear = year;
-        if (yearChanged) {
+          this.closeDesktopWorkspace();
           this.restoreViewState(year, { resetIfUnset: true });
         }
-        this.loadDelegations(year);
-      })
-    );
+        this.activeLoadedYear = year;
+      },
+      load: (year, opts) => this.loadDelegations(year, opts)
+    });
+    this.subs.push(this.keepAliveSync.subscription);
 
     this.subs.push(
       this.navService.jumpTarget$.subscribe((target) => {
@@ -206,15 +212,20 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     return this.stateService.isArchived;
   }
 
-  async loadDelegations(year: number): Promise<void> {
-    this.loading = true;
+  async loadDelegations(year: number, options?: { silent?: boolean }): Promise<void> {
+    const seq = ++this.loadSeq;
+    const epochSnapshot = this.financesService.getDomainEpoch('DELEGATIONS');
+    const silent = Boolean(options?.silent);
+    if (!silent) {
+      this.loading = true;
+    }
     const hadTarget = Boolean(this.highlightedDelegationId);
     try {
-      const [delegations, transactions, budget] = await Promise.all([
-        this.financesService.getDelegations(year),
-        this.financesService.getTransactions(year).catch(() => []),
-        this.financesService.getBudget(year).catch(() => null)
+      const [delegations, budget] = await Promise.all([
+        this.financesService.getDelegations(year, { skipSign: true }),
+        this.financesService.getBudget(year, { skipExecution: true }).catch(() => null)
       ]);
+      if (seq !== this.loadSeq) return;
       this.delegations = (delegations || []).sort((a, b) => {
         const dateA = a.receivedDate || a.startDate || '';
         const dateB = b.receivedDate || b.startDate || '';
@@ -222,7 +233,9 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
         if (dateCmp !== 0) return dateCmp;
         return (b.sequenceNumber || '').localeCompare(a.sequenceNumber || '', 'pl', { numeric: true });
       });
-      this.transactions = transactions || [];
+      if (!silent || !this.isDesktopWorkspaceOpen) {
+        this.transactions = [];
+      }
       this.defaultDiemsBudgetLineCode = budget?.diemsBudgetLineCode || '';
       this.defaultDiemsLineName = this.resolveBudgetLineName(budget, this.defaultDiemsBudgetLineCode);
 
@@ -233,7 +246,9 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
         this.currentPage = this.totalPages;
       }
       this.saveViewState(year);
+      this.keepAliveSync?.markLoaded(year, epochSnapshot);
     } catch (err: any) {
+      if (seq !== this.loadSeq) return;
       console.error('Failed to load delegations', err);
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('FINANCES.DELEGATIONS.LOAD_ERROR'),
@@ -242,11 +257,17 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
       });
       await toast.present();
     } finally {
-      this.loading = false;
-      if (hadTarget || this.highlightedDelegationId) {
-        this.stateService.cancelPendingScrollRestore('DELEGATIONS');
-      } else {
-        this.stateService.notifyContentRendered('DELEGATIONS', year);
+      if (seq === this.loadSeq) {
+        if (!silent) {
+          this.loading = false;
+        }
+        if (hadTarget || this.highlightedDelegationId) {
+          if (!silent) {
+            this.stateService.cancelPendingScrollRestore('DELEGATIONS');
+          }
+        } else {
+          this.stateService.notifyContentRendered('DELEGATIONS', year);
+        }
       }
     }
   }
@@ -430,6 +451,22 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     this.saveViewState();
   }
 
+  get hasActiveFilters(): boolean {
+    return Boolean(this.searchQuery.trim() || this.txFilter !== 'ALL' || this.dateFrom || this.dateTo);
+  }
+
+  resetFilters(): void {
+    this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('DELEGATIONS');
+    this.searchQuery = '';
+    this.txFilter = 'ALL';
+    this.dateFrom = '';
+    this.dateTo = '';
+    this.currentPage = 1;
+    this.saveViewState();
+    this.navService.clearJumpTarget();
+  }
+
   onPageChange(page: number): void {
     this.clearHighlightNow();
     this.stateService.cancelPendingScrollRestore('DELEGATIONS');
@@ -507,12 +544,19 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     this.navService.jumpTo({ subtab: 'BUDGET', year: this.stateService.activeYear });
   }
 
-  getLinkedTransaction(txId?: string): BankTransactionRecord | undefined {
+  getLinkedTransaction(
+    txId?: string,
+    summary?: SubledgerLinkedTxSummary
+  ): SubledgerLinkedTxSummary | BankTransactionRecord | undefined {
     if (!txId) return undefined;
+    if (summary && summary.id === txId) return summary;
     return this.transactions.find((t) => t.id === txId);
   }
 
-  shouldShowLinkedTxAmount(del: DelegationRecord, ltx: BankTransactionRecord): boolean {
+  shouldShowLinkedTxAmount(
+    del: DelegationRecord,
+    ltx: SubledgerLinkedTxSummary | BankTransactionRecord
+  ): boolean {
     const curr = (ltx.currency || 'PLN').toUpperCase();
     if (curr !== 'PLN') return true;
     const delTotal = Number(del.totalSettledAmount || del.requestedTotalAmount) || 0;
@@ -662,11 +706,19 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
   }
 
   onDesktopDelegationSaved(saved: DelegationRecord): void {
+    const without = this.delegations.filter((x) => x.id !== saved.id);
+    this.delegations = [saved, ...without].sort((a, b) => {
+      const dateA = a.receivedDate || a.startDate || '';
+      const dateB = b.receivedDate || b.startDate || '';
+      const dateCmp = dateB.localeCompare(dateA);
+      if (dateCmp !== 0) return dateCmp;
+      return (b.sequenceNumber || '').localeCompare(a.sequenceNumber || '', 'pl', { numeric: true });
+    });
     this.desktopActiveDelegation = saved;
     this.desktopActiveAttachments = saved.delegationFormAttachment ? [saved.delegationFormAttachment] : [];
     this.highlightedDelegationId = saved.id;
     this.scheduleClearHighlight();
-    void this.loadDelegations(this.stateService.activeYear);
+    void this.loadDelegations(this.stateService.activeYear, { silent: true });
   }
 
   private closeDesktopWorkspace(): void {
@@ -681,7 +733,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     if (!canClose) return;
     this.closeDesktopWorkspace();
     if (ev?.externalChanges) {
-      await this.loadDelegations(this.stateService.activeYear);
+      await this.loadDelegations(this.stateService.activeYear, { silent: true });
     }
   }
 
@@ -696,10 +748,23 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     await this.openDelegationModal(del);
   }
 
+  private ensureTransactionsLoaded(year: number = this.stateService.activeYear): void {
+    if (this.transactions.length > 0) return;
+    void this.financesService
+      .getTransactions(year)
+      .then((txs) => {
+        if (this.stateService.activeYear === year) {
+          this.transactions = txs || [];
+        }
+      })
+      .catch(() => {});
+  }
+
   private async openDelegationModal(
     delegation?: DelegationRecord,
     options?: { skipUnsavedCheck?: boolean; scrollToRow?: boolean }
   ): Promise<void> {
+    this.ensureTransactionsLoaded(this.stateService.activeYear);
     if (this.isDesktopViewport) {
       const wasOpen = this.isDesktopWorkspaceOpen;
       if (wasOpen) {
@@ -738,7 +803,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     await modal.present();
     const { data, role } = await modal.onWillDismiss();
     if (role === 'saved' || data?.savedDelegation) {
-      await this.loadDelegations(this.stateService.activeYear);
+      await this.loadDelegations(this.stateService.activeYear, { silent: true });
     }
   }
 
@@ -763,7 +828,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
             await loading.present();
             try {
               await this.financesService.deleteSubledgerItem('delegations', del.id);
-              await this.loadDelegations(this.stateService.activeYear);
+              await this.loadDelegations(this.stateService.activeYear, { silent: true });
               const toast = await this.toastCtrl.create({
                 message: this.translate.instant('FINANCES.DELEGATIONS.DELETE_SUCCESS'),
                 duration: 2200,

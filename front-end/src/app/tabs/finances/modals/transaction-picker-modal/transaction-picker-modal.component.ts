@@ -149,6 +149,26 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
     this.applyFilters();
   }
 
+  public get hasActiveFilters(): boolean {
+    return (
+      !!this.searchQuery.trim() ||
+      this.directionFilter !== 'ALL' ||
+      this.unsettledOnly ||
+      this.amountMatchOnly ||
+      this.titleMatchOnly
+    );
+  }
+
+  public resetFilters(): void {
+    this.searchQuery = '';
+    this.directionFilter = 'ALL';
+    this.unsettledOnly = false;
+    this.amountMatchOnly = false;
+    this.titleMatchOnly = false;
+    this.displayLimit = 60;
+    this.applyFilters();
+  }
+
   public toggleUnsettledOnly(): void {
     this.unsettledOnly = !this.unsettledOnly;
     this.displayLimit = 60;

@@ -17,6 +17,7 @@ import {
 } from '@models/subledgers.model';
 import { AppPermission } from '@models/configurations.model';
 import { DepositEditModalComponent } from '../../modals/deposit-edit-modal/deposit-edit-modal.component';
+import { attachSubtabKeepAliveSync, SubtabKeepAliveHandle } from '../../utils/subtab-lifecycle.util';
 import { fetchNbpRateBeforeToday, NbpClientRateResult } from '../../utils/nbp-currency.util';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, formatExportAmount } from '../../utils/finances-table-export.util';
 import {
@@ -59,6 +60,8 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
   isDesktopWorkspaceOpen: boolean = false;
   desktopActiveDeposit?: TermDeposit;
 
+  private loadSeq = 0;
+  private keepAliveSync?: SubtabKeepAliveHandle;
   private subs: Subscription[] = [];
 
   ngOnInit(): void {
@@ -92,18 +95,22 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
       })
     );
 
-    this.subs.push(
-      this.stateService.activeYear$.subscribe((year) => {
-        const prevYear = this.activeLoadedYear;
-        const yearChanged = prevYear !== null && prevYear !== year;
-        if (yearChanged && prevYear !== null) {
+    this.keepAliveSync = attachSubtabKeepAliveSync({
+      subtab: 'DEPOSITS',
+      stateService: this.stateService,
+      financesService: this.financesService,
+      isLoading: () => this.loading,
+      onYearChanged: (year, prevYear) => {
+        if (prevYear !== null) {
           this.saveViewState(prevYear);
+          this.closeDesktopWorkspace();
           this.restoreViewState(year, { resetIfUnset: true });
         }
         this.activeLoadedYear = year;
-        this.loadDeposits(year);
-      })
-    );
+      },
+      load: (year, opts) => this.loadDeposits(year, opts)
+    });
+    this.subs.push(this.keepAliveSync.subscription);
 
     this.subs.push(
       this.financesService.entityDeleted$.subscribe((ev) => {
@@ -174,15 +181,21 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
     return this.stateService.isArchived;
   }
 
-  async loadDeposits(year: number): Promise<void> {
-    this.loading = true;
+  async loadDeposits(year: number, options?: { silent?: boolean }): Promise<void> {
+    const seq = ++this.loadSeq;
+    const epochSnapshot = this.financesService.getDomainEpoch('DEPOSITS');
+    const silent = Boolean(options?.silent);
+    if (!silent) {
+      this.loading = true;
+    }
     const hadTarget = Boolean(this.pendingTargetId || this.highlightedDepositId);
     try {
       const [rows, nbpRate, budget] = await Promise.all([
         this.financesService.getDeposits(year),
         fetchNbpRateBeforeToday('EUR').catch(() => null),
-        this.financesService.getBudget(year).catch(() => null)
+        this.financesService.getBudget(year, { skipExecution: true }).catch(() => null)
       ]);
+      if (seq !== this.loadSeq) return;
       this.deposits = this.sortDeposits(rows);
       this.currentNbpRate = nbpRate;
       this.fallbackEurRate = Number(budget?.openingBalances?.eurExchangeRate) || 1;
@@ -190,7 +203,9 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
         this.resolveHighlightTarget(this.pendingTargetId);
       }
       this.saveViewState(year);
+      this.keepAliveSync?.markLoaded(year, epochSnapshot);
     } catch (err: any) {
+      if (seq !== this.loadSeq) return;
       console.error('Failed to load deposits', err);
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('FINANCES.DEPOSITS.LOAD_ERROR'),
@@ -199,11 +214,17 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
       });
       await toast.present();
     } finally {
-      this.loading = false;
-      if (hadTarget || this.highlightedDepositId) {
-        this.stateService.cancelPendingScrollRestore('DEPOSITS');
-      } else {
-        this.stateService.notifyContentRendered('DEPOSITS', year);
+      if (seq === this.loadSeq) {
+        if (!silent) {
+          this.loading = false;
+        }
+        if (hadTarget || this.highlightedDepositId) {
+          if (!silent) {
+            this.stateService.cancelPendingScrollRestore('DEPOSITS');
+          }
+        } else {
+          this.stateService.notifyContentRendered('DEPOSITS', year);
+        }
       }
     }
   }
@@ -480,7 +501,7 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
     if (!canClose) return;
     this.closeDesktopWorkspace();
     if (ev?.externalChanges) {
-      await this.loadDeposits(this.stateService.activeYear);
+      await this.loadDeposits(this.stateService.activeYear, { silent: true });
     }
   }
 

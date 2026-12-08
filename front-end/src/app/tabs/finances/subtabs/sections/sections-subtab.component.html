@@ -290,7 +290,15 @@
                       {{ 'FINANCES.SECTIONS.DRILLDOWN_TITLE' | translate }}: {{ s.sectionName }} ({{ s.sectionCode }})
                     </h5>
 
-                    <div class="drilldownGrid2">
+                    <div
+                      *ngIf="loadingOperations"
+                      style="display: flex; align-items: center; justify-content: center; gap: 8px; padding: 18px 8px; opacity: 0.75;"
+                    >
+                      <ion-spinner name="crescent"></ion-spinner>
+                      <span>{{ 'COMMON.LOADING' | translate }}...</span>
+                    </div>
+
+                    <div class="drilldownGrid2" *ngIf="!loadingOperations">
                       <!-- Left: Unified Balance-Affecting Section Operations (chronological) -->
                       <div class="ddCard">
                         <div class="ddCardHeader">
@@ -342,7 +350,7 @@
                                 <div class="ddEntryRight">
                                   <a
                                     *ngFor="let att of entry.doc?.attachments"
-                                    [href]="att.url"
+                                    [href]="att.url || null"
                                     [appProtectedAttachment]="att"
                                     attachmentContextType="document"
                                     [attachmentContextId]="entry.doc?.id"
@@ -356,7 +364,7 @@
                                   </a>
                                   <a
                                     *ngIf="entry.delegation?.delegationFormAttachment?.url || entry.delegation?.delegationFormAttachment?.s3Key"
-                                    [href]="entry.delegation!.delegationFormAttachment!.url"
+                                    [href]="entry.delegation!.delegationFormAttachment!.url || null"
                                     [appProtectedAttachment]="entry.delegation!.delegationFormAttachment"
                                     attachmentContextType="subledger"
                                     [attachmentContextId]="entry.delegation?.id"
@@ -487,7 +495,7 @@
                             </span>
                             <a
                               *ngFor="let att of doc.attachments"
-                              [href]="att.url"
+                              [href]="att.url || null"
                               [appProtectedAttachment]="att"
                               attachmentContextType="document"
                               [attachmentContextId]="doc.id"
@@ -513,8 +521,9 @@
       </div>
 
       <div class="emptyState" *ngIf="filteredSections.length === 0">
-        <ion-icon name="business-outline"></ion-icon>
-        <p>{{ 'FINANCES.SECTIONS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
+        <ion-icon [name]="searchQuery.trim() ? 'search-outline' : 'business-outline'"></ion-icon>
+        <p *ngIf="!searchQuery.trim()">{{ 'FINANCES.SECTIONS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
+        <p *ngIf="searchQuery.trim()">{{ 'COMMON.NO_SEARCH_RESULTS' | translate }}</p>
       </div>
     </div>
   </ng-template>

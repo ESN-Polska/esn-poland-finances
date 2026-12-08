@@ -469,6 +469,21 @@
           </label>
         </div>
 
+        <div class="tableResultsBar" *ngIf="!loading">
+          <span class="resultsCountText">
+            {{ 'COMMON.SHOWING_ITEMS_COUNT' | translate:{ current: filteredCandidates.length, total: allCandidates.length } }}
+          </span>
+          <button
+            *ngIf="hasActivePickerFilters"
+            type="button"
+            class="resetFiltersInlineBtn"
+            (click)="resetPickerFilters()"
+          >
+            <ion-icon name="refresh-outline"></ion-icon>
+            <span>{{ 'COMMON.RESET_FILTERS' | translate }}</span>
+          </button>
+        </div>
+
         <div class="loadingTargetsBox" *ngIf="loading">
           <ion-spinner name="crescent" color="primary"></ion-spinner>
         </div>

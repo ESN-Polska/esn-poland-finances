@@ -23,6 +23,7 @@ import { SubBudgetEditModalComponent } from '../../modals/sub-budget-edit-modal/
 import { SubBudgetFolderModalComponent } from '../../modals/sub-budget-folder-modal/sub-budget-folder-modal.component';
 import { BudgetLinkedItemsModalComponent } from '../../modals/budget-linked-items-modal/budget-linked-items-modal.component';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip } from '../../utils/finances-table-export.util';
+import { attachSubtabKeepAliveSync, SubtabKeepAliveHandle } from '../../utils/subtab-lifecycle.util';
 import {
   FINANCES_HIGHLIGHT_DURATION_MS,
   confirmFinancesDrawerContinue,
@@ -96,6 +97,8 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
   private pendingTargetKey: string | null = null;
   private pendingOpenTargetKey: string | null = null;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
+  private loadSeq = 0;
+  private keepAliveSync?: SubtabKeepAliveHandle;
   private subs: Subscription[] = [];
 
   // Desktop split-workspace drawer state
@@ -145,18 +148,22 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
       })
     );
 
-    this.subs.push(
-      this.stateService.activeYear$.subscribe((year) => {
-        const prevYear = this.activeLoadedYear;
-        const yearChanged = prevYear !== null && prevYear !== year;
-        if (yearChanged && prevYear !== null) {
+    this.keepAliveSync = attachSubtabKeepAliveSync({
+      subtab: 'SUB_BUDGETS',
+      stateService: this.stateService,
+      financesService: this.financesService,
+      isLoading: () => this.loading,
+      onYearChanged: (year, prevYear) => {
+        if (prevYear !== null) {
           this.saveViewState(prevYear);
+          this.closeDesktopWorkspace();
           this.restoreViewState(year, { resetIfUnset: true });
         }
         this.activeLoadedYear = year;
-        this.loadData(year);
-      })
-    );
+      },
+      load: (year, opts) => this.loadData(year, opts)
+    });
+    this.subs.push(this.keepAliveSync.subscription);
 
     this.subs.push(
       this.financesService.entityDeleted$.subscribe((ev) => {
@@ -320,15 +327,21 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     return this.canEdit && !this.isArchived && !this.searchQuery.trim() && this.activityFilter === 'ALL';
   }
 
-  async loadData(year: number): Promise<void> {
-    this.loading = true;
+  async loadData(year: number, options?: { silent?: boolean }): Promise<void> {
+    const seq = ++this.loadSeq;
+    const epochSnapshot = this.financesService.getDomainEpoch('SUB_BUDGETS');
+    const silent = Boolean(options?.silent);
+    if (!silent) {
+      this.loading = true;
+    }
     const hadTarget = Boolean(this.pendingTargetKey || this.highlightedMeetingId || this.highlightedLineCode);
     try {
       const [meetings, folders, budget] = await Promise.all([
-        this.financesService.getMeetings(year, { forceRefresh: true }),
+        this.financesService.getMeetings(year),
         this.financesService.getMeetingFolders(year).catch(() => []),
-        this.financesService.getBudget(year).catch(() => null)
+        this.financesService.getBudget(year, { skipExecution: true }).catch(() => null)
       ]);
+      if (seq !== this.loadSeq) return;
       this.meetings = meetings || [];
       this.folders = folders || [];
       this.budget = budget;
@@ -337,14 +350,22 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
         this.resolveHighlightTarget(this.pendingTargetKey);
       }
       this.saveViewState(year);
+      this.keepAliveSync?.markLoaded(year, epochSnapshot);
     } catch (err: any) {
+      if (seq !== this.loadSeq) return;
       console.error('Failed to load sub-budgets data', err);
     } finally {
-      this.loading = false;
-      if (hadTarget || this.highlightedMeetingId || this.highlightedLineCode) {
-        this.stateService.cancelPendingScrollRestore('SUB_BUDGETS');
-      } else {
-        this.stateService.notifyContentRendered('SUB_BUDGETS', year);
+      if (seq === this.loadSeq) {
+        if (!silent) {
+          this.loading = false;
+        }
+        if (hadTarget || this.highlightedMeetingId || this.highlightedLineCode) {
+          if (!silent) {
+            this.stateService.cancelPendingScrollRestore('SUB_BUDGETS');
+          }
+        } else {
+          this.stateService.notifyContentRendered('SUB_BUDGETS', year);
+        }
       }
     }
   }
@@ -389,6 +410,16 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
       matchesSearch(m.expenseBudgetCode, q) ||
       matchesSearch(m.notes, q)
     );
+  }
+
+  public get hasActiveFilters(): boolean {
+    return Boolean(this.searchQuery.trim() || this.activityFilter !== 'ALL');
+  }
+
+  public resetFilters(): void {
+    this.searchQuery = '';
+    this.activityFilter = 'ALL';
+    this.refreshViewModel();
   }
 
   public refreshViewModel(): void {
@@ -713,7 +744,7 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     await modal.present();
     const { data } = await modal.onWillDismiss();
     if (data?.needsReload) {
-      await this.loadData(this.stateService.activeYear);
+      await this.loadData(this.stateService.activeYear, { silent: true });
     }
   }
 
@@ -1019,7 +1050,7 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
     if (!canClose) return;
     this.closeDesktopWorkspace();
     if (ev?.externalChanges) {
-      await this.loadData(this.stateService.activeYear);
+      await this.loadData(this.stateService.activeYear, { silent: true });
     }
   }
 
@@ -1203,7 +1234,7 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
         color: 'danger'
       });
       await toast.present();
-      await this.loadData(this.stateService.activeYear);
+      await this.loadData(this.stateService.activeYear, { silent: true });
     }
   }
 
@@ -1241,7 +1272,7 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
         color: 'danger'
       });
       await toast.present();
-      await this.loadData(this.stateService.activeYear);
+      await this.loadData(this.stateService.activeYear, { silent: true });
     }
   }
 
@@ -1257,7 +1288,7 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
       this.refreshViewModel();
     } catch (err: any) {
       console.error('Failed to toggle group active status', err);
-      await this.loadData(this.stateService.activeYear);
+      await this.loadData(this.stateService.activeYear, { silent: true });
     }
   }
 
@@ -1306,7 +1337,7 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
         color: 'danger'
       });
       await toast.present();
-      await this.loadData(this.stateService.activeYear);
+      await this.loadData(this.stateService.activeYear, { silent: true });
     } finally {
       await loading.dismiss();
     }

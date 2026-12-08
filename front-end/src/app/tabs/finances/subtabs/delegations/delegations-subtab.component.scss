@@ -564,12 +564,6 @@
   }
 }
 
-.emptyState {
-  padding: 40px;
-  text-align: center;
-  color: var(--ion-color-step-500, #64748b);
-}
-
 :host-context(body.dark),
 body.dark {
   .delegationsRibbon,

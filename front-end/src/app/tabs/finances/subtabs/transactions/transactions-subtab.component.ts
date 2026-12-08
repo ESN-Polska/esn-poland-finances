@@ -11,6 +11,7 @@ import { BankTransactionRecord, TransactionSettlement } from '@models/cashflow-t
 import { AppPermission } from '@models/configurations.model';
 import { CsvImportModalComponent } from '../../modals/csv-import-modal/csv-import-modal.component';
 import { TransactionOptionsModalComponent } from '../../modals/transaction-options-modal/transaction-options-modal.component';
+import { attachSubtabKeepAliveSync, SubtabKeepAliveHandle } from '../../utils/subtab-lifecycle.util';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip, formatExportAmount } from '../../utils/finances-table-export.util';
 import {
   FINANCES_HIGHLIGHT_DURATION_MS,
@@ -60,6 +61,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   currentPage: number = 1;
   pageSize: number = this.loadSavedPageSize();
   totalItems: number = 0;
+  totalAllItems: number = 0;
   totalPages: number = 1;
 
   searchQuery: string = '';
@@ -79,6 +81,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   private activeLoadedYear: number | null = null;
   private requestSeq = 0;
   private readonly searchSubject = new Subject<string>();
+  private keepAliveSync?: SubtabKeepAliveHandle;
   private subs: Subscription[] = [];
 
   private loadSavedPageSize(): number {
@@ -157,25 +160,24 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
       })
     );
 
-    this.subs.push(
-      this.stateService.activeYear$.subscribe((year) => {
-        const prevYear = this.activeLoadedYear;
-        const yearChanged = prevYear !== year;
-        const hadLoadedYear = prevYear !== null;
-        if (hadLoadedYear && yearChanged && prevYear !== null) {
+    this.keepAliveSync = attachSubtabKeepAliveSync({
+      subtab: 'TRANSACTIONS',
+      stateService: this.stateService,
+      financesService: this.financesService,
+      isLoading: () => this.initialLoading || this.isFetchingPage,
+      onYearChanged: (year, prevYear) => {
+        if (prevYear !== null) {
           this.saveViewState(prevYear);
+          this.closeDesktopWorkspace();
+          this.restoreViewState(year, { resetIfUnset: true });
         }
         this.activeLoadedYear = year;
-        if (yearChanged) {
-          if (hadLoadedYear) {
-            this.restoreViewState(year, { resetIfUnset: true });
-          }
-          this.transactions = [];
-          this.initialLoading = true;
-        }
-        this.loadTransactionsPage(year);
-      })
-    );
+        this.transactions = [];
+        this.initialLoading = true;
+      },
+      load: (year) => this.loadTransactionsPage(year)
+    });
+    this.subs.push(this.keepAliveSync.subscription);
 
     this.subs.push(
       this.financesService.entityDeleted$.subscribe((ev) => {
@@ -297,6 +299,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     options?: { forceRefresh?: boolean; retriedTargetWithoutFilters?: boolean }
   ): Promise<void> {
     const seq = ++this.requestSeq;
+    const epochSnapshot = this.financesService.getDomainEpoch('TRANSACTIONS');
     const targetId = this.pendingTargetId || undefined;
     this.pendingTargetId = null;
 
@@ -353,9 +356,11 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
 
       this.transactions = res.items;
       this.totalItems = res.total;
+      this.totalAllItems = res.unfilteredTotal ?? res.total;
       this.totalPages = res.totalPages;
       this.currentPage = res.page;
       this.saveViewState(year);
+      this.keepAliveSync?.markLoaded(year, epochSnapshot);
 
       if (targetId) {
         this.scrollToHighlightedRow(targetId);
@@ -444,6 +449,32 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   toggleFlaggedOnly(): void {
     this.flaggedOnly = !this.flaggedOnly;
     this.onFilterChange();
+  }
+
+  get hasActiveFilters(): boolean {
+    return Boolean(
+      this.searchQuery.trim() ||
+        this.currencyFilter !== 'ALL' ||
+        this.settlementFilter !== 'ALL' ||
+        this.flaggedOnly ||
+        this.dateFrom ||
+        this.dateTo
+    );
+  }
+
+  resetFilters(): void {
+    this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
+    this.searchQuery = '';
+    this.currencyFilter = 'ALL';
+    this.settlementFilter = 'ALL';
+    this.flaggedOnly = false;
+    this.dateFrom = '';
+    this.dateTo = '';
+    this.currentPage = 1;
+    this.saveViewState();
+    this.navService.clearJumpTarget();
+    this.loadTransactionsPage(this.stateService.activeYear);
   }
 
   async toggleTransactionFlag(tx: BankTransactionRecord, event?: Event): Promise<void> {

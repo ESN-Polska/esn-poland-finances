@@ -31,6 +31,7 @@ import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { MeetingRecord, SectionSubAccount, TermDeposit } from '@models/subledgers.model';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { AppPermission } from '@models/configurations.model';
+import { attachSubtabKeepAliveSync, SubtabKeepAliveHandle } from '../../utils/subtab-lifecycle.util';
 import { BudgetExportModalComponent } from '../../modals/budget-export-modal/budget-export-modal.component';
 import { AmendmentModalComponent } from '../../modals/amendment-modal/amendment-modal.component';
 import { AmendmentRemovalModalComponent } from '../../modals/amendment-removal-modal/amendment-removal-modal.component';
@@ -216,7 +217,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     if (!canClose) return;
     this.closeDesktopDrawerState();
     if (ev?.externalChanges) {
-      await this.loadBudget(this.stateService.activeYear);
+      await this.loadBudget(this.stateService.activeYear, { silent: true });
     }
   }
 
@@ -309,19 +310,24 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       this.stateService.cancelPendingScrollRestore('BUDGET');
     }
 
-    // Listen to year changes
-    this.subs.push(
-      this.stateService.activeYear$.subscribe((year) => {
-        const prevYear = this.activeLoadedYear;
-        const yearChanged = prevYear !== null && prevYear !== year;
-        if (yearChanged && prevYear !== null) {
+    // Listen to year & subtab lifecycle changes cleanly
+    this.keepAliveSync = attachSubtabKeepAliveSync({
+      subtab: 'BUDGET',
+      stateService: this.stateService,
+      financesService: this.financesService,
+      isLoading: () => this.loading,
+      canSilentReload: () => !this.isAmending && !this.isEditingOpeningBalances,
+      onYearChanged: (year, prevYear) => {
+        if (prevYear !== null) {
           this.saveViewState(prevYear);
+          this.closeDesktopDrawerState();
           this.restoreViewState(year, { resetIfUnset: true });
         }
         this.activeLoadedYear = year;
-        this.loadBudget(year);
-      })
-    );
+      },
+      load: (year, opts) => this.loadBudget(year, opts)
+    });
+    this.subs.push(this.keepAliveSync.subscription);
 
     // Listen to jump target
     this.subs.push(
@@ -338,6 +344,8 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   private pendingJumpCode: string | null = null;
+  private loadSeq = 0;
+  private keepAliveSync?: SubtabKeepAliveHandle;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private scrollTargetTimer?: ReturnType<typeof setTimeout>;
 
@@ -495,42 +503,61 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     );
   }
 
+  get hasActiveFilters(): boolean {
+    return !!this.searchQuery.trim() || this.selectedTypeFilter !== 'ALL';
+  }
+
   onViewFilterChange(): void {
     this.stateService.cancelPendingScrollRestore('BUDGET');
     this.saveViewState();
   }
 
-  async loadBudget(year: number): Promise<void> {
-    this.loading = true;
-    this.setPreviousYearBudget(null);
-    this.fetchedPrevChartsYear = null;
+  async loadBudget(year: number, options?: { silent?: boolean }): Promise<void> {
+    const seq = ++this.loadSeq;
+    const epochSnapshot = this.financesService.getDomainEpoch('BUDGET');
+    const silent = Boolean(options?.silent);
+    if (!silent) {
+      this.loading = true;
+      this.setPreviousYearBudget(null);
+      this.fetchedPrevChartsYear = null;
+    }
     try {
       const [budget, txs, deposits, nbpCurrent, sections, meetings] = await Promise.all([
-        this.financesService.getBudget(year, { forceRefresh: true }),
+        this.financesService.getBudget(year),
         this.financesService.getTransactions(year).catch(() => []),
         this.financesService.getDeposits(year).catch(() => []),
         fetchNbpEurRateBeforeToday().catch(() => null),
-        this.financesService.getSections(year, { forceRefresh: true }).catch(() => []),
-        this.financesService.getMeetings(year, { forceRefresh: true }).catch(() => [])
+        this.financesService.getSections(year, { skipExecution: true }).catch(() => []),
+        this.financesService.getMeetings(year, { skipExecution: true }).catch(() => []),
+        this.fetchNbpEurRateForYear(year).catch(() => null)
       ]);
+      if (seq !== this.loadSeq) return;
+      if (silent && (this.isAmending || this.isEditingOpeningBalances)) {
+        return;
+      }
       this.budget = budget;
-      this.isAmending = false;
-      this.activeSnapshotView = null;
-      this.amendmentWorkingCategories = [];
-      this.amendmentItemsDiff = [];
-      this.amendmentJustifications = {};
-      this.amendmentSavedSnapshot = '';
+      if (!silent) {
+        this.isAmending = false;
+        this.activeSnapshotView = null;
+        this.amendmentWorkingCategories = [];
+        this.amendmentItemsDiff = [];
+        this.amendmentJustifications = {};
+        this.amendmentSavedSnapshot = '';
+      }
       this.cachedTxs = txs || [];
       this.cachedDeposits = deposits || [];
       this.cachedSections = sections || [];
       this.cachedMeetings = meetings || [];
       this.cachedCurrentNbpRate = nbpCurrent;
       await this.initOpeningBalancesState();
-      if (this.isFirstDraft) {
-        await this.loadPreviousYearBudget(year);
+      if (seq !== this.loadSeq) return;
+      if (this.isFirstDraft || this.showBudgetCharts) {
+        void this.loadPreviousYearBudget(year);
       }
       this.recomputeCurrentBalances();
+      this.keepAliveSync?.markLoaded(year, epochSnapshot);
     } catch (err: any) {
+      if (seq !== this.loadSeq) return;
       if (
         err?.status === 404 ||
         err?.statusCode === 404 ||
@@ -540,6 +567,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         err?.message?.includes('404')
       ) {
         this.budget = null;
+        this.keepAliveSync?.markLoaded(year, epochSnapshot);
       } else {
         console.error('Failed to load annual budget', err);
         const toast = await this.toastCtrl.create({
@@ -550,15 +578,21 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         await toast.present();
       }
     } finally {
-      const hadJump = Boolean(this.pendingJumpCode || this.highlightedLineCode);
-      this.loading = false;
-      if (this.pendingJumpCode && this.budget) {
-        this.resolveAndScrollToTarget(this.pendingJumpCode);
-      }
-      if (hadJump) {
-        this.stateService.cancelPendingScrollRestore('BUDGET');
-      } else {
-        this.stateService.notifyContentRendered('BUDGET', year);
+      if (seq === this.loadSeq) {
+        const hadJump = Boolean(this.pendingJumpCode || this.highlightedLineCode);
+        if (!silent) {
+          this.loading = false;
+        }
+        if (this.pendingJumpCode && this.budget) {
+          this.resolveAndScrollToTarget(this.pendingJumpCode);
+        }
+        if (hadJump) {
+          if (!silent) {
+            this.stateService.cancelPendingScrollRestore('BUDGET');
+          }
+        } else {
+          this.stateService.notifyContentRendered('BUDGET', year);
+        }
       }
     }
   }
@@ -1048,9 +1082,106 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     return this.budget?.openingBalances?.totalOpeningBalance || 0;
   }
 
+  get showAmendmentColumns(): boolean {
+    if (this.isAmending) return true;
+    if ((this.budget?.amendments?.length || 0) > 0) return true;
+    const hasItemDelta = (items?: (DynamicBudgetGroup | BudgetLineItem)[]): boolean => {
+      for (const it of items || []) {
+        if (isBudgetLine(it)) {
+          if (Math.abs(Number(it.amendmentsDelta) || 0) > 0.005) return true;
+        } else if (isBudgetGroup(it)) {
+          if (hasItemDelta(it.items)) return true;
+        }
+      }
+      return false;
+    };
+    return this.displayCategories.some((c) => hasItemDelta(c.revenues?.items) || hasItemDelta(c.expenses?.items));
+  }
+
   // ==========================================
   // FILTERING & SEARCH
   // ==========================================
+
+  private get normalizedSearchQuery(): string {
+    const raw = this.searchQuery.trim();
+    return raw ? normalizeSearchText(raw) : '';
+  }
+
+  private isLineMatchSearch(line: BudgetLineItem, q: string): boolean {
+    return (
+      matchesSearch(line.number, q) ||
+      matchesSearch(line.code, q) ||
+      matchesSearch(line.name?.pl, q) ||
+      matchesSearch(line.name?.en, q) ||
+      matchesSearch(line.notes, q) ||
+      matchesSearch(line.description?.pl, q) ||
+      matchesSearch(line.description?.en, q)
+    );
+  }
+
+  private isGroupDirectMatch(group: DynamicBudgetGroup, q: string): boolean {
+    return (
+      matchesSearch(group.number, q) ||
+      matchesSearch(group.code, q) ||
+      matchesSearch(group.name?.pl, q) ||
+      matchesSearch(group.name?.en, q) ||
+      matchesSearch(group.notes, q)
+    );
+  }
+
+  private isCategoryDirectMatch(cat: DynamicBudgetCategory, q: string): boolean {
+    return !q || matchesSearch(cat.name?.pl, q) || matchesSearch(cat.name?.en, q) || String(cat.number).includes(q);
+  }
+
+  private doesItemMatchSearch(item: DynamicBudgetGroup | BudgetLineItem, q: string): boolean {
+    if (isBudgetLine(item)) {
+      return this.isLineMatchSearch(item, q);
+    }
+    if (isBudgetGroup(item)) {
+      if (this.isGroupDirectMatch(item, q)) return true;
+      return (item.items || []).some((child) => this.doesItemMatchSearch(child, q));
+    }
+    return false;
+  }
+
+  private doesSectionMatchSearch(section: CategorySection | undefined, q: string): boolean {
+    if (!section || section.enabled === false) return false;
+    if (!q) return true;
+    return (section.items || []).some((item) => this.doesItemMatchSearch(item, q));
+  }
+
+  isSectionVisibleInFilter(
+    category: DynamicBudgetCategory,
+    section: CategorySection | undefined,
+    secType: BudgetLineType
+  ): boolean {
+    if (!section || section.enabled === false) return false;
+    if (this.selectedTypeFilter !== 'ALL' && this.selectedTypeFilter !== secType) return false;
+    const q = this.normalizedSearchQuery;
+    if (!q || this.isCategoryDirectMatch(category, q)) return true;
+    return this.doesSectionMatchSearch(section, q);
+  }
+
+  isSectionItemVisible(category: DynamicBudgetCategory, item: DynamicBudgetGroup | BudgetLineItem): boolean {
+    const q = this.normalizedSearchQuery;
+    if (!q || this.isCategoryDirectMatch(category, q)) return true;
+    return this.doesItemMatchSearch(item, q);
+  }
+
+  isGroupSearchExpanded(category: DynamicBudgetCategory, group: DynamicBudgetGroup, ancestorMatched?: boolean): boolean {
+    const q = this.normalizedSearchQuery;
+    return !q || Boolean(ancestorMatched) || this.isCategoryDirectMatch(category, q) || this.isGroupDirectMatch(group, q);
+  }
+
+  isGroupChildVisible(
+    category: DynamicBudgetCategory,
+    group: DynamicBudgetGroup,
+    child: DynamicBudgetGroup | BudgetLineItem,
+    ancestorMatched?: boolean
+  ): boolean {
+    if (this.isGroupSearchExpanded(category, group, ancestorMatched)) return true;
+    return this.doesItemMatchSearch(child, this.normalizedSearchQuery);
+  }
 
   get filteredCategories(): DynamicBudgetCategory[] {
     const list = this.displayCategories;
@@ -1063,46 +1194,21 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       res = res.filter((c) => c.expenses && c.expenses.enabled !== false && ((c.expenses.items && c.expenses.items.length > 0) || (c.totalPlannedExpense || 0) > 0));
     }
 
-    if (!this.searchQuery.trim()) {
+    const q = this.normalizedSearchQuery;
+    if (!q) {
       return res;
     }
 
-    const q = normalizeSearchText(this.searchQuery.trim());
     return res.filter((cat) => {
-      if (matchesSearch(cat.name?.pl, q) || matchesSearch(cat.name?.en, q) || String(cat.number).includes(q)) {
+      if (this.isCategoryDirectMatch(cat, q)) {
         return true;
       }
-      const checkItems = (items: (DynamicBudgetGroup | BudgetLineItem)[]): boolean => {
-        for (const it of items || []) {
-          if (isBudgetLine(it)) {
-            if (
-              matchesSearch(it.number, q) ||
-              matchesSearch(it.code, q) ||
-              matchesSearch(it.name?.pl, q) ||
-              matchesSearch(it.name?.en, q) ||
-              matchesSearch(it.notes, q) ||
-              matchesSearch(it.description?.pl, q) ||
-              matchesSearch(it.description?.en, q)
-            ) {
-              return true;
-            }
-          } else if (isBudgetGroup(it)) {
-            if (
-              matchesSearch(it.number, q) ||
-              matchesSearch(it.code, q) ||
-              matchesSearch(it.name?.pl, q) ||
-              matchesSearch(it.name?.en, q)
-            ) {
-              return true;
-            }
-            if (checkItems(it.items || [])) return true;
-          }
-        }
-        return false;
-      };
-
-      if (cat.revenues?.items && checkItems(cat.revenues.items)) return true;
-      if (cat.expenses?.items && checkItems(cat.expenses.items)) return true;
+      if (this.selectedTypeFilter !== 'EXPENSE' && this.doesSectionMatchSearch(cat.revenues, q)) {
+        return true;
+      }
+      if (this.selectedTypeFilter !== 'REVENUE' && this.doesSectionMatchSearch(cat.expenses, q)) {
+        return true;
+      }
       return false;
     });
   }
@@ -1255,6 +1361,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       return;
     }
     const prev = await this.financesService.getBudget(prevYr).catch(() => null);
+    if (this.stateService.activeYear !== year) return;
     this.fetchedPrevChartsYear = prevYr;
     this.setPreviousYearBudget(prev);
   }
@@ -1495,9 +1602,15 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   // ==========================================
   // BUDGET CHARTS SECTION
   // ==========================================
+  showOpeningBalances = false;
   showBudgetCharts = false;
   previousYearBudgetForCharts: AnnualBudget | null = null;
   private fetchedPrevChartsYear: number | null = null;
+
+  toggleOpeningBalances(): void {
+    if (this.isEditingOpeningBalances) return;
+    this.showOpeningBalances = !this.showOpeningBalances;
+  }
 
   async toggleBudgetCharts(): Promise<void> {
     this.showBudgetCharts = !this.showBudgetCharts;
@@ -3270,7 +3383,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     await modal.present();
     const { data } = await modal.onWillDismiss();
     if (data?.needsReload) {
-      await this.loadBudget(this.stateService.activeYear);
+      await this.loadBudget(this.stateService.activeYear, { silent: true });
     }
   }
 
@@ -3556,6 +3669,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       await toast.present();
       return;
     }
+    this.showOpeningBalances = true;
     this.isEditingOpeningBalances = true;
     if (this.budget) {
       this.isLoadingNbpRate = true;
@@ -3629,7 +3743,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     try {
       this.budget = await this.financesService.saveBudget(this.budget, codeRenames);
       if (codeRenames && codeRenames.length > 0) {
-        await this.loadBudget(this.stateService.activeYear);
+        await this.loadBudget(this.stateService.activeYear, { silent: true });
       }
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('FINANCES.BUDGET.SAVE_SUCCESS'),

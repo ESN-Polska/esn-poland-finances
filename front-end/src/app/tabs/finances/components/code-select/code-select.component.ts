@@ -190,7 +190,7 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
       const [budget, meetings, sections] = await Promise.all([
         needBudget
           ? this.financesService
-              .getBudget(year, forceBudget ? { forceRefresh: true } : undefined)
+              .getBudget(year, { skipExecution: true, ...(forceBudget ? { forceRefresh: true } : {}) })
               .then((res) => {
                 budgetOk = Boolean(res);
                 return res;
@@ -199,7 +199,7 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
           : Promise.resolve(null),
         needMeetings
           ? this.financesService
-              .getMeetings(year, forceMeetings ? { forceRefresh: true } : undefined)
+              .getMeetings(year, { skipExecution: true, ...(forceMeetings ? { forceRefresh: true } : {}) })
               .then((res) => {
                 meetingsOk = true;
                 return res;
@@ -208,7 +208,7 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
           : Promise.resolve([]),
         needSections
           ? this.financesService
-              .getSections(year, forceSections ? { forceRefresh: true } : undefined)
+              .getSections(year, { skipExecution: true, ...(forceSections ? { forceRefresh: true } : {}) })
               .then((res) => {
                 sectionsOk = true;
                 return res;

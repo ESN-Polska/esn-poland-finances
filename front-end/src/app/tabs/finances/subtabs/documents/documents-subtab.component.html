@@ -323,6 +323,22 @@
       </ion-button>
     </div>
 
+    <!-- Table Meta Bar (Count & Reset Filters) -->
+    <div class="tableResultsBar" *ngIf="!initialLoading">
+      <span class="resultsCountText">
+        {{ 'COMMON.SHOWING_ITEMS_COUNT' | translate:{ current: totalItems, total: totalAllItems } }}
+      </span>
+      <button
+        *ngIf="hasActiveFilters"
+        type="button"
+        class="resetFiltersInlineBtn"
+        (click)="resetFilters()"
+      >
+        <ion-icon name="refresh-outline"></ion-icon>
+        <span>{{ 'COMMON.RESET_FILTERS' | translate }}</span>
+      </button>
+    </div>
+
     <!-- Documents Table -->
     <div class="tableCard" #tableCard>
       <ion-progress-bar
@@ -741,8 +757,9 @@
 
       <!-- Empty state -->
       <div class="emptyState" *ngIf="!initialLoading && documents.length === 0">
-        <ion-icon name="document-text-outline"></ion-icon>
-        <p>{{ 'FINANCES.DOCUMENTS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
+        <ion-icon [name]="hasActiveFilters ? 'search-outline' : 'document-text-outline'"></ion-icon>
+        <p *ngIf="!hasActiveFilters">{{ 'FINANCES.DOCUMENTS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
+        <p *ngIf="hasActiveFilters">{{ 'COMMON.NO_SEARCH_RESULTS' | translate }}</p>
       </div>
     </div>
   </ng-template>

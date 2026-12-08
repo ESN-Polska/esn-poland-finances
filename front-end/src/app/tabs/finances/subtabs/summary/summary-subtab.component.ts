@@ -7,14 +7,14 @@ import { FinancesNavigationService } from '../../../../services/finances-navigat
 import { FinancesService } from '../../../../services/finances.service';
 import { MediaService } from '../../../../common/media.service';
 import { AppService } from '../../../../app.service';
+import { attachSubtabKeepAliveSync, SubtabKeepAliveHandle } from '../../utils/subtab-lifecycle.util';
 import {
-  DocumentRecord,
-  isDocumentNeedingCoding,
-  isDocumentOverdue
-} from '@models/accounting-document.model';
-import { AdvanceRecord, MonthlyReconciliationRecord, MonthlyReconciliationRow, ReconciliationStatus } from '@models/subledgers.model';
+  MonthlyReconciliationRecord,
+  MonthlyReconciliationRow,
+  ReconciliationStatus,
+  SummaryMonthlyTxAggregate
+} from '@models/subledgers.model';
 import { AppPermission } from '@models/configurations.model';
-import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AnnualBudget } from '@models/annual-budget.model';
 import { formatLocaleNumber } from '@app/utils/number-utils';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf } from '../../utils/finances-table-export.util';
@@ -40,7 +40,7 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
   readonly skeletonMonths = Array.from({ length: 6 });
   reconciliationRecord: MonthlyReconciliationRecord | null = null;
   lastImportedBookingDate: string | null = null;
-  cachedTxs: BankTransactionRecord[] = [];
+  private cachedMonthlySummary: SummaryMonthlyTxAggregate[] = [];
   cachedBudget: AnnualBudget | null = null;
 
   needsCodingDocsCount: number = 0;
@@ -52,14 +52,18 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
   flaggedTxCount: number = 0;
 
   private loadSeq = 0;
+  private keepAliveSync?: SubtabKeepAliveHandle;
   private subs: Subscription[] = [];
 
   ngOnInit(): void {
-    this.subs.push(
-      this.stateService.activeYear$.subscribe((year) => {
-        this.loadReconciliationData(year);
-      })
-    );
+    this.keepAliveSync = attachSubtabKeepAliveSync({
+      subtab: 'SUMMARY',
+      stateService: this.stateService,
+      financesService: this.financesService,
+      isLoading: () => this.loading,
+      load: (year, opts) => this.loadReconciliationData(year, opts)
+    });
+    this.subs.push(this.keepAliveSync.subscription);
   }
 
   ngOnDestroy(): void {
@@ -105,75 +109,6 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
     );
   }
 
-  private getWarsawTodayIso(): string {
-    try {
-      return new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'Europe/Warsaw',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit'
-      }).format(new Date());
-    } catch {
-      return new Date().toISOString().substring(0, 10);
-    }
-  }
-
-  private recomputeTodoCounts(
-    docs: DocumentRecord[],
-    txs: BankTransactionRecord[],
-    advances: AdvanceRecord[]
-  ): void {
-    const todayIso = this.getWarsawTodayIso();
-    const isGrossMode = this.app.configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
-
-    let needsCoding = 0;
-    let overdue = 0;
-    let flaggedDocs = 0;
-    for (const d of docs || []) {
-      if (!d) continue;
-      if (isDocumentNeedingCoding(d)) {
-        needsCoding++;
-      }
-      if (isDocumentOverdue(d, isGrossMode, todayIso)) {
-        overdue++;
-      }
-      if (d.isFlagged) {
-        flaggedDocs++;
-      }
-    }
-
-    let unsettledTx = 0;
-    let discrepancyTx = 0;
-    let flaggedTxs = 0;
-    for (const tx of txs || []) {
-      if (!tx) continue;
-      if (tx.settlementStatus !== 'SETTLED') {
-        unsettledTx++;
-      }
-      if (tx.reconciliationStatus === 'DISCREPANCY') {
-        discrepancyTx++;
-      }
-      if (tx.isFlagged) {
-        flaggedTxs++;
-      }
-    }
-
-    let openAdvances = 0;
-    for (const adv of advances || []) {
-      if (adv && !adv.isSettled) {
-        openAdvances++;
-      }
-    }
-
-    this.needsCodingDocsCount = needsCoding;
-    this.overdueDocsCount = overdue;
-    this.unsettledTxCount = unsettledTx;
-    this.discrepancyTxCount = discrepancyTx;
-    this.openAdvancesCount = openAdvances;
-    this.flaggedDocsCount = flaggedDocs;
-    this.flaggedTxCount = flaggedTxs;
-  }
-
   openNeedsCodingDocuments(): void {
     if (!this.canAccessDocuments) return;
     this.navService.jumpToFilteredDocuments({ extraFilter: 'NEEDS_CODING' }, this.stateService.activeYear);
@@ -210,27 +145,32 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
     this.navService.jumpToFilteredTransactions({ flaggedOnly: true }, this.stateService.activeYear);
   }
 
-  async loadReconciliationData(year: number): Promise<void> {
+  async loadReconciliationData(year: number, options?: { silent?: boolean }): Promise<void> {
     const seq = ++this.loadSeq;
-    this.loading = true;
+    const epochSnapshot = this.financesService.getDomainEpoch('SUMMARY');
+    const silent = Boolean(options?.silent);
+    if (!silent) {
+      this.loading = true;
+    }
     try {
-      const [records, txs, budget, docs, advances] = await Promise.all([
+      const [records, budget, counters] = await Promise.all([
         this.financesService.getReconciliations(year),
-        this.financesService.getTransactions(year),
-        this.financesService.getBudget(year).catch(() => null),
-        this.canAccessDocuments
-          ? this.financesService.getDocuments(year, { skipSign: true }).catch(() => [])
-          : Promise.resolve([]),
-        this.canAccessAdvances
-          ? this.financesService.getAdvances(year).catch(() => [])
-          : Promise.resolve([])
+        this.financesService.getBudget(year, { skipExecution: true }).catch(() => null),
+        this.financesService.getSummaryCounters(year).catch(() => null)
       ]);
 
       if (seq !== this.loadSeq) return;
+      this.keepAliveSync?.markLoaded(year, epochSnapshot);
 
-      this.cachedTxs = txs || [];
       this.cachedBudget = budget || null;
-      this.recomputeTodoCounts(docs || [], this.cachedTxs, advances || []);
+      this.cachedMonthlySummary = counters?.monthlyTxSummary || [];
+      this.needsCodingDocsCount = this.canAccessDocuments ? (counters?.needsCodingDocsCount || 0) : 0;
+      this.overdueDocsCount = this.canAccessDocuments ? (counters?.overdueDocsCount || 0) : 0;
+      this.flaggedDocsCount = this.canAccessDocuments ? (counters?.flaggedDocsCount || 0) : 0;
+      this.unsettledTxCount = this.canAccessTransactions ? (counters?.unsettledTxCount || 0) : 0;
+      this.discrepancyTxCount = this.canAccessTransactions ? (counters?.discrepancyTxCount || 0) : 0;
+      this.flaggedTxCount = this.canAccessTransactions ? (counters?.flaggedTxCount || 0) : 0;
+      this.openAdvancesCount = this.canAccessAdvances ? (counters?.openAdvancesCount || 0) : 0;
 
       if (records && records.length > 0) {
         const sorted = [...records].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
@@ -239,81 +179,32 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
         this.reconciliationRecord = new MonthlyReconciliationRecord({ year, id: `reconciliation_${year}` });
       }
 
-      // Check latest transaction booking date
-      if (this.cachedTxs.length > 0) {
-        const sorted = [...this.cachedTxs].sort((a, b) => (b.bookingDate || '').localeCompare(a.bookingDate || ''));
-        this.lastImportedBookingDate = sorted[0].bookingDate || null;
-      } else {
-        this.lastImportedBookingDate = this.reconciliationRecord.lastImportedBookingDate || null;
-      }
+      this.lastImportedBookingDate =
+        counters?.lastImportedBookingDate || this.reconciliationRecord.lastImportedBookingDate || null;
 
-      // Calculate monthly inflows, outflows, and system expected closing from imported transactions
-      this.recalculateReconciliation(this.reconciliationRecord, this.cachedTxs, this.cachedBudget);
+      // Calculate monthly inflows, outflows, and system expected closing from backend monthly aggregates
+      this.recalculateReconciliation(this.reconciliationRecord, this.cachedMonthlySummary, this.cachedBudget);
     } catch (err: any) {
       console.error('Failed to load reconciliations', err);
     } finally {
       if (seq === this.loadSeq) {
-        this.loading = false;
+        if (!silent) {
+          this.loading = false;
+        }
         this.stateService.notifyContentRendered('SUMMARY', year);
       }
     }
   }
 
-  private extractTxMonth(tx: BankTransactionRecord, year: number): number | null {
-    const dateStr = (tx.bookingDate || tx.operationDate || '').trim();
-    if (!dateStr) return null;
-
-    const isoMatch = dateStr.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-    if (isoMatch) {
-      const y = parseInt(isoMatch[1], 10);
-      const m = parseInt(isoMatch[2], 10);
-      if (y === year && m >= 1 && m <= 12) return m;
-    }
-
-    const euMatch = dateStr.match(/^(\d{1,2})-(\d{1,2})-(\d{4})/);
-    if (euMatch) {
-      const y = parseInt(euMatch[3], 10);
-      const m = parseInt(euMatch[2], 10);
-      if (y === year && m >= 1 && m <= 12) return m;
-    }
-
-    const d = new Date(dateStr);
-    if (!isNaN(d.getTime()) && d.getFullYear() === year) {
-      return d.getMonth() + 1;
-    }
-
-    return null;
-  }
-
   private recalculateReconciliation(
     record: MonthlyReconciliationRecord,
-    txs: BankTransactionRecord[],
+    monthlySummary: SummaryMonthlyTxAggregate[],
     budget?: AnnualBudget | null
   ): void {
-    const year = record.year;
-
-    // Chronological order: bookingDate asc, statementSequenceNumber desc (highest seq is earliest)
-    const sortedTxs = [...txs].sort((a, b) => {
-      const dateA = a.bookingDate || a.operationDate || '';
-      const dateB = b.bookingDate || b.operationDate || '';
-      const dateCmp = dateA.localeCompare(dateB);
-      if (dateCmp !== 0) return dateCmp;
-      return (b.statementSequenceNumber || 0) - (a.statementSequenceNumber || 0);
-    });
-
-    const txsByMonthPln = new Map<number, BankTransactionRecord[]>();
-    const txsByMonthEur = new Map<number, BankTransactionRecord[]>();
-
-    for (const tx of sortedTxs) {
-      const month = this.extractTxMonth(tx, year);
-      if (!month) continue;
-      const curr = (tx.currency || 'PLN').toUpperCase() === 'EUR' ? 'EUR' : 'PLN';
-      if (curr === 'PLN') {
-        if (!txsByMonthPln.has(month)) txsByMonthPln.set(month, []);
-        txsByMonthPln.get(month)!.push(tx);
-      } else {
-        if (!txsByMonthEur.has(month)) txsByMonthEur.set(month, []);
-        txsByMonthEur.get(month)!.push(tx);
+    const summaryByMonth = new Map<number, SummaryMonthlyTxAggregate>();
+    for (const s of monthlySummary || []) {
+      if (s && s.month) {
+        summaryByMonth.set(Number(s.month), s);
       }
     }
 
@@ -334,29 +225,18 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
       const row = record.months.find((r) => r.month === m);
       if (!row) continue;
 
-      const plnTxs = txsByMonthPln.get(m) || [];
-      const eurTxs = txsByMonthEur.get(m) || [];
+      const agg = summaryByMonth.get(m);
 
       // 1. PLN Movements
-      let plnIn = 0;
-      let plnOut = 0;
-      for (const t of plnTxs) {
-        const amt = Number(t.amount) || 0;
-        if (amt > 0) plnIn += amt;
-        else plnOut += Math.abs(amt);
-      }
-      row.plnInflows = Math.round(plnIn * 100) / 100;
-      row.plnOutflows = Math.round(plnOut * 100) / 100;
+      row.plnInflows = Math.round((Number(agg?.plnInflows) || 0) * 100) / 100;
+      row.plnOutflows = Math.round((Number(agg?.plnOutflows) || 0) * 100) / 100;
       row.plnNetBalance = Math.round((row.plnInflows - row.plnOutflows) * 100) / 100;
 
-      // PLN Starting Balance:
-      // Month 1: from budget opening balance (or earliest tx balanceAfter if 0)
-      // Month > 1: from last month's actual balance, or cascades from last month's expected
       if (m === 1) {
         if (budgetStartPln !== 0) {
           row.plnStartingBalance = budgetStartPln;
-        } else if (plnTxs.length > 0 && plnTxs[0].balanceAfter !== undefined && plnTxs[0].balanceAfter !== null) {
-          row.plnStartingBalance = Math.round((Number(plnTxs[0].balanceAfter) - (Number(plnTxs[0].amount) || 0)) * 100) / 100;
+        } else if (agg?.plnFirstTxOpeningFallback !== undefined && agg?.plnFirstTxOpeningFallback !== null) {
+          row.plnStartingBalance = agg.plnFirstTxOpeningFallback;
         } else {
           row.plnStartingBalance = 0;
         }
@@ -364,8 +244,8 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
         row.plnStartingBalance = lastMonthPlnActual;
       } else if (lastMonthPlnExpected !== null) {
         row.plnStartingBalance = lastMonthPlnExpected;
-      } else if (plnTxs.length > 0 && plnTxs[0].balanceAfter !== undefined && plnTxs[0].balanceAfter !== null) {
-        row.plnStartingBalance = Math.round((Number(plnTxs[0].balanceAfter) - (Number(plnTxs[0].amount) || 0)) * 100) / 100;
+      } else if (agg?.plnFirstTxOpeningFallback !== undefined && agg?.plnFirstTxOpeningFallback !== null) {
+        row.plnStartingBalance = agg.plnFirstTxOpeningFallback;
       } else {
         row.plnStartingBalance = 0;
       }
@@ -375,25 +255,15 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
       lastMonthPlnExpected = row.plnExpectedClosing;
 
       // 2. EUR Movements
-      let eurIn = 0;
-      let eurOut = 0;
-      for (const t of eurTxs) {
-        const amt = Number(t.amount) || 0;
-        if (amt > 0) eurIn += amt;
-        else eurOut += Math.abs(amt);
-      }
-      row.eurInflows = Math.round(eurIn * 100) / 100;
-      row.eurOutflows = Math.round(eurOut * 100) / 100;
+      row.eurInflows = Math.round((Number(agg?.eurInflows) || 0) * 100) / 100;
+      row.eurOutflows = Math.round((Number(agg?.eurOutflows) || 0) * 100) / 100;
       row.eurNetBalance = Math.round((row.eurInflows - row.eurOutflows) * 100) / 100;
 
-      // EUR Starting Balance:
-      // Month 1: from budget opening balance (or earliest tx balanceAfter if 0)
-      // Month > 1: from last month's actual balance, or cascades from last month's expected
       if (m === 1) {
         if (budgetStartEur !== 0) {
           row.eurStartingBalance = budgetStartEur;
-        } else if (eurTxs.length > 0 && eurTxs[0].balanceAfter !== undefined && eurTxs[0].balanceAfter !== null) {
-          row.eurStartingBalance = Math.round((Number(eurTxs[0].balanceAfter) - (Number(eurTxs[0].amount) || 0)) * 100) / 100;
+        } else if (agg?.eurFirstTxOpeningFallback !== undefined && agg?.eurFirstTxOpeningFallback !== null) {
+          row.eurStartingBalance = agg.eurFirstTxOpeningFallback;
         } else {
           row.eurStartingBalance = 0;
         }
@@ -401,8 +271,8 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
         row.eurStartingBalance = lastMonthEurActual;
       } else if (lastMonthEurExpected !== null) {
         row.eurStartingBalance = lastMonthEurExpected;
-      } else if (eurTxs.length > 0 && eurTxs[0].balanceAfter !== undefined && eurTxs[0].balanceAfter !== null) {
-        row.eurStartingBalance = Math.round((Number(eurTxs[0].balanceAfter) - (Number(eurTxs[0].amount) || 0)) * 100) / 100;
+      } else if (agg?.eurFirstTxOpeningFallback !== undefined && agg?.eurFirstTxOpeningFallback !== null) {
+        row.eurStartingBalance = agg.eurFirstTxOpeningFallback;
       } else {
         row.eurStartingBalance = 0;
       }
@@ -550,7 +420,7 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
             row.eurActualClosing = eurVal;
             row.comment = data.comment;
 
-            this.recalculateReconciliation(this.reconciliationRecord!, this.cachedTxs, this.cachedBudget);
+            this.recalculateReconciliation(this.reconciliationRecord!, this.cachedMonthlySummary, this.cachedBudget);
 
             await this.saveReconciliationRecord();
           }

@@ -272,7 +272,7 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
     try {
       const [docs, delegations, advances, fiscal] = await Promise.all([
         this.financesService.getDocuments(targetYear, { skipSign: true }).catch(() => []),
-        this.financesService.getDelegations(targetYear).catch(() => []),
+        this.financesService.getDelegations(targetYear, { skipSign: true }).catch(() => []),
         this.financesService.getAdvances(targetYear).catch(() => []),
         this.financesService.getFiscalReports(targetYear).catch(() => [])
       ]);
@@ -734,6 +734,27 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
 
   public toggleTitleMatchOnly(): void {
     this.titleMatchOnly = !this.titleMatchOnly;
+    this.onFilterChange();
+  }
+
+  public get hasActivePickerFilters(): boolean {
+    return (
+      !!this.searchQuery.trim() ||
+      this.categoryFilter !== 'ALL' ||
+      !this.matchDirectionOnly ||
+      !this.unsettledOnly ||
+      this.amountMatchOnly ||
+      this.titleMatchOnly
+    );
+  }
+
+  public resetPickerFilters(): void {
+    this.searchQuery = '';
+    this.categoryFilter = 'ALL';
+    this.matchDirectionOnly = true;
+    this.unsettledOnly = true;
+    this.amountMatchOnly = false;
+    this.titleMatchOnly = false;
     this.onFilterChange();
   }
 

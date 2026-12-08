@@ -143,11 +143,11 @@ export class BudgetLinkedItemsModalComponent implements OnInit, OnChanges {
           this.financesService.getDocuments(yr, { skipSign: true, forceRefresh }).catch(() => []),
           this.financesService.getDocuments(yr + 1, { skipSign: true, forceRefresh }).catch(() => []),
           this.financesService.getTransactions(yr, { forceRefresh }).catch(() => []),
-          this.financesService.getDelegations(yr).catch(() => []),
+          this.financesService.getDelegations(yr, { skipSign: true }).catch(() => []),
           this.financesService.getAdvances(yr).catch(() => []),
           this.financesService.getFiscalReports(yr).catch(() => []),
-          this.financesService.getMeetings(yr).catch(() => []),
-          this.financesService.getSections(yr).catch(() => []),
+          this.financesService.getMeetings(yr, { skipExecution: true }).catch(() => []),
+          this.financesService.getSections(yr, { skipExecution: true }).catch(() => []),
           this.financesService.getTransfers(yr).catch(() => []),
           this.financesService.getDeposits(yr).catch(() => [])
         ]);
