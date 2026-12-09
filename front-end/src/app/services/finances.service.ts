@@ -446,19 +446,23 @@ export class FinancesService {
 
   public async getBudget(
     year: number,
-    options?: { forceRefresh?: boolean; skipExecution?: boolean }
+    options?: { forceRefresh?: boolean; skipExecution?: boolean; asOfDate?: string }
   ): Promise<AnnualBudget> {
     const skipExecution = Boolean(options?.skipExecution);
+    const asOfDate = options?.asOfDate ? options.asOfDate.substring(0, 10) : undefined;
     return this.fetchCached<AnnualBudget>({
       cache: 'budget',
-      key: `budget:${year}:${skipExecution ? 'meta' : 'full'}`,
+      key: `budget:${year}:${skipExecution ? 'meta' : asOfDate ? `asof:${asOfDate}` : 'full'}`,
       fallbackFullKey: skipExecution ? `budget:${year}:full` : undefined,
       forceRefresh: options?.forceRefresh,
       clone: (b) => this.cloneBudget(b),
       loader: async () => {
+        const params: Record<string, string> = {};
+        if (skipExecution) params['skipExecution'] = 'true';
+        if (!skipExecution && asOfDate) params['asOfDate'] = asOfDate;
         const raw = await this.api.getResource(
           ['budgets', year.toString()],
-          skipExecution ? { params: { skipExecution: 'true' } } : undefined
+          Object.keys(params).length > 0 ? { params } : undefined
         );
         return new AnnualBudget(raw);
       }

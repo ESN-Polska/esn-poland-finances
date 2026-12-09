@@ -111,6 +111,8 @@ class BudgetsRC extends ResourceController {
     const year = this.getYearParam();
     const skipExecutionRaw = String((this.queryParams as any)?.skipExecution || '').toLowerCase();
     const skipExecution = skipExecutionRaw === '1' || skipExecutionRaw === 'true';
+    const rawAsOf = String((this.queryParams as any)?.asOfDate || '').trim().substring(0, 10);
+    const asOfDate = /^\d{4}-\d{2}-\d{2}$/.test(rawAsOf) ? rawAsOf : undefined;
 
     const item = await ddb.get({
       TableName: DDB_TABLES.budgets,
@@ -120,7 +122,7 @@ class BudgetsRC extends ResourceController {
     if (item) {
       const budget = new AnnualBudget(item);
       if (!skipExecution) {
-        await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
+        await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations, asOfDate);
       }
       return budget;
     }
