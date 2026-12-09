@@ -8,7 +8,7 @@ import { SESStack } from './ses-stack';
 import { ResourceController, ApiStack, DDBTable } from './api-stack';
 import { FrontEndStack } from './front-end-stack';
 
-import { parameters, stages, Stage, DOMAIN, PROD_CUSTOM_DOMAIN } from './environments';
+import { parameters, stages, Stage, DOMAIN } from './environments';
 
 //
 // API RESOURCES & CONTROLLER DEFINITIONS
@@ -115,6 +115,11 @@ const tables: { [tableName: string]: DDBTable } = {
         indexName: 'byYearType',
         partitionKey: { name: 'year', type: DDB.AttributeType.NUMBER },
         sortKey: { name: 'subledgerType', type: DDB.AttributeType.STRING }
+      },
+      {
+        indexName: 'bySubledgerType',
+        partitionKey: { name: 'subledgerType', type: DDB.AttributeType.STRING },
+        sortKey: { name: 'year', type: DDB.AttributeType.NUMBER }
       }
     ]
   }
@@ -140,7 +145,7 @@ const sesStack = new SESStack(app, `${parameters.project}-ses`, {
 });
 
 // 2. Api Domain Stack
-const apiDomainStack = new ApiDomainStack(app, `${parameters.project}-api-domain`, {
+new ApiDomainStack(app, `${parameters.project}-api-domain`, {
   env,
   domain: parameters.apiDomain
 });
@@ -162,7 +167,7 @@ for (const [stageName, stageConfig] of Object.entries(activeStages)) {
   const stackPrefix = `${parameters.project}-${stageName}`;
 
   // API & Compute Stack
-  const apiStack = new ApiStack(app, `${stackPrefix}-api`, {
+  new ApiStack(app, `${stackPrefix}-api`, {
     env,
     project: parameters.project,
     stage: stageName,

@@ -8,10 +8,20 @@ import { formatFinanceAmount, FinanceNumberFormatOptions } from '../../../utils/
   standalone: true
 })
 export class FinanceNumberPipe implements PipeTransform {
+  private lastCacheKey: string | null = null;
+  private lastFormatted = '';
+
   constructor(private app: AppService) {}
 
   transform(value: number | null | undefined, options?: FinanceNumberFormatOptions): string {
     const mode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
-    return formatFinanceAmount(value, mode, options);
+    const locale = options?.locale || this.app.currentLanguage || 'pl';
+    const key = `${value}|${mode}|${locale}|${options?.currency || ''}|${options?.forceSign ? 1 : 0}|${options?.minDecimals ?? ''}|${options?.maxDecimals ?? ''}|${options?.emptyPlaceholder ?? ''}`;
+    if (this.lastCacheKey === key) {
+      return this.lastFormatted;
+    }
+    this.lastCacheKey = key;
+    this.lastFormatted = formatFinanceAmount(value, mode, { ...options, locale });
+    return this.lastFormatted;
   }
 }

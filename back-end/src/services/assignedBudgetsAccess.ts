@@ -146,6 +146,66 @@ export function userHasSubBudgetAccess(
   return false;
 }
 
+export function filterAccessiblePortalMeetings(params: {
+  user: User;
+  allMeetings: MeetingRecord[];
+  configurations: Configurations;
+  previewAll?: boolean;
+}): MeetingRecord[] {
+  const { user, allMeetings, configurations, previewAll } = params;
+  const allowPreviewAll = Boolean(previewAll && canPreviewAllAssignedContexts(user));
+  if (allowPreviewAll) {
+    return allMeetings;
+  }
+  const showInactiveSubBudgets = configurations?.budgetPortalConfig?.showInactiveSubBudgets !== false;
+  return (allMeetings || []).filter((m) => {
+    if (!userHasSubBudgetAccess(user, m, configurations)) return false;
+    if (!showInactiveSubBudgets) {
+      return m.isActive !== false && (m.subBudgetKind === 'GROUP' || m.status !== 'SETTLED');
+    }
+    return true;
+  });
+}
+
+export interface PortalTabAccessSummary {
+  canPreviewAll: boolean;
+  hasAnySections: boolean;
+  hasAnySubBudgets: boolean;
+  hasSectionAccess: boolean;
+  hasBudgetAccess: boolean;
+}
+
+/**
+ * Computes lightweight portal tab visibility flags without running heavy execution calculations.
+ */
+export function buildPortalTabAccessSummary(params: {
+  user: User;
+  allSections: SectionSubAccount[];
+  allMeetings: MeetingRecord[];
+  configurations: Configurations;
+}): PortalTabAccessSummary {
+  const { user, allSections, allMeetings, configurations } = params;
+  return {
+    canPreviewAll: canPreviewAllAssignedContexts(user),
+    hasAnySections: allSections.length > 0,
+    hasAnySubBudgets: allMeetings.length > 0,
+    hasSectionAccess:
+      resolveAccessibleSections({
+        user,
+        allSections,
+        configurations,
+        previewAll: false
+      }).length > 0,
+    hasBudgetAccess:
+      filterAccessiblePortalMeetings({
+        user,
+        allMeetings,
+        configurations,
+        previewAll: false
+      }).length > 0
+  };
+}
+
 export interface AccessibleSectionEntry {
   sectionCode: string;
   sectionName: string;

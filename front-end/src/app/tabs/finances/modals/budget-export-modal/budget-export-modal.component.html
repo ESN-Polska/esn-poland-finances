@@ -90,8 +90,8 @@
       </div>
     </div>
 
-    <!-- Include Opening Balance -->
-    <div class="sectionGroup comparisonSection">
+    <!-- Include Opening Balance (BUDGET plan mode only) -->
+    <div class="sectionGroup comparisonSection" *ngIf="exportType === 'BUDGET'">
       <div class="comparisonToggleRow">
         <div class="toggleInfo">
           <label class="toggleTitle">
@@ -103,6 +103,37 @@
           </p>
         </div>
         <ion-toggle [(ngModel)]="includeOpeningBalance" color="primary"></ion-toggle>
+      </div>
+    </div>
+
+    <!-- EXECUTION options: Cash Position + Unbudgeted Cash Flows -->
+    <div class="sectionGroup comparisonSection" *ngIf="exportType === 'EXECUTION'">
+      <div class="comparisonToggleRow">
+        <div class="toggleInfo">
+          <label class="toggleTitle">
+            <ion-icon name="wallet-outline" class="toggleIcon"></ion-icon>
+            {{ 'FINANCES.MODALS.BUDGET_EXPORT.INCLUDE_CASH_POSITION_TITLE' | translate }}
+          </label>
+          <p class="toggleSubtitle">
+            {{ 'FINANCES.MODALS.BUDGET_EXPORT.INCLUDE_CASH_POSITION_DESC' | translate }}
+          </p>
+        </div>
+        <ion-toggle [(ngModel)]="includeCashPosition" color="primary"></ion-toggle>
+      </div>
+    </div>
+
+    <div class="sectionGroup comparisonSection" *ngIf="exportType === 'EXECUTION'">
+      <div class="comparisonToggleRow">
+        <div class="toggleInfo">
+          <label class="toggleTitle">
+            <ion-icon name="swap-horizontal-outline" class="toggleIcon"></ion-icon>
+            {{ 'FINANCES.MODALS.BUDGET_EXPORT.INCLUDE_UNBUDGETED_TITLE' | translate }}
+          </label>
+          <p class="toggleSubtitle">
+            {{ 'FINANCES.MODALS.BUDGET_EXPORT.INCLUDE_UNBUDGETED_DESC' | translate }}
+          </p>
+        </div>
+        <ion-toggle [(ngModel)]="includeUnbudgetedCashFlows" color="primary"></ion-toggle>
       </div>
     </div>
 

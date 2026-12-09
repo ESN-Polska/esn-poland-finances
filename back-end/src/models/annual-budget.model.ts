@@ -1,16 +1,17 @@
 import { Resource } from 'idea-toolbox';
+import { FISCAL_YEAR_MAX, FISCAL_YEAR_MIN, ZERO_AMOUNT_TOLERANCE } from './configurations.model';
 
 export type BudgetLineType = 'REVENUE' | 'EXPENSE';
 
 export function isBudgetDeltaFavorable(delta: number | undefined | null, type?: BudgetLineType): boolean {
   const val = Number(delta) || 0;
-  if (Math.abs(val) < 0.005) return false;
+  if (Math.abs(val) < ZERO_AMOUNT_TOLERANCE) return false;
   return type === 'REVENUE' ? val > 0 : val < 0;
 }
 
 export function isBudgetDeltaUnfavorable(delta: number | undefined | null, type?: BudgetLineType): boolean {
   const val = Number(delta) || 0;
-  if (Math.abs(val) < 0.005) return false;
+  if (Math.abs(val) < ZERO_AMOUNT_TOLERANCE) return false;
   return type === 'REVENUE' ? val < 0 : val > 0;
 }
 
@@ -93,6 +94,7 @@ export interface DynamicBudgetCategory {
     en: string;
   };
   displayOrder: number;
+  markedForRemoval?: boolean;
 
   /** Revenues section (always rendered above expenses if enabled/present) */
   revenues?: CategorySection;
@@ -145,11 +147,13 @@ export function stripRemovedAmendmentNodes(categories: DynamicBudgetCategory[]):
     return result;
   };
 
-  return (categories || []).map((cat) => ({
-    ...cat,
-    ...(cat.revenues ? { revenues: { ...cat.revenues, items: filterNodes(cat.revenues.items || []) } } : {}),
-    ...(cat.expenses ? { expenses: { ...cat.expenses, items: filterNodes(cat.expenses.items || []) } } : {})
-  }));
+  return (categories || [])
+    .filter((cat) => !cat.markedForRemoval)
+    .map((cat) => ({
+      ...cat,
+      ...(cat.revenues ? { revenues: { ...cat.revenues, items: filterNodes(cat.revenues.items || []) } } : {}),
+      ...(cat.expenses ? { expenses: { ...cat.expenses, items: filterNodes(cat.expenses.items || []) } } : {})
+    }));
 }
 
 /**
@@ -274,6 +278,18 @@ export interface BudgetAmendment {
   createdAt?: string;
 }
 
+export interface RemovedPrevYearLineOverride {
+  code: string;
+  type: BudgetLineType;
+  description?: {
+    pl?: string;
+    en?: string;
+  };
+  notes?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
 export interface BudgetVersionSnapshot {
   id: string;
   resolutionNumber: string;
@@ -288,6 +304,8 @@ export interface BudgetVersionSnapshot {
   totalExpense: number;
   netResult: number;
   categories: DynamicBudgetCategory[];
+  /** Preserved overrides for removed previous-year lines when initial budget is adopted */
+  removedPrevYearLines?: RemovedPrevYearLineOverride[];
 }
 
 export interface BudgetAmendmentDraft {
@@ -330,6 +348,8 @@ export class AnnualBudget extends Resource {
   amendments: BudgetAmendment[];
   versionHistory: BudgetVersionSnapshot[];
   draftAmendment?: BudgetAmendmentDraft | null;
+  /** Working overrides (descriptions/notes) for previous-year lines missing in current DRAFT */
+  draftRemovedPrevYearLines?: RemovedPrevYearLineOverride[];
   currency: 'PLN';
 
   /** Technical and out-of-budget codes (e.g. VAT, PCC, CIT, delegacje-techniczne) */
@@ -502,7 +522,8 @@ export class AnnualBudget extends Resource {
                 : ''
             },
             revenues: revenuesSection,
-            expenses: expensesSection
+            expenses: expensesSection,
+            ...(cat.markedForRemoval ? { markedForRemoval: true } : {})
           };
 
           return parsedCat;
@@ -590,7 +611,10 @@ export class AnnualBudget extends Resource {
             const cats = Array.isArray(v.categories) ? v.categories : [];
             assignBudgetHierarchicalNumbers(cats);
             return cats;
-          })()
+          })(),
+          ...(Array.isArray(v.removedPrevYearLines) && v.removedPrevYearLines.length > 0
+            ? { removedPrevYearLines: this.normalizeRemovedPrevYearLines(v.removedPrevYearLines) }
+            : {})
         }))
       : [];
 
@@ -658,9 +682,34 @@ export class AnnualBudget extends Resource {
 
     this.diemsBudgetLineCode = this.clean(x.diemsBudgetLineCode, String, '').trim();
     this.depositsInterestBudgetLineCode = this.clean(x.depositsInterestBudgetLineCode, String, '').trim();
+    this.draftRemovedPrevYearLines = this.normalizeRemovedPrevYearLines(x.draftRemovedPrevYearLines);
 
     this.reconcileAmendmentsFromHistory();
     this.recalculateTotals();
+  }
+
+  private normalizeRemovedPrevYearLines(raw: any): RemovedPrevYearLineOverride[] {
+    if (!Array.isArray(raw) || raw.length === 0) return [];
+    const byKey = new Map<string, RemovedPrevYearLineOverride>();
+    for (const entry of raw) {
+      if (!entry || typeof entry !== 'object') continue;
+      const code = this.clean(entry.code, String, '').trim();
+      if (!code) continue;
+      const type: BudgetLineType = entry.type === 'REVENUE' ? 'REVENUE' : 'EXPENSE';
+      const normalized: RemovedPrevYearLineOverride = {
+        code,
+        type,
+        description: {
+          pl: this.clean(entry.description?.pl, String, ''),
+          en: this.clean(entry.description?.en, String, '')
+        },
+        notes: this.clean(entry.notes, String, ''),
+        ...(entry.updatedAt ? { updatedAt: this.clean(entry.updatedAt, String, '') } : {}),
+        ...(entry.updatedBy ? { updatedBy: this.clean(entry.updatedBy, String, '') } : {})
+      };
+      byKey.set(`${type}:${code.toLowerCase()}`, normalized);
+    }
+    return Array.from(byKey.values());
   }
 
   private collectBaseAmountsMap(categories: DynamicBudgetCategory[] | undefined): Map<string, number> {
@@ -916,14 +965,18 @@ export class AnnualBudget extends Resource {
     title?: string,
     description?: string,
     amendmentId?: string,
-    user?: string
+    user?: string,
+    removedPrevYearLines?: RemovedPrevYearLineOverride[]
   ): BudgetVersionSnapshot {
     this.recalculateTotals();
+    const normalizedRemoved = removedPrevYearLines?.length
+      ? this.normalizeRemovedPrevYearLines(removedPrevYearLines)
+      : undefined;
     const snapshot: BudgetVersionSnapshot = {
       id: `snap_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       resolutionNumber: (resolutionNumber || '').trim(),
       adoptedDate: adoptedDate || new Date().toISOString().substring(0, 10),
-      title: title || (type === 'INITIAL_ADOPTION' ? 'Uchwalenie budżetu pierwotnego' : `Nowelizacja (${(resolutionNumber || '').trim()})`),
+      title: title || (type === 'INITIAL_ADOPTION' ? 'Uchwalenie budżetu pierwotnego' : `Zmiana (${(resolutionNumber || '').trim()})`),
       type,
       description: description || '',
       createdAt: new Date().toISOString(),
@@ -932,7 +985,8 @@ export class AnnualBudget extends Resource {
       totalRevenue: this.totalBudgetedRevenue,
       totalExpense: this.totalBudgetedExpense,
       netResult: this.budgetedNetResult,
-      categories: JSON.parse(JSON.stringify(this.categories || []))
+      categories: JSON.parse(JSON.stringify(this.categories || [])),
+      ...(normalizedRemoved && normalizedRemoved.length > 0 ? { removedPrevYearLines: normalizedRemoved } : {})
     };
 
     if (!Array.isArray(this.versionHistory)) {
@@ -945,11 +999,16 @@ export class AnnualBudget extends Resource {
   /**
    * Adopts a draft budget with a given resolution number and date.
    * Sets initial resolution, resets any prior amendments/history, updates line budgeted amounts,
+   * clears working draft removed-line overrides while preserving them on the INITIAL_ADOPTION snapshot,
    * sets status to ADOPTED and creates the initial adoption snapshot.
    */
   adopt(resolutionNumber: string, adoptedDate: string, user?: string): BudgetVersionSnapshot {
     const res = (resolutionNumber || '').trim();
     const date = (adoptedDate || new Date().toISOString().substring(0, 10)).trim();
+    const preservedRemovedPrevYear =
+      Array.isArray(this.draftRemovedPrevYearLines) && this.draftRemovedPrevYearLines.length > 0
+        ? this.normalizeRemovedPrevYearLines(this.draftRemovedPrevYearLines)
+        : undefined;
 
     this.status = 'ADOPTED';
     this.resolutionNumber = res;
@@ -959,6 +1018,7 @@ export class AnnualBudget extends Resource {
 
     this.amendments = [];
     this.draftAmendment = null;
+    this.draftRemovedPrevYearLines = [];
     this.versionHistory = [];
 
     const lines = typeof this.getAllLines === 'function' ? this.getAllLines() : [];
@@ -978,13 +1038,14 @@ export class AnnualBudget extends Resource {
       'Uchwalenie budżetu pierwotnego',
       '',
       undefined,
-      user || ''
+      user || '',
+      preservedRemovedPrevYear
     );
   }
 
   /**
    * Reverts an adopted or amended budget back to draft.
-   * Restores initial categories if available, completely clears resolution numbers,
+   * Restores initial categories (and draft removed-line overrides) if available, completely clears resolution numbers,
    * adoption dates, amendment drafts, amendments, and the version history.
    */
   revertToDraft(): void {
@@ -992,6 +1053,9 @@ export class AnnualBudget extends Resource {
     if (initSnap?.categories && Array.isArray(initSnap.categories) && initSnap.categories.length > 0) {
       this.categories = JSON.parse(JSON.stringify(initSnap.categories));
     }
+    this.draftRemovedPrevYearLines = initSnap?.removedPrevYearLines
+      ? this.normalizeRemovedPrevYearLines(initSnap.removedPrevYearLines)
+      : [];
 
     this.status = 'DRAFT';
     this.resolutionNumber = '';
@@ -1063,7 +1127,7 @@ export class AnnualBudget extends Resource {
       'AMENDMENT',
       amendment.resolutionNumber || '',
       amendment.adoptedDate || amendment.date || '',
-      `Nowelizacja: ${amendment.resolutionNumber || amendment.amendmentNumber}`,
+      `Zmiana: ${amendment.resolutionNumber || amendment.amendmentNumber}`,
       amendment.description || '',
       amendment.id,
       user
@@ -1072,7 +1136,7 @@ export class AnnualBudget extends Resource {
 
   validate(): string[] {
     const errors: string[] = [];
-    if (!this.year || this.year < 2000 || this.year > 2100) {
+    if (!this.year || this.year < FISCAL_YEAR_MIN || this.year > FISCAL_YEAR_MAX) {
       errors.push('Invalid fiscal year');
     }
 
@@ -1115,10 +1179,6 @@ export class AnnualBudget extends Resource {
 
     return errors;
   }
-}
-
-function catExpExpOrZero(val: number): number {
-  return typeof val === 'number' && !isNaN(val) ? val : 0;
 }
 
 export interface CodeLabelEntry {

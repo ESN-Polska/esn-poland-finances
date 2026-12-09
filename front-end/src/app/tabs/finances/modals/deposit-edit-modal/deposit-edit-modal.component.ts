@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { Component, DestroyRef, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import {
@@ -11,7 +11,7 @@ import { Currency } from '@models/financial-request.model';
 import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import { parseLocaleNumber } from '../../../../utils/number-utils';
-import { FinancesDrawerEditor } from '../../utils/finances-drawer.util';
+import { FinancesDrawerEditor, closeModalOnEntityDeleted } from '../../utils/finances-drawer.util';
 
 export interface EditableCapitalizationRow {
   date: string;
@@ -27,6 +27,7 @@ const MAX_SCHEDULE_PERIODS = 366;
   styleUrls: ['./deposit-edit-modal.component.scss']
 })
 export class DepositEditModalComponent implements OnInit, OnChanges, FinancesDrawerEditor {
+  private destroyRef = inject(DestroyRef);
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
@@ -65,6 +66,17 @@ export class DepositEditModalComponent implements OnInit, OnChanges, FinancesDra
 
   ngOnInit(): void {
     this.initFromInputs();
+    closeModalOnEntityDeleted(
+      this.destroyRef,
+      this.financesService.entityDeleted$,
+      this.modalCtrl,
+      (ev) =>
+        !this.embeddedMode &&
+        ev.kind === 'SUBLEDGER' &&
+        ev.subledgerType === 'deposits' &&
+        Boolean(this.deposit?.id) &&
+        ev.id === this.deposit!.id
+    );
   }
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -497,7 +509,6 @@ export class DepositEditModalComponent implements OnInit, OnChanges, FinancesDra
         year: originYear,
         endedAtYear,
         bankName: trimmedName,
-        depositNumber: '',
         principalAmount: parsedPrincipal,
         currency: this.currency,
         interestRate: effectiveRate,

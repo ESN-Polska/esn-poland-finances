@@ -1,14 +1,16 @@
 import { AnnualBudget, BudgetLineType, buildCodeLabelMap, resolveCodeLabel } from '@models/annual-budget.model';
-import { DocumentRecord } from '@models/accounting-document.model';
+import { DocumentRecord, resolveCodeAllocationAmount, round2 } from '@models/accounting-document.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
-import { FiscalDailyReport, FiscalMonthlyReport } from '@models/fiscal-report.model';
+import { FiscalMonthlyReport } from '@models/fiscal-report.model';
 import {
   AdvanceRecord,
   DelegationRecord,
   InternalTransfer,
   MeetingRecord,
   SectionSubAccount,
-  TermDeposit
+  TermDeposit,
+  formatDelegationPurpose,
+  getDelegationCostsAmount
 } from '@models/subledgers.model';
 
 export type LinkedBudgetObjectKind =
@@ -75,40 +77,6 @@ export interface BuildBudgetLinkedItemsParams {
   transfers?: InternalTransfer[];
   deposits?: TermDeposit[];
   language?: 'pl' | 'en';
-}
-
-function round2(val: number): number {
-  return Math.round((Number(val) || 0) * 100) / 100;
-}
-
-function resolveCodeAllocationAmount(
-  totalGross: number,
-  totalNet: number,
-  allAllocs: any[],
-  alloc: any,
-  useGross: boolean
-): number {
-  const gross = Number(alloc?.allocatedGrossAmount ?? alloc?.amount) || 0;
-  if (useGross) {
-    return gross;
-  }
-
-  const net = Number(alloc?.allocatedNetAmount);
-  const totalAllocNet = allAllocs.reduce((s, a) => s + (Number(a.allocatedNetAmount) || 0), 0);
-  const totalAllocGross = allAllocs.reduce((s, a) => s + (Number(a.allocatedGrossAmount ?? a.amount) || 0), 0);
-  const looksLikeLegacyGrossCopy =
-    totalGross > 0 &&
-    Math.abs(totalGross - (totalNet || 0)) > 0.05 &&
-    Math.abs(totalAllocNet - totalAllocGross) <= 0.05 &&
-    totalAllocNet > 0;
-
-  if (!looksLikeLegacyGrossCopy && !isNaN(net) && (net > 0 || (totalNet || 0) === 0)) {
-    return net;
-  }
-  if (totalGross > 0 && gross > 0) {
-    return round2((gross / totalGross) * (totalNet || 0));
-  }
-  return 0;
 }
 
 function extractDepositInterestEventsForYear(
@@ -516,7 +484,7 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
   for (const del of params.delegations || []) {
     if (del.payoutTxId) delegationPayoutTxIds.add(del.payoutTxId);
 
-    const expAmount = round2((Number(del.ticketsAmount) || 0) + (Number(del.otherExpensesAmount) || 0));
+    const expAmount = getDelegationCostsAmount(del);
     const expCode = del.expensesBudgetCode || del.travelBudgetCode;
     const expRes = expCode && expAmount !== 0 ? resolveCode(expCode, 'EXPENSE') : null;
 
@@ -546,7 +514,7 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
       flowType: 'EXPENSE',
       date: (del.settledDate || del.startDate || del.receivedDate || '').substring(0, 10),
       title: delTitle,
-      subtitle: [del.destination, ...matchedParts].filter(Boolean).join(' • '),
+      subtitle: [formatDelegationPurpose(del), ...matchedParts].filter(Boolean).join(' • '),
       matchedCode: (expRes || diemRes)!.matchedCode,
       viaSubBudgetCode: (expRes || diemRes)!.viaSubBudgetCode,
       executionAmountPln: totalDelPln,
@@ -696,7 +664,7 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
       includedInExecution: true,
       flowType: 'REVENUE',
       date: (events[events.length - 1].date || dep.maturityDate || dep.startDate || '').substring(0, 10),
-      title: `${dep.bankName || (isEn ? 'Deposit' : 'Lokata')} ${dep.depositNumber ? '• ' + dep.depositNumber : ''}`.trim(),
+      title: dep.bankName || (isEn ? 'Deposit' : 'Lokata'),
       subtitle: dep.notes || '',
       matchedCode: res.matchedCode,
       viaSubBudgetCode: res.viaSubBudgetCode,

@@ -1,0 +1,82 @@
+.searchRowGroup {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 240px;
+
+  .searchWrapper {
+    flex: 1;
+    min-width: 0;
+  }
+
+  @media (max-width: 768px) {
+    width: 100%;
+    min-width: 0;
+    flex: none;
+  }
+}
+
+.flagFilterBtn {
+  width: 42px;
+  height: 42px;
+  min-width: 42px;
+  min-height: 42px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--border-color, #e2e8f0);
+  background: var(--bg-body, #f8fafc);
+  color: var(--text-medium, #64748b);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: all 0.14s ease;
+
+  ion-icon {
+    font-size: 1.12rem;
+  }
+
+  &:hover {
+    border-color: rgba(245, 158, 11, 0.55);
+    color: #d97706;
+    background: rgba(245, 158, 11, 0.08);
+  }
+
+  &.active {
+    border-color: #f59e0b;
+    background: rgba(245, 158, 11, 0.16);
+    color: #d97706;
+    box-shadow: 0 1px 4px rgba(245, 158, 11, 0.18);
+  }
+}
+
+.modernTable tbody tr.flaggedRow {
+  background: rgba(245, 158, 11, 0.045);
+
+  td.colIndex {
+    box-shadow: inset 3px 0 0 #f59e0b;
+  }
+
+  &:not(.skeletonRow):hover {
+    background: rgba(245, 158, 11, 0.09);
+  }
+}
+
+.actionsRow .actionIconBtn.flagBtn {
+  &.flagged {
+    color: #d97706;
+    background: rgba(245, 158, 11, 0.14);
+  }
+
+  &:hover:not(:disabled) {
+    color: #d97706;
+    background: rgba(245, 158, 11, 0.12);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+}

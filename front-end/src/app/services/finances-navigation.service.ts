@@ -110,9 +110,9 @@ export class FinancesNavigationService {
 
     try {
       const [budget, sections, meetings] = await Promise.all([
-        this.financesService.getBudget(targetYear).catch(() => null),
-        this.financesService.getSections(targetYear).catch(() => []),
-        this.financesService.getMeetings(targetYear).catch(() => [])
+        this.financesService.getBudget(targetYear, { skipExecution: true }).catch(() => null),
+        this.financesService.getSections(targetYear, { skipExecution: true }).catch(() => []),
+        this.financesService.getMeetings(targetYear, { skipExecution: true }).catch(() => [])
       ]);
 
       if (this.hasCodeInBudget(budget, cleanLower)) {
@@ -270,6 +270,7 @@ export class FinancesNavigationService {
       statusFilter?: 'ALL' | 'UNPAID' | 'UNPAID_WITH_DEADLINE' | 'OVERDUE' | 'PARTIALLY_PAID' | 'PAID' | 'DISCREPANCY';
       extraFilter?: 'ALL' | 'NEEDS_CODING' | 'KSEF' | 'MANUAL';
       currencyFilter?: 'ALL' | 'PLN' | 'EUR';
+      flaggedOnly?: boolean;
     },
     year?: number
   ): void {
@@ -282,6 +283,7 @@ export class FinancesNavigationService {
         statusFilter: filters.statusFilter || 'ALL',
         extraFilter: filters.extraFilter || 'ALL',
         currencyFilter: filters.currencyFilter || 'ALL',
+        flaggedOnly: Boolean(filters.flaggedOnly),
         dateFrom: '',
         dateTo: ''
       }
@@ -292,6 +294,7 @@ export class FinancesNavigationService {
     filters: {
       currencyFilter?: 'ALL' | 'PLN' | 'EUR';
       settlementFilter?: 'ALL' | 'SETTLED' | 'UNSETTLED' | 'DISCREPANCY';
+      flaggedOnly?: boolean;
     },
     year?: number
   ): void {
@@ -302,6 +305,7 @@ export class FinancesNavigationService {
       filters: {
         currencyFilter: filters.currencyFilter || 'ALL',
         settlementFilter: filters.settlementFilter || 'ALL',
+        flaggedOnly: Boolean(filters.flaggedOnly),
         dateFrom: '',
         dateTo: ''
       }

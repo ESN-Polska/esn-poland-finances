@@ -6,11 +6,13 @@ import { DateFormatOption, DEFAULT_DATE_FORMAT } from '@models/configurations.mo
 import { formatDateOption } from '../../../../utils/date-utils';
 import { formatFinanceAmount } from '../../../../utils/number-utils';
 import {
-  generateBudgetCsvContent,
   generateBudgetHtmlReport,
-  downloadCsvFile,
   openPrintablePdf
 } from '../../subtabs/budget/budget-export.util';
+import {
+  downloadXlsxFile,
+  generateBudgetXlsxBuffer
+} from '../../subtabs/budget/budget-xlsx-export.util';
 import { AppService } from '../../../../app.service';
 import { FinancesService } from '../../../../services/finances.service';
 import { FinancesDrawerEditor } from '../../utils/finances-drawer.util';
@@ -287,6 +289,16 @@ export class BudgetHistoryModalComponent implements OnInit, OnChanges, FinancesD
       };
 
       const numFormat = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
+      let prevBudgetToCompare: AnnualBudget | null = null;
+      if (snap.type === 'INITIAL_ADOPTION') {
+        const yr = this.budget?.year;
+        const prevYr = yr ? yr - 1 : 0;
+        const firstYear = this.app.configurations?.financesConfig?.firstYear;
+        if (prevYr >= 2000 && (!firstYear || prevYr >= firstYear)) {
+          prevBudgetToCompare = await this.financesService.getBudget(prevYr).catch(() => null);
+        }
+      }
+      const removedOverrides = snap.removedPrevYearLines;
 
       if (format === 'PDF') {
         const html = generateBudgetHtmlReport(
@@ -294,16 +306,28 @@ export class BudgetHistoryModalComponent implements OnInit, OnChanges, FinancesD
           'BUDGET',
           snap.adoptedDate,
           lang,
-          undefined,
+          this.app.getOrganisationLogo(),
           'NET',
           numFormat,
           undefined,
           this.dateFormat,
-          orgName
+          orgName,
+          prevBudgetToCompare,
+          true,
+          removedOverrides
         );
         openPrintablePdf(html);
       } else {
-        const csv = generateBudgetCsvContent(
+        const amendment = this.getAmendmentForSnapshot(snap);
+        let previousSnapshot: BudgetVersionSnapshot | undefined;
+        if (snap.type === 'AMENDMENT' && this.budget?.versionHistory?.length) {
+          const chronological = [...this.budget.versionHistory].sort(
+            (a, b) => new Date(a.adoptedDate || a.createdAt).getTime() - new Date(b.adoptedDate || b.createdAt).getTime()
+          );
+          const snapIdx = chronological.findIndex((s) => s.id === snap.id);
+          if (snapIdx > 0) previousSnapshot = chronological[snapIdx - 1];
+        }
+        const xlsx = await generateBudgetXlsxBuffer(
           snapBudget,
           'BUDGET',
           snap.adoptedDate,
@@ -312,9 +336,13 @@ export class BudgetHistoryModalComponent implements OnInit, OnChanges, FinancesD
           numFormat,
           undefined,
           this.dateFormat,
-          orgName
+          orgName,
+          prevBudgetToCompare,
+          true,
+          removedOverrides,
+          { singleSnapshot: true, amendment, previousSnapshot }
         );
-        downloadCsvFile(csv.filename, csv.content);
+        downloadXlsxFile(xlsx.buffer, xlsx.filename);
       }
 
       const toast = await this.toastCtrl.create({

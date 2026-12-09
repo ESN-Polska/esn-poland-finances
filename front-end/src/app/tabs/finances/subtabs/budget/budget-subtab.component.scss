@@ -333,6 +333,14 @@
   padding: 16px 20px;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
 
+  &.isCollapsed {
+    padding: 11px 18px;
+
+    .obHeader {
+      margin-bottom: 0;
+    }
+  }
+
   .obHeader {
     display: flex;
     justify-content: space-between;
@@ -340,6 +348,10 @@
     flex-wrap: wrap;
     gap: 10px 14px;
     margin-bottom: 12px;
+
+    &.clickable {
+      cursor: pointer;
+    }
 
     .obTitle {
       display: flex;
@@ -378,6 +390,53 @@
           font-size: 0.85rem;
           color: inherit;
         }
+      }
+
+      .obCollapsedSummary {
+        display: inline-flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+        max-width: 100%;
+
+        .obSummaryChip {
+          display: inline-flex;
+          align-items: baseline;
+          gap: 5px;
+          font-size: 0.78rem;
+          color: var(--ion-color-step-600, #475569);
+          background: var(--ion-color-step-50, #f8fafc);
+          border: 1px solid var(--ion-color-step-150, #e2e8f0);
+          border-radius: 8px;
+          padding: 3px 9px;
+          font-variant-numeric: tabular-nums;
+          line-height: 1.3;
+
+          .obSummaryLbl {
+            font-weight: 500;
+            opacity: 0.85;
+          }
+
+          strong {
+            font-weight: 700;
+            color: var(--ion-color-step-800, #1e293b);
+          }
+        }
+      }
+    }
+
+    .obActions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+
+      .obToggleBtn {
+        --border-radius: 8px;
+        font-size: 0.8rem;
+        font-weight: 600;
+        text-transform: none;
+        margin: 0;
       }
     }
 
@@ -755,7 +814,7 @@
 
   .categoryHeaderBar {
     width: 100%;
-    min-width: 930px;
+    min-width: 730px;
     display: flex;
     align-items: center;
     padding: 10px 12px;
@@ -826,7 +885,7 @@
 
   .categoryContentBody {
     width: 100%;
-    min-width: 930px;
+    min-width: 730px;
     padding: 10px 0 12px 12px;
     display: flex;
     flex-direction: column;
@@ -988,20 +1047,48 @@
   box-sizing: border-box;
 }
 
+.budgetTreeSection.hasAmendmentCols {
+  .categoryHeaderBar,
+  .categoryContentBody {
+    min-width: 930px;
+  }
+}
+
 .budgetTreeSection.hasPrevYearCol {
   .categoryHeaderBar,
   .categoryContentBody {
-    min-width: 1070px;
+    min-width: 870px;
+  }
+
+  &.hasAmendmentCols {
+    .categoryHeaderBar,
+    .categoryContentBody {
+      min-width: 1070px;
+    }
   }
 }
 
 .budgetTreeSection.canEditStructure {
   .categoryHeaderBar,
   .categoryContentBody {
-    min-width: 1035px;
+    min-width: 835px;
   }
 
   &.hasPrevYearCol {
+    .categoryHeaderBar,
+    .categoryContentBody {
+      min-width: 975px;
+    }
+  }
+
+  &.hasAmendmentCols {
+    .categoryHeaderBar,
+    .categoryContentBody {
+      min-width: 1035px;
+    }
+  }
+
+  &.hasAmendmentCols.hasPrevYearCol {
     .categoryHeaderBar,
     .categoryContentBody {
       min-width: 1175px;
@@ -1259,6 +1346,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
     max-width: 100%;
+
+    &.mobileOnlySubLabel {
+      display: none;
+    }
   }
 
   .cellNum {
@@ -1437,7 +1528,7 @@
   }
 
   &.highlightedRow {
-    animation: highlightRowFade 1.2s ease-out forwards;
+    animation: highlightRowFade 2.6s ease-out forwards;
   }
 
   &.markedForRemoval {
@@ -1810,6 +1901,16 @@ body.dark {
     .obHeader .obTitle h3,
     .currentBalancesHeader .cbTitle h4 {
       color: var(--ion-text-color, #f8fafc);
+    }
+
+    .obHeader .obTitle .obCollapsedSummary .obSummaryChip {
+      background: #252525;
+      border-color: rgba(255, 255, 255, 0.1);
+      color: #94a3b8;
+
+      strong {
+        color: #f1f5f9;
+      }
     }
 
     .obHeader .obTitle .obLockBadge {
@@ -2654,6 +2755,25 @@ body.dark {
   }
 }
 
+.categoryAccordion.markedForRemoval {
+  border-color: rgba(239, 68, 68, 0.3);
+
+  .categoryHeaderBar {
+    background: rgba(239, 68, 68, 0.06);
+
+    .categoryNumberBadge,
+    .categoryName {
+      text-decoration: line-through;
+      opacity: 0.72;
+    }
+
+    .cellNum {
+      text-decoration: line-through;
+      opacity: 0.65;
+    }
+  }
+}
+
 /* Dark mode overrides for new elements */
 :host-context(body.dark),
 :host-context(.dark),
@@ -2801,6 +2921,10 @@ body.dark {
   .groupBlock.markedForRemoval > .groupBar {
     background: rgba(239, 68, 68, 0.11);
   }
+
+  .categoryAccordion.markedForRemoval .categoryHeaderBar {
+    background: rgba(239, 68, 68, 0.1);
+  }
 }
 
 /* ========================================== */
@@ -2813,6 +2937,14 @@ body.dark {
   border-radius: 14px;
   padding: 20px 24px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.04);
+
+  &.isAllReconciled {
+    padding: 14px 20px;
+
+    .ubHeader {
+      margin-bottom: 10px;
+    }
+  }
 
   .ubHeader {
     display: flex;
@@ -3338,7 +3470,7 @@ body.dark {
             }
 
             &.highlightedRow {
-              animation: highlightRowFade 1.2s ease-out forwards;
+              animation: highlightRowFade 2.6s ease-out forwards;
             }
 
             .emptyOobCell {
@@ -3852,6 +3984,462 @@ body.dark {
 
   .skeletonCategoryRow {
     border-bottom-color: rgba(255, 255, 255, 0.06);
+  }
+}
+
+/* ==========================================================================
+   Compact Split-Workspace Mode (.workspaceOpen)
+   ========================================================================== */
+.budgetSubtabContainer.workspaceOpen {
+  .kpiRibbonGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+
+    .kpiCard {
+      padding: 12px 14px;
+
+      .kpiValue {
+        font-size: 1.25rem;
+      }
+    }
+  }
+
+  .openingBalancesCard {
+    .obGrid,
+    .obEditGrid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .unbudgetedCashflowsCard .ubRibbonGrid {
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  }
+
+  .budgetTreeSection {
+    .cellPlanned,
+    .cellAmendments,
+    .cellPrevYear {
+      display: none !important;
+    }
+
+    .categoryHeaderBar,
+    .categoryContentBody {
+      min-width: 560px;
+    }
+
+    &.canEditStructure {
+      .categoryHeaderBar,
+      .categoryContentBody {
+        min-width: 665px;
+      }
+    }
+  }
+}
+
+/* ==========================================================================
+   Responsive Mobile Card Layout (<= 768px)
+   ========================================================================== */
+@media (max-width: 768px) {
+  :is(.budgetSubtabContainer, .cdk-drag-preview:not(tr)) {
+    .openingBalancesCard {
+      .obHeader {
+        .obActions {
+          width: 100%;
+          justify-content: flex-end;
+
+          > ion-button:first-child:not(:last-child) {
+            margin-right: auto;
+          }
+        }
+      }
+    }
+
+    .categoryAccordion {
+      .categoryScrollWrapper {
+        overflow-x: visible;
+      }
+
+      .categoryHeaderBar,
+      .categoryContentBody {
+        min-width: 0 !important;
+        width: 100%;
+      }
+
+      .categoryContentBody {
+        padding: 8px 8px 10px;
+        gap: 10px;
+      }
+    }
+
+    .budgetTreeSection {
+      &.hasAmendmentCols,
+      &.hasPrevYearCol,
+      &.canEditStructure,
+      &.hasAmendmentCols.hasPrevYearCol,
+      &.canEditStructure.hasPrevYearCol,
+      &.canEditStructure.hasAmendmentCols,
+      &.canEditStructure.hasAmendmentCols.hasPrevYearCol {
+        .categoryHeaderBar,
+        .categoryContentBody {
+          min-width: 0 !important;
+        }
+      }
+
+      &.canEditStructure {
+        .categoryHeaderBar .cellActions,
+        .sectionHeaderBar .cellActions,
+        .groupBar .cellActions,
+        .budgetLineRow .cellActions {
+          width: auto;
+          min-width: 0;
+          max-width: none;
+        }
+      }
+    }
+
+    .sectionContainer {
+      border-radius: 10px;
+      border-right: 1px solid var(--ion-color-step-200, #e2e8f0);
+    }
+
+    .groupBlock {
+      border-radius: 8px;
+      border-right: 1px solid var(--ion-color-step-150, #edf2f7);
+      margin: 6px 0 6px 6px;
+
+      &.nestedGroupBlock {
+        margin: 6px 0 6px 6px;
+      }
+
+      .groupDropList {
+        padding-left: 8px;
+
+        .groupLineRowWrapper > .budgetLineRow {
+          padding-left: 12px;
+          border-left: 2px solid var(--ion-color-step-250, #cbd5e1);
+        }
+      }
+    }
+
+    .budgetColumnsHeaderRow {
+      display: none;
+    }
+
+    .categoryHeaderBar,
+    .sectionHeaderBar,
+    .groupBar {
+      flex-wrap: wrap;
+      align-items: center;
+      padding: 10px;
+      gap: 8px;
+
+      .catTitleRow,
+      .secTitleGroup,
+      .groupInfo {
+        order: 1;
+        flex: 1 0 100%;
+        min-width: 0;
+
+        .categoryName,
+        .groupName {
+          white-space: normal;
+          word-break: break-word;
+        }
+
+        .catDragHandle,
+        .itemDragHandle {
+          touch-action: none;
+          min-width: 28px;
+          min-height: 28px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          border-radius: 6px;
+          background: rgba(148, 163, 184, 0.12);
+          padding: 0;
+        }
+      }
+
+      .cellActions {
+        order: 2;
+        flex: 1 0 100%;
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+        margin-left: 0;
+        justify-content: flex-start;
+
+        .actionButtonsRow {
+          flex-wrap: wrap;
+          justify-content: flex-start;
+          gap: 4px;
+        }
+
+        &:empty {
+          display: none;
+        }
+      }
+
+      .cellNum,
+      .cellPrevYear {
+        order: 3;
+        flex: 0 0 calc(50% - 4px);
+        width: auto;
+        min-width: 0;
+        max-width: none;
+        align-items: flex-start;
+        text-align: left;
+      }
+
+      .colSubLabel.mobileOnlySubLabel {
+        display: block;
+      }
+
+      .cellPct {
+        order: 4;
+        flex: 1 0 100%;
+        width: auto;
+        min-width: 0;
+        max-width: none;
+        flex-direction: row !important;
+        align-items: center !important;
+        justify-content: flex-start;
+        gap: 10px;
+        margin-top: 2px;
+
+        .colSubLabel {
+          flex-shrink: 0;
+        }
+
+        .pctMeter {
+          flex: 1;
+          min-width: 0;
+          flex-direction: row;
+          align-items: center;
+          justify-content: flex-start;
+          gap: 10px;
+
+          .pctText {
+            flex-shrink: 0;
+            min-width: 42px;
+          }
+
+          .microBar {
+            flex: 1;
+            width: auto;
+            max-width: none;
+            height: 5px;
+          }
+        }
+      }
+    }
+
+    .emptyCategoryNotice {
+      margin-right: 0;
+      padding: 16px 12px;
+
+      .emptyCatActions {
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+    }
+
+    .sectionContainer .emptySectionMsg,
+    .groupBlock .emptyLinesInGroup {
+      flex-direction: column;
+      align-items: flex-start;
+      text-align: left;
+      gap: 8px;
+      padding: 10px 12px;
+
+      .emptySecBtnRow,
+      .emptyGrpBtnRow {
+        flex-wrap: wrap;
+      }
+    }
+
+    .budgetLineRow {
+      flex-wrap: wrap;
+      align-items: center;
+      padding: 10px;
+      gap: 6px 8px;
+
+      .cellDragHandle {
+        order: 1;
+        width: auto;
+        min-width: 28px;
+        max-width: none;
+        justify-content: center;
+        touch-action: none;
+
+        .itemDragHandle {
+          touch-action: none;
+          min-width: 28px;
+          min-height: 28px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          border-radius: 6px;
+          background: rgba(148, 163, 184, 0.12);
+        }
+      }
+
+      .cellLineNum {
+        order: 1;
+        width: auto;
+        min-width: 0;
+        max-width: none;
+      }
+
+      .cellCode {
+        order: 1;
+        flex: 1 1 0%;
+        width: auto;
+        min-width: 48px;
+        max-width: none;
+      }
+
+      .cellCode .lineCodeTag {
+        max-width: 100%;
+      }
+
+      .cellActions {
+        order: 2;
+        flex: 0 0 auto;
+        width: auto !important;
+        min-width: 0 !important;
+        max-width: none !important;
+        margin-left: auto;
+
+        .actionButtonsRow {
+          flex-wrap: nowrap;
+          justify-content: flex-end;
+          gap: 2px;
+        }
+      }
+
+      .cellName {
+        order: 3;
+        flex: 1 0 100%;
+        min-width: 0;
+
+        .lineName,
+        .lineDesc {
+          white-space: normal;
+          word-break: break-word;
+        }
+      }
+
+      .cellNum,
+      .cellPrevYear {
+        order: 4;
+        flex: 0 0 calc(50% - 4px);
+        width: auto;
+        min-width: 0;
+        max-width: none;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        text-align: left;
+        gap: 2px;
+
+        .colSubLabel.mobileOnlySubLabel {
+          display: block;
+          font-size: 0.64rem;
+        }
+
+        .prevCompContent {
+          align-items: flex-start;
+        }
+      }
+
+      .cellPct {
+        order: 5;
+        flex: 1 0 100%;
+        width: auto;
+        min-width: 0;
+        max-width: none;
+        flex-direction: row !important;
+        align-items: center !important;
+        justify-content: flex-start;
+        gap: 10px;
+        margin-top: 2px;
+
+        .colSubLabel.mobileOnlySubLabel {
+          display: block;
+          font-size: 0.64rem;
+          flex-shrink: 0;
+        }
+
+        .pctMeter {
+          flex: 1;
+          min-width: 0;
+          flex-direction: row;
+          align-items: center;
+          justify-content: flex-start;
+          gap: 10px;
+
+          .pctText {
+            flex-shrink: 0;
+            min-width: 42px;
+          }
+
+          .microBar {
+            flex: 1;
+            width: auto;
+            max-width: none;
+            height: 5px;
+          }
+        }
+      }
+
+      .cellMobileLabel {
+        display: block;
+        font-size: 0.64rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.3px;
+        color: var(--ion-color-step-500, #64748b);
+      }
+    }
+  }
+
+  /* Drag preview constraints (body-level overlay outside .budgetSubtabContainer) */
+  .cdk-drag-preview:not(tr) {
+    max-width: calc(100vw - 24px) !important;
+    overflow: hidden !important;
+
+    .categoryContentBody,
+    .groupDropList {
+      max-height: 150px;
+      overflow: hidden;
+    }
+  }
+}
+
+:host-context(body.dark),
+:host-context(.dark),
+body.dark {
+  @media (max-width: 768px) {
+    :is(.budgetSubtabContainer, .cdk-drag-preview:not(tr)) {
+      .sectionContainer {
+        border-right-color: rgba(255, 255, 255, 0.08) !important;
+      }
+
+      .groupBlock {
+        border-right-color: rgba(255, 255, 255, 0.08) !important;
+
+        .groupDropList .groupLineRowWrapper > .budgetLineRow {
+          border-left-color: rgba(255, 255, 255, 0.14);
+        }
+      }
+
+      .budgetLineRow {
+        .cellMobileLabel {
+          color: #94a3b8;
+        }
+      }
+    }
   }
 }
 

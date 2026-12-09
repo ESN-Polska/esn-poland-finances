@@ -8,8 +8,24 @@ import { ToastController } from '@ionic/angular';
 import { IDEAApiService } from '@idea-ionic/common';
 
 import { environment as env } from '@env';
-import { User, UserDefaultBankDetails } from '@models/user.model';
-import { ALL_APP_PERMISSIONS, BASE_AUDITOR_PERMISSIONS, Configurations, CustomRole, AppPermission, DateFormatOption } from '@models/configurations.model';
+import {
+  buildUserBankDetailsFromAccounts,
+  normalizeUserBankDetails,
+  User,
+  UserDefaultBankDetails,
+  UserSavedBankAccount
+} from '@models/user.model';
+import {
+  ALL_APP_PERMISSIONS,
+  BASE_AUDITOR_PERMISSIONS,
+  Configurations,
+  CustomRole,
+  AppPermission,
+  DateFormatOption,
+  DEFAULT_MAX_FILE_UPLOAD_SIZE_MB,
+  MAX_FILE_UPLOAD_SIZE_MB_MIN,
+  MAX_FILE_UPLOAD_SIZE_MB_MAX
+} from '@models/configurations.model';
 import { formatDateOption, FormatDateOptions, clearDateFormatCache } from './utils/date-utils';
 import { ConfigurationsService } from './tabs/configurations/configurations.service';
 
@@ -204,6 +220,18 @@ export class AppService {
     return this.configurations;
   }
 
+  public getTokenUserSummary(token?: string | null): { userId: string; isGuest: boolean } | null {
+    const rawToken = token ?? this.currentToken;
+    if (!rawToken || !this.isTokenValid(rawToken)) return null;
+    const payload = this.parseTokenPayload(rawToken);
+    const userId = String(payload?.userId || payload?.nickname || '').trim();
+    if (!userId) return null;
+    return {
+      userId,
+      isGuest: Boolean(payload?.isGuest)
+    };
+  }
+
   public get currentUser(): User | null {
     return this.userSubject.value;
   }
@@ -262,39 +290,70 @@ export class AppService {
 
   public async updateCurrentUserRecord(userRecord: any): Promise<void> {
     if (!this.currentUser) return;
-    const current = this.currentUser;
-    current.load(userRecord);
+    const isImpersonatedSelf = this.isImpersonating && userRecord === this.currentUser;
+    const targetUser = this.isImpersonating && this.originalUser ? this.originalUser : this.currentUser;
+
+    const preservedRoles = isImpersonatedSelf
+      ? {
+          isAdministrator: targetUser.isAdministrator,
+          isManager: targetUser.isManager,
+          isAuditor: targetUser.isAuditor,
+          canManageFinances: targetUser.canManageFinances,
+          permissions: [...(targetUser.permissions || [])],
+          customRoleIds: [...(targetUser.customRoleIds || [])],
+          roleAssignmentSources: [...(targetUser.roleAssignmentSources || [])]
+        }
+      : null;
+
+    targetUser.load(userRecord);
     if (userRecord?.primarySectionChosen !== undefined) {
-      current.primarySectionChosen = Boolean(userRecord.primarySectionChosen);
+      targetUser.primarySectionChosen = Boolean(userRecord.primarySectionChosen);
     }
-    if ((this.configurations as any)?._hasRoleDefinitions || current.isGuest) {
-      User.applyConfigurationPermissions(current, this.configurations);
+    if (preservedRoles) {
+      targetUser.isAdministrator = preservedRoles.isAdministrator;
+      targetUser.isManager = preservedRoles.isManager;
+      targetUser.isAuditor = preservedRoles.isAuditor;
+      targetUser.canManageFinances = preservedRoles.canManageFinances;
+      targetUser.permissions = preservedRoles.permissions;
+      targetUser.customRoleIds = preservedRoles.customRoleIds;
+      targetUser.roleAssignmentSources = preservedRoles.roleAssignmentSources;
     }
-    const userId = current.userId?.toLowerCase();
-    if (current.defaultBankDetails && this._storage) {
+    if ((this.configurations as any)?._hasRoleDefinitions || targetUser.isGuest) {
+      User.applyConfigurationPermissions(targetUser, this.configurations);
+    }
+
+    const userId = targetUser.userId?.toLowerCase();
+    if (targetUser.defaultBankDetails && this._storage) {
       if (userId) {
-        await this._storage.set(`${DEFAULT_BANK_KEY}_${userId}`, current.defaultBankDetails);
+        await this._storage.set(`${DEFAULT_BANK_KEY}_${userId}`, targetUser.defaultBankDetails);
         await this._storage.remove(DEFAULT_BANK_KEY);
       } else {
-        await this._storage.set(DEFAULT_BANK_KEY, current.defaultBankDetails);
+        await this._storage.set(DEFAULT_BANK_KEY, targetUser.defaultBankDetails);
       }
-    } else if (!current.defaultBankDetails && this._storage) {
+    } else if (!targetUser.defaultBankDetails && this._storage) {
       if (userId) {
         await this._storage.remove(`${DEFAULT_BANK_KEY}_${userId}`);
       }
       await this._storage.remove(DEFAULT_BANK_KEY);
     }
-    if (this.originalUser) {
-      this.originalUser.load(userRecord);
-      if (userRecord?.primarySectionChosen !== undefined) {
-        this.originalUser.primarySectionChosen = Boolean(userRecord.primarySectionChosen);
-      }
-      if ((this.configurations as any)?._hasRoleDefinitions || this.originalUser.isGuest) {
-        User.applyConfigurationPermissions(this.originalUser, this.configurations);
-      }
+
+    await this._storage?.set(USER_KEY, JSON.parse(JSON.stringify(targetUser)));
+
+    if (!this.currentUser) return;
+
+    if (this.isImpersonating && this.originalUser) {
+      const activeImpersonated = this.currentUser;
+      const impersonated = new User(this.originalUser);
+      impersonated.isAdministrator = false;
+      impersonated.isManager = activeImpersonated.isManager;
+      impersonated.isAuditor = activeImpersonated.isAuditor;
+      impersonated.canManageFinances = activeImpersonated.canManageFinances;
+      impersonated.permissions = [...(activeImpersonated.permissions || [])];
+      impersonated.customRoleIds = [...(activeImpersonated.customRoleIds || [])];
+      this.userSubject.next(impersonated);
+    } else {
+      this.userSubject.next(targetUser);
     }
-    await this._storage?.set(USER_KEY, JSON.parse(JSON.stringify(current)));
-    this.userSubject.next(current);
   }
 
   public async refreshUserProfile(userId?: string): Promise<User | null> {
@@ -564,13 +623,6 @@ export class AppService {
     }
   }
 
-  /**
-   * Backwards-compatible alias for openAccountsProfile.
-   */
-  public openUserProfileById(userIdOrNickname: string | User): Promise<void> {
-    return this.openAccountsProfile(userIdOrNickname);
-  }
-
   //
   // PREVIEW / IMPERSONATION SYSTEM
   //
@@ -613,7 +665,16 @@ export class AppService {
     }
   }
 
-  public seeAsStandardUser(navigate = true): void {
+  private applyImpersonationPersona(options: {
+    role: string;
+    personaTitle: string;
+    isManager?: boolean;
+    isAuditor?: boolean;
+    canManageFinances?: boolean;
+    permissions: User['permissions'];
+    customRoleIds?: string[];
+    navigate?: boolean;
+  }): void {
     const current = this.realUser;
     if (!current) return;
 
@@ -621,107 +682,70 @@ export class AppService {
       this.originalUser = new User(current);
     }
     this.isImpersonating = true;
-    this.impersonatedRole = 'STANDARD_USER';
-    this.impersonatedPersonaTitle = this.translate.instant('CONFIGURATIONS.STANDARD_USER');
+    this.impersonatedRole = options.role;
+    this.impersonatedPersonaTitle = options.personaTitle;
     this.impersonationSessionId++;
     this.persistImpersonationRole(this.impersonatedRole);
 
     const impersonated = new User(this.originalUser!);
     impersonated.isAdministrator = false;
-    impersonated.isManager = false;
-    impersonated.isAuditor = false;
-    impersonated.canManageFinances = false;
-    impersonated.permissions = [];
-    impersonated.customRoleIds = [];
+    impersonated.isManager = Boolean(options.isManager);
+    impersonated.isAuditor = Boolean(options.isAuditor);
+    impersonated.canManageFinances = Boolean(options.canManageFinances);
+    impersonated.permissions = options.permissions;
+    impersonated.customRoleIds = options.customRoleIds ?? [];
     this.userSubject.next(impersonated);
 
-    if (navigate) {
+    if (options.navigate !== false) {
       this.goTo(['/t/home']);
     }
+  }
+
+  public seeAsStandardUser(navigate = true): void {
+    this.applyImpersonationPersona({
+      role: 'STANDARD_USER',
+      personaTitle: this.translate.instant('CONFIGURATIONS.STANDARD_USER'),
+      permissions: [],
+      customRoleIds: [],
+      navigate
+    });
   }
 
   public seeAsManager(navigate = true): void {
-    const current = this.realUser;
-    if (!current) return;
-
-    if (!this.isImpersonating) {
-      this.originalUser = new User(current);
-    }
-    this.isImpersonating = true;
-    this.impersonatedRole = 'MANAGER';
-    this.impersonatedPersonaTitle = this.translate.instant('CONFIGURATIONS.MANAGER');
-    this.impersonationSessionId++;
-    this.persistImpersonationRole(this.impersonatedRole);
-
-    const impersonated = new User(this.originalUser!);
-    impersonated.isAdministrator = false;
-    impersonated.isManager = true;
-    impersonated.isAuditor = false;
-    impersonated.canManageFinances = true;
     // All current and future permissions except configurations
     const configurationsPrefix = AppPermission.CONFIGURATIONS.PARENT;
-    impersonated.permissions = ALL_APP_PERMISSIONS.filter(
-      perm => perm !== configurationsPrefix && !perm.startsWith(`${configurationsPrefix}.`)
-    );
-    this.userSubject.next(impersonated);
-
-    if (navigate) {
-      this.goTo(['/t/home']);
-    }
+    this.applyImpersonationPersona({
+      role: 'MANAGER',
+      personaTitle: this.translate.instant('CONFIGURATIONS.MANAGER'),
+      isManager: true,
+      canManageFinances: true,
+      permissions: ALL_APP_PERMISSIONS.filter(
+        perm => perm !== configurationsPrefix && !perm.startsWith(`${configurationsPrefix}.`)
+      ),
+      navigate
+    });
   }
 
   public seeAsAuditor(navigate = true): void {
-    const current = this.realUser;
-    if (!current) return;
-
-    if (!this.isImpersonating) {
-      this.originalUser = new User(current);
-    }
-    this.isImpersonating = true;
-    this.impersonatedRole = 'AUDITOR';
-    this.impersonatedPersonaTitle = this.translate.instant('CONFIGURATIONS.AUDITOR');
-    this.impersonationSessionId++;
-    this.persistImpersonationRole(this.impersonatedRole);
-
-    const impersonated = new User(this.originalUser!);
-    impersonated.isAdministrator = false;
-    impersonated.isManager = false;
-    impersonated.isAuditor = true;
-    impersonated.canManageFinances = false;
-    impersonated.permissions = [...BASE_AUDITOR_PERMISSIONS];
-    impersonated.customRoleIds = [];
-    this.userSubject.next(impersonated);
-
-    if (navigate) {
-      this.goTo(['/t/home']);
-    }
+    this.applyImpersonationPersona({
+      role: 'AUDITOR',
+      personaTitle: this.translate.instant('CONFIGURATIONS.AUDITOR'),
+      isAuditor: true,
+      permissions: [...BASE_AUDITOR_PERMISSIONS],
+      customRoleIds: [],
+      navigate
+    });
   }
 
   public seeAsCustomRole(customRole: CustomRole, navigate = true): void {
-    const current = this.realUser;
-    if (!current || !customRole) return;
-
-    if (!this.isImpersonating) {
-      this.originalUser = new User(current);
-    }
-    this.isImpersonating = true;
-    this.impersonatedRole = `CUSTOM_ROLE:${customRole.id}`;
-    this.impersonatedPersonaTitle = customRole.name;
-    this.impersonationSessionId++;
-    this.persistImpersonationRole(this.impersonatedRole);
-
-    const impersonated = new User(this.originalUser!);
-    impersonated.isAdministrator = false;
-    impersonated.isManager = false;
-    impersonated.isAuditor = false;
-    impersonated.canManageFinances = false;
-    impersonated.permissions = [...(customRole.permissions || [])];
-    impersonated.customRoleIds = [customRole.id];
-    this.userSubject.next(impersonated);
-
-    if (navigate) {
-      this.goTo(['/t/home']);
-    }
+    if (!customRole) return;
+    this.applyImpersonationPersona({
+      role: `CUSTOM_ROLE:${customRole.id}`,
+      personaTitle: customRole.name,
+      permissions: [...(customRole.permissions || [])],
+      customRoleIds: [customRole.id],
+      navigate
+    });
   }
 
   /**
@@ -762,16 +786,13 @@ export class AppService {
     }
   }
 
-  public exitSeeAs(navigate = true): void {
-    this.exitPreview(navigate);
-  }
-
   public async getDefaultBankDetails(): Promise<UserDefaultBankDetails | null> {
     if (!this._storage) await this.init();
 
     // 1. If currentUser already has defaultBankDetails from backend, prefer it
-    if (this.currentUser?.defaultBankDetails && (this.currentUser.defaultBankDetails.pln || this.currentUser.defaultBankDetails.eur)) {
-      return this.currentUser.defaultBankDetails;
+    const fromUser = normalizeUserBankDetails(this.currentUser?.defaultBankDetails);
+    if (fromUser) {
+      return fromUser;
     }
 
     const userId = this.currentUser?.userId;
@@ -790,55 +811,52 @@ export class AppService {
 
     if (!stored) return null;
 
-    // 4. Normalize legacy flat format if present
-    if (!stored.pln && !stored.eur && (stored.iban || stored.accountHolderName)) {
-      const normalized: UserDefaultBankDetails = {
-        pln: {
-          accountHolderName: stored.accountHolderName || '',
-          accountHolderAddress: stored.accountHolderAddress || '',
-          iban: stored.iban || '',
-          swiftBic: stored.swiftBic || '',
-          accountType: stored.accountType || (stored.swiftBic ? 'INTERNATIONAL' : 'DOMESTIC')
-        }
-      };
-      return normalized;
-    }
-
-    return stored;
+    // 4. Normalize legacy or multi-account format
+    return normalizeUserBankDetails(stored) || null;
   }
 
-  public async saveDefaultBankDetails(details: UserDefaultBankDetails | null): Promise<void> {
+  public async saveDefaultBankDetails(details: UserDefaultBankDetails | null): Promise<UserDefaultBankDetails | null> {
     if (!this._storage) await this.init();
 
+    const normalized = details ? normalizeUserBankDetails(details) || null : null;
     const userId = this.currentUser?.userId;
 
     // 1. Persist directly to backend first (server-authoritative)
     if (userId && !this.currentUser?.isGuest) {
       const updatedRaw = await this.api.patchResource(['users', encodeURIComponent(userId.toLowerCase())], {
-        body: { defaultBankDetails: details }
+        body: { defaultBankDetails: normalized }
       });
       if (updatedRaw) {
         await this.updateCurrentUserRecord(updatedRaw);
-        return;
+        return this.currentUser?.defaultBankDetails || null;
       }
     }
 
     // 2. Fallback for guest or offline mode
     if (this.currentUser) {
-      this.currentUser.defaultBankDetails = details || undefined;
+      this.currentUser.defaultBankDetails = normalized || undefined;
       await this.updateCurrentUserRecord(this.currentUser);
+    } else {
+      await this.syncStoredDefaultBankDetails(normalized);
     }
+    return normalized;
+  }
+
+  public async saveBankAccounts(accounts: UserSavedBankAccount[]): Promise<UserDefaultBankDetails | null> {
+    const payload = buildUserBankDetailsFromAccounts(accounts);
+    return this.saveDefaultBankDetails(payload);
   }
 
   public async syncStoredDefaultBankDetails(details: UserDefaultBankDetails | null): Promise<void> {
     if (!this._storage) await this.init();
+    const normalized = details ? normalizeUserBankDetails(details) || null : null;
     const userId = this.currentUser?.userId?.toLowerCase();
-    if (details && (details.pln || details.eur)) {
+    if (normalized) {
       if (userId) {
-        await this._storage?.set(`${DEFAULT_BANK_KEY}_${userId}`, details);
+        await this._storage?.set(`${DEFAULT_BANK_KEY}_${userId}`, normalized);
         await this._storage?.remove(DEFAULT_BANK_KEY);
       } else {
-        await this._storage?.set(DEFAULT_BANK_KEY, details);
+        await this._storage?.set(DEFAULT_BANK_KEY, normalized);
       }
     } else {
       if (userId) {
@@ -851,6 +869,16 @@ export class AppService {
   public async clearAuth(): Promise<void> {
     this.api.authToken = null as any;
     const userId = this.currentUser?.userId?.toLowerCase();
+    const tabAccessIds = new Set(
+      [
+        this.currentUser?.userId,
+        this.currentUser?.nickname,
+        this.originalUser?.userId,
+        this.originalUser?.nickname
+      ]
+        .map((id) => String(id || '').trim().toLowerCase())
+        .filter(Boolean)
+    );
     if (this._storage) {
       await this._storage.remove(TOKEN_KEY);
       await this._storage.remove(USER_KEY);
@@ -860,6 +888,9 @@ export class AppService {
       localStorage.removeItem('esn_finances_request_draft');
       if (userId) {
         localStorage.removeItem(`esn_finances_request_draft_${userId}`);
+      }
+      for (const id of tabAccessIds) {
+        localStorage.removeItem(`portal_tab_access_${id}`);
       }
     } catch (_) {}
     this.tokenSubject.next(null);
@@ -900,6 +931,22 @@ export class AppService {
 
   public getAppOrganisation(): string {
     return this.configurations?.getAppOrganisation(this.currentLanguage) || '';
+  }
+
+  public getMaxFileUploadSizeMB(): number {
+    const envDefault = env.idea?.app?.maxFileUploadSizeMB ?? DEFAULT_MAX_FILE_UPLOAD_SIZE_MB;
+    if (this.configurations?.getMaxFileUploadSizeMB) {
+      return this.configurations.getMaxFileUploadSizeMB(envDefault);
+    }
+    const configured = Number((this.configurations as any)?.maxFileUploadSizeMB);
+    if (
+      Number.isFinite(configured) &&
+      configured >= MAX_FILE_UPLOAD_SIZE_MB_MIN &&
+      configured <= MAX_FILE_UPLOAD_SIZE_MB_MAX
+    ) {
+      return Math.floor(configured);
+    }
+    return envDefault;
   }
 
   public getBudgetOrganisation(lang?: string): string {

@@ -4,7 +4,14 @@ import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { syncFiscalToTransactions } from '../services/financesSync';
 import { assertYearOpenForMutation } from '../services/closedYearGuard';
+import { invalidateBudgetExecutionCache } from '../services/budgetExecutionCache';
 import { cleanupRemovedAttachmentsFromS3 } from '../services/attachmentCleanup';
+import {
+  assertFinancesWriteAccess,
+  getAuthenticatedUser,
+  getNormalizedHttpMethod,
+  loadConfigurationsAndApplyPermissions
+} from '../services/controllerAuth';
 import { signS3GetUrl } from '../services/s3SignedUrls';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
@@ -34,36 +41,13 @@ class FiscalReportsRC extends ResourceController {
     super(event, callback, { resourceId: 'id' });
   }
 
-  private getAuthenticatedUser(): User {
-    const userRaw = (this.event as any)?.requestContext?.authorizer?.lambda?.user || (this.event as any)?.user;
-    if (!userRaw) {
-      this.returnStatusCode = 401;
-      throw new HandledError('Unauthorized');
-    }
-    return new User(userRaw);
-  }
-
   protected async checkAuthBeforeRequest(): Promise<void> {
-    this.user = this.getAuthenticatedUser();
+    this.user = getAuthenticatedUser(this.event, status => {
+      this.returnStatusCode = status;
+    });
+    this.configurations = await loadConfigurationsAndApplyPermissions(ddb, DDB_TABLES.configurations, this.user);
 
-    if (DDB_TABLES.configurations) {
-      const configsData = await ddb.get({
-        TableName: DDB_TABLES.configurations,
-        Key: { PK: Configurations.PK }
-      }).catch(() => null);
-      this.configurations = new Configurations(configsData || {});
-      User.applyConfigurationPermissions(this.user, this.configurations);
-    } else {
-      this.configurations = new Configurations();
-    }
-
-    const httpMethod = String(
-      this.httpMethod ||
-        (this.event as any)?.requestContext?.http?.method ||
-        (this.event as any)?.httpMethod ||
-        (this.event as any)?.requestContext?.httpMethod ||
-        ''
-    ).toUpperCase();
+    const httpMethod = getNormalizedHttpMethod(this.httpMethod, this.event);
     const isReadMethod = httpMethod === 'GET';
 
     const canView =
@@ -83,16 +67,11 @@ class FiscalReportsRC extends ResourceController {
     }
 
     if (!isReadMethod) {
-      const canEdit =
-        this.user.isAdministrator ||
-        this.user.isManager ||
-        this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-        this.user.hasPermission(AppPermission.FINANCES.PARENT);
-
-      if (!canEdit) {
-        this.returnStatusCode = 403;
-        throw new HandledError('Forbidden - write access required');
-      }
+      assertFinancesWriteAccess(this.user, {
+        onStatusCode: status => {
+          this.returnStatusCode = status;
+        }
+      });
     }
   }
 
@@ -112,14 +91,13 @@ class FiscalReportsRC extends ResourceController {
       if (!items || items.length === 0) {
         // Seed 12 months for this year
         const seeded: FiscalMonthlyReport[] = [];
-        const monthNames = ['Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec', 'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień'];
         for (let m = 1; m <= 12; m++) {
           const rep = new FiscalMonthlyReport({
             id: `fisc_${year}_${m}`,
             year,
             month: m,
             monthKey: `${year}-${m.toString().padStart(2, '0')}`,
-            monthName: monthNames[m - 1],
+            monthName: FiscalMonthlyReport.MONTH_NAMES.pl[m - 1],
             grossTotal: 0,
             vatTotal: 0,
             netTotal: 0,
@@ -205,6 +183,7 @@ class FiscalReportsRC extends ResourceController {
     });
 
     await syncFiscalToTransactions(ddb, DDB_TABLES, existingReport, report);
+    await invalidateBudgetExecutionCache(ddb, DDB_TABLES, [report.year, existingReport?.year]);
 
     if (existingReport) {
       await cleanupRemovedAttachmentsFromS3({
@@ -253,6 +232,9 @@ class FiscalReportsRC extends ResourceController {
 
     if (existingReport) {
       await syncFiscalToTransactions(ddb, DDB_TABLES, existingReport, null);
+      if (existingReport.year) {
+        await invalidateBudgetExecutionCache(ddb, DDB_TABLES, existingReport.year);
+      }
       await cleanupRemovedAttachmentsFromS3({
         ddb,
         s3,

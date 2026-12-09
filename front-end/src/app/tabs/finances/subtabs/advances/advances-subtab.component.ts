@@ -8,11 +8,13 @@ import { FinancesNavigationService } from '../../../../services/finances-navigat
 import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import { AdvanceRecord } from '@models/subledgers.model';
+import type { SubledgerLinkedTxSummary } from '@models/subledgers.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { AppPermission } from '@models/configurations.model';
 import { AdvanceEditModalComponent } from '../../modals/advance-edit-modal/advance-edit-modal.component';
 import { fetchNbpRateBeforeToday, NbpClientRateResult } from '../../utils/nbp-currency.util';
+import { attachSubtabKeepAliveSync, SubtabKeepAliveHandle } from '../../utils/subtab-lifecycle.util';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip, formatExportAmount } from '../../utils/finances-table-export.util';
 import {
   FINANCES_HIGHLIGHT_DURATION_MS,
@@ -63,6 +65,8 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
   private activeLoadedYear: number | null = null;
   private pendingOpenTargetId: string | null = null;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
+  private loadSeq = 0;
+  private keepAliveSync?: SubtabKeepAliveHandle;
   private subs: Subscription[] = [];
 
   ngOnInit(): void {
@@ -74,20 +78,22 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
       this.stateService.cancelPendingScrollRestore('ADVANCES');
     }
 
-    this.subs.push(
-      this.stateService.activeYear$.subscribe((year) => {
-        const prevYear = this.activeLoadedYear;
-        const yearChanged = prevYear !== null && prevYear !== year;
-        if (yearChanged && prevYear !== null) {
+    this.keepAliveSync = attachSubtabKeepAliveSync({
+      subtab: 'ADVANCES',
+      stateService: this.stateService,
+      financesService: this.financesService,
+      isLoading: () => this.loading,
+      onYearChanged: (year, prevYear) => {
+        if (prevYear !== null) {
           this.saveViewState(prevYear);
-        }
-        this.activeLoadedYear = year;
-        if (yearChanged) {
+          this.closeDesktopWorkspace();
           this.restoreViewState(year, { resetIfUnset: true });
         }
-        this.loadAdvances(year);
-      })
-    );
+        this.activeLoadedYear = year;
+      },
+      load: (year, opts) => this.loadAdvances(year, opts)
+    });
+    this.subs.push(this.keepAliveSync.subscription);
 
     this.subs.push(
       this.navService.jumpTarget$.subscribe((target) => {
@@ -117,6 +123,19 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
               this.focusHighlightedAdvance(target.targetId);
             }
           }
+        }
+      })
+    );
+
+    this.subs.push(
+      this.financesService.entityDeleted$.subscribe((ev) => {
+        if (
+          ev.kind === 'SUBLEDGER' &&
+          ev.subledgerType === 'advances' &&
+          this.isDesktopWorkspaceOpen &&
+          this.desktopActiveAdvance?.id === ev.id
+        ) {
+          this.closeDesktopWorkspace();
         }
       })
     );
@@ -180,16 +199,21 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     return this.stateService.isArchived;
   }
 
-  async loadAdvances(year: number): Promise<void> {
-    this.loading = true;
+  async loadAdvances(year: number, options?: { silent?: boolean }): Promise<void> {
+    const seq = ++this.loadSeq;
+    const epochSnapshot = this.financesService.getDomainEpoch('ADVANCES');
+    const silent = Boolean(options?.silent);
+    if (!silent) {
+      this.loading = true;
+    }
     const hadTarget = Boolean(this.highlightedAdvanceId);
     try {
-      const [advances, transactions, nbpRate, budget] = await Promise.all([
+      const [advances, nbpRate, budget] = await Promise.all([
         this.financesService.getAdvances(year),
-        this.financesService.getTransactions(year).catch(() => []),
         fetchNbpRateBeforeToday('EUR').catch(() => null),
-        this.financesService.getBudget(year).catch(() => null)
+        this.financesService.getBudget(year, { skipExecution: true }).catch(() => null)
       ]);
+      if (seq !== this.loadSeq) return;
       this.currentNbpRate = nbpRate;
       this.fallbackEurRate = Number(budget?.openingBalances?.eurExchangeRate) || 1;
       this.advances = (advances || []).sort((a, b) => {
@@ -197,7 +221,9 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
         if (dateCmp !== 0) return dateCmp;
         return (b.advanceNumber || '').localeCompare(a.advanceNumber || '', 'pl', { numeric: true });
       });
-      this.transactions = transactions || [];
+      if (!silent || !this.isDesktopWorkspaceOpen) {
+        this.transactions = [];
+      }
 
       if (this.highlightedAdvanceId) {
         this.focusHighlightedAdvance(this.highlightedAdvanceId);
@@ -206,7 +232,9 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
         this.currentPage = this.totalPages;
       }
       this.saveViewState(year);
+      this.keepAliveSync?.markLoaded(year, epochSnapshot);
     } catch (err: any) {
+      if (seq !== this.loadSeq) return;
       console.error('Failed to load advances', err);
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('FINANCES.ADVANCES.LOAD_ERROR'),
@@ -215,11 +243,17 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
       });
       await toast.present();
     } finally {
-      this.loading = false;
-      if (hadTarget || this.highlightedAdvanceId) {
-        this.stateService.cancelPendingScrollRestore('ADVANCES');
-      } else {
-        this.stateService.notifyContentRendered('ADVANCES', year);
+      if (seq === this.loadSeq) {
+        if (!silent) {
+          this.loading = false;
+        }
+        if (hadTarget || this.highlightedAdvanceId) {
+          if (!silent) {
+            this.stateService.cancelPendingScrollRestore('ADVANCES');
+          }
+        } else {
+          this.stateService.notifyContentRendered('ADVANCES', year);
+        }
       }
     }
   }
@@ -230,8 +264,15 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
       this.currentPage = Math.floor(idx / this.pageSize) + 1;
     }
     this.navService.clearJumpTarget({ keepCode: true, replaceUrl: true });
-    this.scheduleClearHighlight();
-    scrollActiveFinancesRowIntoView(`adv-${advId}`, 'smooth', 200);
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+      this.clearHighlightTimer = undefined;
+    }
+    this.highlightedAdvanceId = null;
+    scrollActiveFinancesRowIntoView(`adv-${advId}`, 'smooth', 120, () => {
+      this.highlightedAdvanceId = advId;
+      this.scheduleClearHighlight();
+    });
     if (this.pendingOpenTargetId === advId) {
       this.pendingOpenTargetId = null;
       const targetAdv = this.advances.find((a) => a.id === advId);
@@ -396,6 +437,20 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     this.saveViewState();
   }
 
+  get hasActiveFilters(): boolean {
+    return Boolean(this.searchQuery.trim() || this.statusFilter !== 'ALL');
+  }
+
+  resetFilters(): void {
+    this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('ADVANCES');
+    this.searchQuery = '';
+    this.statusFilter = 'ALL';
+    this.currentPage = 1;
+    this.saveViewState();
+    this.navService.clearJumpTarget();
+  }
+
   toggleSortOrder(): void {
     this.clearHighlightNow();
     this.stateService.cancelPendingScrollRestore('ADVANCES');
@@ -427,8 +482,12 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     this.saveViewState();
   }
 
-  getLinkedTransaction(txId?: string): BankTransactionRecord | undefined {
+  getLinkedTransaction(
+    txId?: string,
+    summary?: SubledgerLinkedTxSummary
+  ): SubledgerLinkedTxSummary | BankTransactionRecord | undefined {
     if (!txId) return undefined;
+    if (summary && summary.id === txId) return summary;
     return this.transactions.find((t) => t.id === txId);
   }
 
@@ -438,15 +497,32 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     return 'FINANCES.ADVANCES.OP_ZERO';
   }
 
-  jumpToDocument(docId: string, event?: Event): void {
+  async jumpToDocument(docId: string, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
-    this.navService.jumpToDocument(docId, this.stateService.activeYear);
+    if (!docId) return;
+    if (this.isDesktopWorkspaceOpen) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+      if (!canContinue) return;
+    }
+    this.navService.jumpToDocument(
+      docId,
+      this.stateService.activeYear,
+      this.isDesktopWorkspaceOpen ? { openEditor: true } : undefined
+    );
   }
 
-  jumpToTransaction(txId: string, event?: Event): void {
+  async jumpToTransaction(txId: string, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
     if (!txId) return;
-    this.navService.jumpToTransaction(txId, this.stateService.activeYear);
+    if (this.isDesktopWorkspaceOpen) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+      if (!canContinue) return;
+    }
+    this.navService.jumpToTransaction(
+      txId,
+      this.stateService.activeYear,
+      this.isDesktopWorkspaceOpen ? { openEditor: true } : undefined
+    );
   }
 
   jumpToCode(code?: string, event?: Event): void {
@@ -559,20 +635,30 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
   }
 
   onDesktopAdvanceSaved(saved: AdvanceRecord): void {
+    const without = this.advances.filter((x) => x.id !== saved.id);
+    this.advances = [saved, ...without].sort((a, b) => {
+      const dateCmp = (b.payoutDate || '').localeCompare(a.payoutDate || '');
+      if (dateCmp !== 0) return dateCmp;
+      return (b.advanceNumber || '').localeCompare(a.advanceNumber || '', 'pl', { numeric: true });
+    });
     this.desktopActiveAdvance = saved;
     this.highlightedAdvanceId = saved.id;
     this.scheduleClearHighlight();
-    void this.loadAdvances(this.stateService.activeYear);
+    void this.loadAdvances(this.stateService.activeYear, { silent: true });
+  }
+
+  private closeDesktopWorkspace(): void {
+    this.isDesktopWorkspaceOpen = false;
+    this.desktopActiveAdvance = undefined;
+    this.clearHighlightNow();
   }
 
   async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
     const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
     if (!canClose) return;
-    this.isDesktopWorkspaceOpen = false;
-    this.desktopActiveAdvance = undefined;
-    this.clearHighlightNow();
+    this.closeDesktopWorkspace();
     if (ev?.externalChanges) {
-      await this.loadAdvances(this.stateService.activeYear);
+      await this.loadAdvances(this.stateService.activeYear, { silent: true });
     }
   }
 
@@ -587,10 +673,23 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     await this.openAdvanceModal(adv);
   }
 
+  private ensureTransactionsLoaded(year: number = this.stateService.activeYear): void {
+    if (this.transactions.length > 0) return;
+    void this.financesService
+      .getTransactions(year)
+      .then((txs) => {
+        if (this.stateService.activeYear === year) {
+          this.transactions = txs || [];
+        }
+      })
+      .catch(() => {});
+  }
+
   private async openAdvanceModal(
     advance?: AdvanceRecord,
     options?: { skipUnsavedCheck?: boolean; scrollToRow?: boolean }
   ): Promise<void> {
+    this.ensureTransactionsLoaded(this.stateService.activeYear);
     if (this.isDesktopViewport) {
       const wasOpen = this.isDesktopWorkspaceOpen;
       if (wasOpen) {
@@ -625,7 +724,7 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     await modal.present();
     const { data, role } = await modal.onWillDismiss();
     if (role === 'saved' || data?.savedAdvance) {
-      await this.loadAdvances(this.stateService.activeYear);
+      await this.loadAdvances(this.stateService.activeYear, { silent: true });
     }
   }
 
@@ -650,7 +749,7 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
             await loading.present();
             try {
               await this.financesService.deleteSubledgerItem('advances', adv.id);
-              await this.loadAdvances(this.stateService.activeYear);
+              await this.loadAdvances(this.stateService.activeYear, { silent: true });
               const toast = await this.toastCtrl.create({
                 message: this.translate.instant('FINANCES.ADVANCES.DELETE_SUCCESS'),
                 duration: 2200,

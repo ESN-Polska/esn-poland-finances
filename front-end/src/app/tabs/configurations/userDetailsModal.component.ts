@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { IonicModule, ModalController, ToastController } from '@ionic/angular';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { FinancialRequest, RequestStatus } from '@models/financial-request.model';
-import { User, UserDefaultBankAccount } from '@models/user.model';
+import { getUserBankAccounts, User, UserDefaultBankAccount, UserSavedBankAccount } from '@models/user.model';
 import { AppService } from '@app/app.service';
 import { UsersService } from '@app/common/users.service';
 import { RequestsService } from '@app/services/requests.service';
@@ -164,24 +164,35 @@ export class UserDetailsModalComponent implements OnInit {
     return ext.length > 0 ? ext : base;
   }
 
-  public get plnDefaultBank(): UserDefaultBankAccount | undefined {
-    return this.displayUser?.defaultBankDetails?.pln;
+  public get profileBankAccounts(): UserSavedBankAccount[] {
+    return getUserBankAccounts(this.displayUser?.defaultBankDetails);
   }
 
-  public get eurDefaultBank(): UserDefaultBankAccount | undefined {
-    return this.displayUser?.defaultBankDetails?.eur;
+  public get profileBankAccountColumns(): Array<{ currency: 'PLN' | 'EUR'; accounts: UserSavedBankAccount[] }> {
+    const cols: Array<{ currency: 'PLN' | 'EUR'; accounts: UserSavedBankAccount[] }> = [];
+    const pln = getUserBankAccounts(this.displayUser?.defaultBankDetails, 'PLN');
+    const eur = getUserBankAccounts(this.displayUser?.defaultBankDetails, 'EUR');
+    if (pln.length > 0) cols.push({ currency: 'PLN', accounts: pln });
+    if (eur.length > 0) cols.push({ currency: 'EUR', accounts: eur });
+    return cols;
   }
 
   public get hasProfileBankAccounts(): boolean {
-    return Boolean(this.plnDefaultBank || this.eurDefaultBank);
+    return this.profileBankAccounts.length > 0;
   }
 
   public get requestUsedBankAccounts(): RequestUsedBankAccount[] {
     if (!this.submittedRequests.length) return [];
 
     const normalizeIban = (val?: string) => (val || '').replace(/\s+/g, '').toUpperCase();
-    const profilePlnIban = normalizeIban(this.plnDefaultBank?.iban);
-    const profileEurIban = normalizeIban(this.eurDefaultBank?.iban);
+    const profileSavedKeys = new Set(
+      this.profileBankAccounts
+        .map(a => {
+          const norm = normalizeIban(a.iban);
+          return norm ? `${a.currency}::${norm}` : '';
+        })
+        .filter(Boolean)
+    );
 
     const map = new Map<string, RequestUsedBankAccount>();
 
@@ -194,12 +205,8 @@ export class UserDetailsModalComponent implements OnInit {
     ) => {
       const norm = normalizeIban(iban);
       if (!norm) return;
-      const matchesDefault =
-        (currency === 'PLN' && !!profilePlnIban && norm === profilePlnIban) ||
-        (currency === 'EUR' && !!profileEurIban && norm === profileEurIban);
-      if (matchesDefault) return;
-
       const key = `${currency}::${norm}`;
+      if (profileSavedKeys.has(key)) return;
       const existing = map.get(key);
       if (existing) {
         existing.requestsCount += 1;

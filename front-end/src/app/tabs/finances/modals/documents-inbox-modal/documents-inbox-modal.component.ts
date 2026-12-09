@@ -5,7 +5,6 @@ import { Subscription } from 'rxjs';
 import { DocumentRecord } from '@models/accounting-document.model';
 import { DocumentInboxItem } from '@models/document-inbox.model';
 import { FinancesDrawerEditor } from '../../utils/finances-drawer.util';
-import { FinancesService } from '../../../../services/finances.service';
 import {
   DocumentInboxQueueService,
   InboxDuplicateMatch,
@@ -22,7 +21,6 @@ export class DocumentsInboxModalComponent implements OnInit, OnChanges, OnDestro
   private alertCtrl = inject(AlertController);
   private toastCtrl = inject(ToastController);
   private translate = inject(TranslateService);
-  private financesService = inject(FinancesService);
   public queueService = inject(DocumentInboxQueueService);
 
   @Input() embeddedMode: boolean = false;
@@ -53,10 +51,14 @@ export class DocumentsInboxModalComponent implements OnInit, OnChanges, OnDestro
       }),
       this.queueService.loading$.subscribe((busy) => {
         this.loading = busy;
+      }),
+      this.queueService.duplicateCheckDocs$.subscribe((docs) => {
+        this.mergeKnownDocuments(docs || []);
+        this.recomputeDuplicates();
       })
     );
 
-    this.allKnownDocs = [...(this.knownDocuments || [])];
+    this.queueService.mergeKnownDuplicateCheckDocs(this.knownDocuments || []);
     await Promise.all([
       this.queueService.loadInbox(this.queueService.items$.value.length === 0),
       this.loadDocsForDuplicateChecks()
@@ -96,15 +98,12 @@ export class DocumentsInboxModalComponent implements OnInit, OnChanges, OnDestro
     this.allKnownDocs = Array.from(map.values());
   }
 
-  private async loadDocsForDuplicateChecks(): Promise<void> {
-    const currentYr = new Date().getFullYear();
-    const years = Array.from(new Set([this.activeYear, currentYr, currentYr - 1]));
-    const lists = await Promise.all(
-      years.map((yr) => this.financesService.getDocuments(yr, { skipSign: true }).catch(() => []))
-    );
-    for (const list of lists) {
-      this.mergeKnownDocuments(list || []);
-    }
+  private async loadDocsForDuplicateChecks(forceRefresh: boolean = false): Promise<void> {
+    const merged = await this.queueService.ensureDuplicateCheckDocs(this.activeYear, {
+      forceRefresh,
+      seedDocs: this.knownDocuments
+    });
+    this.mergeKnownDocuments(merged || []);
     this.recomputeDuplicates();
   }
 
@@ -120,7 +119,15 @@ export class DocumentsInboxModalComponent implements OnInit, OnChanges, OnDestro
   }
 
   public get reviewableItems(): DocumentInboxItem[] {
-    return this.items.filter((i) => i.status !== 'OCR_PENDING');
+    return this.items.filter((i) => this.isItemReviewable(i));
+  }
+
+  public isItemActivelyScanning(item: DocumentInboxItem): boolean {
+    return item.status === 'OCR_PENDING' && this.queueService.isActivelyProcessing(item.id);
+  }
+
+  public isItemReviewable(item: DocumentInboxItem): boolean {
+    return !this.isItemActivelyScanning(item);
   }
 
   public get pendingCount(): number {
@@ -186,7 +193,7 @@ export class DocumentsInboxModalComponent implements OnInit, OnChanges, OnDestro
 
   public async refreshInbox(): Promise<void> {
     await this.queueService.loadInbox(true);
-    await this.loadDocsForDuplicateChecks();
+    await this.loadDocsForDuplicateChecks(true);
   }
 
   public async retryItemOcr(item: DocumentInboxItem, event?: Event): Promise<void> {
@@ -219,7 +226,7 @@ export class DocumentsInboxModalComponent implements OnInit, OnChanges, OnDestro
   }
 
   public reviewItem(item: DocumentInboxItem): void {
-    if (!item || item.status === 'OCR_PENDING') return;
+    if (!item || this.isItemActivelyScanning(item)) return;
     if (this.embeddedMode) {
       this.reviewRequested.emit(item);
       return;

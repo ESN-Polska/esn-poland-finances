@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { Component, DestroyRef, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { ModalController, ToastController, LoadingController, AlertController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import {
@@ -28,7 +28,7 @@ import {
   getDocumentRemainingForTx,
   scoreTransactionDocumentMatch
 } from '../../utils/transaction-document-match.util';
-import { FinancesDrawerEditor, confirmFinancesDrawerContinue } from '../../utils/finances-drawer.util';
+import { FinancesDrawerEditor, closeModalOnEntityDeleted, confirmFinancesDrawerContinue, toggleFlaggableEntity } from '../../utils/finances-drawer.util';
 
 export type PickerCategoryFilter = 'ALL' | 'DOCUMENT' | 'DELEGATION' | 'ADVANCE' | 'FISCAL_DAILY_REPORT';
 export type AdvanceLinkRole = 'PAYOUT' | 'SETTLEMENT';
@@ -81,6 +81,7 @@ function round2(val: number): number {
   styleUrls: ['./transaction-options-modal.component.scss']
 })
 export class TransactionOptionsModalComponent implements OnInit, OnChanges, FinancesDrawerEditor {
+  private destroyRef = inject(DestroyRef);
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
@@ -99,9 +100,11 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
 
   @Output() navigateTransaction = new EventEmitter<'PREV' | 'NEXT'>();
   @Output() savedTransaction = new EventEmitter<BankTransactionRecord>();
+  @Output() flaggedTransaction = new EventEmitter<BankTransactionRecord>();
   @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean }>();
 
   public loading: boolean = false;
+  public isTogglingFlag: boolean = false;
   public isSaving: boolean = false;
   public hasExternalChanges: boolean = false;
   private initialSnapshot: string = '';
@@ -151,6 +154,12 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
 
   ngOnInit(): void {
     this.initFromTransaction(true);
+    closeModalOnEntityDeleted(
+      this.destroyRef,
+      this.financesService.entityDeleted$,
+      this.modalCtrl,
+      (ev) => !this.embeddedMode && ev.kind === 'TRANSACTION' && Boolean(this.transaction?.id) && ev.id === this.transaction.id
+    );
   }
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -263,7 +272,7 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
     try {
       const [docs, delegations, advances, fiscal] = await Promise.all([
         this.financesService.getDocuments(targetYear, { skipSign: true }).catch(() => []),
-        this.financesService.getDelegations(targetYear).catch(() => []),
+        this.financesService.getDelegations(targetYear, { skipSign: true }).catch(() => []),
         this.financesService.getAdvances(targetYear).catch(() => []),
         this.financesService.getFiscalReports(targetYear).catch(() => [])
       ]);
@@ -728,6 +737,27 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
     this.onFilterChange();
   }
 
+  public get hasActivePickerFilters(): boolean {
+    return (
+      !!this.searchQuery.trim() ||
+      this.categoryFilter !== 'ALL' ||
+      !this.matchDirectionOnly ||
+      !this.unsettledOnly ||
+      this.amountMatchOnly ||
+      this.titleMatchOnly
+    );
+  }
+
+  public resetPickerFilters(): void {
+    this.searchQuery = '';
+    this.categoryFilter = 'ALL';
+    this.matchDirectionOnly = true;
+    this.unsettledOnly = true;
+    this.amountMatchOnly = false;
+    this.titleMatchOnly = false;
+    this.onFilterChange();
+  }
+
   public onFilterChange(): void {
     this.displayLimit = 40;
     this.applyCandidateFilters();
@@ -1154,11 +1184,32 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
     }
   }
 
+  public async toggleFlag(): Promise<void> {
+    const tx = this.transaction;
+    if (!this.canEdit || !tx?.id || this.isTogglingFlag) return;
+    this.isTogglingFlag = true;
+    try {
+      await toggleFlaggableEntity({
+        entity: tx,
+        persist: (nextFlagged) =>
+          this.financesService.setTransactionFlag(tx.id, nextFlagged, tx.year || this.year),
+        toastCtrl: this.toastCtrl,
+        translate: this.translate,
+        onSuccess: () => {
+          this.hasExternalChanges = true;
+          this.flaggedTransaction.emit(tx);
+        }
+      });
+    } finally {
+      this.isTogglingFlag = false;
+    }
+  }
+
   public dismiss(): void {
     if (this.embeddedMode) {
       this.closedPanel.emit({ externalChanges: this.hasExternalChanges });
     } else {
-      this.modalCtrl.dismiss(null, 'cancel');
+      this.modalCtrl.dismiss(this.hasExternalChanges ? { externalChanges: true } : null, 'cancel');
     }
   }
 }

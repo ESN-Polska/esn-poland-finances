@@ -192,7 +192,7 @@ export async function runDocumentAttachmentOcr(params: RunDocumentOcrParams): Pr
   const cacheKey = params.existingOcrS3Key ? validateOcrS3Key(params.existingOcrS3Key) : buildOcrCacheKey(s3Key);
   const maxWaitMs = params.maxAsyncWaitMs !== undefined ? Math.max(0, params.maxAsyncWaitMs) : MAX_ASYNC_WAIT_MS;
 
-  if (!params.forceRefresh) {
+  if (!params.forceRefresh && !params.jobId) {
     const cached = await readCachedOcrJson(s3Client, params.bucket, cacheKey);
     if (cached) return cached;
   }

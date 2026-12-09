@@ -225,100 +225,69 @@
         </div>
       </div>
 
-      <!-- Profile Default Accounts -->
-      <div class="bankAccountsGrid" *ngIf="hasProfileBankAccounts">
-        <!-- PLN Default Account -->
-        <div class="bankAccountCard" *ngIf="plnDefaultBank">
-          <div class="bankCardTop">
-            <div class="bankBadgeGroup">
-              <span class="currencyBadge pln">{{ 'PROFILE.PLN_ACCOUNT' | translate }}</span>
-              <span class="typeBadge">
-                {{ (getAccountType(plnDefaultBank) === 'DOMESTIC' ? 'REQUESTS.BANK_DOMESTIC' : 'REQUESTS.BANK_INTERNATIONAL') | translate }}
-              </span>
-            </div>
-            <button
-              *ngIf="plnDefaultBank.iban"
-              type="button"
-              class="copyIbanBtn"
-              (click)="copyValue(plnDefaultBank.iban)"
-              [title]="'COMMON.COPY' | translate"
-            >
-              <ion-icon name="copy-outline"></ion-icon>
-              <span>{{ 'COMMON.COPY' | translate }}</span>
-            </button>
+      <!-- Profile Saved Accounts (Grouped by PLN / EUR columns) -->
+      <div class="bankColumnsGrid" *ngIf="hasProfileBankAccounts">
+        <div class="bankCurrencyColumn" *ngFor="let col of profileBankAccountColumns">
+          <div class="currencyColumnHeader">
+            <span class="currencyBadge" [ngClass]="col.currency.toLowerCase()">
+              {{ col.currency }}
+            </span>
+            <span class="currencyColumnTitle">
+              {{ (col.currency === 'EUR' ? 'PROFILE.EUR_ACCOUNTS' : 'PROFILE.PLN_ACCOUNTS') | translate }}
+            </span>
+            <span class="currencyColumnCount">{{ col.accounts.length }}</span>
           </div>
 
-          <div class="bankFieldsList">
-            <div class="bankField" *ngIf="plnDefaultBank.iban">
-              <span class="bankFieldLabel">
-                {{ (getAccountType(plnDefaultBank) === 'DOMESTIC' ? 'COMMON.BANK_ACCOUNT_NUMBER' : 'REQUESTS.FIELDS.IBAN') | translate }}
-              </span>
-              <span class="bankFieldValue font-mono break-anywhere">
-                {{ formatAccount(plnDefaultBank.iban, getAccountType(plnDefaultBank), plnDefaultBank.swiftBic) }}
-              </span>
-            </div>
+          <div class="currencyColumnList">
+            <div class="bankAccountCard" *ngFor="let bankAcc of col.accounts">
+              <div class="bankCardTop">
+                <div class="bankBadgeGroup">
+                  <span class="typeBadge">
+                    {{ (getAccountType(bankAcc) === 'DOMESTIC' ? 'REQUESTS.BANK_DOMESTIC' : 'REQUESTS.BANK_INTERNATIONAL') | translate }}
+                  </span>
+                  <span class="defaultBadge" *ngIf="bankAcc.isDefault">
+                    {{ 'PROFILE.DEFAULT_BADGE' | translate }}
+                  </span>
+                </div>
+                <button
+                  *ngIf="bankAcc.iban"
+                  type="button"
+                  class="copyIbanBtn"
+                  (click)="copyValue(bankAcc.iban)"
+                  [title]="'COMMON.COPY' | translate"
+                >
+                  <ion-icon name="copy-outline"></ion-icon>
+                  <span>{{ 'COMMON.COPY' | translate }}</span>
+                </button>
+              </div>
 
-            <div class="bankField" *ngIf="plnDefaultBank.swiftBic && getAccountType(plnDefaultBank) === 'INTERNATIONAL'">
-              <span class="bankFieldLabel">{{ 'REQUESTS.FIELDS.SWIFT_BIC' | translate }}</span>
-              <span class="bankFieldValue font-mono">{{ plnDefaultBank.swiftBic }}</span>
-            </div>
+              <div class="bankAccountLabel" *ngIf="bankAcc.label">{{ bankAcc.label }}</div>
 
-            <div class="bankField" *ngIf="plnDefaultBank.accountHolderName">
-              <span class="bankFieldLabel">{{ 'REQUESTS.FIELDS.ACCOUNT_HOLDER_NAME' | translate }}</span>
-              <span class="bankFieldValue">{{ plnDefaultBank.accountHolderName }}</span>
-            </div>
+              <div class="bankFieldsList">
+                <div class="bankField" *ngIf="bankAcc.iban">
+                  <span class="bankFieldLabel">
+                    {{ (getAccountType(bankAcc) === 'DOMESTIC' ? 'COMMON.BANK_ACCOUNT_NUMBER' : 'REQUESTS.FIELDS.IBAN') | translate }}
+                  </span>
+                  <span class="bankFieldValue font-mono break-anywhere">
+                    {{ formatAccount(bankAcc.iban, getAccountType(bankAcc), bankAcc.swiftBic) }}
+                  </span>
+                </div>
 
-            <div class="bankField" *ngIf="plnDefaultBank.accountHolderAddress">
-              <span class="bankFieldLabel">{{ 'REQUESTS.FIELDS.ACCOUNT_HOLDER_ADDRESS' | translate }}</span>
-              <span class="bankFieldValue">{{ plnDefaultBank.accountHolderAddress }}</span>
-            </div>
-          </div>
-        </div>
+                <div class="bankField" *ngIf="bankAcc.swiftBic && getAccountType(bankAcc) === 'INTERNATIONAL'">
+                  <span class="bankFieldLabel">{{ 'REQUESTS.FIELDS.SWIFT_BIC' | translate }}</span>
+                  <span class="bankFieldValue font-mono">{{ bankAcc.swiftBic }}</span>
+                </div>
 
-        <!-- EUR Default Account -->
-        <div class="bankAccountCard" *ngIf="eurDefaultBank">
-          <div class="bankCardTop">
-            <div class="bankBadgeGroup">
-              <span class="currencyBadge eur">{{ 'PROFILE.EUR_ACCOUNT' | translate }}</span>
-              <span class="typeBadge">
-                {{ (getAccountType(eurDefaultBank) === 'DOMESTIC' ? 'REQUESTS.BANK_DOMESTIC' : 'REQUESTS.BANK_INTERNATIONAL') | translate }}
-              </span>
-            </div>
-            <button
-              *ngIf="eurDefaultBank.iban"
-              type="button"
-              class="copyIbanBtn"
-              (click)="copyValue(eurDefaultBank.iban)"
-              [title]="'COMMON.COPY' | translate"
-            >
-              <ion-icon name="copy-outline"></ion-icon>
-              <span>{{ 'COMMON.COPY' | translate }}</span>
-            </button>
-          </div>
+                <div class="bankField" *ngIf="bankAcc.accountHolderName">
+                  <span class="bankFieldLabel">{{ 'REQUESTS.FIELDS.ACCOUNT_HOLDER_NAME' | translate }}</span>
+                  <span class="bankFieldValue">{{ bankAcc.accountHolderName }}</span>
+                </div>
 
-          <div class="bankFieldsList">
-            <div class="bankField" *ngIf="eurDefaultBank.iban">
-              <span class="bankFieldLabel">
-                {{ (getAccountType(eurDefaultBank) === 'DOMESTIC' ? 'COMMON.BANK_ACCOUNT_NUMBER' : 'REQUESTS.FIELDS.IBAN') | translate }}
-              </span>
-              <span class="bankFieldValue font-mono break-anywhere">
-                {{ formatAccount(eurDefaultBank.iban, getAccountType(eurDefaultBank), eurDefaultBank.swiftBic) }}
-              </span>
-            </div>
-
-            <div class="bankField" *ngIf="eurDefaultBank.swiftBic && getAccountType(eurDefaultBank) === 'INTERNATIONAL'">
-              <span class="bankFieldLabel">{{ 'REQUESTS.FIELDS.SWIFT_BIC' | translate }}</span>
-              <span class="bankFieldValue font-mono">{{ eurDefaultBank.swiftBic }}</span>
-            </div>
-
-            <div class="bankField" *ngIf="eurDefaultBank.accountHolderName">
-              <span class="bankFieldLabel">{{ 'REQUESTS.FIELDS.ACCOUNT_HOLDER_NAME' | translate }}</span>
-              <span class="bankFieldValue">{{ eurDefaultBank.accountHolderName }}</span>
-            </div>
-
-            <div class="bankField" *ngIf="eurDefaultBank.accountHolderAddress">
-              <span class="bankFieldLabel">{{ 'REQUESTS.FIELDS.ACCOUNT_HOLDER_ADDRESS' | translate }}</span>
-              <span class="bankFieldValue">{{ eurDefaultBank.accountHolderAddress }}</span>
+                <div class="bankField" *ngIf="bankAcc.accountHolderAddress">
+                  <span class="bankFieldLabel">{{ 'REQUESTS.FIELDS.ACCOUNT_HOLDER_ADDRESS' | translate }}</span>
+                  <span class="bankFieldValue">{{ bankAcc.accountHolderAddress }}</span>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -341,9 +310,6 @@
                 <span class="typeBadge">
                   {{ (acc.accountType === 'DOMESTIC' ? 'REQUESTS.BANK_DOMESTIC' : 'REQUESTS.BANK_INTERNATIONAL') | translate }}
                 </span>
-                <span class="usageCountTag">
-                  {{ 'CONFIGURATIONS.USER_DETAILS.USED_IN_REQUESTS_COUNT' | translate:{ count: acc.requestsCount } }}
-                </span>
               </div>
               <button
                 type="button"
@@ -354,6 +320,11 @@
                 <ion-icon name="copy-outline"></ion-icon>
                 <span>{{ 'COMMON.COPY' | translate }}</span>
               </button>
+            </div>
+
+            <div class="usageCountRow">
+              <ion-icon name="document-text-outline"></ion-icon>
+              <span>{{ 'CONFIGURATIONS.USER_DETAILS.USED_IN_REQUESTS_COUNT' | translate:{ count: acc.requestsCount } }}</span>
             </div>
 
             <div class="bankFieldsList">

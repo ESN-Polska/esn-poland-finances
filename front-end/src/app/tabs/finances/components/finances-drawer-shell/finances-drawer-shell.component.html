@@ -1,6 +1,15 @@
 <div class="embeddedDrawerShell">
   <div class="drawerHeaderBar">
     <div class="drawerTitleGroup">
+      <button
+        *ngIf="showBackButton"
+        type="button"
+        class="drawerBackBtn"
+        (click)="backClicked.emit()"
+        [title]="backTitle || ('COMMON.BACK' | translate)"
+      >
+        <ion-icon name="arrow-back-outline"></ion-icon>
+      </button>
       <h4 class="drawerTitle">{{ title }}</h4>
       <span class="drawerBadgeChip" *ngIf="badge">{{ badge }}</span>
       <span class="dirtyIndicator" *ngIf="isDirty">• {{ 'FINANCES.DOCUMENTS.UNSAVED_BADGE' | translate }}</span>
@@ -29,6 +38,18 @@
           <span>{{ 'FINANCES.DOCUMENTS.WORKSPACE_PANE_PREVIEW' | translate }}</span>
         </button>
       </div>
+
+      <button
+        *ngIf="showFlagToggle"
+        type="button"
+        class="drawerFlagBtn"
+        [class.flagged]="isFlagged"
+        [disabled]="flagDisabled"
+        (click)="flagToggled.emit()"
+        [title]="(isFlagged ? 'FINANCES.FLAGS.UNFLAG_TITLE' : 'FINANCES.FLAGS.FLAG_TITLE') | translate"
+      >
+        <ion-icon [name]="isFlagged ? 'flag' : 'flag-outline'"></ion-icon>
+      </button>
 
       <div class="navSiblingGroup" *ngIf="showNavigation">
         <button

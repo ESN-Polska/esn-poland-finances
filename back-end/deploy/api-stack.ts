@@ -12,7 +12,7 @@ import * as ApiGwAlphaAuthorizers from '@aws-cdk/aws-apigatewayv2-authorizers-al
 import * as DDB from 'aws-cdk-lib/aws-dynamodb';
 import * as S3 from 'aws-cdk-lib/aws-s3';
 import * as S3Deployment from 'aws-cdk-lib/aws-s3-deployment';
-import { Subscription, SubscriptionProtocol, Topic } from 'aws-cdk-lib/aws-sns';
+import { Topic } from 'aws-cdk-lib/aws-sns';
 import { SnsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
 import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
 import { LambdaFunction as LambdaFunctionTarget } from 'aws-cdk-lib/aws-events-targets';
@@ -310,7 +310,7 @@ export class ApiStack extends cdk.Stack {
     grantTables('auth', ['configurations']);
     grantTables('login', [], ['configurations', 'users']);
     grantTables('requests', ['users', 'idea_emailsBlocklist', 'accounting_documents', 'document_inbox', 'financial_subledgers', 'fiscal_reports'], ['financial_requests', 'configurations']);
-    grantTables('configurations', ['idea_emailsBlocklist', 'accounting_documents', 'document_inbox', 'financial_requests', 'financial_subledgers', 'fiscal_reports'], ['configurations']);
+    grantTables('configurations', ['idea_emailsBlocklist', 'document_inbox', 'financial_requests', 'fiscal_reports'], ['configurations', 'accounting_documents', 'cashflow_transactions', 'financial_subledgers']);
     grantTables('users', [], ['users', 'configurations']);
     grantTables('contributors', ['contributors']);
     grantTables('refreshContributors', [], ['contributors']);
@@ -320,7 +320,7 @@ export class ApiStack extends cdk.Stack {
     grantTables('accountingDocuments', ['annual_budgets', 'configurations', 'document_inbox', 'financial_requests', 'fiscal_reports'], ['accounting_documents', 'cashflow_transactions', 'financial_subledgers']);
     grantTables('documentInbox', ['configurations', 'accounting_documents', 'financial_requests', 'financial_subledgers', 'fiscal_reports'], ['document_inbox']);
     grantTables('cashflowTransactions', ['configurations'], ['cashflow_transactions', 'accounting_documents', 'financial_subledgers', 'fiscal_reports']);
-    grantTables('fiscalReports', ['accounting_documents', 'document_inbox', 'financial_requests', 'financial_subledgers', 'configurations'], ['fiscal_reports', 'cashflow_transactions']);
+    grantTables('fiscalReports', ['accounting_documents', 'document_inbox', 'financial_requests', 'configurations'], ['fiscal_reports', 'cashflow_transactions', 'financial_subledgers']);
     grantTables('financialSubledgers', ['annual_budgets', 'configurations', 'document_inbox', 'financial_requests'], ['financial_subledgers', 'accounting_documents', 'cashflow_transactions', 'fiscal_reports']);
     grantTables('ksef', ['cashflow_transactions'], ['configurations', 'accounting_documents', 'financial_subledgers']);
     grantTables('ksefSync', ['cashflow_transactions'], ['configurations', 'accounting_documents', 'financial_subledgers']);
@@ -472,11 +472,6 @@ export class ApiStack extends cdk.Stack {
     // 8. Hook SES bounce topic to sesNotifications handler
     if (this.functions['sesNotifications']) {
       const topic = Topic.fromTopicArn(this, 'SESTopicToHandleSESBounces', props.ses.notificationTopicArn);
-      new Subscription(this, 'SESSubscriptionToHandleSESBounces', {
-        topic,
-        protocol: SubscriptionProtocol.LAMBDA,
-        endpoint: this.functions['sesNotifications'].functionArn
-      });
       this.functions['sesNotifications'].addEventSource(new SnsEventSource(topic));
     }
 

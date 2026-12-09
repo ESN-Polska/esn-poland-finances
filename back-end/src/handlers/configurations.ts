@@ -9,6 +9,15 @@ import {
 import { User } from '../models/user.model';
 import { verifyAppJwt } from '../services/jwtAuth';
 import { cleanupRemovedAttachmentsFromS3 } from '../services/attachmentCleanup';
+import { isUserBlocked, isUserLockedOut } from '../services/controllerAuth';
+import { invalidateBudgetExecutionCacheForAllYears } from '../services/budgetExecutionCache';
+import { toPlainObject } from '../utils/ddbHelpers';
+import { clearFlagsForYear } from '../utils/flagUpdate';
+import {
+  ensureSesTemplateExists,
+  getSESTemplateName,
+  resolveEmailLogoUrl
+} from '../services/sesTemplates';
 import { isEmailInBlockList } from './sesNotifications';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
@@ -25,6 +34,7 @@ const SES_CONFIG = {
 const DDB_TABLES = {
   configurations: process.env.DDB_TABLE_configurations,
   documents: process.env.DDB_TABLE_accounting_documents,
+  transactions: process.env.DDB_TABLE_cashflow_transactions,
   documentInbox: process.env.DDB_TABLE_document_inbox,
   requests: process.env.DDB_TABLE_financial_requests,
   subledgers: process.env.DDB_TABLE_financial_subledgers,
@@ -77,23 +87,9 @@ class ConfigurationsRC extends ResourceController {
       if (verified) {
         const candidateUser = verified.user;
         User.applyConfigurationPermissions(candidateUser, this.configurations);
-        const isBlocked = (this.configurations.blockedUserIds || []).some((b: string) => {
-          const clean = b.toLowerCase();
-          return (
-            (candidateUser.userId && candidateUser.userId.toLowerCase() === clean) ||
-            (candidateUser.nickname && candidateUser.nickname.toLowerCase() === clean) ||
-            (candidateUser.preferredUsername && candidateUser.preferredUsername.toLowerCase() === clean)
-          );
-        });
-        const isAppLockedOut = Boolean(this.configurations.appLocked && !candidateUser.isAdministrator);
-        let isRevokedByLock = false;
-        if (this.configurations.appLockedAt && !candidateUser.isAdministrator && verified.iat) {
-          const lockedAtEpoch = Math.floor(new Date(this.configurations.appLockedAt).getTime() / 1000);
-          if (verified.iat < lockedAtEpoch) {
-            isRevokedByLock = true;
-          }
-        }
-        if (!isBlocked && !isAppLockedOut && !isRevokedByLock) {
+        const isBlocked = isUserBlocked(candidateUser, this.configurations);
+        const isLockedOut = isUserLockedOut(candidateUser, this.configurations, verified.iat);
+        if (!isBlocked && !isLockedOut) {
           this.user = candidateUser;
         }
       }
@@ -105,7 +101,7 @@ class ConfigurationsRC extends ResourceController {
   private sanitizeConfigurationsForResponse(configs?: Configurations): Configurations {
     // Redact operational KSeF configuration from GET/PUT /configurations responses;
     // authorized admins/finance users read and update it exclusively via /ksef/status.
-    const sanitized = JSON.parse(JSON.stringify(configs || {}));
+    const sanitized = toPlainObject<any>(configs || {});
     if (sanitized.financesConfig?.ksefConfig !== undefined) {
       delete sanitized.financesConfig.ksefConfig;
     }
@@ -129,6 +125,7 @@ class ConfigurationsRC extends ResourceController {
         'forcedLanguage',
         'numberFormatMode',
         'dateFormat',
+        'maxFileUploadSizeMB',
         'appLocked',
         'appLockedAt',
         'appLockMessage',
@@ -246,7 +243,7 @@ class ConfigurationsRC extends ResourceController {
     if (DDB_TABLES.configurations) {
       const putParams: any = {
         TableName: DDB_TABLES.configurations,
-        Item: JSON.parse(JSON.stringify(newConfigurations))
+        Item: toPlainObject(newConfigurations)
       };
 
       if (existingUpdatedAt) {
@@ -270,19 +267,12 @@ class ConfigurationsRC extends ResourceController {
       }
 
       // Clean up previous files from S3 if URLs were replaced
-      const oldRulesPl = typeof this.configurations?.rulesFileURL === 'string'
-        ? this.configurations.rulesFileURL
-        : this.configurations?.rulesFileURL?.pl;
-      const oldRulesEn = typeof this.configurations?.rulesFileURL === 'string'
-        ? this.configurations.rulesFileURL
-        : this.configurations?.rulesFileURL?.en;
-
-      const newRulesPl = typeof newConfigurations.rulesFileURL === 'string'
-        ? newConfigurations.rulesFileURL
-        : newConfigurations.rulesFileURL?.pl;
-      const newRulesEn = typeof newConfigurations.rulesFileURL === 'string'
-        ? newConfigurations.rulesFileURL
-        : newConfigurations.rulesFileURL?.en;
+      const resolveRulesUrl = (cfg: any, lang: 'pl' | 'en'): string | undefined =>
+        typeof cfg?.rulesFileURL === 'string' ? cfg.rulesFileURL : cfg?.rulesFileURL?.[lang];
+      const oldRulesPl = resolveRulesUrl(this.configurations, 'pl');
+      const oldRulesEn = resolveRulesUrl(this.configurations, 'en');
+      const newRulesPl = resolveRulesUrl(newConfigurations, 'pl');
+      const newRulesEn = resolveRulesUrl(newConfigurations, 'en');
 
       if (oldRulesPl && newRulesPl !== oldRulesPl && newRulesEn !== oldRulesPl) {
         await this.deleteOldS3File(oldRulesPl);
@@ -290,29 +280,22 @@ class ConfigurationsRC extends ResourceController {
       if (oldRulesEn && newRulesEn !== oldRulesEn && newRulesPl !== oldRulesEn) {
         await this.deleteOldS3File(oldRulesEn);
       }
-      if (this.configurations?.delegationSettlementSheetURL && newConfigurations.delegationSettlementSheetURL !== this.configurations.delegationSettlementSheetURL) {
-        await this.deleteOldS3File(this.configurations.delegationSettlementSheetURL);
-      }
-      if (this.configurations?.delegationInstructionsURL && newConfigurations.delegationInstructionsURL !== this.configurations.delegationInstructionsURL) {
-        await this.deleteOldS3File(this.configurations.delegationInstructionsURL);
-      }
-      if (this.configurations?.termsOfServiceURL && newConfigurations.termsOfServiceURL !== this.configurations.termsOfServiceURL) {
-        await this.deleteOldS3File(this.configurations.termsOfServiceURL);
-      }
-      if (this.configurations?.privacyPolicyURL && newConfigurations.privacyPolicyURL !== this.configurations.privacyPolicyURL) {
-        await this.deleteOldS3File(this.configurations.privacyPolicyURL);
-      }
-      if (this.configurations?.appLogoURL && newConfigurations.appLogoURL !== this.configurations.appLogoURL) {
-        await this.deleteOldS3File(this.configurations.appLogoURL);
-      }
-      if (this.configurations?.appLogoURLDarkMode && newConfigurations.appLogoURLDarkMode !== this.configurations.appLogoURLDarkMode) {
-        await this.deleteOldS3File(this.configurations.appLogoURLDarkMode);
-      }
-      if (this.configurations?.appLogoURLEmail && newConfigurations.appLogoURLEmail !== this.configurations.appLogoURLEmail) {
-        await this.deleteOldS3File(this.configurations.appLogoURLEmail);
-      }
-      if (this.configurations?.organisationLogoURL && newConfigurations.organisationLogoURL !== this.configurations.organisationLogoURL) {
-        await this.deleteOldS3File(this.configurations.organisationLogoURL);
+      const singleFileUrlFields = [
+        'delegationSettlementSheetURL',
+        'delegationInstructionsURL',
+        'termsOfServiceURL',
+        'privacyPolicyURL',
+        'appLogoURL',
+        'appLogoURLDarkMode',
+        'appLogoURLEmail',
+        'organisationLogoURL'
+      ] as const;
+      for (const field of singleFileUrlFields) {
+        const oldUrl = (this.configurations as any)?.[field];
+        const newUrl = (newConfigurations as any)?.[field];
+        if (oldUrl && newUrl !== oldUrl) {
+          await this.deleteOldS3File(oldUrl);
+        }
       }
       await cleanupRemovedAttachmentsFromS3({
         ddb,
@@ -326,6 +309,46 @@ class ConfigurationsRC extends ResourceController {
       }).catch((err) => {
         console.warn('Failed to cleanup removed closed-year attachments from S3', err);
       });
+
+      const closedEntries = newConfigurations.financesConfig?.closedYears || {};
+      const newlyClosedYears = Object.entries(closedEntries)
+        .filter(([yrKey, rec]) => {
+          const yrNum = Number(yrKey);
+          return Boolean(rec?.isClosed) && Number.isFinite(yrNum) && !this.configurations?.isYearClosed?.(yrNum);
+        })
+        .map(([yrKey]) => Number(yrKey));
+
+      if (newlyClosedYears.length > 0) {
+        const flagClearedAt = new Date().toISOString();
+        const tablesToClear = [DDB_TABLES.documents, DDB_TABLES.transactions].filter((t): t is string => Boolean(t));
+        await Promise.all(
+          newlyClosedYears.flatMap((yrNum) =>
+            tablesToClear.map((tableName) =>
+              clearFlagsForYear({
+                ddb,
+                tableName,
+                year: yrNum,
+                updatedAt: flagClearedAt
+              }).catch((err) => {
+                console.warn('Failed to clear flags on newly closed year', { year: yrNum, tableName, err });
+                return 0;
+              })
+            )
+          )
+        );
+      }
+      const prevFinances = this.configurations?.financesConfig;
+      const nextFinances = newConfigurations.financesConfig;
+      const executionAffectingConfigChanged =
+        prevFinances?.budgetExecutionCalculationMode !== nextFinances?.budgetExecutionCalculationMode ||
+        prevFinances?.firstYear !== nextFinances?.firstYear ||
+        JSON.stringify(prevFinances?.closedYears || {}) !== JSON.stringify(nextFinances?.closedYears || {});
+
+      if (executionAffectingConfigChanged) {
+        await invalidateBudgetExecutionCacheForAllYears(ddb, DDB_TABLES).catch((err) => {
+          console.warn('Failed to invalidate budget execution cache after finances config update', err);
+        });
+      }
     }
 
     this.configurations = newConfigurations;
@@ -385,43 +408,8 @@ class ConfigurationsRC extends ResourceController {
     }
   }
 
-  private getSESTemplateName(emailTemplate: EmailTemplates): string {
-    switch (emailTemplate) {
-      case EmailTemplates.GUEST_INVITATION_PL:
-        return 'notify-guest-invitation-pl';
-      case EmailTemplates.GUEST_INVITATION_EN:
-        return 'notify-guest-invitation-en';
-      case EmailTemplates.REQUEST_SUBMITTED_PL:
-        return 'notify-request-submitted-pl';
-      case EmailTemplates.REQUEST_SUBMITTED_EN:
-        return 'notify-request-submitted-en';
-      case EmailTemplates.REQUEST_SUBMITTED_REVIEWER_PL:
-        return 'notify-request-submitted-reviewer-pl';
-      case EmailTemplates.REQUEST_SUBMITTED_REVIEWER_EN:
-        return 'notify-request-submitted-reviewer-en';
-      case EmailTemplates.REQUEST_CHANGES_REQUESTED_PL:
-        return 'notify-request-changes-requested-pl';
-      case EmailTemplates.REQUEST_CHANGES_REQUESTED_EN:
-        return 'notify-request-changes-requested-en';
-      case EmailTemplates.REQUEST_APPROVED_PL:
-        return 'notify-request-approved-pl';
-      case EmailTemplates.REQUEST_APPROVED_EN:
-        return 'notify-request-approved-en';
-      case EmailTemplates.REQUEST_PAID_PL:
-        return 'notify-request-paid-pl';
-      case EmailTemplates.REQUEST_PAID_EN:
-        return 'notify-request-paid-en';
-      case EmailTemplates.REQUEST_REJECTED_PL:
-        return 'notify-request-rejected-pl';
-      case EmailTemplates.REQUEST_REJECTED_EN:
-        return 'notify-request-rejected-en';
-      default:
-        throw new HandledError("Template doesn't exist");
-    }
-  }
-
   private async getEmailTemplate(emailTemplate: EmailTemplates): Promise<{ subject: string; content: string }> {
-    const templateName = this.getSESTemplateName(emailTemplate);
+    const templateName = getSESTemplateName(emailTemplate);
     try {
       const template = await ses.getTemplate(`${templateName}-${STAGE}`);
       return { subject: template.Subject || '', content: template.Html || '' };
@@ -434,14 +422,37 @@ class ConfigurationsRC extends ResourceController {
   }
 
   private async setEmailTemplate(emailTemplate: EmailTemplates, subject: string, content: string): Promise<void> {
-    if (!subject || !subject.trim()) throw new HandledError('Missing subject');
-    if (!content || !content.trim()) throw new HandledError('Missing content');
+    if (!subject || !subject.trim()) {
+      this.returnStatusCode = 400;
+      throw new HandledError('Missing subject');
+    }
+    if (!content || !content.trim()) {
+      this.returnStatusCode = 400;
+      throw new HandledError('Missing content');
+    }
 
-    const templateName = this.getSESTemplateName(emailTemplate);
-
-    // Validate template syntax using SES testTemplate before saving
+    const templateName = getSESTemplateName(emailTemplate);
+    const fullTemplateName = `${templateName}-${STAGE}`;
+    let previousTemplate: { Subject?: string; Html?: string } | null = null;
     try {
-      await ses.testTemplate(`${templateName}-${STAGE}`, {
+      previousTemplate = await ses.getTemplate(fullTemplateName);
+    } catch (err: any) {
+      const name = String(err?.name || err?.code || '');
+      const msg = String(err?.message || '').toLowerCase();
+      const isNotFound =
+        name === 'NotFoundException' ||
+        name === 'TemplateDoesNotExist' ||
+        err?.$metadata?.httpStatusCode === 404 ||
+        msg.includes('not found') ||
+        msg.includes('does not exist');
+      if (!isNotFound) throw err;
+      previousTemplate = null;
+    }
+
+    await ses.setTemplate(fullTemplateName, subject, content, true);
+
+    try {
+      await ses.testTemplate(fullTemplateName, {
         user: 'Jan Kowalski',
         title: 'Example Purpose',
         detail: '150.00 PLN',
@@ -453,25 +464,30 @@ class ConfigurationsRC extends ResourceController {
         hasPaymentConfirmation: true,
         appTitle: this.configurations?.getAppTitle('pl') || 'ESN Poland Finances',
         appOrganisation: this.configurations?.getAppOrganisation('pl') || 'ESN Poland',
-        appLogo: this.getEmailLogoUrl()
+        appLogo: resolveEmailLogoUrl(this.configurations, APP_DOMAIN)
       });
     } catch (err: any) {
-      this.logger.warn('Syntax test warning for template', err);
+      this.logger.warn('Syntax test failed for template, rolling back', err, { template: fullTemplateName });
+      if (previousTemplate?.Subject && previousTemplate?.Html) {
+        await ses.setTemplate(fullTemplateName, previousTemplate.Subject, previousTemplate.Html, true).catch(() => {});
+      } else {
+        await ses.deleteTemplate(fullTemplateName).catch(() => {});
+      }
+      this.returnStatusCode = 400;
+      throw new HandledError('Bad template syntax');
     }
-
-    await ses.setTemplate(`${templateName}-${STAGE}`, subject, content, true);
   }
 
   private async testEmailTemplate(emailTemplate: EmailTemplates): Promise<void> {
     const toEmail = this.user?.email;
     if (!toEmail) throw new HandledError('User email not found');
 
-    const templateName = this.getSESTemplateName(emailTemplate);
+    const templateName = getSESTemplateName(emailTemplate);
     const isEnglish = emailTemplate.endsWith('_EN');
     const lang = isEnglish ? 'en' : 'pl';
     const appTitle = this.configurations?.getAppTitle(lang) || 'ESN Poland Finances';
     const appOrganisation = this.configurations?.getAppOrganisation(lang) || 'ESN Poland';
-    const appLogo = this.getEmailLogoUrl();
+    const appLogo = resolveEmailLogoUrl(this.configurations, APP_DOMAIN);
     const senderName = formatSenderName(appTitle);
 
     const isGuest = emailTemplate.startsWith('GUEST_INVITATION');
@@ -521,31 +537,13 @@ class ConfigurationsRC extends ResourceController {
   }
 
   private async resetEmailTemplate(emailTemplate: EmailTemplates): Promise<void> {
-    const templateName = this.getSESTemplateName(emailTemplate);
-    const defaultSubjects: Record<EmailTemplates, string> = {
-      [EmailTemplates.GUEST_INVITATION_PL]: 'Zaproszenie do złożenia wniosku finansowego',
-      [EmailTemplates.GUEST_INVITATION_EN]: 'Invitation to submit financial request',
-      [EmailTemplates.REQUEST_SUBMITTED_PL]: 'Potwierdzenie złożenia wniosku finansowego {{requestId}}',
-      [EmailTemplates.REQUEST_SUBMITTED_EN]: 'Financial request {{requestId}} submitted',
-      [EmailTemplates.REQUEST_SUBMITTED_REVIEWER_PL]: 'Nowy wniosek finansowy do weryfikacji {{requestId}}',
-      [EmailTemplates.REQUEST_SUBMITTED_REVIEWER_EN]: 'New financial request awaiting review {{requestId}}',
-      [EmailTemplates.REQUEST_CHANGES_REQUESTED_PL]: 'Wymagane poprawki do wniosku finansowego {{requestId}}',
-      [EmailTemplates.REQUEST_CHANGES_REQUESTED_EN]: 'Changes requested for financial request {{requestId}}',
-      [EmailTemplates.REQUEST_APPROVED_PL]: 'Wniosek finansowy {{requestId}} został zatwierdzony',
-      [EmailTemplates.REQUEST_APPROVED_EN]: 'Financial request {{requestId}} approved',
-      [EmailTemplates.REQUEST_PAID_PL]: 'Wypłata środków dla wniosku finansowego {{requestId}}',
-      [EmailTemplates.REQUEST_PAID_EN]: 'Payment processed for financial request {{requestId}}',
-      [EmailTemplates.REQUEST_REJECTED_PL]: 'Wniosek finansowy {{requestId}} został odrzucony',
-      [EmailTemplates.REQUEST_REJECTED_EN]: 'Financial request {{requestId}} rejected'
-    };
-
-    const subject = defaultSubjects[emailTemplate] || templateName;
-    const content = await s3.getObjectAsText({
+    const templateName = getSESTemplateName(emailTemplate);
+    await ensureSesTemplateExists(ses, s3, {
+      templateName,
+      stage: STAGE,
       bucket: S3_BUCKET_MEDIA,
-      key: `${S3_ASSETS_FOLDER}/${templateName}.hbs`
+      assetsFolder: S3_ASSETS_FOLDER
     });
-
-    await ses.setTemplate(`${templateName}-${STAGE}`, subject, content, true);
   }
 
   private async resetAllEmailTemplates(): Promise<{ count: number }> {
@@ -557,18 +555,6 @@ class ConfigurationsRC extends ResourceController {
     }
     this.logger.info(`Successfully reset all ${count} email templates to stock defaults`);
     return { count };
-  }
-
-  private getEmailLogoUrl(): string {
-    const defaultLogoUrl = `https://${APP_DOMAIN}/assets/icons/icon.png`;
-    if (this.configurations?.appLogoURLEmail) {
-      return this.configurations.appLogoURLEmail;
-    }
-    const lightLogo = this.configurations?.appLogoURL;
-    if (lightLogo && !lightLogo.toLowerCase().endsWith('.svg')) {
-      return lightLogo;
-    }
-    return defaultLogoUrl;
   }
 
   private async sendGuestInvitationEmail(params: {
@@ -611,10 +597,10 @@ class ConfigurationsRC extends ResourceController {
     } else {
       // Send templated email
       const templateEnum = effectiveLang === 'en' ? EmailTemplates.GUEST_INVITATION_EN : EmailTemplates.GUEST_INVITATION_PL;
-      const templateName = this.getSESTemplateName(templateEnum);
+      const templateName = getSESTemplateName(templateEnum);
       const appTitle = this.configurations?.getAppTitle(effectiveLang) || 'ESN Poland Finances';
       const appOrganisation = this.configurations?.getAppOrganisation(effectiveLang) || 'ESN Poland';
-      const appLogo = this.getEmailLogoUrl();
+      const appLogo = resolveEmailLogoUrl(this.configurations, APP_DOMAIN);
 
       const templateData = {
         user: invite.guestName,
@@ -697,6 +683,7 @@ class ConfigurationsRC extends ResourceController {
       'forcedLanguage',
       'numberFormatMode',
       'dateFormat',
+      'maxFileUploadSizeMB',
       'oauthRoleOptions',
       'blockedUserIds',
       'configurationPageSectionsOrder',
@@ -798,7 +785,8 @@ class ConfigurationsRC extends ResourceController {
     ];
 
     const requestsFields = [
-      'requestsConfig'
+      'requestsConfig',
+      'maxFileUploadSizeMB'
     ];
 
     const financesFields = [

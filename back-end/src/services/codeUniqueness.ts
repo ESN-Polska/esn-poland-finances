@@ -6,6 +6,7 @@ import {
   isBudgetGroup,
   isBudgetLine
 } from '../models/annual-budget.model';
+import { getDdbRecordOrNull } from '../utils/ddbHelpers';
 
 export interface CodeOwnerRef {
   code: string;
@@ -219,15 +220,13 @@ export function findSubledgerCodeCollision(params: {
 }
 
 async function queryYearSubledgerType(ddb: any, subledgersTable: string, year: number, type: string): Promise<any[]> {
-  return await ddb
-    .query({
-      TableName: subledgersTable,
-      IndexName: 'byYearType',
-      KeyConditionExpression: '#yr = :year AND #tp = :type',
-      ExpressionAttributeNames: { '#yr': 'year', '#tp': 'subledgerType' },
-      ExpressionAttributeValues: { ':year': Number(year), ':type': type }
-    })
-    .catch(() => []);
+  return await ddb.query({
+    TableName: subledgersTable,
+    IndexName: 'byYearType',
+    KeyConditionExpression: '#yr = :year AND #tp = :type',
+    ExpressionAttributeNames: { '#yr': 'year', '#tp': 'subledgerType' },
+    ExpressionAttributeValues: { ':year': Number(year), ':type': type }
+  });
 }
 
 export async function checkBudgetCodesAgainstSubledgers(
@@ -256,12 +255,10 @@ export async function checkSubledgerCodesUniqueness(
   }
 ): Promise<string | null> {
   const [budgetRaw, sections, meetings] = await Promise.all([
-    ddb
-      .get({
-        TableName: tables.budgets,
-        Key: { year: Number(params.year) }
-      })
-      .catch(() => null),
+    getDdbRecordOrNull(ddb, {
+      TableName: tables.budgets,
+      Key: { year: Number(params.year) }
+    }),
     queryYearSubledgerType(ddb, tables.subledgers, params.year, 'sections'),
     queryYearSubledgerType(ddb, tables.subledgers, params.year, 'meetings')
   ]);

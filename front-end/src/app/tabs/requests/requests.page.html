@@ -108,6 +108,22 @@
       </div>
     </div>
 
+    <!-- Results Count & Reset Filters Bar -->
+    <div class="tableResultsBar" *ngIf="!isLoading">
+      <span class="resultsCountText">
+        {{ 'COMMON.SHOWING_ITEMS_COUNT' | translate:{ current: filteredRequests.length, total: allRequests.length } }}
+      </span>
+      <button
+        *ngIf="isFiltered"
+        type="button"
+        class="resetFiltersInlineBtn"
+        (click)="resetFilters()"
+      >
+        <ion-icon name="refresh-outline"></ion-icon>
+        <span>{{ 'COMMON.RESET_FILTERS' | translate }}</span>
+      </button>
+    </div>
+
     <!-- Requests List (Loaded) -->
     <div class="requestsList" *ngIf="!isLoading && filteredRequests.length > 0">
       <div

@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { DEFAULT_TIMEZONE } from '../models/configurations.model';
 
 export interface NbpRateEntry {
   no?: string;
@@ -34,7 +35,7 @@ export function shiftIsoDate(isoDate: string, deltaDays: number): string | null 
 export function getWarsawTodayIso(): string {
   try {
     return new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Europe/Warsaw',
+      timeZone: DEFAULT_TIMEZONE,
       year: 'numeric',
       month: '2-digit',
       day: '2-digit'

@@ -1,4 +1,10 @@
-import { DocumentRecord, evaluateDocumentReconciliation, EvaluatedDocumentStatus } from '../models/accounting-document.model';
+import {
+  DocumentRecord,
+  evaluateDocumentReconciliation,
+  EvaluatedDocumentStatus,
+  resolveCodeAllocationAmount,
+  round2
+} from '../models/accounting-document.model';
 import { AnnualBudget, buildCodeLabelMap, resolveCodeLabel } from '../models/annual-budget.model';
 import { BankTransactionRecord } from '../models/cashflow-transaction.model';
 import { normalizeNip } from '../models/nip.util';
@@ -8,7 +14,8 @@ import {
   DelegationRecord,
   InternalTransfer,
   MeetingRecord,
-  SectionSubAccount
+  SectionSubAccount,
+  getDelegationCostsAmount
 } from '../models/subledgers.model';
 import {
   extractDelegationLinkedTransactions,
@@ -73,38 +80,6 @@ export interface ScopedSubBudgetItemsResult {
 
 export type SignAttachmentFn = (s3Key: string) => Promise<string | undefined>;
 
-function round2(val: number): number {
-  return Math.round((Number(val) || 0) * 100) / 100;
-}
-
-function resolveCodeAllocationAmount(
-  totalGross: number,
-  totalNet: number,
-  allAllocs: any[],
-  alloc: any,
-  useGross: boolean
-): number {
-  const gross = Number(alloc?.allocatedGrossAmount ?? alloc?.amount) || 0;
-  if (useGross) return gross;
-
-  const net = Number(alloc?.allocatedNetAmount);
-  const totalAllocNet = allAllocs.reduce((s, a) => s + (Number(a.allocatedNetAmount) || 0), 0);
-  const totalAllocGross = allAllocs.reduce((s, a) => s + (Number(a.allocatedGrossAmount ?? a.amount) || 0), 0);
-  const looksLikeLegacyGrossCopy =
-    totalGross > 0 &&
-    Math.abs(totalGross - (totalNet || 0)) > 0.05 &&
-    Math.abs(totalAllocNet - totalAllocGross) <= 0.05 &&
-    totalAllocNet > 0;
-
-  if (!looksLikeLegacyGrossCopy && !isNaN(net) && (net > 0 || (totalNet || 0) === 0)) {
-    return net;
-  }
-  if (totalGross > 0 && gross > 0) {
-    return round2((gross / totalGross) * (totalNet || 0));
-  }
-  return 0;
-}
-
 async function resolveAttachmentItems(
   rawAttachments: Array<any> | undefined,
   signUrlFn?: SignAttachmentFn
@@ -122,7 +97,7 @@ async function resolveAttachmentItems(
         // Keep existing URL fallback if signing fails
       }
     }
-    if (url) {
+    if (url || att.s3Key) {
       resolved.push({
         fileName: att.fileName || att.name || 'document.pdf',
         contentType: att.contentType || 'application/pdf',
@@ -604,7 +579,7 @@ export async function buildScopedSubBudgetItems(params: {
   for (const del of delegations || []) {
     if (del.payoutTxId) delegationPayoutTxIds.add(del.payoutTxId);
 
-    const expAmount = round2((Number(del.ticketsAmount) || 0) + (Number(del.otherExpensesAmount) || 0));
+    const expAmount = getDelegationCostsAmount(del);
     const expCode = matchTargetCode(del.expensesBudgetCode || del.travelBudgetCode);
     const diemAmount = round2(Number(del.diemAmount) || 0);
     const diemCode = matchTargetCode(del.diemsBudgetCode || del.diemBudgetCode);

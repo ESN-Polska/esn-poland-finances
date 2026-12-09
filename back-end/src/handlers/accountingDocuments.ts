@@ -1,20 +1,25 @@
 import { DynamoDB, HandledError, ResourceController, S3 } from 'idea-aws';
 import {
   DocumentRecord,
-  evaluateDocumentReconciliation,
-  isDocumentNeedingCoding,
-  isDocumentOverdue
+  filterDocumentRecords
 } from '../models/accounting-document.model';
-import { AppPermission, Configurations } from '../models/configurations.model';
+import { AppPermission, Configurations, FISCAL_YEAR_MAX, FISCAL_YEAR_MIN } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { syncDocumentRelations, syncDocumentToAdvances, syncDocumentToDelegations, syncDocumentToTransactions } from '../services/financesSync';
 import { getWarsawTodayIso, resolveNbpEurRateBeforeDate, resolveNbpRateBeforeDate } from '../services/nbpExchangeRate';
 import { assertYearOpenForMutation } from '../services/closedYearGuard';
+import { invalidateBudgetExecutionCache } from '../services/budgetExecutionCache';
 import { addIgnoredKsefNumber, hydrateLegacyKsefDocumentFromS3 } from '../services/ksefSyncService';
 import { runDocumentAttachmentOcr } from '../services/documentOcrService';
 import { cleanupRemovedAttachmentsFromS3, cleanupUnreferencedAttachmentsFromS3 } from '../services/attachmentCleanup';
-import { matchesSearch, normalizeSearchText } from '../models/search.util';
+import {
+  assertFinancesWriteAccess,
+  getAuthenticatedUser,
+  getNormalizedHttpMethod,
+  loadConfigurationsAndApplyPermissions
+} from '../services/controllerAuth';
 import { paginateItems, parsePaginationParams } from '../utils/pagination';
+import { handleSetEntityFlag } from '../utils/flagUpdate';
 import { signS3GetUrl } from '../services/s3SignedUrls';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
@@ -45,36 +50,13 @@ class AccountingDocumentsRC extends ResourceController {
     super(event, callback, { resourceId: 'id' });
   }
 
-  private getAuthenticatedUser(): User {
-    const userRaw = (this.event as any)?.requestContext?.authorizer?.lambda?.user || (this.event as any)?.user;
-    if (!userRaw) {
-      this.returnStatusCode = 401;
-      throw new HandledError('Unauthorized');
-    }
-    return new User(userRaw);
-  }
-
   protected async checkAuthBeforeRequest(): Promise<void> {
-    this.user = this.getAuthenticatedUser();
+    this.user = getAuthenticatedUser(this.event, status => {
+      this.returnStatusCode = status;
+    });
+    this.configurations = await loadConfigurationsAndApplyPermissions(ddb, DDB_TABLES.configurations, this.user);
 
-    if (DDB_TABLES.configurations) {
-      const configsData = await ddb.get({
-        TableName: DDB_TABLES.configurations,
-        Key: { PK: Configurations.PK }
-      }).catch(() => null);
-      this.configurations = new Configurations(configsData || {});
-      User.applyConfigurationPermissions(this.user, this.configurations);
-    } else {
-      this.configurations = new Configurations();
-    }
-
-    const httpMethod = String(
-      this.httpMethod ||
-        (this.event as any)?.requestContext?.http?.method ||
-        (this.event as any)?.httpMethod ||
-        (this.event as any)?.requestContext?.httpMethod ||
-        ''
-    ).toUpperCase();
+    const httpMethod = getNormalizedHttpMethod(this.httpMethod, this.event);
     const isReadMethod = httpMethod === 'GET';
 
     const canViewFullDocs =
@@ -100,16 +82,11 @@ class AccountingDocumentsRC extends ResourceController {
     }
 
     if (!isReadMethod) {
-      const canEdit =
-        this.user.isAdministrator ||
-        this.user.isManager ||
-        this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-        this.user.hasPermission(AppPermission.FINANCES.PARENT);
-
-      if (!canEdit) {
-        this.returnStatusCode = 403;
-        throw new HandledError('Forbidden - write access required');
-      }
+      assertFinancesWriteAccess(this.user, {
+        onStatusCode: status => {
+          this.returnStatusCode = status;
+        }
+      });
     }
   }
 
@@ -153,90 +130,20 @@ class AccountingDocumentsRC extends ResourceController {
     return this.configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
   }
 
-  private getDocStatus(d: DocumentRecord): 'PAID' | 'PARTIALLY_PAID' | 'UNPAID' | 'DISCREPANCY' {
-    return evaluateDocumentReconciliation(d, this.isGrossCalculationMode()).status;
-  }
-
   private filterDocuments(records: DocumentRecord[], search: string): DocumentRecord[] {
     const q = this.queryParams || {};
-    const typeFilter = String(q.type || 'ALL').toUpperCase();
-    const statusFilter = String(q.status || 'ALL').toUpperCase();
-    const extraFilter = String(q.extra || 'ALL').toUpperCase();
-    const currencyFilter = String(q.currency || 'ALL').toUpperCase();
-    const dateFrom = String(q.dateFrom || '').trim().substring(0, 10);
-    const dateTo = String(q.dateTo || '').trim().substring(0, 10);
-
-    let list = records;
-    if (typeFilter === 'COST') {
-      list = list.filter((d) => (d.documentType || 'COST') === 'COST');
-    } else if (typeFilter === 'REVENUE') {
-      list = list.filter((d) => d.documentType === 'REVENUE');
-    }
-
-    if (currencyFilter !== 'ALL') {
-      list = list.filter((d) => (d.currency || 'PLN').toUpperCase() === currencyFilter);
-    }
-
-    if (statusFilter === 'PAID') {
-      list = list.filter((d) => this.getDocStatus(d) === 'PAID');
-    } else if (statusFilter === 'PARTIALLY_PAID') {
-      list = list.filter((d) => this.getDocStatus(d) === 'PARTIALLY_PAID');
-    } else if (statusFilter === 'DISCREPANCY') {
-      list = list.filter((d) => this.getDocStatus(d) === 'DISCREPANCY');
-    } else if (statusFilter === 'UNPAID') {
-      list = list.filter((d) => this.getDocStatus(d) === 'UNPAID');
-    } else if (statusFilter === 'UNPAID_WITH_DEADLINE') {
-      list = list.filter((d) => {
-        const st = this.getDocStatus(d);
-        return (st === 'UNPAID' || st === 'PARTIALLY_PAID') && Boolean((d.paymentDeadline || '').trim());
-      });
-    } else if (statusFilter === 'OVERDUE') {
-      const todayIso = getWarsawTodayIso();
-      const isGross = this.isGrossCalculationMode();
-      list = list.filter((d) => isDocumentOverdue(d, isGross, todayIso));
-    }
-
-    if (extraFilter === 'NEEDS_CODING') {
-      list = list.filter((d) => isDocumentNeedingCoding(d));
-    } else if (extraFilter === 'KSEF') {
-      list = list.filter((d) => d.source === 'KSEF' || Boolean(d.ksefNumber));
-    } else if (extraFilter === 'MANUAL') {
-      list = list.filter((d) => d.source !== 'KSEF' && !d.ksefNumber);
-    }
-
-    if (dateFrom) {
-      list = list.filter((d) => {
-        const docDate = (d.issuedOn || d.saleDate || '').substring(0, 10);
-        return Boolean(docDate) && docDate >= dateFrom;
-      });
-    }
-
-    if (dateTo) {
-      list = list.filter((d) => {
-        const docDate = (d.issuedOn || d.saleDate || '').substring(0, 10);
-        return Boolean(docDate) && docDate <= dateTo;
-      });
-    }
-
-    const normalizedSearch = normalizeSearchText(search);
-    if (!normalizedSearch) return list;
-
-    return list.filter(
-      (d) =>
-        matchesSearch(d.invoiceNumber, normalizedSearch) ||
-        matchesSearch(d.ksefNumber, normalizedSearch) ||
-        matchesSearch(d.issuedBy, normalizedSearch) ||
-        matchesSearch(d.issuedByTaxId, normalizedSearch) ||
-        matchesSearch(d.issuedTo, normalizedSearch) ||
-        matchesSearch(d.issuedToTaxId, normalizedSearch) ||
-        matchesSearch(d.notes, normalizedSearch) ||
-        matchesSearch(d.workingNotes, normalizedSearch) ||
-        d.codeAllocations?.some(
-          (a) =>
-            matchesSearch(a.code || a.linkedCode, normalizedSearch) ||
-            matchesSearch(a.description, normalizedSearch)
-        )
-    );
+    return filterDocumentRecords(records, {
+      type: q.type,
+      status: q.status,
+      extra: q.extra,
+      currency: q.currency,
+      flaggedOnly: q.flaggedOnly === '1' || q.flaggedOnly === 'true',
+      dateFrom: q.dateFrom,
+      dateTo: q.dateTo,
+      search,
+      isGrossMode: this.isGrossCalculationMode(),
+      todayIso: getWarsawTodayIso()
+    });
   }
 
   protected async getResources(forcedYear?: number): Promise<any> {
@@ -285,6 +192,8 @@ class AccountingDocumentsRC extends ResourceController {
           )
         );
       }
+      const hydratedYears = pendingHydration.flatMap((r) => [r.year - 1, r.year, r.year + 1]);
+      await invalidateBudgetExecutionCache(ddb, DDB_TABLES, hydratedYears);
     }
 
     const sortDir = String(this.queryParams?.sortOrder || 'desc').toLowerCase() === 'asc' ? 'asc' : 'desc';
@@ -311,7 +220,7 @@ class AccountingDocumentsRC extends ResourceController {
 
     if (pagination.enabled) {
       const filtered = this.filterDocuments(records, pagination.search);
-      const result = paginateItems(filtered, pagination);
+      const result = paginateItems(filtered, pagination, records.length);
       if (!skipSign) {
         result.items = await Promise.all(result.items.map((r) => this.signDocumentAttachments(r)));
       }
@@ -331,7 +240,7 @@ class AccountingDocumentsRC extends ResourceController {
     }
 
     const year = parseInt(id, 10);
-    if (!isNaN(year) && year >= 2000 && year <= 2100 && /^\d{4}$/.test(id)) {
+    if (!isNaN(year) && year >= FISCAL_YEAR_MIN && year <= FISCAL_YEAR_MAX && /^\d{4}$/.test(id)) {
       return this.getResources(year);
     }
 
@@ -351,12 +260,29 @@ class AccountingDocumentsRC extends ResourceController {
     }
 
     const forceRefresh = this.queryParams?.refreshXml === '1' || this.queryParams?.refreshXml === 'true';
-    await hydrateLegacyKsefDocumentFromS3(record, {
+    const hydration = await hydrateLegacyKsefDocumentFromS3(record, {
       configurations: this.configurations,
       forceRefresh
-    }).catch(() => {});
+    }).catch(() => ({ record, updated: false }));
+    if (hydration?.updated) {
+      await invalidateBudgetExecutionCache(ddb, DDB_TABLES, this.getDocumentAffectedYears(record));
+    }
 
     return this.signDocumentAttachments(record);
+  }
+
+  private getDocumentAffectedYears(doc?: Pick<DocumentRecord, 'year' | 'saleDate'> | null): Array<number | undefined> {
+    if (!doc) return [];
+    const saleYearMatch = String(doc.saleDate || '').match(/^(\d{4})-/);
+    const saleYear = saleYearMatch ? parseInt(saleYearMatch[1], 10) : undefined;
+    return [
+      doc.year - 1,
+      doc.year,
+      doc.year + 1,
+      saleYear ? saleYear - 1 : undefined,
+      saleYear,
+      saleYear ? saleYear + 1 : undefined
+    ];
   }
 
   protected async postResources(): Promise<any> {
@@ -365,6 +291,24 @@ class AccountingDocumentsRC extends ResourceController {
 
   protected async putResources(): Promise<any> {
     return this.putResource();
+  }
+
+  protected async patchResources(): Promise<any> {
+    return this.patchResource();
+  }
+
+  protected async patchResource(): Promise<any> {
+    return handleSetEntityFlag({
+      ddb,
+      tableName: DDB_TABLES.documents,
+      configurations: this.configurations,
+      id: (this.pathParameters as any)?.id,
+      body: this.body,
+      notFoundMessage: 'Document not found',
+      setReturnStatusCode: (code) => {
+        this.returnStatusCode = code;
+      }
+    });
   }
 
   protected async postResource(): Promise<any> {
@@ -426,7 +370,7 @@ class AccountingDocumentsRC extends ResourceController {
       forceRefresh,
       jobId,
       // Keep well below API Gateway HTTP API's 30s integration timeout; client resumes with jobId
-      maxAsyncWaitMs: 18000
+      maxAsyncWaitMs: 12000
     });
 
     if (
@@ -586,6 +530,10 @@ class AccountingDocumentsRC extends ResourceController {
       syncDocumentToAdvances(ddb, DDB_TABLES, existingDoc, doc),
       syncDocumentToDelegations(ddb, DDB_TABLES, existingDoc, doc)
     ]);
+    await invalidateBudgetExecutionCache(ddb, DDB_TABLES, [
+      ...this.getDocumentAffectedYears(doc),
+      ...this.getDocumentAffectedYears(existingDoc)
+    ]);
 
     if (existingDoc) {
       await cleanupRemovedAttachmentsFromS3({
@@ -654,6 +602,7 @@ class AccountingDocumentsRC extends ResourceController {
         syncDocumentToAdvances(ddb, DDB_TABLES, deletedDoc, null),
         syncDocumentToDelegations(ddb, DDB_TABLES, deletedDoc, null)
       ]);
+      await invalidateBudgetExecutionCache(ddb, DDB_TABLES, this.getDocumentAffectedYears(deletedDoc));
     }
 
     if (existing?.ksefNumber) {

@@ -2,7 +2,8 @@ import { Resource } from 'idea-toolbox';
 import {
   DocumentAttachmentItem,
   DocumentCodeAllocation,
-  EvaluatedDocumentStatus
+  EvaluatedDocumentStatus,
+  round2 as round2Fiscal
 } from './accounting-document.model';
 
 export interface FiscalLinkedTransaction {
@@ -19,13 +20,10 @@ export interface FiscalDailyReport {
   monthReportId?: string;
   year?: number;
   monthKey?: string; // "YYYY-MM"
-  /** Target budget line code (e.g. 'card', 'merch') */
-  linkedBudgetCode?: string;
   printDate: string; // ISO YYYY-MM-DD
   saleDate: string; // ISO YYYY-MM-DD
   dailyReportNumber?: string; // e.g. "01/03/2026"
   reportNumber?: string; // UI alias
-  printoutCode?: string; // Numer wydruku
   grossAmount: number;
   vatAmount: number;
   netAmount: number;
@@ -198,12 +196,10 @@ export class FiscalMonthlyReport extends Resource {
             monthReportId: this.clean(dr.monthReportId, String, this.id),
             year: this.year,
             monthKey: this.monthKey,
-            linkedBudgetCode: this.clean(dr.linkedBudgetCode, String, ''),
             printDate: this.clean(dr.printDate, String, ''),
             saleDate: this.clean(dr.saleDate, String, dr.printDate || ''),
             dailyReportNumber: resolvedReportNo,
             reportNumber: resolvedReportNo,
-            printoutCode: this.clean(dr.printoutCode, String, ''),
             grossAmount: gross,
             vatAmount: vat,
             netAmount: net,
@@ -271,10 +267,6 @@ export interface FiscalDailyReconciliationSummary {
   allocationDelta: number;
 }
 
-function round2Fiscal(v: number): number {
-  return Math.round((Number(v) || 0) * 100) / 100;
-}
-
 export function getFiscalDailyAllocationDisplayAmount(
   daily: Partial<FiscalDailyReport>,
   alloc: Partial<DocumentCodeAllocation>,
@@ -285,10 +277,10 @@ export function getFiscalDailyAllocationDisplayAmount(
   const net = Number(alloc?.allocatedNetAmount);
   const docNet = Number(daily.netAmount) || 0;
   const docGross = Number(daily.grossAmount) || 0;
-  if (!isNaN(net) && (net > 0 || docNet === 0)) {
+  if (!isNaN(net) && (net !== 0 || docNet === 0)) {
     return round2Fiscal(net);
   }
-  if (docGross > 0 && gross > 0) {
+  if (Math.abs(docGross) > 0 && Math.abs(gross) > 0) {
     return round2Fiscal((gross / docGross) * docNet);
   }
   return 0;
@@ -310,16 +302,6 @@ export function evaluateFiscalDailyReconciliation(
   const allocs: Partial<DocumentCodeAllocation>[] =
     Array.isArray(daily.codeAllocations) && daily.codeAllocations.length > 0
       ? daily.codeAllocations
-      : daily.linkedBudgetCode
-      ? [
-          {
-            linkedCode: daily.linkedBudgetCode,
-            code: daily.linkedBudgetCode,
-            allocatedGrossAmount: grossAmount,
-            allocatedNetAmount: netAmount,
-            amount: grossAmount
-          }
-        ]
       : [];
   const hasAllocations = allocs.length > 0;
   const targetAllocationTotal = isGrossMode ? grossAmount : netAmount;

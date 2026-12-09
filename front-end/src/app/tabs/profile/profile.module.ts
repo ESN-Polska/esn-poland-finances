@@ -6,6 +6,7 @@ import { RouterModule, Routes } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 
 import { ProfilePage } from './profile.page';
+import { BankAccountModalComponent } from './bankAccountModal.component';
 
 const routes: Routes = [
   {
@@ -22,6 +23,6 @@ const routes: Routes = [
     TranslateModule,
     RouterModule.forChild(routes)
   ],
-  declarations: [ProfilePage]
+  declarations: [ProfilePage, BankAccountModalComponent]
 })
 export class ProfileModule {}

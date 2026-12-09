@@ -31,6 +31,7 @@ export class MySectionPage implements OnInit {
   public loading: boolean = true;
   public loadingItems: boolean = false;
   public previewAll: boolean = false;
+  public readonly skeletonKpiTiles = [1, 2, 3, 4];
 
   public contexts: AssignedSectionContext[] = [];
   public selectedSectionCode: string = '';
@@ -45,8 +46,12 @@ export class MySectionPage implements OnInit {
   }
 
   ionViewWillEnter(): void {
-    if (!this.loading && this.contexts.length === 0) {
-      void this.loadInitial();
+    const isStale = this.contextsService.consumePortalStale('SECTION');
+    if (!this.loading && (isStale || this.contexts.length === 0)) {
+      void this.loadInitial({
+        silent: isStale && this.contexts.length > 0,
+        forceRefresh: isStale
+      });
     }
   }
 
@@ -82,38 +87,45 @@ export class MySectionPage implements OnInit {
     await toast.present();
   }
 
-  public async loadInitial(): Promise<void> {
-    this.loading = true;
+  private applySectionContexts(sections: AssignedSectionContext[]): void {
+    this.contexts = sections;
+    if (this.contexts.length > 0) {
+      const keepExisting = this.contexts.find(
+        (c) => c.sectionCode.toLowerCase() === this.selectedSectionCode.toLowerCase()
+      );
+      const picked = keepExisting || this.contexts[0];
+      this.selectedSectionCode = picked.sectionCode;
+      this.selectedYear = picked.selectedYear || picked.availableYears[0] || new Date().getFullYear();
+      this.activeSection = picked.section;
+    } else {
+      this.selectedSectionCode = '';
+      this.activeSection = undefined;
+      this.balanceItems = [];
+      this.documentItems = [];
+    }
+  }
+
+  public async loadInitial(options?: { silent?: boolean; forceRefresh?: boolean }): Promise<void> {
+    const silent = Boolean(options?.silent);
+    const forceRefresh = Boolean(options?.forceRefresh);
     try {
-      let res = await this.contextsService.fetchContexts({ previewAll: this.previewAll });
-      const ignorePersonal = !this.previewAll && this.contextsService.isIgnoringAssignedInPreview;
-      let sections = ignorePersonal ? [] : res.sections || [];
-      if (
-        this.canPreviewAll &&
-        this.contextsService.isAdminPreviewEnabled('SECTION') &&
-        !this.previewAll &&
-        sections.length === 0 &&
-        res.hasAnySections
-      ) {
-        this.previewAll = true;
-        res = await this.contextsService.fetchContexts({ previewAll: true });
-        sections = res.sections || [];
-      }
-      this.contexts = sections;
+      const { items, previewAll } = await this.contextsService.loadPortalContexts<AssignedSectionContext>({
+        scope: 'SECTION',
+        currentPreviewAll: this.previewAll,
+        hasAnyKey: 'hasAnySections',
+        listKey: 'sections',
+        forceRefresh,
+        onBeforeFetch: () => {
+          if (!silent) {
+            this.loading = true;
+          }
+        }
+      });
+      this.previewAll = previewAll;
+      this.applySectionContexts(items);
+      this.loading = false;
       if (this.contexts.length > 0) {
-        const keepExisting = this.contexts.find(
-          (c) => c.sectionCode.toLowerCase() === this.selectedSectionCode.toLowerCase()
-        );
-        const picked = keepExisting || this.contexts[0];
-        this.selectedSectionCode = picked.sectionCode;
-        this.selectedYear = picked.selectedYear || picked.availableYears[0] || new Date().getFullYear();
-        this.activeSection = picked.section;
-        await this.loadItemsForActiveSelection();
-      } else {
-        this.selectedSectionCode = '';
-        this.activeSection = undefined;
-        this.balanceItems = [];
-        this.documentItems = [];
+        await this.loadItemsForActiveSelection({ silent, forceRefresh });
       }
     } finally {
       this.loading = false;
@@ -183,19 +195,24 @@ export class MySectionPage implements OnInit {
     }
   }
 
-  private async loadItemsForActiveSelection(): Promise<void> {
+  private async loadItemsForActiveSelection(options?: { silent?: boolean; forceRefresh?: boolean }): Promise<void> {
     if (!this.selectedSectionCode || !this.selectedYear) return;
-    this.loadingItems = true;
+    if (!options?.silent) {
+      this.loadingItems = true;
+    }
     try {
       const itemsRes = await this.contextsService.fetchSectionItems(
         this.selectedSectionCode,
         this.selectedYear,
-        this.previewAll
+        this.previewAll,
+        Boolean(options?.forceRefresh)
       );
       this.balanceItems = itemsRes.balanceItems || [];
       this.documentItems = itemsRes.documentItems || [];
     } finally {
-      this.loadingItems = false;
+      if (!options?.silent) {
+        this.loadingItems = false;
+      }
     }
   }
 }

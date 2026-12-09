@@ -30,6 +30,27 @@
   gap: 8px;
   min-width: 0;
 
+  .drawerBackBtn {
+    background: var(--ion-card-background, #ffffff);
+    border: 1px solid var(--ion-color-step-200, #cbd5e1);
+    border-radius: 8px;
+    padding: 5px 7px;
+    color: var(--ion-color-step-700, #334155);
+    font-size: 1rem;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: all 0.14s ease;
+
+    &:hover {
+      border-color: var(--ion-color-primary, #00aeef);
+      color: var(--ion-color-primary, #00aeef);
+      background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.08);
+    }
+  }
+
   .drawerTitle {
     margin: 0;
     font-size: 0.98rem;
@@ -130,6 +151,37 @@
   }
 }
 
+.drawerFlagBtn {
+  background: var(--ion-card-background, #ffffff);
+  border: 1px solid var(--ion-color-step-200, #cbd5e1);
+  border-radius: 8px;
+  padding: 6px 8px;
+  color: var(--ion-color-step-600, #475569);
+  font-size: 1rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.14s ease;
+
+  &:hover:not(:disabled) {
+    border-color: #f59e0b;
+    color: #d97706;
+    background: rgba(245, 158, 11, 0.1);
+  }
+
+  &.flagged {
+    border-color: #f59e0b;
+    background: rgba(245, 158, 11, 0.14);
+    color: #d97706;
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+}
+
 .closeDrawerBtn {
   background: transparent;
   border: 1px solid transparent;
@@ -151,6 +203,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
 .drawerFooterBar {
@@ -212,7 +265,38 @@ body.dark {
     }
   }
 
-  .closeDrawerBtn {
+  .drawerFlagBtn {
+  background: var(--ion-card-background, #ffffff);
+  border: 1px solid var(--ion-color-step-200, #cbd5e1);
+  border-radius: 8px;
+  padding: 6px 8px;
+  color: var(--ion-color-step-600, #475569);
+  font-size: 1rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.14s ease;
+
+  &:hover:not(:disabled) {
+    border-color: #f59e0b;
+    color: #d97706;
+    background: rgba(245, 158, 11, 0.1);
+  }
+
+  &.flagged {
+    border-color: #f59e0b;
+    background: rgba(245, 158, 11, 0.14);
+    color: #d97706;
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+}
+
+.closeDrawerBtn {
     color: #cbd5e1;
 
     &:hover {

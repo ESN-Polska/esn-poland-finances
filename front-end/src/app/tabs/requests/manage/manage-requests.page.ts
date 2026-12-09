@@ -8,10 +8,10 @@ import {
   FinancialRequestType,
   RequestStatus
 } from '@models/financial-request.model';
-import { AppPermission } from '@models/configurations.model';
 import { RequestsService } from '../../../services/requests.service';
 import { AppService } from '../../../app.service';
 import { MarkPaidModalComponent } from '../markPaidModal.component';
+import { buildRequestRouteCommands } from '../utils/request-route.util';
 
 @Component({
   selector: 'app-manage-requests',
@@ -50,51 +50,19 @@ export class ManageRequestsPage implements OnInit {
   ];
 
   public get canManage(): boolean {
-    const user = this.appService.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.hasPermission(AppPermission.REQUESTS.PARENT) ||
-      user.hasPermission(AppPermission.REQUESTS.MANAGE)
-    );
+    return this.requestsService.canManageRequests();
   }
 
   public get canExport(): boolean {
-    const user = this.appService.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.isAuditor ||
-      user.hasPermission(AppPermission.REQUESTS.PARENT) ||
-      user.hasPermission(AppPermission.REQUESTS.EXPORT)
-    );
+    return this.requestsService.canExportRequests();
   }
 
   public get canAccessManage(): boolean {
-    const user = this.appService.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.isAuditor ||
-      user.hasPermission(AppPermission.REQUESTS.VIEW_ALL) ||
-      user.hasPermission(AppPermission.REQUESTS.MANAGE) ||
-      user.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
-      user.hasPermission(AppPermission.REQUESTS.PARENT)
-    );
+    return this.requestsService.canViewAllRequests();
   }
 
   public get canAccessPayouts(): boolean {
-    const user = this.appService.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
-      user.hasPermission(AppPermission.REQUESTS.PARENT)
-    );
+    return this.requestsService.canAccessPayouts();
   }
 
   public get isAuditorOnly(): boolean {
@@ -328,12 +296,7 @@ export class ManageRequestsPage implements OnInit {
 
   public viewRequest(requestId: string, event?: Event): void {
     if (event) event.stopPropagation();
-    const [seq, year] = requestId.split('/');
-    if (year && seq) {
-      this.router.navigate(['/t/requests/view', year, seq]);
-    } else {
-      this.router.navigate(['/t/requests/view', encodeURIComponent(requestId)]);
-    }
+    this.router.navigate(buildRequestRouteCommands('view', requestId));
   }
 
   public reviewRequest(requestId: string, event?: Event): void {
@@ -342,12 +305,7 @@ export class ManageRequestsPage implements OnInit {
       this.viewRequest(requestId);
       return;
     }
-    const [seq, year] = requestId.split('/');
-    if (year && seq) {
-      this.router.navigate(['/t/requests/review', year, seq]);
-    } else {
-      this.router.navigate(['/t/requests/review', encodeURIComponent(requestId)]);
-    }
+    this.router.navigate(buildRequestRouteCommands('review', requestId));
   }
 
   public openRequest(req: FinancialRequest): void {

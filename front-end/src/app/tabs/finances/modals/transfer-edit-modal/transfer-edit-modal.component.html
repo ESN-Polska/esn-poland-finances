@@ -8,10 +8,12 @@
   [hasNext]="hasNextTransfer"
   [canEdit]="canEdit"
   [isSaving]="saving"
+  [canDuplicate]="!isNew && canEdit && !!transfer"
   [saveLabel]="(isNew ? 'COMMON.ADD' : 'COMMON.SAVE') | translate"
   (navigate)="navigateTransfer.emit($event)"
   (closeClicked)="dismiss()"
   (saveClicked)="save()"
+  (duplicateClicked)="onDuplicateShortcut()"
 >
   <ng-container *ngTemplateOutlet="transferFormBodyTpl"></ng-container>
 </app-finances-drawer-shell>

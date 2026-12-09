@@ -13,6 +13,13 @@
   [isSaving]="isSaving"
   [canSubmit]="canSubmitDocument"
   [saveLabel]="inboxItem ? ((inboxHasNext ? 'FINANCES.INBOX.SAVE_AND_NEXT' : 'FINANCES.INBOX.SAVE_TO_DOCS') | translate) : ((isNew ? 'COMMON.CREATE' : 'COMMON.SAVE') | translate)"
+  [showFlagToggle]="!isNew && !inboxItem && !!document?.id"
+  [isFlagged]="!!document?.isFlagged"
+  [flagDisabled]="!canEdit || isTogglingFlag"
+  [showBackButton]="!inboxItem && hasBackDocument"
+  [backTitle]="'FINANCES.DOCUMENTS.BACK_TO_PREV_DOCUMENT' | translate"
+  (backClicked)="backDocument.emit()"
+  (flagToggled)="toggleFlag()"
   (leftPaneModeChange)="leftPaneModeChange.emit($event)"
   (navigate)="inboxItem ? navigateInbox.emit($event) : navigateDocument.emit($event)"
   (closeClicked)="dismiss()"
@@ -33,6 +40,18 @@
         <span class="korTitleChip" *ngIf="!inboxItem && isCorrectionDocument">{{ 'FINANCES.DOCUMENTS.CORRECTION_TAG' | translate }}</span>
       </ion-title>
       <ion-buttons slot="end">
+        <ion-button
+          *ngIf="!isNew && !inboxItem && document?.id"
+          (click)="toggleFlag()"
+          [disabled]="!canEdit || isTogglingFlag"
+          [title]="(document?.isFlagged ? 'FINANCES.FLAGS.UNFLAG_TITLE' : 'FINANCES.FLAGS.FLAG_TITLE') | translate"
+        >
+          <ion-icon
+            slot="icon-only"
+            [name]="document?.isFlagged ? 'flag' : 'flag-outline'"
+            [color]="document?.isFlagged ? 'warning' : undefined"
+          ></ion-icon>
+        </ion-button>
         <ion-button (click)="dismiss()">
           <ion-icon slot="icon-only" name="close"></ion-icon>
         </ion-button>
@@ -117,14 +136,36 @@
         </div>
       </div>
 
-      <div class="inboxWarnBanner dup" *ngIf="inboxDuplicateMatch as dup">
+      <ng-container *ngTemplateOutlet="duplicateBannerTpl"></ng-container>
+
+      <div class="inboxWarnBanner closed" *ngIf="isEffectiveYearClosed">
+        <ion-icon name="lock-closed-outline"></ion-icon>
+        <span>{{ 'FINANCES.INBOX.CLOSED_YEAR_WARNING' | translate:{ year: effectiveYear } }}</span>
+      </div>
+
+      <div class="inboxWarnBanner info" *ngIf="(inboxItem.ocrSummary?.warnings?.length || 0) > 0">
+        <span>{{ 'FINANCES.INBOX.OCR_WARNINGS_HINT' | translate }}</span>
+      </div>
+    </div>
+
+    <div class="standaloneDupWrap" *ngIf="!inboxItem && activeDuplicateMatch">
+      <ng-container *ngTemplateOutlet="duplicateBannerTpl"></ng-container>
+    </div>
+
+    <ng-template #duplicateBannerTpl>
+      <div class="inboxWarnBanner dup" *ngIf="activeDuplicateMatch as dup">
         <ion-icon name="copy-outline"></ion-icon>
         <div class="dupBannerBody">
           <span>
             {{
-              (dup.matchReason === 'KSEF'
-                ? 'FINANCES.INBOX.DUPLICATE_BANNER_KSEF'
-                : 'FINANCES.INBOX.DUPLICATE_BANNER_MATCH') | translate:{ num: dup.invoiceNumber, year: dup.year }
+              (inboxItem
+                ? (dup.matchReason === 'KSEF'
+                    ? 'FINANCES.INBOX.DUPLICATE_BANNER_KSEF'
+                    : 'FINANCES.INBOX.DUPLICATE_BANNER_MATCH')
+                : (dup.matchReason === 'KSEF'
+                    ? 'FINANCES.DOCUMENTS.DUPLICATE_BANNER_KSEF'
+                    : 'FINANCES.DOCUMENTS.DUPLICATE_BANNER_MATCH')
+              ) | translate:{ num: dup.invoiceNumber, year: dup.year }
             }}
           </span>
           <div class="dupDetailsRow">
@@ -145,16 +186,7 @@
           </div>
         </div>
       </div>
-
-      <div class="inboxWarnBanner closed" *ngIf="isEffectiveYearClosed">
-        <ion-icon name="lock-closed-outline"></ion-icon>
-        <span>{{ 'FINANCES.INBOX.CLOSED_YEAR_WARNING' | translate:{ year: effectiveYear } }}</span>
-      </div>
-
-      <div class="inboxWarnBanner info" *ngIf="(inboxItem.ocrSummary?.warnings?.length || 0) > 0">
-        <span>{{ 'FINANCES.INBOX.OCR_WARNINGS_HINT' | translate }}</span>
-      </div>
-    </div>
+    </ng-template>
 
     <!-- 1. Document Type & Numbers -->
     <div class="formSection">
@@ -193,6 +225,7 @@
             class="stdInput"
             data-ocr-field="invoiceNumber"
             [(ngModel)]="invoiceNumber"
+            (ngModelChange)="onDuplicateRelevantFieldChange()"
             [disabled]="!canEdit"
             [placeholder]="'FINANCES.DOCUMENTS.FIELD_INVOICE_NUM_PH' | translate"
           />
@@ -208,13 +241,14 @@
             class="stdInput"
             data-ocr-field="ksefNumber"
             [(ngModel)]="ksefNumber"
+            (ngModelChange)="onDuplicateRelevantFieldChange()"
             [disabled]="!canEdit"
             placeholder="np. 1234567890-20261125-..."
           />
         </div>
       </div>
 
-      <div class="inputGrid2">
+      <div class="inputGrid2" *ngIf="showIssuedBySection">
         <div class="inputField">
           <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.FIELD_ISSUED_BY' | translate }}</label>
           <input
@@ -222,6 +256,7 @@
             class="stdInput"
             data-ocr-field="issuedBy"
             [(ngModel)]="issuedBy"
+            (ngModelChange)="onDuplicateRelevantFieldChange()"
             [disabled]="!canEdit"
             [placeholder]="'FINANCES.DOCUMENTS.FIELD_ISSUED_BY_PH' | translate"
           />
@@ -234,13 +269,14 @@
             class="stdInput"
             data-ocr-field="issuedByTaxId"
             [(ngModel)]="issuedByTaxId"
+            (ngModelChange)="onDuplicateRelevantFieldChange()"
             [disabled]="!canEdit"
             [placeholder]="'FINANCES.DOCUMENTS.FIELD_ISSUED_BY_NIP_PH' | translate"
           />
         </div>
       </div>
 
-      <div class="inputGrid2" style="margin-top: 10px;">
+      <div class="inputGrid2" *ngIf="showIssuedToSection" [style.margin-top.px]="showIssuedBySection ? 10 : 0">
         <div class="inputField">
           <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.FIELD_ISSUED_TO' | translate }}</label>
           <input
@@ -248,6 +284,7 @@
             class="stdInput"
             data-ocr-field="issuedTo"
             [(ngModel)]="issuedTo"
+            (ngModelChange)="onDuplicateRelevantFieldChange()"
             [disabled]="!canEdit"
             [placeholder]="'FINANCES.DOCUMENTS.FIELD_ISSUED_TO_PH' | translate"
           />
@@ -260,6 +297,7 @@
             class="stdInput"
             data-ocr-field="issuedToTaxId"
             [(ngModel)]="issuedToTaxId"
+            (ngModelChange)="onDuplicateRelevantFieldChange()"
             [disabled]="!canEdit"
             [placeholder]="'FINANCES.DOCUMENTS.FIELD_ISSUED_TO_NIP_PH' | translate"
           />
@@ -728,6 +766,7 @@
       <div class="transactionsPickerBlock" *ngIf="docType === 'REVENUE' || paymentOrigin === 'TRANSACTIONS' || isFullySettledByCompensation">
         <div class="addTxRow" *ngIf="canEdit && !isFullySettledByCompensation">
           <ion-button
+            type="button"
             fill="outline"
             color="primary"
             class="openTxPickerBtn"
@@ -750,7 +789,7 @@
           <div class="damList">
             <div
               class="damRow"
-              *ngFor="let sug of suggestedTransactions"
+              *ngFor="let sug of suggestedTransactions; trackBy: trackBySuggestedTx"
               [class.highConfidence]="sug.eval.confidence === 'HIGH'"
             >
               <div class="damMain">
@@ -789,7 +828,7 @@
                     {{ 'FINANCES.DOCUMENTS.TX_PICKER_FREE_AMOUNT' | translate }}: {{ sug.remainingUnsettled | financeNumber:{ currency: sug.tx.currency } }}
                   </span>
                 </div>
-                <ion-button fill="solid" size="small" color="success" (click)="addLinkedTransactionRecord(sug.tx)">
+                <ion-button type="button" fill="solid" size="small" color="success" (click)="addLinkedTransactionRecord(sug.tx)">
                   <ion-icon slot="start" name="link-outline"></ion-icon>
                   {{ 'FINANCES.AUTO_MATCH.LINK_BTN' | translate }}
                 </ion-button>
@@ -859,7 +898,10 @@
         <div class="compLinksBlock" *ngIf="linkedCompensations.length > 0">
           <div class="compLinkRow" *ngFor="let comp of linkedCompensations">
             <button type="button" class="compInfoBtn" (click)="openCompensationModal(comp.compensationId)">
-              <span class="compNumPill">↔ {{ (comp.counterpartyDocNumbers || []).join(', ') || ('FINANCES.COMPENSATIONS.PILL_FALLBACK' | translate) }}</span>
+              <span class="compNumPill">
+                <ion-icon name="swap-horizontal-outline"></ion-icon>
+                <span>{{ (comp.counterpartyDocNumbers || []).join(', ') || ('FINANCES.COMPENSATIONS.PILL_FALLBACK' | translate) }}</span>
+              </span>
             </button>
             <strong class="compAmt">{{ comp.amount | financeNumber:{ currency: currency } }}</strong>
           </div>
@@ -909,7 +951,7 @@
           <div class="allocationRow" *ngFor="let alloc of codeAllocations; let i = index">
             <div class="allocCodeCol">
               <app-code-select
-                [year]="year"
+                [year]="effectiveYear"
                 [disabled]="!canEdit"
                 [budgetLineType]="docType === 'REVENUE' ? 'REVENUE' : 'EXPENSE'"
                 [(ngModel)]="alloc.code"

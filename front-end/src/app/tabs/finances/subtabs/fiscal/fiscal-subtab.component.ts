@@ -17,6 +17,7 @@ import {
 import { DocumentAttachmentItem } from '@models/accounting-document.model';
 import { AppPermission } from '@models/configurations.model';
 import { FiscalDailyReportModalComponent } from '../../modals/fiscal-daily-report-modal/fiscal-daily-report-modal.component';
+import { attachSubtabKeepAliveSync, SubtabKeepAliveHandle } from '../../utils/subtab-lifecycle.util';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, formatExportAmount } from '../../utils/finances-table-export.util';
 import {
   FINANCES_HIGHLIGHT_DURATION_MS,
@@ -69,6 +70,8 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
   private activeLoadedYear: number | null = null;
   private restoredMonthNumber: number | null = null;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
+  private loadSeq = 0;
+  private keepAliveSync?: SubtabKeepAliveHandle;
 
   private subs: Subscription[] = [];
 
@@ -105,17 +108,34 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
       })
     );
 
-    this.subs.push(
-      this.stateService.activeYear$.subscribe((year) => {
-        const prevYear = this.activeLoadedYear;
-        const yearChanged = prevYear !== null && prevYear !== year;
-        if (yearChanged && prevYear !== null) {
+    this.keepAliveSync = attachSubtabKeepAliveSync({
+      subtab: 'FISCAL',
+      stateService: this.stateService,
+      financesService: this.financesService,
+      isLoading: () => this.loading,
+      onYearChanged: (year, prevYear) => {
+        if (prevYear !== null) {
           this.saveViewState(prevYear);
+          this.closeDesktopWorkspace();
           this.selectedMonthReport = null;
           this.restoreViewState(year, { resetIfUnset: true });
         }
         this.activeLoadedYear = year;
-        this.loadFiscalReports(year);
+      },
+      load: (year, opts) => this.loadFiscalReports(year, opts)
+    });
+    this.subs.push(this.keepAliveSync.subscription);
+
+    this.subs.push(
+      this.financesService.entityDeleted$.subscribe((ev) => {
+        if (
+          ev.kind === 'FISCAL_DAILY_REPORT' &&
+          this.isDesktopWorkspaceOpen &&
+          this.desktopActiveMonthReport?.id === ev.parentId &&
+          this.desktopActiveDailyReport?.id === ev.id
+        ) {
+          this.closeDesktopWorkspace();
+        }
       })
     );
   }
@@ -220,13 +240,19 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
     return this.stateService.isArchived;
   }
 
-  async loadFiscalReports(year: number): Promise<void> {
-    this.loading = true;
+  async loadFiscalReports(year: number, options?: { silent?: boolean }): Promise<void> {
+    const seq = ++this.loadSeq;
+    const epochSnapshot = this.financesService.getDomainEpoch('FISCAL');
+    const silent = Boolean(options?.silent);
+    if (!silent) {
+      this.loading = true;
+    }
     const hadTarget = Boolean(this.pendingTargetReportId || this.highlightedDailyId);
     const prevMonthNum = this.selectedMonthReport?.monthNumber ?? this.restoredMonthNumber ?? undefined;
     this.editingMonthlyNotes = false;
     try {
       const loaded = await this.financesService.getFiscalReports(year);
+      if (seq !== this.loadSeq) return;
       loaded.sort((a, b) => a.monthNumber - b.monthNumber);
       this.reports = loaded;
       if (this.reports.length > 0) {
@@ -246,7 +272,9 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
       }
       this.restoredMonthNumber = this.selectedMonthReport?.monthNumber ?? null;
       this.saveViewState(year);
+      this.keepAliveSync?.markLoaded(year, epochSnapshot);
     } catch (err: any) {
+      if (seq !== this.loadSeq) return;
       console.error('Failed to load fiscal reports', err);
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('FINANCES.FISCAL.LOAD_ERROR'),
@@ -255,11 +283,17 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
       });
       await toast.present();
     } finally {
-      this.loading = false;
-      if (hadTarget || this.highlightedDailyId) {
-        this.stateService.cancelPendingScrollRestore('FISCAL');
-      } else {
-        this.stateService.notifyContentRendered('FISCAL', year);
+      if (seq === this.loadSeq) {
+        if (!silent) {
+          this.loading = false;
+        }
+        if (hadTarget || this.highlightedDailyId) {
+          if (!silent) {
+            this.stateService.cancelPendingScrollRestore('FISCAL');
+          }
+        } else {
+          this.stateService.notifyContentRendered('FISCAL', year);
+        }
       }
     }
   }
@@ -480,16 +514,20 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
     this.scheduleClearHighlight();
   }
 
-  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
-    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
-    if (!canClose) return;
+  private closeDesktopWorkspace(): void {
     this.isDesktopWorkspaceOpen = false;
     this.desktopActiveMonthReport = null;
     this.desktopActiveDailyReport = undefined;
     this.desktopActiveDailyIndex = -1;
     this.clearHighlightNow();
+  }
+
+  async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
+    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+    if (!canClose) return;
+    this.closeDesktopWorkspace();
     if (ev?.externalChanges) {
-      await this.loadFiscalReports(this.stateService.activeYear);
+      await this.loadFiscalReports(this.stateService.activeYear, { silent: true });
     }
   }
 
@@ -612,6 +650,27 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
 
               const saved = await this.financesService.saveFiscalReport(updated);
               this.replaceSavedReport(saved);
+              if (daily.id) {
+                this.financesService.notifyEntityDeleted({
+                  kind: 'FISCAL_DAILY_REPORT',
+                  id: daily.id,
+                  parentId: monthReport.id
+                });
+              }
+              if (this.isDesktopWorkspaceOpen && this.desktopActiveMonthReport?.id === monthReport.id) {
+                if (
+                  this.desktopActiveDailyReport &&
+                  (this.desktopActiveDailyReport.id === daily.id ||
+                    (!this.desktopActiveDailyReport.id && this.desktopActiveDailyIndex === index))
+                ) {
+                  this.closeDesktopWorkspace();
+                } else if (this.desktopActiveDailyReport) {
+                  this.desktopActiveMonthReport = saved;
+                  this.desktopActiveDailyIndex = (saved.dailyReports || []).findIndex(
+                    (r) => r.id === this.desktopActiveDailyReport?.id
+                  );
+                }
+              }
 
               const toast = await this.toastCtrl.create({
                 message: this.translate.instant('FINANCES.FISCAL.DELETE_SUCCESS'),
@@ -770,12 +829,20 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
     this.navService.jumpToBudgetLine(code, this.stateService.activeYear);
   }
 
-  jumpToTransaction(txId: string, txDate?: string, event?: Event): void {
+  async jumpToTransaction(txId: string, txDate?: string, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
     if (!txId) return;
+    if (this.isDesktopWorkspaceOpen) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+      if (!canContinue) return;
+    }
     const parsedYear = txDate && /^\d{4}/.test(txDate) ? Number(txDate.substring(0, 4)) : NaN;
     const targetYear = !isNaN(parsedYear) && parsedYear >= 2000 ? parsedYear : this.stateService.activeYear;
-    this.navService.jumpToTransaction(txId, targetYear);
+    this.navService.jumpToTransaction(
+      txId,
+      targetYear,
+      this.isDesktopWorkspaceOpen ? { openEditor: true } : undefined
+    );
   }
 
   isAttachmentImage(att?: DocumentAttachmentItem): boolean {
@@ -875,6 +942,9 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
               updated.reportAttachment = undefined;
               const saved = await this.financesService.saveFiscalReport(updated);
               this.replaceSavedReport(saved);
+              if (this.isDesktopWorkspaceOpen && this.desktopActiveMonthReport?.id === monthReport.id) {
+                this.desktopActiveMonthReport = saved;
+              }
 
               const toast = await this.toastCtrl.create({
                 message: this.translate.instant('FINANCES.FISCAL.ATTACHMENT_REMOVE_SUCCESS'),

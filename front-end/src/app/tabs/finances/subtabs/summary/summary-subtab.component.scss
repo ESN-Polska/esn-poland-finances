@@ -213,6 +213,103 @@
       transform: translateX(2px);
       color: var(--ion-color-primary, #00aeef);
     }
+
+    &.splitFlaggedTile {
+      cursor: default;
+      gap: 10px;
+
+      &:hover {
+        transform: none;
+        border-color: var(--ion-color-step-150, #e2e8f0);
+        box-shadow: none;
+      }
+
+      &.hasItems.isWarning:hover {
+        border-color: rgba(245, 158, 11, 0.45);
+      }
+
+      .splitTileHeader {
+        justify-content: flex-start;
+        gap: 10px;
+      }
+
+      .splitTileTitle {
+        font-size: 0.9rem;
+        font-weight: 700;
+        color: var(--ion-color-step-850, #1e293b);
+      }
+
+      .splitTileHalves {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr);
+        align-items: stretch;
+        gap: 8px;
+
+        &.singleHalf {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+
+      .splitHalfDivider {
+        width: 1px;
+        background: var(--ion-color-step-200, #cbd5e1);
+        margin: 2px 0;
+      }
+
+      .splitHalfBtn {
+        width: 100%;
+        min-width: 0;
+        background: transparent;
+        border: none;
+        border-radius: 8px;
+        padding: 4px 6px;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 3px;
+        text-align: left;
+        cursor: pointer;
+        transition: background 0.14s ease;
+
+        .splitHalfCount {
+          font-size: 1.35rem;
+          font-weight: 800;
+          line-height: 1.05;
+          color: var(--ion-color-step-900, #0f172a);
+        }
+
+        .splitHalfLabel {
+          display: inline-flex;
+          align-items: center;
+          gap: 3px;
+          font-size: 0.74rem;
+          font-weight: 600;
+          color: var(--ion-color-step-500, #64748b);
+          white-space: nowrap;
+        }
+
+        .splitHalfArrow {
+          font-size: 0.78rem;
+          color: var(--ion-color-step-400, #94a3b8);
+          transition: transform 0.14s ease, color 0.14s ease;
+        }
+
+        &:hover,
+        &:focus-visible {
+          background: rgba(245, 158, 11, 0.12);
+          outline: none;
+
+          .splitHalfLabel,
+          .splitHalfArrow {
+            color: #d97706;
+          }
+
+          .splitHalfArrow {
+            transform: translateX(2px);
+          }
+        }
+      }
+    }
   }
 }
 
@@ -603,6 +700,192 @@ body.dark {
 
     &.eurBadge {
       color: #60a5fa;
+    }
+  }
+}
+
+.cashflowExportCard {
+  background: var(--ion-card-background, #ffffff);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 14px;
+  padding: 18px 20px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+
+  .cashflowExportHeader {
+    flex: 1 1 320px;
+    min-width: 0;
+
+    .cashflowTitleWrap {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+
+      .cashflowIconBox {
+        width: 38px;
+        height: 38px;
+        border-radius: 10px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(0, 174, 239, 0.12);
+        color: var(--ion-color-primary, #00aeef);
+        font-size: 1.2rem;
+        flex-shrink: 0;
+        margin-top: 2px;
+      }
+
+      .cashflowTitleRow {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 4px;
+
+        h3 {
+          margin: 0;
+          font-size: 1.02rem;
+          font-weight: 700;
+          color: var(--ion-color-step-900, #0f172a);
+        }
+      }
+
+      p {
+        margin: 0;
+        font-size: 0.82rem;
+        line-height: 1.4;
+        color: var(--ion-color-step-500, #64748b);
+      }
+    }
+  }
+
+  .cashflowExportControls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+
+    .cashflowDateField {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+
+      label {
+        font-size: 0.75rem;
+        font-weight: 600;
+        color: var(--ion-color-step-600, #475569);
+      }
+
+      .dateInputBox {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 12px;
+        height: 38px;
+        box-sizing: border-box;
+        border-radius: 8px;
+        border: 1px solid var(--ion-color-step-200, #cbd5e1);
+        background: var(--ion-color-step-50, #f8fafc);
+        color: var(--ion-color-step-900, #0f172a);
+        transition: border-color 0.15s ease;
+
+        &:focus-within {
+          border-color: var(--ion-color-primary, #00aeef);
+        }
+
+        ion-icon {
+          flex-shrink: 0;
+          font-size: 1rem;
+          color: var(--ion-color-step-500, #64748b);
+          pointer-events: none;
+        }
+
+        input[type='date'],
+        select {
+          flex: 1 1 auto;
+          width: 100%;
+          min-width: 130px;
+          height: 100%;
+          border: none;
+          background: transparent;
+          color: inherit;
+          font-size: 0.86rem;
+          font-weight: 600;
+          outline: none;
+          padding: 0;
+          cursor: pointer;
+
+          &::-webkit-calendar-picker-indicator {
+            cursor: pointer;
+          }
+        }
+
+        select option {
+          background: var(--ion-card-background, #ffffff);
+          color: var(--ion-color-step-900, #0f172a);
+        }
+      }
+    }
+
+    .exportCashflowBtn {
+      height: 38px;
+      margin: 0;
+      --border-radius: 8px;
+      font-weight: 600;
+    }
+  }
+}
+
+:host-context(body.dark),
+body.dark {
+  .cashflowExportCard .cashflowExportControls .cashflowDateField .dateInputBox {
+    input[type='date'],
+    select {
+      color-scheme: dark;
+    }
+  }
+}
+
+@media (max-width: 640px) {
+  .cashflowExportCard .cashflowExportControls {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: end;
+    gap: 10px;
+
+    .cashflowDateField {
+      width: 100%;
+      min-width: 0;
+
+      label {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .dateInputBox {
+        display: flex;
+        width: 100%;
+        min-width: 0;
+        padding: 0 10px;
+
+        input[type='date'],
+        select {
+          min-width: 0;
+          width: 100%;
+          text-overflow: ellipsis;
+        }
+      }
+    }
+
+    .exportCashflowBtn {
+      grid-column: 1 / -1;
+      width: 100%;
     }
   }
 }

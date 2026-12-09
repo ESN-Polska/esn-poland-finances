@@ -112,6 +112,7 @@
         [lineType]="desktopLinkedProps?.lineType"
         [targets]="desktopLinkedProps?.targets"
         [plannedAmount]="desktopLinkedProps?.plannedAmount"
+        (dataChanged)="onLinkedItemsDataChanged()"
         (closedPanel)="onDesktopPanelClosed($event)"
       ></app-budget-linked-items-modal>
 
@@ -129,6 +130,9 @@
         [validateCodeFn]="desktopLineDetailsProps?.validateCodeFn"
         [onSaveCodeRename]="desktopLineDetailsProps?.onSaveCodeRename"
         [onSaveMetadata]="desktopLineDetailsProps?.onSaveMetadata"
+        [isRemovedPrevYear]="!!desktopLineDetailsProps?.isRemovedPrevYear"
+        [prevYearComparison]="desktopLineDetailsProps?.prevYearComparison"
+        [initialEditMetadata]="!!desktopLineDetailsProps?.initialEditMetadata"
         (openLinkedItemsRequested)="onDesktopDetailsOpenLinkedItems()"
         (closedPanel)="onDesktopPanelClosed($event)"
       ></app-budget-line-details-modal>
@@ -273,6 +277,17 @@
           </div>
 
           <div class="amendActionsGroup amendPrimaryActions">
+            <ion-button
+              *ngIf="canModifyStructure"
+              fill="outline"
+              color="primary"
+              size="small"
+              (click)="openAddCategoryModal()"
+            >
+              <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+              {{ 'FINANCES.BUDGET.ADD_CATEGORY_BTN' | translate }}
+            </ion-button>
+
             <ion-button
               [fill]="hasUnsavedAmendmentChanges ? 'solid' : 'outline'"
               color="primary"
@@ -478,8 +493,8 @@
     </div>
 
     <!-- Opening Balances Card -->
-    <div class="openingBalancesCard">
-      <div class="obHeader">
+    <div class="openingBalancesCard" [class.isCollapsed]="!showOpeningBalances && !isEditingOpeningBalances">
+      <div class="obHeader" [class.clickable]="!isEditingOpeningBalances" (click)="toggleOpeningBalances()">
         <div class="obTitle">
           <ion-icon name="calendar-outline"></ion-icon>
           <h3>{{ 'FINANCES.BUDGET.OPENING_BALANCE_DATE' | translate }}</h3>
@@ -491,41 +506,67 @@
             <ion-icon name="lock-closed"></ion-icon>
             {{ 'FINANCES.BUDGET.OPENING_BALANCES_LOCKED' | translate }}
           </span>
-        </div>
-        <div class="obActions" *ngIf="canEdit && !isArchived && !isAmending && !activeSnapshotView">
-          <ion-button
-            *ngIf="!isEditingOpeningBalances && !isOpeningBalancesLocked"
-            fill="clear"
-            size="small"
-            color="primary"
-            (click)="startEditingOpeningBalances()"
-          >
-            <ion-icon slot="start" name="create-outline"></ion-icon>
-            {{ 'FINANCES.BUDGET.EDIT_OPENING_BALANCES' | translate }}
-          </ion-button>
-          <ion-button
-            *ngIf="!isEditingOpeningBalances && isOpeningBalancesLocked && canModifyConfigurations"
-            fill="clear"
-            size="small"
-            color="medium"
-            (click)="goToConfigurationsFinances()"
-            [title]="'FINANCES.BUDGET.OPENING_BALANCES_UNLOCK_IN_CONFIG_TOOLTIP' | translate"
-          >
-            <ion-icon slot="start" name="settings-outline"></ion-icon>
-            {{ 'FINANCES.BUDGET.OPENING_BALANCES_UNLOCK_IN_CONFIG' | translate }}
-          </ion-button>
-          <div *ngIf="isEditingOpeningBalances" class="editBtnsGroup">
-            <ion-button fill="outline" size="small" color="medium" (click)="cancelEditingOpeningBalances()">
-              {{ 'COMMON.CANCEL' | translate }}
-            </ion-button>
-            <ion-button fill="solid" size="small" color="success" (click)="saveOpeningBalances()">
-              {{ 'COMMON.SAVE' | translate }}
-            </ion-button>
+          <div class="obCollapsedSummary" *ngIf="!showOpeningBalances && !isEditingOpeningBalances">
+            <span class="obSummaryChip">
+              <span class="obSummaryLbl">{{ 'FINANCES.BUDGET.OPENING_BALANCE' | translate }}:</span>
+              <strong>{{ budget.openingBalances.totalOpeningBalance | financeNumber:{ currency: 'PLN' } }}</strong>
+            </span>
+            <span class="obSummaryChip" *ngIf="currentBalances">
+              <span class="obSummaryLbl">{{ 'FINANCES.BUDGET.CURRENT_TOTAL_FUNDS' | translate }}:</span>
+              <strong>{{ currentBalances.totalFunds | financeNumber:{ currency: 'PLN' } }}</strong>
+            </span>
           </div>
+        </div>
+        <div class="obActions" (click)="$event.stopPropagation()">
+          <ng-container *ngIf="canEdit && !isArchived && !isAmending && !activeSnapshotView">
+            <ion-button
+              *ngIf="!isEditingOpeningBalances && !isOpeningBalancesLocked"
+              fill="clear"
+              size="small"
+              color="primary"
+              (click)="startEditingOpeningBalances()"
+            >
+              <ion-icon slot="start" name="create-outline"></ion-icon>
+              {{ 'FINANCES.BUDGET.EDIT_OPENING_BALANCES' | translate }}
+            </ion-button>
+            <ion-button
+              *ngIf="!isEditingOpeningBalances && isOpeningBalancesLocked && canModifyConfigurations"
+              fill="clear"
+              size="small"
+              color="medium"
+              (click)="goToConfigurationsFinances()"
+              [title]="'FINANCES.BUDGET.OPENING_BALANCES_UNLOCK_IN_CONFIG_TOOLTIP' | translate"
+            >
+              <ion-icon slot="start" name="settings-outline"></ion-icon>
+              {{ 'FINANCES.BUDGET.OPENING_BALANCES_UNLOCK_IN_CONFIG' | translate }}
+            </ion-button>
+            <div *ngIf="isEditingOpeningBalances" class="editBtnsGroup">
+              <ion-button fill="outline" size="small" color="medium" (click)="cancelEditingOpeningBalances()">
+                {{ 'COMMON.CANCEL' | translate }}
+              </ion-button>
+              <ion-button fill="solid" size="small" color="success" (click)="saveOpeningBalances()">
+                {{ 'COMMON.SAVE' | translate }}
+              </ion-button>
+            </div>
+          </ng-container>
+          <ion-button
+            *ngIf="!isEditingOpeningBalances"
+            fill="outline"
+            size="small"
+            class="obToggleBtn"
+            (click)="toggleOpeningBalances()"
+          >
+            <ion-icon
+              slot="start"
+              [name]="showOpeningBalances ? 'chevron-up-outline' : 'chevron-down-outline'"
+            ></ion-icon>
+            {{ (showOpeningBalances ? 'COMMON.HIDE' : 'COMMON.SHOW') | translate }}
+          </ion-button>
         </div>
       </div>
 
-      <!-- Read-only View -->
+      <ng-container *ngIf="showOpeningBalances || isEditingOpeningBalances">
+        <!-- Read-only View -->
       <div class="obGrid" *ngIf="!isEditingOpeningBalances">
         <div class="obCol">
           <span class="obColLabel">{{ 'COMMON.PLN_BANK_ACCOUNT' | translate }}</span>
@@ -618,6 +659,7 @@
           <ion-input type="text" inputmode="decimal" [(ngModel)]="editingOpeningBalances.termDepositsPln"></ion-input>
         </div>
       </div>
+      </ng-container>
     </div>
 
     <!-- Search & Filter Controls -->
@@ -671,15 +713,20 @@
       (cdkDropListDropped)="onDropCategory($event)"
       class="budgetTreeSection categoryDropList"
       [class.hasPrevYearCol]="showPrevYearComparison"
+      [class.hasAmendmentCols]="showAmendmentColumns"
       [class.canEditStructure]="canModifyStructure"
     >
       <div
         *ngFor="let category of filteredCategories; let cIdx = index"
         cdkDrag
-        [cdkDragDisabled]="!canModifyStructure"
+        [cdkDragDisabled]="!canModifyStructure || hasActiveFilters || (isAmending && !!category.markedForRemoval)"
         class="categoryAccordionWrapper"
       >
-        <div class="categoryAccordion" [class.isCollapsed]="isCategoryCollapsed(category)">
+        <div
+          class="categoryAccordion"
+          [class.isCollapsed]="isCategoryCollapsed(category)"
+          [class.markedForRemoval]="isAmending && !!category.markedForRemoval"
+        >
           <div class="categoryScrollWrapper">
             <!-- Category Header -->
             <div
@@ -691,7 +738,7 @@
                 <!-- Drag Handle for Category -->
                 <span
                   class="catDragHandle"
-                  *ngIf="canModifyStructure"
+                  *ngIf="canModifyStructure && !(isAmending && category.markedForRemoval)"
                   cdkDragHandle
                   (click)="$event.stopPropagation()"
                   [title]="'FINANCES.BUDGET.DRAG_HANDLE_CATEGORY' | translate"
@@ -704,6 +751,10 @@
                 ></ion-icon>
                 <span class="categoryNumberBadge">{{ category.number || (cIdx + 1) }}</span>
                 <span class="categoryName">{{ (app.currentLanguage === 'en' ? category.name.en : category.name.pl) || category.name.pl || category.name.en }}</span>
+                <span class="removePendingBadge" *ngIf="isAmending && category.markedForRemoval">
+                  <ion-icon name="remove-circle-outline"></ion-icon>
+                  {{ 'FINANCES.BUDGET.PENDING_REMOVAL_BADGE' | translate }}
+                </span>
               </div>
 
               <ng-container *ngIf="getCategoryMetrics(category) as catMetrics">
@@ -711,7 +762,7 @@
               </ng-container>
 
               <div class="cellActions">
-                <div class="actionButtonsRow" *ngIf="canModifyStructure" (click)="$event.stopPropagation()">
+                <div class="actionButtonsRow" *ngIf="canModifyStructure && !(isAmending && category.markedForRemoval)" (click)="$event.stopPropagation()">
                   <ion-button
                     *ngIf="!category.revenues"
                     fill="clear"
@@ -754,6 +805,40 @@
                     <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
                   </ion-button>
                 </div>
+
+                <div class="actionButtonsRow" *ngIf="canModifyStructure && isAmending && category.markedForRemoval" (click)="$event.stopPropagation()">
+                  <ion-button
+                    fill="clear"
+                    size="small"
+                    color="medium"
+                    (click)="editCategoryRemovalJustification(category, $event)"
+                    [title]="'FINANCES.BUDGET.EDIT_REMOVAL_JUSTIFICATION_TITLE' | translate"
+                  >
+                    <ion-icon slot="icon-only" name="chatbox-ellipses-outline"></ion-icon>
+                  </ion-button>
+
+                  <ion-button
+                    fill="clear"
+                    size="small"
+                    color="warning"
+                    (click)="restoreRemovedCategory(category, $event)"
+                    [title]="'FINANCES.BUDGET.UNDO_REMOVAL_BTN' | translate"
+                  >
+                    <ion-icon slot="icon-only" name="arrow-undo-outline"></ion-icon>
+                  </ion-button>
+                </div>
+
+                <div class="actionButtonsRow" *ngIf="!canModifyStructure && canEdit && !isArchived && !activeSnapshotView" (click)="$event.stopPropagation()">
+                  <ion-button
+                    fill="clear"
+                    size="small"
+                    color="medium"
+                    (click)="openEditCategoryModal(category, $event, { metadataOnly: true })"
+                    [title]="'FINANCES.BUDGET.EDIT_CATEGORY_EXPLANATION_TITLE' | translate"
+                  >
+                    <ion-icon slot="icon-only" name="create-outline"></ion-icon>
+                  </ion-button>
+                </div>
               </div>
             </div>
 
@@ -780,14 +865,14 @@
               <!-- ========================================== -->
               <!-- 1. REVENUES SECTION (ALWAYS ON TOP)        -->
               <!-- ========================================== -->
-              <ng-container *ngIf="category.revenues && category.revenues.enabled !== false && (selectedTypeFilter === 'ALL' || selectedTypeFilter === 'REVENUE')">
+              <ng-container *ngIf="isSectionVisibleInFilter(category, category.revenues, 'REVENUE')">
                 <ng-container *ngTemplateOutlet="sectionBlock; context: { category: category, section: category.revenues, cIdx: cIdx, secType: 'REVENUE' }"></ng-container>
               </ng-container>
 
               <!-- ========================================== -->
               <!-- 2. EXPENSES SECTION (ALWAYS BELOW REVENUES)-->
               <!-- ========================================== -->
-              <ng-container *ngIf="category.expenses && category.expenses.enabled !== false && (selectedTypeFilter === 'ALL' || selectedTypeFilter === 'EXPENSE')">
+              <ng-container *ngIf="isSectionVisibleInFilter(category, category.expenses, 'EXPENSE')">
                 <ng-container *ngTemplateOutlet="sectionBlock; context: { category: category, section: category.expenses, cIdx: cIdx, secType: 'EXPENSE' }"></ng-container>
               </ng-container>
             </div>
@@ -795,10 +880,67 @@
         </div>
       </div>
 
-      <div class="emptyCategoriesMsg" *ngIf="filteredCategories.length === 0">
-        <p>{{ 'FINANCES.BUDGET.NO_CATEGORIES' | translate }}</p>
+      <!-- Virtual Removed Previous-Year Categories (First Draft / Initial Snapshot Comparison) -->
+      <div
+        *ngFor="let vCat of filteredRemovedCategories"
+        class="categoryAccordionWrapper removedCategoryWrapper"
+      >
+        <div class="categoryAccordion markedForRemoval" [class.isCollapsed]="isRemovedCategoryCollapsed(vCat)">
+          <div class="categoryScrollWrapper">
+            <div
+              class="categoryHeaderBar"
+              [class.isCollapsed]="isRemovedCategoryCollapsed(vCat)"
+              (click)="toggleRemovedCategoryCollapse(vCat)"
+            >
+              <div class="catTitleRow">
+                <span class="catDragHandle" *ngIf="canModifyStructure"></span>
+                <ion-icon
+                  class="collapseToggleIcon"
+                  [name]="isRemovedCategoryCollapsed(vCat) ? 'chevron-forward-outline' : 'chevron-down-outline'"
+                ></ion-icon>
+                <span class="categoryNumberBadge">{{ vCat.number || '—' }}</span>
+                <span class="categoryName">{{ (app.currentLanguage === 'en' ? vCat.name.en : vCat.name.pl) || vCat.name.pl || vCat.name.en }}</span>
+                <span class="removePendingBadge">
+                  <ion-icon name="remove-circle-outline"></ion-icon>
+                  {{ 'FINANCES.BUDGET.DRAFT_REMOVED_BADGE' | translate }}
+                </span>
+              </div>
+
+              <ng-container *ngTemplateOutlet="summaryMetricsCells; context: { metrics: getRemovedCategoryMetrics(vCat), lineType: 'REVENUE', forceSign: true, showSubLabels: isRemovedCategoryCollapsed(vCat) }"></ng-container>
+
+              <div class="cellActions">
+                <div class="actionButtonsRow" *ngIf="canModifyStructure && isFirstDraft" (click)="$event.stopPropagation()">
+                  <ion-button
+                    fill="clear"
+                    size="small"
+                    color="warning"
+                    (click)="restoreRemovedPrevYearCategory(vCat, $event)"
+                    [title]="'FINANCES.BUDGET.RESTORE_PREV_YEAR_CATEGORY_BTN' | translate:{ year: previousYearNumber }"
+                  >
+                    <ion-icon slot="icon-only" name="arrow-undo-outline"></ion-icon>
+                  </ion-button>
+                </div>
+              </div>
+            </div>
+
+            <div class="categoryContentBody" *ngIf="!isRemovedCategoryCollapsed(vCat)">
+              <ng-container *ngIf="vCat.revenues && selectedTypeFilter !== 'EXPENSE'">
+                <ng-container *ngTemplateOutlet="removedSectionBlock; context: { vCat: vCat, vSec: vCat.revenues, secType: 'REVENUE', ancestorMatched: getRemovedCategoryDirectMatch(vCat) }"></ng-container>
+              </ng-container>
+              <ng-container *ngIf="vCat.expenses && selectedTypeFilter !== 'REVENUE'">
+                <ng-container *ngTemplateOutlet="removedSectionBlock; context: { vCat: vCat, vSec: vCat.expenses, secType: 'EXPENSE', ancestorMatched: getRemovedCategoryDirectMatch(vCat) }"></ng-container>
+              </ng-container>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="emptyCategoriesMsg" *ngIf="filteredCategories.length === 0 && filteredRemovedCategories.length === 0">
+        <ion-icon *ngIf="hasActiveFilters" name="search-outline"></ion-icon>
+        <p *ngIf="!hasActiveFilters">{{ 'FINANCES.BUDGET.NO_CATEGORIES' | translate }}</p>
+        <p *ngIf="hasActiveFilters">{{ 'COMMON.NO_SEARCH_RESULTS' | translate }}</p>
         <ion-button
-          *ngIf="canModifyStructure"
+          *ngIf="!hasActiveFilters && canModifyStructure"
           fill="solid"
           color="primary"
           class="addCatEmptyBtn"
@@ -813,7 +955,7 @@
     <!-- ========================================== -->
     <!-- UNBUDGETED CASH FLOWS CARD                -->
     <!-- ========================================== -->
-    <div class="unbudgetedCashflowsCard" *ngIf="budget && !isAmending">
+    <div class="unbudgetedCashflowsCard" [class.isAllReconciled]="unbudgetedCashFlows.length === 0" *ngIf="budget && !isAmending">
       <div class="ubHeader">
         <div class="ubTitleGroup">
           <div class="ubIconBadge">
@@ -847,7 +989,7 @@
       </div>
 
       <!-- KPI Ribbon: Revenues, Expenses, Net result -->
-      <div class="ubRibbonGrid">
+      <div class="ubRibbonGrid" *ngIf="unbudgetedCashFlows.length > 0">
         <!-- Revenues -->
         <div class="ubMetricCard revCard">
           <div class="ubMetricHeader">
@@ -1228,7 +1370,7 @@
             </ng-container>
 
             <div class="cellActions">
-              <div class="actionButtonsRow" *ngIf="canModifyStructure" (click)="$event.stopPropagation()">
+              <div class="actionButtonsRow" *ngIf="canModifyStructure && !(isAmending && category.markedForRemoval)" (click)="$event.stopPropagation()">
                 <ion-button
                   fill="clear"
                   size="small"
@@ -1269,9 +1411,9 @@
             (cdkDropListDropped)="onDropSectionItem(section, $event)"
             class="sectionDropList"
           >
-            <div class="emptySectionMsg" *ngIf="section.items?.length === 0">
+            <div class="emptySectionMsg" *ngIf="section.items?.length === 0 && !hasRemovedItemsForContainer(section)">
               <p>{{ 'FINANCES.BUDGET.NO_ITEMS_IN_SECTION' | translate }}</p>
-              <div class="emptySecBtnRow" *ngIf="canModifyStructure">
+              <div class="emptySecBtnRow" *ngIf="canModifyStructure && !(isAmending && category.markedForRemoval)">
                 <ion-button
                   fill="outline"
                   size="small"
@@ -1293,27 +1435,42 @@
               </div>
             </div>
 
-            <ng-container *ngIf="section.items?.length">
+            <ng-container *ngIf="section.items?.length || hasRemovedItemsForContainer(section)">
               <ng-container *ngTemplateOutlet="columnsHeaderRow"></ng-container>
             </ng-container>
 
-            <div
-              *ngFor="let item of section.items"
-              cdkDrag
-              #dragSectionItem="cdkDrag"
-              [cdkDragDisabled]="!canModifyStructure || (isAmending && !!$any(item).markedForRemoval)"
-              class="draggableItemWrapper"
-            >
-              <!-- If item is a direct Line -->
-              <div *ngIf="isLine(item)" class="standaloneLineRowWrapper">
-                <ng-container *ngTemplateOutlet="lineRow; context: { line: asLine(item), parentContainer: section, defaultType: secType, dragHost: dragSectionItem }"></ng-container>
-              </div>
+            <ng-container *ngFor="let item of section.items">
+              <div
+                *ngIf="isSectionItemVisible(category, item)"
+                cdkDrag
+                #dragSectionItem="cdkDrag"
+                [cdkDragDisabled]="!canModifyStructure || hasActiveFilters || (isAmending && !!$any(item).markedForRemoval)"
+                class="draggableItemWrapper"
+              >
+                <!-- If item is a direct Line -->
+                <div *ngIf="isLine(item)" class="standaloneLineRowWrapper">
+                  <ng-container *ngTemplateOutlet="lineRow; context: { line: asLine(item), parentContainer: section, category: category, defaultType: secType, dragHost: dragSectionItem }"></ng-container>
+                </div>
 
-              <!-- If item is a Group -->
-              <div *ngIf="isGroup(item)" class="groupItemWrapper">
-                <ng-container *ngTemplateOutlet="groupNode; context: { group: asGroup(item), parentContainer: section, category: category, secType: secType, level: 0, dragHost: dragSectionItem }"></ng-container>
+                <!-- If item is a Group -->
+                <div *ngIf="isGroup(item)" class="groupItemWrapper">
+                  <ng-container *ngTemplateOutlet="groupNode; context: { group: asGroup(item), parentContainer: section, category: category, secType: secType, level: 0, dragHost: dragSectionItem, ancestorMatched: false }"></ng-container>
+                </div>
               </div>
-            </div>
+            </ng-container>
+
+            <!-- Previous-year lines & groups removed from this section in draft -->
+            <ng-container *ngFor="let rLine of getRemovedDirectLines(section)">
+              <div *ngIf="isRemovedLineVisible(rLine, false, category)" class="standaloneLineRowWrapper">
+                <ng-container *ngTemplateOutlet="removedLineRow; context: { entry: rLine, containerMarkedForRemoval: false }"></ng-container>
+              </div>
+            </ng-container>
+
+            <ng-container *ngFor="let rGrp of getRemovedSubgroups(section)">
+              <div *ngIf="isRemovedGroupVisible(rGrp, false, category)" class="groupItemWrapper">
+                <ng-container *ngTemplateOutlet="removedGroupNode; context: { vGrp: rGrp, level: 0, containerMarkedForRemoval: false, ancestorMatched: false, category: category }"></ng-container>
+              </div>
+            </ng-container>
           </div>
         </div>
       </div>
@@ -1330,6 +1487,7 @@
       let-secType="secType"
       let-level="level"
       let-dragHost="dragHost"
+      let-ancestorMatched="ancestorMatched"
     >
       <div
         class="groupBlock"
@@ -1399,7 +1557,7 @@
                 <ion-icon slot="icon-only" name="information-circle-outline"></ion-icon>
               </ion-button>
 
-              <ng-container *ngIf="canModifyStructure && !(isAmending && group.markedForRemoval)">
+              <ng-container *ngIf="canModifyStructure && !(isAmending && group.markedForRemoval) && !(isAmending && category?.markedForRemoval)">
                 <ion-button
                   fill="clear"
                   size="small"
@@ -1443,7 +1601,7 @@
 
               <ng-container *ngIf="canModifyStructure && isAmending && group.markedForRemoval">
                 <ion-button
-                  *ngIf="!isContainerMarkedForRemoval(parentContainer)"
+                  *ngIf="!isContainerMarkedForRemoval(parentContainer, category)"
                   fill="clear"
                   size="small"
                   color="medium"
@@ -1454,7 +1612,7 @@
                 </ion-button>
 
                 <ion-button
-                  *ngIf="!isContainerMarkedForRemoval(parentContainer)"
+                  *ngIf="!isContainerMarkedForRemoval(parentContainer, category)"
                   fill="clear"
                   size="small"
                   color="warning"
@@ -1476,7 +1634,7 @@
           class="groupDropList"
         >
           <!-- Empty items in group -->
-          <div class="emptyLinesInGroup" *ngIf="!group.items || group.items.length === 0">
+          <div class="emptyLinesInGroup" *ngIf="(!group.items || group.items.length === 0) && !hasRemovedItemsForContainer(group)">
             <p>{{ 'FINANCES.BUDGET.NO_ITEMS_IN_GROUP' | translate }}</p>
             <div class="emptyGrpBtnRow" *ngIf="canModifyStructure">
               <ion-button
@@ -1501,23 +1659,44 @@
           </div>
 
           <!-- Drag and drop children inside group -->
-          <div
-            *ngFor="let child of group.items"
-            cdkDrag
-            #dragGroupChild="cdkDrag"
-            [cdkDragDisabled]="!canModifyStructure || (isAmending && !!$any(child).markedForRemoval)"
-            class="draggableChildWrapper"
-          >
-            <!-- Child Line -->
-            <div *ngIf="isLine(child)" class="groupLineRowWrapper">
-              <ng-container *ngTemplateOutlet="lineRow; context: { line: asLine(child), parentContainer: group, defaultType: secType, dragHost: dragGroupChild }"></ng-container>
-            </div>
+          <ng-container *ngFor="let child of group.items">
+            <div
+              *ngIf="isGroupChildVisible(category, group, child, ancestorMatched)"
+              cdkDrag
+              #dragGroupChild="cdkDrag"
+              [cdkDragDisabled]="!canModifyStructure || hasActiveFilters || (isAmending && !!$any(child).markedForRemoval)"
+              class="draggableChildWrapper"
+            >
+              <!-- Child Line -->
+              <div *ngIf="isLine(child)" class="groupLineRowWrapper">
+                <ng-container *ngTemplateOutlet="lineRow; context: { line: asLine(child), parentContainer: group, category: category, defaultType: secType, dragHost: dragGroupChild }"></ng-container>
+              </div>
 
-            <!-- Child Nested Subgroup (group in group!) -->
-            <div *ngIf="isGroup(child)" class="nestedGroupItemWrapper">
-              <ng-container *ngTemplateOutlet="groupNode; context: { group: asGroup(child), parentContainer: group, category: category, secType: secType, level: level + 1, dragHost: dragGroupChild }"></ng-container>
+              <!-- Child Nested Subgroup (group in group!) -->
+              <div *ngIf="isGroup(child)" class="nestedGroupItemWrapper">
+                <ng-container *ngTemplateOutlet="groupNode; context: { group: asGroup(child), parentContainer: group, category: category, secType: secType, level: level + 1, dragHost: dragGroupChild, ancestorMatched: isGroupSearchExpanded(category, group, ancestorMatched) }"></ng-container>
+              </div>
             </div>
-          </div>
+          </ng-container>
+
+          <!-- Previous-year lines & subgroups removed from this group in draft -->
+          <ng-container *ngFor="let rLine of getRemovedDirectLines(group)">
+            <div
+              *ngIf="isRemovedLineVisible(rLine, isGroupSearchExpanded(category, group, ancestorMatched), category)"
+              class="groupLineRowWrapper"
+            >
+              <ng-container *ngTemplateOutlet="removedLineRow; context: { entry: rLine, containerMarkedForRemoval: (isAmending && !!group.markedForRemoval) }"></ng-container>
+            </div>
+          </ng-container>
+
+          <ng-container *ngFor="let rGrp of getRemovedSubgroups(group)">
+            <div
+              *ngIf="isRemovedGroupVisible(rGrp, isGroupSearchExpanded(category, group, ancestorMatched), category)"
+              class="nestedGroupItemWrapper"
+            >
+              <ng-container *ngTemplateOutlet="removedGroupNode; context: { vGrp: rGrp, level: level + 1, containerMarkedForRemoval: (isAmending && !!group.markedForRemoval), ancestorMatched: isGroupSearchExpanded(category, group, ancestorMatched), category: category }"></ng-container>
+            </div>
+          </ng-container>
         </div>
       </div>
     </ng-template>
@@ -1527,8 +1706,7 @@
     <!-- ========================================== -->
     <ng-template #prevYearCompCell let-comp="comp" let-showSubLabel="showSubLabel">
       <div class="cellPrevYear" *ngIf="showPrevYearComparison" [class.hasSubLabel]="showSubLabel">
-        <span class="cellMobileLabel">{{ 'FINANCES.BUDGET.COL_VS_PREV_YEAR' | translate:{ year: previousYearNumber } }}:</span>
-        <span class="colSubLabel" *ngIf="showSubLabel">{{ 'FINANCES.BUDGET.COL_VS_PREV_YEAR' | translate:{ year: previousYearNumber } }}</span>
+        <span class="colSubLabel" [class.mobileOnlySubLabel]="!showSubLabel">{{ 'FINANCES.BUDGET.COL_VS_PREV_YEAR' | translate:{ year: previousYearNumber } }}</span>
         <ng-container *ngIf="comp as prevComp; else noPrevYearLine">
           <div
             class="prevCompContent"
@@ -1561,7 +1739,7 @@
 
     <ng-template #pctMeterCell let-pct="pct" let-showSubLabel="showSubLabel">
       <div class="cellPct" [class.hasSubLabel]="showSubLabel">
-        <span class="colSubLabel" *ngIf="showSubLabel">{{ 'FINANCES.BUDGET.COL_PCT' | translate }}</span>
+        <span class="colSubLabel" [class.mobileOnlySubLabel]="!showSubLabel">{{ 'FINANCES.BUDGET.COL_PCT' | translate }}</span>
         <div class="pctMeter" *ngIf="pct !== null && pct !== undefined; else emptyPct">
           <span
             class="pctText"
@@ -1585,8 +1763,8 @@
     </ng-template>
 
     <ng-template #summaryMetricsCells let-metrics="metrics" let-lineType="lineType" let-forceSign="forceSign" let-showSubLabels="showSubLabels">
-      <div class="cellNum cellPlanned" [class.hasSubLabel]="showSubLabels">
-        <span class="colSubLabel" *ngIf="showSubLabels">{{ 'FINANCES.BUDGET.COL_PLANNED' | translate }}</span>
+      <div class="cellNum cellPlanned" *ngIf="showAmendmentColumns" [class.hasSubLabel]="showSubLabels">
+        <span class="colSubLabel" [class.mobileOnlySubLabel]="!showSubLabels">{{ 'FINANCES.BUDGET.COL_PLANNED' | translate }}</span>
         <span>{{ metrics.basePlanned | financeNumber:{ forceSign: !!forceSign } }}</span>
       </div>
 
@@ -1594,21 +1772,22 @@
 
       <div
         class="cellNum cellAmendments"
+        *ngIf="showAmendmentColumns"
         [class.hasSubLabel]="showSubLabels"
         [class.positive]="isDeltaFavorable(metrics.amendmentsDelta, lineType)"
         [class.negative]="isDeltaUnfavorable(metrics.amendmentsDelta, lineType)"
       >
-        <span class="colSubLabel" *ngIf="showSubLabels">{{ 'FINANCES.BUDGET.COL_AMENDMENTS' | translate }}</span>
+        <span class="colSubLabel" [class.mobileOnlySubLabel]="!showSubLabels">{{ 'FINANCES.BUDGET.COL_AMENDMENTS' | translate }}</span>
         <span>{{ metrics.amendmentsDelta !== 0 ? (metrics.amendmentsDelta | financeNumber:{ forceSign: true }) : '-' }}</span>
       </div>
 
       <div class="cellNum cellCurrentPlan" [class.hasSubLabel]="showSubLabels">
-        <span class="colSubLabel" *ngIf="showSubLabels">{{ 'FINANCES.BUDGET.COL_CURRENT_PLAN' | translate }}</span>
+        <span class="colSubLabel" [class.mobileOnlySubLabel]="!showSubLabels">{{ (showAmendmentColumns ? 'FINANCES.BUDGET.COL_CURRENT_PLAN' : 'COMMON.PLAN') | translate }}</span>
         <strong>{{ metrics.currentPlanned | financeNumber:{ forceSign: !!forceSign } }}</strong>
       </div>
 
       <div class="cellNum cellActual" [class.hasSubLabel]="showSubLabels">
-        <span class="colSubLabel" *ngIf="showSubLabels">{{ 'COMMON.EXECUTION' | translate }}</span>
+        <span class="colSubLabel" [class.mobileOnlySubLabel]="!showSubLabels">{{ 'COMMON.EXECUTION' | translate }}</span>
         <strong>{{ metrics.actual | financeNumber:{ forceSign: !!forceSign } }}</strong>
       </div>
 
@@ -1624,11 +1803,11 @@
         <div class="cellLineNum">{{ 'COMMON.NO_NR' | translate }}</div>
         <div class="cellCode">{{ 'COMMON.CODE' | translate }}</div>
         <div class="cellName">{{ 'FINANCES.BUDGET.COL_NAME' | translate }}</div>
-        <div class="cellNum">{{ 'FINANCES.BUDGET.COL_PLANNED' | translate }}</div>
+        <div class="cellNum cellPlanned" *ngIf="showAmendmentColumns">{{ 'FINANCES.BUDGET.COL_PLANNED' | translate }}</div>
         <div class="cellPrevYear" *ngIf="showPrevYearComparison">{{ 'FINANCES.BUDGET.COL_VS_PREV_YEAR' | translate:{ year: previousYearNumber } }}</div>
-        <div class="cellNum">{{ 'FINANCES.BUDGET.COL_AMENDMENTS' | translate }}</div>
-        <div class="cellNum">{{ 'FINANCES.BUDGET.COL_CURRENT_PLAN' | translate }}</div>
-        <div class="cellNum">{{ 'COMMON.EXECUTION' | translate }}</div>
+        <div class="cellNum cellAmendments" *ngIf="showAmendmentColumns">{{ 'FINANCES.BUDGET.COL_AMENDMENTS' | translate }}</div>
+        <div class="cellNum cellCurrentPlan">{{ (showAmendmentColumns ? 'FINANCES.BUDGET.COL_CURRENT_PLAN' : 'COMMON.PLAN') | translate }}</div>
+        <div class="cellNum cellActual">{{ 'COMMON.EXECUTION' | translate }}</div>
         <div class="cellPct">{{ 'FINANCES.BUDGET.COL_PCT' | translate }}</div>
         <div class="cellActions">{{ 'COMMON.ACTIONS' | translate }}</div>
       </div>
@@ -1641,6 +1820,7 @@
       #lineRow
       let-line="line"
       let-parentContainer="parentContainer"
+      let-category="category"
       let-defaultType="defaultType"
       let-dragHost="dragHost"
     >
@@ -1706,7 +1886,7 @@
         </div>
 
         <!-- Baseline Plan -->
-        <div class="cellNum cellPlanned">
+        <div class="cellNum cellPlanned" *ngIf="showAmendmentColumns">
           <span class="cellMobileLabel">{{ 'FINANCES.BUDGET.COL_PLANNED' | translate }}:</span>
           <span>{{ (line.budgetedAmount ?? line.plannedAmount) | financeNumber }}</span>
         </div>
@@ -1717,6 +1897,7 @@
         <!-- Amendments -->
         <div
           class="cellNum cellAmendments"
+          *ngIf="showAmendmentColumns"
           [class.positive]="isDeltaFavorable(line.amendmentsDelta, line.type || defaultType)"
           [class.negative]="isDeltaUnfavorable(line.amendmentsDelta, line.type || defaultType)"
         >
@@ -1726,7 +1907,7 @@
 
         <!-- Current Plan -->
         <div class="cellNum cellCurrentPlan">
-          <span class="cellMobileLabel">{{ 'FINANCES.BUDGET.COL_CURRENT_PLAN' | translate }}:</span>
+          <span class="cellMobileLabel">{{ (showAmendmentColumns ? 'FINANCES.BUDGET.COL_CURRENT_PLAN' : 'COMMON.PLAN') | translate }}:</span>
           <strong>{{ (line.plannedAmount ?? ((line.budgetedAmount || 0) + (line.amendmentsDelta || 0))) | financeNumber }}</strong>
         </div>
 
@@ -1763,7 +1944,7 @@
             </ion-button>
 
             <ion-button
-              *ngIf="canModifyStructure && !(isAmending && line.markedForRemoval)"
+              *ngIf="canModifyStructure && !(isAmending && line.markedForRemoval) && !(isAmending && category?.markedForRemoval)"
               fill="clear"
               size="small"
               color="medium"
@@ -1774,7 +1955,7 @@
             </ion-button>
 
             <ion-button
-              *ngIf="canModifyStructure && !(isAmending && line.markedForRemoval)"
+              *ngIf="canModifyStructure && !(isAmending && line.markedForRemoval) && !(isAmending && category?.markedForRemoval)"
               fill="clear"
               size="small"
               color="danger"
@@ -1784,7 +1965,7 @@
               <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
             </ion-button>
 
-            <ng-container *ngIf="canModifyStructure && isAmending && line.markedForRemoval && !isContainerMarkedForRemoval(parentContainer)">
+            <ng-container *ngIf="canModifyStructure && isAmending && line.markedForRemoval && !isContainerMarkedForRemoval(parentContainer, category)">
               <ion-button
                 fill="clear"
                 size="small"
@@ -1804,6 +1985,260 @@
               >
                 <ion-icon slot="icon-only" name="arrow-undo-outline"></ion-icon>
               </ion-button>
+            </ng-container>
+          </div>
+        </div>
+      </div>
+    </ng-template>
+
+    <!-- ========================================== -->
+    <!-- REUSABLE TEMPLATE: REMOVED PREV-YEAR ROW   -->
+    <!-- ========================================== -->
+    <ng-template
+      #removedLineRow
+      let-entry="entry"
+      let-containerMarkedForRemoval="containerMarkedForRemoval"
+    >
+      <div
+        class="budgetLineRow markedForRemoval removedPrevYearRow"
+        [id]="'removed-line-' + entry.prevLine.code"
+        [class.highlightedRow]="highlightedLineCode === entry.prevLine.code"
+        [class.activeDesktopRow]="isDesktopWorkspaceOpen && activeDesktopBudgetCode === entry.prevLine.code"
+      >
+        <div class="cellDragHandle" *ngIf="canModifyStructure"></div>
+
+        <div class="cellLineNum">
+          <span class="lineNumberBadge">—</span>
+        </div>
+
+        <div class="cellCode">
+          <button
+            type="button"
+            class="lineCodeTag clickableCode"
+            [class.is-truncated]="isCodeTruncated(entry.prevLine.code)"
+            (click)="copyBudgetCode(entry.prevLine.code, $event)"
+            [title]="'FINANCES.BUDGET.COPY_CODE_TITLE' | translate:{ code: entry.prevLine.code }"
+          >{{ entry.prevLine.code || '—' }}</button>
+        </div>
+
+        <div class="cellName">
+          <div class="lineName">
+            <span class="lineNameLabel">{{ (app.currentLanguage === 'en' ? entry.prevLine.name.en : entry.prevLine.name.pl) || entry.prevLine.name.pl || entry.prevLine.name.en }}</span>
+            <span class="amendDiffBadge removed">
+              <ion-icon name="remove-circle-outline"></ion-icon>
+              <span>
+                {{ 'FINANCES.BUDGET.DRAFT_REMOVED_BADGE' | translate }} ({{ entry.diff | financeNumber:{ currency: 'PLN', forceSign: true } }})
+              </span>
+            </span>
+          </div>
+          <div
+            class="lineDesc"
+            *ngIf="entry.displayLine.notes || entry.displayLine.description?.pl || entry.displayLine.description?.en"
+          >
+            {{ entry.displayLine.notes || (app.currentLanguage === 'en' ? entry.displayLine.description?.en : entry.displayLine.description?.pl) || entry.displayLine.description?.pl || entry.displayLine.description?.en }}
+          </div>
+        </div>
+
+        <div class="cellNum cellPlanned" *ngIf="showAmendmentColumns">
+          <span class="cellMobileLabel">{{ 'FINANCES.BUDGET.COL_PLANNED' | translate }}:</span>
+          <span>{{ 0 | financeNumber }}</span>
+        </div>
+
+        <ng-container *ngTemplateOutlet="prevYearCompCell; context: { comp: getRemovedLineComp(entry) }"></ng-container>
+
+        <div class="cellNum cellAmendments" *ngIf="showAmendmentColumns">
+          <span class="cellMobileLabel">{{ 'FINANCES.BUDGET.COL_AMENDMENTS' | translate }}:</span>
+          <span>-</span>
+        </div>
+
+        <div class="cellNum cellCurrentPlan">
+          <span class="cellMobileLabel">{{ 'COMMON.PLAN' | translate }}:</span>
+          <strong>{{ 0 | financeNumber }}</strong>
+        </div>
+
+        <div class="cellNum cellActual">
+          <span class="cellMobileLabel">{{ 'COMMON.EXECUTION' | translate }}:</span>
+          <strong>{{ 0 | financeNumber }}</strong>
+        </div>
+
+        <ng-container *ngTemplateOutlet="pctMeterCell; context: { pct: 0 }"></ng-container>
+
+        <div class="cellActions">
+          <div class="actionButtonsRow">
+            <ion-button
+              fill="clear"
+              size="small"
+              class="jumpBtn"
+              (click)="openLineLinkedItemsModal(entry.displayLine, entry.type)"
+              [title]="'FINANCES.BUDGET.VIEW_LINKED_ITEMS_TITLE' | translate"
+            >
+              <ion-icon slot="icon-only" name="layers-outline"></ion-icon>
+            </ion-button>
+
+            <ion-button
+              fill="clear"
+              size="small"
+              class="jumpBtn"
+              (click)="openRemovedPrevYearLineDetails(entry, false, $event)"
+              [title]="'FINANCES.BUDGET.LINE_DETAILS_TITLE' | translate"
+            >
+              <ion-icon slot="icon-only" name="information-circle-outline"></ion-icon>
+            </ion-button>
+
+            <ion-button
+              *ngIf="canModifyStructure && isFirstDraft"
+              fill="clear"
+              size="small"
+              color="medium"
+              (click)="openRemovedPrevYearLineDetails(entry, true, $event)"
+              [title]="'FINANCES.BUDGET.EDIT_DESC_NOTES_BTN' | translate"
+            >
+              <ion-icon slot="icon-only" name="create-outline"></ion-icon>
+            </ion-button>
+
+            <ion-button
+              *ngIf="canModifyStructure && isFirstDraft && !containerMarkedForRemoval"
+              fill="clear"
+              size="small"
+              color="warning"
+              (click)="restoreRemovedPrevYearLine(entry, $event)"
+              [title]="'FINANCES.BUDGET.RESTORE_PREV_YEAR_LINE_BTN' | translate:{ year: previousYearNumber }"
+            >
+              <ion-icon slot="icon-only" name="arrow-undo-outline"></ion-icon>
+            </ion-button>
+          </div>
+        </div>
+      </div>
+    </ng-template>
+
+    <!-- ========================================== -->
+    <!-- REUSABLE TEMPLATE: REMOVED PREV-YEAR GROUP -->
+    <!-- ========================================== -->
+    <ng-template
+      #removedGroupNode
+      let-vGrp="vGrp"
+      let-level="level"
+      let-containerMarkedForRemoval="containerMarkedForRemoval"
+      let-ancestorMatched="ancestorMatched"
+      let-category="category"
+    >
+      <div
+        class="groupBlock markedForRemoval"
+        [class.nestedGroupBlock]="level > 0"
+        [class.isCollapsed]="isRemovedGroupCollapsed(vGrp)"
+      >
+        <div
+          class="groupBar"
+          [class.isCollapsed]="isRemovedGroupCollapsed(vGrp)"
+          (click)="toggleRemovedGroupCollapse(vGrp)"
+        >
+          <div class="groupInfo">
+            <span class="itemDragHandle" *ngIf="canModifyStructure"></span>
+            <ion-icon
+              class="collapseToggleIcon"
+              [name]="isRemovedGroupCollapsed(vGrp) ? 'chevron-forward-outline' : 'chevron-down-outline'"
+            ></ion-icon>
+            <span class="groupNumberBadge">{{ vGrp.number || '—' }}</span>
+            <div class="groupTitleStack">
+              <span class="groupName">
+                {{ (app.currentLanguage === 'en' ? vGrp.name.en : vGrp.name.pl) || vGrp.name.pl || vGrp.name.en }}
+                <span class="removePendingBadge">
+                  <ion-icon name="remove-circle-outline"></ion-icon>
+                  {{ 'FINANCES.BUDGET.DRAFT_REMOVED_BADGE' | translate }}
+                </span>
+              </span>
+            </div>
+          </div>
+
+          <ng-container *ngTemplateOutlet="summaryMetricsCells; context: { metrics: getRemovedGroupMetrics(vGrp), lineType: vGrp.secType }"></ng-container>
+
+          <div class="cellActions">
+            <div class="actionButtonsRow" (click)="$event.stopPropagation()">
+              <ion-button
+                *ngIf="canModifyStructure && isFirstDraft && !containerMarkedForRemoval"
+                fill="clear"
+                size="small"
+                color="warning"
+                (click)="restoreRemovedPrevYearGroup(vGrp, $event)"
+                [title]="'FINANCES.BUDGET.RESTORE_PREV_YEAR_GROUP_BTN' | translate:{ year: previousYearNumber }"
+              >
+                <ion-icon slot="icon-only" name="arrow-undo-outline"></ion-icon>
+              </ion-button>
+            </div>
+          </div>
+        </div>
+
+        <div *ngIf="!isRemovedGroupCollapsed(vGrp)" class="groupDropList">
+          <ng-container *ngFor="let rLine of vGrp.removedLines">
+            <div
+              *ngIf="isRemovedLineVisible(rLine, isRemovedGroupSearchExpanded(vGrp, ancestorMatched, category), category)"
+              class="groupLineRowWrapper"
+            >
+              <ng-container *ngTemplateOutlet="removedLineRow; context: { entry: rLine, containerMarkedForRemoval: true }"></ng-container>
+            </div>
+          </ng-container>
+
+          <ng-container *ngFor="let subGrp of vGrp.removedSubgroups">
+            <div
+              *ngIf="isRemovedGroupVisible(subGrp, isRemovedGroupSearchExpanded(vGrp, ancestorMatched, category), category)"
+              class="nestedGroupItemWrapper"
+            >
+              <ng-container *ngTemplateOutlet="removedGroupNode; context: { vGrp: subGrp, level: level + 1, containerMarkedForRemoval: true, ancestorMatched: isRemovedGroupSearchExpanded(vGrp, ancestorMatched, category), category: category }"></ng-container>
+            </div>
+          </ng-container>
+        </div>
+      </div>
+    </ng-template>
+
+    <!-- ========================================== -->
+    <!-- REUSABLE TEMPLATE: REMOVED SECTION BLOCK   -->
+    <!-- ========================================== -->
+    <ng-template
+      #removedSectionBlock
+      let-vCat="vCat"
+      let-vSec="vSec"
+      let-secType="secType"
+      let-ancestorMatched="ancestorMatched"
+    >
+      <div
+        class="sectionContainer"
+        [class.revenuesSection]="secType === 'REVENUE'"
+        [class.expensesSection]="secType === 'EXPENSE'"
+      >
+        <div class="sectionScrollWrapper">
+          <div
+            class="sectionHeaderBar"
+            [class.revHeaderBar]="secType === 'REVENUE'"
+            [class.expHeaderBar]="secType === 'EXPENSE'"
+          >
+            <div class="secTitleGroup">
+              <span
+                class="secBadge"
+                [class.revBadge]="secType === 'REVENUE'"
+                [class.expBadge]="secType === 'EXPENSE'"
+              >
+                {{ vCat.number || '—' }}.{{ secType === 'REVENUE' ? 'A' : 'B' }}
+                {{ (secType === 'REVENUE' ? 'COMMON.REVENUES' : 'COMMON.EXPENSES') | translate }}
+              </span>
+            </div>
+
+            <ng-container *ngTemplateOutlet="summaryMetricsCells; context: { metrics: getRemovedSectionMetrics(vSec), lineType: secType, showSubLabels: false }"></ng-container>
+            <div class="cellActions"></div>
+          </div>
+
+          <div class="sectionDropList">
+            <ng-container *ngTemplateOutlet="columnsHeaderRow"></ng-container>
+
+            <ng-container *ngFor="let rLine of vSec.directRemovedLines">
+              <div *ngIf="isRemovedLineVisible(rLine, ancestorMatched)" class="standaloneLineRowWrapper">
+                <ng-container *ngTemplateOutlet="removedLineRow; context: { entry: rLine, containerMarkedForRemoval: true }"></ng-container>
+              </div>
+            </ng-container>
+
+            <ng-container *ngFor="let rGrp of vSec.removedGroups">
+              <div *ngIf="isRemovedGroupVisible(rGrp, ancestorMatched)" class="groupItemWrapper">
+                <ng-container *ngTemplateOutlet="removedGroupNode; context: { vGrp: rGrp, level: 0, containerMarkedForRemoval: true, ancestorMatched: ancestorMatched, category: undefined }"></ng-container>
+              </div>
             </ng-container>
           </div>
         </div>

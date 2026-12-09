@@ -179,6 +179,22 @@
       </div>
     </div>
 
+    <!-- Table Meta Bar (Count & Reset Filters) -->
+    <div class="tableResultsBar">
+      <span class="resultsCountText">
+        {{ 'COMMON.SHOWING_ITEMS_COUNT' | translate:{ current: filteredAdvances.length, total: advances.length } }}
+      </span>
+      <button
+        *ngIf="hasActiveFilters"
+        type="button"
+        class="resetFiltersInlineBtn"
+        (click)="resetFilters()"
+      >
+        <ion-icon name="refresh-outline"></ion-icon>
+        <span>{{ 'COMMON.RESET_FILTERS' | translate }}</span>
+      </button>
+    </div>
+
     <!-- Table Card -->
     <div class="tableCard">
       <div class="tableWrapper" *ngIf="pagedAdvances.length > 0">
@@ -227,7 +243,7 @@
                   {{ adv.budgetCode }}
                 </button>
               </td>
-              <td style="text-align: right; white-space: nowrap" (click)="$event.stopPropagation()">
+              <td style="text-align: right; white-space: nowrap">
                 <div class="payoutVal">{{ adv.payoutGrossAmount | financeNumber:{ currency: adv.currency } }}</div>
                 <div class="fxSubHint" *ngIf="(adv.currency || 'PLN') === 'EUR'">
                   {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ getAdvancePayoutPln(adv) | financeNumber:{ currency: 'PLN' } }}
@@ -237,13 +253,13 @@
                   type="button"
                   class="linkedTxMiniBtn"
                   (click)="jumpToTransaction(adv.payoutTxId, $event)"
-                  [title]="getLinkedTransaction(adv.payoutTxId)?.transferTitle || adv.payoutTxId"
+                  [title]="getLinkedTransaction(adv.payoutTxId, adv.payoutTxSummary)?.transferTitle || adv.payoutTxId"
                 >
                   <ion-icon name="swap-horizontal-outline"></ion-icon>
-                  {{ getLinkedTransaction(adv.payoutTxId)?.bookingDate ? (getLinkedTransaction(adv.payoutTxId)!.bookingDate | appDate) : ('FINANCES.ADVANCES.PAYOUT_TX_LINK' | translate) }}
+                  {{ getLinkedTransaction(adv.payoutTxId, adv.payoutTxSummary)?.bookingDate ? (getLinkedTransaction(adv.payoutTxId, adv.payoutTxSummary)!.bookingDate | appDate) : ('FINANCES.ADVANCES.PAYOUT_TX_LINK' | translate) }}
                 </button>
               </td>
-              <td (click)="$event.stopPropagation()">
+              <td>
                 <div class="docLinks" *ngIf="adv.settledDocumentSummaries?.length; else legacyDocsTpl">
                   <button
                     *ngFor="let doc of adv.settledDocumentSummaries"
@@ -291,7 +307,7 @@
                   {{ getOperationLabelKey(adv) | translate }}
                 </span>
               </td>
-              <td (click)="$event.stopPropagation()" style="white-space: nowrap">
+              <td style="white-space: nowrap">
                 <div class="settlementMeta">
                   <span *ngIf="adv.settledDate" class="settledDateText">{{ adv.settledDate | appDate }}</span>
                   <button
@@ -299,15 +315,15 @@
                     type="button"
                     class="linkedTxMiniBtn"
                     (click)="jumpToTransaction(adv.settlementTxId, $event)"
-                    [title]="getLinkedTransaction(adv.settlementTxId)?.transferTitle || adv.settlementTxId"
+                    [title]="getLinkedTransaction(adv.settlementTxId, adv.settlementTxSummary)?.transferTitle || adv.settlementTxId"
                   >
                     <ion-icon name="swap-horizontal-outline"></ion-icon>
-                    {{ getLinkedTransaction(adv.settlementTxId)?.bookingDate ? (getLinkedTransaction(adv.settlementTxId)!.bookingDate | appDate) : ('FINANCES.ADVANCES.SETTLEMENT_TX_LINK' | translate) }}
+                    {{ getLinkedTransaction(adv.settlementTxId, adv.settlementTxSummary)?.bookingDate ? (getLinkedTransaction(adv.settlementTxId, adv.settlementTxSummary)!.bookingDate | appDate) : ('FINANCES.ADVANCES.SETTLEMENT_TX_LINK' | translate) }}
                   </button>
                   <span *ngIf="!adv.settledDate && !adv.settlementTxId" class="mutedDash">—</span>
                 </div>
               </td>
-              <td style="text-align: center" (click)="$event.stopPropagation()">
+              <td style="text-align: center">
                 <span class="currencyBadge" [class.eur]="(adv.currency || 'PLN') === 'EUR'" [class.pln]="(adv.currency || 'PLN') === 'PLN'">
                   {{ adv.currency || 'PLN' }}
                 </span>
@@ -320,6 +336,7 @@
                       target="_blank"
                       rel="noopener noreferrer"
                       class="nbpInlineLink"
+                      (click)="$event.stopPropagation()"
                     >{{ adv.payoutExchangeRate | number:'1.4-4' }}</a>
                     <ng-template #plainPayRateTpl>{{ adv.payoutExchangeRate | number:'1.4-4' }}</ng-template>
                   </div>
@@ -331,6 +348,7 @@
                       target="_blank"
                       rel="noopener noreferrer"
                       class="nbpInlineLink"
+                      (click)="$event.stopPropagation()"
                     >{{ adv.settlementExchangeRate | number:'1.4-4' }}</a>
                     <ng-template #plainSetRateTpl>{{ adv.settlementExchangeRate | number:'1.4-4' }}</ng-template>
                   </div>
@@ -378,7 +396,9 @@
       ></app-table-pagination>
 
       <div class="emptyState" *ngIf="pagedAdvances.length === 0">
-        <p>{{ 'FINANCES.ADVANCES.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
+        <ion-icon [name]="hasActiveFilters ? 'search-outline' : 'cash-outline'"></ion-icon>
+        <p *ngIf="!hasActiveFilters">{{ 'FINANCES.ADVANCES.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
+        <p *ngIf="hasActiveFilters">{{ 'COMMON.NO_SEARCH_RESULTS' | translate }}</p>
       </div>
     </div>
   </ng-template>

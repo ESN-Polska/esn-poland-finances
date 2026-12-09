@@ -290,6 +290,240 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+
+  &.eurBankSubSection {
+    margin-top: 24px;
+    padding-top: 20px;
+    border-top: 1px dashed var(--border-color);
+  }
+
+  .subSectionTitle {
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--ion-color-primary, #00aeef);
+    margin: 0;
+  }
+
+  > .bankTypeToggleRow {
+    margin-bottom: 0;
+  }
+
+  > .formGroup + .formGroup,
+  > .formGroup + .formGrid,
+  > .bankTypeToggleRow + .formGrid {
+    margin-top: 0;
+  }
+}
+
+.bankSubSectionHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+
+  ion-select.savedAccountSelect {
+    flex: 0 1 auto;
+    display: flex;
+    align-items: center;
+    width: auto;
+    min-width: 220px;
+    max-width: 340px;
+    height: 40px;
+    min-height: 40px;
+    background: var(--bg-body);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 0 12px;
+    color: var(--text-dark);
+    font-size: 0.9rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color 0.15s ease;
+    --padding-start: 0;
+    --padding-end: 0;
+    --padding-top: 0;
+    --padding-bottom: 0;
+    --highlight-color: transparent !important;
+    --highlight-color-focused: transparent !important;
+
+    .selectWalletIcon {
+      font-size: 1rem;
+      color: var(--ion-color-primary, var(--esn-cyan));
+      margin-inline-end: 8px;
+      flex-shrink: 0;
+    }
+
+    &:hover {
+      border-color: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.45);
+    }
+
+    &.ion-focused {
+      border-color: var(--border-color);
+    }
+
+    &:focus-visible {
+      border-color: var(--ion-color-primary, #00aeef);
+    }
+
+    &::part(container) {
+      width: 100%;
+      flex: 1;
+      justify-content: space-between;
+    }
+
+    &::part(text) {
+      flex: 1;
+      min-width: 0;
+      color: var(--text-dark);
+      font-size: 0.9rem;
+    }
+
+    &::part(icon) {
+      color: var(--text-medium) !important;
+      opacity: 0.85;
+      margin-inline-start: 10px;
+      flex-shrink: 0;
+    }
+
+    @media (max-width: 640px) {
+      flex: 1 1 100%;
+      width: 100%;
+      max-width: 100%;
+    }
+  }
+}
+
+.selectedBankPreviewCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  background: var(--bg-body);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+
+  .previewCardTop {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+
+    .previewAccountTitle {
+      font-size: 0.96rem;
+      font-weight: 700;
+      color: var(--text-dark);
+      min-width: 0;
+      word-break: break-word;
+    }
+
+    .editManuallyBtn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-card);
+      color: var(--text-medium);
+      font-size: 0.8rem;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: all 0.15s ease;
+
+      ion-icon {
+        font-size: 0.95rem;
+      }
+
+      &:hover {
+        color: var(--ion-color-primary, var(--esn-cyan));
+        border-color: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.45);
+      }
+    }
+  }
+
+  .previewBadgesRow {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: nowrap;
+
+    .typeBadge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      white-space: nowrap;
+      background: rgba(128, 128, 128, 0.14);
+      color: var(--text-medium);
+    }
+
+    .defaultBadge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      white-space: nowrap;
+      background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.14);
+      color: var(--ion-color-primary, var(--esn-cyan));
+    }
+  }
+
+  .previewCardBody {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--border-color);
+
+    .previewIbanRow {
+      display: flex;
+      align-items: baseline;
+      gap: 4px 8px;
+      flex-wrap: wrap;
+
+      .previewIban {
+        font-size: 0.94rem;
+        font-weight: 600;
+        color: var(--text-dark);
+        word-break: break-word;
+
+        @media (max-width: 480px) {
+          font-size: 0.85rem;
+        }
+      }
+
+      .previewSwift {
+        font-size: 0.84rem;
+        font-weight: 500;
+        color: var(--text-medium);
+
+        @media (max-width: 480px) {
+          font-size: 0.78rem;
+        }
+      }
+    }
+
+    .previewHolderMeta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      font-size: 0.83rem;
+      color: var(--text-medium);
+      line-height: 1.35;
+
+      .metaDot {
+        opacity: 0.5;
+      }
+    }
+  }
 }
 
 .formGroup + .formGroup,
@@ -439,6 +673,12 @@
   flex-direction: column;
   gap: 8px;
   margin-bottom: 18px;
+
+  .inputLabel {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text-dark);
+  }
 
   .bankTypeSegment {
     display: inline-flex;
@@ -614,8 +854,7 @@
   }
 }
 
-.addDocBtn,
-.prefillBankBtn {
+.addDocBtn {
   --color: var(--ion-color-primary, var(--esn-cyan));
   --border-color: var(--ion-color-primary, var(--esn-cyan));
   font-size: 0.85rem;
@@ -700,11 +939,19 @@
     gap: 10px;
 
     &.plnSummaryCard {
-      border-left: 4px solid var(--ion-color-primary, #00aeef);
+      border-left: 4px solid #16a34a;
+
+      .currencyMetricRow.highlight .mVal {
+        color: #16a34a;
+      }
     }
 
     &.eurSummaryCard {
-      border-left: 4px solid #10b981;
+      border-left: 4px solid #2563eb;
+
+      .currencyMetricRow.highlight .mVal {
+        color: #2563eb;
+      }
     }
 
     .cardCurrencyPill {
@@ -716,13 +963,13 @@
       border-radius: 4px;
 
       &.plnPill {
-        background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.12);
-        color: var(--ion-color-primary, #00aeef);
+        background: rgba(34, 197, 94, 0.14);
+        color: #16a34a;
       }
 
       &.eurPill {
-        background: rgba(16, 185, 129, 0.12);
-        color: #10b981;
+        background: rgba(59, 130, 246, 0.14);
+        color: #2563eb;
       }
     }
 
@@ -1168,6 +1415,34 @@ body.dark {
     background: rgba(255, 255, 255, 0.03);
   }
 
+  .mixedTotalsContainer .currencySummaryCard {
+    &.plnSummaryCard {
+      border-left-color: #22c55e;
+
+      .currencyMetricRow.highlight .mVal {
+        color: #4ade80;
+      }
+    }
+
+    &.eurSummaryCard {
+      border-left-color: #3b82f6;
+
+      .currencyMetricRow.highlight .mVal {
+        color: #60a5fa;
+      }
+    }
+
+    .cardCurrencyPill {
+      &.plnPill {
+        color: #4ade80;
+      }
+
+      &.eurPill {
+        color: #60a5fa;
+      }
+    }
+  }
+
   .readOnlyInput {
     background: rgba(255, 255, 255, 0.05) !important;
   }
@@ -1257,6 +1532,30 @@ body.dark {
     background: rgba(255, 255, 255, 0.06) !important;
   }
 
+  .saveToProfileBox {
+    background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.08);
+    border-color: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.25);
+  }
+
+  .bankSubSectionHeader ion-select.savedAccountSelect {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .selectedBankPreviewCard {
+    background: rgba(255, 255, 255, 0.03);
+    border-color: rgba(255, 255, 255, 0.08);
+
+    .editManuallyBtn {
+      background: rgba(255, 255, 255, 0.05);
+      border-color: rgba(255, 255, 255, 0.1);
+    }
+
+    .previewCardBody {
+      border-top-color: rgba(255, 255, 255, 0.08);
+    }
+  }
+
   .guestNoticeBanner {
     background: var(--notice-info-bg);
     border-color: var(--notice-info-border);
@@ -1268,6 +1567,58 @@ body.dark {
       p {
         color: var(--text-dark);
       }
+    }
+  }
+}
+
+.saveToProfileBox {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.06);
+  border: 1px solid rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+
+  .saveCheckboxRow,
+  .saveDefaultCheckboxRow {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    user-select: none;
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: var(--text-dark);
+
+    &.isDisabled {
+      cursor: not-allowed;
+      opacity: 0.7;
+    }
+
+    ion-checkbox {
+      flex-shrink: 0;
+      --size: 18px;
+      margin: 0;
+    }
+  }
+
+  .saveDefaultCheckboxRow {
+    font-size: 0.84rem;
+    font-weight: 500;
+    color: var(--text-medium);
+  }
+
+  .saveToProfileOptions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 8px;
+    border-top: 1px dashed rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.25);
+
+    .formGroup {
+      margin: 0;
     }
   }
 }

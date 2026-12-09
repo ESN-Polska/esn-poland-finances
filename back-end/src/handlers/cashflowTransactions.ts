@@ -1,13 +1,20 @@
 import { DynamoDB, HandledError, ResourceController } from 'idea-aws';
-import { BankTransactionRecord } from '../models/cashflow-transaction.model';
-import { AppPermission, Configurations } from '../models/configurations.model';
+import { BankTransactionRecord, filterBankTransactionRecords } from '../models/cashflow-transaction.model';
+import { AppPermission, Configurations, FISCAL_YEAR_MAX, FISCAL_YEAR_MIN } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { syncTransactionToTargets } from '../services/financesSync';
 import { importCashflowTransactions } from '../services/cashflowImport';
 import { resolveNbpEurRateBeforeDate } from '../services/nbpExchangeRate';
 import { assertYearOpenForMutation } from '../services/closedYearGuard';
-import { matchesSearch, normalizeSearchText } from '../models/search.util';
+import { invalidateBudgetExecutionCache } from '../services/budgetExecutionCache';
+import {
+  assertFinancesWriteAccess,
+  getAuthenticatedUser,
+  getNormalizedHttpMethod,
+  loadConfigurationsAndApplyPermissions
+} from '../services/controllerAuth';
 import { paginateItems, parsePaginationParams } from '../utils/pagination';
+import { handleSetEntityFlag } from '../utils/flagUpdate';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
@@ -32,36 +39,13 @@ class CashflowTransactionsRC extends ResourceController {
     super(event, callback, { resourceId: 'id' });
   }
 
-  private getAuthenticatedUser(): User {
-    const userRaw = (this.event as any)?.requestContext?.authorizer?.lambda?.user || (this.event as any)?.user;
-    if (!userRaw) {
-      this.returnStatusCode = 401;
-      throw new HandledError('Unauthorized');
-    }
-    return new User(userRaw);
-  }
-
   protected async checkAuthBeforeRequest(): Promise<void> {
-    this.user = this.getAuthenticatedUser();
+    this.user = getAuthenticatedUser(this.event, status => {
+      this.returnStatusCode = status;
+    });
+    this.configurations = await loadConfigurationsAndApplyPermissions(ddb, DDB_TABLES.configurations, this.user);
 
-    if (DDB_TABLES.configurations) {
-      const configsData = await ddb.get({
-        TableName: DDB_TABLES.configurations,
-        Key: { PK: Configurations.PK }
-      }).catch(() => null);
-      this.configurations = new Configurations(configsData || {});
-      User.applyConfigurationPermissions(this.user, this.configurations);
-    } else {
-      this.configurations = new Configurations();
-    }
-
-    const httpMethod = String(
-      this.httpMethod ||
-        (this.event as any)?.requestContext?.http?.method ||
-        (this.event as any)?.httpMethod ||
-        (this.event as any)?.requestContext?.httpMethod ||
-        ''
-    ).toUpperCase();
+    const httpMethod = getNormalizedHttpMethod(this.httpMethod, this.event);
     const isReadMethod = httpMethod === 'GET';
 
     const canView =
@@ -85,75 +69,24 @@ class CashflowTransactionsRC extends ResourceController {
     }
 
     if (!isReadMethod) {
-      const canEdit =
-        this.user.isAdministrator ||
-        this.user.isManager ||
-        this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-        this.user.hasPermission(AppPermission.FINANCES.PARENT);
-
-      if (!canEdit) {
-        this.returnStatusCode = 403;
-        throw new HandledError('Forbidden - write access required');
-      }
+      assertFinancesWriteAccess(this.user, {
+        onStatusCode: status => {
+          this.returnStatusCode = status;
+        }
+      });
     }
   }
 
   private filterTransactions(records: BankTransactionRecord[], search: string): BankTransactionRecord[] {
     const q = this.queryParams || {};
-    const currencyFilter = String(q.currency || 'ALL').toUpperCase();
-    const settlementFilter = String(q.settlement || 'ALL').toUpperCase();
-    const dateFrom = String(q.dateFrom || '').trim().substring(0, 10);
-    const dateTo = String(q.dateTo || '').trim().substring(0, 10);
-
-    let list = records;
-    if (currencyFilter !== 'ALL') {
-      list = list.filter((t) => t.currency === currencyFilter);
-    }
-
-    if (settlementFilter === 'SETTLED') {
-      list = list.filter((t) => t.settlementStatus === 'SETTLED');
-    } else if (settlementFilter === 'DISCREPANCY') {
-      list = list.filter((t) => t.reconciliationStatus === 'DISCREPANCY');
-    } else if (settlementFilter === 'UNSETTLED') {
-      list = list.filter((t) => t.settlementStatus !== 'SETTLED');
-    }
-
-    if (dateFrom) {
-      list = list.filter((t) => {
-        const txDate = (t.bookingDate || t.operationDate || t.valueDate || '').substring(0, 10);
-        return Boolean(txDate) && txDate >= dateFrom;
-      });
-    }
-
-    if (dateTo) {
-      list = list.filter((t) => {
-        const txDate = (t.bookingDate || t.operationDate || t.valueDate || '').substring(0, 10);
-        return Boolean(txDate) && txDate <= dateTo;
-      });
-    }
-
-    const normalizedSearch = normalizeSearchText(search);
-    if (!normalizedSearch) return list;
-
-    return list.filter(
-      (t) =>
-        matchesSearch(t.partyName, normalizedSearch) ||
-        matchesSearch(t.counterparty, normalizedSearch) ||
-        matchesSearch(t.transferTitle, normalizedSearch) ||
-        matchesSearch(t.title, normalizedSearch) ||
-        matchesSearch(t.directBudgetLineCode, normalizedSearch) ||
-        matchesSearch(t.notes, normalizedSearch) ||
-        Boolean(
-          t.settlements?.some(
-            (s) => matchesSearch(s.targetLabel, normalizedSearch) || matchesSearch(s.notes, normalizedSearch)
-          )
-        ) ||
-        Boolean(
-          t.directCodeSplits?.some(
-            (sp) => matchesSearch(sp.code, normalizedSearch) || matchesSearch(sp.description, normalizedSearch)
-          )
-        )
-    );
+    return filterBankTransactionRecords(records, {
+      currency: q.currency,
+      settlement: q.settlement,
+      flaggedOnly: q.flaggedOnly === '1' || q.flaggedOnly === 'true',
+      dateFrom: q.dateFrom,
+      dateTo: q.dateTo,
+      search
+    });
   }
 
   protected async getResources(forcedYear?: number): Promise<any> {
@@ -199,7 +132,7 @@ class CashflowTransactionsRC extends ResourceController {
     if (pagination.enabled) {
       sortTxs(records);
       const filtered = this.filterTransactions(records, pagination.search);
-      return paginateItems(filtered, pagination);
+      return paginateItems(filtered, pagination, records.length);
     }
 
     return records;
@@ -212,7 +145,7 @@ class CashflowTransactionsRC extends ResourceController {
     }
 
     const year = parseInt(id, 10);
-    if (!isNaN(year) && year >= 2000 && year <= 2100 && /^\d{4}$/.test(id)) {
+    if (!isNaN(year) && year >= FISCAL_YEAR_MIN && year <= FISCAL_YEAR_MAX && /^\d{4}$/.test(id)) {
       return this.getResources(year);
     }
 
@@ -234,6 +167,24 @@ class CashflowTransactionsRC extends ResourceController {
 
   protected async putResources(): Promise<any> {
     return this.putResource();
+  }
+
+  protected async patchResources(): Promise<any> {
+    return this.patchResource();
+  }
+
+  protected async patchResource(): Promise<any> {
+    return handleSetEntityFlag({
+      ddb,
+      tableName: DDB_TABLES.transactions,
+      configurations: this.configurations,
+      id: (this.pathParameters as any)?.id,
+      body: this.body,
+      notFoundMessage: 'Transaction not found',
+      setReturnStatusCode: (code) => {
+        this.returnStatusCode = code;
+      }
+    });
   }
 
   protected async putResource(): Promise<any> {
@@ -280,12 +231,15 @@ class CashflowTransactionsRC extends ResourceController {
       Item: tx
     });
 
-    await syncTransactionToTargets(
-      ddb,
-      DDB_TABLES,
-      existingTx,
-      tx
-    );
+    await syncTransactionToTargets(ddb, DDB_TABLES, existingTx, tx);
+    await invalidateBudgetExecutionCache(ddb, DDB_TABLES, [
+      tx.year - 1,
+      tx.year,
+      tx.year + 1,
+      existingTx?.year ? existingTx.year - 1 : undefined,
+      existingTx?.year,
+      existingTx?.year ? existingTx.year + 1 : undefined
+    ]);
 
     return tx;
   }
@@ -297,7 +251,7 @@ class CashflowTransactionsRC extends ResourceController {
     const isImport = rawPath.includes('/import') || routeKey.includes('/import') || pathParamId === 'import' || !!this.body?.transactions;
 
     if (isImport) {
-      return importCashflowTransactions(
+      const res = await importCashflowTransactions(
         {
           ddb,
           transactionsTable: DDB_TABLES.transactions,
@@ -305,6 +259,15 @@ class CashflowTransactionsRC extends ResourceController {
         },
         this.body
       );
+      if ((res?.imported || 0) > 0) {
+        const baseYears = [
+          parseInt(this.body?.year, 10) || undefined,
+          ...(res.items || []).map((i) => i.year)
+        ].filter((y): y is number => typeof y === 'number' && !isNaN(y) && y > 1990);
+        const affectedYears = baseYears.flatMap((y) => [y - 1, y, y + 1]);
+        await invalidateBudgetExecutionCache(ddb, DDB_TABLES, affectedYears);
+      }
+      return res;
     }
 
     return this.putResource();
@@ -337,6 +300,11 @@ class CashflowTransactionsRC extends ResourceController {
         DDB_TABLES,
         new BankTransactionRecord(existing),
         null
+      );
+      await invalidateBudgetExecutionCache(
+        ddb,
+        DDB_TABLES,
+        existing.year ? [existing.year - 1, existing.year, existing.year + 1] : []
       );
     }
 

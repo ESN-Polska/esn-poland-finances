@@ -48,7 +48,7 @@
               <td><ion-skeleton-text [animated]="true" style="width: 86px; height: 16px; margin-left: auto;"></ion-skeleton-text></td>
               <td><ion-skeleton-text [animated]="true" style="width: 38px; height: 20px; margin: 0 auto; border-radius: 6px;"></ion-skeleton-text></td>
               <td><ion-skeleton-text [animated]="true" style="width: 72px; height: 22px; border-radius: 12px;"></ion-skeleton-text></td>
-              <td class="colActions" *ngIf="canEdit && !isArchived"><ion-skeleton-text [animated]="true" style="width: 56px; height: 24px; margin: 0 auto;"></ion-skeleton-text></td>
+              <td class="colActions" *ngIf="canEdit && !isArchived" (click)="$event.stopPropagation()"><ion-skeleton-text [animated]="true" style="width: 56px; height: 24px; margin: 0 auto;"></ion-skeleton-text></td>
             </tr>
           </tbody>
         </table>
@@ -198,7 +198,7 @@
                   {{ 'REQUESTS.FIELDS.CALCULATED_AS' | translate }} {{ toPln(getYearAmounts(d).currentBalance, d.currency) | financeNumber:{ currency: 'PLN' } }}
                 </div>
               </td>
-              <td style="text-align: center" (click)="$event.stopPropagation()">
+              <td style="text-align: center">
                 <span class="currencyBadge" [class.eur]="(d.currency || 'PLN') === 'EUR'" [class.pln]="(d.currency || 'PLN') === 'PLN'">
                   {{ d.currency || 'PLN' }}
                 </span>
@@ -210,6 +210,7 @@
                     target="_blank"
                     rel="noopener noreferrer"
                     class="nbpInlineLink"
+                    (click)="$event.stopPropagation()"
                   >{{ effectiveEurRate | number:'1.4-4' }}</a>
                   <ng-template #plainDepRateTpl>
                     <span>{{ effectiveEurRate | number:'1.4-4' }}</span>
@@ -221,7 +222,7 @@
                   {{ getStatusLabelKey(d.status) | translate }}
                 </span>
               </td>
-              <td class="colActions" *ngIf="canEdit && !isArchived">
+              <td class="colActions" *ngIf="canEdit && !isArchived" (click)="$event.stopPropagation()">
                 <div class="actionsRow">
                   <button
                     type="button"

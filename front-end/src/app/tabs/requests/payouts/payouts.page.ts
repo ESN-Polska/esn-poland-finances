@@ -2,23 +2,19 @@ import { Component, OnInit, OnDestroy } from '@angular/core';
 import { Router } from '@angular/router';
 import { ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
-import { Subscription } from 'rxjs';
 
 import { AppService } from '@app/app.service';
 import {
   BankTransactionItem,
-  RequestsService,
-  cleanPolishBankAccount,
-  isDomesticAccount,
-  isDomesticPlnAccount
+  RequestsService
 } from '@app/services/requests.service';
 import {
   FinancialRequest,
-  FinancialRequestType,
-  InvoiceDocumentItem
+  FinancialRequestType
 } from '@models/financial-request.model';
-import { AppPermission } from '@models/configurations.model';
 import { formatIbanDisplay } from '@app/utils/bank-utils';
+import { copyTextToClipboard } from '@app/utils/clipboard-utils';
+import { buildRequestRouteCommands } from '../utils/request-route.util';
 import { MarkPaidModalComponent } from '../markPaidModal.component';
 import { BankExportModalComponent } from './bank-export-modal/bank-export-modal.component';
 
@@ -47,7 +43,6 @@ export class PayoutsPage implements OnInit, OnDestroy {
 
   public copiedFieldId: string | null = null;
   private copiedTimeout: any = null;
-  private reqSub: Subscription | null = null;
 
   constructor(
     private router: Router,
@@ -71,37 +66,15 @@ export class PayoutsPage implements OnInit, OnDestroy {
   }
 
   get canAccessPayouts(): boolean {
-    const user = this.appService.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
-      user.hasPermission(AppPermission.REQUESTS.PARENT)
-    );
+    return this.requestsService.canAccessPayouts();
   }
 
   get canManage(): boolean {
-    const user = this.appService.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
-      user.hasPermission(AppPermission.REQUESTS.MANAGE) ||
-      user.hasPermission(AppPermission.REQUESTS.PARENT)
-    );
+    return this.requestsService.canManagePayouts();
   }
 
   get canConfigureExports(): boolean {
-    const user = this.appService.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.hasPermission(AppPermission.CONFIGURATIONS.EXPORTS) ||
-      user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS) ||
-      user.hasPermission(AppPermission.CONFIGURATIONS.PARENT)
-    );
+    return this.requestsService.canConfigureBankExports();
   }
 
   get placeholderTag(): string {
@@ -144,7 +117,7 @@ export class PayoutsPage implements OnInit, OnDestroy {
       const loaded = await this.requestsService.loadAllRequests();
       this.processRequests(loaded);
     } catch (err: any) {
-      this.showToast(err?.message || 'Error loading requests', 'danger');
+      this.showToast(err?.message || 'REQUESTS.LOAD_ERROR', 'danger');
     } finally {
       this.isLoading = false;
     }
@@ -156,7 +129,7 @@ export class PayoutsPage implements OnInit, OnDestroy {
       const loaded = await this.requestsService.loadAllRequests();
       this.processRequests(loaded);
     } catch (err: any) {
-      this.showToast(err?.message || 'Error refreshing requests', 'danger');
+      this.showToast(err?.message || 'REQUESTS.LOAD_ERROR', 'danger');
     } finally {
       if (event?.target?.complete) {
         event.target.complete();
@@ -266,8 +239,8 @@ export class PayoutsPage implements OnInit, OnDestroy {
 
   public async copyToClipboard(text: string | null | undefined, fieldId: string, labelKey?: string): Promise<void> {
     if (!text) return;
-    try {
-      await navigator.clipboard.writeText(text);
+    const copied = await copyTextToClipboard(text);
+    if (copied) {
       this.copiedFieldId = fieldId;
       if (this.copiedTimeout) clearTimeout(this.copiedTimeout);
       this.copiedTimeout = setTimeout(() => {
@@ -279,7 +252,7 @@ export class PayoutsPage implements OnInit, OnDestroy {
         ? `${this.translate.instant('REQUESTS.PAYOUTS.COPIED')}: ${label}`
         : this.translate.instant('COMMON.COPY_SUCCESS');
       this.showToast(msg, 'success', 1500);
-    } catch {
+    } else {
       this.showToast('REQUESTS.PAYOUTS.COPY_FAILED', 'warning');
     }
   }
@@ -367,12 +340,7 @@ export class PayoutsPage implements OnInit, OnDestroy {
   }
 
   public viewRequest(requestId: string): void {
-    const [seq, year] = requestId.split('/');
-    if (year && seq) {
-      this.router.navigate(['/t/requests/view', year, seq]);
-    } else {
-      this.router.navigate(['/t/requests/view', encodeURIComponent(requestId)]);
-    }
+    this.router.navigate(buildRequestRouteCommands('view', requestId));
   }
 
   public goBack(): void {

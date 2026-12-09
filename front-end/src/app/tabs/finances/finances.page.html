@@ -96,17 +96,61 @@
 
 <ion-content class="financesContent" [scrollEvents]="true" (ionScrollStart)="onUserScrollActivity()">
   <div class="maxWidthContainer">
-    <!-- Active Subtab Rendering -->
-    <app-summary-subtab *ngIf="activeSubtab === 'SUMMARY' && canAccessSubtab('SUMMARY')"></app-summary-subtab>
-    <app-budget-subtab *ngIf="activeSubtab === 'BUDGET' && canAccessSubtab('BUDGET')"></app-budget-subtab>
-    <app-documents-subtab *ngIf="activeSubtab === 'DOCUMENTS' && canAccessSubtab('DOCUMENTS')"></app-documents-subtab>
-    <app-fiscal-subtab *ngIf="activeSubtab === 'FISCAL' && canAccessSubtab('FISCAL')"></app-fiscal-subtab>
-    <app-transactions-subtab *ngIf="activeSubtab === 'TRANSACTIONS' && canAccessSubtab('TRANSACTIONS')"></app-transactions-subtab>
-    <app-sections-subtab *ngIf="activeSubtab === 'SECTIONS' && canAccessSubtab('SECTIONS')"></app-sections-subtab>
-    <app-sub-budgets-subtab *ngIf="activeSubtab === 'SUB_BUDGETS' && canAccessSubtab('SUB_BUDGETS')"></app-sub-budgets-subtab>
-    <app-advances-subtab *ngIf="activeSubtab === 'ADVANCES' && canAccessSubtab('ADVANCES')"></app-advances-subtab>
-    <app-delegations-subtab *ngIf="activeSubtab === 'DELEGATIONS' && canAccessSubtab('DELEGATIONS')"></app-delegations-subtab>
-    <app-transfers-subtab *ngIf="activeSubtab === 'INTERNAL' && canAccessSubtab('INTERNAL')"></app-transfers-subtab>
-    <app-deposits-subtab *ngIf="activeSubtab === 'DEPOSITS' && canAccessSubtab('DEPOSITS')"></app-deposits-subtab>
+    <!-- Active Subtab Rendering (keep visited subtabs mounted to eliminate re-render lag) -->
+    <app-summary-subtab
+      class="subtabPanel"
+      *ngIf="hasVisitedSubtab('SUMMARY') && canAccessSubtab('SUMMARY')"
+      [hidden]="activeSubtab !== 'SUMMARY'"
+    ></app-summary-subtab>
+    <app-budget-subtab
+      class="subtabPanel"
+      *ngIf="hasVisitedSubtab('BUDGET') && canAccessSubtab('BUDGET')"
+      [hidden]="activeSubtab !== 'BUDGET'"
+    ></app-budget-subtab>
+    <app-documents-subtab
+      class="subtabPanel"
+      *ngIf="hasVisitedSubtab('DOCUMENTS') && canAccessSubtab('DOCUMENTS')"
+      [hidden]="activeSubtab !== 'DOCUMENTS'"
+    ></app-documents-subtab>
+    <app-fiscal-subtab
+      class="subtabPanel"
+      *ngIf="hasVisitedSubtab('FISCAL') && canAccessSubtab('FISCAL')"
+      [hidden]="activeSubtab !== 'FISCAL'"
+    ></app-fiscal-subtab>
+    <app-transactions-subtab
+      class="subtabPanel"
+      *ngIf="hasVisitedSubtab('TRANSACTIONS') && canAccessSubtab('TRANSACTIONS')"
+      [hidden]="activeSubtab !== 'TRANSACTIONS'"
+    ></app-transactions-subtab>
+    <app-sections-subtab
+      class="subtabPanel"
+      *ngIf="hasVisitedSubtab('SECTIONS') && canAccessSubtab('SECTIONS')"
+      [hidden]="activeSubtab !== 'SECTIONS'"
+    ></app-sections-subtab>
+    <app-sub-budgets-subtab
+      class="subtabPanel"
+      *ngIf="hasVisitedSubtab('SUB_BUDGETS') && canAccessSubtab('SUB_BUDGETS')"
+      [hidden]="activeSubtab !== 'SUB_BUDGETS'"
+    ></app-sub-budgets-subtab>
+    <app-advances-subtab
+      class="subtabPanel"
+      *ngIf="hasVisitedSubtab('ADVANCES') && canAccessSubtab('ADVANCES')"
+      [hidden]="activeSubtab !== 'ADVANCES'"
+    ></app-advances-subtab>
+    <app-delegations-subtab
+      class="subtabPanel"
+      *ngIf="hasVisitedSubtab('DELEGATIONS') && canAccessSubtab('DELEGATIONS')"
+      [hidden]="activeSubtab !== 'DELEGATIONS'"
+    ></app-delegations-subtab>
+    <app-transfers-subtab
+      class="subtabPanel"
+      *ngIf="hasVisitedSubtab('INTERNAL') && canAccessSubtab('INTERNAL')"
+      [hidden]="activeSubtab !== 'INTERNAL'"
+    ></app-transfers-subtab>
+    <app-deposits-subtab
+      class="subtabPanel"
+      *ngIf="hasVisitedSubtab('DEPOSITS') && canAccessSubtab('DEPOSITS')"
+      [hidden]="activeSubtab !== 'DEPOSITS'"
+    ></app-deposits-subtab>
   </div>
 </ion-content>

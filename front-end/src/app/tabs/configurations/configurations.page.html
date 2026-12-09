@@ -1999,6 +1999,37 @@
           <ion-note slot="helper">{{ 'CONFIGURATIONS.MAX_DOCUMENTS_PER_REQUEST_I' | translate }}</ion-note>
         </ion-item>
 
+        <!-- Max File Upload Size (MB) -->
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.MAX_FILE_UPLOAD_SIZE_MB' | translate }}</ion-label>
+          <ion-input
+            readonly
+            [value]="app.getMaxFileUploadSizeMB() + ' MB'"
+          ></ion-input>
+          <ion-button
+            slot="end"
+            fill="clear"
+            color="medium"
+            class="ion-margin-top"
+            *ngIf="canModifyRequestsConfig()"
+            (click)="changeMaxFileUploadSizeMB()"
+          >
+            <ion-icon name="pencil" slot="icon-only"></ion-icon>
+          </ion-button>
+          <ion-button
+            slot="end"
+            fill="clear"
+            color="danger"
+            class="ion-margin-top"
+            *ngIf="canModifyRequestsConfig() && configurations.maxFileUploadSizeMB !== undefined"
+            (click)="resetMaxFileUploadSizeMB()"
+            [title]="'COMMON.RESET' | translate"
+          >
+            <ion-icon name="refresh-outline" slot="icon-only"></ion-icon>
+          </ion-button>
+          <ion-note slot="helper">{{ 'CONFIGURATIONS.MAX_FILE_UPLOAD_SIZE_MB_I' | translate:{ default: defaultMaxFileUploadSizeMB } }}</ion-note>
+        </ion-item>
+
         <!-- Max Financial Gross Amount -->
         <ion-item>
           <ion-label position="stacked">{{ 'CONFIGURATIONS.MAX_FINANCIAL_AMOUNT' | translate }}</ion-label>
@@ -2138,6 +2169,20 @@
           >
             <ion-icon name="pencil" slot="icon-only"></ion-icon>
           </ion-button>
+        </ion-item>
+
+        <!-- Hide and Protect Default Document Entity -->
+        <ion-item>
+          <ion-label class="ion-text-wrap">
+            {{ 'CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_HIDE_PROTECT' | translate }}
+          </ion-label>
+          <ion-note slot="helper">{{ 'CONFIGURATIONS.FINANCES_DEFAULT_DOC_ENTITY_HIDE_PROTECT_I' | translate }}</ion-note>
+          <ion-toggle
+            slot="end"
+            [disabled]="!canModifyFinances()"
+            [(ngModel)]="configurations.financesConfig.hideAndProtectDefaultDocumentEntity"
+            (ionChange)="updateConfigurations()"
+          ></ion-toggle>
         </ion-item>
 
         <ion-item>
@@ -2536,6 +2581,19 @@
             slot="end"
             [disabled]="!canModifyFinances()"
             [(ngModel)]="ksef.generatePdfOnSync"
+            (ionChange)="onKsefSettingChange()"
+          ></ion-toggle>
+        </ion-item>
+
+        <ion-item>
+          <ion-label class="ion-text-wrap">
+            <h3>{{ 'CONFIGURATIONS.FINANCES_KSEF_SYNC_SUBJECT3' | translate }}</h3>
+            <p>{{ 'CONFIGURATIONS.FINANCES_KSEF_SYNC_SUBJECT3_I' | translate }}</p>
+          </ion-label>
+          <ion-toggle
+            slot="end"
+            [disabled]="!canModifyFinances()"
+            [(ngModel)]="ksef.syncSubject3"
             (ionChange)="onKsefSettingChange()"
           ></ion-toggle>
         </ion-item>

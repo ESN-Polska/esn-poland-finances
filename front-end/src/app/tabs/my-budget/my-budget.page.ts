@@ -37,6 +37,8 @@ export class MyBudgetPage implements OnInit {
   public loading: boolean = true;
   public loadingItems: boolean = false;
   public previewAll: boolean = false;
+  public readonly skeletonKpiTiles = [1, 2, 3];
+  public readonly skeletonLineRows = [1, 2, 3];
 
   public subBudgets: MeetingRecord[] = [];
   public selectedMeetingId: string = '';
@@ -50,8 +52,12 @@ export class MyBudgetPage implements OnInit {
   }
 
   ionViewWillEnter(): void {
-    if (!this.loading && this.subBudgets.length === 0) {
-      void this.loadInitial();
+    const isStale = this.contextsService.consumePortalStale('BUDGET');
+    if (!this.loading && (isStale || this.subBudgets.length === 0)) {
+      void this.loadInitial({
+        silent: isStale && this.subBudgets.length > 0,
+        forceRefresh: isStale
+      });
     }
   }
 
@@ -108,33 +114,40 @@ export class MyBudgetPage implements OnInit {
     this.filterLineCode = null;
   };
 
-  public async loadInitial(): Promise<void> {
-    this.loading = true;
+  private applySubBudgetContexts(subBudgets: MeetingRecord[]): void {
+    this.subBudgets = subBudgets;
+    if (this.subBudgets.length > 0) {
+      const keep = this.subBudgets.find((m) => m.id === this.selectedMeetingId);
+      this.selectedMeetingId = (keep || this.subBudgets[0]).id;
+      this.filterLineCode = null;
+    } else {
+      this.selectedMeetingId = '';
+      this.executionItems = [];
+      this.infoItems = [];
+    }
+  }
+
+  public async loadInitial(options?: { silent?: boolean; forceRefresh?: boolean }): Promise<void> {
+    const silent = Boolean(options?.silent);
+    const forceRefresh = Boolean(options?.forceRefresh);
     try {
-      let res = await this.contextsService.fetchContexts({ previewAll: this.previewAll });
-      const ignorePersonal = !this.previewAll && this.contextsService.isIgnoringAssignedInPreview;
-      let subBudgets = ignorePersonal ? [] : res.subBudgets || [];
-      if (
-        this.canPreviewAll &&
-        this.contextsService.isAdminPreviewEnabled('BUDGET') &&
-        !this.previewAll &&
-        subBudgets.length === 0 &&
-        res.hasAnySubBudgets
-      ) {
-        this.previewAll = true;
-        res = await this.contextsService.fetchContexts({ previewAll: true });
-        subBudgets = res.subBudgets || [];
-      }
-      this.subBudgets = subBudgets;
+      const { items, previewAll } = await this.contextsService.loadPortalContexts<MeetingRecord>({
+        scope: 'BUDGET',
+        currentPreviewAll: this.previewAll,
+        hasAnyKey: 'hasAnySubBudgets',
+        listKey: 'subBudgets',
+        forceRefresh,
+        onBeforeFetch: () => {
+          if (!silent) {
+            this.loading = true;
+          }
+        }
+      });
+      this.previewAll = previewAll;
+      this.applySubBudgetContexts(items);
+      this.loading = false;
       if (this.subBudgets.length > 0) {
-        const keep = this.subBudgets.find((m) => m.id === this.selectedMeetingId);
-        this.selectedMeetingId = (keep || this.subBudgets[0]).id;
-        this.filterLineCode = null;
-        await this.loadItemsForSelection();
-      } else {
-        this.selectedMeetingId = '';
-        this.executionItems = [];
-        this.infoItems = [];
+        await this.loadItemsForSelection({ silent, forceRefresh });
       }
     } finally {
       this.loading = false;
@@ -169,16 +182,25 @@ export class MyBudgetPage implements OnInit {
     await this.loadItemsForSelection();
   }
 
-  private async loadItemsForSelection(): Promise<void> {
+  private async loadItemsForSelection(options?: { silent?: boolean; forceRefresh?: boolean }): Promise<void> {
     const m = this.activeSubBudget;
     if (!m) return;
-    this.loadingItems = true;
+    if (!options?.silent) {
+      this.loadingItems = true;
+    }
     try {
-      const res = await this.contextsService.fetchSubBudgetItems(m.id, m.year, this.previewAll);
+      const res = await this.contextsService.fetchSubBudgetItems(
+        m.id,
+        m.year,
+        this.previewAll,
+        Boolean(options?.forceRefresh)
+      );
       this.executionItems = res.executionItems || [];
       this.infoItems = res.infoItems || [];
     } finally {
-      this.loadingItems = false;
+      if (!options?.silent) {
+        this.loadingItems = false;
+      }
     }
   }
 }

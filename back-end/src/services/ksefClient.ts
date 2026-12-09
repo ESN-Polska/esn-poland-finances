@@ -74,6 +74,21 @@ export class KsefRateLimitError extends Error {
   }
 }
 
+export class KsefBatchDeadlineError extends Error {
+  constructor(message = 'Batch time limit reached.') {
+    super(message);
+    this.name = 'KsefBatchDeadlineError';
+  }
+}
+
+export interface KsefMetadataPage {
+  invoices: KsefInvoiceMetadataItem[];
+  windowStartIso: string;
+  windowEndIso: string;
+  pageOffset: number;
+  windowCompleted: boolean;
+}
+
 function parseRetryAfterSeconds(err: any): number {
   const headerVal = err?.response?.headers?.['retry-after'] || err?.response?.headers?.['Retry-After'];
   if (headerVal) {
@@ -101,19 +116,31 @@ function formatKsefAxiosError(err: any): string {
   return err?.message || String(err);
 }
 
+export type KsefRateLimitWaitHandler = (info: {
+  retryAfterSeconds: number;
+  waitMs: number;
+  attempt: number;
+}) => Promise<void> | void;
+
 export class KsefApiClient {
   private readonly http: AxiosInstance;
   private readonly baseUrl: string;
   private readonly maxRetryWaitMs: number;
   private readonly deadlineMs?: number;
+  private readonly onRateLimitWait?: KsefRateLimitWaitHandler;
 
   constructor(
     private readonly environment: KsefEnvironment,
-    options?: { maxRetryWaitMs?: number; deadlineMs?: number }
+    options?: {
+      maxRetryWaitMs?: number;
+      deadlineMs?: number;
+      onRateLimitWait?: KsefRateLimitWaitHandler;
+    }
   ) {
     this.baseUrl = KSEF_BASE_URLS[environment] || KSEF_BASE_URLS.TEST;
     this.maxRetryWaitMs = options?.maxRetryWaitMs ?? 15000;
     this.deadlineMs = options?.deadlineMs;
+    this.onRateLimitWait = options?.onRateLimitWait;
     this.http = axios.create({
       baseURL: this.baseUrl,
       timeout: 25000
@@ -121,7 +148,7 @@ export class KsefApiClient {
   }
 
   private async withRateLimitRetry<T>(fn: () => Promise<T>): Promise<T> {
-    const maxAttempts = 4;
+    const maxAttempts = 3;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
         return await fn();
@@ -132,6 +159,11 @@ export class KsefApiClient {
           const remainingBudgetMs = this.deadlineMs ? this.deadlineMs - Date.now() : Infinity;
 
           if (attempt < maxAttempts - 1 && waitMs <= this.maxRetryWaitMs && waitMs < remainingBudgetMs - 5000) {
+            try {
+              await this.onRateLimitWait?.({ retryAfterSeconds, waitMs, attempt: attempt + 1 });
+            } catch {
+              // Ignore progress reporting errors before sleeping
+            }
             await sleep(waitMs);
             continue;
           }
@@ -265,35 +297,41 @@ export class KsefApiClient {
   }
 
   /**
-   * Queries invoice metadata across 85-day chunks (within KSeF's 3-month limit) with pagination.
+   * Streams invoice metadata page-by-page across 85-day chunks (within KSeF's 3-month limit)
+   * so callers can persist invoices and advance watermarks incrementally.
    */
-  async queryInvoicesMetadata(params: {
+  async *iterateInvoicesMetadata(params: {
     accessToken: string;
     subjectType: KsefSubjectType;
     fromIso: string;
     toIso: string;
     dateType?: 'PermanentStorage' | 'Issue' | 'Invoicing';
     pageSize?: number;
-  }): Promise<KsefInvoiceMetadataItem[]> {
+  }): AsyncGenerator<KsefMetadataPage> {
     const dateType = params.dateType || 'PermanentStorage';
     const pageSize = Math.min(Math.max(params.pageSize || 250, 10), 250);
 
     const startMs = new Date(params.fromIso).getTime();
     const endMs = new Date(params.toIso).getTime();
     if (isNaN(startMs) || isNaN(endMs) || startMs > endMs) {
-      return [];
+      return;
     }
 
     const chunkSpanMs = 85 * 24 * 60 * 60 * 1000;
-    const allItems: KsefInvoiceMetadataItem[] = [];
     const seenKsefNumbers = new Set<string>();
 
     let windowStart = startMs;
     while (windowStart <= endMs) {
       const windowEnd = Math.min(windowStart + chunkSpanMs, endMs);
+      const windowEndIso = new Date(windowEnd).toISOString();
       let pageOffset = 0;
 
       while (true) {
+        if (this.deadlineMs && Date.now() >= this.deadlineMs) {
+          throw new KsefBatchDeadlineError();
+        }
+
+        const windowStartIso = new Date(windowStart).toISOString();
         const res = await this.withRateLimitRetry(() =>
           this.http.post(
             '/invoices/query/metadata',
@@ -301,8 +339,8 @@ export class KsefApiClient {
               subjectType: params.subjectType,
               dateRange: {
                 dateType,
-                from: new Date(windowStart).toISOString(),
-                to: new Date(windowEnd).toISOString()
+                from: windowStartIso,
+                to: windowEndIso
               }
             },
             {
@@ -322,23 +360,35 @@ export class KsefApiClient {
           ? res.data.invoiceMetadataList
           : [];
 
+        const pageItems: KsefInvoiceMetadataItem[] = [];
         for (const inv of invoices) {
           if (inv?.ksefNumber && !seenKsefNumbers.has(inv.ksefNumber)) {
             seenKsefNumbers.add(inv.ksefNumber);
-            allItems.push(inv);
+            pageItems.push(inv);
           }
         }
 
         const hasMore = Boolean(res.data?.hasMore);
         const isTruncated = Boolean(res.data?.isTruncated);
+        const lastStorage = isTruncated && invoices.length > 0
+          ? invoices[invoices.length - 1]?.permanentStorageDate
+          : undefined;
+        const nextTruncatedMs = lastStorage ? new Date(lastStorage).getTime() : NaN;
+        const canContinueTruncated = isTruncated && Number.isFinite(nextTruncatedMs) && nextTruncatedMs > windowStart;
+        const windowCompleted = !canContinueTruncated && (!hasMore || invoices.length < pageSize);
 
-        if (isTruncated && invoices.length > 0) {
-          const lastStorage = invoices[invoices.length - 1]?.permanentStorageDate;
-          if (lastStorage && new Date(lastStorage).getTime() > windowStart) {
-            windowStart = new Date(lastStorage).getTime();
-            pageOffset = 0;
-            continue;
-          }
+        yield {
+          invoices: pageItems,
+          windowStartIso,
+          windowEndIso,
+          pageOffset,
+          windowCompleted
+        };
+
+        if (canContinueTruncated) {
+          windowStart = nextTruncatedMs;
+          pageOffset = 0;
+          continue;
         }
 
         if (!hasMore || invoices.length < pageSize) {
@@ -349,7 +399,23 @@ export class KsefApiClient {
 
       windowStart = windowEnd + 1;
     }
+  }
 
+  /**
+   * Queries invoice metadata across 85-day chunks (within KSeF's 3-month limit) with pagination.
+   */
+  async queryInvoicesMetadata(params: {
+    accessToken: string;
+    subjectType: KsefSubjectType;
+    fromIso: string;
+    toIso: string;
+    dateType?: 'PermanentStorage' | 'Issue' | 'Invoicing';
+    pageSize?: number;
+  }): Promise<KsefInvoiceMetadataItem[]> {
+    const allItems: KsefInvoiceMetadataItem[] = [];
+    for await (const page of this.iterateInvoicesMetadata(params)) {
+      allItems.push(...page.invoices);
+    }
     return allItems;
   }
 

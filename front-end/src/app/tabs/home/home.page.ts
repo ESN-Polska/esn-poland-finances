@@ -3,7 +3,7 @@ import { Router } from '@angular/router';
 import { LoadingController, ModalController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { FinancialRequest } from '@models/financial-request.model';
-import { AppPermission, Configurations, DEFAULT_CONFIGURATIONS, UsersOriginDisplayOptions } from '@models/configurations.model';
+import { AppPermission, Configurations, DEFAULT_CONFIGURATIONS } from '@models/configurations.model';
 import { User } from '@models/user.model';
 import { RequestsService } from '../../services/requests.service';
 import { AppService } from '../../app.service';

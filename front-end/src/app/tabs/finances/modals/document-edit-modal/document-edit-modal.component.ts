@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { Component, DestroyRef, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { AlertController, ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import {
@@ -21,9 +21,12 @@ import { AdvanceRecord, DelegationRecord } from '@models/subledgers.model';
 import { DocumentInboxDraftFields, DocumentInboxItem } from '@models/document-inbox.model';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import {
+  DefaultDocumentEntityPolicy,
+  doesEntityPartyMatchDefault,
   extractOcrAmount,
   extractOcrIsoDate,
   extractOcrTaxId,
+  isDefaultDocumentEntityProtected,
   mergeOcrTextValue,
   OcrTargetFieldKind
 } from '@models/ocr-field-parser.util';
@@ -68,13 +71,21 @@ import { MediaService } from '../../../../common/media.service';
 import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
 import { CompensationModalComponent } from '../compensation-modal/compensation-modal.component';
 import { fetchNbpRateBeforeDate } from '../../utils/nbp-currency.util';
-import { FinancesDrawerEditor, confirmFinancesDrawerContinue, confirmInboxDrawerContinue } from '../../utils/finances-drawer.util';
+import {
+  FinancesDrawerEditor,
+  closeModalOnEntityDeleted,
+  confirmFinancesDrawerContinue,
+  confirmInboxDrawerContinue,
+  copyOcrTextToClipboard,
+  toggleFlaggableEntity
+} from '../../utils/finances-drawer.util';
 import {
   TxDocMatchEvaluation,
   getTransactionRemainingUnsettled,
   scoreTransactionDocumentMatch
 } from '../../utils/transaction-document-match.util';
-import { InboxDuplicateMatch } from '../../services/document-inbox-queue.service';
+import { DocumentInboxQueueService, InboxDuplicateMatch } from '../../services/document-inbox-queue.service';
+import { findRegistryDuplicateMatch } from '../../utils/document-duplicate-match.util';
 import { formatFinanceAmount } from '../../../../utils/number-utils';
 
 @Component({
@@ -84,10 +95,12 @@ import { formatFinanceAmount } from '../../../../utils/number-utils';
 })
 export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy, FinancesDrawerEditor {
   private alertCtrl = inject(AlertController);
+  private destroyRef = inject(DestroyRef);
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
   private financesService = inject(FinancesService);
+  private inboxQueueService = inject(DocumentInboxQueueService);
   private navService = inject(FinancesNavigationService);
   public app = inject(AppService);
   private mediaService = inject(MediaService);
@@ -101,6 +114,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
   @Input() leftPaneMode: 'TABLE' | 'PREVIEW' = 'TABLE';
   @Input() hasPrevDocument: boolean = false;
   @Input() hasNextDocument: boolean = false;
+  @Input() hasBackDocument: boolean = false;
   @Input() inboxItem?: DocumentInboxItem;
   @Input() inboxPositionIndex: number = 0;
   @Input() inboxTotalCount: number = 0;
@@ -110,6 +124,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
 
   @Output() leftPaneModeChange = new EventEmitter<'TABLE' | 'PREVIEW'>();
   @Output() navigateDocument = new EventEmitter<'PREV' | 'NEXT'>();
+  @Output() backDocument = new EventEmitter<void>();
   @Output() savedDocument = new EventEmitter<DocumentRecord>();
   @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean; skipUnsavedCheck?: boolean }>();
   @Output() attachmentsUpdated = new EventEmitter<DocumentAttachmentItem[]>();
@@ -119,6 +134,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
   @Output() removeInboxItemRequested = new EventEmitter<void>();
   @Output() backToInboxListRequested = new EventEmitter<void>();
   @Output() navigateInbox = new EventEmitter<'PREV' | 'NEXT'>();
+  @Output() flaggedDocument = new EventEmitter<DocumentRecord>();
 
   public inboxTargetYear: number = new Date().getFullYear();
   private inboxYearManuallySet: boolean = false;
@@ -127,6 +143,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
   public loading: boolean = false;
   public isUploading: boolean = false;
   public isSaving: boolean = false;
+  public isTogglingFlag: boolean = false;
   public submitAttempted: boolean = false;
   public hasExternalChanges: boolean = false;
   private initialSnapshot: string = '';
@@ -160,6 +177,8 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
   public showAddChargeForm: boolean = false;
   public isRefreshingKsefXml: boolean = false;
   public isVatDeductible: boolean = true;
+  public liveDuplicateMatch: InboxDuplicateMatch | null = null;
+  private hasEvaluatedLiveDuplicate: boolean = false;
   public exchangeRate?: number;
   public exchangeDate?: string;
   public manualExchangeRate: boolean = false;
@@ -204,9 +223,26 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
   public availableDocumentsForRelations: DocumentRecord[] = [];
   private autoSuggestedBudgetCode?: string;
   private prerequisitesPromise?: Promise<void>;
+  private cachedSuggestionsKey: string = '';
+  private cachedSuggestionsAvailableRef?: BankTransactionRecord[];
+  private cachedSuggestions: Array<{
+    tx: BankTransactionRecord;
+    eval: TxDocMatchEvaluation;
+    remainingUnsettled: number;
+  }> = [];
 
   ngOnInit(): void {
     this.initFromInputs();
+    closeModalOnEntityDeleted(
+      this.destroyRef,
+      this.financesService.entityDeleted$,
+      this.modalCtrl,
+      (ev) =>
+        !this.embeddedMode &&
+        ((ev.kind === 'DOCUMENT' && Boolean(this.document?.id) && ev.id === this.document!.id) ||
+          (ev.kind === 'INBOX' && !this.document?.id && Boolean(this.inboxItem?.id) && ev.id === this.inboxItem!.id)),
+      () => this.uploadTracker.cleanupAll()
+    );
   }
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -235,6 +271,9 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
     this.activeOcrFieldKey = null;
     this.lastFocusedOcrEl = null;
     this.inboxYearManuallySet = false;
+    this.cachedSuggestionsKey = '';
+    this.cachedSuggestionsAvailableRef = undefined;
+    this.cachedSuggestions = [];
 
     if (this.inboxItem) {
       const draft = this.inboxItem.draftFields || {};
@@ -249,7 +288,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
       this.issuedByTaxId = draft.issuedByTaxId || '';
       this.issuedTo = draft.issuedTo || '';
       this.issuedToTaxId = draft.issuedToTaxId || '';
-      this.applyDefaultEntityForDocType(this.docType);
+      this.applyDefaultEntityForDocType(this.docType, { overwriteProtectedOwnSide: true });
       this.issuedOn = (draft.issuedOn || '').substring(0, 10) || new Date().toISOString().substring(0, 10);
       this.saleDate = (draft.saleDate || '').substring(0, 10);
       this.paymentDeadline = (draft.paymentDeadline || '').substring(0, 10);
@@ -325,6 +364,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
       this.issuedByTaxId = this.document.issuedByTaxId || '';
       this.issuedTo = this.document.issuedTo || '';
       this.issuedToTaxId = this.document.issuedToTaxId || '';
+      this.applyDefaultEntityForDocType(this.docType);
       this.issuedOn = (this.document.issuedOn || '').substring(0, 10) || new Date().toISOString().substring(0, 10);
       this.saleDate = (this.document.saleDate || '').substring(0, 10);
       this.paymentDeadline = (this.document.paymentDeadline || '').substring(0, 10);
@@ -484,6 +524,8 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
     }
 
     this.initialSnapshot = this.buildDirtySnapshot();
+    this.hasEvaluatedLiveDuplicate = false;
+    this.recomputeLiveDuplicateMatch();
     this.prerequisitesPromise = this.loadPrerequisites();
     if (this.selectedCurrency !== 'PLN' && (!this.exchangeRate || !this.exchangeDate)) {
       void this.refreshExchangeRate();
@@ -570,6 +612,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
       }
     }
     this.onFxDateChange();
+    this.recomputeLiveDuplicateMatch();
   }
 
   public hasOcrAutoValue(fieldKey: string): boolean {
@@ -655,6 +698,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
       this.syncAmountsFromDisplay();
       this.refreshExchangeRate(true);
     }
+    this.recomputeLiveDuplicateMatch();
   }
 
   public onFxDateChange(): void {
@@ -668,6 +712,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
     this.exchangeRate = Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
     this.manualExchangeRate = true;
     this.syncAmountsFromDisplay();
+    this.recomputeLiveDuplicateMatch();
   }
 
   public async refreshExchangeRate(forceResetManual: boolean = false): Promise<void> {
@@ -725,41 +770,98 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
         this.lastSyncedSingleAllocAmount = this.targetAllocationTotal;
       }
     }
-    if (this.isNew) {
-      this.applyDefaultEntityForDocType(newType);
-    }
+    this.applyDefaultEntityForDocType(newType, { overwriteProtectedOwnSide: this.isNew || Boolean(this.inboxItem) });
     this.syncSingleAllocationAmount();
+    this.recomputeLiveDuplicateMatch();
   }
 
-  private applyDefaultEntityForDocType(docType: AccountingDocumentType): void {
+  public get activeDuplicateMatch(): InboxDuplicateMatch | null {
+    return this.hasEvaluatedLiveDuplicate ? this.liveDuplicateMatch : (this.inboxDuplicateMatch || null);
+  }
+
+  public onDuplicateRelevantFieldChange(): void {
+    this.recomputeLiveDuplicateMatch();
+  }
+
+  private recomputeLiveDuplicateMatch(forceEvaluate: boolean = false): void {
+    const pool = this.inboxQueueService.getDuplicatePoolWithSeed(this.availableDocumentsForRelations);
+    if (pool.length === 0 && !forceEvaluate) {
+      this.liveDuplicateMatch = this.inboxDuplicateMatch || null;
+      return;
+    }
+
+    this.hasEvaluatedLiveDuplicate = true;
+    this.liveDuplicateMatch = findRegistryDuplicateMatch(
+      {
+        docId: this.document?.id,
+        documentType: this.docType,
+        ksefNumber: this.ksefNumber,
+        invoiceNumber: this.invoiceNumber,
+        issuedBy: this.issuedBy,
+        issuedByTaxId: this.issuedByTaxId,
+        issuedTo: this.issuedTo,
+        issuedToTaxId: this.issuedToTaxId,
+        issuedOn: this.issuedOn,
+        grossAmount: this.isGrossAmountMissing ? undefined : this.grossAmount,
+        originalGrossAmount:
+          this.originalCurrency && !this.isGrossAmountMissing ? (this.displayGrossAmount ?? undefined) : undefined
+      },
+      pool
+    );
+  }
+
+  public get ownEntityPolicy(): DefaultDocumentEntityPolicy {
+    const cfg = this.app.configurations?.financesConfig;
+    return {
+      name: cfg?.defaultDocumentEntityName,
+      nip: cfg?.defaultDocumentEntityNip,
+      hideAndProtect: cfg?.hideAndProtectDefaultDocumentEntity !== false
+    };
+  }
+
+  public get isOwnEntityProtected(): boolean {
+    return isDefaultDocumentEntityProtected(this.ownEntityPolicy);
+  }
+
+  public get showIssuedBySection(): boolean {
+    if (this.docType === 'COST' || !this.isOwnEntityProtected) return true;
+    return !doesEntityPartyMatchDefault(this.issuedBy, this.issuedByTaxId, this.ownEntityPolicy);
+  }
+
+  public get showIssuedToSection(): boolean {
+    if (this.docType === 'REVENUE' || !this.isOwnEntityProtected) return true;
+    return !doesEntityPartyMatchDefault(this.issuedTo, this.issuedToTaxId, this.ownEntityPolicy);
+  }
+
+  private applyDefaultEntityForDocType(
+    docType: AccountingDocumentType,
+    options?: { overwriteProtectedOwnSide?: boolean }
+  ): void {
     const defaultName = (this.app.configurations?.financesConfig?.defaultDocumentEntityName || '').trim();
     const defaultNip = (this.app.configurations?.financesConfig?.defaultDocumentEntityNip || '').trim();
     if (!defaultName && !defaultNip) return;
 
+    const overwriteOwn = Boolean(options?.overwriteProtectedOwnSide && this.isOwnEntityProtected);
+    const defaultNameUpper = defaultName.toUpperCase();
+    const isDefaultName = (v: string) => Boolean(defaultNameUpper && v.trim().toUpperCase() === defaultNameUpper);
+    const isDefaultNip = (v: string) => Boolean(defaultNip && extractOcrTaxId(v) === extractOcrTaxId(defaultNip));
+
     if (docType === 'COST') {
-      if (defaultName && this.issuedBy.trim() === defaultName) {
-        this.issuedBy = '';
-      }
-      if (defaultNip && this.issuedByTaxId.trim() === defaultNip) {
-        this.issuedByTaxId = '';
-      }
-      if (defaultName && !this.issuedTo.trim()) {
+      if (isDefaultName(this.issuedBy)) this.issuedBy = '';
+      if (isDefaultNip(this.issuedByTaxId)) this.issuedByTaxId = '';
+      if (defaultName && (overwriteOwn || !this.issuedTo.trim())) {
         this.issuedTo = defaultName;
       }
-      if (defaultNip && !this.issuedToTaxId.trim()) {
+      if (defaultNip && (overwriteOwn || !this.issuedToTaxId.trim())) {
         this.issuedToTaxId = defaultNip;
       }
     } else {
-      if (defaultName && this.issuedTo.trim() === defaultName) {
-        this.issuedTo = '';
-      }
-      if (defaultNip && this.issuedToTaxId.trim() === defaultNip) {
-        this.issuedToTaxId = '';
-      }
-      if (defaultName && !this.issuedBy.trim()) {
+      if (isDefaultName(this.issuedTo)) this.issuedTo = '';
+      if (isDefaultNip(this.issuedToTaxId)) this.issuedToTaxId = '';
+      if (defaultName && (overwriteOwn || !this.issuedBy.trim())) {
         this.issuedBy = defaultName;
       }
-      if (defaultNip && !this.issuedByTaxId.trim()) {
+      if (defaultNip && (overwriteOwn || !this.issuedByTaxId.trim())) {
         this.issuedByTaxId = defaultNip;
       }
     }
@@ -786,8 +888,8 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
             this.ksefCorrectedKsefNumbers.length === 0));
 
       const [advances, delegations, transactions, freshDoc, ...yearDocLists] = await Promise.all([
-        this.financesService.getAdvances(activeYr).catch(() => []),
-        this.financesService.getDelegations(activeYr).catch(() => []),
+        this.financesService.getAdvances(activeYr, { summaryOnly: true }).catch(() => []),
+        this.financesService.getDelegations(activeYr, { skipSign: true }).catch(() => []),
         this.financesService.getTransactions(activeYr).catch(() => []),
         needLazyKsefXml && this.document?.id
           ? this.financesService.getDocumentById(this.document.id).catch(() => null)
@@ -814,6 +916,8 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
       this.availableDocumentsForRelations = Array.from(docMap.values()).sort((a, b) =>
         (b.issuedOn || '').localeCompare(a.issuedOn || '')
       );
+      this.inboxQueueService.mergeKnownDuplicateCheckDocs(this.availableDocumentsForRelations);
+      this.recomputeLiveDuplicateMatch(true);
       // Only unsettled advances, plus currently selected advance if editing
       this.availableAdvances = advances
         .filter((a) => !a.isSettled || a.id === this.linkedAdvanceId)
@@ -906,6 +1010,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
         Math.round(((Number(this.displayGrossAmount) || 0) - this.additionalChargesAmount) * 100) / 100;
     }
     this.syncAmountsFromDisplay();
+    this.recomputeLiveDuplicateMatch();
   }
 
   public get additionalChargesAmount(): number {
@@ -994,6 +1099,27 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
         this.displayNetAmount = freshDoc.netAmount;
       }
       this.syncSingleAllocationAmount();
+    }
+  }
+
+  public async toggleFlag(): Promise<void> {
+    const doc = this.document;
+    if (!this.canEdit || this.isNew || this.inboxItem || !doc?.id || this.isTogglingFlag) return;
+    this.isTogglingFlag = true;
+    try {
+      await toggleFlaggableEntity({
+        entity: doc,
+        persist: (nextFlagged) =>
+          this.financesService.setDocumentFlag(doc.id, nextFlagged, doc.year || this.effectiveYear),
+        toastCtrl: this.toastCtrl,
+        translate: this.translate,
+        onSuccess: () => {
+          this.hasExternalChanges = true;
+          this.flaggedDocument.emit(doc);
+        }
+      });
+    } finally {
+      this.isTogglingFlag = false;
     }
   }
 
@@ -1441,6 +1567,14 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
         this.groupNetPaidAmount = fresh.groupNetPaidAmount;
       }
     }
+    if (data?.jumpToDoc?.docId && data.jumpToDoc.docId !== this.document.id) {
+      const canLeave = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this);
+      if (!canLeave) return;
+      await this.modalCtrl.dismiss(this.hasExternalChanges ? { externalChanges: true } : null, 'cancel');
+      this.navService.jumpToDocument(data.jumpToDoc.docId, data.jumpToDoc.year || this.year, {
+        openEditor: true
+      });
+    }
   }
 
   public getRelationRoleLabelKey(role: DocumentRelationRole): string {
@@ -1566,6 +1700,34 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
     const linkedSet = new Set(this.linkedTransactions.map((lt) => lt.txId));
     const docParty = (this.docType === 'REVENUE' ? (this.issuedTo || this.issuedBy) : this.issuedBy).trim();
     const docTaxId = (this.docType === 'REVENUE' ? (this.issuedToTaxId || this.issuedByTaxId) : this.issuedByTaxId).trim();
+
+    const cacheKey = [
+      this.docType,
+      this.paymentOrigin,
+      docRemaining,
+      this.availableTransactions.length,
+      Array.from(linkedSet).join(','),
+      this.grossAmount,
+      this.currency,
+      this.exchangeRate || '',
+      this.issuedOn,
+      this.saleDate,
+      this.paymentDeadline,
+      this.invoiceNumber,
+      this.ksefNumber,
+      docParty,
+      docTaxId,
+      this.inboxItem?.id || '',
+      this.document?.id || ''
+    ].join('|');
+
+    if (
+      this.cachedSuggestionsAvailableRef === this.availableTransactions &&
+      this.cachedSuggestionsKey === cacheKey
+    ) {
+      return this.cachedSuggestions;
+    }
+
     const results: Array<{
       tx: BankTransactionRecord;
       eval: TxDocMatchEvaluation;
@@ -1612,7 +1774,11 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
       );
     });
 
-    return results.slice(0, 4);
+    const sliced = results.slice(0, 4);
+    this.cachedSuggestionsAvailableRef = this.availableTransactions;
+    this.cachedSuggestionsKey = cacheKey;
+    this.cachedSuggestions = sliced;
+    return sliced;
   }
 
   public async openTransactionPickerModal(): Promise<void> {
@@ -1651,6 +1817,10 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
     if (role === 'selected' && data?.transaction) {
       this.addLinkedTransactionRecord(data.transaction);
     }
+  }
+
+  public trackBySuggestedTx(_index: number, sug: { tx: BankTransactionRecord }): string {
+    return sug.tx.id;
   }
 
   public addLinkedTransactionRecord(tx: BankTransactionRecord): void {
@@ -1819,16 +1989,17 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
   }
 
   public async applyOcrClickedText(rawText: string, append: boolean = false): Promise<void> {
-    if (!this.canEdit) return;
-    const key = this.activeOcrFieldKey;
-    if (!key) {
-      const toast = await this.toastCtrl.create({
-        message: this.translate.instant('FINANCES.DOCUMENTS.OCR_SELECT_FIELD_HINT'),
-        duration: 2400,
-        color: 'warning'
-      });
-      await toast.present();
+    if (!this.canEdit || !this.activeOcrFieldKey) {
+      await copyOcrTextToClipboard(rawText, this.toastCtrl, this.translate);
       return;
+    }
+    const key = this.activeOcrFieldKey;
+
+    if (this.isOwnEntityProtected) {
+      const isProtectedOwnField =
+        (this.docType === 'COST' && (key === 'issuedTo' || key === 'issuedToTaxId')) ||
+        (this.docType === 'REVENUE' && (key === 'issuedBy' || key === 'issuedByTaxId'));
+      if (isProtectedOwnField) return;
     }
 
     const meta = OCR_FIELD_META[key];
@@ -1889,6 +2060,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
     }
 
     this.lastFocusedOcrEl?.focus();
+    this.recomputeLiveDuplicateMatch();
   }
 
   // Submit

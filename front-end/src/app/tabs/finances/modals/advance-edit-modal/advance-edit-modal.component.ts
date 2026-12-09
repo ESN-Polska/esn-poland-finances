@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { Component, DestroyRef, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { AlertController, ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { AdvanceDocumentSummary, AdvanceRecord } from '@models/subledgers.model';
@@ -9,7 +9,7 @@ import { FinancesNavigationService } from '../../../../services/finances-navigat
 import { parseLocaleNumber } from '../../../../utils/number-utils';
 import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
 import { fetchNbpRateBeforeDate, fetchNbpRateBeforeToday } from '../../utils/nbp-currency.util';
-import { FinancesDrawerEditor, confirmFinancesDrawerContinue } from '../../utils/finances-drawer.util';
+import { FinancesDrawerEditor, closeModalOnEntityDeleted, confirmFinancesDrawerContinue } from '../../utils/finances-drawer.util';
 
 @Component({
   selector: 'app-advance-edit-modal',
@@ -17,6 +17,7 @@ import { FinancesDrawerEditor, confirmFinancesDrawerContinue } from '../../utils
   styleUrls: ['./advance-edit-modal.component.scss']
 })
 export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDrawerEditor {
+  private destroyRef = inject(DestroyRef);
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
@@ -75,6 +76,17 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
   public todayExchangeDate: string = '';
 
   async ngOnInit(): Promise<void> {
+    closeModalOnEntityDeleted(
+      this.destroyRef,
+      this.financesService.entityDeleted$,
+      this.modalCtrl,
+      (ev) =>
+        !this.embeddedMode &&
+        ev.kind === 'SUBLEDGER' &&
+        ev.subledgerType === 'advances' &&
+        Boolean(this.advance?.id) &&
+        ev.id === this.advance!.id
+    );
     await this.initFromInputs();
   }
 
@@ -249,7 +261,7 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
       this.transactions = await this.financesService.getTransactions(this.year).catch(() => []);
     }
     if (this.isNew && !this.advanceNumber && this.existingAdvances.length === 0) {
-      const list = await this.financesService.getAdvances(this.year).catch(() => []);
+      const list = await this.financesService.getAdvances(this.year, { summaryOnly: true }).catch(() => []);
       this.advanceNumber = this.computeNextAdvanceNumber(list);
     }
     if (this.payoutTxId) {

@@ -23,7 +23,6 @@ import { SectionSubAccount, InternalTransfer, DelegationRecord } from '@models/s
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AppPermission } from '@models/configurations.model';
 import {
-  applySectionExecutionForYear,
   extractDelegationLinkedTransactions,
   extractDocumentLinkedTransactions,
   getSectionDelegationAmount as calcSectionDelegationAmount,
@@ -33,6 +32,7 @@ import {
 } from '@models/section-execution.util';
 import { SectionEditModalComponent } from '../../modals/section-edit-modal/section-edit-modal.component';
 import { DocumentEditModalComponent } from '../../modals/document-edit-modal/document-edit-modal.component';
+import { attachSubtabKeepAliveSync, SubtabKeepAliveHandle } from '../../utils/subtab-lifecycle.util';
 
 export interface SectionDrilldownEntry {
   kind: 'DOCUMENT' | 'TRANSACTION' | 'TRANSFER' | 'DELEGATION';
@@ -80,14 +80,19 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
   private delegationPayoutTxIds: Set<string> = new Set();
 
   loading: boolean = true;
+  loadingOperations: boolean = false;
   readonly skeletonRows = Array.from({ length: 8 });
   searchQuery: string = '';
   expandedSectionId: string | null = null;
   highlightedSectionId: string | null = null;
 
   private activeLoadedYear: number | null = null;
+  private operationsLoadedYear: number | null = null;
+  private operationsLoadPromise: Promise<void> | null = null;
   private pendingTargetKey: string | null = null;
   private pendingOpenTargetKey: string | null = null;
+  private loadSeq = 0;
+  private keepAliveSync?: SubtabKeepAliveHandle;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private subs: Subscription[] = [];
 
@@ -126,23 +131,30 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
       })
     );
 
-    this.subs.push(
-      this.stateService.activeYear$.subscribe((year) => {
-        const prevYear = this.activeLoadedYear;
-        const yearChanged = prevYear !== null && prevYear !== year;
-        if (yearChanged && prevYear !== null) {
+    this.keepAliveSync = attachSubtabKeepAliveSync({
+      subtab: 'SECTIONS',
+      stateService: this.stateService,
+      financesService: this.financesService,
+      isLoading: () => this.loading,
+      onYearChanged: (year, prevYear) => {
+        if (prevYear !== null) {
           this.saveViewState(prevYear);
           this.restoreViewState(year, { resetIfUnset: true });
         }
         this.activeLoadedYear = year;
-        this.loadSectionsData(year);
-      })
-    );
+      },
+      load: (year, opts) => this.loadSectionsData(year, opts)
+    });
+    this.subs.push(this.keepAliveSync.subscription);
 
     this.subs.push(
       this.ksefSyncService.syncCompleted$.subscribe((summary) => {
-        if (summary && (summary.createdCount > 0 || summary.updatedCount > 0)) {
-          this.loadSectionsData(this.stateService.activeYear);
+        if (
+          this.stateService.activeSubtab === 'SECTIONS' &&
+          summary &&
+          (summary.createdCount > 0 || summary.updatedCount > 0)
+        ) {
+          this.loadSectionsData(this.stateService.activeYear, { silent: true });
         }
       })
     );
@@ -240,64 +252,28 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
     return this.app.configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
   }
 
-  async loadSectionsData(year: number): Promise<void> {
-    this.loading = true;
+  async loadSectionsData(year: number, options?: { silent?: boolean }): Promise<void> {
+    const seq = ++this.loadSeq;
+    const epochSnapshot = this.financesService.getDomainEpoch('SECTIONS');
+    const silent = Boolean(options?.silent);
+    if (!silent) {
+      this.loading = true;
+    }
     const hadTarget = Boolean(this.pendingTargetKey || this.highlightedSectionId);
     try {
-      const [
-        currentYearSections,
-        prevYearSections,
-        txs,
-        transfers,
-        delegations,
-        docsCurr,
-        docsPrev,
-        docsNext,
-        budget
-      ] = await Promise.all([
-        this.financesService.getSections(year),
-        this.financesService.getSections(year - 1).catch(() => []),
-        this.financesService.getTransactions(year).catch(() => []),
-        this.financesService.getTransfers(year).catch(() => []),
-        this.financesService.getDelegations(year).catch(() => []),
-        this.financesService.getDocuments(year).catch(() => []),
-        this.financesService.getDocuments(year - 1, { skipSign: true }).catch(() => []),
-        this.financesService.getDocuments(year + 1, { skipSign: true }).catch(() => []),
-        this.financesService.getBudget(year).catch(() => null)
-      ]);
-
-      this.transactions = txs || [];
-      this.transfers = transfers || [];
-      this.delegations = delegations || [];
-      this.fallbackEurRate = Number(budget?.openingBalances?.eurExchangeRate) || 1;
-
-      this.txMap = new Map<string, BankTransactionRecord>();
-      for (const t of this.transactions) {
-        if (t?.id) this.txMap.set(t.id, t);
-      }
-      this.delegationPayoutTxIds = new Set<string>();
-      for (const d of this.delegations) {
-        if (d.payoutTxId) this.delegationPayoutTxIds.add(d.payoutTxId);
+      this.operationsLoadedYear = null;
+      this.operationsLoadPromise = null;
+      if (!silent || this.activeLoadedYear !== year) {
+        this.transactions = [];
+        this.transfers = [];
+        this.delegations = [];
+        this.documents = [];
+        this.txMap.clear();
+        this.delegationPayoutTxIds.clear();
       }
 
-      const docsById = new Map<string, DocumentRecord>();
-      for (const list of [docsCurr, docsPrev, docsNext]) {
-        for (const d of list || []) {
-          if (d?.id && !docsById.has(d.id)) {
-            docsById.set(d.id, d);
-          }
-        }
-      }
-      this.documents = Array.from(docsById.values());
-
-      // Map previous year closing saldos by code
-      const prevSaldoMap = new Map<string, number>();
-      for (const p of prevYearSections || []) {
-        const pCode = (p.sectionCode || (p as any).code || '').trim().toLowerCase();
-        if (pCode) {
-          prevSaldoMap.set(pCode, p.saldo ?? p.currentBalance ?? p.startingBalance ?? 0);
-        }
-      }
+      const currentYearSections = await this.financesService.getSections(year);
+      if (seq !== this.loadSeq) return;
 
       // If a section was deactivated in a prior year, it shouldn't show in current year unless already persisted in current year
       const visibleSections = (currentYearSections || []).filter((s) => {
@@ -306,40 +282,95 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
         }
         return true;
       });
-
-      const { computedSections } = applySectionExecutionForYear(
-        {
-          year,
-          sections: visibleSections,
-          documents: this.documents,
-          transactions: this.transactions,
-          transfers: this.transfers,
-          delegations: this.delegations,
-          isGrossMode: this.isGrossMode,
-          fallbackEurRate: this.fallbackEurRate
-        },
-        prevSaldoMap
-      );
-      this.sections = computedSections;
+      this.sections = visibleSections;
 
       if (this.expandedSectionId && !this.sections.some((s) => s.id === this.expandedSectionId)) {
         this.expandedSectionId = null;
+      }
+
+      if (this.expandedSectionId) {
+        void this.ensureOperationsLoaded(year, silent);
       }
 
       if (this.pendingTargetKey) {
         this.resolveHighlightTarget(this.pendingTargetKey);
       }
       this.saveViewState(year);
+      this.keepAliveSync?.markLoaded(year, epochSnapshot);
     } catch (err: any) {
+      if (seq !== this.loadSeq) return;
       console.error('Failed to load sections data', err);
     } finally {
-      this.loading = false;
-      if (hadTarget || this.highlightedSectionId) {
-        this.stateService.cancelPendingScrollRestore('SECTIONS');
-      } else {
-        this.stateService.notifyContentRendered('SECTIONS', year);
+      if (seq === this.loadSeq) {
+        if (!silent) {
+          this.loading = false;
+        }
+        if (hadTarget || this.highlightedSectionId) {
+          if (!silent) {
+            this.stateService.cancelPendingScrollRestore('SECTIONS');
+          }
+        } else {
+          this.stateService.notifyContentRendered('SECTIONS', year);
+        }
       }
     }
+  }
+
+  private async ensureOperationsLoaded(year: number, forceReload = false): Promise<void> {
+    if (!forceReload && this.operationsLoadedYear === year) return;
+    if (this.operationsLoadPromise && !forceReload) return this.operationsLoadPromise;
+
+    this.loadingOperations = true;
+    const loader = (async () => {
+      try {
+        const [txs, transfers, delegations, docsCurr, docsPrev, docsNext, budget] = await Promise.all([
+          this.financesService.getTransactions(year).catch(() => []),
+          this.financesService.getTransfers(year).catch(() => []),
+          this.financesService.getDelegations(year, { skipSign: true }).catch(() => []),
+          this.financesService.getDocuments(year, { skipSign: true }).catch(() => []),
+          this.financesService.getDocuments(year - 1, { skipSign: true }).catch(() => []),
+          this.financesService.getDocuments(year + 1, { skipSign: true }).catch(() => []),
+          this.financesService.getBudget(year, { skipExecution: true }).catch(() => null)
+        ]);
+
+        if (this.activeLoadedYear !== year) return;
+
+        this.transactions = txs || [];
+        this.transfers = transfers || [];
+        this.delegations = delegations || [];
+        this.fallbackEurRate = Number(budget?.openingBalances?.eurExchangeRate) || 1;
+
+        this.txMap = new Map<string, BankTransactionRecord>();
+        for (const t of this.transactions) {
+          if (t?.id) this.txMap.set(t.id, t);
+        }
+        this.delegationPayoutTxIds = new Set<string>();
+        for (const d of this.delegations) {
+          if (d.payoutTxId) this.delegationPayoutTxIds.add(d.payoutTxId);
+        }
+
+        const docsById = new Map<string, DocumentRecord>();
+        for (const list of [docsCurr, docsPrev, docsNext]) {
+          for (const d of list || []) {
+            if (d?.id && !docsById.has(d.id)) {
+              docsById.set(d.id, d);
+            }
+          }
+        }
+        this.documents = Array.from(docsById.values());
+        this.operationsLoadedYear = year;
+      } catch (err) {
+        console.error('Failed to lazy-load section operations', err);
+      } finally {
+        if (this.operationsLoadPromise === loader) {
+          this.loadingOperations = false;
+          this.operationsLoadPromise = null;
+        }
+      }
+    })();
+
+    this.operationsLoadPromise = loader;
+    return loader;
   }
 
   get filteredSections(): SectionSubAccount[] {
@@ -460,7 +491,7 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
     await modal.present();
     const { data, role } = await modal.onWillDismiss();
     if (role === 'saved' || data?.savedDocument) {
-      await this.loadSectionsData(this.stateService.activeYear);
+      await this.loadSectionsData(this.stateService.activeYear, { silent: true });
     }
   }
 
@@ -471,6 +502,10 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
   toggleDrilldown(sectionId: string): void {
     this.expandedSectionId = this.expandedSectionId === sectionId ? null : sectionId;
     this.saveViewState();
+    if (this.expandedSectionId) {
+      const yr = this.activeLoadedYear ?? this.stateService.activeYear;
+      void this.ensureOperationsLoaded(yr);
+    }
   }
 
   getSectionUnifiedOperations(sectionCode: string): SectionDrilldownEntry[] {
@@ -722,7 +757,7 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
     this.desktopActiveSection = saved;
     this.highlightedSectionId = saved.id;
     this.scheduleClearHighlight();
-    void this.loadSectionsData(this.stateService.activeYear);
+    void this.loadSectionsData(this.stateService.activeYear, { silent: true });
   }
 
   async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
@@ -732,7 +767,7 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
     this.desktopActiveSection = undefined;
     this.clearHighlightNow();
     if (ev?.externalChanges) {
-      await this.loadSectionsData(this.stateService.activeYear);
+      await this.loadSectionsData(this.stateService.activeYear, { silent: true });
     }
   }
 
@@ -758,7 +793,7 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
     await modal.present();
     const { data, role } = await modal.onWillDismiss();
     if (role === 'saved' || data?.savedSection) {
-      await this.loadSectionsData(this.stateService.activeYear);
+      await this.loadSectionsData(this.stateService.activeYear, { silent: true });
     }
   }
 
@@ -798,7 +833,7 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
     await modal.present();
     const { data, role } = await modal.onWillDismiss();
     if (role === 'saved' || data?.savedSection) {
-      await this.loadSectionsData(this.stateService.activeYear);
+      await this.loadSectionsData(this.stateService.activeYear, { silent: true });
     }
   }
 
@@ -815,7 +850,6 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
 
     const loading = await this.loadingCtrl.create({ message: this.translate.instant('COMMON.SAVING') });
     await loading.present();
-    const hadTarget = Boolean(this.pendingTargetKey || this.highlightedSectionId);
     try {
       await this.financesService.saveSection(s);
       const toast = await this.toastCtrl.create({

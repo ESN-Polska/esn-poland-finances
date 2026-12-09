@@ -63,6 +63,21 @@ import { User } from '@models/user.model';
     </ion-header>
     <ion-content class="mappingsContent">
       <div class="maxWidthContainer">
+        <div class="tableResultsBar" *ngIf="users">
+          <span class="resultsCountText">
+            {{ 'COMMON.SHOWING_ITEMS_COUNT' | translate:{ current: filteredUsers.length, total: mappedUsersCount } }}
+          </span>
+          <button
+            *ngIf="hasActiveFilters"
+            type="button"
+            class="resetFiltersInlineBtn"
+            (click)="resetFilters()"
+          >
+            <ion-icon name="refresh-outline"></ion-icon>
+            <span>{{ 'COMMON.RESET_FILTERS' | translate }}</span>
+          </button>
+        </div>
+
         <ion-list class="aList">
           <ion-item *ngIf="loading && !users">
             <ion-label><ion-skeleton-text animated></ion-skeleton-text></ion-label>
@@ -153,6 +168,22 @@ export class UserRoleMappingsComponent implements OnInit {
     if (this.selectedCasPermission && !this.casPermissionOptions.includes(this.selectedCasPermission)) {
       this.selectedCasPermission = '';
     }
+  }
+
+  get mappedUsersCount(): number {
+    return (this.users || []).filter((user) =>
+      (user.roleAssignmentSources || []).some((source) => source.matchedExtendedRole !== 'manual')
+    ).length;
+  }
+
+  get hasActiveFilters(): boolean {
+    return !!this.search.trim() || !!this.selectedCasPermission;
+  }
+
+  resetFilters(): void {
+    this.search = '';
+    this.selectedCasPermission = '';
+    this.filterUsers();
   }
 
   filterUsers(): void {

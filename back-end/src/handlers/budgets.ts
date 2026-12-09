@@ -2,10 +2,17 @@ import { DynamoDB, HandledError, ResourceController } from 'idea-aws';
 import { AnnualBudget } from '../models/annual-budget.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
-import { applyLiveBudgetExecution } from '../services/budgetExecution';
+import { invalidateBudgetExecutionCache, loadOrComputeLiveBudgetExecution } from '../services/budgetExecutionCache';
 import { checkBudgetCodesAgainstSubledgers } from '../services/codeUniqueness';
 import { assertYearOpenForMutation } from '../services/closedYearGuard';
 import { applyCodeRenamesToBudgetRecord, cascadeYearCodeRenames, CodeRenamePair } from '../services/codeRenameCascade';
+import { escapeCsvCell } from '../utils/csv';
+import {
+  getAuthenticatedUser,
+  getNormalizedHttpMethod,
+  hasFinancesWriteAccess,
+  loadConfigurationsAndApplyPermissions
+} from '../services/controllerAuth';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
@@ -31,15 +38,6 @@ class BudgetsRC extends ResourceController {
     super(event, callback, { resourceId: 'year' });
   }
 
-  private getAuthenticatedUser(): User {
-    const userRaw = (this.event as any)?.requestContext?.authorizer?.lambda?.user || (this.event as any)?.user;
-    if (!userRaw) {
-      this.returnStatusCode = 401;
-      throw new HandledError('Unauthorized');
-    }
-    return new User(userRaw);
-  }
-
   private getYearParam(): number {
     const raw = (this.pathParameters as any)?.year || (this.queryParams as any)?.year || (this.body as any)?.year;
     const yr = parseInt(raw, 10);
@@ -47,26 +45,12 @@ class BudgetsRC extends ResourceController {
   }
 
   protected async checkAuthBeforeRequest(): Promise<void> {
-    this.user = this.getAuthenticatedUser();
+    this.user = getAuthenticatedUser(this.event, status => {
+      this.returnStatusCode = status;
+    });
+    this.configurations = await loadConfigurationsAndApplyPermissions(ddb, DDB_TABLES.configurations, this.user);
 
-    if (DDB_TABLES.configurations) {
-      const configsData = await ddb.get({
-        TableName: DDB_TABLES.configurations,
-        Key: { PK: Configurations.PK }
-      }).catch(() => null);
-      this.configurations = new Configurations(configsData || {});
-      User.applyConfigurationPermissions(this.user, this.configurations);
-    } else {
-      this.configurations = new Configurations();
-    }
-
-    const httpMethod = String(
-      this.httpMethod ||
-        (this.event as any)?.requestContext?.http?.method ||
-        (this.event as any)?.httpMethod ||
-        (this.event as any)?.requestContext?.httpMethod ||
-        ''
-    ).toUpperCase();
+    const httpMethod = getNormalizedHttpMethod(this.httpMethod, this.event);
     const isReadMethod = httpMethod === 'GET';
 
     const canView =
@@ -93,7 +77,7 @@ class BudgetsRC extends ResourceController {
 
     if (!isReadMethod) {
       const canEdit =
-        this.hasFullBudgetWriteAccess() ||
+        hasFinancesWriteAccess(this.user) ||
         (httpMethod === 'PUT' && this.hasConfigurationsFinancesWriteAccess());
 
       if (!canEdit) {
@@ -104,13 +88,7 @@ class BudgetsRC extends ResourceController {
   }
 
   private hasFullBudgetWriteAccess(): boolean {
-    if (!this.user) return false;
-    return (
-      this.user.isAdministrator ||
-      this.user.isManager ||
-      this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      this.user.hasPermission(AppPermission.FINANCES.PARENT)
-    );
+    return hasFinancesWriteAccess(this.user);
   }
 
   private hasConfigurationsFinancesWriteAccess(): boolean {
@@ -131,6 +109,10 @@ class BudgetsRC extends ResourceController {
 
   protected async getResource(): Promise<any> {
     const year = this.getYearParam();
+    const skipExecutionRaw = String((this.queryParams as any)?.skipExecution || '').toLowerCase();
+    const skipExecution = skipExecutionRaw === '1' || skipExecutionRaw === 'true';
+    const rawAsOf = String((this.queryParams as any)?.asOfDate || '').trim().substring(0, 10);
+    const asOfDate = /^\d{4}-\d{2}-\d{2}$/.test(rawAsOf) ? rawAsOf : undefined;
 
     const item = await ddb.get({
       TableName: DDB_TABLES.budgets,
@@ -139,7 +121,9 @@ class BudgetsRC extends ResourceController {
 
     if (item) {
       const budget = new AnnualBudget(item);
-      await applyLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
+      if (!skipExecution) {
+        await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations, asOfDate);
+      }
       return budget;
     }
 
@@ -207,6 +191,7 @@ class BudgetsRC extends ResourceController {
         TableName: DDB_TABLES.budgets,
         Item: budget
       });
+      await invalidateBudgetExecutionCache(ddb, DDB_TABLES, year);
       return budget;
     }
 
@@ -283,6 +268,10 @@ class BudgetsRC extends ResourceController {
       budget.amendments = [];
       budget.draftAmendment = null;
     } else if ((budget.status === 'ADOPTED' || budget.status === 'AMENDED') && budget.resolutionNumber) {
+      const preservedRemoved = Array.isArray(budget.draftRemovedPrevYearLines) && budget.draftRemovedPrevYearLines.length > 0
+        ? JSON.parse(JSON.stringify(budget.draftRemovedPrevYearLines))
+        : undefined;
+      budget.draftRemovedPrevYearLines = [];
       if (!budget.initialResolutionNumber) {
         budget.initialResolutionNumber = budget.resolutionNumber;
         budget.initialAdoptedDate = budget.adoptedDate;
@@ -295,7 +284,8 @@ class BudgetsRC extends ResourceController {
           'Initial budget adoption',
           '',
           undefined,
-          this.user?.userId || ''
+          this.user?.userId || '',
+          preservedRemoved
         );
       }
     }
@@ -326,7 +316,12 @@ class BudgetsRC extends ResourceController {
         excludeBudgetYear: year
       });
     }
-    await applyLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
+    await invalidateBudgetExecutionCache(
+      ddb,
+      DDB_TABLES,
+      rawRenames.length > 0 ? [year - 1, year, year + 1] : year
+    );
+    await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
     return budget;
   }
 
@@ -363,6 +358,7 @@ class BudgetsRC extends ResourceController {
         TableName: DDB_TABLES.budgets,
         Item: budget
       });
+      await invalidateBudgetExecutionCache(ddb, DDB_TABLES, year);
       return { success: true, budget };
     }
 
@@ -398,7 +394,7 @@ class BudgetsRC extends ResourceController {
       }
 
       const budget = new AnnualBudget(budgetData);
-      await applyLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
+      await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
       const payload = this.body;
       const newAmendment = payload.amendment || payload;
       const updatedCategories = payload.draftCategories || payload.updatedCategories;
@@ -427,6 +423,7 @@ class BudgetsRC extends ResourceController {
         TableName: DDB_TABLES.budgets,
         Item: budget
       });
+      await invalidateBudgetExecutionCache(ddb, DDB_TABLES, year);
       return budget;
     }
 
@@ -444,7 +441,7 @@ class BudgetsRC extends ResourceController {
       }
 
       const budget = new AnnualBudget(item);
-      await applyLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations, options?.asOfDate);
+      await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations, options?.asOfDate);
       const csvContent = this.generateBudgetCsv(budget, options);
       const filename = `budzet_${year}_${(options.type || 'wykonanie').toLowerCase()}.csv`;
 
@@ -465,22 +462,55 @@ class BudgetsRC extends ResourceController {
     const yr = budget.year;
     const delim = ';';
     const lines: string[] = [];
-    const escapeCsv = (val: any) => `"${String(val ?? '').replace(/"/g, '""').replace(/[\\r\\n]+/g, ' ')}"`;
+    const escapeCsv = escapeCsvCell;
     const formatNum = (num: any) => ((num || 0) as number).toFixed(2).replace('.', ',');
     const isExecution = options?.type === 'EXECUTION';
     const orgPl = this.configurations?.getBudgetOrganisation('pl') || 'ESN Polska';
 
+    const collectBudgetRows = (
+      items: any[],
+      catNum: number,
+      catName: string,
+      secType: string,
+      groupPath: string,
+      prefix: string,
+      buildLeafCells: (it: any, nodeNum: string) => string[]
+    ) => {
+      for (let idx = 0; idx < (items || []).length; idx++) {
+        const it = items[idx];
+        const nodeNum = `${prefix}.${idx + 1}`;
+        if ('code' in it && !Array.isArray(it.items)) {
+          lines.push([
+            escapeCsv(`${catNum} ${catName}`),
+            escapeCsv(secType),
+            escapeCsv(groupPath),
+            escapeCsv(nodeNum),
+            escapeCsv(it.code || ''),
+            escapeCsv(it.name?.pl || it.name?.en || ''),
+            ...buildLeafCells(it, nodeNum)
+          ].join(delim));
+        } else if (Array.isArray(it.items) || Array.isArray(it.lines)) {
+          const grpLabel = `${nodeNum} ${it.name?.pl || it.name?.en || ''}`;
+          const currentPath = groupPath ? `${groupPath} > ${grpLabel}` : grpLabel;
+          collectBudgetRows(it.items || it.lines || [], catNum, catName, secType, currentPath, nodeNum, buildLeafCells);
+        }
+      }
+    };
+
+    const appendResolutionHeader = () => {
+      if (!budget.resolutionNumber) return;
+      let dateClause = '';
+      if (budget.adoptedDate) {
+        const parts = budget.adoptedDate.split('-');
+        dateClause = parts.length === 3 && parts[0].length === 4 ? ` z dnia ${parts[2]}.${parts[1]}.${parts[0]}` : ` z dnia ${budget.adoptedDate}`;
+      }
+      lines.push(escapeCsv(`Uchwała WZD ${budget.resolutionNumber}${dateClause}`));
+    };
+
     if (isExecution) {
       lines.push(escapeCsv(`RAPORT Z WYKONANIA BUDŻETU ${orgPl.toUpperCase()} NA ROK ${yr}`));
       lines.push(escapeCsv(`Status: ${budget.status || 'DRAFT'}`));
-      if (budget.resolutionNumber) {
-        let dateClause = '';
-        if (budget.adoptedDate) {
-          const parts = budget.adoptedDate.split('-');
-          dateClause = parts.length === 3 && parts[0].length === 4 ? ` z dnia ${parts[2]}.${parts[1]}.${parts[0]}` : ` z dnia ${budget.adoptedDate}`;
-        }
-        lines.push(escapeCsv(`Uchwała WZD ${budget.resolutionNumber}${dateClause}`));
-      }
+      appendResolutionHeader();
       if (options.asOfDate) {
         lines.push(escapeCsv(`Stan na dzień: ${options.asOfDate}`));
       }
@@ -498,30 +528,10 @@ class BudgetsRC extends ResourceController {
         escapeCsv('Odchylenie [PLN]')
       ].join(delim));
 
-      const processItems = (items: any[], catNum: number, catName: string, secType: string, groupPath: string, prefix: string) => {
-        for (let idx = 0; idx < (items || []).length; idx++) {
-          const it = items[idx];
-          const nodeNum = `${prefix}.${idx + 1}`;
-          if ('code' in it && !Array.isArray(it.items)) {
-            const budgeted = it.plannedAmount ?? it.budgetedAmount ?? 0;
-            const actual = it.actualAmount || 0;
-            lines.push([
-              escapeCsv(`${catNum} ${catName}`),
-              escapeCsv(secType),
-              escapeCsv(groupPath),
-              escapeCsv(nodeNum),
-              escapeCsv(it.code || ''),
-              escapeCsv(it.name?.pl || it.name?.en || ''),
-              formatNum(budgeted),
-              formatNum(actual),
-              formatNum(actual - budgeted)
-            ].join(delim));
-          } else if (Array.isArray(it.items) || Array.isArray(it.lines)) {
-            const grpLabel = `${nodeNum} ${it.name?.pl || it.name?.en || ''}`;
-            const currentPath = groupPath ? `${groupPath} > ${grpLabel}` : grpLabel;
-            processItems(it.items || it.lines || [], catNum, catName, secType, currentPath, nodeNum);
-          }
-        }
+      const buildExecutionCells = (it: any) => {
+        const budgeted = it.plannedAmount ?? it.budgetedAmount ?? 0;
+        const actual = it.actualAmount || 0;
+        return [formatNum(budgeted), formatNum(actual), formatNum(actual - budgeted)];
       };
 
       for (let cIdx = 0; cIdx < (budget.categories || []).length; cIdx++) {
@@ -530,10 +540,10 @@ class BudgetsRC extends ResourceController {
         const catName = cat.name?.pl || cat.name?.en || `Kategoria ${catNum}`;
 
         if (cat.revenues && cat.revenues.enabled !== false && Array.isArray(cat.revenues.items)) {
-          processItems(cat.revenues.items, catNum, catName, 'Przychody', '', `${catNum}.A`);
+          collectBudgetRows(cat.revenues.items, catNum, catName, 'Przychody', '', `${catNum}.A`, buildExecutionCells);
         }
         if (cat.expenses && cat.expenses.enabled !== false && Array.isArray(cat.expenses.items)) {
-          processItems(cat.expenses.items, catNum, catName, 'Koszty', '', `${catNum}.B`);
+          collectBudgetRows(cat.expenses.items, catNum, catName, 'Koszty', '', `${catNum}.B`, buildExecutionCells);
         }
 
         // Category Subtotal row
@@ -556,14 +566,7 @@ class BudgetsRC extends ResourceController {
     } else {
       lines.push(escapeCsv(`PLAN BUDŻETU ${orgPl.toUpperCase()} NA ROK ${yr}`));
       lines.push(escapeCsv(`Status: ${budget.status || 'DRAFT'}`));
-      if (budget.resolutionNumber) {
-        let dateClause = '';
-        if (budget.adoptedDate) {
-          const parts = budget.adoptedDate.split('-');
-          dateClause = parts.length === 3 && parts[0].length === 4 ? ` z dnia ${parts[2]}.${parts[1]}.${parts[0]}` : ` z dnia ${budget.adoptedDate}`;
-        }
-        lines.push(escapeCsv(`Uchwała WZD ${budget.resolutionNumber}${dateClause}`));
-      }
+      appendResolutionHeader();
       lines.push('');
 
       lines.push([
@@ -577,29 +580,10 @@ class BudgetsRC extends ResourceController {
         escapeCsv('Opis')
       ].join(delim));
 
-      const processPlanItems = (items: any[], catNum: number, catName: string, secType: string, groupPath: string, prefix: string) => {
-        for (let idx = 0; idx < (items || []).length; idx++) {
-          const it = items[idx];
-          const nodeNum = `${prefix}.${idx + 1}`;
-          if ('code' in it && !Array.isArray(it.items)) {
-            const budgeted = it.plannedAmount ?? it.budgetedAmount ?? 0;
-            const desc = it.description?.pl || it.description?.en || (typeof it.description === 'string' ? it.description : '');
-            lines.push([
-              escapeCsv(`${catNum} ${catName}`),
-              escapeCsv(secType),
-              escapeCsv(groupPath),
-              escapeCsv(nodeNum),
-              escapeCsv(it.code || ''),
-              escapeCsv(it.name?.pl || it.name?.en || ''),
-              formatNum(budgeted),
-              escapeCsv(desc)
-            ].join(delim));
-          } else if (Array.isArray(it.items) || Array.isArray(it.lines)) {
-            const grpLabel = `${nodeNum} ${it.name?.pl || it.name?.en || ''}`;
-            const currentPath = groupPath ? `${groupPath} > ${grpLabel}` : grpLabel;
-            processPlanItems(it.items || it.lines || [], catNum, catName, secType, currentPath, nodeNum);
-          }
-        }
+      const buildPlanCells = (it: any) => {
+        const budgeted = it.plannedAmount ?? it.budgetedAmount ?? 0;
+        const desc = it.description?.pl || it.description?.en || (typeof it.description === 'string' ? it.description : '');
+        return [formatNum(budgeted), escapeCsv(desc)];
       };
 
       for (let cIdx = 0; cIdx < (budget.categories || []).length; cIdx++) {
@@ -608,10 +592,10 @@ class BudgetsRC extends ResourceController {
         const catName = cat.name?.pl || cat.name?.en || `Kategoria ${catNum}`;
 
         if (cat.revenues && cat.revenues.enabled !== false && Array.isArray(cat.revenues.items)) {
-          processPlanItems(cat.revenues.items, catNum, catName, 'Przychody', '', `${catNum}.A`);
+          collectBudgetRows(cat.revenues.items, catNum, catName, 'Przychody', '', `${catNum}.A`, buildPlanCells);
         }
         if (cat.expenses && cat.expenses.enabled !== false && Array.isArray(cat.expenses.items)) {
-          processPlanItems(cat.expenses.items, catNum, catName, 'Koszty', '', `${catNum}.B`);
+          collectBudgetRows(cat.expenses.items, catNum, catName, 'Koszty', '', `${catNum}.B`, buildPlanCells);
         }
 
         const catRev = cat.totalPlannedRevenue || 0;

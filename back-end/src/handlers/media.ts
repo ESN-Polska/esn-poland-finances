@@ -19,6 +19,12 @@ import {
   subledgerContainsS3Key
 } from '../services/attachmentCleanup';
 import { SIGNED_URL_GET_EXPIRES_SEC, signS3GetUrl } from '../services/s3SignedUrls';
+import {
+  canReadSubledgerType as canReadSubledgerTypeForUser,
+  getNormalizedHttpMethod,
+  hasAnyFinancesReadPermission as userHasAnyFinancesReadPermission,
+  loadConfigurationsAndApplyPermissions
+} from '../services/controllerAuth';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
@@ -50,23 +56,13 @@ class MediaRC extends ResourceController {
       : (null as any);
   }
 
-  private getHttpMethod(): string {
-    return String(
-      this.httpMethod ||
-        (this.event as any)?.requestContext?.http?.method ||
-        (this.event as any)?.httpMethod ||
-        (this.event as any)?.requestContext?.httpMethod ||
-        ''
-    ).toUpperCase();
-  }
-
   protected async checkAuthBeforeRequest(): Promise<void> {
     if (!this.user) {
       this.returnStatusCode = 401;
       throw new HandledError('Unauthorized');
     }
 
-    const method = this.getHttpMethod();
+    const method = getNormalizedHttpMethod(this.httpMethod, this.event);
     if (method === 'GET' || method === 'DELETE') {
       // Granular key/context authorization and unreferenced checks are enforced in getResources() / deleteResources()
       return;
@@ -119,7 +115,7 @@ class MediaRC extends ResourceController {
       throw new HandledError('Forbidden');
     }
 
-    const configurations = await this.loadConfigurations();
+    const configurations = await loadConfigurationsAndApplyPermissions(ddb, DDB_TABLES.configurations);
     const user = new User(this.user);
     User.applyConfigurationPermissions(user, configurations);
 
@@ -153,7 +149,7 @@ class MediaRC extends ResourceController {
       throw new HandledError('Forbidden');
     }
 
-    const configurations = await this.loadConfigurations();
+    const configurations = await loadConfigurationsAndApplyPermissions(ddb, DDB_TABLES.configurations);
     const deletedKeys = await cleanupUnreferencedAttachmentsFromS3({
       ddb,
       s3,
@@ -199,17 +195,6 @@ class MediaRC extends ResourceController {
     return signedURL;
   }
 
-  private async loadConfigurations(): Promise<Configurations> {
-    if (!DDB_TABLES.configurations) return new Configurations();
-    const configData = await ddb
-      .get({
-        TableName: DDB_TABLES.configurations,
-        Key: { PK: Configurations.PK }
-      })
-      .catch(() => null);
-    return new Configurations(configData || {});
-  }
-
   private hasFullFinancesView(user: User): boolean {
     return (
       user.isAdministrator ||
@@ -234,50 +219,10 @@ class MediaRC extends ResourceController {
     );
   }
 
-  private hasAnyFinancesReadPermission(user: User): boolean {
-    return [
-      AppPermission.FINANCES.PARENT,
-      AppPermission.FINANCES.VIEW,
-      AppPermission.FINANCES.MANAGE,
-      AppPermission.FINANCES.SUMMARY,
-      AppPermission.FINANCES.BUDGET,
-      AppPermission.FINANCES.DOCUMENTS,
-      AppPermission.FINANCES.FISCAL,
-      AppPermission.FINANCES.TRANSACTIONS,
-      AppPermission.FINANCES.SECTIONS,
-      AppPermission.FINANCES.SUB_BUDGETS,
-      AppPermission.FINANCES.ADVANCES,
-      AppPermission.FINANCES.DELEGATIONS,
-      AppPermission.FINANCES.INTERNAL,
-      AppPermission.FINANCES.DEPOSITS
-    ].some((p) => user.hasPermission(p));
-  }
-
   private canReadSubledgerType(user: User, subledgerType?: string): boolean {
-    const t = String(subledgerType || '').trim().toLowerCase();
-    switch (t) {
-      case 'reconciliation':
-        return (
-          user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
-          user.hasPermission(AppPermission.FINANCES.BUDGET)
-        );
-      case 'delegations':
-        return (
-          user.hasPermission(AppPermission.FINANCES.DELEGATIONS) ||
-          user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
-          user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
-          user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
-          user.hasPermission(AppPermission.FINANCES.BUDGET)
-        );
-      case 'compensations':
-        return (
-          user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
-          user.hasPermission(AppPermission.FINANCES.TRANSACTIONS) ||
-          user.hasPermission(AppPermission.FINANCES.BUDGET)
-        );
-      default:
-        return this.hasFullFinancesView(user);
-    }
+    return canReadSubledgerTypeForUser(user, subledgerType, {
+      defaultAllow: this.hasFullFinancesView(user)
+    });
   }
 
   private async assertCanReadProtectedKey(
@@ -424,7 +369,7 @@ class MediaRC extends ResourceController {
     if (contextType === 'closed_year') {
       const canReadClosedYears =
         this.hasFullFinancesView(user) ||
-        this.hasAnyFinancesReadPermission(user) ||
+        userHasAnyFinancesReadPermission(user) ||
         user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
         user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS);
       if (!canReadClosedYears || !closedYearsContainS3Key(configurations, s3Key)) {
@@ -507,7 +452,7 @@ class MediaRC extends ResourceController {
     }
 
     if (
-      (this.hasAnyFinancesReadPermission(user) ||
+      (userHasAnyFinancesReadPermission(user) ||
         user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
         user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)) &&
       closedYearsContainS3Key(configurations, s3Key)

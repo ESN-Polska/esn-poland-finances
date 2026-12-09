@@ -1,19 +1,22 @@
 import { Component, OnInit } from '@angular/core';
-import { ActionSheetController, ModalController, ToastController, ViewWillEnter } from '@ionic/angular';
+import { ActionSheetController, AlertController, ModalController, ToastController, ViewWillEnter } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { AppPermission, EmailTemplateTypes } from '@models/configurations.model';
-import { User } from '@models/user.model';
+import {
+  BankAccountCurrency,
+  getUserBankAccounts,
+  MAX_SAVED_BANK_ACCOUNTS,
+  User,
+  UserSavedBankAccount
+} from '@models/user.model';
 import { AppService } from '../../app.service';
 import { UsersService } from '../../common/users.service';
+import { copyTextToClipboard } from '../../utils/clipboard-utils';
 import {
-  formatDomesticAccount,
-  formatInternationalIban,
   formatIban,
-  formatSwift,
-  isValidDomesticAccount,
-  isValidInternationalIban,
-  isValidSwift
+  getAccountIbanSuffix
 } from '../../utils/bank-utils';
+import { BankAccountModalComponent } from './bankAccountModal.component';
 
 @Component({
   selector: 'app-profile-tab',
@@ -30,26 +33,27 @@ export class ProfilePage implements OnInit, ViewWillEnter {
     return this.app.getUserRoles(this.user, true);
   }
 
-  public activeCurrencyTab: 'PLN' | 'EUR' = 'PLN';
-
-  public plnBankDetails = {
-    accountHolderName: '',
-    accountHolderAddress: '',
-    iban: '',
-    swiftBic: ''
-  };
-  public plnBankAccountType: 'DOMESTIC' | 'INTERNATIONAL' = 'DOMESTIC';
-
-  public eurBankDetails = {
-    accountHolderName: '',
-    accountHolderAddress: '',
-    iban: '',
-    swiftBic: ''
-  };
-  public eurBankAccountType: 'DOMESTIC' | 'INTERNATIONAL' = 'DOMESTIC';
+  public activeCurrencyTab: BankAccountCurrency = 'PLN';
+  public savedAccounts: UserSavedBankAccount[] = [];
+  public readonly maxSavedBankAccounts = MAX_SAVED_BANK_ACCOUNTS;
 
   public isSaving = false;
-  public hasAttemptedSubmit = false;
+
+  public get plnAccounts(): UserSavedBankAccount[] {
+    return this.savedAccounts.filter(a => a.currency === 'PLN');
+  }
+
+  public get eurAccounts(): UserSavedBankAccount[] {
+    return this.savedAccounts.filter(a => a.currency === 'EUR');
+  }
+
+  public get activeAccounts(): UserSavedBankAccount[] {
+    return this.activeCurrencyTab === 'PLN' ? this.plnAccounts : this.eurAccounts;
+  }
+
+  public get canAddMoreAccounts(): boolean {
+    return this.savedAccounts.length < this.maxSavedBankAccounts;
+  }
 
   public disabledEmailNotifications: string[] = [];
   public enabledEmailNotifications: string[] = [];
@@ -132,6 +136,7 @@ export class ProfilePage implements OnInit, ViewWillEnter {
     public app: AppService,
     private usersService: UsersService,
     private actionSheetCtrl: ActionSheetController,
+    private alertCtrl: AlertController,
     private toastCtrl: ToastController,
     private modalCtrl: ModalController,
     private translate: TranslateService
@@ -153,7 +158,8 @@ export class ProfilePage implements OnInit, ViewWillEnter {
           text: this.translate.instant('SUPPORT.ACTION_SEND'),
           icon: 'mail-outline',
           handler: () => {
-            const appTitle = this.app.configurations?.getAppTitle(this.app.currentLanguage) || 'ESN Finances';
+            const appTitle =
+              this.app.configurations?.getAppTitle(this.app.currentLanguage) || 'ESN Poland Finances';
             const handle = this.user?.nickname || this.user?.preferredUsername || this.user?.userId;
             const userIdentifier = this.user ? `${this.user.getDisplayName()}${handle ? ` (${handle})` : ''}` : 'User';
             const subject = encodeURIComponent(`[${appTitle}] Support Request - ${userIdentifier}`);
@@ -164,15 +170,9 @@ export class ProfilePage implements OnInit, ViewWillEnter {
           text: this.translate.instant('SUPPORT.ACTION_COPY'),
           icon: 'copy-outline',
           handler: () => {
-            if (navigator?.clipboard?.writeText) {
-              navigator.clipboard.writeText(email).then(() => {
-                this.showToast('SUPPORT.EMAIL_COPIED', 'success');
-              }).catch(() => {
-                this.showToast('SUPPORT.EMAIL_COPIED', 'success');
-              });
-            } else {
+            void copyTextToClipboard(email).then(() => {
               this.showToast('SUPPORT.EMAIL_COPIED', 'success');
-            }
+            });
           }
         },
         {
@@ -196,33 +196,7 @@ export class ProfilePage implements OnInit, ViewWillEnter {
   }
 
   private populateBankDetails(saved: any): void {
-    if (!saved) return;
-    if (saved.pln) {
-      this.plnBankAccountType =
-        saved.pln.accountType ||
-        (saved.pln.swiftBic || (saved.pln.iban && /^[A-Za-z]{2}/.test(saved.pln.iban.trim()) && !saved.pln.iban.trim().toUpperCase().startsWith('PL'))
-          ? 'INTERNATIONAL'
-          : 'DOMESTIC');
-      this.plnBankDetails = {
-        accountHolderName: saved.pln.accountHolderName || '',
-        accountHolderAddress: saved.pln.accountHolderAddress || '',
-        iban: this.formatIban(saved.pln.iban || '', this.plnBankAccountType),
-        swiftBic: saved.pln.swiftBic || ''
-      };
-    }
-    if (saved.eur) {
-      this.eurBankAccountType =
-        saved.eur.accountType ||
-        (saved.eur.swiftBic || (saved.eur.iban && /^[A-Za-z]{2}/.test(saved.eur.iban.trim()) && !saved.eur.iban.trim().toUpperCase().startsWith('PL'))
-          ? 'INTERNATIONAL'
-          : 'DOMESTIC');
-      this.eurBankDetails = {
-        accountHolderName: saved.eur.accountHolderName || '',
-        accountHolderAddress: saved.eur.accountHolderAddress || '',
-        iban: this.formatIban(saved.eur.iban || '', this.eurBankAccountType),
-        swiftBic: saved.eur.swiftBic || ''
-      };
-    }
+    this.savedAccounts = getUserBankAccounts(saved);
   }
 
   public async ngOnInit(): Promise<void> {
@@ -234,18 +208,7 @@ export class ProfilePage implements OnInit, ViewWillEnter {
   }
 
   public async loadProfileData(): Promise<void> {
-    this.plnBankDetails = {
-      accountHolderName: '',
-      accountHolderAddress: '',
-      iban: '',
-      swiftBic: ''
-    };
-    this.eurBankDetails = {
-      accountHolderName: '',
-      accountHolderAddress: '',
-      iban: '',
-      swiftBic: ''
-    };
+    this.savedAccounts = [];
     this.disabledEmailNotifications = [];
     this.enabledEmailNotifications = [];
 
@@ -274,19 +237,10 @@ export class ProfilePage implements OnInit, ViewWillEnter {
             if (freshUser.enabledEmailNotifications) {
               this.enabledEmailNotifications = [...freshUser.enabledEmailNotifications];
             }
-            if (freshUser.defaultBankDetails) {
-              this.populateBankDetails(freshUser.defaultBankDetails);
-            }
+            this.populateBankDetails(freshUser.defaultBankDetails);
             this.app.updateCurrentUserRecord(freshUser);
           }
         }).catch(() => {});
-      }
-
-      if (!this.plnBankDetails.accountHolderName) {
-        this.plnBankDetails.accountHolderName = this.user.getDisplayName();
-      }
-      if (!this.eurBankDetails.accountHolderName) {
-        this.eurBankDetails.accountHolderName = this.user.getDisplayName();
       }
     }
   }
@@ -389,196 +343,153 @@ export class ProfilePage implements OnInit, ViewWillEnter {
     }
   }
 
-  public setPlnBankAccountType(type: 'DOMESTIC' | 'INTERNATIONAL'): void {
-    this.plnBankAccountType = type;
-    if (type === 'DOMESTIC') {
-      this.plnBankDetails.swiftBic = '';
+  public getAccountType(account: UserSavedBankAccount): 'DOMESTIC' | 'INTERNATIONAL' {
+    if (account.accountType === 'DOMESTIC' || account.accountType === 'INTERNATIONAL') {
+      return account.accountType;
     }
-    if (this.plnBankDetails.iban) {
-      this.plnBankDetails.iban = this.formatIban(this.plnBankDetails.iban, type);
+    const cleanIban = (account.iban || '').replace(/\s+/g, '').toUpperCase();
+    return account.swiftBic || (/^[A-Z]{2}/.test(cleanIban) && !cleanIban.startsWith('PL'))
+      ? 'INTERNATIONAL'
+      : 'DOMESTIC';
+  }
+
+  public formatAccountIban(account: UserSavedBankAccount): string {
+    return formatIban(account.iban || '', this.getAccountType(account));
+  }
+
+  public getAccountDisplayTitle(account: UserSavedBankAccount): string {
+    if (account.label?.trim()) {
+      return account.label.trim();
     }
-  }
-
-  public setEurBankAccountType(type: 'DOMESTIC' | 'INTERNATIONAL'): void {
-    this.eurBankAccountType = type;
-    if (type === 'DOMESTIC') {
-      this.eurBankDetails.swiftBic = '';
+    if (account.accountHolderName?.trim()) {
+      return account.accountHolderName.trim();
     }
-    if (this.eurBankDetails.iban) {
-      this.eurBankDetails.iban = this.formatIban(this.eurBankDetails.iban, type);
-    }
+    const base = this.translate.instant(account.currency === 'EUR' ? 'PROFILE.EUR_ACCOUNT' : 'PROFILE.PLN_ACCOUNT');
+    const suffix = getAccountIbanSuffix(account.iban);
+    return suffix ? `${base} (${suffix})` : base;
   }
 
-  public formatDomesticAccount(value: string): string {
-    return formatDomesticAccount(value);
-  }
-
-  public formatInternationalIban(value: string): string {
-    return formatInternationalIban(value);
-  }
-
-  public formatSwift(value: string): string {
-    return formatSwift(value);
-  }
-
-  public formatIban(value: string, forceType?: 'DOMESTIC' | 'INTERNATIONAL'): string {
-    return formatIban(value, forceType || this.plnBankAccountType);
-  }
-
-  public onPlnIbanInput(event: any): void {
-    const raw = event.target?.value || '';
-    this.plnBankDetails.iban = this.plnBankAccountType === 'DOMESTIC'
-      ? this.formatDomesticAccount(raw)
-      : this.formatInternationalIban(raw);
-  }
-
-  public onEurIbanInput(event: any): void {
-    const raw = event.target?.value || '';
-    this.eurBankDetails.iban = this.eurBankAccountType === 'DOMESTIC'
-      ? this.formatDomesticAccount(raw)
-      : this.formatInternationalIban(raw);
-  }
-
-  public onPlnSwiftInput(event: any): void {
-    const raw = event.target?.value || '';
-    this.plnBankDetails.swiftBic = this.formatSwift(raw);
-  }
-
-  public onEurSwiftInput(event: any): void {
-    const raw = event.target?.value || '';
-    this.eurBankDetails.swiftBic = this.formatSwift(raw);
-  }
-
-  public isValidDomesticAccount(val: string | undefined): boolean {
-    return isValidDomesticAccount(val);
-  }
-
-  public isValidInternationalIban(val: string | undefined): boolean {
-    return isValidInternationalIban(val);
-  }
-
-  public isValidSwift(val: string | undefined): boolean {
-    return isValidSwift(val);
-  }
-
-  public isPlnFieldInvalid(field: string): boolean {
-    if (!this.hasAttemptedSubmit) return false;
-    switch (field) {
-      case 'accountHolderName':
-        return false;
-      case 'accountHolderAddress':
-        return false;
-      case 'iban':
-        if (!this.plnBankDetails.iban?.trim()) return false;
-        return this.plnBankAccountType === 'DOMESTIC'
-          ? !this.isValidDomesticAccount(this.plnBankDetails.iban)
-          : !this.isValidInternationalIban(this.plnBankDetails.iban);
-      case 'swiftBic':
-        if (!this.plnBankDetails.swiftBic?.trim()) return false;
-        return this.plnBankAccountType === 'INTERNATIONAL' && !this.isValidSwift(this.plnBankDetails.swiftBic);
-      default:
-        return false;
-    }
-  }
-
-  public isEurFieldInvalid(field: string): boolean {
-    if (!this.hasAttemptedSubmit) return false;
-    switch (field) {
-      case 'accountHolderName':
-        return false;
-      case 'accountHolderAddress':
-        return false;
-      case 'iban':
-        if (!this.eurBankDetails.iban?.trim()) return false;
-        return this.eurBankAccountType === 'DOMESTIC'
-          ? !this.isValidDomesticAccount(this.eurBankDetails.iban)
-          : !this.isValidInternationalIban(this.eurBankDetails.iban);
-      case 'swiftBic':
-        if (this.eurBankAccountType !== 'INTERNATIONAL' || !this.eurBankDetails.swiftBic?.trim()) return false;
-        return !this.isValidSwift(this.eurBankDetails.swiftBic);
-      default:
-        return false;
-    }
-  }
-
-  public async saveBankDetails(): Promise<void> {
-    this.hasAttemptedSubmit = true;
-
-    // Validate PLN formats if filled
-    const isPlnIbanInvalid = this.isPlnFieldInvalid('iban');
-    const isPlnSwiftInvalid = this.isPlnFieldInvalid('swiftBic');
-
-    if (isPlnIbanInvalid || isPlnSwiftInvalid) {
-      this.activeCurrencyTab = 'PLN';
-      await this.showToast('REQUESTS.VALIDATION.INVALID_IBAN', 'warning');
-      this.scrollToInvalid();
+  public async openAddAccountModal(currency?: BankAccountCurrency): Promise<void> {
+    if (this.isSaving) return;
+    if (!this.canAddMoreAccounts) {
+      await this.showToast('PROFILE.BANK_ACCOUNTS_LIMIT_REACHED', 'warning');
       return;
     }
 
-    // Validate EUR formats if filled
-    const isEurIbanInvalid = this.isEurFieldInvalid('iban');
-    const isEurSwiftInvalid = this.isEurFieldInvalid('swiftBic');
+    const targetCurrency = currency || this.activeCurrencyTab;
+    const modal = await this.modalCtrl.create({
+      component: BankAccountModalComponent,
+      componentProps: {
+        currency: targetCurrency,
+        defaultHolderName: this.user?.getDisplayName() || '',
+        isFirstForCurrency: (targetCurrency === 'PLN' ? this.plnAccounts.length : this.eurAccounts.length) === 0,
+        existingCountByCurrency: {
+          PLN: this.plnAccounts.length,
+          EUR: this.eurAccounts.length
+        }
+      }
+    });
+    await modal.present();
 
-    if (isEurIbanInvalid || isEurSwiftInvalid) {
-      this.activeCurrencyTab = 'EUR';
-      await this.showToast('REQUESTS.VALIDATION.INVALID_IBAN', 'warning');
-      this.scrollToInvalid();
-      return;
+    const { data, role } = await modal.onDidDismiss();
+    if (role !== 'save' || !data?.account) return;
+
+    const newAccount: UserSavedBankAccount = data.account;
+    const nextAccounts = this.savedAccounts.map(acc =>
+      newAccount.isDefault && acc.currency === newAccount.currency
+        ? { ...acc, isDefault: false }
+        : { ...acc }
+    );
+    nextAccounts.push(newAccount);
+
+    this.activeCurrencyTab = newAccount.currency;
+    await this.persistBankAccounts(nextAccounts, 'PROFILE.BANK_ACCOUNT_ADDED');
+  }
+
+  public async openEditAccountModal(account: UserSavedBankAccount): Promise<void> {
+    if (this.isSaving) return;
+
+    const modal = await this.modalCtrl.create({
+      component: BankAccountModalComponent,
+      componentProps: {
+        currency: account.currency,
+        account: { ...account },
+        defaultHolderName: this.user?.getDisplayName() || '',
+        isFirstForCurrency: false,
+        existingCountByCurrency: {
+          PLN: this.plnAccounts.length,
+          EUR: this.eurAccounts.length
+        }
+      }
+    });
+    await modal.present();
+
+    const { data, role } = await modal.onDidDismiss();
+    if (role !== 'save' || !data?.account) return;
+
+    const updatedAccount: UserSavedBankAccount = data.account;
+    const nextAccounts = this.savedAccounts.map(acc => {
+      if (acc.id === updatedAccount.id) {
+        return updatedAccount;
+      }
+      if (updatedAccount.isDefault && acc.currency === updatedAccount.currency) {
+        return { ...acc, isDefault: false };
+      }
+      return { ...acc };
+    });
+
+    this.activeCurrencyTab = updatedAccount.currency;
+    await this.persistBankAccounts(nextAccounts, 'PROFILE.BANK_SAVED_SUCCESS');
+  }
+
+  public async confirmDeleteAccount(account: UserSavedBankAccount): Promise<void> {
+    if (this.isSaving) return;
+
+    const title = this.getAccountDisplayTitle(account);
+    const suffix = getAccountIbanSuffix(account.iban);
+    const labelWithSuffix = suffix && !title.includes(suffix) ? `${title} (${suffix})` : title;
+
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('PROFILE.BANK_DELETE_TITLE'),
+      message: this.translate.instant('PROFILE.BANK_DELETE_CONFIRM', { account: labelWithSuffix }),
+      buttons: [
+        {
+          text: this.translate.instant('COMMON.CANCEL'),
+          role: 'cancel'
+        },
+        {
+          text: this.translate.instant('COMMON.DELETE'),
+          role: 'destructive',
+          handler: () => {
+            const nextAccounts = this.savedAccounts.filter(a => a.id !== account.id);
+            void this.persistBankAccounts(nextAccounts, 'PROFILE.BANK_ACCOUNT_DELETED');
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  public async copyAccountIban(account: UserSavedBankAccount): Promise<void> {
+    if (!account.iban) return;
+    try {
+      await copyTextToClipboard(account.iban.replace(/\s+/g, ''));
+      await this.showToast('REQUESTS.PAYOUTS.COPIED', 'success');
+    } catch {
+      await this.showToast('REQUESTS.PAYOUTS.COPY_FAILED', 'danger');
     }
+  }
 
-    if (this.plnBankAccountType === 'DOMESTIC') {
-      this.plnBankDetails.swiftBic = '';
-    }
-    if (this.eurBankAccountType === 'DOMESTIC') {
-      this.eurBankDetails.swiftBic = '';
-    }
-
-    const hasAnyPlnField =
-      !!this.plnBankDetails.accountHolderName?.trim() ||
-      !!this.plnBankDetails.accountHolderAddress?.trim() ||
-      !!this.plnBankDetails.iban?.trim() ||
-      !!this.plnBankDetails.swiftBic?.trim() ||
-      this.plnBankAccountType === 'INTERNATIONAL';
-
-    const hasAnyEurField =
-      !!this.eurBankDetails.accountHolderName?.trim() ||
-      !!this.eurBankDetails.accountHolderAddress?.trim() ||
-      !!this.eurBankDetails.iban?.trim() ||
-      !!this.eurBankDetails.swiftBic?.trim() ||
-      this.eurBankAccountType === 'INTERNATIONAL';
-
-    const bankPayload: any = (hasAnyPlnField || hasAnyEurField) ? {
-      pln: hasAnyPlnField ? {
-        accountHolderName: this.plnBankDetails.accountHolderName?.trim() || '',
-        accountHolderAddress: this.plnBankDetails.accountHolderAddress?.trim() || '',
-        iban: (this.plnBankDetails.iban || '').replace(/\s+/g, '').toUpperCase(),
-        swiftBic: this.plnBankAccountType === 'INTERNATIONAL' ? (this.plnBankDetails.swiftBic?.trim().toUpperCase() || '') : '',
-        accountType: this.plnBankAccountType
-      } : undefined,
-      eur: hasAnyEurField ? {
-        accountHolderName: this.eurBankDetails.accountHolderName?.trim() || '',
-        accountHolderAddress: this.eurBankDetails.accountHolderAddress?.trim() || '',
-        iban: (this.eurBankDetails.iban || '').replace(/\s+/g, '').toUpperCase(),
-        swiftBic: this.eurBankAccountType === 'INTERNATIONAL' ? (this.eurBankDetails.swiftBic?.trim().toUpperCase() || '') : '',
-        accountType: this.eurBankAccountType
-      } : undefined
-    } : null;
-
-    const userId = this.user?.userId;
-    if (!userId) return;
-
+  private async persistBankAccounts(nextAccounts: UserSavedBankAccount[], successToastKey: string): Promise<void> {
+    const previousAccounts = [...this.savedAccounts];
     this.isSaving = true;
     try {
-      const updatedUser = await this.usersService.updateDefaultBankDetails(userId, bankPayload);
-      if (updatedUser) {
-        await this.app.updateCurrentUserRecord(updatedUser);
-      } else {
-        await this.app.saveDefaultBankDetails(bankPayload);
-      }
-      this.hasAttemptedSubmit = false;
-      await this.showToast('PROFILE.BANK_SAVED_SUCCESS', 'success');
-    } catch (err: any) {
-      console.error('Failed to save bank details on server', err);
+      const updatedDetails = await this.app.saveBankAccounts(nextAccounts);
+      this.savedAccounts = getUserBankAccounts(updatedDetails);
+      await this.showToast(successToastKey, 'success');
+    } catch (err) {
+      console.error('Failed to save bank accounts on server', err);
+      this.savedAccounts = previousAccounts;
       await this.showToast('PROFILE.BANK_SAVE_FAILED', 'danger');
     } finally {
       this.isSaving = false;
@@ -653,15 +564,6 @@ export class ProfilePage implements OnInit, ViewWillEnter {
     } finally {
       this.isSavingOrigin = false;
     }
-  }
-
-  private scrollToInvalid(): void {
-    setTimeout(() => {
-      const firstInvalid = document.querySelector('.is-invalid');
-      if (firstInvalid) {
-        firstInvalid.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-    }, 100);
   }
 
   private async showToast(messageKey: string, color: string): Promise<void> {

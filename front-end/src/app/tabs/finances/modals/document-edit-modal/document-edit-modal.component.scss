@@ -844,6 +844,7 @@
       border-radius: 8px;
       border: 1px solid rgba(14, 165, 233, 0.28);
       background: var(--ion-card-background, #ffffff);
+      min-width: 0;
 
       &.highConfidence {
         border-color: rgba(16, 185, 129, 0.48);
@@ -852,6 +853,7 @@
       .damMain {
         min-width: 0;
         flex: 1;
+        overflow: hidden;
         display: flex;
         flex-direction: column;
         gap: 3px;
@@ -865,6 +867,11 @@
       }
 
       .damConfPill {
+        display: inline-flex;
+        align-items: center;
+        min-height: 20px;
+        line-height: 1.1;
+        white-space: nowrap;
         font-size: 0.66rem;
         font-weight: 800;
         padding: 2px 7px;
@@ -881,11 +888,21 @@
       .damChip {
         display: inline-flex;
         align-items: center;
-        gap: 3px;
+        gap: 4px;
+        min-height: 20px;
+        line-height: 1.1;
+        white-space: nowrap;
         font-size: 0.66rem;
         font-weight: 700;
         padding: 2px 7px;
         border-radius: 999px;
+
+        ion-icon {
+          width: 12px;
+          height: 12px;
+          font-size: 12px;
+          flex-shrink: 0;
+        }
 
         &.exact {
           background: rgba(34, 197, 94, 0.16);
@@ -937,6 +954,19 @@
         align-items: center;
         gap: 8px;
         flex-shrink: 0;
+
+        ion-button {
+          margin: 0;
+          min-width: 88px;
+          min-height: 30px;
+          flex-shrink: 0;
+
+          ion-icon {
+            width: 14px;
+            height: 14px;
+            font-size: 14px;
+          }
+        }
 
         .damAmounts {
           display: flex;
@@ -1265,12 +1295,20 @@
   }
 
   .compNumPill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     font-family: monospace;
     font-weight: 700;
-    padding: 1px 6px;
+    padding: 2px 7px;
     border-radius: 4px;
     background: rgba(13, 148, 136, 0.14);
     color: #0f766e;
+
+    ion-icon {
+      font-size: 0.95rem;
+      flex-shrink: 0;
+    }
   }
 
   .compDate,
@@ -1764,8 +1802,13 @@
       flex: 1 1 100%;
     }
   }
+}
 
-  .inboxWarnBanner {
+.standaloneDupWrap {
+  margin-bottom: 10px;
+}
+
+.inboxWarnBanner {
     display: flex;
     align-items: flex-start;
     gap: 7px;
@@ -1844,7 +1887,6 @@
       }
     }
   }
-}
 
 :host-context(body.dark),
 body.dark {
@@ -2256,25 +2298,25 @@ body.dark {
       &.primary { color: #38bdf8; }
       &.danger { color: #f87171; }
     }
+  }
 
-    .inboxWarnBanner {
-      &.dup,
-      &.closed {
-        color: #fbbf24;
-      }
-      &.info {
-        color: #38bdf8;
-      }
+  .inboxWarnBanner {
+    &.dup,
+    &.closed {
+      color: #fbbf24;
+    }
+    &.info {
+      color: #38bdf8;
+    }
 
-      .dupJumpBtn {
-        border-color: rgba(251, 191, 36, 0.4);
-        background: rgba(245, 158, 11, 0.16);
-        color: #fde68a;
+    .dupJumpBtn {
+      border-color: rgba(251, 191, 36, 0.4);
+      background: rgba(245, 158, 11, 0.16);
+      color: #fde68a;
 
-        &:hover {
-          background: rgba(245, 158, 11, 0.28);
-          border-color: rgba(251, 191, 36, 0.7);
-        }
+      &:hover {
+        background: rgba(245, 158, 11, 0.28);
+        border-color: rgba(251, 191, 36, 0.7);
       }
     }
   }

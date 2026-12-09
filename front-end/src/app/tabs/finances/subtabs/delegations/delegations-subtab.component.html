@@ -258,6 +258,22 @@
       </div>
     </div>
 
+    <!-- Table Meta Bar (Count & Reset Filters) -->
+    <div class="tableResultsBar">
+      <span class="resultsCountText">
+        {{ 'COMMON.SHOWING_ITEMS_COUNT' | translate:{ current: filteredDelegations.length, total: delegations.length } }}
+      </span>
+      <button
+        *ngIf="hasActiveFilters"
+        type="button"
+        class="resetFiltersInlineBtn"
+        (click)="resetFilters()"
+      >
+        <ion-icon name="refresh-outline"></ion-icon>
+        <span>{{ 'COMMON.RESET_FILTERS' | translate }}</span>
+      </button>
+    </div>
+
     <!-- Table Card -->
     <div class="tableCard">
       <div class="tableWrapper" *ngIf="pagedDelegations.length > 0">
@@ -342,32 +358,33 @@
               <td style="text-align: right; font-weight: 800; white-space: nowrap">
                 {{ (del.totalSettledAmount || del.requestedTotalAmount || 0) | financeNumber:{ currency: 'PLN' } }}
               </td>
-              <td style="text-align: center" (click)="$event.stopPropagation()">
+              <td style="text-align: center">
                 <a
                   *ngIf="del.delegationFormAttachment?.url || del.delegationFormAttachment?.s3Key"
-                  [href]="del.delegationFormAttachment!.url"
+                  [href]="del.delegationFormAttachment!.url || null"
                   [appProtectedAttachment]="del.delegationFormAttachment"
                   attachmentContextType="subledger"
                   [attachmentContextId]="del.id"
                   target="_blank"
                   rel="noopener noreferrer"
                   class="pdfIconBtn"
+                  (click)="$event.stopPropagation()"
                   [title]="del.delegationFormAttachment!.fileName || ('FINANCES.DELEGATIONS.OPEN_PDF' | translate)"
                 >
                   <ion-icon name="document-text-outline"></ion-icon>
                 </a>
                 <span *ngIf="!del.delegationFormAttachment?.url && !del.delegationFormAttachment?.s3Key" class="mutedDash">—</span>
               </td>
-              <td (click)="$event.stopPropagation()">
+              <td>
                 <button
                   *ngIf="del.payoutTxId; else noLinkedTxTpl"
                   type="button"
                   class="linkedTxBtn"
                   (click)="jumpToTransaction(del.payoutTxId, $event)"
-                  [title]="getLinkedTransaction(del.payoutTxId)?.transferTitle || del.payoutTxId"
+                  [title]="getLinkedTransaction(del.payoutTxId, del.payoutTxSummary)?.transferTitle || del.payoutTxId"
                 >
                   <ion-icon name="swap-horizontal-outline"></ion-icon>
-                  <span *ngIf="getLinkedTransaction(del.payoutTxId) as ltx; else rawTxIdTpl">
+                  <span *ngIf="getLinkedTransaction(del.payoutTxId, del.payoutTxSummary) as ltx; else rawTxIdTpl">
                     {{ ltx.bookingDate | appDate }}<ng-container *ngIf="shouldShowLinkedTxAmount(del, ltx)"> ({{ ltx.amount | financeNumber:{ currency: ltx.currency || 'PLN' } }})</ng-container>
                   </span>
                   <ng-template #rawTxIdTpl>{{ del.payoutTxId | slice:0:12 }}...</ng-template>
@@ -413,7 +430,9 @@
       ></app-table-pagination>
 
       <div class="emptyState" *ngIf="pagedDelegations.length === 0">
-        <p>{{ 'FINANCES.DELEGATIONS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
+        <ion-icon [name]="hasActiveFilters ? 'search-outline' : 'airplane-outline'"></ion-icon>
+        <p *ngIf="!hasActiveFilters">{{ 'FINANCES.DELEGATIONS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
+        <p *ngIf="hasActiveFilters">{{ 'COMMON.NO_SEARCH_RESULTS' | translate }}</p>
       </div>
     </div>
   </ng-template>

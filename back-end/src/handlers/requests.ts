@@ -2,14 +2,29 @@ import { DynamoDB, HandledError, ResourceController, S3, SES } from 'idea-aws';
 import { SESv2Client, SendEmailCommand as SESv2SendEmailCommand } from '@aws-sdk/client-sesv2';
 import { randomUUID } from 'crypto';
 import { FinancialRequest } from '../models/financial-request.model';
-import { AppPermission, Configurations, EmailTemplates, EmailTemplateTypes, formatSenderName } from '../models/configurations.model';
+import {
+  DEFAULT_REQUESTS_CONFIGURATIONS,
+  AppPermission,
+  Configurations,
+  EmailTemplates,
+  EmailTemplateTypes,
+  formatSenderName
+} from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { isEmailInBlockList } from './sesNotifications';
 import { findCountryMatch, getCountriesLibrary } from '../services/esnCountries';
 import { parseSesRenderedTemplate, ParsedSesRenderedTemplate } from '../services/sesRenderedTemplateParser';
 import { resolveRequestEmailLanguage, resolveRequestThreadSubject } from '../services/requestEmailLanguage';
 import { cleanupRemovedAttachmentsFromS3 } from '../services/attachmentCleanup';
+import { getAuthenticatedUser } from '../services/controllerAuth';
+import { getDdbRecordOrNull, isDdbNotFoundError, toPlainObject } from '../utils/ddbHelpers';
 import { signS3GetUrl } from '../services/s3SignedUrls';
+import {
+  DEFAULT_SES_TEMPLATE_SUBJECTS,
+  ensureSesTemplateExists,
+  getSESTemplateName,
+  resolveEmailLogoUrl
+} from '../services/sesTemplates';
 
 const STAGE = process.env.STAGE || 'dev';
 const APP_DOMAIN = process.env.APP_DOMAIN || 'finances.esn-poland.link';
@@ -74,7 +89,9 @@ class RequestsHandler extends ResourceController {
    * GET /requests or GET /requests/{id}
    */
   protected async getResources(): Promise<any> {
-    const user = this.getAuthenticatedUser();
+    const user = getAuthenticatedUser(this.event, status => {
+      this.returnStatusCode = status;
+    });
     const canViewAll =
       user.isAdministrator ||
       user.isManager ||
@@ -89,10 +106,10 @@ class RequestsHandler extends ResourceController {
 
     if (requestId) {
       const decodedId = requestId;
-      const raw = await ddb.get({
+      const raw = await getDdbRecordOrNull(ddb, {
         TableName: DDB_TABLES.requests,
         Key: { requestId: decodedId }
-      }).catch(() => null);
+      });
 
       if (!raw) {
         throw new HandledError('Request not found');
@@ -131,14 +148,17 @@ class RequestsHandler extends ResourceController {
 
       let targetUserRecord: any = null;
       if (DDB_TABLES.users) {
-        targetUserRecord = await ddb.get({ TableName: DDB_TABLES.users, Key: { userId: targetParam } }).catch(() => null);
+        targetUserRecord = await getDdbRecordOrNull(ddb, {
+          TableName: DDB_TABLES.users,
+          Key: { userId: targetParam }
+        });
         if (!targetUserRecord) {
           const nickItems = await ddb.scan({
             TableName: DDB_TABLES.users,
             FilterExpression: '#nick = :n OR #pref = :n',
             ExpressionAttributeNames: { '#nick': 'nickname', '#pref': 'preferredUsername' },
             ExpressionAttributeValues: { ':n': targetParam }
-          }).catch(() => null);
+          });
           if (nickItems && nickItems.length > 0) {
             targetUserRecord = nickItems[0];
           }
@@ -171,55 +191,11 @@ class RequestsHandler extends ResourceController {
       const includeDrafts = this.queryParams?.includeDrafts === 'true' && isTargetSelf;
       const candidateUserIds = Array.from(new Set(targetIdsToCheck));
 
-      try {
-        const queryPromises = candidateUserIds.map(uid =>
-          ddb.query({
-            TableName: DDB_TABLES.requests,
-            IndexName: 'byUser',
-            KeyConditionExpression: 'userId = :uid',
-            ExpressionAttributeValues: {
-              ':uid': uid
-            },
-            ScanIndexForward: false
-          }).catch(err => {
-            this.logger.warn(`Failed to query requests by index for target user ID ${uid}`, err);
-            return [] as any[];
-          })
-        );
-
-        const queryResults = await Promise.all(queryPromises);
-        const itemsMap = new Map<string, any>();
-        for (const res of queryResults) {
-          if (Array.isArray(res)) {
-            for (const item of res) {
-              if (item?.requestId && !itemsMap.has(item.requestId)) {
-                itemsMap.set(item.requestId, item);
-              }
-            }
-          }
-        }
-
-        return Array.from(itemsMap.values())
-          .filter((x: any) => includeDrafts || x.status !== 'DRAFT')
-          .map((x: any) => new FinancialRequest(x))
-          .sort((a: FinancialRequest, b: FinancialRequest) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-      } catch (err) {
-        this.logger.error('Failed to query target user requests by index', err);
-        const targetOwner = {
-          userId: targetUserRecord?.userId || targetParam,
-          nickname: targetUserRecord?.nickname || targetParam,
-          preferredUsername: targetUserRecord?.preferredUsername || targetParam,
-          email: targetUserRecord?.email
-        };
-        const items: any[] = await ddb.scan({
-          TableName: DDB_TABLES.requests
-        });
-        return items
-          .filter((x: any) => includeDrafts || x.status !== 'DRAFT')
-          .map((x: any) => new FinancialRequest(x))
-          .filter((r: FinancialRequest) => r.isOwnedBy(targetOwner))
-          .sort((a: FinancialRequest, b: FinancialRequest) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-      }
+      const rawItems = await this.queryRequestsByCandidateUserIds(candidateUserIds);
+      return rawItems
+        .filter((x: any) => includeDrafts || x.status !== 'DRAFT')
+        .map((x: any) => new FinancialRequest(x))
+        .sort((a: FinancialRequest, b: FinancialRequest) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     }
 
     // List current user's requests using GSI across canonical and legacy user IDs
@@ -230,49 +206,44 @@ class RequestsHandler extends ResourceController {
       ...(!user.isGuest ? [user.email?.toLowerCase()] : [])
     ].filter(Boolean))) as string[];
 
-    try {
-      const queryPromises = candidateUserIds.map(uid =>
-        ddb.query({
-          TableName: DDB_TABLES.requests,
-          IndexName: 'byUser',
-          KeyConditionExpression: 'userId = :uid',
-          ExpressionAttributeValues: {
-            ':uid': uid
-          },
-          ScanIndexForward: false
-        }).catch(err => {
-          this.logger.warn(`Failed to query user requests by index for user ID ${uid}`, err);
-          return [] as any[];
-        })
-      );
+    const rawItems = await this.queryRequestsByCandidateUserIds(candidateUserIds);
+    return rawItems
+      .map((x: any) => new FinancialRequest(x))
+      .filter((r: FinancialRequest) => r.isOwnedBy(user))
+      .sort((a: FinancialRequest, b: FinancialRequest) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
 
-      const queryResults = await Promise.all(queryPromises);
-      const itemsMap = new Map<string, any>();
-      for (const res of queryResults) {
-        if (Array.isArray(res)) {
-          for (const item of res) {
-            if (item?.requestId && !itemsMap.has(item.requestId)) {
-              itemsMap.set(item.requestId, item);
-            }
+  private async queryRequestsByCandidateUserIds(candidateUserIds: string[]): Promise<any[]> {
+    const queryPromises = candidateUserIds.map(uid =>
+      ddb.query({
+        TableName: DDB_TABLES.requests,
+        IndexName: 'byUser',
+        KeyConditionExpression: 'userId = :uid',
+        ExpressionAttributeValues: {
+          ':uid': uid
+        },
+        ScanIndexForward: false
+      }).catch(err => {
+        if (isDdbNotFoundError(err)) {
+          return [] as any[];
+        }
+        this.logger.warn(`Failed to query requests by index for user ID ${uid}`, err);
+        throw err;
+      })
+    );
+
+    const queryResults = await Promise.all(queryPromises);
+    const itemsMap = new Map<string, any>();
+    for (const res of queryResults) {
+      if (Array.isArray(res)) {
+        for (const item of res) {
+          if (item?.requestId && !itemsMap.has(item.requestId)) {
+            itemsMap.set(item.requestId, item);
           }
         }
       }
-
-      return Array.from(itemsMap.values())
-        .map((x: any) => new FinancialRequest(x))
-        .filter((r: FinancialRequest) => r.isOwnedBy(user))
-        .sort((a: FinancialRequest, b: FinancialRequest) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-    } catch (err) {
-      this.logger.error('Failed to query user requests by index', err);
-      // Fallback scan with ownership filter
-      const items: any[] = await ddb.scan({
-        TableName: DDB_TABLES.requests
-      });
-      return items
-        .map((x: any) => new FinancialRequest(x))
-        .filter((r: FinancialRequest) => r.isOwnedBy(user))
-        .sort((a: FinancialRequest, b: FinancialRequest) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     }
+    return Array.from(itemsMap.values());
   }
 
   /**
@@ -312,29 +283,7 @@ class RequestsHandler extends ResourceController {
     let country = body.country;
 
     // Resolve country matching the section
-    let sCode = user.sectionCode;
-    if (section && Array.isArray(user.availableSections)) {
-      const matchedSection = user.availableSections.find(
-        (s: any) => s.name === section || s.code === section
-      );
-      if (matchedSection?.code) sCode = matchedSection.code;
-    }
-    const prefix = sCode ? sCode.split('-')[0]?.toUpperCase().trim() : '';
-    const countryMatches = country && prefix ? findCountryMatch(prefix, [{ name: country, code: country }]) : undefined;
-
-    if (!countryMatches && prefix) {
-      let matchedCountry = findCountryMatch(prefix, user.availableCountries || []);
-      if (!matchedCountry) {
-        const library = await getCountriesLibrary();
-        matchedCountry = findCountryMatch(prefix, library);
-      }
-      if (matchedCountry) {
-        country = matchedCountry.name || matchedCountry.code;
-      }
-    }
-    if (!country) {
-      country = user.country || '';
-    }
+    country = await this.resolveCountryFromSection(user, section, country);
 
     const request = new FinancialRequest({
       ...body,
@@ -386,7 +335,7 @@ class RequestsHandler extends ResourceController {
     } else {
       await ddb.put({
         TableName: DDB_TABLES.requests,
-        Item: JSON.parse(JSON.stringify(request))
+        Item: toPlainObject(request)
       });
     }
 
@@ -406,15 +355,17 @@ class RequestsHandler extends ResourceController {
    * Updates an existing request (only if DRAFT or CHANGES_REQUESTED)
    */
   protected async patchResource(): Promise<any> {
-    const user = this.getAuthenticatedUser();
+    const user = getAuthenticatedUser(this.event, status => {
+      this.returnStatusCode = status;
+    });
     const requestId = this.getRequestId();
     if (!requestId) throw new HandledError('Missing requestId parameter');
 
     const decodedId = requestId;
-    const raw = await ddb.get({
+    const raw = await getDdbRecordOrNull(ddb, {
       TableName: DDB_TABLES.requests,
       Key: { requestId: decodedId }
-    }).catch(() => null);
+    });
 
     if (!raw) throw new HandledError('Request not found');
     const existing = new FinancialRequest(raw);
@@ -542,30 +493,12 @@ class RequestsHandler extends ResourceController {
     if (isOwner && existing.canEdit()) {
       const freshUser = await this.getFreshAuthenticatedUser();
       const section = updates.section || freshUser.section || freshUser.sectionCode || existing.section;
-      let country = updates.country || existing.country;
-      let sCode = freshUser.sectionCode;
-      if (section && Array.isArray(freshUser.availableSections)) {
-        const matchedSection = freshUser.availableSections.find(
-          (s: any) => s.name === section || s.code === section
-        );
-        if (matchedSection?.code) sCode = matchedSection.code;
-      }
-      const prefix = sCode ? sCode.split('-')[0]?.toUpperCase().trim() : '';
-      const countryMatches = country && prefix ? findCountryMatch(prefix, [{ name: country, code: country }]) : undefined;
-
-      if (!countryMatches && prefix) {
-        let matchedCountry = findCountryMatch(prefix, freshUser.availableCountries || []);
-        if (!matchedCountry) {
-          const library = await getCountriesLibrary();
-          matchedCountry = findCountryMatch(prefix, library);
-        }
-        if (matchedCountry) {
-          country = matchedCountry.name || matchedCountry.code;
-        }
-      }
-      if (!country) {
-        country = freshUser.country || existing.country || '';
-      }
+      const country = await this.resolveCountryFromSection(
+        freshUser,
+        section,
+        updates.country || existing.country,
+        existing.country
+      );
       updates.section = section;
       updates.country = country;
     }
@@ -718,7 +651,7 @@ class RequestsHandler extends ResourceController {
     } else {
       await ddb.put({
         TableName: DDB_TABLES.requests,
-        Item: JSON.parse(JSON.stringify(updated))
+        Item: toPlainObject(updated)
       });
     }
 
@@ -770,15 +703,17 @@ class RequestsHandler extends ResourceController {
    * Only allowed for DRAFT requests
    */
   protected async deleteResource(): Promise<any> {
-    const user = this.getAuthenticatedUser();
+    const user = getAuthenticatedUser(this.event, status => {
+      this.returnStatusCode = status;
+    });
     const requestId = this.getRequestId();
     if (!requestId) throw new HandledError('Missing requestId parameter');
 
     const decodedId = requestId;
-    const raw = await ddb.get({
+    const raw = await getDdbRecordOrNull(ddb, {
       TableName: DDB_TABLES.requests,
       Key: { requestId: decodedId }
-    }).catch(() => null);
+    });
 
     if (!raw) throw new HandledError('Request not found');
     const existing = new FinancialRequest(raw);
@@ -813,23 +748,44 @@ class RequestsHandler extends ResourceController {
     return { success: true, deletedId: decodedId };
   }
 
-  private getAuthenticatedUser(): User {
-    let userRaw = (this.event as any)?.requestContext?.authorizer?.lambda?.user || (this.event as any)?.user;
-    if (typeof userRaw === 'string') {
-      try {
-        userRaw = JSON.parse(userRaw);
-      } catch {
-        userRaw = null;
+  private async resolveCountryFromSection(
+    user: User,
+    section: string | undefined,
+    currentCountry?: string,
+    fallbackCountry?: string
+  ): Promise<string> {
+    let country = currentCountry || '';
+    let sCode = user.sectionCode;
+    if (section && Array.isArray(user.availableSections)) {
+      const matchedSection = user.availableSections.find(
+        (s: any) => s.name === section || s.code === section
+      );
+      if (matchedSection?.code) sCode = matchedSection.code;
+    }
+    const prefix = sCode ? sCode.split('-')[0]?.toUpperCase().trim() : '';
+    const countryMatches =
+      country && prefix ? findCountryMatch(prefix, [{ name: country, code: country }]) : undefined;
+
+    if (!countryMatches && prefix) {
+      let matchedCountry = findCountryMatch(prefix, user.availableCountries || []);
+      if (!matchedCountry) {
+        const library = await getCountriesLibrary();
+        matchedCountry = findCountryMatch(prefix, library);
+      }
+      if (matchedCountry) {
+        country = matchedCountry.name || matchedCountry.code;
       }
     }
-    if (!userRaw || typeof userRaw !== 'object' || !userRaw.userId) {
-      throw new HandledError('Unauthorized');
+    if (!country) {
+      country = user.country || fallbackCountry || '';
     }
-    return new User(userRaw);
+    return country;
   }
 
   private async getFreshAuthenticatedUser(): Promise<User> {
-    const tokenUser = this.getAuthenticatedUser();
+    const tokenUser = getAuthenticatedUser(this.event, status => {
+      this.returnStatusCode = status;
+    });
     if (DDB_TABLES.users && tokenUser?.userId) {
       try {
         const dbUser = await ddb.get({
@@ -873,7 +829,7 @@ class RequestsHandler extends ResourceController {
       try {
         await ddb.put({
           TableName: DDB_TABLES.requests,
-          Item: JSON.parse(JSON.stringify(request)),
+          Item: toPlainObject(request),
           ConditionExpression: 'attribute_not_exists(requestId)'
         });
         return;
@@ -948,7 +904,7 @@ class RequestsHandler extends ResourceController {
         invite.submittedAt = new Date().toISOString();
         await ddb.put({
           TableName: DDB_TABLES.configurations,
-          Item: JSON.parse(JSON.stringify(configurations))
+          Item: toPlainObject(configurations)
         });
       }
     } catch (err) {
@@ -1057,38 +1013,25 @@ class RequestsHandler extends ResourceController {
     }
   }
 
-  private getSESTemplateName(emailTemplate: EmailTemplates): string {
-    switch (emailTemplate) {
-      case EmailTemplates.REQUEST_SUBMITTED_PL:
-        return 'notify-request-submitted-pl';
-      case EmailTemplates.REQUEST_SUBMITTED_EN:
-        return 'notify-request-submitted-en';
-      case EmailTemplates.REQUEST_CHANGES_REQUESTED_PL:
-        return 'notify-request-changes-requested-pl';
-      case EmailTemplates.REQUEST_CHANGES_REQUESTED_EN:
-        return 'notify-request-changes-requested-en';
-      case EmailTemplates.REQUEST_APPROVED_PL:
-        return 'notify-request-approved-pl';
-      case EmailTemplates.REQUEST_APPROVED_EN:
-        return 'notify-request-approved-en';
-      case EmailTemplates.REQUEST_PAID_PL:
-        return 'notify-request-paid-pl';
-      case EmailTemplates.REQUEST_PAID_EN:
-        return 'notify-request-paid-en';
-      case EmailTemplates.REQUEST_REJECTED_PL:
-        return 'notify-request-rejected-pl';
-      case EmailTemplates.REQUEST_REJECTED_EN:
-        return 'notify-request-rejected-en';
-      default:
-        throw new HandledError("Template doesn't exist");
+  private formatRequestRoutePath(requestId: string): string {
+    if (!requestId.includes('/')) {
+      return encodeURIComponent(requestId);
     }
+    const parts = requestId.split('/');
+    if (parts.length === 2) {
+      const [first, second] = parts;
+      return /^\d{4}$/.test(first)
+        ? `${encodeURIComponent(first)}/${encodeURIComponent(second)}`
+        : `${encodeURIComponent(second)}/${encodeURIComponent(first)}`;
+    }
+    return parts.map(p => encodeURIComponent(p)).join('/');
   }
 
   private async validateRequestPayload(body: any): Promise<void> {
     if (!body) return;
     const configs = await this.getConfigurations();
-    const maxDocs = configs.requestsConfig?.maxDocumentsPerRequest ?? 30;
-    const maxFinancialAmount = configs.requestsConfig?.maxFinancialAmount ?? 10000000;
+    const maxDocs = configs.requestsConfig?.maxDocumentsPerRequest ?? DEFAULT_REQUESTS_CONFIGURATIONS.maxDocumentsPerRequest;
+    const maxFinancialAmount = configs.requestsConfig?.maxFinancialAmount ?? DEFAULT_REQUESTS_CONFIGURATIONS.maxFinancialAmount;
 
     const parseOptionalFiniteNumber = (val: unknown, label: string): number | undefined => {
       if (val === undefined || val === null || val === '') return undefined;
@@ -1247,31 +1190,13 @@ class RequestsHandler extends ResourceController {
       const templateEnum = this.getTemplateForStatus(targetStatus, lang);
       if (!templateEnum) return;
 
-      const templateName = this.getSESTemplateName(templateEnum);
+      const templateName = getSESTemplateName(templateEnum);
       const totalAmount = `${Number(request.totalGrossAmount || 0).toFixed(2)} ${request.currency || 'PLN'}`;
-      let formattedPath = encodeURIComponent(request.requestId);
-      if (request.requestId.includes('/')) {
-        const parts = request.requestId.split('/');
-        if (parts.length === 2) {
-          const [first, second] = parts;
-          if (/^\d{4}$/.test(first)) {
-            formattedPath = `${encodeURIComponent(first)}/${encodeURIComponent(second)}`;
-          } else {
-            formattedPath = `${encodeURIComponent(second)}/${encodeURIComponent(first)}`;
-          }
-        } else {
-          formattedPath = parts.map(p => encodeURIComponent(p)).join('/');
-        }
-      }
-      const requestUrl = `${BASE_URL}/t/requests/view/${formattedPath}`;
+      const requestUrl = `${BASE_URL}/t/requests/view/${this.formatRequestRoutePath(request.requestId)}`;
 
       const appTitle = configurations.getAppTitle(lang) || 'ESN Poland Finances';
       const appOrganisation = configurations.getAppOrganisation(lang) || 'ESN Poland';
-      const defaultLogoUrl = `https://${APP_DOMAIN}/assets/icons/icon.png`;
-      const appLogo =
-        configurations.appLogoURLEmail ||
-        (!configurations.appLogoURL?.toLowerCase().endsWith('.svg') && configurations.appLogoURL) ||
-        defaultLogoUrl;
+      const appLogo = resolveEmailLogoUrl(configurations, APP_DOMAIN);
 
       let emailMessage = this.resolveCommentForEmail(comment, lang);
       if (this.isDefaultSystemComment(comment)) {
@@ -1403,7 +1328,7 @@ class RequestsHandler extends ResourceController {
           let renderedSubject = parsedSubject;
 
           if (!renderedSubject) {
-            let subjectTemplate = this.getDefaultSubject(templateName);
+            let subjectTemplate = DEFAULT_SES_TEMPLATE_SUBJECTS[templateName] || templateName;
             try {
               const tmpl = await ses.getTemplate(`${templateName}-${STAGE}`);
               if (tmpl?.Subject) subjectTemplate = tmpl.Subject;
@@ -1523,26 +1448,8 @@ class RequestsHandler extends ResourceController {
       }
 
       const totalAmount = `${Number(request.totalGrossAmount || 0).toFixed(2)} ${request.currency || 'PLN'}`;
-      let formattedPath = encodeURIComponent(request.requestId);
-      if (request.requestId.includes('/')) {
-        const parts = request.requestId.split('/');
-        if (parts.length === 2) {
-          const [first, second] = parts;
-          if (/^\d{4}$/.test(first)) {
-            formattedPath = `${encodeURIComponent(first)}/${encodeURIComponent(second)}`;
-          } else {
-            formattedPath = `${encodeURIComponent(second)}/${encodeURIComponent(first)}`;
-          }
-        } else {
-          formattedPath = parts.map(p => encodeURIComponent(p)).join('/');
-        }
-      }
-      const reviewUrl = `${BASE_URL}/t/requests/review/${formattedPath}`;
-      const defaultLogoUrl = `https://${APP_DOMAIN}/assets/icons/icon.png`;
-      const appLogo =
-        configurations.appLogoURLEmail ||
-        (!configurations.appLogoURL?.toLowerCase().endsWith('.svg') && configurations.appLogoURL) ||
-        defaultLogoUrl;
+      const reviewUrl = `${BASE_URL}/t/requests/review/${this.formatRequestRoutePath(request.requestId)}`;
+      const appLogo = resolveEmailLogoUrl(configurations, APP_DOMAIN);
       const replyTo = configurations.supportEmail?.trim() ? [configurations.supportEmail.trim()] : undefined;
 
       for (const reviewer of eligibleReviewers) {
@@ -1615,26 +1522,6 @@ class RequestsHandler extends ResourceController {
     }
   }
 
-  private getDefaultSubject(templateName: string): string {
-    const defaultSubjects: { [key: string]: string } = {
-      'notify-guest-invitation-pl': 'Zaproszenie do złożenia wniosku finansowego',
-      'notify-guest-invitation-en': 'Invitation to submit financial request',
-      'notify-request-submitted-pl': 'Potwierdzenie złożenia wniosku finansowego {{requestId}}',
-      'notify-request-submitted-en': 'Financial request submitted {{requestId}}',
-      'notify-request-submitted-reviewer-pl': 'Nowy wniosek finansowy do weryfikacji {{requestId}}',
-      'notify-request-submitted-reviewer-en': 'New financial request awaiting review {{requestId}}',
-      'notify-request-changes-requested-pl': 'Wymagane poprawki do wniosku finansowego {{requestId}}',
-      'notify-request-changes-requested-en': 'Changes requested for financial request {{requestId}}',
-      'notify-request-approved-pl': 'Wniosek finansowy {{requestId}} został zatwierdzony',
-      'notify-request-approved-en': 'Financial request {{requestId}} approved',
-      'notify-request-paid-pl': 'Wypłata środków dla wniosku finansowego {{requestId}}',
-      'notify-request-paid-en': 'Payment processed for financial request {{requestId}}',
-      'notify-request-rejected-pl': 'Wniosek finansowy {{requestId}} został odrzucony',
-      'notify-request-rejected-en': 'Financial request {{requestId}} rejected'
-    };
-    return defaultSubjects[templateName] || templateName;
-  }
-
   private async renderSESTemplate(templateName: string, templateData: Record<string, any>): Promise<ParsedSesRenderedTemplate> {
     let rawRendered = '';
     try {
@@ -1651,12 +1538,12 @@ class RequestsHandler extends ResourceController {
   }
 
   private async ensureSESTemplateExists(templateName: string): Promise<void> {
-    const subject = this.getDefaultSubject(templateName);
-    const content = await s3.getObjectAsText({
+    await ensureSesTemplateExists(ses, s3, {
+      templateName,
+      stage: STAGE,
       bucket: S3_BUCKET_MEDIA,
-      key: `${S3_ASSETS_FOLDER}/${templateName}.hbs`
+      assetsFolder: S3_ASSETS_FOLDER
     });
-    await ses.setTemplate(`${templateName}-${STAGE}`, subject, content, true);
     this.logger.info(`Successfully initialized ${templateName}-${STAGE} from S3`);
   }
 

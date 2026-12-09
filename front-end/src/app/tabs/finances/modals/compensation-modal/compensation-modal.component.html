@@ -176,11 +176,14 @@
               [placeholder]="'FINANCES.COMPENSATIONS.SEARCH_COST_PH' | translate"
             />
             <div class="candidatesList" *ngIf="getCandidates('COST') as costCands">
-              <button
-                type="button"
+              <div
+                role="button"
+                tabindex="0"
                 class="candRowBtn"
                 *ngFor="let d of costCands"
                 (click)="addDocToSide(d, 'COST')"
+                (keydown.enter)="addDocToSide(d, 'COST')"
+                (keydown.space)="$event.preventDefault(); addDocToSide(d, 'COST')"
               >
                 <div class="cLeft">
                   <strong>{{ d.invoiceNumber || d.ksefNumber }}</strong>
@@ -192,7 +195,15 @@
                     / {{ getDocTargetGross(d) | financeNumber:{ currency: currency } }}
                   </span>
                 </div>
-              </button>
+                <button
+                  type="button"
+                  class="candOpenBtn"
+                  [title]="'FINANCES.COMPENSATIONS.OPEN_DOCUMENT' | translate"
+                  (click)="$event.stopPropagation(); jumpToDoc(d.id, d.year)"
+                >
+                  <ion-icon name="open-outline"></ion-icon>
+                </button>
+              </div>
               <div class="noCands" *ngIf="costCands.length === 0">
                 {{ 'FINANCES.COMPENSATIONS.NO_CANDIDATES' | translate }}
               </div>
@@ -219,11 +230,14 @@
               [placeholder]="'FINANCES.COMPENSATIONS.SEARCH_REV_PH' | translate"
             />
             <div class="candidatesList" *ngIf="getCandidates('REVENUE') as revCands">
-              <button
-                type="button"
+              <div
+                role="button"
+                tabindex="0"
                 class="candRowBtn"
                 *ngFor="let d of revCands"
                 (click)="addDocToSide(d, 'REVENUE')"
+                (keydown.enter)="addDocToSide(d, 'REVENUE')"
+                (keydown.space)="$event.preventDefault(); addDocToSide(d, 'REVENUE')"
               >
                 <div class="cLeft">
                   <strong>{{ d.invoiceNumber || d.ksefNumber }}</strong>
@@ -235,7 +249,15 @@
                     / {{ getDocTargetGross(d) | financeNumber:{ currency: currency } }}
                   </span>
                 </div>
-              </button>
+                <button
+                  type="button"
+                  class="candOpenBtn"
+                  [title]="'FINANCES.COMPENSATIONS.OPEN_DOCUMENT' | translate"
+                  (click)="$event.stopPropagation(); jumpToDoc(d.id, d.year)"
+                >
+                  <ion-icon name="open-outline"></ion-icon>
+                </button>
+              </div>
               <div class="noCands" *ngIf="revCands.length === 0">
                 {{ 'FINANCES.COMPENSATIONS.NO_CANDIDATES' | translate }}
               </div>
@@ -255,7 +277,15 @@
           >
             <div class="selectedLineTop">
               <div class="lineInfo">
-                <strong>{{ item.invoiceNumber }}</strong>
+                <button
+                  type="button"
+                  class="lineDocLinkBtn"
+                  [title]="'FINANCES.COMPENSATIONS.OPEN_DOCUMENT' | translate"
+                  (click)="jumpToDoc(item.docId, item.year)"
+                >
+                  <strong>{{ item.invoiceNumber }}</strong>
+                  <ion-icon name="open-outline"></ion-icon>
+                </button>
                 <span *ngIf="item.issuedOn">{{ item.issuedOn | appDate }}</span>
               </div>
               <div class="lineInputGroup">

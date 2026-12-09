@@ -6,7 +6,6 @@ import { AccountingDocumentType } from '@models/accounting-document.model';
 import { normalizeSearchText } from '@models/search.util';
 import { FinancesService } from '../../../../services/finances.service';
 import {
-  doesPartyNameMatch,
   doesTransferTitleMatchIdentifier,
   localizeSettlementTargetLabel
 } from '../../utils/settlement-label.util';
@@ -146,6 +145,26 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
 
   public setDirectionFilter(filter: TxDirectionFilter): void {
     this.directionFilter = filter;
+    this.displayLimit = 60;
+    this.applyFilters();
+  }
+
+  public get hasActiveFilters(): boolean {
+    return (
+      !!this.searchQuery.trim() ||
+      this.directionFilter !== 'ALL' ||
+      this.unsettledOnly ||
+      this.amountMatchOnly ||
+      this.titleMatchOnly
+    );
+  }
+
+  public resetFilters(): void {
+    this.searchQuery = '';
+    this.directionFilter = 'ALL';
+    this.unsettledOnly = false;
+    this.amountMatchOnly = false;
+    this.titleMatchOnly = false;
     this.displayLimit = 60;
     this.applyFilters();
   }

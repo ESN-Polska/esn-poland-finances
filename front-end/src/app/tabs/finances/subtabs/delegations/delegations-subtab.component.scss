@@ -386,7 +386,7 @@
     }
 
     &.highlightedRow {
-      animation: highlightRowFade 1.2s ease-out forwards;
+      animation: highlightRowFade 2.6s ease-out forwards;
     }
 
     td {
@@ -562,12 +562,6 @@
     background: rgba(220, 38, 38, 0.12);
     color: #dc2626;
   }
-}
-
-.emptyState {
-  padding: 40px;
-  text-align: center;
-  color: var(--ion-color-step-500, #64748b);
 }
 
 :host-context(body.dark),

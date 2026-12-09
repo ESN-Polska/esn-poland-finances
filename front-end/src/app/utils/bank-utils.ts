@@ -85,3 +85,114 @@ export function isValidSwift(val: string | null | undefined): boolean {
   return /^[A-Z0-9]{8}$|^[A-Z0-9]{11}$/.test(clean);
 }
 
+export function isValidAccountHolderName(val: string | null | undefined): boolean {
+  const trimmed = (val || '').trim();
+  return trimmed.length >= 2 && /[a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/.test(trimmed);
+}
+
+export function isValidBankAccountNumber(
+  val: string | null | undefined,
+  type: 'DOMESTIC' | 'INTERNATIONAL'
+): boolean {
+  if (!val?.trim()) return false;
+  return type === 'DOMESTIC' ? isValidDomesticAccount(val) : isValidInternationalIban(val);
+}
+
+export function detectBankAccountType(
+  iban?: string | null,
+  swiftBic?: string | null,
+  explicit?: string | null
+): 'DOMESTIC' | 'INTERNATIONAL' {
+  if (explicit === 'DOMESTIC' || explicit === 'INTERNATIONAL') {
+    return explicit;
+  }
+  const cleanIban = normalizeIbanForComparison(iban);
+  const cleanSwift = String(swiftBic || '').trim();
+  if (cleanSwift || (/^[A-Z]{2}/.test(cleanIban) && !cleanIban.startsWith('PL'))) {
+    return 'INTERNATIONAL';
+  }
+  return 'DOMESTIC';
+}
+
+export function normalizeIbanForComparison(val: string | null | undefined): string {
+  return String(val || '').replace(/\s+/g, '').toUpperCase();
+}
+
+export function getAccountIbanSuffix(iban: string | null | undefined, length = 4): string {
+  const clean = normalizeIbanForComparison(iban);
+  if (!clean) return '';
+  return clean.length > length ? `•••• ${clean.slice(-length)}` : clean;
+}
+
+export function generateBankAccountId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `acc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;
+}
+
+export function getBankAccountInputMaxLength(type: 'DOMESTIC' | 'INTERNATIONAL'): number {
+  return type === 'DOMESTIC' ? 32 : 42;
+}
+
+/**
+ * Prevents typing non-permitted characters or exceeding max account length
+ * (26 digits for DOMESTIC, 34 alphanumeric chars for INTERNATIONAL).
+ */
+export function guardBankAccountBeforeInput(
+  event: Event,
+  type: 'DOMESTIC' | 'INTERNATIONAL'
+): void {
+  const inputEvent = event as InputEvent;
+  if (!inputEvent || inputEvent.inputType !== 'insertText' || inputEvent.data == null) {
+    return;
+  }
+
+  const target = inputEvent.target as HTMLInputElement | null;
+  if (!target) return;
+
+  const isDomestic = type === 'DOMESTIC';
+  const cleanInserted = isDomestic
+    ? inputEvent.data.replace(/\D/g, '')
+    : inputEvent.data.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+  if (!cleanInserted || cleanInserted.length !== inputEvent.data.replace(/\s+/g, '').length) {
+    inputEvent.preventDefault();
+    return;
+  }
+
+  const value = target.value || '';
+  const selStart = target.selectionStart ?? value.length;
+  const selEnd = target.selectionEnd ?? value.length;
+  const before = value.slice(0, selStart);
+  const after = value.slice(selEnd);
+  const combined = `${before}${cleanInserted}${after}`;
+  const cleanCombined = isDomestic
+    ? combined.replace(/\D/g, '')
+    : combined.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+  const maxChars = isDomestic ? 26 : 34;
+  if (cleanCombined.length > maxChars) {
+    inputEvent.preventDefault();
+  }
+}
+
+/**
+ * Formats pasted bank account numbers (e.g. "PL52 1140...") without native maxlength truncating trailing digits.
+ */
+export function formatPastedBankAccount(
+  event: ClipboardEvent,
+  type: 'DOMESTIC' | 'INTERNATIONAL'
+): string | null {
+  const pasted = event.clipboardData?.getData('text');
+  if (!pasted) return null;
+
+  event.preventDefault();
+  const formatted = formatIban(pasted, type);
+  const target = event.target as HTMLInputElement | null;
+  if (target) {
+    target.value = formatted;
+  }
+  return formatted;
+}
+

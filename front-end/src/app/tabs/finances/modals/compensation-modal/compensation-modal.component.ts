@@ -1,4 +1,5 @@
-import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { Component, DestroyRef, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AlertController, LoadingController, ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { DocumentAttachmentItem, DocumentRecord } from '@models/accounting-document.model';
@@ -10,7 +11,6 @@ import {
   getCompensationEffectiveDate
 } from '@models/subledgers.model';
 import { FinancesService } from '../../../../services/finances.service';
-import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { AppService } from '../../../../app.service';
 import { MediaService } from '../../../../common/media.service';
 import { FinancesDrawerEditor, confirmFinancesDrawerContinue } from '../../utils/finances-drawer.util';
@@ -19,23 +19,18 @@ function round2(v: number): number {
   return Math.round((Number(v) || 0) * 100) / 100;
 }
 
-function getTodayIso(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-}
-
 @Component({
   selector: 'app-compensation-modal',
   templateUrl: './compensation-modal.component.html',
   styleUrls: ['./compensation-modal.component.scss']
 })
 export class CompensationModalComponent implements OnInit, OnChanges, OnDestroy, FinancesDrawerEditor {
+  private destroyRef = inject(DestroyRef);
   private modalCtrl = inject(ModalController);
   private alertCtrl = inject(AlertController);
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
   private financesService = inject(FinancesService);
-  private navService = inject(FinancesNavigationService);
   private mediaService = inject(MediaService);
   private translate = inject(TranslateService);
   public app = inject(AppService);
@@ -85,6 +80,19 @@ export class CompensationModalComponent implements OnInit, OnChanges, OnDestroy,
   public revSearchQuery: string = '';
 
   async ngOnInit(): Promise<void> {
+    this.financesService.entityDeleted$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((ev) => {
+      if (
+        ev.kind === 'SUBLEDGER' &&
+        ev.subledgerType === 'compensations' &&
+        Boolean(this.editingId) &&
+        ev.id === this.editingId
+      ) {
+        this.uploadTracker.cleanupAll();
+        this.editingId = undefined;
+        this.initialFormSnapshot = '';
+        this.viewMode = 'LIST';
+      }
+    });
     await this.applyInputs(true);
     this.initialized = true;
   }
@@ -470,8 +478,12 @@ export class CompensationModalComponent implements OnInit, OnChanges, OnDestroy,
       this.openDocumentRequested.emit({ docId, year: docYear || this.year });
       return;
     }
-    await this.modalCtrl.dismiss({ changed: this.hasChanges }, this.hasChanges ? 'saved' : 'cancel');
-    this.navService.jumpToDocument(docId, docYear || this.year, { openEditor: true });
+    const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this);
+    if (!canContinue) return;
+    await this.modalCtrl.dismiss(
+      { changed: this.hasChanges, jumpToDoc: { docId, year: docYear || this.year } },
+      this.hasChanges ? 'saved' : 'cancel'
+    );
   }
 
   public async saveCompensation(): Promise<boolean> {
@@ -588,6 +600,12 @@ export class CompensationModalComponent implements OnInit, OnChanges, OnDestroy,
             await loading.present();
             try {
               await this.financesService.deleteCompensation(comp.id, comp.year);
+              if (this.editingId === comp.id) {
+                this.uploadTracker.cleanupAll();
+                this.editingId = undefined;
+                this.initialFormSnapshot = '';
+                this.viewMode = 'LIST';
+              }
               this.hasChanges = true;
               this.compensationsChanged.emit();
               await this.loadData();

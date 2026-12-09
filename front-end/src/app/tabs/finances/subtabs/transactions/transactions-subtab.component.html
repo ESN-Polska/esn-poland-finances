@@ -6,6 +6,7 @@
   <app-finances-split-workspace
     *ngIf="isDesktopWorkspaceOpen"
     leftPaneMode="TABLE"
+    [activeRowDomId]="desktopActiveTx ? 'tx-' + desktopActiveTx.id : undefined"
     (viewportShrink)="onDesktopViewportShrink()"
   >
     <div workspace-left class="txContent">
@@ -22,6 +23,7 @@
       [hasNextTransaction]="hasNextDesktopTx"
       (navigateTransaction)="onNavigateSiblingTransaction($event)"
       (savedTransaction)="onDesktopTxSaved($event)"
+      (flaggedTransaction)="onDesktopTxFlagChanged($event)"
       (closedPanel)="onDesktopPanelClosed($event)"
     ></app-transaction-options-modal>
   </app-finances-split-workspace>
@@ -30,17 +32,32 @@
     <!-- Filters & Search Toolbar -->
     <div class="toolbarCard">
       <div class="toolbarTopRow">
-        <div class="searchWrapper">
-          <ion-icon name="search-outline" class="searchIcon"></ion-icon>
-          <input
-            type="text"
-            class="searchInput"
-            [ngModel]="searchQuery"
-            (ngModelChange)="onSearchChange($event)"
-            [placeholder]="'FINANCES.TRANSACTIONS.SEARCH_PLACEHOLDER' | translate"
-          />
-          <button *ngIf="searchQuery" class="clearBtn" (click)="clearSearch()">
-            <ion-icon name="close-circle"></ion-icon>
+        <div class="searchRowGroup">
+          <div class="searchWrapper">
+            <ion-icon name="search-outline" class="searchIcon"></ion-icon>
+            <input
+              type="text"
+              class="searchInput"
+              [ngModel]="searchQuery"
+              (ngModelChange)="onSearchChange($event)"
+              [placeholder]="'FINANCES.TRANSACTIONS.SEARCH_PLACEHOLDER' | translate"
+            />
+            <button *ngIf="searchQuery" class="clearBtn" (click)="clearSearch()">
+              <ion-icon name="close-circle"></ion-icon>
+            </button>
+          </div>
+
+          <!-- Flagged Only Filter Toggle -->
+          <button
+            type="button"
+            class="flagFilterBtn"
+            [class.active]="flaggedOnly"
+            (click)="toggleFlaggedOnly()"
+            [attr.aria-pressed]="flaggedOnly"
+            [attr.aria-label]="'FINANCES.FLAGS.ONLY_FLAGGED' | translate"
+            [title]="'FINANCES.FLAGS.FILTER_ONLY_FLAGGED_HINT' | translate"
+          >
+            <ion-icon [name]="flaggedOnly ? 'flag' : 'flag-outline'"></ion-icon>
           </button>
         </div>
 
@@ -153,7 +170,24 @@
             <ion-select-option value="asc">{{ 'FINANCES.SORT.OLDEST' | translate }}</ion-select-option>
           </ion-select>
         </div>
+
       </div>
+    </div>
+
+    <!-- Table Meta Bar (Count & Reset Filters) -->
+    <div class="tableResultsBar" *ngIf="!initialLoading">
+      <span class="resultsCountText">
+        {{ 'COMMON.SHOWING_ITEMS_COUNT' | translate:{ current: totalItems, total: totalAllItems } }}
+      </span>
+      <button
+        *ngIf="hasActiveFilters"
+        type="button"
+        class="resetFiltersInlineBtn"
+        (click)="resetFilters()"
+      >
+        <ion-icon name="refresh-outline"></ion-icon>
+        <span>{{ 'COMMON.RESET_FILTERS' | translate }}</span>
+      </button>
     </div>
 
     <!-- Transactions Table -->
@@ -218,6 +252,7 @@
               [id]="'tx-' + tx.id"
               [class.highlightedRow]="highlightedTxId === tx.id"
               [class.activeDesktopRow]="isDesktopWorkspaceOpen && desktopActiveTx?.id === tx.id"
+              [class.flaggedRow]="tx.isFlagged"
               (click)="openTransactionOptionsModal(tx)"
               class="clickableRow"
             >
@@ -354,6 +389,16 @@
                 <div class="actionsRow" (click)="$event.stopPropagation()">
                   <button
                     type="button"
+                    class="actionIconBtn flagBtn"
+                    [class.flagged]="tx.isFlagged"
+                    [disabled]="togglingFlagIds.has(tx.id)"
+                    (click)="toggleTransactionFlag(tx, $event)"
+                    [title]="(tx.isFlagged ? 'FINANCES.FLAGS.UNFLAG_TITLE' : 'FINANCES.FLAGS.FLAG_TITLE') | translate"
+                  >
+                    <ion-icon [name]="tx.isFlagged ? 'flag' : 'flag-outline'"></ion-icon>
+                  </button>
+                  <button
+                    type="button"
                     class="actionIconBtn"
                     (click)="openTransactionOptionsModal(tx)"
                     [title]="'FINANCES.TRANSACTIONS.OPTIONS_BTN' | translate"
@@ -389,8 +434,9 @@
 
       <!-- Empty state -->
       <div class="emptyState" *ngIf="!initialLoading && transactions.length === 0">
-        <ion-icon name="receipt-outline"></ion-icon>
-        <p>{{ 'FINANCES.TRANSACTIONS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
+        <ion-icon [name]="hasActiveFilters ? 'search-outline' : 'receipt-outline'"></ion-icon>
+        <p *ngIf="!hasActiveFilters">{{ 'FINANCES.TRANSACTIONS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
+        <p *ngIf="hasActiveFilters">{{ 'COMMON.NO_SEARCH_RESULTS' | translate }}</p>
       </div>
     </div>
   </ng-template>

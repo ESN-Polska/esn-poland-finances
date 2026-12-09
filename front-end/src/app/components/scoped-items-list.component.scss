@@ -195,7 +195,28 @@
       font-size: 0.84rem;
       vertical-align: middle;
     }
+
+    &.skeletonRow {
+      &:hover {
+        background: transparent;
+      }
+
+      td {
+        padding: 12px;
+      }
+
+      ion-skeleton-text {
+        --border-radius: 6px;
+        margin: 0;
+      }
+    }
   }
+}
+
+.skeletonTitleStack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .colDate {
@@ -300,6 +321,16 @@
   border-radius: 5px;
   background: rgba(99, 102, 241, 0.12);
   color: #4f46e5;
+
+  &.link-section_nip {
+    background: rgba(0, 174, 239, 0.12);
+    color: #0284c7;
+  }
+
+  &.link-university_nip {
+    background: rgba(245, 158, 11, 0.14);
+    color: #b45309;
+  }
 }
 
 .payBadge {
@@ -481,6 +512,18 @@ body.dark {
   .linkBadge {
     background: rgba(99, 102, 241, 0.22);
     color: #a5b4fc;
+  }
+
+  .linkBadge {
+    &.link-section_nip {
+      background: rgba(56, 189, 248, 0.18);
+      color: #38bdf8;
+    }
+
+    &.link-university_nip {
+      background: rgba(245, 158, 11, 0.18);
+      color: #fbbf24;
+    }
   }
 
   .payBadge {

@@ -266,7 +266,7 @@
 
       &.colActions {
         text-align: center;
-        width: 84px;
+        width: 112px;
       }
     }
   }
@@ -290,7 +290,7 @@
     }
 
     &.highlightedRow {
-      animation: highlightRowFade 1.2s ease-out forwards;
+      animation: highlightRowFade 2.6s ease-out forwards;
     }
 
     td {
@@ -360,12 +360,6 @@
       background: rgba(239, 68, 68, 0.1);
     }
   }
-}
-
-.emptyState {
-  padding: 40px;
-  text-align: center;
-  color: var(--ion-color-step-500, #64748b);
 }
 
 :host-context(body.dark),

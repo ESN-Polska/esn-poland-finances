@@ -1,6 +1,12 @@
 import { Resource } from 'idea-toolbox';
+import {
+  ALLOCATION_NET_GROSS_DIFF_THRESHOLD,
+  AMOUNT_TOLERANCE,
+  ZERO_AMOUNT_TOLERANCE
+} from './configurations.model';
 import { Currency } from './financial-request.model';
 import { normalizeTaxId } from './nip.util';
+import { matchesSearch, normalizeSearchText } from './search.util';
 
 export const NBP_TABLE_A_OTHER_CURRENCIES = [
   'AUD', 'BRL', 'CAD', 'CHF', 'CLP', 'CNY', 'CZK', 'DKK', 'GBP', 'HKD',
@@ -80,7 +86,7 @@ export interface DocumentReconciliationSummary {
   compensatedAmount: number;
 }
 
-function round2(v: number): number {
+export function round2(v: number): number {
   return Math.round((Number(v) || 0) * 100) / 100;
 }
 
@@ -89,26 +95,27 @@ export function isDocumentUsingGrossMode(doc: Partial<DocumentRecord>, isGlobalG
   return Boolean(isGlobalGrossMode || (doc.documentType !== 'REVENUE' && doc.isVatDeductible === false));
 }
 
-export function getDocumentAllocationDisplayAmount(
-  doc: Partial<DocumentRecord>,
-  alloc: Partial<DocumentCodeAllocation>,
-  isGlobalGrossMode: boolean
+export function resolveCodeAllocationAmount(
+  totalGross: number,
+  totalNet: number,
+  allAllocs: Array<{ allocatedGrossAmount?: number; amount?: number; allocatedNetAmount?: number }>,
+  alloc: { allocatedGrossAmount?: number; amount?: number; allocatedNetAmount?: number } | null | undefined,
+  useGross: boolean
 ): number {
   const gross = Number(alloc?.allocatedGrossAmount ?? alloc?.amount) || 0;
-  if (isDocumentUsingGrossMode(doc, isGlobalGrossMode)) {
+  if (useGross) {
     return round2(gross);
   }
-  const allocs = doc.codeAllocations || [];
+  const docGross = Number(totalGross) || 0;
+  const docNet = Number(totalNet) || 0;
   const net = Number(alloc?.allocatedNetAmount);
-  const totalAllocNet = allocs.reduce((s, a) => s + (Number(a.allocatedNetAmount) || 0), 0);
-  const totalAllocGross = allocs.reduce((s, a) => s + (Number(a.allocatedGrossAmount ?? a.amount) || 0), 0);
-  const docGross = Number(doc.grossAmount) || 0;
-  const docNet = Number(doc.netAmount) || 0;
+  const totalAllocNet = (allAllocs || []).reduce((s, a) => s + (Number(a.allocatedNetAmount) || 0), 0);
+  const totalAllocGross = (allAllocs || []).reduce((s, a) => s + (Number(a.allocatedGrossAmount ?? a.amount) || 0), 0);
   // Historical records sometimes copied gross amounts into allocatedNetAmount; rescale from net/gross ratio when detected.
   const looksLikeLegacyGrossCopy =
     Math.abs(docGross) > 0 &&
-    Math.abs(docGross - docNet) > 0.05 &&
-    Math.abs(totalAllocNet - totalAllocGross) <= 0.05 &&
+    Math.abs(docGross - docNet) > ALLOCATION_NET_GROSS_DIFF_THRESHOLD &&
+    Math.abs(totalAllocNet - totalAllocGross) <= ALLOCATION_NET_GROSS_DIFF_THRESHOLD &&
     Math.abs(totalAllocNet) > 0;
   if (!looksLikeLegacyGrossCopy && !isNaN(net) && (net !== 0 || docNet === 0)) {
     return round2(net);
@@ -117,6 +124,20 @@ export function getDocumentAllocationDisplayAmount(
     return round2((gross / docGross) * docNet);
   }
   return 0;
+}
+
+export function getDocumentAllocationDisplayAmount(
+  doc: Partial<DocumentRecord>,
+  alloc: Partial<DocumentCodeAllocation>,
+  isGlobalGrossMode: boolean
+): number {
+  return resolveCodeAllocationAmount(
+    Number(doc.grossAmount) || 0,
+    Number(doc.netAmount) || 0,
+    doc.codeAllocations || [],
+    alloc,
+    isDocumentUsingGrossMode(doc, isGlobalGrossMode)
+  );
 }
 
 /**
@@ -178,18 +199,18 @@ export function evaluateDocumentReconciliation(
 
   if (isSubledgerSettled) {
     isPaymentMatched = Math.abs(grossAmount) > 0;
-  } else if (Math.abs(effectiveGrossAmount) <= 0.005) {
-    paymentDiscrepancy = Math.abs(paidAmount) > 0.01;
+  } else if (Math.abs(effectiveGrossAmount) <= ZERO_AMOUNT_TOLERANCE) {
+    paymentDiscrepancy = Math.abs(paidAmount) > AMOUNT_TOLERANCE;
     isPaymentMatched = !paymentDiscrepancy;
   } else if (effectiveGrossAmount > 0) {
-    paymentDiscrepancy = paidAmount > effectiveGrossAmount + 0.01;
-    isPaymentMatched = Math.abs(paymentDelta) <= 0.01;
-    isPaymentPartial = paidAmount > 0.005 && paidAmount < effectiveGrossAmount - 0.01;
+    paymentDiscrepancy = paidAmount > effectiveGrossAmount + AMOUNT_TOLERANCE;
+    isPaymentMatched = Math.abs(paymentDelta) <= AMOUNT_TOLERANCE;
+    isPaymentPartial = paidAmount > ZERO_AMOUNT_TOLERANCE && paidAmount < effectiveGrossAmount - AMOUNT_TOLERANCE;
   } else {
     // Negative net payable (e.g. standalone credit note waiting for counterparty refund)
-    paymentDiscrepancy = paidAmount < effectiveGrossAmount - 0.01;
-    isPaymentMatched = Math.abs(paymentDelta) <= 0.01;
-    isPaymentPartial = paidAmount < -0.005 && paidAmount > effectiveGrossAmount + 0.01;
+    paymentDiscrepancy = paidAmount < effectiveGrossAmount - AMOUNT_TOLERANCE;
+    isPaymentMatched = Math.abs(paymentDelta) <= AMOUNT_TOLERANCE;
+    isPaymentPartial = paidAmount < -ZERO_AMOUNT_TOLERANCE && paidAmount > effectiveGrossAmount + AMOUNT_TOLERANCE;
   }
 
   const allocs = Array.isArray(doc.codeAllocations) ? doc.codeAllocations : [];
@@ -199,9 +220,9 @@ export function evaluateDocumentReconciliation(
     ? round2(allocs.reduce((sum, a) => sum + getDocumentAllocationDisplayAmount(doc, a, isGlobalGrossMode), 0))
     : 0;
   const allocationDelta = round2(targetAllocationTotal - allocatedTotal);
-  const allocationDiscrepancy = hasAllocations && Math.abs(allocationDelta) > 0.01;
+  const allocationDiscrepancy = hasAllocations && Math.abs(allocationDelta) > AMOUNT_TOLERANCE;
   const missingAllocationOnSettledPayment =
-    !isDelegation && isPaymentMatched && !hasAllocations && Math.abs(targetAllocationTotal) > 0.01;
+    !isDelegation && isPaymentMatched && !hasAllocations && Math.abs(targetAllocationTotal) > AMOUNT_TOLERANCE;
 
   let status: EvaluatedDocumentStatus;
   if (paymentDiscrepancy || allocationDiscrepancy || missingAllocationOnSettledPayment) {
@@ -231,6 +252,112 @@ export function evaluateDocumentReconciliation(
   };
 }
 
+export interface DocumentPaymentSummary {
+  compensatedAmount: number;
+  paidAmount: number;
+  effectiveGrossAmount: number;
+  correctionAdjustmentAmount: number;
+  isPaid: boolean;
+  status: DocumentRecordStatus;
+}
+
+/**
+ * Computes compensated/paid totals, correction adjustments, and payment status from a document's
+ * linked cash transactions, sub-ledger settlements, and correction group state.
+ */
+export function computeDocumentPaymentSummary(
+  doc: Partial<DocumentRecord>,
+  options?: { preservedPaidAmount?: number; preserveApproved?: boolean }
+): DocumentPaymentSummary {
+  const grossAmount = Number(doc.grossAmount) || 0;
+  const compensatedAmount = round2(
+    (doc.linkedCompensations || []).reduce((acc, c) => acc + (Number(c.amount) || 0), 0)
+  );
+  const txPaidSum = getSignedDocumentCashPaid(doc.documentType, doc.linkedTransactions);
+  const isAdvanceOrigin =
+    doc.paymentOrigin === 'ADVANCE' && Boolean(doc.linkedAdvanceId || doc.advanceId);
+  const isDelegationOrigin =
+    doc.paymentOrigin === 'DELEGATION' && Boolean(doc.linkedDelegationId || doc.delegationId);
+  const isSubledgerSettled = isAdvanceOrigin || isDelegationOrigin;
+  const remainingAfterComp = Math.max(0, round2(grossAmount - compensatedAmount));
+  const advancePaid = isAdvanceOrigin
+    ? compensatedAmount > 0
+      ? doc.linkedAdvanceAmount && doc.linkedAdvanceAmount > 0
+        ? Math.min(Number(doc.linkedAdvanceAmount), remainingAfterComp)
+        : remainingAfterComp
+      : Number(doc.linkedAdvanceAmount) || grossAmount
+    : 0;
+  const delegationPaid = isDelegationOrigin
+    ? compensatedAmount > 0
+      ? remainingAfterComp
+      : grossAmount
+    : 0;
+  const computedPaidAmount = round2(txPaidSum + advancePaid + delegationPaid + compensatedAmount);
+  const paidAmount =
+    options?.preservedPaidAmount !== undefined ? options.preservedPaidAmount : computedPaidAmount;
+
+  const hasGroup = Boolean(doc.correctionGroupId) && (doc.correctionGroupMembers?.length || 0) > 1;
+  const effectiveGrossAmount =
+    hasGroup && doc.groupTargetGrossAmount !== undefined
+      ? Number(doc.groupTargetGrossAmount) || 0
+      : grossAmount;
+  const effectivePaid =
+    hasGroup && doc.groupNetPaidAmount !== undefined
+      ? Number(doc.groupNetPaidAmount) || 0
+      : paidAmount;
+  const correctionAdjustmentAmount = hasGroup ? round2(effectiveGrossAmount - grossAmount) : 0;
+
+  const paidMatchesTarget = Math.abs(effectivePaid - effectiveGrossAmount) <= AMOUNT_TOLERANCE;
+  const isOverpaid =
+    !isSubledgerSettled &&
+    ((effectiveGrossAmount > 0 && effectivePaid > effectiveGrossAmount + AMOUNT_TOLERANCE) ||
+      (effectiveGrossAmount < 0 && effectivePaid < effectiveGrossAmount - AMOUNT_TOLERANCE) ||
+      (Math.abs(effectiveGrossAmount) <= ZERO_AMOUNT_TOLERANCE && Math.abs(effectivePaid) > AMOUNT_TOLERANCE));
+  const isAdvanceSettled = isAdvanceOrigin && Math.abs(grossAmount) > 0;
+  const isDelegationSettled = isDelegationOrigin && Math.abs(grossAmount) > 0;
+  const isZeroSettled =
+    !isSubledgerSettled &&
+    Math.abs(effectiveGrossAmount) <= ZERO_AMOUNT_TOLERANCE &&
+    Math.abs(effectivePaid) <= AMOUNT_TOLERANCE;
+
+  const hasSettlementEvidence =
+    (doc.linkedTransactions || []).length > 0 || compensatedAmount > 0 || hasGroup;
+  const isPaid =
+    (Math.abs(effectiveGrossAmount) > 0 && paidMatchesTarget && hasSettlementEvidence) ||
+    isZeroSettled ||
+    isAdvanceSettled ||
+    isDelegationSettled;
+
+  let status: DocumentRecordStatus;
+  if (
+    doc.status === 'CANCELLED' ||
+    doc.status === 'DRAFT' ||
+    (options?.preserveApproved && doc.status === 'APPROVED')
+  ) {
+    status = doc.status;
+  } else if (isOverpaid) {
+    status = 'DISCREPANCY';
+  } else if (isPaid) {
+    status = 'PAID';
+  } else if (
+    (effectiveGrossAmount > 0 && effectivePaid > ZERO_AMOUNT_TOLERANCE) ||
+    (effectiveGrossAmount < 0 && effectivePaid < -ZERO_AMOUNT_TOLERANCE)
+  ) {
+    status = 'PARTIALLY_PAID';
+  } else {
+    status = 'UNPAID';
+  }
+
+  return {
+    compensatedAmount,
+    paidAmount,
+    effectiveGrossAmount,
+    correctionAdjustmentAmount,
+    isPaid,
+    status
+  };
+}
+
 /**
  * Returns true when an active document still requires budget/sub-budget/section coding.
  */
@@ -254,6 +381,108 @@ export function isDocumentOverdue(
   if (status !== 'UNPAID' && status !== 'PARTIALLY_PAID') return false;
   const deadline = (doc.paymentDeadline || '').trim().substring(0, 10);
   return /^\d{4}-\d{2}-\d{2}$/.test(deadline) && deadline < todayIso;
+}
+
+export interface DocumentFilterParams {
+  type?: string;
+  status?: string;
+  extra?: string;
+  currency?: string;
+  flaggedOnly?: boolean;
+  dateFrom?: string;
+  dateTo?: string;
+  search?: string;
+  isGrossMode?: boolean;
+  todayIso?: string;
+}
+
+/**
+ * Pure filter predicate used by both paginated document endpoints and exports.
+ */
+export function filterDocumentRecords(records: DocumentRecord[], params: DocumentFilterParams): DocumentRecord[] {
+  const typeFilter = String(params.type || 'ALL').toUpperCase();
+  const statusFilter = String(params.status || 'ALL').toUpperCase();
+  const extraFilter = String(params.extra || 'ALL').toUpperCase();
+  const currencyFilter = String(params.currency || 'ALL').toUpperCase();
+  const dateFrom = String(params.dateFrom || '').trim().substring(0, 10);
+  const dateTo = String(params.dateTo || '').trim().substring(0, 10);
+  const isGross = Boolean(params.isGrossMode);
+  const getDocStatus = (d: DocumentRecord) => evaluateDocumentReconciliation(d, isGross).status;
+
+  let list = records;
+  if (typeFilter === 'COST') {
+    list = list.filter((d) => (d.documentType || 'COST') === 'COST');
+  } else if (typeFilter === 'REVENUE') {
+    list = list.filter((d) => d.documentType === 'REVENUE');
+  }
+
+  if (currencyFilter !== 'ALL') {
+    list = list.filter((d) => (d.currency || 'PLN').toUpperCase() === currencyFilter);
+  }
+
+  if (params.flaggedOnly) {
+    list = list.filter((d) => Boolean(d.isFlagged));
+  }
+
+  if (statusFilter === 'PAID') {
+    list = list.filter((d) => getDocStatus(d) === 'PAID');
+  } else if (statusFilter === 'PARTIALLY_PAID') {
+    list = list.filter((d) => getDocStatus(d) === 'PARTIALLY_PAID');
+  } else if (statusFilter === 'DISCREPANCY') {
+    list = list.filter((d) => getDocStatus(d) === 'DISCREPANCY');
+  } else if (statusFilter === 'UNPAID') {
+    list = list.filter((d) => getDocStatus(d) === 'UNPAID');
+  } else if (statusFilter === 'UNPAID_WITH_DEADLINE') {
+    list = list.filter((d) => {
+      const st = getDocStatus(d);
+      return (st === 'UNPAID' || st === 'PARTIALLY_PAID') && Boolean((d.paymentDeadline || '').trim());
+    });
+  } else if (statusFilter === 'OVERDUE') {
+    const todayIso = params.todayIso || new Date().toISOString().substring(0, 10);
+    list = list.filter((d) => isDocumentOverdue(d, isGross, todayIso));
+  }
+
+  if (extraFilter === 'NEEDS_CODING') {
+    list = list.filter((d) => isDocumentNeedingCoding(d));
+  } else if (extraFilter === 'KSEF') {
+    list = list.filter((d) => d.source === 'KSEF' || Boolean(d.ksefNumber));
+  } else if (extraFilter === 'MANUAL') {
+    list = list.filter((d) => d.source !== 'KSEF' && !d.ksefNumber);
+  }
+
+  if (dateFrom) {
+    list = list.filter((d) => {
+      const docDate = (d.issuedOn || d.saleDate || '').substring(0, 10);
+      return Boolean(docDate) && docDate >= dateFrom;
+    });
+  }
+
+  if (dateTo) {
+    list = list.filter((d) => {
+      const docDate = (d.issuedOn || d.saleDate || '').substring(0, 10);
+      return Boolean(docDate) && docDate <= dateTo;
+    });
+  }
+
+  const normalizedSearch = normalizeSearchText(params.search || '');
+  if (!normalizedSearch) return list;
+
+  return list.filter(
+    (d) =>
+      matchesSearch(d.invoiceNumber, normalizedSearch) ||
+      matchesSearch(d.ksefNumber, normalizedSearch) ||
+      matchesSearch(d.issuedBy, normalizedSearch) ||
+      matchesSearch(d.issuedByTaxId, normalizedSearch) ||
+      matchesSearch(d.issuedTo, normalizedSearch) ||
+      matchesSearch(d.issuedToTaxId, normalizedSearch) ||
+      matchesSearch(d.notes, normalizedSearch) ||
+      matchesSearch(d.workingNotes, normalizedSearch) ||
+      d.codeAllocations?.some(
+        (a) =>
+          matchesSearch(a.code || a.linkedCode, normalizedSearch) ||
+          matchesSearch(a.description, normalizedSearch)
+      )
+  );
 }
 
 export interface DocumentThirdParty {
@@ -415,6 +644,8 @@ export class DocumentRecord extends Resource {
   notes?: string;
   /** Separate working remarks / notes displayed in the table column */
   workingNotes?: string;
+  /** Operational flag marker for items needing follow-up or review */
+  isFlagged?: boolean;
   createdAt: string;
   updatedAt: string;
   createdBy?: string;
@@ -623,72 +854,39 @@ export class DocumentRecord extends Resource {
             counterpartyDocIds: Array.isArray(c.counterpartyDocIds) ? c.counterpartyDocIds : []
           }))
       : [];
-    this.compensatedAmount = round2(
-      this.linkedCompensations.reduce((acc, c) => acc + (Number(c.amount) || 0), 0)
+    const preservedPaidAmount =
+      x && typeof x === 'object' && x.paidAmount !== undefined && x.paidAmount !== null && !isNaN(Number(x.paidAmount))
+        ? this.clean(x.paidAmount, Number, 0)
+        : undefined;
+    const paymentState = computeDocumentPaymentSummary(
+      {
+        documentType: this.documentType,
+        grossAmount: this.grossAmount,
+        linkedTransactions: this.linkedTransactions,
+        linkedCompensations: this.linkedCompensations,
+        paymentOrigin: this.paymentOrigin,
+        linkedAdvanceId: this.linkedAdvanceId,
+        advanceId: this.advanceId,
+        linkedAdvanceAmount: this.linkedAdvanceAmount,
+        linkedDelegationId: this.linkedDelegationId,
+        delegationId: this.delegationId,
+        correctionGroupId: this.correctionGroupId,
+        correctionGroupMembers: this.correctionGroupMembers,
+        groupTargetGrossAmount: this.groupTargetGrossAmount,
+        groupNetPaidAmount: this.groupNetPaidAmount,
+        status: x.status
+      },
+      {
+        preservedPaidAmount,
+        preserveApproved: true
+      }
     );
-
-    const txPaidSum = getSignedDocumentCashPaid(this.documentType, this.linkedTransactions);
-    const isAdvanceOrigin = this.paymentOrigin === 'ADVANCE' && Boolean(this.linkedAdvanceId);
-    const isDelegationOrigin = this.paymentOrigin === 'DELEGATION' && Boolean(this.linkedDelegationId);
-    const remainingAfterComp = Math.max(0, round2(this.grossAmount - this.compensatedAmount));
-    const advancePaid = isAdvanceOrigin
-      ? this.compensatedAmount > 0
-        ? this.linkedAdvanceAmount && this.linkedAdvanceAmount > 0
-          ? Math.min(this.linkedAdvanceAmount, remainingAfterComp)
-          : remainingAfterComp
-        : this.linkedAdvanceAmount || this.grossAmount
-      : 0;
-    const delegationPaid = isDelegationOrigin
-      ? this.compensatedAmount > 0
-        ? remainingAfterComp
-        : this.grossAmount
-      : 0;
-    this.paidAmount = this.clean(x.paidAmount, Number, round2(txPaidSum + advancePaid + delegationPaid + this.compensatedAmount));
-
-    const hasGroup = Boolean(this.correctionGroupId) && (this.correctionGroupMembers?.length || 0) > 1;
-    const effectiveTargetGross =
-      hasGroup && this.groupTargetGrossAmount !== undefined ? this.groupTargetGrossAmount : this.grossAmount;
-    const effectivePaid =
-      hasGroup && this.groupNetPaidAmount !== undefined ? this.groupNetPaidAmount : this.paidAmount;
-    this.effectiveGrossAmount = effectiveTargetGross;
-    this.correctionAdjustmentAmount = hasGroup ? round2(effectiveTargetGross - this.grossAmount) : 0;
-
-    const paidMatchesTarget = Math.abs(effectivePaid - effectiveTargetGross) <= 0.01;
-    const isOverpaid =
-      !isAdvanceOrigin &&
-      !isDelegationOrigin &&
-      ((effectiveTargetGross > 0 && effectivePaid > effectiveTargetGross + 0.01) ||
-        (effectiveTargetGross < 0 && effectivePaid < effectiveTargetGross - 0.01) ||
-        (Math.abs(effectiveTargetGross) <= 0.005 && Math.abs(effectivePaid) > 0.01));
-    const isAdvanceSettled = isAdvanceOrigin && Math.abs(this.grossAmount) > 0;
-    const isDelegationSettled = isDelegationOrigin && Math.abs(this.grossAmount) > 0;
-    const isZeroSettled =
-      !isAdvanceOrigin &&
-      !isDelegationOrigin &&
-      Math.abs(effectiveTargetGross) <= 0.005 &&
-      Math.abs(effectivePaid) <= 0.01;
-
-    this.isPaid =
-      ((Math.abs(effectiveTargetGross) > 0 && paidMatchesTarget) &&
-        (this.linkedTransactions.length > 0 || this.compensatedAmount > 0 || hasGroup)) ||
-      isZeroSettled ||
-      isAdvanceSettled ||
-      isDelegationSettled;
-
-    if (x.status === 'CANCELLED' || x.status === 'DRAFT' || x.status === 'APPROVED') {
-      this.status = x.status;
-    } else if (isOverpaid) {
-      this.status = 'DISCREPANCY';
-    } else if (this.isPaid) {
-      this.status = 'PAID';
-    } else if (
-      (effectiveTargetGross > 0 && effectivePaid > 0) ||
-      (effectiveTargetGross < 0 && effectivePaid < 0)
-    ) {
-      this.status = 'PARTIALLY_PAID';
-    } else {
-      this.status = 'UNPAID';
-    }
+    this.compensatedAmount = paymentState.compensatedAmount;
+    this.paidAmount = paymentState.paidAmount;
+    this.effectiveGrossAmount = paymentState.effectiveGrossAmount;
+    this.correctionAdjustmentAmount = paymentState.correctionAdjustmentAmount;
+    this.isPaid = paymentState.isPaid;
+    this.status = paymentState.status;
 
     this.codeAllocations = Array.isArray(x.codeAllocations)
       ? x.codeAllocations.map((ca: any, idx: number) => {
@@ -735,6 +933,7 @@ export class DocumentRecord extends Resource {
 
     this.notes = this.clean(x.notes, String, '');
     this.workingNotes = this.clean(x.workingNotes, String, '');
+    this.isFlagged = Boolean(x.isFlagged);
     this.createdAt = this.clean(x.createdAt, String, new Date().toISOString());
     this.updatedAt = this.clean(x.updatedAt, String, new Date().toISOString());
     this.createdBy = this.clean(x.createdBy, String, '');

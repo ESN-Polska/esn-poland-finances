@@ -1,8 +1,68 @@
 <ion-content class="portalContent">
   <div class="portalContainer">
-    <div class="loadingWrapper" *ngIf="loading">
-      <ion-spinner name="crescent" color="primary"></ion-spinner>
-      <p>{{ 'COMMON.LOADING' | translate }}</p>
+    <!-- Skeleton Loading State -->
+    <div class="skeletonPortalStack" *ngIf="loading" aria-busy="true">
+      <div class="portalToolbar">
+        <div class="toolbarLeft">
+          <ion-skeleton-text [animated]="true" style="width: 40px; height: 40px; min-width: 40px; flex-shrink: 0; border-radius: 10px; margin: 0;"></ion-skeleton-text>
+          <div class="skeletonTitleLines">
+            <ion-skeleton-text [animated]="true" style="width: 140px; height: 18px; margin: 0;"></ion-skeleton-text>
+            <ion-skeleton-text [animated]="true" style="width: 240px; height: 13px; margin: 0;"></ion-skeleton-text>
+          </div>
+        </div>
+        <div class="toolbarRight">
+          <ion-skeleton-text [animated]="true" style="width: 170px; height: 34px; border-radius: 999px; margin: 0;"></ion-skeleton-text>
+          <ion-skeleton-text [animated]="true" style="width: 190px; height: 38px; border-radius: 8px; margin: 0;"></ion-skeleton-text>
+          <ion-skeleton-text [animated]="true" style="width: 96px; height: 38px; border-radius: 8px; margin: 0;"></ion-skeleton-text>
+        </div>
+      </div>
+
+      <div class="sectionOverviewCard">
+        <div class="overviewTop">
+          <div class="overviewTitle">
+            <ion-skeleton-text [animated]="true" style="width: 230px; height: 22px; margin: 0;"></ion-skeleton-text>
+            <div class="skeletonBadgesRow">
+              <ion-skeleton-text [animated]="true" style="width: 120px; height: 20px; border-radius: 6px; margin: 0;"></ion-skeleton-text>
+              <ion-skeleton-text [animated]="true" style="width: 72px; height: 20px; border-radius: 999px; margin: 0;"></ion-skeleton-text>
+            </div>
+          </div>
+          <div class="skeletonSaldoHero">
+            <ion-skeleton-text [animated]="true" style="width: 96px; height: 12px; margin: 0 0 0 auto;"></ion-skeleton-text>
+            <ion-skeleton-text [animated]="true" style="width: 150px; height: 26px; margin: 0;"></ion-skeleton-text>
+          </div>
+        </div>
+
+        <div class="kpiGrid">
+          <div class="kpiTile" *ngFor="let _ of skeletonKpiTiles">
+            <ion-skeleton-text [animated]="true" style="width: 90px; height: 12px; margin: 0;"></ion-skeleton-text>
+            <ion-skeleton-text [animated]="true" style="width: 118px; height: 18px; margin: 0;"></ion-skeleton-text>
+          </div>
+        </div>
+
+        <div class="metaFooter">
+          <ion-skeleton-text [animated]="true" style="width: 150px; height: 24px; border-radius: 6px; margin: 0;"></ion-skeleton-text>
+          <ion-skeleton-text [animated]="true" style="width: 175px; height: 24px; border-radius: 6px; margin: 0;"></ion-skeleton-text>
+        </div>
+      </div>
+
+      <app-scoped-items-list
+        [title]="'PORTAL.BALANCE_OPERATIONS_TITLE' | translate"
+        [subtitle]="'PORTAL.BALANCE_OPERATIONS_SUBTITLE' | translate"
+        icon="swap-horizontal-outline"
+        [loading]="true"
+        [showCodeColumn]="false"
+        paymentStatusDisplay="NONE"
+      ></app-scoped-items-list>
+
+      <app-scoped-items-list
+        [title]="'PORTAL.SECTION_DOCUMENTS_TITLE' | translate"
+        [subtitle]="'PORTAL.SECTION_DOCUMENTS_SUBTITLE' | translate"
+        icon="document-text-outline"
+        [loading]="true"
+        [showCodeColumn]="false"
+        [showTypeColumn]="false"
+        paymentStatusDisplay="COLUMN"
+      ></app-scoped-items-list>
     </div>
 
     <ng-container *ngIf="!loading">
@@ -151,15 +211,12 @@
           </div>
         </div>
 
-        <div class="itemsLoadingBar" *ngIf="loadingItems">
-          <ion-progress-bar type="indeterminate"></ion-progress-bar>
-        </div>
-
         <!-- Group 1: Balance-affecting operations -->
         <app-scoped-items-list
           [title]="'PORTAL.BALANCE_OPERATIONS_TITLE' | translate"
           [subtitle]="'PORTAL.BALANCE_OPERATIONS_SUBTITLE' | translate"
           icon="swap-horizontal-outline"
+          [loading]="loadingItems"
           [items]="balanceItems"
           [emptyText]="'PORTAL.NO_BALANCE_OPERATIONS' | translate"
           [forceSignForAmounts]="true"
@@ -175,6 +232,7 @@
           [title]="'PORTAL.SECTION_DOCUMENTS_TITLE' | translate"
           [subtitle]="'PORTAL.SECTION_DOCUMENTS_SUBTITLE' | translate"
           icon="document-text-outline"
+          [loading]="loadingItems"
           [items]="documentItems"
           [emptyText]="'PORTAL.NO_SECTION_DOCUMENTS' | translate"
           [showCodeColumn]="false"

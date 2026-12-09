@@ -346,9 +346,38 @@
       min-width: 0;
       display: flex;
       flex-direction: column;
+      align-items: flex-start;
       gap: 2px;
       line-height: 1.3;
       font-size: 0.78rem;
+
+      .lineDocLinkBtn {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        max-width: 100%;
+        padding: 0;
+        border: none;
+        background: transparent;
+        color: #0284c7;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+
+        strong {
+          color: inherit;
+        }
+
+        ion-icon {
+          font-size: 0.85rem;
+          flex-shrink: 0;
+          opacity: 0.85;
+        }
+
+        &:hover {
+          text-decoration: underline;
+        }
+      }
 
       strong,
       span {
@@ -520,6 +549,26 @@
       line-height: 1.25;
     }
 
+    .candOpenBtn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ion-color-step-500, #64748b);
+      cursor: pointer;
+
+      &:hover {
+        background: rgba(14, 165, 233, 0.1);
+        border-color: rgba(14, 165, 233, 0.3);
+        color: #0284c7;
+      }
+    }
+
     .cAmt {
       font-weight: 700;
       font-size: 0.78rem;
@@ -657,6 +706,7 @@ body.dark {
       background: rgba(245, 158, 11, 0.14);
     }
 
+    .lineInfo .lineDocLinkBtn { color: #38bdf8; }
     .lineInfo strong { color: #f8fafc; }
     .lineInfo span { color: #cbd5e1; }
     .lineCoverageRow .lineCoverageText { color: #cbd5e1; }
@@ -672,6 +722,14 @@ body.dark {
     .cLeft span { color: #cbd5e1; }
     .cAmt { color: #38bdf8; }
     .cGrossSub { color: #94a3b8; }
+    .candOpenBtn {
+      color: #94a3b8;
+      &:hover {
+        background: rgba(56, 189, 248, 0.16);
+        border-color: rgba(56, 189, 248, 0.35);
+        color: #38bdf8;
+      }
+    }
   }
 
   .balanceBanner {

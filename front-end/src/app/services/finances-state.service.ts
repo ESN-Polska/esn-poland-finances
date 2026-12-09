@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { Router, ActivatedRoute, NavigationEnd } from '@angular/router';
 import { BehaviorSubject, Observable, Subject, filter } from 'rxjs';
-import { AppPermission, FinancesPageSection } from '@models/configurations.model';
+import { AppPermission, FinancesPageSection, FISCAL_YEAR_MIN } from '@models/configurations.model';
 import { AppService } from '../app.service';
 
 export interface SubtabViewState {
@@ -18,7 +18,7 @@ const VIEW_STATE_STORAGE_PREFIX = 'esn_finances_view_v1_';
 export function computeAvailableYears(firstYear?: number): number[] {
   const currentYear = new Date().getFullYear();
   const nextYear = currentYear + 1;
-  const start = (firstYear && !isNaN(firstYear) && firstYear >= 1900) ? Math.floor(firstYear) : currentYear;
+  const start = (firstYear && !isNaN(firstYear) && firstYear >= FISCAL_YEAR_MIN) ? Math.floor(firstYear) : currentYear;
   const minYear = Math.min(start, currentYear);
   const maxYear = Math.max(start, nextYear);
   const years: number[] = [];
@@ -52,7 +52,25 @@ export class FinancesStateService {
   private readonly _cancelScrollRestore$ = new Subject<string>();
   public readonly cancelScrollRestore$: Observable<string> = this._cancelScrollRestore$.asObservable();
 
+  private readonly _viewEntered$ = new Subject<void>();
+  public readonly viewEntered$: Observable<void> = this._viewEntered$.asObservable();
+
+  public notifyViewEntered(): void {
+    this._viewEntered$.next();
+  }
+
+  private readonly _postWorkspaceScrollRestore$ = new Subject<{
+    year: number;
+    subtab: string;
+    scrollTop: number;
+    anchorDomId?: string;
+    anchorOffsetTop?: number;
+    focusActiveRowDomId?: string;
+  }>();
+  public readonly postWorkspaceScrollRestore$ = this._postWorkspaceScrollRestore$.asObservable();
+
   private readonly viewStateCache = new Map<string, SubtabViewState>();
+  private readonly liveOuterScrollTop = new Map<string, number>();
 
   constructor() {
     this.refreshAvailableYears(this.appService.configurations?.financesConfig?.firstYear);
@@ -305,5 +323,37 @@ export class FinancesStateService {
 
   public cancelPendingScrollRestore(subtab: string): void {
     this._cancelScrollRestore$.next(String(subtab || '').toUpperCase());
+  }
+
+  public setLiveOuterScrollTop(
+    subtab: string,
+    year: number = this._activeYear$.value,
+    scrollTop: number = 0
+  ): void {
+    const key = this.getViewStateKey(subtab, year);
+    this.liveOuterScrollTop.set(key, Math.max(0, Math.round(scrollTop || 0)));
+  }
+
+  public getLiveOuterScrollTop(subtab: string, year: number = this._activeYear$.value): number {
+    const key = this.getViewStateKey(subtab, year);
+    return this.liveOuterScrollTop.get(key) || 0;
+  }
+
+  public requestPostWorkspaceScrollRestore(params: {
+    subtab: string;
+    year: number;
+    scrollTop: number;
+    anchorDomId?: string;
+    anchorOffsetTop?: number;
+    focusActiveRowDomId?: string;
+  }): void {
+    this._postWorkspaceScrollRestore$.next({
+      subtab: String(params.subtab || '').toUpperCase(),
+      year: params.year,
+      scrollTop: Math.max(0, Math.round(params.scrollTop || 0)),
+      anchorDomId: params.anchorDomId,
+      anchorOffsetTop: params.anchorOffsetTop,
+      focusActiveRowDomId: params.focusActiveRowDomId
+    });
   }
 }

@@ -3,6 +3,7 @@ import { AlertController, ModalController, ToastController } from '@ionic/angula
 import { TranslateService } from '@ngx-translate/core';
 import { DEFAULT_CONFIGURATIONS, LocalizedText } from '@models/configurations.model';
 import { AppService } from '@app/app.service';
+import { copyTextToClipboard } from '@app/utils/clipboard-utils';
 
 @Component({
   selector: 'app-thread-subject-modal',
@@ -219,31 +220,7 @@ export class ThreadSubjectModalComponent implements OnInit {
   }
 
   public async copyVariable(variableCode: string): Promise<void> {
-    const textToCopy = `{{${variableCode}}}`;
-    let copied = false;
-    try {
-      if (navigator?.clipboard?.writeText) {
-        await navigator.clipboard.writeText(textToCopy);
-        copied = true;
-      }
-    } catch {
-      copied = false;
-    }
-
-    if (!copied) {
-      try {
-        const textarea = document.createElement('textarea');
-        textarea.value = textToCopy;
-        textarea.style.position = 'fixed';
-        textarea.style.opacity = '0';
-        document.body.appendChild(textarea);
-        textarea.select();
-        copied = document.execCommand('copy');
-        document.body.removeChild(textarea);
-      } catch {
-        copied = false;
-      }
-    }
+    const copied = await copyTextToClipboard(`{{${variableCode}}}`);
 
     if (copied) {
       this.copiedVariable = variableCode;

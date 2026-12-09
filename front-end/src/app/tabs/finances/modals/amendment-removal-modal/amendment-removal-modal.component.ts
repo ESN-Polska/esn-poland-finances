@@ -10,7 +10,7 @@ import { FinancesDrawerEditor } from '../../utils/finances-drawer.util';
 export class AmendmentRemovalModalComponent implements OnInit, OnChanges, FinancesDrawerEditor {
   private modalCtrl = inject(ModalController);
 
-  @Input() targetKind: 'LINE' | 'GROUP' = 'LINE';
+  @Input() targetKind: 'LINE' | 'GROUP' | 'CATEGORY' = 'LINE';
   @Input() code: string = '';
   @Input() name: string = '';
   @Input() childCount: number = 0;

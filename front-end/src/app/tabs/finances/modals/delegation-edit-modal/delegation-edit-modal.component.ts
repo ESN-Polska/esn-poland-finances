@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { Component, DestroyRef, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { AlertController, ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { DelegationRecord } from '@models/subledgers.model';
@@ -14,7 +14,12 @@ import {
   mergeOcrTextValue,
   OcrTargetFieldKind
 } from '@models/ocr-field-parser.util';
-import { FinancesDrawerEditor, confirmFinancesDrawerContinue } from '../../utils/finances-drawer.util';
+import {
+  FinancesDrawerEditor,
+  closeModalOnEntityDeleted,
+  confirmFinancesDrawerContinue,
+  copyOcrTextToClipboard
+} from '../../utils/finances-drawer.util';
 import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
 
 type DelegationOcrFieldKey =
@@ -56,6 +61,7 @@ function getTodayIsoDate(): string {
   styleUrls: ['./delegation-edit-modal.component.scss']
 })
 export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestroy, FinancesDrawerEditor {
+  private destroyRef = inject(DestroyRef);
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
@@ -124,6 +130,18 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
   public notes: string = '';
 
   async ngOnInit(): Promise<void> {
+    closeModalOnEntityDeleted(
+      this.destroyRef,
+      this.financesService.entityDeleted$,
+      this.modalCtrl,
+      (ev) =>
+        !this.embeddedMode &&
+        ev.kind === 'SUBLEDGER' &&
+        ev.subledgerType === 'delegations' &&
+        Boolean(this.delegation?.id) &&
+        ev.id === this.delegation!.id,
+      () => this.uploadTracker.cleanupAll()
+    );
     await this.initFromInputs();
   }
 
@@ -266,17 +284,11 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
   }
 
   public async applyOcrClickedText(rawText: string, append: boolean = false): Promise<void> {
-    if (!this.canEdit) return;
-    const key = this.activeOcrFieldKey;
-    if (!key) {
-      const toast = await this.toastCtrl.create({
-        message: this.translate.instant('FINANCES.DOCUMENTS.OCR_SELECT_FIELD_HINT'),
-        duration: 2400,
-        color: 'warning'
-      });
-      await toast.present();
+    if (!this.canEdit || !this.activeOcrFieldKey) {
+      await copyOcrTextToClipboard(rawText, this.toastCtrl, this.translate);
       return;
     }
+    const key = this.activeOcrFieldKey;
 
     const meta = DELEGATION_OCR_FIELD_META[key];
     if (meta.kind === 'date') {
@@ -313,7 +325,9 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
 
   private async loadPrerequisites(): Promise<void> {
     const [budget, txs] = await Promise.all([
-      !this.budgetDefaultDiemsCode ? this.financesService.getBudget(this.year).catch(() => null) : Promise.resolve(null),
+      !this.budgetDefaultDiemsCode
+        ? this.financesService.getBudget(this.year, { skipExecution: true }).catch(() => null)
+        : Promise.resolve(null),
       (!this.transactions || this.transactions.length === 0)
         ? this.financesService.getTransactions(this.year).catch(() => [])
         : Promise.resolve(this.transactions)
@@ -558,7 +572,11 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
         recipientRole: (this.recipientRole || '').trim(),
         iban: (this.iban || '').trim(),
         purpose: (this.purpose || '').trim(),
-        destination: (this.purpose || '').trim() || this.delegation?.destination || '',
+        destination:
+          this.delegation?.destination &&
+          this.delegation.destination.trim().toLowerCase() !== (this.purpose || '').trim().toLowerCase()
+            ? this.delegation.destination.trim()
+            : '',
         costsAmount: Math.round(costsVal * 100) / 100,
         diemAmount: Math.round(diemVal * 100) / 100,
         requestedTotalAmount: total,

@@ -9,6 +9,10 @@
   [canEdit]="canEdit"
   [isSaving]="isSaving"
   [canSubmit]="!hasNegativeAllocation"
+  [showFlagToggle]="!!transaction?.id"
+  [isFlagged]="!!transaction?.isFlagged"
+  [flagDisabled]="!canEdit || isTogglingFlag"
+  (flagToggled)="toggleFlag()"
   (navigate)="navigateTransaction.emit($event)"
   (closeClicked)="dismiss()"
   (saveClicked)="save()"
@@ -21,6 +25,18 @@
     <ion-toolbar color="primary">
       <ion-title>{{ 'FINANCES.TRANSACTIONS.MODAL_OPTIONS_TITLE' | translate }}</ion-title>
       <ion-buttons slot="end">
+        <ion-button
+          *ngIf="transaction?.id"
+          (click)="toggleFlag()"
+          [disabled]="!canEdit || isTogglingFlag"
+          [title]="(transaction?.isFlagged ? 'FINANCES.FLAGS.UNFLAG_TITLE' : 'FINANCES.FLAGS.FLAG_TITLE') | translate"
+        >
+          <ion-icon
+            slot="icon-only"
+            [name]="transaction?.isFlagged ? 'flag' : 'flag-outline'"
+            [color]="transaction?.isFlagged ? 'warning' : undefined"
+          ></ion-icon>
+        </ion-button>
         <ion-button (click)="dismiss()">
           <ion-icon slot="icon-only" name="close"></ion-icon>
         </ion-button>
@@ -451,6 +467,21 @@
             <span>{{ 'FINANCES.TRANSACTIONS.TOGGLE_ADJACENT_YEARS' | translate:{ prev: year - 1, next: year + 1 } }}</span>
             <ion-spinner *ngIf="loadingAdjacent" name="dots" class="inlineSpin"></ion-spinner>
           </label>
+        </div>
+
+        <div class="tableResultsBar" *ngIf="!loading">
+          <span class="resultsCountText">
+            {{ 'COMMON.SHOWING_ITEMS_COUNT' | translate:{ current: filteredCandidates.length, total: allCandidates.length } }}
+          </span>
+          <button
+            *ngIf="hasActivePickerFilters"
+            type="button"
+            class="resetFiltersInlineBtn"
+            (click)="resetPickerFilters()"
+          >
+            <ion-icon name="refresh-outline"></ion-icon>
+            <span>{{ 'COMMON.RESET_FILTERS' | translate }}</span>
+          </button>
         </div>
 
         <div class="loadingTargetsBox" *ngIf="loading">

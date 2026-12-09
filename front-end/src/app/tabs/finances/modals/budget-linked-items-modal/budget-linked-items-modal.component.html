@@ -130,10 +130,16 @@
 
     <!-- Empty -->
     <div class="emptyStateBox" *ngIf="!loading && (!hasFilteredResults || loadError)">
-      <ion-icon [name]="loadError ? 'warning-outline' : 'albums-outline'"></ion-icon>
+      <ion-icon
+        [name]="loadError ? 'warning-outline' : (searchQuery.trim() || selectedKind !== 'ALL') ? 'search-outline' : 'albums-outline'"
+      ></ion-icon>
       <p>
         {{
-          (loadError ? 'COMMON.LOAD_ERROR' : 'FINANCES.BUDGET.LINKED_MODAL_EMPTY') | translate
+          (loadError
+            ? 'COMMON.LOAD_ERROR'
+            : (searchQuery.trim() || selectedKind !== 'ALL')
+            ? 'COMMON.NO_SEARCH_RESULTS'
+            : 'FINANCES.BUDGET.LINKED_MODAL_EMPTY') | translate
         }}
       </p>
     </div>
