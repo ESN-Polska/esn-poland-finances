@@ -572,7 +572,11 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
         recipientRole: (this.recipientRole || '').trim(),
         iban: (this.iban || '').trim(),
         purpose: (this.purpose || '').trim(),
-        destination: (this.purpose || '').trim() || this.delegation?.destination || '',
+        destination:
+          this.delegation?.destination &&
+          this.delegation.destination.trim().toLowerCase() !== (this.purpose || '').trim().toLowerCase()
+            ? this.delegation.destination.trim()
+            : '',
         costsAmount: Math.round(costsVal * 100) / 100,
         diemAmount: Math.round(diemVal * 100) / 100,
         requestedTotalAmount: total,

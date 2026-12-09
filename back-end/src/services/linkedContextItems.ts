@@ -14,7 +14,8 @@ import {
   DelegationRecord,
   InternalTransfer,
   MeetingRecord,
-  SectionSubAccount
+  SectionSubAccount,
+  getDelegationCostsAmount
 } from '../models/subledgers.model';
 import {
   extractDelegationLinkedTransactions,
@@ -578,7 +579,7 @@ export async function buildScopedSubBudgetItems(params: {
   for (const del of delegations || []) {
     if (del.payoutTxId) delegationPayoutTxIds.add(del.payoutTxId);
 
-    const expAmount = round2((Number(del.ticketsAmount) || 0) + (Number(del.otherExpensesAmount) || 0));
+    const expAmount = getDelegationCostsAmount(del);
     const expCode = matchTargetCode(del.expensesBudgetCode || del.travelBudgetCode);
     const diemAmount = round2(Number(del.diemAmount) || 0);
     const diemCode = matchTargetCode(del.diemsBudgetCode || del.diemBudgetCode);

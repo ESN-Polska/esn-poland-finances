@@ -7,7 +7,7 @@ import { FinancesStateService } from '../../../../services/finances-state.servic
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
-import { DelegationRecord } from '@models/subledgers.model';
+import { DelegationRecord, formatDelegationPurpose } from '@models/subledgers.model';
 import type { SubledgerLinkedTxSummary } from '@models/subledgers.model';
 import { DocumentAttachmentItem } from '@models/accounting-document.model';
 import {
@@ -618,7 +618,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
         { header: this.translate.instant('FINANCES.DELEGATIONS.COL_CODE'), value: (d: DelegationRecord) => d.expensesBudgetCode || d.budgetCode || '' },
         { header: this.translate.instant('COMMON.DATES'), value: (d: DelegationRecord) => `${(d.startDate || '').substring(0, 10)} - ${(d.endDate || d.receivedDate || '').substring(0, 10)}` },
         { header: this.translate.instant('FINANCES.DELEGATIONS.COL_ATTENDEE'), value: (d: DelegationRecord) => d.recipientName || '' },
-        { header: this.translate.instant('FINANCES.DELEGATIONS.FIELD_PURPOSE'), value: (d: DelegationRecord) => [d.destination, d.purpose].filter(Boolean).join(' • ') },
+        { header: this.translate.instant('FINANCES.DELEGATIONS.FIELD_PURPOSE'), value: (d: DelegationRecord) => formatDelegationPurpose(d) },
         { header: this.translate.instant('FINANCES.DELEGATIONS.COL_COSTS'), value: (d: DelegationRecord) => Number(d.costsAmount) || 0, currency: 'PLN', isNumeric: true },
         { header: this.translate.instant('FINANCES.DELEGATIONS.COL_DIEMS'), value: (d: DelegationRecord) => Number(d.diemAmount) || 0, currency: 'PLN', isNumeric: true },
         { header: this.translate.instant('FINANCES.DELEGATIONS.COL_TOTAL'), value: (d: DelegationRecord) => (Number(d.costsAmount) || 0) + (Number(d.diemAmount) || 0), currency: 'PLN', isNumeric: true },

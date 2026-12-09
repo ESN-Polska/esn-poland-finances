@@ -8,7 +8,9 @@ import {
   InternalTransfer,
   MeetingRecord,
   SectionSubAccount,
-  TermDeposit
+  TermDeposit,
+  formatDelegationPurpose,
+  getDelegationCostsAmount
 } from '@models/subledgers.model';
 
 export type LinkedBudgetObjectKind =
@@ -482,7 +484,7 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
   for (const del of params.delegations || []) {
     if (del.payoutTxId) delegationPayoutTxIds.add(del.payoutTxId);
 
-    const expAmount = round2((Number(del.ticketsAmount) || 0) + (Number(del.otherExpensesAmount) || 0));
+    const expAmount = getDelegationCostsAmount(del);
     const expCode = del.expensesBudgetCode || del.travelBudgetCode;
     const expRes = expCode && expAmount !== 0 ? resolveCode(expCode, 'EXPENSE') : null;
 
@@ -512,7 +514,7 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
       flowType: 'EXPENSE',
       date: (del.settledDate || del.startDate || del.receivedDate || '').substring(0, 10),
       title: delTitle,
-      subtitle: [del.destination, ...matchedParts].filter(Boolean).join(' • '),
+      subtitle: [formatDelegationPurpose(del), ...matchedParts].filter(Boolean).join(' • '),
       matchedCode: (expRes || diemRes)!.matchedCode,
       viaSubBudgetCode: (expRes || diemRes)!.viaSubBudgetCode,
       executionAmountPln: totalDelPln,
@@ -662,7 +664,7 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
       includedInExecution: true,
       flowType: 'REVENUE',
       date: (events[events.length - 1].date || dep.maturityDate || dep.startDate || '').substring(0, 10),
-      title: `${dep.bankName || (isEn ? 'Deposit' : 'Lokata')} ${dep.depositNumber ? '• ' + dep.depositNumber : ''}`.trim(),
+      title: dep.bankName || (isEn ? 'Deposit' : 'Lokata'),
       subtitle: dep.notes || '',
       matchedCode: res.matchedCode,
       viaSubBudgetCode: res.viaSubBudgetCode,

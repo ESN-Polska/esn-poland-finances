@@ -1551,12 +1551,15 @@ class FinancialSubledgersRC extends ResourceController {
         throw new HandledError('Delegated person name is required');
       }
       const updatedAt = new Date().toISOString();
-      const plainDel = {
+      const plainDel: any = {
         ...record,
         ...JSON.parse(JSON.stringify(del)),
         subledgerType: 'delegations',
         updatedAt
       };
+      delete plainDel.ticketsAmount;
+      delete plainDel.otherExpensesAmount;
+      delete plainDel.travelCost;
       const prevDel = existing && existing.subledgerType === 'delegations' ? new DelegationRecord(existing) : null;
       plainDel.linkedDocumentIds = prevDel?.linkedDocumentIds || [];
       plainDel.linkedDocumentSummaries = prevDel?.linkedDocumentSummaries || [];
@@ -1675,6 +1678,7 @@ class FinancialSubledgersRC extends ResourceController {
     }
 
     if (record.subledgerType === 'deposits') {
+      delete record.depositNumber;
       if (record.status === 'ACTIVE') {
         delete record.endedAtYear;
       } else {

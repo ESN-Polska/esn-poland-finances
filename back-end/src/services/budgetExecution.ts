@@ -3,7 +3,7 @@ import { DocumentRecord, isDocumentUsingGrossMode, resolveCodeAllocationAmount, 
 import { AnnualBudget, DynamicBudgetGroup, BudgetLineItem, isBudgetGroup, isBudgetLine } from '../models/annual-budget.model';
 import { BankTransactionRecord } from '../models/cashflow-transaction.model';
 import { Configurations } from '../models/configurations.model';
-import { DelegationRecord, InternalTransfer, MeetingRecord, TermDeposit } from '../models/subledgers.model';
+import { DelegationRecord, InternalTransfer, MeetingRecord, TermDeposit, getDelegationCostsAmount } from '../models/subledgers.model';
 import { FiscalDailyReport, FiscalMonthlyReport } from '../models/fiscal-report.model';
 import { NbpRateResult, resolveNbpEurRatesForDates } from './nbpExchangeRate';
 import { querySubledgersByType } from '../utils/ddbHelpers';
@@ -402,7 +402,7 @@ function iterateExecutionCodeFlows(
     const delDate = (del.settledDate || del.startDate || del.receivedDate || '').substring(0, 10);
     if (asOfDate && delDate && delDate > asOfDate) continue;
 
-    const expAmount = round2((Number(del.ticketsAmount) || 0) + (Number(del.otherExpensesAmount) || 0));
+    const expAmount = getDelegationCostsAmount(del);
     const expCode = del.expensesBudgetCode || del.travelBudgetCode;
     if (expCode && expAmount !== 0) {
       onFlow(expCode, expAmount, 'EXPENSE');

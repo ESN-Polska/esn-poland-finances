@@ -570,8 +570,7 @@ export class DelegationRecord extends Resource {
   // Split assigned by Treasurer / Form
   expensesBudgetCode?: string;
   diemsBudgetCode?: string;
-  ticketsAmount: number;
-  otherExpensesAmount: number;
+  costsAmount: number;
   diemAmount: number;
   totalSettledAmount: number;
   isSplitAssigned: boolean;
@@ -580,13 +579,22 @@ export class DelegationRecord extends Resource {
   linkedDocumentIds?: string[]; // Linked accounting documents (reference / settled by delegation)
   linkedDocumentSummaries?: DelegationDocumentSummary[];
 
-  // Legacy property aliases preserved for backwards compatibility with older DynamoDB records and UI callers.
-  get costsAmount(): number {
-    return Math.round(((Number(this.ticketsAmount) || 0) + (Number(this.otherExpensesAmount) || 0)) * 100) / 100;
+  // Legacy property aliases preserved on the prototype for backwards compatibility with older callers.
+  get ticketsAmount(): number {
+    return this.costsAmount;
   }
-  set costsAmount(v: number) {
-    this.ticketsAmount = Number(v) || 0;
-    this.otherExpensesAmount = 0;
+  set ticketsAmount(v: number) {
+    this.costsAmount = Number(v) || 0;
+  }
+
+  get otherExpensesAmount(): number {
+    return 0;
+  }
+  set otherExpensesAmount(v: number) {
+    const extra = Number(v) || 0;
+    if (extra !== 0) {
+      this.costsAmount = Math.round(((Number(this.costsAmount) || 0) + extra) * 100) / 100;
+    }
   }
 
   get attendeeName(): string {
@@ -625,10 +633,10 @@ export class DelegationRecord extends Resource {
   }
 
   get travelCost(): number {
-    return this.ticketsAmount;
+    return this.costsAmount;
   }
   set travelCost(v: number) {
-    this.ticketsAmount = v;
+    this.costsAmount = Number(v) || 0;
   }
 
   get travelBudgetCode(): string | undefined {
@@ -674,8 +682,11 @@ export class DelegationRecord extends Resource {
     this.recipientAddress = this.clean(x.recipientAddress, String, '');
     this.recipientUserId = this.clean(x.recipientUserId, String, '');
     this.recipientSection = this.clean(x.recipientSection, String, '');
-    this.destination = this.clean(x.destination, String, '');
-    this.purpose = this.clean(x.purpose, String, '');
+    const rawDest = this.clean(x.destination, String, '').trim();
+    const rawPurpose = this.clean(x.purpose, String, '').trim();
+    this.purpose = rawPurpose || rawDest;
+    // Prevent duplicate "Opis • Opis" values when legacy records stored purpose in destination.
+    this.destination = rawDest && rawDest.toLowerCase() !== this.purpose.toLowerCase() ? rawDest : '';
     this.startDate = this.clean(x.startDate || x.receivedDate || x.date, String, '');
     this.endDate = this.clean(x.endDate, String, '');
     this.receivedDate = this.clean(x.receivedDate || this.startDate, String, '');
@@ -687,14 +698,14 @@ export class DelegationRecord extends Resource {
     this.diemsBudgetCode = this.clean(x.diemsBudgetCode || x.diemBudgetCode, String, '').trim();
 
     if (x.costsAmount !== undefined) {
-      this.ticketsAmount = this.clean(x.costsAmount, Number, 0);
-      this.otherExpensesAmount = 0;
+      this.costsAmount = Math.round((this.clean(x.costsAmount, Number, 0) || 0) * 100) / 100;
     } else {
-      this.ticketsAmount = this.clean(x.ticketsAmount ?? x.travelCost, Number, 0);
-      this.otherExpensesAmount = this.clean(x.otherExpensesAmount, Number, 0);
+      const legacyTickets = this.clean(x.ticketsAmount ?? x.travelCost, Number, 0);
+      const legacyOther = this.clean(x.otherExpensesAmount, Number, 0);
+      this.costsAmount = Math.round(((Number(legacyTickets) || 0) + (Number(legacyOther) || 0)) * 100) / 100;
     }
     this.diemAmount = this.clean(x.diemAmount, Number, 0);
-    this.totalSettledAmount = Math.round((this.ticketsAmount + this.otherExpensesAmount + this.diemAmount) * 100) / 100;
+    this.totalSettledAmount = Math.round((this.costsAmount + this.diemAmount) * 100) / 100;
     this.requestedTotalAmount = this.clean(x.requestedTotalAmount ?? x.totalAmount, Number, this.totalSettledAmount);
     this.isSplitAssigned = Boolean(x.isSplitAssigned) || Boolean(this.expensesBudgetCode);
     this.payoutTxId = this.clean(x.payoutTxId, String, '');
@@ -709,6 +720,40 @@ export class DelegationRecord extends Resource {
     this.otherReceipts = Array.isArray(x.otherReceipts) ? x.otherReceipts : [];
     this.notes = this.clean(x.notes, String, '');
   }
+}
+
+/**
+ * Returns total non-diem delegation costs, falling back cleanly for legacy `ticketsAmount`/`otherExpensesAmount` records.
+ */
+export function getDelegationCostsAmount(
+  del?: {
+    costsAmount?: number | null;
+    ticketsAmount?: number | null;
+    otherExpensesAmount?: number | null;
+    travelCost?: number | null;
+  } | null
+): number {
+  if (!del) return 0;
+  if (del.costsAmount !== undefined && del.costsAmount !== null) {
+    return Math.round((Number(del.costsAmount) || 0) * 100) / 100;
+  }
+  const legacy = (Number(del.ticketsAmount ?? del.travelCost) || 0) + (Number(del.otherExpensesAmount) || 0);
+  return Math.round(legacy * 100) / 100;
+}
+
+/**
+ * Formats a delegation's description cleanly without duplicating identical `purpose` and `destination` text.
+ */
+export function formatDelegationPurpose(
+  del?: { destination?: string | null; purpose?: string | null } | null
+): string {
+  if (!del) return '';
+  const purpose = String(del.purpose || '').trim();
+  const dest = String(del.destination || '').trim();
+  if (purpose && dest) {
+    return purpose.toLowerCase() === dest.toLowerCase() ? purpose : `${purpose} • ${dest}`;
+  }
+  return purpose || dest;
 }
 
 // ==========================================
@@ -990,7 +1035,6 @@ export class TermDeposit extends Resource {
   year: number;
   endedAtYear?: number;
   bankName: string;
-  depositNumber: string;
   principalAmount: number;
   currency: Currency;
   interestRate: number; // e.g. 5.25 (%)
@@ -1035,7 +1079,6 @@ export class TermDeposit extends Resource {
     this.id = this.clean(x.id, String);
     this.year = this.clean(x.year, Number, new Date().getFullYear());
     this.bankName = this.clean(x.bankName || x.name, String, 'Erste Bank Polska');
-    this.depositNumber = this.clean(x.depositNumber, String, '');
     this.principalAmount = this.clean(x.principalAmount, Number, 0);
     this.currency = (this.clean(x.currency, String, 'PLN') === 'EUR' ? 'EUR' : 'PLN') as Currency;
     this.interestRate = this.clean(x.interestRate, Number, 0);
@@ -1139,18 +1182,41 @@ export interface TermDepositYearAmounts {
 }
 
 /**
+ * Computes effective deposit status as of `asOfDate` (if provided). A deposit that matured
+ * or ended after `asOfDate` is treated as still ACTIVE on that cutoff date.
+ */
+export function getTermDepositEffectiveStatus(
+  deposit: Pick<TermDeposit, 'year' | 'status' | 'endedAtYear' | 'startDate' | 'maturityDate'>,
+  asOfDate?: string
+): TermDeposit['status'] {
+  const rawStatus = deposit.status || 'ACTIVE';
+  if (!asOfDate || rawStatus === 'ACTIVE') return rawStatus;
+  const cutoff = asOfDate.substring(0, 10);
+  if (!cutoff) return rawStatus;
+  const cutoffYear = extractIsoYear(cutoff) || Number(deposit.year) || new Date().getFullYear();
+  const matDate = (deposit.maturityDate || '').substring(0, 10);
+  const endYear =
+    Number(deposit.endedAtYear) || extractIsoYear(matDate) || Number(deposit.year) || cutoffYear;
+  if (endYear > cutoffYear) return 'ACTIVE';
+  if (rawStatus === 'MATURED' && matDate && matDate > cutoff) return 'ACTIVE';
+  return rawStatus;
+}
+
+/**
  * Computes a deposit's opening principal for `targetYear` (initial principal plus settled
  * capitalizations from earlier years), interest recognized solely within `targetYear`, and
- * current balance for active deposits.
+ * current balance for active deposits (optionally restricted to `asOfDate`).
  */
 export function getTermDepositYearAmounts(
   deposit: Pick<
     TermDeposit,
     'year' | 'principalAmount' | 'capitalizedInterest' | 'capitalizations' | 'startDate' | 'maturityDate' | 'status' | 'endedAtYear'
   >,
-  targetYear: number
+  targetYear: number,
+  asOfDate?: string
 ): TermDepositYearAmounts {
   const round2 = (v: number) => Math.round((Number(v) || 0) * 100) / 100;
+  const cutoff = asOfDate ? asOfDate.substring(0, 10) : '';
   const basePrincipal = Number(deposit.principalAmount) || 0;
   const caps = Array.isArray(deposit.capitalizations) ? deposit.capitalizations : [];
 
@@ -1162,7 +1228,9 @@ export function getTermDepositYearAmounts(
       if (cap.isSettled === false) continue;
       const amt = Number(cap.amount) || 0;
       if (!amt) continue;
-      const capYear = extractIsoYear(cap.date) || Number(deposit.year) || targetYear;
+      const capDate = (cap.date || '').substring(0, 10);
+      if (cutoff && capDate && capDate > cutoff) continue;
+      const capYear = extractIsoYear(capDate) || Number(deposit.year) || targetYear;
       if (capYear < targetYear) {
         priorInterest += amt;
       } else if (capYear === targetYear) {
@@ -1176,22 +1244,28 @@ export function getTermDepositYearAmounts(
         deposit.status && deposit.status !== 'ACTIVE' && deposit.endedAtYear
           ? Number(deposit.endedAtYear)
           : extractIsoYear(deposit.maturityDate) || Number(deposit.year) || targetYear;
+      const matDate = (deposit.maturityDate || '').substring(0, 10);
+      const startDate = (deposit.startDate || '').substring(0, 10);
+      const recognitionDate = matDate || startDate || `${interestYear}-01-01`;
 
-      if (interestYear < targetYear) {
-        priorInterest += singleAmt;
-      } else if (interestYear === targetYear) {
-        yearInterest += singleAmt;
+      if (!cutoff || !recognitionDate || recognitionDate <= cutoff) {
+        if (interestYear < targetYear) {
+          priorInterest += singleAmt;
+        } else if (interestYear === targetYear) {
+          yearInterest += singleAmt;
+        }
       }
     }
   }
 
   const openingPrincipal = round2(basePrincipal + priorInterest);
   const roundedYearInterest = round2(yearInterest);
+  const effectiveStatus = cutoff ? getTermDepositEffectiveStatus(deposit, cutoff) : (deposit.status || 'ACTIVE');
   const endYear =
-    deposit.status && deposit.status !== 'ACTIVE'
+    effectiveStatus && effectiveStatus !== 'ACTIVE'
       ? Number(deposit.endedAtYear) || extractIsoYear(deposit.maturityDate) || Number(deposit.year) || targetYear
       : undefined;
-  const isClosedInTargetYear = Boolean(deposit.status && deposit.status !== 'ACTIVE' && endYear !== undefined && targetYear >= endYear);
+  const isClosedInTargetYear = Boolean(effectiveStatus && effectiveStatus !== 'ACTIVE' && endYear !== undefined && targetYear >= endYear);
   const currentBalance = isClosedInTargetYear ? 0 : round2(openingPrincipal + roundedYearInterest);
 
   return {

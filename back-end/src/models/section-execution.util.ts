@@ -1,6 +1,6 @@
 import { DocumentRecord, isDocumentUsingGrossMode, resolveCodeAllocationAmount, round2 } from './accounting-document.model';
 import { BankTransactionRecord } from './cashflow-transaction.model';
-import { DelegationRecord, InternalTransfer, SectionSubAccount } from './subledgers.model';
+import { DelegationRecord, InternalTransfer, SectionSubAccount, getDelegationCostsAmount } from './subledgers.model';
 
 export interface LinkedTransactionSummary {
   id: string;
@@ -29,7 +29,7 @@ export function getSectionDelegationAmount(d: DelegationRecord, sectionCode: str
   if (!codeLower) return 0;
   let total = 0;
   if ((d.expensesBudgetCode || d.budgetCode || '').trim().toLowerCase() === codeLower) {
-    total += (Number(d.ticketsAmount) || 0) + (Number(d.otherExpensesAmount) || 0);
+    total += getDelegationCostsAmount(d);
   }
   if ((d.diemsBudgetCode || d.diemBudgetCode || '').trim().toLowerCase() === codeLower) {
     total += Number(d.diemAmount) || 0;

@@ -509,7 +509,6 @@ export class DepositEditModalComponent implements OnInit, OnChanges, FinancesDra
         year: originYear,
         endedAtYear,
         bankName: trimmedName,
-        depositNumber: '',
         principalAmount: parsedPrincipal,
         currency: this.currency,
         interestRate: effectiveRate,
