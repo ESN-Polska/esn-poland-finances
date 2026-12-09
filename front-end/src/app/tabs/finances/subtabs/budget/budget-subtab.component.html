@@ -278,6 +278,17 @@
 
           <div class="amendActionsGroup amendPrimaryActions">
             <ion-button
+              *ngIf="canModifyStructure"
+              fill="outline"
+              color="primary"
+              size="small"
+              (click)="openAddCategoryModal()"
+            >
+              <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+              {{ 'FINANCES.BUDGET.ADD_CATEGORY_BTN' | translate }}
+            </ion-button>
+
+            <ion-button
               [fill]="hasUnsavedAmendmentChanges ? 'solid' : 'outline'"
               color="primary"
               size="small"
@@ -708,10 +719,14 @@
       <div
         *ngFor="let category of filteredCategories; let cIdx = index"
         cdkDrag
-        [cdkDragDisabled]="!canModifyStructure || hasActiveFilters"
+        [cdkDragDisabled]="!canModifyStructure || hasActiveFilters || (isAmending && !!category.markedForRemoval)"
         class="categoryAccordionWrapper"
       >
-        <div class="categoryAccordion" [class.isCollapsed]="isCategoryCollapsed(category)">
+        <div
+          class="categoryAccordion"
+          [class.isCollapsed]="isCategoryCollapsed(category)"
+          [class.markedForRemoval]="isAmending && !!category.markedForRemoval"
+        >
           <div class="categoryScrollWrapper">
             <!-- Category Header -->
             <div
@@ -723,7 +738,7 @@
                 <!-- Drag Handle for Category -->
                 <span
                   class="catDragHandle"
-                  *ngIf="canModifyStructure"
+                  *ngIf="canModifyStructure && !(isAmending && category.markedForRemoval)"
                   cdkDragHandle
                   (click)="$event.stopPropagation()"
                   [title]="'FINANCES.BUDGET.DRAG_HANDLE_CATEGORY' | translate"
@@ -736,6 +751,10 @@
                 ></ion-icon>
                 <span class="categoryNumberBadge">{{ category.number || (cIdx + 1) }}</span>
                 <span class="categoryName">{{ (app.currentLanguage === 'en' ? category.name.en : category.name.pl) || category.name.pl || category.name.en }}</span>
+                <span class="removePendingBadge" *ngIf="isAmending && category.markedForRemoval">
+                  <ion-icon name="remove-circle-outline"></ion-icon>
+                  {{ 'FINANCES.BUDGET.PENDING_REMOVAL_BADGE' | translate }}
+                </span>
               </div>
 
               <ng-container *ngIf="getCategoryMetrics(category) as catMetrics">
@@ -743,7 +762,7 @@
               </ng-container>
 
               <div class="cellActions">
-                <div class="actionButtonsRow" *ngIf="canModifyStructure" (click)="$event.stopPropagation()">
+                <div class="actionButtonsRow" *ngIf="canModifyStructure && !(isAmending && category.markedForRemoval)" (click)="$event.stopPropagation()">
                   <ion-button
                     *ngIf="!category.revenues"
                     fill="clear"
@@ -784,6 +803,40 @@
                     [title]="'FINANCES.BUDGET.DELETE_CATEGORY_TITLE' | translate"
                   >
                     <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
+                  </ion-button>
+                </div>
+
+                <div class="actionButtonsRow" *ngIf="canModifyStructure && isAmending && category.markedForRemoval" (click)="$event.stopPropagation()">
+                  <ion-button
+                    fill="clear"
+                    size="small"
+                    color="medium"
+                    (click)="editCategoryRemovalJustification(category, $event)"
+                    [title]="'FINANCES.BUDGET.EDIT_REMOVAL_JUSTIFICATION_TITLE' | translate"
+                  >
+                    <ion-icon slot="icon-only" name="chatbox-ellipses-outline"></ion-icon>
+                  </ion-button>
+
+                  <ion-button
+                    fill="clear"
+                    size="small"
+                    color="warning"
+                    (click)="restoreRemovedCategory(category, $event)"
+                    [title]="'FINANCES.BUDGET.UNDO_REMOVAL_BTN' | translate"
+                  >
+                    <ion-icon slot="icon-only" name="arrow-undo-outline"></ion-icon>
+                  </ion-button>
+                </div>
+
+                <div class="actionButtonsRow" *ngIf="!canModifyStructure && canEdit && !isArchived && !activeSnapshotView" (click)="$event.stopPropagation()">
+                  <ion-button
+                    fill="clear"
+                    size="small"
+                    color="medium"
+                    (click)="openEditCategoryModal(category, $event, { metadataOnly: true })"
+                    [title]="'FINANCES.BUDGET.EDIT_CATEGORY_EXPLANATION_TITLE' | translate"
+                  >
+                    <ion-icon slot="icon-only" name="create-outline"></ion-icon>
                   </ion-button>
                 </div>
               </div>
@@ -1317,7 +1370,7 @@
             </ng-container>
 
             <div class="cellActions">
-              <div class="actionButtonsRow" *ngIf="canModifyStructure" (click)="$event.stopPropagation()">
+              <div class="actionButtonsRow" *ngIf="canModifyStructure && !(isAmending && category.markedForRemoval)" (click)="$event.stopPropagation()">
                 <ion-button
                   fill="clear"
                   size="small"
@@ -1360,7 +1413,7 @@
           >
             <div class="emptySectionMsg" *ngIf="section.items?.length === 0 && !hasRemovedItemsForContainer(section)">
               <p>{{ 'FINANCES.BUDGET.NO_ITEMS_IN_SECTION' | translate }}</p>
-              <div class="emptySecBtnRow" *ngIf="canModifyStructure">
+              <div class="emptySecBtnRow" *ngIf="canModifyStructure && !(isAmending && category.markedForRemoval)">
                 <ion-button
                   fill="outline"
                   size="small"
@@ -1396,7 +1449,7 @@
               >
                 <!-- If item is a direct Line -->
                 <div *ngIf="isLine(item)" class="standaloneLineRowWrapper">
-                  <ng-container *ngTemplateOutlet="lineRow; context: { line: asLine(item), parentContainer: section, defaultType: secType, dragHost: dragSectionItem }"></ng-container>
+                  <ng-container *ngTemplateOutlet="lineRow; context: { line: asLine(item), parentContainer: section, category: category, defaultType: secType, dragHost: dragSectionItem }"></ng-container>
                 </div>
 
                 <!-- If item is a Group -->
@@ -1504,7 +1557,7 @@
                 <ion-icon slot="icon-only" name="information-circle-outline"></ion-icon>
               </ion-button>
 
-              <ng-container *ngIf="canModifyStructure && !(isAmending && group.markedForRemoval)">
+              <ng-container *ngIf="canModifyStructure && !(isAmending && group.markedForRemoval) && !(isAmending && category?.markedForRemoval)">
                 <ion-button
                   fill="clear"
                   size="small"
@@ -1548,7 +1601,7 @@
 
               <ng-container *ngIf="canModifyStructure && isAmending && group.markedForRemoval">
                 <ion-button
-                  *ngIf="!isContainerMarkedForRemoval(parentContainer)"
+                  *ngIf="!isContainerMarkedForRemoval(parentContainer, category)"
                   fill="clear"
                   size="small"
                   color="medium"
@@ -1559,7 +1612,7 @@
                 </ion-button>
 
                 <ion-button
-                  *ngIf="!isContainerMarkedForRemoval(parentContainer)"
+                  *ngIf="!isContainerMarkedForRemoval(parentContainer, category)"
                   fill="clear"
                   size="small"
                   color="warning"
@@ -1616,7 +1669,7 @@
             >
               <!-- Child Line -->
               <div *ngIf="isLine(child)" class="groupLineRowWrapper">
-                <ng-container *ngTemplateOutlet="lineRow; context: { line: asLine(child), parentContainer: group, defaultType: secType, dragHost: dragGroupChild }"></ng-container>
+                <ng-container *ngTemplateOutlet="lineRow; context: { line: asLine(child), parentContainer: group, category: category, defaultType: secType, dragHost: dragGroupChild }"></ng-container>
               </div>
 
               <!-- Child Nested Subgroup (group in group!) -->
@@ -1767,6 +1820,7 @@
       #lineRow
       let-line="line"
       let-parentContainer="parentContainer"
+      let-category="category"
       let-defaultType="defaultType"
       let-dragHost="dragHost"
     >
@@ -1890,7 +1944,7 @@
             </ion-button>
 
             <ion-button
-              *ngIf="canModifyStructure && !(isAmending && line.markedForRemoval)"
+              *ngIf="canModifyStructure && !(isAmending && line.markedForRemoval) && !(isAmending && category?.markedForRemoval)"
               fill="clear"
               size="small"
               color="medium"
@@ -1901,7 +1955,7 @@
             </ion-button>
 
             <ion-button
-              *ngIf="canModifyStructure && !(isAmending && line.markedForRemoval)"
+              *ngIf="canModifyStructure && !(isAmending && line.markedForRemoval) && !(isAmending && category?.markedForRemoval)"
               fill="clear"
               size="small"
               color="danger"
@@ -1911,7 +1965,7 @@
               <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
             </ion-button>
 
-            <ng-container *ngIf="canModifyStructure && isAmending && line.markedForRemoval && !isContainerMarkedForRemoval(parentContainer)">
+            <ng-container *ngIf="canModifyStructure && isAmending && line.markedForRemoval && !isContainerMarkedForRemoval(parentContainer, category)">
               <ion-button
                 fill="clear"
                 size="small"

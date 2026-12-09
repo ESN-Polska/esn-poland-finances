@@ -54,13 +54,16 @@ import {
 import {
   CurrentBankBalances,
   computeCurrentBankBalances,
+  computeUnbudgetedCashFlows,
   fetchNbpEurRateBeforeToday,
-  generateAmendmentDraftCsvContent,
   generateAmendmentDraftHtmlReport,
-  downloadCsvFile,
   openPrintablePdf,
   AmendmentDraftExportOptions
 } from './budget-export.util';
+import {
+  downloadXlsxFile,
+  generateAmendmentDraftXlsxBuffer
+} from './budget-xlsx-export.util';
 import {
   DraftRemovedPrevYearCategory,
   DraftRemovedPrevYearGroup,
@@ -197,7 +200,10 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     return { groups, codes };
   }
 
-  private closeDrawerIfTargetingSubtree(targets: { groups: Set<DynamicBudgetGroup>; codes: Set<string> }): void {
+  private closeDrawerIfTargetingSubtree(
+    targets: { groups: Set<DynamicBudgetGroup>; codes: Set<string> },
+    category?: DynamicBudgetCategory
+  ): void {
     if (!this.desktopDrawerMode) return;
     if (
       (this.desktopDrawerMode === 'GROUP_EDIT' && this.desktopGroupEditProps?.group && targets.groups.has(this.desktopGroupEditProps.group)) ||
@@ -209,7 +215,8 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         ((this.desktopLinkedProps?.code && targets.codes.has(this.desktopLinkedProps.code)) ||
           (this.desktopLinkedProps?.targets || []).some((t: any) => t?.code && targets.codes.has(t.code)))) ||
       (this.desktopDrawerMode === 'REMOVAL_EDIT' &&
-        ((this.desktopRemovalProps?.group && targets.groups.has(this.desktopRemovalProps.group)) ||
+        ((category && this.desktopRemovalProps?.category === category) ||
+          (this.desktopRemovalProps?.group && targets.groups.has(this.desktopRemovalProps.group)) ||
           (this.desktopRemovalProps?.code && targets.codes.has(this.desktopRemovalProps.code))))
     ) {
       this.closeDesktopDrawerState();
@@ -2264,15 +2271,21 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
-  async openEditCategoryModal(category: DynamicBudgetCategory, event?: Event): Promise<void> {
+  async openEditCategoryModal(
+    category: DynamicBudgetCategory,
+    event?: Event,
+    options?: { metadataOnly?: boolean }
+  ): Promise<void> {
     if (event) event.stopPropagation();
     const list = this.isAmending ? this.amendmentWorkingCategories : this.budget?.categories;
     if (!list) return;
+    const metadataOnly = Boolean(options?.metadataOnly);
     const modal = await this.modalCtrl.create({
       component: BudgetCategoryModalComponent,
       componentProps: {
         category,
-        isNew: false
+        isNew: false,
+        metadataOnly
       }
     });
     await modal.present();
@@ -2280,15 +2293,19 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     if (data?.category) {
       const idx = list.findIndex((c) => c.id === category.id);
       if (idx !== -1) {
-        if (data.category.revenues && category.revenues) {
-          data.category.revenues.items = category.revenues.items;
+        if (metadataOnly) {
+          list[idx].categoryResultExplanation = data.category.categoryResultExplanation;
+        } else {
+          if (data.category.revenues && category.revenues) {
+            data.category.revenues.items = category.revenues.items;
+          }
+          if (data.category.expenses && category.expenses) {
+            data.category.expenses.items = category.expenses.items;
+          }
+          data.category.number = category.number;
+          data.category.displayOrder = category.displayOrder;
+          list[idx] = data.category;
         }
-        if (data.category.expenses && category.expenses) {
-          data.category.expenses.items = category.expenses.items;
-        }
-        data.category.number = category.number;
-        data.category.displayOrder = category.displayOrder;
-        list[idx] = data.category;
         if (this.isAmending) {
           this.refreshWorkingAmendmentState();
         } else if (this.budget) {
@@ -2301,10 +2318,36 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
 
   async confirmDeleteCategory(category: DynamicBudgetCategory, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
+    const catDisplayName =
+      `${category.number} ${(this.app.currentLanguage === 'en' ? category.name?.en : category.name?.pl) || category.name?.pl || category.name?.en || category.id}`;
+
+    if (this.isAmending) {
+      const baselineLines = this.collectCategoryBaselineLines(category);
+      if (baselineLines.length > 0) {
+        const totalPrevious = baselineLines.reduce((sum, entry) => sum + (Number(entry.orig.plannedAmount) || 0), 0);
+        const firstKey = `${baselineLines[0].lineType}:${baselineLines[0].line.code}`;
+        const existingJust =
+          this.amendmentJustifications[firstKey] ||
+          this.amendmentJustifications[baselineLines[0].line.code] ||
+          '';
+
+        await this.openRemovalDialogOrDrawer({
+          targetKind: 'CATEGORY',
+          name: catDisplayName,
+          childCount: baselineLines.length,
+          previousAmount: totalPrevious,
+          initialJustification: existingJust,
+          editOnly: false,
+          category
+        });
+        return;
+      }
+    }
+
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('FINANCES.BUDGET.CONFIRM_DELETE_CAT_TITLE'),
       message: this.translate.instant('FINANCES.BUDGET.CONFIRM_DELETE_CAT_MSG', {
-        name: `${category.number} ${(this.app.currentLanguage === 'en' ? category.name?.en : category.name?.pl) || category.name?.pl || category.name?.en || category.id}`
+        name: catDisplayName
       }),
       buttons: [
         { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
@@ -2322,7 +2365,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
                 cat.displayOrder = idx;
                 cat.number = idx + 1;
               });
-              this.closeDrawerIfTargetingSubtree(subtreeTargets);
+              this.closeDrawerIfTargetingSubtree(subtreeTargets, category);
               this.refreshWorkingAmendmentState();
             } else if (this.budget) {
               this.budget.categories = (this.budget.categories || []).filter((c) => c.id !== category.id);
@@ -2330,7 +2373,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
                 cat.displayOrder = idx;
                 cat.number = idx + 1;
               });
-              this.closeDrawerIfTargetingSubtree(subtreeTargets);
+              this.closeDrawerIfTargetingSubtree(subtreeTargets, category);
               this.budget.recalculateTotals();
               await this.saveBudgetChanges();
             }
@@ -2339,6 +2382,36 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       ]
     });
     await alert.present();
+  }
+
+  async editCategoryRemovalJustification(category: DynamicBudgetCategory, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!this.isAmending) return;
+    const baselineLines = this.collectCategoryBaselineLines(category);
+    const catDisplayName =
+      `${category.number} ${(this.app.currentLanguage === 'en' ? category.name?.en : category.name?.pl) || category.name?.pl || category.name?.en || category.id}`;
+    const totalPrevious = baselineLines.reduce((sum, entry) => sum + (Number(entry.orig.plannedAmount) || 0), 0);
+    const firstKey = baselineLines[0] ? `${baselineLines[0].lineType}:${baselineLines[0].line.code}` : '';
+    const existingJust =
+      (firstKey && (this.amendmentJustifications[firstKey] || this.amendmentJustifications[baselineLines[0].line.code])) ||
+      '';
+
+    await this.openRemovalDialogOrDrawer({
+      targetKind: 'CATEGORY',
+      name: catDisplayName,
+      childCount: baselineLines.length,
+      previousAmount: totalPrevious,
+      initialJustification: existingJust,
+      editOnly: true,
+      category
+    });
+  }
+
+  async restoreRemovedCategory(category: DynamicBudgetCategory, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!this.isAmending) return;
+    this.restoreCategorySubtreeFromRemoval(category);
+    this.refreshWorkingAmendmentState();
   }
 
   // ==========================================
@@ -2613,14 +2686,14 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     this.refreshWorkingAmendmentState();
   }
 
-  private collectGroupBaselineLines(
-    group: DynamicBudgetGroup,
+  private collectItemsBaselineLines(
+    items: (DynamicBudgetGroup | BudgetLineItem)[] | undefined,
     defaultType: BudgetLineType
   ): Array<{ line: BudgetLineItem; lineType: BudgetLineType; orig: any }> {
     const res: Array<{ line: BudgetLineItem; lineType: BudgetLineType; orig: any }> = [];
-    for (const child of group.items || []) {
+    for (const child of items || []) {
       if (isBudgetGroup(child)) {
-        res.push(...this.collectGroupBaselineLines(child, defaultType));
+        res.push(...this.collectItemsBaselineLines(child.items, defaultType));
       } else if (isBudgetLine(child)) {
         const lineType = child.type || defaultType;
         const orig = this.amendmentOriginalLinesMap.get(`${lineType}:${child.code}`);
@@ -2632,17 +2705,33 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     return res;
   }
 
-  private markGroupSubtreeForRemoval(
+  private collectGroupBaselineLines(
     group: DynamicBudgetGroup,
+    defaultType: BudgetLineType
+  ): Array<{ line: BudgetLineItem; lineType: BudgetLineType; orig: any }> {
+    return this.collectItemsBaselineLines(group.items, defaultType);
+  }
+
+  private collectCategoryBaselineLines(
+    category: DynamicBudgetCategory
+  ): Array<{ line: BudgetLineItem; lineType: BudgetLineType; orig: any }> {
+    return [
+      ...this.collectItemsBaselineLines(category.revenues?.items, 'REVENUE'),
+      ...this.collectItemsBaselineLines(category.expenses?.items, 'EXPENSE')
+    ];
+  }
+
+  private markItemsSubtreeForRemoval(
+    items: (DynamicBudgetGroup | BudgetLineItem)[] | undefined,
     defaultType: BudgetLineType,
     justification: string
-  ): void {
-    group.markedForRemoval = true;
+  ): (DynamicBudgetGroup | BudgetLineItem)[] {
     const nextItems: (DynamicBudgetGroup | BudgetLineItem)[] = [];
-    for (const child of group.items || []) {
+    for (const child of items || []) {
       if (isBudgetGroup(child)) {
-        if (this.collectGroupBaselineLines(child, defaultType).length > 0) {
-          this.markGroupSubtreeForRemoval(child, defaultType, justification);
+        if (this.collectItemsBaselineLines(child.items, defaultType).length > 0) {
+          child.markedForRemoval = true;
+          child.items = this.markItemsSubtreeForRemoval(child.items, defaultType, justification);
           nextItems.push(child);
         }
       } else if (isBudgetLine(child)) {
@@ -2662,7 +2751,39 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         }
       }
     }
-    group.items = nextItems;
+    return nextItems;
+  }
+
+  private markGroupSubtreeForRemoval(
+    group: DynamicBudgetGroup,
+    defaultType: BudgetLineType,
+    justification: string
+  ): void {
+    group.markedForRemoval = true;
+    group.items = this.markItemsSubtreeForRemoval(group.items, defaultType, justification);
+  }
+
+  private markCategorySubtreeForRemoval(
+    category: DynamicBudgetCategory,
+    justification: string
+  ): void {
+    category.markedForRemoval = true;
+    if (category.revenues) {
+      const keptRev = this.markItemsSubtreeForRemoval(category.revenues.items, 'REVENUE', justification);
+      if (keptRev.length > 0) {
+        category.revenues.items = keptRev;
+      } else {
+        category.revenues = undefined;
+      }
+    }
+    if (category.expenses) {
+      const keptExp = this.markItemsSubtreeForRemoval(category.expenses.items, 'EXPENSE', justification);
+      if (keptExp.length > 0) {
+        category.expenses.items = keptExp;
+      } else {
+        category.expenses = undefined;
+      }
+    }
   }
 
   private restoreGroupSubtreeFromRemoval(group: DynamicBudgetGroup, defaultType: BudgetLineType): void {
@@ -2674,6 +2795,21 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         this.restoreSingleLineFromRemoval(child, defaultType);
       }
     }
+  }
+
+  private restoreCategorySubtreeFromRemoval(category: DynamicBudgetCategory): void {
+    delete category.markedForRemoval;
+    const restoreItems = (items: (DynamicBudgetGroup | BudgetLineItem)[] | undefined, defType: BudgetLineType) => {
+      for (const child of items || []) {
+        if (isBudgetGroup(child)) {
+          this.restoreGroupSubtreeFromRemoval(child, defType);
+        } else if (isBudgetLine(child)) {
+          this.restoreSingleLineFromRemoval(child, defType);
+        }
+      }
+    };
+    if (category.revenues) restoreItems(category.revenues.items, 'REVENUE');
+    if (category.expenses) restoreItems(category.expenses.items, 'EXPENSE');
   }
 
   private restoreSingleLineFromRemoval(lineItem: BudgetLineItem, defaultType: BudgetLineType = 'EXPENSE'): void {
@@ -2972,7 +3108,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   private async openRemovalDialogOrDrawer(props: {
-    targetKind: 'LINE' | 'GROUP';
+    targetKind: 'LINE' | 'GROUP' | 'CATEGORY';
     code?: string;
     name: string;
     childCount?: number;
@@ -2981,6 +3117,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     editOnly: boolean;
     lineItem?: BudgetLineItem;
     group?: DynamicBudgetGroup;
+    category?: DynamicBudgetCategory;
     defaultType?: BudgetLineType;
   }): Promise<void> {
     if (this.isDesktopViewport) {
@@ -2989,7 +3126,8 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
           this.desktopDrawerMode === 'REMOVAL_EDIT' &&
           this.desktopRemovalProps?.targetKind === props.targetKind &&
           ((props.lineItem && this.desktopRemovalProps?.lineItem === props.lineItem) ||
-            (props.group && this.desktopRemovalProps?.group === props.group));
+            (props.group && this.desktopRemovalProps?.group === props.group) ||
+            (props.category && this.desktopRemovalProps?.category === props.category));
         if (isSameTarget) return;
         const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.activeBudgetDrawerEditor);
         if (!canSwitch) return;
@@ -3020,15 +3158,37 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
 
   private applyRemovalModalResult(
     props: {
-      targetKind: 'LINE' | 'GROUP';
+      targetKind: 'LINE' | 'GROUP' | 'CATEGORY';
       editOnly: boolean;
       lineItem?: BudgetLineItem;
       group?: DynamicBudgetGroup;
+      category?: DynamicBudgetCategory;
       defaultType?: BudgetLineType;
     },
     rawJustification: string
   ): void {
     const just = (rawJustification || '').trim();
+    if (props.targetKind === 'CATEGORY' && props.category) {
+      if (props.editOnly) {
+        const baselineLines = this.collectCategoryBaselineLines(props.category);
+        for (const entry of baselineLines) {
+          const key = `${entry.lineType}:${entry.line.code}`;
+          if (just) {
+            this.amendmentJustifications[key] = just;
+            this.amendmentJustifications[entry.line.code] = just;
+          } else {
+            delete this.amendmentJustifications[key];
+            delete this.amendmentJustifications[entry.line.code];
+          }
+        }
+        this.recomputeAmendmentDiff();
+      } else {
+        this.markCategorySubtreeForRemoval(props.category, just);
+        this.refreshWorkingAmendmentState();
+      }
+      return;
+    }
+
     if (props.targetKind === 'GROUP' && props.group) {
       const defType = props.defaultType || 'EXPENSE';
       if (props.editOnly) {
@@ -3078,7 +3238,11 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     this.refreshWorkingAmendmentState();
   }
 
-  isContainerMarkedForRemoval(container: CategorySection | DynamicBudgetGroup | undefined | null): boolean {
+  isContainerMarkedForRemoval(
+    container: CategorySection | DynamicBudgetGroup | undefined | null,
+    category?: DynamicBudgetCategory | null
+  ): boolean {
+    if (this.isAmending && category?.markedForRemoval) return true;
     return Boolean(container && isBudgetGroup(container) && container.markedForRemoval);
   }
 
@@ -3537,7 +3701,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         {
           text: this.translate.instant('FINANCES.BUDGET.EXPORT_CSV_BTN'),
           handler: () => {
-            this.exportAmendmentDraft('CSV');
+            void this.exportAmendmentDraft('XLSX');
           }
         }
       ]
@@ -3545,7 +3709,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     await alert.present();
   }
 
-  exportAmendmentDraft(format: 'PDF' | 'CSV'): void {
+  async exportAmendmentDraft(format: 'PDF' | 'XLSX'): Promise<void> {
     if (!this.budget || !this.stateService.canExport) return;
     const isEn = this.app.currentLanguage === 'en';
 
@@ -3556,16 +3720,16 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       logoUrl: this.app.getOrganisationLogo(),
       description: this.budget.draftAmendment?.description,
       dateFormat: this.app.dateFormat,
-      numberFormatMode: this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD'
+      numberFormatMode: this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD',
+      draftCategories: this.amendmentWorkingCategories
     };
 
     if (format === 'PDF') {
       const html = generateAmendmentDraftHtmlReport(this.budget, this.amendmentItemsDiff, options);
       openPrintablePdf(html);
     } else {
-      const csv = generateAmendmentDraftCsvContent(this.budget, this.amendmentItemsDiff, options);
-      const filename = `ESN_Poland_Projekt_Nowelizacji_${this.budget.year}.csv`;
-      downloadCsvFile(filename, csv);
+      const { buffer, filename } = await generateAmendmentDraftXlsxBuffer(this.budget, this.amendmentItemsDiff, options);
+      downloadXlsxFile(buffer, filename);
     }
   }
 
@@ -4087,36 +4251,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }[] {
     if (!this.cachedTxs || !this.cachedTxs.length) return [];
     const eurRate = this.cachedCurrentNbpRate?.rate || this.budget?.openingBalances?.eurExchangeRate || 1;
-    const result: {
-      tx: BankTransactionRecord;
-      unallocatedAmount: number;
-      unallocatedAmountPln: number;
-      type: 'REVENUE' | 'EXPENSE';
-    }[] = [];
-
-    for (const tx of this.cachedTxs) {
-      if (tx.directBudgetLineCode || tx.directBudgetCode || (tx.directCodeSplits && tx.directCodeSplits.length > 0)) continue;
-      const allocated = (tx.settlements || []).reduce((acc, s) => acc + (Number(s.allocatedAmount) || 0), 0);
-      const absAmount = Math.abs(tx.amount || 0);
-      const remaining = Math.round((absAmount - allocated) * 100) / 100;
-      if (remaining > 0.01) {
-        const isRevenue = (tx.amount || 0) > 0 || tx.direction === 'INFLOW';
-        const rate = (tx.currency || 'PLN').toUpperCase() === 'EUR' ? (Number(tx.exchangeRate) || eurRate) : 1;
-        const remainingPln = Math.round(remaining * rate * 100) / 100;
-        result.push({
-          tx,
-          unallocatedAmount: remaining,
-          unallocatedAmountPln: remainingPln,
-          type: isRevenue ? 'REVENUE' : 'EXPENSE'
-        });
-      }
-    }
-
-    return result.sort((a, b) => {
-      const dateA = a.tx.bookingDate || a.tx.operationDate || '';
-      const dateB = b.tx.bookingDate || b.tx.operationDate || '';
-      return dateB.localeCompare(dateA);
-    });
+    return computeUnbudgetedCashFlows(this.cachedTxs, eurRate).items;
   }
 
   get unbudgetedRevenues() {
