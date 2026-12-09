@@ -13,7 +13,7 @@ import {
 import { DateFormatOption, DEFAULT_DATE_FORMAT } from '@models/configurations.model';
 import { applySectionExecutionForYear } from '@models/section-execution.util';
 import { SectionSubAccount } from '@models/subledgers.model';
-import { formatFinanceAmount } from '../../../../utils/number-utils';
+import { formatFinanceAmount, formatLocaleNumber } from '../../../../utils/number-utils';
 import { formatDateOption } from '../../../../utils/date-utils';
 import { fetchNbpRateBeforeDate, fetchNbpRateBeforeToday, fetchNbpRateOnOrBefore } from '../../../../utils/nbp-currency.util';
 import {
@@ -35,6 +35,7 @@ export interface CurrentBankBalances {
   termDepositsPln: number;
   totalFunds: number;
   sectionReservesPln?: number;
+  sectionReservesOpeningPln?: number;
   lastBookingDate?: string | null;
   eurExchangeRate?: number;
   eurExchangeDate?: string;
@@ -72,9 +73,13 @@ export function computeUnbudgetedCashFlows(
     if (!tx) continue;
     const txDate = (tx.bookingDate || tx.operationDate || '').substring(0, 10);
     if (asOfDate && txDate && txDate > asOfDate) continue;
-    if (tx.directBudgetLineCode || tx.directBudgetCode || (tx.directCodeSplits && tx.directCodeSplits.length > 0)) continue;
+    const hasDirectSplits = Boolean(tx.directCodeSplits && tx.directCodeSplits.length > 0);
+    const hasSettlements = Boolean(tx.settlements && tx.settlements.length > 0);
+    if (!hasDirectSplits && !hasSettlements && (tx.directBudgetLineCode || tx.directBudgetCode)) continue;
 
-    const allocated = (tx.settlements || []).reduce((acc: number, s: any) => acc + (Number(s.allocatedAmount) || 0), 0);
+    const settlementsAllocated = (tx.settlements || []).reduce((acc: number, s: any) => acc + (Number(s.allocatedAmount) || 0), 0);
+    const splitsAllocated = (tx.directCodeSplits || []).reduce((acc: number, sp: any) => acc + (Number(sp.amount) || 0), 0);
+    const allocated = Math.round((settlementsAllocated + splitsAllocated) * 100) / 100;
     const absAmount = Math.abs(tx.amount || 0);
     const remaining = Math.round((absAmount - allocated) * 100) / 100;
     if (remaining > 0.01) {
@@ -133,6 +138,26 @@ export async function fetchNbpEurRateBeforeDate(targetDate?: string): Promise<{ 
  */
 export async function fetchNbpEurRateBeforeToday(): Promise<{ rate: number; date: string } | null> {
   return fetchNbpRateBeforeToday('EUR');
+}
+
+/**
+ * Computes opening reserves reserved for section sub-accounts as the sum of
+ * visible sections' `startingBalance` in `year`.
+ */
+export function computeSectionReservesStartingBalance(
+  year: number,
+  sections: SectionSubAccount[] | any[]
+): number {
+  const visibleSections = (sections || []).filter(
+    (s: any) => !(s?.deactivatedAtYear && s.deactivatedAtYear < year && !s.isActive)
+  );
+  if (visibleSections.length === 0) return 0;
+
+  const total = visibleSections.reduce(
+    (sum: number, s: any) => sum + (Number(s?.startingBalance) || 0),
+    0
+  );
+  return Math.round(total * 100) / 100;
 }
 
 export function computeSectionReservesBalance(
@@ -211,7 +236,8 @@ export function computeCurrentBankBalances(
   deposits?: any[],
   currentEurRate?: { rate: number; date: string } | null,
   asOfDate?: string,
-  sectionReservesPln?: number
+  sectionReservesPln?: number,
+  sectionReservesOpeningPln?: number
 ): CurrentBankBalances {
   const op = budget?.openingBalances || {};
   const startPln = op.bankPln || op.bankPlnStartingBalance || 0;
@@ -311,6 +337,10 @@ export function computeCurrentBankBalances(
     sectionReservesPln:
       sectionReservesPln !== undefined
         ? Math.round(sectionReservesPln * 100) / 100
+        : (op.sectionReservesStartingBalance ?? 0),
+    sectionReservesOpeningPln:
+      sectionReservesOpeningPln !== undefined
+        ? Math.round(sectionReservesOpeningPln * 100) / 100
         : (op.sectionReservesStartingBalance ?? 0),
     lastBookingDate,
     eurExchangeRate: eurRate,
@@ -730,10 +760,10 @@ export function generateBudgetCsvContent(
       lines.push([escapeCsv(obTitle), '', '', '', '', '', escapeCsv(obColHeader), escapeCsv(cbColHeader), '', '', ''].join(delim));
       lines.push([escapeCsv(isEn ? 'Bank account PLN' : 'Stan konta bankowego PLN'), '', '', '', '', '', formatNumber(budget.openingBalances.bankPln || 0), formatNumber(actualCurrent.bankPln || 0), '', '', ''].join(delim));
       const obEurDetails = budget.openingBalances.bankEurStartingBalance
-        ? `${budget.openingBalances.bankEurStartingBalance.toFixed(2)} EUR (${isEn ? 'rate' : 'kurs'} NBP: ${budget.openingBalances.eurExchangeRate}${budget.openingBalances.eurExchangeDate ? (isEn ? ' as of ' : ' z dn. ') + formatDateOption(budget.openingBalances.eurExchangeDate, dateFormat) : ''})`
+        ? `${formatLocaleNumber(budget.openingBalances.bankEurStartingBalance, 'pl', 2, 2)} EUR (${isEn ? 'rate' : 'kurs'} NBP: ${formatLocaleNumber(budget.openingBalances.eurExchangeRate, 'pl', 4, 4)}${budget.openingBalances.eurExchangeDate ? (isEn ? ' as of ' : ' z dn. ') + formatDateOption(budget.openingBalances.eurExchangeDate, dateFormat) : ''})`
         : '';
       const cbEurDetails = (actualCurrent.bankEur !== undefined && actualCurrent.bankEur !== null)
-        ? `${actualCurrent.bankEur.toFixed(2)} EUR (${isEn ? 'rate' : 'kurs'} NBP: ${actualCurrent.eurExchangeRate}${actualCurrent.eurExchangeDate ? (isEn ? ' as of ' : ' z dn. ') + formatDateOption(actualCurrent.eurExchangeDate, dateFormat) : ''})`
+        ? `${formatLocaleNumber(actualCurrent.bankEur, 'pl', 2, 2)} EUR (${isEn ? 'rate' : 'kurs'} NBP: ${formatLocaleNumber(actualCurrent.eurExchangeRate, 'pl', 4, 4)}${actualCurrent.eurExchangeDate ? (isEn ? ' as of ' : ' z dn. ') + formatDateOption(actualCurrent.eurExchangeDate, dateFormat) : ''})`
         : '';
       const eurNotes = [
         obEurDetails ? `${isEn ? 'Opening balance' : 'Bilans otwarcia'}: ${obEurDetails}` : '',
@@ -750,7 +780,7 @@ export function generateBudgetCsvContent(
       ].join(delim));
       lines.push([escapeCsv(isEn ? 'Term deposits' : 'Lokaty terminowe'), '', '', '', '', '', formatNumber(budget.openingBalances.termDepositsStartingBalance || 0), formatNumber(actualCurrent.termDepositsPln || 0), '', '', ''].join(delim));
       lines.push([escapeCsv(isEn ? 'Total funds' : isBoth ? 'Łączne środki / Total funds' : 'Łączne środki'), '', '', '', '', '', formatNumber(budget.openingBalances.totalOpeningBalance || 0), formatNumber(actualCurrent.totalFunds || 0), '', '', ''].join(delim));
-      lines.push([escapeCsv(isEn ? 'Section sub-account reserves' : 'Środki zarezerwowane na subkonta sekcji'), '', '', '', '', '', formatNumber(budget.openingBalances.sectionReservesStartingBalance || 0), formatNumber(actualCurrent.sectionReservesPln ?? 0), '', '', escapeCsv(isEn ? 'Included in bank account balance' : 'Ujęte w stanie konta bankowego')].join(delim));
+      lines.push([escapeCsv(isEn ? 'Section sub-account reserves' : 'Środki zarezerwowane na subkonta sekcji'), '', '', '', '', '', formatNumber(actualCurrent.sectionReservesOpeningPln ?? budget.openingBalances.sectionReservesStartingBalance ?? 0), formatNumber(actualCurrent.sectionReservesPln ?? 0), '', '', escapeCsv(isEn ? 'Included in bank account balance' : 'Ujęte w stanie konta bankowego')].join(delim));
     } else if (!includeOpeningBalance && (currentBalances || budget.openingBalances)) {
       const actualCurrent = currentBalances || computeCurrentBankBalances(budget);
       lines.push('');
@@ -758,7 +788,7 @@ export function generateBudgetCsvContent(
       lines.push([escapeCsv(cbColHeader), '', '', '', '', '', escapeCsv(cbColHeader), '', '', '', ''].join(delim));
       lines.push([escapeCsv(isEn ? 'Bank account PLN' : 'Stan konta bankowego PLN'), '', '', '', '', '', formatNumber(actualCurrent.bankPln || 0), '', '', '', ''].join(delim));
       const cbEurDetails = (actualCurrent.bankEur !== undefined && actualCurrent.bankEur !== null)
-        ? `${actualCurrent.bankEur.toFixed(2)} EUR (${isEn ? 'rate' : 'kurs'} NBP: ${actualCurrent.eurExchangeRate}${actualCurrent.eurExchangeDate ? (isEn ? ' as of ' : ' z dn. ') + formatDateOption(actualCurrent.eurExchangeDate, dateFormat) : ''})`
+        ? `${formatLocaleNumber(actualCurrent.bankEur, 'pl', 2, 2)} EUR (${isEn ? 'rate' : 'kurs'} NBP: ${formatLocaleNumber(actualCurrent.eurExchangeRate, 'pl', 4, 4)}${actualCurrent.eurExchangeDate ? (isEn ? ' as of ' : ' z dn. ') + formatDateOption(actualCurrent.eurExchangeDate, dateFormat) : ''})`
         : '';
       lines.push([
         escapeCsv(isEn ? 'Bank account EUR (in PLN)' : 'Stan konta bankowego EUR (w PLN)'),
@@ -1163,7 +1193,7 @@ export function generateBudgetCsvContent(
       lines.push([escapeCsv(obTitle), '', '', '', '', '', escapeCsv(obColHeader), ''].join(delim));
       lines.push([escapeCsv(isEn ? 'Bank account PLN' : 'Stan konta bankowego PLN'), '', '', '', '', '', formatNumber(budget.openingBalances.bankPln || 0), ''].join(delim));
       const obEurDetails = budget.openingBalances.bankEurStartingBalance
-        ? `${budget.openingBalances.bankEurStartingBalance.toFixed(2)} EUR (${isEn ? 'rate' : 'kurs'} NBP: ${budget.openingBalances.eurExchangeRate}${budget.openingBalances.eurExchangeDate ? (isEn ? ' as of ' : ' z dn. ') + formatDateOption(budget.openingBalances.eurExchangeDate, dateFormat) : ''})`
+        ? `${formatLocaleNumber(budget.openingBalances.bankEurStartingBalance, 'pl', 2, 2)} EUR (${isEn ? 'rate' : 'kurs'} NBP: ${formatLocaleNumber(budget.openingBalances.eurExchangeRate, 'pl', 4, 4)}${budget.openingBalances.eurExchangeDate ? (isEn ? ' as of ' : ' z dn. ') + formatDateOption(budget.openingBalances.eurExchangeDate, dateFormat) : ''})`
         : '';
       lines.push([
         escapeCsv(isEn ? 'Bank account EUR (in PLN)' : 'Stan konta bankowego EUR (w PLN)'),
@@ -1173,7 +1203,7 @@ export function generateBudgetCsvContent(
       ].join(delim));
       lines.push([escapeCsv(isEn ? 'Term deposits' : 'Lokaty terminowe'), '', '', '', '', '', formatNumber(budget.openingBalances.termDepositsStartingBalance || 0), ''].join(delim));
       lines.push([escapeCsv(isEn ? 'Total Opening Balance' : isBoth ? 'Łączny bilans otwarcia / Total Opening Balance' : 'Łączny bilans otwarcia'), '', '', '', '', '', formatNumber(budget.openingBalances.totalOpeningBalance || 0), ''].join(delim));
-      lines.push([escapeCsv(isEn ? 'Section sub-account reserves' : 'Środki zarezerwowane na subkonta sekcji'), '', '', '', '', '', formatNumber(budget.openingBalances.sectionReservesStartingBalance || 0), escapeCsv(isEn ? 'Included in bank account balance' : 'Ujęte w stanie konta bankowego')].join(delim));
+      lines.push([escapeCsv(isEn ? 'Section sub-account reserves' : 'Środki zarezerwowane na subkonta sekcji'), '', '', '', '', '', formatNumber(currentBalances?.sectionReservesOpeningPln ?? budget.openingBalances.sectionReservesStartingBalance ?? 0), escapeCsv(isEn ? 'Included in bank account balance' : 'Ujęte w stanie konta bankowego')].join(delim));
     }
 
     const filename = isEn ? `budget_plan_${yr}.csv` : `budzet_plan_${yr}.csv`;
@@ -2024,8 +2054,8 @@ export function generateBudgetHtmlReport(
               <div>${isEn ? 'Bank account EUR (in PLN)' : isBoth ? 'Stan konta bankowego EUR (w PLN) / Bank EUR' : 'Stan konta bankowego EUR (w PLN)'}</div>
               ${budget.openingBalances.bankEurStartingBalance ? `
                 <div style="font-size: 10px; color: #64748b; margin-top: 2px;">
-                  ${formatEur(budget.openingBalances.bankEurStartingBalance)}
-                  ${budget.openingBalances.eurExchangeRate ? ` (${isEn ? 'NBP rate' : isBoth ? 'kurs / rate NBP' : 'kurs NBP'}: ${budget.openingBalances.eurExchangeRate}${budget.openingBalances.eurExchangeDate ? (isEn ? ' as of ' : ' z dn. ') + formatDateOption(budget.openingBalances.eurExchangeDate, dateFormat) : ''})` : ''}
+                  ${formatLocaleNumber(budget.openingBalances.bankEurStartingBalance, 'pl', 2, 2)} EUR
+                  ${budget.openingBalances.eurExchangeRate ? ` (${isEn ? 'NBP rate' : isBoth ? 'kurs / rate NBP' : 'kurs NBP'}: ${formatLocaleNumber(budget.openingBalances.eurExchangeRate, 'pl', 4, 4)}${budget.openingBalances.eurExchangeDate ? (isEn ? ' as of ' : ' z dn. ') + formatDateOption(budget.openingBalances.eurExchangeDate, dateFormat) : ''})` : ''}
                 </div>
               ` : ''}
             </td>
@@ -2033,7 +2063,7 @@ export function generateBudgetHtmlReport(
           </tr>
           <tr><td>${isEn ? 'Term deposits' : 'Lokaty terminowe'}</td><td style="text-align: right; font-weight: 500;">${formatPln(budget.openingBalances.termDepositsStartingBalance)}</td></tr>
           <tr style="background: #f1f5f9; font-weight: 700;"><td>${isEn ? 'Total Opening Balance' : 'Łączny bilans otwarcia'}</td><td style="text-align: right;">${formatPln(budget.openingBalances.totalOpeningBalance)}</td></tr>
-          <tr style="color: #64748b; font-size: 11px;"><td>${isEn ? 'Section sub-account reserves (included in bank balance)' : 'Środki zarezerwowane na subkonta sekcji (ujęte w stanie konta bankowego)'}</td><td style="text-align: right; font-weight: 500;">${formatPln(budget.openingBalances.sectionReservesStartingBalance)}</td></tr>
+          <tr style="color: #64748b; font-size: 11px;"><td>${isEn ? 'Section sub-account reserves (included in bank balance)' : 'Środki zarezerwowane na subkonta sekcji (ujęte w stanie konta bankowego)'}</td><td style="text-align: right; font-weight: 500;">${formatPln(currentBalances?.sectionReservesOpeningPln ?? budget.openingBalances.sectionReservesStartingBalance ?? 0)}</td></tr>
         </tbody>
       </table>
     ` : '';
@@ -2056,8 +2086,8 @@ export function generateBudgetHtmlReport(
                     <div>${isEn ? 'Bank account EUR (in PLN)' : isBoth ? 'Stan konta bankowego EUR (w PLN) / Bank EUR' : 'Stan konta bankowego EUR (w PLN)'}</div>
                     ${actualCurrent.bankEur !== undefined && actualCurrent.bankEur !== null ? `
                       <div style="font-size: 10px; color: #64748b; margin-top: 2px;">
-                        ${formatEur(actualCurrent.bankEur)}
-                        ${actualCurrent.eurExchangeRate ? ` (${isEn ? 'NBP rate' : isBoth ? 'kurs / rate NBP' : 'kurs NBP'}: ${actualCurrent.eurExchangeRate}${actualCurrent.eurExchangeDate ? (isEn ? ' as of ' : ' z dn. ') + formatDateOption(actualCurrent.eurExchangeDate, dateFormat) : ''})` : ''}
+                        ${formatLocaleNumber(actualCurrent.bankEur, 'pl', 2, 2)} EUR
+                        ${actualCurrent.eurExchangeRate ? ` (${isEn ? 'NBP rate' : isBoth ? 'kurs / rate NBP' : 'kurs NBP'}: ${formatLocaleNumber(actualCurrent.eurExchangeRate, 'pl', 4, 4)}${actualCurrent.eurExchangeDate ? (isEn ? ' as of ' : ' z dn. ') + formatDateOption(actualCurrent.eurExchangeDate, dateFormat) : ''})` : ''}
                       </div>
                     ` : ''}
                   </td>

@@ -11,6 +11,7 @@ import {
   UnbudgetedCashFlowsSummary,
   computeCurrentBankBalances,
   computeSectionReservesBalance,
+  computeSectionReservesStartingBalance,
   computeUnbudgetedCashFlows,
   fetchNbpEurRateBeforeDate,
   fetchNbpEurRateBeforeToday
@@ -176,7 +177,9 @@ export class BudgetExportModalComponent implements OnInit {
           }
           const sections = await this.financesService.getSections(yr).catch(() => null);
           let sectionReservesPln: number | undefined;
+          let sectionReservesOpeningPln: number | undefined;
           if (sections !== null) {
+            sectionReservesOpeningPln = computeSectionReservesStartingBalance(yr, sections);
             if (targetCutoff < todayIso && sections.length > 0) {
               const [docsCurr, docsPrev, docsNext, transfers, delegations] = await Promise.all([
                 this.financesService.getDocuments(yr, { skipSign: true }).catch(() => []),
@@ -204,12 +207,23 @@ export class BudgetExportModalComponent implements OnInit {
             deposits,
             nbpRate,
             targetCutoff,
-            sectionReservesPln
+            sectionReservesPln,
+            sectionReservesOpeningPln
           );
         }
         if (this.includeUnbudgetedCashFlows) {
           const fallbackRate = nbpRate?.rate || this.budget?.openingBalances?.eurExchangeRate || 1;
           unbudgetedCashFlows = computeUnbudgetedCashFlows(txs, fallbackRate, targetCutoff);
+        }
+      } else if (this.exportType === 'BUDGET' && this.includeOpeningBalance) {
+        const yr = this.year || this.budget?.year || new Date().getFullYear();
+        const sections = await this.financesService.getSections(yr).catch(() => null);
+        if (sections !== null) {
+          const sectionReservesOpeningPln = computeSectionReservesStartingBalance(yr, sections);
+          exportBalances = {
+            ...(exportBalances || { bankPln: 0, bankEur: 0, bankEurInPln: 0, termDepositsPln: 0, totalFunds: 0 }),
+            sectionReservesOpeningPln
+          };
         }
       }
 
