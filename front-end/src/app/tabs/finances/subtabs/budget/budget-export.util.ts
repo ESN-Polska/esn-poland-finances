@@ -2,6 +2,7 @@ import {
   AnnualBudget,
   BudgetLineType,
   CategorySection,
+  DynamicBudgetCategory,
   DynamicBudgetGroup,
   BudgetLineItem,
   BudgetAmendmentItem,
@@ -10,9 +11,11 @@ import {
   isBudgetLine
 } from '@models/annual-budget.model';
 import { DateFormatOption, DEFAULT_DATE_FORMAT } from '@models/configurations.model';
+import { applySectionExecutionForYear } from '@models/section-execution.util';
+import { SectionSubAccount } from '@models/subledgers.model';
 import { formatFinanceAmount } from '../../../../utils/number-utils';
 import { formatDateOption } from '../../../../utils/date-utils';
-import { fetchNbpRateBeforeToday, fetchNbpRateOnOrBefore } from '../../../../utils/nbp-currency.util';
+import { fetchNbpRateBeforeDate, fetchNbpRateBeforeToday, fetchNbpRateOnOrBefore } from '../../../../utils/nbp-currency.util';
 import {
   DraftRemovedPrevYearCategory,
   DraftRemovedPrevYearGroup,
@@ -31,9 +34,82 @@ export interface CurrentBankBalances {
   bankEurInPln: number;
   termDepositsPln: number;
   totalFunds: number;
+  sectionReservesPln?: number;
   lastBookingDate?: string | null;
   eurExchangeRate?: number;
   eurExchangeDate?: string;
+}
+
+export interface UnbudgetedCashFlowEntry {
+  tx: any;
+  unallocatedAmount: number;
+  unallocatedAmountPln: number;
+  type: 'REVENUE' | 'EXPENSE';
+}
+
+export interface UnbudgetedCashFlowsSummary {
+  items: UnbudgetedCashFlowEntry[];
+  revenues: UnbudgetedCashFlowEntry[];
+  expenses: UnbudgetedCashFlowEntry[];
+  revenueTotalPln: number;
+  expenseTotalPln: number;
+  netResultPln: number;
+}
+
+/**
+ * Computes bank transactions not allocated to any budget line (in full or partially),
+ * optionally restricted to operations booked/dated on or before `asOfDate`.
+ */
+export function computeUnbudgetedCashFlows(
+  txs: any[],
+  eurRate: number = 1,
+  asOfDate?: string
+): UnbudgetedCashFlowsSummary {
+  const items: UnbudgetedCashFlowEntry[] = [];
+  const effectiveEurRate = Number(eurRate) || 1;
+
+  for (const tx of Array.isArray(txs) ? txs : []) {
+    if (!tx) continue;
+    const txDate = (tx.bookingDate || tx.operationDate || '').substring(0, 10);
+    if (asOfDate && txDate && txDate > asOfDate) continue;
+    if (tx.directBudgetLineCode || tx.directBudgetCode || (tx.directCodeSplits && tx.directCodeSplits.length > 0)) continue;
+
+    const allocated = (tx.settlements || []).reduce((acc: number, s: any) => acc + (Number(s.allocatedAmount) || 0), 0);
+    const absAmount = Math.abs(tx.amount || 0);
+    const remaining = Math.round((absAmount - allocated) * 100) / 100;
+    if (remaining > 0.01) {
+      const isRevenue = (tx.amount || 0) > 0 || tx.direction === 'INFLOW';
+      const rate = (tx.currency || 'PLN').toUpperCase() === 'EUR' ? (Number(tx.exchangeRate) || effectiveEurRate) : 1;
+      const remainingPln = Math.round(remaining * rate * 100) / 100;
+      items.push({
+        tx,
+        unallocatedAmount: remaining,
+        unallocatedAmountPln: remainingPln,
+        type: isRevenue ? 'REVENUE' : 'EXPENSE'
+      });
+    }
+  }
+
+  items.sort((a, b) => {
+    const dateA = a.tx.bookingDate || a.tx.operationDate || '';
+    const dateB = b.tx.bookingDate || b.tx.operationDate || '';
+    return dateB.localeCompare(dateA);
+  });
+
+  const revenues = items.filter((f) => f.type === 'REVENUE');
+  const expenses = items.filter((f) => f.type === 'EXPENSE');
+  const revenueTotalPln = Math.round(revenues.reduce((acc, f) => acc + f.unallocatedAmountPln, 0) * 100) / 100;
+  const expenseTotalPln = Math.round(expenses.reduce((acc, f) => acc + f.unallocatedAmountPln, 0) * 100) / 100;
+  const netResultPln = Math.round((revenueTotalPln - expenseTotalPln) * 100) / 100;
+
+  return {
+    items,
+    revenues,
+    expenses,
+    revenueTotalPln,
+    expenseTotalPln,
+    netResultPln
+  };
 }
 
 /**
@@ -45,10 +121,88 @@ export async function fetchNbpEurRateOnOrBefore(targetDate?: string | Date): Pro
 }
 
 /**
+ * Fetches EUR/PLN average exchange rate from NBP for the last working day strictly before `targetDate`.
+ */
+export async function fetchNbpEurRateBeforeDate(targetDate?: string): Promise<{ rate: number; date: string } | null> {
+  if (!targetDate) return fetchNbpRateBeforeToday('EUR');
+  return fetchNbpRateBeforeDate('EUR', targetDate);
+}
+
+/**
  * Fetches EUR/PLN average exchange rate from NBP for the last working day before today.
  */
 export async function fetchNbpEurRateBeforeToday(): Promise<{ rate: number; date: string } | null> {
   return fetchNbpRateBeforeToday('EUR');
+}
+
+export function computeSectionReservesBalance(
+  year: number,
+  sections: SectionSubAccount[] | any[],
+  options?: {
+    asOfDate?: string;
+    txs?: any[];
+    documents?: any[];
+    transfers?: any[];
+    delegations?: any[];
+    isGrossMode?: boolean;
+    fallbackEurRate?: number;
+  }
+): number {
+  const visibleSections = (sections || []).filter(
+    (s: any) => !(s?.deactivatedAtYear && s.deactivatedAtYear < year && !s.isActive)
+  );
+  if (visibleSections.length === 0) return 0;
+
+  const todayIso = new Date().toISOString().split('T')[0];
+  const cutoff = options?.asOfDate;
+  const hasOpsData =
+    options?.documents !== undefined ||
+    options?.transfers !== undefined ||
+    options?.delegations !== undefined;
+
+  if (cutoff && cutoff < todayIso && hasOpsData) {
+    const filteredDocs = (options?.documents || []).filter((doc: any) => {
+      const d = (doc.saleDate || doc.issuedOn || '').substring(0, 10);
+      return !d || d <= cutoff;
+    });
+    const filteredTxs = (options?.txs || []).filter((t: any) => {
+      const d = (t.bookingDate || t.operationDate || '').substring(0, 10);
+      return !d || d <= cutoff;
+    });
+    const filteredTransfers = (options?.transfers || []).filter((tr: any) => {
+      const d = (tr.date || tr.transferDate || '').substring(0, 10);
+      return !d || d <= cutoff;
+    });
+    const filteredDelegations = (options?.delegations || []).filter((del: any) => {
+      const d = (del.receivedDate || del.startDate || '').substring(0, 10);
+      return !d || d <= cutoff;
+    });
+
+    const { computedSections } = applySectionExecutionForYear(
+      {
+        year,
+        sections: visibleSections,
+        documents: filteredDocs,
+        transactions: filteredTxs,
+        transfers: filteredTransfers,
+        delegations: filteredDelegations,
+        isGrossMode: options?.isGrossMode,
+        fallbackEurRate: options?.fallbackEurRate
+      },
+      new Map()
+    );
+    const total = computedSections.reduce(
+      (sum, s) => sum + (Number(s.saldo ?? s.currentBalance ?? 0) || 0),
+      0
+    );
+    return Math.round(total * 100) / 100;
+  }
+
+  const total = visibleSections.reduce(
+    (sum: number, s: any) => sum + (Number(s?.saldo ?? s?.currentBalance ?? s?.startingBalance) || 0),
+    0
+  );
+  return Math.round(total * 100) / 100;
 }
 
 export function computeCurrentBankBalances(
@@ -56,7 +210,8 @@ export function computeCurrentBankBalances(
   txs?: any[],
   deposits?: any[],
   currentEurRate?: { rate: number; date: string } | null,
-  asOfDate?: string
+  asOfDate?: string,
+  sectionReservesPln?: number
 ): CurrentBankBalances {
   const op = budget?.openingBalances || {};
   const startPln = op.bankPln || op.bankPlnStartingBalance || 0;
@@ -153,6 +308,10 @@ export function computeCurrentBankBalances(
     bankEurInPln: currentBankEurInPln,
     termDepositsPln: currentTermDeposits,
     totalFunds,
+    sectionReservesPln:
+      sectionReservesPln !== undefined
+        ? Math.round(sectionReservesPln * 100) / 100
+        : (op.sectionReservesStartingBalance ?? 0),
     lastBookingDate,
     eurExchangeRate: eurRate,
     eurExchangeDate: eurDate
@@ -192,7 +351,7 @@ function formatNumber(val: number | undefined | null): string {
 /**
  * Retrieves localized text or string according to the selected language.
  */
-function getLangText(val: any, lang: BudgetExportLanguage = 'pl'): string {
+export function getLangText(val: any, lang: BudgetExportLanguage = 'pl'): string {
   if (!val) return '';
   if (typeof val === 'string') return val;
   if (lang === 'en') {
@@ -296,7 +455,7 @@ function getPrevLineMapKey(code: string, lineType: BudgetLineType): string {
  * Indexes previous-year budget lines by `<REVENUE|EXPENSE>:<code>` so lines
  * sharing the same code across revenues and expenses do not overwrite each other.
  */
-function buildPrevLinesMap(previousYearBudget?: AnnualBudget | null): Map<string, BudgetLineItem> {
+export function buildPrevLinesMap(previousYearBudget?: AnnualBudget | null): Map<string, BudgetLineItem> {
   const prevLinesMap = new Map<string, BudgetLineItem>();
   if (!previousYearBudget) return prevLinesMap;
 
@@ -337,7 +496,7 @@ function buildPrevLinesMap(previousYearBudget?: AnnualBudget | null): Map<string
   return prevLinesMap;
 }
 
-function findPrevLine(
+export function findPrevLine(
   prevLinesMap: Map<string, BudgetLineItem>,
   item: BudgetLineItem,
   sectionType: BudgetLineType
@@ -589,10 +748,9 @@ export function generateBudgetCsvContent(
         '', '',
         escapeCsv(eurNotes)
       ].join(delim));
-      lines.push([escapeCsv(isEn ? 'Section sub-account reserves' : 'Środki zarezerwowane na subkonta sekcji'), '', '', '', '', '', formatNumber(budget.openingBalances.sectionReservesStartingBalance || 0), '', '', '', ''].join(delim));
       lines.push([escapeCsv(isEn ? 'Term deposits' : 'Lokaty terminowe'), '', '', '', '', '', formatNumber(budget.openingBalances.termDepositsStartingBalance || 0), formatNumber(actualCurrent.termDepositsPln || 0), '', '', ''].join(delim));
-      lines.push([escapeCsv(isEn ? 'Unspent operational surplus from prior years' : 'Nierozliczona nadwyżka operacyjna z lat ubiegłych'), '', '', '', '', '', formatNumber(budget.openingBalances.unspentOperatingSurplusCarryover || 0), '', '', '', ''].join(delim));
-      lines.push([escapeCsv(isEn ? 'TOTAL CASH ASSETS / OPENING BALANCE' : 'ŁĄCZNY BILANS OTWARCIA / STAN ŚRODKÓW'), '', '', '', '', '', formatNumber(budget.openingBalances.totalOpeningBalance || 0), formatNumber(actualCurrent.totalFunds || 0), '', '', ''].join(delim));
+      lines.push([escapeCsv(isEn ? 'Total funds' : isBoth ? 'Łączne środki / Total funds' : 'Łączne środki'), '', '', '', '', '', formatNumber(budget.openingBalances.totalOpeningBalance || 0), formatNumber(actualCurrent.totalFunds || 0), '', '', ''].join(delim));
+      lines.push([escapeCsv(isEn ? 'Section sub-account reserves' : 'Środki zarezerwowane na subkonta sekcji'), '', '', '', '', '', formatNumber(budget.openingBalances.sectionReservesStartingBalance || 0), formatNumber(actualCurrent.sectionReservesPln ?? 0), '', '', escapeCsv(isEn ? 'Included in bank account balance' : 'Ujęte w stanie konta bankowego')].join(delim));
     } else if (!includeOpeningBalance && (currentBalances || budget.openingBalances)) {
       const actualCurrent = currentBalances || computeCurrentBankBalances(budget);
       lines.push('');
@@ -611,6 +769,7 @@ export function generateBudgetCsvContent(
       ].join(delim));
       lines.push([escapeCsv(isEn ? 'Term deposits' : 'Lokaty terminowe'), '', '', '', '', '', formatNumber(actualCurrent.termDepositsPln || 0), '', '', '', ''].join(delim));
       lines.push([escapeCsv(isEn ? 'Total Current Cash Assets' : 'Łączny obecny stan środków'), '', '', '', '', '', formatNumber(actualCurrent.totalFunds || 0), '', '', '', ''].join(delim));
+      lines.push([escapeCsv(isEn ? 'Section sub-account reserves' : 'Środki zarezerwowane na subkonta sekcji'), '', '', '', '', '', formatNumber(actualCurrent.sectionReservesPln ?? 0), '', '', '', escapeCsv(isEn ? 'Included in bank account balance' : 'Ujęte w stanie konta bankowego')].join(delim));
     }
 
     const filename = isEn ? `budget_execution_${yr}_${rawDateStr}.csv` : `budzet_wykonanie_${yr}_${rawDateStr}.csv`;
@@ -1012,10 +1171,9 @@ export function generateBudgetCsvContent(
         formatNumber(budget.openingBalances.bankEurInPln || 0),
         escapeCsv(obEurDetails)
       ].join(delim));
-      lines.push([escapeCsv(isEn ? 'Section sub-account reserves' : 'Środki zarezerwowane na subkonta sekcji'), '', '', '', '', '', formatNumber(budget.openingBalances.sectionReservesStartingBalance || 0), ''].join(delim));
       lines.push([escapeCsv(isEn ? 'Term deposits' : 'Lokaty terminowe'), '', '', '', '', '', formatNumber(budget.openingBalances.termDepositsStartingBalance || 0), ''].join(delim));
-      lines.push([escapeCsv(isEn ? 'Unspent operational surplus from prior years' : 'Nierozliczona nadwyżka operacyjna z lat ubiegłych'), '', '', '', '', '', formatNumber(budget.openingBalances.unspentOperatingSurplusCarryover || 0), ''].join(delim));
-      lines.push([escapeCsv(isEn ? 'TOTAL CASH ASSETS / OPENING BALANCE' : 'ŁĄCZNY BILANS OTWARCIA / STAN ŚRODKÓW'), '', '', '', '', '', formatNumber(budget.openingBalances.totalOpeningBalance || 0), ''].join(delim));
+      lines.push([escapeCsv(isEn ? 'Total Opening Balance' : isBoth ? 'Łączny bilans otwarcia / Total Opening Balance' : 'Łączny bilans otwarcia'), '', '', '', '', '', formatNumber(budget.openingBalances.totalOpeningBalance || 0), ''].join(delim));
+      lines.push([escapeCsv(isEn ? 'Section sub-account reserves' : 'Środki zarezerwowane na subkonta sekcji'), '', '', '', '', '', formatNumber(budget.openingBalances.sectionReservesStartingBalance || 0), escapeCsv(isEn ? 'Included in bank account balance' : 'Ujęte w stanie konta bankowego')].join(delim));
     }
 
     const filename = isEn ? `budget_plan_${yr}.csv` : `budzet_plan_${yr}.csv`;
@@ -1057,7 +1215,11 @@ export function generateBudgetHtmlReport(
   budgetOrgName?: { en?: string; pl?: string },
   previousYearBudget?: AnnualBudget | null,
   includeOpeningBalance: boolean = true,
-  removedPrevYearOverrides?: RemovedPrevYearLineOverride[] | null
+  removedPrevYearOverrides?: RemovedPrevYearLineOverride[] | null,
+  options?: {
+    includeUnbudgetedCashFlows?: boolean;
+    unbudgetedCashFlows?: UnbudgetedCashFlowsSummary;
+  }
 ): string {
   const yr = budget.year || new Date().getFullYear();
   const rawDateStr = asOfDate || new Date().toISOString().split('T')[0];
@@ -1846,7 +2008,7 @@ export function generateBudgetHtmlReport(
   // Opening balance table section & Current balances table section (side-by-side)
   let openingBalancesHtml = '';
   const hasOpeningBlock = includeOpeningBalance && !!budget.openingBalances;
-  if (hasOpeningBlock || isExecution) {
+  if (hasOpeningBlock || (isExecution && includeOpeningBalance)) {
     const obTitle = isEn
       ? 'Opening Balance'
       : isBoth
@@ -1869,10 +2031,9 @@ export function generateBudgetHtmlReport(
             </td>
             <td style="text-align: right; font-weight: 500; vertical-align: top;">${formatPln(budget.openingBalances.bankEurInPln)}</td>
           </tr>
-          <tr><td>${isEn ? 'Section sub-account reserves' : 'Środki zarezerwowane na subkonta sekcji'}</td><td style="text-align: right; font-weight: 500;">${formatPln(budget.openingBalances.sectionReservesStartingBalance)}</td></tr>
           <tr><td>${isEn ? 'Term deposits' : 'Lokaty terminowe'}</td><td style="text-align: right; font-weight: 500;">${formatPln(budget.openingBalances.termDepositsStartingBalance)}</td></tr>
-          <tr><td>${isEn ? 'Unspent operational surplus from prior years' : 'Nierozliczona nadwyżka operacyjna z lat ubiegłych'}</td><td style="text-align: right; font-weight: 500;">${formatPln(budget.openingBalances.unspentOperatingSurplusCarryover)}</td></tr>
           <tr style="background: #f1f5f9; font-weight: 700;"><td>${isEn ? 'Total Opening Balance' : 'Łączny bilans otwarcia'}</td><td style="text-align: right;">${formatPln(budget.openingBalances.totalOpeningBalance)}</td></tr>
+          <tr style="color: #64748b; font-size: 11px;"><td>${isEn ? 'Section sub-account reserves (included in bank balance)' : 'Środki zarezerwowane na subkonta sekcji (ujęte w stanie konta bankowego)'}</td><td style="text-align: right; font-weight: 500;">${formatPln(budget.openingBalances.sectionReservesStartingBalance)}</td></tr>
         </tbody>
       </table>
     ` : '';
@@ -1904,6 +2065,7 @@ export function generateBudgetHtmlReport(
                 </tr>
                 <tr><td>${isEn ? 'Term deposits' : 'Lokaty terminowe'}</td><td style="text-align: right; font-weight: 500;">${formatPln(actualCurrent.termDepositsPln)}</td></tr>
                 <tr style="background: #f1f5f9; font-weight: 700;"><td>${isEn ? 'Total Current Cash Assets' : 'Łączny obecny stan środków'}</td><td style="text-align: right;">${formatPln(actualCurrent.totalFunds)}</td></tr>
+                <tr style="color: #64748b; font-size: 11px;"><td>${isEn ? 'Section sub-account reserves (included in bank balance)' : 'Środki zarezerwowane na subkonta sekcji (ujęte w stanie konta bankowego)'}</td><td style="text-align: right; font-weight: 500;">${formatPln(actualCurrent.sectionReservesPln ?? 0)}</td></tr>
               </tbody>
             </table>
           </div>
@@ -1934,6 +2096,49 @@ export function generateBudgetHtmlReport(
         </div>
       `;
     }
+  }
+
+  let unbudgetedHtml = '';
+  if (isExecution && options?.includeUnbudgetedCashFlows) {
+    const summary = options.unbudgetedCashFlows || computeUnbudgetedCashFlows([], 1, rawDateStr);
+    const ubSectionTitle = isEn
+      ? 'Unbudgeted Cash Flows'
+      : isBoth
+      ? 'Niezabudżetowane przepływy finansowe / Unbudgeted Cash Flows'
+      : 'Niezabudżetowane przepływy finansowe';
+    const ubRevLbl = isEn
+      ? 'Total unbudgeted inflows'
+      : isBoth
+      ? 'Suma niezabudżetowanych wpływów / Inflows'
+      : 'Suma niezabudżetowanych wpływów';
+    const ubExpLbl = isEn
+      ? 'Total unbudgeted outflows'
+      : isBoth
+      ? 'Suma niezabudżetowanych wydatków / Outflows'
+      : 'Suma niezabudżetowanych wydatków';
+    const ubNetLbl = isEn
+      ? 'Net unbudgeted cash flows'
+      : isBoth
+      ? 'Saldo niezabudżetowanych przepływów / Net balance'
+      : 'Saldo niezabudżetowanych przepływów';
+
+    unbudgetedHtml = `
+      <div style="margin-top: 24px; max-width: 520px; page-break-inside: avoid;">
+        <h3 style="margin: 0 0 8px 0; font-size: 13px; color: #334155;">${ubSectionTitle} (${isEn ? 'as of' : 'stan na'} ${dateStr})</h3>
+        <table style="margin-bottom: 16px;">
+          <tbody>
+            <tr><td>${ubRevLbl} (${summary.revenues.length})</td><td style="text-align: right; font-weight: 500; color: #166534;">${formatPln(summary.revenueTotalPln)}</td></tr>
+            <tr><td>${ubExpLbl} (${summary.expenses.length})</td><td style="text-align: right; font-weight: 500; color: #991b1b;">${formatPln(summary.expenseTotalPln)}</td></tr>
+            <tr style="background: #f1f5f9; font-weight: 700;">
+              <td>${ubNetLbl}</td>
+              <td style="text-align: right; color: ${summary.netResultPln >= 0 ? '#166534' : '#991b1b'};">
+                ${summary.netResultPln >= 0 ? '+' : ''}${formatPln(summary.netResultPln)}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    `;
   }
 
   return `<!DOCTYPE html>
@@ -2262,6 +2467,8 @@ export function generateBudgetHtmlReport(
 
   ${openingBalancesHtml}
 
+  ${unbudgetedHtml}
+
   <div class="rainbow-footer"></div>
 
   <div class="no-print print-toolbar">
@@ -2369,6 +2576,7 @@ export interface AmendmentDraftExportOptions {
   organisationNamePl?: string;
   organisationNameEn?: string;
   logoUrl?: string;
+  draftCategories?: DynamicBudgetCategory[];
 }
 
 /**
@@ -2423,8 +2631,8 @@ export function generateAmendmentDraftCsvContent(
   const title = isEn
     ? `BUDGET AMENDMENT DRAFT ${budget.year}`
     : isBoth
-    ? `PROJEKT NOWELIZACJI BUDŻETU / BUDGET AMENDMENT DRAFT ${budget.year}`
-    : `PROJEKT NOWELIZACJI BUDŻETU ${budget.year}`;
+    ? `PROJEKT ZMIANY BUDŻETU / BUDGET AMENDMENT DRAFT ${budget.year}`
+    : `PROJEKT ZMIANY BUDŻETU ${budget.year}`;
 
   lines.push([escapeCsv(title)].join(delim));
   if (options?.resolutionNumber) {
@@ -2536,8 +2744,8 @@ export function generateAmendmentDraftHtmlReport(
   const title = isEn
     ? `${orgEn} Budget Amendment Proposal ${yr}`
     : isBoth
-    ? `Projekt Nowelizacji Budżetu ${orgPl} ${yr} / ${orgEn} Budget Amendment Proposal ${yr}`
-    : `Projekt Nowelizacji Budżetu ${orgPl} ${yr}`;
+    ? `Projekt Zmiany Budżetu ${orgPl} ${yr} / ${orgEn} Budget Amendment Proposal ${yr}`
+    : `Projekt Zmiany Budżetu ${orgPl} ${yr}`;
 
   const dateLabel = isEn
     ? `As of: <strong>${dateStr}</strong>`
@@ -2548,8 +2756,8 @@ export function generateAmendmentDraftHtmlReport(
   const statusLabel = isEn
     ? 'Status: <strong>AMENDMENT PROPOSAL</strong>'
     : isBoth
-    ? 'Status: <strong>PROJEKT NOWELIZACJI / AMENDMENT PROPOSAL</strong>'
-    : 'Status: <strong>PROJEKT NOWELIZACJI</strong>';
+    ? 'Status: <strong>PROJEKT ZMIANY / AMENDMENT PROPOSAL</strong>'
+    : 'Status: <strong>PROJEKT ZMIANY</strong>';
 
   const resString = options?.resolutionNumber
     ? ` | ${formatResolutionString(options.resolutionNumber, rawDateStr, lang, dateFormat)}`
@@ -2754,7 +2962,7 @@ export function generateAmendmentDraftHtmlReport(
 
   let bodyRows = '';
   if (catMap.size === 0) {
-    bodyRows = `<tr><td colspan="7" style="text-align: center; padding: 24px; color: #94a3b8;">${isEn ? 'No lines modified in this amendment draft.' : 'Brak zmodyfikowanych pozycji w projekcie nowelizacji.'}</td></tr>`;
+    bodyRows = `<tr><td colspan="7" style="text-align: center; padding: 24px; color: #94a3b8;">${isEn ? 'No lines modified in this amendment draft.' : 'Brak zmodyfikowanych pozycji w projekcie zmiany.'}</td></tr>`;
   } else {
     for (const grp of catMap.values()) {
       bodyRows += `
@@ -3042,7 +3250,7 @@ export function generateAmendmentDraftHtmlReport(
 
   ${options?.description ? `
   <div style="margin-top: 16px; padding: 10px 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; font-size: 11px;">
-    <strong>${isEn ? 'Justification / Resolution notes:' : 'Uzasadnienie / opis projektu nowelizacji:'}</strong>
+    <strong>${isEn ? 'Justification / Resolution notes:' : 'Uzasadnienie / opis projektu zmiany:'}</strong>
     <p style="margin: 4px 0 0 0; color: #475569;">${escapeHtml(options.description)}</p>
   </div>
   ` : ''}

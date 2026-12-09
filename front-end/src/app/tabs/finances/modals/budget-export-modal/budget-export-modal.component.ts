@@ -5,15 +5,20 @@ import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import { AnnualBudget } from '@models/annual-budget.model';
 import {
-  generateBudgetCsvContent,
-  downloadCsvFile,
   generateBudgetHtmlReport,
   openPrintablePdf,
   CurrentBankBalances,
+  UnbudgetedCashFlowsSummary,
   computeCurrentBankBalances,
-  fetchNbpEurRateBeforeToday,
-  fetchNbpEurRateOnOrBefore
+  computeSectionReservesBalance,
+  computeUnbudgetedCashFlows,
+  fetchNbpEurRateBeforeDate,
+  fetchNbpEurRateBeforeToday
 } from '../../subtabs/budget/budget-export.util';
+import {
+  downloadXlsxFile,
+  generateBudgetXlsxBuffer
+} from '../../subtabs/budget/budget-xlsx-export.util';
 
 @Component({
   selector: 'app-budget-export-modal',
@@ -43,6 +48,8 @@ export class BudgetExportModalComponent implements OnInit {
   canComparePreviousYear: boolean = false;
   compareWithPreviousYear: boolean = false;
   includeOpeningBalance: boolean = true;
+  includeCashPosition: boolean = true;
+  includeUnbudgetedCashFlows: boolean = true;
   isLoadingPrevBudget: boolean = false;
 
   async ngOnInit(): Promise<void> {
@@ -150,26 +157,60 @@ export class BudgetExportModalComponent implements OnInit {
       const numFormat = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
 
       let exportBalances = this.currentBalances;
+      let unbudgetedCashFlows: UnbudgetedCashFlowsSummary | undefined;
       if (this.exportType === 'EXECUTION') {
-        const targetCutoff = this.asOfDate || new Date().toISOString().split('T')[0];
-        const nbpRate = await fetchNbpEurRateOnOrBefore(targetCutoff);
+        const yr = this.year || this.budget?.year || new Date().getFullYear();
+        const todayIso = new Date().toISOString().split('T')[0];
+        const targetCutoff = this.asOfDate || todayIso;
+        const nbpRate = await fetchNbpEurRateBeforeDate(targetCutoff);
         let txs = this.cachedTxs;
         let deposits = this.cachedDeposits;
         if (!txs || txs.length === 0) {
-          txs = await this.financesService.getTransactions(this.year || this.budget?.year).catch(() => []);
+          txs = await this.financesService.getTransactions(yr).catch(() => []);
           this.cachedTxs = txs;
         }
-        if (!deposits || deposits.length === 0) {
-          deposits = await this.financesService.getDeposits(this.year || this.budget?.year).catch(() => []);
-          this.cachedDeposits = deposits;
+        if (this.includeCashPosition) {
+          if (!deposits || deposits.length === 0) {
+            deposits = await this.financesService.getDeposits(yr).catch(() => []);
+            this.cachedDeposits = deposits;
+          }
+          const sections = await this.financesService.getSections(yr).catch(() => null);
+          let sectionReservesPln: number | undefined;
+          if (sections !== null) {
+            if (targetCutoff < todayIso && sections.length > 0) {
+              const [docsCurr, docsPrev, docsNext, transfers, delegations] = await Promise.all([
+                this.financesService.getDocuments(yr, { skipSign: true }).catch(() => []),
+                this.financesService.getDocuments(yr - 1, { skipSign: true }).catch(() => []),
+                this.financesService.getDocuments(yr + 1, { skipSign: true }).catch(() => []),
+                this.financesService.getTransfers(yr).catch(() => []),
+                this.financesService.getDelegations(yr, { skipSign: true }).catch(() => [])
+              ]);
+              sectionReservesPln = computeSectionReservesBalance(yr, sections, {
+                asOfDate: targetCutoff,
+                txs,
+                documents: [...(docsCurr || []), ...(docsPrev || []), ...(docsNext || [])],
+                transfers,
+                delegations,
+                isGrossMode: calcMode === 'GROSS',
+                fallbackEurRate: nbpRate?.rate || this.budget?.openingBalances?.eurExchangeRate || 1
+              });
+            } else {
+              sectionReservesPln = computeSectionReservesBalance(yr, sections);
+            }
+          }
+          exportBalances = computeCurrentBankBalances(
+            this.budget,
+            txs,
+            deposits,
+            nbpRate,
+            targetCutoff,
+            sectionReservesPln
+          );
         }
-        exportBalances = computeCurrentBankBalances(
-          this.budget,
-          txs,
-          deposits,
-          nbpRate,
-          targetCutoff
-        );
+        if (this.includeUnbudgetedCashFlows) {
+          const fallbackRate = nbpRate?.rate || this.budget?.openingBalances?.eurExchangeRate || 1;
+          unbudgetedCashFlows = computeUnbudgetedCashFlows(txs, fallbackRate, targetCutoff);
+        }
       }
 
       const dateFormat = this.app.dateFormat;
@@ -180,9 +221,11 @@ export class BudgetExportModalComponent implements OnInit {
         this.budget?.status === 'DRAFT'
           ? this.budget?.draftRemovedPrevYearLines
           : this.budget?.versionHistory?.find((s) => s.type === 'INITIAL_ADOPTION')?.removedPrevYearLines;
+      const includeBalancesFlag =
+        this.exportType === 'EXECUTION' ? this.includeCashPosition : this.includeOpeningBalance;
 
       if (this.exportFormat === 'EXCEL') {
-        const { content, filename } = generateBudgetCsvContent(
+        const { buffer, filename } = await generateBudgetXlsxBuffer(
           this.budget,
           this.exportType,
           this.asOfDate,
@@ -193,10 +236,16 @@ export class BudgetExportModalComponent implements OnInit {
           dateFormat,
           budgetOrgName,
           prevBudgetToCompare,
-          this.includeOpeningBalance,
-          removedOverrides
+          includeBalancesFlag,
+          removedOverrides,
+          this.exportType === 'EXECUTION'
+            ? {
+                includeUnbudgetedCashFlows: this.includeUnbudgetedCashFlows,
+                unbudgetedCashFlows
+              }
+            : undefined
         );
-        downloadCsvFile(content, filename);
+        downloadXlsxFile(buffer, filename);
       } else {
         const logoUrl = this.app.getOrganisationLogo();
         const html = generateBudgetHtmlReport(
@@ -211,8 +260,14 @@ export class BudgetExportModalComponent implements OnInit {
           dateFormat,
           budgetOrgName,
           prevBudgetToCompare,
-          this.includeOpeningBalance,
-          removedOverrides
+          includeBalancesFlag,
+          removedOverrides,
+          this.exportType === 'EXECUTION'
+            ? {
+                includeUnbudgetedCashFlows: this.includeUnbudgetedCashFlows,
+                unbudgetedCashFlows
+              }
+            : undefined
         );
         const opened = openPrintablePdf(html);
         if (!opened) {
