@@ -18,6 +18,9 @@ import { AppPermission } from '@models/configurations.model';
 import { AnnualBudget } from '@models/annual-budget.model';
 import { formatLocaleNumber } from '@app/utils/number-utils';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf } from '../../utils/finances-table-export.util';
+import { downloadXlsxFile } from '../budget/budget-xlsx-export.util';
+import { BudgetExportLanguage } from '../budget/budget-export.util';
+import { loadAndGenerateFullCashflowXlsx } from '../../utils/cashflow-xlsx-loader.util';
 
 @Component({
   selector: 'app-summary-subtab',
@@ -51,11 +54,29 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
   flaggedDocsCount: number = 0;
   flaggedTxCount: number = 0;
 
+  cashflowExportDate: string = new Date().toISOString().split('T')[0];
+  cashflowExportLanguage: BudgetExportLanguage = 'pl';
+  cashflowExportLangTouched: boolean = false;
+  isExportingCashflow: boolean = false;
+
   private loadSeq = 0;
   private keepAliveSync?: SubtabKeepAliveHandle;
   private subs: Subscription[] = [];
 
+  private resolveDefaultExportLanguage(rawLang?: string): BudgetExportLanguage {
+    const code = (rawLang || this.app.currentLanguage || this.translate.currentLang || 'pl').toLowerCase();
+    return code.startsWith('en') ? 'en' : 'pl';
+  }
+
   ngOnInit(): void {
+    this.cashflowExportLanguage = this.resolveDefaultExportLanguage();
+    this.subs.push(
+      this.translate.onLangChange.subscribe((ev) => {
+        if (!this.cashflowExportLangTouched) {
+          this.cashflowExportLanguage = this.resolveDefaultExportLanguage(ev?.lang);
+        }
+      })
+    );
     this.keepAliveSync = attachSubtabKeepAliveSync({
       subtab: 'SUMMARY',
       stateService: this.stateService,
@@ -547,6 +568,52 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
         color: 'danger'
       });
       await toast.present();
+    }
+  }
+
+  async exportFullCashflowXlsx(): Promise<void> {
+    if (!this.stateService.canExport || this.isExportingCashflow) return;
+    this.isExportingCashflow = true;
+    const year = this.stateService.activeYear;
+    const todayIso = new Date().toISOString().split('T')[0];
+    const cutoffDate = (this.cashflowExportDate || todayIso).substring(0, 10);
+
+    try {
+      const financesConfig = this.app.configurations?.financesConfig;
+      const calcMode = financesConfig?.budgetExecutionCalculationMode || 'NET';
+      const numFormat = financesConfig?.numberDisplayFormat || 'STANDARD';
+      const budgetOrgName = financesConfig?.budgetOrganisationName;
+
+      const { buffer, filename } = await loadAndGenerateFullCashflowXlsx({
+        financesService: this.financesService,
+        stateService: this.stateService,
+        year,
+        asOfDate: cutoffDate,
+        lang: this.cashflowExportLanguage || this.resolveDefaultExportLanguage(),
+        calculationMode: calcMode,
+        numberDisplayFormat: numFormat,
+        dateFormat: this.app.dateFormat,
+        budgetOrgName
+      });
+
+      downloadXlsxFile(buffer, filename);
+
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.SUMMARY.CASHFLOW_EXPORT_SUCCESS'),
+        duration: 3000,
+        color: 'success'
+      });
+      await toast.present();
+    } catch (err: any) {
+      console.error('Failed to export full cashflow XLSX', err);
+      const toast = await this.toastCtrl.create({
+        message: err?.message || this.translate.instant('FINANCES.SUMMARY.CASHFLOW_EXPORT_ERROR'),
+        duration: 4000,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      this.isExportingCashflow = false;
     }
   }
 }

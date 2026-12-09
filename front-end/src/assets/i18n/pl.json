@@ -2110,7 +2110,14 @@
       "NOTES_PH": "Uwagi / komentarz...",
       "SAVE_SUCCESS": "Dane uzgodnienia bankowego zostały zapisane",
       "SAVE_ERROR": "Błąd podczas zapisywania uzgodnienia",
-      "LOAD_ERROR": "Błąd podczas wczytywania uzgodnień bankowych"
+      "LOAD_ERROR": "Błąd podczas wczytywania uzgodnień bankowych",
+      "CASHFLOW_EXPORT_TITLE": "Eksport całego cashflow (XLSX)",
+      "CASHFLOW_EXPORT_DESC": "Generuje kompletny skoroszyt Excela zawierający budżet z kodami, stan środków, wylistowane niezabudżetowane przepływy, wszystkie dokumenty, kompensaty, raporty fiskalne, operacje PLN/EUR oraz subksięgi w układzie od najstarszych do najnowszych.",
+      "CASHFLOW_EXPORT_DATE_LABEL": "Stan na dzień (data odcięcia)",
+      "CASHFLOW_EXPORT_BTN": "Eksportuj cały cashflow ({{year}})",
+      "CASHFLOW_EXPORTING_BTN": "Generowanie XLSX...",
+      "CASHFLOW_EXPORT_SUCCESS": "Wyeksportowano kompletny plik XLSX całego cashflow.",
+      "CASHFLOW_EXPORT_ERROR": "Nie udało się wygenerować pliku XLSX cashflow."
     },
     "FISCAL": {
       "TITLE": "Kasa fiskalna i raporty fiskalne",

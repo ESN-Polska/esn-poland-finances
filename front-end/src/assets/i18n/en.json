@@ -2110,7 +2110,14 @@
       "NOTES_PH": "Notes / comments...",
       "SAVE_SUCCESS": "Bank reconciliation data saved",
       "SAVE_ERROR": "Failed to save bank reconciliation",
-      "LOAD_ERROR": "Failed to load bank reconciliations"
+      "LOAD_ERROR": "Failed to load bank reconciliations",
+      "CASHFLOW_EXPORT_TITLE": "Full cashflow export (XLSX)",
+      "CASHFLOW_EXPORT_DESC": "Generates a complete Excel workbook containing the budget with codes, balances, itemized unbudgeted cash flows, all documents, compensations, fiscal reports, PLN/EUR bank transactions, and subledgers ordered from oldest to newest.",
+      "CASHFLOW_EXPORT_DATE_LABEL": "As of date (cutoff)",
+      "CASHFLOW_EXPORT_BTN": "Export full cashflow ({{year}})",
+      "CASHFLOW_EXPORTING_BTN": "Generating XLSX...",
+      "CASHFLOW_EXPORT_SUCCESS": "Full cashflow XLSX workbook exported.",
+      "CASHFLOW_EXPORT_ERROR": "Failed to export full cashflow XLSX."
     },
     "FISCAL": {
       "TITLE": "Fiscal Cash Register & Reports",
