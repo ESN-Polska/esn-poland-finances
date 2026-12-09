@@ -20,13 +20,10 @@ export interface FiscalDailyReport {
   monthReportId?: string;
   year?: number;
   monthKey?: string; // "YYYY-MM"
-  /** Target budget line code (e.g. 'card', 'merch') */
-  linkedBudgetCode?: string;
   printDate: string; // ISO YYYY-MM-DD
   saleDate: string; // ISO YYYY-MM-DD
   dailyReportNumber?: string; // e.g. "01/03/2026"
   reportNumber?: string; // UI alias
-  printoutCode?: string; // Numer wydruku
   grossAmount: number;
   vatAmount: number;
   netAmount: number;
@@ -199,12 +196,10 @@ export class FiscalMonthlyReport extends Resource {
             monthReportId: this.clean(dr.monthReportId, String, this.id),
             year: this.year,
             monthKey: this.monthKey,
-            linkedBudgetCode: this.clean(dr.linkedBudgetCode, String, ''),
             printDate: this.clean(dr.printDate, String, ''),
             saleDate: this.clean(dr.saleDate, String, dr.printDate || ''),
             dailyReportNumber: resolvedReportNo,
             reportNumber: resolvedReportNo,
-            printoutCode: this.clean(dr.printoutCode, String, ''),
             grossAmount: gross,
             vatAmount: vat,
             netAmount: net,
@@ -307,16 +302,6 @@ export function evaluateFiscalDailyReconciliation(
   const allocs: Partial<DocumentCodeAllocation>[] =
     Array.isArray(daily.codeAllocations) && daily.codeAllocations.length > 0
       ? daily.codeAllocations
-      : daily.linkedBudgetCode
-      ? [
-          {
-            linkedCode: daily.linkedBudgetCode,
-            code: daily.linkedBudgetCode,
-            allocatedGrossAmount: grossAmount,
-            allocatedNetAmount: netAmount,
-            amount: grossAmount
-          }
-        ]
       : [];
   const hasAllocations = allocs.length > 0;
   const targetAllocationTotal = isGrossMode ? grossAmount : netAmount;

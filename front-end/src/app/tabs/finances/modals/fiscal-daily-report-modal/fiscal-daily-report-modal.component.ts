@@ -548,6 +548,8 @@ export class FiscalDailyReportModalComponent implements OnInit, OnChanges, Finan
         paidAmount: this.totalPaidAmount,
         notes: this.notes.trim()
       };
+      delete (updatedDaily as any).linkedBudgetCode;
+      delete (updatedDaily as any).printoutCode;
 
       const updatedReport = new FiscalMonthlyReport(this.monthReport);
       if (this.isNew) {
