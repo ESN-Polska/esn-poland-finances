@@ -2,9 +2,11 @@
   *ngIf="embeddedMode; else standardModalTpl"
   [title]="(editOnly
     ? 'FINANCES.BUDGET.EDIT_REMOVAL_JUSTIFICATION_TITLE'
-    : targetKind === 'GROUP'
-      ? 'FINANCES.BUDGET.AMENDMENT_REMOVE_GROUP_TITLE'
-      : 'FINANCES.BUDGET.AMENDMENT_REMOVE_LINE_TITLE') | translate"
+    : targetKind === 'CATEGORY'
+      ? 'FINANCES.BUDGET.AMENDMENT_REMOVE_CATEGORY_TITLE'
+      : targetKind === 'GROUP'
+        ? 'FINANCES.BUDGET.AMENDMENT_REMOVE_GROUP_TITLE'
+        : 'FINANCES.BUDGET.AMENDMENT_REMOVE_LINE_TITLE') | translate"
   [isDirty]="hasUnsavedChanges()"
   [showPaneSwitch]="false"
   [showNavigation]="false"
@@ -24,9 +26,11 @@
         {{
           (editOnly
             ? 'FINANCES.BUDGET.EDIT_REMOVAL_JUSTIFICATION_TITLE'
-            : targetKind === 'GROUP'
-              ? 'FINANCES.BUDGET.AMENDMENT_REMOVE_GROUP_TITLE'
-              : 'FINANCES.BUDGET.AMENDMENT_REMOVE_LINE_TITLE') | translate
+            : targetKind === 'CATEGORY'
+              ? 'FINANCES.BUDGET.AMENDMENT_REMOVE_CATEGORY_TITLE'
+              : targetKind === 'GROUP'
+                ? 'FINANCES.BUDGET.AMENDMENT_REMOVE_GROUP_TITLE'
+                : 'FINANCES.BUDGET.AMENDMENT_REMOVE_LINE_TITLE') | translate
         }}
       </ion-title>
       <ion-buttons slot="end">
@@ -56,6 +60,10 @@
     <div class="summaryCard">
       <div class="summaryTop">
         <span class="codePill" *ngIf="targetKind === 'LINE' && code">{{ code }}</span>
+        <span class="kindPill" *ngIf="targetKind === 'CATEGORY'">
+          <ion-icon name="albums-outline"></ion-icon>
+          {{ 'FINANCES.BUDGET.CATEGORY_LABEL' | translate }}
+        </span>
         <span class="kindPill" *ngIf="targetKind === 'GROUP'">
           <ion-icon name="folder-outline"></ion-icon>
           {{ 'FINANCES.BUDGET.GROUP_LABEL' | translate }}
@@ -65,9 +73,11 @@
 
       <p class="summaryDesc">
         {{
-          (targetKind === 'GROUP'
-            ? 'FINANCES.BUDGET.AMENDMENT_REMOVE_GROUP_MSG'
-            : 'FINANCES.BUDGET.AMENDMENT_REMOVE_LINE_MSG')
+          (targetKind === 'CATEGORY'
+            ? 'FINANCES.BUDGET.AMENDMENT_REMOVE_CATEGORY_MSG'
+            : targetKind === 'GROUP'
+              ? 'FINANCES.BUDGET.AMENDMENT_REMOVE_GROUP_MSG'
+              : 'FINANCES.BUDGET.AMENDMENT_REMOVE_LINE_MSG')
             | translate:{ code: code, name: name, count: childCount }
         }}
       </p>

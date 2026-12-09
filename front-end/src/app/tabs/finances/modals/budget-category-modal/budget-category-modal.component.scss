@@ -10,6 +10,16 @@
   gap: 14px;
 }
 
+.categoryContextBadge {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--ion-color-step-50, #f8fafc);
+  border: 1px solid var(--ion-color-step-200, #e2e8f0);
+  font-weight: 700;
+  font-size: 0.95rem;
+  color: var(--ion-text-color, #1e293b);
+}
+
 .fieldCol {
   display: flex;
   flex-direction: column;

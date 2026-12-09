@@ -94,6 +94,7 @@ export interface DynamicBudgetCategory {
     en: string;
   };
   displayOrder: number;
+  markedForRemoval?: boolean;
 
   /** Revenues section (always rendered above expenses if enabled/present) */
   revenues?: CategorySection;
@@ -146,11 +147,13 @@ export function stripRemovedAmendmentNodes(categories: DynamicBudgetCategory[]):
     return result;
   };
 
-  return (categories || []).map((cat) => ({
-    ...cat,
-    ...(cat.revenues ? { revenues: { ...cat.revenues, items: filterNodes(cat.revenues.items || []) } } : {}),
-    ...(cat.expenses ? { expenses: { ...cat.expenses, items: filterNodes(cat.expenses.items || []) } } : {})
-  }));
+  return (categories || [])
+    .filter((cat) => !cat.markedForRemoval)
+    .map((cat) => ({
+      ...cat,
+      ...(cat.revenues ? { revenues: { ...cat.revenues, items: filterNodes(cat.revenues.items || []) } } : {}),
+      ...(cat.expenses ? { expenses: { ...cat.expenses, items: filterNodes(cat.expenses.items || []) } } : {})
+    }));
 }
 
 /**
@@ -519,7 +522,8 @@ export class AnnualBudget extends Resource {
                 : ''
             },
             revenues: revenuesSection,
-            expenses: expensesSection
+            expenses: expensesSection,
+            ...(cat.markedForRemoval ? { markedForRemoval: true } : {})
           };
 
           return parsedCat;
@@ -972,7 +976,7 @@ export class AnnualBudget extends Resource {
       id: `snap_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       resolutionNumber: (resolutionNumber || '').trim(),
       adoptedDate: adoptedDate || new Date().toISOString().substring(0, 10),
-      title: title || (type === 'INITIAL_ADOPTION' ? 'Uchwalenie budżetu pierwotnego' : `Nowelizacja (${(resolutionNumber || '').trim()})`),
+      title: title || (type === 'INITIAL_ADOPTION' ? 'Uchwalenie budżetu pierwotnego' : `Zmiana (${(resolutionNumber || '').trim()})`),
       type,
       description: description || '',
       createdAt: new Date().toISOString(),
@@ -1123,7 +1127,7 @@ export class AnnualBudget extends Resource {
       'AMENDMENT',
       amendment.resolutionNumber || '',
       amendment.adoptedDate || amendment.date || '',
-      `Nowelizacja: ${amendment.resolutionNumber || amendment.amendmentNumber}`,
+      `Zmiana: ${amendment.resolutionNumber || amendment.amendmentNumber}`,
       amendment.description || '',
       amendment.id,
       user

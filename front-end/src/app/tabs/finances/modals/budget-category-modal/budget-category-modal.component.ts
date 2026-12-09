@@ -15,6 +15,7 @@ export class BudgetCategoryModalComponent implements OnInit {
 
   @Input() category?: DynamicBudgetCategory;
   @Input() isNew: boolean = true;
+  @Input() metadataOnly: boolean = false;
   @Input() defaultType?: BudgetLineType | 'ALL' = 'EXPENSE';
   @Input() nextNumber: number = 1;
 
@@ -60,6 +61,18 @@ export class BudgetCategoryModalComponent implements OnInit {
   }
 
   async save(): Promise<void> {
+    if (this.metadataOnly && this.category) {
+      const updatedCategory: DynamicBudgetCategory = {
+        ...this.category,
+        categoryResultExplanation: {
+          pl: this.explanationPl?.trim() || '',
+          en: this.explanationEn?.trim() || ''
+        }
+      };
+      this.modalCtrl.dismiss({ category: updatedCategory });
+      return;
+    }
+
     const trimmedPl = this.namePl?.trim();
     const trimmedEn = this.nameEn?.trim();
 
