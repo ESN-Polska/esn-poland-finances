@@ -15,6 +15,7 @@ import {
 } from '@models/annual-budget.model';
 import { DateFormatOption, DEFAULT_DATE_FORMAT } from '@models/configurations.model';
 import { formatDateOption } from '../../../../utils/date-utils';
+import { formatLocaleNumber } from '../../../../utils/number-utils';
 import {
   DraftRemovedPrevYearCategory,
   DraftRemovedPrevYearGroup,
@@ -50,7 +51,7 @@ export interface BudgetXlsxExportOptions {
   unbudgetedCashFlows?: UnbudgetedCashFlowsSummary;
 }
 
-const EXCEL_FILL = {
+export const EXCEL_FILL = {
   CATEGORY: 'FFD8D8D8',
   REV_SECTION: 'FFC2D69B',
   EXP_SECTION: 'FFFABF8F',
@@ -67,7 +68,7 @@ const EXCEL_FILL = {
   HEADER_BG: 'FFF1F5F9'
 } as const;
 
-const FONT_COLOR = {
+export const FONT_COLOR = {
   DARK: 'FF0F172A',
   MUTED: 'FF475569',
   AM_ADD: 'FF065F46',
@@ -76,20 +77,32 @@ const FONT_COLOR = {
   AM_REMOVE: 'FF991B1B'
 } as const;
 
-const BORDER_THIN = { style: 'thin' as const, color: { argb: 'FFCBD5E1' } };
-const BORDER_MEDIUM = { style: 'medium' as const, color: { argb: 'FF94A3B8' } };
+export const BORDER_THIN = { style: 'thin' as const, color: { argb: 'FFCBD5E1' } };
+export const BORDER_MEDIUM = { style: 'medium' as const, color: { argb: 'FF94A3B8' } };
 
-const STANDARD_PLN_FORMAT = '#,##0.00 "PLN";-#,##0.00 "PLN";"-" "PLN"';
-const ACCOUNTING_PLN_FORMAT = '_(* #,##0.00_) "PLN"_);_(* (#,##0.00) "PLN"_);_(* "-"?? "PLN"_);_(@_)';
-const SIGNED_STANDARD_PLN_FORMAT = '+#,##0.00 "PLN";-#,##0.00 "PLN";"-" "PLN"';
-const SIGNED_ACCOUNTING_PLN_FORMAT = '+* #,##0.00 "PLN";(* #,##0.00) "PLN";* "-"?? "PLN"';
-const PERCENT_FORMAT = '0.00%';
-const EUR_FORMAT = '#,##0.00 "EUR";-#,##0.00 "EUR";"-" "EUR"';
+export const STANDARD_PLN_FORMAT = '#,##0.00 "PLN";-#,##0.00 "PLN";"-" "PLN"';
+export const ACCOUNTING_PLN_FORMAT = '_(* #,##0.00_) "PLN"_);_(* (#,##0.00) "PLN"_);_(* "-"?? "PLN"_);_(@_)';
+export const SIGNED_STANDARD_PLN_FORMAT = '+#,##0.00 "PLN";-#,##0.00 "PLN";"-" "PLN"';
+export const SIGNED_ACCOUNTING_PLN_FORMAT = '+* #,##0.00 "PLN";(* #,##0.00) "PLN";* "-"?? "PLN"';
+export const PERCENT_FORMAT = '0.00%';
+export const EUR_FORMAT = '#,##0.00 "EUR";-#,##0.00 "EUR";"-" "EUR"';
 
 const FORMULA_TOLERANCE = 0.01;
 
-async function loadExcelJs(): Promise<typeof ExcelJS> {
-  const mod: any = await import('exceljs');
+let excelJsModuleOverride: any = null;
+let jsZipModuleOverride: any = null;
+
+/**
+ * Allows Node-based test runners to supply CJS-resolved ExcelJS/JSZip modules
+ * when ESM dynamic `import()` does not read `NODE_PATH`.
+ */
+export function setXlsxModuleOverrides(mods: { exceljs?: any; jszip?: any }): void {
+  excelJsModuleOverride = mods.exceljs ?? null;
+  jsZipModuleOverride = mods.jszip ?? null;
+}
+
+export async function loadExcelJs(): Promise<typeof ExcelJS> {
+  const mod: any = excelJsModuleOverride || (await import('exceljs'));
   return mod?.Workbook ? mod : (mod?.default || mod);
 }
 
@@ -101,7 +114,7 @@ const sheetExportBounds = new WeakMap<ExcelJS.Worksheet, { totalCols: number; la
  * Sets explicit heights on all populated rows (`1..lastRow`) so setting `zeroHeight="1"`
  * on `<sheetFormatPr>` never collapses data rows (while keeping wrapped-text rows tall enough).
  */
-function registerSheetBoundsAndRowHeights(ws: ExcelJS.Worksheet, totalCols: number, lastRow: number): void {
+export function registerSheetBoundsAndRowHeights(ws: ExcelJS.Worksheet, totalCols: number, lastRow: number): void {
   for (let r = 1; r <= lastRow; r++) {
     const row = ws.getRow(r);
     if (row.height !== undefined) continue;
@@ -130,9 +143,9 @@ function registerSheetBoundsAndRowHeights(ws: ExcelJS.Worksheet, totalCols: numb
  * Writes the workbook buffer and hides all empty grid columns to the right of each table
  * (`totalCols + 1 .. XFD`) as well as all empty grid rows below the last table row.
  */
-async function finalizeWorkbookBuffer(wb: ExcelJS.Workbook): Promise<ArrayBuffer> {
+export async function finalizeWorkbookBuffer(wb: ExcelJS.Workbook): Promise<ArrayBuffer> {
   const rawBuffer = await wb.xlsx.writeBuffer();
-  const JSZipMod: any = await import('jszip');
+  const JSZipMod: any = jsZipModuleOverride || (await import('jszip'));
   const JSZipCtor = JSZipMod?.loadAsync ? JSZipMod : JSZipMod?.default || JSZipMod;
   const zip = await JSZipCtor.loadAsync(rawBuffer);
 
@@ -193,7 +206,7 @@ export function downloadXlsxFile(buffer: ArrayBuffer, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-function colLetter(colIdx1Based: number): string {
+export function colLetter(colIdx1Based: number): string {
   let n = colIdx1Based - 1;
   let s = '';
   while (n >= 0) {
@@ -264,7 +277,7 @@ interface FormulaCheck {
  * Tracks numeric cell values written to a worksheet and verifies all emitted formulas
  * before the workbook buffer is finalized.
  */
-class WorksheetFormulaVerifier {
+export class WorksheetFormulaVerifier {
   private values = new Map<string, number>();
   private checks: FormulaCheck[] = [];
 
@@ -310,6 +323,18 @@ class WorksheetFormulaVerifier {
       expected,
       evaluate: (vals) => (vals.get(firstRef) ?? 0) + (vals.get(secondRef) ?? 0)
     });
+  }
+
+  addCustomCheck(
+    colIdx: number,
+    row: number,
+    expected: number,
+    formula: string,
+    evaluate: (vals: Map<string, number>) => number
+  ): void {
+    const ref = `${colLetter(colIdx)}${row}`;
+    this.recordValue(colIdx, row, expected);
+    this.checks.push({ ref, formula, expected, evaluate });
   }
 
   verifyAll(): void {
@@ -384,7 +409,7 @@ function getAmendmentFillAndFont(changeType?: string): { fill: string; fontColor
   }
 }
 
-function styleRowCells(
+export function styleRowCells(
   row: ExcelJS.Row,
   totalCols: number,
   options: {
@@ -418,12 +443,16 @@ function styleRowCells(
   }
 }
 
-function applyColumnWidths(ws: ExcelJS.Worksheet, colConfigs: { min: number; max: number; wrap?: boolean }[]): void {
+export function applyColumnWidths(ws: ExcelJS.Worksheet, colConfigs: { min: number; max: number; wrap?: boolean }[]): void {
   colConfigs.forEach((cfg, idx) => {
-    const col = ws.getColumn(idx + 1);
+    const colIdx = idx + 1;
+    const col = ws.getColumn(colIdx);
     let maxLen = cfg.min;
     col.eachCell({ includeEmpty: false }, (cell) => {
-      if (cell.isMerged && cell.master !== cell) return;
+      if (cell.isMerged) {
+        const nextCell = colIdx + 1 <= colConfigs.length ? ws.getRow(Number(cell.row)).getCell(colIdx + 1) : null;
+        if (cell.master !== cell || (nextCell && nextCell.isMerged && nextCell.master === cell)) return;
+      }
       const val = cell.value as any;
       if (val && typeof val === 'object' && 'formula' in val) {
         maxLen = Math.max(maxLen, 16);
@@ -439,7 +468,7 @@ function applyColumnWidths(ws: ExcelJS.Worksheet, colConfigs: { min: number; max
   });
 }
 
-function setFormulaOrZero(
+export function setFormulaOrZero(
   cell: ExcelJS.Cell,
   formula: string | undefined,
   result: number,
@@ -528,7 +557,7 @@ function buildTitleAndSubtitle(
  * Renders a hierarchical budget worksheet (`BUDGET`, `EXECUTION`, `PREV_COMP`, or `AMENDMENT`)
  * matching the single-amount-column layout with direct-child formulas and row outlines.
  */
-function renderBudgetSheet(
+export function renderBudgetSheet(
   wb: ExcelJS.Workbook,
   sheetName: string,
   params: {
@@ -547,6 +576,7 @@ function renderBudgetSheet(
     amendmentItems?: BudgetAmendmentItem[];
     previousSnapshot?: BudgetVersionSnapshot;
     amendmentTitle?: string;
+    includeCodes?: boolean;
   }
 ): WorksheetFormulaVerifier {
   const {
@@ -564,7 +594,8 @@ function renderBudgetSheet(
     amendment,
     amendmentItems,
     previousSnapshot,
-    amendmentTitle
+    amendmentTitle,
+    includeCodes
   } = params;
 
   const isEn = lang === 'en';
@@ -580,7 +611,19 @@ function renderBudgetSheet(
   ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 };
 
   const verifier = new WorksheetFormulaVerifier(sheetName);
-  const totalCols = sheetMode === 'BUDGET' ? 5 : 8;
+  const colShift = includeCodes ? 1 : 0;
+  const nameColIdx = 3 + colShift;
+  const nameColChar = colLetter(nameColIdx);
+  const colDIdx = 4 + colShift;
+  const colEIdx = 5 + colShift;
+  const colFIdx = 6 + colShift;
+  const colGIdx = 7 + colShift;
+  const colHIdx = 8 + colShift;
+  const colD = colLetter(colDIdx);
+  const colE = colLetter(colEIdx);
+  const colF = colLetter(colFIdx);
+  const colG = colLetter(colGIdx);
+  const totalCols = (sheetMode === 'BUDGET' ? 5 : 8) + colShift;
   const lastCol = colLetter(totalCols);
 
   const prevYr = previousYearBudget?.year || ((budget.year || new Date().getFullYear()) - 1);
@@ -624,10 +667,13 @@ function renderBudgetSheet(
 
   const colCat = '';
   const colNum = isEn ? 'No.' : isBoth ? 'Nr / No.' : 'Nr';
+  const colCode = isEn ? 'Code' : isBoth ? 'Kod / Code' : 'Kod';
   const colName = isEn ? 'Name' : isBoth ? 'Nazwa / Name' : 'Nazwa';
   const colDesc = isEn ? 'Description' : isBoth ? 'Opis / Description' : 'Opis';
 
-  const headerLabels: string[] = [colCat, colNum, colName];
+  const headerLabels: string[] = includeCodes
+    ? [colCat, colNum, colCode, colName]
+    : [colCat, colNum, colName];
   if (sheetMode === 'BUDGET') {
     headerLabels.push(isEn ? 'Budgeted' : isBoth ? 'Zabudżetowane / Budgeted' : 'Zabudżetowane');
     headerLabels.push(colDesc);
@@ -657,10 +703,10 @@ function renderBudgetSheet(
     cell.value = lbl;
     const isNumericCol =
       sheetMode === 'BUDGET'
-        ? idx === 3
+        ? idx === 3 + colShift
         : sheetMode === 'AMENDMENT'
-        ? idx >= 3 && idx <= 5
-        : idx >= 3 && idx <= 6;
+        ? idx >= 3 + colShift && idx <= 5 + colShift
+        : idx >= 3 + colShift && idx <= 6 + colShift;
     cell.alignment = { horizontal: isNumericCol ? 'right' : 'left', vertical: 'middle' };
   });
   r3.height = 22;
@@ -753,6 +799,7 @@ function renderBudgetSheet(
     desc: string,
     outlineLevel: number,
     lineData: {
+      code?: string;
       colD: number | null;
       colE: number | null;
       isNewPrevComp?: boolean;
@@ -766,8 +813,12 @@ function renderBudgetSheet(
     row.outlineLevel = outlineLevel;
 
     row.getCell(2).value = nodeNum;
-    row.getCell(3).value = name;
-    row.getCell(3).alignment = { indent: Math.max(0, outlineLevel - 1), vertical: 'middle' };
+    if (includeCodes) {
+      row.getCell(3).value = lineData.code || '';
+      row.getCell(3).alignment = { horizontal: 'left', vertical: 'middle' };
+    }
+    row.getCell(nameColIdx).value = name;
+    row.getCell(nameColIdx).alignment = { indent: Math.max(0, outlineLevel - 1), vertical: 'middle' };
 
     let amStyle: { fill?: string; fontColor?: string; strike?: boolean } = {};
     if (lineData.isRemovedPrevComp) {
@@ -782,15 +833,19 @@ function renderBudgetSheet(
       strike: amStyle.strike
     });
 
+    if (includeCodes && !amStyle.fontColor && lineData.code) {
+      row.getCell(3).font = { name: 'Calibri', size: 10, color: { argb: FONT_COLOR.MUTED } };
+    }
+
     if (sheetMode === 'BUDGET') {
       const valD = lineData.colD ?? 0;
-      row.getCell(4).value = valD;
-      row.getCell(4).numFmt = plnFmt;
-      row.getCell(4).alignment = { horizontal: 'right', vertical: 'middle' };
-      verifier.recordValue(4, rIdx, valD);
+      row.getCell(colDIdx).value = valD;
+      row.getCell(colDIdx).numFmt = plnFmt;
+      row.getCell(colDIdx).alignment = { horizontal: 'right', vertical: 'middle' };
+      verifier.recordValue(colDIdx, rIdx, valD);
 
-      row.getCell(5).value = desc;
-      row.getCell(5).alignment = { wrapText: true, vertical: 'middle' };
+      row.getCell(colEIdx).value = desc;
+      row.getCell(colEIdx).alignment = { wrapText: true, vertical: 'middle' };
       return { row: rIdx, colD: valD, colE: 0, delta: 0 };
     }
 
@@ -798,29 +853,29 @@ function renderBudgetSheet(
       const valD = lineData.colD ?? 0;
       const valE = lineData.colE ?? 0;
       const diff = valE - valD;
-      row.getCell(4).value = valD;
-      row.getCell(4).numFmt = plnFmt;
-      row.getCell(4).alignment = { horizontal: 'right', vertical: 'middle' };
-      verifier.recordValue(4, rIdx, valD);
+      row.getCell(colDIdx).value = valD;
+      row.getCell(colDIdx).numFmt = plnFmt;
+      row.getCell(colDIdx).alignment = { horizontal: 'right', vertical: 'middle' };
+      verifier.recordValue(colDIdx, rIdx, valD);
 
-      row.getCell(5).value = valE;
-      row.getCell(5).numFmt = plnFmt;
-      row.getCell(5).alignment = { horizontal: 'right', vertical: 'middle' };
-      verifier.recordValue(5, rIdx, valE);
+      row.getCell(colEIdx).value = valE;
+      row.getCell(colEIdx).numFmt = plnFmt;
+      row.getCell(colEIdx).alignment = { horizontal: 'right', vertical: 'middle' };
+      verifier.recordValue(colEIdx, rIdx, valE);
 
-      const fDiff = `E${rIdx}-D${rIdx}`;
-      row.getCell(6).value = { formula: fDiff, result: diff };
-      row.getCell(6).numFmt = signedPlnFmt;
-      row.getCell(6).alignment = { horizontal: 'right', vertical: 'middle' };
-      verifier.addDiffCheck(6, rIdx, `E${rIdx}`, `D${rIdx}`, diff, fDiff);
+      const fDiff = `${colE}${rIdx}-${colD}${rIdx}`;
+      row.getCell(colFIdx).value = { formula: fDiff, result: diff };
+      row.getCell(colFIdx).numFmt = signedPlnFmt;
+      row.getCell(colFIdx).alignment = { horizontal: 'right', vertical: 'middle' };
+      verifier.addDiffCheck(colFIdx, rIdx, `${colE}${rIdx}`, `${colD}${rIdx}`, diff, fDiff);
 
       const pct = valD !== 0 ? valE / valD : 0;
-      row.getCell(7).value = { formula: `IF(D${rIdx}=0,0,E${rIdx}/D${rIdx})`, result: pct };
-      row.getCell(7).numFmt = PERCENT_FORMAT;
-      row.getCell(7).alignment = { horizontal: 'right', vertical: 'middle' };
+      row.getCell(colGIdx).value = { formula: `IF(${colD}${rIdx}=0,0,${colE}${rIdx}/${colD}${rIdx})`, result: pct };
+      row.getCell(colGIdx).numFmt = PERCENT_FORMAT;
+      row.getCell(colGIdx).alignment = { horizontal: 'right', vertical: 'middle' };
 
-      row.getCell(8).value = desc;
-      row.getCell(8).alignment = { wrapText: true, vertical: 'middle' };
+      row.getCell(colHIdx).value = desc;
+      row.getCell(colHIdx).alignment = { wrapText: true, vertical: 'middle' };
       return { row: rIdx, colD: valD, colE: valE, delta: diff };
     }
 
@@ -830,84 +885,84 @@ function renderBudgetSheet(
       const diff = valE - (valD ?? 0);
 
       if (valD !== null) {
-        row.getCell(4).value = valD;
-        row.getCell(4).numFmt = plnFmt;
-        verifier.recordValue(4, rIdx, valD);
+        row.getCell(colDIdx).value = valD;
+        row.getCell(colDIdx).numFmt = plnFmt;
+        verifier.recordValue(colDIdx, rIdx, valD);
       } else {
-        row.getCell(4).value = null;
-        verifier.recordValue(4, rIdx, 0);
+        row.getCell(colDIdx).value = null;
+        verifier.recordValue(colDIdx, rIdx, 0);
       }
-      row.getCell(4).alignment = { horizontal: 'right', vertical: 'middle' };
+      row.getCell(colDIdx).alignment = { horizontal: 'right', vertical: 'middle' };
 
-      row.getCell(5).value = valE;
-      row.getCell(5).numFmt = plnFmt;
-      row.getCell(5).alignment = { horizontal: 'right', vertical: 'middle' };
-      verifier.recordValue(5, rIdx, valE);
+      row.getCell(colEIdx).value = valE;
+      row.getCell(colEIdx).numFmt = plnFmt;
+      row.getCell(colEIdx).alignment = { horizontal: 'right', vertical: 'middle' };
+      verifier.recordValue(colEIdx, rIdx, valE);
 
-      const fDiff = `E${rIdx}-D${rIdx}`;
-      row.getCell(6).value = { formula: fDiff, result: diff };
-      row.getCell(6).numFmt = signedPlnFmt;
-      row.getCell(6).alignment = { horizontal: 'right', vertical: 'middle' };
-      verifier.addDiffCheck(6, rIdx, `E${rIdx}`, `D${rIdx}`, diff, fDiff);
+      const fDiff = `${colE}${rIdx}-${colD}${rIdx}`;
+      row.getCell(colFIdx).value = { formula: fDiff, result: diff };
+      row.getCell(colFIdx).numFmt = signedPlnFmt;
+      row.getCell(colFIdx).alignment = { horizontal: 'right', vertical: 'middle' };
+      verifier.addDiffCheck(colFIdx, rIdx, `${colE}${rIdx}`, `${colD}${rIdx}`, diff, fDiff);
 
       if (lineData.isNewPrevComp) {
-        row.getCell(7).value = isEn ? 'NEW' : 'NOWA';
-        row.getCell(7).alignment = { horizontal: 'center', vertical: 'middle' };
+        row.getCell(colGIdx).value = isEn ? 'NEW' : 'NOWA';
+        row.getCell(colGIdx).alignment = { horizontal: 'center', vertical: 'middle' };
       } else if (lineData.isRemovedPrevComp) {
         const pct = (valD ?? 0) !== 0 ? (valE - (valD ?? 0)) / Math.abs(valD ?? 0) : -1;
-        row.getCell(7).value = { formula: `IF(D${rIdx}=0,-1,(E${rIdx}-D${rIdx})/ABS(D${rIdx}))`, result: pct };
-        row.getCell(7).numFmt = PERCENT_FORMAT;
-        row.getCell(7).alignment = { horizontal: 'right', vertical: 'middle' };
+        row.getCell(colGIdx).value = { formula: `IF(${colD}${rIdx}=0,-1,(${colE}${rIdx}-${colD}${rIdx})/ABS(${colD}${rIdx}))`, result: pct };
+        row.getCell(colGIdx).numFmt = PERCENT_FORMAT;
+        row.getCell(colGIdx).alignment = { horizontal: 'right', vertical: 'middle' };
       } else {
         const prevNum = valD ?? 0;
         const pct = prevNum !== 0 ? (valE - prevNum) / Math.abs(prevNum) : (diff === 0 ? 0 : (diff > 0 ? 1 : -1));
-        row.getCell(7).value = { formula: `IF(D${rIdx}=0,IF(E${rIdx}=0,0,IF(E${rIdx}>0,1,-1)),(E${rIdx}-D${rIdx})/ABS(D${rIdx}))`, result: pct };
-        row.getCell(7).numFmt = PERCENT_FORMAT;
-        row.getCell(7).alignment = { horizontal: 'right', vertical: 'middle' };
+        row.getCell(colGIdx).value = { formula: `IF(${colD}${rIdx}=0,IF(${colE}${rIdx}=0,0,IF(${colE}${rIdx}>0,1,-1)),(${colE}${rIdx}-${colD}${rIdx})/ABS(${colD}${rIdx}))`, result: pct };
+        row.getCell(colGIdx).numFmt = PERCENT_FORMAT;
+        row.getCell(colGIdx).alignment = { horizontal: 'right', vertical: 'middle' };
       }
 
-      row.getCell(8).value = desc;
-      row.getCell(8).alignment = { wrapText: true, vertical: 'middle' };
+      row.getCell(colHIdx).value = desc;
+      row.getCell(colHIdx).alignment = { wrapText: true, vertical: 'middle' };
       return { row: rIdx, colD: valD ?? 0, colE: valE, delta: diff };
     }
 
     // AMENDMENT sheet: D = Zabudżetowane (before), E = Zmiana (after, only when amount changed), F = Delta (=E-D), G = Typ zmiany, H = Uzasadnienie
     const amMatch = lineData.amMatch;
     const beforeAmt = amMatch ? amMatch.beforeAmount : (lineData.colD ?? 0);
-    row.getCell(4).value = beforeAmt;
-    row.getCell(4).numFmt = plnFmt;
-    row.getCell(4).alignment = { horizontal: 'right', vertical: 'middle' };
-    verifier.recordValue(4, rIdx, beforeAmt);
+    row.getCell(colDIdx).value = beforeAmt;
+    row.getCell(colDIdx).numFmt = plnFmt;
+    row.getCell(colDIdx).alignment = { horizontal: 'right', vertical: 'middle' };
+    verifier.recordValue(colDIdx, rIdx, beforeAmt);
 
     if (amMatch) {
       const hasAmountChange = amMatch.item.changeType !== 'RENAME_LINE' || Math.abs(amMatch.delta) >= 0.005;
       if (hasAmountChange) {
-        row.getCell(5).value = amMatch.afterAmount;
-        row.getCell(5).numFmt = plnFmt;
-        row.getCell(5).alignment = { horizontal: 'right', vertical: 'middle' };
-        verifier.recordValue(5, rIdx, amMatch.afterAmount);
+        row.getCell(colEIdx).value = amMatch.afterAmount;
+        row.getCell(colEIdx).numFmt = plnFmt;
+        row.getCell(colEIdx).alignment = { horizontal: 'right', vertical: 'middle' };
+        verifier.recordValue(colEIdx, rIdx, amMatch.afterAmount);
 
-        const fDelta = `E${rIdx}-D${rIdx}`;
-        row.getCell(6).value = { formula: fDelta, result: amMatch.delta };
-        row.getCell(6).numFmt = signedPlnFmt;
-        row.getCell(6).alignment = { horizontal: 'right', vertical: 'middle' };
-        verifier.addDiffCheck(6, rIdx, `E${rIdx}`, `D${rIdx}`, amMatch.delta, fDelta);
+        const fDelta = `${colE}${rIdx}-${colD}${rIdx}`;
+        row.getCell(colFIdx).value = { formula: fDelta, result: amMatch.delta };
+        row.getCell(colFIdx).numFmt = signedPlnFmt;
+        row.getCell(colFIdx).alignment = { horizontal: 'right', vertical: 'middle' };
+        verifier.addDiffCheck(colFIdx, rIdx, `${colE}${rIdx}`, `${colD}${rIdx}`, amMatch.delta, fDelta);
       } else {
-        verifier.recordValue(6, rIdx, 0);
+        verifier.recordValue(colFIdx, rIdx, 0);
       }
 
-      row.getCell(7).value = getChangeTypeLabel(amMatch.item.changeType, lang);
-      row.getCell(7).alignment = { horizontal: 'left', vertical: 'middle' };
+      row.getCell(colGIdx).value = getChangeTypeLabel(amMatch.item.changeType, lang);
+      row.getCell(colGIdx).alignment = { horizontal: 'left', vertical: 'middle' };
       const oldNameHint =
         amMatch.item.changeType === 'RENAME_LINE' && amMatch.item.oldLineName
           ? ` (${isEn ? 'prev' : 'poprz.'}: ${getLangText(amMatch.item.oldLineName, lang)})`
           : '';
-      row.getCell(8).value = `${amMatch.item.explanation || amMatch.item.justification || ''}${oldNameHint}`.trim();
-      row.getCell(8).alignment = { wrapText: true, vertical: 'middle' };
+      row.getCell(colHIdx).value = `${amMatch.item.explanation || amMatch.item.justification || ''}${oldNameHint}`.trim();
+      row.getCell(colHIdx).alignment = { wrapText: true, vertical: 'middle' };
       return { row: rIdx, colD: beforeAmt, colE: hasAmountChange ? amMatch.afterAmount : beforeAmt, delta: amMatch.delta };
     }
 
-    verifier.recordValue(6, rIdx, 0);
+    verifier.recordValue(colFIdx, rIdx, 0);
     return { row: rIdx, colD: beforeAmt, colE: beforeAmt, delta: 0 };
   };
 
@@ -928,12 +983,12 @@ function renderBudgetSheet(
 
     if (options?.mergeBC) {
       row.getCell(2).value = titleText;
-      ws.mergeCells(`B${rIdx}:C${rIdx}`);
+      ws.mergeCells(`B${rIdx}:${nameColChar}${rIdx}`);
     } else {
       row.getCell(2).value = numText;
-      row.getCell(3).value = titleText;
+      row.getCell(nameColIdx).value = titleText;
       if (options?.indent) {
-        row.getCell(3).alignment = { indent: options.indent, vertical: 'middle' };
+        row.getCell(nameColIdx).alignment = { indent: options.indent, vertical: 'middle' };
       }
     }
 
@@ -945,89 +1000,89 @@ function renderBudgetSheet(
     });
 
     if (sheetMode === 'BUDGET') {
-      const fD = buildSumFormula('D', childRows);
-      setFormulaOrZero(row.getCell(4), fD, sumD, plnFmt);
-      if (fD) verifier.addSumCheck(4, rIdx, childRows, sumD, fD);
-      else verifier.recordValue(4, rIdx, 0);
+      const fD = buildSumFormula(colD, childRows);
+      setFormulaOrZero(row.getCell(colDIdx), fD, sumD, plnFmt);
+      if (fD) verifier.addSumCheck(colDIdx, rIdx, childRows, sumD, fD);
+      else verifier.recordValue(colDIdx, rIdx, 0);
       if (options?.descText) {
-        row.getCell(5).value = options.descText;
-        row.getCell(5).alignment = { wrapText: true, vertical: 'middle' };
+        row.getCell(colEIdx).value = options.descText;
+        row.getCell(colEIdx).alignment = { wrapText: true, vertical: 'middle' };
       }
       return;
     }
 
     if (sheetMode === 'EXECUTION') {
-      const fD = buildSumFormula('D', childRows);
-      const fE = buildSumFormula('E', childRows);
-      setFormulaOrZero(row.getCell(4), fD, sumD, plnFmt);
-      setFormulaOrZero(row.getCell(5), fE, sumE, plnFmt);
-      if (fD) verifier.addSumCheck(4, rIdx, childRows, sumD, fD);
-      else verifier.recordValue(4, rIdx, 0);
-      if (fE) verifier.addSumCheck(5, rIdx, childRows, sumE, fE);
-      else verifier.recordValue(5, rIdx, 0);
+      const fD = buildSumFormula(colD, childRows);
+      const fE = buildSumFormula(colE, childRows);
+      setFormulaOrZero(row.getCell(colDIdx), fD, sumD, plnFmt);
+      setFormulaOrZero(row.getCell(colEIdx), fE, sumE, plnFmt);
+      if (fD) verifier.addSumCheck(colDIdx, rIdx, childRows, sumD, fD);
+      else verifier.recordValue(colDIdx, rIdx, 0);
+      if (fE) verifier.addSumCheck(colEIdx, rIdx, childRows, sumE, fE);
+      else verifier.recordValue(colEIdx, rIdx, 0);
 
-      const fDiff = `E${rIdx}-D${rIdx}`;
-      row.getCell(6).value = { formula: fDiff, result: sumE - sumD };
-      row.getCell(6).numFmt = signedPlnFmt;
-      row.getCell(6).alignment = { horizontal: 'right', vertical: 'middle' };
-      verifier.addDiffCheck(6, rIdx, `E${rIdx}`, `D${rIdx}`, sumE - sumD, fDiff);
+      const fDiff = `${colE}${rIdx}-${colD}${rIdx}`;
+      row.getCell(colFIdx).value = { formula: fDiff, result: sumE - sumD };
+      row.getCell(colFIdx).numFmt = signedPlnFmt;
+      row.getCell(colFIdx).alignment = { horizontal: 'right', vertical: 'middle' };
+      verifier.addDiffCheck(colFIdx, rIdx, `${colE}${rIdx}`, `${colD}${rIdx}`, sumE - sumD, fDiff);
 
       const pct = sumD !== 0 ? sumE / sumD : 0;
-      row.getCell(7).value = { formula: `IF(D${rIdx}=0,0,E${rIdx}/D${rIdx})`, result: pct };
-      row.getCell(7).numFmt = PERCENT_FORMAT;
-      row.getCell(7).alignment = { horizontal: 'right', vertical: 'middle' };
+      row.getCell(colGIdx).value = { formula: `IF(${colD}${rIdx}=0,0,${colE}${rIdx}/${colD}${rIdx})`, result: pct };
+      row.getCell(colGIdx).numFmt = PERCENT_FORMAT;
+      row.getCell(colGIdx).alignment = { horizontal: 'right', vertical: 'middle' };
 
       if (options?.descText) {
-        row.getCell(8).value = options.descText;
-        row.getCell(8).alignment = { wrapText: true, vertical: 'middle' };
+        row.getCell(colHIdx).value = options.descText;
+        row.getCell(colHIdx).alignment = { wrapText: true, vertical: 'middle' };
       }
       return;
     }
 
     if (sheetMode === 'PREV_COMP') {
-      const fD = buildSumFormula('D', childRows);
-      const fE = buildSumFormula('E', childRows);
-      setFormulaOrZero(row.getCell(4), fD, sumD, plnFmt);
-      setFormulaOrZero(row.getCell(5), fE, sumE, plnFmt);
-      if (fD) verifier.addSumCheck(4, rIdx, childRows, sumD, fD);
-      else verifier.recordValue(4, rIdx, 0);
-      if (fE) verifier.addSumCheck(5, rIdx, childRows, sumE, fE);
-      else verifier.recordValue(5, rIdx, 0);
+      const fD = buildSumFormula(colD, childRows);
+      const fE = buildSumFormula(colE, childRows);
+      setFormulaOrZero(row.getCell(colDIdx), fD, sumD, plnFmt);
+      setFormulaOrZero(row.getCell(colEIdx), fE, sumE, plnFmt);
+      if (fD) verifier.addSumCheck(colDIdx, rIdx, childRows, sumD, fD);
+      else verifier.recordValue(colDIdx, rIdx, 0);
+      if (fE) verifier.addSumCheck(colEIdx, rIdx, childRows, sumE, fE);
+      else verifier.recordValue(colEIdx, rIdx, 0);
 
-      const fDiff = `E${rIdx}-D${rIdx}`;
-      row.getCell(6).value = { formula: fDiff, result: sumE - sumD };
-      row.getCell(6).numFmt = signedPlnFmt;
-      row.getCell(6).alignment = { horizontal: 'right', vertical: 'middle' };
-      verifier.addDiffCheck(6, rIdx, `E${rIdx}`, `D${rIdx}`, sumE - sumD, fDiff);
+      const fDiff = `${colE}${rIdx}-${colD}${rIdx}`;
+      row.getCell(colFIdx).value = { formula: fDiff, result: sumE - sumD };
+      row.getCell(colFIdx).numFmt = signedPlnFmt;
+      row.getCell(colFIdx).alignment = { horizontal: 'right', vertical: 'middle' };
+      verifier.addDiffCheck(colFIdx, rIdx, `${colE}${rIdx}`, `${colD}${rIdx}`, sumE - sumD, fDiff);
 
       const pct = sumD !== 0 ? (sumE - sumD) / Math.abs(sumD) : (sumE - sumD === 0 ? 0 : (sumE > 0 ? 1 : -1));
-      row.getCell(7).value = { formula: `IF(D${rIdx}=0,IF(E${rIdx}=0,0,IF(E${rIdx}>0,1,-1)),(E${rIdx}-D${rIdx})/ABS(D${rIdx}))`, result: pct };
-      row.getCell(7).numFmt = PERCENT_FORMAT;
-      row.getCell(7).alignment = { horizontal: 'right', vertical: 'middle' };
+      row.getCell(colGIdx).value = { formula: `IF(${colD}${rIdx}=0,IF(${colE}${rIdx}=0,0,IF(${colE}${rIdx}>0,1,-1)),(${colE}${rIdx}-${colD}${rIdx})/ABS(${colD}${rIdx}))`, result: pct };
+      row.getCell(colGIdx).numFmt = PERCENT_FORMAT;
+      row.getCell(colGIdx).alignment = { horizontal: 'right', vertical: 'middle' };
 
       if (options?.descText) {
-        row.getCell(8).value = options.descText;
-        row.getCell(8).alignment = { wrapText: true, vertical: 'middle' };
+        row.getCell(colHIdx).value = options.descText;
+        row.getCell(colHIdx).alignment = { wrapText: true, vertical: 'middle' };
       }
       return;
     }
 
     // AMENDMENT: D = SUM(D children), F = SUM(F children), E = D + F
-    const fD = buildSumFormula('D', childRows);
-    const fF = buildSumFormula('F', childRows);
-    setFormulaOrZero(row.getCell(4), fD, sumD, plnFmt);
-    if (fD) verifier.addSumCheck(4, rIdx, childRows, sumD, fD);
-    else verifier.recordValue(4, rIdx, 0);
+    const fD = buildSumFormula(colD, childRows);
+    const fF = buildSumFormula(colF, childRows);
+    setFormulaOrZero(row.getCell(colDIdx), fD, sumD, plnFmt);
+    if (fD) verifier.addSumCheck(colDIdx, rIdx, childRows, sumD, fD);
+    else verifier.recordValue(colDIdx, rIdx, 0);
 
-    setFormulaOrZero(row.getCell(6), fF, sumDelta, signedPlnFmt);
-    if (fF) verifier.addSumCheck(6, rIdx, childRows, sumDelta, fF);
-    else verifier.recordValue(6, rIdx, 0);
+    setFormulaOrZero(row.getCell(colFIdx), fF, sumDelta, signedPlnFmt);
+    if (fF) verifier.addSumCheck(colFIdx, rIdx, childRows, sumDelta, fF);
+    else verifier.recordValue(colFIdx, rIdx, 0);
 
-    const fE = `D${rIdx}+F${rIdx}`;
-    row.getCell(5).value = { formula: fE, result: sumD + sumDelta };
-    row.getCell(5).numFmt = plnFmt;
-    row.getCell(5).alignment = { horizontal: 'right', vertical: 'middle' };
-    verifier.addSumPairCheck(5, rIdx, `D${rIdx}`, `F${rIdx}`, sumD + sumDelta, fE);
+    const fE = `${colD}${rIdx}+${colF}${rIdx}`;
+    row.getCell(colEIdx).value = { formula: fE, result: sumD + sumDelta };
+    row.getCell(colEIdx).numFmt = plnFmt;
+    row.getCell(colEIdx).alignment = { horizontal: 'right', vertical: 'middle' };
+    verifier.addSumPairCheck(colEIdx, rIdx, `${colD}${rIdx}`, `${colF}${rIdx}`, sumD + sumDelta, fE);
   };
 
   const emitRemovedPrevCompGroup = (
@@ -1097,13 +1152,13 @@ function renderBudgetSheet(
 
         if (sheetMode === 'BUDGET') {
           const amt = it.plannedAmount ?? it.budgetedAmount ?? 0;
-          const m = emitLineRow(nodeNum, lineName, lineDesc, depth + 1, { colD: amt, colE: null });
+          const m = emitLineRow(nodeNum, lineName, lineDesc, depth + 1, { code: it.code, colD: amt, colE: null });
           childRows.push(m.row);
           sumD += m.colD;
         } else if (sheetMode === 'EXECUTION') {
           const bud = it.plannedAmount ?? it.budgetedAmount ?? 0;
           const act = it.actualAmount || 0;
-          const m = emitLineRow(nodeNum, lineName, lineDesc, depth + 1, { colD: bud, colE: act });
+          const m = emitLineRow(nodeNum, lineName, lineDesc, depth + 1, { code: it.code, colD: bud, colE: act });
           childRows.push(m.row);
           sumD += m.colD;
           sumE += m.colE;
@@ -1113,6 +1168,7 @@ function renderBudgetSheet(
           const hasPrev = !!prevLine;
           const prevAmt = hasPrev ? (prevLine.plannedAmount ?? prevLine.budgetedAmount ?? 0) : null;
           const m = emitLineRow(nodeNum, lineName, lineDesc, depth + 1, {
+            code: it.code,
             colD: prevAmt,
             colE: curr,
             isNewPrevComp: !hasPrev
@@ -1166,6 +1222,7 @@ function renderBudgetSheet(
           }
 
           const m = emitLineRow(nodeNum, lineName, lineDesc, depth + 1, {
+            code: it.code,
             colD: curr,
             colE: null,
             amMatch
@@ -1317,7 +1374,7 @@ function renderBudgetSheet(
     const resRowIdx = currentRow++;
     const resRow = ws.getRow(resRowIdx);
     resRow.getCell(2).value = resultLabel;
-    ws.mergeCells(`B${resRowIdx}:C${resRowIdx}`);
+    ws.mergeCells(`B${resRowIdx}:${nameColChar}${resRowIdx}`);
     styleRowCells(resRow, totalCols, { fill: EXCEL_FILL.RESULT, bold: true });
 
     const revRef = (col: string) => (catRevRow ? `${col}${catRevRow.row}` : null);
@@ -1335,50 +1392,50 @@ function renderBudgetSheet(
     const netE = (catRevRow?.colE || 0) - (catExpRow?.colE || 0);
     const netDelta = (catRevRow?.delta || 0) - (catExpRow?.delta || 0);
 
-    const fNetD = makeNetFormula('D');
-    setFormulaOrZero(resRow.getCell(4), fNetD, netD, plnFmt);
-    if (fNetD) verifier.addDiffCheck(4, resRowIdx, revRef('D') || 'ZERO', expRef('D'), netD, fNetD);
-    else verifier.recordValue(4, resRowIdx, 0);
+    const fNetD = makeNetFormula(colD);
+    setFormulaOrZero(resRow.getCell(colDIdx), fNetD, netD, plnFmt);
+    if (fNetD) verifier.addDiffCheck(colDIdx, resRowIdx, revRef(colD) || 'ZERO', expRef(colD), netD, fNetD);
+    else verifier.recordValue(colDIdx, resRowIdx, 0);
 
     if (sheetMode === 'EXECUTION' || sheetMode === 'PREV_COMP') {
-      const fNetE = makeNetFormula('E');
-      setFormulaOrZero(resRow.getCell(5), fNetE, netE, plnFmt);
-      if (fNetE) verifier.addDiffCheck(5, resRowIdx, revRef('E') || 'ZERO', expRef('E'), netE, fNetE);
-      else verifier.recordValue(5, resRowIdx, 0);
+      const fNetE = makeNetFormula(colE);
+      setFormulaOrZero(resRow.getCell(colEIdx), fNetE, netE, plnFmt);
+      if (fNetE) verifier.addDiffCheck(colEIdx, resRowIdx, revRef(colE) || 'ZERO', expRef(colE), netE, fNetE);
+      else verifier.recordValue(colEIdx, resRowIdx, 0);
 
-      const fNetDiff = `E${resRowIdx}-D${resRowIdx}`;
-      resRow.getCell(6).value = { formula: fNetDiff, result: netE - netD };
-      resRow.getCell(6).numFmt = signedPlnFmt;
-      resRow.getCell(6).alignment = { horizontal: 'right', vertical: 'middle' };
-      verifier.addDiffCheck(6, resRowIdx, `E${resRowIdx}`, `D${resRowIdx}`, netE - netD, fNetDiff);
+      const fNetDiff = `${colE}${resRowIdx}-${colD}${resRowIdx}`;
+      resRow.getCell(colFIdx).value = { formula: fNetDiff, result: netE - netD };
+      resRow.getCell(colFIdx).numFmt = signedPlnFmt;
+      resRow.getCell(colFIdx).alignment = { horizontal: 'right', vertical: 'middle' };
+      verifier.addDiffCheck(colFIdx, resRowIdx, `${colE}${resRowIdx}`, `${colD}${resRowIdx}`, netE - netD, fNetDiff);
 
       if (sheetMode === 'EXECUTION') {
         const pct = netD !== 0 ? netE / netD : 0;
-        resRow.getCell(7).value = netD !== 0 ? { formula: `E${resRowIdx}/D${resRowIdx}`, result: pct } : '—';
-        if (netD !== 0) resRow.getCell(7).numFmt = PERCENT_FORMAT;
-        resRow.getCell(7).alignment = { horizontal: netD !== 0 ? 'right' : 'center', vertical: 'middle' };
+        resRow.getCell(colGIdx).value = netD !== 0 ? { formula: `${colE}${resRowIdx}/${colD}${resRowIdx}`, result: pct } : '—';
+        if (netD !== 0) resRow.getCell(colGIdx).numFmt = PERCENT_FORMAT;
+        resRow.getCell(colGIdx).alignment = { horizontal: netD !== 0 ? 'right' : 'center', vertical: 'middle' };
       } else {
         const pct = netD !== 0 ? (netE - netD) / Math.abs(netD) : 0;
-        resRow.getCell(7).value = netD !== 0 ? { formula: `(E${resRowIdx}-D${resRowIdx})/ABS(D${resRowIdx})`, result: pct } : '—';
-        if (netD !== 0) resRow.getCell(7).numFmt = PERCENT_FORMAT;
-        resRow.getCell(7).alignment = { horizontal: netD !== 0 ? 'right' : 'center', vertical: 'middle' };
+        resRow.getCell(colGIdx).value = netD !== 0 ? { formula: `(${colE}${resRowIdx}-${colD}${resRowIdx})/ABS(${colD}${resRowIdx})`, result: pct } : '—';
+        if (netD !== 0) resRow.getCell(colGIdx).numFmt = PERCENT_FORMAT;
+        resRow.getCell(colGIdx).alignment = { horizontal: netD !== 0 ? 'right' : 'center', vertical: 'middle' };
       }
-      resRow.getCell(8).value = getLangText(cat.categoryResultExplanation, lang);
-      resRow.getCell(8).alignment = { wrapText: true, vertical: 'middle' };
+      resRow.getCell(colHIdx).value = getLangText(cat.categoryResultExplanation, lang);
+      resRow.getCell(colHIdx).alignment = { wrapText: true, vertical: 'middle' };
     } else if (sheetMode === 'AMENDMENT') {
-      const fNetF = makeNetFormula('F');
-      setFormulaOrZero(resRow.getCell(6), fNetF, netDelta, signedPlnFmt);
-      if (fNetF) verifier.addDiffCheck(6, resRowIdx, revRef('F') || 'ZERO', expRef('F'), netDelta, fNetF);
-      else verifier.recordValue(6, resRowIdx, 0);
+      const fNetF = makeNetFormula(colF);
+      setFormulaOrZero(resRow.getCell(colFIdx), fNetF, netDelta, signedPlnFmt);
+      if (fNetF) verifier.addDiffCheck(colFIdx, resRowIdx, revRef(colF) || 'ZERO', expRef(colF), netDelta, fNetF);
+      else verifier.recordValue(colFIdx, resRowIdx, 0);
 
-      const fNetE = `D${resRowIdx}+F${resRowIdx}`;
-      resRow.getCell(5).value = { formula: fNetE, result: netD + netDelta };
-      resRow.getCell(5).numFmt = plnFmt;
-      resRow.getCell(5).alignment = { horizontal: 'right', vertical: 'middle' };
-      verifier.addSumPairCheck(5, resRowIdx, `D${resRowIdx}`, `F${resRowIdx}`, netD + netDelta, fNetE);
+      const fNetE = `${colD}${resRowIdx}+${colF}${resRowIdx}`;
+      resRow.getCell(colEIdx).value = { formula: fNetE, result: netD + netDelta };
+      resRow.getCell(colEIdx).numFmt = plnFmt;
+      resRow.getCell(colEIdx).alignment = { horizontal: 'right', vertical: 'middle' };
+      verifier.addSumPairCheck(colEIdx, resRowIdx, `${colD}${resRowIdx}`, `${colF}${resRowIdx}`, netD + netDelta, fNetE);
     } else {
-      resRow.getCell(5).value = getLangText(cat.categoryResultExplanation, lang);
-      resRow.getCell(5).alignment = { wrapText: true, vertical: 'middle' };
+      resRow.getCell(colEIdx).value = getLangText(cat.categoryResultExplanation, lang);
+      resRow.getCell(colEIdx).alignment = { wrapText: true, vertical: 'middle' };
     }
   }
 
@@ -1441,17 +1498,17 @@ function renderBudgetSheet(
       const resRowIdx = currentRow++;
       const resRow = ws.getRow(resRowIdx);
       resRow.getCell(2).value = resultLabel;
-      ws.mergeCells(`B${resRowIdx}:C${resRowIdx}`);
+      ws.mergeCells(`B${resRowIdx}:${nameColChar}${resRowIdx}`);
       styleRowCells(resRow, totalCols, { fill: EXCEL_FILL.AM_REMOVE, bold: true, fontColor: FONT_COLOR.AM_REMOVE });
       const netD = (rSec?.colD || 0) - (eSec?.colD || 0);
-      const fNetD = rSec && eSec ? `D${rSec.row}-D${eSec.row}` : (rSec ? `D${rSec.row}` : (eSec ? `-D${eSec.row}` : undefined));
-      setFormulaOrZero(resRow.getCell(4), fNetD, netD, plnFmt);
-      if (fNetD) verifier.addDiffCheck(4, resRowIdx, rSec ? `D${rSec.row}` : 'ZERO', eSec ? `D${eSec.row}` : null, netD, fNetD);
-      setFormulaOrZero(resRow.getCell(5), undefined, 0, plnFmt);
-      verifier.recordValue(5, resRowIdx, 0);
-      resRow.getCell(6).value = { formula: `E${resRowIdx}-D${resRowIdx}`, result: -netD };
-      resRow.getCell(6).numFmt = signedPlnFmt;
-      verifier.addDiffCheck(6, resRowIdx, `E${resRowIdx}`, `D${resRowIdx}`, -netD, `E${resRowIdx}-D${resRowIdx}`);
+      const fNetD = rSec && eSec ? `${colD}${rSec.row}-${colD}${eSec.row}` : (rSec ? `${colD}${rSec.row}` : (eSec ? `-${colD}${eSec.row}` : undefined));
+      setFormulaOrZero(resRow.getCell(colDIdx), fNetD, netD, plnFmt);
+      if (fNetD) verifier.addDiffCheck(colDIdx, resRowIdx, rSec ? `${colD}${rSec.row}` : 'ZERO', eSec ? `${colD}${eSec.row}` : null, netD, fNetD);
+      setFormulaOrZero(resRow.getCell(colEIdx), undefined, 0, plnFmt);
+      verifier.recordValue(colEIdx, resRowIdx, 0);
+      resRow.getCell(colFIdx).value = { formula: `${colE}${resRowIdx}-${colD}${resRowIdx}`, result: -netD };
+      resRow.getCell(colFIdx).numFmt = signedPlnFmt;
+      verifier.addDiffCheck(colFIdx, resRowIdx, `${colE}${resRowIdx}`, `${colD}${resRowIdx}`, -netD, `${colE}${resRowIdx}-${colD}${resRowIdx}`);
     }
   }
 
@@ -1472,7 +1529,7 @@ function renderBudgetSheet(
   const emitGrandRow = (rIdx: number, label: string, secRows: number[], sumD: number, sumE: number, sumDelta: number, isNet: boolean) => {
     const row = ws.getRow(rIdx);
     row.getCell(1).value = label;
-    ws.mergeCells(`A${rIdx}:C${rIdx}`);
+    ws.mergeCells(`A${rIdx}:${nameColChar}${rIdx}`);
     styleRowCells(row, totalCols, {
       fill: EXCEL_FILL.GRAND_TOTAL,
       bold: true,
@@ -1484,85 +1541,85 @@ function renderBudgetSheet(
       const netD = totalRevColD - totalExpColD;
       const netE = totalRevColE - totalExpColE;
       const netDelta = totalRevDelta - totalExpDelta;
-      const fD = `D${totRevRowIdx}-D${totExpRowIdx}`;
-      row.getCell(4).value = { formula: fD, result: netD };
-      row.getCell(4).numFmt = plnFmt;
-      row.getCell(4).alignment = { horizontal: 'right', vertical: 'middle' };
-      verifier.addDiffCheck(4, rIdx, `D${totRevRowIdx}`, `D${totExpRowIdx}`, netD, fD);
+      const fD = `${colD}${totRevRowIdx}-${colD}${totExpRowIdx}`;
+      row.getCell(colDIdx).value = { formula: fD, result: netD };
+      row.getCell(colDIdx).numFmt = plnFmt;
+      row.getCell(colDIdx).alignment = { horizontal: 'right', vertical: 'middle' };
+      verifier.addDiffCheck(colDIdx, rIdx, `${colD}${totRevRowIdx}`, `${colD}${totExpRowIdx}`, netD, fD);
 
       if (sheetMode === 'EXECUTION' || sheetMode === 'PREV_COMP') {
-        const fE = `E${totRevRowIdx}-E${totExpRowIdx}`;
-        row.getCell(5).value = { formula: fE, result: netE };
-        row.getCell(5).numFmt = plnFmt;
-        row.getCell(5).alignment = { horizontal: 'right', vertical: 'middle' };
-        verifier.addDiffCheck(5, rIdx, `E${totRevRowIdx}`, `E${totExpRowIdx}`, netE, fE);
+        const fE = `${colE}${totRevRowIdx}-${colE}${totExpRowIdx}`;
+        row.getCell(colEIdx).value = { formula: fE, result: netE };
+        row.getCell(colEIdx).numFmt = plnFmt;
+        row.getCell(colEIdx).alignment = { horizontal: 'right', vertical: 'middle' };
+        verifier.addDiffCheck(colEIdx, rIdx, `${colE}${totRevRowIdx}`, `${colE}${totExpRowIdx}`, netE, fE);
 
-        const fDiff = `E${rIdx}-D${rIdx}`;
-        row.getCell(6).value = { formula: fDiff, result: netE - netD };
-        row.getCell(6).numFmt = signedPlnFmt;
-        row.getCell(6).alignment = { horizontal: 'right', vertical: 'middle' };
-        verifier.addDiffCheck(6, rIdx, `E${rIdx}`, `D${rIdx}`, netE - netD, fDiff);
+        const fDiff = `${colE}${rIdx}-${colD}${rIdx}`;
+        row.getCell(colFIdx).value = { formula: fDiff, result: netE - netD };
+        row.getCell(colFIdx).numFmt = signedPlnFmt;
+        row.getCell(colFIdx).alignment = { horizontal: 'right', vertical: 'middle' };
+        verifier.addDiffCheck(colFIdx, rIdx, `${colE}${rIdx}`, `${colD}${rIdx}`, netE - netD, fDiff);
 
         if (sheetMode === 'EXECUTION') {
-          row.getCell(7).value = netD !== 0 ? { formula: `E${rIdx}/D${rIdx}`, result: netE / netD } : '—';
-          if (netD !== 0) row.getCell(7).numFmt = PERCENT_FORMAT;
-          row.getCell(7).alignment = { horizontal: netD !== 0 ? 'right' : 'center', vertical: 'middle' };
+          row.getCell(colGIdx).value = netD !== 0 ? { formula: `${colE}${rIdx}/${colD}${rIdx}`, result: netE / netD } : '—';
+          if (netD !== 0) row.getCell(colGIdx).numFmt = PERCENT_FORMAT;
+          row.getCell(colGIdx).alignment = { horizontal: netD !== 0 ? 'right' : 'center', vertical: 'middle' };
         } else {
-          row.getCell(7).value = '—';
-          row.getCell(7).alignment = { horizontal: 'center', vertical: 'middle' };
+          row.getCell(colGIdx).value = '—';
+          row.getCell(colGIdx).alignment = { horizontal: 'center', vertical: 'middle' };
         }
       } else if (sheetMode === 'AMENDMENT') {
-        const fF = `F${totRevRowIdx}-F${totExpRowIdx}`;
-        row.getCell(6).value = { formula: fF, result: netDelta };
-        row.getCell(6).numFmt = signedPlnFmt;
-        row.getCell(6).alignment = { horizontal: 'right', vertical: 'middle' };
-        verifier.addDiffCheck(6, rIdx, `F${totRevRowIdx}`, `F${totExpRowIdx}`, netDelta, fF);
+        const fF = `${colF}${totRevRowIdx}-${colF}${totExpRowIdx}`;
+        row.getCell(colFIdx).value = { formula: fF, result: netDelta };
+        row.getCell(colFIdx).numFmt = signedPlnFmt;
+        row.getCell(colFIdx).alignment = { horizontal: 'right', vertical: 'middle' };
+        verifier.addDiffCheck(colFIdx, rIdx, `${colF}${totRevRowIdx}`, `${colF}${totExpRowIdx}`, netDelta, fF);
 
-        const fE = `D${rIdx}+F${rIdx}`;
-        row.getCell(5).value = { formula: fE, result: netD + netDelta };
-        row.getCell(5).numFmt = plnFmt;
-        row.getCell(5).alignment = { horizontal: 'right', vertical: 'middle' };
-        verifier.addSumPairCheck(5, rIdx, `D${rIdx}`, `F${rIdx}`, netD + netDelta, fE);
+        const fE = `${colD}${rIdx}+${colF}${rIdx}`;
+        row.getCell(colEIdx).value = { formula: fE, result: netD + netDelta };
+        row.getCell(colEIdx).numFmt = plnFmt;
+        row.getCell(colEIdx).alignment = { horizontal: 'right', vertical: 'middle' };
+        verifier.addSumPairCheck(colEIdx, rIdx, `${colD}${rIdx}`, `${colF}${rIdx}`, netD + netDelta, fE);
       }
       return;
     }
 
-    const fD = buildSumFormula('D', secRows);
-    setFormulaOrZero(row.getCell(4), fD, sumD, plnFmt);
-    if (fD) verifier.addSumCheck(4, rIdx, secRows, sumD, fD);
-    else verifier.recordValue(4, rIdx, 0);
+    const fD = buildSumFormula(colD, secRows);
+    setFormulaOrZero(row.getCell(colDIdx), fD, sumD, plnFmt);
+    if (fD) verifier.addSumCheck(colDIdx, rIdx, secRows, sumD, fD);
+    else verifier.recordValue(colDIdx, rIdx, 0);
 
     if (sheetMode === 'EXECUTION' || sheetMode === 'PREV_COMP') {
-      const fE = buildSumFormula('E', secRows);
-      setFormulaOrZero(row.getCell(5), fE, sumE, plnFmt);
-      if (fE) verifier.addSumCheck(5, rIdx, secRows, sumE, fE);
-      else verifier.recordValue(5, rIdx, 0);
+      const fE = buildSumFormula(colE, secRows);
+      setFormulaOrZero(row.getCell(colEIdx), fE, sumE, plnFmt);
+      if (fE) verifier.addSumCheck(colEIdx, rIdx, secRows, sumE, fE);
+      else verifier.recordValue(colEIdx, rIdx, 0);
 
-      const fDiff = `E${rIdx}-D${rIdx}`;
-      row.getCell(6).value = { formula: fDiff, result: sumE - sumD };
-      row.getCell(6).numFmt = signedPlnFmt;
-      row.getCell(6).alignment = { horizontal: 'right', vertical: 'middle' };
-      verifier.addDiffCheck(6, rIdx, `E${rIdx}`, `D${rIdx}`, sumE - sumD, fDiff);
+      const fDiff = `${colE}${rIdx}-${colD}${rIdx}`;
+      row.getCell(colFIdx).value = { formula: fDiff, result: sumE - sumD };
+      row.getCell(colFIdx).numFmt = signedPlnFmt;
+      row.getCell(colFIdx).alignment = { horizontal: 'right', vertical: 'middle' };
+      verifier.addDiffCheck(colFIdx, rIdx, `${colE}${rIdx}`, `${colD}${rIdx}`, sumE - sumD, fDiff);
 
       const pct = sumD !== 0 ? (sheetMode === 'EXECUTION' ? sumE / sumD : (sumE - sumD) / Math.abs(sumD)) : 0;
       const pctFormula =
         sheetMode === 'EXECUTION'
-          ? `IF(D${rIdx}=0,0,E${rIdx}/D${rIdx})`
-          : `IF(D${rIdx}=0,0,(E${rIdx}-D${rIdx})/ABS(D${rIdx}))`;
-      row.getCell(7).value = { formula: pctFormula, result: pct };
-      row.getCell(7).numFmt = PERCENT_FORMAT;
-      row.getCell(7).alignment = { horizontal: 'right', vertical: 'middle' };
+          ? `IF(${colD}${rIdx}=0,0,${colE}${rIdx}/${colD}${rIdx})`
+          : `IF(${colD}${rIdx}=0,0,(${colE}${rIdx}-${colD}${rIdx})/ABS(${colD}${rIdx}))`;
+      row.getCell(colGIdx).value = { formula: pctFormula, result: pct };
+      row.getCell(colGIdx).numFmt = PERCENT_FORMAT;
+      row.getCell(colGIdx).alignment = { horizontal: 'right', vertical: 'middle' };
     } else if (sheetMode === 'AMENDMENT') {
-      const fF = buildSumFormula('F', secRows);
-      setFormulaOrZero(row.getCell(6), fF, sumDelta, signedPlnFmt);
-      if (fF) verifier.addSumCheck(6, rIdx, secRows, sumDelta, fF);
-      else verifier.recordValue(6, rIdx, 0);
+      const fF = buildSumFormula(colF, secRows);
+      setFormulaOrZero(row.getCell(colFIdx), fF, sumDelta, signedPlnFmt);
+      if (fF) verifier.addSumCheck(colFIdx, rIdx, secRows, sumDelta, fF);
+      else verifier.recordValue(colFIdx, rIdx, 0);
 
-      const fE = `D${rIdx}+F${rIdx}`;
-      row.getCell(5).value = { formula: fE, result: sumD + sumDelta };
-      row.getCell(5).numFmt = plnFmt;
-      row.getCell(5).alignment = { horizontal: 'right', vertical: 'middle' };
-      verifier.addSumPairCheck(5, rIdx, `D${rIdx}`, `F${rIdx}`, sumD + sumDelta, fE);
+      const fE = `${colD}${rIdx}+${colF}${rIdx}`;
+      row.getCell(colEIdx).value = { formula: fE, result: sumD + sumDelta };
+      row.getCell(colEIdx).numFmt = plnFmt;
+      row.getCell(colEIdx).alignment = { horizontal: 'right', vertical: 'middle' };
+      verifier.addSumPairCheck(colEIdx, rIdx, `${colD}${rIdx}`, `${colF}${rIdx}`, sumD + sumDelta, fE);
     }
   };
 
@@ -1571,13 +1628,15 @@ function renderBudgetSheet(
   emitGrandRow(totNetRowIdx, totNetLbl, [], 0, 0, 0, true);
 
   // Auto-size columns
+  const codeColCfg = includeCodes ? [{ min: 14, max: 24 }] : [];
   const colConfigs =
     sheetMode === 'BUDGET'
-      ? [{ min: 4, max: 5 }, { min: 10, max: 14 }, { min: 28, max: 48 }, { min: 18, max: 22 }, { min: 24, max: 52 }]
+      ? [{ min: 4, max: 5 }, { min: 10, max: 14 }, ...codeColCfg, { min: 28, max: 48 }, { min: 18, max: 22 }, { min: 24, max: 52 }]
       : sheetMode === 'AMENDMENT'
       ? [
           { min: 4, max: 5 },
           { min: 10, max: 14 },
+          ...codeColCfg,
           { min: 28, max: 46 },
           { min: 18, max: 22 },
           { min: 18, max: 22 },
@@ -1588,6 +1647,7 @@ function renderBudgetSheet(
       : [
           { min: 4, max: 5 },
           { min: 10, max: 14 },
+          ...codeColCfg,
           { min: 28, max: 46 },
           { min: 18, max: 22 },
           { min: 18, max: 22 },
@@ -1604,7 +1664,7 @@ function renderBudgetSheet(
 /**
  * Renders the Opening Balance (`BUDGET`) or Balances & Current Funds (`EXECUTION`) tab.
  */
-function renderBalanceSheet(
+export function renderBalanceSheet(
   wb: ExcelJS.Workbook,
   sheetName: string,
   params: {
@@ -1667,13 +1727,15 @@ function renderBalanceSheet(
 
   const ob = budget.openingBalances;
   const formatEurNote = (eurAmount: number, rate?: number, rateDate?: string): string => {
+    const formattedEur = formatLocaleNumber(eurAmount, 'pl', 2, 2);
+    const formattedRate = rate ? formatLocaleNumber(rate, 'pl', 4, 4) : '';
     const datePart = rateDate
       ? (isEn ? ' as of ' : isBoth ? ' z dnia / as of ' : ' z dnia ') + formatDateOption(rateDate, dateFormat)
       : '';
-    const ratePart = rate
-      ? ` (${isEn ? 'NBP rate' : isBoth ? 'kurs / rate NBP' : 'kurs NBP'}${datePart}: ${rate})`
+    const ratePart = formattedRate
+      ? ` (${isEn ? 'NBP rate' : isBoth ? 'kurs / rate NBP' : 'kurs NBP'}${datePart}: ${formattedRate})`
       : '';
-    return `${eurAmount.toFixed(2)} EUR${ratePart}`;
+    return `${formattedEur} EUR${ratePart}`;
   };
 
   const obEurNote = ob?.bankEurStartingBalance
@@ -1702,6 +1764,22 @@ function renderBalanceSheet(
     isMemo?: boolean;
   }
 
+  const obSectionReserves =
+    actualCurrent?.sectionReservesOpeningPln ??
+    currentBalances?.sectionReservesOpeningPln ??
+    ob?.sectionReservesStartingBalance ??
+    0;
+  const reservesLabel = isEn
+    ? 'Section sub-account reserves'
+    : isBoth
+    ? 'Środki zarezerwowane na subkonta sekcji / Section sub-account reserves'
+    : 'Środki zarezerwowane na subkonta sekcji';
+  const reservesNote = isEn
+    ? 'Included in bank account balance'
+    : isBoth
+    ? 'Ujęte w stanie konta bankowego / Included in bank balance'
+    : 'Ujęte w stanie konta bankowego';
+
   const dataRows: BalanceRowDef[] = [];
   if (showBothCols && ob && actualCurrent) {
     dataRows.push({ label: isEn ? 'Bank account PLN' : 'Stan konta bankowego PLN', ob: ob.bankPln || 0, cb: actualCurrent.bankPln || 0 });
@@ -1714,10 +1792,10 @@ function renderBalanceSheet(
       isTotal: true
     });
     dataRows.push({
-      label: isEn ? 'Section sub-account reserves' : 'Środki zarezerwowane na subkonta sekcji',
-      ob: ob.sectionReservesStartingBalance || 0,
+      label: reservesLabel,
+      ob: obSectionReserves,
       cb: actualCurrent.sectionReservesPln ?? 0,
-      note: isEn ? 'Included in bank account balance' : isBoth ? 'Ujęte w stanie konta bankowego / Included in bank balance' : 'Ujęte w stanie konta bankowego',
+      note: reservesNote,
       isMemo: true
     });
   } else if (isExecution && actualCurrent) {
@@ -1730,9 +1808,9 @@ function renderBalanceSheet(
       isTotal: true
     });
     dataRows.push({
-      label: isEn ? 'Section sub-account reserves' : 'Środki zarezerwowane na subkonta sekcji',
+      label: reservesLabel,
       cb: actualCurrent.sectionReservesPln ?? 0,
-      note: isEn ? 'Included in bank account balance' : isBoth ? 'Ujęte w stanie konta bankowego / Included in bank balance' : 'Ujęte w stanie konta bankowego',
+      note: reservesNote,
       isMemo: true
     });
   } else if (ob) {
@@ -1745,9 +1823,9 @@ function renderBalanceSheet(
       isTotal: true
     });
     dataRows.push({
-      label: isEn ? 'Section sub-account reserves' : 'Środki zarezerwowane na subkonta sekcji',
-      ob: ob.sectionReservesStartingBalance || 0,
-      note: isEn ? 'Included in bank account balance' : isBoth ? 'Ujęte w stanie konta bankowego / Included in bank balance' : 'Ujęte w stanie konta bankowego',
+      label: reservesLabel,
+      ob: obSectionReserves,
+      note: reservesNote,
       isMemo: true
     });
   }
@@ -2069,7 +2147,7 @@ function renderAmendmentChangesSheet(
 /**
  * Renders the `Niezabudżetowane przepływy` (`Unbudgeted flows`) summary worksheet in EXECUTION mode.
  */
-function renderUnbudgetedCashFlowsSheet(
+export function renderUnbudgetedCashFlowsSheet(
   wb: ExcelJS.Workbook,
   sheetName: string,
   params: {
@@ -2080,20 +2158,23 @@ function renderUnbudgetedCashFlowsSheet(
     dateStr: string;
     dateFormat: DateFormatOption;
     budgetOrgName?: { en?: string; pl?: string };
+    listTransactions?: boolean;
+    fallbackEurRate?: number;
   }
 ): void {
-  const { budget, summary, lang, numberDisplayFormat, dateStr } = params;
+  const { budget, summary, lang, numberDisplayFormat, dateStr, dateFormat, listTransactions, fallbackEurRate } = params;
   const isEn = lang === 'en';
   const isBoth = lang === 'both';
   const yr = budget.year || new Date().getFullYear();
   const plnFmt = numberDisplayFormat === 'ACCOUNTING' ? ACCOUNTING_PLN_FORMAT : STANDARD_PLN_FORMAT;
   const signedPlnFmt = numberDisplayFormat === 'ACCOUNTING' ? SIGNED_ACCOUNTING_PLN_FORMAT : SIGNED_STANDARD_PLN_FORMAT;
 
-  const ws = wb.addWorksheet(sheetName, { views: [{ state: 'frozen', ySplit: 3 }] });
+  const ws = wb.addWorksheet(sheetName, { views: [{ state: 'frozen', ySplit: listTransactions ? 8 : 3 }] });
   ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 };
   const verifier = new WorksheetFormulaVerifier(sheetName);
 
-  const totalCols = 3;
+  const txCols = 14;
+  const totalCols = listTransactions ? txCols : 3;
   const lastCol = colLetter(totalCols);
 
   const title = isEn
@@ -2117,18 +2198,28 @@ function renderUnbudgetedCashFlowsSheet(
   styleRowCells(r2, totalCols, { fill: EXCEL_FILL.HEADER_BG, fontColor: FONT_COLOR.MUTED });
   r2.getCell(1).font = { name: 'Calibri', size: 10, italic: true, color: { argb: FONT_COLOR.MUTED } };
 
-  const headers = [
-    isEn ? 'Item' : isBoth ? 'Pozycja / Item' : 'Pozycja',
-    isEn ? 'Amount' : isBoth ? 'Kwota / Amount' : 'Kwota',
-    isEn ? 'Notes' : isBoth ? 'Uwagi / Notes' : 'Uwagi'
-  ];
+  const sumItemHdr = isEn ? 'Item' : isBoth ? 'Pozycja / Item' : 'Pozycja';
+  const sumAmtHdr = isEn ? 'Amount' : isBoth ? 'Kwota / Amount' : 'Kwota';
+  const sumNotesHdr = isEn ? 'Notes' : isBoth ? 'Uwagi / Notes' : 'Uwagi';
 
   const r3 = ws.getRow(3);
-  headers.forEach((h, idx) => {
-    const c = r3.getCell(idx + 1);
-    c.value = h;
-    c.alignment = { horizontal: idx === 1 ? 'right' : 'left', vertical: 'middle' };
-  });
+  if (listTransactions) {
+    r3.getCell(1).value = sumItemHdr;
+    ws.mergeCells('A3:D3');
+    r3.getCell(5).value = sumAmtHdr;
+    ws.mergeCells('E3:F3');
+    r3.getCell(7).value = sumNotesHdr;
+    ws.mergeCells('G3:N3');
+    r3.getCell(1).alignment = { horizontal: 'left', vertical: 'middle' };
+    r3.getCell(5).alignment = { horizontal: 'right', vertical: 'middle' };
+    r3.getCell(7).alignment = { horizontal: 'left', vertical: 'middle' };
+  } else {
+    [sumItemHdr, sumAmtHdr, sumNotesHdr].forEach((h, idx) => {
+      const c = r3.getCell(idx + 1);
+      c.value = h;
+      c.alignment = { horizontal: idx === 1 ? 'right' : 'left', vertical: 'middle' };
+    });
+  }
   r3.height = 22;
   styleRowCells(r3, totalCols, { fill: EXCEL_FILL.HEADER_BG, bold: true, bottomBorder: BORDER_MEDIUM });
 
@@ -2137,6 +2228,25 @@ function renderUnbudgetedCashFlowsSheet(
       ? (isEn ? `Transactions count: ${count}` : isBoth ? `Liczba operacji / Count: ${count}` : `Liczba operacji: ${count}`)
       : (isEn ? 'None' : 'Brak');
 
+  const amtColIdx = listTransactions ? 5 : 2;
+  const amtColChar = colLetter(amtColIdx);
+  const noteColIdx = listTransactions ? 7 : 3;
+
+  const sortedItems = listTransactions
+    ? [...(summary.items || [])].sort((a, b) => {
+        const dA = (a.tx?.bookingDate || a.tx?.operationDate || '').substring(0, 10);
+        const dB = (b.tx?.bookingDate || b.tx?.operationDate || '').substring(0, 10);
+        const dateCmp = dA.localeCompare(dB);
+        if (dateCmp !== 0) return dateCmp;
+        return (Number(b.tx?.statementSequenceNumber) || 0) - (Number(a.tx?.statementSequenceNumber) || 0);
+      })
+    : [];
+
+  const inflowDirLabel = isEn ? 'Inflow' : 'Wpływ';
+  const outflowDirLabel = isEn ? 'Outflow' : 'Wydatek';
+  const firstTxRow = 9;
+  const lastTxRow = firstTxRow + sortedItems.length - 1;
+
   // Row 4: Suma niezabudżetowanych wpływów
   const r4 = ws.getRow(4);
   r4.getCell(1).value = isEn
@@ -2144,12 +2254,29 @@ function renderUnbudgetedCashFlowsSheet(
     : isBoth
     ? 'Suma niezabudżetowanych wpływów / Total inflows'
     : 'Suma niezabudżetowanych wpływów';
-  r4.getCell(2).value = summary.revenueTotalPln;
-  r4.getCell(2).numFmt = plnFmt;
-  r4.getCell(2).alignment = { horizontal: 'right', vertical: 'middle' };
-  verifier.recordValue(2, 4, summary.revenueTotalPln);
-  r4.getCell(3).value = opsLabel(summary.revenues.length);
+  if (listTransactions && sortedItems.length > 0) {
+    const fInflow = `SUMIF(E${firstTxRow}:E${lastTxRow},"${inflowDirLabel}",L${firstTxRow}:L${lastTxRow})`;
+    r4.getCell(amtColIdx).value = { formula: fInflow, result: summary.revenueTotalPln };
+    verifier.addCustomCheck(amtColIdx, 4, summary.revenueTotalPln, fInflow, (vals) => {
+      let s = 0;
+      sortedItems.forEach((entry, i) => {
+        if (entry.type === 'REVENUE') s += vals.get(`L${firstTxRow + i}`) ?? 0;
+      });
+      return s;
+    });
+  } else {
+    r4.getCell(amtColIdx).value = summary.revenueTotalPln;
+    verifier.recordValue(amtColIdx, 4, summary.revenueTotalPln);
+  }
+  r4.getCell(amtColIdx).numFmt = plnFmt;
+  r4.getCell(amtColIdx).alignment = { horizontal: 'right', vertical: 'middle' };
+  r4.getCell(noteColIdx).value = opsLabel(summary.revenues.length);
   r4.height = 22;
+  if (listTransactions) {
+    ws.mergeCells('A4:D4');
+    ws.mergeCells('E4:F4');
+    ws.mergeCells('G4:N4');
+  }
   styleRowCells(r4, totalCols, { fill: EXCEL_FILL.REV_SECTION, bold: true });
 
   // Row 5: Suma niezabudżetowanych wydatków
@@ -2159,12 +2286,29 @@ function renderUnbudgetedCashFlowsSheet(
     : isBoth
     ? 'Suma niezabudżetowanych wydatków / Total outflows'
     : 'Suma niezabudżetowanych wydatków';
-  r5.getCell(2).value = summary.expenseTotalPln;
-  r5.getCell(2).numFmt = plnFmt;
-  r5.getCell(2).alignment = { horizontal: 'right', vertical: 'middle' };
-  verifier.recordValue(2, 5, summary.expenseTotalPln);
-  r5.getCell(3).value = opsLabel(summary.expenses.length);
+  if (listTransactions && sortedItems.length > 0) {
+    const fOutflow = `SUMIF(E${firstTxRow}:E${lastTxRow},"${outflowDirLabel}",L${firstTxRow}:L${lastTxRow})`;
+    r5.getCell(amtColIdx).value = { formula: fOutflow, result: summary.expenseTotalPln };
+    verifier.addCustomCheck(amtColIdx, 5, summary.expenseTotalPln, fOutflow, (vals) => {
+      let s = 0;
+      sortedItems.forEach((entry, i) => {
+        if (entry.type === 'EXPENSE') s += vals.get(`L${firstTxRow + i}`) ?? 0;
+      });
+      return s;
+    });
+  } else {
+    r5.getCell(amtColIdx).value = summary.expenseTotalPln;
+    verifier.recordValue(amtColIdx, 5, summary.expenseTotalPln);
+  }
+  r5.getCell(amtColIdx).numFmt = plnFmt;
+  r5.getCell(amtColIdx).alignment = { horizontal: 'right', vertical: 'middle' };
+  r5.getCell(noteColIdx).value = opsLabel(summary.expenses.length);
   r5.height = 22;
+  if (listTransactions) {
+    ws.mergeCells('A5:D5');
+    ws.mergeCells('E5:F5');
+    ws.mergeCells('G5:N5');
+  }
   styleRowCells(r5, totalCols, { fill: EXCEL_FILL.EXP_SECTION, bold: true });
 
   // Row 6: Saldo niezabudżetowanych przepływów
@@ -2174,20 +2318,195 @@ function renderUnbudgetedCashFlowsSheet(
     : isBoth
     ? 'Saldo niezabudżetowanych przepływów / Net balance'
     : 'Saldo niezabudżetowanych przepływów';
-  r6.getCell(2).value = { formula: 'B4-B5', result: summary.netResultPln };
-  r6.getCell(2).numFmt = signedPlnFmt;
-  r6.getCell(2).alignment = { horizontal: 'right', vertical: 'middle' };
-  verifier.addDiffCheck(2, 6, 'B4', 'B5', summary.netResultPln, 'B4-B5');
-  r6.getCell(3).value = isEn ? 'Inflows - Outflows' : isBoth ? 'Wpływy - Wydatki / Inflows - Outflows' : 'Wpływy - Wydatki';
+  const fNet = `${amtColChar}4-${amtColChar}5`;
+  r6.getCell(amtColIdx).value = { formula: fNet, result: summary.netResultPln };
+  r6.getCell(amtColIdx).numFmt = signedPlnFmt;
+  r6.getCell(amtColIdx).alignment = { horizontal: 'right', vertical: 'middle' };
+  verifier.addDiffCheck(amtColIdx, 6, `${amtColChar}4`, `${amtColChar}5`, summary.netResultPln, fNet);
+  r6.getCell(noteColIdx).value = isEn ? 'Inflows - Outflows' : isBoth ? 'Wpływy - Wydatki / Inflows - Outflows' : 'Wpływy - Wydatki';
   r6.height = 22;
+  if (listTransactions) {
+    ws.mergeCells('A6:D6');
+    ws.mergeCells('E6:F6');
+    ws.mergeCells('G6:N6');
+  }
   styleRowCells(r6, totalCols, { fill: EXCEL_FILL.GRAND_TOTAL, bold: true, topBorder: BORDER_MEDIUM, bottomBorder: BORDER_MEDIUM });
 
+  if (!listTransactions) {
+    applyColumnWidths(ws, [
+      { min: 40, max: 54 },
+      { min: 20, max: 24 },
+      { min: 26, max: 44 }
+    ]);
+    registerSheetBoundsAndRowHeights(ws, totalCols, 6);
+    verifier.verifyAll();
+    return;
+  }
+
+  // Row 7: Blank spacing row
+  ws.getRow(7).height = 10;
+
+  // Row 8: Transactions list headers
+  const txHeaders = isEn
+    ? ['No.', 'Booking date', 'Operation date', 'Currency', 'Direction', 'Counterparty', 'Title', 'Tx amount', 'Budgeted', 'Unbudgeted (orig.)', 'FX rate', 'Unbudgeted (PLN)', 'Status', 'Notes']
+    : ['Lp.', 'Data księg.', 'Data op.', 'Waluta', 'Kierunek', 'Kontrahent', 'Tytuł operacji', 'Kwota operacji', 'Rozliczono w budż.', 'Pozostało niezabudż.', 'Kurs', 'Niezabudż. (PLN)', 'Status rozliczenia', 'Uwagi'];
+  const r8 = ws.getRow(8);
+  txHeaders.forEach((h, idx) => {
+    const cell = r8.getCell(idx + 1);
+    cell.value = h;
+    const isNum = idx >= 7 && idx <= 11;
+    cell.alignment = { horizontal: isNum ? 'right' : idx === 0 || idx === 3 || idx === 4 ? 'center' : 'left', vertical: 'middle' };
+  });
+  r8.height = 22;
+  styleRowCells(r8, totalCols, { fill: EXCEL_FILL.HEADER_BG, bold: true, topBorder: BORDER_MEDIUM, bottomBorder: BORDER_MEDIUM });
+
+  const txRowsIndices: number[] = [];
+  let sumPln = 0;
+  const effectiveFallbackRate = Number(fallbackEurRate) || Number(budget?.openingBalances?.eurExchangeRate) || 1;
+
+  if (sortedItems.length === 0) {
+    const emptyRow = ws.getRow(firstTxRow);
+    emptyRow.getCell(1).value = isEn ? 'No unbudgeted transactions in this period' : 'Brak niezabudżetowanych transakcji w wybranym okresie';
+    ws.mergeCells(`A${firstTxRow}:N${firstTxRow}`);
+    styleRowCells(emptyRow, totalCols, { fontColor: FONT_COLOR.MUTED });
+    emptyRow.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+    emptyRow.height = 22;
+    ws.autoFilter = { from: 'A8', to: `N${firstTxRow}` };
+    applyColumnWidths(ws, [
+      { min: 6, max: 8 },
+      { min: 13, max: 15 },
+      { min: 13, max: 15 },
+      { min: 9, max: 10 },
+      { min: 11, max: 13 },
+      { min: 22, max: 36 },
+      { min: 26, max: 46 },
+      { min: 16, max: 20 },
+      { min: 16, max: 20 },
+      { min: 18, max: 22 },
+      { min: 10, max: 12 },
+      { min: 18, max: 22 },
+      { min: 16, max: 20 },
+      { min: 18, max: 36 }
+    ]);
+    registerSheetBoundsAndRowHeights(ws, totalCols, firstTxRow);
+    verifier.verifyAll();
+    return;
+  }
+
+  sortedItems.forEach((entry, idx) => {
+    const rIdx = firstTxRow + idx;
+    txRowsIndices.push(rIdx);
+    const row = ws.getRow(rIdx);
+    const tx = entry.tx || {};
+    const curr = String(tx.currency || 'PLN').toUpperCase() === 'EUR' ? 'EUR' : 'PLN';
+    const currFmt = curr === 'EUR' ? EUR_FORMAT : plnFmt;
+    const settlementsAlloc = (tx.settlements || []).reduce((acc: number, s: any) => acc + (Number(s.allocatedAmount) || 0), 0);
+    const splitsAlloc = (tx.directCodeSplits || []).reduce((acc: number, sp: any) => acc + (Number(sp.amount) || 0), 0);
+    const allocated = Math.round((settlementsAlloc + splitsAlloc) * 100) / 100;
+    const rate = curr === 'EUR' ? (Number(tx.exchangeRate) || effectiveFallbackRate) : 1;
+    const txAmount = Number(tx.amount) || 0;
+    const dirLabel = entry.type === 'REVENUE' ? inflowDirLabel : outflowDirLabel;
+    const statusMap: Record<string, string> = isEn
+      ? { UNLINKED: 'UNLINKED', DISCREPANCY: 'PARTIAL / DISCREPANCY' }
+      : { UNLINKED: 'NIEROZLICZONA', DISCREPANCY: 'ROZBIEŻNOŚĆ / CZĘŚCIOWA' };
+    const statusText = statusMap[tx.reconciliationStatus || 'UNLINKED'] || (tx.reconciliationStatus || '');
+
+    row.getCell(1).value = idx + 1;
+    row.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+    row.getCell(2).value = tx.bookingDate ? formatDateOption(tx.bookingDate.substring(0, 10), dateFormat) : '';
+    row.getCell(3).value = tx.operationDate ? formatDateOption(tx.operationDate.substring(0, 10), dateFormat) : '';
+    row.getCell(4).value = curr;
+    row.getCell(4).alignment = { horizontal: 'center', vertical: 'middle' };
+    row.getCell(5).value = dirLabel;
+    row.getCell(5).alignment = { horizontal: 'center', vertical: 'middle' };
+    row.getCell(6).value = tx.partyName || tx.counterparty || '';
+    row.getCell(6).alignment = { wrapText: true, vertical: 'middle' };
+    row.getCell(7).value = tx.transferTitle || tx.title || '';
+    row.getCell(7).alignment = { wrapText: true, vertical: 'middle' };
+
+    row.getCell(8).value = txAmount;
+    row.getCell(8).numFmt = currFmt;
+    row.getCell(8).alignment = { horizontal: 'right', vertical: 'middle' };
+    verifier.recordValue(8, rIdx, txAmount);
+
+    row.getCell(9).value = allocated;
+    row.getCell(9).numFmt = currFmt;
+    row.getCell(9).alignment = { horizontal: 'right', vertical: 'middle' };
+    verifier.recordValue(9, rIdx, allocated);
+
+    const expectedUnalloc = Math.round((Math.abs(txAmount) - allocated) * 100) / 100;
+    row.getCell(10).value = { formula: `ROUND(ABS(H${rIdx})-I${rIdx},2)`, result: entry.unallocatedAmount };
+    row.getCell(10).numFmt = currFmt;
+    row.getCell(10).alignment = { horizontal: 'right', vertical: 'middle' };
+    verifier.addCustomCheck(
+      10,
+      rIdx,
+      entry.unallocatedAmount,
+      `ROUND(ABS(H${rIdx})-I${rIdx},2)`,
+      (m) => Math.round((Math.abs(m.get(`H${rIdx}`) ?? 0) - (m.get(`I${rIdx}`) ?? 0)) * 100) / 100 || expectedUnalloc
+    );
+
+    row.getCell(11).value = rate;
+    row.getCell(11).numFmt = '0.0000';
+    row.getCell(11).alignment = { horizontal: 'right', vertical: 'middle' };
+    verifier.recordValue(11, rIdx, rate);
+
+    row.getCell(12).value = { formula: `ROUND(J${rIdx}*K${rIdx},2)`, result: entry.unallocatedAmountPln };
+    row.getCell(12).numFmt = plnFmt;
+    row.getCell(12).alignment = { horizontal: 'right', vertical: 'middle' };
+    verifier.addCustomCheck(
+      12,
+      rIdx,
+      entry.unallocatedAmountPln,
+      `ROUND(J${rIdx}*K${rIdx},2)`,
+      (m) => Math.round(((m.get(`J${rIdx}`) ?? 0) * (m.get(`K${rIdx}`) ?? 0)) * 100) / 100
+    );
+    sumPln += entry.unallocatedAmountPln;
+
+    row.getCell(13).value = statusText;
+    row.getCell(14).value = tx.notes || '';
+    row.getCell(14).alignment = { wrapText: true, vertical: 'middle' };
+
+    styleRowCells(row, totalCols, {
+      fill: idx % 2 === 1 ? 'FFF8FAFC' : undefined,
+      fontColor: entry.type === 'REVENUE' ? 'FF065F46' : FONT_COLOR.AM_REMOVE
+    });
+    row.getCell(1).font = { name: 'Calibri', size: 11, color: { argb: FONT_COLOR.MUTED } };
+    row.getCell(6).font = { name: 'Calibri', size: 11, color: { argb: FONT_COLOR.DARK } };
+    row.getCell(7).font = { name: 'Calibri', size: 11, color: { argb: FONT_COLOR.DARK } };
+    row.getCell(14).font = { name: 'Calibri', size: 11, color: { argb: FONT_COLOR.MUTED } };
+  });
+
+  const sumRowIdx = lastTxRow + 1;
+  const sumRow = ws.getRow(sumRowIdx);
+  sumRow.getCell(1).value = isEn ? 'TOTAL (gross inflows + outflows PLN)' : 'SUMA NIEZABUDŻETOWANYCH (wartości bezwzgl. PLN)';
+  ws.mergeCells(`A${sumRowIdx}:K${sumRowIdx}`);
+  sumRow.height = 22;
+  styleRowCells(sumRow, totalCols, { fill: EXCEL_FILL.GRAND_TOTAL, bold: true, topBorder: BORDER_MEDIUM, bottomBorder: BORDER_MEDIUM });
+  sumRow.getCell(1).alignment = { horizontal: 'right', vertical: 'middle' };
+  const fTotalPln = buildSumFormula('L', txRowsIndices);
+  setFormulaOrZero(sumRow.getCell(12), fTotalPln, Math.round(sumPln * 100) / 100, plnFmt);
+  if (fTotalPln) verifier.addSumCheck(12, sumRowIdx, txRowsIndices, Math.round(sumPln * 100) / 100, fTotalPln);
+
+  ws.autoFilter = { from: 'A8', to: `N${lastTxRow}` };
+
   applyColumnWidths(ws, [
-    { min: 40, max: 54 },
-    { min: 20, max: 24 },
-    { min: 26, max: 44 }
+    { min: 6, max: 8 },
+    { min: 13, max: 15 },
+    { min: 13, max: 15 },
+    { min: 9, max: 10 },
+    { min: 11, max: 13 },
+    { min: 22, max: 36 },
+    { min: 26, max: 46 },
+    { min: 16, max: 20 },
+    { min: 16, max: 20 },
+    { min: 18, max: 22 },
+    { min: 10, max: 12 },
+    { min: 18, max: 22 },
+    { min: 16, max: 20 },
+    { min: 18, max: 36 }
   ]);
-  registerSheetBoundsAndRowHeights(ws, totalCols, 6);
+  registerSheetBoundsAndRowHeights(ws, totalCols, sumRowIdx);
   verifier.verifyAll();
 }
 
@@ -2398,7 +2717,7 @@ export async function generateBudgetXlsxBuffer(
 
   let filename: string;
   if (isExecution) {
-    filename = isEn ? `budget_execution_${rawDateStr}.xlsx` : `budzet_wykonanie_${rawDateStr}.xlsx`;
+    filename = isEn ? `budget_execution_${yr}_${rawDateStr}.xlsx` : `budzet_wykonanie_${yr}_${rawDateStr}.xlsx`;
   } else if (budget.status === 'DRAFT') {
     if (hasPrevComp) {
       filename = isEn ? `budget_draft_${yr}_vs_${prevYr}.xlsx` : `budzet_draft_${yr}_vs_${prevYr}.xlsx`;
