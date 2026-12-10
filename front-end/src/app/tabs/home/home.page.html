@@ -91,12 +91,17 @@
     <!-- Access Statistics (esn-poland-assembly dashboard style) -->
     <div *ngIf="canViewStatistics()" class="statisticsSection">
       <div class="sectionHeader">
-        <h2 class="sectionTitle">{{ 'HOME.STATISTICS_TITLE' | translate }}</h2>
+        <div class="sectionTitleGroup">
+          <h2 class="sectionTitle">{{ 'HOME.STATISTICS_TITLE' | translate }}</h2>
+          <span class="statsCountPill" *ngIf="!isLoadingUsers && filteredAccessedUsers.length > 0">
+            {{ filteredAccessedUsers.length }}{{ !usersSearchQuery.trim() && accessStatsHitBackendCap ? '+' : '' }}
+          </span>
+        </div>
         <ion-button
           fill="clear"
           size="small"
           class="refreshStatsBtn"
-          (click)="loadAccessStatistics()"
+          (click)="loadAccessStatistics(true, usersSearchQuery)"
           [disabled]="isLoadingUsers"
           [title]="'COMMON.REFRESH' | translate"
         >
@@ -108,7 +113,7 @@
         <!-- Search Bar -->
         <ion-searchbar
           [(ngModel)]="usersSearchQuery"
-          (ionInput)="applyUsersFilter()"
+          (ionInput)="onUsersSearchInput()"
           [placeholder]="'HOME.SEARCH_USERS_PLACEHOLDER' | translate"
           class="usersSearchBar"
           [debounce]="150"
@@ -126,8 +131,8 @@
         </div>
 
         <!-- Users List -->
-        <ion-list *ngIf="!isLoadingUsers && filteredAccessedUsers.length > 0" class="accessedUsersList" lines="full">
-          <ion-item *ngFor="let u of filteredAccessedUsers" class="userItem">
+        <ion-list *ngIf="!isLoadingUsers && displayedAccessedUsers.length > 0" class="accessedUsersList" lines="full">
+          <ion-item *ngFor="let u of displayedAccessedUsers" class="userItem">
             <ion-avatar slot="start" class="userAvatar">
               <img *ngIf="u.avatarURL && !u.isGuest" [src]="u.avatarURL" alt="" />
               <div *ngIf="!u.avatarURL || u.isGuest" class="avatarInitials" [class.guestAvatar]="u.isGuest">
@@ -181,6 +186,31 @@
             </div>
           </ion-item>
         </ion-list>
+
+        <!-- Pagination Footer -->
+        <div
+          *ngIf="!isLoadingUsers && filteredAccessedUsers.length > accessStatsPageSize"
+          class="statsFooterBar"
+        >
+          <span class="statsShownInfo">
+            {{
+              'COMMON.SHOWING_ITEMS_COUNT'
+                | translate:{
+                    current: displayedAccessedUsers.length,
+                    total: (filteredAccessedUsers.length + (!usersSearchQuery.trim() && accessStatsHitBackendCap ? '+' : ''))
+                  }
+            }}
+          </span>
+          <ion-button
+            *ngIf="filteredAccessedUsers.length > displayedAccessedUsers.length"
+            fill="clear"
+            size="small"
+            class="showMoreBtn"
+            (click)="showMoreAccessStatistics()"
+          >
+            {{ 'HOME.SHOW_MORE_USERS' | translate:{ count: nextAccessStatisticsBatchCount } }}
+          </ion-button>
+        </div>
       </div>
     </div>
 

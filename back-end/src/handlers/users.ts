@@ -1,5 +1,6 @@
 import { DynamoDB, HandledError, ResourceController } from 'idea-aws';
 import { AppPermission, Configurations } from '../models/configurations.model';
+import { buildAccessStatisticsResponse } from '../models/access-statistics.util';
 import { normalizeUserBankDetails, User } from '../models/user.model';
 import { getDdbRecordOrNull } from '../utils/ddbHelpers';
 import { findCountryMatch, getCountriesLibrary } from '../services/esnCountries';
@@ -440,6 +441,19 @@ class UsersRC extends ResourceController {
       }
     }
 
+    const isAccessStatistics = this.queryParams?.accessStatistics === 'true';
+    const canViewAccessStatistics =
+      this.callerUser?.isAdministrator ||
+      this.callerUser?.isAuditor ||
+      this.callerUser?.hasPermission(AppPermission.HOME.STATISTICS);
+
+    if (isAccessStatistics && canViewAccessStatistics) {
+      return buildAccessStatisticsResponse(rawUsers, {
+        limit: this.queryParams?.limit,
+        search
+      });
+    }
+
     if (search) {
       rawUsers = rawUsers.filter(
         u =>
@@ -453,23 +467,6 @@ class UsersRC extends ResourceController {
       );
     }
     rawUsers.sort((a, b): number => (a.name || a.nickname || a.preferredUsername || a.userId || '').localeCompare(b.name || b.nickname || b.preferredUsername || b.userId || ''));
-
-    const isAccessStatistics = this.queryParams?.accessStatistics === 'true';
-    const canViewAccessStatistics =
-      this.callerUser?.isAdministrator ||
-      this.callerUser?.isAuditor ||
-      this.callerUser?.hasPermission(AppPermission.HOME.STATISTICS);
-
-    if (isAccessStatistics && canViewAccessStatistics) {
-      return rawUsers
-        .filter(u => !!(u.lastAccessedAt || u.lastLoginAt))
-        .sort((a, b) => {
-          const aTime = new Date(a.lastAccessedAt || a.lastLoginAt).getTime() || 0;
-          const bTime = new Date(b.lastAccessedAt || b.lastLoginAt).getTime() || 0;
-          return bTime - aTime;
-        })
-        .map(u => this.sanitizeUserForOutput(u, false));
-    }
 
     if (!canViewRoleAssignments || !includeRoleAssignments) {
       return rawUsers.slice(0, 50).map(u => this.sanitizeUserForOutput(u, false));

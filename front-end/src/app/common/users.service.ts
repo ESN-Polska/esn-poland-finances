@@ -14,12 +14,14 @@ export class UsersService {
     roleAssignments?: boolean;
     includeGuests?: boolean;
     accessStatistics?: boolean;
+    limit?: number;
   }): Promise<User[]> {
     const params: Record<string, string> = {};
     if (options?.search) params['search'] = options.search;
     if (options?.roleAssignments) params['roleAssignments'] = 'true';
     if (options?.includeGuests) params['includeGuests'] = 'true';
     if (options?.accessStatistics) params['accessStatistics'] = 'true';
+    if (options?.limit && options.limit > 0) params['limit'] = String(Math.floor(options.limit));
 
     try {
       const rawUsers: any[] = await this.api.getResource('users', { params });
