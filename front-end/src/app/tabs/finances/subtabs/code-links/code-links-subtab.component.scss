@@ -1,0 +1,640 @@
+.codeLinksSubtabContainer {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 4px 0 32px 0;
+}
+
+.codeLinksContent {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.selectorCard {
+  background: var(--ion-card-background, #ffffff);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 12px;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02);
+
+  .selectorTopRow {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px 16px;
+    flex-wrap: wrap;
+  }
+
+  .selectorTitleBlock {
+    flex: 1 1 260px;
+    min-width: 0;
+
+    h2 {
+      margin: 0 0 4px 0;
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--ion-color-step-900, #0f172a);
+    }
+
+    p {
+      margin: 0;
+      font-size: 0.84rem;
+      line-height: 1.4;
+      color: var(--ion-color-step-500, #64748b);
+    }
+  }
+
+  .exportActions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 8px;
+    flex-shrink: 0;
+    max-width: 100%;
+
+    ion-button {
+      margin: 0;
+    }
+  }
+
+  .selectorControlRow {
+    width: 100%;
+  }
+
+  .nonBudgetHint {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: rgba(245, 158, 11, 0.1);
+    border: 1px solid rgba(245, 158, 11, 0.25);
+    color: #b45309;
+    font-size: 0.8rem;
+
+    ion-icon {
+      font-size: 1.05rem;
+      flex-shrink: 0;
+    }
+  }
+
+  .partialLoadWarning {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: rgba(239, 68, 68, 0.1);
+    border: 1px solid rgba(239, 68, 68, 0.28);
+    color: #dc2626;
+    font-size: 0.8rem;
+
+    ion-icon {
+      font-size: 1.05rem;
+      flex-shrink: 0;
+    }
+
+    span {
+      flex: 1;
+    }
+  }
+}
+
+.kpiRibbon {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+
+  .kpiBox {
+    background: var(--ion-card-background, #ffffff);
+    border: 1px solid var(--ion-color-step-150, #e2e8f0);
+    border-radius: 10px;
+    padding: 11px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+
+    .kpiLbl {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      font-weight: 600;
+      color: var(--ion-color-step-500, #64748b);
+    }
+
+    .kpiVal {
+      font-size: 1.05rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--ion-color-step-900, #0f172a);
+
+      &.positive {
+        color: #16a34a;
+      }
+
+      &.negative {
+        color: #dc2626;
+      }
+    }
+  }
+}
+
+.toolbarCard {
+  background: var(--ion-card-background, #ffffff);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  .searchRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .searchWrapper {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex: 1;
+    min-width: 240px;
+
+    .searchIcon {
+      position: absolute;
+      left: 12px;
+      font-size: 1.05rem;
+      color: var(--ion-color-step-400, #94a3b8);
+      pointer-events: none;
+    }
+
+    .searchInput {
+      width: 100%;
+      height: 38px;
+      background: var(--ion-color-step-50, #f8fafc);
+      border: 1px solid var(--ion-color-step-200, #cbd5e1);
+      border-radius: 8px;
+      padding: 0 34px;
+      font-size: 0.88rem;
+      color: var(--ion-color-step-900, #0f172a);
+      outline: none;
+
+      &:focus {
+        border-color: var(--ion-color-primary, #00aeef);
+      }
+    }
+
+    .clearBtn {
+      position: absolute;
+      right: 10px;
+      background: transparent;
+      border: none;
+      color: var(--ion-color-step-400, #94a3b8);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+    }
+  }
+
+  .scopeButtons {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+
+    .scopeChip {
+      border: 1px solid var(--ion-color-step-200, #cbd5e1);
+      background: var(--ion-color-step-50, #f8fafc);
+      color: var(--ion-color-step-600, #475569);
+      border-radius: 16px;
+      padding: 5px 12px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+
+      &.active {
+        background: var(--ion-color-primary, #00aeef);
+        border-color: var(--ion-color-primary, #00aeef);
+        color: #ffffff;
+      }
+    }
+  }
+
+  .kindChipsRow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+
+    .kindFilterChip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border: 1px solid var(--ion-color-step-200, #cbd5e1);
+      background: var(--ion-card-background, #ffffff);
+      color: var(--ion-color-step-700, #334155);
+      border-radius: 16px;
+      padding: 4px 10px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      cursor: pointer;
+
+      &:hover {
+        border-color: var(--ion-color-primary, #00aeef);
+      }
+
+      &.active {
+        background: var(--ion-color-primary, #00aeef);
+        border-color: var(--ion-color-primary, #00aeef);
+        color: #ffffff;
+
+        .chipCount {
+          background: rgba(255, 255, 255, 0.25);
+          color: #ffffff;
+        }
+      }
+
+      .chipCount {
+        background: var(--ion-color-step-100, #f1f5f9);
+        color: var(--ion-color-step-600, #475569);
+        border-radius: 999px;
+        padding: 0 6px;
+        font-size: 0.7rem;
+      }
+    }
+  }
+}
+
+.emptyStateCard {
+  background: var(--ion-card-background, #ffffff);
+  border: 1px dashed var(--ion-color-step-200, #cbd5e1);
+  border-radius: 12px;
+  padding: 42px 24px;
+  text-align: center;
+  color: var(--ion-color-step-500, #64748b);
+
+  ion-icon {
+    font-size: 2.4rem;
+    color: var(--ion-color-primary, #00aeef);
+    margin-bottom: 8px;
+  }
+
+  h3 {
+    margin: 0 0 6px 0;
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--ion-color-step-850, #1e293b);
+  }
+
+  p {
+    margin: 0;
+    font-size: 0.86rem;
+  }
+}
+
+.tableCard {
+  background: var(--ion-card-background, #ffffff);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 12px;
+  overflow: hidden;
+
+  .tableWrapper {
+    overflow-x: auto;
+  }
+
+  .modernTable {
+    width: 100%;
+    border-collapse: collapse;
+
+    th {
+      text-align: left;
+      padding: 11px 14px;
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      font-weight: 700;
+      color: var(--ion-color-step-500, #64748b);
+      background: var(--ion-color-step-50, #f8fafc);
+      border-bottom: 1px solid var(--ion-color-step-150, #e2e8f0);
+      white-space: nowrap;
+    }
+
+    td {
+      padding: 10px 14px;
+      font-size: 0.84rem;
+      border-bottom: 1px solid var(--ion-color-step-100, #f1f5f9);
+      vertical-align: middle;
+    }
+
+    tr.clickableRow {
+      cursor: pointer;
+      transition: background-color 0.12s ease;
+
+      &:hover {
+        background: var(--ion-color-step-50, #f8fafc);
+      }
+    }
+
+    .colDate {
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+      color: var(--ion-color-step-600, #475569);
+    }
+
+    .kindBadge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      white-space: nowrap;
+      background: rgba(0, 174, 239, 0.12);
+      color: #0284c7;
+
+      &.document { background: rgba(14, 165, 233, 0.12); color: #0284c7; }
+      &.fiscal_daily { background: rgba(16, 185, 129, 0.12); color: #059669; }
+      &.transaction { background: rgba(99, 102, 241, 0.12); color: #4f46e5; }
+      &.delegation { background: rgba(147, 51, 234, 0.12); color: #7e22ce; }
+      &.advance { background: rgba(245, 158, 11, 0.14); color: #b45309; }
+      &.sub_budget { background: rgba(168, 85, 247, 0.12); color: #7e22ce; }
+      &.transfer { background: rgba(249, 115, 22, 0.12); color: #c2410c; }
+      &.deposit { background: rgba(34, 197, 94, 0.12); color: #15803d; }
+    }
+
+    .codeBadgesWrap {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+
+      .codeBadge {
+        font-family: monospace;
+        font-size: 0.74rem;
+        font-weight: 700;
+        padding: 2px 6px;
+        border-radius: 5px;
+        background: var(--ion-color-step-100, #f1f5f9);
+        color: var(--ion-color-step-850, #1e293b);
+      }
+
+      .viaTag {
+        font-size: 0.7rem;
+        color: var(--ion-color-step-500, #64748b);
+      }
+    }
+
+    .colItem {
+      max-width: 360px;
+
+      .itemTitle {
+        font-weight: 600;
+        color: var(--ion-color-step-900, #0f172a);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .itemSubtitle {
+        font-size: 0.75rem;
+        color: var(--ion-color-step-500, #64748b);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .infoNoteTag {
+        display: inline-block;
+        margin-top: 2px;
+        font-size: 0.68rem;
+        font-weight: 600;
+        color: #0284c7;
+      }
+    }
+
+    .colAmount {
+      text-align: right;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+
+      .amountMain {
+        display: block;
+        font-weight: 700;
+
+        &.positive { color: #16a34a; }
+        &.negative { color: #dc2626; }
+      }
+
+      .amountNative {
+        display: block;
+        font-size: 0.72rem;
+        color: var(--ion-color-step-500, #64748b);
+      }
+
+      .amountInfo {
+        display: block;
+        font-weight: 600;
+        color: var(--ion-color-step-700, #334155);
+      }
+
+      .infoPill {
+        display: inline-block;
+        margin-top: 2px;
+        font-size: 0.65rem;
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: var(--ion-color-step-100, #f1f5f9);
+        color: var(--ion-color-step-500, #64748b);
+      }
+    }
+
+    .colActions {
+      width: 84px;
+      text-align: center;
+
+      .actionBtns {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+    }
+  }
+}
+
+.codeLinksPreviewContainer {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+
+  .previewScopeBar {
+    display: flex;
+    align-items: center;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--ion-color-step-150, #e2e8f0);
+    background: var(--ion-card-background, #ffffff);
+
+    .scopeButtonsGroup {
+      display: inline-flex;
+      gap: 6px;
+
+      .scopeBtn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 10px;
+        border-radius: 6px;
+        border: 1px solid var(--ion-color-step-200, #cbd5e1);
+        background: var(--ion-color-step-50, #f8fafc);
+        color: var(--ion-color-step-700, #334155);
+        font-size: 0.76rem;
+        font-weight: 600;
+        cursor: pointer;
+
+        &.active {
+          background: var(--ion-color-primary, #00aeef);
+          border-color: var(--ion-color-primary, #00aeef);
+          color: #ffffff;
+        }
+
+        &:disabled {
+          opacity: 0.45;
+          cursor: default;
+        }
+      }
+    }
+  }
+
+  app-document-attachment-preview {
+    flex: 1;
+    min-height: 0;
+  }
+}
+
+.codeLinksDrawerHost {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+
+  .drawerBackBar {
+    display: flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-bottom: 1px solid var(--ion-color-step-150, #e2e8f0);
+    background: var(--ion-card-background, #ffffff);
+    flex-shrink: 0;
+
+    ion-button {
+      margin: 0;
+      --padding-start: 6px;
+      --padding-end: 8px;
+      font-weight: 600;
+    }
+  }
+
+  .drawerSwitchSlot {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+
+    > * {
+      flex: 1;
+      min-height: 0;
+      height: 100%;
+    }
+  }
+}
+
+:host-context(.dark-theme) {
+  .selectorCard,
+  .kpiRibbon .kpiBox,
+  .toolbarCard,
+  .emptyStateCard,
+  .tableCard {
+    background: #1e1e1e;
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .selectorCard .selectorTitleBlock h2,
+  .kpiRibbon .kpiBox .kpiVal,
+  .emptyStateCard h3,
+  .tableCard .modernTable .colItem .itemTitle {
+    color: #f1f5f9;
+  }
+
+  .selectorCard .nonBudgetHint {
+    background: rgba(245, 158, 11, 0.14);
+    border-color: rgba(245, 158, 11, 0.32);
+    color: #fbbf24;
+  }
+
+  .selectorCard .partialLoadWarning {
+    background: rgba(239, 68, 68, 0.14);
+    border-color: rgba(239, 68, 68, 0.32);
+    color: #f87171;
+  }
+
+  .toolbarCard .searchWrapper .searchInput,
+  .toolbarCard .scopeButtons .scopeChip {
+    background: #252525;
+    border-color: rgba(255, 255, 255, 0.15);
+    color: #e2e8f0;
+  }
+
+  .toolbarCard .kindChipsRow .kindFilterChip {
+    background: #252525;
+    border-color: rgba(255, 255, 255, 0.15);
+    color: #cbd5e1;
+
+    .chipCount {
+      background: rgba(255, 255, 255, 0.1);
+      color: #cbd5e1;
+    }
+  }
+
+  .tableCard .modernTable {
+    th {
+      background: #252525;
+      border-bottom-color: rgba(255, 255, 255, 0.1);
+      color: #94a3b8;
+    }
+
+    td {
+      border-bottom-color: rgba(255, 255, 255, 0.06);
+    }
+
+    tr.clickableRow:hover {
+      background: #262626;
+    }
+
+    .codeBadgesWrap .codeBadge {
+      background: #2d2d2d;
+      color: #e2e8f0;
+    }
+
+    .colAmount .amountInfo {
+      color: #cbd5e1;
+    }
+
+    .colAmount .infoPill {
+      background: #2d2d2d;
+      color: #94a3b8;
+    }
+  }
+
+  .codeLinksPreviewContainer .previewScopeBar,
+  .codeLinksDrawerHost .drawerBackBar {
+    background: #1a2232;
+    border-bottom-color: rgba(255, 255, 255, 0.1);
+  }
+}

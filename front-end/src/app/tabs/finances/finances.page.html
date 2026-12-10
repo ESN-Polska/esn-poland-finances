@@ -107,6 +107,11 @@
       *ngIf="hasVisitedSubtab('BUDGET') && canAccessSubtab('BUDGET')"
       [hidden]="activeSubtab !== 'BUDGET'"
     ></app-budget-subtab>
+    <app-code-links-subtab
+      class="subtabPanel"
+      *ngIf="hasVisitedSubtab('LINKS') && canAccessSubtab('LINKS')"
+      [hidden]="activeSubtab !== 'LINKS'"
+    ></app-code-links-subtab>
     <app-documents-subtab
       class="subtabPanel"
       *ngIf="hasVisitedSubtab('DOCUMENTS') && canAccessSubtab('DOCUMENTS')"

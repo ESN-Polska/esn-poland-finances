@@ -1,0 +1,513 @@
+<div class="codeLinksSubtabContainer" [class.workspaceOpen]="isDesktopWorkspaceOpen">
+  <!-- Standard View (no desktop drawer open) -->
+  <div *ngIf="!isDesktopWorkspaceOpen" class="codeLinksContent">
+    <ng-container *ngTemplateOutlet="codeLinksMainContentTpl"></ng-container>
+  </div>
+
+  <!-- Desktop Split-Workspace -->
+  <app-finances-split-workspace
+    *ngIf="isDesktopWorkspaceOpen"
+    [leftPaneMode]="workspaceLeftPaneMode"
+    (viewportShrink)="onDesktopViewportShrink()"
+  >
+    <div workspace-left class="codeLinksContent">
+      <ng-container *ngTemplateOutlet="codeLinksMainContentTpl"></ng-container>
+    </div>
+
+    <ng-container workspace-preview>
+      <div class="codeLinksPreviewContainer" *ngIf="desktopHasPreview">
+        <div class="previewScopeBar" *ngIf="desktopDrawerMode === 'FISCAL_DAILY_EDIT' && hasAnyDesktopFiscalAttachment">
+          <div class="scopeButtonsGroup">
+            <button
+              type="button"
+              class="scopeBtn"
+              [class.active]="resolvedDesktopFiscalPreviewScope === 'DAILY'"
+              [disabled]="!hasDesktopFiscalDailyAttachment"
+              (click)="setDesktopFiscalPreviewScope('DAILY')"
+            >
+              <ion-icon name="receipt-outline"></ion-icon>
+              <span>{{ 'FINANCES.FISCAL.PREVIEW_SOURCE_DAILY' | translate }}</span>
+            </button>
+            <button
+              type="button"
+              class="scopeBtn"
+              [class.active]="resolvedDesktopFiscalPreviewScope === 'MONTHLY'"
+              [disabled]="!hasDesktopFiscalMonthAttachment"
+              (click)="setDesktopFiscalPreviewScope('MONTHLY')"
+            >
+              <ion-icon name="calendar-outline"></ion-icon>
+              <span>{{ 'FINANCES.FISCAL.PREVIEW_SOURCE_MONTHLY' | translate }}</span>
+            </button>
+          </div>
+        </div>
+
+        <app-document-attachment-preview
+          [attachments]="desktopActiveAttachments"
+          [documentId]="desktopDrawerMode === 'DOC_EDIT' ? desktopActiveDoc?.id : undefined"
+          [contextType]="desktopPreviewContextType"
+          [contextId]="desktopPreviewContextId"
+          [invoiceLabel]="desktopPreviewLabel"
+          [canEdit]="desktopCanEditPreview"
+          [activeTargetLabel]="desktopActiveOcrFieldLabel"
+          [activeTargetKind]="desktopActiveOcrFieldKind"
+          [allowAutoFillFromOcr]="desktopDrawerMode === 'DOC_EDIT' || desktopDrawerMode === 'FISCAL_DAILY_EDIT'"
+          (switchToTable)="onLeftPaneModeChange('TABLE')"
+          (uploadRequested)="onPreviewUploadRequested($event)"
+          (ocrTextClicked)="onPreviewOcrTextClicked($event)"
+          (attachmentOcrCached)="onPreviewAttachmentOcrCached($event)"
+          (autoFillFromOcrRequested)="onPreviewAutoFillFromOcr($event)"
+        ></app-document-attachment-preview>
+      </div>
+    </ng-container>
+
+    <div workspace-drawer class="codeLinksDrawerHost">
+      <div class="drawerBackBar" *ngIf="desktopDrawerHistory.length > 0 && desktopDrawerMode !== 'DOC_EDIT'">
+        <ion-button fill="clear" size="small" (click)="onNavigateBackDrawer()">
+          <ion-icon name="arrow-back-outline" slot="start"></ion-icon>
+          {{ 'COMMON.BACK' | translate }}
+        </ion-button>
+      </div>
+
+      <div class="drawerSwitchSlot" [ngSwitch]="desktopDrawerMode">
+        <app-document-edit-modal
+          #drawerEditor
+          *ngSwitchCase="'DOC_EDIT'"
+          [embeddedMode]="true"
+          [document]="desktopActiveDoc"
+          [year]="desktopActiveDoc?.year || stateService.activeYear"
+          [canEdit]="canEdit && !isArchived && canViewDocuments"
+          [leftPaneMode]="desktopLeftPaneMode"
+          [hasBackDocument]="desktopDrawerHistory.length > 0"
+          (leftPaneModeChange)="onLeftPaneModeChange($event)"
+          (backDocument)="onNavigateBackDrawer()"
+          (savedDocument)="onDesktopDocSaved($event)"
+          (flaggedDocument)="onDesktopDocSaved($event)"
+          (closedPanel)="onDesktopPanelClosed($event)"
+          (attachmentsUpdated)="onDocAttachmentsUpdated($event)"
+          (openRelatedDocument)="onDrawerOpenDocumentRequested($event)"
+          (openCompensationRequested)="onDrawerOpenCompensationRequested($event)"
+          (openTransactionRequested)="onDrawerOpenTransactionRequested($event)"
+          (openDelegationRequested)="onDrawerOpenDelegationRequested($event)"
+          (openAdvanceRequested)="onDrawerOpenAdvanceRequested($event)"
+        ></app-document-edit-modal>
+
+        <app-compensation-modal
+          #drawerEditor
+          *ngSwitchCase="'COMPENSATIONS'"
+          [embeddedMode]="true"
+          [year]="desktopCompPreselectedDoc?.year || stateService.activeYear"
+          [canEdit]="canEdit && !isArchived"
+          [preselectedDoc]="desktopCompPreselectedDoc"
+          [initialCompensationId]="desktopCompInitialId"
+          [selectionNonce]="desktopCompNonce"
+          (savedCompensation)="onDesktopEntitySaved()"
+          (compensationsChanged)="onDesktopEntitySaved()"
+          (openDocumentRequested)="onDrawerOpenDocumentRequested($event)"
+          (closedPanel)="onDesktopPanelClosed($event)"
+        ></app-compensation-modal>
+
+        <ng-container *ngSwitchCase="'TX_EDIT'">
+          <app-transaction-options-modal
+            #drawerEditor
+            *ngIf="desktopActiveTx"
+            [embeddedMode]="true"
+            [transaction]="desktopActiveTx!"
+            [year]="stateService.activeYear"
+            [canEdit]="canEdit && !isArchived"
+            (savedTransaction)="onDesktopEntitySaved()"
+            (flaggedTransaction)="onDesktopEntitySaved()"
+            (openTargetRequested)="onDrawerOpenTargetRequested($event)"
+            (closedPanel)="onDesktopPanelClosed($event)"
+          ></app-transaction-options-modal>
+        </ng-container>
+
+        <app-transfer-edit-modal
+          #drawerEditor
+          *ngSwitchCase="'TRANSFER_EDIT'"
+          [embeddedMode]="true"
+          [transfer]="desktopActiveTransfer"
+          [duplicateFrom]="desktopDuplicateTransfer"
+          [year]="stateService.activeYear"
+          [canEdit]="canEdit && !isArchived"
+          (savedTransfer)="onDesktopEntitySaved()"
+          (duplicateTransfer)="onDuplicateTransferInDrawer($event)"
+          (closedPanel)="onDesktopPanelClosed($event)"
+        ></app-transfer-edit-modal>
+
+        <app-delegation-edit-modal
+          #drawerEditor
+          *ngSwitchCase="'DELEGATION_EDIT'"
+          [embeddedMode]="true"
+          [delegation]="desktopActiveDelegation"
+          [year]="desktopActiveDelegation?.year || stateService.activeYear"
+          [canEdit]="canEdit && !isArchived"
+          [transactions]="transactions"
+          [defaultDiemsBudgetLineCode]="budget?.diemsBudgetLineCode"
+          [leftPaneMode]="desktopLeftPaneMode"
+          (leftPaneModeChange)="onLeftPaneModeChange($event)"
+          (savedDelegation)="onDesktopDelegationSaved($event)"
+          (attachmentUpdated)="onSingleAttachmentUpdated($event)"
+          (openDocumentRequested)="onDrawerOpenDocumentRequested($event)"
+          (closedPanel)="onDesktopPanelClosed($event)"
+        ></app-delegation-edit-modal>
+
+        <app-advance-edit-modal
+          #drawerEditor
+          *ngSwitchCase="'ADVANCE_EDIT'"
+          [embeddedMode]="true"
+          [advance]="desktopActiveAdvance"
+          [year]="desktopActiveAdvance?.year || stateService.activeYear"
+          [canEdit]="canEdit && !isArchived"
+          [transactions]="transactions"
+          [existingAdvances]="advances"
+          (savedAdvance)="onDesktopEntitySaved()"
+          (openDocumentRequested)="onDrawerOpenDocumentRequested($event)"
+          (closedPanel)="onDesktopPanelClosed($event)"
+        ></app-advance-edit-modal>
+
+        <app-sub-budget-edit-modal
+          #drawerEditor
+          *ngSwitchCase="'SUB_BUDGET_EDIT'"
+          [embeddedMode]="true"
+          [meeting]="desktopActiveMeeting"
+          [year]="desktopActiveMeeting?.year || stateService.activeYear"
+          [canEdit]="canEdit && !isArchived"
+          (savedMeeting)="onDesktopEntitySaved()"
+          (closedPanel)="onDesktopPanelClosed($event)"
+        ></app-sub-budget-edit-modal>
+
+        <app-deposit-edit-modal
+          #drawerEditor
+          *ngSwitchCase="'DEPOSIT_EDIT'"
+          [embeddedMode]="true"
+          [deposit]="desktopActiveDeposit"
+          [year]="desktopActiveDeposit?.year || stateService.activeYear"
+          [canEdit]="canEdit && !isArchived"
+          (savedDeposit)="onDesktopEntitySaved()"
+          (closedPanel)="onDesktopPanelClosed($event)"
+        ></app-deposit-edit-modal>
+
+        <ng-container *ngSwitchCase="'FISCAL_DAILY_EDIT'">
+          <app-fiscal-daily-report-modal
+            #drawerEditor
+            *ngIf="desktopActiveFiscalMonth"
+            [embeddedMode]="true"
+            [monthReport]="desktopActiveFiscalMonth!"
+            [dailyReport]="desktopActiveFiscalDaily"
+            [dailyIndex]="desktopActiveFiscalDailyIndex"
+            [canEdit]="canEdit && !isArchived"
+            [hasMonthAttachment]="hasDesktopFiscalMonthAttachment"
+            [leftPaneMode]="desktopLeftPaneMode"
+            (leftPaneModeChange)="onLeftPaneModeChange($event)"
+            (savedReport)="onDesktopFiscalSaved($event)"
+            (attachmentUpdated)="onSingleAttachmentUpdated($event)"
+            (openTransactionRequested)="onDrawerOpenTransactionRequested($event)"
+            (closedPanel)="onDesktopPanelClosed($event)"
+          ></app-fiscal-daily-report-modal>
+        </ng-container>
+      </div>
+    </div>
+  </app-finances-split-workspace>
+
+  <ng-template #codeLinksMainContentTpl>
+    <!-- Header + Code Multiselect Card -->
+    <div class="selectorCard">
+      <div class="selectorTopRow">
+        <div class="selectorTitleBlock">
+          <h2>{{ 'FINANCES.LINKS.TITLE' | translate }}</h2>
+          <p>{{ 'FINANCES.LINKS.SUBTITLE' | translate }}</p>
+        </div>
+        <div class="exportActions">
+          <ion-button
+            fill="outline"
+            size="small"
+            color="medium"
+            [disabled]="loading"
+            (click)="refreshYearData()"
+          >
+            <ion-icon name="refresh-outline" slot="start"></ion-icon>
+            {{ 'COMMON.REFRESH' | translate }}
+          </ion-button>
+          <ion-button
+            *ngIf="hasBudgetLineOptions"
+            fill="outline"
+            size="small"
+            color="primary"
+            (click)="selectAllBudgetLines()"
+          >
+            <ion-icon name="wallet-outline" slot="start"></ion-icon>
+            {{ 'FINANCES.LINKS.SELECT_ALL_BUDGET_LINES' | translate }}
+          </ion-button>
+          <ng-container *ngIf="stateService.canExport && selectedOptionKeys.length > 0 && filteredItems.length > 0">
+            <ion-button fill="outline" size="small" color="medium" (click)="exportRows('CSV')">
+              <ion-icon name="download-outline" slot="start"></ion-icon>
+              CSV
+            </ion-button>
+            <ion-button fill="outline" size="small" color="medium" (click)="exportRows('PDF')">
+              <ion-icon name="document-text-outline" slot="start"></ion-icon>
+              PDF
+            </ion-button>
+          </ng-container>
+        </div>
+      </div>
+
+      <div class="selectorControlRow">
+        <app-code-select
+          [multiple]="true"
+          [includeInactive]="true"
+          [year]="stateService.activeYear"
+          [selectedOptionKeys]="selectedOptionKeys"
+          [placeholder]="'FINANCES.LINKS.CODES_PLACEHOLDER' | translate"
+          (selectedOptionKeysChange)="onSelectedOptionKeysChange($event)"
+          (optionsLoaded)="onOptionsLoaded($event)"
+        ></app-code-select>
+      </div>
+
+      <div class="nonBudgetHint" *ngIf="hasNonBudgetTargetsSelected">
+        <ion-icon name="information-circle-outline"></ion-icon>
+        <span>{{ 'FINANCES.LINKS.NON_BUDGET_INCLUDED_HINT' | translate }}</span>
+      </div>
+
+      <div class="partialLoadWarning" *ngIf="failedSources.length > 0">
+        <ion-icon name="warning-outline"></ion-icon>
+        <span>{{ 'FINANCES.LINKS.PARTIAL_LOAD_WARNING' | translate:{ sources: failedSources.join(', ') } }}</span>
+        <ion-button fill="clear" size="small" (click)="refreshYearData()">
+          {{ 'COMMON.REFRESH' | translate }}
+        </ion-button>
+      </div>
+    </div>
+
+    <!-- KPI Ribbon -->
+    <div class="kpiRibbon" *ngIf="selectedOptionKeys.length > 0 && !loading">
+      <div class="kpiBox">
+        <span class="kpiLbl">{{ 'FINANCES.LINKS.CODES_LABEL' | translate }}</span>
+        <strong class="kpiVal">{{ selectedOptionKeys.length }}</strong>
+      </div>
+      <div class="kpiBox">
+        <span class="kpiLbl">{{ 'FINANCES.LINKS.KPI_ITEMS_COUNT' | translate }}</span>
+        <strong class="kpiVal">{{ filteredItems.length }}</strong>
+      </div>
+      <div class="kpiBox">
+        <span class="kpiLbl">{{ 'COMMON.REVENUES' | translate }}</span>
+        <strong class="kpiVal positive">{{ totalRevenuesPln | financeNumber:{ currency: 'PLN' } }}</strong>
+      </div>
+      <div class="kpiBox">
+        <span class="kpiLbl">{{ 'COMMON.EXPENSES' | translate }}</span>
+        <strong class="kpiVal negative">{{ -totalExpensesPln | financeNumber:{ currency: 'PLN' } }}</strong>
+      </div>
+      <div class="kpiBox totalCol">
+        <span class="kpiLbl">{{ 'FINANCES.LINKS.KPI_NET_BALANCE' | translate }}</span>
+        <strong class="kpiVal" [class.positive]="totalNetPln > 0" [class.negative]="totalNetPln < 0">
+          {{ totalNetPln | financeNumber:{ currency: 'PLN', forceSign: true } }}
+        </strong>
+      </div>
+    </div>
+
+    <!-- Search + Type & Scope Filters -->
+    <div class="toolbarCard" *ngIf="selectedOptionKeys.length > 0 && !loading">
+      <div class="searchRow">
+        <div class="searchWrapper">
+          <ion-icon name="search-outline" class="searchIcon"></ion-icon>
+          <input
+            type="text"
+            class="searchInput"
+            [(ngModel)]="searchQuery"
+            (ngModelChange)="onSearchInputChange()"
+            [placeholder]="'FINANCES.LINKS.SEARCH_PLACEHOLDER' | translate"
+          />
+          <button *ngIf="searchQuery" type="button" class="clearBtn" (click)="clearSearch()">
+            <ion-icon name="close-circle"></ion-icon>
+          </button>
+        </div>
+
+        <div class="scopeButtons">
+          <button
+            type="button"
+            class="scopeChip"
+            [class.active]="selectedScope === 'ALL'"
+            (click)="setScopeFilter('ALL')"
+          >
+            {{ 'COMMON.ALL' | translate }}
+          </button>
+          <button
+            type="button"
+            class="scopeChip"
+            [class.active]="selectedScope === 'EXECUTION'"
+            (click)="setScopeFilter('EXECUTION')"
+          >
+            {{ 'FINANCES.LINKS.SCOPE_EXECUTION' | translate }}
+          </button>
+          <button
+            type="button"
+            class="scopeChip"
+            [class.active]="selectedScope === 'INFO'"
+            (click)="setScopeFilter('INFO')"
+          >
+            {{ 'FINANCES.LINKS.SCOPE_INFO' | translate }}
+          </button>
+        </div>
+      </div>
+
+      <div class="kindChipsRow" *ngIf="filterChips.length > 1">
+        <button
+          *ngFor="let chip of filterChips"
+          type="button"
+          class="kindFilterChip"
+          [class.active]="selectedKind === chip.kind"
+          (click)="setKindFilter(chip.kind)"
+        >
+          <ion-icon [name]="chip.icon"></ion-icon>
+          <span>{{ chip.labelKey | translate }}</span>
+          <span class="chipCount">{{ chip.count }}</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Loading Skeleton -->
+    <div *ngIf="loading" class="tableCard" aria-busy="true">
+      <div class="tableWrapper">
+        <table class="modernTable">
+          <thead>
+            <tr>
+              <th>{{ 'COMMON.DATE' | translate }}</th>
+              <th>{{ 'COMMON.TYPE' | translate }}</th>
+              <th>{{ 'COMMON.CODE' | translate }}</th>
+              <th>{{ 'FINANCES.LINKS.COL_ITEM' | translate }}</th>
+              <th style="text-align: right">{{ 'FINANCES.LINKS.COL_EXECUTION_AMOUNT' | translate }}</th>
+              <th class="colActions">{{ 'COMMON.OPTIONS' | translate }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let _ of skeletonRows" class="skeletonRow">
+              <td><ion-skeleton-text [animated]="true" style="width: 78px; height: 14px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 84px; height: 22px; border-radius: 6px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 68px; height: 22px; border-radius: 6px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 220px; max-width: 100%; height: 15px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 88px; height: 16px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 36px; height: 24px; margin: 0 auto;"></ion-skeleton-text></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Prompt before picking codes -->
+    <div class="emptyStateCard" *ngIf="!loading && selectedOptionKeys.length === 0">
+      <ion-icon name="git-network-outline"></ion-icon>
+      <h3>{{ 'FINANCES.LINKS.SELECT_PROMPT_TITLE' | translate }}</h3>
+      <p>{{ 'FINANCES.LINKS.SELECT_PROMPT_DESC' | translate }}</p>
+    </div>
+
+    <!-- Empty search/filter or load error -->
+    <div class="emptyStateCard" *ngIf="!loading && selectedOptionKeys.length > 0 && (loadError || filteredItems.length === 0)">
+      <ion-icon [name]="loadError ? 'warning-outline' : 'albums-outline'"></ion-icon>
+      <h3>{{ (loadError ? 'COMMON.LOAD_ERROR' : 'FINANCES.LINKS.EMPTY_TITLE') | translate }}</h3>
+      <p *ngIf="!loadError">{{ 'FINANCES.LINKS.EMPTY_DESC' | translate:{ year: stateService.activeYear } }}</p>
+    </div>
+
+    <!-- Linked Items Table -->
+    <div class="tableCard" *ngIf="!loading && !loadError && selectedOptionKeys.length > 0 && filteredItems.length > 0">
+      <div class="tableWrapper">
+        <table class="modernTable">
+          <thead>
+            <tr>
+              <th>{{ 'COMMON.DATE' | translate }}</th>
+              <th>{{ 'COMMON.TYPE' | translate }}</th>
+              <th>{{ 'COMMON.CODE' | translate }}</th>
+              <th>{{ 'FINANCES.LINKS.COL_ITEM' | translate }}</th>
+              <th style="text-align: right">{{ 'FINANCES.LINKS.COL_EXECUTION_AMOUNT' | translate }}</th>
+              <th class="colActions">{{ 'COMMON.OPTIONS' | translate }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              *ngFor="let item of paginatedItems"
+              [id]="'code-link-' + item.key"
+              class="clickableRow"
+              [class.activeDesktopRow]="isDesktopWorkspaceOpen && desktopActiveKey === item.key"
+              (click)="openItem(item, $event)"
+            >
+              <td class="colDate">{{ item.date ? (item.date | appDate) : '—' }}</td>
+
+              <td class="colKind">
+                <span class="kindBadge" [class]="item.kind.toLowerCase()">
+                  <ion-icon [name]="getKindIcon(item.kind)"></ion-icon>
+                  <span>{{ getKindBadgeKey(item.kind) | translate }}</span>
+                </span>
+              </td>
+
+              <td class="colCode">
+                <div class="codeBadgesWrap">
+                  <span class="codeBadge" *ngFor="let c of getItemMatchedCodes(item)">{{ c }}</span>
+                  <span class="viaTag" *ngIf="item.viaSubBudgetCode">
+                    {{ 'FINANCES.BUDGET.VIA_SUB_BUDGET' | translate:{ code: item.viaSubBudgetCode } }}
+                  </span>
+                </div>
+              </td>
+
+              <td class="colItem">
+                <div class="itemTitle" [title]="item.title">{{ item.title }}</div>
+                <div class="itemSubtitle" *ngIf="item.subtitle" [title]="item.subtitle">{{ item.subtitle }}</div>
+                <span class="infoNoteTag" *ngIf="item.infoNote === 'SECTION_NIP_ISSUED_DOC'">
+                  {{ 'FINANCES.LINKS.SECTION_NIP_MATCH_NOTE' | translate }}
+                </span>
+              </td>
+
+              <td class="colAmount">
+                <ng-container *ngIf="item.includedInExecution; else infoAmountTpl">
+                  <span
+                    class="amountMain"
+                    [class.positive]="item.netImpactPln > 0"
+                    [class.negative]="item.netImpactPln < 0"
+                  >
+                    {{ item.netImpactPln | financeNumber:{ currency: 'PLN', forceSign: true } }}
+                  </span>
+                  <span class="amountNative" *ngIf="item.currency === 'EUR'">
+                    ({{ item.displayAmount | financeNumber:{ currency: 'EUR' } }})
+                  </span>
+                </ng-container>
+                <ng-template #infoAmountTpl>
+                  <span class="amountInfo">{{ item.displayAmount | financeNumber:{ currency: item.currency } }}</span>
+                  <span class="infoPill">{{ 'FINANCES.LINKS.INFO_BADGE' | translate }}</span>
+                </ng-template>
+              </td>
+
+              <td class="colActions" (click)="$event.stopPropagation()">
+                <div class="actionBtns">
+                  <ion-button
+                    fill="clear"
+                    size="small"
+                    (click)="openItem(item, $event)"
+                    [title]="'FINANCES.LINKS.OPEN_ACTION' | translate"
+                  >
+                    <ion-icon slot="icon-only" [name]="canEdit && !isArchived ? 'create-outline' : 'eye-outline'"></ion-icon>
+                  </ion-button>
+                  <ion-button
+                    fill="clear"
+                    size="small"
+                    color="medium"
+                    (click)="jumpToSourceTab(item, $event)"
+                    [title]="'FINANCES.LINKS.JUMP_ACTION' | translate"
+                  >
+                    <ion-icon slot="icon-only" name="open-outline"></ion-icon>
+                  </ion-button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <app-table-pagination
+        *ngIf="filteredItems.length > 0"
+        [page]="page"
+        [pageSize]="pageSize"
+        [totalItems]="filteredItems.length"
+        [totalPages]="totalPages"
+        [pageSizeOptions]="pageSizeOptions"
+        (pageChange)="onPageChange($event)"
+        (pageSizeChange)="onPageSizeChange($event)"
+      ></app-table-pagination>
+    </div>
+  </ng-template>
+</div>

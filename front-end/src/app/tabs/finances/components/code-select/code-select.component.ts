@@ -24,11 +24,25 @@ import { matchesSearch, normalizeSearchText } from '@models/search.util';
 
 export type UniversalCodeCategory = 'ALL' | 'BUDGET_LINE' | 'SECTION' | 'SUB_BUDGET' | 'OUT_OF_BUDGET';
 
+export function buildUniversalCodeOptionKey(
+  category: 'BUDGET_LINE' | 'SECTION' | 'SUB_BUDGET' | 'OUT_OF_BUDGET',
+  code: string,
+  lineType?: 'REVENUE' | 'EXPENSE'
+): string {
+  const cleanCode = (code || '').trim();
+  if (category === 'BUDGET_LINE' && lineType) {
+    return `${category}:${lineType}:${cleanCode}`;
+  }
+  return `${category}:${cleanCode}`;
+}
+
 export interface UniversalCodeOption {
+  optionKey: string;
   code: string;
   lineNumber?: string;
   name: string;
   category: 'BUDGET_LINE' | 'SECTION' | 'SUB_BUDGET' | 'OUT_OF_BUDGET';
+  lineType?: 'REVENUE' | 'EXPENSE';
   categoryLabel?: string;
   subtitle?: string;
   icon?: string;
@@ -61,8 +75,13 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
   @Input() allowedCategories?: ('BUDGET_LINE' | 'SECTION' | 'SUB_BUDGET' | 'OUT_OF_BUDGET')[];
   @Input() budgetLineType?: 'REVENUE' | 'EXPENSE' | 'COST' | 'ALL' = 'ALL';
   @Input() includeInactive: boolean = false;
+  @Input() multiple: boolean = false;
+  @Input() selectedOptionKeys: string[] = [];
 
   @Output() codeSelected = new EventEmitter<UniversalCodeOption | null>();
+  @Output() selectedOptionKeysChange = new EventEmitter<string[]>();
+  @Output() selectedOptionsChange = new EventEmitter<UniversalCodeOption[]>();
+  @Output() optionsLoaded = new EventEmitter<UniversalCodeOption[]>();
   @ViewChild('searchInput') searchInput?: ElementRef<HTMLInputElement>;
   @ViewChild('triggerOrigin') triggerOrigin?: CdkOverlayOrigin;
   @ViewChild('dropdownPanel') dropdownPanel?: ElementRef<HTMLElement>;
@@ -132,7 +151,7 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
       this.selectedCategory = 'ALL';
     }
     if (!this.initialized) return;
-    if (changes['year'] || changes['budgetLineType'] || changes['allowedCategories']) {
+    if (changes['year'] || changes['budgetLineType'] || changes['allowedCategories'] || changes['includeInactive']) {
       this.selectedCategory = 'ALL';
       void this.loadCodes(this.targetYear);
     }
@@ -228,24 +247,30 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
         );
       } else if (budget) {
         if (!this.allowedCategories || this.allowedCategories.includes('BUDGET_LINE')) {
-          const collectLines = (items: any[], type: 'REVENUE' | 'EXPENSE') => {
+          const collectLines = (items: any[], type: 'REVENUE' | 'EXPENSE', sectionEnabled: boolean) => {
             for (const item of items || []) {
               if (isBudgetLine(item)) {
                 if (item.code) {
                   const localizedName = typeof item.name === 'string'
                     ? item.name
                     : (this.app.currentLanguage === 'en' ? item.name?.en : item.name?.pl) || item.name?.pl || item.name?.en || item.code;
+                  const typeLabel = this.translate.instant(
+                    type === 'REVENUE' ? 'FINANCES.CODE_SELECT.TYPE_REVENUE' : 'FINANCES.CODE_SELECT.TYPE_EXPENSE'
+                  );
                   options.push({
+                    optionKey: buildUniversalCodeOptionKey('BUDGET_LINE', item.code, type),
                     code: item.code,
                     lineNumber: item.number || undefined,
                     name: localizedName,
                     category: 'BUDGET_LINE',
+                    lineType: type,
+                    subtitle: item.number ? `${typeLabel} • ${item.number}` : typeLabel,
                     icon: type === 'REVENUE' ? 'trending-up-outline' : 'trending-down-outline',
-                    isActive: true
+                    isActive: sectionEnabled && item.isActive !== false && !item.markedForRemoval
                   });
                 }
               } else if (isBudgetGroup(item)) {
-                collectLines(item.items || [], type);
+                collectLines(item.items || [], type, sectionEnabled);
               }
             }
           };
@@ -256,10 +281,10 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
 
           for (const cat of budget.categories || []) {
             if ((allowAll || isRevenue) && cat.revenues?.items) {
-              collectLines(cat.revenues.items, 'REVENUE');
+              collectLines(cat.revenues.items, 'REVENUE', cat.revenues.enabled !== false && !cat.markedForRemoval);
             }
             if ((allowAll || isExpense) && cat.expenses?.items) {
-              collectLines(cat.expenses.items, 'EXPENSE');
+              collectLines(cat.expenses.items, 'EXPENSE', cat.expenses.enabled !== false && !cat.markedForRemoval);
             }
           }
         }
@@ -267,6 +292,7 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
         if (!this.allowedCategories || this.allowedCategories.includes('OUT_OF_BUDGET')) {
           for (const oob of budget.outOfBudgetCodes || []) {
             options.push({
+              optionKey: buildUniversalCodeOptionKey('OUT_OF_BUDGET', oob.code),
               code: oob.code,
               name: oob.name,
               category: 'OUT_OF_BUDGET',
@@ -296,6 +322,7 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
                 ? `${groupMeta} • ${parentLine}`
                 : groupMeta;
               options.push({
+                optionKey: buildUniversalCodeOptionKey('SUB_BUDGET', ln.code),
                 code: ln.code,
                 name: ln.name || ln.code,
                 category: 'SUB_BUDGET',
@@ -312,6 +339,7 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
               .filter((c, idx, arr) => !!c && arr.indexOf(c) === idx)
               .join(' / ');
             options.push({
+              optionKey: buildUniversalCodeOptionKey('SUB_BUDGET', m.code),
               code: m.code,
               name: m.name,
               category: 'SUB_BUDGET',
@@ -333,6 +361,7 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
           const sCode = s.sectionCode || (s as any).code;
           if (sCode) {
             options.push({
+              optionKey: buildUniversalCodeOptionKey('SECTION', sCode),
               code: sCode,
               name: s.sectionName || (s as any).name || sCode,
               category: 'SECTION',
@@ -349,6 +378,7 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
       this.allOptions = options;
       this.loadedContextKey = contextKey;
       this.hasPartialFailure = !(budgetOk && meetingsOk && sectionsOk);
+      this.optionsLoaded.emit(this.allOptions);
     } catch {
       if (seq === this.loadSeq && !sameContext) {
         this.allOptions = [];
@@ -402,6 +432,23 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
 
   get selectedOption(): UniversalCodeOption | undefined {
     return this.allOptions.find((o) => o.code === this.value);
+  }
+
+  get selectedOptions(): UniversalCodeOption[] {
+    if (!this.multiple || !this.selectedOptionKeys?.length) return [];
+    const byKey = new Map(this.allOptions.map((o) => [o.optionKey, o]));
+    return this.selectedOptionKeys.map((k) => byKey.get(k)).filter((o): o is UniversalCodeOption => Boolean(o));
+  }
+
+  public isOptionSelected(option: UniversalCodeOption): boolean {
+    if (this.multiple) {
+      return (this.selectedOptionKeys || []).includes(option.optionKey);
+    }
+    return option.code === this.value;
+  }
+
+  get hasActiveSelection(): boolean {
+    return this.multiple ? (this.selectedOptionKeys || []).length > 0 : Boolean(this.value);
   }
 
   public getCategoryCount(cat: UniversalCodeCategory): number {
@@ -495,6 +542,14 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
   }
 
   public selectCode(option: UniversalCodeOption): void {
+    if (this.multiple) {
+      const current = [...(this.selectedOptionKeys || [])];
+      const idx = current.indexOf(option.optionKey);
+      const next = idx >= 0 ? current.filter((k) => k !== option.optionKey) : [...current, option.optionKey];
+      this.emitMultipleChange(next);
+      return;
+    }
+
     this.value = option.code;
     this.onChange(this.value);
     this.codeSelected.emit(option);
@@ -502,8 +557,34 @@ export class CodeSelectComponent implements OnInit, OnDestroy, OnChanges, Contro
     this.searchQuery = '';
   }
 
+  public removeSelectedOption(option: UniversalCodeOption, event?: MouseEvent): void {
+    if (event) event.stopPropagation();
+    if (!this.multiple || this.disabled) return;
+    const next = (this.selectedOptionKeys || []).filter((k) => k !== option.optionKey);
+    this.emitMultipleChange(next);
+  }
+
+  public selectAllFiltered(): void {
+    if (!this.multiple) return;
+    const set = new Set(this.selectedOptionKeys || []);
+    for (const opt of this.filteredOptions) {
+      set.add(opt.optionKey);
+    }
+    this.emitMultipleChange(Array.from(set));
+  }
+
+  private emitMultipleChange(nextKeys: string[]): void {
+    this.selectedOptionKeys = nextKeys;
+    this.selectedOptionKeysChange.emit(nextKeys);
+    this.selectedOptionsChange.emit(this.selectedOptions);
+  }
+
   public clearSelection(event?: MouseEvent): void {
     if (event) event.stopPropagation();
+    if (this.multiple) {
+      this.emitMultipleChange([]);
+      return;
+    }
     this.value = '';
     this.onChange('');
     this.codeSelected.emit(null);

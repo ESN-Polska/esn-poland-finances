@@ -194,7 +194,9 @@ export class FinancesStateService {
 
   private normalizeSubtab(subtab: string): string {
     const upper = subtab.toUpperCase();
-    return upper === 'MEETINGS' ? 'SUB_BUDGETS' : upper;
+    if (upper === 'MEETINGS') return 'SUB_BUDGETS';
+    if (upper === 'CODE_LINKS') return 'LINKS';
+    return upper;
   }
 
   public setSubtab(subtab: string, updateUrl: boolean = true): void {
@@ -291,6 +293,12 @@ export class FinancesStateService {
         return user.hasPermission(AppPermission.FINANCES.SUMMARY) || user.hasPermission(AppPermission.FINANCES.PARENT);
       case 'BUDGET':
         return user.hasPermission(AppPermission.FINANCES.BUDGET) || user.hasPermission(AppPermission.FINANCES.PARENT);
+      case 'LINKS':
+        return (
+          user.hasPermission(AppPermission.FINANCES.LINKS) ||
+          user.hasPermission(AppPermission.FINANCES.BUDGET) ||
+          user.hasPermission(AppPermission.FINANCES.PARENT)
+        );
       case 'DOCUMENTS':
         return user.hasPermission(AppPermission.FINANCES.DOCUMENTS) || user.hasPermission(AppPermission.FINANCES.PARENT);
       case 'FISCAL':

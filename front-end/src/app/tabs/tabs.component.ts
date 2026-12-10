@@ -167,6 +167,7 @@ export class TabsComponent implements OnInit, OnDestroy {
       user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
       user.hasPermission(AppPermission.FINANCES.BUDGET) ||
+      user.hasPermission(AppPermission.FINANCES.LINKS) ||
       user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
       user.hasPermission(AppPermission.FINANCES.FISCAL) ||
       user.hasPermission(AppPermission.FINANCES.TRANSACTIONS) ||

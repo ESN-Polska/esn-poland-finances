@@ -39,6 +39,7 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
   private awaitingRestoreFor: { year: number; subtab: string } | null = null;
   private restoreFrameId?: number;
   private restoreFrameId2?: number;
+  private isViewActive = false;
   private subs: Subscription[] = [];
 
   private readonly onGestureScroll = () => this.onUserScrollActivity();
@@ -77,6 +78,7 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
           hasInitialYear = true;
           this.activeYear = y;
         }
+        this.syncBrowserTitle();
         void this.loadClosedYearAttachments(y);
       })
     );
@@ -101,6 +103,8 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
         if (!this.ensureAccessibleSubtabOrRedirect()) {
           return;
         }
+
+        this.syncBrowserTitle();
 
         const qp = this.route.snapshot.queryParams;
         const hasInitialDeepLink = initialMount && Boolean(qp['code'] || qp['targetId']);
@@ -143,9 +147,27 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   ionViewWillEnter(): void {
+    this.isViewActive = true;
     if (this.ensureAccessibleSubtabOrRedirect()) {
+      this.syncBrowserTitle();
       this.stateService.notifyViewEntered();
     }
+  }
+
+  ionViewWillLeave(): void {
+    this.isViewActive = false;
+    this.app.clearPageTitleContext('FINANCES');
+  }
+
+  private syncBrowserTitle(): void {
+    if (!this.isViewActive || !this.activeSubtab) return;
+    this.app.setPageTitleContext({
+      source: 'FINANCES',
+      routePrefix: '/t/finances',
+      labelKey: `FINANCES.PAGE_SECTIONS.${this.activeSubtab}`,
+      sectionKey: 'COMMON.FINANCES',
+      year: this.activeYear
+    });
   }
 
   private ensureAccessibleSubtabOrRedirect(): boolean {
@@ -175,6 +197,8 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.isViewActive = false;
+    this.app.clearPageTitleContext('FINANCES');
     this.persistCurrentScrollState(this.activeYear, this.activeSubtab);
     this.cancelScheduledRestoreFrames();
     if (this.scrollEl && this.scrollElListenersAttached) {
