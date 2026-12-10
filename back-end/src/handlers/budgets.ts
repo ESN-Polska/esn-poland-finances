@@ -61,6 +61,7 @@ class BudgetsRC extends ResourceController {
       this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
       this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
+      this.user.hasPermission(AppPermission.FINANCES.LINKS) ||
       this.user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
       this.user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
       this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
@@ -192,6 +193,7 @@ class BudgetsRC extends ResourceController {
         Item: budget
       });
       await invalidateBudgetExecutionCache(ddb, DDB_TABLES, year);
+      await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
       return budget;
     }
 
@@ -359,6 +361,7 @@ class BudgetsRC extends ResourceController {
         Item: budget
       });
       await invalidateBudgetExecutionCache(ddb, DDB_TABLES, year);
+      await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
       return { success: true, budget };
     }
 
@@ -424,6 +427,7 @@ class BudgetsRC extends ResourceController {
         Item: budget
       });
       await invalidateBudgetExecutionCache(ddb, DDB_TABLES, year);
+      await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
       return budget;
     }
 
