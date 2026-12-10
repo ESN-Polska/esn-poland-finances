@@ -3,8 +3,10 @@ import { ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
-import { AnnualBudget } from '@models/annual-budget.model';
+import { AnnualBudget, BudgetAmendmentItem, DynamicBudgetCategory } from '@models/annual-budget.model';
 import {
+  AmendmentDraftExportOptions,
+  generateAmendmentDraftHtmlReport,
   generateBudgetHtmlReport,
   openPrintablePdf,
   CurrentBankBalances,
@@ -18,8 +20,15 @@ import {
 } from '../../subtabs/budget/budget-export.util';
 import {
   downloadXlsxFile,
+  generateAmendmentDraftXlsxBuffer,
   generateBudgetXlsxBuffer
 } from '../../subtabs/budget/budget-xlsx-export.util';
+
+export interface AmendmentDraftExportInput {
+  itemsDiff: BudgetAmendmentItem[];
+  draftCategories: DynamicBudgetCategory[];
+  description?: string;
+}
 
 @Component({
   selector: 'app-budget-export-modal',
@@ -36,10 +45,12 @@ export class BudgetExportModalComponent implements OnInit {
   @Input() budget!: AnnualBudget;
   @Input() year!: number;
   @Input() currentBalances?: CurrentBankBalances;
+  @Input() amendmentDraft?: AmendmentDraftExportInput;
 
   exportType: 'BUDGET' | 'EXECUTION' = 'BUDGET';
   exportFormat: 'PDF' | 'EXCEL' = 'PDF';
   exportLanguage: 'pl' | 'en' | 'both' = 'pl';
+  includeAmendmentExecution: boolean = true;
   asOfDate: string = '';
   isExporting: boolean = false;
   cachedTxs: any[] = [];
@@ -53,12 +64,20 @@ export class BudgetExportModalComponent implements OnInit {
   includeUnbudgetedCashFlows: boolean = true;
   isLoadingPrevBudget: boolean = false;
 
+  get isAmendmentDraftMode(): boolean {
+    return Boolean(this.amendmentDraft);
+  }
+
   async ngOnInit(): Promise<void> {
     const today = new Date();
     this.asOfDate = today.toISOString().split('T')[0];
     const curLang = this.translate.currentLang;
     if (curLang === 'en' || curLang === 'pl') {
       this.exportLanguage = curLang;
+    }
+
+    if (this.isAmendmentDraftMode) {
+      return;
     }
 
     const isFirstDraft =
@@ -150,12 +169,61 @@ export class BudgetExportModalComponent implements OnInit {
     this.modalCtrl.dismiss();
   }
 
+  private triggerHtmlFallbackDownload(html: string, filename: string): void {
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.setAttribute('href', url);
+    link.setAttribute('download', filename);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+
   async triggerExport(): Promise<void> {
     if (this.isExporting) return;
     this.isExporting = true;
     try {
       const calcMode = this.app.configurations?.financesConfig?.budgetExecutionCalculationMode || 'NET';
       const numFormat = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
+      const dateFormat = this.app.dateFormat;
+
+      if (this.isAmendmentDraftMode && this.amendmentDraft) {
+        const draftOptions: AmendmentDraftExportOptions = {
+          language: this.exportLanguage,
+          asOfDate: this.asOfDate || undefined,
+          organisationNamePl: this.app.getBudgetOrganisation('pl'),
+          organisationNameEn: this.app.getBudgetOrganisation('en'),
+          logoUrl: this.app.getOrganisationLogo(),
+          description: this.amendmentDraft.description ?? this.budget.draftAmendment?.description,
+          dateFormat,
+          numberFormatMode: numFormat,
+          calculationMode: calcMode,
+          includeExecution: this.includeAmendmentExecution,
+          draftCategories: this.amendmentDraft.draftCategories
+        };
+
+        if (this.exportFormat === 'EXCEL') {
+          const { buffer, filename } = await generateAmendmentDraftXlsxBuffer(
+            this.budget,
+            this.amendmentDraft.itemsDiff,
+            draftOptions
+          );
+          downloadXlsxFile(buffer, filename);
+        } else {
+          const html = generateAmendmentDraftHtmlReport(this.budget, this.amendmentDraft.itemsDiff, draftOptions);
+          const opened = openPrintablePdf(html);
+          if (!opened) {
+            this.triggerHtmlFallbackDownload(
+              html,
+              `budzet_zmiany_${this.year || this.budget?.year || ''}_${this.exportLanguage}.html`
+            );
+          }
+        }
+        await this.modalCtrl.dismiss({ exported: true });
+        return;
+      }
 
       let exportBalances = this.currentBalances;
       let unbudgetedCashFlows: UnbudgetedCashFlowsSummary | undefined;
@@ -227,7 +295,6 @@ export class BudgetExportModalComponent implements OnInit {
         }
       }
 
-      const dateFormat = this.app.dateFormat;
       const budgetOrgName = this.app.configurations?.financesConfig?.budgetOrganisationName;
       const prevBudgetToCompare =
         this.exportType === 'BUDGET' && this.compareWithPreviousYear ? this.previousYearBudget : null;
@@ -285,16 +352,10 @@ export class BudgetExportModalComponent implements OnInit {
         );
         const opened = openPrintablePdf(html);
         if (!opened) {
-          // If popup blocker intervened, fallback to direct downloadable HTML file
-          const blob = new Blob([html], { type: 'text/html;charset=utf-8;' });
-          const url = URL.createObjectURL(blob);
-          const link = document.createElement('a');
-          link.setAttribute('href', url);
-          link.setAttribute('download', `budzet_${this.year || ''}_${this.exportType.toLowerCase()}_${this.exportLanguage}.html`);
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-          setTimeout(() => URL.revokeObjectURL(url), 1500);
+          this.triggerHtmlFallbackDownload(
+            html,
+            `budzet_${this.year || ''}_${this.exportType.toLowerCase()}_${this.exportLanguage}.html`
+          );
         }
       }
 
