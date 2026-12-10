@@ -5,7 +5,13 @@ import {
 } from '../models/accounting-document.model';
 import { AppPermission, Configurations, FISCAL_YEAR_MAX, FISCAL_YEAR_MIN } from '../models/configurations.model';
 import { User } from '../models/user.model';
-import { syncDocumentRelations, syncDocumentToAdvances, syncDocumentToDelegations, syncDocumentToTransactions } from '../services/financesSync';
+import {
+  syncDocumentRelations,
+  syncDocumentToAdvances,
+  syncDocumentToCompensations,
+  syncDocumentToDelegations,
+  syncDocumentToTransactions
+} from '../services/financesSync';
 import { getWarsawTodayIso, resolveNbpEurRateBeforeDate, resolveNbpRateBeforeDate } from '../services/nbpExchangeRate';
 import { assertYearOpenForMutation } from '../services/closedYearGuard';
 import { invalidateBudgetExecutionCache } from '../services/budgetExecutionCache';
@@ -68,6 +74,7 @@ class AccountingDocumentsRC extends ResourceController {
       this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
       this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
+      this.user.hasPermission(AppPermission.FINANCES.LINKS) ||
       this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
       this.user.hasPermission(AppPermission.FINANCES.ADVANCES);
 
@@ -528,7 +535,10 @@ class AccountingDocumentsRC extends ResourceController {
     await Promise.all([
       syncDocumentToTransactions(ddb, DDB_TABLES, existingDoc, doc),
       syncDocumentToAdvances(ddb, DDB_TABLES, existingDoc, doc),
-      syncDocumentToDelegations(ddb, DDB_TABLES, existingDoc, doc)
+      syncDocumentToDelegations(ddb, DDB_TABLES, existingDoc, doc),
+      syncDocumentToCompensations(ddb, DDB_TABLES, existingDoc, doc, {
+        configurations: this.configurations
+      })
     ]);
     await invalidateBudgetExecutionCache(ddb, DDB_TABLES, [
       ...this.getDocumentAffectedYears(doc),

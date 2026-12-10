@@ -1,4 +1,5 @@
 import { Component, DestroyRef, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ModalController, ToastController, LoadingController, AlertController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import {
@@ -48,6 +49,7 @@ export interface TargetCandidate {
   isSettled: boolean;
   matchesDirection: boolean;
   isAdvanceOriginDoc?: boolean;
+  isPartialAdvanceDoc?: boolean;
   isDelegationOriginDoc?: boolean;
   hasCorrectionAdjustment?: boolean;
   hasCompensation?: boolean;
@@ -102,6 +104,7 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
   @Output() savedTransaction = new EventEmitter<BankTransactionRecord>();
   @Output() flaggedTransaction = new EventEmitter<BankTransactionRecord>();
   @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean }>();
+  @Output() openTargetRequested = new EventEmitter<{ targetType: string; targetId: string; year?: number }>();
 
   public loading: boolean = false;
   public isTogglingFlag: boolean = false;
@@ -137,6 +140,8 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
   private delegationsByYear = new Map<number, DelegationRecord[]>();
   private advancesByYear = new Map<number, AdvanceRecord[]>();
   private fiscalByYear = new Map<number, FiscalMonthlyReport[]>();
+  private loadedEpochsByYear = new Map<number, { docs: number; delegations: number; advances: number; fiscal: number }>();
+  private yearLoadSeq = new Map<number, number>();
   private candidateMap = new Map<string, TargetCandidate>();
 
   public allCandidates: TargetCandidate[] = [];
@@ -160,6 +165,15 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
       this.modalCtrl,
       (ev) => !this.embeddedMode && ev.kind === 'TRANSACTION' && Boolean(this.transaction?.id) && ev.id === this.transaction.id
     );
+    this.financesService.portalContextsDirty$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        if (this.isSaving || !this.transaction) return;
+        const staleYears = this.getActiveTargetYears().filter((y) => this.isYearPoolStale(y));
+        if (staleYears.length > 0) {
+          void Promise.all(staleYears.map((y) => this.loadYearData(y, false)));
+        }
+      });
   }
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -202,8 +216,14 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
 
     this.initialSnapshot = this.buildSnapshot();
 
-    if (shouldLoadYearData || !this.docsByYear.has(this.year)) {
-      this.loadYearData(this.year, !this.docsByYear.has(this.year));
+    const yearsToReload = this.getActiveTargetYears().filter((y) => shouldLoadYearData || this.isYearPoolStale(y));
+    if (yearsToReload.length > 0) {
+      if (this.docsByYear.has(this.year)) {
+        this.rebuildCandidates();
+      }
+      void Promise.all(
+        yearsToReload.map((y) => this.loadYearData(y, y === this.year && !this.docsByYear.has(y)))
+      );
     } else {
       this.rebuildCandidates();
     }
@@ -263,7 +283,43 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
     }
   }
 
+  private getCurrentPoolEpochs(): { docs: number; delegations: number; advances: number; fiscal: number } {
+    return {
+      docs: this.financesService.getDomainEpoch('DOCUMENTS'),
+      delegations: this.financesService.getDomainEpoch('DELEGATIONS'),
+      advances: this.financesService.getDomainEpoch('ADVANCES'),
+      fiscal: this.financesService.getDomainEpoch('FISCAL')
+    };
+  }
+
+  private getActiveTargetYears(): number[] {
+    const years = [this.year];
+    if (this.includeAdjacentYears) {
+      years.push(this.year - 1, this.year + 1);
+    }
+    return Array.from(new Set(years.filter((y) => Number.isFinite(y) && y > 1990)));
+  }
+
+  private isYearPoolStale(targetYear: number): boolean {
+    if (!this.docsByYear.has(targetYear) || !this.fiscalByYear.has(targetYear)) {
+      return true;
+    }
+    const loaded = this.loadedEpochsByYear.get(targetYear);
+    if (!loaded) return true;
+    const current = this.getCurrentPoolEpochs();
+    return (
+      loaded.docs !== current.docs ||
+      loaded.delegations !== current.delegations ||
+      loaded.advances !== current.advances ||
+      loaded.fiscal !== current.fiscal
+    );
+  }
+
   private async loadYearData(targetYear: number, isInitial: boolean = false): Promise<void> {
+    const seq = (this.yearLoadSeq.get(targetYear) || 0) + 1;
+    this.yearLoadSeq.set(targetYear, seq);
+    const epochsSnapshot = this.getCurrentPoolEpochs();
+
     if (isInitial) {
       this.loading = true;
     } else {
@@ -276,25 +332,27 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
         this.financesService.getAdvances(targetYear).catch(() => []),
         this.financesService.getFiscalReports(targetYear).catch(() => [])
       ]);
+      if (this.yearLoadSeq.get(targetYear) !== seq) return;
       this.docsByYear.set(targetYear, docs || []);
       this.delegationsByYear.set(targetYear, delegations || []);
       this.advancesByYear.set(targetYear, advances || []);
       this.fiscalByYear.set(targetYear, fiscal || []);
+      this.loadedEpochsByYear.set(targetYear, epochsSnapshot);
       this.rebuildCandidates();
     } finally {
-      if (isInitial) {
-        this.loading = false;
-      } else {
-        this.loadingAdjacent = false;
+      if (this.yearLoadSeq.get(targetYear) === seq) {
+        if (isInitial) {
+          this.loading = false;
+        } else {
+          this.loadingAdjacent = false;
+        }
       }
     }
   }
 
   public async onAdjacentYearsToggle(): Promise<void> {
     if (this.includeAdjacentYears) {
-      const yearsToFetch = [this.year - 1, this.year + 1].filter(
-        (y) => !this.docsByYear.has(y)
-      );
+      const yearsToFetch = [this.year - 1, this.year + 1].filter((y) => this.isYearPoolStale(y));
       if (yearsToFetch.length > 0) {
         await Promise.all(yearsToFetch.map((y) => this.loadYearData(y, false)));
         return;
@@ -397,6 +455,7 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
           remaining,
           effectiveGross,
           isAdvanceOriginDoc,
+          isPartialAdvanceDoc,
           isDelegationOriginDoc,
           isSubledgerOriginDoc,
           hasGroup,
@@ -415,7 +474,7 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
           doc.status === 'PAID' ||
           doc.status === 'SETTLED' ||
           doc.isPaid ||
-          (remaining <= 0.01 && !isSubledgerOriginDoc && groupOverpaidRefund <= 0.01);
+          (remaining <= 0.01 && (!isSubledgerOriginDoc || isPartialAdvanceDoc) && groupOverpaidRefund <= 0.01);
 
         const cand: TargetCandidate = {
           key,
@@ -432,6 +491,7 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
           isSettled,
           matchesDirection,
           isAdvanceOriginDoc,
+          isPartialAdvanceDoc,
           isDelegationOriginDoc,
           hasCorrectionAdjustment: hasGroup,
           hasCompensation: compensated > 0.005,
@@ -873,7 +933,10 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
     if (!this.canEdit) return;
     if (this.settlements.some((s) => s.targetType === cand.targetType && s.targetId === cand.targetId)) return;
 
-    if (cand.targetType === 'DOCUMENT' && (cand.isAdvanceOriginDoc || cand.isDelegationOriginDoc)) {
+    if (
+      cand.targetType === 'DOCUMENT' &&
+      ((cand.isAdvanceOriginDoc && !cand.isPartialAdvanceDoc) || cand.isDelegationOriginDoc)
+    ) {
       const confirmed = await this.confirmConvertSubledgerDocument(
         cand.label,
         cand.isDelegationOriginDoc ? 'DELEGATION' : 'ADVANCE'
@@ -1028,6 +1091,19 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
     }
 
     const targetYear = this.getCandidateForSettlement(s)?.year || this.year;
+    if (
+      this.embeddedMode &&
+      this.openTargetRequested.observed &&
+      (s.targetType === 'DOCUMENT' || s.targetType === 'DELEGATION' || s.targetType === 'ADVANCE')
+    ) {
+      this.openTargetRequested.emit({
+        targetType: s.targetType,
+        targetId: s.targetId,
+        year: targetYear
+      });
+      return;
+    }
+
     if (s.targetType === 'DOCUMENT') {
       this.navService.jumpToDocument(s.targetId, targetYear, { openEditor: true });
     } else if (s.targetType === 'DELEGATION') {
@@ -1149,7 +1225,12 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
       for (const y of this.loadedYearsForPicker) {
         this.financesService.invalidateDocumentsCache(y);
         this.financesService.invalidateTransactionsCache(y);
+        this.financesService.invalidateFiscalReportsCache(y);
+        this.financesService.invalidateAdvancesCache(y);
+        this.financesService.invalidateDelegationsCache(y);
       }
+      this.loadedEpochsByYear.clear();
+      this.transaction = saved;
       this.settlements = (saved.settlements || []).map((s) => ({ ...s }));
       this.directSplits = (saved.directCodeSplits || []).map((s) => ({ ...s }));
       this.showDirectSection = this.directSplits.length > 0;
@@ -1165,6 +1246,7 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
           color: 'success'
         });
         await toast.present();
+        void Promise.all(this.getActiveTargetYears().map((y) => this.loadYearData(y, false)));
         this.savedTransaction.emit(saved);
       } else {
         this.modalCtrl.dismiss({ savedTransaction: saved, role: 'saved' });

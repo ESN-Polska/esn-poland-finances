@@ -176,11 +176,6 @@ export class CompensationModalComponent implements OnInit, OnChanges, OnDestroy,
         ...yearsToLoad.map((yr) => this.financesService.getDocuments(yr, { skipSign: true }).catch(() => []))
       ]);
 
-      this.compensations = (comps || []).slice().sort((a, b) => {
-        const dateCmp = this.getCompDisplayDate(b).localeCompare(this.getCompDisplayDate(a));
-        if (dateCmp !== 0) return dateCmp;
-        return (b.updatedAt || '').localeCompare(a.updatedAt || '');
-      });
       const docMap = new Map<string, DocumentRecord>();
       for (const list of docLists) {
         for (const d of list || []) {
@@ -194,9 +189,44 @@ export class CompensationModalComponent implements OnInit, OnChanges, OnDestroy,
       }
       this.docsById = docMap;
       this.allCandidateDocs = Array.from(docMap.values());
+
+      this.compensations = (comps || [])
+        .map((c) => this.hydrateCompensationFromLiveDocs(c))
+        .sort((a, b) => {
+          const dateCmp = this.getCompDisplayDate(b).localeCompare(this.getCompDisplayDate(a));
+          if (dateCmp !== 0) return dateCmp;
+          return (b.updatedAt || '').localeCompare(a.updatedAt || '');
+        });
     } finally {
       this.loading = false;
     }
+  }
+
+  private hydrateLineItemFromLiveDoc(item: CompensationLineItem): CompensationLineItem {
+    const liveDoc = item?.docId ? this.docsById.get(item.docId) : undefined;
+    if (!liveDoc) return { ...item };
+    return {
+      ...item,
+      invoiceNumber: liveDoc.invoiceNumber || liveDoc.ksefNumber || item.invoiceNumber || liveDoc.id,
+      issuedOn: (liveDoc.issuedOn || '').substring(0, 10) || item.issuedOn || '',
+      year: liveDoc.year || item.year
+    };
+  }
+
+  private hydrateCompensationFromLiveDocs(comp: DocumentCompensationRecord): DocumentCompensationRecord {
+    const costItems = (comp.costItems || []).map((i) => this.hydrateLineItemFromLiveDoc(i));
+    const revenueItems = (comp.revenueItems || []).map((i) => this.hydrateLineItemFromLiveDoc(i));
+    return new DocumentCompensationRecord({
+      ...comp,
+      costItems,
+      revenueItems,
+      compensationDate: getCompensationEffectiveDate({
+        costItems,
+        revenueItems,
+        compensationDate: comp.compensationDate,
+        updatedAt: comp.updatedAt
+      })
+    });
   }
 
   public getCompDisplayDate(comp: DocumentCompensationRecord): string {
@@ -237,8 +267,8 @@ export class CompensationModalComponent implements OnInit, OnChanges, OnDestroy,
     this.counterpartyName = comp.counterpartyName || '';
     this.counterpartyTaxId = comp.counterpartyTaxId || '';
     this.currency = comp.currency || 'PLN';
-    this.costItems = (comp.costItems || []).map((i) => ({ ...i }));
-    this.revenueItems = (comp.revenueItems || []).map((i) => ({ ...i }));
+    this.costItems = (comp.costItems || []).map((i) => this.hydrateLineItemFromLiveDoc(i));
+    this.revenueItems = (comp.revenueItems || []).map((i) => this.hydrateLineItemFromLiveDoc(i));
     this.attachments = (comp.attachments || []).map((a) => ({ ...a }));
     this.notes = comp.notes || '';
     this.costSearchQuery = '';

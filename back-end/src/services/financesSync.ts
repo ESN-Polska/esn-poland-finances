@@ -5,9 +5,11 @@ import {
   DocumentRecord,
   DocumentRelationItem,
   DocumentRelationRole,
+  computeDocumentAdvancePaid,
   computeDocumentPaymentSummary,
   getSignedDocumentCashPaid,
-  round2
+  round2,
+  sanitizeDocumentRecordForDynamo
 } from '../models/accounting-document.model';
 import { Configurations } from '../models/configurations.model';
 import { BankTransactionRecord, TransactionSettlement } from '../models/cashflow-transaction.model';
@@ -272,11 +274,22 @@ export async function syncTransactionToTargets(
         transferTitle: nextTx.transferTitle || ''
       });
       if (doc.paymentOrigin === 'ADVANCE') {
-        doc.paymentOrigin = 'TRANSACTIONS';
-        doc.advanceId = '';
-        doc.linkedAdvanceId = '';
-        doc.linkedAdvanceAmount = 0;
-        convertedFromAdvance = true;
+        const remainingAfterComp = Math.max(
+          0,
+          round2((Number(doc.grossAmount) || 0) - (Number(doc.compensatedAmount) || 0))
+        );
+        const advPaid = computeDocumentAdvancePaid(doc);
+        const isPartialAdvance =
+          Boolean(doc.linkedAdvanceId || doc.advanceId) &&
+          advPaid > 0 &&
+          advPaid < remainingAfterComp - 0.01;
+        if (!isPartialAdvance) {
+          doc.paymentOrigin = 'TRANSACTIONS';
+          doc.advanceId = '';
+          doc.linkedAdvanceId = '';
+          doc.linkedAdvanceAmount = 0;
+          convertedFromAdvance = true;
+        }
       } else if (doc.paymentOrigin === 'DELEGATION') {
         doc.paymentOrigin = 'TRANSACTIONS';
         doc.delegationId = '';
@@ -1113,11 +1126,9 @@ function buildRelationSummaryItem(
 
 function computeDocIndividualNetPaid(doc: DocumentRecord): number {
   const txSum = getSignedDocumentCashPaid(doc.documentType, doc.linkedTransactions);
-  const isAdvanceSettled =
-    doc.paymentOrigin === 'ADVANCE' && Boolean(doc.linkedAdvanceId || doc.advanceId);
   const isDelegationSettled =
     doc.paymentOrigin === 'DELEGATION' && Boolean(doc.linkedDelegationId || doc.delegationId);
-  const advPaid = isAdvanceSettled ? Number(doc.linkedAdvanceAmount) || doc.grossAmount : 0;
+  const advPaid = computeDocumentAdvancePaid(doc);
   const delPaid = isDelegationSettled ? Number(doc.grossAmount) || 0 : 0;
   const compPaid = round2(
     (doc.linkedCompensations || []).reduce((acc, c) => acc + (Number(c.amount) || 0), 0)
@@ -1449,24 +1460,16 @@ export async function syncCompensationToDocuments(
 
   const nextCostMap = new Map<string, number>();
   const nextRevMap = new Map<string, number>();
-  const costDocLabels: string[] = [];
-  const costDocIds: string[] = [];
-  const revDocLabels: string[] = [];
-  const revDocIds: string[] = [];
 
   if (nextComp) {
     for (const ci of nextComp.costItems || []) {
       if (ci.docId && ci.compensatedAmount > 0) {
         nextCostMap.set(ci.docId, round2((nextCostMap.get(ci.docId) || 0) + ci.compensatedAmount));
-        costDocLabels.push(ci.invoiceNumber || ci.docId);
-        costDocIds.push(ci.docId);
       }
     }
     for (const ri of nextComp.revenueItems || []) {
       if (ri.docId && ri.compensatedAmount > 0) {
         nextRevMap.set(ri.docId, round2((nextRevMap.get(ri.docId) || 0) + ri.compensatedAmount));
-        revDocLabels.push(ri.invoiceNumber || ri.docId);
-        revDocIds.push(ri.docId);
       }
     }
   }
@@ -1488,6 +1491,39 @@ export async function syncCompensationToDocuments(
       }
     }
     loadedDocs.set(docId, doc);
+  }
+
+  const costDocLabels: string[] = [];
+  const costDocIds: string[] = [];
+  const revDocLabels: string[] = [];
+  const revDocIds: string[] = [];
+
+  if (nextComp) {
+    for (const ci of nextComp.costItems || []) {
+      const liveDoc = ci.docId ? loadedDocs.get(ci.docId) : undefined;
+      if (liveDoc) {
+        ci.invoiceNumber = liveDoc.invoiceNumber || liveDoc.ksefNumber || ci.invoiceNumber || liveDoc.id;
+        ci.issuedOn = (liveDoc.issuedOn || '').substring(0, 10) || ci.issuedOn || '';
+        ci.year = liveDoc.year || ci.year;
+      }
+      if (ci.docId && ci.compensatedAmount > 0) {
+        costDocLabels.push(ci.invoiceNumber || ci.docId);
+        costDocIds.push(ci.docId);
+      }
+    }
+    for (const ri of nextComp.revenueItems || []) {
+      const liveDoc = ri.docId ? loadedDocs.get(ri.docId) : undefined;
+      if (liveDoc) {
+        ri.invoiceNumber = liveDoc.invoiceNumber || liveDoc.ksefNumber || ri.invoiceNumber || liveDoc.id;
+        ri.issuedOn = (liveDoc.issuedOn || '').substring(0, 10) || ri.issuedOn || '';
+        ri.year = liveDoc.year || ri.year;
+      }
+      if (ri.docId && ri.compensatedAmount > 0) {
+        revDocLabels.push(ri.invoiceNumber || ri.docId);
+        revDocIds.push(ri.docId);
+      }
+    }
+    nextComp.compensationDate = getCompensationEffectiveDate(nextComp) || nextComp.compensationDate;
   }
 
   const groupSeeds = new Set<string>();
@@ -1516,7 +1552,7 @@ export async function syncCompensationToDocuments(
 
     await ddb.put({
       TableName: tables.documents,
-      Item: JSON.parse(JSON.stringify(doc))
+      Item: sanitizeDocumentRecordForDynamo(JSON.parse(JSON.stringify(doc)))
     });
 
     if (doc.correctionGroupId || (doc.correctionGroupMembers?.length || 0) > 0) {
@@ -1527,4 +1563,149 @@ export async function syncCompensationToDocuments(
   if (groupSeeds.size > 0) {
     await recomputeCorrectionGroupsForSeeds(ddb, tables, Array.from(groupSeeds), loadedDocs, configs);
   }
+}
+
+/**
+ * Synchronizes changes on a saved DocumentRecord (such as `issuedOn`, `invoiceNumber`, or `year`)
+ * back into every linked DocumentCompensationRecord, recalculates `compensationDate`, and propagates
+ * the refreshed metadata to all participating documents' `linkedCompensations` summaries.
+ */
+export async function syncDocumentToCompensations(
+  ddb: DynamoDB,
+  tables: FinancesSyncTables,
+  prevDoc: DocumentRecord | null,
+  nextDoc: DocumentRecord | null,
+  options?: { configurations?: Configurations }
+): Promise<DocumentRecord | null> {
+  if (!nextDoc?.id) return nextDoc;
+
+  const compIds = new Set<string>();
+  for (const c of prevDoc?.linkedCompensations || []) {
+    if (c?.compensationId) compIds.add(c.compensationId);
+  }
+  for (const c of nextDoc.linkedCompensations || []) {
+    if (c?.compensationId) compIds.add(c.compensationId);
+  }
+  if (compIds.size === 0) return nextDoc;
+
+  const configs = options?.configurations;
+  const nowIso = new Date().toISOString();
+  const nextIssuedOn = (nextDoc.issuedOn || '').substring(0, 10);
+  const nextInvoiceNum = nextDoc.invoiceNumber || nextDoc.ksefNumber || nextDoc.id;
+  const nextYear = nextDoc.year;
+  let selfModified = false;
+
+  for (const compId of Array.from(compIds)) {
+    const rawComp = await ddb.get({ TableName: tables.subledgers, Key: { id: compId } }).catch(() => null);
+    if (!rawComp || rawComp.subledgerType !== 'compensations') continue;
+
+    const comp = new DocumentCompensationRecord(rawComp);
+    if (configs?.isYearClosed?.(comp.year)) continue;
+
+    let compChanged = false;
+    const refreshItem = (item: { docId: string; year: number; invoiceNumber: string; issuedOn?: string }) => {
+      if (item.docId !== nextDoc.id) return;
+      if ((item.issuedOn || '').substring(0, 10) !== nextIssuedOn) {
+        item.issuedOn = nextIssuedOn;
+        compChanged = true;
+      }
+      if (item.invoiceNumber !== nextInvoiceNum) {
+        item.invoiceNumber = nextInvoiceNum;
+        compChanged = true;
+      }
+      if (item.year !== nextYear) {
+        item.year = nextYear;
+        compChanged = true;
+      }
+    };
+
+    for (const ci of comp.costItems || []) refreshItem(ci);
+    for (const ri of comp.revenueItems || []) refreshItem(ri);
+
+    const nextCompDate = getCompensationEffectiveDate(comp);
+    if ((comp.compensationDate || '') !== nextCompDate) {
+      comp.compensationDate = nextCompDate;
+      compChanged = true;
+    }
+
+    if (compChanged) {
+      const plainComp = {
+        ...rawComp,
+        ...JSON.parse(JSON.stringify(comp)),
+        subledgerType: 'compensations',
+        updatedAt: nowIso
+      };
+      await ddb.put({
+        TableName: tables.subledgers,
+        Item: plainComp
+      });
+    }
+
+    const costDocLabels = (comp.costItems || [])
+      .filter((ci) => ci.docId && ci.compensatedAmount > 0)
+      .map((ci) => ci.invoiceNumber || ci.docId);
+    const costDocIds = (comp.costItems || [])
+      .filter((ci) => ci.docId && ci.compensatedAmount > 0)
+      .map((ci) => ci.docId);
+    const revDocLabels = (comp.revenueItems || [])
+      .filter((ri) => ri.docId && ri.compensatedAmount > 0)
+      .map((ri) => ri.invoiceNumber || ri.docId);
+    const revDocIds = (comp.revenueItems || [])
+      .filter((ri) => ri.docId && ri.compensatedAmount > 0)
+      .map((ri) => ri.docId);
+
+    const updateDocLink = (targetDoc: DocumentRecord): boolean => {
+      let changed = false;
+      const expectedNumbers = targetDoc.documentType === 'REVENUE' ? costDocLabels : revDocLabels;
+      const expectedIds = targetDoc.documentType === 'REVENUE' ? costDocIds : revDocIds;
+      for (const link of targetDoc.linkedCompensations || []) {
+        if (link.compensationId !== compId) continue;
+        if ((link.compensationDate || '') !== nextCompDate) {
+          link.compensationDate = nextCompDate;
+          changed = true;
+        }
+        if (JSON.stringify(link.counterpartyDocNumbers || []) !== JSON.stringify(expectedNumbers)) {
+          link.counterpartyDocNumbers = expectedNumbers;
+          changed = true;
+        }
+        if (JSON.stringify(link.counterpartyDocIds || []) !== JSON.stringify(expectedIds)) {
+          link.counterpartyDocIds = expectedIds;
+          changed = true;
+        }
+      }
+      return changed;
+    };
+
+    if (updateDocLink(nextDoc)) {
+      selfModified = true;
+    }
+
+    if (compChanged) {
+      const otherDocIds = new Set<string>([...costDocIds, ...revDocIds]);
+      otherDocIds.delete(nextDoc.id);
+      for (const otherDocId of Array.from(otherDocIds)) {
+        const rawOther = await ddb.get({ TableName: tables.documents, Key: { id: otherDocId } }).catch(() => null);
+        if (!rawOther) continue;
+        const otherDoc = new DocumentRecord(rawOther);
+        if (configs?.isYearClosed?.(otherDoc.year)) continue;
+        if (updateDocLink(otherDoc)) {
+          otherDoc.updatedAt = nowIso;
+          await ddb.put({
+            TableName: tables.documents,
+            Item: sanitizeDocumentRecordForDynamo(JSON.parse(JSON.stringify(otherDoc)))
+          });
+        }
+      }
+    }
+  }
+
+  if (selfModified) {
+    nextDoc.updatedAt = nowIso;
+    await ddb.put({
+      TableName: tables.documents,
+      Item: sanitizeDocumentRecordForDynamo(JSON.parse(JSON.stringify(nextDoc)))
+    });
+  }
+
+  return nextDoc;
 }

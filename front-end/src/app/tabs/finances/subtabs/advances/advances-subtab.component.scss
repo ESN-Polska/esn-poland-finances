@@ -398,6 +398,16 @@
       border-color: var(--ion-color-primary, #00aeef);
       color: #ffffff;
     }
+
+    .docAmtLabel {
+      font-size: 0.7rem;
+      font-weight: 700;
+      opacity: 0.85;
+      font-variant-numeric: tabular-nums;
+      padding-left: 5px;
+      border-left: 1px solid currentColor;
+      white-space: nowrap;
+    }
   }
 }
 
