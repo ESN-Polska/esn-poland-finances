@@ -43,6 +43,7 @@ export type ConfigurationPageSection = (typeof DEFAULT_CONFIGURATION_PAGE_SECTIO
 export const DEFAULT_FINANCES_PAGE_SECTIONS_ORDER = [
   'SUMMARY',
   'BUDGET',
+  'LINKS',
   'DOCUMENTS',
   'TRANSACTIONS',
   'FISCAL',
@@ -135,6 +136,68 @@ export interface ClosedYearRecord {
   resolutionAttachments?: ClosedYearAttachment[];
 }
 
+export const DEFAULT_OVERDUE_REMINDER_GRACE_DAYS = 5;
+
+export const DEFAULT_OVERDUE_REMINDER_TEMPLATE = [
+  'Dear {{sectionName}},',
+  '',
+  'I am writing to formally notify you that our records show an overdue balance of {{overdueAmount}} on your account, pertaining to {{invoicesDetails}}.',
+  '',
+  'I kindly request that you settle the outstanding amount within {{graceDays}} days from the date of this message, no later than {{deadlineDate}}.',
+  '',
+  'Please be advised that if we do not receive full payment by {{deadlineDate}}, we will be forced to take further action.',
+  '',
+  'If payment has already been dispatched, please disregard this notice and provide us with the confirmation of transfer.',
+  '',
+  'You can also check the current status of your overdue balances and download invoice copies in {{appTitleEN}} at {{mySectionUrl}}.',
+  '',
+  'Should you have any questions regarding {{invoiceReference}} or wish to discuss payment arrangements, please contact me immediately.',
+  '',
+  'Best regards,'
+].join('\n');
+
+export interface OverdueReminderSnippets {
+  singleInvoiceFormat: string;
+  multiInvoicesHeader: string;
+  multiInvoiceItemFormat: string;
+  universityMatchNote: string;
+  partialPaymentNote: string;
+  invoiceReferenceSingular: string;
+  invoiceReferencePlural: string;
+}
+
+export const DEFAULT_OVERDUE_REMINDER_SNIPPETS: OverdueReminderSnippets = {
+  singleInvoiceFormat:
+    'Invoice No. {{invoiceNumber}} issued on {{issuedDate}}, which was due on {{dueDate}}{{partialNote}}{{universityNote}}',
+  multiInvoicesHeader: 'the following {{overdueCount}} overdue invoices:',
+  multiInvoiceItemFormat:
+    '• {{invoiceNumber}} – issued on {{issuedDate}}, due on {{dueDate}} – {{remainingAmount}}{{partialNote}}{{universityNote}}',
+  universityMatchNote: '(issued to your University)',
+  partialPaymentNote: '(remaining of {{grossAmount}})',
+  invoiceReferenceSingular: 'this invoice',
+  invoiceReferencePlural: 'these invoices'
+};
+
+export function normalizeOverdueReminderSnippets(
+  raw?: Partial<OverdueReminderSnippets> | null
+): OverdueReminderSnippets {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const required = (val: any, fallback: string): string =>
+    typeof val === 'string' && val.trim().length > 0 ? val : fallback;
+  const optional = (val: any, fallback: string): string =>
+    val === undefined || val === null ? fallback : String(val);
+
+  return {
+    singleInvoiceFormat: required(src.singleInvoiceFormat, DEFAULT_OVERDUE_REMINDER_SNIPPETS.singleInvoiceFormat),
+    multiInvoicesHeader: required(src.multiInvoicesHeader, DEFAULT_OVERDUE_REMINDER_SNIPPETS.multiInvoicesHeader),
+    multiInvoiceItemFormat: required(src.multiInvoiceItemFormat, DEFAULT_OVERDUE_REMINDER_SNIPPETS.multiInvoiceItemFormat),
+    universityMatchNote: optional(src.universityMatchNote, DEFAULT_OVERDUE_REMINDER_SNIPPETS.universityMatchNote),
+    partialPaymentNote: optional(src.partialPaymentNote, DEFAULT_OVERDUE_REMINDER_SNIPPETS.partialPaymentNote),
+    invoiceReferenceSingular: required(src.invoiceReferenceSingular, DEFAULT_OVERDUE_REMINDER_SNIPPETS.invoiceReferenceSingular),
+    invoiceReferencePlural: required(src.invoiceReferencePlural, DEFAULT_OVERDUE_REMINDER_SNIPPETS.invoiceReferencePlural)
+  };
+}
+
 export interface FinancialModuleConfigurations {
   budgetExecutionCalculationMode: 'NET' | 'GROSS';
   numberDisplayFormat?: NumberDisplayFormat;
@@ -150,6 +213,9 @@ export interface FinancialModuleConfigurations {
   defaultDocumentEntityName?: string;
   defaultDocumentEntityNip?: string;
   hideAndProtectDefaultDocumentEntity?: boolean;
+  overdueReminderGraceDays?: number;
+  overdueReminderTemplate?: string;
+  overdueReminderSnippets?: OverdueReminderSnippets;
   ksefConfig?: KsefModuleConfiguration;
   closedYears?: Record<string, ClosedYearRecord>;
 }
@@ -163,6 +229,9 @@ export const DEFAULT_FINANCES_CONFIGURATIONS: FinancialModuleConfigurations = {
   defaultDocumentEntityName: '',
   defaultDocumentEntityNip: '',
   hideAndProtectDefaultDocumentEntity: true,
+  overdueReminderGraceDays: DEFAULT_OVERDUE_REMINDER_GRACE_DAYS,
+  overdueReminderTemplate: DEFAULT_OVERDUE_REMINDER_TEMPLATE,
+  overdueReminderSnippets: { ...DEFAULT_OVERDUE_REMINDER_SNIPPETS },
   budgetOrganisationName: {
     en: 'ESN Poland',
     pl: 'ESN Polska'
@@ -287,6 +356,7 @@ export const AppPermission = {
     MANAGE: 'finances.manage',
     SUMMARY: 'finances.summary',
     BUDGET: 'finances.budget',
+    LINKS: 'finances.links',
     DOCUMENTS: 'finances.documents',
     FISCAL: 'finances.fiscal',
     TRANSACTIONS: 'finances.transactions',
@@ -346,6 +416,7 @@ export const BASE_AUDITOR_PERMISSIONS: AppPermission[] = [
   AppPermission.FINANCES.EXPORT,
   AppPermission.FINANCES.SUMMARY,
   AppPermission.FINANCES.BUDGET,
+  AppPermission.FINANCES.LINKS,
   AppPermission.FINANCES.DOCUMENTS,
   AppPermission.FINANCES.FISCAL,
   AppPermission.FINANCES.TRANSACTIONS,
@@ -740,6 +811,28 @@ export const DEFAULT_CONFIGURATIONS = {
 };
 
 /**
+ * Resolves both English and Polish application titles independently of `forcedLanguage`.
+ */
+export function resolveLocalizedAppTitles(cfg?: { appTitle?: any } | null): { en: string; pl: string } {
+  const raw = cfg?.appTitle;
+  const fallbackEn = DEFAULT_CONFIGURATIONS.appTitle.en;
+  const fallbackPl = DEFAULT_CONFIGURATIONS.appTitle.pl;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    return {
+      en: trimmed || fallbackEn,
+      pl: trimmed || fallbackPl
+    };
+  }
+  const enVal = typeof raw?.en === 'string' ? raw.en.trim() : '';
+  const plVal = typeof raw?.pl === 'string' ? raw.pl.trim() : '';
+  return {
+    en: enVal || plVal || fallbackEn,
+    pl: plVal || enVal || fallbackPl
+  };
+}
+
+/**
  * The platform's configurations.
  */
 export class Configurations extends Resource {
@@ -876,7 +969,11 @@ export class Configurations extends Resource {
       permissions: Array.from(
         new Set(
           this.cleanArray(role.permissions, String).map(permission =>
-            permission === 'finances.meetings' ? AppPermission.FINANCES.SUB_BUDGETS : permission
+            permission === 'finances.meetings'
+              ? AppPermission.FINANCES.SUB_BUDGETS
+              : permission === 'finances.code_links'
+              ? AppPermission.FINANCES.LINKS
+              : permission
           )
         )
       ) as AppPermission[],
@@ -987,7 +1084,7 @@ export class Configurations extends Resource {
     this.configurationPageSectionsOrder = resolvedSections.length ? resolvedSections : [...DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER];
 
     const configuredFinancesSections = this.cleanArray(x.financesPageSectionsOrder, String).map(section =>
-      section === 'MEETINGS' ? 'SUB_BUDGETS' : section
+      section === 'MEETINGS' ? 'SUB_BUDGETS' : section === 'CODE_LINKS' ? 'LINKS' : section
     ) as FinancesPageSection[];
     let resolvedFinances = [
       ...configuredFinancesSections.filter((section, index) =>
@@ -1036,6 +1133,20 @@ export class Configurations extends Resource {
         x.financesConfig?.hideAndProtectDefaultDocumentEntity !== undefined
           ? Boolean(x.financesConfig.hideAndProtectDefaultDocumentEntity)
           : true,
+      overdueReminderGraceDays: (() => {
+        const raw = Number(x.financesConfig?.overdueReminderGraceDays);
+        return Number.isFinite(raw) && raw >= 0
+          ? Math.floor(raw)
+          : DEFAULT_OVERDUE_REMINDER_GRACE_DAYS;
+      })(),
+      overdueReminderTemplate:
+        typeof x.financesConfig?.overdueReminderTemplate === 'string' &&
+        x.financesConfig.overdueReminderTemplate.trim().length > 0
+          ? x.financesConfig.overdueReminderTemplate
+          : DEFAULT_OVERDUE_REMINDER_TEMPLATE,
+      overdueReminderSnippets: normalizeOverdueReminderSnippets(
+        x.financesConfig?.overdueReminderSnippets
+      ),
       ksefConfig: x.financesConfig?.ksefConfig
         ? cleanKsefModuleConfiguration(x.financesConfig.ksefConfig)
         : undefined,
