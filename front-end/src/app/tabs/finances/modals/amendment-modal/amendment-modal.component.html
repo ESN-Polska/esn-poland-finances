@@ -167,13 +167,13 @@
                 <ion-item lines="none" class="inputItem">
                   <ion-select
                     interface="popover"
-                    [value]="it.lineCode"
+                    [value]="it.lineCode ? (it.type + ':' + it.lineCode) : ''"
                     [selectedText]="it.lineName || undefined"
                     (ionChange)="onLineSelected(idx, $event.detail.value)"
                     [placeholder]="'FINANCES.MODALS.AMENDMENT.LINE_PH' | translate"
                   >
-                    <ion-select-option *ngFor="let opt of allLines" [value]="opt.code">
-                      {{ opt.name }} (Plan: {{ opt.currentAmount | financeNumber:{ currency: 'PLN' } }})
+                    <ion-select-option *ngFor="let opt of allLines" [value]="opt.selectionKey">
+                      [{{ (opt.type === 'REVENUE' ? 'COMMON.REVENUES' : 'COMMON.EXPENSES') | translate }}] {{ opt.name }} (Plan: {{ opt.currentAmount | financeNumber:{ currency: 'PLN' } }})
                     </ion-select-option>
                   </ion-select>
                 </ion-item>

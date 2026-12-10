@@ -1492,7 +1492,7 @@
       <div
         class="groupBlock"
         [id]="'group-' + (group.id || group.code || '')"
-        [class.highlightedRow]="group.code && highlightedLineCode === group.code"
+        [class.highlightedRow]="isLineHighlighted(group.code, secType)"
         [class.nestedGroupBlock]="level > 0"
         [class.isCollapsed]="isGroupCollapsed(group)"
         [class.markedForRemoval]="isAmending && !!group.markedForRemoval"
@@ -1826,9 +1826,9 @@
     >
       <div
         class="budgetLineRow"
-        [id]="'line-' + line.code"
-        [class.highlightedRow]="highlightedLineCode === line.code"
-        [class.activeDesktopRow]="isDesktopWorkspaceOpen && activeDesktopBudgetCode === line.code"
+        [id]="'line-' + (line.type || defaultType) + '-' + line.code"
+        [class.highlightedRow]="isLineHighlighted(line.code, line.type || defaultType)"
+        [class.activeDesktopRow]="isDesktopLineRowActive(line.code, line.type || defaultType)"
         [class.markedForRemoval]="isAmending && !!line.markedForRemoval"
       >
         <!-- Drag Handle for Line -->
@@ -1866,7 +1866,7 @@
             <span class="lineNameLabel">{{ (app.currentLanguage === 'en' ? line.name.en : line.name.pl) || line.name.pl || line.name.en }}</span>
             <span
               class="amendDiffBadge"
-              *ngIf="getLineDiff(line.code, line.type) as diff"
+              *ngIf="getLineDiff(line.code, line.type || defaultType) as diff"
               [class.positive]="diff.changeType !== 'ADD_LINE' && diff.changeType !== 'REMOVE_LINE' && isDeltaFavorable(diff.difference, line.type || defaultType)"
               [class.negative]="diff.changeType !== 'ADD_LINE' && diff.changeType !== 'REMOVE_LINE' && isDeltaUnfavorable(diff.difference, line.type || defaultType)"
               [class.added]="diff.changeType === 'ADD_LINE'"
@@ -1948,7 +1948,7 @@
               fill="clear"
               size="small"
               color="medium"
-              (click)="openEditLineModal(parentContainer, line)"
+              (click)="openEditLineModal(parentContainer, line, defaultType)"
               [title]="'FINANCES.BUDGET.EDIT_LINE_TITLE' | translate"
             >
               <ion-icon slot="icon-only" name="create-outline"></ion-icon>
@@ -1959,7 +1959,7 @@
               fill="clear"
               size="small"
               color="danger"
-              (click)="confirmDeleteLine(parentContainer, line)"
+              (click)="confirmDeleteLine(parentContainer, line, defaultType)"
               [title]="'FINANCES.BUDGET.DELETE_LINE_TITLE' | translate"
             >
               <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
@@ -1970,7 +1970,7 @@
                 fill="clear"
                 size="small"
                 color="medium"
-                (click)="editLineRemovalJustification(line)"
+                (click)="editLineRemovalJustification(line, defaultType)"
                 [title]="'FINANCES.BUDGET.EDIT_REMOVAL_JUSTIFICATION_TITLE' | translate"
               >
                 <ion-icon slot="icon-only" name="chatbox-ellipses-outline"></ion-icon>
@@ -2001,9 +2001,9 @@
     >
       <div
         class="budgetLineRow markedForRemoval removedPrevYearRow"
-        [id]="'removed-line-' + entry.prevLine.code"
-        [class.highlightedRow]="highlightedLineCode === entry.prevLine.code"
-        [class.activeDesktopRow]="isDesktopWorkspaceOpen && activeDesktopBudgetCode === entry.prevLine.code"
+        [id]="'removed-line-' + entry.type + '-' + entry.prevLine.code"
+        [class.highlightedRow]="isLineHighlighted(entry.prevLine.code, entry.type)"
+        [class.activeDesktopRow]="isDesktopLineRowActive(entry.prevLine.code, entry.type, true)"
       >
         <div class="cellDragHandle" *ngIf="canModifyStructure"></div>
 

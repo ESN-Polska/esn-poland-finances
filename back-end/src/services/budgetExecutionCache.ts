@@ -7,7 +7,13 @@ import {
   isBudgetLine
 } from '../models/annual-budget.model';
 import { Configurations } from '../models/configurations.model';
-import { MeetingRecord, SectionProfileRecord, SectionSubAccount } from '../models/subledgers.model';
+import {
+  MeetingRecord,
+  SectionProfileRecord,
+  SectionSubAccount,
+  computeSectionOverdueSummary
+} from '../models/subledgers.model';
+import { getWarsawTodayIso } from './nbpExchangeRate';
 import { applyLiveBudgetExecution, applyLiveSubBudgetsExecution, BudgetExecutionTables } from './budgetExecution';
 import { loadAndComputeSectionsAcrossYears } from './sectionExecution';
 import { querySubledgersByType } from '../utils/ddbHelpers';
@@ -27,6 +33,8 @@ export function isExecutionCacheSubledgerType(type?: string): boolean {
 export interface BudgetExecutionSnapshot {
   actualByTypedKey: Record<string, number>;
   oobNetByCode: Record<string, number>;
+  draftActualByTypedKey?: Record<string, number>;
+  draftUpdatedAt?: string;
 }
 
 interface StoredBudgetExecutionCache {
@@ -55,48 +63,70 @@ export function extractBudgetExecutionSnapshot(budget: AnnualBudget): BudgetExec
   const actualByTypedKey: Record<string, number> = {};
   const oobNetByCode: Record<string, number> = {};
 
-  const collect = (items: (DynamicBudgetGroup | BudgetLineItem)[] | undefined, lineType: 'REVENUE' | 'EXPENSE') => {
-    for (const node of items || []) {
-      if (isBudgetLine(node) && node.code) {
-        const key = `${lineType}:${node.code.trim().toLowerCase()}`;
-        actualByTypedKey[key] = Number(node.actualAmount) || 0;
-      } else if (isBudgetGroup(node)) {
-        collect(node.items, lineType);
+  const collectFromCategories = (cats: typeof budget.categories, target: Record<string, number>) => {
+    const collect = (items: (DynamicBudgetGroup | BudgetLineItem)[] | undefined, lineType: 'REVENUE' | 'EXPENSE') => {
+      for (const node of items || []) {
+        if (isBudgetLine(node) && node.code) {
+          const key = `${lineType}:${node.code.trim().toLowerCase()}`;
+          target[key] = Number(node.actualAmount) || 0;
+        } else if (isBudgetGroup(node)) {
+          collect(node.items, lineType);
+        }
       }
+    };
+    for (const cat of cats || []) {
+      collect(cat.revenues?.items, 'REVENUE');
+      collect(cat.expenses?.items, 'EXPENSE');
     }
   };
 
-  for (const cat of budget.categories || []) {
-    collect(cat.revenues?.items, 'REVENUE');
-    collect(cat.expenses?.items, 'EXPENSE');
-  }
+  collectFromCategories(budget.categories || [], actualByTypedKey);
   for (const oob of budget.outOfBudgetCodes || []) {
     if (oob.code) {
       oobNetByCode[oob.code.trim().toLowerCase()] = Number(oob.actualAmount) || 0;
     }
   }
 
-  return { actualByTypedKey, oobNetByCode };
+  let draftActualByTypedKey: Record<string, number> | undefined;
+  if (budget.draftAmendment?.draftCategories?.length) {
+    draftActualByTypedKey = {};
+    collectFromCategories(budget.draftAmendment.draftCategories, draftActualByTypedKey);
+  }
+
+  return {
+    actualByTypedKey,
+    oobNetByCode,
+    ...(draftActualByTypedKey
+      ? { draftActualByTypedKey, draftUpdatedAt: budget.draftAmendment?.updatedAt || '' }
+      : {})
+  };
 }
 
 export function applyBudgetExecutionSnapshot(budget: AnnualBudget, snapshot: BudgetExecutionSnapshot): AnnualBudget {
   const typedMap = snapshot?.actualByTypedKey || {};
   const oobMap = snapshot?.oobNetByCode || {};
 
-  const applyToNodes = (items: (DynamicBudgetGroup | BudgetLineItem)[] | undefined, lineType: 'REVENUE' | 'EXPENSE') => {
-    for (const node of items || []) {
-      if (isBudgetLine(node)) {
-        const key = (node.code || '').trim().toLowerCase();
-        node.actualAmount = key ? Number(typedMap[`${lineType}:${key}`]) || 0 : 0;
-      } else if (isBudgetGroup(node)) {
-        applyToNodes(node.items, lineType);
+  const applyToCategoryList = (cats: typeof budget.categories, sourceMap: Record<string, number>) => {
+    const applyToNodes = (items: (DynamicBudgetGroup | BudgetLineItem)[] | undefined, lineType: 'REVENUE' | 'EXPENSE') => {
+      for (const node of items || []) {
+        if (isBudgetLine(node)) {
+          const key = (node.code || '').trim().toLowerCase();
+          node.actualAmount = key ? Number(sourceMap[`${lineType}:${key}`]) || 0 : 0;
+        } else if (isBudgetGroup(node)) {
+          applyToNodes(node.items, lineType);
+        }
       }
+    };
+
+    for (const cat of cats || []) {
+      applyToNodes(cat.revenues?.items, 'REVENUE');
+      applyToNodes(cat.expenses?.items, 'EXPENSE');
     }
   };
 
-  for (const cat of budget.categories || []) {
-    applyToNodes(cat.revenues?.items, 'REVENUE');
-    applyToNodes(cat.expenses?.items, 'EXPENSE');
+  applyToCategoryList(budget.categories || [], typedMap);
+  if (budget.draftAmendment?.draftCategories?.length) {
+    applyToCategoryList(budget.draftAmendment.draftCategories, snapshot?.draftActualByTypedKey || typedMap);
   }
   for (const oob of budget.outOfBudgetCodes || []) {
     const oobKey = (oob.code || '').trim().toLowerCase();
@@ -135,13 +165,20 @@ export async function loadOrComputeLiveBudgetExecution(
       })
       .catch(() => null);
 
+    const hasDraftCats = Boolean(budget.draftAmendment?.draftCategories?.length);
+    const draftCacheValid =
+      !hasDraftCats ||
+      (Boolean(cached?.snapshot?.draftActualByTypedKey) &&
+        (cached?.snapshot?.draftUpdatedAt || '') === (budget.draftAmendment?.updatedAt || ''));
+
     if (
       cached &&
       cached.subledgerType === BUDGET_EXECUTION_CACHE_TYPE &&
       Number(cached.year) === Number(budget.year) &&
       cached.mode === mode &&
       (cached.budgetUpdatedAt || '') === expectedUpdatedAt &&
-      cached.snapshot
+      cached.snapshot &&
+      draftCacheValid
     ) {
       return applyBudgetExecutionSnapshot(budget, cached.snapshot);
     }
@@ -397,8 +434,20 @@ interface StoredSectionsExecutionCache {
   mode: 'NET' | 'GROSS';
   years: number[];
   profilesFingerprint: string;
+  schemaVersion?: number;
   computedAt: string;
   sections: any[];
+}
+
+const SECTIONS_CACHE_SCHEMA_VERSION = 2;
+
+function hydrateSectionsOverdueCounts(sections: SectionSubAccount[], todayIso: string): SectionSubAccount[] {
+  for (const s of sections) {
+    const summary = computeSectionOverdueSummary(s.issuedDocsPendingDeadlines, todayIso);
+    s.overdueIssuedDocsCount = summary.overdueCount;
+    s.overdueIssuedDocsAmountPln = summary.overdueAmountPln;
+  }
+  return sections;
 }
 
 function computeProfilesFingerprint(profileMap: Map<string, SectionProfileRecord>): string {
@@ -426,6 +475,7 @@ export async function loadOrComputeSectionsAcrossYearsCached(
     years: number[];
     profileMap: Map<string, SectionProfileRecord>;
     isGrossMode?: boolean;
+    todayIso?: string;
   }
 ): Promise<SectionSubAccount[]> {
   const sortedYears = Array.from(new Set(params.years)).filter((y) => y > 0).sort((a, b) => a - b);
@@ -435,6 +485,7 @@ export async function loadOrComputeSectionsAcrossYearsCached(
   const mode: 'NET' | 'GROSS' = isGrossMode ? 'GROSS' : 'NET';
   const cacheId = getSectionsExecutionCacheId(isGrossMode);
   const profilesFingerprint = computeProfilesFingerprint(params.profileMap);
+  const todayIso = params.todayIso || getWarsawTodayIso();
 
   if (typeof (ddb as any).get === 'function') {
     const cached: StoredSectionsExecutionCache | null = await ddb
@@ -447,6 +498,7 @@ export async function loadOrComputeSectionsAcrossYearsCached(
     if (
       cached &&
       cached.subledgerType === SECTIONS_EXECUTION_CACHE_TYPE &&
+      cached.schemaVersion === SECTIONS_CACHE_SCHEMA_VERSION &&
       cached.mode === mode &&
       cached.profilesFingerprint === profilesFingerprint &&
       Array.isArray(cached.years) &&
@@ -455,9 +507,10 @@ export async function loadOrComputeSectionsAcrossYearsCached(
       Array.isArray(cached.sections)
     ) {
       const yearSet = new Set(sortedYears);
-      return cached.sections
+      const filtered = cached.sections
         .filter((s) => yearSet.has(Number(s?.year)))
         .map((s) => new SectionSubAccount(s));
+      return hydrateSectionsOverdueCounts(filtered, todayIso);
     }
   }
 
@@ -470,6 +523,11 @@ export async function loadOrComputeSectionsAcrossYearsCached(
   });
 
   if (typeof (ddb as any).put === 'function') {
+    const serialized = JSON.parse(JSON.stringify(computed)).map((s: any) => {
+      delete s.overdueIssuedDocsCount;
+      delete s.overdueIssuedDocsAmountPln;
+      return s;
+    });
     const item: StoredSectionsExecutionCache = {
       id: cacheId,
       subledgerType: SECTIONS_EXECUTION_CACHE_TYPE,
@@ -477,11 +535,12 @@ export async function loadOrComputeSectionsAcrossYearsCached(
       mode,
       years: sortedYears,
       profilesFingerprint,
+      schemaVersion: SECTIONS_CACHE_SCHEMA_VERSION,
       computedAt: new Date().toISOString(),
-      sections: JSON.parse(JSON.stringify(computed))
+      sections: serialized
     };
     await ddb.put({ TableName: tables.subledgers, Item: item }).catch(() => null);
   }
 
-  return computed;
+  return hydrateSectionsOverdueCounts(computed, todayIso);
 }

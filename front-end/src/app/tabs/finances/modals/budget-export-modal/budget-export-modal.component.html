@@ -1,6 +1,6 @@
 <ion-header>
   <ion-toolbar color="ideaToolbar">
-    <ion-title>{{ 'FINANCES.MODALS.BUDGET_EXPORT.TITLE' | translate }}</ion-title>
+    <ion-title>{{ (isAmendmentDraftMode ? 'FINANCES.BUDGET.EXPORT_AMENDMENT_DRAFT_TITLE' : 'FINANCES.MODALS.BUDGET_EXPORT.TITLE') | translate }}</ion-title>
     <ion-buttons slot="end">
       <ion-button (click)="close()">
         <ion-icon slot="icon-only" name="close-outline"></ion-icon>
@@ -12,7 +12,7 @@
 <ion-content class="ion-padding exportModalContent">
   <div class="exportModalWrapper">
     <!-- Export Document Type -->
-    <div class="sectionGroup">
+    <div class="sectionGroup" *ngIf="!isAmendmentDraftMode">
       <label class="groupLabel">{{ 'FINANCES.MODALS.BUDGET_EXPORT.DOC_TYPE' | translate }}</label>
       <ion-segment [(ngModel)]="exportType" class="modernSegment">
         <ion-segment-button value="BUDGET">
@@ -75,7 +75,7 @@
     </div>
 
     <!-- Compare with previous year (Draft budget planning) -->
-    <div class="sectionGroup comparisonSection" *ngIf="exportType === 'BUDGET' && canComparePreviousYear">
+    <div class="sectionGroup comparisonSection" *ngIf="!isAmendmentDraftMode && exportType === 'BUDGET' && canComparePreviousYear">
       <div class="comparisonToggleRow">
         <div class="toggleInfo">
           <label class="toggleTitle">
@@ -91,7 +91,7 @@
     </div>
 
     <!-- Include Opening Balance (BUDGET plan mode only) -->
-    <div class="sectionGroup comparisonSection" *ngIf="exportType === 'BUDGET'">
+    <div class="sectionGroup comparisonSection" *ngIf="!isAmendmentDraftMode && exportType === 'BUDGET'">
       <div class="comparisonToggleRow">
         <div class="toggleInfo">
           <label class="toggleTitle">
@@ -106,8 +106,24 @@
       </div>
     </div>
 
+    <!-- Amendment Draft: Include Execution column -->
+    <div class="sectionGroup comparisonSection" *ngIf="isAmendmentDraftMode">
+      <div class="comparisonToggleRow">
+        <div class="toggleInfo">
+          <label class="toggleTitle">
+            <ion-icon name="analytics-outline" class="toggleIcon"></ion-icon>
+            {{ 'FINANCES.MODALS.BUDGET_EXPORT.INCLUDE_AMENDMENT_EXECUTION_TITLE' | translate }}
+          </label>
+          <p class="toggleSubtitle">
+            {{ 'FINANCES.MODALS.BUDGET_EXPORT.INCLUDE_AMENDMENT_EXECUTION_DESC' | translate }}
+          </p>
+        </div>
+        <ion-toggle [(ngModel)]="includeAmendmentExecution" color="primary"></ion-toggle>
+      </div>
+    </div>
+
     <!-- EXECUTION options: Cash Position + Unbudgeted Cash Flows -->
-    <div class="sectionGroup comparisonSection" *ngIf="exportType === 'EXECUTION'">
+    <div class="sectionGroup comparisonSection" *ngIf="!isAmendmentDraftMode && exportType === 'EXECUTION'">
       <div class="comparisonToggleRow">
         <div class="toggleInfo">
           <label class="toggleTitle">
@@ -122,7 +138,7 @@
       </div>
     </div>
 
-    <div class="sectionGroup comparisonSection" *ngIf="exportType === 'EXECUTION'">
+    <div class="sectionGroup comparisonSection" *ngIf="!isAmendmentDraftMode && exportType === 'EXECUTION'">
       <div class="comparisonToggleRow">
         <div class="toggleInfo">
           <label class="toggleTitle">
@@ -138,7 +154,7 @@
     </div>
 
     <!-- Cut-off Date (Stan na dzień) only when exporting EXECUTION -->
-    <div class="sectionGroup" *ngIf="exportType === 'EXECUTION'">
+    <div class="sectionGroup" *ngIf="!isAmendmentDraftMode && exportType === 'EXECUTION'">
       <label class="groupLabel">{{ 'FINANCES.MODALS.BUDGET_EXPORT.CUTOFF_DATE' | translate }}</label>
       <p class="groupHint">
         {{ 'FINANCES.MODALS.BUDGET_EXPORT.CUTOFF_HINT' | translate }}

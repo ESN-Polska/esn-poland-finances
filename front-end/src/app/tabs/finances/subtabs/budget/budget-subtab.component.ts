@@ -55,15 +55,8 @@ import {
   CurrentBankBalances,
   computeCurrentBankBalances,
   computeUnbudgetedCashFlows,
-  fetchNbpEurRateBeforeToday,
-  generateAmendmentDraftHtmlReport,
-  openPrintablePdf,
-  AmendmentDraftExportOptions
+  fetchNbpEurRateBeforeToday
 } from './budget-export.util';
-import {
-  downloadXlsxFile,
-  generateAmendmentDraftXlsxBuffer
-} from './budget-xlsx-export.util';
 import {
   DraftRemovedPrevYearCategory,
   DraftRemovedPrevYearGroup,
@@ -107,6 +100,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   searchQuery: string = '';
   selectedTypeFilter: 'ALL' | 'REVENUE' | 'EXPENSE' = 'ALL';
   highlightedLineCode: string | null = null;
+  highlightedLineType: BudgetLineType | null = null;
 
   isEditingOpeningBalances: boolean = false;
   isLoadingNbpRate: boolean = false;
@@ -149,20 +143,46 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     return Boolean(this.desktopDrawerMode);
   }
 
-  get activeDesktopBudgetCode(): string | null {
+  isLineHighlighted(code: string | undefined, lineType?: BudgetLineType): boolean {
+    if (!code || !this.highlightedLineCode) return false;
+    if (this.highlightedLineCode !== code) return false;
+    if (this.highlightedLineType && lineType) {
+      return this.highlightedLineType === lineType;
+    }
+    return true;
+  }
+
+  isDesktopLineRowActive(
+    code: string | undefined,
+    lineType: BudgetLineType,
+    isRemovedPrevYear: boolean = false
+  ): boolean {
+    if (!this.isDesktopWorkspaceOpen || !code) return false;
     if (this.desktopDrawerMode === 'LINKED_ITEMS') {
-      return this.desktopLinkedProps?.code || null;
+      if (this.desktopLinkedProps?.isGroup) return false;
+      if (this.desktopLinkedProps?.code !== code) return false;
+      return !this.desktopLinkedProps?.lineType || this.desktopLinkedProps.lineType === lineType;
     }
     if (this.desktopDrawerMode === 'LINE_DETAILS') {
-      return this.desktopLineDetailsProps?.line?.code || this.desktopLineDetailsProps?.group?.code || null;
+      if (!this.desktopLineDetailsProps?.line) return false;
+      if (this.desktopLineDetailsProps.line.code !== code) return false;
+      if (Boolean(this.desktopLineDetailsProps.isRemovedPrevYear) !== isRemovedPrevYear) return false;
+      const activeType = this.desktopLineDetailsProps.lineType || this.desktopLineDetailsProps.defaultType;
+      return !activeType || activeType === lineType;
     }
     if (this.desktopDrawerMode === 'LINE_EDIT') {
-      return this.desktopLineEditProps?.lineItem?.code || null;
+      if (isRemovedPrevYear || !this.desktopLineEditProps?.lineItem) return false;
+      if (this.desktopLineEditProps.lineItem.code !== code) return false;
+      const activeType = this.desktopLineEditProps.lineType || this.desktopLineEditProps.defaultType;
+      return !activeType || activeType === lineType;
     }
     if (this.desktopDrawerMode === 'REMOVAL_EDIT') {
-      return this.desktopRemovalProps?.code || null;
+      if (isRemovedPrevYear || this.desktopRemovalProps?.targetKind !== 'LINE') return false;
+      if (this.desktopRemovalProps?.code !== code) return false;
+      const activeType = this.desktopRemovalProps?.lineItem?.type || this.desktopRemovalProps?.defaultType;
+      return !activeType || activeType === lineType;
     }
-    return null;
+    return false;
   }
 
   private get activeBudgetDrawerEditor(): FinancesDrawerEditor | undefined {
@@ -231,6 +251,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     this.desktopGroupEditProps = null;
     this.desktopRemovalProps = null;
     this.highlightedLineCode = null;
+    this.highlightedLineType = null;
   }
 
   async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
@@ -345,7 +366,9 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       stateService: this.stateService,
       financesService: this.financesService,
       isLoading: () => this.loading,
-      canSilentReload: () => !this.isAmending && !this.isEditingOpeningBalances,
+      canSilentReload: () =>
+        !this.isEditingOpeningBalances &&
+        (!this.isDesktopWorkspaceOpen || !this.activeBudgetDrawerEditor?.hasUnsavedChanges()),
       onYearChanged: (year, prevYear) => {
         if (prevYear !== null) {
           this.saveViewState(prevYear);
@@ -388,6 +411,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
 
     let elementId: string | null = null;
     let highlightValue: string = rawCode;
+    let highlightType: BudgetLineType | null = null;
 
     // 1. Search budget categories / sections / groups / lines
     const findLineInItems = (
@@ -429,10 +453,13 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
             this.collapsedGroupKeys.delete(this.getGroupKey(grp));
           }
           if (hit.line) {
+            const resolvedType = hit.line.type || secType;
             highlightValue = hit.line.code;
-            elementId = `line-${hit.line.code}`;
+            highlightType = resolvedType;
+            elementId = `line-${resolvedType}-${hit.line.code}`;
           } else if (hit.group) {
             highlightValue = hit.group.code || rawCode;
+            highlightType = secType;
             elementId = `group-${hit.group.id || hit.group.code}`;
           }
           break;
@@ -458,9 +485,11 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     }
 
     this.highlightedLineCode = highlightValue;
+    this.highlightedLineType = highlightType;
     if (this.clearHighlightTimer) clearTimeout(this.clearHighlightTimer);
     this.clearHighlightTimer = setTimeout(() => {
       this.highlightedLineCode = null;
+      this.highlightedLineType = null;
       this.clearHighlightTimer = undefined;
     }, FINANCES_HIGHLIGHT_DURATION_MS);
 
@@ -563,7 +592,20 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         this.fetchNbpEurRateForYear(year).catch(() => null)
       ]);
       if (seq !== this.loadSeq) return;
-      if (silent && (this.isAmending || this.isEditingOpeningBalances)) {
+      if (silent && this.isEditingOpeningBalances) {
+        return;
+      }
+      if (silent && this.isAmending) {
+        this.budget = budget;
+        this.cachedTxs = txs || [];
+        this.cachedDeposits = deposits || [];
+        this.cachedSections = sections || [];
+        this.cachedMeetings = meetings || [];
+        this.cachedCurrentNbpRate = nbpCurrent;
+        this.syncAmendmentExecutionFromBudget(budget);
+        this.recomputeCurrentBalances();
+        this.lastSyncedBudgetEpoch = epochSnapshot;
+        this.keepAliveSync?.markLoaded(year, epochSnapshot);
         return;
       }
       this.budget = budget;
@@ -1079,6 +1121,12 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   get totalActualRevenue(): number {
+    if (this.isAmending) {
+      return (this.amendmentWorkingCategories || []).reduce(
+        (sum, c) => sum + (Number(c.totalActualRevenue) || 0),
+        0
+      );
+    }
     return this.budget?.totalActualRevenue || 0;
   }
 
@@ -1098,6 +1146,12 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   get totalActualExpenses(): number {
+    if (this.isAmending) {
+      return (this.amendmentWorkingCategories || []).reduce(
+        (sum, c) => sum + (Number(c.totalActualExpense) || 0),
+        0
+      );
+    }
     return this.budget?.totalActualExpenses || 0;
   }
 
@@ -1117,6 +1171,9 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   get actualResult(): number {
+    if (this.isAmending) {
+      return this.totalActualRevenue - this.totalActualExpenses;
+    }
     return this.budget?.actualNetResult || 0;
   }
 
@@ -2325,11 +2382,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       const baselineLines = this.collectCategoryBaselineLines(category);
       if (baselineLines.length > 0) {
         const totalPrevious = baselineLines.reduce((sum, entry) => sum + (Number(entry.orig.plannedAmount) || 0), 0);
-        const firstKey = `${baselineLines[0].lineType}:${baselineLines[0].line.code}`;
-        const existingJust =
-          this.amendmentJustifications[firstKey] ||
-          this.amendmentJustifications[baselineLines[0].line.code] ||
-          '';
+        const existingJust = this.getAmendmentJustification(baselineLines[0].line.code, baselineLines[0].lineType);
 
         await this.openRemovalDialogOrDrawer({
           targetKind: 'CATEGORY',
@@ -2391,10 +2444,9 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     const catDisplayName =
       `${category.number} ${(this.app.currentLanguage === 'en' ? category.name?.en : category.name?.pl) || category.name?.pl || category.name?.en || category.id}`;
     const totalPrevious = baselineLines.reduce((sum, entry) => sum + (Number(entry.orig.plannedAmount) || 0), 0);
-    const firstKey = baselineLines[0] ? `${baselineLines[0].lineType}:${baselineLines[0].line.code}` : '';
-    const existingJust =
-      (firstKey && (this.amendmentJustifications[firstKey] || this.amendmentJustifications[baselineLines[0].line.code])) ||
-      '';
+    const existingJust = baselineLines[0]
+      ? this.getAmendmentJustification(baselineLines[0].line.code, baselineLines[0].lineType)
+      : '';
 
     await this.openRemovalDialogOrDrawer({
       targetKind: 'CATEGORY',
@@ -2598,11 +2650,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
           group.name?.en ||
           '';
         const totalPrevious = baselineLines.reduce((sum, entry) => sum + (Number(entry.orig.plannedAmount) || 0), 0);
-        const firstKey = `${baselineLines[0].lineType}:${baselineLines[0].line.code}`;
-        const existingJust =
-          this.amendmentJustifications[firstKey] ||
-          this.amendmentJustifications[baselineLines[0].line.code] ||
-          '';
+        const existingJust = this.getAmendmentJustification(baselineLines[0].line.code, baselineLines[0].lineType);
 
         await this.openRemovalDialogOrDrawer({
           targetKind: 'GROUP',
@@ -2658,10 +2706,9 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       group.name?.en ||
       '';
     const totalPrevious = baselineLines.reduce((sum, entry) => sum + (Number(entry.orig.plannedAmount) || 0), 0);
-    const firstKey = baselineLines[0] ? `${baselineLines[0].lineType}:${baselineLines[0].line.code}` : '';
-    const existingJust =
-      (firstKey && (this.amendmentJustifications[firstKey] || this.amendmentJustifications[baselineLines[0].line.code])) ||
-      '';
+    const existingJust = baselineLines[0]
+      ? this.getAmendmentJustification(baselineLines[0].line.code, baselineLines[0].lineType)
+      : '';
 
     await this.openRemovalDialogOrDrawer({
       targetKind: 'GROUP',
@@ -2696,7 +2743,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         res.push(...this.collectItemsBaselineLines(child.items, defaultType));
       } else if (isBudgetLine(child)) {
         const lineType = child.type || defaultType;
-        const orig = this.amendmentOriginalLinesMap.get(`${lineType}:${child.code}`);
+        const orig = this.amendmentOriginalLinesMap.get(this.getAmendmentLineKey(child.code, lineType));
         if (orig) {
           res.push({ line: child, lineType, orig });
         }
@@ -2736,17 +2783,11 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         }
       } else if (isBudgetLine(child)) {
         const lineType = child.type || defaultType;
-        const key = `${lineType}:${child.code}`;
+        const key = this.getAmendmentLineKey(child.code, lineType);
         const orig = this.amendmentOriginalLinesMap.get(key);
         if (orig) {
           child.markedForRemoval = true;
-          if (justification) {
-            this.amendmentJustifications[key] = justification;
-            this.amendmentJustifications[child.code] = justification;
-          } else {
-            delete this.amendmentJustifications[key];
-            delete this.amendmentJustifications[child.code];
-          }
+          this.setAmendmentJustification(child.code, lineType, justification);
           nextItems.push(child);
         }
       }
@@ -2815,7 +2856,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   private restoreSingleLineFromRemoval(lineItem: BudgetLineItem, defaultType: BudgetLineType = 'EXPENSE'): void {
     delete lineItem.markedForRemoval;
     const lineType = lineItem.type || defaultType;
-    const key = `${lineType}:${lineItem.code}`;
+    const key = this.getAmendmentLineKey(lineItem.code, lineType);
     const orig = this.amendmentOriginalLinesMap.get(key);
     if (orig) {
       const restoredPlanned = Number(orig.plannedAmount) || 0;
@@ -2823,8 +2864,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       lineItem.plannedAmount = restoredPlanned;
       lineItem.amendmentsDelta = Math.round((restoredPlanned - base) * 100) / 100;
     }
-    delete this.amendmentJustifications[key];
-    delete this.amendmentJustifications[lineItem.code];
+    this.setAmendmentJustification(lineItem.code, lineType, '');
   }
 
   // ==========================================
@@ -2885,17 +2925,15 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
 
   async openEditLineModal(
     targetContainer: CategorySection | DynamicBudgetGroup,
-    lineItem: BudgetLineItem
+    lineItem: BudgetLineItem,
+    defaultType: BudgetLineType = 'EXPENSE'
   ): Promise<void> {
     const isGrp = isBudgetGroup(targetContainer);
     const prefix = isGrp ? (targetContainer as DynamicBudgetGroup).code || '' : '';
-    const lineType = lineItem.type || 'EXPENSE';
-    const orig = this.amendmentOriginalLinesMap.get(`${lineType}:${lineItem.code}`);
+    const lineType = lineItem.type || defaultType;
+    const orig = this.amendmentOriginalLinesMap.get(this.getAmendmentLineKey(lineItem.code, lineType));
     const currentApproved = orig ? orig.plannedAmount : (this.isAmending ? 0 : (lineItem.plannedAmount || 0));
-    const existingJustification =
-      this.amendmentJustifications[`${lineType}:${lineItem.code}`] ||
-      this.amendmentJustifications[lineItem.code] ||
-      '';
+    const existingJustification = this.getAmendmentJustification(lineItem.code, lineType);
 
     const componentProps = {
       lineItem,
@@ -2962,8 +3000,8 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       targetContainer.items.push(data.line);
 
       if (this.isAmending) {
-        if (data.justification) {
-          this.amendmentJustifications[data.line.code] = data.justification;
+        if (data.justification !== undefined) {
+          this.setAmendmentJustification(data.line.code, lineType, data.justification);
         }
         this.refreshWorkingAmendmentState();
       } else if (this.budget) {
@@ -2975,12 +3013,13 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
 
     const idx = (targetContainer.items || []).findIndex((it) => isBudgetLine(it) && it.code === existingLine.code);
     if (idx !== -1) {
-      data.line.type = existingLine.type;
+      const effectiveLineType = existingLine.type || lineType;
+      data.line.type = effectiveLineType;
       targetContainer.items[idx] = data.line;
 
       if (this.isAmending) {
         if (data.justification !== undefined) {
-          this.amendmentJustifications[data.line.code] = data.justification;
+          this.setAmendmentJustification(data.line.code, effectiveLineType, data.justification);
         }
         this.refreshWorkingAmendmentState();
       } else if (this.budget) {
@@ -3011,11 +3050,12 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
 
   async confirmDeleteLine(
     targetContainer: CategorySection | DynamicBudgetGroup,
-    lineItem: BudgetLineItem
+    lineItem: BudgetLineItem,
+    defaultType: BudgetLineType = 'EXPENSE'
   ): Promise<void> {
     if (this.isAmending) {
-      const lineType = lineItem.type || 'EXPENSE';
-      const key = `${lineType}:${lineItem.code}`;
+      const lineType = lineItem.type || defaultType;
+      const key = this.getAmendmentLineKey(lineItem.code, lineType);
       const orig = this.amendmentOriginalLinesMap.get(key);
 
       if (orig) {
@@ -3024,8 +3064,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
           lineItem.name?.pl ||
           lineItem.name?.en ||
           lineItem.code;
-        const existingJust =
-          this.amendmentJustifications[key] || this.amendmentJustifications[lineItem.code] || '';
+        const existingJust = this.getAmendmentJustification(lineItem.code, lineType);
 
         await this.openRemovalDialogOrDrawer({
           targetKind: 'LINE',
@@ -3034,7 +3073,8 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
           previousAmount: Number(orig.plannedAmount) || 0,
           initialJustification: existingJust,
           editOnly: false,
-          lineItem
+          lineItem,
+          defaultType: lineType
         });
         return;
       }
@@ -3083,18 +3123,17 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     await alert.present();
   }
 
-  async editLineRemovalJustification(lineItem: BudgetLineItem): Promise<void> {
+  async editLineRemovalJustification(lineItem: BudgetLineItem, defaultType: BudgetLineType = 'EXPENSE'): Promise<void> {
     if (!this.isAmending) return;
-    const lineType = lineItem.type || 'EXPENSE';
-    const key = `${lineType}:${lineItem.code}`;
+    const lineType = lineItem.type || defaultType;
+    const key = this.getAmendmentLineKey(lineItem.code, lineType);
     const orig = this.amendmentOriginalLinesMap.get(key);
     const lineName =
       (this.app.currentLanguage === 'en' ? lineItem.name?.en : lineItem.name?.pl) ||
       lineItem.name?.pl ||
       lineItem.name?.en ||
       lineItem.code;
-    const existingJust =
-      this.amendmentJustifications[key] || this.amendmentJustifications[lineItem.code] || '';
+    const existingJust = this.getAmendmentJustification(lineItem.code, lineType);
 
     await this.openRemovalDialogOrDrawer({
       targetKind: 'LINE',
@@ -3103,7 +3142,8 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       previousAmount: Number(orig?.plannedAmount ?? 0) || 0,
       initialJustification: existingJust,
       editOnly: true,
-      lineItem
+      lineItem,
+      defaultType: lineType
     });
   }
 
@@ -3172,14 +3212,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       if (props.editOnly) {
         const baselineLines = this.collectCategoryBaselineLines(props.category);
         for (const entry of baselineLines) {
-          const key = `${entry.lineType}:${entry.line.code}`;
-          if (just) {
-            this.amendmentJustifications[key] = just;
-            this.amendmentJustifications[entry.line.code] = just;
-          } else {
-            delete this.amendmentJustifications[key];
-            delete this.amendmentJustifications[entry.line.code];
-          }
+          this.setAmendmentJustification(entry.line.code, entry.lineType, just);
         }
         this.recomputeAmendmentDiff();
       } else {
@@ -3194,14 +3227,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       if (props.editOnly) {
         const baselineLines = this.collectGroupBaselineLines(props.group, defType);
         for (const entry of baselineLines) {
-          const key = `${entry.lineType}:${entry.line.code}`;
-          if (just) {
-            this.amendmentJustifications[key] = just;
-            this.amendmentJustifications[entry.line.code] = just;
-          } else {
-            delete this.amendmentJustifications[key];
-            delete this.amendmentJustifications[entry.line.code];
-          }
+          this.setAmendmentJustification(entry.line.code, entry.lineType, just);
         }
         this.recomputeAmendmentDiff();
       } else {
@@ -3212,18 +3238,11 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     }
 
     if (props.targetKind === 'LINE' && props.lineItem) {
-      const lineType = props.lineItem.type || 'EXPENSE';
-      const key = `${lineType}:${props.lineItem.code}`;
+      const lineType = props.lineItem.type || props.defaultType || 'EXPENSE';
       if (!props.editOnly) {
         props.lineItem.markedForRemoval = true;
       }
-      if (just) {
-        this.amendmentJustifications[key] = just;
-        this.amendmentJustifications[props.lineItem.code] = just;
-      } else {
-        delete this.amendmentJustifications[key];
-        delete this.amendmentJustifications[props.lineItem.code];
-      }
+      this.setAmendmentJustification(props.lineItem.code, lineType, just);
       if (props.editOnly) {
         this.recomputeAmendmentDiff();
       } else {
@@ -3258,11 +3277,37 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     return isBudgetDeltaUnfavorable(delta, type);
   }
 
+  private getAmendmentLineKey(code: string | undefined, lineType: BudgetLineType): string {
+    return `${lineType}:${String(code || '').trim().toLowerCase()}`;
+  }
+
+  private getAmendmentJustification(code: string | undefined, lineType: BudgetLineType): string {
+    const key = this.getAmendmentLineKey(code, lineType);
+    return this.amendmentJustifications[key] || '';
+  }
+
+  private setAmendmentJustification(
+    code: string | undefined,
+    lineType: BudgetLineType,
+    justification: string | undefined
+  ): void {
+    const cleanCode = String(code || '').trim();
+    if (!cleanCode) return;
+    const key = this.getAmendmentLineKey(cleanCode, lineType);
+    const cleanJust = (justification || '').trim();
+    if (cleanJust) {
+      this.amendmentJustifications[key] = cleanJust;
+    } else {
+      delete this.amendmentJustifications[key];
+    }
+  }
+
   getLineDiff(code: string, type?: BudgetLineType): BudgetAmendmentItem | undefined {
     if (!this.isAmending) return undefined;
+    const normCode = String(code || '').trim().toLowerCase();
     return this.amendmentItemsDiff.find((d) => {
-      const matchesCode = d.budgetCode === code || d.lineCode === code;
-      if (!matchesCode) return false;
+      const dCode = String(d.budgetCode || d.lineCode || '').trim().toLowerCase();
+      if (dCode !== normCode) return false;
       if (type && d.type && d.type !== type) return false;
       return true;
     });
@@ -3285,13 +3330,15 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     actualAmountAtTime: number;
   }> {
     const map = new Map();
+    const revLabel = this.app.currentLanguage === 'en' ? 'Revenue' : 'Przychody';
+    const expLabel = this.app.currentLanguage === 'en' ? 'Expense' : 'Koszty';
     for (const cat of categories || []) {
       const catName = (this.app.currentLanguage === 'en' ? cat.name?.en : cat.name?.pl) || cat.name?.pl || cat.name?.en || `Kategoria ${cat.number}`;
       if (cat.revenues?.items) {
-        this.collectLinesIntoMap(cat.revenues.items, `${catName} > Przychody`, 'REVENUE', map);
+        this.collectLinesIntoMap(cat.revenues.items, `${catName} > ${revLabel}`, 'REVENUE', map);
       }
       if (cat.expenses?.items) {
-        this.collectLinesIntoMap(cat.expenses.items, `${catName} > Koszty`, 'EXPENSE', map);
+        this.collectLinesIntoMap(cat.expenses.items, `${catName} > ${expLabel}`, 'EXPENSE', map);
       }
     }
     return map;
@@ -3309,7 +3356,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         this.collectLinesIntoMap(item.items || [], `${currentPath} > ${grpName}`, defaultType, map);
       } else if (isBudgetLine(item)) {
         const lineType = item.type || defaultType;
-        map.set(`${lineType}:${item.code}`, {
+        map.set(this.getAmendmentLineKey(item.code, lineType), {
           lineId: item.id || item.code,
           lineNumber: item.number || '',
           code: item.code,
@@ -3323,15 +3370,19 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
-  private extractAllLinesWithPaths(categories: DynamicBudgetCategory[]): { line: BudgetLineItem; categoryPath: string }[] {
-    const list: { line: BudgetLineItem; categoryPath: string }[] = [];
+  private extractAllLinesWithPaths(
+    categories: DynamicBudgetCategory[]
+  ): { line: BudgetLineItem; defaultType: BudgetLineType; categoryPath: string }[] {
+    const list: { line: BudgetLineItem; defaultType: BudgetLineType; categoryPath: string }[] = [];
+    const revLabel = this.app.currentLanguage === 'en' ? 'Revenue' : 'Przychody';
+    const expLabel = this.app.currentLanguage === 'en' ? 'Expense' : 'Koszty';
     for (const cat of categories || []) {
       const catName = (this.app.currentLanguage === 'en' ? cat.name?.en : cat.name?.pl) || cat.name?.pl || cat.name?.en || `Kategoria ${cat.number}`;
       if (cat.revenues?.items) {
-        this.collectLinesWithPaths(cat.revenues.items, `${catName} > Przychody`, 'REVENUE', list);
+        this.collectLinesWithPaths(cat.revenues.items, `${catName} > ${revLabel}`, 'REVENUE', list);
       }
       if (cat.expenses?.items) {
-        this.collectLinesWithPaths(cat.expenses.items, `${catName} > Koszty`, 'EXPENSE', list);
+        this.collectLinesWithPaths(cat.expenses.items, `${catName} > ${expLabel}`, 'EXPENSE', list);
       }
     }
     return list;
@@ -3341,14 +3392,14 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     items: (DynamicBudgetGroup | BudgetLineItem)[],
     currentPath: string,
     defaultType: BudgetLineType,
-    list: { line: BudgetLineItem; categoryPath: string }[]
+    list: { line: BudgetLineItem; defaultType: BudgetLineType; categoryPath: string }[]
   ): void {
     for (const item of items || []) {
       if (isBudgetGroup(item)) {
         const grpName = (this.app.currentLanguage === 'en' ? item.name?.en : item.name?.pl) || item.name?.pl || item.name?.en || item.id;
         this.collectLinesWithPaths(item.items || [], `${currentPath} > ${grpName}`, defaultType, list);
       } else if (isBudgetLine(item)) {
-        list.push({ line: item, categoryPath: currentPath });
+        list.push({ line: item, defaultType, categoryPath: currentPath });
       }
     }
   }
@@ -3362,11 +3413,11 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       if (w.line.markedForRemoval) {
         continue;
       }
-      const lineType = w.line.type || 'EXPENSE';
-      const key = `${lineType}:${w.line.code}`;
+      const lineType = w.line.type || w.defaultType;
+      const key = this.getAmendmentLineKey(w.line.code, lineType);
       seenKeys.add(key);
       const orig = this.amendmentOriginalLinesMap.get(key);
-      const justification = this.amendmentJustifications[key] || this.amendmentJustifications[w.line.code] || '';
+      const justification = this.getAmendmentJustification(w.line.code, lineType);
 
       if (!orig) {
         // Newly added line
@@ -3386,7 +3437,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
           newAmount: proposed,
           deltaAmount: proposed,
           difference: proposed,
-          actualAmountAtTime: 0,
+          actualAmountAtTime: Number(w.line.actualAmount) || 0,
           explanation: justification,
           justification,
           categoryPath: w.categoryPath
@@ -3428,7 +3479,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     for (const [key, orig] of this.amendmentOriginalLinesMap.entries()) {
       if (!seenKeys.has(key)) {
         const current = Number(orig.plannedAmount) || 0;
-        const justification = this.amendmentJustifications[key] || this.amendmentJustifications[orig.code] || '';
+        const justification = this.getAmendmentJustification(orig.code, orig.type);
         diffItems.push({
           lineId: orig.lineId || orig.code,
           lineNumber: orig.lineNumber || '',
@@ -3461,10 +3512,84 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   private buildAmendmentSnapshot(): string {
+    const stripVolatileActuals = (cats: DynamicBudgetCategory[]) =>
+      JSON.parse(JSON.stringify(cats || []), (k, v) => {
+        if (
+          k === 'actualAmount' ||
+          k === 'variance' ||
+          k === 'executionPercentage' ||
+          k === 'totalActual' ||
+          k === 'subtotalActual' ||
+          k === 'totalActualRevenue' ||
+          k === 'totalActualExpense' ||
+          k === 'actualNetResult'
+        ) {
+          return undefined;
+        }
+        return v;
+      });
     return JSON.stringify({
-      categories: this.amendmentWorkingCategories || [],
+      categories: stripVolatileActuals(this.amendmentWorkingCategories || []),
       justifications: this.amendmentJustifications || {}
     });
+  }
+
+  private buildLiveActualsMap(budget: AnnualBudget | null | undefined): Map<string, number> {
+    const map = new Map<string, number>();
+    if (!budget) return map;
+    const collect = (cats: DynamicBudgetCategory[] | undefined) => {
+      const walk = (items: (DynamicBudgetGroup | BudgetLineItem)[] | undefined, defType: BudgetLineType) => {
+        for (const it of items || []) {
+          if (isBudgetLine(it) && it.code) {
+            const key = this.getAmendmentLineKey(it.code, it.type || defType);
+            map.set(key, Number(it.actualAmount) || 0);
+          } else if (isBudgetGroup(it)) {
+            walk(it.items, defType);
+          }
+        }
+      };
+      for (const c of cats || []) {
+        walk(c.revenues?.items, 'REVENUE');
+        walk(c.expenses?.items, 'EXPENSE');
+      }
+    };
+    collect(budget.categories || []);
+    if (budget.draftAmendment?.draftCategories?.length) {
+      collect(budget.draftAmendment.draftCategories);
+    }
+    return map;
+  }
+
+  private applyLiveActualsToWorkingCategories(
+    categories: DynamicBudgetCategory[],
+    actualsMap: Map<string, number>
+  ): void {
+    const walk = (items: (DynamicBudgetGroup | BudgetLineItem)[] | undefined, defType: BudgetLineType) => {
+      for (const it of items || []) {
+        if (isBudgetLine(it) && it.code) {
+          const key = this.getAmendmentLineKey(it.code, it.type || defType);
+          if (actualsMap.has(key)) {
+            it.actualAmount = actualsMap.get(key) || 0;
+          }
+        } else if (isBudgetGroup(it)) {
+          walk(it.items, defType);
+        }
+      }
+    };
+    for (const c of categories || []) {
+      walk(c.revenues?.items, 'REVENUE');
+      walk(c.expenses?.items, 'EXPENSE');
+    }
+  }
+
+  private syncAmendmentExecutionFromBudget(budget: AnnualBudget): void {
+    const freshOrigMap = this.buildLinesMap(budget.categories || []);
+    for (const [k, v] of freshOrigMap.entries()) {
+      this.amendmentOriginalLinesMap.set(k, v);
+    }
+    const actualsMap = this.buildLiveActualsMap(budget);
+    this.applyLiveActualsToWorkingCategories(this.amendmentWorkingCategories, actualsMap);
+    this.refreshWorkingAmendmentState();
   }
 
   private refreshWorkingAmendmentState(): void {
@@ -3483,17 +3608,37 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   async startOrContinueAmendment(): Promise<void> {
     if (!this.budget) return;
 
+    if (this.lastSyncedBudgetEpoch !== this.financesService.getDomainEpoch('BUDGET')) {
+      await this.loadBudget(this.budget.year, { silent: true, forceRefresh: true });
+      if (!this.budget) return;
+    }
+
     this.amendmentOriginalLinesMap = this.buildLinesMap(this.budget.categories || []);
 
     if (this.budget.draftAmendment && this.budget.draftAmendment.draftCategories?.length) {
       this.amendmentWorkingCategories = JSON.parse(JSON.stringify(this.budget.draftAmendment.draftCategories));
+      this.applyLiveActualsToWorkingCategories(
+        this.amendmentWorkingCategories,
+        this.buildLiveActualsMap(this.budget)
+      );
       this.amendmentJustifications = {};
       for (const it of this.budget.draftAmendment.itemsDiff || []) {
-        const c = it.budgetCode || it.lineCode;
-        if (c && (it.explanation || it.justification)) {
-          const key = it.type ? `${it.type}:${c}` : c;
-          this.amendmentJustifications[key] = it.explanation || it.justification || '';
-          this.amendmentJustifications[c] = it.explanation || it.justification || '';
+        const c = (it.budgetCode || it.lineCode || '').trim();
+        const just = (it.explanation || it.justification || '').trim();
+        if (!c || !just) continue;
+        if (it.type === 'REVENUE' || it.type === 'EXPENSE') {
+          this.setAmendmentJustification(c, it.type, just);
+        } else {
+          // Legacy fallback only when saved diff item had no explicit type
+          const revKey = this.getAmendmentLineKey(c, 'REVENUE');
+          const expKey = this.getAmendmentLineKey(c, 'EXPENSE');
+          const inRev = this.amendmentOriginalLinesMap.has(revKey);
+          const inExp = this.amendmentOriginalLinesMap.has(expKey);
+          if (inRev && !inExp && !this.amendmentJustifications[revKey]) {
+            this.amendmentJustifications[revKey] = just;
+          } else if (inExp && !inRev && !this.amendmentJustifications[expKey]) {
+            this.amendmentJustifications[expKey] = just;
+          }
         }
       }
     } else {
@@ -3527,6 +3672,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       const updated = await this.financesService.saveAmendmentDraft(this.budget.year, draft, this.budget);
       this.budget = updated;
       this.budget.draftAmendment = updated.draftAmendment || draft;
+      this.syncAmendmentExecutionFromBudget(updated);
       this.amendmentSavedSnapshot = this.buildAmendmentSnapshot();
       if (!silent) {
         const toast = await this.toastCtrl.create({
@@ -3687,50 +3833,19 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
 
   async openExportAmendmentDraftModal(): Promise<void> {
     if (!this.budget || !this.stateService.canExport) return;
-    const alert = await this.alertCtrl.create({
-      header: this.translate.instant('FINANCES.BUDGET.EXPORT_AMENDMENT_DRAFT_TITLE'),
-      message: this.translate.instant('FINANCES.BUDGET.EXPORT_AMENDMENT_DRAFT_DESC'),
-      buttons: [
-        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
-        {
-          text: this.translate.instant('FINANCES.BUDGET.EXPORT_PDF_BTN'),
-          handler: () => {
-            this.exportAmendmentDraft('PDF');
-          }
-        },
-        {
-          text: this.translate.instant('FINANCES.BUDGET.EXPORT_CSV_BTN'),
-          handler: () => {
-            void this.exportAmendmentDraft('XLSX');
-          }
+    const modal = await this.modalCtrl.create({
+      component: BudgetExportModalComponent,
+      componentProps: {
+        budget: this.budget,
+        year: this.budget.year || this.stateService.activeYear,
+        amendmentDraft: {
+          itemsDiff: this.amendmentItemsDiff,
+          draftCategories: this.amendmentWorkingCategories,
+          description: this.budget.draftAmendment?.description
         }
-      ]
+      }
     });
-    await alert.present();
-  }
-
-  async exportAmendmentDraft(format: 'PDF' | 'XLSX'): Promise<void> {
-    if (!this.budget || !this.stateService.canExport) return;
-    const isEn = this.app.currentLanguage === 'en';
-
-    const options: AmendmentDraftExportOptions = {
-      language: isEn ? 'en' : 'pl',
-      organisationNamePl: this.app.getBudgetOrganisation('pl'),
-      organisationNameEn: this.app.getBudgetOrganisation('en'),
-      logoUrl: this.app.getOrganisationLogo(),
-      description: this.budget.draftAmendment?.description,
-      dateFormat: this.app.dateFormat,
-      numberFormatMode: this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD',
-      draftCategories: this.amendmentWorkingCategories
-    };
-
-    if (format === 'PDF') {
-      const html = generateAmendmentDraftHtmlReport(this.budget, this.amendmentItemsDiff, options);
-      openPrintablePdf(html);
-    } else {
-      const { buffer, filename } = await generateAmendmentDraftXlsxBuffer(this.budget, this.amendmentItemsDiff, options);
-      downloadXlsxFile(buffer, filename);
-    }
+    await modal.present();
   }
 
   onDesktopHistoryBudgetUpdated(updated: AnnualBudget): void {
@@ -3763,6 +3878,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         if (!canSwitch) return;
       }
       this.highlightedLineCode = null;
+      this.highlightedLineType = null;
       this.desktopDrawerMode = 'VERSION_HISTORY';
       return;
     }
