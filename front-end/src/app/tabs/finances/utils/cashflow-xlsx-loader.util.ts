@@ -14,6 +14,7 @@ import {
   fetchNbpEurRateBeforeDate
 } from '../subtabs/budget/budget-export.util';
 import { FullCashflowXlsxInput, generateFullCashflowXlsxBuffer } from './cashflow-xlsx-export.util';
+import { retryAsync, runWithConcurrencyLimit } from './async-queue.util';
 
 export interface LoadAndGenerateCashflowXlsxParams {
   financesService: FinancesService;
@@ -28,20 +29,13 @@ export interface LoadAndGenerateCashflowXlsxParams {
 }
 
 async function withRetry<T>(label: string, fn: () => Promise<T>, attempts = 3): Promise<T> {
-  let lastErr: any;
-  for (let i = 0; i < attempts; i++) {
-    try {
-      return await fn();
-    } catch (err) {
-      lastErr = err;
-      if (i < attempts - 1) {
-        await new Promise((res) => setTimeout(res, 250 * (i + 1)));
-      }
-    }
+  try {
+    return await retryAsync(fn, { attempts, baseDelayMs: 250, maxDelayMs: 1200 });
+  } catch (lastErr: any) {
+    const msg = lastErr?.message || String(lastErr || 'Unknown error');
+    console.error(`[cashflow-xlsx-loader] Failed loading "${label}":`, lastErr);
+    throw new Error(`Nie udało się pobrać danych (${label}): ${msg}`);
   }
-  const msg = lastErr?.message || String(lastErr || 'Unknown error');
-  console.error(`[cashflow-xlsx-loader] Failed loading "${label}":`, lastErr);
-  throw new Error(`Nie udało się pobrać danych (${label}): ${msg}`);
 }
 
 async function loadAllTransactionsWithFallback(
@@ -96,20 +90,6 @@ async function loadAllDocumentsWithFallback(
     }
     return Array.from(byId.values());
   }
-}
-
-async function runWithConcurrencyLimit<T>(tasks: Array<() => Promise<T>>, concurrency = 3): Promise<T[]> {
-  const results: T[] = new Array(tasks.length);
-  let nextIndex = 0;
-  const worker = async () => {
-    while (nextIndex < tasks.length) {
-      const idx = nextIndex++;
-      results[idx] = await tasks[idx]();
-    }
-  };
-  const workers = Array.from({ length: Math.min(concurrency, tasks.length) }, () => worker());
-  await Promise.all(workers);
-  return results;
 }
 
 /**
