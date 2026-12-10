@@ -66,8 +66,12 @@ export function parseOcrLocaleNumber(raw: string | number | null | undefined): n
 
 /**
  * Extracts and normalizes a calendar date into ISO YYYY-MM-DD from OCR text.
+ * Set `allowSpaceSeparator: true` for faded thermal receipts where hyphens/dots dropped into spaces ("27 03 2026").
  */
-export function extractOcrIsoDate(raw: string | undefined): string | null {
+export function extractOcrIsoDate(
+  raw: string | undefined,
+  options?: { allowSpaceSeparator?: boolean }
+): string | null {
   const s = String(raw || '').trim();
   if (!s) return null;
 
@@ -89,6 +93,16 @@ export function extractOcrIsoDate(raw: string | undefined): string | null {
     return `${y}-${m}-${d}`;
   }
 
+  if (options?.allowSpaceSeparator) {
+    const spaceMatch = s.match(/\b(0?[1-9]|[12]\d|3[01])[-./\s]+(0?[1-9]|1[0-2])[-./\s]+((?:19|20)\d{2})\b/);
+    if (spaceMatch) {
+      const d = spaceMatch[1].padStart(2, '0');
+      const m = spaceMatch[2].padStart(2, '0');
+      const y = spaceMatch[3];
+      return `${y}-${m}-${d}`;
+    }
+  }
+
   return null;
 }
 
@@ -96,10 +110,12 @@ export function extractOcrIsoDate(raw: string | undefined): string | null {
  * Extracts and normalizes a numeric monetary amount (supports currency suffixes like "1 234,56 PLN").
  */
 export function extractOcrAmount(raw: string | undefined): number | null {
-  const s = String(raw || '').trim();
+  const s = String(raw || '')
+    .replace(/[\u2212\u2013\u2014]/g, '-')
+    .trim();
   if (!s) return null;
 
-  // Look for signed number token first (handles "Razem: 1 234,56 PLN")
+  // Look for signed number token first (handles "Razem: 1 234,56 PLN" and "-50,00 PLN")
   const match = s.match(/[-+]?\d[\d\s\u00a0.,]*\d|[-+]?\d/);
   if (!match) return null;
 
@@ -245,6 +261,12 @@ const STANDALONE_LABEL_PHRASES = new Set([
   'kwota netto',
   'kwota vat',
   'kwota podatku',
+  'suma ptu',
+  'razem ptu',
+  'kwota ptu',
+  'sprzedaz brutto',
+  'nr raportu',
+  'raport nr',
   'kwota',
   'brutto',
   'netto',
@@ -288,10 +310,10 @@ const STANDALONE_LABEL_PHRASES = new Set([
 ]);
 
 const KNOWN_COLON_LABEL_START_RE =
-  /^(?:nazwa|sprzedawca|nabywca|wystawca|wystawi[łl](?:\(a\))?|odebra[łl](?:\(a\))?|odbiorca|płatnik|platnik|kontrahent|firma|adres|opis|treść|tresc|tytuł|tytul|dotyczy|przedmiot|numer\s+|nr\s+|faktura\s+|ksef|nip|vat\s*(?:id|number|no)|tax\s*(?:id|number)|prefiks\s+|data\s+|termin\s+|metoda\s+|forma\s+|sposób\s+|sposob\s+|informacja\s+o\s+|miejsce\s+|kod\s+waluty|razem|suma|do\s+zapłaty|do\s+zaplaty|wartość\s+|wartosc\s+|kwota|brutto|netto|słownie(?:\s+do\s+zap[łl]aty)?|slownie(?:\s+do\s+zaplaty)?|na\s+rachunek|iban|bic\/swift|ing\s+bank|wise\s+bank|to\s+pay|invoice|issue|sale|due|payment|seller|buyer|issuer|recipient|contractor|total|description)/i;
+  /^(?:nazwa|sprzedawca|nabywca|wystawca|wystawi[łl](?:\(a\))?|odebra[łl](?:\(a\))?|odbiorca|płatnik|platnik|kontrahent|firma|adres|opis|treść|tresc|tytuł|tytul|dotyczy|przedmiot|numer\s+|nr\s+|faktura\s+|ksef|nip|vat\s*(?:id|number|no)|tax\s*(?:id|number)|prefiks\s+|data\s+|rozpocz[eę]ci[ea]\s+|zako[nń]czeni[ea]\s+|termin\s+|metoda\s+|forma\s+|sposób\s+|sposob\s+|informacja\s+o\s+|miejsce\s+|kod\s+waluty|razem|suma|sprzeda[zż]\s+|kwota\s+ptu|do\s+zapłaty|do\s+zaplaty|wartość\s+|wartosc\s+|kwota|brutto|netto|słownie(?:\s+do\s+zap[łl]aty)?|slownie(?:\s+do\s+zaplaty)?|na\s+rachunek|iban|bic\/swift|ing\s+bank|wise\s+bank|to\s+pay|invoice|issue|sale|due|payment|seller|buyer|issuer|recipient|contractor|total|description)/i;
 
 const LEADING_INLINE_LABEL_RE =
-  /^(?:z\s+dnia|do\s+dnia|w\s+dniu|nazwa(?:\s+(?:firmy|skrócona|skrocona|towaru(?:\s+lub\s+usługi|\s+lub\s+uslugi)?|usługi|uslugi))?|sprzedawca|nabywca|wystawca|wystawił(?:\(a\))?|wystawil(?:\(a\))?|odebrał(?:\(a\))?|odebral(?:\(a\))?|odbiorca|płatnik|platnik|kontrahent|firma|adres|opis|treść|tresc|tytuł|tytul|dotyczy|przedmiot|numer\s+faktury|nr\s+faktury|faktura(?:\s+vat)?(?:\s+koryguj[aą]ca)?\s*nr\.?|faktura(?:\s+vat)?(?:\s+koryguj[aą]ca)?(?=\s+(?:[A-Z]{1,6}\s+\d|\S*\d))|nr\s+dokumentu|numer\s+dokumentu|nr\s+ksef|numer\s+ksef|data\s+nadania\s+numeru\s+ksef|numer\s+eori|prefiks\s+vat|ksef|nip|vat\s*(?:id|number|no\.?)|tax\s*(?:id|number)|data\s+wystawienia|data\s+sprzedaży|data\s+sprzedazy|data\s+zapłaty|data\s+zaplaty|termin\s+płatności|termin\s+platnosci|data\s+płatności|data\s+platnosci|metoda\s+płatności|metoda\s+platnosci|forma\s+płatności|forma\s+platnosci|informacja\s+o\s+płatności|informacja\s+o\s+platnosci|miejsce\s+wystawienia|kod\s+waluty|razem(?:\s+do\s+zapłaty|\s+do\s+zaplaty)?|suma|do\s+zapłaty|do\s+zaplaty|kwota\s+należności\s+ogółem|kwota\s+naleznosci\s+ogolem|wartość\s+(?:netto|brutto)|wartosc\s+(?:netto|brutto)|kwota(?:\s+(?:netto|brutto|vat|podatku))?|brutto|netto|vat|słownie(?:\s+do\s+zap[łl]aty)?|slownie(?:\s+do\s+zaplaty)?|na\s+rachunek|nr\s+rachunku(?:\s+bankowego)?|nr\s+konta|iban|bic\/swift|ing\s+bank|wise\s+bank|to\s+pay|invoice\s*(?:number|n[°ºo]\.?)|issue\s+date|sale\s+date|due\s+date|seller|buyer|issuer|recipient|contractor|total|description)\s*(?::\s*|\s+(?=[A-Z0-9ĄĆĘŁŃÓŚŹŻ]))/i;
+  /^(?:z\s+dnia|do\s+dnia|w\s+dniu|nazwa(?:\s+(?:firmy|skrócona|skrocona|towaru(?:\s+lub\s+usługi|\s+lub\s+uslugi)?|usługi|uslugi))?|sprzedawca|nabywca|wystawca|wystawił(?:\(a\))?|wystawil(?:\(a\))?|odebrał(?:\(a\))?|odebral(?:\(a\))?|odbiorca|płatnik|platnik|kontrahent|firma|adres|opis|treść|tresc|tytuł|tytul|dotyczy|przedmiot|numer\s+faktury|nr\s+faktury|nr\.?\s+raportu|faktura(?:\s+vat)?(?:\s+koryguj[aą]ca)?\s*nr\.?|faktura(?:\s+vat)?(?:\s+koryguj[aą]ca)?(?=\s+(?:[A-Z]{1,6}\s+\d|\S*\d))|nr\s+dokumentu|numer\s+dokumentu|nr\s+ksef|numer\s+ksef|data\s+nadania\s+numeru\s+ksef|numer\s+eori|prefiks\s+vat|ksef|nip|vat\s*(?:id|number|no\.?)|tax\s*(?:id|number)|data\s+wystawienia|data\s+sprzedaży|data\s+sprzedazy|rozpocz[eę]ci[ea]\s+sprzeda[zż]y|zako[nń]czeni[ea]\s+sprzeda[zż]y|data\s+zapłaty|data\s+zaplaty|termin\s+płatności|termin\s+platnosci|data\s+płatności|data\s+platnosci|metoda\s+płatności|metoda\s+platnosci|forma\s+płatności|forma\s+platnosci|informacja\s+o\s+płatności|informacja\s+o\s+platnosci|miejsce\s+wystawienia|kod\s+waluty|razem(?:\s+do\s+zapłaty|\s+do\s+zaplaty)?|suma\s+ptu|suma|do\s+zapłaty|do\s+zaplaty|kwota\s+należności\s+ogółem|kwota\s+naleznosci\s+ogolem|wartość\s+(?:netto|brutto)|wartosc\s+(?:netto|brutto)|sprzeda[zż]\s+brutto|kwota(?:\s+(?:netto|brutto|vat|podatku|ptu\s*[a-d]))?|brutto|netto|vat|słownie(?:\s+do\s+zap[łl]aty)?|slownie(?:\s+do\s+zaplaty)?|na\s+rachunek|nr\s+rachunku(?:\s+bankowego)?|nr\s+konta|iban|bic\/swift|ing\s+bank|wise\s+bank|to\s+pay|invoice\s*(?:number|n[°ºo]\.?)|issue\s+date|sale\s+date|due\s+date|seller|buyer|issuer|recipient|contractor|total|description)\s*(?::\s*|\s+(?=[A-Z0-9ĄĆĘŁŃÓŚŹŻ]))/i;
 
 function normalizeLabelCheck(text: string): string {
   return String(text || '')
@@ -660,7 +682,7 @@ export function isOcrTokenRelevantForFieldKind(
     if (/^[A-Za-z]{1,6}\s+\d+(?:\/[A-Za-z0-9-]+)+$/.test(raw.trim())) return true;
     if (/[A-Za-z0-9]+\/\d+|\d+\/[A-Za-z0-9]+/.test(raw) && !/\s{1,}/.test(raw.trim())) return true;
     if (/^[A-Za-z0-9]{1,8}[-/][A-Za-z0-9/-]{2,20}$/.test(raw) && /\d/.test(raw)) return true;
-    if (/^\d{5,9}$/.test(raw)) return true;
+    if (/^\d{5,9}$/.test(raw) || /^0\d{3,8}$/.test(raw)) return true;
     return false;
   }
 
@@ -747,7 +769,7 @@ export interface ExtractedDocumentDraftResult {
   warnings: string[];
 }
 
-interface PositionedSegment {
+export interface PositionedSegment {
   page: number;
   rowIndex: number;
   text: string;
@@ -813,7 +835,7 @@ function splitRowSegments(row: SimpleOcrToken[]): SimpleOcrToken[][] {
   return chunks;
 }
 
-function buildOrderedSegments(tokens: SimpleOcrToken[]): PositionedSegment[] {
+export function buildOrderedSegments(tokens: SimpleOcrToken[]): PositionedSegment[] {
   const byPage = new Map<number, SimpleOcrToken[]>();
   for (const t of tokens || []) {
     if (!t || !(t.text || '').trim()) continue;
@@ -1591,7 +1613,7 @@ export function extractDocumentDraftFromOcrTokens(
     const isStrongGross = /(?:razem\s+do\s+zap[łl]aty|do\s+zap[łl]aty|kwota\s+nale[zż]no[sś]ci\s+og[oó][łl]em|grand\s+total|amount\s+due|total\s+to\s+pay)/i.test(t);
     const isMediumGross =
       !/(?:netto|net\b|vat\b|podatku)/i.test(t) &&
-      /(?:warto[sś][cć]\s+brutto|razem\s+brutto|kwota\s+brutto|razem(?:\s*:|\s+\d)|suma\s*:|total\s*:|og[oó][łl]em|obci[aą][zż]yli[sś]my|kwota\s+noty)/i.test(
+      /(?:warto[sś][cć]\s+brutto|razem\s+brutto|kwota\s+brutto|sprzeda[zż]\s+brutto|razem(?:\s*:|\s+\d)|suma\s*:|total\s*:|og[oó][łl]em|obci[aą][zż]yli[sś]my|kwota\s+noty)/i.test(
         t
       );
 
@@ -1618,7 +1640,7 @@ export function extractDocumentDraftFromOcrTokens(
 
     if (
       draftFields.vatAmount === undefined &&
-      /(?:razem\s+vat|kwota\s+vat|warto[sś][cć]\s+vat|podatek\s+vat|vat\s+amount|tax\s+amount)/i.test(t)
+      /(?:razem\s+vat|kwota\s+vat|warto[sś][cć]\s+vat|podatek\s+vat|suma\s+ptu|razem\s+ptu|vat\s+amount|tax\s+amount)/i.test(t)
     ) {
       const vat = extractRowRightmostAmount(i);
       if (vat !== null) {

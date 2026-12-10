@@ -19,12 +19,15 @@ export interface RunDocumentOcrParams {
   forceRefresh?: boolean;
   jobId?: string;
   maxAsyncWaitMs?: number;
+  throttleRetryBaseMs?: number;
   s3Client?: S3Client;
   textractClient?: TextractClient;
 }
 
 const POLL_INTERVAL_MS = 900;
 const MAX_ASYNC_WAIT_MS = 45000;
+const DEFAULT_THROTTLE_RETRY_BASE_MS = 400;
+const MAX_THROTTLE_RETRIES = 3;
 
 function round4(n: number): number {
   return Math.round(n * 10000) / 10000;
@@ -125,17 +128,57 @@ async function sleepMs(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function isRetryableTextractThrottleError(err: any): boolean {
+  const code = String(err?.name || err?.Code || err?.code || '');
+  const httpStatus = Number(err?.$metadata?.httpStatusCode || err?.statusCode || 0);
+  return (
+    httpStatus === 429 ||
+    code === 'ThrottlingException' ||
+    code === 'ProvisionedThroughputExceededException' ||
+    code === 'LimitExceededException' ||
+    code === 'TooManyRequestsException'
+  );
+}
+
+async function sendTextractWithRetry<T = any>(
+  textract: TextractClient,
+  cmd: any,
+  retryBaseMs: number = DEFAULT_THROTTLE_RETRY_BASE_MS
+): Promise<T> {
+  let attempt = 0;
+  while (true) {
+    try {
+      return (await textract.send(cmd)) as T;
+    } catch (err: any) {
+      if (!isRetryableTextractThrottleError(err) || attempt >= MAX_THROTTLE_RETRIES) {
+        throw err;
+      }
+      const jitter = Math.round(Math.random() * Math.max(20, retryBaseMs * 0.35));
+      const delayMs = retryBaseMs * Math.pow(2, attempt) + jitter;
+      attempt++;
+      if (delayMs > 0) {
+        await sleepMs(delayMs);
+      }
+    }
+  }
+}
+
 async function pollMultiPagePdfWithTextract(
   textract: TextractClient,
   jobId: string,
-  maxWaitMs: number
+  maxWaitMs: number,
+  retryBaseMs: number = DEFAULT_THROTTLE_RETRY_BASE_MS
 ): Promise<{ blocks?: Block[]; jobId: string }> {
   const deadline = Date.now() + maxWaitMs;
   const allBlocks: Block[] = [];
 
   do {
     await sleepMs(POLL_INTERVAL_MS);
-    const firstPage = await textract.send(new GetDocumentTextDetectionCommand({ JobId: jobId }));
+    const firstPage = await sendTextractWithRetry(
+      textract,
+      new GetDocumentTextDetectionCommand({ JobId: jobId }),
+      retryBaseMs
+    );
     const status = firstPage.JobStatus;
 
     if (status === 'IN_PROGRESS') continue;
@@ -151,8 +194,10 @@ async function pollMultiPagePdfWithTextract(
     }
     let nextToken = firstPage.NextToken;
     while (nextToken) {
-      const nextPage = await textract.send(
-        new GetDocumentTextDetectionCommand({ JobId: jobId, NextToken: nextToken })
+      const nextPage = await sendTextractWithRetry(
+        textract,
+        new GetDocumentTextDetectionCommand({ JobId: jobId, NextToken: nextToken }),
+        retryBaseMs
       );
       if (nextPage.Blocks?.length) {
         allBlocks.push(...nextPage.Blocks);
@@ -191,6 +236,8 @@ export async function runDocumentAttachmentOcr(params: RunDocumentOcrParams): Pr
   const textractClient = params.textractClient || new TextractClient({});
   const cacheKey = params.existingOcrS3Key ? validateOcrS3Key(params.existingOcrS3Key) : buildOcrCacheKey(s3Key);
   const maxWaitMs = params.maxAsyncWaitMs !== undefined ? Math.max(0, params.maxAsyncWaitMs) : MAX_ASYNC_WAIT_MS;
+  const retryBaseMs =
+    params.throttleRetryBaseMs !== undefined ? Math.max(0, params.throttleRetryBaseMs) : DEFAULT_THROTTLE_RETRY_BASE_MS;
 
   if (!params.forceRefresh && !params.jobId) {
     const cached = await readCachedOcrJson(s3Client, params.bucket, cacheKey);
@@ -201,17 +248,19 @@ export async function runDocumentAttachmentOcr(params: RunDocumentOcrParams): Pr
   const isPdf = isPdfAttachmentHint(params.fileName, params.contentType, s3Key);
 
   if (params.jobId) {
-    const polled = await pollMultiPagePdfWithTextract(textractClient, params.jobId, maxWaitMs);
+    const polled = await pollMultiPagePdfWithTextract(textractClient, params.jobId, maxWaitMs, retryBaseMs);
     if (!polled.blocks) {
       return buildInProgressOcrResult(s3Key, polled.jobId, params.fileId);
     }
     blocks = polled.blocks;
   } else {
     try {
-      const syncRes = await textractClient.send(
+      const syncRes = await sendTextractWithRetry(
+        textractClient,
         new DetectDocumentTextCommand({
           Document: { S3Object: { Bucket: params.bucket, Name: s3Key } }
-        })
+        }),
+        retryBaseMs
       );
       blocks = syncRes.Blocks || [];
     } catch (err: any) {
@@ -221,16 +270,18 @@ export async function runDocumentAttachmentOcr(params: RunDocumentOcrParams): Pr
       if (!shouldFallbackAsync) {
         throw err;
       }
-      const start = await textractClient.send(
+      const start = await sendTextractWithRetry(
+        textractClient,
         new StartDocumentTextDetectionCommand({
           DocumentLocation: { S3Object: { Bucket: params.bucket, Name: s3Key } }
-        })
+        }),
+        retryBaseMs
       );
       const jobId = start.JobId;
       if (!jobId) {
         throw new HandledError('AWS Textract did not return a JobId');
       }
-      const polled = await pollMultiPagePdfWithTextract(textractClient, jobId, maxWaitMs);
+      const polled = await pollMultiPagePdfWithTextract(textractClient, jobId, maxWaitMs, retryBaseMs);
       if (!polled.blocks) {
         return buildInProgressOcrResult(s3Key, polled.jobId, params.fileId);
       }

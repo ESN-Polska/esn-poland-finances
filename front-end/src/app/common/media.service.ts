@@ -110,8 +110,6 @@ export class MediaService {
     if (!putRes.ok) {
       throw new Error(`Upload to storage failed (${putRes.status} ${putRes.statusText})`);
     }
-    // Brief pause to allow S3 object visibility
-    await new Promise(resolve => setTimeout(resolve, 1500));
     const resolvedUrl = options?.isPublic
       ? res.cdnUrl || res.url
       : res.getUrl || res.cdnUrl || res.url;

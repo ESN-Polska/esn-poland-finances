@@ -26,13 +26,25 @@
         </span>
 
         <button
-          *ngIf="ocrError && !isRunningOcr && canEdit && isTextractSupported(att)"
+          *ngIf="!isRunningOcr && canEdit && isTextractSupported(att)"
           type="button"
-          class="ocrRunBtn"
-          (click)="runTextractOcr(false)"
+          [class]="ocrError ? 'ocrRunBtn' : 'ocrActionBtn'"
+          (click)="runTextractOcr(true)"
+          [title]="'FINANCES.DOCUMENTS.OCR_RELAUNCH_TOOLTIP' | translate"
         >
           <ion-icon name="refresh-outline"></ion-icon>
           <span>{{ 'FINANCES.DOCUMENTS.OCR_RETRY_BTN' | translate }}</span>
+        </button>
+
+        <button
+          *ngIf="allowAutoFillFromOcr && !isRunningOcr && canEdit && (!!ocrResult?.tokens?.length || isTextractSupported(att))"
+          type="button"
+          class="ocrActionBtn"
+          (click)="triggerAutoFillFromOcr()"
+          [title]="'FINANCES.DOCUMENTS.OCR_AUTO_FILL_TOOLTIP' | translate"
+        >
+          <ion-icon name="sparkles-outline"></ion-icon>
+          <span>{{ 'FINANCES.DOCUMENTS.OCR_AUTO_FILL_BTN' | translate }}</span>
         </button>
 
         <button
@@ -353,9 +365,9 @@
                       <th>{{ 'FINANCES.DOCUMENTS.XML_COL_ITEM' | translate }}</th>
                       <th class="num">{{ 'FINANCES.DOCUMENTS.XML_COL_QTY' | translate }}</th>
                       <th class="num">{{ 'FINANCES.DOCUMENTS.XML_COL_PRICE' | translate }}</th>
-                      <th class="num">{{ 'FINANCES.DOCUMENTS.XML_COL_NET' | translate }}</th>
-                      <th class="num">{{ 'FINANCES.DOCUMENTS.XML_COL_VAT' | translate }}</th>
-                      <th class="num">{{ 'FINANCES.DOCUMENTS.XML_COL_GROSS' | translate }}</th>
+                      <th class="num">{{ 'COMMON.NET' | translate }}</th>
+                      <th class="num">{{ 'FINANCES.DOCUMENTS.COL_VAT' | translate }}</th>
+                      <th class="num">{{ 'COMMON.GROSS' | translate }}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -397,7 +409,7 @@
             <div class="ksefFooterGrid">
               <div class="ksefTotalsBox">
                 <div class="totItem" *ngIf="ksef.netTotal">
-                  <span>{{ 'FINANCES.DOCUMENTS.XML_COL_NET' | translate }}</span>
+                  <span>{{ 'COMMON.NET' | translate }}</span>
                   <button
                     type="button"
                     class="xmlClickableVal"
@@ -409,7 +421,7 @@
                   </button>
                 </div>
                 <div class="totItem" *ngIf="ksef.vatTotal">
-                  <span>{{ 'FINANCES.DOCUMENTS.XML_COL_VAT' | translate }}</span>
+                  <span>{{ 'FINANCES.DOCUMENTS.COL_VAT' | translate }}</span>
                   <button
                     type="button"
                     class="xmlClickableVal"

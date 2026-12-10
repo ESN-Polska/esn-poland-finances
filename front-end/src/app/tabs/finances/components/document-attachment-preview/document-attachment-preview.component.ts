@@ -60,11 +60,13 @@ export class DocumentAttachmentPreviewComponent implements AfterViewInit, OnChan
   @Input() canEdit: boolean = false;
   @Input() activeTargetLabel: string = '';
   @Input() activeTargetKind: OcrTargetFieldKind | null = null;
+  @Input() allowAutoFillFromOcr: boolean = false;
 
   @Output() switchToTable = new EventEmitter<void>();
   @Output() uploadRequested = new EventEmitter<File>();
   @Output() ocrTextClicked = new EventEmitter<{ text: string; append: boolean }>();
   @Output() attachmentOcrCached = new EventEmitter<{ s3Key: string; ocrS3Key: string }>();
+  @Output() autoFillFromOcrRequested = new EventEmitter<{ tokens: DocumentOcrToken[]; source: string }>();
 
   public selectedIndex: number = 0;
   public safePdfUrl: SafeResourceUrl | null = null;
@@ -98,6 +100,7 @@ export class DocumentAttachmentPreviewComponent implements AfterViewInit, OnChan
   private xmlPreviewCache = new Map<string, ParsedXmlPreview>();
   private contextTokensByPage = new Map<number, DocumentOcrToken[]>();
   private retriedImageKeys = new Set<string>();
+  private prevAttachmentKeys: string[] = [];
 
   public get resolvedContextType(): AttachmentContextType | undefined {
     return this.contextType || (this.documentId ? 'document' : undefined);
@@ -127,7 +130,8 @@ export class DocumentAttachmentPreviewComponent implements AfterViewInit, OnChan
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['attachments']) {
-      this.syncSelectionAfterChange();
+      const sameOwner = !changes['documentId'] && !changes['contextId'];
+      this.syncSelectionAfterChange(sameOwner);
     }
   }
 
@@ -335,13 +339,16 @@ export class DocumentAttachmentPreviewComponent implements AfterViewInit, OnChan
     }
   }
 
-  public async runTextractOcr(forceRefresh: boolean = false): Promise<void> {
+  public async runTextractOcr(forceRefresh: boolean = false): Promise<DocumentOcrResult | null> {
     const att = this.selectedAttachment;
-    if (!att?.s3Key || !this.canEdit || this.isRunningOcr) return;
+    if (!att?.s3Key || !this.canEdit || this.isRunningOcr) return null;
 
     const seq = this.renderSeq;
     this.isRunningOcr = true;
     this.ocrError = false;
+    if (forceRefresh) {
+      this.ocrResultCache.delete(att.s3Key);
+    }
     try {
       const res = await this.financesService.runAttachmentOcr({
         docId: this.documentId,
@@ -359,11 +366,21 @@ export class DocumentAttachmentPreviewComponent implements AfterViewInit, OnChan
         att.ocrS3Key = res.ocrS3Key;
         this.attachmentOcrCached.emit({ s3Key: att.s3Key, ocrS3Key: res.ocrS3Key });
       }
-      if (seq !== this.renderSeq) return;
+      if (seq !== this.renderSeq) return null;
 
       this.setActiveOcrResult(res);
+      this.showOcrOverlay = true;
+      if (forceRefresh) {
+        const toast = await this.toastCtrl.create({
+          message: this.translate.instant('FINANCES.DOCUMENTS.OCR_RELAUNCH_SUCCESS'),
+          duration: 2200,
+          color: 'success'
+        });
+        await toast.present();
+      }
+      return res;
     } catch (err: any) {
-      if (seq !== this.renderSeq) return;
+      if (seq !== this.renderSeq) return null;
       this.ocrError = true;
       const toast = await this.toastCtrl.create({
         message: err?.message || this.translate.instant('FINANCES.DOCUMENTS.OCR_ERROR'),
@@ -371,10 +388,31 @@ export class DocumentAttachmentPreviewComponent implements AfterViewInit, OnChan
         color: 'danger'
       });
       await toast.present();
+      return null;
     } finally {
       if (seq === this.renderSeq) {
         this.isRunningOcr = false;
       }
+    }
+  }
+
+  public async triggerAutoFillFromOcr(): Promise<void> {
+    if (!this.canEdit || !this.allowAutoFillFromOcr || this.isRunningOcr) return;
+    if (this.ocrResult?.tokens?.length) {
+      this.autoFillFromOcrRequested.emit({
+        tokens: this.ocrResult.tokens,
+        source: this.ocrResult.source || 'PDF_TEXT'
+      });
+      return;
+    }
+    const att = this.selectedAttachment;
+    if (!att || !this.isTextractSupported(att)) return;
+    const res = await this.runTextractOcr(false);
+    if (res?.tokens?.length) {
+      this.autoFillFromOcrRequested.emit({
+        tokens: res.tokens,
+        source: res.source || 'TEXTRACT'
+      });
     }
   }
 
@@ -388,8 +426,21 @@ export class DocumentAttachmentPreviewComponent implements AfterViewInit, OnChan
     }
   }
 
-  private syncSelectionAfterChange(): void {
+  private syncSelectionAfterChange(sameOwner: boolean = false): void {
     const list = this.attachments || [];
+    const nextKeys = list.map((a) => a.s3Key || a.url || '');
+    const prevKeys = this.prevAttachmentKeys;
+    const isUnchangedNonEmptyList =
+      sameOwner &&
+      this.renderSeq > 0 &&
+      nextKeys.length > 0 &&
+      nextKeys.length === prevKeys.length &&
+      nextKeys.every((k, i) => Boolean(k) && k === prevKeys[i]);
+    if (isUnchangedNonEmptyList) {
+      return;
+    }
+    this.prevAttachmentKeys = nextKeys;
+
     if (list.length === 0) {
       this.selectedIndex = 0;
       this.safePdfUrl = null;
@@ -398,6 +449,21 @@ export class DocumentAttachmentPreviewComponent implements AfterViewInit, OnChan
       this.setActiveOcrResult(null);
       this.ocrError = false;
       return;
+    }
+
+    // If a new attachment was appended to the same document, auto-select the newly added file
+    if (sameOwner && prevKeys.length > 0 && list.length > prevKeys.length) {
+      const prevSet = new Set(prevKeys.filter(Boolean));
+      const allPrevStillPresent = prevKeys.every((k) => !k || nextKeys.includes(k));
+      if (allPrevStillPresent) {
+        const newlyAddedIdx = nextKeys.findIndex((k) => k && !prevSet.has(k));
+        if (newlyAddedIdx >= 0) {
+          this.selectedIndex = newlyAddedIdx;
+          this.zoomPct = 100;
+          void this.loadSelectedAttachmentView();
+          return;
+        }
+      }
     }
 
     const prevKey = this.selectedAttachment?.s3Key || this.selectedAttachment?.url;

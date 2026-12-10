@@ -67,7 +67,15 @@ export function subledgerContainsS3Key(item: any, s3Key: string): boolean {
 
 export function fiscalReportContainsS3Key(report: any, s3Key: string): boolean {
   if (!report || !s3Key) return false;
-  return report.reportAttachment?.s3Key === s3Key;
+  if (report.reportAttachment?.s3Key === s3Key || report.reportAttachment?.ocrS3Key === s3Key) {
+    return true;
+  }
+  return (
+    Array.isArray(report.dailyReports) &&
+    report.dailyReports.some(
+      (dr: any) => dr?.reportAttachment?.s3Key === s3Key || dr?.reportAttachment?.ocrS3Key === s3Key
+    )
+  );
 }
 
 export function closedYearsContainS3Key(configurations: Configurations | undefined, s3Key: string): boolean {
@@ -185,6 +193,10 @@ export function extractRecordAttachmentItems(record: any): Array<{ s3Key?: strin
   for (const m of record.months || []) {
     pushAtt(m?.plnStatementAttachment);
     pushAtt(m?.eurStatementAttachment);
+  }
+
+  for (const dr of record.dailyReports || []) {
+    pushAtt(dr?.reportAttachment);
   }
 
   // Configuration records store both structured closedYears attachments and URL links

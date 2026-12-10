@@ -336,7 +336,14 @@ class MediaRC extends ResourceController {
         this.returnStatusCode = 404;
         throw new HandledError('Fiscal report not found');
       }
-      if (report.reportAttachment?.s3Key !== s3Key) {
+      const matchesMonthly =
+        report.reportAttachment?.s3Key === s3Key || report.reportAttachment?.ocrS3Key === s3Key;
+      const matchesDaily =
+        Array.isArray(report.dailyReports) &&
+        report.dailyReports.some(
+          (dr: any) => dr?.reportAttachment?.s3Key === s3Key || dr?.reportAttachment?.ocrS3Key === s3Key
+        );
+      if (!matchesMonthly && !matchesDaily) {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden');
       }

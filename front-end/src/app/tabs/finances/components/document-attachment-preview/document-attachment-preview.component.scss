@@ -139,6 +139,32 @@
   white-space: nowrap;
 }
 
+.ocrActionBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--ion-color-step-200, #cbd5e1);
+  background: var(--ion-card-background, #ffffff);
+  color: var(--ion-color-step-650, #334155);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+
+  &:hover {
+    border-color: var(--ion-color-primary, #00aeef);
+    color: #0284c7;
+    background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.08);
+  }
+
+  ion-icon {
+    font-size: 0.9rem;
+  }
+}
+
 .xmlControlsGroup {
   display: inline-flex;
   align-items: center;
