@@ -573,6 +573,59 @@
     }
   }
 
+  .advanceAmountRow {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 2px;
+
+    .advanceAmountControls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+
+      .amtLabel {
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: var(--ion-color-step-600, #475569);
+      }
+
+      .allocInput {
+        width: 120px;
+        text-align: right;
+      }
+
+      .currencyTag {
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: var(--ion-color-step-600, #475569);
+      }
+
+      .fillRemBtn {
+        border: 1px solid rgba(0, 174, 239, 0.3);
+        border-radius: 6px;
+        background: rgba(0, 174, 239, 0.1);
+        color: #0284c7;
+        padding: 4px 8px;
+        font-size: 0.74rem;
+        font-weight: 700;
+        cursor: pointer;
+
+        &:hover {
+          background: #00aeef;
+          color: #ffffff;
+        }
+      }
+    }
+
+    .advanceSplitHint {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: #0284c7;
+    }
+  }
+
   .advanceSuggestedCodeRow {
     display: flex;
     align-items: center;
@@ -1609,6 +1662,13 @@
   flex-direction: column;
   gap: 10px;
 
+  .uploadTriggerRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
   .uploadBtn {
     display: inline-flex;
     align-items: center;
@@ -1636,12 +1696,16 @@
       display: flex;
       align-items: center;
       gap: 8px;
+      min-width: 0;
+      max-width: 100%;
+      box-sizing: border-box;
       padding: 6px 12px;
       background: var(--ion-color-step-50, #f8fafc);
       border: 1px solid var(--ion-color-step-200, #cbd5e1);
       border-radius: 6px;
 
       .attIcon {
+        flex-shrink: 0;
         font-size: 1.15rem;
         color: var(--ion-color-primary, #00aeef);
       }
@@ -1654,6 +1718,7 @@
         min-width: 0;
 
         .attLink {
+          min-width: 0;
           font-size: 0.84rem;
           color: var(--ion-color-step-900, #0f172a);
           text-decoration: underline;
@@ -1663,9 +1728,14 @@
         }
 
         .attSize {
+          flex-shrink: 0;
           font-size: 0.74rem;
           color: var(--ion-color-step-400, #94a3b8);
         }
+      }
+
+      .removeBtn {
+        flex-shrink: 0;
       }
     }
   }

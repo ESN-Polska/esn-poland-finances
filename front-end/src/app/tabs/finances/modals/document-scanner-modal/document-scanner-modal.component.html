@@ -1,0 +1,303 @@
+<ion-header>
+  <ion-toolbar color="ideaToolbar">
+    <ion-title>
+      {{ 'FINANCES.SCANNER.TITLE' | translate }}
+      <span class="titleBadge" *ngIf="pages.length > 0">
+        {{ activeIndex + 1 }} / {{ pages.length }}
+      </span>
+    </ion-title>
+    <ion-buttons slot="end">
+      <ion-button (click)="dismiss()" [disabled]="isBuildingPdf">
+        <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="scannerContent">
+  <input
+    #cameraInput
+    type="file"
+    accept="image/*"
+    capture="environment"
+    hidden
+    (change)="onFilesPicked($event)"
+  />
+  <input
+    #galleryInput
+    type="file"
+    accept="image/*"
+    multiple
+    hidden
+    (change)="onFilesPicked($event)"
+  />
+
+  <!-- Empty Initial Capture State -->
+  <div class="emptyScannerState" *ngIf="pages.length === 0">
+    <div class="scannerHeroIcon">
+      <ion-icon name="scan-outline"></ion-icon>
+    </div>
+    <h3>{{ 'FINANCES.SCANNER.EMPTY_TITLE' | translate }}</h3>
+    <p>{{ 'FINANCES.SCANNER.EMPTY_DESC' | translate }}</p>
+
+    <div class="captureButtonsGrid">
+      <ion-button
+        fill="solid"
+        color="primary"
+        [disabled]="isLoadingImages"
+        (click)="triggerCameraCapture()"
+      >
+        <ion-icon slot="start" name="camera-outline"></ion-icon>
+        {{ 'FINANCES.SCANNER.TAKE_PHOTO_BTN' | translate }}
+      </ion-button>
+
+      <ion-button
+        fill="outline"
+        color="primary"
+        [disabled]="isLoadingImages"
+        (click)="triggerGalleryPicker()"
+      >
+        <ion-icon slot="start" name="images-outline"></ion-icon>
+        {{ 'FINANCES.SCANNER.FROM_GALLERY_BTN' | translate }}
+      </ion-button>
+    </div>
+
+    <div class="loadingRow" *ngIf="isLoadingImages">
+      <ion-spinner name="crescent" color="primary"></ion-spinner>
+      <span>{{ 'FINANCES.SCANNER.LOADING_IMAGES' | translate }}</span>
+    </div>
+  </div>
+
+  <!-- Active Multi-Page Editor -->
+  <div class="scannerWorkspace" *ngIf="pages.length > 0 && activePage as page">
+    <!-- Pages Thumb Strip -->
+    <div class="pagesStripBar">
+      <div class="thumbsScroll">
+        <button
+          *ngFor="let p of pages; let i = index"
+          type="button"
+          class="thumbCard"
+          [class.active]="i === activeIndex"
+          (click)="selectPage(i)"
+        >
+          <img [src]="p.thumbUrl" [alt]="('FINANCES.SCANNER.PAGE_ALT' | translate:{ index: i + 1 })" />
+          <span class="thumbIdx">{{ i + 1 }}</span>
+        </button>
+
+        <button
+          type="button"
+          class="thumbAddBtn"
+          [disabled]="isLoadingImages || isBuildingPdf"
+          (click)="triggerCameraCapture()"
+          [title]="'FINANCES.SCANNER.ADD_PHOTO_BTN' | translate"
+        >
+          <ion-icon name="camera-outline"></ion-icon>
+          <span>+</span>
+        </button>
+
+        <button
+          type="button"
+          class="thumbAddBtn secondary"
+          [disabled]="isLoadingImages || isBuildingPdf"
+          (click)="triggerGalleryPicker()"
+          [title]="'FINANCES.SCANNER.FROM_GALLERY_BTN' | translate"
+        >
+          <ion-icon name="images-outline"></ion-icon>
+          <span>+</span>
+        </button>
+      </div>
+
+      <div class="pageOrderActions">
+        <button
+          *ngIf="pages.length > 1"
+          type="button"
+          class="miniCtrlBtn"
+          [disabled]="activeIndex === 0 || isBuildingPdf"
+          (click)="moveActivePage(-1)"
+          [title]="'FINANCES.SCANNER.MOVE_LEFT' | translate"
+        >
+          <ion-icon name="chevron-back-outline"></ion-icon>
+        </button>
+        <button
+          *ngIf="pages.length > 1"
+          type="button"
+          class="miniCtrlBtn"
+          [disabled]="activeIndex === pages.length - 1 || isBuildingPdf"
+          (click)="moveActivePage(1)"
+          [title]="'FINANCES.SCANNER.MOVE_RIGHT' | translate"
+        >
+          <ion-icon name="chevron-forward-outline"></ion-icon>
+        </button>
+        <button
+          type="button"
+          class="miniCtrlBtn danger"
+          [disabled]="isBuildingPdf"
+          (click)="removeActivePage()"
+          [title]="'FINANCES.SCANNER.REMOVE_PAGE' | translate"
+        >
+          <ion-icon name="trash-outline"></ion-icon>
+        </button>
+      </div>
+    </div>
+
+    <!-- Toolbar: Crop vs Preview + Filters + Rotate -->
+    <div class="editorToolsBar">
+      <div class="modeSwitchGroup">
+        <button
+          type="button"
+          class="toolPillBtn"
+          [class.active]="viewMode === 'CROP'"
+          (click)="setViewMode('CROP')"
+        >
+          <ion-icon name="crop-outline"></ion-icon>
+          <span>{{ 'FINANCES.SCANNER.MODE_CROP' | translate }}</span>
+        </button>
+        <button
+          type="button"
+          class="toolPillBtn"
+          [class.active]="viewMode === 'PREVIEW'"
+          (click)="setViewMode('PREVIEW')"
+        >
+          <ion-icon name="eye-outline"></ion-icon>
+          <span>{{ 'FINANCES.SCANNER.MODE_PREVIEW' | translate }}</span>
+        </button>
+      </div>
+
+      <div class="filterSwitchGroup">
+        <button
+          type="button"
+          class="filterPillBtn"
+          [class.active]="page.filter === 'ORIGINAL'"
+          (click)="setFilter('ORIGINAL')"
+        >
+          {{ 'FINANCES.SCANNER.FILTER_ORIGINAL' | translate }}
+        </button>
+        <button
+          type="button"
+          class="filterPillBtn"
+          [class.active]="page.filter === 'ENHANCED'"
+          (click)="setFilter('ENHANCED')"
+        >
+          {{ 'FINANCES.SCANNER.FILTER_ENHANCED' | translate }}
+        </button>
+        <button
+          type="button"
+          class="filterPillBtn"
+          [class.active]="page.filter === 'BW'"
+          (click)="setFilter('BW')"
+        >
+          {{ 'FINANCES.SCANNER.FILTER_BW' | translate }}
+        </button>
+      </div>
+
+      <div class="pageActionBtns">
+        <button
+          type="button"
+          class="toolPillBtn"
+          [disabled]="isBuildingPdf"
+          (click)="rotateActivePage()"
+          [title]="'FINANCES.SCANNER.ROTATE_90' | translate"
+        >
+          <ion-icon name="refresh-outline"></ion-icon>
+          <span>90°</span>
+        </button>
+        <button
+          type="button"
+          class="toolPillBtn"
+          [disabled]="isBuildingPdf"
+          (click)="autoDetectActiveCorners()"
+          [title]="'FINANCES.SCANNER.AUTO_CROP_BTN' | translate"
+        >
+          <ion-icon name="sparkles-outline"></ion-icon>
+          <span>{{ 'FINANCES.SCANNER.AUTO_CROP_BTN' | translate }}</span>
+        </button>
+        <button
+          type="button"
+          class="toolPillBtn"
+          [disabled]="isBuildingPdf"
+          (click)="resetActiveCorners()"
+          [title]="'FINANCES.SCANNER.RESET_CORNERS' | translate"
+        >
+          <ion-icon name="expand-outline"></ion-icon>
+          <span>{{ 'FINANCES.SCANNER.RESET_CORNERS' | translate }}</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Interactive Canvas -->
+    <div class="canvasStage">
+      <canvas
+        #editorCanvas
+        class="scanEditorCanvas"
+        (pointerdown)="onCanvasPointerDown($event)"
+        (pointermove)="onCanvasPointerMove($event)"
+        (pointerup)="onCanvasPointerUp($event)"
+        (pointercancel)="onCanvasPointerUp($event)"
+      ></canvas>
+      <p class="stageHint">
+        {{ (viewMode === 'CROP' ? 'FINANCES.SCANNER.CROP_HINT' : 'FINANCES.SCANNER.PREVIEW_HINT') | translate }}
+      </p>
+    </div>
+
+    <!-- PDF Options Row -->
+    <div class="pdfMetaBar">
+      <div class="metaField filenameField">
+        <label for="scannerPdfFilename">{{ 'FINANCES.SCANNER.FILENAME_LABEL' | translate }}</label>
+        <input
+          id="scannerPdfFilename"
+          type="text"
+          class="stdInput"
+          [(ngModel)]="filename"
+          [disabled]="isBuildingPdf"
+        />
+      </div>
+
+      <div class="metaField formatField">
+        <label>{{ 'FINANCES.SCANNER.PAGE_FORMAT_LABEL' | translate }}</label>
+        <div class="fmtButtons">
+          <button
+            type="button"
+            class="fmtBtn"
+            [class.active]="pageFormat === 'AUTO'"
+            (click)="pageFormat = 'AUTO'"
+          >
+            {{ 'FINANCES.SCANNER.FORMAT_AUTO' | translate }}
+          </button>
+          <button
+            type="button"
+            class="fmtBtn"
+            [class.active]="pageFormat === 'A4'"
+            (click)="pageFormat = 'A4'"
+          >
+            {{ 'FINANCES.SCANNER.FORMAT_A4' | translate }}
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</ion-content>
+
+<ion-footer>
+  <ion-toolbar>
+    <div class="modalFooterActions">
+      <ion-button fill="clear" color="medium" [disabled]="isBuildingPdf" (click)="dismiss()">
+        {{ 'COMMON.CANCEL' | translate }}
+      </ion-button>
+      <ion-button
+        fill="solid"
+        color="primary"
+        [disabled]="pages.length === 0 || isBuildingPdf || isLoadingImages"
+        (click)="confirmScan()"
+      >
+        <ion-spinner *ngIf="isBuildingPdf" name="crescent" slot="start"></ion-spinner>
+        <ion-icon *ngIf="!isBuildingPdf" slot="start" name="checkmark-circle-outline"></ion-icon>
+        {{
+          (isBuildingPdf
+            ? 'FINANCES.SCANNER.BUILDING_PDF'
+            : 'FINANCES.SCANNER.SAVE_PDF_BTN'
+          ) | translate:{ count: pages.length }
+        }}
+      </ion-button>
+    </div>
+  </ion-toolbar>
+</ion-footer>

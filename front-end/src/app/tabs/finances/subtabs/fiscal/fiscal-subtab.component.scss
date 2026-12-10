@@ -73,12 +73,31 @@
         }
       }
 
+      &.hasUnsettled {
+        background: rgba(245, 158, 11, 0.12);
+        border-color: rgba(245, 158, 11, 0.5);
+
+        .mName {
+          color: #b45309;
+        }
+      }
+
       &.active {
         background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.08);
         border-color: var(--ion-color-primary, #00aeef);
 
         .mName {
           color: var(--ion-color-primary, #00aeef);
+        }
+
+        &.hasUnsettled {
+          background: rgba(245, 158, 11, 0.16);
+          border-color: #f59e0b;
+          box-shadow: 0 0 0 2px rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.35);
+
+          .mName {
+            color: #b45309;
+          }
         }
       }
     }
@@ -254,6 +273,31 @@
         text-align: center;
         white-space: nowrap;
       }
+
+      .reportNoCellWrap {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .dailyAttachLinkBtn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 22px;
+        height: 22px;
+        border-radius: 6px;
+        background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.12);
+        color: var(--ion-color-primary, #00aeef);
+        text-decoration: none;
+        font-size: 0.92rem;
+        transition: background 0.14s ease, color 0.14s ease;
+
+        &:hover {
+          background: var(--ion-color-primary, #00aeef);
+          color: #ffffff;
+        }
+      }
     }
   }
 }
@@ -419,17 +463,20 @@
 
 .monthlyMetaGrid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 12px;
 
   @media (max-width: 768px) {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 .monthlyAttachmentBox,
 .monthlyNotesBox,
 .monthlyLinkedTxBox {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   background: var(--ion-color-step-50, #f8fafc);
   border: 1px solid var(--ion-color-step-150, #edf2f7);
   border-radius: 10px;
@@ -442,8 +489,16 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 8px;
     min-height: 30px;
+
+    .monthlyMetaHeaderActions {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
 
     .monthlyMetaTitle {
       display: inline-flex;
@@ -507,10 +562,33 @@
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   background: var(--ion-card-background, #ffffff);
   border: 1px solid var(--ion-color-step-200, #e2e8f0);
   border-radius: 8px;
   padding: 8px 10px;
+
+  .attachmentActions {
+    flex-shrink: 0;
+  }
+
+  @media (max-width: 560px) {
+    flex-wrap: wrap;
+    gap: 8px 10px;
+
+    .attachmentInfo {
+      flex: 1 1 calc(100% - 62px);
+    }
+
+    .attachmentActions {
+      width: 100%;
+      justify-content: flex-end;
+      padding-top: 6px;
+      border-top: 1px solid var(--ion-color-step-150, #edf2f7);
+    }
+  }
 
   .attachmentThumbLink {
     display: inline-flex;
@@ -557,6 +635,8 @@
     gap: 2px;
 
     .attachmentFileName {
+      display: block;
+      max-width: 100%;
       font-size: 0.86rem;
       font-weight: 600;
       color: var(--ion-color-step-900, #0f172a);
@@ -621,8 +701,102 @@
   }
 }
 
+.fiscalPreviewContainer {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+
+  app-document-attachment-preview {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .previewScopeBar {
+    display: flex;
+    align-items: center;
+    padding: 8px 12px;
+    background: var(--ion-card-background, #ffffff);
+    border-bottom: 1px solid var(--ion-color-step-150, #e2e8f0);
+    flex-shrink: 0;
+
+    .scopeButtonsGroup {
+      display: inline-flex;
+      gap: 6px;
+      padding: 3px;
+      background: var(--ion-color-step-100, #f1f5f9);
+      border-radius: 9px;
+    }
+
+    .scopeBtn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border: none;
+      background: transparent;
+      border-radius: 7px;
+      padding: 5px 10px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--ion-color-step-600, #475569);
+      cursor: pointer;
+      transition: all 0.14s ease;
+
+      &.active {
+        background: var(--ion-card-background, #ffffff);
+        color: var(--ion-color-primary, #00aeef);
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+      }
+
+      &:disabled {
+        opacity: 0.42;
+        cursor: not-allowed;
+      }
+    }
+  }
+}
+
 :host-context(body.dark),
 body.dark {
+  .fiscalPreviewContainer .previewScopeBar {
+    background: var(--ion-card-background, #1e293b);
+    border-color: rgba(255, 255, 255, 0.1);
+
+    .scopeButtonsGroup {
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .scopeBtn {
+      color: #94a3b8;
+
+      &.active {
+        background: rgba(0, 174, 239, 0.2);
+        color: #38bdf8;
+      }
+    }
+  }
+
+  .monthsScrollWrapper .monthsRow .monthTabBtn {
+    &.hasUnsettled {
+      background: rgba(245, 158, 11, 0.15);
+      border-color: rgba(245, 158, 11, 0.45);
+
+      .mName {
+        color: #fbbf24;
+      }
+    }
+
+    &.active.hasUnsettled {
+      background: rgba(245, 158, 11, 0.22);
+      border-color: #fbbf24;
+      box-shadow: 0 0 0 2px rgba(0, 174, 239, 0.35);
+
+      .mName {
+        color: #fbbf24;
+      }
+    }
+  }
+
   .monthlyLinkedTxBox {
     background: rgba(255, 255, 255, 0.04);
     border-color: rgba(255, 255, 255, 0.1);
@@ -654,6 +828,12 @@ body.dark {
   .attachmentCard {
     background: rgba(255, 255, 255, 0.04);
     border-color: rgba(255, 255, 255, 0.12);
+
+    @media (max-width: 560px) {
+      .attachmentActions {
+        border-top-color: rgba(255, 255, 255, 0.1);
+      }
+    }
 
     .attachmentInfo .attachmentFileName {
       color: #f8fafc;

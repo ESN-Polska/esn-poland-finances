@@ -68,6 +68,10 @@
         </span>
       </div>
       <div class="toolbarBtns">
+        <ion-button *ngIf="canEdit" fill="outline" size="small" color="primary" (click)="scanToPdf()">
+          <ion-icon slot="start" name="scan-outline"></ion-icon>
+          {{ 'FINANCES.SCANNER.SCAN_TO_PDF_BTN' | translate }}
+        </ion-button>
         <ion-button fill="outline" size="small" color="medium" (click)="refreshInbox()" [disabled]="loading">
           <ion-icon slot="start" name="refresh-outline"></ion-icon>
           {{ 'COMMON.REFRESH' | translate }}
@@ -95,7 +99,7 @@
           <span>
             {{
               (up.phase === 'UPLOADING'
-                ? 'FINANCES.INBOX.PHASE_UPLOADING'
+                ? 'COMMON.UPLOADING'
                 : up.phase === 'OCR'
                 ? 'FINANCES.INBOX.PHASE_OCR'
                 : 'FINANCES.INBOX.PHASE_ERROR') | translate
@@ -147,7 +151,11 @@
               <ion-icon name="copy-outline"></ion-icon>
               {{ 'FINANCES.INBOX.POSSIBLE_DUPLICATE_TAG' | translate }}
             </span>
-            <span class="statusBadge pending" *ngIf="item.status === 'OCR_PENDING'">
+            <span class="statusBadge queued" *ngIf="item.status === 'OCR_PENDING' && isItemQueuedForOcr(item)">
+              <ion-icon name="time-outline"></ion-icon>
+              {{ 'FINANCES.INBOX.STATUS_OCR_QUEUED' | translate }}
+            </span>
+            <span class="statusBadge pending" *ngIf="item.status === 'OCR_PENDING' && !isItemQueuedForOcr(item)">
               <ion-spinner name="dots"></ion-spinner>
               {{ 'FINANCES.INBOX.STATUS_OCR_PENDING' | translate }}
             </span>
@@ -192,7 +200,7 @@
 
         <div class="itemActionsRow" (click)="$event.stopPropagation()">
           <button
-            *ngIf="canEdit && (item.status === 'ERROR' || item.status === 'NEEDS_REVIEW' || (item.status === 'OCR_PENDING' && !isItemActivelyScanning(item)))"
+            *ngIf="canEdit && (item.status === 'ERROR' || item.status === 'NEEDS_REVIEW' || (item.status === 'OCR_PENDING' && !isItemWaitingOcr(item)))"
             type="button"
             class="rowTextBtn"
             (click)="retryItemOcr(item, $event)"
@@ -213,7 +221,7 @@
           <button
             type="button"
             class="rowPrimaryBtn"
-            [disabled]="isItemActivelyScanning(item)"
+            [disabled]="isItemWaitingOcr(item)"
             (click)="reviewItem(item)"
           >
             <span>{{ 'FINANCES.INBOX.REVIEW_ITEM_BTN' | translate }}</span>

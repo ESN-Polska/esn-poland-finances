@@ -162,7 +162,12 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
       this.inboxQueueService.items$.subscribe(() => updatePendingCount()),
       this.inboxQueueService.transientUploads$.subscribe(() => updatePendingCount())
     );
-    void this.inboxQueueService.loadInbox().catch(() => {});
+    void this.inboxQueueService
+      .loadInbox(false, {
+        resumePendingOcr: this.canEdit,
+        fallbackYear: this.stateService.activeYear
+      })
+      .catch(() => {});
 
     this.restoreViewState(this.stateService.activeYear);
 
@@ -248,6 +253,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
       stateService: this.stateService,
       financesService: this.financesService,
       isLoading: () => this.initialLoading || this.isFetchingPage,
+      canSilentReload: () => !this.isDesktopWorkspaceOpen || !this.activeDesktopDrawerEditor?.hasUnsavedChanges(),
       onYearChanged: (year, prevYear) => {
         if (prevYear !== null) {
           this.saveViewState(prevYear);
@@ -497,6 +503,18 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
       }
 
       this.documents = res.items;
+      if (
+        this.isDesktopWorkspaceOpen &&
+        this.desktopDrawerMode === 'DOC_EDIT' &&
+        this.desktopActiveDoc?.id &&
+        !this.activeDesktopDrawerEditor?.hasUnsavedChanges()
+      ) {
+        const refreshed = this.documents.find((d) => d.id === this.desktopActiveDoc!.id);
+        if (refreshed) {
+          this.desktopActiveDoc = refreshed;
+          this.desktopActiveAttachments = [...(refreshed.attachments || [])];
+        }
+      }
       this.totalItems = res.total;
       this.totalAllItems = res.unfilteredTotal ?? res.total;
       this.totalPages = res.totalPages;
@@ -1169,7 +1187,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
 
   public get reviewableInboxItems(): DocumentInboxItem[] {
     return (this.desktopInboxItems || []).filter(
-      (i) => i.status !== 'OCR_PENDING' || !this.inboxQueueService.isActivelyProcessing(i.id)
+      (i) => i.status !== 'OCR_PENDING' || !this.inboxQueueService.isPendingInOcrPipeline(i.id)
     );
   }
 
@@ -1266,7 +1284,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     const target = this.desktopActiveInboxItem;
     if (!target?.id || !this.canEdit) return;
     const alert = await this.alertCtrl.create({
-      header: this.translate.instant('FINANCES.INBOX.DELETE_TITLE'),
+      header: this.translate.instant('FINANCES.INBOX.REMOVE_BTN'),
       message: this.translate.instant('FINANCES.INBOX.DELETE_CONFIRM', {
         name: target.attachment?.fileName || target.draftFields?.invoiceNumber || ''
       }),
@@ -1349,7 +1367,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     }
     if (data?.inboxAction === 'REMOVE') {
       const alert = await this.alertCtrl.create({
-        header: this.translate.instant('FINANCES.INBOX.DELETE_TITLE'),
+        header: this.translate.instant('FINANCES.INBOX.REMOVE_BTN'),
         message: this.translate.instant('FINANCES.INBOX.DELETE_CONFIRM', {
           name: item.attachment?.fileName || item.draftFields?.invoiceNumber || ''
         }),
@@ -1764,6 +1782,13 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     );
   }
 
+  shouldShowLinkedAdvanceAmount(doc: DocumentRecord): boolean {
+    const advAmt = Number(doc.linkedAdvanceAmount) || 0;
+    if (advAmt <= 0.005) return false;
+    if ((doc.linkedTransactions?.length || 0) > 0) return true;
+    return Math.abs(advAmt - (Number(doc.grossAmount) || 0)) > 0.01;
+  }
+
   shouldShowLinkedTxAmount(doc: DocumentRecord, lt: DocumentLinkedTransaction): boolean {
     if ((doc.linkedTransactions?.length || 0) > 1) return true;
     if (doc.currency && doc.currency !== 'PLN') return true;
@@ -1818,10 +1843,15 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
 
       const activeFilters: FinancesExportFilterChip[] = [];
       if (this.searchQuery.trim()) activeFilters.push({ label: this.translate.instant('COMMON.SEARCH'), value: this.searchQuery.trim() });
-      if (this.typeFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.TYPE'), value: this.typeFilter });
+      if (this.typeFilter !== 'ALL') {
+        activeFilters.push({
+          label: this.translate.instant('COMMON.TYPE'),
+          value: this.translate.instant(this.typeFilter === 'REVENUE' ? 'COMMON.REVENUES' : 'COMMON.EXPENSES')
+        });
+      }
       if (this.statusFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.STATUS'), value: this.statusFilter });
-      if (this.extraFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.FILTER'), value: this.extraFilter });
       if (this.currencyFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.CURRENCY'), value: this.currencyFilter });
+      if (this.extraFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.FILTER'), value: this.extraFilter });
       if (this.flaggedOnly) activeFilters.push({ label: this.translate.instant('COMMON.FILTER'), value: this.translate.instant('FINANCES.FLAGS.ONLY_FLAGGED') });
       if (this.dateFrom) activeFilters.push({ label: this.translate.instant('COMMON.FROM'), value: this.dateFrom });
       if (this.dateTo) activeFilters.push({ label: this.translate.instant('FINANCES.DATE_TO'), value: this.dateTo });
@@ -1932,7 +1962,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
               }))
           },
           { header: this.translate.instant('COMMON.STATUS'), value: (d: DocumentRecord) => d.status || '' },
-          { header: this.translate.instant('FINANCES.DOCUMENTS.COL_WORKING_NOTES'), value: (d: DocumentRecord) => d.workingNotes || '' }
+          { header: this.translate.instant('COMMON.NOTES'), value: (d: DocumentRecord) => d.workingNotes || '' }
         ]
       };
 

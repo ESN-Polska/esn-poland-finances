@@ -5,6 +5,7 @@ import { Subscription } from 'rxjs';
 import { DocumentRecord } from '@models/accounting-document.model';
 import { DocumentInboxItem } from '@models/document-inbox.model';
 import { FinancesDrawerEditor } from '../../utils/finances-drawer.util';
+import { openDocumentScannerModal } from '../document-scanner-modal/document-scanner.helper';
 import {
   DocumentInboxQueueService,
   InboxDuplicateMatch,
@@ -55,12 +56,18 @@ export class DocumentsInboxModalComponent implements OnInit, OnChanges, OnDestro
       this.queueService.duplicateCheckDocs$.subscribe((docs) => {
         this.mergeKnownDocuments(docs || []);
         this.recomputeDuplicates();
+      }),
+      this.queueService.ocrQueueVersion$.subscribe(() => {
+        // Trigger view check when items transition between queued and actively scanning
       })
     );
 
     this.queueService.mergeKnownDuplicateCheckDocs(this.knownDocuments || []);
     await Promise.all([
-      this.queueService.loadInbox(this.queueService.items$.value.length === 0),
+      this.queueService.loadInbox(this.queueService.items$.value.length === 0, {
+        resumePendingOcr: this.canEdit,
+        fallbackYear: this.activeYear
+      }),
       this.loadDocsForDuplicateChecks()
     ]);
   }
@@ -126,8 +133,16 @@ export class DocumentsInboxModalComponent implements OnInit, OnChanges, OnDestro
     return item.status === 'OCR_PENDING' && this.queueService.isActivelyProcessing(item.id);
   }
 
+  public isItemQueuedForOcr(item: DocumentInboxItem): boolean {
+    return item.status === 'OCR_PENDING' && this.queueService.isQueuedForOcr(item.id);
+  }
+
+  public isItemWaitingOcr(item: DocumentInboxItem): boolean {
+    return item.status === 'OCR_PENDING' && this.queueService.isPendingInOcrPipeline(item.id);
+  }
+
   public isItemReviewable(item: DocumentInboxItem): boolean {
-    return !this.isItemActivelyScanning(item);
+    return !this.isItemWaitingOcr(item);
   }
 
   public get pendingCount(): number {
@@ -141,6 +156,15 @@ export class DocumentsInboxModalComponent implements OnInit, OnChanges, OnDestro
     }
     if (event?.target) {
       event.target.value = '';
+    }
+  }
+
+  public async scanToPdf(): Promise<void> {
+    if (!this.canEdit) return;
+    const today = new Date().toISOString().substring(0, 10);
+    const file = await openDocumentScannerModal(this.modalCtrl, `skan_dokument_${today}.pdf`);
+    if (file) {
+      await this.handleFilesAdded([file]);
     }
   }
 
@@ -192,7 +216,10 @@ export class DocumentsInboxModalComponent implements OnInit, OnChanges, OnDestro
   }
 
   public async refreshInbox(): Promise<void> {
-    await this.queueService.loadInbox(true);
+    await this.queueService.loadInbox(true, {
+      resumePendingOcr: this.canEdit,
+      fallbackYear: this.activeYear
+    });
     await this.loadDocsForDuplicateChecks(true);
   }
 
@@ -207,7 +234,7 @@ export class DocumentsInboxModalComponent implements OnInit, OnChanges, OnDestro
     if (!this.canEdit || !item?.id) return;
 
     const alert = await this.alertCtrl.create({
-      header: this.translate.instant('FINANCES.INBOX.DELETE_TITLE'),
+      header: this.translate.instant('FINANCES.INBOX.REMOVE_BTN'),
       message: this.translate.instant('FINANCES.INBOX.DELETE_CONFIRM', {
         name: item.attachment?.fileName || item.draftFields?.invoiceNumber || ''
       }),
@@ -226,7 +253,7 @@ export class DocumentsInboxModalComponent implements OnInit, OnChanges, OnDestro
   }
 
   public reviewItem(item: DocumentInboxItem): void {
-    if (!item || this.isItemActivelyScanning(item)) return;
+    if (!item || this.isItemWaitingOcr(item)) return;
     if (this.embeddedMode) {
       this.reviewRequested.emit(item);
       return;

@@ -2,7 +2,7 @@
   *ngIf="embeddedMode; else standardModalTpl"
   [title]="(isNew ? 'FINANCES.FISCAL.MODAL_ADD_TITLE' : 'FINANCES.FISCAL.MODAL_EDIT_TITLE') | translate"
   [isDirty]="hasUnsavedChanges()"
-  [showPaneSwitch]="hasMonthAttachment"
+  [showPaneSwitch]="hasAnyPreviewAttachment"
   [leftPaneMode]="leftPaneMode"
   [showNavigation]="!isNew"
   [hasPrev]="hasPrevReport"
@@ -52,7 +52,12 @@
 </ng-template>
 
 <ng-template #fiscalFormBodyTpl>
-  <div class="formContainer" (focusin)="onFormFocusIn($event)" (focusout)="onFormFocusOut($event)">
+  <div
+    class="formContainer"
+    (focusin)="onFormFocusIn($event)"
+    (focusout)="onFormFocusOut($event)"
+    (keydown)="onFormKeyDown($event)"
+  >
     <div class="contextPill" *ngIf="monthReport">
       <ion-icon name="calendar-outline"></ion-icon>
       <span>{{ monthReport.getMonthName(app.currentLanguage) }} {{ monthReport.year }}</span>
@@ -295,6 +300,89 @@
     </div>
 
     <div class="formSection">
+      <h4 class="sectionHeading">{{ 'FINANCES.DOCUMENTS.SECTION_ATTACHMENTS' | translate }}</h4>
+
+      <div class="uploadActionRow" *ngIf="canEdit">
+        <input
+          #fileInput
+          type="file"
+          accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+          hidden
+          (change)="onFileSelected($event)"
+        />
+        <ion-button
+          fill="outline"
+          size="small"
+          color="primary"
+          [disabled]="isUploading"
+          (click)="fileInput.click()"
+        >
+          <ion-icon slot="start" name="cloud-upload-outline"></ion-icon>
+          {{
+            (isUploading
+              ? 'FINANCES.DOCUMENTS.UPLOADING'
+              : reportAttachment
+              ? 'FINANCES.FISCAL.REPLACE_ATTACHMENT_BTN'
+              : 'FINANCES.FISCAL.UPLOAD_ATTACHMENT_BTN'
+            ) | translate
+          }}
+        </ion-button>
+
+        <ion-button
+          fill="outline"
+          size="small"
+          color="primary"
+          [disabled]="isUploading"
+          (click)="scanToPdf()"
+        >
+          <ion-icon slot="start" name="scan-outline"></ion-icon>
+          {{ 'FINANCES.SCANNER.SCAN_TO_PDF_BTN' | translate }}
+        </ion-button>
+      </div>
+
+      <div class="attachmentRow" *ngIf="reportAttachment as att">
+        <div class="attInfo">
+          <ion-icon name="document-attach-outline"></ion-icon>
+          <a
+            *ngIf="att.url || att.s3Key"
+            [href]="att.url"
+            [appProtectedAttachment]="att"
+            attachmentContextType="fiscal"
+            [attachmentContextId]="monthReport?.id"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="attLink"
+          >
+            {{ att.fileName || att.name || ('FINANCES.FISCAL.DAILY_ATTACHMENT' | translate) }}
+          </a>
+          <span *ngIf="!att.url && !att.s3Key">
+            {{ att.fileName || att.name || ('FINANCES.FISCAL.DAILY_ATTACHMENT' | translate) }}
+          </span>
+        </div>
+        <ion-button
+          *ngIf="canEdit && !embeddedMode && att.s3Key"
+          fill="clear"
+          size="small"
+          color="primary"
+          [disabled]="isRunningDailyOcr"
+          (click)="analyzeDailyAttachmentOcr()"
+          [title]="'FINANCES.FISCAL.OCR_FILL_BTN' | translate"
+        >
+          <ion-spinner *ngIf="isRunningDailyOcr" name="crescent" slot="start"></ion-spinner>
+          <ion-icon *ngIf="!isRunningDailyOcr" slot="start" name="sparkles-outline"></ion-icon>
+          <span>{{ 'FINANCES.FISCAL.OCR_FILL_BTN' | translate }}</span>
+        </ion-button>
+        <button
+          *ngIf="canEdit"
+          type="button"
+          class="removeInlineBtn"
+          (click)="removeAttachment()"
+          [title]="'COMMON.DELETE' | translate"
+        >
+          <ion-icon name="trash-outline"></ion-icon>
+        </button>
+      </div>
+
       <div class="inputField">
         <label class="fieldLabel" for="fiscalDailyNotes">
           {{ 'FINANCES.FISCAL.FIELD_NOTES' | translate }}
