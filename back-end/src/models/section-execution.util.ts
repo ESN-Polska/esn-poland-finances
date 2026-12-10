@@ -1,6 +1,20 @@
-import { DocumentRecord, isDocumentUsingGrossMode, resolveCodeAllocationAmount, round2 } from './accounting-document.model';
+import {
+  DocumentRecord,
+  evaluateDocumentReconciliation,
+  isDocumentUsingGrossMode,
+  resolveCodeAllocationAmount,
+  round2
+} from './accounting-document.model';
 import { BankTransactionRecord } from './cashflow-transaction.model';
-import { DelegationRecord, InternalTransfer, SectionSubAccount, getDelegationCostsAmount } from './subledgers.model';
+import { normalizeNip } from './nip.util';
+import {
+  DelegationRecord,
+  InternalTransfer,
+  SectionPendingIssuedDocSummary,
+  SectionSubAccount,
+  computeSectionOverdueSummary,
+  getDelegationCostsAmount
+} from './subledgers.model';
 
 export interface LinkedTransactionSummary {
   id: string;
@@ -22,6 +36,97 @@ export interface YearSectionInputs {
   delegations: DelegationRecord[];
   isGrossMode?: boolean;
   fallbackEurRate?: number;
+  todayIso?: string;
+}
+
+/**
+ * Extracts deduplicated normalized NIPs from a document's buyer and third-party fields.
+ */
+export function getDocumentTargetNips(doc: Partial<DocumentRecord>): string[] {
+  const nips: string[] = [];
+  const buyerNip = normalizeNip(doc.issuedToTaxId);
+  if (buyerNip) nips.push(buyerNip);
+  for (const tp of doc.thirdParties || []) {
+    const tpNip = normalizeNip(tp.taxId);
+    if (tpNip && !nips.includes(tpNip)) nips.push(tpNip);
+  }
+  return nips;
+}
+
+/**
+ * Returns active REVENUE documents in `year` whose target NIP matches any NIP of `section`.
+ */
+export function getMatchedSectionIssuedDocuments(
+  section: Pick<SectionSubAccount, 'sectionNips' | 'universityNips'> & { getAllNips?: () => string[] },
+  documents: DocumentRecord[],
+  year: number
+): DocumentRecord[] {
+  const nips =
+    typeof section.getAllNips === 'function'
+      ? section.getAllNips()
+      : [...(section.sectionNips || []), ...(section.universityNips || [])];
+  const allNips = new Set(nips);
+  if (allNips.size === 0) return [];
+  return (documents || []).filter((doc) => {
+    if (doc.documentType !== 'REVENUE') return false;
+    if (!isDocumentInSectionYear(doc, year)) return false;
+    const docNips = getDocumentTargetNips(doc);
+    return docNips.some((n) => allNips.has(n));
+  });
+}
+
+export interface RemainingDocumentNativeBreakdown {
+  nativeRemaining: number;
+  effectiveGross: number;
+  effectivePaid: number;
+  isPartiallyPaid: boolean;
+  currency: 'PLN' | 'EUR';
+  exchangeRate: number;
+}
+
+/**
+ * Computes the remaining unpaid payable amount and breakdown in native document currency.
+ */
+export function computeRemainingDocumentNativeAmount(
+  doc: Partial<DocumentRecord>,
+  isGrossMode: boolean,
+  fallbackEurRate: number = 1
+): RemainingDocumentNativeBreakdown {
+  const recon = evaluateDocumentReconciliation(doc, isGrossMode);
+  const hasGroup = Boolean(doc.correctionGroupId) && (doc.correctionGroupMembers?.length || 0) > 1;
+  const effectiveGross = Math.max(0, round2(Number(recon.effectiveGrossAmount) || 0));
+  const effectivePaid = Math.max(
+    0,
+    round2(
+      hasGroup && doc.groupNetPaidAmount !== undefined
+        ? Number(doc.groupNetPaidAmount) || 0
+        : Number(recon.paidAmount) || 0
+    )
+  );
+  const nativeRemaining = Math.max(0, round2(effectiveGross - effectivePaid));
+  const currency: 'PLN' | 'EUR' = (doc.currency || 'PLN').toUpperCase() === 'EUR' ? 'EUR' : 'PLN';
+  const exchangeRate = currency === 'EUR' ? Number(doc.exchangeRate) || fallbackEurRate : 1;
+  return {
+    nativeRemaining,
+    effectiveGross,
+    effectivePaid,
+    isPartiallyPaid: effectivePaid > 0.005 && nativeRemaining > 0.005,
+    currency,
+    exchangeRate
+  };
+}
+
+/**
+ * Computes the remaining unpaid payable amount in PLN for a document.
+ */
+export function computeRemainingDocumentAmountPln(
+  doc: Partial<DocumentRecord>,
+  isGrossMode: boolean,
+  fallbackEurRate: number = 1
+): number {
+  const breakdown = computeRemainingDocumentNativeAmount(doc, isGrossMode, fallbackEurRate);
+  const rate = breakdown.currency === 'EUR' ? breakdown.exchangeRate : 1;
+  return round2(breakdown.nativeRemaining * rate);
 }
 
 export function getSectionDelegationAmount(d: DelegationRecord, sectionCode: string): number {
@@ -279,6 +384,26 @@ export function applySectionExecutionForYear(
     s.inflows = s.operationsInflows;
     s.outflows = s.operationsOutflows;
     s.currentBalance = s.saldo;
+
+    const matchedIssuedDocs = getMatchedSectionIssuedDocuments(s, yearDocs, inputs.year);
+    s.issuedDocsCount = matchedIssuedDocs.length;
+    const pendingDeadlines: SectionPendingIssuedDocSummary[] = [];
+    for (const doc of matchedIssuedDocs) {
+      const recon = evaluateDocumentReconciliation(doc, isGrossMode);
+      if (recon.status !== 'UNPAID' && recon.status !== 'PARTIALLY_PAID') continue;
+      const deadline = (doc.paymentDeadline || '').trim().substring(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(deadline)) continue;
+      pendingDeadlines.push({
+        paymentDeadline: deadline,
+        remainingPln: computeRemainingDocumentAmountPln(doc, isGrossMode, fallbackEurRate)
+      });
+    }
+    s.issuedDocsPendingDeadlines = pendingDeadlines;
+    if (inputs.todayIso) {
+      const summary = computeSectionOverdueSummary(pendingDeadlines, inputs.todayIso);
+      s.overdueIssuedDocsCount = summary.overdueCount;
+      s.overdueIssuedDocsAmountPln = summary.overdueAmountPln;
+    }
 
     nextPrevSaldoMap.set(codeLower, s.saldo);
     computedSections.push(s);

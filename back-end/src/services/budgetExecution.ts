@@ -469,25 +469,33 @@ export async function applyLiveBudgetExecution(
   const { fallbackEurRate, rawMeetings, parsedTransfers, parsedDeposits, resolvedDepositRates } = inputs;
 
   // Index budget lines by type and meeting sub-budget parent links
-  const revenueLineCodes = new Set<string>();
-  const expenseLineCodes = new Set<string>();
-  const canonicalLineCodes = new Set<string>();
-  const registerLines = (items: (DynamicBudgetGroup | BudgetLineItem)[] | undefined, lineType: 'REVENUE' | 'EXPENSE') => {
-    for (const node of items || []) {
-      if (isBudgetLine(node) && node.code) {
-        const codeKey = node.code.trim().toLowerCase();
-        canonicalLineCodes.add(codeKey);
-        if (lineType === 'REVENUE') revenueLineCodes.add(codeKey);
-        else expenseLineCodes.add(codeKey);
-      } else if (isBudgetGroup(node)) {
-        registerLines(node.items, lineType);
+  const buildCategoryCodeRegistry = (cats: typeof budget.categories) => {
+    const revCodes = new Set<string>();
+    const expCodes = new Set<string>();
+    const allCodes = new Set<string>();
+    const registerLines = (items: (DynamicBudgetGroup | BudgetLineItem)[] | undefined, lineType: 'REVENUE' | 'EXPENSE') => {
+      for (const node of items || []) {
+        if (isBudgetLine(node) && node.code) {
+          const codeKey = node.code.trim().toLowerCase();
+          allCodes.add(codeKey);
+          if (lineType === 'REVENUE') revCodes.add(codeKey);
+          else expCodes.add(codeKey);
+        } else if (isBudgetGroup(node)) {
+          registerLines(node.items, lineType);
+        }
       }
+    };
+    for (const cat of cats || []) {
+      registerLines(cat.revenues?.items, 'REVENUE');
+      registerLines(cat.expenses?.items, 'EXPENSE');
     }
+    return { revCodes, expCodes, allCodes };
   };
-  for (const cat of budget.categories || []) {
-    registerLines(cat.revenues?.items, 'REVENUE');
-    registerLines(cat.expenses?.items, 'EXPENSE');
-  }
+
+  const mainRegistry = buildCategoryCodeRegistry(budget.categories || []);
+  const draftCats = budget.draftAmendment?.draftCategories;
+  const hasDraftCats = Boolean(draftCats && draftCats.length > 0);
+  const draftRegistry = hasDraftCats ? buildCategoryCodeRegistry(draftCats!) : null;
 
   const meetingLinks = new Map<string, { revenueCode: string; expenseCode: string }>();
   for (const rawM of rawMeetings) {
@@ -517,24 +525,25 @@ export async function applyLiveBudgetExecution(
     }
   }
 
-  const resolveLineTarget = (
+  const resolveFromRegistry = (
+    reg: { revCodes: Set<string>; expCodes: Set<string>; allCodes: Set<string> },
     rawCode: string | undefined,
     flowType: 'REVENUE' | 'EXPENSE'
   ): { key: string; lineType: 'REVENUE' | 'EXPENSE' } | null => {
     const key = (rawCode || '').trim().toLowerCase();
     if (!key) return null;
-    if (canonicalLineCodes.has(key)) {
-      if (flowType === 'REVENUE' && revenueLineCodes.has(key)) return { key, lineType: 'REVENUE' };
-      if (flowType === 'EXPENSE' && expenseLineCodes.has(key)) return { key, lineType: 'EXPENSE' };
-      return { key, lineType: revenueLineCodes.has(key) ? 'REVENUE' : 'EXPENSE' };
+    if (reg.allCodes.has(key)) {
+      if (flowType === 'REVENUE' && reg.revCodes.has(key)) return { key, lineType: 'REVENUE' };
+      if (flowType === 'EXPENSE' && reg.expCodes.has(key)) return { key, lineType: 'EXPENSE' };
+      return { key, lineType: reg.revCodes.has(key) ? 'REVENUE' : 'EXPENSE' };
     }
     const parentLinks = meetingLinks.get(key);
     if (parentLinks) {
       const targetKey = flowType === 'REVENUE' ? parentLinks.revenueCode : parentLinks.expenseCode;
-      if (targetKey && canonicalLineCodes.has(targetKey)) {
-        if (flowType === 'REVENUE' && revenueLineCodes.has(targetKey)) return { key: targetKey, lineType: 'REVENUE' };
-        if (flowType === 'EXPENSE' && expenseLineCodes.has(targetKey)) return { key: targetKey, lineType: 'EXPENSE' };
-        return { key: targetKey, lineType: revenueLineCodes.has(targetKey) ? 'REVENUE' : 'EXPENSE' };
+      if (targetKey && reg.allCodes.has(targetKey)) {
+        if (flowType === 'REVENUE' && reg.revCodes.has(targetKey)) return { key: targetKey, lineType: 'REVENUE' };
+        if (flowType === 'EXPENSE' && reg.expCodes.has(targetKey)) return { key: targetKey, lineType: 'EXPENSE' };
+        return { key: targetKey, lineType: reg.revCodes.has(targetKey) ? 'REVENUE' : 'EXPENSE' };
       }
     }
     return null;
@@ -563,10 +572,16 @@ export async function applyLiveBudgetExecution(
   };
 
   const actualByTypedKey = new Map<string, number>();
-  const addToBucket = (lineKey: string, lineType: 'REVENUE' | 'EXPENSE', delta: number) => {
+  const draftActualByTypedKey = new Map<string, number>();
+  const addToMapBucket = (
+    map: Map<string, number>,
+    lineKey: string,
+    lineType: 'REVENUE' | 'EXPENSE',
+    delta: number
+  ) => {
     if (!lineKey || !delta) return;
     const bucketKey = `${lineType}:${lineKey}`;
-    actualByTypedKey.set(bucketKey, round2((actualByTypedKey.get(bucketKey) || 0) + delta));
+    map.set(bucketKey, round2((map.get(bucketKey) || 0) + delta));
   };
 
   const addToOobBucket = (oobKey: string | null, delta: number) => {
@@ -576,9 +591,15 @@ export async function applyLiveBudgetExecution(
 
   const addActual = (rawCode: string | undefined, amount: number, flowType: 'REVENUE' | 'EXPENSE') => {
     if (!amount) return;
-    const resolved = resolveLineTarget(rawCode, flowType);
+    const resolved = resolveFromRegistry(mainRegistry, rawCode, flowType);
     if (resolved) {
-      addToBucket(resolved.key, resolved.lineType, amount);
+      addToMapBucket(actualByTypedKey, resolved.key, resolved.lineType, amount);
+    }
+    if (draftRegistry) {
+      const draftResolved = resolveFromRegistry(draftRegistry, rawCode, flowType);
+      if (draftResolved) {
+        addToMapBucket(draftActualByTypedKey, draftResolved.key, draftResolved.lineType, amount);
+      }
     }
     const oobKey = resolveOobTargetKey(rawCode, flowType);
     if (oobKey) {
@@ -598,18 +619,32 @@ export async function applyLiveBudgetExecution(
     if (!amt) continue;
 
     // Outflow (-amt cashflow): reduces REVENUE line actuals, increases EXPENSE line actuals
-    const fromResolved = resolveLineTarget(tr.fromBudgetCode, 'EXPENSE');
+    const fromResolved = resolveFromRegistry(mainRegistry, tr.fromBudgetCode, 'EXPENSE');
     if (fromResolved) {
       const delta = fromResolved.lineType === 'REVENUE' ? -amt : amt;
-      addToBucket(fromResolved.key, fromResolved.lineType, delta);
+      addToMapBucket(actualByTypedKey, fromResolved.key, fromResolved.lineType, delta);
+    }
+    if (draftRegistry) {
+      const fromDraft = resolveFromRegistry(draftRegistry, tr.fromBudgetCode, 'EXPENSE');
+      if (fromDraft) {
+        const delta = fromDraft.lineType === 'REVENUE' ? -amt : amt;
+        addToMapBucket(draftActualByTypedKey, fromDraft.key, fromDraft.lineType, delta);
+      }
     }
     addToOobBucket(resolveOobTargetKey(tr.fromBudgetCode, 'EXPENSE'), -amt);
 
     // Inflow (+amt cashflow): increases REVENUE line actuals, reduces EXPENSE line actuals
-    const toResolved = resolveLineTarget(tr.toBudgetCode, 'REVENUE');
+    const toResolved = resolveFromRegistry(mainRegistry, tr.toBudgetCode, 'REVENUE');
     if (toResolved) {
       const delta = toResolved.lineType === 'REVENUE' ? amt : -amt;
-      addToBucket(toResolved.key, toResolved.lineType, delta);
+      addToMapBucket(actualByTypedKey, toResolved.key, toResolved.lineType, delta);
+    }
+    if (draftRegistry) {
+      const toDraft = resolveFromRegistry(draftRegistry, tr.toBudgetCode, 'REVENUE');
+      if (toDraft) {
+        const delta = toDraft.lineType === 'REVENUE' ? amt : -amt;
+        addToMapBucket(draftActualByTypedKey, toDraft.key, toDraft.lineType, delta);
+      }
     }
     addToOobBucket(resolveOobTargetKey(tr.toBudgetCode, 'REVENUE'), amt);
   }
@@ -625,20 +660,27 @@ export async function applyLiveBudgetExecution(
     }
   }
 
-  // Apply actuals onto budget tree
-  const applyToNodes = (items: (DynamicBudgetGroup | BudgetLineItem)[] | undefined, lineType: 'REVENUE' | 'EXPENSE') => {
-    for (const node of items || []) {
-      if (isBudgetLine(node)) {
-        const key = (node.code || '').trim().toLowerCase();
-        node.actualAmount = key ? round2(actualByTypedKey.get(`${lineType}:${key}`) || 0) : 0;
-      } else if (isBudgetGroup(node)) {
-        applyToNodes(node.items, lineType);
+  // Apply actuals onto budget tree (and amendment draft categories when present)
+  const applyToCategoryList = (cats: typeof budget.categories, sourceMap: Map<string, number>) => {
+    const applyToNodes = (items: (DynamicBudgetGroup | BudgetLineItem)[] | undefined, lineType: 'REVENUE' | 'EXPENSE') => {
+      for (const node of items || []) {
+        if (isBudgetLine(node)) {
+          const key = (node.code || '').trim().toLowerCase();
+          node.actualAmount = key ? round2(sourceMap.get(`${lineType}:${key}`) || 0) : 0;
+        } else if (isBudgetGroup(node)) {
+          applyToNodes(node.items, lineType);
+        }
       }
+    };
+    for (const cat of cats || []) {
+      applyToNodes(cat.revenues?.items, 'REVENUE');
+      applyToNodes(cat.expenses?.items, 'EXPENSE');
     }
   };
-  for (const cat of budget.categories || []) {
-    applyToNodes(cat.revenues?.items, 'REVENUE');
-    applyToNodes(cat.expenses?.items, 'EXPENSE');
+
+  applyToCategoryList(budget.categories || [], actualByTypedKey);
+  if (hasDraftCats) {
+    applyToCategoryList(draftCats!, draftActualByTypedKey);
   }
   for (const oob of budget.outOfBudgetCodes || []) {
     const oobKey = (oob.code || '').trim().toLowerCase();

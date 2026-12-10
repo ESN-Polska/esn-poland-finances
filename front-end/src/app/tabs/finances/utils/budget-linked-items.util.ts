@@ -1,7 +1,18 @@
-import { AnnualBudget, BudgetLineType, buildCodeLabelMap, resolveCodeLabel } from '@models/annual-budget.model';
+import {
+  AnnualBudget,
+  BudgetLineItem,
+  BudgetLineType,
+  DynamicBudgetGroup,
+  buildCodeLabelMap,
+  isBudgetGroup,
+  isBudgetLine,
+  resolveCodeLabel
+} from '@models/annual-budget.model';
 import { DocumentRecord, resolveCodeAllocationAmount, round2 } from '@models/accounting-document.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { FiscalMonthlyReport } from '@models/fiscal-report.model';
+import { normalizeNip } from '@models/nip.util';
+import { isDocumentInSectionYear } from '@models/section-execution.util';
 import {
   AdvanceRecord,
   DelegationRecord,
@@ -26,6 +37,7 @@ export type LinkedBudgetObjectKind =
 export interface BudgetLinkedCodeTarget {
   code: string;
   lineType?: BudgetLineType;
+  category?: 'BUDGET_LINE' | 'SECTION' | 'SUB_BUDGET' | 'OUT_OF_BUDGET';
 }
 
 export interface LinkedBudgetObjectItem {
@@ -38,9 +50,16 @@ export interface LinkedBudgetObjectItem {
   title: string;
   subtitle: string;
   matchedCode: string;
+  matchedCodes?: string[];
   viaSubBudgetCode?: string;
   /** Contribution to execution (respects NET/GROSS and EUR/PLN, and transfer sign rules) */
   executionAmountPln: number;
+  /** Contribution to revenues total in PLN for the selected target set */
+  revenueContributionPln: number;
+  /** Contribution to expenses total in PLN for the selected target set */
+  expenseContributionPln: number;
+  /** Signed cash/result impact in PLN (+ inflow/revenue, - outflow/expense) across mixed target types */
+  netImpactPln: number;
   /** Absolute display amount in native currency */
   displayAmount: number;
   currency: 'PLN' | 'EUR';
@@ -160,14 +179,53 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
     .trim()
     .toLowerCase();
 
+  // Index all budget lines by side so dual-sided codes (same code in REVENUE & EXPENSE)
+  // route flows strictly to their matching side, matching backend budgetExecution rules.
+  const budgetRevenueLineCodes = new Set<string>();
+  const budgetExpenseLineCodes = new Set<string>();
+  const registerBudgetLines = (
+    items: (DynamicBudgetGroup | BudgetLineItem)[] | undefined,
+    sectionType: BudgetLineType
+  ) => {
+    for (const node of items || []) {
+      if (isBudgetLine(node) && node.code) {
+        const codeKey = node.code.trim().toLowerCase();
+        const effectiveType: BudgetLineType = node.type || sectionType;
+        if (effectiveType === 'REVENUE') budgetRevenueLineCodes.add(codeKey);
+        else budgetExpenseLineCodes.add(codeKey);
+      } else if (isBudgetGroup(node)) {
+        registerBudgetLines(node.items, sectionType);
+      }
+    }
+  };
+  for (const cat of params.budget?.categories || []) {
+    registerBudgetLines(cat.revenues?.items, 'REVENUE');
+    registerBudgetLines(cat.expenses?.items, 'EXPENSE');
+  }
+
+  const resolveBudgetOwnerType = (key: string, flowType: BudgetLineType): BudgetLineType => {
+    const hasRev = budgetRevenueLineCodes.has(key);
+    const hasExp = budgetExpenseLineCodes.has(key);
+    if (hasRev || hasExp) {
+      if (flowType === 'REVENUE' && hasRev) return 'REVENUE';
+      if (flowType === 'EXPENSE' && hasExp) return 'EXPENSE';
+      return hasRev ? 'REVENUE' : 'EXPENSE';
+    }
+    return flowType;
+  };
+
   // Map normalized target code -> allowed line types (if specified)
   const targetMap = new Map<string, Set<BudgetLineType | 'ANY'>>();
+  const sectionTargetCodes = new Set<string>();
   const rawDisplayCodeByLower = new Map<string, string>();
   for (const t of params.targets || []) {
     const clean = (t.code || '').trim();
     const key = clean.toLowerCase();
     if (!key) continue;
     rawDisplayCodeByLower.set(key, clean);
+    if (t.category === 'SECTION') {
+      sectionTargetCodes.add(key);
+    }
     const set = targetMap.get(key) || new Set<BudgetLineType | 'ANY'>();
     set.add(t.lineType || 'ANY');
     targetMap.set(key, set);
@@ -181,13 +239,12 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
     if (!key) return null;
     const allowed = targetMap.get(key);
     if (!allowed) return null;
-    if (allowed.has(flowType)) return { lineType: flowType, hasExplicitLineType: true };
-    if (allowed.has('ANY')) return { lineType: flowType, hasExplicitLineType: false };
-    if (allowed.size === 1) {
-      return {
-        lineType: Array.from(allowed)[0] === 'REVENUE' ? 'REVENUE' : 'EXPENSE',
-        hasExplicitLineType: true
-      };
+    const resolvedType = resolveBudgetOwnerType(key, flowType);
+    if (allowed.has(resolvedType)) {
+      return { lineType: resolvedType, hasExplicitLineType: true };
+    }
+    if (allowed.has('ANY')) {
+      return { lineType: flowType, hasExplicitLineType: false };
     }
     return null;
   };
@@ -217,10 +274,13 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
         if (!lnKey) continue;
         const effExpParent = (ln.expenseBudgetCode || '').trim().toLowerCase() || groupExpParent;
         const matchesParent = Boolean(
-          effExpParent && getMatchedTarget(effExpParent, 'EXPENSE')?.lineType === 'EXPENSE'
+          effExpParent && getMatchedTarget(effExpParent, 'EXPENSE')
         );
-        if (matchesParent) {
-          viaMeetingExpTargets.set(lnKey, effExpParent);
+        const matchesSelf = Boolean(getMatchedTarget(lnKey, 'EXPENSE') || getMatchedTarget(lnKey, 'REVENUE'));
+        if (matchesParent || matchesSelf) {
+          if (matchesParent) {
+            viaMeetingExpTargets.set(lnKey, effExpParent);
+          }
           matchedParentLines.push(ln.code);
           matchedGroupCost += Number(ln.actualAmount) || 0;
         }
@@ -244,7 +304,11 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
             .filter(Boolean)
             .join(' • '),
           matchedCode: matchedParentLines[0],
+          matchedCodes: Array.from(new Set(matchedParentLines)),
           executionAmountPln: 0,
+          revenueContributionPln: 0,
+          expenseContributionPln: 0,
+          netImpactPln: 0,
           displayAmount: round2(matchedGroupCost),
           currency: 'PLN',
           infoNote: 'SUB_BUDGET_SUMMARY',
@@ -263,18 +327,22 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
     const revParent = hasExplicit ? explicitRev : legacyCode;
     const expParent = hasExplicit ? explicitExp : legacyCode;
 
-    const matchesRevParent = Boolean(revParent && getMatchedTarget(revParent, 'REVENUE')?.lineType === 'REVENUE');
-    const matchesExpParent = Boolean(expParent && getMatchedTarget(expParent, 'EXPENSE')?.lineType === 'EXPENSE');
-    const matchesSelf = targetMap.has(mKey);
+    const matchesRevParent = Boolean(revParent && getMatchedTarget(revParent, 'REVENUE'));
+    const matchesExpParent = Boolean(expParent && getMatchedTarget(expParent, 'EXPENSE'));
+    const matchesSelfRev = Boolean(getMatchedTarget(mKey, 'REVENUE'));
+    const matchesSelfExp = Boolean(getMatchedTarget(mKey, 'EXPENSE'));
 
     if (matchesRevParent) viaMeetingRevTargets.set(mKey, revParent);
     if (matchesExpParent) viaMeetingExpTargets.set(mKey, expParent);
 
-    if (matchesRevParent || matchesExpParent || matchesSelf) {
+    const isRevMatch = matchesRevParent || matchesSelfRev;
+    const isExpMatch = matchesExpParent || matchesSelfExp;
+
+    if (isRevMatch || isExpMatch) {
       const relevantAmt =
-        matchesRevParent && !matchesExpParent
+        isRevMatch && !isExpMatch
           ? Number(m.totalRevenue) || 0
-          : matchesExpParent && !matchesRevParent
+          : isExpMatch && !isRevMatch
             ? Number(m.totalCost) || 0
             : Number(m.actualResult) || 0;
 
@@ -283,7 +351,7 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
         id: m.id,
         kind: 'SUB_BUDGET',
         includedInExecution: false,
-        flowType: matchesRevParent && !matchesExpParent ? 'REVENUE' : matchesExpParent && !matchesRevParent ? 'EXPENSE' : 'INFO',
+        flowType: isRevMatch && !isExpMatch ? 'REVENUE' : isExpMatch && !isRevMatch ? 'EXPENSE' : 'INFO',
         date: (m.startDate || `${yr}-01-01`).substring(0, 10),
         title: `${m.code} — ${m.name}`,
         subtitle: [
@@ -294,7 +362,11 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
           .filter(Boolean)
           .join(' • '),
         matchedCode: m.code,
+        matchedCodes: [m.code],
         executionAmountPln: 0,
+        revenueContributionPln: 0,
+        expenseContributionPln: 0,
+        netImpactPln: 0,
         displayAmount: round2(relevantAmt),
         currency: 'PLN',
         infoNote: 'SUB_BUDGET_SUMMARY',
@@ -339,14 +411,18 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
   };
 
   const executionItems: LinkedBudgetObjectItem[] = [];
+  const executionDocIds = new Set<string>();
   const executionTxIds = new Set<string>();
-  const settlementTxContexts = new Map<string, string[]>(); // txId -> descriptions of matched docs/reports/delegations
+  const settlementTxContexts = new Map<string, { contexts: string[]; codes: Set<string> }>(); // txId -> descriptions + codes of matched items
 
-  const trackSettlementTx = (txId: string | undefined, contextLabel: string) => {
+  const trackSettlementTx = (txId: string | undefined, contextLabel: string, codes: string[] = []) => {
     if (!txId) return;
-    const list = settlementTxContexts.get(txId) || [];
-    if (contextLabel && !list.includes(contextLabel)) list.push(contextLabel);
-    settlementTxContexts.set(txId, list);
+    const entry = settlementTxContexts.get(txId) || { contexts: [], codes: new Set<string>() };
+    if (contextLabel && !entry.contexts.includes(contextLabel)) entry.contexts.push(contextLabel);
+    for (const c of codes) {
+      if (c) entry.codes.add(c);
+    }
+    settlementTxContexts.set(txId, entry);
   };
 
   // 1. Documents (deduplicated across yr-1/yr/yr+1)
@@ -368,9 +444,11 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
 
     // Aggregate multiple matching allocations inside the same document cleanly
     let docExecPln = 0;
+    let docRevPln = 0;
+    let docExpPln = 0;
     let docNativeAmt = 0;
     let matchedAny = false;
-    let firstMatchedCode = '';
+    const docMatchedCodes: string[] = [];
     let firstViaSubBudget: string | undefined;
 
     for (const alloc of allAllocs) {
@@ -380,16 +458,27 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
       const baseAmount = resolveCodeAllocationAmount(doc.grossAmount, doc.netAmount || 0, allAllocs, alloc, useGross);
       if (!baseAmount) continue;
       matchedAny = true;
-      if (!firstMatchedCode) {
-        firstMatchedCode = res.matchedCode;
+      if (!docMatchedCodes.includes(res.matchedCode)) {
+        docMatchedCodes.push(res.matchedCode);
+      }
+      if (!firstViaSubBudget && res.viaSubBudgetCode) {
         firstViaSubBudget = res.viaSubBudgetCode;
       }
+      const plnAlloc = round2(baseAmount * rate);
       docNativeAmt = round2(docNativeAmt + baseAmount);
-      docExecPln = round2(docExecPln + signForTarget(res, docFlow, baseAmount * rate));
+      docExecPln = round2(docExecPln + signForTarget(res, docFlow, plnAlloc));
+      const side: BudgetLineType = res.hasExplicitLineType ? res.targetLineType : docFlow;
+      if (side === 'REVENUE') {
+        docRevPln = round2(docRevPln + plnAlloc);
+      } else {
+        docExpPln = round2(docExpPln + plnAlloc);
+      }
     }
 
     if (!matchedAny) continue;
 
+    const docNetPln = round2(docRevPln - docExpPln);
+    executionDocIds.add(doc.id);
     const party = doc.documentType === 'REVENUE' ? (doc.issuedTo || doc.issuedBy) : doc.issuedBy;
     const docTitle = doc.invoiceNumber || doc.ksefNumber || doc.id;
     executionItems.push({
@@ -401,16 +490,20 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
       date: recognitionDate,
       title: docTitle,
       subtitle: [party, doc.notes].filter(Boolean).join(' • '),
-      matchedCode: firstMatchedCode,
+      matchedCode: docMatchedCodes[0],
+      matchedCodes: docMatchedCodes,
       viaSubBudgetCode: firstViaSubBudget,
       executionAmountPln: docExecPln,
+      revenueContributionPln: docRevPln,
+      expenseContributionPln: docExpPln,
+      netImpactPln: docNetPln,
       displayAmount: docNativeAmt,
       currency: isEur ? 'EUR' : 'PLN',
       rawRef: doc
     });
 
     for (const lt of doc.linkedTransactions || []) {
-      trackSettlementTx(lt.txId, docTitle);
+      trackSettlementTx(lt.txId, docTitle, docMatchedCodes);
     }
   }
 
@@ -424,34 +517,47 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
 
       const allocs = dr.codeAllocations || [];
       let drExecPln = 0;
+      let drRevPln = 0;
+      let drExpPln = 0;
       let matchedAny = false;
-      let firstMatchedCode = '';
+      const drMatchedCodes: string[] = [];
       let firstViaSubBudget: string | undefined;
 
       for (const alloc of allocs) {
         const code = alloc.linkedCode || alloc.code;
         const res = resolveCode(code, 'REVENUE');
         if (!res) continue;
-        const baseAmount = resolveCodeAllocationAmount(
-          dr.grossAmount,
-          dr.netAmount || 0,
-          allocs,
-          alloc,
-          params.isGrossMode
+        const baseAmount = round2(
+          resolveCodeAllocationAmount(
+            dr.grossAmount,
+            dr.netAmount || 0,
+            allocs,
+            alloc,
+            params.isGrossMode
+          )
         );
         if (!baseAmount) continue;
         matchedAny = true;
-        if (!firstMatchedCode) {
-          firstMatchedCode = res.matchedCode;
+        if (!drMatchedCodes.includes(res.matchedCode)) {
+          drMatchedCodes.push(res.matchedCode);
+        }
+        if (!firstViaSubBudget && res.viaSubBudgetCode) {
           firstViaSubBudget = res.viaSubBudgetCode;
         }
         drExecPln = round2(drExecPln + signForTarget(res, 'REVENUE', baseAmount));
+        const side: BudgetLineType = res.hasExplicitLineType ? res.targetLineType : 'REVENUE';
+        if (side === 'REVENUE') {
+          drRevPln = round2(drRevPln + baseAmount);
+        } else {
+          drExpPln = round2(drExpPln + baseAmount);
+        }
       }
 
       if (!matchedAny) continue;
 
       const drNum = dr.reportNumber || dr.dailyReportNumber || dr.id;
       const label = `${isEn ? 'Report' : 'Raport'} ${drNum}`;
+      const drNetPln = round2(drRevPln - drExpPln);
       executionItems.push({
         key: `FISCAL_DAILY:${rep.id}::${dr.id}`,
         id: `${rep.id}::${dr.id}`,
@@ -463,10 +569,14 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
         subtitle: [rep.getMonthName ? `${rep.getMonthName(lang)} ${rep.year}` : rep.monthKey, dr.notes]
           .filter(Boolean)
           .join(' • '),
-        matchedCode: firstMatchedCode,
+        matchedCode: drMatchedCodes[0],
+        matchedCodes: drMatchedCodes,
         viaSubBudgetCode: firstViaSubBudget,
         executionAmountPln: drExecPln,
-        displayAmount: drExecPln,
+        revenueContributionPln: drRevPln,
+        expenseContributionPln: drExpPln,
+        netImpactPln: drNetPln,
+        displayAmount: drNetPln,
         currency: 'PLN',
         rawRef: dr,
         parentFiscalMonth: rep,
@@ -474,7 +584,7 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
       });
 
       for (const lt of dr.linkedTransactions || []) {
-        trackSettlementTx(lt.txId, label);
+        trackSettlementTx(lt.txId, label, drMatchedCodes);
       }
     }
   }
@@ -493,18 +603,34 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
     const diemRes = diemCode && diemAmount !== 0 ? resolveCode(diemCode, 'EXPENSE') : null;
 
     const matchedParts: string[] = [];
+    const delMatchedCodes: string[] = [];
     let totalDelPln = 0;
+    let totalDelRevPln = 0;
+    let totalDelExpPln = 0;
     if (expRes) {
       totalDelPln = round2(totalDelPln + signForTarget(expRes, 'EXPENSE', expAmount));
+      if (expRes.hasExplicitLineType && expRes.targetLineType === 'REVENUE') {
+        totalDelRevPln = round2(totalDelRevPln + expAmount);
+      } else {
+        totalDelExpPln = round2(totalDelExpPln + expAmount);
+      }
+      if (!delMatchedCodes.includes(expRes.matchedCode)) delMatchedCodes.push(expRes.matchedCode);
       matchedParts.push(`${isEn ? 'Costs' : 'Koszty'}: ${expAmount.toFixed(2)} PLN`);
     }
     if (diemRes) {
       totalDelPln = round2(totalDelPln + signForTarget(diemRes, 'EXPENSE', diemAmount));
+      if (diemRes.hasExplicitLineType && diemRes.targetLineType === 'REVENUE') {
+        totalDelRevPln = round2(totalDelRevPln + diemAmount);
+      } else {
+        totalDelExpPln = round2(totalDelExpPln + diemAmount);
+      }
+      if (!delMatchedCodes.includes(diemRes.matchedCode)) delMatchedCodes.push(diemRes.matchedCode);
       matchedParts.push(`${isEn ? 'Diems' : 'Diety'}: ${diemAmount.toFixed(2)} PLN`);
     }
 
     if (!expRes && !diemRes) continue;
 
+    const totalDelNetPln = round2(totalDelRevPln - totalDelExpPln);
     const delTitle = [del.delegationNumber || del.sequenceNumber, del.recipientName].filter(Boolean).join(' • ') || del.id;
     executionItems.push({
       key: `DELEGATION:${del.id}`,
@@ -515,16 +641,20 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
       date: (del.settledDate || del.startDate || del.receivedDate || '').substring(0, 10),
       title: delTitle,
       subtitle: [formatDelegationPurpose(del), ...matchedParts].filter(Boolean).join(' • '),
-      matchedCode: (expRes || diemRes)!.matchedCode,
+      matchedCode: delMatchedCodes[0],
+      matchedCodes: delMatchedCodes,
       viaSubBudgetCode: (expRes || diemRes)!.viaSubBudgetCode,
       executionAmountPln: totalDelPln,
+      revenueContributionPln: totalDelRevPln,
+      expenseContributionPln: totalDelExpPln,
+      netImpactPln: totalDelNetPln,
       displayAmount: totalDelPln,
       currency: 'PLN',
       rawRef: del
     });
 
     if (del.payoutTxId) {
-      trackSettlementTx(del.payoutTxId, delTitle);
+      trackSettlementTx(del.payoutTxId, delTitle, delMatchedCodes);
     }
   }
 
@@ -537,8 +667,10 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
 
     let txNativeAmt = 0;
     let txExecPln = 0;
+    let txRevPln = 0;
+    let txExpPln = 0;
     let matchedAny = false;
-    let firstMatchedCode = '';
+    const txMatchedCodes: string[] = [];
     let firstViaSubBudget: string | undefined;
 
     if (tx.directCodeSplits && tx.directCodeSplits.length > 0) {
@@ -548,22 +680,38 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
         const res = resolveCode(sp.code, txFlow);
         if (!res) continue;
         matchedAny = true;
-        if (!firstMatchedCode) {
-          firstMatchedCode = res.matchedCode;
+        if (!txMatchedCodes.includes(res.matchedCode)) {
+          txMatchedCodes.push(res.matchedCode);
+        }
+        if (!firstViaSubBudget && res.viaSubBudgetCode) {
           firstViaSubBudget = res.viaSubBudgetCode;
         }
+        const plnSplit = round2(spAmt * rate);
         txNativeAmt = round2(txNativeAmt + spAmt);
-        txExecPln = round2(txExecPln + signForTarget(res, txFlow, spAmt * rate));
+        txExecPln = round2(txExecPln + signForTarget(res, txFlow, plnSplit));
+        const side: BudgetLineType = res.hasExplicitLineType ? res.targetLineType : txFlow;
+        if (side === 'REVENUE') {
+          txRevPln = round2(txRevPln + plnSplit);
+        } else {
+          txExpPln = round2(txExpPln + plnSplit);
+        }
       }
     } else if (!hasSettlements && tx.directBudgetCode) {
       const txAmt = Math.abs(Number(tx.amount) || 0);
       const res = txAmt > 0 ? resolveCode(tx.directBudgetCode, txFlow) : null;
       if (res) {
         matchedAny = true;
-        firstMatchedCode = res.matchedCode;
+        txMatchedCodes.push(res.matchedCode);
         firstViaSubBudget = res.viaSubBudgetCode;
+        const plnTx = round2(txAmt * rate);
         txNativeAmt = round2(txAmt);
-        txExecPln = round2(signForTarget(res, txFlow, txAmt * rate));
+        txExecPln = round2(signForTarget(res, txFlow, plnTx));
+        const side: BudgetLineType = res.hasExplicitLineType ? res.targetLineType : txFlow;
+        if (side === 'REVENUE') {
+          txRevPln = round2(txRevPln + plnTx);
+        } else {
+          txExpPln = round2(txExpPln + plnTx);
+        }
       }
     }
 
@@ -579,9 +727,13 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
       date: (tx.bookingDate || tx.operationDate || '').substring(0, 10),
       title: tx.partyName || tx.transferTitle || tx.id,
       subtitle: tx.partyName && tx.transferTitle && tx.transferTitle !== tx.partyName ? tx.transferTitle : (tx.notes || ''),
-      matchedCode: firstMatchedCode,
+      matchedCode: txMatchedCodes[0],
+      matchedCodes: txMatchedCodes,
       viaSubBudgetCode: firstViaSubBudget,
       executionAmountPln: txExecPln,
+      revenueContributionPln: txRevPln,
+      expenseContributionPln: txExpPln,
+      netImpactPln: round2(txRevPln - txExpPln),
       displayAmount: txNativeAmt,
       currency: isEur ? 'EUR' : 'PLN',
       rawRef: tx
@@ -604,19 +756,35 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
     if (!fromRes && !toRes) continue;
 
     let netDeltaPln = 0;
+    let trRevPln = 0;
+    let trExpPln = 0;
+    const trMatchedCodes: string[] = [];
     if (fromRes) {
       const fromDelta = fromRes.hasExplicitLineType
         ? (fromRes.targetLineType === 'REVENUE' ? -amt : amt)
         : -amt;
       netDeltaPln = round2(netDeltaPln + fromDelta);
+      if (fromRes.hasExplicitLineType && fromRes.targetLineType === 'REVENUE') {
+        trRevPln = round2(trRevPln - amt);
+      } else {
+        trExpPln = round2(trExpPln + amt);
+      }
+      if (!trMatchedCodes.includes(fromRes.matchedCode)) trMatchedCodes.push(fromRes.matchedCode);
     }
     if (toRes) {
       const toDelta = toRes.hasExplicitLineType
         ? (toRes.targetLineType === 'REVENUE' ? amt : -amt)
         : amt;
       netDeltaPln = round2(netDeltaPln + toDelta);
+      if (toRes.hasExplicitLineType && toRes.targetLineType === 'EXPENSE') {
+        trExpPln = round2(trExpPln - amt);
+      } else {
+        trRevPln = round2(trRevPln + amt);
+      }
+      if (!trMatchedCodes.includes(toRes.matchedCode)) trMatchedCodes.push(toRes.matchedCode);
     }
 
+    const trNetPln = round2(trRevPln - trExpPln);
     const res = toRes || fromRes!;
     const fromLabel = resolveCodeLabel(codeLabelMap, tr.fromBudgetCode, lang);
     const toLabel = resolveCodeLabel(codeLabelMap, tr.toBudgetCode, lang);
@@ -626,13 +794,24 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
       id: tr.id,
       kind: 'TRANSFER',
       includedInExecution: true,
-      flowType: netDeltaPln >= 0 ? res.targetLineType : (res.targetLineType === 'REVENUE' ? 'EXPENSE' : 'REVENUE'),
+      flowType:
+        fromRes && toRes && !fromRes.hasExplicitLineType && !toRes.hasExplicitLineType
+          ? 'INFO'
+          : trNetPln > 0
+            ? 'REVENUE'
+            : trNetPln < 0
+              ? 'EXPENSE'
+              : res.targetLineType,
       date: (tr.date || '').substring(0, 10),
       title: `${fromLabel} → ${toLabel}`,
       subtitle: tr.justification || '',
-      matchedCode: res.matchedCode,
+      matchedCode: trMatchedCodes[0],
+      matchedCodes: trMatchedCodes,
       viaSubBudgetCode: res.viaSubBudgetCode,
       executionAmountPln: netDeltaPln,
+      revenueContributionPln: trRevPln,
+      expenseContributionPln: trExpPln,
+      netImpactPln: trNetPln,
       displayAmount: amt,
       currency: 'PLN',
       rawRef: tr
@@ -667,8 +846,12 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
       title: dep.bankName || (isEn ? 'Deposit' : 'Lokata'),
       subtitle: dep.notes || '',
       matchedCode: res.matchedCode,
+      matchedCodes: [res.matchedCode],
       viaSubBudgetCode: res.viaSubBudgetCode,
       executionAmountPln: depTotalPln,
+      revenueContributionPln: depTotalPln,
+      expenseContributionPln: 0,
+      netImpactPln: depTotalPln,
       displayAmount: depNativeTotal,
       currency: isEur ? 'EUR' : 'PLN',
       rawRef: dep
@@ -682,7 +865,7 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
 
   for (const adv of params.advances || []) {
     if (!adv.budgetCode) continue;
-    const res = resolveCode(adv.budgetCode, 'EXPENSE') || resolveCode(adv.budgetCode, 'REVENUE');
+    const res = resolveCode(adv.budgetCode, 'EXPENSE');
     if (!res) continue;
     infoItems.push({
       key: `ADVANCE:${adv.id}`,
@@ -694,8 +877,12 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
       title: `${isEn ? 'Advance' : 'Zaliczka'} ${adv.advanceNumber || adv.id} • ${adv.recipientName || ''}`.trim(),
       subtitle: adv.purpose || '',
       matchedCode: res.matchedCode,
+      matchedCodes: [res.matchedCode],
       viaSubBudgetCode: res.viaSubBudgetCode,
       executionAmountPln: 0,
+      revenueContributionPln: 0,
+      expenseContributionPln: 0,
+      netImpactPln: 0,
       displayAmount: round2(Number(adv.payoutGrossAmount) || 0),
       currency: (adv.currency || 'PLN').toUpperCase() === 'EUR' ? 'EUR' : 'PLN',
       infoNote: 'ADVANCE_INFO',
@@ -703,11 +890,70 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
     });
   }
 
+  // Section NIP-matched issued revenue invoices (informational links when SECTION codes are selected)
+  if (sectionTargetCodes.size > 0) {
+    const matchedSections = (params.sections || []).filter((s) =>
+      sectionTargetCodes.has((s.sectionCode || '').trim().toLowerCase())
+    );
+    if (matchedSections.length > 0) {
+      for (const doc of Array.from(docMap.values())) {
+        if (doc.status === 'CANCELLED' || doc.status === 'DRAFT' || doc.documentType !== 'REVENUE') continue;
+        if (!isDocumentInSectionYear(doc, yr) || executionDocIds.has(doc.id)) continue;
+        const docNips: string[] = [];
+        const buyerNip = normalizeNip(doc.issuedToTaxId);
+        if (buyerNip) docNips.push(buyerNip);
+        for (const tp of doc.thirdParties || []) {
+          const tpNip = normalizeNip(tp.taxId);
+          if (tpNip && !docNips.includes(tpNip)) docNips.push(tpNip);
+        }
+        if (docNips.length === 0) continue;
+
+        const matchingSecCodes = matchedSections
+          .filter((sec) => {
+            const secNips = new Set(sec.getAllNips ? sec.getAllNips() : []);
+            return docNips.some((n) => secNips.has(n));
+          })
+          .map((sec) => sec.sectionCode)
+          .filter(Boolean);
+        if (matchingSecCodes.length === 0) continue;
+
+        const party = doc.issuedTo || doc.issuedBy || '';
+        const docTitle = doc.invoiceNumber || doc.ksefNumber || doc.id;
+        const isEur = (doc.currency || 'PLN').toUpperCase() === 'EUR';
+        infoItems.push({
+          key: `DOCUMENT_NIP:${doc.id}`,
+          id: doc.id,
+          kind: 'DOCUMENT',
+          includedInExecution: false,
+          flowType: 'INFO',
+          date: (doc.saleDate || doc.issuedOn || '').substring(0, 10),
+          title: docTitle,
+          subtitle: [party, doc.notes].filter(Boolean).join(' • '),
+          matchedCode: matchingSecCodes[0],
+          matchedCodes: matchingSecCodes,
+          executionAmountPln: 0,
+          revenueContributionPln: 0,
+          expenseContributionPln: 0,
+          netImpactPln: 0,
+          displayAmount: round2(Number(doc.grossAmount) || Number(doc.netAmount) || 0),
+          currency: isEur ? 'EUR' : 'PLN',
+          infoNote: 'SECTION_NIP_ISSUED_DOC',
+          rawRef: doc
+        });
+
+        for (const lt of doc.linkedTransactions || []) {
+          trackSettlementTx(lt.txId, docTitle, matchingSecCodes);
+        }
+      }
+    }
+  }
+
   for (const tx of params.transactions || []) {
     if (executionTxIds.has(tx.id)) continue;
-    const contexts = settlementTxContexts.get(tx.id);
-    if (!contexts || contexts.length === 0) continue;
+    const tracked = settlementTxContexts.get(tx.id);
+    if (!tracked || tracked.contexts.length === 0) continue;
 
+    const trackedCodes = Array.from(tracked.codes);
     const isEur = (tx.currency || 'PLN').toUpperCase() === 'EUR';
     infoItems.push({
       key: `TRANSACTION_SETTLEMENT:${tx.id}`,
@@ -717,11 +963,15 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
       flowType: 'INFO',
       date: (tx.bookingDate || tx.operationDate || '').substring(0, 10),
       title: tx.partyName || tx.transferTitle || tx.id,
-      subtitle: [tx.transferTitle && tx.transferTitle !== tx.partyName ? tx.transferTitle : '', contexts.join(', ')]
+      subtitle: [tx.transferTitle && tx.transferTitle !== tx.partyName ? tx.transferTitle : '', tracked.contexts.join(', ')]
         .filter(Boolean)
         .join(' • '),
-      matchedCode: rawDisplayCodeByLower.values().next().value || '',
+      matchedCode: trackedCodes[0] || rawDisplayCodeByLower.values().next().value || '',
+      matchedCodes: trackedCodes.length > 0 ? trackedCodes : undefined,
       executionAmountPln: 0,
+      revenueContributionPln: 0,
+      expenseContributionPln: 0,
+      netImpactPln: 0,
       displayAmount: round2(Math.abs(Number(tx.amount) || 0)),
       currency: isEur ? 'EUR' : 'PLN',
       infoNote: 'SETTLEMENT_TX_INFO',

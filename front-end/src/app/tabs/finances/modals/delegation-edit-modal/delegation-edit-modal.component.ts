@@ -9,6 +9,10 @@ import { FinancesNavigationService } from '../../../../services/finances-navigat
 import { MediaService } from '../../../../common/media.service';
 import { parseLocaleNumber } from '../../../../utils/number-utils';
 import {
+  OcrFieldUndoTracker,
+  areOcrFieldValuesEqual
+} from '../../utils/ocr-undo.util';
+import {
   extractOcrAmount,
   extractOcrIsoDate,
   mergeOcrTextValue,
@@ -87,12 +91,14 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
   @Output() savedDelegation = new EventEmitter<DelegationRecord>();
   @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean }>();
   @Output() attachmentUpdated = new EventEmitter<DocumentAttachmentItem | undefined>();
+  @Output() openDocumentRequested = new EventEmitter<{ docId: string; year?: number }>();
 
   public isNew: boolean = true;
   public saving: boolean = false;
   public isUploading: boolean = false;
   public activeOcrFieldKey: DelegationOcrFieldKey | null = null;
   private lastFocusedOcrEl: HTMLInputElement | HTMLTextAreaElement | null = null;
+  private readonly ocrUndo = new OcrFieldUndoTracker();
   private initialSnapshot: string = '';
 
   // Form fields
@@ -163,6 +169,7 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
     this.budgetDefaultDiemsCode = (this.defaultDiemsBudgetLineCode || '').trim();
     this.activeOcrFieldKey = null;
     this.lastFocusedOcrEl = null;
+    this.ocrUndo.clear();
 
     if (this.delegation) {
       this.isNew = false;
@@ -276,6 +283,10 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
     this.lastFocusedOcrEl = null;
   }
 
+  public onFormKeyDown(event: KeyboardEvent): void {
+    this.ocrUndo.handleKeydown(event);
+  }
+
   public markAttachmentOcrCached(s3Key: string, ocrS3Key: string): void {
     if (!s3Key || !ocrS3Key) return;
     if (this.delegationFormAttachment?.s3Key === s3Key) {
@@ -289,6 +300,7 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
       return;
     }
     const key = this.activeOcrFieldKey;
+    const targetEl = this.lastFocusedOcrEl;
 
     const meta = DELEGATION_OCR_FIELD_META[key];
     if (meta.kind === 'date') {
@@ -298,7 +310,18 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
         return;
       }
       if (key === 'receivedDate' || key === 'settledDate') {
+        const prevVal = this[key];
         this[key] = iso;
+        if (!areOcrFieldValuesEqual(prevVal, iso)) {
+          this.ocrUndo.push({
+            fieldId: key,
+            targetEl,
+            isCurrentValueApplied: () => areOcrFieldValuesEqual(this[key], iso),
+            undo: () => {
+              this[key] = prevVal;
+            }
+          });
+        }
       }
     } else if (meta.kind === 'amount') {
       const amt = extractOcrAmount(rawText);
@@ -307,7 +330,19 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
         return;
       }
       if (key === 'costsAmountInput' || key === 'diemAmountInput') {
-        this[key] = this.formatNumberInput(amt);
+        const prevVal = this[key];
+        const nextVal = this.formatNumberInput(amt);
+        this[key] = nextVal;
+        if (!areOcrFieldValuesEqual(prevVal, nextVal)) {
+          this.ocrUndo.push({
+            fieldId: key,
+            targetEl,
+            isCurrentValueApplied: () => areOcrFieldValuesEqual(this[key], nextVal),
+            undo: () => {
+              this[key] = prevVal;
+            }
+          });
+        }
       }
     } else if (
       key === 'sequenceNumber' ||
@@ -317,7 +352,19 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
       key === 'purpose' ||
       key === 'notes'
     ) {
-      this[key] = mergeOcrTextValue(this[key], rawText, append);
+      const prevVal = this[key];
+      const nextVal = mergeOcrTextValue(prevVal, rawText, append);
+      this[key] = nextVal;
+      if (!areOcrFieldValuesEqual(prevVal, nextVal)) {
+        this.ocrUndo.push({
+          fieldId: key,
+          targetEl,
+          isCurrentValueApplied: () => areOcrFieldValuesEqual(this[key], nextVal),
+          undo: () => {
+            this[key] = prevVal;
+          }
+        });
+      }
     }
 
     this.lastFocusedOcrEl?.focus();
@@ -382,6 +429,10 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
     if (this.embeddedMode) {
       const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this);
       if (!canContinue) return;
+      if (this.openDocumentRequested.observed) {
+        this.openDocumentRequested.emit({ docId, year: this.year });
+        return;
+      }
     } else {
       await this.modalCtrl.dismiss(null, 'cancel');
     }
