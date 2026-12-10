@@ -3,7 +3,7 @@ import { Title } from '@angular/platform-browser';
 import { Storage } from '@ionic/storage-angular';
 import { BehaviorSubject, Observable } from 'rxjs';
 import { TranslateService } from '@ngx-translate/core';
-import { NavigationEnd, NavigationExtras, Router } from '@angular/router';
+import { ActivatedRouteSnapshot, NavigationEnd, NavigationExtras, Router } from '@angular/router';
 import { ToastController } from '@ionic/angular';
 import { IDEAApiService } from '@idea-ionic/common';
 
@@ -71,6 +71,14 @@ export class AppService {
   private darkMode = false;
   private lastAccessTouchAt = 0;
   private readonly accessTouchThrottleMs = 5 * 60 * 1000;
+  private pageTitleContext: {
+    source: string;
+    routePrefix?: string;
+    labelKey?: string;
+    rawLabel?: string;
+    sectionKey?: string;
+    year?: number;
+  } | null = null;
 
   private userSubject = new BehaviorSubject<User | null>(null);
   public user$: Observable<User | null> = this.userSubject.asObservable();
@@ -99,6 +107,12 @@ export class AppService {
     this.translate.onLangChange.subscribe(() => {
       this.updateTitle();
       setTimeout(() => this.appRef.tick(), 0);
+    });
+
+    this.router.events.subscribe((event) => {
+      if (event instanceof NavigationEnd) {
+        this.syncRouteTitleFromRouter();
+      }
     });
   }
 
@@ -954,10 +968,103 @@ export class AppService {
     return this.configurations?.getBudgetOrganisation(l) || (l === 'pl' ? 'ESN Polska' : 'ESN Poland');
   }
 
+  private doesRoutePrefixMatchCurrentUrl(routePrefix?: string): boolean {
+    if (!routePrefix) return true;
+    const currentPath = (this.router.url || '').split('?')[0].split('#')[0];
+    return currentPath === routePrefix || currentPath.startsWith(`${routePrefix}/`);
+  }
+
+  private getActiveRouteTitleKeys(): string[] {
+    const keys: string[] = [];
+    let route: ActivatedRouteSnapshot | null = this.router.routerState?.snapshot?.root || null;
+    while (route) {
+      const titleKey = route.data?.['titleKey'];
+      if (typeof titleKey === 'string' && titleKey.trim()) {
+        if (keys[keys.length - 1] !== titleKey) {
+          keys.push(titleKey);
+        }
+      }
+      route = route.firstChild;
+    }
+    return keys;
+  }
+
+  private syncRouteTitleFromRouter(): void {
+    if (this.pageTitleContext?.routePrefix && !this.doesRoutePrefixMatchCurrentUrl(this.pageTitleContext.routePrefix)) {
+      this.pageTitleContext = null;
+    }
+    this.updateTitle();
+  }
+
+  public setPageTitleContext(
+    ctx: {
+      source: string;
+      routePrefix?: string;
+      labelKey?: string;
+      rawLabel?: string;
+      sectionKey?: string;
+      year?: number;
+    } | null
+  ): void {
+    if (ctx?.routePrefix && !this.doesRoutePrefixMatchCurrentUrl(ctx.routePrefix)) {
+      return;
+    }
+    this.pageTitleContext = ctx;
+    this.updateTitle();
+  }
+
+  public clearPageTitleContext(source: string): void {
+    if (this.pageTitleContext?.source !== source) return;
+    this.pageTitleContext = null;
+    this.updateTitle();
+  }
+
+  private translateTitleKey(key?: string): string {
+    if (!key) return '';
+    const translated = this.translate.instant(key);
+    if (!translated || translated === key) return '';
+    return String(translated).trim();
+  }
+
   public updateTitle(): void {
-    const title = this.getAppTitle();
-    if (title) {
-      this.titleService.setTitle(title);
+    const appTitle = this.getAppTitle().trim();
+    const segments: string[] = [];
+    const pushUnique = (val: string) => {
+      const clean = (val || '').trim();
+      if (!clean) return;
+      if (!segments.includes(clean)) {
+        segments.push(clean);
+      }
+    };
+
+    const ctx =
+      this.pageTitleContext && this.doesRoutePrefixMatchCurrentUrl(this.pageTitleContext.routePrefix)
+        ? this.pageTitleContext
+        : null;
+
+    if (ctx) {
+      const primaryLabel = this.translateTitleKey(ctx.labelKey) || (ctx.rawLabel || '').trim();
+      if (primaryLabel) {
+        const yearPart = ctx.year && Number.isFinite(ctx.year) ? ` (${ctx.year})` : '';
+        pushUnique(`${primaryLabel}${yearPart}`);
+      }
+      const sectionLabel = this.translateTitleKey(ctx.sectionKey);
+      if (sectionLabel && sectionLabel !== primaryLabel) {
+        pushUnique(sectionLabel);
+      }
+    } else {
+      const routeKeys = this.getActiveRouteTitleKeys();
+      for (let i = routeKeys.length - 1; i >= 0; i--) {
+        pushUnique(this.translateTitleKey(routeKeys[i]));
+      }
+    }
+
+    if (appTitle) {
+      pushUnique(appTitle);
+    }
+
+    if (segments.length > 0) {
+      this.titleService.setTitle(segments.join(' – '));
     }
   }
 

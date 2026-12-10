@@ -15,50 +15,62 @@ const routes: Routes = [
   },
   {
     path: 'payouts',
+    data: { titleKey: 'REQUESTS.PAYOUTS.TITLE' },
     component: PayoutsPage
   },
   {
     path: 'manage',
+    data: { titleKey: 'REQUESTS.MANAGE_PANEL.TITLE' },
     component: ManageRequestsPage
   },
   {
     path: 'manage/payouts',
+    data: { titleKey: 'REQUESTS.PAYOUTS.TITLE' },
     component: PayoutsPage
   },
   {
     path: 'manage/review/:id',
+    data: { titleKey: 'REQUESTS.REVIEW_PANEL.BADGE' },
     component: RequestReviewPage
   },
   {
     path: 'manage/review/:year/:id',
+    data: { titleKey: 'REQUESTS.REVIEW_PANEL.BADGE' },
     component: RequestReviewPage
   },
   {
     path: 'submit',
+    data: { titleKey: 'REQUESTS.NEW_TITLE' },
     component: RequestFormPage
   },
   {
     path: 'edit/:id',
+    data: { titleKey: 'REQUESTS.EDIT_TITLE' },
     component: RequestFormPage
   },
   {
     path: 'edit/:year/:id',
+    data: { titleKey: 'REQUESTS.EDIT_TITLE' },
     component: RequestFormPage
   },
   {
     path: 'view/:id',
+    data: { titleKey: 'REQUESTS.VIEW_DETAILS' },
     component: RequestViewPage
   },
   {
     path: 'view/:year/:id',
+    data: { titleKey: 'REQUESTS.VIEW_DETAILS' },
     component: RequestViewPage
   },
   {
     path: 'review/:id',
+    data: { titleKey: 'REQUESTS.REVIEW_PANEL.BADGE' },
     component: RequestReviewPage
   },
   {
     path: 'review/:year/:id',
+    data: { titleKey: 'REQUESTS.REVIEW_PANEL.BADGE' },
     component: RequestReviewPage
   }
 ];
