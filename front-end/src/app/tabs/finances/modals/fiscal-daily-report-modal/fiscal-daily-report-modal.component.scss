@@ -486,4 +486,72 @@ body.dark {
     background: rgba(245, 158, 11, 0.2);
     color: #fbbf24;
   }
+
+  .attachmentRow {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.14);
+  }
+}
+
+.uploadActionRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.attachmentRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--ion-color-step-50, #f8fafc);
+  border: 1px solid var(--ion-color-step-200, #cbd5e1);
+
+  .attInfo {
+    flex: 1 1 160px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-size: 0.86rem;
+    font-weight: 600;
+
+    ion-icon {
+      font-size: 1.15rem;
+      color: var(--ion-color-primary, #00aeef);
+      flex-shrink: 0;
+    }
+
+    .attLink,
+    > span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .attLink {
+      color: var(--ion-color-primary, #00aeef);
+      text-decoration: underline;
+    }
+  }
+}
+
+.removeInlineBtn {
+  background: transparent;
+  border: none;
+  color: #dc2626;
+  font-size: 1.2rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px;
+  flex-shrink: 0;
 }

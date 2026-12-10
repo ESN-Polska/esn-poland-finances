@@ -1,14 +1,38 @@
-import { Component, Input } from '@angular/core';
+import { Component, Input, OnChanges, SimpleChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { IonicModule } from '@ionic/angular';
 import { TranslateModule } from '@ngx-translate/core';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
+import { getWarsawTodayIso } from '../utils/nbp-currency.util';
 import { AppDatePipe } from '../pipes/app-date.pipe';
 import { FinanceNumberPipe } from '../tabs/finances/pipes/finance-number.pipe';
 import { ContextItemKind, SanitizedItemAttachment, ScopedContextItem } from '../services/assigned-contexts.service';
 import { AttachmentContextType } from '../common/media.service';
 import { ProtectedAttachmentDirective } from '../common/protected-attachment.directive';
+
+type IssuedPaymentFilterValue =
+  | 'ALL'
+  | 'OVERDUE'
+  | 'PAID'
+  | 'PARTIALLY_PAID'
+  | 'DISCREPANCY'
+  | 'UNPAID'
+  | 'UNPAID_WITH_DEADLINE';
+
+interface IssuedPaymentFilterOption {
+  value: Exclude<IssuedPaymentFilterValue, 'ALL'>;
+  labelKey: string;
+}
+
+const ISSUED_PAYMENT_FILTER_OPTIONS: IssuedPaymentFilterOption[] = [
+  { value: 'OVERDUE', labelKey: 'FINANCES.DOCUMENTS.FILTER_OVERDUE' },
+  { value: 'PAID', labelKey: 'FINANCES.DOCUMENTS.STATUS_PAID' },
+  { value: 'PARTIALLY_PAID', labelKey: 'PORTAL.FILTER_PARTIALLY_PAID' },
+  { value: 'DISCREPANCY', labelKey: 'FINANCES.DOCUMENTS.STATUS_DISCREPANCY' },
+  { value: 'UNPAID', labelKey: 'FINANCES.DOCUMENTS.STATUS_UNPAID' },
+  { value: 'UNPAID_WITH_DEADLINE', labelKey: 'FINANCES.DOCUMENTS.FILTER_UNPAID_WITH_DEADLINE' }
+];
 
 @Component({
   selector: 'app-scoped-items-list',
@@ -59,17 +83,15 @@ import { ProtectedAttachmentDirective } from '../common/protected-attachment.dir
           </ion-select>
 
           <ion-select
-            *ngIf="enableIssuedInvoiceFilters"
+            *ngIf="enableIssuedInvoiceFilters && availablePaymentFilters.length > 0"
             interface="popover"
             class="kindSelect"
             [(ngModel)]="selectedPaymentFilter"
           >
             <ion-select-option value="ALL">{{ 'PORTAL.FILTER_ALL_STATUSES' | translate }}</ion-select-option>
-            <ion-select-option value="PAID">{{ 'FINANCES.DOCUMENTS.STATUS_PAID' | translate }}</ion-select-option>
-            <ion-select-option value="PARTIALLY_PAID">{{ 'PORTAL.FILTER_PARTIALLY_PAID' | translate }}</ion-select-option>
-            <ion-select-option value="DISCREPANCY">{{ 'FINANCES.DOCUMENTS.STATUS_DISCREPANCY' | translate }}</ion-select-option>
-            <ion-select-option value="UNPAID">{{ 'FINANCES.DOCUMENTS.STATUS_UNPAID' | translate }}</ion-select-option>
-            <ion-select-option value="UNPAID_WITH_DEADLINE">{{ 'FINANCES.DOCUMENTS.FILTER_UNPAID_WITH_DEADLINE' | translate }}</ion-select-option>
+            <ion-select-option *ngFor="let opt of availablePaymentFilters" [value]="opt.value">
+              {{ opt.labelKey | translate }}
+            </ion-select-option>
           </ion-select>
 
           <ion-select
@@ -112,18 +134,18 @@ import { ProtectedAttachmentDirective } from '../common/protected-attachment.dir
           </thead>
           <tbody>
             <tr *ngFor="let _ of skeletonRows" class="skeletonRow">
-              <td><ion-skeleton-text [animated]="true" style="width: 78px; height: 14px;"></ion-skeleton-text></td>
-              <td *ngIf="showTypeColumn"><ion-skeleton-text [animated]="true" style="width: 86px; height: 22px; border-radius: 999px;"></ion-skeleton-text></td>
-              <td *ngIf="paymentStatusDisplay === 'COLUMN'"><ion-skeleton-text [animated]="true" style="width: 82px; height: 22px; border-radius: 999px;"></ion-skeleton-text></td>
-              <td>
+              <td class="colDate"><ion-skeleton-text [animated]="true" style="width: 78px; height: 14px;"></ion-skeleton-text></td>
+              <td class="colType" *ngIf="showTypeColumn"><ion-skeleton-text [animated]="true" style="width: 86px; height: 22px; border-radius: 999px;"></ion-skeleton-text></td>
+              <td class="colPayStatus" *ngIf="paymentStatusDisplay === 'COLUMN'"><ion-skeleton-text [animated]="true" style="width: 82px; height: 22px; border-radius: 999px;"></ion-skeleton-text></td>
+              <td class="colTitle">
                 <div class="skeletonTitleStack">
                   <ion-skeleton-text [animated]="true" style="width: 58%; height: 15px;"></ion-skeleton-text>
                   <ion-skeleton-text [animated]="true" style="width: 36%; height: 12px;"></ion-skeleton-text>
                 </div>
               </td>
-              <td *ngIf="showCodeColumn"><ion-skeleton-text [animated]="true" style="width: 68px; height: 22px; border-radius: 6px;"></ion-skeleton-text></td>
-              <td><ion-skeleton-text [animated]="true" style="width: 88px; height: 16px; margin-left: auto;"></ion-skeleton-text></td>
-              <td><ion-skeleton-text [animated]="true" style="width: 30px; height: 28px; border-radius: 8px; margin-left: auto;"></ion-skeleton-text></td>
+              <td class="colCode" *ngIf="showCodeColumn"><ion-skeleton-text [animated]="true" style="width: 68px; height: 22px; border-radius: 6px;"></ion-skeleton-text></td>
+              <td class="colAmount"><ion-skeleton-text [animated]="true" style="width: 88px; height: 16px; margin-left: auto;"></ion-skeleton-text></td>
+              <td class="colFiles"><ion-skeleton-text [animated]="true" style="width: 30px; height: 28px; border-radius: 8px; margin-left: auto;"></ion-skeleton-text></td>
             </tr>
           </tbody>
         </table>
@@ -146,7 +168,7 @@ import { ProtectedAttachmentDirective } from '../common/protected-attachment.dir
           <tbody>
             <tr *ngFor="let item of filteredItems">
               <td class="colDate">{{ item.date ? (item.date | appDate) : '—' }}</td>
-              <td *ngIf="showTypeColumn">
+              <td class="colType" *ngIf="showTypeColumn">
                 <span class="kindBadge" [class]="'kind-' + item.kind.toLowerCase()">
                   <ion-icon [name]="getKindIcon(item.kind)"></ion-icon>
                   <span>{{ getKindLabelKey(item.kind) | translate }}</span>
@@ -214,7 +236,7 @@ import { ProtectedAttachmentDirective } from '../common/protected-attachment.dir
                   </div>
                 </div>
               </td>
-              <td *ngIf="showCodeColumn">
+              <td class="colCode" *ngIf="showCodeColumn">
                 <span class="codePill" *ngIf="item.matchedCode">{{ item.matchedCode }}</span>
               </td>
               <td
@@ -229,7 +251,7 @@ import { ProtectedAttachmentDirective } from '../common/protected-attachment.dir
                   ({{ item.amountPln | financeNumber:{ currency: 'PLN' } }})
                 </div>
               </td>
-              <td class="colFiles">
+              <td class="colFiles" [class.hasFiles]="!!item.attachments?.length">
                 <ng-container *ngIf="item.attachments?.length; else noFilesTpl">
                   <div class="filesBtns">
                     <a
@@ -264,7 +286,7 @@ import { ProtectedAttachmentDirective } from '../common/protected-attachment.dir
   `,
   styleUrls: ['./scoped-items-list.component.scss']
 })
-export class ScopedItemsListComponent {
+export class ScopedItemsListComponent implements OnChanges {
   @Input() title: string = '';
   @Input() subtitle: string = '';
   @Input() icon: string = 'list-outline';
@@ -286,8 +308,49 @@ export class ScopedItemsListComponent {
   public searchQuery: string = '';
   public selectedKind: 'ALL' | ContextItemKind = 'ALL';
   public selectedFlowFilter: 'ALL' | 'INFLOW' | 'OUTFLOW' = 'ALL';
-  public selectedPaymentFilter: 'ALL' | 'PAID' | 'PARTIALLY_PAID' | 'DISCREPANCY' | 'UNPAID' | 'UNPAID_WITH_DEADLINE' = 'ALL';
+  public selectedPaymentFilter: IssuedPaymentFilterValue = 'ALL';
   public selectedNipFilter: 'ALL' | 'SECTION' | 'UNIVERSITY' = 'ALL';
+  public availablePaymentFilters: IssuedPaymentFilterOption[] = [];
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes['items'] || changes['enableIssuedInvoiceFilters']) {
+      this.availablePaymentFilters = this.enableIssuedInvoiceFilters
+        ? ISSUED_PAYMENT_FILTER_OPTIONS.filter((opt) =>
+            (this.items || []).some((item) => this.matchesPaymentFilter(item, opt.value))
+          )
+        : [];
+      if (
+        this.selectedPaymentFilter !== 'ALL' &&
+        !this.availablePaymentFilters.some((opt) => opt.value === this.selectedPaymentFilter)
+      ) {
+        this.selectedPaymentFilter = 'ALL';
+      }
+    }
+  }
+
+  public setPaymentFilter(filter: IssuedPaymentFilterValue): void {
+    this.selectedPaymentFilter = filter;
+  }
+
+  private matchesPaymentFilter(
+    item: ScopedContextItem,
+    filter: Exclude<IssuedPaymentFilterValue, 'ALL'>
+  ): boolean {
+    switch (filter) {
+      case 'OVERDUE':
+        return (
+          (item.paymentStatus === 'UNPAID' || item.paymentStatus === 'PARTIALLY_PAID') &&
+          this.isOverdue(item.paymentDeadline)
+        );
+      case 'UNPAID_WITH_DEADLINE':
+        return (
+          (item.paymentStatus === 'UNPAID' || item.paymentStatus === 'PARTIALLY_PAID') &&
+          Boolean(String(item.paymentDeadline || '').trim())
+        );
+      default:
+        return item.paymentStatus === filter;
+    }
+  }
 
   get availableKinds(): ContextItemKind[] {
     const seen = new Set<ContextItemKind>();
@@ -308,14 +371,7 @@ export class ScopedItemsListComponent {
         if (this.selectedFlowFilter === 'OUTFLOW' && isInflow) return false;
       }
       if (this.enableIssuedInvoiceFilters) {
-        if (this.selectedPaymentFilter === 'UNPAID_WITH_DEADLINE') {
-          if (
-            (item.paymentStatus !== 'UNPAID' && item.paymentStatus !== 'PARTIALLY_PAID') ||
-            !String(item.paymentDeadline || '').trim()
-          ) {
-            return false;
-          }
-        } else if (this.selectedPaymentFilter !== 'ALL' && item.paymentStatus !== this.selectedPaymentFilter) {
+        if (this.selectedPaymentFilter !== 'ALL' && !this.matchesPaymentFilter(item, this.selectedPaymentFilter)) {
           return false;
         }
         if (this.selectedNipFilter === 'SECTION') {
@@ -351,9 +407,7 @@ export class ScopedItemsListComponent {
   isOverdue(deadline?: string): boolean {
     const clean = (deadline || '').trim().substring(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return false;
-    const now = new Date();
-    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    return clean < today;
+    return clean < getWarsawTodayIso();
   }
 
   isXmlAttachment(att: SanitizedItemAttachment): boolean {

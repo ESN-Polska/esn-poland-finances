@@ -6,26 +6,56 @@
     #triggerOrigin="cdkOverlayOrigin"
     (click)="toggleOpen()"
   >
-    <ng-container *ngIf="selectedOption; else placeholderTpl">
-      <div class="selectedBadge">
-        <span class="categoryChip" [class]="selectedOption.category.toLowerCase()">
-          <ion-icon [name]="selectedOption.icon || 'pricetag-outline'"></ion-icon>
-          <span class="catLabel">
-            {{
-              selectedOption.category === 'BUDGET_LINE' ? ('FINANCES.CODE_SELECT.CAT_BUDGET_LINE' | translate) :
-              selectedOption.category === 'SECTION' ? ('FINANCES.CODE_SELECT.CAT_SECTION' | translate) :
-              selectedOption.category === 'SUB_BUDGET' ? ('FINANCES.CODE_SELECT.CAT_SUB_BUDGET' | translate) :
-              ('FINANCES.CODE_SELECT.CAT_OUT_OF_BUDGET' | translate)
-            }}
+    <ng-container *ngIf="multiple; else singleTriggerTpl">
+      <div class="multiSelectedWrap" *ngIf="selectedOptions.length > 0; else multiPlaceholderTpl">
+        <span
+          class="multiCodeChip"
+          *ngFor="let opt of selectedOptions"
+          [class]="opt.category.toLowerCase()"
+          [title]="opt.code + ' — ' + opt.name + (opt.subtitle ? ' (' + opt.subtitle + ')' : '')"
+        >
+          <ion-icon [name]="opt.icon || 'pricetag-outline'"></ion-icon>
+          <span class="chipCode">{{ opt.code }}</span>
+          <span class="chipSide" *ngIf="opt.lineType">
+            {{ (opt.lineType === 'REVENUE' ? 'FINANCES.CODE_SELECT.TYPE_REVENUE' : 'FINANCES.CODE_SELECT.TYPE_EXPENSE') | translate }}
           </span>
+          <button
+            type="button"
+            class="removeChipBtn"
+            *ngIf="!disabled"
+            (click)="removeSelectedOption(opt, $event)"
+          >
+            <ion-icon name="close-outline"></ion-icon>
+          </button>
         </span>
-        <span class="codeText">{{ selectedOption.code }}</span>
-        <span class="nameText">— {{ selectedOption.name }}</span>
       </div>
+      <ng-template #multiPlaceholderTpl>
+        <span class="placeholderText">{{ placeholder || ('FINANCES.CODE_SELECT.DEFAULT_MULTI_PLACEHOLDER' | translate) }}</span>
+      </ng-template>
     </ng-container>
 
-    <ng-template #placeholderTpl>
-      <span class="placeholderText">{{ placeholder || ('FINANCES.CODE_SELECT.DEFAULT_PLACEHOLDER' | translate) }}</span>
+    <ng-template #singleTriggerTpl>
+      <ng-container *ngIf="selectedOption; else placeholderTpl">
+        <div class="selectedBadge">
+          <span class="categoryChip" [class]="selectedOption.category.toLowerCase()">
+            <ion-icon [name]="selectedOption.icon || 'pricetag-outline'"></ion-icon>
+            <span class="catLabel">
+              {{
+                selectedOption.category === 'BUDGET_LINE' ? ('FINANCES.CODE_SELECT.CAT_BUDGET_LINE' | translate) :
+                selectedOption.category === 'SECTION' ? ('FINANCES.CODE_SELECT.CAT_SECTION' | translate) :
+                selectedOption.category === 'SUB_BUDGET' ? ('FINANCES.CODE_SELECT.CAT_SUB_BUDGET' | translate) :
+                ('FINANCES.CODE_SELECT.CAT_OUT_OF_BUDGET' | translate)
+              }}
+            </span>
+          </span>
+          <span class="codeText">{{ selectedOption.code }}</span>
+          <span class="nameText">— {{ selectedOption.name }}</span>
+        </div>
+      </ng-container>
+
+      <ng-template #placeholderTpl>
+        <span class="placeholderText">{{ placeholder || ('FINANCES.CODE_SELECT.DEFAULT_PLACEHOLDER' | translate) }}</span>
+      </ng-template>
     </ng-template>
 
     <div class="triggerActions">
@@ -33,7 +63,7 @@
       <button
         type="button"
         class="clearBtn"
-        *ngIf="value && allowClear && !disabled"
+        *ngIf="hasActiveSelection && allowClear && !disabled"
         (click)="clearSelection($event)"
         [title]="'FINANCES.CODE_SELECT.CLEAR' | translate"
       >
@@ -136,13 +166,38 @@
       </button>
     </div>
 
+    <!-- Multi-select quick action bar -->
+    <div class="multiActionsBar" *ngIf="multiple" (click)="$event.stopPropagation()">
+      <span class="multiSelectedInfo">
+        {{ 'FINANCES.CODE_SELECT.SELECTED_COUNT' | translate:{ count: selectedOptionKeys.length } }}
+      </span>
+      <div class="multiBtns">
+        <button
+          type="button"
+          class="multiActionBtn"
+          *ngIf="filteredOptions.length > 0"
+          (click)="selectAllFiltered()"
+        >
+          {{ 'FINANCES.CODE_SELECT.SELECT_VISIBLE' | translate:{ count: filteredOptions.length } }}
+        </button>
+        <button
+          type="button"
+          class="multiActionBtn clear"
+          *ngIf="selectedOptionKeys.length > 0"
+          (click)="clearSelection($event)"
+        >
+          {{ 'FINANCES.CODE_SELECT.CLEAR' | translate }}
+        </button>
+      </div>
+    </div>
+
     <!-- Results List -->
     <div class="optionsList" (click)="$event.stopPropagation()">
       <ng-container *ngIf="filteredOptions.length > 0; else noResultsTpl">
         <div
           *ngFor="let opt of filteredOptions"
           class="optionItem"
-          [class.selected]="opt.code === value"
+          [class.selected]="isOptionSelected(opt)"
           (click)="selectCode(opt)"
         >
           <div class="optionBadge" [class]="opt.category.toLowerCase()">
@@ -159,9 +214,10 @@
           </div>
 
           <ion-icon
-            *ngIf="opt.code === value"
-            name="checkmark-circle"
+            *ngIf="multiple || isOptionSelected(opt)"
+            [name]="multiple ? (isOptionSelected(opt) ? 'checkbox' : 'square-outline') : 'checkmark-circle'"
             class="selectedCheckIcon"
+            [class.unchecked]="multiple && !isOptionSelected(opt)"
           ></ion-icon>
         </div>
       </ng-container>

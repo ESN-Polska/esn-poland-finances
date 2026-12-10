@@ -158,20 +158,21 @@
     .overviewTitle {
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      align-items: flex-start;
+      gap: 4px;
+
+      .titleNameRow {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
 
       h2 {
         margin: 0;
         font-size: 1.2rem;
         font-weight: 800;
         color: var(--ion-color-step-900, #0f172a);
-      }
-
-      .badgesRow {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        flex-wrap: wrap;
       }
     }
 
@@ -204,14 +205,21 @@
   }
 }
 
-.esnBadge {
+.esnSubcodeBtn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin: 0;
   font-family: monospace;
-  font-size: 0.76rem;
-  font-weight: 700;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: rgba(0, 174, 239, 0.14);
-  color: #0284c7;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ion-color-step-500, #64748b);
+  cursor: pointer;
+  transition: color 0.15s ease;
+
+  &:hover {
+    color: var(--ion-color-primary, #00aeef);
+  }
 }
 
 .statusBadge {
@@ -220,13 +228,41 @@
   padding: 2px 9px;
   border-radius: 999px;
 
-  &.active {
-    background: rgba(22, 163, 74, 0.14);
-    color: #15803d;
-  }
   &.inactive {
     background: rgba(148, 163, 184, 0.22);
     color: #64748b;
+  }
+}
+
+.overdueAlertBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(239, 68, 68, 0.08);
+  border: 1px solid rgba(239, 68, 68, 0.25);
+
+  .overdueAlertMsg {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: #b91c1c;
+
+    ion-icon {
+      font-size: 1.1rem;
+      color: #dc2626;
+      flex-shrink: 0;
+    }
+  }
+
+  ion-button {
+    margin: 0;
+    font-weight: 700;
   }
 }
 
@@ -268,22 +304,67 @@
 
 .metaFooter {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  align-items: flex-start;
+  gap: 10px 28px;
   flex-wrap: wrap;
-  padding-top: 8px;
+  padding-top: 12px;
   border-top: 1px solid var(--ion-color-step-100, #f1f5f9);
-  font-size: 0.78rem;
-  color: var(--ion-color-step-600, #475569);
 
-  .metaPill {
-    background: var(--ion-color-step-50, #f8fafc);
-    border: 1px solid var(--ion-color-step-200, #e2e8f0);
-    padding: 3px 8px;
-    border-radius: 6px;
+  .metaItem {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    background: transparent;
+    border: none;
+    padding: 4px 8px;
+    margin: -4px -8px;
+    border-radius: 8px;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.15s ease;
+
+    &:hover {
+      background: var(--ion-color-step-50, #f8fafc);
+
+      .metaVal ion-icon {
+        opacity: 0.95;
+      }
+    }
+
+    .metaKey {
+      font-size: 0.71rem;
+      font-weight: 600;
+      color: var(--ion-color-step-500, #64748b);
+    }
+
+    .metaVal {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--ion-color-step-900, #0f172a);
+
+      &.metaMono {
+        font-family: monospace;
+        font-variant-numeric: tabular-nums;
+      }
+
+      ion-icon {
+        font-size: 0.8rem;
+        color: var(--ion-color-step-500, #64748b);
+        opacity: 0.55;
+        flex-shrink: 0;
+        transition: opacity 0.15s ease;
+      }
+    }
   }
 
   .metaNotes {
+    width: 100%;
+    font-size: 0.78rem;
+    color: var(--ion-color-step-600, #475569);
     font-style: italic;
   }
 }
@@ -349,8 +430,7 @@ body.dark {
 
   .portalToolbar .previewTogglePill,
   .portalToolbar .controlGroup .portalSelect,
-  .kpiGrid .kpiTile,
-  .metaFooter .metaPill {
+  .kpiGrid .kpiTile {
     background: #252525;
     --background: #252525;
     border-color: rgba(255, 255, 255, 0.12);
@@ -361,15 +441,256 @@ body.dark {
     color: #f8fafc;
   }
 
-  .sectionOverviewCard .overviewTop .badgesRow {
-    .esnBadge {
-      background: rgba(56, 189, 248, 0.18);
+  .esnSubcodeBtn {
+    color: #94a3b8;
+
+    &:hover {
       color: #38bdf8;
     }
+  }
 
-    .statusBadge.active {
-      background: rgba(34, 197, 94, 0.18);
-      color: #4ade80;
+  .metaFooter {
+    border-top-color: rgba(255, 255, 255, 0.08);
+
+    .metaItem {
+      &:hover {
+        background: rgba(255, 255, 255, 0.06);
+      }
+
+      .metaKey {
+        color: #94a3b8;
+      }
+
+      .metaVal {
+        color: #f1f5f9;
+
+        ion-icon {
+          color: #94a3b8;
+        }
+      }
+    }
+
+    .metaNotes {
+      color: #94a3b8;
+    }
+  }
+
+  .sectionOverviewCard .saldoHero {
+    border-color: rgba(255, 255, 255, 0.12);
+  }
+
+  .overdueAlertBar {
+    background: rgba(239, 68, 68, 0.12);
+    border-color: rgba(248, 113, 113, 0.3);
+
+    .overdueAlertMsg {
+      color: #fca5a5;
+
+      ion-icon {
+        color: #f87171;
+      }
+    }
+  }
+}
+
+@media (max-width: 767px) {
+  .portalContainer {
+    padding: 10px 10px 28px;
+    gap: 12px;
+  }
+
+  .skeletonPortalStack {
+    gap: 12px;
+
+    .skeletonSaldoHero {
+      width: 100%;
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 12px;
+      border-radius: 10px;
+      background: var(--ion-color-step-50, #f8fafc);
+      border: 1px solid var(--ion-color-step-150, #e2e8f0);
+    }
+  }
+
+  .portalToolbar {
+    padding: 12px;
+    gap: 10px;
+    border-radius: 12px;
+
+    .toolbarLeft {
+      gap: 10px;
+
+      .titleIconWrap {
+        width: 34px;
+        height: 34px;
+        min-width: 34px;
+        font-size: 1.1rem;
+      }
+
+      h1 {
+        font-size: 1.02rem;
+      }
+    }
+
+    .toolbarRight {
+      width: 100%;
+      gap: 8px;
+    }
+
+    .previewTogglePill {
+      width: 100%;
+      justify-content: space-between;
+      padding: 4px 12px;
+      border-radius: 10px;
+    }
+
+    .controlGroup {
+      .ctrlLbl {
+        display: none;
+      }
+
+      &.sectionControlGroup {
+        flex: 1 1 0;
+        min-width: 0;
+
+        .portalSelect {
+          width: 100%;
+          min-width: 0;
+        }
+      }
+
+      &.yearControlGroup {
+        flex: 0 0 auto;
+
+        .portalSelect.yearSelect {
+          min-width: 84px;
+          width: 84px;
+        }
+      }
+    }
+  }
+
+  .sectionOverviewCard {
+    padding: 13px 14px;
+    gap: 12px;
+    border-radius: 12px;
+
+    .overviewTop {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 10px;
+
+      .overviewTitle {
+        .titleNameRow {
+          width: 100%;
+          justify-content: space-between;
+          gap: 8px;
+        }
+
+        h2 {
+          font-size: 1.12rem;
+        }
+      }
+
+      .saldoHero {
+        width: 100%;
+        text-align: left;
+        flex-direction: row;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 9px 12px;
+        border-radius: 10px;
+        background: var(--ion-color-step-50, #f8fafc);
+        border: 1px solid var(--ion-color-step-150, #e2e8f0);
+
+        .heroValue {
+          font-size: 1.2rem;
+        }
+      }
+    }
+  }
+
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+
+    .kpiTile {
+      padding: 9px 10px;
+
+      &.kpi-starting { order: 1; }
+      &.kpi-balance { order: 2; }
+      &.kpi-inflows { order: 3; }
+      &.kpi-outflows { order: 4; }
+
+      .kpiVal {
+        font-size: 0.92rem;
+        white-space: nowrap;
+      }
+    }
+  }
+
+  .metaFooter {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding-top: 6px;
+
+    .metaItem {
+      flex-direction: row;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      width: 100%;
+      margin: 0;
+      padding: 7px 0;
+      border-radius: 0;
+      border-bottom: 1px solid var(--ion-color-step-100, #f1f5f9);
+
+      &:last-of-type {
+        border-bottom: none;
+      }
+
+      .metaKey {
+        flex-shrink: 0;
+        font-size: 0.76rem;
+      }
+
+      .metaVal {
+        font-size: 0.8rem;
+        text-align: right;
+        justify-content: flex-end;
+      }
+    }
+
+    .metaNotes {
+      padding-top: 6px;
+    }
+  }
+
+  .overdueAlertBar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px 12px;
+
+    ion-button {
+      width: 100%;
+    }
+  }
+
+  :host-context(body.dark),
+  body.dark {
+    .skeletonPortalStack .skeletonSaldoHero,
+    .sectionOverviewCard .overviewTop .saldoHero {
+      background: #252525;
+      border-color: rgba(255, 255, 255, 0.12);
+    }
+
+    .metaFooter .metaItem {
+      border-bottom-color: rgba(255, 255, 255, 0.06);
     }
   }
 }

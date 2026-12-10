@@ -676,7 +676,7 @@ function renderDocumentsSheet(
     const row = ws.getRow(rIdx);
     const fx = getDocPlnAmounts(doc, fallbackEurRate);
     const recon = evaluateDocumentReconciliation(doc, isGlobalGrossMode);
-    const currFmt = fx.origCurrency === 'EUR' ? EUR_FORMAT : fx.origCurrency === 'PLN' ? plnFmt : `#,##0.00 "${fx.origCurrency}"`;
+    const currFmt = fx.origCurrency === 'EUR' ? EUR_FORMAT : fx.origCurrency === 'PLN' ? plnFmt : `#,##0.00" ${fx.origCurrency}"`;
     const allocText =
       !doc.codeAllocations?.length && doc.paymentOrigin === 'DELEGATION' && (doc.delegationId || doc.linkedDelegationId)
         ? txL(lang, 'Rozliczone przez delegację', 'Settled via delegation')

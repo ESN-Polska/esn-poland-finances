@@ -53,25 +53,155 @@
 
   <app-finances-split-workspace
     *ngIf="!loading && isDesktopWorkspaceOpen"
-    leftPaneMode="TABLE"
+    [leftPaneMode]="workspaceLeftPaneMode"
     (viewportShrink)="onDesktopViewportShrink()"
   >
     <div workspace-left class="sectionsContent">
       <ng-container *ngTemplateOutlet="sectionsMainContentTpl"></ng-container>
     </div>
 
-    <app-section-edit-modal
-      workspace-drawer
-      [embeddedMode]="true"
-      [section]="desktopActiveSection"
-      [year]="stateService.activeYear"
-      [canEdit]="canEdit && !isArchived"
-      [hasPrevSection]="hasPrevDesktopSection"
-      [hasNextSection]="hasNextDesktopSection"
-      (navigateSection)="onNavigateSiblingSection($event)"
-      (savedSection)="onDesktopSectionSaved($event)"
-      (closedPanel)="onDesktopPanelClosed($event)"
-    ></app-section-edit-modal>
+    <ng-container workspace-preview>
+      <app-document-attachment-preview
+        *ngIf="desktopHasPreview"
+        [attachments]="desktopActiveAttachments"
+        [documentId]="desktopDrawerMode === 'DOC_EDIT' ? desktopActiveDoc?.id : undefined"
+        [contextType]="desktopDrawerMode === 'DELEGATION_EDIT' ? 'subledger' : 'document'"
+        [contextId]="desktopDrawerMode === 'DELEGATION_EDIT' ? desktopActiveDelegation?.id : desktopActiveDoc?.id"
+        [invoiceLabel]="desktopPreviewLabel"
+        [canEdit]="desktopCanEditPreview"
+        [activeTargetLabel]="desktopActiveOcrFieldLabel"
+        [activeTargetKind]="desktopActiveOcrFieldKind"
+        [allowAutoFillFromOcr]="desktopDrawerMode === 'DOC_EDIT'"
+        (switchToTable)="onLeftPaneModeChange('TABLE')"
+        (uploadRequested)="onPreviewUploadRequested($event)"
+        (ocrTextClicked)="onPreviewOcrTextClicked($event)"
+        (attachmentOcrCached)="onPreviewAttachmentOcrCached($event)"
+        (autoFillFromOcrRequested)="onPreviewAutoFillFromOcr($event)"
+      ></app-document-attachment-preview>
+    </ng-container>
+
+    <div workspace-drawer class="sectionsDrawerHost">
+      <div class="sectionsDrawerBackBar" *ngIf="desktopDrawerHistory.length > 0 && desktopDrawerMode !== 'DOC_EDIT'">
+        <ion-button fill="clear" size="small" (click)="onNavigateBackDrawer()">
+          <ion-icon name="arrow-back-outline" slot="start"></ion-icon>
+          {{ 'COMMON.BACK' | translate }}
+        </ion-button>
+      </div>
+
+      <div class="drawerSwitchSlot" [ngSwitch]="desktopDrawerMode">
+        <app-section-edit-modal
+          #drawerEditor
+          *ngSwitchCase="'SECTION_EDIT'"
+          [embeddedMode]="true"
+          [section]="desktopActiveSection"
+          [year]="stateService.activeYear"
+          [canEdit]="canEdit && !isArchived"
+          [hasPrevSection]="hasPrevDesktopSection"
+          [hasNextSection]="hasNextDesktopSection"
+          (navigateSection)="onNavigateSiblingSection($event)"
+          (savedSection)="onDesktopSectionSaved($event)"
+          (closedPanel)="onDesktopPanelClosed($event)"
+        ></app-section-edit-modal>
+
+        <app-document-edit-modal
+          #drawerEditor
+          *ngSwitchCase="'DOC_EDIT'"
+          [embeddedMode]="true"
+          [document]="desktopActiveDoc"
+          [year]="desktopActiveDoc?.year || stateService.activeYear"
+          [canEdit]="canEdit && !isArchived && canViewDocuments"
+          [leftPaneMode]="desktopLeftPaneMode"
+          [hasPrevDocument]="hasPrevDesktopDoc"
+          [hasNextDocument]="hasNextDesktopDoc"
+          [hasBackDocument]="desktopDrawerHistory.length > 0"
+          (leftPaneModeChange)="onLeftPaneModeChange($event)"
+          (navigateDocument)="onNavigateSiblingDoc($event)"
+          (backDocument)="onNavigateBackDrawer()"
+          (savedDocument)="onDesktopDocSaved($event)"
+          (flaggedDocument)="onDesktopDocFlagged($event)"
+          (closedPanel)="onDesktopPanelClosed($event)"
+          (attachmentsUpdated)="onDocAttachmentsUpdated($event)"
+          (openRelatedDocument)="onDrawerOpenRelatedDocument($event)"
+          (openCompensationRequested)="onDrawerOpenCompensationRequested($event)"
+          (openTransactionRequested)="onDrawerOpenTransactionRequested($event)"
+          (openDelegationRequested)="onDrawerOpenDelegationRequested($event)"
+          (openAdvanceRequested)="onDrawerOpenAdvanceRequested($event)"
+        ></app-document-edit-modal>
+
+        <app-compensation-modal
+          #drawerEditor
+          *ngSwitchCase="'COMPENSATIONS'"
+          [embeddedMode]="true"
+          [year]="desktopCompPreselectedDoc?.year || stateService.activeYear"
+          [canEdit]="canEdit && !isArchived"
+          [preselectedDoc]="desktopCompPreselectedDoc"
+          [initialCompensationId]="desktopCompInitialId"
+          [selectionNonce]="desktopCompNonce"
+          (savedCompensation)="onDesktopCompensationSaved()"
+          (compensationsChanged)="onDesktopCompensationSaved()"
+          (openDocumentRequested)="onDrawerOpenDocumentRequested($event)"
+          (closedPanel)="onDesktopPanelClosed($event)"
+        ></app-compensation-modal>
+
+        <ng-container *ngSwitchCase="'TX_EDIT'">
+          <app-transaction-options-modal
+            #drawerEditor
+            *ngIf="desktopActiveTx"
+            [embeddedMode]="true"
+            [transaction]="desktopActiveTx!"
+            [year]="stateService.activeYear"
+            [canEdit]="canEdit && !isArchived"
+            (savedTransaction)="onDesktopTxSaved($event)"
+            (flaggedTransaction)="onDesktopTxFlagged($event)"
+            (openTargetRequested)="onDrawerOpenTargetRequested($event)"
+            (closedPanel)="onDesktopPanelClosed($event)"
+          ></app-transaction-options-modal>
+        </ng-container>
+
+        <app-transfer-edit-modal
+          #drawerEditor
+          *ngSwitchCase="'TRANSFER_EDIT'"
+          [embeddedMode]="true"
+          [transfer]="desktopActiveTransfer"
+          [duplicateFrom]="desktopDuplicateTransfer"
+          [year]="stateService.activeYear"
+          [canEdit]="canEdit && !isArchived"
+          (savedTransfer)="onDesktopTransferSaved($event)"
+          (duplicateTransfer)="onDuplicateTransferInDrawer($event)"
+          (closedPanel)="onDesktopPanelClosed($event)"
+        ></app-transfer-edit-modal>
+
+        <app-delegation-edit-modal
+          #drawerEditor
+          *ngSwitchCase="'DELEGATION_EDIT'"
+          [embeddedMode]="true"
+          [delegation]="desktopActiveDelegation"
+          [year]="desktopActiveDelegation?.year || stateService.activeYear"
+          [canEdit]="canEdit && !isArchived"
+          [transactions]="transactions"
+          [leftPaneMode]="desktopLeftPaneMode"
+          (leftPaneModeChange)="onLeftPaneModeChange($event)"
+          (savedDelegation)="onDesktopDelegationSaved($event)"
+          (attachmentUpdated)="onDelegationAttachmentUpdated($event)"
+          (openDocumentRequested)="onDrawerOpenDocumentRequested($event)"
+          (closedPanel)="onDesktopPanelClosed($event)"
+        ></app-delegation-edit-modal>
+
+        <app-advance-edit-modal
+          #drawerEditor
+          *ngSwitchCase="'ADVANCE_EDIT'"
+          [embeddedMode]="true"
+          [advance]="desktopActiveAdvance"
+          [year]="desktopActiveAdvance?.year || stateService.activeYear"
+          [canEdit]="canEdit && !isArchived"
+          [transactions]="transactions"
+          [existingAdvances]="desktopAdvancesList"
+          (savedAdvance)="onDesktopAdvanceSaved($event)"
+          (openDocumentRequested)="onDrawerOpenDocumentRequested($event)"
+          (closedPanel)="onDesktopPanelClosed($event)"
+        ></app-advance-edit-modal>
+      </div>
+    </div>
   </app-finances-split-workspace>
 
   <ng-template #sectionsMainContentTpl>
@@ -90,6 +220,18 @@
           <ion-icon name="close-circle"></ion-icon>
         </button>
       </div>
+
+      <button
+        type="button"
+        class="overdueFilterChip"
+        [class.active]="overdueOnly"
+        [class.hasOverdue]="overdueSectionsCount > 0"
+        (click)="toggleOverdueFilter()"
+      >
+        <ion-icon name="alert-circle-outline"></ion-icon>
+        <span>{{ 'FINANCES.SECTIONS.FILTER_OVERDUE_ONLY' | translate }}</span>
+        <span class="chipCount">{{ overdueSectionsCount }}</span>
+      </button>
 
       <div class="toolbarRight">
         <div class="totalSaldoBadge">
@@ -156,6 +298,7 @@
                 class="secRow"
                 [id]="'section-' + s.id"
                 [class.inactiveRow]="!s.isActive"
+                [class.overdueRow]="getSectionIssuedDocsSummary(s).overdueCount > 0"
                 [class.expandedRow]="expandedSectionId === s.id"
                 [class.highlightedRow]="highlightedSectionId === s.id"
                 [class.activeDesktopRow]="isDesktopWorkspaceOpen && desktopActiveSection?.id === s.id"
@@ -170,14 +313,24 @@
                         [name]="expandedSectionId === s.id ? 'chevron-down' : 'chevron-forward'"
                       ></ion-icon>
                       <span class="secNameText">{{ s.sectionName }}</span>
-                      <span
-                        class="issuedDocsBadge"
-                        *ngIf="getSectionIssuedDocuments(s).length > 0"
-                        [title]="'FINANCES.SECTIONS.DRILLDOWN_ISSUED_DOCS_TITLE' | translate"
-                      >
-                        <ion-icon name="document-text-outline"></ion-icon>
-                        {{ getSectionIssuedDocuments(s).length }}
-                      </span>
+                      <ng-container *ngIf="getSectionIssuedDocsSummary(s) as docSum">
+                        <span
+                          class="issuedDocsBadge"
+                          *ngIf="docSum.totalCount > 0"
+                          [title]="'FINANCES.SECTIONS.DRILLDOWN_ISSUED_DOCS_TITLE' | translate"
+                        >
+                          <ion-icon name="document-text-outline"></ion-icon>
+                          {{ docSum.totalCount }}
+                        </span>
+                        <span
+                          class="overdueDocsBadge"
+                          *ngIf="docSum.overdueCount > 0"
+                          [title]="'FINANCES.SECTIONS.OVERDUE_TOOLTIP' | translate:{ count: docSum.overdueCount, amount: formatPlnAmount(docSum.overdueAmountPln) }"
+                        >
+                          <ion-icon name="alert-circle-outline"></ion-icon>
+                          {{ 'FINANCES.SECTIONS.OVERDUE_BADGE_COUNT' | translate:{ count: docSum.overdueCount } }}
+                        </span>
+                      </ng-container>
                     </div>
                     <div class="sectionNipSubrow" *ngIf="s.esnAccountsSectionCode || s.sectionNips?.length || s.universityNips?.length">
                       <span
@@ -309,8 +462,8 @@
                           <div
                             class="ddItem ddEntryItem"
                             *ngFor="let entry of getSectionUnifiedOperations(s.sectionCode)"
-                            [class.clickableEntry]="entry.kind === 'DOCUMENT' && entry.doc"
-                            (click)="entry.doc && openDocumentModal(entry.doc, $event)"
+                            [class.clickableEntry]="entry.doc || entry.tx || entry.transfer || entry.delegation"
+                            (click)="openDrilldownEntry(entry, $event)"
                           >
                             <div class="ddEntryMain">
                               <div class="ddEntryTopRow">
@@ -386,7 +539,11 @@
                               </div>
 
                               <div class="ddLinkedTxList" *ngIf="entry.linkedTransactions?.length">
-                                <div class="ddLinkedTxRow" *ngFor="let lt of entry.linkedTransactions">
+                                <div
+                                  class="ddLinkedTxRow clickableLinkedTx"
+                                  *ngFor="let lt of entry.linkedTransactions"
+                                  (click)="openLinkedTransaction(lt.id, $event)"
+                                >
                                   <ion-icon name="return-down-forward-outline"></ion-icon>
                                   <span class="ltDate">{{ lt.date ? (lt.date | appDate) : '—' }}</span>
                                   <span class="ltTitle" [title]="lt.title">{{ lt.title }}</span>
@@ -411,16 +568,36 @@
                           <span>
                             {{ 'FINANCES.SECTIONS.DRILLDOWN_ISSUED_DOCS_TITLE' | translate }} ({{ getSectionIssuedDocuments(s).length }})
                           </span>
+                          <span
+                            class="overdueDocsHeaderPill"
+                            *ngIf="getSectionIssuedDocsSummary(s) as docSum"
+                            [hidden]="docSum.overdueCount === 0"
+                          >
+                            <ion-icon name="alert-circle-outline"></ion-icon>
+                            {{ 'FINANCES.SECTIONS.OVERDUE_BADGE_COUNT' | translate:{ count: docSum.overdueCount } }} · {{ formatPlnAmount(docSum.overdueAmountPln) }}
+                          </span>
                         </div>
-                        <button
-                          *ngIf="canEdit && !isArchived && s.getAllNips().length === 0"
-                          type="button"
-                          class="configureNipBtn"
-                          (click)="openEditSectionModal(s, $event)"
-                        >
-                          <ion-icon name="add-circle-outline"></ion-icon>
-                          {{ 'FINANCES.SECTIONS.CONFIGURE_NIPS_BTN' | translate }}
-                        </button>
+                        <div class="ddIssuedDocsHeaderActions">
+                          <button
+                            *ngIf="canEdit && getSectionOverdueDocuments(s).length > 0"
+                            type="button"
+                            class="copyReminderHeaderBtn"
+                            (click)="copyOverdueReminder(s, $event)"
+                            [title]="'FINANCES.SECTIONS.COPY_REMINDER_BULK_TITLE' | translate"
+                          >
+                            <ion-icon name="mail-outline"></ion-icon>
+                            <span>{{ 'FINANCES.SECTIONS.COPY_REMINDER_BTN' | translate }}</span>
+                          </button>
+                          <button
+                            *ngIf="canEdit && !isArchived && s.getAllNips().length === 0"
+                            type="button"
+                            class="configureNipBtn"
+                            (click)="openEditSectionModal(s, $event)"
+                          >
+                            <ion-icon name="add-circle-outline"></ion-icon>
+                            {{ 'FINANCES.SECTIONS.CONFIGURE_NIPS_BTN' | translate }}
+                          </button>
+                        </div>
                       </div>
 
                       <div class="ddIssuedDocsEmpty" *ngIf="s.getAllNips().length === 0">
@@ -446,10 +623,10 @@
                               >
                                 {{
                                   (getIssuedDocMatchType(s, doc) === 'UNIVERSITY'
-                                    ? 'FINANCES.SECTIONS.MATCH_UNIVERSITY'
+                                    ? 'FINANCES.SECTIONS.MATCH_UNIVERSITY_NIP'
                                     : getIssuedDocMatchType(s, doc) === 'BOTH'
-                                    ? 'FINANCES.SECTIONS.MATCH_BOTH'
-                                    : 'FINANCES.SECTIONS.FIELD_SECTION_NIPS') | translate
+                                    ? 'FINANCES.SECTIONS.MATCH_BOTH_NIP'
+                                    : 'FINANCES.SECTIONS.MATCH_SECTION_NIP') | translate
                                 }}
                               </span>
                               <span class="ksefMiniTag" *ngIf="doc.ksefNumber" [title]="doc.ksefNumber">
@@ -458,12 +635,19 @@
                             </div>
                             <div class="ddDocMetaLine">
                               <span>{{ doc.issuedOn | appDate }}</span>
-                              <span *ngIf="doc.paymentDeadline">• {{ 'FINANCES.DOCUMENTS.FIELD_DUE_DATE' | translate }}: {{ doc.paymentDeadline | appDate }}</span>
+                              <ng-container *ngIf="doc.paymentDeadline">
+                                <span>•</span>
+                                <span [class.overdueDueText]="isIssuedDocOverdue(doc)">{{ 'FINANCES.DOCUMENTS.FIELD_DUE_DATE' | translate }}: {{ doc.paymentDeadline | appDate }}</span>
+                              </ng-container>
                               <span *ngIf="doc.issuedTo">• {{ doc.issuedTo }}</span>
                               <span *ngIf="doc.issuedToTaxId">({{ formatNipDisplay(doc.issuedToTaxId) }})</span>
                             </div>
                             <div class="ddLinkedTxList" *ngIf="getDocLinkedTransactions(doc) as docLts" [hidden]="docLts.length === 0">
-                                <div class="ddLinkedTxRow" *ngFor="let lt of docLts">
+                                <div
+                                  class="ddLinkedTxRow clickableLinkedTx"
+                                  *ngFor="let lt of docLts"
+                                  (click)="openLinkedTransaction(lt.id, $event)"
+                                >
                                   <ion-icon name="return-down-forward-outline"></ion-icon>
                                   <span class="ltDate">{{ lt.date ? (lt.date | appDate) : '—' }}</span>
                                   <span class="ltTitle" [title]="lt.title">{{ lt.title }}</span>
@@ -507,6 +691,15 @@
                             >
                               <ion-icon [name]="(att.contentType || '').includes('xml') ? 'code-slash-outline' : 'document-outline'"></ion-icon>
                             </a>
+                            <button
+                              *ngIf="canEdit && isIssuedDocOverdue(doc)"
+                              type="button"
+                              class="ddDocReminderBtn"
+                              (click)="copyOverdueReminder(s, $event, doc)"
+                              [title]="'FINANCES.SECTIONS.COPY_REMINDER_SINGLE_TITLE' | translate"
+                            >
+                              <ion-icon name="mail-outline"></ion-icon>
+                            </button>
                           </div>
                         </div>
                       </div>
@@ -521,9 +714,20 @@
       </div>
 
       <div class="emptyState" *ngIf="filteredSections.length === 0">
-        <ion-icon [name]="searchQuery.trim() ? 'search-outline' : 'business-outline'"></ion-icon>
-        <p *ngIf="!searchQuery.trim()">{{ 'FINANCES.SECTIONS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
+        <ion-icon [name]="searchQuery.trim() ? 'search-outline' : overdueOnly ? 'checkmark-done-circle-outline' : 'business-outline'"></ion-icon>
+        <p *ngIf="!searchQuery.trim() && !overdueOnly">{{ 'FINANCES.SECTIONS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
+        <p *ngIf="!searchQuery.trim() && overdueOnly">{{ 'FINANCES.SECTIONS.EMPTY_OVERDUE_STATE' | translate:{ year: stateService.activeYear } }}</p>
         <p *ngIf="searchQuery.trim()">{{ 'COMMON.NO_SEARCH_RESULTS' | translate }}</p>
+        <ion-button
+          *ngIf="overdueOnly"
+          fill="outline"
+          size="small"
+          color="medium"
+          style="margin-top: 10px"
+          (click)="clearOverdueFilter()"
+        >
+          {{ 'COMMON.RESET_FILTERS' | translate }}
+        </ion-button>
       </div>
     </div>
   </ng-template>

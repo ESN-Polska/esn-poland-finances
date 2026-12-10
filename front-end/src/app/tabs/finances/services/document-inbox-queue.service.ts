@@ -12,6 +12,7 @@ import { AppService } from '../../../app.service';
 import { MediaService } from '../../../common/media.service';
 import { FinancesService } from '../../../services/finances.service';
 import { InboxDuplicateMatch, findRegistryDuplicateMatch } from '../utils/document-duplicate-match.util';
+import { extractDigitalPdfTokensFromFile } from '../utils/pdf-text-extract.util';
 
 export type { InboxDuplicateMatch } from '../utils/document-duplicate-match.util';
 
@@ -30,7 +31,9 @@ const SUPPORTED_MIME_SET = new Set([
   'image/jpg',
   'image/tiff'
 ]);
-const MAX_CONCURRENT_JOBS = 4;
+const MAX_CONCURRENT_UPLOADS = 10;
+const MAX_CONCURRENT_OCR = 3;
+const MIN_LOCAL_PDF_CHARS = 40;
 
 @Injectable({ providedIn: 'root' })
 export class DocumentInboxQueueService {
@@ -43,17 +46,44 @@ export class DocumentInboxQueueService {
   public readonly transientUploads$ = new BehaviorSubject<TransientInboxUpload[]>([]);
   public readonly loading$ = new BehaviorSubject<boolean>(false);
   public readonly duplicateCheckDocs$ = new BehaviorSubject<DocumentRecord[]>([]);
+  public readonly ocrQueueVersion$ = new BehaviorSubject<number>(0);
 
-  private pendingFilesQueue: Array<{ file: File; fallbackYear: number; localId: string }> = [];
-  private activeWorkers = 0;
-  private activeItemIds = new Set<string>();
+  // Stage 1: high-concurrency S3 upload + immediate persistence queue
+  private pendingUploadQueue: Array<{ file: File; fallbackYear: number; localId: string }> = [];
+  private activeUploadWorkers = 0;
+
+  // Stage 2: controlled FIFO background OCR queue
+  private pendingOcrQueue: Array<{ item: DocumentInboxItem; fallbackYear: number; forceRefresh: boolean }> = [];
+  private activeOcrWorkers = 0;
+  private activeOcrItemIds = new Set<string>();
+  private queuedOcrItemIds = new Set<string>();
+  private cancelledItemIds = new Set<string>();
+
   private duplicatePoolById = new Map<string, DocumentRecord>();
   private duplicateLoadedYearsKey: string = '';
   private duplicateLoadedExpiresAt: number = 0;
   private duplicateLoadPromise: Promise<DocumentRecord[]> | null = null;
 
   public isActivelyProcessing(itemId: string | undefined): boolean {
-    return Boolean(itemId && this.activeItemIds.has(itemId));
+    return Boolean(itemId && this.activeOcrItemIds.has(itemId));
+  }
+
+  public isQueuedForOcr(itemId: string | undefined): boolean {
+    return Boolean(itemId && this.queuedOcrItemIds.has(itemId));
+  }
+
+  public isPendingInOcrPipeline(itemId: string | undefined): boolean {
+    return this.isActivelyProcessing(itemId) || this.isQueuedForOcr(itemId);
+  }
+
+  private bumpOcrQueueVersion(): void {
+    this.ocrQueueVersion$.next(this.ocrQueueVersion$.value + 1);
+  }
+
+  private isPdfFile(file: File): boolean {
+    const mime = String(file?.type || '').toLowerCase();
+    const name = String(file?.name || '').toLowerCase();
+    return mime.includes('pdf') || name.endsWith('.pdf');
   }
 
   public isSupportedFile(file: File): boolean {
@@ -78,11 +108,31 @@ export class DocumentInboxQueueService {
     };
   }
 
-  public async loadInbox(forceRefresh: boolean = false): Promise<DocumentInboxItem[]> {
+  public async loadInbox(
+    forceRefresh: boolean = false,
+    options?: { resumePendingOcr?: boolean; fallbackYear?: number }
+  ): Promise<DocumentInboxItem[]> {
     this.loading$.next(true);
     try {
       const items = await this.financesService.getDocumentInbox({ forceRefresh });
       this.items$.next(items);
+      if (options?.resumePendingOcr) {
+        const pendingToResume = items
+          .filter(
+            (it) =>
+              it.status === 'OCR_PENDING' &&
+              Boolean(it.id) &&
+              Boolean(it.attachment?.s3Key) &&
+              !this.isPendingInOcrPipeline(it.id) &&
+              !this.cancelledItemIds.has(it.id)
+          )
+          .sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
+
+        const defaultYr = options.fallbackYear || new Date().getFullYear();
+        for (const pendingItem of pendingToResume) {
+          this.enqueueOcrItem(pendingItem, pendingItem.draftFields?.year || defaultYr);
+        }
+      }
       return items;
     } finally {
       this.loading$.next(false);
@@ -113,22 +163,81 @@ export class DocumentInboxQueueService {
           fileName: file.name,
           phase: 'UPLOADING'
         });
-        this.pendingFilesQueue.push({ file, fallbackYear, localId });
+        this.pendingUploadQueue.push({ file, fallbackYear, localId });
       }
       this.transientUploads$.next(currentTransients);
-      this.pumpQueue();
+      this.pumpUploadQueue();
     }
 
     return { acceptedCount: accepted.length, rejectedFileNames };
   }
 
-  private pumpQueue(): void {
-    while (this.activeWorkers < MAX_CONCURRENT_JOBS && this.pendingFilesQueue.length > 0) {
-      const nextJob = this.pendingFilesQueue.shift()!;
-      this.activeWorkers++;
-      void this.processSingleFile(nextJob).finally(() => {
-        this.activeWorkers--;
-        this.pumpQueue();
+  private pumpUploadQueue(): void {
+    while (this.activeUploadWorkers < MAX_CONCURRENT_UPLOADS && this.pendingUploadQueue.length > 0) {
+      const nextJob = this.pendingUploadQueue.shift()!;
+      this.activeUploadWorkers++;
+      void this.uploadSingleFile(nextJob).finally(() => {
+        this.activeUploadWorkers--;
+        this.pumpUploadQueue();
+      });
+    }
+  }
+
+  private enqueueOcrItem(
+    item: DocumentInboxItem,
+    fallbackYear: number,
+    options?: { forceRefresh?: boolean; prioritize?: boolean }
+  ): void {
+    if (!item?.id || !item.attachment?.s3Key) return;
+    if (this.cancelledItemIds.has(item.id) || this.activeOcrItemIds.has(item.id)) return;
+
+    const existingIdx = this.pendingOcrQueue.findIndex((j) => j.item.id === item.id);
+    if (existingIdx >= 0) {
+      if (options?.prioritize && existingIdx > 0) {
+        const [existing] = this.pendingOcrQueue.splice(existingIdx, 1);
+        existing.forceRefresh = existing.forceRefresh || Boolean(options.forceRefresh);
+        this.pendingOcrQueue.unshift(existing);
+        this.bumpOcrQueueVersion();
+      }
+      return;
+    }
+
+    const job = {
+      item,
+      fallbackYear,
+      forceRefresh: Boolean(options?.forceRefresh)
+    };
+    this.queuedOcrItemIds.add(item.id);
+    if (options?.prioritize) {
+      this.pendingOcrQueue.unshift(job);
+    } else {
+      this.pendingOcrQueue.push(job);
+    }
+    this.bumpOcrQueueVersion();
+    this.pumpOcrQueue();
+  }
+
+  private pumpOcrQueue(): void {
+    while (this.activeOcrWorkers < MAX_CONCURRENT_OCR && this.pendingOcrQueue.length > 0) {
+      const nextJob = this.pendingOcrQueue.shift()!;
+      const itemId = nextJob.item.id;
+      if (itemId) {
+        this.queuedOcrItemIds.delete(itemId);
+      }
+      if (!itemId || this.cancelledItemIds.has(itemId)) {
+        this.bumpOcrQueueVersion();
+        continue;
+      }
+
+      this.activeOcrWorkers++;
+      this.activeOcrItemIds.add(itemId);
+      this.bumpOcrQueueVersion();
+
+      void this.runOcrAndParseItem(nextJob.item, nextJob.fallbackYear, nextJob.forceRefresh).finally(() => {
+        this.activeOcrWorkers--;
+        this.activeOcrItemIds.delete(itemId);
+        this.bumpOcrQueueVersion();
+        this.pumpOcrQueue();
       });
     }
   }
@@ -142,57 +251,112 @@ export class DocumentInboxQueueService {
     this.transientUploads$.next(this.transientUploads$.value.filter((t) => t.localId !== localId));
   }
 
-  private async processSingleFile(job: { file: File; fallbackYear: number; localId: string }): Promise<void> {
+  private hasMissingCoreWarnings(warnings: string[]): boolean {
+    return (
+      warnings.includes('MISSING_INVOICE_NUMBER') ||
+      warnings.includes('MISSING_ISSUED_ON') ||
+      warnings.includes('MISSING_GROSS_AMOUNT') ||
+      warnings.includes('NO_OCR_TEXT')
+    );
+  }
+
+  private async tryFastLocalPdfParse(
+    file: File,
+    fallbackYear: number
+  ): Promise<{
+    pageCount: number;
+    extracted: ReturnType<typeof extractDocumentDraftFromOcrTokens>;
+  } | null> {
+    if (!this.isPdfFile(file)) return null;
+    const localPdf = await extractDigitalPdfTokensFromFile(file);
+    if (!localPdf || localPdf.totalDigitalChars < MIN_LOCAL_PDF_CHARS || localPdf.tokens.length === 0) {
+      return null;
+    }
+    const extracted = extractDocumentDraftFromOcrTokens(localPdf.tokens, {
+      ownNips: this.getOwnNips(),
+      fallbackYear,
+      defaultEntity: this.getDefaultEntityPolicy()
+    });
+    if (this.hasMissingCoreWarnings(extracted.warnings)) {
+      return null;
+    }
+    return {
+      pageCount: localPdf.pageCount || 1,
+      extracted
+    };
+  }
+
+  private async uploadSingleFile(job: { file: File; fallbackYear: number; localId: string }): Promise<void> {
     const { file, fallbackYear, localId } = job;
-    let createdItem: DocumentInboxItem | null = null;
 
     try {
-      const uploadRes = await this.mediaService.uploadDocument(file);
-      this.updateTransient(localId, { phase: 'OCR' });
+      // Upload to S3 while simultaneously checking for a clean embedded digital PDF text layer
+      const [uploadRes, fastPdfResult] = await Promise.all([
+        this.mediaService.uploadDocument(file),
+        this.tryFastLocalPdfParse(file, fallbackYear).catch(() => null)
+      ]);
+
+      const attachment = {
+        fileId: uploadRes.id,
+        fileName: file.name,
+        name: file.name,
+        fileSize: file.size,
+        contentType: file.type || (this.isPdfFile(file) ? 'application/pdf' : 'image/jpeg'),
+        url: uploadRes.url,
+        s3Key: uploadRes.s3Key,
+        uploadedAt: new Date().toISOString()
+      };
+
+      if (fastPdfResult) {
+        const readyRecord = new DocumentInboxItem({
+          status: 'READY',
+          attachment,
+          draftFields: {
+            ...fastPdfResult.extracted.draftFields,
+            notes: fastPdfResult.extracted.draftFields.notes || ''
+          },
+          fieldConfidence: fastPdfResult.extracted.fieldConfidence,
+          ocrSummary: {
+            pageCount: fastPdfResult.pageCount,
+            processedAt: new Date().toISOString(),
+            warnings: fastPdfResult.extracted.warnings
+          }
+        });
+        await this.financesService.saveDocumentInboxItem(readyRecord);
+        this.removeTransient(localId);
+        await this.syncFromServiceCache();
+        return;
+      }
 
       const pendingRecord = new DocumentInboxItem({
         status: 'OCR_PENDING',
-        attachment: {
-          fileId: uploadRes.id,
-          fileName: file.name,
-          name: file.name,
-          fileSize: file.size,
-          contentType: file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg'),
-          url: uploadRes.url,
-          s3Key: uploadRes.s3Key,
-          uploadedAt: new Date().toISOString()
-        },
+        attachment,
         draftFields: { year: fallbackYear, documentType: 'COST', currency: 'PLN' }
       });
 
-      createdItem = await this.financesService.saveDocumentInboxItem(pendingRecord);
+      const createdItem = await this.financesService.saveDocumentInboxItem(pendingRecord);
       this.removeTransient(localId);
       await this.syncFromServiceCache();
 
-      await this.runOcrAndParseItem(createdItem, fallbackYear);
+      // Hand off to Stage 2 background OCR queue without blocking remaining uploads
+      this.enqueueOcrItem(createdItem, fallbackYear);
     } catch (err: any) {
-      if (createdItem) {
-        createdItem.status = 'ERROR';
-        createdItem.ocrSummary = {
-          pageCount: 1,
-          errorMessage: err?.message || this.translate.instant('FINANCES.INBOX.OCR_ERROR')
-        };
-        await this.financesService.saveDocumentInboxItem(createdItem).catch(() => null);
-        await this.syncFromServiceCache();
-      } else {
-        this.updateTransient(localId, {
-          phase: 'ERROR',
-          errorMessage: err?.message || this.translate.instant('FINANCES.INBOX.UPLOAD_ERROR')
-        });
-      }
+      this.updateTransient(localId, {
+        phase: 'ERROR',
+        errorMessage: err?.message || this.translate.instant('FINANCES.INBOX.UPLOAD_ERROR')
+      });
     }
   }
 
   public async retryOcr(item: DocumentInboxItem, fallbackYear: number): Promise<DocumentInboxItem> {
+    if (item.id) {
+      this.cancelledItemIds.delete(item.id);
+    }
     item.status = 'OCR_PENDING';
     const pending = await this.financesService.saveDocumentInboxItem(item);
     await this.syncFromServiceCache();
-    return this.runOcrAndParseItem(pending, fallbackYear, true);
+    this.enqueueOcrItem(pending, fallbackYear, { forceRefresh: true, prioritize: true });
+    return pending;
   }
 
   private async runOcrAndParseItem(
@@ -200,7 +364,6 @@ export class DocumentInboxQueueService {
     fallbackYear: number,
     forceRefresh: boolean = false
   ): Promise<DocumentInboxItem> {
-    if (item.id) this.activeItemIds.add(item.id);
     try {
       const ocrRes = await this.financesService.runAttachmentOcr({
         s3Key: item.attachment.s3Key!,
@@ -209,6 +372,10 @@ export class DocumentInboxQueueService {
         contentType: item.attachment.contentType,
         forceRefresh
       });
+
+      if (item.id && this.cancelledItemIds.has(item.id)) {
+        return item;
+      }
 
       if (ocrRes.inProgress) {
         throw new Error(this.translate.instant('FINANCES.INBOX.OCR_IN_PROGRESS_ERR'));
@@ -220,11 +387,7 @@ export class DocumentInboxQueueService {
         defaultEntity: this.getDefaultEntityPolicy()
       });
 
-      const hasMissingCore =
-        extracted.warnings.includes('MISSING_INVOICE_NUMBER') ||
-        extracted.warnings.includes('MISSING_ISSUED_ON') ||
-        extracted.warnings.includes('MISSING_GROSS_AMOUNT') ||
-        extracted.warnings.includes('NO_OCR_TEXT');
+      const hasMissingCore = this.hasMissingCoreWarnings(extracted.warnings);
 
       item.attachment.ocrS3Key = ocrRes.ocrS3Key;
       item.draftFields = {
@@ -239,20 +402,25 @@ export class DocumentInboxQueueService {
         warnings: extracted.warnings
       };
 
+      if (item.id && this.cancelledItemIds.has(item.id)) {
+        return item;
+      }
+
       const saved = await this.financesService.saveDocumentInboxItem(item);
       await this.syncFromServiceCache();
       return saved;
     } catch (err: any) {
+      if (item.id && this.cancelledItemIds.has(item.id)) {
+        return item;
+      }
       item.status = 'ERROR';
       item.ocrSummary = {
         pageCount: item.ocrSummary?.pageCount || 1,
-        errorMessage: err?.message || this.translate.instant('FINANCES.INBOX.OCR_ERROR')
+        errorMessage: err?.message || this.translate.instant('FINANCES.INBOX.STATUS_ERROR')
       };
       const saved = await this.financesService.saveDocumentInboxItem(item);
       await this.syncFromServiceCache();
       return saved;
-    } finally {
-      if (item.id) this.activeItemIds.delete(item.id);
     }
   }
 
@@ -263,6 +431,12 @@ export class DocumentInboxQueueService {
   }
 
   public async removeItem(id: string, options?: { deleteAttachment?: boolean }): Promise<void> {
+    if (id) {
+      this.cancelledItemIds.add(id);
+      this.pendingOcrQueue = this.pendingOcrQueue.filter((j) => j.item.id !== id);
+      this.queuedOcrItemIds.delete(id);
+      this.bumpOcrQueueVersion();
+    }
     await this.financesService.deleteDocumentInboxItem(id, options);
     await this.syncFromServiceCache();
   }

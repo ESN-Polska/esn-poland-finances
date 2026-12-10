@@ -88,18 +88,48 @@
       <ng-container *ngTemplateOutlet="fiscalMainContentTpl"></ng-container>
     </div>
 
-    <app-document-attachment-preview
-      workspace-preview
-      [attachments]="desktopMonthAttachments"
-      contextType="fiscal"
-      [contextId]="desktopActiveMonthReport.id"
-      [invoiceLabel]="desktopActiveMonthReport.getMonthName(app.currentLanguage) + ' ' + desktopActiveMonthReport.year"
-      [canEdit]="canEdit && !isArchived"
-      [activeTargetLabel]="drawerEditorRef?.activeOcrFieldLabel || ''"
-      [activeTargetKind]="drawerEditorRef?.activeOcrFieldKind || null"
-      (switchToTable)="onLeftPaneModeChange('TABLE')"
-      (ocrTextClicked)="drawerEditorRef?.applyOcrClickedText($event.text, $event.append)"
-    ></app-document-attachment-preview>
+    <div workspace-preview class="fiscalPreviewContainer" *ngIf="desktopActiveMonthReport as activeMon">
+      <div class="previewScopeBar" *ngIf="hasAnyDesktopAttachment">
+        <div class="scopeButtonsGroup">
+          <button
+            type="button"
+            class="scopeBtn"
+            [class.active]="resolvedDesktopPreviewScope === 'DAILY'"
+            [disabled]="!hasDesktopDailyAttachment"
+            (click)="setDesktopPreviewScope('DAILY')"
+          >
+            <ion-icon name="receipt-outline"></ion-icon>
+            <span>{{ 'FINANCES.FISCAL.PREVIEW_SOURCE_DAILY' | translate }}</span>
+          </button>
+          <button
+            type="button"
+            class="scopeBtn"
+            [class.active]="resolvedDesktopPreviewScope === 'MONTHLY'"
+            [disabled]="!hasDesktopMonthAttachment"
+            (click)="setDesktopPreviewScope('MONTHLY')"
+          >
+            <ion-icon name="calendar-outline"></ion-icon>
+            <span>{{ 'FINANCES.FISCAL.PREVIEW_SOURCE_MONTHLY' | translate }}</span>
+          </button>
+        </div>
+      </div>
+
+      <app-document-attachment-preview
+        [attachments]="desktopPreviewAttachments"
+        contextType="fiscal"
+        [contextId]="activeMon.id"
+        [invoiceLabel]="desktopPreviewInvoiceLabel"
+        [canEdit]="canEdit && !isArchived"
+        [allowAutoFillFromOcr]="canEdit && !isArchived"
+        [activeTargetLabel]="drawerEditorRef?.activeOcrFieldLabel || ''"
+        [activeTargetKind]="drawerEditorRef?.activeOcrFieldKind || null"
+        (switchToTable)="onLeftPaneModeChange('TABLE')"
+        (uploadRequested)="onDesktopPreviewUploadRequested($event)"
+        (autoFillFromOcrRequested)="drawerEditorRef?.applyOcrAutoFill($event.tokens)"
+        (ocrTextClicked)="drawerEditorRef?.applyOcrClickedText($event.text, $event.append)"
+        (attachmentOcrCached)="onDesktopPreviewOcrCached($event)"
+      ></app-document-attachment-preview>
+    </div>
 
     <app-fiscal-daily-report-modal
       workspace-drawer
@@ -113,6 +143,7 @@
       [hasPrevReport]="hasPrevDesktopDaily"
       [hasNextReport]="hasNextDesktopDaily"
       (leftPaneModeChange)="onLeftPaneModeChange($event)"
+      (attachmentUpdated)="onDesktopDailyAttachmentUpdated($event)"
       (navigateReport)="onNavigateSiblingDaily($event)"
       (savedReport)="onDesktopDailySaved($event)"
       (closedPanel)="onDesktopPanelClosed($event)"
@@ -128,6 +159,7 @@
           class="monthTabBtn"
           *ngFor="let rep of reports"
           [class.active]="selectedMonthReport?.id === rep.id"
+          [class.hasUnsettled]="isMonthUnsettled(rep)"
           (click)="selectMonth(rep)"
         >
           <span class="mName">
@@ -209,7 +241,25 @@
               (click)="editDailyReport(selectedMonthReport, d, getDailyReportOriginalIndex(d))"
               class="clickableRow"
             >
-              <td style="font-weight: 700">{{ d.reportNumber || d.dailyReportNumber }}</td>
+              <td style="font-weight: 700">
+                <div class="reportNoCellWrap">
+                  <span>{{ d.reportNumber || d.dailyReportNumber }}</span>
+                  <a
+                    *ngIf="d.reportAttachment?.url || d.reportAttachment?.s3Key"
+                    [href]="d.reportAttachment!.url"
+                    [appProtectedAttachment]="d.reportAttachment!"
+                    attachmentContextType="fiscal"
+                    [attachmentContextId]="selectedMonthReport.id"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="dailyAttachLinkBtn"
+                    (click)="$event.stopPropagation()"
+                    [title]="d.reportAttachment!.fileName || d.reportAttachment!.name || ('FINANCES.FISCAL.DAILY_ATTACHMENT' | translate)"
+                  >
+                    <ion-icon name="attach-outline"></ion-icon>
+                  </a>
+                </div>
+              </td>
               <td>{{ d.saleDate | appDate }}</td>
               <td>{{ d.printDate | appDate }}</td>
               <td style="text-align: right; font-weight: 700">{{ d.grossAmount | financeNumber }}</td>
@@ -328,16 +378,29 @@
               <ion-icon name="attach-outline"></ion-icon>
               {{ 'FINANCES.FISCAL.MONTHLY_ATTACHMENT' | translate }}
             </span>
-            <ion-button
+            <div
+              class="monthlyMetaHeaderActions"
               *ngIf="canEdit && !isArchived && !selectedMonthReport.reportAttachment?.url && !selectedMonthReport.reportAttachment?.s3Key"
-              fill="clear"
-              size="small"
-              color="primary"
-              (click)="uploadMonthlyAttachment(selectedMonthReport)"
             >
-              <ion-icon slot="start" name="cloud-upload-outline"></ion-icon>
-              {{ 'FINANCES.FISCAL.UPLOAD_ATTACHMENT_BTN' | translate }}
-            </ion-button>
+              <ion-button
+                fill="clear"
+                size="small"
+                color="primary"
+                (click)="uploadMonthlyAttachment(selectedMonthReport)"
+              >
+                <ion-icon slot="start" name="cloud-upload-outline"></ion-icon>
+                {{ 'FINANCES.FISCAL.UPLOAD_ATTACHMENT_BTN' | translate }}
+              </ion-button>
+              <ion-button
+                fill="clear"
+                size="small"
+                color="primary"
+                (click)="scanMonthlyAttachment(selectedMonthReport)"
+              >
+                <ion-icon slot="start" name="scan-outline"></ion-icon>
+                {{ 'FINANCES.SCANNER.SCAN_TO_PDF_BTN' | translate }}
+              </ion-button>
+            </div>
           </div>
 
           <div *ngIf="selectedMonthReport.reportAttachment?.url || selectedMonthReport.reportAttachment?.s3Key" class="attachmentCard">
@@ -404,7 +467,7 @@
                 *ngIf="canEdit && !isArchived"
                 type="button"
                 class="actionIconBtn"
-                (click)="uploadMonthlyAttachment(selectedMonthReport)"
+                (click)="promptReplaceMonthlyAttachment(selectedMonthReport)"
                 [title]="'FINANCES.FISCAL.REPLACE_ATTACHMENT_BTN' | translate"
               >
                 <ion-icon name="cloud-upload-outline"></ion-icon>

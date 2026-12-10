@@ -97,6 +97,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
       stateService: this.stateService,
       financesService: this.financesService,
       isLoading: () => this.loading,
+      canSilentReload: () => !this.isDesktopWorkspaceOpen || !this.drawerEditorRef?.hasUnsavedChanges(),
       onYearChanged: (year, prevYear) => {
         if (prevYear !== null) {
           this.saveViewState(prevYear);
@@ -220,10 +221,16 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
       this.loading = true;
     }
     const hadTarget = Boolean(this.highlightedDelegationId);
+    const refreshDesktopDrawer =
+      silent &&
+      this.isDesktopWorkspaceOpen &&
+      Boolean(this.desktopActiveDelegation?.id) &&
+      !this.drawerEditorRef?.hasUnsavedChanges();
     try {
-      const [delegations, budget] = await Promise.all([
+      const [delegations, budget, freshTxs] = await Promise.all([
         this.financesService.getDelegations(year, { skipSign: true }),
-        this.financesService.getBudget(year, { skipExecution: true }).catch(() => null)
+        this.financesService.getBudget(year, { skipExecution: true }).catch(() => null),
+        refreshDesktopDrawer ? this.financesService.getTransactions(year).catch(() => null) : Promise.resolve(null)
       ]);
       if (seq !== this.loadSeq) return;
       this.delegations = (delegations || []).sort((a, b) => {
@@ -233,8 +240,19 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
         if (dateCmp !== 0) return dateCmp;
         return (b.sequenceNumber || '').localeCompare(a.sequenceNumber || '', 'pl', { numeric: true });
       });
-      if (!silent || !this.isDesktopWorkspaceOpen) {
+      if (freshTxs) {
+        this.transactions = freshTxs;
+      } else if (!silent || !this.isDesktopWorkspaceOpen) {
         this.transactions = [];
+      }
+      if (refreshDesktopDrawer && this.desktopActiveDelegation?.id) {
+        const refreshed = this.delegations.find((d) => d.id === this.desktopActiveDelegation!.id);
+        if (refreshed) {
+          this.desktopActiveDelegation = refreshed;
+          this.desktopActiveAttachments = refreshed.delegationFormAttachment
+            ? [refreshed.delegationFormAttachment]
+            : [];
+        }
       }
       this.defaultDiemsBudgetLineCode = budget?.diemsBudgetLineCode || '';
       this.defaultDiemsLineName = this.resolveBudgetLineName(budget, this.defaultDiemsBudgetLineCode);

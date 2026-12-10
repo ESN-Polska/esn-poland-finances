@@ -100,6 +100,7 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
       stateService: this.stateService,
       financesService: this.financesService,
       isLoading: () => this.loading,
+      canSilentReload: () => !this.isDesktopWorkspaceOpen || !this.drawerEditorRef?.hasUnsavedChanges(),
       onYearChanged: (year, prevYear) => {
         if (prevYear !== null) {
           this.saveViewState(prevYear);
@@ -335,6 +336,16 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
       if (seq !== this.loadSeq) return;
       list.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
       this.transfers = list;
+      if (
+        this.isDesktopWorkspaceOpen &&
+        this.desktopActiveTransfer?.id &&
+        !this.drawerEditorRef?.hasUnsavedChanges()
+      ) {
+        const refreshed = this.transfers.find((t) => t.id === this.desktopActiveTransfer!.id);
+        if (refreshed) {
+          this.desktopActiveTransfer = refreshed;
+        }
+      }
       if (this.currentPage > this.totalPages) {
         this.currentPage = this.totalPages;
       }

@@ -266,10 +266,11 @@
                     type="button"
                     class="docLinkBtn"
                     (click)="jumpToDocument(doc.id, $event)"
-                    [title]="(doc.issuedBy ? doc.issuedBy + ' • ' : '') + (doc.allocatedAmount | number:'1.2-2') + ' ' + doc.currency"
+                    [title]="(doc.issuedBy ? doc.issuedBy + ' • ' : '') + ((doc.allocatedAmount || 0) | financeNumber:{ currency: doc.currency || adv.currency })"
                   >
                     <ion-icon name="document-text-outline"></ion-icon>
-                    {{ doc.invoiceNumber }}
+                    <span class="docNumLabel">{{ doc.invoiceNumber || doc.id }}</span>
+                    <span class="docAmtLabel">{{ (doc.allocatedAmount || 0) | financeNumber:{ currency: doc.currency || adv.currency } }}</span>
                   </button>
                 </div>
                 <ng-template #legacyDocsTpl>

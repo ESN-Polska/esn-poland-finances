@@ -84,6 +84,7 @@ export class BudgetLinkedItemsModalComponent implements OnInit, OnChanges {
   ngOnChanges(changes: SimpleChanges): void {
     if (
       (changes['code'] && !changes['code'].firstChange) ||
+      (changes['lineType'] && !changes['lineType'].firstChange) ||
       (changes['targets'] && !changes['targets'].firstChange) ||
       (changes['title'] && !changes['title'].firstChange) ||
       (changes['year'] && !changes['year'].firstChange)
@@ -91,6 +92,8 @@ export class BudgetLinkedItemsModalComponent implements OnInit, OnChanges {
       this.searchQuery = '';
       this.selectedKind = 'ALL';
       this.hasModifiedData = false;
+      void this.loadData(false);
+    } else if (changes['budget'] && !changes['budget'].firstChange) {
       void this.loadData(false);
     }
   }

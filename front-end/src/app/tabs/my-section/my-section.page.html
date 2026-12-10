@@ -33,7 +33,19 @@
         </div>
 
         <div class="kpiGrid">
-          <div class="kpiTile" *ngFor="let _ of skeletonKpiTiles">
+          <div class="kpiTile kpi-starting">
+            <ion-skeleton-text [animated]="true" style="width: 90px; height: 12px; margin: 0;"></ion-skeleton-text>
+            <ion-skeleton-text [animated]="true" style="width: 118px; height: 18px; margin: 0;"></ion-skeleton-text>
+          </div>
+          <div class="kpiTile kpi-inflows">
+            <ion-skeleton-text [animated]="true" style="width: 90px; height: 12px; margin: 0;"></ion-skeleton-text>
+            <ion-skeleton-text [animated]="true" style="width: 118px; height: 18px; margin: 0;"></ion-skeleton-text>
+          </div>
+          <div class="kpiTile kpi-outflows">
+            <ion-skeleton-text [animated]="true" style="width: 90px; height: 12px; margin: 0;"></ion-skeleton-text>
+            <ion-skeleton-text [animated]="true" style="width: 118px; height: 18px; margin: 0;"></ion-skeleton-text>
+          </div>
+          <div class="kpiTile kpi-balance">
             <ion-skeleton-text [animated]="true" style="width: 90px; height: 12px; margin: 0;"></ion-skeleton-text>
             <ion-skeleton-text [animated]="true" style="width: 118px; height: 18px; margin: 0;"></ion-skeleton-text>
           </div>
@@ -90,7 +102,7 @@
           </label>
 
           <!-- Context Selector (when > 1 section accessible) -->
-          <div class="controlGroup" *ngIf="contexts.length > 1">
+          <div class="controlGroup sectionControlGroup" *ngIf="contexts.length > 1">
             <span class="ctrlLbl">{{ 'PORTAL.SELECT_SECTION' | translate }}:</span>
             <ion-select
               interface="popover"
@@ -99,13 +111,13 @@
               (ngModelChange)="onSectionChange($event)"
             >
               <ion-select-option *ngFor="let ctx of contexts" [value]="ctx.sectionCode">
-                {{ ctx.sectionName }}{{ ctx.esnAccountsSectionCode ? ' (' + ctx.esnAccountsSectionCode + ')' : '' }}{{ !ctx.isActiveLatest ? ' — ' + ('COMMON.INACTIVE' | translate) : '' }}
+                {{ ctx.sectionName }}{{ !ctx.isActiveLatest ? ' — ' + ('COMMON.INACTIVE' | translate) : '' }}
               </ion-select-option>
             </ion-select>
           </div>
 
           <!-- Year Selector -->
-          <div class="controlGroup" *ngIf="availableYears.length > 0">
+          <div class="controlGroup yearControlGroup" *ngIf="availableYears.length > 0">
             <span class="ctrlLbl">{{ 'COMMON.YEAR' | translate }}:</span>
             <ion-select
               interface="popover"
@@ -131,20 +143,21 @@
         <div class="sectionOverviewCard">
           <div class="overviewTop">
             <div class="overviewTitle">
-              <h2>{{ sec.sectionName }}</h2>
-              <div class="badgesRow">
-                <span
-                  class="esnBadge copyableChip"
-                  *ngIf="sec.esnAccountsSectionCode"
-                  (click)="copyChipValue(sec.esnAccountsSectionCode, $event)"
-                  [title]="('COMMON.CLICK_TO_COPY' | translate) + ': ' + sec.esnAccountsSectionCode"
-                >
-                  ESN Accounts: {{ sec.esnAccountsSectionCode }}
-                </span>
-                <span class="statusBadge" [class.active]="sec.isActive !== false" [class.inactive]="sec.isActive === false">
-                  {{ (sec.isActive !== false ? 'FINANCES.SECTIONS.STATUS_ACTIVE' : 'FINANCES.SECTIONS.STATUS_INACTIVE') | translate }}
+              <div class="titleNameRow">
+                <h2>{{ sec.sectionName }}</h2>
+                <span class="statusBadge inactive" *ngIf="sec.isActive === false">
+                  {{ 'FINANCES.SECTIONS.STATUS_INACTIVE' | translate }}
                 </span>
               </div>
+              <button
+                type="button"
+                class="esnSubcodeBtn"
+                *ngIf="sec.esnAccountsSectionCode"
+                (click)="copyChipValue(sec.esnAccountsSectionCode, $event)"
+                [title]="'ESN Accounts — ' + ('COMMON.CLICK_TO_COPY' | translate) + ': ' + sec.esnAccountsSectionCode"
+              >
+                ({{ sec.esnAccountsSectionCode }})
+              </button>
             </div>
 
             <div class="saldoHero">
@@ -161,19 +174,19 @@
 
           <!-- KPI Grid -->
           <div class="kpiGrid">
-            <div class="kpiTile">
+            <div class="kpiTile kpi-starting">
               <span class="kpiLbl">{{ 'FINANCES.SECTIONS.COL_STARTING' | translate }}</span>
               <strong class="kpiVal">{{ sec.startingBalance | financeNumber:{ currency: 'PLN' } }}</strong>
             </div>
-            <div class="kpiTile">
+            <div class="kpiTile kpi-inflows">
               <span class="kpiLbl">{{ 'FINANCES.SECTIONS.COL_INFLOWS' | translate }}</span>
               <strong class="kpiVal rev">{{ sec.operationsInflows | financeNumber:{ currency: 'PLN' } }}</strong>
             </div>
-            <div class="kpiTile">
+            <div class="kpiTile kpi-outflows">
               <span class="kpiLbl">{{ 'FINANCES.SECTIONS.COL_OUTFLOWS' | translate }}</span>
               <strong class="kpiVal exp">{{ sec.operationsOutflows | financeNumber:{ currency: 'PLN' } }}</strong>
             </div>
-            <div class="kpiTile">
+            <div class="kpiTile kpi-balance">
               <span class="kpiLbl">{{ 'FINANCES.SECTIONS.COL_TX_BALANCE' | translate }}</span>
               <strong class="kpiVal" [class.rev]="sec.operationsBalance >= 0" [class.exp]="sec.operationsBalance < 0">
                 {{ sec.operationsBalance | financeNumber:{ currency: 'PLN', forceSign: true } }}
@@ -183,31 +196,56 @@
 
           <!-- Metadata / NIPs / Notes -->
           <div class="metaFooter" *ngIf="sec.sectionNips?.length || sec.universityName || sec.universityNips?.length || sec.notes">
-            <span
-              class="metaPill copyableChip"
+            <button
+              type="button"
+              class="metaItem"
               *ngFor="let n of sec.sectionNips"
               (click)="copyChipValue(n, $event)"
               [title]="('COMMON.CLICK_TO_COPY' | translate) + ': ' + n"
             >
-              <strong>{{ 'FINANCES.SECTIONS.FIELD_SECTION_NIPS' | translate }}:</strong> {{ formatNipDisplay(n) }}
-            </span>
-            <span
-              class="metaPill copyableChip"
+              <span class="metaKey">{{ 'FINANCES.SECTIONS.FIELD_SECTION_NIPS' | translate }}</span>
+              <span class="metaVal metaMono">
+                <span>{{ formatNipDisplay(n) }}</span>
+                <ion-icon name="copy-outline"></ion-icon>
+              </span>
+            </button>
+            <button
+              type="button"
+              class="metaItem"
               *ngFor="let n of sec.universityNips"
               (click)="copyChipValue(n, $event)"
               [title]="('COMMON.CLICK_TO_COPY' | translate) + ': ' + n"
             >
-              <strong>{{ 'FINANCES.SECTIONS.BADGE_UNIVERSITY_NIP' | translate }}:</strong> {{ formatNipDisplay(n) }}
-            </span>
-            <span
-              class="metaPill copyableChip"
+              <span class="metaKey">{{ 'FINANCES.SECTIONS.BADGE_UNIVERSITY_NIP' | translate }}</span>
+              <span class="metaVal metaMono">
+                <span>{{ formatNipDisplay(n) }}</span>
+                <ion-icon name="copy-outline"></ion-icon>
+              </span>
+            </button>
+            <button
+              type="button"
+              class="metaItem"
               *ngIf="sec.universityName"
               (click)="copyChipValue(sec.universityName, $event)"
               [title]="('COMMON.CLICK_TO_COPY' | translate) + ': ' + sec.universityName"
             >
-              <strong>{{ 'FINANCES.SECTIONS.FIELD_UNIVERSITY_NAME' | translate }}:</strong> {{ sec.universityName }}
-            </span>
-            <span class="metaNotes" *ngIf="sec.notes">{{ sec.notes }}</span>
+              <span class="metaKey">{{ 'FINANCES.SECTIONS.FIELD_UNIVERSITY_NAME' | translate }}</span>
+              <span class="metaVal">
+                <span>{{ sec.universityName }}</span>
+                <ion-icon name="copy-outline"></ion-icon>
+              </span>
+            </button>
+            <div class="metaNotes" *ngIf="sec.notes">{{ sec.notes }}</div>
+          </div>
+
+          <div class="overdueAlertBar" *ngIf="activeOverdueSummary.overdueCount > 0">
+            <div class="overdueAlertMsg">
+              <ion-icon name="alert-circle-outline"></ion-icon>
+              <span>{{ 'PORTAL.OVERDUE_ALERT_MSG' | translate:{ count: activeOverdueSummary.overdueCount, amount: formatPlnAmount(activeOverdueSummary.overdueAmountPln) } }}</span>
+            </div>
+            <ion-button fill="outline" size="small" color="danger" (click)="showOverdueIssuedInvoices()">
+              {{ 'PORTAL.SHOW_OVERDUE_BTN' | translate }}
+            </ion-button>
           </div>
         </div>
 
@@ -229,6 +267,8 @@
 
         <!-- Group 2: Issued invoices matched by NIP (informational) -->
         <app-scoped-items-list
+          #issuedDocsList
+          id="my-section-issued-docs"
           [title]="'PORTAL.SECTION_DOCUMENTS_TITLE' | translate"
           [subtitle]="'PORTAL.SECTION_DOCUMENTS_SUBTITLE' | translate"
           icon="document-text-outline"

@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit } from '@angular/core';
 import { Router } from '@angular/router';
 import { LoadingController, ModalController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
@@ -17,14 +17,25 @@ import { HomeNoticeModalComponent } from './homeNoticeModal.component';
   templateUrl: './home.page.html',
   styleUrls: ['./home.page.scss']
 })
-export class HomePage implements OnInit {
+export class HomePage implements OnInit, OnDestroy {
+  public readonly accessStatsFetchLimit = 100;
+  public readonly accessStatsPageSize = 25;
+
   public latestRequest: FinancialRequest | null = null;
   public isLoading = true;
 
   public accessedUsers: User[] = [];
   public filteredAccessedUsers: User[] = [];
+  public displayedAccessedUsers: User[] = [];
+  public accessStatsVisibleLimit = this.accessStatsPageSize;
+  public accessStatsHitBackendCap = false;
   public usersSearchQuery = '';
   public isLoadingUsers = false;
+
+  private lastStatsLoadedAt = 0;
+  private lastBackendStatsSearch = '';
+  private statsSearchTimer: any = null;
+  private statsRequestSeq = 0;
 
   constructor(
     public app: AppService,
@@ -117,17 +128,24 @@ export class HomePage implements OnInit {
   }
 
   public async ngOnInit(): Promise<void> {
-    await this.loadData();
+    await this.loadData(true);
+  }
+
+  public ngOnDestroy(): void {
+    if (this.statsSearchTimer) {
+      clearTimeout(this.statsSearchTimer);
+      this.statsSearchTimer = null;
+    }
   }
 
   public async ionViewWillEnter(): Promise<void> {
-    await this.loadData();
+    await this.loadData(false);
   }
 
-  public async loadData(): Promise<void> {
+  public async loadData(forceStats: boolean = false): Promise<void> {
     await Promise.all([
       this.loadRecentActivity(),
-      this.loadAccessStatistics()
+      this.loadAccessStatistics(forceStats)
     ]);
   }
 
@@ -142,11 +160,30 @@ export class HomePage implements OnInit {
     }
   }
 
-  public async loadAccessStatistics(): Promise<void> {
+  public async loadAccessStatistics(force: boolean = false, backendSearch?: string): Promise<void> {
     if (!this.canViewStatistics()) return;
+    const cleanSearch = String(backendSearch ?? '').trim();
+    const now = Date.now();
+    if (!force && !cleanSearch && this.lastStatsLoadedAt > 0 && now - this.lastStatsLoadedAt < 30_000) {
+      return;
+    }
+
+    const seq = ++this.statsRequestSeq;
     this.isLoadingUsers = true;
     try {
-      const users = await this.usersService.getAll({ accessStatistics: true, includeGuests: true });
+      const users = await this.usersService.getAll({
+        accessStatistics: true,
+        includeGuests: true,
+        limit: this.accessStatsFetchLimit,
+        search: cleanSearch || undefined
+      });
+      if (seq !== this.statsRequestSeq) return;
+
+      this.lastStatsLoadedAt = Date.now();
+      this.lastBackendStatsSearch = cleanSearch;
+      if (!cleanSearch) {
+        this.accessStatsHitBackendCap = (users || []).length >= this.accessStatsFetchLimit;
+      }
 
       // Also include guest invitations that have accessed/submitted or have lastAccessedAt
       const guestUsersFromInvites: User[] = [];
@@ -198,31 +235,65 @@ export class HomePage implements OnInit {
           const bTime = new Date(b.lastAccessedAt || b.lastLoginAt).getTime() || 0;
           return bTime - aTime;
         });
-      this.applyUsersFilter();
+      this.applyUsersFilter(true);
     } catch (err) {
       console.error('Failed to load user access statistics', err);
     } finally {
-      this.isLoadingUsers = false;
+      if (seq === this.statsRequestSeq) {
+        this.isLoadingUsers = false;
+      }
     }
   }
 
-  public applyUsersFilter(): void {
+  public onUsersSearchInput(): void {
+    this.applyUsersFilter(true);
+    if (!this.accessStatsHitBackendCap) return;
+
+    const query = this.usersSearchQuery.trim();
+    if (this.statsSearchTimer) {
+      clearTimeout(this.statsSearchTimer);
+    }
+    if (query === this.lastBackendStatsSearch) return;
+    this.statsSearchTimer = setTimeout(() => {
+      void this.loadAccessStatistics(true, query);
+    }, 300);
+  }
+
+  public applyUsersFilter(resetPagination: boolean = false): void {
+    if (resetPagination) {
+      this.accessStatsVisibleLimit = this.accessStatsPageSize;
+    }
     const query = this.usersSearchQuery.trim().toLowerCase();
     if (!query) {
       this.filteredAccessedUsers = [...this.accessedUsers];
-      return;
+    } else {
+      this.filteredAccessedUsers = this.accessedUsers.filter(u =>
+        u.getDisplayName().toLowerCase().includes(query) ||
+        u.userId.toLowerCase().includes(query) ||
+        (u.email || '').toLowerCase().includes(query) ||
+        (u.section || '').toLowerCase().includes(query) ||
+        (u.sectionCode || '').toLowerCase().includes(query) ||
+        (u.country || '').toLowerCase().includes(query) ||
+        (u.guestPurpose || '').toLowerCase().includes(query) ||
+        (u.guestPosition || '').toLowerCase().includes(query) ||
+        (u.isGuest && ('guest'.includes(query) || 'gość'.includes(query)))
+      );
     }
-    this.filteredAccessedUsers = this.accessedUsers.filter(u =>
-      u.getDisplayName().toLowerCase().includes(query) ||
-      u.userId.toLowerCase().includes(query) ||
-      (u.email || '').toLowerCase().includes(query) ||
-      (u.section || '').toLowerCase().includes(query) ||
-      (u.sectionCode || '').toLowerCase().includes(query) ||
-      (u.country || '').toLowerCase().includes(query) ||
-      (u.guestPurpose || '').toLowerCase().includes(query) ||
-      (u.guestPosition || '').toLowerCase().includes(query) ||
-      (u.isGuest && ('guest'.includes(query) || 'gość'.includes(query)))
-    );
+    this.updateDisplayedAccessedUsers();
+  }
+
+  private updateDisplayedAccessedUsers(): void {
+    this.displayedAccessedUsers = this.filteredAccessedUsers.slice(0, this.accessStatsVisibleLimit);
+  }
+
+  public showMoreAccessStatistics(): void {
+    this.accessStatsVisibleLimit += this.accessStatsPageSize;
+    this.updateDisplayedAccessedUsers();
+  }
+
+  public get nextAccessStatisticsBatchCount(): number {
+    const remaining = Math.max(0, this.filteredAccessedUsers.length - this.displayedAccessedUsers.length);
+    return Math.min(this.accessStatsPageSize, remaining);
   }
 
   public formatAccessDate(isoDate: string): string {

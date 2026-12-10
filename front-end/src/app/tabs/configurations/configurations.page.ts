@@ -57,8 +57,18 @@ import {
   cleanKsefModuleConfiguration,
   KsefModuleConfiguration,
   ClosedYearAttachment,
-  ClosedYearRecord
+  ClosedYearRecord,
+  DEFAULT_OVERDUE_REMINDER_GRACE_DAYS,
+  DEFAULT_OVERDUE_REMINDER_TEMPLATE,
+  DEFAULT_OVERDUE_REMINDER_SNIPPETS,
+  OverdueReminderSnippets,
+  normalizeOverdueReminderSnippets,
+  resolveLocalizedAppTitles
 } from '@models/configurations.model';
+import { DocumentRecord } from '@models/accounting-document.model';
+import { buildOverduePaymentReminder } from '@models/overdue-reminder.util';
+import { getWarsawTodayIso } from '@app/utils/nbp-currency.util';
+import { resolveMySectionPortalUrl } from '@app/utils/app-url.util';
 import { isValidPolishNip, normalizeNip } from '@models/nip.util';
 import { User } from '@models/user.model';
 import {
@@ -157,6 +167,25 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   readonly sectionOAuthRoleSuffixes = SECTION_OAUTH_ROLE_SUFFIXES;
   readonly defaultMaxFileUploadSizeMB = env.idea?.app?.maxFileUploadSizeMB ?? DEFAULT_MAX_FILE_UPLOAD_SIZE_MB;
   customBudgetRolePatternsText: string = '';
+
+  readonly overdueReminderPlaceholders: string[] = [
+    '{{sectionName}}',
+    '{{overdueAmount}}',
+    '{{invoicesDetails}}',
+    '{{graceDays}}',
+    '{{deadlineDate}}',
+    '{{invoiceReference}}',
+    '{{overdueCount}}',
+    '{{appTitleEN}}',
+    '{{appTitlePL}}',
+    '{{mySectionUrl}}'
+  ];
+  overdueReminderGraceDaysDraft: number = DEFAULT_OVERDUE_REMINDER_GRACE_DAYS;
+  overdueReminderTemplateDraft: string = DEFAULT_OVERDUE_REMINDER_TEMPLATE;
+  overdueReminderSnippetsDraft: OverdueReminderSnippets = { ...DEFAULT_OVERDUE_REMINDER_SNIPPETS };
+  showOverdueReminderSnippets: boolean = false;
+  overdueReminderPreviewMode: 'SINGLE' | 'MULTIPLE' = 'SINGLE';
+  showOverdueReminderPreview: boolean = false;
   showKsefCredentialsForm: boolean = false;
   isSavingKsefCredentials: boolean = false;
   isTestingKsef: boolean = false;
@@ -282,6 +311,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
       }
       this.oauthRoleOptions = this.getActiveOAuthRoleOptions();
       this.syncBudgetPortalPatternsText();
+      this.syncOverdueReminderDrafts();
     }
 
     if (this.app.isImpersonating) {
@@ -344,6 +374,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
       this.ensureSectionPortalConfig();
       this.ensureBudgetPortalConfig();
       this.syncBudgetPortalPatternsText();
+      this.syncOverdueReminderDrafts();
       this.app.configurations = this.configurations;
       this.oauthRoleOptions = this.getActiveOAuthRoleOptions();
       if (this.app.currentUser && !this.app.isImpersonating) {
@@ -1295,6 +1326,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
       }
       this.oauthRoleOptions = this.getActiveOAuthRoleOptions();
       this.syncBudgetPortalPatternsText();
+      this.syncOverdueReminderDrafts();
       this.app.configurations = this.configurations;
       const nextFinances = this.configurations.financesConfig;
       const executionAffectingConfigChanged =
@@ -4198,5 +4230,208 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     this.configurations.budgetPortalConfig.globalViewerRolePatterns = merged;
     this.syncBudgetPortalPatternsText();
     await this.updateConfigurations(updated);
+  }
+
+  // ==========================================
+  // OVERDUE PAYMENT REMINDER TEMPLATE
+  // ==========================================
+
+  syncOverdueReminderDrafts(): void {
+    const fc = this.configurations?.financesConfig;
+    const rawDays = Number(fc?.overdueReminderGraceDays);
+    this.overdueReminderGraceDaysDraft =
+      Number.isFinite(rawDays) && rawDays >= 0
+        ? Math.floor(rawDays)
+        : DEFAULT_OVERDUE_REMINDER_GRACE_DAYS;
+    this.overdueReminderTemplateDraft =
+      typeof fc?.overdueReminderTemplate === 'string' && fc.overdueReminderTemplate.trim().length > 0
+        ? fc.overdueReminderTemplate
+        : DEFAULT_OVERDUE_REMINDER_TEMPLATE;
+    this.overdueReminderSnippetsDraft = normalizeOverdueReminderSnippets(
+      fc?.overdueReminderSnippets
+    );
+  }
+
+  get hasOverdueReminderChanges(): boolean {
+    const fc = this.configurations?.financesConfig;
+    const savedDaysRaw = Number(fc?.overdueReminderGraceDays);
+    const savedDays =
+      Number.isFinite(savedDaysRaw) && savedDaysRaw >= 0
+        ? Math.floor(savedDaysRaw)
+        : DEFAULT_OVERDUE_REMINDER_GRACE_DAYS;
+    const savedTemplate =
+      typeof fc?.overdueReminderTemplate === 'string' && fc.overdueReminderTemplate.trim().length > 0
+        ? fc.overdueReminderTemplate
+        : DEFAULT_OVERDUE_REMINDER_TEMPLATE;
+    const savedSnippets = normalizeOverdueReminderSnippets(fc?.overdueReminderSnippets);
+    const draftSnippets = normalizeOverdueReminderSnippets(this.overdueReminderSnippetsDraft);
+
+    const draftDaysRaw = Number(this.overdueReminderGraceDaysDraft);
+    const draftDays = Number.isFinite(draftDaysRaw) && draftDaysRaw >= 0 ? Math.floor(draftDaysRaw) : -1;
+    return (
+      draftDays !== savedDays ||
+      this.overdueReminderTemplateDraft !== savedTemplate ||
+      JSON.stringify(draftSnippets) !== JSON.stringify(savedSnippets)
+    );
+  }
+
+  get isOverdueReminderDefault(): boolean {
+    const draftDaysRaw = Number(this.overdueReminderGraceDaysDraft);
+    const draftDays =
+      Number.isFinite(draftDaysRaw) && draftDaysRaw >= 0
+        ? Math.floor(draftDaysRaw)
+        : DEFAULT_OVERDUE_REMINDER_GRACE_DAYS;
+    const draftSnippets = normalizeOverdueReminderSnippets(this.overdueReminderSnippetsDraft);
+    return (
+      draftDays === DEFAULT_OVERDUE_REMINDER_GRACE_DAYS &&
+      this.overdueReminderTemplateDraft === DEFAULT_OVERDUE_REMINDER_TEMPLATE &&
+      JSON.stringify(draftSnippets) === JSON.stringify(DEFAULT_OVERDUE_REMINDER_SNIPPETS)
+    );
+  }
+
+  get overdueReminderPreviewText(): string {
+    const sampleDoc1 = new DocumentRecord({
+      id: 'preview_1',
+      year: 2026,
+      documentType: 'REVENUE',
+      invoiceNumber: 'FS 168/2026',
+      issuedOn: '2026-09-28',
+      paymentDeadline: '2026-10-28',
+      issuedTo: 'Stowarzyszenie ESN UKSW',
+      issuedToTaxId: '1182192259',
+      currency: 'PLN',
+      grossAmount: 397.41,
+      netAmount: 397.41
+    });
+
+    const sampleDocs: DocumentRecord[] = [sampleDoc1];
+    if (this.overdueReminderPreviewMode === 'MULTIPLE') {
+      sampleDocs.push(
+        new DocumentRecord({
+          id: 'preview_2',
+          year: 2026,
+          documentType: 'REVENUE',
+          invoiceNumber: 'FS 194/2026',
+          issuedOn: '2026-10-12',
+          paymentDeadline: '2026-11-05',
+          issuedTo: 'Uniwersytet Kardynała Stefana Wyszyńskiego',
+          issuedToTaxId: '5250008389',
+          currency: 'PLN',
+          grossAmount: 1000,
+          netAmount: 1000,
+          paidAmount: 400
+        })
+      );
+    }
+
+    const titles = resolveLocalizedAppTitles(this.configurations);
+    return buildOverduePaymentReminder({
+      sectionName: 'ESN UKSW',
+      docs: sampleDocs,
+      matchTypeResolver: (doc) => (doc.id === 'preview_2' ? 'UNIVERSITY' : 'SECTION'),
+      template: this.overdueReminderTemplateDraft,
+      snippets: this.overdueReminderSnippetsDraft,
+      graceDays: this.overdueReminderGraceDaysDraft,
+      todayIso: getWarsawTodayIso(),
+      appTitleEN: titles.en,
+      appTitlePL: titles.pl,
+      mySectionUrl: resolveMySectionPortalUrl()
+    }).message;
+  }
+
+  async insertOverdueReminderPlaceholder(placeholder: string, textareaEl?: any): Promise<void> {
+    if (!this.canModifyFinances()) return;
+    const current = this.overdueReminderTemplateDraft || '';
+    try {
+      const nativeEl: HTMLTextAreaElement | undefined = textareaEl?.getInputElement
+        ? await textareaEl.getInputElement()
+        : undefined;
+      if (nativeEl && typeof nativeEl.selectionStart === 'number') {
+        const start = nativeEl.selectionStart;
+        const end = typeof nativeEl.selectionEnd === 'number' ? nativeEl.selectionEnd : start;
+        this.overdueReminderTemplateDraft =
+          current.slice(0, start) + placeholder + current.slice(end);
+        setTimeout(() => {
+          nativeEl.focus();
+          const nextPos = start + placeholder.length;
+          nativeEl.setSelectionRange(nextPos, nextPos);
+        }, 0);
+        return;
+      }
+    } catch {
+      // Fallback to append below
+    }
+    const needsSpace = current.length > 0 && !/\s$/.test(current);
+    this.overdueReminderTemplateDraft = current + (needsSpace ? ' ' : '') + placeholder;
+  }
+
+  async saveOverdueReminderSettings(): Promise<void> {
+    if (!this.canModifyFinances() || !this.configurations) return;
+    const daysRaw = Number(this.overdueReminderGraceDaysDraft);
+    const graceDays = Number.isFinite(daysRaw) && daysRaw >= 0 ? Math.floor(daysRaw) : -1;
+    if (graceDays < 0 || graceDays > 365) {
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('CONFIGURATIONS.FINANCES_REMINDER_INVALID_DAYS'),
+        duration: 2800,
+        color: 'warning'
+      });
+      await toast.present();
+      return;
+    }
+
+    const template = this.overdueReminderTemplateDraft || '';
+    if (!template.trim()) {
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('CONFIGURATIONS.FINANCES_REMINDER_EMPTY_TEMPLATE'),
+        duration: 2800,
+        color: 'warning'
+      });
+      await toast.present();
+      return;
+    }
+
+    const normalizedSnippets = normalizeOverdueReminderSnippets(this.overdueReminderSnippetsDraft);
+    this.overdueReminderSnippetsDraft = normalizedSnippets;
+    const updated = new Configurations(this.configurations);
+    if (!updated.financesConfig) updated.financesConfig = { ...DEFAULT_FINANCES_CONFIGURATIONS };
+    updated.financesConfig.overdueReminderGraceDays = graceDays;
+    updated.financesConfig.overdueReminderTemplate = template;
+    updated.financesConfig.overdueReminderSnippets = normalizedSnippets;
+    this.configurations.financesConfig.overdueReminderGraceDays = graceDays;
+    this.configurations.financesConfig.overdueReminderTemplate = template;
+    this.configurations.financesConfig.overdueReminderSnippets = { ...normalizedSnippets };
+    await this.updateConfigurations(updated);
+  }
+
+  async resetOverdueReminderSettings(): Promise<void> {
+    if (!this.canModifyFinances() || !this.configurations) return;
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.FINANCES_REMINDER_RESET_CONFIRM_TITLE'),
+      message: this.translate.instant('CONFIGURATIONS.FINANCES_REMINDER_RESET_CONFIRM_MSG'),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.RESET'),
+          role: 'destructive',
+          handler: async () => {
+            this.overdueReminderGraceDaysDraft = DEFAULT_OVERDUE_REMINDER_GRACE_DAYS;
+            this.overdueReminderTemplateDraft = DEFAULT_OVERDUE_REMINDER_TEMPLATE;
+            this.overdueReminderSnippetsDraft = { ...DEFAULT_OVERDUE_REMINDER_SNIPPETS };
+            const updated = new Configurations(this.configurations);
+            if (!updated.financesConfig) {
+              updated.financesConfig = { ...DEFAULT_FINANCES_CONFIGURATIONS };
+            }
+            updated.financesConfig.overdueReminderGraceDays = DEFAULT_OVERDUE_REMINDER_GRACE_DAYS;
+            updated.financesConfig.overdueReminderTemplate = DEFAULT_OVERDUE_REMINDER_TEMPLATE;
+            updated.financesConfig.overdueReminderSnippets = { ...DEFAULT_OVERDUE_REMINDER_SNIPPETS };
+            this.configurations.financesConfig.overdueReminderGraceDays = DEFAULT_OVERDUE_REMINDER_GRACE_DAYS;
+            this.configurations.financesConfig.overdueReminderTemplate = DEFAULT_OVERDUE_REMINDER_TEMPLATE;
+            this.configurations.financesConfig.overdueReminderSnippets = { ...DEFAULT_OVERDUE_REMINDER_SNIPPETS };
+            await this.updateConfigurations(updated);
+          }
+        }
+      ]
+    });
+    await alert.present();
   }
 }

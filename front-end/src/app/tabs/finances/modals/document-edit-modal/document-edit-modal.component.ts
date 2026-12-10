@@ -8,6 +8,7 @@ import {
   DocumentCodeAllocation,
   DocumentCompensationLink,
   DocumentLinkedTransaction,
+  DocumentOcrToken,
   DocumentPaymentOrigin,
   DocumentRecord,
   DocumentRelationItem,
@@ -23,6 +24,7 @@ import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import {
   DefaultDocumentEntityPolicy,
   doesEntityPartyMatchDefault,
+  extractDocumentDraftFromOcrTokens,
   extractOcrAmount,
   extractOcrIsoDate,
   extractOcrTaxId,
@@ -45,7 +47,11 @@ type OcrFieldKey =
   | 'displayVatAmount'
   | 'exchangeRate'
   | 'notes'
-  | 'workingNotes';
+  | 'workingNotes'
+  | 'chargeReason'
+  | 'chargeAmount'
+  | 'newChargeReason'
+  | 'newChargeAmount';
 
 const OCR_FIELD_META: Record<OcrFieldKey, { labelKey: string; kind: OcrTargetFieldKind }> = {
   invoiceNumber: { labelKey: 'FINANCES.DOCUMENTS.FIELD_INVOICE_NUM', kind: 'invoiceNumber' },
@@ -61,7 +67,11 @@ const OCR_FIELD_META: Record<OcrFieldKey, { labelKey: string; kind: OcrTargetFie
   displayVatAmount: { labelKey: 'FINANCES.DOCUMENTS.COL_VAT', kind: 'amount' },
   exchangeRate: { labelKey: 'REQUESTS.FIELDS.EXCHANGE_RATE', kind: 'amount' },
   notes: { labelKey: 'FINANCES.DOCUMENTS.FIELD_DETAILS', kind: 'text' },
-  workingNotes: { labelKey: 'FINANCES.DOCUMENTS.SECTION_WORKING_NOTES', kind: 'text' }
+  workingNotes: { labelKey: 'COMMON.NOTES', kind: 'text' },
+  chargeReason: { labelKey: 'COMMON.DESCRIPTION', kind: 'text' },
+  chargeAmount: { labelKey: 'COMMON.AMOUNT', kind: 'amount' },
+  newChargeReason: { labelKey: 'COMMON.DESCRIPTION', kind: 'text' },
+  newChargeAmount: { labelKey: 'COMMON.AMOUNT', kind: 'amount' }
 };
 import { FinancesService } from '../../../../services/finances.service';
 import { computeAvailableYears } from '../../../../services/finances-state.service';
@@ -70,6 +80,7 @@ import { AppService } from '../../../../app.service';
 import { MediaService } from '../../../../common/media.service';
 import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
 import { CompensationModalComponent } from '../compensation-modal/compensation-modal.component';
+import { openDocumentScannerModal } from '../document-scanner-modal/document-scanner.helper';
 import { fetchNbpRateBeforeDate } from '../../utils/nbp-currency.util';
 import {
   FinancesDrawerEditor,
@@ -79,6 +90,11 @@ import {
   copyOcrTextToClipboard,
   toggleFlaggableEntity
 } from '../../utils/finances-drawer.util';
+import {
+  OcrFieldUndoTracker,
+  areOcrFieldValuesEqual,
+  buildOcrFieldId
+} from '../../utils/ocr-undo.util';
 import {
   TxDocMatchEvaluation,
   getTransactionRemainingUnsettled,
@@ -130,6 +146,9 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
   @Output() attachmentsUpdated = new EventEmitter<DocumentAttachmentItem[]>();
   @Output() openRelatedDocument = new EventEmitter<{ docId: string; year?: number }>();
   @Output() openCompensationRequested = new EventEmitter<{ compId?: string; preselectedDoc?: DocumentRecord }>();
+  @Output() openTransactionRequested = new EventEmitter<{ txId: string; year?: number }>();
+  @Output() openDelegationRequested = new EventEmitter<{ delegationId: string; year?: number }>();
+  @Output() openAdvanceRequested = new EventEmitter<{ advanceId: string; year?: number }>();
   @Output() saveInboxDraftRequested = new EventEmitter<DocumentInboxItem>();
   @Output() removeInboxItemRequested = new EventEmitter<void>();
   @Output() backToInboxListRequested = new EventEmitter<void>();
@@ -214,7 +233,9 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
   public workingNotes: string = '';
   public attachments: any[] = [];
   public activeOcrFieldKey: OcrFieldKey | null = null;
+  private activeOcrFieldIndex: number | null = null;
   private lastFocusedOcrEl: HTMLInputElement | HTMLTextAreaElement | null = null;
+  private readonly ocrUndo = new OcrFieldUndoTracker();
 
   // Available data for linking
   public availableAdvances: AdvanceRecord[] = [];
@@ -269,7 +290,9 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
     this.newChargeReason = '';
     this.autoSuggestedBudgetCode = undefined;
     this.activeOcrFieldKey = null;
+    this.activeOcrFieldIndex = null;
     this.lastFocusedOcrEl = null;
+    this.ocrUndo.clear();
     this.inboxYearManuallySet = false;
     this.cachedSuggestionsKey = '';
     this.cachedSuggestionsAvailableRef = undefined;
@@ -467,6 +490,16 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
       this.groupTargetGrossAmount = this.document.groupTargetGrossAmount;
       this.groupNetPaidAmount = this.document.groupNetPaidAmount;
       this.linkedCompensations = (this.document.linkedCompensations || []).map((c) => ({ ...c }));
+      if (this.docType !== 'REVENUE' && this.paymentOrigin === 'ADVANCE' && this.linkedAdvanceId) {
+        const remAfterComp = Math.max(0, Math.round((this.grossAmount - this.totalCompensatedAmount) * 100) / 100);
+        const savedAdvAmt = Number(this.document.linkedAdvanceAmount) || 0;
+        if (savedAdvAmt > 0) {
+          this.linkedAdvanceAmount =
+            this.totalCompensatedAmount > 0 ? Math.min(savedAdvAmt, remAfterComp) : savedAdvAmt;
+        } else {
+          this.linkedAdvanceAmount = remAfterComp;
+        }
+      }
 
       this.notes = this.document.notes || '';
       this.workingNotes = this.document.workingNotes || '';
@@ -555,6 +588,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
       })),
       paymentOrigin: this.paymentOrigin,
       linkedAdvanceId: this.linkedAdvanceId || '',
+      linkedAdvanceAmount: this.paymentOrigin === 'ADVANCE' ? (Number(this.linkedAdvanceAmount) || 0) : 0,
       linkedDelegationId: this.linkedDelegationId || '',
       linkedTransactions: this.linkedTransactions.map((lt) => ({
         txId: lt.txId,
@@ -1049,6 +1083,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
     this.newChargeAmount = undefined;
     this.newChargeReason = '';
     this.showAddChargeForm = false;
+    this.ocrUndo.removeByPrefix('charge');
     this.reapplyGrossFromSubtotalAndCharges(baseGross);
   }
 
@@ -1061,6 +1096,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
         : Math.round(((Number(this.displayGrossAmount) || 0) - prevExtra) * 100) / 100;
 
     this.settlementCharges.splice(index, 1);
+    this.ocrUndo.removeByPrefix('charge');
     if (this.settlementCharges.length === 0) {
       this.invoiceSubtotalGrossAmount = undefined;
     }
@@ -1243,6 +1279,9 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
       this.lastSyncedSingleAllocAmount = this.targetAllocationTotal;
     }
     if (nextOrigin === 'ADVANCE' && this.linkedAdvanceId) {
+      if (!(Number(this.linkedAdvanceAmount) > 0)) {
+        this.linkedAdvanceAmount = this.remainingBeforeAdvanceAmount;
+      }
       this.applySuggestedCodeFromAdvance(this.selectedAdvanceRecord || null);
     }
   }
@@ -1298,6 +1337,12 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
     if (!this.linkedAdvanceId) return;
     const advYear = this.selectedAdvanceRecord?.year || this.year;
     const targetId = this.linkedAdvanceId;
+    if (this.embeddedMode && this.openAdvanceRequested.observed) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this);
+      if (!canContinue) return;
+      this.openAdvanceRequested.emit({ advanceId: targetId, year: advYear });
+      return;
+    }
     const canLeave = await this.confirmAndLeaveHost();
     if (!canLeave) return;
     this.navService.jumpToAdvance(targetId, advYear, { openEditor: true });
@@ -1307,6 +1352,12 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
     if (!this.linkedDelegationId) return;
     const delYear = this.selectedDelegationRecord?.year || this.year;
     const targetId = this.linkedDelegationId;
+    if (this.embeddedMode && this.openDelegationRequested.observed) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this);
+      if (!canContinue) return;
+      this.openDelegationRequested.emit({ delegationId: targetId, year: delYear });
+      return;
+    }
     const canLeave = await this.confirmAndLeaveHost();
     if (!canLeave) return;
     this.navService.jumpToDelegation(targetId, delYear, { openEditor: true });
@@ -1585,7 +1636,47 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
 
   public onAdvanceSelected(adv: AdvanceRecord | null): void {
     this.linkedAdvanceId = adv ? adv.id : undefined;
+    if (adv) {
+      if (this.linkedAdvanceAmount === undefined || this.linkedAdvanceAmount === null || Number(this.linkedAdvanceAmount) <= 0) {
+        this.linkedAdvanceAmount = this.remainingBeforeAdvanceAmount;
+      }
+    } else {
+      this.linkedAdvanceAmount = undefined;
+    }
     this.applySuggestedCodeFromAdvance(adv);
+  }
+
+  public get effectiveAdvancePaidAmount(): number {
+    if (this.docType === 'REVENUE' || this.paymentOrigin !== 'ADVANCE' || !this.linkedAdvanceId) {
+      return 0;
+    }
+    const raw = Number(this.linkedAdvanceAmount);
+    if (!isNaN(raw) && raw > 0) {
+      return Math.round(raw * 100) / 100;
+    }
+    return 0;
+  }
+
+  public get remainingBeforeAdvanceAmount(): number {
+    const txSum = getSignedDocumentCashPaid(this.docType, this.linkedTransactions);
+    return Math.max(
+      0,
+      Math.round((this.effectiveTargetGrossAmount - txSum - this.totalCompensatedAmount) * 100) / 100
+    );
+  }
+
+  public get canFillRemainingToAdvance(): boolean {
+    if (!this.canEdit || this.docType === 'REVENUE' || this.paymentOrigin !== 'ADVANCE' || !this.linkedAdvanceId) {
+      return false;
+    }
+    const rem = this.remainingBeforeAdvanceAmount;
+    const curr = Number(this.linkedAdvanceAmount) || 0;
+    return rem > 0.005 && Math.abs(curr - rem) > 0.01;
+  }
+
+  public fillRemainingToAdvance(): void {
+    if (!this.canEdit || this.paymentOrigin !== 'ADVANCE' || !this.linkedAdvanceId) return;
+    this.linkedAdvanceAmount = this.remainingBeforeAdvanceAmount;
   }
 
   public applyAdvanceSuggestedCodeNow(): void {
@@ -1688,7 +1779,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
     if (
       !this.canEdit ||
       this.isFullySettledByCompensation ||
-      (this.docType !== 'REVENUE' && this.paymentOrigin !== 'TRANSACTIONS')
+      (this.docType !== 'REVENUE' && this.paymentOrigin === 'DELEGATION')
     ) {
       return [];
     }
@@ -1704,6 +1795,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
     const cacheKey = [
       this.docType,
       this.paymentOrigin,
+      this.effectiveAdvancePaidAmount,
       docRemaining,
       this.availableTransactions.length,
       Array.from(linkedSet).join(','),
@@ -1787,8 +1879,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
       await this.prerequisitesPromise;
     }
 
-    const delta = Math.round((this.grossAmount - this.totalPaidAmount) * 100) / 100;
-    const remainingToPay = this.grossAmount < -0.005 ? Math.abs(Math.min(0, delta)) : Math.max(0, delta);
+    const remainingToPay = this.remainingBankPayableAmount;
     const partyLabel = this.docType === 'REVENUE' ? (this.issuedTo || this.issuedBy) : this.issuedBy;
     const partyTaxId = (this.docType === 'REVENUE' ? (this.issuedToTaxId || this.issuedByTaxId) : this.issuedByTaxId).trim();
     const documentLabel = [this.invoiceNumber.trim(), partyLabel.trim()].filter(Boolean).join(' • ');
@@ -1826,8 +1917,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
   public addLinkedTransactionRecord(tx: BankTransactionRecord): void {
     if (!tx || this.linkedTransactions.some((lt) => lt.txId === tx.id)) return;
 
-    const delta = Math.round((this.grossAmount - this.totalPaidAmount) * 100) / 100;
-    const remainingToPay = this.grossAmount < -0.005 ? Math.abs(Math.min(0, delta)) : Math.max(0, delta);
+    const remainingToPay = this.remainingBankPayableAmount;
     const txRemaining = getTransactionRemainingUnsettled(tx);
     const txAvailable = txRemaining > 0.01 ? txRemaining : Math.abs(tx.amount);
     const defaultAllocation = Math.min(txAvailable, remainingToPay || txAvailable);
@@ -1851,26 +1941,28 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
     if (!lt?.txId) return;
     const parsedYear = lt.date && /^\d{4}/.test(lt.date) ? Number(lt.date.substring(0, 4)) : NaN;
     const targetYear = !isNaN(parsedYear) && parsedYear >= 2000 ? parsedYear : this.year;
+    if (this.embeddedMode && this.openTransactionRequested.observed) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this);
+      if (!canContinue) return;
+      this.openTransactionRequested.emit({ txId: lt.txId, year: targetYear });
+      return;
+    }
     const canLeave = await this.confirmAndLeaveHost();
     if (!canLeave) return;
     this.navService.jumpToTransaction(lt.txId, targetYear, { openEditor: true });
   }
 
   public get totalPaidAmount(): number {
-    if (this.docType !== 'REVENUE' && this.paymentOrigin === 'ADVANCE') {
-      return this.linkedAdvanceAmount ?? this.grossAmount;
-    }
     if (this.docType !== 'REVENUE' && this.paymentOrigin === 'DELEGATION') {
-      return this.grossAmount;
+      const remAfterComp = Math.max(0, Math.round((this.grossAmount - this.totalCompensatedAmount) * 100) / 100);
+      return Math.round((remAfterComp + this.totalCompensatedAmount) * 100) / 100;
     }
     const txSum = getSignedDocumentCashPaid(this.docType, this.linkedTransactions);
-    return Math.round((txSum + this.totalCompensatedAmount) * 100) / 100;
+    const advSum = this.effectiveAdvancePaidAmount;
+    return Math.round((txSum + advSum + this.totalCompensatedAmount) * 100) / 100;
   }
 
   public get calculatedStatus(): 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'DISCREPANCY' {
-    if (this.docType !== 'REVENUE' && this.paymentOrigin === 'ADVANCE' && this.linkedAdvanceId) {
-      return 'PAID';
-    }
     if (this.docType !== 'REVENUE' && this.paymentOrigin === 'DELEGATION' && this.linkedDelegationId) {
       return 'PAID';
     }
@@ -1902,6 +1994,17 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
     await this.uploadAttachmentFile(file);
     if (event?.target) {
       event.target.value = '';
+    }
+  }
+
+  public async scanToPdf(): Promise<void> {
+    if (!this.canEdit || this.isUploading) return;
+    const inv = (this.invoiceNumber || '').trim().replace(/[\\/:*?"<>|]/g, '_');
+    const dateStr = this.issuedOn || new Date().toISOString().substring(0, 10);
+    const defaultName = ['skan', inv || 'dokument', dateStr].filter(Boolean).join('_') + '.pdf';
+    const file = await openDocumentScannerModal(this.modalCtrl, defaultName);
+    if (file) {
+      await this.uploadAttachmentFile(file);
     }
   }
 
@@ -1967,7 +2070,10 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
     if (!fieldEl) return;
     const key = fieldEl.getAttribute('data-ocr-field') as OcrFieldKey | null;
     if (!key || !(key in OCR_FIELD_META)) return;
+    const rawIdx = fieldEl.getAttribute('data-ocr-index');
+    const parsedIdx = rawIdx !== null && rawIdx !== '' ? Number(rawIdx) : null;
     this.activeOcrFieldKey = key;
+    this.activeOcrFieldIndex = parsedIdx !== null && Number.isInteger(parsedIdx) && parsedIdx >= 0 ? parsedIdx : null;
     this.lastFocusedOcrEl = fieldEl;
   }
 
@@ -1977,7 +2083,12 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
       return;
     }
     this.activeOcrFieldKey = null;
+    this.activeOcrFieldIndex = null;
     this.lastFocusedOcrEl = null;
+  }
+
+  public onFormKeyDown(event: KeyboardEvent): void {
+    this.ocrUndo.handleKeydown(event);
   }
 
   public markAttachmentOcrCached(s3Key: string, ocrS3Key: string): void {
@@ -1988,12 +2099,381 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
     }
   }
 
+  public async applyOcrAutoFill(tokens: DocumentOcrToken[]): Promise<void> {
+    if (!this.canEdit || !tokens?.length) return;
+
+    const parsed = extractDocumentDraftFromOcrTokens(tokens, {
+      ownNips: this.inboxQueueService.getOwnNips(),
+      fallbackYear: this.effectiveYear,
+      defaultEntity: this.inboxQueueService.getDefaultEntityPolicy()
+    });
+    const draft = parsed.draftFields || {};
+
+    const todayIso = new Date().toISOString().substring(0, 10);
+    const hasExistingCoreData =
+      !this.isNew ||
+      Boolean(
+        this.invoiceNumber.trim() ||
+          this.ksefNumber.trim() ||
+          (this.docType === 'COST' ? this.issuedBy.trim() : this.issuedTo.trim()) ||
+          !this.isGrossAmountMissing
+      );
+
+    const isSupportedCurrency = (curr: string): boolean =>
+      curr === 'PLN' ||
+      curr === 'EUR' ||
+      (NBP_TABLE_A_OTHER_CURRENCIES as readonly string[]).includes(curr);
+
+    const parsedDocType: AccountingDocumentType | undefined =
+      draft.documentType === 'REVENUE' ? 'REVENUE' : draft.documentType === 'COST' ? 'COST' : undefined;
+    const parsedInvoiceNum = (draft.invoiceNumber || '').trim() || undefined;
+    const parsedKsefNum = (draft.ksefNumber || '').trim() || undefined;
+    const parsedIssuedBy = (draft.issuedBy || '').trim() || undefined;
+    const parsedIssuedByTaxId = (draft.issuedByTaxId || '').trim() || undefined;
+    const parsedIssuedTo = (draft.issuedTo || '').trim() || undefined;
+    const parsedIssuedToTaxId = (draft.issuedToTaxId || '').trim() || undefined;
+    const parsedIssuedOn = /^\d{4}-\d{2}-\d{2}/.test(draft.issuedOn || '')
+      ? String(draft.issuedOn).substring(0, 10)
+      : undefined;
+    const parsedSaleDate = /^\d{4}-\d{2}-\d{2}/.test(draft.saleDate || '')
+      ? String(draft.saleDate).substring(0, 10)
+      : undefined;
+    const parsedPaymentDeadline = /^\d{4}-\d{2}-\d{2}/.test(draft.paymentDeadline || '')
+      ? String(draft.paymentDeadline).substring(0, 10)
+      : undefined;
+    const rawDraftCurr = String(draft.currency || '').trim().toUpperCase();
+    const parsedCurrency = rawDraftCurr && isSupportedCurrency(rawDraftCurr) ? rawDraftCurr : undefined;
+    const parsedGross =
+      draft.grossAmount !== undefined && Number.isFinite(Number(draft.grossAmount))
+        ? Math.round(Number(draft.grossAmount) * 100) / 100
+        : undefined;
+    const parsedVat =
+      draft.vatAmount !== undefined && Number.isFinite(Number(draft.vatAmount))
+        ? Math.round(Number(draft.vatAmount) * 100) / 100
+        : parsedGross !== undefined && draft.netAmount !== undefined && Number.isFinite(Number(draft.netAmount))
+        ? Math.max(0, Math.round((parsedGross - Number(draft.netAmount)) * 100) / 100)
+        : undefined;
+    const parsedNotes = (draft.notes || '').trim() || undefined;
+
+    const isProtectedSide = (
+      side: 'issuedBy' | 'issuedTo',
+      effectiveType: AccountingDocumentType
+    ): boolean => {
+      if (!this.isOwnEntityProtected) return false;
+      return (effectiveType === 'COST' && side === 'issuedTo') || (effectiveType === 'REVENUE' && side === 'issuedBy');
+    };
+
+    const normText = (v: string | undefined): string => (v || '').trim().replace(/\s+/g, ' ').toUpperCase();
+    const normNip = (v: string | undefined): string => extractOcrTaxId(v || '') || normText(v);
+
+    type FieldEval = {
+      key: string;
+      label: string;
+      status: 'empty' | 'conflict' | 'same';
+      apply: () => void;
+    };
+
+    const evalFields = (targetDocType: AccountingDocumentType): FieldEval[] => {
+      const items: FieldEval[] = [];
+
+      if (parsedDocType) {
+        const same = parsedDocType === this.docType;
+        items.push({
+          key: 'documentType',
+          label: this.translate.instant('COMMON.TYPE'),
+          status: same ? 'same' : !hasExistingCoreData ? 'empty' : 'conflict',
+          apply: () => {
+            if (this.docType !== parsedDocType) {
+              this.docType = parsedDocType;
+              this.onDocTypeChange(parsedDocType);
+            }
+          }
+        });
+      }
+
+      if (parsedInvoiceNum) {
+        const cur = this.invoiceNumber.trim();
+        items.push({
+          key: 'invoiceNumber',
+          label: this.translate.instant('FINANCES.DOCUMENTS.FIELD_INVOICE_NUM'),
+          status: !cur ? 'empty' : normText(cur) === normText(parsedInvoiceNum) ? 'same' : 'conflict',
+          apply: () => {
+            this.invoiceNumber = parsedInvoiceNum;
+          }
+        });
+      }
+
+      if (parsedKsefNum) {
+        const cur = this.ksefNumber.trim();
+        items.push({
+          key: 'ksefNumber',
+          label: this.translate.instant('COMMON.KSEF_NUMBER'),
+          status: !cur ? 'empty' : normText(cur) === normText(parsedKsefNum) ? 'same' : 'conflict',
+          apply: () => {
+            this.ksefNumber = parsedKsefNum;
+          }
+        });
+      }
+
+      if (parsedIssuedBy && !isProtectedSide('issuedBy', targetDocType)) {
+        const cur = this.issuedBy.trim();
+        items.push({
+          key: 'issuedBy',
+          label: this.translate.instant('FINANCES.DOCUMENTS.FIELD_ISSUED_BY'),
+          status: !cur ? 'empty' : normText(cur) === normText(parsedIssuedBy) ? 'same' : 'conflict',
+          apply: () => {
+            this.issuedBy = parsedIssuedBy;
+          }
+        });
+      }
+
+      if (parsedIssuedByTaxId && !isProtectedSide('issuedBy', targetDocType)) {
+        const cur = this.issuedByTaxId.trim();
+        items.push({
+          key: 'issuedByTaxId',
+          label: this.translate.instant('FINANCES.DOCUMENTS.FIELD_ISSUED_BY_NIP'),
+          status: !cur ? 'empty' : normNip(cur) === normNip(parsedIssuedByTaxId) ? 'same' : 'conflict',
+          apply: () => {
+            this.issuedByTaxId = parsedIssuedByTaxId;
+          }
+        });
+      }
+
+      if (parsedIssuedTo && !isProtectedSide('issuedTo', targetDocType)) {
+        const cur = this.issuedTo.trim();
+        items.push({
+          key: 'issuedTo',
+          label: this.translate.instant('FINANCES.DOCUMENTS.FIELD_ISSUED_TO'),
+          status: !cur ? 'empty' : normText(cur) === normText(parsedIssuedTo) ? 'same' : 'conflict',
+          apply: () => {
+            this.issuedTo = parsedIssuedTo;
+          }
+        });
+      }
+
+      if (parsedIssuedToTaxId && !isProtectedSide('issuedTo', targetDocType)) {
+        const cur = this.issuedToTaxId.trim();
+        items.push({
+          key: 'issuedToTaxId',
+          label: this.translate.instant('FINANCES.DOCUMENTS.FIELD_ISSUED_TO_NIP'),
+          status: !cur ? 'empty' : normNip(cur) === normNip(parsedIssuedToTaxId) ? 'same' : 'conflict',
+          apply: () => {
+            this.issuedToTaxId = parsedIssuedToTaxId;
+          }
+        });
+      }
+
+      if (parsedIssuedOn) {
+        const cur = this.issuedOn.trim();
+        const isDefaultToday = this.isNew && !hasExistingCoreData && cur === todayIso;
+        items.push({
+          key: 'issuedOn',
+          label: this.translate.instant('FINANCES.DOCUMENTS.FIELD_ISSUE_DATE'),
+          status: !cur || isDefaultToday ? 'empty' : cur === parsedIssuedOn ? 'same' : 'conflict',
+          apply: () => {
+            this.issuedOn = parsedIssuedOn;
+          }
+        });
+      }
+
+      if (parsedSaleDate) {
+        const cur = this.saleDate.trim();
+        items.push({
+          key: 'saleDate',
+          label: this.translate.instant('COMMON.SALE_DATE'),
+          status: !cur ? 'empty' : cur === parsedSaleDate ? 'same' : 'conflict',
+          apply: () => {
+            this.saleDate = parsedSaleDate;
+          }
+        });
+      }
+
+      if (parsedPaymentDeadline) {
+        const cur = this.paymentDeadline.trim();
+        items.push({
+          key: 'paymentDeadline',
+          label: this.translate.instant('FINANCES.DOCUMENTS.FIELD_DUE_DATE'),
+          status: !cur ? 'empty' : cur === parsedPaymentDeadline ? 'same' : 'conflict',
+          apply: () => {
+            this.paymentDeadline = parsedPaymentDeadline;
+          }
+        });
+      }
+
+      if (parsedCurrency) {
+        const curCurr = (this.selectedCurrency || 'PLN').toUpperCase();
+        const same = curCurr === parsedCurrency;
+        const isEmptyDefaultCurr = this.isGrossAmountMissing && curCurr === 'PLN';
+        items.push({
+          key: 'currency',
+          label: this.translate.instant('COMMON.CURRENCY'),
+          status: same ? 'same' : isEmptyDefaultCurr ? 'empty' : 'conflict',
+          apply: () => {
+            if ((this.selectedCurrency || 'PLN').toUpperCase() !== parsedCurrency) {
+              this.onCurrencyChange(parsedCurrency);
+            }
+          }
+        });
+      }
+
+      if (parsedGross !== undefined) {
+        const same =
+          !this.isGrossAmountMissing && Math.abs(Number(this.displayGrossAmount) - parsedGross) <= 0.005;
+        items.push({
+          key: 'grossAmount',
+          label: this.translate.instant('COMMON.GROSS'),
+          status: this.isGrossAmountMissing ? 'empty' : same ? 'same' : 'conflict',
+          apply: () => {
+            this.displayGrossAmount = parsedGross;
+          }
+        });
+      }
+
+      if (parsedVat !== undefined) {
+        const curVat = Number(this.displayVatAmount) || 0;
+        const same = !this.isGrossAmountMissing && Math.abs(curVat - parsedVat) <= 0.005;
+        items.push({
+          key: 'vatAmount',
+          label: this.translate.instant('FINANCES.DOCUMENTS.COL_VAT'),
+          status: this.isGrossAmountMissing ? 'empty' : same ? 'same' : 'conflict',
+          apply: () => {
+            this.displayVatAmount = parsedVat;
+          }
+        });
+      }
+
+      if (parsedNotes) {
+        const cur = this.notes.trim();
+        items.push({
+          key: 'notes',
+          label: this.translate.instant('FINANCES.DOCUMENTS.FIELD_DETAILS'),
+          status: !cur ? 'empty' : normText(cur) === normText(parsedNotes) ? 'same' : 'conflict',
+          apply: () => {
+            this.notes = parsedNotes;
+          }
+        });
+      }
+
+      return items;
+    };
+
+    const initialEffectiveDocType = parsedDocType && !hasExistingCoreData ? parsedDocType : this.docType;
+    const initialEval = evalFields(initialEffectiveDocType);
+    const emptyItems = initialEval.filter((i) => i.status === 'empty');
+    const conflictItems = initialEval.filter((i) => i.status === 'conflict');
+
+    if (emptyItems.length === 0 && conflictItems.length === 0) {
+      const msgKey =
+        initialEval.length > 0
+          ? 'FINANCES.DOCUMENTS.OCR_AUTO_FILL_NO_NEW_FIELDS'
+          : 'FINANCES.DOCUMENTS.OCR_AUTO_FILL_NOTHING_FOUND';
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant(msgKey),
+        duration: 2400,
+        color: 'medium'
+      });
+      await toast.present();
+      return;
+    }
+
+    let mode: 'EMPTY_ONLY' | 'OVERWRITE' = 'EMPTY_ONLY';
+    if (conflictItems.length > 0) {
+      const conflictNames = conflictItems.map((c) => c.label).join(', ');
+      const buttons: any[] = [
+        {
+          text: this.translate.instant('COMMON.CANCEL'),
+          role: 'cancel'
+        }
+      ];
+      if (emptyItems.length > 0) {
+        buttons.push({
+          text: this.translate.instant('FINANCES.DOCUMENTS.OCR_AUTO_FILL_EMPTY_ONLY_BTN'),
+          role: 'empty_only'
+        });
+      }
+      buttons.push({
+        text: this.translate.instant('FINANCES.DOCUMENTS.OCR_AUTO_FILL_OVERWRITE_BTN'),
+        role: 'overwrite'
+      });
+
+      const alert = await this.alertCtrl.create({
+        header: this.translate.instant('FINANCES.DOCUMENTS.OCR_AUTO_FILL_CONFLICT_TITLE'),
+        message: this.translate.instant('FINANCES.DOCUMENTS.OCR_AUTO_FILL_CONFLICT_MSG', {
+          fields: conflictNames
+        }),
+        buttons
+      });
+      await alert.present();
+      const { role } = await alert.onDidDismiss();
+      if (role === 'overwrite') {
+        mode = 'OVERWRITE';
+      } else if (role === 'empty_only') {
+        mode = 'EMPTY_ONLY';
+      } else {
+        return;
+      }
+    }
+
+    // Re-evaluate with the effective docType that will apply under the chosen mode
+    const effectiveDocType =
+      mode === 'OVERWRITE' && parsedDocType
+        ? parsedDocType
+        : mode === 'EMPTY_ONLY' && parsedDocType && !hasExistingCoreData
+        ? parsedDocType
+        : this.docType;
+
+    const finalEval = evalFields(effectiveDocType);
+    const toApply = finalEval.filter((i) =>
+      mode === 'OVERWRITE' ? i.status === 'empty' || i.status === 'conflict' : i.status === 'empty'
+    );
+
+    let datesChanged = false;
+    let currencyChanged = false;
+    let appliedCount = 0;
+
+    for (const item of toApply) {
+      if (item.key === 'issuedOn' || item.key === 'saleDate') datesChanged = true;
+      if (item.key === 'currency') currencyChanged = true;
+      item.apply();
+      appliedCount++;
+    }
+
+    this.applyDefaultEntityForDocType(this.docType, { overwriteProtectedOwnSide: true });
+    this.syncAmountsFromDisplay();
+    if (datesChanged) {
+      this.onIssuedOnChanged();
+    } else if (!currencyChanged) {
+      this.recomputeLiveDuplicateMatch();
+    }
+
+    if (this.inboxItem) {
+      this.inboxItem.fieldConfidence = parsed.fieldConfidence;
+      const maxPage = tokens.reduce((max, t) => Math.max(max, Number(t.page) || 1), 1);
+      this.inboxItem.ocrSummary = {
+        pageCount: this.inboxItem.ocrSummary?.pageCount || maxPage,
+        ...(this.inboxItem.ocrSummary || {}),
+        processedAt: new Date().toISOString(),
+        warnings: parsed.warnings
+      };
+    }
+
+    const toast = await this.toastCtrl.create({
+      message: this.translate.instant('FINANCES.DOCUMENTS.OCR_AUTO_FILL_SUCCESS', { count: appliedCount }),
+      duration: 2400,
+      color: 'success'
+    });
+    await toast.present();
+  }
+
   public async applyOcrClickedText(rawText: string, append: boolean = false): Promise<void> {
     if (!this.canEdit || !this.activeOcrFieldKey) {
       await copyOcrTextToClipboard(rawText, this.toastCtrl, this.translate);
       return;
     }
     const key = this.activeOcrFieldKey;
+    const rowIdx = this.activeOcrFieldIndex;
+    const targetEl = this.lastFocusedOcrEl;
+    const fieldId = buildOcrFieldId(key, rowIdx);
 
     if (this.isOwnEntityProtected) {
       const isProtectedOwnField =
@@ -2015,9 +2495,24 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
         return;
       }
       if (key === 'issuedOn' || key === 'saleDate' || key === 'paymentDeadline') {
+        const prevVal = this[key];
         this[key] = iso;
         if (key === 'issuedOn' || key === 'saleDate') {
           this.onFxDateChange();
+        }
+        if (!areOcrFieldValuesEqual(prevVal, iso)) {
+          this.ocrUndo.push({
+            fieldId,
+            targetEl,
+            isCurrentValueApplied: () => areOcrFieldValuesEqual(this[key], iso),
+            undo: () => {
+              this[key] = prevVal;
+              if (key === 'issuedOn' || key === 'saleDate') {
+                this.onFxDateChange();
+              }
+              this.recomputeLiveDuplicateMatch();
+            }
+          });
         }
       }
     } else if (meta.kind === 'amount') {
@@ -2032,30 +2527,160 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
         return;
       }
       if (key === 'displayGrossAmount') {
+        const prevVal = this.displayGrossAmount;
         this.displayGrossAmount = amt;
         this.onGrossAmountChange();
+        if (!areOcrFieldValuesEqual(prevVal, amt)) {
+          this.ocrUndo.push({
+            fieldId,
+            targetEl,
+            isCurrentValueApplied: () => areOcrFieldValuesEqual(this.displayGrossAmount, amt),
+            undo: () => {
+              this.displayGrossAmount = prevVal;
+              this.onGrossAmountChange();
+            }
+          });
+        }
       } else if (key === 'displayVatAmount') {
+        const prevVal = this.displayVatAmount;
         this.displayVatAmount = amt;
         this.onVatAmountChange();
+        if (!areOcrFieldValuesEqual(prevVal, amt)) {
+          this.ocrUndo.push({
+            fieldId,
+            targetEl,
+            isCurrentValueApplied: () => areOcrFieldValuesEqual(this.displayVatAmount, amt),
+            undo: () => {
+              this.displayVatAmount = prevVal;
+              this.onVatAmountChange();
+              this.recomputeLiveDuplicateMatch();
+            }
+          });
+        }
       } else if (key === 'exchangeRate') {
+        const prevRate = this.exchangeRate;
+        const prevManual = this.manualExchangeRate;
         this.onExchangeRateChange(amt);
+        const appliedRate = this.exchangeRate;
+        if (!areOcrFieldValuesEqual(prevRate, appliedRate)) {
+          this.ocrUndo.push({
+            fieldId,
+            targetEl,
+            isCurrentValueApplied: () => areOcrFieldValuesEqual(this.exchangeRate, appliedRate),
+            undo: () => {
+              this.exchangeRate = prevRate;
+              this.manualExchangeRate = prevManual;
+              this.syncAmountsFromDisplay();
+              this.recomputeLiveDuplicateMatch();
+            }
+          });
+        }
+      } else if (key === 'newChargeAmount') {
+        const prevVal = this.newChargeAmount;
+        this.newChargeAmount = amt;
+        if (!areOcrFieldValuesEqual(prevVal, amt)) {
+          this.ocrUndo.push({
+            fieldId,
+            targetEl,
+            isCurrentValueApplied: () => areOcrFieldValuesEqual(this.newChargeAmount, amt),
+            undo: () => {
+              this.newChargeAmount = prevVal;
+            }
+          });
+        }
+      } else if (key === 'chargeAmount' && rowIdx !== null && this.settlementCharges[rowIdx]) {
+        const row = this.settlementCharges[rowIdx];
+        const prevVal = row.amount;
+        const prevKind = row.kind;
+        row.amount = amt;
+        row.kind = amt < 0 ? 'DEDUCTION' : 'CHARGE';
+        this.onSettlementChargeAmountChange();
+        if (!areOcrFieldValuesEqual(prevVal, amt)) {
+          this.ocrUndo.push({
+            fieldId,
+            targetEl,
+            isCurrentValueApplied: () =>
+              this.settlementCharges[rowIdx] === row && areOcrFieldValuesEqual(row.amount, amt),
+            undo: () => {
+              if (this.settlementCharges[rowIdx] !== row) return;
+              row.amount = prevVal;
+              row.kind = prevKind;
+              this.onSettlementChargeAmountChange();
+              this.recomputeLiveDuplicateMatch();
+            }
+          });
+        }
       }
     } else if (meta.kind === 'nip') {
       const nip = extractOcrTaxId(rawText);
       if (!nip) return;
       if (key === 'issuedByTaxId' || key === 'issuedToTaxId') {
+        const prevVal = this[key];
         this[key] = nip;
+        if (!areOcrFieldValuesEqual(prevVal, nip)) {
+          this.ocrUndo.push({
+            fieldId,
+            targetEl,
+            isCurrentValueApplied: () => areOcrFieldValuesEqual(this[key], nip),
+            undo: () => {
+              this[key] = prevVal;
+              this.recomputeLiveDuplicateMatch();
+            }
+          });
+        }
       }
-    } else {
-      if (
-        key === 'invoiceNumber' ||
-        key === 'ksefNumber' ||
-        key === 'issuedBy' ||
-        key === 'issuedTo' ||
-        key === 'notes' ||
-        key === 'workingNotes'
-      ) {
-        this[key] = mergeOcrTextValue(this[key], rawText, append);
+    } else if (key === 'newChargeReason') {
+      const prevVal = this.newChargeReason;
+      const nextVal = mergeOcrTextValue(prevVal, rawText, append);
+      this.newChargeReason = nextVal;
+      if (!areOcrFieldValuesEqual(prevVal, nextVal)) {
+        this.ocrUndo.push({
+          fieldId,
+          targetEl,
+          isCurrentValueApplied: () => areOcrFieldValuesEqual(this.newChargeReason, nextVal),
+          undo: () => {
+            this.newChargeReason = prevVal;
+          }
+        });
+      }
+    } else if (key === 'chargeReason' && rowIdx !== null && this.settlementCharges[rowIdx]) {
+      const row = this.settlementCharges[rowIdx];
+      const prevVal = row.reason || '';
+      const nextVal = mergeOcrTextValue(prevVal, rawText, append);
+      row.reason = nextVal;
+      if (!areOcrFieldValuesEqual(prevVal, nextVal)) {
+        this.ocrUndo.push({
+          fieldId,
+          targetEl,
+          isCurrentValueApplied: () =>
+            this.settlementCharges[rowIdx] === row && areOcrFieldValuesEqual(row.reason || '', nextVal),
+          undo: () => {
+            if (this.settlementCharges[rowIdx] !== row) return;
+            row.reason = prevVal;
+          }
+        });
+      }
+    } else if (
+      key === 'invoiceNumber' ||
+      key === 'ksefNumber' ||
+      key === 'issuedBy' ||
+      key === 'issuedTo' ||
+      key === 'notes' ||
+      key === 'workingNotes'
+    ) {
+      const prevVal = this[key];
+      const nextVal = mergeOcrTextValue(prevVal, rawText, append);
+      this[key] = nextVal;
+      if (!areOcrFieldValuesEqual(prevVal, nextVal)) {
+        this.ocrUndo.push({
+          fieldId,
+          targetEl,
+          isCurrentValueApplied: () => areOcrFieldValuesEqual(this[key], nextVal),
+          undo: () => {
+            this[key] = prevVal;
+            this.recomputeLiveDuplicateMatch();
+          }
+        });
       }
     }
 
@@ -2102,14 +2727,25 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
       return null;
     }
 
-    if (!this.isFullySettledByCompensation && this.docType !== 'REVENUE' && this.paymentOrigin === 'ADVANCE' && !this.linkedAdvanceId) {
-      const toast = await this.toastCtrl.create({
-        message: this.translate.instant('FINANCES.DOCUMENTS.VALIDATION_ADVANCE_REQUIRED'),
-        duration: 3000,
-        color: 'warning'
-      });
-      await toast.present();
-      return null;
+    if (!this.isFullySettledByCompensation && this.docType !== 'REVENUE' && this.paymentOrigin === 'ADVANCE') {
+      if (!this.linkedAdvanceId) {
+        const toast = await this.toastCtrl.create({
+          message: this.translate.instant('FINANCES.DOCUMENTS.VALIDATION_ADVANCE_REQUIRED'),
+          duration: 3000,
+          color: 'warning'
+        });
+        await toast.present();
+        return null;
+      }
+      if (!(Number(this.linkedAdvanceAmount) > 0.005)) {
+        const toast = await this.toastCtrl.create({
+          message: this.translate.instant('FINANCES.DOCUMENTS.VALIDATION_ADVANCE_AMOUNT_REQUIRED'),
+          duration: 3000,
+          color: 'warning'
+        });
+        await toast.present();
+        return null;
+      }
     }
 
     if (!this.isFullySettledByCompensation && this.docType !== 'REVENUE' && this.paymentOrigin === 'DELEGATION' && !this.linkedDelegationId) {
@@ -2196,17 +2832,25 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
       effectiveOrigin = 'TRANSACTIONS';
     }
     docData.paymentOrigin = effectiveOrigin;
+    const mappedLinkedTransactions = this.linkedTransactions.map((lt) => ({
+      txId: lt.txId,
+      date: lt.date,
+      counterparty: lt.counterparty,
+      transferTitle: lt.transferTitle,
+      ...(lt.txDirection ? { txDirection: lt.txDirection } : {}),
+      amount: Number(lt.amount) || 0
+    }));
     if (effectiveOrigin === 'ADVANCE') {
-      const remAfterComp = Math.max(0, Math.round((docData.grossAmount - this.totalCompensatedAmount) * 100) / 100);
       docData.advanceId = this.linkedAdvanceId;
       docData.linkedAdvanceId = this.linkedAdvanceId;
-      docData.linkedAdvanceAmount = remAfterComp;
+      docData.linkedAdvanceAmount = Math.round((Number(this.linkedAdvanceAmount) || 0) * 100) / 100;
       docData.delegationId = undefined;
       docData.linkedDelegationId = undefined;
-      docData.linkedTransactions = [];
-      docData.paidAmount = Math.round((remAfterComp + this.totalCompensatedAmount) * 100) / 100;
-      docData.isPaid = true;
-      docData.status = 'SETTLED';
+      docData.linkedTransactions = mappedLinkedTransactions;
+      docData.paidAmount = this.totalPaidAmount;
+      const calcSt = this.calculatedStatus;
+      docData.isPaid = calcSt === 'PAID';
+      docData.status = docData.isPaid ? 'PAID' : calcSt;
     } else if (effectiveOrigin === 'DELEGATION') {
       const remAfterComp = Math.max(0, Math.round((docData.grossAmount - this.totalCompensatedAmount) * 100) / 100);
       docData.delegationId = this.linkedDelegationId;
@@ -2224,14 +2868,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
       docData.linkedAdvanceAmount = undefined;
       docData.delegationId = undefined;
       docData.linkedDelegationId = undefined;
-      docData.linkedTransactions = this.linkedTransactions.map((lt) => ({
-        txId: lt.txId,
-        date: lt.date,
-        counterparty: lt.counterparty,
-        transferTitle: lt.transferTitle,
-        ...(lt.txDirection ? { txDirection: lt.txDirection } : {}),
-        amount: Number(lt.amount) || 0
-      }));
+      docData.linkedTransactions = mappedLinkedTransactions;
       docData.paidAmount = this.totalPaidAmount;
       const calcSt = this.calculatedStatus;
       docData.isPaid = calcSt === 'PAID';

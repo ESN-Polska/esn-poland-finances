@@ -121,6 +121,8 @@ export class AssignedContextsService {
   private contextsFilterInFlight = new Map<string, Promise<AssignedContextsResponse>>();
   private readonly stalePortalScopes = new Set<'SECTION' | 'BUDGET'>();
   private cacheGeneration = 0;
+  private sectionUiSelection: { sectionCode: string; year?: number } | null = null;
+  private budgetUiSelection: { meetingId: string; filterLineCode: string | null } | null = null;
 
   private static readonly ITEMS_CACHE_TTL_MS = 45_000;
   private static readonly TAB_ACCESS_STORAGE_PREFIX = 'portal_tab_access_';
@@ -237,6 +239,24 @@ export class AssignedContextsService {
     if (!this.stalePortalScopes.has(scope)) return false;
     this.stalePortalScopes.delete(scope);
     return true;
+  }
+
+  public getSectionSelection(): { sectionCode: string; year?: number } | null {
+    return this.sectionUiSelection ? { ...this.sectionUiSelection } : null;
+  }
+
+  public setSectionSelection(sectionCode: string, year?: number): void {
+    const cleanCode = (sectionCode || '').trim();
+    this.sectionUiSelection = cleanCode ? { sectionCode: cleanCode, year } : null;
+  }
+
+  public getBudgetSelection(): { meetingId: string; filterLineCode: string | null } | null {
+    return this.budgetUiSelection ? { ...this.budgetUiSelection } : null;
+  }
+
+  public setBudgetSelection(meetingId: string, filterLineCode: string | null = null): void {
+    const cleanId = (meetingId || '').trim();
+    this.budgetUiSelection = cleanId ? { meetingId: cleanId, filterLineCode } : null;
   }
 
   public get currentContexts(): AssignedContextsResponse | null {
@@ -402,6 +422,8 @@ export class AssignedContextsService {
     this.contextsFilterCache.clear();
     this.contextsFilterInFlight.clear();
     this.stalePortalScopes.clear();
+    this.sectionUiSelection = null;
+    this.budgetUiSelection = null;
     this.contextsSubject.next(null);
     this.tabAccessSubject.next(null);
   }

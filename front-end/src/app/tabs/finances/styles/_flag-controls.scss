@@ -2,12 +2,12 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: 1;
-  min-width: 240px;
+  flex: 1 1 280px;
+  min-width: 280px;
 
   .searchWrapper {
     flex: 1;
-    min-width: 0;
+    min-width: 0 !important;
   }
 
   @media (max-width: 768px) {
@@ -49,6 +49,28 @@
     background: rgba(245, 158, 11, 0.16);
     color: #d97706;
     box-shadow: 0 1px 4px rgba(245, 158, 11, 0.18);
+  }
+}
+
+:host-context(body.dark),
+body.dark {
+  .flagFilterBtn {
+    background: #252525;
+    border-color: rgba(255, 255, 255, 0.12);
+    color: #94a3b8;
+
+    &:hover {
+      border-color: rgba(251, 191, 36, 0.55);
+      color: #fbbf24;
+      background: rgba(245, 158, 11, 0.12);
+    }
+
+    &.active {
+      border-color: #f59e0b;
+      background: rgba(245, 158, 11, 0.2);
+      color: #fbbf24;
+      box-shadow: 0 1px 4px rgba(245, 158, 11, 0.22);
+    }
   }
 }
 

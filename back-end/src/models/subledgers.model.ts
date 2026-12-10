@@ -760,6 +760,41 @@ export function formatDelegationPurpose(
 // 5. SECTION SUB-ACCOUNTS (HELD IN TRUST)
 // ==========================================
 
+export interface SectionPendingIssuedDocSummary {
+  paymentDeadline: string;
+  remainingPln: number;
+}
+
+export interface SectionOverdueSummary {
+  overdueCount: number;
+  overdueAmountPln: number;
+}
+
+/**
+ * Evaluates overdue count and remaining PLN total from cached unpaid/partially-paid issued document deadlines.
+ */
+export function computeSectionOverdueSummary(
+  pending: SectionPendingIssuedDocSummary[] | undefined,
+  todayIso: string
+): SectionOverdueSummary {
+  if (!Array.isArray(pending) || pending.length === 0 || !todayIso) {
+    return { overdueCount: 0, overdueAmountPln: 0 };
+  }
+  let overdueCount = 0;
+  let overdueAmountPln = 0;
+  for (const item of pending) {
+    const deadline = String(item?.paymentDeadline || '').trim().substring(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(deadline) && deadline < todayIso) {
+      overdueCount++;
+      overdueAmountPln += Number(item?.remainingPln) || 0;
+    }
+  }
+  return {
+    overdueCount,
+    overdueAmountPln: Math.round(overdueAmountPln * 100) / 100
+  };
+}
+
 export class SectionSubAccount extends Resource {
   id: string;
   year: number;
@@ -790,6 +825,12 @@ export class SectionSubAccount extends Resource {
   sectionNips: string[];
   universityName?: string;
   universityNips: string[];
+
+  // Computed issued documents & overdue metadata (populated by section execution / cache)
+  issuedDocsCount?: number;
+  issuedDocsPendingDeadlines?: SectionPendingIssuedDocSummary[];
+  overdueIssuedDocsCount?: number;
+  overdueIssuedDocsAmountPln?: number;
 
   // Legacy property aliases preserved for backwards compatibility with older DynamoDB records and UI callers.
   get openingBalance(): number {
@@ -864,6 +905,24 @@ export class SectionSubAccount extends Resource {
     this.sectionNips = normalizeNipList(x.sectionNips).slice(0, 1);
     this.universityName = this.clean(x.universityName, String, '');
     this.universityNips = normalizeNipList(x.universityNips).slice(0, 1);
+
+    if (x.issuedDocsCount !== undefined && Number.isFinite(Number(x.issuedDocsCount))) {
+      this.issuedDocsCount = Math.max(0, Math.round(Number(x.issuedDocsCount)));
+    }
+    if (Array.isArray(x.issuedDocsPendingDeadlines)) {
+      this.issuedDocsPendingDeadlines = x.issuedDocsPendingDeadlines
+        .filter((item: any) => item && /^\d{4}-\d{2}-\d{2}$/.test(String(item.paymentDeadline || '').trim().substring(0, 10)))
+        .map((item: any) => ({
+          paymentDeadline: String(item.paymentDeadline).trim().substring(0, 10),
+          remainingPln: Math.round((Number(item.remainingPln) || 0) * 100) / 100
+        }));
+    }
+    if (x.overdueIssuedDocsCount !== undefined && Number.isFinite(Number(x.overdueIssuedDocsCount))) {
+      this.overdueIssuedDocsCount = Math.max(0, Math.round(Number(x.overdueIssuedDocsCount)));
+    }
+    if (x.overdueIssuedDocsAmountPln !== undefined && Number.isFinite(Number(x.overdueIssuedDocsAmountPln))) {
+      this.overdueIssuedDocsAmountPln = Math.round(Number(x.overdueIssuedDocsAmountPln) * 100) / 100;
+    }
   }
 
   getAllNips(): string[] {
@@ -881,6 +940,12 @@ export class SectionProfileRecord extends Resource {
   sectionNips: string[];
   universityName?: string;
   universityNips: string[];
+
+  // Computed issued documents & overdue metadata (populated by section execution / cache)
+  issuedDocsCount?: number;
+  issuedDocsPendingDeadlines?: SectionPendingIssuedDocSummary[];
+  overdueIssuedDocsCount?: number;
+  overdueIssuedDocsAmountPln?: number;
   updatedAt?: string;
 
   constructor(data?: any) {
@@ -903,6 +968,24 @@ export class SectionProfileRecord extends Resource {
     this.sectionNips = normalizeNipList(x.sectionNips).slice(0, 1);
     this.universityName = this.clean(x.universityName, String, '');
     this.universityNips = normalizeNipList(x.universityNips).slice(0, 1);
+
+    if (x.issuedDocsCount !== undefined && Number.isFinite(Number(x.issuedDocsCount))) {
+      this.issuedDocsCount = Math.max(0, Math.round(Number(x.issuedDocsCount)));
+    }
+    if (Array.isArray(x.issuedDocsPendingDeadlines)) {
+      this.issuedDocsPendingDeadlines = x.issuedDocsPendingDeadlines
+        .filter((item: any) => item && /^\d{4}-\d{2}-\d{2}$/.test(String(item.paymentDeadline || '').trim().substring(0, 10)))
+        .map((item: any) => ({
+          paymentDeadline: String(item.paymentDeadline).trim().substring(0, 10),
+          remainingPln: Math.round((Number(item.remainingPln) || 0) * 100) / 100
+        }));
+    }
+    if (x.overdueIssuedDocsCount !== undefined && Number.isFinite(Number(x.overdueIssuedDocsCount))) {
+      this.overdueIssuedDocsCount = Math.max(0, Math.round(Number(x.overdueIssuedDocsCount)));
+    }
+    if (x.overdueIssuedDocsAmountPln !== undefined && Number.isFinite(Number(x.overdueIssuedDocsAmountPln))) {
+      this.overdueIssuedDocsAmountPln = Math.round(Number(x.overdueIssuedDocsAmountPln) * 100) / 100;
+    }
     this.updatedAt = this.clean(x.updatedAt, String, new Date().toISOString());
   }
 }

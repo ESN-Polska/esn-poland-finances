@@ -83,6 +83,7 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
       stateService: this.stateService,
       financesService: this.financesService,
       isLoading: () => this.loading,
+      canSilentReload: () => !this.isDesktopWorkspaceOpen || !this.drawerEditorRef?.hasUnsavedChanges(),
       onYearChanged: (year, prevYear) => {
         if (prevYear !== null) {
           this.saveViewState(prevYear);
@@ -207,11 +208,17 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
       this.loading = true;
     }
     const hadTarget = Boolean(this.highlightedAdvanceId);
+    const refreshDesktopDrawer =
+      silent &&
+      this.isDesktopWorkspaceOpen &&
+      Boolean(this.desktopActiveAdvance?.id) &&
+      !this.drawerEditorRef?.hasUnsavedChanges();
     try {
-      const [advances, nbpRate, budget] = await Promise.all([
+      const [advances, nbpRate, budget, freshTxs] = await Promise.all([
         this.financesService.getAdvances(year),
         fetchNbpRateBeforeToday('EUR').catch(() => null),
-        this.financesService.getBudget(year, { skipExecution: true }).catch(() => null)
+        this.financesService.getBudget(year, { skipExecution: true }).catch(() => null),
+        refreshDesktopDrawer ? this.financesService.getTransactions(year).catch(() => null) : Promise.resolve(null)
       ]);
       if (seq !== this.loadSeq) return;
       this.currentNbpRate = nbpRate;
@@ -221,8 +228,16 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
         if (dateCmp !== 0) return dateCmp;
         return (b.advanceNumber || '').localeCompare(a.advanceNumber || '', 'pl', { numeric: true });
       });
-      if (!silent || !this.isDesktopWorkspaceOpen) {
+      if (freshTxs) {
+        this.transactions = freshTxs;
+      } else if (!silent || !this.isDesktopWorkspaceOpen) {
         this.transactions = [];
+      }
+      if (refreshDesktopDrawer && this.desktopActiveAdvance?.id) {
+        const refreshed = this.advances.find((a) => a.id === this.desktopActiveAdvance!.id);
+        if (refreshed) {
+          this.desktopActiveAdvance = refreshed;
+        }
       }
 
       if (this.highlightedAdvanceId) {
@@ -572,6 +587,38 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
           currency: (a: AdvanceRecord) => (a.currency || 'PLN').toUpperCase(),
           subValue: (a: AdvanceRecord) => (isEur(a) ? `${calcAsLabel} ${formatExportAmount(this.getAdvancePayoutPln(a), 'PLN', numberLocale, numberFormatMode)}` : ''),
           isNumeric: true
+        },
+        {
+          header: this.translate.instant('FINANCES.ADVANCES.COL_DOCUMENTS'),
+          value: (a: AdvanceRecord) => {
+            if (a.settledDocumentSummaries?.length) {
+              return a.settledDocumentSummaries
+                .map((d) =>
+                  `${d.invoiceNumber || d.id} (${formatExportAmount(
+                    Number(d.allocatedAmount) || 0,
+                    (d.currency || a.currency || 'PLN').toUpperCase(),
+                    numberLocale,
+                    numberFormatMode
+                  )})`
+                )
+                .join('; ');
+            }
+            return (a.settledDocumentIds || []).join('; ');
+          },
+          items: (a: AdvanceRecord) => {
+            if (a.settledDocumentSummaries?.length) {
+              return a.settledDocumentSummaries.map((d) => ({
+                label: d.invoiceNumber || d.id || '',
+                sub: formatExportAmount(
+                  Number(d.allocatedAmount) || 0,
+                  (d.currency || a.currency || 'PLN').toUpperCase(),
+                  numberLocale,
+                  numberFormatMode
+                )
+              }));
+            }
+            return (a.settledDocumentIds || []).map((id) => ({ label: id }));
+          }
         },
         {
           header: this.translate.instant('FINANCES.ADVANCES.COL_SETTLED_AMOUNT'),

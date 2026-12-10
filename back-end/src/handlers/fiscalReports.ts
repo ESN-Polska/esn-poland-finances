@@ -59,6 +59,7 @@ class FiscalReportsRC extends ResourceController {
       this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       this.user.hasPermission(AppPermission.FINANCES.FISCAL) ||
       this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
+      this.user.hasPermission(AppPermission.FINANCES.LINKS) ||
       this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS);
 
     if (!canView) {
@@ -78,6 +79,9 @@ class FiscalReportsRC extends ResourceController {
   protected async getResources(): Promise<any> {
     const yearParam = (this.pathParameters as any)?.year || (this.queryParams as any)?.year;
     const year = parseInt(yearParam, 10);
+
+    const skipSignRaw = String((this.queryParams as any)?.skipSign || '').trim().toLowerCase();
+    const skipSign = skipSignRaw === '1' || skipSignRaw === 'true';
 
     if (year && !isNaN(year)) {
       const items: any[] = await ddb.query({
@@ -114,20 +118,37 @@ class FiscalReportsRC extends ResourceController {
         return seeded;
       }
 
-      return Promise.all(items.map((r: any) => this.signReportAttachment(new FiscalMonthlyReport(r))));
+      const models = items.map((r: any) => new FiscalMonthlyReport(r));
+      return skipSign ? models : Promise.all(models.map((m) => this.signReportAttachment(m)));
     }
 
     const all = await ddb.scan({ TableName: DDB_TABLES.fiscalReports }).catch(() => []);
-    return Promise.all((all || []).map((r: any) => this.signReportAttachment(new FiscalMonthlyReport(r))));
+    const allModels = (all || []).map((r: any) => new FiscalMonthlyReport(r));
+    return skipSign ? allModels : Promise.all(allModels.map((m) => this.signReportAttachment(m)));
   }
 
-  private async signReportAttachment(report: FiscalMonthlyReport): Promise<FiscalMonthlyReport> {
-    if (report.reportAttachment?.s3Key) {
+  private async signSingleAttachment(att: any): Promise<void> {
+    if (!att) return;
+    if (att.s3Key) {
       try {
-        report.reportAttachment.url = await signS3GetUrl(s3, S3_BUCKET_MEDIA, report.reportAttachment.s3Key);
+        att.url = await signS3GetUrl(s3, S3_BUCKET_MEDIA, att.s3Key);
       } catch {
         // Preserve existing url if presigning fails
       }
+    }
+    if (att.ocrS3Key) {
+      try {
+        att.ocrUrl = await signS3GetUrl(s3, S3_BUCKET_MEDIA, att.ocrS3Key);
+      } catch {
+        // Ignore OCR signing errors
+      }
+    }
+  }
+
+  private async signReportAttachment(report: FiscalMonthlyReport): Promise<FiscalMonthlyReport> {
+    await this.signSingleAttachment(report.reportAttachment);
+    for (const dr of report.dailyReports || []) {
+      await this.signSingleAttachment(dr.reportAttachment);
     }
     return report;
   }

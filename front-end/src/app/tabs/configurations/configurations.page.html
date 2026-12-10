@@ -2802,6 +2802,196 @@
         </div>
       </ion-list>
 
+      <!-- Overdue Payment Reminder Template -->
+      <ion-list class="aList">
+        <ion-list-header>
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.FINANCES_REMINDER_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.FINANCES_REMINDER_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
+
+        <ion-item>
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_REMINDER_GRACE_DAYS' | translate }}</ion-label>
+          <ion-input
+            type="number"
+            min="0"
+            max="365"
+            step="1"
+            [readonly]="!canModifyFinances()"
+            [(ngModel)]="overdueReminderGraceDaysDraft"
+          ></ion-input>
+          <ion-note slot="helper">{{ 'CONFIGURATIONS.FINANCES_REMINDER_GRACE_DAYS_I' | translate }}</ion-note>
+        </ion-item>
+
+        <ion-item class="templateEditorItem">
+          <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_REMINDER_TEMPLATE' | translate }}</ion-label>
+          <ion-textarea
+            #overdueReminderTextarea
+            class="overdueReminderTextarea"
+            rows="10"
+            [autoGrow]="true"
+            [readonly]="!canModifyFinances()"
+            [(ngModel)]="overdueReminderTemplateDraft"
+          ></ion-textarea>
+          <div class="templateChipBar" *ngIf="canModifyFinances()">
+            <span class="chipLabel">{{ 'CONFIGURATIONS.INSERT_PLACEHOLDER' | translate }}:</span>
+            <ion-chip
+              *ngFor="let ph of overdueReminderPlaceholders"
+              outline
+              size="small"
+              (click)="insertOverdueReminderPlaceholder(ph, overdueReminderTextarea)"
+              [innerText]="ph"
+            ></ion-chip>
+          </div>
+          <ion-note slot="helper">{{ 'CONFIGURATIONS.FINANCES_REMINDER_PLACEHOLDERS_I' | translate }}</ion-note>
+        </ion-item>
+
+        <!-- Collapsible Snippets / Dynamic Clauses Section -->
+        <div class="reminderSnippetsAccordion">
+          <button
+            type="button"
+            class="reminderSnippetsToggle"
+            (click)="showOverdueReminderSnippets = !showOverdueReminderSnippets"
+          >
+            <div class="toggleLeft">
+              <ion-icon name="options-outline"></ion-icon>
+              <span>{{ 'CONFIGURATIONS.FINANCES_REMINDER_SNIPPETS_TITLE' | translate }}</span>
+            </div>
+            <ion-icon [name]="showOverdueReminderSnippets ? 'chevron-up-outline' : 'chevron-down-outline'"></ion-icon>
+          </button>
+
+          <div class="reminderSnippetsBody" *ngIf="showOverdueReminderSnippets">
+            <ion-item>
+              <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_REMINDER_SNIPPET_SINGLE' | translate }}</ion-label>
+              <ion-input
+                type="text"
+                [readonly]="!canModifyFinances()"
+                [(ngModel)]="overdueReminderSnippetsDraft.singleInvoiceFormat"
+              ></ion-input>
+              <ion-note slot="helper">{{ 'CONFIGURATIONS.FINANCES_REMINDER_SNIPPET_DOC_VARS_I' | translate }}</ion-note>
+            </ion-item>
+
+            <ion-item>
+              <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_REMINDER_SNIPPET_MULTI_HEADER' | translate }}</ion-label>
+              <ion-input
+                type="text"
+                [readonly]="!canModifyFinances()"
+                [(ngModel)]="overdueReminderSnippetsDraft.multiInvoicesHeader"
+              ></ion-input>
+              <ion-note slot="helper">{{ 'CONFIGURATIONS.FINANCES_REMINDER_SNIPPET_MULTI_HEADER_VARS_I' | translate }}</ion-note>
+            </ion-item>
+
+            <ion-item>
+              <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_REMINDER_SNIPPET_MULTI_ITEM' | translate }}</ion-label>
+              <ion-input
+                type="text"
+                [readonly]="!canModifyFinances()"
+                [(ngModel)]="overdueReminderSnippetsDraft.multiInvoiceItemFormat"
+              ></ion-input>
+              <ion-note slot="helper">{{ 'CONFIGURATIONS.FINANCES_REMINDER_SNIPPET_DOC_VARS_I' | translate }}</ion-note>
+            </ion-item>
+
+            <ion-item>
+              <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_REMINDER_SNIPPET_UNIVERSITY' | translate }}</ion-label>
+              <ion-input
+                type="text"
+                [readonly]="!canModifyFinances()"
+                [(ngModel)]="overdueReminderSnippetsDraft.universityMatchNote"
+                [placeholder]="'CONFIGURATIONS.FINANCES_REMINDER_SNIPPET_OPTIONAL_PH' | translate"
+              ></ion-input>
+              <ion-note slot="helper">{{ 'CONFIGURATIONS.FINANCES_REMINDER_SNIPPET_UNIVERSITY_I' | translate }}</ion-note>
+            </ion-item>
+
+            <ion-item>
+              <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_REMINDER_SNIPPET_PARTIAL' | translate }}</ion-label>
+              <ion-input
+                type="text"
+                [readonly]="!canModifyFinances()"
+                [(ngModel)]="overdueReminderSnippetsDraft.partialPaymentNote"
+                [placeholder]="'CONFIGURATIONS.FINANCES_REMINDER_SNIPPET_OPTIONAL_PH' | translate"
+              ></ion-input>
+              <ion-note slot="helper">{{ 'CONFIGURATIONS.FINANCES_REMINDER_SNIPPET_PARTIAL_I' | translate }}</ion-note>
+            </ion-item>
+
+            <div class="reminderRefPairGrid">
+              <ion-item>
+                <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_REMINDER_SNIPPET_REF_SINGULAR' | translate }}</ion-label>
+                <ion-input
+                  type="text"
+                  [readonly]="!canModifyFinances()"
+                  [(ngModel)]="overdueReminderSnippetsDraft.invoiceReferenceSingular"
+                ></ion-input>
+              </ion-item>
+              <ion-item>
+                <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_REMINDER_SNIPPET_REF_PLURAL' | translate }}</ion-label>
+                <ion-input
+                  type="text"
+                  [readonly]="!canModifyFinances()"
+                  [(ngModel)]="overdueReminderSnippetsDraft.invoiceReferencePlural"
+                ></ion-input>
+              </ion-item>
+            </div>
+          </div>
+        </div>
+
+        <div class="reminderActionsBar">
+          <div class="reminderActionGroupLeft">
+            <ion-button
+              fill="clear"
+              size="small"
+              color="medium"
+              (click)="showOverdueReminderPreview = !showOverdueReminderPreview"
+            >
+              <ion-icon [name]="showOverdueReminderPreview ? 'eye-off-outline' : 'eye-outline'" slot="start"></ion-icon>
+              {{ (showOverdueReminderPreview ? 'CONFIGURATIONS.FINANCES_REMINDER_HIDE_PREVIEW' : 'CONFIGURATIONS.FINANCES_REMINDER_SHOW_PREVIEW') | translate }}
+            </ion-button>
+          </div>
+
+          <div class="reminderActionGroupRight" *ngIf="canModifyFinances()">
+            <ion-button
+              fill="outline"
+              size="small"
+              color="medium"
+              [disabled]="isOverdueReminderDefault"
+              (click)="resetOverdueReminderSettings()"
+            >
+              <ion-icon name="refresh-outline" slot="start"></ion-icon>
+              {{ 'CONFIGURATIONS.FINANCES_REMINDER_RESET_BTN' | translate }}
+            </ion-button>
+            <ion-button
+              fill="solid"
+              size="small"
+              color="primary"
+              [disabled]="!hasOverdueReminderChanges"
+              (click)="saveOverdueReminderSettings()"
+            >
+              <ion-icon name="save-outline" slot="start"></ion-icon>
+              {{ 'COMMON.SAVE' | translate }}
+            </ion-button>
+          </div>
+        </div>
+
+        <div class="reminderPreviewBox" *ngIf="showOverdueReminderPreview">
+          <div class="reminderPreviewHeader">
+            <span>{{ 'CONFIGURATIONS.FINANCES_REMINDER_PREVIEW_TITLE' | translate }}</span>
+            <ion-segment
+              class="reminderPreviewSegment"
+              [ngModel]="overdueReminderPreviewMode"
+              (ngModelChange)="overdueReminderPreviewMode = $event"
+            >
+              <ion-segment-button value="SINGLE">
+                <ion-label>{{ 'CONFIGURATIONS.FINANCES_REMINDER_PREVIEW_SINGLE' | translate }}</ion-label>
+              </ion-segment-button>
+              <ion-segment-button value="MULTIPLE">
+                <ion-label>{{ 'CONFIGURATIONS.FINANCES_REMINDER_PREVIEW_MULTIPLE' | translate }}</ion-label>
+              </ion-segment-button>
+            </ion-segment>
+          </div>
+          <pre class="reminderPreviewPre">{{ overdueReminderPreviewText }}</pre>
+        </div>
+      </ion-list>
+
       <!-- Finances Subtabs Reordering -->
       <ion-list class="aList">
         <ion-list-header>

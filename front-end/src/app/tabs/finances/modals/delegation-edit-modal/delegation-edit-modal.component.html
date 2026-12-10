@@ -52,7 +52,12 @@
 </ng-template>
 
 <ng-template #delegationFormBodyTpl>
-  <div class="formContainer" (focusin)="onFormFocusIn($event)" (focusout)="onFormFocusOut($event)">
+  <div
+    class="formContainer"
+    (focusin)="onFormFocusIn($event)"
+    (focusout)="onFormFocusOut($event)"
+    (keydown)="onFormKeyDown($event)"
+  >
     <!-- 1. Formal Info, Number & Codes -->
     <div class="formSection">
       <h4 class="sectionHeading">{{ 'FINANCES.DELEGATIONS.MODAL_BASIC_SECTION' | translate }}</h4>

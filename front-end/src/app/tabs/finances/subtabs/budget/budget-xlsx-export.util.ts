@@ -35,7 +35,8 @@ import {
   findPrevLine,
   formatBudgetStatus,
   formatResolutionString,
-  getLangText
+  getLangText,
+  resolveAmendmentItemCategoryPathInfo
 } from './budget-export.util';
 
 export interface BudgetXlsxExportOptions {
@@ -80,12 +81,12 @@ export const FONT_COLOR = {
 export const BORDER_THIN = { style: 'thin' as const, color: { argb: 'FFCBD5E1' } };
 export const BORDER_MEDIUM = { style: 'medium' as const, color: { argb: 'FF94A3B8' } };
 
-export const STANDARD_PLN_FORMAT = '#,##0.00 "PLN";-#,##0.00 "PLN";"-" "PLN"';
-export const ACCOUNTING_PLN_FORMAT = '_(* #,##0.00_) "PLN"_);_(* (#,##0.00) "PLN"_);_(* "-"?? "PLN"_);_(@_)';
-export const SIGNED_STANDARD_PLN_FORMAT = '+#,##0.00 "PLN";-#,##0.00 "PLN";"-" "PLN"';
-export const SIGNED_ACCOUNTING_PLN_FORMAT = '+* #,##0.00 "PLN";(* #,##0.00) "PLN";* "-"?? "PLN"';
+export const STANDARD_PLN_FORMAT = '#,##0.00" PLN";-#,##0.00" PLN";"- PLN"';
+export const ACCOUNTING_PLN_FORMAT = '_(* #,##0.00_)" PLN"_);_(* (#,##0.00)" PLN"_);_(* "-"??" PLN"_);_(@_)';
+export const SIGNED_STANDARD_PLN_FORMAT = '"+"#,##0.00" PLN";"-"#,##0.00" PLN";"- PLN"';
+export const SIGNED_ACCOUNTING_PLN_FORMAT = '_(* "+"#,##0.00_)" PLN"_);_(* (#,##0.00)" PLN"_);_(* "-"??" PLN"_);_(@_)';
 export const PERCENT_FORMAT = '0.00%';
-export const EUR_FORMAT = '#,##0.00 "EUR";-#,##0.00 "EUR";"-" "EUR"';
+export const EUR_FORMAT = '#,##0.00" EUR";-#,##0.00" EUR";"- EUR"';
 
 const FORMULA_TOLERANCE = 0.01;
 
@@ -372,9 +373,12 @@ function buildAmendmentItemLookup(items: BudgetAmendmentItem[] | undefined): {
   for (const it of items || []) {
     const code = String(it.budgetCode || it.lineCode || '').toLowerCase().trim();
     if (!code) continue;
-    const key = normalizeAmendmentKey(code, it.type);
-    if (!byTypedKey.has(key)) byTypedKey.set(key, it);
-    if (!byCodeOnly.has(code)) byCodeOnly.set(code, it);
+    if (it.type === 'REVENUE' || it.type === 'EXPENSE') {
+      const key = normalizeAmendmentKey(code, it.type);
+      if (!byTypedKey.has(key)) byTypedKey.set(key, it);
+    } else {
+      if (!byCodeOnly.has(code)) byCodeOnly.set(code, it);
+    }
   }
   return { byTypedKey, byCodeOnly };
 }
@@ -488,6 +492,44 @@ function formatShortAmendmentNum(amendmentNumber: string | undefined | null, fal
   return fallbackIndex !== undefined ? String(fallbackIndex) : '';
 }
 
+function buildAmendmentDraftSubtitle(
+  lang: BudgetExportLanguage,
+  dateStr: string,
+  includeExecution: boolean,
+  resolutionNumber?: string,
+  dateFormat: DateFormatOption = 'DD.MM.YYYY',
+  rawDateStr?: string,
+  description?: string
+): string {
+  const isEn = lang === 'en';
+  const isBoth = lang === 'both';
+  const parts: string[] = [];
+
+  if (resolutionNumber) {
+    parts.push(formatResolutionString(resolutionNumber, rawDateStr || dateStr, lang, dateFormat));
+  } else {
+    if (includeExecution) {
+      const dateLabel = isEn
+        ? `As of: ${dateStr}`
+        : isBoth
+        ? `Stan na dzień / As of: ${dateStr}`
+        : `Stan na dzień: ${dateStr}`;
+      parts.push(dateLabel);
+    }
+    const statusLabel = isEn
+      ? 'Status: AMENDMENT PROPOSAL'
+      : isBoth
+      ? 'Status: PROJEKT ZMIANY / AMENDMENT PROPOSAL'
+      : 'Status: PROJEKT ZMIANY';
+    parts.push(statusLabel);
+  }
+
+  if (description) {
+    parts.push(description);
+  }
+  return parts.join(' | ');
+}
+
 function buildTitleAndSubtitle(
   budget: AnnualBudget,
   sheetMode: SheetMode,
@@ -497,7 +539,17 @@ function buildTitleAndSubtitle(
   dateFormat: DateFormatOption,
   budgetOrgName?: { en?: string; pl?: string },
   prevYr?: number,
-  amendmentMeta?: { title?: string; resolutionNumber?: string; adoptedDate?: string; description?: string; revenueDelta?: number; expenseDelta?: number; netDelta?: number }
+  amendmentMeta?: {
+    title?: string;
+    resolutionNumber?: string;
+    adoptedDate?: string;
+    description?: string;
+    isDraft?: boolean;
+    includeExecution?: boolean;
+    revenueDelta?: number;
+    expenseDelta?: number;
+    netDelta?: number;
+  }
 ): { title: string; subtitle: string } {
   const yr = budget.year || new Date().getFullYear();
   const isEn = lang === 'en';
@@ -527,6 +579,21 @@ function buildTitleAndSubtitle(
     : `Budżet ${orgPl} ${yr} ${modeSuffixPl}`;
 
   if (amendmentMeta) {
+    const titleWithSuffix = amendmentMeta.title ? `${planTitle} — ${amendmentMeta.title}` : planTitle;
+    if (amendmentMeta.isDraft) {
+      return {
+        title: titleWithSuffix.trim(),
+        subtitle: buildAmendmentDraftSubtitle(
+          lang,
+          dateStr,
+          Boolean(amendmentMeta.includeExecution),
+          amendmentMeta.resolutionNumber,
+          dateFormat,
+          amendmentMeta.adoptedDate,
+          amendmentMeta.description
+        )
+      };
+    }
     const parts: string[] = [];
     if (amendmentMeta.resolutionNumber) {
       parts.push(formatResolutionString(amendmentMeta.resolutionNumber, amendmentMeta.adoptedDate, lang, dateFormat));
@@ -536,7 +603,6 @@ function buildTitleAndSubtitle(
     if (amendmentMeta.description) {
       parts.push(amendmentMeta.description);
     }
-    const titleWithSuffix = amendmentMeta.title ? `${planTitle} — ${amendmentMeta.title}` : planTitle;
     return { title: titleWithSuffix.trim(), subtitle: parts.join(' | ') };
   }
 
@@ -577,6 +643,7 @@ export function renderBudgetSheet(
     previousSnapshot?: BudgetVersionSnapshot;
     amendmentTitle?: string;
     includeCodes?: boolean;
+    includeExecution?: boolean;
   }
 ): WorksheetFormulaVerifier {
   const {
@@ -595,7 +662,8 @@ export function renderBudgetSheet(
     amendmentItems,
     previousSnapshot,
     amendmentTitle,
-    includeCodes
+    includeCodes,
+    includeExecution
   } = params;
 
   const isEn = lang === 'en';
@@ -612,6 +680,7 @@ export function renderBudgetSheet(
 
   const verifier = new WorksheetFormulaVerifier(sheetName);
   const colShift = includeCodes ? 1 : 0;
+  const hasAmExecution = sheetMode === 'AMENDMENT' && Boolean(includeExecution);
   const nameColIdx = 3 + colShift;
   const nameColChar = colLetter(nameColIdx);
   const colDIdx = 4 + colShift;
@@ -619,11 +688,15 @@ export function renderBudgetSheet(
   const colFIdx = 6 + colShift;
   const colGIdx = 7 + colShift;
   const colHIdx = 8 + colShift;
+  const colAmExecIdx = 7 + colShift;
+  const colAmExec = colLetter(colAmExecIdx);
+  const colAmTypeIdx = (hasAmExecution ? 8 : 7) + colShift;
+  const colAmJustIdx = (hasAmExecution ? 9 : 8) + colShift;
   const colD = colLetter(colDIdx);
   const colE = colLetter(colEIdx);
   const colF = colLetter(colFIdx);
   const colG = colLetter(colGIdx);
-  const totalCols = (sheetMode === 'BUDGET' ? 5 : 8) + colShift;
+  const totalCols = (sheetMode === 'BUDGET' ? 5 : hasAmExecution ? 9 : 8) + colShift;
   const lastCol = colLetter(totalCols);
 
   const prevYr = previousYearBudget?.year || ((budget.year || new Date().getFullYear()) - 1);
@@ -641,7 +714,9 @@ export function renderBudgetSheet(
           title: amendmentTitle,
           resolutionNumber: amendment?.resolutionNumber,
           adoptedDate: amendment?.adoptedDate || amendment?.date,
-          description: amendment?.description
+          description: amendment?.description,
+          isDraft: amendment?.status === 'DRAFT',
+          includeExecution: hasAmExecution
         }
       : undefined
   );
@@ -694,6 +769,9 @@ export function renderBudgetSheet(
     headerLabels.push(isEn ? 'Budgeted' : isBoth ? 'Zabudżetowane / Budgeted' : 'Zabudżetowane');
     headerLabels.push(isEn ? 'Amended' : isBoth ? 'Zmiana / Amended' : 'Zmiana');
     headerLabels.push('Delta');
+    if (hasAmExecution) {
+      headerLabels.push(isEn ? 'Execution' : isBoth ? 'Wykonanie / Execution' : 'Wykonanie');
+    }
     headerLabels.push(isEn ? 'Change type' : isBoth ? 'Typ zmiany / Change type' : 'Typ zmiany');
     headerLabels.push(isEn ? 'Justification' : isBoth ? 'Uzasadnienie / Justification' : 'Uzasadnienie');
   }
@@ -705,7 +783,7 @@ export function renderBudgetSheet(
       sheetMode === 'BUDGET'
         ? idx === 3 + colShift
         : sheetMode === 'AMENDMENT'
-        ? idx >= 3 + colShift && idx <= 5 + colShift
+        ? idx >= 3 + colShift && idx <= (hasAmExecution ? 6 : 5) + colShift
         : idx >= 3 + colShift && idx <= 6 + colShift;
     cell.alignment = { horizontal: isNumericCol ? 'right' : 'left', vertical: 'middle' };
   });
@@ -782,15 +860,18 @@ export function renderBudgetSheet(
   let totalRevColD = 0;
   let totalRevColE = 0;
   let totalRevDelta = 0;
+  let totalRevExec = 0;
   let totalExpColD = 0;
   let totalExpColE = 0;
   let totalExpDelta = 0;
+  let totalExpExec = 0;
 
   interface EmittedMetrics {
     row: number;
     colD: number;
     colE: number;
     delta: number;
+    exec?: number;
   }
 
   const emitLineRow = (
@@ -806,6 +887,7 @@ export function renderBudgetSheet(
       isRemovedPrevComp?: boolean;
       removedPct?: number | null;
       amMatch?: AmendmentLineMatch | null;
+      amActual?: number;
     }
   ): EmittedMetrics => {
     const rIdx = currentRow++;
@@ -926,13 +1008,21 @@ export function renderBudgetSheet(
       return { row: rIdx, colD: valD ?? 0, colE: valE, delta: diff };
     }
 
-    // AMENDMENT sheet: D = Zabudżetowane (before), E = Zmiana (after, only when amount changed), F = Delta (=E-D), G = Typ zmiany, H = Uzasadnienie
+    // AMENDMENT sheet: D = Zabudżetowane (before), E = Zmiana (after, only when amount changed), F = Delta (=E-D), optional G = Execution, next = Typ zmiany, next = Uzasadnienie
     const amMatch = lineData.amMatch;
     const beforeAmt = amMatch ? amMatch.beforeAmount : (lineData.colD ?? 0);
+    const execAmt = Number(lineData.amActual) || 0;
     row.getCell(colDIdx).value = beforeAmt;
     row.getCell(colDIdx).numFmt = plnFmt;
     row.getCell(colDIdx).alignment = { horizontal: 'right', vertical: 'middle' };
     verifier.recordValue(colDIdx, rIdx, beforeAmt);
+
+    if (hasAmExecution) {
+      row.getCell(colAmExecIdx).value = execAmt;
+      row.getCell(colAmExecIdx).numFmt = plnFmt;
+      row.getCell(colAmExecIdx).alignment = { horizontal: 'right', vertical: 'middle' };
+      verifier.recordValue(colAmExecIdx, rIdx, execAmt);
+    }
 
     if (amMatch) {
       const hasAmountChange = amMatch.item.changeType !== 'RENAME_LINE' || Math.abs(amMatch.delta) >= 0.005;
@@ -951,19 +1041,19 @@ export function renderBudgetSheet(
         verifier.recordValue(colFIdx, rIdx, 0);
       }
 
-      row.getCell(colGIdx).value = getChangeTypeLabel(amMatch.item.changeType, lang);
-      row.getCell(colGIdx).alignment = { horizontal: 'left', vertical: 'middle' };
+      row.getCell(colAmTypeIdx).value = getChangeTypeLabel(amMatch.item.changeType, lang);
+      row.getCell(colAmTypeIdx).alignment = { horizontal: 'left', vertical: 'middle' };
       const oldNameHint =
         amMatch.item.changeType === 'RENAME_LINE' && amMatch.item.oldLineName
           ? ` (${isEn ? 'prev' : 'poprz.'}: ${getLangText(amMatch.item.oldLineName, lang)})`
           : '';
-      row.getCell(colHIdx).value = `${amMatch.item.explanation || amMatch.item.justification || ''}${oldNameHint}`.trim();
-      row.getCell(colHIdx).alignment = { wrapText: true, vertical: 'middle' };
-      return { row: rIdx, colD: beforeAmt, colE: hasAmountChange ? amMatch.afterAmount : beforeAmt, delta: amMatch.delta };
+      row.getCell(colAmJustIdx).value = `${amMatch.item.explanation || amMatch.item.justification || ''}${oldNameHint}`.trim();
+      row.getCell(colAmJustIdx).alignment = { wrapText: true, vertical: 'middle' };
+      return { row: rIdx, colD: beforeAmt, colE: hasAmountChange ? amMatch.afterAmount : beforeAmt, delta: amMatch.delta, exec: execAmt };
     }
 
     verifier.recordValue(colFIdx, rIdx, 0);
-    return { row: rIdx, colD: beforeAmt, colE: beforeAmt, delta: 0 };
+    return { row: rIdx, colD: beforeAmt, colE: beforeAmt, delta: 0, exec: execAmt };
   };
 
   const emitContainerRow = (
@@ -976,7 +1066,7 @@ export function renderBudgetSheet(
     sumD: number,
     sumE: number,
     sumDelta: number,
-    options?: { mergeBC?: boolean; indent?: number; descText?: string; isRemoved?: boolean }
+    options?: { mergeBC?: boolean; indent?: number; descText?: string; isRemoved?: boolean; sumExec?: number }
   ) => {
     const row = ws.getRow(rIdx);
     row.outlineLevel = outlineLevel;
@@ -1067,7 +1157,7 @@ export function renderBudgetSheet(
       return;
     }
 
-    // AMENDMENT: D = SUM(D children), F = SUM(F children), E = D + F
+    // AMENDMENT: D = SUM(D children), F = SUM(F children), E = D + F, optional G = SUM(G children)
     const fD = buildSumFormula(colD, childRows);
     const fF = buildSumFormula(colF, childRows);
     setFormulaOrZero(row.getCell(colDIdx), fD, sumD, plnFmt);
@@ -1083,6 +1173,14 @@ export function renderBudgetSheet(
     row.getCell(colEIdx).numFmt = plnFmt;
     row.getCell(colEIdx).alignment = { horizontal: 'right', vertical: 'middle' };
     verifier.addSumPairCheck(colEIdx, rIdx, `${colD}${rIdx}`, `${colF}${rIdx}`, sumD + sumDelta, fE);
+
+    if (hasAmExecution) {
+      const sumExec = Number(options?.sumExec) || 0;
+      const fExec = buildSumFormula(colAmExec, childRows);
+      setFormulaOrZero(row.getCell(colAmExecIdx), fExec, sumExec, plnFmt);
+      if (fExec) verifier.addSumCheck(colAmExecIdx, rIdx, childRows, sumExec, fExec);
+      else verifier.recordValue(colAmExecIdx, rIdx, 0);
+    }
   };
 
   const emitRemovedPrevCompGroup = (
@@ -1137,11 +1235,12 @@ export function renderBudgetSheet(
     prefix: string,
     depth: number,
     container?: CategorySection | DynamicBudgetGroup
-  ): { childRows: number[]; sumD: number; sumE: number; sumDelta: number } => {
+  ): { childRows: number[]; sumD: number; sumE: number; sumDelta: number; sumExec: number } => {
     const childRows: number[] = [];
     let sumD = 0;
     let sumE = 0;
     let sumDelta = 0;
+    let sumExec = 0;
 
     for (let idx = 0; idx < (items || []).length; idx++) {
       const it = items[idx];
@@ -1225,12 +1324,14 @@ export function renderBudgetSheet(
             code: it.code,
             colD: curr,
             colE: null,
-            amMatch
+            amMatch,
+            amActual: Number(it.actualAmount ?? amItem?.actualAmountAtTime ?? 0) || 0
           });
           childRows.push(m.row);
           sumD += m.colD;
           sumE += m.colE;
           sumDelta += m.delta;
+          sumExec += m.exec || 0;
         }
       } else if (isBudgetGroup(it)) {
         const grpRow = currentRow++;
@@ -1246,12 +1347,13 @@ export function renderBudgetSheet(
           nested.sumD,
           nested.sumE,
           nested.sumDelta,
-          { indent: depth > 0 ? depth : 0 }
+          { indent: depth > 0 ? depth : 0, sumExec: nested.sumExec }
         );
         childRows.push(grpRow);
         sumD += nested.sumD;
         sumE += nested.sumE;
         sumDelta += nested.sumDelta;
+        sumExec += nested.sumExec;
       }
     }
 
@@ -1276,7 +1378,7 @@ export function renderBudgetSheet(
       }
     }
 
-    return { childRows, sumD, sumE, sumDelta };
+    return { childRows, sumD, sumE, sumDelta, sumExec };
   };
 
   for (let cIdx = 0; cIdx < categories.length; cIdx++) {
@@ -1318,19 +1420,22 @@ export function renderBudgetSheet(
         const m = emitLineRow(remAm.lineNumber || `${catNum}.A`, getLangText(remAm.lineName, lang), '', 1, {
           colD: beforeAmt,
           colE: 0,
-          amMatch: { item: remAm, beforeAmount: beforeAmt, afterAmount: 0, delta: -beforeAmt }
+          amMatch: { item: remAm, beforeAmount: beforeAmt, afterAmount: 0, delta: -beforeAmt },
+          amActual: Number(remAm.actualAmountAtTime) || 0
         });
         res.childRows.push(m.row);
         res.sumD += m.colD;
         res.sumDelta += m.delta;
+        res.sumExec += m.exec || 0;
       }
 
-      emitContainerRow(secRow, `${catNum}.A`, typeRev, EXCEL_FILL.REV_SECTION, 0, res.childRows, res.sumD, res.sumE, res.sumDelta);
-      catRevRow = { row: secRow, colD: res.sumD, colE: res.sumE, delta: res.sumDelta };
+      emitContainerRow(secRow, `${catNum}.A`, typeRev, EXCEL_FILL.REV_SECTION, 0, res.childRows, res.sumD, res.sumE, res.sumDelta, { sumExec: res.sumExec });
+      catRevRow = { row: secRow, colD: res.sumD, colE: res.sumE, delta: res.sumDelta, exec: res.sumExec };
       secRevRows.push(secRow);
       totalRevColD += res.sumD;
       totalRevColE += res.sumE;
       totalRevDelta += res.sumDelta;
+      totalRevExec += res.sumExec;
     }
 
     // Expenses section
@@ -1355,19 +1460,22 @@ export function renderBudgetSheet(
         const m = emitLineRow(remAm.lineNumber || `${catNum}.B`, getLangText(remAm.lineName, lang), '', 1, {
           colD: beforeAmt,
           colE: 0,
-          amMatch: { item: remAm, beforeAmount: beforeAmt, afterAmount: 0, delta: -beforeAmt }
+          amMatch: { item: remAm, beforeAmount: beforeAmt, afterAmount: 0, delta: -beforeAmt },
+          amActual: Number(remAm.actualAmountAtTime) || 0
         });
         res.childRows.push(m.row);
         res.sumD += m.colD;
         res.sumDelta += m.delta;
+        res.sumExec += m.exec || 0;
       }
 
-      emitContainerRow(secRow, `${catNum}.B`, typeExp, EXCEL_FILL.EXP_SECTION, 0, res.childRows, res.sumD, res.sumE, res.sumDelta);
-      catExpRow = { row: secRow, colD: res.sumD, colE: res.sumE, delta: res.sumDelta };
+      emitContainerRow(secRow, `${catNum}.B`, typeExp, EXCEL_FILL.EXP_SECTION, 0, res.childRows, res.sumD, res.sumE, res.sumDelta, { sumExec: res.sumExec });
+      catExpRow = { row: secRow, colD: res.sumD, colE: res.sumE, delta: res.sumDelta, exec: res.sumExec };
       secExpRows.push(secRow);
       totalExpColD += res.sumD;
       totalExpColE += res.sumE;
       totalExpDelta += res.sumDelta;
+      totalExpExec += res.sumExec;
     }
 
     // Category Net Result row
@@ -1433,6 +1541,14 @@ export function renderBudgetSheet(
       resRow.getCell(colEIdx).numFmt = plnFmt;
       resRow.getCell(colEIdx).alignment = { horizontal: 'right', vertical: 'middle' };
       verifier.addSumPairCheck(colEIdx, resRowIdx, `${colD}${resRowIdx}`, `${colF}${resRowIdx}`, netD + netDelta, fNetE);
+
+      if (hasAmExecution) {
+        const netExec = (catRevRow?.exec || 0) - (catExpRow?.exec || 0);
+        const fNetExec = makeNetFormula(colAmExec);
+        setFormulaOrZero(resRow.getCell(colAmExecIdx), fNetExec, netExec, plnFmt);
+        if (fNetExec) verifier.addDiffCheck(colAmExecIdx, resRowIdx, revRef(colAmExec) || 'ZERO', expRef(colAmExec), netExec, fNetExec);
+        else verifier.recordValue(colAmExecIdx, resRowIdx, 0);
+      }
     } else {
       resRow.getCell(colEIdx).value = getLangText(cat.categoryResultExplanation, lang);
       resRow.getCell(colEIdx).alignment = { wrapText: true, vertical: 'middle' };
@@ -1526,7 +1642,7 @@ export function renderBudgetSheet(
   const totExpRowIdx = currentRow++;
   const totNetRowIdx = currentRow++;
 
-  const emitGrandRow = (rIdx: number, label: string, secRows: number[], sumD: number, sumE: number, sumDelta: number, isNet: boolean) => {
+  const emitGrandRow = (rIdx: number, label: string, secRows: number[], sumD: number, sumE: number, sumDelta: number, isNet: boolean, sumExec: number = 0) => {
     const row = ws.getRow(rIdx);
     row.getCell(1).value = label;
     ws.mergeCells(`A${rIdx}:${nameColChar}${rIdx}`);
@@ -1580,6 +1696,15 @@ export function renderBudgetSheet(
         row.getCell(colEIdx).numFmt = plnFmt;
         row.getCell(colEIdx).alignment = { horizontal: 'right', vertical: 'middle' };
         verifier.addSumPairCheck(colEIdx, rIdx, `${colD}${rIdx}`, `${colF}${rIdx}`, netD + netDelta, fE);
+
+        if (hasAmExecution) {
+          const netExec = totalRevExec - totalExpExec;
+          const fExec = `${colAmExec}${totRevRowIdx}-${colAmExec}${totExpRowIdx}`;
+          row.getCell(colAmExecIdx).value = { formula: fExec, result: netExec };
+          row.getCell(colAmExecIdx).numFmt = plnFmt;
+          row.getCell(colAmExecIdx).alignment = { horizontal: 'right', vertical: 'middle' };
+          verifier.addDiffCheck(colAmExecIdx, rIdx, `${colAmExec}${totRevRowIdx}`, `${colAmExec}${totExpRowIdx}`, netExec, fExec);
+        }
       }
       return;
     }
@@ -1620,12 +1745,19 @@ export function renderBudgetSheet(
       row.getCell(colEIdx).numFmt = plnFmt;
       row.getCell(colEIdx).alignment = { horizontal: 'right', vertical: 'middle' };
       verifier.addSumPairCheck(colEIdx, rIdx, `${colD}${rIdx}`, `${colF}${rIdx}`, sumD + sumDelta, fE);
+
+      if (hasAmExecution) {
+        const fExec = buildSumFormula(colAmExec, secRows);
+        setFormulaOrZero(row.getCell(colAmExecIdx), fExec, sumExec, plnFmt);
+        if (fExec) verifier.addSumCheck(colAmExecIdx, rIdx, secRows, sumExec, fExec);
+        else verifier.recordValue(colAmExecIdx, rIdx, 0);
+      }
     }
   };
 
-  emitGrandRow(totRevRowIdx, totRevLbl, secRevRows, totalRevColD, totalRevColE, totalRevDelta, false);
-  emitGrandRow(totExpRowIdx, totExpLbl, secExpRows, totalExpColD, totalExpColE, totalExpDelta, false);
-  emitGrandRow(totNetRowIdx, totNetLbl, [], 0, 0, 0, true);
+  emitGrandRow(totRevRowIdx, totRevLbl, secRevRows, totalRevColD, totalRevColE, totalRevDelta, false, totalRevExec);
+  emitGrandRow(totExpRowIdx, totExpLbl, secExpRows, totalExpColD, totalExpColE, totalExpDelta, false, totalExpExec);
+  emitGrandRow(totNetRowIdx, totNetLbl, [], 0, 0, 0, true, 0);
 
   // Auto-size columns
   const codeColCfg = includeCodes ? [{ min: 14, max: 24 }] : [];
@@ -1641,6 +1773,7 @@ export function renderBudgetSheet(
           { min: 18, max: 22 },
           { min: 18, max: 22 },
           { min: 18, max: 22 },
+          ...(hasAmExecution ? [{ min: 18, max: 22 }] : []),
           { min: 16, max: 22 },
           { min: 24, max: 52 }
         ]
@@ -1913,12 +2046,16 @@ function renderAmendmentChangesSheet(
     itemsDiff: BudgetAmendmentItem[];
     lang: BudgetExportLanguage;
     numberDisplayFormat: 'STANDARD' | 'ACCOUNTING';
+    budget?: AnnualBudget;
+    draftCategories?: DynamicBudgetCategory[];
+    includeExecution?: boolean;
     description?: string;
   }
 ): void {
-  const { title, subtitle, itemsDiff, lang, numberDisplayFormat, description } = params;
+  const { title, subtitle, itemsDiff, lang, numberDisplayFormat, budget, draftCategories, includeExecution, description } = params;
   const isEn = lang === 'en';
   const isBoth = lang === 'both';
+  const hasExec = Boolean(includeExecution);
   const plnFmt = numberDisplayFormat === 'ACCOUNTING' ? ACCOUNTING_PLN_FORMAT : STANDARD_PLN_FORMAT;
   const signedPlnFmt = numberDisplayFormat === 'ACCOUNTING' ? SIGNED_ACCOUNTING_PLN_FORMAT : SIGNED_STANDARD_PLN_FORMAT;
 
@@ -1926,7 +2063,7 @@ function renderAmendmentChangesSheet(
   ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 };
   const verifier = new WorksheetFormulaVerifier(sheetName);
 
-  const totalCols = 8;
+  const totalCols = hasExec ? 9 : 8;
   const lastCol = colLetter(totalCols);
 
   const r1 = ws.getRow(1);
@@ -1950,6 +2087,7 @@ function renderAmendmentChangesSheet(
     isEn ? 'Budgeted' : isBoth ? 'Zabudżetowano / Budgeted' : 'Zabudżetowano',
     isEn ? 'Amended' : isBoth ? 'Zmiana / Amended' : 'Zmiana',
     'Delta',
+    ...(hasExec ? [isEn ? 'Execution' : isBoth ? 'Wykonanie / Execution' : 'Wykonanie'] : []),
     isEn ? 'Change type' : isBoth ? 'Typ zmiany / Change type' : 'Typ zmiany',
     isEn ? 'Justification' : isBoth ? 'Uzasadnienie / Justification' : 'Uzasadnienie'
   ];
@@ -1958,7 +2096,7 @@ function renderAmendmentChangesSheet(
   headers.forEach((h, idx) => {
     const c = r3.getCell(idx + 1);
     c.value = h;
-    const isNum = idx >= 3 && idx <= 5;
+    const isNum = idx >= 3 && idx <= (hasExec ? 6 : 5);
     c.alignment = { horizontal: isNum ? 'right' : 'left', vertical: 'middle' };
   });
   r3.height = 22;
@@ -1969,8 +2107,8 @@ function renderAmendmentChangesSheet(
 
   const revRows: number[] = [];
   const expRows: number[] = [];
-  let revBefore = 0, revAfter = 0, revDelta = 0;
-  let expBefore = 0, expAfter = 0, expDelta = 0;
+  let revBefore = 0, revAfter = 0, revDelta = 0, revAct = 0;
+  let expBefore = 0, expAfter = 0, expDelta = 0, expAct = 0;
 
   let curRow = 4;
 
@@ -1984,16 +2122,22 @@ function renderAmendmentChangesSheet(
     row.getCell(1).alignment = { horizontal: 'left', vertical: 'middle' };
   };
 
+  const typeColIdx = hasExec ? 8 : 7;
+  const justColIdx = hasExec ? 9 : 8;
+
   const emitDiffItemRow = (it: BudgetAmendmentItem, isRev: boolean) => {
     const rIdx = curRow++;
     const row = ws.getRow(rIdx);
     const prev = it.previousAmount ?? it.currentAmount ?? 0;
     const prop = it.proposedAmount ?? it.newAmount ?? (prev + (it.deltaAmount || 0));
     const delta = prop - prev;
+    const act = Number(it.actualAmountAtTime) || 0;
     const amStyle = getAmendmentFillAndFont(it.changeType);
 
     row.getCell(1).value = it.lineNumber || '';
-    row.getCell(2).value = it.categoryPath || '';
+    row.getCell(2).value = budget
+      ? resolveAmendmentItemCategoryPathInfo(budget, it, lang, draftCategories).fullPath
+      : it.categoryPath || '';
     row.getCell(3).value = getLangText(it.lineName, lang);
     row.getCell(4).value = prev;
     row.getCell(4).numFmt = plnFmt;
@@ -2011,9 +2155,16 @@ function renderAmendmentChangesSheet(
     row.getCell(6).alignment = { horizontal: 'right', vertical: 'middle' };
     verifier.addDiffCheck(6, rIdx, `E${rIdx}`, `D${rIdx}`, delta, fDelta);
 
-    row.getCell(7).value = getChangeTypeLabel(it.changeType, lang);
-    row.getCell(8).value = it.explanation || it.justification || '';
-    row.getCell(8).alignment = { wrapText: true, vertical: 'middle' };
+    if (hasExec) {
+      row.getCell(7).value = act;
+      row.getCell(7).numFmt = plnFmt;
+      row.getCell(7).alignment = { horizontal: 'right', vertical: 'middle' };
+      verifier.recordValue(7, rIdx, act);
+    }
+
+    row.getCell(typeColIdx).value = getChangeTypeLabel(it.changeType, lang);
+    row.getCell(justColIdx).value = it.explanation || it.justification || '';
+    row.getCell(justColIdx).alignment = { wrapText: true, vertical: 'middle' };
 
     styleRowCells(row, totalCols, {
       fill: amStyle.fill,
@@ -2026,11 +2177,13 @@ function renderAmendmentChangesSheet(
       revBefore += prev;
       revAfter += prop;
       revDelta += delta;
+      revAct += act;
     } else {
       expRows.push(rIdx);
       expBefore += prev;
       expAfter += prop;
       expDelta += delta;
+      expAct += act;
     }
   };
 
@@ -2054,6 +2207,7 @@ function renderAmendmentChangesSheet(
     sumBefore: number,
     sumAfter: number,
     sumDelta: number,
+    sumAct: number,
     netPair?: { revRow: number; expRow: number }
   ): number => {
     const rIdx = curRow++;
@@ -2072,6 +2226,12 @@ function renderAmendmentChangesSheet(
       verifier.addDiffCheck(4, rIdx, `D${netPair.revRow}`, `D${netPair.expRow}`, sumBefore, fD);
       verifier.addDiffCheck(5, rIdx, `E${netPair.revRow}`, `E${netPair.expRow}`, sumAfter, fE);
       verifier.addDiffCheck(6, rIdx, `F${netPair.revRow}`, `F${netPair.expRow}`, sumDelta, fF);
+
+      if (hasExec) {
+        const fG = `G${netPair.revRow}-G${netPair.expRow}`;
+        row.getCell(7).value = { formula: fG, result: sumAct };
+        verifier.addDiffCheck(7, rIdx, `G${netPair.revRow}`, `G${netPair.expRow}`, sumAct, fG);
+      }
     } else {
       const fD = buildSumFormula('D', rows);
       const fE = buildSumFormula('E', rows);
@@ -2082,9 +2242,17 @@ function renderAmendmentChangesSheet(
       if (fD) verifier.addSumCheck(4, rIdx, rows, sumBefore, fD);
       if (fE) verifier.addSumCheck(5, rIdx, rows, sumAfter, fE);
       if (fF) verifier.addSumCheck(6, rIdx, rows, sumDelta, fF);
+
+      if (hasExec) {
+        const fG = buildSumFormula('G', rows);
+        setFormulaOrZero(row.getCell(7), fG, sumAct, plnFmt);
+        if (fG) verifier.addSumCheck(7, rIdx, rows, sumAct, fG);
+        else verifier.recordValue(7, rIdx, 0);
+      }
     }
 
-    for (let c = 4; c <= 6; c++) {
+    const lastNumCol = hasExec ? 7 : 6;
+    for (let c = 4; c <= lastNumCol; c++) {
       row.getCell(c).numFmt = c === 6 ? signedPlnFmt : plnFmt;
       row.getCell(c).alignment = { horizontal: 'right', vertical: 'middle' };
     }
@@ -2097,7 +2265,8 @@ function renderAmendmentChangesSheet(
     revRows,
     revBefore,
     revAfter,
-    revDelta
+    revDelta,
+    revAct
   );
   const expSumRow = emitSummaryRow(
     isEn ? 'Expense changes total' : isBoth ? 'Suma zmian: Koszty / Expense' : 'Suma zmian: Koszty',
@@ -2105,7 +2274,8 @@ function renderAmendmentChangesSheet(
     expRows,
     expBefore,
     expAfter,
-    expDelta
+    expDelta,
+    expAct
   );
   emitSummaryRow(
     isEn ? 'Net Budget Delta (Revenue - Expense)' : isBoth ? 'Delta netto / Net Delta' : 'Delta netto (Przychody - Koszty)',
@@ -2114,6 +2284,7 @@ function renderAmendmentChangesSheet(
     revBefore - expBefore,
     revAfter - expAfter,
     revDelta - expDelta,
+    revAct - expAct,
     { revRow: revSumRow, expRow: expSumRow }
   );
 
@@ -2122,7 +2293,8 @@ function renderAmendmentChangesSheet(
     ws.getRow(curRow).height = 12;
     const noteRowIdx = curRow + 1;
     const noteRow = ws.getRow(noteRowIdx);
-    noteRow.getCell(1).value = `${isEn ? 'Notes' : 'Uzasadnienie projektu'}: ${description}`;
+    const noteLbl = isEn ? 'Notes' : isBoth ? 'Uzasadnienie projektu / Notes' : 'Uzasadnienie projektu';
+    noteRow.getCell(1).value = `${noteLbl}: ${description}`;
     ws.mergeCells(`A${noteRowIdx}:${lastCol}${noteRowIdx}`);
     noteRow.getCell(1).font = { name: 'Calibri', size: 10, italic: true, color: { argb: FONT_COLOR.MUTED } };
     noteRow.height = 20;
@@ -2136,6 +2308,7 @@ function renderAmendmentChangesSheet(
     { min: 18, max: 22 },
     { min: 18, max: 22 },
     { min: 18, max: 22 },
+    ...(hasExec ? [{ min: 18, max: 22 }] : []),
     { min: 16, max: 22 },
     { min: 26, max: 52 }
   ];
@@ -2709,6 +2882,7 @@ export async function generateBudgetXlsxBuffer(
           itemsDiff: am.items || [],
           lang,
           numberDisplayFormat,
+          budget,
           description: am.description
         });
       }
@@ -2748,7 +2922,9 @@ export async function generateAmendmentDraftXlsxBuffer(
   const lang = options?.language || 'pl';
   const isEn = lang === 'en';
   const isBoth = lang === 'both';
-  const sheetDateFormat: DateFormatOption = 'DD.MM.YYYY';
+  const includeExecution = options?.includeExecution !== false;
+  const calculationMode = options?.calculationMode || 'NET';
+  const sheetDateFormat: DateFormatOption = options?.dateFormat || 'DD.MM.YYYY';
   const rawDateStr = options?.asOfDate || new Date().toISOString().substring(0, 10);
   const dateStr = formatDateOption(rawDateStr, sheetDateFormat);
   const numberDisplayFormat = options?.numberFormatMode || 'STANDARD';
@@ -2759,8 +2935,16 @@ export async function generateAmendmentDraftXlsxBuffer(
     : isBoth
     ? `Projekt zmiany budżetu ${yr} / Budget Amendment Proposal ${yr}`
     : `Projekt zmiany budżetu ${yr}`;
-  const resPart = options?.resolutionNumber ? ` | ${formatResolutionString(options.resolutionNumber, rawDateStr, lang, sheetDateFormat)}` : '';
-  const subtitle = `${isEn ? 'Draft as of' : 'Stan na dzień'}: ${dateStr}${resPart}`;
+  const subtitle = buildAmendmentDraftSubtitle(
+    lang,
+    dateStr,
+    includeExecution,
+    options?.resolutionNumber,
+    sheetDateFormat,
+    rawDateStr
+  );
+
+  const draftCategories = options?.draftCategories || budget.draftAmendment?.draftCategories || budget.categories || [];
 
   // Tab 1: Zmiany (Changes)
   const changesTabName = isEn ? 'Changes' : isBoth ? 'Zmiany - Changes' : 'Zmiany';
@@ -2770,22 +2954,25 @@ export async function generateAmendmentDraftXlsxBuffer(
     itemsDiff: itemsDiff || [],
     lang,
     numberDisplayFormat,
+    budget,
+    draftCategories,
+    includeExecution,
     description: options?.description
   });
 
   // Tab 2: Plan (Full plan with draft changes highlighted)
-  const draftCategories = options?.draftCategories || budget.draftAmendment?.draftCategories || budget.categories || [];
   renderBudgetSheet(wb, makeUniqueSheetName('Plan', usedSheetNames), {
     budget,
     categories: draftCategories,
     sheetMode: 'AMENDMENT',
     lang,
-    calculationMode: 'NET',
+    calculationMode,
     numberDisplayFormat,
     dateStr,
     dateFormat: sheetDateFormat,
     budgetOrgName: { en: options?.organisationNameEn, pl: options?.organisationNamePl },
     amendmentItems: itemsDiff || [],
+    includeExecution,
     amendment: {
       id: 'draft',
       amendmentNumber: 'DRAFT',
@@ -2802,7 +2989,11 @@ export async function generateAmendmentDraftXlsxBuffer(
     amendmentTitle: isEn ? 'Amendment Proposal' : isBoth ? 'Projekt zmiany / Amendment Proposal' : 'Projekt zmiany'
   });
 
-  const filename = isEn ? `budget_changes_${yr}.xlsx` : `budzet_zmiany_${yr}.xlsx`;
+  const filename = isEn
+    ? `budget_changes_${yr}.xlsx`
+    : isBoth
+    ? `budzet_zmiany_${yr}_pl_en.xlsx`
+    : `budzet_zmiany_${yr}.xlsx`;
   const buffer = await finalizeWorkbookBuffer(wb);
   return { buffer, filename };
 }

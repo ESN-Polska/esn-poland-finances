@@ -48,6 +48,12 @@ export class MyBudgetPage implements OnInit {
   public filterLineCode: string | null = null;
 
   ngOnInit(): void {
+    this.previewAll = this.contextsService.canUserPreviewAll && this.contextsService.isAdminPreviewEnabled('BUDGET');
+    const saved = this.contextsService.getBudgetSelection();
+    if (saved?.meetingId) {
+      this.selectedMeetingId = saved.meetingId;
+      this.filterLineCode = saved.filterLineCode;
+    }
     void this.loadInitial();
   }
 
@@ -108,10 +114,12 @@ export class MyBudgetPage implements OnInit {
     } else {
       this.filterLineCode = code;
     }
+    this.contextsService.setBudgetSelection(this.selectedMeetingId, this.filterLineCode);
   }
 
   public readonly clearLineCodeFilter = (): void => {
     this.filterLineCode = null;
+    this.contextsService.setBudgetSelection(this.selectedMeetingId, null);
   };
 
   private applySubBudgetContexts(subBudgets: MeetingRecord[]): void {
@@ -119,11 +127,16 @@ export class MyBudgetPage implements OnInit {
     if (this.subBudgets.length > 0) {
       const keep = this.subBudgets.find((m) => m.id === this.selectedMeetingId);
       this.selectedMeetingId = (keep || this.subBudgets[0]).id;
-      this.filterLineCode = null;
+      if (!keep) {
+        this.filterLineCode = null;
+      }
+      this.contextsService.setBudgetSelection(this.selectedMeetingId, this.filterLineCode);
     } else {
       this.selectedMeetingId = '';
+      this.filterLineCode = null;
       this.executionItems = [];
       this.infoItems = [];
+      this.contextsService.setBudgetSelection('');
     }
   }
 
@@ -177,8 +190,10 @@ export class MyBudgetPage implements OnInit {
   }
 
   public async onSubBudgetChange(newId: string): Promise<void> {
+    if (!newId || newId === this.selectedMeetingId) return;
     this.selectedMeetingId = newId;
     this.filterLineCode = null;
+    this.contextsService.setBudgetSelection(this.selectedMeetingId, null);
     await this.loadItemsForSelection();
   }
 

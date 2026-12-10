@@ -103,6 +103,75 @@
       }
     }
 
+    .multiSelectedWrap {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      flex: 1;
+      min-width: 0;
+      padding: 2px 0;
+
+      .multiCodeChip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 3px 6px 3px 7px;
+        border-radius: 6px;
+        font-size: 0.76rem;
+        font-weight: 700;
+        max-width: 100%;
+
+        &.budget_line {
+          background: rgba(39, 174, 96, 0.12);
+          color: #15803d;
+        }
+        &.section {
+          background: rgba(0, 174, 239, 0.12);
+          color: #0284c7;
+        }
+        &.sub_budget {
+          background: rgba(142, 68, 173, 0.12);
+          color: #7e22ce;
+        }
+        &.out_of_budget {
+          background: rgba(230, 126, 34, 0.12);
+          color: #c2410c;
+        }
+
+        .chipCode {
+          font-family: monospace;
+          white-space: nowrap;
+        }
+
+        .chipSide {
+          font-weight: 600;
+          font-size: 0.68rem;
+          opacity: 0.85;
+          padding-left: 3px;
+          border-left: 1px solid currentColor;
+        }
+
+        .removeChipBtn {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          border: none;
+          background: transparent;
+          color: inherit;
+          padding: 0;
+          margin-left: 2px;
+          cursor: pointer;
+          opacity: 0.75;
+          font-size: 0.9rem;
+
+          &:hover {
+            opacity: 1;
+          }
+        }
+      }
+    }
+
     .triggerActions {
       display: flex;
       align-items: center;
@@ -236,6 +305,46 @@
       }
     }
 
+    .multiActionsBar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 12px;
+      border-bottom: 1px solid var(--ion-color-step-150, #e2e8f0);
+      background: var(--ion-color-step-50, #f8fafc);
+      font-size: 0.75rem;
+
+      .multiSelectedInfo {
+        font-weight: 600;
+        color: var(--ion-color-step-600, #475569);
+      }
+
+      .multiBtns {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .multiActionBtn {
+        border: none;
+        background: transparent;
+        color: var(--ion-color-primary, #0284c7);
+        font-weight: 600;
+        font-size: 0.74rem;
+        cursor: pointer;
+        padding: 2px 4px;
+
+        &:hover {
+          text-decoration: underline;
+        }
+
+        &.clear {
+          color: var(--ion-color-danger, #dc2626);
+        }
+      }
+    }
+
     .optionsList {
       flex: 1;
       min-height: 0;
@@ -325,6 +434,10 @@
           color: var(--ion-color-primary, #00aeef);
           font-size: 1.15rem;
           flex-shrink: 0;
+
+          &.unchecked {
+            color: var(--ion-color-step-350, #94a3b8);
+          }
         }
       }
 
@@ -376,6 +489,16 @@ body.dark {
           &.out_of_budget { color: #fbbf24; }
         }
       }
+
+      .multiSelectedWrap .multiCodeChip {
+        &.budget_line { color: #4ade80; }
+        &.section { color: #38bdf8; }
+        &.sub_budget {
+          background: rgba(192, 132, 252, 0.18);
+          color: #d8b4fe;
+        }
+        &.out_of_budget { color: #fbbf24; }
+      }
     }
   }
 
@@ -383,6 +506,15 @@ body.dark {
     background: #1e1e1e;
     border-color: rgba(255, 255, 255, 0.16);
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+
+    .multiActionsBar {
+      background: #252525;
+      border-bottom-color: rgba(255, 255, 255, 0.1);
+
+      .multiSelectedInfo {
+        color: #94a3b8;
+      }
+    }
 
     .searchBarWrapper {
       background: #252525;

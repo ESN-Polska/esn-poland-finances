@@ -26,10 +26,12 @@
         [canEdit]="desktopDrawerMode === 'INBOX_REVIEW' ? canEdit : (canEdit && !isArchived)"
         [activeTargetLabel]="drawerEditorRef?.activeOcrFieldLabel || ''"
         [activeTargetKind]="drawerEditorRef?.activeOcrFieldKind || null"
+        [allowAutoFillFromOcr]="desktopDrawerMode === 'DOC_EDIT' || desktopDrawerMode === 'INBOX_REVIEW'"
         (switchToTable)="onLeftPaneModeChange('TABLE')"
         (uploadRequested)="onPreviewUploadRequested($event)"
         (ocrTextClicked)="drawerEditorRef?.applyOcrClickedText($event.text, $event.append)"
         (attachmentOcrCached)="drawerEditorRef?.markAttachmentOcrCached($event.s3Key, $event.ocrS3Key)"
+        (autoFillFromOcrRequested)="drawerEditorRef?.applyOcrAutoFill($event.tokens)"
       ></app-document-attachment-preview>
     </ng-container>
 
@@ -140,8 +142,8 @@
           <ion-button
             *ngIf="stateService.canExport"
             fill="outline"
-            size="small"
             color="medium"
+            class="exportBtn"
             (click)="exportDocuments('CSV')"
             [title]="'FINANCES.EXPORT.CSV_TITLE' | translate"
           >
@@ -151,8 +153,8 @@
           <ion-button
             *ngIf="stateService.canExport"
             fill="outline"
-            size="small"
             color="medium"
+            class="exportBtn"
             (click)="exportDocuments('PDF')"
             [title]="'FINANCES.EXPORT.PDF_TITLE' | translate"
           >
@@ -162,7 +164,6 @@
 
           <ion-button
             fill="outline"
-            size="small"
             color="secondary"
             (click)="openCompensationsModal()"
           >
@@ -172,7 +173,6 @@
 
           <ion-button
             fill="outline"
-            size="small"
             [color]="inboxPendingCount > 0 ? 'primary' : 'secondary'"
             (click)="openInboxModal()"
           >
@@ -185,7 +185,7 @@
               *ngIf="isKsefEnabled"
               fill="outline"
               color="secondary"
-              class="addDocBtn"
+              class="syncKsefBtn"
               [disabled]="syncingKsef"
               (click)="syncKsefNow()"
             >
@@ -217,8 +217,8 @@
             (ngModelChange)="onFilterChange()"
           >
             <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
-            <ion-select-option value="COST">{{ 'COMMON.EXPENSES' | translate }}</ion-select-option>
             <ion-select-option value="REVENUE">{{ 'COMMON.REVENUES' | translate }}</ion-select-option>
+            <ion-select-option value="COST">{{ 'COMMON.EXPENSES' | translate }}</ion-select-option>
           </ion-select>
         </div>
 
@@ -258,7 +258,7 @@
 
         <!-- Additional Filter (Needs Coding / KSeF) -->
         <div class="dropdownGroup">
-          <span class="dropdownLabel">{{ 'FINANCES.DOCUMENTS.FILTER_MORE_LABEL' | translate }}:</span>
+          <span class="dropdownLabel">{{ 'COMMON.FILTER' | translate }}:</span>
           <ion-select
             interface="popover"
             class="filterSelect extraSelect"
@@ -365,7 +365,7 @@
               <th class="colAlloc">{{ 'FINANCES.DOCUMENTS.COL_ALLOC' | translate }}</th>
               <th class="colLinked">{{ 'COMMON.LINKED' | translate }}</th>
               <th class="colStatus">{{ 'COMMON.STATUS' | translate }}</th>
-              <th class="colWorkingNotes">{{ 'FINANCES.DOCUMENTS.COL_WORKING_NOTES' | translate }}</th>
+              <th class="colWorkingNotes">{{ 'COMMON.NOTES' | translate }}</th>
               <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'COMMON.OPTIONS' | translate }}</th>
             </tr>
           </thead>
@@ -406,7 +406,7 @@
               <th class="colAlloc">{{ 'FINANCES.DOCUMENTS.COL_ALLOC' | translate }}</th>
               <th class="colLinked">{{ 'COMMON.LINKED' | translate }}</th>
               <th class="colStatus">{{ 'COMMON.STATUS' | translate }}</th>
-              <th class="colWorkingNotes">{{ 'FINANCES.DOCUMENTS.COL_WORKING_NOTES' | translate }}</th>
+              <th class="colWorkingNotes">{{ 'COMMON.NOTES' | translate }}</th>
               <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'COMMON.OPTIONS' | translate }}</th>
             </tr>
           </thead>
@@ -576,6 +576,9 @@
                     <ion-icon name="wallet-outline"></ion-icon>
                     <span>{{ 'COMMON.ADVANCE' | translate }}</span>
                     <span *ngIf="getAdvanceNumber(advId) as advNum" class="advNumInline">{{ advNum }}</span>
+                    <span *ngIf="shouldShowLinkedAdvanceAmount(doc)" class="advNumInline">
+                      ({{ doc.linkedAdvanceAmount | number:'1.2-2' }} {{ doc.currency || 'PLN' }})
+                    </span>
                   </button>
 
                   <button
@@ -586,7 +589,7 @@
                     [title]="'FINANCES.DELEGATIONS.TITLE' | translate"
                   >
                     <ion-icon name="briefcase-outline"></ion-icon>
-                    <span>{{ 'FINANCES.DOCUMENTS.ORIGIN_DELEGATION_SHORT' | translate }}</span>
+                    <span>{{ 'FINANCES.DOCUMENTS.ORIGIN_DELEGATION_TITLE' | translate }}</span>
                     <span *ngIf="getDelegationNumber(delId) as delNum" class="advNumInline">{{ delNum }}</span>
                   </button>
 

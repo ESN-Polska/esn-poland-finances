@@ -139,7 +139,7 @@
         class="resetFiltersBtn"
         (click)="resetFilters()"
       >
-        {{ 'REQUESTS.MANAGE_PANEL.RESET_FILTERS' | translate }}
+        {{ 'COMMON.RESET_FILTERS' | translate }}
       </ion-button>
     </div>
 
@@ -150,7 +150,7 @@
       <p>{{ (isFiltered ? 'COMMON.NO_MATCHING_REQUESTS' : 'REQUESTS.PAYOUTS.EMPTY_DESC') | translate }}</p>
       <ion-button *ngIf="isFiltered" fill="outline" (click)="resetFilters()">
         <ion-icon slot="start" name="refresh-outline"></ion-icon>
-        {{ 'REQUESTS.MANAGE_PANEL.RESET_FILTERS' | translate }}
+        {{ 'COMMON.RESET_FILTERS' | translate }}
       </ion-button>
       <ion-button *ngIf="!isFiltered" fill="outline" (click)="goBack()">
         {{ 'REQUESTS.PAYOUTS.BACK_TO_PANEL' | translate }}

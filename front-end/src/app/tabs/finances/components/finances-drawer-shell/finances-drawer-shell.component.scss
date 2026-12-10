@@ -16,18 +16,19 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 10px 16px;
+  gap: 8px;
+  padding: 10px 14px;
   background: var(--ion-card-background, #ffffff);
   border-bottom: 1px solid var(--border-color, #e2e8f0);
   flex-shrink: 0;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .drawerTitleGroup {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex: 1 1 0%;
   min-width: 0;
 
   .drawerBackBtn {
@@ -53,7 +54,8 @@
 
   .drawerTitle {
     margin: 0;
-    font-size: 0.98rem;
+    min-width: 0;
+    font-size: 0.94rem;
     font-weight: 700;
     color: var(--ion-color-step-900, #0f172a);
     white-space: nowrap;
@@ -73,17 +75,18 @@
   }
 
   .dirtyIndicator {
-    font-size: 0.75rem;
+    font-size: 0.72rem;
     font-weight: 700;
     color: #d97706;
     white-space: nowrap;
+    flex-shrink: 0;
   }
 }
 
 .drawerHeaderControls {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
 }
 
@@ -233,6 +236,18 @@ body.dark {
   }
 
   .drawerTitleGroup {
+    .drawerBackBtn {
+      background: rgba(255, 255, 255, 0.04);
+      border-color: rgba(255, 255, 255, 0.14);
+      color: #e2e8f0;
+
+      &:hover {
+        border-color: #38bdf8;
+        color: #38bdf8;
+        background: rgba(56, 189, 248, 0.12);
+      }
+    }
+
     .drawerTitle { color: #f8fafc; }
     .drawerBadgeChip { background: rgba(251, 191, 36, 0.18); color: #fbbf24; }
     .dirtyIndicator { color: #fbbf24; }
@@ -266,35 +281,22 @@ body.dark {
   }
 
   .drawerFlagBtn {
-  background: var(--ion-card-background, #ffffff);
-  border: 1px solid var(--ion-color-step-200, #cbd5e1);
-  border-radius: 8px;
-  padding: 6px 8px;
-  color: var(--ion-color-step-600, #475569);
-  font-size: 1rem;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.14s ease;
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.14);
+    color: #cbd5e1;
 
-  &:hover:not(:disabled) {
-    border-color: #f59e0b;
-    color: #d97706;
-    background: rgba(245, 158, 11, 0.1);
-  }
+    &:hover:not(:disabled) {
+      border-color: #f59e0b;
+      color: #fbbf24;
+      background: rgba(245, 158, 11, 0.12);
+    }
 
-  &.flagged {
-    border-color: #f59e0b;
-    background: rgba(245, 158, 11, 0.14);
-    color: #d97706;
+    &.flagged {
+      border-color: #f59e0b;
+      background: rgba(245, 158, 11, 0.2);
+      color: #fbbf24;
+    }
   }
-
-  &:disabled {
-    opacity: 0.45;
-    cursor: default;
-  }
-}
 
 .closeDrawerBtn {
     color: #cbd5e1;

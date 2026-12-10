@@ -55,6 +55,7 @@ export class AmendmentModalComponent implements OnInit {
   items: AmendmentModalItemViewModel[] = [];
 
   allLines: Array<{
+    selectionKey: string;
     code: string;
     name: string;
     currentAmount: number;
@@ -97,12 +98,19 @@ export class AmendmentModalComponent implements OnInit {
       ? this.budget.getAllLines()
       : new AnnualBudget(this.budget).getAllLines();
 
-    this.allLines = lines.map(line => ({
-      code: line.code,
-      name: `${line.code} ${line.name?.pl || line.name?.en || ''}`,
-      currentAmount: line.plannedAmount ?? ((line.budgetedAmount || 0) + (line.amendmentsDelta || 0)),
-      type: line.type || 'EXPENSE'
-    })).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+    this.allLines = lines.map(line => {
+      const type: BudgetLineType = line.type || 'EXPENSE';
+      return {
+        selectionKey: `${type}:${line.code}`,
+        code: line.code,
+        name: `${line.code} ${line.name?.pl || line.name?.en || ''}`,
+        currentAmount: line.plannedAmount ?? ((line.budgetedAmount || 0) + (line.amendmentsDelta || 0)),
+        type
+      };
+    }).sort((a, b) => {
+      const cmp = a.code.localeCompare(b.code, undefined, { numeric: true });
+      return cmp !== 0 ? cmp : a.type.localeCompare(b.type);
+    });
   }
 
   addNewItemRow(): void {
@@ -124,9 +132,11 @@ export class AmendmentModalComponent implements OnInit {
     }
   }
 
-  onLineSelected(index: number, code: string): void {
-    if (!code) return;
-    const found = this.allLines.find((l) => l.code === code);
+  onLineSelected(index: number, selectionKeyOrCode: string): void {
+    if (!selectionKeyOrCode) return;
+    const found = this.allLines.find(
+      (l) => l.selectionKey === selectionKeyOrCode || l.code === selectionKeyOrCode
+    );
     if (found) {
       this.items[index].lineCode = found.code;
       this.items[index].lineName = found.name;

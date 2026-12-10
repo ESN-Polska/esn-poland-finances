@@ -57,12 +57,12 @@
             </thead>
             <tbody>
               <tr *ngFor="let _ of skeletonLineRows" class="skeletonLineRow">
-                <td><ion-skeleton-text [animated]="true" style="width: 84px; height: 22px; border-radius: 6px;"></ion-skeleton-text></td>
-                <td><ion-skeleton-text [animated]="true" style="width: 65%; height: 15px;"></ion-skeleton-text></td>
-                <td><ion-skeleton-text [animated]="true" style="width: 72px; height: 14px;"></ion-skeleton-text></td>
-                <td><ion-skeleton-text [animated]="true" style="width: 84px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
-                <td><ion-skeleton-text [animated]="true" style="width: 84px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
-                <td><ion-skeleton-text [animated]="true" style="width: 44px; height: 14px; margin: 0 auto;"></ion-skeleton-text></td>
+                <td class="colLineCode"><ion-skeleton-text [animated]="true" style="width: 84px; height: 22px; border-radius: 6px;"></ion-skeleton-text></td>
+                <td class="colLineName"><ion-skeleton-text [animated]="true" style="width: 65%; height: 15px;"></ion-skeleton-text></td>
+                <td class="colLineParent"><ion-skeleton-text [animated]="true" style="width: 72px; height: 14px;"></ion-skeleton-text></td>
+                <td class="colLinePlan"><ion-skeleton-text [animated]="true" style="width: 84px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
+                <td class="colLineExec"><ion-skeleton-text [animated]="true" style="width: 84px; height: 14px; margin-left: auto;"></ion-skeleton-text></td>
+                <td class="colLinePct"><ion-skeleton-text [animated]="true" style="width: 44px; height: 14px; margin: 0 auto;"></ion-skeleton-text></td>
               </tr>
             </tbody>
           </table>
@@ -101,7 +101,7 @@
             <span>{{ 'PORTAL.PREVIEW_ALL_TOGGLE' | translate }}</span>
           </label>
 
-          <div class="controlGroup" *ngIf="subBudgets.length > 1">
+          <div class="controlGroup budgetControlGroup" *ngIf="subBudgets.length > 1">
             <span class="ctrlLbl">{{ 'PORTAL.SELECT_BUDGET' | translate }}:</span>
             <ion-select
               interface="popover"
@@ -136,11 +136,10 @@
                   {{ getTermLabelKey(sb.termPeriod) | translate }}
                 </span>
                 <span
-                  class="statusBadge"
-                  [class.active]="isSubBudgetActive(sb)"
-                  [class.inactive]="!isSubBudgetActive(sb)"
+                  class="statusBadge inactive"
+                  *ngIf="!isSubBudgetActive(sb)"
                 >
-                  {{ (isSubBudgetActive(sb) ? 'COMMON.ACTIVE' : 'COMMON.INACTIVE') | translate }}
+                  {{ 'COMMON.INACTIVE' | translate }}
                 </span>
               </div>
               <div class="metaLine" *ngIf="sb.startDate || sb.endDate || sb.city || sb.notes">
@@ -174,18 +173,28 @@
               <span class="kpiLbl">{{ 'COMMON.EXECUTION' | translate }}</span>
               <strong class="kpiVal exec">{{ sb.totalCost | financeNumber:{ currency: 'PLN' } }}</strong>
             </div>
-            <div class="kpiTile">
-              <span class="kpiLbl">{{ 'FINANCES.MEETINGS.COL_PCT' | translate }}</span>
-              <ng-container *ngIf="getPct(sb.totalCost, sb.plannedAmount) as gPct; else noGroupPctTpl">
-                <strong
-                  class="kpiVal"
-                  [class.warn]="gPct > 85 && gPct <= 100"
-                  [class.danger]="gPct > 100"
-                >
-                  {{ gPct | number:'1.1-1' }}%
-                </strong>
-              </ng-container>
-              <ng-template #noGroupPctTpl><strong class="kpiVal">—</strong></ng-template>
+            <div class="kpiTile kpiTileWide kpiTileProgress">
+              <div class="kpiWideTop">
+                <span class="kpiLbl">{{ 'FINANCES.MEETINGS.COL_PCT' | translate }}</span>
+                <ng-container *ngIf="getPct(sb.totalCost, sb.plannedAmount) as gPct; else noGroupPctTpl">
+                  <strong
+                    class="kpiVal"
+                    [class.warn]="gPct > 85 && gPct <= 100"
+                    [class.danger]="gPct > 100"
+                  >
+                    {{ gPct | number:'1.1-1' }}%
+                  </strong>
+                </ng-container>
+                <ng-template #noGroupPctTpl><strong class="kpiVal">—</strong></ng-template>
+              </div>
+              <div class="kpiProgressTrack" *ngIf="getPct(sb.totalCost, sb.plannedAmount) as gPctBar">
+                <div
+                  class="kpiProgressFill"
+                  [class.warn]="gPctBar > 85 && gPctBar <= 100"
+                  [class.danger]="gPctBar > 100"
+                  [style.width.%]="gPctBar > 100 ? 100 : (gPctBar < 0 ? 0 : gPctBar)"
+                ></div>
+              </div>
             </div>
           </div>
 
@@ -203,7 +212,7 @@
               <span class="kpiLbl">Grant</span>
               <strong class="kpiVal">{{ sb.federationGrant | financeNumber:{ currency: 'PLN' } }}</strong>
             </div>
-            <div class="kpiTile">
+            <div class="kpiTile" [class.kpiTileWide]="!sb.federationGrant">
               <span class="kpiLbl">{{ 'FINANCES.MEETINGS.COL_RESULT' | translate }}</span>
               <strong
                 class="kpiVal"
@@ -241,21 +250,21 @@
                   [class.selectedLine]="filterLineCode && filterLineCode.toLowerCase() === ln.code.toLowerCase()"
                   (click)="toggleLineCodeFilter(ln.code)"
                 >
-                  <td><span class="codeBadge">{{ ln.code }}</span></td>
-                  <td>
+                  <td class="colLineCode"><span class="codeBadge">{{ ln.code }}</span></td>
+                  <td class="colLineName">
                     <strong>{{ ln.name }}</strong>
                     <div class="lineNotes" *ngIf="ln.notes">{{ ln.notes }}</div>
                   </td>
-                  <td>
+                  <td class="colLineParent">
                     <span class="parentCodeText">{{ ln.expenseBudgetCode || sb.expenseBudgetCode || '—' }}</span>
                   </td>
-                  <td style="text-align: right; font-weight: 600">
+                  <td class="colLinePlan" [attr.data-label]="'COMMON.PLAN' | translate" style="text-align: right; font-weight: 600">
                     {{ ln.plannedAmount | financeNumber:{ currency: 'PLN' } }}
                   </td>
-                  <td style="text-align: right; font-weight: 700; color: var(--ion-color-primary, #00aeef)">
+                  <td class="colLineExec" [attr.data-label]="'COMMON.EXECUTION' | translate" style="text-align: right; font-weight: 700; color: var(--ion-color-primary, #00aeef)">
                     {{ (ln.actualAmount || 0) | financeNumber:{ currency: 'PLN' } }}
                   </td>
-                  <td style="text-align: center">
+                  <td class="colLinePct" [attr.data-label]="'FINANCES.MEETINGS.COL_PCT' | translate" style="text-align: center">
                     <ng-container *ngIf="getPct(ln.actualAmount, ln.plannedAmount) as lnPct; else noLnPctTpl">
                       <span [class.warn]="lnPct > 85 && lnPct <= 100" [class.danger]="lnPct > 100">
                         {{ lnPct | number:'1.1-1' }}%

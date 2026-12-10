@@ -51,7 +51,8 @@
               "pdfjs-dist",
               "pdfjs-dist/legacy/build/pdf",
               "exceljs",
-              "jszip"
+              "jszip",
+              "pako"
             ]
           },
           "configurations": {

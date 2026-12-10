@@ -199,6 +199,7 @@ export function getDocumentRemainingForTx(
   remaining: number;
   effectiveGross: number;
   isAdvanceOriginDoc: boolean;
+  isPartialAdvanceDoc: boolean;
   isDelegationOriginDoc: boolean;
   isSubledgerOriginDoc: boolean;
   hasGroup: boolean;
@@ -232,6 +233,19 @@ export function getDocumentRemainingForTx(
       ? Number(doc.groupTargetGrossAmount) || 0
       : rawGross;
   const compensated = Number(doc.compensatedAmount) || 0;
+  const remainingAfterComp = Math.max(0, round2(rawGross - compensated));
+  const rawAdvanceAmount = Number(doc.linkedAdvanceAmount) || 0;
+  const advPaid = isAdvanceOriginDoc
+    ? rawAdvanceAmount > 0
+      ? compensated > 0
+        ? Math.min(rawAdvanceAmount, remainingAfterComp)
+        : round2(rawAdvanceAmount)
+      : compensated > 0
+      ? remainingAfterComp
+      : rawGross
+    : 0;
+  const isPartialAdvanceDoc =
+    isAdvanceOriginDoc && advPaid > 0 && advPaid < remainingAfterComp - 0.01;
   const groupNetPaid =
     hasGroup && doc.groupNetPaidAmount !== undefined ? Number(doc.groupNetPaidAmount) || 0 : undefined;
 
@@ -245,6 +259,12 @@ export function getDocumentRemainingForTx(
     remaining = Math.max(0, round2(Math.abs(effectiveGross) - Math.abs(paidByOtherTxs)));
   } else if (rawGross < -0.005 && groupOverpaidRefund > 0.01) {
     remaining = groupOverpaidRefund;
+  } else if (isPartialAdvanceDoc) {
+    if (hasGroup && groupNetPaid !== undefined) {
+      remaining = Math.max(0, round2(effectiveGross - (groupNetPaid - paidByThisTx)));
+    } else {
+      remaining = Math.max(0, round2(effectiveGross - paidByOtherTxs - advPaid - compensated));
+    }
   } else if (isSubledgerOriginDoc) {
     remaining = Math.max(0, round2(effectiveGross));
   } else if (hasGroup && groupNetPaid !== undefined) {
@@ -257,6 +277,7 @@ export function getDocumentRemainingForTx(
     remaining,
     effectiveGross,
     isAdvanceOriginDoc,
+    isPartialAdvanceDoc,
     isDelegationOriginDoc,
     isSubledgerOriginDoc,
     hasGroup,

@@ -1,6 +1,12 @@
 import { Component, OnInit, OnDestroy, ViewChild, inject } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
-import { ToastController, AlertController, ModalController, LoadingController } from '@ionic/angular';
+import {
+  ActionSheetController,
+  AlertController,
+  LoadingController,
+  ModalController,
+  ToastController
+} from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 import { FinancesStateService } from '../../../../services/finances-state.service';
@@ -17,6 +23,7 @@ import {
 import { DocumentAttachmentItem } from '@models/accounting-document.model';
 import { AppPermission } from '@models/configurations.model';
 import { FiscalDailyReportModalComponent } from '../../modals/fiscal-daily-report-modal/fiscal-daily-report-modal.component';
+import { openDocumentScannerModal } from '../../modals/document-scanner-modal/document-scanner.helper';
 import { attachSubtabKeepAliveSync, SubtabKeepAliveHandle } from '../../utils/subtab-lifecycle.util';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, formatExportAmount } from '../../utils/finances-table-export.util';
 import {
@@ -43,6 +50,7 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
   private mediaService = inject(MediaService);
   private toastCtrl = inject(ToastController);
   private alertCtrl = inject(AlertController);
+  private actionSheetCtrl = inject(ActionSheetController);
   private modalCtrl = inject(ModalController);
   private loadingCtrl = inject(LoadingController);
   private translate = inject(TranslateService);
@@ -63,7 +71,9 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
   desktopActiveMonthReport: FiscalMonthlyReport | null = null;
   desktopActiveDailyReport?: FiscalDailyReport;
   desktopActiveDailyIndex: number = -1;
+  desktopDailyAttachment?: DocumentAttachmentItem;
   desktopLeftPaneMode: 'TABLE' | 'PREVIEW' = 'TABLE';
+  desktopPreviewScope: 'DAILY' | 'MONTHLY' = 'DAILY';
 
   private pendingTargetReportId: string | null = null;
   private pendingOpenTargetId: string | null = null;
@@ -113,6 +123,7 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
       stateService: this.stateService,
       financesService: this.financesService,
       isLoading: () => this.loading,
+      canSilentReload: () => !this.isDesktopWorkspaceOpen || !this.drawerEditorRef?.hasUnsavedChanges(),
       onYearChanged: (year, prevYear) => {
         if (prevYear !== null) {
           this.saveViewState(prevYear);
@@ -259,13 +270,36 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
         if (this.pendingTargetReportId) {
           this.resolveAndHighlightJumpTarget(this.pendingTargetReportId);
         }
-        if (!this.selectedMonthReport || !this.reports.some((r) => r.id === this.selectedMonthReport?.id)) {
+        const matchedSelected = this.selectedMonthReport
+          ? this.reports.find((r) => r.id === this.selectedMonthReport!.id)
+          : undefined;
+        if (matchedSelected) {
+          this.selectedMonthReport = matchedSelected;
+        } else {
           const currentMonth = new Date().getMonth() + 1;
           const targetMonthNum = prevMonthNum ?? currentMonth;
           this.selectedMonthReport =
             this.reports.find((r) => r.monthNumber === targetMonthNum) ||
             this.reports.find((r) => r.monthNumber === currentMonth) ||
             this.reports[0];
+        }
+        if (this.isDesktopWorkspaceOpen && this.desktopActiveMonthReport) {
+          const refreshedMonth = this.reports.find((r) => r.id === this.desktopActiveMonthReport!.id);
+          if (refreshedMonth) {
+            this.desktopActiveMonthReport = refreshedMonth;
+            if (this.desktopActiveDailyReport?.id) {
+              const refreshedDaily = (refreshedMonth.dailyReports || []).find(
+                (d) => d.id === this.desktopActiveDailyReport!.id
+              );
+              if (refreshedDaily) {
+                this.desktopActiveDailyReport = refreshedDaily;
+                this.desktopActiveDailyIndex = (refreshedMonth.dailyReports || []).indexOf(refreshedDaily);
+                this.desktopDailyAttachment = refreshedDaily.reportAttachment
+                  ? { ...refreshedDaily.reportAttachment }
+                  : undefined;
+              }
+            }
+          }
         }
       } else {
         this.selectedMonthReport = null;
@@ -357,6 +391,9 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
       this.reports[idx] = saved;
     }
     this.selectedMonthReport = saved;
+    if (this.isDesktopWorkspaceOpen && this.desktopActiveMonthReport?.id === saved.id) {
+      this.desktopActiveMonthReport = saved;
+    }
   }
 
   exportFiscalMonth(format: 'CSV' | 'PDF'): void {
@@ -411,18 +448,97 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
+  private cachedPreviewAttachmentKey: string = '__UNINIT__';
+  private cachedPreviewAttachments: DocumentAttachmentItem[] = [];
+
   get isDesktopViewport(): boolean {
     return isFinancesDesktopViewport();
   }
 
-  get desktopMonthAttachments(): DocumentAttachmentItem[] {
-    const att = this.desktopActiveMonthReport?.reportAttachment || this.selectedMonthReport?.reportAttachment;
-    return att ? [att] : [];
+  private getResolvedDesktopAttachment(): DocumentAttachmentItem | undefined {
+    if (this.resolvedDesktopPreviewScope === 'DAILY' && this.desktopDailyAttachment) {
+      return this.desktopDailyAttachment;
+    }
+    return this.desktopActiveMonthReport?.reportAttachment || this.selectedMonthReport?.reportAttachment;
   }
 
   get hasDesktopMonthAttachment(): boolean {
     const att = this.desktopActiveMonthReport?.reportAttachment || this.selectedMonthReport?.reportAttachment;
     return Boolean(att?.url || att?.s3Key);
+  }
+
+  get hasDesktopDailyAttachment(): boolean {
+    return Boolean(this.desktopDailyAttachment?.url || this.desktopDailyAttachment?.s3Key);
+  }
+
+  get hasAnyDesktopAttachment(): boolean {
+    return this.hasDesktopDailyAttachment || this.hasDesktopMonthAttachment;
+  }
+
+  get resolvedDesktopPreviewScope(): 'DAILY' | 'MONTHLY' {
+    if (this.desktopPreviewScope === 'DAILY' && this.hasDesktopDailyAttachment) {
+      return 'DAILY';
+    }
+    if (this.desktopPreviewScope === 'MONTHLY' && this.hasDesktopMonthAttachment) {
+      return 'MONTHLY';
+    }
+    return this.hasDesktopDailyAttachment ? 'DAILY' : 'MONTHLY';
+  }
+
+  get desktopPreviewAttachments(): DocumentAttachmentItem[] {
+    const att = this.getResolvedDesktopAttachment();
+    const scope = this.resolvedDesktopPreviewScope;
+    const identity = att ? (att.s3Key || att.url || att.fileId || '') : '';
+    const nextKey = att ? `${scope}:${identity}` : `${scope}:__EMPTY__`;
+    if (nextKey !== this.cachedPreviewAttachmentKey) {
+      this.cachedPreviewAttachmentKey = nextKey;
+      this.cachedPreviewAttachments = att ? [att] : [];
+    }
+    return this.cachedPreviewAttachments;
+  }
+
+  get desktopPreviewInvoiceLabel(): string {
+    const monthRep = this.desktopActiveMonthReport || this.selectedMonthReport;
+    const monthLabel = monthRep ? `${monthRep.getMonthName(this.app.currentLanguage)} ${monthRep.year}` : '';
+    if (this.resolvedDesktopPreviewScope === 'DAILY') {
+      const no = this.desktopActiveDailyReport?.reportNumber || this.desktopActiveDailyReport?.dailyReportNumber;
+      return [no, monthLabel].filter(Boolean).join(' • ');
+    }
+    return monthLabel;
+  }
+
+  setDesktopPreviewScope(scope: 'DAILY' | 'MONTHLY'): void {
+    if (scope === 'DAILY' && !this.hasDesktopDailyAttachment) return;
+    if (scope === 'MONTHLY' && !this.hasDesktopMonthAttachment) return;
+    this.desktopPreviewScope = scope;
+  }
+
+  onDesktopPreviewOcrCached(ev: { s3Key: string; ocrS3Key: string }): void {
+    this.drawerEditorRef?.markAttachmentOcrCached(ev.s3Key, ev.ocrS3Key);
+    if (this.desktopActiveMonthReport?.reportAttachment?.s3Key === ev.s3Key) {
+      this.desktopActiveMonthReport.reportAttachment.ocrS3Key = ev.ocrS3Key;
+    }
+    if (this.selectedMonthReport?.reportAttachment?.s3Key === ev.s3Key) {
+      this.selectedMonthReport.reportAttachment.ocrS3Key = ev.ocrS3Key;
+    }
+  }
+
+  onDesktopDailyAttachmentUpdated(att?: DocumentAttachmentItem): void {
+    this.desktopDailyAttachment = att ? { ...att } : undefined;
+    if (att && (att.url || att.s3Key)) {
+      this.desktopPreviewScope = 'DAILY';
+    } else if (!this.hasDesktopDailyAttachment && this.hasDesktopMonthAttachment) {
+      this.desktopPreviewScope = 'MONTHLY';
+    } else if (!this.hasAnyDesktopAttachment && this.desktopLeftPaneMode === 'PREVIEW') {
+      this.desktopLeftPaneMode = 'TABLE';
+    }
+  }
+
+  onDesktopPreviewUploadRequested(file: File): void {
+    if (!file || !this.canEdit || this.isArchived) return;
+    if (this.drawerEditorRef) {
+      void this.drawerEditorRef.uploadAttachmentFile(file);
+    }
   }
 
   get activeDesktopDailyIndexInSorted(): number {
@@ -458,7 +574,7 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
   }
 
   onLeftPaneModeChange(mode: 'TABLE' | 'PREVIEW'): void {
-    if (mode === 'PREVIEW' && !this.hasDesktopMonthAttachment) return;
+    if (mode === 'PREVIEW' && !this.hasAnyDesktopAttachment) return;
     this.desktopLeftPaneMode = mode;
     this.saveLeftPaneMode(mode);
     if (mode === 'TABLE' && this.desktopActiveDailyReport?.id) {
@@ -489,6 +605,7 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
       this.desktopActiveMonthReport = null;
       this.desktopActiveDailyReport = undefined;
       this.desktopActiveDailyIndex = -1;
+      this.desktopDailyAttachment = undefined;
       this.clearHighlightNow();
     }
   }
@@ -510,6 +627,7 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
     const savedDaily = (ev.savedReport.dailyReports || []).find((d) => d.id === ev.savedDailyId);
     this.desktopActiveDailyReport = savedDaily;
     this.desktopActiveDailyIndex = savedDaily ? (ev.savedReport.dailyReports || []).indexOf(savedDaily) : -1;
+    this.desktopDailyAttachment = savedDaily?.reportAttachment ? { ...savedDaily.reportAttachment } : undefined;
     this.highlightedDailyId = ev.savedDailyId || null;
     this.scheduleClearHighlight();
   }
@@ -519,6 +637,7 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
     this.desktopActiveMonthReport = null;
     this.desktopActiveDailyReport = undefined;
     this.desktopActiveDailyIndex = -1;
+    this.desktopDailyAttachment = undefined;
     this.clearHighlightNow();
   }
 
@@ -544,6 +663,8 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
       this.desktopActiveMonthReport = monthReport;
       this.desktopActiveDailyReport = undefined;
       this.desktopActiveDailyIndex = -1;
+      this.desktopDailyAttachment = undefined;
+      this.desktopPreviewScope = hasAtt ? 'MONTHLY' : 'DAILY';
       this.desktopLeftPaneMode = hasAtt && savedPref === 'PREVIEW' ? 'PREVIEW' : 'TABLE';
       this.isDesktopWorkspaceOpen = true;
       return;
@@ -575,6 +696,8 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
 
     if (this.isDesktopViewport) {
       const wasOpen = this.isDesktopWorkspaceOpen;
+      const hasDailyAtt = Boolean(daily.reportAttachment?.url || daily.reportAttachment?.s3Key);
+      const hasMonthAtt = Boolean(monthReport.reportAttachment?.url || monthReport.reportAttachment?.s3Key);
       if (wasOpen) {
         if (this.desktopActiveDailyReport?.id === daily.id && this.desktopActiveMonthReport?.id === monthReport.id) return;
         if (!options?.skipUnsavedCheck) {
@@ -583,12 +706,13 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
         }
       } else {
         const savedPref = this.getSavedLeftPaneMode();
-        const hasAtt = Boolean(monthReport.reportAttachment?.url || monthReport.reportAttachment?.s3Key);
-        this.desktopLeftPaneMode = hasAtt && savedPref === 'PREVIEW' ? 'PREVIEW' : 'TABLE';
+        this.desktopLeftPaneMode = (hasDailyAtt || hasMonthAtt) && savedPref === 'PREVIEW' ? 'PREVIEW' : 'TABLE';
       }
       this.desktopActiveMonthReport = monthReport;
       this.desktopActiveDailyReport = daily;
       this.desktopActiveDailyIndex = index;
+      this.desktopDailyAttachment = daily.reportAttachment ? { ...daily.reportAttachment } : undefined;
+      this.desktopPreviewScope = hasDailyAtt ? 'DAILY' : 'MONTHLY';
       this.highlightedDailyId = daily.id || null;
       this.scheduleClearHighlight();
       this.isDesktopWorkspaceOpen = true;
@@ -767,6 +891,12 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
     return 0;
   }
 
+  isMonthUnsettled(rep: FiscalMonthlyReport): boolean {
+    const list = rep?.dailyReports || [];
+    if (list.length === 0) return false;
+    return list.some((d) => evaluateFiscalDailyReconciliation(d, this.isGrossCalculationMode).status !== 'PAID');
+  }
+
   isDailyDiscrepancy(d: FiscalDailyReport): boolean {
     return evaluateFiscalDailyReconciliation(d, this.isGrossCalculationMode).status === 'DISCREPANCY';
   }
@@ -861,9 +991,53 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
 
   async uploadMonthlyAttachment(monthReport: FiscalMonthlyReport): Promise<void> {
     if (!this.canEdit || this.isArchived) return;
-
     const file = await this.triggerFileInput('.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg');
     if (!file) return;
+    await this.uploadMonthlyAttachmentFile(monthReport, file);
+  }
+
+  async scanMonthlyAttachment(monthReport: FiscalMonthlyReport): Promise<void> {
+    if (!this.canEdit || this.isArchived) return;
+    const mPad = String(monthReport.monthNumber || 1).padStart(2, '0');
+    const file = await openDocumentScannerModal(
+      this.modalCtrl,
+      `raport_miesieczny_${monthReport.year}_${mPad}.pdf`
+    );
+    if (file) {
+      await this.uploadMonthlyAttachmentFile(monthReport, file);
+    }
+  }
+
+  async promptReplaceMonthlyAttachment(monthReport: FiscalMonthlyReport): Promise<void> {
+    if (!this.canEdit || this.isArchived) return;
+    const sheet = await this.actionSheetCtrl.create({
+      header: this.translate.instant('FINANCES.FISCAL.REPLACE_ATTACHMENT_TITLE'),
+      buttons: [
+        {
+          text: this.translate.instant('FINANCES.FISCAL.REPLACE_FROM_DISK_BTN'),
+          icon: 'cloud-upload-outline',
+          handler: () => {
+            void this.uploadMonthlyAttachment(monthReport);
+          }
+        },
+        {
+          text: this.translate.instant('FINANCES.SCANNER.SCAN_TO_PDF_BTN'),
+          icon: 'scan-outline',
+          handler: () => {
+            void this.scanMonthlyAttachment(monthReport);
+          }
+        },
+        {
+          text: this.translate.instant('COMMON.CANCEL'),
+          role: 'cancel'
+        }
+      ]
+    });
+    await sheet.present();
+  }
+
+  private async uploadMonthlyAttachmentFile(monthReport: FiscalMonthlyReport, file: File): Promise<void> {
+    if (!this.canEdit || this.isArchived || !file) return;
 
     const ext = file.name.split('.').pop()?.toLowerCase() || '';
     const allowedExts = ['pdf', 'png', 'jpg', 'jpeg'];

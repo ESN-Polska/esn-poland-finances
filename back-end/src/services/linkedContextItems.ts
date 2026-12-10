@@ -5,6 +5,7 @@ import {
   resolveCodeAllocationAmount,
   round2
 } from '../models/accounting-document.model';
+import { getWarsawTodayIso } from './nbpExchangeRate';
 import { AnnualBudget, buildCodeLabelMap, resolveCodeLabel } from '../models/annual-budget.model';
 import { BankTransactionRecord } from '../models/cashflow-transaction.model';
 import { normalizeNip } from '../models/nip.util';
@@ -383,8 +384,19 @@ export async function buildScopedSectionItems(params: {
   }
 
   const byDateDesc = (a: ScopedContextItem, b: ScopedContextItem) => (b.date || '').localeCompare(a.date || '');
+  const todayIso = getWarsawTodayIso();
+  const isItemOverdue = (item: ScopedContextItem): boolean => {
+    if (item.paymentStatus !== 'UNPAID' && item.paymentStatus !== 'PARTIALLY_PAID') return false;
+    const deadline = (item.paymentDeadline || '').trim().substring(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(deadline) && deadline < todayIso;
+  };
   balanceItems.sort(byDateDesc);
-  documentItems.sort(byDateDesc);
+  documentItems.sort((a, b) => {
+    const aOverdue = isItemOverdue(a) ? 1 : 0;
+    const bOverdue = isItemOverdue(b) ? 1 : 0;
+    if (aOverdue !== bOverdue) return bOverdue - aOverdue;
+    return byDateDesc(a, b);
+  });
 
   return { balanceItems, documentItems };
 }

@@ -9,6 +9,7 @@ import { DocumentInboxItem } from '@models/document-inbox.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { KsefModuleConfiguration } from '@models/configurations.model';
 import { FiscalMonthlyReport } from '@models/fiscal-report.model';
+import { isTransientAsyncError, retryAsync } from '../tabs/finances/utils/async-queue.util';
 import {
   MonthlyReconciliationRecord,
   MeetingFolderRecord,
@@ -61,6 +62,7 @@ export interface TransactionsPageQuery {
   pageSize?: number;
   search?: string;
   currency?: 'ALL' | 'PLN' | 'EUR';
+  direction?: 'ALL' | 'INFLOW' | 'OUTFLOW';
   settlement?: 'ALL' | 'SETTLED' | 'UNSETTLED' | 'DISCREPANCY';
   flaggedOnly?: boolean;
   dateFrom?: string;
@@ -330,6 +332,7 @@ export class FinancesService {
       (y) => {
         this.invalidateDocumentsCache(y);
         this.invalidateTransactionsCache(y);
+        this.invalidateFiscalReportsCache(y);
         this.invalidateAdvancesCache(y);
         this.invalidateDelegationsCache(y);
         this.invalidateBudgetsCache(y);
@@ -360,24 +363,24 @@ export class FinancesService {
   public invalidateDocumentsCache(year?: number): void {
     this.clearCacheByYear('docs', year);
     this.clearCacheByYear('summaryCounters', year);
-    this.bumpEpoch(['DOCUMENTS', 'SUMMARY', 'BUDGET', 'SECTIONS', 'SUB_BUDGETS', 'ADVANCES', 'DELEGATIONS', 'TRANSACTIONS']);
+    this.bumpEpoch(['DOCUMENTS', 'SUMMARY', 'BUDGET', 'LINKS', 'SECTIONS', 'SUB_BUDGETS', 'ADVANCES', 'DELEGATIONS', 'TRANSACTIONS']);
   }
 
   public invalidateTransactionsCache(year?: number): void {
     this.clearCacheByYear('txs', year);
     this.clearCacheByYear('summaryCounters', year);
-    this.bumpEpoch(['TRANSACTIONS', 'SUMMARY', 'BUDGET', 'SECTIONS', 'SUB_BUDGETS', 'ADVANCES', 'DELEGATIONS']);
+    this.bumpEpoch(['TRANSACTIONS', 'SUMMARY', 'BUDGET', 'LINKS', 'SECTIONS', 'SUB_BUDGETS', 'ADVANCES', 'DELEGATIONS', 'FISCAL']);
   }
 
   public invalidateBudgetsCache(year?: number): void {
     this.clearCacheByYear('budget', year);
-    this.bumpEpoch(['BUDGET', 'SUMMARY', 'SECTIONS', 'SUB_BUDGETS', 'ADVANCES', 'DELEGATIONS', 'INTERNAL', 'DEPOSITS']);
+    this.bumpEpoch(['BUDGET', 'LINKS', 'SUMMARY', 'SECTIONS', 'SUB_BUDGETS', 'ADVANCES', 'DELEGATIONS', 'INTERNAL', 'DEPOSITS']);
   }
 
   public invalidateFiscalReportsCache(year?: number): void {
     this.clearCacheByYear('fiscal', year);
     this.clearCacheByYear('summaryCounters', year);
-    this.bumpEpoch(['FISCAL', 'SUMMARY', 'BUDGET', 'SECTIONS', 'SUB_BUDGETS', 'TRANSACTIONS']);
+    this.bumpEpoch(['FISCAL', 'SUMMARY', 'BUDGET', 'LINKS', 'SECTIONS', 'SUB_BUDGETS', 'TRANSACTIONS']);
   }
 
   public invalidateReconciliationsCache(year?: number): void {
@@ -387,7 +390,7 @@ export class FinancesService {
 
   public invalidateMeetingsCache(year?: number): void {
     this.clearCacheByYear('meetings', year);
-    this.bumpEpoch(['SUB_BUDGETS', 'BUDGET']);
+    this.bumpEpoch(['SUB_BUDGETS', 'BUDGET', 'LINKS']);
   }
 
   public invalidateMeetingFoldersCache(year?: number): void {
@@ -398,33 +401,33 @@ export class FinancesService {
   public invalidateAdvancesCache(year?: number): void {
     this.clearCacheByYear('advances', year);
     this.clearCacheByYear('summaryCounters', year);
-    this.bumpEpoch(['ADVANCES', 'SUMMARY', 'DOCUMENTS', 'SUB_BUDGETS', 'BUDGET', 'TRANSACTIONS']);
+    this.bumpEpoch(['ADVANCES', 'SUMMARY', 'DOCUMENTS', 'SUB_BUDGETS', 'BUDGET', 'LINKS', 'TRANSACTIONS']);
   }
 
   public invalidateDelegationsCache(year?: number): void {
     this.clearCacheByYear('delegations', year);
-    this.bumpEpoch(['DELEGATIONS', 'SECTIONS', 'SUB_BUDGETS', 'BUDGET', 'DOCUMENTS', 'TRANSACTIONS']);
+    this.bumpEpoch(['DELEGATIONS', 'SECTIONS', 'SUB_BUDGETS', 'BUDGET', 'LINKS', 'DOCUMENTS', 'TRANSACTIONS']);
   }
 
   public invalidateSectionsCache(year?: number): void {
     // Section balances chain across years (Y -> Y+1 -> ...), so clear year and all subsequent years.
     this.clearCacheFromYear('sections', year);
-    this.bumpEpoch(['SECTIONS', 'BUDGET']);
+    this.bumpEpoch(['SECTIONS', 'BUDGET', 'LINKS']);
   }
 
   public invalidateTransfersCache(year?: number): void {
     this.clearCacheByYear('transfers', year);
-    this.bumpEpoch(['INTERNAL', 'SECTIONS', 'SUB_BUDGETS', 'BUDGET']);
+    this.bumpEpoch(['INTERNAL', 'SECTIONS', 'SUB_BUDGETS', 'BUDGET', 'LINKS']);
   }
 
   public invalidateDepositsCache(year?: number): void {
     this.clearCacheByYear('deposits', year);
-    this.bumpEpoch(['DEPOSITS', 'BUDGET']);
+    this.bumpEpoch(['DEPOSITS', 'BUDGET', 'LINKS']);
   }
 
   public invalidateCompensationsCache(year?: number): void {
     this.clearCacheByYear('compensations', year);
-    this.bumpEpoch(['DOCUMENTS', 'TRANSACTIONS', 'ADVANCES', 'SECTIONS', 'SUB_BUDGETS', 'BUDGET', 'SUMMARY']);
+    this.bumpEpoch(['DOCUMENTS', 'TRANSACTIONS', 'ADVANCES', 'SECTIONS', 'SUB_BUDGETS', 'BUDGET', 'LINKS', 'SUMMARY']);
   }
 
   public invalidateSummaryCountersCache(year?: number): void {
@@ -437,7 +440,7 @@ export class FinancesService {
     this.clearCacheByYear('meetings');
     this.clearCacheFromYear('sections');
     this.clearCacheByYear('summaryCounters');
-    this.bumpEpoch(['BUDGET', 'SUB_BUDGETS', 'SECTIONS', 'SUMMARY']);
+    this.bumpEpoch(['BUDGET', 'LINKS', 'SUB_BUDGETS', 'SECTIONS', 'SUMMARY']);
   }
 
   // ==========================================
@@ -562,6 +565,36 @@ export class FinancesService {
   // 2. ACCOUNTING DOCUMENTS ENDPOINTS
   // ==========================================
 
+  private async loadAllPages<T>(
+    fetchPage: (page: number, pageSize: number) => Promise<{ items: T[]; totalPages: number }>,
+    pageSize: number = 200
+  ): Promise<T[]> {
+    const fetchWithRetry = (page: number) =>
+      retryAsync(() => fetchPage(page, pageSize), {
+        attempts: 3,
+        baseDelayMs: 300,
+        shouldRetry: isTransientAsyncError
+      });
+
+    const first = await fetchWithRetry(1);
+    const results: T[] = [...(first.items || [])];
+    const totalPages = Math.max(1, Number(first.totalPages) || 1);
+    if (totalPages <= 1) return results;
+
+    const batchSize = 2;
+    for (let start = 2; start <= totalPages; start += batchSize) {
+      const pages: number[] = [];
+      for (let p = start; p < start + batchSize && p <= totalPages; p++) {
+        pages.push(p);
+      }
+      const batchRes = await Promise.all(pages.map((p) => fetchWithRetry(p)));
+      for (const r of batchRes) {
+        if (Array.isArray(r.items)) results.push(...r.items);
+      }
+    }
+    return results;
+  }
+
   public async getDocuments(
     year: number,
     options?: { skipSign?: boolean; forceRefresh?: boolean }
@@ -573,11 +606,29 @@ export class FinancesService {
       fallbackFullKey: skipSign ? `docs:full:${year}:signed` : undefined,
       forceRefresh: options?.forceRefresh,
       loader: async () => {
-        const rawList: any[] = await this.api.getResource(
-          ['accounting-documents', year.toString()],
-          skipSign ? { params: { skipSign: 'true' } } : undefined
-        );
-        return Array.isArray(rawList) ? rawList.map((item) => new DocumentRecord(item)) : [];
+        try {
+          const rawList: any[] = await this.api.getResource(
+            ['accounting-documents', year.toString()],
+            skipSign ? { params: { skipSign: 'true' } } : undefined
+          );
+          if (Array.isArray(rawList)) {
+            return rawList.map((item) => new DocumentRecord(item));
+          }
+        } catch (err) {
+          console.warn(`[FinancesService] Bulk getDocuments(${year}) failed, falling back to paginated load`, err);
+        }
+
+        return this.loadAllPages<DocumentRecord>(async (page, pageSize) => {
+          const params: Record<string, string | number> = { page, pageSize };
+          if (skipSign) params['skipSign'] = 'true';
+          const raw = await this.api.getResource(['accounting-documents', year.toString()], { params });
+          const items = Array.isArray(raw?.items)
+            ? raw.items.map((item: any) => new DocumentRecord(item))
+            : Array.isArray(raw)
+            ? raw.map((item: any) => new DocumentRecord(item))
+            : [];
+          return { items, totalPages: Number(raw?.totalPages) || 1 };
+        });
       }
     });
   }
@@ -678,7 +729,16 @@ export class FinancesService {
     const yr = saved.year || doc.year;
     const saleYearMatch = String(saved.saleDate || doc.saleDate || '').match(/^(\d{4})-/);
     const saleYear = saleYearMatch ? parseInt(saleYearMatch[1], 10) : undefined;
-    if ((doc.documentRelations?.length || 0) > 0 || (saved.correctionGroupMembers?.length || 0) > 1) {
+    const hasCompensations =
+      (doc.linkedCompensations?.length || 0) > 0 || (saved.linkedCompensations?.length || 0) > 0;
+    if (hasCompensations) {
+      this.invalidateCompensationsCache();
+    }
+    if (
+      hasCompensations ||
+      (doc.documentRelations?.length || 0) > 0 ||
+      (saved.correctionGroupMembers?.length || 0) > 1
+    ) {
       this.invalidateAdjacentExecutionCaches();
     } else {
       this.invalidateAdjacentExecutionCaches(yr, saleYear);
@@ -730,8 +790,26 @@ export class FinancesService {
       key: `txs:full:${year}:all`,
       forceRefresh: options?.forceRefresh,
       loader: async () => {
-        const rawList: any[] = await this.api.getResource(['cashflow-transactions', year.toString()]);
-        return Array.isArray(rawList) ? rawList.map((item) => new BankTransactionRecord(item)) : [];
+        try {
+          const rawList: any[] = await this.api.getResource(['cashflow-transactions', year.toString()]);
+          if (Array.isArray(rawList)) {
+            return rawList.map((item) => new BankTransactionRecord(item));
+          }
+        } catch (err) {
+          console.warn(`[FinancesService] Bulk getTransactions(${year}) failed, falling back to paginated load`, err);
+        }
+
+        return this.loadAllPages<BankTransactionRecord>(async (page, pageSize) => {
+          const raw = await this.api.getResource(['cashflow-transactions', year.toString()], {
+            params: { page, pageSize }
+          });
+          const items = Array.isArray(raw?.items)
+            ? raw.items.map((item: any) => new BankTransactionRecord(item))
+            : Array.isArray(raw)
+            ? raw.map((item: any) => new BankTransactionRecord(item))
+            : [];
+          return { items, totalPages: Number(raw?.totalPages) || 1 };
+        });
       }
     });
   }
@@ -741,6 +819,7 @@ export class FinancesService {
     const params: Record<string, string | number | boolean> = {
       exportAll: '1',
       currency: query.currency || 'ALL',
+      direction: query.direction || 'ALL',
       settlement: query.settlement || 'ALL',
       sortOrder: query.sortOrder || 'desc'
     };
@@ -762,6 +841,7 @@ export class FinancesService {
     const pageSize = query.pageSize || 25;
     const search = (query.search || '').trim();
     const currency = query.currency || 'ALL';
+    const direction = query.direction || 'ALL';
     const settlement = query.settlement || 'ALL';
     const flaggedOnly = Boolean(query.flaggedOnly);
     const dateFrom = (query.dateFrom || '').trim();
@@ -772,6 +852,7 @@ export class FinancesService {
       page,
       pageSize,
       currency,
+      direction,
       settlement,
       sortOrder
     };
@@ -781,7 +862,7 @@ export class FinancesService {
     if (dateTo) params['dateTo'] = dateTo;
     if (query.targetId) params['targetId'] = query.targetId;
 
-    const cacheKey = `txs:page:${year}:${page}:${pageSize}:${currency}:${settlement}:${flaggedOnly ? 1 : 0}:${dateFrom}:${dateTo}:${sortOrder}:${search}`;
+    const cacheKey = `txs:page:${year}:${page}:${pageSize}:${currency}:${direction}:${settlement}:${flaggedOnly ? 1 : 0}:${dateFrom}:${dateTo}:${sortOrder}:${search}`;
     return this.fetchCached<PaginatedResponse<BankTransactionRecord>>({
       cache: 'txs',
       key: cacheKey,
@@ -790,7 +871,7 @@ export class FinancesService {
       forceRefresh: options?.forceRefresh,
       clone: (res) => this.clonePaginatedResponse(res),
       resolveStoreKey: (res) =>
-        `txs:page:${year}:${res.page}:${res.pageSize}:${currency}:${settlement}:${flaggedOnly ? 1 : 0}:${dateFrom}:${dateTo}:${sortOrder}:${search}`,
+        `txs:page:${year}:${res.page}:${res.pageSize}:${currency}:${direction}:${settlement}:${flaggedOnly ? 1 : 0}:${dateFrom}:${dateTo}:${sortOrder}:${search}`,
       loader: async () => {
         const raw = await this.api.getResource(['cashflow-transactions', year.toString()], { params });
         const items = Array.isArray(raw?.items)
@@ -859,14 +940,19 @@ export class FinancesService {
 
   public async getFiscalReports(
     year: number,
-    options?: { forceRefresh?: boolean }
+    options?: { forceRefresh?: boolean; skipSign?: boolean }
   ): Promise<FiscalMonthlyReport[]> {
+    const skipSign = Boolean(options?.skipSign);
     return this.fetchCachedList<FiscalMonthlyReport>({
       cache: 'fiscal',
-      key: `fiscal:${year}:list`,
+      key: `fiscal:${year}:${skipSign ? 'nosign' : 'signed'}`,
+      fallbackFullKey: skipSign ? `fiscal:${year}:signed` : undefined,
       forceRefresh: options?.forceRefresh,
       loader: async () => {
-        const rawList: any[] = await this.api.getResource(['fiscal-reports', year.toString()]);
+        const rawList: any[] = await this.api.getResource(
+          ['fiscal-reports', year.toString()],
+          skipSign ? { params: { skipSign: 'true' } } : undefined
+        );
         return Array.isArray(rawList) ? rawList.map((item) => new FiscalMonthlyReport(item)) : [];
       }
     });
@@ -877,7 +963,9 @@ export class FinancesService {
     const saved = new FiscalMonthlyReport(raw);
     const yr = saved.year || report.year;
     this.invalidateFiscalReportsCache(yr);
-    this.invalidateTransactionsCache(yr);
+    this.forAdjacentYears(yr, (y) => {
+      this.invalidateTransactionsCache(y);
+    });
     this.invalidateBudgetsCache(yr);
     this.invalidateMeetingsCache(yr);
     this.invalidateSectionsCache(yr);

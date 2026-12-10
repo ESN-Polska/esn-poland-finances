@@ -169,6 +169,7 @@ const FINANCES_READ_PERMISSIONS = [
   AppPermission.FINANCES.MANAGE,
   AppPermission.FINANCES.SUMMARY,
   AppPermission.FINANCES.BUDGET,
+  AppPermission.FINANCES.LINKS,
   AppPermission.FINANCES.DOCUMENTS,
   AppPermission.FINANCES.FISCAL,
   AppPermission.FINANCES.TRANSACTIONS,
@@ -217,19 +218,22 @@ export function canReadSubledgerType(
     case 'section_profile':
       return (
         user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
-        user.hasPermission(AppPermission.FINANCES.BUDGET)
+        user.hasPermission(AppPermission.FINANCES.BUDGET) ||
+        user.hasPermission(AppPermission.FINANCES.LINKS)
       );
     case 'meetings':
     case 'meeting_folders':
       return (
         user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
-        user.hasPermission(AppPermission.FINANCES.BUDGET)
+        user.hasPermission(AppPermission.FINANCES.BUDGET) ||
+        user.hasPermission(AppPermission.FINANCES.LINKS)
       );
     case 'advances':
       return (
         user.hasPermission(AppPermission.FINANCES.ADVANCES) ||
         user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
-        user.hasPermission(AppPermission.FINANCES.BUDGET)
+        user.hasPermission(AppPermission.FINANCES.BUDGET) ||
+        user.hasPermission(AppPermission.FINANCES.LINKS)
       );
     case 'delegations':
       return (
@@ -237,26 +241,30 @@ export function canReadSubledgerType(
         user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
         user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
         user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
-        user.hasPermission(AppPermission.FINANCES.BUDGET)
+        user.hasPermission(AppPermission.FINANCES.BUDGET) ||
+        user.hasPermission(AppPermission.FINANCES.LINKS)
       );
     case 'transfers':
       return (
         user.hasPermission(AppPermission.FINANCES.INTERNAL) ||
         user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
         user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
-        user.hasPermission(AppPermission.FINANCES.BUDGET)
+        user.hasPermission(AppPermission.FINANCES.BUDGET) ||
+        user.hasPermission(AppPermission.FINANCES.LINKS)
       );
     case 'deposits':
       return (
         user.hasPermission(AppPermission.FINANCES.DEPOSITS) ||
         user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
-        user.hasPermission(AppPermission.FINANCES.BUDGET)
+        user.hasPermission(AppPermission.FINANCES.BUDGET) ||
+        user.hasPermission(AppPermission.FINANCES.LINKS)
       );
     case 'compensations':
       return (
         user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
         user.hasPermission(AppPermission.FINANCES.TRANSACTIONS) ||
-        user.hasPermission(AppPermission.FINANCES.BUDGET)
+        user.hasPermission(AppPermission.FINANCES.BUDGET) ||
+        user.hasPermission(AppPermission.FINANCES.LINKS)
       );
     default:
       return Boolean(options?.defaultAllow);

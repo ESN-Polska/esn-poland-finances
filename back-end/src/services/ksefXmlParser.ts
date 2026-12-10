@@ -480,6 +480,11 @@ export function mapKsefInvoiceToDocumentRecord(params: {
     additionalChargesAmount: resolvedAdditionalChargesAmount,
     settlementCharges: resolvedSettlementCharges,
     paymentOrigin: existing?.paymentOrigin || 'TRANSACTIONS',
+    advanceId: existing?.advanceId || existing?.linkedAdvanceId || '',
+    linkedAdvanceId: existing?.linkedAdvanceId || existing?.advanceId || '',
+    linkedAdvanceAmount: existing?.linkedAdvanceAmount || 0,
+    delegationId: existing?.delegationId || existing?.linkedDelegationId || '',
+    linkedDelegationId: existing?.linkedDelegationId || existing?.delegationId || '',
     linkedTransactions: existing?.linkedTransactions || [],
     // Keep codeAllocations manual/empty on new KSeF imports
     codeAllocations: existing?.codeAllocations || [],

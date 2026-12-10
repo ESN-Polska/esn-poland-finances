@@ -398,6 +398,172 @@ export function getLangText(val: any, lang: BudgetExportLanguage = 'pl'): string
   return val.pl || val.en || '';
 }
 
+export interface ResolvedAmendmentCategoryPath {
+  fullPath: string;
+  catName: string;
+  catNum: string;
+  sectionLabel: string;
+  groupSubpath: string;
+}
+
+function findLineAncestorPathInCategories(
+  categories: DynamicBudgetCategory[] | undefined,
+  item: BudgetAmendmentItem
+): { cat: DynamicBudgetCategory; lineType: BudgetLineType; groups: DynamicBudgetGroup[] } | null {
+  if (!categories || categories.length === 0) return null;
+  const targetCode = item.lineCode || item.budgetCode || '';
+  const targetId = item.lineId || '';
+  const targetType = item.type;
+
+  const walkItems = (
+    items: (DynamicBudgetGroup | BudgetLineItem)[] | undefined,
+    cat: DynamicBudgetCategory,
+    defaultType: BudgetLineType,
+    groups: DynamicBudgetGroup[],
+    matchByIdOnly: boolean
+  ): { cat: DynamicBudgetCategory; lineType: BudgetLineType; groups: DynamicBudgetGroup[] } | null => {
+    for (const node of items || []) {
+      if (isBudgetGroup(node)) {
+        const found = walkItems(node.items, cat, defaultType, [...groups, node], matchByIdOnly);
+        if (found) return found;
+      } else if (isBudgetLine(node)) {
+        const lineType = node.type || defaultType;
+        if (targetType && lineType !== targetType) continue;
+        if (matchByIdOnly) {
+          if (targetId && node.id === targetId) return { cat, lineType, groups };
+        } else if (targetCode && node.code === targetCode) {
+          return { cat, lineType, groups };
+        }
+      }
+    }
+    return null;
+  };
+
+  for (const matchByIdOnly of [true, false]) {
+    if (matchByIdOnly && !targetId) continue;
+    if (!matchByIdOnly && !targetCode) continue;
+    for (const cat of categories) {
+      if (cat.revenues?.items) {
+        const found = walkItems(cat.revenues.items, cat, 'REVENUE', [], matchByIdOnly);
+        if (found) return found;
+      }
+      if (cat.expenses?.items) {
+        const found = walkItems(cat.expenses.items, cat, 'EXPENSE', [], matchByIdOnly);
+        if (found) return found;
+      }
+    }
+  }
+  return null;
+}
+
+function findGroupByRawName(
+  categories: DynamicBudgetCategory[],
+  rawName: string
+): DynamicBudgetGroup | null {
+  const trimmed = rawName.trim();
+  if (!trimmed) return null;
+  const search = (items: (DynamicBudgetGroup | BudgetLineItem)[] | undefined): DynamicBudgetGroup | null => {
+    for (const node of items || []) {
+      if (isBudgetGroup(node)) {
+        if (node.name?.pl?.trim() === trimmed || node.name?.en?.trim() === trimmed || node.id === trimmed) {
+          return node;
+        }
+        const nested = search(node.items);
+        if (nested) return nested;
+      }
+    }
+    return null;
+  };
+  for (const cat of categories) {
+    const revHit = search(cat.revenues?.items);
+    if (revHit) return revHit;
+    const expHit = search(cat.expenses?.items);
+    if (expHit) return expHit;
+  }
+  return null;
+}
+
+/**
+ * Resolves localized category, section, and group path for an amendment diff item,
+ * preventing Polish category/group labels from leaking into EN or bilingual exports
+ * even when `item.categoryPath` was captured in another UI language.
+ */
+export function resolveAmendmentItemCategoryPathInfo(
+  budget: AnnualBudget,
+  item: BudgetAmendmentItem,
+  lang: BudgetExportLanguage = 'pl',
+  draftCategories?: DynamicBudgetCategory[]
+): ResolvedAmendmentCategoryPath {
+  const isEn = lang === 'en';
+  const isBoth = lang === 'both';
+  const revLabel = isEn ? 'Revenue' : isBoth ? 'Przychody / Revenue' : 'Przychody';
+  const expLabel = isEn ? 'Expense' : isBoth ? 'Koszty / Expense' : 'Koszty';
+
+  const treeMatch =
+    findLineAncestorPathInCategories(draftCategories, item) ||
+    findLineAncestorPathInCategories(budget?.categories, item);
+
+  if (treeMatch) {
+    const { cat, lineType, groups } = treeMatch;
+    const catName =
+      getLangText(cat.name, lang) ||
+      (isEn ? `Category ${cat.number}` : isBoth ? `Kategoria ${cat.number} / Category ${cat.number}` : `Kategoria ${cat.number}`);
+    const catNum = cat.number ? String(cat.number) : '';
+    const sectionLabel = lineType === 'REVENUE' ? revLabel : expLabel;
+    const groupNames = groups.map((g) => getLangText(g.name, lang) || g.id).filter(Boolean);
+    const groupSubpath = groupNames.join(' > ');
+    return {
+      fullPath: [catName, sectionLabel, ...groupNames].join(' > '),
+      catName,
+      catNum,
+      sectionLabel,
+      groupSubpath
+    };
+  }
+
+  // Fallback: translate segments parsed from saved `item.categoryPath` against category trees
+  const allCats = [...(draftCategories || []), ...(budget?.categories || [])];
+  const parts = (item.categoryPath || '')
+    .split(' > ')
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  const rawCat = parts[0] || '';
+  const matchedCat = rawCat
+    ? allCats.find((c) => c.name?.pl?.trim() === rawCat || c.name?.en?.trim() === rawCat)
+    : undefined;
+  const catName = matchedCat
+    ? getLangText(matchedCat.name, lang)
+    : rawCat || (isEn ? 'Other' : isBoth ? 'Inne / Other' : 'Inne');
+  const catNum = matchedCat?.number ? String(matchedCat.number) : '';
+
+  const rawSec = parts[1] || '';
+  let sectionLabel = rawSec;
+  if (/^(przychody|revenue)$/i.test(rawSec)) {
+    sectionLabel = revLabel;
+  } else if (/^(koszty|expense)$/i.test(rawSec)) {
+    sectionLabel = expLabel;
+  } else if (!rawSec && item.type) {
+    sectionLabel = item.type === 'REVENUE' ? revLabel : expLabel;
+  }
+
+  const groupPool = matchedCat ? [matchedCat] : allCats;
+  const groupNames = parts.slice(2).map((seg) => {
+    const matchedGrp = findGroupByRawName(groupPool, seg);
+    return matchedGrp ? getLangText(matchedGrp.name, lang) || seg : seg;
+  });
+  const groupSubpath = groupNames.join(' > ');
+  const fullPath = parts.length > 0 ? [catName, sectionLabel, ...groupNames].filter(Boolean).join(' > ') : '';
+
+  return {
+    fullPath,
+    catName,
+    catNum,
+    sectionLabel,
+    groupSubpath
+  };
+}
+
 /**
  * Formats budget status with proper Polish / English translation.
  * DRAFT -> PROJEKT
@@ -2603,6 +2769,8 @@ export interface AmendmentDraftExportOptions {
   description?: string;
   dateFormat?: DateFormatOption;
   numberFormatMode?: 'STANDARD' | 'ACCOUNTING';
+  calculationMode?: 'NET' | 'GROSS';
+  includeExecution?: boolean;
   organisationNamePl?: string;
   organisationNameEn?: string;
   logoUrl?: string;
@@ -2620,6 +2788,7 @@ export function generateAmendmentDraftCsvContent(
   const lang = options?.language || 'pl';
   const isEn = lang === 'en';
   const isBoth = lang === 'both';
+  const includeExecution = options?.includeExecution !== false;
   const delim = ';';
   const numberDisplayFormat = options?.numberFormatMode || 'STANDARD';
 
@@ -2668,7 +2837,18 @@ export function generateAmendmentDraftCsvContent(
   if (options?.resolutionNumber) {
     lines.push([escapeCsv(isEn ? `Resolution: ${options.resolutionNumber}` : `Uchwała: ${options.resolutionNumber}`)].join(delim));
   }
-  lines.push([escapeCsv(isEn ? `Draft as of: ${options?.asOfDate || new Date().toISOString().substring(0, 10)}` : `Stan na dzień: ${options?.asOfDate || new Date().toISOString().substring(0, 10)}`)].join(delim));
+  const dateVal = options?.asOfDate || new Date().toISOString().substring(0, 10);
+  const statusLine = isEn
+    ? 'Status: AMENDMENT PROPOSAL'
+    : isBoth
+    ? 'Status: PROJEKT ZMIANY / AMENDMENT PROPOSAL'
+    : 'Status: PROJEKT ZMIANY';
+  if (includeExecution) {
+    const dateLine = isEn ? `As of: ${dateVal}` : isBoth ? `Stan na dzień / As of: ${dateVal}` : `Stan na dzień: ${dateVal}`;
+    lines.push([escapeCsv(`${dateLine} | ${statusLine}`)].join(delim));
+  } else {
+    lines.push([escapeCsv(statusLine)].join(delim));
+  }
   lines.push('');
 
   // Headers
@@ -2683,7 +2863,7 @@ export function generateAmendmentDraftCsvContent(
   const colAct = isEn ? 'Execution [PLN]' : isBoth ? 'Wykonanie [PLN] / Execution' : 'Wykonanie [PLN]';
   const colJust = isEn ? 'Justification' : isBoth ? 'Uzasadnienie / Justification' : 'Uzasadnienie';
 
-  lines.push([
+  const headerCells = [
     escapeCsv(colNum),
     escapeCsv(colCode),
     escapeCsv(colPath),
@@ -2692,9 +2872,10 @@ export function generateAmendmentDraftCsvContent(
     escapeCsv(colPrev),
     escapeCsv(colProp),
     escapeCsv(colDelta),
-    escapeCsv(colAct),
+    ...(includeExecution ? [escapeCsv(colAct)] : []),
     escapeCsv(colJust)
-  ].join(delim));
+  ];
+  lines.push(headerCells.join(delim));
 
   let totPrev = 0;
   let totProp = 0;
@@ -2704,8 +2885,8 @@ export function generateAmendmentDraftCsvContent(
   for (const it of itemsDiff || []) {
     const code = it.budgetCode || it.lineCode || '—';
     const lineNum = it.lineNumber || '';
-    const path = it.categoryPath || '';
-    const name = (isEn ? it.lineName?.en : it.lineName?.pl) || it.lineName?.pl || it.lineName?.en || '';
+    const path = resolveAmendmentItemCategoryPathInfo(budget, it, lang, options?.draftCategories).fullPath;
+    const name = getLangText(it.lineName, lang);
     const changeType = getChangeTypeLabel(it.changeType);
     const prev = it.previousAmount || it.currentAmount || 0;
     const prop = it.proposedAmount ?? (prev + (it.deltaAmount || 0));
@@ -2727,7 +2908,7 @@ export function generateAmendmentDraftCsvContent(
       formatNumber(prev),
       formatNumber(prop),
       formatVar(delta),
-      formatNumber(act),
+      ...(includeExecution ? [formatNumber(act)] : []),
       escapeCsv(just)
     ].join(delim));
   }
@@ -2743,7 +2924,7 @@ export function generateAmendmentDraftCsvContent(
     formatNumber(totPrev),
     formatNumber(totProp),
     formatVar(totDelta),
-    formatNumber(totAct),
+    ...(includeExecution ? [formatNumber(totAct)] : []),
     ''
   ].join(delim));
 
@@ -2763,6 +2944,7 @@ export function generateAmendmentDraftHtmlReport(
   const lang = options?.language || 'pl';
   const isEn = lang === 'en';
   const isBoth = lang === 'both';
+  const includeExecution = options?.includeExecution !== false;
   const dateFormat = options?.dateFormat || DEFAULT_DATE_FORMAT;
   const rawDateStr = options?.asOfDate || new Date().toISOString().substring(0, 10);
   const dateStr = formatDateOption(rawDateStr, dateFormat);
@@ -2777,23 +2959,28 @@ export function generateAmendmentDraftHtmlReport(
     ? `Projekt Zmiany Budżetu ${orgPl} ${yr} / ${orgEn} Budget Amendment Proposal ${yr}`
     : `Projekt Zmiany Budżetu ${orgPl} ${yr}`;
 
-  const dateLabel = isEn
-    ? `As of: <strong>${dateStr}</strong>`
-    : isBoth
-    ? `Dzień wykonania / As of: <strong>${dateStr}</strong>`
-    : `Stan na dzień: <strong>${dateStr}</strong>`;
-
   const statusLabel = isEn
     ? 'Status: <strong>AMENDMENT PROPOSAL</strong>'
     : isBoth
     ? 'Status: <strong>PROJEKT ZMIANY / AMENDMENT PROPOSAL</strong>'
     : 'Status: <strong>PROJEKT ZMIANY</strong>';
 
-  const resString = options?.resolutionNumber
-    ? ` | ${formatResolutionString(options.resolutionNumber, rawDateStr, lang, dateFormat)}`
-    : '';
+  const subtitleParts: string[] = [];
+  if (includeExecution) {
+    subtitleParts.push(
+      isEn
+        ? `As of: <strong>${dateStr}</strong>`
+        : isBoth
+        ? `Stan na dzień / As of: <strong>${dateStr}</strong>`
+        : `Stan na dzień: <strong>${dateStr}</strong>`
+    );
+  }
+  subtitleParts.push(statusLabel);
+  if (options?.resolutionNumber) {
+    subtitleParts.push(formatResolutionString(options.resolutionNumber, rawDateStr, lang, dateFormat));
+  }
 
-  const subtitle = `${dateLabel} | ${statusLabel}${resString}`;
+  const subtitle = subtitleParts.join(' | ');
 
   const numberDisplayFormat = options?.numberFormatMode || 'STANDARD';
 
@@ -2875,24 +3062,12 @@ export function generateAmendmentDraftHtmlReport(
   const catMap = new Map<string, CatGroup>();
 
   for (const it of itemsDiff || []) {
-    let catName = isEn ? 'Other' : 'Inne';
-    if (it.categoryPath) {
-      const parts = it.categoryPath.split(' > ');
-      if (parts.length > 0 && parts[0].trim()) {
-        catName = parts[0].trim();
-      }
-    }
+    const resolvedPath = resolveAmendmentItemCategoryPathInfo(budget, it, lang, options?.draftCategories);
+    const catName = resolvedPath.catName;
 
-    let catNum = '';
+    let catNum = resolvedPath.catNum;
     if (it.lineNumber && /^\d+\./.test(it.lineNumber)) {
       catNum = it.lineNumber.split('.')[0];
-    } else if (budget.categories) {
-      const matchedCat = budget.categories.find(
-        (c) => (c.name?.pl && c.name.pl.trim() === catName) || (c.name?.en && c.name.en.trim() === catName)
-      );
-      if (matchedCat?.number) {
-        catNum = String(matchedCat.number);
-      }
     }
 
     if (!catMap.has(catName)) {
@@ -2932,36 +3107,29 @@ export function generateAmendmentDraftHtmlReport(
         <td style="text-align: right; font-weight: 700;">${formatPln(secCur)}</td>
         <td style="text-align: right; font-weight: 700;">${formatPln(secProp)}</td>
         <td style="text-align: right; font-weight: 700; color: ${deltaColor};">${formatPlnWithSign(secDelta)}</td>
-        <td style="text-align: right; font-weight: 700;">${formatPln(secAct)}</td>
+        ${includeExecution ? `<td style="text-align: right; font-weight: 700;">${formatPln(secAct)}</td>` : ''}
         <td></td>
       </tr>
     `;
 
     for (const it of items) {
       const lineNum = it.lineNumber || '—';
-      const name = (isEn ? it.lineName?.en : it.lineName?.pl) || it.lineName?.pl || it.lineName?.en || '';
+      const name = getLangText(it.lineName, lang);
       const prev = it.previousAmount ?? it.currentAmount ?? 0;
       const prop = it.proposedAmount ?? (prev + (it.deltaAmount || 0));
       const delta = it.deltaAmount ?? it.difference ?? (prop - prev);
       const act = it.actualAmountAtTime || 0;
       const just = it.explanation || it.justification || '';
 
-      // Extract group subpath from categoryPath
-      let groupSubpath = '';
-      if (it.categoryPath) {
-        const parts = it.categoryPath.split(' > ');
-        if (parts.length > 2) {
-          groupSubpath = parts.slice(2).join(' > ');
-        }
-      }
+      const groupSubpath = resolveAmendmentItemCategoryPathInfo(budget, it, lang, options?.draftCategories).groupSubpath;
 
       let changeBadge = '';
       if (it.changeType === 'ADD_LINE') {
-        changeBadge = `<span class="badge badge-rev" style="margin-left: 6px; font-size: 8px;">${isEn ? 'NEW' : 'NOWA'}</span>`;
+        changeBadge = `<span class="badge badge-rev" style="margin-left: 6px; font-size: 8px;">${isEn ? 'NEW' : isBoth ? 'NOWA / NEW' : 'NOWA'}</span>`;
       } else if (it.changeType === 'REMOVE_LINE') {
-        changeBadge = `<span class="badge badge-exp" style="margin-left: 6px; font-size: 8px;">${isEn ? 'REMOVED' : 'USUNIĘTO'}</span>`;
+        changeBadge = `<span class="badge badge-exp" style="margin-left: 6px; font-size: 8px;">${isEn ? 'REMOVED' : isBoth ? 'USUNIĘTO / REMOVED' : 'USUNIĘTO'}</span>`;
       } else if (it.changeType === 'RENAME_LINE') {
-        changeBadge = `<span class="badge" style="background: #e0f2fe; color: #0369a1; margin-left: 6px; font-size: 8px;">${isEn ? 'RENAMED' : 'NAZWA'}</span>`;
+        changeBadge = `<span class="badge" style="background: #e0f2fe; color: #0369a1; margin-left: 6px; font-size: 8px;">${isEn ? 'RENAMED' : isBoth ? 'NAZWA / RENAMED' : 'NAZWA'}</span>`;
       }
 
       const lineDeltaColor = isRev
@@ -2981,7 +3149,7 @@ export function generateAmendmentDraftHtmlReport(
           <td style="text-align: right;">${formatPln(prev)}</td>
           <td style="text-align: right; font-weight: 600;">${formatPln(prop)}</td>
           <td style="text-align: right; font-weight: 700; color: ${lineDeltaColor};">${formatPlnWithSign(delta)}</td>
-          <td style="text-align: right; color: #64748b;">${formatPln(act)}</td>
+          ${includeExecution ? `<td style="text-align: right; color: #64748b;">${formatPln(act)}</td>` : ''}
           <td style="font-size: 10px; color: #475569;">${escapeHtml(just)}</td>
         </tr>
       `;
@@ -2991,14 +3159,20 @@ export function generateAmendmentDraftHtmlReport(
   };
 
   let bodyRows = '';
+  const totalTableCols = includeExecution ? 7 : 6;
   if (catMap.size === 0) {
-    bodyRows = `<tr><td colspan="7" style="text-align: center; padding: 24px; color: #94a3b8;">${isEn ? 'No lines modified in this amendment draft.' : 'Brak zmodyfikowanych pozycji w projekcie zmiany.'}</td></tr>`;
+    const emptyMsg = isEn
+      ? 'No lines modified in this amendment draft.'
+      : isBoth
+      ? 'Brak zmodyfikowanych pozycji w projekcie zmiany / No lines modified in this amendment draft.'
+      : 'Brak zmodyfikowanych pozycji w projekcie zmiany.';
+    bodyRows = `<tr><td colspan="${totalTableCols}" style="text-align: center; padding: 24px; color: #94a3b8;">${emptyMsg}</td></tr>`;
   } else {
     for (const grp of catMap.values()) {
       bodyRows += `
         <tr class="cat-header-row">
           <td class="num-cell" style="font-weight: 700;">${escapeHtml(grp.catNum)}</td>
-          <td colspan="6">
+          <td colspan="${totalTableCols - 1}">
             <strong>${escapeHtml(grp.catName)}</strong>
           </td>
         </tr>
@@ -3016,7 +3190,7 @@ export function generateAmendmentDraftHtmlReport(
         <th style="text-align: right; width: 130px;">${colCur}</th>
         <th style="text-align: right; width: 130px;">${colProp}</th>
         <th style="text-align: right; width: 120px;">${colDelta}</th>
-        <th style="text-align: right; width: 120px;">${colAct}</th>
+        ${includeExecution ? `<th style="text-align: right; width: 120px;">${colAct}</th>` : ''}
         <th>${colJust}</th>
       </tr>
     </thead>
@@ -3029,7 +3203,7 @@ export function generateAmendmentDraftHtmlReport(
         <td style="text-align: right;">${formatPln(baseBudRev)}</td>
         <td style="text-align: right;">${formatPln(propBudRev)}</td>
         <td style="text-align: right; color: ${revDelta < 0 ? '#dc2626' : '#16a34a'};">${formatPlnWithSign(revDelta)}</td>
-        <td style="text-align: right;">${formatPln(totalActRev)}</td>
+        ${includeExecution ? `<td style="text-align: right;">${formatPln(totalActRev)}</td>` : ''}
         <td></td>
       </tr>
       <tr style="background: #f8fafc; font-weight: 700;">
@@ -3037,7 +3211,7 @@ export function generateAmendmentDraftHtmlReport(
         <td style="text-align: right;">${formatPln(baseBudExp)}</td>
         <td style="text-align: right;">${formatPln(propBudExp)}</td>
         <td style="text-align: right; color: ${expDelta > 0 ? '#dc2626' : '#16a34a'};">${formatPlnWithSign(expDelta)}</td>
-        <td style="text-align: right;">${formatPln(totalActExp)}</td>
+        ${includeExecution ? `<td style="text-align: right;">${formatPln(totalActExp)}</td>` : ''}
         <td></td>
       </tr>
       <tr style="background: #e2e8f0; font-weight: 700; border-top: 1px solid #cbd5e1; border-bottom: 2px solid #94a3b8;">
@@ -3045,7 +3219,7 @@ export function generateAmendmentDraftHtmlReport(
         <td style="text-align: right;">${formatPlnWithSign(baseNet)}</td>
         <td style="text-align: right;">${formatPlnWithSign(propNet)}</td>
         <td style="text-align: right; color: ${netDelta < 0 ? '#dc2626' : '#16a34a'};">${formatPlnWithSign(netDelta)}</td>
-        <td style="text-align: right;">${formatPlnWithSign(totalActNet)}</td>
+        ${includeExecution ? `<td style="text-align: right;">${formatPlnWithSign(totalActNet)}</td>` : ''}
         <td></td>
       </tr>
     </tbody>
@@ -3280,7 +3454,7 @@ export function generateAmendmentDraftHtmlReport(
 
   ${options?.description ? `
   <div style="margin-top: 16px; padding: 10px 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; font-size: 11px;">
-    <strong>${isEn ? 'Justification / Resolution notes:' : 'Uzasadnienie / opis projektu zmiany:'}</strong>
+    <strong>${isEn ? 'Justification / Resolution notes:' : isBoth ? 'Uzasadnienie / Justification:' : 'Uzasadnienie / opis projektu zmiany:'}</strong>
     <p style="margin: 4px 0 0 0; color: #475569;">${escapeHtml(options.description)}</p>
   </div>
   ` : ''}
@@ -3290,10 +3464,10 @@ export function generateAmendmentDraftHtmlReport(
   <div class="no-print print-toolbar">
     <button type="button" class="btn-print" onclick="window.print()">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: -2px; margin-right: 6px;"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-      ${isEn ? 'Print / Save as PDF' : 'Drukuj / Zapisz jako PDF'}
+      ${isEn ? 'Print / Save as PDF' : isBoth ? 'Drukuj / Print PDF' : 'Drukuj / Zapisz jako PDF'}
     </button>
     <button type="button" class="btn-close" onclick="window.close()">
-      ${isEn ? 'Close tab' : 'Zamknij kartę'}
+      ${isEn ? 'Close tab' : isBoth ? 'Zamknij / Close' : 'Zamknij kartę'}
     </button>
   </div>
 

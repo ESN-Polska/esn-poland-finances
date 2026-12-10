@@ -71,7 +71,8 @@ export class BudgetLineModalComponent implements OnInit, OnChanges, FinancesDraw
     if (
       (changes['lineItem'] && !changes['lineItem'].firstChange) ||
       (changes['isNew'] && !changes['isNew'].firstChange) ||
-      (changes['lineType'] && !changes['lineType'].firstChange)
+      (changes['lineType'] && !changes['lineType'].firstChange) ||
+      (changes['initialJustification'] && !changes['initialJustification'].firstChange)
     ) {
       this.initFromInputs();
     }

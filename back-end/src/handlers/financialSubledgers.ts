@@ -715,7 +715,8 @@ class FinancialSubledgersRC extends ResourceController {
       loadOrComputeSectionsAcrossYearsCached(ddb, DDB_TABLES, {
         years,
         profileMap,
-        isGrossMode
+        isGrossMode,
+        todayIso: getWarsawTodayIso()
       }),
       skipMeetingsExec
         ? Promise.resolve([])
@@ -1045,7 +1046,8 @@ class FinancialSubledgersRC extends ResourceController {
         const computed = await loadOrComputeSectionsAcrossYearsCached(ddb, DDB_TABLES, {
           years: candidateYears.length > 0 ? candidateYears : [year],
           profileMap,
-          isGrossMode
+          isGrossMode,
+          todayIso: getWarsawTodayIso()
         });
         const yearSections = computed.filter((s) => s.year === year);
         return yearSections.length > 0 ? yearSections : this.mergeSectionProfiles(items || [], profileMap);
@@ -1521,6 +1523,10 @@ class FinancialSubledgersRC extends ResourceController {
         Item: JSON.parse(JSON.stringify(profile))
       });
 
+      delete record.issuedDocsCount;
+      delete record.issuedDocsPendingDeadlines;
+      delete record.overdueIssuedDocsCount;
+      delete record.overdueIssuedDocsAmountPln;
       record.updatedAt = new Date().toISOString();
       await ddb.put({
         TableName: DDB_TABLES.subledgers,
@@ -1651,12 +1657,6 @@ class FinancialSubledgersRC extends ResourceController {
       comp.compensationDate = getCompensationEffectiveDate(comp) || comp.compensationDate;
       const updatedAt = new Date().toISOString();
       const prevComp = existing && existing.subledgerType === 'compensations' ? new DocumentCompensationRecord(existing) : null;
-      const plainComp = {
-        ...record,
-        ...JSON.parse(JSON.stringify(comp)),
-        subledgerType: 'compensations',
-        updatedAt
-      };
       try {
         await syncCompensationToDocuments(ddb, DDB_TABLES, prevComp, comp, {
           configurations: this.configurations
@@ -1667,6 +1667,13 @@ class FinancialSubledgersRC extends ResourceController {
         }
         throw err;
       }
+      comp.compensationDate = getCompensationEffectiveDate(comp) || comp.compensationDate;
+      const plainComp = {
+        ...record,
+        ...JSON.parse(JSON.stringify(comp)),
+        subledgerType: 'compensations',
+        updatedAt
+      };
       await ddb.put({
         TableName: DDB_TABLES.subledgers,
         Item: plainComp

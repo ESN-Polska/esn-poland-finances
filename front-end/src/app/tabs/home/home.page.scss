@@ -319,11 +319,27 @@
     align-items: center;
     margin: 0 0 16px 4px;
 
+    .sectionTitleGroup {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
     .sectionTitle {
       font-size: 1.2rem;
       font-weight: 700;
       color: var(--text-dark);
       margin: 0;
+    }
+
+    .statsCountPill {
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(0, 174, 239, 0.14);
+      color: #0284c7;
+      font-variant-numeric: tabular-nums;
     }
 
     .refreshStatsBtn {
@@ -382,6 +398,8 @@
     .accessedUsersList {
       background: transparent;
       padding: 0;
+      max-height: 460px;
+      overflow-y: auto;
 
       .userItem {
         --background: transparent;
@@ -499,6 +517,30 @@
             display: none;
           }
         }
+      }
+    }
+
+    .statsFooterBar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding-top: 10px;
+      margin-top: 6px;
+      border-top: 1px solid var(--border-color, #e2e8f0);
+
+      .statsShownInfo {
+        font-size: 0.78rem;
+        color: var(--text-medium);
+      }
+
+      .showMoreBtn {
+        margin: 0;
+        font-weight: 600;
+        --padding-start: 6px;
+        --padding-end: 6px;
+        height: 28px;
       }
     }
   }
@@ -872,6 +914,15 @@ body.dark {
     border: none !important;
     outline: none !important;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  }
+
+  .statisticsSection .sectionHeader .statsCountPill {
+    background: rgba(56, 189, 248, 0.18);
+    color: #38bdf8;
+  }
+
+  .statisticsSection .statisticsCard .statsFooterBar {
+    border-top-color: rgba(255, 255, 255, 0.08);
   }
 
   .userItem {

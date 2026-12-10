@@ -24,6 +24,7 @@ import { TransactionOptionsModalComponent } from './modals/transaction-options-m
 import { TransactionPickerModalComponent } from './modals/transaction-picker-modal/transaction-picker-modal.component';
 import { SectionEditModalComponent } from './modals/section-edit-modal/section-edit-modal.component';
 import { FiscalDailyReportModalComponent } from './modals/fiscal-daily-report-modal/fiscal-daily-report-modal.component';
+import { DocumentScannerModalComponent } from './modals/document-scanner-modal/document-scanner-modal.component';
 import { TransferEditModalComponent } from './modals/transfer-edit-modal/transfer-edit-modal.component';
 import { SubBudgetEditModalComponent } from './modals/sub-budget-edit-modal/sub-budget-edit-modal.component';
 import { SubBudgetFolderModalComponent } from './modals/sub-budget-folder-modal/sub-budget-folder-modal.component';
@@ -37,6 +38,7 @@ import { BudgetLineDetailsModalComponent } from './modals/budget-line-details-mo
 // Subtabs
 import { SummarySubtabComponent } from './subtabs/summary/summary-subtab.component';
 import { BudgetSubtabComponent } from './subtabs/budget/budget-subtab.component';
+import { CodeLinksSubtabComponent } from './subtabs/code-links/code-links-subtab.component';
 import { DocumentsSubtabComponent } from './subtabs/documents/documents-subtab.component';
 import { FiscalSubtabComponent } from './subtabs/fiscal/fiscal-subtab.component';
 import { TransactionsSubtabComponent } from './subtabs/transactions/transactions-subtab.component';
@@ -79,6 +81,7 @@ import { ProtectedAttachmentDirective } from '../../common/protected-attachment.
     TransactionPickerModalComponent,
     SectionEditModalComponent,
     FiscalDailyReportModalComponent,
+    DocumentScannerModalComponent,
     TransferEditModalComponent,
     SubBudgetEditModalComponent,
     SubBudgetFolderModalComponent,
@@ -90,6 +93,7 @@ import { ProtectedAttachmentDirective } from '../../common/protected-attachment.
     BudgetLineDetailsModalComponent,
     SummarySubtabComponent,
     BudgetSubtabComponent,
+    CodeLinksSubtabComponent,
     DocumentsSubtabComponent,
     FiscalSubtabComponent,
     TransactionsSubtabComponent,

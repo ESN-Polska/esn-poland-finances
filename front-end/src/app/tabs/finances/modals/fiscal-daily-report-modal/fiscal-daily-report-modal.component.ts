@@ -1,4 +1,5 @@
-import { Component, DestroyRef, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { Component, DestroyRef, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AlertController, ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import {
@@ -6,18 +7,31 @@ import {
   FiscalDailyReport,
   FiscalLinkedTransaction
 } from '@models/fiscal-report.model';
-import { DocumentCodeAllocation } from '@models/accounting-document.model';
+import { DocumentAttachmentItem, DocumentCodeAllocation, DocumentOcrToken } from '@models/accounting-document.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { FinancesService } from '../../../../services/finances.service';
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
+import { MediaService } from '../../../../common/media.service';
+import { openDocumentScannerModal } from '../document-scanner-modal/document-scanner.helper';
 import { AppService } from '../../../../app.service';
 import { formatLocaleNumber, parseLocaleNumber } from '../../../../utils/number-utils';
+import {
+  OcrFieldUndoTracker,
+  areOcrFieldValuesEqual
+} from '../../utils/ocr-undo.util';
 import {
   extractOcrAmount,
   extractOcrIsoDate,
   mergeOcrTextValue,
   OcrTargetFieldKind
 } from '@models/ocr-field-parser.util';
+import {
+  extractFiscalIsoDate,
+  extractFiscalReportsFromOcrTokens,
+  normalizeFiscalReportNumberKey,
+  ParsedFiscalDailyEntry,
+  parseThermalDecimalAmount
+} from '@models/fiscal-ocr-parser.util';
 import {
   FinancesDrawerEditor,
   closeModalOnEntityDeleted,
@@ -48,7 +62,7 @@ const FISCAL_OCR_FIELD_META: Record<FiscalOcrFieldKey, { labelKey: string; kind:
   templateUrl: './fiscal-daily-report-modal.component.html',
   styleUrls: ['./fiscal-daily-report-modal.component.scss']
 })
-export class FiscalDailyReportModalComponent implements OnInit, OnChanges, FinancesDrawerEditor {
+export class FiscalDailyReportModalComponent implements OnInit, OnChanges, OnDestroy, FinancesDrawerEditor {
   private destroyRef = inject(DestroyRef);
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
@@ -56,8 +70,10 @@ export class FiscalDailyReportModalComponent implements OnInit, OnChanges, Finan
   private alertCtrl = inject(AlertController);
   private financesService = inject(FinancesService);
   private navService = inject(FinancesNavigationService);
+  private mediaService = inject(MediaService);
   public app = inject(AppService);
   private translate = inject(TranslateService);
+  private uploadTracker = this.mediaService.createSessionUploadTracker();
 
   @Input() monthReport!: FiscalMonthlyReport;
   @Input() dailyReport?: FiscalDailyReport;
@@ -73,6 +89,8 @@ export class FiscalDailyReportModalComponent implements OnInit, OnChanges, Finan
   @Output() navigateReport = new EventEmitter<'PREV' | 'NEXT'>();
   @Output() savedReport = new EventEmitter<{ savedReport: FiscalMonthlyReport; savedDailyId: string }>();
   @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean }>();
+  @Output() attachmentUpdated = new EventEmitter<DocumentAttachmentItem | undefined>();
+  @Output() openTransactionRequested = new EventEmitter<{ txId: string; year?: number }>();
 
   public isNew: boolean = true;
   public reportNumber: string = '';
@@ -81,14 +99,20 @@ export class FiscalDailyReportModalComponent implements OnInit, OnChanges, Finan
   public grossInput: string = '';
   public vatInput: string = '';
   public notes: string = '';
+  public reportAttachment?: DocumentAttachmentItem;
+  public isUploading: boolean = false;
+  public isRunningDailyOcr: boolean = false;
   public linkedTransactions: FiscalLinkedTransaction[] = [];
   public codeAllocations: Partial<DocumentCodeAllocation>[] = [];
   public availableTransactions: BankTransactionRecord[] = [];
   public saving: boolean = false;
   public activeOcrFieldKey: FiscalOcrFieldKey | null = null;
   private lastFocusedOcrEl: HTMLInputElement | HTMLTextAreaElement | null = null;
+  private readonly ocrUndo = new OcrFieldUndoTracker();
   private initialSnapshot: string = '';
   private loadedYear?: number;
+  private loadedTxEpoch: number | null = null;
+  private prereqLoadSeq: number = 0;
 
   private printDateManuallyEdited: boolean = false;
   private prerequisitesPromise?: Promise<void>;
@@ -105,24 +129,44 @@ export class FiscalDailyReportModalComponent implements OnInit, OnChanges, Finan
         ev.kind === 'FISCAL_DAILY_REPORT' &&
         Boolean(this.dailyReport?.id) &&
         ev.id === this.dailyReport!.id &&
-        (!ev.parentId || ev.parentId === this.monthReport?.id)
+        (!ev.parentId || ev.parentId === this.monthReport?.id),
+      () => this.uploadTracker.cleanupAll()
     );
+    this.financesService.portalContextsDirty$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        if (this.saving || !this.monthReport?.year) return;
+        const currTxEpoch = this.financesService.getDomainEpoch('TRANSACTIONS');
+        if (this.loadedYear !== this.monthReport.year || this.loadedTxEpoch !== currTxEpoch) {
+          this.prerequisitesPromise = this.loadPrerequisites();
+        }
+      });
   }
 
   ngOnChanges(changes: SimpleChanges): void {
+    const monthIdChanged =
+      changes['monthReport'] &&
+      !changes['monthReport'].firstChange &&
+      changes['monthReport'].previousValue?.id !== changes['monthReport'].currentValue?.id;
     if (
       (changes['dailyReport'] && !changes['dailyReport'].firstChange) ||
-      (changes['monthReport'] && !changes['monthReport'].firstChange) ||
-      (changes['dailyIndex'] && !changes['dailyIndex'].firstChange)
+      (changes['dailyIndex'] && !changes['dailyIndex'].firstChange) ||
+      monthIdChanged
     ) {
       this.initFromInputs();
     }
   }
 
+  ngOnDestroy(): void {
+    this.uploadTracker.destroy();
+  }
+
   private initFromInputs(): void {
     if (!this.monthReport) return;
+    this.uploadTracker.cleanupAll();
     this.activeOcrFieldKey = null;
     this.lastFocusedOcrEl = null;
+    this.ocrUndo.clear();
 
     if (this.dailyReport) {
       this.isNew = false;
@@ -133,6 +177,9 @@ export class FiscalDailyReportModalComponent implements OnInit, OnChanges, Finan
       this.grossInput = this.formatEditableNumber(this.dailyReport.grossAmount);
       this.vatInput = this.formatEditableNumber(this.dailyReport.vatAmount);
       this.notes = this.dailyReport.notes || '';
+      this.reportAttachment = this.dailyReport.reportAttachment
+        ? { ...this.dailyReport.reportAttachment }
+        : undefined;
       this.linkedTransactions = (this.dailyReport.linkedTransactions || []).map((lt) => ({ ...lt }));
 
       const rawAllocs = this.dailyReport.codeAllocations || [];
@@ -170,13 +217,16 @@ export class FiscalDailyReportModalComponent implements OnInit, OnChanges, Finan
       this.grossInput = '';
       this.vatInput = '';
       this.notes = '';
+      this.reportAttachment = undefined;
       this.linkedTransactions = [];
       this.codeAllocations = [{ code: '', allocatedGrossAmount: 0, allocatedNetAmount: 0 }];
       this.lastSyncedSingleAllocAmount = 0;
     }
 
+    this.attachmentUpdated.emit(this.reportAttachment);
     this.initialSnapshot = this.buildSnapshot();
-    if (this.loadedYear !== this.monthReport.year) {
+    const currTxEpoch = this.financesService.getDomainEpoch('TRANSACTIONS');
+    if (this.loadedYear !== this.monthReport.year || this.loadedTxEpoch !== currTxEpoch) {
       this.prerequisitesPromise = this.loadPrerequisites();
     }
   }
@@ -188,6 +238,7 @@ export class FiscalDailyReportModalComponent implements OnInit, OnChanges, Finan
       printDate: this.printDate || '',
       grossInput: (this.grossInput || '').trim(),
       vatInput: (this.vatInput || '').trim(),
+      attachmentKey: this.reportAttachment?.s3Key || this.reportAttachment?.url || '',
       notes: (this.notes || '').trim(),
       linkedTransactions: (this.linkedTransactions || []).map((lt) => ({
         txId: lt.txId,
@@ -238,37 +289,95 @@ export class FiscalDailyReportModalComponent implements OnInit, OnChanges, Finan
     this.lastFocusedOcrEl = null;
   }
 
+  public onFormKeyDown(event: KeyboardEvent): void {
+    this.ocrUndo.handleKeydown(event);
+  }
+
   public async applyOcrClickedText(rawText: string, append: boolean = false): Promise<void> {
     if (!this.canEdit || !this.activeOcrFieldKey) {
       await copyOcrTextToClipboard(rawText, this.toastCtrl, this.translate);
       return;
     }
     const key = this.activeOcrFieldKey;
+    const targetEl = this.lastFocusedOcrEl;
 
     const meta = FISCAL_OCR_FIELD_META[key];
     if (meta.kind === 'date') {
-      const iso = extractOcrIsoDate(rawText);
+      const iso = extractFiscalIsoDate(rawText) || extractOcrIsoDate(rawText);
       if (!iso) {
         await this.showWarning('FINANCES.DOCUMENTS.OCR_UNABLE_PARSE_DATE', { text: rawText });
         return;
       }
       if (key === 'saleDate') {
+        const prevSaleDate = this.saleDate;
+        const prevPrintDate = this.printDate;
+        const prevManual = this.printDateManuallyEdited;
         this.onSaleDateChange(iso);
+        if (!areOcrFieldValuesEqual(prevSaleDate, iso)) {
+          this.ocrUndo.push({
+            fieldId: key,
+            targetEl,
+            isCurrentValueApplied: () => areOcrFieldValuesEqual(this.saleDate, iso),
+            undo: () => {
+              this.saleDate = prevSaleDate;
+              this.printDate = prevPrintDate;
+              this.printDateManuallyEdited = prevManual;
+            }
+          });
+        }
       } else if (key === 'printDate') {
+        const prevPrintDate = this.printDate;
+        const prevManual = this.printDateManuallyEdited;
         this.onPrintDateChange(iso);
+        if (!areOcrFieldValuesEqual(prevPrintDate, iso)) {
+          this.ocrUndo.push({
+            fieldId: key,
+            targetEl,
+            isCurrentValueApplied: () => areOcrFieldValuesEqual(this.printDate, iso),
+            undo: () => {
+              this.printDate = prevPrintDate;
+              this.printDateManuallyEdited = prevManual;
+            }
+          });
+        }
       }
     } else if (meta.kind === 'amount') {
-      const amt = extractOcrAmount(rawText);
+      const amt = parseThermalDecimalAmount(rawText) ?? extractOcrAmount(rawText);
       if (amt === null) {
         await this.showWarning('FINANCES.DOCUMENTS.OCR_UNABLE_PARSE_AMOUNT', { text: rawText });
         return;
       }
       if (key === 'grossInput' || key === 'vatInput') {
-        this[key] = this.formatEditableNumber(amt);
+        const prevVal = this[key];
+        const nextVal = this.formatEditableNumber(amt);
+        this[key] = nextVal;
         this.onAmountsChange();
+        if (!areOcrFieldValuesEqual(prevVal, nextVal)) {
+          this.ocrUndo.push({
+            fieldId: key,
+            targetEl,
+            isCurrentValueApplied: () => areOcrFieldValuesEqual(this[key], nextVal),
+            undo: () => {
+              this[key] = prevVal;
+              this.onAmountsChange();
+            }
+          });
+        }
       }
     } else if (key === 'reportNumber' || key === 'notes') {
-      this[key] = mergeOcrTextValue(this[key], rawText, append);
+      const prevVal = this[key];
+      const nextVal = mergeOcrTextValue(prevVal, rawText, append);
+      this[key] = nextVal;
+      if (!areOcrFieldValuesEqual(prevVal, nextVal)) {
+        this.ocrUndo.push({
+          fieldId: key,
+          targetEl,
+          isCurrentValueApplied: () => areOcrFieldValuesEqual(this[key], nextVal),
+          undo: () => {
+            this[key] = prevVal;
+          }
+        });
+      }
     }
 
     this.lastFocusedOcrEl?.focus();
@@ -276,10 +385,17 @@ export class FiscalDailyReportModalComponent implements OnInit, OnChanges, Finan
 
   private async loadPrerequisites(): Promise<void> {
     if (!this.monthReport?.year) return;
-    this.loadedYear = this.monthReport.year;
+    const targetYear = this.monthReport.year;
+    const seq = ++this.prereqLoadSeq;
+    const txEpochSnapshot = this.financesService.getDomainEpoch('TRANSACTIONS');
     try {
-      this.availableTransactions = await this.financesService.getTransactions(this.monthReport.year);
+      const txs = await this.financesService.getTransactions(targetYear);
+      if (seq !== this.prereqLoadSeq) return;
+      this.availableTransactions = txs;
+      this.loadedYear = targetYear;
+      this.loadedTxEpoch = txEpochSnapshot;
     } catch {
+      if (seq !== this.prereqLoadSeq) return;
       this.availableTransactions = [];
     }
   }
@@ -425,17 +541,245 @@ export class FiscalDailyReportModalComponent implements OnInit, OnChanges, Finan
     this.linkedTransactions.splice(index, 1);
   }
 
+  public get hasAnyPreviewAttachment(): boolean {
+    return Boolean(this.hasMonthAttachment || this.reportAttachment?.url || this.reportAttachment?.s3Key);
+  }
+
+  public async onFileSelected(event: any): Promise<void> {
+    const file: File | undefined = event?.target?.files?.[0];
+    if (event?.target) {
+      event.target.value = '';
+    }
+    if (!file) return;
+    await this.uploadAttachmentFile(file);
+  }
+
+  public async scanToPdf(): Promise<void> {
+    if (!this.canEdit || this.isUploading) return;
+    const dateStr = this.saleDate || this.printDate || new Date().toISOString().substring(0, 10);
+    const numPart = (this.reportNumber || '').trim().replace(/[\\/:*?"<>|]/g, '_');
+    const defaultName = ['raport_dobowy', numPart, dateStr].filter(Boolean).join('_') + '.pdf';
+    const file = await openDocumentScannerModal(this.modalCtrl, defaultName);
+    if (file) {
+      await this.uploadAttachmentFile(file);
+    }
+  }
+
+  public async uploadAttachmentFile(file: File): Promise<void> {
+    if (!this.canEdit || !file) return;
+    const ext = file.name.split('.').pop()?.toLowerCase() || '';
+    const allowedExts = ['pdf', 'png', 'jpg', 'jpeg'];
+    const allowedMimes = ['application/pdf', 'image/png', 'image/jpeg'];
+    if (!allowedExts.includes(ext) && !allowedMimes.includes(file.type)) {
+      await this.showWarning('FINANCES.FISCAL.INVALID_ATTACHMENT_TYPE');
+      return;
+    }
+
+    this.isUploading = true;
+    try {
+      const uploadRes = await this.mediaService.uploadDocument(file);
+      this.uploadTracker.release(this.reportAttachment?.s3Key);
+      this.uploadTracker.track(uploadRes.s3Key);
+      this.reportAttachment = {
+        fileId: uploadRes.id,
+        fileName: file.name,
+        name: file.name,
+        fileSize: file.size,
+        contentType: file.type || (ext === 'pdf' ? 'application/pdf' : `image/${ext === 'jpg' ? 'jpeg' : ext}`),
+        url: uploadRes.url,
+        s3Key: uploadRes.s3Key,
+        uploadedAt: new Date().toISOString()
+      };
+      this.attachmentUpdated.emit(this.reportAttachment);
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.DOCUMENTS.UPLOAD_SUCCESS'),
+        duration: 2000,
+        color: 'success'
+      });
+      await toast.present();
+    } catch (err: any) {
+      const toast = await this.toastCtrl.create({
+        message: err?.message || this.translate.instant('FINANCES.DOCUMENTS.UPLOAD_ERROR'),
+        duration: 3500,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      this.isUploading = false;
+    }
+  }
+
+  public removeAttachment(): void {
+    if (!this.canEdit) return;
+    const prevKey = this.reportAttachment?.s3Key;
+    this.reportAttachment = undefined;
+    this.uploadTracker.release(prevKey);
+    this.attachmentUpdated.emit(undefined);
+  }
+
+  public markAttachmentOcrCached(s3Key: string, ocrS3Key: string): void {
+    if (!s3Key || !ocrS3Key) return;
+    if (this.reportAttachment?.s3Key === s3Key) {
+      this.reportAttachment.ocrS3Key = ocrS3Key;
+    }
+  }
+
+  public async analyzeDailyAttachmentOcr(): Promise<void> {
+    const att = this.reportAttachment;
+    if (!this.canEdit || !att?.s3Key || this.isRunningDailyOcr) return;
+    this.isRunningDailyOcr = true;
+    try {
+      const res = await this.financesService.runAttachmentOcr({
+        s3Key: att.s3Key,
+        fileId: att.fileId,
+        fileName: att.fileName || att.name,
+        contentType: att.contentType
+      });
+      if (res.ocrS3Key) {
+        att.ocrS3Key = res.ocrS3Key;
+      }
+      await this.applyOcrAutoFill(res.tokens || []);
+    } catch (err: any) {
+      const toast = await this.toastCtrl.create({
+        message: err?.message || this.translate.instant('FINANCES.DOCUMENTS.OCR_ERROR'),
+        duration: 3500,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      this.isRunningDailyOcr = false;
+    }
+  }
+
+  public async applyOcrAutoFill(tokens: DocumentOcrToken[]): Promise<void> {
+    if (!this.canEdit || !tokens?.length) return;
+
+    const parsed = extractFiscalReportsFromOcrTokens(tokens, {
+      fallbackYear: this.monthReport?.year
+    });
+    const entries = parsed.dailyEntries || [];
+    if (entries.length === 0) {
+      await this.showWarning('FINANCES.FISCAL.OCR_NO_FISCAL_DATA');
+      return;
+    }
+
+    let selected: ParsedFiscalDailyEntry | undefined;
+    if (entries.length === 1) {
+      selected = entries[0];
+    } else {
+      const normCurrentNo = normalizeFiscalReportNumberKey(this.reportNumber);
+      if (normCurrentNo) {
+        selected = entries.find((e) => normalizeFiscalReportNumberKey(e.reportNumber) === normCurrentNo);
+      }
+      if (!selected && !this.isNew) {
+        const dateMatches = entries.filter(
+          (e) => (this.printDate && e.printDate === this.printDate) || (this.saleDate && e.saleDate === this.saleDate)
+        );
+        if (dateMatches.length === 1) {
+          selected = dateMatches[0];
+        }
+      }
+      if (!selected) {
+        selected = await this.pickFiscalEntryFromList(entries);
+      }
+    }
+
+    if (!selected) return;
+    this.applyParsedFiscalEntry(selected);
+    const toast = await this.toastCtrl.create({
+      message: this.translate.instant('FINANCES.FISCAL.OCR_FILL_SUCCESS'),
+      duration: 2200,
+      color: 'success'
+    });
+    await toast.present();
+  }
+
+  private async pickFiscalEntryFromList(entries: ParsedFiscalDailyEntry[]): Promise<ParsedFiscalDailyEntry | undefined> {
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (val?: ParsedFiscalDailyEntry) => {
+        if (!settled) {
+          settled = true;
+          resolve(val);
+        }
+      };
+
+      void this.alertCtrl
+        .create({
+          header: this.translate.instant('FINANCES.FISCAL.OCR_PICK_DAILY_TITLE'),
+          subHeader: this.translate.instant('FINANCES.FISCAL.OCR_PICK_DAILY_SUB'),
+          inputs: entries.map((e, idx) => {
+            const numLabel = e.reportNumber ? `Nr ${e.reportNumber}` : `#${idx + 1}`;
+            const dateLabel = e.printDate || e.saleDate || '';
+            const amtLabel =
+              e.grossAmount !== undefined ? `${this.formatEditableNumber(e.grossAmount)} PLN` : '';
+            const vatLabel =
+              e.vatAmount !== undefined ? `VAT ${this.formatEditableNumber(e.vatAmount)}` : '';
+            return {
+              type: 'radio' as const,
+              label: [numLabel, dateLabel, amtLabel, vatLabel].filter(Boolean).join(' • '),
+              value: idx,
+              checked: idx === 0
+            };
+          }),
+          buttons: [
+            {
+              text: this.translate.instant('COMMON.CANCEL'),
+              role: 'cancel',
+              handler: () => done(undefined)
+            },
+            {
+              text: this.translate.instant('FINANCES.FISCAL.OCR_FILL_BTN'),
+              handler: (selectedIdx: number) => done(entries[selectedIdx] || entries[0])
+            }
+          ]
+        })
+        .then((alert) => {
+          void alert.present();
+        });
+    });
+  }
+
+  private applyParsedFiscalEntry(entry: ParsedFiscalDailyEntry): void {
+    if (entry.reportNumber) {
+      this.reportNumber = entry.reportNumber;
+    }
+    if (entry.saleDate) {
+      this.saleDate = entry.saleDate;
+    }
+    if (entry.printDate) {
+      this.printDate = entry.printDate;
+      this.printDateManuallyEdited = true;
+    } else if (entry.saleDate && !this.printDateManuallyEdited) {
+      this.printDate = entry.saleDate;
+    }
+    if (entry.grossAmount !== undefined) {
+      this.grossInput = this.formatEditableNumber(entry.grossAmount);
+    }
+    if (entry.vatAmount !== undefined) {
+      this.vatInput = this.formatEditableNumber(entry.vatAmount);
+    } else if (entry.grossAmount !== undefined && entry.netAmount !== undefined) {
+      const derivedVat = Math.max(0, Math.round((entry.grossAmount - entry.netAmount) * 100) / 100);
+      this.vatInput = this.formatEditableNumber(derivedVat);
+    }
+    this.onAmountsChange();
+  }
+
   public async jumpToTransaction(lt: FiscalLinkedTransaction, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
     if (!lt?.txId) return;
+    const parsedYear = lt.date && /^\d{4}/.test(lt.date) ? Number(lt.date.substring(0, 4)) : NaN;
+    const targetYear = !isNaN(parsedYear) && parsedYear >= 2000 ? parsedYear : this.monthReport.year;
     if (this.embeddedMode) {
       const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this);
       if (!canContinue) return;
+      if (this.openTransactionRequested.observed) {
+        this.openTransactionRequested.emit({ txId: lt.txId, year: targetYear });
+        return;
+      }
     } else {
       await this.modalCtrl.dismiss(null, 'cancel');
     }
-    const parsedYear = lt.date && /^\d{4}/.test(lt.date) ? Number(lt.date.substring(0, 4)) : NaN;
-    const targetYear = !isNaN(parsedYear) && parsedYear >= 2000 ? parsedYear : this.monthReport.year;
     this.navService.jumpToTransaction(lt.txId, targetYear, { openEditor: true });
   }
 
@@ -548,6 +892,11 @@ export class FiscalDailyReportModalComponent implements OnInit, OnChanges, Finan
         paidAmount: this.totalPaidAmount,
         notes: this.notes.trim()
       };
+      if (this.reportAttachment) {
+        updatedDaily.reportAttachment = { ...this.reportAttachment };
+      } else {
+        delete updatedDaily.reportAttachment;
+      }
       delete (updatedDaily as any).linkedBudgetCode;
       delete (updatedDaily as any).printoutCode;
 
@@ -567,9 +916,13 @@ export class FiscalDailyReportModalComponent implements OnInit, OnChanges, Finan
 
       updatedReport.recalculateMonthlyTotals();
       const savedReport = await this.financesService.saveFiscalReport(updatedReport);
+      const savedDaily = savedReport.dailyReports?.find((d) => d.id === updatedDaily.id) || updatedDaily;
+      this.uploadTracker.markSaved([savedDaily.reportAttachment?.s3Key || this.reportAttachment?.s3Key]);
       const wasNew = this.isNew;
       this.monthReport = savedReport;
-      this.dailyReport = savedReport.dailyReports?.find((d) => d.id === updatedDaily.id) || updatedDaily;
+      this.dailyReport = savedDaily;
+      this.reportAttachment = savedDaily.reportAttachment ? { ...savedDaily.reportAttachment } : undefined;
+      this.attachmentUpdated.emit(this.reportAttachment);
       this.isNew = false;
       this.initialSnapshot = this.buildSnapshot();
 
@@ -609,6 +962,7 @@ export class FiscalDailyReportModalComponent implements OnInit, OnChanges, Finan
   }
 
   public dismiss(): void {
+    this.uploadTracker.cleanupAll();
     if (this.embeddedMode) {
       this.closedPanel.emit({});
     } else {

@@ -821,18 +821,23 @@ export class AnnualBudget extends Resource {
   }
 
   /**
-   * Recalculates all section, category, and budget totals, variances, and percentages
+   * Recalculates hierarchical numbering, planned/actual totals, variances, and percentages for a category tree.
    */
-  recalculateTotals(): void {
-    assignBudgetHierarchicalNumbers(this.categories);
+  public recalculateCategoryListTotals(categories: DynamicBudgetCategory[]): {
+    revPlanned: number;
+    revActual: number;
+    expPlanned: number;
+    expActual: number;
+  } {
+    assignBudgetHierarchicalNumbers(categories);
 
-    let revBudget = 0;
+    let revPlanned = 0;
     let revActual = 0;
-    let expBudget = 0;
+    let expPlanned = 0;
     let expActual = 0;
 
-    for (let cIdx = 0; cIdx < (this.categories || []).length; cIdx++) {
-      const cat = this.categories[cIdx];
+    for (let cIdx = 0; cIdx < (categories || []).length; cIdx++) {
+      const cat = categories[cIdx];
       cat.number = cIdx + 1;
       cat.displayOrder = cIdx;
 
@@ -890,19 +895,32 @@ export class AnnualBudget extends Resource {
           ? Math.round((cat.actualNetResult / cat.plannedNetResult) * 10000) / 100
           : undefined;
 
-      revBudget += catRevPlanned;
+      revPlanned += catRevPlanned;
       revActual += catRevActual;
-      expBudget += catExpPlanned;
+      expPlanned += catExpPlanned;
       expActual += catExpActual;
     }
 
-    this.totalBudgetedRevenue = revBudget;
-    this.totalBudgetedExpense = expBudget;
-    this.budgetedNetResult = revBudget - expBudget;
+    return { revPlanned, revActual, expPlanned, expActual };
+  }
 
-    this.totalActualRevenue = revActual;
-    this.totalActualExpense = expActual;
-    this.actualNetResult = revActual - expActual;
+  /**
+   * Recalculates all section, category, and budget totals, variances, and percentages
+   */
+  recalculateTotals(): void {
+    const totals = this.recalculateCategoryListTotals(this.categories || []);
+
+    this.totalBudgetedRevenue = totals.revPlanned;
+    this.totalBudgetedExpense = totals.expPlanned;
+    this.budgetedNetResult = totals.revPlanned - totals.expPlanned;
+
+    this.totalActualRevenue = totals.revActual;
+    this.totalActualExpense = totals.expActual;
+    this.actualNetResult = totals.revActual - totals.expActual;
+
+    if (this.draftAmendment?.draftCategories?.length) {
+      this.recalculateCategoryListTotals(this.draftAmendment.draftCategories);
+    }
   }
 
   /**

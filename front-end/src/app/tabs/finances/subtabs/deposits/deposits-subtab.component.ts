@@ -100,6 +100,7 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
       stateService: this.stateService,
       financesService: this.financesService,
       isLoading: () => this.loading,
+      canSilentReload: () => !this.isDesktopWorkspaceOpen || !this.drawerEditorRef?.hasUnsavedChanges(),
       onYearChanged: (year, prevYear) => {
         if (prevYear !== null) {
           this.saveViewState(prevYear);
@@ -197,6 +198,16 @@ export class DepositsSubtabComponent implements OnInit, OnDestroy {
       ]);
       if (seq !== this.loadSeq) return;
       this.deposits = this.sortDeposits(rows);
+      if (
+        this.isDesktopWorkspaceOpen &&
+        this.desktopActiveDeposit?.id &&
+        !this.drawerEditorRef?.hasUnsavedChanges()
+      ) {
+        const refreshed = this.deposits.find((d) => d.id === this.desktopActiveDeposit!.id);
+        if (refreshed) {
+          this.desktopActiveDeposit = refreshed;
+        }
+      }
       this.currentNbpRate = nbpRate;
       this.fallbackEurRate = Number(budget?.openingBalances?.eurExchangeRate) || 1;
       if (this.pendingTargetId) {

@@ -38,6 +38,7 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
   @Output() navigateAdvance = new EventEmitter<'PREV' | 'NEXT'>();
   @Output() savedAdvance = new EventEmitter<AdvanceRecord>();
   @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean }>();
+  @Output() openDocumentRequested = new EventEmitter<{ docId: string; year?: number }>();
 
   public isNew: boolean = true;
   public saving: boolean = false;
@@ -423,6 +424,10 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
     if (this.embeddedMode) {
       const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this);
       if (!canContinue) return;
+      if (this.openDocumentRequested.observed) {
+        this.openDocumentRequested.emit({ docId, year: this.year });
+        return;
+      }
     } else {
       await this.modalCtrl.dismiss();
     }

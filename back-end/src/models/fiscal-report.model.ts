@@ -31,7 +31,32 @@ export interface FiscalDailyReport {
   linkedTransactions?: FiscalLinkedTransaction[];
   paidAmount?: number;
   reconciledTransactionId?: string;
+  reportAttachment?: DocumentAttachmentItem;
   notes?: string;
+}
+
+function normalizeFiscalAttachment(raw: any): DocumentAttachmentItem | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const s3Key = String(raw.s3Key || '').trim();
+  const url = String(raw.url || '').trim();
+  if (!s3Key && !url && !raw.fileId && !raw.fileName && !raw.name) {
+    return undefined;
+  }
+  const fileName = String(raw.fileName || raw.name || '').trim() || 'attachment.pdf';
+  const ocrS3Key = raw.ocrS3Key ? String(raw.ocrS3Key).trim() : '';
+  const ocrUrl = raw.ocrUrl ? String(raw.ocrUrl).trim() : '';
+  return {
+    fileId: String(raw.fileId || '').trim(),
+    fileName,
+    name: fileName,
+    fileSize: Number(raw.fileSize) || 0,
+    contentType: String(raw.contentType || 'application/pdf').trim() || 'application/pdf',
+    s3Key,
+    url,
+    ...(ocrS3Key ? { ocrS3Key } : {}),
+    ...(ocrUrl ? { ocrUrl } : {}),
+    uploadedAt: String(raw.uploadedAt || new Date().toISOString()).trim() || new Date().toISOString()
+  };
 }
 
 export class FiscalMonthlyReport extends Resource {
@@ -119,21 +144,7 @@ export class FiscalMonthlyReport extends Resource {
     const parts = this.monthKey.split('-');
     this.monthNumber = parts.length > 1 ? parseInt(parts[1], 10) : 1;
 
-    if (x.reportAttachment) {
-      const fileName = this.clean(x.reportAttachment.fileName || x.reportAttachment.name, String);
-      this.reportAttachment = {
-        fileId: this.clean(x.reportAttachment.fileId, String),
-        fileName,
-        name: fileName,
-        fileSize: this.clean(x.reportAttachment.fileSize, Number, 0),
-        contentType: this.clean(x.reportAttachment.contentType, String, 'application/pdf'),
-        s3Key: this.clean(x.reportAttachment.s3Key, String),
-        url: this.clean(x.reportAttachment.url, String, ''),
-        uploadedAt: this.clean(x.reportAttachment.uploadedAt, String, new Date().toISOString())
-      };
-    } else {
-      this.reportAttachment = undefined;
-    }
+    this.reportAttachment = normalizeFiscalAttachment(x.reportAttachment);
 
     this.dailyReports = Array.isArray(x.dailyReports)
       ? x.dailyReports.map((dr: any, idx: number) => {
@@ -191,6 +202,8 @@ export class FiscalMonthlyReport extends Resource {
                 .filter((ca: DocumentCodeAllocation | null): ca is DocumentCodeAllocation => ca !== null)
             : [];
 
+          const drAttachment = normalizeFiscalAttachment(dr.reportAttachment);
+
           return {
             id: drId,
             monthReportId: this.clean(dr.monthReportId, String, this.id),
@@ -207,6 +220,7 @@ export class FiscalMonthlyReport extends Resource {
             linkedTransactions: drLinkedTxs,
             paidAmount: drPaidAmount,
             reconciledTransactionId: this.clean(dr.reconciledTransactionId, String, ''),
+            ...(drAttachment ? { reportAttachment: drAttachment } : {}),
             notes: this.clean(dr.notes, String, '')
           };
         })

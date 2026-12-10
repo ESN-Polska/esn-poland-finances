@@ -179,7 +179,6 @@ export function evaluateDocumentReconciliation(
 
   const isAdvance = doc.paymentOrigin === 'ADVANCE' && Boolean(doc.linkedAdvanceId || doc.advanceId);
   const isDelegation = doc.paymentOrigin === 'DELEGATION' && Boolean(doc.linkedDelegationId || doc.delegationId);
-  const isSubledgerSettled = isAdvance || isDelegation;
 
   const hasCorrectionGroup =
     Boolean(doc.correctionGroupId) && (doc.correctionGroupMembers?.length || 0) > 1;
@@ -187,17 +186,25 @@ export function evaluateDocumentReconciliation(
     hasCorrectionGroup && doc.groupTargetGrossAmount !== undefined
       ? round2(Number(doc.groupTargetGrossAmount) || 0)
       : grossAmount;
+  const fallbackPaidAmount = round2(
+    getSignedDocumentCashPaid(doc.documentType, doc.linkedTransactions) +
+      computeDocumentAdvancePaid(doc, compensatedAmount) +
+      (isDelegation ? Math.max(0, round2(grossAmount - compensatedAmount)) : 0) +
+      compensatedAmount
+  );
   const paidAmount =
     hasCorrectionGroup && doc.groupNetPaidAmount !== undefined
       ? round2(Number(doc.groupNetPaidAmount) || 0)
-      : round2(Number(doc.paidAmount) || 0);
+      : doc.paidAmount !== undefined && doc.paidAmount !== null && !isNaN(Number(doc.paidAmount))
+      ? round2(Number(doc.paidAmount) || 0)
+      : fallbackPaidAmount;
   const paymentDelta = round2(effectiveGrossAmount - paidAmount);
 
   let paymentDiscrepancy = false;
   let isPaymentMatched = false;
   let isPaymentPartial = false;
 
-  if (isSubledgerSettled) {
+  if (isDelegation) {
     isPaymentMatched = Math.abs(grossAmount) > 0;
   } else if (Math.abs(effectiveGrossAmount) <= ZERO_AMOUNT_TOLERANCE) {
     paymentDiscrepancy = Math.abs(paidAmount) > AMOUNT_TOLERANCE;
@@ -252,6 +259,30 @@ export function evaluateDocumentReconciliation(
   };
 }
 
+/**
+ * Computes the effective portion of a document covered by an advance,
+ * supporting partial advance splits alongside bank transactions and compensations.
+ */
+export function computeDocumentAdvancePaid(
+  doc: Partial<DocumentRecord>,
+  compensatedAmount?: number
+): number {
+  const isAdvanceOrigin =
+    doc.paymentOrigin === 'ADVANCE' && Boolean(doc.linkedAdvanceId || doc.advanceId);
+  if (!isAdvanceOrigin) return 0;
+  const grossAmount = round2(Number(doc.grossAmount) || 0);
+  const comp =
+    compensatedAmount !== undefined
+      ? round2(compensatedAmount)
+      : round2((doc.linkedCompensations || []).reduce((acc, c) => acc + (Number(c.amount) || 0), 0));
+  const remainingAfterComp = Math.max(0, round2(grossAmount - comp));
+  const rawAdvanceAmount = Number(doc.linkedAdvanceAmount) || 0;
+  if (rawAdvanceAmount > 0) {
+    return comp > 0 ? Math.min(rawAdvanceAmount, remainingAfterComp) : round2(rawAdvanceAmount);
+  }
+  return comp > 0 ? remainingAfterComp : grossAmount;
+}
+
 export interface DocumentPaymentSummary {
   compensatedAmount: number;
   paidAmount: number;
@@ -278,15 +309,8 @@ export function computeDocumentPaymentSummary(
     doc.paymentOrigin === 'ADVANCE' && Boolean(doc.linkedAdvanceId || doc.advanceId);
   const isDelegationOrigin =
     doc.paymentOrigin === 'DELEGATION' && Boolean(doc.linkedDelegationId || doc.delegationId);
-  const isSubledgerSettled = isAdvanceOrigin || isDelegationOrigin;
   const remainingAfterComp = Math.max(0, round2(grossAmount - compensatedAmount));
-  const advancePaid = isAdvanceOrigin
-    ? compensatedAmount > 0
-      ? doc.linkedAdvanceAmount && doc.linkedAdvanceAmount > 0
-        ? Math.min(Number(doc.linkedAdvanceAmount), remainingAfterComp)
-        : remainingAfterComp
-      : Number(doc.linkedAdvanceAmount) || grossAmount
-    : 0;
+  const advancePaid = computeDocumentAdvancePaid(doc, compensatedAmount);
   const delegationPaid = isDelegationOrigin
     ? compensatedAmount > 0
       ? remainingAfterComp
@@ -309,23 +333,24 @@ export function computeDocumentPaymentSummary(
 
   const paidMatchesTarget = Math.abs(effectivePaid - effectiveGrossAmount) <= AMOUNT_TOLERANCE;
   const isOverpaid =
-    !isSubledgerSettled &&
+    !isDelegationOrigin &&
     ((effectiveGrossAmount > 0 && effectivePaid > effectiveGrossAmount + AMOUNT_TOLERANCE) ||
       (effectiveGrossAmount < 0 && effectivePaid < effectiveGrossAmount - AMOUNT_TOLERANCE) ||
       (Math.abs(effectiveGrossAmount) <= ZERO_AMOUNT_TOLERANCE && Math.abs(effectivePaid) > AMOUNT_TOLERANCE));
-  const isAdvanceSettled = isAdvanceOrigin && Math.abs(grossAmount) > 0;
   const isDelegationSettled = isDelegationOrigin && Math.abs(grossAmount) > 0;
   const isZeroSettled =
-    !isSubledgerSettled &&
+    !isDelegationOrigin &&
     Math.abs(effectiveGrossAmount) <= ZERO_AMOUNT_TOLERANCE &&
     Math.abs(effectivePaid) <= AMOUNT_TOLERANCE;
 
   const hasSettlementEvidence =
-    (doc.linkedTransactions || []).length > 0 || compensatedAmount > 0 || hasGroup;
+    (doc.linkedTransactions || []).length > 0 ||
+    compensatedAmount > 0 ||
+    hasGroup ||
+    (isAdvanceOrigin && Math.abs(advancePaid) > ZERO_AMOUNT_TOLERANCE);
   const isPaid =
     (Math.abs(effectiveGrossAmount) > 0 && paidMatchesTarget && hasSettlementEvidence) ||
     isZeroSettled ||
-    isAdvanceSettled ||
     isDelegationSettled;
 
   let status: DocumentRecordStatus;

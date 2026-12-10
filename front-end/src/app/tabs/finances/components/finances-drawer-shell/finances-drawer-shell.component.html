@@ -10,7 +10,7 @@
       >
         <ion-icon name="arrow-back-outline"></ion-icon>
       </button>
-      <h4 class="drawerTitle">{{ title }}</h4>
+      <h4 class="drawerTitle" [title]="title">{{ title }}</h4>
       <span class="drawerBadgeChip" *ngIf="badge">{{ badge }}</span>
       <span class="dirtyIndicator" *ngIf="isDirty">• {{ 'FINANCES.DOCUMENTS.UNSAVED_BADGE' | translate }}</span>
     </div>
@@ -35,7 +35,7 @@
           [title]="'FINANCES.DOCUMENTS.WORKSPACE_SHOW_PREVIEW' | translate"
         >
           <ion-icon name="document-outline"></ion-icon>
-          <span>{{ 'FINANCES.DOCUMENTS.WORKSPACE_PANE_PREVIEW' | translate }}</span>
+          <span>{{ 'COMMON.PREVIEW' | translate }}</span>
         </button>
       </div>
 

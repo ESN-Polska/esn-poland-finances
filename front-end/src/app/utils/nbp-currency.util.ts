@@ -26,7 +26,7 @@ function toIsoDate(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
-function getWarsawTodayIso(): string {
+export function getWarsawTodayIso(): string {
   try {
     return new Intl.DateTimeFormat('en-CA', {
       timeZone: 'Europe/Warsaw',
