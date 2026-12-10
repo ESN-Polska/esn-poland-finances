@@ -551,3 +551,155 @@ body.dark {
     color: #38bdf8;
   }
 }
+
+@media (max-width: 767px) {
+  .scopedCard {
+    border-radius: 12px;
+  }
+
+  .scopedHeader {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .scopedTitleGroup {
+    flex: 1 1 100%;
+    gap: 8px;
+
+    h3 {
+      font-size: 0.92rem;
+    }
+
+    p {
+      font-size: 0.74rem;
+    }
+  }
+
+  .scopedControls {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+    gap: 8px;
+    justify-content: stretch;
+
+    .filterChip {
+      grid-column: 1 / -1;
+      justify-self: start;
+    }
+
+    .kindSelect {
+      width: 100%;
+      min-width: 0;
+      max-width: none;
+    }
+
+    .searchBox {
+      grid-column: 1 / -1;
+      width: 100%;
+
+      input {
+        width: 100%;
+        min-width: 0;
+      }
+    }
+  }
+
+  .tableWrapper {
+    overflow-x: visible;
+  }
+
+  .scopedTable {
+    thead {
+      display: none;
+    }
+
+    tbody {
+      display: flex;
+      flex-direction: column;
+    }
+
+    tbody tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 8px;
+      padding: 11px 12px;
+
+      td {
+        padding: 0;
+        border: none;
+        vertical-align: top;
+      }
+
+      td.colDate {
+        order: 1;
+        font-size: 0.75rem;
+      }
+
+      td.colType {
+        order: 2;
+      }
+
+      td.colCode {
+        order: 3;
+      }
+
+      td.colAmount {
+        order: 4;
+        margin-left: auto;
+        font-size: 0.88rem;
+      }
+
+      td.colFiles {
+        order: 5;
+
+        &:not(.hasFiles) {
+          display: none;
+        }
+      }
+
+      td.colTitle {
+        order: 6;
+        flex: 1 0 100%;
+        min-width: 0;
+
+        .titleRow {
+          font-size: 0.84rem;
+        }
+
+        .linkedTxList .linkedTxRow {
+          flex-wrap: wrap;
+
+          .ltTitle {
+            max-width: 100%;
+            white-space: normal;
+          }
+        }
+      }
+
+      td.colPayStatus {
+        order: 7;
+        flex: 1 0 100%;
+        white-space: normal;
+
+        .payStatusStack {
+          flex-direction: row;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: 6px 10px;
+        }
+      }
+
+      &.skeletonRow {
+        td {
+          padding: 0;
+        }
+
+        td.colFiles {
+          display: block;
+        }
+      }
+    }
+  }
+}

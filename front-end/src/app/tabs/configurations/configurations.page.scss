@@ -1088,3 +1088,171 @@ body.dark {
     font-family: monospace;
   }
 }
+
+.overdueReminderTextarea {
+  width: 100%;
+  margin-top: 6px;
+  font-family: 'JetBrains Mono', 'Fira Code', 'Roboto Mono', monospace;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  --padding-top: 10px;
+  --padding-bottom: 10px;
+  --padding-start: 10px;
+  --padding-end: 10px;
+  background: var(--ion-color-step-50, #f8fafc);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 8px;
+}
+
+.reminderActionsBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 16px 14px;
+
+  .reminderActionGroupLeft,
+  .reminderActionGroupRight {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
+
+.reminderSnippetsAccordion {
+  margin: 4px 16px 6px;
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 10px;
+  overflow: hidden;
+
+  .reminderSnippetsToggle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 14px;
+    background: var(--ion-color-step-50, #f8fafc);
+    border: none;
+    color: var(--text-dark, #0f172a);
+    font-size: 0.84rem;
+    font-weight: 700;
+    cursor: pointer;
+    text-align: left;
+
+    .toggleLeft {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+
+      ion-icon {
+        font-size: 1.05rem;
+        color: var(--ion-color-primary, #00aeef);
+      }
+    }
+  }
+
+  .reminderSnippetsBody {
+    border-top: 1px solid var(--border-color, #e2e8f0);
+    padding-bottom: 4px;
+
+    .reminderRefPairGrid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+
+      @media (max-width: 600px) {
+        grid-template-columns: 1fr;
+      }
+    }
+  }
+}
+
+.reminderPreviewBox {
+  margin: 0 16px 16px;
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 10px;
+  background: var(--ion-color-step-50, #f8fafc);
+  overflow: hidden;
+
+  .reminderPreviewHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border-color, #e2e8f0);
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--text-medium, #64748b);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+
+    .reminderPreviewSegment {
+      width: auto;
+      min-height: 28px;
+      --background: var(--bg-card, #ffffff);
+
+      ion-segment-button {
+        min-height: 26px;
+        font-size: 0.74rem;
+        --padding-start: 10px;
+        --padding-end: 10px;
+      }
+    }
+  }
+
+  .reminderPreviewPre {
+    margin: 0;
+    padding: 12px 14px;
+    font-family: inherit;
+    font-size: 0.84rem;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: var(--text-dark, #0f172a);
+  }
+}
+
+:host-context(body.dark),
+:host-context(.dark) {
+  .overdueReminderTextarea {
+    background: #252525;
+    border-color: rgba(255, 255, 255, 0.12);
+    color: #f1f5f9;
+  }
+
+  .reminderSnippetsAccordion {
+    border-color: rgba(255, 255, 255, 0.12);
+
+    .reminderSnippetsToggle {
+      background: #252525;
+      color: #f1f5f9;
+    }
+
+    .reminderSnippetsBody {
+      border-top-color: rgba(255, 255, 255, 0.1);
+    }
+  }
+
+  .reminderPreviewBox {
+    background: #252525;
+    border-color: rgba(255, 255, 255, 0.12);
+
+    .reminderPreviewHeader {
+      border-bottom-color: rgba(255, 255, 255, 0.1);
+      color: #94a3b8;
+
+      .reminderPreviewSegment {
+        --background: #1e1e1e;
+      }
+    }
+
+    .reminderPreviewPre {
+      color: #f1f5f9;
+    }
+  }
+}

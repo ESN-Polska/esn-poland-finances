@@ -65,7 +65,7 @@
       }
     }
 
-    .clearBtn {
+      .clearBtn {
       position: absolute;
       right: 12px;
       background: transparent;
@@ -75,6 +75,68 @@
       cursor: pointer;
       display: flex;
       align-items: center;
+    }
+  }
+
+  .overdueFilterChip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 38px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid var(--ion-color-step-200, #cbd5e1);
+    background: var(--ion-color-step-50, #f8fafc);
+    color: var(--ion-color-step-600, #475569);
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    white-space: nowrap;
+
+    ion-icon {
+      font-size: 1rem;
+    }
+
+    .chipCount {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 20px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      background: rgba(100, 116, 139, 0.12);
+      color: var(--ion-color-step-700, #334155);
+      font-variant-numeric: tabular-nums;
+    }
+
+    &.hasOverdue {
+      border-color: rgba(239, 68, 68, 0.35);
+      color: #b91c1c;
+
+      .chipCount {
+        background: rgba(239, 68, 68, 0.14);
+        color: #dc2626;
+      }
+    }
+
+    &:hover {
+      border-color: rgba(239, 68, 68, 0.55);
+      background: rgba(239, 68, 68, 0.06);
+    }
+
+    &.active {
+      background: #dc2626;
+      border-color: #dc2626;
+      color: #ffffff;
+
+      .chipCount {
+        background: rgba(255, 255, 255, 0.24);
+        color: #ffffff;
+      }
     }
   }
 
@@ -222,6 +284,15 @@
       background: var(--ion-color-step-50, #f8fafc);
     }
 
+    &.overdueRow {
+      background: rgba(239, 68, 68, 0.035);
+      box-shadow: inset 3px 0 0 #ef4444;
+
+      &:hover {
+        background: rgba(239, 68, 68, 0.075);
+      }
+    }
+
     &.expandedRow {
       background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.04);
       border-bottom-color: transparent;
@@ -268,6 +339,23 @@
             border-radius: 999px;
             background: rgba(0, 174, 239, 0.12);
             color: #0284c7;
+          }
+
+          .overdueDocsBadge {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            padding: 1px 8px;
+            border-radius: 999px;
+            background: rgba(239, 68, 68, 0.12);
+            color: #dc2626;
+            border: 1px solid rgba(239, 68, 68, 0.25);
+
+            ion-icon {
+              font-size: 0.85rem;
+            }
           }
         }
 
@@ -650,57 +738,70 @@
         }
       }
 
-      .ddLinkedTxList {
-        margin-top: 2px;
-        padding-left: 8px;
-        border-left: 2px solid rgba(0, 174, 239, 0.35);
-        display: flex;
-        flex-direction: column;
-        gap: 3px;
-
-        .ddLinkedTxRow {
-          display: flex;
-          align-items: center;
-          gap: 5px;
-          font-size: 0.72rem;
-          color: var(--ion-color-step-700, #334155);
-
-          ion-icon {
-            font-size: 0.82rem;
-            color: #0284c7;
-            flex-shrink: 0;
-          }
-
-          .ltDate {
-            color: var(--ion-color-step-500, #64748b);
-            white-space: nowrap;
-            font-variant-numeric: tabular-nums;
-          }
-
-          .ltTitle {
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-            flex: 1;
-            min-width: 0;
-          }
-
-          .ltAmount {
-            font-weight: 500;
-            font-size: 0.7rem;
-            color: var(--ion-color-step-500, #64748b);
-            white-space: nowrap;
-            font-variant-numeric: tabular-nums;
-            flex-shrink: 0;
-          }
-        }
-      }
-
       .ddEmpty {
         font-size: 0.78rem;
         color: var(--ion-color-step-400, #94a3b8);
         padding: 12px 8px;
         text-align: center;
+      }
+    }
+  }
+
+  .ddLinkedTxList {
+    margin-top: 2px;
+    padding-left: 8px;
+    border-left: 2px solid rgba(0, 174, 239, 0.35);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+
+    .ddLinkedTxRow {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.72rem;
+      color: var(--ion-color-step-700, #334155);
+
+      &.clickableLinkedTx {
+        cursor: pointer;
+        border-radius: 4px;
+        padding: 1px 4px;
+        margin: 0 -4px;
+        transition: background-color 0.15s ease, color 0.15s ease;
+
+        &:hover {
+          background: rgba(0, 174, 239, 0.08);
+          color: var(--ion-color-primary, #00aeef);
+        }
+      }
+
+      ion-icon {
+        font-size: 0.82rem;
+        color: #0284c7;
+        flex-shrink: 0;
+      }
+
+      .ltDate {
+        color: var(--ion-color-step-500, #64748b);
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .ltTitle {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        flex: 1;
+        min-width: 0;
+      }
+
+      .ltAmount {
+        font-weight: 500;
+        font-size: 0.7rem;
+        color: var(--ion-color-step-500, #64748b);
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+        flex-shrink: 0;
       }
     }
   }
@@ -736,6 +837,48 @@
         .docsIcon {
           font-size: 1.1rem;
           color: #16a34a;
+        }
+
+        .overdueDocsHeaderPill {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          font-size: 0.7rem;
+          font-weight: 700;
+          text-transform: none;
+          letter-spacing: 0;
+          padding: 2px 8px;
+          border-radius: 999px;
+          background: rgba(239, 68, 68, 0.12);
+          color: #dc2626;
+          border: 1px solid rgba(239, 68, 68, 0.25);
+        }
+      }
+
+      .ddIssuedDocsHeaderActions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .copyReminderHeaderBtn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        background: rgba(239, 68, 68, 0.08);
+        border: 1px solid rgba(239, 68, 68, 0.35);
+        color: #dc2626;
+        border-radius: 6px;
+        padding: 3px 9px;
+        font-size: 0.74rem;
+        font-weight: 700;
+        cursor: pointer;
+        transition: background 0.15s ease, border-color 0.15s ease;
+
+        &:hover {
+          background: rgba(239, 68, 68, 0.16);
+          border-color: #ef4444;
         }
       }
 
@@ -788,6 +931,7 @@
         display: flex;
         flex-direction: column;
         gap: 3px;
+        flex: 1;
         min-width: 0;
       }
 
@@ -830,11 +974,18 @@
         display: flex;
         flex-wrap: wrap;
         gap: 4px;
+
+        .overdueDueText {
+          color: #dc2626;
+          font-weight: 700;
+        }
       }
 
       .ddDocRight {
         display: flex;
         align-items: center;
+        flex-wrap: wrap;
+        justify-content: flex-end;
         gap: 8px;
         flex-shrink: 0;
 
@@ -875,6 +1026,26 @@
           background: rgba(0, 174, 239, 0.1);
           color: #0284c7;
           font-size: 0.95rem;
+        }
+
+        .ddDocReminderBtn {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 26px;
+          height: 26px;
+          border-radius: 6px;
+          border: 1px solid rgba(239, 68, 68, 0.28);
+          background: rgba(239, 68, 68, 0.1);
+          color: #dc2626;
+          font-size: 0.92rem;
+          cursor: pointer;
+          transition: background 0.15s ease, border-color 0.15s ease;
+
+          &:hover {
+            background: rgba(239, 68, 68, 0.2);
+            border-color: #ef4444;
+          }
         }
       }
     }
@@ -917,7 +1088,39 @@ body.dark {
     }
   }
 
-  .tableCard {
+    .toolbarCard .overdueFilterChip {
+      background: #252525;
+      border-color: rgba(255, 255, 255, 0.15);
+      color: #cbd5e1;
+
+      .chipCount {
+        background: rgba(148, 163, 184, 0.18);
+        color: #e2e8f0;
+      }
+
+      &.hasOverdue {
+        border-color: rgba(248, 113, 113, 0.45);
+        color: #fca5a5;
+
+        .chipCount {
+          background: rgba(239, 68, 68, 0.24);
+          color: #fca5a5;
+        }
+      }
+
+      &.active {
+        background: #dc2626;
+        border-color: #ef4444;
+        color: #ffffff;
+
+        .chipCount {
+          background: rgba(255, 255, 255, 0.25);
+          color: #ffffff;
+        }
+      }
+    }
+
+    .tableCard {
     background: #1e1e1e;
     border-color: rgba(255, 255, 255, 0.1);
   }
@@ -938,6 +1141,11 @@ body.dark {
 
       &:hover { background: var(--table-row-hover-bg, #282828); }
       &.inactiveRow { background: #181818; }
+      &.overdueRow {
+        background: rgba(239, 68, 68, 0.08);
+        box-shadow: inset 3px 0 0 #f87171;
+        &:hover { background: rgba(239, 68, 68, 0.13); }
+      }
       &.expandedRow { background: rgba(0, 174, 239, 0.08); }
 
       td.colSecName .nameWrapper {
@@ -945,6 +1153,11 @@ body.dark {
         .issuedDocsBadge {
           background: rgba(56, 189, 248, 0.18);
           color: #38bdf8;
+        }
+        .overdueDocsBadge {
+          background: rgba(239, 68, 68, 0.2);
+          color: #fca5a5;
+          border-color: rgba(248, 113, 113, 0.35);
         }
       }
       td.colSecName .sectionNipSubrow .miniNipTag {
@@ -1032,6 +1245,38 @@ body.dark {
       color: #fbbf24;
     }
 
+    .ddIssuedDocsCard .ddIssuedDocsHeader .ddIssuedDocsTitleGroup .overdueDocsHeaderPill {
+      background: rgba(239, 68, 68, 0.2);
+      color: #fca5a5;
+      border-color: rgba(248, 113, 113, 0.35);
+    }
+
+    .ddIssuedDocsCard .ddIssuedDocsHeader .copyReminderHeaderBtn {
+      background: rgba(239, 68, 68, 0.18);
+      color: #fca5a5;
+      border-color: rgba(248, 113, 113, 0.38);
+
+      &:hover {
+        background: rgba(239, 68, 68, 0.28);
+        border-color: #f87171;
+      }
+    }
+
+    .ddIssuedDocRow .ddDocRight .ddDocReminderBtn {
+      background: rgba(239, 68, 68, 0.18);
+      color: #fca5a5;
+      border-color: rgba(248, 113, 113, 0.35);
+
+      &:hover {
+        background: rgba(239, 68, 68, 0.28);
+        border-color: #f87171;
+      }
+    }
+
+    .ddIssuedDocsCard .ddIssuedDocsList .ddIssuedDocRow .ddDocMetaLine .overdueDueText {
+      color: #f87171;
+    }
+
     .ddDocFileLink {
       color: #38bdf8;
     }
@@ -1039,13 +1284,60 @@ body.dark {
     .ddLinkedTxList .ddLinkedTxRow {
       color: #cbd5e1;
 
+      &.clickableLinkedTx:hover {
+        background: rgba(56, 189, 248, 0.12);
+        color: #38bdf8;
+      }
+
       ion-icon {
         color: #38bdf8;
       }
 
+      .ltDate,
       .ltAmount {
         color: #94a3b8;
       }
     }
   }
+}
+
+.sectionsDrawerHost {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+
+  .sectionsDrawerBackBar {
+    display: flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-bottom: 1px solid var(--ion-color-step-150, #e2e8f0);
+    background: var(--ion-card-background, #ffffff);
+    flex-shrink: 0;
+
+    ion-button {
+      margin: 0;
+      --padding-start: 6px;
+      --padding-end: 8px;
+      font-weight: 600;
+    }
+  }
+
+  .drawerSwitchSlot {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+
+    > * {
+      flex: 1;
+      min-height: 0;
+      height: 100%;
+    }
+  }
+}
+
+:host-context(.dark-theme) .sectionsDrawerHost .sectionsDrawerBackBar {
+  background: #1a2232;
+  border-bottom-color: rgba(255, 255, 255, 0.1);
 }
