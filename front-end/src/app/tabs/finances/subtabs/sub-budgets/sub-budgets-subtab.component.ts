@@ -154,6 +154,10 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
       stateService: this.stateService,
       financesService: this.financesService,
       isLoading: () => this.loading,
+      canSilentReload: () =>
+        !this.isDesktopWorkspaceOpen ||
+        this.desktopDrawerMode !== 'EDIT' ||
+        !this.drawerEditorRef?.hasUnsavedChanges(),
       onYearChanged: (year, prevYear) => {
         if (prevYear !== null) {
           this.saveViewState(prevYear);
@@ -345,6 +349,17 @@ export class SubBudgetsSubtabComponent implements OnInit, OnDestroy {
       ]);
       if (seq !== this.loadSeq) return;
       this.meetings = meetings || [];
+      if (
+        this.isDesktopWorkspaceOpen &&
+        this.desktopDrawerMode === 'EDIT' &&
+        this.desktopActiveMeeting?.id &&
+        !this.drawerEditorRef?.hasUnsavedChanges()
+      ) {
+        const refreshed = this.meetings.find((m) => m.id === this.desktopActiveMeeting!.id);
+        if (refreshed) {
+          this.desktopActiveMeeting = refreshed;
+        }
+      }
       this.folders = folders || [];
       this.budget = budget;
       this.refreshViewModel();

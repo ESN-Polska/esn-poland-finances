@@ -65,8 +65,8 @@
           <ion-button
             *ngIf="stateService.canExport"
             fill="outline"
-            size="small"
             color="medium"
+            class="exportBtn"
             (click)="exportTransactions('CSV')"
             [title]="'FINANCES.EXPORT.CSV_TITLE' | translate"
           >
@@ -76,8 +76,8 @@
           <ion-button
             *ngIf="stateService.canExport"
             fill="outline"
-            size="small"
             color="medium"
+            class="exportBtn"
             (click)="exportTransactions('PDF')"
             [title]="'FINANCES.EXPORT.PDF_TITLE' | translate"
           >
@@ -99,18 +99,18 @@
       </div>
 
       <div class="filterDropdowns">
-        <!-- Currency Filter -->
+        <!-- Direction Filter (Inflow / Outflow) -->
         <div class="dropdownGroup">
-          <span class="dropdownLabel">{{ 'COMMON.CURRENCY' | translate }}:</span>
+          <span class="dropdownLabel">{{ 'COMMON.TYPE' | translate }}:</span>
           <ion-select
             interface="popover"
-            class="filterSelect currencySelect"
-            [(ngModel)]="currencyFilter"
+            class="filterSelect directionSelect"
+            [(ngModel)]="directionFilter"
             (ngModelChange)="onFilterChange()"
           >
             <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
-            <ion-select-option value="PLN">PLN</ion-select-option>
-            <ion-select-option value="EUR">EUR</ion-select-option>
+            <ion-select-option value="INFLOW">{{ 'FINANCES.TRANSACTIONS.FILTER_INFLOW' | translate }}</ion-select-option>
+            <ion-select-option value="OUTFLOW">{{ 'FINANCES.TRANSACTIONS.FILTER_OUTFLOW' | translate }}</ion-select-option>
           </ion-select>
         </div>
 
@@ -124,9 +124,24 @@
             (ngModelChange)="onFilterChange()"
           >
             <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
-            <ion-select-option value="SETTLED">{{ 'FINANCES.TRANSACTIONS.STATUS_SETTLED' | translate }}</ion-select-option>
-            <ion-select-option value="DISCREPANCY">{{ 'FINANCES.DOCUMENTS.STATUS_DISCREPANCY' | translate }}</ion-select-option>
             <ion-select-option value="UNSETTLED">{{ 'FINANCES.TRANSACTIONS.STATUS_UNSETTLED' | translate }}</ion-select-option>
+            <ion-select-option value="DISCREPANCY">{{ 'FINANCES.DOCUMENTS.STATUS_DISCREPANCY' | translate }}</ion-select-option>
+            <ion-select-option value="SETTLED">{{ 'FINANCES.TRANSACTIONS.STATUS_SETTLED' | translate }}</ion-select-option>
+          </ion-select>
+        </div>
+
+        <!-- Currency Filter -->
+        <div class="dropdownGroup">
+          <span class="dropdownLabel">{{ 'COMMON.CURRENCY' | translate }}:</span>
+          <ion-select
+            interface="popover"
+            class="filterSelect currencySelect"
+            [(ngModel)]="currencyFilter"
+            (ngModelChange)="onFilterChange()"
+          >
+            <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
+            <ion-select-option value="PLN">PLN</ion-select-option>
+            <ion-select-option value="EUR">EUR</ion-select-option>
           </ion-select>
         </div>
 

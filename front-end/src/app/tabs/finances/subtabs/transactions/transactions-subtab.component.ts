@@ -66,6 +66,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
 
   searchQuery: string = '';
   currencyFilter: 'ALL' | 'PLN' | 'EUR' = 'ALL';
+  directionFilter: 'ALL' | 'INFLOW' | 'OUTFLOW' = 'ALL';
   settlementFilter: 'ALL' | 'SETTLED' | 'UNSETTLED' | 'DISCREPANCY' = 'ALL';
   flaggedOnly: boolean = false;
   dateFrom: string = '';
@@ -122,6 +123,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
             const f = target.filters;
             this.searchQuery = '';
             this.currencyFilter = (f['currencyFilter'] || 'ALL') as any;
+            this.directionFilter = (f['directionFilter'] || 'ALL') as any;
             this.settlementFilter = (f['settlementFilter'] || 'ALL') as any;
             this.flaggedOnly = Boolean(f['flaggedOnly']);
             this.dateFrom = f['dateFrom'] || '';
@@ -165,6 +167,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
       stateService: this.stateService,
       financesService: this.financesService,
       isLoading: () => this.initialLoading || this.isFetchingPage,
+      canSilentReload: () => !this.isDesktopWorkspaceOpen || !this.drawerEditorRef?.hasUnsavedChanges(),
       onYearChanged: (year, prevYear) => {
         if (prevYear !== null) {
           this.saveViewState(prevYear);
@@ -214,6 +217,12 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     if (f['currencyFilter'] !== undefined) this.currencyFilter = f['currencyFilter'] as 'ALL' | 'PLN' | 'EUR';
     else if (reset) this.currencyFilter = 'ALL';
 
+    if (f['directionFilter'] !== undefined) {
+      this.directionFilter = f['directionFilter'] as 'ALL' | 'INFLOW' | 'OUTFLOW';
+    } else if (reset) {
+      this.directionFilter = 'ALL';
+    }
+
     if (f['settlementFilter'] !== undefined) {
       this.settlementFilter = f['settlementFilter'] as 'ALL' | 'SETTLED' | 'UNSETTLED' | 'DISCREPANCY';
     } else if (reset) {
@@ -240,6 +249,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
         sortOrder: this.sortOrder,
         filters: {
           currencyFilter: this.currencyFilter,
+          directionFilter: this.directionFilter,
           settlementFilter: this.settlementFilter,
           flaggedOnly: this.flaggedOnly,
           dateFrom: this.dateFrom,
@@ -317,6 +327,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
           pageSize: this.pageSize,
           search: this.searchQuery,
           currency: this.currencyFilter,
+          direction: this.directionFilter,
           settlement: this.settlementFilter,
           flaggedOnly: this.flaggedOnly,
           dateFrom: this.dateFrom,
@@ -333,6 +344,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
       if (targetId && res.targetPage === undefined && !options?.retriedTargetWithoutFilters) {
         const hasFilters =
           this.currencyFilter !== 'ALL' ||
+          this.directionFilter !== 'ALL' ||
           this.settlementFilter !== 'ALL' ||
           this.flaggedOnly ||
           Boolean(this.dateFrom) ||
@@ -340,6 +352,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
           Boolean(this.searchQuery.trim());
         if (hasFilters) {
           this.currencyFilter = 'ALL';
+          this.directionFilter = 'ALL';
           this.settlementFilter = 'ALL';
           this.flaggedOnly = false;
           this.dateFrom = '';
@@ -355,6 +368,16 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
       }
 
       this.transactions = res.items;
+      if (
+        this.isDesktopWorkspaceOpen &&
+        this.desktopActiveTx?.id &&
+        !this.drawerEditorRef?.hasUnsavedChanges()
+      ) {
+        const refreshed = this.transactions.find((t) => t.id === this.desktopActiveTx!.id);
+        if (refreshed) {
+          this.desktopActiveTx = refreshed;
+        }
+      }
       this.totalItems = res.total;
       this.totalAllItems = res.unfilteredTotal ?? res.total;
       this.totalPages = res.totalPages;
@@ -455,6 +478,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     return Boolean(
       this.searchQuery.trim() ||
         this.currencyFilter !== 'ALL' ||
+        this.directionFilter !== 'ALL' ||
         this.settlementFilter !== 'ALL' ||
         this.flaggedOnly ||
         this.dateFrom ||
@@ -467,6 +491,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
     this.searchQuery = '';
     this.currencyFilter = 'ALL';
+    this.directionFilter = 'ALL';
     this.settlementFilter = 'ALL';
     this.flaggedOnly = false;
     this.dateFrom = '';
@@ -722,6 +747,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
       const rows = await this.financesService.exportTransactions(year, {
         search: this.searchQuery,
         currency: this.currencyFilter,
+        direction: this.directionFilter,
         settlement: this.settlementFilter,
         flaggedOnly: this.flaggedOnly,
         dateFrom: this.dateFrom,
@@ -731,8 +757,29 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
 
       const activeFilters: FinancesExportFilterChip[] = [];
       if (this.searchQuery.trim()) activeFilters.push({ label: this.translate.instant('COMMON.SEARCH'), value: this.searchQuery.trim() });
+      if (this.directionFilter !== 'ALL') {
+        activeFilters.push({
+          label: this.translate.instant('COMMON.TYPE'),
+          value: this.translate.instant(
+            this.directionFilter === 'INFLOW'
+              ? 'FINANCES.TRANSACTIONS.FILTER_INFLOW'
+              : 'FINANCES.TRANSACTIONS.FILTER_OUTFLOW'
+          )
+        });
+      }
+      if (this.settlementFilter !== 'ALL') {
+        const statusKey =
+          this.settlementFilter === 'UNSETTLED'
+            ? 'FINANCES.TRANSACTIONS.STATUS_UNSETTLED'
+            : this.settlementFilter === 'DISCREPANCY'
+            ? 'FINANCES.DOCUMENTS.STATUS_DISCREPANCY'
+            : 'FINANCES.TRANSACTIONS.STATUS_SETTLED';
+        activeFilters.push({
+          label: this.translate.instant('COMMON.STATUS'),
+          value: this.translate.instant(statusKey)
+        });
+      }
       if (this.currencyFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.CURRENCY'), value: this.currencyFilter });
-      if (this.settlementFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.STATUS'), value: this.settlementFilter });
       if (this.flaggedOnly) activeFilters.push({ label: this.translate.instant('COMMON.FILTER'), value: this.translate.instant('FINANCES.FLAGS.ONLY_FLAGGED') });
       if (this.dateFrom) activeFilters.push({ label: this.translate.instant('COMMON.FROM'), value: this.dateFrom });
       if (this.dateTo) activeFilters.push({ label: this.translate.instant('FINANCES.DATE_TO'), value: this.dateTo });

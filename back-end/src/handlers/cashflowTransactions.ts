@@ -58,6 +58,7 @@ class CashflowTransactionsRC extends ResourceController {
       this.user.hasPermission(AppPermission.FINANCES.TRANSACTIONS) ||
       this.user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
       this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
+      this.user.hasPermission(AppPermission.FINANCES.LINKS) ||
       this.user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
       this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
       this.user.hasPermission(AppPermission.FINANCES.ADVANCES) ||
@@ -81,6 +82,7 @@ class CashflowTransactionsRC extends ResourceController {
     const q = this.queryParams || {};
     return filterBankTransactionRecords(records, {
       currency: q.currency,
+      direction: q.direction,
       settlement: q.settlement,
       flaggedOnly: q.flaggedOnly === '1' || q.flaggedOnly === 'true',
       dateFrom: q.dateFrom,

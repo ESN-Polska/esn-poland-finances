@@ -340,6 +340,7 @@ export class BankTransactionRecord extends Resource {
 
 export interface TransactionFilterParams {
   currency?: string;
+  direction?: string;
   settlement?: string;
   flaggedOnly?: boolean;
   dateFrom?: string;
@@ -355,6 +356,7 @@ export function filterBankTransactionRecords(
   params: TransactionFilterParams
 ): BankTransactionRecord[] {
   const currencyFilter = String(params.currency || 'ALL').toUpperCase();
+  const directionFilter = String(params.direction || 'ALL').toUpperCase();
   const settlementFilter = String(params.settlement || 'ALL').toUpperCase();
   const dateFrom = String(params.dateFrom || '').trim().substring(0, 10);
   const dateTo = String(params.dateTo || '').trim().substring(0, 10);
@@ -362,6 +364,13 @@ export function filterBankTransactionRecords(
   let list = records;
   if (currencyFilter !== 'ALL') {
     list = list.filter((t) => t.currency === currencyFilter);
+  }
+
+  if (directionFilter === 'INFLOW' || directionFilter === 'OUTFLOW') {
+    list = list.filter((t) => {
+      const dir = t.direction || (Number(t.amount) >= 0 ? 'INFLOW' : 'OUTFLOW');
+      return dir === directionFilter;
+    });
   }
 
   if (settlementFilter === 'SETTLED') {
