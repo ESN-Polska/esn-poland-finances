@@ -1,5 +1,5 @@
 import { Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { AlertController, IonInput, IonSelect, LoadingController, ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
@@ -113,6 +113,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
 
   private handledImpersonationSessionId = -1;
   private userSub?: Subscription;
+  private queryParamsSub?: Subscription;
 
   pageSection: ConfigurationPageSection = DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER[0];
   pageSections: ConfigurationPageSection[] =
@@ -206,12 +207,18 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     private mediaService: MediaService,
     private usersService: UsersService,
     private route: ActivatedRoute,
+    private router: Router,
     public app: AppService,
     private financesStateService: FinancesStateService,
     private financesService: FinancesService,
     public ksefSyncService: KsefSyncService,
     public assignedContextsService: AssignedContextsService
   ) {}
+
+  private isOnConfigurationsRoute(): boolean {
+    const path = String(this.router?.url || '').split('?')[0];
+    return path === '/t/configurations' || path.startsWith('/t/configurations/');
+  }
 
   ionViewWillEnter(): void {
     if (this.app.isImpersonating) {
@@ -226,6 +233,9 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
           if (this.pageSection === 'USERS' || this.pageSection === 'ROLES') {
             this.loadUsers();
           }
+        } else if (!this.canAccessPageSection(this.pageSection)) {
+          this.app.goTo(['/t/home']);
+          return;
         }
       }
       return;
@@ -270,7 +280,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
 
   async ngOnInit(): Promise<void> {
     this.userSub = this.app.user$.subscribe(user => {
-      if (!user) return;
+      if (!user || !this.isOnConfigurationsRoute()) return;
       if (!this.canAccessPageSection(this.pageSection)) {
         const accessible = this.pageSections.find(s => this.canAccessPageSection(s));
         if (accessible) {
@@ -281,8 +291,8 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
         }
       }
     });
-    this.route.queryParams.subscribe(params => {
-      if (this.app.isImpersonating) return;
+    this.queryParamsSub = this.route.queryParams.subscribe(params => {
+      if (this.app.isImpersonating || !this.isOnConfigurationsRoute()) return;
       const targetSection = (params?.['section'] || '').toUpperCase() as ConfigurationPageSection;
       const targetSubtab = (params?.['subtab'] || '').toUpperCase();
       if (targetSubtab === 'BANK' || targetSubtab === 'REQUESTS') {
@@ -359,6 +369,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.userSub?.unsubscribe();
+    this.queryParamsSub?.unsubscribe();
   }
 
   async loadData(): Promise<void> {
@@ -385,7 +396,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
         this.pageSections = this.configurations.configurationPageSectionsOrder;
       }
 
-      if (!this.canAccessPageSection(this.pageSection)) {
+      if (this.isOnConfigurationsRoute() && !this.canAccessPageSection(this.pageSection)) {
         const accessible = this.pageSections.find(s => this.canAccessPageSection(s));
         if (accessible) {
           this.pageSection = accessible;
