@@ -285,7 +285,9 @@ export class FinancesNavigationService {
         currencyFilter: filters.currencyFilter || 'ALL',
         flaggedOnly: Boolean(filters.flaggedOnly),
         dateFrom: '',
-        dateTo: ''
+        dateTo: '',
+        amountFrom: '',
+        amountTo: ''
       }
     });
   }
@@ -307,7 +309,9 @@ export class FinancesNavigationService {
         settlementFilter: filters.settlementFilter || 'ALL',
         flaggedOnly: Boolean(filters.flaggedOnly),
         dateFrom: '',
-        dateTo: ''
+        dateTo: '',
+        amountFrom: '',
+        amountTo: ''
       }
     });
   }

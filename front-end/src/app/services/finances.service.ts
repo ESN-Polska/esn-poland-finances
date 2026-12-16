@@ -8,6 +8,7 @@ import { DocumentOcrResult, DocumentRecord } from '@models/accounting-document.m
 import { DocumentInboxItem } from '@models/document-inbox.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { KsefModuleConfiguration } from '@models/configurations.model';
+import { normalizeAmountFilterParam } from '@models/amount-filter.util';
 import { FiscalMonthlyReport } from '@models/fiscal-report.model';
 import { isTransientAsyncError, retryAsync } from '../tabs/finances/utils/async-queue.util';
 import {
@@ -53,6 +54,8 @@ export interface DocumentsPageQuery {
   flaggedOnly?: boolean;
   dateFrom?: string;
   dateTo?: string;
+  amountFrom?: string;
+  amountTo?: string;
   sortOrder?: 'desc' | 'asc';
   targetId?: string;
 }
@@ -67,6 +70,8 @@ export interface TransactionsPageQuery {
   flaggedOnly?: boolean;
   dateFrom?: string;
   dateTo?: string;
+  amountFrom?: string;
+  amountTo?: string;
   sortOrder?: 'desc' | 'asc';
   targetId?: string;
 }
@@ -648,6 +653,10 @@ export class FinancesService {
     if (search) params['search'] = search;
     if (query.dateFrom?.trim()) params['dateFrom'] = query.dateFrom.trim();
     if (query.dateTo?.trim()) params['dateTo'] = query.dateTo.trim();
+    const amountFrom = normalizeAmountFilterParam(query.amountFrom);
+    const amountTo = normalizeAmountFilterParam(query.amountTo);
+    if (amountFrom) params['amountFrom'] = amountFrom;
+    if (amountTo) params['amountTo'] = amountTo;
 
     const rawList: any[] = await this.api.getResource(['accounting-documents', year.toString()], { params });
     return Array.isArray(rawList) ? rawList.map((item) => new DocumentRecord(item)) : [];
@@ -668,6 +677,8 @@ export class FinancesService {
     const flaggedOnly = Boolean(query.flaggedOnly);
     const dateFrom = (query.dateFrom || '').trim();
     const dateTo = (query.dateTo || '').trim();
+    const amountFrom = normalizeAmountFilterParam(query.amountFrom);
+    const amountTo = normalizeAmountFilterParam(query.amountTo);
     const sortOrder = query.sortOrder || 'desc';
 
     const params: Record<string, string | number | boolean> = {
@@ -683,9 +694,11 @@ export class FinancesService {
     if (search) params['search'] = search;
     if (dateFrom) params['dateFrom'] = dateFrom;
     if (dateTo) params['dateTo'] = dateTo;
+    if (amountFrom) params['amountFrom'] = amountFrom;
+    if (amountTo) params['amountTo'] = amountTo;
     if (query.targetId) params['targetId'] = query.targetId;
 
-    const cacheKey = `docs:page:${year}:${page}:${pageSize}:${type}:${status}:${extra}:${currency}:${flaggedOnly ? 1 : 0}:${dateFrom}:${dateTo}:${sortOrder}:${search}`;
+    const cacheKey = `docs:page:${year}:${page}:${pageSize}:${type}:${status}:${extra}:${currency}:${flaggedOnly ? 1 : 0}:${dateFrom}:${dateTo}:${amountFrom}:${amountTo}:${sortOrder}:${search}`;
     return this.fetchCached<PaginatedResponse<DocumentRecord>>({
       cache: 'docs',
       key: cacheKey,
@@ -694,7 +707,7 @@ export class FinancesService {
       forceRefresh: options?.forceRefresh,
       clone: (res) => this.clonePaginatedResponse(res),
       resolveStoreKey: (res) =>
-        `docs:page:${year}:${res.page}:${res.pageSize}:${type}:${status}:${extra}:${currency}:${flaggedOnly ? 1 : 0}:${dateFrom}:${dateTo}:${sortOrder}:${search}`,
+        `docs:page:${year}:${res.page}:${res.pageSize}:${type}:${status}:${extra}:${currency}:${flaggedOnly ? 1 : 0}:${dateFrom}:${dateTo}:${amountFrom}:${amountTo}:${sortOrder}:${search}`,
       loader: async () => {
         const raw = await this.api.getResource(['accounting-documents', year.toString()], { params });
         const items = Array.isArray(raw?.items)
@@ -827,6 +840,10 @@ export class FinancesService {
     if (search) params['search'] = search;
     if (query.dateFrom?.trim()) params['dateFrom'] = query.dateFrom.trim();
     if (query.dateTo?.trim()) params['dateTo'] = query.dateTo.trim();
+    const amountFrom = normalizeAmountFilterParam(query.amountFrom);
+    const amountTo = normalizeAmountFilterParam(query.amountTo);
+    if (amountFrom) params['amountFrom'] = amountFrom;
+    if (amountTo) params['amountTo'] = amountTo;
 
     const rawList: any[] = await this.api.getResource(['cashflow-transactions', year.toString()], { params });
     return Array.isArray(rawList) ? rawList.map((item) => new BankTransactionRecord(item)) : [];
@@ -846,6 +863,8 @@ export class FinancesService {
     const flaggedOnly = Boolean(query.flaggedOnly);
     const dateFrom = (query.dateFrom || '').trim();
     const dateTo = (query.dateTo || '').trim();
+    const amountFrom = normalizeAmountFilterParam(query.amountFrom);
+    const amountTo = normalizeAmountFilterParam(query.amountTo);
     const sortOrder = query.sortOrder || 'desc';
 
     const params: Record<string, string | number | boolean> = {
@@ -860,9 +879,11 @@ export class FinancesService {
     if (search) params['search'] = search;
     if (dateFrom) params['dateFrom'] = dateFrom;
     if (dateTo) params['dateTo'] = dateTo;
+    if (amountFrom) params['amountFrom'] = amountFrom;
+    if (amountTo) params['amountTo'] = amountTo;
     if (query.targetId) params['targetId'] = query.targetId;
 
-    const cacheKey = `txs:page:${year}:${page}:${pageSize}:${currency}:${direction}:${settlement}:${flaggedOnly ? 1 : 0}:${dateFrom}:${dateTo}:${sortOrder}:${search}`;
+    const cacheKey = `txs:page:${year}:${page}:${pageSize}:${currency}:${direction}:${settlement}:${flaggedOnly ? 1 : 0}:${dateFrom}:${dateTo}:${amountFrom}:${amountTo}:${sortOrder}:${search}`;
     return this.fetchCached<PaginatedResponse<BankTransactionRecord>>({
       cache: 'txs',
       key: cacheKey,
@@ -871,7 +892,7 @@ export class FinancesService {
       forceRefresh: options?.forceRefresh,
       clone: (res) => this.clonePaginatedResponse(res),
       resolveStoreKey: (res) =>
-        `txs:page:${year}:${res.page}:${res.pageSize}:${currency}:${direction}:${settlement}:${flaggedOnly ? 1 : 0}:${dateFrom}:${dateTo}:${sortOrder}:${search}`,
+        `txs:page:${year}:${res.page}:${res.pageSize}:${currency}:${direction}:${settlement}:${flaggedOnly ? 1 : 0}:${dateFrom}:${dateTo}:${amountFrom}:${amountTo}:${sortOrder}:${search}`,
       loader: async () => {
         const raw = await this.api.getResource(['cashflow-transactions', year.toString()], { params });
         const items = Array.isArray(raw?.items)
