@@ -677,6 +677,8 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
       this.navService.jumpToAdvance(s.targetId, year, jumpOpts);
     } else if (s.targetType === 'FISCAL_DAILY_REPORT') {
       this.navService.jumpToFiscal(s.targetId, year, jumpOpts);
+    } else if (s.targetType === 'BANK_TRANSACTION' && s.targetId) {
+      this.navService.jumpToTransaction(s.targetId, year, jumpOpts);
     }
   }
 
@@ -894,21 +896,40 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
           {
             header: this.translate.instant('COMMON.LINKED'),
             value: (t: BankTransactionRecord) => {
-              if (t.directCodeSplits && t.directCodeSplits.length > 0) {
-                return t.directCodeSplits
-                  .map((s) => `${s.code} (${formatExportAmount(Number(s.amount) || 0, t.currency || 'PLN', numberLocale, numberFormatMode)})`)
-                  .join('; ');
+              const parts: string[] = [];
+              for (const s of t.settlements || []) {
+                const lbl = this.getSettlementLabel(s) || s.targetId;
+                const amt = formatExportAmount(Number(s.allocatedAmount) || 0, t.currency || 'PLN', numberLocale, numberFormatMode);
+                parts.push(`${lbl} (${amt})`);
               }
-              return t.directBudgetCode || '';
+              if (t.directCodeSplits && t.directCodeSplits.length > 0) {
+                for (const s of t.directCodeSplits) {
+                  parts.push(`${s.code} (${formatExportAmount(Number(s.amount) || 0, t.currency || 'PLN', numberLocale, numberFormatMode)})`);
+                }
+              } else if (t.directBudgetCode) {
+                parts.push(t.directBudgetCode);
+              }
+              return parts.join('; ');
             },
             items: (t: BankTransactionRecord) => {
-              if (t.directCodeSplits && t.directCodeSplits.length > 0) {
-                return t.directCodeSplits.map((s) => ({
-                  label: s.code || '',
-                  sub: formatExportAmount(Number(s.amount) || 0, t.currency || 'PLN', numberLocale, numberFormatMode)
-                }));
+              const list: Array<{ label: string; sub?: string }> = [];
+              for (const s of t.settlements || []) {
+                list.push({
+                  label: this.getSettlementLabel(s) || s.targetId,
+                  sub: formatExportAmount(Number(s.allocatedAmount) || 0, t.currency || 'PLN', numberLocale, numberFormatMode)
+                });
               }
-              return t.directBudgetCode ? [{ label: t.directBudgetCode }] : [];
+              if (t.directCodeSplits && t.directCodeSplits.length > 0) {
+                for (const s of t.directCodeSplits) {
+                  list.push({
+                    label: s.code || '',
+                    sub: formatExportAmount(Number(s.amount) || 0, t.currency || 'PLN', numberLocale, numberFormatMode)
+                  });
+                }
+              } else if (t.directBudgetCode) {
+                list.push({ label: t.directBudgetCode });
+              }
+              return list;
             }
           },
           { header: this.translate.instant('COMMON.STATUS'), value: (t: BankTransactionRecord) => t.reconciliationStatus || 'UNLINKED' }

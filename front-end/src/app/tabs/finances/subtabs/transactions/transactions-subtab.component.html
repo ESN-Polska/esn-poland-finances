@@ -353,6 +353,7 @@
                     [class.delPill]="s.targetType === 'DELEGATION'"
                     [class.advPill]="s.targetType === 'ADVANCE'"
                     [class.fiscalPill]="s.targetType === 'FISCAL_DAILY_REPORT'"
+                    [class.txPill]="s.targetType === 'BANK_TRANSACTION'"
                     (click)="jumpToSettlement(s, $event)"
                     [title]="getSettlementTitle(s, tx)"
                   >
@@ -364,6 +365,8 @@
                           ? 'airplane-outline'
                           : s.targetType === 'ADVANCE'
                           ? 'wallet-outline'
+                          : s.targetType === 'BANK_TRANSACTION'
+                          ? 'swap-horizontal-outline'
                           : 'receipt-outline'
                       "
                     ></ion-icon>

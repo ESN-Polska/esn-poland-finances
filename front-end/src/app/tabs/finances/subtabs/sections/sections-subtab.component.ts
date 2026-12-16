@@ -1608,6 +1608,8 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
       await this.onDrawerOpenDelegationRequested({ delegationId: ev.targetId, year: ev.year });
     } else if (ev.targetType === 'ADVANCE') {
       await this.onDrawerOpenAdvanceRequested({ advanceId: ev.targetId, year: ev.year });
+    } else if (ev.targetType === 'BANK_TRANSACTION') {
+      await this.onDrawerOpenTransactionRequested({ txId: ev.targetId, year: ev.year });
     }
   }
 

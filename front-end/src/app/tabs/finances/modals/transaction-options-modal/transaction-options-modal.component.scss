@@ -305,6 +305,10 @@
     background: rgba(16, 185, 129, 0.14);
     color: #059669;
   }
+  &.bank_transaction {
+    background: rgba(99, 102, 241, 0.14);
+    color: #4f46e5;
+  }
 }
 
 .settlementsList {
@@ -362,6 +366,13 @@
         .sNotes {
           font-size: 0.74rem;
           color: var(--ion-color-step-600, #475569);
+        }
+
+        .compactPairNoteInput {
+          margin-top: 4px;
+          padding: 4px 8px;
+          font-size: 0.76rem;
+          max-width: 340px;
         }
 
         .sRemainingMeta {
@@ -1157,6 +1168,7 @@ body.dark {
     &.delegation { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
     &.advance { background: rgba(192, 132, 252, 0.18); color: #d8b4fe; }
     &.fiscal_daily_report { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+    &.bank_transaction { background: rgba(129, 140, 248, 0.2); color: #a5b4fc; }
   }
 
   .txSummaryCard .txSummaryLeft .txMetaRow .statusBadge.discrepancy,
