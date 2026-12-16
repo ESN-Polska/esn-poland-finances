@@ -898,7 +898,11 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
             value: (t: BankTransactionRecord) => {
               const parts: string[] = [];
               for (const s of t.settlements || []) {
-                const lbl = this.getSettlementLabel(s) || s.targetId;
+                const rawLbl = this.getSettlementLabel(s) || s.targetId;
+                const lbl =
+                  s.targetType === 'BANK_TRANSACTION'
+                    ? `${this.translate.instant('FINANCES.TRANSACTIONS.TYPE_TRANSACTION')}: ${rawLbl}`
+                    : rawLbl;
                 const amt = formatExportAmount(Number(s.allocatedAmount) || 0, t.currency || 'PLN', numberLocale, numberFormatMode);
                 parts.push(`${lbl} (${amt})`);
               }
@@ -914,8 +918,12 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
             items: (t: BankTransactionRecord) => {
               const list: Array<{ label: string; sub?: string }> = [];
               for (const s of t.settlements || []) {
+                const rawLbl = this.getSettlementLabel(s) || s.targetId;
                 list.push({
-                  label: this.getSettlementLabel(s) || s.targetId,
+                  label:
+                    s.targetType === 'BANK_TRANSACTION'
+                      ? `${this.translate.instant('FINANCES.TRANSACTIONS.TYPE_TRANSACTION')}: ${rawLbl}`
+                      : rawLbl,
                   sub: formatExportAmount(Number(s.allocatedAmount) || 0, t.currency || 'PLN', numberLocale, numberFormatMode)
                 });
               }
