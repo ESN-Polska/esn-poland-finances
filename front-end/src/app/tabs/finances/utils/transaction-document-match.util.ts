@@ -411,3 +411,154 @@ export function scoreTransactionDocumentMatch(input: TxDocMatchInput): TxDocMatc
     suggestedAllocationAmount
   };
 }
+
+export interface TxPairMatchInput {
+  txAmount: number;
+  txCurrency?: string;
+  txRemaining?: number;
+  txExchangeRate?: number;
+  txBookingDate?: string;
+  txTransferTitle?: string;
+  txPartyName?: string;
+  txPartyAccount?: string;
+
+  otherAmount: number;
+  otherCurrency?: string;
+  otherRemaining: number;
+  otherExchangeRate?: number;
+  otherBookingDate?: string;
+  otherTransferTitle?: string;
+  otherPartyName?: string;
+  otherPartyAccount?: string;
+}
+
+export interface TxPairMatchEvaluation {
+  score: number;
+  confidence: AutoMatchConfidence;
+  isSuggested: boolean;
+  matchesDirection: boolean;
+  exactAmountMatch: boolean;
+  ibanMatch: boolean;
+  partyMatch: boolean;
+  keywordMatch: boolean;
+  dateProximityMatch: boolean;
+  suggestedAllocationAmount: number;
+}
+
+const TX_PAIR_KEYWORDS = [
+  'zwrot',
+  'odeslan',
+  'omylk',
+  'pomylk',
+  'bledn',
+  'korekta',
+  'refund',
+  'return',
+  'reimburs',
+  'reversal',
+  'chargeback',
+  'przelew wlasny',
+  'wlasny',
+  'przewalutowan'
+];
+
+function normalizeBankAccountForMatch(raw?: string): string {
+  const clean = (raw || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+  if (clean.length < 12) return '';
+  return clean.replace(/^PL(?=\d{26}$)/, '');
+}
+
+/**
+ * Scores how likely two opposite-direction bank transactions are to form a compensating pair
+ * (e.g. mistaken transfer & refund, deposit return, or own-account/FX transfer).
+ */
+export function scoreOppositeTransactionMatch(input: TxPairMatchInput): TxPairMatchEvaluation {
+  const txSigned = Number(input.txAmount) || 0;
+  const otherSigned = Number(input.otherAmount) || 0;
+  const matchesDirection = (txSigned > 0 && otherSigned < 0) || (txSigned < 0 && otherSigned > 0);
+
+  const txAbs = round2(Math.abs(txSigned));
+  const txRem = round2(
+    input.txRemaining !== undefined && input.txRemaining !== null ? Number(input.txRemaining) : txAbs
+  );
+  const otherRem = round2(Math.max(0, Number(input.otherRemaining) || 0));
+  const txCurr = (input.txCurrency || 'PLN').toUpperCase();
+  const otherCurr = (input.otherCurrency || 'PLN').toUpperCase();
+
+  const acctA = normalizeBankAccountForMatch(input.txPartyAccount);
+  const acctB = normalizeBankAccountForMatch(input.otherPartyAccount);
+  const ibanMatch = Boolean(acctA && acctB && acctA === acctB);
+  const partyMatch = ibanMatch || doesPartyNameMatchEnhanced(input.txPartyName, input.otherPartyName);
+
+  const combinedTitles = normalizeSearchText(`${input.txTransferTitle || ''} ${input.otherTransferTitle || ''}`);
+  const keywordMatch = TX_PAIR_KEYWORDS.some((kw) => combinedTitles.includes(kw));
+
+  let otherRemInTxCurr = otherRem;
+  let exactAmountMatch = false;
+  if (matchesDirection && txRem > 0.01 && otherRem > 0.01) {
+    if (txCurr === otherCurr) {
+      exactAmountMatch =
+        Math.abs(txRem - otherRem) <= 0.01 ||
+        (txAbs > 0 && Math.abs(txAbs - otherRem) <= 0.01);
+    } else {
+      const rate = Number(input.otherExchangeRate) || Number(input.txExchangeRate) || 0;
+      if (rate > 0) {
+        if (otherCurr === 'EUR' && txCurr === 'PLN') {
+          otherRemInTxCurr = round2(otherRem * rate);
+        } else if (otherCurr === 'PLN' && txCurr === 'EUR') {
+          otherRemInTxCurr = round2(otherRem / rate);
+        }
+        const fxTolerance = Math.max(1.0, round2(txRem * 0.02));
+        exactAmountMatch = Math.abs(txRem - otherRemInTxCurr) <= fxTolerance;
+      } else {
+        otherRemInTxCurr = txRem;
+      }
+    }
+  }
+
+  const txDay = parseIsoDayUtc(input.txBookingDate);
+  const otherDay = parseIsoDayUtc(input.otherBookingDate);
+  const MS_PER_DAY = 86_400_000;
+  const dateDiffDays = txDay !== null && otherDay !== null ? Math.abs((txDay - otherDay) / MS_PER_DAY) : null;
+  const dateProximityMatch = dateDiffDays !== null && dateDiffDays <= 14;
+
+  let score = 0;
+  if (matchesDirection && txRem > 0.01 && otherRem > 0.01) {
+    if (exactAmountMatch) score += txCurr === otherCurr ? 45 : 35;
+    if (ibanMatch) score += 35;
+    else if (partyMatch) score += 25;
+    if (dateDiffDays !== null) {
+      if (dateDiffDays <= 7) score += 20;
+      else if (dateDiffDays <= 30) score += 10;
+    }
+    if (keywordMatch) score += 15;
+  }
+
+  const isSuggested =
+    matchesDirection &&
+    txRem > 0.01 &&
+    otherRem > 0.01 &&
+    exactAmountMatch &&
+    (partyMatch || keywordMatch || dateProximityMatch);
+
+  const confidence: AutoMatchConfidence =
+    score >= 80 ? 'HIGH' : isSuggested || score >= 60 ? 'MEDIUM' : 'LOW';
+
+  const suggestedAllocationAmount =
+    txCurr === otherCurr
+      ? round2(Math.min(txRem, otherRem || txRem))
+      : round2(Math.min(txRem, otherRemInTxCurr || txRem));
+
+  return {
+    score,
+    confidence,
+    isSuggested,
+    matchesDirection,
+    exactAmountMatch,
+    ibanMatch,
+    partyMatch,
+    keywordMatch,
+    dateProximityMatch,
+    suggestedAllocationAmount
+  };
+}

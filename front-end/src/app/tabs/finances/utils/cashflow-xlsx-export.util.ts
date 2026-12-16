@@ -204,6 +204,9 @@ function formatSettlementTargetLabelPlain(
   if (targetType === 'FISCAL_DAILY_REPORT') {
     return raw.replace(/^(?:Raport|Report)\b/i, txL(lang, 'Raport', 'Report'));
   }
+  if (targetType === 'BANK_TRANSACTION') {
+    return raw.replace(/^(?:Transakcja|Transaction)\b/i, txL(lang, 'Transakcja', 'Transaction'));
+  }
   return raw;
 }
 
@@ -386,6 +389,14 @@ function formatTxLinksSummary(
       if (adv) {
         lbl = `${advLbl} ${adv.advanceNumber || s.targetId}`;
         if (adv.budgetCode) codes = [adv.budgetCode];
+      }
+    } else if (s.targetType === 'BANK_TRANSACTION' && lookups) {
+      const otherTx = lookups.txMap.get(s.targetId);
+      if (otherTx) {
+        const dStr = formatIsoDate(otherTx.bookingDate || otherTx.operationDate);
+        const party = (otherTx.partyName || otherTx.transferTitle || '').trim();
+        const txWord = txL(lang, 'Transakcja', 'Transaction');
+        lbl = [`${txWord}${dStr ? ' ' + dStr : ''}`, party].filter(Boolean).join(' · ');
       }
     }
     const amt = (Number(s.allocatedAmount) || 0).toFixed(2);
