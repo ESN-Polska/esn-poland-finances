@@ -49,6 +49,15 @@ export function localizeSettlementTargetLabel(
     if (localized !== null) return localized;
   }
 
+  if (!targetType || targetType === 'BANK_TRANSACTION') {
+    const localized = replacePrefix(
+      /^(?:Transakcja|Transaction)\s+(.+)$/i,
+      /^(?:Transakcja|Transaction)$/i,
+      'FINANCES.TRANSACTIONS.TYPE_TRANSACTION'
+    );
+    if (localized !== null) return localized;
+  }
+
   return raw;
 }
 

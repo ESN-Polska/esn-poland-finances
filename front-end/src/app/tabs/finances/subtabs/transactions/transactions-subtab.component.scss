@@ -634,6 +634,16 @@
         color: #ffffff;
       }
     }
+
+    &.txPill {
+      background: rgba(99, 102, 241, 0.14);
+      color: #4f46e5;
+
+      &:hover {
+        background: #4f46e5;
+        color: #ffffff;
+      }
+    }
   }
 }
 
@@ -832,6 +842,11 @@ body.dark {
     &.fiscalPill {
       background: rgba(168, 85, 247, 0.18);
       color: #c084fc;
+    }
+
+    &.txPill {
+      background: rgba(129, 140, 248, 0.2);
+      color: #a5b4fc;
     }
   }
 

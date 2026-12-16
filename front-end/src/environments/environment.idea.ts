@@ -11,7 +11,7 @@ const STAGE = 'dev';
 export const environment = {
   idea: {
     app: {
-      version: '1.5.0',
+      version: '1.6.0',
       mediaUrl: 'https://'.concat(parameters.mediaDomain),
       maxFileUploadSizeMB: 50
     },

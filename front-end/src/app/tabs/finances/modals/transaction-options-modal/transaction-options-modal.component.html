@@ -187,6 +187,8 @@
                   ? ('FINANCES.TRANSACTIONS.TYPE_DELEGATION' | translate)
                   : s.targetType === 'ADVANCE'
                   ? ('COMMON.ADVANCE' | translate)
+                  : s.targetType === 'BANK_TRANSACTION'
+                  ? ('FINANCES.TRANSACTIONS.TYPE_TRANSACTION' | translate)
                   : ('COMMON.FISCAL_REPORT' | translate)
               }}
             </span>
@@ -210,7 +212,24 @@
                   </span>
                 </ng-container>
               </div>
-              <span class="sNotes" *ngIf="s.notes">{{ getLocalizedSettlementNotes(s) }}</span>
+              <ng-container *ngIf="s.targetType === 'BANK_TRANSACTION'; else plainSettlementNotesTpl">
+                <ng-container *ngIf="getCandidateForSettlement(s) as cand">
+                  <span class="sNotes" *ngIf="cand.subtitle">{{ cand.subtitle }}</span>
+                </ng-container>
+                <input
+                  *ngIf="canEdit; else readOnlyPairNoteTpl"
+                  type="text"
+                  class="stdInput compactPairNoteInput"
+                  [(ngModel)]="s.notes"
+                  [placeholder]="'FINANCES.TRANSACTIONS.COUNTERPARTY_TX_NOTES_PH' | translate"
+                />
+                <ng-template #readOnlyPairNoteTpl>
+                  <span class="sNotes" *ngIf="s.notes">{{ s.notes }}</span>
+                </ng-template>
+              </ng-container>
+              <ng-template #plainSettlementNotesTpl>
+                <span class="sNotes" *ngIf="s.notes">{{ getLocalizedSettlementNotes(s) }}</span>
+              </ng-template>
               <span class="sRemainingMeta" *ngIf="getCandidateForSettlement(s) as cand">
                 {{ 'FINANCES.TRANSACTIONS.TARGET_REMAINING_INFO' | translate:{
                   rem: (cand.remainingAmount | financeNumber:{ currency: cand.currency }),
@@ -432,6 +451,14 @@
             {{ 'FINANCES.TRANSACTIONS.FILTER_CAT_FISCAL' | translate:{ count: countByCategory.FISCAL_DAILY_REPORT } }}
           </button>
           <button
+            type="button"
+            class="catChip"
+            [class.active]="categoryFilter === 'BANK_TRANSACTION'"
+            (click)="setCategoryFilter('BANK_TRANSACTION')"
+          >
+            {{ 'FINANCES.TRANSACTIONS.FILTER_CAT_TRANSACTION' | translate:{ count: countByCategory.BANK_TRANSACTION } }}
+          </button>
+          <button
             *ngIf="remainingDelta > 0.005"
             type="button"
             class="catChip matchFilter"
@@ -505,10 +532,16 @@
                       ? ('FINANCES.TRANSACTIONS.TYPE_DELEGATION' | translate)
                       : cand.targetType === 'ADVANCE'
                       ? ('COMMON.ADVANCE' | translate)
+                      : cand.targetType === 'BANK_TRANSACTION'
+                      ? ('FINANCES.TRANSACTIONS.TYPE_TRANSACTION' | translate)
                       : ('COMMON.FISCAL_REPORT' | translate)
                   }}
                 </span>
                 <span class="yearTag" *ngIf="cand.year !== year">{{ cand.year }}</span>
+                <span class="warnChip" *ngIf="cand.isClosedYear">
+                  <ion-icon name="lock-closed-outline"></ion-icon>
+                  {{ 'FINANCES.YEAR_ARCHIVED_SHORT' | translate }}
+                </span>
                 <span class="matchChip exact" *ngIf="cand.exactAmountMatch">
                   <ion-icon name="checkmark-circle-outline"></ion-icon>
                   {{ 'COMMON.AMOUNT_MATCH' | translate }}
@@ -555,7 +588,7 @@
                   / {{ cand.totalAmount | financeNumber:{ currency: cand.currency } }}
                 </span>
               </div>
-              <ion-button fill="solid" size="small" color="primary" (click)="addCandidate(cand)">
+              <ion-button fill="solid" size="small" color="primary" [disabled]="cand.isClosedYear" (click)="addCandidate(cand)">
                 <ion-icon slot="start" name="add"></ion-icon>
                 {{ 'COMMON.ADD' | translate }}
               </ion-button>

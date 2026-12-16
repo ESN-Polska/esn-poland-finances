@@ -5,7 +5,13 @@ import { matchesAmountRange } from './amount-filter.util';
 
 export type BankTransactionDirection = 'INFLOW' | 'OUTFLOW';
 export type TransactionReconciliationStatus = 'UNLINKED' | 'MATCHED' | 'DISCREPANCY' | 'DIRECT_CODED';
-export type TransactionSettlementTargetType = 'DOCUMENT' | 'FISCAL_DAILY_REPORT' | 'ADVANCE' | 'DELEGATION' | 'DIRECT_BUDGET_LINE';
+export type TransactionSettlementTargetType =
+  | 'DOCUMENT'
+  | 'FISCAL_DAILY_REPORT'
+  | 'ADVANCE'
+  | 'DELEGATION'
+  | 'DIRECT_BUDGET_LINE'
+  | 'BANK_TRANSACTION';
 
 export interface DirectCodeSplitItem {
   id: string;
@@ -29,6 +35,25 @@ export interface TransactionSettlement {
   /** Target entity currency when different from tx.currency */
   targetCurrency?: string;
   notes?: string;
+}
+
+export function getRemainingUnallocatedTransactionAmount(
+  tx: Partial<BankTransactionRecord> | undefined | null
+): number {
+  if (!tx) return 0;
+  const absAmount = Math.abs(Number(tx.amount) || 0);
+  if (typeof (tx as any).getTotalAllocatedAmount === 'function') {
+    return Math.max(0, Math.round((absAmount - (tx as any).getTotalAllocatedAmount()) * 100) / 100);
+  }
+  const hasSettlements = Boolean(tx.settlements && tx.settlements.length > 0);
+  const hasDirectSplits = Boolean(tx.directCodeSplits && tx.directCodeSplits.length > 0);
+  const totalSettlements = (tx.settlements || []).reduce((acc, s) => acc + (Number(s.allocatedAmount) || 0), 0);
+  const totalDirectSplits = hasDirectSplits
+    ? (tx.directCodeSplits || []).reduce((acc, sp) => acc + (Number(sp.amount) || 0), 0)
+    : !hasSettlements && tx.directBudgetCode
+    ? absAmount
+    : 0;
+  return Math.max(0, Math.round((absAmount - totalSettlements - totalDirectSplits) * 100) / 100);
 }
 
 export class BankTransactionRecord extends Resource {

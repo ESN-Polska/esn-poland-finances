@@ -6,7 +6,8 @@ import {
   BankTransactionRecord,
   TransactionSettlement,
   DirectCodeSplitItem,
-  TransactionSettlementTargetType
+  TransactionSettlementTargetType,
+  getRemainingUnallocatedTransactionAmount
 } from '@models/cashflow-transaction.model';
 import { DocumentRecord } from '@models/accounting-document.model';
 import { FiscalMonthlyReport } from '@models/fiscal-report.model';
@@ -27,11 +28,18 @@ import {
   doesDocumentMatchTransactionDirection,
   doesPartyNameMatchEnhanced,
   getDocumentRemainingForTx,
+  scoreOppositeTransactionMatch,
   scoreTransactionDocumentMatch
 } from '../../utils/transaction-document-match.util';
 import { FinancesDrawerEditor, closeModalOnEntityDeleted, confirmFinancesDrawerContinue, toggleFlaggableEntity } from '../../utils/finances-drawer.util';
 
-export type PickerCategoryFilter = 'ALL' | 'DOCUMENT' | 'DELEGATION' | 'ADVANCE' | 'FISCAL_DAILY_REPORT';
+export type PickerCategoryFilter =
+  | 'ALL'
+  | 'DOCUMENT'
+  | 'DELEGATION'
+  | 'ADVANCE'
+  | 'FISCAL_DAILY_REPORT'
+  | 'BANK_TRANSACTION';
 export type AdvanceLinkRole = 'PAYOUT' | 'SETTLEMENT';
 
 export interface TargetCandidate {
@@ -70,6 +78,11 @@ export interface TargetCandidate {
   docPaymentDeadline?: string;
   docInvoiceNumber?: string;
   docKsefNumber?: string;
+  ibanMatch?: boolean;
+  keywordMatch?: boolean;
+  isClosedYear?: boolean;
+  partyAccount?: string;
+  signedAmount?: number;
   searchBlob: string;
 }
 
@@ -139,8 +152,12 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
   private docsByYear = new Map<number, DocumentRecord[]>();
   private delegationsByYear = new Map<number, DelegationRecord[]>();
   private advancesByYear = new Map<number, AdvanceRecord[]>();
+  private txsByYear = new Map<number, BankTransactionRecord[]>();
   private fiscalByYear = new Map<number, FiscalMonthlyReport[]>();
-  private loadedEpochsByYear = new Map<number, { docs: number; delegations: number; advances: number; fiscal: number }>();
+  private loadedEpochsByYear = new Map<
+    number,
+    { docs: number; delegations: number; advances: number; fiscal: number; transactions: number }
+  >();
   private yearLoadSeq = new Map<number, number>();
   private candidateMap = new Map<string, TargetCandidate>();
 
@@ -154,7 +171,8 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
     DOCUMENT: 0,
     DELEGATION: 0,
     ADVANCE: 0,
-    FISCAL_DAILY_REPORT: 0
+    FISCAL_DAILY_REPORT: 0,
+    BANK_TRANSACTION: 0
   };
 
   ngOnInit(): void {
@@ -283,12 +301,13 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
     }
   }
 
-  private getCurrentPoolEpochs(): { docs: number; delegations: number; advances: number; fiscal: number } {
+  private getCurrentPoolEpochs(): { docs: number; delegations: number; advances: number; fiscal: number; transactions: number } {
     return {
       docs: this.financesService.getDomainEpoch('DOCUMENTS'),
       delegations: this.financesService.getDomainEpoch('DELEGATIONS'),
       advances: this.financesService.getDomainEpoch('ADVANCES'),
-      fiscal: this.financesService.getDomainEpoch('FISCAL')
+      fiscal: this.financesService.getDomainEpoch('FISCAL'),
+      transactions: this.financesService.getDomainEpoch('TRANSACTIONS')
     };
   }
 
@@ -301,7 +320,7 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
   }
 
   private isYearPoolStale(targetYear: number): boolean {
-    if (!this.docsByYear.has(targetYear) || !this.fiscalByYear.has(targetYear)) {
+    if (!this.docsByYear.has(targetYear) || !this.fiscalByYear.has(targetYear) || !this.txsByYear.has(targetYear)) {
       return true;
     }
     const loaded = this.loadedEpochsByYear.get(targetYear);
@@ -311,7 +330,8 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
       loaded.docs !== current.docs ||
       loaded.delegations !== current.delegations ||
       loaded.advances !== current.advances ||
-      loaded.fiscal !== current.fiscal
+      loaded.fiscal !== current.fiscal ||
+      loaded.transactions !== current.transactions
     );
   }
 
@@ -326,17 +346,19 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
       this.loadingAdjacent = true;
     }
     try {
-      const [docs, delegations, advances, fiscal] = await Promise.all([
+      const [docs, delegations, advances, fiscal, transactions] = await Promise.all([
         this.financesService.getDocuments(targetYear, { skipSign: true }).catch(() => []),
         this.financesService.getDelegations(targetYear, { skipSign: true }).catch(() => []),
         this.financesService.getAdvances(targetYear).catch(() => []),
-        this.financesService.getFiscalReports(targetYear).catch(() => [])
+        this.financesService.getFiscalReports(targetYear).catch(() => []),
+        this.financesService.getTransactions(targetYear).catch(() => [])
       ]);
       if (this.yearLoadSeq.get(targetYear) !== seq) return;
       this.docsByYear.set(targetYear, docs || []);
       this.delegationsByYear.set(targetYear, delegations || []);
       this.advancesByYear.set(targetYear, advances || []);
       this.fiscalByYear.set(targetYear, fiscal || []);
+      this.txsByYear.set(targetYear, transactions || []);
       this.loadedEpochsByYear.set(targetYear, epochsSnapshot);
       this.rebuildCandidates();
     } finally {
@@ -641,6 +663,79 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
           map.set(key, cand);
         }
       }
+
+      // 5. Opposite Bank Transactions (refunds, mistaken transfers, own-account/FX transfers)
+      const txWord = this.translate.instant('FINANCES.TRANSACTIONS.TYPE_TRANSACTION');
+      const isYrClosed = Boolean(this.app.configurations?.isYearClosed?.(yr));
+      for (const otherTx of this.txsByYear.get(yr) || []) {
+        if (!otherTx?.id || otherTx.id === this.transaction.id) continue;
+        const key = `BANK_TRANSACTION:${otherTx.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+
+        const totalAbs = round2(Math.abs(Number(otherTx.amount) || 0));
+        const hasSplits = Boolean(otherTx.directCodeSplits && otherTx.directCodeSplits.length > 0);
+        const hasAnySettlement = Boolean(otherTx.settlements && otherTx.settlements.length > 0);
+        const directAlloc = hasSplits
+          ? (otherTx.directCodeSplits || []).reduce((s, sp) => s + (Number(sp.amount) || 0), 0)
+          : !hasAnySettlement && otherTx.directBudgetCode
+          ? totalAbs
+          : 0;
+        const otherSettlementsAlloc = (otherTx.settlements || [])
+          .filter((s) => !(s.targetType === 'BANK_TRANSACTION' && s.targetId === this.transaction.id))
+          .reduce((s, st) => s + (Number(st.allocatedAmount) || 0), 0);
+        const remainingExclCurrent = Math.max(0, round2(totalAbs - otherSettlementsAlloc - directAlloc));
+        const remainingAll = getRemainingUnallocatedTransactionAmount(otherTx);
+
+        const txSigned = Number(this.transaction.amount) || 0;
+        const otherSigned = Number(otherTx.amount) || 0;
+        const matchesDirection = (txSigned > 0 && otherSigned < 0) || (txSigned < 0 && otherSigned > 0);
+
+        const rawDate = (otherTx.bookingDate || otherTx.operationDate || '').substring(0, 10);
+        const displayDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+          ? `${rawDate.slice(8, 10)}.${rawDate.slice(5, 7)}.${rawDate.slice(0, 4)}`
+          : rawDate;
+        const party = (otherTx.partyName || otherTx.counterparty || '').trim();
+        const title = (otherTx.transferTitle || otherTx.title || '').trim();
+        const label = [`${txWord}${displayDate ? ' ' + displayDate : ''}`, party || title].filter(Boolean).join(' • ');
+        const subtitle = [party ? title : '', otherTx.partyAccount].filter(Boolean).join(' • ');
+
+        const cand: TargetCandidate = {
+          key,
+          targetType: 'BANK_TRANSACTION',
+          targetId: otherTx.id,
+          year: otherTx.year || yr,
+          label,
+          subtitle,
+          date: rawDate,
+          currency: (otherTx.currency || 'PLN').toUpperCase(),
+          exchangeRate: Number(otherTx.exchangeRate) > 0 ? Number(otherTx.exchangeRate) : undefined,
+          totalAmount: totalAbs,
+          remainingAmount: remainingExclCurrent,
+          isSettled: totalAbs === 0 || remainingAll <= 0.01,
+          matchesDirection,
+          isClosedYear: isYrClosed,
+          partyAccount: otherTx.partyAccount || '',
+          signedAmount: otherSigned,
+          searchBlob: normalizeSearchText(
+            [
+              label,
+              'Transakcja',
+              'Transaction',
+              party,
+              otherTx.partyAccount,
+              title,
+              otherTx.notes,
+              rawDate,
+              displayDate,
+              totalAbs.toFixed(2),
+              remainingExclCurrent.toFixed(2)
+            ].join(' ')
+          )
+        };
+        list.push(cand);
+        map.set(key, cand);
+      }
     }
 
     this.candidateMap = map;
@@ -675,6 +770,7 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
     const remDeltaCents = Math.round(remDelta * 100);
     const rawTxTitle = (this.transaction.transferTitle || this.transaction.title || '').trim();
     const rawTxParty = (this.transaction.partyName || this.transaction.counterparty || '').trim();
+    const rawTxAccount = (this.transaction.partyAccount || '').trim();
     const txBookingDate = this.transaction.bookingDate || this.transaction.operationDate || '';
 
     for (const c of this.allCandidates) {
@@ -708,6 +804,34 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
         c.matchScore = evalRes.score;
         c.matchConfidence = evalRes.confidence;
         c.isSuggestedMatch = evalRes.isSuggested && !c.isSettled && !assignedKeys.has(c.key);
+      } else if (c.targetType === 'BANK_TRANSACTION') {
+        const evalPair = scoreOppositeTransactionMatch({
+          txAmount: Number(this.transaction.amount) || 0,
+          txCurrency,
+          txRemaining: remDelta,
+          txExchangeRate: this.resolvedExchangeRate,
+          txBookingDate,
+          txTransferTitle: rawTxTitle,
+          txPartyName: rawTxParty,
+          txPartyAccount: rawTxAccount,
+          otherAmount: c.signedAmount ?? (this.isOutflow ? c.totalAmount : -c.totalAmount),
+          otherCurrency: c.currency,
+          otherRemaining: c.remainingAmount,
+          otherExchangeRate: c.exchangeRate,
+          otherBookingDate: c.date,
+          otherTransferTitle: c.subtitle,
+          otherPartyName: c.label,
+          otherPartyAccount: c.partyAccount
+        });
+        c.exactAmountMatch = evalPair.exactAmountMatch;
+        c.ibanMatch = evalPair.ibanMatch;
+        c.partyMatch = evalPair.partyMatch;
+        c.keywordMatch = evalPair.keywordMatch;
+        c.dateProximityMatch = evalPair.dateProximityMatch;
+        c.matchScore = evalPair.score;
+        c.matchConfidence = evalPair.confidence;
+        c.isSuggestedMatch =
+          evalPair.isSuggested && !c.isSettled && !c.isClosedYear && !assignedKeys.has(c.key);
       } else {
         c.exactAmountMatch =
           remDeltaCents > 0 &&
@@ -739,7 +863,8 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
       DOCUMENT: baseMatched.filter((c) => c.targetType === 'DOCUMENT').length,
       DELEGATION: baseMatched.filter((c) => c.targetType === 'DELEGATION').length,
       ADVANCE: baseMatched.filter((c) => c.targetType === 'ADVANCE').length,
-      FISCAL_DAILY_REPORT: baseMatched.filter((c) => c.targetType === 'FISCAL_DAILY_REPORT').length
+      FISCAL_DAILY_REPORT: baseMatched.filter((c) => c.targetType === 'FISCAL_DAILY_REPORT').length,
+      BANK_TRANSACTION: baseMatched.filter((c) => c.targetType === 'BANK_TRANSACTION').length
     };
 
     const afterCategory =
@@ -933,6 +1058,16 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
     if (!this.canEdit) return;
     if (this.settlements.some((s) => s.targetType === cand.targetType && s.targetId === cand.targetId)) return;
 
+    if (cand.isClosedYear && cand.targetType === 'BANK_TRANSACTION') {
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.TRANSACTIONS.CLOSED_YEAR_LINK_BLOCKED', { year: cand.year }),
+        duration: 3500,
+        color: 'warning'
+      });
+      await toast.present();
+      return;
+    }
+
     if (
       cand.targetType === 'DOCUMENT' &&
       ((cand.isAdvanceOriginDoc && !cand.isPartialAdvanceDoc) || cand.isDelegationOriginDoc)
@@ -987,6 +1122,9 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
       settlementId = role === 'PAYOUT' ? `set_adv_out_${cand.targetId}` : `set_adv_set_${cand.targetId}`;
       const prefix = this.getAdvanceRolePrefix(role);
       notes = [prefix, cand.subtitle].filter(Boolean).join(' • ');
+    } else if (cand.targetType === 'BANK_TRANSACTION') {
+      settlementId = `set_tx_${cand.targetId}`;
+      notes = '';
     }
 
     const newSettlement: TransactionSettlement = {
@@ -1094,7 +1232,10 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
     if (
       this.embeddedMode &&
       this.openTargetRequested.observed &&
-      (s.targetType === 'DOCUMENT' || s.targetType === 'DELEGATION' || s.targetType === 'ADVANCE')
+      (s.targetType === 'DOCUMENT' ||
+        s.targetType === 'DELEGATION' ||
+        s.targetType === 'ADVANCE' ||
+        s.targetType === 'BANK_TRANSACTION')
     ) {
       this.openTargetRequested.emit({
         targetType: s.targetType,
@@ -1112,6 +1253,8 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
       this.navService.jumpToAdvance(s.targetId, targetYear, { openEditor: true });
     } else if (s.targetType === 'FISCAL_DAILY_REPORT') {
       this.navService.jumpToFiscal(s.targetId, targetYear, { openEditor: true });
+    } else if (s.targetType === 'BANK_TRANSACTION') {
+      this.navService.jumpToTransaction(s.targetId, targetYear, { openEditor: true });
     }
   }
 

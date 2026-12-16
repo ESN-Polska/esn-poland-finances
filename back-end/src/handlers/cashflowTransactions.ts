@@ -2,7 +2,7 @@ import { DynamoDB, HandledError, ResourceController } from 'idea-aws';
 import { BankTransactionRecord, filterBankTransactionRecords } from '../models/cashflow-transaction.model';
 import { AppPermission, Configurations, FISCAL_YEAR_MAX, FISCAL_YEAR_MIN } from '../models/configurations.model';
 import { User } from '../models/user.model';
-import { syncTransactionToTargets } from '../services/financesSync';
+import { syncTransactionToTargets, validateTransactionSyncTargetYears } from '../services/financesSync';
 import { importCashflowTransactions } from '../services/cashflowImport';
 import { resolveNbpEurRateBeforeDate } from '../services/nbpExchangeRate';
 import { assertYearOpenForMutation } from '../services/closedYearGuard';
@@ -230,12 +230,14 @@ class CashflowTransactionsRC extends ResourceController {
       tx.exchangeDate = undefined;
     }
 
+    await validateTransactionSyncTargetYears(ddb, DDB_TABLES, existingTx, tx, this.configurations);
+
     await ddb.put({
       TableName: DDB_TABLES.transactions,
       Item: tx
     });
 
-    await syncTransactionToTargets(ddb, DDB_TABLES, existingTx, tx);
+    await syncTransactionToTargets(ddb, DDB_TABLES, existingTx, tx, this.configurations);
     await invalidateBudgetExecutionCache(ddb, DDB_TABLES, [
       tx.year - 1,
       tx.year,
@@ -293,17 +295,23 @@ class CashflowTransactionsRC extends ResourceController {
       assertYearOpenForMutation(this.configurations, existing.year);
     }
 
+    const existingTxToDelete = existing ? new BankTransactionRecord(existing) : null;
+    if (existingTxToDelete) {
+      await validateTransactionSyncTargetYears(ddb, DDB_TABLES, existingTxToDelete, null, this.configurations);
+    }
+
     await ddb.delete({
       TableName: DDB_TABLES.transactions,
       Key: { id }
     });
 
-    if (existing) {
+    if (existingTxToDelete) {
       await syncTransactionToTargets(
         ddb,
         DDB_TABLES,
-        new BankTransactionRecord(existing),
-        null
+        existingTxToDelete,
+        null,
+        this.configurations
       );
       await invalidateBudgetExecutionCache(
         ddb,

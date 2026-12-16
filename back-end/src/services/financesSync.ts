@@ -217,14 +217,98 @@ export async function syncDelegationToTransaction(
   }
 }
 
+function formatPairedTxLabel(tx: BankTransactionRecord): string {
+  const rawDate = (tx.bookingDate || tx.operationDate || '').substring(0, 10);
+  const formattedDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+    ? `${rawDate.slice(8, 10)}.${rawDate.slice(5, 7)}.${rawDate.slice(0, 4)}`
+    : rawDate;
+  const details = (tx.partyName || tx.transferTitle || '').trim();
+  const base = formattedDate ? `Transakcja ${formattedDate}` : 'Transakcja';
+  return details ? `${base} • ${details}` : base;
+}
+
+function getPairedTransactionTargets(
+  prevTx: BankTransactionRecord | null,
+  nextTx: BankTransactionRecord | null
+): {
+  txId: string;
+  affectedTxIds: Set<string>;
+  nextLinks: Map<string, { allocatedAmount: number; targetAllocatedAmount?: number; targetCurrency?: string; notes: string }>;
+} {
+  const txId = nextTx?.id || prevTx?.id || '';
+  const affectedTxIds = new Set<string>();
+  const nextLinks = new Map<
+    string,
+    { allocatedAmount: number; targetAllocatedAmount?: number; targetCurrency?: string; notes: string }
+  >();
+  if (!txId) {
+    return { txId, affectedTxIds, nextLinks };
+  }
+
+  for (const s of prevTx?.settlements || []) {
+    if (s.targetType === 'BANK_TRANSACTION' && s.targetId && s.targetId !== txId) {
+      affectedTxIds.add(s.targetId);
+    }
+  }
+  for (const s of nextTx?.settlements || []) {
+    if (s.targetType === 'BANK_TRANSACTION' && s.targetId && s.targetId !== txId) {
+      affectedTxIds.add(s.targetId);
+    }
+  }
+
+  if (nextTx) {
+    for (const s of nextTx.settlements || []) {
+      const allocAmt = round2(Number(s.allocatedAmount) || 0);
+      if (s.targetType === 'BANK_TRANSACTION' && s.targetId && s.targetId !== txId && allocAmt > 0) {
+        const existing = nextLinks.get(s.targetId);
+        const targetAmt = round2(Number(s.targetAllocatedAmount) || 0);
+        const cleanNotes = (s.notes || '').trim();
+        nextLinks.set(s.targetId, {
+          allocatedAmount: round2((existing?.allocatedAmount || 0) + allocAmt),
+          ...(existing?.targetAllocatedAmount || targetAmt > 0
+            ? { targetAllocatedAmount: round2((existing?.targetAllocatedAmount || 0) + targetAmt) }
+            : {}),
+          targetCurrency: s.targetCurrency || existing?.targetCurrency,
+          notes: existing?.notes || cleanNotes
+        });
+      }
+    }
+  }
+
+  return { txId, affectedTxIds, nextLinks };
+}
+
 /**
- * Synchronizes a saved or cleared BankTransactionRecord back to referenced Documents and Delegations.
+ * Validates before persistence that all counterpart bank transactions touched by a transaction
+ * save/delete belong to open (non-archived) years.
+ */
+export async function validateTransactionSyncTargetYears(
+  ddb: DynamoDB,
+  tables: FinancesSyncTables,
+  prevTx: BankTransactionRecord | null,
+  nextTx: BankTransactionRecord | null,
+  configurations?: Configurations
+): Promise<void> {
+  if (!configurations) return;
+  const { affectedTxIds } = getPairedTransactionTargets(prevTx, nextTx);
+  for (const otherId of Array.from(affectedTxIds)) {
+    const rawOther = await ddb.get({ TableName: tables.transactions, Key: { id: otherId } }).catch(() => null);
+    if (!rawOther) continue;
+    const otherTx = new BankTransactionRecord(rawOther);
+    assertYearOpenForMutation(configurations, otherTx.year);
+  }
+}
+
+/**
+ * Synchronizes a saved or cleared BankTransactionRecord back to referenced Documents, Delegations,
+ * Advances, Fiscal Reports, and paired opposite Bank Transactions.
  */
 export async function syncTransactionToTargets(
   ddb: DynamoDB,
   tables: FinancesSyncTables,
   prevTx: BankTransactionRecord | null,
-  nextTx: BankTransactionRecord | null
+  nextTx: BankTransactionRecord | null,
+  configurations?: Configurations
 ): Promise<void> {
   const txId = nextTx?.id || prevTx?.id;
   if (!txId) return;
@@ -581,6 +665,77 @@ export async function syncTransactionToTargets(
         });
       }
     }
+  }
+
+  // 5. Sync Paired Bank Transactions (e.g. refunds, mistaken transfers, own-account FX transfers)
+  const { affectedTxIds: affectedPairedTxIds, nextLinks: nextPairedTxLinks } =
+    getPairedTransactionTargets(prevTx, nextTx);
+  for (const otherId of Array.from(affectedPairedTxIds)) {
+    const rawOther = await ddb.get({ TableName: tables.transactions, Key: { id: otherId } }).catch(() => null);
+    if (!rawOther) continue;
+
+    const otherTx = new BankTransactionRecord(rawOther);
+    const prevReciprocal = (otherTx.settlements || []).find(
+      (s) => s.targetType === 'BANK_TRANSACTION' && s.targetId === txId
+    );
+    const filteredOtherSettlements = (otherTx.settlements || []).filter(
+      (s) => !(s.targetType === 'BANK_TRANSACTION' && s.targetId === txId)
+    );
+
+    const link = nextPairedTxLinks.get(otherId);
+    if (link && link.allocatedAmount > 0 && nextTx) {
+      if (configurations) {
+        assertYearOpenForMutation(configurations, otherTx.year);
+      }
+      const nextCurr = (nextTx.currency || 'PLN').toUpperCase();
+      const otherCurr = (otherTx.currency || 'PLN').toUpperCase();
+      const isCross = nextCurr !== otherCurr;
+
+      const reciprocalAlloc = isCross
+        ? round2(
+            Number(link.targetAllocatedAmount) > 0
+              ? Number(link.targetAllocatedAmount)
+              : Number(prevReciprocal?.allocatedAmount) > 0
+              ? Number(prevReciprocal!.allocatedAmount)
+              : link.allocatedAmount
+          )
+        : link.allocatedAmount;
+
+      const reciprocalNotes =
+        (link.notes || '').trim() ||
+        (prevReciprocal?.notes || '').trim() ||
+        (nextTx.transferTitle || '').trim();
+
+      filteredOtherSettlements.push({
+        settlementId: `set_tx_${txId}`,
+        targetType: 'BANK_TRANSACTION',
+        targetId: txId,
+        targetLabel: formatPairedTxLabel(nextTx),
+        allocatedAmount: reciprocalAlloc,
+        ...(isCross ? { targetAllocatedAmount: link.allocatedAmount, targetCurrency: nextCurr } : {}),
+        notes: reciprocalNotes
+      });
+
+      if (!otherTx.directCodeSplits || otherTx.directCodeSplits.length === 0) {
+        otherTx.directBudgetCode = undefined;
+      }
+      otherTx.isBankFeeOrInterest = false;
+    }
+
+    const hadReciprocalBefore = (otherTx.settlements || []).length !== filteredOtherSettlements.length || Boolean(link);
+    if (!hadReciprocalBefore) continue;
+
+    const refreshedOther = new BankTransactionRecord({
+      ...otherTx,
+      settlements: filteredOtherSettlements,
+      directBudgetCode: otherTx.directBudgetCode || '',
+      directCodeSplits: otherTx.directCodeSplits || [],
+      updatedAt: new Date().toISOString()
+    });
+    await ddb.put({
+      TableName: tables.transactions,
+      Item: JSON.parse(JSON.stringify(refreshedOther))
+    });
   }
 }
 
