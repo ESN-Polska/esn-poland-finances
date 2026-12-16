@@ -296,9 +296,24 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     return localizeSettlementTargetLabel(s.targetType, s.targetLabel, this.translate);
   }
 
+  getSettlementPillLabel(s: TransactionSettlement): string {
+    const full = this.getSettlementLabel(s);
+    if (s.targetType === 'BANK_TRANSACTION') {
+      const ddmmyyyy = full.match(/\b(\d{2}\.\d{2}\.\d{4})\b/);
+      if (ddmmyyyy) return ddmmyyyy[1];
+      const iso = full.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
+      if (iso) return `${iso[3]}.${iso[2]}.${iso[1]}`;
+    }
+    return full;
+  }
+
   getSettlementTitle(s: TransactionSettlement, tx: BankTransactionRecord): string {
     const note = localizeSettlementNotes(s.targetType, s.notes, this.translate);
     const amt = (Number(s.allocatedAmount) || 0).toFixed(2);
+    if (s.targetType === 'BANK_TRANSACTION') {
+      const target = this.getSettlementLabel(s);
+      return [target, note, `${amt} ${tx.currency || 'PLN'}`].filter(Boolean).join(' • ');
+    }
     return `${note ? `${note} • ` : ''}${amt} ${tx.currency || 'PLN'}`;
   }
 

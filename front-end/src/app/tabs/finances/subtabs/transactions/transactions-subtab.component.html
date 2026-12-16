@@ -370,7 +370,7 @@
                           : 'receipt-outline'
                       "
                     ></ion-icon>
-                    <span class="pillText">{{ getSettlementLabel(s) }}</span>
+                    <span class="pillText">{{ getSettlementPillLabel(s) }}</span>
                     <span class="pillAmt" *ngIf="tx.settlements.length > 1 || (s.allocatedAmount && (s.allocatedAmount - (tx.amount < 0 ? -tx.amount : tx.amount) > 0.01 || (tx.amount < 0 ? -tx.amount : tx.amount) - s.allocatedAmount > 0.01))">
                       {{ s.allocatedAmount | number:'1.2-2' }}
                     </span>
