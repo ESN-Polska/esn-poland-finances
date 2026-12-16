@@ -697,7 +697,7 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
           : rawDate;
         const party = (otherTx.partyName || otherTx.counterparty || '').trim();
         const title = (otherTx.transferTitle || otherTx.title || '').trim();
-        const label = [`${txWord}${displayDate ? ' ' + displayDate : ''}`, party || title].filter(Boolean).join(' • ');
+        const label = party || title || txWord;
         const subtitle = [party ? title : '', otherTx.partyAccount].filter(Boolean).join(' • ');
 
         const cand: TargetCandidate = {
@@ -1127,11 +1127,20 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
       notes = '';
     }
 
+    const d = (cand.date || '').substring(0, 10);
+    const displayDate = /^\d{4}-\d{2}-\d{2}$/.test(d)
+      ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`
+      : d;
+    const settlementLabel =
+      cand.targetType === 'BANK_TRANSACTION'
+        ? [displayDate, cand.label].filter(Boolean).join(' • ')
+        : cand.label;
+
     const newSettlement: TransactionSettlement = {
       settlementId,
       targetType: cand.targetType,
       targetId: cand.targetId,
-      targetLabel: cand.label,
+      targetLabel: settlementLabel,
       allocatedAmount: alloc,
       ...(targetAlloc !== undefined ? { targetAllocatedAmount: targetAlloc } : {}),
       ...(targetCurrency ? { targetCurrency } : {}),

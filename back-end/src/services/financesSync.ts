@@ -223,8 +223,7 @@ function formatPairedTxLabel(tx: BankTransactionRecord): string {
     ? `${rawDate.slice(8, 10)}.${rawDate.slice(5, 7)}.${rawDate.slice(0, 4)}`
     : rawDate;
   const details = (tx.partyName || tx.transferTitle || '').trim();
-  const base = formattedDate ? `Transakcja ${formattedDate}` : 'Transakcja';
-  return details ? `${base} • ${details}` : base;
+  return [formattedDate, details].filter(Boolean).join(' • ') || tx.id || 'Transakcja';
 }
 
 function getPairedTransactionTargets(
