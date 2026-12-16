@@ -54,7 +54,7 @@ export class AuthPage implements OnInit {
   public get supportEmail(): string {
     return this.appService.configurations?.supportEmail?.trim() || '';
   }
-  public version = env.idea?.app?.version || '1.6.0';
+  public version = env.idea?.app?.version || '1.6.1';
 
   constructor(
     public appService: AppService,
