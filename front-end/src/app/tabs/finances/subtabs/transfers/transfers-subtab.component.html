@@ -80,79 +80,113 @@
   <ng-template #transfersMainContentTpl>
     <!-- Toolbar: Search & Add -->
     <div class="toolbarCard">
-      <div class="searchWrapper">
-        <ion-icon name="search-outline" class="searchIcon"></ion-icon>
-        <input
-          type="text"
-          class="searchInput"
-          [(ngModel)]="searchQuery"
-          (ngModelChange)="onSearchChange()"
-          [placeholder]="'FINANCES.TRANSFERS.SEARCH_PLACEHOLDER' | translate"
-        />
-        <button *ngIf="searchQuery" type="button" class="clearBtn" (click)="clearSearch()">
-          <ion-icon name="close-circle"></ion-icon>
-        </button>
+      <div class="toolbarTopRow">
+        <div class="searchWrapper">
+          <ion-icon name="search-outline" class="searchIcon"></ion-icon>
+          <input
+            type="text"
+            class="searchInput"
+            [(ngModel)]="searchQuery"
+            (ngModelChange)="onSearchChange()"
+            [placeholder]="'FINANCES.TRANSFERS.SEARCH_PLACEHOLDER' | translate"
+          />
+          <button *ngIf="searchQuery" type="button" class="clearBtn" (click)="clearSearch()">
+            <ion-icon name="close-circle"></ion-icon>
+          </button>
+        </div>
+
+        <div class="toolbarActions">
+          <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportTransfers('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
+            <ion-icon slot="start" name="download-outline"></ion-icon>
+            CSV
+          </ion-button>
+          <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportTransfers('PDF')" [title]="'FINANCES.EXPORT.PDF_TITLE' | translate">
+            <ion-icon slot="start" name="document-text-outline"></ion-icon>
+            PDF
+          </ion-button>
+          <ion-button
+            *ngIf="canEdit && !isArchived"
+            fill="solid"
+            color="primary"
+            size="small"
+            class="addTransferBtn"
+            (click)="addTransfer()"
+          >
+            <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+            {{ 'FINANCES.TRANSFERS.ADD_TRANSFER' | translate }}
+          </ion-button>
+        </div>
       </div>
 
-      <div class="dateRangeGroup">
-        <span class="dropdownLabel">{{ 'COMMON.FROM' | translate }}:</span>
-        <input
-          type="date"
-          class="dateFilterInput"
-          [(ngModel)]="dateFrom"
-          (ngModelChange)="onDateFilterChange()"
-        />
-        <span class="dropdownLabel">{{ 'FINANCES.DATE_TO' | translate }}:</span>
-        <input
-          type="date"
-          class="dateFilterInput"
-          [(ngModel)]="dateTo"
-          (ngModelChange)="onDateFilterChange()"
-        />
-        <button
-          *ngIf="dateFrom || dateTo"
-          type="button"
-          class="clearDateBtn"
-          (click)="clearDateFilter()"
-          [title]="'COMMON.CLEAR' | translate"
-        >
-          <ion-icon name="close-circle"></ion-icon>
-        </button>
-      </div>
+      <div class="filterDropdowns">
+        <div class="dateRangeGroup">
+          <span class="dropdownLabel">{{ 'COMMON.FROM' | translate }}:</span>
+          <input
+            type="date"
+            class="dateFilterInput"
+            [(ngModel)]="dateFrom"
+            (ngModelChange)="onDateFilterChange()"
+          />
+          <span class="dropdownLabel">{{ 'FINANCES.DATE_TO' | translate }}:</span>
+          <input
+            type="date"
+            class="dateFilterInput"
+            [(ngModel)]="dateTo"
+            (ngModelChange)="onDateFilterChange()"
+          />
+          <button
+            *ngIf="dateFrom || dateTo"
+            type="button"
+            class="clearDateBtn"
+            (click)="clearDateFilter()"
+            [title]="'COMMON.CLEAR' | translate"
+          >
+            <ion-icon name="close-circle"></ion-icon>
+          </button>
+        </div>
 
-      <div class="dropdownGroup">
-        <span class="dropdownLabel">{{ 'FINANCES.SORT.LABEL' | translate }}:</span>
-        <ion-select
-          interface="popover"
-          class="filterSelect sortSelect"
-          [(ngModel)]="sortOrder"
-          (ngModelChange)="onSortChange($event)"
-        >
-          <ion-select-option value="desc">{{ 'FINANCES.SORT.NEWEST' | translate }}</ion-select-option>
-          <ion-select-option value="asc">{{ 'FINANCES.SORT.OLDEST' | translate }}</ion-select-option>
-        </ion-select>
-      </div>
+        <div class="amountRangeGroup">
+          <span class="dropdownLabel">{{ 'COMMON.AMOUNT' | translate }}:</span>
+          <input
+            type="text"
+            inputmode="decimal"
+            class="amountFilterInput"
+            [placeholder]="'COMMON.FROM' | translate"
+            [(ngModel)]="amountFrom"
+            (ngModelChange)="onAmountFilterChange()"
+          />
+          <span class="dropdownLabel">–</span>
+          <input
+            type="text"
+            inputmode="decimal"
+            class="amountFilterInput"
+            [placeholder]="'FINANCES.DATE_TO' | translate"
+            [(ngModel)]="amountTo"
+            (ngModelChange)="onAmountFilterChange()"
+          />
+          <button
+            *ngIf="amountFrom || amountTo"
+            type="button"
+            class="clearAmountBtn"
+            (click)="clearAmountFilter()"
+            [title]="'COMMON.CLEAR' | translate"
+          >
+            <ion-icon name="close-circle"></ion-icon>
+          </button>
+        </div>
 
-      <div class="toolbarActions">
-        <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportTransfers('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
-          <ion-icon slot="start" name="download-outline"></ion-icon>
-          CSV
-        </ion-button>
-        <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportTransfers('PDF')" [title]="'FINANCES.EXPORT.PDF_TITLE' | translate">
-          <ion-icon slot="start" name="document-text-outline"></ion-icon>
-          PDF
-        </ion-button>
-        <ion-button
-          *ngIf="canEdit && !isArchived"
-          fill="solid"
-          color="primary"
-          size="small"
-          class="addTransferBtn"
-          (click)="addTransfer()"
-        >
-          <ion-icon slot="start" name="add-circle-outline"></ion-icon>
-          {{ 'FINANCES.TRANSFERS.ADD_TRANSFER' | translate }}
-        </ion-button>
+        <div class="dropdownGroup">
+          <span class="dropdownLabel">{{ 'FINANCES.SORT.LABEL' | translate }}:</span>
+          <ion-select
+            interface="popover"
+            class="filterSelect sortSelect"
+            [(ngModel)]="sortOrder"
+            (ngModelChange)="onSortChange($event)"
+          >
+            <ion-select-option value="desc">{{ 'FINANCES.SORT.NEWEST' | translate }}</ion-select-option>
+            <ion-select-option value="asc">{{ 'FINANCES.SORT.OLDEST' | translate }}</ion-select-option>
+          </ion-select>
+        </div>
       </div>
     </div>
 

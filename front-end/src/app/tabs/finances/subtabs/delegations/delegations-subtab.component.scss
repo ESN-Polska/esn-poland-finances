@@ -208,7 +208,8 @@
       align-items: center;
       gap: 8px;
 
-      &.dateRangeGroup {
+      &.dateRangeGroup,
+      &.amountRangeGroup {
         flex-wrap: wrap;
       }
 
@@ -252,7 +253,8 @@
         }
       }
 
-      .dateFilterInput {
+      .dateFilterInput,
+      .amountFilterInput {
         height: 36px;
         padding: 0 10px;
         border: 1px solid var(--ion-color-step-200, #cbd5e1);
@@ -262,7 +264,19 @@
         font-size: 0.82rem;
       }
 
-      .clearDateBtn {
+      .amountFilterInput {
+        width: 90px;
+        min-width: 74px;
+        outline: none;
+        box-sizing: border-box;
+
+        &:focus {
+          border-color: var(--ion-color-primary, #00aeef);
+        }
+      }
+
+      .clearDateBtn,
+      .clearAmountBtn {
         background: transparent;
         border: none;
         color: var(--ion-color-step-500, #64748b);
@@ -301,18 +315,21 @@
           max-width: 65%;
         }
 
-        &.dateRangeGroup {
+        &.dateRangeGroup,
+        &.amountRangeGroup {
           display: grid;
           grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
           align-items: center;
           gap: 8px;
 
-          .dateFilterInput {
+          .dateFilterInput,
+          .amountFilterInput {
             width: 100%;
             min-width: 0;
           }
 
-          .clearDateBtn {
+          .clearDateBtn,
+          .clearAmountBtn {
             grid-column: 1 / -1;
             justify-self: end;
           }
@@ -579,6 +596,7 @@ body.dark {
 
   .toolbarCard .searchWrapper .searchInput,
   .toolbarCard .filterDropdowns .dropdownGroup .dateFilterInput,
+  .toolbarCard .filterDropdowns .dropdownGroup .amountFilterInput,
   .toolbarCard .filterDropdowns .dropdownGroup .filterSelect {
     --background: rgba(255, 255, 255, 0.06);
     background: rgba(255, 255, 255, 0.06);
