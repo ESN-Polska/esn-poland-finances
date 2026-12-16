@@ -1390,6 +1390,8 @@
     "SELECT_CODE_PH": "Wybierz kod budżetu...",
     "SELECT_SECTION_LABEL": "Wybierz sekcję",
     "DATE_TO": "Do",
+    "AMOUNT_FROM": "Kwota od",
+    "AMOUNT_TO": "Kwota do",
     "CODE_DUPLICATE_CONFLICT": "Kod \"{{code}}\" jest już używany ({{ownerKind}}: {{ownerName}}). Kody w budżecie, kodach technicznych, sub-budżetach i sekcjach muszą być unikalne.",
     "CODE_OWNER": {
       "BUDGET_LINE": "linia budżetowa",
