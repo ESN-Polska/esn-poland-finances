@@ -8,6 +8,7 @@ import { FinancesNavigationService } from '../../../../services/finances-navigat
 import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import { BankTransactionRecord, TransactionSettlement } from '@models/cashflow-transaction.model';
+import { normalizeAmountFilterParam } from '@models/amount-filter.util';
 import { AppPermission } from '@models/configurations.model';
 import { CsvImportModalComponent } from '../../modals/csv-import-modal/csv-import-modal.component';
 import { TransactionOptionsModalComponent } from '../../modals/transaction-options-modal/transaction-options-modal.component';
@@ -71,6 +72,8 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   flaggedOnly: boolean = false;
   dateFrom: string = '';
   dateTo: string = '';
+  amountFrom: string = '';
+  amountTo: string = '';
   sortOrder: 'desc' | 'asc' = 'desc';
   highlightedTxId: string | null = null;
   togglingFlagIds = new Set<string>();
@@ -79,6 +82,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   private pendingOpenTargetId: string | null = null;
   private targetTxJumpSeq = 0;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
+  private amountFilterDebounceTimer?: ReturnType<typeof setTimeout>;
   private activeLoadedYear: number | null = null;
   private requestSeq = 0;
   private readonly searchSubject = new Subject<string>();
@@ -128,6 +132,9 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
             this.flaggedOnly = Boolean(f['flaggedOnly']);
             this.dateFrom = f['dateFrom'] || '';
             this.dateTo = f['dateTo'] || '';
+            this.clearAmountDebounce();
+            this.amountFrom = f['amountFrom'] || '';
+            this.amountTo = f['amountTo'] || '';
             this.currentPage = 1;
           }
           if (target.code) {
@@ -172,6 +179,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
         if (prevYear !== null) {
           this.saveViewState(prevYear);
           this.closeDesktopWorkspace();
+          this.clearAmountDebounce();
           this.restoreViewState(year, { resetIfUnset: true });
         }
         this.activeLoadedYear = year;
@@ -197,6 +205,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     if (this.clearHighlightTimer) {
       clearTimeout(this.clearHighlightTimer);
     }
+    this.clearAmountDebounce();
   }
 
   private restoreViewState(year: number, opts?: { resetIfUnset?: boolean }): void {
@@ -237,6 +246,12 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
 
     if (f['dateTo'] !== undefined) this.dateTo = f['dateTo'];
     else if (reset) this.dateTo = '';
+
+    if (f['amountFrom'] !== undefined) this.amountFrom = f['amountFrom'];
+    else if (reset) this.amountFrom = '';
+
+    if (f['amountTo'] !== undefined) this.amountTo = f['amountTo'];
+    else if (reset) this.amountTo = '';
   }
 
   private saveViewState(year: number = this.activeLoadedYear ?? this.stateService.activeYear): void {
@@ -253,7 +268,9 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
           settlementFilter: this.settlementFilter,
           flaggedOnly: this.flaggedOnly,
           dateFrom: this.dateFrom,
-          dateTo: this.dateTo
+          dateTo: this.dateTo,
+          amountFrom: this.amountFrom,
+          amountTo: this.amountTo
         }
       },
       year
@@ -332,6 +349,8 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
           flaggedOnly: this.flaggedOnly,
           dateFrom: this.dateFrom,
           dateTo: this.dateTo,
+          amountFrom: this.amountFrom,
+          amountTo: this.amountTo,
           sortOrder: this.sortOrder,
           targetId
         },
@@ -349,6 +368,8 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
           this.flaggedOnly ||
           Boolean(this.dateFrom) ||
           Boolean(this.dateTo) ||
+          Boolean(this.amountFrom.trim()) ||
+          Boolean(this.amountTo.trim()) ||
           Boolean(this.searchQuery.trim());
         if (hasFilters) {
           this.currencyFilter = 'ALL';
@@ -357,6 +378,9 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
           this.flaggedOnly = false;
           this.dateFrom = '';
           this.dateTo = '';
+          this.clearAmountDebounce();
+          this.amountFrom = '';
+          this.amountTo = '';
           this.searchQuery = '';
           this.pendingTargetId = targetId;
           await this.loadTransactionsPage(year, {
@@ -482,7 +506,9 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
         this.settlementFilter !== 'ALL' ||
         this.flaggedOnly ||
         this.dateFrom ||
-        this.dateTo
+        this.dateTo ||
+        this.amountFrom.trim() ||
+        this.amountTo.trim()
     );
   }
 
@@ -496,6 +522,9 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     this.flaggedOnly = false;
     this.dateFrom = '';
     this.dateTo = '';
+    this.clearAmountDebounce();
+    this.amountFrom = '';
+    this.amountTo = '';
     this.currentPage = 1;
     this.saveViewState();
     this.navService.clearJumpTarget();
@@ -540,6 +569,45 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
     this.dateFrom = '';
     this.dateTo = '';
+    this.currentPage = 1;
+    this.saveViewState();
+    this.loadTransactionsPage(this.stateService.activeYear);
+  }
+
+  private clearAmountDebounce(): void {
+    if (this.amountFilterDebounceTimer) {
+      clearTimeout(this.amountFilterDebounceTimer);
+      this.amountFilterDebounceTimer = undefined;
+    }
+  }
+
+  onAmountFilterChange(): void {
+    this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
+    this.saveViewState();
+    this.clearAmountDebounce();
+    this.amountFilterDebounceTimer = setTimeout(() => {
+      this.amountFilterDebounceTimer = undefined;
+      this.currentPage = 1;
+      this.loadTransactionsPage(this.stateService.activeYear);
+    }, 350);
+  }
+
+  applyAmountFilterImmediately(): void {
+    this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
+    this.clearAmountDebounce();
+    this.currentPage = 1;
+    this.saveViewState();
+    this.loadTransactionsPage(this.stateService.activeYear);
+  }
+
+  clearAmountFilter(): void {
+    this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
+    this.clearAmountDebounce();
+    this.amountFrom = '';
+    this.amountTo = '';
     this.currentPage = 1;
     this.saveViewState();
     this.loadTransactionsPage(this.stateService.activeYear);
@@ -752,6 +820,8 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
         flaggedOnly: this.flaggedOnly,
         dateFrom: this.dateFrom,
         dateTo: this.dateTo,
+        amountFrom: this.amountFrom,
+        amountTo: this.amountTo,
         sortOrder: this.sortOrder
       });
 
@@ -783,6 +853,10 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
       if (this.flaggedOnly) activeFilters.push({ label: this.translate.instant('COMMON.FILTER'), value: this.translate.instant('FINANCES.FLAGS.ONLY_FLAGGED') });
       if (this.dateFrom) activeFilters.push({ label: this.translate.instant('COMMON.FROM'), value: this.dateFrom });
       if (this.dateTo) activeFilters.push({ label: this.translate.instant('FINANCES.DATE_TO'), value: this.dateTo });
+      const normalizedAmountFrom = normalizeAmountFilterParam(this.amountFrom);
+      const normalizedAmountTo = normalizeAmountFilterParam(this.amountTo);
+      if (normalizedAmountFrom) activeFilters.push({ label: this.translate.instant('FINANCES.AMOUNT_FROM'), value: normalizedAmountFrom });
+      if (normalizedAmountTo) activeFilters.push({ label: this.translate.instant('FINANCES.AMOUNT_TO'), value: normalizedAmountTo });
 
       const numberLocale = this.app.numberFormatLocale;
       const numberFormatMode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';

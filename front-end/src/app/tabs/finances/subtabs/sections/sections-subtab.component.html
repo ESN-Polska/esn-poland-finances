@@ -568,14 +568,15 @@
                           <span>
                             {{ 'FINANCES.SECTIONS.DRILLDOWN_ISSUED_DOCS_TITLE' | translate }} ({{ getSectionIssuedDocuments(s).length }})
                           </span>
-                          <span
-                            class="overdueDocsHeaderPill"
-                            *ngIf="getSectionIssuedDocsSummary(s) as docSum"
-                            [hidden]="docSum.overdueCount === 0"
-                          >
-                            <ion-icon name="alert-circle-outline"></ion-icon>
-                            {{ 'FINANCES.SECTIONS.OVERDUE_BADGE_COUNT' | translate:{ count: docSum.overdueCount } }} · {{ formatPlnAmount(docSum.overdueAmountPln) }}
-                          </span>
+                          <ng-container *ngIf="getSectionIssuedDocsSummary(s) as docSum">
+                            <span
+                              class="overdueDocsHeaderPill"
+                              *ngIf="docSum.overdueCount > 0"
+                            >
+                              <ion-icon name="alert-circle-outline"></ion-icon>
+                              {{ 'FINANCES.SECTIONS.OVERDUE_BADGE_COUNT' | translate:{ count: docSum.overdueCount } }} · {{ formatPlnAmount(docSum.overdueAmountPln) }}
+                            </span>
+                          </ng-container>
                         </div>
                         <div class="ddIssuedDocsHeaderActions">
                           <button
@@ -642,7 +643,8 @@
                               <span *ngIf="doc.issuedTo">• {{ doc.issuedTo }}</span>
                               <span *ngIf="doc.issuedToTaxId">({{ formatNipDisplay(doc.issuedToTaxId) }})</span>
                             </div>
-                            <div class="ddLinkedTxList" *ngIf="getDocLinkedTransactions(doc) as docLts" [hidden]="docLts.length === 0">
+                            <ng-container *ngIf="getDocLinkedTransactions(doc) as docLts">
+                              <div class="ddLinkedTxList" *ngIf="docLts.length > 0">
                                 <div
                                   class="ddLinkedTxRow clickableLinkedTx"
                                   *ngFor="let lt of docLts"
@@ -655,7 +657,8 @@
                                     ({{ 'FINANCES.SECTIONS.LINKED_TX_PREFIX' | translate }}: {{ lt.allocatedAmount | financeNumber:{ currency: lt.currency } }})
                                   </span>
                                 </div>
-                            </div>
+                              </div>
+                            </ng-container>
                           </div>
 
                           <div class="ddDocRight">

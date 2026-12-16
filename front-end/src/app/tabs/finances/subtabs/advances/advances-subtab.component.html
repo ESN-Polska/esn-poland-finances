@@ -164,6 +164,36 @@
           </ion-select>
         </div>
 
+        <div class="dropdownGroup amountRangeGroup">
+          <span class="dropdownLabel">{{ 'COMMON.AMOUNT' | translate }}:</span>
+          <input
+            type="text"
+            inputmode="decimal"
+            class="amountFilterInput"
+            [placeholder]="'COMMON.FROM' | translate"
+            [(ngModel)]="amountFrom"
+            (ngModelChange)="onAmountFilterChange()"
+          />
+          <span class="dropdownLabel">–</span>
+          <input
+            type="text"
+            inputmode="decimal"
+            class="amountFilterInput"
+            [placeholder]="'FINANCES.DATE_TO' | translate"
+            [(ngModel)]="amountTo"
+            (ngModelChange)="onAmountFilterChange()"
+          />
+          <button
+            *ngIf="amountFrom || amountTo"
+            type="button"
+            class="clearAmountBtn"
+            (click)="clearAmountFilter()"
+            [title]="'COMMON.CLEAR' | translate"
+          >
+            <ion-icon name="close-circle"></ion-icon>
+          </button>
+        </div>
+
         <div class="dropdownGroup">
           <span class="dropdownLabel">{{ 'FINANCES.SORT.LABEL' | translate }}:</span>
           <ion-select

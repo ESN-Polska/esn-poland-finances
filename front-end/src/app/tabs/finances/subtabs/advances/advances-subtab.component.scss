@@ -166,6 +166,10 @@
       align-items: center;
       gap: 8px;
 
+      &.amountRangeGroup {
+        flex-wrap: wrap;
+      }
+
       .dropdownLabel {
         font-size: 0.78rem;
         font-weight: 600;
@@ -205,6 +209,40 @@
           color: var(--ion-color-step-500, #64748b);
         }
       }
+
+      .amountFilterInput {
+        width: 90px;
+        min-width: 74px;
+        height: 38px;
+        padding: 0 10px;
+        border: 1px solid var(--ion-color-step-200, #cbd5e1);
+        border-radius: 8px;
+        background: var(--ion-color-step-50, #f8fafc);
+        color: var(--ion-color-step-900, #0f172a);
+        font-size: 0.84rem;
+        font-weight: 500;
+        outline: none;
+        box-sizing: border-box;
+
+        &:focus {
+          border-color: var(--ion-color-primary, #00aeef);
+        }
+      }
+
+      .clearAmountBtn {
+        background: transparent;
+        border: none;
+        color: var(--ion-color-step-500, #64748b);
+        font-size: 1.1rem;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        padding: 0;
+
+        &:hover {
+          color: var(--ion-color-danger, #ef4444);
+        }
+      }
     }
   }
 
@@ -233,6 +271,27 @@
           flex: 1;
           min-width: 0;
           max-width: 65%;
+        }
+
+        &.amountRangeGroup {
+          display: grid;
+          grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+          align-items: center;
+          gap: 8px;
+
+          .amountFilterInput {
+            width: 100%;
+            min-width: 0;
+          }
+
+          .clearAmountBtn {
+            grid-column: 1 / -1;
+            justify-self: end;
+          }
+
+          @media (max-width: 520px) {
+            grid-template-columns: auto minmax(0, 1fr);
+          }
         }
       }
     }
@@ -594,6 +653,7 @@ body.dark {
   }
 
   .toolbarCard .searchWrapper .searchInput,
+  .toolbarCard .filterDropdowns .dropdownGroup .amountFilterInput,
   .toolbarCard .filterDropdowns .dropdownGroup .filterSelect {
     --background: rgba(255, 255, 255, 0.06);
     background: rgba(255, 255, 255, 0.06);

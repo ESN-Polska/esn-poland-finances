@@ -11,6 +11,7 @@ import { AdvanceRecord } from '@models/subledgers.model';
 import type { SubledgerLinkedTxSummary } from '@models/subledgers.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
+import { matchesAmountRange, normalizeAmountFilterParam } from '@models/amount-filter.util';
 import { AppPermission } from '@models/configurations.model';
 import { AdvanceEditModalComponent } from '../../modals/advance-edit-modal/advance-edit-modal.component';
 import { fetchNbpRateBeforeToday, NbpClientRateResult } from '../../utils/nbp-currency.util';
@@ -50,6 +51,8 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
   currentNbpRate: NbpClientRateResult | null = null;
   fallbackEurRate: number = 1;
   searchQuery: string = '';
+  amountFrom: string = '';
+  amountTo: string = '';
   statusFilter: AdvanceStatusFilter = 'ALL';
   sortOrder: 'desc' | 'asc' = 'desc';
   highlightedAdvanceId: string | null = null;
@@ -102,6 +105,8 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
           if (target.filters) {
             const f = target.filters;
             this.searchQuery = '';
+            this.amountFrom = f['amountFrom'] || '';
+            this.amountTo = f['amountTo'] || '';
             this.statusFilter = (f['statusFilter'] || 'ALL') as AdvanceStatusFilter;
             this.currentPage = 1;
             this.stateService.cancelPendingScrollRestore('ADVANCES');
@@ -165,6 +170,12 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     else if (reset) this.sortOrder = 'desc';
 
     const f = saved.filters || {};
+    if (f['amountFrom'] !== undefined) this.amountFrom = f['amountFrom'];
+    else if (reset) this.amountFrom = '';
+
+    if (f['amountTo'] !== undefined) this.amountTo = f['amountTo'];
+    else if (reset) this.amountTo = '';
+
     if (f['statusFilter'] !== undefined) this.statusFilter = f['statusFilter'] as AdvanceStatusFilter;
     else if (reset) this.statusFilter = 'ALL';
   }
@@ -178,6 +189,8 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
         searchQuery: this.searchQuery,
         sortOrder: this.sortOrder,
         filters: {
+          amountFrom: this.amountFrom,
+          amountTo: this.amountTo,
           statusFilter: this.statusFilter
         }
       },
@@ -274,7 +287,14 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
   }
 
   private focusHighlightedAdvance(advId: string): void {
-    const idx = this.filteredAdvances.findIndex((a) => a.id === advId);
+    let idx = this.filteredAdvances.findIndex((a) => a.id === advId);
+    if (idx === -1 && this.advances.some((a) => a.id === advId)) {
+      this.searchQuery = '';
+      this.statusFilter = 'ALL';
+      this.amountFrom = '';
+      this.amountTo = '';
+      idx = this.filteredAdvances.findIndex((a) => a.id === advId);
+    }
     if (idx >= 0) {
       this.currentPage = Math.floor(idx / this.pageSize) + 1;
     }
@@ -391,6 +411,9 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
       } else if (this.statusFilter !== 'ALL' && a.status !== this.statusFilter) {
         return false;
       }
+      if (!matchesAmountRange(a.payoutGrossAmount, this.amountFrom, this.amountTo)) {
+        return false;
+      }
       if (!q) return true;
       const docMatch = (a.settledDocumentSummaries || []).some(
         (d) => matchesSearch(d.invoiceNumber, q) || matchesSearch(d.issuedBy, q)
@@ -444,6 +467,22 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     this.navService.clearJumpTarget();
   }
 
+  onAmountFilterChange(): void {
+    this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('ADVANCES');
+    this.currentPage = 1;
+    this.saveViewState();
+  }
+
+  clearAmountFilter(): void {
+    this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('ADVANCES');
+    this.amountFrom = '';
+    this.amountTo = '';
+    this.currentPage = 1;
+    this.saveViewState();
+  }
+
   setStatusFilter(filter: AdvanceStatusFilter): void {
     this.clearHighlightNow();
     this.stateService.cancelPendingScrollRestore('ADVANCES');
@@ -453,13 +492,20 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
   }
 
   get hasActiveFilters(): boolean {
-    return Boolean(this.searchQuery.trim() || this.statusFilter !== 'ALL');
+    return Boolean(
+      this.searchQuery.trim() ||
+        this.statusFilter !== 'ALL' ||
+        this.amountFrom.trim() ||
+        this.amountTo.trim()
+    );
   }
 
   resetFilters(): void {
     this.clearHighlightNow();
     this.stateService.cancelPendingScrollRestore('ADVANCES');
     this.searchQuery = '';
+    this.amountFrom = '';
+    this.amountTo = '';
     this.statusFilter = 'ALL';
     this.currentPage = 1;
     this.saveViewState();
@@ -554,6 +600,10 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     const activeFilters: FinancesExportFilterChip[] = [];
     if (this.searchQuery.trim()) activeFilters.push({ label: this.translate.instant('COMMON.SEARCH'), value: this.searchQuery.trim() });
     if (this.statusFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.STATUS'), value: this.statusFilter });
+    const normalizedAmountFrom = normalizeAmountFilterParam(this.amountFrom);
+    const normalizedAmountTo = normalizeAmountFilterParam(this.amountTo);
+    if (normalizedAmountFrom) activeFilters.push({ label: this.translate.instant('FINANCES.AMOUNT_FROM'), value: normalizedAmountFrom });
+    if (normalizedAmountTo) activeFilters.push({ label: this.translate.instant('FINANCES.AMOUNT_TO'), value: normalizedAmountTo });
 
     const numberLocale = this.app.numberFormatLocale;
     const numberFormatMode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';

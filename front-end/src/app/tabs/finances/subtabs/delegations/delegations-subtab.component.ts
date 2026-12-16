@@ -18,6 +18,7 @@ import {
   isBudgetLine
 } from '@models/annual-budget.model';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
+import { matchesAmountRange, normalizeAmountFilterParam } from '@models/amount-filter.util';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AppPermission } from '@models/configurations.model';
 import { DelegationEditModalComponent } from '../../modals/delegation-edit-modal/delegation-edit-modal.component';
@@ -62,6 +63,8 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
   searchQuery: string = '';
   dateFrom: string = '';
   dateTo: string = '';
+  amountFrom: string = '';
+  amountTo: string = '';
   txFilter: DelegationTxFilter = 'ALL';
   sortOrder: 'desc' | 'asc' = 'desc';
   highlightedDelegationId: string | null = null;
@@ -176,6 +179,12 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     if (f['dateTo'] !== undefined) this.dateTo = f['dateTo'];
     else if (reset) this.dateTo = '';
 
+    if (f['amountFrom'] !== undefined) this.amountFrom = f['amountFrom'];
+    else if (reset) this.amountFrom = '';
+
+    if (f['amountTo'] !== undefined) this.amountTo = f['amountTo'];
+    else if (reset) this.amountTo = '';
+
     if (f['txFilter'] !== undefined) this.txFilter = f['txFilter'] as DelegationTxFilter;
     else if (reset) this.txFilter = 'ALL';
   }
@@ -191,6 +200,8 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
         filters: {
           dateFrom: this.dateFrom,
           dateTo: this.dateTo,
+          amountFrom: this.amountFrom,
+          amountTo: this.amountTo,
           txFilter: this.txFilter
         }
       },
@@ -297,6 +308,8 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
       this.txFilter = 'ALL';
       this.dateFrom = '';
       this.dateTo = '';
+      this.amountFrom = '';
+      this.amountTo = '';
       idx = this.filteredDelegations.findIndex((d) => d.id === delId);
     }
     if (idx >= 0) {
@@ -371,6 +384,8 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
       const dDate = (d.receivedDate || d.startDate || '').substring(0, 10);
       if (from && (!dDate || dDate < from)) return false;
       if (to && (!dDate || dDate > to)) return false;
+      const totalAmount = (Number(d.costsAmount) || 0) + (Number(d.diemAmount) || 0);
+      if (!matchesAmountRange(totalAmount, this.amountFrom, this.amountTo)) return false;
 
       if (!q) return true;
       const linkedInvoicesBlob = (d.linkedDocumentSummaries || [])
@@ -461,6 +476,22 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     this.saveViewState();
   }
 
+  onAmountFilterChange(): void {
+    this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('DELEGATIONS');
+    this.currentPage = 1;
+    this.saveViewState();
+  }
+
+  clearAmountFilter(): void {
+    this.clearHighlightNow();
+    this.stateService.cancelPendingScrollRestore('DELEGATIONS');
+    this.amountFrom = '';
+    this.amountTo = '';
+    this.currentPage = 1;
+    this.saveViewState();
+  }
+
   setTxFilter(filter: DelegationTxFilter): void {
     this.clearHighlightNow();
     this.stateService.cancelPendingScrollRestore('DELEGATIONS');
@@ -470,7 +501,14 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
   }
 
   get hasActiveFilters(): boolean {
-    return Boolean(this.searchQuery.trim() || this.txFilter !== 'ALL' || this.dateFrom || this.dateTo);
+    return Boolean(
+      this.searchQuery.trim() ||
+        this.txFilter !== 'ALL' ||
+        this.dateFrom ||
+        this.dateTo ||
+        this.amountFrom.trim() ||
+        this.amountTo.trim()
+    );
   }
 
   resetFilters(): void {
@@ -480,6 +518,8 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     this.txFilter = 'ALL';
     this.dateFrom = '';
     this.dateTo = '';
+    this.amountFrom = '';
+    this.amountTo = '';
     this.currentPage = 1;
     this.saveViewState();
     this.navService.clearJumpTarget();
@@ -611,6 +651,10 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     if (this.txFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('FINANCES.DELEGATIONS.COL_LINKED_TX'), value: this.txFilter });
     if (this.dateFrom) activeFilters.push({ label: this.translate.instant('COMMON.FROM'), value: this.dateFrom });
     if (this.dateTo) activeFilters.push({ label: this.translate.instant('FINANCES.DATE_TO'), value: this.dateTo });
+    const normalizedAmountFrom = normalizeAmountFilterParam(this.amountFrom);
+    const normalizedAmountTo = normalizeAmountFilterParam(this.amountTo);
+    if (normalizedAmountFrom) activeFilters.push({ label: this.translate.instant('FINANCES.AMOUNT_FROM'), value: normalizedAmountFrom });
+    if (normalizedAmountTo) activeFilters.push({ label: this.translate.instant('FINANCES.AMOUNT_TO'), value: normalizedAmountTo });
 
     const numberLocale = this.app.numberFormatLocale;
     const numberFormatMode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';

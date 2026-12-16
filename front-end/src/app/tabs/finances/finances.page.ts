@@ -1,5 +1,5 @@
 import { AfterViewInit, Component, ElementRef, OnInit, OnDestroy, ViewChild, inject } from '@angular/core';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { IonContent } from '@ionic/angular';
 import { Subscription } from 'rxjs';
 import { FinancesStateService } from '../../services/finances-state.service';
@@ -20,6 +20,7 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
   public stateService = inject(FinancesStateService);
   private financesService = inject(FinancesService);
   private route = inject(ActivatedRoute);
+  private router = inject(Router);
   private hostElRef = inject(ElementRef<HTMLElement>);
   public app = inject(AppService);
 
@@ -170,8 +171,13 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
     });
   }
 
+  private isOnFinancesRoute(): boolean {
+    const path = String(this.router?.url || '').split('?')[0];
+    return path === '/t/finances' || path.startsWith('/t/finances/');
+  }
+
   private ensureAccessibleSubtabOrRedirect(): boolean {
-    if (!this.app.currentUser) return true;
+    if (!this.isOnFinancesRoute() || !this.app.currentUser) return true;
     const accessible = this.configuredSubtabs;
     if (accessible.length === 0) {
       this.app.goTo(['/t/home']);

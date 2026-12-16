@@ -1390,6 +1390,8 @@
     "SELECT_CODE_PH": "Select budget code...",
     "SELECT_SECTION_LABEL": "Select section",
     "DATE_TO": "To",
+    "AMOUNT_FROM": "Amount from",
+    "AMOUNT_TO": "Amount to",
     "CODE_DUPLICATE_CONFLICT": "Code \"{{code}}\" is already in use ({{ownerKind}}: {{ownerName}}). Codes must be unique across budget lines, technical codes, sub-budgets, and sections.",
     "CODE_OWNER": {
       "BUDGET_LINE": "budget line",

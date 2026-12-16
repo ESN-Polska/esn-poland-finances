@@ -9,6 +9,7 @@ import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import { InternalTransfer } from '@models/subledgers.model';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
+import { matchesAmountRange, normalizeAmountFilterParam } from '@models/amount-filter.util';
 import { AppPermission } from '@models/configurations.model';
 import { TransferEditModalComponent } from '../../modals/transfer-edit-modal/transfer-edit-modal.component';
 import { attachSubtabKeepAliveSync, SubtabKeepAliveHandle } from '../../utils/subtab-lifecycle.util';
@@ -45,6 +46,8 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
   searchQuery: string = '';
   dateFrom: string = '';
   dateTo: string = '';
+  amountFrom: string = '';
+  amountTo: string = '';
   sortOrder: 'desc' | 'asc' = 'desc';
   currentPage: number = 1;
   pageSize: number = 25;
@@ -155,6 +158,12 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
 
     if (f['dateTo'] !== undefined) this.dateTo = f['dateTo'];
     else if (reset) this.dateTo = '';
+
+    if (f['amountFrom'] !== undefined) this.amountFrom = f['amountFrom'];
+    else if (reset) this.amountFrom = '';
+
+    if (f['amountTo'] !== undefined) this.amountTo = f['amountTo'];
+    else if (reset) this.amountTo = '';
   }
 
   private saveViewState(year: number = this.activeLoadedYear ?? this.stateService.activeYear): void {
@@ -167,7 +176,9 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
         sortOrder: this.sortOrder,
         filters: {
           dateFrom: this.dateFrom,
-          dateTo: this.dateTo
+          dateTo: this.dateTo,
+          amountFrom: this.amountFrom,
+          amountTo: this.amountTo
         }
       },
       year
@@ -176,10 +187,12 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
 
   private resolveHighlightTarget(targetId: string): void {
     let idx = this.filteredTransfers.findIndex((t) => t.id === targetId);
-    if (idx < 0 && (this.searchQuery || this.dateFrom || this.dateTo)) {
+    if (idx < 0 && (this.searchQuery || this.dateFrom || this.dateTo || this.amountFrom.trim() || this.amountTo.trim())) {
       this.searchQuery = '';
       this.dateFrom = '';
       this.dateTo = '';
+      this.amountFrom = '';
+      this.amountTo = '';
       idx = this.filteredTransfers.findIndex((t) => t.id === targetId);
     }
     if (idx < 0) return;
@@ -229,6 +242,7 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
       const trDate = (t.date || '').substring(0, 10);
       if (from && (!trDate || trDate < from)) return false;
       if (to && (!trDate || trDate > to)) return false;
+      if (!matchesAmountRange(t.amount, this.amountFrom, this.amountTo)) return false;
       if (!q) return true;
       return (
         matchesSearch(t.fromBudgetCode, q) ||
@@ -283,8 +297,22 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
     this.saveViewState();
   }
 
+  onAmountFilterChange(): void {
+    this.stateService.cancelPendingScrollRestore('INTERNAL');
+    this.currentPage = 1;
+    this.saveViewState();
+  }
+
+  clearAmountFilter(): void {
+    this.stateService.cancelPendingScrollRestore('INTERNAL');
+    this.amountFrom = '';
+    this.amountTo = '';
+    this.currentPage = 1;
+    this.saveViewState();
+  }
+
   get hasActiveFilters(): boolean {
-    return Boolean(this.searchQuery.trim() || this.dateFrom || this.dateTo);
+    return Boolean(this.searchQuery.trim() || this.dateFrom || this.dateTo || this.amountFrom.trim() || this.amountTo.trim());
   }
 
   resetFilters(): void {
@@ -292,6 +320,8 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
     this.searchQuery = '';
     this.dateFrom = '';
     this.dateTo = '';
+    this.amountFrom = '';
+    this.amountTo = '';
     this.currentPage = 1;
     this.saveViewState();
   }
@@ -388,6 +418,10 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
     if (this.searchQuery.trim()) activeFilters.push({ label: this.translate.instant('COMMON.SEARCH'), value: this.searchQuery.trim() });
     if (this.dateFrom) activeFilters.push({ label: this.translate.instant('COMMON.FROM'), value: this.dateFrom });
     if (this.dateTo) activeFilters.push({ label: this.translate.instant('FINANCES.DATE_TO'), value: this.dateTo });
+    const normalizedAmountFrom = normalizeAmountFilterParam(this.amountFrom);
+    const normalizedAmountTo = normalizeAmountFilterParam(this.amountTo);
+    if (normalizedAmountFrom) activeFilters.push({ label: this.translate.instant('FINANCES.AMOUNT_FROM'), value: normalizedAmountFrom });
+    if (normalizedAmountTo) activeFilters.push({ label: this.translate.instant('FINANCES.AMOUNT_TO'), value: normalizedAmountTo });
 
     const numberLocale = this.app.numberFormatLocale;
     const numberFormatMode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';

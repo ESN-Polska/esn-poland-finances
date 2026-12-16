@@ -147,6 +147,8 @@ class AccountingDocumentsRC extends ResourceController {
       flaggedOnly: q.flaggedOnly === '1' || q.flaggedOnly === 'true',
       dateFrom: q.dateFrom,
       dateTo: q.dateTo,
+      amountFrom: q.amountFrom,
+      amountTo: q.amountTo,
       search,
       isGrossMode: this.isGrossCalculationMode(),
       todayIso: getWarsawTodayIso()

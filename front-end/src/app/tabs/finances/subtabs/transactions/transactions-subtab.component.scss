@@ -133,7 +133,8 @@
       align-items: center;
       gap: 8px;
 
-      &.dateRangeGroup {
+      &.dateRangeGroup,
+      &.amountRangeGroup {
         flex-wrap: wrap;
       }
 
@@ -212,7 +213,8 @@
         }
       }
 
-      .dateFilterInput {
+      .dateFilterInput,
+      .amountFilterInput {
         height: 38px;
         background: var(--bg-body, #f8fafc);
         border: 1px solid var(--border-color, #e2e8f0);
@@ -230,7 +232,13 @@
         }
       }
 
-      .clearDateBtn {
+      .amountFilterInput {
+        width: 92px;
+        min-width: 76px;
+      }
+
+      .clearDateBtn,
+      .clearAmountBtn {
         background: transparent;
         border: none;
         padding: 0;
@@ -301,18 +309,21 @@
           max-width: 65%;
         }
 
-        &.dateRangeGroup {
+        &.dateRangeGroup,
+        &.amountRangeGroup {
           display: grid;
           grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
           align-items: center;
           gap: 8px;
 
-          .dateFilterInput {
+          .dateFilterInput,
+          .amountFilterInput {
             width: 100%;
             min-width: 0;
           }
 
-          .clearDateBtn {
+          .clearDateBtn,
+          .clearAmountBtn {
             grid-column: 1 / -1;
             justify-self: end;
           }
@@ -779,7 +790,8 @@ body.dark {
         }
       }
 
-      .dateFilterInput {
+      .dateFilterInput,
+      .amountFilterInput {
         background: #252525;
         border-color: rgba(255, 255, 255, 0.12);
         color: #f1f5f9;
@@ -790,7 +802,8 @@ body.dark {
         }
       }
 
-      .clearDateBtn {
+      .clearDateBtn,
+      .clearAmountBtn {
         color: #94a3b8;
 
         &:hover {

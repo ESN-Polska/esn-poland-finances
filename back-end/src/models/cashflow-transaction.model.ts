@@ -1,6 +1,7 @@
 import { Resource } from 'idea-toolbox';
 import { Currency } from './financial-request.model';
 import { matchesSearch, normalizeSearchText } from './search.util';
+import { matchesAmountRange } from './amount-filter.util';
 
 export type BankTransactionDirection = 'INFLOW' | 'OUTFLOW';
 export type TransactionReconciliationStatus = 'UNLINKED' | 'MATCHED' | 'DISCREPANCY' | 'DIRECT_CODED';
@@ -345,6 +346,8 @@ export interface TransactionFilterParams {
   flaggedOnly?: boolean;
   dateFrom?: string;
   dateTo?: string;
+  amountFrom?: string | number;
+  amountTo?: string | number;
   search?: string;
 }
 
@@ -397,6 +400,10 @@ export function filterBankTransactionRecords(
       const txDate = (t.bookingDate || t.operationDate || t.valueDate || '').substring(0, 10);
       return Boolean(txDate) && txDate <= dateTo;
     });
+  }
+
+  if (params.amountFrom !== undefined || params.amountTo !== undefined) {
+    list = list.filter((t) => matchesAmountRange(t.amount, params.amountFrom, params.amountTo));
   }
 
   const normalizedSearch = normalizeSearchText(params.search || '');

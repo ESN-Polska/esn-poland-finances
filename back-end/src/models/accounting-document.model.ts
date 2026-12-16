@@ -7,6 +7,7 @@ import {
 import { Currency } from './financial-request.model';
 import { normalizeTaxId } from './nip.util';
 import { matchesSearch, normalizeSearchText } from './search.util';
+import { matchesAmountRange } from './amount-filter.util';
 
 export const NBP_TABLE_A_OTHER_CURRENCIES = [
   'AUD', 'BRL', 'CAD', 'CHF', 'CLP', 'CNY', 'CZK', 'DKK', 'GBP', 'HKD',
@@ -416,6 +417,8 @@ export interface DocumentFilterParams {
   flaggedOnly?: boolean;
   dateFrom?: string;
   dateTo?: string;
+  amountFrom?: string | number;
+  amountTo?: string | number;
   search?: string;
   isGrossMode?: boolean;
   todayIso?: string;
@@ -486,6 +489,15 @@ export function filterDocumentRecords(records: DocumentRecord[], params: Documen
     list = list.filter((d) => {
       const docDate = (d.issuedOn || d.saleDate || '').substring(0, 10);
       return Boolean(docDate) && docDate <= dateTo;
+    });
+  }
+
+  if (params.amountFrom !== undefined || params.amountTo !== undefined) {
+    list = list.filter((d) => {
+      const displayedGross = d.originalCurrency
+        ? (d.originalGrossAmount ?? d.grossAmount)
+        : d.grossAmount;
+      return matchesAmountRange(displayedGross, params.amountFrom, params.amountTo);
     });
   }
 
