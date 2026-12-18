@@ -142,6 +142,30 @@
               <ion-icon name="copy-outline"></ion-icon>
             </button>
           </div>
+          <div class="emailBlockStatusRow" *ngIf="displayUser.emailBlocked">
+            <div class="emailBlockStatusBadges">
+              <span
+                class="blockedMiniBadge"
+                [title]="displayUser.emailBlockedUntil ? ('CONFIGURATIONS.USER_DETAILS.EMAIL_BLOCKED_UNTIL' | translate:{ date: (displayUser.emailBlockedUntil | appDate) }) : ''"
+              >
+                {{ 'CONFIGURATIONS.USER_DETAILS.EMAIL_BLOCKED_BADGE' | translate }}
+              </span>
+              <button
+                *ngIf="canManageNotificationEmailAdminActions"
+                type="button"
+                class="unblockEmailBtn"
+                [disabled]="isUnblockingEmail"
+                (click)="confirmUnblockEmail('PRIMARY')"
+                [title]="'CONFIGURATIONS.USER_DETAILS.UNBLOCK_EMAIL_BTN' | translate"
+              >
+                <ion-icon name="lock-open-outline"></ion-icon>
+                <span>{{ 'CONFIGURATIONS.USER_DETAILS.UNBLOCK_EMAIL_BTN' | translate }}</span>
+              </button>
+            </div>
+            <span class="blockedUntilHint" *ngIf="displayUser.emailBlockedUntil">
+              {{ 'CONFIGURATIONS.USER_DETAILS.EMAIL_BLOCKED_UNTIL' | translate:{ date: (displayUser.emailBlockedUntil | appDate) } }}
+            </span>
+          </div>
         </div>
 
         <div class="infoCell" *ngIf="displayUser.country">
@@ -167,6 +191,73 @@
         <div class="infoCell" *ngIf="!isUnregistered && displayUser.lastAccessedAt">
           <span class="cellLabel">{{ 'CONFIGURATIONS.USER_DETAILS.LAST_ACCESS' | translate }}</span>
           <span class="cellValue">{{ getLastLoginLabel(displayUser.lastAccessedAt) }}</span>
+        </div>
+      </div>
+
+      <!-- Custom Notification Email (full-width framed row below the 2x3 grid) -->
+      <div class="subBlock" *ngIf="displayUser.notificationEmail">
+        <span class="subBlockLabel">{{ 'CONFIGURATIONS.USER_DETAILS.NOTIFICATION_EMAIL' | translate }}</span>
+        <div class="notificationEmailCard" [class.isBlocked]="displayUser.notificationEmailBlocked">
+          <div class="notifEmailCardInfo">
+            <div class="notifEmailAddressRow">
+              <ion-icon name="mail-outline" class="notifEmailCardIcon"></ion-icon>
+              <a class="notifEmailCardLink break-anywhere" [href]="'mailto:' + displayUser.notificationEmail">
+                {{ displayUser.notificationEmail }}
+              </a>
+              <button
+                type="button"
+                class="copyIconBtn"
+                (click)="copyValue(displayUser.notificationEmail)"
+                [title]="'COMMON.COPY' | translate"
+              >
+                <ion-icon name="copy-outline"></ion-icon>
+              </button>
+              <span
+                class="verifiedMiniBadge"
+                [title]="displayUser.notificationEmailVerifiedAt ? (displayUser.notificationEmailVerifiedAt | appDate:'withTime') : ''"
+              >
+                {{ 'CONFIGURATIONS.USER_DETAILS.NOTIFICATION_EMAIL_VERIFIED' | translate }}
+              </span>
+              <span
+                class="blockedMiniBadge"
+                *ngIf="displayUser.notificationEmailBlocked"
+                [title]="displayUser.notificationEmailBlockedUntil ? ('CONFIGURATIONS.USER_DETAILS.EMAIL_BLOCKED_UNTIL' | translate:{ date: (displayUser.notificationEmailBlockedUntil | appDate) }) : ''"
+              >
+                {{ 'CONFIGURATIONS.USER_DETAILS.EMAIL_BLOCKED_BADGE' | translate }}
+              </span>
+            </div>
+            <span class="blockedUntilHint" *ngIf="displayUser.notificationEmailBlocked && displayUser.notificationEmailBlockedUntil">
+              {{ 'CONFIGURATIONS.USER_DETAILS.EMAIL_BLOCKED_UNTIL' | translate:{ date: (displayUser.notificationEmailBlockedUntil | appDate) } }}
+            </span>
+          </div>
+
+          <div
+            class="notifEmailCardActions"
+            *ngIf="(displayUser.notificationEmailBlocked && canManageNotificationEmailAdminActions) || canResetNotificationEmail"
+          >
+            <button
+              *ngIf="displayUser.notificationEmailBlocked && canManageNotificationEmailAdminActions"
+              type="button"
+              class="unblockEmailBtn"
+              [disabled]="isUnblockingEmail"
+              (click)="confirmUnblockEmail('NOTIFICATION')"
+              [title]="'CONFIGURATIONS.USER_DETAILS.UNBLOCK_EMAIL_BTN' | translate"
+            >
+              <ion-icon name="lock-open-outline"></ion-icon>
+              <span>{{ 'CONFIGURATIONS.USER_DETAILS.UNBLOCK_EMAIL_BTN' | translate }}</span>
+            </button>
+            <button
+              *ngIf="canResetNotificationEmail"
+              type="button"
+              class="resetNotifEmailBtn"
+              [disabled]="isResettingNotificationEmail"
+              (click)="confirmResetNotificationEmail()"
+              [title]="'PROFILE.NOTIFICATION_EMAIL_RESET_BTN' | translate"
+            >
+              <ion-icon name="refresh-outline"></ion-icon>
+              <span>{{ 'PROFILE.NOTIFICATION_EMAIL_RESET_BTN' | translate }}</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -482,32 +573,52 @@
       </ng-container>
     </div>
 
-    <!-- Email Notification Preferences (when registered and customized) -->
-    <div
-      class="detailCard"
-      *ngIf="!isUnregistered && ((displayUser.disabledEmailNotifications && displayUser.disabledEmailNotifications.length > 0) || (displayUser.enabledEmailNotifications && displayUser.enabledEmailNotifications.length > 0))"
-    >
+    <!-- Email Notification Preferences (all applicable preferences for registered users) -->
+    <div class="detailCard" *ngIf="!isUnregistered && notificationPreferences.length > 0">
       <div class="cardSectionHeader">
         <div class="headerTitleGroup">
           <ion-icon name="notifications-outline"></ion-icon>
-          <h3>{{ 'CONFIGURATIONS.USER_DETAILS.NOTIFICATIONS_SECTION' | translate }}</h3>
+          <h3>
+            {{ 'CONFIGURATIONS.USER_DETAILS.NOTIFICATIONS_SECTION' | translate }}
+            <span class="countPill">
+              {{ enabledNotificationPreferencesCount }} / {{ notificationPreferences.length }}
+            </span>
+          </h3>
         </div>
+        <ion-spinner *ngIf="isLoadingDetails" name="crescent" class="headerSpinner"></ion-spinner>
       </div>
 
-      <div class="subBlock" *ngIf="displayUser.disabledEmailNotifications && displayUser.disabledEmailNotifications.length > 0">
-        <span class="subBlockLabel">{{ 'CONFIGURATIONS.USER_DETAILS.CUSTOMIZED_DISABLED' | translate }}</span>
-        <div class="tagsList">
-          <span *ngFor="let t of displayUser.disabledEmailNotifications" class="tagPill mutedTag">
-            {{ ('CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.' + t) | translate }}
-          </span>
-        </div>
-      </div>
+      <div class="notifPrefsGrid">
+        <div
+          class="notifPrefItem"
+          *ngFor="let pref of notificationPreferences"
+          [class.isDisabled]="!pref.enabled"
+          [class.isCustomized]="pref.isCustomized"
+        >
+          <div class="notifPrefIcon" [ngClass]="pref.colorClass">
+            <ion-icon [name]="pref.icon"></ion-icon>
+          </div>
 
-      <div class="subBlock" *ngIf="displayUser.enabledEmailNotifications && displayUser.enabledEmailNotifications.length > 0">
-        <span class="subBlockLabel">{{ 'CONFIGURATIONS.USER_DETAILS.CUSTOMIZED_ENABLED' | translate }}</span>
-        <div class="tagsList">
-          <span *ngFor="let t of displayUser.enabledEmailNotifications" class="tagPill isPrimary">
-            {{ ('CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.' + t) | translate }}
+          <div class="notifPrefInfo">
+            <span class="notifPrefTitle">{{ pref.titleKey | translate }}</span>
+            <span
+              class="notifCustomizedTag"
+              *ngIf="pref.isCustomized"
+              [title]="(pref.defaultEnabled ? 'CONFIGURATIONS.USER_DETAILS.NOTIFICATION_DEFAULT_ON_HINT' : 'CONFIGURATIONS.USER_DETAILS.NOTIFICATION_DEFAULT_OFF_HINT') | translate"
+            >
+              {{ 'CONFIGURATIONS.USER_DETAILS.NOTIFICATION_CUSTOMIZED' | translate }}
+            </span>
+          </div>
+
+          <span
+            class="notifStatusPill"
+            [class.enabled]="pref.enabled"
+            [class.disabled]="!pref.enabled"
+          >
+            <ion-icon [name]="pref.enabled ? 'checkmark-circle' : 'close-circle-outline'"></ion-icon>
+            <span>
+              {{ (pref.enabled ? 'CONFIGURATIONS.USER_DETAILS.NOTIFICATION_ENABLED' : 'CONFIGURATIONS.USER_DETAILS.NOTIFICATION_DISABLED') | translate }}
+            </span>
           </span>
         </div>
       </div>

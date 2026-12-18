@@ -897,7 +897,9 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
         const matchesCountry = (user.country || '').toLowerCase().includes(cleanQuery);
         const matchesSection = (user.section || '').toLowerCase().includes(cleanQuery) ||
           (user.sectionCode || '').toLowerCase().includes(cleanQuery);
-        const matchesEmail = (user.email || '').toLowerCase().includes(cleanQuery);
+        const matchesEmail =
+          (user.email || '').toLowerCase().includes(cleanQuery) ||
+          (user.notificationEmail || '').toLowerCase().includes(cleanQuery);
         return matchesName || matchesId || matchesCountry || matchesSection || matchesEmail;
       });
   }

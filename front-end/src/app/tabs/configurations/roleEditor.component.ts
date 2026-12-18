@@ -339,7 +339,9 @@ export class RoleEditorComponent implements OnInit {
       foundUser = (this.allUsers || []).find(
         u => (u.userId || '').toLowerCase() === raw.toLowerCase() ||
              (u.nickname || '').toLowerCase() === raw.toLowerCase() ||
-             (u.preferredUsername || '').toLowerCase() === raw.toLowerCase()
+             (u.preferredUsername || '').toLowerCase() === raw.toLowerCase() ||
+             (u.email || '').toLowerCase() === raw.toLowerCase() ||
+             (u.notificationEmail || '').toLowerCase() === raw.toLowerCase()
       );
       idToAdd = foundUser ? (foundUser.userId || foundUser.nickname || raw) : raw;
     }
@@ -381,6 +383,8 @@ export class RoleEditorComponent implements OnInit {
           (upref && upref.includes(query)) ||
           (u.firstName || '').toLowerCase().includes(query) ||
           (u.lastName || '').toLowerCase().includes(query) ||
+          (u.email || '').toLowerCase().includes(query) ||
+          (u.notificationEmail || '').toLowerCase().includes(query) ||
           (typeof u.getDisplayName === 'function' && u.getDisplayName().toLowerCase().includes(query))
         );
       })

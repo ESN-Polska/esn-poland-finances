@@ -91,6 +91,36 @@ export class EmailTemplateComponent implements OnInit {
 
   private initVariables(): void {
     const isGuest = this.resolvedTemplateType === EmailTemplateTypes.GUEST_INVITATION;
+    const isVerification = this.resolvedTemplateType === EmailTemplateTypes.NOTIFICATION_EMAIL_VERIFICATION;
+    const isEmailChanged = this.resolvedTemplateType === EmailTemplateTypes.NOTIFICATION_EMAIL_CHANGED;
+
+    if (isVerification) {
+      this.variables = [
+        { code: 'user', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.USER') },
+        { code: 'code', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.VERIFICATION_CODE') },
+        { code: 'expiresInMinutes', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.EXPIRES_IN_MINUTES') },
+        { code: 'targetEmail', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.TARGET_EMAIL') },
+        { code: 'portalUrl', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.PORTAL_URL') },
+        { code: 'appTitle', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.APP_TITLE') },
+        { code: 'appOrganisation', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.APP_ORGANISATION') },
+        { code: 'appLogo', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.APP_LOGO') }
+      ];
+      return;
+    }
+
+    if (isEmailChanged) {
+      this.variables = [
+        { code: 'user', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.USER') },
+        { code: 'previousEmail', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.PREVIOUS_EMAIL') },
+        { code: 'newEmail', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.NEW_EMAIL') },
+        { code: 'adminActor', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.ADMIN_ACTOR') },
+        { code: 'portalUrl', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.PORTAL_URL') },
+        { code: 'appTitle', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.APP_TITLE') },
+        { code: 'appOrganisation', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.APP_ORGANISATION') },
+        { code: 'appLogo', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.APP_LOGO') }
+      ];
+      return;
+    }
 
     this.variables = [
       { code: 'user', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.USER') },
@@ -207,6 +237,12 @@ export class EmailTemplateComponent implements OnInit {
       message: isEn ? 'Reviewer note or additional comments.' : 'Uwagi weryfikującego lub dodatkowe informacje.',
       requestId: '1/2026',
       status: isEn ? 'APPROVED' : 'ZATWIERDZONY',
+      code: '482915',
+      expiresInMinutes: '15',
+      targetEmail: this.app.currentUser?.notificationEmail || this.app.currentUser?.email || 'jan.kowalski@example.com',
+      previousEmail: this.app.currentUser?.email || 'jan.kowalski@esn.pl',
+      newEmail: this.app.currentUser?.notificationEmail || 'jan.private@example.com',
+      adminActor: '',
       appTitle: this.app.configurations?.getAppTitle(this.currentLang) || (isEn ? 'ESN Poland Finances app' : 'ESN Poland Finances app'),
       appOrganisation: this.app.configurations?.getAppOrganisation(this.currentLang) || (isEn ? 'ESN Poland Federation' : 'Związek stowarzyszeń ESN Polska'),
       appLogo:
