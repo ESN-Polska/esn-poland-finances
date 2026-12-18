@@ -299,6 +299,11 @@ export class ApiStack extends cdk.Stack {
             'ses:GetTemplate',
             'ses:CreateTemplate',
             'ses:UpdateTemplate',
+            'ses:DeleteTemplate',
+            'ses:GetEmailTemplate',
+            'ses:CreateEmailTemplate',
+            'ses:UpdateEmailTemplate',
+            'ses:DeleteEmailTemplate',
             'ses:TestRenderEmailTemplate'
           ],
           resources: ['*']
@@ -310,8 +315,8 @@ export class ApiStack extends cdk.Stack {
     grantTables('auth', ['configurations']);
     grantTables('login', [], ['configurations', 'users']);
     grantTables('requests', ['users', 'idea_emailsBlocklist', 'accounting_documents', 'document_inbox', 'financial_subledgers', 'fiscal_reports'], ['financial_requests', 'configurations']);
-    grantTables('configurations', ['idea_emailsBlocklist', 'document_inbox', 'financial_requests', 'fiscal_reports'], ['configurations', 'accounting_documents', 'cashflow_transactions', 'financial_subledgers']);
-    grantTables('users', [], ['users', 'configurations']);
+    grantTables('configurations', ['users', 'idea_emailsBlocklist', 'document_inbox', 'financial_requests', 'fiscal_reports'], ['configurations', 'accounting_documents', 'cashflow_transactions', 'financial_subledgers']);
+    grantTables('users', [], ['users', 'configurations', 'idea_emailsBlocklist']);
     grantTables('contributors', ['contributors']);
     grantTables('refreshContributors', [], ['contributors']);
     grantTables('media', ['configurations', 'financial_requests', 'accounting_documents', 'document_inbox', 'financial_subledgers', 'fiscal_reports', 'users']);
@@ -352,6 +357,7 @@ export class ApiStack extends cdk.Stack {
       `images/${props.stage}/*`
     ]);
     grantS3Prefixes('configurations', ['s3:GetObject'], [`assets/${props.stage}/*`]);
+    grantS3Prefixes('users', ['s3:GetObject'], [`assets/${props.stage}/*`]);
     grantS3Prefixes('accountingDocuments', ['s3:GetObject', 's3:PutObject', 's3:DeleteObject'], [
       `documents/${props.stage}/*`,
       `ocr-cache/*`
@@ -398,6 +404,7 @@ export class ApiStack extends cdk.Stack {
 
     grantSesSendAndTemplates('requests');
     grantSesSendAndTemplates('configurations');
+    grantSesSendAndTemplates('users');
 
     const denyKsefSsmPolicy = new IAM.Policy(this, 'DenyKsefSsmAccess', {
       statements: [

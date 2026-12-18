@@ -10,7 +10,7 @@ import {
   EmailTemplateTypes,
   formatSenderName
 } from '../models/configurations.model';
-import { User } from '../models/user.model';
+import { resolveUserNotificationEmail, User } from '../models/user.model';
 import { isEmailInBlockList } from './sesNotifications';
 import { findCountryMatch, getCountriesLibrary } from '../services/esnCountries';
 import { parseSesRenderedTemplate, ParsedSesRenderedTemplate } from '../services/sesRenderedTemplateParser';
@@ -1112,20 +1112,17 @@ class RequestsHandler extends ResourceController {
     targetStatus: string,
     comment?: string
   ): Promise<void> {
-    if (!request.userEmail || targetStatus === 'DRAFT' || targetStatus === 'IN_REVIEW') return;
+    if (targetStatus === 'DRAFT' || targetStatus === 'IN_REVIEW') return;
 
+    let recipientEmail = (request.userEmail || '').trim();
     try {
-      if (await isEmailInBlockList(request.userEmail)) {
-        this.logger.warn('Skipping email notification, recipient is in blocklist', { email: request.userEmail });
-        return;
-      }
-
       const templateType = this.getTemplateTypeForStatus(targetStatus);
       if (!templateType) return;
 
+      let userRecord: any = null;
       if (request.userId && DDB_TABLES.users) {
         try {
-          const userRecord = await ddb.get({
+          userRecord = await ddb.get({
             TableName: DDB_TABLES.users,
             Key: { userId: request.userId.toLowerCase() }
           });
@@ -1133,7 +1130,7 @@ class RequestsHandler extends ResourceController {
             if (userRecord.disabledEmailNotifications.includes(templateType)) {
               this.logger.info(`Skipping email notification (${templateType}), disabled by user preferences`, {
                 userId: request.userId,
-                email: request.userEmail,
+                email: resolveUserNotificationEmail(userRecord, request.userEmail),
                 templateType
               });
               return;
@@ -1142,6 +1139,17 @@ class RequestsHandler extends ResourceController {
         } catch (dbErr) {
           this.logger.warn('Failed to check user email notification preferences, proceeding with email', { err: dbErr });
         }
+      }
+
+      recipientEmail = resolveUserNotificationEmail(
+        userRecord ? { ...userRecord, isGuest: Boolean(request.isGuest || userRecord.isGuest) } : null,
+        request.userEmail
+      );
+      if (!recipientEmail) return;
+
+      if (await isEmailInBlockList(recipientEmail)) {
+        this.logger.warn('Skipping email notification, recipient is in blocklist', { email: recipientEmail });
+        return;
       }
 
       const configurations = await this.getConfigurations();
@@ -1296,7 +1304,7 @@ class RequestsHandler extends ResourceController {
             FromEmailAddress: senderName ? `${senderName} <${SES_CONFIG.source}>` : SES_CONFIG.source,
             FromEmailAddressIdentityArn: SES_CONFIG.sourceArn,
             Destination: {
-              ToAddresses: [request.userEmail]
+              ToAddresses: [recipientEmail]
             },
             ReplyToAddresses: replyTo,
             Content: {
@@ -1337,7 +1345,7 @@ class RequestsHandler extends ResourceController {
           }
 
           await ses.sendEmail({
-            toAddresses: [request.userEmail],
+            toAddresses: [recipientEmail],
             replyToAddresses: replyTo,
             subject: renderedSubject,
             html: renderedHtml,
@@ -1354,7 +1362,7 @@ class RequestsHandler extends ResourceController {
 
       try {
         await ses.sendTemplatedEmail({
-          toAddresses: [request.userEmail],
+          toAddresses: [recipientEmail],
           replyToAddresses: replyTo,
           template: `${templateName}-${STAGE}`,
           templateData
@@ -1367,7 +1375,7 @@ class RequestsHandler extends ResourceController {
           this.logger.warn(`Template ${templateName}-${STAGE} not found in SES, initializing from S3`, { templateName });
           await this.ensureSESTemplateExists(templateName);
           await ses.sendTemplatedEmail({
-            toAddresses: [request.userEmail],
+            toAddresses: [recipientEmail],
             replyToAddresses: replyTo,
             template: `${templateName}-${STAGE}`,
             templateData
@@ -1385,7 +1393,7 @@ class RequestsHandler extends ResourceController {
       this.logger.error('Failed to send request update email notification', err, {
         requestId: request.requestId,
         targetStatus,
-        email: request.userEmail
+        email: recipientEmail
       });
     }
   }
@@ -1415,14 +1423,16 @@ class RequestsHandler extends ResourceController {
           continue;
         }
 
-        const userEmail = (user.email || rawUser.email || '').trim();
+        const userEmail = resolveUserNotificationEmail(user, rawUser.email);
         if (!userEmail || !userEmail.includes('@')) {
           continue;
         }
 
         // Exclude submitter from reviewer notification
+        const primaryReviewerEmail = (user.email || rawUser.email || '').trim().toLowerCase();
         if (
           (user.userId && user.userId.toLowerCase() === requestUserId) ||
+          (primaryReviewerEmail && primaryReviewerEmail === requestUserEmail) ||
           (userEmail.toLowerCase() === requestUserEmail)
         ) {
           continue;

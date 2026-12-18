@@ -360,6 +360,25 @@ class Login extends ResourceController {
     extractedRoles = extractedRoles.filter((item, idx) => extractedRoles.indexOf(item) === idx);
 
     const now = new Date().toISOString();
+    const normalizedOauthEmail = email.trim().toLowerCase();
+    const existingNotificationEmail =
+      typeof existingUserRecord?.notificationEmail === 'string'
+        ? existingUserRecord.notificationEmail.trim().toLowerCase()
+        : '';
+    const keepNotificationEmail =
+      existingNotificationEmail && existingNotificationEmail !== normalizedOauthEmail
+        ? existingNotificationEmail
+        : undefined;
+    const keepNotificationEmailVerifiedAt = keepNotificationEmail
+      ? existingUserRecord?.notificationEmailVerifiedAt
+      : undefined;
+    const existingPendingVerification = existingUserRecord?.notificationEmailVerification;
+    const keepPendingVerification =
+      existingPendingVerification?.email &&
+      String(existingPendingVerification.email).trim().toLowerCase() !== normalizedOauthEmail
+        ? existingPendingVerification
+        : undefined;
+
     const user = new User({
       userId,
       nickname: nickname || existingUserRecord?.nickname || userId,
@@ -381,6 +400,8 @@ class Login extends ResourceController {
       isAdministrator: false,
       disabledEmailNotifications: existingUserRecord?.disabledEmailNotifications || [],
       enabledEmailNotifications: existingUserRecord?.enabledEmailNotifications || [],
+      notificationEmail: keepNotificationEmail,
+      notificationEmailVerifiedAt: keepNotificationEmailVerifiedAt,
       primarySectionChosen: isChosenSectionStillValid
         ? (existingUserRecord?.primarySectionChosen ?? (uniqueSections.length <= 1))
         : (uniqueSections.length <= 1),
@@ -448,6 +469,17 @@ class Login extends ResourceController {
             lastAccessedAt: user.lastAccessedAt,
             disabledEmailNotifications: user.disabledEmailNotifications || [],
             enabledEmailNotifications: user.enabledEmailNotifications || [],
+            ...(user.notificationEmail ? { notificationEmail: user.notificationEmail } : {}),
+            ...(user.notificationEmailVerifiedAt
+              ? { notificationEmailVerifiedAt: user.notificationEmailVerifiedAt }
+              : {}),
+            ...(keepPendingVerification ? { notificationEmailVerification: keepPendingVerification } : {}),
+            ...(existingUserRecord?.notificationEmailRateWindowStartAt
+              ? { notificationEmailRateWindowStartAt: existingUserRecord.notificationEmailRateWindowStartAt }
+              : {}),
+            ...(existingUserRecord?.notificationEmailRateCount !== undefined
+              ? { notificationEmailRateCount: existingUserRecord.notificationEmailRateCount }
+              : {}),
             primarySectionChosen: user.primarySectionChosen,
             ...(user.defaultBankDetails ? { defaultBankDetails: user.defaultBankDetails } : {})
           }

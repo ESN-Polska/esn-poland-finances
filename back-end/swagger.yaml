@@ -418,6 +418,27 @@ paths:
                   items:
                     type: string
                   example: ["REQUEST_SUBMITTED_REVIEWER"]
+                notificationEmailAction:
+                  type: string
+                  enum: [REQUEST_VERIFICATION, CONFIRM_VERIFICATION, CANCEL_VERIFICATION, RESET, UNBLOCK_EMAIL]
+                  description: Dedicated action to manage verified custom notification email override or SES bounce blocklist unblock
+                unblockTarget:
+                  type: string
+                  enum: [PRIMARY, NOTIFICATION]
+                  description: Target email address to remove from SES bounce blocklist for UNBLOCK_EMAIL (admin / configurations.users only)
+                notificationEmail:
+                  type: string
+                  format: email
+                  description: Target notification email address for REQUEST_VERIFICATION
+                  example: "personal@example.com"
+                code:
+                  type: string
+                  description: 6-digit OTP verification code for CONFIRM_VERIFICATION
+                  example: "482915"
+                language:
+                  type: string
+                  enum: [pl, en]
+                  description: Preferred language for the verification code email
                 sectionCode:
                   type: string
                   description: Chosen primary section code (must be from user's available sections)
@@ -1571,6 +1592,41 @@ components:
         email:
           type: string
           example: john.doe@esn.pl
+        notificationEmail:
+          type: string
+          format: email
+          description: Verified custom email address overriding ESN Accounts email for system notifications
+          example: john.personal@example.com
+        notificationEmailVerifiedAt:
+          type: string
+          format: date-time
+          description: Timestamp when notificationEmail was verified
+        pendingNotificationEmail:
+          type: string
+          format: email
+          description: Pending notification email awaiting OTP verification (returned only for the user's own profile)
+        pendingNotificationEmailExpiresAt:
+          type: string
+          format: date-time
+          description: Expiration timestamp of the active OTP verification challenge (self only)
+        pendingNotificationEmailResendAvailableAt:
+          type: string
+          format: date-time
+          description: Earliest timestamp when a new OTP code can be sent (self only)
+        emailBlocked:
+          type: boolean
+          description: Whether the user's primary ESN Accounts email is currently on the SES bounce blocklist
+        emailBlockedUntil:
+          type: string
+          format: date-time
+          description: Expiration timestamp of the SES bounce blocklist entry for the primary email
+        notificationEmailBlocked:
+          type: boolean
+          description: Whether the user's custom notificationEmail is currently on the SES bounce blocklist
+        notificationEmailBlockedUntil:
+          type: string
+          format: date-time
+          description: Expiration timestamp of the SES bounce blocklist entry for the custom notificationEmail
         firstName:
           type: string
           example: John

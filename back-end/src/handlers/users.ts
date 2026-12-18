@@ -1,15 +1,46 @@
-import { DynamoDB, HandledError, ResourceController } from 'idea-aws';
-import { AppPermission, Configurations } from '../models/configurations.model';
+import { DynamoDB, HandledError, ResourceController, S3, SES } from 'idea-aws';
+import { AppPermission, Configurations, EmailTemplates, formatSenderName } from '../models/configurations.model';
 import { buildAccessStatisticsResponse } from '../models/access-statistics.util';
-import { normalizeUserBankDetails, User } from '../models/user.model';
+import { normalizeUserBankDetails, resolveUserNotificationEmail, User } from '../models/user.model';
 import { getDdbRecordOrNull } from '../utils/ddbHelpers';
 import { findCountryMatch, getCountriesLibrary } from '../services/esnCountries';
+import { ensureSesTemplateExists, getSESTemplateName, resolveEmailLogoUrl } from '../services/sesTemplates';
+import {
+  checkAndComputeRateLimit,
+  computeNotificationEmailChangeNoticeRecipients,
+  generateVerificationChallenge,
+  matchesUserSearchQuery,
+  normalizeAndValidateEmail,
+  NOTIFICATION_EMAIL_OTP_TTL_MINUTES,
+  projectPendingVerificationForClient,
+  verifyChallengeCode
+} from '../services/notificationEmailVerification';
+import {
+  EmailBlockListStatus,
+  getEmailBlockListEntry,
+  isEmailInBlockList,
+  removeEmailFromBlockList
+} from './sesNotifications';
+
+const PROJECT = process.env.PROJECT || 'esn-poland-finances';
+const STAGE = process.env.STAGE || 'dev';
+const APP_DOMAIN = process.env.APP_DOMAIN || 'finances.esn-poland.link';
+const BASE_URL = `https://${APP_DOMAIN}`;
+const S3_BUCKET_MEDIA = process.env.S3_BUCKET_MEDIA || `${PROJECT}-media`;
+const S3_ASSETS_FOLDER = process.env.S3_ASSETS_FOLDER || `assets/${STAGE}`;
+const SES_CONFIG = {
+  source: process.env.SES_SOURCE_ADDRESS || 'no-reply@esn-poland.link',
+  sourceArn: process.env.SES_IDENTITY_ARN,
+  region: process.env.SES_REGION
+};
 
 const DDB_TABLES = {
   users: process.env.DDB_TABLE_users,
   configurations: process.env.DDB_TABLE_configurations
 };
 const ddb = new DynamoDB();
+const s3 = new S3();
+const ses = new SES();
 
 export const handler = (ev: any, _: any, cb: any): Promise<void> => new UsersRC(ev, cb).handleRequest();
 
@@ -199,13 +230,577 @@ class UsersRC extends ResourceController {
     );
   }
 
-  private sanitizeUserForOutput(rawUser: any, includeBankDetails: boolean): any {
+  private canManageUsers(): boolean {
+    if (!this.callerUser || this.callerUser.isGuest || this.callerUser.isAuditorOnly) return false;
+    return Boolean(
+      this.callerUser.isAdministrator ||
+        this.callerUser.hasPermission(AppPermission.CONFIGURATIONS.USERS)
+    );
+  }
+
+  private canViewNotificationEmail(): boolean {
+    if (!this.callerUser || this.callerUser.isGuest) return false;
+    return Boolean(
+      this.callerUser.isAdministrator ||
+        this.callerUser.hasPermission(AppPermission.CONFIGURATIONS.USERS)
+    );
+  }
+
+  private sanitizeUserForOutput(
+    rawUser: any,
+    options: {
+      includeBankDetails: boolean;
+      includeNotificationEmail?: boolean;
+      includePendingVerification?: boolean;
+    }
+  ): any {
     if (!rawUser || typeof rawUser !== 'object') return rawUser;
     const cloned = { ...rawUser };
-    if (!includeBankDetails) {
+    const pendingChallenge = cloned.notificationEmailVerification;
+
+    // Never expose internal OTP hashes, salts, attempt counts, or rate-limit counters
+    delete cloned.notificationEmailVerification;
+    delete cloned.notificationEmailRateWindowStartAt;
+    delete cloned.notificationEmailRateCount;
+
+    if (!options.includeBankDetails) {
       delete cloned.defaultBankDetails;
     }
+
+    if (!options.includeNotificationEmail) {
+      delete cloned.notificationEmail;
+      delete cloned.notificationEmailVerifiedAt;
+    }
+
+    if (options.includePendingVerification && !cloned.isGuest) {
+      const projected = projectPendingVerificationForClient(pendingChallenge);
+      if (projected.pendingNotificationEmail) {
+        cloned.pendingNotificationEmail = projected.pendingNotificationEmail;
+        cloned.pendingNotificationEmailExpiresAt = projected.pendingNotificationEmailExpiresAt;
+        if (projected.pendingNotificationEmailResendAvailableAt) {
+          cloned.pendingNotificationEmailResendAvailableAt = projected.pendingNotificationEmailResendAvailableAt;
+        }
+      } else {
+        delete cloned.pendingNotificationEmail;
+        delete cloned.pendingNotificationEmailExpiresAt;
+        delete cloned.pendingNotificationEmailResendAvailableAt;
+      }
+    } else {
+      delete cloned.pendingNotificationEmail;
+      delete cloned.pendingNotificationEmailExpiresAt;
+      delete cloned.pendingNotificationEmailResendAvailableAt;
+    }
+
     return cloned;
+  }
+
+  private resolveVerificationEmailLanguage(userRecord: any, requestedLanguage?: string): 'pl' | 'en' {
+    if (this.configurations?.forcedLanguage && this.configurations.forcedLanguage !== 'ALL') {
+      return this.configurations.forcedLanguage === 'en' ? 'en' : 'pl';
+    }
+    const reqLang = String(requestedLanguage || '').trim().toLowerCase();
+    if (reqLang === 'en' || reqLang === 'pl') {
+      return reqLang;
+    }
+    const userLang = String(userRecord?.language || userRecord?.preferredLanguage || '').trim().toLowerCase();
+    if (userLang === 'en' || userLang === 'pl') {
+      return userLang;
+    }
+    if (userRecord?.country && String(userRecord.country).trim().toLowerCase() !== 'poland') {
+      return 'en';
+    }
+    return 'pl';
+  }
+
+  private async sendNotificationEmailVerificationCode(
+    userRecord: any,
+    targetEmail: string,
+    code: string,
+    requestedLanguage?: string
+  ): Promise<void> {
+    const lang = this.resolveVerificationEmailLanguage(userRecord, requestedLanguage);
+    const templateEnum =
+      lang === 'en'
+        ? EmailTemplates.NOTIFICATION_EMAIL_VERIFICATION_EN
+        : EmailTemplates.NOTIFICATION_EMAIL_VERIFICATION_PL;
+    const templateName = getSESTemplateName(templateEnum);
+    const fullTemplateName = `${templateName}-${STAGE}`;
+
+    const appTitle = this.configurations?.getAppTitle(lang) || 'ESN Poland Finances';
+    const appOrganisation = this.configurations?.getAppOrganisation(lang) || 'ESN Poland';
+    const appLogo = resolveEmailLogoUrl(this.configurations, APP_DOMAIN);
+    const senderName = formatSenderName(appTitle);
+    const replyTo = this.configurations?.supportEmail?.trim()
+      ? [this.configurations.supportEmail.trim()]
+      : undefined;
+
+    const userObj = new User(userRecord);
+    const templateData = {
+      user: userObj.getDisplayName() || userObj.userId || '',
+      code,
+      expiresInMinutes: String(NOTIFICATION_EMAIL_OTP_TTL_MINUTES),
+      targetEmail,
+      portalUrl: BASE_URL,
+      appTitle,
+      appOrganisation,
+      appLogo
+    };
+
+    try {
+      await ses.sendTemplatedEmail(
+        {
+          toAddresses: [targetEmail],
+          replyToAddresses: replyTo,
+          template: fullTemplateName,
+          templateData
+        },
+        {
+          ...SES_CONFIG,
+          sourceName: senderName
+        }
+      );
+    } catch (err: any) {
+      if (err?.name === 'NotFoundException' || err?.message?.includes('does not exist')) {
+        this.logger.warn(`Template ${fullTemplateName} not found in SES, initializing from S3`, { templateName });
+        await ensureSesTemplateExists(ses, s3, {
+          templateName,
+          stage: STAGE,
+          bucket: S3_BUCKET_MEDIA,
+          assetsFolder: S3_ASSETS_FOLDER
+        });
+        await ses.sendTemplatedEmail(
+          {
+            toAddresses: [targetEmail],
+            replyToAddresses: replyTo,
+            template: fullTemplateName,
+            templateData
+          },
+          {
+            ...SES_CONFIG,
+            sourceName: senderName
+          }
+        );
+      } else {
+        throw err;
+      }
+    }
+  }
+
+  private async attachBlocklistStatus(sanitizedUser: any): Promise<any> {
+    if (!sanitizedUser || typeof sanitizedUser !== 'object') return sanitizedUser;
+    const [primaryStatus, customStatus]: [EmailBlockListStatus, EmailBlockListStatus] = await Promise.all([
+      sanitizedUser.email
+        ? getEmailBlockListEntry(sanitizedUser.email)
+        : Promise.resolve<EmailBlockListStatus>({ blocked: false }),
+      sanitizedUser.notificationEmail && !sanitizedUser.isGuest
+        ? getEmailBlockListEntry(sanitizedUser.notificationEmail)
+        : Promise.resolve<EmailBlockListStatus>({ blocked: false })
+    ]);
+
+    sanitizedUser.emailBlocked = Boolean(primaryStatus.blocked);
+    if (primaryStatus.blocked && primaryStatus.expiresAt) {
+      sanitizedUser.emailBlockedUntil = primaryStatus.expiresAt;
+    } else {
+      delete sanitizedUser.emailBlockedUntil;
+    }
+
+    if (sanitizedUser.notificationEmail && !sanitizedUser.isGuest) {
+      sanitizedUser.notificationEmailBlocked = Boolean(customStatus.blocked);
+      if (customStatus.blocked && customStatus.expiresAt) {
+        sanitizedUser.notificationEmailBlockedUntil = customStatus.expiresAt;
+      } else {
+        delete sanitizedUser.notificationEmailBlockedUntil;
+      }
+    } else {
+      delete sanitizedUser.notificationEmailBlocked;
+      delete sanitizedUser.notificationEmailBlockedUntil;
+    }
+
+    return sanitizedUser;
+  }
+
+  private async sendNotificationEmailChangedNotice(params: {
+    userRecord: any;
+    recipients: string[];
+    previousEmail?: string;
+    newEmail: string;
+    adminActor?: string;
+    requestedLanguage?: string;
+  }): Promise<void> {
+    if (!params.recipients || params.recipients.length === 0) return;
+
+    try {
+      const lang = this.resolveVerificationEmailLanguage(params.userRecord, params.requestedLanguage);
+      const templateEnum =
+        lang === 'en'
+          ? EmailTemplates.NOTIFICATION_EMAIL_CHANGED_EN
+          : EmailTemplates.NOTIFICATION_EMAIL_CHANGED_PL;
+      const templateName = getSESTemplateName(templateEnum);
+      const fullTemplateName = `${templateName}-${STAGE}`;
+
+      const appTitle = this.configurations?.getAppTitle(lang) || 'ESN Poland Finances';
+      const appOrganisation = this.configurations?.getAppOrganisation(lang) || 'ESN Poland';
+      const appLogo = resolveEmailLogoUrl(this.configurations, APP_DOMAIN);
+      const senderName = formatSenderName(appTitle);
+      const replyTo = this.configurations?.supportEmail?.trim()
+        ? [this.configurations.supportEmail.trim()]
+        : undefined;
+
+      const userObj = new User(params.userRecord);
+      const templateData = {
+        user: userObj.getDisplayName() || userObj.userId || '',
+        previousEmail: params.previousEmail || '',
+        newEmail: params.newEmail,
+        adminActor: params.adminActor || '',
+        portalUrl: BASE_URL,
+        appTitle,
+        appOrganisation,
+        appLogo
+      };
+
+      for (const recipient of params.recipients) {
+        if (await isEmailInBlockList(recipient)) {
+          this.logger?.warn?.('Skipping notification email change notice, recipient is in blocklist', {
+            recipient,
+            userId: params.userRecord?.userId
+          });
+          continue;
+        }
+        try {
+          await ses.sendTemplatedEmail(
+            {
+              toAddresses: [recipient],
+              replyToAddresses: replyTo,
+              template: fullTemplateName,
+              templateData
+            },
+            {
+              ...SES_CONFIG,
+              sourceName: senderName
+            }
+          );
+        } catch (err: any) {
+          if (err?.name === 'NotFoundException' || err?.message?.includes('does not exist')) {
+            this.logger?.warn?.(`Template ${fullTemplateName} not found in SES, initializing from S3`, {
+              templateName
+            });
+            await ensureSesTemplateExists(ses, s3, {
+              templateName,
+              stage: STAGE,
+              bucket: S3_BUCKET_MEDIA,
+              assetsFolder: S3_ASSETS_FOLDER
+            });
+            await ses.sendTemplatedEmail(
+              {
+                toAddresses: [recipient],
+                replyToAddresses: replyTo,
+                template: fullTemplateName,
+                templateData
+              },
+              {
+                ...SES_CONFIG,
+                sourceName: senderName
+              }
+            );
+          } else {
+            this.logger?.error?.('Failed to send notification email change security notice', err, {
+              recipient,
+              userId: params.userRecord?.userId
+            });
+          }
+        }
+      }
+    } catch (err) {
+      this.logger?.error?.('Failed to dispatch notification email change security notices', err, {
+        userId: params.userRecord?.userId
+      });
+    }
+  }
+
+  private async handleNotificationEmailAction(
+    userRecord: any,
+    isSelf: boolean,
+    canManageUsers: boolean
+  ): Promise<any> {
+    const action = String(this.body?.notificationEmailAction || '').trim().toUpperCase();
+    const isGuestUser = Boolean(this.callerUser?.isGuest || userRecord?.isGuest);
+
+    if (action === 'REQUEST_VERIFICATION') {
+      if (!isSelf || isGuestUser) {
+        this.returnStatusCode = 403;
+        throw new HandledError('NOTIFICATION_EMAIL_GUEST_NOT_ALLOWED');
+      }
+
+      const targetEmail = normalizeAndValidateEmail(this.body?.notificationEmail);
+      if (!targetEmail) {
+        this.returnStatusCode = 400;
+        throw new HandledError('NOTIFICATION_EMAIL_INVALID');
+      }
+
+      const primaryEmail = String(userRecord.email || '').trim().toLowerCase();
+      // If user enters their ESN Accounts email, simply reset override without sending a code
+      if (primaryEmail && targetEmail === primaryEmail) {
+        delete userRecord.notificationEmail;
+        delete userRecord.notificationEmailVerifiedAt;
+        delete userRecord.notificationEmailVerification;
+        userRecord.lastAccessedAt = new Date().toISOString();
+        const itemToSave = JSON.parse(JSON.stringify(userRecord));
+        await ddb.put({ TableName: DDB_TABLES.users!, Item: itemToSave });
+        this.targetUser = itemToSave;
+        return await this.attachBlocklistStatus(
+          this.sanitizeUserForOutput(itemToSave, {
+            includeBankDetails: true,
+            includeNotificationEmail: true,
+            includePendingVerification: true
+          })
+        );
+      }
+
+      // If already verified with this exact address, clear any stale pending challenge
+      const currentVerified = String(userRecord.notificationEmail || '').trim().toLowerCase();
+      if (currentVerified && targetEmail === currentVerified) {
+        delete userRecord.notificationEmailVerification;
+        userRecord.lastAccessedAt = new Date().toISOString();
+        const itemToSave = JSON.parse(JSON.stringify(userRecord));
+        await ddb.put({ TableName: DDB_TABLES.users!, Item: itemToSave });
+        this.targetUser = itemToSave;
+        return await this.attachBlocklistStatus(
+          this.sanitizeUserForOutput(itemToSave, {
+            includeBankDetails: true,
+            includeNotificationEmail: true,
+            includePendingVerification: true
+          })
+        );
+      }
+
+      if (await isEmailInBlockList(targetEmail)) {
+        this.returnStatusCode = 400;
+        throw new HandledError('NOTIFICATION_EMAIL_BLOCKLISTED');
+      }
+
+      const nowMs = Date.now();
+      const rateCheck = checkAndComputeRateLimit(userRecord, nowMs);
+      if (!rateCheck.allowed) {
+        this.returnStatusCode = 429;
+        const codePrefix =
+          rateCheck.reason === 'COOLDOWN'
+            ? 'NOTIFICATION_EMAIL_COOLDOWN'
+            : 'NOTIFICATION_EMAIL_RATE_LIMIT';
+        throw new HandledError(`${codePrefix}:${rateCheck.retryAfterSeconds || 60}`);
+      }
+
+      const { code, record } = generateVerificationChallenge(targetEmail, nowMs);
+      try {
+        await this.sendNotificationEmailVerificationCode(userRecord, targetEmail, code, this.body?.language);
+      } catch (sendErr) {
+        this.logger?.error?.('Failed to send notification email verification code', sendErr, {
+          userId: userRecord.userId,
+          targetEmail
+        });
+        this.returnStatusCode = 500;
+        throw new HandledError('NOTIFICATION_EMAIL_SEND_FAILED');
+      }
+
+      userRecord.notificationEmailVerification = record;
+      userRecord.notificationEmailRateWindowStartAt = rateCheck.nextWindowStartAt;
+      userRecord.notificationEmailRateCount = rateCheck.nextCount;
+      userRecord.lastAccessedAt = new Date(nowMs).toISOString();
+
+      const itemToSave = JSON.parse(JSON.stringify(userRecord));
+      await ddb.put({ TableName: DDB_TABLES.users!, Item: itemToSave });
+      this.targetUser = itemToSave;
+      return await this.attachBlocklistStatus(
+        this.sanitizeUserForOutput(itemToSave, {
+          includeBankDetails: true,
+          includeNotificationEmail: true,
+          includePendingVerification: true
+        })
+      );
+    }
+
+    if (action === 'CONFIRM_VERIFICATION') {
+      if (!isSelf || isGuestUser) {
+        this.returnStatusCode = 403;
+        throw new HandledError('NOTIFICATION_EMAIL_GUEST_NOT_ALLOWED');
+      }
+
+      const nowMs = Date.now();
+      const verification = verifyChallengeCode(userRecord.notificationEmailVerification, this.body?.code, nowMs);
+
+      if (verification.status === 'NO_PENDING') {
+        this.returnStatusCode = 400;
+        throw new HandledError('NOTIFICATION_EMAIL_NO_PENDING');
+      }
+      if (verification.status === 'INVALID_FORMAT') {
+        this.returnStatusCode = 400;
+        throw new HandledError('NOTIFICATION_EMAIL_CODE_INVALID_FORMAT');
+      }
+      if (verification.status === 'EXPIRED') {
+        delete userRecord.notificationEmailVerification;
+        const itemToSave = JSON.parse(JSON.stringify(userRecord));
+        await ddb.put({ TableName: DDB_TABLES.users!, Item: itemToSave });
+        this.targetUser = itemToSave;
+        this.returnStatusCode = 400;
+        throw new HandledError('NOTIFICATION_EMAIL_CODE_EXPIRED');
+      }
+      if (verification.status === 'TOO_MANY_ATTEMPTS') {
+        delete userRecord.notificationEmailVerification;
+        const itemToSave = JSON.parse(JSON.stringify(userRecord));
+        await ddb.put({ TableName: DDB_TABLES.users!, Item: itemToSave });
+        this.targetUser = itemToSave;
+        this.returnStatusCode = 400;
+        throw new HandledError('NOTIFICATION_EMAIL_TOO_MANY_ATTEMPTS');
+      }
+      if (verification.status === 'INVALID_CODE') {
+        userRecord.notificationEmailVerification = verification.updatedRecord;
+        const itemToSave = JSON.parse(JSON.stringify(userRecord));
+        await ddb.put({ TableName: DDB_TABLES.users!, Item: itemToSave });
+        this.targetUser = itemToSave;
+        this.returnStatusCode = 400;
+        throw new HandledError(`NOTIFICATION_EMAIL_CODE_INVALID:${verification.remainingAttempts}`);
+      }
+
+      // Verified!
+      const previousActiveEmail = resolveUserNotificationEmail(userRecord);
+      const primaryEmail = String(userRecord.email || '').trim().toLowerCase();
+      let didSetCustomEmail = false;
+      if (primaryEmail && verification.email === primaryEmail) {
+        delete userRecord.notificationEmail;
+        delete userRecord.notificationEmailVerifiedAt;
+      } else {
+        userRecord.notificationEmail = verification.email;
+        userRecord.notificationEmailVerifiedAt = new Date(nowMs).toISOString();
+        didSetCustomEmail = true;
+      }
+      delete userRecord.notificationEmailVerification;
+      userRecord.lastAccessedAt = new Date(nowMs).toISOString();
+
+      const itemToSave = JSON.parse(JSON.stringify(userRecord));
+      await ddb.put({ TableName: DDB_TABLES.users!, Item: itemToSave });
+      this.targetUser = itemToSave;
+
+      if (didSetCustomEmail && userRecord.notificationEmail) {
+        const noticeRecipients = computeNotificationEmailChangeNoticeRecipients({
+          trigger: 'USER_VERIFIED_CUSTOM',
+          previousActiveEmail,
+          primaryAccountEmail: userRecord.email,
+          newActiveEmail: userRecord.notificationEmail
+        });
+        await this.sendNotificationEmailChangedNotice({
+          userRecord: itemToSave,
+          recipients: noticeRecipients,
+          previousEmail: previousActiveEmail,
+          newEmail: userRecord.notificationEmail,
+          requestedLanguage: this.body?.language
+        });
+      }
+
+      return await this.attachBlocklistStatus(
+        this.sanitizeUserForOutput(itemToSave, {
+          includeBankDetails: true,
+          includeNotificationEmail: true,
+          includePendingVerification: true
+        })
+      );
+    }
+
+    if (action === 'CANCEL_VERIFICATION') {
+      if (!(isSelf && !this.callerUser.isGuest) && !canManageUsers) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden');
+      }
+      delete userRecord.notificationEmailVerification;
+      if (isSelf) {
+        userRecord.lastAccessedAt = new Date().toISOString();
+      }
+      const itemToSave = JSON.parse(JSON.stringify(userRecord));
+      await ddb.put({ TableName: DDB_TABLES.users!, Item: itemToSave });
+      this.targetUser = itemToSave;
+      return await this.attachBlocklistStatus(
+        this.sanitizeUserForOutput(itemToSave, {
+          includeBankDetails: isSelf || canManageUsers,
+          includeNotificationEmail: isSelf || canManageUsers,
+          includePendingVerification: isSelf
+        })
+      );
+    }
+
+    if (action === 'RESET') {
+      if (!(isSelf && !this.callerUser.isGuest) && !canManageUsers) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden');
+      }
+      const previousCustomEmail =
+        typeof userRecord.notificationEmail === 'string' ? userRecord.notificationEmail.trim().toLowerCase() : '';
+
+      delete userRecord.notificationEmail;
+      delete userRecord.notificationEmailVerifiedAt;
+      delete userRecord.notificationEmailVerification;
+      if (isSelf) {
+        userRecord.lastAccessedAt = new Date().toISOString();
+      }
+      const itemToSave = JSON.parse(JSON.stringify(userRecord));
+      await ddb.put({ TableName: DDB_TABLES.users!, Item: itemToSave });
+      this.targetUser = itemToSave;
+
+      // Send security notice when an administrator resets another user's custom notification email
+      if (!isSelf && previousCustomEmail && userRecord.email) {
+        const noticeRecipients = computeNotificationEmailChangeNoticeRecipients({
+          trigger: 'ADMIN_RESET',
+          previousActiveEmail: previousCustomEmail,
+          primaryAccountEmail: userRecord.email,
+          newActiveEmail: userRecord.email
+        });
+        await this.sendNotificationEmailChangedNotice({
+          userRecord: itemToSave,
+          recipients: noticeRecipients,
+          previousEmail: previousCustomEmail,
+          newEmail: userRecord.email,
+          adminActor: this.callerUser.getDisplayName() || this.callerUser.userId,
+          requestedLanguage: this.body?.language
+        });
+      }
+
+      return await this.attachBlocklistStatus(
+        this.sanitizeUserForOutput(itemToSave, {
+          includeBankDetails: isSelf || canManageUsers,
+          includeNotificationEmail: isSelf || canManageUsers,
+          includePendingVerification: isSelf
+        })
+      );
+    }
+
+    if (action === 'UNBLOCK_EMAIL') {
+      if (!canManageUsers) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden');
+      }
+      const target = String(this.body?.unblockTarget || '').trim().toUpperCase();
+      let emailToUnblock = '';
+      if (target === 'NOTIFICATION') {
+        emailToUnblock = typeof userRecord.notificationEmail === 'string' ? userRecord.notificationEmail.trim() : '';
+      } else if (target === 'PRIMARY') {
+        emailToUnblock = typeof userRecord.email === 'string' ? userRecord.email.trim() : '';
+      } else {
+        this.returnStatusCode = 400;
+        throw new HandledError('Invalid unblockTarget (expected PRIMARY or NOTIFICATION)');
+      }
+      if (!emailToUnblock) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Target email address is not configured for this user');
+      }
+      await removeEmailFromBlockList(emailToUnblock);
+      return await this.attachBlocklistStatus(
+        this.sanitizeUserForOutput(userRecord, {
+          includeBankDetails: isSelf || canManageUsers,
+          includeNotificationEmail: true,
+          includePendingVerification: isSelf
+        })
+      );
+    }
+
+    this.returnStatusCode = 400;
+    throw new HandledError('Unsupported notificationEmailAction');
   }
 
   protected async getResource(): Promise<any> {
@@ -222,7 +817,16 @@ class UsersRC extends ResourceController {
         this.callerUser.hasPermission(AppPermission.CONFIGURATIONS.USERS) ||
         this.callerUser.hasPermission(AppPermission.REQUESTS.PAYOUTS)
     );
-    return this.sanitizeUserForOutput(this.targetUser, includeBankDetails);
+    const includeNotificationEmail = this.isSelfRequest || this.canViewNotificationEmail();
+    const sanitized = this.sanitizeUserForOutput(this.targetUser, {
+      includeBankDetails,
+      includeNotificationEmail,
+      includePendingVerification: this.isSelfRequest
+    });
+    if (includeNotificationEmail) {
+      return await this.attachBlocklistStatus(sanitized);
+    }
+    return sanitized;
   }
 
   protected async patchResource(): Promise<any> {
@@ -231,11 +835,7 @@ class UsersRC extends ResourceController {
 
     const isSelf = this.isSelfRequest || this.isCallerSelf(userId);
     const isAdmin = this.callerUser.isAdministrator;
-
-    if (!isSelf && !isAdmin) {
-      this.returnStatusCode = 403;
-      throw new HandledError('Forbidden: you can only update your own profile');
-    }
+    const canManageUsers = this.canManageUsers();
 
     if (!DDB_TABLES.users) {
       throw new HandledError('Users database table is not configured');
@@ -246,7 +846,21 @@ class UsersRC extends ResourceController {
       userRecord = await ddb.get({ TableName: DDB_TABLES.users, Key: { userId } });
     }
     if (!userRecord) {
+      if (!isSelf) {
+        this.returnStatusCode = 404;
+        throw new HandledError('User not found');
+      }
       userRecord = { ...this.callerUser, userId };
+    }
+
+    // Dedicated flow for notification email override & OTP verification
+    if (this.body?.notificationEmailAction !== undefined) {
+      return await this.handleNotificationEmailAction(userRecord, isSelf, canManageUsers);
+    }
+
+    if (!isSelf && !isAdmin) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden: you can only update your own profile');
     }
 
     for (const notifField of ['disabledEmailNotifications', 'enabledEmailNotifications'] as const) {
@@ -368,7 +982,11 @@ class UsersRC extends ResourceController {
     });
 
     this.targetUser = itemToSave;
-    return itemToSave;
+    return this.sanitizeUserForOutput(itemToSave, {
+      includeBankDetails: true,
+      includeNotificationEmail: isSelf || this.canViewNotificationEmail(),
+      includePendingVerification: isSelf
+    });
   }
 
   protected async getResources(): Promise<any[]> {
@@ -454,22 +1072,20 @@ class UsersRC extends ResourceController {
       });
     }
 
+    const includeNotificationEmailInList = this.canViewNotificationEmail();
     if (search) {
-      rawUsers = rawUsers.filter(
-        u =>
-          u.userId?.toLowerCase().includes(search) ||
-          u.nickname?.toLowerCase().includes(search) ||
-          u.preferredUsername?.toLowerCase().includes(search) ||
-          u.name?.toLowerCase().includes(search) ||
-          u.firstName?.toLowerCase().includes(search) ||
-          u.lastName?.toLowerCase().includes(search) ||
-          u.section?.toLowerCase().includes(search)
-      );
+      rawUsers = rawUsers.filter(u => matchesUserSearchQuery(u, search, includeNotificationEmailInList));
     }
     rawUsers.sort((a, b): number => (a.name || a.nickname || a.preferredUsername || a.userId || '').localeCompare(b.name || b.nickname || b.preferredUsername || b.userId || ''));
 
     if (!canViewRoleAssignments || !includeRoleAssignments) {
-      return rawUsers.slice(0, 50).map(u => this.sanitizeUserForOutput(u, false));
+      return rawUsers.slice(0, 50).map(u =>
+        this.sanitizeUserForOutput(u, {
+          includeBankDetails: false,
+          includeNotificationEmail: includeNotificationEmailInList,
+          includePendingVerification: false
+        })
+      );
     }
 
     return rawUsers.map(rawUser => {
@@ -552,7 +1168,11 @@ class UsersRC extends ResourceController {
       }
 
       return {
-        ...this.sanitizeUserForOutput(rawUser, false),
+        ...this.sanitizeUserForOutput(rawUser, {
+          includeBankDetails: false,
+          includeNotificationEmail: includeNotificationEmailInList,
+          includePendingVerification: false
+        }),
         roleAssignmentSources: [...manualSources, ...builtInSources, ...customSources]
       };
     });

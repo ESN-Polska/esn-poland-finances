@@ -6,7 +6,7 @@ import {
   EmailTemplates,
   formatSenderName
 } from '../models/configurations.model';
-import { User } from '../models/user.model';
+import { resolveUserNotificationEmail, User } from '../models/user.model';
 import { verifyAppJwt } from '../services/jwtAuth';
 import { cleanupRemovedAttachmentsFromS3 } from '../services/attachmentCleanup';
 import { isUserBlocked, isUserLockedOut } from '../services/controllerAuth';
@@ -33,6 +33,7 @@ const SES_CONFIG = {
 };
 const DDB_TABLES = {
   configurations: process.env.DDB_TABLE_configurations,
+  users: process.env.DDB_TABLE_users,
   documents: process.env.DDB_TABLE_accounting_documents,
   transactions: process.env.DDB_TABLE_cashflow_transactions,
   documentInbox: process.env.DDB_TABLE_document_inbox,
@@ -462,6 +463,12 @@ class ConfigurationsRC extends ResourceController {
         requestId: '1/2026',
         status: 'SUBMITTED',
         hasPaymentConfirmation: true,
+        code: '482915',
+        expiresInMinutes: '15',
+        targetEmail: 'jan.kowalski@example.com',
+        previousEmail: 'jan.kowalski@esn.pl',
+        newEmail: 'jan.private@example.com',
+        adminActor: '',
         appTitle: this.configurations?.getAppTitle('pl') || 'ESN Poland Finances',
         appOrganisation: this.configurations?.getAppOrganisation('pl') || 'ESN Poland',
         appLogo: resolveEmailLogoUrl(this.configurations, APP_DOMAIN)
@@ -479,7 +486,21 @@ class ConfigurationsRC extends ResourceController {
   }
 
   private async testEmailTemplate(emailTemplate: EmailTemplates): Promise<void> {
-    const toEmail = this.user?.email;
+    let userRecordForEmail: any = this.user;
+    if (this.user?.userId && !this.user.isGuest && DDB_TABLES.users) {
+      try {
+        const fresh = await ddb.get({
+          TableName: DDB_TABLES.users,
+          Key: { userId: this.user.userId.toLowerCase() }
+        });
+        if (fresh) {
+          userRecordForEmail = fresh;
+        }
+      } catch {
+        // Fallback to JWT user record if lookup fails
+      }
+    }
+    const toEmail = resolveUserNotificationEmail(userRecordForEmail, this.user?.email);
     if (!toEmail) throw new HandledError('User email not found');
 
     const templateName = getSESTemplateName(emailTemplate);
@@ -492,10 +513,18 @@ class ConfigurationsRC extends ResourceController {
 
     const isGuest = emailTemplate.startsWith('GUEST_INVITATION');
     const isReviewer = emailTemplate.startsWith('REQUEST_SUBMITTED_REVIEWER');
+    const isVerification = emailTemplate.startsWith('NOTIFICATION_EMAIL_VERIFICATION');
+    const isEmailChanged = emailTemplate.startsWith('NOTIFICATION_EMAIL_CHANGED');
     const templateData = {
       user: this.user ? this.user.getDisplayName() : 'User',
       submitterName: isReviewer ? 'Anna Nowak' : undefined,
       submitterEmail: isReviewer ? 'anna.nowak@esn.pl' : undefined,
+      code: isVerification ? '482915' : undefined,
+      expiresInMinutes: isVerification ? '15' : undefined,
+      targetEmail: isVerification ? toEmail : undefined,
+      previousEmail: isEmailChanged ? (this.user?.email || 'jan.kowalski@esn.pl') : undefined,
+      newEmail: isEmailChanged ? toEmail : undefined,
+      adminActor: isEmailChanged ? '' : undefined,
       title: isGuest ? (isEnglish ? 'National Assembly 2026' : 'Zjazd Krajowy 2026') : (isEnglish ? 'Travel Reimbursement' : 'Zwrot kosztów podróży'),
       detail: isGuest ? '31.12.2026' : '250.00 PLN',
       section: isReviewer ? 'ESN SGH Warsaw' : undefined,

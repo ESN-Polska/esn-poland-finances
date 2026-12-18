@@ -78,21 +78,74 @@ class HandleSESNotifications extends GenericController {
   }
 
   private async putEmailInBlockList(email: string): Promise<void> {
+    const normalized = String(email || '').trim().toLowerCase();
+    if (!normalized) return;
     const expiresAt = Math.floor(Date.now() / 1000 + BOUNCES_NUM_DAYS_IN_BLOCK_LIST * 86400);
-    const emailInBlockList: EmailInBlockList = { email, expiresAt };
+    const emailInBlockList: EmailInBlockList = { email: normalized, expiresAt };
     await ddb.put({ TableName: DDB_TABLE_BLOCK_LIST, Item: emailInBlockList });
   }
 }
 
+export interface EmailBlockListStatus {
+  blocked: boolean;
+  email?: string;
+  expiresAt?: string;
+}
+
 /**
- * Whether an email is in the block list.
+ * Returns active SES bounce blocklist status for an email address (case-insensitive, TTL-aware).
+ */
+export const getEmailBlockListEntry = async (email?: string): Promise<EmailBlockListStatus> => {
+  const raw = typeof email === 'string' ? email.trim() : '';
+  if (!raw) return { blocked: false };
+
+  const normalized = raw.toLowerCase();
+  const candidates = normalized === raw ? [normalized] : [normalized, raw];
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  for (const key of candidates) {
+    try {
+      const result: any = await ddb.get({ TableName: DDB_TABLE_BLOCK_LIST, Key: { email: key } });
+      if (!result) continue;
+      const expSec = Number(result.expiresAt);
+      if (Number.isFinite(expSec) && expSec > 0 && expSec <= nowSec) {
+        continue;
+      }
+      return {
+        blocked: true,
+        email: normalized,
+        ...(Number.isFinite(expSec) && expSec > 0 ? { expiresAt: new Date(expSec * 1000).toISOString() } : {})
+      };
+    } catch {
+      // Ignore lookup failures and fall through
+    }
+  }
+
+  return { blocked: false };
+};
+
+/**
+ * Removes an email address from the SES bounce blocklist (both lowercase and original casing if present).
+ */
+export const removeEmailFromBlockList = async (email?: string): Promise<void> => {
+  const raw = typeof email === 'string' ? email.trim() : '';
+  if (!raw) return;
+
+  const normalized = raw.toLowerCase();
+  const candidates = normalized === raw ? [normalized] : [normalized, raw];
+  for (const key of candidates) {
+    try {
+      await ddb.delete({ TableName: DDB_TABLE_BLOCK_LIST, Key: { email: key } });
+    } catch {
+      // Best-effort cleanup across casing variants
+    }
+  }
+};
+
+/**
+ * Whether an email is currently in the SES bounce block list.
  */
 export const isEmailInBlockList = async (email: string): Promise<boolean> => {
-  if (!email) return false;
-  try {
-    const result = await ddb.get({ TableName: DDB_TABLE_BLOCK_LIST, Key: { email } });
-    return !!result;
-  } catch (error) {
-    return false;
-  }
+  const status = await getEmailBlockListEntry(email);
+  return status.blocked;
 };
