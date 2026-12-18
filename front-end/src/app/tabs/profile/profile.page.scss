@@ -562,18 +562,19 @@
       flex-direction: column;
       gap: 4px;
       min-width: 0;
-      flex: 1;
+      flex: 1 1 260px;
     }
 
     .notifEmailLabelRow {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px 8px;
       flex-wrap: wrap;
 
       ion-icon {
         font-size: 1rem;
         color: var(--ion-color-primary, var(--esn-cyan));
+        flex-shrink: 0;
       }
 
       .notifEmailLabel {
@@ -589,6 +590,7 @@
         border-radius: 999px;
         font-size: 0.72rem;
         font-weight: 600;
+        white-space: nowrap;
         background: rgba(var(--ion-color-medium-rgb, 146, 154, 165), 0.14);
         color: var(--text-medium);
 
@@ -602,20 +604,20 @@
     .notifEmailValueRow {
       display: flex;
       align-items: baseline;
-      gap: 6px;
+      gap: 4px 6px;
       flex-wrap: wrap;
 
       .notifEmailValue {
         font-size: 0.95rem;
         font-weight: 600;
         color: var(--text-dark);
-        word-break: break-all;
+        overflow-wrap: anywhere;
       }
 
       .notifEmailFallbackHint {
         font-size: 0.78rem;
         color: var(--text-medium);
-        word-break: break-all;
+        overflow-wrap: anywhere;
       }
     }
 
@@ -626,6 +628,36 @@
       flex-wrap: wrap;
       margin-left: auto;
       flex-shrink: 0;
+    }
+
+    @media (max-width: 600px) {
+      padding: 12px;
+
+      .notifEmailHeader {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+      }
+
+      .notifEmailMeta {
+        flex: none;
+        width: 100%;
+      }
+
+      .notifEmailActions {
+        margin-left: 0;
+        width: 100%;
+        justify-content: flex-end;
+      }
+
+      .notifEmailEditForm .notifEmailInput {
+        flex: 1 1 100%;
+        width: 100%;
+      }
+
+      .notifEmailPendingBox .otpInputRow .otpCodeInput {
+        width: 100%;
+      }
     }
 
     .notifEmailActionBtn {
