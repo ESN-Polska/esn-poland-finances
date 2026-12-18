@@ -4,6 +4,10 @@ import { Configurations, EmailTemplates } from '../models/configurations.model';
 export const SES_TEMPLATE_NAMES: Record<EmailTemplates, string> = {
   [EmailTemplates.GUEST_INVITATION_PL]: 'notify-guest-invitation-pl',
   [EmailTemplates.GUEST_INVITATION_EN]: 'notify-guest-invitation-en',
+  [EmailTemplates.NOTIFICATION_EMAIL_VERIFICATION_PL]: 'notify-notification-email-verification-pl',
+  [EmailTemplates.NOTIFICATION_EMAIL_VERIFICATION_EN]: 'notify-notification-email-verification-en',
+  [EmailTemplates.NOTIFICATION_EMAIL_CHANGED_PL]: 'notify-notification-email-changed-pl',
+  [EmailTemplates.NOTIFICATION_EMAIL_CHANGED_EN]: 'notify-notification-email-changed-en',
   [EmailTemplates.REQUEST_SUBMITTED_PL]: 'notify-request-submitted-pl',
   [EmailTemplates.REQUEST_SUBMITTED_EN]: 'notify-request-submitted-en',
   [EmailTemplates.REQUEST_SUBMITTED_REVIEWER_PL]: 'notify-request-submitted-reviewer-pl',
@@ -21,6 +25,10 @@ export const SES_TEMPLATE_NAMES: Record<EmailTemplates, string> = {
 export const DEFAULT_SES_TEMPLATE_SUBJECTS: Record<string, string> = {
   'notify-guest-invitation-pl': 'Zaproszenie do złożenia wniosku finansowego',
   'notify-guest-invitation-en': 'Invitation to submit financial request',
+  'notify-notification-email-verification-pl': 'Kod potwierdzający adres e-mail do powiadomień',
+  'notify-notification-email-verification-en': 'Verification code for your notification email',
+  'notify-notification-email-changed-pl': 'Zmiana adresu e-mail do powiadomień',
+  'notify-notification-email-changed-en': 'Notification email address updated',
   'notify-request-submitted-pl': 'Potwierdzenie złożenia wniosku finansowego {{requestId}}',
   'notify-request-submitted-en': 'Financial request {{requestId}} submitted',
   'notify-request-submitted-reviewer-pl': 'Nowy wniosek finansowy do weryfikacji {{requestId}}',

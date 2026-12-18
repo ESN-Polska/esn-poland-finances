@@ -283,6 +283,24 @@ export class User extends Resource {
   disabledEmailNotifications?: string[];
   /** Types of automatic email notifications enabled by user (for default-disabled items) */
   enabledEmailNotifications?: string[];
+  /** Optional verified custom email address overriding ESN Accounts email for notifications */
+  notificationEmail?: string;
+  /** ISO timestamp when notificationEmail was verified */
+  notificationEmailVerifiedAt?: string;
+  /** Safe client projection: new notification email awaiting OTP verification (self only) */
+  pendingNotificationEmail?: string;
+  /** Safe client projection: ISO expiration timestamp of pending OTP verification */
+  pendingNotificationEmailExpiresAt?: string;
+  /** Safe client projection: ISO timestamp when OTP resend becomes available */
+  pendingNotificationEmailResendAvailableAt?: string;
+  /** Dynamic status: whether primary ESN Accounts email is currently in SES bounce blocklist */
+  emailBlocked?: boolean;
+  /** Dynamic status: ISO timestamp when primary email SES bounce block expires */
+  emailBlockedUntil?: string;
+  /** Dynamic status: whether custom notificationEmail is currently in SES bounce blocklist */
+  notificationEmailBlocked?: boolean;
+  /** Dynamic status: ISO timestamp when custom notificationEmail SES bounce block expires */
+  notificationEmailBlockedUntil?: string;
   /** Whether the user has explicitly selected/confirmed their primary section */
   primarySectionChosen?: boolean;
   /** Default payout bank account details for PLN and EUR */
@@ -512,6 +530,18 @@ export class User extends Resource {
     }
     this.disabledEmailNotifications = this.cleanArray(x.disabledEmailNotifications, String);
     this.enabledEmailNotifications = this.cleanArray(x.enabledEmailNotifications, String);
+    const cleanedNotifEmail = this.clean(x.notificationEmail, String)?.trim().toLowerCase();
+    this.notificationEmail = cleanedNotifEmail || undefined;
+    this.notificationEmailVerifiedAt = this.clean(x.notificationEmailVerifiedAt, String) || undefined;
+    const cleanedPendingEmail = this.clean(x.pendingNotificationEmail, String)?.trim().toLowerCase();
+    this.pendingNotificationEmail = cleanedPendingEmail || undefined;
+    this.pendingNotificationEmailExpiresAt = this.clean(x.pendingNotificationEmailExpiresAt, String) || undefined;
+    this.pendingNotificationEmailResendAvailableAt = this.clean(x.pendingNotificationEmailResendAvailableAt, String) || undefined;
+    this.emailBlocked = x.emailBlocked !== undefined ? Boolean(x.emailBlocked) : undefined;
+    this.emailBlockedUntil = this.clean(x.emailBlockedUntil, String) || undefined;
+    this.notificationEmailBlocked =
+      x.notificationEmailBlocked !== undefined ? Boolean(x.notificationEmailBlocked) : undefined;
+    this.notificationEmailBlockedUntil = this.clean(x.notificationEmailBlockedUntil, String) || undefined;
     const hasMultipleSections = (this.availableSections?.length || 0) > 1;
     this.primarySectionChosen = this.clean(
       x.primarySectionChosen !== undefined ? x.primarySectionChosen : !hasMultipleSections,
@@ -527,6 +557,33 @@ export class User extends Resource {
       return (this.enabledEmailNotifications || []).includes(templateType);
     }
     return !(this.disabledEmailNotifications || []).includes(templateType);
+  }
+
+  /**
+   * Returns the effective email address for system notifications.
+   * Non-guest users with a verified custom notificationEmail receive notifications there;
+   * otherwise falls back to the ESN Accounts / invitation email.
+   */
+  getNotificationEmail(): string {
+    return resolveUserNotificationEmail(this);
+  }
+
+  /**
+   * Whether the currently active delivery email (custom notificationEmail if set for non-guests,
+   * otherwise primary email) is currently flagged on the SES bounce blocklist.
+   */
+  isActiveNotificationEmailBlocked(): boolean {
+    if (!this.isGuest && this.notificationEmail) {
+      return Boolean(this.notificationEmailBlocked);
+    }
+    return Boolean(this.emailBlocked);
+  }
+
+  getActiveNotificationEmailBlockedUntil(): string | undefined {
+    if (!this.isGuest && this.notificationEmail) {
+      return this.notificationEmailBlockedUntil;
+    }
+    return this.emailBlockedUntil;
   }
 
   getDisplayName(): string {
@@ -575,6 +632,24 @@ export class User extends Resource {
     return getUserOrigin(this, displayOption);
   }
 }
+
+export const resolveUserNotificationEmail = (
+  user?: { email?: string; notificationEmail?: string; isGuest?: boolean } | null,
+  fallbackEmail?: string
+): string => {
+  if (user && !user.isGuest) {
+    const custom = typeof user.notificationEmail === 'string' ? user.notificationEmail.trim() : '';
+    if (custom && custom.includes('@')) {
+      return custom;
+    }
+  }
+  const primary = typeof user?.email === 'string' ? user.email.trim() : '';
+  if (primary && primary.includes('@')) {
+    return primary;
+  }
+  const fallback = typeof fallbackEmail === 'string' ? fallbackEmail.trim() : '';
+  return fallback && fallback.includes('@') ? fallback : '';
+};
 
 export const getUserOrigin = (
   user: { country?: string; section?: string },
