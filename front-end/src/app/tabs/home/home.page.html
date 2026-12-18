@@ -48,6 +48,139 @@
       </div>
     </div>
 
+    <!-- Manager / Payouts Action Required Card -->
+    <div *ngIf="actionSummary.totalCount > 0" class="actionRequiredSection">
+      <div class="actionRequiredCard">
+        <div class="actionBannerHeader">
+          <div class="actionBannerLeft">
+            <div class="actionBannerIcon">
+              <ion-icon name="notifications-outline"></ion-icon>
+            </div>
+            <div class="actionBannerTexts">
+              <h2 class="actionBannerTitle">
+                {{ actionQueueTitleKey | translate:{ count: actionSummary.totalCount } }}
+              </h2>
+              <div class="actionBreakdownRow">
+                <button
+                  type="button"
+                  class="breakdownChip chip-submitted"
+                  *ngIf="actionSummary.submittedCount > 0"
+                  (click)="goToManageRequests('SUBMITTED')"
+                >
+                  {{ 'HOME.ACTION_QUEUE.NEW_COUNT' | translate:{ count: actionSummary.submittedCount } }}
+                </button>
+                <button
+                  type="button"
+                  class="breakdownChip chip-in-review"
+                  *ngIf="actionSummary.inReviewCount > 0"
+                  (click)="goToManageRequests('IN_REVIEW')"
+                >
+                  {{ 'HOME.ACTION_QUEUE.IN_REVIEW_COUNT' | translate:{ count: actionSummary.inReviewCount } }}
+                </button>
+                <button
+                  type="button"
+                  class="breakdownChip chip-approved"
+                  *ngIf="actionSummary.approvedCount > 0"
+                  (click)="goToPayouts()"
+                >
+                  {{ 'HOME.ACTION_QUEUE.TO_PAY_COUNT' | translate:{ count: actionSummary.approvedCount } }}
+                </button>
+                <span class="oldestWaitingText" *ngIf="actionSummary.oldestWaitingDays !== null">
+                  ·
+                  <ng-container *ngIf="actionSummary.oldestWaitingDays === 0; else oldestDaysTpl">
+                    {{ 'HOME.ACTION_QUEUE.OLDEST_TODAY' | translate }}
+                  </ng-container>
+                  <ng-template #oldestDaysTpl>
+                    {{ 'HOME.ACTION_QUEUE.OLDEST_DAYS' | translate:{ days: actionSummary.oldestWaitingDays } }}
+                  </ng-template>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div class="actionBannerButtons">
+            <ion-button
+              *ngIf="canAccessPayouts && actionSummary.approvedCount > 0"
+              size="small"
+              fill="outline"
+              class="payoutsQuickBtn"
+              (click)="goToPayouts()"
+            >
+              <ion-icon slot="start" name="card-outline"></ion-icon>
+              {{ 'HOME.ACTION_QUEUE.GO_TO_PAYOUTS' | translate:{ count: actionSummary.approvedCount } }}
+            </ion-button>
+            <ion-button
+              *ngIf="canManageRequests"
+              size="small"
+              class="manageQuickBtn"
+              (click)="goToManageRequests('ACTION_REQUIRED')"
+            >
+              {{ 'COMMON.MANAGE' | translate }}
+              <ion-icon slot="end" name="arrow-forward-outline"></ion-icon>
+            </ion-button>
+          </div>
+        </div>
+
+        <!-- Mini-Queue: Top 3 Oldest Actionable Requests -->
+        <div class="actionQueueList" *ngIf="actionSummary.topItems.length > 0">
+          <div
+            class="actionQueueRow"
+            *ngFor="let req of actionSummary.topItems"
+            (click)="openActionableRequest(req)"
+          >
+            <div class="queueRowMain">
+              <div class="queueRowTop">
+                <span class="queueReqId font-mono">{{ req.displayId }}</span>
+                <span class="queueTypeBadge">{{ ('REQUESTS.TYPES.' + req.requestType) | translate }}</span>
+                <span class="statusBadge" [ngClass]="'status-' + req.status.toLowerCase()">
+                  {{ ('REQUESTS.STATUSES.' + req.status) | translate }}
+                </span>
+              </div>
+              <div class="queueRowSub">
+                <span class="queueAuthor">{{ req.userDisplayName }}</span>
+                <span class="queueSubSep" *ngIf="getActionRequestOrigin(req)">·</span>
+                <span class="queueOrigin" *ngIf="getActionRequestOrigin(req)">{{ getActionRequestOrigin(req) }}</span>
+              </div>
+            </div>
+
+            <div class="queueRowEnd">
+              <div class="queueAmountCol">
+                <span class="queueAmount" *ngIf="!req.isMixedCurrency()">
+                  {{ req.totalGrossAmount | number:'1.2-2' }} {{ req.currency }}
+                </span>
+                <span class="queueAmount" *ngIf="req.isMixedCurrency()">
+                  {{ req.getGrossAmountPLN() | number:'1.2-2' }} PLN · {{ req.getGrossAmountEUR() | number:'1.2-2' }} EUR
+                </span>
+                <span class="queueWaitAge">
+                  <ng-container *ngIf="getRequestWaitingDays(req) === 0; else itemWaitDaysTpl">
+                    {{ 'HOME.ACTION_QUEUE.WAITING_TODAY' | translate }}
+                  </ng-container>
+                  <ng-template #itemWaitDaysTpl>
+                    {{ 'HOME.ACTION_QUEUE.WAITING_DAYS' | translate:{ days: getRequestWaitingDays(req) } }}
+                  </ng-template>
+                </span>
+              </div>
+              <ion-icon name="chevron-forward-outline" class="queueChevron"></ion-icon>
+            </div>
+          </div>
+        </div>
+
+        <div
+          class="actionCardFooter"
+          *ngIf="actionSummary.totalCount > actionSummary.topItems.length"
+        >
+          <button
+            type="button"
+            class="viewAllActionLink"
+            (click)="canManageRequests ? goToManageRequests('ACTION_REQUIRED') : goToPayouts()"
+          >
+            <span>{{ 'HOME.ACTION_QUEUE.VIEW_ALL_ACTION' | translate:{ count: actionSummary.totalCount } }}</span>
+            <ion-icon name="arrow-forward-outline"></ion-icon>
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- Recent Activity Widget (Applicant) -->
     <div *ngIf="latestRequest" class="recentActivitySection">
       <h2 class="sectionTitle">{{ 'HOME.RECENT_ACTIVITY' | translate }}</h2>

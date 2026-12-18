@@ -200,6 +200,29 @@ ion-tabs.desktopTabs {
 
     ion-label {
       white-space: nowrap;
+
+      &.tabLabelWithBadge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+    }
+
+    .navCountBadge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 19px;
+      height: 19px;
+      padding: 0 6px;
+      border-radius: 999px;
+      background: #f59e0b;
+      color: #0f172a;
+      font-size: 0.7rem;
+      font-weight: 800;
+      line-height: 1;
+      letter-spacing: 0;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
     }
   }
 
@@ -569,6 +592,13 @@ ion-tabs.desktopTabs {
     .mobileEndButtons {
       margin-inline-start: auto;
 
+      .hamburgerBtnWrapper {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+
       .hamburgerBtn {
         --color: #ffffff;
         --padding-start: 4px;
@@ -583,6 +613,19 @@ ion-tabs.desktopTabs {
           font-size: 28px;
           transition: transform 0.2s ease-in-out;
         }
+      }
+
+      .hamburgerBadgeDot {
+        position: absolute;
+        top: 8px;
+        right: 7px;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: #f59e0b;
+        border: 2px solid var(--ion-color-ideaToolbar, #1e293b);
+        pointer-events: none;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
       }
     }
   }
@@ -736,6 +779,22 @@ ion-menu {
         font-size: 1.25rem;
         color: var(--ion-color-primary, #00aeef);
         flex-shrink: 0;
+      }
+
+      .menuCountBadge {
+        margin-inline-start: auto;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 22px;
+        height: 22px;
+        padding: 0 7px;
+        border-radius: 999px;
+        background: #f59e0b;
+        color: #0f172a;
+        font-size: 0.74rem;
+        font-weight: 800;
+        line-height: 1;
       }
 
       &:hover {

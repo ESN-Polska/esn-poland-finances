@@ -1,7 +1,8 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit } from '@angular/core';
 import { Router } from '@angular/router';
 import { AlertController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
+import { Subscription } from 'rxjs';
 import { FinancialRequest, RequestStatus } from '@models/financial-request.model';
 import { RequestsService } from '../../services/requests.service';
 import { buildRequestRouteCommands } from './utils/request-route.util';
@@ -11,7 +12,7 @@ import { buildRequestRouteCommands } from './utils/request-route.util';
   templateUrl: './requests.page.html',
   styleUrls: ['./requests.page.scss']
 })
-export class RequestsPage implements OnInit {
+export class RequestsPage implements OnInit, OnDestroy {
   public allRequests: FinancialRequest[] = [];
   public filteredRequests: FinancialRequest[] = [];
   public selectedStatus: string = 'ALL';
@@ -19,6 +20,7 @@ export class RequestsPage implements OnInit {
   public isLoading: boolean = true;
   public pendingReviewCount = 0;
   private loadPromise: Promise<void> | null = null;
+  private actionSummarySub?: Subscription;
 
   public readonly allStatuses: RequestStatus[] = [
     'DRAFT',
@@ -60,7 +62,16 @@ export class RequestsPage implements OnInit {
   ) {}
 
   public async ngOnInit(): Promise<void> {
+    this.actionSummarySub = this.requestsService.actionRequiredSummary$.subscribe((summary) => {
+      this.pendingReviewCount = summary.totalCount;
+    });
     await this.loadRequests();
+  }
+
+  public ngOnDestroy(): void {
+    if (this.actionSummarySub) {
+      this.actionSummarySub.unsubscribe();
+    }
   }
 
   public async ionViewWillEnter(): Promise<void> {
@@ -77,8 +88,8 @@ export class RequestsPage implements OnInit {
       try {
         this.allRequests = await this.requestsService.loadMyRequests();
         this.applyFilters();
-        if (this.canAccessManage) {
-          await this.loadPendingCount();
+        if (this.requestsService.canActOnRequests()) {
+          await this.requestsService.refreshAllRequestsIfStale(15_000).catch(() => {});
         }
       } catch (err) {
         console.error('Failed to load requests', err);
@@ -95,8 +106,8 @@ export class RequestsPage implements OnInit {
     try {
       this.allRequests = await this.requestsService.loadMyRequests();
       this.applyFilters();
-      if (this.canAccessManage) {
-        await this.loadPendingCount();
+      if (this.requestsService.canActOnRequests()) {
+        await this.requestsService.loadAllRequests().catch(() => {});
       }
     } catch (err) {
       console.error('Failed to refresh requests', err);
@@ -104,17 +115,6 @@ export class RequestsPage implements OnInit {
       if (event?.target?.complete) {
         event.target.complete();
       }
-    }
-  }
-
-  private async loadPendingCount(): Promise<void> {
-    try {
-      const all = await this.requestsService.loadAllRequests();
-      this.pendingReviewCount = (all || []).filter(
-        (r) => r.status === 'SUBMITTED' || r.status === 'IN_REVIEW'
-      ).length;
-    } catch {
-      this.pendingReviewCount = 0;
     }
   }
 

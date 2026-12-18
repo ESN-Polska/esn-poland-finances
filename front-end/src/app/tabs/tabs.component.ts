@@ -6,6 +6,7 @@ import { AppPermission } from '@models/configurations.model';
 import { User } from '@models/user.model';
 import { AppService } from '../app.service';
 import { AssignedContextsService } from '../services/assigned-contexts.service';
+import { RequestsService } from '../services/requests.service';
 
 @Component({
   selector: 'app-tabs',
@@ -15,7 +16,9 @@ import { AssignedContextsService } from '../services/assigned-contexts.service';
 export class TabsComponent implements OnInit, OnDestroy {
   public avatarError = false;
   public isMenuOpen = false;
+  public actionRequiredCount = 0;
   private userSub?: Subscription;
+  private actionSummarySub?: Subscription;
   private hasPromptedPrimarySection = false;
 
   @HostBinding('class.has-impersonation')
@@ -26,12 +29,17 @@ export class TabsComponent implements OnInit, OnDestroy {
   constructor(
     public app: AppService,
     private assignedContextsService: AssignedContextsService,
+    private requestsService: RequestsService,
     private menuCtrl: MenuController,
     private modalCtrl: ModalController,
     private router: Router
   ) {}
 
   public ngOnInit(): void {
+    this.actionSummarySub = this.requestsService.actionRequiredSummary$.subscribe(summary => {
+      this.actionRequiredCount = summary.totalCount;
+    });
+
     this.userSub = this.app.user$.subscribe(user => {
       this.checkAndPromptPrimarySection(user);
       if (user && !user.isGuest) {
@@ -49,12 +57,21 @@ export class TabsComponent implements OnInit, OnDestroy {
       } else {
         this.assignedContextsService.clear();
       }
+
+      if (user && this.requestsService.canActOnRequests(user)) {
+        void this.requestsService.refreshAllRequestsIfStale(0).catch(() => {});
+      } else {
+        this.requestsService.clearAllRequestsState();
+      }
     });
   }
 
   public ngOnDestroy(): void {
     if (this.userSub) {
       this.userSub.unsubscribe();
+    }
+    if (this.actionSummarySub) {
+      this.actionSummarySub.unsubscribe();
     }
   }
 
@@ -102,6 +119,15 @@ export class TabsComponent implements OnInit, OnDestroy {
   @HostListener('window:resize')
   public onResize(): void {
     // Triggers change detection on resize to smoothly adapt mode
+  }
+
+  @HostListener('document:visibilitychange')
+  public onVisibilityChange(): void {
+    if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      if (this.requestsService.canActOnRequests()) {
+        void this.requestsService.refreshAllRequestsIfStale(60_000).catch(() => {});
+      }
+    }
   }
 
   @HostListener('window:keydown.escape', ['$event'])

@@ -2,15 +2,21 @@ import { Component, OnDestroy, OnInit } from '@angular/core';
 import { Router } from '@angular/router';
 import { LoadingController, ModalController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
+import { Subscription } from 'rxjs';
 import { FinancialRequest } from '@models/financial-request.model';
 import { AppPermission, Configurations, DEFAULT_CONFIGURATIONS } from '@models/configurations.model';
 import { User } from '@models/user.model';
-import { RequestsService } from '../../services/requests.service';
+import {
+  ActionRequiredSummary,
+  EMPTY_ACTION_REQUIRED_SUMMARY,
+  RequestsService
+} from '../../services/requests.service';
 import { AppService } from '../../app.service';
 import { ConfigurationsService } from '../configurations/configurations.service';
 import { UsersService } from '../../common/users.service';
 import { HomeTextModalComponent } from './homeTextModal.component';
 import { HomeNoticeModalComponent } from './homeNoticeModal.component';
+import { buildRequestRouteCommands, getRequestOriginLabel } from '../requests/utils/request-route.util';
 
 @Component({
   selector: 'app-home-tab',
@@ -23,6 +29,8 @@ export class HomePage implements OnInit, OnDestroy {
 
   public latestRequest: FinancialRequest | null = null;
   public isLoading = true;
+  public actionSummary: ActionRequiredSummary = EMPTY_ACTION_REQUIRED_SUMMARY;
+  private actionSummarySub?: Subscription;
 
   public accessedUsers: User[] = [];
   public filteredAccessedUsers: User[] = [];
@@ -127,7 +135,29 @@ export class HomePage implements OnInit, OnDestroy {
     return user.hasPermission(AppPermission.HOME.STATISTICS);
   }
 
+  public get canManageRequests(): boolean {
+    return this.requestsService.canManageRequests();
+  }
+
+  public get canAccessPayouts(): boolean {
+    return this.requestsService.canAccessPayouts();
+  }
+
+  public get actionQueueTitleKey(): string {
+    const count = this.actionSummary.totalCount;
+    if (count === 1) return 'HOME.ACTION_QUEUE.TITLE_ONE';
+    const mod10 = count % 10;
+    const mod100 = count % 100;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+      return 'HOME.ACTION_QUEUE.TITLE_FEW';
+    }
+    return 'HOME.ACTION_QUEUE.TITLE_MANY';
+  }
+
   public async ngOnInit(): Promise<void> {
+    this.actionSummarySub = this.requestsService.actionRequiredSummary$.subscribe(summary => {
+      this.actionSummary = summary;
+    });
     await this.loadData(true);
   }
 
@@ -136,6 +166,9 @@ export class HomePage implements OnInit, OnDestroy {
       clearTimeout(this.statsSearchTimer);
       this.statsSearchTimer = null;
     }
+    if (this.actionSummarySub) {
+      this.actionSummarySub.unsubscribe();
+    }
   }
 
   public async ionViewWillEnter(): Promise<void> {
@@ -143,10 +176,14 @@ export class HomePage implements OnInit, OnDestroy {
   }
 
   public async loadData(forceStats: boolean = false): Promise<void> {
-    await Promise.all([
+    const tasks: Promise<any>[] = [
       this.loadRecentActivity(),
       this.loadAccessStatistics(forceStats)
-    ]);
+    ];
+    if (this.requestsService.canActOnRequests()) {
+      tasks.push(this.requestsService.refreshAllRequestsIfStale(forceStats ? 0 : 15_000).catch(() => {}));
+    }
+    await Promise.all(tasks);
   }
 
   public async loadRecentActivity(): Promise<void> {
@@ -383,5 +420,43 @@ export class HomePage implements OnInit, OnDestroy {
     } else {
       this.router.navigate(['/t/requests/view', encodeURIComponent(requestId)]);
     }
+  }
+
+  public goToManageRequests(
+    status: 'ACTION_REQUIRED' | 'SUBMITTED' | 'IN_REVIEW' | 'APPROVED' = 'ACTION_REQUIRED'
+  ): void {
+    this.requestsService.setPendingManageFilter({
+      status,
+      year: this.actionSummary.hasItemsFromOtherYears ? 'ALL' : undefined,
+      resetOtherFilters: true
+    });
+    this.router.navigate(['/t/requests/manage']);
+  }
+
+  public goToPayouts(): void {
+    this.router.navigate(['/t/requests/payouts']);
+  }
+
+  public openActionableRequest(req: FinancialRequest): void {
+    if (!req?.requestId) return;
+    if (this.canManageRequests) {
+      this.router.navigate(buildRequestRouteCommands('review', req.requestId));
+    } else if (this.canAccessPayouts) {
+      this.router.navigate(['/t/requests/payouts']);
+    } else {
+      this.viewRequest(req.requestId);
+    }
+  }
+
+  public getRequestWaitingDays(req: FinancialRequest): number {
+    const ts = req.submittedAt || req.createdAt;
+    if (!ts) return 0;
+    const ms = new Date(ts).getTime();
+    if (Number.isNaN(ms)) return 0;
+    return Math.max(0, Math.floor((Date.now() - ms) / 86_400_000));
+  }
+
+  public getActionRequestOrigin(req: FinancialRequest): string {
+    return getRequestOriginLabel(req, this.app.configurations?.usersOriginDisplay);
   }
 }

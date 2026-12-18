@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
 import { Storage } from '@ionic/storage-angular';
-import { BehaviorSubject, Observable } from 'rxjs';
+import { BehaviorSubject, combineLatest, Observable } from 'rxjs';
+import { map } from 'rxjs/operators';
 import { IDEAApiService } from '@idea-ionic/common';
 import {
   AttachmentFile,
@@ -19,6 +20,36 @@ import {
 import { User } from '@models/user.model';
 import { AppService } from '../app.service';
 import { parseLocaleNumber } from '../utils/number-utils';
+
+export interface PendingManageRequestsFilter {
+  status?: 'ALL' | 'ACTION_REQUIRED' | RequestStatus;
+  year?: string;
+  resetOtherFilters?: boolean;
+}
+
+export interface ActionRequiredSummary {
+  totalCount: number;
+  submittedCount: number;
+  inReviewCount: number;
+  reviewCount: number;
+  approvedCount: number;
+  oldestWaitingDate: string | null;
+  oldestWaitingDays: number | null;
+  hasItemsFromOtherYears: boolean;
+  topItems: FinancialRequest[];
+}
+
+export const EMPTY_ACTION_REQUIRED_SUMMARY: ActionRequiredSummary = {
+  totalCount: 0,
+  submittedCount: 0,
+  inReviewCount: 0,
+  reviewCount: 0,
+  approvedCount: 0,
+  oldestWaitingDate: null,
+  oldestWaitingDays: null,
+  hasItemsFromOtherYears: false,
+  topItems: []
+};
 
 export interface BankTransactionItem {
   id: string;
@@ -189,11 +220,155 @@ export class RequestsService {
   private requestsSubject = new BehaviorSubject<FinancialRequest[]>([]);
   public requests$: Observable<FinancialRequest[]> = this.requestsSubject.asObservable();
 
+  private allRequestsSubject = new BehaviorSubject<FinancialRequest[]>([]);
+  public allRequests$: Observable<FinancialRequest[]> = this.allRequestsSubject.asObservable();
+  private lastAllRequestsLoadedAt = 0;
+  private allRequestsInFlight: Promise<FinancialRequest[]> | null = null;
+  private pendingManageFilter: PendingManageRequestsFilter | null = null;
+
+  public readonly actionRequiredSummary$: Observable<ActionRequiredSummary> = combineLatest([
+    this.allRequests$,
+    this.appService.user$
+  ]).pipe(map(([requests, user]) => this.computeActionRequiredSummary(requests, user)));
+
   constructor(
     private storage: Storage,
     private api: IDEAApiService,
     private appService: AppService
   ) {}
+
+  public setPendingManageFilter(filter: PendingManageRequestsFilter | null): void {
+    this.pendingManageFilter = filter ? { ...filter } : null;
+  }
+
+  public consumePendingManageFilter(): PendingManageRequestsFilter | null {
+    const filter = this.pendingManageFilter;
+    this.pendingManageFilter = null;
+    return filter;
+  }
+
+  public canActOnRequests(user: User | null | undefined = this.appService.currentUser): boolean {
+    return this.canManageRequests(user) || this.canAccessPayouts(user);
+  }
+
+  public clearAllRequestsState(): void {
+    this.allRequestsSubject.next([]);
+    this.lastAllRequestsLoadedAt = 0;
+  }
+
+  public async refreshAllRequestsIfStale(maxAgeMs = 60_000): Promise<FinancialRequest[]> {
+    if (!this.canActOnRequests()) {
+      this.clearAllRequestsState();
+      return [];
+    }
+    if (maxAgeMs > 0 && this.lastAllRequestsLoadedAt > 0 && Date.now() - this.lastAllRequestsLoadedAt < maxAgeMs) {
+      return this.allRequestsSubject.value;
+    }
+    return this.loadAllRequests();
+  }
+
+  public computeActionRequiredSummary(
+    requests: FinancialRequest[],
+    user: User | null | undefined = this.appService.currentUser
+  ): ActionRequiredSummary {
+    const canManage = this.canManageRequests(user);
+    const canPayouts = this.canAccessPayouts(user);
+
+    if (!user || (!canManage && !canPayouts)) {
+      return EMPTY_ACTION_REQUIRED_SUMMARY;
+    }
+
+    const list = (requests || []).filter((r) => r && r.status !== 'DRAFT');
+    const getWaitMs = (r: FinancialRequest): number => {
+      const ts = r.submittedAt || r.createdAt;
+      const ms = ts ? new Date(ts).getTime() : NaN;
+      return Number.isNaN(ms) ? Date.now() : ms;
+    };
+
+    const submittedItems = canManage ? list.filter((r) => r.status === 'SUBMITTED') : [];
+    const inReviewItems = canManage ? list.filter((r) => r.status === 'IN_REVIEW') : [];
+    const reviewItems = [...submittedItems, ...inReviewItems].sort((a, b) => getWaitMs(a) - getWaitMs(b));
+    const approvedItems = canPayouts
+      ? list.filter((r) => r.status === 'APPROVED').sort((a, b) => getWaitMs(a) - getWaitMs(b))
+      : [];
+
+    const allActionable = [...reviewItems, ...approvedItems];
+    if (allActionable.length === 0) {
+      return EMPTY_ACTION_REQUIRED_SUMMARY;
+    }
+
+    const topItems = allActionable.slice(0, 3);
+    const currentYear = new Date().getFullYear();
+    let oldestMs = Infinity;
+    let oldestDate: string | null = null;
+    let hasItemsFromOtherYears = false;
+
+    for (const req of allActionable) {
+      const ms = getWaitMs(req);
+      if (ms < oldestMs) {
+        oldestMs = ms;
+        oldestDate = req.submittedAt || req.createdAt || null;
+      }
+      const reqYear = req.year || (req.createdAt ? new Date(req.createdAt).getFullYear() : currentYear);
+      if (reqYear !== currentYear) {
+        hasItemsFromOtherYears = true;
+      }
+    }
+
+    const oldestWaitingDays =
+      oldestMs !== Infinity ? Math.max(0, Math.floor((Date.now() - oldestMs) / 86_400_000)) : null;
+
+    return {
+      totalCount: allActionable.length,
+      submittedCount: submittedItems.length,
+      inReviewCount: inReviewItems.length,
+      reviewCount: reviewItems.length,
+      approvedCount: approvedItems.length,
+      oldestWaitingDate: oldestDate,
+      oldestWaitingDays,
+      hasItemsFromOtherYears,
+      topItems
+    };
+  }
+
+  private setAllRequestsState(requests: FinancialRequest[], markLoaded = true): void {
+    const clean = (requests || []).filter((r) => r && r.status !== 'DRAFT');
+    this.allRequestsSubject.next(clean);
+    if (markLoaded) {
+      this.lastAllRequestsLoadedAt = Date.now();
+    }
+  }
+
+  private upsertInAllRequestsState(raw: any): void {
+    if (!raw?.requestId || !this.canViewAllRequests()) return;
+    const req = raw instanceof FinancialRequest ? raw : new FinancialRequest(raw);
+    const current = [...this.allRequestsSubject.value];
+    const idx = current.findIndex((r) => r.requestId === req.requestId);
+
+    if (req.status === 'DRAFT') {
+      if (idx >= 0) {
+        current.splice(idx, 1);
+        this.allRequestsSubject.next(current);
+      }
+      return;
+    }
+
+    if (idx >= 0) {
+      current[idx] = req;
+    } else {
+      current.unshift(req);
+    }
+    this.allRequestsSubject.next(current);
+  }
+
+  private removeFromAllRequestsState(requestId: string): void {
+    if (!requestId) return;
+    const current = this.allRequestsSubject.value;
+    const next = current.filter((r) => r.requestId !== requestId);
+    if (next.length !== current.length) {
+      this.allRequestsSubject.next(next);
+    }
+  }
 
   public canViewAllRequests(user: User | null | undefined = this.appService.currentUser): boolean {
     if (!user) return false;
@@ -325,29 +500,46 @@ export class RequestsService {
    */
   public async loadAllRequests(): Promise<FinancialRequest[]> {
     if (!this.canViewAllRequests()) {
+      this.clearAllRequestsState();
       return [];
     }
 
-    try {
-      const apiRequests: any[] = await this.api.getResource('requests', { params: { all: 'true' } });
-      if (Array.isArray(apiRequests)) {
-        const mapped = apiRequests.map((r) => new FinancialRequest(r));
-        const storage = await this.initStorage();
-        await storage.set(ALL_REQUESTS_STORAGE_KEY, apiRequests);
-        return mapped;
-      }
-    } catch (err: any) {
-      if (err?.status === 403 || err?.statusCode === 403 || err?.message?.includes('Access denied')) {
-        return [];
-      }
+    if (this.allRequestsInFlight) {
+      return this.allRequestsInFlight;
     }
 
-    const storage = await this.initStorage();
-    const rawList: any[] = (await storage.get(ALL_REQUESTS_STORAGE_KEY)) || [];
-    return rawList
-      .filter((r) => (r.status || '').toUpperCase() !== 'DRAFT')
-      .map((r) => new FinancialRequest(r))
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    this.allRequestsInFlight = (async () => {
+      try {
+        const apiRequests: any[] = await this.api.getResource('requests', { params: { all: 'true' } });
+        if (Array.isArray(apiRequests)) {
+          const mapped = apiRequests.map((r) => new FinancialRequest(r));
+          this.setAllRequestsState(mapped, true);
+          const storage = await this.initStorage();
+          await storage.set(ALL_REQUESTS_STORAGE_KEY, apiRequests);
+          return mapped;
+        }
+      } catch (err: any) {
+        if (err?.status === 403 || err?.statusCode === 403 || err?.message?.includes('Access denied')) {
+          this.clearAllRequestsState();
+          return [];
+        }
+      }
+
+      const storage = await this.initStorage();
+      const rawList: any[] = (await storage.get(ALL_REQUESTS_STORAGE_KEY)) || [];
+      const fallback = rawList
+        .filter((r) => (r.status || '').toUpperCase() !== 'DRAFT')
+        .map((r) => new FinancialRequest(r))
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      this.setAllRequestsState(fallback, false);
+      return fallback;
+    })();
+
+    try {
+      return await this.allRequestsInFlight;
+    } finally {
+      this.allRequestsInFlight = null;
+    }
   }
 
   /**
@@ -1336,6 +1528,7 @@ export class RequestsService {
 
   private async updateRequestInCache(req: { requestId?: string }): Promise<void> {
     if (!req?.requestId) return;
+    this.upsertInAllRequestsState(req);
     try {
       const storage = await this.initStorage();
       for (const key of [REQUESTS_STORAGE_KEY, ALL_REQUESTS_STORAGE_KEY]) {
@@ -1356,6 +1549,7 @@ export class RequestsService {
   }
 
   private async removeRequestFromCache(requestId: string): Promise<void> {
+    this.removeFromAllRequestsState(requestId);
     try {
       const storage = await this.initStorage();
       for (const key of [REQUESTS_STORAGE_KEY, ALL_REQUESTS_STORAGE_KEY]) {
@@ -1557,6 +1751,7 @@ export class RequestsService {
         rawList.unshift(savedReq);
       }
       await storage.set(REQUESTS_STORAGE_KEY, rawList);
+      this.upsertInAllRequestsState(savedReq);
       await this.loadMyRequests();
       return savedReq;
     }
