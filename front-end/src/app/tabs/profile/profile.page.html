@@ -2,7 +2,7 @@
   <div class="profileContainer" *ngIf="user">
     <!-- Profile Info Card -->
     <div class="profileCard">
-      <div class="profileHeroHeader">
+      <div class="profileHeroHeader" [class.noBottomBorder]="!hasProfileDetails">
         <div class="heroAvatarWrapper">
           <img
             *ngIf="user.avatarURL && !avatarError"
@@ -21,13 +21,14 @@
             <h1 class="heroName">
               {{ user.getDisplayName() }}
             </h1>
-            <div class="heroMetaRow">
+            <div class="heroMetaRow" *ngIf="user.nickname || userRoles.length > 0">
               <span class="heroUsername font-mono" *ngIf="user.nickname">{{ user.nickname }}</span>
               <span
-                class="userRoleChip role-{{ app.getUserRoleKey(user).toLowerCase() }}"
-                *ngIf="app.hasElevatedRole(user)"
+                *ngFor="let role of userRoles"
+                class="userRoleChip {{ role.key }}"
+                [title]="role.title || role.name"
               >
-                {{ app.getUserRoleName(user) }}
+                {{ role.name }}
               </span>
             </div>
           </div>
@@ -45,20 +46,11 @@
         </div>
       </div>
 
-      <div class="profileGrid">
-        <div class="infoField" *ngIf="userRoles.length">
-          <span class="fieldLabel">{{ 'PROFILE.ROLES' | translate }}</span>
-          <div class="rolesChipsContainer">
-            <span
-              *ngFor="let role of userRoles"
-              class="userRoleChip {{ role.key }}"
-              [title]="role.title || role.name"
-            >
-              {{ role.name }}
-            </span>
-          </div>
-        </div>
-
+      <div
+        class="profileGrid"
+        *ngIf="hasProfileDetails"
+        [ngClass]="'cols-' + profileDetailsCount"
+      >
         <div class="infoField" *ngIf="user.email">
           <span class="fieldLabel">{{ 'USER.EMAIL' | translate }}</span>
           <span class="fieldValue">{{ user.email }}</span>
@@ -228,7 +220,7 @@
     <div class="profileCard">
       <div class="cardHeader">
         <div class="cardHeaderWithActions">
-          <div>
+          <div class="cardHeaderText">
             <h2 class="cardTitle">{{ 'PROFILE.NOTIFICATIONS_TITLE' | translate }}</h2>
             <p class="cardSubtitle">{{ 'PROFILE.NOTIFICATIONS_DESC' | translate }}</p>
           </div>
@@ -251,6 +243,183 @@
               {{ 'PROFILE.DISABLE_ALL' | translate }}
             </button>
           </div>
+        </div>
+      </div>
+
+      <!-- SES Bounce Blocklist Warning Banner -->
+      <div class="notifEmailBounceWarning" *ngIf="isActiveNotificationEmailBlocked">
+        <ion-icon name="warning-outline" class="bounceWarnIcon"></ion-icon>
+        <div class="bounceWarnContent">
+          <div class="bounceWarnTitle">{{ 'PROFILE.NOTIFICATION_EMAIL_BOUNCE_TITLE' | translate }}</div>
+          <div class="bounceWarnDesc">
+            <ng-container *ngIf="activeNotificationEmailBlockedUntilLabel; else bounceNoDate">
+              {{ 'PROFILE.NOTIFICATION_EMAIL_BOUNCE_DESC_UNTIL' | translate:{ email: effectiveNotificationEmail, date: activeNotificationEmailBlockedUntilLabel } }}
+            </ng-container>
+            <ng-template #bounceNoDate>
+              {{ 'PROFILE.NOTIFICATION_EMAIL_BOUNCE_DESC' | translate:{ email: effectiveNotificationEmail } }}
+            </ng-template>
+          </div>
+          <div class="bounceWarnActions" *ngIf="canOverrideNotificationEmail && !isEditingNotificationEmail">
+            <button
+              type="button"
+              class="bounceChangeBtn"
+              (click)="startEditNotificationEmail()"
+              [disabled]="isProcessingNotificationEmail"
+            >
+              <ion-icon name="create-outline"></ion-icon>
+              <span>{{ 'PROFILE.NOTIFICATION_EMAIL_BOUNCE_CHANGE_BTN' | translate }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Notification Delivery Email Override (ESN Accounts users only) -->
+      <div class="notificationEmailBox" *ngIf="canOverrideNotificationEmail">
+        <div class="notifEmailHeader">
+          <div class="notifEmailMeta">
+            <div class="notifEmailLabelRow">
+              <ion-icon name="mail-outline"></ion-icon>
+              <span class="notifEmailLabel">{{ 'PROFILE.NOTIFICATION_EMAIL_LABEL' | translate }}</span>
+              <span
+                class="notifEmailBadge"
+                [class.isCustom]="hasCustomNotificationEmail"
+              >
+                {{ (hasCustomNotificationEmail ? 'PROFILE.NOTIFICATION_EMAIL_BADGE_CUSTOM' : 'PROFILE.NOTIFICATION_EMAIL_BADGE_DEFAULT') | translate }}
+              </span>
+            </div>
+            <div class="notifEmailValueRow">
+              <span class="notifEmailValue">{{ effectiveNotificationEmail }}</span>
+              <span class="notifEmailFallbackHint" *ngIf="hasCustomNotificationEmail && user.email">
+                ({{ 'PROFILE.NOTIFICATION_EMAIL_ACCOUNT_HINT' | translate:{ email: user.email } }})
+              </span>
+            </div>
+          </div>
+
+          <div class="notifEmailActions" *ngIf="!isEditingNotificationEmail">
+            <button
+              type="button"
+              class="notifEmailActionBtn"
+              (click)="startEditNotificationEmail()"
+              [disabled]="isProcessingNotificationEmail"
+            >
+              <ion-icon name="create-outline"></ion-icon>
+              <span>{{ 'COMMON.CHANGE' | translate }}</span>
+            </button>
+            <button
+              type="button"
+              class="notifEmailActionBtn secondary"
+              *ngIf="hasCustomNotificationEmail"
+              (click)="confirmResetNotificationEmail()"
+              [disabled]="isProcessingNotificationEmail"
+            >
+              <ion-icon name="refresh-outline"></ion-icon>
+              <span>{{ 'PROFILE.NOTIFICATION_EMAIL_RESET_BTN' | translate }}</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Inline Edit Email Form -->
+        <div class="notifEmailEditForm" *ngIf="isEditingNotificationEmail">
+          <p class="notifEmailEditHint">{{ 'PROFILE.NOTIFICATION_EMAIL_EDIT_HINT' | translate }}</p>
+          <div class="notifEmailInputRow">
+            <input
+              type="email"
+              class="notifEmailInput"
+              [(ngModel)]="notificationEmailInput"
+              (input)="notificationEmailError = ''"
+              (keydown.enter)="submitNotificationEmailRequest()"
+              [placeholder]="'PROFILE.NOTIFICATION_EMAIL_PLACEHOLDER' | translate"
+              [disabled]="isProcessingNotificationEmail"
+              autocomplete="email"
+            />
+            <div class="notifEmailFormButtons">
+              <ion-button
+                size="small"
+                (click)="submitNotificationEmailRequest()"
+                [disabled]="isProcessingNotificationEmail || !notificationEmailInput.trim()"
+              >
+                <ion-spinner *ngIf="isProcessingNotificationEmail" name="crescent" slot="start"></ion-spinner>
+                {{ 'PROFILE.NOTIFICATION_EMAIL_SEND_CODE' | translate }}
+              </ion-button>
+              <ion-button
+                size="small"
+                fill="clear"
+                color="medium"
+                (click)="cancelEditNotificationEmail()"
+                [disabled]="isProcessingNotificationEmail"
+              >
+                {{ 'COMMON.CANCEL' | translate }}
+              </ion-button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Inline Pending OTP Verification Banner -->
+        <div class="notifEmailPendingBox" *ngIf="hasPendingNotificationEmail">
+          <div class="pendingBannerTop">
+            <ion-icon name="shield-checkmark-outline" class="pendingIcon"></ion-icon>
+            <div class="pendingTextGroup">
+              <div class="pendingTitle">
+                {{ 'PROFILE.NOTIFICATION_EMAIL_PENDING_TITLE' | translate:{ email: user.pendingNotificationEmail } }}
+              </div>
+              <div class="pendingHint">
+                {{ 'PROFILE.NOTIFICATION_EMAIL_PENDING_HINT' | translate:{ currentEmail: effectiveNotificationEmail } }}
+              </div>
+            </div>
+          </div>
+
+          <div class="otpInputRow">
+            <input
+              type="text"
+              class="otpCodeInput font-mono"
+              [value]="verificationCodeInput"
+              (input)="onVerificationCodeInput($event)"
+              (keydown.enter)="confirmNotificationEmailCode()"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              maxlength="6"
+              placeholder="000000"
+              [disabled]="isProcessingNotificationEmail"
+            />
+            <div class="otpButtons">
+              <ion-button
+                size="small"
+                (click)="confirmNotificationEmailCode()"
+                [disabled]="isProcessingNotificationEmail || verificationCodeInput.length !== 6"
+              >
+                <ion-spinner *ngIf="isProcessingNotificationEmail" name="crescent" slot="start"></ion-spinner>
+                {{ 'PROFILE.NOTIFICATION_EMAIL_CONFIRM_BTN' | translate }}
+              </ion-button>
+              <ion-button
+                size="small"
+                fill="outline"
+                (click)="resendNotificationEmailCode()"
+                [disabled]="isProcessingNotificationEmail || resendCooldownSeconds > 0"
+              >
+                <ng-container *ngIf="resendCooldownSeconds > 0; else resendLabel">
+                  {{ 'PROFILE.NOTIFICATION_EMAIL_RESEND_WAIT' | translate:{ seconds: resendCooldownSeconds } }}
+                </ng-container>
+                <ng-template #resendLabel>
+                  {{ 'PROFILE.NOTIFICATION_EMAIL_RESEND_BTN' | translate }}
+                </ng-template>
+              </ion-button>
+              <ion-button
+                size="small"
+                fill="clear"
+                color="medium"
+                (click)="cancelPendingNotificationEmail()"
+                [disabled]="isProcessingNotificationEmail"
+              >
+                {{ 'PROFILE.NOTIFICATION_EMAIL_CANCEL_PENDING' | translate }}
+              </ion-button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Inline Error Feedback -->
+        <div class="notifEmailError" *ngIf="notificationEmailError">
+          <ion-icon name="alert-circle-outline"></ion-icon>
+          <span>{{ notificationEmailError }}</span>
         </div>
       </div>
 

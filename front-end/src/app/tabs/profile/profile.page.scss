@@ -37,6 +37,12 @@
     border-bottom: 1px solid var(--border-color);
     flex-wrap: wrap;
 
+    &.noBottomBorder {
+      padding-bottom: 0;
+      margin-bottom: 0;
+      border-bottom: none;
+    }
+
       .heroAvatarWrapper {
         width: 72px;
         height: 72px;
@@ -157,16 +163,25 @@
         align-items: flex-start;
         justify-content: space-between;
         gap: 16px;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
+
+        .cardHeaderText {
+          flex: 1;
+          min-width: 0;
+        }
+
+        @media (max-width: 560px) {
+          flex-wrap: wrap;
+          gap: 10px 16px;
+
+          .cardHeaderText {
+            flex-basis: 100%;
+          }
+        }
 
         &.bankCardHeader {
           flex-wrap: nowrap;
           align-items: center;
-
-          .cardHeaderText {
-            flex: 1;
-            min-width: 0;
-          }
 
           @media (max-width: 560px) {
             flex-wrap: wrap;
@@ -204,6 +219,9 @@
           align-items: center;
           gap: 8px;
           margin-top: 4px;
+          margin-left: auto;
+          flex-shrink: 0;
+          white-space: nowrap;
 
           .quickActionBtn {
             background: none;
@@ -238,12 +256,25 @@
 
   .profileGrid {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.9fr) minmax(0, 1.15fr);
     gap: 16px 24px;
     margin-bottom: 0;
 
-    @media (max-width: 480px) {
+    &.cols-2 {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    &.cols-1 {
       grid-template-columns: 1fr;
+    }
+
+    @media (max-width: 680px) {
+      grid-template-columns: 1fr;
+
+      &.cols-2,
+      &.cols-3 {
+        grid-template-columns: 1fr;
+      }
     }
 
     .infoField {
@@ -377,14 +408,6 @@
         color: var(--text-dark);
         word-break: break-word;
       }
-
-      .rolesChipsContainer {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-        align-items: center;
-        margin-top: 4px;
-      }
     }
   }
 
@@ -444,6 +467,360 @@
   }
 
   /* Email Notifications Section */
+  .notifEmailBounceWarning {
+    margin-bottom: 14px;
+    padding: 13px 16px;
+    border-radius: 12px;
+    background: rgba(239, 68, 68, 0.08);
+    border: 1px solid rgba(239, 68, 68, 0.32);
+    border-left: 4px solid var(--ion-color-danger, #ef4444);
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+
+    .bounceWarnIcon {
+      font-size: 1.4rem;
+      color: var(--ion-color-danger, #ef4444);
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .bounceWarnContent {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .bounceWarnTitle {
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: var(--ion-color-danger, #dc2626);
+    }
+
+    .bounceWarnDesc {
+      font-size: 0.82rem;
+      color: var(--text-dark);
+      line-height: 1.45;
+      word-break: break-word;
+    }
+
+    .bounceWarnActions {
+      margin-top: 6px;
+    }
+
+    .bounceChangeBtn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      background: var(--bg-card, var(--ion-card-background, #ffffff));
+      color: var(--ion-color-danger, #dc2626);
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+
+      ion-icon {
+        font-size: 0.95rem;
+      }
+
+      &:hover:not(:disabled) {
+        background: rgba(239, 68, 68, 0.1);
+      }
+
+      &:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+    }
+  }
+
+  .notificationEmailBox {
+    margin-bottom: 16px;
+    padding: 14px 16px;
+    background: var(--bg-hover, rgba(0, 0, 0, 0.02));
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+
+    .notifEmailHeader {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .notifEmailMeta {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .notifEmailLabelRow {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+
+      ion-icon {
+        font-size: 1rem;
+        color: var(--ion-color-primary, var(--esn-cyan));
+      }
+
+      .notifEmailLabel {
+        font-size: 0.82rem;
+        font-weight: 600;
+        color: var(--text-medium);
+      }
+
+      .notifEmailBadge {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 0.72rem;
+        font-weight: 600;
+        background: rgba(var(--ion-color-medium-rgb, 146, 154, 165), 0.14);
+        color: var(--text-medium);
+
+        &.isCustom {
+          background: rgba(16, 185, 129, 0.14);
+          color: #10b981;
+        }
+      }
+    }
+
+    .notifEmailValueRow {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      flex-wrap: wrap;
+
+      .notifEmailValue {
+        font-size: 0.95rem;
+        font-weight: 600;
+        color: var(--text-dark);
+        word-break: break-all;
+      }
+
+      .notifEmailFallbackHint {
+        font-size: 0.78rem;
+        color: var(--text-medium);
+        word-break: break-all;
+      }
+    }
+
+    .notifEmailActions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-left: auto;
+      flex-shrink: 0;
+    }
+
+    .notifEmailActionBtn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-card, var(--ion-card-background, #ffffff));
+      color: var(--ion-color-primary, var(--esn-cyan));
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+
+      ion-icon {
+        font-size: 0.95rem;
+      }
+
+      &:hover:not(:disabled) {
+        border-color: var(--ion-color-primary, var(--esn-cyan));
+        background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.08);
+      }
+
+      &.secondary {
+        color: var(--text-medium);
+
+        &:hover:not(:disabled) {
+          color: var(--text-dark);
+          border-color: var(--text-medium);
+          background: var(--bg-hover, rgba(0, 0, 0, 0.04));
+        }
+      }
+
+      &:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+    }
+
+    .notifEmailEditForm {
+      padding-top: 10px;
+      border-top: 1px dashed var(--border-color);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+
+      .notifEmailEditHint {
+        margin: 0;
+        font-size: 0.82rem;
+        color: var(--text-medium);
+        line-height: 1.4;
+      }
+
+      .notifEmailInputRow {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .notifEmailInput {
+        flex: 1 1 240px;
+        min-width: 0;
+        padding: 9px 12px;
+        border-radius: 8px;
+        border: 1px solid var(--border-color);
+        background: var(--bg-card, var(--ion-card-background, #ffffff));
+        color: var(--text-dark);
+        font-size: 0.92rem;
+        outline: none;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+
+        &:focus {
+          border-color: var(--ion-color-primary, var(--esn-cyan));
+          box-shadow: 0 0 0 3px rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.14);
+        }
+      }
+
+      .notifEmailFormButtons {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+
+        ion-button {
+          margin: 0;
+          --border-radius: 8px;
+        }
+      }
+    }
+
+    .notifEmailPendingBox {
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.07);
+      border: 1px solid rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.28);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+
+      .pendingBannerTop {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+
+        .pendingIcon {
+          font-size: 1.3rem;
+          color: var(--ion-color-primary, var(--esn-cyan));
+          flex-shrink: 0;
+          margin-top: 1px;
+        }
+
+        .pendingTextGroup {
+          display: flex;
+          flex-direction: column;
+          gap: 3px;
+          min-width: 0;
+
+          .pendingTitle {
+            font-size: 0.88rem;
+            font-weight: 600;
+            color: var(--text-dark);
+            word-break: break-word;
+          }
+
+          .pendingHint {
+            font-size: 0.8rem;
+            color: var(--text-medium);
+            line-height: 1.4;
+            word-break: break-word;
+          }
+        }
+      }
+
+      .otpInputRow {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+
+        .otpCodeInput {
+          width: 148px;
+          padding: 9px 12px;
+          border-radius: 8px;
+          border: 1px solid rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.45);
+          background: var(--bg-card, var(--ion-card-background, #ffffff));
+          color: var(--text-dark);
+          font-size: 1.15rem;
+          font-weight: 700;
+          letter-spacing: 0.25em;
+          text-align: center;
+          outline: none;
+
+          &:focus {
+            border-color: var(--ion-color-primary, var(--esn-cyan));
+            box-shadow: 0 0 0 3px rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.16);
+          }
+        }
+
+        .otpButtons {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          flex-wrap: wrap;
+
+          ion-button {
+            margin: 0;
+            --border-radius: 8px;
+          }
+        }
+      }
+    }
+
+    .notifEmailError {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      background: rgba(239, 68, 68, 0.1);
+      border: 1px solid rgba(239, 68, 68, 0.28);
+      color: var(--ion-color-danger, #ef4444);
+      font-size: 0.83rem;
+      font-weight: 500;
+      line-height: 1.35;
+
+      ion-icon {
+        font-size: 1.1rem;
+        flex-shrink: 0;
+      }
+    }
+  }
+
   .notificationsList {
     display: flex;
     flex-direction: column;

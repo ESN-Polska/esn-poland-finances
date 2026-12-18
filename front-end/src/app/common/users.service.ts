@@ -104,4 +104,81 @@ export class UsersService {
       throw err;
     }
   }
+
+  /**
+   * Request a 6-digit OTP verification code to override notification email.
+   */
+  async requestNotificationEmailVerification(
+    userId: string,
+    notificationEmail: string,
+    language: 'pl' | 'en'
+  ): Promise<User | null> {
+    const raw = await this.api.patchResource(['users', encodeURIComponent(userId.toLowerCase())], {
+      body: {
+        notificationEmailAction: 'REQUEST_VERIFICATION',
+        notificationEmail,
+        language
+      }
+    });
+    return raw ? new User(raw) : null;
+  }
+
+  /**
+   * Confirm a pending notification email override with the 6-digit OTP code.
+   */
+  async confirmNotificationEmailVerification(
+    userId: string,
+    code: string,
+    language?: 'pl' | 'en'
+  ): Promise<User | null> {
+    const raw = await this.api.patchResource(['users', encodeURIComponent(userId.toLowerCase())], {
+      body: {
+        notificationEmailAction: 'CONFIRM_VERIFICATION',
+        code,
+        ...(language ? { language } : {})
+      }
+    });
+    return raw ? new User(raw) : null;
+  }
+
+  /**
+   * Cancel a pending notification email verification challenge.
+   */
+  async cancelNotificationEmailVerification(userId: string): Promise<User | null> {
+    const raw = await this.api.patchResource(['users', encodeURIComponent(userId.toLowerCase())], {
+      body: {
+        notificationEmailAction: 'CANCEL_VERIFICATION'
+      }
+    });
+    return raw ? new User(raw) : null;
+  }
+
+  /**
+   * Reset notification email override back to default ESN Accounts email.
+   */
+  async resetNotificationEmail(userId: string, language?: 'pl' | 'en'): Promise<User | null> {
+    const raw = await this.api.patchResource(['users', encodeURIComponent(userId.toLowerCase())], {
+      body: {
+        notificationEmailAction: 'RESET',
+        ...(language ? { language } : {})
+      }
+    });
+    return raw ? new User(raw) : null;
+  }
+
+  /**
+   * Remove a user's primary or custom notification email from the SES bounce blocklist (admin / configurations.users only).
+   */
+  async unblockUserEmail(
+    userId: string,
+    unblockTarget: 'PRIMARY' | 'NOTIFICATION'
+  ): Promise<User | null> {
+    const raw = await this.api.patchResource(['users', encodeURIComponent(userId.toLowerCase())], {
+      body: {
+        notificationEmailAction: 'UNBLOCK_EMAIL',
+        unblockTarget
+      }
+    });
+    return raw ? new User(raw) : null;
+  }
 }
