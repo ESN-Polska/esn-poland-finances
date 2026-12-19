@@ -50,6 +50,21 @@ export class FrontEndStack extends cdk.Stack {
 
     const securityHeadersPolicy = new CloudFront.ResponseHeadersPolicy(this, 'FrontEndSecurityHeaders', {
       securityHeadersBehavior: {
+        contentSecurityPolicy: {
+          contentSecurityPolicy: [
+            "default-src 'self'",
+            "script-src 'self' 'unsafe-inline'",
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+            "font-src 'self' data: https://fonts.gstatic.com",
+            "img-src 'self' data: blob: https:",
+            "connect-src 'self' https://*.esn-poland.link https://*.esn.pl https://accounts.esn.org https://*.amazonaws.com",
+            "frame-src 'self' blob: https://*.esn-poland.link https://*.amazonaws.com",
+            "object-src 'none'",
+            "base-uri 'self'",
+            "frame-ancestors 'self'"
+          ].join('; '),
+          override: true
+        },
         contentTypeOptions: { override: true },
         frameOptions: { frameOption: CloudFront.HeadersFrameOption.SAMEORIGIN, override: true },
         referrerPolicy: {

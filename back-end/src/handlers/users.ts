@@ -59,13 +59,9 @@ class UsersRC extends ResourceController {
   }
 
   private isCallerSelf(identifier?: string): boolean {
-    if (!identifier || !this.callerUser) return false;
-    const clean = String(identifier).toLowerCase();
-    return (
-      this.callerUser.userId?.toLowerCase() === clean ||
-      this.callerUser.nickname?.toLowerCase() === clean ||
-      this.callerUser.preferredUsername?.toLowerCase() === clean
-    );
+    if (!identifier || !this.callerUser?.userId) return false;
+    const clean = String(identifier).replace(/^@+/, '').trim().toLowerCase();
+    return Boolean(clean && this.callerUser.userId.toLowerCase() === clean);
   }
 
   private async touchUserLastAccessed(userRecord: any, force = false): Promise<void> {
@@ -122,21 +118,27 @@ class UsersRC extends ResourceController {
   }
 
   protected async checkAuthBeforeRequest(): Promise<void> {
-    if (!this.callerUser) throw new HandledError('Unauthorized');
+    if (!this.callerUser) {
+      this.returnStatusCode = 401;
+      throw new HandledError('Unauthorized');
+    }
 
-    if (DDB_TABLES.configurations) {
-      try {
-        const configData = await ddb.get({
-          TableName: DDB_TABLES.configurations,
-          Key: { PK: Configurations.PK }
-        });
-        if (configData) {
-          this.configurations = new Configurations(configData);
-          User.applyConfigurationPermissions(this.callerUser, this.configurations);
-        }
-      } catch {
-        // Keep token-evaluated permissions if config lookup fails
-      }
+    if (!DDB_TABLES.configurations) {
+      this.returnStatusCode = 503;
+      throw new HandledError('Configuration store unavailable');
+    }
+
+    try {
+      const configData = await ddb.get({
+        TableName: DDB_TABLES.configurations,
+        Key: { PK: Configurations.PK }
+      });
+      this.configurations = new Configurations(configData || {});
+      User.applyConfigurationPermissions(this.callerUser, this.configurations);
+    } catch (err) {
+      this.logger?.error?.('Failed to load configurations in UsersRC', err);
+      this.returnStatusCode = 503;
+      throw new HandledError('Unable to verify user permissions');
     }
 
     if (!this.resourceId) {
@@ -154,25 +156,10 @@ class UsersRC extends ResourceController {
     try {
       if (DDB_TABLES.users) {
         this.targetUser = await getDdbRecordOrNull(ddb, { TableName: DDB_TABLES.users, Key: { userId } });
-        if (!this.targetUser) {
-          const nickItems = await ddb.scan({
-            TableName: DDB_TABLES.users,
-            FilterExpression: '#nick = :n OR #pref = :n',
-            ExpressionAttributeNames: { '#nick': 'nickname', '#pref': 'preferredUsername' },
-            ExpressionAttributeValues: { ':n': userId }
-          });
-          if (nickItems && nickItems.length > 0) {
-            this.targetUser = nickItems[0];
-          }
-        }
       }
       if (this.targetUser) {
         this.targetUserFromDb = true;
-        this.isSelfRequest =
-          isSelf ||
-          this.isCallerSelf(this.targetUser.userId) ||
-          this.isCallerSelf(this.targetUser.nickname) ||
-          this.isCallerSelf(this.targetUser.preferredUsername);
+        this.isSelfRequest = isSelf || this.isCallerSelf(this.targetUser.userId);
       } else if (isSelf) {
         this.targetUser = { ...this.callerUser, userId: this.callerUser.userId };
       } else {
@@ -246,12 +233,21 @@ class UsersRC extends ResourceController {
     );
   }
 
+  private canViewGuestInvitationMeta(): boolean {
+    if (!this.callerUser || this.callerUser.isGuest) return false;
+    return Boolean(
+      this.callerUser.isAdministrator ||
+        this.callerUser.hasPermission(AppPermission.CONFIGURATIONS.GUESTS)
+    );
+  }
+
   private sanitizeUserForOutput(
     rawUser: any,
     options: {
       includeBankDetails: boolean;
       includeNotificationEmail?: boolean;
       includePendingVerification?: boolean;
+      includeGuestInvitationId?: boolean;
     }
   ): any {
     if (!rawUser || typeof rawUser !== 'object') return rawUser;
@@ -262,6 +258,10 @@ class UsersRC extends ResourceController {
     delete cloned.notificationEmailVerification;
     delete cloned.notificationEmailRateWindowStartAt;
     delete cloned.notificationEmailRateCount;
+
+    if (!options.includeGuestInvitationId && !this.canViewGuestInvitationMeta()) {
+      delete cloned.guestInvitationId;
+    }
 
     if (!options.includeBankDetails) {
       delete cloned.defaultBankDetails;
@@ -590,6 +590,58 @@ class UsersRC extends ResourceController {
       }
 
       const { code, record } = generateVerificationChallenge(targetEmail, nowMs);
+      const prevRateCount = userRecord.notificationEmailRateCount;
+      const prevWindowStart = userRecord.notificationEmailRateWindowStartAt;
+      const prevChallengeCreatedAt = userRecord.notificationEmailVerification?.createdAt;
+
+      // Atomically reserve the rate-limit slot and challenge BEFORE sending SES email to prevent concurrent bypass
+      const conditionParts: string[] = [];
+      const exprAttrNames: Record<string, string> = {};
+      const exprAttrValues: Record<string, any> = {
+        ':challenge': record,
+        ':winStart': rateCheck.nextWindowStartAt,
+        ':rateCount': rateCheck.nextCount,
+        ':nowIso': new Date(nowMs).toISOString()
+      };
+      if (prevRateCount === undefined) {
+        conditionParts.push('attribute_not_exists(notificationEmailRateCount)');
+      } else {
+        conditionParts.push('notificationEmailRateCount = :prevRateCount');
+        exprAttrValues[':prevRateCount'] = prevRateCount;
+      }
+      if (prevWindowStart === undefined) {
+        conditionParts.push('attribute_not_exists(notificationEmailRateWindowStartAt)');
+      } else {
+        conditionParts.push('notificationEmailRateWindowStartAt = :prevWindowStart');
+        exprAttrValues[':prevWindowStart'] = prevWindowStart;
+      }
+      if (prevChallengeCreatedAt === undefined) {
+        conditionParts.push('attribute_not_exists(notificationEmailVerification)');
+      } else {
+        exprAttrNames['#ver'] = 'notificationEmailVerification';
+        exprAttrNames['#ca'] = 'createdAt';
+        conditionParts.push('#ver.#ca = :prevChallengeCreatedAt');
+        exprAttrValues[':prevChallengeCreatedAt'] = prevChallengeCreatedAt;
+      }
+
+      try {
+        await ddb.update({
+          TableName: DDB_TABLES.users!,
+          Key: { userId: userRecord.userId },
+          UpdateExpression:
+            'SET notificationEmailVerification = :challenge, notificationEmailRateWindowStartAt = :winStart, notificationEmailRateCount = :rateCount, lastAccessedAt = :nowIso',
+          ConditionExpression: conditionParts.join(' AND '),
+          ...(Object.keys(exprAttrNames).length > 0 ? { ExpressionAttributeNames: exprAttrNames } : {}),
+          ExpressionAttributeValues: exprAttrValues
+        });
+      } catch (condErr: any) {
+        if (condErr?.name === 'ConditionalCheckFailedException' || String(condErr).includes('ConditionalCheckFailed')) {
+          this.returnStatusCode = 429;
+          throw new HandledError('NOTIFICATION_EMAIL_COOLDOWN:60');
+        }
+        throw condErr;
+      }
+
       try {
         await this.sendNotificationEmailVerificationCode(userRecord, targetEmail, code, this.body?.language);
       } catch (sendErr) {
@@ -605,9 +657,7 @@ class UsersRC extends ResourceController {
       userRecord.notificationEmailRateWindowStartAt = rateCheck.nextWindowStartAt;
       userRecord.notificationEmailRateCount = rateCheck.nextCount;
       userRecord.lastAccessedAt = new Date(nowMs).toISOString();
-
       const itemToSave = JSON.parse(JSON.stringify(userRecord));
-      await ddb.put({ TableName: DDB_TABLES.users!, Item: itemToSave });
       this.targetUser = itemToSave;
       return await this.attachBlocklistStatus(
         this.sanitizeUserForOutput(itemToSave, {
@@ -625,7 +675,10 @@ class UsersRC extends ResourceController {
       }
 
       const nowMs = Date.now();
-      const verification = verifyChallengeCode(userRecord.notificationEmailVerification, this.body?.code, nowMs);
+      const expectedChallenge = userRecord.notificationEmailVerification;
+      const expectedAttempts = Number(expectedChallenge?.attempts || 0);
+      const expectedCreatedAt = expectedChallenge?.createdAt;
+      const verification = verifyChallengeCode(expectedChallenge, this.body?.code, nowMs);
 
       if (verification.status === 'NO_PENDING') {
         this.returnStatusCode = 400;
@@ -636,47 +689,107 @@ class UsersRC extends ResourceController {
         throw new HandledError('NOTIFICATION_EMAIL_CODE_INVALID_FORMAT');
       }
       if (verification.status === 'EXPIRED') {
+        await ddb.update({
+          TableName: DDB_TABLES.users!,
+          Key: { userId: userRecord.userId },
+          UpdateExpression: 'REMOVE notificationEmailVerification'
+        }).catch(() => undefined);
         delete userRecord.notificationEmailVerification;
-        const itemToSave = JSON.parse(JSON.stringify(userRecord));
-        await ddb.put({ TableName: DDB_TABLES.users!, Item: itemToSave });
-        this.targetUser = itemToSave;
+        this.targetUser = userRecord;
         this.returnStatusCode = 400;
         throw new HandledError('NOTIFICATION_EMAIL_CODE_EXPIRED');
       }
       if (verification.status === 'TOO_MANY_ATTEMPTS') {
+        await ddb.update({
+          TableName: DDB_TABLES.users!,
+          Key: { userId: userRecord.userId },
+          UpdateExpression: 'REMOVE notificationEmailVerification'
+        }).catch(() => undefined);
         delete userRecord.notificationEmailVerification;
-        const itemToSave = JSON.parse(JSON.stringify(userRecord));
-        await ddb.put({ TableName: DDB_TABLES.users!, Item: itemToSave });
-        this.targetUser = itemToSave;
+        this.targetUser = userRecord;
         this.returnStatusCode = 400;
         throw new HandledError('NOTIFICATION_EMAIL_TOO_MANY_ATTEMPTS');
       }
       if (verification.status === 'INVALID_CODE') {
+        // Atomically increment attempt count guarded by previous attempts & createdAt to prevent parallel brute force
+        try {
+          await ddb.update({
+            TableName: DDB_TABLES.users!,
+            Key: { userId: userRecord.userId },
+            UpdateExpression: 'SET notificationEmailVerification = :updated',
+            ConditionExpression:
+              'attribute_exists(notificationEmailVerification) AND notificationEmailVerification.createdAt = :createdAt AND notificationEmailVerification.attempts = :prevAttempts',
+            ExpressionAttributeValues: {
+              ':updated': verification.updatedRecord,
+              ':createdAt': expectedCreatedAt,
+              ':prevAttempts': expectedAttempts
+            }
+          });
+        } catch (condErr: any) {
+          if (condErr?.name === 'ConditionalCheckFailedException' || String(condErr).includes('ConditionalCheckFailed')) {
+            this.returnStatusCode = 429;
+            throw new HandledError('NOTIFICATION_EMAIL_TOO_MANY_ATTEMPTS');
+          }
+          throw condErr;
+        }
         userRecord.notificationEmailVerification = verification.updatedRecord;
-        const itemToSave = JSON.parse(JSON.stringify(userRecord));
-        await ddb.put({ TableName: DDB_TABLES.users!, Item: itemToSave });
-        this.targetUser = itemToSave;
+        this.targetUser = userRecord;
         this.returnStatusCode = 400;
         throw new HandledError(`NOTIFICATION_EMAIL_CODE_INVALID:${verification.remainingAttempts}`);
       }
 
-      // Verified!
+      // Verified! Atomically consume the challenge so concurrent replay/race cannot succeed after exhaustion
       const previousActiveEmail = resolveUserNotificationEmail(userRecord);
       const primaryEmail = String(userRecord.email || '').trim().toLowerCase();
       let didSetCustomEmail = false;
-      if (primaryEmail && verification.email === primaryEmail) {
-        delete userRecord.notificationEmail;
-        delete userRecord.notificationEmailVerifiedAt;
-      } else {
-        userRecord.notificationEmail = verification.email;
-        userRecord.notificationEmailVerifiedAt = new Date(nowMs).toISOString();
-        didSetCustomEmail = true;
+      const nowIso = new Date(nowMs).toISOString();
+      try {
+        if (primaryEmail && verification.email === primaryEmail) {
+          await ddb.update({
+            TableName: DDB_TABLES.users!,
+            Key: { userId: userRecord.userId },
+            UpdateExpression:
+              'SET lastAccessedAt = :nowIso REMOVE notificationEmail, notificationEmailVerifiedAt, notificationEmailVerification',
+            ConditionExpression:
+              'attribute_exists(notificationEmailVerification) AND notificationEmailVerification.createdAt = :createdAt AND notificationEmailVerification.attempts = :prevAttempts',
+            ExpressionAttributeValues: {
+              ':nowIso': nowIso,
+              ':createdAt': expectedCreatedAt,
+              ':prevAttempts': expectedAttempts
+            }
+          });
+          delete userRecord.notificationEmail;
+          delete userRecord.notificationEmailVerifiedAt;
+        } else {
+          await ddb.update({
+            TableName: DDB_TABLES.users!,
+            Key: { userId: userRecord.userId },
+            UpdateExpression:
+              'SET notificationEmail = :email, notificationEmailVerifiedAt = :nowIso, lastAccessedAt = :nowIso REMOVE notificationEmailVerification',
+            ConditionExpression:
+              'attribute_exists(notificationEmailVerification) AND notificationEmailVerification.createdAt = :createdAt AND notificationEmailVerification.attempts = :prevAttempts',
+            ExpressionAttributeValues: {
+              ':email': verification.email,
+              ':nowIso': nowIso,
+              ':createdAt': expectedCreatedAt,
+              ':prevAttempts': expectedAttempts
+            }
+          });
+          userRecord.notificationEmail = verification.email;
+          userRecord.notificationEmailVerifiedAt = nowIso;
+          didSetCustomEmail = true;
+        }
+      } catch (condErr: any) {
+        if (condErr?.name === 'ConditionalCheckFailedException' || String(condErr).includes('ConditionalCheckFailed')) {
+          this.returnStatusCode = 409;
+          throw new HandledError('NOTIFICATION_EMAIL_CODE_EXPIRED');
+        }
+        throw condErr;
       }
       delete userRecord.notificationEmailVerification;
-      userRecord.lastAccessedAt = new Date(nowMs).toISOString();
+      userRecord.lastAccessedAt = nowIso;
 
       const itemToSave = JSON.parse(JSON.stringify(userRecord));
-      await ddb.put({ TableName: DDB_TABLES.users!, Item: itemToSave });
       this.targetUser = itemToSave;
 
       if (didSetCustomEmail && userRecord.notificationEmail) {
@@ -851,6 +964,22 @@ class UsersRC extends ResourceController {
         throw new HandledError('User not found');
       }
       userRecord = { ...this.callerUser, userId };
+    }
+
+    // Dedicated flow for emergency session revocation (works for all users including administrators)
+    if (String(this.body?.action || '').trim().toUpperCase() === 'REVOKE_SESSIONS') {
+      if (!isSelf && !isAdmin) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden: only the user or an administrator can revoke active sessions');
+      }
+      const revokedAt = new Date().toISOString();
+      await ddb.update({
+        TableName: DDB_TABLES.users,
+        Key: { userId: userRecord.userId },
+        UpdateExpression: 'SET tokensValidAfter = :revokedAt, lastAccessedAt = :revokedAt',
+        ExpressionAttributeValues: { ':revokedAt': revokedAt }
+      });
+      return { success: true, userId: userRecord.userId, tokensValidAfter: revokedAt };
     }
 
     // Dedicated flow for notification email override & OTP verification
@@ -1095,16 +1224,10 @@ class UsersRC extends ResourceController {
       const matchesConfigList = (list?: string[]) => {
         if (!list || !Array.isArray(list)) return false;
         const targetUserId = String(user.userId || '').replace(/^@+/, '').toLowerCase().trim();
-        const targetNickname = String(user.nickname || '').replace(/^@+/, '').toLowerCase().trim();
-        const targetPref = String(user.preferredUsername || '').replace(/^@+/, '').toLowerCase().trim();
+        if (!targetUserId) return false;
         return list.some(id => {
           const cleanId = String(id || '').replace(/^@+/, '').toLowerCase().trim();
-          if (!cleanId) return false;
-          return (
-            (targetUserId && targetUserId === cleanId) ||
-            (targetNickname && targetNickname === cleanId) ||
-            (targetPref && targetPref === cleanId)
-          );
+          return Boolean(cleanId && targetUserId === cleanId);
         });
       };
 

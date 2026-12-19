@@ -137,10 +137,23 @@ export class ApiStack extends cdk.Stack {
         authFn,
         {
           responseTypes: [ApiGwAlphaAuthorizers.HttpLambdaResponseType.SIMPLE],
-          identitySource: ['$request.header.Authorization']
+          identitySource: ['$request.header.Authorization'],
+          resultsCacheTtl: Duration.seconds(0)
         }
       );
     }
+
+    const stageCorsOrigins =
+      props.stage === 'prod'
+        ? [`https://${props.appDomain}`, 'https://finances.esn-poland.link', 'https://finances.esn.pl']
+        : [
+            `https://${props.appDomain}`,
+            'https://finances.esn-poland.link',
+            'https://dev.finances.esn-poland.link',
+            'https://finances.esn.pl',
+            'http://localhost:8100',
+            'http://localhost:4200'
+          ];
 
     // 4. Create HTTP API Gateway v2
     this.httpApi = new ApiGwAlpha.HttpApi(this, 'HttpApi', {
@@ -155,18 +168,18 @@ export class ApiStack extends cdk.Stack {
           ApiGwAlpha.CorsHttpMethod.DELETE,
           ApiGwAlpha.CorsHttpMethod.OPTIONS
         ],
-        allowOrigins: Array.from(
-          new Set([
-            `https://${props.appDomain}`,
-            'https://finances.esn-poland.link',
-            'https://dev.finances.esn-poland.link',
-            'https://finances.esn.pl',
-            'http://localhost:8100',
-            'http://localhost:4200'
-          ])
-        )
+        allowOrigins: Array.from(new Set(stageCorsOrigins))
       }
     });
+
+    // Apply per-route throttling on public /login endpoints to mitigate brute-force / token guessing
+    const defaultCfnStage = this.httpApi.defaultStage?.node.defaultChild as ApiGw.CfnStage | undefined;
+    if (defaultCfnStage) {
+      defaultCfnStage.addPropertyOverride('RouteSettings', {
+        'GET /login': { ThrottlingBurstLimit: 20, ThrottlingRateLimit: 10 },
+        'POST /login': { ThrottlingBurstLimit: 15, ThrottlingRateLimit: 5 }
+      });
+    }
 
     // 5. Create Controller Lambda Functions and Register Routes
     for (const controller of props.resourceControllers) {
@@ -312,7 +325,7 @@ export class ApiStack extends cdk.Stack {
     };
 
     // Per-function DynamoDB permissions
-    grantTables('auth', ['configurations']);
+    grantTables('auth', ['configurations', 'users']);
     grantTables('login', [], ['configurations', 'users']);
     grantTables('requests', ['users', 'idea_emailsBlocklist', 'accounting_documents', 'document_inbox', 'financial_subledgers', 'fiscal_reports'], ['financial_requests', 'configurations']);
     grantTables('configurations', ['users', 'idea_emailsBlocklist', 'document_inbox', 'financial_requests', 'fiscal_reports'], ['configurations', 'accounting_documents', 'cashflow_transactions', 'financial_subledgers']);
@@ -341,18 +354,21 @@ export class ApiStack extends cdk.Stack {
     grantS3Prefixes('media', ['s3:GetObject', 's3:DeleteObject'], [
       `documents/${props.stage}/*`,
       `receipts/${props.stage}/*`,
-      `ocr-cache/*`
+      `ocr-cache/documents/${props.stage}/*`,
+      `ocr-cache/receipts/${props.stage}/*`
     ]);
     grantS3Prefixes('requests', ['s3:GetObject', 's3:DeleteObject'], [
       `documents/${props.stage}/*`,
       `receipts/${props.stage}/*`,
-      `ocr-cache/*`
+      `ocr-cache/documents/${props.stage}/*`,
+      `ocr-cache/receipts/${props.stage}/*`
     ]);
     grantS3Prefixes('requests', ['s3:GetObject'], [`assets/${props.stage}/*`]);
     grantS3Prefixes('configurations', ['s3:DeleteObject'], [
       `documents/${props.stage}/*`,
       `receipts/${props.stage}/*`,
-      `ocr-cache/*`,
+      `ocr-cache/documents/${props.stage}/*`,
+      `ocr-cache/receipts/${props.stage}/*`,
       `public-documents/${props.stage}/*`,
       `images/${props.stage}/*`
     ]);
@@ -360,30 +376,35 @@ export class ApiStack extends cdk.Stack {
     grantS3Prefixes('users', ['s3:GetObject'], [`assets/${props.stage}/*`]);
     grantS3Prefixes('accountingDocuments', ['s3:GetObject', 's3:PutObject', 's3:DeleteObject'], [
       `documents/${props.stage}/*`,
-      `ocr-cache/*`
+      `ocr-cache/documents/${props.stage}/*`,
+      `ocr-cache/receipts/${props.stage}/*`
     ]);
     grantS3Prefixes('accountingDocuments', ['s3:GetObject', 's3:DeleteObject'], [`receipts/${props.stage}/*`]);
     grantS3Prefixes('documentInbox', ['s3:GetObject', 's3:DeleteObject'], [
       `documents/${props.stage}/*`,
       `receipts/${props.stage}/*`,
-      `ocr-cache/*`
+      `ocr-cache/documents/${props.stage}/*`,
+      `ocr-cache/receipts/${props.stage}/*`
     ]);
     grantS3Prefixes('fiscalReports', ['s3:GetObject', 's3:DeleteObject'], [
       `documents/${props.stage}/*`,
       `receipts/${props.stage}/*`,
-      `ocr-cache/*`
+      `ocr-cache/documents/${props.stage}/*`,
+      `ocr-cache/receipts/${props.stage}/*`
     ]);
     grantS3Prefixes('financialSubledgers', ['s3:GetObject', 's3:DeleteObject'], [
       `documents/${props.stage}/*`,
       `receipts/${props.stage}/*`,
-      `ocr-cache/*`
+      `ocr-cache/documents/${props.stage}/*`,
+      `ocr-cache/receipts/${props.stage}/*`
     ]);
     grantS3Prefixes('ksef', ['s3:GetObject', 's3:PutObject'], [`documents/${props.stage}/*`]);
     grantS3Prefixes('ksefSync', ['s3:GetObject', 's3:PutObject'], [`documents/${props.stage}/*`]);
     grantS3Prefixes('cleanupOrphanMedia', ['s3:GetObject', 's3:DeleteObject'], [
       `documents/${props.stage}/*`,
       `receipts/${props.stage}/*`,
-      `ocr-cache/*`
+      `ocr-cache/documents/${props.stage}/*`,
+      `ocr-cache/receipts/${props.stage}/*`
     ]);
     if (this.functions['cleanupOrphanMedia']) {
       this.functions['cleanupOrphanMedia'].addToRolePolicy(
@@ -395,10 +416,12 @@ export class ApiStack extends cdk.Stack {
       );
     }
 
-    // Per-function SSM & SES permissions
-    grantSsmRead('auth', [`${props.stage}/auth`, 'auth']);
-    grantSsmRead('configurations', [`${props.stage}/auth`, 'auth']);
-    grantSsmRead('login', [`${props.stage}/auth`, 'auth', `${props.stage}/oauth/*`]);
+    // Per-function SSM & SES permissions (legacy unscoped 'auth' fallback kept only for prod)
+    const authSsmPaths = props.stage === 'prod' ? [`${props.stage}/auth`, 'auth'] : [`${props.stage}/auth`];
+    grantSsmRead('auth', authSsmPaths);
+    grantSsmRead('configurations', authSsmPaths);
+    grantSsmRead('login', [...authSsmPaths, `${props.stage}/oauth/*`]);
+    grantSsmRead('accountingDocuments', authSsmPaths);
     grantSsmRead('ksef', [`${props.stage}/ksef/*`]);
     grantSsmRead('ksefSync', [`${props.stage}/ksef/*`]);
 

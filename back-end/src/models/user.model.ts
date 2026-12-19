@@ -6,8 +6,21 @@ import {
   Configurations,
   DEFAULT_DISABLED_EMAIL_NOTIFICATIONS,
   LocalizedText,
-  UsersOriginDisplayOptions
+  UsersOriginDisplayOptions,
+  WRITE_APP_PERMISSIONS
 } from './configurations.model';
+
+let cachedNonConfigPermissionsSet: Set<string> | null = null;
+function getNonConfigAppPermissionsSet(): Set<string> {
+  if (!cachedNonConfigPermissionsSet) {
+    cachedNonConfigPermissionsSet = new Set<string>(
+      ALL_APP_PERMISSIONS.filter(
+        p => p !== AppPermission.CONFIGURATIONS.PARENT && !p.startsWith(`${AppPermission.CONFIGURATIONS.PARENT}.`)
+      )
+    );
+  }
+  return cachedNonConfigPermissionsSet;
+}
 
 export interface RoleAssignmentSource {
   roleId: string;
@@ -249,6 +262,8 @@ export class User extends Resource {
   lastLoginAt: string;
   /** ISO timestamp of last access */
   lastAccessedAt: string;
+  /** ISO timestamp before which issued JWTs for this user are considered revoked */
+  tokensValidAfter?: string;
   /** Administrator flag */
   isAdministrator: boolean;
   /** Manager flag */
@@ -323,12 +338,10 @@ export class User extends Resource {
   /** Match role pattern (supporting * wildcard, e.g. PL:country-*, *:section-treasurer) against user's extendedRoles/roles */
   static matchesRolePattern(user: User, pattern: string): boolean {
     const roles = (user.extendedRoles && user.extendedRoles.length > 0) ? user.extendedRoles : (user.roles || []);
-    const normalizedPattern = pattern.toLowerCase().trim();
-    return roles.some(userRole =>
-      new RegExp(`^${normalizedPattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`).test(
-        String(userRole).toLowerCase().trim()
-      )
-    );
+    const normalizedPattern = String(pattern || '').toLowerCase().trim().replace(/\*+/g, '*');
+    if (!normalizedPattern) return false;
+    const regex = new RegExp(`^${normalizedPattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
+    return roles.some(userRole => regex.test(String(userRole).toLowerCase().trim()));
   }
 
   static hasAnyRole(user: User, patterns: string[]): boolean {
@@ -363,16 +376,10 @@ export class User extends Resource {
     const matchesUser = (idList?: string[]) => {
       if (!idList || !Array.isArray(idList)) return false;
       const targetUserId = String(user.userId || '').replace(/^@+/, '').toLowerCase().trim();
-      const targetNickname = String(user.nickname || '').replace(/^@+/, '').toLowerCase().trim();
-      const targetPref = String(user.preferredUsername || '').replace(/^@+/, '').toLowerCase().trim();
+      if (!targetUserId) return false;
       return idList.some(id => {
         const cleanId = String(id || '').replace(/^@+/, '').toLowerCase().trim();
-        if (!cleanId) return false;
-        return (
-          (targetUserId && targetUserId === cleanId) ||
-          (targetNickname && targetNickname === cleanId) ||
-          (targetPref && targetPref === cleanId)
-        );
+        return Boolean(cleanId && targetUserId === cleanId);
       });
     };
 
@@ -429,8 +436,7 @@ export class User extends Resource {
   get isAuditorOnly(): boolean {
     if (!this.isAuditor) return false;
     if (this.isAdministrator || this.isManager || this.canManageFinances) return false;
-    if (this.hasPermission(AppPermission.REQUESTS.MANAGE)) return false;
-    if (this.customRoleIds && this.customRoleIds.length > 0) return false;
+    if (WRITE_APP_PERMISSIONS.some(perm => this.hasPermission(perm))) return false;
     return true;
   }
 
@@ -446,13 +452,9 @@ export class User extends Resource {
       return true;
     }
 
-    // Manager default fallback: has all current and future permissions except configurations
+    // Manager default fallback: strictly bounded to known non-configurations permissions
     if (this.isManager) {
-      const configurationsPrefix = AppPermission.CONFIGURATIONS.PARENT;
-      if (permission === configurationsPrefix || permission.startsWith(`${configurationsPrefix}.`)) {
-        return false;
-      }
-      return true;
+      return getNonConfigAppPermissionsSet().has(String(permission));
     }
 
     return false;
@@ -505,6 +507,7 @@ export class User extends Resource {
     this.extendedRoles = this.cleanArray(x.extendedRoles, String);
     this.lastLoginAt = this.clean(x.lastLoginAt, String);
     this.lastAccessedAt = this.clean(x.lastAccessedAt, String);
+    this.tokensValidAfter = this.clean(x.tokensValidAfter, String) || undefined;
     this.isAdministrator = this.clean(x.isAdministrator, Boolean, false);
     this.isManager = this.clean(x.isManager, Boolean, false);
     this.isAuditor = this.clean(x.isAuditor, Boolean, false);

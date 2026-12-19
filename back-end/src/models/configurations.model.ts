@@ -434,6 +434,39 @@ export const BASE_AUDITOR_PERMISSIONS: AppPermission[] = [
   AppPermission.FINANCES.DEPOSITS
 ];
 
+/**
+ * Explicit set of application permissions that grant mutation / write capabilities.
+ * Used to determine whether an Auditor with custom roles still holds read-only access (`isAuditorOnly`).
+ */
+export const WRITE_APP_PERMISSIONS: AppPermission[] = [
+  AppPermission.HOME.PARENT,
+  AppPermission.HOME.TEXT,
+  AppPermission.HOME.NOTICE,
+  AppPermission.RULES.PARENT,
+  AppPermission.RULES.TEXT,
+  AppPermission.RULES.UPDATE,
+  AppPermission.REQUESTS.PARENT,
+  AppPermission.REQUESTS.MANAGE,
+  AppPermission.REQUESTS.PAYOUTS,
+  AppPermission.FINANCES.PARENT,
+  AppPermission.FINANCES.MANAGE,
+  AppPermission.CONFIGURATIONS.PARENT,
+  AppPermission.CONFIGURATIONS.GUESTS,
+  AppPermission.CONFIGURATIONS.USERS,
+  AppPermission.CONFIGURATIONS.ROLES,
+  AppPermission.CONFIGURATIONS.RESOURCES,
+  AppPermission.CONFIGURATIONS.TEMPLATES,
+  AppPermission.CONFIGURATIONS.EXPORTS,
+  AppPermission.CONFIGURATIONS.REQUESTS,
+  AppPermission.CONFIGURATIONS.FINANCES,
+  AppPermission.CONFIGURATIONS.OPTIONS
+];
+
+/** Validation regex for ESN Accounts extended role patterns (e.g. PL:country-*, PL-WAR-SGH:section-treasurer). */
+export const VALID_EXTENDED_ROLE_PATTERN = /^[A-Za-z0-9*_-]+(?:\.[A-Za-z0-9*_-]+)*:[A-Za-z0-9*_-]+$/;
+/** Validation regex for section portal custom patterns (supports plain suffix or scoped scope:suffix). */
+export const VALID_SECTION_ROLE_PATTERN = /^(?:[A-Za-z0-9*_-]+(?:\.[A-Za-z0-9*_-]+)*:)?[A-Za-z0-9*_-]+$/;
+
 /** Country and local scoped OAuth roles published by ESN Accounts. */
 export const OAUTH_ROLE_OPTIONS = [
   'PL:country-president',
@@ -515,6 +548,8 @@ export type GuestInvitationStatus = 'ACTIVE' | 'USED' | 'EXPIRED' | 'REVOKED';
 
 export interface GuestInvitation {
   id: string;
+  /** SHA-256 hex digest of the secret guest login token (stored in DDB only; never returned by API) */
+  tokenHash?: string;
   guestName: string;
   guestEmail: string;
   purpose: string;
@@ -1261,6 +1296,7 @@ export class Configurations extends Resource {
         : DEFAULT_CONFIGURATIONS.guestAccessRequirePurpose;
     this.guestInvitations = this.cleanArray(x.guestInvitations, Object).map((inv: any) => ({
       id: this.clean(inv.id, String),
+      tokenHash: this.clean(inv.tokenHash, String) || undefined,
       guestName: this.clean(inv.guestName, String),
       guestEmail: this.clean(inv.guestEmail, String),
       purpose: this.clean(inv.purpose, String),
@@ -1447,85 +1483,6 @@ export class Configurations extends Resource {
       : DEFAULT_MAX_FILE_UPLOAD_SIZE_MB;
   }
 
-  safeLoad(newData: any, safeData: any): void {
-    super.safeLoad(newData, safeData);
-    this.PK = Configurations.PK;
-    this.updatedAt = this.clean(safeData.updatedAt, String);
-    this.homeWelcomeTitle = safeData.homeWelcomeTitle;
-    this.homeWelcomeSubtitle = safeData.homeWelcomeSubtitle;
-    this.homeNotice = safeData.homeNotice;
-    this.rulesWarningText = safeData.rulesWarningText;
-    if (typeof safeData.rulesFileURL === 'string') {
-      this.rulesFileURL = { en: safeData.rulesFileURL, pl: safeData.rulesFileURL };
-    } else if (safeData.rulesFileURL && typeof safeData.rulesFileURL === 'object') {
-      this.rulesFileURL = {
-        en: typeof safeData.rulesFileURL.en === 'string' ? safeData.rulesFileURL.en : (DEFAULT_CONFIGURATIONS.rulesFileURL?.en || ''),
-        pl: typeof safeData.rulesFileURL.pl === 'string' ? safeData.rulesFileURL.pl : (DEFAULT_CONFIGURATIONS.rulesFileURL?.pl || '')
-      };
-    } else {
-      this.rulesFileURL = safeData.rulesFileURL || DEFAULT_CONFIGURATIONS.rulesFileURL;
-    }
-    this.delegationSettlementSheetURL = this.clean(
-      safeData.delegationSettlementSheetURL,
-      String,
-      DEFAULT_CONFIGURATIONS.delegationSettlementSheetURL
-    );
-    this.delegationInstructionsURL = this.clean(
-      safeData.delegationInstructionsURL,
-      String,
-      DEFAULT_CONFIGURATIONS.delegationInstructionsURL
-    );
-    this.rulesResolutionNumber = safeData.rulesResolutionNumber;
-    this.rulesRevisionDate = safeData.rulesRevisionDate;
-    this.guestAccessEnabled = safeData.guestAccessEnabled;
-    this.guestAccessAllowedRequestTypes = safeData.guestAccessAllowedRequestTypes;
-    this.guestAccessDefaultExpirationDays = safeData.guestAccessDefaultExpirationDays;
-    this.guestAccessInstructions = safeData.guestAccessInstructions;
-    this.guestAccessRequirePurpose = safeData.guestAccessRequirePurpose;
-    this.guestInvitations = safeData.guestInvitations;
-    this.appLocked = safeData.appLocked !== undefined ? Boolean(safeData.appLocked) : DEFAULT_CONFIGURATIONS.appLocked;
-    this.appLockedAt = safeData.appLockedAt ? String(safeData.appLockedAt) : undefined;
-    this.appLockMessage = safeData.appLockMessage || DEFAULT_CONFIGURATIONS.appLockMessage;
-    this.oauthRoleOptions = safeData.oauthRoleOptions !== undefined ? safeData.oauthRoleOptions : DEFAULT_CONFIGURATIONS.oauthRoleOptions;
-    this.forcedLanguage = safeData.forcedLanguage !== undefined ? this.clean(safeData.forcedLanguage, String, DEFAULT_CONFIGURATIONS.forcedLanguage) : DEFAULT_CONFIGURATIONS.forcedLanguage;
-    this.maxFileUploadSizeMB =
-      safeData.maxFileUploadSizeMB !== undefined && safeData.maxFileUploadSizeMB !== null && safeData.maxFileUploadSizeMB !== ''
-        ? Math.floor(Number(safeData.maxFileUploadSizeMB))
-        : undefined;
-    this.blockedUserIds = safeData.blockedUserIds !== undefined
-      ? this.cleanArray(safeData.blockedUserIds, String).map((id: string) => String(id || '').replace(/^@+/, '').trim().toLowerCase()).filter(Boolean)
-      : DEFAULT_CONFIGURATIONS.blockedUserIds;
-    this.threadRequestEmails =
-      safeData.threadRequestEmails !== undefined
-        ? Boolean(safeData.threadRequestEmails)
-        : DEFAULT_CONFIGURATIONS.threadRequestEmails;
-    const defaultThreadSubject = DEFAULT_CONFIGURATIONS.threadRequestEmailsSubject;
-    if (typeof safeData.threadRequestEmailsSubject === 'string') {
-      this.threadRequestEmailsSubject = { en: safeData.threadRequestEmailsSubject, pl: safeData.threadRequestEmailsSubject };
-    } else if (safeData.threadRequestEmailsSubject && typeof safeData.threadRequestEmailsSubject === 'object') {
-      this.threadRequestEmailsSubject = {
-        en: typeof safeData.threadRequestEmailsSubject.en === 'string' ? safeData.threadRequestEmailsSubject.en : defaultThreadSubject.en,
-        pl: typeof safeData.threadRequestEmailsSubject.pl === 'string' ? safeData.threadRequestEmailsSubject.pl : defaultThreadSubject.pl
-      };
-    } else {
-      this.threadRequestEmailsSubject = defaultThreadSubject;
-    }
-    this.termsOfServiceURL = this.clean(
-      safeData.termsOfServiceURL,
-      String,
-      DEFAULT_CONFIGURATIONS.termsOfServiceURL
-    );
-    this.privacyPolicyURL = this.clean(
-      safeData.privacyPolicyURL,
-      String,
-      DEFAULT_CONFIGURATIONS.privacyPolicyURL
-    );
-    this.csvExportSettings = cleanCsvExportSettings(safeData.csvExportSettings);
-    this.requestsConfig = safeData.requestsConfig || DEFAULT_REQUESTS_CONFIGURATIONS;
-    this.sectionPortalConfig = safeData.sectionPortalConfig || DEFAULT_SECTION_PORTAL_CONFIGURATION;
-    this.budgetPortalConfig = safeData.budgetPortalConfig || DEFAULT_BUDGET_PORTAL_CONFIGURATION;
-  }
-
   hasAdminGroup(): boolean {
     const adminAssignment = (this.automaticRoleAssignments || []).find(a => a.roleId === 'ADMINISTRATOR');
     return !!adminAssignment && (adminAssignment.extendedRolePatterns || []).length > 0;
@@ -1563,7 +1520,7 @@ export class Configurations extends Resource {
     }
 
     const knownPermissions = new Set(ALL_APP_PERMISSIONS);
-    const validExtendedRolePattern = /^[A-Za-z0-9*_-]+(?:\.[A-Za-z0-9*_-]+)*:[A-Za-z0-9*_-]+$/;
+    const validExtendedRolePattern = VALID_EXTENDED_ROLE_PATTERN;
     for (const role of this.customRoles || []) {
       if (!role.name || !role.name.trim()) {
         errors.push('customRoles.name');
@@ -1583,6 +1540,16 @@ export class Configurations extends Resource {
     for (const option of this.oauthRoleOptions || []) {
       if (!validExtendedRolePattern.test(option)) {
         errors.push('oauthRoleOptions');
+      }
+    }
+    for (const pattern of this.sectionPortalConfig?.customSectionRolePatterns || []) {
+      if (!VALID_SECTION_ROLE_PATTERN.test(pattern)) {
+        errors.push('sectionPortalConfig.customSectionRolePatterns');
+      }
+    }
+    for (const pattern of this.budgetPortalConfig?.globalViewerRolePatterns || []) {
+      if (!validExtendedRolePattern.test(pattern)) {
+        errors.push('budgetPortalConfig.globalViewerRolePatterns');
       }
     }
     for (const inv of this.guestInvitations || []) {

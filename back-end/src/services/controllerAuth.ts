@@ -20,21 +20,32 @@ export interface ControllerAuthContext {
   user?: User | null;
 }
 
-/** Returns true if any canonical identifier of `user` matches `configurations.blockedUserIds`. */
+/** Returns true if `user.userId` (immutable OIDC sub) matches `configurations.blockedUserIds`. */
 export function isUserBlocked(
-  user: Pick<User, 'userId' | 'nickname' | 'preferredUsername'>,
+  user: Pick<User, 'userId'> | null | undefined,
   configurations?: Configurations | null
 ): boolean {
   const blocked = configurations?.blockedUserIds;
-  if (!blocked?.length) return false;
+  if (!blocked?.length || !user?.userId) return false;
+  const targetUserId = String(user.userId).replace(/^@+/, '').trim().toLowerCase();
+  if (!targetUserId) return false;
   return blocked.some((b: string) => {
-    const clean = String(b || '').toLowerCase();
-    return (
-      Boolean(user.userId && user.userId.toLowerCase() === clean) ||
-      Boolean(user.nickname && user.nickname.toLowerCase() === clean) ||
-      Boolean(user.preferredUsername && user.preferredUsername.toLowerCase() === clean)
-    );
+    const clean = String(b || '').replace(/^@+/, '').trim().toLowerCase();
+    return Boolean(clean && targetUserId === clean);
   });
+}
+
+/**
+ * Returns true if the token was issued before the user's `tokensValidAfter` revocation timestamp.
+ * Applies to all users, including administrators, to allow immediate emergency session revocation.
+ */
+export function isTokenRevokedByTimestamp(
+  tokensValidAfter?: string | null,
+  tokenIatEpoch?: number
+): boolean {
+  if (!tokensValidAfter || !tokenIatEpoch) return false;
+  const validAfterEpoch = Math.floor(new Date(tokensValidAfter).getTime() / 1000);
+  return !Number.isNaN(validAfterEpoch) && tokenIatEpoch < validAfterEpoch;
 }
 
 /**

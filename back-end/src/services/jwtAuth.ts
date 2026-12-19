@@ -11,8 +11,8 @@ const systemsManager = new SystemsManager();
 let cachedJwtSecret: string | null = null;
 
 /**
- * Resolves the HS256 JWT signing secret (env override -> warm Lambda cache -> stage SSM -> legacy unscoped SSM).
- * The legacy path fallback preserves compatibility with environments provisioned before stage-scoped SSM secrets.
+ * Resolves the HS256 JWT signing secret (env override -> warm Lambda cache -> stage SSM;
+ * legacy unscoped SSM fallback is permitted only in prod for backward-compatibility during migration).
  */
 export async function getJwtSecret(): Promise<string> {
   if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
@@ -21,13 +21,21 @@ export async function getJwtSecret(): Promise<string> {
   try {
     cachedJwtSecret = await systemsManager.getSecretByName(STAGE_SECRETS_PATH);
     return cachedJwtSecret;
-  } catch {
-    cachedJwtSecret = await systemsManager.getSecretByName(LEGACY_SECRETS_PATH);
-    return cachedJwtSecret;
+  } catch (err) {
+    if (STAGE === 'prod') {
+      cachedJwtSecret = await systemsManager.getSecretByName(LEGACY_SECRETS_PATH);
+      return cachedJwtSecret;
+    }
+    throw err;
   }
 }
 
-export async function signAppJwt(userPayload: Record<string, any>, expiresIn = '7 days'): Promise<string> {
+export const DEFAULT_JWT_EXPIRE_TIME = process.env.JWT_EXPIRE_TIME || '24h';
+
+export async function signAppJwt(
+  userPayload: Record<string, any>,
+  expiresIn: string = DEFAULT_JWT_EXPIRE_TIME
+): Promise<string> {
   const secret = await getJwtSecret();
   return sign(userPayload, secret, {
     algorithm: 'HS256',
