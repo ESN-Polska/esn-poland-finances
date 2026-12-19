@@ -272,6 +272,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   async onDesktopLineEditSaved(ev: { line: BudgetLineItem; justification: string }): Promise<void> {
+    if (!this.canModifyStructure || !this.budget) return;
     const props = this.desktopLineEditProps;
     if (!props || !ev?.line) return;
     await this.persistLineModalResult(
@@ -284,6 +285,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   async onDesktopGroupEditSaved(savedGroup: DynamicBudgetGroup): Promise<void> {
+    if (!this.canModifyStructure || !this.budget) return;
     const props = this.desktopGroupEditProps;
     if (!props || !savedGroup) return;
     await this.persistGroupModalResult(props.targetContainer, props.group, savedGroup);
@@ -291,6 +293,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   onDesktopRemovalSaved(ev: { justification: string }): void {
+    if (!this.canModifyStructure || !this.budget) return;
     const props = this.desktopRemovalProps;
     if (!props) return;
     this.applyRemovalModalResult(props, ev?.justification || '');
@@ -673,6 +676,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   async createNewBudget(): Promise<void> {
+    if (!this.canEdit || this.isArchived) return;
     const year = this.stateService.activeYear;
     const orgPl = this.app.getBudgetOrganisation('pl');
     const orgEn = this.app.getBudgetOrganisation('en');
@@ -701,6 +705,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   async cloneBudgetFromPreviousYear(): Promise<void> {
+    if (!this.canEdit || this.isArchived) return;
     const targetYear = this.stateService.activeYear;
     const sourceYear = targetYear - 1;
 
@@ -839,7 +844,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   // ==========================================
 
   async openAdoptBudgetAlert(): Promise<void> {
-    if (!this.budget) return;
+    if (!this.canEdit || !this.budget || this.isArchived) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('FINANCES.BUDGET.ADOPT_MODAL_TITLE'),
       message: this.translate.instant('FINANCES.BUDGET.ADOPT_MODAL_DESC', { year: this.budget.year }),
@@ -2058,19 +2063,19 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   async onDiemsBudgetLineChange(code: string | null): Promise<void> {
-    if (!this.budget) return;
+    if (!this.canEdit || !this.budget || this.isArchived) return;
     this.budget.diemsBudgetLineCode = code || undefined;
     await this.saveBudgetChanges();
   }
 
   async onDepositsInterestBudgetLineChange(code: string | null): Promise<void> {
-    if (!this.budget) return;
+    if (!this.canEdit || !this.budget || this.isArchived) return;
     this.budget.depositsInterestBudgetLineCode = code || undefined;
     await this.saveBudgetChanges();
   }
 
   async openAddOutOfBudgetCodeAlert(): Promise<void> {
-    if (!this.budget) return;
+    if (!this.canEdit || !this.budget || this.isArchived) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('FINANCES.BUDGET.OOB_CODE_ADD_TITLE'),
       inputs: [
@@ -2132,7 +2137,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   async openEditOutOfBudgetCodeAlert(item: OutOfBudgetCode): Promise<void> {
-    if (!this.budget) return;
+    if (!this.canEdit || !this.budget || this.isArchived) return;
     const allowCodeEdit = this.canEdit && !this.isArchived && !this.activeSnapshotView && !this.isAmending;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('FINANCES.BUDGET.OOB_CODE_EDIT_TITLE'),
@@ -2205,13 +2210,13 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   async toggleOutOfBudgetCodeActive(item: OutOfBudgetCode): Promise<void> {
-    if (!this.budget) return;
+    if (!this.canEdit || !this.budget || this.isArchived) return;
     item.isActive = !item.isActive;
     await this.saveBudgetChanges();
   }
 
   async deleteOutOfBudgetCode(item: OutOfBudgetCode): Promise<void> {
-    if (!this.budget) return;
+    if (!this.canEdit || !this.budget || this.isArchived) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('COMMON.CONFIRM'),
       message: this.translate.instant('FINANCES.BUDGET.OOB_CODE_DELETE_CONFIRM', { code: item.code }),
@@ -2232,7 +2237,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   async onDropOutOfBudgetCode(event: CdkDragDrop<OutOfBudgetCode[]>): Promise<void> {
-    if (!this.budget || !this.canReorderOutOfBudgetCodes) return;
+    if (!this.canEdit || !this.budget || this.isArchived || !this.canReorderOutOfBudgetCodes) return;
     if (event.previousIndex === event.currentIndex) return;
     const list = [...this.outOfBudgetCodes];
     moveItemInArray(list, event.previousIndex, event.currentIndex);
@@ -2248,6 +2253,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
    * Tier 1: Reordering entire categories via drag-and-drop
    */
   onDropCategory(event: CdkDragDrop<DynamicBudgetCategory[]>): void {
+    if (!this.canModifyStructure || !this.budget) return;
     const targetList = this.isAmending ? this.amendmentWorkingCategories : this.budget?.categories;
     if (!targetList) return;
     moveItemInArray(targetList, event.previousIndex, event.currentIndex);
@@ -2267,7 +2273,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
    * Tier 2: Reordering direct lines and top-level groups within a section (revenues or expenses)
    */
   onDropSectionItem(section: CategorySection, event: CdkDragDrop<any[]>): void {
-    if (!section?.items) return;
+    if (!this.canModifyStructure || !this.budget || !section?.items) return;
     moveItemInArray(section.items, event.previousIndex, event.currentIndex);
     section.items.forEach((it, idx) => {
       it.displayOrder = idx;
@@ -2284,7 +2290,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
    * Tier 3: Reordering lines and sub-groups within any group
    */
   onDropGroupItem(group: DynamicBudgetGroup, event: CdkDragDrop<any[]>): void {
-    if (!group?.items) return;
+    if (!this.canModifyStructure || !this.budget || !group?.items) return;
     moveItemInArray(group.items, event.previousIndex, event.currentIndex);
     group.items.forEach((it, idx) => {
       it.displayOrder = idx;
@@ -2302,6 +2308,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   // ==========================================
 
   async openAddCategoryModal(): Promise<void> {
+    if (!this.canModifyStructure || !this.budget) return;
     const list = this.isAmending ? this.amendmentWorkingCategories : (this.budget?.categories || []);
     const nextNumber = list.length + 1;
     const modal = await this.modalCtrl.create({
@@ -2334,9 +2341,11 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     options?: { metadataOnly?: boolean }
   ): Promise<void> {
     if (event) event.stopPropagation();
+    if (!this.canEdit || !this.budget || this.isArchived || this.activeSnapshotView) return;
+    const metadataOnly = Boolean(options?.metadataOnly);
+    if (!metadataOnly && !this.canModifyStructure) return;
     const list = this.isAmending ? this.amendmentWorkingCategories : this.budget?.categories;
     if (!list) return;
-    const metadataOnly = Boolean(options?.metadataOnly);
     const modal = await this.modalCtrl.create({
       component: BudgetCategoryModalComponent,
       componentProps: {
@@ -2375,6 +2384,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
 
   async confirmDeleteCategory(category: DynamicBudgetCategory, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
+    if (!this.canModifyStructure || !this.budget) return;
     const catDisplayName =
       `${category.number} ${(this.app.currentLanguage === 'en' ? category.name?.en : category.name?.pl) || category.name?.pl || category.name?.en || category.id}`;
 
@@ -2439,7 +2449,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
 
   async editCategoryRemovalJustification(category: DynamicBudgetCategory, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
-    if (!this.isAmending) return;
+    if (!this.canModifyStructure || !this.budget || !this.isAmending) return;
     const baselineLines = this.collectCategoryBaselineLines(category);
     const catDisplayName =
       `${category.number} ${(this.app.currentLanguage === 'en' ? category.name?.en : category.name?.pl) || category.name?.pl || category.name?.en || category.id}`;
@@ -2461,7 +2471,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
 
   async restoreRemovedCategory(category: DynamicBudgetCategory, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
-    if (!this.isAmending) return;
+    if (!this.canModifyStructure || !this.budget || !this.isAmending) return;
     this.restoreCategorySubtreeFromRemoval(category);
     this.refreshWorkingAmendmentState();
   }
@@ -2472,6 +2482,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
 
   async addRevenueSection(category: DynamicBudgetCategory, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
+    if (!this.canModifyStructure || !this.budget) return;
     category.revenues = {
       enabled: true,
       type: 'REVENUE',
@@ -2487,6 +2498,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
 
   async addExpenseSection(category: DynamicBudgetCategory, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
+    if (!this.canModifyStructure || !this.budget) return;
     category.expenses = {
       enabled: true,
       type: 'EXPENSE',
@@ -2502,6 +2514,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
 
   async confirmRemoveSection(category: DynamicBudgetCategory, type: 'REVENUE' | 'EXPENSE', event?: Event): Promise<void> {
     if (event) event.stopPropagation();
+    if (!this.canModifyStructure || !this.budget) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('FINANCES.BUDGET.REMOVE_SECTION_TITLE'),
       message: this.translate.instant('FINANCES.BUDGET.REMOVE_SECTION_MSG'),
@@ -2539,6 +2552,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     event?: Event
   ): Promise<void> {
     if (event) event.stopPropagation();
+    if (!this.canModifyStructure || !this.budget) return;
     const categoryName = `${category.number} ${(this.app.currentLanguage === 'en' ? category.name.en : category.name.pl) || category.name.pl || category.name.en}`;
 
     if (this.isDesktopViewport) {
@@ -2576,6 +2590,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     event?: Event
   ): Promise<void> {
     if (event) event.stopPropagation();
+    if (!this.canModifyStructure || !this.budget) return;
     const categoryName = `${category.number} ${(this.app.currentLanguage === 'en' ? category.name.en : category.name.pl) || category.name.pl || category.name.en}`;
 
     if (this.isDesktopViewport) {
@@ -2640,6 +2655,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     defaultType: BudgetLineType = 'EXPENSE'
   ): Promise<void> {
     if (event) event.stopPropagation();
+    if (!this.canModifyStructure || !this.budget) return;
 
     if (this.isAmending) {
       const baselineLines = this.collectGroupBaselineLines(group, defaultType);
@@ -2698,7 +2714,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     defaultType: BudgetLineType = 'EXPENSE'
   ): Promise<void> {
     if (event) event.stopPropagation();
-    if (!this.isAmending) return;
+    if (!this.canModifyStructure || !this.budget || !this.isAmending) return;
     const baselineLines = this.collectGroupBaselineLines(group, defaultType);
     const groupName =
       (this.app.currentLanguage === 'en' ? group.name?.en : group.name?.pl) ||
@@ -2728,7 +2744,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     defaultType: BudgetLineType = 'EXPENSE'
   ): Promise<void> {
     if (event) event.stopPropagation();
-    if (!this.isAmending) return;
+    if (!this.canModifyStructure || !this.budget || !this.isAmending) return;
     this.restoreGroupSubtreeFromRemoval(group, defaultType);
     this.refreshWorkingAmendmentState();
   }
@@ -2875,6 +2891,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     targetContainer: CategorySection | DynamicBudgetGroup,
     defaultType: BudgetLineType = 'EXPENSE'
   ): Promise<void> {
+    if (!this.canModifyStructure || !this.budget) return;
     const isGrp = isBudgetGroup(targetContainer);
     const prefix = isGrp ? (targetContainer as DynamicBudgetGroup).code || '' : '';
     const componentProps = {
@@ -2928,6 +2945,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     lineItem: BudgetLineItem,
     defaultType: BudgetLineType = 'EXPENSE'
   ): Promise<void> {
+    if (!this.canModifyStructure || !this.budget) return;
     const isGrp = isBudgetGroup(targetContainer);
     const prefix = isGrp ? (targetContainer as DynamicBudgetGroup).code || '' : '';
     const lineType = lineItem.type || defaultType;
@@ -3053,6 +3071,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     lineItem: BudgetLineItem,
     defaultType: BudgetLineType = 'EXPENSE'
   ): Promise<void> {
+    if (!this.canModifyStructure || !this.budget) return;
     if (this.isAmending) {
       const lineType = lineItem.type || defaultType;
       const key = this.getAmendmentLineKey(lineItem.code, lineType);
@@ -3124,7 +3143,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   async editLineRemovalJustification(lineItem: BudgetLineItem, defaultType: BudgetLineType = 'EXPENSE'): Promise<void> {
-    if (!this.isAmending) return;
+    if (!this.canModifyStructure || !this.budget || !this.isAmending) return;
     const lineType = lineItem.type || defaultType;
     const key = this.getAmendmentLineKey(lineItem.code, lineType);
     const orig = this.amendmentOriginalLinesMap.get(key);
@@ -3252,7 +3271,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   async restoreRemovedLine(lineItem: BudgetLineItem, defaultType: BudgetLineType = 'EXPENSE'): Promise<void> {
-    if (!this.isAmending) return;
+    if (!this.canModifyStructure || !this.budget || !this.isAmending) return;
     this.restoreSingleLineFromRemoval(lineItem, defaultType);
     this.refreshWorkingAmendmentState();
   }
@@ -3606,7 +3625,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   async startOrContinueAmendment(): Promise<void> {
-    if (!this.budget) return;
+    if (!this.canEdit || !this.budget || this.isArchived) return;
 
     if (this.lastSyncedBudgetEpoch !== this.financesService.getDomainEpoch('BUDGET')) {
       await this.loadBudget(this.budget.year, { silent: true, forceRefresh: true });
@@ -3653,7 +3672,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   async saveDraftAmendment(silent: boolean = false): Promise<boolean> {
-    if (!this.budget || this.isSavingAmendmentDraft) return false;
+    if (!this.canEdit || !this.budget || this.isArchived || this.isSavingAmendmentDraft) return false;
     this.isSavingAmendmentDraft = true;
     this.recalculateWorkingTotals();
     this.recomputeAmendmentDiff();
@@ -3758,7 +3777,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   async discardAmendmentDraft(): Promise<void> {
-    if (!this.budget) return;
+    if (!this.canEdit || !this.budget || this.isArchived) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('FINANCES.BUDGET.CONFIRM_DISCARD_AMENDMENT_TITLE'),
       message: this.translate.instant('FINANCES.BUDGET.CONFIRM_DISCARD_AMENDMENT_MSG'),
@@ -3797,7 +3816,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   async openAdoptAmendmentModal(): Promise<void> {
-    if (!this.budget) return;
+    if (!this.canEdit || !this.budget || this.isArchived) return;
     if (this.amendmentItemsDiff.length === 0) {
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('FINANCES.BUDGET.NO_CHANGES_TO_ADOPT'),
@@ -4412,6 +4431,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   async startEditingOpeningBalances(): Promise<void> {
+    if (!this.canEdit || !this.budget || this.isArchived) return;
     if (this.isOpeningBalancesLocked) {
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('FINANCES.BUDGET.OPENING_BALANCES_LOCKED_TOOLTIP'),
@@ -4452,7 +4472,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   async saveOpeningBalances(): Promise<void> {
-    if (!this.budget) return;
+    if (!this.canEdit || !this.budget || this.isArchived) return;
     const bPln = parseLocaleNumber(this.editingOpeningBalances.bankPln) || 0;
     const bEur = parseLocaleNumber(this.editingOpeningBalances.bankEur) || 0;
     const rate = this.editingOpeningBalances.eurExchangeRate || 0;

@@ -7,6 +7,7 @@ import {
   cleanupUnreferencedAttachmentsFromS3,
   isS3KeyUploadedByUser
 } from '../services/attachmentCleanup';
+import { buildOcrCacheKey } from '../services/documentOcrService';
 import {
   assertFinancesWriteAccess,
   getAuthenticatedUser,
@@ -176,13 +177,22 @@ class DocumentInboxRC extends ResourceController {
       }
     }
     const incomingOcrKey = String(item.attachment?.ocrS3Key || '').trim().replace(/^\/+/, '');
-    if (
-      incomingOcrKey &&
-      !incomingOcrKey.startsWith(`ocr-cache/documents/${STAGE}/`) &&
-      !incomingOcrKey.startsWith(`ocr-cache/receipts/${STAGE}/`)
-    ) {
-      this.returnStatusCode = 403;
-      throw new HandledError('Forbidden - invalid OCR cache s3Key');
+    if (incomingOcrKey) {
+      const existingOcrKey = String(existing?.attachment?.ocrS3Key || '').trim().replace(/^\/+/, '');
+      if (
+        incomingOcrKey.includes('..') ||
+        incomingOcrKey.includes('\\') ||
+        (!incomingOcrKey.startsWith(`ocr-cache/documents/${STAGE}/`) &&
+          !incomingOcrKey.startsWith(`ocr-cache/receipts/${STAGE}/`))
+      ) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - invalid OCR cache s3Key');
+      }
+      const isSameOcrAsExisting = Boolean(existingOcrKey && existingOcrKey === incomingOcrKey);
+      if (incomingKey && !isSameOcrAsExisting && incomingOcrKey !== buildOcrCacheKey(incomingKey)) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - OCR cache s3Key does not match attachment s3Key');
+      }
     }
 
     const nowIso = new Date().toISOString();

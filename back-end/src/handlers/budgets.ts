@@ -61,16 +61,9 @@ class BudgetsRC extends ResourceController {
       this.user.isAuditor ||
       this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
       this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
-      this.user.hasPermission(AppPermission.FINANCES.EXPORT) ||
       this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
-      this.user.hasPermission(AppPermission.FINANCES.LINKS) ||
-      this.user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
-      this.user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
-      this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
-      this.user.hasPermission(AppPermission.FINANCES.ADVANCES) ||
-      this.user.hasPermission(AppPermission.FINANCES.DELEGATIONS) ||
-      this.user.hasPermission(AppPermission.FINANCES.DEPOSITS) ||
+      this.user.hasPermission(AppPermission.FINANCES.EXPORT) ||
       this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES);
 
     if (!canView) {
@@ -157,7 +150,9 @@ class BudgetsRC extends ResourceController {
       throw new HandledError('Method Not Allowed - use POST /budgets/{year}/export');
     }
     const year = this.getYearParam();
-    assertYearOpenForMutation(this.configurations, year);
+    assertYearOpenForMutation(this.configurations, year, (s) => {
+      this.returnStatusCode = s;
+    });
 
     const firstYear = this.configurations?.financesConfig?.firstYear;
     if (firstYear && year < firstYear) {
@@ -215,7 +210,9 @@ class BudgetsRC extends ResourceController {
         Item: budget
       });
       await invalidateBudgetExecutionCache(ddb, DDB_TABLES, year);
-      await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
+      await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations, undefined, {
+        persistCache: true
+      });
       return budget;
     }
 
@@ -342,7 +339,9 @@ class BudgetsRC extends ResourceController {
       DDB_TABLES,
       rawRenames.length > 0 ? [year - 1, year, year + 1] : year
     );
-    await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
+    await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations, undefined, {
+      persistCache: true
+    });
     return budget;
   }
 
@@ -353,7 +352,9 @@ class BudgetsRC extends ResourceController {
   protected async deleteResource(): Promise<any> {
     const rawPath = (this.event as any)?.rawPath || (this.event as any)?.path || '';
     const year = this.getYearParam();
-    assertYearOpenForMutation(this.configurations, year);
+    assertYearOpenForMutation(this.configurations, year, (s) => {
+      this.returnStatusCode = s;
+    });
 
     if (rawPath.endsWith('/amendment-draft')) {
       if (!this.hasFullBudgetWriteAccess()) {
@@ -380,7 +381,9 @@ class BudgetsRC extends ResourceController {
         Item: budget
       });
       await invalidateBudgetExecutionCache(ddb, DDB_TABLES, year);
-      await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
+      await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations, undefined, {
+        persistCache: true
+      });
       return { success: true, budget };
     }
 
@@ -404,7 +407,9 @@ class BudgetsRC extends ResourceController {
         throw new HandledError('Forbidden - write access required to adopt budget amendment');
       }
       const year = this.getYearParam();
-      assertYearOpenForMutation(this.configurations, year);
+      assertYearOpenForMutation(this.configurations, year, (s) => {
+        this.returnStatusCode = s;
+      });
       const budgetData = await ddb.get({
         TableName: DDB_TABLES.budgets,
         Key: { year }
@@ -446,7 +451,9 @@ class BudgetsRC extends ResourceController {
         Item: budget
       });
       await invalidateBudgetExecutionCache(ddb, DDB_TABLES, year);
-      await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
+      await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations, undefined, {
+        persistCache: true
+      });
       return budget;
     }
 

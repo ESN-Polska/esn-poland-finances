@@ -56,13 +56,7 @@ class CashflowTransactionsRC extends ResourceController {
       this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
       this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       this.user.hasPermission(AppPermission.FINANCES.TRANSACTIONS) ||
-      this.user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
-      this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
-      this.user.hasPermission(AppPermission.FINANCES.LINKS) ||
-      this.user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
-      this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
-      this.user.hasPermission(AppPermission.FINANCES.ADVANCES) ||
-      this.user.hasPermission(AppPermission.FINANCES.DELEGATIONS);
+      this.user.hasPermission(AppPermission.FINANCES.EXPORT);
 
     if (!canView) {
       this.returnStatusCode = 403;
@@ -209,7 +203,9 @@ class CashflowTransactionsRC extends ResourceController {
       tx.id = `tx_${Date.now()}`;
     }
     tx.updatedAt = new Date().toISOString();
-    assertYearOpenForMutation(this.configurations, tx.year);
+    assertYearOpenForMutation(this.configurations, tx.year, (s) => {
+      this.returnStatusCode = s;
+    });
 
     const existing = await ddb.get({
       TableName: DDB_TABLES.transactions,
@@ -217,7 +213,9 @@ class CashflowTransactionsRC extends ResourceController {
     }).catch(() => null);
     const existingTx = existing ? new BankTransactionRecord(existing) : null;
     if (existingTx?.year && existingTx.year !== tx.year) {
-      assertYearOpenForMutation(this.configurations, existingTx.year);
+      assertYearOpenForMutation(this.configurations, existingTx.year, (s) => {
+        this.returnStatusCode = s;
+      });
     }
 
     if ((tx.currency || 'PLN').toUpperCase() === 'EUR') {
@@ -242,7 +240,9 @@ class CashflowTransactionsRC extends ResourceController {
       tx.exchangeDate = undefined;
     }
 
-    await validateTransactionSyncTargetYears(ddb, DDB_TABLES, existingTx, tx, this.configurations);
+    await validateTransactionSyncTargetYears(ddb, DDB_TABLES, existingTx, tx, this.configurations, (s) => {
+      this.returnStatusCode = s;
+    });
 
     await ddb.put({
       TableName: DDB_TABLES.transactions,
@@ -273,7 +273,10 @@ class CashflowTransactionsRC extends ResourceController {
         {
           ddb,
           transactionsTable: DDB_TABLES.transactions,
-          configurations: this.configurations
+          configurations: this.configurations,
+          onStatusCode: (s) => {
+            this.returnStatusCode = s;
+          }
         },
         this.body
       );
@@ -304,12 +307,23 @@ class CashflowTransactionsRC extends ResourceController {
     }).catch(() => null);
 
     if (existing?.year) {
-      assertYearOpenForMutation(this.configurations, existing.year);
+      assertYearOpenForMutation(this.configurations, existing.year, (s) => {
+        this.returnStatusCode = s;
+      });
     }
 
     const existingTxToDelete = existing ? new BankTransactionRecord(existing) : null;
     if (existingTxToDelete) {
-      await validateTransactionSyncTargetYears(ddb, DDB_TABLES, existingTxToDelete, null, this.configurations);
+      await validateTransactionSyncTargetYears(
+        ddb,
+        DDB_TABLES,
+        existingTxToDelete,
+        null,
+        this.configurations,
+        (s) => {
+          this.returnStatusCode = s;
+        }
+      );
     }
 
     await ddb.delete({

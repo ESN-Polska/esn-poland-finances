@@ -146,7 +146,8 @@ export async function loadOrComputeLiveBudgetExecution(
   tables: BudgetExecutionTables,
   budget: AnnualBudget,
   configurations?: Configurations,
-  asOfDate?: string
+  asOfDate?: string,
+  options?: { persistCache?: boolean }
 ): Promise<AnnualBudget> {
   if (asOfDate || !budget.year || !tables.subledgers) {
     return applyLiveBudgetExecution(ddb, tables, budget, configurations, asOfDate);
@@ -186,7 +187,7 @@ export async function loadOrComputeLiveBudgetExecution(
 
   await applyLiveBudgetExecution(ddb, tables, budget, configurations);
 
-  if (typeof (ddb as any).put === 'function') {
+  if (options?.persistCache === true && typeof (ddb as any).put === 'function') {
     const item: StoredBudgetExecutionCache = {
       id: cacheId,
       subledgerType: BUDGET_EXECUTION_CACHE_TYPE,
@@ -326,7 +327,8 @@ export async function loadOrComputeLiveSubBudgetsExecution(
   year: number,
   resolveFallbackRate: () => Promise<number>,
   configurations?: Configurations,
-  allYearMeetings?: MeetingRecord[]
+  allYearMeetings?: MeetingRecord[],
+  options?: { persistCache?: boolean }
 ): Promise<MeetingRecord[]> {
   if (!year || !meetings || meetings.length === 0) return meetings;
   if (!tables.subledgers) {
@@ -390,7 +392,7 @@ export async function loadOrComputeLiveSubBudgetsExecution(
     configurations
   );
 
-  if (typeof (ddb as any).put === 'function') {
+  if (options?.persistCache === true && typeof (ddb as any).put === 'function') {
     const byMeetingId: Record<string, CachedMeetingExecutionSnapshot> = {};
     for (const m of computedAll) {
       const lineActuals: Record<string, number> = {};
@@ -476,7 +478,9 @@ export async function loadOrComputeSectionsAcrossYearsCached(
     profileMap: Map<string, SectionProfileRecord>;
     isGrossMode?: boolean;
     todayIso?: string;
-  }
+    persistCache?: boolean;
+  },
+  options?: { persistCache?: boolean }
 ): Promise<SectionSubAccount[]> {
   const sortedYears = Array.from(new Set(params.years)).filter((y) => y > 0).sort((a, b) => a - b);
   if (sortedYears.length === 0) return [];
@@ -522,7 +526,8 @@ export async function loadOrComputeSectionsAcrossYearsCached(
     isGrossMode
   });
 
-  if (typeof (ddb as any).put === 'function') {
+  const shouldPersist = (options?.persistCache ?? params.persistCache) === true;
+  if (shouldPersist && typeof (ddb as any).put === 'function') {
     const serialized = JSON.parse(JSON.stringify(computed)).map((s: any) => {
       delete s.overdueIssuedDocsCount;
       delete s.overdueIssuedDocsAmountPln;

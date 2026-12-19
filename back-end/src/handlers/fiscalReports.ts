@@ -5,7 +5,12 @@ import { User } from '../models/user.model';
 import { syncFiscalToTransactions } from '../services/financesSync';
 import { assertYearOpenForMutation } from '../services/closedYearGuard';
 import { invalidateBudgetExecutionCache } from '../services/budgetExecutionCache';
-import { cleanupRemovedAttachmentsFromS3 } from '../services/attachmentCleanup';
+import {
+  cleanupRemovedAttachmentsFromS3,
+  fiscalReportContainsS3Key,
+  isS3KeyUploadedByUser
+} from '../services/attachmentCleanup';
+import { buildOcrCacheKey } from '../services/documentOcrService';
 import {
   assertFinancesWriteAccess,
   getAuthenticatedUser,
@@ -175,13 +180,79 @@ class FiscalReportsRC extends ResourceController {
     return this.putResource();
   }
 
+  private assertValidIncomingFiscalKeys(
+    report: FiscalMonthlyReport,
+    existingReport: FiscalMonthlyReport | null
+  ): void {
+    const canAttachAnyStageKey = Boolean(this.user?.isAdministrator || this.user?.isManager);
+    const callerUserId = this.user?.userId || '';
+
+    const validateAttachment = (att: any) => {
+      if (!att || typeof att !== 'object') return;
+
+      const rawS3Key = String(att.s3Key || '').trim();
+      let cleanS3Key = '';
+      if (rawS3Key) {
+        if (rawS3Key.includes('..') || rawS3Key.includes('\\')) {
+          this.returnStatusCode = 403;
+          throw new HandledError('Forbidden - invalid attachment s3Key');
+        }
+        cleanS3Key = rawS3Key.replace(/^\/+/, '');
+        const alreadyOnExisting =
+          Boolean(existingReport) &&
+          (fiscalReportContainsS3Key(existingReport, rawS3Key) || fiscalReportContainsS3Key(existingReport, cleanS3Key));
+        if (!alreadyOnExisting) {
+          if (!cleanS3Key.startsWith(`documents/${STAGE}/`)) {
+            this.returnStatusCode = 403;
+            throw new HandledError('Forbidden - invalid attachment s3Key');
+          }
+          const uploadedByCaller = Boolean(callerUserId && isS3KeyUploadedByUser(cleanS3Key, STAGE, callerUserId));
+          if (!canAttachAnyStageKey && !uploadedByCaller) {
+            this.returnStatusCode = 403;
+            throw new HandledError('Forbidden - attachment key does not belong to the authenticated user');
+          }
+        }
+      }
+
+      const rawOcrKey = String(att.ocrS3Key || '').trim();
+      if (rawOcrKey) {
+        if (rawOcrKey.includes('..') || rawOcrKey.includes('\\')) {
+          this.returnStatusCode = 403;
+          throw new HandledError('Forbidden - invalid OCR cache s3Key');
+        }
+        const cleanOcrKey = rawOcrKey.replace(/^\/+/, '');
+        const alreadyOnExisting =
+          Boolean(existingReport) &&
+          (fiscalReportContainsS3Key(existingReport, rawOcrKey) ||
+            fiscalReportContainsS3Key(existingReport, cleanOcrKey));
+        if (!alreadyOnExisting) {
+          if (!cleanOcrKey.startsWith(`ocr-cache/documents/${STAGE}/`)) {
+            this.returnStatusCode = 403;
+            throw new HandledError('Forbidden - invalid OCR cache s3Key');
+          }
+          if (cleanS3Key && cleanOcrKey !== buildOcrCacheKey(cleanS3Key)) {
+            this.returnStatusCode = 403;
+            throw new HandledError('Forbidden - OCR cache s3Key does not match attachment s3Key');
+          }
+        }
+      }
+    };
+
+    validateAttachment(report.reportAttachment);
+    for (const dr of report.dailyReports || []) {
+      validateAttachment(dr?.reportAttachment);
+    }
+  }
+
   protected async putResource(): Promise<any> {
     const report = new FiscalMonthlyReport(this.body);
     if (!report.id) {
       report.id = `fisc_${report.year}_${report.month}`;
     }
     report.updatedAt = new Date().toISOString();
-    assertYearOpenForMutation(this.configurations, report.year);
+    assertYearOpenForMutation(this.configurations, report.year, (s) => {
+      this.returnStatusCode = s;
+    });
 
     const existingRaw = await ddb.get({
       TableName: DDB_TABLES.fiscalReports,
@@ -189,15 +260,19 @@ class FiscalReportsRC extends ResourceController {
     }).catch(() => null);
     const existingReport = existingRaw ? new FiscalMonthlyReport(existingRaw) : null;
     if (existingReport?.year && existingReport.year !== report.year) {
-      assertYearOpenForMutation(this.configurations, existingReport.year);
+      assertYearOpenForMutation(this.configurations, existingReport.year, (s) => {
+        this.returnStatusCode = s;
+      });
     }
+
+    this.assertValidIncomingFiscalKeys(report, existingReport);
 
     await ddb.put({
       TableName: DDB_TABLES.fiscalReports,
       Item: report
     });
 
-    await syncFiscalToTransactions(ddb, DDB_TABLES, existingReport, report);
+    await syncFiscalToTransactions(ddb, DDB_TABLES, existingReport, report, this.configurations);
     await invalidateBudgetExecutionCache(ddb, DDB_TABLES, [report.year, existingReport?.year]);
 
     if (existingReport) {
@@ -241,7 +316,9 @@ class FiscalReportsRC extends ResourceController {
       .catch(() => null);
     const existingReport = existingRaw ? new FiscalMonthlyReport(existingRaw) : null;
     if (existingReport?.year) {
-      assertYearOpenForMutation(this.configurations, existingReport.year);
+      assertYearOpenForMutation(this.configurations, existingReport.year, (s) => {
+        this.returnStatusCode = s;
+      });
     }
 
     await ddb.delete({
@@ -250,7 +327,7 @@ class FiscalReportsRC extends ResourceController {
     });
 
     if (existingReport) {
-      await syncFiscalToTransactions(ddb, DDB_TABLES, existingReport, null);
+      await syncFiscalToTransactions(ddb, DDB_TABLES, existingReport, null, this.configurations);
       if (existingReport.year) {
         await invalidateBudgetExecutionCache(ddb, DDB_TABLES, existingReport.year);
       }

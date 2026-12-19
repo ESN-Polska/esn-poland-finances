@@ -13,6 +13,7 @@ import { KsefRateLimitError } from '../services/ksefClient';
 import {
   acquireKsefSyncLock,
   deleteKsefCredentials,
+  formatSafeKsefErrorMessage,
   getKsefCredentialsMetadata,
   getKsefModuleConfig,
   getKsefSyncState,
@@ -177,10 +178,9 @@ class KsefRC extends ResourceController {
         } else {
           this.returnStatusCode = 400;
         }
-        const detail = err?.response?.data
-          ? `${err.message}: ${typeof err.response.data === 'string' ? err.response.data : JSON.stringify(err.response.data)}`
-          : err?.message;
-        throw new HandledError(detail || `Failed to fetch KSeF invoice ${ksefNumber}`);
+        console.error('Failed to fetch KSeF invoice:', ksefNumber, err?.message, err?.response?.status, err?.response?.data);
+        const detail = formatSafeKsefErrorMessage(err, `Failed to fetch KSeF invoice ${ksefNumber}`);
+        throw new HandledError(detail);
       }
     }
 

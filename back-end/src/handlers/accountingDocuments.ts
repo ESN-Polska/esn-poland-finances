@@ -17,6 +17,7 @@ import { assertYearOpenForMutation } from '../services/closedYearGuard';
 import { invalidateBudgetExecutionCache } from '../services/budgetExecutionCache';
 import { addIgnoredKsefNumber, hydrateLegacyKsefDocumentFromS3 } from '../services/ksefSyncService';
 import {
+  buildOcrCacheKey,
   runDocumentAttachmentOcr,
   signOcrJobToken,
   verifyOcrJobToken
@@ -24,6 +25,7 @@ import {
 import {
   cleanupRemovedAttachmentsFromS3,
   cleanupUnreferencedAttachmentsFromS3,
+  documentContainsS3Key,
   inboxItemContainsS3Key,
   isS3KeyUploadedByUser
 } from '../services/attachmentCleanup';
@@ -45,7 +47,7 @@ const S3_BUCKET_MEDIA = process.env.S3_BUCKET_MEDIA || `${PROJECT}-media`;
 
 const DDB_TABLES = {
   documents: process.env.DDB_TABLE_accounting_documents || `${PROJECT}-${STAGE}-accounting_documents`,
-  documentInbox: process.env.DDB_TABLE_document_inbox,
+  documentInbox: process.env.DDB_TABLE_document_inbox || `${PROJECT}-${STAGE}-document_inbox`,
   requests: process.env.DDB_TABLE_financial_requests,
   transactions: process.env.DDB_TABLE_cashflow_transactions || `${PROJECT}-${STAGE}-cashflow_transactions`,
   subledgers: process.env.DDB_TABLE_financial_subledgers || `${PROJECT}-${STAGE}-financial_subledgers`,
@@ -357,9 +359,19 @@ class AccountingDocumentsRC extends ResourceController {
       }
     }
 
-    const matchedAtt = existingDoc?.attachments?.find(
-      (a) => (s3Key && a.s3Key === s3Key) || (fileId && a.fileId === fileId)
-    );
+    const attByS3Key = s3Key
+      ? existingDoc?.attachments?.find((a) => a.s3Key === s3Key)
+      : undefined;
+    const attByFileId = fileId
+      ? existingDoc?.attachments?.find((a) => a.fileId === fileId)
+      : undefined;
+
+    if (s3Key && fileId && attByFileId && attByFileId.s3Key && attByFileId.s3Key !== s3Key) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden - fileId does not match the provided s3Key');
+    }
+
+    const matchedAtt = s3Key ? attByS3Key : attByFileId;
     const resolvedS3Key = s3Key || matchedAtt?.s3Key || '';
     if (!resolvedS3Key) {
       this.returnStatusCode = 400;
@@ -407,13 +419,19 @@ class AccountingDocumentsRC extends ResourceController {
       verifiedJobId = extracted;
     }
 
+    if (existingDoc && matchedAtt && matchesExistingAttachment && (forceRefresh || !matchedAtt.ocrS3Key)) {
+      assertYearOpenForMutation(this.configurations, existingDoc.year, (s) => {
+        this.returnStatusCode = s;
+      });
+    }
+
     const ocrResult = await runDocumentAttachmentOcr({
       bucket: S3_BUCKET_MEDIA,
       s3Key: resolvedS3Key,
       fileId: fileId || matchedAtt?.fileId,
       fileName: fileName || matchedAtt?.fileName || matchedAtt?.name,
       contentType: contentType || matchedAtt?.contentType,
-      existingOcrS3Key: matchedAtt?.ocrS3Key,
+      existingOcrS3Key: matchesExistingAttachment ? matchedAtt?.ocrS3Key : undefined,
       forceRefresh,
       jobId: verifiedJobId,
       // Keep well below API Gateway HTTP API's 30s integration timeout; client resumes with signed jobId
@@ -428,16 +446,105 @@ class AccountingDocumentsRC extends ResourceController {
       !ocrResult.inProgress &&
       existingDoc &&
       matchedAtt &&
+      matchesExistingAttachment &&
       ocrResult.ocrS3Key &&
       matchedAtt.ocrS3Key !== ocrResult.ocrS3Key
     ) {
-      assertYearOpenForMutation(this.configurations, existingDoc.year);
+      assertYearOpenForMutation(this.configurations, existingDoc.year, (s) => {
+        this.returnStatusCode = s;
+      });
       matchedAtt.ocrS3Key = ocrResult.ocrS3Key;
       existingDoc.updatedAt = new Date().toISOString();
       await ddb.put({ TableName: DDB_TABLES.documents, Item: existingDoc }).catch(() => {});
     }
 
     return ocrResult;
+  }
+
+  private async assertValidIncomingDocumentKeys(
+    doc: DocumentRecord,
+    existingDoc: DocumentRecord | null
+  ): Promise<void> {
+    const canAttachAnyStageKey = Boolean(this.user?.isAdministrator || this.user?.isManager);
+    const callerUserId = this.user?.userId || '';
+    let cachedInboxItems: any[] | null = null;
+    const inboxContainsKey = async (key: string): Promise<boolean> => {
+      if (!DDB_TABLES.documentInbox) return false;
+      const hintInboxId = String((this.body as any)?.inboxId || (this.body as any)?.sourceInboxId || '').trim();
+      if (hintInboxId) {
+        const hinted = await ddb
+          .get({ TableName: DDB_TABLES.documentInbox, Key: { id: hintInboxId } })
+          .catch(() => null);
+        if (hinted && inboxItemContainsS3Key(hinted, key)) return true;
+      }
+      if (!cachedInboxItems) {
+        cachedInboxItems = await ddb
+          .scan({ TableName: DDB_TABLES.documentInbox })
+          .catch(() => []);
+      }
+      return (cachedInboxItems || []).some((item) => inboxItemContainsS3Key(item, key));
+    };
+
+    const assertPrimaryKey = async (rawKey: string | undefined): Promise<string> => {
+      const trimmed = String(rawKey || '').trim();
+      if (!trimmed) return '';
+      if (trimmed.includes('..') || trimmed.includes('\\')) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - invalid attachment s3Key');
+      }
+      const key = trimmed.replace(/^\/+/, '');
+      if (existingDoc && (documentContainsS3Key(existingDoc, trimmed) || documentContainsS3Key(existingDoc, key))) {
+        return key;
+      }
+      if (!key.startsWith(`documents/${STAGE}/`)) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - invalid attachment s3Key');
+      }
+      const uploadedByCaller = Boolean(callerUserId && isS3KeyUploadedByUser(key, STAGE, callerUserId));
+      if (!canAttachAnyStageKey && !uploadedByCaller && !(await inboxContainsKey(key))) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - attachment key does not belong to the authenticated user or document inbox');
+      }
+      return key;
+    };
+
+    if (doc.ksefXmlS3Key) {
+      await assertPrimaryKey(doc.ksefXmlS3Key);
+    }
+
+    for (const att of doc.attachments || []) {
+      const cleanS3Key = await assertPrimaryKey(att?.s3Key);
+      const rawOcrKey = String(att?.ocrS3Key || '').trim();
+      if (!rawOcrKey) continue;
+      if (rawOcrKey.includes('..') || rawOcrKey.includes('\\')) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - invalid OCR cache s3Key');
+      }
+      const cleanOcrKey = rawOcrKey.replace(/^\/+/, '');
+      if (
+        existingDoc &&
+        (documentContainsS3Key(existingDoc, rawOcrKey) || documentContainsS3Key(existingDoc, cleanOcrKey))
+      ) {
+        continue;
+      }
+      const isExistingReceiptS3Key = Boolean(
+        cleanS3Key &&
+          cleanS3Key.startsWith(`receipts/${STAGE}/`) &&
+          existingDoc &&
+          documentContainsS3Key(existingDoc, cleanS3Key)
+      );
+      const allowedOcrPrefix =
+        cleanOcrKey.startsWith(`ocr-cache/documents/${STAGE}/`) ||
+        (isExistingReceiptS3Key && cleanOcrKey.startsWith(`ocr-cache/receipts/${STAGE}/`));
+      if (!allowedOcrPrefix) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - invalid OCR cache s3Key');
+      }
+      if (cleanS3Key && cleanOcrKey !== buildOcrCacheKey(cleanS3Key)) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - OCR cache s3Key does not match attachment s3Key');
+      }
+    }
   }
 
   protected async putResource(): Promise<any> {
@@ -476,7 +583,9 @@ class AccountingDocumentsRC extends ResourceController {
       throw new HandledError(`Validation errors: ${errors.join('; ')}`);
     }
 
-    assertYearOpenForMutation(this.configurations, doc.year);
+    assertYearOpenForMutation(this.configurations, doc.year, (s) => {
+      this.returnStatusCode = s;
+    });
 
     const existing = await ddb.get({
       TableName: DDB_TABLES.documents,
@@ -484,8 +593,12 @@ class AccountingDocumentsRC extends ResourceController {
     }).catch(() => null);
     const existingDoc = existing ? new DocumentRecord(existing) : null;
     if (existingDoc?.year && existingDoc.year !== doc.year) {
-      assertYearOpenForMutation(this.configurations, existingDoc.year);
+      assertYearOpenForMutation(this.configurations, existingDoc.year, (s) => {
+        this.returnStatusCode = s;
+      });
     }
+
+    await this.assertValidIncomingDocumentKeys(doc, existingDoc);
 
     const manualRateOverride =
       Boolean(this.body?.manualExchangeRate) ||
@@ -579,8 +692,8 @@ class AccountingDocumentsRC extends ResourceController {
 
     await Promise.all([
       syncDocumentToTransactions(ddb, DDB_TABLES, existingDoc, doc, this.configurations),
-      syncDocumentToAdvances(ddb, DDB_TABLES, existingDoc, doc),
-      syncDocumentToDelegations(ddb, DDB_TABLES, existingDoc, doc),
+      syncDocumentToAdvances(ddb, DDB_TABLES, existingDoc, doc, this.configurations),
+      syncDocumentToDelegations(ddb, DDB_TABLES, existingDoc, doc, this.configurations),
       syncDocumentToCompensations(ddb, DDB_TABLES, existingDoc, doc, {
         configurations: this.configurations
       })
@@ -622,7 +735,9 @@ class AccountingDocumentsRC extends ResourceController {
     }).catch(() => null);
 
     if (existing?.year) {
-      assertYearOpenForMutation(this.configurations, existing.year);
+      assertYearOpenForMutation(this.configurations, existing.year, (s) => {
+        this.returnStatusCode = s;
+      });
     }
 
     if (existing) {
@@ -654,8 +769,8 @@ class AccountingDocumentsRC extends ResourceController {
       const deletedDoc = new DocumentRecord(existing);
       await Promise.all([
         syncDocumentToTransactions(ddb, DDB_TABLES, deletedDoc, null, this.configurations),
-        syncDocumentToAdvances(ddb, DDB_TABLES, deletedDoc, null),
-        syncDocumentToDelegations(ddb, DDB_TABLES, deletedDoc, null)
+        syncDocumentToAdvances(ddb, DDB_TABLES, deletedDoc, null, this.configurations),
+        syncDocumentToDelegations(ddb, DDB_TABLES, deletedDoc, null, this.configurations)
       ]);
       await invalidateBudgetExecutionCache(ddb, DDB_TABLES, this.getDocumentAffectedYears(deletedDoc));
     }

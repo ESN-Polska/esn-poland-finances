@@ -268,20 +268,9 @@ class FinancialSubledgersRC extends ResourceController {
           this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
           this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
           this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-          this.user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
           this.user.hasPermission(AppPermission.FINANCES.TRANSACTIONS))
     );
-    const canDocs = Boolean(
-      this.user &&
-        (this.hasFullDocumentView() ||
-          this.user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
-          this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
-          this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
-          this.user.hasPermission(AppPermission.FINANCES.LINKS) ||
-          this.user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
-          this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
-          this.user.hasPermission(AppPermission.FINANCES.ADVANCES))
-    );
+    const canDocs = this.hasFullDocumentView();
     const fullDocView = this.hasFullDocumentView();
     const canAdvances = Boolean(
       this.user &&
@@ -291,7 +280,6 @@ class FinancialSubledgersRC extends ResourceController {
           this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
           this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
           this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-          this.user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
           this.user.hasPermission(AppPermission.FINANCES.ADVANCES))
     );
 
@@ -1508,9 +1496,13 @@ class FinancialSubledgersRC extends ResourceController {
       : null;
 
     if (record.subledgerType !== 'section_profile') {
-      assertYearOpenForMutation(this.configurations, Number(record.year || existing?.year));
+      assertYearOpenForMutation(this.configurations, Number(record.year || existing?.year), (s) => {
+        this.returnStatusCode = s;
+      });
       if (existing?.year && record.year && Number(existing.year) !== Number(record.year)) {
-        assertYearOpenForMutation(this.configurations, Number(existing.year));
+        assertYearOpenForMutation(this.configurations, Number(existing.year), (s) => {
+          this.returnStatusCode = s;
+        });
       }
     }
 
@@ -1608,7 +1600,7 @@ class FinancialSubledgersRC extends ResourceController {
         TableName: DDB_TABLES.subledgers,
         Item: plainDel
       });
-      await syncDelegationToTransaction(ddb, DDB_TABLES, prevDel, del);
+      await syncDelegationToTransaction(ddb, DDB_TABLES, prevDel, del, this.configurations);
       const delYear = Number(plainDel.year);
       const prevDelYear = Number(prevDel?.year);
       await invalidateBudgetExecutionCache(ddb, DDB_TABLES, [
@@ -1651,7 +1643,8 @@ class FinancialSubledgersRC extends ResourceController {
         ddb,
         DDB_TABLES,
         existing && existing.subledgerType === 'advances' ? new AdvanceRecord(existing) : null,
-        new AdvanceRecord(itemToSave)
+        new AdvanceRecord(itemToSave),
+        this.configurations
       );
       const advYear = Number(itemToSave.year);
       const prevAdvYear = Number(existing?.year);
@@ -1946,7 +1939,9 @@ class FinancialSubledgersRC extends ResourceController {
     }).catch(() => null);
 
     if (existing && existing.subledgerType !== 'section_profile') {
-      assertYearOpenForMutation(this.configurations, Number(existing.year));
+      assertYearOpenForMutation(this.configurations, Number(existing.year), (s) => {
+        this.returnStatusCode = s;
+      });
     }
 
     if (existing && existing.subledgerType === 'compensations') {
@@ -1973,13 +1968,13 @@ class FinancialSubledgersRC extends ResourceController {
     if (existing && existing.subledgerType === 'delegations') {
       const deletedDel = new DelegationRecord(existing);
       await Promise.all([
-        syncDelegationToTransaction(ddb, DDB_TABLES, deletedDel, null),
-        unlinkDeletedDelegationFromDocuments(ddb, DDB_TABLES, deletedDel)
+        syncDelegationToTransaction(ddb, DDB_TABLES, deletedDel, null, this.configurations),
+        unlinkDeletedDelegationFromDocuments(ddb, DDB_TABLES, deletedDel, this.configurations)
       ]);
     }
 
     if (existing && existing.subledgerType === 'advances') {
-      await syncAdvanceToTransactions(ddb, DDB_TABLES, new AdvanceRecord(existing), null);
+      await syncAdvanceToTransactions(ddb, DDB_TABLES, new AdvanceRecord(existing), null, this.configurations);
     }
 
     if (existing && existing.subledgerType === 'meeting_folders' && existing.year) {

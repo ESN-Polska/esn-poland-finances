@@ -32,6 +32,21 @@ export interface FinancesSyncTables {
   fiscalReports?: string;
 }
 
+export type FinancesSyncConfigurationsInput =
+  | Configurations
+  | { isYearClosed?: (yr: number) => boolean }
+  | { configurations?: Configurations | { isYearClosed?: (yr: number) => boolean } };
+
+function resolveSyncConfigurations(
+  input?: FinancesSyncConfigurationsInput
+): { isYearClosed?: (yr: number) => boolean } | undefined {
+  if (!input) return undefined;
+  if (typeof input === 'object' && 'configurations' in input) {
+    return input.configurations;
+  }
+  return input as { isYearClosed?: (yr: number) => boolean };
+}
+
 export function recomputeDocumentPaymentState(doc: DocumentRecord): DocumentRecord {
   const summary = computeDocumentPaymentSummary(doc);
   doc.compensatedAmount = summary.compensatedAmount;
@@ -164,8 +179,10 @@ export async function syncDelegationToTransaction(
   ddb: DynamoDB,
   tables: FinancesSyncTables,
   prevDel: DelegationRecord | null,
-  nextDel: DelegationRecord | null
+  nextDel: DelegationRecord | null,
+  configurations?: FinancesSyncConfigurationsInput
 ): Promise<void> {
+  const configs = resolveSyncConfigurations(configurations);
   const delId = nextDel?.id || prevDel?.id;
   if (!delId) return;
 
@@ -177,6 +194,7 @@ export async function syncDelegationToTransaction(
   for (const txId of Array.from(affectedTxIds)) {
     const rawTx = await ddb.get({ TableName: tables.transactions, Key: { id: txId } }).catch(() => null);
     if (!rawTx) continue;
+    if (rawTx.year && configs?.isYearClosed?.(Number(rawTx.year))) continue;
 
     const tx = new BankTransactionRecord(rawTx);
     const filtered = (tx.settlements || []).filter(
@@ -291,15 +309,17 @@ export async function validateTransactionSyncTargetYears(
   tables: FinancesSyncTables,
   prevTx: BankTransactionRecord | null,
   nextTx: BankTransactionRecord | null,
-  configurations?: Configurations
+  configurations?: FinancesSyncConfigurationsInput,
+  onStatusCode?: (status: number) => void
 ): Promise<void> {
-  if (!configurations) return;
+  const configs = resolveSyncConfigurations(configurations);
+  if (!configs) return;
   const { affectedTxIds } = getPairedTransactionTargets(prevTx, nextTx);
   for (const otherId of Array.from(affectedTxIds)) {
     const rawOther = await ddb.get({ TableName: tables.transactions, Key: { id: otherId } }).catch(() => null);
     if (!rawOther) continue;
     const otherTx = new BankTransactionRecord(rawOther);
-    assertYearOpenForMutation(configurations, otherTx.year);
+    assertYearOpenForMutation(configs, otherTx.year, onStatusCode);
   }
 }
 
@@ -312,8 +332,9 @@ export async function syncTransactionToTargets(
   tables: FinancesSyncTables,
   prevTx: BankTransactionRecord | null,
   nextTx: BankTransactionRecord | null,
-  configurations?: Configurations
+  configurations?: FinancesSyncConfigurationsInput
 ): Promise<void> {
+  const configs = resolveSyncConfigurations(configurations);
   const txId = nextTx?.id || prevTx?.id;
   if (!txId) return;
 
@@ -344,6 +365,7 @@ export async function syncTransactionToTargets(
   for (const docId of Array.from(affectedDocIds)) {
     const rawDoc = await ddb.get({ TableName: tables.documents, Key: { id: docId } }).catch(() => null);
     if (!rawDoc) continue;
+    if (rawDoc.year && configs?.isYearClosed?.(Number(rawDoc.year))) continue;
 
     const prevDocSnapshot = new DocumentRecord(rawDoc);
     const doc = new DocumentRecord(rawDoc);
@@ -400,15 +422,21 @@ export async function syncTransactionToTargets(
     }
 
     if (convertedFromAdvance) {
-      await syncDocumentToAdvances(ddb, tables, prevDocSnapshot, doc);
+      await syncDocumentToAdvances(ddb, tables, prevDocSnapshot, doc, configs);
     }
     if (convertedFromDelegation) {
-      await syncDocumentToDelegations(ddb, tables, prevDocSnapshot, doc);
+      await syncDocumentToDelegations(ddb, tables, prevDocSnapshot, doc, configs);
     }
   }
 
   if (affectedGroupSeeds.size > 0) {
-    await recomputeCorrectionGroupsForSeeds(ddb, tables, Array.from(affectedGroupSeeds));
+    await recomputeCorrectionGroupsForSeeds(
+      ddb,
+      tables,
+      Array.from(affectedGroupSeeds),
+      undefined,
+      configs as Configurations | undefined
+    );
   }
 
   // 2. Sync Delegations
@@ -430,6 +458,7 @@ export async function syncTransactionToTargets(
   for (const delId of Array.from(affectedDelIds)) {
     const rawDel = await ddb.get({ TableName: tables.subledgers, Key: { id: delId } }).catch(() => null);
     if (!rawDel || rawDel.subledgerType !== 'delegations') continue;
+    if (rawDel.year && configs?.isYearClosed?.(Number(rawDel.year))) continue;
 
     const previousPayoutTxId = rawDel.payoutTxId || '';
     if (nextDelIds.has(delId)) {
@@ -439,7 +468,7 @@ export async function syncTransactionToTargets(
         const oldTxRaw = await ddb
           .get({ TableName: tables.transactions, Key: { id: previousPayoutTxId } })
           .catch(() => null);
-        if (oldTxRaw) {
+        if (oldTxRaw && !(oldTxRaw.year && configs?.isYearClosed?.(Number(oldTxRaw.year)))) {
           const oldTx = new BankTransactionRecord(oldTxRaw);
           oldTx.settlements = (oldTx.settlements || []).filter(
             (s) => !(s.targetType === 'DELEGATION' && s.targetId === delId)
@@ -486,6 +515,7 @@ export async function syncTransactionToTargets(
   for (const advId of Array.from(affectedAdvIds)) {
     const rawAdv = await ddb.get({ TableName: tables.subledgers, Key: { id: advId } }).catch(() => null);
     if (!rawAdv || rawAdv.subledgerType !== 'advances') continue;
+    if (rawAdv.year && configs?.isYearClosed?.(Number(rawAdv.year))) continue;
 
     const adv = new AdvanceRecord(rawAdv);
     const activeSettlement = nextAdvSettlements.get(advId);
@@ -506,7 +536,14 @@ export async function syncTransactionToTargets(
 
       const prevTxToClear = assignAsSettlement ? adv.settlementTxId : adv.payoutTxId;
       if (prevTxToClear && prevTxToClear !== txId) {
-        await removeAdvanceSettlementFromTx(ddb, tables.transactions, prevTxToClear, advId, assignAsSettlement ? 'set_adv_set_' : 'set_adv_out_');
+        await removeAdvanceSettlementFromTx(
+          ddb,
+          tables.transactions,
+          prevTxToClear,
+          advId,
+          assignAsSettlement ? 'set_adv_set_' : 'set_adv_out_',
+          configs
+        );
       }
 
       if (assignAsSettlement) {
@@ -615,6 +652,7 @@ export async function syncTransactionToTargets(
       for (const [monthId, targetIds] of Array.from(targetsByMonth.entries())) {
         const rawReport = await ddb.get({ TableName: tables.fiscalReports, Key: { id: monthId } }).catch(() => null);
         if (!rawReport) continue;
+        if (rawReport.year && configs?.isYearClosed?.(Number(rawReport.year))) continue;
 
         const report = new FiscalMonthlyReport(rawReport);
         let monthlyLinked = [...(report.linkedTransactions || [])];
@@ -688,8 +726,8 @@ export async function syncTransactionToTargets(
 
     const link = nextPairedTxLinks.get(otherId);
     if (link && link.allocatedAmount > 0 && nextTx) {
-      if (configurations) {
-        assertYearOpenForMutation(configurations, otherTx.year);
+      if (configs) {
+        assertYearOpenForMutation(configs, otherTx.year);
       }
       const nextCurr = (nextTx.currency || 'PLN').toUpperCase();
       const otherCurr = (otherTx.currency || 'PLN').toUpperCase();
@@ -728,6 +766,7 @@ export async function syncTransactionToTargets(
 
     const hadReciprocalBefore = (otherTx.settlements || []).length !== filteredOtherSettlements.length || Boolean(link);
     if (!hadReciprocalBefore) continue;
+    if (otherTx.year && configs?.isYearClosed?.(Number(otherTx.year))) continue;
 
     const refreshedOther = new BankTransactionRecord({
       ...otherTx,
@@ -748,10 +787,12 @@ async function removeAdvanceSettlementFromTx(
   transactionsTable: string,
   txId: string,
   advId: string,
-  sidPrefix: string
+  sidPrefix: string,
+  configs?: { isYearClosed?: (yr: number) => boolean }
 ): Promise<void> {
   const oldTxRaw = await ddb.get({ TableName: transactionsTable, Key: { id: txId } }).catch(() => null);
   if (!oldTxRaw) return;
+  if (oldTxRaw.year && configs?.isYearClosed?.(Number(oldTxRaw.year))) return;
   const oldTx = new BankTransactionRecord(oldTxRaw);
   const filtered = (oldTx.settlements || []).filter(
     (s) => !(s.targetType === 'ADVANCE' && s.targetId === advId && (!sidPrefix || (s.settlementId || '').startsWith(sidPrefix) || !(s.settlementId || '').startsWith('set_adv_')))
@@ -776,8 +817,10 @@ export async function syncAdvanceToTransactions(
   ddb: DynamoDB,
   tables: FinancesSyncTables,
   prevAdv: AdvanceRecord | null,
-  nextAdv: AdvanceRecord | null
+  nextAdv: AdvanceRecord | null,
+  configurations?: FinancesSyncConfigurationsInput
 ): Promise<void> {
+  const configs = resolveSyncConfigurations(configurations);
   const advId = nextAdv?.id || prevAdv?.id;
   if (!advId) return;
 
@@ -791,6 +834,7 @@ export async function syncAdvanceToTransactions(
   for (const txId of Array.from(affectedTxIds)) {
     const rawTx = await ddb.get({ TableName: tables.transactions, Key: { id: txId } }).catch(() => null);
     if (!rawTx) continue;
+    if (rawTx.year && configs?.isYearClosed?.(Number(rawTx.year))) continue;
 
     const tx = new BankTransactionRecord(rawTx);
     const filtered = (tx.settlements || []).filter(
@@ -859,8 +903,10 @@ export async function syncFiscalToTransactions(
   ddb: DynamoDB,
   tables: FinancesSyncTables,
   prevReport: FiscalMonthlyReport | null,
-  nextReport: FiscalMonthlyReport | null
+  nextReport: FiscalMonthlyReport | null,
+  configurations?: FinancesSyncConfigurationsInput
 ): Promise<void> {
+  const configs = resolveSyncConfigurations(configurations);
   const reportId = nextReport?.id || prevReport?.id;
   if (!reportId) return;
 
@@ -918,6 +964,7 @@ export async function syncFiscalToTransactions(
   for (const txId of Array.from(affectedTxIds)) {
     const rawTx = await ddb.get({ TableName: tables.transactions, Key: { id: txId } }).catch(() => null);
     if (!rawTx) continue;
+    if (rawTx.year && configs?.isYearClosed?.(Number(rawTx.year))) continue;
 
     const tx = new BankTransactionRecord(rawTx);
     const filtered = (tx.settlements || []).filter((s) => {
@@ -1038,8 +1085,10 @@ export async function syncDocumentToAdvances(
   ddb: DynamoDB,
   tables: FinancesSyncTables,
   prevDoc: DocumentRecord | null,
-  nextDoc: DocumentRecord | null
+  nextDoc: DocumentRecord | null,
+  configurations?: FinancesSyncConfigurationsInput
 ): Promise<void> {
+  const configs = resolveSyncConfigurations(configurations);
   const affectedAdvIds = new Set<string>();
   const prevAdvId = prevDoc?.paymentOrigin === 'ADVANCE' ? (prevDoc.linkedAdvanceId || prevDoc.advanceId) : '';
   const nextAdvId = nextDoc?.paymentOrigin === 'ADVANCE' ? (nextDoc.linkedAdvanceId || nextDoc.advanceId) : '';
@@ -1050,6 +1099,7 @@ export async function syncDocumentToAdvances(
   for (const advId of Array.from(affectedAdvIds)) {
     const rawAdv = await ddb.get({ TableName: tables.subledgers, Key: { id: advId } }).catch(() => null);
     if (!rawAdv || rawAdv.subledgerType !== 'advances') continue;
+    if (rawAdv.year && configs?.isYearClosed?.(Number(rawAdv.year))) continue;
 
     const adv = new AdvanceRecord(rawAdv);
     let fallbackRate = 1;
@@ -1150,8 +1200,10 @@ export async function syncDocumentToDelegations(
   ddb: DynamoDB,
   tables: FinancesSyncTables,
   prevDoc: DocumentRecord | null,
-  nextDoc: DocumentRecord | null
+  nextDoc: DocumentRecord | null,
+  configurations?: FinancesSyncConfigurationsInput
 ): Promise<void> {
+  const configs = resolveSyncConfigurations(configurations);
   const affectedDelIds = new Set<string>();
   const prevDelId = prevDoc?.paymentOrigin === 'DELEGATION' ? (prevDoc.linkedDelegationId || prevDoc.delegationId) : '';
   const nextDelId = nextDoc?.paymentOrigin === 'DELEGATION' ? (nextDoc.linkedDelegationId || nextDoc.delegationId) : '';
@@ -1162,6 +1214,7 @@ export async function syncDocumentToDelegations(
   for (const delId of Array.from(affectedDelIds)) {
     const rawDel = await ddb.get({ TableName: tables.subledgers, Key: { id: delId } }).catch(() => null);
     if (!rawDel || rawDel.subledgerType !== 'delegations') continue;
+    if (rawDel.year && configs?.isYearClosed?.(Number(rawDel.year))) continue;
 
     const del = new DelegationRecord(rawDel);
     const docMap = await queryDocumentsMapForYears(ddb, tables, [
@@ -1211,8 +1264,10 @@ export async function syncDocumentToDelegations(
 export async function unlinkDeletedDelegationFromDocuments(
   ddb: DynamoDB,
   tables: FinancesSyncTables,
-  deletedDel: DelegationRecord | null
+  deletedDel: DelegationRecord | null,
+  configurations?: FinancesSyncConfigurationsInput
 ): Promise<void> {
+  const configs = resolveSyncConfigurations(configurations);
   if (!deletedDel?.id) return;
   const delId = deletedDel.id;
   const docMap = await queryDocumentsMapForYears(ddb, tables, [
@@ -1238,6 +1293,7 @@ export async function unlinkDeletedDelegationFromDocuments(
   }
 
   for (const doc of Array.from(affectedDocs.values())) {
+    if (doc.year && configs?.isYearClosed?.(Number(doc.year))) continue;
     if (doc.paymentOrigin === 'DELEGATION' && (doc.linkedDelegationId === delId || doc.delegationId === delId)) {
       doc.paymentOrigin = 'TRANSACTIONS';
       doc.delegationId = '';
@@ -1329,7 +1385,8 @@ export async function recomputeCorrectionGroupsForSeeds(
   tables: FinancesSyncTables,
   seedIds: string[],
   preloaded?: Map<string, DocumentRecord>,
-  configurations?: Configurations
+  configurations?: Configurations,
+  onStatusCode?: (status: number) => void
 ): Promise<Map<string, DocumentRecord>> {
   const cache = new Map<string, DocumentRecord>(preloaded || []);
   const loadDoc = async (id: string): Promise<DocumentRecord | null> => {
@@ -1379,7 +1436,7 @@ export async function recomputeCorrectionGroupsForSeeds(
     if (membersList.length <= 1) {
       for (const singleton of membersList) {
         if (singleton.correctionGroupId || (singleton.correctionGroupMembers?.length || 0) > 0) {
-          if (configurations) assertYearOpenForMutation(configurations, singleton.year);
+          if (configurations) assertYearOpenForMutation(configurations, singleton.year, onStatusCode);
           singleton.correctionGroupId = '';
           singleton.correctionGroupMembers = [];
           singleton.groupTargetGrossAmount = undefined;
@@ -1397,7 +1454,7 @@ export async function recomputeCorrectionGroupsForSeeds(
 
     if (configurations) {
       for (const m of membersList) {
-        assertYearOpenForMutation(configurations, m.year);
+        assertYearOpenForMutation(configurations, m.year, onStatusCode);
       }
     }
 
@@ -1463,12 +1520,13 @@ export async function syncDocumentRelations(
   tables: FinancesSyncTables,
   prevDoc: DocumentRecord | null,
   nextDoc: DocumentRecord | null,
-  options?: { configurations?: Configurations }
+  options?: { configurations?: Configurations; onStatusCode?: (status: number) => void }
 ): Promise<DocumentRecord | null> {
   const docId = nextDoc?.id || prevDoc?.id;
   if (!docId) return nextDoc;
 
   const configs = options?.configurations;
+  const onStatusCode = options?.onStatusCode;
   const cache = new Map<string, DocumentRecord>();
   if (nextDoc) {
     cache.set(nextDoc.id, nextDoc);
@@ -1496,8 +1554,8 @@ export async function syncDocumentRelations(
       const targetDoc = await loadDoc(tid);
       if (!targetDoc) continue;
       if (configs) {
-        assertYearOpenForMutation(configs, nextDoc.year);
-        assertYearOpenForMutation(configs, targetDoc.year);
+        assertYearOpenForMutation(configs, nextDoc.year, onStatusCode);
+        assertYearOpenForMutation(configs, targetDoc.year, onStatusCode);
       }
       if (rel.role === 'CORRECTION_OF') {
         const hasCycle = await wouldCreateCorrectionCycle(nextDoc.id, tid, loadDoc);
@@ -1541,7 +1599,7 @@ export async function syncDocumentRelations(
     if (!neighbor) continue;
 
     if (configs) {
-      assertYearOpenForMutation(configs, neighbor.year);
+      assertYearOpenForMutation(configs, neighbor.year, onStatusCode);
     }
 
     const filtered = (neighbor.documentRelations || []).filter((r) => r.targetDocId !== docId);
@@ -1579,7 +1637,7 @@ export async function syncDocumentRelations(
   }
 
   const groupSeeds = Array.from(new Set([docId, ...Array.from(affectedNeighborIds)]));
-  const updatedCache = await recomputeCorrectionGroupsForSeeds(ddb, tables, groupSeeds, cache, configs);
+  const updatedCache = await recomputeCorrectionGroupsForSeeds(ddb, tables, groupSeeds, cache, configs, onStatusCode);
   return nextDoc ? updatedCache.get(nextDoc.id) || nextDoc : null;
 }
 
@@ -1592,15 +1650,16 @@ export async function syncCompensationToDocuments(
   tables: FinancesSyncTables,
   prevComp: DocumentCompensationRecord | null,
   nextComp: DocumentCompensationRecord | null,
-  options?: { configurations?: Configurations }
+  options?: { configurations?: Configurations; onStatusCode?: (status: number) => void }
 ): Promise<void> {
   const compId = nextComp?.id || prevComp?.id;
   if (!compId) return;
 
   const configs = options?.configurations;
+  const onStatusCode = options?.onStatusCode;
   if (configs) {
-    if (prevComp?.year) assertYearOpenForMutation(configs, prevComp.year);
-    if (nextComp?.year) assertYearOpenForMutation(configs, nextComp.year);
+    if (prevComp?.year) assertYearOpenForMutation(configs, prevComp.year, onStatusCode);
+    if (nextComp?.year) assertYearOpenForMutation(configs, nextComp.year, onStatusCode);
   }
 
   const affectedDocIds = new Set<string>();
@@ -1639,7 +1698,7 @@ export async function syncCompensationToDocuments(
     if (!rawDoc) continue;
     const doc = new DocumentRecord(rawDoc);
     if (configs) {
-      assertYearOpenForMutation(configs, doc.year);
+      assertYearOpenForMutation(configs, doc.year, onStatusCode);
     }
     if (nextComp && (nextCostMap.has(docId) || nextRevMap.has(docId))) {
       if (doc.originalCurrency || (doc.currency || 'PLN').toUpperCase() !== (nextComp.currency || 'PLN').toUpperCase()) {
