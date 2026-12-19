@@ -42,6 +42,9 @@ class HandleSESNotifications extends GenericController {
           case 'Bounce':
             await this.handleBounce(message.bounce);
             break;
+          case 'Complaint':
+            await this.handleComplaint(message.complaint);
+            break;
           case 'Reject':
           case 'Rendering Failure':
           case 'DeliveryDelay':
@@ -72,6 +75,13 @@ class HandleSESNotifications extends GenericController {
 
   private async handleBounce(bounce: { bouncedRecipients: { action: string; emailAddress: string }[] }): Promise<void> {
     const emailsToBlock = (bounce?.bouncedRecipients ?? []).map(x => x.emailAddress);
+    for (const email of emailsToBlock) {
+      await this.putEmailInBlockList(email);
+    }
+  }
+
+  private async handleComplaint(complaint: { complainedRecipients?: { emailAddress: string }[] }): Promise<void> {
+    const emailsToBlock = (complaint?.complainedRecipients ?? []).map(x => x.emailAddress);
     for (const email of emailsToBlock) {
       await this.putEmailInBlockList(email);
     }

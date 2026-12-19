@@ -159,6 +159,7 @@ export class FinancesStateService {
       user.isManager ||
       user.isAuditor ||
       user.hasPermission(AppPermission.FINANCES.PARENT) ||
+      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       user.hasPermission(AppPermission.FINANCES.EXPORT)
     );
   }
@@ -294,11 +295,7 @@ export class FinancesStateService {
       case 'BUDGET':
         return user.hasPermission(AppPermission.FINANCES.BUDGET) || user.hasPermission(AppPermission.FINANCES.PARENT);
       case 'LINKS':
-        return (
-          user.hasPermission(AppPermission.FINANCES.LINKS) ||
-          user.hasPermission(AppPermission.FINANCES.BUDGET) ||
-          user.hasPermission(AppPermission.FINANCES.PARENT)
-        );
+        return user.hasPermission(AppPermission.FINANCES.LINKS) || user.hasPermission(AppPermission.FINANCES.PARENT);
       case 'DOCUMENTS':
         return user.hasPermission(AppPermission.FINANCES.DOCUMENTS) || user.hasPermission(AppPermission.FINANCES.PARENT);
       case 'FISCAL':
@@ -318,7 +315,7 @@ export class FinancesStateService {
       case 'DEPOSITS':
         return user.hasPermission(AppPermission.FINANCES.DEPOSITS) || user.hasPermission(AppPermission.FINANCES.PARENT);
       default:
-        return true;
+        return false;
     }
   }
 

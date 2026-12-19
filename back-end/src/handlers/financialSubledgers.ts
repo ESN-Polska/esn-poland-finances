@@ -34,6 +34,7 @@ import {
   buildPortalTabAccessSummary,
   canPreviewAllAssignedContexts,
   filterAccessiblePortalMeetings,
+  isSubBudgetVisibleInPortal,
   resolveAccessibleSections,
   userHasSectionAccess,
   userHasSubBudgetAccess
@@ -259,9 +260,27 @@ class FinancialSubledgersRC extends ResourceController {
   private async computeSummaryCounters(year: number): Promise<SummaryCountersResponse> {
     const todayIso = getWarsawTodayIso();
     const isGrossMode = this.configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
+    const canTxs = Boolean(
+      this.user &&
+        (this.user.isAdministrator ||
+          this.user.isManager ||
+          this.user.isAuditor ||
+          this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
+          this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
+          this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+          this.user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
+          this.user.hasPermission(AppPermission.FINANCES.TRANSACTIONS))
+    );
     const canDocs = Boolean(
       this.user &&
-        (this.hasFullDocumentView() || hasAnyFinancesReadPermission(this.user))
+        (this.hasFullDocumentView() ||
+          this.user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
+          this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
+          this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
+          this.user.hasPermission(AppPermission.FINANCES.LINKS) ||
+          this.user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
+          this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
+          this.user.hasPermission(AppPermission.FINANCES.ADVANCES))
     );
     const fullDocView = this.hasFullDocumentView();
     const canAdvances = Boolean(
@@ -272,19 +291,22 @@ class FinancialSubledgersRC extends ResourceController {
           this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
           this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
           this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+          this.user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
           this.user.hasPermission(AppPermission.FINANCES.ADVANCES))
     );
 
     const [rawTxs, rawDocs, rawAdvances] = await Promise.all([
-      ddb
-        .query({
-          TableName: DDB_TABLES.transactions,
-          IndexName: 'byYear',
-          KeyConditionExpression: '#yr = :year',
-          ExpressionAttributeNames: { '#yr': 'year' },
-          ExpressionAttributeValues: { ':year': year }
-        })
-        .catch(() => []),
+      canTxs
+        ? ddb
+            .query({
+              TableName: DDB_TABLES.transactions,
+              IndexName: 'byYear',
+              KeyConditionExpression: '#yr = :year',
+              ExpressionAttributeNames: { '#yr': 'year' },
+              ExpressionAttributeValues: { ':year': year }
+            })
+            .catch(() => [])
+        : Promise.resolve([]),
       canDocs
         ? ddb
             .query({
@@ -879,7 +901,11 @@ class FinancialSubledgersRC extends ResourceController {
         throw new HandledError('Sub-budget not found');
       }
       const meeting = new MeetingRecord(rawMeeting);
-      if (!allowPreviewAll && !userHasSubBudgetAccess(user, meeting, this.configurations)) {
+      if (
+        !allowPreviewAll &&
+        (!isSubBudgetVisibleInPortal(meeting, this.configurations) ||
+          !userHasSubBudgetAccess(user, meeting, this.configurations))
+      ) {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden - no access to this sub-budget');
       }
@@ -1296,10 +1322,16 @@ class FinancialSubledgersRC extends ResourceController {
       }
     }
 
+    const isClosedYearRecord = (yr: unknown): boolean => {
+      const y = Number(yr);
+      return Number.isFinite(y) && y > 0 && Boolean(this.configurations?.isYearClosed?.(y));
+    };
+
     const profileDeletes: string[] = [];
     const subledgerPuts: any[] = [];
     for (const item of allSubledgers || []) {
       if (!item?.id) continue;
+      if (item.subledgerType !== 'section_profile' && isClosedYearRecord(item.year)) continue;
       if (item.subledgerType === 'section_profile') {
         const matchesProfile =
           item.id === oldProfileId ||
@@ -1361,6 +1393,7 @@ class FinancialSubledgersRC extends ResourceController {
     const docPuts: any[] = [];
     for (const doc of allDocs || []) {
       if (!doc?.id || !Array.isArray(doc.codeAllocations)) continue;
+      if (isClosedYearRecord(doc.year)) continue;
       let docChanged = false;
       for (const alloc of doc.codeAllocations) {
         if (!alloc || (alloc.linkedCodeType && alloc.linkedCodeType !== 'SECTION_CODE')) continue;
@@ -1377,6 +1410,7 @@ class FinancialSubledgersRC extends ResourceController {
     const txPuts: any[] = [];
     for (const tx of allTxs || []) {
       if (!tx?.id) continue;
+      if (isClosedYearRecord(tx.year)) continue;
       let txChanged = this.replaceMatchingCodes(tx, ['directBudgetCode', 'directBudgetLineCode'], oldLower, newCode);
       if (Array.isArray(tx.directCodeSplits)) {
         for (const sp of tx.directCodeSplits) {
@@ -1405,6 +1439,7 @@ class FinancialSubledgersRC extends ResourceController {
     const fiscalPuts: any[] = [];
     for (const rep of allFiscal || []) {
       if (!rep?.id || !Array.isArray(rep.dailyReports)) continue;
+      if (isClosedYearRecord(rep.year)) continue;
       let repChanged = false;
       for (const dr of rep.dailyReports) {
         if (!dr) continue;
@@ -1853,7 +1888,8 @@ class FinancialSubledgersRC extends ResourceController {
           tables: DDB_TABLES,
           year: Number(record.year),
           renames,
-          excludeMeetingId: record.id
+          excludeMeetingId: record.id,
+          configurations: this.configurations
         });
       }
       const meetingYr = Number(record.year);

@@ -51,6 +51,8 @@ class BudgetsRC extends ResourceController {
     this.configurations = await loadConfigurationsAndApplyPermissions(ddb, DDB_TABLES.configurations, this.user);
 
     const httpMethod = getNormalizedHttpMethod(this.httpMethod, this.event);
+    const rawPath = (this.event as any)?.rawPath || (this.event as any)?.path || '';
+    const isExportPost = httpMethod === 'POST' && rawPath.endsWith('/export');
     const isReadMethod = httpMethod === 'GET';
 
     const canView =
@@ -59,6 +61,7 @@ class BudgetsRC extends ResourceController {
       this.user.isAuditor ||
       this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
       this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
+      this.user.hasPermission(AppPermission.FINANCES.EXPORT) ||
       this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
       this.user.hasPermission(AppPermission.FINANCES.LINKS) ||
@@ -68,15 +71,33 @@ class BudgetsRC extends ResourceController {
       this.user.hasPermission(AppPermission.FINANCES.ADVANCES) ||
       this.user.hasPermission(AppPermission.FINANCES.DELEGATIONS) ||
       this.user.hasPermission(AppPermission.FINANCES.DEPOSITS) ||
-      this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
-      this.user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS);
+      this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES);
 
     if (!canView) {
       this.returnStatusCode = 403;
       throw new HandledError('Forbidden - insufficient finances permissions');
     }
 
+    if (isExportPost) {
+      const canExport =
+        this.user.isAdministrator ||
+        this.user.isManager ||
+        this.user.isAuditor ||
+        this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
+        this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+        this.user.hasPermission(AppPermission.FINANCES.EXPORT);
+      if (!canExport) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - export permission required');
+      }
+      return;
+    }
+
     if (!isReadMethod) {
+      if (this.user.isAuditor && !hasFinancesWriteAccess(this.user)) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - auditor accounts cannot modify budgets');
+      }
       const canEdit =
         hasFinancesWriteAccess(this.user) ||
         (httpMethod === 'PUT' && this.hasConfigurationsFinancesWriteAccess());
@@ -93,11 +114,8 @@ class BudgetsRC extends ResourceController {
   }
 
   private hasConfigurationsFinancesWriteAccess(): boolean {
-    if (!this.user || this.user.isAuditorOnly) return false;
-    return (
-      this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
-      this.user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
-    );
+    if (!this.user || this.user.isAuditorOnly || this.user.isAuditor) return false;
+    return this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES);
   }
 
   protected async getResources(): Promise<any> {
@@ -134,6 +152,10 @@ class BudgetsRC extends ResourceController {
 
   protected async putResource(): Promise<any> {
     const rawPath = (this.event as any)?.rawPath || (this.event as any)?.path || '';
+    if (rawPath.endsWith('/export')) {
+      this.returnStatusCode = 405;
+      throw new HandledError('Method Not Allowed - use POST /budgets/{year}/export');
+    }
     const year = this.getYearParam();
     assertYearOpenForMutation(this.configurations, year);
 
@@ -230,16 +252,12 @@ class BudgetsRC extends ResourceController {
         throw new HandledError(`Budget for year ${year} not found`);
       }
       const existing = new AnnualBudget(existingData);
-      const isRevertToDraft = existing.status !== 'DRAFT' && budget.status === 'DRAFT';
       const isOpeningBalanceLockToggle =
         budget.status === existing.status &&
         JSON.stringify(budget.categories) === JSON.stringify(existing.categories) &&
         JSON.stringify(budget.outOfBudgetCodes || []) === JSON.stringify(existing.outOfBudgetCodes || []);
 
-      if (isRevertToDraft) {
-        existing.revertToDraft();
-        budget = existing;
-      } else if (isOpeningBalanceLockToggle) {
+      if (isOpeningBalanceLockToggle) {
         existing.openingBalances = {
           ...(existing.openingBalances || {}),
           isLocked: Boolean(budget.openingBalances?.isLocked),
@@ -315,7 +333,8 @@ class BudgetsRC extends ResourceController {
         tables: DDB_TABLES,
         year,
         renames: rawRenames,
-        excludeBudgetYear: year
+        excludeBudgetYear: year,
+        configurations: this.configurations
       });
     }
     await invalidateBudgetExecutionCache(

@@ -129,6 +129,18 @@ class CashflowTransactionsRC extends ResourceController {
     };
 
     if (exportAll) {
+      const canExportFinances = Boolean(
+        this.user?.isAdministrator ||
+          this.user?.isManager ||
+          this.user?.isAuditor ||
+          this.user?.hasPermission(AppPermission.FINANCES.PARENT) ||
+          this.user?.hasPermission(AppPermission.FINANCES.MANAGE) ||
+          this.user?.hasPermission(AppPermission.FINANCES.EXPORT)
+      );
+      if (!canExportFinances) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - FINANCES.EXPORT permission required');
+      }
       sortTxs(records);
       return this.filterTransactions(records, pagination.search || String(this.queryParams?.search || ''));
     }

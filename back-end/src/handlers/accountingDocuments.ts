@@ -16,14 +16,25 @@ import { getWarsawTodayIso, resolveNbpEurRateBeforeDate, resolveNbpRateBeforeDat
 import { assertYearOpenForMutation } from '../services/closedYearGuard';
 import { invalidateBudgetExecutionCache } from '../services/budgetExecutionCache';
 import { addIgnoredKsefNumber, hydrateLegacyKsefDocumentFromS3 } from '../services/ksefSyncService';
-import { runDocumentAttachmentOcr } from '../services/documentOcrService';
-import { cleanupRemovedAttachmentsFromS3, cleanupUnreferencedAttachmentsFromS3 } from '../services/attachmentCleanup';
+import {
+  runDocumentAttachmentOcr,
+  signOcrJobToken,
+  verifyOcrJobToken
+} from '../services/documentOcrService';
+import {
+  cleanupRemovedAttachmentsFromS3,
+  cleanupUnreferencedAttachmentsFromS3,
+  inboxItemContainsS3Key,
+  isS3KeyUploadedByUser
+} from '../services/attachmentCleanup';
 import {
   assertFinancesWriteAccess,
   getAuthenticatedUser,
   getNormalizedHttpMethod,
+  hasFinancesWriteAccess,
   loadConfigurationsAndApplyPermissions
 } from '../services/controllerAuth';
+import { getJwtSecret } from '../services/jwtAuth';
 import { paginateItems, parsePaginationParams } from '../utils/pagination';
 import { handleSetEntityFlag } from '../utils/flagUpdate';
 import { signS3GetUrl } from '../services/s3SignedUrls';
@@ -183,26 +194,19 @@ class AccountingDocumentsRC extends ResourceController {
       records = records.filter((d) => d.documentType === 'REVENUE');
     }
 
-    // One-time lazy recalculation of already-synced open-year KSeF XML docs for Rozliczenie charges/deposits
-    const pendingHydration = records.filter(
-      (r) =>
-        Boolean(r.ksefXmlS3Key) &&
-        !r.ksefSettlementChecked &&
-        r.status !== 'CANCELLED' &&
-        !this.configurations?.isYearClosed?.(r.year)
-    );
-    if (pendingHydration.length > 0) {
-      const BATCH_SIZE = 10;
-      for (let i = 0; i < pendingHydration.length; i += BATCH_SIZE) {
-        const batch = pendingHydration.slice(i, i + BATCH_SIZE);
-        await Promise.all(
-          batch.map((r) =>
-            hydrateLegacyKsefDocumentFromS3(r, { configurations: this.configurations }).catch(() => null)
-          )
-        );
-      }
-      const hydratedYears = pendingHydration.flatMap((r) => [r.year - 1, r.year, r.year + 1]);
-      await invalidateBudgetExecutionCache(ddb, DDB_TABLES, hydratedYears);
+    const canExportFinances =
+      Boolean(
+        this.user?.isAdministrator ||
+          this.user?.isManager ||
+          this.user?.isAuditor ||
+          this.user?.hasPermission(AppPermission.FINANCES.PARENT) ||
+          this.user?.hasPermission(AppPermission.FINANCES.MANAGE) ||
+          this.user?.hasPermission(AppPermission.FINANCES.EXPORT)
+      );
+
+    if (exportAll && !canExportFinances) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden - FINANCES.EXPORT permission required');
     }
 
     const sortDir = String(this.queryParams?.sortOrder || 'desc').toLowerCase() === 'asc' ? 'asc' : 'desc';
@@ -268,13 +272,16 @@ class AccountingDocumentsRC extends ResourceController {
       throw new HandledError('Forbidden - insufficient finances permissions');
     }
 
+    // Only permit explicit XML re-hydration writes when requested by a user with finances write access
     const forceRefresh = this.queryParams?.refreshXml === '1' || this.queryParams?.refreshXml === 'true';
-    const hydration = await hydrateLegacyKsefDocumentFromS3(record, {
-      configurations: this.configurations,
-      forceRefresh
-    }).catch(() => ({ record, updated: false }));
-    if (hydration?.updated) {
-      await invalidateBudgetExecutionCache(ddb, DDB_TABLES, this.getDocumentAffectedYears(record));
+    if (forceRefresh && this.user && hasFinancesWriteAccess(this.user) && !this.configurations?.isYearClosed?.(record.year)) {
+      const hydration = await hydrateLegacyKsefDocumentFromS3(record, {
+        configurations: this.configurations,
+        forceRefresh: true
+      }).catch(() => ({ record, updated: false }));
+      if (hydration?.updated) {
+        await invalidateBudgetExecutionCache(ddb, DDB_TABLES, this.getDocumentAffectedYears(record));
+      }
     }
 
     return this.signDocumentAttachments(record);
@@ -334,12 +341,13 @@ class AccountingDocumentsRC extends ResourceController {
 
   private async handleOcrRequest(): Promise<any> {
     const docId = String(this.body?.docId || '').trim();
+    const inboxId = String(this.body?.inboxId || '').trim();
     const s3Key = String(this.body?.s3Key || '').trim();
     const fileId = this.body?.fileId ? String(this.body.fileId).trim() : undefined;
     const fileName = this.body?.fileName ? String(this.body.fileName).trim() : undefined;
     const contentType = this.body?.contentType ? String(this.body.contentType).trim() : undefined;
     const forceRefresh = Boolean(this.body?.forceRefresh);
-    const jobId = this.body?.jobId ? String(this.body.jobId).trim() : undefined;
+    const rawJobToken = this.body?.jobId ? String(this.body.jobId).trim() : undefined;
 
     let existingDoc: DocumentRecord | null = null;
     if (docId) {
@@ -360,13 +368,43 @@ class AccountingDocumentsRC extends ResourceController {
     const allowedPrefix = `documents/${STAGE}/`;
     const allowedReceiptsPrefix = `receipts/${STAGE}/`;
     const matchesExistingAttachment = Boolean(matchedAtt && matchedAtt.s3Key === resolvedS3Key);
+
+    let matchesInboxAttachment = false;
+    if (!matchesExistingAttachment && inboxId && DDB_TABLES.documentInbox) {
+      const rawInbox = await ddb.get({ TableName: DDB_TABLES.documentInbox, Key: { id: inboxId } }).catch(() => null);
+      if (rawInbox && inboxItemContainsS3Key(rawInbox, resolvedS3Key)) {
+        matchesInboxAttachment = true;
+      }
+    }
+
+    const uploadedByCaller = Boolean(this.user?.userId && isS3KeyUploadedByUser(resolvedS3Key, STAGE, this.user.userId));
+    const hasFullRequestsView = Boolean(
+      this.user?.isAdministrator ||
+        this.user?.isManager ||
+        this.user?.hasPermission(AppPermission.REQUESTS.PARENT) ||
+        this.user?.hasPermission(AppPermission.REQUESTS.VIEW_ALL) ||
+        this.user?.hasPermission(AppPermission.REQUESTS.MANAGE)
+    );
+
     if (
       !matchesExistingAttachment &&
-      !resolvedS3Key.startsWith(allowedPrefix) &&
-      !resolvedS3Key.startsWith(allowedReceiptsPrefix)
+      !matchesInboxAttachment &&
+      !uploadedByCaller &&
+      !(hasFullRequestsView && (resolvedS3Key.startsWith(allowedPrefix) || resolvedS3Key.startsWith(allowedReceiptsPrefix)))
     ) {
       this.returnStatusCode = 403;
-      throw new HandledError('Forbidden - OCR key outside allowed stage folder');
+      throw new HandledError('Forbidden - OCR key must belong to a finance document, inbox item, or current user upload');
+    }
+
+    const hmacSecret = await getJwtSecret();
+    let verifiedJobId: string | undefined;
+    if (rawJobToken) {
+      const extracted = verifyOcrJobToken(rawJobToken, resolvedS3Key, hmacSecret);
+      if (!extracted) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - OCR jobId does not match the requested s3Key');
+      }
+      verifiedJobId = extracted;
     }
 
     const ocrResult = await runDocumentAttachmentOcr({
@@ -377,10 +415,14 @@ class AccountingDocumentsRC extends ResourceController {
       contentType: contentType || matchedAtt?.contentType,
       existingOcrS3Key: matchedAtt?.ocrS3Key,
       forceRefresh,
-      jobId,
-      // Keep well below API Gateway HTTP API's 30s integration timeout; client resumes with jobId
+      jobId: verifiedJobId,
+      // Keep well below API Gateway HTTP API's 30s integration timeout; client resumes with signed jobId
       maxAsyncWaitMs: 12000
     });
+
+    if (ocrResult.inProgress && ocrResult.jobId) {
+      ocrResult.jobId = signOcrJobToken(ocrResult.jobId, resolvedS3Key, hmacSecret);
+    }
 
     if (
       !ocrResult.inProgress &&
@@ -389,6 +431,7 @@ class AccountingDocumentsRC extends ResourceController {
       ocrResult.ocrS3Key &&
       matchedAtt.ocrS3Key !== ocrResult.ocrS3Key
     ) {
+      assertYearOpenForMutation(this.configurations, existingDoc.year);
       matchedAtt.ocrS3Key = ocrResult.ocrS3Key;
       existingDoc.updatedAt = new Date().toISOString();
       await ddb.put({ TableName: DDB_TABLES.documents, Item: existingDoc }).catch(() => {});
@@ -535,7 +578,7 @@ class AccountingDocumentsRC extends ResourceController {
     }
 
     await Promise.all([
-      syncDocumentToTransactions(ddb, DDB_TABLES, existingDoc, doc),
+      syncDocumentToTransactions(ddb, DDB_TABLES, existingDoc, doc, this.configurations),
       syncDocumentToAdvances(ddb, DDB_TABLES, existingDoc, doc),
       syncDocumentToDelegations(ddb, DDB_TABLES, existingDoc, doc),
       syncDocumentToCompensations(ddb, DDB_TABLES, existingDoc, doc, {
@@ -610,7 +653,7 @@ class AccountingDocumentsRC extends ResourceController {
     if (existing) {
       const deletedDoc = new DocumentRecord(existing);
       await Promise.all([
-        syncDocumentToTransactions(ddb, DDB_TABLES, deletedDoc, null),
+        syncDocumentToTransactions(ddb, DDB_TABLES, deletedDoc, null, this.configurations),
         syncDocumentToAdvances(ddb, DDB_TABLES, deletedDoc, null),
         syncDocumentToDelegations(ddb, DDB_TABLES, deletedDoc, null)
       ]);

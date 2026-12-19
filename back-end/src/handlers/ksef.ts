@@ -5,6 +5,8 @@ import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import {
   getAuthenticatedUser,
+  getNormalizedHttpMethod,
+  hasFinancesWriteAccess,
   loadConfigurationsAndApplyPermissions
 } from '../services/controllerAuth';
 import { KsefRateLimitError } from '../services/ksefClient';
@@ -49,17 +51,37 @@ class KsefRC extends ResourceController {
     });
     this.configurations = await loadConfigurationsAndApplyPermissions(ddb, DDB_TABLES.configurations, this.user);
 
+    const httpMethod = getNormalizedHttpMethod(this.httpMethod, this.event);
+    const isReadMethod = httpMethod === 'GET';
+
+    if (isReadMethod) {
+      const canReadStatus =
+        this.user.isAdministrator ||
+        this.user.isManager ||
+        this.user.isAuditor ||
+        hasFinancesWriteAccess(this.user) ||
+        this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
+        this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES);
+      if (!canReadStatus) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - insufficient permissions to read KSeF status');
+      }
+      return;
+    }
+
+    // Hard block auditors on all KSeF mutations unless they hold explicit finances write access
+    if (this.user.isAuditor && !hasFinancesWriteAccess(this.user)) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden - auditor accounts cannot modify KSeF settings or credentials');
+    }
+
     const canManage =
-      this.user.isAdministrator ||
-      this.user.isManager ||
-      this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
-      this.user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS);
+      hasFinancesWriteAccess(this.user) ||
+      (!this.user.isAuditorOnly && this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES));
 
     if (!canManage) {
       this.returnStatusCode = 403;
-      throw new HandledError('Forbidden - KSeF management requires finances or configurations permissions');
+      throw new HandledError('Forbidden - KSeF management requires finances or configurations.finances permissions');
     }
   }
 

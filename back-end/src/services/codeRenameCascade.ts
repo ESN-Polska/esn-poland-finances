@@ -225,15 +225,19 @@ export async function cascadeYearCodeRenames(params: {
   renames: CodeRenamePair[];
   excludeMeetingId?: string;
   excludeBudgetYear?: number;
+  configurations?: { isYearClosed?: (yr: number) => boolean };
 }): Promise<void> {
-  const { ddb, tables, year, excludeMeetingId, excludeBudgetYear } = params;
+  const { ddb, tables, year, excludeMeetingId, excludeBudgetYear, configurations } = params;
   const cleanRenames = normalizeCodeRenames(params.renames);
 
   if (cleanRenames.length === 0 || !Number.isFinite(year) || year < 1900) return;
+  if (configurations?.isYearClosed?.(year)) return;
 
   const now = new Date().toISOString();
   const subledgerTypes = ['meetings', 'transfers', 'delegations', 'advances', 'deposits'];
-  const docYears = [year - 1, year, year + 1].filter((y) => y > 1990);
+  const docYears = [year - 1, year, year + 1].filter(
+    (y) => y > 1990 && !configurations?.isYearClosed?.(y)
+  );
   const shouldUpdateBudgetRecord = Boolean(tables.budgets && excludeBudgetYear !== year);
 
   const [subledgerLists, docLists, txList, fiscalList, budgetRecord] = await Promise.all([

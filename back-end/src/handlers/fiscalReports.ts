@@ -93,7 +93,7 @@ class FiscalReportsRC extends ResourceController {
       }).catch(() => []);
 
       if (!items || items.length === 0) {
-        // Seed 12 months for this year
+        // Return computed 12-month default shells in memory without mutating DynamoDB on GET
         const seeded: FiscalMonthlyReport[] = [];
         for (let m = 1; m <= 12; m++) {
           const rep = new FiscalMonthlyReport({
@@ -107,12 +107,6 @@ class FiscalReportsRC extends ResourceController {
             netTotal: 0,
             dailyReports: []
           });
-          if (!this.configurations.isYearClosed(year)) {
-            await ddb.put({
-              TableName: DDB_TABLES.fiscalReports,
-              Item: rep
-            }).catch(() => {});
-          }
           seeded.push(rep);
         }
         return seeded;
@@ -223,6 +217,10 @@ class FiscalReportsRC extends ResourceController {
     }
 
     return this.signReportAttachment(report);
+  }
+
+  protected async deleteResources(): Promise<any> {
+    return this.deleteResource();
   }
 
   protected async deleteResource(): Promise<any> {

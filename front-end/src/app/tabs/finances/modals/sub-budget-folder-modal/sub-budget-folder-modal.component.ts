@@ -1,6 +1,7 @@
 import { Component, Input, OnInit, inject } from '@angular/core';
 import { LoadingController, ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
+import { AppPermission } from '@models/configurations.model';
 import { MeetingFolderRecord, SubBudgetKind } from '@models/subledgers.model';
 import { AppService } from '../../../../app.service';
 import { FinancesService } from '../../../../services/finances.service';
@@ -51,6 +52,16 @@ export class SubBudgetFolderModalComponent implements OnInit {
 
   public async save(): Promise<void> {
     if (this.saving) return;
+    const user = this.app.currentUser;
+    const canEdit = Boolean(
+      user &&
+        !user.isAuditorOnly &&
+        (user.isAdministrator ||
+          user.isManager ||
+          user.hasPermission(AppPermission.FINANCES.PARENT) ||
+          user.hasPermission(AppPermission.FINANCES.MANAGE))
+    );
+    if (!canEdit) return;
     const trimmedPl = (this.namePl || '').trim();
     const trimmedEn = (this.nameEn || '').trim();
 

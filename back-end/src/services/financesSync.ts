@@ -50,7 +50,8 @@ export async function syncDocumentToTransactions(
   ddb: DynamoDB,
   tables: FinancesSyncTables,
   prevDoc: DocumentRecord | null,
-  nextDoc: DocumentRecord | null
+  nextDoc: DocumentRecord | null,
+  configurations?: { isYearClosed?: (yr: number) => boolean }
 ): Promise<void> {
   const docId = nextDoc?.id || prevDoc?.id;
   if (!docId) return;
@@ -77,6 +78,10 @@ export async function syncDocumentToTransactions(
   for (const txId of Array.from(affectedTxIds)) {
     const rawTx = await ddb.get({ TableName: tables.transactions, Key: { id: txId } }).catch(() => null);
     if (!rawTx) continue;
+    if (rawTx.year && configurations?.isYearClosed?.(Number(rawTx.year))) {
+      // Never mutate bank transactions belonging to a closed financial year
+      continue;
+    }
 
     const tx = new BankTransactionRecord(rawTx);
     const prevSettlement = (tx.settlements || []).find(
