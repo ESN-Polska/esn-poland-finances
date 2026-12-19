@@ -284,40 +284,45 @@ export class FinancialRequest extends Resource {
     return this.status === 'DRAFT' || this.status === 'CHANGES_REQUESTED';
   }
 
-  isOwnedBy(user?: { userId?: string; nickname?: string; preferredUsername?: string; email?: string } | null): boolean {
+  isOwnedBy(user?: { userId?: string; nickname?: string; preferredUsername?: string; email?: string; isGuest?: boolean } | null): boolean {
     if (!user) return false;
     const clean = (val?: string) => (val || '').trim().toLowerCase();
     const reqUserId = clean(this.userId);
-    const reqNickname = clean(this.userNickname);
-    const reqPref = clean(this.userPreferredUsername);
-    const reqEmail = clean(this.userEmail);
-
-    const userCandidateIds = [
-      clean(user.userId),
-      clean(user.nickname),
-      clean(user.preferredUsername)
-    ].filter(Boolean);
-
-    if (userCandidateIds.length === 0 && !user.email) return false;
-
-    // Direct match against request's userId
-    if (reqUserId && userCandidateIds.includes(reqUserId)) {
+    const userId = clean(user.userId);
+    if (reqUserId && userId && reqUserId === userId) {
       return true;
     }
-    // Match against request's userNickname or userPreferredUsername
-    if (reqNickname && userCandidateIds.includes(reqNickname)) {
-      return true;
-    }
-    if (reqPref && userCandidateIds.includes(reqPref)) {
-      return true;
-    }
+
     // Match against request's userEmail if present (never cross-match guest accounts by email)
-    const isGuestBoundary = Boolean(this.isGuest || (user as any)?.isGuest);
+    const isGuestBoundary = Boolean(this.isGuest || user.isGuest);
+    const reqEmail = clean(this.userEmail);
     const userEmail = clean(user.email);
     if (!isGuestBoundary && reqEmail && userEmail && reqEmail === userEmail) {
       return true;
     }
     return false;
+  }
+
+  validate(): string[] {
+    const errors = super.validate();
+    if (this.currency !== 'PLN' && this.currency !== 'EUR') {
+      errors.push('currency');
+    }
+    for (const doc of this.documents || []) {
+      const docCurr = doc?.currency || 'PLN';
+      const isPlnOrEur = docCurr === 'PLN' || docCurr === 'EUR';
+      const isValidForeignReimbursement =
+        this.requestType === 'INVOICE_REIMBURSEMENT' &&
+        typeof docCurr === 'string' &&
+        /^[A-Z]{3}$/.test(docCurr) &&
+        typeof doc?.originalCurrency === 'string' &&
+        doc.originalCurrency.trim().length > 0 &&
+        Number(doc?.exchangeRate) > 0;
+      if (!isPlnOrEur && !isValidForeignReimbursement) {
+        errors.push('documents.currency');
+      }
+    }
+    return errors;
   }
 
   isEditableBy(user?: { userId?: string; nickname?: string; preferredUsername?: string; email?: string; isAdministrator?: boolean } | null): boolean {
@@ -365,7 +370,7 @@ export class FinancialRequest extends Resource {
     }
     if (this.documents && this.documents.length > 0) {
       const sum = this.documents
-        .filter((d) => (d.currency || 'PLN').toUpperCase() === 'PLN')
+        .filter((d) => (d.currency || 'PLN').toUpperCase() !== 'EUR')
         .reduce((acc, d) => acc + (Number(d.grossAmount) || 0), 0);
       return Math.round(sum * 100) / 100;
     }
@@ -391,7 +396,7 @@ export class FinancialRequest extends Resource {
   getVatAmountPLN(): number {
     if (!this.documents || this.documents.length === 0) return 0;
     const sum = this.documents
-      .filter((d) => (d.currency || 'PLN').toUpperCase() === 'PLN')
+      .filter((d) => (d.currency || 'PLN').toUpperCase() !== 'EUR')
       .reduce((acc, d) => acc + (Number(d.vatAmount) || 0), 0);
     return Math.round(sum * 100) / 100;
   }

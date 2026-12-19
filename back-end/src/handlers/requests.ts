@@ -247,8 +247,6 @@ class RequestsHandler extends ResourceController {
       if (!doc || typeof doc !== 'object') return doc;
       const cleaned = { ...doc };
       delete cleaned.payoutPaidOn;
-      delete cleaned.proofOfPaymentAttachment;
-      delete cleaned.proofOfPaymentAttachments;
       return cleaned;
     });
   }
@@ -471,8 +469,13 @@ class RequestsHandler extends ResourceController {
       user.hasPermission(AppPermission.REQUESTS.PAYOUTS);
 
     const rawUpdates = { ...(this.body || {}) };
-    await this.validateRequestPayload(rawUpdates);
+    await this.validateRequestPayload(rawUpdates, existing.requestType);
     const updatedStatus = rawUpdates.status || existing.status;
+
+    if (existing.status === 'DRAFT' && !isOwner && !user.isAdministrator) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Access denied');
+    }
 
     // Permission check: either owner modifying an editable request, a manager, or payout officer marking an APPROVED request as paid / partial payout
     const isPayoutOnlyActor = !canManage && canPayouts;
@@ -999,13 +1002,14 @@ class RequestsHandler extends ResourceController {
 
     const maxAmount = invitation.maxAmount ?? user.guestMaxAmount;
     if (maxAmount) {
-      let effectiveGrossPln = Number(requestPreview.totalGrossAmount || 0);
-      const isEur = String(requestPreview.currency || 'PLN').toUpperCase() === 'EUR';
-      if (isEur && effectiveGrossPln > 0) {
+      const plnPart = requestPreview.getGrossAmountPLN();
+      const eurPart = requestPreview.getGrossAmountEUR();
+      let effectiveGrossPln = plnPart;
+      if (eurPart > 0) {
         const todayIso = getWarsawTodayIso();
         const rateMap = await resolveNbpEurRatesForDates([todayIso]).catch(() => new Map());
         const eurRate = Number(rateMap.get(todayIso)?.rate) || 4.5;
-        effectiveGrossPln = Math.round(effectiveGrossPln * eurRate * 100) / 100;
+        effectiveGrossPln = Math.round((plnPart + eurPart * eurRate) * 100) / 100;
       }
       if (effectiveGrossPln > maxAmount) {
         this.returnStatusCode = 400;
@@ -1201,11 +1205,20 @@ class RequestsHandler extends ResourceController {
     return parts.map(p => encodeURIComponent(p)).join('/');
   }
 
-  private async validateRequestPayload(body: any): Promise<void> {
+  private async validateRequestPayload(body: any, existingRequestType?: string): Promise<void> {
     if (!body) return;
     const configs = await this.getConfigurations();
     const maxDocs = configs.requestsConfig?.maxDocumentsPerRequest ?? DEFAULT_REQUESTS_CONFIGURATIONS.maxDocumentsPerRequest;
     const maxFinancialAmount = configs.requestsConfig?.maxFinancialAmount ?? DEFAULT_REQUESTS_CONFIGURATIONS.maxFinancialAmount;
+
+    if (body.currency !== undefined && body.currency !== null && body.currency !== '') {
+      if (body.currency !== 'PLN' && body.currency !== 'EUR') {
+        this.returnStatusCode = 400;
+        throw new HandledError('Invalid request currency (expected PLN or EUR)');
+      }
+    }
+
+    const effectiveRequestType = body.requestType || existingRequestType;
 
     const parseOptionalFiniteNumber = (val: unknown, label: string): number | undefined => {
       if (val === undefined || val === null || val === '') return undefined;
@@ -1224,6 +1237,20 @@ class RequestsHandler extends ResourceController {
         throw new HandledError(`Maximum number of documents (${maxDocs}) exceeded`);
       }
       for (const doc of body.documents) {
+        if (doc?.currency !== undefined && doc.currency !== null && doc.currency !== '') {
+          const docCurr = String(doc.currency);
+          const isPlnOrEur = docCurr === 'PLN' || docCurr === 'EUR';
+          const isValidForeignReimbursement =
+            effectiveRequestType === 'INVOICE_REIMBURSEMENT' &&
+            /^[A-Z]{3}$/.test(docCurr) &&
+            typeof doc?.originalCurrency === 'string' &&
+            doc.originalCurrency.trim().length > 0 &&
+            Number(doc?.exchangeRate) > 0;
+          if (!isPlnOrEur && !isValidForeignReimbursement) {
+            this.returnStatusCode = 400;
+            throw new HandledError('Invalid document currency');
+          }
+        }
         const gross = parseOptionalFiniteNumber(doc?.grossAmount, 'document.grossAmount');
         const vat = parseOptionalFiniteNumber(doc?.vatAmount, 'document.vatAmount');
         const origGross = parseOptionalFiniteNumber(doc?.originalAmount, 'document.originalAmount');

@@ -262,17 +262,18 @@ class MediaRC extends ResourceController {
     configurations: Configurations,
     s3Key: string
   ): Promise<void> {
+    const contextType = String(this.queryParams?.contextType || '').trim().toLowerCase();
+    const contextId = String(this.queryParams?.contextId || '').trim();
+
     if (
-      user.isAdministrator ||
-      user.isManager ||
-      user.isAuditor ||
-      (this.hasFullFinancesView(user) && this.hasFullRequestsView(user))
+      (contextType !== 'request' || user.isAdministrator) &&
+      (user.isAdministrator ||
+        user.isManager ||
+        user.isAuditor ||
+        (this.hasFullFinancesView(user) && this.hasFullRequestsView(user)))
     ) {
       return;
     }
-
-    const contextType = String(this.queryParams?.contextType || '').trim().toLowerCase();
-    const contextId = String(this.queryParams?.contextId || '').trim();
 
     if (contextType === 'request') {
       if (!contextId) {
@@ -287,6 +288,10 @@ class MediaRC extends ResourceController {
         throw new HandledError('Request not found');
       }
       const req = new FinancialRequest(raw);
+      if (req.status === 'DRAFT' && !req.isOwnedBy(user) && !user.isAdministrator) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden');
+      }
       if (!this.hasFullRequestsView(user) && !req.isOwnedBy(user)) {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden');
@@ -551,8 +556,6 @@ class MediaRC extends ResourceController {
       new Set(
         [
           user.userId,
-          user.nickname,
-          user.preferredUsername,
           ...(!user.isGuest ? [user.email] : [])
         ]
           .filter(Boolean)

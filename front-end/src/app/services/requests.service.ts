@@ -1021,8 +1021,9 @@ export class RequestsService {
       return `"${numStr}"`;
     }
 
-    const str = String(val).replace(/"/g, '""');
-    return `"${str}"`;
+    const normalized = String(val).replace(/\r?\n/g, ' ');
+    const neutralized = /^[\t\r ]*[=+\-@]|^[\t\r]/.test(normalized) ? `'${normalized}` : normalized;
+    return `"${neutralized.replace(/"/g, '""')}"`;
   }
 
   /**
@@ -1049,10 +1050,11 @@ export class RequestsService {
         ? col.customHeader[currentLang as 'en' | 'pl'] ||
           (typeof col.customHeader === 'string' ? col.customHeader : '')
         : '';
-      if (custom && custom.trim()) {
-        return custom.trim();
-      }
-      return col.defaultHeader?.[currentLang as 'en' | 'pl'] || col.defaultHeader?.['en'] || col.id;
+      const rawHeader =
+        custom && custom.trim()
+          ? custom.trim()
+          : col.defaultHeader?.[currentLang as 'en' | 'pl'] || col.defaultHeader?.['en'] || col.id;
+      return this.formatCsvValue(rawHeader, settings);
     });
 
     const delimiter = settings.delimiter || ';';
