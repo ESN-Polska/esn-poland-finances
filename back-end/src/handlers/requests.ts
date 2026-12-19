@@ -15,9 +15,14 @@ import { isEmailInBlockList } from './sesNotifications';
 import { findCountryMatch, getCountriesLibrary } from '../services/esnCountries';
 import { parseSesRenderedTemplate, ParsedSesRenderedTemplate } from '../services/sesRenderedTemplateParser';
 import { resolveRequestEmailLanguage, resolveRequestThreadSubject } from '../services/requestEmailLanguage';
-import { cleanupRemovedAttachmentsFromS3 } from '../services/attachmentCleanup';
+import {
+  cleanupRemovedAttachmentsFromS3,
+  isS3KeyUploadedByUser,
+  requestContainsS3Key
+} from '../services/attachmentCleanup';
 import { getAuthenticatedUser } from '../services/controllerAuth';
 import { getDdbRecordOrNull, isDdbNotFoundError, toPlainObject } from '../utils/ddbHelpers';
+import { getWarsawTodayIso, resolveNbpEurRatesForDates } from '../services/nbpExchangeRate';
 import { signS3GetUrl } from '../services/s3SignedUrls';
 import {
   DEFAULT_SES_TEMPLATE_SUBJECTS,
@@ -117,17 +122,24 @@ class RequestsHandler extends ResourceController {
 
       const request = new FinancialRequest(raw);
       const isOwner = request.isOwnedBy(user);
+      // Do not allow reading another user's DRAFT request even with canViewAll
+      if (request.status === 'DRAFT' && !isOwner && !user.isAdministrator) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Access denied');
+      }
       if (!canViewAll && !isOwner) {
+        this.returnStatusCode = 403;
         throw new HandledError('Access denied');
       }
 
       await this.signRequestAttachments(request);
-      return request;
+      return this.sanitizeRequestForUser(request, user);
     }
 
     // List all requests if requested and user has view_all permissions
     if (this.queryParams?.all === 'true') {
       if (!canViewAll) {
+        this.returnStatusCode = 403;
         throw new HandledError('Access denied');
       }
       const items: any[] = await ddb.scan({
@@ -135,7 +147,7 @@ class RequestsHandler extends ResourceController {
       });
       return items
         .filter((x: any) => x.status !== 'DRAFT')
-        .map((x: any) => new FinancialRequest(x))
+        .map((x: any) => this.sanitizeRequestForUser(new FinancialRequest(x), user))
         .sort((a: FinancialRequest, b: FinancialRequest) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     }
 
@@ -146,39 +158,40 @@ class RequestsHandler extends ResourceController {
         return [];
       }
 
+      // Guests may only query their own userId (strict guest isolation)
+      if (user.isGuest) {
+        if (targetParam !== String(user.userId || '').toLowerCase()) {
+          this.returnStatusCode = 403;
+          throw new HandledError('Access denied');
+        }
+        const rawGuestItems = await this.queryRequestsByCandidateUserIds([user.userId.toLowerCase()]);
+        const includeDrafts = this.queryParams?.includeDrafts === 'true';
+        return rawGuestItems
+          .map((x: any) => new FinancialRequest(x))
+          .filter((r: FinancialRequest) => r.isOwnedBy(user) && (includeDrafts || r.status !== 'DRAFT'))
+          .map((r: FinancialRequest) => this.sanitizeRequestForUser(r, user))
+          .sort((a: FinancialRequest, b: FinancialRequest) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      }
+
       let targetUserRecord: any = null;
       if (DDB_TABLES.users) {
         targetUserRecord = await getDdbRecordOrNull(ddb, {
           TableName: DDB_TABLES.users,
           Key: { userId: targetParam }
         });
-        if (!targetUserRecord) {
-          const nickItems = await ddb.scan({
-            TableName: DDB_TABLES.users,
-            FilterExpression: '#nick = :n OR #pref = :n',
-            ExpressionAttributeNames: { '#nick': 'nickname', '#pref': 'preferredUsername' },
-            ExpressionAttributeValues: { ':n': targetParam }
-          });
-          if (nickItems && nickItems.length > 0) {
-            targetUserRecord = nickItems[0];
-          }
-        }
       }
 
+      const isGuestBoundary = Boolean(user.isGuest || targetUserRecord?.isGuest || targetParam.startsWith('guest_'));
       const targetIdsToCheck = [
         targetParam,
         targetUserRecord?.userId?.toLowerCase(),
-        targetUserRecord?.nickname?.toLowerCase(),
-        targetUserRecord?.preferredUsername?.toLowerCase(),
-        targetUserRecord?.email?.toLowerCase()
+        ...(!isGuestBoundary ? [targetUserRecord?.email?.toLowerCase()] : [])
       ].filter(Boolean) as string[];
 
       const callerIds = new Set(
         [
           user.userId?.toLowerCase(),
-          user.nickname?.toLowerCase(),
-          user.preferredUsername?.toLowerCase(),
-          user.email?.toLowerCase()
+          ...(!isGuestBoundary ? [user.email?.toLowerCase()] : [])
         ].filter(Boolean)
       );
       const isTargetSelf = targetIdsToCheck.some(id => callerIds.has(id));
@@ -193,16 +206,20 @@ class RequestsHandler extends ResourceController {
 
       const rawItems = await this.queryRequestsByCandidateUserIds(candidateUserIds);
       return rawItems
-        .filter((x: any) => includeDrafts || x.status !== 'DRAFT')
         .map((x: any) => new FinancialRequest(x))
+        .filter((r: FinancialRequest) => {
+          if (!includeDrafts && r.status === 'DRAFT') return false;
+          if (!canViewAll) return r.isOwnedBy(user);
+          if (isGuestBoundary) return Boolean(r.isGuest);
+          return !r.isGuest;
+        })
+        .map((r: FinancialRequest) => this.sanitizeRequestForUser(r, user))
         .sort((a: FinancialRequest, b: FinancialRequest) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     }
 
-    // List current user's requests using GSI across canonical and legacy user IDs
+    // List current user's requests using GSI across canonical user ID (no cross-guest email bleed)
     const candidateUserIds = Array.from(new Set([
       user.userId?.toLowerCase(),
-      user.nickname?.toLowerCase(),
-      user.preferredUsername?.toLowerCase(),
       ...(!user.isGuest ? [user.email?.toLowerCase()] : [])
     ].filter(Boolean))) as string[];
 
@@ -210,7 +227,73 @@ class RequestsHandler extends ResourceController {
     return rawItems
       .map((x: any) => new FinancialRequest(x))
       .filter((r: FinancialRequest) => r.isOwnedBy(user))
+      .map((r: FinancialRequest) => this.sanitizeRequestForUser(r, user))
       .sort((a: FinancialRequest, b: FinancialRequest) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  private sanitizeRequestForUser(request: FinancialRequest, user: User): FinancialRequest {
+    const canSeeGuestInvitationMeta =
+      user.isAdministrator ||
+      user.hasPermission(AppPermission.CONFIGURATIONS.GUESTS);
+    if (!canSeeGuestInvitationMeta) {
+      request.guestInvitationId = undefined;
+    }
+    return request;
+  }
+
+  private stripDocumentPayoutFields(documents: any): any {
+    if (!Array.isArray(documents)) return documents;
+    return documents.map((doc: any) => {
+      if (!doc || typeof doc !== 'object') return doc;
+      const cleaned = { ...doc };
+      delete cleaned.payoutPaidOn;
+      delete cleaned.proofOfPaymentAttachment;
+      delete cleaned.proofOfPaymentAttachments;
+      return cleaned;
+    });
+  }
+
+  private extractAllS3KeysFromPayload(payload: any): string[] {
+    const keys = new Set<string>();
+    const add = (k: unknown) => {
+      if (typeof k === 'string' && k.trim()) {
+        keys.add(k.trim().replace(/^\/+/, ''));
+      }
+    };
+    if (!payload || typeof payload !== 'object') return [];
+    for (const doc of payload.documents || []) {
+      add(doc?.attachment?.s3Key);
+      add(doc?.proofOfPaymentAttachment?.s3Key);
+      for (const att of doc?.proofOfPaymentAttachments || []) add(att?.s3Key);
+    }
+    add(payload.delegationFormAttachment?.s3Key);
+    for (const att of payload.ticketAttachments || []) add(att?.s3Key);
+    for (const att of payload.otherReceipts || []) add(att?.s3Key);
+    add(payload.paymentConfirmationAttachment?.s3Key);
+    for (const att of payload.paymentConfirmationAttachments || []) add(att?.s3Key);
+    return Array.from(keys);
+  }
+
+  private assertValidIncomingS3Keys(
+    payload: any,
+    user: User,
+    existingRaw?: any,
+    allowAnyManagedKey = false
+  ): void {
+    const incomingKeys = this.extractAllS3KeysFromPayload(payload);
+    for (const key of incomingKeys) {
+      if (key.includes('..') || key.includes('\\') || !key.startsWith(`documents/${STAGE}/`)) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Invalid or unauthorized attachment key');
+      }
+      if (existingRaw && requestContainsS3Key(existingRaw, key)) {
+        continue;
+      }
+      if (!allowAnyManagedKey && !isS3KeyUploadedByUser(key, STAGE, user.userId)) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Attachment key does not belong to the authenticated user');
+      }
+    }
   }
 
   private async queryRequestsByCandidateUserIds(candidateUserIds: string[]): Promise<any[]> {
@@ -261,11 +344,18 @@ class RequestsHandler extends ResourceController {
     delete body.statusHistory;
     delete body.submittedAt;
     delete body.threadEmailSubject;
+    if (Array.isArray(body.documents)) {
+      body.documents = this.stripDocumentPayoutFields(body.documents);
+    }
+    this.assertValidIncomingS3Keys(body, user, null, false);
     const year = new Date().getFullYear();
 
     const previewRequest = new FinancialRequest(body);
     if (user.isGuest) {
       await this.assertActiveGuestSubmission(user, previewRequest, status === 'SUBMITTED');
+      if (status === 'DRAFT') {
+        await this.assertGuestDraftLimit(user);
+      }
     }
 
     let sequenceNumber: number | undefined;
@@ -331,6 +421,9 @@ class RequestsHandler extends ResourceController {
     this.clearUnusedEurBankFields(request);
 
     if (status === 'SUBMITTED') {
+      if (user.isGuest && user.guestInvitationId) {
+        await this.markGuestInvitationUsed(user.guestInvitationId, request.requestId);
+      }
       await this.putNumberedRequestWithRetry(request, year);
     } else {
       await ddb.put({
@@ -340,14 +433,11 @@ class RequestsHandler extends ResourceController {
     }
 
     if (request.status === 'SUBMITTED') {
-      if (user.isGuest && user.guestInvitationId) {
-        await this.markGuestInvitationUsed(user.guestInvitationId, request.requestId);
-      }
       await this.sendRequestNotificationEmail(request, 'SUBMITTED', 'Initial submission');
       await this.sendManagerNewRequestNotifications(request);
     }
 
-    return request;
+    return this.sanitizeRequestForUser(request, user);
   }
 
   /**
@@ -384,31 +474,49 @@ class RequestsHandler extends ResourceController {
     await this.validateRequestPayload(rawUpdates);
     const updatedStatus = rawUpdates.status || existing.status;
 
-    // Permission check: either owner modifying an editable request, a manager, or payout officer marking as paid / partial payout
-    const isAuthorizedPayout = canPayouts && (updatedStatus === 'PAID' || (existing.status === 'APPROVED' && rawUpdates.documents));
+    // Permission check: either owner modifying an editable request, a manager, or payout officer marking an APPROVED request as paid / partial payout
+    const isPayoutOnlyActor = !canManage && canPayouts;
+    const isAuthorizedPayout =
+      canPayouts &&
+      existing.status === 'APPROVED' &&
+      (updatedStatus === 'PAID' || (updatedStatus === 'APPROVED' && Array.isArray(rawUpdates.documents)));
     if (!isOwner && !canManage && !isAuthorizedPayout) {
+      this.returnStatusCode = 403;
       throw new HandledError('Access denied');
     }
 
+    if (isPayoutOnlyActor && !isAuthorizedPayout && !(isOwner && existing.canEdit())) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Payout role can only update payout status on APPROVED requests');
+    }
+
     if (isOwner && !canManage && !isAuthorizedPayout && !existing.canEdit()) {
+      this.returnStatusCode = 403;
       throw new HandledError('This request cannot be modified in its current status');
     }
 
     // Security check: non-managers cannot mutate administrative fields or perform unauthorized status transitions
     if (!canManage && !isAuthorizedPayout) {
+      const canStayOrBecomeDraft =
+        existing.status === 'DRAFT' && !existing.sequenceNumber && !existing.submittedAt;
       const isAllowedStatus =
-        updatedStatus === 'DRAFT' ||
+        (updatedStatus === 'DRAFT' && canStayOrBecomeDraft) ||
         updatedStatus === 'SUBMITTED' ||
         (existing.canEdit() && updatedStatus === existing.status);
       if (!isAllowedStatus) {
-        throw new HandledError('Requesters can only transition requests to DRAFT or SUBMITTED');
+        this.returnStatusCode = 403;
+        throw new HandledError('Unauthorized status transition');
       }
     }
 
     // Build sanitized update object to prevent Mass Assignment
     const updates: Record<string, any> = {};
     if (!canManage && isAuthorizedPayout) {
-      if (rawUpdates.status === 'PAID' || rawUpdates.status === existing.status) {
+      if (rawUpdates.status !== undefined && rawUpdates.status !== 'PAID' && rawUpdates.status !== 'APPROVED') {
+        this.returnStatusCode = 403;
+        throw new HandledError('Payout role can only keep APPROVED or transition APPROVED requests to PAID');
+      }
+      if (rawUpdates.status === 'PAID' || rawUpdates.status === 'APPROVED') {
         updates.status = rawUpdates.status;
       }
       if (rawUpdates.historyNote !== undefined) updates.historyNote = rawUpdates.historyNote;
@@ -467,7 +575,12 @@ class RequestsHandler extends ResourceController {
           updates[key] = val;
         }
       }
+      if (!canManage && Array.isArray(updates.documents)) {
+        updates.documents = this.stripDocumentPayoutFields(updates.documents);
+      }
     }
+
+    this.assertValidIncomingS3Keys(updates, user, raw, canManage || isAuthorizedPayout);
 
     if (user.isGuest) {
       const guestPreview = new FinancialRequest({
@@ -508,7 +621,7 @@ class RequestsHandler extends ResourceController {
       existing.requestType === 'DELEGATION_SETTLEMENT';
 
     // Auto-transition to PAID if all documents are paid
-    let finalStatus = updatedStatus;
+    let finalStatus = updates.status ?? existing.status;
     const isApprovedWithDocs =
       !isAdvanceOrDelegation &&
       existing.status === 'APPROVED' &&
@@ -533,7 +646,7 @@ class RequestsHandler extends ResourceController {
       updates.paymentConfirmationAttachment = updates.paymentConfirmationAttachments[0] || null;
     }
 
-    const skipStatusHistory = Boolean(rawUpdates.skipStatusHistory);
+    const skipStatusHistory = canManage && Boolean(rawUpdates.skipStatusHistory);
 
     const defaultComment =
       isTransitioningFromDraftToSubmitted
@@ -643,6 +756,9 @@ class RequestsHandler extends ResourceController {
     }
 
     if (isTransitioningFromDraftToSubmitted) {
+      if (user.isGuest && (user.guestInvitationId || existing.guestInvitationId)) {
+        await this.markGuestInvitationUsed(user.guestInvitationId || existing.guestInvitationId!, updated.requestId);
+      }
       await this.putNumberedRequestWithRetry(updated, targetYear, async (u) => {
         if (configsCacheForThread) {
           u.threadEmailSubject = resolveRequestThreadSubject(u, u.preferredLanguage || 'pl', configsCacheForThread);
@@ -663,10 +779,6 @@ class RequestsHandler extends ResourceController {
       }).catch(err => {
         this.logger.error('Failed to cleanup old draft item after submission', err);
       });
-
-      if (user.isGuest && (user.guestInvitationId || existing.guestInvitationId)) {
-        await this.markGuestInvitationUsed(user.guestInvitationId || existing.guestInvitationId!, updated.requestId);
-      }
     }
 
     await cleanupRemovedAttachmentsFromS3({
@@ -695,7 +807,7 @@ class RequestsHandler extends ResourceController {
       }
     }
 
-    return updated;
+    return this.sanitizeRequestForUser(updated, user);
   }
 
   /**
@@ -720,10 +832,12 @@ class RequestsHandler extends ResourceController {
 
     const isOwner = existing.isOwnedBy(user);
     if (!user.isAdministrator && !isOwner) {
+      this.returnStatusCode = 403;
       throw new HandledError('Access denied');
     }
 
     if (existing.status !== 'DRAFT') {
+      this.returnStatusCode = 403;
       throw new HandledError('Only draft requests can be deleted');
     }
 
@@ -874,41 +988,101 @@ class RequestsHandler extends ResourceController {
       throw new HandledError('This guest invitation link has already been used');
     }
 
-    const allowedTypes = invitation.allowedRequestTypes || configs.guestAccessAllowedRequestTypes;
+    const allowedTypes =
+      invitation.allowedRequestTypes && invitation.allowedRequestTypes.length > 0
+        ? invitation.allowedRequestTypes
+        : configs.guestAccessAllowedRequestTypes;
     if (allowedTypes?.length && requestPreview.requestType && !allowedTypes.includes(requestPreview.requestType)) {
+      this.returnStatusCode = 403;
       throw new HandledError('Request type not allowed for this guest invitation');
     }
 
     const maxAmount = invitation.maxAmount ?? user.guestMaxAmount;
-    const effectiveGross = Number(requestPreview.totalGrossAmount || 0);
-    if (maxAmount && effectiveGross > maxAmount) {
-      throw new HandledError(`Total gross amount exceeds guest limit of ${maxAmount} PLN`);
+    if (maxAmount) {
+      let effectiveGrossPln = Number(requestPreview.totalGrossAmount || 0);
+      const isEur = String(requestPreview.currency || 'PLN').toUpperCase() === 'EUR';
+      if (isEur && effectiveGrossPln > 0) {
+        const todayIso = getWarsawTodayIso();
+        const rateMap = await resolveNbpEurRatesForDates([todayIso]).catch(() => new Map());
+        const eurRate = Number(rateMap.get(todayIso)?.rate) || 4.5;
+        effectiveGrossPln = Math.round(effectiveGrossPln * eurRate * 100) / 100;
+      }
+      if (effectiveGrossPln > maxAmount) {
+        this.returnStatusCode = 400;
+        throw new HandledError(`Total gross amount exceeds guest limit of ${maxAmount} PLN`);
+      }
+    }
+  }
+
+  private async assertGuestDraftLimit(user: User): Promise<void> {
+    const configs = await this.getConfigurations();
+    const invitation = (configs.guestInvitations || []).find(inv => inv.id === user.guestInvitationId);
+    const maxDrafts = invitation?.isMultiUse ? 5 : 1;
+    const existingRequests = await this.queryRequestsByCandidateUserIds([user.userId.toLowerCase()]);
+    const draftCount = existingRequests.filter((r: any) => r?.status === 'DRAFT').length;
+    if (draftCount >= maxDrafts) {
+      this.returnStatusCode = 400;
+      throw new HandledError(`Maximum number of open guest drafts (${maxDrafts}) reached`);
     }
   }
 
   private async markGuestInvitationUsed(guestInvitationId: string, requestId: string): Promise<void> {
     if (!DDB_TABLES.configurations || !guestInvitationId) return;
-    try {
+    const MAX_ATTEMPTS = 3;
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
       const data = await ddb.get({
         TableName: DDB_TABLES.configurations,
         Key: { PK: Configurations.PK }
       });
       if (!data) return;
       const configurations = new Configurations(data);
+      const expectedUpdatedAt = configurations.updatedAt;
       const invite = (configurations.guestInvitations || []).find(inv => inv.id === guestInvitationId);
-      if (invite) {
-        if (!invite.isMultiUse) {
-          invite.status = 'USED';
-        }
-        invite.submittedRequestId = requestId;
-        invite.submittedAt = new Date().toISOString();
-        await ddb.put({
-          TableName: DDB_TABLES.configurations,
-          Item: toPlainObject(configurations)
-        });
+      if (!invite) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Invalid guest invitation link');
       }
-    } catch (err) {
-      this.logger.error('Failed to update guest invitation status', err);
+      if (invite.status === 'REVOKED' || invite.status === 'EXPIRED') {
+        this.returnStatusCode = 403;
+        throw new HandledError('Guest invitation is no longer active');
+      }
+      if (!invite.isMultiUse && invite.status === 'USED') {
+        this.returnStatusCode = 409;
+        throw new HandledError('This guest invitation link has already been used');
+      }
+      if (!invite.isMultiUse) {
+        invite.status = 'USED';
+      }
+      const nowIso = new Date().toISOString();
+      invite.submittedRequestId = requestId;
+      invite.submittedAt = nowIso;
+      configurations.updatedAt = nowIso;
+
+      const putParams: any = {
+        TableName: DDB_TABLES.configurations,
+        Item: toPlainObject(configurations)
+      };
+      if (expectedUpdatedAt) {
+        putParams.ConditionExpression = '#u = :expectedUpdatedAt';
+        putParams.ExpressionAttributeNames = { '#u': 'updatedAt' };
+        putParams.ExpressionAttributeValues = { ':expectedUpdatedAt': expectedUpdatedAt };
+      }
+
+      try {
+        await ddb.put(putParams);
+        return;
+      } catch (err: any) {
+        const isConflict =
+          err?.name === 'ConditionalCheckFailedException' || String(err).includes('ConditionalCheckFailed');
+        if (isConflict && attempt < MAX_ATTEMPTS - 1) {
+          continue;
+        }
+        if (isConflict) {
+          this.returnStatusCode = 409;
+          throw new HandledError('Concurrent guest invitation update detected, please retry');
+        }
+        throw err;
+      }
     }
   }
 

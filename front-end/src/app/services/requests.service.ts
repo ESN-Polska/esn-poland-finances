@@ -377,6 +377,7 @@ export class RequestsService {
         user.isManager ||
         user.isAuditor ||
         user.hasPermission(AppPermission.REQUESTS.VIEW_ALL) ||
+        user.hasPermission(AppPermission.REQUESTS.EXPORT) ||
         user.hasPermission(AppPermission.REQUESTS.MANAGE) ||
         user.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
         user.hasPermission(AppPermission.REQUESTS.PARENT)
@@ -400,6 +401,7 @@ export class RequestsService {
         user.isManager ||
         user.isAuditor ||
         user.hasPermission(AppPermission.REQUESTS.PARENT) ||
+        user.hasPermission(AppPermission.REQUESTS.MANAGE) ||
         user.hasPermission(AppPermission.REQUESTS.EXPORT)
     );
   }
@@ -409,6 +411,7 @@ export class RequestsService {
     return Boolean(
       user.isAdministrator ||
         user.isManager ||
+        user.hasPermission(AppPermission.REQUESTS.MANAGE) ||
         user.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
         user.hasPermission(AppPermission.REQUESTS.PARENT)
     );

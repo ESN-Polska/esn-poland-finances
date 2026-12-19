@@ -53,6 +53,10 @@ export class ManageRequestsPage implements OnInit {
     return this.requestsService.canManageRequests();
   }
 
+  public get canManagePayouts(): boolean {
+    return this.requestsService.canManagePayouts();
+  }
+
   public get canExport(): boolean {
     return this.requestsService.canExportRequests();
   }
@@ -460,7 +464,7 @@ export class ManageRequestsPage implements OnInit {
 
   public async promptMarkPaid(req: FinancialRequest, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
-    if (!this.canManage) return;
+    if (!this.canManagePayouts || req.status !== 'APPROVED') return;
 
     const modal = await this.modalCtrl.create({
       component: MarkPaidModalComponent,
