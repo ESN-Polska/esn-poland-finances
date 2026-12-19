@@ -1,6 +1,17 @@
-import { NgModule } from '@angular/core';
-import { RouterModule, Routes } from '@angular/router';
+import { inject, NgModule } from '@angular/core';
+import { CanActivateFn, Router, RouterModule, Routes } from '@angular/router';
+import { AppService } from '@app/app.service';
 import { TabsComponent } from './tabs.component';
+
+const portalRouteGuard: CanActivateFn = () => {
+  const app = inject(AppService);
+  const router = inject(Router);
+  const user = app.currentUser;
+  if (!user || user.isGuest) {
+    return router.createUrlTree(['/t/home']);
+  }
+  return true;
+};
 
 const routes: Routes = [
   {
@@ -33,11 +44,13 @@ const routes: Routes = [
       },
       {
         path: 'my-section',
+        canActivate: [portalRouteGuard],
         data: { titleKey: 'TABS.MY_SECTION' },
         loadComponent: () => import('./my-section/my-section.page').then((m) => m.MySectionPage)
       },
       {
         path: 'my-budget',
+        canActivate: [portalRouteGuard],
         data: { titleKey: 'TABS.MY_BUDGET' },
         loadComponent: () => import('./my-budget/my-budget.page').then((m) => m.MyBudgetPage)
       },

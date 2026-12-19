@@ -7,7 +7,8 @@ function escapeRegex(str: string): string {
 }
 
 function wildcardToRegex(pattern: string): RegExp {
-  return new RegExp(`^${escapeRegex(pattern.trim().toLowerCase()).replace(/\*/g, '.*')}$`);
+  const collapsed = pattern.trim().toLowerCase().replace(/\*+/g, '*');
+  return new RegExp(`^${escapeRegex(collapsed).replace(/\*/g, '.*')}$`);
 }
 
 function normalizeHandle(val: unknown): string {
@@ -86,22 +87,36 @@ export function userHasSectionAccess(
 
     const scopePart = pattern.slice(0, colonIdx).trim().toLowerCase();
     const suffixPart = pattern.slice(colonIdx + 1).trim();
+    const scopeRe = wildcardToRegex(scopePart);
+    const suffixRe = wildcardToRegex(suffixPart);
 
     if (scopePart === '*') {
       // Guard: wildcard scope in custom section patterns binds to THIS section only, never cross-section
-      const re = wildcardToRegex(suffixPart);
-      if (userSectionSuffixes.some((s) => re.test(s))) {
+      if (userSectionSuffixes.some((s) => suffixRe.test(s))) {
         return true;
       }
     } else if (scopePart.includes('-')) {
-      // Concrete section-level pattern (e.g. PL-WROC-PWR:section-custom) -> matches only matching section
-      const scopeRe = wildcardToRegex(scopePart);
-      if (scopeRe.test(targetSectionCode) && User.matchesRolePattern(user, pattern)) {
+      // Concrete or wildcard section-level pattern (e.g. PL-WROC-PWR:section-custom or PL-*:section-auditor):
+      // Jointly match scope AND suffix on the SAME role bound to targetSectionCode (prevents cross-section bypass)
+      if (!scopeRe.test(targetSectionCode)) continue;
+      if (userSectionSuffixes.some((s) => suffixRe.test(s))) {
         return true;
       }
     } else {
-      // Country / higher-level pattern (e.g. PL:country-auditor)
-      if (User.matchesRolePattern(user, pattern)) {
+      // Country / higher-level pattern (e.g. PL:country-auditor):
+      // Wildcards in country scope are disallowed for cross-section access; concrete country must match section prefix
+      if (scopePart.includes('*')) continue;
+      const matchesCountryPrefix =
+        targetSectionCode === scopePart || targetSectionCode.startsWith(`${scopePart}-`);
+      if (!matchesCountryPrefix) continue;
+      const hasMatchingCountryRole = userRoles.some((rawRole) => {
+        const idx = rawRole.indexOf(':');
+        if (idx <= 0) return false;
+        const rScope = rawRole.slice(0, idx).trim().toLowerCase();
+        const rSuffix = rawRole.slice(idx + 1).trim().toLowerCase();
+        return rScope === scopePart && suffixRe.test(rSuffix);
+      });
+      if (hasMatchingCountryRole) {
         return true;
       }
     }
@@ -146,6 +161,15 @@ export function userHasSubBudgetAccess(
   return false;
 }
 
+export function isSubBudgetVisibleInPortal(
+  meeting: Pick<MeetingRecord, 'isActive' | 'subBudgetKind' | 'status'>,
+  configurations?: Configurations
+): boolean {
+  const showInactiveSubBudgets = configurations?.budgetPortalConfig?.showInactiveSubBudgets !== false;
+  if (showInactiveSubBudgets) return true;
+  return meeting.isActive !== false && (meeting.subBudgetKind === 'GROUP' || meeting.status !== 'SETTLED');
+}
+
 export function filterAccessiblePortalMeetings(params: {
   user: User;
   allMeetings: MeetingRecord[];
@@ -157,14 +181,9 @@ export function filterAccessiblePortalMeetings(params: {
   if (allowPreviewAll) {
     return allMeetings;
   }
-  const showInactiveSubBudgets = configurations?.budgetPortalConfig?.showInactiveSubBudgets !== false;
-  return (allMeetings || []).filter((m) => {
-    if (!userHasSubBudgetAccess(user, m, configurations)) return false;
-    if (!showInactiveSubBudgets) {
-      return m.isActive !== false && (m.subBudgetKind === 'GROUP' || m.status !== 'SETTLED');
-    }
-    return true;
-  });
+  return (allMeetings || []).filter(
+    (m) => userHasSubBudgetAccess(user, m, configurations) && isSubBudgetVisibleInPortal(m, configurations)
+  );
 }
 
 export interface PortalTabAccessSummary {

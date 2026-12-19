@@ -3,7 +3,10 @@ import { DynamoDB, HandledError, ResourceController, S3 } from 'idea-aws';
 import { DocumentInboxItem } from '../models/document-inbox.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
-import { cleanupUnreferencedAttachmentsFromS3 } from '../services/attachmentCleanup';
+import {
+  cleanupUnreferencedAttachmentsFromS3,
+  isS3KeyUploadedByUser
+} from '../services/attachmentCleanup';
 import {
   assertFinancesWriteAccess,
   getAuthenticatedUser,
@@ -155,6 +158,32 @@ class DocumentInboxRC extends ResourceController {
     const existing = await ddb
       .get({ TableName: DDB_TABLES.documentInbox, Key: { id: item.id } })
       .catch(() => null);
+
+    // Validate attachment S3 key ownership & stage prefix to prevent forging presigned URLs for foreign keys
+    const incomingKey = String(item.attachment?.s3Key || '').trim().replace(/^\/+/, '');
+    if (incomingKey) {
+      const existingKey = String(existing?.attachment?.s3Key || '').trim().replace(/^\/+/, '');
+      if (incomingKey.includes('..') || incomingKey.includes('\\') || !incomingKey.startsWith(`documents/${STAGE}/`)) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - invalid attachment s3Key');
+      }
+      const isSameAsExisting = Boolean(existingKey && existingKey === incomingKey);
+      const uploadedByCaller = Boolean(this.user?.userId && isS3KeyUploadedByUser(incomingKey, STAGE, this.user.userId));
+      const canAttachAnyStageKey = Boolean(this.user?.isAdministrator || this.user?.isManager);
+      if (!isSameAsExisting && !uploadedByCaller && !canAttachAnyStageKey) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - attachment key does not belong to the authenticated user');
+      }
+    }
+    const incomingOcrKey = String(item.attachment?.ocrS3Key || '').trim().replace(/^\/+/, '');
+    if (
+      incomingOcrKey &&
+      !incomingOcrKey.startsWith(`ocr-cache/documents/${STAGE}/`) &&
+      !incomingOcrKey.startsWith(`ocr-cache/receipts/${STAGE}/`)
+    ) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden - invalid OCR cache s3Key');
+    }
 
     const nowIso = new Date().toISOString();
     item.createdAt = existing?.createdAt || item.createdAt || nowIso;

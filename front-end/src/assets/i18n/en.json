@@ -2958,7 +2958,7 @@
   "PORTAL": {
     "MY_SECTION_SUBTITLE": "Overview of your section subaccount, transactions, and invoices.",
     "MY_BUDGET_SUBTITLE": "Overview of sub-budgets and project budgets assigned to you.",
-    "PREVIEW_ALL_TOGGLE": "Preview all (Admin)",
+    "PREVIEW_ALL_TOGGLE": "Preview all",
     "SELECT_SECTION": "Section",
     "SELECT_BUDGET": "Sub-budget",
     "NO_SECTIONS_TITLE": "No sections available",

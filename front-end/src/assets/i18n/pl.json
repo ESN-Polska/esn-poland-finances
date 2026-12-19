@@ -2958,7 +2958,7 @@
   "PORTAL": {
     "MY_SECTION_SUBTITLE": "Podgląd salda subkonta sekcji, operacji oraz powiązanych faktur.",
     "MY_BUDGET_SUBTITLE": "Podgląd przypisanych budżetów operacyjnych oraz projektów i spotkań.",
-    "PREVIEW_ALL_TOGGLE": "Podgląd wszystkich (Admin)",
+    "PREVIEW_ALL_TOGGLE": "Podgląd wszystkich",
     "SELECT_SECTION": "Sekcja",
     "SELECT_BUDGET": "Budżet",
     "NO_SECTIONS_TITLE": "Brak dostępnych sekcji",
