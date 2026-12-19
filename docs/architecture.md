@@ -56,7 +56,7 @@ All stacks are defined in [`back-end/deploy/main.ts`](../back-end/deploy/main.ts
 
 Each logical resource maps to a dedicated Node.js 22 (`ARM_64`) Lambda bundled with esbuild (`NodejsFunction`). Default configuration is `512 MB` RAM and `30s` timeout, with targeted overrides:
 
-- `auth`: `256 MB`, `30s` — HTTP API simple Lambda authorizer (`$request.header.Authorization`).
+- `auth`: `256 MB`, `30s` — HTTP API simple Lambda authorizer (`$request.header.Authorization`, `resultsCacheTtl: 0s`), fail-closed against `configurations` and `users` DynamoDB tables.
 - `ksef`, `ksefSync`: `1024 MB`, `5 min` timeout — KSeF v2 API sync, XAdES XML signing, XML parsing, and PDF generation; granted access to `KsefSecretsKey` (KMS) and `/esn-poland-finances/<stage>/ksef/*` SSM parameters.
 - `accountingDocuments`: `512 MB`, `60s` timeout — granted AWS Textract permissions (`DetectDocumentText`, `StartDocumentTextDetection`, `GetDocumentTextDetection`).
 - `cleanupOrphanMedia`: `512 MB`, `2 min` timeout — weekly Sunday `02:00 UTC` (~`03:00 CET`) sweep that removes unreferenced stage objects (`documents/`, `receipts/`, `ocr-cache/`) older than 24h after scanning all DynamoDB reference tables.
@@ -90,7 +90,7 @@ All other Lambdas are explicitly denied access to KSeF SSM parameters via an inl
 
 ### Amazon S3 (`esn-poland-finances-media`)
 - **Public via CloudFront OAI (`media.finances.esn-poland.link`)**: `images/*`, `assets/*` (SES `.hbs` templates deployed from `back-end/assets/`), `avatars/*`, `public-documents/*`.
-- **Private (blocked from CloudFront, served only via short-lived presigned URLs from `media` / domain handlers)**: `documents/<stage>/*`, `receipts/<stage>/*`, `ocr-cache/*`.
+- **Private (blocked from CloudFront, served only via short-lived presigned URLs from `media` / domain handlers)**: `documents/<stage>/*`, `receipts/<stage>/*`, `ocr-cache/documents/<stage>/*`, `ocr-cache/receipts/<stage>/*`.
 - **Lifecycle rules**: `downloads/` expires after 1 day; `documents/` and `receipts/` transition to `INFREQUENT_ACCESS` after 180 days.
 
 ---
@@ -113,12 +113,12 @@ sequenceDiagram
   FE->>Login: POST /login (code)
   Login->>ESN: Exchange code + fetch /oauth/v2/userinfo
   Login->>DDB: Upsert user + read RBAC role mappings
-  Login-->>FE: Signed HS256 App JWT (7 days)
+  Login-->>FE: Signed HS256 App JWT (24h, minimal claims)
 
   FE->>Auth: API request with Bearer JWT
   Auth->>Auth: Verify HS256 JWT (SSM secret)
-  Auth->>DDB: Check configurations (blockedUserIds, appLocked, appLockedAt, guest status)
-  Auth-->>FE: Authorised context (principalId + user permissions)
+  Auth->>DDB: Check users (tokensValidAfter, live OAuth roles) & configurations (blockedUserIds, appLocked, appLockedAt, guest status)
+  Auth-->>FE: Authorised context (principalId + slim user permissions)
 ```
 
 ### Private Attachment & OCR Flow

@@ -21,19 +21,20 @@ This runbook covers local development, testing, deployment, required AWS secrets
 cd back-end
 npm ci
 npm run compile           # TypeScript build check
-npm test                  # Bundles and runs all 7 unit/domain test suites via esbuild + node --test
+npm test                  # Bundles and runs all backend unit/domain/security regression test suites via esbuild + node --test
 npm run validate:swagger  # Validates back-end/swagger.yaml OpenAPI schema
-npm run lint              # ESLint check
+npm run typecheck         # TypeScript --noEmit check
 ```
 
-Current test suites in `back-end/test/`:
+Current test suites in `back-end/test/` include:
 
 - `ksef.test.ts` — KSeF XML parsing, XAdES, sync logic
 - `fxBudgetExecution.test.ts` — NBP FX & budget execution math
 - `financesSync.test.ts` — Document/transaction reconciliation & cascade sync
 - `sesRenderedTemplateParser.test.ts` & `requestEmailLanguage.test.ts` — Email rendering & bilingual threading
 - `documentOcr.test.ts` — Textract OCR token caching, field parsing, and S3 attachment cleanup / orphan sweep invariants
-- `securityAudit.test.ts` — Auth/RBAC & security invariants
+- `securityAudit.test.ts`, `auditRegressions.test.ts`, `roleSecurityHardening.test.ts` — Auth/RBAC, guest tokens, portal isolation, and state-machine security regression invariants
+- `portalTabAccess.test.ts`, `notificationEmailVerification.test.ts`, `userBankAccounts.test.ts`, `autoMatchAndFilters.test.ts`, `draftRemovedPrevYearLines.test.ts`, `cashflowXlsxExport.test.ts`, `budgetSameCodeRevExp.test.ts`, `codeLinks.test.ts`, `sectionOverdueDocs.test.ts`, `documentScanner.test.ts` — Domain, portal, and export suites
 
 ### Front-End (`front-end/`)
 
@@ -45,10 +46,10 @@ Current test suites in `back-end/test/`:
 cd front-end
 npm ci
 npm start                 # Runs `ionic serve --no-open --external` (default port 8100)
-npm run lint
+npm run typecheck         # TypeScript --noEmit check
 ```
 
-> Note: `login.ts` accepts `localhost` / private-network redirect URLs only in `dev` or when explicitly permitted by the handler's redirect logic.
+> Note: `login.ts` and the SPA OAuth callback accept `localhost` / loopback redirect URLs strictly in `dev` (`STAGE === 'dev'`). Production builds reject `localhost` and `state=local:...` bounces.
 
 ---
 
@@ -131,10 +132,11 @@ Replace `Fn_ksefSync` with any handler name from `apiResources` in [`main.ts`](.
   aws lambda invoke --function-name esn-poland-finances-prod-api-Fn_cleanupOrphanMedia --profile national-assembly /dev/stdout
   ```
 
-### Emergency Application Lock
+### Emergency Application Lock & Session Revocation
 
 - Administrators can enable `appLocked` in `Configurations` (via the Admin UI).
-- `Fn_auth` immediately blocks all non-administrator API requests and invalidates non-admin tokens issued before `appLockedAt`.
+- `Fn_auth` runs with `resultsCacheTtl = 0s` (no authorizer cache), so `appLocked`, `blockedUserIds` (matched strictly by immutable OIDC `sub` / `userId`), revoked guest invitations, and role changes take effect immediately.
+- Active JWTs expire after **24 hours** and can be revoked immediately for any user — including Administrators — via `PATCH /users/{userId}` with `{ "action": "REVOKE_SESSIONS" }`, which updates `tokensValidAfter` in DynamoDB.
 
 ---
 

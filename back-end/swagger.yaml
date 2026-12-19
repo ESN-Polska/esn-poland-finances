@@ -137,7 +137,7 @@ paths:
           $ref: '#/components/responses/Configurations'
     put:
       summary: Edit the platform's configurations
-      description: Requires Administrator or granular configuration permissions (configurations.options, configurations.users, configurations.roles, rules.text, rules.update)
+      description: Requires Administrator or granular per-section configuration permissions (configurations.options, configurations.users, configurations.roles, configurations.guests, configurations.templates, configurations.exports, configurations.requests, configurations.finances, configurations.resources, rules.text, rules.update, home.text, home.notice). Modifying administratorsIds or ADMINISTRATOR automaticRoleAssignments is restricted strictly to Administrators.
       tags: [Configurations]
       security:
         - AuthFunction: []
@@ -150,6 +150,55 @@ paths:
       responses:
         200:
           $ref: '#/components/responses/Configurations'
+        400:
+          $ref: '#/components/responses/BadParameters'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
+    patch:
+      summary: Manage SES email templates and server-generated guest invitation tokens
+      description: Supports CREATE_GUEST_INVITATION, REGENERATE_GUEST_INVITATION_TOKEN, SEND_GUEST_INVITATION_EMAIL (requires Administrator or configurations.guests, non-auditor), GET_EMAIL_TEMPLATE (Administrator, Auditor, or configurations.templates; strictly read-only), and SET/RESET/RESET_ALL/TEST_EMAIL_TEMPLATE (Administrator or configurations.templates, non-auditor).
+      tags: [Configurations]
+      security:
+        - AuthFunction: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action:
+                  type: string
+                  enum:
+                    - CREATE_GUEST_INVITATION
+                    - REGENERATE_GUEST_INVITATION_TOKEN
+                    - SEND_GUEST_INVITATION_EMAIL
+                    - GET_EMAIL_TEMPLATE
+                    - SET_EMAIL_TEMPLATE
+                    - RESET_EMAIL_TEMPLATE
+                    - RESET_ALL_EMAIL_TEMPLATES
+                    - TEST_EMAIL_TEMPLATE
+                inviteId:
+                  type: string
+                guestToken:
+                  type: string
+                invitation:
+                  type: object
+                template:
+                  type: string
+                subject:
+                  type: string
+                content:
+                  type: string
+                lang:
+                  type: string
+                  enum: [pl, en]
+      responses:
+        200:
+          description: Action result (one-time guestToken returned on creation/regeneration)
         400:
           $ref: '#/components/responses/BadParameters'
         401:
@@ -396,8 +445,8 @@ paths:
         404:
           $ref: '#/components/responses/NotFound'
     patch:
-      summary: Update user profile preferences
-      description: Update user profile preferences such as disabled automatic email notification types. User can update their own profile; Administrator can update any profile.
+      summary: Update user profile preferences or revoke active sessions
+      description: Update user profile preferences (self or Administrator), manage custom notification email OTP verification (self / configurations.users), or revoke all active JWT sessions via action=REVOKE_SESSIONS (self or Administrator, including admin accounts).
       tags: [Users]
       security:
         - AuthFunction: []
@@ -408,6 +457,10 @@ paths:
             schema:
               type: object
               properties:
+                action:
+                  type: string
+                  enum: [REVOKE_SESSIONS]
+                  description: Sets tokensValidAfter on the user record to immediately invalidate all previously issued JWTs
                 disabledEmailNotifications:
                   type: array
                   items:
@@ -558,7 +611,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
     post:
       summary: Get presigned S3 URL to upload an image or document
-      description: Generate a presigned S3 PUT URL for image or PDF document upload. Requires Administrator, configurations.options, or rules.update permission.
+      description: Generate a presigned S3 PUT URL for media upload. Blocked for read-only Auditor accounts. Private document uploads (type=document) are scoped to the caller's owner prefix and available to authenticated non-auditor users/guests; public_document and image uploads require Administrator, configurations.options, configurations.resources, or rules.update.
       tags: [Media]
       security:
         - AuthFunction: []
@@ -593,7 +646,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
     delete:
       summary: Delete an unreferenced private S3 upload (and its OCR cache)
-      description: Cleans up an uploaded private document/receipt object if it is not referenced by any record across all DynamoDB tables.
+      description: Cleans up an uploaded private document/receipt object if it is not referenced by any record across all DynamoDB tables. Blocked for read-only Auditor accounts; non-privileged users can only delete keys uploaded under their own owner prefix.
       tags: [Media]
       security:
         - AuthFunction: []
@@ -1461,7 +1514,7 @@ components:
           type: array
           items:
             type: string
-          example: ["National.treasurer:PL", "National.vicePresident:PL"]
+          example: ["PL:country-treasurer", "PL:country-vice_president"]
 
     Configurations:
       type: object
@@ -1578,7 +1631,7 @@ components:
           example: MANAGER
         matchedExtendedRole:
           type: string
-          example: National.treasurer:PL
+          example: PL:country-treasurer
 
     User:
       type: object
@@ -1680,7 +1733,7 @@ components:
           type: array
           items:
             type: string
-          example: ["National.treasurer:PL"]
+          example: ["PL:country-treasurer"]
         lastLoginAt:
           type: string
           format: date-time
@@ -1927,7 +1980,7 @@ components:
           type: array
           items:
             type: string
-          example: ["National.treasurer:PL"]
+          example: ["PL:country-treasurer"]
         position:
           type: string
           example: National Treasurer
