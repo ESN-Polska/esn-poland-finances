@@ -84,7 +84,7 @@ All other Lambdas are explicitly denied access to KSeF SSM parameters via an inl
 | `document_inbox` | `id` (S) | — | Global Document Inbox staging queue for PDF/image uploads, OCR draft fields, confidence metadata, and review status |
 | `cashflow_transactions` | `id` (S) | `byYear` | Imported PLN/EUR bank transactions, settlements, direct budget coding |
 | `fiscal_reports` | `id` (S) | `byYear` | Monthly/daily fiscal cash register reports |
-| `financial_subledgers` | `id` (S) | `byYearType` | Sub-budgets/meetings, advances, delegations, section sub-accounts, section profiles, internal transfers, term deposits, compensations, KSeF sync state |
+| `financial_subledgers` | `id` (S) | `byYearType`, `bySubledgerType` | Sub-budgets/meetings, advances, delegations, section sub-accounts, section profiles, internal transfers, term deposits, compensations, KSeF sync state |
 
 *(Full table names follow `<project>-<stage>-<table>`.)*
 
@@ -92,6 +92,7 @@ All other Lambdas are explicitly denied access to KSeF SSM parameters via an inl
 - **Public via CloudFront OAI (`media.finances.esn-poland.link`)**: `images/*`, `assets/*` (SES `.hbs` templates deployed from `back-end/assets/`), `avatars/*`, `public-documents/*`.
 - **Private (blocked from CloudFront, served only via short-lived presigned URLs from `media` / domain handlers)**: `documents/<stage>/*`, `receipts/<stage>/*`, `ocr-cache/documents/<stage>/*`, `ocr-cache/receipts/<stage>/*`.
 - **Lifecycle rules**: `downloads/` expires after 1 day; `documents/` and `receipts/` transition to `INFREQUENT_ACCESS` after 180 days.
+- **CORS (`MediaStack`)**: Stage-gated — in `prod` (`--context stage=prod`), `allowedOrigins` is restricted strictly to `https://finances.esn-poland.link` and `https://finances.esn.pl`; in `dev` (or unspecified stage), it additionally allows `https://dev.finances.esn-poland.link` and `http://localhost:8100`.
 
 ---
 

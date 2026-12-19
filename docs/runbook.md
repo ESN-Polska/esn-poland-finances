@@ -23,7 +23,8 @@ npm ci
 npm run compile           # TypeScript build check
 npm test                  # Bundles and runs all backend unit/domain/security regression test suites via esbuild + node --test
 npm run validate:swagger  # Validates back-end/swagger.yaml OpenAPI schema
-npm run typecheck         # TypeScript --noEmit check
+npm run typecheck         # TypeScript --noEmit check (including test/**/*.ts)
+npm run lint              # Runs typecheck, validate:swagger, and static lint checks
 ```
 
 Current test suites in `back-end/test/` include:
@@ -47,9 +48,11 @@ cd front-end
 npm ci
 npm start                 # Runs `ionic serve --no-open --external` (default port 8100)
 npm run typecheck         # TypeScript --noEmit check
+npm run lint              # Runs typecheck, ngc --noEmit, and static lint checks
+npm run build             # Production build (`ionic build --prod`)
 ```
 
-> Note: `login.ts` and the SPA OAuth callback accept `localhost` / loopback redirect URLs strictly in `dev` (`STAGE === 'dev'`). Production builds reject `localhost` and `state=local:...` bounces.
+> Note: In `dev` (`STAGE === 'dev'`), `login.ts` accepts `localhost` / loopback / RFC 1918 LAN redirect bases (`?localhost=...`), and the SPA OAuth callback accepts loopback `state=local:...` bounces (`localhost` / `127.0.0.1`) strictly in `dev` (non-`prod` stage and non-prod hostnames). Production builds reject `localhost` and `state=local:...` bounces.
 
 ---
 
@@ -59,7 +62,7 @@ CDK provisions the infrastructure, but the following secrets must exist in **AWS
 
 | Parameter Path                                              | Type                      | Purpose                                                              | Managed By                         |
 | :---------------------------------------------------------- | :------------------------ | :------------------------------------------------------------------- | :--------------------------------- |
-| `/esn-poland-finances/<stage>/auth`                         | `SecureString`            | HS256 JWT signing secret (falls back to `/esn-poland-finances/auth`) | Admin / AWS Console                |
+| `/esn-poland-finances/<stage>/auth`                         | `SecureString`            | HS256 JWT signing secret (legacy `/esn-poland-finances/auth` fallback applies **only in `prod`**, removed in `dev`) | Admin / AWS Console                |
 | `/esn-poland-finances/<stage>/oauth/client_id`              | `String` / `SecureString` | ESN Accounts OAuth2 Client ID                                        | Admin / AWS Console                |
 | `/esn-poland-finances/<stage>/oauth/client_secret`          | `SecureString`            | ESN Accounts OAuth2 Client Secret                                    | Admin / AWS Console                |
 | `/esn-poland-finances/<stage>/ksef/certificate_pem`         | `SecureString` (KMS)      | KSeF v2 public certificate PEM                                       | App Admin UI (`/ksef/credentials`) |

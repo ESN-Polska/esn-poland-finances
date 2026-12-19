@@ -15,8 +15,8 @@ For technical commands, SSM parameter details, and troubleshooting steps, see th
   - `/esn-poland-finances/<stage>/auth` (JWT signing secret)
   - `/esn-poland-finances/<stage>/oauth/client_id` & `client_secret`
 - [ ] Confirm GitHub repository write/admin access and run local baseline checks:
-  - Back-end (`back-end/`): `npm run compile`, `npm test`, `npm run validate:swagger`
-  - Front-end (`front-end/`): `npm run lint`
+  - Back-end (`back-end/`): `npm run typecheck`, `npm run lint`, `npm test`, `npm run validate:swagger`
+  - Front-end (`front-end/`): `npm run typecheck`, `npm run lint`, `npm run build`
 
 ---
 
