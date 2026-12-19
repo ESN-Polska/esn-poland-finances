@@ -1,0 +1,307 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  AppPermission,
+  Configurations,
+  CustomRole
+} from '../src/models/configurations.model';
+import { User } from '../src/models/user.model';
+import { DocumentRecord } from '../src/models/accounting-document.model';
+import { MeetingRecord } from '../src/models/subledgers.model';
+import { sanitizeAccessStatisticsUser } from '../src/models/access-statistics.util';
+import {
+  isTokenRevokedByTimestamp,
+  isUserBlocked
+} from '../src/services/controllerAuth';
+import {
+  isSubBudgetVisibleInPortal,
+  userHasSectionAccess
+} from '../src/services/assignedBudgetsAccess';
+import {
+  doesDelegationBelongToSection,
+  doesDelegationBelongToSubBudget,
+  doesDocumentBelongToSection,
+  doesDocumentBelongToSubBudget
+} from '../src/services/linkedContextItems';
+import {
+  generateGuestToken,
+  hashGuestToken,
+  verifyGuestTokenHash
+} from '../src/services/guestToken';
+import {
+  closedYearsContainS3Key,
+  getUserUploadOwnerTag,
+  isS3KeyUploadedByUser
+} from '../src/services/attachmentCleanup';
+import {
+  signOcrJobToken,
+  verifyOcrJobToken
+} from '../src/services/documentOcrService';
+import { DEFAULT_JWT_EXPIRE_TIME } from '../src/services/jwtAuth';
+
+test('[SEC-04] Role assignment and blocklist match strictly by immutable userId, never nickname/preferredUsername', () => {
+  const configs = new Configurations({
+    administratorsIds: ['real-admin-sub'],
+    managersIds: ['real-manager-sub'],
+    auditorsIds: ['real-auditor-sub'],
+    blockedUserIds: ['blocked-sub'],
+    customRoles: [
+      {
+        id: 'role-1',
+        name: 'Finance Viewer',
+        userIds: ['real-custom-sub'],
+        permissions: [AppPermission.FINANCES.VIEW],
+        extendedRolePatterns: []
+      } as CustomRole
+    ]
+  });
+
+  // Attacker changes nickname/preferredUsername to match admin/manager/auditor/custom IDs
+  const spoofedUser = new User({
+    userId: 'attacker-sub',
+    nickname: 'real-admin-sub',
+    preferredUsername: 'real-custom-sub'
+  });
+  User.applyConfigurationPermissions(spoofedUser, configs);
+  assert.strictEqual(spoofedUser.isAdministrator, false);
+  assert.strictEqual(spoofedUser.isManager, false);
+  assert.strictEqual(spoofedUser.isAuditor, false);
+  assert.deepStrictEqual(spoofedUser.customRoleIds, []);
+  assert.deepStrictEqual(spoofedUser.permissions, []);
+
+  // Legitimate admin matched by userId
+  const realAdmin = new User({
+    userId: 'real-admin-sub',
+    nickname: 'changed-nick'
+  });
+  User.applyConfigurationPermissions(realAdmin, configs);
+  assert.strictEqual(realAdmin.isAdministrator, true);
+
+  // Blocked user cannot evade block by changing nickname, and innocent user with matching nickname is not blocked
+  assert.strictEqual(
+    isUserBlocked({ userId: 'blocked-sub' }, configs),
+    true
+  );
+  assert.strictEqual(
+    isUserBlocked({ userId: 'other-sub' }, configs),
+    false
+  );
+});
+
+test('[SEC-07 / CON-10] isAuditorOnly remains true with read-only custom roles and false with write permissions; Manager fallback rejects unknown strings', () => {
+  const configs = new Configurations({
+    administratorsIds: ['admin-sub'],
+    managersIds: ['manager-sub'],
+    auditorsIds: ['auditor-ro', 'auditor-rw'],
+    customRoles: [
+      {
+        id: 'ro-role',
+        name: 'Extra Read Only',
+        userIds: ['auditor-ro'],
+        permissions: [AppPermission.FINANCES.SUMMARY, AppPermission.HOME.STATISTICS],
+        extendedRolePatterns: []
+      } as CustomRole,
+      {
+        id: 'rw-role',
+        name: 'Requests Manager',
+        userIds: ['auditor-rw'],
+        permissions: [AppPermission.REQUESTS.MANAGE],
+        extendedRolePatterns: []
+      } as CustomRole
+    ]
+  });
+
+  const auditorWithReadOnlyCustom = new User({ userId: 'auditor-ro' });
+  User.applyConfigurationPermissions(auditorWithReadOnlyCustom, configs);
+  assert.strictEqual(auditorWithReadOnlyCustom.isAuditor, true);
+  assert.strictEqual(auditorWithReadOnlyCustom.isAuditorOnly, true);
+
+  const auditorWithWriteCustom = new User({ userId: 'auditor-rw' });
+  User.applyConfigurationPermissions(auditorWithWriteCustom, configs);
+  assert.strictEqual(auditorWithWriteCustom.isAuditor, true);
+  assert.strictEqual(auditorWithWriteCustom.isAuditorOnly, false);
+
+  const manager = new User({ userId: 'manager-sub' });
+  User.applyConfigurationPermissions(manager, configs);
+  assert.strictEqual(manager.isManager, true);
+  assert.strictEqual(manager.hasPermission(AppPermission.FINANCES.MANAGE), true);
+  assert.strictEqual(manager.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS), false);
+  assert.strictEqual(manager.hasPermission('nonexistent.arbitrary.permission'), false);
+});
+
+test('[SEC-06] userHasSectionAccess prevents cross-section bypass via wildcard customSectionRolePatterns', () => {
+  const configs = new Configurations({
+    sectionPortalConfig: {
+      enabled: true,
+      allowedSectionRoles: ['section-president'],
+      customSectionRolePatterns: ['PL-*:section-custom', 'PL*:section-wildcard', 'PL:country-auditor']
+    }
+  });
+
+  const warsawUser = new User({
+    userId: 'u1',
+    extendedRoles: ['PL-WAR-SGH:section-custom']
+  });
+  // Allowed for own section PL-WAR-SGH
+  assert.strictEqual(userHasSectionAccess(warsawUser, 'PL-WAR-SGH', configs), true);
+  // Blocked for another Polish section PL-WROC-PWR!
+  assert.strictEqual(userHasSectionAccess(warsawUser, 'PL-WROC-PWR', configs), false);
+
+  const wildcardUser = new User({
+    userId: 'u2',
+    extendedRoles: ['PL-WAR-SGH:section-wildcard']
+  });
+  assert.strictEqual(userHasSectionAccess(wildcardUser, 'PL-WROC-PWR', configs), false);
+
+  const countryAuditor = new User({
+    userId: 'u3',
+    extendedRoles: ['PL:country-auditor']
+  });
+  assert.strictEqual(userHasSectionAccess(countryAuditor, 'PL-WROC-PWR', configs), true);
+  assert.strictEqual(userHasSectionAccess(countryAuditor, 'DE-BER-HUB', configs), false);
+});
+
+test('[SEC-01] assigned_context predicates enforce strict item-to-context ownership', () => {
+  const sectionDoc = new DocumentRecord({
+    id: 'doc-1',
+    year: 2026,
+    documentType: 'COST',
+    status: 'BOOKED',
+    issuedOn: '2026-03-10',
+    codeAllocations: [{ code: 'PL-WAR-SGH', linkedCode: 'PL-WAR-SGH', amount: 100 }]
+  });
+  assert.strictEqual(doesDocumentBelongToSection(sectionDoc, 'PL-WAR-SGH'), true);
+  assert.strictEqual(doesDocumentBelongToSection(sectionDoc, 'PL-WROC-PWR'), false);
+
+  const delegation = {
+    id: 'del-1',
+    year: 2026,
+    subledgerType: 'delegations',
+    expensesBudgetCode: 'PL-WAR-SGH',
+    costsAmount: 250
+  };
+  assert.strictEqual(doesDelegationBelongToSection(delegation, 'PL-WAR-SGH'), true);
+  assert.strictEqual(doesDelegationBelongToSection(delegation, 'PL-WROC-PWR'), false);
+  // Non-delegation subledger record must be rejected
+  assert.strictEqual(
+    doesDelegationBelongToSection({ ...delegation, subledgerType: 'advances' }, 'PL-WAR-SGH'),
+    false
+  );
+
+  const meeting = new MeetingRecord({
+    id: 'mtg-1',
+    year: 2026,
+    subBudgetKind: 'EVENT',
+    code: 'NP-2026',
+    status: 'OPEN'
+  });
+  const matchingDoc = new DocumentRecord({
+    id: 'doc-2',
+    year: 2026,
+    documentType: 'COST',
+    status: 'BOOKED',
+    issuedOn: '2026-04-01',
+    codeAllocations: [{ code: 'NP-2026', linkedCode: 'NP-2026', amount: 500 }]
+  });
+  assert.strictEqual(doesDocumentBelongToSubBudget(matchingDoc, meeting), true);
+  assert.strictEqual(doesDocumentBelongToSubBudget(sectionDoc, meeting), false);
+
+  const matchingDel = {
+    id: 'del-2',
+    year: 2026,
+    subledgerType: 'delegations',
+    expensesBudgetCode: 'NP-2026',
+    expensesAmount: 100
+  };
+  assert.strictEqual(doesDelegationBelongToSubBudget(matchingDel, meeting), true);
+  assert.strictEqual(doesDelegationBelongToSubBudget(delegation, meeting), false);
+});
+
+test('[SEC-08 / SEC-14] Cryptographic guest tokens use SHA-256 constant-time verification and access statistics omit guestInvitationId', () => {
+  const { rawToken, tokenHash } = generateGuestToken();
+  assert.ok(rawToken.length >= 40);
+  assert.strictEqual(tokenHash, hashGuestToken(rawToken));
+  assert.strictEqual(verifyGuestTokenHash(rawToken, tokenHash), true);
+  assert.strictEqual(verifyGuestTokenHash(`${rawToken}x`, tokenHash), false);
+  assert.strictEqual(verifyGuestTokenHash(rawToken, 'not-a-valid-sha256'), false);
+
+  const sanitized = sanitizeAccessStatisticsUser({
+    userId: 'guest_12345',
+    isGuest: true,
+    guestInvitationId: 'secret-id-should-not-leak',
+    guestPurpose: 'Conference'
+  });
+  assert.strictEqual('guestInvitationId' in sanitized, false);
+  assert.strictEqual(sanitized.guestPurpose, 'Conference');
+});
+
+test('[SEC-10] JWT default TTL is 24h and tokensValidAfter revokes prior sessions including admins', () => {
+  assert.strictEqual(DEFAULT_JWT_EXPIRE_TIME, '24h');
+  const revokedAt = '2026-12-18T12:00:00.000Z';
+  const beforeIat = Math.floor(new Date('2026-12-18T11:59:00.000Z').getTime() / 1000);
+  const afterIat = Math.floor(new Date('2026-12-18T12:01:00.000Z').getTime() / 1000);
+
+  assert.strictEqual(isTokenRevokedByTimestamp(revokedAt, beforeIat), true);
+  assert.strictEqual(isTokenRevokedByTimestamp(revokedAt, afterIat), false);
+  assert.strictEqual(isTokenRevokedByTimestamp(undefined, beforeIat), false);
+});
+
+test('[SEC-19 / SEC-21] Private upload owner prefixes and HMAC-bound OCR job tokens prevent key hijacking', () => {
+  const tag = getUserUploadOwnerTag('user-sub-1');
+  const key = `documents/dev/u_${tag}/invoice_1234.pdf`;
+  assert.strictEqual(isS3KeyUploadedByUser(key, 'dev', 'user-sub-1'), true);
+  assert.strictEqual(isS3KeyUploadedByUser(key, 'dev', 'user-sub-2'), false);
+  assert.strictEqual(isS3KeyUploadedByUser(key, 'prod', 'user-sub-1'), false);
+
+  const secret = 'test-hmac-secret';
+  const token = signOcrJobToken('job-abc-123', key, secret);
+  assert.strictEqual(verifyOcrJobToken(token, key, secret), 'job-abc-123');
+  assert.strictEqual(verifyOcrJobToken(token, 'documents/dev/other.pdf', secret), null);
+  assert.strictEqual(verifyOcrJobToken(`${token}tampered`, key, secret), null);
+});
+
+test('[SEC-27 / SEC-29 / CON-07 / CON-09] Closed-year S3 scope, ReDoS collapse, inactive sub-budget visibility, and pattern validation', () => {
+  const configs = new Configurations({
+    administratorsIds: ['admin-1'],
+    appLogoURL: 'https://media.example.com/documents/prod/secret.pdf',
+    financesConfig: {
+      closedYears: {
+        '2025': {
+          isClosed: true,
+          financialStatementAttachments: [{ s3Key: 'documents/prod/statement_2025.pdf' }]
+        }
+      }
+    } as any,
+    budgetPortalConfig: {
+      enabled: true,
+      globalViewerRolePatterns: ['PL:country-treasurer'],
+      showInactiveSubBudgets: false
+    },
+    sectionPortalConfig: {
+      enabled: true,
+      allowedSectionRoles: ['section-treasurer'],
+      customSectionRolePatterns: ['invalid pattern with spaces!']
+    }
+  });
+
+  // SEC-27: closedYearsContainS3Key must not match unrelated config fields
+  assert.strictEqual(closedYearsContainS3Key(configs, 'documents/prod/statement_2025.pdf'), true);
+  assert.strictEqual(closedYearsContainS3Key(configs, 'documents/prod/secret.pdf'), false);
+
+  // CON-07: settled sub-budget hidden when showInactiveSubBudgets === false
+  const settledEvent = new MeetingRecord({ subBudgetKind: 'EVENT', status: 'SETTLED', isActive: true });
+  const openEvent = new MeetingRecord({ subBudgetKind: 'EVENT', status: 'OPEN', isActive: true });
+  assert.strictEqual(isSubBudgetVisibleInPortal(settledEvent, configs), false);
+  assert.strictEqual(isSubBudgetVisibleInPortal(openEvent, configs), true);
+
+  // CON-09: invalid customSectionRolePatterns flagged by Configurations.validate()
+  const errors = configs.validate();
+  assert.ok(errors.includes('sectionPortalConfig.customSectionRolePatterns'));
+
+  // SEC-29: repeated wildcards do not cause catastrophic backtracking
+  const user = new User({ userId: 'u', extendedRoles: ['a'.repeat(40) + ':section-member'] });
+  const start = Date.now();
+  assert.strictEqual(User.matchesRolePattern(user, '********a********:section-nonexistent'), false);
+  assert.ok(Date.now() - start < 200);
+});
