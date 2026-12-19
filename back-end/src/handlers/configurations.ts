@@ -1,21 +1,30 @@
+import { randomUUID } from 'crypto';
 import { DynamoDB, HandledError, ResourceController, S3, SES } from 'idea-aws';
 import {
   AppPermission,
   Configurations,
   DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER,
   EmailTemplates,
-  formatSenderName
+  FinancialRequestType,
+  formatSenderName,
+  GuestInvitation
 } from '../models/configurations.model';
 import { resolveUserNotificationEmail, User } from '../models/user.model';
 import { verifyAppJwt } from '../services/jwtAuth';
 import { cleanupRemovedAttachmentsFromS3 } from '../services/attachmentCleanup';
-import { isUserBlocked, isUserLockedOut } from '../services/controllerAuth';
+import {
+  hasAnyFinancesReadPermission,
+  isUserBlocked,
+  isUserLockedOut
+} from '../services/controllerAuth';
+import { generateGuestToken, verifyGuestTokenHash } from '../services/guestToken';
 import { invalidateBudgetExecutionCacheForAllYears } from '../services/budgetExecutionCache';
 import { toPlainObject } from '../utils/ddbHelpers';
 import { clearFlagsForYear } from '../utils/flagUpdate';
 import {
   ensureSesTemplateExists,
   getSESTemplateName,
+  readDefaultSesTemplateFromS3,
   resolveEmailLogoUrl
 } from '../services/sesTemplates';
 import { isEmailInBlockList } from './sesNotifications';
@@ -154,12 +163,20 @@ class ConfigurationsRC extends ResourceController {
       return publicSubset as Configurations;
     }
 
+    // Always strip server-side guest token hashes from any API response
+    if (Array.isArray(sanitized.guestInvitations)) {
+      sanitized.guestInvitations = sanitized.guestInvitations.map((inv: any) => {
+        if (!inv || typeof inv !== 'object') return inv;
+        const { tokenHash: _omit, ...rest } = inv;
+        return rest;
+      });
+    }
+
     const canViewGuestInvitations =
       this.user.isAdministrator ||
       this.user.isManager ||
       this.user.isAuditor ||
-      this.user.hasPermission(AppPermission.CONFIGURATIONS.GUESTS) ||
-      this.user.hasPermission(AppPermission.HOME.STATISTICS);
+      this.user.hasPermission(AppPermission.CONFIGURATIONS.GUESTS);
 
     if (!canViewGuestInvitations) {
       delete sanitized.guestInvitations;
@@ -174,14 +191,40 @@ class ConfigurationsRC extends ResourceController {
       this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       this.user.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
       this.user.hasPermission(AppPermission.CONFIGURATIONS.EXPORTS) ||
-      this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
-      this.user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS);
+      this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES);
 
     if (!canViewBankingDetails) {
       if (sanitized.financesConfig?.bankAccounts !== undefined) {
         delete sanitized.financesConfig.bankAccounts;
       }
       delete sanitized.bankExportSettings;
+    }
+
+    const canViewRoleAndUserConfig =
+      this.user.isAdministrator ||
+      this.user.isManager ||
+      this.user.isAuditor ||
+      this.user.hasPermission(AppPermission.CONFIGURATIONS.ROLES) ||
+      this.user.hasPermission(AppPermission.CONFIGURATIONS.USERS);
+
+    if (!canViewRoleAndUserConfig) {
+      delete sanitized.administratorsIds;
+      delete sanitized.managersIds;
+      delete sanitized.auditorsIds;
+      delete sanitized.blockedUserIds;
+      delete sanitized.customRoles;
+      delete sanitized.automaticRoleAssignments;
+    }
+
+    const canViewClosedYears =
+      this.user.isAdministrator ||
+      this.user.isManager ||
+      this.user.isAuditor ||
+      hasAnyFinancesReadPermission(this.user) ||
+      this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES);
+
+    if (!canViewClosedYears && sanitized.financesConfig?.closedYears !== undefined) {
+      delete sanitized.financesConfig.closedYears;
     }
 
     return sanitized;
@@ -193,6 +236,7 @@ class ConfigurationsRC extends ResourceController {
 
   protected async putResources(): Promise<Configurations> {
     if (!this.user) {
+      this.returnStatusCode = 401;
       throw new HandledError('Unauthorized');
     }
 
@@ -209,6 +253,22 @@ class ConfigurationsRC extends ResourceController {
     }
 
     const incomingBody: any = { ...(this.body || {}) };
+    // Never allow PUT /configurations to overwrite or inject server-managed guest token hashes;
+    // preserve existing tokenHash per invitation ID (new invitations must use PATCH CREATE_GUEST_INVITATION).
+    if (Array.isArray(incomingBody.guestInvitations)) {
+      const existingHashById = new Map<string, string>();
+      for (const inv of this.configurations?.guestInvitations || []) {
+        if (inv?.id && inv?.tokenHash) {
+          existingHashById.set(inv.id, inv.tokenHash);
+        }
+      }
+      incomingBody.guestInvitations = incomingBody.guestInvitations.map((inv: any) => {
+        if (!inv || typeof inv !== 'object') return inv;
+        const existingHash = existingHashById.get(inv.id);
+        const { tokenHash: _ignored, ...rest } = inv;
+        return existingHash ? { ...rest, tokenHash: existingHash } : rest;
+      });
+    }
     // Never allow PUT /configurations to overwrite or reset KSeF configuration;
     // KSeF settings are redacted from GET /configurations and managed exclusively via PUT /ksef/status.
     if (this.configurations?.financesConfig?.ksefConfig) {
@@ -362,15 +422,31 @@ class ConfigurationsRC extends ResourceController {
    */
   protected async patchResources(): Promise<any> {
     if (!this.user) {
+      this.returnStatusCode = 401;
       throw new HandledError('Unauthorized');
     }
 
     const action = this.body?.action;
 
-    // Guest invitation sending can be performed by users with GUESTS permission
-    if (action === 'SEND_GUEST_INVITATION_EMAIL') {
-      if (!this.user.isAdministrator && !this.user.hasPermission(AppPermission.CONFIGURATIONS.GUESTS)) {
-        throw new HandledError('Unauthorized');
+    // Guest invitation management (creation, token rotation, email sending) requires GUESTS permission & non-auditor
+    if (
+      action === 'CREATE_GUEST_INVITATION' ||
+      action === 'REGENERATE_GUEST_INVITATION_TOKEN' ||
+      action === 'SEND_GUEST_INVITATION_EMAIL'
+    ) {
+      if (
+        this.user.isGuest ||
+        this.user.isAuditorOnly ||
+        (!this.user.isAdministrator && !this.user.hasPermission(AppPermission.CONFIGURATIONS.GUESTS))
+      ) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden');
+      }
+      if (action === 'CREATE_GUEST_INVITATION') {
+        return await this.createGuestInvitation(this.body);
+      }
+      if (action === 'REGENERATE_GUEST_INVITATION_TOKEN') {
+        return await this.regenerateGuestInvitationToken(this.body);
       }
       return await this.sendGuestInvitationEmail(this.body);
     }
@@ -382,17 +458,20 @@ class ConfigurationsRC extends ResourceController {
         !this.user.isAuditor &&
         !this.user.hasPermission(AppPermission.CONFIGURATIONS.TEMPLATES)
       ) {
-        throw new HandledError('Unauthorized');
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden');
       }
       return await this.getEmailTemplate(this.body.template);
     }
 
     // All template modifications and tests require TEMPLATES permission and cannot be performed by auditors
     if (
+      this.user.isGuest ||
       this.user.isAuditorOnly ||
       (!this.user.isAdministrator && !this.user.hasPermission(AppPermission.CONFIGURATIONS.TEMPLATES))
     ) {
-      throw new HandledError('Unauthorized');
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden');
     }
 
     switch (action) {
@@ -405,6 +484,7 @@ class ConfigurationsRC extends ResourceController {
       case 'TEST_EMAIL_TEMPLATE':
         return await this.testEmailTemplate(this.body.template);
       default:
+        this.returnStatusCode = 400;
         throw new HandledError('Unsupported action');
     }
   }
@@ -414,11 +494,13 @@ class ConfigurationsRC extends ResourceController {
     try {
       const template = await ses.getTemplate(`${templateName}-${STAGE}`);
       return { subject: template.Subject || '', content: template.Html || '' };
-    } catch (error) {
-      // If not yet present in SES, load default .hbs from S3 assets and initialize
-      await this.resetEmailTemplate(emailTemplate);
-      const template = await ses.getTemplate(`${templateName}-${STAGE}`);
-      return { subject: template.Subject || '', content: template.Html || '' };
+    } catch {
+      // Read-only fallback: read stock .hbs from S3 without mutating SES (safe for Auditor & read-only viewers)
+      return await readDefaultSesTemplateFromS3(s3, {
+        templateName,
+        bucket: S3_BUCKET_MEDIA,
+        assetsFolder: S3_ASSETS_FOLDER
+      });
     }
   }
 
@@ -586,21 +668,188 @@ class ConfigurationsRC extends ResourceController {
     return { count };
   }
 
+  private async createGuestInvitation(params: {
+    invitation?: Partial<GuestInvitation>;
+  }): Promise<{ invitation: GuestInvitation; guestToken: string; configurations: Configurations }> {
+    const payload = params?.invitation || {};
+    const guestName = String(payload.guestName || '').trim();
+    const guestEmail = String(payload.guestEmail || '').trim().toLowerCase();
+    const purpose = String(payload.purpose || '').trim();
+    const expiresAt = String(payload.expiresAt || '').trim();
+    if (!guestName || !guestEmail || !expiresAt) {
+      this.returnStatusCode = 400;
+      throw new HandledError('Missing required guest invitation fields');
+    }
+    if (this.configurations?.guestAccessRequirePurpose && !purpose) {
+      this.returnStatusCode = 400;
+      throw new HandledError('Guest invitation purpose is required');
+    }
+
+    const { rawToken, tokenHash } = generateGuestToken();
+    const now = new Date().toISOString();
+    const newInvite: GuestInvitation = {
+      id: randomUUID(),
+      tokenHash,
+      guestName,
+      guestEmail,
+      purpose,
+      position: payload.position ? String(payload.position).trim() : undefined,
+      allowedRequestTypes: Array.isArray(payload.allowedRequestTypes)
+        ? (payload.allowedRequestTypes.map(String).filter(Boolean) as FinancialRequestType[])
+        : [],
+      defaultSourceOfFunding: payload.defaultSourceOfFunding
+        ? String(payload.defaultSourceOfFunding).trim()
+        : undefined,
+      maxAmount:
+        payload.maxAmount !== undefined && Number(payload.maxAmount) > 0
+          ? Number(payload.maxAmount)
+          : undefined,
+      instructions: payload.instructions
+        ? {
+            en: String(payload.instructions.en || '').trim(),
+            pl: String(payload.instructions.pl || '').trim()
+          }
+        : undefined,
+      createdAt: now,
+      expiresAt,
+      createdBy: this.user?.getDisplayName() || this.user?.userId || 'admin',
+      status: 'ACTIVE',
+      isMultiUse: Boolean(payload.isMultiUse)
+    };
+
+    const existingUpdatedAt = this.configurations?.updatedAt;
+    const nextConfigs = new Configurations({
+      ...toPlainObject(this.configurations),
+      guestInvitations: [newInvite, ...(this.configurations?.guestInvitations || [])],
+      updatedAt: now
+    });
+
+    if (DDB_TABLES.configurations) {
+      const putParams: any = {
+        TableName: DDB_TABLES.configurations,
+        Item: toPlainObject(nextConfigs)
+      };
+      if (existingUpdatedAt) {
+        putParams.ConditionExpression = '#u = :expectedUpdatedAt';
+        putParams.ExpressionAttributeNames = { '#u': 'updatedAt' };
+        putParams.ExpressionAttributeValues = { ':expectedUpdatedAt': existingUpdatedAt };
+      }
+      try {
+        await ddb.put(putParams);
+      } catch (err: any) {
+        if (err?.name === 'ConditionalCheckFailedException' || String(err).includes('ConditionalCheckFailed')) {
+          this.returnStatusCode = 409;
+          throw new HandledError('CONFIGURATIONS_CONFLICT');
+        }
+        throw err;
+      }
+    }
+
+    this.configurations = nextConfigs;
+    const { tokenHash: _omit, ...publicInvite } = newInvite;
+    return {
+      invitation: publicInvite,
+      guestToken: rawToken,
+      configurations: this.sanitizeConfigurationsForResponse(this.configurations)
+    };
+  }
+
+  private async regenerateGuestInvitationToken(params: {
+    inviteId: string;
+  }): Promise<{ invitation: GuestInvitation; guestToken: string; configurations: Configurations }> {
+    const inviteId = String(params?.inviteId || '').trim();
+    if (!inviteId) {
+      this.returnStatusCode = 400;
+      throw new HandledError('Missing inviteId');
+    }
+    const existingList = [...(this.configurations?.guestInvitations || [])];
+    const idx = existingList.findIndex(i => i.id === inviteId);
+    if (idx < 0) {
+      this.returnStatusCode = 404;
+      throw new HandledError('Guest invitation not found');
+    }
+    const current = existingList[idx];
+    if (current.status === 'REVOKED' || current.status === 'EXPIRED') {
+      this.returnStatusCode = 400;
+      throw new HandledError('Cannot regenerate token for revoked or expired invitation');
+    }
+
+    const { rawToken, tokenHash } = generateGuestToken();
+    const now = new Date().toISOString();
+    const updatedInvite: GuestInvitation = { ...current, tokenHash };
+    existingList[idx] = updatedInvite;
+
+    const existingUpdatedAt = this.configurations?.updatedAt;
+    const nextConfigs = new Configurations({
+      ...toPlainObject(this.configurations),
+      guestInvitations: existingList,
+      updatedAt: now
+    });
+
+    if (DDB_TABLES.configurations) {
+      const putParams: any = {
+        TableName: DDB_TABLES.configurations,
+        Item: toPlainObject(nextConfigs)
+      };
+      if (existingUpdatedAt) {
+        putParams.ConditionExpression = '#u = :expectedUpdatedAt';
+        putParams.ExpressionAttributeNames = { '#u': 'updatedAt' };
+        putParams.ExpressionAttributeValues = { ':expectedUpdatedAt': existingUpdatedAt };
+      }
+      try {
+        await ddb.put(putParams);
+      } catch (err: any) {
+        if (err?.name === 'ConditionalCheckFailedException' || String(err).includes('ConditionalCheckFailed')) {
+          this.returnStatusCode = 409;
+          throw new HandledError('CONFIGURATIONS_CONFLICT');
+        }
+        throw err;
+      }
+    }
+
+    this.configurations = nextConfigs;
+    const { tokenHash: _omit, ...publicInvite } = updatedInvite;
+    return {
+      invitation: publicInvite,
+      guestToken: rawToken,
+      configurations: this.sanitizeConfigurationsForResponse(this.configurations)
+    };
+  }
+
   private async sendGuestInvitationEmail(params: {
     inviteId: string;
+    guestToken?: string;
     lang?: 'pl' | 'en';
     subject?: string;
     content?: string;
-  }): Promise<{ success: boolean; message?: string }> {
+  }): Promise<{ success: boolean; message?: string; guestToken?: string; configurations?: Configurations }> {
     const { inviteId, lang = 'pl', subject, content } = params;
-    if (!inviteId) throw new HandledError('Missing inviteId');
+    if (!inviteId) {
+      this.returnStatusCode = 400;
+      throw new HandledError('Missing inviteId');
+    }
 
     const invite = (this.configurations?.guestInvitations || []).find(i => i.id === inviteId);
-    if (!invite) throw new HandledError('Guest invitation not found');
-    if (!invite.guestEmail) throw new HandledError('Guest invitation has no email');
+    if (!invite) {
+      this.returnStatusCode = 404;
+      throw new HandledError('Guest invitation not found');
+    }
+    if (!invite.guestEmail) {
+      this.returnStatusCode = 400;
+      throw new HandledError('Guest invitation has no email');
+    }
 
     if (await isEmailInBlockList(invite.guestEmail)) {
       throw new HandledError('Recipient email is blocked due to previous bounces');
+    }
+
+    let rawGuestToken = String(params.guestToken || '').trim();
+    let rotatedConfigs: Configurations | undefined;
+    if (!rawGuestToken || !verifyGuestTokenHash(rawGuestToken, invite.tokenHash)) {
+      // Rotate token on resend when caller no longer holds the one-time raw token
+      const rotated = await this.regenerateGuestInvitationToken({ inviteId });
+      rawGuestToken = rotated.guestToken;
+      rotatedConfigs = rotated.configurations;
     }
 
     let effectiveLang: 'pl' | 'en' = lang;
@@ -608,7 +857,7 @@ class ConfigurationsRC extends ResourceController {
       effectiveLang = this.configurations.forcedLanguage === 'pl' ? 'pl' : 'en';
     }
 
-    const guestLink = `${BASE_URL}/auth?guestToken=${encodeURIComponent(invite.id)}`;
+    const guestLink = `${BASE_URL}/auth?guestToken=${encodeURIComponent(rawGuestToken)}`;
     const expiryDate = invite.expiresAt ? new Date(invite.expiresAt).toLocaleDateString(effectiveLang === 'pl' ? 'pl-PL' : 'en-US') : '';
     const senderName = formatSenderName(this.configurations?.getAppTitle(effectiveLang) || 'ESN Poland');
     const sesParams = {
@@ -663,7 +912,10 @@ class ConfigurationsRC extends ResourceController {
       }
     }
 
-    return { success: true };
+    return {
+      success: true,
+      ...(rotatedConfigs ? { guestToken: rawGuestToken, configurations: rotatedConfigs } : {})
+    };
   }
 
   private async deleteOldS3File(fileUrl?: string): Promise<void> {
@@ -693,8 +945,16 @@ class ConfigurationsRC extends ResourceController {
   }
 
   private checkConfigurationUpdatePermissions(): void {
-    if (!this.user) throw new HandledError('Unauthorized');
+    if (!this.user) {
+      this.returnStatusCode = 401;
+      throw new HandledError('Unauthorized');
+    }
     if (this.user.isAdministrator) return;
+
+    if (this.user.isGuest || this.user.isAuditorOnly) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden');
+    }
 
     const changedFields = [
       'appTitle',
@@ -755,10 +1015,6 @@ class ConfigurationsRC extends ResourceController {
 
     if (!changedFields.length) return;
 
-    if (this.user.isAuditorOnly) {
-      throw new HandledError('Unauthorized');
-    }
-
     const hasFullConfigurationsRights =
       this.user.isAdministrator ||
       DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER.every(section => {
@@ -778,7 +1034,26 @@ class ConfigurationsRC extends ResourceController {
 
     // Tab ordering is restricted to administrators or users with full configuration rights
     if (changedFields.includes('configurationPageSectionsOrder') && !hasFullConfigurationsRights) {
+      this.returnStatusCode = 403;
       throw new HandledError('Unauthorized: only users with full configuration rights can reorder configuration tabs');
+    }
+
+    // Privilege-escalation guard: non-administrators cannot edit administratorsIds or ADMINISTRATOR auto-assignments
+    if (changedFields.includes('administratorsIds')) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden: only administrators can modify administratorsIds');
+    }
+    if (changedFields.includes('automaticRoleAssignments')) {
+      const prevAdminAuto = (this.configurations?.automaticRoleAssignments || []).filter(
+        a => a.roleId === 'ADMINISTRATOR'
+      );
+      const nextAdminAuto = ((this.body?.automaticRoleAssignments || []) as any[]).filter(
+        a => a?.roleId === 'ADMINISTRATOR'
+      );
+      if (JSON.stringify(prevAdminAuto) !== JSON.stringify(nextAdminAuto)) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden: only administrators can modify ADMINISTRATOR automatic assignments');
+      }
     }
 
     const optionFields = [
@@ -833,7 +1108,6 @@ class ConfigurationsRC extends ResourceController {
     ];
 
     const roleFields = [
-      'administratorsIds',
       'managersIds',
       'auditorsIds',
       'customRoles',
@@ -861,10 +1135,10 @@ class ConfigurationsRC extends ResourceController {
     const allowedFields = [
       ...(this.user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS) ? optionFields : []),
       ...(this.user.hasPermission(AppPermission.CONFIGURATIONS.TEMPLATES) ? templateFields : []),
-      ...(this.user.hasPermission(AppPermission.CONFIGURATIONS.EXPORTS) || this.user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS) ? exportFields : []),
-      ...(this.user.hasPermission(AppPermission.CONFIGURATIONS.REQUESTS) || this.user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS) ? requestsFields : []),
-      ...(this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) || this.user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS) ? financesFields : []),
-      ...(this.user.hasPermission(AppPermission.CONFIGURATIONS.RESOURCES) || this.user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS) ? resourceFields : []),
+      ...(this.user.hasPermission(AppPermission.CONFIGURATIONS.EXPORTS) ? exportFields : []),
+      ...(this.user.hasPermission(AppPermission.CONFIGURATIONS.REQUESTS) ? requestsFields : []),
+      ...(this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ? financesFields : []),
+      ...(this.user.hasPermission(AppPermission.CONFIGURATIONS.RESOURCES) ? resourceFields : []),
       ...(this.user.hasPermission(AppPermission.CONFIGURATIONS.ROLES) ? roleFields : []),
       ...(this.user.hasPermission(AppPermission.CONFIGURATIONS.USERS) ? userFields : []),
       ...(this.user.hasPermission(AppPermission.CONFIGURATIONS.GUESTS) ? guestFields : []),
@@ -876,7 +1150,8 @@ class ConfigurationsRC extends ResourceController {
     ];
 
     if (changedFields.some(field => !allowedFields.includes(field))) {
-      throw new HandledError('Unauthorized: insufficient permissions for updated fields');
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden: insufficient permissions for updated fields');
     }
   }
 }

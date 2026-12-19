@@ -64,6 +64,20 @@ export function resolveEmailLogoUrl(configurations: Configurations | undefined, 
   return `https://${appDomain}/assets/icons/icon.png`;
 }
 
+/** Reads a stock SES template subject + HTML body from S3 without mutating SES. */
+export async function readDefaultSesTemplateFromS3(
+  s3: S3,
+  options: { templateName: string; bucket: string; assetsFolder: string }
+): Promise<{ subject: string; content: string }> {
+  const { templateName, bucket, assetsFolder } = options;
+  const subject = DEFAULT_SES_TEMPLATE_SUBJECTS[templateName] || templateName;
+  const content = await s3.getObjectAsText({
+    bucket,
+    key: `${assetsFolder}/${templateName}.hbs`
+  });
+  return { subject, content };
+}
+
 /** Initializes an SES template from the `.hbs` asset in S3 using its default subject. */
 export async function ensureSesTemplateExists(
   ses: SES,
@@ -71,10 +85,6 @@ export async function ensureSesTemplateExists(
   options: { templateName: string; stage: string; bucket: string; assetsFolder: string }
 ): Promise<void> {
   const { templateName, stage, bucket, assetsFolder } = options;
-  const subject = DEFAULT_SES_TEMPLATE_SUBJECTS[templateName] || templateName;
-  const content = await s3.getObjectAsText({
-    bucket,
-    key: `${assetsFolder}/${templateName}.hbs`
-  });
+  const { subject, content } = await readDefaultSesTemplateFromS3(s3, { templateName, bucket, assetsFolder });
   await ses.setTemplate(`${templateName}-${stage}`, subject, content, true);
 }

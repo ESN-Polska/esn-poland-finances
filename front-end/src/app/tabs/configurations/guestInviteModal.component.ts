@@ -46,6 +46,8 @@ export class GuestInviteModalComponent implements OnInit {
   ];
 
   public createdInvitation?: GuestInvitation;
+  public createdGuestToken?: string;
+  public updatedConfigurations?: Configurations;
   public generatedLink = '';
   public isCreatedStep = false;
 
@@ -139,7 +141,7 @@ export class GuestInviteModalComponent implements OnInit {
     return true;
   }
 
-  public generate(): void {
+  public async generate(): Promise<void> {
     if (!this.isValid) return;
 
     let expiresAt: string;
@@ -183,34 +185,44 @@ export class GuestInviteModalComponent implements OnInit {
       return;
     }
 
-    const id = (typeof crypto !== 'undefined' && crypto.randomUUID)
-      ? crypto.randomUUID()
-      : 'g_' + Math.random().toString(36).substring(2, 12) + Date.now().toString(36);
-
-    const currentUser = this.app.currentUser;
-    const createdBy = currentUser?.getDisplayName() || currentUser?.userId || 'admin';
-
-    const newInvite: GuestInvitation = {
-      id,
-      guestName: this.guestName.trim(),
-      guestEmail: this.guestEmail.trim().toLowerCase(),
-      purpose: this.purpose.trim(),
-      position: this.position.trim() || undefined,
-      allowedRequestTypes: selectedTypes,
-      defaultSourceOfFunding: this.defaultSourceOfFunding.trim() || undefined,
-      maxAmount: parseLocaleNumber(this.maxAmount) && (parseLocaleNumber(this.maxAmount)! > 0) ? parseLocaleNumber(this.maxAmount) : undefined,
-      instructions,
-      createdAt: new Date().toISOString(),
-      expiresAt,
-      createdBy,
-      status: 'ACTIVE',
-      isMultiUse: this.isMultiUse
-    };
-
-    this.createdInvitation = newInvite;
-    this.generatedLink = this.buildGuestLink(id);
-    this.isCreatedStep = true;
-    this.initDefaultEmailText();
+    const loading = await this.loadingCtrl.create({
+      message: this.translate.instant('COMMON.LOADING')
+    });
+    await loading.present();
+    try {
+      const created = await this.configurationsService.createGuestInvitation({
+        guestName: this.guestName.trim(),
+        guestEmail: this.guestEmail.trim().toLowerCase(),
+        purpose: this.purpose.trim(),
+        position: this.position.trim() || undefined,
+        allowedRequestTypes: selectedTypes,
+        defaultSourceOfFunding: this.defaultSourceOfFunding.trim() || undefined,
+        maxAmount:
+          parseLocaleNumber(this.maxAmount) && parseLocaleNumber(this.maxAmount)! > 0
+            ? parseLocaleNumber(this.maxAmount)
+            : undefined,
+        instructions,
+        expiresAt,
+        isMultiUse: this.isMultiUse
+      });
+      this.createdInvitation = created.invitation;
+      this.createdGuestToken = created.guestToken;
+      this.updatedConfigurations = created.configurations;
+      this.generatedLink = this.buildGuestLink(created.guestToken);
+      this.isCreatedStep = true;
+      this.initDefaultEmailText();
+    } catch (err) {
+      console.error('Failed to create guest invitation', err);
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('COMMON.OPERATION_FAILED'),
+        duration: 3500,
+        color: 'danger',
+        position: 'bottom'
+      });
+      await toast.present();
+    } finally {
+      await loading.dismiss();
+    }
   }
 
   public buildGuestLink(tokenId: string): string {
@@ -279,8 +291,9 @@ export class GuestInviteModalComponent implements OnInit {
       });
       await loading.present();
       try {
-        await this.configurationsService.sendGuestInvitationEmail({
+        const res = await this.configurationsService.sendGuestInvitationEmail({
           inviteId: this.createdInvitation.id,
+          guestToken: this.createdGuestToken,
           lang: this.guestEmailLang,
           subject: this.customizeEmail && this.guestEmailSubject.trim() ? this.guestEmailSubject.trim() : undefined,
           content:
@@ -288,6 +301,9 @@ export class GuestInviteModalComponent implements OnInit {
               ? this.escapeHtml(this.guestEmailMessage.trim()).replace(/\n/g, '<br />')
               : undefined
         });
+        if (res?.configurations) {
+          this.updatedConfigurations = res.configurations;
+        }
 
         const toast = await this.toastCtrl.create({
           message: this.translate.instant('CONFIGURATIONS.GUEST_EMAIL_SENT', {
@@ -312,7 +328,11 @@ export class GuestInviteModalComponent implements OnInit {
       }
     }
 
-    this.modalCtrl.dismiss({ invitation: this.createdInvitation });
+    this.modalCtrl.dismiss({
+      invitation: this.createdInvitation,
+      configurations: this.updatedConfigurations,
+      alreadySaved: true
+    });
   }
 
   private escapeHtml(str: string): string {

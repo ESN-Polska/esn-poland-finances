@@ -445,34 +445,19 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
       return user.hasPermission(AppPermission.CONFIGURATIONS.TEMPLATES);
     }
     if (section === 'EXPORTS') {
-      return (
-        user.hasPermission(AppPermission.CONFIGURATIONS.EXPORTS) ||
-        user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
-      );
+      return user.hasPermission(AppPermission.CONFIGURATIONS.EXPORTS);
     }
     if (section === 'RESOURCES') {
-      return (
-        user.hasPermission(AppPermission.CONFIGURATIONS.RESOURCES) ||
-        user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
-      );
+      return user.hasPermission(AppPermission.CONFIGURATIONS.RESOURCES);
     }
     if (section === 'REQUESTS') {
-      return (
-        user.hasPermission(AppPermission.CONFIGURATIONS.REQUESTS) ||
-        user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
-      );
+      return user.hasPermission(AppPermission.CONFIGURATIONS.REQUESTS);
     }
     if (section === 'FINANCES') {
-      return (
-        user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
-        user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
-      );
+      return user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES);
     }
     if (section === 'SECTION_PORTAL' || section === 'BUDGET_PORTAL') {
-      return (
-        user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
-        user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
-      );
+      return user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES);
     }
     return false;
   }
@@ -482,10 +467,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     if (!user) return false;
     if (user.isAdministrator) return true;
     if (user.isAuditorOnly) return false;
-    return (
-      user.hasPermission(AppPermission.CONFIGURATIONS.REQUESTS) ||
-      user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
-    );
+    return user.hasPermission(AppPermission.CONFIGURATIONS.REQUESTS);
   }
 
   canModifyFinances(): boolean {
@@ -493,10 +475,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     if (!user) return false;
     if (user.isAdministrator) return true;
     if (user.isAuditorOnly) return false;
-    return (
-      user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
-      user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
-    );
+    return user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES);
   }
 
   async changeFinancesFirstYear(): Promise<void> {
@@ -684,10 +663,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     if (!user) return false;
     if (user.isAdministrator) return true;
     if (user.isAuditorOnly) return false;
-    return (
-      user.hasPermission(AppPermission.CONFIGURATIONS.EXPORTS) ||
-      user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
-    );
+    return user.hasPermission(AppPermission.CONFIGURATIONS.EXPORTS);
   }
 
   canModifyResources(): boolean {
@@ -695,10 +671,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     if (!user) return false;
     if (user.isAdministrator) return true;
     if (user.isAuditorOnly) return false;
-    return (
-      user.hasPermission(AppPermission.CONFIGURATIONS.RESOURCES) ||
-      user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
-    );
+    return user.hasPermission(AppPermission.CONFIGURATIONS.RESOURCES);
   }
 
   canModifyOptions(): boolean {
@@ -715,6 +688,10 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     if (user.isAdministrator) return true;
     if (user.isAuditorOnly) return false;
     return user.hasPermission(AppPermission.CONFIGURATIONS.ROLES);
+  }
+
+  canModifyAdministrators(): boolean {
+    return Boolean(this.app.currentUser?.isAdministrator);
   }
 
   canModifyUsers(): boolean {
@@ -742,11 +719,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   canUsePreview(): boolean {
-    const user = this.app.currentUser;
-    if (!user) return false;
-    if (user.isAdministrator) return true;
-    if (user.isAuditorOnly) return false;
-    return user.hasPermission(AppPermission.CONFIGURATIONS.ROLES);
+    return Boolean(this.app.realUser?.isAdministrator);
   }
 
   onPageSectionChange(section: ConfigurationPageSection): void {
@@ -1506,6 +1479,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async onForcedLanguageChange(newLang: string): Promise<void> {
+    if (!this.canModifyOptions()) return;
     if (this.configurations.forcedLanguage === newLang) return;
     const updated = new Configurations(this.configurations);
     updated.forcedLanguage = newLang;
@@ -1516,6 +1490,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async onNumberFormatModeChange(newMode: NumberFormatMode): Promise<void> {
+    if (!this.canModifyOptions()) return;
     if (this.configurations.numberFormatMode === newMode) return;
     const updated = new Configurations(this.configurations);
     updated.numberFormatMode = newMode;
@@ -1524,6 +1499,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async onDateFormatChange(newFormat: DateFormatOption): Promise<void> {
+    if (!this.canModifyOptions()) return;
     if (this.configurations.dateFormat === newFormat) return;
     const updated = new Configurations(this.configurations);
     updated.dateFormat = newFormat;
@@ -3093,6 +3069,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   //
 
   async addAdministrator(userOrString?: User | string): Promise<void> {
+    if (!this.canModifyAdministrators()) return;
     if (!userOrString) {
       if (this.adminInput) {
         this.adminInput.setFocus();
@@ -3159,6 +3136,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   canRemoveAdministrator(): boolean {
+    if (!this.canModifyAdministrators()) return false;
     if (!this.configurations?.administratorsIds?.length) return false;
     if (this.configurations.administratorsIds.length > 1) return true;
     return this.configurations.administratorsIds.length === 1 && this.hasAdminGroup();
@@ -3546,6 +3524,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async openCreateGuestInviteModal(existing?: GuestInvitation): Promise<void> {
+    if (!this.canModifyGuests()) return;
     const modal = await this.modalCtrl.create({
       component: GuestInviteModalComponent,
       componentProps: {
@@ -3557,7 +3536,15 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     await modal.present();
     const { data } = await modal.onWillDismiss();
 
-    if (data?.invitation && !existing) {
+    if (data?.alreadySaved && data?.configurations) {
+      this.configurations = data.configurations;
+      this.app.configurations = data.configurations;
+      if (!this.configurations.guestAccessEnabled) {
+        const updated = new Configurations(this.configurations);
+        updated.guestAccessEnabled = true;
+        await this.updateConfigurations(updated);
+      }
+    } else if (data?.invitation && !existing) {
       const updated = new Configurations(this.configurations);
       updated.guestAccessEnabled = true;
       updated.guestInvitations = [data.invitation, ...(updated.guestInvitations || [])];
@@ -3566,6 +3553,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async openEditGuestInviteModal(invite: GuestInvitation): Promise<void> {
+    if (!this.canModifyGuests()) return;
     const modal = await this.modalCtrl.create({
       component: GuestInviteModalComponent,
       componentProps: {
@@ -3598,17 +3586,34 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async copyGuestLink(invite: GuestInvitation): Promise<void> {
-    const origin =
-      typeof window !== 'undefined' && window.location?.origin
-        ? window.location.origin
-        : `https://${env.parameters.apiDomain.replace(/^api\./, '')}`;
-    const link = `${origin}/auth?guestToken=${encodeURIComponent(invite.id)}`;
+    if (!this.canModifyGuests()) return;
+    try {
+      const rotated = await this.configurationsService.regenerateGuestInvitationToken(invite.id);
+      if (rotated?.configurations) {
+        this.configurations = rotated.configurations;
+        this.app.configurations = rotated.configurations;
+      }
+      const origin =
+        typeof window !== 'undefined' && window.location?.origin
+          ? window.location.origin
+          : `https://${env.parameters.apiDomain.replace(/^api\./, '')}`;
+      const link = `${origin}/auth?guestToken=${encodeURIComponent(rotated.guestToken)}`;
 
-    if (await copyTextToClipboard(link)) {
+      if (await copyTextToClipboard(link)) {
+        const toast = await this.toastCtrl.create({
+          message: this.translate.instant('CONFIGURATIONS.LINK_COPIED'),
+          duration: 2500,
+          color: 'success',
+          position: 'bottom'
+        });
+        await toast.present();
+      }
+    } catch (err) {
+      console.error('Failed to regenerate guest link', err);
       const toast = await this.toastCtrl.create({
-        message: this.translate.instant('CONFIGURATIONS.LINK_COPIED'),
-        duration: 2500,
-        color: 'success',
+        message: this.translate.instant('COMMON.OPERATION_FAILED'),
+        duration: 3000,
+        color: 'danger',
         position: 'bottom'
       });
       await toast.present();
@@ -3616,6 +3621,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async changeGuestInviteValidity(invite: GuestInvitation): Promise<void> {
+    if (!this.canModifyGuests()) return;
     const currentExpiry = invite.expiresAt ? new Date(invite.expiresAt) : new Date();
     const currentDateStr = currentExpiry.toISOString().substring(0, 10);
 
@@ -3864,6 +3870,10 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async reorderOAuthRoleOptions(event: any): Promise<void> {
+    if (!this.canModifyOptions()) {
+      event.detail.complete(false);
+      return;
+    }
     const reordered = event.detail.complete(this.oauthRoleOptions);
     this.oauthRoleOptions = reordered;
     const updated = new Configurations(this.configurations);

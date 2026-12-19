@@ -407,8 +407,10 @@ export class RoleEditorComponent implements OnInit {
   }
 
   private syncBulkTextFromAssigned(): void {
+    // Always store & display immutable userId (OIDC sub) in bulk text to prevent nickname takeover
     this.bulkUserIdsText = this.assignedUserIds
-      .map(id => this.getUserNicknameOrId(id))
+      .map(id => String(id || '').replace(/^@+/, '').trim().toLowerCase())
+      .filter(Boolean)
       .join('\n');
   }
 
@@ -425,9 +427,8 @@ export class RoleEditorComponent implements OnInit {
              (u.nickname || '').toLowerCase() === raw.toLowerCase() ||
              (u.preferredUsername || '').toLowerCase() === raw.toLowerCase()
       );
-      const targetId = found ? (found.userId || found.nickname || raw) : raw;
-      const cleanTarget = targetId.toLowerCase();
-      if (!deduped.some(d => d.toLowerCase() === cleanTarget)) {
+      const targetId = (found?.userId || raw).toLowerCase();
+      if (!deduped.some(d => d.toLowerCase() === targetId)) {
         deduped.push(targetId);
       }
     }
@@ -464,12 +465,11 @@ export class RoleEditorComponent implements OnInit {
   private normalizePermissionTree(): void {
     this.permissionTree.forEach(group => {
       if (!group.children.length) return;
-      const allChildrenSelected = group.children.every(child => this.isPermissionChecked(child));
       if (this.isPermissionChecked(group.permission)) {
         group.children.forEach(child => (this.selectedAppPermissions[child] = true));
-      } else if (allChildrenSelected) {
-        this.selectedAppPermissions[group.permission] = true;
       }
+      // Do NOT auto-promote selecting all children into the parent wildcard,
+      // so future permissions added under the group are not silently granted.
     });
   }
 
@@ -482,6 +482,17 @@ export class RoleEditorComponent implements OnInit {
         .map(permission => permission.trim())
         .filter(Boolean)
     ].filter((permission, index, permissions) => permissions.indexOf(permission) === index);
+
+    const validPatternRe = /^[A-Za-z0-9*_-]+(?:\.[A-Za-z0-9*_-]+)*:[A-Za-z0-9*_-]+$/;
+    const invalidPatterns = extendedRolePatterns.filter(p => !validPatternRe.test(p));
+    if (invalidPatterns.length > 0) {
+      this.alertCtrl.create({
+        header: this.translate.instant('COMMON.OPERATION_FAILED'),
+        message: `${this.translate.instant('CONFIGURATIONS.INVALID_ROLE_PATTERN') || 'Invalid role pattern'}: ${invalidPatterns.join(', ')}`,
+        buttons: [{ text: this.translate.instant('COMMON.CONFIRM'), role: 'cancel' }]
+      }).then(alert => alert.present());
+      return;
+    }
 
     if (this.mode === 'automatic') {
       if (this.requirePatterns && !extendedRolePatterns.length) {
