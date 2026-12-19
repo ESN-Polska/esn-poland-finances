@@ -1,0 +1,550 @@
+import {
+  createMockAwsEnvironment,
+  invokeHttpHandler,
+  makeV2Event,
+  MockAwsEnvironment,
+  TEST_TABLES
+} from './helpers/handlerTestHarness';
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { handler as configHandler } from '../src/handlers/configurations';
+import { AppPermission } from '../src/models/configurations.model';
+import { signAppJwt } from '../src/services/jwtAuth';
+import { hashGuestToken, verifyGuestTokenHash } from '../src/services/guestToken';
+
+function seedStandardConfigs(env: MockAwsEnvironment, overrides: Record<string, any> = {}) {
+  const activeHash = hashGuestToken('raw-guest-token-1');
+  const base = {
+    PK: '1',
+    updatedAt: '2026-06-01T10:00:00.000Z',
+    appTitle: { pl: 'Finanse', en: 'Finances' },
+    homeWelcomeTitle: { pl: 'Witaj', en: 'Welcome' },
+    rulesWarningText: { pl: 'Stary tekst', en: 'Old text' },
+    administratorsIds: ['admin-1'],
+    managersIds: ['manager-1'],
+    auditorsIds: ['auditor-1'],
+    blockedUserIds: ['blocked-1'],
+    automaticRoleAssignments: [
+      { roleId: 'ADMINISTRATOR', extendedRolePatterns: ['PL:admin-auto*'] },
+      { roleId: 'MANAGER', extendedRolePatterns: ['PL:mgr-auto*'] },
+      { roleId: 'AUDITOR', extendedRolePatterns: ['PL:aud-auto*'] }
+    ],
+    customRoles: [
+      {
+        id: 'role_rules',
+        name: 'Rules Editor',
+        userIds: ['rules-user'],
+        permissions: [AppPermission.RULES.TEXT],
+        extendedRolePatterns: []
+      },
+      {
+        id: 'role_roles_editor',
+        name: 'Roles Editor',
+        userIds: ['roles-user'],
+        permissions: [AppPermission.CONFIGURATIONS.ROLES, AppPermission.REQUESTS.VIEW_ALL],
+        extendedRolePatterns: []
+      },
+      {
+        id: 'role_guests_editor',
+        name: 'Guests Editor',
+        userIds: ['guests-user'],
+        permissions: [AppPermission.CONFIGURATIONS.GUESTS],
+        extendedRolePatterns: []
+      },
+      {
+        id: 'role_finances_cfg',
+        name: 'Finances Config',
+        userIds: ['fin-cfg-user'],
+        permissions: [AppPermission.CONFIGURATIONS.FINANCES],
+        extendedRolePatterns: []
+      },
+      {
+        id: 'role_viewer',
+        name: 'Plain Viewer',
+        userIds: ['plain-user'],
+        permissions: [AppPermission.REQUESTS.VIEW_ALL],
+        extendedRolePatterns: []
+      }
+    ],
+    guestAccessEnabled: true,
+    guestInvitations: [
+      {
+        id: 'inv-1',
+        guestName: 'Guest One',
+        guestEmail: 'guest1@example.com',
+        purpose: 'Event',
+        status: 'ACTIVE',
+        expiresAt: '2099-01-01T00:00:00.000Z',
+        tokenHash: activeHash,
+        tokenRotatedAt: '2026-06-01T09:00:00.000Z'
+      },
+      {
+        id: 'inv-used',
+        guestName: 'Guest Used',
+        guestEmail: 'used@example.com',
+        purpose: 'Used Event',
+        status: 'USED',
+        isMultiUse: false,
+        expiresAt: '2099-01-01T00:00:00.000Z',
+        tokenHash: hashGuestToken('raw-used-token')
+      },
+      {
+        id: 'inv-revoked',
+        guestName: 'Guest Revoked',
+        guestEmail: 'revoked@example.com',
+        purpose: 'Revoked Event',
+        status: 'REVOKED',
+        expiresAt: '2099-01-01T00:00:00.000Z',
+        tokenHash: hashGuestToken('raw-revoked-token')
+      }
+    ],
+    bankExportSettings: { delimiter: ';' },
+    financesConfig: {
+      budgetExecutionCalculationMode: 'NET',
+      bankAccounts: { primaryPlnIban: 'PL61109010140000071219812874', primaryEurIban: '', swiftBic: '' },
+      closedYears: {
+        '2025': {
+          year: 2025,
+          isClosed: true,
+          financialStatementAttachments: [{ fileId: 'fs1', fileName: 'sprawozdanie.pdf', s3Key: 'documents/dev/fs_2025.pdf' }],
+          resolutionAttachments: [{ fileId: 'res1', fileName: 'uchwala.pdf', s3Key: 'documents/dev/res_2025.pdf' }]
+        }
+      },
+      ksefConfig: { enabled: true, environment: 'PROD', esnPolandNip: '5250005834' }
+    },
+    ...overrides
+  };
+  env.seedTable(TEST_TABLES.configurations, [base]);
+  return base;
+}
+
+test('GET /configurations enforces public subset, live JWT revocation/role refresh ([NEW-05]), and role-based redactions', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    seedStandardConfigs(env);
+    env.seedTable(TEST_TABLES.users, [
+      { userId: 'admin-1', roles: [], tokensValidAfter: '2026-06-01T12:00:00.000Z' },
+      { userId: 'rules-user', roles: [] },
+      { userId: 'guests-user', roles: [] }
+    ]);
+
+    // 1. Unauthenticated returns public subset only
+    const anonRes = await invokeHttpHandler(configHandler, makeV2Event({ method: 'GET', path: '/configurations' }));
+    assert.equal(anonRes.statusCode, 200);
+    assert.ok(anonRes.body.appTitle);
+    assert.equal(anonRes.body.administratorsIds, undefined);
+    assert.equal(anonRes.body.guestInvitations, undefined);
+    assert.equal(anonRes.body.financesConfig, undefined);
+
+    // 2. [NEW-05] Revoked JWT (including Admin) falls back to public subset only
+    const revokedEpoch = Math.floor(new Date('2026-06-01T12:00:00.000Z').getTime() / 1000);
+    const staleAdminJwt = await signAppJwt({ userId: 'admin-1', iat: revokedEpoch }, '24h');
+    const staleRes = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({ method: 'GET', path: '/configurations', headers: { authorization: `Bearer ${staleAdminJwt}` } })
+    );
+    assert.equal(staleRes.statusCode, 200);
+    assert.equal(staleRes.body.administratorsIds, undefined);
+
+    // 3. [NEW-05] Missing dbUser fails closed -> public subset only
+    const ghostJwt = await signAppJwt({ userId: 'rules-ghost' }, '24h');
+    const ghostRes = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({ method: 'GET', path: '/configurations', headers: { authorization: `Bearer ${ghostJwt}` } })
+    );
+    assert.equal(ghostRes.body.administratorsIds, undefined);
+
+    // 4. [NEW-05] Live role refresh from DB grants Admin full view (still stripping ksefConfig and tokenHash)
+    const freshAdminJwt = await signAppJwt({ userId: 'admin-1' }, '24h', { minIatEpoch: revokedEpoch });
+    const adminRes = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({ method: 'GET', path: '/configurations', headers: { authorization: `Bearer ${freshAdminJwt}` } })
+    );
+    assert.equal(adminRes.statusCode, 200);
+    assert.deepEqual(adminRes.body.administratorsIds, ['admin-1']);
+    assert.equal(adminRes.body.financesConfig.ksefConfig, undefined);
+    assert.equal(adminRes.body.guestInvitations[0].tokenHash, undefined);
+
+    // 5. Partial role redaction: rules-user cannot see role lists, guests, banking, or closedYears
+    const rulesJwt = await signAppJwt({ userId: 'rules-user' }, '24h');
+    const rulesRes = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({ method: 'GET', path: '/configurations', headers: { authorization: `Bearer ${rulesJwt}` } })
+    );
+    assert.equal(rulesRes.statusCode, 200);
+    assert.equal(rulesRes.body.administratorsIds, undefined);
+    assert.equal(rulesRes.body.guestInvitations, undefined);
+    assert.equal(rulesRes.body.bankExportSettings, undefined);
+    assert.equal(rulesRes.body.financesConfig.bankAccounts, undefined);
+    assert.equal(rulesRes.body.financesConfig.closedYears, undefined);
+  } finally {
+    env.restore();
+  }
+});
+
+test('PUT /configurations restores redacted fields for partial roles ([NEW-01]), enforces OCC 409, blocks empty-diff unprivileged ([NEW-17]), and closes CONFIGURATIONS.ROLES escalation ([NEW-02])', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    seedStandardConfigs(env);
+
+    env.seedTable(TEST_TABLES.users, [
+      { userId: 'rules-user', roles: [] },
+      { userId: 'guests-user', roles: [] },
+      { userId: 'roles-user', roles: [] },
+      { userId: 'plain-user', roles: [] }
+    ]);
+    const rulesJwt = await signAppJwt({ userId: 'rules-user' }, '24h');
+    const getRulesView = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({ method: 'GET', path: '/configurations', headers: { authorization: `Bearer ${rulesJwt}` } })
+    );
+    assert.equal(getRulesView.statusCode, 200);
+
+    // 1. [NEW-01] Partial role RULES.TEXT submits sanitized GET payload (redacted fields defaulted/empty) -> 200 and preserves DB redacted fields!
+    const putRules = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/configurations',
+        user: { userId: 'rules-user' },
+        body: {
+          ...getRulesView.body,
+          updatedAt: '2026-06-01T10:00:00.000Z',
+          rulesWarningText: { pl: 'Nowy tekst', en: 'New text' },
+          // Redacted fields arrive defaulted/empty as sent by UI `new Configurations(this.configurations)`
+          administratorsIds: [],
+          managersIds: [],
+          auditorsIds: [],
+          blockedUserIds: [],
+          customRoles: [],
+          automaticRoleAssignments: [],
+          financesConfig: { ...getRulesView.body.financesConfig }
+        }
+      })
+    );
+    assert.equal(putRules.statusCode, 200, JSON.stringify(putRules.body));
+    const savedAfterRules = env.getItem(TEST_TABLES.configurations, '1');
+    assert.equal(savedAfterRules.rulesWarningText.pl, 'Nowy tekst');
+    assert.deepEqual(savedAfterRules.administratorsIds, ['admin-1']);
+    assert.deepEqual(savedAfterRules.managersIds, ['manager-1']);
+    assert.equal(savedAfterRules.guestInvitations.length, 3);
+    assert.equal(savedAfterRules.financesConfig.ksefConfig.enabled, true);
+    assert.equal(savedAfterRules.financesConfig.ksefConfig.esnPolandNip, '5250005834');
+    assert.equal(savedAfterRules.financesConfig.bankAccounts.primaryPlnIban, 'PL61109010140000071219812874');
+    assert.equal(savedAfterRules.financesConfig.closedYears['2025'].isClosed, true);
+
+    const guestsJwt = await signAppJwt({ userId: 'guests-user' }, '24h');
+    const getGuestsView = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({ method: 'GET', path: '/configurations', headers: { authorization: `Bearer ${guestsJwt}` } })
+    );
+
+    // 2. [NEW-01] Partial role CONFIGURATIONS.GUESTS preserves tokenHash & tokenRotatedAt on edited invitations
+    const putGuests = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/configurations',
+        user: { userId: 'guests-user' },
+        body: {
+          ...getGuestsView.body,
+          updatedAt: savedAfterRules.updatedAt,
+          guestAccessEnabled: false,
+          guestInvitations: [
+            {
+              id: 'inv-1',
+              guestName: 'Guest One Renamed',
+              guestEmail: 'guest1@example.com',
+              purpose: 'Event',
+              status: 'ACTIVE',
+              expiresAt: '2099-01-01T00:00:00.000Z',
+              tokenHash: 'attacker-forged-hash'
+            }
+          ]
+        }
+      })
+    );
+    assert.equal(putGuests.statusCode, 200);
+    const savedAfterGuests = env.getItem(TEST_TABLES.configurations, '1');
+    assert.equal(savedAfterGuests.guestAccessEnabled, false);
+    assert.equal(savedAfterGuests.guestInvitations[0].guestName, 'Guest One Renamed');
+    assert.equal(verifyGuestTokenHash('raw-guest-token-1', savedAfterGuests.guestInvitations[0].tokenHash), true);
+    assert.equal(savedAfterGuests.guestInvitations[0].tokenRotatedAt, '2026-06-01T09:00:00.000Z');
+
+    // 3. OCC 409 on stale updatedAt
+    const getRulesViewAfterGuests = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({ method: 'GET', path: '/configurations', headers: { authorization: `Bearer ${rulesJwt}` } })
+    );
+    const occRes = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/configurations',
+        user: { userId: 'rules-user' },
+        body: {
+          ...getRulesViewAfterGuests.body,
+          updatedAt: '2026-06-01T10:00:00.000Z',
+          rulesWarningText: { pl: 'Stale', en: 'Stale' }
+        }
+      })
+    );
+    assert.equal(occRes.statusCode, 409, JSON.stringify(occRes.body));
+
+    // 4. [NEW-17] Unprivileged user sending empty diff gets 403
+    const emptyDiffRes = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/configurations',
+        user: { userId: 'plain-user' },
+        body: { updatedAt: savedAfterGuests.updatedAt }
+      })
+    );
+    assert.equal(emptyDiffRes.statusCode, 403);
+
+    // 5. [NEW-02] CONFIGURATIONS.ROLES escalation attempts must all fail with 403
+    const rolesJwt = await signAppJwt({ userId: 'roles-user' }, '24h');
+    const getRolesView = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({ method: 'GET', path: '/configurations', headers: { authorization: `Bearer ${rolesJwt}` } })
+    );
+    const baseRolePayload = {
+      ...getRolesView.body,
+      updatedAt: savedAfterGuests.updatedAt,
+      administratorsIds: savedAfterGuests.administratorsIds,
+      managersIds: savedAfterGuests.managersIds,
+      auditorsIds: savedAfterGuests.auditorsIds,
+      customRoles: savedAfterGuests.customRoles,
+      automaticRoleAssignments: savedAfterGuests.automaticRoleAssignments
+    };
+
+    const escalations: Array<{ label: string; patch: Record<string, any> }> = [
+      { label: 'edit administratorsIds', patch: { administratorsIds: ['admin-1', 'roles-user'] } },
+      { label: 'edit managersIds', patch: { managersIds: ['manager-1', 'roles-user'] } },
+      {
+        label: 'add ADMINISTRATOR auto-assignment',
+        patch: {
+          automaticRoleAssignments: [
+            ...savedAfterGuests.automaticRoleAssignments,
+            { roleId: 'ADMINISTRATOR', extendedRolePatterns: ['PL:roles-user*'] }
+          ]
+        }
+      },
+      {
+        label: 'add MANAGER auto-assignment',
+        patch: {
+          automaticRoleAssignments: [
+            ...savedAfterGuests.automaticRoleAssignments,
+            { roleId: 'MANAGER', extendedRolePatterns: ['PL:roles-user*'] }
+          ]
+        }
+      },
+      {
+        label: 'grant CONFIGURATIONS.* in customRoles',
+        patch: {
+          customRoles: [
+            ...savedAfterGuests.customRoles,
+            { id: 'esc1', name: 'Esc', userIds: ['roles-user'], permissions: [AppPermission.CONFIGURATIONS.OPTIONS] }
+          ]
+        }
+      },
+      {
+        label: 'grant permission outside own set (FINANCES.MANAGE)',
+        patch: {
+          customRoles: [
+            ...savedAfterGuests.customRoles,
+            { id: 'esc2', name: 'Esc2', userIds: ['roles-user'], permissions: [AppPermission.FINANCES.MANAGE] }
+          ]
+        }
+      }
+    ];
+
+    for (const esc of escalations) {
+      const res = await invokeHttpHandler(
+        configHandler,
+        makeV2Event({
+          method: 'PUT',
+          path: '/configurations',
+          user: { userId: 'roles-user' },
+          body: { ...baseRolePayload, ...esc.patch }
+        })
+      );
+      assert.equal(res.statusCode, 403, `Expected 403 for escalation: ${esc.label}`);
+    }
+
+    // 6. [NEW-02] CONFIGURATIONS.ROLES CAN edit auditorsIds, AUDITOR auto-assignment, and safe customRoles within own permissions
+    const safeRoleRes = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/configurations',
+        user: { userId: 'roles-user' },
+        body: {
+          ...baseRolePayload,
+          auditorsIds: ['auditor-1', 'auditor-2'],
+          automaticRoleAssignments: [
+            ...savedAfterGuests.automaticRoleAssignments,
+            { roleId: 'AUDITOR', extendedRolePatterns: ['*:audit*'] }
+          ],
+          customRoles: [
+            ...savedAfterGuests.customRoles,
+            {
+              id: 'safe_custom',
+              name: 'Requests View Only',
+              userIds: ['someone'],
+              permissions: [AppPermission.REQUESTS.VIEW_ALL]
+            }
+          ]
+        }
+      })
+    );
+    assert.equal(safeRoleRes.statusCode, 200);
+    const savedSafe = env.getItem(TEST_TABLES.configurations, '1');
+    assert.deepEqual(savedSafe.auditorsIds, ['auditor-1', 'auditor-2']);
+  } finally {
+    env.restore();
+  }
+});
+
+test('PATCH /configurations manages hashed guest tokens, rotation revocation, cooldown, HTML escaping, and rotated email links ([NEW-07], [NEW-12])', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    seedStandardConfigs(env);
+    env.seedTable(TEST_TABLES.users, [
+      { userId: 'guest_inv1', isGuest: true, guestInvitationId: 'inv-1' }
+    ]);
+
+    // 1. CREATE_GUEST_INVITATION stores tokenHash only (never plaintext token)
+    const createRes = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: '/configurations',
+        user: { userId: 'guests-user' },
+        body: {
+          action: 'CREATE_GUEST_INVITATION',
+          invitation: {
+            guestName: 'New Guest',
+            guestEmail: 'newguest@example.com',
+            purpose: 'Conference',
+            expiresAt: '2099-01-01T00:00:00.000Z'
+          }
+        }
+      })
+    );
+    assert.equal(createRes.statusCode, 200);
+    assert.ok(createRes.body.guestToken);
+    assert.equal(createRes.body.invitation.tokenHash, undefined);
+    const createdInDb = env
+      .getItem(TEST_TABLES.configurations, '1')
+      .guestInvitations.find((i: any) => i.id === createRes.body.invitation.id);
+    assert.ok(createdInDb.tokenHash);
+    assert.equal((createdInDb as any).token, undefined);
+    assert.equal(verifyGuestTokenHash(createRes.body.guestToken, createdInDb.tokenHash), true);
+
+    // 2. REGENERATE_GUEST_INVITATION_TOKEN rejects USED single-use and REVOKED
+    const regenUsed = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: '/configurations',
+        user: { userId: 'guests-user' },
+        body: { action: 'REGENERATE_GUEST_INVITATION_TOKEN', inviteId: 'inv-used' }
+      })
+    );
+    assert.equal(regenUsed.statusCode, 400);
+
+    const regenRevoked = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: '/configurations',
+        user: { userId: 'guests-user' },
+        body: { action: 'REGENERATE_GUEST_INVITATION_TOKEN', inviteId: 'inv-revoked' }
+      })
+    );
+    assert.equal(regenRevoked.statusCode, 400);
+
+    // 3. REGENERATE_GUEST_INVITATION_TOKEN on ACTIVE updates tokenRotatedAt & guest_<shortId> tokensValidAfter
+    const regenOk = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: '/configurations',
+        user: { userId: 'guests-user' },
+        body: { action: 'REGENERATE_GUEST_INVITATION_TOKEN', inviteId: 'inv-1' }
+      })
+    );
+    assert.equal(regenOk.statusCode, 200);
+    assert.ok(regenOk.body.guestToken);
+    assert.notEqual(regenOk.body.guestToken, 'raw-guest-token-1');
+    const guestDb = env.getItem(TEST_TABLES.users, 'guest_inv1');
+    assert.ok(guestDb.tokensValidAfter);
+
+    // 4. SEND_GUEST_INVITATION_EMAIL rejects REVOKED & USED
+    const sendRevoked = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: '/configurations',
+        user: { userId: 'guests-user' },
+        body: { action: 'SEND_GUEST_INVITATION_EMAIL', inviteId: 'inv-revoked' }
+      })
+    );
+    assert.equal(sendRevoked.statusCode, 400);
+
+    const sendUsed = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: '/configurations',
+        user: { userId: 'guests-user' },
+        body: { action: 'SEND_GUEST_INVITATION_EMAIL', inviteId: 'inv-used' }
+      })
+    );
+    assert.equal(sendUsed.statusCode, 400);
+
+    // 5. [NEW-07] SEND_GUEST_INVITATION_EMAIL with omitted/mismatched guestToken auto-rotates, escapes HTML, and injects rotated link
+    const sendHtmlRes = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: '/configurations',
+        user: { userId: 'guests-user' },
+        body: {
+          action: 'SEND_GUEST_INVITATION_EMAIL',
+          inviteId: 'inv-1',
+          guestToken: 'stale-or-mismatched-token',
+          subject: 'Invite\r\nBcc: evil@attacker.test',
+          content: 'Hello <script>alert(1)</script><br/>Link: https://dev.finances.esn-poland.link/auth?guestToken=OLD_TOKEN'
+        }
+      })
+    );
+    assert.equal(sendHtmlRes.statusCode, 200);
+    assert.ok(sendHtmlRes.body.guestToken);
+    assert.equal(env.sentEmails.length, 1);
+    const sent = env.sentEmails[0];
+    assert.equal(sent.subject!.includes('\r'), false);
+    assert.equal(sent.subject!.includes('\n'), false);
+    assert.equal(sent.html!.includes('<script>'), false);
+    assert.ok(sent.html!.includes('&lt;script&gt;') === false); // script tags stripped before HTML escaping
+    assert.equal(sent.html!.includes('OLD_TOKEN'), false);
+    assert.ok(sent.html!.includes(encodeURIComponent(sendHtmlRes.body.guestToken)));
+
+    // 6. [NEW-07] Cooldown enforces 429 on immediate resend
+    const resendCooldown = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: '/configurations',
+        user: { userId: 'guests-user' },
+        body: { action: 'SEND_GUEST_INVITATION_EMAIL', inviteId: 'inv-1' }
+      })
+    );
+    assert.equal(resendCooldown.statusCode, 429);
+  } finally {
+    env.restore();
+  }
+});

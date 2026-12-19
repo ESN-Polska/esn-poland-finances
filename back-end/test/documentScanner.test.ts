@@ -1,7 +1,8 @@
 import test from 'node:test';
 import * as assert from 'node:assert/strict';
 
-import {
+// Loaded via require so back-end TS 5.9 typecheck does not fail on front-end TS 5.1 Uint8Array variance
+const {
   computeTargetDimensions,
   createDefaultScanQuad,
   detectDocumentQuadFromPixels,
@@ -9,7 +10,7 @@ import {
   rotateQuadClockwise,
   solveHomographyInverse,
   warpPixelBuffer
-} from '../../front-end/src/app/tabs/finances/utils/document-scan-image.util';
+} = require('../../front-end/src/app/tabs/finances/utils/document-scan-image.util') as Record<string, any>;
 import {
   buildPdfFromScanPages,
   computePdfPageLayout,

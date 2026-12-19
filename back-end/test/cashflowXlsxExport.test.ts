@@ -31,7 +31,7 @@ setXlsxModuleOverrides({ exceljs: ExcelJS, jszip: JSZip });
 
 async function loadWorkbook(buffer: ArrayBuffer): Promise<ExcelJS.Workbook> {
   const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(Buffer.from(buffer));
+  await wb.xlsx.load(Buffer.from(buffer) as any);
   return wb;
 }
 

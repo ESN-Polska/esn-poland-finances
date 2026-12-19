@@ -31,12 +31,14 @@ import {
   extractRecordAttachmentItems,
   fiscalReportContainsS3Key
 } from '../src/services/attachmentCleanup';
-import { AnnualBudget } from '../src/models/annual-budget.model';
+import { AnnualBudget, BudgetLineItem } from '../src/models/annual-budget.model';
 import { Configurations } from '../src/models/configurations.model';
 import { User } from '../src/models/user.model';
 import {
   recomputeDocumentPaymentState,
+  syncAdvanceToTransactions,
   syncCompensationToDocuments,
+  syncDelegationToTransaction,
   syncDocumentRelations,
   syncDocumentToCompensations,
   syncDocumentToAdvances,
@@ -2884,7 +2886,7 @@ test('syncTransactionToTargets bidirectionally syncs paired transactions, suppor
 
   // Verify live budget execution is unaffected by paired transactions (only 200 PLN from doc if coded; 0 from tx pair)
   const budgetRes = await applyLiveBudgetExecution(ddb as any, tables as any, new AnnualBudget(ddb.budgets.get(2026)));
-  assert.strictEqual(budgetRes.categories[0].revenues.items[0].actualAmount, 0);
+  assert.strictEqual((budgetRes.categories[0].revenues.items[0] as BudgetLineItem).actualAmount, 0);
 
   // 2. Cross-currency pairing PLN -> EUR
   const savedFxOut = new BankTransactionRecord({
@@ -2943,4 +2945,175 @@ test('syncTransactionToTargets bidirectionally syncs paired transactions, suppor
     () => validateTransactionSyncTargetYears(ddb as any, tables as any, txIn, attemptCrossClosed, configs),
     /year 2025 is closed and archived/
   );
+});
+
+test('[NEW-11] closed-year records are never mutated by cross-year sync cascades', async () => {
+  const closedConfigs = new Configurations({ financesConfig: { closedYears: { '2025': { isClosed: true } } } });
+
+  const closedDoc = new DocumentRecord({
+    id: 'doc_closed_2025',
+    year: 2025,
+    documentType: 'COST',
+    invoiceNumber: 'FV/2025/CLOSED',
+    issuedOn: '2025-12-01',
+    currency: 'PLN',
+    grossAmount: 500,
+    netAmount: 500,
+    status: 'UNPAID',
+    linkedTransactions: []
+  });
+  const closedTx = new BankTransactionRecord({
+    id: 'tx_closed_2025',
+    year: 2025,
+    bookingDate: '2025-12-10',
+    amount: -500,
+    direction: 'OUTFLOW',
+    currency: 'PLN',
+    settlements: []
+  });
+  const closedAdv = new AdvanceRecord({
+    id: 'adv_closed_2025',
+    year: 2025,
+    advanceNumber: 'ZAL/2025/1',
+    recipientName: 'Closed Advance',
+    payoutGrossAmount: 500,
+    currency: 'PLN',
+    settledDocumentIds: []
+  });
+  const closedDel = new DelegationRecord({
+    id: 'del_closed_2025',
+    year: 2025,
+    sequenceNumber: '01/2025',
+    recipientName: 'Closed Delegation',
+    linkedDocumentIds: []
+  });
+  const closedFiscal = new FiscalMonthlyReport({
+    id: 'fisc_2025_12',
+    year: 2025,
+    monthKey: '2025-12',
+    dailyReports: [
+      {
+        id: 'dr_closed_1',
+        reportNumber: '0001',
+        saleDate: '2025-12-01',
+        printDate: '2025-12-01',
+        grossAmount: 200,
+        vatAmount: 0,
+        linkedTransactions: []
+      }
+    ]
+  });
+
+  const openTx = new BankTransactionRecord({
+    id: 'tx_open_2026',
+    year: 2026,
+    bookingDate: '2026-01-15',
+    amount: -500,
+    direction: 'OUTFLOW',
+    currency: 'PLN',
+    settlements: [
+      { settlementId: 's1', targetType: 'DOCUMENT', targetId: closedDoc.id, allocatedAmount: 500 },
+      { settlementId: 's2', targetType: 'ADVANCE', targetId: closedAdv.id, allocatedAmount: 500 },
+      { settlementId: 's3', targetType: 'DELEGATION', targetId: closedDel.id, allocatedAmount: 500 },
+      { settlementId: 's4', targetType: 'FISCAL_DAILY_REPORT', targetId: `${closedFiscal.id}::dr_closed_1`, allocatedAmount: 200 }
+    ]
+  });
+
+  const openDoc = new DocumentRecord({
+    id: 'doc_open_2026',
+    year: 2026,
+    documentType: 'COST',
+    invoiceNumber: 'FV/2026/OPEN',
+    issuedOn: '2026-01-10',
+    currency: 'PLN',
+    grossAmount: 500,
+    netAmount: 500,
+    paymentOrigin: 'ADVANCE',
+    linkedAdvanceId: closedAdv.id,
+    linkedDelegationId: closedDel.id
+  });
+
+  const { ddb, tables } = createMockDb({
+    docs: [JSON.parse(JSON.stringify(closedDoc)), JSON.parse(JSON.stringify(openDoc))],
+    txs: [JSON.parse(JSON.stringify(closedTx)), JSON.parse(JSON.stringify(openTx))],
+    subledgers: [
+      { ...JSON.parse(JSON.stringify(closedAdv)), subledgerType: 'advances' },
+      { ...JSON.parse(JSON.stringify(closedDel)), subledgerType: 'delegations' }
+    ],
+    fiscal: [JSON.parse(JSON.stringify(closedFiscal))]
+  });
+
+  // Track put calls on closed-year items
+  const putTargets: string[] = [];
+  const origPut = ddb.put.bind(ddb);
+  ddb.put = async (params: any) => {
+    putTargets.push(`${params.TableName}:${params.Item?.id}`);
+    return origPut(params);
+  };
+
+  // 1. syncTransactionToTargets skips closed-year doc, adv, del, fiscal
+  await syncTransactionToTargets(ddb as any, tables as any, null, openTx, closedConfigs);
+  assert.strictEqual(ddb.docs.get(closedDoc.id).linkedTransactions.length, 0);
+  assert.strictEqual(ddb.subs.get(closedDel.id).settledAmount || 0, 0);
+
+  // 2. syncFiscalToTransactions skips closed-year tx
+  const openFiscal = new FiscalMonthlyReport({
+    id: 'fisc_2026_01',
+    year: 2026,
+    monthKey: '2026-01',
+    dailyReports: [
+      {
+        id: 'dr_open_1',
+        reportNumber: '0002',
+        saleDate: '2026-01-05',
+        printDate: '2026-01-05',
+        grossAmount: 100,
+        vatAmount: 0,
+        linkedTransactions: [{ txId: closedTx.id, amount: 100 }]
+      }
+    ]
+  });
+  await syncFiscalToTransactions(ddb as any, tables as any, null, openFiscal, closedConfigs);
+  assert.strictEqual(ddb.txs.get(closedTx.id).settlements.length, 0);
+
+  // 3. syncDocumentToAdvances skips closed-year advance
+  await syncDocumentToAdvances(ddb as any, tables as any, null, openDoc, closedConfigs);
+  assert.strictEqual(ddb.subs.get(closedAdv.id).settledDocumentIds.length, 0);
+
+  // 4. syncDocumentToDelegations skips closed-year delegation
+  const openDocDel = new DocumentRecord({
+    ...openDoc,
+    paymentOrigin: 'DELEGATION',
+    linkedDelegationId: closedDel.id
+  });
+  await syncDocumentToDelegations(ddb as any, tables as any, null, openDocDel, closedConfigs);
+  assert.strictEqual(ddb.subs.get(closedDel.id).linkedDocumentIds.length, 0);
+
+  // 5. syncAdvanceToTransactions skips closed-year tx
+  const openAdv = new AdvanceRecord({
+    id: 'adv_open_2026',
+    year: 2026,
+    advanceNumber: 'ZAL/2026/1',
+    recipientName: 'Open Advance',
+    payoutGrossAmount: 300,
+    payoutTxId: closedTx.id
+  });
+  await syncAdvanceToTransactions(ddb as any, tables as any, null, openAdv, closedConfigs);
+  assert.strictEqual(ddb.txs.get(closedTx.id).settlements.length, 0);
+
+  // 6. syncDelegationToTransaction skips closed-year tx
+  const openDel = new DelegationRecord({
+    id: 'del_open_2026',
+    year: 2026,
+    sequenceNumber: '02/2026',
+    recipientName: 'Open Delegation',
+    payoutTxId: closedTx.id
+  });
+  await syncDelegationToTransaction(ddb as any, tables as any, null, openDel, closedConfigs);
+  assert.strictEqual(ddb.txs.get(closedTx.id).settlements.length, 0);
+
+  // None of the closed-year IDs were ever passed to ddb.put
+  for (const closedId of [closedDoc.id, closedTx.id, closedAdv.id, closedDel.id, closedFiscal.id]) {
+    assert.strictEqual(putTargets.some(t => t.endsWith(`:${closedId}`)), false, `Unexpected put to closed-year item ${closedId}`);
+  }
 });

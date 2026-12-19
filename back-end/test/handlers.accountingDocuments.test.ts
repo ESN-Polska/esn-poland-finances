@@ -1,0 +1,322 @@
+import {
+  createMockAwsEnvironment,
+  invokeHttpHandler,
+  makeV2Event,
+  MockAwsEnvironment,
+  TEST_TABLES
+} from './helpers/handlerTestHarness';
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { handler as accountingDocsHandler } from '../src/handlers/accountingDocuments';
+import { AppPermission } from '../src/models/configurations.model';
+import { getUserUploadOwnerTag } from '../src/services/attachmentCleanup';
+import { buildOcrCacheKey } from '../src/services/documentOcrService';
+
+function seedDocsFixture(env: MockAwsEnvironment) {
+  env.seedTable(TEST_TABLES.configurations, [
+    {
+      PK: '1',
+      updatedAt: '2026-06-01T10:00:00.000Z',
+      administratorsIds: ['admin-1'],
+      managersIds: ['manager-1'],
+      customRoles: [
+        {
+          id: 'role_fin_mgr',
+          name: 'Finances Manage Only',
+          userIds: ['fin-user'],
+          permissions: [AppPermission.FINANCES.MANAGE]
+        }
+      ],
+      financesConfig: {
+        closedYears: { '2025': { isClosed: true } }
+      }
+    }
+  ]);
+}
+
+test('PUT /accounting-documents validates s3Key/ocrS3Key ownership ([NEW-03]), inbox promotion, legacy preservation, and closed-year 403 ([NEW-21])', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    seedDocsFixture(env);
+    const finTag = getUserUploadOwnerTag('fin-user');
+    const otherTag = getUserUploadOwnerTag('other-user');
+    const colleagueInboxKey = `documents/dev/u_${otherTag}/colleague_inbox.pdf`;
+    const ownKey = `documents/dev/u_${finTag}/own_invoice.pdf`;
+
+    env.seedTable(TEST_TABLES.documentInbox, [
+      {
+        id: 'inbox-1',
+        attachment: { fileId: 'f-inbox', fileName: 'colleague.pdf', s3Key: colleagueInboxKey }
+      }
+    ]);
+    env.seedTable(TEST_TABLES.documents, [
+      {
+        id: 'doc-legacy-receipt',
+        year: 2026,
+        documentType: 'COST',
+        invoiceNumber: 'FV/2026/LEG',
+        issuedOn: '2026-03-01',
+        grossAmount: 100,
+        attachments: [{ fileId: 'f-leg', fileName: 'leg.pdf', s3Key: 'receipts/dev/legacy_1.pdf' }]
+      }
+    ]);
+
+    // 1. [NEW-03] Non-admin/non-manager FINANCES.MANAGE cannot attach foreign receipts/... or other-user documents/...
+    const foreignReceipt = await invokeHttpHandler(
+      accountingDocsHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/accounting-documents',
+        user: { userId: 'fin-user' },
+        body: {
+          id: 'doc-bad-1',
+          year: 2026,
+          documentType: 'COST',
+          invoiceNumber: 'FV/2026/BAD1',
+          issuedOn: '2026-06-01',
+          grossAmount: 100,
+          attachments: [{ fileId: 'f1', s3Key: 'receipts/dev/foreign.pdf' }]
+        }
+      })
+    );
+    assert.equal(foreignReceipt.statusCode, 403);
+
+    const foreignDocKey = await invokeHttpHandler(
+      accountingDocsHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/accounting-documents',
+        user: { userId: 'fin-user' },
+        body: {
+          id: 'doc-bad-2',
+          year: 2026,
+          documentType: 'COST',
+          invoiceNumber: 'FV/2026/BAD2',
+          issuedOn: '2026-06-01',
+          grossAmount: 100,
+          attachments: [{ fileId: 'f1', s3Key: `documents/dev/u_${otherTag}/not_in_inbox.pdf` }]
+        }
+      })
+    );
+    assert.equal(foreignDocKey.statusCode, 403);
+
+    // Mismatched ocrS3Key rejected (403)
+    const badOcrKey = await invokeHttpHandler(
+      accountingDocsHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/accounting-documents',
+        user: { userId: 'fin-user' },
+        body: {
+          id: 'doc-bad-3',
+          year: 2026,
+          documentType: 'COST',
+          invoiceNumber: 'FV/2026/BAD3',
+          issuedOn: '2026-06-01',
+          grossAmount: 100,
+          attachments: [
+            {
+              fileId: 'f1',
+              s3Key: ownKey,
+              ocrS3Key: `ocr-cache/documents/dev/u_${otherTag}/wrong.ocr.json`
+            }
+          ]
+        }
+      })
+    );
+    assert.equal(badOcrKey.statusCode, 403);
+
+    // 2. [NEW-03] Own upload + valid matching ocrS3Key succeeds (200)
+    const ownOk = await invokeHttpHandler(
+      accountingDocsHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/accounting-documents',
+        user: { userId: 'fin-user' },
+        body: {
+          id: 'doc-own-ok',
+          year: 2026,
+          documentType: 'COST',
+          invoiceNumber: 'FV/2026/OWN',
+          issuedOn: '2026-06-01',
+          grossAmount: 123,
+          netAmount: 100,
+          vatAmount: 23,
+          attachments: [
+            {
+              fileId: 'f-own',
+              fileName: 'own.pdf',
+              s3Key: ownKey,
+              ocrS3Key: buildOcrCacheKey(ownKey)
+            }
+          ]
+        }
+      })
+    );
+    assert.equal(ownOk.statusCode, 200);
+
+    // 3. [NEW-03] Promoting colleague's document_inbox key succeeds (200)
+    const inboxOk = await invokeHttpHandler(
+      accountingDocsHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/accounting-documents',
+        user: { userId: 'fin-user' },
+        body: {
+          id: 'doc-inbox-ok',
+          inboxId: 'inbox-1',
+          year: 2026,
+          documentType: 'COST',
+          invoiceNumber: 'FV/2026/INB',
+          issuedOn: '2026-06-02',
+          grossAmount: 200,
+          netAmount: 200,
+          vatAmount: 0,
+          attachments: [{ fileId: 'f-inbox', fileName: 'colleague.pdf', s3Key: colleagueInboxKey }]
+        }
+      })
+    );
+    assert.equal(inboxOk.statusCode, 200);
+
+    // 4. Legacy receipts/... key already on existingDoc is preserved (200)
+    const legacyOk = await invokeHttpHandler(
+      accountingDocsHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/accounting-documents',
+        user: { userId: 'fin-user' },
+        body: {
+          id: 'doc-legacy-receipt',
+          year: 2026,
+          documentType: 'COST',
+          invoiceNumber: 'FV/2026/LEG',
+          issuedOn: '2026-03-01',
+          grossAmount: 150,
+          netAmount: 150,
+          vatAmount: 0,
+          attachments: [{ fileId: 'f-leg', fileName: 'leg.pdf', s3Key: 'receipts/dev/legacy_1.pdf' }]
+        }
+      })
+    );
+    assert.equal(legacyOk.statusCode, 200);
+
+    // 5. [NEW-21] Closed year mutation returns 403
+    const closedYearPut = await invokeHttpHandler(
+      accountingDocsHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/accounting-documents',
+        user: { userId: 'admin-1' },
+        body: {
+          id: 'doc-closed-2025',
+          year: 2025,
+          documentType: 'COST',
+          invoiceNumber: 'FV/2025/99',
+          issuedOn: '2025-12-01',
+          grossAmount: 100
+        }
+      })
+    );
+    assert.equal(closedYearPut.statusCode, 403);
+  } finally {
+    env.restore();
+  }
+});
+
+test('POST /accounting-documents/ocr rejects fileId/s3Key mismatch ([NEW-03]), checks closedYearGuard BEFORE Textract/S3 ([NEW-16], [NEW-21]), and caches OCR on open year', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    seedDocsFixture(env);
+    const key1 = 'documents/dev/u_abc/att1.png';
+    const key2 = 'documents/dev/u_abc/att2.png';
+
+    env.seedTable(TEST_TABLES.documents, [
+      {
+        id: 'doc-closed-ocr',
+        year: 2025,
+        documentType: 'COST',
+        invoiceNumber: 'FV/2025/OCR',
+        issuedOn: '2025-11-01',
+        grossAmount: 100,
+        attachments: [
+          { fileId: 'file-1', fileName: 'att1.png', s3Key: key1 },
+          { fileId: 'file-2', fileName: 'att2.png', s3Key: key2 }
+        ]
+      },
+      {
+        id: 'doc-open-ocr',
+        year: 2026,
+        documentType: 'COST',
+        invoiceNumber: 'FV/2026/OCR',
+        issuedOn: '2026-06-01',
+        grossAmount: 100,
+        attachments: [
+          { fileId: 'file-1', fileName: 'att1.png', s3Key: key1 }
+        ]
+      }
+    ]);
+
+    // 1. [NEW-03] fileId vs s3Key mismatch returns 403 without calling Textract
+    const mismatchRes = await invokeHttpHandler(
+      accountingDocsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/accounting-documents/ocr',
+        pathParameters: { id: 'ocr' },
+        user: { userId: 'fin-user' },
+        body: {
+          docId: 'doc-closed-ocr',
+          s3Key: key1,
+          fileId: 'file-2'
+        }
+      })
+    );
+    assert.equal(mismatchRes.statusCode, 403);
+    assert.equal(env.textractCalls.length, 0);
+
+    // 2. [NEW-16 / NEW-21] Closed year OCR check runs BEFORE Textract & S3 cache write (returns 403, 0 Textract calls)
+    const closedOcrRes = await invokeHttpHandler(
+      accountingDocsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/accounting-documents/ocr',
+        pathParameters: { id: 'ocr' },
+        user: { userId: 'fin-user' },
+        body: {
+          docId: 'doc-closed-ocr',
+          s3Key: key1,
+          fileId: 'file-1'
+        }
+      })
+    );
+    assert.equal(closedOcrRes.statusCode, 403);
+    assert.equal(env.textractCalls.length, 0);
+    assert.equal(env.s3Objects.has(buildOcrCacheKey(key1)), false);
+
+    // 3. Open year OCR runs Textract, caches JSON in S3, and persists ocrS3Key on the document
+    const openOcrRes = await invokeHttpHandler(
+      accountingDocsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/accounting-documents/ocr',
+        pathParameters: { id: 'ocr' },
+        user: { userId: 'fin-user' },
+        body: {
+          docId: 'doc-open-ocr',
+          s3Key: key1,
+          fileId: 'file-1'
+        }
+      })
+    );
+    assert.equal(openOcrRes.statusCode, 200);
+    assert.equal(env.textractCalls.length, 1);
+    const expectedCacheKey = buildOcrCacheKey(key1);
+    assert.equal(openOcrRes.body.ocrS3Key, expectedCacheKey);
+    assert.equal(env.s3Objects.has(expectedCacheKey), true);
+    const updatedDoc = env.getItem(TEST_TABLES.documents, 'doc-open-ocr');
+    assert.equal(updatedDoc.attachments[0].ocrS3Key, expectedCacheKey);
+  } finally {
+    env.restore();
+  }
+});

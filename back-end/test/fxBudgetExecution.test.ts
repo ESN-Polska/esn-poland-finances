@@ -1077,6 +1077,7 @@ test('applyLiveBudgetExecution nets negative correction allocations and keeps fu
 test('loadOrComputeLiveBudgetExecution caches snapshots, serves hits without execution queries, and invalidates cleanly', async () => {
   const store = new Map<string, any>();
   let executionQueryCalls = 0;
+  let putCalls = 0;
 
   const mockDocs = [
     new DocumentRecord({
@@ -1095,6 +1096,7 @@ test('loadOrComputeLiveBudgetExecution caches snapshots, serves hits without exe
   const mockDdb = {
     get: async ({ Key }: any) => store.get(Key.id) || null,
     put: async ({ Item }: any) => {
+      putCalls++;
       store.set(Item.id, JSON.parse(JSON.stringify(Item)));
       return {};
     },
@@ -1131,24 +1133,34 @@ test('loadOrComputeLiveBudgetExecution caches snapshots, serves hits without exe
   const configs = new Configurations({ financesConfig: { budgetExecutionCalculationMode: 'NET' } });
   const tables = { documents: 'docs', transactions: 'txs', subledgers: 'sub' };
 
-  // 1. Cold read computes execution and stores snapshot
+  // 0. [NEW-11] Default GET read computes in-memory and performs 0 DDB writes
+  const b0 = makeBudget();
+  await loadOrComputeLiveBudgetExecution(mockDdb, tables, b0, configs);
+  assert.strictEqual(b0.getAllLines().find((l) => l.code === 'ops_line')?.actualAmount, 200);
+  assert.strictEqual(putCalls, 0);
+  assert.strictEqual(store.has('budget_exec_cache_2026_NET'), false);
+
+  // 1. Explicit persistCache: true computes execution and stores snapshot
   const b1 = makeBudget();
-  await loadOrComputeLiveBudgetExecution(mockDdb, tables, b1, configs);
+  await loadOrComputeLiveBudgetExecution(mockDdb, tables, b1, configs, undefined, { persistCache: true });
   assert.strictEqual(b1.getAllLines().find((l) => l.code === 'ops_line')?.actualAmount, 200);
   const queriesAfterCold = executionQueryCalls;
   assert.ok(queriesAfterCold > 0);
+  assert.strictEqual(putCalls, 1);
   assert.ok(store.has('budget_exec_cache_2026_NET'));
 
-  // 2. Warm read uses cached snapshot with 0 execution queries
+  // 2. Warm read uses cached snapshot with 0 execution queries and 0 DDB writes
   const b2 = makeBudget();
   await loadOrComputeLiveBudgetExecution(mockDdb, tables, b2, configs);
   assert.strictEqual(b2.getAllLines().find((l) => l.code === 'ops_line')?.actualAmount, 200);
   assert.strictEqual(executionQueryCalls, queriesAfterCold);
+  assert.strictEqual(putCalls, 1);
 
-  // 3. Budget updatedAt mismatch bypasses stale cache and refreshes
+  // 3. Budget updatedAt mismatch bypasses stale cache and refreshes when persistCache: true
   const b3 = makeBudget('2026-04-02T12:00:00Z');
-  await loadOrComputeLiveBudgetExecution(mockDdb, tables, b3, configs);
+  await loadOrComputeLiveBudgetExecution(mockDdb, tables, b3, configs, undefined, { persistCache: true });
   assert.ok(executionQueryCalls > queriesAfterCold);
+  assert.strictEqual(putCalls, 2);
   assert.strictEqual(store.get('budget_exec_cache_2026_NET')?.budgetUpdatedAt, '2026-04-02T12:00:00Z');
 
   // 4. Explicit invalidation removes cached snapshots for the year
@@ -1159,10 +1171,12 @@ test('loadOrComputeLiveBudgetExecution caches snapshots, serves hits without exe
 test('loadOrComputeLiveSubBudgetsExecution and loadOrComputeSectionsAcrossYearsCached serve hits without heavy queries and invalidate together', async () => {
   const store = new Map<string, any>();
   let queryCalls = 0;
+  let putCalls = 0;
 
   const mockDdb = {
     get: async ({ Key }: any) => store.get(Key.id) || null,
     put: async ({ Item }: any) => {
+      putCalls++;
       store.set(Item.id, JSON.parse(JSON.stringify(Item)));
       return {};
     },
@@ -1219,28 +1233,45 @@ test('loadOrComputeLiveSubBudgetsExecution and loadOrComputeSectionsAcrossYearsC
       updatedAt: '2026-05-01T00:00:00Z'
     });
 
-  // Sub-budgets: cold miss -> cache hit -> fingerprint miss -> invalidation
+  // [NEW-11] Default GET read performs 0 ddb.put calls
+  const m0 = makeMeeting();
+  await loadOrComputeLiveSubBudgetsExecution(mockDdb, tables, [m0], 2026, async () => 4.2, configs);
+  assert.strictEqual(m0.totalCost, 150);
+  assert.strictEqual(putCalls, 0);
+  assert.strictEqual(store.has('meetings_exec_cache_2026_NET'), false);
+
+  // Sub-budgets: persistCache: true warms cache -> cache hit with 0 queries & 0 puts -> invalidation
   const m1 = makeMeeting();
-  await loadOrComputeLiveSubBudgetsExecution(mockDdb, tables, [m1], 2026, async () => 4.2, configs);
+  await loadOrComputeLiveSubBudgetsExecution(mockDdb, tables, [m1], 2026, async () => 4.2, configs, undefined, { persistCache: true });
   assert.strictEqual(m1.totalCost, 150);
   const queriesAfterMeetingCold = queryCalls;
+  assert.strictEqual(putCalls, 1);
   assert.ok(store.has('meetings_exec_cache_2026_NET'));
 
   const m2 = makeMeeting();
   await loadOrComputeLiveSubBudgetsExecution(mockDdb, tables, [m2], 2026, async () => 4.2, configs);
   assert.strictEqual(m2.totalCost, 150);
   assert.strictEqual(queryCalls, queriesAfterMeetingCold);
+  assert.strictEqual(putCalls, 1);
 
-  // Sections: cold miss -> cache hit -> invalidation clears meetings & sections caches
+  // Sections: [NEW-11] default GET performs 0 ddb.put calls
   const profileMap = new Map<string, SectionProfileRecord>();
-  const s1 = await loadOrComputeSectionsAcrossYearsCached(mockDdb, tables, { years: [2026], profileMap, isGrossMode: false });
+  const s0 = await loadOrComputeSectionsAcrossYearsCached(mockDdb, tables, { years: [2026], profileMap, isGrossMode: false });
+  assert.strictEqual(s0.length, 1);
+  assert.strictEqual(putCalls, 1);
+  assert.strictEqual(store.has('sections_exec_cache_NET'), false);
+
+  // Sections: persistCache: true warms cache -> cache hit -> invalidation clears meetings & sections caches
+  const s1 = await loadOrComputeSectionsAcrossYearsCached(mockDdb, tables, { years: [2026], profileMap, isGrossMode: false, persistCache: true });
   assert.strictEqual(s1.length, 1);
+  assert.strictEqual(putCalls, 2);
   assert.ok(store.has('sections_exec_cache_NET'));
   const queriesAfterSectionCold = queryCalls;
 
   const s2 = await loadOrComputeSectionsAcrossYearsCached(mockDdb, tables, { years: [2026], profileMap, isGrossMode: false });
   assert.strictEqual(s2.length, 1);
   assert.strictEqual(queryCalls, queriesAfterSectionCold);
+  assert.strictEqual(putCalls, 2);
 
   await invalidateBudgetExecutionCache(mockDdb, tables, 2026);
   assert.strictEqual(store.has('meetings_exec_cache_2026_NET'), false);
@@ -1444,8 +1475,12 @@ test('loadOrComputeLiveBudgetExecution computes and caches live execution for dr
   const configs = new Configurations({ financesConfig: { budgetExecutionCalculationMode: 'NET' } });
   const tables = { documents: 'docs', transactions: 'txs', subledgers: 'sub' };
 
+  const b0 = makeDraftBudget();
+  await loadOrComputeLiveBudgetExecution(mockDdb, tables, b0, configs);
+  assert.strictEqual(store.has('budget_exec_cache_2026_NET'), false);
+
   const b1 = makeDraftBudget();
-  await loadOrComputeLiveBudgetExecution(mockDdb, tables, b1, configs);
+  await loadOrComputeLiveBudgetExecution(mockDdb, tables, b1, configs, undefined, { persistCache: true });
   const draftExpItems1 = b1.draftAmendment?.draftCategories?.[0]?.expenses?.items as any[];
   assert.strictEqual(draftExpItems1.find((l) => l.code === 'base_exp')?.actualAmount, 350);
   assert.strictEqual(draftExpItems1.find((l) => l.code === 'new_amend_exp')?.actualAmount, 180);

@@ -183,9 +183,11 @@ test('loadOrComputeSectionsAcrossYearsCached invalidates legacy schema and hydra
   };
 
   let queryCount = 0;
+  let putCount = 0;
   const mockDdb: any = {
     get: async ({ Key }: any) => stored[Key.id] || null,
     put: async ({ Item }: any) => {
+      putCount++;
       stored[Item.id] = JSON.parse(JSON.stringify(Item));
       return {};
     },
@@ -233,8 +235,8 @@ test('loadOrComputeSectionsAcrossYearsCached invalidates legacy schema and hydra
     ]
   ]);
 
-  // 1st call: legacy cache without schemaVersion recomputes on 2026-12-10 -> not overdue yet
-  const day1 = await loadOrComputeSectionsAcrossYearsCached(
+  // 0. [NEW-11] Default GET read on legacy cache performs 0 ddb.put calls
+  const day0 = await loadOrComputeSectionsAcrossYearsCached(
     mockDdb,
     {
       subledgers: 'subledgers',
@@ -249,13 +251,34 @@ test('loadOrComputeSectionsAcrossYearsCached invalidates legacy schema and hydra
       todayIso: '2026-12-10'
     }
   );
+  assert.equal(putCount, 0);
+  assert.equal(day0[0].issuedDocsCount, 1);
+
+  // 1st call with persistCache: true: legacy cache without schemaVersion recomputes on 2026-12-10 -> not overdue yet
+  const day1 = await loadOrComputeSectionsAcrossYearsCached(
+    mockDdb,
+    {
+      subledgers: 'subledgers',
+      transactions: 'transactions',
+      documents: 'documents',
+      budgets: 'budgets'
+    },
+    {
+      years: [2026],
+      profileMap,
+      isGrossMode: false,
+      todayIso: '2026-12-10',
+      persistCache: true
+    }
+  );
   assert.ok(queryCount > 0);
+  assert.equal(putCount, 1);
   assert.equal(day1[0].issuedDocsCount, 1);
   assert.equal(day1[0].overdueIssuedDocsCount, 0);
   assert.equal(stored.sections_exec_cache_NET.schemaVersion, 2);
   assert.equal(stored.sections_exec_cache_NET.sections[0].overdueIssuedDocsCount, undefined);
 
-  // 2nd call on 2026-12-11: cache hit (no extra DDB queries) -> now 1 overdue for 450 PLN
+  // 2nd call on 2026-12-11: cache hit (no extra DDB queries or writes) -> now 1 overdue for 450 PLN
   const queriesBeforeHit = queryCount;
   const day2 = await loadOrComputeSectionsAcrossYearsCached(
     mockDdb,
@@ -273,6 +296,7 @@ test('loadOrComputeSectionsAcrossYearsCached invalidates legacy schema and hydra
     }
   );
   assert.equal(queryCount, queriesBeforeHit);
+  assert.equal(putCount, 1);
   assert.equal(day2[0].issuedDocsCount, 1);
   assert.equal(day2[0].overdueIssuedDocsCount, 1);
   assert.equal(day2[0].overdueIssuedDocsAmountPln, 450);

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as ExcelJS from 'exceljs';
 import * as JSZip from 'jszip';
-import { AnnualBudget, BudgetAmendmentItem } from '../src/models/annual-budget.model';
+import { AnnualBudget, BudgetAmendmentItem, BudgetLineItem } from '../src/models/annual-budget.model';
 import { DocumentRecord } from '../src/models/accounting-document.model';
 import { BankTransactionRecord } from '../src/models/cashflow-transaction.model';
 import { FiscalMonthlyReport } from '../src/models/fiscal-report.model';
@@ -339,7 +339,7 @@ test('generateAmendmentDraftXlsxBuffer keeps amendment diffs and justifications 
     draftCategories
   });
   const wb1 = new ExcelJS.Workbook();
-  await wb1.xlsx.load(Buffer.from(buf1));
+  await wb1.xlsx.load(Buffer.from(buf1) as any);
   const planSheet1 = wb1.getWorksheet('Plan')!;
   assert.ok(planSheet1, 'Plan sheet should exist');
 
@@ -387,7 +387,7 @@ test('generateAmendmentDraftXlsxBuffer keeps amendment diffs and justifications 
     draftCategories
   });
   const wb2 = new ExcelJS.Workbook();
-  await wb2.xlsx.load(Buffer.from(buf2));
+  await wb2.xlsx.load(Buffer.from(buf2) as any);
   const planSheet2 = wb2.getWorksheet('Plan')!;
 
   const rows2: Array<{ name: string; justification: string }> = [];
@@ -409,9 +409,9 @@ test('generateAmendmentDraftXlsxBuffer keeps amendment diffs and justifications 
 
 test('generateAmendmentDraftXlsxBuffer supports includeExecution toggle, bilingual headers, and unified draft subtitles', async () => {
   const budget = buildDualSidedBudget();
-  budget.categories[0].revenues.items[0].actualAmount = 3200;
-  budget.categories[0].expenses.items[0].actualAmount = 1500;
-  budget.categories[0].expenses.items[1].actualAmount = 250;
+  (budget.categories[0].revenues.items[0] as BudgetLineItem).actualAmount = 3200;
+  (budget.categories[0].expenses.items[0] as BudgetLineItem).actualAmount = 1500;
+  (budget.categories[0].expenses.items[1] as BudgetLineItem).actualAmount = 250;
   budget.categories[0].expenses.items = [
     {
       id: 'grp_events',
@@ -468,7 +468,7 @@ test('generateAmendmentDraftXlsxBuffer supports includeExecution toggle, bilingu
     draftCategories
   });
   const wbWithExec = new ExcelJS.Workbook();
-  await wbWithExec.xlsx.load(Buffer.from(resWithExec.buffer));
+  await wbWithExec.xlsx.load(Buffer.from(resWithExec.buffer) as any);
   const changesPl = wbWithExec.getWorksheet('Zmiany')!;
   const planPl = wbWithExec.getWorksheet('Plan')!;
   assert.ok(changesPl && planPl, 'Zmiany and Plan sheets should exist');
@@ -502,7 +502,7 @@ test('generateAmendmentDraftXlsxBuffer supports includeExecution toggle, bilingu
     draftCategories
   });
   const wbNoExec = new ExcelJS.Workbook();
-  await wbNoExec.xlsx.load(Buffer.from(resNoExec.buffer));
+  await wbNoExec.xlsx.load(Buffer.from(resNoExec.buffer) as any);
   const changesEn = wbNoExec.getWorksheet('Changes')!;
   const planEn = wbNoExec.getWorksheet('Plan')!;
   assert.ok(changesEn && planEn, 'Changes and Plan sheets should exist');
@@ -545,7 +545,7 @@ test('generateAmendmentDraftXlsxBuffer supports includeExecution toggle, bilingu
   });
   assert.ok(resBoth.filename.endsWith('_pl_en.xlsx'), resBoth.filename);
   const wbBoth = new ExcelJS.Workbook();
-  await wbBoth.xlsx.load(Buffer.from(resBoth.buffer));
+  await wbBoth.xlsx.load(Buffer.from(resBoth.buffer) as any);
   assert.equal(wbBoth.worksheets.length, 2);
   const changesBothSub = String(wbBoth.worksheets[0].getCell('A2').value || '');
   const planBothSub = String(wbBoth.worksheets[1].getCell('A2').value || '');
@@ -686,8 +686,8 @@ test('ACCOUNTING signed PLN format avoids trailing unquoted space after 0.00 (no
   assert.ok(SIGNED_ACCOUNTING_PLN_FORMAT.includes('_(* "+"#,##0.00_)" PLN"_)'), SIGNED_ACCOUNTING_PLN_FORMAT);
 
   const budget = buildDualSidedBudget();
-  budget.categories[0].expenses.items[0].budgetedAmount = 82746.78;
-  budget.categories[0].expenses.items[0].plannedAmount = 82746.78;
+  (budget.categories[0].expenses.items[0] as BudgetLineItem).budgetedAmount = 82746.78;
+  (budget.categories[0].expenses.items[0] as BudgetLineItem).plannedAmount = 82746.78;
   const draftCategories = JSON.parse(JSON.stringify(budget.categories));
   draftCategories[0].expenses.items[0].plannedAmount = 571068.36;
 
@@ -714,7 +714,7 @@ test('ACCOUNTING signed PLN format avoids trailing unquoted space after 0.00 (no
     draftCategories
   });
   const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(Buffer.from(buffer));
+  await wb.xlsx.load(Buffer.from(buffer) as any);
   const changes = wb.getWorksheet('Zmiany')!;
   let deltaCell: any = null;
   changes.eachRow((row) => {

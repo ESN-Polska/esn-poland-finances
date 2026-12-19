@@ -28,6 +28,18 @@ test('escapeCsvCell normalizes CR/LF line breaks and escapes double quotes', () 
   assert.equal(escapeCsvCell(null), '""');
 });
 
+test('[NEW-13] escapeCsvCell neutralizes CSV formula injection prefixes (=, +, -, @, \\t, \\r)', () => {
+  assert.equal(escapeCsvCell('=SUM(A1:A2)'), '"\'=SUM(A1:A2)"');
+  assert.equal(escapeCsvCell('+cmd|"/C calc"!A0'), '"\'+cmd|""/C calc""!A0"');
+  assert.equal(escapeCsvCell('-10+5'), '"\'-10+5"');
+  assert.equal(escapeCsvCell('@SUM(1,2)'), '"\'@SUM(1,2)"');
+  assert.equal(escapeCsvCell('\t=1+1'), '"\'\t=1+1"');
+  assert.equal(escapeCsvCell('\tplain'), '"\'\tplain"');
+  assert.equal(escapeCsvCell('\r=1+1'), '"\' =1+1"');
+  assert.equal(escapeCsvCell('  =HYPERLINK("https://evil.test")'), '"\'  =HYPERLINK(""https://evil.test"")"');
+  assert.equal(escapeCsvCell('Normal text 123'), '"Normal text 123"');
+});
+
 test('resolveCodeAllocationAmount and fiscal allocation preserve negative credit-note net values', () => {
   const negAlloc = { allocatedNetAmount: -200, allocatedGrossAmount: -246, amount: -246 };
   assert.equal(
