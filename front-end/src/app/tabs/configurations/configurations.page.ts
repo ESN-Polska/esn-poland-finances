@@ -256,7 +256,9 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
         this.loadUsers();
       } else if (this.pageSection === 'FINANCES') {
         this.initFinancesOpeningBalanceSection();
-        this.loadKsefStatus();
+        if (this.canReadKsef()) {
+          this.loadKsefStatus();
+        }
       }
       this.app.goTo(['/t/configurations'], { replaceUrl: true, queryParams: {} });
       return;
@@ -274,7 +276,9 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
 
     if (this.pageSection === 'FINANCES') {
       this.initFinancesOpeningBalanceSection();
-      this.loadKsefStatus();
+      if (this.canReadKsef()) {
+        this.loadKsefStatus();
+      }
     }
   }
 
@@ -308,7 +312,9 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
           this.loadUsers();
         } else if (this.pageSection === 'FINANCES') {
           this.initFinancesOpeningBalanceSection();
-          this.loadKsefStatus();
+          if (this.canReadKsef()) {
+            this.loadKsefStatus();
+          }
         }
         this.app.goTo(['/t/configurations'], { replaceUrl: true, queryParams: {} });
       }
@@ -388,7 +394,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
       this.syncOverdueReminderDrafts();
       this.app.configurations = this.configurations;
       this.oauthRoleOptions = this.getActiveOAuthRoleOptions();
-      if (this.app.currentUser && !this.app.isImpersonating) {
+      if (this.app.currentUser && !this.app.isImpersonating && (this.configurations as any)?._hasRoleDefinitions) {
         User.applyConfigurationPermissions(this.app.currentUser, this.configurations);
       }
 
@@ -409,7 +415,9 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
         this.loadUsers();
       } else if (this.pageSection === 'FINANCES' && !this.ksefConfigLoaded && !this.ksefStatusLoading) {
         this.initFinancesOpeningBalanceSection();
-        this.loadKsefStatus();
+        if (this.canReadKsef()) {
+          this.loadKsefStatus();
+        }
       }
     } catch (e) {
       console.error('Failed to load configurations', e);
@@ -476,6 +484,46 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     if (user.isAdministrator) return true;
     if (user.isAuditorOnly) return false;
     return user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES);
+  }
+
+  private hasFinancesWriteAccess(): boolean {
+    const user = this.app.currentUser;
+    if (!user) return false;
+    return (
+      user.isAdministrator ||
+      user.isManager ||
+      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+      user.hasPermission(AppPermission.FINANCES.PARENT)
+    );
+  }
+
+  canRevertBudgetToDraft(): boolean {
+    return this.hasFinancesWriteAccess();
+  }
+
+  canModifyKsef(): boolean {
+    const user = this.app.currentUser;
+    if (!user) return false;
+    if (this.hasFinancesWriteAccess()) return true;
+    if (user.isAuditor || user.isAuditorOnly) return false;
+    return user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES);
+  }
+
+  canReadKsef(): boolean {
+    const user = this.app.currentUser;
+    if (!user) return false;
+    return (
+      user.isAdministrator ||
+      user.isManager ||
+      user.isAuditor ||
+      this.hasFinancesWriteAccess() ||
+      user.hasPermission(AppPermission.FINANCES.VIEW) ||
+      user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES)
+    );
+  }
+
+  canToggleOpeningBalanceLock(): boolean {
+    return this.canModifyKsef();
   }
 
   async changeFinancesFirstYear(): Promise<void> {
@@ -728,7 +776,9 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     }
     if (section === 'FINANCES') {
       this.initFinancesOpeningBalanceSection();
-      this.loadKsefStatus();
+      if (this.canReadKsef()) {
+        this.loadKsefStatus();
+      }
     }
     if (section === 'SECTION_PORTAL') {
       this.ensureSectionPortalConfig();
@@ -754,9 +804,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     if (typeof u === 'string') {
       const clean = u.replace(/^@+/, '').trim().toLowerCase();
       const found = (this.allDirectoryUsers || []).find(
-        user => (user.userId || '').toLowerCase() === clean ||
-                (user.nickname || '').toLowerCase() === clean ||
-                (user.preferredUsername || '').toLowerCase() === clean
+        user => (user.userId || '').toLowerCase() === clean
       );
       if (!found) return true;
       return Boolean((found as any)?.isUnregistered || !found.lastLoginAt);
@@ -775,7 +823,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
         const uid = (u.userId || '').toLowerCase();
         const unick = (u.nickname || '').toLowerCase();
         const upref = (u.preferredUsername || '').toLowerCase();
-        if ((uid && existingSet.has(uid)) || (unick && existingSet.has(unick)) || (upref && existingSet.has(upref))) return false;
+        if (uid && existingSet.has(uid)) return false;
         return (
           (uid && uid.includes(q)) ||
           (unick && unick.includes(q)) ||
@@ -1001,12 +1049,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
 
       // Ensure any configured users (administrators, managers, auditors, suspended users, custom role users) appear
       const existingUserIds = new Set(
-        list.reduce((acc, u) => {
-          if (u.userId) acc.push(u.userId.toLowerCase());
-          if (u.nickname) acc.push(u.nickname.toLowerCase());
-          if (u.preferredUsername) acc.push(u.preferredUsername.toLowerCase());
-          return acc;
-        }, [] as string[])
+        list.map(u => (u.userId || '').toLowerCase()).filter(Boolean)
       );
       const knownConfigUserIds = Array.from(new Set([
         ...(this.configurations?.administratorsIds || []),
@@ -1052,8 +1095,6 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   isUserSuspended(userIdOrUser: string | User): boolean {
     if (!userIdOrUser || !this.configurations?.blockedUserIds) return false;
     let userId: string;
-    let nickname: string | undefined;
-    let preferredUsername: string | undefined;
 
     if (typeof userIdOrUser === 'string') {
       const clean = userIdOrUser.replace(/^@+/, '').trim().toLowerCase();
@@ -1062,24 +1103,15 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
              (u.nickname || '').toLowerCase() === clean ||
              (u.preferredUsername || '').toLowerCase() === clean
       );
-      if (found) {
-        userId = found.userId.toLowerCase();
-        nickname = found.nickname?.toLowerCase();
-        preferredUsername = found.preferredUsername?.toLowerCase();
-      } else {
-        userId = clean;
-      }
+      userId = found ? found.userId.toLowerCase() : clean;
     } else {
       userId = (userIdOrUser.userId || '').toLowerCase();
-      nickname = (userIdOrUser.nickname || '').toLowerCase();
-      preferredUsername = (userIdOrUser.preferredUsername || '').toLowerCase();
     }
 
+    if (!userId) return false;
     return this.configurations.blockedUserIds.some(id => {
-      const clean = id.replace(/^@+/, '').trim().toLowerCase();
-      return clean === userId ||
-        (!!nickname && clean === nickname) ||
-        (!!preferredUsername && clean === preferredUsername);
+      const clean = (id || '').replace(/^@+/, '').trim().toLowerCase();
+      return clean === userId;
     });
   }
 
@@ -1106,22 +1138,17 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   isAdministratorId(userId: string): boolean {
     if (!userId || !this.configurations) return false;
     const cleanId = userId.replace(/^@+/, '').trim().toLowerCase();
+    if (!cleanId) return false;
     const adminIds = new Set(
-      (this.configurations.administratorsIds || []).map(id => id.replace(/^@+/, '').trim().toLowerCase())
+      (this.configurations.administratorsIds || []).map(id => (id || '').replace(/^@+/, '').trim().toLowerCase())
     );
     if (adminIds.has(cleanId)) return true;
 
     const user = (this.allDirectoryUsers || []).find(
-      u => (u.userId || '').replace(/^@+/, '').trim().toLowerCase() === cleanId ||
-           (u.nickname || '').replace(/^@+/, '').trim().toLowerCase() === cleanId ||
-           (u.preferredUsername || '').replace(/^@+/, '').trim().toLowerCase() === cleanId
+      u => (u.userId || '').replace(/^@+/, '').trim().toLowerCase() === cleanId
     );
     if (user) {
-      if (
-        adminIds.has((user.userId || '').toLowerCase()) ||
-        (user.nickname && adminIds.has(user.nickname.toLowerCase())) ||
-        (user.preferredUsername && adminIds.has(user.preferredUsername.toLowerCase()))
-      ) {
+      if (adminIds.has((user.userId || '').toLowerCase())) {
         return true;
       }
       User.applyConfigurationPermissions(user, this.configurations);
@@ -1175,17 +1202,6 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   async restoreUser(userId: string): Promise<void> {
     if (!this.canModifyUsers()) return;
     const targetId = userId.replace(/^@+/, '').trim().toLowerCase();
-    const found = (this.allDirectoryUsers || []).find(
-      u => (u.userId || '').toLowerCase() === targetId ||
-           (u.nickname || '').toLowerCase() === targetId ||
-           (u.preferredUsername || '').toLowerCase() === targetId
-    );
-    const idsToRemove = new Set([targetId]);
-    if (found) {
-      if (found.userId) idsToRemove.add(found.userId.toLowerCase());
-      if (found.nickname) idsToRemove.add(found.nickname.toLowerCase());
-      if (found.preferredUsername) idsToRemove.add(found.preferredUsername.toLowerCase());
-    }
     const identifier = this.getUserIdentifier(targetId);
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('CONFIGURATIONS.RESTORE_USER_CONFIRM_TITLE'),
@@ -1199,7 +1215,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
           text: this.translate.instant('CONFIGURATIONS.RESTORE_BUTTON'),
           handler: async () => {
             this.configurations.blockedUserIds = (this.configurations.blockedUserIds || [])
-              .filter(id => !idsToRemove.has(id.replace(/^@+/, '').trim().toLowerCase()));
+              .filter(id => id.replace(/^@+/, '').trim().toLowerCase() !== targetId);
             await this.updateConfigurations();
           }
         }
@@ -1233,7 +1249,14 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
             const rawId = (data.userId || '').trim().replace(/^@+/, '').toLowerCase();
             if (!rawId) return false;
 
-            if (this.isAdministratorId(rawId)) {
+            const found = (this.allDirectoryUsers || []).find(
+              u => (u.nickname || '').toLowerCase() === rawId ||
+                   (u.preferredUsername || '').toLowerCase() === rawId ||
+                   (u.userId || '').toLowerCase() === rawId
+            );
+            const targetId = (found ? found.userId : rawId).replace(/^@+/, '').trim().toLowerCase();
+
+            if (this.isAdministratorId(targetId)) {
               const warning = await this.alertCtrl.create({
                 header: this.translate.instant('COMMON.WARNING'),
                 message: this.translate.instant('CONFIGURATIONS.CANNOT_SUSPEND_ADMIN'),
@@ -1243,12 +1266,6 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
               return false;
             }
 
-            const found = (this.allDirectoryUsers || []).find(
-              u => (u.nickname || '').toLowerCase() === rawId ||
-                   (u.preferredUsername || '').toLowerCase() === rawId ||
-                   (u.userId || '').toLowerCase() === rawId
-            );
-            const targetId = found ? found.userId : rawId;
             const current = (this.configurations.blockedUserIds || []).map(id => id.replace(/^@+/, '').trim().toLowerCase());
             if (!current.includes(targetId)) {
               this.configurations.blockedUserIds = [...current, targetId];
@@ -1333,7 +1350,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
       if (this.app.isLanguageForced() && this.app.currentLanguage !== this.app.getForcedLanguage()) {
         await this.app.setLanguage(this.app.getForcedLanguage()!);
       }
-      if (this.app.currentUser && !this.app.isImpersonating) {
+      if (this.app.currentUser && !this.app.isImpersonating && (this.configurations as any)?._hasRoleDefinitions) {
         User.applyConfigurationPermissions(this.app.currentUser, this.configurations);
       }
       this.app.updateTitle();
@@ -1565,6 +1582,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async changeDelegationSheetURL(): Promise<void> {
+    if (!this.canModifyResources()) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('CONFIGURATIONS.EDIT_DELEGATION_SHEET_URL'),
       inputs: [
@@ -1602,6 +1620,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async uploadDelegationSheetFile(event: any): Promise<void> {
+    if (!this.canModifyResources()) return;
     const file = event?.target?.files?.[0];
     if (!file) return;
 
@@ -1630,6 +1649,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async clearDelegationSheetURL(): Promise<void> {
+    if (!this.canModifyResources()) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('COMMON.CONFIRM'),
       message: this.translate.instant('CONFIGURATIONS.CLEAR_DELEGATION_SHEET_URL_CONFIRM'),
@@ -1656,6 +1676,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async changeDelegationInstructionsURL(): Promise<void> {
+    if (!this.canModifyResources()) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('CONFIGURATIONS.EDIT_DELEGATION_INSTRUCTIONS_URL'),
       inputs: [
@@ -1693,6 +1714,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async uploadDelegationInstructionsFile(event: any): Promise<void> {
+    if (!this.canModifyResources()) return;
     const file = event?.target?.files?.[0];
     if (!file) return;
 
@@ -1721,6 +1743,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async clearDelegationInstructionsURL(): Promise<void> {
+    if (!this.canModifyResources()) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('COMMON.CONFIRM'),
       message: this.translate.instant('CONFIGURATIONS.CLEAR_DELEGATION_INSTRUCTIONS_URL_CONFIRM'),
@@ -1741,6 +1764,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async changeAppTitle(lang: 'en' | 'pl' = 'en'): Promise<void> {
+    if (!this.canModifyOptions()) return;
     const isPl = lang === 'pl';
     const headerKey = isPl ? 'CONFIGURATIONS.APP_TITLE_PL' : 'CONFIGURATIONS.APP_TITLE_EN';
     const placeholderKey = isPl ? 'CONFIGURATIONS.APP_TITLE_PL_PLACEHOLDER' : 'CONFIGURATIONS.APP_TITLE_EN_PLACEHOLDER';
@@ -1775,6 +1799,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async changeAppOrganisation(lang: 'en' | 'pl' = 'en'): Promise<void> {
+    if (!this.canModifyOptions()) return;
     const isPl = lang === 'pl';
     const headerKey = isPl ? 'CONFIGURATIONS.APP_ORGANISATION_PL' : 'CONFIGURATIONS.APP_ORGANISATION_EN';
     const placeholderKey = isPl ? 'CONFIGURATIONS.APP_ORGANISATION_PL_PLACEHOLDER' : 'CONFIGURATIONS.APP_ORGANISATION_EN_PLACEHOLDER';
@@ -1808,6 +1833,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async changeSupportEmail(): Promise<void> {
+    if (!this.canModifyOptions()) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('CONFIGURATIONS.SUPPORT_EMAIL'),
       inputs: [
@@ -1834,6 +1860,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async clearSupportEmail(): Promise<void> {
+    if (!this.canModifyOptions()) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('CONFIGURATIONS.CLEAR_SUPPORT_EMAIL'),
       message: this.translate.instant('CONFIGURATIONS.CLEAR_SUPPORT_EMAIL_CONFIRM'),
@@ -1854,6 +1881,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async toggleAppLock(): Promise<void> {
+    if (!this.canModifyOptions()) return;
     const targetState = !this.configurations.appLocked;
     const confirmMessage = targetState
       ? this.translate.instant('CONFIGURATIONS.APP_LOCK_CONFIRM')
@@ -1881,6 +1909,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async changeAppLockMessage(): Promise<void> {
+    if (!this.canModifyOptions()) return;
     const modal = await this.modalCtrl.create({
       component: AppLockMessageModalComponent,
       componentProps: {
@@ -1904,6 +1933,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async changeTermsOfServiceURL(): Promise<void> {
+    if (!this.canModifyResources()) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('CONFIGURATIONS.EDIT_TERMS_OF_SERVICE_URL'),
       inputs: [
@@ -1941,6 +1971,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async uploadTermsOfServiceFile(event: any): Promise<void> {
+    if (!this.canModifyResources()) return;
     const file = event.target?.files?.[0];
     if (!file) return;
 
@@ -1969,6 +2000,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async clearTermsOfServiceURL(): Promise<void> {
+    if (!this.canModifyResources()) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('COMMON.CONFIRM'),
       message: this.translate.instant('CONFIGURATIONS.CLEAR_TERMS_OF_SERVICE_URL_CONFIRM'),
@@ -1995,6 +2027,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async changePrivacyPolicyURL(): Promise<void> {
+    if (!this.canModifyResources()) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('CONFIGURATIONS.EDIT_PRIVACY_POLICY_URL'),
       inputs: [
@@ -2032,6 +2065,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async uploadPrivacyPolicyFile(event: any): Promise<void> {
+    if (!this.canModifyResources()) return;
     const file = event.target?.files?.[0];
     if (!file) return;
 
@@ -2060,6 +2094,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async clearPrivacyPolicyURL(): Promise<void> {
+    if (!this.canModifyResources()) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('COMMON.CONFIRM'),
       message: this.translate.instant('CONFIGURATIONS.CLEAR_PRIVACY_POLICY_URL_CONFIRM'),
@@ -2080,6 +2115,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async uploadAppLogo(event: any, darkMode = false): Promise<void> {
+    if (!this.canModifyOptions()) return;
     const file = event.target?.files?.[0];
     if (!file) return;
 
@@ -2165,6 +2201,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async resetAppLogo(darkMode = false): Promise<void> {
+    if (!this.canModifyOptions()) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('CONFIGURATIONS.RESET_APP_LOGO'),
       message: this.translate.instant('CONFIGURATIONS.RESET_APP_LOGO_I'),
@@ -2199,6 +2236,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async uploadAppLogoEmail(event: any): Promise<void> {
+    if (!this.canModifyOptions()) return;
     const file = event.target?.files?.[0];
     if (!file) return;
 
@@ -2225,6 +2263,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async resetAppLogoEmail(): Promise<void> {
+    if (!this.canModifyOptions()) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('CONFIGURATIONS.RESET_APP_LOGO_EMAIL'),
       message: this.translate.instant('CONFIGURATIONS.RESET_APP_LOGO_EMAIL_I'),
@@ -2244,6 +2283,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async uploadOrganisationLogo(event: any): Promise<void> {
+    if (!this.canModifyOptions()) return;
     const file = event.target?.files?.[0];
     if (!file) return;
 
@@ -2261,6 +2301,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async resetOrganisationLogo(): Promise<void> {
+    if (!this.canModifyOptions()) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('CONFIGURATIONS.RESET_ORGANISATION_LOGO'),
       message: this.translate.instant('CONFIGURATIONS.RESET_ORGANISATION_LOGO_I'),
@@ -2280,6 +2321,10 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async reorderPageSections(event: any): Promise<void> {
+    if (!this.canReorderPageSections()) {
+      event.detail.complete(false);
+      return;
+    }
     const reordered = event.detail.complete(this.pageSections);
     const updated = new Configurations(this.configurations);
     updated.configurationPageSectionsOrder = reordered;
@@ -2314,6 +2359,10 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async reorderFinancesSubtabs(event: any): Promise<void> {
+    if (!this.canModifyFinances()) {
+      event.detail.complete(false);
+      return;
+    }
     const currentList = [...this.financesSubtabs];
     const reordered = event.detail.complete(currentList);
     const updated = new Configurations(this.configurations);
@@ -2605,7 +2654,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async unlockOpeningBalance(year: number): Promise<void> {
-    if (!this.canModifyFinances()) return;
+    if (!this.canToggleOpeningBalanceLock()) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('CONFIGURATIONS.FINANCES_UNLOCK_OPENING_BALANCE_CONFIRM_TITLE'),
       message: this.translate.instant('CONFIGURATIONS.FINANCES_UNLOCK_OPENING_BALANCE_CONFIRM_MSG', { year }),
@@ -2623,7 +2672,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async lockOpeningBalance(year: number): Promise<void> {
-    if (!this.canModifyFinances()) return;
+    if (!this.canToggleOpeningBalanceLock()) return;
     await this.setOpeningBalanceLock(year, true);
   }
 
@@ -2699,7 +2748,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async loadKsefStatus(): Promise<void> {
-    if (!this.canModifyFinances()) return;
+    if (!this.canReadKsef()) return;
     this.ksefStatusLoading = true;
     this.ksefStatusLoadError = false;
     try {
@@ -2742,7 +2791,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   private async saveKsefConfigUpdate(nextKsefConfig: Partial<KsefModuleConfiguration>): Promise<boolean> {
-    if (!this.canModifyFinances() || !this.ksefConfigLoaded) return false;
+    if (!this.canModifyKsef() || !this.ksefConfigLoaded) return false;
     const loading = await this.loadingCtrl.create({ message: this.translate.instant('COMMON.SAVING') });
     await loading.present();
     try {
@@ -2791,7 +2840,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async changeKsefNip(): Promise<void> {
-    if (!this.canModifyFinances() || !this.ksefConfigLoaded) return;
+    if (!this.canModifyKsef() || !this.ksefConfigLoaded) return;
     const currentNip = this.configurations.financesConfig?.ksefConfig?.esnPolandNip || '';
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_NIP'),
@@ -2831,7 +2880,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async onKsefSettingChange(): Promise<void> {
-    if (!this.canModifyFinances() || !this.ksefConfigLoaded || this.isApplyingKsefConfig) return;
+    if (!this.canModifyKsef() || !this.ksefConfigLoaded || this.isApplyingKsefConfig) return;
     const current = this.configurations?.financesConfig?.ksefConfig;
     if (!current) return;
     const cleaned = cleanKsefModuleConfiguration(current);
@@ -2858,7 +2907,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async saveKsefCredentials(): Promise<void> {
-    if (!this.canModifyFinances()) return;
+    if (!this.canModifyKsef()) return;
     if (this.hasKsefCredentials) {
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_ONE_CRED_LIMIT'),
@@ -2915,7 +2964,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async deleteKsefCredentialsConfirm(): Promise<void> {
-    if (!this.canModifyFinances()) return;
+    if (!this.canModifyKsef()) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_REMOVE_CREDS'),
       message: this.translate.instant('CONFIGURATIONS.FINANCES_KSEF_REMOVE_CREDS_CONFIRM'),
@@ -2950,7 +2999,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async testKsefConnection(): Promise<void> {
-    if (!this.canModifyFinances()) return;
+    if (!this.canModifyKsef()) return;
     this.isTestingKsef = true;
     try {
       const res = await this.financesService.testKsefConnection();
@@ -2976,13 +3025,13 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async triggerKsefSyncFromSettings(): Promise<void> {
-    if (!this.canModifyFinances()) return;
+    if (!this.canModifyKsef()) return;
     await this.ksefSyncService.syncNow();
     await this.loadKsefStatus();
   }
 
   async importSingleKsefInvoice(): Promise<void> {
-    if (!this.canModifyFinances() || this.isImportingKsefInvoice) return;
+    if (!this.canModifyKsef() || this.isImportingKsefInvoice) return;
     const ksefNumber = (this.ksefSingleInvoiceNumber || '').trim();
     if (!ksefNumber) return;
 
@@ -3016,7 +3065,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async revertBudgetToDraft(year: number): Promise<void> {
-    if (!this.canModifyFinances()) return;
+    if (!this.canRevertBudgetToDraft()) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('FINANCES.BUDGET.REVERT_TO_DRAFT'),
       message: this.translate.instant('CONFIGURATIONS.FINANCES_REVERT_TO_DRAFT_CONFIRM_MSG', { year }),
@@ -3079,46 +3128,31 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     }
 
     let targetId = '';
-    let rawId = '';
     if (typeof userOrString === 'object') {
-      targetId = userOrString.userId || userOrString.nickname || '';
-      rawId = (userOrString.nickname || userOrString.userId || '').toLowerCase();
+      targetId = userOrString.userId || '';
     } else {
-      rawId = userOrString.trim().replace(/^@+/, '').toLowerCase();
+      const rawId = userOrString.trim().replace(/^@+/, '').toLowerCase();
       if (!rawId) return;
       const found = (this.allDirectoryUsers || []).find(
         u => (u.nickname || '').toLowerCase() === rawId ||
              (u.preferredUsername || '').toLowerCase() === rawId ||
              (u.userId || '').toLowerCase() === rawId
       );
-      targetId = found ? (found.userId || found.nickname || rawId) : rawId;
+      targetId = found ? (found.userId || rawId) : rawId;
     }
     if (!targetId) return;
 
     const cleanTarget = targetId.trim().replace(/^@+/, '');
-    const cleanRaw = rawId.trim().replace(/^@+/, '');
+    const cleanTargetLower = cleanTarget.toLowerCase();
     const updated = new Configurations(this.configurations);
-    const idsToUnblock = new Set([cleanRaw.toLowerCase(), cleanTarget.toLowerCase()]);
-    const foundUser = (this.allDirectoryUsers || []).find(
-      u => (u.userId || '').toLowerCase() === cleanTarget.toLowerCase() ||
-           (u.nickname || '').toLowerCase() === cleanRaw.toLowerCase() ||
-           (u.preferredUsername || '').toLowerCase() === cleanRaw.toLowerCase()
-    );
-    if (foundUser?.nickname) idsToUnblock.add(foundUser.nickname.toLowerCase());
-    if (foundUser?.userId) idsToUnblock.add(foundUser.userId.toLowerCase());
-    if (foundUser?.preferredUsername) idsToUnblock.add(foundUser.preferredUsername.toLowerCase());
 
     updated.blockedUserIds = (updated.blockedUserIds || []).filter(
-      id => !idsToUnblock.has(id.replace(/^@+/, '').trim().toLowerCase())
+      id => id.replace(/^@+/, '').trim().toLowerCase() !== cleanTargetLower
     );
 
-    const alreadyAdmin = (updated.administratorsIds || []).some(id => {
-      const c = id.replace(/^@+/, '').trim().toLowerCase();
-      return c === cleanTarget.toLowerCase() || c === cleanRaw.toLowerCase() ||
-        (foundUser?.nickname && c === foundUser.nickname.toLowerCase()) ||
-        (foundUser?.userId && c === foundUser.userId.toLowerCase()) ||
-        (foundUser?.preferredUsername && c === foundUser.preferredUsername.toLowerCase());
-    });
+    const alreadyAdmin = (updated.administratorsIds || []).some(
+      id => id.replace(/^@+/, '').trim().toLowerCase() === cleanTargetLower
+    );
 
     if (!alreadyAdmin) {
       updated.administratorsIds = [...(updated.administratorsIds || []), cleanTarget];
@@ -3145,17 +3179,6 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   async removeAdministratorById(userId: string): Promise<void> {
     if (!this.canRemoveAdministrator()) return;
     const cleanId = (userId || '').replace(/^@+/, '').trim().toLowerCase();
-    const found = (this.allDirectoryUsers || []).find(
-      u => (u.userId || '').toLowerCase() === cleanId ||
-           (u.nickname || '').toLowerCase() === cleanId ||
-           (u.preferredUsername || '').toLowerCase() === cleanId
-    );
-    const idsToRemove = new Set([cleanId]);
-    if (found) {
-      if (found.userId) idsToRemove.add(found.userId.toLowerCase());
-      if (found.nickname) idsToRemove.add(found.nickname.toLowerCase());
-      if (found.preferredUsername) idsToRemove.add(found.preferredUsername.toLowerCase());
-    }
     const identifier = this.getUserIdentifier(cleanId);
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('COMMON.CONFIRM'),
@@ -3171,7 +3194,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
           handler: async () => {
             const updated = new Configurations(this.configurations);
             updated.administratorsIds = updated.administratorsIds.filter(
-              id => !idsToRemove.has(id.replace(/^@+/, '').trim().toLowerCase())
+              id => id.replace(/^@+/, '').trim().toLowerCase() !== cleanId
             );
             await this.updateConfigurations(updated);
           }
@@ -3182,6 +3205,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async addManager(userOrString?: User | string): Promise<void> {
+    if (!this.canModifyAdministrators()) return;
     if (!userOrString) {
       if (this.managerInput) {
         this.managerInput.setFocus();
@@ -3191,38 +3215,27 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     }
 
     let targetId = '';
-    let rawId = '';
     if (typeof userOrString === 'object') {
-      targetId = userOrString.userId || userOrString.nickname || '';
-      rawId = (userOrString.nickname || userOrString.userId || '').toLowerCase();
+      targetId = userOrString.userId || '';
     } else {
-      rawId = userOrString.trim().replace(/^@+/, '').toLowerCase();
+      const rawId = userOrString.trim().replace(/^@+/, '').toLowerCase();
       if (!rawId) return;
       const found = (this.allDirectoryUsers || []).find(
         u => (u.nickname || '').toLowerCase() === rawId ||
              (u.preferredUsername || '').toLowerCase() === rawId ||
              (u.userId || '').toLowerCase() === rawId
       );
-      targetId = found ? (found.userId || found.nickname || rawId) : rawId;
+      targetId = found ? (found.userId || rawId) : rawId;
     }
     if (!targetId) return;
 
     const cleanTarget = targetId.trim().replace(/^@+/, '');
-    const cleanRaw = rawId.trim().replace(/^@+/, '');
+    const cleanTargetLower = cleanTarget.toLowerCase();
     const updated = new Configurations(this.configurations);
-    const foundUser = (this.allDirectoryUsers || []).find(
-      u => (u.userId || '').toLowerCase() === cleanTarget.toLowerCase() ||
-           (u.nickname || '').toLowerCase() === cleanRaw.toLowerCase() ||
-           (u.preferredUsername || '').toLowerCase() === cleanRaw.toLowerCase()
-    );
 
-    const alreadyManager = (updated.managersIds || []).some(id => {
-      const c = id.replace(/^@+/, '').trim().toLowerCase();
-      return c === cleanTarget.toLowerCase() || c === cleanRaw.toLowerCase() ||
-        (foundUser?.nickname && c === foundUser.nickname.toLowerCase()) ||
-        (foundUser?.userId && c === foundUser.userId.toLowerCase()) ||
-        (foundUser?.preferredUsername && c === foundUser.preferredUsername.toLowerCase());
-    });
+    const alreadyManager = (updated.managersIds || []).some(
+      id => id.replace(/^@+/, '').trim().toLowerCase() === cleanTargetLower
+    );
 
     if (!alreadyManager) {
       updated.managersIds = [...(updated.managersIds || []), cleanTarget];
@@ -3233,18 +3246,8 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async removeManagerById(userId: string): Promise<void> {
+    if (!this.canModifyAdministrators()) return;
     const cleanId = (userId || '').replace(/^@+/, '').trim().toLowerCase();
-    const found = (this.allDirectoryUsers || []).find(
-      u => (u.userId || '').toLowerCase() === cleanId ||
-           (u.nickname || '').toLowerCase() === cleanId ||
-           (u.preferredUsername || '').toLowerCase() === cleanId
-    );
-    const idsToRemove = new Set([cleanId]);
-    if (found) {
-      if (found.userId) idsToRemove.add(found.userId.toLowerCase());
-      if (found.nickname) idsToRemove.add(found.nickname.toLowerCase());
-      if (found.preferredUsername) idsToRemove.add(found.preferredUsername.toLowerCase());
-    }
     const identifier = this.getUserIdentifier(cleanId);
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('COMMON.CONFIRM'),
@@ -3260,7 +3263,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
           handler: async () => {
             const updated = new Configurations(this.configurations);
             updated.managersIds = updated.managersIds.filter(
-              id => !idsToRemove.has(id.replace(/^@+/, '').trim().toLowerCase())
+              id => id.replace(/^@+/, '').trim().toLowerCase() !== cleanId
             );
             await this.updateConfigurations(updated);
           }
@@ -3271,6 +3274,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async addAuditor(userOrString?: User | string): Promise<void> {
+    if (!this.canModifyRoles()) return;
     if (!userOrString) {
       if (this.auditorInput) {
         this.auditorInput.setFocus();
@@ -3280,38 +3284,27 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     }
 
     let targetId = '';
-    let rawId = '';
     if (typeof userOrString === 'object') {
-      targetId = userOrString.userId || userOrString.nickname || '';
-      rawId = (userOrString.nickname || userOrString.userId || '').toLowerCase();
+      targetId = userOrString.userId || '';
     } else {
-      rawId = userOrString.trim().replace(/^@+/, '').toLowerCase();
+      const rawId = userOrString.trim().replace(/^@+/, '').toLowerCase();
       if (!rawId) return;
       const found = (this.allDirectoryUsers || []).find(
         u => (u.nickname || '').toLowerCase() === rawId ||
              (u.preferredUsername || '').toLowerCase() === rawId ||
              (u.userId || '').toLowerCase() === rawId
       );
-      targetId = found ? (found.userId || found.nickname || rawId) : rawId;
+      targetId = found ? (found.userId || rawId) : rawId;
     }
     if (!targetId) return;
 
     const cleanTarget = targetId.trim().replace(/^@+/, '');
-    const cleanRaw = rawId.trim().replace(/^@+/, '');
+    const cleanTargetLower = cleanTarget.toLowerCase();
     const updated = new Configurations(this.configurations);
-    const foundUser = (this.allDirectoryUsers || []).find(
-      u => (u.userId || '').toLowerCase() === cleanTarget.toLowerCase() ||
-           (u.nickname || '').toLowerCase() === cleanRaw.toLowerCase() ||
-           (u.preferredUsername || '').toLowerCase() === cleanRaw.toLowerCase()
-    );
 
-    const alreadyAuditor = (updated.auditorsIds || []).some(id => {
-      const c = id.replace(/^@+/, '').trim().toLowerCase();
-      return c === cleanTarget.toLowerCase() || c === cleanRaw.toLowerCase() ||
-        (foundUser?.nickname && c === foundUser.nickname.toLowerCase()) ||
-        (foundUser?.userId && c === foundUser.userId.toLowerCase()) ||
-        (foundUser?.preferredUsername && c === foundUser.preferredUsername.toLowerCase());
-    });
+    const alreadyAuditor = (updated.auditorsIds || []).some(
+      id => id.replace(/^@+/, '').trim().toLowerCase() === cleanTargetLower
+    );
 
     if (!alreadyAuditor) {
       updated.auditorsIds = [...(updated.auditorsIds || []), cleanTarget];
@@ -3322,18 +3315,8 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async removeAuditorById(userId: string): Promise<void> {
+    if (!this.canModifyRoles()) return;
     const cleanId = (userId || '').replace(/^@+/, '').trim().toLowerCase();
-    const found = (this.allDirectoryUsers || []).find(
-      u => (u.userId || '').toLowerCase() === cleanId ||
-           (u.nickname || '').toLowerCase() === cleanId ||
-           (u.preferredUsername || '').toLowerCase() === cleanId
-    );
-    const idsToRemove = new Set([cleanId]);
-    if (found) {
-      if (found.userId) idsToRemove.add(found.userId.toLowerCase());
-      if (found.nickname) idsToRemove.add(found.nickname.toLowerCase());
-      if (found.preferredUsername) idsToRemove.add(found.preferredUsername.toLowerCase());
-    }
     const identifier = this.getUserIdentifier(cleanId);
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('COMMON.CONFIRM'),
@@ -3349,7 +3332,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
           handler: async () => {
             const updated = new Configurations(this.configurations);
             updated.auditorsIds = updated.auditorsIds.filter(
-              id => !idsToRemove.has(id.replace(/^@+/, '').trim().toLowerCase())
+              id => id.replace(/^@+/, '').trim().toLowerCase() !== cleanId
             );
             await this.updateConfigurations(updated);
           }
@@ -3369,7 +3352,10 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     const requirePatterns =
       roleId === 'ADMINISTRATOR' &&
       (!this.configurations?.administratorsIds || !this.configurations.administratorsIds.length);
-    const readOnly = !this.canModifyRoles();
+    const readOnly =
+      roleId === 'ADMINISTRATOR' || roleId === 'MANAGER'
+        ? !this.canModifyAdministrators()
+        : !this.canModifyRoles();
 
     const modal = await this.modalCtrl.create({
       component: RoleEditorComponent,
@@ -3379,6 +3365,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
         assignment: existing || { roleId, extendedRolePatterns: [] },
         requirePatterns,
         readOnly,
+        currentUser: this.app.currentUser,
         casPermissionOptions: this.configurations?.getOAuthRoleOptions()
       }
     });
@@ -3410,10 +3397,12 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async addCustomRole(): Promise<void> {
+    if (!this.canModifyRoles()) return;
     const modal = await this.modalCtrl.create({
       component: RoleEditorComponent,
       componentProps: {
         mode: 'custom',
+        currentUser: this.app.currentUser,
         allUsers: this.allDirectoryUsers,
         casPermissionOptions: this.configurations?.getOAuthRoleOptions()
       }
@@ -3435,6 +3424,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
         mode: 'custom',
         role,
         readOnly,
+        currentUser: this.app.currentUser,
         allUsers: this.allDirectoryUsers,
         casPermissionOptions: this.configurations?.getOAuthRoleOptions()
       }
@@ -3449,6 +3439,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async removeCustomRole(role: CustomRole): Promise<void> {
+    if (!this.canModifyRoles()) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('COMMON.CONFIRM'),
       message: `Delete custom role "${role.name}"?`,
@@ -3586,7 +3577,15 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async copyGuestLink(invite: GuestInvitation): Promise<void> {
-    if (!this.canModifyGuests()) return;
+    const status = this.getGuestStatus(invite);
+    if (
+      !this.canModifyGuests() ||
+      status === 'REVOKED' ||
+      status === 'EXPIRED' ||
+      (status === 'USED' && !invite.isMultiUse)
+    ) {
+      return;
+    }
     try {
       const rotated = await this.configurationsService.regenerateGuestInvitationToken(invite.id);
       if (rotated?.configurations) {
@@ -3660,6 +3659,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async revokeGuestInvite(invite: GuestInvitation): Promise<void> {
+    if (!this.canModifyGuests()) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('COMMON.CONFIRM'),
       message: this.translate.instant('CONFIGURATIONS.REVOKE_INVITE_CONFIRM'),
@@ -3683,6 +3683,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async unrevokeGuestInvite(invite: GuestInvitation): Promise<void> {
+    if (!this.canModifyGuests()) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('COMMON.CONFIRM'),
       message: this.translate.instant('CONFIGURATIONS.UNREVOKE_INVITE_CONFIRM'),
@@ -3720,6 +3721,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async deleteGuestInvite(invite: GuestInvitation): Promise<void> {
+    if (!this.canModifyGuests()) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('COMMON.CONFIRM'),
       message: this.translate.instant('CONFIGURATIONS.DELETE_INVITE_CONFIRM'),
@@ -3755,6 +3757,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async toggleGuestRequestType(type: FinancialRequestType): Promise<void> {
+    if (!this.canModifyGuests()) return;
     const updated = new Configurations(this.configurations);
     const current = new Set(updated.guestAccessAllowedRequestTypes || []);
     if (current.has(type)) {
@@ -3767,6 +3770,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async changeGuestInstructions(lang?: 'en' | 'pl'): Promise<void> {
+    if (!this.canModifyGuests()) return;
     const modal = await this.modalCtrl.create({
       component: GuestInstructionsModalComponent,
       componentProps: {
@@ -3789,6 +3793,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async addOAuthRoleOption(): Promise<void> {
+    if (!this.canModifyOptions()) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('CONFIGURATIONS.ADD_OAUTH_ROLE'),
       inputs: [
@@ -3821,6 +3826,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async editOAuthRoleOptions(rolesToEdit?: string[]): Promise<void> {
+    if (!this.canModifyOptions()) return;
     const modal = await this.modalCtrl.create({
       component: OAuthRolesModalComponent,
       componentProps: {
@@ -3840,6 +3846,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async removeOAuthRoleOption(index: number): Promise<void> {
+    if (!this.canModifyOptions()) return;
     const current = [...this.getActiveOAuthRoleOptions()];
     if (index >= 0 && index < current.length) {
       current.splice(index, 1);
@@ -3850,6 +3857,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async resetOAuthRoleOptionsToDefault(): Promise<void> {
+    if (!this.canModifyOptions()) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('COMMON.CONFIRM'),
       message: this.translate.instant('CONFIGURATIONS.RESET_OAUTH_ROLES_CONFIRM'),

@@ -301,6 +301,10 @@ export class GuestInviteModalComponent implements OnInit {
               ? this.escapeHtml(this.guestEmailMessage.trim()).replace(/\n/g, '<br />')
               : undefined
         });
+        if (res?.guestToken) {
+          this.createdGuestToken = res.guestToken;
+          this.generatedLink = this.buildGuestLink(res.guestToken);
+        }
         if (res?.configurations) {
           this.updatedConfigurations = res.configurations;
         }
@@ -345,6 +349,14 @@ export class GuestInviteModalComponent implements OnInit {
   }
 
   public close(): void {
+    if (this.isCreatedStep && this.updatedConfigurations) {
+      this.modalCtrl.dismiss({
+        invitation: this.createdInvitation,
+        configurations: this.updatedConfigurations,
+        alreadySaved: true
+      });
+      return;
+    }
     this.modalCtrl.dismiss();
   }
 }

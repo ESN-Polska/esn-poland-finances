@@ -14,12 +14,13 @@ import { verifyAppJwt } from '../services/jwtAuth';
 import { cleanupRemovedAttachmentsFromS3 } from '../services/attachmentCleanup';
 import {
   hasAnyFinancesReadPermission,
+  isTokenRevokedByTimestamp,
   isUserBlocked,
   isUserLockedOut
 } from '../services/controllerAuth';
 import { generateGuestToken, verifyGuestTokenHash } from '../services/guestToken';
 import { invalidateBudgetExecutionCacheForAllYears } from '../services/budgetExecutionCache';
-import { toPlainObject } from '../utils/ddbHelpers';
+import { getDdbRecordOrNull, toPlainObject } from '../utils/ddbHelpers';
 import { clearFlagsForYear } from '../utils/flagUpdate';
 import {
   ensureSesTemplateExists,
@@ -94,18 +95,212 @@ class ConfigurationsRC extends ResourceController {
         (this.event as any)?.headers?.authorization ||
         (this.event as any)?.headers?.Authorization;
       const verified = await verifyAppJwt(authHeader);
-      if (verified) {
-        const candidateUser = verified.user;
-        User.applyConfigurationPermissions(candidateUser, this.configurations);
-        const isBlocked = isUserBlocked(candidateUser, this.configurations);
-        const isLockedOut = isUserLockedOut(candidateUser, this.configurations, verified.iat);
-        if (!isBlocked && !isLockedOut) {
-          this.user = candidateUser;
+      if (verified && DDB_TABLES.users) {
+        let dbUser: any = null;
+        try {
+          dbUser = await getDdbRecordOrNull(ddb, {
+            TableName: DDB_TABLES.users,
+            Key: { userId: verified.user.userId }
+          });
+        } catch {
+          dbUser = null;
+        }
+        if (dbUser && !isTokenRevokedByTimestamp(dbUser.tokensValidAfter, verified.iat)) {
+          const candidateUser = verified.user;
+          let guestAllowed = true;
+          if (candidateUser.isGuest) {
+            const nowIso = new Date().toISOString();
+            const invitation = (this.configurations.guestInvitations || []).find(
+              inv => inv.id === candidateUser.guestInvitationId
+            );
+            const isInviteActive = Boolean(
+              invitation &&
+              this.configurations.guestAccessEnabled &&
+              invitation.status !== 'REVOKED' &&
+              invitation.status !== 'EXPIRED' &&
+              (invitation.status === 'ACTIVE' || (invitation.status === 'USED' && Boolean(invitation.isMultiUse))) &&
+              (!invitation.expiresAt || invitation.expiresAt >= nowIso) &&
+              !isTokenRevokedByTimestamp(invitation.tokenRotatedAt, verified.iat)
+            );
+            if (!isInviteActive) {
+              guestAllowed = false;
+            }
+          } else {
+            if (Array.isArray(dbUser.roles)) {
+              candidateUser.roles = dbUser.roles.map((r: any) => String(r || '').trim()).filter(Boolean);
+            }
+            if (Array.isArray(dbUser.extendedRoles)) {
+              candidateUser.extendedRoles = dbUser.extendedRoles.map((r: any) => String(r || '').trim()).filter(Boolean);
+            }
+          }
+          if (guestAllowed) {
+            User.applyConfigurationPermissions(candidateUser, this.configurations);
+            const isBlocked = isUserBlocked(candidateUser, this.configurations);
+            const isLockedOut = isUserLockedOut(candidateUser, this.configurations, verified.iat);
+            if (!isBlocked && !isLockedOut) {
+              this.user = candidateUser;
+            }
+          }
         }
       }
     } else {
       User.applyConfigurationPermissions(this.user, this.configurations);
     }
+  }
+
+  private canViewGuestInvitations(user: User | null): boolean {
+    if (!user || user.isGuest) return false;
+    return (
+      user.isAdministrator ||
+      user.isManager ||
+      user.isAuditor ||
+      user.hasPermission(AppPermission.CONFIGURATIONS.GUESTS)
+    );
+  }
+
+  private canViewBankingDetails(user: User | null): boolean {
+    if (!user || user.isGuest) return false;
+    return (
+      user.isAdministrator ||
+      user.isManager ||
+      user.isAuditor ||
+      user.hasPermission(AppPermission.FINANCES.PARENT) ||
+      user.hasPermission(AppPermission.FINANCES.VIEW) ||
+      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+      user.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
+      user.hasPermission(AppPermission.CONFIGURATIONS.EXPORTS) ||
+      user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES)
+    );
+  }
+
+  private canViewRoleAndUserConfig(user: User | null): boolean {
+    if (!user || user.isGuest) return false;
+    return (
+      user.isAdministrator ||
+      user.isManager ||
+      user.isAuditor ||
+      user.hasPermission(AppPermission.CONFIGURATIONS.ROLES) ||
+      user.hasPermission(AppPermission.CONFIGURATIONS.USERS)
+    );
+  }
+
+  private canViewClosedYears(user: User | null): boolean {
+    if (!user || user.isGuest) return false;
+    return (
+      user.isAdministrator ||
+      user.isManager ||
+      user.isAuditor ||
+      hasAnyFinancesReadPermission(user) ||
+      user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES)
+    );
+  }
+
+  private restoreRedactedFieldsForPut(rawBody: any): any {
+    const incomingBody: any = toPlainObject(rawBody || {});
+    const prev: any = toPlainObject(this.configurations || {});
+
+    if (!this.canViewRoleAndUserConfig(this.user)) {
+      const roleAndUserFields = [
+        'administratorsIds',
+        'managersIds',
+        'auditorsIds',
+        'blockedUserIds',
+        'customRoles',
+        'automaticRoleAssignments'
+      ];
+      for (const field of roleAndUserFields) {
+        if (prev[field] !== undefined) {
+          incomingBody[field] = toPlainObject(prev[field]);
+        } else {
+          delete incomingBody[field];
+        }
+      }
+    }
+
+    if (!this.canViewGuestInvitations(this.user)) {
+      if (prev.guestInvitations !== undefined) {
+        incomingBody.guestInvitations = toPlainObject(prev.guestInvitations);
+      } else {
+        delete incomingBody.guestInvitations;
+      }
+    } else if (Array.isArray(incomingBody.guestInvitations)) {
+      // Never allow PUT /configurations to overwrite or inject server-managed guest token metadata;
+      // preserve existing tokenHash, tokenRotatedAt, lastEmailSentAt (and server-managed usage fields if omitted) per invitation ID.
+      const existingById = new Map<string, any>();
+      for (const inv of prev.guestInvitations || []) {
+        if (inv?.id) {
+          existingById.set(inv.id, inv);
+        }
+      }
+      incomingBody.guestInvitations = incomingBody.guestInvitations.map((inv: any) => {
+        if (!inv || typeof inv !== 'object') return inv;
+        const existingInv = inv.id ? existingById.get(inv.id) : undefined;
+        const {
+          tokenHash: _omitHash,
+          tokenRotatedAt: _omitRotated,
+          lastEmailSentAt: _omitSent,
+          ...rest
+        } = inv;
+        if (!existingInv) {
+          return rest;
+        }
+        return {
+          ...rest,
+          ...(existingInv.tokenHash !== undefined ? { tokenHash: existingInv.tokenHash } : {}),
+          ...(existingInv.tokenRotatedAt !== undefined ? { tokenRotatedAt: existingInv.tokenRotatedAt } : {}),
+          ...(existingInv.lastEmailSentAt !== undefined ? { lastEmailSentAt: existingInv.lastEmailSentAt } : {}),
+          ...(rest.submittedRequestId === undefined && existingInv.submittedRequestId !== undefined
+            ? { submittedRequestId: existingInv.submittedRequestId }
+            : {}),
+          ...(rest.submittedAt === undefined && existingInv.submittedAt !== undefined
+            ? { submittedAt: existingInv.submittedAt }
+            : {}),
+          ...(rest.lastAccessedAt === undefined && existingInv.lastAccessedAt !== undefined
+            ? { lastAccessedAt: existingInv.lastAccessedAt }
+            : {})
+        };
+      });
+    }
+
+    if (!this.canViewBankingDetails(this.user)) {
+      if (prev.bankExportSettings !== undefined) {
+        incomingBody.bankExportSettings = toPlainObject(prev.bankExportSettings);
+      } else {
+        delete incomingBody.bankExportSettings;
+      }
+      if (prev.financesConfig?.bankAccounts !== undefined) {
+        incomingBody.financesConfig = {
+          ...(incomingBody.financesConfig || {}),
+          bankAccounts: toPlainObject(prev.financesConfig.bankAccounts)
+        };
+      } else if (incomingBody.financesConfig && typeof incomingBody.financesConfig === 'object') {
+        delete incomingBody.financesConfig.bankAccounts;
+      }
+    }
+
+    if (!this.canViewClosedYears(this.user)) {
+      if (prev.financesConfig?.closedYears !== undefined) {
+        incomingBody.financesConfig = {
+          ...(incomingBody.financesConfig || {}),
+          closedYears: toPlainObject(prev.financesConfig.closedYears)
+        };
+      } else if (incomingBody.financesConfig && typeof incomingBody.financesConfig === 'object') {
+        delete incomingBody.financesConfig.closedYears;
+      }
+    }
+
+    // Never allow PUT /configurations to overwrite or reset KSeF configuration;
+    // KSeF settings are redacted from GET /configurations and managed exclusively via PUT /ksef/status.
+    if (prev.financesConfig?.ksefConfig !== undefined) {
+      incomingBody.financesConfig = {
+        ...(incomingBody.financesConfig || {}),
+        ksefConfig: toPlainObject(prev.financesConfig.ksefConfig)
+      };
+    } else if (incomingBody.financesConfig && typeof incomingBody.financesConfig === 'object') {
+      delete incomingBody.financesConfig.ksefConfig;
+    }
+
+    return incomingBody;
   }
 
   private sanitizeConfigurationsForResponse(configs?: Configurations): Configurations {
@@ -172,42 +367,18 @@ class ConfigurationsRC extends ResourceController {
       });
     }
 
-    const canViewGuestInvitations =
-      this.user.isAdministrator ||
-      this.user.isManager ||
-      this.user.isAuditor ||
-      this.user.hasPermission(AppPermission.CONFIGURATIONS.GUESTS);
-
-    if (!canViewGuestInvitations) {
+    if (!this.canViewGuestInvitations(this.user)) {
       delete sanitized.guestInvitations;
     }
 
-    const canViewBankingDetails =
-      this.user.isAdministrator ||
-      this.user.isManager ||
-      this.user.isAuditor ||
-      this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
-      this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      this.user.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
-      this.user.hasPermission(AppPermission.CONFIGURATIONS.EXPORTS) ||
-      this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES);
-
-    if (!canViewBankingDetails) {
+    if (!this.canViewBankingDetails(this.user)) {
       if (sanitized.financesConfig?.bankAccounts !== undefined) {
         delete sanitized.financesConfig.bankAccounts;
       }
       delete sanitized.bankExportSettings;
     }
 
-    const canViewRoleAndUserConfig =
-      this.user.isAdministrator ||
-      this.user.isManager ||
-      this.user.isAuditor ||
-      this.user.hasPermission(AppPermission.CONFIGURATIONS.ROLES) ||
-      this.user.hasPermission(AppPermission.CONFIGURATIONS.USERS);
-
-    if (!canViewRoleAndUserConfig) {
+    if (!this.canViewRoleAndUserConfig(this.user)) {
       delete sanitized.administratorsIds;
       delete sanitized.managersIds;
       delete sanitized.auditorsIds;
@@ -216,14 +387,7 @@ class ConfigurationsRC extends ResourceController {
       delete sanitized.automaticRoleAssignments;
     }
 
-    const canViewClosedYears =
-      this.user.isAdministrator ||
-      this.user.isManager ||
-      this.user.isAuditor ||
-      hasAnyFinancesReadPermission(this.user) ||
-      this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES);
-
-    if (!canViewClosedYears && sanitized.financesConfig?.closedYears !== undefined) {
+    if (!this.canViewClosedYears(this.user) && sanitized.financesConfig?.closedYears !== undefined) {
       delete sanitized.financesConfig.closedYears;
     }
 
@@ -240,46 +404,17 @@ class ConfigurationsRC extends ResourceController {
       throw new HandledError('Unauthorized');
     }
 
-    this.checkConfigurationUpdatePermissions();
+    const incomingBody = this.restoreRedactedFieldsForPut(this.body);
+    this.checkConfigurationUpdatePermissions(incomingBody);
 
     const existingUpdatedAt = this.configurations?.updatedAt;
-    const clientUpdatedAt = this.body?.updatedAt;
+    const clientUpdatedAt = incomingBody?.updatedAt;
 
     // Optimistic Concurrency Control (OCC):
     // If the database already has an updatedAt, ensure client has provided matching updatedAt.
     if (existingUpdatedAt && (!clientUpdatedAt || clientUpdatedAt !== existingUpdatedAt)) {
       this.returnStatusCode = 409;
       throw new HandledError('CONFIGURATIONS_CONFLICT');
-    }
-
-    const incomingBody: any = { ...(this.body || {}) };
-    // Never allow PUT /configurations to overwrite or inject server-managed guest token hashes;
-    // preserve existing tokenHash per invitation ID (new invitations must use PATCH CREATE_GUEST_INVITATION).
-    if (Array.isArray(incomingBody.guestInvitations)) {
-      const existingHashById = new Map<string, string>();
-      for (const inv of this.configurations?.guestInvitations || []) {
-        if (inv?.id && inv?.tokenHash) {
-          existingHashById.set(inv.id, inv.tokenHash);
-        }
-      }
-      incomingBody.guestInvitations = incomingBody.guestInvitations.map((inv: any) => {
-        if (!inv || typeof inv !== 'object') return inv;
-        const existingHash = existingHashById.get(inv.id);
-        const { tokenHash: _ignored, ...rest } = inv;
-        return existingHash ? { ...rest, tokenHash: existingHash } : rest;
-      });
-    }
-    // Never allow PUT /configurations to overwrite or reset KSeF configuration;
-    // KSeF settings are redacted from GET /configurations and managed exclusively via PUT /ksef/status.
-    if (this.configurations?.financesConfig?.ksefConfig) {
-      incomingBody.financesConfig = {
-        ...(incomingBody.financesConfig || {}),
-        ksefConfig: this.configurations.financesConfig.ksefConfig
-      };
-    } else if (incomingBody.financesConfig?.ksefConfig !== undefined) {
-      const cleanedIncomingFinances = { ...incomingBody.financesConfig };
-      delete cleanedIncomingFinances.ksefConfig;
-      incomingBody.financesConfig = cleanedIncomingFinances;
     }
 
     const newUpdatedAt = new Date().toISOString();
@@ -769,14 +904,22 @@ class ConfigurationsRC extends ResourceController {
       throw new HandledError('Guest invitation not found');
     }
     const current = existingList[idx];
-    if (current.status === 'REVOKED' || current.status === 'EXPIRED') {
+    if (
+      current.status === 'REVOKED' ||
+      current.status === 'EXPIRED' ||
+      (current.status === 'USED' && !current.isMultiUse)
+    ) {
       this.returnStatusCode = 400;
-      throw new HandledError('Cannot regenerate token for revoked or expired invitation');
+      throw new HandledError('Cannot regenerate token for revoked, expired, or used invitation');
+    }
+    const now = new Date().toISOString();
+    if (current.expiresAt && current.expiresAt < now) {
+      this.returnStatusCode = 400;
+      throw new HandledError('Cannot regenerate token for expired invitation');
     }
 
     const { rawToken, tokenHash } = generateGuestToken();
-    const now = new Date().toISOString();
-    const updatedInvite: GuestInvitation = { ...current, tokenHash };
+    const updatedInvite: GuestInvitation = { ...current, tokenHash, tokenRotatedAt: now };
     existingList[idx] = updatedInvite;
 
     const existingUpdatedAt = this.configurations?.updatedAt;
@@ -807,6 +950,26 @@ class ConfigurationsRC extends ResourceController {
       }
     }
 
+    if (DDB_TABLES.users) {
+      const shortId = inviteId.replace(/-/g, '').slice(0, 10);
+      const guestUserId = `guest_${shortId}`;
+      try {
+        await ddb.update({
+          TableName: DDB_TABLES.users,
+          Key: { userId: guestUserId },
+          UpdateExpression: 'SET tokensValidAfter = :revokedAt',
+          ConditionExpression: 'attribute_exists(userId)',
+          ExpressionAttributeValues: { ':revokedAt': now }
+        });
+      } catch (err: any) {
+        const isCondFail =
+          err?.name === 'ConditionalCheckFailedException' || String(err).includes('ConditionalCheckFailed');
+        if (!isCondFail) {
+          throw err;
+        }
+      }
+    }
+
     this.configurations = nextConfigs;
     const { tokenHash: _omit, ...publicInvite } = updatedInvite;
     return {
@@ -822,8 +985,9 @@ class ConfigurationsRC extends ResourceController {
     lang?: 'pl' | 'en';
     subject?: string;
     content?: string;
+    message?: string;
   }): Promise<{ success: boolean; message?: string; guestToken?: string; configurations?: Configurations }> {
-    const { inviteId, lang = 'pl', subject, content } = params;
+    const { inviteId, lang = 'pl', subject, content, message } = params;
     if (!inviteId) {
       this.returnStatusCode = 400;
       throw new HandledError('Missing inviteId');
@@ -839,6 +1003,24 @@ class ConfigurationsRC extends ResourceController {
       throw new HandledError('Guest invitation has no email');
     }
 
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const isInviteActive =
+      invite.status === 'ACTIVE' || (invite.status === 'USED' && Boolean(invite.isMultiUse));
+    if (!isInviteActive || (invite.expiresAt && invite.expiresAt < nowIso)) {
+      this.returnStatusCode = 400;
+      throw new HandledError('Cannot send email for inactive or expired guest invitation');
+    }
+
+    const GUEST_EMAIL_COOLDOWN_MS = 30_000;
+    if (invite.lastEmailSentAt) {
+      const lastSentMs = new Date(invite.lastEmailSentAt).getTime();
+      if (!Number.isNaN(lastSentMs) && nowMs - lastSentMs < GUEST_EMAIL_COOLDOWN_MS) {
+        this.returnStatusCode = 429;
+        throw new HandledError('GUEST_EMAIL_COOLDOWN');
+      }
+    }
+
     if (await isEmailInBlockList(invite.guestEmail)) {
       throw new HandledError('Recipient email is blocked due to previous bounces');
     }
@@ -850,6 +1032,41 @@ class ConfigurationsRC extends ResourceController {
       const rotated = await this.regenerateGuestInvitationToken({ inviteId });
       rawGuestToken = rotated.guestToken;
       rotatedConfigs = rotated.configurations;
+    }
+
+    const sentAtIso = new Date().toISOString();
+    const updatedInvitesList = (this.configurations?.guestInvitations || []).map(i =>
+      i.id === inviteId ? { ...i, lastEmailSentAt: sentAtIso } : i
+    );
+    const expectedUpdatedAt = this.configurations?.updatedAt;
+    const nextConfigsWithSentAt = new Configurations({
+      ...toPlainObject(this.configurations),
+      guestInvitations: updatedInvitesList,
+      updatedAt: sentAtIso
+    });
+    if (DDB_TABLES.configurations) {
+      const putParams: any = {
+        TableName: DDB_TABLES.configurations,
+        Item: toPlainObject(nextConfigsWithSentAt)
+      };
+      if (expectedUpdatedAt) {
+        putParams.ConditionExpression = '#u = :expectedUpdatedAt';
+        putParams.ExpressionAttributeNames = { '#u': 'updatedAt' };
+        putParams.ExpressionAttributeValues = { ':expectedUpdatedAt': expectedUpdatedAt };
+      }
+      try {
+        await ddb.put(putParams);
+      } catch (err: any) {
+        if (err?.name === 'ConditionalCheckFailedException' || String(err).includes('ConditionalCheckFailed')) {
+          this.returnStatusCode = 409;
+          throw new HandledError('CONFIGURATIONS_CONFLICT');
+        }
+        throw err;
+      }
+    }
+    this.configurations = nextConfigsWithSentAt;
+    if (rotatedConfigs) {
+      rotatedConfigs = this.sanitizeConfigurationsForResponse(this.configurations);
     }
 
     let effectiveLang: 'pl' | 'en' = lang;
@@ -865,12 +1082,52 @@ class ConfigurationsRC extends ResourceController {
       sourceName: senderName
     };
 
-    if (subject && content) {
-      // Send customized email (rendered HTML or direct text)
+    const customBodyRaw = content !== undefined && content !== null ? String(content) : (message !== undefined && message !== null ? String(message) : '');
+    const customSubjectRaw = subject !== undefined && subject !== null ? String(subject) : '';
+    const hasCustomEmail = Boolean(customSubjectRaw.trim() || customBodyRaw.trim());
+
+    if (hasCustomEmail) {
+      const appTitle = this.configurations?.getAppTitle(effectiveLang) || 'ESN Poland Finances';
+      const defaultSubject =
+        effectiveLang === 'en' ? `Guest Invitation - ${appTitle}` : `Zaproszenie dla gościa - ${appTitle}`;
+      const safeSubject = (customSubjectRaw.trim() || defaultSubject)
+        .replace(/[\r\n]+/g, ' ')
+        .trim()
+        .slice(0, 200);
+
+      let plainText = customBodyRaw
+        .replace(/<br\s*\/?>/gi, '\n')
+        .replace(/<[^>]*>/g, '')
+        .replace(/&nbsp;/gi, ' ')
+        .replace(/&lt;/gi, '<')
+        .replace(/&gt;/gi, '>')
+        .replace(/&quot;/gi, '"')
+        .replace(/&#(?:39|x27);/gi, "'")
+        .replace(/&amp;/gi, '&')
+        .trim();
+
+      const guestUrlRegex = /https?:\/\/[^\s<"]+\/auth\?guestToken=[^\s<"']+/gi;
+      if (guestUrlRegex.test(plainText)) {
+        plainText = plainText.replace(guestUrlRegex, guestLink);
+      } else {
+        plainText = plainText ? `${plainText}\n\n${guestLink}` : guestLink;
+      }
+
+      const escapeHtml = (str: string): string =>
+        str
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+
+      const safeBodyHtml = escapeHtml(plainText).replace(/\r?\n/g, '<br />');
+      const safeHtml = `<div style="font-family: sans-serif; line-height: 1.5;">${safeBodyHtml}</div>`;
+
       await ses.sendEmail({
         toAddresses: [invite.guestEmail],
-        subject,
-        html: content
+        subject: safeSubject,
+        html: safeHtml
       }, sesParams);
     } else {
       // Send templated email
@@ -934,17 +1191,35 @@ class ConfigurationsRC extends ResourceController {
     }
   }
 
+  private canonicalJson(value: any): string {
+    const sortRec = (val: any): any => {
+      if (val === null || val === undefined) return val;
+      if (Array.isArray(val)) return val.map(sortRec);
+      if (typeof val === 'object') {
+        const sorted: Record<string, any> = {};
+        for (const k of Object.keys(val).sort()) {
+          if (val[k] !== undefined) {
+            sorted[k] = sortRec(val[k]);
+          }
+        }
+        return sorted;
+      }
+      return val;
+    };
+    return JSON.stringify(sortRec(value));
+  }
+
   private serializeFieldForComparison(source: any, field: string): string {
     const value = source?.[field];
     if (field === 'financesConfig' && value && typeof value === 'object') {
       const copy = { ...value };
       delete copy.ksefConfig;
-      return JSON.stringify(copy);
+      return this.canonicalJson(copy);
     }
-    return JSON.stringify(value);
+    return this.canonicalJson(value);
   }
 
-  private checkConfigurationUpdatePermissions(): void {
+  private checkConfigurationUpdatePermissions(candidateBody: any = this.body): void {
     if (!this.user) {
       this.returnStatusCode = 401;
       throw new HandledError('Unauthorized');
@@ -954,6 +1229,18 @@ class ConfigurationsRC extends ResourceController {
     if (this.user.isGuest || this.user.isAuditorOnly) {
       this.returnStatusCode = 403;
       throw new HandledError('Forbidden');
+    }
+
+    const hasAnyConfigWritePermission =
+      Object.values(AppPermission.CONFIGURATIONS).some(perm => this.user!.hasPermission(perm)) ||
+      this.user.hasPermission(AppPermission.RULES.TEXT) ||
+      this.user.hasPermission(AppPermission.RULES.UPDATE) ||
+      this.user.hasPermission(AppPermission.HOME.TEXT) ||
+      this.user.hasPermission(AppPermission.HOME.NOTICE);
+
+    if (!hasAnyConfigWritePermission) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden: insufficient permissions to update configurations');
     }
 
     const changedFields = [
@@ -1009,7 +1296,7 @@ class ConfigurationsRC extends ResourceController {
       'bankExportSettings'
     ].filter(
       field =>
-        this.serializeFieldForComparison(this.body, field) !==
+        this.serializeFieldForComparison(candidateBody, field) !==
         this.serializeFieldForComparison(this.configurations, field)
     );
 
@@ -1038,21 +1325,77 @@ class ConfigurationsRC extends ResourceController {
       throw new HandledError('Unauthorized: only users with full configuration rights can reorder configuration tabs');
     }
 
-    // Privilege-escalation guard: non-administrators cannot edit administratorsIds or ADMINISTRATOR auto-assignments
-    if (changedFields.includes('administratorsIds')) {
+    // Privilege-escalation guard: non-administrators cannot edit administratorsIds, managersIds,
+    // ADMINISTRATOR/MANAGER auto-assignments, or grant permissions outside their own / configurations.*
+    if (changedFields.includes('administratorsIds') || changedFields.includes('managersIds')) {
       this.returnStatusCode = 403;
-      throw new HandledError('Forbidden: only administrators can modify administratorsIds');
+      throw new HandledError('Forbidden: only administrators can modify administratorsIds or managersIds');
     }
     if (changedFields.includes('automaticRoleAssignments')) {
-      const prevAdminAuto = (this.configurations?.automaticRoleAssignments || []).filter(
-        a => a.roleId === 'ADMINISTRATOR'
-      );
-      const nextAdminAuto = ((this.body?.automaticRoleAssignments || []) as any[]).filter(
-        a => a?.roleId === 'ADMINISTRATOR'
-      );
-      if (JSON.stringify(prevAdminAuto) !== JSON.stringify(nextAdminAuto)) {
+      const prevAuto = this.configurations?.automaticRoleAssignments || [];
+      const nextAuto = Array.isArray(candidateBody?.automaticRoleAssignments)
+        ? candidateBody.automaticRoleAssignments
+        : [];
+      const prevAdminAuto = prevAuto.filter(a => a?.roleId === 'ADMINISTRATOR');
+      const nextAdminAuto = nextAuto.filter((a: any) => a?.roleId === 'ADMINISTRATOR');
+      if (this.canonicalJson(prevAdminAuto) !== this.canonicalJson(nextAdminAuto)) {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden: only administrators can modify ADMINISTRATOR automatic assignments');
+      }
+      const prevManagerAuto = prevAuto.filter(a => a?.roleId === 'MANAGER');
+      const nextManagerAuto = nextAuto.filter((a: any) => a?.roleId === 'MANAGER');
+      if (this.canonicalJson(prevManagerAuto) !== this.canonicalJson(nextManagerAuto)) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden: only administrators can modify MANAGER automatic assignments');
+      }
+      const prevOtherAuto = prevAuto.filter(a => a?.roleId !== 'ADMINISTRATOR' && a?.roleId !== 'MANAGER');
+      const nextOtherAuto = nextAuto.filter((a: any) => a?.roleId !== 'ADMINISTRATOR' && a?.roleId !== 'MANAGER');
+      if (this.canonicalJson(prevOtherAuto) !== this.canonicalJson(nextOtherAuto)) {
+        const prevSerializedSet = new Set(prevOtherAuto.map(a => this.canonicalJson(a)));
+        for (const entry of nextOtherAuto) {
+          if (!prevSerializedSet.has(this.canonicalJson(entry)) && entry?.roleId !== 'AUDITOR') {
+            this.returnStatusCode = 403;
+            throw new HandledError('Forbidden: non-administrators can only modify AUDITOR automatic assignments');
+          }
+        }
+      }
+    }
+
+    const isConfigurationsPermission = (perm: string): boolean =>
+      perm === AppPermission.CONFIGURATIONS.PARENT ||
+      perm.startsWith(`${AppPermission.CONFIGURATIONS.PARENT}.`);
+
+    if (changedFields.includes('customRoles')) {
+      const normalizeRole = (role: any) => ({
+        id: String(role?.id || ''),
+        name: String(role?.name || ''),
+        userIds: Array.isArray(role?.userIds) ? role.userIds.map((u: any) => String(u || '')) : [],
+        permissions: Array.isArray(role?.permissions) ? role.permissions.map((p: any) => String(p || '')) : [],
+        extendedRolePatterns: Array.isArray(role?.extendedRolePatterns)
+          ? role.extendedRolePatterns.map((p: any) => String(p || ''))
+          : []
+      });
+      const prevRolesById = new Map<string, string>();
+      for (const prevRole of this.configurations?.customRoles || []) {
+        if (prevRole?.id) {
+          prevRolesById.set(prevRole.id, this.canonicalJson(normalizeRole(prevRole)));
+        }
+      }
+      for (const role of Array.isArray(candidateBody?.customRoles) ? candidateBody.customRoles : []) {
+        const prevSerialized = role?.id ? prevRolesById.get(role.id) : undefined;
+        const nextSerialized = this.canonicalJson(normalizeRole(role));
+        const isNewOrModified = prevSerialized === undefined || prevSerialized !== nextSerialized;
+        if (isNewOrModified) {
+          const perms: string[] = Array.isArray(role?.permissions) ? role.permissions.map(String) : [];
+          for (const perm of perms) {
+            if (isConfigurationsPermission(perm) || !this.user.hasPermission(perm)) {
+              this.returnStatusCode = 403;
+              throw new HandledError(
+                'Forbidden: cannot grant permissions exceeding your own or configurations permissions'
+              );
+            }
+          }
+        }
       }
     }
 
@@ -1108,7 +1451,6 @@ class ConfigurationsRC extends ResourceController {
     ];
 
     const roleFields = [
-      'managersIds',
       'auditorsIds',
       'customRoles',
       'automaticRoleAssignments'

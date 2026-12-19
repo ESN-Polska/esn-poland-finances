@@ -566,6 +566,8 @@ export interface GuestInvitation {
   submittedRequestId?: string;
   submittedAt?: string;
   lastAccessedAt?: string;
+  tokenRotatedAt?: string;
+  lastEmailSentAt?: string;
 }
 
 /**
@@ -1320,7 +1322,9 @@ export class Configurations extends Resource {
       isMultiUse: inv.isMultiUse !== undefined ? Boolean(inv.isMultiUse) : false,
       submittedRequestId: this.clean(inv.submittedRequestId, String),
       submittedAt: this.clean(inv.submittedAt, String),
-      lastAccessedAt: this.clean(inv.lastAccessedAt, String)
+      lastAccessedAt: this.clean(inv.lastAccessedAt, String),
+      tokenRotatedAt: this.clean(inv.tokenRotatedAt, String) || undefined,
+      lastEmailSentAt: this.clean(inv.lastEmailSentAt, String) || undefined
     }));
 
     this.appLocked =
@@ -1532,7 +1536,11 @@ export class Configurations extends Resource {
         errors.push('customRoles.extendedRolePatterns');
       }
     }
+    const validBuiltInRoles = new Set(['ADMINISTRATOR', 'MANAGER', 'AUDITOR']);
     for (const assignment of this.automaticRoleAssignments || []) {
+      if (!validBuiltInRoles.has(String(assignment.roleId || '').trim())) {
+        errors.push('automaticRoleAssignments.roleId');
+      }
       if ((assignment.extendedRolePatterns || []).some(pattern => !validExtendedRolePattern.test(pattern))) {
         errors.push('automaticRoleAssignments.extendedRolePatterns');
       }
@@ -1552,8 +1560,16 @@ export class Configurations extends Resource {
         errors.push('budgetPortalConfig.globalViewerRolePatterns');
       }
     }
+    const seenGuestInvitationIds = new Set<string>();
     for (const inv of this.guestInvitations || []) {
-      if (!inv.id || !inv.id.trim()) errors.push('guestInvitations.id');
+      const trimmedId = String(inv.id || '').trim();
+      if (!trimmedId) {
+        errors.push('guestInvitations.id');
+      } else if (seenGuestInvitationIds.has(trimmedId)) {
+        errors.push('guestInvitations.id.duplicate');
+      } else {
+        seenGuestInvitationIds.add(trimmedId);
+      }
       if (!inv.guestName || !inv.guestName.trim()) errors.push('guestInvitations.guestName');
       if (!inv.guestEmail || !inv.guestEmail.trim()) errors.push('guestInvitations.guestEmail');
       if (this.guestAccessRequirePurpose && (!inv.purpose || !inv.purpose.trim())) {

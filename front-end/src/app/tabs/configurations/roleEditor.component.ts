@@ -171,23 +171,23 @@ import { AppService } from '@app/app.service';
             </ion-label>
           </ion-list-header>
           <ng-container *ngIf="mode === 'custom'">
-            <ng-container *ngFor="let group of permissionTree">
+            <ng-container *ngFor="let group of visiblePermissionTree">
               <ion-item>
                 <ion-checkbox
                   slot="start"
-                  [disabled]="readOnly"
+                  [disabled]="readOnly || isPermissionRestricted(group.permission)"
                   [checked]="isPermissionChecked(group.permission)"
                   [indeterminate]="isPermissionIndeterminate(group)"
-                  (ionChange)="!readOnly && setPermissionGroup(group, $event.detail.checked)"
+                  (ionChange)="!readOnly && !isPermissionRestricted(group.permission) && setPermissionGroup(group, $event.detail.checked)"
                 ></ion-checkbox>
                 <ion-label class="ion-text-wrap">{{ group.permission }}</ion-label>
               </ion-item>
               <ion-item class="permissionChild" *ngFor="let child of group.children">
                 <ion-checkbox
                   slot="start"
-                  [disabled]="readOnly"
+                  [disabled]="readOnly || isPermissionRestricted(child)"
                   [checked]="isPermissionChecked(child)"
-                  (ionChange)="!readOnly && setPermission(child, $event.detail.checked)"
+                  (ionChange)="!readOnly && !isPermissionRestricted(child) && setPermission(child, $event.detail.checked)"
                 ></ion-checkbox>
                 <ion-label class="ion-text-wrap">{{ child }}</ion-label>
               </ion-item>
@@ -208,6 +208,7 @@ export class RoleEditorComponent implements OnInit {
   @Input() readOnly = false;
   @Input() casPermissionOptions?: string[];
   @Input() allUsers: User[] = [];
+  @Input() currentUser?: User | null;
 
   readonly permissionTree = APP_PERMISSION_TREE;
   get availableRoleOptions(): string[] {
@@ -242,6 +243,19 @@ export class RoleEditorComponent implements OnInit {
   ) {}
 
   ngOnInit(): void {
+    const caller = this.currentUser ?? this.app.currentUser;
+    if (caller && !caller.isAdministrator) {
+      if (this.mode === 'automatic' && (this.roleId === 'ADMINISTRATOR' || this.roleId === 'MANAGER')) {
+        this.readOnly = true;
+      } else if (
+        this.mode === 'custom' &&
+        this.role &&
+        (this.role.permissions || []).some(perm => this.isPermissionRestricted(perm))
+      ) {
+        this.readOnly = true;
+      }
+    }
+
     this.name = this.role?.name || '';
     this.assignedUserIds = (this.role?.userIds || [])
       .map(id => String(id || '').replace(/^@+/, '').trim())
@@ -257,10 +271,42 @@ export class RoleEditorComponent implements OnInit {
       .join('\n');
   }
 
+  isPermissionRestricted(permission: AppPermission): boolean {
+    const caller = this.currentUser ?? this.app.currentUser;
+    if (!caller || caller.isAdministrator) return false;
+    if (
+      permission === AppPermission.CONFIGURATIONS.PARENT ||
+      permission.startsWith(`${AppPermission.CONFIGURATIONS.PARENT}.`)
+    ) {
+      return true;
+    }
+    return !caller.hasPermission(permission);
+  }
+
+  get visiblePermissionTree(): typeof APP_PERMISSION_TREE {
+    const caller = this.currentUser ?? this.app.currentUser;
+    if (this.readOnly || !caller || caller.isAdministrator) {
+      return this.permissionTree;
+    }
+    return this.permissionTree
+      .map(group => {
+        const visibleChildren = group.children.filter(child => !this.isPermissionRestricted(child));
+        const parentAllowed = !this.isPermissionRestricted(group.permission);
+        if (!parentAllowed && visibleChildren.length === 0) {
+          return null;
+        }
+        return {
+          permission: group.permission,
+          children: visibleChildren
+        };
+      })
+      .filter((g): g is typeof APP_PERMISSION_TREE[number] => g !== null);
+  }
+
   getUserIdentifier(userOrId: string): string {
     const raw = (userOrId || '').replace(/^@+/, '').trim().toLowerCase();
     const user = (this.allUsers || []).find(
-      u => (u.userId || '').toLowerCase() === raw || (u.nickname || '').toLowerCase() === raw
+      u => (u.userId || '').toLowerCase() === raw
     );
     if (user) {
       const parts = [user.firstName, user.lastName].filter(Boolean);
@@ -281,7 +327,7 @@ export class RoleEditorComponent implements OnInit {
   getUserNickname(userOrId: string): string | undefined {
     const raw = (userOrId || '').replace(/^@+/, '').trim().toLowerCase();
     const user = (this.allUsers || []).find(
-      u => (u.userId || '').toLowerCase() === raw || (u.nickname || '').toLowerCase() === raw || (u.preferredUsername || '').toLowerCase() === raw
+      u => (u.userId || '').toLowerCase() === raw
     );
     if (user?.nickname) return user.nickname;
     if (user?.preferredUsername) return user.preferredUsername;
@@ -296,67 +342,48 @@ export class RoleEditorComponent implements OnInit {
   isUnregistered(userOrId: string): boolean {
     const raw = (userOrId || '').replace(/^@+/, '').trim().toLowerCase();
     return !(this.allUsers || []).some(
-      u => (u.userId || '').toLowerCase() === raw || (u.nickname || '').toLowerCase() === raw || (u.preferredUsername || '').toLowerCase() === raw
+      u => (u.userId || '').toLowerCase() === raw
     );
   }
 
   openAccountsProfile(id: string): void {
     const raw = (id || '').replace(/^@+/, '').trim().toLowerCase();
     const user = (this.allUsers || []).find(
-      u => (u.userId || '').toLowerCase() === raw || (u.nickname || '').toLowerCase() === raw || (u.preferredUsername || '').toLowerCase() === raw
+      u => (u.userId || '').toLowerCase() === raw
     );
     this.app.openAccountsProfile(user || id);
   }
 
   removeUser(id: string): void {
     const cleanId = (id || '').replace(/^@+/, '').trim().toLowerCase();
-    const found = (this.allUsers || []).find(
-      u => (u.userId || '').toLowerCase() === cleanId ||
-           (u.nickname || '').toLowerCase() === cleanId ||
-           (u.preferredUsername || '').toLowerCase() === cleanId
-    );
-    const idsToRemove = new Set([cleanId]);
-    if (found) {
-      if (found.userId) idsToRemove.add(found.userId.toLowerCase());
-      if (found.nickname) idsToRemove.add(found.nickname.toLowerCase());
-      if (found.preferredUsername) idsToRemove.add(found.preferredUsername.toLowerCase());
-    }
     this.assignedUserIds = this.assignedUserIds.filter(
-      existing => !idsToRemove.has(existing.replace(/^@+/, '').trim().toLowerCase())
+      existing => existing.replace(/^@+/, '').trim().toLowerCase() !== cleanId
     );
     this.syncBulkTextFromAssigned();
   }
 
   addUser(userOrString: User | string): void {
     let idToAdd: string;
-    let foundUser: User | undefined;
     if (typeof userOrString === 'object') {
-      idToAdd = userOrString.userId || userOrString.nickname || '';
-      foundUser = userOrString;
+      idToAdd = userOrString.userId || '';
     } else {
       const raw = (userOrString || '').replace(/^@+/, '').trim();
       if (!raw) return;
-      foundUser = (this.allUsers || []).find(
+      const foundUser = (this.allUsers || []).find(
         u => (u.userId || '').toLowerCase() === raw.toLowerCase() ||
              (u.nickname || '').toLowerCase() === raw.toLowerCase() ||
              (u.preferredUsername || '').toLowerCase() === raw.toLowerCase() ||
              (u.email || '').toLowerCase() === raw.toLowerCase() ||
              (u.notificationEmail || '').toLowerCase() === raw.toLowerCase()
       );
-      idToAdd = foundUser ? (foundUser.userId || foundUser.nickname || raw) : raw;
+      idToAdd = foundUser ? (foundUser.userId || raw) : raw;
     }
 
     if (!idToAdd) return;
     const cleanId = idToAdd.replace(/^@+/, '').trim().toLowerCase();
-    const exists = this.assignedUserIds.some(existing => {
-      const c = existing.replace(/^@+/, '').trim().toLowerCase();
-      return (
-        c === cleanId ||
-        (foundUser?.userId && c === foundUser.userId.toLowerCase()) ||
-        (foundUser?.nickname && c === foundUser.nickname.toLowerCase()) ||
-        (foundUser?.preferredUsername && c === foundUser.preferredUsername.toLowerCase())
-      );
-    });
+    const exists = this.assignedUserIds.some(
+      existing => existing.replace(/^@+/, '').trim().toLowerCase() === cleanId
+    );
     if (!exists) {
       this.assignedUserIds.push(idToAdd);
     }
@@ -376,7 +403,7 @@ export class RoleEditorComponent implements OnInit {
         const uid = (u.userId || '').toLowerCase();
         const unick = (u.nickname || '').toLowerCase();
         const upref = (u.preferredUsername || '').toLowerCase();
-        if (assignedSet.has(uid) || assignedSet.has(unick) || (upref && assignedSet.has(upref))) return false;
+        if (uid && assignedSet.has(uid)) return false;
         return (
           uid.includes(query) ||
           unick.includes(query) ||
@@ -449,6 +476,7 @@ export class RoleEditorComponent implements OnInit {
   }
 
   setPermission(permission: AppPermission, checked: boolean): void {
+    if (this.isPermissionRestricted(permission)) return;
     this.selectedAppPermissions[permission] = checked;
     if (!checked) {
       const parent = this.permissionTree.find(group => group.children.includes(permission));
@@ -458,8 +486,13 @@ export class RoleEditorComponent implements OnInit {
   }
 
   setPermissionGroup(group: { permission: AppPermission; children: AppPermission[] }, checked: boolean): void {
+    if (this.isPermissionRestricted(group.permission)) return;
     this.selectedAppPermissions[group.permission] = checked;
-    group.children.forEach(child => (this.selectedAppPermissions[child] = checked));
+    group.children.forEach(child => {
+      if (!this.isPermissionRestricted(child)) {
+        this.selectedAppPermissions[child] = checked;
+      }
+    });
   }
 
   private normalizePermissionTree(): void {
@@ -515,14 +548,16 @@ export class RoleEditorComponent implements OnInit {
       this.syncAssignedFromBulkText();
     }
 
-    const permissions = this.permissionTree.reduce(
-      (selected, group) => [
-        ...selected,
-        ...(this.selectedAppPermissions[group.permission] ? [group.permission] : []),
-        ...group.children.filter(permission => this.selectedAppPermissions[permission])
-      ],
-      [] as AppPermission[]
-    );
+    const permissions = this.permissionTree
+      .reduce(
+        (selected, group) => [
+          ...selected,
+          ...(this.selectedAppPermissions[group.permission] ? [group.permission] : []),
+          ...group.children.filter(permission => this.selectedAppPermissions[permission])
+        ],
+        [] as AppPermission[]
+      )
+      .filter(permission => !this.isPermissionRestricted(permission));
 
     this.modalCtrl.dismiss({
       role: {

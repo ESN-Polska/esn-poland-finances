@@ -208,6 +208,7 @@
             <ion-button
               fill="clear"
               color="primary"
+              *ngIf="canModifyGuests() && getGuestStatus(invite) !== 'REVOKED' && getGuestStatus(invite) !== 'EXPIRED' && (getGuestStatus(invite) !== 'USED' || invite.isMultiUse)"
               [title]="'CONFIGURATIONS.COPY_LINK' | translate"
               (click)="copyGuestLink(invite)"
             >
@@ -527,7 +528,7 @@
           fill="clear"
           color="danger"
           slot="end"
-          *ngIf="canModifyRoles() && canRemoveAdministrator()"
+          *ngIf="canModifyAdministrators() && canRemoveAdministrator()"
           (click)="removeAdministratorById(adminId)"
         >
           <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
@@ -535,7 +536,7 @@
       </ion-item>
 
       <!-- Add Administrator Directory Selector -->
-      <div class="addUserWrapper" *ngIf="canModifyRoles()">
+      <div class="addUserWrapper" *ngIf="canModifyAdministrators()">
         <div class="addUserInputRow">
           <ion-input
             #adminInput
@@ -586,13 +587,13 @@
         <ion-button fill="clear" color="medium" slot="end" *ngIf="getUserNickname(managerId)" (click)="openAccountsProfile(managerId)">
           <ion-icon name="open-outline" slot="icon-only"></ion-icon>
         </ion-button>
-        <ion-button fill="clear" color="danger" slot="end" *ngIf="canModifyRoles()" (click)="removeManagerById(managerId)">
+        <ion-button fill="clear" color="danger" slot="end" *ngIf="canModifyAdministrators()" (click)="removeManagerById(managerId)">
           <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
         </ion-button>
       </ion-item>
 
       <!-- Add Manager Directory Selector -->
-      <div class="addUserWrapper" *ngIf="canModifyRoles()">
+      <div class="addUserWrapper" *ngIf="canModifyAdministrators()">
         <div class="addUserInputRow">
           <ion-input
             #managerInput
@@ -2259,7 +2260,6 @@
           <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_OPENING_BALANCE_YEAR' | translate }}</ion-label>
           <ion-select
             interface="popover"
-            [disabled]="!canModifyFinances()"
             [(ngModel)]="selectedOpeningBalanceYear"
             (ionChange)="loadOpeningBalanceForYear(selectedOpeningBalanceYear)"
           >
@@ -2309,7 +2309,7 @@
         </ion-item>
 
         <!-- Lock / Unlock Action Button -->
-        <ion-item *ngIf="canModifyFinances()">
+        <ion-item *ngIf="canToggleOpeningBalanceLock()">
           <ion-button
             *ngIf="isOpeningBalanceLockedForYear(selectedOpeningBalanceYear)"
             fill="solid"
@@ -2347,7 +2347,7 @@
             </p>
           </ion-label>
           <ion-button
-            *ngIf="b.status !== 'DRAFT' && canModifyFinances()"
+            *ngIf="b.status !== 'DRAFT' && canRevertBudgetToDraft()"
             slot="end"
             fill="outline"
             color="danger"
@@ -2502,7 +2502,7 @@
 
 
       <!-- KSeF 2.0 Integration & Certificate -->
-      <ion-list class="aList" *ngIf="canModifyFinances() && !ksefConfigLoaded && (ksefStatusLoading || ksefStatusLoadError)">
+      <ion-list class="aList" *ngIf="canReadKsef() && !ksefConfigLoaded && (ksefStatusLoading || ksefStatusLoadError)">
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.FINANCES_KSEF_TITLE' | translate }}</h2>
@@ -2538,7 +2538,7 @@
           </ion-label>
           <ion-toggle
             slot="end"
-            [disabled]="!canModifyFinances()"
+            [disabled]="!canModifyKsef()"
             [(ngModel)]="ksef.enabled"
             (ionChange)="onKsefSettingChange()"
           ></ion-toggle>
@@ -2548,7 +2548,7 @@
           <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_KSEF_ENV' | translate }}</ion-label>
           <ion-select
             interface="popover"
-            [disabled]="!canModifyFinances()"
+            [disabled]="!canModifyKsef()"
             [(ngModel)]="ksef.environment"
             (ionChange)="onKsefSettingChange()"
           >
@@ -2564,7 +2564,7 @@
             readonly
             [value]="ksef.esnPolandNip"
             placeholder="5252412345"
-            (click)="canModifyFinances() && changeKsefNip()"
+            (click)="canModifyKsef() && changeKsefNip()"
           ></ion-input>
           <ion-note slot="helper">{{ 'CONFIGURATIONS.FINANCES_KSEF_NIP_I' | translate }}</ion-note>
           <ion-button
@@ -2572,7 +2572,7 @@
             fill="clear"
             color="medium"
             class="ion-margin-top"
-            *ngIf="canModifyFinances()"
+            *ngIf="canModifyKsef()"
             (click)="changeKsefNip()"
             [title]="'COMMON.EDIT' | translate"
           >
@@ -2587,7 +2587,7 @@
           </ion-label>
           <ion-toggle
             slot="end"
-            [disabled]="!canModifyFinances() || !ksef.enabled"
+            [disabled]="!canModifyKsef() || !ksef.enabled"
             [(ngModel)]="ksef.autoSyncEnabled"
             (ionChange)="onKsefSettingChange()"
           ></ion-toggle>
@@ -2600,7 +2600,7 @@
           </ion-label>
           <ion-toggle
             slot="end"
-            [disabled]="!canModifyFinances()"
+            [disabled]="!canModifyKsef()"
             [(ngModel)]="ksef.generatePdfOnSync"
             (ionChange)="onKsefSettingChange()"
           ></ion-toggle>
@@ -2613,7 +2613,7 @@
           </ion-label>
           <ion-toggle
             slot="end"
-            [disabled]="!canModifyFinances()"
+            [disabled]="!canModifyKsef()"
             [(ngModel)]="ksef.syncSubject3"
             (ionChange)="onKsefSettingChange()"
           ></ion-toggle>
@@ -2623,7 +2623,7 @@
           <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_KSEF_INITIAL_FROM' | translate }}</ion-label>
           <ion-input
             type="date"
-            [disabled]="!canModifyFinances()"
+            [disabled]="!canModifyKsef()"
             [(ngModel)]="ksef.initialSyncFromDate"
             (ionBlur)="onKsefSettingChange()"
           ></ion-input>
@@ -2674,7 +2674,7 @@
         </ion-item>
 
         <!-- Action Buttons Row -->
-        <ion-item *ngIf="canModifyFinances()">
+        <ion-item *ngIf="canModifyKsef()">
           <div class="ksefActionsRow">
             <ion-button
               *ngIf="!hasKsefCredentials"
@@ -2726,7 +2726,7 @@
         </ion-item>
 
         <!-- Fetch single invoice by KSeF number -->
-        <ion-item *ngIf="canModifyFinances() && hasKsefCredentials && ksef.enabled">
+        <ion-item *ngIf="canModifyKsef() && hasKsefCredentials && ksef.enabled">
           <div class="ksefSingleImportBox">
             <div class="ksefSingleImportText">
               <h3>{{ 'CONFIGURATIONS.FINANCES_KSEF_IMPORT_SINGLE_TITLE' | translate }}</h3>
@@ -2756,7 +2756,7 @@
         </ion-item>
 
         <!-- Certificate + Private Key Upload Form -->
-        <div class="ksefCredentialsPanel" *ngIf="showKsefCredentialsForm && !hasKsefCredentials && canModifyFinances()">
+        <div class="ksefCredentialsPanel" *ngIf="showKsefCredentialsForm && !hasKsefCredentials && canModifyKsef()">
           <div class="ksefFieldBlock">
             <div class="ksefFieldHeader">
               <label>{{ 'CONFIGURATIONS.FINANCES_KSEF_CERT_PEM' | translate }}</label>
