@@ -96,6 +96,64 @@ const cleanBaseBankAccount = (acc: any): UserDefaultBankAccount | undefined => {
     : undefined;
 };
 
+const IBAN_REGEX = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/;
+const SWIFT_BIC_REGEX = /^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$/;
+
+function computeIbanMod97(iban: string): number {
+  const rearranged = iban.slice(4) + iban.slice(0, 4);
+  let remainder = 0;
+  for (let i = 0; i < rearranged.length; i++) {
+    const code = rearranged.charCodeAt(i);
+    if (code >= 48 && code <= 57) {
+      remainder = (remainder * 10 + (code - 48)) % 97;
+    } else if (code >= 65 && code <= 90) {
+      remainder = (remainder * 100 + (code - 55)) % 97;
+    } else {
+      return -1;
+    }
+  }
+  return remainder;
+}
+
+export const validateUserBankDetails = (details: any): string[] => {
+  if (!details || typeof details !== 'object') return [];
+
+  const entries: any[] = [];
+  if (Array.isArray(details.accounts)) {
+    for (const item of details.accounts) {
+      if (item && typeof item === 'object') entries.push(item);
+    }
+  } else {
+    if (details.pln && typeof details.pln === 'object') entries.push(details.pln);
+    if (details.eur && typeof details.eur === 'object') entries.push(details.eur);
+    if (!details.pln && !details.eur) {
+      entries.push(details);
+    }
+  }
+
+  const errors: string[] = [];
+  for (const acc of entries) {
+    const rawIban = acc.iban !== undefined && acc.iban !== null ? String(acc.iban).replace(/\s+/g, '').toUpperCase() : '';
+    const rawSwift = acc.swiftBic !== undefined && acc.swiftBic !== null ? String(acc.swiftBic).replace(/\s+/g, '').toUpperCase() : '';
+    const accountType = detectBankAccountType(rawIban, rawSwift, acc.accountType);
+
+    if (rawIban) {
+      const ibanForValidation = accountType !== 'INTERNATIONAL' && /^\d{26}$/.test(rawIban) ? `PL${rawIban}` : rawIban;
+      if (!IBAN_REGEX.test(ibanForValidation) || computeIbanMod97(ibanForValidation) !== 1) {
+        errors.push('defaultBankDetails.iban');
+      }
+    }
+
+    if (accountType === 'INTERNATIONAL' && rawSwift) {
+      if (!SWIFT_BIC_REGEX.test(rawSwift)) {
+        errors.push('defaultBankDetails.swiftBic');
+      }
+    }
+  }
+
+  return Array.from(new Set(errors));
+};
+
 const toLegacyDefaultAccount = (acc: UserSavedBankAccount): UserDefaultBankAccount => {
   const result: UserDefaultBankAccount = {};
   if (acc.accountHolderName) result.accountHolderName = acc.accountHolderName;

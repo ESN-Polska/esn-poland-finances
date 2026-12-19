@@ -11,6 +11,7 @@ import * as IAM from 'aws-cdk-lib/aws-iam';
 export interface MediaProps extends cdk.StackProps {
   mediaBucketName: string;
   mediaDomain: string;
+  stage?: string;
 }
 
 export class MediaStack extends cdk.Stack {
@@ -18,6 +19,16 @@ export class MediaStack extends cdk.Stack {
 
   constructor(scope: Construct, id: string, props: MediaProps) {
     super(scope, id, props);
+
+    const allowedOrigins =
+      props.stage === 'prod'
+        ? ['https://finances.esn-poland.link', 'https://finances.esn.pl']
+        : [
+            'https://finances.esn-poland.link',
+            'https://dev.finances.esn-poland.link',
+            'https://finances.esn.pl',
+            'http://localhost:8100'
+          ];
 
     const s3MediaBucket = new S3.Bucket(this, 'MediaBucket', {
       bucketName: props.mediaBucketName,
@@ -27,13 +38,7 @@ export class MediaStack extends cdk.Stack {
         {
           allowedHeaders: ['*'],
           allowedMethods: [S3.HttpMethods.GET, S3.HttpMethods.PUT],
-          allowedOrigins: [
-            'https://finances.esn-poland.link',
-            'https://dev.finances.esn-poland.link',
-            'https://finances.esn.pl',
-            'http://localhost:8100',
-            'http://localhost:4200'
-          ],
+          allowedOrigins,
           exposedHeaders: [],
           maxAge: 3000
         }

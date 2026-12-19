@@ -1,7 +1,7 @@
 import { DynamoDB, HandledError, ResourceController, S3, SES } from 'idea-aws';
 import { AppPermission, Configurations, EmailTemplates, formatSenderName } from '../models/configurations.model';
 import { buildAccessStatisticsResponse } from '../models/access-statistics.util';
-import { normalizeUserBankDetails, resolveUserNotificationEmail, User } from '../models/user.model';
+import { normalizeUserBankDetails, resolveUserNotificationEmail, User, validateUserBankDetails } from '../models/user.model';
 import { getDdbRecordOrNull } from '../utils/ddbHelpers';
 import { findCountryMatch, getCountriesLibrary } from '../services/esnCountries';
 import { ensureSesTemplateExists, getSESTemplateName, resolveEmailLogoUrl } from '../services/sesTemplates';
@@ -171,11 +171,8 @@ class UsersRC extends ResourceController {
         throw err;
       }
       this.logger?.error?.('Failed to look up user profile from DynamoDB', { userId, isSelf, err });
-      if (isSelf) {
-        this.targetUser = { ...this.callerUser, userId: this.callerUser.userId };
-      } else {
-        throw err;
-      }
+      this.returnStatusCode = 503;
+      throw new HandledError('Unable to load user profile');
     }
   }
 
@@ -689,22 +686,32 @@ class UsersRC extends ResourceController {
         throw new HandledError('NOTIFICATION_EMAIL_CODE_INVALID_FORMAT');
       }
       if (verification.status === 'EXPIRED') {
-        await ddb.update({
-          TableName: DDB_TABLES.users!,
-          Key: { userId: userRecord.userId },
-          UpdateExpression: 'REMOVE notificationEmailVerification'
-        }).catch(() => undefined);
+        if (expectedCreatedAt) {
+          await ddb.update({
+            TableName: DDB_TABLES.users!,
+            Key: { userId: userRecord.userId },
+            UpdateExpression: 'REMOVE notificationEmailVerification',
+            ConditionExpression: '#ver.#ca = :expectedCreatedAt',
+            ExpressionAttributeNames: { '#ver': 'notificationEmailVerification', '#ca': 'createdAt' },
+            ExpressionAttributeValues: { ':expectedCreatedAt': expectedCreatedAt }
+          }).catch(() => undefined);
+        }
         delete userRecord.notificationEmailVerification;
         this.targetUser = userRecord;
         this.returnStatusCode = 400;
         throw new HandledError('NOTIFICATION_EMAIL_CODE_EXPIRED');
       }
       if (verification.status === 'TOO_MANY_ATTEMPTS') {
-        await ddb.update({
-          TableName: DDB_TABLES.users!,
-          Key: { userId: userRecord.userId },
-          UpdateExpression: 'REMOVE notificationEmailVerification'
-        }).catch(() => undefined);
+        if (expectedCreatedAt) {
+          await ddb.update({
+            TableName: DDB_TABLES.users!,
+            Key: { userId: userRecord.userId },
+            UpdateExpression: 'REMOVE notificationEmailVerification',
+            ConditionExpression: '#ver.#ca = :expectedCreatedAt',
+            ExpressionAttributeNames: { '#ver': 'notificationEmailVerification', '#ca': 'createdAt' },
+            ExpressionAttributeValues: { ':expectedCreatedAt': expectedCreatedAt }
+          }).catch(() => undefined);
+        }
         delete userRecord.notificationEmailVerification;
         this.targetUser = userRecord;
         this.returnStatusCode = 400;
@@ -956,7 +963,13 @@ class UsersRC extends ResourceController {
 
     let userRecord = this.targetUser;
     if (!userRecord) {
-      userRecord = await ddb.get({ TableName: DDB_TABLES.users, Key: { userId } });
+      try {
+        userRecord = await getDdbRecordOrNull(ddb, { TableName: DDB_TABLES.users, Key: { userId } });
+      } catch (err) {
+        this.logger?.error?.('Failed to look up user profile in patchResource', { userId, err });
+        this.returnStatusCode = 503;
+        throw new HandledError('Unable to load user profile');
+      }
     }
     if (!userRecord) {
       if (!isSelf) {
@@ -1008,83 +1021,97 @@ class UsersRC extends ResourceController {
       }
     }
 
-    // Update primary section
-    if (this.body?.sectionCode !== undefined || this.body?.section !== undefined) {
-      userRecord.primarySectionChosen = true;
-      const targetCode = String(this.body.sectionCode || '').trim();
-      const targetName = String(this.body.section || '').trim();
-      const availableSections: any[] = userRecord.availableSections || [];
+    const isGuestUser = Boolean(this.callerUser?.isGuest || userRecord?.isGuest);
+    if (
+      isGuestUser &&
+      (this.body?.sectionCode !== undefined ||
+        this.body?.section !== undefined ||
+        this.body?.country !== undefined ||
+        this.body?.primarySectionChosen !== undefined)
+    ) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden: guest users cannot modify section or country preferences');
+    }
 
-      if (availableSections.length > 0) {
-        const match = availableSections.find(
-          (s: any) =>
-            (targetCode && String(s.code || '').toLowerCase() === targetCode.toLowerCase()) ||
-            (targetName && String(s.name || '').toLowerCase() === targetName.toLowerCase())
-        );
-        if (!match && !isAdmin) {
-          throw new HandledError('Selected section is not among your available sections');
-        }
-        if (match) {
-          userRecord.sectionCode = match.code || '';
-          userRecord.section = match.name || '';
+    if (!isGuestUser) {
+      // Update primary section
+      if (this.body?.sectionCode !== undefined || this.body?.section !== undefined) {
+        userRecord.primarySectionChosen = true;
+        const targetCode = String(this.body.sectionCode || '').trim();
+        const targetName = String(this.body.section || '').trim();
+        const availableSections: any[] = userRecord.availableSections || [];
+
+        if (availableSections.length > 0) {
+          const match = availableSections.find(
+            (s: any) =>
+              (targetCode && String(s.code || '').toLowerCase() === targetCode.toLowerCase()) ||
+              (targetName && String(s.name || '').toLowerCase() === targetName.toLowerCase())
+          );
+          if (!match && !isAdmin) {
+            throw new HandledError('Selected section is not among your available sections');
+          }
+          if (match) {
+            userRecord.sectionCode = match.code || '';
+            userRecord.section = match.name || '';
+          } else if (isAdmin) {
+            userRecord.sectionCode = targetCode;
+            userRecord.section = targetName;
+          }
         } else if (isAdmin) {
           userRecord.sectionCode = targetCode;
           userRecord.section = targetName;
         }
-      } else if (isAdmin) {
-        userRecord.sectionCode = targetCode;
-        userRecord.section = targetName;
-      }
 
-      // If country not explicitly passed, align country with this section's prefix
-      if (this.body?.country === undefined && userRecord.sectionCode) {
-        const prefix = String(userRecord.sectionCode).split('-')[0]?.toUpperCase().trim();
-        let availableCountries: any[] = userRecord.availableCountries || [];
-        if (prefix) {
-          let matchedCountry = findCountryMatch(prefix, availableCountries);
-          if (!matchedCountry) {
-            const library = await getCountriesLibrary();
-            matchedCountry = findCountryMatch(prefix, library);
-            if (matchedCountry) {
-              if (!availableCountries.some((c: any) => c.code === matchedCountry?.code)) {
-                availableCountries.push(matchedCountry);
-                userRecord.availableCountries = availableCountries;
+        // If country not explicitly passed, align country with this section's prefix
+        if (this.body?.country === undefined && userRecord.sectionCode) {
+          const prefix = String(userRecord.sectionCode).split('-')[0]?.toUpperCase().trim();
+          let availableCountries: any[] = userRecord.availableCountries || [];
+          if (prefix) {
+            let matchedCountry = findCountryMatch(prefix, availableCountries);
+            if (!matchedCountry) {
+              const library = await getCountriesLibrary();
+              matchedCountry = findCountryMatch(prefix, library);
+              if (matchedCountry) {
+                if (!availableCountries.some((c: any) => c.code === matchedCountry?.code)) {
+                  availableCountries.push(matchedCountry);
+                  userRecord.availableCountries = availableCountries;
+                }
               }
             }
-          }
-          if (matchedCountry) {
-            userRecord.country = matchedCountry.name || matchedCountry.code;
+            if (matchedCountry) {
+              userRecord.country = matchedCountry.name || matchedCountry.code;
+            }
           }
         }
       }
-    }
 
-    // Update primary country
-    if (this.body?.country !== undefined) {
-      const targetCountry = String(this.body.country || '').trim();
-      const availableCountries: any[] = userRecord.availableCountries || [];
+      // Update primary country
+      if (this.body?.country !== undefined) {
+        const targetCountry = String(this.body.country || '').trim();
+        const availableCountries: any[] = userRecord.availableCountries || [];
 
-      if (availableCountries.length > 0) {
-        const match = availableCountries.find(
-          (c: any) =>
-            (c.name && String(c.name || '').toLowerCase() === targetCountry.toLowerCase()) ||
-            (c.code && String(c.code || '').toLowerCase() === targetCountry.toLowerCase())
-        );
-        if (!match && !isAdmin) {
-          throw new HandledError('Selected country is not among your available countries');
-        }
-        if (match) {
-          userRecord.country = match.name || match.code || targetCountry;
+        if (availableCountries.length > 0) {
+          const match = availableCountries.find(
+            (c: any) =>
+              (c.name && String(c.name || '').toLowerCase() === targetCountry.toLowerCase()) ||
+              (c.code && String(c.code || '').toLowerCase() === targetCountry.toLowerCase())
+          );
+          if (!match && !isAdmin) {
+            throw new HandledError('Selected country is not among your available countries');
+          }
+          if (match) {
+            userRecord.country = match.name || match.code || targetCountry;
+          } else if (isAdmin) {
+            userRecord.country = targetCountry;
+          }
         } else if (isAdmin) {
           userRecord.country = targetCountry;
         }
-      } else if (isAdmin) {
-        userRecord.country = targetCountry;
       }
-    }
 
-    if (this.body?.primarySectionChosen !== undefined) {
-      userRecord.primarySectionChosen = !!this.body.primarySectionChosen;
+      if (this.body?.primarySectionChosen !== undefined) {
+        userRecord.primarySectionChosen = !!this.body.primarySectionChosen;
+      }
     }
 
     if (this.body?.defaultBankDetails !== undefined) {
@@ -1093,6 +1120,11 @@ class UsersRC extends ResourceController {
       } else if (typeof this.body.defaultBankDetails === 'object') {
         const normalized = normalizeUserBankDetails(this.body.defaultBankDetails);
         if (normalized) {
+          const bankErrors = validateUserBankDetails(normalized);
+          if (bankErrors.length > 0) {
+            this.returnStatusCode = 400;
+            throw new HandledError(`Invalid bank details: ${bankErrors.join(', ')}`);
+          }
           userRecord.defaultBankDetails = normalized;
         } else {
           delete userRecord.defaultBankDetails;
@@ -1149,42 +1181,51 @@ class UsersRC extends ResourceController {
       );
     }
 
-    // Merge any known configured users who might not have logged in yet
-    const existingIds = new Set(
-      rawUsers.reduce((acc, u) => {
-        if (u.userId) acc.push(String(u.userId).toLowerCase());
-        if (u.nickname) acc.push(String(u.nickname).toLowerCase());
-        if (u.preferredUsername) acc.push(String(u.preferredUsername).toLowerCase());
-        return acc;
-      }, [] as string[])
+    // Merge any known configured users who might not have logged in yet (only for privileged role/user viewers)
+    const canViewConfiguredUserIds = Boolean(
+      this.callerUser?.isAdministrator ||
+        this.callerUser?.isManager ||
+        this.callerUser?.isAuditor ||
+        this.callerUser?.hasPermission(AppPermission.CONFIGURATIONS.USERS) ||
+        this.callerUser?.hasPermission(AppPermission.CONFIGURATIONS.ROLES)
     );
-    const knownConfigUserIds = Array.from(new Set([
-      ...(configurations.administratorsIds || []),
-      ...(configurations.managersIds || []),
-      ...(configurations.auditorsIds || []),
-      ...(configurations.blockedUserIds || []),
-      ...(configurations.customRoles || []).reduce((acc, r) => [...acc, ...(r.userIds || [])], [] as string[])
-    ].map(id => String(id || '').toLowerCase().trim()).filter(Boolean)));
+    if (canViewConfiguredUserIds) {
+      const existingIds = new Set(
+        rawUsers.reduce((acc, u) => {
+          if (u.userId) acc.push(String(u.userId).toLowerCase());
+          if (u.nickname) acc.push(String(u.nickname).toLowerCase());
+          if (u.preferredUsername) acc.push(String(u.preferredUsername).toLowerCase());
+          return acc;
+        }, [] as string[])
+      );
+      const knownConfigUserIds = Array.from(new Set([
+        ...(configurations.administratorsIds || []),
+        ...(configurations.managersIds || []),
+        ...(configurations.auditorsIds || []),
+        ...(configurations.blockedUserIds || []),
+        ...(configurations.customRoles || []).reduce((acc, r) => [...acc, ...(r.userIds || [])], [] as string[])
+      ].map(id => String(id || '').toLowerCase().trim()).filter(Boolean)));
 
-    for (const configUserId of knownConfigUserIds) {
-      if (!existingIds.has(configUserId) && !configUserId.startsWith('guest_')) {
-        rawUsers.push({
-          userId: configUserId,
-          nickname: configUserId,
-          preferredUsername: configUserId,
-          firstName: '',
-          lastName: '',
-          name: '',
-          email: '',
-          section: '',
-          sectionCode: '',
-          country: '',
-          roles: [],
-          extendedRoles: [],
-          lastLoginAt: '',
-          lastAccessedAt: ''
-        });
-        existingIds.add(configUserId);
+      for (const configUserId of knownConfigUserIds) {
+        if (!existingIds.has(configUserId) && !configUserId.startsWith('guest_')) {
+          rawUsers.push({
+            userId: configUserId,
+            nickname: configUserId,
+            preferredUsername: configUserId,
+            firstName: '',
+            lastName: '',
+            name: '',
+            email: '',
+            section: '',
+            sectionCode: '',
+            country: '',
+            roles: [],
+            extendedRoles: [],
+            lastLoginAt: '',
+            lastAccessedAt: ''
+          });
+          existingIds.add(configUserId);
+        }
       }
     }
 

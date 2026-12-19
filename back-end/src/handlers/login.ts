@@ -9,7 +9,7 @@ import {
   isUserLockedOut,
   loadConfigurationsAndApplyPermissions
 } from '../services/controllerAuth';
-import { isDdbNotFoundError, toPlainObject } from '../utils/ddbHelpers';
+import { getDdbRecordOrNull, isDdbNotFoundError, toPlainObject } from '../utils/ddbHelpers';
 import { DEFAULT_JWT_EXPIRE_TIME, signAppJwt } from '../services/jwtAuth';
 import { verifyGuestTokenHash } from '../services/guestToken';
 
@@ -264,8 +264,12 @@ class Login extends ResourceController {
     let existingUserRecord: any = null;
     if (DDB_TABLES.users) {
       try {
-        existingUserRecord = await ddb.get({ TableName: DDB_TABLES.users, Key: { userId } });
-      } catch {}
+        existingUserRecord = await getDdbRecordOrNull(ddb, { TableName: DDB_TABLES.users, Key: { userId } });
+      } catch (dbErr) {
+        this.logger.error('Failed to load existing user profile from DynamoDB', dbErr);
+        this.returnStatusCode = 503;
+        throw new HandledError('Unable to load user profile');
+      }
     }
 
     const detailedGroups: any[] = Array.isArray(userInfo.detailed_groups)
@@ -514,11 +518,20 @@ class Login extends ResourceController {
         });
       } catch (dbErr) {
         this.logger.error('Failed to persist user to DynamoDB', dbErr);
+        this.returnStatusCode = 503;
+        throw new HandledError('Failed to persist user session');
       }
     }
 
     const userData = toPlainObject(user);
-    const token = await signAppJwt(buildJwtUserClaims(user), JWT_EXPIRE_TIME);
+    const minIatEpoch = existingUserRecord?.tokensValidAfter
+      ? Math.floor(new Date(existingUserRecord.tokensValidAfter).getTime() / 1000)
+      : undefined;
+    const token = await signAppJwt(
+      buildJwtUserClaims(user),
+      JWT_EXPIRE_TIME,
+      minIatEpoch !== undefined && !Number.isNaN(minIatEpoch) ? { minIatEpoch } : undefined
+    );
 
     const acceptsJson = (this.event.headers?.accept || '').includes('application/json');
     if (this.httpMethod === 'POST' || (acceptsJson && !this.queryParams?.redirect)) {
@@ -536,9 +549,11 @@ class Login extends ResourceController {
   private async handleGuestLogin(guestToken: string): Promise<any> {
     const configurations = await loadConfigurationsAndApplyPermissions(ddb, DDB_TABLES.configurations);
     if (configurations.appLocked) {
+      this.returnStatusCode = 403;
       throw new HandledError('The application is temporarily locked');
     }
     if (!configurations.guestAccessEnabled) {
+      this.returnStatusCode = 403;
       throw new HandledError('Guest access is currently disabled');
     }
 
@@ -551,15 +566,18 @@ class Login extends ResourceController {
     }
 
     if (invitation.status === 'REVOKED') {
+      this.returnStatusCode = 403;
       throw new HandledError('This guest invitation has been revoked');
     }
 
     if (invitation.status === 'USED' && !invitation.isMultiUse) {
+      this.returnStatusCode = 403;
       throw new HandledError('This guest invitation link has already been used');
     }
 
     const now = new Date().toISOString();
-    if (invitation.expiresAt && invitation.expiresAt < now) {
+    if (invitation.status === 'EXPIRED' || (invitation.expiresAt && invitation.expiresAt < now)) {
+      this.returnStatusCode = 403;
       throw new HandledError('This guest invitation has expired');
     }
 
@@ -568,8 +586,15 @@ class Login extends ResourceController {
     let existingGuestRecord: any = null;
     if (DDB_TABLES.users) {
       try {
-        existingGuestRecord = await ddb.get({ TableName: DDB_TABLES.users, Key: { userId: guestUserId } });
-      } catch {}
+        existingGuestRecord = await getDdbRecordOrNull(ddb, {
+          TableName: DDB_TABLES.users,
+          Key: { userId: guestUserId }
+        });
+      } catch (dbErr) {
+        this.logger.error('Failed to load existing guest user profile from DynamoDB', dbErr);
+        this.returnStatusCode = 503;
+        throw new HandledError('Unable to load user profile');
+      }
     }
 
     const effectiveAllowedRequestTypes =
@@ -647,6 +672,8 @@ class Login extends ResourceController {
         });
       } catch (dbErr) {
         this.logger.error('Failed to persist guest user to DynamoDB', dbErr);
+        this.returnStatusCode = 503;
+        throw new HandledError('Failed to persist user session');
       }
     }
 
@@ -674,7 +701,21 @@ class Login extends ResourceController {
     }
 
     const userData = toPlainObject(guestUser);
-    const token = await signAppJwt(buildJwtUserClaims(guestUser), JWT_EXPIRE_TIME);
+    const guestTokensValidAfterEpoch = existingGuestRecord?.tokensValidAfter
+      ? Math.floor(new Date(existingGuestRecord.tokensValidAfter).getTime() / 1000)
+      : undefined;
+    const invitationRotatedAtEpoch = invitation.tokenRotatedAt
+      ? Math.floor(new Date(invitation.tokenRotatedAt).getTime() / 1000)
+      : undefined;
+    const validGuestEpochs = [guestTokensValidAfterEpoch, invitationRotatedAtEpoch].filter(
+      (e): e is number => typeof e === 'number' && !Number.isNaN(e)
+    );
+    const minIatEpoch = validGuestEpochs.length > 0 ? Math.max(...validGuestEpochs) : undefined;
+    const token = await signAppJwt(
+      buildJwtUserClaims(guestUser),
+      JWT_EXPIRE_TIME,
+      minIatEpoch !== undefined ? { minIatEpoch } : undefined
+    );
 
     // Return JSON payload unless explicit redirect parameter was provided
     if (!this.queryParams.redirect) {

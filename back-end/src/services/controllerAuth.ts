@@ -36,21 +36,23 @@ export function isUserBlocked(
 }
 
 /**
- * Returns true if the token was issued before the user's `tokensValidAfter` revocation timestamp.
+ * Returns true if the token was issued at or before the user's `tokensValidAfter` revocation timestamp
+ * (or lacks an `iat` claim when `tokensValidAfter` is set).
  * Applies to all users, including administrators, to allow immediate emergency session revocation.
  */
 export function isTokenRevokedByTimestamp(
   tokensValidAfter?: string | null,
   tokenIatEpoch?: number
 ): boolean {
-  if (!tokensValidAfter || !tokenIatEpoch) return false;
+  if (!tokensValidAfter) return false;
+  if (!tokenIatEpoch) return true;
   const validAfterEpoch = Math.floor(new Date(tokensValidAfter).getTime() / 1000);
-  return !Number.isNaN(validAfterEpoch) && tokenIatEpoch < validAfterEpoch;
+  return !Number.isNaN(validAfterEpoch) && tokenIatEpoch <= validAfterEpoch;
 }
 
 /**
  * Returns true if the application lock blocks `user` (active lock for non-admins, or token
- * issued before `appLockedAt`).
+ * issued at or before `appLockedAt`, or lacking `iat` when `appLockedAt` is set).
  */
 export function isUserLockedOut(
   user: Pick<User, 'isAdministrator'>,
@@ -59,9 +61,10 @@ export function isUserLockedOut(
 ): boolean {
   if (!configurations || user.isAdministrator) return false;
   if (configurations.appLocked) return true;
-  if (configurations.appLockedAt && tokenIatEpoch) {
+  if (configurations.appLockedAt) {
+    if (!tokenIatEpoch) return true;
     const lockedAtEpoch = Math.floor(new Date(configurations.appLockedAt).getTime() / 1000);
-    if (!Number.isNaN(lockedAtEpoch) && tokenIatEpoch < lockedAtEpoch) {
+    if (!Number.isNaN(lockedAtEpoch) && tokenIatEpoch <= lockedAtEpoch) {
       return true;
     }
   }

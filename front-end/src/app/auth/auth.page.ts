@@ -207,15 +207,14 @@ export class AuthPage implements OnInit {
           portNum <= 65535
         ) {
           const localTarget = `${targetHost}:${targetPort}`;
-          const verifier = parts[2] || sessionStorage.getItem('oauth_verifier') || '';
           const bounceReturnUrl =
-            (parts[4] ? this.appService.getValidReturnUrl(decodeURIComponent(parts.slice(4).join(':'))) : null) ||
+            (parts[3] ? this.appService.getValidReturnUrl(decodeURIComponent(parts.slice(3).join(':'))) : null) ||
             this.returnUrl ||
             this.route.snapshot.queryParamMap.get('returnUrl') ||
             this.appService.getReturnUrl();
           const validBounce = this.appService.getValidReturnUrl(bounceReturnUrl);
           const returnUrlQuery = validBounce ? `&returnUrl=${encodeURIComponent(validBounce)}` : '';
-          window.location.href = `http://${localTarget}/auth?code=${encodeURIComponent(code)}&v=${encodeURIComponent(verifier)}&state=${encodeURIComponent(state)}${returnUrlQuery}`;
+          window.location.href = `http://${localTarget}/auth?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}${returnUrlQuery}`;
           return;
         }
       }
@@ -242,10 +241,7 @@ export class AuthPage implements OnInit {
       this.isHandlingAuthCallback = true;
       this.isProcessing = true;
       try {
-        const codeVerifier =
-          this.route.snapshot.queryParamMap.get('v') ||
-          sessionStorage.getItem('oauth_verifier') ||
-          undefined;
+        const codeVerifier = sessionStorage.getItem('oauth_verifier') || undefined;
         let redirectUri = sessionStorage.getItem('oauth_redirect_uri') || undefined;
         if (!redirectUri || (this.appService.isLocalHost() && this.appService.isLocalUrl(redirectUri))) {
           redirectUri = this.appService.getPublicRedirectUri();

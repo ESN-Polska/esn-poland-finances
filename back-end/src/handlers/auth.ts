@@ -92,8 +92,8 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<HTTPAuthRe
     return result;
   }
 
-  // Enforce per-user session revocation (applies to administrators as well)
-  if (dbUser && isTokenRevokedByTimestamp(dbUser.tokensValidAfter, iat)) {
+  // Fail-closed: user record must exist in DynamoDB and token must not be revoked (applies to all users incl. admins & guests)
+  if (!dbUser || isTokenRevokedByTimestamp(dbUser.tokensValidAfter, iat)) {
     return result;
   }
 
@@ -135,6 +135,9 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<HTTPAuthRe
     }
     const nowIso = new Date().toISOString();
     if (invitation.expiresAt && invitation.expiresAt < nowIso) {
+      return result;
+    }
+    if (isTokenRevokedByTimestamp(invitation.tokenRotatedAt, iat)) {
       return result;
     }
   }

@@ -435,7 +435,7 @@ export class AppService {
   }
 
   public async checkAppLockForCurrentUser(): Promise<boolean> {
-    if (!this.isAuthenticated || !this.realUser || this.realUser.isAdministrator) {
+    if (!this.isAuthenticated || !this.realUser) {
       return false;
     }
 
@@ -443,6 +443,10 @@ export class AppService {
     if (isSuspended) {
       await this.logout('suspended');
       return true;
+    }
+
+    if (this.realUser.isAdministrator) {
+      return false;
     }
 
     const isLocked = Boolean(this.configurations?.appLocked);
@@ -1361,8 +1365,8 @@ export class AppService {
         }
       } else if (state.startsWith('local:')) {
         const parts = state.split(':');
-        if (parts.length >= 4 && parts[3]) {
-          const rawUrl = decodeURIComponent(parts.slice(3).join(':'));
+        if (parts.length >= 5 && parts[4]) {
+          const rawUrl = decodeURIComponent(parts.slice(4).join(':'));
           return this.getValidReturnUrl(rawUrl);
         }
       }
@@ -1427,7 +1431,7 @@ export class AppService {
     }
     const stage = env.stage || env.idea?.api?.stage || 'dev';
     if (isLocal && stage !== 'prod' && (hostname === 'localhost' || hostname === '127.0.0.1')) {
-      state = `local:${localHost}:${codeVerifier}:${this.generateRandomString(16)}`;
+      state = `local:${localHost}:${this.generateRandomString(16)}`;
       if (effectiveReturnUrl) {
         state += `:${encodeURIComponent(effectiveReturnUrl)}`;
       }
@@ -1615,8 +1619,8 @@ export class AppService {
   }
 
   public async loginWithGuestToken(guestToken: string): Promise<User | null> {
-    const res: any = await this.api.getResource('login', {
-      params: { guestToken },
+    const res: any = await this.api.postResource('login', {
+      body: { guestToken },
       headers: { Accept: 'application/json' }
     });
     if (res?.token) {
@@ -1728,7 +1732,6 @@ export class AppService {
     const seenCustomRoleIds = new Set<string>();
     const customRoles = this.configurations?.customRoles || [];
     const userIdLower = (targetUser.userId || '').replace(/^@+/, '').toLowerCase().trim();
-    const userNickLower = (targetUser.nickname || '').replace(/^@+/, '').toLowerCase().trim();
 
     for (const cr of customRoles) {
       if (seenCustomRoleIds.has(cr.id)) continue;
@@ -1736,7 +1739,7 @@ export class AppService {
         !isCurrentImpersonated &&
         (cr.userIds || []).some(id => {
           const cleanId = (id || '').replace(/^@+/, '').toLowerCase().trim();
-          return (userIdLower && cleanId === userIdLower) || (userNickLower && cleanId === userNickLower);
+          return Boolean(userIdLower && cleanId === userIdLower);
         });
       const matchedPattern =
         !isCurrentImpersonated &&
