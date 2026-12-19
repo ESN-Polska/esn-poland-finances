@@ -158,8 +158,16 @@ export class AuthPage implements OnInit {
       await toast.present();
     }
 
-    // Check token from @Input (routed parameter) or snapshot queryParams
-    const queryToken = this.token || this.route.snapshot.queryParamMap.get('token');
+    // Check token from @Input (routed parameter), URL hash fragment (#token=...), or snapshot queryParams
+    let hashToken: string | null = null;
+    if (typeof window !== 'undefined' && window.location.hash) {
+      const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+      hashToken = hashParams.get('token');
+      if (hashToken) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    }
+    const queryToken = this.token || hashToken || this.route.snapshot.queryParamMap.get('token');
     const guestToken = this.route.snapshot.queryParamMap.get('guestToken');
     const code = this.route.snapshot.queryParamMap.get('code');
     const state = this.route.snapshot.queryParamMap.get('state');
@@ -174,8 +182,13 @@ export class AuthPage implements OnInit {
     }
 
     if (code) {
-      // If returning to dev callback from a localhost session, bounce to localhost
+      // Dev-only localhost callback bounce (strictly disabled in prod and restricted to loopback)
+      const stage = env.stage || env.idea?.api?.stage || 'dev';
+      const currentHost = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
+      const isProdHost = currentHost === 'finances.esn.pl' || currentHost === 'finances.esn-poland.link';
+      const allowLocalDevBounce = stage !== 'prod' && !isProdHost;
       if (
+        allowLocalDevBounce &&
         state &&
         state.startsWith('local:') &&
         typeof window !== 'undefined' &&
@@ -186,8 +199,9 @@ export class AuthPage implements OnInit {
         const targetHost = (parts[0] || '').trim().toLowerCase();
         const targetPort = (parts[1] || '').trim();
         const portNum = Number(targetPort);
+        const isLoopback = targetHost === 'localhost' || targetHost === '127.0.0.1';
         if (
-          this.appService.isLocalHost(targetHost) &&
+          isLoopback &&
           /^\d{1,5}$/.test(targetPort) &&
           portNum >= 1 &&
           portNum <= 65535
@@ -195,15 +209,34 @@ export class AuthPage implements OnInit {
           const localTarget = `${targetHost}:${targetPort}`;
           const verifier = parts[2] || sessionStorage.getItem('oauth_verifier') || '';
           const bounceReturnUrl =
-            (parts[3] ? this.appService.getValidReturnUrl(decodeURIComponent(parts.slice(3).join(':'))) : null) ||
+            (parts[4] ? this.appService.getValidReturnUrl(decodeURIComponent(parts.slice(4).join(':'))) : null) ||
             this.returnUrl ||
             this.route.snapshot.queryParamMap.get('returnUrl') ||
             this.appService.getReturnUrl();
           const validBounce = this.appService.getValidReturnUrl(bounceReturnUrl);
           const returnUrlQuery = validBounce ? `&returnUrl=${encodeURIComponent(validBounce)}` : '';
-          window.location.href = `http://${localTarget}/auth?code=${encodeURIComponent(code)}&v=${encodeURIComponent(verifier)}${returnUrlQuery}`;
+          window.location.href = `http://${localTarget}/auth?code=${encodeURIComponent(code)}&v=${encodeURIComponent(verifier)}&state=${encodeURIComponent(state)}${returnUrlQuery}`;
           return;
         }
+      }
+
+      // Verify OAuth CSRF state against sessionStorage before exchanging authorization code
+      const expectedState = sessionStorage.getItem('oauth_state');
+      sessionStorage.removeItem('oauth_state');
+      if (!expectedState || !state || state !== expectedState) {
+        console.error('OAuth state mismatch or missing state parameter');
+        sessionStorage.removeItem('oauth_verifier');
+        sessionStorage.removeItem('oauth_redirect_uri');
+        sessionStorage.removeItem('oauth_localhost');
+        await this.router.navigate([], { replaceUrl: true, queryParams: {} });
+        const toast = await this.toastCtrl.create({
+          message: this.translate.instant('AUTH.LOGIN_FAILED'),
+          duration: 5000,
+          color: 'danger',
+          position: 'bottom'
+        });
+        await toast.present();
+        return;
       }
 
       this.isHandlingAuthCallback = true;

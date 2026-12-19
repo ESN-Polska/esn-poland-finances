@@ -423,14 +423,23 @@ export class AppService {
     }
   }
 
+  public isUserBlocked(
+    user: Pick<User, 'userId'> | null | undefined = this.realUser,
+    configs: Configurations | null | undefined = this.configurations
+  ): boolean {
+    const blocked = configs?.blockedUserIds;
+    if (!blocked?.length || !user?.userId) return false;
+    const target = String(user.userId).replace(/^@+/, '').trim().toLowerCase();
+    if (!target) return false;
+    return blocked.some((id: string) => String(id || '').replace(/^@+/, '').trim().toLowerCase() === target);
+  }
+
   public async checkAppLockForCurrentUser(): Promise<boolean> {
     if (!this.isAuthenticated || !this.realUser || this.realUser.isAdministrator) {
       return false;
     }
 
-    const isSuspended = (this.configurations?.blockedUserIds || []).some(
-      (id: string) => id.toLowerCase() === this.realUser?.userId?.toLowerCase()
-    );
+    const isSuspended = this.isUserBlocked(this.realUser, this.configurations);
     if (isSuspended) {
       await this.logout('suspended');
       return true;
@@ -648,8 +657,10 @@ export class AppService {
   }
 
   private clearPersistedImpersonationRole(): void {
+    this.ignoreAssignedContextsInPreview = false;
     if (typeof window !== 'undefined' && window.sessionStorage) {
       window.sessionStorage.removeItem(IMPERSONATION_ROLE_STORAGE_KEY);
+      window.sessionStorage.removeItem(IMPERSONATION_IGNORE_ASSIGNED_CONTEXTS_KEY);
     }
   }
 
@@ -690,7 +701,7 @@ export class AppService {
     navigate?: boolean;
   }): void {
     const current = this.realUser;
-    if (!current) return;
+    if (!current || !current.isAdministrator) return;
 
     if (!this.isImpersonating) {
       this.originalUser = new User(current);
@@ -1201,13 +1212,14 @@ export class AppService {
 
   public isLocalHost(hostname: string = typeof window !== 'undefined' ? window.location.hostname : ''): boolean {
     if (!hostname) return false;
+    const h = hostname.trim().toLowerCase();
+    const octet = '(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)';
     return (
-      hostname === 'localhost' ||
-      hostname === '127.0.0.1' ||
-      hostname.startsWith('192.168.') ||
-      /^192\.168\.\d{1,3}\.\d{1,3}$/.test(hostname) ||
-      hostname.startsWith('10.') ||
-      /^172\.(1[6-9]|2\d|3[0-1])\./.test(hostname)
+      h === 'localhost' ||
+      h === '127.0.0.1' ||
+      new RegExp(`^192\\.168\\.${octet}\\.${octet}$`).test(h) ||
+      new RegExp(`^10\\.${octet}\\.${octet}\\.${octet}$`).test(h) ||
+      new RegExp(`^172\\.(1[6-9]|2\\d|3[0-1])\\.${octet}\\.${octet}$`).test(h)
     );
   }
 
@@ -1405,7 +1417,7 @@ export class AppService {
     sessionStorage.setItem('oauth_verifier', codeVerifier);
     sessionStorage.setItem('oauth_redirect_uri', redirectUri);
 
-    let state = this.generateRandomString(16);
+    let state = this.generateRandomString(32);
     if (effectiveReturnUrl) {
       const b64Return = btoa(unescape(encodeURIComponent(effectiveReturnUrl)))
         .replace(/\+/g, '-')
@@ -1413,13 +1425,15 @@ export class AppService {
         .replace(/=+$/, '');
       state = `ret:${b64Return}:${state}`;
     }
-    if (isLocal) {
-      state = `local:${localHost}:${codeVerifier}`;
+    const stage = env.stage || env.idea?.api?.stage || 'dev';
+    if (isLocal && stage !== 'prod' && (hostname === 'localhost' || hostname === '127.0.0.1')) {
+      state = `local:${localHost}:${codeVerifier}:${this.generateRandomString(16)}`;
       if (effectiveReturnUrl) {
         state += `:${encodeURIComponent(effectiveReturnUrl)}`;
       }
       sessionStorage.setItem('oauth_localhost', localHost);
     }
+    sessionStorage.setItem('oauth_state', state);
 
     const authUrl = `${authorizeUrl}?` +
       `response_type=code` +

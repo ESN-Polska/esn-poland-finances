@@ -25,16 +25,15 @@ export class AuthInterceptor implements HttpInterceptor {
         if (error.status === 401 || error.status === 403) {
           try {
             const appService = this.injector.get(AppService);
+            const actor = appService.realUser || appService.currentUser;
             const rawMsg = String(error?.error?.message || error?.message || '').toLowerCase();
             const isSuspended =
               rawMsg.includes('suspended') ||
-              (appService.configurations?.blockedUserIds || []).some(
-                (id: string) => id.toLowerCase() === appService.currentUser?.userId?.toLowerCase()
-              );
+              appService.isUserBlocked(actor, appService.configurations);
             if (
               (error.status === 401 ||
                 (error.status === 403 &&
-                  ((appService.configurations?.appLocked && !appService.currentUser?.isAdministrator) || isSuspended))) &&
+                  ((appService.configurations?.appLocked && !actor?.isAdministrator) || isSuspended))) &&
               appService.isAuthenticated
             ) {
               if (isSuspended) {
