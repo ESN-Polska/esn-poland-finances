@@ -1182,7 +1182,7 @@
   }
 }
 
-body.dark {
+:host-context(body.dark) {
   .homeNoticeBanner {
     &.notice-info {
       background: var(--notice-info-bg);

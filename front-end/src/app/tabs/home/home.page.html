@@ -85,16 +85,15 @@
                 >
                   {{ 'HOME.ACTION_QUEUE.TO_PAY_COUNT' | translate:{ count: actionSummary.approvedCount } }}
                 </button>
-                <span class="oldestWaitingText" *ngIf="actionSummary.oldestWaitingDays !== null">
-                  ·
-                  <ng-container *ngIf="actionSummary.oldestWaitingDays === 0; else oldestDaysTpl">
-                    {{ 'HOME.ACTION_QUEUE.OLDEST_TODAY' | translate }}
-                  </ng-container>
-                  <ng-template #oldestDaysTpl>
-                    {{ 'HOME.ACTION_QUEUE.OLDEST_DAYS' | translate:{ days: actionSummary.oldestWaitingDays } }}
-                  </ng-template>
-                </span>
               </div>
+              <span class="oldestWaitingText" *ngIf="actionSummary.oldestWaitingDays !== null">
+                <ng-container *ngIf="actionSummary.oldestWaitingDays === 0; else oldestDaysTpl">
+                  {{ 'HOME.ACTION_QUEUE.OLDEST_TODAY' | translate }}
+                </ng-container>
+                <ng-template #oldestDaysTpl>
+                  {{ 'HOME.ACTION_QUEUE.OLDEST_DAYS' | translate:{ days: actionSummary.oldestWaitingDays } }}
+                </ng-template>
+              </span>
             </div>
           </div>
 
