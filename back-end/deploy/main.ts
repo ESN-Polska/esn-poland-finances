@@ -32,7 +32,8 @@ const apiResources: ResourceController[] = [
   { name: 'financialSubledgers', paths: ['/financial-subledgers', '/financial-subledgers/{type}', '/financial-subledgers/{type}/{id}'] },
   { name: 'ksef', paths: ['/ksef/status', '/ksef/credentials', '/ksef/test', '/ksef/sync', '/ksef/invoice'] },
   { name: 'ksefSync' },
-  { name: 'cleanupOrphanMedia' }
+  { name: 'cleanupOrphanMedia' },
+  { name: 'auditLogs', paths: ['/logs', '/logs/export'] }
 ];
 
 //
@@ -120,6 +121,23 @@ const tables: { [tableName: string]: DDBTable } = {
         indexName: 'bySubledgerType',
         partitionKey: { name: 'subledgerType', type: DDB.AttributeType.STRING },
         sortKey: { name: 'year', type: DDB.AttributeType.NUMBER }
+      }
+    ]
+  },
+  audit_logs: {
+    PK: { name: 'PK', type: DDB.AttributeType.STRING },
+    SK: { name: 'SK', type: DDB.AttributeType.STRING },
+    expiresAtField: 'expiresAt',
+    indexes: [
+      {
+        indexName: 'byCategory',
+        partitionKey: { name: 'category', type: DDB.AttributeType.STRING },
+        sortKey: { name: 'SK', type: DDB.AttributeType.STRING }
+      },
+      {
+        indexName: 'byEntity',
+        partitionKey: { name: 'entityKey', type: DDB.AttributeType.STRING },
+        sortKey: { name: 'SK', type: DDB.AttributeType.STRING }
       }
     ]
   }

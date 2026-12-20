@@ -353,6 +353,53 @@ export class ApiStack extends cdk.Stack {
     grantTables('ksef', ['cashflow_transactions'], ['configurations', 'accounting_documents', 'financial_subledgers']);
     grantTables('ksefSync', ['cashflow_transactions'], ['configurations', 'accounting_documents', 'financial_subledgers']);
     grantTables('cleanupOrphanMedia', ['configurations', 'accounting_documents', 'document_inbox', 'financial_requests', 'financial_subledgers', 'fiscal_reports']);
+    grantTables('auditLogs', ['audit_logs', 'configurations', 'users']);
+
+    // Least-privilege append-only write access (`dynamodb:PutItem`) to `audit_logs`
+    const auditLogWriters = [
+      'login',
+      'users',
+      'configurations',
+      'requests',
+      'budgets',
+      'accountingDocuments',
+      'documentInbox',
+      'cashflowTransactions',
+      'fiscalReports',
+      'financialSubledgers',
+      'ksef',
+      'ksefSync',
+      'cleanupOrphanMedia',
+      'sesNotifications',
+      'refreshContributors',
+      'auditLogs'
+    ];
+    if (this.ddbTables['audit_logs']) {
+      for (const fnName of auditLogWriters) {
+        const fn = this.functions[fnName];
+        if (!fn) continue;
+        fn.addToRolePolicy(
+          new IAM.PolicyStatement({
+            effect: IAM.Effect.ALLOW,
+            actions: ['dynamodb:PutItem'],
+            resources: [this.ddbTables['audit_logs'].tableArn]
+          })
+        );
+        // Allow writers to refresh cached `logsConfig` when not already granted read access
+        if (
+          this.ddbTables['configurations'] &&
+          ['sesNotifications', 'refreshContributors'].includes(fnName)
+        ) {
+          fn.addToRolePolicy(
+            new IAM.PolicyStatement({
+              effect: IAM.Effect.ALLOW,
+              actions: ['dynamodb:GetItem'],
+              resources: [this.ddbTables['configurations'].tableArn]
+            })
+          );
+        }
+      }
+    }
 
     // Per-function S3 permissions
     grantS3Prefixes('login', ['s3:GetObject', 's3:PutObject', 's3:DeleteObject'], [`avatars/${props.stage}/*`]);

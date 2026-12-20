@@ -18,7 +18,8 @@ export const TEST_TABLES = {
   fiscalReports: 'esn-poland-finances-dev-fiscal_reports',
   subledgers: 'esn-poland-finances-dev-financial_subledgers',
   budgets: 'esn-poland-finances-dev-annual_budgets',
-  blocklist: 'esn-poland-finances-dev-idea_emailsBlocklist'
+  blocklist: 'esn-poland-finances-dev-idea_emailsBlocklist',
+  auditLogs: 'esn-poland-finances-dev-audit_logs'
 } as const;
 
 process.env.DDB_TABLE_configurations = TEST_TABLES.configurations;
@@ -31,6 +32,7 @@ process.env.DDB_TABLE_fiscal_reports = TEST_TABLES.fiscalReports;
 process.env.DDB_TABLE_financial_subledgers = TEST_TABLES.subledgers;
 process.env.DDB_TABLE_annual_budgets = TEST_TABLES.budgets;
 process.env.DDB_TABLE_idea_emailsBlocklist = TEST_TABLES.blocklist;
+process.env.DDB_TABLE_audit_logs = TEST_TABLES.auditLogs;
 
 export const TEST_JWT_SECRET = 'test-jwt-secret-key-for-handler-integration-tests-123456';
 
@@ -301,7 +303,7 @@ export interface MockAwsEnvironment {
   sesTemplates: Map<string, { Subject: string; Html: string }>;
   ssmParams: Map<string, string>;
   textractCalls: Array<{ type: string; input: any }>;
-  ddbCallLog: Array<{ op: 'get' | 'put' | 'update' | 'delete' | 'query' | 'scan'; tableName: string; params: any }>;
+  ddbCallLog: Array<{ op: 'get' | 'put' | 'update' | 'delete' | 'query' | 'queryClassic' | 'scan'; tableName: string; params: any }>;
   axiosCalls: Array<{ method: 'GET' | 'POST'; url: string; data?: any; config?: any }>;
   hooks: {
     onDdbGet?: (params: any) => Promise<any> | any;
@@ -333,7 +335,7 @@ export function createMockAwsEnvironment(): MockAwsEnvironment {
     [`/esn-poland-finances/dev/oauth/client_secret`, 'test-oauth-client-secret']
   ]);
   const textractCalls: Array<{ type: string; input: any }> = [];
-  const ddbCallLog: Array<{ op: 'get' | 'put' | 'update' | 'delete' | 'query' | 'scan'; tableName: string; params: any }> = [];
+  const ddbCallLog: Array<{ op: 'get' | 'put' | 'update' | 'delete' | 'query' | 'queryClassic' | 'scan'; tableName: string; params: any }> = [];
   const axiosCalls: Array<{ method: 'GET' | 'POST'; url: string; data?: any; config?: any }> = [];
 
   const hooks: MockAwsEnvironment['hooks'] = {};
@@ -401,8 +403,9 @@ export function createMockAwsEnvironment(): MockAwsEnvironment {
       if (hooked !== undefined) return hooked;
     }
     const map = getTableMap(params.TableName);
-    const pkField = getTablePrimaryKeyField(params.TableName);
-    const keyVal = String(params.Item?.[pkField]);
+    const keyVal = params.TableName === TEST_TABLES.auditLogs
+      ? `${String(params.Item?.PK)}|${String(params.Item?.SK)}`
+      : String(params.Item?.[getTablePrimaryKeyField(params.TableName)]);
     const existing = map.get(keyVal) || null;
     if (params.ConditionExpression) {
       const ok = evaluateConditionExpression(
@@ -483,6 +486,49 @@ export function createMockAwsEnvironment(): MockAwsEnvironment {
       );
     }
     return items;
+  });
+
+  patch(DynamoDB.prototype, 'queryClassic', async function (params: any) {
+    ddbCallLog.push({ op: 'queryClassic', tableName: params.TableName, params: deepClone(params) });
+    const map = getTableMap(params.TableName);
+    let items = Array.from(map.values()).map(deepClone);
+    const vals = params.ExpressionAttributeValues || {};
+    if (params.IndexName === 'byCategory' && vals[':pk'] !== undefined) {
+      items = items.filter(i => i.category === vals[':pk']);
+    } else if (params.IndexName === 'byEntity' && vals[':pk'] !== undefined) {
+      items = items.filter(i => i.entityKey === vals[':pk']);
+    } else if (vals[':pk'] !== undefined) {
+      items = items.filter(i => i.PK === vals[':pk']);
+    }
+    if (vals[':skStart'] !== undefined && vals[':skEnd'] !== undefined) {
+      items = items.filter(i => {
+        const sk = String(i.SK || '');
+        return sk >= String(vals[':skStart']) && sk <= String(vals[':skEnd']);
+      });
+    }
+    const forward = params.ScanIndexForward !== false;
+    items.sort((a, b) => {
+      const cmp = String(a.SK || '').localeCompare(String(b.SK || ''));
+      return forward ? cmp : -cmp;
+    });
+    if (params.ExclusiveStartKey?.SK) {
+      const startSk = String(params.ExclusiveStartKey.SK);
+      const startIdx = items.findIndex(i => String(i.SK || '') === startSk);
+      if (startIdx >= 0) {
+        items = items.slice(startIdx + 1);
+      }
+    }
+    const limit = typeof params.Limit === 'number' && params.Limit > 0 ? params.Limit : items.length;
+    const page = items.slice(0, limit);
+    const hasMore = items.length > limit;
+    const last = page[page.length - 1];
+    return {
+      Items: page,
+      Count: page.length,
+      ...(hasMore && last
+        ? { LastEvaluatedKey: { PK: last.PK, SK: last.SK, ...(last.category ? { category: last.category } : {}), ...(last.entityKey ? { entityKey: last.entityKey } : {}) } }
+        : {})
+    };
   });
 
   patch(DynamoDB.prototype, 'scan', async function (params: any) {

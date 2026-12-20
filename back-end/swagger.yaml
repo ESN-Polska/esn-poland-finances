@@ -1427,6 +1427,131 @@ paths:
         200:
           description: Deletion result
 
+  /logs:
+    get:
+      summary: Query append-only audit, security, and system logs
+      tags: [Configurations]
+      security:
+        - AuthFunction: []
+      parameters:
+        - in: query
+          name: from
+          schema:
+            type: string
+        - in: query
+          name: to
+          schema:
+            type: string
+        - in: query
+          name: category
+          schema:
+            type: string
+        - in: query
+          name: level
+          schema:
+            type: string
+            enum: [INFO, WARN, ERROR]
+        - in: query
+          name: action
+          schema:
+            type: string
+        - in: query
+          name: actorId
+          schema:
+            type: string
+        - in: query
+          name: entityType
+          schema:
+            type: string
+        - in: query
+          name: entityId
+          schema:
+            type: string
+        - in: query
+          name: search
+          schema:
+            type: string
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - in: query
+          name: cursor
+          schema:
+            type: string
+      responses:
+        200:
+          description: Paginated audit log records
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AuditLogRecord'
+                  nextCursor:
+                    type: string
+                    nullable: true
+                  hasMore:
+                    type: boolean
+        401:
+          description: Unauthorized
+        403:
+          description: Forbidden - requires configurations.logs permission
+
+  /logs/export:
+    get:
+      summary: Export filtered audit logs as CSV or JSON
+      tags: [Configurations]
+      security:
+        - AuthFunction: []
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum: [csv, json]
+        - in: query
+          name: from
+          schema:
+            type: string
+        - in: query
+          name: to
+          schema:
+            type: string
+        - in: query
+          name: category
+          schema:
+            type: string
+        - in: query
+          name: level
+          schema:
+            type: string
+            enum: [INFO, WARN, ERROR]
+        - in: query
+          name: action
+          schema:
+            type: string
+        - in: query
+          name: actorId
+          schema:
+            type: string
+        - in: query
+          name: search
+          schema:
+            type: string
+      responses:
+        200:
+          description: Exported CSV or JSON payload
+        401:
+          description: Unauthorized
+        403:
+          description: Forbidden - requires configurations.logs permission
+
 components:
   securitySchemes:
     AuthFunction:
@@ -1443,6 +1568,94 @@ components:
           type: string
         html_url:
           type: string
+
+    LogsModuleConfigurations:
+      type: object
+      properties:
+        auditRetentionDays:
+          type: integer
+          minimum: 30
+          maximum: 3650
+          example: 730
+        securityRetentionDays:
+          type: integer
+          minimum: 7
+          maximum: 3650
+          example: 90
+        systemRetentionDays:
+          type: integer
+          minimum: 7
+          maximum: 3650
+          example: 90
+
+    AuditLogActor:
+      type: object
+      properties:
+        userId:
+          type: string
+        displayName:
+          type: string
+        nickname:
+          type: string
+        preferredUsername:
+          type: string
+        role:
+          type: string
+        isGuest:
+          type: boolean
+        sectionCode:
+          type: string
+
+    AuditLogFieldDiff:
+      type: object
+      properties:
+        field:
+          type: string
+        before: {}
+        after: {}
+        masked:
+          type: boolean
+
+    AuditLogRecord:
+      type: object
+      properties:
+        id:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        month:
+          type: string
+        level:
+          type: string
+          enum: [INFO, WARN, ERROR]
+        category:
+          type: string
+        action:
+          type: string
+        summary:
+          type: string
+        actor:
+          $ref: '#/components/schemas/AuditLogActor'
+        entityType:
+          type: string
+        entityId:
+          type: string
+        entityLabel:
+          type: string
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditLogFieldDiff'
+        metadata:
+          type: object
+          additionalProperties: true
+        clientSummary:
+          type: string
+        requestId:
+          type: string
+        expiresAt:
+          type: integer
         avatar_url:
           type: string
         contributions:
