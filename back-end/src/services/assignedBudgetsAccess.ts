@@ -145,11 +145,9 @@ export function userHasSubBudgetAccess(
     return true;
   }
 
-  const userHandles = new Set(
-    [user.userId, user.nickname, user.preferredUsername].map(normalizeHandle).filter(Boolean)
-  );
+  const userIdHandle = normalizeHandle(user.userId);
   const viewerUsernames = (meeting.viewerUsernames || []).map(normalizeHandle).filter(Boolean);
-  if (viewerUsernames.some((u) => userHandles.has(u))) {
+  if (userIdHandle && viewerUsernames.includes(userIdHandle)) {
     return true;
   }
 

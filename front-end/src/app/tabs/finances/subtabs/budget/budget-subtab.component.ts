@@ -3959,7 +3959,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   async openAmendmentModal(): Promise<void> {
-    if (!this.canEdit || !this.budget) return;
+    if (!this.canEdit || this.isArchived || !this.budget) return;
     const modal = await this.modalCtrl.create({
       component: AmendmentModalComponent,
       componentProps: {

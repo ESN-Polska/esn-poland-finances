@@ -116,7 +116,7 @@ class KsefRC extends ResourceController {
         return { success: true, ...result };
       } catch (err: any) {
         this.returnStatusCode = 400;
-        throw new HandledError(err?.message || 'Invalid KSeF configuration');
+        throw new HandledError(formatSafeKsefErrorMessage(err, 'Invalid KSeF configuration'));
       }
     }
 
@@ -137,7 +137,7 @@ class KsefRC extends ResourceController {
         return { success: true, credentials };
       } catch (err: any) {
         this.returnStatusCode = err instanceof KsefCredentialsAlreadyExistError ? 409 : 400;
-        throw new HandledError(err?.message || 'Invalid KSeF certificate or private key');
+        throw new HandledError(formatSafeKsefErrorMessage(err, 'Invalid KSeF certificate or private key'));
       }
     }
 
@@ -153,7 +153,7 @@ class KsefRC extends ResourceController {
         return await testKsefAuthentication();
       } catch (err: any) {
         this.returnStatusCode = err instanceof KsefRateLimitError ? 429 : 400;
-        throw new HandledError(err?.message || 'KSeF authentication test failed');
+        throw new HandledError(formatSafeKsefErrorMessage(err, 'KSeF authentication test failed'));
       }
     }
 
@@ -193,7 +193,7 @@ class KsefRC extends ResourceController {
         await validateKsefSyncPreflight();
       } catch (preErr: any) {
         this.returnStatusCode = 400;
-        throw new HandledError(preErr?.message || 'KSeF sync prerequisites not met');
+        throw new HandledError(formatSafeKsefErrorMessage(preErr, 'KSeF sync prerequisites not met'));
       }
 
       const runId = crypto.randomUUID();
@@ -212,7 +212,7 @@ class KsefRC extends ResourceController {
           };
         }
         this.returnStatusCode = 500;
-        throw new HandledError(lockErr?.message || 'Failed to acquire KSeF sync lock');
+        throw new HandledError(formatSafeKsefErrorMessage(lockErr, 'Failed to acquire KSeF sync lock'));
       }
 
       if (KSEF_SYNC_FUNCTION_NAME) {
@@ -243,9 +243,10 @@ class KsefRC extends ResourceController {
             syncState: lockState
           };
         } catch (invokeErr: any) {
-          await releaseKsefSyncLockOnFailure(runId, invokeErr?.message || 'Failed to start async sync worker');
+          const safeMsg = formatSafeKsefErrorMessage(invokeErr, 'Failed to start background KSeF sync');
+          await releaseKsefSyncLockOnFailure(runId, safeMsg);
           this.returnStatusCode = 500;
-          throw new HandledError(invokeErr?.message || 'Failed to start background KSeF sync');
+          throw new HandledError(safeMsg);
         }
       }
 
@@ -263,7 +264,7 @@ class KsefRC extends ResourceController {
         return { success: true, summary };
       } catch (err: any) {
         this.returnStatusCode = err instanceof KsefRateLimitError ? 429 : 500;
-        throw new HandledError(err?.message || 'KSeF sync failed');
+        throw new HandledError(formatSafeKsefErrorMessage(err, 'KSeF sync failed'));
       }
     }
 

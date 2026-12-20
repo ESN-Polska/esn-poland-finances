@@ -65,7 +65,8 @@ import {
   syncDelegationToTransaction,
   unlinkDeletedDelegationFromDocuments
 } from '../services/financesSync';
-import { cleanupRemovedAttachmentsFromS3 } from '../services/attachmentCleanup';
+import { cleanupRemovedAttachmentsFromS3, isS3KeyUploadedByUser, subledgerContainsS3Key } from '../services/attachmentCleanup';
+import { buildOcrCacheKey } from '../services/documentOcrService';
 import { signS3GetUrl } from '../services/s3SignedUrls';
 import { querySubledgersByType } from '../utils/ddbHelpers';
 
@@ -163,6 +164,7 @@ class FinancialSubledgersRC extends ResourceController {
       this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
       this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
       this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+      this.user.hasPermission(AppPermission.FINANCES.EXPORT) ||
       this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS)
     );
   }
@@ -1468,6 +1470,68 @@ class FinancialSubledgersRC extends ResourceController {
     ]);
   }
 
+  private assertValidIncomingSubledgerKeys(record: any, existing?: any): void {
+    if (!record || typeof record !== 'object') return;
+    const allowAnyManagedKey = Boolean(this.user?.isAdministrator || this.user?.isManager);
+    const allowedPrefix = `documents/${STAGE}/`;
+
+    const validateAttachment = (att: any) => {
+      if (!att || typeof att !== 'object') return;
+      const rawKey = String(att.s3Key || '').trim();
+      const cleanS3Key = rawKey.replace(/^\/+/, '');
+      if (rawKey) {
+        if (rawKey.includes('..') || rawKey.includes('\\')) {
+          this.returnStatusCode = 403;
+          throw new HandledError('Forbidden - invalid attachment s3Key');
+        }
+        const alreadyOnExisting =
+          Boolean(existing) &&
+          (subledgerContainsS3Key(existing, rawKey) || subledgerContainsS3Key(existing, cleanS3Key));
+        if (!alreadyOnExisting) {
+          if (!cleanS3Key.startsWith(allowedPrefix)) {
+            this.returnStatusCode = 403;
+            throw new HandledError('Forbidden - invalid attachment s3Key prefix');
+          }
+          if (!allowAnyManagedKey && !isS3KeyUploadedByUser(cleanS3Key, STAGE, this.user?.userId || '')) {
+            this.returnStatusCode = 403;
+            throw new HandledError('Forbidden - attachment s3Key does not belong to caller');
+          }
+        }
+      }
+
+      const rawOcrKey = String(att.ocrS3Key || '').trim();
+      if (rawOcrKey) {
+        if (rawOcrKey.includes('..') || rawOcrKey.includes('\\')) {
+          this.returnStatusCode = 403;
+          throw new HandledError('Forbidden - invalid OCR cache s3Key');
+        }
+        const cleanOcrKey = rawOcrKey.replace(/^\/+/, '');
+        const alreadyOnExisting =
+          Boolean(existing) &&
+          (subledgerContainsS3Key(existing, rawOcrKey) || subledgerContainsS3Key(existing, cleanOcrKey));
+        if (!alreadyOnExisting) {
+          if (!cleanOcrKey.startsWith(`ocr-cache/documents/${STAGE}/`)) {
+            this.returnStatusCode = 403;
+            throw new HandledError('Forbidden - invalid OCR cache s3Key');
+          }
+          if (!cleanS3Key || cleanOcrKey !== buildOcrCacheKey(cleanS3Key)) {
+            this.returnStatusCode = 403;
+            throw new HandledError('Forbidden - OCR cache s3Key does not match attachment s3Key');
+          }
+        }
+      }
+    };
+
+    validateAttachment(record.delegationFormAttachment);
+    for (const att of record.ticketAttachments || []) validateAttachment(att);
+    for (const att of record.otherReceipts || []) validateAttachment(att);
+    for (const att of record.attachments || []) validateAttachment(att);
+    for (const m of record.months || []) {
+      validateAttachment(m?.plnStatementAttachment);
+      validateAttachment(m?.eurStatementAttachment);
+    }
+  }
+
   protected async putResource(): Promise<any> {
     this.assertWriteAccess();
     const record = this.body;
@@ -1494,6 +1558,8 @@ class FinancialSubledgersRC extends ResourceController {
     const existing = record.id
       ? await ddb.get({ TableName: DDB_TABLES.subledgers, Key: { id: record.id } }).catch(() => null)
       : null;
+
+    this.assertValidIncomingSubledgerKeys(record, existing);
 
     if (record.subledgerType !== 'section_profile') {
       assertYearOpenForMutation(this.configurations, Number(record.year || existing?.year), (s) => {

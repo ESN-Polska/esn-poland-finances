@@ -26,8 +26,10 @@ import {
   cleanupRemovedAttachmentsFromS3,
   cleanupUnreferencedAttachmentsFromS3,
   documentContainsS3Key,
+  fiscalReportContainsS3Key,
   inboxItemContainsS3Key,
-  isS3KeyUploadedByUser
+  isS3KeyUploadedByUser,
+  subledgerContainsS3Key
 } from '../services/attachmentCleanup';
 import {
   assertFinancesWriteAccess,
@@ -86,6 +88,7 @@ class AccountingDocumentsRC extends ResourceController {
       this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
       this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
+      (isReadMethod && this.user.hasPermission(AppPermission.FINANCES.EXPORT)) ||
       this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
       this.user.hasPermission(AppPermission.FINANCES.LINKS) ||
       this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
@@ -119,7 +122,8 @@ class AccountingDocumentsRC extends ResourceController {
       this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
       this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
       this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS)
+      this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
+      this.user.hasPermission(AppPermission.FINANCES.EXPORT)
     );
   }
 
@@ -344,6 +348,8 @@ class AccountingDocumentsRC extends ResourceController {
   private async handleOcrRequest(): Promise<any> {
     const docId = String(this.body?.docId || '').trim();
     const inboxId = String(this.body?.inboxId || '').trim();
+    const fiscalReportId = String(this.body?.fiscalReportId || '').trim();
+    const subledgerId = String(this.body?.subledgerId || '').trim();
     const s3Key = String(this.body?.s3Key || '').trim();
     const fileId = this.body?.fileId ? String(this.body.fileId).trim() : undefined;
     const fileName = this.body?.fileName ? String(this.body.fileName).trim() : undefined;
@@ -389,6 +395,32 @@ class AccountingDocumentsRC extends ResourceController {
       }
     }
 
+    let matchesFiscalAttachment = false;
+    if (!matchesExistingAttachment && !matchesInboxAttachment && fiscalReportId && DDB_TABLES.fiscalReports) {
+      const rawFiscal = await ddb
+        .get({ TableName: DDB_TABLES.fiscalReports, Key: { id: fiscalReportId } })
+        .catch(() => null);
+      if (rawFiscal && fiscalReportContainsS3Key(rawFiscal, resolvedS3Key)) {
+        matchesFiscalAttachment = true;
+      }
+    }
+
+    let matchesSubledgerAttachment = false;
+    if (
+      !matchesExistingAttachment &&
+      !matchesInboxAttachment &&
+      !matchesFiscalAttachment &&
+      subledgerId &&
+      DDB_TABLES.subledgers
+    ) {
+      const rawSubledger = await ddb
+        .get({ TableName: DDB_TABLES.subledgers, Key: { id: subledgerId } })
+        .catch(() => null);
+      if (rawSubledger && subledgerContainsS3Key(rawSubledger, resolvedS3Key)) {
+        matchesSubledgerAttachment = true;
+      }
+    }
+
     const uploadedByCaller = Boolean(this.user?.userId && isS3KeyUploadedByUser(resolvedS3Key, STAGE, this.user.userId));
     const hasFullRequestsView = Boolean(
       this.user?.isAdministrator ||
@@ -401,6 +433,8 @@ class AccountingDocumentsRC extends ResourceController {
     if (
       !matchesExistingAttachment &&
       !matchesInboxAttachment &&
+      !matchesFiscalAttachment &&
+      !matchesSubledgerAttachment &&
       !uploadedByCaller &&
       !(hasFullRequestsView && (resolvedS3Key.startsWith(allowedPrefix) || resolvedS3Key.startsWith(allowedReceiptsPrefix)))
     ) {
@@ -540,7 +574,7 @@ class AccountingDocumentsRC extends ResourceController {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden - invalid OCR cache s3Key');
       }
-      if (cleanS3Key && cleanOcrKey !== buildOcrCacheKey(cleanS3Key)) {
+      if (!cleanS3Key || cleanOcrKey !== buildOcrCacheKey(cleanS3Key)) {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden - OCR cache s3Key does not match attachment s3Key');
       }

@@ -63,6 +63,7 @@ class FiscalReportsRC extends ResourceController {
       this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
       this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       this.user.hasPermission(AppPermission.FINANCES.FISCAL) ||
+      (isReadMethod && this.user.hasPermission(AppPermission.FINANCES.EXPORT)) ||
       this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
       this.user.hasPermission(AppPermission.FINANCES.LINKS) ||
       this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS);
@@ -230,7 +231,7 @@ class FiscalReportsRC extends ResourceController {
             this.returnStatusCode = 403;
             throw new HandledError('Forbidden - invalid OCR cache s3Key');
           }
-          if (cleanS3Key && cleanOcrKey !== buildOcrCacheKey(cleanS3Key)) {
+          if (!cleanS3Key || cleanOcrKey !== buildOcrCacheKey(cleanS3Key)) {
             this.returnStatusCode = 403;
             throw new HandledError('Forbidden - OCR cache s3Key does not match attachment s3Key');
           }
@@ -300,9 +301,16 @@ class FiscalReportsRC extends ResourceController {
 
   protected async deleteResource(): Promise<any> {
     const pathParams = (this.pathParameters || {}) as any;
-    const id =
-      String(pathParams.id || '').trim() ||
-      (pathParams.year && pathParams.month ? `fisc_${pathParams.year}_${pathParams.month}` : '');
+    let id = String(pathParams.id || '').trim();
+    if (!id && pathParams.year && pathParams.month) {
+      const yrNum = parseInt(String(pathParams.year).trim(), 10);
+      const moNum = parseInt(String(pathParams.month).trim(), 10);
+      if (!Number.isInteger(yrNum) || !Number.isInteger(moNum) || moNum < 1 || moNum > 12) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Invalid fiscal report year or month');
+      }
+      id = `fisc_${yrNum}_${moNum}`;
+    }
     if (!id) {
       this.returnStatusCode = 400;
       throw new HandledError('Fiscal report ID required');

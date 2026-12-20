@@ -629,7 +629,13 @@ export class FiscalDailyReportModalComponent implements OnInit, OnChanges, OnDes
     if (!this.canEdit || !att?.s3Key || this.isRunningDailyOcr) return;
     this.isRunningDailyOcr = true;
     try {
+      const fiscalReportId =
+        this.monthReport?.id ||
+        (this.monthReport?.year && this.monthReport?.month
+          ? `fisc_${this.monthReport.year}_${this.monthReport.month}`
+          : undefined);
       const res = await this.financesService.runAttachmentOcr({
+        fiscalReportId,
         s3Key: att.s3Key,
         fileId: att.fileId,
         fileName: att.fileName || att.name,

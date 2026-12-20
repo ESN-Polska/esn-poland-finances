@@ -181,6 +181,7 @@ const FINANCES_READ_PERMISSIONS = [
   AppPermission.FINANCES.PARENT,
   AppPermission.FINANCES.VIEW,
   AppPermission.FINANCES.MANAGE,
+  AppPermission.FINANCES.EXPORT,
   AppPermission.FINANCES.SUMMARY,
   AppPermission.FINANCES.BUDGET,
   AppPermission.FINANCES.LINKS,
@@ -225,12 +226,14 @@ export function canReadSubledgerType(
     case 'reconciliation':
     case 'summary_counters':
       return (
+        user.hasPermission(AppPermission.FINANCES.EXPORT) ||
         user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
         user.hasPermission(AppPermission.FINANCES.BUDGET)
       );
     case 'sections':
     case 'section_profile':
       return (
+        user.hasPermission(AppPermission.FINANCES.EXPORT) ||
         user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
         user.hasPermission(AppPermission.FINANCES.BUDGET) ||
         user.hasPermission(AppPermission.FINANCES.LINKS)
@@ -238,19 +241,23 @@ export function canReadSubledgerType(
     case 'meetings':
     case 'meeting_folders':
       return (
+        user.hasPermission(AppPermission.FINANCES.EXPORT) ||
         user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
         user.hasPermission(AppPermission.FINANCES.BUDGET) ||
         user.hasPermission(AppPermission.FINANCES.LINKS)
       );
     case 'advances':
       return (
+        user.hasPermission(AppPermission.FINANCES.EXPORT) ||
         user.hasPermission(AppPermission.FINANCES.ADVANCES) ||
         user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
+        user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
         user.hasPermission(AppPermission.FINANCES.BUDGET) ||
         user.hasPermission(AppPermission.FINANCES.LINKS)
       );
     case 'delegations':
       return (
+        user.hasPermission(AppPermission.FINANCES.EXPORT) ||
         user.hasPermission(AppPermission.FINANCES.DELEGATIONS) ||
         user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
         user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
@@ -260,6 +267,7 @@ export function canReadSubledgerType(
       );
     case 'transfers':
       return (
+        user.hasPermission(AppPermission.FINANCES.EXPORT) ||
         user.hasPermission(AppPermission.FINANCES.INTERNAL) ||
         user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
         user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
@@ -268,6 +276,7 @@ export function canReadSubledgerType(
       );
     case 'deposits':
       return (
+        user.hasPermission(AppPermission.FINANCES.EXPORT) ||
         user.hasPermission(AppPermission.FINANCES.DEPOSITS) ||
         user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
         user.hasPermission(AppPermission.FINANCES.BUDGET) ||
@@ -275,6 +284,7 @@ export function canReadSubledgerType(
       );
     case 'compensations':
       return (
+        user.hasPermission(AppPermission.FINANCES.EXPORT) ||
         user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
         user.hasPermission(AppPermission.FINANCES.TRANSACTIONS) ||
         user.hasPermission(AppPermission.FINANCES.BUDGET) ||

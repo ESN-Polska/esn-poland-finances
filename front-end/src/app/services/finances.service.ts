@@ -767,6 +767,9 @@ export class FinancesService {
 
   public async runAttachmentOcr(params: {
     docId?: string;
+    inboxId?: string;
+    fiscalReportId?: string;
+    subledgerId?: string;
     s3Key: string;
     fileId?: string;
     fileName?: string;

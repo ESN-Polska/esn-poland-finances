@@ -341,7 +341,7 @@ export class SubBudgetEditModalComponent implements OnInit, OnChanges, FinancesD
     if (typeof userOrHandle === 'string') {
       handle = userOrHandle.replace(/^@+/, '').trim().toLowerCase();
     } else {
-      handle = String(userOrHandle.preferredUsername || userOrHandle.nickname || userOrHandle.userId || '')
+      handle = String(userOrHandle.userId || '')
         .replace(/^@+/, '')
         .trim()
         .toLowerCase();

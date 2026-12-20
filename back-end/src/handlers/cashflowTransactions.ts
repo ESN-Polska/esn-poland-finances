@@ -56,7 +56,13 @@ class CashflowTransactionsRC extends ResourceController {
       this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
       this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       this.user.hasPermission(AppPermission.FINANCES.TRANSACTIONS) ||
-      this.user.hasPermission(AppPermission.FINANCES.EXPORT);
+      this.user.hasPermission(AppPermission.FINANCES.EXPORT) ||
+      (isReadMethod &&
+        (this.user.hasPermission(AppPermission.FINANCES.LINKS) ||
+          this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
+          this.user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
+          this.user.hasPermission(AppPermission.FINANCES.ADVANCES) ||
+          this.user.hasPermission(AppPermission.FINANCES.DELEGATIONS)));
 
     if (!canView) {
       this.returnStatusCode = 403;

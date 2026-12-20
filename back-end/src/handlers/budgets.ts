@@ -10,6 +10,7 @@ import { escapeCsvCell } from '../utils/csv';
 import {
   getAuthenticatedUser,
   getNormalizedHttpMethod,
+  hasAnyFinancesReadPermission,
   hasFinancesWriteAccess,
   loadConfigurationsAndApplyPermissions
 } from '../services/controllerAuth';
@@ -55,6 +56,10 @@ class BudgetsRC extends ResourceController {
     const isExportPost = httpMethod === 'POST' && rawPath.endsWith('/export');
     const isReadMethod = httpMethod === 'GET';
 
+    const skipExecutionRaw = String((this.queryParams as any)?.skipExecution || '').toLowerCase();
+    const isSkipExecutionRead = isReadMethod && (skipExecutionRaw === '1' || skipExecutionRaw === 'true');
+    const isBudgetListRead = isReadMethod && !(this.pathParameters as any)?.year;
+
     const canView =
       this.user.isAdministrator ||
       this.user.isManager ||
@@ -63,8 +68,10 @@ class BudgetsRC extends ResourceController {
       this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
       this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
+      this.user.hasPermission(AppPermission.FINANCES.LINKS) ||
       this.user.hasPermission(AppPermission.FINANCES.EXPORT) ||
-      this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES);
+      this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
+      ((isSkipExecutionRead || isBudgetListRead) && hasAnyFinancesReadPermission(this.user));
 
     if (!canView) {
       this.returnStatusCode = 403;
