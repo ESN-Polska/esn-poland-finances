@@ -1439,6 +1439,58 @@ export class RequestsService {
     return list.length > 0 ? list[0] : null;
   }
 
+  private toRecentRequests(
+    list: FinancialRequest[],
+    limit: number
+  ): { items: FinancialRequest[]; totalCount: number } {
+    const getActivityTime = (r: FinancialRequest): number => {
+      const ts = r.updatedAt || r.submittedAt || r.createdAt;
+      const ms = ts ? new Date(ts).getTime() : 0;
+      return Number.isNaN(ms) ? 0 : ms;
+    };
+    const sorted = [...list].sort((a, b) => getActivityTime(b) - getActivityTime(a));
+    return {
+      items: sorted.slice(0, Math.max(0, limit)),
+      totalCount: sorted.length
+    };
+  }
+
+  /**
+   * Returns cached recent requests for instant hydration (memory first, then local storage).
+   */
+  public async getCachedRecentRequests(
+    limit: number = 3
+  ): Promise<{ items: FinancialRequest[]; totalCount: number }> {
+    const user = this.appService.currentUser;
+    if (!user) return { items: [], totalCount: 0 };
+
+    const inMemory = this.requestsSubject.value.filter((r) => r.isOwnedBy(user));
+    if (inMemory.length > 0) {
+      return this.toRecentRequests(inMemory, limit);
+    }
+
+    try {
+      const storage = await this.initStorage();
+      const rawList: any[] = (await storage.get(REQUESTS_STORAGE_KEY)) || [];
+      const owned = rawList
+        .map((r) => new FinancialRequest(r))
+        .filter((r) => r.isOwnedBy(user));
+      return this.toRecentRequests(owned, limit);
+    } catch {
+      return { items: [], totalCount: 0 };
+    }
+  }
+
+  /**
+   * Returns the user's most recently updated requests without mutating the default list sort order.
+   */
+  public async getRecentRequests(
+    limit: number = 3
+  ): Promise<{ items: FinancialRequest[]; totalCount: number }> {
+    const list = await this.loadMyRequests();
+    return this.toRecentRequests(list, limit);
+  }
+
   /**
    * Get request by formatted ID (e.g. "1/2026")
    */

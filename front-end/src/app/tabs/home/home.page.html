@@ -1,4 +1,7 @@
 <ion-content class="homeContent ion-padding">
+  <ion-refresher slot="fixed" (ionRefresh)="doRefresh($event)">
+    <ion-refresher-content></ion-refresher-content>
+  </ion-refresher>
   <div class="homeContainer">
 
     <!-- Announcement Notice Banner (When Active) -->
@@ -181,41 +184,48 @@
     </div>
 
     <!-- Recent Activity Widget (Applicant) -->
-    <div *ngIf="latestRequest" class="recentActivitySection">
+    <div *ngIf="recentRequests.length > 0" class="recentActivitySection">
       <h2 class="sectionTitle">{{ 'HOME.RECENT_ACTIVITY' | translate }}</h2>
 
-      <div class="latestRequestCard" (click)="viewRequest(latestRequest.requestId)">
-        <div class="cardHeader">
-          <div class="requestIdent">
-            <span class="requestId" [class.isDraftPlaceholder]="latestRequest.isDraft">{{ latestRequest.displayId }}</span>
-            <span class="requestTypeBadge">{{ ('REQUESTS.TYPES.' + latestRequest.requestType) | translate }}</span>
+      <div class="recentActivityCard">
+        <div class="recentActivityList">
+          <div
+            class="recentRequestRow"
+            *ngFor="let req of recentRequests"
+            (click)="viewRequest(req.requestId)"
+          >
+            <div class="recentRowMain">
+              <div class="recentRowTop">
+                <span class="requestId font-mono" [class.isDraftPlaceholder]="req.isDraft">{{ req.displayId }}</span>
+                <span class="requestTypeBadge">{{ ('REQUESTS.TYPES.' + req.requestType) | translate }}</span>
+                <span class="statusBadge" [ngClass]="'status-' + req.status.toLowerCase()">
+                  {{ ('REQUESTS.STATUSES.' + req.status) | translate }}
+                </span>
+              </div>
+              <div class="recentRowMeta">
+                <span>{{ 'HOME.RECENT_UPDATED_LABEL' | translate }}: {{ getRequestActivityDate(req) | appDate }}</span>
+              </div>
+            </div>
+
+            <div class="recentRowEnd">
+              <span class="amountValue font-mono" *ngIf="!req.isMixedCurrency()">
+                {{ req.totalGrossAmount | number:'1.2-2' }} {{ req.currency }}
+              </span>
+              <span class="amountValue mixedAmountTag font-mono" *ngIf="req.isMixedCurrency()">
+                <span>{{ req.getGrossAmountPLN() | number:'1.2-2' }} PLN</span>
+                <span class="dividerDot">·</span>
+                <span>{{ req.getGrossAmountEUR() | number:'1.2-2' }} EUR</span>
+              </span>
+              <ion-icon name="chevron-forward-outline" class="recentChevron"></ion-icon>
+            </div>
           </div>
-          <span class="statusBadge" [ngClass]="'status-' + latestRequest.status.toLowerCase()">
-            {{ ('REQUESTS.STATUSES.' + latestRequest.status) | translate }}
-          </span>
         </div>
 
-        <div class="cardBody">
-          <div class="amountRow">
-            <span class="amountLabel">{{ 'REQUESTS.TOTAL_AMOUNT' | translate }}:</span>
-            <span class="amountValue" *ngIf="!latestRequest.isMixedCurrency()">{{ latestRequest.totalGrossAmount | number:'1.2-2' }} {{ latestRequest.currency }}</span>
-            <span class="amountValue mixedAmountTag" *ngIf="latestRequest.isMixedCurrency()">
-              <span>{{ latestRequest.getGrossAmountPLN() | number:'1.2-2' }} PLN</span>
-              <span class="dividerDot">·</span>
-              <span>{{ latestRequest.getGrossAmountEUR() | number:'1.2-2' }} EUR</span>
-            </span>
-          </div>
-
-          <div class="dateRow">
-            <span class="dateLabel">{{ 'REQUESTS.SUBMITTED_ON' | translate }}:</span>
-            <span class="dateValue">{{ latestRequest.createdAt | appDate }}</span>
-          </div>
-        </div>
-
-        <div class="cardFooter">
-          <span class="viewDetailsLink">
-            {{ 'COMMON.VIEW_DETAILS' | translate }} &rarr;
-          </span>
+        <div class="recentCardFooter" *ngIf="myRequestsCount > recentRequests.length">
+          <button type="button" class="viewAllRecentLink" (click)="goToMyRequests()">
+            <span>{{ 'HOME.VIEW_ALL_REQUESTS' | translate:{ count: myRequestsCount } }}</span>
+            <ion-icon name="arrow-forward-outline"></ion-icon>
+          </button>
         </div>
       </div>
     </div>
@@ -266,8 +276,17 @@
         <ion-list *ngIf="!isLoadingUsers && displayedAccessedUsers.length > 0" class="accessedUsersList" lines="full">
           <ion-item *ngFor="let u of displayedAccessedUsers" class="userItem">
             <ion-avatar slot="start" class="userAvatar">
-              <img *ngIf="u.avatarURL && !u.isGuest" [src]="u.avatarURL" alt="" />
-              <div *ngIf="!u.avatarURL || u.isGuest" class="avatarInitials" [class.guestAvatar]="u.isGuest">
+              <img
+                *ngIf="u.avatarURL && !u.isGuest && !hasAvatarError(u)"
+                [src]="u.avatarURL"
+                (error)="onAvatarError(u)"
+                alt=""
+              />
+              <div
+                *ngIf="!u.avatarURL || u.isGuest || hasAvatarError(u)"
+                class="avatarInitials"
+                [class.guestAvatar]="u.isGuest"
+              >
                 <ion-icon *ngIf="u.isGuest" name="person-outline"></ion-icon>
                 <span *ngIf="!u.isGuest">
                   {{ (u.firstName?.[0] || u.nickname?.[0] || u.preferredUsername?.[0] || u.userId?.[0] || '').toUpperCase() }}{{ (u.lastName?.[0] || '').toUpperCase() }}

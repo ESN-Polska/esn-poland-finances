@@ -26,9 +26,11 @@ import { buildRequestRouteCommands, getRequestOriginLabel } from '../requests/ut
 export class HomePage implements OnInit, OnDestroy {
   public readonly accessStatsFetchLimit = 100;
   public readonly accessStatsPageSize = 25;
+  public readonly recentActivityLimit = 3;
 
-  public latestRequest: FinancialRequest | null = null;
-  public isLoading = true;
+  public recentRequests: FinancialRequest[] = [];
+  public myRequestsCount = 0;
+  public failedAvatarKeys = new Set<string>();
   public actionSummary: ActionRequiredSummary = EMPTY_ACTION_REQUIRED_SUMMARY;
   private actionSummarySub?: Subscription;
 
@@ -175,10 +177,20 @@ export class HomePage implements OnInit, OnDestroy {
     await this.loadData(false);
   }
 
+  public async doRefresh(event: any): Promise<void> {
+    try {
+      await this.loadData(true);
+    } finally {
+      if (event?.target?.complete) {
+        event.target.complete();
+      }
+    }
+  }
+
   public async loadData(forceStats: boolean = false): Promise<void> {
     const tasks: Promise<any>[] = [
       this.loadRecentActivity(),
-      this.loadAccessStatistics(forceStats)
+      this.loadAccessStatistics(forceStats, forceStats ? this.usersSearchQuery : undefined)
     ];
     if (this.requestsService.canActOnRequests()) {
       tasks.push(this.requestsService.refreshAllRequestsIfStale(forceStats ? 0 : 15_000).catch(() => {}));
@@ -187,13 +199,19 @@ export class HomePage implements OnInit, OnDestroy {
   }
 
   public async loadRecentActivity(): Promise<void> {
-    this.isLoading = true;
     try {
-      this.latestRequest = await this.requestsService.getLatestRequest();
+      if (this.recentRequests.length === 0) {
+        const cached = await this.requestsService.getCachedRecentRequests(this.recentActivityLimit);
+        if (cached.totalCount > 0 && this.recentRequests.length === 0) {
+          this.recentRequests = cached.items;
+          this.myRequestsCount = cached.totalCount;
+        }
+      }
+      const { items, totalCount } = await this.requestsService.getRecentRequests(this.recentActivityLimit);
+      this.recentRequests = items;
+      this.myRequestsCount = totalCount;
     } catch (err) {
       console.error('Failed to load recent activity', err);
-    } finally {
-      this.isLoading = false;
     }
   }
 
@@ -415,6 +433,26 @@ export class HomePage implements OnInit, OnDestroy {
 
   public goToSubmit(): void {
     this.router.navigate(['/t/requests/submit']);
+  }
+
+  public goToMyRequests(): void {
+    this.router.navigate(['/t/requests']);
+  }
+
+  public getRequestActivityDate(req: FinancialRequest): string {
+    return req.updatedAt || req.submittedAt || req.createdAt;
+  }
+
+  private getAvatarErrorKey(u: User): string {
+    return `${u.userId || u.nickname || u.preferredUsername || ''}|${u.avatarURL || ''}`;
+  }
+
+  public hasAvatarError(u: User): boolean {
+    return this.failedAvatarKeys.has(this.getAvatarErrorKey(u));
+  }
+
+  public onAvatarError(u: User): void {
+    this.failedAvatarKeys.add(this.getAvatarErrorKey(u));
   }
 
   public viewRequest(requestId: string): void {

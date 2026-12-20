@@ -202,7 +202,7 @@
   .actionRequiredCard {
     background: var(--bg-card);
     border-radius: 14px;
-    border: 1px solid rgba(245, 158, 11, 0.32);
+    border: 1px solid rgba(194, 65, 12, 0.25);
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
     overflow: hidden;
   }
@@ -214,7 +214,7 @@
     gap: 16px;
     flex-wrap: wrap;
     padding: 18px 22px;
-    background: linear-gradient(135deg, rgba(245, 158, 11, 0.1), rgba(245, 158, 11, 0.03));
+    background: rgba(194, 65, 12, 0.06);
     border-bottom: 1px solid var(--border-color);
 
     .actionBannerLeft {
@@ -228,8 +228,8 @@
         width: 40px;
         height: 40px;
         border-radius: 10px;
-        background: rgba(245, 158, 11, 0.16);
-        color: #d97706;
+        background: rgba(194, 65, 12, 0.12);
+        color: #c2410c;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -278,9 +278,9 @@
           }
 
           &.chip-submitted {
-            background: rgba(245, 158, 11, 0.14);
-            color: #b45309;
-            border-color: rgba(245, 158, 11, 0.32);
+            background: rgba(194, 65, 12, 0.1);
+            color: #9a3412;
+            border-color: rgba(194, 65, 12, 0.28);
           }
 
           &.chip-in-review {
@@ -477,12 +477,18 @@
       padding: 16px;
       flex-direction: column;
       align-items: stretch;
+      gap: 14px;
+
+      .actionBannerLeft {
+        flex: none;
+        width: 100%;
+      }
 
       .actionBannerButtons {
         width: 100%;
 
         ion-button {
-          flex: 1;
+          flex: 1 1 130px;
         }
       }
     }
@@ -492,6 +498,16 @@
       flex-direction: column;
       align-items: stretch;
       gap: 8px;
+
+      .queueRowMain .queueRowSub {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 2px;
+
+        .queueSubSep {
+          display: none;
+        }
+      }
 
       .queueRowEnd {
         justify-content: space-between;
@@ -523,75 +539,95 @@
     margin: 0 0 16px 4px;
   }
 
-  .latestRequestCard {
+  .recentActivityCard {
     background: var(--bg-card);
-    border-radius: 12px;
-    padding: 20px 24px;
+    border-radius: 14px;
+    border: 1px solid var(--border-color);
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
-    cursor: pointer;
-    transition: transform 0.15s ease, box-shadow 0.15s ease;
+    overflow: hidden;
+  }
 
-    &:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
-    }
+  .recentActivityList {
+    display: flex;
+    flex-direction: column;
 
-    .cardHeader {
+    .recentRequestRow {
       display: flex;
-      justify-content: space-between;
       align-items: center;
-      margin-bottom: 14px;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 13px 22px;
+      cursor: pointer;
+      transition: background 0.15s ease;
+      border-bottom: 1px solid var(--border-color);
 
-      .requestIdent {
+      &:last-child {
+        border-bottom: none;
+      }
+
+      &:hover {
+        background: var(--bg-hover, rgba(0, 0, 0, 0.025));
+
+        .recentChevron {
+          transform: translateX(3px);
+          color: var(--ion-color-primary, #00aeef);
+        }
+      }
+
+      .recentRowMain {
         display: flex;
-        align-items: center;
-        gap: 10px;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+        flex: 1;
 
-        .requestId {
-          font-size: 1.15rem;
-          font-weight: 700;
-          color: var(--text-dark);
-          font-family: monospace;
+        .recentRowTop {
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 8px;
 
-          &.isDraftPlaceholder {
-            color: var(--text-medium);
-            opacity: 0.75;
+          .requestId {
+            font-size: 0.92rem;
+            font-weight: 700;
+            color: var(--text-dark);
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+            &.isDraftPlaceholder {
+              color: var(--text-medium);
+              opacity: 0.75;
+              font-weight: 600;
+            }
+          }
+
+          .requestTypeBadge {
+            font-size: 0.72rem;
             font-weight: 600;
+            padding: 2px 7px;
+            border-radius: 6px;
+            background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.1);
+            color: var(--ion-color-primary, var(--esn-cyan));
           }
         }
 
-        .requestTypeBadge {
-          font-size: 0.75rem;
-          font-weight: 600;
-          padding: 2px 8px;
-          border-radius: 6px;
-          background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.1);
-          color: var(--ion-color-primary, var(--esn-cyan));
-        }
-      }
-    }
-
-    .cardBody {
-      display: flex;
-      gap: 24px;
-      margin-bottom: 14px;
-
-      .amountRow,
-      .dateRow {
-        display: flex;
-        align-items: baseline;
-        gap: 6px;
-
-        .amountLabel,
-        .dateLabel {
-          font-size: 0.85rem;
+        .recentRowMeta {
+          font-size: 0.8rem;
           color: var(--text-medium);
         }
+      }
+
+      .recentRowEnd {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-shrink: 0;
 
         .amountValue {
-          font-size: 1.05rem;
+          font-size: 0.92rem;
           font-weight: 700;
           color: var(--text-dark);
+          font-variant-numeric: tabular-nums;
+          white-space: nowrap;
 
           &.mixedAmountTag {
             display: inline-flex;
@@ -605,22 +641,38 @@
           }
         }
 
-        .dateValue {
-          font-size: 0.95rem;
-          font-weight: 500;
-          color: var(--text-dark);
+        .recentChevron {
+          font-size: 1.05rem;
+          color: var(--text-medium);
+          transition: transform 0.15s ease, color 0.15s ease;
         }
       }
     }
+  }
 
-    .cardFooter {
-      border-top: 1px solid var(--border-color);
-      padding-top: 10px;
+  .recentCardFooter {
+    padding: 11px 22px;
+    border-top: 1px solid var(--border-color);
+    background: var(--bg-hover, rgba(0, 0, 0, 0.015));
 
-      .viewDetailsLink {
-        font-size: 0.85rem;
-        font-weight: 600;
-        color: var(--ion-color-primary, #00aeef);
+    .viewAllRecentLink {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: transparent;
+      border: none;
+      padding: 0;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--ion-color-primary, #00aeef);
+      cursor: pointer;
+
+      &:hover {
+        text-decoration: underline;
+      }
+
+      ion-icon {
+        font-size: 0.95rem;
       }
     }
   }
@@ -994,46 +1046,21 @@
       margin-bottom: 12px;
     }
 
-    .latestRequestCard {
-      padding: 14px;
-      border-radius: 12px;
+    .recentActivityList .recentRequestRow {
+      padding: 12px 16px;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
 
-      .cardHeader {
-        margin-bottom: 10px;
-        gap: 8px;
-        flex-wrap: wrap;
-
-        .requestIdent {
-          gap: 6px;
-          .requestId {
-            font-size: 0.85rem;
-          }
-          .requestTypeBadge {
-            font-size: 0.72rem;
-            padding: 2px 6px;
-          }
-        }
+      .recentRowEnd {
+        justify-content: space-between;
+        padding-top: 6px;
+        border-top: 1px dashed var(--border-color);
       }
+    }
 
-      .cardBody {
-        gap: 8px 16px;
-        margin-bottom: 10px;
-        flex-wrap: wrap;
-
-        .amountRow,
-        .dateRow {
-          .amountLabel,
-          .dateLabel {
-            font-size: 0.78rem;
-          }
-          .amountValue {
-            font-size: 0.95rem;
-          }
-          .dateValue {
-            font-size: 0.88rem;
-          }
-        }
-      }
+    .recentCardFooter {
+      padding: 10px 16px;
     }
   }
 
@@ -1226,7 +1253,7 @@
   }
 
   .welcomeHero,
-  .latestRequestCard,
+  .recentActivityCard,
   .statisticsCard,
   .actionRequiredCard {
     border: none !important;
@@ -1234,27 +1261,46 @@
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
   }
 
+  .recentActivitySection {
+    .recentActivityList .recentRequestRow {
+      border-bottom-color: rgba(255, 255, 255, 0.08);
+
+      &:hover {
+        background: rgba(255, 255, 255, 0.04);
+      }
+
+      .recentRowEnd {
+        border-top-color: rgba(255, 255, 255, 0.12);
+      }
+    }
+
+    .recentCardFooter {
+      border-top-color: rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.02);
+    }
+  }
+
   .actionRequiredSection {
     .actionRequiredCard {
-      border: 1px solid rgba(245, 158, 11, 0.28) !important;
+      border: 1px solid rgba(194, 65, 12, 0.38) !important;
     }
 
     .actionBannerHeader {
-      background: linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(245, 158, 11, 0.04));
+      background: rgba(194, 65, 12, 0.12);
       border-bottom-color: rgba(255, 255, 255, 0.08);
 
       .actionBannerLeft {
         .actionBannerIcon {
-          background: rgba(245, 158, 11, 0.2);
-          color: #fbbf24;
+          background: rgba(234, 88, 12, 0.18);
+          color: #fb923c;
         }
 
         .actionBannerTexts {
           .breakdownChip {
             &.chip-submitted {
-              background: rgba(245, 158, 11, 0.18);
-              color: #fbbf24;
-              border-color: rgba(245, 158, 11, 0.35);
+              background: rgba(234, 88, 12, 0.18);
+              color: #fb923c;
+              border-color: rgba(234, 88, 12, 0.35);
             }
 
             &.chip-in-review {
