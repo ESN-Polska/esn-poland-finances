@@ -821,7 +821,9 @@ class Login extends ResourceController {
       } else if (fileUrl.startsWith('avatars/') || fileUrl.startsWith('/avatars/')) {
         key = fileUrl.replace(/^\/+/, '');
       }
-      if (key && key.startsWith('avatars/')) {
+      const stage = this.stage || process.env.STAGE || STAGE;
+      const allowedPrefix = `avatars/${stage}/`;
+      if (key && key.startsWith(allowedPrefix) && !key.includes('..') && !key.includes('\\')) {
         await s3.deleteObject({ bucket: S3_BUCKET_MEDIA, key });
         this.logger.info('Deleted old avatar from S3', { key });
       }
@@ -912,11 +914,14 @@ class Login extends ResourceController {
           headers['Authorization'] = `Bearer ${accessToken}`;
         }
 
+        const maxAvatarBytes = 5 * 1024 * 1024;
         try {
           response = await Axios.get(url, {
             responseType: 'arraybuffer',
             timeout: 8000,
             maxRedirects: 0,
+            maxContentLength: maxAvatarBytes,
+            maxBodyLength: maxAvatarBytes,
             headers
           });
         } catch (authErr: any) {
@@ -926,6 +931,8 @@ class Login extends ResourceController {
               responseType: 'arraybuffer',
               timeout: 8000,
               maxRedirects: 0,
+              maxContentLength: maxAvatarBytes,
+              maxBodyLength: maxAvatarBytes,
               headers
             });
           } else {
@@ -950,8 +957,8 @@ class Login extends ResourceController {
     this.logger.info('Successfully downloaded avatar from candidate URL', { successfulUrl });
     const buffer = Buffer.from(response.data);
     const contentType = (response.headers?.['content-type'] || response.headers?.['Content-Type'] || '').toLowerCase();
-    let ext = 'jpg';
-    let mimeType = 'image/jpeg';
+    let ext = '';
+    let mimeType = '';
 
     if (contentType.includes('svg')) {
       return null;
@@ -969,7 +976,7 @@ class Login extends ResourceController {
     } else if (contentType.includes('jpeg') || contentType.includes('jpg') || (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff)) {
       ext = 'jpg';
       mimeType = 'image/jpeg';
-    } else {
+    } else if (!contentType || contentType.startsWith('image/') || contentType.includes('octet-stream') || contentType.includes('binary')) {
       try {
         const parsed = new URL(successfulUrl || avatarUrl);
         const match = parsed.pathname.match(/\.(jpe?g|png|webp|gif)$/i);
@@ -990,6 +997,11 @@ class Login extends ResourceController {
           }
         }
       } catch {}
+    }
+
+    if (!ext || !mimeType) {
+      this.logger.warn('Rejected downloaded avatar with unsupported image type', { successfulUrl, contentType });
+      return null;
     }
 
     return { buffer, ext, mimeType };

@@ -827,7 +827,8 @@ class ConfigurationsRC extends ResourceController {
       });
     } catch (error: any) {
       this.logger.error('Sending test email failed', error, { template: `${templateName}-${STAGE}` });
-      throw new HandledError(`Sending failed: ${error?.message || 'SES error'}`);
+      this.returnStatusCode = 500;
+      throw new HandledError('Sending test email failed');
     }
   }
 
