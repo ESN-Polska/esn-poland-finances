@@ -394,4 +394,20 @@ test('[REM-01 / REM-05 / REM-06 / REM-08 / REG-02] CDK IAM UpdateItem on users, 
   ]) {
     assert.strictEqual(canReadSubledgerType(exportUser, st), true, `Expected FINANCES.EXPORT to read ${st}`);
   }
+
+  // Empty/missing guest expiresAt fails closed
+  assert.strictEqual(isGuestInvitationExpired({ status: 'ACTIVE', expiresAt: '' }), true);
+  assert.strictEqual(isGuestInvitationExpired({ status: 'ACTIVE' }), true);
+
+  // login.ts downloadAvatar disables HTTP redirects (SSRF defense)
+  const loginSource = fs.readFileSync(path.resolve(__dirname, '../src/handlers/login.ts'), 'utf8');
+  assert.equal((loginSource.match(/maxRedirects:\s*0/g) || []).length >= 2, true);
+
+  // configurations.ts deleteOldS3File enforces public stage prefixes only (never private documents/)
+  const configSource = fs.readFileSync(path.resolve(__dirname, '../src/handlers/configurations.ts'), 'utf8');
+  const deleteOldMatch = configSource.match(/private async deleteOldS3File[\s\S]*?\n  \}/);
+  assert.ok(deleteOldMatch);
+  assert.doesNotMatch(deleteOldMatch![0], /`documents\/\$\{STAGE\}\//);
+  assert.match(deleteOldMatch![0], /public-documents\/\$\{STAGE\}\//);
+  assert.match(deleteOldMatch![0], /images\/\$\{STAGE\}\//);
 });

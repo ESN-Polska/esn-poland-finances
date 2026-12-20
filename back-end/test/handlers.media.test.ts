@@ -353,6 +353,29 @@ test('[REM-02 / REG-05] Non-admin cannot bypass foreign DRAFT protection by omit
       })
     );
     assert.equal(adminNoCtx.statusCode, 200);
+
+    // Non-admin with full finances view cannot fetch unbound ocr-cache/ or receipts/ without contextType
+    const managerNoCtxOcr = await invokeHttpHandler(
+      mediaHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/media',
+        queryStringParameters: { s3Key: 'ocr-cache/documents/dev/u_other/secret_draft.pdf.ocr.json' },
+        user: { userId: 'manager-1' }
+      })
+    );
+    assert.equal(managerNoCtxOcr.statusCode, 403);
+
+    const managerNoCtxReceipt = await invokeHttpHandler(
+      mediaHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/media',
+        queryStringParameters: { s3Key: 'receipts/dev/legacy_draft.pdf' },
+        user: { userId: 'manager-1' }
+      })
+    );
+    assert.equal(managerNoCtxReceipt.statusCode, 403);
   } finally {
     env.restore();
   }

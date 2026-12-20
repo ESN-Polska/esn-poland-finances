@@ -499,6 +499,52 @@ test('[REG-02 / REG-03 / REG-04 / REM-03 / REM-10.1] FINANCES.EXPORT & partial s
       })
     );
     assert.equal(subledgerForeignKey.statusCode, 403);
+
+    // 6. Non-admin Manager cannot OCR an unbound foreign DRAFT key, and traversal / closed-year fiscal OCR are blocked
+    const foreignDraftKey = `documents/dev/u_${otherTag}/foreign_draft.png`;
+    env.s3Objects.set(foreignDraftKey, 'img');
+    const managerUnboundOcr = await invokeHttpHandler(
+      accountingDocsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/accounting-documents/ocr',
+        pathParameters: { id: 'ocr' },
+        user: { userId: 'manager-1' },
+        body: { s3Key: foreignDraftKey }
+      })
+    );
+    assert.equal(managerUnboundOcr.statusCode, 403);
+
+    const traversalOcr = await invokeHttpHandler(
+      accountingDocsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/accounting-documents/ocr',
+        pathParameters: { id: 'ocr' },
+        user: { userId: 'admin-1' },
+        body: { s3Key: 'documents/dev/../prod/secret.pdf' }
+      })
+    );
+    assert.equal(traversalOcr.statusCode, 403);
+
+    const closedFiscalKey = `documents/dev/u_${otherTag}/closed_fiscal_2025.png`;
+    env.s3Objects.set(closedFiscalKey, 'img');
+    env.seedTable(TEST_TABLES.fiscalReports, [
+      { id: 'fisc_2025_12', year: 2025, month: 12, reportAttachment: { fileId: 'f-cl', fileName: 'closed.png', s3Key: closedFiscalKey } }
+    ]);
+    const textractCallsBefore = env.textractCalls.length;
+    const closedFiscalOcr = await invokeHttpHandler(
+      accountingDocsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/accounting-documents/ocr',
+        pathParameters: { id: 'ocr' },
+        user: { userId: 'fin-user' },
+        body: { fiscalReportId: 'fisc_2025_12', s3Key: closedFiscalKey, forceRefresh: true }
+      })
+    );
+    assert.equal(closedFiscalOcr.statusCode, 403);
+    assert.equal(env.textractCalls.length, textractCallsBefore);
   } finally {
     env.restore();
   }

@@ -647,6 +647,67 @@ test('[REM-08 / Bonus S3] Guest invitation validates email & normalizes UTC expi
       })
     );
     assert.equal(evilClosedYear.statusCode, 403);
+
+    // 5. Clearing guest invitation expiresAt via PUT /configurations is rejected (400)
+    const guestsView = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/configurations',
+        user: { userId: 'guests-user' }
+      })
+    );
+    const clearedExpiry = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/configurations',
+        user: { userId: 'guests-user' },
+        body: {
+          ...guestsView.body,
+          updatedAt: cfg.updatedAt,
+          guestInvitations: [
+            {
+              id: 'inv-1',
+              guestName: 'No Expiry Guest',
+              guestEmail: 'noexp@example.com',
+              purpose: 'Talk',
+              status: 'ACTIVE',
+              expiresAt: ''
+            }
+          ]
+        }
+      })
+    );
+    assert.equal(clearedExpiry.statusCode, 400);
+    assert.ok(String(clearedExpiry.body.message || '').includes('guestInvitations.expiresAt'));
+
+    // 6. Reactivating a USED single-use guest invitation back to ACTIVE via PUT /configurations is rejected (400)
+    const reactivateUsed = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/configurations',
+        user: { userId: 'guests-user' },
+        body: {
+          ...guestsView.body,
+          updatedAt: cfg.updatedAt,
+          guestInvitations: [
+            {
+              id: 'inv-used',
+              guestName: 'Guest Used',
+              guestEmail: 'used@example.com',
+              purpose: 'Used Event',
+              status: 'ACTIVE',
+              isMultiUse: false,
+              expiresAt: '2099-01-01T00:00:00.000Z'
+            }
+          ]
+        }
+      })
+    );
+    assert.equal(reactivateUsed.statusCode, 400);
+    assert.ok(String(reactivateUsed.body.message || '').includes('reactivate'));
   } finally {
     env.restore();
   }
