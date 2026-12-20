@@ -101,14 +101,14 @@ export class HomePage implements OnInit, OnDestroy {
   public openTermsOfService(): void {
     const url = this.app.configurations?.termsOfServiceURL;
     if (url) {
-      window.open(url, '_blank', 'noopener');
+      window.open(url, '_blank', 'noopener,noreferrer');
     }
   }
 
   public openPrivacyPolicy(): void {
     const url = this.app.configurations?.privacyPolicyURL;
     if (url) {
-      window.open(url, '_blank', 'noopener');
+      window.open(url, '_blank', 'noopener,noreferrer');
     }
   }
 
@@ -262,7 +262,7 @@ export class HomePage implements OnInit, OnDestroy {
       this.accessedUsers = allUsers
         .filter(u => !!(u.lastAccessedAt || u.lastLoginAt))
         .map(u => {
-          if (this.app.configurations) {
+          if (this.app.configurations && ((this.app.configurations as any)?._hasRoleDefinitions || u.isGuest)) {
             User.applyConfigurationPermissions(u, this.app.configurations);
           }
           return u;
@@ -395,7 +395,11 @@ export class HomePage implements OnInit, OnDestroy {
     try {
       const saved = await this.configurationsService.update(updated);
       this.app.configurations = saved;
-      if (this.app.currentUser && !this.app.isImpersonating) {
+      if (
+        this.app.currentUser &&
+        !this.app.isImpersonating &&
+        ((this.app.configurations as any)?._hasRoleDefinitions || this.app.currentUser.isGuest)
+      ) {
         User.applyConfigurationPermissions(this.app.currentUser, this.app.configurations);
       }
     } catch (err) {

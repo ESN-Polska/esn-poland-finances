@@ -1025,7 +1025,7 @@
     "RESTORE_BUTTON": "Restore",
     "CANNOT_SUSPEND_ADMIN": "Administrators cannot be suspended.",
     "USER_NOT_REGISTERED": "Hasn't logged in yet",
-    "SUSPEND_USER_MANUALLY_MSG": "Enter the ESN Accounts username to suspend their access.",
+    "SUSPEND_USER_MANUALLY_MSG": "Enter the ESN Accounts User ID to suspend their access.",
     "VIEW_PROFILE": "View profile",
     "USER_DETAILS": {
       "TITLE": "User details",
@@ -1141,7 +1141,7 @@
     "ROLE_NAME": "Role name",
     "ROLE_USERS": "Assigned users",
     "ROLE_USERS_I": "Users explicitly granted this custom role.",
-    "ROLE_USERS_PLACEHOLDER": "Enter one username per line",
+    "ROLE_USERS_PLACEHOLDER": "Enter one User ID per line",
     "PASTE_USERNAMES": "Batch edit",
     "LIST_VIEW": "Interactive list",
     "OAUTH_ROLES": "ESN Accounts roles",

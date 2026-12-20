@@ -1076,7 +1076,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
             lastLoginAt: ''
           });
           (syntheticUser as any).isUnregistered = true;
-          if (this.configurations) {
+          if (this.configurations && ((this.configurations as any)?._hasRoleDefinitions || syntheticUser.isGuest)) {
             User.applyConfigurationPermissions(syntheticUser, this.configurations);
           }
           list.push(syntheticUser);
@@ -1151,7 +1151,9 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
       if (adminIds.has((user.userId || '').toLowerCase())) {
         return true;
       }
-      User.applyConfigurationPermissions(user, this.configurations);
+      if ((this.configurations as any)?._hasRoleDefinitions) {
+        User.applyConfigurationPermissions(user, this.configurations);
+      }
       if (user.isAdministrator) return true;
     }
     return false;
@@ -1577,7 +1579,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
 
   testDelegationSheetURL(): void {
     if (this.configurations?.delegationSettlementSheetURL) {
-      window.open(this.configurations.delegationSettlementSheetURL, '_blank');
+      window.open(this.configurations.delegationSettlementSheetURL, '_blank', 'noopener,noreferrer');
     }
   }
 
@@ -1671,7 +1673,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
 
   testDelegationInstructionsURL(): void {
     if (this.configurations?.delegationInstructionsURL) {
-      window.open(this.configurations.delegationInstructionsURL, '_blank');
+      window.open(this.configurations.delegationInstructionsURL, '_blank', 'noopener,noreferrer');
     }
   }
 
@@ -1928,7 +1930,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
 
   testTermsOfServiceURL(): void {
     if (this.configurations?.termsOfServiceURL) {
-      window.open(this.configurations.termsOfServiceURL, '_blank');
+      window.open(this.configurations.termsOfServiceURL, '_blank', 'noopener,noreferrer');
     }
   }
 
@@ -2022,7 +2024,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
 
   testPrivacyPolicyURL(): void {
     if (this.configurations?.privacyPolicyURL) {
-      window.open(this.configurations.privacyPolicyURL, '_blank');
+      window.open(this.configurations.privacyPolicyURL, '_blank', 'noopener,noreferrer');
     }
   }
 
