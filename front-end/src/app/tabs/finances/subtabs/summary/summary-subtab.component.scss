@@ -704,6 +704,12 @@ body.dark {
   }
 }
 
+.summaryExportsGrid {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
 .cashflowExportCard {
   background: var(--ion-card-background, #ffffff);
   border: 1px solid var(--ion-color-step-150, #e2e8f0);
@@ -737,6 +743,11 @@ body.dark {
         font-size: 1.2rem;
         flex-shrink: 0;
         margin-top: 2px;
+
+        &.zipIconBox {
+          background: rgba(99, 102, 241, 0.12);
+          color: #4f46e5;
+        }
       }
 
       .cashflowTitleRow {
@@ -842,6 +853,11 @@ body.dark {
 
 :host-context(body.dark),
 body.dark {
+  .cashflowExportCard .cashflowExportHeader .cashflowTitleWrap .cashflowIconBox.zipIconBox {
+    background: rgba(129, 140, 248, 0.18);
+    color: #a5b4fc;
+  }
+
   .cashflowExportCard .cashflowExportControls .cashflowDateField .dateInputBox {
     input[type='date'],
     select {

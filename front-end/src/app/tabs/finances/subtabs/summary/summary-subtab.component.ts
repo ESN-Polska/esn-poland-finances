@@ -1,5 +1,5 @@
 import { Component, OnInit, OnDestroy, inject } from '@angular/core';
-import { ToastController, AlertController, LoadingController } from '@ionic/angular';
+import { ToastController, AlertController, LoadingController, ModalController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 import { FinancesStateService } from '../../../../services/finances-state.service';
@@ -21,6 +21,7 @@ import { exportFinancesTableToCsv, exportFinancesTableToPdf } from '../../utils/
 import { downloadXlsxFile } from '../budget/budget-xlsx-export.util';
 import { BudgetExportLanguage } from '../budget/budget-export.util';
 import { loadAndGenerateFullCashflowXlsx } from '../../utils/cashflow-xlsx-loader.util';
+import { DocumentsZipExportModalComponent } from '../../modals/documents-zip-export-modal/documents-zip-export-modal.component';
 
 @Component({
   selector: 'app-summary-subtab',
@@ -36,6 +37,7 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
   private toastCtrl = inject(ToastController);
   private alertCtrl = inject(AlertController);
   private loadingCtrl = inject(LoadingController);
+  private modalCtrl = inject(ModalController);
   private translate = inject(TranslateService);
 
   loading: boolean = true;
@@ -615,5 +617,18 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
     } finally {
       this.isExportingCashflow = false;
     }
+  }
+
+  async openDocumentsZipExportModal(): Promise<void> {
+    if (!this.stateService.canExport) return;
+    const langCode = (this.cashflowExportLanguage || this.resolveDefaultExportLanguage()).toLowerCase();
+    const modal = await this.modalCtrl.create({
+      component: DocumentsZipExportModalComponent,
+      componentProps: {
+        year: this.stateService.activeYear,
+        defaultLang: langCode.startsWith('en') ? 'en' : 'pl'
+      }
+    });
+    await modal.present();
   }
 }

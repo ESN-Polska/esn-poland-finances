@@ -11,6 +11,7 @@ import { FinancesPage } from './finances.page';
 
 // Modals
 import { BudgetExportModalComponent } from './modals/budget-export-modal/budget-export-modal.component';
+import { DocumentsZipExportModalComponent } from './modals/documents-zip-export-modal/documents-zip-export-modal.component';
 import { AmendmentModalComponent } from './modals/amendment-modal/amendment-modal.component';
 import { AmendmentRemovalModalComponent } from './modals/amendment-removal-modal/amendment-removal-modal.component';
 import { BudgetLineModalComponent } from './modals/budget-line-modal/budget-line-modal.component';
@@ -68,6 +69,7 @@ import { ProtectedAttachmentDirective } from '../../common/protected-attachment.
   declarations: [
     FinancesPage,
     BudgetExportModalComponent,
+    DocumentsZipExportModalComponent,
     AmendmentModalComponent,
     AmendmentRemovalModalComponent,
     BudgetLineModalComponent,
