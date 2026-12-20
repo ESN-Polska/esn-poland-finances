@@ -15,6 +15,116 @@ function normalizeHandle(val: unknown): string {
   return String(val || '').replace(/^@+/, '').trim().toLowerCase();
 }
 
+const UUID_HANDLE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isUuidHandle(val: unknown): boolean {
+  return UUID_HANDLE_RE.test(normalizeHandle(val));
+}
+
+export interface ViewerIdentityCandidate {
+  userId?: string;
+  nickname?: string;
+  preferredUsername?: string;
+  isGuest?: boolean;
+}
+
+/**
+ * Resolves entered sub-budget viewer handles to immutable `userId` (OIDC `sub`) values
+ * when a unique existing non-guest user matches `userId`, `nickname`, or `preferredUsername`.
+ * Unregistered (not-yet-logged-in) nicknames are preserved as pending handles until first login.
+ */
+export function resolveViewerHandlesToUserIds(
+  handles: string[],
+  users: ViewerIdentityCandidate[]
+): string[] {
+  const nonGuestUsers = (users || []).filter(
+    (u) => u && !u.isGuest && normalizeHandle(u.userId) && !normalizeHandle(u.userId).startsWith('guest_')
+  );
+
+  const byUserId = new Set<string>();
+  const byAlias = new Map<string, Set<string>>();
+  for (const u of nonGuestUsers) {
+    const uid = normalizeHandle(u.userId);
+    byUserId.add(uid);
+    for (const alias of [u.nickname, u.preferredUsername]) {
+      const cleanAlias = normalizeHandle(alias);
+      if (!cleanAlias || isUuidHandle(cleanAlias)) continue;
+      if (!byAlias.has(cleanAlias)) byAlias.set(cleanAlias, new Set<string>());
+      byAlias.get(cleanAlias)!.add(uid);
+    }
+  }
+
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of handles || []) {
+    const handle = normalizeHandle(raw);
+    if (!handle) continue;
+    let resolved = handle;
+    if (!byUserId.has(handle) && !isUuidHandle(handle)) {
+      const matches = byAlias.get(handle);
+      if (matches && matches.size === 1) {
+        resolved = Array.from(matches)[0];
+      }
+    }
+    if (!seen.has(resolved)) {
+      seen.add(resolved);
+      out.push(resolved);
+    }
+  }
+  return out;
+}
+
+/**
+ * Replaces pending non-UUID nickname entries in `viewerUsernames` with the user's immutable `userId`
+ * on first-time login. Never modifies existing UUID entries and never applies to guest accounts.
+ */
+export function replacePendingNicknameWithUserId(
+  handles: string[] | undefined,
+  user: {
+    userId?: string;
+    isGuest?: boolean;
+    aliases: Array<string | undefined | null>;
+  }
+): { changed: boolean; next: string[] } {
+  const rawHandles = Array.isArray(handles) ? handles : [];
+  const targetUserId = normalizeHandle(user?.userId);
+  if (!rawHandles.length || !targetUserId || user?.isGuest || targetUserId.startsWith('guest_')) {
+    return { changed: false, next: rawHandles };
+  }
+
+  const aliasSet = new Set(
+    (user.aliases || [])
+      .map(normalizeHandle)
+      .filter((a) => Boolean(a) && !isUuidHandle(a) && a !== targetUserId)
+  );
+  if (aliasSet.size === 0) {
+    return { changed: false, next: rawHandles };
+  }
+
+  let changed = false;
+  const next: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of rawHandles) {
+    const clean = normalizeHandle(raw);
+    if (!clean) {
+      changed = true;
+      continue;
+    }
+    let finalVal = clean;
+    if (!isUuidHandle(clean) && aliasSet.has(clean)) {
+      finalVal = targetUserId;
+      changed = true;
+    }
+    if (!seen.has(finalVal)) {
+      seen.add(finalVal);
+      next.push(finalVal);
+    } else if (finalVal === targetUserId) {
+      changed = true;
+    }
+  }
+  return { changed, next };
+}
+
 export function getUserRoleList(user: User): string[] {
   const raw =
     user.extendedRoles && user.extendedRoles.length > 0 ? user.extendedRoles : user.roles || [];

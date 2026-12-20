@@ -36,6 +36,7 @@ import {
   filterAccessiblePortalMeetings,
   isSubBudgetVisibleInPortal,
   resolveAccessibleSections,
+  resolveViewerHandlesToUserIds,
   userHasSectionAccess,
   userHasSubBudgetAccess
 } from '../services/assignedBudgetsAccess';
@@ -82,7 +83,8 @@ const DDB_TABLES = {
   transactions: process.env.DDB_TABLE_cashflow_transactions || `${PROJECT}-${STAGE}-cashflow_transactions`,
   budgets: process.env.DDB_TABLE_annual_budgets || `${PROJECT}-${STAGE}-annual_budgets`,
   fiscalReports: process.env.DDB_TABLE_fiscal_reports || `${PROJECT}-${STAGE}-fiscal_reports`,
-  configurations: process.env.DDB_TABLE_configurations
+  configurations: process.env.DDB_TABLE_configurations,
+  users: process.env.DDB_TABLE_users
 };
 
 const ddb = new DynamoDB();
@@ -1891,7 +1893,21 @@ class FinancialSubledgersRC extends ResourceController {
       }
 
       if (meetingObj.viewerUsernames && meetingObj.viewerUsernames.length > 0) {
-        record.viewerUsernames = meetingObj.viewerUsernames;
+        let resolvedViewers = meetingObj.viewerUsernames;
+        if (DDB_TABLES.users) {
+          try {
+            const rawUsers = await ddb.scan({
+              TableName: DDB_TABLES.users,
+              ProjectionExpression: 'userId, nickname, preferredUsername, isGuest'
+            });
+            if (Array.isArray(rawUsers) && rawUsers.length > 0) {
+              resolvedViewers = resolveViewerHandlesToUserIds(meetingObj.viewerUsernames, rawUsers);
+            }
+          } catch (err) {
+            console.warn('Failed to resolve sub-budget viewer handles to userIds, keeping provided values', err);
+          }
+        }
+        record.viewerUsernames = resolvedViewers;
       } else {
         delete record.viewerUsernames;
       }

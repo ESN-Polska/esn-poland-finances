@@ -26,6 +26,7 @@ import {
   isUserLockedOut
 } from '../services/controllerAuth';
 import { generateGuestToken, verifyGuestTokenHash } from '../services/guestToken';
+import { isUuidHandle, resolveViewerHandlesToUserIds } from '../services/assignedBudgetsAccess';
 import { invalidateBudgetExecutionCacheForAllYears } from '../services/budgetExecutionCache';
 import { getDdbRecordOrNull, toPlainObject } from '../utils/ddbHelpers';
 import { clearFlagsForYear } from '../utils/flagUpdate';
@@ -439,6 +440,8 @@ class ConfigurationsRC extends ResourceController {
       updatedAt: newUpdatedAt
     });
 
+    await this.resolveConfigUserHandlesToUserIds(newConfigurations);
+
     const errors = newConfigurations.validate();
     if (errors.length) {
       this.returnStatusCode = 400;
@@ -560,6 +563,45 @@ class ConfigurationsRC extends ResourceController {
 
     this.configurations = newConfigurations;
     return this.sanitizeConfigurationsForResponse(this.configurations);
+  }
+
+  /**
+   * Resolves non-UUID nickname / preferredUsername handles in configuration user-ID lists
+   * to immutable `userId` (OIDC `sub`) values when a unique existing non-guest user matches.
+   * Never performs first-login TOFU binding for privileged roles or blocklists.
+   */
+  private async resolveConfigUserHandlesToUserIds(cfg: Configurations): Promise<void> {
+    if (!DDB_TABLES.users) return;
+    const allLists: string[][] = [
+      cfg.administratorsIds || [],
+      cfg.managersIds || [],
+      cfg.auditorsIds || [],
+      cfg.blockedUserIds || [],
+      ...(cfg.customRoles || []).map(role => role.userIds || [])
+    ];
+    const hasNonUuidHandle = allLists.some(list => list.some(id => id && !isUuidHandle(id)));
+    if (!hasNonUuidHandle) return;
+
+    try {
+      const rawUsers = await ddb.scan({
+        TableName: DDB_TABLES.users,
+        ProjectionExpression: 'userId, nickname, preferredUsername, isGuest'
+      });
+      if (!Array.isArray(rawUsers) || rawUsers.length === 0) return;
+
+      cfg.administratorsIds = resolveViewerHandlesToUserIds(cfg.administratorsIds || [], rawUsers);
+      cfg.managersIds = resolveViewerHandlesToUserIds(cfg.managersIds || [], rawUsers);
+      cfg.auditorsIds = resolveViewerHandlesToUserIds(cfg.auditorsIds || [], rawUsers);
+      cfg.blockedUserIds = resolveViewerHandlesToUserIds(cfg.blockedUserIds || [], rawUsers);
+      if (Array.isArray(cfg.customRoles)) {
+        cfg.customRoles = cfg.customRoles.map(role => ({
+          ...role,
+          userIds: resolveViewerHandlesToUserIds(role.userIds || [], rawUsers)
+        }));
+      }
+    } catch (err) {
+      this.logger?.warn?.('Failed to resolve configuration user handles to userIds, keeping provided values', err);
+    }
   }
 
   private assertValidIncomingClosedYearS3Keys(

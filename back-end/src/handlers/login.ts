@@ -12,6 +12,7 @@ import {
 import { getDdbRecordOrNull, isDdbNotFoundError, toPlainObject } from '../utils/ddbHelpers';
 import { DEFAULT_JWT_EXPIRE_TIME, signAppJwt } from '../services/jwtAuth';
 import { verifyGuestTokenHash } from '../services/guestToken';
+import { replacePendingNicknameWithUserId } from '../services/assignedBudgetsAccess';
 
 const OAUTH_TOKEN_URL = 'https://accounts.esn.org/oauth/token';
 const OAUTH_USERINFO_URL = 'https://accounts.esn.org/oauth/v2/userinfo';
@@ -50,7 +51,8 @@ function buildJwtUserClaims(user: User): Record<string, any> {
 
 const DDB_TABLES = {
   configurations: process.env.DDB_TABLE_configurations,
-  users: process.env.DDB_TABLE_users
+  users: process.env.DDB_TABLE_users,
+  subledgers: process.env.DDB_TABLE_financial_subledgers
 };
 const ddb = new DynamoDB();
 const s3 = new S3();
@@ -536,6 +538,19 @@ class Login extends ResourceController {
       }
     }
 
+    // One-time TOFU binding: only on a brand-new user's very first login, replace any pending
+    // non-UUID nickname entries in sub-budget viewerUsernames with their immutable OIDC sub (userId).
+    if (!existingUserRecord && !user.isGuest) {
+      await this.resolvePendingSubBudgetViewers(user, [
+        user.nickname,
+        user.preferredUsername,
+        userInfo.nickname,
+        userInfo.preferred_username,
+        userInfo.username,
+        userInfo.legacy_sub
+      ]);
+    }
+
     const userData = toPlainObject(user);
     const minIatEpoch = existingUserRecord?.tokensValidAfter
       ? Math.floor(new Date(existingUserRecord.tokensValidAfter).getTime() / 1000)
@@ -749,6 +764,66 @@ class Login extends ResourceController {
         Location: `${appURL}/auth#token=${encodeURIComponent(token)}`
       }
     });
+  }
+
+  private async resolvePendingSubBudgetViewers(
+    user: User,
+    rawAliases: Array<unknown>
+  ): Promise<void> {
+    if (!DDB_TABLES.subledgers || !user?.userId || user.isGuest) return;
+    const aliases = rawAliases
+      .map(v => (typeof v === 'string' ? v.trim() : ''))
+      .filter(Boolean);
+    if (aliases.length === 0) return;
+
+    try {
+      const meetings = await ddb.scan({
+        TableName: DDB_TABLES.subledgers,
+        FilterExpression: 'subledgerType = :tp AND attribute_exists(viewerUsernames)',
+        ExpressionAttributeValues: { ':tp': 'meetings' },
+        ProjectionExpression: 'id, viewerUsernames'
+      });
+      if (!Array.isArray(meetings) || meetings.length === 0) return;
+
+      const nowIso = new Date().toISOString();
+      for (const item of meetings) {
+        if (!item?.id || !Array.isArray(item.viewerUsernames) || item.viewerUsernames.length === 0) continue;
+        const { changed, next } = replacePendingNicknameWithUserId(item.viewerUsernames, {
+          userId: user.userId,
+          isGuest: user.isGuest,
+          aliases
+        });
+        if (!changed) continue;
+        try {
+          await ddb.update({
+            TableName: DDB_TABLES.subledgers,
+            Key: { id: item.id },
+            UpdateExpression: 'SET viewerUsernames = :next, updatedAt = :now',
+            ConditionExpression: 'attribute_exists(id) AND viewerUsernames = :expected',
+            ExpressionAttributeValues: {
+              ':next': next,
+              ':expected': item.viewerUsernames,
+              ':now': nowIso
+            }
+          });
+          this.logger.info('Resolved pending sub-budget viewer nickname to userId on first login', {
+            subBudgetId: item.id,
+            userId: user.userId
+          });
+        } catch (condErr: any) {
+          this.logger.warn('Skipped concurrent sub-budget viewer nickname update on first login', {
+            subBudgetId: item.id,
+            userId: user.userId,
+            err: condErr?.message || condErr
+          });
+        }
+      }
+    } catch (err: any) {
+      this.logger.warn('Failed to resolve pending sub-budget viewer nicknames on first login', {
+        userId: user.userId,
+        err: err?.message || err
+      });
+    }
   }
 
   private async loadOrInitConfigurations(firstAdminId: string): Promise<Configurations> {
