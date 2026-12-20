@@ -64,19 +64,19 @@ export function inboxItemContainsS3Key(item: any, s3Key: string): boolean {
 
 export function subledgerContainsS3Key(item: any, s3Key: string): boolean {
   if (!item || !s3Key) return false;
-  if (item.delegationFormAttachment?.s3Key === s3Key) return true;
+  if (item.delegationFormAttachment?.s3Key === s3Key || item.delegationFormAttachment?.ocrS3Key === s3Key) return true;
   for (const att of item.ticketAttachments || []) {
-    if (att?.s3Key === s3Key) return true;
+    if (att?.s3Key === s3Key || att?.ocrS3Key === s3Key) return true;
   }
   for (const att of item.otherReceipts || []) {
-    if (att?.s3Key === s3Key) return true;
+    if (att?.s3Key === s3Key || att?.ocrS3Key === s3Key) return true;
   }
   for (const att of item.attachments || []) {
-    if (att?.s3Key === s3Key) return true;
+    if (att?.s3Key === s3Key || att?.ocrS3Key === s3Key) return true;
   }
   for (const m of item.months || []) {
-    if (m?.plnStatementAttachment?.s3Key === s3Key) return true;
-    if (m?.eurStatementAttachment?.s3Key === s3Key) return true;
+    if (m?.plnStatementAttachment?.s3Key === s3Key || m?.plnStatementAttachment?.ocrS3Key === s3Key) return true;
+    if (m?.eurStatementAttachment?.s3Key === s3Key || m?.eurStatementAttachment?.ocrS3Key === s3Key) return true;
   }
   return false;
 }

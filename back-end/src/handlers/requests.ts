@@ -8,7 +8,8 @@ import {
   Configurations,
   EmailTemplates,
   EmailTemplateTypes,
-  formatSenderName
+  formatSenderName,
+  isGuestInvitationExpired
 } from '../models/configurations.model';
 import { resolveUserNotificationEmail, User } from '../models/user.model';
 import { isEmailInBlockList } from './sesNotifications';
@@ -280,12 +281,16 @@ class RequestsHandler extends ResourceController {
   ): void {
     const incomingKeys = this.extractAllS3KeysFromPayload(payload);
     for (const key of incomingKeys) {
-      if (key.includes('..') || key.includes('\\') || !key.startsWith(`documents/${STAGE}/`)) {
+      if (key.includes('..') || key.includes('\\')) {
         this.returnStatusCode = 403;
         throw new HandledError('Invalid or unauthorized attachment key');
       }
       if (existingRaw && requestContainsS3Key(existingRaw, key)) {
         continue;
+      }
+      if (!key.startsWith(`documents/${STAGE}/`)) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Invalid or unauthorized attachment key');
       }
       if (!allowAnyManagedKey && !isS3KeyUploadedByUser(key, STAGE, user.userId)) {
         this.returnStatusCode = 403;
@@ -350,7 +355,7 @@ class RequestsHandler extends ResourceController {
 
     const previewRequest = new FinancialRequest(body);
     if (user.isGuest) {
-      await this.assertActiveGuestSubmission(user, previewRequest, status === 'SUBMITTED');
+      await this.assertActiveGuestSubmission(user, previewRequest, true);
       if (status === 'DRAFT') {
         await this.assertGuestDraftLimit(user);
       }
@@ -419,10 +424,14 @@ class RequestsHandler extends ResourceController {
     this.clearUnusedEurBankFields(request);
 
     if (status === 'SUBMITTED') {
+      const initialRequestId = request.requestId;
       if (user.isGuest && user.guestInvitationId) {
-        await this.markGuestInvitationUsed(user.guestInvitationId, request.requestId);
+        await this.markGuestInvitationUsed(user.guestInvitationId, initialRequestId);
       }
       await this.putNumberedRequestWithRetry(request, year);
+      if (user.isGuest && user.guestInvitationId && request.requestId !== initialRequestId) {
+        await this.syncGuestInvitationSubmittedRequestId(user.guestInvitationId, request.requestId);
+      }
     } else {
       await ddb.put({
         TableName: DDB_TABLES.requests,
@@ -583,7 +592,7 @@ class RequestsHandler extends ResourceController {
       }
     }
 
-    this.assertValidIncomingS3Keys(updates, user, raw, canManage || isAuthorizedPayout);
+    this.assertValidIncomingS3Keys(updates, user, raw, user.isAdministrator || user.isManager);
 
     if (user.isGuest) {
       const guestPreview = new FinancialRequest({
@@ -759,14 +768,19 @@ class RequestsHandler extends ResourceController {
     }
 
     if (isTransitioningFromDraftToSubmitted) {
-      if (user.isGuest && (user.guestInvitationId || existing.guestInvitationId)) {
-        await this.markGuestInvitationUsed(user.guestInvitationId || existing.guestInvitationId!, updated.requestId);
+      const guestInvId = user.guestInvitationId || existing.guestInvitationId;
+      const initialRequestId = updated.requestId;
+      if (user.isGuest && guestInvId) {
+        await this.markGuestInvitationUsed(guestInvId, initialRequestId);
       }
       await this.putNumberedRequestWithRetry(updated, targetYear, async (u) => {
         if (configsCacheForThread) {
           u.threadEmailSubject = resolveRequestThreadSubject(u, u.preferredLanguage || 'pl', configsCacheForThread);
         }
       });
+      if (user.isGuest && guestInvId && updated.requestId !== initialRequestId) {
+        await this.syncGuestInvitationSubmittedRequestId(guestInvId, updated.requestId);
+      }
     } else {
       await ddb.put({
         TableName: DDB_TABLES.requests,
@@ -984,7 +998,7 @@ class RequestsHandler extends ResourceController {
     if (invitation.status === 'REVOKED') {
       throw new HandledError('This guest invitation has been revoked');
     }
-    if (invitation.status === 'EXPIRED' || (invitation.expiresAt && invitation.expiresAt < new Date().toISOString())) {
+    if (isGuestInvitationExpired(invitation)) {
       throw new HandledError('This guest invitation has expired');
     }
     if (enforceSingleUse && invitation.status === 'USED' && !invitation.isMultiUse) {
@@ -1046,7 +1060,7 @@ class RequestsHandler extends ResourceController {
         this.returnStatusCode = 403;
         throw new HandledError('Invalid guest invitation link');
       }
-      if (invite.status === 'REVOKED' || invite.status === 'EXPIRED') {
+      if (invite.status === 'REVOKED' || isGuestInvitationExpired(invite)) {
         this.returnStatusCode = 403;
         throw new HandledError('Guest invitation is no longer active');
       }
@@ -1086,6 +1100,37 @@ class RequestsHandler extends ResourceController {
           throw new HandledError('Concurrent guest invitation update detected, please retry');
         }
         throw err;
+      }
+    }
+  }
+
+  private async syncGuestInvitationSubmittedRequestId(guestInvitationId: string, finalRequestId: string): Promise<void> {
+    if (!DDB_TABLES.configurations || !guestInvitationId || !finalRequestId) return;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const data = await ddb.get({ TableName: DDB_TABLES.configurations, Key: { PK: Configurations.PK } }).catch(() => null);
+      if (!data) return;
+      const configurations = new Configurations(data);
+      const expectedUpdatedAt = configurations.updatedAt;
+      const invite = (configurations.guestInvitations || []).find(inv => inv.id === guestInvitationId);
+      if (!invite || invite.submittedRequestId === finalRequestId) return;
+      invite.submittedRequestId = finalRequestId;
+      configurations.updatedAt = new Date().toISOString();
+      const putParams: any = {
+        TableName: DDB_TABLES.configurations,
+        Item: toPlainObject(configurations)
+      };
+      if (expectedUpdatedAt) {
+        putParams.ConditionExpression = '#u = :expectedUpdatedAt';
+        putParams.ExpressionAttributeNames = { '#u': 'updatedAt' };
+        putParams.ExpressionAttributeValues = { ':expectedUpdatedAt': expectedUpdatedAt };
+      }
+      try {
+        await ddb.put(putParams);
+        return;
+      } catch (err: any) {
+        const isConflict =
+          err?.name === 'ConditionalCheckFailedException' || String(err).includes('ConditionalCheckFailed');
+        if (!isConflict) return;
       }
     }
   }
@@ -1268,6 +1313,21 @@ class RequestsHandler extends ResourceController {
         }
         if (origGross !== undefined && origVat !== undefined && origVat > origGross) {
           throw new HandledError('VAT amount cannot exceed gross amount');
+        }
+        const exchangeRate = parseOptionalFiniteNumber(doc?.exchangeRate, 'document.exchangeRate');
+        if (
+          effectiveRequestType === 'INVOICE_REIMBURSEMENT' &&
+          origGross !== undefined &&
+          exchangeRate !== undefined &&
+          exchangeRate > 0 &&
+          gross !== undefined
+        ) {
+          const expectedGross = Math.round(origGross * exchangeRate * 100) / 100;
+          const tolerance = Math.max(0.05, expectedGross * 0.01);
+          if (Math.abs(gross - expectedGross) > tolerance) {
+            this.returnStatusCode = 400;
+            throw new HandledError('Document gross amount does not match originalAmount * exchangeRate');
+          }
         }
       }
     }

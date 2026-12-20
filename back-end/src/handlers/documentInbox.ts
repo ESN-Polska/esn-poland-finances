@@ -189,7 +189,7 @@ class DocumentInboxRC extends ResourceController {
         throw new HandledError('Forbidden - invalid OCR cache s3Key');
       }
       const isSameOcrAsExisting = Boolean(existingOcrKey && existingOcrKey === incomingOcrKey);
-      if (incomingKey && !isSameOcrAsExisting && incomingOcrKey !== buildOcrCacheKey(incomingKey)) {
+      if (!isSameOcrAsExisting && (!incomingKey || incomingOcrKey !== buildOcrCacheKey(incomingKey))) {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden - OCR cache s3Key does not match attachment s3Key');
       }

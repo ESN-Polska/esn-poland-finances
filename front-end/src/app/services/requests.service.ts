@@ -558,9 +558,7 @@ export class RequestsService {
     const isSelf =
       !!currentUser &&
       (currentUser.userId?.toLowerCase() === cleanTarget ||
-        currentUser.nickname?.toLowerCase() === cleanTarget ||
-        currentUser.preferredUsername?.toLowerCase() === cleanTarget ||
-        currentUser.email?.toLowerCase() === cleanTarget);
+        (!currentUser.isGuest && currentUser.email?.toLowerCase() === cleanTarget));
 
     const canViewAll = this.canViewAllRequests(currentUser);
 

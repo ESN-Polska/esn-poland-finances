@@ -164,12 +164,12 @@ export class RequestReviewPage implements OnInit {
       extendedRoles: this.request.extendedRoles || []
     });
 
-    const candidateIds = [seedUser.userId, seedUser.nickname, seedUser.preferredUsername]
-      .filter(Boolean)
-      .map(id => id.replace(/^@+/, '').trim().toLowerCase());
-    const isSuspended = (this.appService.configurations?.blockedUserIds || []).some(id =>
-      candidateIds.includes(String(id || '').replace(/^@+/, '').trim().toLowerCase())
-    );
+    const targetUserId = String(seedUser.userId || '').replace(/^@+/, '').trim().toLowerCase();
+    const isSuspended =
+      Boolean(targetUserId) &&
+      (this.appService.configurations?.blockedUserIds || []).some(
+        id => String(id || '').replace(/^@+/, '').trim().toLowerCase() === targetUserId
+      );
 
     const modal = await this.modalCtrl.create({
       component: UserDetailsModalComponent,
