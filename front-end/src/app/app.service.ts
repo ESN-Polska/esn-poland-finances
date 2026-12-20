@@ -1480,17 +1480,14 @@ export class AppService {
 
   private generateRandomString(length = 64): string {
     const charset = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~';
+    if (typeof window === 'undefined' || !window.crypto || typeof window.crypto.getRandomValues !== 'function') {
+      throw new Error('Cryptographically secure random number generator is unavailable');
+    }
+    const randomValues = new Uint8Array(length);
+    window.crypto.getRandomValues(randomValues);
     let result = '';
-    if (typeof window !== 'undefined' && window.crypto && typeof window.crypto.getRandomValues === 'function') {
-      const randomValues = new Uint8Array(length);
-      window.crypto.getRandomValues(randomValues);
-      for (let i = 0; i < length; i++) {
-        result += charset[randomValues[i] % charset.length];
-      }
-    } else {
-      for (let i = 0; i < length; i++) {
-        result += charset[Math.floor(Math.random() * charset.length)];
-      }
+    for (let i = 0; i < length; i++) {
+      result += charset[randomValues[i] % charset.length];
     }
     return result;
   }
