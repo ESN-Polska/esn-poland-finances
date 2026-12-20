@@ -11,7 +11,7 @@
         color="primary"
         fill="solid"
         (click)="export()"
-        [disabled]="!selectedItems.length || !isSenderAccountValid || hasOverlengthTitles"
+        [disabled]="!selectedItems.length || !isSenderAccountValid || hasOverlengthTitles || hasOverlengthRecipients"
       >
         <ion-icon name="download-outline" slot="start"></ion-icon>
         {{ 'REQUESTS.PAYOUTS.DOWNLOAD_TXT' | translate }}
@@ -58,7 +58,7 @@
         <span class="metricLabel">{{ 'REQUESTS.PAYOUTS.SELECTED_TOTAL' | translate }}:</span>
         <span class="metricVal font-bold">{{ selectedTotalAmount | number:'1.2-2' }} PLN</span>
       </div>
-      <div class="metricBadge formatBadge">
+      <div class="metricBadge">
         <span class="metricLabel">{{ 'REQUESTS.PAYOUTS.TARGET_BANK' | translate }}:</span>
         <span class="metricVal">Erste Bank Polska (.txt)</span>
       </div>
@@ -109,7 +109,6 @@
               <span class="typeBadge">{{ 'REQUESTS.TYPES_SHORT.' + item.requestType | translate }}</span>
             </div>
             <div class="recipientRow">
-              <span class="recipientName font-bold">{{ item.recipientName }}</span>
               <span class="accountNum font-mono">{{ item.cleanRecipientAccount || item.recipientAccount }}</span>
             </div>
           </div>
@@ -118,41 +117,75 @@
           </div>
         </div>
 
-        <!-- Transfer Title Inline Editor -->
+        <!-- Recipient & Transfer Title Inline Editors -->
         <div class="titleEditorSection">
-          <div class="titleHeaderRow">
-            <label class="titleLabel">{{ 'REQUESTS.PAYOUTS.TRANSFER_TITLE' | translate }}:</label>
-            <div class="titleMeta">
-              <span
-                class="charCount"
-                [class.charCountWarn]="item.title.length > 120 && item.title.length <= 140"
-                [class.charCountError]="item.title.length > 140"
-              >
-                {{ item.title.length }} / 140
-              </span>
-              <button
-                type="button"
-                class="resetTitleBtn"
-                *ngIf="item.title !== item.originalTitle"
-                (click)="resetTitle(item)"
-              >
-                {{ 'COMMON.RESET' | translate }}
-              </button>
+          <div class="editorFieldGroup">
+            <div class="titleHeaderRow">
+              <label class="titleLabel">{{ 'REQUESTS.PAYOUTS.RECIPIENT_NAME' | translate }}:</label>
+              <div class="titleMeta">
+                <span
+                  class="charCount"
+                  [class.charCountWarn]="(item.recipientName || '').length > 90 && (item.recipientName || '').length <= 105"
+                  [class.charCountError]="(item.recipientName || '').length > 105"
+                >
+                  {{ (item.recipientName || '').length }} / 105
+                </span>
+                <button
+                  type="button"
+                  class="resetTitleBtn"
+                  *ngIf="item.recipientName !== item.originalRecipientName"
+                  (click)="resetRecipientName(item)"
+                >
+                  {{ 'COMMON.RESET' | translate }}
+                </button>
+              </div>
+            </div>
+            <div class="titleInputWrap">
+              <input
+                type="text"
+                class="titleInput"
+                [(ngModel)]="item.recipientName"
+                maxlength="105"
+                [class.has-length-error]="(item.recipientName || '').length > 105"
+              />
             </div>
           </div>
-          <div class="titleInputWrap">
-            <input
-              type="text"
-              class="titleInput"
-              [(ngModel)]="item.title"
-              maxlength="140"
-              [class.has-placeholder-warning]="isItemPlaceholderUnresolved(item.title)"
-              [class.has-length-error]="item.title.length > 140"
-            />
-          </div>
-          <div class="placeholderAlert" *ngIf="isItemPlaceholderUnresolved(item.title)">
-            <ion-icon name="alert-circle-outline"></ion-icon>
-            {{ 'REQUESTS.PAYOUTS.XX_WARNING_HINT' | translate:{ placeholder: placeholderTag } }}
+
+          <div class="editorFieldGroup">
+            <div class="titleHeaderRow">
+              <label class="titleLabel">{{ 'REQUESTS.PAYOUTS.TRANSFER_TITLE' | translate }}:</label>
+              <div class="titleMeta">
+                <span
+                  class="charCount"
+                  [class.charCountWarn]="item.title.length > 120 && item.title.length <= 140"
+                  [class.charCountError]="item.title.length > 140"
+                >
+                  {{ item.title.length }} / 140
+                </span>
+                <button
+                  type="button"
+                  class="resetTitleBtn"
+                  *ngIf="item.title !== item.originalTitle"
+                  (click)="resetTitle(item)"
+                >
+                  {{ 'COMMON.RESET' | translate }}
+                </button>
+              </div>
+            </div>
+            <div class="titleInputWrap">
+              <input
+                type="text"
+                class="titleInput"
+                [(ngModel)]="item.title"
+                maxlength="140"
+                [class.has-placeholder-warning]="isItemPlaceholderUnresolved(item.title)"
+                [class.has-length-error]="item.title.length > 140"
+              />
+            </div>
+            <div class="placeholderAlert" *ngIf="isItemPlaceholderUnresolved(item.title)">
+              <ion-icon name="alert-circle-outline"></ion-icon>
+              {{ 'REQUESTS.PAYOUTS.XX_WARNING_HINT' | translate:{ placeholder: placeholderTag } }}
+            </div>
           </div>
         </div>
       </div>

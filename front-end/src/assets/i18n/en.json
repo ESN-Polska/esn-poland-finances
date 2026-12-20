@@ -692,6 +692,7 @@
       "NO_DOMESTIC_TRANSACTIONS": "No domestic PLN transfers found for export.",
       "INVALID_SENDER_ACCOUNT": "Sender account must have exactly 26 digits.",
       "TITLE_TOO_LONG_WARNING": "Transfer title cannot exceed 140 characters.",
+      "RECIPIENT_TOO_LONG_WARNING": "Recipient name cannot exceed 105 characters.",
       "EXPORT_SUCCESS": "Bank transfer .txt file successfully generated.",
       "SEARCH_PLACEHOLDER": "Search by title, recipient, account, invoice, KSeF...",
       "SCOPE_LABEL": "Scope",

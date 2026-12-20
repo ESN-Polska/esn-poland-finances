@@ -692,6 +692,7 @@
       "NO_DOMESTIC_TRANSACTIONS": "Brak krajowych przelewów w PLN do wyeksportowania.",
       "INVALID_SENDER_ACCOUNT": "Numer rachunku zleceniodawcy musi mieć dokładnie 26 cyfr.",
       "TITLE_TOO_LONG_WARNING": "Tytuł przelewu nie może przekraczać 140 znaków.",
+      "RECIPIENT_TOO_LONG_WARNING": "Nazwa odbiorcy nie może przekraczać 105 znaków.",
       "EXPORT_SUCCESS": "Plik przelewów .txt został pomyślnie wygenerowany.",
       "SEARCH_PLACEHOLDER": "Szukaj po tytule, odbiorcy, numerze konta, fakturze, KSeF...",
       "SCOPE_LABEL": "Zasięg",
