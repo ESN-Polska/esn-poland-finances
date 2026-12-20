@@ -1,0 +1,246 @@
+<div class="logsPanelContainer">
+  <!-- Header & Actions -->
+  <ion-list class="aList">
+    <div class="logsListHeader">
+      <div class="logsHeaderLabel">
+        <h2>{{ 'LOGS.TITLE' | translate }}</h2>
+        <p>{{ 'LOGS.SUBTITLE' | translate }}</p>
+      </div>
+      <div class="headerActions">
+        <ion-button fill="outline" size="small" (click)="showRetentionSettings = !showRetentionSettings">
+          <ion-icon name="time-outline" slot="start"></ion-icon>
+          {{ 'LOGS.RETENTION_BTN' | translate }}
+        </ion-button>
+        <ion-button fill="outline" size="small" [disabled]="exporting" (click)="exportLogs('csv')">
+          <ion-icon name="download-outline" slot="start"></ion-icon>
+          CSV
+        </ion-button>
+        <ion-button fill="outline" size="small" [disabled]="exporting" (click)="exportLogs('json')">
+          <ion-icon name="code-download-outline" slot="start"></ion-icon>
+          JSON
+        </ion-button>
+        <ion-button fill="solid" size="small" [disabled]="loading" (click)="loadLogs(true)">
+          <ion-icon name="refresh-outline" slot="start"></ion-icon>
+          {{ 'COMMON.REFRESH' | translate }}
+        </ion-button>
+      </div>
+    </div>
+
+    <!-- Retention Policy Settings (editable by Administrator only, read-only for Auditor) -->
+    <div class="retentionCard" *ngIf="showRetentionSettings">
+      <div class="retentionNote">
+        <ion-icon name="shield-checkmark-outline"></ion-icon>
+        <span>
+          {{ (canEditRetention ? 'LOGS.RETENTION_ADMIN_INFO' : 'LOGS.RETENTION_READONLY_INFO') | translate }}
+        </span>
+      </div>
+      <div class="retentionGrid">
+        <label class="retentionField">
+          <span>{{ 'LOGS.RETENTION_AUDIT_DAYS' | translate }}</span>
+          <input
+            type="number"
+            min="30"
+            max="3650"
+            [readonly]="!canEditRetention"
+            [(ngModel)]="retentionDraft.auditRetentionDays"
+          />
+        </label>
+        <label class="retentionField">
+          <span>{{ 'LOGS.RETENTION_SECURITY_DAYS' | translate }}</span>
+          <input
+            type="number"
+            min="7"
+            max="3650"
+            [readonly]="!canEditRetention"
+            [(ngModel)]="retentionDraft.securityRetentionDays"
+          />
+        </label>
+        <label class="retentionField">
+          <span>{{ 'LOGS.RETENTION_SYSTEM_DAYS' | translate }}</span>
+          <input
+            type="number"
+            min="7"
+            max="3650"
+            [readonly]="!canEditRetention"
+            [(ngModel)]="retentionDraft.systemRetentionDays"
+          />
+        </label>
+      </div>
+      <div class="retentionActions" *ngIf="canEditRetention">
+        <ion-button fill="solid" size="small" (click)="saveRetentionSettings()">
+          <ion-icon name="save-outline" slot="start"></ion-icon>
+          {{ 'COMMON.SAVE' | translate }}
+        </ion-button>
+      </div>
+    </div>
+
+    <!-- Filters Bar -->
+    <div class="filtersBar">
+      <div class="presetButtons">
+        <ion-button fill="clear" size="small" (click)="applyPresetDays(1)">24h</ion-button>
+        <ion-button fill="clear" size="small" (click)="applyPresetDays(7)">7d</ion-button>
+        <ion-button fill="clear" size="small" (click)="applyPresetDays(30)">30d</ion-button>
+        <ion-button fill="clear" size="small" (click)="applyPresetDays(90)">90d</ion-button>
+      </div>
+
+      <div class="filtersRowPrimary">
+        <label class="filterField">
+          <span>{{ 'LOGS.FILTERS.FROM' | translate }}</span>
+          <input type="date" [(ngModel)]="filterFrom" (change)="loadLogs(true)" />
+        </label>
+        <label class="filterField">
+          <span>{{ 'LOGS.FILTERS.TO' | translate }}</span>
+          <input type="date" [(ngModel)]="filterTo" (change)="loadLogs(true)" />
+        </label>
+        <label class="filterField">
+          <span>{{ 'LOGS.FILTERS.CATEGORY' | translate }}</span>
+          <select [(ngModel)]="filterCategory" (change)="loadLogs(true)">
+            <option value="">{{ 'COMMON.ALL' | translate }}</option>
+            <option *ngFor="let cat of categories" [value]="cat">
+              {{ 'LOGS.CATEGORIES.' + cat | translate }}
+            </option>
+          </select>
+        </label>
+        <label class="filterField">
+          <span>{{ 'LOGS.FILTERS.LEVEL' | translate }}</span>
+          <select [(ngModel)]="filterLevel" (change)="loadLogs(true)">
+            <option value="">{{ 'COMMON.ALL' | translate }}</option>
+            <option *ngFor="let lvl of levels" [value]="lvl">{{ lvl }}</option>
+          </select>
+        </label>
+        <label class="filterField">
+          <span>{{ 'LOGS.FILTERS.ACTION' | translate }}</span>
+          <input
+            type="text"
+            [(ngModel)]="filterAction"
+            [placeholder]="'LOGS.FILTERS.ACTION_PLACEHOLDER' | translate"
+            (keyup.enter)="loadLogs(true)"
+          />
+        </label>
+      </div>
+
+      <div class="filtersRowSecondary">
+        <label class="filterField userField">
+          <span>{{ 'LOGS.FILTERS.ACTOR' | translate }}</span>
+          <input
+            type="text"
+            [(ngModel)]="filterActorId"
+            [placeholder]="'LOGS.FILTERS.ACTOR_PLACEHOLDER' | translate"
+            (keyup.enter)="loadLogs(true)"
+          />
+        </label>
+        <label class="filterField searchField">
+          <span>{{ 'LOGS.FILTERS.SEARCH' | translate }}</span>
+          <input
+            type="text"
+            [(ngModel)]="filterSearch"
+            [placeholder]="'LOGS.FILTERS.SEARCH_PLACEHOLDER' | translate"
+            (keyup.enter)="loadLogs(true)"
+          />
+        </label>
+        <div class="filterActions">
+          <ion-button fill="solid" size="small" (click)="loadLogs(true)">{{ 'LOGS.FILTERS.APPLY' | translate }}</ion-button>
+          <ion-button size="small" fill="clear" (click)="resetFilters()">
+            {{ 'LOGS.FILTERS.RESET' | translate }}
+          </ion-button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Error banner -->
+    <div class="errorBanner" *ngIf="errorMessage">
+      <ion-icon name="alert-circle-outline"></ion-icon>
+      <span>{{ errorMessage }}</span>
+    </div>
+
+    <!-- Loading state -->
+    <div class="stateBox" *ngIf="loading">
+      <ion-spinner name="crescent"></ion-spinner>
+    </div>
+
+    <!-- Empty state -->
+    <div class="stateBox empty" *ngIf="!loading && !errorMessage && items.length === 0">
+      <ion-icon name="document-text-outline"></ion-icon>
+      <p>{{ 'LOGS.EMPTY' | translate }}</p>
+    </div>
+
+    <!-- Logs Table -->
+    <div class="logsTableWrapper" *ngIf="!loading && items.length > 0">
+      <table class="logsTable">
+        <thead>
+          <tr>
+            <th>{{ 'LOGS.COLUMNS.TIMESTAMP' | translate }}</th>
+            <th>{{ 'LOGS.COLUMNS.LEVEL' | translate }}</th>
+            <th>{{ 'LOGS.COLUMNS.CATEGORY' | translate }}</th>
+            <th>{{ 'LOGS.COLUMNS.ACTION' | translate }}</th>
+            <th>{{ 'LOGS.COLUMNS.ACTOR' | translate }}</th>
+            <th>{{ 'LOGS.COLUMNS.ENTITY' | translate }}</th>
+            <th>{{ 'LOGS.COLUMNS.CHANGES' | translate }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let log of items; trackBy: trackById" (click)="openDetails(log)">
+            <td class="tsCell">{{ log.timestamp | date: 'yyyy-MM-dd HH:mm:ss' }}</td>
+            <td>
+              <span class="levelBadge" [ngClass]="'level-' + log.level.toLowerCase()">
+                {{ log.level }}
+              </span>
+            </td>
+            <td>{{ 'LOGS.CATEGORIES.' + log.category | translate }}</td>
+            <td class="summaryCell">
+              <div class="actionCode">{{ log.action }}</div>
+              <div class="summaryText">{{ log.summary }}</div>
+            </td>
+            <td class="actorCell">
+              <div>{{ log.actor.displayName }}</div>
+              <small class="muted">
+                <span *ngIf="log.actor.nickname || log.actor.preferredUsername">{{ log.actor.nickname || log.actor.preferredUsername }} · </span>{{ log.actor.role }}
+              </small>
+            </td>
+            <td class="entityCell">
+              <span *ngIf="log.entityLabel || log.entityId">{{ log.entityLabel || log.entityId }}</span>
+              <span *ngIf="!log.entityLabel && !log.entityId" class="muted">—</span>
+            </td>
+            <td class="changesCell">
+              <span class="changesBadge" *ngIf="log.changes?.length">{{ log.changes!.length }}</span>
+              <span *ngIf="!log.changes?.length" class="muted">—</span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Mobile Cards List -->
+    <div class="logsMobileList" *ngIf="!loading && items.length > 0">
+      <div class="logMobileCard" *ngFor="let log of items; trackBy: trackById" (click)="openDetails(log)">
+        <div class="mobileCardTop">
+          <span class="levelBadge" [ngClass]="'level-' + log.level.toLowerCase()">
+            {{ log.level }}
+          </span>
+          <span class="mobileCardCategory">{{ 'LOGS.CATEGORIES.' + log.category | translate }}</span>
+          <span class="mobileCardTs">{{ log.timestamp | date: 'yyyy-MM-dd HH:mm' }}</span>
+        </div>
+        <div class="mobileCardAction">{{ log.action }}</div>
+        <div class="mobileCardSummary">{{ log.summary }}</div>
+        <div class="mobileCardFooter">
+          <span class="mobileCardActor">
+            {{ log.actor.displayName }}
+            <small class="muted" *ngIf="log.actor.nickname || log.actor.preferredUsername">
+              ({{ log.actor.nickname || log.actor.preferredUsername }})
+            </small>
+          </span>
+          <span class="changesBadge" *ngIf="log.changes?.length">{{ log.changes!.length }} Δ</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pagination footer -->
+    <div class="paginationFooter" *ngIf="!loading && items.length > 0">
+      <span class="countLabel">{{ 'LOGS.LOADED_COUNT' | translate: { count: items.length } }}</span>
+      <ion-button *ngIf="hasMore" size="small" fill="outline" [disabled]="loadingMore" (click)="loadLogs(false)">
+        <ion-spinner *ngIf="loadingMore" name="crescent" slot="start"></ion-spinner>
+        {{ 'LOGS.LOAD_MORE' | translate }}
+      </ion-button>
+    </div>
+  </ion-list>
+</div>

@@ -15,6 +15,8 @@ import { EmailTemplateComponent } from './emailTemplate/emailTemplate.component'
 import { OAuthRolesModalComponent } from './oauthRolesModal.component';
 import { ThreadSubjectModalComponent } from './threadSubjectModal.component';
 import { UserDetailsModalComponent } from './userDetailsModal.component';
+import { LogsPanelComponent } from './logs/logsPanel.component';
+import { LogDetailsModalComponent } from './logs/logDetailsModal.component';
 import { AppDatePipe } from '../../pipes/app-date.pipe';
 import { ProtectedAttachmentDirective } from '../../common/protected-attachment.directive';
 
@@ -38,7 +40,9 @@ import { ProtectedAttachmentDirective } from '../../common/protected-attachment.
     AppLockMessageModalComponent,
     EmailTemplateComponent,
     OAuthRolesModalComponent,
-    ThreadSubjectModalComponent
+    ThreadSubjectModalComponent,
+    LogsPanelComponent,
+    LogDetailsModalComponent
   ]
 })
 export class ConfigurationsModule {}

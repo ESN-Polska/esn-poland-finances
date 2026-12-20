@@ -474,7 +474,21 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     if (section === 'SECTION_PORTAL' || section === 'BUDGET_PORTAL') {
       return user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES);
     }
+    if (section === 'LOGS') {
+      return user.isAdministrator || user.isAuditor || user.hasPermission(AppPermission.CONFIGURATIONS.LOGS);
+    }
     return false;
+  }
+
+  canEditLogsRetention(): boolean {
+    const user = this.app.currentUser;
+    return Boolean(user && user.isAdministrator && !this.app.isImpersonating);
+  }
+
+  async onLogsRetentionSaved(logsConfig: { auditRetentionDays: number; securityRetentionDays: number; systemRetentionDays: number }): Promise<void> {
+    if (!this.configurations || !this.canEditLogsRetention()) return;
+    this.configurations.logsConfig = { ...logsConfig };
+    await this.updateConfigurations();
   }
 
   canModifyRequestsConfig(): boolean {
@@ -1034,6 +1048,20 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     } else if (data?.action === 'restore' && data?.user?.userId) {
       await this.restoreUser(data.user.userId);
     }
+  }
+
+  private failedAvatarKeys = new Set<string>();
+
+  private getAvatarErrorKey(user: User): string {
+    return `${user.userId || user.nickname || user.preferredUsername || ''}|${user.avatarURL || ''}`;
+  }
+
+  hasAvatarError(user: User): boolean {
+    return this.failedAvatarKeys.has(this.getAvatarErrorKey(user));
+  }
+
+  onAvatarError(user: User): void {
+    this.failedAvatarKeys.add(this.getAvatarErrorKey(user));
   }
 
   getUserInitials(user: User): string {

@@ -332,8 +332,13 @@
           [title]="'CONFIGURATIONS.USER_DETAILS.VIEW_USER_DETAILS' | translate"
         >
           <ion-avatar slot="start" class="userDirectoryAvatar">
-            <img *ngIf="u.avatarURL" [src]="u.avatarURL" [alt]="getUserDisplayName(u)" />
-            <div *ngIf="!u.avatarURL" class="avatarInitials">
+            <img
+              *ngIf="u.avatarURL && !hasAvatarError(u)"
+              [src]="u.avatarURL"
+              (error)="onAvatarError(u)"
+              [alt]="getUserDisplayName(u)"
+            />
+            <div *ngIf="!u.avatarURL || hasAvatarError(u)" class="avatarInitials">
               {{ getUserInitials(u) }}
             </div>
           </ion-avatar>
@@ -1653,6 +1658,15 @@
         </div>
       </ion-list>
       </div>
+    </div>
+
+    <!-- SUBTAB: LOGS -->
+    <div *ngIf="pageSection === 'LOGS'">
+      <app-logs-panel
+        [logsConfig]="configurations.logsConfig"
+        [canEditRetention]="canEditLogsRetention()"
+        (retentionSaved)="onLogsRetentionSaved($event)"
+      ></app-logs-panel>
     </div>
 
     <!-- SUBTAB: OPTIONS -->
