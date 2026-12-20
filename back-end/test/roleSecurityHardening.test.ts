@@ -410,4 +410,25 @@ test('[REM-01 / REM-05 / REM-06 / REM-08 / REG-02] CDK IAM UpdateItem on users, 
   assert.doesNotMatch(deleteOldMatch![0], /`documents\/\$\{STAGE\}\//);
   assert.match(deleteOldMatch![0], /public-documents\/\$\{STAGE\}\//);
   assert.match(deleteOldMatch![0], /images\/\$\{STAGE\}\//);
+
+  // login.ts deleteS3Avatar scopes strictly to avatars/${stage}/ and blocks traversal characters
+  const deleteAvatarMatch = loginSource.match(/private async deleteS3Avatar[\s\S]*?\n  \}/);
+  assert.ok(deleteAvatarMatch);
+  assert.match(deleteAvatarMatch![0], /avatars\/\$\{stage\}\//);
+  assert.match(deleteAvatarMatch![0], /includes\('\.\.'\)/);
+  assert.match(deleteAvatarMatch![0], /includes\('\\\\'\)/);
+
+  // login.ts downloadAvatar caps response size and rejects unrecognized content types
+  assert.equal((loginSource.match(/maxContentLength:\s*maxAvatarBytes/g) || []).length >= 2, true);
+  assert.match(loginSource, /if \(!ext \|\| !mimeType\)/);
+
+  // githubContributors.ts restricts Link pagination nextURL to https://api.github.com/
+  const ghSource = fs.readFileSync(path.resolve(__dirname, '../src/services/githubContributors.ts'), 'utf8');
+  assert.match(ghSource, /startsWith\('https:\/\/api\.github\.com\/'\)/);
+
+  // configurations.ts testEmailTemplate does not leak raw SES error.message
+  const testEmailMatch = configSource.match(/private async testEmailTemplate[\s\S]*?\n  \}/);
+  assert.ok(testEmailMatch);
+  assert.doesNotMatch(testEmailMatch![0], /Sending failed: \$\{error\?\.message/);
+  assert.match(testEmailMatch![0], /throw new HandledError\('Sending test email failed'\)/);
 });
