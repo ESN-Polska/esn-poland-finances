@@ -916,6 +916,7 @@ class Login extends ResourceController {
           response = await Axios.get(url, {
             responseType: 'arraybuffer',
             timeout: 8000,
+            maxRedirects: 0,
             headers
           });
         } catch (authErr: any) {
@@ -924,6 +925,7 @@ class Login extends ResourceController {
             response = await Axios.get(url, {
               responseType: 'arraybuffer',
               timeout: 8000,
+              maxRedirects: 0,
               headers
             });
           } else {

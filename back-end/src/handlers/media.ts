@@ -525,21 +525,9 @@ class MediaRC extends ResourceController {
       return;
     }
 
-    if (this.hasFullFinancesView(user)) {
-      if (
-        s3Key.startsWith(`ocr-cache/documents/${STAGE}/`) ||
-        s3Key.startsWith(`ocr-cache/receipts/${STAGE}/`) ||
-        s3Key.startsWith(`receipts/${STAGE}/`)
-      ) {
-        return;
-      }
-      if (closedYearsContainS3Key(configurations, s3Key)) {
-        return;
-      }
-    }
-
     if (
-      (userHasAnyFinancesReadPermission(user) ||
+      (this.hasFullFinancesView(user) ||
+        userHasAnyFinancesReadPermission(user) ||
         user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES)) &&
       closedYearsContainS3Key(configurations, s3Key)
     ) {

@@ -378,13 +378,22 @@ class AccountingDocumentsRC extends ResourceController {
     }
 
     const matchedAtt = s3Key ? attByS3Key : attByFileId;
-    const resolvedS3Key = s3Key || matchedAtt?.s3Key || '';
-    if (!resolvedS3Key) {
+    const rawResolvedS3Key = String(s3Key || matchedAtt?.s3Key || '').trim();
+    if (!rawResolvedS3Key) {
       this.returnStatusCode = 400;
       throw new HandledError('s3Key is required for OCR');
     }
+    if (rawResolvedS3Key.includes('..') || rawResolvedS3Key.includes('\\')) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden - invalid OCR s3Key');
+    }
+    const resolvedS3Key = rawResolvedS3Key.replace(/^\/+/, '');
     const allowedPrefix = `documents/${STAGE}/`;
     const allowedReceiptsPrefix = `receipts/${STAGE}/`;
+    if (!resolvedS3Key.startsWith(allowedPrefix) && !resolvedS3Key.startsWith(allowedReceiptsPrefix)) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden - invalid OCR s3Key prefix');
+    }
     const matchesExistingAttachment = Boolean(matchedAtt && matchedAtt.s3Key === resolvedS3Key);
 
     let matchesInboxAttachment = false;
@@ -396,16 +405,28 @@ class AccountingDocumentsRC extends ResourceController {
     }
 
     let matchesFiscalAttachment = false;
+    let matchedFiscalYear: number | undefined;
+    let matchedFiscalHasOcr = false;
     if (!matchesExistingAttachment && !matchesInboxAttachment && fiscalReportId && DDB_TABLES.fiscalReports) {
       const rawFiscal = await ddb
         .get({ TableName: DDB_TABLES.fiscalReports, Key: { id: fiscalReportId } })
         .catch(() => null);
       if (rawFiscal && fiscalReportContainsS3Key(rawFiscal, resolvedS3Key)) {
         matchesFiscalAttachment = true;
+        matchedFiscalYear = Number(rawFiscal.year) || undefined;
+        matchedFiscalHasOcr = Boolean(
+          (rawFiscal.reportAttachment?.s3Key === resolvedS3Key && rawFiscal.reportAttachment?.ocrS3Key) ||
+            (Array.isArray(rawFiscal.dailyReports) &&
+              rawFiscal.dailyReports.some(
+                (dr: any) => dr?.reportAttachment?.s3Key === resolvedS3Key && dr?.reportAttachment?.ocrS3Key
+              ))
+        );
       }
     }
 
     let matchesSubledgerAttachment = false;
+    let matchedSubledgerYear: number | undefined;
+    let matchedSubledgerHasOcr = false;
     if (
       !matchesExistingAttachment &&
       !matchesInboxAttachment &&
@@ -418,17 +439,23 @@ class AccountingDocumentsRC extends ResourceController {
         .catch(() => null);
       if (rawSubledger && subledgerContainsS3Key(rawSubledger, resolvedS3Key)) {
         matchesSubledgerAttachment = true;
+        matchedSubledgerYear = Number(rawSubledger.year) || undefined;
+        const subAtts = [
+          rawSubledger.delegationFormAttachment,
+          ...(rawSubledger.ticketAttachments || []),
+          ...(rawSubledger.otherReceipts || []),
+          ...(rawSubledger.attachments || []),
+          ...((rawSubledger.months || []).flatMap((m: any) => [
+            m?.plnStatementAttachment,
+            m?.eurStatementAttachment
+          ]))
+        ];
+        matchedSubledgerHasOcr = subAtts.some((a: any) => a?.s3Key === resolvedS3Key && a?.ocrS3Key);
       }
     }
 
     const uploadedByCaller = Boolean(this.user?.userId && isS3KeyUploadedByUser(resolvedS3Key, STAGE, this.user.userId));
-    const hasFullRequestsView = Boolean(
-      this.user?.isAdministrator ||
-        this.user?.isManager ||
-        this.user?.hasPermission(AppPermission.REQUESTS.PARENT) ||
-        this.user?.hasPermission(AppPermission.REQUESTS.VIEW_ALL) ||
-        this.user?.hasPermission(AppPermission.REQUESTS.MANAGE)
-    );
+    const isAdmin = Boolean(this.user?.isAdministrator);
 
     if (
       !matchesExistingAttachment &&
@@ -436,10 +463,10 @@ class AccountingDocumentsRC extends ResourceController {
       !matchesFiscalAttachment &&
       !matchesSubledgerAttachment &&
       !uploadedByCaller &&
-      !(hasFullRequestsView && (resolvedS3Key.startsWith(allowedPrefix) || resolvedS3Key.startsWith(allowedReceiptsPrefix)))
+      !isAdmin
     ) {
       this.returnStatusCode = 403;
-      throw new HandledError('Forbidden - OCR key must belong to a finance document, inbox item, or current user upload');
+      throw new HandledError('Forbidden - OCR key must belong to a finance document, inbox item, fiscal report, subledger, or current user upload');
     }
 
     const hmacSecret = await getJwtSecret();
@@ -455,6 +482,14 @@ class AccountingDocumentsRC extends ResourceController {
 
     if (existingDoc && matchedAtt && matchesExistingAttachment && (forceRefresh || !matchedAtt.ocrS3Key)) {
       assertYearOpenForMutation(this.configurations, existingDoc.year, (s) => {
+        this.returnStatusCode = s;
+      });
+    } else if (matchesFiscalAttachment && matchedFiscalYear && (forceRefresh || !matchedFiscalHasOcr)) {
+      assertYearOpenForMutation(this.configurations, matchedFiscalYear, (s) => {
+        this.returnStatusCode = s;
+      });
+    } else if (matchesSubledgerAttachment && matchedSubledgerYear && (forceRefresh || !matchedSubledgerHasOcr)) {
+      assertYearOpenForMutation(this.configurations, matchedSubledgerYear, (s) => {
         this.returnStatusCode = s;
       });
     }

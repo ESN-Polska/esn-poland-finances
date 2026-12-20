@@ -249,6 +249,10 @@ class ConfigurationsRC extends ResourceController {
         if (!existingInv) {
           return rest;
         }
+        if (!existingInv.isMultiUse && existingInv.status === 'USED' && rest.status === 'ACTIVE') {
+          this.returnStatusCode = 400;
+          throw new HandledError('Cannot reactivate a used single-use guest invitation');
+        }
         return {
           ...rest,
           ...(existingInv.tokenHash !== undefined ? { tokenHash: existingInv.tokenHash } : {}),
@@ -1235,7 +1239,13 @@ class ConfigurationsRC extends ResourceController {
       const mediaDomain = process.env.MEDIA_DOMAIN || 'media.finances.esn-poland.link';
       if (url.hostname === mediaDomain) {
         const key = url.pathname.replace(/^\/+/, '');
-        if (key && (key.startsWith('documents/') || key.startsWith('public-documents/') || key.startsWith('images/'))) {
+        if (
+          key &&
+          !key.includes('..') &&
+          !key.includes('\\') &&
+          (key.startsWith(`public-documents/${STAGE}/`) ||
+            key.startsWith(`images/${STAGE}/`))
+        ) {
           await s3.deleteObject({ bucket: S3_BUCKET_MEDIA, key });
         }
       }

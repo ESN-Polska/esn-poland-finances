@@ -49,13 +49,17 @@ export function normalizeIsoUtcTimestamp(value: unknown): string | null {
 
 /** Fail-closed guest invitation expiration check using UTC epoch timestamps. */
 export function isGuestInvitationExpired(
-  invitation: { status?: string; expiresAt?: string } | null | undefined,
+  invitation: { status?: string; expiresAt?: string; tokenHash?: string } | null | undefined,
   nowMs: number = Date.now()
 ): boolean {
   if (!invitation) return true;
   if (invitation.status === 'EXPIRED') return true;
-  if (!invitation.expiresAt) return false;
-  const ms = Date.parse(String(invitation.expiresAt).trim());
+  const rawExpires = String(invitation.expiresAt || '').trim();
+  if (!rawExpires) {
+    // Fail-closed: guest invitations must carry a valid expiration timestamp
+    return true;
+  }
+  const ms = Date.parse(rawExpires);
   if (!Number.isFinite(ms)) return true;
   return ms < nowMs;
 }
@@ -1627,13 +1631,11 @@ export class Configurations extends Resource {
       }
       if (!inv.guestName || !inv.guestName.trim()) errors.push('guestInvitations.guestName');
       if (!isValidGuestEmail(inv.guestEmail)) errors.push('guestInvitations.guestEmail');
-      if (inv.expiresAt !== undefined && String(inv.expiresAt).trim() !== '') {
-        const normalizedExpiresAt = normalizeIsoUtcTimestamp(inv.expiresAt);
-        if (!normalizedExpiresAt) {
-          errors.push('guestInvitations.expiresAt');
-        } else {
-          inv.expiresAt = normalizedExpiresAt;
-        }
+      const normalizedExpiresAt = normalizeIsoUtcTimestamp(inv.expiresAt);
+      if (!normalizedExpiresAt) {
+        errors.push('guestInvitations.expiresAt');
+      } else {
+        inv.expiresAt = normalizedExpiresAt;
       }
       if (this.guestAccessRequirePurpose && (!inv.purpose || !inv.purpose.trim())) {
         errors.push('guestInvitations.purpose');
