@@ -434,3 +434,144 @@ test('POST /requests enforces mixed-currency (PLN + EUR) guest limit regardless 
     env.restore();
   }
 });
+
+test('[REG-05 / REM-04 / REM-10] Legacy receipts/ preserved on PATCH, PAYOUTS cannot attach foreign s3Key, USED guest blocked on DRAFT, and FX gross validated', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    seedRequestsFixture(env);
+    const foreignTag = getUserUploadOwnerTag('someone-else');
+    const payoutTag = getUserUploadOwnerTag('payout-user');
+    const legacyReceiptKey = 'receipts/dev/legacy_receipt_2024.pdf';
+    const foreignKey = `documents/dev/u_${foreignTag}/secret_draft.pdf`;
+    const ownPayoutKey = `documents/dev/u_${payoutTag}/confirmation.pdf`;
+
+    env.seedTable(TEST_TABLES.requests, [
+      {
+        requestId: '50/2026',
+        year: 2026,
+        sequenceNumber: 50,
+        requestType: 'INVOICE_REIMBURSEMENT',
+        status: 'APPROVED',
+        userId: 'requester-1',
+        userEmail: 'req@esn.pl',
+        title: 'Legacy Receipt Request',
+        currency: 'PLN',
+        documents: [
+          {
+            id: 'doc-legacy',
+            grossAmount: 100,
+            currency: 'PLN',
+            attachment: { fileId: 'f1', fileName: 'old.pdf', s3Key: legacyReceiptKey }
+          }
+        ]
+      }
+    ]);
+
+    // 1. [REM-04] Non-admin/non-manager PAYOUTS user cannot attach foreign S3 key (403)
+    const payoutActor = {
+      userId: 'payout-user',
+      email: 'payout1@esn.pl',
+      permissions: [AppPermission.REQUESTS.PAYOUTS, AppPermission.REQUESTS.VIEW_ALL]
+    };
+    const foreignAttach = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: '/requests/50%2F2026',
+        pathParameters: { id: '50/2026' },
+        user: payoutActor,
+        body: {
+          status: 'PAID',
+          paymentConfirmationAttachment: { fileId: 'f-evil', fileName: 'evil.pdf', s3Key: foreignKey }
+        }
+      })
+    );
+    assert.equal(foreignAttach.statusCode, 403);
+    assert.ok(String(foreignAttach.body.message || '').includes('does not belong'));
+
+    // 2. [REG-05] PATCH preserving existing legacy receipts/ key + own uploaded payout confirmation succeeds (200)
+    const legacyPatchOk = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: '/requests/50%2F2026',
+        pathParameters: { id: '50/2026' },
+        user: payoutActor,
+        body: {
+          status: 'PAID',
+          documents: [
+            {
+              id: 'doc-legacy',
+              grossAmount: 100,
+              currency: 'PLN',
+              attachment: { fileId: 'f1', fileName: 'old.pdf', s3Key: legacyReceiptKey },
+              payoutPaidOn: '2026-06-10'
+            }
+          ],
+          paymentConfirmationAttachment: { fileId: 'f-ok', fileName: 'conf.pdf', s3Key: ownPayoutKey }
+        }
+      })
+    );
+    assert.equal(legacyPatchOk.statusCode, 200);
+
+    // 3. [REM-10.2] Single-use USED guest cannot create a new DRAFT
+    const cfg = env.getItem(TEST_TABLES.configurations, '1');
+    cfg.guestInvitations = [
+      {
+        id: 'inv-used-single',
+        guestName: 'Used Guest',
+        guestEmail: 'used@example.com',
+        status: 'USED',
+        isMultiUse: false,
+        expiresAt: '2099-01-01T00:00:00.000Z'
+      }
+    ];
+    env.seedTable(TEST_TABLES.configurations, [cfg]);
+
+    const usedGuestDraft = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: { userId: 'guest_used', isGuest: true, guestInvitationId: 'inv-used-single', email: 'used@example.com' },
+        body: {
+          requestType: 'INVOICE_TO_PAY',
+          title: 'Sneaky Draft',
+          currency: 'PLN',
+          status: 'DRAFT',
+          documents: [{ id: 'd1', grossAmount: 10, currency: 'PLN' }]
+        }
+      })
+    );
+    assert.equal(usedGuestDraft.statusCode, 400);
+
+    // 4. [REM-10.3] Foreign currency INVOICE_REIMBURSEMENT rejects mismatched grossAmount vs originalAmount * exchangeRate
+    const fxMismatch = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: { userId: 'requester-1', email: 'req@esn.pl' },
+        body: {
+          requestType: 'INVOICE_REIMBURSEMENT',
+          title: 'Forged FX Amount',
+          currency: 'PLN',
+          status: 'DRAFT',
+          documents: [
+            {
+              id: 'd-fx',
+              currency: 'USD',
+              originalCurrency: 'USD',
+              originalAmount: 1000,
+              exchangeRate: 4.0,
+              grossAmount: 10
+            }
+          ]
+        }
+      })
+    );
+    assert.equal(fxMismatch.statusCode, 400);
+  } finally {
+    env.restore();
+  }
+});

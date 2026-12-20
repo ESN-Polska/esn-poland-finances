@@ -548,3 +548,106 @@ test('PATCH /configurations manages hashed guest tokens, rotation revocation, co
     env.restore();
   }
 });
+
+test('[REM-08 / Bonus S3] Guest invitation validates email & normalizes UTC expiresAt, and closedYears rejects foreign s3Keys', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    seedStandardConfigs(env);
+
+    // 1. Invalid email rejected (400)
+    const badEmail = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: '/configurations',
+        user: { userId: 'guests-user' },
+        body: {
+          action: 'CREATE_GUEST_INVITATION',
+          invitation: {
+            guestName: 'Bad Email',
+            guestEmail: 'not-an-email',
+            purpose: 'Talk',
+            expiresAt: '2099-01-01T12:00:00+02:00'
+          }
+        }
+      })
+    );
+    assert.equal(badEmail.statusCode, 400);
+
+    // 2. Non-date expiresAt ("never") rejected (400)
+    const badExpiry = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: '/configurations',
+        user: { userId: 'guests-user' },
+        body: {
+          action: 'CREATE_GUEST_INVITATION',
+          invitation: {
+            guestName: 'Bad Expiry',
+            guestEmail: 'ok@example.com',
+            purpose: 'Talk',
+            expiresAt: 'never'
+          }
+        }
+      })
+    );
+    assert.equal(badExpiry.statusCode, 400);
+
+    // 3. Timezone offset expiresAt normalized to canonical UTC ISO string
+    const okInvite = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: '/configurations',
+        user: { userId: 'guests-user' },
+        body: {
+          action: 'CREATE_GUEST_INVITATION',
+          invitation: {
+            guestName: 'UTC Guest',
+            guestEmail: 'utc@example.com',
+            purpose: 'Talk',
+            expiresAt: '2099-06-15T14:00:00+02:00'
+          }
+        }
+      })
+    );
+    assert.equal(okInvite.statusCode, 200);
+    assert.equal(okInvite.body.invitation.expiresAt, '2099-06-15T12:00:00.000Z');
+
+    // 4. Non-admin CONFIGURATIONS.FINANCES user cannot inject foreign s3Key into closedYears
+    const cfg = env.getItem(TEST_TABLES.configurations, '1');
+    cfg.customRoles.push({
+      id: 'role_cfg_fin',
+      name: 'Config Finances',
+      userIds: ['cfg-fin-user'],
+      permissions: [AppPermission.CONFIGURATIONS.FINANCES]
+    });
+    env.seedTable(TEST_TABLES.configurations, [cfg]);
+
+    const evilClosedYear = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/configurations',
+        user: { userId: 'cfg-fin-user' },
+        body: {
+          updatedAt: cfg.updatedAt,
+          financesConfig: {
+            closedYears: {
+              '2025': {
+                year: 2025,
+                isClosed: true,
+                financialStatementAttachments: [{ fileId: 'f1', fileName: 's.pdf', s3Key: 'documents/dev/u_deadbeef1234/stolen.pdf' }],
+                resolutionAttachments: [{ fileId: 'f2', fileName: 'r.pdf', s3Key: 'documents/dev/u_deadbeef1234/stolen2.pdf' }]
+              }
+            }
+          }
+        }
+      })
+    );
+    assert.equal(evilClosedYear.statusCode, 403);
+  } finally {
+    env.restore();
+  }
+});

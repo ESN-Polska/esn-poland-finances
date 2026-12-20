@@ -299,3 +299,61 @@ test('POST / DELETE /media blocks isAuditorOnly and enforces owner tag', async (
     env.restore();
   }
 });
+
+test('[REM-02 / REG-05] Non-admin cannot bypass foreign DRAFT protection by omitting or spoofing contextType, and 403s are descriptive', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    seedMediaFixture(env);
+    const ownerTag = getUserUploadOwnerTag('real-owner');
+    const draftKey = `documents/dev/u_${ownerTag}/draft_receipt.pdf`;
+    env.seedTable(TEST_TABLES.requests, [
+      {
+        requestId: 'draft_owner_1',
+        userId: 'real-owner',
+        userEmail: 'owner@esn.pl',
+        status: 'DRAFT',
+        documents: [{ id: 'd1', attachment: { s3Key: draftKey } }]
+      }
+    ]);
+
+    // Manager omitting contextType -> 403 (NOT bypassed!)
+    const managerNoCtx = await invokeHttpHandler(
+      mediaHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/media',
+        queryStringParameters: { s3Key: draftKey },
+        user: { userId: 'manager-1' }
+      })
+    );
+    assert.equal(managerNoCtx.statusCode, 403);
+    assert.notEqual(String(managerNoCtx.body.message || '').toLowerCase(), 'forbidden');
+
+    // Auditor passing unknown contextType -> 403 (fail-closed)
+    const auditorUnknownCtx = await invokeHttpHandler(
+      mediaHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/media',
+        queryStringParameters: { s3Key: draftKey, contextType: 'other' },
+        user: { userId: 'auditor-1' }
+      })
+    );
+    assert.equal(auditorUnknownCtx.statusCode, 403);
+    assert.notEqual(String(auditorUnknownCtx.body.message || '').toLowerCase(), 'forbidden');
+
+    // Administrator still allowed to read foreign DRAFT key
+    const adminNoCtx = await invokeHttpHandler(
+      mediaHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/media',
+        queryStringParameters: { s3Key: draftKey },
+        user: { userId: 'admin-1' }
+      })
+    );
+    assert.equal(adminNoCtx.statusCode, 200);
+  } finally {
+    env.restore();
+  }
+});

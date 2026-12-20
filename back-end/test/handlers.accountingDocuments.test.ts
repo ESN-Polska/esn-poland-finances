@@ -9,6 +9,9 @@ import {
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handler as accountingDocsHandler } from '../src/handlers/accountingDocuments';
+import { handler as financialSubledgersHandler } from '../src/handlers/financialSubledgers';
+import { handler as budgetsHandler } from '../src/handlers/budgets';
+import { handler as cashflowTxHandler } from '../src/handlers/cashflowTransactions';
 import { AppPermission } from '../src/models/configurations.model';
 import { getUserUploadOwnerTag } from '../src/services/attachmentCleanup';
 import { buildOcrCacheKey } from '../src/services/documentOcrService';
@@ -316,6 +319,186 @@ test('POST /accounting-documents/ocr rejects fileId/s3Key mismatch ([NEW-03]), c
     assert.equal(env.s3Objects.has(expectedCacheKey), true);
     const updatedDoc = env.getItem(TEST_TABLES.documents, 'doc-open-ocr');
     assert.equal(updatedDoc.attachments[0].ocrS3Key, expectedCacheKey);
+  } finally {
+    env.restore();
+  }
+});
+
+test('[REG-02 / REG-03 / REG-04 / REM-03 / REM-10.1] FINANCES.EXPORT & partial subtabs work, OCR accepts inboxId/fiscalReportId, subledger validates s3Key, empty s3Key+ocrS3Key rejected', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    seedDocsFixture(env);
+    const cfg = env.getItem(TEST_TABLES.configurations, '1');
+    cfg.customRoles.push(
+      {
+        id: 'role_fin_export',
+        name: 'Finances Export Only',
+        userIds: ['export-user'],
+        permissions: [AppPermission.FINANCES.EXPORT]
+      },
+      {
+        id: 'role_fin_links',
+        name: 'Finances Links Only',
+        userIds: ['links-user'],
+        permissions: [AppPermission.FINANCES.LINKS]
+      },
+      {
+        id: 'role_fin_summary',
+        name: 'Finances Summary Only',
+        userIds: ['summary-user'],
+        permissions: [AppPermission.FINANCES.SUMMARY]
+      }
+    );
+    env.seedTable(TEST_TABLES.configurations, [cfg]);
+    env.seedTable(TEST_TABLES.budgets, [{ year: 2026, lines: [] }]);
+    env.seedTable(TEST_TABLES.transactions, [{ id: 'tx-1', year: 2026, amount: 100, currency: 'PLN' }]);
+
+    const otherTag = getUserUploadOwnerTag('other-user');
+    const inboxKey = `documents/dev/u_${otherTag}/inbox_doc.png`;
+    const fiscalKey = `documents/dev/u_${otherTag}/fiscal_daily.png`;
+    env.s3Objects.set(inboxKey, 'img');
+    env.s3Objects.set(fiscalKey, 'img');
+    env.seedTable(TEST_TABLES.documentInbox, [
+      { id: 'inbox-42', status: 'PENDING', attachment: { fileId: 'f-in', fileName: 'inbox_doc.png', s3Key: inboxKey } }
+    ]);
+    env.seedTable(TEST_TABLES.fiscalReports, [
+      { id: 'fisc_2026_6', year: 2026, month: 6, reportAttachment: { fileId: 'f-fi', fileName: 'fiscal_daily.png', s3Key: fiscalKey } }
+    ]);
+
+    // 1. [REG-02] FINANCES.EXPORT succeeds on GET /accounting-documents?exportAll=1 and GET /financial-subledgers?type=delegations, blocked on PUT
+    const exportDocs = await invokeHttpHandler(
+      accountingDocsHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/accounting-documents',
+        queryStringParameters: { year: '2026', exportAll: '1', skipSign: '1' },
+        user: { userId: 'export-user' }
+      })
+    );
+    assert.equal(exportDocs.statusCode, 200);
+
+    const exportSubledger = await invokeHttpHandler(
+      financialSubledgersHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/financial-subledgers',
+        queryStringParameters: { year: '2026', type: 'delegations', skipSign: '1' },
+        user: { userId: 'export-user' }
+      })
+    );
+    assert.equal(exportSubledger.statusCode, 200);
+
+    const exportWriteBlocked = await invokeHttpHandler(
+      accountingDocsHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/accounting-documents',
+        user: { userId: 'export-user' },
+        body: { invoiceNumber: 'X', issuedOn: '2026-06-01', grossAmount: 10 }
+      })
+    );
+    assert.equal(exportWriteBlocked.statusCode, 403);
+
+    // 2. [REG-03] Partial roles: FINANCES.LINKS reads /budgets/2026 & /cashflow-transactions; FINANCES.SUMMARY reads /budgets/2026?skipExecution=true
+    const linksBudget = await invokeHttpHandler(
+      budgetsHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/budgets/2026',
+        pathParameters: { year: '2026' },
+        user: { userId: 'links-user' }
+      })
+    );
+    assert.equal(linksBudget.statusCode, 200);
+
+    const linksTx = await invokeHttpHandler(
+      cashflowTxHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/cashflow-transactions',
+        queryStringParameters: { year: '2026' },
+        user: { userId: 'links-user' }
+      })
+    );
+    assert.equal(linksTx.statusCode, 200);
+
+    const summaryBudgetMeta = await invokeHttpHandler(
+      budgetsHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/budgets/2026',
+        pathParameters: { year: '2026' },
+        queryStringParameters: { skipExecution: 'true' },
+        user: { userId: 'summary-user' }
+      })
+    );
+    assert.equal(summaryBudgetMeta.statusCode, 200);
+
+    // 3. [REG-04] FINANCES.MANAGE OCR succeeds with inboxId and fiscalReportId for another user's uploads
+    const inboxOcr = await invokeHttpHandler(
+      accountingDocsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/accounting-documents/ocr',
+        pathParameters: { id: 'ocr' },
+        user: { userId: 'fin-user' },
+        body: { inboxId: 'inbox-42', s3Key: inboxKey }
+      })
+    );
+    assert.equal(inboxOcr.statusCode, 200);
+
+    const fiscalOcr = await invokeHttpHandler(
+      accountingDocsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/accounting-documents/ocr',
+        pathParameters: { id: 'ocr' },
+        user: { userId: 'fin-user' },
+        body: { fiscalReportId: 'fisc_2026_6', s3Key: fiscalKey }
+      })
+    );
+    assert.equal(fiscalOcr.statusCode, 200);
+
+    // 4. [REM-10.1] Empty s3Key with non-empty ocrS3Key is rejected (403)
+    const emptyKeyOcr = await invokeHttpHandler(
+      accountingDocsHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/accounting-documents',
+        user: { userId: 'fin-user' },
+        body: {
+          id: 'doc-empty-ocr',
+          year: 2026,
+          documentType: 'COST',
+          invoiceNumber: 'FV/2026/EMPTYOCR',
+          issuedOn: '2026-06-01',
+          grossAmount: 50,
+          attachments: [
+            { fileId: 'f1', fileName: 'ghost.pdf', s3Key: '', ocrS3Key: 'ocr-cache/documents/dev/foreign.json' }
+          ]
+        }
+      })
+    );
+    assert.equal(emptyKeyOcr.statusCode, 403);
+
+    // 5. [REM-03] PUT /financial-subledgers rejects foreign s3Key on delegations
+    const subledgerForeignKey = await invokeHttpHandler(
+      financialSubledgersHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/financial-subledgers',
+        user: { userId: 'fin-user' },
+        body: {
+          id: 'del-evil-1',
+          subledgerType: 'delegations',
+          year: 2026,
+          sequenceNumber: '01/06/2026',
+          recipientName: 'Jan Kowalski',
+          delegationFormAttachment: { fileId: 'f1', fileName: 'secret.pdf', s3Key: inboxKey }
+        }
+      })
+    );
+    assert.equal(subledgerForeignKey.statusCode, 403);
   } finally {
     env.restore();
   }

@@ -1,22 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 
 import {
   AppPermission,
   Configurations,
-  CustomRole
+  CustomRole,
+  isGuestInvitationExpired,
+  isValidConfiguredIban,
+  normalizeIsoUtcTimestamp
 } from '../src/models/configurations.model';
 import { User } from '../src/models/user.model';
 import { DocumentRecord } from '../src/models/accounting-document.model';
 import { MeetingRecord } from '../src/models/subledgers.model';
 import { sanitizeAccessStatisticsUser } from '../src/models/access-statistics.util';
 import {
+  canReadSubledgerType,
   isTokenRevokedByTimestamp,
   isUserBlocked
 } from '../src/services/controllerAuth';
 import {
   isSubBudgetVisibleInPortal,
-  userHasSectionAccess
+  userHasSectionAccess,
+  userHasSubBudgetAccess
 } from '../src/services/assignedBudgetsAccess';
 import {
   doesDelegationBelongToSection,
@@ -304,4 +311,87 @@ test('[SEC-27 / SEC-29 / CON-07 / CON-09] Closed-year S3 scope, ReDoS collapse, 
   const start = Date.now();
   assert.strictEqual(User.matchesRolePattern(user, '********a********:section-nonexistent'), false);
   assert.ok(Date.now() - start < 200);
+});
+
+test('[REM-01 / REM-05 / REM-06 / REM-08 / REG-02] CDK IAM UpdateItem on users, redacted config guard, My Budget userId-only, UTC expiry & IBAN validation, FINANCES.EXPORT subledgers', () => {
+  // [REM-01] Verify deploy/api-stack.ts grants configurations Lambda dynamodb:UpdateItem on users table
+  const apiStackSource = fs.readFileSync(path.resolve(__dirname, '../deploy/api-stack.ts'), 'utf8');
+  assert.match(
+    apiStackSource,
+    /functions\['configurations'\][\s\S]{0,250}dynamodb:UpdateItem[\s\S]{0,200}ddbTables\['users'\]/
+  );
+
+  // [REM-05] Redacted frontend Configurations (_hasRoleDefinitions === false) never wipes non-guest permissions
+  const partialUser = new User({
+    userId: 'partial-1',
+    permissions: [AppPermission.HOME.TEXT],
+    customRoleIds: ['role-home']
+  });
+  const redactedCfg = new Configurations({ PK: '1' }) as any;
+  redactedCfg._hasRoleDefinitions = false;
+  User.applyConfigurationPermissions(partialUser, redactedCfg);
+  assert.deepStrictEqual(partialUser.permissions, [AppPermission.HOME.TEXT]);
+  assert.deepStrictEqual(partialUser.customRoleIds, ['role-home']);
+
+  // [REM-06] My Budget viewerUsernames matches strictly by userId, never nickname/preferredUsername
+  const meeting = new MeetingRecord({
+    id: 'm1',
+    name: 'NP',
+    viewerUsernames: ['victim_handle'],
+    isActive: true
+  });
+  const imposter = new User({
+    userId: 'imposter-sub-999',
+    nickname: 'victim_handle',
+    preferredUsername: 'victim_handle'
+  });
+  const realViewer = new User({
+    userId: 'victim_handle',
+    nickname: 'other_nick'
+  });
+  assert.strictEqual(userHasSubBudgetAccess(imposter, meeting, new Configurations({ PK: '1' })), false);
+  assert.strictEqual(userHasSubBudgetAccess(realViewer, meeting, new Configurations({ PK: '1' })), true);
+
+  // [REM-08] Guest expiration handles offsets and fails closed on garbage strings
+  assert.strictEqual(isGuestInvitationExpired({ status: 'ACTIVE', expiresAt: 'never' }), true);
+  assert.strictEqual(
+    isGuestInvitationExpired(
+      { status: 'ACTIVE', expiresAt: '2026-06-15T11:30:00+02:00' },
+      Date.parse('2026-06-15T10:00:00.000Z')
+    ),
+    true
+  );
+  assert.strictEqual(normalizeIsoUtcTimestamp('2026-06-15T14:00:00+02:00'), '2026-06-15T12:00:00.000Z');
+  assert.strictEqual(normalizeIsoUtcTimestamp('not-a-date'), null);
+
+  // [REM-10.7] Configured bankAccounts IBAN/SWIFT validation
+  assert.strictEqual(isValidConfiguredIban('PL61109010140000071219812874'), true);
+  assert.strictEqual(isValidConfiguredIban('PL00109010140000071219812874'), false);
+  const badBankCfg = new Configurations({
+    financesConfig: {
+      bankAccounts: {
+        primaryPlnIban: 'PL001234',
+        swiftBic: 'BAD'
+      }
+    }
+  });
+  const bankErrors = badBankCfg.validate();
+  assert.ok(bankErrors.includes('financesConfig.bankAccounts.primaryPlnIban'));
+  assert.ok(bankErrors.includes('financesConfig.bankAccounts.swiftBic'));
+
+  // [REG-02] FINANCES.EXPORT can read all subledger types
+  const exportUser = new User({ userId: 'exp-1', permissions: [AppPermission.FINANCES.EXPORT] });
+  for (const st of [
+    'reconciliation',
+    'summary_counters',
+    'sections',
+    'meetings',
+    'advances',
+    'delegations',
+    'transfers',
+    'deposits',
+    'compensations'
+  ]) {
+    assert.strictEqual(canReadSubledgerType(exportUser, st), true, `Expected FINANCES.EXPORT to read ${st}`);
+  }
 });

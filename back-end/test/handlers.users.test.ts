@@ -371,3 +371,78 @@ test('PATCH /users/{userId} OTP REQUEST_VERIFICATION and CONFIRM_VERIFICATION en
     env.restore();
   }
 });
+
+test('[REG-01 / REM-07 / REM-10] GET/PATCH /users/{userId} returns server-evaluated permissions, blocklist status, and uses OCC on guest lastAccessedAt', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    seedUsersFixture(env);
+    const cfg = env.getItem(TEST_TABLES.configurations, '1');
+    cfg.guestInvitations = [
+      {
+        id: 'inv-guest-occ',
+        guestName: 'Guest OCC',
+        guestEmail: 'guest@example.com',
+        status: 'ACTIVE',
+        expiresAt: '2099-01-01T00:00:00.000Z'
+      }
+    ];
+    env.seedTable(TEST_TABLES.configurations, [cfg]);
+    env.seedTable(TEST_TABLES.users, [
+      {
+        userId: 'guest_invguestoc',
+        isGuest: true,
+        guestInvitationId: 'inv-guest-occ',
+        email: 'guest@example.com'
+      }
+    ]);
+
+    // 1. [REG-01] GET /users/{me} for a custom-role user includes evaluated permissions & customRoleIds
+    const selfGet = await invokeHttpHandler(
+      usersHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/users/req-viewer',
+        pathParameters: { userId: 'req-viewer' },
+        user: { userId: 'req-viewer' }
+      })
+    );
+    assert.equal(selfGet.statusCode, 200);
+    assert.ok(Array.isArray(selfGet.body.permissions));
+    assert.ok(selfGet.body.permissions.includes(AppPermission.REQUESTS.VIEW_ALL));
+    assert.ok(selfGet.body.customRoleIds.includes('role_req_view'));
+
+    // 2. [REG-01 / REM-10] PATCH /users/{me} returns evaluated permissions and blocklist status
+    const selfPatch = await invokeHttpHandler(
+      usersHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: '/users/req-viewer',
+        pathParameters: { userId: 'req-viewer' },
+        user: { userId: 'req-viewer' },
+        body: { disabledEmailNotifications: ['TEST_NOTICE'] }
+      })
+    );
+    assert.equal(selfPatch.statusCode, 200);
+    assert.ok(selfPatch.body.permissions.includes(AppPermission.REQUESTS.VIEW_ALL));
+    assert.equal(typeof selfPatch.body.emailBlocked, 'boolean');
+
+    // 3. [REM-07] GET /users/{guestId} updates guest invitation lastAccessedAt WITH OCC ConditionExpression
+    const guestGet = await invokeHttpHandler(
+      usersHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/users/guest_invguestoc',
+        pathParameters: { userId: 'guest_invguestoc' },
+        user: { userId: 'guest_invguestoc', isGuest: true, guestInvitationId: 'inv-guest-occ' }
+      })
+    );
+    assert.equal(guestGet.statusCode, 200);
+    const configPut = env.ddbCallLog.find(
+      c => c.op === 'put' && c.tableName === TEST_TABLES.configurations
+    );
+    assert.ok(configPut);
+    assert.equal(configPut!.params.ConditionExpression, '#u = :expectedUpdatedAt');
+  } finally {
+    env.restore();
+  }
+});
