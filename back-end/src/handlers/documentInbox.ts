@@ -16,6 +16,7 @@ import {
 } from '../services/controllerAuth';
 import { signS3GetUrl } from '../services/s3SignedUrls';
 import { toPlainObject } from '../utils/ddbHelpers';
+import { writeAuditLog } from '../services/auditLogService';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
@@ -218,6 +219,22 @@ class DocumentInboxRC extends ResourceController {
       Item: serialized
     });
 
+    await writeAuditLog(ddb, {
+      level: 'INFO',
+      category: 'DOCUMENT_INBOX',
+      action: existing ? 'DOCUMENT_INBOX_UPDATED' : 'DOCUMENT_INBOX_CREATED',
+      summary: existing
+        ? `Document inbox item updated (${item.attachment?.fileName || item.id})`
+        : `Document inbox item created (${item.attachment?.fileName || item.id})`,
+      actor: this.user,
+      entityType: 'DOCUMENT_INBOX_ITEM',
+      entityId: item.id,
+      entityLabel: item.attachment?.fileName || item.id,
+      event: this.event,
+      logsConfig: this.configurations?.logsConfig,
+      metadata: { status: item.status }
+    });
+
     return this.signInboxAttachment(item);
   }
 
@@ -238,6 +255,22 @@ class DocumentInboxRC extends ResourceController {
     await ddb.delete({
       TableName: DDB_TABLES.documentInbox,
       Key: { id }
+    });
+
+    await writeAuditLog(ddb, {
+      level: 'INFO',
+      category: 'DOCUMENT_INBOX',
+      action: shouldDeleteAttachment ? 'DOCUMENT_INBOX_DELETED' : 'DOCUMENT_INBOX_PROMOTED',
+      summary: shouldDeleteAttachment
+        ? `Document inbox item deleted (${id})`
+        : `Document inbox item removed after promotion (${id})`,
+      actor: this.user,
+      entityType: 'DOCUMENT_INBOX_ITEM',
+      entityId: id,
+      entityLabel: existing?.attachment?.fileName || id,
+      event: this.event,
+      logsConfig: this.configurations?.logsConfig,
+      metadata: { deletedAttachment: shouldDeleteAttachment }
     });
 
     if (shouldDeleteAttachment && existing?.attachment?.s3Key) {

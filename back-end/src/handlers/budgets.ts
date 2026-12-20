@@ -14,6 +14,7 @@ import {
   hasFinancesWriteAccess,
   loadConfigurationsAndApplyPermissions
 } from '../services/controllerAuth';
+import { writeAuditLog } from '../services/auditLogService';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
@@ -216,6 +217,18 @@ class BudgetsRC extends ResourceController {
         TableName: DDB_TABLES.budgets,
         Item: budget
       });
+      await writeAuditLog(ddb, {
+        level: 'INFO',
+        category: 'BUDGETS',
+        action: 'BUDGET_AMENDMENT_DRAFT_UPDATED',
+        summary: `Budget amendment draft saved for year ${year}`,
+        actor: this.user,
+        entityType: 'BUDGET',
+        entityId: String(year),
+        entityLabel: `Budget ${year}`,
+        event: this.event,
+        logsConfig: this.configurations?.logsConfig
+      });
       await invalidateBudgetExecutionCache(ddb, DDB_TABLES, year);
       await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations, undefined, {
         persistCache: true
@@ -331,6 +344,21 @@ class BudgetsRC extends ResourceController {
       TableName: DDB_TABLES.budgets,
       Item: budget
     });
+    await writeAuditLog(ddb, {
+      level: 'INFO',
+      category: 'BUDGETS',
+      action: rawRenames.length > 0 ? 'BUDGET_CODE_RENAMED' : 'BUDGET_UPDATED',
+      summary: rawRenames.length > 0
+        ? `Budget ${year} updated with ${rawRenames.length} code rename(s)`
+        : `Budget ${year} updated`,
+      actor: this.user,
+      entityType: 'BUDGET',
+      entityId: String(year),
+      entityLabel: `Budget ${year}`,
+      event: this.event,
+      logsConfig: this.configurations?.logsConfig,
+      ...(rawRenames.length > 0 ? { metadata: { codeRenames: rawRenames } } : {})
+    });
     if (rawRenames.length > 0) {
       await cascadeYearCodeRenames({
         ddb,
@@ -386,6 +414,18 @@ class BudgetsRC extends ResourceController {
       await ddb.put({
         TableName: DDB_TABLES.budgets,
         Item: budget
+      });
+      await writeAuditLog(ddb, {
+        level: 'INFO',
+        category: 'BUDGETS',
+        action: 'BUDGET_AMENDMENT_DRAFT_DELETED',
+        summary: `Budget amendment draft discarded for year ${year}`,
+        actor: this.user,
+        entityType: 'BUDGET',
+        entityId: String(year),
+        entityLabel: `Budget ${year}`,
+        event: this.event,
+        logsConfig: this.configurations?.logsConfig
       });
       await invalidateBudgetExecutionCache(ddb, DDB_TABLES, year);
       await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations, undefined, {
@@ -456,6 +496,19 @@ class BudgetsRC extends ResourceController {
       await ddb.put({
         TableName: DDB_TABLES.budgets,
         Item: budget
+      });
+      await writeAuditLog(ddb, {
+        level: 'WARN',
+        category: 'BUDGETS',
+        action: 'BUDGET_AMENDMENT_ADOPTED',
+        summary: `Budget amendment adopted for year ${year} (${newAmendment.resolutionNumber})`,
+        actor: this.user,
+        entityType: 'BUDGET',
+        entityId: String(year),
+        entityLabel: `Budget ${year}`,
+        event: this.event,
+        logsConfig: this.configurations?.logsConfig,
+        metadata: { resolutionNumber: newAmendment.resolutionNumber }
       });
       await invalidateBudgetExecutionCache(ddb, DDB_TABLES, year);
       await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations, undefined, {

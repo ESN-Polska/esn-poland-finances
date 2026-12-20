@@ -27,6 +27,7 @@ import {
   testKsefAuthentication,
   validateKsefSyncPreflight
 } from '../services/ksefSyncService';
+import { writeAuditLog } from '../services/auditLogService';
 
 const DDB_TABLES = {
   configurations: process.env.DDB_TABLE_configurations
@@ -113,6 +114,17 @@ class KsefRC extends ResourceController {
         : (this.body || {});
       try {
         const result = await saveKsefModuleConfig(incoming);
+        await writeAuditLog(ddb, {
+          level: 'INFO',
+          category: 'KSEF',
+          action: 'KSEF_CONFIG_UPDATED',
+          summary: 'KSeF module configuration updated',
+          actor: this.user,
+          entityType: 'KSEF_CONFIG',
+          entityId: 'ksef',
+          event: this.event,
+          logsConfig: this.configurations?.logsConfig
+        });
         return { success: true, ...result };
       } catch (err: any) {
         this.returnStatusCode = 400;
@@ -134,6 +146,18 @@ class KsefRC extends ResourceController {
           passphrase,
           subjectIdentifierType
         });
+        await writeAuditLog(ddb, {
+          level: 'WARN',
+          category: 'KSEF',
+          action: 'KSEF_CREDENTIALS_UPDATED',
+          summary: 'KSeF certificate/key credentials updated',
+          actor: this.user,
+          entityType: 'KSEF_CREDENTIALS',
+          entityId: 'ksef',
+          event: this.event,
+          logsConfig: this.configurations?.logsConfig,
+          metadata: { subjectIdentifierType }
+        });
         return { success: true, credentials };
       } catch (err: any) {
         this.returnStatusCode = err instanceof KsefCredentialsAlreadyExistError ? 409 : 400;
@@ -150,10 +174,30 @@ class KsefRC extends ResourceController {
 
     if (rawPath.endsWith('/ksef/test') || rawPath.endsWith('/test')) {
       try {
-        return await testKsefAuthentication();
+        const result = await testKsefAuthentication();
+        await writeAuditLog(ddb, {
+          level: 'INFO',
+          category: 'KSEF',
+          action: 'KSEF_CONNECTION_TESTED',
+          summary: 'KSeF authentication test succeeded',
+          actor: this.user,
+          event: this.event,
+          logsConfig: this.configurations?.logsConfig
+        });
+        return result;
       } catch (err: any) {
+        const safeMsg = formatSafeKsefErrorMessage(err, 'KSeF authentication test failed');
+        await writeAuditLog(ddb, {
+          level: 'ERROR',
+          category: 'KSEF',
+          action: 'KSEF_CONNECTION_TEST_FAILED',
+          summary: `KSeF authentication test failed: ${safeMsg}`,
+          actor: this.user,
+          event: this.event,
+          logsConfig: this.configurations?.logsConfig
+        });
         this.returnStatusCode = err instanceof KsefRateLimitError ? 429 : 400;
-        throw new HandledError(formatSafeKsefErrorMessage(err, 'KSeF authentication test failed'));
+        throw new HandledError(safeMsg);
       }
     }
 
@@ -166,6 +210,18 @@ class KsefRC extends ResourceController {
 
       try {
         const result = await importSingleKsefInvoice(ksefNumber);
+        await writeAuditLog(ddb, {
+          level: 'INFO',
+          category: 'KSEF',
+          action: 'KSEF_INVOICE_FETCHED',
+          summary: `KSeF invoice fetched (${ksefNumber})`,
+          actor: this.user,
+          entityType: 'KSEF_INVOICE',
+          entityId: ksefNumber,
+          entityLabel: ksefNumber,
+          event: this.event,
+          logsConfig: this.configurations?.logsConfig
+        });
         return { success: true, ...result };
       } catch (err: any) {
         if (err instanceof HandledError) {
@@ -180,6 +236,18 @@ class KsefRC extends ResourceController {
         }
         console.error('Failed to fetch KSeF invoice:', ksefNumber, err?.message, err?.response?.status, err?.response?.data);
         const detail = formatSafeKsefErrorMessage(err, `Failed to fetch KSeF invoice ${ksefNumber}`);
+        await writeAuditLog(ddb, {
+          level: 'ERROR',
+          category: 'KSEF',
+          action: 'KSEF_INVOICE_FETCH_FAILED',
+          summary: `Failed to fetch KSeF invoice ${ksefNumber}: ${detail}`,
+          actor: this.user,
+          entityType: 'KSEF_INVOICE',
+          entityId: ksefNumber,
+          entityLabel: ksefNumber,
+          event: this.event,
+          logsConfig: this.configurations?.logsConfig
+        });
         throw new HandledError(detail);
       }
     }

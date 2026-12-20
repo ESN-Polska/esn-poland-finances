@@ -13,6 +13,7 @@ import { getDdbRecordOrNull, isDdbNotFoundError, toPlainObject } from '../utils/
 import { DEFAULT_JWT_EXPIRE_TIME, signAppJwt } from '../services/jwtAuth';
 import { verifyGuestTokenHash } from '../services/guestToken';
 import { replacePendingNicknameWithUserId } from '../services/assignedBudgetsAccess';
+import { writeAuditLog } from '../services/auditLogService';
 
 const OAUTH_TOKEN_URL = 'https://accounts.esn.org/oauth/token';
 const OAUTH_USERINFO_URL = 'https://accounts.esn.org/oauth/v2/userinfo';
@@ -456,6 +457,18 @@ class Login extends ResourceController {
 
     if (isUserBlocked(user, configurations)) {
       this.logger.warn('Login rejected: user account is suspended', { userId: user.userId });
+      await writeAuditLog(ddb, {
+        level: 'WARN',
+        category: 'AUTH',
+        action: 'LOGIN_DENIED_BLOCKED',
+        summary: `Suspended user login rejected (${user.getDisplayName() || user.userId})`,
+        actor: user,
+        entityType: 'USER',
+        entityId: user.userId,
+        entityLabel: user.getDisplayName() || user.userId,
+        event: this.event,
+        logsConfig: configurations.logsConfig
+      });
       const acceptsJson = (this.event.headers?.accept || '').includes('application/json');
       if (this.httpMethod === 'POST' || (acceptsJson && !this.queryParams?.redirect)) {
         this.returnStatusCode = 403;
@@ -472,6 +485,18 @@ class Login extends ResourceController {
 
     if (isUserLockedOut(user, configurations)) {
       this.logger.warn('Login rejected: application is locked', { userId: user.userId });
+      await writeAuditLog(ddb, {
+        level: 'WARN',
+        category: 'AUTH',
+        action: 'LOGIN_DENIED_APP_LOCKED',
+        summary: `Login rejected due to application lock (${user.getDisplayName() || user.userId})`,
+        actor: user,
+        entityType: 'USER',
+        entityId: user.userId,
+        entityLabel: user.getDisplayName() || user.userId,
+        event: this.event,
+        logsConfig: configurations.logsConfig
+      });
       const acceptsJson = (this.event.headers?.accept || '').includes('application/json');
       if (this.httpMethod === 'POST' || (acceptsJson && !this.queryParams?.redirect)) {
         this.returnStatusCode = 403;
@@ -551,6 +576,23 @@ class Login extends ResourceController {
       ]);
     }
 
+    await writeAuditLog(ddb, {
+      level: 'INFO',
+      category: 'AUTH',
+      action: 'LOGIN_SUCCESS',
+      summary: `User signed in via ESN Accounts (${user.getDisplayName() || user.userId})`,
+      actor: user,
+      entityType: 'USER',
+      entityId: user.userId,
+      entityLabel: user.getDisplayName() || user.userId,
+      event: this.event,
+      logsConfig: configurations.logsConfig,
+      metadata: {
+        isFirstLogin: !existingUserRecord,
+        sectionCode: user.sectionCode || undefined
+      }
+    });
+
     const userData = toPlainObject(user);
     const minIatEpoch = existingUserRecord?.tokensValidAfter
       ? Math.floor(new Date(existingUserRecord.tokensValidAfter).getTime() / 1000)
@@ -589,22 +631,60 @@ class Login extends ResourceController {
       verifyGuestTokenHash(guestToken, inv.tokenHash)
     );
     if (!invitation) {
+      await writeAuditLog(ddb, {
+        level: 'WARN',
+        category: 'AUTH',
+        action: 'GUEST_LOGIN_FAILED',
+        summary: 'Invalid guest invitation link attempted',
+        event: this.event,
+        logsConfig: configurations.logsConfig
+      });
       this.returnStatusCode = 401;
       throw new HandledError('Invalid guest invitation link');
     }
 
     if (invitation.status === 'REVOKED') {
+      await writeAuditLog(ddb, {
+        level: 'WARN',
+        category: 'AUTH',
+        action: 'GUEST_LOGIN_FAILED',
+        summary: `Revoked guest invitation attempted (${invitation.id})`,
+        entityType: 'GUEST_INVITATION',
+        entityId: invitation.id,
+        event: this.event,
+        logsConfig: configurations.logsConfig
+      });
       this.returnStatusCode = 403;
       throw new HandledError('This guest invitation has been revoked');
     }
 
     if (invitation.status === 'USED' && !invitation.isMultiUse) {
+      await writeAuditLog(ddb, {
+        level: 'WARN',
+        category: 'AUTH',
+        action: 'GUEST_LOGIN_FAILED',
+        summary: `Already used guest invitation attempted (${invitation.id})`,
+        entityType: 'GUEST_INVITATION',
+        entityId: invitation.id,
+        event: this.event,
+        logsConfig: configurations.logsConfig
+      });
       this.returnStatusCode = 403;
       throw new HandledError('This guest invitation link has already been used');
     }
 
     const now = new Date().toISOString();
     if (isGuestInvitationExpired(invitation)) {
+      await writeAuditLog(ddb, {
+        level: 'WARN',
+        category: 'AUTH',
+        action: 'GUEST_LOGIN_FAILED',
+        summary: `Expired guest invitation attempted (${invitation.id})`,
+        entityType: 'GUEST_INVITATION',
+        entityId: invitation.id,
+        event: this.event,
+        logsConfig: configurations.logsConfig
+      });
       this.returnStatusCode = 403;
       throw new HandledError('This guest invitation has expired');
     }
@@ -744,6 +824,19 @@ class Login extends ResourceController {
       JWT_EXPIRE_TIME,
       minIatEpoch !== undefined ? { minIatEpoch } : undefined
     );
+
+    await writeAuditLog(ddb, {
+      level: 'INFO',
+      category: 'AUTH',
+      action: 'GUEST_LOGIN_SUCCESS',
+      summary: `Guest signed in using invitation ${invitation.id}`,
+      actor: guestUser,
+      entityType: 'GUEST_INVITATION',
+      entityId: invitation.id,
+      entityLabel: invitation.purpose || invitation.id,
+      event: this.event,
+      logsConfig: configurations.logsConfig
+    });
 
     // Return JSON payload unless explicit redirect parameter was provided
     if (!this.queryParams.redirect) {

@@ -1000,6 +1000,7 @@ export interface KsefSyncRunSummary {
   createdCount: number;
   updatedCount: number;
   skippedCount: number;
+  skippedReason?: string;
   hasMore?: boolean;
   retryAfterSeconds?: number;
   error?: string;

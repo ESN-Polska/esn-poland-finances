@@ -18,6 +18,7 @@ import {
   loadConfigurationsAndApplyPermissions
 } from '../services/controllerAuth';
 import { signS3GetUrl } from '../services/s3SignedUrls';
+import { logEntityChange, writeAuditLog } from '../services/auditLogService';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
@@ -273,6 +274,23 @@ class FiscalReportsRC extends ResourceController {
       Item: report
     });
 
+    await logEntityChange(ddb, {
+      level: 'INFO',
+      category: 'FISCAL_REPORTS',
+      action: existingReport ? 'FISCAL_REPORT_UPDATED' : 'FISCAL_REPORT_CREATED',
+      summary: existingReport
+        ? `Fiscal report ${report.year}-${String(report.month).padStart(2, '0')} updated`
+        : `Fiscal report ${report.year}-${String(report.month).padStart(2, '0')} created`,
+      actor: this.user,
+      entityType: 'FISCAL_REPORT',
+      entityId: report.id,
+      entityLabel: `${report.year}-${String(report.month).padStart(2, '0')}`,
+      before: existingReport ? JSON.parse(JSON.stringify(existingReport)) : undefined,
+      after: JSON.parse(JSON.stringify(report)),
+      event: this.event,
+      logsConfig: this.configurations?.logsConfig
+    });
+
     await syncFiscalToTransactions(ddb, DDB_TABLES, existingReport, report, this.configurations);
     await invalidateBudgetExecutionCache(ddb, DDB_TABLES, [report.year, existingReport?.year]);
 
@@ -332,6 +350,19 @@ class FiscalReportsRC extends ResourceController {
     await ddb.delete({
       TableName: DDB_TABLES.fiscalReports,
       Key: { id }
+    });
+
+    await writeAuditLog(ddb, {
+      level: 'WARN',
+      category: 'FISCAL_REPORTS',
+      action: 'FISCAL_REPORT_DELETED',
+      summary: `Fiscal report ${existingReport ? `${existingReport.year}-${String(existingReport.month).padStart(2, '0')}` : id} deleted`,
+      actor: this.user,
+      entityType: 'FISCAL_REPORT',
+      entityId: id,
+      entityLabel: existingReport ? `${existingReport.year}-${String(existingReport.month).padStart(2, '0')}` : id,
+      event: this.event,
+      logsConfig: this.configurations?.logsConfig
     });
 
     if (existingReport) {

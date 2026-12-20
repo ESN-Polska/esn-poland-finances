@@ -21,6 +21,8 @@ import {
   isEmailInBlockList,
   removeEmailFromBlockList
 } from './sesNotifications';
+import { logEntityChange, writeAuditLog } from '../services/auditLogService';
+import { maskEmailAddress } from '../models/audit-log.model';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
@@ -819,6 +821,22 @@ class UsersRC extends ResourceController {
           userRecord.notificationEmailVerifiedAt = nowIso;
           didSetCustomEmail = true;
         }
+        await writeAuditLog(ddb, {
+          level: 'INFO',
+          category: 'USERS',
+          action: 'USER_NOTIFICATION_EMAIL_CHANGED',
+          summary: `Notification email verified for ${userRecord.userId}`,
+          actor: this.callerUser,
+          entityType: 'USER',
+          entityId: userRecord.userId,
+          entityLabel: userRecord.name || userRecord.nickname || userRecord.userId,
+          event: this.event,
+          logsConfig: this.configurations?.logsConfig,
+          metadata: {
+            didSetCustomEmail,
+            email: maskEmailAddress(verification.email)
+          }
+        });
       } catch (condErr: any) {
         if (condErr?.name === 'ConditionalCheckFailedException' || String(condErr).includes('ConditionalCheckFailed')) {
           this.returnStatusCode = 409;
@@ -1016,6 +1034,7 @@ class UsersRC extends ResourceController {
       }
       userRecord = { ...this.callerUser, userId };
     }
+    const beforeUserSnapshot = JSON.parse(JSON.stringify(userRecord));
 
     // Dedicated flow for emergency session revocation (works for all users including administrators)
     if (String(this.body?.action || '').trim().toUpperCase() === 'REVOKE_SESSIONS') {
@@ -1029,6 +1048,18 @@ class UsersRC extends ResourceController {
         Key: { userId: userRecord.userId },
         UpdateExpression: 'SET tokensValidAfter = :revokedAt, lastAccessedAt = :revokedAt',
         ExpressionAttributeValues: { ':revokedAt': revokedAt }
+      });
+      await writeAuditLog(ddb, {
+        level: 'WARN',
+        category: 'USERS',
+        action: 'USER_SESSIONS_REVOKED',
+        summary: `Active sessions revoked for ${userRecord.userId}`,
+        actor: this.callerUser,
+        entityType: 'USER',
+        entityId: userRecord.userId,
+        entityLabel: userRecord.name || userRecord.nickname || userRecord.userId,
+        event: this.event,
+        logsConfig: this.configurations?.logsConfig
       });
       return { success: true, userId: userRecord.userId, tokensValidAfter: revokedAt };
     }
@@ -1178,6 +1209,25 @@ class UsersRC extends ResourceController {
     await ddb.put({
       TableName: DDB_TABLES.users,
       Item: itemToSave
+    });
+
+    const bankUpdated = this.body?.defaultBankDetails !== undefined;
+    await logEntityChange(ddb, {
+      level: 'INFO',
+      category: 'USERS',
+      action: bankUpdated ? 'USER_BANK_ACCOUNT_UPDATED' : 'USER_PROFILE_UPDATED',
+      summary: bankUpdated
+        ? `User bank details updated (${itemToSave.userId})`
+        : `User profile updated (${itemToSave.userId})`,
+      actor: this.callerUser,
+      entityType: 'USER',
+      entityId: itemToSave.userId,
+      entityLabel: itemToSave.name || itemToSave.nickname || itemToSave.userId,
+      before: beforeUserSnapshot,
+      after: itemToSave,
+      skipIfNoChanges: true,
+      event: this.event,
+      logsConfig: this.configurations?.logsConfig
     });
 
     this.targetUser = itemToSave;

@@ -15,6 +15,7 @@ import {
 } from '../services/controllerAuth';
 import { paginateItems, parsePaginationParams } from '../utils/pagination';
 import { handleSetEntityFlag } from '../utils/flagUpdate';
+import { logEntityChange, writeAuditLog } from '../services/auditLogService';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
@@ -255,6 +256,23 @@ class CashflowTransactionsRC extends ResourceController {
       Item: tx
     });
 
+    await logEntityChange(ddb, {
+      level: 'INFO',
+      category: 'TRANSACTIONS',
+      action: existingTx ? 'TRANSACTION_UPDATED' : 'TRANSACTION_CREATED',
+      summary: existingTx
+        ? `Bank transaction updated (${tx.title || tx.id})`
+        : `Bank transaction created (${tx.title || tx.id})`,
+      actor: this.user,
+      entityType: 'TRANSACTION',
+      entityId: tx.id,
+      entityLabel: `${tx.bookingDate || ''} ${tx.amount ?? ''} ${tx.currency || ''}`.trim() || tx.id,
+      before: existingTx ? JSON.parse(JSON.stringify(existingTx)) : undefined,
+      after: JSON.parse(JSON.stringify(tx)),
+      event: this.event,
+      logsConfig: this.configurations?.logsConfig
+    });
+
     await syncTransactionToTargets(ddb, DDB_TABLES, existingTx, tx, this.configurations);
     await invalidateBudgetExecutionCache(ddb, DDB_TABLES, [
       tx.year - 1,
@@ -294,6 +312,22 @@ class CashflowTransactionsRC extends ResourceController {
         const affectedYears = baseYears.flatMap((y) => [y - 1, y, y + 1]);
         await invalidateBudgetExecutionCache(ddb, DDB_TABLES, affectedYears);
       }
+      await writeAuditLog(ddb, {
+        level: 'INFO',
+        category: 'TRANSACTIONS',
+        action: 'TRANSACTIONS_IMPORTED',
+        summary: `Bank transactions imported (${res?.imported || 0} added, ${res?.duplicates || 0} duplicates skipped)`,
+        actor: this.user,
+        entityType: 'TRANSACTION_BATCH',
+        entityId: `import_${Date.now()}`,
+        event: this.event,
+        logsConfig: this.configurations?.logsConfig,
+        metadata: {
+          imported: res?.imported || 0,
+          duplicates: res?.duplicates || 0,
+          year: this.body?.year
+        }
+      });
       return res;
     }
 
@@ -335,6 +369,20 @@ class CashflowTransactionsRC extends ResourceController {
     await ddb.delete({
       TableName: DDB_TABLES.transactions,
       Key: { id }
+    });
+
+    await writeAuditLog(ddb, {
+      level: 'WARN',
+      category: 'TRANSACTIONS',
+      action: 'TRANSACTION_DELETED',
+      summary: `Bank transaction deleted (${existing?.id || id})`,
+      actor: this.user,
+      entityType: 'TRANSACTION',
+      entityId: id,
+      entityLabel: existing ? `${existing.bookingDate || ''} ${existing.amount ?? ''} ${existing.currency || ''}`.trim() || id : id,
+      event: this.event,
+      logsConfig: this.configurations?.logsConfig,
+      metadata: { year: existing?.year, amount: existing?.amount, currency: existing?.currency }
     });
 
     if (existingTxToDelete) {

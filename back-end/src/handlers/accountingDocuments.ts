@@ -22,6 +22,7 @@ import {
   signOcrJobToken,
   verifyOcrJobToken
 } from '../services/documentOcrService';
+import { logEntityChange, writeAuditLog } from '../services/auditLogService';
 import {
   cleanupRemovedAttachmentsFromS3,
   cleanupUnreferencedAttachmentsFromS3,
@@ -494,18 +495,50 @@ class AccountingDocumentsRC extends ResourceController {
       });
     }
 
-    const ocrResult = await runDocumentAttachmentOcr({
-      bucket: S3_BUCKET_MEDIA,
-      s3Key: resolvedS3Key,
-      fileId: fileId || matchedAtt?.fileId,
-      fileName: fileName || matchedAtt?.fileName || matchedAtt?.name,
-      contentType: contentType || matchedAtt?.contentType,
-      existingOcrS3Key: matchesExistingAttachment ? matchedAtt?.ocrS3Key : undefined,
-      forceRefresh,
-      jobId: verifiedJobId,
-      // Keep well below API Gateway HTTP API's 30s integration timeout; client resumes with signed jobId
-      maxAsyncWaitMs: 12000
-    });
+    let ocrResult: any;
+    try {
+      ocrResult = await runDocumentAttachmentOcr({
+        bucket: S3_BUCKET_MEDIA,
+        s3Key: resolvedS3Key,
+        fileId: fileId || matchedAtt?.fileId,
+        fileName: fileName || matchedAtt?.fileName || matchedAtt?.name,
+        contentType: contentType || matchedAtt?.contentType,
+        existingOcrS3Key: matchesExistingAttachment ? matchedAtt?.ocrS3Key : undefined,
+        forceRefresh,
+        jobId: verifiedJobId,
+        // Keep well below API Gateway HTTP API's 30s integration timeout; client resumes with signed jobId
+        maxAsyncWaitMs: 12000
+      });
+    } catch (err: any) {
+      await writeAuditLog(ddb, {
+        level: 'ERROR',
+        category: 'OCR',
+        action: 'DOCUMENT_OCR_FAILED',
+        summary: `OCR failed for ${fileName || matchedAtt?.fileName || resolvedS3Key}: ${String(err?.message || err).slice(0, 180)}`,
+        actor: this.user,
+        entityType: existingDoc ? 'DOCUMENT' : 'ATTACHMENT',
+        entityId: existingDoc?.id || resolvedS3Key,
+        event: this.event,
+        logsConfig: this.configurations?.logsConfig,
+        metadata: { forceRefresh }
+      });
+      throw err;
+    }
+
+    if (!ocrResult.inProgress && !ocrResult.fromCache) {
+      await writeAuditLog(ddb, {
+        level: 'INFO',
+        category: 'OCR',
+        action: 'DOCUMENT_OCR_COMPLETED',
+        summary: `OCR completed for ${fileName || matchedAtt?.fileName || resolvedS3Key}`,
+        actor: this.user,
+        entityType: existingDoc ? 'DOCUMENT' : 'ATTACHMENT',
+        entityId: existingDoc?.id || resolvedS3Key,
+        event: this.event,
+        logsConfig: this.configurations?.logsConfig,
+        metadata: { forceRefresh, tokenCount: Array.isArray(ocrResult.tokens) ? ocrResult.tokens.length : undefined }
+      });
+    }
 
     if (ocrResult.inProgress && ocrResult.jobId) {
       ocrResult.jobId = signOcrJobToken(ocrResult.jobId, resolvedS3Key, hmacSecret);
@@ -759,6 +792,23 @@ class AccountingDocumentsRC extends ResourceController {
       });
     }
 
+    await logEntityChange(ddb, {
+      level: 'INFO',
+      category: 'DOCUMENTS',
+      action: existingDoc ? 'DOCUMENT_UPDATED' : 'DOCUMENT_CREATED',
+      summary: existingDoc
+        ? `Accounting document updated (${doc.invoiceNumber || doc.id})`
+        : `Accounting document created (${doc.invoiceNumber || doc.id})`,
+      actor: this.user,
+      entityType: 'DOCUMENT',
+      entityId: doc.id,
+      entityLabel: doc.invoiceNumber || doc.id,
+      before: existingDoc ? JSON.parse(JSON.stringify(existingDoc)) : undefined,
+      after: JSON.parse(JSON.stringify(doc)),
+      event: this.event,
+      logsConfig: this.configurations?.logsConfig
+    });
+
     await Promise.all([
       syncDocumentToTransactions(ddb, DDB_TABLES, existingDoc, doc, this.configurations),
       syncDocumentToAdvances(ddb, DDB_TABLES, existingDoc, doc, this.configurations),
@@ -832,6 +882,24 @@ class AccountingDocumentsRC extends ResourceController {
     await ddb.delete({
       TableName: DDB_TABLES.documents,
       Key: { id }
+    });
+
+    await writeAuditLog(ddb, {
+      level: 'WARN',
+      category: 'DOCUMENTS',
+      action: 'DOCUMENT_DELETED',
+      summary: `Accounting document deleted (${existing?.invoiceNumber || id})`,
+      actor: this.user,
+      entityType: 'DOCUMENT',
+      entityId: id,
+      entityLabel: existing?.invoiceNumber || id,
+      event: this.event,
+      logsConfig: this.configurations?.logsConfig,
+      metadata: {
+        year: existing?.year,
+        type: existing?.type,
+        ksefNumber: existing?.ksefNumber
+      }
     });
 
     if (existing) {

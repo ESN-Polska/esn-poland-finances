@@ -4,6 +4,8 @@
 
 import { SNSEventRecord } from 'aws-lambda';
 import { GenericController, DynamoDB } from 'idea-aws';
+import { maskEmailAddress } from '../models/audit-log.model';
+import { SYSTEM_ACTOR, writeAuditLog } from '../services/auditLogService';
 
 ///
 /// CONSTANTS, ENVIRONMENT VARIABLES, HANDLER
@@ -77,6 +79,14 @@ class HandleSESNotifications extends GenericController {
     const emailsToBlock = (bounce?.bouncedRecipients ?? []).map(x => x.emailAddress);
     for (const email of emailsToBlock) {
       await this.putEmailInBlockList(email);
+      await writeAuditLog(ddb, {
+        level: 'WARN',
+        category: 'SES',
+        action: 'SES_BOUNCE_RECORDED',
+        summary: `Email added to SES bounce blocklist (${maskEmailAddress(email)})`,
+        actor: SYSTEM_ACTOR,
+        metadata: { email: maskEmailAddress(email) }
+      });
     }
   }
 
@@ -84,6 +94,14 @@ class HandleSESNotifications extends GenericController {
     const emailsToBlock = (complaint?.complainedRecipients ?? []).map(x => x.emailAddress);
     for (const email of emailsToBlock) {
       await this.putEmailInBlockList(email);
+      await writeAuditLog(ddb, {
+        level: 'WARN',
+        category: 'SES',
+        action: 'SES_COMPLAINT_RECORDED',
+        summary: `Email added to SES complaint blocklist (${maskEmailAddress(email)})`,
+        actor: SYSTEM_ACTOR,
+        metadata: { email: maskEmailAddress(email) }
+      });
     }
   }
 

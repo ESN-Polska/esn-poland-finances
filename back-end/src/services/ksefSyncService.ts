@@ -747,7 +747,8 @@ export async function runKsefSync(options: KsefSyncOptions): Promise<KsefSyncRun
       fetchedCount: 0,
       createdCount: 0,
       updatedCount: 0,
-      skippedCount: 0
+      skippedCount: 0,
+      skippedReason: !settings.enabled ? 'DISABLED' : 'AUTO_SYNC_DISABLED'
     };
   }
 

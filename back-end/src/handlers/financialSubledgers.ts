@@ -70,6 +70,7 @@ import { cleanupRemovedAttachmentsFromS3, isS3KeyUploadedByUser, subledgerContai
 import { buildOcrCacheKey } from '../services/documentOcrService';
 import { signS3GetUrl } from '../services/s3SignedUrls';
 import { querySubledgersByType } from '../utils/ddbHelpers';
+import { logEntityChange, writeAuditLog } from '../services/auditLogService';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
@@ -1925,6 +1926,24 @@ class FinancialSubledgersRC extends ResourceController {
       Item: record
     });
 
+    await logEntityChange(ddb, {
+      level: 'INFO',
+      category: 'SUBLEDGERS',
+      action: existing ? 'SUBLEDGER_UPDATED' : 'SUBLEDGER_CREATED',
+      summary: existing
+        ? `Sub-ledger (${record.subledgerType}) updated: ${record.name || record.title || record.code || record.id}`
+        : `Sub-ledger (${record.subledgerType}) created: ${record.name || record.title || record.code || record.id}`,
+      actor: this.user,
+      entityType: 'SUBLEDGER',
+      entityId: record.id,
+      entityLabel: record.name || record.title || record.code || record.id,
+      before: existing ? JSON.parse(JSON.stringify(existing)) : undefined,
+      after: JSON.parse(JSON.stringify(record)),
+      event: this.event,
+      logsConfig: this.configurations?.logsConfig,
+      metadata: { subledgerType: record.subledgerType, year: record.year }
+    });
+
     if (record.subledgerType === 'deposits') {
       await invalidateBudgetExecutionCacheForAllYears(ddb, DDB_TABLES);
     } else if (record.subledgerType === 'transfers') {
@@ -2045,6 +2064,20 @@ class FinancialSubledgersRC extends ResourceController {
     await ddb.delete({
       TableName: DDB_TABLES.subledgers,
       Key: { id }
+    });
+
+    await writeAuditLog(ddb, {
+      level: 'WARN',
+      category: 'SUBLEDGERS',
+      action: 'SUBLEDGER_DELETED',
+      summary: `Sub-ledger (${existing?.subledgerType || 'unknown'}) deleted: ${existing?.name || existing?.title || existing?.code || id}`,
+      actor: this.user,
+      entityType: 'SUBLEDGER',
+      entityId: id,
+      entityLabel: existing?.name || existing?.title || existing?.code || id,
+      event: this.event,
+      logsConfig: this.configurations?.logsConfig,
+      metadata: { subledgerType: existing?.subledgerType, year: existing?.year }
     });
 
     await this.cleanupRemovedSubledgerAttachments(existing, null, id);

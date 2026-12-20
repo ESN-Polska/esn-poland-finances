@@ -37,6 +37,8 @@ import {
   resolveEmailLogoUrl
 } from '../services/sesTemplates';
 import { isEmailInBlockList } from './sesNotifications';
+import { invalidateLogsConfigCache, logEntityChange, writeAuditLog } from '../services/auditLogService';
+import { normalizeLogsConfig } from '../models/audit-log.model';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
@@ -520,6 +522,55 @@ class ConfigurationsRC extends ResourceController {
         console.warn('Failed to cleanup removed closed-year attachments from S3', err);
       });
 
+      const prevPlain = toPlainObject(this.configurations);
+      const nextPlain = toPlainObject(newConfigurations);
+      const logsConfigChanged =
+        JSON.stringify(prevPlain?.logsConfig) !== JSON.stringify(nextPlain?.logsConfig);
+      if (logsConfigChanged) {
+        invalidateLogsConfigCache();
+      }
+      const rolesChanged =
+        this.serializeFieldForComparison(nextPlain, 'administratorsIds') !== this.serializeFieldForComparison(prevPlain, 'administratorsIds') ||
+        this.serializeFieldForComparison(nextPlain, 'managersIds') !== this.serializeFieldForComparison(prevPlain, 'managersIds') ||
+        this.serializeFieldForComparison(nextPlain, 'auditorsIds') !== this.serializeFieldForComparison(prevPlain, 'auditorsIds') ||
+        this.serializeFieldForComparison(nextPlain, 'customRoles') !== this.serializeFieldForComparison(prevPlain, 'customRoles') ||
+        this.serializeFieldForComparison(nextPlain, 'automaticRoleAssignments') !== this.serializeFieldForComparison(prevPlain, 'automaticRoleAssignments');
+      const appLockChanged = Boolean(prevPlain?.appLocked) !== Boolean(nextPlain?.appLocked);
+      const blockedChanged =
+        this.serializeFieldForComparison(nextPlain, 'blockedUserIds') !== this.serializeFieldForComparison(prevPlain, 'blockedUserIds');
+      const closedEntriesForLog = newConfigurations.financesConfig?.closedYears || {};
+      const yearClosedChanged = Object.entries(closedEntriesForLog).some(([yrKey, rec]) => {
+        const yrNum = Number(yrKey);
+        return Boolean(rec?.isClosed) !== Boolean(this.configurations?.isYearClosed?.(yrNum));
+      });
+      const action = rolesChanged
+        ? 'CONFIGURATIONS_ROLES_UPDATED'
+        : appLockChanged
+          ? 'CONFIGURATIONS_APP_LOCK_CHANGED'
+          : blockedChanged
+            ? 'CONFIGURATIONS_BLOCKED_USERS_CHANGED'
+            : yearClosedChanged
+              ? 'CONFIGURATIONS_YEAR_CLOSED_CHANGED'
+              : logsConfigChanged
+                ? 'LOGS_RETENTION_UPDATED'
+                : 'CONFIGURATIONS_UPDATED';
+      const level = rolesChanged || appLockChanged || blockedChanged || yearClosedChanged ? 'WARN' : 'INFO';
+      await logEntityChange(ddb, {
+        level,
+        category: 'CONFIGURATIONS',
+        action,
+        summary: `Configurations updated (${action})`,
+        actor: this.user,
+        entityType: 'CONFIGURATION',
+        entityId: Configurations.PK,
+        entityLabel: 'Global Configurations',
+        before: prevPlain,
+        after: nextPlain,
+        skipIfNoChanges: true,
+        event: this.event,
+        logsConfig: newConfigurations.logsConfig
+      });
+
       const closedEntries = newConfigurations.financesConfig?.closedYears || {};
       const newlyClosedYears = Object.entries(closedEntries)
         .filter(([yrKey, rec]) => {
@@ -982,6 +1033,22 @@ class ConfigurationsRC extends ResourceController {
     }
 
     this.configurations = nextConfigs;
+    await writeAuditLog(ddb, {
+      level: 'INFO',
+      category: 'CONFIGURATIONS',
+      action: 'GUEST_INVITATION_CREATED',
+      summary: `Guest invitation created (${newInvite.purpose || newInvite.id})`,
+      actor: this.user,
+      entityType: 'GUEST_INVITATION',
+      entityId: newInvite.id,
+      entityLabel: newInvite.purpose || newInvite.id,
+      event: this.event,
+      logsConfig: this.configurations.logsConfig,
+      metadata: {
+        isMultiUse: Boolean(newInvite.isMultiUse),
+        expiresAt: newInvite.expiresAt
+      }
+    });
     const { tokenHash: _omit, ...publicInvite } = newInvite;
     return {
       invitation: publicInvite,
@@ -1072,6 +1139,18 @@ class ConfigurationsRC extends ResourceController {
     }
 
     this.configurations = nextConfigs;
+    await writeAuditLog(ddb, {
+      level: 'WARN',
+      category: 'CONFIGURATIONS',
+      action: 'GUEST_INVITATION_TOKEN_ROTATED',
+      summary: `Guest invitation token rotated (${current.purpose || inviteId})`,
+      actor: this.user,
+      entityType: 'GUEST_INVITATION',
+      entityId: inviteId,
+      entityLabel: current.purpose || inviteId,
+      event: this.event,
+      logsConfig: nextConfigs.logsConfig
+    });
     const { tokenHash: _omit, ...publicInvite } = updatedInvite;
     return {
       invitation: publicInvite,
@@ -1399,7 +1478,8 @@ class ConfigurationsRC extends ResourceController {
       'termsOfServiceURL',
       'privacyPolicyURL',
       'csvExportSettings',
-      'bankExportSettings'
+      'bankExportSettings',
+      'logsConfig'
     ].filter(
       field =>
         this.serializeFieldForComparison(candidateBody, field) !==
@@ -1422,6 +1502,9 @@ class ConfigurationsRC extends ResourceController {
         if (section === 'FINANCES' || section === 'SECTION_PORTAL' || section === 'BUDGET_PORTAL') {
           return this.user!.hasPermission(AppPermission.CONFIGURATIONS.FINANCES);
         }
+        if (section === 'LOGS') {
+          return this.user!.hasPermission(AppPermission.CONFIGURATIONS.LOGS);
+        }
         return false;
       });
 
@@ -1429,6 +1512,15 @@ class ConfigurationsRC extends ResourceController {
     if (changedFields.includes('configurationPageSectionsOrder') && !hasFullConfigurationsRights) {
       this.returnStatusCode = 403;
       throw new HandledError('Unauthorized: only users with full configuration rights can reorder configuration tabs');
+    }
+
+    // Privilege-escalation / retention policy guard: only administrators can modify logsConfig
+    if (changedFields.includes('logsConfig') && !this.user.isAdministrator) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden: only administrators can modify log retention settings');
+    }
+    if (changedFields.includes('logsConfig') && candidateBody?.logsConfig !== undefined) {
+      candidateBody.logsConfig = normalizeLogsConfig(candidateBody.logsConfig);
     }
 
     // Privilege-escalation guard: non-administrators cannot edit administratorsIds, managersIds,
@@ -1590,6 +1682,7 @@ class ConfigurationsRC extends ResourceController {
       ...(this.user.hasPermission(AppPermission.CONFIGURATIONS.ROLES) ? roleFields : []),
       ...(this.user.hasPermission(AppPermission.CONFIGURATIONS.USERS) ? userFields : []),
       ...(this.user.hasPermission(AppPermission.CONFIGURATIONS.GUESTS) ? guestFields : []),
+      ...(this.user.isAdministrator ? ['logsConfig'] : []),
       ...(hasFullConfigurationsRights ? ['configurationPageSectionsOrder'] : []),
       ...(this.user.hasPermission(AppPermission.RULES.TEXT) ? rulesTextFields : []),
       ...(this.user.hasPermission(AppPermission.RULES.UPDATE) ? rulesDocumentFields : []),

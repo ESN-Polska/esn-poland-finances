@@ -23,6 +23,7 @@ import {
 } from '../services/attachmentCleanup';
 import { getAuthenticatedUser } from '../services/controllerAuth';
 import { getDdbRecordOrNull, isDdbNotFoundError, toPlainObject } from '../utils/ddbHelpers';
+import { logEntityChange, writeAuditLog } from '../services/auditLogService';
 import { getWarsawTodayIso, resolveNbpEurRatesForDates } from '../services/nbpExchangeRate';
 import { signS3GetUrl } from '../services/s3SignedUrls';
 import {
@@ -444,6 +445,27 @@ class RequestsHandler extends ResourceController {
       await this.sendManagerNewRequestNotifications(request);
     }
 
+    await writeAuditLog(ddb, {
+      level: 'INFO',
+      category: 'REQUESTS',
+      action: request.status === 'SUBMITTED' ? 'REQUEST_SUBMITTED' : 'REQUEST_CREATED',
+      summary: request.status === 'SUBMITTED'
+        ? `Financial request ${request.requestId} submitted`
+        : `Financial request draft ${request.requestId} created`,
+      actor: user,
+      entityType: 'REQUEST',
+      entityId: request.requestId,
+      entityLabel: `${request.requestId} (${request.requestType})`,
+      event: this.event,
+      logsConfig: this.configurations?.logsConfig,
+      metadata: {
+        requestType: request.requestType,
+        status: request.status,
+        year: request.year,
+        totalGrossAmount: request.totalGrossAmount
+      }
+    });
+
     return this.sanitizeRequestForUser(request, user);
   }
 
@@ -813,6 +835,38 @@ class RequestsHandler extends ResourceController {
 
     // Send email notification on status transition
     if (existing.status !== finalStatus) {
+      await logEntityChange(ddb, {
+        level: finalStatus === 'REJECTED' ? 'WARN' : 'INFO',
+        category: 'REQUESTS',
+        action: `REQUEST_${finalStatus}`,
+        summary: `Request ${updated.requestId} status changed: ${existing.status} → ${finalStatus}`,
+        actor: user,
+        entityType: 'REQUEST',
+        entityId: updated.requestId,
+        entityLabel: `${updated.requestId} (${updated.requestType})`,
+        before: toPlainObject(existing),
+        after: toPlainObject(updated),
+        event: this.event,
+        logsConfig: this.configurations?.logsConfig
+      });
+    } else {
+      await logEntityChange(ddb, {
+        level: 'INFO',
+        category: 'REQUESTS',
+        action: 'REQUEST_UPDATED',
+        summary: `Request ${updated.requestId} updated`,
+        actor: user,
+        entityType: 'REQUEST',
+        entityId: updated.requestId,
+        entityLabel: `${updated.requestId} (${updated.requestType})`,
+        before: toPlainObject(existing),
+        after: toPlainObject(updated),
+        skipIfNoChanges: true,
+        event: this.event,
+        logsConfig: this.configurations?.logsConfig
+      });
+    }
+    if (existing.status !== finalStatus) {
       const emailComment = newHistoryEntries[newHistoryEntries.length - 1]?.comment || updates.historyNote || defaultComment;
       await this.sendRequestNotificationEmail(
         updated,
@@ -861,6 +915,20 @@ class RequestsHandler extends ResourceController {
     await ddb.delete({
       TableName: DDB_TABLES.requests,
       Key: { requestId: decodedId }
+    });
+
+    await writeAuditLog(ddb, {
+      level: 'WARN',
+      category: 'REQUESTS',
+      action: 'REQUEST_DELETED',
+      summary: `Draft request ${decodedId} deleted`,
+      actor: user,
+      entityType: 'REQUEST',
+      entityId: decodedId,
+      entityLabel: `${decodedId} (${existing.requestType})`,
+      event: this.event,
+      logsConfig: this.configurations?.logsConfig,
+      metadata: { requestType: existing.requestType, status: existing.status, year: existing.year }
     });
 
     await cleanupRemovedAttachmentsFromS3({
