@@ -1243,34 +1243,40 @@ body.dark {
       background: linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(245, 158, 11, 0.04));
       border-bottom-color: rgba(255, 255, 255, 0.08);
 
-      .actionBannerIcon {
-        background: rgba(245, 158, 11, 0.2);
-        color: #fbbf24;
-      }
-
-      .breakdownChip {
-        &.chip-submitted {
-          background: rgba(245, 158, 11, 0.18);
+      .actionBannerLeft {
+        .actionBannerIcon {
+          background: rgba(245, 158, 11, 0.2);
           color: #fbbf24;
-          border-color: rgba(245, 158, 11, 0.35);
         }
 
-        &.chip-in-review {
-          background: rgba(59, 130, 246, 0.18);
-          color: #60a5fa;
-          border-color: rgba(59, 130, 246, 0.35);
-        }
+        .actionBannerTexts {
+          .breakdownChip {
+            &.chip-submitted {
+              background: rgba(245, 158, 11, 0.18);
+              color: #fbbf24;
+              border-color: rgba(245, 158, 11, 0.35);
+            }
 
-        &.chip-approved {
-          background: rgba(16, 185, 129, 0.18);
-          color: #34d399;
-          border-color: rgba(16, 185, 129, 0.35);
+            &.chip-in-review {
+              background: rgba(59, 130, 246, 0.18);
+              color: #60a5fa;
+              border-color: rgba(59, 130, 246, 0.35);
+            }
+
+            &.chip-approved {
+              background: rgba(16, 185, 129, 0.18);
+              color: #34d399;
+              border-color: rgba(16, 185, 129, 0.35);
+            }
+          }
         }
       }
 
-      .payoutsQuickBtn {
-        --border-color: rgba(52, 211, 153, 0.45);
-        --color: #34d399;
+      .actionBannerButtons {
+        .payoutsQuickBtn {
+          --border-color: rgba(52, 211, 153, 0.45);
+          --color: #34d399;
+        }
       }
     }
 
