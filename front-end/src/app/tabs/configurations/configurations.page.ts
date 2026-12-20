@@ -159,6 +159,10 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   ksefStatusLoadError: boolean = false;
   private isApplyingKsefConfig: boolean = false;
   private lastSavedKsefConfigJson: string | null = null;
+  private updateConfigurationsQueue: Promise<boolean> = Promise.resolve(true);
+  private pendingUpdateCount: number = 0;
+  private updatedAtTransitions = new Map<string, string>();
+  private updateConflictEpoch: number = 0;
   ksefStatusData: any = null;
   ksefCertPemInput: string = '';
   ksefKeyPemInput: string = '';
@@ -388,6 +392,9 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
         loaded.financesConfig.ksefConfig = cleanKsefModuleConfiguration(this.ksefStatusData.ksefConfig);
       }
       this.configurations = loaded;
+      if (this.pendingUpdateCount === 0) {
+        this.updatedAtTransitions.clear();
+      }
       this.ensureSectionPortalConfig();
       this.ensureBudgetPortalConfig();
       this.syncBudgetPortalPatternsText();
@@ -1292,8 +1299,41 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     );
   }
 
+  private resolveChainedUpdatedAt(updatedAt?: string): string | undefined {
+    let current = updatedAt;
+    const seen = new Set<string>();
+    while (current && this.updatedAtTransitions.has(current) && !seen.has(current)) {
+      seen.add(current);
+      current = this.updatedAtTransitions.get(current);
+    }
+    return current;
+  }
+
   async updateConfigurations(
     newConfigurations: Configurations = this.configurations,
+    options: { silent?: boolean; noLoading?: boolean } | boolean = false
+  ): Promise<boolean> {
+    const callEpoch = this.updateConflictEpoch;
+    this.pendingUpdateCount++;
+
+    const run = async (): Promise<boolean> => {
+      if (callEpoch !== this.updateConflictEpoch) {
+        return false;
+      }
+      return this.performUpdateConfigurations(newConfigurations, options);
+    };
+
+    const task = this.updateConfigurationsQueue.then(run, run);
+    this.updateConfigurationsQueue = task;
+    try {
+      return await task;
+    } finally {
+      this.pendingUpdateCount = Math.max(0, this.pendingUpdateCount - 1);
+    }
+  }
+
+  private async performUpdateConfigurations(
+    newConfigurations: Configurations,
     options: { silent?: boolean; noLoading?: boolean } | boolean = false
   ): Promise<boolean> {
     const silent = typeof options === 'boolean' ? options : !!options?.silent;
@@ -1316,8 +1356,26 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     const prevSectionPortalJson = JSON.stringify(this.app.configurations?.sectionPortalConfig || {});
     const prevBudgetPortalJson = JSON.stringify(this.app.configurations?.budgetPortalConfig || {});
 
+    const expectedUpdatedAt = this.resolveChainedUpdatedAt(newConfigurations?.updatedAt);
+    const payloadToSend =
+      newConfigurations && expectedUpdatedAt !== newConfigurations.updatedAt
+        ? ({ ...newConfigurations, updatedAt: expectedUpdatedAt } as Configurations)
+        : newConfigurations;
+
     try {
-      this.configurations = await this.configurationsService.update(newConfigurations);
+      const saved = await this.configurationsService.update(payloadToSend);
+      if (expectedUpdatedAt && saved?.updatedAt && expectedUpdatedAt !== saved.updatedAt) {
+        this.updatedAtTransitions.set(expectedUpdatedAt, saved.updatedAt);
+      }
+
+      if (this.pendingUpdateCount > 1) {
+        if (this.configurations && saved?.updatedAt) {
+          this.configurations.updatedAt = saved.updatedAt;
+        }
+        return true;
+      }
+
+      this.configurations = saved;
       if (loadedKsef) {
         if (!this.configurations.financesConfig) {
           this.configurations.financesConfig = { ...DEFAULT_FINANCES_CONFIGURATIONS };
@@ -1363,13 +1421,19 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
       }
       return true;
     } catch (err: any) {
-      await this.loadData();
       const isConflict =
         err?.status === 409 ||
         err?.statusCode === 409 ||
         err?.error?.message?.includes('CONFIGURATIONS_CONFLICT') ||
         err?.message?.includes('CONFIGURATIONS_CONFLICT') ||
         String(err).includes('CONFIGURATIONS_CONFLICT');
+
+      if (isConflict) {
+        this.updateConflictEpoch++;
+        this.updatedAtTransitions.clear();
+      }
+
+      await this.loadData();
 
       if (isConflict) {
         const alert = await this.alertCtrl.create({
