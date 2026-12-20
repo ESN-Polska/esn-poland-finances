@@ -5,6 +5,61 @@ export { FinancialRequestType };
 
 export const DEFAULT_TIMEZONE = 'Europe/Warsaw';
 
+const GUEST_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const CONFIG_IBAN_REGEX = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/;
+const CONFIG_SWIFT_REGEX = /^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$/;
+
+function computeConfigIbanMod97(iban: string): number {
+  const rearranged = iban.slice(4) + iban.slice(0, 4);
+  let remainder = 0;
+  for (let i = 0; i < rearranged.length; i++) {
+    const ch = rearranged.charCodeAt(i);
+    if (ch >= 48 && ch <= 57) {
+      remainder = (remainder * 10 + (ch - 48)) % 97;
+    } else if (ch >= 65 && ch <= 90) {
+      const val = ch - 55;
+      remainder = (remainder * 100 + val) % 97;
+    } else {
+      return -1;
+    }
+  }
+  return remainder;
+}
+
+export function isValidConfiguredIban(raw: unknown): boolean {
+  const clean = String(raw || '').replace(/\s+/g, '').toUpperCase();
+  if (!clean) return true;
+  const candidate = /^\d{26}$/.test(clean) ? `PL${clean}` : clean;
+  return CONFIG_IBAN_REGEX.test(candidate) && computeConfigIbanMod97(candidate) === 1;
+}
+
+export function isValidGuestEmail(email: unknown): boolean {
+  const trimmed = String(email || '').trim().toLowerCase();
+  return trimmed.length > 0 && trimmed.length <= 254 && GUEST_EMAIL_REGEX.test(trimmed);
+}
+
+/** Parses an ISO-like date string and returns canonical UTC ISO-8601 string, or null if invalid. */
+export function normalizeIsoUtcTimestamp(value: unknown): string | null {
+  const raw = String(value || '').trim();
+  if (!raw) return null;
+  const ms = Date.parse(raw);
+  if (!Number.isFinite(ms)) return null;
+  return new Date(ms).toISOString();
+}
+
+/** Fail-closed guest invitation expiration check using UTC epoch timestamps. */
+export function isGuestInvitationExpired(
+  invitation: { status?: string; expiresAt?: string } | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  if (!invitation) return true;
+  if (invitation.status === 'EXPIRED') return true;
+  if (!invitation.expiresAt) return false;
+  const ms = Date.parse(String(invitation.expiresAt).trim());
+  if (!Number.isFinite(ms)) return true;
+  return ms < nowMs;
+}
+
 export const FISCAL_YEAR_MIN = 1900;
 export const FISCAL_YEAR_MAX = 2100;
 export const AMOUNT_TOLERANCE = 0.01;
@@ -1571,7 +1626,15 @@ export class Configurations extends Resource {
         seenGuestInvitationIds.add(trimmedId);
       }
       if (!inv.guestName || !inv.guestName.trim()) errors.push('guestInvitations.guestName');
-      if (!inv.guestEmail || !inv.guestEmail.trim()) errors.push('guestInvitations.guestEmail');
+      if (!isValidGuestEmail(inv.guestEmail)) errors.push('guestInvitations.guestEmail');
+      if (inv.expiresAt !== undefined && String(inv.expiresAt).trim() !== '') {
+        const normalizedExpiresAt = normalizeIsoUtcTimestamp(inv.expiresAt);
+        if (!normalizedExpiresAt) {
+          errors.push('guestInvitations.expiresAt');
+        } else {
+          inv.expiresAt = normalizedExpiresAt;
+        }
+      }
       if (this.guestAccessRequirePurpose && (!inv.purpose || !inv.purpose.trim())) {
         errors.push('guestInvitations.purpose');
       }
@@ -1619,6 +1682,22 @@ export class Configurations extends Resource {
     if (this.financesConfig?.defaultDocumentEntityNip) {
       if (!isValidPolishNip(this.financesConfig.defaultDocumentEntityNip)) {
         errors.push('financesConfig.defaultDocumentEntityNip');
+      }
+    }
+
+    if (this.financesConfig?.bankAccounts) {
+      const { primaryPlnIban, primaryEurIban, swiftBic } = this.financesConfig.bankAccounts;
+      if (primaryPlnIban && !isValidConfiguredIban(primaryPlnIban)) {
+        errors.push('financesConfig.bankAccounts.primaryPlnIban');
+      }
+      if (primaryEurIban && !isValidConfiguredIban(primaryEurIban)) {
+        errors.push('financesConfig.bankAccounts.primaryEurIban');
+      }
+      if (swiftBic) {
+        const cleanSwift = String(swiftBic).replace(/\s+/g, '').toUpperCase();
+        if (!CONFIG_SWIFT_REGEX.test(cleanSwift)) {
+          errors.push('financesConfig.bankAccounts.swiftBic');
+        }
       }
     }
 

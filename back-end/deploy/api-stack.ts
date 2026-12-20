@@ -329,6 +329,16 @@ export class ApiStack extends cdk.Stack {
     grantTables('login', [], ['configurations', 'users']);
     grantTables('requests', ['users', 'idea_emailsBlocklist', 'accounting_documents', 'document_inbox', 'financial_subledgers', 'fiscal_reports'], ['financial_requests', 'configurations']);
     grantTables('configurations', ['users', 'idea_emailsBlocklist', 'document_inbox', 'financial_requests', 'fiscal_reports'], ['configurations', 'accounting_documents', 'cashflow_transactions', 'financial_subledgers']);
+    // Configurations Lambda revokes active guest sessions (SET tokensValidAfter) on token rotation/resend
+    if (this.functions['configurations'] && this.ddbTables['users']) {
+      this.functions['configurations'].addToRolePolicy(
+        new IAM.PolicyStatement({
+          effect: IAM.Effect.ALLOW,
+          actions: ['dynamodb:UpdateItem'],
+          resources: [this.ddbTables['users'].tableArn]
+        })
+      );
+    }
     grantTables('users', [], ['users', 'configurations', 'idea_emailsBlocklist']);
     grantTables('contributors', ['contributors']);
     grantTables('refreshContributors', [], ['contributors']);

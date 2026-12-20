@@ -426,6 +426,12 @@ export class User extends Resource {
       return;
     }
 
+    // Redacted frontend Configurations snapshots omit role definition lists (_hasRoleDefinitions === false).
+    // Never overwrite server-evaluated permissions on non-guest users from a redacted snapshot.
+    if ((configurations as any)?._hasRoleDefinitions === false) {
+      return;
+    }
+
     const autoRoleAssignments = configurations.automaticRoleAssignments || [];
     const automaticRoleIds = autoRoleAssignments
       .filter(assignment => User.hasAnyRole(user, assignment.extendedRolePatterns))

@@ -282,9 +282,6 @@ export class AppService {
       await this._storage?.set(USER_KEY, JSON.parse(JSON.stringify(user)));
       this.userSubject.next(user);
       this.lastAccessTouchAt = Date.now();
-      if (user.userId && !user.isGuest) {
-        this.refreshUserProfile(user.userId).catch(() => {});
-      }
     }
 
     // Clean up legacy global bank details & legacy draft on login
@@ -295,7 +292,10 @@ export class AppService {
       localStorage.removeItem('esn_finances_request_draft');
     } catch (_) {}
 
-    await this.loadConfigurations().catch(() => {});
+    await Promise.all([
+      this.loadConfigurations().catch(() => {}),
+      user?.userId && !user.isGuest ? this.refreshUserProfile(user.userId).catch(() => {}) : Promise.resolve()
+    ]);
     if (this.currentUser) {
       await this._storage?.set(USER_KEY, JSON.parse(JSON.stringify(this.currentUser)));
     }
@@ -307,7 +307,13 @@ export class AppService {
     const isImpersonatedSelf = this.isImpersonating && userRecord === this.currentUser;
     const targetUser = this.isImpersonating && this.originalUser ? this.originalUser : this.currentUser;
 
-    const preservedRoles = isImpersonatedSelf
+    const shouldPreserveEvaluatedRoles =
+      isImpersonatedSelf ||
+      (userRecord?.permissions === undefined &&
+        !(this.configurations as any)?._hasRoleDefinitions &&
+        !targetUser.isGuest);
+
+    const preservedRoles = shouldPreserveEvaluatedRoles
       ? {
           isAdministrator: targetUser.isAdministrator,
           isManager: targetUser.isManager,
@@ -802,7 +808,9 @@ export class AppService {
     this.impersonationSessionId++;
     if (this.originalUser) {
       const restoredUser = new User(this.originalUser);
-      User.applyConfigurationPermissions(restoredUser, this.configurations);
+      if ((this.configurations as any)?._hasRoleDefinitions || restoredUser.isGuest) {
+        User.applyConfigurationPermissions(restoredUser, this.configurations);
+      }
       this.userSubject.next(restoredUser);
       this.originalUser = null;
     }
@@ -1697,6 +1705,7 @@ export class AppService {
     // Never mutate the currently impersonated user object in place.
     if (
       this.configurations &&
+      (this.configurations as any)?._hasRoleDefinitions &&
       !isCurrentImpersonated &&
       user &&
       user !== this.currentUser &&

@@ -87,7 +87,7 @@ export class UserDetailsModalComponent implements OnInit {
     if (!this.displayUser.roleAssignmentSources?.length && this.roleSources?.length) {
       this.displayUser.roleAssignmentSources = [...this.roleSources];
     }
-    if (this.app.configurations) {
+    if (this.app.configurations && ((this.app.configurations as any)?._hasRoleDefinitions || this.displayUser.isGuest)) {
       User.applyConfigurationPermissions(this.displayUser, this.app.configurations);
     }
 
@@ -119,7 +119,7 @@ export class UserDetailsModalComponent implements OnInit {
       if (!freshUser.roleAssignmentSources?.length && existingSources.length) {
         freshUser.roleAssignmentSources = [...existingSources];
       }
-      if (this.app.configurations) {
+      if (this.app.configurations && ((this.app.configurations as any)?._hasRoleDefinitions || freshUser.isGuest)) {
         User.applyConfigurationPermissions(freshUser, this.app.configurations);
       }
       this.displayUser = freshUser;
@@ -428,7 +428,7 @@ export class UserDetailsModalComponent implements OnInit {
         if (!updatedUser.roleAssignmentSources?.length && existingSources.length) {
           updatedUser.roleAssignmentSources = [...existingSources];
         }
-        if (this.app.configurations) {
+        if (this.app.configurations && ((this.app.configurations as any)?._hasRoleDefinitions || updatedUser.isGuest)) {
           User.applyConfigurationPermissions(updatedUser, this.app.configurations);
         }
         this.displayUser = updatedUser;
@@ -503,7 +503,7 @@ export class UserDetailsModalComponent implements OnInit {
         if (!updatedUser.roleAssignmentSources?.length && existingSources.length) {
           updatedUser.roleAssignmentSources = [...existingSources];
         }
-        if (this.app.configurations) {
+        if (this.app.configurations && ((this.app.configurations as any)?._hasRoleDefinitions || updatedUser.isGuest)) {
           User.applyConfigurationPermissions(updatedUser, this.app.configurations);
         }
         this.displayUser = updatedUser;

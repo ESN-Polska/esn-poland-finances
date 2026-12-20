@@ -7,11 +7,18 @@ import {
   EmailTemplates,
   FinancialRequestType,
   formatSenderName,
-  GuestInvitation
+  GuestInvitation,
+  isGuestInvitationExpired,
+  isValidGuestEmail,
+  normalizeIsoUtcTimestamp
 } from '../models/configurations.model';
 import { resolveUserNotificationEmail, User } from '../models/user.model';
 import { verifyAppJwt } from '../services/jwtAuth';
-import { cleanupRemovedAttachmentsFromS3 } from '../services/attachmentCleanup';
+import {
+  cleanupRemovedAttachmentsFromS3,
+  closedYearsContainS3Key,
+  isS3KeyUploadedByUser
+} from '../services/attachmentCleanup';
 import {
   hasAnyFinancesReadPermission,
   isTokenRevokedByTimestamp,
@@ -109,7 +116,6 @@ class ConfigurationsRC extends ResourceController {
           const candidateUser = verified.user;
           let guestAllowed = true;
           if (candidateUser.isGuest) {
-            const nowIso = new Date().toISOString();
             const invitation = (this.configurations.guestInvitations || []).find(
               inv => inv.id === candidateUser.guestInvitationId
             );
@@ -117,9 +123,8 @@ class ConfigurationsRC extends ResourceController {
               invitation &&
               this.configurations.guestAccessEnabled &&
               invitation.status !== 'REVOKED' &&
-              invitation.status !== 'EXPIRED' &&
+              !isGuestInvitationExpired(invitation) &&
               (invitation.status === 'ACTIVE' || (invitation.status === 'USED' && Boolean(invitation.isMultiUse))) &&
-              (!invitation.expiresAt || invitation.expiresAt >= nowIso) &&
               !isTokenRevokedByTimestamp(invitation.tokenRotatedAt, verified.iat)
             );
             if (!isInviteActive) {
@@ -436,6 +441,8 @@ class ConfigurationsRC extends ResourceController {
       throw new HandledError(`Invalid fields: ${errors.join(', ')}`);
     }
 
+    this.assertValidIncomingClosedYearS3Keys(newConfigurations, this.configurations);
+
     if (DDB_TABLES.configurations) {
       const putParams: any = {
         TableName: DDB_TABLES.configurations,
@@ -551,6 +558,44 @@ class ConfigurationsRC extends ResourceController {
     return this.sanitizeConfigurationsForResponse(this.configurations);
   }
 
+  private assertValidIncomingClosedYearS3Keys(
+    nextConfigs: Configurations,
+    prevConfigs?: Configurations
+  ): void {
+    const closedYears = nextConfigs?.financesConfig?.closedYears;
+    if (!closedYears || typeof closedYears !== 'object') return;
+    const allowAnyManagedKey = Boolean(this.user?.isAdministrator || this.user?.isManager);
+    const allowedPrefix = `documents/${STAGE}/`;
+
+    for (const entry of Object.values(closedYears)) {
+      if (!entry) continue;
+      const attachments = [
+        ...(entry.financialStatementAttachments || []),
+        ...(entry.resolutionAttachments || [])
+      ];
+      for (const att of attachments) {
+        const rawKey = String(att?.s3Key || '').trim();
+        if (!rawKey) continue;
+        if (rawKey.includes('..') || rawKey.includes('\\')) {
+          this.returnStatusCode = 403;
+          throw new HandledError('Forbidden: invalid closed-year attachment s3Key');
+        }
+        const cleanKey = rawKey.replace(/^\/+/, '');
+        if (closedYearsContainS3Key(prevConfigs, rawKey) || closedYearsContainS3Key(prevConfigs, cleanKey)) {
+          continue;
+        }
+        if (!cleanKey.startsWith(allowedPrefix)) {
+          this.returnStatusCode = 403;
+          throw new HandledError('Forbidden: invalid closed-year attachment s3Key prefix');
+        }
+        if (!allowAnyManagedKey && !isS3KeyUploadedByUser(cleanKey, STAGE, this.user?.userId || '')) {
+          this.returnStatusCode = 403;
+          throw new HandledError('Forbidden: closed-year attachment s3Key does not belong to caller');
+        }
+      }
+    }
+  }
+
   /**
    * PATCH /configurations
    * Handles SES templates management & sending guest invitation emails
@@ -575,7 +620,7 @@ class ConfigurationsRC extends ResourceController {
         (!this.user.isAdministrator && !this.user.hasPermission(AppPermission.CONFIGURATIONS.GUESTS))
       ) {
         this.returnStatusCode = 403;
-        throw new HandledError('Forbidden');
+        throw new HandledError('Forbidden: insufficient guest management permissions');
       }
       if (action === 'CREATE_GUEST_INVITATION') {
         return await this.createGuestInvitation(this.body);
@@ -594,7 +639,7 @@ class ConfigurationsRC extends ResourceController {
         !this.user.hasPermission(AppPermission.CONFIGURATIONS.TEMPLATES)
       ) {
         this.returnStatusCode = 403;
-        throw new HandledError('Forbidden');
+        throw new HandledError('Forbidden: insufficient email template permissions');
       }
       return await this.getEmailTemplate(this.body.template);
     }
@@ -606,7 +651,7 @@ class ConfigurationsRC extends ResourceController {
       (!this.user.isAdministrator && !this.user.hasPermission(AppPermission.CONFIGURATIONS.TEMPLATES))
     ) {
       this.returnStatusCode = 403;
-      throw new HandledError('Forbidden');
+      throw new HandledError('Forbidden: insufficient email template write permissions');
     }
 
     switch (action) {
@@ -810,10 +855,19 @@ class ConfigurationsRC extends ResourceController {
     const guestName = String(payload.guestName || '').trim();
     const guestEmail = String(payload.guestEmail || '').trim().toLowerCase();
     const purpose = String(payload.purpose || '').trim();
-    const expiresAt = String(payload.expiresAt || '').trim();
-    if (!guestName || !guestEmail || !expiresAt) {
+    const rawExpiresAt = String(payload.expiresAt || '').trim();
+    if (!guestName || !guestEmail || !rawExpiresAt) {
       this.returnStatusCode = 400;
       throw new HandledError('Missing required guest invitation fields');
+    }
+    if (!isValidGuestEmail(guestEmail)) {
+      this.returnStatusCode = 400;
+      throw new HandledError('Invalid guest email address');
+    }
+    const expiresAt = normalizeIsoUtcTimestamp(rawExpiresAt);
+    if (!expiresAt) {
+      this.returnStatusCode = 400;
+      throw new HandledError('Invalid guest invitation expiration timestamp');
     }
     if (this.configurations?.guestAccessRequirePurpose && !purpose) {
       this.returnStatusCode = 400;
@@ -913,7 +967,7 @@ class ConfigurationsRC extends ResourceController {
       throw new HandledError('Cannot regenerate token for revoked, expired, or used invitation');
     }
     const now = new Date().toISOString();
-    if (current.expiresAt && current.expiresAt < now) {
+    if (isGuestInvitationExpired(current)) {
       this.returnStatusCode = 400;
       throw new HandledError('Cannot regenerate token for expired invitation');
     }
@@ -1004,10 +1058,9 @@ class ConfigurationsRC extends ResourceController {
     }
 
     const nowMs = Date.now();
-    const nowIso = new Date(nowMs).toISOString();
     const isInviteActive =
       invite.status === 'ACTIVE' || (invite.status === 'USED' && Boolean(invite.isMultiUse));
-    if (!isInviteActive || (invite.expiresAt && invite.expiresAt < nowIso)) {
+    if (!isInviteActive || isGuestInvitationExpired(invite, nowMs)) {
       this.returnStatusCode = 400;
       throw new HandledError('Cannot send email for inactive or expired guest invitation');
     }
@@ -1228,7 +1281,7 @@ class ConfigurationsRC extends ResourceController {
 
     if (this.user.isGuest || this.user.isAuditorOnly) {
       this.returnStatusCode = 403;
-      throw new HandledError('Forbidden');
+      throw new HandledError('Forbidden: insufficient permissions to update configurations');
     }
 
     const hasAnyConfigWritePermission =

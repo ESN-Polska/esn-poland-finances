@@ -158,7 +158,7 @@ export class AuthPage implements OnInit {
       await toast.present();
     }
 
-    // Check token from @Input (routed parameter), URL hash fragment (#token=...), or snapshot queryParams
+    // Check token from @Input (routed parameter) or URL hash fragment (#token=...)
     let hashToken: string | null = null;
     if (typeof window !== 'undefined' && window.location.hash) {
       const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
@@ -167,7 +167,7 @@ export class AuthPage implements OnInit {
         window.history.replaceState(null, '', window.location.pathname + window.location.search);
       }
     }
-    const queryToken = this.token || hashToken || this.route.snapshot.queryParamMap.get('token');
+    const queryToken = this.token || hashToken;
     const guestToken = this.route.snapshot.queryParamMap.get('guestToken');
     const code = this.route.snapshot.queryParamMap.get('code');
     const state = this.route.snapshot.queryParamMap.get('state');

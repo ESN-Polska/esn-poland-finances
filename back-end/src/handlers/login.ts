@@ -2,7 +2,7 @@ import { default as Axios } from 'axios';
 import { DynamoDB, HandledError, ResourceController, SystemsManager, S3 } from 'idea-aws';
 
 import { User, UserMembershipGroup } from '../models/user.model';
-import { Configurations } from '../models/configurations.model';
+import { Configurations, isGuestInvitationExpired } from '../models/configurations.model';
 import { findCountryMatch, resolveCountriesForSections } from '../services/esnCountries';
 import {
   isUserBlocked,
@@ -66,13 +66,26 @@ const ALLOWED_PUBLIC_REDIRECT_HOSTS = new Set([
 
 /** Allows only loopback and RFC 1918 LAN hosts so local Ionic dev servers can complete OAuth without opening arbitrary redirects. */
 function isPrivateOrLocalHostname(hostname: string): boolean {
-  if (!hostname) return false;
-  if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1') {
+  const clean = String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!clean) return false;
+  if (clean === 'localhost' || clean === '127.0.0.1' || clean === '::1') {
     return true;
   }
-  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true;
-  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true;
-  if (/^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true;
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(clean)) return true;
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(clean)) return true;
+  if (/^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(clean)) return true;
+  return false;
+}
+
+/** Blocks loopback, RFC 1918, link-local/IMDS (169.254.x.x), 0.0.0.0, and IPv6 local ranges from outbound avatar fetches. */
+function isBlockedAvatarHostname(hostname: string): boolean {
+  const clean = String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!clean) return true;
+  if (isPrivateOrLocalHostname(clean)) return true;
+  if (clean === '0.0.0.0' || clean === '::') return true;
+  if (/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(clean)) return true;
+  if (/^169\.254\.\d{1,3}\.\d{1,3}$/.test(clean)) return true;
+  if (/^(fe[89ab][0-9a-f]|f[cd][0-9a-f]{2}):/i.test(clean)) return true;
   return false;
 }
 
@@ -576,7 +589,7 @@ class Login extends ResourceController {
     }
 
     const now = new Date().toISOString();
-    if (invitation.status === 'EXPIRED' || (invitation.expiresAt && invitation.expiresAt < now)) {
+    if (isGuestInvitationExpired(invitation)) {
       this.returnStatusCode = 403;
       throw new HandledError('This guest invitation has expired');
     }
@@ -888,7 +901,7 @@ class Login extends ResourceController {
         if (parsedCandidate.protocol !== 'https:' && parsedCandidate.protocol !== 'http:') {
           continue;
         }
-        if (isPrivateOrLocalHostname(parsedCandidate.hostname.toLowerCase())) {
+        if (isBlockedAvatarHostname(parsedCandidate.hostname)) {
           continue;
         }
         const headers: Record<string, string> = {

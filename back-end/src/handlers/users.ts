@@ -93,6 +93,7 @@ class UsersRC extends ResourceController {
           Key: { PK: Configurations.PK }
         });
         if (configData) {
+          const expectedUpdatedAt = configData.updatedAt;
           const configurations = new Configurations(configData);
           const invTarget = (configurations.guestInvitations || []).find(
             i => i.id === userRecord.guestInvitationId
@@ -101,10 +102,18 @@ class UsersRC extends ResourceController {
             const prevInvMs = invTarget.lastAccessedAt ? new Date(invTarget.lastAccessedAt).getTime() : 0;
             if (force || !prevInvMs || Number.isNaN(prevInvMs) || nowMs - prevInvMs >= 60_000) {
               invTarget.lastAccessedAt = nowIso;
-              await ddb.put({
+              const putParams: any = {
                 TableName: DDB_TABLES.configurations,
-                Item: JSON.parse(JSON.stringify(configurations))
-              });
+                Item: JSON.parse(JSON.stringify(configurations)),
+                ExpressionAttributeNames: { '#u': 'updatedAt' }
+              };
+              if (expectedUpdatedAt) {
+                putParams.ConditionExpression = '#u = :expectedUpdatedAt';
+                putParams.ExpressionAttributeValues = { ':expectedUpdatedAt': expectedUpdatedAt };
+              } else {
+                putParams.ConditionExpression = 'attribute_not_exists(#u)';
+              }
+              await ddb.put(putParams);
             }
           }
         }
@@ -238,6 +247,16 @@ class UsersRC extends ResourceController {
     );
   }
 
+  private canViewRoleAssignments(): boolean {
+    if (!this.callerUser || this.callerUser.isGuest) return false;
+    return Boolean(
+      this.callerUser.isAdministrator ||
+        this.callerUser.isAuditor ||
+        this.callerUser.hasPermission(AppPermission.CONFIGURATIONS.USERS) ||
+        this.callerUser.hasPermission(AppPermission.CONFIGURATIONS.ROLES)
+    );
+  }
+
   private sanitizeUserForOutput(
     rawUser: any,
     options: {
@@ -245,11 +264,24 @@ class UsersRC extends ResourceController {
       includeNotificationEmail?: boolean;
       includePendingVerification?: boolean;
       includeGuestInvitationId?: boolean;
+      includeResolvedPermissions?: boolean;
     }
   ): any {
     if (!rawUser || typeof rawUser !== 'object') return rawUser;
     const cloned = { ...rawUser };
     const pendingChallenge = cloned.notificationEmailVerification;
+
+    if (options.includeResolvedPermissions) {
+      const evaluated = new User(cloned);
+      const cfg = this.configurations || new Configurations({ PK: Configurations.PK });
+      User.applyConfigurationPermissions(evaluated, cfg);
+      cloned.isAdministrator = evaluated.isAdministrator;
+      cloned.isManager = evaluated.isManager;
+      cloned.isAuditor = evaluated.isAuditor;
+      cloned.canManageFinances = evaluated.canManageFinances;
+      cloned.permissions = evaluated.permissions;
+      cloned.customRoleIds = evaluated.customRoleIds;
+    }
 
     // Never expose internal OTP hashes, salts, attempt counts, or rate-limit counters
     delete cloned.notificationEmailVerification;
@@ -660,7 +692,8 @@ class UsersRC extends ResourceController {
         this.sanitizeUserForOutput(itemToSave, {
           includeBankDetails: true,
           includeNotificationEmail: true,
-          includePendingVerification: true
+          includePendingVerification: true,
+          includeResolvedPermissions: isSelf || this.canViewRoleAssignments()
         })
       );
     }
@@ -819,7 +852,8 @@ class UsersRC extends ResourceController {
         this.sanitizeUserForOutput(itemToSave, {
           includeBankDetails: true,
           includeNotificationEmail: true,
-          includePendingVerification: true
+          includePendingVerification: true,
+          includeResolvedPermissions: isSelf || this.canViewRoleAssignments()
         })
       );
     }
@@ -827,7 +861,7 @@ class UsersRC extends ResourceController {
     if (action === 'CANCEL_VERIFICATION') {
       if (!(isSelf && !this.callerUser.isGuest) && !canManageUsers) {
         this.returnStatusCode = 403;
-        throw new HandledError('Forbidden');
+        throw new HandledError('Forbidden: insufficient permissions to cancel notification email verification');
       }
       delete userRecord.notificationEmailVerification;
       if (isSelf) {
@@ -840,7 +874,8 @@ class UsersRC extends ResourceController {
         this.sanitizeUserForOutput(itemToSave, {
           includeBankDetails: isSelf || canManageUsers,
           includeNotificationEmail: isSelf || canManageUsers,
-          includePendingVerification: isSelf
+          includePendingVerification: isSelf,
+          includeResolvedPermissions: isSelf || this.canViewRoleAssignments()
         })
       );
     }
@@ -848,7 +883,7 @@ class UsersRC extends ResourceController {
     if (action === 'RESET') {
       if (!(isSelf && !this.callerUser.isGuest) && !canManageUsers) {
         this.returnStatusCode = 403;
-        throw new HandledError('Forbidden');
+        throw new HandledError('Forbidden: insufficient permissions to reset notification email');
       }
       const previousCustomEmail =
         typeof userRecord.notificationEmail === 'string' ? userRecord.notificationEmail.trim().toLowerCase() : '';
@@ -885,7 +920,8 @@ class UsersRC extends ResourceController {
         this.sanitizeUserForOutput(itemToSave, {
           includeBankDetails: isSelf || canManageUsers,
           includeNotificationEmail: isSelf || canManageUsers,
-          includePendingVerification: isSelf
+          includePendingVerification: isSelf,
+          includeResolvedPermissions: isSelf || this.canViewRoleAssignments()
         })
       );
     }
@@ -893,7 +929,7 @@ class UsersRC extends ResourceController {
     if (action === 'UNBLOCK_EMAIL') {
       if (!canManageUsers) {
         this.returnStatusCode = 403;
-        throw new HandledError('Forbidden');
+        throw new HandledError('Forbidden: insufficient permissions to unblock email address');
       }
       const target = String(this.body?.unblockTarget || '').trim().toUpperCase();
       let emailToUnblock = '';
@@ -914,7 +950,8 @@ class UsersRC extends ResourceController {
         this.sanitizeUserForOutput(userRecord, {
           includeBankDetails: isSelf || canManageUsers,
           includeNotificationEmail: true,
-          includePendingVerification: isSelf
+          includePendingVerification: isSelf,
+          includeResolvedPermissions: isSelf || this.canViewRoleAssignments()
         })
       );
     }
@@ -941,7 +978,8 @@ class UsersRC extends ResourceController {
     const sanitized = this.sanitizeUserForOutput(this.targetUser, {
       includeBankDetails,
       includeNotificationEmail,
-      includePendingVerification: this.isSelfRequest
+      includePendingVerification: this.isSelfRequest,
+      includeResolvedPermissions: this.isSelfRequest || this.canViewRoleAssignments()
     });
     if (includeNotificationEmail) {
       return await this.attachBlocklistStatus(sanitized);
@@ -1143,11 +1181,17 @@ class UsersRC extends ResourceController {
     });
 
     this.targetUser = itemToSave;
-    return this.sanitizeUserForOutput(itemToSave, {
+    const includeNotificationEmail = isSelf || this.canViewNotificationEmail();
+    const sanitized = this.sanitizeUserForOutput(itemToSave, {
       includeBankDetails: true,
-      includeNotificationEmail: isSelf || this.canViewNotificationEmail(),
-      includePendingVerification: isSelf
+      includeNotificationEmail,
+      includePendingVerification: isSelf,
+      includeResolvedPermissions: isSelf || this.canViewRoleAssignments()
     });
+    if (includeNotificationEmail) {
+      return await this.attachBlocklistStatus(sanitized);
+    }
+    return sanitized;
   }
 
   protected async getResources(): Promise<any[]> {
@@ -1192,9 +1236,7 @@ class UsersRC extends ResourceController {
     if (canViewConfiguredUserIds) {
       const existingIds = new Set(
         rawUsers.reduce((acc, u) => {
-          if (u.userId) acc.push(String(u.userId).toLowerCase());
-          if (u.nickname) acc.push(String(u.nickname).toLowerCase());
-          if (u.preferredUsername) acc.push(String(u.preferredUsername).toLowerCase());
+          if (u.userId) acc.push(String(u.userId).toLowerCase().trim());
           return acc;
         }, [] as string[])
       );
@@ -1335,7 +1377,8 @@ class UsersRC extends ResourceController {
         ...this.sanitizeUserForOutput(rawUser, {
           includeBankDetails: false,
           includeNotificationEmail: includeNotificationEmailInList,
-          includePendingVerification: false
+          includePendingVerification: false,
+          includeResolvedPermissions: true
         }),
         roleAssignmentSources: [...manualSources, ...builtInSources, ...customSources]
       };

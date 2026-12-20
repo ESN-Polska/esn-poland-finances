@@ -34,7 +34,7 @@ class HandleSESNotifications extends GenericController {
     const records = this.event.Records ?? [];
     for (const record of records) {
       const message = this.parseSNSMessage(record);
-      if (!message) break;
+      if (!message) continue;
 
       try {
         const type = message.eventType ?? message.notificationType;

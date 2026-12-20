@@ -2,7 +2,7 @@ import { APIGatewayProxyEventV2 } from 'aws-lambda';
 import { DynamoDB } from 'idea-aws';
 
 import { User } from '../models/user.model';
-import { Configurations } from '../models/configurations.model';
+import { Configurations, isGuestInvitationExpired } from '../models/configurations.model';
 import {
   isTokenRevokedByTimestamp,
   isUserBlocked,
@@ -130,11 +130,7 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<HTTPAuthRe
     const invitation = (configurations.guestInvitations || []).find(
       inv => inv.id === user.guestInvitationId
     );
-    if (!invitation || invitation.status === 'REVOKED' || invitation.status === 'EXPIRED') {
-      return result;
-    }
-    const nowIso = new Date().toISOString();
-    if (invitation.expiresAt && invitation.expiresAt < nowIso) {
+    if (!invitation || invitation.status === 'REVOKED' || isGuestInvitationExpired(invitation)) {
       return result;
     }
     if (isTokenRevokedByTimestamp(invitation.tokenRotatedAt, iat)) {

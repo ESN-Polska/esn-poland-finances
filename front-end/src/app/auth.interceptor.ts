@@ -30,8 +30,15 @@ export class AuthInterceptor implements HttpInterceptor {
             const isSuspended =
               rawMsg.includes('suspended') ||
               appService.isUserBlocked(actor, appService.configurations);
+            const isAuthorizerDenyPayload =
+              error?.error &&
+              typeof error.error === 'object' &&
+              !Array.isArray(error.error) &&
+              Object.keys(error.error).length === 1 &&
+              typeof error.error.message === 'string';
             const isAuthRevoked =
               error.status === 403 &&
+              isAuthorizerDenyPayload &&
               (rawMsg === 'forbidden' || rawMsg === 'unauthorized');
             if (
               (error.status === 401 ||
