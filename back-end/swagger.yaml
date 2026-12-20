@@ -83,12 +83,18 @@ paths:
                       scope:
                         type: string
         302:
-          description: Redirect to front-end application with authentication token
+          description: Redirect to front-end application with authentication token in URL hash fragment
           headers:
             Location:
               schema:
                 type: string
-              description: Front-end redirect URL with JWT token query parameter
+              description: Front-end redirect URL with JWT token in URL hash fragment (#token=...)
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
+        503:
+          description: Identity or profile storage temporarily unavailable
     post:
       summary: Authenticate via OAuth authorization code or guest invitation token
       description: Exchanges PKCE authorization code or guest invitation token for signed JWT and user profile
@@ -111,14 +117,18 @@ paths:
                   description: Redirect URI
                 guestToken:
                   type: string
-                  description: Guest invitation ID
+                  description: One-time external guest invitation secret token (verified via SHA-256 hash)
       responses:
         200:
           $ref: '#/components/responses/LoginResponse'
         400:
           $ref: '#/components/responses/BadParameters'
+        401:
+          $ref: '#/components/responses/Unauthorized'
         403:
           $ref: '#/components/responses/Forbidden'
+        503:
+          description: Identity or profile storage temporarily unavailable
   /contributors:
     get:
       summary: Get cached repository contributors
