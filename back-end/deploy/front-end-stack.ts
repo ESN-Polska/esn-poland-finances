@@ -57,7 +57,7 @@ export class FrontEndStack extends cdk.Stack {
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
             "font-src 'self' data: https://fonts.gstatic.com",
             "img-src 'self' data: blob: https:",
-            "connect-src 'self' https://*.esn-poland.link https://*.esn.pl https://accounts.esn.org https://*.amazonaws.com",
+            "connect-src 'self' https://*.esn-poland.link https://*.esn.pl https://accounts.esn.org https://*.amazonaws.com https://api.nbp.pl",
             "frame-src 'self' blob: https://*.esn-poland.link https://*.amazonaws.com",
             "object-src 'none'",
             "base-uri 'self'",
