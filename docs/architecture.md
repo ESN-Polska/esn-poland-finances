@@ -92,7 +92,7 @@ All other Lambdas are explicitly denied access to KSeF SSM parameters via an inl
 - **Public via CloudFront OAI (`media.finances.esn-poland.link`)**: `images/*`, `assets/*` (SES `.hbs` templates deployed from `back-end/assets/`), `avatars/*`, `public-documents/*`.
 - **Private (blocked from CloudFront, served only via short-lived presigned URLs from `media` / domain handlers)**: `documents/<stage>/*`, `receipts/<stage>/*`, `ocr-cache/documents/<stage>/*`, `ocr-cache/receipts/<stage>/*`.
 - **Lifecycle rules**: `downloads/` expires after 1 day; `documents/` and `receipts/` transition to `INFREQUENT_ACCESS` after 180 days.
-- **CORS (`MediaStack`)**: Stage-gated — in `prod` (`--context stage=prod`), `allowedOrigins` is restricted strictly to `https://finances.esn-poland.link` and `https://finances.esn.pl`; in `dev` (or unspecified stage), it additionally allows `https://dev.finances.esn-poland.link` and `http://localhost:8100`.
+- **CORS (`MediaStack`)**: Because the media bucket is shared across `dev` and `prod`, `allowedOrigins` always includes `https://finances.esn-poland.link`, `https://dev.finances.esn-poland.link`, `https://finances.esn.pl`, and `http://localhost:8100`.
 
 ---
 

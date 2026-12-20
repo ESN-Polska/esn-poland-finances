@@ -168,17 +168,15 @@ new ApiDomainStack(app, `${parameters.project}-api-domain`, {
   domain: parameters.apiDomain
 });
 
-const targetStage = app.node.tryGetContext('stage') as string | undefined;
-
 // 3. Media Stack (S3 + CloudFront CDN)
 const mediaStack = new MediaStack(app, `${parameters.project}-media`, {
   env,
   mediaBucketName: `${parameters.project}-media`,
-  mediaDomain: parameters.mediaDomain,
-  stage: targetStage
+  mediaDomain: parameters.mediaDomain
 });
 
 // 4. Per-Stage Deployment (Dev or Prod based on context, e.g. --context stage=dev)
+const targetStage = app.node.tryGetContext('stage') as string | undefined;
 const activeStages = targetStage && (stages as any)[targetStage]
   ? { [targetStage]: (stages as any)[targetStage] as Stage }
   : stages;
