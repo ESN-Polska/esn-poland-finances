@@ -22,6 +22,8 @@ import {
 } from '../src/services/controllerAuth';
 import {
   isSubBudgetVisibleInPortal,
+  replacePendingNicknameWithUserId,
+  resolveViewerHandlesToUserIds,
   userHasSectionAccess,
   userHasSubBudgetAccess
 } from '../src/services/assignedBudgetsAccess';
@@ -431,4 +433,84 @@ test('[REM-01 / REM-05 / REM-06 / REM-08 / REG-02] CDK IAM UpdateItem on users, 
   assert.ok(testEmailMatch);
   assert.doesNotMatch(testEmailMatch![0], /Sending failed: \$\{error\?\.message/);
   assert.match(testEmailMatch![0], /throw new HandledError\('Sending test email failed'\)/);
+});
+
+test('Pending sub-budget viewer nicknames resolve to immutable userId on save and first login while preserving strict runtime A3 matching', () => {
+  const uidA = '11111111-1111-4111-8111-111111111111';
+  const uidB = '22222222-2222-4222-8222-222222222222';
+  const uidC = '33333333-3333-4333-8333-333333333333';
+  const existingUsers = [
+    { userId: uidA, nickname: 'alice_nick', preferredUsername: 'alice.pref', isGuest: false },
+    { userId: uidB, nickname: 'dup_nick', preferredUsername: 'bob_pref', isGuest: false },
+    { userId: uidC, nickname: 'dup_nick', preferredUsername: 'carol_pref', isGuest: false },
+    { userId: 'guest_abc', nickname: 'guest_nick', preferredUsername: 'guest_nick', isGuest: true }
+  ];
+
+  // Existing unique nickname/preferredUsername resolves immediately; unknown, ambiguous, and guest aliases stay untouched
+  const resolved = resolveViewerHandlesToUserIds(
+    ['@ALICE_NICK', 'dup_nick', 'future_user', 'guest_nick', uidA],
+    existingUsers
+  );
+  assert.deepStrictEqual(resolved, [uidA, 'dup_nick', 'future_user', 'guest_nick']);
+
+  // Runtime access still strictly rejects nickname matches (A3 intact)
+  const pendingMeeting = new MeetingRecord({
+    id: 'm-pending',
+    name: 'Pending Sub-Budget',
+    viewerUsernames: ['future_user'],
+    isActive: true
+  });
+  const futureUserObj = new User({
+    userId: '44444444-4444-4444-8444-444444444444',
+    nickname: 'future_user',
+    preferredUsername: 'future_user'
+  });
+  assert.strictEqual(userHasSubBudgetAccess(futureUserObj, pendingMeeting, new Configurations({ PK: '1' })), false);
+
+  // First login replaces pending non-UUID nickname with immutable userId and deduplicates
+  const firstLoginRes = replacePendingNicknameWithUserId(
+    [uidA, 'future_user', '@Future_User', uidB],
+    {
+      userId: '44444444-4444-4444-8444-444444444444',
+      isGuest: false,
+      aliases: ['future_user']
+    }
+  );
+  assert.strictEqual(firstLoginRes.changed, true);
+  assert.deepStrictEqual(firstLoginRes.next, [uidA, '44444444-4444-4444-8444-444444444444', uidB]);
+
+  // Existing UUID entries are never overwritten; guests never replace pending handles
+  const noOverwrite = replacePendingNicknameWithUserId([uidA], {
+    userId: '44444444-4444-4444-8444-444444444444',
+    isGuest: false,
+    aliases: [uidA]
+  });
+  assert.strictEqual(noOverwrite.changed, false);
+  assert.deepStrictEqual(noOverwrite.next, [uidA]);
+
+  const guestBlocked = replacePendingNicknameWithUserId(['future_user'], {
+    userId: 'guest_999',
+    isGuest: true,
+    aliases: ['future_user']
+  });
+  assert.strictEqual(guestBlocked.changed, false);
+  assert.deepStrictEqual(guestBlocked.next, ['future_user']);
+
+  // Verify login.ts restricts resolution to first login (!existingUserRecord && !user.isGuest) with conditional update
+  const loginSource = fs.readFileSync(path.resolve(__dirname, '../src/handlers/login.ts'), 'utf8');
+  assert.match(loginSource, /if \(!existingUserRecord && !user\.isGuest\)/);
+  assert.match(loginSource, /ConditionExpression:\s*'attribute_exists\(id\) AND viewerUsernames = :expected'/);
+
+  // Verify api-stack.ts grants login -> financial_subledgers and financialSubledgers -> users read
+  const apiStackSource = fs.readFileSync(path.resolve(__dirname, '../deploy/api-stack.ts'), 'utf8');
+  assert.match(apiStackSource, /grantTables\('login', \[\], \['configurations', 'users', 'financial_subledgers'\]\)/);
+  assert.match(apiStackSource, /grantTables\('financialSubledgers', \[[^\]]*'users'[^\]]*\]/);
+
+  // Verify configurations.ts resolves existing non-UUID handles on PUT without enabling TOFU on privileged roles
+  const configSource = fs.readFileSync(path.resolve(__dirname, '../src/handlers/configurations.ts'), 'utf8');
+  assert.match(configSource, /await this\.resolveConfigUserHandlesToUserIds\(newConfigurations\)/);
+  assert.match(configSource, /const hasNonUuidHandle = allLists\.some/);
+  const resolveFnMatch = loginSource.match(/private async resolvePendingSubBudgetViewers[\s\S]*?\n  \}/);
+  assert.ok(resolveFnMatch);
+  assert.doesNotMatch(resolveFnMatch![0], /administratorsIds|managersIds|auditorsIds|blockedUserIds|customRoles/);
 });
