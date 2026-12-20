@@ -1,7 +1,12 @@
 import { Resource } from 'idea-toolbox';
+import {
+  DEFAULT_LOGS_CONFIGURATIONS,
+  LogsModuleConfigurations,
+  normalizeLogsConfig
+} from './audit-log.model';
 import { FinancialRequestType } from './financial-request.model';
 import { isValidPolishNip, normalizeNip } from './nip.util';
-export { FinancialRequestType };
+export { FinancialRequestType, LogsModuleConfigurations, DEFAULT_LOGS_CONFIGURATIONS };
 
 export const DEFAULT_TIMEZONE = 'Europe/Warsaw';
 
@@ -94,7 +99,8 @@ export const DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER = [
   'FINANCES',
   'SECTION_PORTAL',
   'BUDGET_PORTAL',
-  'OPTIONS'
+  'OPTIONS',
+  'LOGS'
 ] as const;
 
 export type ConfigurationPageSection = (typeof DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER)[number];
@@ -442,7 +448,8 @@ export const AppPermission = {
     EXPORTS: 'configurations.exports',
     REQUESTS: 'configurations.requests',
     FINANCES: 'configurations.finances',
-    OPTIONS: 'configurations.options'
+    OPTIONS: 'configurations.options',
+    LOGS: 'configurations.logs'
   }
 } as const;
 
@@ -490,7 +497,8 @@ export const BASE_AUDITOR_PERMISSIONS: AppPermission[] = [
   AppPermission.FINANCES.ADVANCES,
   AppPermission.FINANCES.DELEGATIONS,
   AppPermission.FINANCES.INTERNAL,
-  AppPermission.FINANCES.DEPOSITS
+  AppPermission.FINANCES.DEPOSITS,
+  AppPermission.CONFIGURATIONS.LOGS
 ];
 
 /**
@@ -909,7 +917,8 @@ export const DEFAULT_CONFIGURATIONS = {
   requestsConfig: DEFAULT_REQUESTS_CONFIGURATIONS,
   financesConfig: DEFAULT_FINANCES_CONFIGURATIONS,
   sectionPortalConfig: DEFAULT_SECTION_PORTAL_CONFIGURATION,
-  budgetPortalConfig: DEFAULT_BUDGET_PORTAL_CONFIGURATION
+  budgetPortalConfig: DEFAULT_BUDGET_PORTAL_CONFIGURATION,
+  logsConfig: DEFAULT_LOGS_CONFIGURATIONS
 };
 
 /**
@@ -990,6 +999,8 @@ export class Configurations extends Resource {
   sectionPortalConfig: SectionPortalConfiguration;
   /** Settings controlling read-only access to the My Budget portal tab. */
   budgetPortalConfig: BudgetPortalConfiguration;
+  /** Settings controlling audit/security/system log retention periods (days). */
+  logsConfig: LogsModuleConfigurations;
   /** Last update timestamp (ISO string), used for optimistic concurrency control. */
   updatedAt?: string;
 
@@ -1299,6 +1310,8 @@ export class Configurations extends Resource {
         )
       )
     };
+
+    this.logsConfig = normalizeLogsConfig(x.logsConfig);
 
     this.rulesWarningText = this.parseLocalizedText(x.rulesWarningText, DEFAULT_CONFIGURATIONS.rulesWarningText);
 
