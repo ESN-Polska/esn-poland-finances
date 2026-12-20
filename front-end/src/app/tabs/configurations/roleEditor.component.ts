@@ -362,6 +362,31 @@ export class RoleEditorComponent implements OnInit {
     this.syncBulkTextFromAssigned();
   }
 
+  private resolveUserHandleToUserId(raw: string, allowEmail: boolean): string {
+    const clean = (raw || '').replace(/^@+/, '').trim().toLowerCase();
+    if (!clean) return '';
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (uuidRe.test(clean)) return clean;
+    const direct = (this.allUsers || []).find(
+      u => (u.userId || '').toLowerCase() === clean
+    );
+    if (direct?.userId) return direct.userId.replace(/^@+/, '').trim().toLowerCase();
+    const matches = (this.allUsers || []).filter(
+      u => !u.isGuest && (
+        (u.nickname || '').toLowerCase() === clean ||
+        (u.preferredUsername || '').toLowerCase() === clean ||
+        (allowEmail && (
+          (u.email || '').toLowerCase() === clean ||
+          (u.notificationEmail || '').toLowerCase() === clean
+        ))
+      )
+    );
+    if (matches.length === 1 && matches[0].userId) {
+      return matches[0].userId.replace(/^@+/, '').trim().toLowerCase();
+    }
+    return clean;
+  }
+
   addUser(userOrString: User | string): void {
     let idToAdd: string;
     if (typeof userOrString === 'object') {
@@ -369,14 +394,7 @@ export class RoleEditorComponent implements OnInit {
     } else {
       const raw = (userOrString || '').replace(/^@+/, '').trim();
       if (!raw) return;
-      const foundUser = (this.allUsers || []).find(
-        u => (u.userId || '').toLowerCase() === raw.toLowerCase() ||
-             (u.nickname || '').toLowerCase() === raw.toLowerCase() ||
-             (u.preferredUsername || '').toLowerCase() === raw.toLowerCase() ||
-             (u.email || '').toLowerCase() === raw.toLowerCase() ||
-             (u.notificationEmail || '').toLowerCase() === raw.toLowerCase()
-      );
-      idToAdd = foundUser ? (foundUser.userId || raw) : raw;
+      idToAdd = this.resolveUserHandleToUserId(raw, true);
     }
 
     if (!idToAdd) return;
@@ -449,13 +467,8 @@ export class RoleEditorComponent implements OnInit {
 
     const deduped: string[] = [];
     for (const raw of lines) {
-      const found = (this.allUsers || []).find(
-        u => (u.userId || '').toLowerCase() === raw.toLowerCase() ||
-             (u.nickname || '').toLowerCase() === raw.toLowerCase() ||
-             (u.preferredUsername || '').toLowerCase() === raw.toLowerCase()
-      );
-      const targetId = (found?.userId || raw).toLowerCase();
-      if (!deduped.some(d => d.toLowerCase() === targetId)) {
+      const targetId = this.resolveUserHandleToUserId(raw, false);
+      if (targetId && !deduped.some(d => d.toLowerCase() === targetId)) {
         deduped.push(targetId);
       }
     }

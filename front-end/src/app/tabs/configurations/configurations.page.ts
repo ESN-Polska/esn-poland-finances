@@ -1251,12 +1251,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
             const rawId = (data.userId || '').trim().replace(/^@+/, '').toLowerCase();
             if (!rawId) return false;
 
-            const found = (this.allDirectoryUsers || []).find(
-              u => (u.nickname || '').toLowerCase() === rawId ||
-                   (u.preferredUsername || '').toLowerCase() === rawId ||
-                   (u.userId || '').toLowerCase() === rawId
-            );
-            const targetId = (found ? found.userId : rawId).replace(/^@+/, '').trim().toLowerCase();
+            const targetId = this.resolveDirectoryHandleToUserId(rawId);
 
             if (this.isAdministratorId(targetId)) {
               const warning = await this.alertCtrl.create({
@@ -3119,6 +3114,27 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   // USERS SUBTAB
   //
 
+  private resolveDirectoryHandleToUserId(raw: string): string {
+    const clean = (raw || '').trim().replace(/^@+/, '').toLowerCase();
+    if (!clean) return '';
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (uuidRe.test(clean)) return clean;
+    const direct = (this.allDirectoryUsers || []).find(
+      u => (u.userId || '').toLowerCase() === clean
+    );
+    if (direct?.userId) return direct.userId.replace(/^@+/, '').trim().toLowerCase();
+    const aliasMatches = (this.allDirectoryUsers || []).filter(
+      u => !u.isGuest && (
+        (u.nickname || '').toLowerCase() === clean ||
+        (u.preferredUsername || '').toLowerCase() === clean
+      )
+    );
+    if (aliasMatches.length === 1 && aliasMatches[0].userId) {
+      return aliasMatches[0].userId.replace(/^@+/, '').trim().toLowerCase();
+    }
+    return clean;
+  }
+
   async addAdministrator(userOrString?: User | string): Promise<void> {
     if (!this.canModifyAdministrators()) return;
     if (!userOrString) {
@@ -3135,12 +3151,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     } else {
       const rawId = userOrString.trim().replace(/^@+/, '').toLowerCase();
       if (!rawId) return;
-      const found = (this.allDirectoryUsers || []).find(
-        u => (u.nickname || '').toLowerCase() === rawId ||
-             (u.preferredUsername || '').toLowerCase() === rawId ||
-             (u.userId || '').toLowerCase() === rawId
-      );
-      targetId = found ? (found.userId || rawId) : rawId;
+      targetId = this.resolveDirectoryHandleToUserId(rawId);
     }
     if (!targetId) return;
 
@@ -3222,12 +3233,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     } else {
       const rawId = userOrString.trim().replace(/^@+/, '').toLowerCase();
       if (!rawId) return;
-      const found = (this.allDirectoryUsers || []).find(
-        u => (u.nickname || '').toLowerCase() === rawId ||
-             (u.preferredUsername || '').toLowerCase() === rawId ||
-             (u.userId || '').toLowerCase() === rawId
-      );
-      targetId = found ? (found.userId || rawId) : rawId;
+      targetId = this.resolveDirectoryHandleToUserId(rawId);
     }
     if (!targetId) return;
 
@@ -3291,12 +3297,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     } else {
       const rawId = userOrString.trim().replace(/^@+/, '').toLowerCase();
       if (!rawId) return;
-      const found = (this.allDirectoryUsers || []).find(
-        u => (u.nickname || '').toLowerCase() === rawId ||
-             (u.preferredUsername || '').toLowerCase() === rawId ||
-             (u.userId || '').toLowerCase() === rawId
-      );
-      targetId = found ? (found.userId || rawId) : rawId;
+      targetId = this.resolveDirectoryHandleToUserId(rawId);
     }
     if (!targetId) return;
 
