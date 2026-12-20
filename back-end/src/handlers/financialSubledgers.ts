@@ -270,6 +270,7 @@ class FinancialSubledgersRC extends ResourceController {
           this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
           this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
           this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+          this.user.hasPermission(AppPermission.FINANCES.EXPORT) ||
           this.user.hasPermission(AppPermission.FINANCES.TRANSACTIONS))
     );
     const canDocs = this.hasFullDocumentView();
@@ -282,6 +283,7 @@ class FinancialSubledgersRC extends ResourceController {
           this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
           this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
           this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+          this.user.hasPermission(AppPermission.FINANCES.EXPORT) ||
           this.user.hasPermission(AppPermission.FINANCES.ADVANCES))
     );
 
