@@ -1,6 +1,6 @@
 {
   "name": "esn-poland-finances-backend",
-  "version": "1.6.2",
+  "version": "1.7.0",
   "description": "Serverless AWS CDK backend for ESN Poland Finances",
   "scripts": {
     "typecheck": "tsc --noEmit",
