@@ -23,7 +23,8 @@ export class MediaStack extends cdk.Stack {
       'https://finances.esn-poland.link',
       'https://dev.finances.esn-poland.link',
       'https://finances.esn.pl',
-      'http://localhost:8100'
+      'http://localhost:8100',
+      'http://localhost:4200'
     ];
 
     const s3MediaBucket = new S3.Bucket(this, 'MediaBucket', {
