@@ -1513,6 +1513,8 @@ export function buildScreenFooterBarCss(): string {
     }`;
 }
 
+export const ESN_PDF_PAGE_MARGIN = '12mm 12mm 22mm 12mm';
+
 /**
  * Generates `@bottom-left` and `@bottom-right` CSS Paged Media rules matching the official
  * ESN Poland internal document footer: centered 5-color ESN bar (`65%` width, `4px` tall,
@@ -1540,10 +1542,10 @@ export function buildPagedFooterMarginCss(footerTitle: string, lang: BudgetExpor
         color: #737373;
         vertical-align: bottom;
         margin: 0;
-        padding: 0 0 10px 0;
+        padding: 0 0 10mm 0;
         border: 0;
         background-image: ${ESN_FOOTER_LEFT_SVG_URI};
-        background-position: left 0 bottom 30px;
+        background-position: left 0 bottom 15.2mm;
         background-size: 100% 4px;
         background-repeat: no-repeat;
         -webkit-print-color-adjust: exact !important;
@@ -1560,10 +1562,10 @@ export function buildPagedFooterMarginCss(footerTitle: string, lang: BudgetExpor
         color: #737373;
         vertical-align: bottom;
         margin: 0;
-        padding: 0 0 10px 0;
+        padding: 0 0 10mm 0;
         border: 0;
         background-image: ${ESN_FOOTER_RIGHT_SVG_URI};
-        background-position: left 0 bottom 30px;
+        background-position: left 0 bottom 15.2mm;
         background-size: 100% 4px;
         background-repeat: no-repeat;
         -webkit-print-color-adjust: exact !important;
@@ -1578,7 +1580,7 @@ function buildBudgetReportSharedCss(footerTitle: string, lang: BudgetExportLangu
   return `${POPPINS_EMBED_FONT_FACE_CSS}
     @page {
       size: A4 landscape;
-      margin: 12mm 12mm 18mm 12mm;${buildPagedFooterMarginCss(footerTitle, lang)}
+      margin: ${ESN_PDF_PAGE_MARGIN};${buildPagedFooterMarginCss(footerTitle, lang)}
     }
     * {
       -webkit-print-color-adjust: exact !important;

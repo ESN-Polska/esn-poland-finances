@@ -1,6 +1,7 @@
 import { CsvExportSettings, DEFAULT_CSV_EXPORT_SETTINGS } from '@models/configurations.model';
 import { formatFinanceAmount } from '../../../utils/number-utils';
 import {
+  ESN_PDF_PAGE_MARGIN,
   buildPagedFooterMarginCss,
   buildPrintToolbarHtml,
   buildScreenFooterBarCss,
@@ -283,7 +284,7 @@ export function exportFinancesTableToPdf<T>(options: FinancesTableExportOptions<
 ${POPPINS_EMBED_FONT_FACE_CSS}
     @page {
       size: ${orientationCss};
-      margin: 12mm 12mm 18mm 12mm;${buildPagedFooterMarginCss(options.title, isEn ? 'en' : 'pl')}
+      margin: ${ESN_PDF_PAGE_MARGIN};${buildPagedFooterMarginCss(options.title, isEn ? 'en' : 'pl')}
     }
     * {
       box-sizing: border-box;
