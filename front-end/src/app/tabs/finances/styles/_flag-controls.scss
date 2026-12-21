@@ -75,14 +75,10 @@ body.dark {
 }
 
 .modernTable tbody tr.flaggedRow {
-  background: rgba(245, 158, 11, 0.045);
-
-  td.colIndex {
-    box-shadow: inset 3px 0 0 #f59e0b;
-  }
+  background: rgba(245, 158, 11, 0.08);
 
   &:not(.skeletonRow):hover {
-    background: rgba(245, 158, 11, 0.09);
+    background: rgba(245, 158, 11, 0.13);
   }
 }
 

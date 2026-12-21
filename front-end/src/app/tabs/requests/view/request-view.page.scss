@@ -164,7 +164,7 @@
   align-items: center;
   gap: 10px;
   background: var(--notice-success-bg, #f0fdf4);
-  border-left: 4px solid var(--notice-success-accent, #16a34a);
+  border: 1px solid var(--notice-success-border, #bbf7d0);
   border-radius: 8px;
   padding: 12px 16px;
   margin-bottom: 20px;
@@ -213,7 +213,6 @@
 .alert-changes-requested {
   background: var(--notice-warning-bg);
   border: 1px solid var(--notice-warning-border);
-  border-left: 4px solid var(--notice-warning-accent);
   color: var(--notice-warning-text);
 
   .alert-icon {
@@ -222,7 +221,7 @@
 
   .remarks-quote {
     background: var(--notice-quote-bg, #ffffff);
-    border-left: 4px solid var(--notice-warning-accent);
+    border: 1px solid var(--notice-warning-border);
     padding: 0.75rem 1rem;
     border-radius: 6px;
     margin-top: 0.65rem;
@@ -247,7 +246,6 @@
 .alert-submitted-info {
   background: rgba(var(--ion-color-primary-rgb, 56, 128, 255), 0.08);
   border: 1px solid rgba(var(--ion-color-primary-rgb, 56, 128, 255), 0.2);
-  border-left: 4px solid var(--ion-color-primary, #3880ff);
   color: var(--ion-text-color, #1f2937);
 
   .alert-icon {
@@ -258,7 +256,6 @@
 .alert-rejected {
   background: var(--notice-danger-bg);
   border: 1px solid var(--notice-danger-border);
-  border-left: 4px solid var(--notice-danger-accent);
   color: var(--notice-danger-text);
 
   .alert-icon {
@@ -267,7 +264,7 @@
 
   .remarks-quote {
     background: var(--notice-quote-bg, #ffffff);
-    border-left: 4px solid var(--notice-danger-accent);
+    border: 1px solid var(--notice-danger-border);
     padding: 0.75rem 1rem;
     border-radius: 6px;
     margin-top: 0.65rem;
@@ -289,25 +286,45 @@
   }
 }
 
-.alert-submitted-info {
-  background: rgba(var(--ion-color-primary-rgb, 56, 128, 255), 0.08);
-  border: 1px solid rgba(var(--ion-color-primary-rgb, 56, 128, 255), 0.2);
-  border-left: 4px solid var(--ion-color-primary, #3880ff);
-  color: var(--ion-text-color, #1f2937);
-
-  .alert-icon {
-    color: var(--ion-color-primary, #3880ff);
-  }
-}
-
 .payment-confirmation-card {
-  border-left: 4px solid #10b981 !important;
+  border: 1px solid rgba(16, 185, 129, 0.35) !important;
+
+  .header-icon-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .payment-confirmation-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: rgba(16, 185, 129, 0.12);
+    color: #059669;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+
+    ion-icon {
+      font-size: 1.2rem;
+    }
+  }
 
   .confirmation-desc {
     font-size: 0.88rem;
     color: var(--text-medium, #64748b);
     margin: 4px 0 12px 0;
     line-height: 1.4;
+  }
+}
+
+body.dark .payment-confirmation-card {
+  border: 1px solid rgba(52, 211, 153, 0.3) !important;
+
+  .payment-confirmation-icon {
+    background: rgba(16, 185, 129, 0.18);
+    color: #34d399;
   }
 }
 
@@ -880,9 +897,9 @@
       font-size: 0.8rem;
       color: var(--text-dark);
       background: var(--bg-body);
-      border-left: 3px solid var(--border-color);
-      padding: 0.3rem 0.5rem;
-      border-radius: 2px;
+      border: 1px solid var(--border-color);
+      padding: 0.35rem 0.6rem;
+      border-radius: 6px;
       margin: 0.3rem 0 0 0;
     }
   }
@@ -966,7 +983,6 @@ body.dark {
   .alert-changes-requested {
     background: var(--notice-warning-bg);
     border: 1px solid var(--notice-warning-border) !important;
-    border-left: 4px solid var(--notice-warning-accent) !important;
     color: var(--notice-warning-text);
 
     .alert-icon {
@@ -975,7 +991,7 @@ body.dark {
 
     .remarks-quote {
       background: var(--notice-quote-bg, rgba(0, 0, 0, 0.35));
-      border-left-color: var(--notice-warning-accent);
+      border-color: var(--notice-warning-border);
 
       p {
         color: var(--notice-quote-text, #f8fafc);
@@ -986,7 +1002,6 @@ body.dark {
   .alert-rejected {
     background: var(--notice-danger-bg);
     border: 1px solid var(--notice-danger-border) !important;
-    border-left: 4px solid var(--notice-danger-accent) !important;
     color: var(--notice-danger-text);
 
     .alert-icon {
@@ -995,7 +1010,7 @@ body.dark {
 
     .remarks-quote {
       background: var(--notice-quote-bg, rgba(0, 0, 0, 0.35));
-      border-left-color: var(--notice-danger-accent);
+      border-color: var(--notice-danger-border);
 
       p {
         color: var(--notice-quote-text, #f8fafc);
@@ -1005,7 +1020,7 @@ body.dark {
 
   .auditor-banner {
     background: var(--notice-success-bg, rgba(22, 163, 74, 0.15));
-    border-left-color: var(--notice-success-accent, #22c55e);
+    border-color: var(--notice-success-border, rgba(22, 163, 74, 0.35));
     color: var(--notice-success-text, #86efac);
 
     ion-icon {
