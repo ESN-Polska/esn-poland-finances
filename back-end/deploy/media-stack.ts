@@ -19,6 +19,14 @@ export class MediaStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: MediaProps) {
     super(scope, id, props);
 
+    const allowedOrigins = [
+      'https://finances.esn-poland.link',
+      'https://dev.finances.esn-poland.link',
+      'https://finances.esn.pl',
+      'http://localhost:8100',
+      'http://localhost:4200'
+    ];
+
     const s3MediaBucket = new S3.Bucket(this, 'MediaBucket', {
       bucketName: props.mediaBucketName,
       publicReadAccess: false,
@@ -27,13 +35,7 @@ export class MediaStack extends cdk.Stack {
         {
           allowedHeaders: ['*'],
           allowedMethods: [S3.HttpMethods.GET, S3.HttpMethods.PUT],
-          allowedOrigins: [
-            'https://finances.esn-poland.link',
-            'https://dev.finances.esn-poland.link',
-            'https://finances.esn.pl',
-            'http://localhost:8100',
-            'http://localhost:4200'
-          ],
+          allowedOrigins,
           exposedHeaders: [],
           maxAge: 3000
         }

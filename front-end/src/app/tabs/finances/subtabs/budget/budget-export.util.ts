@@ -353,8 +353,12 @@ export function computeCurrentBankBalances(
  */
 function escapeCsv(val: any): string {
   if (val === null || val === undefined) return '""';
-  const str = String(val).replace(/"/g, '""').replace(/[\r\n]+/g, ' ');
-  return `"${str}"`;
+  if (typeof val === 'number') {
+    return Number.isFinite(val) ? `"${val}"` : '""';
+  }
+  const normalized = String(val).replace(/[\r\n]+/g, ' ');
+  const neutralized = /^[\t\r ]*[=+\-@]|^[\t\r]/.test(normalized) ? `'${normalized}` : normalized;
+  return `"${neutralized.replace(/"/g, '""')}"`;
 }
 
 /**
@@ -2794,8 +2798,12 @@ export function generateAmendmentDraftCsvContent(
 
   const escapeCsv = (val: string | number | null | undefined): string => {
     if (val === null || val === undefined) return '""';
-    const s = String(val).replace(/"/g, '""');
-    return `"${s}"`;
+    if (typeof val === 'number') {
+      return Number.isFinite(val) ? `"${val}"` : '""';
+    }
+    const normalized = String(val).replace(/[\r\n]+/g, ' ');
+    const neutralized = /^[\t\r ]*[=+\-@]|^[\t\r]/.test(normalized) ? `'${normalized}` : normalized;
+    return `"${neutralized.replace(/"/g, '""')}"`;
   };
 
   const formatNumber = (num?: number): string => {

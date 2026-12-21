@@ -79,6 +79,105 @@ export interface ScopedSubBudgetItemsResult {
   executionTotalPln: number;
 }
 
+/** Returns the lowercased set of budget codes belonging to a MeetingRecord (EVENT or GROUP). */
+export function getSubBudgetTargetCodes(meeting: MeetingRecord): Set<string> {
+  const targetCodes = new Set<string>();
+  if (meeting.subBudgetKind === 'GROUP') {
+    for (const ln of meeting.lines || []) {
+      const c = (ln.code || '').trim().toLowerCase();
+      if (c) targetCodes.add(c);
+    }
+  } else {
+    const c = (meeting.code || '').trim().toLowerCase();
+    if (c) targetCodes.add(c);
+  }
+  return targetCodes;
+}
+
+/**
+ * Verifies whether `doc` legitimately belongs to a section context (either by budget code allocation
+ * matching `sectionCode` or, for REVENUE documents, by matching section/university NIPs).
+ */
+export function doesDocumentBelongToSection(
+  doc: DocumentRecord,
+  sectionCode: string,
+  sectionNips?: string[],
+  universityNips?: string[]
+): boolean {
+  const codeLower = String(sectionCode || '').trim().toLowerCase();
+  if (!codeLower || !doc) return false;
+  if (doc.status === 'CANCELLED' || doc.status === 'DRAFT') return false;
+
+  const allocs = doc.codeAllocations || [];
+  const matchedByCode = allocs.some((alloc) => {
+    const allocCode = String(alloc?.linkedCode || alloc?.code || '').trim().toLowerCase();
+    return allocCode === codeLower;
+  });
+  if (matchedByCode) return true;
+
+  if (doc.documentType === 'REVENUE') {
+    const nipSet = new Set([
+      ...(sectionNips || []).map(normalizeNip).filter(Boolean),
+      ...(universityNips || []).map(normalizeNip).filter(Boolean)
+    ]);
+    if (nipSet.size > 0) {
+      const docNips = getDocTargetNips(doc);
+      if (docNips.some((n) => nipSet.has(n))) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Verifies whether `del` is a delegation belonging to `sectionCode`. */
+export function doesDelegationBelongToSection(del: any, sectionCode: string): boolean {
+  const code = String(sectionCode || '').trim();
+  if (!code || !del || del.subledgerType !== 'delegations') return false;
+  return getSectionDelegationAmount(new DelegationRecord(del), code) > 0;
+}
+
+/** Verifies whether `doc` legitimately belongs to a sub-budget (`MeetingRecord`) context. */
+export function doesDocumentBelongToSubBudget(doc: DocumentRecord, meeting: MeetingRecord): boolean {
+  if (!doc || !meeting) return false;
+  if (doc.status === 'CANCELLED' || doc.status === 'DRAFT') return false;
+  if (meeting.subBudgetKind === 'GROUP' && doc.documentType === 'REVENUE') return false;
+
+  const targetCodes = getSubBudgetTargetCodes(meeting);
+  if (targetCodes.size === 0) return false;
+
+  const meetingYear = Number(meeting.year);
+  if (Number.isFinite(meetingYear) && meetingYear > 0) {
+    const recognitionDate = String(doc.saleDate || doc.issuedOn || '').substring(0, 10);
+    if (recognitionDate && !recognitionDate.startsWith(String(meetingYear))) {
+      return false;
+    }
+  }
+
+  return (doc.codeAllocations || []).some((alloc) => {
+    const c = String(alloc?.linkedCode || alloc?.code || '').trim().toLowerCase();
+    return Boolean(c && targetCodes.has(c));
+  });
+}
+
+/** Verifies whether `del` is a delegation legitimately belonging to a sub-budget (`MeetingRecord`). */
+export function doesDelegationBelongToSubBudget(del: any, meeting: MeetingRecord): boolean {
+  if (!del || !meeting || del.subledgerType !== 'delegations') return false;
+  const targetCodes = getSubBudgetTargetCodes(meeting);
+  if (targetCodes.size === 0) return false;
+
+  const meetingYear = Number(meeting.year);
+  const delYear = Number(del.year);
+  if (Number.isFinite(meetingYear) && meetingYear > 0 && Number.isFinite(delYear) && delYear > 0 && delYear !== meetingYear) {
+    return false;
+  }
+
+  const parsed = new DelegationRecord(del);
+  const expCode = String(parsed.expensesBudgetCode || parsed.travelBudgetCode || '').trim().toLowerCase();
+  const diemCode = String(parsed.diemsBudgetCode || parsed.diemBudgetCode || '').trim().toLowerCase();
+  return Boolean((expCode && targetCodes.has(expCode)) || (diemCode && targetCodes.has(diemCode)));
+}
+
 export type SignAttachmentFn = (s3Key: string) => Promise<string | undefined>;
 
 async function resolveAttachmentItems(

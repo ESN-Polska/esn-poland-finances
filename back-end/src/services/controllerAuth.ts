@@ -20,26 +20,39 @@ export interface ControllerAuthContext {
   user?: User | null;
 }
 
-/** Returns true if any canonical identifier of `user` matches `configurations.blockedUserIds`. */
+/** Returns true if `user.userId` (immutable OIDC sub) matches `configurations.blockedUserIds`. */
 export function isUserBlocked(
-  user: Pick<User, 'userId' | 'nickname' | 'preferredUsername'>,
+  user: Pick<User, 'userId'> | null | undefined,
   configurations?: Configurations | null
 ): boolean {
   const blocked = configurations?.blockedUserIds;
-  if (!blocked?.length) return false;
+  if (!blocked?.length || !user?.userId) return false;
+  const targetUserId = String(user.userId).replace(/^@+/, '').trim().toLowerCase();
+  if (!targetUserId) return false;
   return blocked.some((b: string) => {
-    const clean = String(b || '').toLowerCase();
-    return (
-      Boolean(user.userId && user.userId.toLowerCase() === clean) ||
-      Boolean(user.nickname && user.nickname.toLowerCase() === clean) ||
-      Boolean(user.preferredUsername && user.preferredUsername.toLowerCase() === clean)
-    );
+    const clean = String(b || '').replace(/^@+/, '').trim().toLowerCase();
+    return Boolean(clean && targetUserId === clean);
   });
 }
 
 /**
+ * Returns true if the token was issued at or before the user's `tokensValidAfter` revocation timestamp
+ * (or lacks an `iat` claim when `tokensValidAfter` is set).
+ * Applies to all users, including administrators, to allow immediate emergency session revocation.
+ */
+export function isTokenRevokedByTimestamp(
+  tokensValidAfter?: string | null,
+  tokenIatEpoch?: number
+): boolean {
+  if (!tokensValidAfter) return false;
+  if (!tokenIatEpoch) return true;
+  const validAfterEpoch = Math.floor(new Date(tokensValidAfter).getTime() / 1000);
+  return !Number.isNaN(validAfterEpoch) && tokenIatEpoch <= validAfterEpoch;
+}
+
+/**
  * Returns true if the application lock blocks `user` (active lock for non-admins, or token
- * issued before `appLockedAt`).
+ * issued at or before `appLockedAt`, or lacking `iat` when `appLockedAt` is set).
  */
 export function isUserLockedOut(
   user: Pick<User, 'isAdministrator'>,
@@ -48,9 +61,10 @@ export function isUserLockedOut(
 ): boolean {
   if (!configurations || user.isAdministrator) return false;
   if (configurations.appLocked) return true;
-  if (configurations.appLockedAt && tokenIatEpoch) {
+  if (configurations.appLockedAt) {
+    if (!tokenIatEpoch) return true;
     const lockedAtEpoch = Math.floor(new Date(configurations.appLockedAt).getTime() / 1000);
-    if (!Number.isNaN(lockedAtEpoch) && tokenIatEpoch < lockedAtEpoch) {
+    if (!Number.isNaN(lockedAtEpoch) && tokenIatEpoch <= lockedAtEpoch) {
       return true;
     }
   }
@@ -167,6 +181,7 @@ const FINANCES_READ_PERMISSIONS = [
   AppPermission.FINANCES.PARENT,
   AppPermission.FINANCES.VIEW,
   AppPermission.FINANCES.MANAGE,
+  AppPermission.FINANCES.EXPORT,
   AppPermission.FINANCES.SUMMARY,
   AppPermission.FINANCES.BUDGET,
   AppPermission.FINANCES.LINKS,
@@ -211,12 +226,14 @@ export function canReadSubledgerType(
     case 'reconciliation':
     case 'summary_counters':
       return (
+        user.hasPermission(AppPermission.FINANCES.EXPORT) ||
         user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
         user.hasPermission(AppPermission.FINANCES.BUDGET)
       );
     case 'sections':
     case 'section_profile':
       return (
+        user.hasPermission(AppPermission.FINANCES.EXPORT) ||
         user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
         user.hasPermission(AppPermission.FINANCES.BUDGET) ||
         user.hasPermission(AppPermission.FINANCES.LINKS)
@@ -224,19 +241,23 @@ export function canReadSubledgerType(
     case 'meetings':
     case 'meeting_folders':
       return (
+        user.hasPermission(AppPermission.FINANCES.EXPORT) ||
         user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
         user.hasPermission(AppPermission.FINANCES.BUDGET) ||
         user.hasPermission(AppPermission.FINANCES.LINKS)
       );
     case 'advances':
       return (
+        user.hasPermission(AppPermission.FINANCES.EXPORT) ||
         user.hasPermission(AppPermission.FINANCES.ADVANCES) ||
         user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
+        user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
         user.hasPermission(AppPermission.FINANCES.BUDGET) ||
         user.hasPermission(AppPermission.FINANCES.LINKS)
       );
     case 'delegations':
       return (
+        user.hasPermission(AppPermission.FINANCES.EXPORT) ||
         user.hasPermission(AppPermission.FINANCES.DELEGATIONS) ||
         user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
         user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
@@ -246,6 +267,7 @@ export function canReadSubledgerType(
       );
     case 'transfers':
       return (
+        user.hasPermission(AppPermission.FINANCES.EXPORT) ||
         user.hasPermission(AppPermission.FINANCES.INTERNAL) ||
         user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
         user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
@@ -254,6 +276,7 @@ export function canReadSubledgerType(
       );
     case 'deposits':
       return (
+        user.hasPermission(AppPermission.FINANCES.EXPORT) ||
         user.hasPermission(AppPermission.FINANCES.DEPOSITS) ||
         user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
         user.hasPermission(AppPermission.FINANCES.BUDGET) ||
@@ -261,6 +284,7 @@ export function canReadSubledgerType(
       );
     case 'compensations':
       return (
+        user.hasPermission(AppPermission.FINANCES.EXPORT) ||
         user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
         user.hasPermission(AppPermission.FINANCES.TRANSACTIONS) ||
         user.hasPermission(AppPermission.FINANCES.BUDGET) ||

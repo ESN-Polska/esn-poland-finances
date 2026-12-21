@@ -53,6 +53,10 @@ export class ManageRequestsPage implements OnInit {
     return this.requestsService.canManageRequests();
   }
 
+  public get canManagePayouts(): boolean {
+    return this.requestsService.canManagePayouts();
+  }
+
   public get canExport(): boolean {
     return this.requestsService.canExportRequests();
   }
@@ -154,6 +158,7 @@ export class ManageRequestsPage implements OnInit {
       this.router.navigate(['/t/requests']);
       return;
     }
+    this.applyPendingManageFilter();
     await this.loadRequests();
   }
 
@@ -162,7 +167,39 @@ export class ManageRequestsPage implements OnInit {
       this.router.navigate(['/t/requests']);
       return;
     }
+    this.applyPendingManageFilter();
     await this.loadRequests();
+  }
+
+  private applyPendingManageFilter(): void {
+    const preset = this.requestsService.consumePendingManageFilter();
+    if (!preset) return;
+
+    if (preset.resetOtherFilters) {
+      this.searchQuery = '';
+      this.selectedType = 'ALL';
+      this.selectedYear = this.currentYear.toString();
+    }
+
+    if (preset.status) {
+      const validStatuses = new Set<string>(['ALL', 'ACTION_REQUIRED', ...this.allStatuses]);
+      if (validStatuses.has(preset.status)) {
+        this.selectedStatus =
+          preset.status === 'ACTION_REQUIRED' && !this.canManage && !this.canAccessPayouts
+            ? 'ALL'
+            : preset.status;
+      }
+    }
+
+    if (preset.year) {
+      if (preset.year === 'ALL' || /^\d{4}$/.test(preset.year)) {
+        this.selectedYear = preset.year;
+      }
+    }
+
+    if (!this.isLoading) {
+      this.applyFilters();
+    }
   }
 
   public async loadRequests(): Promise<void> {
@@ -262,6 +299,12 @@ export class ManageRequestsPage implements OnInit {
   public applyFilters(): void {
     if (this.selectedStatus === 'ALL') {
       this.filteredRequests = this.baseFilteredRequests;
+    } else if (this.selectedStatus === 'ACTION_REQUIRED') {
+      this.filteredRequests = this.baseFilteredRequests.filter(
+        (req) =>
+          (this.canManage && (req.status === 'SUBMITTED' || req.status === 'IN_REVIEW')) ||
+          (this.canAccessPayouts && req.status === 'APPROVED')
+      );
     } else {
       this.filteredRequests = this.baseFilteredRequests.filter((req) => req.status === this.selectedStatus);
     }
@@ -421,7 +464,7 @@ export class ManageRequestsPage implements OnInit {
 
   public async promptMarkPaid(req: FinancialRequest, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
-    if (!this.canManage) return;
+    if (!this.canManagePayouts || req.status !== 'APPROVED') return;
 
     const modal = await this.modalCtrl.create({
       component: MarkPaidModalComponent,

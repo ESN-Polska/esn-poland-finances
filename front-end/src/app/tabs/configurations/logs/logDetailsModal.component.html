@@ -1,0 +1,127 @@
+<ion-header>
+  <ion-toolbar>
+    <ion-title>{{ 'LOGS.DETAILS_TITLE' | translate }}</ion-title>
+    <ion-buttons slot="end">
+      <ion-button (click)="close()" [title]="'COMMON.CLOSE' | translate">
+        <ion-icon name="close-outline" slot="icon-only"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="ion-padding" *ngIf="log">
+  <div class="logMetaGrid">
+    <div class="metaItem">
+      <span class="metaLabel">{{ 'LOGS.COLUMNS.TIMESTAMP' | translate }}</span>
+      <span class="metaValue">{{ log.timestamp | date: 'yyyy-MM-dd HH:mm:ss' }}</span>
+    </div>
+    <div class="metaItem">
+      <span class="metaLabel">{{ 'LOGS.COLUMNS.LEVEL' | translate }}</span>
+      <span class="levelBadge" [ngClass]="'level-' + log.level.toLowerCase()">{{ log.level }}</span>
+    </div>
+    <div class="metaItem">
+      <span class="metaLabel">{{ 'LOGS.COLUMNS.CATEGORY' | translate }}</span>
+      <span class="metaValue">{{ 'LOGS.CATEGORIES.' + log.category | translate }}</span>
+    </div>
+    <div class="metaItem">
+      <span class="metaLabel">{{ 'LOGS.COLUMNS.ACTION' | translate }}</span>
+      <code class="metaCode">{{ log.action }}</code>
+    </div>
+    <div class="metaItem fullWidth">
+      <span class="metaLabel">{{ 'LOGS.COLUMNS.SUMMARY' | translate }}</span>
+      <span class="metaValue">{{ log.summary }}</span>
+    </div>
+    <div class="metaItem">
+      <span class="metaLabel">{{ 'LOGS.COLUMNS.ACTOR' | translate }}</span>
+      <span class="metaValue">
+        {{ log.actor.displayName }}
+        <span class="metaMuted" *ngIf="log.actor.nickname || log.actor.preferredUsername">
+          {{ log.actor.nickname || log.actor.preferredUsername }}
+        </span>
+        <small class="metaMuted">({{ log.actor.role }} · {{ log.actor.userId }})</small>
+      </span>
+    </div>
+    <div class="metaItem" *ngIf="log.entityType || log.entityId">
+      <span class="metaLabel">{{ 'LOGS.COLUMNS.ENTITY' | translate }}</span>
+      <span class="metaValue">
+        {{ log.entityType || '—' }}: {{ log.entityLabel || log.entityId }}
+        <small class="metaMuted" *ngIf="log.entityLabel && log.entityId">({{ log.entityId }})</small>
+      </span>
+    </div>
+    <div class="metaItem" *ngIf="log.clientSummary">
+      <span class="metaLabel">{{ 'LOGS.CLIENT' | translate }}</span>
+      <span class="metaValue">{{ log.clientSummary }}</span>
+    </div>
+    <div class="metaItem" *ngIf="log.requestId">
+      <span class="metaLabel">{{ 'LOGS.REQUEST_ID' | translate }}</span>
+      <code class="metaCode">{{ log.requestId }}</code>
+    </div>
+    <div class="metaItem" *ngIf="expiresAtIso">
+      <span class="metaLabel">{{ 'LOGS.EXPIRES_AT' | translate }}</span>
+      <span class="metaValue">{{ expiresAtIso | date: 'yyyy-MM-dd' }}</span>
+    </div>
+    <div class="metaItem">
+      <span class="metaLabel">{{ 'LOGS.LOG_ID' | translate }}</span>
+      <code class="metaCode">{{ log.id }}</code>
+    </div>
+  </div>
+
+  <div class="detailSection" *ngIf="computedDiffs.length">
+    <div class="detailSectionHeader">
+      <h3>{{ 'LOGS.CHANGES_TITLE' | translate }} ({{ computedDiffs.length }})</h3>
+      <ion-button
+        *ngIf="showOnlyChangesToggle"
+        size="small"
+        fill="outline"
+        (click)="toggleOnlyChanges()"
+      >
+        {{ (onlyChanges ? 'LOGS.SHOW_ALL_LINES' : 'LOGS.ONLY_CHANGES') | translate }}
+      </ion-button>
+    </div>
+    <div class="diffTableWrapper">
+      <table class="diffTable">
+        <thead>
+          <tr>
+            <th class="fieldHeader">{{ 'LOGS.DIFF_FIELD' | translate }}</th>
+            <th>{{ 'LOGS.DIFF_BEFORE' | translate }}</th>
+            <th>{{ 'LOGS.DIFF_AFTER' | translate }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let c of computedDiffs">
+            <td class="fieldCell">
+              <code>{{ c.field }}</code>
+              <ion-icon
+                *ngIf="c.masked"
+                name="lock-closed-outline"
+                class="maskedIcon"
+                [title]="'LOGS.MASKED_HINT' | translate"
+              ></ion-icon>
+            </td>
+            <td class="diffCodeCell">
+              <div
+                *ngFor="let line of visibleLines(c)"
+                class="diffLine"
+                [class.lineRemoved]="line.beforeChanged"
+                [class.lineUnchanged]="line.isUnchanged"
+              >{{ line.beforeText || ' ' }}</div>
+            </td>
+            <td class="diffCodeCell">
+              <div
+                *ngFor="let line of visibleLines(c)"
+                class="diffLine"
+                [class.lineAdded]="line.afterChanged"
+                [class.lineUnchanged]="line.isUnchanged"
+              >{{ line.afterText || ' ' }}</div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="detailSection" *ngIf="metadataJson">
+    <h3>{{ 'LOGS.METADATA_TITLE' | translate }}</h3>
+    <pre class="metadataBlock">{{ metadataJson }}</pre>
+  </div>
+</ion-content>

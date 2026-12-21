@@ -70,6 +70,10 @@ function escapeHtml(val: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
+function neutralizeCsvFormula(str: string): string {
+  return /^[\t\r ]*[=+\-@]|^[\t\r]/.test(str) ? `'${str}` : str;
+}
+
 function formatCsvValue(
   raw: string | number | boolean | null | undefined,
   col: FinancesExportColumn<unknown>,
@@ -88,8 +92,9 @@ function formatCsvValue(
     }
     return `"${numStr}"`;
   }
-  const clean = String(raw).replace(/\r?\n/g, ' ').replace(/"/g, '""');
-  return `"${clean}"`;
+  const normalized = String(raw).replace(/\r?\n/g, ' ');
+  const neutralized = neutralizeCsvFormula(normalized);
+  return `"${neutralized.replace(/"/g, '""')}"`;
 }
 
 function formatPdfCell<T>(
@@ -128,7 +133,11 @@ export function exportFinancesTableToCsv<T>(options: FinancesTableExportOptions<
   const rows = options.rows || [];
 
   const headerLine = options.columns
-    .map((c) => `"${String(c.header).replace(/"/g, '""')}"`)
+    .map((c) => {
+      const normalized = String(c.header).replace(/\r?\n/g, ' ');
+      const neutralized = neutralizeCsvFormula(normalized);
+      return `"${neutralized.replace(/"/g, '""')}"`;
+    })
     .join(delimiter);
 
   const dataLines = rows.map((row, rowIndex) =>

@@ -1,7 +1,8 @@
 import { Component, Input, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { IonicModule, ModalController, ToastController } from '@ionic/angular';
+import { AlertController, IonicModule, ModalController, ToastController } from '@ionic/angular';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
+import { AppPermission, EmailTemplateTypes } from '@models/configurations.model';
 import { FinancialRequest, RequestStatus } from '@models/financial-request.model';
 import { getUserBankAccounts, User, UserDefaultBankAccount, UserSavedBankAccount } from '@models/user.model';
 import { AppService } from '@app/app.service';
@@ -10,6 +11,17 @@ import { RequestsService } from '@app/services/requests.service';
 import { AppDatePipe } from '@app/pipes/app-date.pipe';
 import { formatIbanDisplay } from '@app/utils/bank-utils';
 import { copyTextToClipboard } from '@app/utils/clipboard-utils';
+import { EMAIL_NOTIFICATION_PREFERENCE_ITEMS } from '@app/utils/email-notification-utils';
+
+export interface UserNotificationPreferenceItem {
+  type: EmailTemplateTypes;
+  titleKey: string;
+  icon: string;
+  colorClass: string;
+  enabled: boolean;
+  defaultEnabled: boolean;
+  isCustomized: boolean;
+}
 
 export interface RequestUsedBankAccount {
   key: string;
@@ -40,6 +52,8 @@ export class UserDetailsModalComponent implements OnInit {
   public displayUser!: User;
   public avatarError = false;
   public isLoadingDetails = false;
+  public isResettingNotificationEmail = false;
+  public isUnblockingEmail = false;
   public isLoadingRequests = false;
   public requestsAccessDenied = false;
   public requestsLoadError = false;
@@ -57,6 +71,7 @@ export class UserDetailsModalComponent implements OnInit {
 
   constructor(
     private modalCtrl: ModalController,
+    private alertCtrl: AlertController,
     private toastCtrl: ToastController,
     private translate: TranslateService,
     private usersService: UsersService,
@@ -72,7 +87,7 @@ export class UserDetailsModalComponent implements OnInit {
     if (!this.displayUser.roleAssignmentSources?.length && this.roleSources?.length) {
       this.displayUser.roleAssignmentSources = [...this.roleSources];
     }
-    if (this.app.configurations) {
+    if (this.app.configurations && ((this.app.configurations as any)?._hasRoleDefinitions || this.displayUser.isGuest)) {
       User.applyConfigurationPermissions(this.displayUser, this.app.configurations);
     }
 
@@ -104,7 +119,7 @@ export class UserDetailsModalComponent implements OnInit {
       if (!freshUser.roleAssignmentSources?.length && existingSources.length) {
         freshUser.roleAssignmentSources = [...existingSources];
       }
-      if (this.app.configurations) {
+      if (this.app.configurations && ((this.app.configurations as any)?._hasRoleDefinitions || freshUser.isGuest)) {
         User.applyConfigurationPermissions(freshUser, this.app.configurations);
       }
       this.displayUser = freshUser;
@@ -162,6 +177,30 @@ export class UserDetailsModalComponent implements OnInit {
     const ext = this.displayUser.extendedRoles || [];
     const base = this.displayUser.roles || [];
     return ext.length > 0 ? ext : base;
+  }
+
+  public get notificationPreferences(): UserNotificationPreferenceItem[] {
+    if (!this.displayUser || this.isUnregistered) return [];
+    return EMAIL_NOTIFICATION_PREFERENCE_ITEMS.filter(item => {
+      if (!item.requiredPermission) return true;
+      return this.displayUser.hasPermission(item.requiredPermission);
+    }).map(item => {
+      const enabled = this.displayUser.isEmailNotificationEnabled(item.type);
+      const defaultEnabled = !item.defaultDisabled;
+      return {
+        type: item.type,
+        titleKey: item.titleKey,
+        icon: item.icon,
+        colorClass: item.colorClass,
+        enabled,
+        defaultEnabled,
+        isCustomized: enabled !== defaultEnabled
+      };
+    });
+  }
+
+  public get enabledNotificationPreferencesCount(): number {
+    return this.notificationPreferences.filter(item => item.enabled).length;
   }
 
   public get profileBankAccounts(): UserSavedBankAccount[] {
@@ -342,6 +381,157 @@ export class UserDetailsModalComponent implements OnInit {
       await this.app.goTo(['/t/requests/view', parts[1], parts[0]]);
     } else {
       await this.app.goTo(['/t/requests/view', encodeURIComponent(req.requestId)]);
+    }
+  }
+
+  public get canManageNotificationEmailAdminActions(): boolean {
+    const caller = this.app.currentUser;
+    if (!caller || caller.isGuest || caller.isAuditorOnly || this.isUnregistered) return false;
+    return Boolean(caller.isAdministrator || caller.hasPermission(AppPermission.CONFIGURATIONS.USERS));
+  }
+
+  public get canResetNotificationEmail(): boolean {
+    return this.canManageNotificationEmailAdminActions && Boolean(this.displayUser?.notificationEmail);
+  }
+
+  public async confirmUnblockEmail(target: 'PRIMARY' | 'NOTIFICATION'): Promise<void> {
+    if (!this.canManageNotificationEmailAdminActions || this.isUnblockingEmail) return;
+    const targetId = this.displayUser?.userId;
+    const email = target === 'NOTIFICATION' ? this.displayUser?.notificationEmail : this.displayUser?.email;
+    if (!targetId || !email) return;
+
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.USER_DETAILS.UNBLOCK_EMAIL_TITLE'),
+      message: this.translate.instant('CONFIGURATIONS.USER_DETAILS.UNBLOCK_EMAIL_CONFIRM', { email }),
+      buttons: [
+        {
+          text: this.translate.instant('COMMON.CANCEL'),
+          role: 'cancel'
+        },
+        {
+          text: this.translate.instant('CONFIGURATIONS.USER_DETAILS.UNBLOCK_EMAIL_BTN'),
+          handler: () => {
+            void this.executeUnblockEmail(targetId, target);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  private async executeUnblockEmail(userId: string, target: 'PRIMARY' | 'NOTIFICATION'): Promise<void> {
+    this.isUnblockingEmail = true;
+    try {
+      const updatedUser = await this.usersService.unblockUserEmail(userId, target);
+      if (updatedUser) {
+        const existingSources = this.displayUser.roleAssignmentSources || this.roleSources || [];
+        if (!updatedUser.roleAssignmentSources?.length && existingSources.length) {
+          updatedUser.roleAssignmentSources = [...existingSources];
+        }
+        if (this.app.configurations && ((this.app.configurations as any)?._hasRoleDefinitions || updatedUser.isGuest)) {
+          User.applyConfigurationPermissions(updatedUser, this.app.configurations);
+        }
+        this.displayUser = updatedUser;
+        if (this.app.currentUser?.userId?.toLowerCase() === updatedUser.userId?.toLowerCase()) {
+          await this.app.updateCurrentUserRecord(updatedUser);
+        }
+      } else {
+        if (target === 'NOTIFICATION') {
+          this.displayUser.notificationEmailBlocked = false;
+          this.displayUser.notificationEmailBlockedUntil = undefined;
+        } else {
+          this.displayUser.emailBlocked = false;
+          this.displayUser.emailBlockedUntil = undefined;
+        }
+      }
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('CONFIGURATIONS.USER_DETAILS.UNBLOCK_EMAIL_SUCCESS'),
+        duration: 2500,
+        color: 'success',
+        position: 'bottom'
+      });
+      await toast.present();
+    } catch (err) {
+      console.error('Failed to unblock user email', err);
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('COMMON.OPERATION_FAILED'),
+        duration: 2500,
+        color: 'danger',
+        position: 'bottom'
+      });
+      await toast.present();
+    } finally {
+      this.isUnblockingEmail = false;
+    }
+  }
+
+  public async confirmResetNotificationEmail(): Promise<void> {
+    if (!this.canResetNotificationEmail || this.isResettingNotificationEmail) return;
+    const targetId = this.displayUser?.userId;
+    if (!targetId) return;
+
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.USER_DETAILS.RESET_NOTIFICATION_EMAIL_TITLE'),
+      message: this.translate.instant('CONFIGURATIONS.USER_DETAILS.RESET_NOTIFICATION_EMAIL_CONFIRM', {
+        user: this.displayName,
+        email: this.displayUser.email || ''
+      }),
+      buttons: [
+        {
+          text: this.translate.instant('COMMON.CANCEL'),
+          role: 'cancel'
+        },
+        {
+          text: this.translate.instant('PROFILE.NOTIFICATION_EMAIL_RESET_BTN'),
+          role: 'destructive',
+          handler: () => {
+            void this.executeResetNotificationEmail(targetId);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  private async executeResetNotificationEmail(userId: string): Promise<void> {
+    this.isResettingNotificationEmail = true;
+    try {
+      const lang: 'pl' | 'en' = this.app.currentLanguage === 'en' ? 'en' : 'pl';
+      const updatedUser = await this.usersService.resetNotificationEmail(userId, lang);
+      if (updatedUser) {
+        const existingSources = this.displayUser.roleAssignmentSources || this.roleSources || [];
+        if (!updatedUser.roleAssignmentSources?.length && existingSources.length) {
+          updatedUser.roleAssignmentSources = [...existingSources];
+        }
+        if (this.app.configurations && ((this.app.configurations as any)?._hasRoleDefinitions || updatedUser.isGuest)) {
+          User.applyConfigurationPermissions(updatedUser, this.app.configurations);
+        }
+        this.displayUser = updatedUser;
+        if (this.app.currentUser?.userId?.toLowerCase() === updatedUser.userId?.toLowerCase()) {
+          await this.app.updateCurrentUserRecord(updatedUser);
+        }
+      } else {
+        this.displayUser.notificationEmail = undefined;
+        this.displayUser.notificationEmailVerifiedAt = undefined;
+      }
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('CONFIGURATIONS.USER_DETAILS.RESET_NOTIFICATION_EMAIL_SUCCESS'),
+        duration: 2500,
+        color: 'success',
+        position: 'bottom'
+      });
+      await toast.present();
+    } catch (err) {
+      console.error('Failed to reset user notification email', err);
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('COMMON.OPERATION_FAILED'),
+        duration: 2500,
+        color: 'danger',
+        position: 'bottom'
+      });
+      await toast.present();
+    } finally {
+      this.isResettingNotificationEmail = false;
     }
   }
 

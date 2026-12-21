@@ -282,8 +282,6 @@ async function loadExecutionInputs(
       console.warn('[budgetExecution] Failed to resolve NBP EUR rates:', err);
       return new Map<string, NbpRateResult | null>();
     });
-    const backfillWrites: Promise<unknown>[] = [];
-
     for (const dDate of depositEurDates) {
       const resolved = resolvedRates.get(dDate);
       if (resolved && resolved.rate > 0) {
@@ -296,11 +294,6 @@ async function loadExecutionInputs(
       if (resolved && resolved.rate > 0) {
         doc.exchangeRate = resolved.rate;
         doc.exchangeDate = resolved.date;
-        backfillWrites.push(
-          ddb
-            .put({ TableName: tables.documents, Item: JSON.parse(JSON.stringify(doc)) })
-            .catch((err) => console.warn('[budgetExecution] Failed document FX backfill write:', err))
-        );
       }
     }
 
@@ -309,16 +302,7 @@ async function loadExecutionInputs(
       if (resolved && resolved.rate > 0) {
         tx.exchangeRate = resolved.rate;
         tx.exchangeDate = resolved.date;
-        backfillWrites.push(
-          ddb
-            .put({ TableName: tables.transactions, Item: JSON.parse(JSON.stringify(tx)) })
-            .catch((err) => console.warn('[budgetExecution] Failed transaction FX backfill write:', err))
-        );
       }
-    }
-
-    if (backfillWrites.length > 0) {
-      await Promise.all(backfillWrites);
     }
   }
 

@@ -1,12 +1,13 @@
 {
   "name": "esn-poland-finances",
-  "version": "1.6.2",
+  "version": "1.7.0",
   "description": "ESN Poland Finances app",
   "scripts": {
     "ng": "ng",
     "start": "ionic serve --no-open --external",
     "build": "ionic build --prod",
-    "lint": "eslint --ext .ts"
+    "typecheck": "tsc --noEmit",
+    "lint": "npm run typecheck && ./node_modules/.bin/ngc -p tsconfig.app.json --noEmit && node scripts/lint.mjs"
   },
   "private": true,
   "dependencies": {

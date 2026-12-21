@@ -262,6 +262,176 @@
   }
 }
 
+.verifiedMiniBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  background: rgba(16, 185, 129, 0.14);
+  color: #10b981;
+  white-space: nowrap;
+}
+
+.blockedMiniBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  background: rgba(239, 68, 68, 0.14);
+  color: var(--ion-color-danger, #ef4444);
+  white-space: nowrap;
+}
+
+.blockedUntilHint {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.76rem;
+  color: var(--ion-color-danger, #dc2626);
+}
+
+.emailBlockStatusRow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+
+  .emailBlockStatusBadges {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+}
+
+.notificationEmailCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: var(--bg-body, #f8fafc);
+  border: 1px solid var(--border-color, #e2e8f0);
+
+  &.isBlocked {
+    border-color: rgba(239, 68, 68, 0.35);
+    background: rgba(239, 68, 68, 0.04);
+  }
+
+  .notifEmailCardInfo {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1 1 260px;
+    min-width: 0;
+  }
+
+  .notifEmailAddressRow {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+
+  .notifEmailCardIcon {
+    font-size: 1.05rem;
+    color: var(--ion-color-primary, #00aeef);
+    flex-shrink: 0;
+  }
+
+  .notifEmailCardLink {
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: var(--ion-color-primary, #00aeef);
+    text-decoration: none;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+
+  .notifEmailCardActions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+}
+
+.unblockEmailBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  background: var(--bg-card, #ffffff);
+  color: var(--ion-color-danger, #dc2626);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+
+  ion-icon {
+    font-size: 0.9rem;
+  }
+
+  &:hover:not(:disabled) {
+    background: rgba(239, 68, 68, 0.1);
+    border-color: rgba(239, 68, 68, 0.55);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+.resetNotifEmailBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border-color, #e2e8f0);
+  background: var(--bg-card, #ffffff);
+  color: var(--text-medium, #64748b);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+
+  ion-icon {
+    font-size: 0.9rem;
+  }
+
+  &:hover:not(:disabled) {
+    color: var(--ion-color-danger, #ef4444);
+    border-color: rgba(239, 68, 68, 0.35);
+    background: rgba(239, 68, 68, 0.08);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
 .subBlock {
   margin-top: 14px;
   padding-top: 12px;
@@ -724,6 +894,137 @@
   }
 }
 
+/* Email Notification Preferences Grid */
+.notifPrefsGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+
+  @media (max-width: 600px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.notifPrefItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-body, #f8fafc);
+  border: 1px solid var(--border-color, #e2e8f0);
+  min-width: 0;
+
+  &.isDisabled {
+    .notifPrefIcon,
+    .notifPrefTitle {
+      opacity: 0.65;
+    }
+
+    .notifPrefTitle {
+      color: var(--text-medium, #64748b);
+    }
+  }
+
+  .notifPrefIcon {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    font-size: 1.05rem;
+
+    &.icon-primary {
+      background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.12);
+      color: var(--ion-color-primary, #00aeef);
+    }
+
+    &.icon-submitted {
+      background: rgba(2, 132, 199, 0.12);
+      color: #0284c7;
+    }
+
+    &.icon-warning {
+      background: rgba(245, 158, 11, 0.12);
+      color: #f59e0b;
+    }
+
+    &.icon-success {
+      background: rgba(16, 185, 129, 0.12);
+      color: #10b981;
+    }
+
+    &.icon-purple {
+      background: rgba(139, 92, 246, 0.14);
+      color: #8b5cf6;
+    }
+
+    &.icon-danger {
+      background: rgba(239, 68, 68, 0.12);
+      color: #ef4444;
+    }
+  }
+
+  .notifPrefInfo {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+
+    .notifPrefTitle {
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--text-dark, #1e293b);
+      line-height: 1.25;
+      word-break: break-word;
+    }
+
+    .notifCustomizedTag {
+      display: inline-flex;
+      align-items: center;
+      font-size: 0.65rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.12);
+      color: var(--ion-color-primary, #0284c7);
+      line-height: 1.3;
+    }
+  }
+
+  .notifStatusPill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    white-space: nowrap;
+    flex-shrink: 0;
+
+    ion-icon {
+      font-size: 0.9rem;
+    }
+
+    &.enabled {
+      background: rgba(16, 185, 129, 0.12);
+      color: #059669;
+    }
+
+    &.disabled {
+      background: rgba(148, 163, 184, 0.16);
+      color: var(--text-medium, #64748b);
+    }
+  }
+}
+
 .font-mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
@@ -747,9 +1048,24 @@
   .emptyInlineBox,
   .statTile,
   .statusFilterChip,
-  .userRequestRow {
+  .userRequestRow,
+  .notifPrefItem {
     background: rgba(255, 255, 255, 0.04);
     border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .notifPrefItem {
+    .notifStatusPill {
+      &.enabled {
+        background: rgba(16, 185, 129, 0.18);
+        color: #34d399;
+      }
+
+      &.disabled {
+        background: rgba(148, 163, 184, 0.14);
+        color: #94a3b8;
+      }
+    }
   }
 
   .currencyBadge {

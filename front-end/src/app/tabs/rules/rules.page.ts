@@ -98,7 +98,7 @@ export class RulesPage {
       this.rulesFileURL?.[targetLang] ||
       (targetLang === 'en' ? this.rulesFileURL?.pl : this.rulesFileURL?.en) ||
       this.defaultRulesFallbackUrl;
-    window.open(url, '_blank');
+    window.open(url, '_blank', 'noopener,noreferrer');
   }
 
   formatDate(isoDate: string): string {

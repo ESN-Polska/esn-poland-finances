@@ -1,6 +1,7 @@
 import { S3Client } from '@aws-sdk/client-s3';
 import { DynamoDB } from 'idea-aws';
 import { cleanupOrphanedStageObjectsFromS3 } from '../services/attachmentCleanup';
+import { SYSTEM_ACTOR, writeAuditLog } from '../services/auditLogService';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
@@ -35,6 +36,30 @@ export const handler = async (): Promise<{
     stage: STAGE,
     tables: DDB_TABLES,
     minAgeHours: 24
+  }).catch(async (err) => {
+    await writeAuditLog(ddb, {
+      level: 'ERROR',
+      category: 'CLEANUP',
+      action: 'ORPHAN_MEDIA_CLEANUP_FAILED',
+      summary: `Orphan media cleanup sweep failed: ${String(err?.message || err).slice(0, 200)}`,
+      actor: SYSTEM_ACTOR,
+      metadata: { stage: STAGE }
+    });
+    throw err;
+  });
+
+  await writeAuditLog(ddb, {
+    level: 'INFO',
+    category: 'CLEANUP',
+    action: 'ORPHAN_MEDIA_CLEANUP_COMPLETED',
+    summary: `Orphan media cleanup sweep completed (${result.deletedKeys.length} deleted)`,
+    actor: SYSTEM_ACTOR,
+    metadata: {
+      stage: STAGE,
+      scannedCount: result.scannedCount,
+      skippedTooNewCount: result.skippedTooNewCount,
+      deletedCount: result.deletedKeys.length
+    }
   });
 
   console.log('Orphan media cleanup sweep completed', {

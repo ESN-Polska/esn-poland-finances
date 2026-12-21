@@ -1,0 +1,577 @@
+import {
+  createMockAwsEnvironment,
+  invokeHttpHandler,
+  makeV2Event,
+  MockAwsEnvironment,
+  TEST_TABLES
+} from './helpers/handlerTestHarness';
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { handler as requestsHandler } from '../src/handlers/requests';
+import { AppPermission } from '../src/models/configurations.model';
+import { getUserUploadOwnerTag } from '../src/services/attachmentCleanup';
+
+function seedRequestsFixture(env: MockAwsEnvironment) {
+  env.seedTable(TEST_TABLES.configurations, [
+    {
+      PK: '1',
+      updatedAt: '2026-06-01T10:00:00.000Z',
+      administratorsIds: ['admin-1'],
+      managersIds: ['manager-1'],
+      auditorsIds: ['auditor-1'],
+      customRoles: [
+        {
+          id: 'role_req_manage',
+          name: 'Requests Manager',
+          userIds: ['req-manager'],
+          permissions: [AppPermission.REQUESTS.MANAGE, AppPermission.REQUESTS.VIEW_ALL]
+        },
+        {
+          id: 'role_req_payout',
+          name: 'Payout Officer',
+          userIds: ['payout-user'],
+          permissions: [AppPermission.REQUESTS.PAYOUTS, AppPermission.REQUESTS.VIEW_ALL]
+        }
+      ],
+      guestAccessEnabled: true,
+      guestInvitations: [
+        {
+          id: 'inv-guest-1',
+          guestName: 'Guest User',
+          guestEmail: 'guest@example.com',
+          purpose: 'Speaker',
+          status: 'ACTIVE',
+          isMultiUse: true,
+          maxAmount: 600,
+          allowedRequestTypes: ['INVOICE_REIMBURSEMENT', 'INVOICE_TO_PAY'],
+          expiresAt: '2099-01-01T00:00:00.000Z',
+          tokenHash: 'hash'
+        }
+      ]
+    }
+  ]);
+
+  env.seedTable(TEST_TABLES.users, [
+    { userId: 'applicant-1', nickname: 'app1', email: 'app1@esn.pl', section: 'ESN SGH', sectionCode: 'PL-WAW-SGH', country: 'Poland' },
+    { userId: 'req-manager', nickname: 'reqmgr', email: 'reqmgr@esn.pl', section: 'ESN SGH', sectionCode: 'PL-WAW-SGH', country: 'Poland' },
+    { userId: 'payout-user', nickname: 'payout1', email: 'payout1@esn.pl', section: 'ESN SGH', sectionCode: 'PL-WAW-SGH', country: 'Poland' },
+    { userId: 'admin-1', nickname: 'admin1', email: 'admin1@esn.pl', section: 'ESN SGH', sectionCode: 'PL-WAW-SGH', country: 'Poland' },
+    { userId: 'guest_inv1', isGuest: true, guestInvitationId: 'inv-guest-1', guestMaxAmount: 600, email: 'guest@example.com', roles: ['GUEST'] }
+  ]);
+}
+
+test('POST / PATCH /requests preserves proofOfPaymentAttachment* ([NEW-09]), strips payoutPaidOn, and validates S3 key ownership', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    seedRequestsFixture(env);
+    const appTag = getUserUploadOwnerTag('applicant-1');
+    const otherTag = getUserUploadOwnerTag('other-user');
+
+    // 1. [NEW-09] Applicant POST /requests with INVOICE_REIMBURSEMENT preserves proofOfPaymentAttachment(s) while stripping payoutPaidOn
+    const createRes = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: { userId: 'applicant-1', email: 'app1@esn.pl' },
+        body: {
+          requestType: 'INVOICE_REIMBURSEMENT',
+          title: 'Hotel Reimbursement',
+          currency: 'PLN',
+          status: 'DRAFT',
+          documents: [
+            {
+              id: 'doc-1',
+              grossAmount: 250,
+              currency: 'PLN',
+              payoutPaidOn: '2026-06-01T00:00:00.000Z',
+              attachment: { fileId: 'f1', fileName: 'inv.pdf', s3Key: `documents/dev/u_${appTag}/inv.pdf` },
+              proofOfPaymentAttachment: { fileId: 'p1', fileName: 'proof1.pdf', s3Key: `documents/dev/u_${appTag}/proof1.pdf` },
+              proofOfPaymentAttachments: [
+                { fileId: 'p1', fileName: 'proof1.pdf', s3Key: `documents/dev/u_${appTag}/proof1.pdf` },
+                { fileId: 'p2', fileName: 'proof2.pdf', s3Key: `documents/dev/u_${appTag}/proof2.pdf` }
+              ]
+            }
+          ]
+        }
+      })
+    );
+    assert.equal(createRes.statusCode, 200);
+    assert.equal(createRes.body.documents[0].payoutPaidOn, undefined);
+    assert.equal(createRes.body.documents[0].proofOfPaymentAttachment.s3Key, `documents/dev/u_${appTag}/proof1.pdf`);
+    assert.equal(createRes.body.documents[0].proofOfPaymentAttachments.length, 2);
+
+    // 2. [NEW-09] Applicant PATCH /requests/{id} also preserves proofOfPaymentAttachment* while stripping payoutPaidOn
+    const patchRes = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: `/requests/${createRes.body.requestId}`,
+        pathParameters: { id: createRes.body.requestId },
+        user: { userId: 'applicant-1', email: 'app1@esn.pl' },
+        body: {
+          documents: [
+            {
+              id: 'doc-1',
+              grossAmount: 250,
+              currency: 'PLN',
+              payoutPaidOn: '2026-06-02T00:00:00.000Z',
+              attachment: { fileId: 'f1', fileName: 'inv.pdf', s3Key: `documents/dev/u_${appTag}/inv.pdf` },
+              proofOfPaymentAttachment: { fileId: 'p1', fileName: 'proof1.pdf', s3Key: `documents/dev/u_${appTag}/proof1.pdf` },
+              proofOfPaymentAttachments: [
+                { fileId: 'p1', fileName: 'proof1.pdf', s3Key: `documents/dev/u_${appTag}/proof1.pdf` }
+              ]
+            }
+          ]
+        }
+      })
+    );
+    assert.equal(patchRes.statusCode, 200);
+    assert.equal(patchRes.body.documents[0].payoutPaidOn, undefined);
+    assert.equal(patchRes.body.documents[0].proofOfPaymentAttachment.s3Key, `documents/dev/u_${appTag}/proof1.pdf`);
+    assert.equal(patchRes.body.documents[0].proofOfPaymentAttachments.length, 1);
+
+    // 3. Rejects foreign upload S3 key on applicant POST
+    const foreignKeyRes = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: { userId: 'applicant-1', email: 'app1@esn.pl' },
+        body: {
+          requestType: 'INVOICE_REIMBURSEMENT',
+          title: 'Stolen Key',
+          currency: 'PLN',
+          status: 'DRAFT',
+          documents: [
+            {
+              id: 'doc-2',
+              grossAmount: 100,
+              currency: 'PLN',
+              proofOfPaymentAttachment: { fileId: 'p9', fileName: 'stolen.pdf', s3Key: `documents/dev/u_${otherTag}/stolen.pdf` }
+            }
+          ]
+        }
+      })
+    );
+    assert.equal(foreignKeyRes.statusCode, 403);
+  } finally {
+    env.restore();
+  }
+});
+
+test('PATCH /requests enforces SEC-02 state-machine, A2 self-approval/self-payout, [NEW-18] foreign DRAFT protection, and DELETE DRAFT only', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    seedRequestsFixture(env);
+
+    env.seedTable(TEST_TABLES.requests, [
+      {
+        requestId: 'draft_app_1',
+        year: 2026,
+        userId: 'applicant-1',
+        userEmail: 'app1@esn.pl',
+        requestType: 'INVOICE_TO_PAY',
+        title: 'Foreign Draft',
+        currency: 'PLN',
+        status: 'DRAFT',
+        documents: [{ id: 'd1', grossAmount: 100, currency: 'PLN' }]
+      },
+      {
+        requestId: 'draft_payout_own',
+        year: 2026,
+        userId: 'payout-user',
+        userEmail: 'payout1@esn.pl',
+        requestType: 'INVOICE_TO_PAY',
+        title: 'Payout Own Draft',
+        currency: 'PLN',
+        status: 'DRAFT',
+        documents: [{ id: 'd1', grossAmount: 100, currency: 'PLN' }]
+      },
+      {
+        requestId: '1/2026',
+        year: 2026,
+        sequenceNumber: 1,
+        userId: 'applicant-1',
+        userEmail: 'app1@esn.pl',
+        requestType: 'INVOICE_TO_PAY',
+        title: 'Submitted Request',
+        currency: 'PLN',
+        status: 'SUBMITTED',
+        documents: [{ id: 'd1', grossAmount: 100, currency: 'PLN' }]
+      },
+      {
+        requestId: '2/2026',
+        year: 2026,
+        sequenceNumber: 2,
+        userId: 'req-manager',
+        userEmail: 'reqmgr@esn.pl',
+        requestType: 'INVOICE_TO_PAY',
+        title: 'Manager Own Submitted',
+        currency: 'PLN',
+        status: 'SUBMITTED',
+        documents: [{ id: 'd1', grossAmount: 100, currency: 'PLN' }]
+      }
+    ]);
+
+    const reqMgrUser = {
+      userId: 'req-manager',
+      email: 'reqmgr@esn.pl',
+      permissions: [AppPermission.REQUESTS.MANAGE, AppPermission.REQUESTS.VIEW_ALL]
+    };
+    const payoutUser = {
+      userId: 'payout-user',
+      email: 'payout1@esn.pl',
+      permissions: [AppPermission.REQUESTS.PAYOUTS, AppPermission.REQUESTS.VIEW_ALL]
+    };
+    const adminUser = {
+      userId: 'admin-1',
+      email: 'admin1@esn.pl',
+      isAdministrator: true
+    };
+
+    // 1. [NEW-18] Non-admin REQUESTS.MANAGE cannot GET or PATCH another user's DRAFT
+    const getForeignDraft = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/requests/draft_app_1',
+        pathParameters: { id: 'draft_app_1' },
+        user: reqMgrUser
+      })
+    );
+    assert.equal(getForeignDraft.statusCode, 403);
+
+    const patchForeignDraft = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: '/requests/draft_app_1',
+        pathParameters: { id: 'draft_app_1' },
+        user: reqMgrUser,
+        body: { title: 'Tampered' }
+      })
+    );
+    assert.equal(patchForeignDraft.statusCode, 403);
+
+    // Admin CAN read foreign DRAFT
+    const adminGetDraft = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/requests/draft_app_1',
+        pathParameters: { id: 'draft_app_1' },
+        user: adminUser
+      })
+    );
+    assert.equal(adminGetDraft.statusCode, 200);
+
+    // 2. [SEC-02] Payout-only user cannot mutate SUBMITTED -> APPROVED or own DRAFT -> PAID
+    const payoutOnSubmitted = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: '/requests/1/2026',
+        pathParameters: { id: '1/2026' },
+        user: payoutUser,
+        body: { status: 'APPROVED' }
+      })
+    );
+    assert.equal(payoutOnSubmitted.statusCode, 403);
+
+    const payoutSelfDraftPaid = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: '/requests/draft_payout_own',
+        pathParameters: { id: 'draft_payout_own' },
+        user: payoutUser,
+        body: { status: 'PAID' }
+      })
+    );
+    assert.equal(payoutSelfDraftPaid.statusCode, 403);
+
+    // 3. [A2] REQUESTS.MANAGE can approve & pay own request (self-approval / self-payout allowed)
+    const selfApprove = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: '/requests/2/2026',
+        pathParameters: { id: '2/2026' },
+        user: reqMgrUser,
+        body: { status: 'APPROVED' }
+      })
+    );
+    assert.equal(selfApprove.statusCode, 200);
+    assert.equal(selfApprove.body.status, 'APPROVED');
+
+    // Payout officer can transition APPROVED -> PAID
+    const payoutApproved = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: '/requests/2/2026',
+        pathParameters: { id: '2/2026' },
+        user: payoutUser,
+        body: { status: 'PAID' }
+      })
+    );
+    assert.equal(payoutApproved.statusCode, 200);
+    assert.equal(payoutApproved.body.status, 'PAID');
+
+    // 4. DELETE /requests/{id}: DRAFT only & owner/admin only
+    const delNonOwner = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'DELETE',
+        path: '/requests/draft_app_1',
+        pathParameters: { id: 'draft_app_1' },
+        user: reqMgrUser
+      })
+    );
+    assert.equal(delNonOwner.statusCode, 403);
+
+    const delSubmitted = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'DELETE',
+        path: '/requests/1/2026',
+        pathParameters: { id: '1/2026' },
+        user: { userId: 'applicant-1', email: 'app1@esn.pl' }
+      })
+    );
+    assert.equal(delSubmitted.statusCode, 403);
+
+    const delOwnDraft = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'DELETE',
+        path: '/requests/draft_app_1',
+        pathParameters: { id: 'draft_app_1' },
+        user: { userId: 'applicant-1', email: 'app1@esn.pl' }
+      })
+    );
+    assert.equal(delOwnDraft.statusCode, 200);
+    assert.equal(env.getItem(TEST_TABLES.requests, 'draft_app_1'), null);
+  } finally {
+    env.restore();
+  }
+});
+
+test('POST /requests enforces mixed-currency (PLN + EUR) guest limit regardless of spoofed body.currency ([NEW-04])', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    seedRequestsFixture(env);
+    env.hooks.onAxiosGet = async (url: string) => {
+      if (url.includes('nbp.pl')) {
+        return { data: { rates: [{ effectiveDate: '2026-06-01', mid: 4.25 }] } };
+      }
+      return { data: [{ code: 'PL', name: 'Poland' }] };
+    };
+
+    // 1. Mixed currency: 1 PLN + 500 EUR with spoofed body.currency='PLN' (naive sum 501 <= 600, real PLN = 2126 > 600) -> 400
+    const mixedBypass = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: { userId: 'guest_inv1', isGuest: true, guestInvitationId: 'inv-guest-1', guestMaxAmount: 600, email: 'guest@example.com' },
+        body: {
+          requestType: 'INVOICE_TO_PAY',
+          title: 'Mixed Currency Bypass',
+          currency: 'PLN',
+          status: 'SUBMITTED',
+          documents: [
+            { id: 'd1', grossAmount: 1, currency: 'PLN' },
+            { id: 'd2', grossAmount: 500, currency: 'EUR' }
+          ]
+        }
+      })
+    );
+    assert.equal(mixedBypass.statusCode, 400);
+    assert.ok(mixedBypass.body.message.includes('exceeds guest limit of 600 PLN'));
+
+    // 2. Foreign document currency without originalCurrency/exchangeRate is rejected (400)
+    const badCurrency = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: { userId: 'guest_inv1', isGuest: true, guestInvitationId: 'inv-guest-1', guestMaxAmount: 600, email: 'guest@example.com' },
+        body: {
+          requestType: 'INVOICE_TO_PAY',
+          title: 'Bad Currency',
+          currency: 'PLN',
+          status: 'DRAFT',
+          documents: [{ id: 'd1', grossAmount: 50, currency: 'USD' }]
+        }
+      })
+    );
+    assert.equal(badCurrency.statusCode, 400);
+
+    // 3. Within limit (100 PLN + 100 EUR = 525 PLN <= 600 PLN) succeeds!
+    const withinLimit = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: { userId: 'guest_inv1', isGuest: true, guestInvitationId: 'inv-guest-1', guestMaxAmount: 600, email: 'guest@example.com' },
+        body: {
+          requestType: 'INVOICE_TO_PAY',
+          title: 'Valid Mixed Request',
+          currency: 'PLN',
+          status: 'SUBMITTED',
+          documents: [
+            { id: 'd1', grossAmount: 100, currency: 'PLN' },
+            { id: 'd2', grossAmount: 100, currency: 'EUR' }
+          ]
+        }
+      })
+    );
+    assert.equal(withinLimit.statusCode, 200);
+  } finally {
+    env.restore();
+  }
+});
+
+test('[REG-05 / REM-04 / REM-10] Legacy receipts/ preserved on PATCH, PAYOUTS cannot attach foreign s3Key, USED guest blocked on DRAFT, and FX gross validated', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    seedRequestsFixture(env);
+    const foreignTag = getUserUploadOwnerTag('someone-else');
+    const payoutTag = getUserUploadOwnerTag('payout-user');
+    const legacyReceiptKey = 'receipts/dev/legacy_receipt_2024.pdf';
+    const foreignKey = `documents/dev/u_${foreignTag}/secret_draft.pdf`;
+    const ownPayoutKey = `documents/dev/u_${payoutTag}/confirmation.pdf`;
+
+    env.seedTable(TEST_TABLES.requests, [
+      {
+        requestId: '50/2026',
+        year: 2026,
+        sequenceNumber: 50,
+        requestType: 'INVOICE_REIMBURSEMENT',
+        status: 'APPROVED',
+        userId: 'requester-1',
+        userEmail: 'req@esn.pl',
+        title: 'Legacy Receipt Request',
+        currency: 'PLN',
+        documents: [
+          {
+            id: 'doc-legacy',
+            grossAmount: 100,
+            currency: 'PLN',
+            attachment: { fileId: 'f1', fileName: 'old.pdf', s3Key: legacyReceiptKey }
+          }
+        ]
+      }
+    ]);
+
+    // 1. [REM-04] Non-admin/non-manager PAYOUTS user cannot attach foreign S3 key (403)
+    const payoutActor = {
+      userId: 'payout-user',
+      email: 'payout1@esn.pl',
+      permissions: [AppPermission.REQUESTS.PAYOUTS, AppPermission.REQUESTS.VIEW_ALL]
+    };
+    const foreignAttach = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: '/requests/50%2F2026',
+        pathParameters: { id: '50/2026' },
+        user: payoutActor,
+        body: {
+          status: 'PAID',
+          paymentConfirmationAttachment: { fileId: 'f-evil', fileName: 'evil.pdf', s3Key: foreignKey }
+        }
+      })
+    );
+    assert.equal(foreignAttach.statusCode, 403);
+    assert.ok(String(foreignAttach.body.message || '').includes('does not belong'));
+
+    // 2. [REG-05] PATCH preserving existing legacy receipts/ key + own uploaded payout confirmation succeeds (200)
+    const legacyPatchOk = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: '/requests/50%2F2026',
+        pathParameters: { id: '50/2026' },
+        user: payoutActor,
+        body: {
+          status: 'PAID',
+          documents: [
+            {
+              id: 'doc-legacy',
+              grossAmount: 100,
+              currency: 'PLN',
+              attachment: { fileId: 'f1', fileName: 'old.pdf', s3Key: legacyReceiptKey },
+              payoutPaidOn: '2026-06-10'
+            }
+          ],
+          paymentConfirmationAttachment: { fileId: 'f-ok', fileName: 'conf.pdf', s3Key: ownPayoutKey }
+        }
+      })
+    );
+    assert.equal(legacyPatchOk.statusCode, 200);
+
+    // 3. [REM-10.2] Single-use USED guest cannot create a new DRAFT
+    const cfg = env.getItem(TEST_TABLES.configurations, '1');
+    cfg.guestInvitations = [
+      {
+        id: 'inv-used-single',
+        guestName: 'Used Guest',
+        guestEmail: 'used@example.com',
+        status: 'USED',
+        isMultiUse: false,
+        expiresAt: '2099-01-01T00:00:00.000Z'
+      }
+    ];
+    env.seedTable(TEST_TABLES.configurations, [cfg]);
+
+    const usedGuestDraft = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: { userId: 'guest_used', isGuest: true, guestInvitationId: 'inv-used-single', email: 'used@example.com' },
+        body: {
+          requestType: 'INVOICE_TO_PAY',
+          title: 'Sneaky Draft',
+          currency: 'PLN',
+          status: 'DRAFT',
+          documents: [{ id: 'd1', grossAmount: 10, currency: 'PLN' }]
+        }
+      })
+    );
+    assert.equal(usedGuestDraft.statusCode, 400);
+
+    // 4. [REM-10.3] Foreign currency INVOICE_REIMBURSEMENT rejects mismatched grossAmount vs originalAmount * exchangeRate
+    const fxMismatch = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: { userId: 'requester-1', email: 'req@esn.pl' },
+        body: {
+          requestType: 'INVOICE_REIMBURSEMENT',
+          title: 'Forged FX Amount',
+          currency: 'PLN',
+          status: 'DRAFT',
+          documents: [
+            {
+              id: 'd-fx',
+              currency: 'USD',
+              originalCurrency: 'USD',
+              originalAmount: 1000,
+              exchangeRate: 4.0,
+              grossAmount: 10
+            }
+          ]
+        }
+      })
+    );
+    assert.equal(fxMismatch.statusCode, 400);
+  } finally {
+    env.restore();
+  }
+});

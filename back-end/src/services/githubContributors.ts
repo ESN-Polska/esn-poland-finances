@@ -74,7 +74,8 @@ async function getAllContributors(etag?: string): Promise<{ contributors: GitHub
     contributors.push(...profiles);
 
     const linkHeader = response.headers?.link as string | undefined;
-    nextURL = linkHeader?.match(/<([^>]+)>; rel="next"/)?.[1] ?? null;
+    const candidateNextURL = linkHeader?.match(/<([^>]+)>; rel="next"/)?.[1] ?? null;
+    nextURL = candidateNextURL && candidateNextURL.startsWith('https://api.github.com/') ? candidateNextURL : null;
   }
 
   return {

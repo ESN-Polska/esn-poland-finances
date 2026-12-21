@@ -3,7 +3,14 @@
     "target": "ES2022",
     "module": "commonjs",
     "moduleResolution": "node",
-    "lib": ["ES2022"],
+    "lib": ["ES2022", "DOM"],
+    "baseUrl": ".",
+    "paths": {
+      "@models/*": ["src/models/*"],
+      "exceljs": ["../front-end/node_modules/exceljs"],
+      "jszip": ["../front-end/node_modules/jszip"],
+      "pdf-lib": ["../front-end/node_modules/pdf-lib"]
+    },
     "useDefineForClassFields": false,
     "declaration": false,
     "strict": true,
@@ -27,6 +34,6 @@
     "skipLibCheck": true,
     "typeRoots": ["./node_modules/@types"]
   },
-  "include": ["deploy/**/*.ts", "src/**/*.ts", "src/**/*.tsx"],
+  "include": ["deploy/**/*.ts", "src/**/*.ts", "src/**/*.tsx", "test/**/*.ts"],
   "exclude": ["node_modules", "cdk.out"]
 }

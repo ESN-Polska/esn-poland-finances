@@ -21,19 +21,21 @@ This runbook covers local development, testing, deployment, required AWS secrets
 cd back-end
 npm ci
 npm run compile           # TypeScript build check
-npm test                  # Bundles and runs all 7 unit/domain test suites via esbuild + node --test
+npm test                  # Bundles and runs all backend unit/domain/security regression test suites via esbuild + node --test
 npm run validate:swagger  # Validates back-end/swagger.yaml OpenAPI schema
-npm run lint              # ESLint check
+npm run typecheck         # TypeScript --noEmit check (including test/**/*.ts)
+npm run lint              # Runs typecheck, validate:swagger, and static lint checks
 ```
 
-Current test suites in `back-end/test/`:
+Current test suites in `back-end/test/` include:
 
 - `ksef.test.ts` — KSeF XML parsing, XAdES, sync logic
 - `fxBudgetExecution.test.ts` — NBP FX & budget execution math
 - `financesSync.test.ts` — Document/transaction reconciliation & cascade sync
 - `sesRenderedTemplateParser.test.ts` & `requestEmailLanguage.test.ts` — Email rendering & bilingual threading
 - `documentOcr.test.ts` — Textract OCR token caching, field parsing, and S3 attachment cleanup / orphan sweep invariants
-- `securityAudit.test.ts` — Auth/RBAC & security invariants
+- `securityAudit.test.ts`, `auditRegressions.test.ts`, `roleSecurityHardening.test.ts` — Auth/RBAC, guest tokens, portal isolation, and state-machine security regression invariants
+- `portalTabAccess.test.ts`, `notificationEmailVerification.test.ts`, `userBankAccounts.test.ts`, `autoMatchAndFilters.test.ts`, `draftRemovedPrevYearLines.test.ts`, `cashflowXlsxExport.test.ts`, `budgetSameCodeRevExp.test.ts`, `codeLinks.test.ts`, `sectionOverdueDocs.test.ts`, `documentScanner.test.ts` — Domain, portal, and export suites
 
 ### Front-End (`front-end/`)
 
@@ -45,10 +47,12 @@ Current test suites in `back-end/test/`:
 cd front-end
 npm ci
 npm start                 # Runs `ionic serve --no-open --external` (default port 8100)
-npm run lint
+npm run typecheck         # TypeScript --noEmit check
+npm run lint              # Runs typecheck, ngc --noEmit, and static lint checks
+npm run build             # Production build (`ionic build --prod`)
 ```
 
-> Note: `login.ts` accepts `localhost` / private-network redirect URLs only in `dev` or when explicitly permitted by the handler's redirect logic.
+> Note: In `dev` (`STAGE === 'dev'`), `login.ts` accepts `localhost` / loopback / RFC 1918 LAN redirect bases (`?localhost=...`), and the SPA OAuth callback accepts loopback `state=local:...` bounces (`localhost` / `127.0.0.1`) strictly in `dev` (non-`prod` stage and non-prod hostnames). Production builds reject `localhost` and `state=local:...` bounces.
 
 ---
 
@@ -58,7 +62,7 @@ CDK provisions the infrastructure, but the following secrets must exist in **AWS
 
 | Parameter Path                                              | Type                      | Purpose                                                              | Managed By                         |
 | :---------------------------------------------------------- | :------------------------ | :------------------------------------------------------------------- | :--------------------------------- |
-| `/esn-poland-finances/<stage>/auth`                         | `SecureString`            | HS256 JWT signing secret (falls back to `/esn-poland-finances/auth`) | Admin / AWS Console                |
+| `/esn-poland-finances/<stage>/auth`                         | `SecureString`            | HS256 JWT signing secret (legacy `/esn-poland-finances/auth` fallback applies **only in `prod`**, removed in `dev`) | Admin / AWS Console                |
 | `/esn-poland-finances/<stage>/oauth/client_id`              | `String` / `SecureString` | ESN Accounts OAuth2 Client ID                                        | Admin / AWS Console                |
 | `/esn-poland-finances/<stage>/oauth/client_secret`          | `SecureString`            | ESN Accounts OAuth2 Client Secret                                    | Admin / AWS Console                |
 | `/esn-poland-finances/<stage>/ksef/certificate_pem`         | `SecureString` (KMS)      | KSeF v2 public certificate PEM                                       | App Admin UI (`/ksef/credentials`) |
@@ -131,10 +135,11 @@ Replace `Fn_ksefSync` with any handler name from `apiResources` in [`main.ts`](.
   aws lambda invoke --function-name esn-poland-finances-prod-api-Fn_cleanupOrphanMedia --profile national-assembly /dev/stdout
   ```
 
-### Emergency Application Lock
+### Emergency Application Lock & Session Revocation
 
 - Administrators can enable `appLocked` in `Configurations` (via the Admin UI).
-- `Fn_auth` immediately blocks all non-administrator API requests and invalidates non-admin tokens issued before `appLockedAt`.
+- `Fn_auth` runs with `resultsCacheTtl = 0s` (no authorizer cache), so `appLocked`, `blockedUserIds` (matched strictly by immutable OIDC `sub` / `userId`), revoked guest invitations, and role changes take effect immediately.
+- Active JWTs expire after **24 hours** and can be revoked immediately for any user — including Administrators — via `PATCH /users/{userId}` with `{ "action": "REVOKE_SESSIONS" }`, which updates `tokensValidAfter` in DynamoDB.
 
 ---
 

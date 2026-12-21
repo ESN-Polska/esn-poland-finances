@@ -202,6 +202,9 @@
             [disabled]="isLoading"
           >
             <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
+            <ion-select-option value="ACTION_REQUIRED" *ngIf="canManage || canAccessPayouts">
+              {{ 'REQUESTS.MANAGE_PANEL.STATUS_ACTION_REQUIRED' | translate }}
+            </ion-select-option>
             <ion-select-option *ngFor="let s of allStatuses" [value]="s">
               {{ ('REQUESTS.STATUSES.' + s) | translate }}
             </ion-select-option>

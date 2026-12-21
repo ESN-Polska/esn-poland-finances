@@ -10,9 +10,11 @@ import { escapeCsvCell } from '../utils/csv';
 import {
   getAuthenticatedUser,
   getNormalizedHttpMethod,
+  hasAnyFinancesReadPermission,
   hasFinancesWriteAccess,
   loadConfigurationsAndApplyPermissions
 } from '../services/controllerAuth';
+import { writeAuditLog } from '../services/auditLogService';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
@@ -51,7 +53,13 @@ class BudgetsRC extends ResourceController {
     this.configurations = await loadConfigurationsAndApplyPermissions(ddb, DDB_TABLES.configurations, this.user);
 
     const httpMethod = getNormalizedHttpMethod(this.httpMethod, this.event);
+    const rawPath = (this.event as any)?.rawPath || (this.event as any)?.path || '';
+    const isExportPost = httpMethod === 'POST' && rawPath.endsWith('/export');
     const isReadMethod = httpMethod === 'GET';
+
+    const skipExecutionRaw = String((this.queryParams as any)?.skipExecution || '').toLowerCase();
+    const isSkipExecutionRead = isReadMethod && (skipExecutionRaw === '1' || skipExecutionRaw === 'true');
+    const isBudgetListRead = isReadMethod && !(this.pathParameters as any)?.year;
 
     const canView =
       this.user.isAdministrator ||
@@ -62,21 +70,35 @@ class BudgetsRC extends ResourceController {
       this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
       this.user.hasPermission(AppPermission.FINANCES.LINKS) ||
-      this.user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
-      this.user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
-      this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
-      this.user.hasPermission(AppPermission.FINANCES.ADVANCES) ||
-      this.user.hasPermission(AppPermission.FINANCES.DELEGATIONS) ||
-      this.user.hasPermission(AppPermission.FINANCES.DEPOSITS) ||
+      this.user.hasPermission(AppPermission.FINANCES.EXPORT) ||
       this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
-      this.user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS);
+      ((isSkipExecutionRead || isBudgetListRead) && hasAnyFinancesReadPermission(this.user));
 
     if (!canView) {
       this.returnStatusCode = 403;
       throw new HandledError('Forbidden - insufficient finances permissions');
     }
 
+    if (isExportPost) {
+      const canExport =
+        this.user.isAdministrator ||
+        this.user.isManager ||
+        this.user.isAuditor ||
+        this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
+        this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+        this.user.hasPermission(AppPermission.FINANCES.EXPORT);
+      if (!canExport) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - export permission required');
+      }
+      return;
+    }
+
     if (!isReadMethod) {
+      if (this.user.isAuditor && !hasFinancesWriteAccess(this.user)) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - auditor accounts cannot modify budgets');
+      }
       const canEdit =
         hasFinancesWriteAccess(this.user) ||
         (httpMethod === 'PUT' && this.hasConfigurationsFinancesWriteAccess());
@@ -93,11 +115,8 @@ class BudgetsRC extends ResourceController {
   }
 
   private hasConfigurationsFinancesWriteAccess(): boolean {
-    if (!this.user || this.user.isAuditorOnly) return false;
-    return (
-      this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
-      this.user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
-    );
+    if (!this.user || this.user.isAuditorOnly || this.user.isAuditor) return false;
+    return this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES);
   }
 
   protected async getResources(): Promise<any> {
@@ -134,8 +153,14 @@ class BudgetsRC extends ResourceController {
 
   protected async putResource(): Promise<any> {
     const rawPath = (this.event as any)?.rawPath || (this.event as any)?.path || '';
+    if (rawPath.endsWith('/export')) {
+      this.returnStatusCode = 405;
+      throw new HandledError('Method Not Allowed - use POST /budgets/{year}/export');
+    }
     const year = this.getYearParam();
-    assertYearOpenForMutation(this.configurations, year);
+    assertYearOpenForMutation(this.configurations, year, (s) => {
+      this.returnStatusCode = s;
+    });
 
     const firstYear = this.configurations?.financesConfig?.firstYear;
     if (firstYear && year < firstYear) {
@@ -192,8 +217,22 @@ class BudgetsRC extends ResourceController {
         TableName: DDB_TABLES.budgets,
         Item: budget
       });
+      await writeAuditLog(ddb, {
+        level: 'INFO',
+        category: 'BUDGETS',
+        action: 'BUDGET_AMENDMENT_DRAFT_UPDATED',
+        summary: `Budget amendment draft saved for year ${year}`,
+        actor: this.user,
+        entityType: 'BUDGET',
+        entityId: String(year),
+        entityLabel: `Budget ${year}`,
+        event: this.event,
+        logsConfig: this.configurations?.logsConfig
+      });
       await invalidateBudgetExecutionCache(ddb, DDB_TABLES, year);
-      await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
+      await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations, undefined, {
+        persistCache: true
+      });
       return budget;
     }
 
@@ -230,16 +269,12 @@ class BudgetsRC extends ResourceController {
         throw new HandledError(`Budget for year ${year} not found`);
       }
       const existing = new AnnualBudget(existingData);
-      const isRevertToDraft = existing.status !== 'DRAFT' && budget.status === 'DRAFT';
       const isOpeningBalanceLockToggle =
         budget.status === existing.status &&
         JSON.stringify(budget.categories) === JSON.stringify(existing.categories) &&
         JSON.stringify(budget.outOfBudgetCodes || []) === JSON.stringify(existing.outOfBudgetCodes || []);
 
-      if (isRevertToDraft) {
-        existing.revertToDraft();
-        budget = existing;
-      } else if (isOpeningBalanceLockToggle) {
+      if (isOpeningBalanceLockToggle) {
         existing.openingBalances = {
           ...(existing.openingBalances || {}),
           isLocked: Boolean(budget.openingBalances?.isLocked),
@@ -309,13 +344,29 @@ class BudgetsRC extends ResourceController {
       TableName: DDB_TABLES.budgets,
       Item: budget
     });
+    await writeAuditLog(ddb, {
+      level: 'INFO',
+      category: 'BUDGETS',
+      action: rawRenames.length > 0 ? 'BUDGET_CODE_RENAMED' : 'BUDGET_UPDATED',
+      summary: rawRenames.length > 0
+        ? `Budget ${year} updated with ${rawRenames.length} code rename(s)`
+        : `Budget ${year} updated`,
+      actor: this.user,
+      entityType: 'BUDGET',
+      entityId: String(year),
+      entityLabel: `Budget ${year}`,
+      event: this.event,
+      logsConfig: this.configurations?.logsConfig,
+      ...(rawRenames.length > 0 ? { metadata: { codeRenames: rawRenames } } : {})
+    });
     if (rawRenames.length > 0) {
       await cascadeYearCodeRenames({
         ddb,
         tables: DDB_TABLES,
         year,
         renames: rawRenames,
-        excludeBudgetYear: year
+        excludeBudgetYear: year,
+        configurations: this.configurations
       });
     }
     await invalidateBudgetExecutionCache(
@@ -323,7 +374,9 @@ class BudgetsRC extends ResourceController {
       DDB_TABLES,
       rawRenames.length > 0 ? [year - 1, year, year + 1] : year
     );
-    await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
+    await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations, undefined, {
+      persistCache: true
+    });
     return budget;
   }
 
@@ -334,7 +387,9 @@ class BudgetsRC extends ResourceController {
   protected async deleteResource(): Promise<any> {
     const rawPath = (this.event as any)?.rawPath || (this.event as any)?.path || '';
     const year = this.getYearParam();
-    assertYearOpenForMutation(this.configurations, year);
+    assertYearOpenForMutation(this.configurations, year, (s) => {
+      this.returnStatusCode = s;
+    });
 
     if (rawPath.endsWith('/amendment-draft')) {
       if (!this.hasFullBudgetWriteAccess()) {
@@ -360,8 +415,22 @@ class BudgetsRC extends ResourceController {
         TableName: DDB_TABLES.budgets,
         Item: budget
       });
+      await writeAuditLog(ddb, {
+        level: 'INFO',
+        category: 'BUDGETS',
+        action: 'BUDGET_AMENDMENT_DRAFT_DELETED',
+        summary: `Budget amendment draft discarded for year ${year}`,
+        actor: this.user,
+        entityType: 'BUDGET',
+        entityId: String(year),
+        entityLabel: `Budget ${year}`,
+        event: this.event,
+        logsConfig: this.configurations?.logsConfig
+      });
       await invalidateBudgetExecutionCache(ddb, DDB_TABLES, year);
-      await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
+      await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations, undefined, {
+        persistCache: true
+      });
       return { success: true, budget };
     }
 
@@ -385,7 +454,9 @@ class BudgetsRC extends ResourceController {
         throw new HandledError('Forbidden - write access required to adopt budget amendment');
       }
       const year = this.getYearParam();
-      assertYearOpenForMutation(this.configurations, year);
+      assertYearOpenForMutation(this.configurations, year, (s) => {
+        this.returnStatusCode = s;
+      });
       const budgetData = await ddb.get({
         TableName: DDB_TABLES.budgets,
         Key: { year }
@@ -426,8 +497,23 @@ class BudgetsRC extends ResourceController {
         TableName: DDB_TABLES.budgets,
         Item: budget
       });
+      await writeAuditLog(ddb, {
+        level: 'WARN',
+        category: 'BUDGETS',
+        action: 'BUDGET_AMENDMENT_ADOPTED',
+        summary: `Budget amendment adopted for year ${year} (${newAmendment.resolutionNumber})`,
+        actor: this.user,
+        entityType: 'BUDGET',
+        entityId: String(year),
+        entityLabel: `Budget ${year}`,
+        event: this.event,
+        logsConfig: this.configurations?.logsConfig,
+        metadata: { resolutionNumber: newAmendment.resolutionNumber }
+      });
       await invalidateBudgetExecutionCache(ddb, DDB_TABLES, year);
-      await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations);
+      await loadOrComputeLiveBudgetExecution(ddb, DDB_TABLES, budget, this.configurations, undefined, {
+        persistCache: true
+      });
       return budget;
     }
 

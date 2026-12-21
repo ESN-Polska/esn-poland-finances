@@ -1,6 +1,22 @@
+import * as crypto from 'crypto';
 import { DeleteObjectCommand, ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3';
 import { Configurations } from '../models/configurations.model';
 import { buildOcrCacheKey } from './documentOcrService';
+
+/** Deterministic, opaque 12-hex-char owner tag embedded in private document upload prefixes. */
+export function getUserUploadOwnerTag(userId: string): string {
+  const clean = String(userId || '').trim().toLowerCase();
+  return crypto.createHash('sha256').update(clean, 'utf8').digest('hex').slice(0, 12);
+}
+
+/** Checks whether a private document S3 key was uploaded into `userId`'s owner-tagged folder. */
+export function isS3KeyUploadedByUser(s3Key: string, stage: string, userId: string): boolean {
+  const cleanKey = String(s3Key || '').replace(/^\/+/, '').trim();
+  const cleanUser = String(userId || '').trim();
+  if (!cleanKey || !cleanUser) return false;
+  const prefix = `documents/${stage}/u_${getUserUploadOwnerTag(cleanUser)}/`;
+  return cleanKey.startsWith(prefix);
+}
 
 export interface AttachmentCleanupTables {
   documents?: string;
@@ -48,19 +64,19 @@ export function inboxItemContainsS3Key(item: any, s3Key: string): boolean {
 
 export function subledgerContainsS3Key(item: any, s3Key: string): boolean {
   if (!item || !s3Key) return false;
-  if (item.delegationFormAttachment?.s3Key === s3Key) return true;
+  if (item.delegationFormAttachment?.s3Key === s3Key || item.delegationFormAttachment?.ocrS3Key === s3Key) return true;
   for (const att of item.ticketAttachments || []) {
-    if (att?.s3Key === s3Key) return true;
+    if (att?.s3Key === s3Key || att?.ocrS3Key === s3Key) return true;
   }
   for (const att of item.otherReceipts || []) {
-    if (att?.s3Key === s3Key) return true;
+    if (att?.s3Key === s3Key || att?.ocrS3Key === s3Key) return true;
   }
   for (const att of item.attachments || []) {
-    if (att?.s3Key === s3Key) return true;
+    if (att?.s3Key === s3Key || att?.ocrS3Key === s3Key) return true;
   }
   for (const m of item.months || []) {
-    if (m?.plnStatementAttachment?.s3Key === s3Key) return true;
-    if (m?.eurStatementAttachment?.s3Key === s3Key) return true;
+    if (m?.plnStatementAttachment?.s3Key === s3Key || m?.plnStatementAttachment?.ocrS3Key === s3Key) return true;
+    if (m?.eurStatementAttachment?.s3Key === s3Key || m?.eurStatementAttachment?.ocrS3Key === s3Key) return true;
   }
   return false;
 }
@@ -81,9 +97,6 @@ export function fiscalReportContainsS3Key(report: any, s3Key: string): boolean {
 export function closedYearsContainS3Key(configurations: Configurations | undefined, s3Key: string): boolean {
   const cleanKey = String(s3Key || '').replace(/^\/+/, '').trim();
   if (!configurations || !cleanKey) return false;
-  if (collectStringS3Paths(configurations).has(cleanKey)) {
-    return true;
-  }
   const closedYears = configurations?.financesConfig?.closedYears;
   if (!closedYears || typeof closedYears !== 'object') return false;
   for (const entry of Object.values(closedYears)) {

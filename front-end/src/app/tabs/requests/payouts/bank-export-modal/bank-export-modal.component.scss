@@ -113,10 +113,6 @@
       font-size: 1.1rem;
       color: var(--text-dark, #1e293b);
     }
-
-    &.formatBadge {
-      border-left: 4px solid var(--ion-color-primary, #00aeef);
-    }
   }
 }
 
@@ -291,6 +287,9 @@
       margin-top: 10px;
       padding-top: 10px;
       border-top: 1px dashed var(--border-color, #e2e8f0);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
 
       .titleHeaderRow {
         display: flex;

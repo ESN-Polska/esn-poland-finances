@@ -53,10 +53,22 @@
     }
 
     .manageBadge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 19px;
+      height: 19px;
       margin-left: 8px;
-      font-size: 0.75rem;
-      border-radius: 10px;
-      padding: 2px 7px;
+      padding: 0 6px;
+      border-radius: 999px;
+      --background: #c2410c;
+      --color: #ffffff;
+      background: #c2410c;
+      color: #ffffff;
+      font-size: 0.7rem;
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: 0;
     }
 
     ion-icon {

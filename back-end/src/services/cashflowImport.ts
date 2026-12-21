@@ -19,6 +19,7 @@ export interface CashflowImportDeps {
   transactionsTable: string;
   configurations: Configurations;
   resolveEurRates?: typeof resolveNbpEurRatesForDates;
+  onStatusCode?: (status: number) => void;
 }
 
 /**
@@ -30,11 +31,11 @@ export async function importCashflowTransactions(
   deps: CashflowImportDeps,
   body: { year?: any; transactions?: any[] }
 ): Promise<CashflowImportResult> {
-  const { ddb, transactionsTable, configurations } = deps;
+  const { ddb, transactionsTable, configurations, onStatusCode } = deps;
   const resolveRates = deps.resolveEurRates || resolveNbpEurRatesForDates;
 
   const defaultYear = parseInt(body?.year, 10) || new Date().getFullYear();
-  assertYearOpenForMutation(configurations, defaultYear);
+  assertYearOpenForMutation(configurations, defaultYear, onStatusCode);
   const rawList: any[] = Array.isArray(body?.transactions) ? body.transactions : [];
 
   let imported = 0;
@@ -81,7 +82,7 @@ export async function importCashflowTransactions(
     const balanceAfter = Number(item.balanceAfter) || 0;
     const statementSequenceNumber = Number(item.statementSequenceNumber) || 0;
     const txYear = parseInt(String(bookingDate).split('-')[0], 10) || item.year || defaultYear;
-    assertYearOpenForMutation(configurations, txYear);
+    assertYearOpenForMutation(configurations, txYear, onStatusCode);
 
     await ensureYearLoaded(txYear);
 

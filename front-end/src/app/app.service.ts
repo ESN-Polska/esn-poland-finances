@@ -282,9 +282,6 @@ export class AppService {
       await this._storage?.set(USER_KEY, JSON.parse(JSON.stringify(user)));
       this.userSubject.next(user);
       this.lastAccessTouchAt = Date.now();
-      if (user.userId && !user.isGuest) {
-        this.refreshUserProfile(user.userId).catch(() => {});
-      }
     }
 
     // Clean up legacy global bank details & legacy draft on login
@@ -295,7 +292,10 @@ export class AppService {
       localStorage.removeItem('esn_finances_request_draft');
     } catch (_) {}
 
-    await this.loadConfigurations().catch(() => {});
+    await Promise.all([
+      this.loadConfigurations().catch(() => {}),
+      user?.userId && !user.isGuest ? this.refreshUserProfile(user.userId).catch(() => {}) : Promise.resolve()
+    ]);
     if (this.currentUser) {
       await this._storage?.set(USER_KEY, JSON.parse(JSON.stringify(this.currentUser)));
     }
@@ -307,7 +307,13 @@ export class AppService {
     const isImpersonatedSelf = this.isImpersonating && userRecord === this.currentUser;
     const targetUser = this.isImpersonating && this.originalUser ? this.originalUser : this.currentUser;
 
-    const preservedRoles = isImpersonatedSelf
+    const shouldPreserveEvaluatedRoles =
+      isImpersonatedSelf ||
+      (userRecord?.permissions === undefined &&
+        !(this.configurations as any)?._hasRoleDefinitions &&
+        !targetUser.isGuest);
+
+    const preservedRoles = shouldPreserveEvaluatedRoles
       ? {
           isAdministrator: targetUser.isAdministrator,
           isManager: targetUser.isManager,
@@ -423,17 +429,30 @@ export class AppService {
     }
   }
 
+  public isUserBlocked(
+    user: Pick<User, 'userId'> | null | undefined = this.realUser,
+    configs: Configurations | null | undefined = this.configurations
+  ): boolean {
+    const blocked = configs?.blockedUserIds;
+    if (!blocked?.length || !user?.userId) return false;
+    const target = String(user.userId).replace(/^@+/, '').trim().toLowerCase();
+    if (!target) return false;
+    return blocked.some((id: string) => String(id || '').replace(/^@+/, '').trim().toLowerCase() === target);
+  }
+
   public async checkAppLockForCurrentUser(): Promise<boolean> {
-    if (!this.isAuthenticated || !this.realUser || this.realUser.isAdministrator) {
+    if (!this.isAuthenticated || !this.realUser) {
       return false;
     }
 
-    const isSuspended = (this.configurations?.blockedUserIds || []).some(
-      (id: string) => id.toLowerCase() === this.realUser?.userId?.toLowerCase()
-    );
+    const isSuspended = this.isUserBlocked(this.realUser, this.configurations);
     if (isSuspended) {
       await this.logout('suspended');
       return true;
+    }
+
+    if (this.realUser.isAdministrator) {
+      return false;
     }
 
     const isLocked = Boolean(this.configurations?.appLocked);
@@ -648,8 +667,10 @@ export class AppService {
   }
 
   private clearPersistedImpersonationRole(): void {
+    this.ignoreAssignedContextsInPreview = false;
     if (typeof window !== 'undefined' && window.sessionStorage) {
       window.sessionStorage.removeItem(IMPERSONATION_ROLE_STORAGE_KEY);
+      window.sessionStorage.removeItem(IMPERSONATION_IGNORE_ASSIGNED_CONTEXTS_KEY);
     }
   }
 
@@ -690,7 +711,7 @@ export class AppService {
     navigate?: boolean;
   }): void {
     const current = this.realUser;
-    if (!current) return;
+    if (!current || !current.isAdministrator) return;
 
     if (!this.isImpersonating) {
       this.originalUser = new User(current);
@@ -787,7 +808,9 @@ export class AppService {
     this.impersonationSessionId++;
     if (this.originalUser) {
       const restoredUser = new User(this.originalUser);
-      User.applyConfigurationPermissions(restoredUser, this.configurations);
+      if ((this.configurations as any)?._hasRoleDefinitions || restoredUser.isGuest) {
+        User.applyConfigurationPermissions(restoredUser, this.configurations);
+      }
       this.userSubject.next(restoredUser);
       this.originalUser = null;
     }
@@ -1201,13 +1224,14 @@ export class AppService {
 
   public isLocalHost(hostname: string = typeof window !== 'undefined' ? window.location.hostname : ''): boolean {
     if (!hostname) return false;
+    const h = hostname.trim().toLowerCase();
+    const octet = '(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)';
     return (
-      hostname === 'localhost' ||
-      hostname === '127.0.0.1' ||
-      hostname.startsWith('192.168.') ||
-      /^192\.168\.\d{1,3}\.\d{1,3}$/.test(hostname) ||
-      hostname.startsWith('10.') ||
-      /^172\.(1[6-9]|2\d|3[0-1])\./.test(hostname)
+      h === 'localhost' ||
+      h === '127.0.0.1' ||
+      new RegExp(`^192\\.168\\.${octet}\\.${octet}$`).test(h) ||
+      new RegExp(`^10\\.${octet}\\.${octet}\\.${octet}$`).test(h) ||
+      new RegExp(`^172\\.(1[6-9]|2\\d|3[0-1])\\.${octet}\\.${octet}$`).test(h)
     );
   }
 
@@ -1349,8 +1373,8 @@ export class AppService {
         }
       } else if (state.startsWith('local:')) {
         const parts = state.split(':');
-        if (parts.length >= 4 && parts[3]) {
-          const rawUrl = decodeURIComponent(parts.slice(3).join(':'));
+        if (parts.length >= 5 && parts[4]) {
+          const rawUrl = decodeURIComponent(parts.slice(4).join(':'));
           return this.getValidReturnUrl(rawUrl);
         }
       }
@@ -1405,7 +1429,7 @@ export class AppService {
     sessionStorage.setItem('oauth_verifier', codeVerifier);
     sessionStorage.setItem('oauth_redirect_uri', redirectUri);
 
-    let state = this.generateRandomString(16);
+    let state = this.generateRandomString(32);
     if (effectiveReturnUrl) {
       const b64Return = btoa(unescape(encodeURIComponent(effectiveReturnUrl)))
         .replace(/\+/g, '-')
@@ -1413,13 +1437,15 @@ export class AppService {
         .replace(/=+$/, '');
       state = `ret:${b64Return}:${state}`;
     }
-    if (isLocal) {
-      state = `local:${localHost}:${codeVerifier}`;
+    const stage = env.stage || env.idea?.api?.stage || 'dev';
+    if (isLocal && stage !== 'prod' && (hostname === 'localhost' || hostname === '127.0.0.1')) {
+      state = `local:${localHost}:${this.generateRandomString(16)}`;
       if (effectiveReturnUrl) {
         state += `:${encodeURIComponent(effectiveReturnUrl)}`;
       }
       sessionStorage.setItem('oauth_localhost', localHost);
     }
+    sessionStorage.setItem('oauth_state', state);
 
     const authUrl = `${authorizeUrl}?` +
       `response_type=code` +
@@ -1454,17 +1480,14 @@ export class AppService {
 
   private generateRandomString(length = 64): string {
     const charset = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~';
+    if (typeof window === 'undefined' || !window.crypto || typeof window.crypto.getRandomValues !== 'function') {
+      throw new Error('Cryptographically secure random number generator is unavailable');
+    }
+    const randomValues = new Uint8Array(length);
+    window.crypto.getRandomValues(randomValues);
     let result = '';
-    if (typeof window !== 'undefined' && window.crypto && typeof window.crypto.getRandomValues === 'function') {
-      const randomValues = new Uint8Array(length);
-      window.crypto.getRandomValues(randomValues);
-      for (let i = 0; i < length; i++) {
-        result += charset[randomValues[i] % charset.length];
-      }
-    } else {
-      for (let i = 0; i < length; i++) {
-        result += charset[Math.floor(Math.random() * charset.length)];
-      }
+    for (let i = 0; i < length; i++) {
+      result += charset[randomValues[i] % charset.length];
     }
     return result;
   }
@@ -1601,8 +1624,8 @@ export class AppService {
   }
 
   public async loginWithGuestToken(guestToken: string): Promise<User | null> {
-    const res: any = await this.api.getResource('login', {
-      params: { guestToken },
+    const res: any = await this.api.postResource('login', {
+      body: { guestToken },
       headers: { Accept: 'application/json' }
     });
     if (res?.token) {
@@ -1679,6 +1702,7 @@ export class AppService {
     // Never mutate the currently impersonated user object in place.
     if (
       this.configurations &&
+      (this.configurations as any)?._hasRoleDefinitions &&
       !isCurrentImpersonated &&
       user &&
       user !== this.currentUser &&
@@ -1714,7 +1738,6 @@ export class AppService {
     const seenCustomRoleIds = new Set<string>();
     const customRoles = this.configurations?.customRoles || [];
     const userIdLower = (targetUser.userId || '').replace(/^@+/, '').toLowerCase().trim();
-    const userNickLower = (targetUser.nickname || '').replace(/^@+/, '').toLowerCase().trim();
 
     for (const cr of customRoles) {
       if (seenCustomRoleIds.has(cr.id)) continue;
@@ -1722,7 +1745,7 @@ export class AppService {
         !isCurrentImpersonated &&
         (cr.userIds || []).some(id => {
           const cleanId = (id || '').replace(/^@+/, '').toLowerCase().trim();
-          return (userIdLower && cleanId === userIdLower) || (userNickLower && cleanId === userNickLower);
+          return Boolean(userIdLower && cleanId === userIdLower);
         });
       const matchedPattern =
         !isCurrentImpersonated &&

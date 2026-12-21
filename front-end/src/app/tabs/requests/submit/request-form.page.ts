@@ -132,6 +132,10 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
       if (user.guestAllowedRequestTypes && user.guestAllowedRequestTypes.length > 0) {
         return user.guestAllowedRequestTypes as FinancialRequestType[];
       }
+      const globalTypes = this.appService.configurations?.guestAccessAllowedRequestTypes;
+      if (globalTypes && globalTypes.length > 0) {
+        return globalTypes as FinancialRequestType[];
+      }
       return ['INVOICE_REIMBURSEMENT', 'DELEGATION_SETTLEMENT'];
     }
     return ['INVOICE_REIMBURSEMENT', 'INVOICE_TO_PAY', 'ADVANCE_PAYMENT', 'DELEGATION_SETTLEMENT'];
@@ -1954,8 +1958,14 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
         this.showToast('CONFIGURATIONS.GUEST_TYPE_NOT_ALLOWED', 'danger');
         return false;
       }
+      const plnAmount = this.request.getGrossAmountPLN();
+      const eurAmount = this.request.getGrossAmountEUR();
       const totalGross = parseLocaleNumber(this.request.totalGrossAmount) || 0;
-      if (user.guestMaxAmount && totalGross > user.guestMaxAmount) {
+      const exceedsPlnOrEstimatedEur =
+        totalGross > (user.guestMaxAmount || Infinity) ||
+        plnAmount > (user.guestMaxAmount || Infinity) ||
+        (eurAmount > 0 && plnAmount + eurAmount * 4.0 > (user.guestMaxAmount || Infinity));
+      if (user.guestMaxAmount && exceedsPlnOrEstimatedEur) {
         this.showToast('CONFIGURATIONS.GUEST_LIMIT_EXCEEDED', 'danger', { amount: user.guestMaxAmount });
         return false;
       }

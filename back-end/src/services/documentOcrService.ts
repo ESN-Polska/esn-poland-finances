@@ -1,3 +1,4 @@
+import * as crypto from 'crypto';
 import {
   Block,
   DetectDocumentTextCommand,
@@ -8,6 +9,41 @@ import {
 import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { HandledError } from 'idea-aws';
 import { DocumentOcrResult, DocumentOcrToken } from '../models/accounting-document.model';
+
+/**
+ * Cryptographically binds an AWS Textract JobId to the exact S3 key it was started for,
+ * preventing OCR cache poisoning by replaying another job's JobId against a different s3Key.
+ */
+export function signOcrJobToken(rawJobId: string, s3Key: string, secret: string): string {
+  const cleanJobId = String(rawJobId || '').trim();
+  const cleanKey = validateOcrS3Key(s3Key);
+  const mac = crypto
+    .createHmac('sha256', secret)
+    .update(`${cleanJobId}\n${cleanKey}`, 'utf8')
+    .digest('base64url');
+  return `${cleanJobId}.${mac}`;
+}
+
+/**
+ * Verifies a signed OCR job token against the requested `s3Key` and returns the underlying Textract JobId.
+ */
+export function verifyOcrJobToken(jobToken: string, s3Key: string, secret: string): string | null {
+  const clean = String(jobToken || '').trim();
+  const dotIdx = clean.lastIndexOf('.');
+  if (dotIdx <= 0) return null;
+  const rawJobId = clean.slice(0, dotIdx);
+  const providedMac = clean.slice(dotIdx + 1);
+  if (!rawJobId || !providedMac) return null;
+
+  const expected = signOcrJobToken(rawJobId, s3Key, secret);
+  const expectedMac = expected.slice(expected.lastIndexOf('.') + 1);
+  const a = Buffer.from(providedMac, 'utf8');
+  const b = Buffer.from(expectedMac, 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return null;
+  }
+  return rawJobId;
+}
 
 export interface RunDocumentOcrParams {
   bucket: string;

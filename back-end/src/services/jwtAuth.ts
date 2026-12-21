@@ -11,8 +11,8 @@ const systemsManager = new SystemsManager();
 let cachedJwtSecret: string | null = null;
 
 /**
- * Resolves the HS256 JWT signing secret (env override -> warm Lambda cache -> stage SSM -> legacy unscoped SSM).
- * The legacy path fallback preserves compatibility with environments provisioned before stage-scoped SSM secrets.
+ * Resolves the HS256 JWT signing secret (env override -> warm Lambda cache -> stage SSM;
+ * legacy unscoped SSM fallback is permitted only in prod for backward-compatibility during migration).
  */
 export async function getJwtSecret(): Promise<string> {
   if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
@@ -21,14 +21,70 @@ export async function getJwtSecret(): Promise<string> {
   try {
     cachedJwtSecret = await systemsManager.getSecretByName(STAGE_SECRETS_PATH);
     return cachedJwtSecret;
-  } catch {
-    cachedJwtSecret = await systemsManager.getSecretByName(LEGACY_SECRETS_PATH);
-    return cachedJwtSecret;
+  } catch (err) {
+    if (STAGE === 'prod') {
+      cachedJwtSecret = await systemsManager.getSecretByName(LEGACY_SECRETS_PATH);
+      return cachedJwtSecret;
+    }
+    throw err;
   }
 }
 
-export async function signAppJwt(userPayload: Record<string, any>, expiresIn = '7 days'): Promise<string> {
+export const DEFAULT_JWT_EXPIRE_TIME = process.env.JWT_EXPIRE_TIME || '24h';
+
+export interface SignAppJwtOptions {
+  minIatEpoch?: number;
+}
+
+function parseExpiresInSeconds(expiresIn: string | number): number {
+  if (typeof expiresIn === 'number' && Number.isFinite(expiresIn)) {
+    return Math.max(1, Math.floor(expiresIn));
+  }
+  const raw = String(expiresIn || '').trim();
+  if (/^\d+$/.test(raw)) return Math.max(1, Number(raw));
+  const match = raw.match(/^(\d+)\s*(s|m|h|d|w|y)$/i);
+  if (!match) return 86400;
+  const val = Number(match[1]);
+  const unit = match[2].toLowerCase();
+  const mult: Record<string, number> = {
+    s: 1,
+    m: 60,
+    h: 3600,
+    d: 86400,
+    w: 604800,
+    y: 31557600
+  };
+  return Math.max(1, val * (mult[unit] || 86400));
+}
+
+export async function signAppJwt(
+  userPayload: Record<string, any>,
+  expiresIn: string = DEFAULT_JWT_EXPIRE_TIME,
+  options?: SignAppJwtOptions
+): Promise<string> {
   const secret = await getJwtSecret();
+  const nowEpoch = Math.floor(Date.now() / 1000);
+  if (
+    options?.minIatEpoch !== undefined &&
+    Number.isFinite(options.minIatEpoch) &&
+    nowEpoch <= options.minIatEpoch
+  ) {
+    const forcedIat = Math.floor(options.minIatEpoch) + 1;
+    const ttlSeconds = parseExpiresInSeconds(expiresIn);
+    return sign(
+      {
+        ...userPayload,
+        iat: forcedIat,
+        exp: forcedIat + ttlSeconds
+      },
+      secret,
+      {
+        algorithm: 'HS256',
+        issuer: PROJECT,
+        audience: STAGE
+      }
+    );
+  }
   return sign(userPayload, secret, {
     algorithm: 'HS256',
     expiresIn: expiresIn as any,

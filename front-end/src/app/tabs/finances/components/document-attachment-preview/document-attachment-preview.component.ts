@@ -351,7 +351,10 @@ export class DocumentAttachmentPreviewComponent implements AfterViewInit, OnChan
     }
     try {
       const res = await this.financesService.runAttachmentOcr({
-        docId: this.documentId,
+        docId: this.documentId || (this.contextType === 'document' ? this.contextId : undefined),
+        inboxId: this.contextType === 'document_inbox' ? this.contextId : undefined,
+        fiscalReportId: this.contextType === 'fiscal' ? this.contextId : undefined,
+        subledgerId: this.contextType === 'subledger' ? this.contextId : undefined,
         s3Key: att.s3Key,
         fileId: att.fileId,
         fileName: att.fileName || att.name,

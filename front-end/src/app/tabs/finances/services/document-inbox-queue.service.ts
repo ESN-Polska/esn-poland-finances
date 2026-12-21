@@ -366,6 +366,7 @@ export class DocumentInboxQueueService {
   ): Promise<DocumentInboxItem> {
     try {
       const ocrRes = await this.financesService.runAttachmentOcr({
+        inboxId: item.id,
         s3Key: item.attachment.s3Key!,
         fileId: item.attachment.fileId,
         fileName: item.attachment.fileName || item.attachment.name,

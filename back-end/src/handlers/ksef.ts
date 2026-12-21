@@ -5,12 +5,15 @@ import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import {
   getAuthenticatedUser,
+  getNormalizedHttpMethod,
+  hasFinancesWriteAccess,
   loadConfigurationsAndApplyPermissions
 } from '../services/controllerAuth';
 import { KsefRateLimitError } from '../services/ksefClient';
 import {
   acquireKsefSyncLock,
   deleteKsefCredentials,
+  formatSafeKsefErrorMessage,
   getKsefCredentialsMetadata,
   getKsefModuleConfig,
   getKsefSyncState,
@@ -24,6 +27,7 @@ import {
   testKsefAuthentication,
   validateKsefSyncPreflight
 } from '../services/ksefSyncService';
+import { writeAuditLog } from '../services/auditLogService';
 
 const DDB_TABLES = {
   configurations: process.env.DDB_TABLE_configurations
@@ -49,17 +53,37 @@ class KsefRC extends ResourceController {
     });
     this.configurations = await loadConfigurationsAndApplyPermissions(ddb, DDB_TABLES.configurations, this.user);
 
+    const httpMethod = getNormalizedHttpMethod(this.httpMethod, this.event);
+    const isReadMethod = httpMethod === 'GET';
+
+    if (isReadMethod) {
+      const canReadStatus =
+        this.user.isAdministrator ||
+        this.user.isManager ||
+        this.user.isAuditor ||
+        hasFinancesWriteAccess(this.user) ||
+        this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
+        this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES);
+      if (!canReadStatus) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - insufficient permissions to read KSeF status');
+      }
+      return;
+    }
+
+    // Hard block auditors on all KSeF mutations unless they hold explicit finances write access
+    if (this.user.isAuditor && !hasFinancesWriteAccess(this.user)) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden - auditor accounts cannot modify KSeF settings or credentials');
+    }
+
     const canManage =
-      this.user.isAdministrator ||
-      this.user.isManager ||
-      this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
-      this.user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS);
+      hasFinancesWriteAccess(this.user) ||
+      (!this.user.isAuditorOnly && this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES));
 
     if (!canManage) {
       this.returnStatusCode = 403;
-      throw new HandledError('Forbidden - KSeF management requires finances or configurations permissions');
+      throw new HandledError('Forbidden - KSeF management requires finances or configurations.finances permissions');
     }
   }
 
@@ -90,10 +114,21 @@ class KsefRC extends ResourceController {
         : (this.body || {});
       try {
         const result = await saveKsefModuleConfig(incoming);
+        await writeAuditLog(ddb, {
+          level: 'INFO',
+          category: 'KSEF',
+          action: 'KSEF_CONFIG_UPDATED',
+          summary: 'KSeF module configuration updated',
+          actor: this.user,
+          entityType: 'KSEF_CONFIG',
+          entityId: 'ksef',
+          event: this.event,
+          logsConfig: this.configurations?.logsConfig
+        });
         return { success: true, ...result };
       } catch (err: any) {
         this.returnStatusCode = 400;
-        throw new HandledError(err?.message || 'Invalid KSeF configuration');
+        throw new HandledError(formatSafeKsefErrorMessage(err, 'Invalid KSeF configuration'));
       }
     }
 
@@ -111,10 +146,22 @@ class KsefRC extends ResourceController {
           passphrase,
           subjectIdentifierType
         });
+        await writeAuditLog(ddb, {
+          level: 'WARN',
+          category: 'KSEF',
+          action: 'KSEF_CREDENTIALS_UPDATED',
+          summary: 'KSeF certificate/key credentials updated',
+          actor: this.user,
+          entityType: 'KSEF_CREDENTIALS',
+          entityId: 'ksef',
+          event: this.event,
+          logsConfig: this.configurations?.logsConfig,
+          metadata: { subjectIdentifierType }
+        });
         return { success: true, credentials };
       } catch (err: any) {
         this.returnStatusCode = err instanceof KsefCredentialsAlreadyExistError ? 409 : 400;
-        throw new HandledError(err?.message || 'Invalid KSeF certificate or private key');
+        throw new HandledError(formatSafeKsefErrorMessage(err, 'Invalid KSeF certificate or private key'));
       }
     }
 
@@ -127,10 +174,30 @@ class KsefRC extends ResourceController {
 
     if (rawPath.endsWith('/ksef/test') || rawPath.endsWith('/test')) {
       try {
-        return await testKsefAuthentication();
+        const result = await testKsefAuthentication();
+        await writeAuditLog(ddb, {
+          level: 'INFO',
+          category: 'KSEF',
+          action: 'KSEF_CONNECTION_TESTED',
+          summary: 'KSeF authentication test succeeded',
+          actor: this.user,
+          event: this.event,
+          logsConfig: this.configurations?.logsConfig
+        });
+        return result;
       } catch (err: any) {
+        const safeMsg = formatSafeKsefErrorMessage(err, 'KSeF authentication test failed');
+        await writeAuditLog(ddb, {
+          level: 'ERROR',
+          category: 'KSEF',
+          action: 'KSEF_CONNECTION_TEST_FAILED',
+          summary: `KSeF authentication test failed: ${safeMsg}`,
+          actor: this.user,
+          event: this.event,
+          logsConfig: this.configurations?.logsConfig
+        });
         this.returnStatusCode = err instanceof KsefRateLimitError ? 429 : 400;
-        throw new HandledError(err?.message || 'KSeF authentication test failed');
+        throw new HandledError(safeMsg);
       }
     }
 
@@ -143,6 +210,18 @@ class KsefRC extends ResourceController {
 
       try {
         const result = await importSingleKsefInvoice(ksefNumber);
+        await writeAuditLog(ddb, {
+          level: 'INFO',
+          category: 'KSEF',
+          action: 'KSEF_INVOICE_FETCHED',
+          summary: `KSeF invoice fetched (${ksefNumber})`,
+          actor: this.user,
+          entityType: 'KSEF_INVOICE',
+          entityId: ksefNumber,
+          entityLabel: ksefNumber,
+          event: this.event,
+          logsConfig: this.configurations?.logsConfig
+        });
         return { success: true, ...result };
       } catch (err: any) {
         if (err instanceof HandledError) {
@@ -155,10 +234,21 @@ class KsefRC extends ResourceController {
         } else {
           this.returnStatusCode = 400;
         }
-        const detail = err?.response?.data
-          ? `${err.message}: ${typeof err.response.data === 'string' ? err.response.data : JSON.stringify(err.response.data)}`
-          : err?.message;
-        throw new HandledError(detail || `Failed to fetch KSeF invoice ${ksefNumber}`);
+        console.error('Failed to fetch KSeF invoice:', ksefNumber, err?.message, err?.response?.status, err?.response?.data);
+        const detail = formatSafeKsefErrorMessage(err, `Failed to fetch KSeF invoice ${ksefNumber}`);
+        await writeAuditLog(ddb, {
+          level: 'ERROR',
+          category: 'KSEF',
+          action: 'KSEF_INVOICE_FETCH_FAILED',
+          summary: `Failed to fetch KSeF invoice ${ksefNumber}: ${detail}`,
+          actor: this.user,
+          entityType: 'KSEF_INVOICE',
+          entityId: ksefNumber,
+          entityLabel: ksefNumber,
+          event: this.event,
+          logsConfig: this.configurations?.logsConfig
+        });
+        throw new HandledError(detail);
       }
     }
 
@@ -171,7 +261,7 @@ class KsefRC extends ResourceController {
         await validateKsefSyncPreflight();
       } catch (preErr: any) {
         this.returnStatusCode = 400;
-        throw new HandledError(preErr?.message || 'KSeF sync prerequisites not met');
+        throw new HandledError(formatSafeKsefErrorMessage(preErr, 'KSeF sync prerequisites not met'));
       }
 
       const runId = crypto.randomUUID();
@@ -190,7 +280,7 @@ class KsefRC extends ResourceController {
           };
         }
         this.returnStatusCode = 500;
-        throw new HandledError(lockErr?.message || 'Failed to acquire KSeF sync lock');
+        throw new HandledError(formatSafeKsefErrorMessage(lockErr, 'Failed to acquire KSeF sync lock'));
       }
 
       if (KSEF_SYNC_FUNCTION_NAME) {
@@ -221,9 +311,10 @@ class KsefRC extends ResourceController {
             syncState: lockState
           };
         } catch (invokeErr: any) {
-          await releaseKsefSyncLockOnFailure(runId, invokeErr?.message || 'Failed to start async sync worker');
+          const safeMsg = formatSafeKsefErrorMessage(invokeErr, 'Failed to start background KSeF sync');
+          await releaseKsefSyncLockOnFailure(runId, safeMsg);
           this.returnStatusCode = 500;
-          throw new HandledError(invokeErr?.message || 'Failed to start background KSeF sync');
+          throw new HandledError(safeMsg);
         }
       }
 
@@ -241,7 +332,7 @@ class KsefRC extends ResourceController {
         return { success: true, summary };
       } catch (err: any) {
         this.returnStatusCode = err instanceof KsefRateLimitError ? 429 : 500;
-        throw new HandledError(err?.message || 'KSeF sync failed');
+        throw new HandledError(formatSafeKsefErrorMessage(err, 'KSeF sync failed'));
       }
     }
 

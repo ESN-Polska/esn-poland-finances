@@ -335,13 +335,31 @@ export class SubBudgetEditModalComponent implements OnInit, OnChanges, FinancesD
       .slice(0, 8);
   }
 
+  private resolveHandleToKnownUserId(raw: string): string {
+    const handle = String(raw || '').replace(/^@+/, '').trim().toLowerCase();
+    if (!handle) return '';
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (uuidRe.test(handle)) return handle;
+    const directUid = this.allUsers.find((u) => (u.userId || '').toLowerCase() === handle);
+    if (directUid?.userId) return directUid.userId.toLowerCase();
+    const aliasMatches = this.allUsers.filter(
+      (u) =>
+        (u.nickname || '').toLowerCase() === handle ||
+        (u.preferredUsername || '').toLowerCase() === handle
+    );
+    if (aliasMatches.length === 1 && aliasMatches[0].userId) {
+      return aliasMatches[0].userId.toLowerCase();
+    }
+    return handle;
+  }
+
   public addViewerUser(userOrHandle: User | string): void {
     if (!this.canEdit) return;
     let handle = '';
     if (typeof userOrHandle === 'string') {
-      handle = userOrHandle.replace(/^@+/, '').trim().toLowerCase();
+      handle = this.resolveHandleToKnownUserId(userOrHandle);
     } else {
-      handle = String(userOrHandle.preferredUsername || userOrHandle.nickname || userOrHandle.userId || '')
+      handle = String(userOrHandle.userId || '')
         .replace(/^@+/, '')
         .trim()
         .toLowerCase();
@@ -374,7 +392,7 @@ export class SubBudgetEditModalComponent implements OnInit, OnChanges, FinancesD
       new Set(
         (this.bulkUsernamesText || '')
           .split(/[\n,;]+/)
-          .map((s) => s.replace(/^@+/, '').trim().toLowerCase())
+          .map((s) => this.resolveHandleToKnownUserId(s))
           .filter(Boolean)
       )
     );

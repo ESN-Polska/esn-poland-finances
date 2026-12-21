@@ -195,6 +195,339 @@
   }
 }
 
+/* Manager / Payouts Action Required Section */
+.actionRequiredSection {
+  margin-bottom: 28px;
+
+  .actionRequiredCard {
+    background: var(--bg-card);
+    border-radius: 14px;
+    border: 1px solid rgba(194, 65, 12, 0.25);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
+    overflow: hidden;
+  }
+
+  .actionBannerHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding: 18px 22px;
+    background: rgba(194, 65, 12, 0.06);
+    border-bottom: 1px solid var(--border-color);
+
+    .actionBannerLeft {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      min-width: 0;
+      flex: 1 1 300px;
+
+      .actionBannerIcon {
+        width: 40px;
+        height: 40px;
+        border-radius: 10px;
+        background: rgba(194, 65, 12, 0.12);
+        color: #c2410c;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+
+        ion-icon {
+          font-size: 1.35rem;
+        }
+      }
+
+      .actionBannerTexts {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        min-width: 0;
+
+        .actionBannerTitle {
+          margin: 0;
+          font-size: 1.05rem;
+          font-weight: 700;
+          color: var(--text-dark);
+          line-height: 1.3;
+        }
+
+        .actionBreakdownRow {
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 6px;
+        }
+
+        .breakdownChip {
+          display: inline-flex;
+          align-items: center;
+          padding: 2px 9px;
+          border-radius: 999px;
+          font-size: 0.75rem;
+          font-weight: 700;
+          border: 1px solid transparent;
+          cursor: pointer;
+          transition: transform 0.12s ease, opacity 0.15s ease;
+
+          &:hover {
+            transform: translateY(-1px);
+            opacity: 0.9;
+          }
+
+          &.chip-submitted {
+            background: rgba(194, 65, 12, 0.1);
+            color: #9a3412;
+            border-color: rgba(194, 65, 12, 0.28);
+          }
+
+          &.chip-in-review {
+            background: rgba(59, 130, 246, 0.12);
+            color: #1d4ed8;
+            border-color: rgba(59, 130, 246, 0.28);
+          }
+
+          &.chip-approved {
+            background: rgba(16, 185, 129, 0.12);
+            color: #047857;
+            border-color: rgba(16, 185, 129, 0.3);
+          }
+        }
+
+        .oldestWaitingText {
+          font-size: 0.78rem;
+          color: var(--text-medium);
+          font-weight: 500;
+        }
+      }
+    }
+
+    .actionBannerButtons {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+
+      ion-button {
+        margin: 0;
+        --border-radius: 8px;
+        font-weight: 600;
+        text-transform: none;
+        height: 34px;
+      }
+
+      .manageQuickBtn {
+        --background: var(--ion-color-primary, #00aeef);
+        --color: var(--ion-color-primary-contrast, #ffffff);
+        --box-shadow: none;
+      }
+
+      .payoutsQuickBtn {
+        --border-color: rgba(16, 185, 129, 0.45);
+        --color: #059669;
+        --background-hover: rgba(16, 185, 129, 0.08);
+      }
+    }
+  }
+
+  .actionQueueList {
+    display: flex;
+    flex-direction: column;
+
+    .actionQueueRow {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 13px 22px;
+      cursor: pointer;
+      transition: background 0.15s ease;
+      border-bottom: 1px solid var(--border-color);
+
+      &:last-child {
+        border-bottom: none;
+      }
+
+      &:hover {
+        background: var(--bg-hover, rgba(0, 0, 0, 0.025));
+
+        .queueChevron {
+          transform: translateX(3px);
+          color: var(--ion-color-primary, #00aeef);
+        }
+      }
+
+      .queueRowMain {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+        flex: 1;
+
+        .queueRowTop {
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 8px;
+
+          .queueReqId {
+            font-size: 0.92rem;
+            font-weight: 700;
+            color: var(--text-dark);
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+          }
+
+          .queueTypeBadge {
+            font-size: 0.72rem;
+            font-weight: 600;
+            padding: 2px 7px;
+            border-radius: 6px;
+            background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.1);
+            color: var(--ion-color-primary, var(--esn-cyan));
+          }
+        }
+
+        .queueRowSub {
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 6px;
+          font-size: 0.84rem;
+          color: var(--text-medium);
+
+          .queueAuthor {
+            font-weight: 500;
+            color: var(--text-dark);
+          }
+
+          .queueSubSep {
+            opacity: 0.5;
+          }
+        }
+      }
+
+      .queueRowEnd {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-shrink: 0;
+
+        .queueAmountCol {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-end;
+          gap: 2px;
+
+          .queueAmount {
+            font-size: 0.92rem;
+            font-weight: 700;
+            color: var(--text-dark);
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+          }
+
+          .queueWaitAge {
+            font-size: 0.75rem;
+            color: var(--text-medium);
+            white-space: nowrap;
+          }
+        }
+
+        .queueChevron {
+          font-size: 1.05rem;
+          color: var(--text-medium);
+          transition: transform 0.15s ease, color 0.15s ease;
+        }
+      }
+    }
+  }
+
+  .actionCardFooter {
+    padding: 11px 22px;
+    border-top: 1px solid var(--border-color);
+    background: var(--bg-hover, rgba(0, 0, 0, 0.015));
+
+    .viewAllActionLink {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: transparent;
+      border: none;
+      padding: 0;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--ion-color-primary, #00aeef);
+      cursor: pointer;
+
+      &:hover {
+        text-decoration: underline;
+      }
+
+      ion-icon {
+        font-size: 0.95rem;
+      }
+    }
+  }
+
+  @media (max-width: 600px) {
+    .actionBannerHeader {
+      padding: 16px;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 14px;
+
+      .actionBannerLeft {
+        flex: none;
+        width: 100%;
+      }
+
+      .actionBannerButtons {
+        width: 100%;
+
+        ion-button {
+          flex: 1 1 130px;
+        }
+      }
+    }
+
+    .actionQueueList .actionQueueRow {
+      padding: 12px 16px;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+
+      .queueRowMain .queueRowSub {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 2px;
+
+        .queueSubSep {
+          display: none;
+        }
+      }
+
+      .queueRowEnd {
+        justify-content: space-between;
+        padding-top: 6px;
+        border-top: 1px dashed var(--border-color);
+
+        .queueAmountCol {
+          flex-direction: row;
+          align-items: baseline;
+          gap: 10px;
+        }
+      }
+    }
+
+    .actionCardFooter {
+      padding: 10px 16px;
+    }
+  }
+}
+
 /* Recent Activity Section */
 .recentActivitySection {
   margin-bottom: 28px;
@@ -206,75 +539,95 @@
     margin: 0 0 16px 4px;
   }
 
-  .latestRequestCard {
+  .recentActivityCard {
     background: var(--bg-card);
-    border-radius: 12px;
-    padding: 20px 24px;
+    border-radius: 14px;
+    border: 1px solid var(--border-color);
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
-    cursor: pointer;
-    transition: transform 0.15s ease, box-shadow 0.15s ease;
+    overflow: hidden;
+  }
 
-    &:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
-    }
+  .recentActivityList {
+    display: flex;
+    flex-direction: column;
 
-    .cardHeader {
+    .recentRequestRow {
       display: flex;
-      justify-content: space-between;
       align-items: center;
-      margin-bottom: 14px;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 13px 22px;
+      cursor: pointer;
+      transition: background 0.15s ease;
+      border-bottom: 1px solid var(--border-color);
 
-      .requestIdent {
+      &:last-child {
+        border-bottom: none;
+      }
+
+      &:hover {
+        background: var(--bg-hover, rgba(0, 0, 0, 0.025));
+
+        .recentChevron {
+          transform: translateX(3px);
+          color: var(--ion-color-primary, #00aeef);
+        }
+      }
+
+      .recentRowMain {
         display: flex;
-        align-items: center;
-        gap: 10px;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+        flex: 1;
 
-        .requestId {
-          font-size: 1.15rem;
-          font-weight: 700;
-          color: var(--text-dark);
-          font-family: monospace;
+        .recentRowTop {
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 8px;
 
-          &.isDraftPlaceholder {
-            color: var(--text-medium);
-            opacity: 0.75;
+          .requestId {
+            font-size: 0.92rem;
+            font-weight: 700;
+            color: var(--text-dark);
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+            &.isDraftPlaceholder {
+              color: var(--text-medium);
+              opacity: 0.75;
+              font-weight: 600;
+            }
+          }
+
+          .requestTypeBadge {
+            font-size: 0.72rem;
             font-weight: 600;
+            padding: 2px 7px;
+            border-radius: 6px;
+            background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.1);
+            color: var(--ion-color-primary, var(--esn-cyan));
           }
         }
 
-        .requestTypeBadge {
-          font-size: 0.75rem;
-          font-weight: 600;
-          padding: 2px 8px;
-          border-radius: 6px;
-          background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.1);
-          color: var(--ion-color-primary, var(--esn-cyan));
-        }
-      }
-    }
-
-    .cardBody {
-      display: flex;
-      gap: 24px;
-      margin-bottom: 14px;
-
-      .amountRow,
-      .dateRow {
-        display: flex;
-        align-items: baseline;
-        gap: 6px;
-
-        .amountLabel,
-        .dateLabel {
-          font-size: 0.85rem;
+        .recentRowMeta {
+          font-size: 0.8rem;
           color: var(--text-medium);
         }
+      }
+
+      .recentRowEnd {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-shrink: 0;
 
         .amountValue {
-          font-size: 1.05rem;
+          font-size: 0.92rem;
           font-weight: 700;
           color: var(--text-dark);
+          font-variant-numeric: tabular-nums;
+          white-space: nowrap;
 
           &.mixedAmountTag {
             display: inline-flex;
@@ -288,22 +641,38 @@
           }
         }
 
-        .dateValue {
-          font-size: 0.95rem;
-          font-weight: 500;
-          color: var(--text-dark);
+        .recentChevron {
+          font-size: 1.05rem;
+          color: var(--text-medium);
+          transition: transform 0.15s ease, color 0.15s ease;
         }
       }
     }
+  }
 
-    .cardFooter {
-      border-top: 1px solid var(--border-color);
-      padding-top: 10px;
+  .recentCardFooter {
+    padding: 11px 22px;
+    border-top: 1px solid var(--border-color);
+    background: var(--bg-hover, rgba(0, 0, 0, 0.015));
 
-      .viewDetailsLink {
-        font-size: 0.85rem;
-        font-weight: 600;
-        color: var(--ion-color-primary, #00aeef);
+    .viewAllRecentLink {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: transparent;
+      border: none;
+      padding: 0;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--ion-color-primary, #00aeef);
+      cursor: pointer;
+
+      &:hover {
+        text-decoration: underline;
+      }
+
+      ion-icon {
+        font-size: 0.95rem;
       }
     }
   }
@@ -677,46 +1046,21 @@
       margin-bottom: 12px;
     }
 
-    .latestRequestCard {
-      padding: 14px;
-      border-radius: 12px;
+    .recentActivityList .recentRequestRow {
+      padding: 12px 16px;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
 
-      .cardHeader {
-        margin-bottom: 10px;
-        gap: 8px;
-        flex-wrap: wrap;
-
-        .requestIdent {
-          gap: 6px;
-          .requestId {
-            font-size: 0.85rem;
-          }
-          .requestTypeBadge {
-            font-size: 0.72rem;
-            padding: 2px 6px;
-          }
-        }
+      .recentRowEnd {
+        justify-content: space-between;
+        padding-top: 6px;
+        border-top: 1px dashed var(--border-color);
       }
+    }
 
-      .cardBody {
-        gap: 8px 16px;
-        margin-bottom: 10px;
-        flex-wrap: wrap;
-
-        .amountRow,
-        .dateRow {
-          .amountLabel,
-          .dateLabel {
-            font-size: 0.78rem;
-          }
-          .amountValue {
-            font-size: 0.95rem;
-          }
-          .dateValue {
-            font-size: 0.88rem;
-          }
-        }
-      }
+    .recentCardFooter {
+      padding: 10px 16px;
     }
   }
 
@@ -865,7 +1209,7 @@
   }
 }
 
-body.dark {
+:host-context(body.dark) {
   .homeNoticeBanner {
     &.notice-info {
       background: var(--notice-info-bg);
@@ -909,11 +1253,91 @@ body.dark {
   }
 
   .welcomeHero,
-  .latestRequestCard,
-  .statisticsCard {
+  .recentActivityCard,
+  .statisticsCard,
+  .actionRequiredCard {
     border: none !important;
     outline: none !important;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  }
+
+  .recentActivitySection {
+    .recentActivityList .recentRequestRow {
+      border-bottom-color: rgba(255, 255, 255, 0.08);
+
+      &:hover {
+        background: rgba(255, 255, 255, 0.04);
+      }
+
+      .recentRowEnd {
+        border-top-color: rgba(255, 255, 255, 0.12);
+      }
+    }
+
+    .recentCardFooter {
+      border-top-color: rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.02);
+    }
+  }
+
+  .actionRequiredSection {
+    .actionRequiredCard {
+      border: 1px solid rgba(194, 65, 12, 0.38) !important;
+    }
+
+    .actionBannerHeader {
+      background: rgba(194, 65, 12, 0.12);
+      border-bottom-color: rgba(255, 255, 255, 0.08);
+
+      .actionBannerLeft {
+        .actionBannerIcon {
+          background: rgba(234, 88, 12, 0.18);
+          color: #fb923c;
+        }
+
+        .actionBannerTexts {
+          .breakdownChip {
+            &.chip-submitted {
+              background: rgba(234, 88, 12, 0.18);
+              color: #fb923c;
+              border-color: rgba(234, 88, 12, 0.35);
+            }
+
+            &.chip-in-review {
+              background: rgba(59, 130, 246, 0.18);
+              color: #60a5fa;
+              border-color: rgba(59, 130, 246, 0.35);
+            }
+
+            &.chip-approved {
+              background: rgba(16, 185, 129, 0.18);
+              color: #34d399;
+              border-color: rgba(16, 185, 129, 0.35);
+            }
+          }
+        }
+      }
+
+      .actionBannerButtons {
+        .payoutsQuickBtn {
+          --border-color: rgba(52, 211, 153, 0.45);
+          --color: #34d399;
+        }
+      }
+    }
+
+    .actionQueueList .actionQueueRow {
+      border-bottom-color: rgba(255, 255, 255, 0.08);
+
+      &:hover {
+        background: rgba(255, 255, 255, 0.04);
+      }
+    }
+
+    .actionCardFooter {
+      border-top-color: rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.02);
+    }
   }
 
   .statisticsSection .sectionHeader .statsCountPill {

@@ -1,16 +1,12 @@
 import { Injectable } from '@angular/core';
 import { IDEAApiService } from '@idea-ionic/common';
-import { Configurations, EmailTemplates } from '@models/configurations.model';
+import { Configurations, EmailTemplates, GuestInvitation } from '@models/configurations.model';
 
 @Injectable({ providedIn: 'root' })
 export class ConfigurationsService {
   constructor(private api: IDEAApiService) {}
 
-  /**
-   * Load the platform configurations from the backend.
-   */
-  async get(): Promise<Configurations> {
-    const raw = await this.api.getResource('configurations');
+  private hydrateConfigurations(raw: any): Configurations {
     const cfg = new Configurations(raw);
     (cfg as any)._hasRoleDefinitions = Boolean(
       raw && typeof raw === 'object' && ('administratorsIds' in raw || 'customRoles' in raw)
@@ -19,12 +15,19 @@ export class ConfigurationsService {
   }
 
   /**
+   * Load the platform configurations from the backend.
+   */
+  async get(): Promise<Configurations> {
+    const raw = await this.api.getResource('configurations');
+    return this.hydrateConfigurations(raw);
+  }
+
+  /**
    * Update the platform configurations.
    */
   async update(configurations: Configurations): Promise<Configurations> {
-    return new Configurations(
-      await this.api.putResource('configurations', { body: configurations })
-    );
+    const raw = await this.api.putResource('configurations', { body: configurations });
+    return this.hydrateConfigurations(raw);
   }
 
   /**
@@ -68,16 +71,53 @@ export class ConfigurationsService {
   }
 
   /**
+   * Create a new guest invitation with a server-generated cryptographic token (returned once).
+   */
+  async createGuestInvitation(
+    invitation: Partial<GuestInvitation>
+  ): Promise<{ invitation: GuestInvitation; guestToken: string; configurations: Configurations }> {
+    const res = await this.api.patchResource('configurations', {
+      body: { action: 'CREATE_GUEST_INVITATION', invitation }
+    });
+    return {
+      invitation: res.invitation,
+      guestToken: res.guestToken,
+      configurations: this.hydrateConfigurations(res.configurations)
+    };
+  }
+
+  /**
+   * Rotate the secret login token for an existing active guest invitation (returned once).
+   */
+  async regenerateGuestInvitationToken(
+    inviteId: string
+  ): Promise<{ invitation: GuestInvitation; guestToken: string; configurations: Configurations }> {
+    const res = await this.api.patchResource('configurations', {
+      body: { action: 'REGENERATE_GUEST_INVITATION_TOKEN', inviteId }
+    });
+    return {
+      invitation: res.invitation,
+      guestToken: res.guestToken,
+      configurations: this.hydrateConfigurations(res.configurations)
+    };
+  }
+
+  /**
    * Send a guest invitation email directly.
    */
   async sendGuestInvitationEmail(params: {
     inviteId: string;
+    guestToken?: string;
     lang?: 'pl' | 'en';
     subject?: string;
     content?: string;
-  }): Promise<{ success: boolean; message?: string }> {
+  }): Promise<{ success: boolean; message?: string; guestToken?: string; configurations?: Configurations }> {
     const action = 'SEND_GUEST_INVITATION_EMAIL';
-    return await this.api.patchResource('configurations', { body: { action, ...params } });
+    const res = await this.api.patchResource('configurations', { body: { action, ...params } });
+    return {
+      ...res,
+      ...(res?.configurations ? { configurations: this.hydrateConfigurations(res.configurations) } : {})
+    };
   }
 }
 

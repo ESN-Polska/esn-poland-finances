@@ -25,23 +25,34 @@ export class AuthInterceptor implements HttpInterceptor {
         if (error.status === 401 || error.status === 403) {
           try {
             const appService = this.injector.get(AppService);
+            const actor = appService.realUser || appService.currentUser;
             const rawMsg = String(error?.error?.message || error?.message || '').toLowerCase();
             const isSuspended =
               rawMsg.includes('suspended') ||
-              (appService.configurations?.blockedUserIds || []).some(
-                (id: string) => id.toLowerCase() === appService.currentUser?.userId?.toLowerCase()
-              );
+              appService.isUserBlocked(actor, appService.configurations);
+            const isAuthorizerDenyPayload =
+              error?.error &&
+              typeof error.error === 'object' &&
+              !Array.isArray(error.error) &&
+              Object.keys(error.error).length === 1 &&
+              typeof error.error.message === 'string';
+            const isAuthRevoked =
+              error.status === 403 &&
+              isAuthorizerDenyPayload &&
+              (rawMsg === 'forbidden' || rawMsg === 'unauthorized');
             if (
               (error.status === 401 ||
                 (error.status === 403 &&
-                  ((appService.configurations?.appLocked && !appService.currentUser?.isAdministrator) || isSuspended))) &&
+                  (isAuthRevoked ||
+                    isSuspended ||
+                    (appService.configurations?.appLocked && !actor?.isAdministrator)))) &&
               appService.isAuthenticated
             ) {
               if (isSuspended) {
                 appService.logout('suspended');
               } else {
                 const isLocked = Boolean(
-                  appService.configurations?.appLocked || rawMsg.includes('locked')
+                  !isAuthRevoked && (appService.configurations?.appLocked || rawMsg.includes('locked'))
                 );
                 appService.logout(isLocked ? 'lock' : false);
               }

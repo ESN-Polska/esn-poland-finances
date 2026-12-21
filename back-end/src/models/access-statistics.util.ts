@@ -17,7 +17,6 @@ const ACCESS_STATISTICS_FIELDS = [
   'extendedRoles',
   'customRoleIds',
   'isGuest',
-  'guestInvitationId',
   'guestPurpose',
   'guestPosition',
   'lastLoginAt',

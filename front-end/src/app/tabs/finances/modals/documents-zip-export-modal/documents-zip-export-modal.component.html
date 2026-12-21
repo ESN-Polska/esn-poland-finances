@@ -1,0 +1,283 @@
+<ion-header>
+  <ion-toolbar color="ideaToolbar">
+    <ion-title>{{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.TITLE' | translate:{ year: year } }}</ion-title>
+    <ion-buttons slot="end">
+      <ion-button (click)="close()" [disabled]="isExporting">
+        <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="ion-padding exportModalContent">
+  <div class="exportModalWrapper">
+    <!-- 1. Time Period Selection -->
+    <div class="sectionGroup">
+      <label class="groupLabel">{{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.PERIOD_LABEL' | translate }}</label>
+
+      <div class="presetRow">
+        <ion-button
+          size="small"
+          [fill]="periodMode === 'FULL_YEAR' ? 'solid' : 'outline'"
+          [disabled]="isExporting"
+          (click)="applyPeriodPreset('FULL_YEAR')"
+        >
+          {{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.PRESET_FULL_YEAR' | translate:{ year: year } }}
+        </ion-button>
+        <ion-button
+          size="small"
+          [fill]="periodMode === 'QUARTER' ? 'solid' : 'outline'"
+          [disabled]="isExporting"
+          (click)="applyPeriodPreset('QUARTER')"
+        >
+          {{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.PRESET_QUARTER' | translate }}
+        </ion-button>
+        <ion-button
+          size="small"
+          [fill]="periodMode === 'MONTH' ? 'solid' : 'outline'"
+          [disabled]="isExporting"
+          (click)="applyPeriodPreset('MONTH')"
+        >
+          {{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.PRESET_MONTH' | translate }}
+        </ion-button>
+        <ion-button
+          size="small"
+          [fill]="periodMode === 'CUSTOM' ? 'solid' : 'outline'"
+          [disabled]="isExporting"
+          (click)="applyPeriodPreset('CUSTOM')"
+        >
+          {{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.PRESET_CUSTOM' | translate }}
+        </ion-button>
+      </div>
+
+      <!-- Quarter / Month selector pills when active -->
+      <div class="subPresetRow" *ngIf="periodMode === 'QUARTER'">
+        <button
+          type="button"
+          class="pillChoice"
+          *ngFor="let q of quarters"
+          [class.active]="selectedQuarter === q"
+          [disabled]="isExporting"
+          (click)="applyQuarterSelection(q)"
+        >
+          Q{{ q }} {{ year }}
+        </button>
+      </div>
+
+      <div class="subPresetRow" *ngIf="periodMode === 'MONTH'">
+        <select
+          class="stdSelect monthSelect"
+          [ngModel]="selectedMonth"
+          (ngModelChange)="applyMonthSelection($event)"
+          [disabled]="isExporting"
+        >
+          <option *ngFor="let m of months" [ngValue]="m">
+            {{ m < 10 ? '0' + m : m }} — {{ getMonthLabel(m) }} {{ year }}
+          </option>
+        </select>
+      </div>
+
+      <!-- Date From / Date To -->
+      <div class="dateRangeGrid">
+        <div class="dateField">
+          <span class="fieldCaption">{{ 'COMMON.FROM' | translate }}</span>
+          <div class="inputBox">
+            <ion-icon name="calendar-outline"></ion-icon>
+            <input
+              type="date"
+              [(ngModel)]="dateFrom"
+              (ngModelChange)="onManualDateChange()"
+              [disabled]="isExporting"
+            />
+          </div>
+        </div>
+        <div class="dateField">
+          <span class="fieldCaption">{{ 'FINANCES.DATE_TO' | translate }}</span>
+          <div class="inputBox">
+            <ion-icon name="calendar-outline"></ion-icon>
+            <input
+              type="date"
+              [(ngModel)]="dateTo"
+              (ngModelChange)="onManualDateChange()"
+              [disabled]="isExporting"
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. Document Categories -->
+    <div class="sectionGroup">
+      <div class="labelActionRow">
+        <label class="groupLabel">{{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CATEGORIES_LABEL' | translate }}</label>
+        <div class="inlineActions" *ngIf="categoryOptions.length > 1">
+          <button type="button" class="textLinkBtn" (click)="selectAllCategories()" [disabled]="isExporting">
+            {{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.SELECT_ALL' | translate }}
+          </button>
+          <span class="sep">·</span>
+          <button type="button" class="textLinkBtn" (click)="clearAllCategories()" [disabled]="isExporting">
+            {{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CLEAR_ALL' | translate }}
+          </button>
+        </div>
+      </div>
+
+      <div class="categoryChecklist">
+        <div
+          class="categoryCard"
+          *ngFor="let opt of categoryOptions"
+          [class.checked]="selectedCategories[opt.id]"
+          (click)="!isExporting && toggleCategory(opt.id, !selectedCategories[opt.id])"
+        >
+          <div class="categoryLeft">
+            <ion-checkbox
+              [checked]="selectedCategories[opt.id]"
+              [disabled]="isExporting"
+              (click)="$event.stopPropagation()"
+              (ionChange)="toggleCategory(opt.id, $event.detail.checked)"
+            ></ion-checkbox>
+            <ion-icon [name]="opt.icon" class="catIcon"></ion-icon>
+            <div class="catText">
+              <span class="catName">{{ opt.labelKey | translate }}</span>
+              <span class="catDesc">{{ opt.descKey | translate }}</span>
+              <label
+                *ngIf="opt.id === 'KSEF_DOCS' && selectedCategories.KSEF_DOCS"
+                class="subToggleCheck"
+                (click)="$event.stopPropagation()"
+              >
+                <input
+                  type="checkbox"
+                  [(ngModel)]="includeKsefXml"
+                  (ngModelChange)="recomputeLivePlan()"
+                  [disabled]="isExporting"
+                />
+                <span>{{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.INCLUDE_KSEF_XML' | translate }}</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="categoryStats" *ngIf="!loadingMetadata && livePlan">
+            <ng-container *ngIf="selectedCategories[opt.id]; else catInactiveTpl">
+              <span class="filesPill">
+                {{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.STATS_COUNT' | translate:{
+                  records: livePlan.statsByCategory[opt.id].matchedRecords,
+                  files: livePlan.statsByCategory[opt.id].filesCount
+                } }}
+              </span>
+            </ng-container>
+            <ng-template #catInactiveTpl>
+              <span class="filesPill muted">{{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.SKIPPED' | translate }}</span>
+            </ng-template>
+          </div>
+          <ion-spinner *ngIf="loadingMetadata" name="dots" class="statSpin"></ion-spinner>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. Archive Options -->
+    <div class="sectionGroup">
+      <label class="groupLabel">{{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.ARCHIVE_OPTIONS' | translate }}</label>
+
+      <div class="optionsBox">
+        <div class="optionRow">
+          <div class="optText">
+            <span class="optTitle">{{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.INCLUDE_INDEX_TITLE' | translate }}</span>
+            <span class="optDesc">{{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.INCLUDE_INDEX_DESC' | translate }}</span>
+          </div>
+          <ion-toggle
+            [(ngModel)]="includeIndexCsv"
+            (ngModelChange)="recomputeLivePlan()"
+            [disabled]="isExporting"
+          ></ion-toggle>
+        </div>
+
+        <div class="optionRow langRow">
+          <div class="optText">
+            <span class="optTitle">{{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.FOLDER_LANG_TITLE' | translate }}</span>
+            <span class="optDesc">{{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.FOLDER_LANG_DESC' | translate }}</span>
+          </div>
+          <div class="langSegmented" role="group" [attr.aria-label]="'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.FOLDER_LANG_TITLE' | translate">
+            <button
+              type="button"
+              class="langChoiceBtn"
+              [class.active]="exportLang === 'pl'"
+              [disabled]="isExporting"
+              (click)="exportLang = 'pl'; recomputeLivePlan()"
+            >
+              PL
+            </button>
+            <button
+              type="button"
+              class="langChoiceBtn"
+              [class.active]="exportLang === 'en'"
+              [disabled]="isExporting"
+              (click)="exportLang = 'en'; recomputeLivePlan()"
+            >
+              EN
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Summary Banner -->
+    <div class="summaryPreviewBox" *ngIf="!loadingMetadata && livePlan">
+      <div class="summaryMainLine">
+        <ion-icon name="folder-open-outline"></ion-icon>
+        <span>
+          {{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.PREVIEW_SUMMARY' | translate:{
+            records: totalMatchedRecords,
+            files: selectedFileCount
+          } }}
+        </span>
+      </div>
+      <div class="summarySubLine" *ngIf="selectedMissingCount > 0">
+        <ion-icon name="information-circle-outline"></ion-icon>
+        <span>
+          {{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.MISSING_FILES_HINT' | translate:{ count: selectedMissingCount } }}
+        </span>
+      </div>
+    </div>
+
+    <!-- Download Progress -->
+    <div class="progressBox" *ngIf="isExporting && progress">
+      <div class="progressTop">
+        <span class="progressPhase">
+          {{
+            progress.phase === 'LOADING_METADATA'
+              ? ('FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.PHASE_SIGNING' | translate)
+              : progress.phase === 'BUILDING_ZIP'
+              ? ('FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.PHASE_PACKING' | translate)
+              : ('FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.PHASE_DOWNLOADING' | translate:{ current: progress.current, total: progress.total })
+          }}
+        </span>
+        <span class="progressPct">{{ (progressPercent * 100) | number:'1.0-0' }}%</span>
+      </div>
+      <ion-progress-bar [value]="progressPercent" color="primary"></ion-progress-bar>
+      <div class="progressFileLabel" *ngIf="progress.currentLabel">{{ progress.currentLabel }}</div>
+    </div>
+  </div>
+</ion-content>
+
+<ion-footer>
+  <ion-toolbar class="footerToolbar">
+    <div class="footerBtns">
+      <ion-button fill="clear" color="medium" (click)="close()" [disabled]="isExporting">
+        {{ 'COMMON.CANCEL' | translate }}
+      </ion-button>
+      <ion-button
+        fill="solid"
+        color="primary"
+        [disabled]="isExporting || loadingMetadata || activeCategories.length === 0 || (selectedFileCount === 0 && !includeIndexCsv)"
+        (click)="runExport()"
+      >
+        <ion-spinner *ngIf="isExporting" name="crescent" slot="start"></ion-spinner>
+        <ion-icon *ngIf="!isExporting" name="archive-outline" slot="start"></ion-icon>
+        {{
+          (isExporting
+            ? 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.EXPORTING_BTN'
+            : 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.EXPORT_BTN') | translate:{ count: selectedFileCount }
+        }}
+      </ion-button>
+    </div>
+  </ion-toolbar>
+</ion-footer>

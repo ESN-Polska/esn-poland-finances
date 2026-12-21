@@ -2,29 +2,58 @@ import { default as Axios } from 'axios';
 import { DynamoDB, HandledError, ResourceController, SystemsManager, S3 } from 'idea-aws';
 
 import { User, UserMembershipGroup } from '../models/user.model';
-import { Configurations } from '../models/configurations.model';
+import { Configurations, isGuestInvitationExpired } from '../models/configurations.model';
 import { findCountryMatch, resolveCountriesForSections } from '../services/esnCountries';
 import {
   isUserBlocked,
   isUserLockedOut,
   loadConfigurationsAndApplyPermissions
 } from '../services/controllerAuth';
-import { isDdbNotFoundError, toPlainObject } from '../utils/ddbHelpers';
-import { signAppJwt } from '../services/jwtAuth';
+import { getDdbRecordOrNull, isDdbNotFoundError, toPlainObject } from '../utils/ddbHelpers';
+import { DEFAULT_JWT_EXPIRE_TIME, signAppJwt } from '../services/jwtAuth';
+import { verifyGuestTokenHash } from '../services/guestToken';
+import { replacePendingNicknameWithUserId } from '../services/assignedBudgetsAccess';
+import { writeAuditLog } from '../services/auditLogService';
 
 const OAUTH_TOKEN_URL = 'https://accounts.esn.org/oauth/token';
 const OAUTH_USERINFO_URL = 'https://accounts.esn.org/oauth/v2/userinfo';
-const JWT_EXPIRE_TIME = '7 days';
+const JWT_EXPIRE_TIME = DEFAULT_JWT_EXPIRE_TIME;
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
+const STAGE = process.env.STAGE || 'dev';
 const APP_DOMAIN = process.env.APP_DOMAIN || 'finances.esn.pl';
 const APP_URL = `https://${APP_DOMAIN}`;
 const MEDIA_DOMAIN = process.env.MEDIA_DOMAIN || 'media.finances.esn-poland.link';
 const S3_BUCKET_MEDIA = process.env.S3_BUCKET_MEDIA || `${PROJECT}-media`;
 
+/** Build minimal JWT claims without large PII fields (e.g. defaultBankDetails, availableSections, guestInstructions). */
+function buildJwtUserClaims(user: User): Record<string, any> {
+  return {
+    userId: user.userId,
+    nickname: user.nickname,
+    preferredUsername: user.preferredUsername,
+    email: user.email,
+    firstName: user.firstName,
+    lastName: user.lastName,
+    section: user.section,
+    sectionCode: user.sectionCode,
+    country: user.country,
+    roles: user.roles || [],
+    extendedRoles: user.extendedRoles || [],
+    isGuest: Boolean(user.isGuest),
+    ...(user.guestInvitationId ? { guestInvitationId: user.guestInvitationId } : {}),
+    ...(user.guestPurpose ? { guestPurpose: user.guestPurpose } : {}),
+    ...(user.guestPosition ? { guestPosition: user.guestPosition } : {}),
+    ...(user.guestDefaultSourceOfFunding ? { guestDefaultSourceOfFunding: user.guestDefaultSourceOfFunding } : {}),
+    ...(user.guestAllowedRequestTypes?.length ? { guestAllowedRequestTypes: user.guestAllowedRequestTypes } : {}),
+    ...(user.guestMaxAmount !== undefined ? { guestMaxAmount: user.guestMaxAmount } : {})
+  };
+}
+
 const DDB_TABLES = {
   configurations: process.env.DDB_TABLE_configurations,
-  users: process.env.DDB_TABLE_users
+  users: process.env.DDB_TABLE_users,
+  subledgers: process.env.DDB_TABLE_financial_subledgers
 };
 const ddb = new DynamoDB();
 const s3 = new S3();
@@ -40,13 +69,26 @@ const ALLOWED_PUBLIC_REDIRECT_HOSTS = new Set([
 
 /** Allows only loopback and RFC 1918 LAN hosts so local Ionic dev servers can complete OAuth without opening arbitrary redirects. */
 function isPrivateOrLocalHostname(hostname: string): boolean {
-  if (!hostname) return false;
-  if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1') {
+  const clean = String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!clean) return false;
+  if (clean === 'localhost' || clean === '127.0.0.1' || clean === '::1') {
     return true;
   }
-  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true;
-  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true;
-  if (/^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true;
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(clean)) return true;
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(clean)) return true;
+  if (/^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(clean)) return true;
+  return false;
+}
+
+/** Blocks loopback, RFC 1918, link-local/IMDS (169.254.x.x), 0.0.0.0, and IPv6 local ranges from outbound avatar fetches. */
+function isBlockedAvatarHostname(hostname: string): boolean {
+  const clean = String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!clean) return true;
+  if (isPrivateOrLocalHostname(clean)) return true;
+  if (clean === '0.0.0.0' || clean === '::') return true;
+  if (/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(clean)) return true;
+  if (/^169\.254\.\d{1,3}\.\d{1,3}$/.test(clean)) return true;
+  if (/^(fe[89ab][0-9a-f]|f[cd][0-9a-f]{2}):/i.test(clean)) return true;
   return false;
 }
 
@@ -238,18 +280,12 @@ class Login extends ResourceController {
     let existingUserRecord: any = null;
     if (DDB_TABLES.users) {
       try {
-        existingUserRecord = await ddb.get({ TableName: DDB_TABLES.users, Key: { userId } });
-        if (!existingUserRecord) {
-          const candidateKeys = [nickname, preferredUsername].filter(k => k && k !== userId);
-          for (const key of candidateKeys) {
-            const legacy = await ddb.get({ TableName: DDB_TABLES.users, Key: { userId: key } }).catch(() => null);
-            if (legacy) {
-              existingUserRecord = legacy;
-              break;
-            }
-          }
-        }
-      } catch {}
+        existingUserRecord = await getDdbRecordOrNull(ddb, { TableName: DDB_TABLES.users, Key: { userId } });
+      } catch (dbErr) {
+        this.logger.error('Failed to load existing user profile from DynamoDB', dbErr);
+        this.returnStatusCode = 503;
+        throw new HandledError('Unable to load user profile');
+      }
     }
 
     const detailedGroups: any[] = Array.isArray(userInfo.detailed_groups)
@@ -347,19 +383,47 @@ class Login extends ResourceController {
       availableCountriesCount: uniqueCountries.length
     });
 
-    let extractedRoles: string[] = [];
-    const rawRoles = userInfo.groups || userInfo.roles || userInfo.extended_roles || userInfo.oauth_roles || [];
-    if (Array.isArray(rawRoles)) {
-      extractedRoles = rawRoles.map((r: any) => (typeof r === 'string' ? r : r?.name || String(r)));
-    } else if (typeof rawRoles === 'object' && rawRoles !== null) {
-      extractedRoles = Object.values(rawRoles).map((r: any) => (typeof r === 'string' ? r : r?.name || String(r)));
-    } else if (typeof rawRoles === 'string') {
-      extractedRoles = rawRoles.split(/[\s,]+/);
+    const extractedRolesList: string[] = [];
+    const roleSources = [userInfo.groups, userInfo.roles, userInfo.extended_roles, userInfo.oauth_roles];
+    for (const source of roleSources) {
+      if (!source) continue;
+      if (Array.isArray(source)) {
+        for (const r of source) {
+          extractedRolesList.push(typeof r === 'string' ? r : r?.name || String(r));
+        }
+      } else if (typeof source === 'object') {
+        for (const r of Object.values(source)) {
+          extractedRolesList.push(typeof r === 'string' ? r : (r as any)?.name || String(r));
+        }
+      } else if (typeof source === 'string') {
+        extractedRolesList.push(...source.split(/[\s,]+/));
+      }
     }
-    extractedRoles = extractedRoles.map(r => (typeof r === 'string' ? r.trim() : '')).filter(Boolean);
+    let extractedRoles: string[] = extractedRolesList
+      .map(r => (typeof r === 'string' ? r.trim() : ''))
+      .filter(Boolean);
     extractedRoles = extractedRoles.filter((item, idx) => extractedRoles.indexOf(item) === idx);
 
     const now = new Date().toISOString();
+    const normalizedOauthEmail = email.trim().toLowerCase();
+    const existingNotificationEmail =
+      typeof existingUserRecord?.notificationEmail === 'string'
+        ? existingUserRecord.notificationEmail.trim().toLowerCase()
+        : '';
+    const keepNotificationEmail =
+      existingNotificationEmail && existingNotificationEmail !== normalizedOauthEmail
+        ? existingNotificationEmail
+        : undefined;
+    const keepNotificationEmailVerifiedAt = keepNotificationEmail
+      ? existingUserRecord?.notificationEmailVerifiedAt
+      : undefined;
+    const existingPendingVerification = existingUserRecord?.notificationEmailVerification;
+    const keepPendingVerification =
+      existingPendingVerification?.email &&
+      String(existingPendingVerification.email).trim().toLowerCase() !== normalizedOauthEmail
+        ? existingPendingVerification
+        : undefined;
+
     const user = new User({
       userId,
       nickname: nickname || existingUserRecord?.nickname || userId,
@@ -381,6 +445,8 @@ class Login extends ResourceController {
       isAdministrator: false,
       disabledEmailNotifications: existingUserRecord?.disabledEmailNotifications || [],
       enabledEmailNotifications: existingUserRecord?.enabledEmailNotifications || [],
+      notificationEmail: keepNotificationEmail,
+      notificationEmailVerifiedAt: keepNotificationEmailVerifiedAt,
       primarySectionChosen: isChosenSectionStillValid
         ? (existingUserRecord?.primarySectionChosen ?? (uniqueSections.length <= 1))
         : (uniqueSections.length <= 1),
@@ -391,6 +457,18 @@ class Login extends ResourceController {
 
     if (isUserBlocked(user, configurations)) {
       this.logger.warn('Login rejected: user account is suspended', { userId: user.userId });
+      await writeAuditLog(ddb, {
+        level: 'WARN',
+        category: 'AUTH',
+        action: 'LOGIN_DENIED_BLOCKED',
+        summary: `Suspended user login rejected (${user.getDisplayName() || user.userId})`,
+        actor: user,
+        entityType: 'USER',
+        entityId: user.userId,
+        entityLabel: user.getDisplayName() || user.userId,
+        event: this.event,
+        logsConfig: configurations.logsConfig
+      });
       const acceptsJson = (this.event.headers?.accept || '').includes('application/json');
       if (this.httpMethod === 'POST' || (acceptsJson && !this.queryParams?.redirect)) {
         this.returnStatusCode = 403;
@@ -407,6 +485,18 @@ class Login extends ResourceController {
 
     if (isUserLockedOut(user, configurations)) {
       this.logger.warn('Login rejected: application is locked', { userId: user.userId });
+      await writeAuditLog(ddb, {
+        level: 'WARN',
+        category: 'AUTH',
+        action: 'LOGIN_DENIED_APP_LOCKED',
+        summary: `Login rejected due to application lock (${user.getDisplayName() || user.userId})`,
+        actor: user,
+        entityType: 'USER',
+        entityId: user.userId,
+        entityLabel: user.getDisplayName() || user.userId,
+        event: this.event,
+        logsConfig: configurations.logsConfig
+      });
       const acceptsJson = (this.event.headers?.accept || '').includes('application/json');
       if (this.httpMethod === 'POST' || (acceptsJson && !this.queryParams?.redirect)) {
         this.returnStatusCode = 403;
@@ -448,18 +538,70 @@ class Login extends ResourceController {
             lastAccessedAt: user.lastAccessedAt,
             disabledEmailNotifications: user.disabledEmailNotifications || [],
             enabledEmailNotifications: user.enabledEmailNotifications || [],
+            ...(user.notificationEmail ? { notificationEmail: user.notificationEmail } : {}),
+            ...(user.notificationEmailVerifiedAt
+              ? { notificationEmailVerifiedAt: user.notificationEmailVerifiedAt }
+              : {}),
+            ...(keepPendingVerification ? { notificationEmailVerification: keepPendingVerification } : {}),
+            ...(existingUserRecord?.notificationEmailRateWindowStartAt
+              ? { notificationEmailRateWindowStartAt: existingUserRecord.notificationEmailRateWindowStartAt }
+              : {}),
+            ...(existingUserRecord?.notificationEmailRateCount !== undefined
+              ? { notificationEmailRateCount: existingUserRecord.notificationEmailRateCount }
+              : {}),
+            ...(existingUserRecord?.tokensValidAfter
+              ? { tokensValidAfter: existingUserRecord.tokensValidAfter }
+              : {}),
             primarySectionChosen: user.primarySectionChosen,
             ...(user.defaultBankDetails ? { defaultBankDetails: user.defaultBankDetails } : {})
           }
         });
       } catch (dbErr) {
         this.logger.error('Failed to persist user to DynamoDB', dbErr);
+        this.returnStatusCode = 503;
+        throw new HandledError('Failed to persist user session');
       }
     }
 
+    // One-time TOFU binding: only on a brand-new user's very first login, replace any pending
+    // non-UUID nickname entries in sub-budget viewerUsernames with their immutable OIDC sub (userId).
+    if (!existingUserRecord && !user.isGuest) {
+      await this.resolvePendingSubBudgetViewers(user, [
+        user.nickname,
+        user.preferredUsername,
+        userInfo.nickname,
+        userInfo.preferred_username,
+        userInfo.username,
+        userInfo.legacy_sub
+      ]);
+    }
+
+    await writeAuditLog(ddb, {
+      level: 'INFO',
+      category: 'AUTH',
+      action: 'LOGIN_SUCCESS',
+      summary: `User signed in via ESN Accounts (${user.getDisplayName() || user.userId})`,
+      actor: user,
+      entityType: 'USER',
+      entityId: user.userId,
+      entityLabel: user.getDisplayName() || user.userId,
+      event: this.event,
+      logsConfig: configurations.logsConfig,
+      metadata: {
+        isFirstLogin: !existingUserRecord,
+        sectionCode: user.sectionCode || undefined
+      }
+    });
 
     const userData = toPlainObject(user);
-    const token = await signAppJwt(userData, JWT_EXPIRE_TIME);
+    const minIatEpoch = existingUserRecord?.tokensValidAfter
+      ? Math.floor(new Date(existingUserRecord.tokensValidAfter).getTime() / 1000)
+      : undefined;
+    const token = await signAppJwt(
+      buildJwtUserClaims(user),
+      JWT_EXPIRE_TIME,
+      minIatEpoch !== undefined && !Number.isNaN(minIatEpoch) ? { minIatEpoch } : undefined
+    );
 
     const acceptsJson = (this.event.headers?.accept || '').includes('application/json');
     if (this.httpMethod === 'POST' || (acceptsJson && !this.queryParams?.redirect)) {
@@ -469,7 +611,7 @@ class Login extends ResourceController {
     this.callback(null, {
       statusCode: 302,
       headers: {
-        Location: `${APP_URL}/auth?token=${token}`
+        Location: `${APP_URL}/auth#token=${encodeURIComponent(token)}`
       }
     });
   }
@@ -477,27 +619,73 @@ class Login extends ResourceController {
   private async handleGuestLogin(guestToken: string): Promise<any> {
     const configurations = await loadConfigurationsAndApplyPermissions(ddb, DDB_TABLES.configurations);
     if (configurations.appLocked) {
+      this.returnStatusCode = 403;
       throw new HandledError('The application is temporarily locked');
     }
     if (!configurations.guestAccessEnabled) {
+      this.returnStatusCode = 403;
       throw new HandledError('Guest access is currently disabled');
     }
 
-    const invitation = (configurations.guestInvitations || []).find(inv => inv.id === guestToken);
+    const invitation = (configurations.guestInvitations || []).find(inv =>
+      verifyGuestTokenHash(guestToken, inv.tokenHash)
+    );
     if (!invitation) {
+      await writeAuditLog(ddb, {
+        level: 'WARN',
+        category: 'AUTH',
+        action: 'GUEST_LOGIN_FAILED',
+        summary: 'Invalid guest invitation link attempted',
+        event: this.event,
+        logsConfig: configurations.logsConfig
+      });
+      this.returnStatusCode = 401;
       throw new HandledError('Invalid guest invitation link');
     }
 
     if (invitation.status === 'REVOKED') {
+      await writeAuditLog(ddb, {
+        level: 'WARN',
+        category: 'AUTH',
+        action: 'GUEST_LOGIN_FAILED',
+        summary: `Revoked guest invitation attempted (${invitation.id})`,
+        entityType: 'GUEST_INVITATION',
+        entityId: invitation.id,
+        event: this.event,
+        logsConfig: configurations.logsConfig
+      });
+      this.returnStatusCode = 403;
       throw new HandledError('This guest invitation has been revoked');
     }
 
     if (invitation.status === 'USED' && !invitation.isMultiUse) {
+      await writeAuditLog(ddb, {
+        level: 'WARN',
+        category: 'AUTH',
+        action: 'GUEST_LOGIN_FAILED',
+        summary: `Already used guest invitation attempted (${invitation.id})`,
+        entityType: 'GUEST_INVITATION',
+        entityId: invitation.id,
+        event: this.event,
+        logsConfig: configurations.logsConfig
+      });
+      this.returnStatusCode = 403;
       throw new HandledError('This guest invitation link has already been used');
     }
 
     const now = new Date().toISOString();
-    if (invitation.expiresAt && invitation.expiresAt < now) {
+    if (isGuestInvitationExpired(invitation)) {
+      await writeAuditLog(ddb, {
+        level: 'WARN',
+        category: 'AUTH',
+        action: 'GUEST_LOGIN_FAILED',
+        summary: `Expired guest invitation attempted (${invitation.id})`,
+        entityType: 'GUEST_INVITATION',
+        entityId: invitation.id,
+        event: this.event,
+        logsConfig: configurations.logsConfig
+      });
+      this.returnStatusCode = 403;
       throw new HandledError('This guest invitation has expired');
     }
 
@@ -506,9 +694,21 @@ class Login extends ResourceController {
     let existingGuestRecord: any = null;
     if (DDB_TABLES.users) {
       try {
-        existingGuestRecord = await ddb.get({ TableName: DDB_TABLES.users, Key: { userId: guestUserId } });
-      } catch {}
+        existingGuestRecord = await getDdbRecordOrNull(ddb, {
+          TableName: DDB_TABLES.users,
+          Key: { userId: guestUserId }
+        });
+      } catch (dbErr) {
+        this.logger.error('Failed to load existing guest user profile from DynamoDB', dbErr);
+        this.returnStatusCode = 503;
+        throw new HandledError('Unable to load user profile');
+      }
     }
+
+    const effectiveAllowedRequestTypes =
+      invitation.allowedRequestTypes && invitation.allowedRequestTypes.length > 0
+        ? invitation.allowedRequestTypes
+        : configurations.guestAccessAllowedRequestTypes;
 
     const guestUser = new User({
       userId: guestUserId,
@@ -531,7 +731,7 @@ class Login extends ResourceController {
       guestPurpose: invitation.purpose,
       guestPosition: invitation.position,
       guestDefaultSourceOfFunding: invitation.defaultSourceOfFunding,
-      guestAllowedRequestTypes: invitation.allowedRequestTypes || configurations.guestAccessAllowedRequestTypes,
+      guestAllowedRequestTypes: effectiveAllowedRequestTypes,
       guestMaxAmount: invitation.maxAmount,
       guestInstructions: invitation.instructions,
       lastLoginAt: now,
@@ -570,6 +770,9 @@ class Login extends ResourceController {
             guestDefaultSourceOfFunding: guestUser.guestDefaultSourceOfFunding,
             lastLoginAt: guestUser.lastLoginAt,
             lastAccessedAt: guestUser.lastAccessedAt,
+            ...(existingGuestRecord?.tokensValidAfter
+              ? { tokensValidAfter: existingGuestRecord.tokensValidAfter }
+              : {}),
             disabledEmailNotifications: guestUser.disabledEmailNotifications || [],
             enabledEmailNotifications: guestUser.enabledEmailNotifications || [],
             ...(guestUser.defaultBankDetails ? { defaultBankDetails: guestUser.defaultBankDetails } : {})
@@ -577,27 +780,63 @@ class Login extends ResourceController {
         });
       } catch (dbErr) {
         this.logger.error('Failed to persist guest user to DynamoDB', dbErr);
+        this.returnStatusCode = 503;
+        throw new HandledError('Failed to persist user session');
       }
     }
 
-    // Update invitation lastAccessedAt in Configurations
+    // Update invitation lastAccessedAt in Configurations with OCC so concurrent updates are never clobbered
     if (DDB_TABLES.configurations) {
       try {
+        const expectedUpdatedAt = configurations.updatedAt;
         const invTarget = (configurations.guestInvitations || []).find(i => i.id === invitation.id);
         if (invTarget) {
           invTarget.lastAccessedAt = now;
-          await ddb.put({
+          const putParams: any = {
             TableName: DDB_TABLES.configurations,
             Item: toPlainObject(configurations)
-          });
+          };
+          if (expectedUpdatedAt) {
+            putParams.ConditionExpression = '#u = :expectedUpdatedAt';
+            putParams.ExpressionAttributeNames = { '#u': 'updatedAt' };
+            putParams.ExpressionAttributeValues = { ':expectedUpdatedAt': expectedUpdatedAt };
+          }
+          await ddb.put(putParams);
         }
       } catch (dbErr) {
-        this.logger.error('Failed to update invitation lastAccessedAt in Configurations', dbErr);
+        this.logger.warn('Skipped updating invitation lastAccessedAt in Configurations (conflict or error)', dbErr);
       }
     }
 
     const userData = toPlainObject(guestUser);
-    const token = await signAppJwt(userData, JWT_EXPIRE_TIME);
+    const guestTokensValidAfterEpoch = existingGuestRecord?.tokensValidAfter
+      ? Math.floor(new Date(existingGuestRecord.tokensValidAfter).getTime() / 1000)
+      : undefined;
+    const invitationRotatedAtEpoch = invitation.tokenRotatedAt
+      ? Math.floor(new Date(invitation.tokenRotatedAt).getTime() / 1000)
+      : undefined;
+    const validGuestEpochs = [guestTokensValidAfterEpoch, invitationRotatedAtEpoch].filter(
+      (e): e is number => typeof e === 'number' && !Number.isNaN(e)
+    );
+    const minIatEpoch = validGuestEpochs.length > 0 ? Math.max(...validGuestEpochs) : undefined;
+    const token = await signAppJwt(
+      buildJwtUserClaims(guestUser),
+      JWT_EXPIRE_TIME,
+      minIatEpoch !== undefined ? { minIatEpoch } : undefined
+    );
+
+    await writeAuditLog(ddb, {
+      level: 'INFO',
+      category: 'AUTH',
+      action: 'GUEST_LOGIN_SUCCESS',
+      summary: `Guest signed in using invitation ${invitation.id}`,
+      actor: guestUser,
+      entityType: 'GUEST_INVITATION',
+      entityId: invitation.id,
+      entityLabel: invitation.purpose || invitation.id,
+      event: this.event,
+      logsConfig: configurations.logsConfig
+    });
 
     // Return JSON payload unless explicit redirect parameter was provided
     if (!this.queryParams.redirect) {
@@ -605,7 +844,7 @@ class Login extends ResourceController {
     }
 
     let appURL = APP_URL;
-    if (this.queryParams.localhost) {
+    if (STAGE === 'dev' && this.queryParams.localhost) {
       const localBase = resolveLocalRedirectBase(String(this.queryParams.localhost));
       if (localBase) {
         appURL = localBase;
@@ -615,9 +854,69 @@ class Login extends ResourceController {
     this.callback(null, {
       statusCode: 302,
       headers: {
-        Location: `${appURL}/auth?token=${token}`
+        Location: `${appURL}/auth#token=${encodeURIComponent(token)}`
       }
     });
+  }
+
+  private async resolvePendingSubBudgetViewers(
+    user: User,
+    rawAliases: Array<unknown>
+  ): Promise<void> {
+    if (!DDB_TABLES.subledgers || !user?.userId || user.isGuest) return;
+    const aliases = rawAliases
+      .map(v => (typeof v === 'string' ? v.trim() : ''))
+      .filter(Boolean);
+    if (aliases.length === 0) return;
+
+    try {
+      const meetings = await ddb.scan({
+        TableName: DDB_TABLES.subledgers,
+        FilterExpression: 'subledgerType = :tp AND attribute_exists(viewerUsernames)',
+        ExpressionAttributeValues: { ':tp': 'meetings' },
+        ProjectionExpression: 'id, viewerUsernames'
+      });
+      if (!Array.isArray(meetings) || meetings.length === 0) return;
+
+      const nowIso = new Date().toISOString();
+      for (const item of meetings) {
+        if (!item?.id || !Array.isArray(item.viewerUsernames) || item.viewerUsernames.length === 0) continue;
+        const { changed, next } = replacePendingNicknameWithUserId(item.viewerUsernames, {
+          userId: user.userId,
+          isGuest: user.isGuest,
+          aliases
+        });
+        if (!changed) continue;
+        try {
+          await ddb.update({
+            TableName: DDB_TABLES.subledgers,
+            Key: { id: item.id },
+            UpdateExpression: 'SET viewerUsernames = :next, updatedAt = :now',
+            ConditionExpression: 'attribute_exists(id) AND viewerUsernames = :expected',
+            ExpressionAttributeValues: {
+              ':next': next,
+              ':expected': item.viewerUsernames,
+              ':now': nowIso
+            }
+          });
+          this.logger.info('Resolved pending sub-budget viewer nickname to userId on first login', {
+            subBudgetId: item.id,
+            userId: user.userId
+          });
+        } catch (condErr: any) {
+          this.logger.warn('Skipped concurrent sub-budget viewer nickname update on first login', {
+            subBudgetId: item.id,
+            userId: user.userId,
+            err: condErr?.message || condErr
+          });
+        }
+      }
+    } catch (err: any) {
+      this.logger.warn('Failed to resolve pending sub-budget viewer nicknames on first login', {
+        userId: user.userId,
+        err: err?.message || err
+      });
+    }
   }
 
   private async loadOrInitConfigurations(firstAdminId: string): Promise<Configurations> {
@@ -642,10 +941,15 @@ class Login extends ResourceController {
             Item: toPlainObject(configurations),
             ConditionExpression: 'attribute_not_exists(PK)'
           });
+          return configurations;
         } catch {
-          // If already created concurrently, continue
+          // Concurrent initialization race: re-read the winning record from DynamoDB
+          const persisted = await ddb.get({
+            TableName: DDB_TABLES.configurations,
+            Key: { PK: Configurations.PK }
+          });
+          return new Configurations(persisted);
         }
-        return configurations;
       }
       throw new HandledError('Error loading configuration');
     }
@@ -685,7 +989,9 @@ class Login extends ResourceController {
       } else if (fileUrl.startsWith('avatars/') || fileUrl.startsWith('/avatars/')) {
         key = fileUrl.replace(/^\/+/, '');
       }
-      if (key && key.startsWith('avatars/')) {
+      const stage = this.stage || process.env.STAGE || STAGE;
+      const allowedPrefix = `avatars/${stage}/`;
+      if (key && key.startsWith(allowedPrefix) && !key.includes('..') && !key.includes('\\')) {
         await s3.deleteObject({ bucket: S3_BUCKET_MEDIA, key });
         this.logger.info('Deleted old avatar from S3', { key });
       }
@@ -765,7 +1071,7 @@ class Login extends ResourceController {
         if (parsedCandidate.protocol !== 'https:' && parsedCandidate.protocol !== 'http:') {
           continue;
         }
-        if (isPrivateOrLocalHostname(parsedCandidate.hostname.toLowerCase())) {
+        if (isBlockedAvatarHostname(parsedCandidate.hostname)) {
           continue;
         }
         const headers: Record<string, string> = {
@@ -776,10 +1082,14 @@ class Login extends ResourceController {
           headers['Authorization'] = `Bearer ${accessToken}`;
         }
 
+        const maxAvatarBytes = 5 * 1024 * 1024;
         try {
           response = await Axios.get(url, {
             responseType: 'arraybuffer',
             timeout: 8000,
+            maxRedirects: 0,
+            maxContentLength: maxAvatarBytes,
+            maxBodyLength: maxAvatarBytes,
             headers
           });
         } catch (authErr: any) {
@@ -788,6 +1098,9 @@ class Login extends ResourceController {
             response = await Axios.get(url, {
               responseType: 'arraybuffer',
               timeout: 8000,
+              maxRedirects: 0,
+              maxContentLength: maxAvatarBytes,
+              maxBodyLength: maxAvatarBytes,
               headers
             });
           } else {
@@ -812,8 +1125,8 @@ class Login extends ResourceController {
     this.logger.info('Successfully downloaded avatar from candidate URL', { successfulUrl });
     const buffer = Buffer.from(response.data);
     const contentType = (response.headers?.['content-type'] || response.headers?.['Content-Type'] || '').toLowerCase();
-    let ext = 'jpg';
-    let mimeType = 'image/jpeg';
+    let ext = '';
+    let mimeType = '';
 
     if (contentType.includes('svg')) {
       return null;
@@ -831,7 +1144,7 @@ class Login extends ResourceController {
     } else if (contentType.includes('jpeg') || contentType.includes('jpg') || (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff)) {
       ext = 'jpg';
       mimeType = 'image/jpeg';
-    } else {
+    } else if (!contentType || contentType.startsWith('image/') || contentType.includes('octet-stream') || contentType.includes('binary')) {
       try {
         const parsed = new URL(successfulUrl || avatarUrl);
         const match = parsed.pathname.match(/\.(jpe?g|png|webp|gif)$/i);
@@ -852,6 +1165,11 @@ class Login extends ResourceController {
           }
         }
       } catch {}
+    }
+
+    if (!ext || !mimeType) {
+      this.logger.warn('Rejected downloaded avatar with unsupported image type', { successfulUrl, contentType });
+      return null;
     }
 
     return { buffer, ext, mimeType };

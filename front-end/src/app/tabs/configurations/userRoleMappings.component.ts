@@ -203,7 +203,17 @@ export class UserRoleMappingsComponent implements OnInit {
       })
       .filter(user => {
         if (!query) return true;
-        return [user.userId, user.nickname, user.preferredUsername, user.firstName, user.lastName, user.section, user.country]
+        return [
+          user.userId,
+          user.nickname,
+          user.preferredUsername,
+          user.firstName,
+          user.lastName,
+          user.section,
+          user.country,
+          user.email,
+          user.notificationEmail
+        ]
           .filter(Boolean)
           .some(val => val.toLowerCase().includes(query));
       });

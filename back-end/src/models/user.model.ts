@@ -6,8 +6,21 @@ import {
   Configurations,
   DEFAULT_DISABLED_EMAIL_NOTIFICATIONS,
   LocalizedText,
-  UsersOriginDisplayOptions
+  UsersOriginDisplayOptions,
+  WRITE_APP_PERMISSIONS
 } from './configurations.model';
+
+let cachedNonConfigPermissionsSet: Set<string> | null = null;
+function getNonConfigAppPermissionsSet(): Set<string> {
+  if (!cachedNonConfigPermissionsSet) {
+    cachedNonConfigPermissionsSet = new Set<string>(
+      ALL_APP_PERMISSIONS.filter(
+        p => p !== AppPermission.CONFIGURATIONS.PARENT && !p.startsWith(`${AppPermission.CONFIGURATIONS.PARENT}.`)
+      )
+    );
+  }
+  return cachedNonConfigPermissionsSet;
+}
 
 export interface RoleAssignmentSource {
   roleId: string;
@@ -81,6 +94,64 @@ const cleanBaseBankAccount = (acc: any): UserDefaultBankAccount | undefined => {
   return cleaned.accountHolderName || cleaned.accountHolderAddress || cleaned.iban || cleaned.swiftBic
     ? cleaned
     : undefined;
+};
+
+const IBAN_REGEX = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/;
+const SWIFT_BIC_REGEX = /^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$/;
+
+function computeIbanMod97(iban: string): number {
+  const rearranged = iban.slice(4) + iban.slice(0, 4);
+  let remainder = 0;
+  for (let i = 0; i < rearranged.length; i++) {
+    const code = rearranged.charCodeAt(i);
+    if (code >= 48 && code <= 57) {
+      remainder = (remainder * 10 + (code - 48)) % 97;
+    } else if (code >= 65 && code <= 90) {
+      remainder = (remainder * 100 + (code - 55)) % 97;
+    } else {
+      return -1;
+    }
+  }
+  return remainder;
+}
+
+export const validateUserBankDetails = (details: any): string[] => {
+  if (!details || typeof details !== 'object') return [];
+
+  const entries: any[] = [];
+  if (Array.isArray(details.accounts)) {
+    for (const item of details.accounts) {
+      if (item && typeof item === 'object') entries.push(item);
+    }
+  } else {
+    if (details.pln && typeof details.pln === 'object') entries.push(details.pln);
+    if (details.eur && typeof details.eur === 'object') entries.push(details.eur);
+    if (!details.pln && !details.eur) {
+      entries.push(details);
+    }
+  }
+
+  const errors: string[] = [];
+  for (const acc of entries) {
+    const rawIban = acc.iban !== undefined && acc.iban !== null ? String(acc.iban).replace(/\s+/g, '').toUpperCase() : '';
+    const rawSwift = acc.swiftBic !== undefined && acc.swiftBic !== null ? String(acc.swiftBic).replace(/\s+/g, '').toUpperCase() : '';
+    const accountType = detectBankAccountType(rawIban, rawSwift, acc.accountType);
+
+    if (rawIban) {
+      const ibanForValidation = accountType !== 'INTERNATIONAL' && /^\d{26}$/.test(rawIban) ? `PL${rawIban}` : rawIban;
+      if (!IBAN_REGEX.test(ibanForValidation) || computeIbanMod97(ibanForValidation) !== 1) {
+        errors.push('defaultBankDetails.iban');
+      }
+    }
+
+    if (accountType === 'INTERNATIONAL' && rawSwift) {
+      if (!SWIFT_BIC_REGEX.test(rawSwift)) {
+        errors.push('defaultBankDetails.swiftBic');
+      }
+    }
+  }
+
+  return Array.from(new Set(errors));
 };
 
 const toLegacyDefaultAccount = (acc: UserSavedBankAccount): UserDefaultBankAccount => {
@@ -249,6 +320,8 @@ export class User extends Resource {
   lastLoginAt: string;
   /** ISO timestamp of last access */
   lastAccessedAt: string;
+  /** ISO timestamp before which issued JWTs for this user are considered revoked */
+  tokensValidAfter?: string;
   /** Administrator flag */
   isAdministrator: boolean;
   /** Manager flag */
@@ -283,6 +356,24 @@ export class User extends Resource {
   disabledEmailNotifications?: string[];
   /** Types of automatic email notifications enabled by user (for default-disabled items) */
   enabledEmailNotifications?: string[];
+  /** Optional verified custom email address overriding ESN Accounts email for notifications */
+  notificationEmail?: string;
+  /** ISO timestamp when notificationEmail was verified */
+  notificationEmailVerifiedAt?: string;
+  /** Safe client projection: new notification email awaiting OTP verification (self only) */
+  pendingNotificationEmail?: string;
+  /** Safe client projection: ISO expiration timestamp of pending OTP verification */
+  pendingNotificationEmailExpiresAt?: string;
+  /** Safe client projection: ISO timestamp when OTP resend becomes available */
+  pendingNotificationEmailResendAvailableAt?: string;
+  /** Dynamic status: whether primary ESN Accounts email is currently in SES bounce blocklist */
+  emailBlocked?: boolean;
+  /** Dynamic status: ISO timestamp when primary email SES bounce block expires */
+  emailBlockedUntil?: string;
+  /** Dynamic status: whether custom notificationEmail is currently in SES bounce blocklist */
+  notificationEmailBlocked?: boolean;
+  /** Dynamic status: ISO timestamp when custom notificationEmail SES bounce block expires */
+  notificationEmailBlockedUntil?: string;
   /** Whether the user has explicitly selected/confirmed their primary section */
   primarySectionChosen?: boolean;
   /** Default payout bank account details for PLN and EUR */
@@ -305,12 +396,10 @@ export class User extends Resource {
   /** Match role pattern (supporting * wildcard, e.g. PL:country-*, *:section-treasurer) against user's extendedRoles/roles */
   static matchesRolePattern(user: User, pattern: string): boolean {
     const roles = (user.extendedRoles && user.extendedRoles.length > 0) ? user.extendedRoles : (user.roles || []);
-    const normalizedPattern = pattern.toLowerCase().trim();
-    return roles.some(userRole =>
-      new RegExp(`^${normalizedPattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`).test(
-        String(userRole).toLowerCase().trim()
-      )
-    );
+    const normalizedPattern = String(pattern || '').toLowerCase().trim().replace(/\*+/g, '*');
+    if (!normalizedPattern) return false;
+    const regex = new RegExp(`^${normalizedPattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
+    return roles.some(userRole => regex.test(String(userRole).toLowerCase().trim()));
   }
 
   static hasAnyRole(user: User, patterns: string[]): boolean {
@@ -337,6 +426,12 @@ export class User extends Resource {
       return;
     }
 
+    // Redacted frontend Configurations snapshots omit role definition lists (_hasRoleDefinitions === false).
+    // Never overwrite server-evaluated permissions on non-guest users from a redacted snapshot.
+    if ((configurations as any)?._hasRoleDefinitions === false) {
+      return;
+    }
+
     const autoRoleAssignments = configurations.automaticRoleAssignments || [];
     const automaticRoleIds = autoRoleAssignments
       .filter(assignment => User.hasAnyRole(user, assignment.extendedRolePatterns))
@@ -345,16 +440,10 @@ export class User extends Resource {
     const matchesUser = (idList?: string[]) => {
       if (!idList || !Array.isArray(idList)) return false;
       const targetUserId = String(user.userId || '').replace(/^@+/, '').toLowerCase().trim();
-      const targetNickname = String(user.nickname || '').replace(/^@+/, '').toLowerCase().trim();
-      const targetPref = String(user.preferredUsername || '').replace(/^@+/, '').toLowerCase().trim();
+      if (!targetUserId) return false;
       return idList.some(id => {
         const cleanId = String(id || '').replace(/^@+/, '').toLowerCase().trim();
-        if (!cleanId) return false;
-        return (
-          (targetUserId && targetUserId === cleanId) ||
-          (targetNickname && targetNickname === cleanId) ||
-          (targetPref && targetPref === cleanId)
-        );
+        return Boolean(cleanId && targetUserId === cleanId);
       });
     };
 
@@ -411,8 +500,7 @@ export class User extends Resource {
   get isAuditorOnly(): boolean {
     if (!this.isAuditor) return false;
     if (this.isAdministrator || this.isManager || this.canManageFinances) return false;
-    if (this.hasPermission(AppPermission.REQUESTS.MANAGE)) return false;
-    if (this.customRoleIds && this.customRoleIds.length > 0) return false;
+    if (WRITE_APP_PERMISSIONS.some(perm => this.hasPermission(perm))) return false;
     return true;
   }
 
@@ -428,13 +516,9 @@ export class User extends Resource {
       return true;
     }
 
-    // Manager default fallback: has all current and future permissions except configurations
+    // Manager default fallback: strictly bounded to known non-configurations permissions
     if (this.isManager) {
-      const configurationsPrefix = AppPermission.CONFIGURATIONS.PARENT;
-      if (permission === configurationsPrefix || permission.startsWith(`${configurationsPrefix}.`)) {
-        return false;
-      }
-      return true;
+      return getNonConfigAppPermissionsSet().has(String(permission));
     }
 
     return false;
@@ -487,6 +571,7 @@ export class User extends Resource {
     this.extendedRoles = this.cleanArray(x.extendedRoles, String);
     this.lastLoginAt = this.clean(x.lastLoginAt, String);
     this.lastAccessedAt = this.clean(x.lastAccessedAt, String);
+    this.tokensValidAfter = this.clean(x.tokensValidAfter, String) || undefined;
     this.isAdministrator = this.clean(x.isAdministrator, Boolean, false);
     this.isManager = this.clean(x.isManager, Boolean, false);
     this.isAuditor = this.clean(x.isAuditor, Boolean, false);
@@ -512,6 +597,18 @@ export class User extends Resource {
     }
     this.disabledEmailNotifications = this.cleanArray(x.disabledEmailNotifications, String);
     this.enabledEmailNotifications = this.cleanArray(x.enabledEmailNotifications, String);
+    const cleanedNotifEmail = this.clean(x.notificationEmail, String)?.trim().toLowerCase();
+    this.notificationEmail = cleanedNotifEmail || undefined;
+    this.notificationEmailVerifiedAt = this.clean(x.notificationEmailVerifiedAt, String) || undefined;
+    const cleanedPendingEmail = this.clean(x.pendingNotificationEmail, String)?.trim().toLowerCase();
+    this.pendingNotificationEmail = cleanedPendingEmail || undefined;
+    this.pendingNotificationEmailExpiresAt = this.clean(x.pendingNotificationEmailExpiresAt, String) || undefined;
+    this.pendingNotificationEmailResendAvailableAt = this.clean(x.pendingNotificationEmailResendAvailableAt, String) || undefined;
+    this.emailBlocked = x.emailBlocked !== undefined ? Boolean(x.emailBlocked) : undefined;
+    this.emailBlockedUntil = this.clean(x.emailBlockedUntil, String) || undefined;
+    this.notificationEmailBlocked =
+      x.notificationEmailBlocked !== undefined ? Boolean(x.notificationEmailBlocked) : undefined;
+    this.notificationEmailBlockedUntil = this.clean(x.notificationEmailBlockedUntil, String) || undefined;
     const hasMultipleSections = (this.availableSections?.length || 0) > 1;
     this.primarySectionChosen = this.clean(
       x.primarySectionChosen !== undefined ? x.primarySectionChosen : !hasMultipleSections,
@@ -527,6 +624,33 @@ export class User extends Resource {
       return (this.enabledEmailNotifications || []).includes(templateType);
     }
     return !(this.disabledEmailNotifications || []).includes(templateType);
+  }
+
+  /**
+   * Returns the effective email address for system notifications.
+   * Non-guest users with a verified custom notificationEmail receive notifications there;
+   * otherwise falls back to the ESN Accounts / invitation email.
+   */
+  getNotificationEmail(): string {
+    return resolveUserNotificationEmail(this);
+  }
+
+  /**
+   * Whether the currently active delivery email (custom notificationEmail if set for non-guests,
+   * otherwise primary email) is currently flagged on the SES bounce blocklist.
+   */
+  isActiveNotificationEmailBlocked(): boolean {
+    if (!this.isGuest && this.notificationEmail) {
+      return Boolean(this.notificationEmailBlocked);
+    }
+    return Boolean(this.emailBlocked);
+  }
+
+  getActiveNotificationEmailBlockedUntil(): string | undefined {
+    if (!this.isGuest && this.notificationEmail) {
+      return this.notificationEmailBlockedUntil;
+    }
+    return this.emailBlockedUntil;
   }
 
   getDisplayName(): string {
@@ -575,6 +699,24 @@ export class User extends Resource {
     return getUserOrigin(this, displayOption);
   }
 }
+
+export const resolveUserNotificationEmail = (
+  user?: { email?: string; notificationEmail?: string; isGuest?: boolean } | null,
+  fallbackEmail?: string
+): string => {
+  if (user && !user.isGuest) {
+    const custom = typeof user.notificationEmail === 'string' ? user.notificationEmail.trim() : '';
+    if (custom && custom.includes('@')) {
+      return custom;
+    }
+  }
+  const primary = typeof user?.email === 'string' ? user.email.trim() : '';
+  if (primary && primary.includes('@')) {
+    return primary;
+  }
+  const fallback = typeof fallbackEmail === 'string' ? fallbackEmail.trim() : '';
+  return fallback && fallback.includes('@') ? fallback : '';
+};
 
 export const getUserOrigin = (
   user: { country?: string; section?: string },

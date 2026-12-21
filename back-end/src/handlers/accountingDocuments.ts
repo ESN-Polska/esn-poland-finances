@@ -16,14 +16,30 @@ import { getWarsawTodayIso, resolveNbpEurRateBeforeDate, resolveNbpRateBeforeDat
 import { assertYearOpenForMutation } from '../services/closedYearGuard';
 import { invalidateBudgetExecutionCache } from '../services/budgetExecutionCache';
 import { addIgnoredKsefNumber, hydrateLegacyKsefDocumentFromS3 } from '../services/ksefSyncService';
-import { runDocumentAttachmentOcr } from '../services/documentOcrService';
-import { cleanupRemovedAttachmentsFromS3, cleanupUnreferencedAttachmentsFromS3 } from '../services/attachmentCleanup';
+import {
+  buildOcrCacheKey,
+  runDocumentAttachmentOcr,
+  signOcrJobToken,
+  verifyOcrJobToken
+} from '../services/documentOcrService';
+import { logEntityChange, writeAuditLog } from '../services/auditLogService';
+import {
+  cleanupRemovedAttachmentsFromS3,
+  cleanupUnreferencedAttachmentsFromS3,
+  documentContainsS3Key,
+  fiscalReportContainsS3Key,
+  inboxItemContainsS3Key,
+  isS3KeyUploadedByUser,
+  subledgerContainsS3Key
+} from '../services/attachmentCleanup';
 import {
   assertFinancesWriteAccess,
   getAuthenticatedUser,
   getNormalizedHttpMethod,
+  hasFinancesWriteAccess,
   loadConfigurationsAndApplyPermissions
 } from '../services/controllerAuth';
+import { getJwtSecret } from '../services/jwtAuth';
 import { paginateItems, parsePaginationParams } from '../utils/pagination';
 import { handleSetEntityFlag } from '../utils/flagUpdate';
 import { signS3GetUrl } from '../services/s3SignedUrls';
@@ -34,7 +50,7 @@ const S3_BUCKET_MEDIA = process.env.S3_BUCKET_MEDIA || `${PROJECT}-media`;
 
 const DDB_TABLES = {
   documents: process.env.DDB_TABLE_accounting_documents || `${PROJECT}-${STAGE}-accounting_documents`,
-  documentInbox: process.env.DDB_TABLE_document_inbox,
+  documentInbox: process.env.DDB_TABLE_document_inbox || `${PROJECT}-${STAGE}-document_inbox`,
   requests: process.env.DDB_TABLE_financial_requests,
   transactions: process.env.DDB_TABLE_cashflow_transactions || `${PROJECT}-${STAGE}-cashflow_transactions`,
   subledgers: process.env.DDB_TABLE_financial_subledgers || `${PROJECT}-${STAGE}-financial_subledgers`,
@@ -73,6 +89,7 @@ class AccountingDocumentsRC extends ResourceController {
       this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
       this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
+      (isReadMethod && this.user.hasPermission(AppPermission.FINANCES.EXPORT)) ||
       this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
       this.user.hasPermission(AppPermission.FINANCES.LINKS) ||
       this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
@@ -106,7 +123,8 @@ class AccountingDocumentsRC extends ResourceController {
       this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
       this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
       this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS)
+      this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
+      this.user.hasPermission(AppPermission.FINANCES.EXPORT)
     );
   }
 
@@ -183,26 +201,19 @@ class AccountingDocumentsRC extends ResourceController {
       records = records.filter((d) => d.documentType === 'REVENUE');
     }
 
-    // One-time lazy recalculation of already-synced open-year KSeF XML docs for Rozliczenie charges/deposits
-    const pendingHydration = records.filter(
-      (r) =>
-        Boolean(r.ksefXmlS3Key) &&
-        !r.ksefSettlementChecked &&
-        r.status !== 'CANCELLED' &&
-        !this.configurations?.isYearClosed?.(r.year)
-    );
-    if (pendingHydration.length > 0) {
-      const BATCH_SIZE = 10;
-      for (let i = 0; i < pendingHydration.length; i += BATCH_SIZE) {
-        const batch = pendingHydration.slice(i, i + BATCH_SIZE);
-        await Promise.all(
-          batch.map((r) =>
-            hydrateLegacyKsefDocumentFromS3(r, { configurations: this.configurations }).catch(() => null)
-          )
-        );
-      }
-      const hydratedYears = pendingHydration.flatMap((r) => [r.year - 1, r.year, r.year + 1]);
-      await invalidateBudgetExecutionCache(ddb, DDB_TABLES, hydratedYears);
+    const canExportFinances =
+      Boolean(
+        this.user?.isAdministrator ||
+          this.user?.isManager ||
+          this.user?.isAuditor ||
+          this.user?.hasPermission(AppPermission.FINANCES.PARENT) ||
+          this.user?.hasPermission(AppPermission.FINANCES.MANAGE) ||
+          this.user?.hasPermission(AppPermission.FINANCES.EXPORT)
+      );
+
+    if (exportAll && !canExportFinances) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden - FINANCES.EXPORT permission required');
     }
 
     const sortDir = String(this.queryParams?.sortOrder || 'desc').toLowerCase() === 'asc' ? 'asc' : 'desc';
@@ -268,13 +279,16 @@ class AccountingDocumentsRC extends ResourceController {
       throw new HandledError('Forbidden - insufficient finances permissions');
     }
 
+    // Only permit explicit XML re-hydration writes when requested by a user with finances write access
     const forceRefresh = this.queryParams?.refreshXml === '1' || this.queryParams?.refreshXml === 'true';
-    const hydration = await hydrateLegacyKsefDocumentFromS3(record, {
-      configurations: this.configurations,
-      forceRefresh
-    }).catch(() => ({ record, updated: false }));
-    if (hydration?.updated) {
-      await invalidateBudgetExecutionCache(ddb, DDB_TABLES, this.getDocumentAffectedYears(record));
+    if (forceRefresh && this.user && hasFinancesWriteAccess(this.user) && !this.configurations?.isYearClosed?.(record.year)) {
+      const hydration = await hydrateLegacyKsefDocumentFromS3(record, {
+        configurations: this.configurations,
+        forceRefresh: true
+      }).catch(() => ({ record, updated: false }));
+      if (hydration?.updated) {
+        await invalidateBudgetExecutionCache(ddb, DDB_TABLES, this.getDocumentAffectedYears(record));
+      }
     }
 
     return this.signDocumentAttachments(record);
@@ -334,12 +348,15 @@ class AccountingDocumentsRC extends ResourceController {
 
   private async handleOcrRequest(): Promise<any> {
     const docId = String(this.body?.docId || '').trim();
+    const inboxId = String(this.body?.inboxId || '').trim();
+    const fiscalReportId = String(this.body?.fiscalReportId || '').trim();
+    const subledgerId = String(this.body?.subledgerId || '').trim();
     const s3Key = String(this.body?.s3Key || '').trim();
     const fileId = this.body?.fileId ? String(this.body.fileId).trim() : undefined;
     const fileName = this.body?.fileName ? String(this.body.fileName).trim() : undefined;
     const contentType = this.body?.contentType ? String(this.body.contentType).trim() : undefined;
     const forceRefresh = Boolean(this.body?.forceRefresh);
-    const jobId = this.body?.jobId ? String(this.body.jobId).trim() : undefined;
+    const rawJobToken = this.body?.jobId ? String(this.body.jobId).trim() : undefined;
 
     let existingDoc: DocumentRecord | null = null;
     if (docId) {
@@ -349,52 +366,287 @@ class AccountingDocumentsRC extends ResourceController {
       }
     }
 
-    const matchedAtt = existingDoc?.attachments?.find(
-      (a) => (s3Key && a.s3Key === s3Key) || (fileId && a.fileId === fileId)
-    );
-    const resolvedS3Key = s3Key || matchedAtt?.s3Key || '';
-    if (!resolvedS3Key) {
+    const attByS3Key = s3Key
+      ? existingDoc?.attachments?.find((a) => a.s3Key === s3Key)
+      : undefined;
+    const attByFileId = fileId
+      ? existingDoc?.attachments?.find((a) => a.fileId === fileId)
+      : undefined;
+
+    if (s3Key && fileId && attByFileId && attByFileId.s3Key && attByFileId.s3Key !== s3Key) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden - fileId does not match the provided s3Key');
+    }
+
+    const matchedAtt = s3Key ? attByS3Key : attByFileId;
+    const rawResolvedS3Key = String(s3Key || matchedAtt?.s3Key || '').trim();
+    if (!rawResolvedS3Key) {
       this.returnStatusCode = 400;
       throw new HandledError('s3Key is required for OCR');
     }
+    if (rawResolvedS3Key.includes('..') || rawResolvedS3Key.includes('\\')) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden - invalid OCR s3Key');
+    }
+    const resolvedS3Key = rawResolvedS3Key.replace(/^\/+/, '');
     const allowedPrefix = `documents/${STAGE}/`;
     const allowedReceiptsPrefix = `receipts/${STAGE}/`;
-    const matchesExistingAttachment = Boolean(matchedAtt && matchedAtt.s3Key === resolvedS3Key);
-    if (
-      !matchesExistingAttachment &&
-      !resolvedS3Key.startsWith(allowedPrefix) &&
-      !resolvedS3Key.startsWith(allowedReceiptsPrefix)
-    ) {
+    if (!resolvedS3Key.startsWith(allowedPrefix) && !resolvedS3Key.startsWith(allowedReceiptsPrefix)) {
       this.returnStatusCode = 403;
-      throw new HandledError('Forbidden - OCR key outside allowed stage folder');
+      throw new HandledError('Forbidden - invalid OCR s3Key prefix');
+    }
+    const matchesExistingAttachment = Boolean(matchedAtt && matchedAtt.s3Key === resolvedS3Key);
+
+    let matchesInboxAttachment = false;
+    if (!matchesExistingAttachment && inboxId && DDB_TABLES.documentInbox) {
+      const rawInbox = await ddb.get({ TableName: DDB_TABLES.documentInbox, Key: { id: inboxId } }).catch(() => null);
+      if (rawInbox && inboxItemContainsS3Key(rawInbox, resolvedS3Key)) {
+        matchesInboxAttachment = true;
+      }
     }
 
-    const ocrResult = await runDocumentAttachmentOcr({
-      bucket: S3_BUCKET_MEDIA,
-      s3Key: resolvedS3Key,
-      fileId: fileId || matchedAtt?.fileId,
-      fileName: fileName || matchedAtt?.fileName || matchedAtt?.name,
-      contentType: contentType || matchedAtt?.contentType,
-      existingOcrS3Key: matchedAtt?.ocrS3Key,
-      forceRefresh,
-      jobId,
-      // Keep well below API Gateway HTTP API's 30s integration timeout; client resumes with jobId
-      maxAsyncWaitMs: 12000
-    });
+    let matchesFiscalAttachment = false;
+    let matchedFiscalYear: number | undefined;
+    let matchedFiscalHasOcr = false;
+    if (!matchesExistingAttachment && !matchesInboxAttachment && fiscalReportId && DDB_TABLES.fiscalReports) {
+      const rawFiscal = await ddb
+        .get({ TableName: DDB_TABLES.fiscalReports, Key: { id: fiscalReportId } })
+        .catch(() => null);
+      if (rawFiscal && fiscalReportContainsS3Key(rawFiscal, resolvedS3Key)) {
+        matchesFiscalAttachment = true;
+        matchedFiscalYear = Number(rawFiscal.year) || undefined;
+        matchedFiscalHasOcr = Boolean(
+          (rawFiscal.reportAttachment?.s3Key === resolvedS3Key && rawFiscal.reportAttachment?.ocrS3Key) ||
+            (Array.isArray(rawFiscal.dailyReports) &&
+              rawFiscal.dailyReports.some(
+                (dr: any) => dr?.reportAttachment?.s3Key === resolvedS3Key && dr?.reportAttachment?.ocrS3Key
+              ))
+        );
+      }
+    }
+
+    let matchesSubledgerAttachment = false;
+    let matchedSubledgerYear: number | undefined;
+    let matchedSubledgerHasOcr = false;
+    if (
+      !matchesExistingAttachment &&
+      !matchesInboxAttachment &&
+      !matchesFiscalAttachment &&
+      subledgerId &&
+      DDB_TABLES.subledgers
+    ) {
+      const rawSubledger = await ddb
+        .get({ TableName: DDB_TABLES.subledgers, Key: { id: subledgerId } })
+        .catch(() => null);
+      if (rawSubledger && subledgerContainsS3Key(rawSubledger, resolvedS3Key)) {
+        matchesSubledgerAttachment = true;
+        matchedSubledgerYear = Number(rawSubledger.year) || undefined;
+        const subAtts = [
+          rawSubledger.delegationFormAttachment,
+          ...(rawSubledger.ticketAttachments || []),
+          ...(rawSubledger.otherReceipts || []),
+          ...(rawSubledger.attachments || []),
+          ...((rawSubledger.months || []).flatMap((m: any) => [
+            m?.plnStatementAttachment,
+            m?.eurStatementAttachment
+          ]))
+        ];
+        matchedSubledgerHasOcr = subAtts.some((a: any) => a?.s3Key === resolvedS3Key && a?.ocrS3Key);
+      }
+    }
+
+    const uploadedByCaller = Boolean(this.user?.userId && isS3KeyUploadedByUser(resolvedS3Key, STAGE, this.user.userId));
+    const isAdmin = Boolean(this.user?.isAdministrator);
+
+    if (
+      !matchesExistingAttachment &&
+      !matchesInboxAttachment &&
+      !matchesFiscalAttachment &&
+      !matchesSubledgerAttachment &&
+      !uploadedByCaller &&
+      !isAdmin
+    ) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden - OCR key must belong to a finance document, inbox item, fiscal report, subledger, or current user upload');
+    }
+
+    const hmacSecret = await getJwtSecret();
+    let verifiedJobId: string | undefined;
+    if (rawJobToken) {
+      const extracted = verifyOcrJobToken(rawJobToken, resolvedS3Key, hmacSecret);
+      if (!extracted) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - OCR jobId does not match the requested s3Key');
+      }
+      verifiedJobId = extracted;
+    }
+
+    if (existingDoc && matchedAtt && matchesExistingAttachment && (forceRefresh || !matchedAtt.ocrS3Key)) {
+      assertYearOpenForMutation(this.configurations, existingDoc.year, (s) => {
+        this.returnStatusCode = s;
+      });
+    } else if (matchesFiscalAttachment && matchedFiscalYear && (forceRefresh || !matchedFiscalHasOcr)) {
+      assertYearOpenForMutation(this.configurations, matchedFiscalYear, (s) => {
+        this.returnStatusCode = s;
+      });
+    } else if (matchesSubledgerAttachment && matchedSubledgerYear && (forceRefresh || !matchedSubledgerHasOcr)) {
+      assertYearOpenForMutation(this.configurations, matchedSubledgerYear, (s) => {
+        this.returnStatusCode = s;
+      });
+    }
+
+    let ocrResult: any;
+    try {
+      ocrResult = await runDocumentAttachmentOcr({
+        bucket: S3_BUCKET_MEDIA,
+        s3Key: resolvedS3Key,
+        fileId: fileId || matchedAtt?.fileId,
+        fileName: fileName || matchedAtt?.fileName || matchedAtt?.name,
+        contentType: contentType || matchedAtt?.contentType,
+        existingOcrS3Key: matchesExistingAttachment ? matchedAtt?.ocrS3Key : undefined,
+        forceRefresh,
+        jobId: verifiedJobId,
+        // Keep well below API Gateway HTTP API's 30s integration timeout; client resumes with signed jobId
+        maxAsyncWaitMs: 12000
+      });
+    } catch (err: any) {
+      await writeAuditLog(ddb, {
+        level: 'ERROR',
+        category: 'OCR',
+        action: 'DOCUMENT_OCR_FAILED',
+        summary: `OCR failed for ${fileName || matchedAtt?.fileName || resolvedS3Key}: ${String(err?.message || err).slice(0, 180)}`,
+        actor: this.user,
+        entityType: existingDoc ? 'DOCUMENT' : 'ATTACHMENT',
+        entityId: existingDoc?.id || resolvedS3Key,
+        event: this.event,
+        logsConfig: this.configurations?.logsConfig,
+        metadata: { forceRefresh }
+      });
+      throw err;
+    }
+
+    if (!ocrResult.inProgress && !ocrResult.fromCache) {
+      await writeAuditLog(ddb, {
+        level: 'INFO',
+        category: 'OCR',
+        action: 'DOCUMENT_OCR_COMPLETED',
+        summary: `OCR completed for ${fileName || matchedAtt?.fileName || resolvedS3Key}`,
+        actor: this.user,
+        entityType: existingDoc ? 'DOCUMENT' : 'ATTACHMENT',
+        entityId: existingDoc?.id || resolvedS3Key,
+        event: this.event,
+        logsConfig: this.configurations?.logsConfig,
+        metadata: { forceRefresh, tokenCount: Array.isArray(ocrResult.tokens) ? ocrResult.tokens.length : undefined }
+      });
+    }
+
+    if (ocrResult.inProgress && ocrResult.jobId) {
+      ocrResult.jobId = signOcrJobToken(ocrResult.jobId, resolvedS3Key, hmacSecret);
+    }
 
     if (
       !ocrResult.inProgress &&
       existingDoc &&
       matchedAtt &&
+      matchesExistingAttachment &&
       ocrResult.ocrS3Key &&
       matchedAtt.ocrS3Key !== ocrResult.ocrS3Key
     ) {
+      assertYearOpenForMutation(this.configurations, existingDoc.year, (s) => {
+        this.returnStatusCode = s;
+      });
       matchedAtt.ocrS3Key = ocrResult.ocrS3Key;
       existingDoc.updatedAt = new Date().toISOString();
       await ddb.put({ TableName: DDB_TABLES.documents, Item: existingDoc }).catch(() => {});
     }
 
     return ocrResult;
+  }
+
+  private async assertValidIncomingDocumentKeys(
+    doc: DocumentRecord,
+    existingDoc: DocumentRecord | null
+  ): Promise<void> {
+    const canAttachAnyStageKey = Boolean(this.user?.isAdministrator || this.user?.isManager);
+    const callerUserId = this.user?.userId || '';
+    let cachedInboxItems: any[] | null = null;
+    const inboxContainsKey = async (key: string): Promise<boolean> => {
+      if (!DDB_TABLES.documentInbox) return false;
+      const hintInboxId = String((this.body as any)?.inboxId || (this.body as any)?.sourceInboxId || '').trim();
+      if (hintInboxId) {
+        const hinted = await ddb
+          .get({ TableName: DDB_TABLES.documentInbox, Key: { id: hintInboxId } })
+          .catch(() => null);
+        if (hinted && inboxItemContainsS3Key(hinted, key)) return true;
+      }
+      if (!cachedInboxItems) {
+        cachedInboxItems = await ddb
+          .scan({ TableName: DDB_TABLES.documentInbox })
+          .catch(() => []);
+      }
+      return (cachedInboxItems || []).some((item) => inboxItemContainsS3Key(item, key));
+    };
+
+    const assertPrimaryKey = async (rawKey: string | undefined): Promise<string> => {
+      const trimmed = String(rawKey || '').trim();
+      if (!trimmed) return '';
+      if (trimmed.includes('..') || trimmed.includes('\\')) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - invalid attachment s3Key');
+      }
+      const key = trimmed.replace(/^\/+/, '');
+      if (existingDoc && (documentContainsS3Key(existingDoc, trimmed) || documentContainsS3Key(existingDoc, key))) {
+        return key;
+      }
+      if (!key.startsWith(`documents/${STAGE}/`)) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - invalid attachment s3Key');
+      }
+      const uploadedByCaller = Boolean(callerUserId && isS3KeyUploadedByUser(key, STAGE, callerUserId));
+      if (!canAttachAnyStageKey && !uploadedByCaller && !(await inboxContainsKey(key))) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - attachment key does not belong to the authenticated user or document inbox');
+      }
+      return key;
+    };
+
+    if (doc.ksefXmlS3Key) {
+      await assertPrimaryKey(doc.ksefXmlS3Key);
+    }
+
+    for (const att of doc.attachments || []) {
+      const cleanS3Key = await assertPrimaryKey(att?.s3Key);
+      const rawOcrKey = String(att?.ocrS3Key || '').trim();
+      if (!rawOcrKey) continue;
+      if (rawOcrKey.includes('..') || rawOcrKey.includes('\\')) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - invalid OCR cache s3Key');
+      }
+      const cleanOcrKey = rawOcrKey.replace(/^\/+/, '');
+      if (
+        existingDoc &&
+        (documentContainsS3Key(existingDoc, rawOcrKey) || documentContainsS3Key(existingDoc, cleanOcrKey))
+      ) {
+        continue;
+      }
+      const isExistingReceiptS3Key = Boolean(
+        cleanS3Key &&
+          cleanS3Key.startsWith(`receipts/${STAGE}/`) &&
+          existingDoc &&
+          documentContainsS3Key(existingDoc, cleanS3Key)
+      );
+      const allowedOcrPrefix =
+        cleanOcrKey.startsWith(`ocr-cache/documents/${STAGE}/`) ||
+        (isExistingReceiptS3Key && cleanOcrKey.startsWith(`ocr-cache/receipts/${STAGE}/`));
+      if (!allowedOcrPrefix) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - invalid OCR cache s3Key');
+      }
+      if (!cleanS3Key || cleanOcrKey !== buildOcrCacheKey(cleanS3Key)) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - OCR cache s3Key does not match attachment s3Key');
+      }
+    }
   }
 
   protected async putResource(): Promise<any> {
@@ -433,7 +685,9 @@ class AccountingDocumentsRC extends ResourceController {
       throw new HandledError(`Validation errors: ${errors.join('; ')}`);
     }
 
-    assertYearOpenForMutation(this.configurations, doc.year);
+    assertYearOpenForMutation(this.configurations, doc.year, (s) => {
+      this.returnStatusCode = s;
+    });
 
     const existing = await ddb.get({
       TableName: DDB_TABLES.documents,
@@ -441,8 +695,12 @@ class AccountingDocumentsRC extends ResourceController {
     }).catch(() => null);
     const existingDoc = existing ? new DocumentRecord(existing) : null;
     if (existingDoc?.year && existingDoc.year !== doc.year) {
-      assertYearOpenForMutation(this.configurations, existingDoc.year);
+      assertYearOpenForMutation(this.configurations, existingDoc.year, (s) => {
+        this.returnStatusCode = s;
+      });
     }
+
+    await this.assertValidIncomingDocumentKeys(doc, existingDoc);
 
     const manualRateOverride =
       Boolean(this.body?.manualExchangeRate) ||
@@ -534,10 +792,27 @@ class AccountingDocumentsRC extends ResourceController {
       });
     }
 
+    await logEntityChange(ddb, {
+      level: 'INFO',
+      category: 'DOCUMENTS',
+      action: existingDoc ? 'DOCUMENT_UPDATED' : 'DOCUMENT_CREATED',
+      summary: existingDoc
+        ? `Accounting document updated (${doc.invoiceNumber || doc.id})`
+        : `Accounting document created (${doc.invoiceNumber || doc.id})`,
+      actor: this.user,
+      entityType: 'DOCUMENT',
+      entityId: doc.id,
+      entityLabel: doc.invoiceNumber || doc.id,
+      before: existingDoc ? JSON.parse(JSON.stringify(existingDoc)) : undefined,
+      after: JSON.parse(JSON.stringify(doc)),
+      event: this.event,
+      logsConfig: this.configurations?.logsConfig
+    });
+
     await Promise.all([
-      syncDocumentToTransactions(ddb, DDB_TABLES, existingDoc, doc),
-      syncDocumentToAdvances(ddb, DDB_TABLES, existingDoc, doc),
-      syncDocumentToDelegations(ddb, DDB_TABLES, existingDoc, doc),
+      syncDocumentToTransactions(ddb, DDB_TABLES, existingDoc, doc, this.configurations),
+      syncDocumentToAdvances(ddb, DDB_TABLES, existingDoc, doc, this.configurations),
+      syncDocumentToDelegations(ddb, DDB_TABLES, existingDoc, doc, this.configurations),
       syncDocumentToCompensations(ddb, DDB_TABLES, existingDoc, doc, {
         configurations: this.configurations
       })
@@ -579,7 +854,9 @@ class AccountingDocumentsRC extends ResourceController {
     }).catch(() => null);
 
     if (existing?.year) {
-      assertYearOpenForMutation(this.configurations, existing.year);
+      assertYearOpenForMutation(this.configurations, existing.year, (s) => {
+        this.returnStatusCode = s;
+      });
     }
 
     if (existing) {
@@ -607,12 +884,30 @@ class AccountingDocumentsRC extends ResourceController {
       Key: { id }
     });
 
+    await writeAuditLog(ddb, {
+      level: 'WARN',
+      category: 'DOCUMENTS',
+      action: 'DOCUMENT_DELETED',
+      summary: `Accounting document deleted (${existing?.invoiceNumber || id})`,
+      actor: this.user,
+      entityType: 'DOCUMENT',
+      entityId: id,
+      entityLabel: existing?.invoiceNumber || id,
+      event: this.event,
+      logsConfig: this.configurations?.logsConfig,
+      metadata: {
+        year: existing?.year,
+        type: existing?.type,
+        ksefNumber: existing?.ksefNumber
+      }
+    });
+
     if (existing) {
       const deletedDoc = new DocumentRecord(existing);
       await Promise.all([
-        syncDocumentToTransactions(ddb, DDB_TABLES, deletedDoc, null),
-        syncDocumentToAdvances(ddb, DDB_TABLES, deletedDoc, null),
-        syncDocumentToDelegations(ddb, DDB_TABLES, deletedDoc, null)
+        syncDocumentToTransactions(ddb, DDB_TABLES, deletedDoc, null, this.configurations),
+        syncDocumentToAdvances(ddb, DDB_TABLES, deletedDoc, null, this.configurations),
+        syncDocumentToDelegations(ddb, DDB_TABLES, deletedDoc, null, this.configurations)
       ]);
       await invalidateBudgetExecutionCache(ddb, DDB_TABLES, this.getDocumentAffectedYears(deletedDoc));
     }

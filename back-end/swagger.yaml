@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: ESN Poland Finances app
-  version: 1.6.2
+  version: 1.7.0
   description: Serverless AWS CDK backend API for ESN Poland financial requests and management
   contact:
     name: Szymon Cichy
@@ -83,12 +83,18 @@ paths:
                       scope:
                         type: string
         302:
-          description: Redirect to front-end application with authentication token
+          description: Redirect to front-end application with authentication token in URL hash fragment
           headers:
             Location:
               schema:
                 type: string
-              description: Front-end redirect URL with JWT token query parameter
+              description: Front-end redirect URL with JWT token in URL hash fragment (#token=...)
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
+        503:
+          description: Identity or profile storage temporarily unavailable
     post:
       summary: Authenticate via OAuth authorization code or guest invitation token
       description: Exchanges PKCE authorization code or guest invitation token for signed JWT and user profile
@@ -111,14 +117,18 @@ paths:
                   description: Redirect URI
                 guestToken:
                   type: string
-                  description: Guest invitation ID
+                  description: One-time external guest invitation secret token (verified via SHA-256 hash)
       responses:
         200:
           $ref: '#/components/responses/LoginResponse'
         400:
           $ref: '#/components/responses/BadParameters'
+        401:
+          $ref: '#/components/responses/Unauthorized'
         403:
           $ref: '#/components/responses/Forbidden'
+        503:
+          description: Identity or profile storage temporarily unavailable
   /contributors:
     get:
       summary: Get cached repository contributors
@@ -137,7 +147,7 @@ paths:
           $ref: '#/components/responses/Configurations'
     put:
       summary: Edit the platform's configurations
-      description: Requires Administrator or granular configuration permissions (configurations.options, configurations.users, configurations.roles, rules.text, rules.update)
+      description: Requires Administrator or granular per-section configuration permissions (configurations.options, configurations.users, configurations.roles, configurations.guests, configurations.templates, configurations.exports, configurations.requests, configurations.finances, configurations.resources, rules.text, rules.update, home.text, home.notice). Modifying administratorsIds, managersIds, or ADMINISTRATOR/MANAGER automaticRoleAssignments is restricted strictly to Administrators.
       tags: [Configurations]
       security:
         - AuthFunction: []
@@ -150,6 +160,57 @@ paths:
       responses:
         200:
           $ref: '#/components/responses/Configurations'
+        400:
+          $ref: '#/components/responses/BadParameters'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
+    patch:
+      summary: Manage SES email templates and server-generated guest invitation tokens
+      description: Supports CREATE_GUEST_INVITATION, REGENERATE_GUEST_INVITATION_TOKEN, SEND_GUEST_INVITATION_EMAIL (requires Administrator or configurations.guests, non-auditor), GET_EMAIL_TEMPLATE (Administrator, Auditor, or configurations.templates; strictly read-only), and SET/RESET/RESET_ALL/TEST_EMAIL_TEMPLATE (Administrator or configurations.templates, non-auditor).
+      tags: [Configurations]
+      security:
+        - AuthFunction: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action:
+                  type: string
+                  enum:
+                    - CREATE_GUEST_INVITATION
+                    - REGENERATE_GUEST_INVITATION_TOKEN
+                    - SEND_GUEST_INVITATION_EMAIL
+                    - GET_EMAIL_TEMPLATE
+                    - SET_EMAIL_TEMPLATE
+                    - RESET_EMAIL_TEMPLATE
+                    - RESET_ALL_EMAIL_TEMPLATES
+                    - TEST_EMAIL_TEMPLATE
+                inviteId:
+                  type: string
+                guestToken:
+                  type: string
+                invitation:
+                  type: object
+                template:
+                  type: string
+                subject:
+                  type: string
+                content:
+                  type: string
+                message:
+                  type: string
+                lang:
+                  type: string
+                  enum: [pl, en]
+      responses:
+        200:
+          description: Action result (one-time guestToken returned on creation/regeneration)
         400:
           $ref: '#/components/responses/BadParameters'
         401:
@@ -396,8 +457,8 @@ paths:
         404:
           $ref: '#/components/responses/NotFound'
     patch:
-      summary: Update user profile preferences
-      description: Update user profile preferences such as disabled automatic email notification types. User can update their own profile; Administrator can update any profile.
+      summary: Update user profile preferences or revoke active sessions
+      description: Update user profile preferences (self or Administrator), manage custom notification email OTP verification (self / configurations.users), or revoke all active JWT sessions via action=REVOKE_SESSIONS (self or Administrator, including admin accounts).
       tags: [Users]
       security:
         - AuthFunction: []
@@ -408,6 +469,10 @@ paths:
             schema:
               type: object
               properties:
+                action:
+                  type: string
+                  enum: [REVOKE_SESSIONS]
+                  description: Sets tokensValidAfter on the user record to immediately invalidate all previously issued JWTs
                 disabledEmailNotifications:
                   type: array
                   items:
@@ -418,6 +483,27 @@ paths:
                   items:
                     type: string
                   example: ["REQUEST_SUBMITTED_REVIEWER"]
+                notificationEmailAction:
+                  type: string
+                  enum: [REQUEST_VERIFICATION, CONFIRM_VERIFICATION, CANCEL_VERIFICATION, RESET, UNBLOCK_EMAIL]
+                  description: Dedicated action to manage verified custom notification email override or SES bounce blocklist unblock
+                unblockTarget:
+                  type: string
+                  enum: [PRIMARY, NOTIFICATION]
+                  description: Target email address to remove from SES bounce blocklist for UNBLOCK_EMAIL (admin / configurations.users only)
+                notificationEmail:
+                  type: string
+                  format: email
+                  description: Target notification email address for REQUEST_VERIFICATION
+                  example: "personal@example.com"
+                code:
+                  type: string
+                  description: 6-digit OTP verification code for CONFIRM_VERIFICATION
+                  example: "482915"
+                language:
+                  type: string
+                  enum: [pl, en]
+                  description: Preferred language for the verification code email
                 sectionCode:
                   type: string
                   description: Chosen primary section code (must be from user's available sections)
@@ -440,33 +526,13 @@ paths:
                   description: User default payout bank accounts for PLN and EUR
                   properties:
                     pln:
-                      type: object
-                      properties:
-                        accountHolderName:
-                          type: string
-                        accountHolderAddress:
-                          type: string
-                        iban:
-                          type: string
-                        swiftBic:
-                          type: string
-                        accountType:
-                          type: string
-                          enum: [DOMESTIC, INTERNATIONAL]
+                      $ref: '#/components/schemas/UserBankAccount'
                     eur:
-                      type: object
-                      properties:
-                        accountHolderName:
-                          type: string
-                        accountHolderAddress:
-                          type: string
-                        iban:
-                          type: string
-                        swiftBic:
-                          type: string
-                        accountType:
-                          type: string
-                          enum: [DOMESTIC, INTERNATIONAL]
+                      $ref: '#/components/schemas/UserBankAccount'
+                    accounts:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/UserSavedBankAccount'
       responses:
         200:
           $ref: '#/components/responses/User'
@@ -537,7 +603,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
     post:
       summary: Get presigned S3 URL to upload an image or document
-      description: Generate a presigned S3 PUT URL for image or PDF document upload. Requires Administrator, configurations.options, or rules.update permission.
+      description: Generate a presigned S3 PUT URL for media upload. Blocked for read-only Auditor accounts. Private document uploads (type=document) are scoped to the caller's owner prefix and available to authenticated non-auditor users/guests; public_document and image uploads require Administrator, configurations.options, configurations.resources, or rules.update.
       tags: [Media]
       security:
         - AuthFunction: []
@@ -572,7 +638,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
     delete:
       summary: Delete an unreferenced private S3 upload (and its OCR cache)
-      description: Cleans up an uploaded private document/receipt object if it is not referenced by any record across all DynamoDB tables.
+      description: Cleans up an uploaded private document/receipt object if it is not referenced by any record across all DynamoDB tables. Blocked for read-only Auditor accounts; non-privileged users can only delete keys uploaded under their own owner prefix.
       tags: [Media]
       security:
         - AuthFunction: []
@@ -1283,6 +1349,20 @@ paths:
       responses:
         200:
           description: Fiscal report
+    delete:
+      summary: Delete fiscal report for a month
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          $ref: '#/components/responses/OperationCompleted'
+        400:
+          $ref: '#/components/responses/BadParameters'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
 
   /financial-subledgers:
     get:
@@ -1347,6 +1427,131 @@ paths:
         200:
           description: Deletion result
 
+  /logs:
+    get:
+      summary: Query append-only audit, security, and system logs
+      tags: [Configurations]
+      security:
+        - AuthFunction: []
+      parameters:
+        - in: query
+          name: from
+          schema:
+            type: string
+        - in: query
+          name: to
+          schema:
+            type: string
+        - in: query
+          name: category
+          schema:
+            type: string
+        - in: query
+          name: level
+          schema:
+            type: string
+            enum: [INFO, WARN, ERROR]
+        - in: query
+          name: action
+          schema:
+            type: string
+        - in: query
+          name: actorId
+          schema:
+            type: string
+        - in: query
+          name: entityType
+          schema:
+            type: string
+        - in: query
+          name: entityId
+          schema:
+            type: string
+        - in: query
+          name: search
+          schema:
+            type: string
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - in: query
+          name: cursor
+          schema:
+            type: string
+      responses:
+        200:
+          description: Paginated audit log records
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AuditLogRecord'
+                  nextCursor:
+                    type: string
+                    nullable: true
+                  hasMore:
+                    type: boolean
+        401:
+          description: Unauthorized
+        403:
+          description: Forbidden - requires configurations.logs permission
+
+  /logs/export:
+    get:
+      summary: Export filtered audit logs as CSV or JSON
+      tags: [Configurations]
+      security:
+        - AuthFunction: []
+      parameters:
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum: [csv, json]
+        - in: query
+          name: from
+          schema:
+            type: string
+        - in: query
+          name: to
+          schema:
+            type: string
+        - in: query
+          name: category
+          schema:
+            type: string
+        - in: query
+          name: level
+          schema:
+            type: string
+            enum: [INFO, WARN, ERROR]
+        - in: query
+          name: action
+          schema:
+            type: string
+        - in: query
+          name: actorId
+          schema:
+            type: string
+        - in: query
+          name: search
+          schema:
+            type: string
+      responses:
+        200:
+          description: Exported CSV or JSON payload
+        401:
+          description: Unauthorized
+        403:
+          description: Forbidden - requires configurations.logs permission
+
 components:
   securitySchemes:
     AuthFunction:
@@ -1363,6 +1568,94 @@ components:
           type: string
         html_url:
           type: string
+
+    LogsModuleConfigurations:
+      type: object
+      properties:
+        auditRetentionDays:
+          type: integer
+          minimum: 30
+          maximum: 3650
+          example: 730
+        securityRetentionDays:
+          type: integer
+          minimum: 7
+          maximum: 3650
+          example: 90
+        systemRetentionDays:
+          type: integer
+          minimum: 7
+          maximum: 3650
+          example: 90
+
+    AuditLogActor:
+      type: object
+      properties:
+        userId:
+          type: string
+        displayName:
+          type: string
+        nickname:
+          type: string
+        preferredUsername:
+          type: string
+        role:
+          type: string
+        isGuest:
+          type: boolean
+        sectionCode:
+          type: string
+
+    AuditLogFieldDiff:
+      type: object
+      properties:
+        field:
+          type: string
+        before: {}
+        after: {}
+        masked:
+          type: boolean
+
+    AuditLogRecord:
+      type: object
+      properties:
+        id:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        month:
+          type: string
+        level:
+          type: string
+          enum: [INFO, WARN, ERROR]
+        category:
+          type: string
+        action:
+          type: string
+        summary:
+          type: string
+        actor:
+          $ref: '#/components/schemas/AuditLogActor'
+        entityType:
+          type: string
+        entityId:
+          type: string
+        entityLabel:
+          type: string
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditLogFieldDiff'
+        metadata:
+          type: object
+          additionalProperties: true
+        clientSummary:
+          type: string
+        requestId:
+          type: string
+        expiresAt:
+          type: integer
         avatar_url:
           type: string
         contributions:
@@ -1440,7 +1733,122 @@ components:
           type: array
           items:
             type: string
-          example: ["National.treasurer:PL", "National.vicePresident:PL"]
+          example: ["PL:country-treasurer", "PL:country-vice_president"]
+
+    GuestInvitation:
+      type: object
+      description: Guest invitation record (server-side tokenHash is stored only in DynamoDB and never returned by API responses)
+      required:
+        - id
+        - guestName
+        - guestEmail
+        - purpose
+        - createdAt
+        - expiresAt
+        - createdBy
+        - status
+      properties:
+        id:
+          type: string
+          example: inv_1234567890
+        guestName:
+          type: string
+          example: External Speaker
+        guestEmail:
+          type: string
+          format: email
+          example: guest@example.com
+        purpose:
+          type: string
+          example: National Assembly Keynote Travel
+        position:
+          type: string
+          example: External Trainer
+        allowedRequestTypes:
+          type: array
+          items:
+            type: string
+            enum:
+              - INVOICE_TO_PAY
+              - INVOICE_REIMBURSEMENT
+              - ADVANCE_PAYMENT
+              - DELEGATION_SETTLEMENT
+        defaultSourceOfFunding:
+          type: string
+        maxAmount:
+          type: number
+          example: 500
+        instructions:
+          $ref: '#/components/schemas/LocalizedText'
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+        status:
+          type: string
+          enum: [ACTIVE, USED, EXPIRED, REVOKED]
+        isMultiUse:
+          type: boolean
+        tokenRotatedAt:
+          type: string
+          format: date-time
+        lastEmailSentAt:
+          type: string
+          format: date-time
+        submittedRequestId:
+          type: string
+        submittedAt:
+          type: string
+          format: date-time
+        lastAccessedAt:
+          type: string
+          format: date-time
+
+    UserBankAccount:
+      type: object
+      properties:
+        accountHolderName:
+          type: string
+        accountHolderAddress:
+          type: string
+        iban:
+          type: string
+        swiftBic:
+          type: string
+        accountType:
+          type: string
+          enum: [DOMESTIC, INTERNATIONAL]
+
+    UserSavedBankAccount:
+      type: object
+      required:
+        - id
+        - currency
+      properties:
+        id:
+          type: string
+        currency:
+          type: string
+          enum: [PLN, EUR]
+        label:
+          type: string
+        isDefault:
+          type: boolean
+        accountHolderName:
+          type: string
+        accountHolderAddress:
+          type: string
+        iban:
+          type: string
+        swiftBic:
+          type: string
+        accountType:
+          type: string
+          enum: [DOMESTIC, INTERNATIONAL]
 
     Configurations:
       type: object
@@ -1476,6 +1884,10 @@ components:
         timezone:
           type: string
           example: Europe/Warsaw
+        usersOriginDisplay:
+          type: string
+          enum: [country, section, both]
+          example: both
         configurationPageSectionsOrder:
           type: array
           items:
@@ -1486,8 +1898,126 @@ components:
               - ROLES
               - RESOURCES
               - TEMPLATES
+              - EXPORTS
+              - REQUESTS
+              - FINANCES
+              - SECTION_PORTAL
+              - BUDGET_PORTAL
               - OPTIONS
-          example: ["GUESTS", "USERS", "ROLES", "RESOURCES", "TEMPLATES", "OPTIONS"]
+          example: ["GUESTS", "USERS", "ROLES", "RESOURCES", "TEMPLATES", "EXPORTS", "REQUESTS", "FINANCES", "SECTION_PORTAL", "BUDGET_PORTAL", "OPTIONS"]
+        financesPageSectionsOrder:
+          type: array
+          items:
+            type: string
+            enum:
+              - SUMMARY
+              - BUDGET
+              - LINKS
+              - DOCUMENTS
+              - TRANSACTIONS
+              - FISCAL
+              - SUB_BUDGETS
+              - ADVANCES
+              - DELEGATIONS
+              - SECTIONS
+              - INTERNAL
+              - DEPOSITS
+        requestsConfig:
+          type: object
+          properties:
+            maxDocumentsPerRequest:
+              type: integer
+              example: 30
+            maxFinancialAmount:
+              type: number
+              example: 10000000
+        financesConfig:
+          type: object
+          properties:
+            budgetExecutionCalculationMode:
+              type: string
+              enum: [NET, GROSS]
+            numberDisplayFormat:
+              type: string
+              enum: [STANDARD, ACCOUNTING]
+            defaultDiemsBudgetLineCode:
+              type: string
+            firstYear:
+              type: integer
+            csvImportScheme:
+              type: string
+              example: ERSTE_BANK_POLSKA
+            bankAccounts:
+              type: object
+              properties:
+                primaryPlnIban:
+                  type: string
+                primaryEurIban:
+                  type: string
+                swiftBic:
+                  type: string
+            budgetOrganisationName:
+              $ref: '#/components/schemas/LocalizedText'
+            defaultDocumentEntityName:
+              type: string
+            defaultDocumentEntityNip:
+              type: string
+            hideAndProtectDefaultDocumentEntity:
+              type: boolean
+            overdueReminderGraceDays:
+              type: integer
+            overdueReminderTemplate:
+              type: string
+            overdueReminderSnippets:
+              type: object
+              additionalProperties:
+                type: string
+            closedYears:
+              type: object
+              additionalProperties:
+                type: object
+                properties:
+                  year:
+                    type: integer
+                  isClosed:
+                    type: boolean
+                  closedAt:
+                    type: string
+                    format: date-time
+                  closedBy:
+                    type: string
+                  financialStatementAttachments:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AttachmentFile'
+                  resolutionAttachments:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AttachmentFile'
+        sectionPortalConfig:
+          type: object
+          properties:
+            enabled:
+              type: boolean
+            allowedSectionRoles:
+              type: array
+              items:
+                type: string
+            customSectionRolePatterns:
+              type: array
+              items:
+                type: string
+        budgetPortalConfig:
+          type: object
+          properties:
+            enabled:
+              type: boolean
+            showInactiveSubBudgets:
+              type: boolean
+            globalViewerRolePatterns:
+              type: array
+              items:
+                type: string
         administratorsIds:
           type: array
           items:
@@ -1533,18 +2063,120 @@ components:
           type: string
           description: Date of the resolution adopting this document revision (YYYY-MM-DD)
           example: "2026-09-21"
+        delegationSettlementSheetURL:
+          type: string
+        delegationInstructionsURL:
+          type: string
+        guestAccessEnabled:
+          type: boolean
+        guestAccessAllowedRequestTypes:
+          type: array
+          items:
+            type: string
+            enum:
+              - INVOICE_TO_PAY
+              - INVOICE_REIMBURSEMENT
+              - ADVANCE_PAYMENT
+              - DELEGATION_SETTLEMENT
+        guestAccessDefaultExpirationDays:
+          type: integer
+        guestAccessInstructions:
+          $ref: '#/components/schemas/LocalizedText'
+        guestAccessRequirePurpose:
+          type: boolean
+        guestInvitations:
+          type: array
+          items:
+            $ref: '#/components/schemas/GuestInvitation'
         appLocked:
           type: boolean
           description: Whether the application is temporarily locked to disable logins
           example: false
+        appLockedAt:
+          type: string
+          format: date-time
+          description: ISO timestamp when the application was locked
         appLockMessage:
           $ref: '#/components/schemas/LocalizedText'
+        oauthRoleOptions:
+          type: array
+          items:
+            type: string
+        forcedLanguage:
+          type: string
+          example: ALL
+        numberFormatMode:
+          type: string
+          enum: [MATCH_LANGUAGE, pl, en]
+        dateFormat:
+          type: string
+          enum: [DD.MM.YYYY, YYYY-MM-DD, DD/MM/YYYY]
+        maxFileUploadSizeMB:
+          type: integer
         threadRequestEmails:
           type: boolean
           description: Whether financial request email notifications are grouped into a single unified thread
           example: false
         threadRequestEmailsSubject:
           $ref: '#/components/schemas/LocalizedText'
+        termsOfServiceURL:
+          type: string
+        privacyPolicyURL:
+          type: string
+        csvExportSettings:
+          type: object
+          properties:
+            delimiter:
+              type: string
+              enum: [";", ",", "\t"]
+            includeBom:
+              type: boolean
+            dateFormat:
+              type: string
+              enum: [YYYY-MM-DD, DD.MM.YYYY, DD/MM/YYYY]
+            decimalSeparator:
+              type: string
+              enum: [",", "."]
+            booleanFormat:
+              type: string
+              enum: [TRUE_FALSE, 1_0]
+            columns:
+              type: array
+              items:
+                type: object
+        bankExportSettings:
+          type: object
+          properties:
+            senderAccountNumber:
+              type: string
+            templateVersion:
+              type: string
+            packageType:
+              type: string
+            transferType:
+              type: string
+              enum: ["1", "6", "8"]
+            grouping:
+              type: string
+              enum: [PER_DOCUMENT, PER_REQUEST]
+            includeAddress:
+              type: boolean
+            includeExecutionDate:
+              type: boolean
+            reimbursementTitleTemplate:
+              type: string
+            reimbursementMultipleTitleTemplate:
+              type: string
+            invoiceToPayTitleTemplate:
+              type: string
+            advanceTitleTemplate:
+              type: string
+            delegationTitleTemplate:
+              type: string
+            detectUnresolvedPlaceholders:
+              type: boolean
+            unresolvedPlaceholderTag:
+              type: string
 
     RoleAssignmentSource:
       type: object
@@ -1557,7 +2189,7 @@ components:
           example: MANAGER
         matchedExtendedRole:
           type: string
-          example: National.treasurer:PL
+          example: PL:country-treasurer
 
     User:
       type: object
@@ -1568,9 +2200,50 @@ components:
         userId:
           type: string
           example: john.doe
+        nickname:
+          type: string
+          example: john.doe
+        preferredUsername:
+          type: string
+          example: john.doe
         email:
           type: string
           example: john.doe@esn.pl
+        notificationEmail:
+          type: string
+          format: email
+          description: Verified custom email address overriding ESN Accounts email for system notifications
+          example: john.personal@example.com
+        notificationEmailVerifiedAt:
+          type: string
+          format: date-time
+          description: Timestamp when notificationEmail was verified
+        pendingNotificationEmail:
+          type: string
+          format: email
+          description: Pending notification email awaiting OTP verification (returned only for the user's own profile)
+        pendingNotificationEmailExpiresAt:
+          type: string
+          format: date-time
+          description: Expiration timestamp of the active OTP verification challenge (self only)
+        pendingNotificationEmailResendAvailableAt:
+          type: string
+          format: date-time
+          description: Earliest timestamp when a new OTP code can be sent (self only)
+        emailBlocked:
+          type: boolean
+          description: Whether the user's primary ESN Accounts email is currently on the SES bounce blocklist
+        emailBlockedUntil:
+          type: string
+          format: date-time
+          description: Expiration timestamp of the SES bounce blocklist entry for the primary email
+        notificationEmailBlocked:
+          type: boolean
+          description: Whether the user's custom notificationEmail is currently on the SES bounce blocklist
+        notificationEmailBlockedUntil:
+          type: string
+          format: date-time
+          description: Expiration timestamp of the SES bounce blocklist entry for the custom notificationEmail
         firstName:
           type: string
           example: John
@@ -1624,19 +2297,48 @@ components:
           type: array
           items:
             type: string
-          example: ["National.treasurer:PL"]
+          example: ["PL:country-treasurer"]
         lastLoginAt:
           type: string
           format: date-time
         lastAccessedAt:
           type: string
           format: date-time
+        tokensValidAfter:
+          type: string
+          format: date-time
+          description: ISO timestamp before which issued JWTs for this user are considered revoked
         isAdministrator:
+          type: boolean
+          example: false
+        isManager:
+          type: boolean
+          example: false
+        isAuditor:
           type: boolean
           example: false
         canManageFinances:
           type: boolean
           example: true
+        isGuest:
+          type: boolean
+          example: false
+        guestInvitationId:
+          type: string
+        guestPurpose:
+          type: string
+        guestPosition:
+          type: string
+        guestDefaultSourceOfFunding:
+          type: string
+        guestAllowedRequestTypes:
+          type: array
+          items:
+            type: string
+        guestMaxAmount:
+          type: number
+        guestInstructions:
+          $ref: '#/components/schemas/LocalizedText'
         primarySectionChosen:
           type: boolean
           example: true
@@ -1678,33 +2380,13 @@ components:
           description: User default payout bank accounts for PLN and EUR
           properties:
             pln:
-              type: object
-              properties:
-                accountHolderName:
-                  type: string
-                accountHolderAddress:
-                  type: string
-                iban:
-                  type: string
-                swiftBic:
-                  type: string
-                accountType:
-                  type: string
-                  enum: [DOMESTIC, INTERNATIONAL]
+              $ref: '#/components/schemas/UserBankAccount'
             eur:
-              type: object
-              properties:
-                accountHolderName:
-                  type: string
-                accountHolderAddress:
-                  type: string
-                iban:
-                  type: string
-                swiftBic:
-                  type: string
-                accountType:
-                  type: string
-                  enum: [DOMESTIC, INTERNATIONAL]
+              $ref: '#/components/schemas/UserBankAccount'
+            accounts:
+              type: array
+              items:
+                $ref: '#/components/schemas/UserSavedBankAccount'
 
     AttachmentFile:
       type: object
@@ -1730,6 +2412,9 @@ components:
         s3Key:
           type: string
           example: attachments/2026/f8d9c2e0-1234-5678-9abc-def012345678.pdf
+        ocrS3Key:
+          type: string
+          example: ocr-cache/documents/dev/invoice_123.pdf.ocr.json
         url:
           type: string
           example: https://media.finances.esn-poland.link/attachments/2026/invoice_123.pdf
@@ -1772,6 +2457,10 @@ components:
           type: string
           format: date
           example: "2026-09-16"
+        payoutPaidOn:
+          type: string
+          format: date
+          example: "2026-09-20"
         bankAccountDetails:
           type: string
           example: 00 0000 0000 0000 0000 0000 0000
@@ -1792,6 +2481,26 @@ components:
           $ref: '#/components/schemas/AttachmentFile'
         proofOfPaymentAttachment:
           $ref: '#/components/schemas/AttachmentFile'
+        proofOfPaymentAttachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttachmentFile'
+        hasDifferentSaleDate:
+          type: boolean
+        saleDate:
+          type: string
+          format: date
+        originalCurrency:
+          type: string
+        originalAmount:
+          type: number
+        originalVatAmount:
+          type: number
+        exchangeRate:
+          type: number
+        exchangeDate:
+          type: string
+          format: date
 
     StatusHistoryEntry:
       type: object
@@ -1846,6 +2555,12 @@ components:
         userId:
           type: string
           example: john.doe
+        userNickname:
+          type: string
+          example: john.doe
+        userPreferredUsername:
+          type: string
+          example: john.doe
         userDisplayName:
           type: string
           example: John Doe
@@ -1867,11 +2582,17 @@ components:
         threadEmailSubject:
           type: string
           example: Wniosek finansowy 1/2026
+        isGuest:
+          type: boolean
+        guestInvitationId:
+          type: string
+        guestPurpose:
+          type: string
         extendedRoles:
           type: array
           items:
             type: string
-          example: ["National.treasurer:PL"]
+          example: ["PL:country-treasurer"]
         position:
           type: string
           example: National Treasurer
@@ -1917,6 +2638,8 @@ components:
         explanationAndBudget:
           type: string
           example: Budget breakdown for local council workshop
+        delegationTotalAmount:
+          type: number
         delegationFormAttachment:
           $ref: '#/components/schemas/AttachmentFile'
         ticketAttachments:
@@ -1944,6 +2667,18 @@ components:
         swiftBic:
           type: string
           example: BPKOAND
+        paymentConfirmationAttachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttachmentFile'
+        accountHolderNameEUR:
+          type: string
+        accountHolderAddressEUR:
+          type: string
+        ibanEUR:
+          type: string
+        swiftBicEUR:
+          type: string
         additionalRemarks:
           type: string
         adminRemarks:
@@ -2006,6 +2741,8 @@ components:
           type: number
         explanationAndBudget:
           type: string
+        delegationTotalAmount:
+          type: number
         delegationFormAttachment:
           $ref: '#/components/schemas/AttachmentFile'
         ticketAttachments:
@@ -2028,6 +2765,14 @@ components:
           type: string
           example: PL00000000000000000000000000
         swiftBic:
+          type: string
+        accountHolderNameEUR:
+          type: string
+        accountHolderAddressEUR:
+          type: string
+        ibanEUR:
+          type: string
+        swiftBicEUR:
           type: string
         additionalRemarks:
           type: string
@@ -2078,6 +2823,8 @@ components:
           type: number
         explanationAndBudget:
           type: string
+        delegationTotalAmount:
+          type: number
         delegationFormAttachment:
           $ref: '#/components/schemas/AttachmentFile'
         ticketAttachments:
@@ -2092,6 +2839,10 @@ components:
           type: string
         paymentConfirmationAttachment:
           $ref: '#/components/schemas/AttachmentFile'
+        paymentConfirmationAttachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttachmentFile'
         accountHolderName:
           type: string
         accountHolderAddress:
@@ -2099,6 +2850,14 @@ components:
         iban:
           type: string
         swiftBic:
+          type: string
+        accountHolderNameEUR:
+          type: string
+        accountHolderAddressEUR:
+          type: string
+        ibanEUR:
+          type: string
+        swiftBicEUR:
           type: string
         additionalRemarks:
           type: string
@@ -2131,6 +2890,9 @@ components:
           type: string
           description: Public CDN URL for accessing the uploaded asset
           example: https://media.finances.esn-poland.link/documents/dev/Regulamin_Finansowy_2026_c8542f27.pdf
+        getUrl:
+          type: string
+          description: Presigned S3 GET URL for previewing private document uploads
 
     LoginResponse:
       type: object

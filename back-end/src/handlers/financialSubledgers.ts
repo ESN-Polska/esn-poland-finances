@@ -34,7 +34,9 @@ import {
   buildPortalTabAccessSummary,
   canPreviewAllAssignedContexts,
   filterAccessiblePortalMeetings,
+  isSubBudgetVisibleInPortal,
   resolveAccessibleSections,
+  resolveViewerHandlesToUserIds,
   userHasSectionAccess,
   userHasSubBudgetAccess
 } from '../services/assignedBudgetsAccess';
@@ -64,9 +66,11 @@ import {
   syncDelegationToTransaction,
   unlinkDeletedDelegationFromDocuments
 } from '../services/financesSync';
-import { cleanupRemovedAttachmentsFromS3 } from '../services/attachmentCleanup';
+import { cleanupRemovedAttachmentsFromS3, isS3KeyUploadedByUser, subledgerContainsS3Key } from '../services/attachmentCleanup';
+import { buildOcrCacheKey } from '../services/documentOcrService';
 import { signS3GetUrl } from '../services/s3SignedUrls';
 import { querySubledgersByType } from '../utils/ddbHelpers';
+import { logEntityChange, writeAuditLog } from '../services/auditLogService';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
@@ -80,7 +84,8 @@ const DDB_TABLES = {
   transactions: process.env.DDB_TABLE_cashflow_transactions || `${PROJECT}-${STAGE}-cashflow_transactions`,
   budgets: process.env.DDB_TABLE_annual_budgets || `${PROJECT}-${STAGE}-annual_budgets`,
   fiscalReports: process.env.DDB_TABLE_fiscal_reports || `${PROJECT}-${STAGE}-fiscal_reports`,
-  configurations: process.env.DDB_TABLE_configurations
+  configurations: process.env.DDB_TABLE_configurations,
+  users: process.env.DDB_TABLE_users
 };
 
 const ddb = new DynamoDB();
@@ -162,6 +167,7 @@ class FinancialSubledgersRC extends ResourceController {
       this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
       this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
       this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+      this.user.hasPermission(AppPermission.FINANCES.EXPORT) ||
       this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS)
     );
   }
@@ -259,10 +265,18 @@ class FinancialSubledgersRC extends ResourceController {
   private async computeSummaryCounters(year: number): Promise<SummaryCountersResponse> {
     const todayIso = getWarsawTodayIso();
     const isGrossMode = this.configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
-    const canDocs = Boolean(
+    const canTxs = Boolean(
       this.user &&
-        (this.hasFullDocumentView() || hasAnyFinancesReadPermission(this.user))
+        (this.user.isAdministrator ||
+          this.user.isManager ||
+          this.user.isAuditor ||
+          this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
+          this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
+          this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+          this.user.hasPermission(AppPermission.FINANCES.EXPORT) ||
+          this.user.hasPermission(AppPermission.FINANCES.TRANSACTIONS))
     );
+    const canDocs = this.hasFullDocumentView();
     const fullDocView = this.hasFullDocumentView();
     const canAdvances = Boolean(
       this.user &&
@@ -272,19 +286,22 @@ class FinancialSubledgersRC extends ResourceController {
           this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
           this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
           this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+          this.user.hasPermission(AppPermission.FINANCES.EXPORT) ||
           this.user.hasPermission(AppPermission.FINANCES.ADVANCES))
     );
 
     const [rawTxs, rawDocs, rawAdvances] = await Promise.all([
-      ddb
-        .query({
-          TableName: DDB_TABLES.transactions,
-          IndexName: 'byYear',
-          KeyConditionExpression: '#yr = :year',
-          ExpressionAttributeNames: { '#yr': 'year' },
-          ExpressionAttributeValues: { ':year': year }
-        })
-        .catch(() => []),
+      canTxs
+        ? ddb
+            .query({
+              TableName: DDB_TABLES.transactions,
+              IndexName: 'byYear',
+              KeyConditionExpression: '#yr = :year',
+              ExpressionAttributeNames: { '#yr': 'year' },
+              ExpressionAttributeValues: { ':year': year }
+            })
+            .catch(() => [])
+        : Promise.resolve([]),
       canDocs
         ? ddb
             .query({
@@ -879,7 +896,11 @@ class FinancialSubledgersRC extends ResourceController {
         throw new HandledError('Sub-budget not found');
       }
       const meeting = new MeetingRecord(rawMeeting);
-      if (!allowPreviewAll && !userHasSubBudgetAccess(user, meeting, this.configurations)) {
+      if (
+        !allowPreviewAll &&
+        (!isSubBudgetVisibleInPortal(meeting, this.configurations) ||
+          !userHasSubBudgetAccess(user, meeting, this.configurations))
+      ) {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden - no access to this sub-budget');
       }
@@ -1296,10 +1317,16 @@ class FinancialSubledgersRC extends ResourceController {
       }
     }
 
+    const isClosedYearRecord = (yr: unknown): boolean => {
+      const y = Number(yr);
+      return Number.isFinite(y) && y > 0 && Boolean(this.configurations?.isYearClosed?.(y));
+    };
+
     const profileDeletes: string[] = [];
     const subledgerPuts: any[] = [];
     for (const item of allSubledgers || []) {
       if (!item?.id) continue;
+      if (item.subledgerType !== 'section_profile' && isClosedYearRecord(item.year)) continue;
       if (item.subledgerType === 'section_profile') {
         const matchesProfile =
           item.id === oldProfileId ||
@@ -1361,6 +1388,7 @@ class FinancialSubledgersRC extends ResourceController {
     const docPuts: any[] = [];
     for (const doc of allDocs || []) {
       if (!doc?.id || !Array.isArray(doc.codeAllocations)) continue;
+      if (isClosedYearRecord(doc.year)) continue;
       let docChanged = false;
       for (const alloc of doc.codeAllocations) {
         if (!alloc || (alloc.linkedCodeType && alloc.linkedCodeType !== 'SECTION_CODE')) continue;
@@ -1377,6 +1405,7 @@ class FinancialSubledgersRC extends ResourceController {
     const txPuts: any[] = [];
     for (const tx of allTxs || []) {
       if (!tx?.id) continue;
+      if (isClosedYearRecord(tx.year)) continue;
       let txChanged = this.replaceMatchingCodes(tx, ['directBudgetCode', 'directBudgetLineCode'], oldLower, newCode);
       if (Array.isArray(tx.directCodeSplits)) {
         for (const sp of tx.directCodeSplits) {
@@ -1405,6 +1434,7 @@ class FinancialSubledgersRC extends ResourceController {
     const fiscalPuts: any[] = [];
     for (const rep of allFiscal || []) {
       if (!rep?.id || !Array.isArray(rep.dailyReports)) continue;
+      if (isClosedYearRecord(rep.year)) continue;
       let repChanged = false;
       for (const dr of rep.dailyReports) {
         if (!dr) continue;
@@ -1445,6 +1475,68 @@ class FinancialSubledgersRC extends ResourceController {
     ]);
   }
 
+  private assertValidIncomingSubledgerKeys(record: any, existing?: any): void {
+    if (!record || typeof record !== 'object') return;
+    const allowAnyManagedKey = Boolean(this.user?.isAdministrator || this.user?.isManager);
+    const allowedPrefix = `documents/${STAGE}/`;
+
+    const validateAttachment = (att: any) => {
+      if (!att || typeof att !== 'object') return;
+      const rawKey = String(att.s3Key || '').trim();
+      const cleanS3Key = rawKey.replace(/^\/+/, '');
+      if (rawKey) {
+        if (rawKey.includes('..') || rawKey.includes('\\')) {
+          this.returnStatusCode = 403;
+          throw new HandledError('Forbidden - invalid attachment s3Key');
+        }
+        const alreadyOnExisting =
+          Boolean(existing) &&
+          (subledgerContainsS3Key(existing, rawKey) || subledgerContainsS3Key(existing, cleanS3Key));
+        if (!alreadyOnExisting) {
+          if (!cleanS3Key.startsWith(allowedPrefix)) {
+            this.returnStatusCode = 403;
+            throw new HandledError('Forbidden - invalid attachment s3Key prefix');
+          }
+          if (!allowAnyManagedKey && !isS3KeyUploadedByUser(cleanS3Key, STAGE, this.user?.userId || '')) {
+            this.returnStatusCode = 403;
+            throw new HandledError('Forbidden - attachment s3Key does not belong to caller');
+          }
+        }
+      }
+
+      const rawOcrKey = String(att.ocrS3Key || '').trim();
+      if (rawOcrKey) {
+        if (rawOcrKey.includes('..') || rawOcrKey.includes('\\')) {
+          this.returnStatusCode = 403;
+          throw new HandledError('Forbidden - invalid OCR cache s3Key');
+        }
+        const cleanOcrKey = rawOcrKey.replace(/^\/+/, '');
+        const alreadyOnExisting =
+          Boolean(existing) &&
+          (subledgerContainsS3Key(existing, rawOcrKey) || subledgerContainsS3Key(existing, cleanOcrKey));
+        if (!alreadyOnExisting) {
+          if (!cleanOcrKey.startsWith(`ocr-cache/documents/${STAGE}/`)) {
+            this.returnStatusCode = 403;
+            throw new HandledError('Forbidden - invalid OCR cache s3Key');
+          }
+          if (!cleanS3Key || cleanOcrKey !== buildOcrCacheKey(cleanS3Key)) {
+            this.returnStatusCode = 403;
+            throw new HandledError('Forbidden - OCR cache s3Key does not match attachment s3Key');
+          }
+        }
+      }
+    };
+
+    validateAttachment(record.delegationFormAttachment);
+    for (const att of record.ticketAttachments || []) validateAttachment(att);
+    for (const att of record.otherReceipts || []) validateAttachment(att);
+    for (const att of record.attachments || []) validateAttachment(att);
+    for (const m of record.months || []) {
+      validateAttachment(m?.plnStatementAttachment);
+      validateAttachment(m?.eurStatementAttachment);
+    }
+  }
+
   protected async putResource(): Promise<any> {
     this.assertWriteAccess();
     const record = this.body;
@@ -1472,10 +1564,16 @@ class FinancialSubledgersRC extends ResourceController {
       ? await ddb.get({ TableName: DDB_TABLES.subledgers, Key: { id: record.id } }).catch(() => null)
       : null;
 
+    this.assertValidIncomingSubledgerKeys(record, existing);
+
     if (record.subledgerType !== 'section_profile') {
-      assertYearOpenForMutation(this.configurations, Number(record.year || existing?.year));
+      assertYearOpenForMutation(this.configurations, Number(record.year || existing?.year), (s) => {
+        this.returnStatusCode = s;
+      });
       if (existing?.year && record.year && Number(existing.year) !== Number(record.year)) {
-        assertYearOpenForMutation(this.configurations, Number(existing.year));
+        assertYearOpenForMutation(this.configurations, Number(existing.year), (s) => {
+          this.returnStatusCode = s;
+        });
       }
     }
 
@@ -1573,7 +1671,7 @@ class FinancialSubledgersRC extends ResourceController {
         TableName: DDB_TABLES.subledgers,
         Item: plainDel
       });
-      await syncDelegationToTransaction(ddb, DDB_TABLES, prevDel, del);
+      await syncDelegationToTransaction(ddb, DDB_TABLES, prevDel, del, this.configurations);
       const delYear = Number(plainDel.year);
       const prevDelYear = Number(prevDel?.year);
       await invalidateBudgetExecutionCache(ddb, DDB_TABLES, [
@@ -1616,7 +1714,8 @@ class FinancialSubledgersRC extends ResourceController {
         ddb,
         DDB_TABLES,
         existing && existing.subledgerType === 'advances' ? new AdvanceRecord(existing) : null,
-        new AdvanceRecord(itemToSave)
+        new AdvanceRecord(itemToSave),
+        this.configurations
       );
       const advYear = Number(itemToSave.year);
       const prevAdvYear = Number(existing?.year);
@@ -1795,7 +1894,21 @@ class FinancialSubledgersRC extends ResourceController {
       }
 
       if (meetingObj.viewerUsernames && meetingObj.viewerUsernames.length > 0) {
-        record.viewerUsernames = meetingObj.viewerUsernames;
+        let resolvedViewers = meetingObj.viewerUsernames;
+        if (DDB_TABLES.users) {
+          try {
+            const rawUsers = await ddb.scan({
+              TableName: DDB_TABLES.users,
+              ProjectionExpression: 'userId, nickname, preferredUsername, isGuest'
+            });
+            if (Array.isArray(rawUsers) && rawUsers.length > 0) {
+              resolvedViewers = resolveViewerHandlesToUserIds(meetingObj.viewerUsernames, rawUsers);
+            }
+          } catch (err) {
+            console.warn('Failed to resolve sub-budget viewer handles to userIds, keeping provided values', err);
+          }
+        }
+        record.viewerUsernames = resolvedViewers;
       } else {
         delete record.viewerUsernames;
       }
@@ -1811,6 +1924,24 @@ class FinancialSubledgersRC extends ResourceController {
     await ddb.put({
       TableName: DDB_TABLES.subledgers,
       Item: record
+    });
+
+    await logEntityChange(ddb, {
+      level: 'INFO',
+      category: 'SUBLEDGERS',
+      action: existing ? 'SUBLEDGER_UPDATED' : 'SUBLEDGER_CREATED',
+      summary: existing
+        ? `Sub-ledger (${record.subledgerType}) updated: ${record.name || record.title || record.code || record.id}`
+        : `Sub-ledger (${record.subledgerType}) created: ${record.name || record.title || record.code || record.id}`,
+      actor: this.user,
+      entityType: 'SUBLEDGER',
+      entityId: record.id,
+      entityLabel: record.name || record.title || record.code || record.id,
+      before: existing ? JSON.parse(JSON.stringify(existing)) : undefined,
+      after: JSON.parse(JSON.stringify(record)),
+      event: this.event,
+      logsConfig: this.configurations?.logsConfig,
+      metadata: { subledgerType: record.subledgerType, year: record.year }
     });
 
     if (record.subledgerType === 'deposits') {
@@ -1853,7 +1984,8 @@ class FinancialSubledgersRC extends ResourceController {
           tables: DDB_TABLES,
           year: Number(record.year),
           renames,
-          excludeMeetingId: record.id
+          excludeMeetingId: record.id,
+          configurations: this.configurations
         });
       }
       const meetingYr = Number(record.year);
@@ -1910,7 +2042,9 @@ class FinancialSubledgersRC extends ResourceController {
     }).catch(() => null);
 
     if (existing && existing.subledgerType !== 'section_profile') {
-      assertYearOpenForMutation(this.configurations, Number(existing.year));
+      assertYearOpenForMutation(this.configurations, Number(existing.year), (s) => {
+        this.returnStatusCode = s;
+      });
     }
 
     if (existing && existing.subledgerType === 'compensations') {
@@ -1932,18 +2066,32 @@ class FinancialSubledgersRC extends ResourceController {
       Key: { id }
     });
 
+    await writeAuditLog(ddb, {
+      level: 'WARN',
+      category: 'SUBLEDGERS',
+      action: 'SUBLEDGER_DELETED',
+      summary: `Sub-ledger (${existing?.subledgerType || 'unknown'}) deleted: ${existing?.name || existing?.title || existing?.code || id}`,
+      actor: this.user,
+      entityType: 'SUBLEDGER',
+      entityId: id,
+      entityLabel: existing?.name || existing?.title || existing?.code || id,
+      event: this.event,
+      logsConfig: this.configurations?.logsConfig,
+      metadata: { subledgerType: existing?.subledgerType, year: existing?.year }
+    });
+
     await this.cleanupRemovedSubledgerAttachments(existing, null, id);
 
     if (existing && existing.subledgerType === 'delegations') {
       const deletedDel = new DelegationRecord(existing);
       await Promise.all([
-        syncDelegationToTransaction(ddb, DDB_TABLES, deletedDel, null),
-        unlinkDeletedDelegationFromDocuments(ddb, DDB_TABLES, deletedDel)
+        syncDelegationToTransaction(ddb, DDB_TABLES, deletedDel, null, this.configurations),
+        unlinkDeletedDelegationFromDocuments(ddb, DDB_TABLES, deletedDel, this.configurations)
       ]);
     }
 
     if (existing && existing.subledgerType === 'advances') {
-      await syncAdvanceToTransactions(ddb, DDB_TABLES, new AdvanceRecord(existing), null);
+      await syncAdvanceToTransactions(ddb, DDB_TABLES, new AdvanceRecord(existing), null, this.configurations);
     }
 
     if (existing && existing.subledgerType === 'meeting_folders' && existing.year) {

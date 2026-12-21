@@ -2,11 +2,13 @@ import { randomUUID } from 'crypto';
 import { DynamoDB, HandledError, ResourceController, S3 } from 'idea-aws';
 import { SignedURL } from 'idea-toolbox';
 import { AppPermission, Configurations } from '../models/configurations.model';
+import { DocumentRecord } from '../models/accounting-document.model';
 import { FinancialRequest } from '../models/financial-request.model';
 import { MeetingRecord, SectionProfileRecord } from '../models/subledgers.model';
 import { User } from '../models/user.model';
 import {
   canPreviewAllAssignedContexts,
+  isSubBudgetVisibleInPortal,
   userHasSectionAccess,
   userHasSubBudgetAccess
 } from '../services/assignedBudgetsAccess';
@@ -14,10 +16,18 @@ import {
   cleanupUnreferencedAttachmentsFromS3,
   closedYearsContainS3Key,
   documentContainsS3Key,
+  getUserUploadOwnerTag,
   isManagedPrivateAttachmentKey,
+  isS3KeyUploadedByUser,
   requestContainsS3Key,
   subledgerContainsS3Key
 } from '../services/attachmentCleanup';
+import {
+  doesDelegationBelongToSection,
+  doesDelegationBelongToSubBudget,
+  doesDocumentBelongToSection,
+  doesDocumentBelongToSubBudget
+} from '../services/linkedContextItems';
 import { SIGNED_URL_GET_EXPIRES_SEC, signS3GetUrl } from '../services/s3SignedUrls';
 import {
   canReadSubledgerType as canReadSubledgerTypeForUser,
@@ -63,13 +73,22 @@ class MediaRC extends ResourceController {
     }
 
     const method = getNormalizedHttpMethod(this.httpMethod, this.event);
-    if (method === 'GET' || method === 'DELETE') {
-      // Granular key/context authorization and unreferenced checks are enforced in getResources() / deleteResources()
+    if (method === 'GET') {
+      // Granular key/context authorization is enforced in getResources()
+      return;
+    }
+
+    const configurations = await loadConfigurationsAndApplyPermissions(ddb, DDB_TABLES.configurations, this.user);
+    if (this.user.isAuditorOnly) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden: auditor accounts cannot modify media');
+    }
+
+    if (method === 'DELETE') {
       return;
     }
 
     const isPrivateDocument = this.body?.type === 'document';
-    const isPublicDocument = this.body?.type === 'public_document';
     if (
       !isPrivateDocument &&
       !this.user.isAdministrator &&
@@ -77,11 +96,10 @@ class MediaRC extends ResourceController {
       !this.user.hasPermission(AppPermission.CONFIGURATIONS.RESOURCES) &&
       !this.user.hasPermission(AppPermission.RULES.UPDATE)
     ) {
-      throw new HandledError('Unauthorized');
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden: insufficient permissions to upload public media');
     }
-    if (isPublicDocument && this.user.isAuditorOnly) {
-      throw new HandledError('Unauthorized');
-    }
+    void configurations;
   }
 
   protected async getResources(): Promise<{ url: string; s3Key: string; expiresIn: number | null }> {
@@ -108,11 +126,12 @@ class MediaRC extends ResourceController {
     const protectedPrefixes = [
       `documents/${STAGE}/`,
       `receipts/${STAGE}/`,
-      'ocr-cache/'
+      `ocr-cache/documents/${STAGE}/`,
+      `ocr-cache/receipts/${STAGE}/`
     ];
     if (!protectedPrefixes.some((prefix) => s3Key.startsWith(prefix))) {
       this.returnStatusCode = 403;
-      throw new HandledError('Forbidden');
+      throw new HandledError('Forbidden: unsupported protected media prefix');
     }
 
     const configurations = await loadConfigurationsAndApplyPermissions(ddb, DDB_TABLES.configurations);
@@ -146,10 +165,23 @@ class MediaRC extends ResourceController {
     }
     if (!isManagedPrivateAttachmentKey(s3Key, STAGE)) {
       this.returnStatusCode = 403;
-      throw new HandledError('Forbidden');
+      throw new HandledError('Forbidden: unmanaged attachment key');
     }
 
-    const configurations = await loadConfigurationsAndApplyPermissions(ddb, DDB_TABLES.configurations);
+    const configurations = await loadConfigurationsAndApplyPermissions(ddb, DDB_TABLES.configurations, this.user);
+    const canDeleteAnyUnreferenced =
+      this.user.isAdministrator ||
+      this.user.isManager ||
+      this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+      this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
+      this.user.hasPermission(AppPermission.REQUESTS.MANAGE) ||
+      this.user.hasPermission(AppPermission.REQUESTS.PAYOUTS);
+
+    if (!canDeleteAnyUnreferenced && !isS3KeyUploadedByUser(s3Key, STAGE, this.user.userId)) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden: attachment key does not belong to caller');
+    }
+
     const deletedKeys = await cleanupUnreferencedAttachmentsFromS3({
       ddb,
       s3,
@@ -179,7 +211,7 @@ class MediaRC extends ResourceController {
     const folder = isPublicDocument
       ? `public-documents/${STAGE}`
       : isPrivateDocument
-      ? `documents/${STAGE}`
+      ? `documents/${STAGE}/u_${getUserUploadOwnerTag(this.user.userId)}`
       : S3_IMAGES_FOLDER;
     const sanitizedName = this.sanitizeFilename(this.body?.filename);
     const shortId = randomUUID().slice(0, 8);
@@ -202,7 +234,8 @@ class MediaRC extends ResourceController {
       user.isAuditor ||
       user.hasPermission(AppPermission.FINANCES.PARENT) ||
       user.hasPermission(AppPermission.FINANCES.VIEW) ||
-      user.hasPermission(AppPermission.FINANCES.MANAGE)
+      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+      user.hasPermission(AppPermission.FINANCES.EXPORT)
     );
   }
 
@@ -230,17 +263,12 @@ class MediaRC extends ResourceController {
     configurations: Configurations,
     s3Key: string
   ): Promise<void> {
-    if (
-      user.isAdministrator ||
-      user.isManager ||
-      user.isAuditor ||
-      (this.hasFullFinancesView(user) && this.hasFullRequestsView(user))
-    ) {
-      return;
-    }
-
     const contextType = String(this.queryParams?.contextType || '').trim().toLowerCase();
     const contextId = String(this.queryParams?.contextId || '').trim();
+
+    if (user.isAdministrator) {
+      return;
+    }
 
     if (contextType === 'request') {
       if (!contextId) {
@@ -255,13 +283,17 @@ class MediaRC extends ResourceController {
         throw new HandledError('Request not found');
       }
       const req = new FinancialRequest(raw);
+      if (req.status === 'DRAFT' && !req.isOwnedBy(user) && !user.isAdministrator) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden: draft request attachments are private');
+      }
       if (!this.hasFullRequestsView(user) && !req.isOwnedBy(user)) {
         this.returnStatusCode = 403;
-        throw new HandledError('Forbidden');
+        throw new HandledError('Forbidden: insufficient request permissions');
       }
       if (!requestContainsS3Key(raw, s3Key)) {
         this.returnStatusCode = 403;
-        throw new HandledError('Forbidden');
+        throw new HandledError('Forbidden: attachment does not belong to request');
       }
       return;
     }
@@ -272,12 +304,13 @@ class MediaRC extends ResourceController {
       const canReadDocs =
         hasFullDocView ||
         user.hasPermission(AppPermission.FINANCES.BUDGET) ||
+        user.hasPermission(AppPermission.FINANCES.LINKS) ||
         user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
         user.hasPermission(AppPermission.FINANCES.ADVANCES) ||
         user.hasPermission(AppPermission.FINANCES.SECTIONS);
       if (!canReadDocs || !contextId) {
         this.returnStatusCode = 403;
-        throw new HandledError('Forbidden');
+        throw new HandledError('Forbidden: insufficient document permissions');
       }
       const doc = await ddb
         .get({ TableName: DDB_TABLES.documents, Key: { id: contextId } })
@@ -288,11 +321,11 @@ class MediaRC extends ResourceController {
       }
       if (!hasFullDocView && doc.documentType !== 'REVENUE') {
         this.returnStatusCode = 403;
-        throw new HandledError('Forbidden');
+        throw new HandledError('Forbidden: insufficient document permissions');
       }
       if (!documentContainsS3Key(doc, s3Key)) {
         this.returnStatusCode = 403;
-        throw new HandledError('Forbidden');
+        throw new HandledError('Forbidden: attachment does not belong to document');
       }
       return;
     }
@@ -302,7 +335,7 @@ class MediaRC extends ResourceController {
         this.hasFullFinancesView(user) || user.hasPermission(AppPermission.FINANCES.DOCUMENTS);
       if (!canViewInbox || !contextId) {
         this.returnStatusCode = 403;
-        throw new HandledError('Forbidden');
+        throw new HandledError('Forbidden: insufficient document inbox permissions');
       }
       const inboxItem = await ddb
         .get({ TableName: DDB_TABLES.documentInbox, Key: { id: contextId } })
@@ -314,7 +347,7 @@ class MediaRC extends ResourceController {
       const att = inboxItem.attachment;
       if (!att || (att.s3Key !== s3Key && att.ocrS3Key !== s3Key)) {
         this.returnStatusCode = 403;
-        throw new HandledError('Forbidden');
+        throw new HandledError('Forbidden: attachment does not belong to inbox item');
       }
       return;
     }
@@ -324,10 +357,11 @@ class MediaRC extends ResourceController {
         this.hasFullFinancesView(user) ||
         user.hasPermission(AppPermission.FINANCES.FISCAL) ||
         user.hasPermission(AppPermission.FINANCES.BUDGET) ||
+        user.hasPermission(AppPermission.FINANCES.LINKS) ||
         user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS);
       if (!canViewFiscal || !contextId) {
         this.returnStatusCode = 403;
-        throw new HandledError('Forbidden');
+        throw new HandledError('Forbidden: insufficient fiscal report permissions');
       }
       const report = await ddb
         .get({ TableName: DDB_TABLES.fiscalReports, Key: { id: contextId } })
@@ -345,7 +379,7 @@ class MediaRC extends ResourceController {
         );
       if (!matchesMonthly && !matchesDaily) {
         this.returnStatusCode = 403;
-        throw new HandledError('Forbidden');
+        throw new HandledError('Forbidden: attachment does not belong to fiscal report');
       }
       return;
     }
@@ -364,11 +398,11 @@ class MediaRC extends ResourceController {
       }
       if (!this.hasFullFinancesView(user) && !this.canReadSubledgerType(user, item.subledgerType)) {
         this.returnStatusCode = 403;
-        throw new HandledError('Forbidden');
+        throw new HandledError('Forbidden: insufficient subledger permissions');
       }
       if (!subledgerContainsS3Key(item, s3Key)) {
         this.returnStatusCode = 403;
-        throw new HandledError('Forbidden');
+        throw new HandledError('Forbidden: attachment does not belong to subledger record');
       }
       return;
     }
@@ -377,11 +411,10 @@ class MediaRC extends ResourceController {
       const canReadClosedYears =
         this.hasFullFinancesView(user) ||
         userHasAnyFinancesReadPermission(user) ||
-        user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
-        user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS);
+        user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES);
       if (!canReadClosedYears || !closedYearsContainS3Key(configurations, s3Key)) {
         this.returnStatusCode = 403;
-        throw new HandledError('Forbidden');
+        throw new HandledError('Forbidden: insufficient closed-year attachment permissions');
       }
       return;
     }
@@ -389,30 +422,36 @@ class MediaRC extends ResourceController {
     if (contextType === 'assigned_context') {
       if (user.isGuest || !contextId) {
         this.returnStatusCode = 403;
-        throw new HandledError('Forbidden');
+        throw new HandledError('Forbidden: assigned context access denied');
       }
       const allowPreviewAll = canPreviewAllAssignedContexts(user);
+      let sectionContext: { sectionCode: string; sectionNips: string[]; universityNips: string[] } | null = null;
+      let meetingContext: MeetingRecord | null = null;
+
       if (contextId.startsWith('SECTION:')) {
         const sectionCode = contextId.slice('SECTION:'.length).trim();
-        if (!allowPreviewAll) {
-          const profiles: any[] = await ddb
-            .query({
-              TableName: DDB_TABLES.subledgers,
-              IndexName: 'byYearType',
-              KeyConditionExpression: '#yr = :year AND #tp = :type',
-              ExpressionAttributeNames: { '#yr': 'year', '#tp': 'subledgerType' },
-              ExpressionAttributeValues: { ':year': 0, ':type': 'section_profile' }
-            })
-            .catch(() => []);
-          const matchedProfile = (profiles || [])
-            .map((p) => new SectionProfileRecord(p))
-            .find((p) => p.sectionCode?.toLowerCase() === sectionCode.toLowerCase());
-          const esnCode = matchedProfile?.esnAccountsSectionCode || sectionCode;
-          if (!userHasSectionAccess(user, esnCode, configurations)) {
-            this.returnStatusCode = 403;
-            throw new HandledError('Forbidden');
-          }
+        const profiles: any[] = await ddb
+          .query({
+            TableName: DDB_TABLES.subledgers,
+            IndexName: 'byYearType',
+            KeyConditionExpression: '#yr = :year AND #tp = :type',
+            ExpressionAttributeNames: { '#yr': 'year', '#tp': 'subledgerType' },
+            ExpressionAttributeValues: { ':year': 0, ':type': 'section_profile' }
+          })
+          .catch(() => []);
+        const matchedProfile = (profiles || [])
+          .map((p) => new SectionProfileRecord(p))
+          .find((p) => p.sectionCode?.toLowerCase() === sectionCode.toLowerCase());
+        const esnCode = matchedProfile?.esnAccountsSectionCode || sectionCode;
+        if (!allowPreviewAll && !userHasSectionAccess(user, esnCode, configurations)) {
+          this.returnStatusCode = 403;
+          throw new HandledError('Forbidden: section portal access denied');
         }
+        sectionContext = {
+          sectionCode: matchedProfile?.sectionCode || sectionCode,
+          sectionNips: matchedProfile?.sectionNips || [],
+          universityNips: matchedProfile?.universityNips || []
+        };
       } else if (contextId.startsWith('SUB_BUDGET:')) {
         const meetingId = contextId.slice('SUB_BUDGET:'.length).trim();
         const rawMeeting = await ddb
@@ -422,10 +461,17 @@ class MediaRC extends ResourceController {
           this.returnStatusCode = 404;
           throw new HandledError('Sub-budget not found');
         }
-        if (!allowPreviewAll && !userHasSubBudgetAccess(user, new MeetingRecord(rawMeeting), configurations)) {
-          this.returnStatusCode = 403;
-          throw new HandledError('Forbidden');
+        const parsedMeeting = new MeetingRecord(rawMeeting);
+        if (!allowPreviewAll) {
+          if (
+            !isSubBudgetVisibleInPortal(parsedMeeting, configurations) ||
+            !userHasSubBudgetAccess(user, parsedMeeting, configurations)
+          ) {
+            this.returnStatusCode = 403;
+            throw new HandledError('Forbidden: sub-budget portal access denied');
+          }
         }
+        meetingContext = parsedMeeting;
       } else {
         this.returnStatusCode = 400;
         throw new HandledError('Invalid assigned context');
@@ -437,31 +483,52 @@ class MediaRC extends ResourceController {
         const doc = await ddb
           .get({ TableName: DDB_TABLES.documents, Key: { id: itemId } })
           .catch(() => null);
-        if (doc && documentContainsS3Key(doc, s3Key)) return;
+        if (doc && documentContainsS3Key(doc, s3Key)) {
+          const parsedDoc = new DocumentRecord(doc);
+          const belongs = sectionContext
+            ? doesDocumentBelongToSection(
+                parsedDoc,
+                sectionContext.sectionCode,
+                sectionContext.sectionNips,
+                sectionContext.universityNips
+              )
+            : meetingContext
+            ? doesDocumentBelongToSubBudget(parsedDoc, meetingContext)
+            : false;
+          if (belongs) return;
+        }
       } else if (itemKind === 'DELEGATION' && itemId) {
         const del = await ddb
           .get({ TableName: DDB_TABLES.subledgers, Key: { id: itemId } })
           .catch(() => null);
-        if (del && subledgerContainsS3Key(del, s3Key)) return;
+        if (del && subledgerContainsS3Key(del, s3Key)) {
+          const belongs = sectionContext
+            ? doesDelegationBelongToSection(del, sectionContext.sectionCode)
+            : meetingContext
+            ? doesDelegationBelongToSubBudget(del, meetingContext)
+            : false;
+          if (belongs) return;
+        }
       }
       this.returnStatusCode = 403;
-      throw new HandledError('Forbidden');
+      throw new HandledError('Forbidden: attachment does not belong to assigned context');
+    }
+
+    // Reject unknown explicit contextType values (fail closed)
+    if (contextType) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden: unsupported attachment contextType');
     }
 
     // Fallback when contextType is omitted
-    if (this.hasFullFinancesView(user)) {
-      if (s3Key.startsWith('ocr-cache/') || s3Key.startsWith(`receipts/${STAGE}/`)) {
-        return;
-      }
-      if (closedYearsContainS3Key(configurations, s3Key)) {
-        return;
-      }
+    if (isS3KeyUploadedByUser(s3Key, STAGE, user.userId)) {
+      return;
     }
 
     if (
-      (userHasAnyFinancesReadPermission(user) ||
-        user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
-        user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)) &&
+      (this.hasFullFinancesView(user) ||
+        userHasAnyFinancesReadPermission(user) ||
+        user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES)) &&
       closedYearsContainS3Key(configurations, s3Key)
     ) {
       return;
@@ -474,7 +541,7 @@ class MediaRC extends ResourceController {
     }
 
     this.returnStatusCode = 403;
-    throw new HandledError('Forbidden');
+    throw new HandledError('Forbidden: attachment access denied');
   }
 
   private async userOwnsRequestWithS3Key(user: User, s3Key: string): Promise<boolean> {
@@ -482,12 +549,10 @@ class MediaRC extends ResourceController {
       new Set(
         [
           user.userId,
-          user.nickname,
-          user.preferredUsername,
           ...(!user.isGuest ? [user.email] : [])
         ]
           .filter(Boolean)
-          .map((x) => String(x).trim())
+          .map((x) => String(x).trim().toLowerCase())
       )
     );
     if (candidateIds.length === 0) return false;

@@ -334,7 +334,7 @@ export class RulesDocumentModalComponent implements OnInit {
       event.stopPropagation();
     }
     if (url) {
-      window.open(url, '_blank');
+      window.open(url, '_blank', 'noopener,noreferrer');
     }
   }
 

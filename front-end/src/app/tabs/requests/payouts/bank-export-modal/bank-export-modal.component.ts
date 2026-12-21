@@ -17,7 +17,7 @@ import {
 export class BankExportModalComponent implements OnInit {
   @Input() transactions: BankTransactionItem[] = [];
 
-  public items: Array<BankTransactionItem & { selected: boolean; originalTitle: string }> = [];
+  public items: Array<BankTransactionItem & { selected: boolean; originalTitle: string; originalRecipientName: string }> = [];
   public settings: BankExportSettings = { ...DEFAULT_BANK_EXPORT_SETTINGS };
   public senderAccount = '';
 
@@ -39,7 +39,8 @@ export class BankExportModalComponent implements OnInit {
       .map(t => ({
         ...t,
         selected: true,
-        originalTitle: t.title
+        originalTitle: t.title,
+        originalRecipientName: t.recipientName || ''
       }));
   }
 
@@ -77,11 +78,19 @@ export class BankExportModalComponent implements OnInit {
     return this.selectedItems.some(i => i.title.length > 140);
   }
 
+  get hasOverlengthRecipients(): boolean {
+    return this.selectedItems.some(i => (i.recipientName || '').length > 105);
+  }
+
   public onSelectAll(event: any): void {
     const checked = event?.detail?.checked ?? true;
     this.items.forEach(i => {
       i.selected = checked;
     });
+  }
+
+  public resetRecipientName(item: BankTransactionItem & { originalRecipientName: string }): void {
+    item.recipientName = item.originalRecipientName;
   }
 
   public resetTitle(item: BankTransactionItem & { originalTitle: string }): void {
@@ -100,6 +109,11 @@ export class BankExportModalComponent implements OnInit {
 
     if (!this.isSenderAccountValid) {
       this.showToast('REQUESTS.PAYOUTS.INVALID_SENDER_ACCOUNT', 'danger');
+      return;
+    }
+
+    if (this.hasOverlengthRecipients) {
+      this.showToast('REQUESTS.PAYOUTS.RECIPIENT_TOO_LONG_WARNING', 'warning');
       return;
     }
 

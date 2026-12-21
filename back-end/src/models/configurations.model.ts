@@ -1,9 +1,73 @@
 import { Resource } from 'idea-toolbox';
+import {
+  DEFAULT_LOGS_CONFIGURATIONS,
+  LogsModuleConfigurations,
+  normalizeLogsConfig
+} from './audit-log.model';
 import { FinancialRequestType } from './financial-request.model';
 import { isValidPolishNip, normalizeNip } from './nip.util';
-export { FinancialRequestType };
+export { FinancialRequestType, LogsModuleConfigurations, DEFAULT_LOGS_CONFIGURATIONS };
 
 export const DEFAULT_TIMEZONE = 'Europe/Warsaw';
+
+const GUEST_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const CONFIG_IBAN_REGEX = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/;
+const CONFIG_SWIFT_REGEX = /^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$/;
+
+function computeConfigIbanMod97(iban: string): number {
+  const rearranged = iban.slice(4) + iban.slice(0, 4);
+  let remainder = 0;
+  for (let i = 0; i < rearranged.length; i++) {
+    const ch = rearranged.charCodeAt(i);
+    if (ch >= 48 && ch <= 57) {
+      remainder = (remainder * 10 + (ch - 48)) % 97;
+    } else if (ch >= 65 && ch <= 90) {
+      const val = ch - 55;
+      remainder = (remainder * 100 + val) % 97;
+    } else {
+      return -1;
+    }
+  }
+  return remainder;
+}
+
+export function isValidConfiguredIban(raw: unknown): boolean {
+  const clean = String(raw || '').replace(/\s+/g, '').toUpperCase();
+  if (!clean) return true;
+  const candidate = /^\d{26}$/.test(clean) ? `PL${clean}` : clean;
+  return CONFIG_IBAN_REGEX.test(candidate) && computeConfigIbanMod97(candidate) === 1;
+}
+
+export function isValidGuestEmail(email: unknown): boolean {
+  const trimmed = String(email || '').trim().toLowerCase();
+  return trimmed.length > 0 && trimmed.length <= 254 && GUEST_EMAIL_REGEX.test(trimmed);
+}
+
+/** Parses an ISO-like date string and returns canonical UTC ISO-8601 string, or null if invalid. */
+export function normalizeIsoUtcTimestamp(value: unknown): string | null {
+  const raw = String(value || '').trim();
+  if (!raw) return null;
+  const ms = Date.parse(raw);
+  if (!Number.isFinite(ms)) return null;
+  return new Date(ms).toISOString();
+}
+
+/** Fail-closed guest invitation expiration check using UTC epoch timestamps. */
+export function isGuestInvitationExpired(
+  invitation: { status?: string; expiresAt?: string; tokenHash?: string } | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  if (!invitation) return true;
+  if (invitation.status === 'EXPIRED') return true;
+  const rawExpires = String(invitation.expiresAt || '').trim();
+  if (!rawExpires) {
+    // Fail-closed: guest invitations must carry a valid expiration timestamp
+    return true;
+  }
+  const ms = Date.parse(rawExpires);
+  if (!Number.isFinite(ms)) return true;
+  return ms < nowMs;
+}
 
 export const FISCAL_YEAR_MIN = 1900;
 export const FISCAL_YEAR_MAX = 2100;
@@ -35,7 +99,8 @@ export const DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER = [
   'FINANCES',
   'SECTION_PORTAL',
   'BUDGET_PORTAL',
-  'OPTIONS'
+  'OPTIONS',
+  'LOGS'
 ] as const;
 
 export type ConfigurationPageSection = (typeof DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER)[number];
@@ -281,6 +346,8 @@ export interface CsvExportSettings {
 
 export enum EmailTemplateTypes {
   GUEST_INVITATION = 'GUEST_INVITATION',
+  NOTIFICATION_EMAIL_VERIFICATION = 'NOTIFICATION_EMAIL_VERIFICATION',
+  NOTIFICATION_EMAIL_CHANGED = 'NOTIFICATION_EMAIL_CHANGED',
   REQUEST_SUBMITTED = 'REQUEST_SUBMITTED',
   REQUEST_SUBMITTED_REVIEWER = 'REQUEST_SUBMITTED_REVIEWER',
   REQUEST_CHANGES_REQUESTED = 'REQUEST_CHANGES_REQUESTED',
@@ -292,6 +359,10 @@ export enum EmailTemplateTypes {
 export enum EmailTemplates {
   GUEST_INVITATION_PL = 'GUEST_INVITATION_PL',
   GUEST_INVITATION_EN = 'GUEST_INVITATION_EN',
+  NOTIFICATION_EMAIL_VERIFICATION_PL = 'NOTIFICATION_EMAIL_VERIFICATION_PL',
+  NOTIFICATION_EMAIL_VERIFICATION_EN = 'NOTIFICATION_EMAIL_VERIFICATION_EN',
+  NOTIFICATION_EMAIL_CHANGED_PL = 'NOTIFICATION_EMAIL_CHANGED_PL',
+  NOTIFICATION_EMAIL_CHANGED_EN = 'NOTIFICATION_EMAIL_CHANGED_EN',
   REQUEST_SUBMITTED_PL = 'REQUEST_SUBMITTED_PL',
   REQUEST_SUBMITTED_EN = 'REQUEST_SUBMITTED_EN',
   REQUEST_SUBMITTED_REVIEWER_PL = 'REQUEST_SUBMITTED_REVIEWER_PL',
@@ -377,7 +448,8 @@ export const AppPermission = {
     EXPORTS: 'configurations.exports',
     REQUESTS: 'configurations.requests',
     FINANCES: 'configurations.finances',
-    OPTIONS: 'configurations.options'
+    OPTIONS: 'configurations.options',
+    LOGS: 'configurations.logs'
   }
 } as const;
 
@@ -425,8 +497,42 @@ export const BASE_AUDITOR_PERMISSIONS: AppPermission[] = [
   AppPermission.FINANCES.ADVANCES,
   AppPermission.FINANCES.DELEGATIONS,
   AppPermission.FINANCES.INTERNAL,
-  AppPermission.FINANCES.DEPOSITS
+  AppPermission.FINANCES.DEPOSITS,
+  AppPermission.CONFIGURATIONS.LOGS
 ];
+
+/**
+ * Explicit set of application permissions that grant mutation / write capabilities.
+ * Used to determine whether an Auditor with custom roles still holds read-only access (`isAuditorOnly`).
+ */
+export const WRITE_APP_PERMISSIONS: AppPermission[] = [
+  AppPermission.HOME.PARENT,
+  AppPermission.HOME.TEXT,
+  AppPermission.HOME.NOTICE,
+  AppPermission.RULES.PARENT,
+  AppPermission.RULES.TEXT,
+  AppPermission.RULES.UPDATE,
+  AppPermission.REQUESTS.PARENT,
+  AppPermission.REQUESTS.MANAGE,
+  AppPermission.REQUESTS.PAYOUTS,
+  AppPermission.FINANCES.PARENT,
+  AppPermission.FINANCES.MANAGE,
+  AppPermission.CONFIGURATIONS.PARENT,
+  AppPermission.CONFIGURATIONS.GUESTS,
+  AppPermission.CONFIGURATIONS.USERS,
+  AppPermission.CONFIGURATIONS.ROLES,
+  AppPermission.CONFIGURATIONS.RESOURCES,
+  AppPermission.CONFIGURATIONS.TEMPLATES,
+  AppPermission.CONFIGURATIONS.EXPORTS,
+  AppPermission.CONFIGURATIONS.REQUESTS,
+  AppPermission.CONFIGURATIONS.FINANCES,
+  AppPermission.CONFIGURATIONS.OPTIONS
+];
+
+/** Validation regex for ESN Accounts extended role patterns (e.g. PL:country-*, PL-WAR-SGH:section-treasurer). */
+export const VALID_EXTENDED_ROLE_PATTERN = /^[A-Za-z0-9*_-]+(?:\.[A-Za-z0-9*_-]+)*:[A-Za-z0-9*_-]+$/;
+/** Validation regex for section portal custom patterns (supports plain suffix or scoped scope:suffix). */
+export const VALID_SECTION_ROLE_PATTERN = /^(?:[A-Za-z0-9*_-]+(?:\.[A-Za-z0-9*_-]+)*:)?[A-Za-z0-9*_-]+$/;
 
 /** Country and local scoped OAuth roles published by ESN Accounts. */
 export const OAUTH_ROLE_OPTIONS = [
@@ -509,6 +615,8 @@ export type GuestInvitationStatus = 'ACTIVE' | 'USED' | 'EXPIRED' | 'REVOKED';
 
 export interface GuestInvitation {
   id: string;
+  /** SHA-256 hex digest of the secret guest login token (stored in DDB only; never returned by API) */
+  tokenHash?: string;
   guestName: string;
   guestEmail: string;
   purpose: string;
@@ -525,6 +633,8 @@ export interface GuestInvitation {
   submittedRequestId?: string;
   submittedAt?: string;
   lastAccessedAt?: string;
+  tokenRotatedAt?: string;
+  lastEmailSentAt?: string;
 }
 
 /**
@@ -807,7 +917,8 @@ export const DEFAULT_CONFIGURATIONS = {
   requestsConfig: DEFAULT_REQUESTS_CONFIGURATIONS,
   financesConfig: DEFAULT_FINANCES_CONFIGURATIONS,
   sectionPortalConfig: DEFAULT_SECTION_PORTAL_CONFIGURATION,
-  budgetPortalConfig: DEFAULT_BUDGET_PORTAL_CONFIGURATION
+  budgetPortalConfig: DEFAULT_BUDGET_PORTAL_CONFIGURATION,
+  logsConfig: DEFAULT_LOGS_CONFIGURATIONS
 };
 
 /**
@@ -888,6 +999,8 @@ export class Configurations extends Resource {
   sectionPortalConfig: SectionPortalConfiguration;
   /** Settings controlling read-only access to the My Budget portal tab. */
   budgetPortalConfig: BudgetPortalConfiguration;
+  /** Settings controlling audit/security/system log retention periods (days). */
+  logsConfig: LogsModuleConfigurations;
   /** Last update timestamp (ISO string), used for optimistic concurrency control. */
   updatedAt?: string;
 
@@ -1198,6 +1311,8 @@ export class Configurations extends Resource {
       )
     };
 
+    this.logsConfig = normalizeLogsConfig(x.logsConfig);
+
     this.rulesWarningText = this.parseLocalizedText(x.rulesWarningText, DEFAULT_CONFIGURATIONS.rulesWarningText);
 
     const defaultRulesFileURL = DEFAULT_CONFIGURATIONS.rulesFileURL;
@@ -1255,6 +1370,7 @@ export class Configurations extends Resource {
         : DEFAULT_CONFIGURATIONS.guestAccessRequirePurpose;
     this.guestInvitations = this.cleanArray(x.guestInvitations, Object).map((inv: any) => ({
       id: this.clean(inv.id, String),
+      tokenHash: this.clean(inv.tokenHash, String) || undefined,
       guestName: this.clean(inv.guestName, String),
       guestEmail: this.clean(inv.guestEmail, String),
       purpose: this.clean(inv.purpose, String),
@@ -1278,7 +1394,9 @@ export class Configurations extends Resource {
       isMultiUse: inv.isMultiUse !== undefined ? Boolean(inv.isMultiUse) : false,
       submittedRequestId: this.clean(inv.submittedRequestId, String),
       submittedAt: this.clean(inv.submittedAt, String),
-      lastAccessedAt: this.clean(inv.lastAccessedAt, String)
+      lastAccessedAt: this.clean(inv.lastAccessedAt, String),
+      tokenRotatedAt: this.clean(inv.tokenRotatedAt, String) || undefined,
+      lastEmailSentAt: this.clean(inv.lastEmailSentAt, String) || undefined
     }));
 
     this.appLocked =
@@ -1441,85 +1559,6 @@ export class Configurations extends Resource {
       : DEFAULT_MAX_FILE_UPLOAD_SIZE_MB;
   }
 
-  safeLoad(newData: any, safeData: any): void {
-    super.safeLoad(newData, safeData);
-    this.PK = Configurations.PK;
-    this.updatedAt = this.clean(safeData.updatedAt, String);
-    this.homeWelcomeTitle = safeData.homeWelcomeTitle;
-    this.homeWelcomeSubtitle = safeData.homeWelcomeSubtitle;
-    this.homeNotice = safeData.homeNotice;
-    this.rulesWarningText = safeData.rulesWarningText;
-    if (typeof safeData.rulesFileURL === 'string') {
-      this.rulesFileURL = { en: safeData.rulesFileURL, pl: safeData.rulesFileURL };
-    } else if (safeData.rulesFileURL && typeof safeData.rulesFileURL === 'object') {
-      this.rulesFileURL = {
-        en: typeof safeData.rulesFileURL.en === 'string' ? safeData.rulesFileURL.en : (DEFAULT_CONFIGURATIONS.rulesFileURL?.en || ''),
-        pl: typeof safeData.rulesFileURL.pl === 'string' ? safeData.rulesFileURL.pl : (DEFAULT_CONFIGURATIONS.rulesFileURL?.pl || '')
-      };
-    } else {
-      this.rulesFileURL = safeData.rulesFileURL || DEFAULT_CONFIGURATIONS.rulesFileURL;
-    }
-    this.delegationSettlementSheetURL = this.clean(
-      safeData.delegationSettlementSheetURL,
-      String,
-      DEFAULT_CONFIGURATIONS.delegationSettlementSheetURL
-    );
-    this.delegationInstructionsURL = this.clean(
-      safeData.delegationInstructionsURL,
-      String,
-      DEFAULT_CONFIGURATIONS.delegationInstructionsURL
-    );
-    this.rulesResolutionNumber = safeData.rulesResolutionNumber;
-    this.rulesRevisionDate = safeData.rulesRevisionDate;
-    this.guestAccessEnabled = safeData.guestAccessEnabled;
-    this.guestAccessAllowedRequestTypes = safeData.guestAccessAllowedRequestTypes;
-    this.guestAccessDefaultExpirationDays = safeData.guestAccessDefaultExpirationDays;
-    this.guestAccessInstructions = safeData.guestAccessInstructions;
-    this.guestAccessRequirePurpose = safeData.guestAccessRequirePurpose;
-    this.guestInvitations = safeData.guestInvitations;
-    this.appLocked = safeData.appLocked !== undefined ? Boolean(safeData.appLocked) : DEFAULT_CONFIGURATIONS.appLocked;
-    this.appLockedAt = safeData.appLockedAt ? String(safeData.appLockedAt) : undefined;
-    this.appLockMessage = safeData.appLockMessage || DEFAULT_CONFIGURATIONS.appLockMessage;
-    this.oauthRoleOptions = safeData.oauthRoleOptions !== undefined ? safeData.oauthRoleOptions : DEFAULT_CONFIGURATIONS.oauthRoleOptions;
-    this.forcedLanguage = safeData.forcedLanguage !== undefined ? this.clean(safeData.forcedLanguage, String, DEFAULT_CONFIGURATIONS.forcedLanguage) : DEFAULT_CONFIGURATIONS.forcedLanguage;
-    this.maxFileUploadSizeMB =
-      safeData.maxFileUploadSizeMB !== undefined && safeData.maxFileUploadSizeMB !== null && safeData.maxFileUploadSizeMB !== ''
-        ? Math.floor(Number(safeData.maxFileUploadSizeMB))
-        : undefined;
-    this.blockedUserIds = safeData.blockedUserIds !== undefined
-      ? this.cleanArray(safeData.blockedUserIds, String).map((id: string) => String(id || '').replace(/^@+/, '').trim().toLowerCase()).filter(Boolean)
-      : DEFAULT_CONFIGURATIONS.blockedUserIds;
-    this.threadRequestEmails =
-      safeData.threadRequestEmails !== undefined
-        ? Boolean(safeData.threadRequestEmails)
-        : DEFAULT_CONFIGURATIONS.threadRequestEmails;
-    const defaultThreadSubject = DEFAULT_CONFIGURATIONS.threadRequestEmailsSubject;
-    if (typeof safeData.threadRequestEmailsSubject === 'string') {
-      this.threadRequestEmailsSubject = { en: safeData.threadRequestEmailsSubject, pl: safeData.threadRequestEmailsSubject };
-    } else if (safeData.threadRequestEmailsSubject && typeof safeData.threadRequestEmailsSubject === 'object') {
-      this.threadRequestEmailsSubject = {
-        en: typeof safeData.threadRequestEmailsSubject.en === 'string' ? safeData.threadRequestEmailsSubject.en : defaultThreadSubject.en,
-        pl: typeof safeData.threadRequestEmailsSubject.pl === 'string' ? safeData.threadRequestEmailsSubject.pl : defaultThreadSubject.pl
-      };
-    } else {
-      this.threadRequestEmailsSubject = defaultThreadSubject;
-    }
-    this.termsOfServiceURL = this.clean(
-      safeData.termsOfServiceURL,
-      String,
-      DEFAULT_CONFIGURATIONS.termsOfServiceURL
-    );
-    this.privacyPolicyURL = this.clean(
-      safeData.privacyPolicyURL,
-      String,
-      DEFAULT_CONFIGURATIONS.privacyPolicyURL
-    );
-    this.csvExportSettings = cleanCsvExportSettings(safeData.csvExportSettings);
-    this.requestsConfig = safeData.requestsConfig || DEFAULT_REQUESTS_CONFIGURATIONS;
-    this.sectionPortalConfig = safeData.sectionPortalConfig || DEFAULT_SECTION_PORTAL_CONFIGURATION;
-    this.budgetPortalConfig = safeData.budgetPortalConfig || DEFAULT_BUDGET_PORTAL_CONFIGURATION;
-  }
-
   hasAdminGroup(): boolean {
     const adminAssignment = (this.automaticRoleAssignments || []).find(a => a.roleId === 'ADMINISTRATOR');
     return !!adminAssignment && (adminAssignment.extendedRolePatterns || []).length > 0;
@@ -1557,7 +1596,7 @@ export class Configurations extends Resource {
     }
 
     const knownPermissions = new Set(ALL_APP_PERMISSIONS);
-    const validExtendedRolePattern = /^[A-Za-z0-9*_-]+(?:\.[A-Za-z0-9*_-]+)*:[A-Za-z0-9*_-]+$/;
+    const validExtendedRolePattern = VALID_EXTENDED_ROLE_PATTERN;
     for (const role of this.customRoles || []) {
       if (!role.name || !role.name.trim()) {
         errors.push('customRoles.name');
@@ -1569,7 +1608,11 @@ export class Configurations extends Resource {
         errors.push('customRoles.extendedRolePatterns');
       }
     }
+    const validBuiltInRoles = new Set(['ADMINISTRATOR', 'MANAGER', 'AUDITOR']);
     for (const assignment of this.automaticRoleAssignments || []) {
+      if (!validBuiltInRoles.has(String(assignment.roleId || '').trim())) {
+        errors.push('automaticRoleAssignments.roleId');
+      }
       if ((assignment.extendedRolePatterns || []).some(pattern => !validExtendedRolePattern.test(pattern))) {
         errors.push('automaticRoleAssignments.extendedRolePatterns');
       }
@@ -1579,10 +1622,34 @@ export class Configurations extends Resource {
         errors.push('oauthRoleOptions');
       }
     }
+    for (const pattern of this.sectionPortalConfig?.customSectionRolePatterns || []) {
+      if (!VALID_SECTION_ROLE_PATTERN.test(pattern)) {
+        errors.push('sectionPortalConfig.customSectionRolePatterns');
+      }
+    }
+    for (const pattern of this.budgetPortalConfig?.globalViewerRolePatterns || []) {
+      if (!validExtendedRolePattern.test(pattern)) {
+        errors.push('budgetPortalConfig.globalViewerRolePatterns');
+      }
+    }
+    const seenGuestInvitationIds = new Set<string>();
     for (const inv of this.guestInvitations || []) {
-      if (!inv.id || !inv.id.trim()) errors.push('guestInvitations.id');
+      const trimmedId = String(inv.id || '').trim();
+      if (!trimmedId) {
+        errors.push('guestInvitations.id');
+      } else if (seenGuestInvitationIds.has(trimmedId)) {
+        errors.push('guestInvitations.id.duplicate');
+      } else {
+        seenGuestInvitationIds.add(trimmedId);
+      }
       if (!inv.guestName || !inv.guestName.trim()) errors.push('guestInvitations.guestName');
-      if (!inv.guestEmail || !inv.guestEmail.trim()) errors.push('guestInvitations.guestEmail');
+      if (!isValidGuestEmail(inv.guestEmail)) errors.push('guestInvitations.guestEmail');
+      const normalizedExpiresAt = normalizeIsoUtcTimestamp(inv.expiresAt);
+      if (!normalizedExpiresAt) {
+        errors.push('guestInvitations.expiresAt');
+      } else {
+        inv.expiresAt = normalizedExpiresAt;
+      }
       if (this.guestAccessRequirePurpose && (!inv.purpose || !inv.purpose.trim())) {
         errors.push('guestInvitations.purpose');
       }
@@ -1630,6 +1697,22 @@ export class Configurations extends Resource {
     if (this.financesConfig?.defaultDocumentEntityNip) {
       if (!isValidPolishNip(this.financesConfig.defaultDocumentEntityNip)) {
         errors.push('financesConfig.defaultDocumentEntityNip');
+      }
+    }
+
+    if (this.financesConfig?.bankAccounts) {
+      const { primaryPlnIban, primaryEurIban, swiftBic } = this.financesConfig.bankAccounts;
+      if (primaryPlnIban && !isValidConfiguredIban(primaryPlnIban)) {
+        errors.push('financesConfig.bankAccounts.primaryPlnIban');
+      }
+      if (primaryEurIban && !isValidConfiguredIban(primaryEurIban)) {
+        errors.push('financesConfig.bankAccounts.primaryEurIban');
+      }
+      if (swiftBic) {
+        const cleanSwift = String(swiftBic).replace(/\s+/g, '').toUpperCase();
+        if (!CONFIG_SWIFT_REGEX.test(cleanSwift)) {
+          errors.push('financesConfig.bankAccounts.swiftBic');
+        }
       }
     }
 

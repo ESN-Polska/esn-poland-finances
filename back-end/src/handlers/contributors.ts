@@ -1,23 +1,16 @@
-import { HandledError, ResourceController } from 'idea-aws';
+import { ResourceController } from 'idea-aws';
 
 import {
   getCachedGitHubContributors,
-  GitHubContributor,
-  refreshGitHubContributors
+  GitHubContributor
 } from '../services/githubContributors';
 
 export const handler = (ev: any, _: any, cb: any): Promise<void> => new ContributorsRC(ev, cb).handleRequest();
 
 class ContributorsRC extends ResourceController {
   protected async getResources(): Promise<GitHubContributor[]> {
+    // Public GET endpoint is strictly read-only; cache population is handled by scheduled refreshContributors Lambda.
     const cached = await getCachedGitHubContributors();
-    if (cached) return cached;
-
-    try {
-      return await refreshGitHubContributors();
-    } catch (error) {
-      this.logger.error('Unable to refresh GitHub contributors', error);
-      throw new HandledError('Contributors are currently unavailable');
-    }
+    return cached || [];
   }
 }

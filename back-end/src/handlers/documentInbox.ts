@@ -3,7 +3,11 @@ import { DynamoDB, HandledError, ResourceController, S3 } from 'idea-aws';
 import { DocumentInboxItem } from '../models/document-inbox.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
-import { cleanupUnreferencedAttachmentsFromS3 } from '../services/attachmentCleanup';
+import {
+  cleanupUnreferencedAttachmentsFromS3,
+  isS3KeyUploadedByUser
+} from '../services/attachmentCleanup';
+import { buildOcrCacheKey } from '../services/documentOcrService';
 import {
   assertFinancesWriteAccess,
   getAuthenticatedUser,
@@ -12,6 +16,7 @@ import {
 } from '../services/controllerAuth';
 import { signS3GetUrl } from '../services/s3SignedUrls';
 import { toPlainObject } from '../utils/ddbHelpers';
+import { writeAuditLog } from '../services/auditLogService';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
@@ -156,6 +161,41 @@ class DocumentInboxRC extends ResourceController {
       .get({ TableName: DDB_TABLES.documentInbox, Key: { id: item.id } })
       .catch(() => null);
 
+    // Validate attachment S3 key ownership & stage prefix to prevent forging presigned URLs for foreign keys
+    const incomingKey = String(item.attachment?.s3Key || '').trim().replace(/^\/+/, '');
+    if (incomingKey) {
+      const existingKey = String(existing?.attachment?.s3Key || '').trim().replace(/^\/+/, '');
+      if (incomingKey.includes('..') || incomingKey.includes('\\') || !incomingKey.startsWith(`documents/${STAGE}/`)) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - invalid attachment s3Key');
+      }
+      const isSameAsExisting = Boolean(existingKey && existingKey === incomingKey);
+      const uploadedByCaller = Boolean(this.user?.userId && isS3KeyUploadedByUser(incomingKey, STAGE, this.user.userId));
+      const canAttachAnyStageKey = Boolean(this.user?.isAdministrator || this.user?.isManager);
+      if (!isSameAsExisting && !uploadedByCaller && !canAttachAnyStageKey) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - attachment key does not belong to the authenticated user');
+      }
+    }
+    const incomingOcrKey = String(item.attachment?.ocrS3Key || '').trim().replace(/^\/+/, '');
+    if (incomingOcrKey) {
+      const existingOcrKey = String(existing?.attachment?.ocrS3Key || '').trim().replace(/^\/+/, '');
+      if (
+        incomingOcrKey.includes('..') ||
+        incomingOcrKey.includes('\\') ||
+        (!incomingOcrKey.startsWith(`ocr-cache/documents/${STAGE}/`) &&
+          !incomingOcrKey.startsWith(`ocr-cache/receipts/${STAGE}/`))
+      ) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - invalid OCR cache s3Key');
+      }
+      const isSameOcrAsExisting = Boolean(existingOcrKey && existingOcrKey === incomingOcrKey);
+      if (!isSameOcrAsExisting && (!incomingKey || incomingOcrKey !== buildOcrCacheKey(incomingKey))) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - OCR cache s3Key does not match attachment s3Key');
+      }
+    }
+
     const nowIso = new Date().toISOString();
     item.createdAt = existing?.createdAt || item.createdAt || nowIso;
     item.updatedAt = nowIso;
@@ -179,6 +219,22 @@ class DocumentInboxRC extends ResourceController {
       Item: serialized
     });
 
+    await writeAuditLog(ddb, {
+      level: 'INFO',
+      category: 'DOCUMENT_INBOX',
+      action: existing ? 'DOCUMENT_INBOX_UPDATED' : 'DOCUMENT_INBOX_CREATED',
+      summary: existing
+        ? `Document inbox item updated (${item.attachment?.fileName || item.id})`
+        : `Document inbox item created (${item.attachment?.fileName || item.id})`,
+      actor: this.user,
+      entityType: 'DOCUMENT_INBOX_ITEM',
+      entityId: item.id,
+      entityLabel: item.attachment?.fileName || item.id,
+      event: this.event,
+      logsConfig: this.configurations?.logsConfig,
+      metadata: { status: item.status }
+    });
+
     return this.signInboxAttachment(item);
   }
 
@@ -199,6 +255,22 @@ class DocumentInboxRC extends ResourceController {
     await ddb.delete({
       TableName: DDB_TABLES.documentInbox,
       Key: { id }
+    });
+
+    await writeAuditLog(ddb, {
+      level: 'INFO',
+      category: 'DOCUMENT_INBOX',
+      action: shouldDeleteAttachment ? 'DOCUMENT_INBOX_DELETED' : 'DOCUMENT_INBOX_PROMOTED',
+      summary: shouldDeleteAttachment
+        ? `Document inbox item deleted (${id})`
+        : `Document inbox item removed after promotion (${id})`,
+      actor: this.user,
+      entityType: 'DOCUMENT_INBOX_ITEM',
+      entityId: id,
+      entityLabel: existing?.attachment?.fileName || id,
+      event: this.event,
+      logsConfig: this.configurations?.logsConfig,
+      metadata: { deletedAttachment: shouldDeleteAttachment }
     });
 
     if (shouldDeleteAttachment && existing?.attachment?.s3Key) {

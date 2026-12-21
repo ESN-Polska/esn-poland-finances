@@ -208,6 +208,7 @@
             <ion-button
               fill="clear"
               color="primary"
+              *ngIf="canModifyGuests() && getGuestStatus(invite) !== 'REVOKED' && getGuestStatus(invite) !== 'EXPIRED' && (getGuestStatus(invite) !== 'USED' || invite.isMultiUse)"
               [title]="'CONFIGURATIONS.COPY_LINK' | translate"
               (click)="copyGuestLink(invite)"
             >
@@ -331,8 +332,13 @@
           [title]="'CONFIGURATIONS.USER_DETAILS.VIEW_USER_DETAILS' | translate"
         >
           <ion-avatar slot="start" class="userDirectoryAvatar">
-            <img *ngIf="u.avatarURL" [src]="u.avatarURL" [alt]="getUserDisplayName(u)" />
-            <div *ngIf="!u.avatarURL" class="avatarInitials">
+            <img
+              *ngIf="u.avatarURL && !hasAvatarError(u)"
+              [src]="u.avatarURL"
+              (error)="onAvatarError(u)"
+              [alt]="getUserDisplayName(u)"
+            />
+            <div *ngIf="!u.avatarURL || hasAvatarError(u)" class="avatarInitials">
               {{ getUserInitials(u) }}
             </div>
           </ion-avatar>
@@ -527,7 +533,7 @@
           fill="clear"
           color="danger"
           slot="end"
-          *ngIf="canModifyRoles() && canRemoveAdministrator()"
+          *ngIf="canModifyAdministrators() && canRemoveAdministrator()"
           (click)="removeAdministratorById(adminId)"
         >
           <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
@@ -535,7 +541,7 @@
       </ion-item>
 
       <!-- Add Administrator Directory Selector -->
-      <div class="addUserWrapper" *ngIf="canModifyRoles()">
+      <div class="addUserWrapper" *ngIf="canModifyAdministrators()">
         <div class="addUserInputRow">
           <ion-input
             #adminInput
@@ -586,13 +592,13 @@
         <ion-button fill="clear" color="medium" slot="end" *ngIf="getUserNickname(managerId)" (click)="openAccountsProfile(managerId)">
           <ion-icon name="open-outline" slot="icon-only"></ion-icon>
         </ion-button>
-        <ion-button fill="clear" color="danger" slot="end" *ngIf="canModifyRoles()" (click)="removeManagerById(managerId)">
+        <ion-button fill="clear" color="danger" slot="end" *ngIf="canModifyAdministrators()" (click)="removeManagerById(managerId)">
           <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
         </ion-button>
       </ion-item>
 
       <!-- Add Manager Directory Selector -->
-      <div class="addUserWrapper" *ngIf="canModifyRoles()">
+      <div class="addUserWrapper" *ngIf="canModifyAdministrators()">
         <div class="addUserInputRow">
           <ion-input
             #managerInput
@@ -997,6 +1003,27 @@
           {{ 'CONFIGURATIONS.RESET_ALL' | translate }}
         </ion-button>
       </ion-list-header>
+
+      <!-- Account & Profile Category Header -->
+      <ion-item-divider class="categoryDivider">
+        <ion-label>{{ 'CONFIGURATIONS.EMAIL_CATEGORIES.ACCOUNT' | translate }}</ion-label>
+      </ion-item-divider>
+
+      <ion-item button detail (click)="openTemplateEmailModal(EmailTemplateTypes.NOTIFICATION_EMAIL_VERIFICATION)">
+        <ion-icon name="shield-checkmark-outline" slot="start" color="primary"></ion-icon>
+        <ion-label class="ion-text-wrap">
+          <h3>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.NOTIFICATION_EMAIL_VERIFICATION' | translate }}</h3>
+          <p>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.NOTIFICATION_EMAIL_VERIFICATION_I' | translate }}</p>
+        </ion-label>
+      </ion-item>
+
+      <ion-item button detail (click)="openTemplateEmailModal(EmailTemplateTypes.NOTIFICATION_EMAIL_CHANGED)">
+        <ion-icon name="alert-circle-outline" slot="start" color="warning"></ion-icon>
+        <ion-label class="ion-text-wrap">
+          <h3>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.NOTIFICATION_EMAIL_CHANGED' | translate }}</h3>
+          <p>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.NOTIFICATION_EMAIL_CHANGED_I' | translate }}</p>
+        </ion-label>
+      </ion-item>
 
       <!-- Guest Invitations Category Header -->
       <ion-item-divider class="categoryDivider">
@@ -1528,11 +1555,11 @@
           ></ion-input>
           <div class="templateChipBar" *ngIf="canModifyExports()">
             <span class="chipLabel">{{ 'CONFIGURATIONS.INSERT_PLACEHOLDER' | translate }}:</span>
-            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('reimbursementTitleTemplate', '{invoiceNumber}')" [innerText]="'{invoiceNumber}'"></ion-chip>
-            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('reimbursementTitleTemplate', '{ksefNumber}')" [innerText]="'{ksefNumber}'"></ion-chip>
-            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('reimbursementTitleTemplate', '{year}')" [innerText]="'{year}'"></ion-chip>
-            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('reimbursementTitleTemplate', '{displayId}')" [innerText]="'{displayId}'"></ion-chip>
-            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('reimbursementTitleTemplate', '{applicantName}')" [innerText]="'{applicantName}'"></ion-chip>
+            <ion-chip outline size="small" (mousedown)="$event.preventDefault()" (click)="insertBankTitlePlaceholder('reimbursementTitleTemplate', '{invoiceNumber}')" [innerText]="'{invoiceNumber}'"></ion-chip>
+            <ion-chip outline size="small" (mousedown)="$event.preventDefault()" (click)="insertBankTitlePlaceholder('reimbursementTitleTemplate', '{ksefNumber}')" [innerText]="'{ksefNumber}'"></ion-chip>
+            <ion-chip outline size="small" (mousedown)="$event.preventDefault()" (click)="insertBankTitlePlaceholder('reimbursementTitleTemplate', '{year}')" [innerText]="'{year}'"></ion-chip>
+            <ion-chip outline size="small" (mousedown)="$event.preventDefault()" (click)="insertBankTitlePlaceholder('reimbursementTitleTemplate', '{displayId}')" [innerText]="'{displayId}'"></ion-chip>
+            <ion-chip outline size="small" (mousedown)="$event.preventDefault()" (click)="insertBankTitlePlaceholder('reimbursementTitleTemplate', '{applicantName}')" [innerText]="'{applicantName}'"></ion-chip>
           </div>
         </ion-item>
 
@@ -1550,10 +1577,10 @@
           ></ion-input>
           <div class="templateChipBar" *ngIf="canModifyExports()">
             <span class="chipLabel">{{ 'CONFIGURATIONS.INSERT_PLACEHOLDER' | translate }}:</span>
-            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('reimbursementMultipleTitleTemplate', '{invoiceNumbers}')" [innerText]="'{invoiceNumbers}'"></ion-chip>
-            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('reimbursementMultipleTitleTemplate', '{year}')" [innerText]="'{year}'"></ion-chip>
-            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('reimbursementMultipleTitleTemplate', '{displayId}')" [innerText]="'{displayId}'"></ion-chip>
-            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('reimbursementMultipleTitleTemplate', '{applicantName}')" [innerText]="'{applicantName}'"></ion-chip>
+            <ion-chip outline size="small" (mousedown)="$event.preventDefault()" (click)="insertBankTitlePlaceholder('reimbursementMultipleTitleTemplate', '{invoiceNumbers}')" [innerText]="'{invoiceNumbers}'"></ion-chip>
+            <ion-chip outline size="small" (mousedown)="$event.preventDefault()" (click)="insertBankTitlePlaceholder('reimbursementMultipleTitleTemplate', '{year}')" [innerText]="'{year}'"></ion-chip>
+            <ion-chip outline size="small" (mousedown)="$event.preventDefault()" (click)="insertBankTitlePlaceholder('reimbursementMultipleTitleTemplate', '{displayId}')" [innerText]="'{displayId}'"></ion-chip>
+            <ion-chip outline size="small" (mousedown)="$event.preventDefault()" (click)="insertBankTitlePlaceholder('reimbursementMultipleTitleTemplate', '{applicantName}')" [innerText]="'{applicantName}'"></ion-chip>
           </div>
         </ion-item>
 
@@ -1571,8 +1598,8 @@
           ></ion-input>
           <div class="templateChipBar" *ngIf="canModifyExports()">
             <span class="chipLabel">{{ 'CONFIGURATIONS.INSERT_PLACEHOLDER' | translate }}:</span>
-            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('invoiceToPayTitleTemplate', '{invoiceNumber}')" [innerText]="'{invoiceNumber}'"></ion-chip>
-            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('invoiceToPayTitleTemplate', '{ksefNumber}')" [innerText]="'{ksefNumber}'"></ion-chip>
+            <ion-chip outline size="small" (mousedown)="$event.preventDefault()" (click)="insertBankTitlePlaceholder('invoiceToPayTitleTemplate', '{invoiceNumber}')" [innerText]="'{invoiceNumber}'"></ion-chip>
+            <ion-chip outline size="small" (mousedown)="$event.preventDefault()" (click)="insertBankTitlePlaceholder('invoiceToPayTitleTemplate', '{ksefNumber}')" [innerText]="'{ksefNumber}'"></ion-chip>
           </div>
         </ion-item>
 
@@ -1590,9 +1617,9 @@
           ></ion-input>
           <div class="templateChipBar" *ngIf="canModifyExports()">
             <span class="chipLabel">{{ 'CONFIGURATIONS.INSERT_PLACEHOLDER' | translate }}:</span>
-            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('advanceTitleTemplate', '{year}')" [innerText]="'{year}'"></ion-chip>
-            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('advanceTitleTemplate', '{displayId}')" [innerText]="'{displayId}'"></ion-chip>
-            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('advanceTitleTemplate', '{applicantName}')" [innerText]="'{applicantName}'"></ion-chip>
+            <ion-chip outline size="small" (mousedown)="$event.preventDefault()" (click)="insertBankTitlePlaceholder('advanceTitleTemplate', '{year}')" [innerText]="'{year}'"></ion-chip>
+            <ion-chip outline size="small" (mousedown)="$event.preventDefault()" (click)="insertBankTitlePlaceholder('advanceTitleTemplate', '{displayId}')" [innerText]="'{displayId}'"></ion-chip>
+            <ion-chip outline size="small" (mousedown)="$event.preventDefault()" (click)="insertBankTitlePlaceholder('advanceTitleTemplate', '{applicantName}')" [innerText]="'{applicantName}'"></ion-chip>
           </div>
         </ion-item>
 
@@ -1610,9 +1637,9 @@
           ></ion-input>
           <div class="templateChipBar" *ngIf="canModifyExports()">
             <span class="chipLabel">{{ 'CONFIGURATIONS.INSERT_PLACEHOLDER' | translate }}:</span>
-            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('delegationTitleTemplate', '{year}')" [innerText]="'{year}'"></ion-chip>
-            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('delegationTitleTemplate', '{displayId}')" [innerText]="'{displayId}'"></ion-chip>
-            <ion-chip outline size="small" (click)="insertBankTitlePlaceholder('delegationTitleTemplate', '{applicantName}')" [innerText]="'{applicantName}'"></ion-chip>
+            <ion-chip outline size="small" (mousedown)="$event.preventDefault()" (click)="insertBankTitlePlaceholder('delegationTitleTemplate', '{year}')" [innerText]="'{year}'"></ion-chip>
+            <ion-chip outline size="small" (mousedown)="$event.preventDefault()" (click)="insertBankTitlePlaceholder('delegationTitleTemplate', '{displayId}')" [innerText]="'{displayId}'"></ion-chip>
+            <ion-chip outline size="small" (mousedown)="$event.preventDefault()" (click)="insertBankTitlePlaceholder('delegationTitleTemplate', '{applicantName}')" [innerText]="'{applicantName}'"></ion-chip>
           </div>
         </ion-item>
       </ion-list>
@@ -1631,6 +1658,15 @@
         </div>
       </ion-list>
       </div>
+    </div>
+
+    <!-- SUBTAB: LOGS -->
+    <div *ngIf="pageSection === 'LOGS'">
+      <app-logs-panel
+        [logsConfig]="configurations.logsConfig"
+        [canEditRetention]="canEditLogsRetention()"
+        (retentionSaved)="onLogsRetentionSaved($event)"
+      ></app-logs-panel>
     </div>
 
     <!-- SUBTAB: OPTIONS -->
@@ -2238,7 +2274,6 @@
           <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_OPENING_BALANCE_YEAR' | translate }}</ion-label>
           <ion-select
             interface="popover"
-            [disabled]="!canModifyFinances()"
             [(ngModel)]="selectedOpeningBalanceYear"
             (ionChange)="loadOpeningBalanceForYear(selectedOpeningBalanceYear)"
           >
@@ -2288,7 +2323,7 @@
         </ion-item>
 
         <!-- Lock / Unlock Action Button -->
-        <ion-item *ngIf="canModifyFinances()">
+        <ion-item *ngIf="canToggleOpeningBalanceLock()">
           <ion-button
             *ngIf="isOpeningBalanceLockedForYear(selectedOpeningBalanceYear)"
             fill="solid"
@@ -2326,7 +2361,7 @@
             </p>
           </ion-label>
           <ion-button
-            *ngIf="b.status !== 'DRAFT' && canModifyFinances()"
+            *ngIf="b.status !== 'DRAFT' && canRevertBudgetToDraft()"
             slot="end"
             fill="outline"
             color="danger"
@@ -2481,7 +2516,7 @@
 
 
       <!-- KSeF 2.0 Integration & Certificate -->
-      <ion-list class="aList" *ngIf="canModifyFinances() && !ksefConfigLoaded && (ksefStatusLoading || ksefStatusLoadError)">
+      <ion-list class="aList" *ngIf="canReadKsef() && !ksefConfigLoaded && (ksefStatusLoading || ksefStatusLoadError)">
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.FINANCES_KSEF_TITLE' | translate }}</h2>
@@ -2517,7 +2552,7 @@
           </ion-label>
           <ion-toggle
             slot="end"
-            [disabled]="!canModifyFinances()"
+            [disabled]="!canModifyKsef()"
             [(ngModel)]="ksef.enabled"
             (ionChange)="onKsefSettingChange()"
           ></ion-toggle>
@@ -2527,7 +2562,7 @@
           <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_KSEF_ENV' | translate }}</ion-label>
           <ion-select
             interface="popover"
-            [disabled]="!canModifyFinances()"
+            [disabled]="!canModifyKsef()"
             [(ngModel)]="ksef.environment"
             (ionChange)="onKsefSettingChange()"
           >
@@ -2543,7 +2578,7 @@
             readonly
             [value]="ksef.esnPolandNip"
             placeholder="5252412345"
-            (click)="canModifyFinances() && changeKsefNip()"
+            (click)="canModifyKsef() && changeKsefNip()"
           ></ion-input>
           <ion-note slot="helper">{{ 'CONFIGURATIONS.FINANCES_KSEF_NIP_I' | translate }}</ion-note>
           <ion-button
@@ -2551,7 +2586,7 @@
             fill="clear"
             color="medium"
             class="ion-margin-top"
-            *ngIf="canModifyFinances()"
+            *ngIf="canModifyKsef()"
             (click)="changeKsefNip()"
             [title]="'COMMON.EDIT' | translate"
           >
@@ -2566,7 +2601,7 @@
           </ion-label>
           <ion-toggle
             slot="end"
-            [disabled]="!canModifyFinances() || !ksef.enabled"
+            [disabled]="!canModifyKsef() || !ksef.enabled"
             [(ngModel)]="ksef.autoSyncEnabled"
             (ionChange)="onKsefSettingChange()"
           ></ion-toggle>
@@ -2579,7 +2614,7 @@
           </ion-label>
           <ion-toggle
             slot="end"
-            [disabled]="!canModifyFinances()"
+            [disabled]="!canModifyKsef()"
             [(ngModel)]="ksef.generatePdfOnSync"
             (ionChange)="onKsefSettingChange()"
           ></ion-toggle>
@@ -2592,7 +2627,7 @@
           </ion-label>
           <ion-toggle
             slot="end"
-            [disabled]="!canModifyFinances()"
+            [disabled]="!canModifyKsef()"
             [(ngModel)]="ksef.syncSubject3"
             (ionChange)="onKsefSettingChange()"
           ></ion-toggle>
@@ -2602,7 +2637,7 @@
           <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_KSEF_INITIAL_FROM' | translate }}</ion-label>
           <ion-input
             type="date"
-            [disabled]="!canModifyFinances()"
+            [disabled]="!canModifyKsef()"
             [(ngModel)]="ksef.initialSyncFromDate"
             (ionBlur)="onKsefSettingChange()"
           ></ion-input>
@@ -2653,7 +2688,7 @@
         </ion-item>
 
         <!-- Action Buttons Row -->
-        <ion-item *ngIf="canModifyFinances()">
+        <ion-item *ngIf="canModifyKsef()">
           <div class="ksefActionsRow">
             <ion-button
               *ngIf="!hasKsefCredentials"
@@ -2705,7 +2740,7 @@
         </ion-item>
 
         <!-- Fetch single invoice by KSeF number -->
-        <ion-item *ngIf="canModifyFinances() && hasKsefCredentials && ksef.enabled">
+        <ion-item *ngIf="canModifyKsef() && hasKsefCredentials && ksef.enabled">
           <div class="ksefSingleImportBox">
             <div class="ksefSingleImportText">
               <h3>{{ 'CONFIGURATIONS.FINANCES_KSEF_IMPORT_SINGLE_TITLE' | translate }}</h3>
@@ -2735,7 +2770,7 @@
         </ion-item>
 
         <!-- Certificate + Private Key Upload Form -->
-        <div class="ksefCredentialsPanel" *ngIf="showKsefCredentialsForm && !hasKsefCredentials && canModifyFinances()">
+        <div class="ksefCredentialsPanel" *ngIf="showKsefCredentialsForm && !hasKsefCredentials && canModifyKsef()">
           <div class="ksefFieldBlock">
             <div class="ksefFieldHeader">
               <label>{{ 'CONFIGURATIONS.FINANCES_KSEF_CERT_PEM' | translate }}</label>

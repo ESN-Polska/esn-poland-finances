@@ -1,7 +1,11 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit } from '@angular/core';
 import { ActionSheetController, AlertController, ModalController, ToastController, ViewWillEnter } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
-import { AppPermission, EmailTemplateTypes } from '@models/configurations.model';
+import { EmailTemplateTypes } from '@models/configurations.model';
+import {
+  EMAIL_NOTIFICATION_PREFERENCE_ITEMS,
+  EmailNotificationPreferenceConfig
+} from '../../utils/email-notification-utils';
 import {
   BankAccountCurrency,
   getUserBankAccounts,
@@ -23,14 +27,32 @@ import { BankAccountModalComponent } from './bankAccountModal.component';
   templateUrl: './profile.page.html',
   styleUrls: ['./profile.page.scss']
 })
-export class ProfilePage implements OnInit, ViewWillEnter {
+export class ProfilePage implements OnInit, OnDestroy, ViewWillEnter {
   public get user(): User | null {
     return this.app.currentUser;
   }
   public avatarError = false;
 
   public get userRoles(): Array<{ key: string; name: string; title?: string }> {
-    return this.app.getUserRoles(this.user, true);
+    return this.app.getUserRoles(this.user, false);
+  }
+
+  public get profileDetailsCount(): number {
+    if (!this.user) return 0;
+    let count = 0;
+    if (this.user.email) count++;
+    if (this.user.country && !this.user.isGuest) count++;
+    if (
+      !this.user.isGuest &&
+      (this.user.section || (this.user.availableSections && this.user.availableSections.length > 0))
+    ) {
+      count++;
+    }
+    return count;
+  }
+
+  public get hasProfileDetails(): boolean {
+    return this.profileDetailsCount > 0;
   }
 
   public activeCurrencyTab: BankAccountCurrency = 'PLN';
@@ -59,73 +81,55 @@ export class ProfilePage implements OnInit, ViewWillEnter {
   public enabledEmailNotifications: string[] = [];
   public isSavingNotifications = false;
 
-  public readonly allNotificationTypes: Array<{
-    type: EmailTemplateTypes;
-    titleKey: string;
-    descKey: string;
-    icon: string;
-    colorClass: string;
-    requiredPermission?: string;
-    defaultDisabled?: boolean;
-    dividerBefore?: boolean;
-  }> = [
-    {
-      type: EmailTemplateTypes.REQUEST_SUBMITTED,
-      titleKey: 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.REQUEST_SUBMITTED',
-      descKey: 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.REQUEST_SUBMITTED_I',
-      icon: 'send-outline',
-      colorClass: 'icon-submitted'
-    },
-    {
-      type: EmailTemplateTypes.REQUEST_CHANGES_REQUESTED,
-      titleKey: 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.REQUEST_CHANGES_REQUESTED',
-      descKey: 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.REQUEST_CHANGES_REQUESTED_I',
-      icon: 'alert-circle-outline',
-      colorClass: 'icon-warning'
-    },
-    {
-      type: EmailTemplateTypes.REQUEST_APPROVED,
-      titleKey: 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.REQUEST_APPROVED',
-      descKey: 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.REQUEST_APPROVED_I',
-      icon: 'checkmark-circle-outline',
-      colorClass: 'icon-success'
-    },
-    {
-      type: EmailTemplateTypes.REQUEST_PAID,
-      titleKey: 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.REQUEST_PAID',
-      descKey: 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.REQUEST_PAID_I',
-      icon: 'cash-outline',
-      colorClass: 'icon-purple'
-    },
-    {
-      type: EmailTemplateTypes.REQUEST_REJECTED,
-      titleKey: 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.REQUEST_REJECTED',
-      descKey: 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.REQUEST_REJECTED_I',
-      icon: 'close-circle-outline',
-      colorClass: 'icon-danger'
-    },
-    {
-      type: EmailTemplateTypes.REQUEST_SUBMITTED_REVIEWER,
-      titleKey: 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.REQUEST_SUBMITTED_REVIEWER',
-      descKey: 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.REQUEST_SUBMITTED_REVIEWER_I',
-      icon: 'clipboard-outline',
-      colorClass: 'icon-primary',
-      requiredPermission: AppPermission.REQUESTS.MANAGE,
-      defaultDisabled: true,
-      dividerBefore: true
-    }
-  ];
+  // Custom notification email override & OTP verification state
+  public isEditingNotificationEmail = false;
+  public notificationEmailInput = '';
+  public verificationCodeInput = '';
+  public isProcessingNotificationEmail = false;
+  public notificationEmailError = '';
+  public resendCooldownSeconds = 0;
+  private resendTimerId: ReturnType<typeof setInterval> | null = null;
 
-  public get notificationTypes(): Array<{
-    type: EmailTemplateTypes;
-    titleKey: string;
-    descKey: string;
-    icon: string;
-    colorClass: string;
-    requiredPermission?: string;
-    defaultDisabled?: boolean;
-    dividerBefore?: boolean;
-  }> {
+  public get canOverrideNotificationEmail(): boolean {
+    return Boolean(this.user && !this.user.isGuest);
+  }
+
+  public get hasCustomNotificationEmail(): boolean {
+    return Boolean(this.user && !this.user.isGuest && this.user.notificationEmail);
+  }
+
+  public get effectiveNotificationEmail(): string {
+    if (!this.user) return '';
+    return this.user.getNotificationEmail();
+  }
+
+  public get isActiveNotificationEmailBlocked(): boolean {
+    return Boolean(this.user?.isActiveNotificationEmailBlocked());
+  }
+
+  public get activeNotificationEmailBlockedUntilLabel(): string {
+    const ts = this.user?.getActiveNotificationEmailBlockedUntil();
+    if (!ts) return '';
+    return this.app.formatDate(ts, { includeTime: false });
+  }
+
+  public get hasPendingNotificationEmail(): boolean {
+    if (!this.user || this.user.isGuest || !this.user.pendingNotificationEmail) {
+      return false;
+    }
+    if (this.user.pendingNotificationEmailExpiresAt) {
+      const expMs = new Date(this.user.pendingNotificationEmailExpiresAt).getTime();
+      if (!Number.isNaN(expMs) && Date.now() > expMs) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  public readonly allNotificationTypes: ReadonlyArray<EmailNotificationPreferenceConfig> =
+    EMAIL_NOTIFICATION_PREFERENCE_ITEMS;
+
+  public get notificationTypes(): EmailNotificationPreferenceConfig[] {
     return this.allNotificationTypes.filter(item => {
       if (!item.requiredPermission) return true;
       return this.user?.hasPermission(item.requiredPermission) ?? false;
@@ -203,6 +207,10 @@ export class ProfilePage implements OnInit, ViewWillEnter {
     await this.loadProfileData();
   }
 
+  public ngOnDestroy(): void {
+    this.stopResendCooldownTimer();
+  }
+
   public async ionViewWillEnter(): Promise<void> {
     await this.loadProfileData();
   }
@@ -229,6 +237,7 @@ export class ProfilePage implements OnInit, ViewWillEnter {
         this.enabledEmailNotifications = [...this.user.enabledEmailNotifications];
       }
       if (this.user.userId) {
+        this.syncResendCooldown();
         this.usersService.getById(this.user.userId).then(freshUser => {
           if (freshUser) {
             if (freshUser.disabledEmailNotifications) {
@@ -238,7 +247,9 @@ export class ProfilePage implements OnInit, ViewWillEnter {
               this.enabledEmailNotifications = [...freshUser.enabledEmailNotifications];
             }
             this.populateBankDetails(freshUser.defaultBankDetails);
-            this.app.updateCurrentUserRecord(freshUser);
+            void this.app.updateCurrentUserRecord(freshUser).then(() => {
+              this.syncResendCooldown();
+            });
           }
         }).catch(() => {});
       }
@@ -564,6 +575,262 @@ export class ProfilePage implements OnInit, ViewWillEnter {
     } finally {
       this.isSavingOrigin = false;
     }
+  }
+
+  public startEditNotificationEmail(): void {
+    if (!this.canOverrideNotificationEmail || this.isProcessingNotificationEmail) return;
+    this.notificationEmailError = '';
+    this.notificationEmailInput = this.user?.pendingNotificationEmail || this.user?.notificationEmail || '';
+    this.isEditingNotificationEmail = true;
+  }
+
+  public cancelEditNotificationEmail(): void {
+    this.isEditingNotificationEmail = false;
+    this.notificationEmailError = '';
+    this.notificationEmailInput = '';
+  }
+
+  public onVerificationCodeInput(event: any): void {
+    const raw = String(event?.target?.value ?? this.verificationCodeInput ?? '');
+    this.verificationCodeInput = raw.replace(/\D/g, '').slice(0, 6);
+    this.notificationEmailError = '';
+  }
+
+  public async submitNotificationEmailRequest(explicitEmail?: string): Promise<void> {
+    const userId = this.user?.userId;
+    if (!userId || !this.canOverrideNotificationEmail || this.isProcessingNotificationEmail) return;
+
+    const targetEmail = (explicitEmail ?? this.notificationEmailInput).trim().toLowerCase();
+    if (!targetEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(targetEmail)) {
+      this.notificationEmailError = this.translate.instant('PROFILE.NOTIFICATION_EMAIL_ERROR_INVALID');
+      return;
+    }
+
+    const prevCustomEmail = (this.user?.notificationEmail || '').trim().toLowerCase();
+    const primaryEmail = (this.user?.email || '').trim().toLowerCase();
+    const wasResettingToDefault = Boolean(primaryEmail && targetEmail === primaryEmail);
+    const wasSameAsCurrentCustom = Boolean(prevCustomEmail && targetEmail === prevCustomEmail);
+
+    this.isProcessingNotificationEmail = true;
+    this.notificationEmailError = '';
+    try {
+      const lang: 'pl' | 'en' = this.app.currentLanguage === 'en' ? 'en' : 'pl';
+      const updatedUser = await this.usersService.requestNotificationEmailVerification(userId, targetEmail, lang);
+      if (updatedUser) {
+        await this.app.updateCurrentUserRecord(updatedUser);
+      }
+      this.isEditingNotificationEmail = false;
+      this.notificationEmailInput = '';
+      this.verificationCodeInput = '';
+      this.syncResendCooldown();
+
+      if (wasResettingToDefault) {
+        await this.showToast('PROFILE.NOTIFICATION_EMAIL_RESET_SUCCESS', 'success');
+      } else if (wasSameAsCurrentCustom) {
+        await this.showToast('PROFILE.NOTIFICATION_EMAIL_ALREADY_ACTIVE', 'success');
+      } else {
+        await this.showToast('PROFILE.NOTIFICATION_EMAIL_CODE_SENT', 'success');
+      }
+    } catch (err) {
+      this.notificationEmailError = this.resolveNotificationEmailError(err);
+    } finally {
+      this.isProcessingNotificationEmail = false;
+    }
+  }
+
+  public async resendNotificationEmailCode(): Promise<void> {
+    const pendingEmail = this.user?.pendingNotificationEmail;
+    if (!pendingEmail || this.resendCooldownSeconds > 0 || this.isProcessingNotificationEmail) return;
+    await this.submitNotificationEmailRequest(pendingEmail);
+  }
+
+  public async confirmNotificationEmailCode(): Promise<void> {
+    const userId = this.user?.userId;
+    if (!userId || !this.canOverrideNotificationEmail || this.isProcessingNotificationEmail) return;
+
+    const cleanCode = this.verificationCodeInput.replace(/\D/g, '').trim();
+    if (cleanCode.length !== 6) {
+      this.notificationEmailError = this.translate.instant('PROFILE.NOTIFICATION_EMAIL_ERROR_CODE_FORMAT');
+      return;
+    }
+
+    this.isProcessingNotificationEmail = true;
+    this.notificationEmailError = '';
+    try {
+      const lang: 'pl' | 'en' = this.app.currentLanguage === 'en' ? 'en' : 'pl';
+      const updatedUser = await this.usersService.confirmNotificationEmailVerification(userId, cleanCode, lang);
+      if (updatedUser) {
+        await this.app.updateCurrentUserRecord(updatedUser);
+      }
+      this.verificationCodeInput = '';
+      this.isEditingNotificationEmail = false;
+      this.stopResendCooldownTimer();
+      await this.showToast('PROFILE.NOTIFICATION_EMAIL_VERIFIED_SUCCESS', 'success');
+    } catch (err) {
+      const rawCode = this.extractApiErrorMessage(err);
+      this.notificationEmailError = this.resolveNotificationEmailError(err);
+      if (
+        rawCode.includes('NOTIFICATION_EMAIL_CODE_EXPIRED') ||
+        rawCode.includes('NOTIFICATION_EMAIL_TOO_MANY_ATTEMPTS') ||
+        rawCode.includes('NOTIFICATION_EMAIL_NO_PENDING')
+      ) {
+        const fresh = await this.usersService.getById(userId).catch(() => null);
+        if (fresh) {
+          await this.app.updateCurrentUserRecord(fresh);
+        }
+        this.verificationCodeInput = '';
+        this.syncResendCooldown();
+      }
+    } finally {
+      this.isProcessingNotificationEmail = false;
+    }
+  }
+
+  public async cancelPendingNotificationEmail(): Promise<void> {
+    const userId = this.user?.userId;
+    if (!userId || !this.canOverrideNotificationEmail || this.isProcessingNotificationEmail) return;
+
+    this.isProcessingNotificationEmail = true;
+    this.notificationEmailError = '';
+    try {
+      const updatedUser = await this.usersService.cancelNotificationEmailVerification(userId);
+      if (updatedUser) {
+        await this.app.updateCurrentUserRecord(updatedUser);
+      }
+      this.verificationCodeInput = '';
+      this.stopResendCooldownTimer();
+      await this.showToast('PROFILE.NOTIFICATION_EMAIL_CANCELLED', 'success');
+    } catch (err) {
+      this.notificationEmailError = this.resolveNotificationEmailError(err);
+    } finally {
+      this.isProcessingNotificationEmail = false;
+    }
+  }
+
+  public async confirmResetNotificationEmail(): Promise<void> {
+    const userId = this.user?.userId;
+    if (!userId || !this.hasCustomNotificationEmail || this.isProcessingNotificationEmail) return;
+
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('PROFILE.NOTIFICATION_EMAIL_RESET_TITLE'),
+      message: this.translate.instant('PROFILE.NOTIFICATION_EMAIL_RESET_CONFIRM', {
+        email: this.user?.email || ''
+      }),
+      buttons: [
+        {
+          text: this.translate.instant('COMMON.CANCEL'),
+          role: 'cancel'
+        },
+        {
+          text: this.translate.instant('PROFILE.NOTIFICATION_EMAIL_RESET_BTN'),
+          handler: () => {
+            void this.executeResetNotificationEmail(userId);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  private async executeResetNotificationEmail(userId: string): Promise<void> {
+    this.isProcessingNotificationEmail = true;
+    this.notificationEmailError = '';
+    try {
+      const updatedUser = await this.usersService.resetNotificationEmail(userId);
+      if (updatedUser) {
+        await this.app.updateCurrentUserRecord(updatedUser);
+      }
+      this.isEditingNotificationEmail = false;
+      this.verificationCodeInput = '';
+      this.stopResendCooldownTimer();
+      await this.showToast('PROFILE.NOTIFICATION_EMAIL_RESET_SUCCESS', 'success');
+    } catch (err) {
+      this.notificationEmailError = this.resolveNotificationEmailError(err);
+    } finally {
+      this.isProcessingNotificationEmail = false;
+    }
+  }
+
+  private syncResendCooldown(): void {
+    this.stopResendCooldownTimer();
+    const availableAt = this.user?.pendingNotificationEmailResendAvailableAt;
+    if (!availableAt || !this.hasPendingNotificationEmail) {
+      this.resendCooldownSeconds = 0;
+      return;
+    }
+
+    const updateRemaining = () => {
+      const targetMs = new Date(availableAt).getTime();
+      const diffSec = Number.isNaN(targetMs) ? 0 : Math.ceil((targetMs - Date.now()) / 1000);
+      if (diffSec <= 0) {
+        this.resendCooldownSeconds = 0;
+        this.stopResendCooldownTimer();
+      } else {
+        this.resendCooldownSeconds = diffSec;
+      }
+    };
+
+    updateRemaining();
+    if (this.resendCooldownSeconds > 0) {
+      this.resendTimerId = setInterval(updateRemaining, 1000);
+    }
+  }
+
+  private stopResendCooldownTimer(): void {
+    if (this.resendTimerId !== null) {
+      clearInterval(this.resendTimerId);
+      this.resendTimerId = null;
+    }
+  }
+
+  private extractApiErrorMessage(err: any): string {
+    const candidates = [
+      err?.error?.message,
+      err?.error?.error,
+      err?.body?.message,
+      err?.message,
+      typeof err === 'string' ? err : ''
+    ];
+    return candidates.find(c => typeof c === 'string' && c.trim().length > 0) || '';
+  }
+
+  private resolveNotificationEmailError(err: any): string {
+    const msg = this.extractApiErrorMessage(err);
+    if (msg.includes('NOTIFICATION_EMAIL_INVALID')) {
+      return this.translate.instant('PROFILE.NOTIFICATION_EMAIL_ERROR_INVALID');
+    }
+    if (msg.includes('NOTIFICATION_EMAIL_BLOCKLISTED')) {
+      return this.translate.instant('PROFILE.NOTIFICATION_EMAIL_ERROR_BLOCKLISTED');
+    }
+    if (msg.includes('NOTIFICATION_EMAIL_COOLDOWN:')) {
+      const sec = Number(msg.split('NOTIFICATION_EMAIL_COOLDOWN:')[1]?.split(/\s/)[0]) || 60;
+      return this.translate.instant('PROFILE.NOTIFICATION_EMAIL_ERROR_COOLDOWN', { seconds: sec });
+    }
+    if (msg.includes('NOTIFICATION_EMAIL_RATE_LIMIT:')) {
+      const sec = Number(msg.split('NOTIFICATION_EMAIL_RATE_LIMIT:')[1]?.split(/\s/)[0]) || 60;
+      const minutes = Math.max(1, Math.ceil(sec / 60));
+      return this.translate.instant('PROFILE.NOTIFICATION_EMAIL_ERROR_RATE_LIMIT', { minutes });
+    }
+    if (msg.includes('NOTIFICATION_EMAIL_CODE_INVALID:')) {
+      const remaining = Number(msg.split('NOTIFICATION_EMAIL_CODE_INVALID:')[1]?.split(/\s/)[0]) || 1;
+      return this.translate.instant('PROFILE.NOTIFICATION_EMAIL_ERROR_CODE_INVALID', { remaining });
+    }
+    if (msg.includes('NOTIFICATION_EMAIL_CODE_INVALID_FORMAT')) {
+      return this.translate.instant('PROFILE.NOTIFICATION_EMAIL_ERROR_CODE_FORMAT');
+    }
+    if (msg.includes('NOTIFICATION_EMAIL_CODE_EXPIRED')) {
+      return this.translate.instant('PROFILE.NOTIFICATION_EMAIL_ERROR_CODE_EXPIRED');
+    }
+    if (msg.includes('NOTIFICATION_EMAIL_TOO_MANY_ATTEMPTS')) {
+      return this.translate.instant('PROFILE.NOTIFICATION_EMAIL_ERROR_TOO_MANY_ATTEMPTS');
+    }
+    if (msg.includes('NOTIFICATION_EMAIL_NO_PENDING')) {
+      return this.translate.instant('PROFILE.NOTIFICATION_EMAIL_ERROR_NO_PENDING');
+    }
+    if (msg.includes('NOTIFICATION_EMAIL_SEND_FAILED')) {
+      return this.translate.instant('PROFILE.NOTIFICATION_EMAIL_ERROR_SEND_FAILED');
+    }
+    return this.translate.instant('PROFILE.NOTIFICATION_EMAIL_ERROR_GENERIC');
   }
 
   private async showToast(messageKey: string, color: string): Promise<void> {

@@ -146,6 +146,7 @@ export class BudgetHistoryModalComponent implements OnInit, OnChanges, FinancesD
   }
 
   async editSnapshot(snap: BudgetVersionSnapshot): Promise<void> {
+    if (!this.canEdit) return;
     const isInitial = snap.type === 'INITIAL_ADOPTION';
     const header = this.translate.instant(
       isInitial ? 'FINANCES.BUDGET.EDIT_INITIAL_ADOPTION_TITLE' : 'FINANCES.BUDGET.EDIT_AMENDMENT_TITLE'

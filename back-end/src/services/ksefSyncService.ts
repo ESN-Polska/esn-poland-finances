@@ -747,7 +747,8 @@ export async function runKsefSync(options: KsefSyncOptions): Promise<KsefSyncRun
       fetchedCount: 0,
       createdCount: 0,
       updatedCount: 0,
-      skippedCount: 0
+      skippedCount: 0,
+      skippedReason: !settings.enabled ? 'DISABLED' : 'AUTO_SYNC_DISABLED'
     };
   }
 
@@ -1027,9 +1028,8 @@ export async function runKsefSync(options: KsefSyncOptions): Promise<KsefSyncRun
       return summary;
     }
 
-    const message = err?.response?.data
-      ? `${err.message}: ${JSON.stringify(err.response.data)}`
-      : err?.message || String(err);
+    console.error('KSeF sync failed:', err?.message, err?.response?.status, err?.response?.data);
+    const message = formatSafeKsefErrorMessage(err, 'KSeF sync failed');
 
     const summary: KsefSyncRunSummary = {
       runId,
@@ -1041,7 +1041,7 @@ export async function runKsefSync(options: KsefSyncOptions): Promise<KsefSyncRun
       createdCount,
       updatedCount,
       skippedCount,
-      error: message.slice(0, 1000)
+      error: message.slice(0, 500)
     };
 
     await recordSyncOutcome('ERROR', summary, summary.error || '', true);
@@ -1055,6 +1055,49 @@ export async function runKsefSync(options: KsefSyncOptions): Promise<KsefSyncRun
       await invalidateBudgetExecutionCache(ddb, DDB_TABLES, Array.from(invalidatedYears)).catch(() => null);
     }
   }
+}
+
+function stripHtmlAndBound(raw: string, maxLen: number): string {
+  const stripped = String(raw || '')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (stripped.length <= maxLen) return stripped;
+  return `${stripped.slice(0, Math.max(0, maxLen - 3))}...`;
+}
+
+export function formatSafeKsefErrorMessage(err: any, fallback = 'KSeF request failed'): string {
+  const baseMessage = stripHtmlAndBound(err?.message || '', 250);
+  const data = err?.response?.data;
+  let detail = '';
+
+  if (typeof data === 'string') {
+    detail = stripHtmlAndBound(data, 250);
+  } else if (data && typeof data === 'object') {
+    const exceptionDetails = Array.isArray(data?.exception?.exceptionDetailList)
+      ? data.exception.exceptionDetailList
+          .map((d: any) => d?.exceptionDescription || d?.description || d?.message || d?.exceptionCode)
+          .filter(Boolean)
+          .join('; ')
+      : '';
+    const candidate =
+      exceptionDetails ||
+      data?.status?.description ||
+      data?.message ||
+      data?.detail ||
+      data?.title ||
+      data?.error ||
+      JSON.stringify(data);
+    detail = stripHtmlAndBound(String(candidate || ''), 250);
+  }
+
+  if (baseMessage && detail && !baseMessage.includes(detail)) {
+    return stripHtmlAndBound(`${baseMessage}: ${detail}`, 400);
+  }
+  return baseMessage || detail || fallback;
 }
 
 async function processAndSaveKsefInvoiceXml(params: {
