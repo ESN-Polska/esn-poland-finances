@@ -1,6 +1,14 @@
 import { CsvExportSettings, DEFAULT_CSV_EXPORT_SETTINGS } from '@models/configurations.model';
 import { formatFinanceAmount } from '../../../utils/number-utils';
-import { downloadCsvFile, openPrintablePdf, resolveExportAssetUrl } from '../subtabs/budget/budget-export.util';
+import {
+  buildPagedFooterMarginCss,
+  buildPrintToolbarHtml,
+  buildScreenFooterBarCss,
+  downloadCsvFile,
+  openPrintablePdf,
+  resolveExportAssetUrl
+} from '../subtabs/budget/budget-export.util';
+import { POPPINS_EMBED_FONT_FACE_CSS, POPPINS_EXPORT_FONT_FAMILY } from './poppins-font-embed.util';
 
 export interface FinancesExportCellItem {
   label: string;
@@ -256,9 +264,14 @@ export function exportFinancesTableToPdf<T>(options: FinancesTableExportOptions<
                 .join('')}</tr>`
           )
           .join('')
-      : `<tr><td colspan="${options.columns.length}" style="text-align:center; padding:18px; color:#64748b;">${
+      : `<tr><td colspan="${options.columns.length}" style="text-align:center; padding:18px; color:#737373;">${
           isEn ? 'No matching records.' : 'Brak pasujących rekordów.'
         }</td></tr>`;
+
+  const metaLine = [
+    `${isEn ? 'Records' : 'Rekordów'}: <strong>${rows.length}</strong>`,
+    `${isEn ? 'Generated' : 'Wygenerowano'}: <strong>${escapeHtml(generatedAt)}</strong>`
+  ].join(' &nbsp;|&nbsp; ');
 
   const html = `<!DOCTYPE html>
 <html lang="${isEn ? 'en' : 'pl'}">
@@ -267,15 +280,23 @@ export function exportFinancesTableToPdf<T>(options: FinancesTableExportOptions<
   ${baseHref ? `<base href="${escapeHtml(baseHref)}" />` : ''}
   <title>${escapeHtml(options.title)}</title>
   <style>
-    @page { size: ${orientationCss}; margin: 12mm 11mm 15mm 11mm; }
-    * { box-sizing: border-box; }
+${POPPINS_EMBED_FONT_FACE_CSS}
+    @page {
+      size: ${orientationCss};
+      margin: 12mm 12mm 18mm 12mm;${buildPagedFooterMarginCss(options.title, isEn ? 'en' : 'pl')}
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      color: #0f172a;
+      font-family: ${POPPINS_EXPORT_FONT_FAMILY};
+      color: #1a1a1a;
       margin: 0;
-      padding: 18px 22px 56px;
+      padding: 20px 20px 36px 20px;
       font-size: 11px;
-      line-height: 1.38;
+      line-height: 1.35;
       background: #ffffff;
     }
     .header-row {
@@ -283,19 +304,24 @@ export function exportFinancesTableToPdf<T>(options: FinancesTableExportOptions<
       justify-content: space-between;
       align-items: center;
       gap: 16px;
-      border-bottom: 1px solid #e2e8f0;
+      border-bottom: 1.5px solid #262626;
       padding-bottom: 12px;
       margin-bottom: 14px;
     }
     .header-titles h1 {
       margin: 0 0 4px 0;
-      font-size: 20px;
+      font-size: 18px;
       font-weight: 700;
-      color: #0f172a;
+      color: #1a1a1a;
     }
     .header-titles .subtitle {
-      font-size: 12px;
-      color: #64748b;
+      font-size: 11px;
+      color: #525252;
+    }
+    .header-titles .subtitle-meta {
+      font-size: 10px;
+      color: #525252;
+      margin-top: 2px;
     }
     .header-logo {
       text-align: right;
@@ -311,76 +337,85 @@ export function exportFinancesTableToPdf<T>(options: FinancesTableExportOptions<
     .filters-bar {
       display: flex;
       flex-wrap: wrap;
-      align-items: center;
-      gap: 6px;
-      padding: 7px 10px;
-      border-radius: 6px;
-      background: #f8fafc;
-      border: 1px solid #e2e8f0;
-      margin-bottom: 10px;
-      font-size: 10px;
+      align-items: baseline;
+      gap: 4px 12px;
+      padding: 6px 0;
+      border-top: 1px solid #d9d9d9;
+      border-bottom: 1px solid #d9d9d9;
+      margin-bottom: 12px;
+      font-size: 9.5px;
+      color: #262626;
     }
-    .filters-bar.muted { color: #64748b; }
-    .filters-title { font-weight: 700; color: #334155; }
+    .filters-bar.muted { color: #737373; }
+    .filters-title { font-weight: 600; color: #262626; }
     .filter-chip {
-      background: #e0f2fe;
-      color: #0369a1;
-      padding: 2px 7px;
-      border-radius: 4px;
+      color: #525252;
+    }
+    .filter-chip strong {
+      color: #1a1a1a;
+      font-weight: 600;
     }
     .kpis-grid {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 12px;
+      gap: 0;
+      border: 1px solid #d9d9d9;
+      background: #fafafa;
+      margin-bottom: 14px;
+      page-break-inside: avoid;
+      break-inside: avoid;
     }
     .kpi-card {
-      padding: 8px 12px;
-      border-radius: 8px;
-      background: #f8fafc;
-      border: 1px solid #e2e8f0;
+      padding: 8px 14px;
       min-width: 120px;
+      border-right: 1px solid #e5e5e5;
+    }
+    .kpi-card:last-child {
+      border-right: none;
     }
     .kpi-lbl {
-      font-size: 9.5px;
+      font-size: 9px;
       text-transform: uppercase;
-      letter-spacing: 0.4px;
+      letter-spacing: 0.04em;
       font-weight: 600;
-      color: #64748b;
-      margin-bottom: 3px;
+      color: #525252;
+      margin-bottom: 2px;
     }
     .kpi-val {
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 700;
-      color: #0f172a;
+      color: #1a1a1a;
       font-variant-numeric: tabular-nums;
+      white-space: nowrap;
     }
     table {
       width: 100%;
       border-collapse: collapse;
       margin-top: 4px;
       margin-bottom: 24px;
-      font-size: 10.5px;
+      font-size: 10px;
+    }
+    thead {
+      display: table-header-group;
     }
     th {
-      background: #f1f5f9;
-      color: #334155;
+      background: #f5f5f5;
+      color: #262626;
       font-weight: 600;
-      text-transform: uppercase;
       font-size: 9.5px;
-      letter-spacing: 0.03em;
-      padding: 6px 8px;
-      border-bottom: 2px solid #cbd5e1;
+      padding: 5px 7px;
+      border-top: 1px solid #d9d9d9;
+      border-bottom: 1.5px solid #262626;
     }
     td {
-      padding: 5px 8px;
-      border-bottom: 1px solid #e2e8f0;
+      padding: 4.5px 7px;
+      border-bottom: 1px solid #e5e5e5;
       vertical-align: middle;
       word-break: normal;
       overflow-wrap: break-word;
     }
     tbody tr:nth-child(even) td {
-      background: #f8fafc;
+      background: #fafafa;
     }
     td.num {
       font-variant-numeric: tabular-nums;
@@ -390,9 +425,8 @@ export function exportFinancesTableToPdf<T>(options: FinancesTableExportOptions<
       white-space: nowrap;
     }
     .cell-sub {
-      font-style: italic;
       font-size: 9px;
-      color: #64748b;
+      color: #525252;
       margin-top: 2px;
       line-height: 1.25;
     }
@@ -401,45 +435,17 @@ export function exportFinancesTableToPdf<T>(options: FinancesTableExportOptions<
     }
     .cell-item-sub {
       display: block;
-      font-style: italic;
       font-size: 9px;
-      color: #64748b;
+      color: #525252;
       white-space: nowrap;
       line-height: 1.25;
     }
-    .rainbow-footer {
-      position: fixed;
-      bottom: 0;
-      left: 0;
-      right: 0;
-      height: 5px;
-      background: linear-gradient(to right, #F15A24 0%, #F15A24 20%, #7AC143 20%, #7AC143 40%, #00AEEF 40%, #00AEEF 60%, #EC008C 60%, #EC008C 80%, #2E3192 80%, #2E3192 100%);
-    }
-    .print-toolbar {
-      position: fixed;
-      bottom: 18px;
-      right: 22px;
-      display: flex;
-      gap: 8px;
-      background: rgba(15, 23, 42, 0.92);
-      padding: 8px 12px;
-      border-radius: 28px;
-      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
-    }
-    .print-toolbar button {
-      padding: 7px 14px;
-      border: none;
-      border-radius: 20px;
-      font-size: 11px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .btn-print { background: #00aeef; color: #ffffff; }
-    .btn-close { background: #334155; color: #e2e8f0; }
+${buildScreenFooterBarCss()}
     @media print {
       * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-      body { padding: 0 !important; }
+      body { padding: 0 !important; margin: 0 !important; }
       .no-print { display: none !important; }
+      .rainbow-footer { display: none !important; }
       tr { page-break-inside: avoid !important; }
     }
   </style>
@@ -448,15 +454,8 @@ export function exportFinancesTableToPdf<T>(options: FinancesTableExportOptions<
   <div class="header-row">
     <div class="header-titles">
       <h1>${escapeHtml(options.title)}</h1>
-      <div class="subtitle">${
-        [
-          options.subtitle ? escapeHtml(options.subtitle) : '',
-          `${isEn ? 'Records' : 'Rekordów'}: ${rows.length}`,
-          `${isEn ? 'Generated' : 'Wygenerowano'}: ${escapeHtml(generatedAt)}`
-        ]
-          .filter(Boolean)
-          .join(' &nbsp;|&nbsp; ')
-      }</div>
+      ${options.subtitle ? `<div class="subtitle">${escapeHtml(options.subtitle)}</div>` : ''}
+      <div class="subtitle-meta">${metaLine}</div>
     </div>
     ${resolvedLogoUrl ? `
     <div class="header-logo">
@@ -473,17 +472,7 @@ export function exportFinancesTableToPdf<T>(options: FinancesTableExportOptions<
   </table>
 
   <div class="rainbow-footer"></div>
-
-  <div class="no-print print-toolbar">
-    <button type="button" class="btn-print" onclick="window.print()">${isEn ? 'Print / Save as PDF' : 'Drukuj / Zapisz jako PDF'}</button>
-    <button type="button" class="btn-close" onclick="window.close()">${isEn ? 'Close tab' : 'Zamknij kartę'}</button>
-  </div>
-
-  <script>
-    window.addEventListener('load', function() {
-      setTimeout(function() { try { window.print(); } catch (e) {} }, 250);
-    });
-  </script>
+${buildPrintToolbarHtml(isEn ? 'en' : 'pl')}
 </body>
 </html>`;
 
