@@ -13,8 +13,36 @@ import {
   computeUnbudgetedCashFlows,
   fetchNbpEurRateBeforeDate
 } from '../subtabs/budget/budget-export.util';
-import { FullCashflowXlsxInput, generateFullCashflowXlsxBuffer } from './cashflow-xlsx-export.util';
+import {
+  ALL_CASHFLOW_SHEET_IDS,
+  CashflowSheetId,
+  FullCashflowXlsxInput,
+  generateFullCashflowXlsxBuffer
+} from './cashflow-xlsx-export.util';
 import { retryAsync, runWithConcurrencyLimit } from './async-queue.util';
+
+export type CashflowXlsxProgressDomain =
+  | 'nbpRate'
+  | 'budget'
+  | 'documents'
+  | 'compensations'
+  | 'fiscalReports'
+  | 'transactions'
+  | 'meetings'
+  | 'meetingFolders'
+  | 'advances'
+  | 'delegations'
+  | 'sections'
+  | 'transfers'
+  | 'deposits';
+
+export interface CashflowXlsxProgress {
+  phase: 'LOADING_DATA' | 'GENERATING_XLSX';
+  current: number;
+  total: number;
+  currentDomain?: CashflowXlsxProgressDomain;
+  currentLabel?: string;
+}
 
 export interface LoadAndGenerateCashflowXlsxParams {
   financesService: FinancesService;
@@ -22,10 +50,12 @@ export interface LoadAndGenerateCashflowXlsxParams {
   year: number;
   asOfDate: string;
   lang: BudgetExportLanguage;
+  selectedSheets?: CashflowSheetId[];
   calculationMode: 'NET' | 'GROSS';
   numberDisplayFormat: 'STANDARD' | 'ACCOUNTING';
   dateFormat?: DateFormatOption;
   budgetOrgName?: { en?: string; pl?: string };
+  onProgress?: (progress: CashflowXlsxProgress) => void;
 }
 
 async function withRetry<T>(label: string, fn: () => Promise<T>, attempts = 3): Promise<T> {
@@ -93,9 +123,9 @@ async function loadAllDocumentsWithFallback(
 }
 
 /**
- * Loads all cashflow data domains for `year` with bounded concurrency, retries, and
- * paginated fallbacks, computes point-in-time balances as of `asOfDate`, and builds
- * the 19-sheet XLSX workbook buffer.
+ * Loads only the cashflow data domains required for `selectedSheets` (and their
+ * calculation/link dependencies) with bounded concurrency, retries, paginated fallbacks,
+ * and progress notifications, then builds the XLSX workbook buffer.
  */
 export async function loadAndGenerateFullCashflowXlsx(
   params: LoadAndGenerateCashflowXlsxParams
@@ -106,15 +136,25 @@ export async function loadAndGenerateFullCashflowXlsx(
     year,
     asOfDate,
     lang,
+    selectedSheets,
     calculationMode,
     numberDisplayFormat,
     dateFormat,
-    budgetOrgName
+    budgetOrgName,
+    onProgress
   } = params;
 
   const todayIso = new Date().toISOString().split('T')[0];
   const cutoffIso = (asOfDate || todayIso).substring(0, 10);
-  const needsHistoricalSections = cutoffIso < todayIso;
+  const needsHistoricalCutoff = cutoffIso < todayIso;
+
+  const selected = new Set<CashflowSheetId>(
+    selectedSheets !== undefined ? selectedSheets : ALL_CASHFLOW_SHEET_IDS
+  );
+  if (selected.size === 0) {
+    throw new Error('At least one XLSX sheet must be selected for export.');
+  }
+  const hasAny = (...ids: CashflowSheetId[]): boolean => ids.some((id) => selected.has(id));
 
   const canBudget = stateService.canAccessSubtab('BUDGET');
   const canDocs = stateService.canAccessSubtab('DOCUMENTS');
@@ -127,92 +167,321 @@ export async function loadAndGenerateFullCashflowXlsx(
   const canInternal = stateService.canAccessSubtab('INTERNAL');
   const canDeposits = stateService.canAccessSubtab('DEPOSITS');
 
-  const [
-    nbpRate,
-    budget,
-    documents,
-    docsPrev,
-    docsNext,
-    compensationsRaw,
-    compensationsPrev,
-    compensationsNext,
-    fiscalReports,
-    transactions,
-    txsPrev,
-    txsNext,
-    meetings,
-    meetingFolders,
-    advances,
-    delegations,
-    sections,
-    transfers,
-    deposits
-  ] = (await runWithConcurrencyLimit<any>(
-    [
-      () => fetchNbpEurRateBeforeDate(cutoffIso).catch(() => null),
-      () =>
-        canBudget
-          ? withRetry(`budget:${year}`, () =>
-              financesService
-                .getBudget(year, needsHistoricalSections ? { asOfDate: cutoffIso } : undefined)
-                .catch(() => null)
-            )
-          : Promise.resolve(null),
-      () => (canDocs ? loadAllDocumentsWithFallback(financesService, year) : Promise.resolve([])),
-      () =>
-        canDocs
-          ? withRetry(`documents:${year - 1}`, () => financesService.getDocuments(year - 1, { skipSign: true })).catch(() => [])
-          : Promise.resolve([]),
-      () =>
-        canDocs
-          ? withRetry(`documents:${year + 1}`, () => financesService.getDocuments(year + 1, { skipSign: true })).catch(() => [])
-          : Promise.resolve([]),
-      () => (canDocs ? withRetry(`compensations:${year}`, () => financesService.getCompensations(year)) : Promise.resolve([])),
-      () =>
-        canDocs
-          ? withRetry(`compensations:${year - 1}`, () => financesService.getCompensations(year - 1)).catch(() => [])
-          : Promise.resolve([]),
-      () =>
-        canDocs
-          ? withRetry(`compensations:${year + 1}`, () => financesService.getCompensations(year + 1)).catch(() => [])
-          : Promise.resolve([]),
-      () => (canFiscal ? withRetry(`fiscalReports:${year}`, () => financesService.getFiscalReports(year)) : Promise.resolve([])),
-      () => (canTx ? loadAllTransactionsWithFallback(financesService, year) : Promise.resolve([])),
-      () => (canTx ? loadAllTransactionsWithFallback(financesService, year - 1).catch(() => []) : Promise.resolve([])),
-      () => (canTx ? loadAllTransactionsWithFallback(financesService, year + 1).catch(() => []) : Promise.resolve([])),
-      () => (canSubBudgets ? withRetry(`meetings:${year}`, () => financesService.getMeetings(year)) : Promise.resolve([])),
-      () => (canSubBudgets ? withRetry(`meetingFolders:${year}`, () => financesService.getMeetingFolders(year)) : Promise.resolve([])),
-      () => (canAdvances ? withRetry(`advances:${year}`, () => financesService.getAdvances(year)) : Promise.resolve([])),
-      () =>
-        canDelegations
-          ? withRetry(`delegations:${year}`, () => financesService.getDelegations(year, { skipSign: true }))
-          : Promise.resolve([]),
-      () => (canSections ? withRetry(`sections:${year}`, () => financesService.getSections(year)) : Promise.resolve([])),
-      () => (canInternal ? withRetry(`transfers:${year}`, () => financesService.getTransfers(year)) : Promise.resolve([])),
-      () => (canDeposits ? withRetry(`deposits:${year}`, () => financesService.getDeposits(year)) : Promise.resolve([]))
-    ],
+  const isDocsSelected = hasAny('REVENUE_DOCS', 'COST_DOCS');
+  const isTxSheetSelected = hasAny('PLN_INFLOWS', 'PLN_OUTFLOWS', 'EUR_INFLOWS', 'EUR_OUTFLOWS');
+  const isMeetingsSelected = hasAny('MEETINGS', 'OPERATIONAL_BUDGETS');
+  const isSectionsOrCashPosSelected = hasAny('SECTIONS', 'CASH_POSITION');
+
+  const needNbpRate = hasAny(
+    'BUDGET',
+    'TECHNICAL_CODES',
+    'CASH_POSITION',
+    'UNBUDGETED_FLOWS',
+    'REVENUE_DOCS',
+    'COST_DOCS',
+    'COMPENSATIONS',
+    'PLN_INFLOWS',
+    'PLN_OUTFLOWS',
+    'EUR_INFLOWS',
+    'EUR_OUTFLOWS',
+    'MEETINGS',
+    'OPERATIONAL_BUDGETS',
+    'ADVANCES',
+    'DELEGATIONS',
+    'SECTIONS',
+    'TERM_DEPOSITS'
+  );
+  const needBudget =
+    canBudget &&
+    hasAny(
+      'BUDGET',
+      'TECHNICAL_CODES',
+      'CASH_POSITION',
+      'UNBUDGETED_FLOWS',
+      'MEETINGS',
+      'OPERATIONAL_BUDGETS',
+      'ADVANCES',
+      'DELEGATIONS',
+      'TERM_DEPOSITS'
+    );
+  const needDocsCurrent =
+    canDocs &&
+    (isDocsSelected ||
+      hasAny('COMPENSATIONS', 'FISCAL_REPORTS', 'TECHNICAL_CODES') ||
+      isTxSheetSelected ||
+      (needsHistoricalCutoff && (isMeetingsSelected || isSectionsOrCashPosSelected)));
+  const needDocsCrossYear =
+    canDocs &&
+    (isDocsSelected ||
+      hasAny('COMPENSATIONS') ||
+      isTxSheetSelected ||
+      (needsHistoricalCutoff && isSectionsOrCashPosSelected));
+  const needCompensationsCurrent = canDocs && (isDocsSelected || hasAny('COMPENSATIONS'));
+  const needCompensationsCrossYear = needCompensationsCurrent;
+  const needFiscalReports =
+    canFiscal &&
+    (hasAny('FISCAL_REPORTS', 'TECHNICAL_CODES') || (needsHistoricalCutoff && isMeetingsSelected));
+  const needTxsCurrent =
+    canTx &&
+    (isTxSheetSelected ||
+      hasAny('UNBUDGETED_FLOWS', 'CASH_POSITION', 'TECHNICAL_CODES') ||
+      isDocsSelected ||
+      (needsHistoricalCutoff && (isMeetingsSelected || hasAny('SECTIONS'))));
+  const needTxsCrossYear = canTx && (isDocsSelected || isTxSheetSelected);
+  const needMeetingsAndFolders = canSubBudgets && isMeetingsSelected;
+  const needAdvances = canAdvances && (hasAny('ADVANCES') || isDocsSelected || isTxSheetSelected);
+  const needDelegations =
+    canDelegations &&
+    (hasAny('DELEGATIONS', 'TECHNICAL_CODES') ||
+      isDocsSelected ||
+      isTxSheetSelected ||
+      (needsHistoricalCutoff && (isMeetingsSelected || isSectionsOrCashPosSelected)));
+  const needSections = canSections && isSectionsOrCashPosSelected;
+  const needTransfers =
+    canInternal &&
+    (hasAny('INTERNAL_TRANSFERS', 'TECHNICAL_CODES') ||
+      (needsHistoricalCutoff && (isMeetingsSelected || isSectionsOrCashPosSelected)));
+  const needDeposits =
+    canDeposits &&
+    (hasAny('TERM_DEPOSITS', 'CASH_POSITION', 'TECHNICAL_CODES') ||
+      (needsHistoricalCutoff && isMeetingsSelected));
+
+  let nbpRate: any = null;
+  let budget: any = null;
+  let documents: DocumentRecord[] = [];
+  let docsPrev: DocumentRecord[] = [];
+  let docsNext: DocumentRecord[] = [];
+  let compensationsRaw: DocumentCompensationRecord[] = [];
+  let compensationsPrev: DocumentCompensationRecord[] = [];
+  let compensationsNext: DocumentCompensationRecord[] = [];
+  let fiscalReports: any[] = [];
+  let transactions: BankTransactionRecord[] = [];
+  let txsPrev: BankTransactionRecord[] = [];
+  let txsNext: BankTransactionRecord[] = [];
+  let meetings: any[] = [];
+  let meetingFolders: any[] = [];
+  let advances: any[] = [];
+  let delegations: any[] = [];
+  let sections: any[] = [];
+  let transfers: any[] = [];
+  let deposits: any[] = [];
+
+  interface LoaderTask {
+    domain: CashflowXlsxProgressDomain;
+    label: string;
+    run: () => Promise<void>;
+  }
+
+  const tasks: LoaderTask[] = [];
+  if (needNbpRate) {
+    tasks.push({
+      domain: 'nbpRate',
+      label: `EUR/PLN (${cutoffIso})`,
+      run: async () => {
+        nbpRate = await fetchNbpEurRateBeforeDate(cutoffIso).catch(() => null);
+      }
+    });
+  }
+  if (needBudget) {
+    tasks.push({
+      domain: 'budget',
+      label: `budget:${year}`,
+      run: async () => {
+        budget = await withRetry(`budget:${year}`, () =>
+          financesService
+            .getBudget(year, needsHistoricalCutoff ? { asOfDate: cutoffIso } : undefined)
+            .catch(() => null)
+        );
+      }
+    });
+  }
+  if (needDocsCurrent) {
+    tasks.push({
+      domain: 'documents',
+      label: `documents:${year}`,
+      run: async () => {
+        documents = await loadAllDocumentsWithFallback(financesService, year);
+      }
+    });
+  }
+  if (needDocsCrossYear) {
+    tasks.push({
+      domain: 'documents',
+      label: `documents:${year - 1}`,
+      run: async () => {
+        docsPrev = await withRetry(`documents:${year - 1}`, () =>
+          financesService.getDocuments(year - 1, { skipSign: true })
+        ).catch(() => []);
+      }
+    });
+    tasks.push({
+      domain: 'documents',
+      label: `documents:${year + 1}`,
+      run: async () => {
+        docsNext = await withRetry(`documents:${year + 1}`, () =>
+          financesService.getDocuments(year + 1, { skipSign: true })
+        ).catch(() => []);
+      }
+    });
+  }
+  if (needCompensationsCurrent) {
+    tasks.push({
+      domain: 'compensations',
+      label: `compensations:${year}`,
+      run: async () => {
+        compensationsRaw = await withRetry(`compensations:${year}`, () =>
+          financesService.getCompensations(year)
+        );
+      }
+    });
+  }
+  if (needCompensationsCrossYear) {
+    tasks.push({
+      domain: 'compensations',
+      label: `compensations:${year - 1}`,
+      run: async () => {
+        compensationsPrev = await withRetry(`compensations:${year - 1}`, () =>
+          financesService.getCompensations(year - 1)
+        ).catch(() => []);
+      }
+    });
+    tasks.push({
+      domain: 'compensations',
+      label: `compensations:${year + 1}`,
+      run: async () => {
+        compensationsNext = await withRetry(`compensations:${year + 1}`, () =>
+          financesService.getCompensations(year + 1)
+        ).catch(() => []);
+      }
+    });
+  }
+  if (needFiscalReports) {
+    tasks.push({
+      domain: 'fiscalReports',
+      label: `fiscalReports:${year}`,
+      run: async () => {
+        fiscalReports = await withRetry(`fiscalReports:${year}`, () =>
+          financesService.getFiscalReports(year)
+        );
+      }
+    });
+  }
+  if (needTxsCurrent) {
+    tasks.push({
+      domain: 'transactions',
+      label: `transactions:${year}`,
+      run: async () => {
+        transactions = await loadAllTransactionsWithFallback(financesService, year);
+      }
+    });
+  }
+  if (needTxsCrossYear) {
+    tasks.push({
+      domain: 'transactions',
+      label: `transactions:${year - 1}`,
+      run: async () => {
+        txsPrev = await loadAllTransactionsWithFallback(financesService, year - 1).catch(() => []);
+      }
+    });
+    tasks.push({
+      domain: 'transactions',
+      label: `transactions:${year + 1}`,
+      run: async () => {
+        txsNext = await loadAllTransactionsWithFallback(financesService, year + 1).catch(() => []);
+      }
+    });
+  }
+  if (needMeetingsAndFolders) {
+    tasks.push({
+      domain: 'meetings',
+      label: `meetings:${year}`,
+      run: async () => {
+        meetings = await withRetry(`meetings:${year}`, () => financesService.getMeetings(year));
+      }
+    });
+    tasks.push({
+      domain: 'meetingFolders',
+      label: `meetingFolders:${year}`,
+      run: async () => {
+        meetingFolders = await withRetry(`meetingFolders:${year}`, () =>
+          financesService.getMeetingFolders(year)
+        );
+      }
+    });
+  }
+  if (needAdvances) {
+    tasks.push({
+      domain: 'advances',
+      label: `advances:${year}`,
+      run: async () => {
+        advances = await withRetry(`advances:${year}`, () => financesService.getAdvances(year));
+      }
+    });
+  }
+  if (needDelegations) {
+    tasks.push({
+      domain: 'delegations',
+      label: `delegations:${year}`,
+      run: async () => {
+        delegations = await withRetry(`delegations:${year}`, () =>
+          financesService.getDelegations(year, { skipSign: true })
+        );
+      }
+    });
+  }
+  if (needSections) {
+    tasks.push({
+      domain: 'sections',
+      label: `sections:${year}`,
+      run: async () => {
+        sections = await withRetry(`sections:${year}`, () => financesService.getSections(year));
+      }
+    });
+  }
+  if (needTransfers) {
+    tasks.push({
+      domain: 'transfers',
+      label: `transfers:${year}`,
+      run: async () => {
+        transfers = await withRetry(`transfers:${year}`, () => financesService.getTransfers(year));
+      }
+    });
+  }
+  if (needDeposits) {
+    tasks.push({
+      domain: 'deposits',
+      label: `deposits:${year}`,
+      run: async () => {
+        deposits = await withRetry(`deposits:${year}`, () => financesService.getDeposits(year));
+      }
+    });
+  }
+
+  const totalTasks = Math.max(1, tasks.length);
+  let completedTasks = 0;
+  onProgress?.({ phase: 'LOADING_DATA', current: 0, total: totalTasks });
+
+  await runWithConcurrencyLimit(
+    tasks.map((task) => async () => {
+      onProgress?.({
+        phase: 'LOADING_DATA',
+        current: completedTasks,
+        total: totalTasks,
+        currentDomain: task.domain,
+        currentLabel: task.label
+      });
+      await task.run();
+      completedTasks++;
+      onProgress?.({
+        phase: 'LOADING_DATA',
+        current: completedTasks,
+        total: totalTasks,
+        currentDomain: task.domain,
+        currentLabel: task.label
+      });
+    }),
     3
-  )) as [
-    any,
-    any,
-    DocumentRecord[],
-    DocumentRecord[],
-    DocumentRecord[],
-    DocumentCompensationRecord[],
-    DocumentCompensationRecord[],
-    DocumentCompensationRecord[],
-    any[],
-    BankTransactionRecord[],
-    BankTransactionRecord[],
-    BankTransactionRecord[],
-    any[],
-    any[],
-    any[],
-    any[],
-    any[],
-    any[],
-    any[]
-  ];
+  );
 
   const fallbackEurRate = Number(budget?.openingBalances?.eurExchangeRate) || 1;
   const effectiveEurRate = Number(nbpRate?.rate) || fallbackEurRate;
@@ -236,7 +505,7 @@ export async function loadAndGenerateFullCashflowXlsx(
   let sectionReservesOpeningPln: number | undefined;
   if (sections && sections.length > 0) {
     sectionReservesOpeningPln = computeSectionReservesStartingBalance(year, sections);
-    if (needsHistoricalSections) {
+    if (needsHistoricalCutoff) {
       const combinedDocs = [...(documents || []), ...(docsPrev || []), ...(docsNext || [])];
       const filteredDocs = combinedDocs.filter((d) => {
         const dt = (d.saleDate || d.issuedOn || '').substring(0, 10);
@@ -278,22 +547,29 @@ export async function loadAndGenerateFullCashflowXlsx(
     }
   }
 
-  const currentBalances = computeCurrentBankBalances(
-    budget,
-    transactions,
-    deposits,
-    nbpRate,
-    cutoffIso,
-    sectionReservesPln,
-    sectionReservesOpeningPln
-  );
+  const currentBalances = selected.has('CASH_POSITION')
+    ? computeCurrentBankBalances(
+        budget,
+        transactions,
+        deposits,
+        nbpRate,
+        cutoffIso,
+        sectionReservesPln,
+        sectionReservesOpeningPln
+      )
+    : undefined;
 
-  const unbudgetedCashFlows = computeUnbudgetedCashFlows(transactions, effectiveEurRate, cutoffIso);
+  const unbudgetedCashFlows = selected.has('UNBUDGETED_FLOWS')
+    ? computeUnbudgetedCashFlows(transactions, effectiveEurRate, cutoffIso)
+    : undefined;
+
+  onProgress?.({ phase: 'GENERATING_XLSX', current: totalTasks, total: totalTasks });
 
   const input: FullCashflowXlsxInput = {
     year,
     asOfDate: cutoffIso,
     lang,
+    selectedSheets: Array.from(selected),
     calculationMode,
     numberDisplayFormat,
     dateFormat,

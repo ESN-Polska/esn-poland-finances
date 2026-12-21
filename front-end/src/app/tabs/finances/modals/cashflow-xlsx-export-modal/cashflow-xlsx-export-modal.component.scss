@@ -1,0 +1,472 @@
+.exportModalContent {
+  --background: var(--ion-background-color, #ffffff);
+}
+
+.exportModalWrapper {
+  max-width: 640px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.sectionGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  .groupLabel {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--ion-color-step-700, #475569);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+
+  .groupHint {
+    margin: 0;
+    font-size: 0.78rem;
+    line-height: 1.35;
+    color: var(--ion-color-step-500, #64748b);
+  }
+
+  .labelActionRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+
+    .inlineActions {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.8rem;
+
+      .sep {
+        color: var(--ion-color-step-400, #94a3b8);
+      }
+    }
+  }
+}
+
+.textLinkBtn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--ion-color-primary, #00aeef);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    text-decoration: underline;
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+.presetRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+
+  ion-button {
+    --border-radius: 20px;
+    font-size: 0.76rem;
+    height: 30px;
+    margin: 0;
+  }
+}
+
+.dateField {
+  max-width: 240px;
+
+  @media (max-width: 480px) {
+    max-width: none;
+  }
+
+  .inputBox {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 38px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid var(--ion-color-step-200, #cbd5e1);
+    background: var(--ion-color-step-50, #f8fafc);
+
+    ion-icon {
+      color: var(--ion-color-step-500, #64748b);
+      font-size: 1rem;
+      flex-shrink: 0;
+    }
+
+    input[type='date'] {
+      flex: 1;
+      min-width: 0;
+      border: none;
+      background: transparent;
+      color: var(--ion-color-step-900, #0f172a);
+      font-size: 0.86rem;
+      font-weight: 600;
+      outline: none;
+    }
+  }
+}
+
+.optionsBox {
+  border-radius: 10px;
+  border: 1px solid var(--ion-color-step-200, #e2e8f0);
+  background: var(--ion-color-step-50, #f8fafc);
+  padding: 6px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  .optionRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 0;
+
+    @media (max-width: 520px) {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .optText {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+
+      .optTitle {
+        font-size: 0.86rem;
+        font-weight: 600;
+        color: var(--ion-color-step-900, #0f172a);
+      }
+
+      .optDesc {
+        font-size: 0.75rem;
+        color: var(--ion-color-step-500, #64748b);
+      }
+    }
+
+    .langSegmented {
+      display: inline-grid;
+      grid-template-columns: repeat(3, auto);
+      align-items: center;
+      flex-shrink: 0;
+      padding: 3px;
+      border-radius: 10px;
+      background: var(--ion-color-step-150, #e2e8f0);
+      border: 1px solid var(--ion-color-step-200, #cbd5e1);
+      gap: 2px;
+
+      .langChoiceBtn {
+        min-width: 44px;
+        height: 28px;
+        padding: 0 10px;
+        border: none;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--ion-color-step-600, #475569);
+        font-size: 0.78rem;
+        font-weight: 700;
+        letter-spacing: 0.4px;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+
+        &:hover:not(.active):not(:disabled) {
+          color: var(--ion-color-step-900, #0f172a);
+        }
+
+        &.active {
+          background: var(--ion-color-primary, #00aeef);
+          color: #ffffff;
+          box-shadow: 0 1px 4px rgba(0, 174, 239, 0.35);
+        }
+
+        &:disabled {
+          opacity: 0.55;
+          cursor: not-allowed;
+        }
+      }
+    }
+  }
+}
+
+.sheetGroupsList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sheetGroupCard {
+  border-radius: 10px;
+  border: 1px solid var(--ion-color-step-200, #e2e8f0);
+  background: var(--ion-color-step-50, #f8fafc);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: border-color 0.15s ease;
+
+  &.hasSelection {
+    border-color: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.45);
+  }
+
+  .sheetGroupHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+
+    .groupTitleWrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+
+      .groupIcon {
+        font-size: 1.05rem;
+        color: var(--ion-color-primary, #00aeef);
+        flex-shrink: 0;
+      }
+
+      .groupTitle {
+        font-size: 0.86rem;
+        font-weight: 700;
+        color: var(--ion-color-step-900, #0f172a);
+      }
+
+      .countPill {
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 0.72rem;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.14);
+        color: var(--ion-color-primary, #00aeef);
+
+        &.muted {
+          background: var(--ion-color-step-150, #e2e8f0);
+          color: var(--ion-color-step-500, #64748b);
+        }
+      }
+    }
+  }
+
+  .sheetsGrid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+
+    @media (max-width: 520px) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .sheetChip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--ion-color-step-200, #e2e8f0);
+      background: var(--ion-card-background, #ffffff);
+      cursor: pointer;
+      transition: all 0.15s ease;
+      min-width: 0;
+
+      &.checked {
+        border-color: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.6);
+        background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.08);
+      }
+
+      ion-checkbox {
+        flex-shrink: 0;
+        --size: 16px;
+        margin: 0;
+      }
+
+      .sheetName {
+        font-size: 0.82rem;
+        font-weight: 500;
+        color: var(--ion-color-step-900, #0f172a);
+        line-height: 1.25;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+    }
+  }
+}
+
+.summaryPreviewBox {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.08);
+  border: 1px solid rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  .summaryMainLine {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--ion-color-step-900, #0f172a);
+
+    ion-icon {
+      color: var(--ion-color-primary, #00aeef);
+      font-size: 1.05rem;
+      flex-shrink: 0;
+    }
+  }
+
+  .summaryFileLine {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.76rem;
+    color: var(--ion-color-step-600, #475569);
+
+    ion-icon {
+      font-size: 0.92rem;
+      flex-shrink: 0;
+    }
+
+    .filenameMono {
+      font-family: monospace;
+      word-break: break-all;
+    }
+  }
+}
+
+.progressBox {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ion-color-step-200, #e2e8f0);
+  background: var(--ion-color-step-50, #f8fafc);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  .progressTop {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.8rem;
+    font-weight: 600;
+
+    .progressPct {
+      font-variant-numeric: tabular-nums;
+      color: var(--ion-color-primary, #00aeef);
+    }
+  }
+
+  .progressFileLabel {
+    font-family: monospace;
+    font-size: 0.72rem;
+    color: var(--ion-color-step-500, #64748b);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.footerToolbar {
+  padding: 0 8px;
+
+  .footerBtns {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+}
+
+:host-context(body.dark),
+body.dark {
+  .exportModalContent {
+    --background: #141414;
+  }
+
+  .sectionGroup .groupLabel {
+    color: #cbd5e1;
+  }
+
+  .dateField .inputBox,
+  .optionsBox,
+  .sheetGroupCard,
+  .progressBox {
+    background: #1e293b;
+    border-color: rgba(255, 255, 255, 0.12);
+    color: #f8fafc;
+  }
+
+  .dateField .inputBox input[type='date'] {
+    color: #f8fafc;
+    color-scheme: dark;
+  }
+
+  .sheetGroupCard {
+    &.hasSelection {
+      border-color: rgba(56, 189, 248, 0.55);
+    }
+
+    .sheetGroupHeader .groupTitleWrap .groupTitle {
+      color: #f8fafc;
+    }
+
+    .sheetsGrid .sheetChip {
+      background: #0f172a;
+      border-color: rgba(255, 255, 255, 0.12);
+
+      &.checked {
+        border-color: #38bdf8;
+        background: rgba(56, 189, 248, 0.14);
+      }
+
+      .sheetName {
+        color: #f8fafc;
+      }
+    }
+  }
+
+  .optionsBox .optionRow .optText .optTitle,
+  .summaryPreviewBox .summaryMainLine {
+    color: #f8fafc;
+  }
+
+  .summaryPreviewBox .summaryFileLine {
+    color: #cbd5e1;
+  }
+
+  .optionsBox .optionRow .langSegmented {
+    background: rgba(15, 23, 42, 0.7);
+    border-color: rgba(255, 255, 255, 0.12);
+
+    .langChoiceBtn {
+      color: #94a3b8;
+
+      &:hover:not(.active):not(:disabled) {
+        color: #f8fafc;
+      }
+
+      &.active {
+        background: var(--ion-color-primary, #00aeef);
+        color: #ffffff;
+      }
+    }
+  }
+}
