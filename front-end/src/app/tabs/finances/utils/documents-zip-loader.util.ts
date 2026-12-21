@@ -6,6 +6,7 @@ import {
   DocumentsZipCategory,
   DocumentsZipExportLanguage,
   DocumentsZipFileEntry,
+  DocumentsZipFolderStructure,
   DocumentsZipIndexRowResult,
   DocumentsZipPlan,
   DocumentsZipPlannerInputs,
@@ -70,6 +71,7 @@ export async function loadAndGenerateDocumentsZip(params: {
   includeKsefXml: boolean;
   includeIndexCsv: boolean;
   lang: DocumentsZipExportLanguage;
+  folderStructure?: DocumentsZipFolderStructure;
   csvSettings?: CsvExportSettings;
   onProgress?: (progress: DocumentsZipProgress) => void;
 }): Promise<DocumentsZipExecutionResult> {
@@ -84,6 +86,7 @@ export async function loadAndGenerateDocumentsZip(params: {
     includeKsefXml,
     includeIndexCsv,
     lang,
+    folderStructure,
     csvSettings,
     onProgress
   } = params;
@@ -110,7 +113,7 @@ export async function loadAndGenerateDocumentsZip(params: {
 
   const plan: DocumentsZipPlan = buildDocumentsZipPlan(
     { documents, delegations, fiscalReports, compensations, reconciliations },
-    { year, dateFrom, dateTo, categories, includeKsefXml, includeIndexCsv, lang }
+    { year, dateFrom, dateTo, categories, includeKsefXml, includeIndexCsv, lang, folderStructure }
   );
 
   const JSZipMod: any = await import('jszip');
@@ -155,13 +158,23 @@ export async function loadAndGenerateDocumentsZip(params: {
       lang,
       csvSettings
     });
-    const indexName = lang === 'en' ? '_file_index.csv' : '_wykaz_plikow.csv';
+    const indexName =
+      lang === 'en'
+        ? '_file_index.csv'
+        : lang === 'both'
+        ? '_wykaz_plikow_file_index.csv'
+        : '_wykaz_plikow.csv';
     zip.file(indexName, csvContent);
   }
 
   onProgress?.({ phase: 'BUILDING_ZIP', current: totalFiles, total: totalFiles });
   const zipBlob: Blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
-  const basePrefix = lang === 'en' ? 'Finances_Documents' : 'Finanse_Dokumenty';
+  const basePrefix =
+    lang === 'en'
+      ? 'Finances_Documents'
+      : lang === 'both'
+      ? 'Finanse_Dokumenty_PL_EN'
+      : 'Finanse_Dokumenty';
   const filename = `${basePrefix}_${year}_${plan.dateFrom}_${plan.dateTo}.zip`;
 
   downloadBlobFile(zipBlob, filename);

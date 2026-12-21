@@ -267,3 +267,124 @@ test('buildDocumentsZipPlan organizes files by month first, filters by date rang
   assert.equal(csv.includes('FV/02/2026'), true);
   assert.equal(csv.includes('BRAK_PLIKU'), true);
 });
+
+test('buildDocumentsZipPlan supports bilingual (both) mode and BY_CATEGORY folder structure', () => {
+  const docs = [
+    new DocumentRecord({
+      id: 'doc_manual_1',
+      year: 2026,
+      source: 'MANUAL',
+      invoiceNumber: 'FV/10/2026',
+      issuedBy: 'Test Vendor',
+      issuedOn: '2026-03-05',
+      attachments: [{ fileId: 'f1', fileName: 'inv.pdf', contentType: 'application/pdf', s3Key: 'docs/inv.pdf' }]
+    }),
+    new DocumentRecord({
+      id: 'doc_ksef_1',
+      year: 2026,
+      source: 'KSEF',
+      ksefNumber: 'KSEF-123',
+      invoiceNumber: 'FS/11/2026',
+      issuedBy: 'Seller',
+      issuedOn: '2026-03-06',
+      attachments: [{ fileId: 'f2', fileName: 'ksef.pdf', contentType: 'application/pdf', s3Key: 'docs/ksef.pdf' }]
+    }),
+    new DocumentRecord({
+      id: 'doc_missing',
+      year: 2026,
+      source: 'MANUAL',
+      invoiceNumber: 'FV/NOFILE/2026',
+      issuedOn: '2026-03-07',
+      attachments: []
+    })
+  ];
+  const delegations = [
+    new DelegationRecord({
+      id: 'del_bi',
+      year: 2026,
+      sequenceNumber: 'DEL 02/2026',
+      recipientName: 'Anna Nowak',
+      receivedDate: '2026-03-10',
+      delegationFormAttachment: { fileId: 'df', fileName: 'form.pdf', s3Key: 'docs/form.pdf' }
+    })
+  ];
+  const fiscalReports = [
+    new FiscalMonthlyReport({
+      id: 'fisc_03',
+      year: 2026,
+      monthKey: '2026-03',
+      monthNumber: 3,
+      reportAttachment: { fileId: 'fm', fileName: 'm.pdf', s3Key: 'docs/m.pdf' },
+      dailyReports: [
+        {
+          id: 'dr_3',
+          saleDate: '2026-03-14',
+          printDate: '2026-03-14',
+          reportNumber: '0012',
+          grossAmount: 50,
+          vatAmount: 9,
+          netAmount: 41,
+          reportAttachment: { fileId: 'fd', fileName: 'd.pdf', s3Key: 'docs/d.pdf' }
+        }
+      ]
+    })
+  ];
+  const compensations = [
+    new DocumentCompensationRecord({
+      id: 'comp_bi',
+      year: 2026,
+      compensationNumber: 'KOMP 02/2026',
+      compensationDate: '2026-03-18',
+      counterpartyName: 'ESN AGH',
+      attachments: [{ fileId: 'ca', fileName: 'comp.pdf', s3Key: 'docs/comp.pdf' }]
+    })
+  ];
+  const reconciliations = [
+    new MonthlyReconciliationRecord({
+      id: 'rec_bi',
+      year: 2026,
+      months: [
+        {
+          month: 3,
+          plnStatementAttachment: { fileId: 'st1', fileName: 'stmt.pdf', s3Key: 'docs/stmt.pdf' }
+        }
+      ]
+    })
+  ];
+
+  const plan = buildDocumentsZipPlan(
+    { documents: docs, delegations, fiscalReports, compensations, reconciliations },
+    {
+      year: 2026,
+      dateFrom: '2026-01-01',
+      dateTo: '2026-12-31',
+      categories: ['NON_KSEF_DOCS', 'KSEF_DOCS', 'DELEGATIONS', 'FISCAL_REPORTS', 'COMPENSATIONS_AND_STATEMENTS'],
+      includeKsefXml: false,
+      includeIndexCsv: true,
+      lang: 'both',
+      folderStructure: 'BY_CATEGORY'
+    }
+  );
+
+  const paths = plan.files.map((f) => f.zipPath);
+  assert.ok(paths.some((p) => p.startsWith('Dokumenty_spoza_KSeF_-_Documents_Non_KSeF/2026-03/')));
+  assert.ok(paths.some((p) => p.startsWith('Dokumenty_KSeF_-_Documents_KSeF/2026-03/')));
+  assert.ok(paths.some((p) => p.startsWith('Delegacje_-_Delegations/2026-03/DEL_02_2026__Anna_Nowak/form.pdf')));
+  assert.ok(paths.includes('Raporty_fiskalne_-_Fiscal_Reports/2026-03/2026-03_raport_miesieczny_monthly_report.pdf'));
+  assert.ok(paths.includes('Raporty_fiskalne_-_Fiscal_Reports/2026-03/dobowy_daily_0012_2026-03-14.pdf'));
+  assert.ok(paths.some((p) => p.startsWith('Kompensaty_-_Compensations/2026-03/')));
+  assert.ok(paths.includes('Wyciagi_bankowe_-_Bank_Statements/2026-03/2026-03_wyciag_bank_statement_PLN.pdf'));
+
+  const docEntry = plan.files.find((f) => f.category === 'NON_KSEF_DOCS')!;
+  assert.equal(docEntry.attachmentRole, 'Dokument / Document');
+
+  const csv = buildDocumentsZipIndexCsv({
+    fileResults: plan.files.map((entry) => ({ entry, status: 'OK' as const })),
+    missingAttachmentRecords: plan.missingAttachmentRecords,
+    lang: 'both'
+  });
+  assert.equal(csv.includes('Miesiąc / Month'), true);
+  assert.equal(csv.includes('Kategoria / Category'), true);
+  assert.equal(csv.includes('Dokumenty spoza KSeF / Financial documents (non-KSeF)'), true);
+  assert.equal(csv.includes('BRAK_PLIKU / NO_FILE'), true);
+});

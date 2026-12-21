@@ -180,7 +180,7 @@
       <div class="optionsBox">
         <div class="optionRow">
           <div class="optText">
-            <span class="optTitle">{{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.INCLUDE_INDEX_TITLE' | translate }}</span>
+            <span class="optTitle">{{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.INCLUDE_INDEX_TITLE' | translate:{ filename: exportLang === 'en' ? '_file_index.csv' : exportLang === 'both' ? '_wykaz_plikow_file_index.csv' : '_wykaz_plikow.csv' } }}</span>
             <span class="optDesc">{{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.INCLUDE_INDEX_DESC' | translate }}</span>
           </div>
           <ion-toggle
@@ -190,12 +190,39 @@
           ></ion-toggle>
         </div>
 
+        <div class="optionRow structureRow">
+          <div class="optText">
+            <span class="optTitle">{{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.STRUCTURE_TITLE' | translate }}</span>
+            <span class="optDesc">{{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.STRUCTURE_DESC' | translate }}</span>
+          </div>
+          <div class="langSegmented cols2" role="group" [attr.aria-label]="'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.STRUCTURE_TITLE' | translate">
+            <button
+              type="button"
+              class="langChoiceBtn"
+              [class.active]="folderStructure === 'BY_MONTH'"
+              [disabled]="isExporting"
+              (click)="folderStructure = 'BY_MONTH'; recomputeLivePlan()"
+            >
+              {{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.STRUCTURE_BY_MONTH' | translate }}
+            </button>
+            <button
+              type="button"
+              class="langChoiceBtn"
+              [class.active]="folderStructure === 'BY_CATEGORY'"
+              [disabled]="isExporting"
+              (click)="folderStructure = 'BY_CATEGORY'; recomputeLivePlan()"
+            >
+              {{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.STRUCTURE_BY_CATEGORY' | translate }}
+            </button>
+          </div>
+        </div>
+
         <div class="optionRow langRow">
           <div class="optText">
             <span class="optTitle">{{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.FOLDER_LANG_TITLE' | translate }}</span>
             <span class="optDesc">{{ 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.FOLDER_LANG_DESC' | translate }}</span>
           </div>
-          <div class="langSegmented" role="group" [attr.aria-label]="'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.FOLDER_LANG_TITLE' | translate">
+          <div class="langSegmented cols3" role="group" [attr.aria-label]="'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.FOLDER_LANG_TITLE' | translate">
             <button
               type="button"
               class="langChoiceBtn"
@@ -213,6 +240,15 @@
               (click)="exportLang = 'en'; recomputeLivePlan()"
             >
               EN
+            </button>
+            <button
+              type="button"
+              class="langChoiceBtn"
+              [class.active]="exportLang === 'both'"
+              [disabled]="isExporting"
+              (click)="exportLang = 'both'; recomputeLivePlan()"
+            >
+              PL / EN
             </button>
           </div>
         </div>

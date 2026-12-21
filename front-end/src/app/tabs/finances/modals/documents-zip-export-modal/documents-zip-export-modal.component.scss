@@ -292,6 +292,14 @@
       border-top: 1px solid var(--ion-color-step-150, #e2e8f0);
     }
 
+    &.langRow,
+    &.structureRow {
+      @media (max-width: 560px) {
+        flex-direction: column;
+        align-items: stretch;
+      }
+    }
+
     .optText {
       display: flex;
       flex-direction: column;
@@ -311,7 +319,7 @@
 
     .langSegmented {
       display: inline-grid;
-      grid-template-columns: repeat(2, 1fr);
+      grid-template-columns: repeat(2, auto);
       align-items: center;
       flex-shrink: 0;
       padding: 3px;
@@ -319,6 +327,10 @@
       background: var(--ion-color-step-150, #e2e8f0);
       border: 1px solid var(--ion-color-step-200, #cbd5e1);
       gap: 2px;
+
+      &.cols3 {
+        grid-template-columns: repeat(3, auto);
+      }
 
       .langChoiceBtn {
         min-width: 44px;
@@ -331,6 +343,7 @@
         font-size: 0.78rem;
         font-weight: 700;
         letter-spacing: 0.4px;
+        white-space: nowrap;
         cursor: pointer;
         transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 
