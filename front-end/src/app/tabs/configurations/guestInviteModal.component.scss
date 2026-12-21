@@ -1,5 +1,21 @@
 .guestModalContent {
   --background: var(--bg-body);
+
+  ion-label[position='stacked'] {
+    color: var(--text-medium);
+    font-size: 0.72rem;
+    font-weight: 600;
+    line-height: 1.35;
+    margin: 10px 0 2px 0;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    transform: none;
+    -webkit-transform: none;
+    width: 100%;
+    max-width: 100%;
+    white-space: normal;
+    overflow: visible;
+  }
 }
 
 .maxWidthContainer {
@@ -7,7 +23,7 @@
   margin: 0 auto;
   padding: 16px 16px calc(40px + env(safe-area-inset-bottom, 0px));
 
-  @media (max-width: 600px) {
+  @media (max-width: 640px) {
     padding: 12px 12px calc(32px + env(safe-area-inset-bottom, 0px));
   }
 }
@@ -56,6 +72,10 @@
   border: 1px solid var(--border-color);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
 
+  @media (max-width: 640px) {
+    padding: 24px 16px;
+  }
+
   .successIconWrapper {
     font-size: 4rem;
     margin-bottom: 12px;
@@ -86,7 +106,7 @@
   padding: 6px 12px;
   margin-bottom: 16px;
 
-  @media (max-width: 600px) {
+  @media (max-width: 640px) {
     flex-direction: column;
     align-items: stretch;
 
@@ -123,6 +143,8 @@
   .summaryRow {
     display: flex;
     justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 12px;
     padding: 8px 0;
     border-bottom: 1px solid var(--border-color);
     font-size: 0.9rem;
@@ -139,6 +161,7 @@
     .summaryValue {
       color: var(--text-dark);
       font-weight: 600;
+      overflow-wrap: anywhere;
     }
   }
 }
@@ -187,8 +210,9 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      flex-wrap: wrap;
       margin-bottom: 12px;
-      gap: 12px;
+      gap: 8px 12px;
 
       .langSelectLabel {
         font-size: 0.85rem;
@@ -199,6 +223,7 @@
 
       .guestLangSegment {
         max-width: 260px;
+        width: 100%;
         --background: var(--surface-color, rgba(0, 0, 0, 0.04));
 
         ion-segment-button {

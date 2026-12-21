@@ -66,7 +66,7 @@
           <h2>{{ 'CONFIGURATIONS.GUEST_EXPIRATION' | translate }}</h2>
         </ion-label>
       </ion-list-header>
-      <ion-segment [(ngModel)]="expirationOption" class="expirationSegment">
+      <ion-segment [scrollable]="true" [(ngModel)]="expirationOption" class="expirationSegment">
         <ion-segment-button value="7">
           <ion-label>{{ 'CONFIGURATIONS.GUEST_DAYS_COUNT' | translate:{ days: 7 } }}</ion-label>
         </ion-segment-button>

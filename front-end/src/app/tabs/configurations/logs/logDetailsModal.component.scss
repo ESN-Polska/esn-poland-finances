@@ -143,17 +143,25 @@
     }
 
     &.lineRemoved {
-      background: rgba(var(--ion-color-danger-rgb), 0.2);
+      background: rgba(var(--ion-color-danger-rgb), 0.18);
       color: var(--ion-text-color);
-      border-left: 3px solid rgba(var(--ion-color-danger-rgb), 0.85);
-      padding-left: 7px;
+
+      &::before {
+        content: '− ';
+        font-weight: 700;
+        color: var(--ion-color-danger);
+      }
     }
 
     &.lineAdded {
-      background: rgba(var(--ion-color-success-rgb), 0.2);
+      background: rgba(var(--ion-color-success-rgb), 0.18);
       color: var(--ion-text-color);
-      border-left: 3px solid rgba(var(--ion-color-success-rgb), 0.85);
-      padding-left: 7px;
+
+      &::before {
+        content: '+ ';
+        font-weight: 700;
+        color: var(--ion-color-success-shade, #16a34a);
+      }
     }
   }
 }

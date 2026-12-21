@@ -10,7 +10,7 @@
   flex-direction: column;
   gap: 14px;
 
-  @media (max-width: 600px) {
+  @media (max-width: 640px) {
     padding: 12px 12px calc(24px + env(safe-area-inset-bottom, 0px));
   }
 }
@@ -108,7 +108,7 @@
     gap: 8px;
     margin-left: auto;
 
-    @media (max-width: 600px) {
+    @media (max-width: 640px) {
       margin-left: 0;
       width: 100%;
     }
@@ -196,7 +196,7 @@
 /* Account Info Grid */
 .infoGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   gap: 12px 16px;
 }
 
@@ -505,7 +505,7 @@
 /* Bank Accounts */
 .bankColumnsGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
   gap: 16px;
   align-items: start;
 }
@@ -548,7 +548,7 @@
 
 .bankAccountsGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
   gap: 12px;
 }
 
@@ -900,7 +900,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 
-  @media (max-width: 600px) {
+  @media (max-width: 640px) {
     grid-template-columns: 1fr;
   }
 }

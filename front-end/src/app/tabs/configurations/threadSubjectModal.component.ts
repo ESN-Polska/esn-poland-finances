@@ -105,8 +105,33 @@ import { copyTextToClipboard } from '@app/utils/clipboard-utils';
         .modalIntroText {
           margin: 4px 4px 16px 4px;
           font-size: 14px;
-          color: var(--ion-color-step-600, #64748b);
+          color: var(--text-medium, #64748b);
           line-height: 1.5;
+        }
+
+        :is(ion-label)[position='stacked'] {
+          color: var(--text-medium, #64748b);
+          font-size: 0.72rem;
+          font-weight: 600;
+          line-height: 1.35;
+          margin: 10px 0 2px 0;
+          text-transform: uppercase;
+          letter-spacing: 0.04em;
+          transform: none;
+          -webkit-transform: none;
+          width: 100%;
+          max-width: 100%;
+          white-space: normal;
+          overflow: visible;
+        }
+      }
+
+      :host-context(body.dark) .variablesList .variableChip {
+        background: rgba(255, 255, 255, 0.06);
+        border-color: rgba(255, 255, 255, 0.12);
+
+        .varDesc {
+          color: var(--text-medium, #94a3b8);
         }
       }
 

@@ -64,15 +64,34 @@ import { AppService } from '@app/app.service';
       .maxWidthContainer {
         max-width: 760px;
         margin: 0 auto;
-        padding: 8px 12px 32px 12px;
+        padding: 8px 12px calc(32px + env(safe-area-inset-bottom, 0px));
       }
       .instructionItem {
+        --background: var(--bg-card, #ffffff);
         --padding-start: 16px;
         --inner-padding-end: 16px;
         border: 1px solid var(--border-color, rgba(0, 0, 0, 0.08));
         border-radius: 10px;
         margin-bottom: 16px;
         background: var(--bg-card, #ffffff);
+      }
+      .instructionItem ion-label[position='stacked'] {
+        color: var(--text-medium, #64748b);
+        font-size: 0.72rem;
+        font-weight: 600;
+        line-height: 1.35;
+        margin: 10px 0 2px 0;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        transform: none;
+        -webkit-transform: none;
+        width: 100%;
+        max-width: 100%;
+        white-space: normal;
+        overflow: visible;
+      }
+      :host-context(body.dark) .instructionItem {
+        border-color: rgba(255, 255, 255, 0.1);
       }
       .instructionsTextarea {
         font-size: 0.95rem;
