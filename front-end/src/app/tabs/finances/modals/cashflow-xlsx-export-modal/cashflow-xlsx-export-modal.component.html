@@ -1,0 +1,246 @@
+<ion-header>
+  <ion-toolbar color="ideaToolbar">
+    <ion-title>{{ 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.TITLE' | translate:{ year: year } }}</ion-title>
+    <ion-buttons slot="end">
+      <ion-button (click)="close()" [disabled]="isExporting">
+        <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="ion-padding exportModalContent">
+  <div class="exportModalWrapper">
+    <!-- 1. Cut-off Date (Stan na dzień) -->
+    <div class="sectionGroup">
+      <label class="groupLabel">{{ 'FINANCES.MODALS.BUDGET_EXPORT.CUTOFF_DATE' | translate }}</label>
+      <p class="groupHint">{{ 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.CUTOFF_HINT' | translate }}</p>
+
+      <div class="presetRow">
+        <ion-button
+          size="small"
+          [fill]="isPresetActive('TODAY') ? 'solid' : 'outline'"
+          [disabled]="isExporting"
+          (click)="setPresetDate('TODAY')"
+        >
+          {{ 'FINANCES.MODALS.BUDGET_EXPORT.PRESET_TODAY' | translate }}
+        </ion-button>
+        <ion-button
+          size="small"
+          [fill]="isPresetActive('PREV_MONTH_END') ? 'solid' : 'outline'"
+          [disabled]="isExporting"
+          (click)="setPresetDate('PREV_MONTH_END')"
+        >
+          {{ 'FINANCES.MODALS.BUDGET_EXPORT.PRESET_PREV_MONTH_END' | translate:{ date: prevMonthEndShort } }}
+        </ion-button>
+        <ion-button
+          size="small"
+          [fill]="isPresetActive('Q1') ? 'solid' : 'outline'"
+          [disabled]="isExporting"
+          (click)="setPresetDate('Q1')"
+        >
+          {{ 'FINANCES.MODALS.BUDGET_EXPORT.PRESET_Q1' | translate }}
+        </ion-button>
+        <ion-button
+          size="small"
+          [fill]="isPresetActive('SEMI') ? 'solid' : 'outline'"
+          [disabled]="isExporting"
+          (click)="setPresetDate('SEMI')"
+        >
+          {{ 'FINANCES.MODALS.BUDGET_EXPORT.PRESET_SEMI' | translate }}
+        </ion-button>
+        <ion-button
+          size="small"
+          [fill]="isPresetActive('Q3') ? 'solid' : 'outline'"
+          [disabled]="isExporting"
+          (click)="setPresetDate('Q3')"
+        >
+          {{ 'FINANCES.MODALS.BUDGET_EXPORT.PRESET_Q3' | translate }}
+        </ion-button>
+        <ion-button
+          size="small"
+          [fill]="isPresetActive('YEAR_END') ? 'solid' : 'outline'"
+          [disabled]="isExporting"
+          (click)="setPresetDate('YEAR_END')"
+        >
+          {{ 'FINANCES.MODALS.BUDGET_EXPORT.PRESET_YEAR_END' | translate }}
+        </ion-button>
+      </div>
+
+      <div class="dateField">
+        <div class="inputBox">
+          <ion-icon name="calendar-outline"></ion-icon>
+          <input
+            type="date"
+            [(ngModel)]="asOfDate"
+            [disabled]="isExporting"
+          />
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. Document Language -->
+    <div class="sectionGroup">
+      <label class="groupLabel">{{ 'FINANCES.MODALS.BUDGET_EXPORT.LANGUAGE' | translate }}</label>
+      <div class="optionsBox">
+        <div class="optionRow langRow">
+          <div class="optText">
+            <span class="optTitle">{{ 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.LANG_TITLE' | translate }}</span>
+            <span class="optDesc">{{ 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.LANG_DESC' | translate }}</span>
+          </div>
+          <div class="langSegmented cols3" role="group" [attr.aria-label]="'FINANCES.MODALS.BUDGET_EXPORT.LANGUAGE' | translate">
+            <button
+              type="button"
+              class="langChoiceBtn"
+              [class.active]="exportLanguage === 'pl'"
+              [disabled]="isExporting"
+              (click)="exportLanguage = 'pl'"
+            >
+              PL
+            </button>
+            <button
+              type="button"
+              class="langChoiceBtn"
+              [class.active]="exportLanguage === 'en'"
+              [disabled]="isExporting"
+              (click)="exportLanguage = 'en'"
+            >
+              EN
+            </button>
+            <button
+              type="button"
+              class="langChoiceBtn"
+              [class.active]="exportLanguage === 'both'"
+              [disabled]="isExporting"
+              (click)="exportLanguage = 'both'"
+            >
+              PL / EN
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. Grouped Worksheet Selection -->
+    <div class="sectionGroup">
+      <div class="labelActionRow">
+        <label class="groupLabel">{{ 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEETS_LABEL' | translate }}</label>
+        <div class="inlineActions" *ngIf="totalAvailableCount > 1">
+          <button type="button" class="textLinkBtn" (click)="selectAllSheets()" [disabled]="isExporting">
+            {{ 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SELECT_ALL' | translate }}
+          </button>
+          <span class="sep">·</span>
+          <button type="button" class="textLinkBtn" (click)="clearAllSheets()" [disabled]="isExporting">
+            {{ 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.CLEAR_ALL' | translate }}
+          </button>
+        </div>
+      </div>
+
+      <div class="sheetGroupsList">
+        <div
+          class="sheetGroupCard"
+          *ngFor="let group of sheetGroups"
+          [class.hasSelection]="getGroupSelectedCount(group) > 0"
+          [class.allSelected]="isGroupAllSelected(group)"
+        >
+          <div class="sheetGroupHeader">
+            <div class="groupTitleWrap">
+              <ion-icon [name]="group.icon" class="groupIcon"></ion-icon>
+              <span class="groupTitle">{{ group.labelKey | translate }}</span>
+              <span class="countPill" [class.muted]="getGroupSelectedCount(group) === 0">
+                {{ getGroupSelectedCount(group) }} / {{ group.sheets.length }}
+              </span>
+            </div>
+            <button
+              type="button"
+              class="textLinkBtn"
+              [disabled]="isExporting"
+              (click)="toggleGroup(group)"
+            >
+              {{
+                (isGroupAllSelected(group)
+                  ? 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.CLEAR_GROUP'
+                  : 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SELECT_GROUP') | translate
+              }}
+            </button>
+          </div>
+
+          <div class="sheetsGrid">
+            <div
+              class="sheetChip"
+              *ngFor="let sheet of group.sheets"
+              [class.checked]="selectedSheets[sheet.id]"
+              (click)="!isExporting && toggleSheet(sheet.id, !selectedSheets[sheet.id])"
+            >
+              <ion-checkbox
+                [checked]="selectedSheets[sheet.id]"
+                [disabled]="isExporting"
+                (click)="$event.stopPropagation()"
+                (ionChange)="toggleSheet(sheet.id, $event.detail.checked)"
+              ></ion-checkbox>
+              <span class="sheetName">{{ sheet.labelKey | translate }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Summary Banner -->
+    <div class="summaryPreviewBox">
+      <div class="summaryMainLine">
+        <ion-icon name="grid-outline"></ion-icon>
+        <span>
+          {{ 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.PREVIEW_SUMMARY' | translate:{
+            selected: selectedCount,
+            total: totalAvailableCount,
+            date: formattedAsOfDate
+          } }}
+        </span>
+      </div>
+      <div class="summaryFileLine">
+        <ion-icon name="document-outline"></ion-icon>
+        <span class="filenameMono">{{ previewFilename }}</span>
+      </div>
+    </div>
+
+    <!-- Export Progress -->
+    <div class="progressBox" *ngIf="isExporting && progress">
+      <div class="progressTop">
+        <span class="progressPhase">
+          {{
+            progress.phase === 'GENERATING_XLSX'
+              ? ('FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.PHASE_GENERATING' | translate)
+              : ('FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.PHASE_LOADING' | translate:{ current: progress.current, total: progress.total })
+          }}
+        </span>
+        <span class="progressPct">{{ (progressPercent * 100) | number:'1.0-0' }}%</span>
+      </div>
+      <ion-progress-bar [value]="progressPercent" color="primary"></ion-progress-bar>
+      <div class="progressFileLabel" *ngIf="progressDomainLabel">{{ progressDomainLabel }}</div>
+    </div>
+  </div>
+</ion-content>
+
+<ion-footer>
+  <ion-toolbar class="footerToolbar">
+    <div class="footerBtns">
+      <ion-button fill="clear" color="medium" (click)="close()" [disabled]="isExporting">
+        {{ 'COMMON.CANCEL' | translate }}
+      </ion-button>
+      <ion-button
+        fill="solid"
+        color="primary"
+        [disabled]="isExporting || selectedCount === 0"
+        (click)="runExport()"
+      >
+        <ion-spinner *ngIf="isExporting" name="crescent" slot="start"></ion-spinner>
+        <ion-icon *ngIf="!isExporting" name="download-outline" slot="start"></ion-icon>
+        {{
+          (isExporting
+            ? 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.EXPORTING_BTN'
+            : 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.EXPORT_BTN') | translate:{ count: selectedCount }
+        }}
+      </ion-button>
+    </div>
+  </ion-toolbar>
+</ion-footer>

@@ -199,6 +199,8 @@ for (const [stageName, stageConfig] of Object.entries(activeStages)) {
       notificationTopicArn: sesStack.notificationTopicArn
     },
     removalPolicy: stageConfig.destroyDataOnDelete ? cdk.RemovalPolicy.DESTROY : cdk.RemovalPolicy.RETAIN,
+    deletionProtection: !stageConfig.destroyDataOnDelete,
+    enableBackups: !stageConfig.destroyDataOnDelete,
     lambdaLogLevel: stageConfig.logLevel || 'INFO',
     appDomain: stageConfig.alternativeDomains?.[0] || stageConfig.domain
   });

@@ -208,7 +208,9 @@
         <div class="section-card payment-confirmation-card" *ngIf="getPaymentConfirmations().length > 0">
           <div class="section-header">
             <div class="header-icon-title">
-              <ion-icon name="checkmark-done-circle-outline" style="color: #10b981; font-size: 1.4rem;"></ion-icon>
+              <span class="payment-confirmation-icon">
+                <ion-icon name="checkmark-done-circle-outline"></ion-icon>
+              </span>
               <h3>{{ 'REQUESTS.PAYMENT_CONFIRMATION' | translate }}</h3>
             </div>
           </div>

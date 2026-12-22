@@ -128,12 +128,106 @@ Replace `Fn_ksefSync` with any handler name from `apiResources` in [`main.ts`](.
 
 ### S3 Attachment Cleanup (`cleanupOrphanMedia`)
 
-- Scheduled sweep runs weekly on Sunday at **02:00 UTC** (~`03:00 CET`) via EventBridge (`esn-poland-finances-<stage>-cleanupOrphanMedia`).
+- Scheduled sweep runs weekly on Sunday at **01:00 UTC** (~`02:00 CET` / `03:00 CEST`) via EventBridge (`esn-poland-finances-<stage>-cleanupOrphanMedia`).
 - Only removes private stage objects (`documents/<stage>/`, `receipts/<stage>/`, `ocr-cache/`) older than **24 hours** that are unreferenced across all DynamoDB tables and `configurations`. Public CDN prefixes (`public-documents/`, `images/`, `avatars/`, `assets/`) are left untouched.
+- Because `esn-poland-finances-media` has S3 versioning enabled, `DeleteObject` creates a delete marker and keeps the previous version recoverable per lifecycle retention (`180d` for `prod` `documents/` & `receipts/`, `30d` for `dev`, `7d` for `ocr-cache/`, `1d` for `downloads/`, `90d` for public prefixes).
 - To run an on-demand sweep or inspect its summary logs:
   ```bash
   aws lambda invoke --function-name esn-poland-finances-prod-api-Fn_cleanupOrphanMedia --profile national-assembly /dev/stdout
   ```
+
+### Backups & Disaster Recovery (`prod`)
+
+1. **Verify DynamoDB Advanced Features opt-in (required for cold storage transition)**:
+   Transitioning yearly DynamoDB recovery points to cold storage after 90 days requires `DynamoDB: true` in `ResourceTypeManagementPreference` for `eu-central-1`:
+   ```bash
+   aws backup describe-region-settings --region eu-central-1 --profile national-assembly
+   # If DynamoDB is false in ResourceTypeManagementPreference:
+   aws backup update-region-settings \
+     --resource-type-opt-in-preference DynamoDB=true \
+     --resource-type-management-preference DynamoDB=true \
+     --region eu-central-1 --profile national-assembly
+   ```
+
+2. **Manage alert email subscriptions on SNS (`BackupAlertsTopicArn`)**:
+   `ApiStack` (`prod`) creates the SNS topic `esn-poland-finances-prod-backup-alerts` without hardcoding an email address in the repository. It receives `BACKUP_JOB_FAILED`, `BACKUP_JOB_EXPIRED`, and `RESTORE_JOB_FAILED` events from `esn-poland-finances-prod-ddb-vault`. After deploying, subscribe the IT/Board email address and confirm the link sent by AWS:
+   ```bash
+   # Subscribe an email address:
+   aws sns subscribe \
+     --topic-arn <BackupAlertsTopicArn-from-stack-output> \
+     --protocol email \
+     --notification-endpoint <alerts-email> \
+     --region eu-central-1 --profile national-assembly
+
+   # List current subscriptions (to find SubscriptionArn):
+   aws sns list-subscriptions-by-topic \
+     --topic-arn <BackupAlertsTopicArn-from-stack-output> \
+     --region eu-central-1 --profile national-assembly
+
+   # Unsubscribe a confirmed email address (PendingConfirmation entries expire automatically after 3 days):
+   aws sns unsubscribe \
+     --subscription-arn <SubscriptionArn> \
+     --region eu-central-1 --profile national-assembly
+   ```
+
+3. **Check recovery points & trigger an ad-hoc backup**:
+   ```bash
+   aws backup list-recovery-points-by-backup-vault \
+     --backup-vault-name esn-poland-finances-prod-ddb-vault \
+     --region eu-central-1 --profile national-assembly
+
+   # Example on-demand backup of a single table (e.g. configurations):
+   aws backup start-backup-job \
+     --backup-vault-name esn-poland-finances-prod-ddb-vault \
+     --resource-arn arn:aws:dynamodb:eu-central-1:<account-id>:table/esn-poland-finances-prod-configurations \
+     --iam-role-arn arn:aws:iam::<account-id>:role/service-role/AWSBackupDefaultServiceRole \
+     --region eu-central-1 --profile national-assembly
+   ```
+
+4. **Restore a DynamoDB table from AWS Backup (into a new table first)**:
+   Restore to a temporary table name (via the AWS Backup Console or `aws dynamodb restore-table-from-backup` / `aws backup start-restore-job`), verify its contents, and only then decide whether to swap/migrate data. Note that for TTL-enabled tables (`audit_logs`, `idea_emailsBlocklist`), items whose `expiresAt` is in the past will be automatically removed by DynamoDB TTL after restore.
+   All `prod` tables have `deletionProtection: true` — intentionally deleting a `prod` table requires disabling deletion protection first:
+   ```bash
+   aws dynamodb update-table \
+     --table-name esn-poland-finances-prod-<table> \
+     --no-deletion-protection-enabled \
+     --region eu-central-1 --profile national-assembly
+   ```
+
+5. **Restore a DynamoDB table from PITR (last 35 days)**:
+   ```bash
+   aws dynamodb restore-table-to-point-in-time \
+     --source-table-name esn-poland-finances-prod-<table> \
+     --target-table-name esn-poland-finances-prod-<table>-restore \
+     --restore-date-time 2026-12-01T10:00:00Z \
+     --region eu-central-1 --profile national-assembly
+   ```
+
+6. **Recover a deleted or overwritten file from S3 versions**:
+   ```bash
+   aws s3api list-object-versions \
+     --bucket esn-poland-finances-media \
+     --prefix documents/prod/<path> \
+     --profile national-assembly
+
+   # Option A: remove the delete marker to restore the deleted object immediately:
+   aws s3api delete-object \
+     --bucket esn-poland-finances-media \
+     --key documents/prod/<path> \
+     --version-id <delete-marker-version-id> \
+     --profile national-assembly
+
+   # Option B: copy a previous noncurrent version back as the latest version:
+   aws s3api copy-object \
+     --bucket esn-poland-finances-media \
+     --copy-source "esn-poland-finances-media/documents/prod/<path>?versionId=<old-version-id>" \
+     --key documents/prod/<path> \
+     --profile national-assembly
+   ```
+
+7. **Annual off-AWS archive & secrets note**:
+   - In addition to automated AWS backups, download the yearly `cashflow_<year>.xlsx` and documents ZIP archive with **`includeKsefXml` checked** and store them outside AWS (e.g., Board/Audit archival storage).
+   - AWS Backup covers DynamoDB tables only (including `financial_requests` and `configurations`), and S3 versioning protects attachments for 180 days on `prod`. **SSM Parameter Store secrets** (JWT secret, OAuth2 credentials, KSeF certificate and private key) are not covered by AWS Backup — keep an encrypted offline backup of the KSeF certificate/key with IT / Treasurer.
 
 ### Emergency Application Lock & Session Revocation
 

@@ -83,6 +83,24 @@
         </table>
       </div>
     </div>
+
+    <div class="summaryExportsGrid" *ngIf="stateService.canExport">
+      <div class="cashflowExportCard skeletonExportCard" *ngFor="let i of [1, 2]">
+        <div class="cashflowExportHeader">
+          <div class="cashflowTitleWrap">
+            <ion-skeleton-text [animated]="true" class="skeletonExportIcon"></ion-skeleton-text>
+            <div class="skeletonExportText">
+              <ion-skeleton-text [animated]="true" [style.width]="i === 1 ? '230px' : '260px'" class="skeletonExportTitle"></ion-skeleton-text>
+              <ion-skeleton-text [animated]="true" class="skeletonExportDesc"></ion-skeleton-text>
+              <ion-skeleton-text [animated]="true" *ngIf="i === 1" class="skeletonExportDesc short"></ion-skeleton-text>
+            </div>
+          </div>
+        </div>
+        <div class="cashflowExportControls">
+          <ion-skeleton-text [animated]="true" class="skeletonExportBtn"></ion-skeleton-text>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div *ngIf="!loading" class="summaryContent">
@@ -488,50 +506,14 @@
         </div>
 
         <div class="cashflowExportControls">
-          <div class="cashflowDateField">
-            <label for="cashflowExportCutoffDate">{{ 'FINANCES.SUMMARY.CASHFLOW_EXPORT_DATE_LABEL' | translate }}</label>
-            <div class="dateInputBox">
-              <ion-icon name="calendar-outline"></ion-icon>
-              <input
-                id="cashflowExportCutoffDate"
-                type="date"
-                [(ngModel)]="cashflowExportDate"
-                [disabled]="isExportingCashflow"
-              />
-            </div>
-          </div>
-
-          <div class="cashflowDateField cashflowLangField">
-            <label for="cashflowExportLanguage">{{ 'FINANCES.MODALS.BUDGET_EXPORT.LANGUAGE' | translate }}</label>
-            <div class="dateInputBox selectInputBox">
-              <ion-icon name="language-outline"></ion-icon>
-              <select
-                id="cashflowExportLanguage"
-                [(ngModel)]="cashflowExportLanguage"
-                (ngModelChange)="cashflowExportLangTouched = true"
-                [disabled]="isExportingCashflow"
-              >
-                <option value="pl">{{ 'FINANCES.MODALS.BUDGET_EXPORT.LANG_PL' | translate }}</option>
-                <option value="en">{{ 'FINANCES.MODALS.BUDGET_EXPORT.LANG_EN' | translate }}</option>
-                <option value="both">{{ 'FINANCES.MODALS.BUDGET_EXPORT.LANG_BOTH' | translate }}</option>
-              </select>
-            </div>
-          </div>
-
           <ion-button
             fill="solid"
             color="primary"
             class="exportCashflowBtn"
-            (click)="exportFullCashflowXlsx()"
-            [disabled]="isExportingCashflow"
+            (click)="openCashflowXlsxExportModal()"
           >
-            <ion-spinner *ngIf="isExportingCashflow" name="crescent" slot="start"></ion-spinner>
-            <ion-icon *ngIf="!isExportingCashflow" slot="start" name="download-outline"></ion-icon>
-            {{
-              (isExportingCashflow
-                ? 'FINANCES.SUMMARY.CASHFLOW_EXPORTING_BTN'
-                : 'FINANCES.SUMMARY.CASHFLOW_EXPORT_BTN') | translate:{ year: stateService.activeYear }
-            }}
+            <ion-icon slot="start" name="download-outline"></ion-icon>
+            {{ 'FINANCES.SUMMARY.EXPORT_BTN' | translate }}
           </ion-button>
         </div>
       </div>
@@ -558,8 +540,8 @@
             class="exportCashflowBtn"
             (click)="openDocumentsZipExportModal()"
           >
-            <ion-icon slot="start" name="folder-open-outline"></ion-icon>
-            {{ 'FINANCES.SUMMARY.DOCS_ZIP_EXPORT_BTN' | translate:{ year: stateService.activeYear } }}
+            <ion-icon slot="start" name="download-outline"></ion-icon>
+            {{ 'FINANCES.SUMMARY.EXPORT_BTN' | translate }}
           </ion-button>
         </div>
       </div>

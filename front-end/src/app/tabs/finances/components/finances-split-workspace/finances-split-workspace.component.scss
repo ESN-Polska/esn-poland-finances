@@ -41,8 +41,7 @@
 
   ::ng-deep tr.activeDesktopRow,
   ::ng-deep .activeDesktopRow {
-    background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.1) !important;
-    box-shadow: inset 3px 0 0 var(--ion-color-primary, #00aeef);
+    background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.12) !important;
   }
 }
 
@@ -77,8 +76,7 @@ body.dark {
   .workspaceLeftPane {
     ::ng-deep tr.activeDesktopRow,
     ::ng-deep .activeDesktopRow {
-      background: rgba(56, 189, 248, 0.14) !important;
-      box-shadow: inset 3px 0 0 #38bdf8;
+      background: rgba(56, 189, 248, 0.18) !important;
     }
   }
 

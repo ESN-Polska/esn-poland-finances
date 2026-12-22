@@ -33,7 +33,7 @@ import {
   computeCurrentBankBalances,
   computeUnbudgetedCashFlows,
   findPrevLine,
-  formatBudgetStatus,
+  formatBudgetHeaderLabel,
   formatResolutionString,
   getLangText,
   resolveAmendmentItemCategoryPathInfo
@@ -505,23 +505,24 @@ function buildAmendmentDraftSubtitle(
   const isBoth = lang === 'both';
   const parts: string[] = [];
 
-  if (resolutionNumber) {
+  if (resolutionNumber?.trim()) {
     parts.push(formatResolutionString(resolutionNumber, rawDateStr || dateStr, lang, dateFormat));
   } else {
-    if (includeExecution) {
-      const dateLabel = isEn
-        ? `As of: ${dateStr}`
-        : isBoth
-        ? `Stan na dzień / As of: ${dateStr}`
-        : `Stan na dzień: ${dateStr}`;
-      parts.push(dateLabel);
-    }
     const statusLabel = isEn
-      ? 'Status: AMENDMENT PROPOSAL'
+      ? 'PROPOSED CHANGES'
       : isBoth
-      ? 'Status: PROJEKT ZMIANY / AMENDMENT PROPOSAL'
-      : 'Status: PROJEKT ZMIANY';
+      ? 'PROJEKT ZMIAN / PROPOSED CHANGES'
+      : 'PROJEKT ZMIAN';
     parts.push(statusLabel);
+  }
+
+  if (includeExecution) {
+    const dateLabel = isEn
+      ? `As of: ${dateStr}`
+      : isBoth
+      ? `Stan na dzień / As of: ${dateStr}`
+      : `Stan na dzień: ${dateStr}`;
+    parts.push(dateLabel);
   }
 
   if (description) {
@@ -566,10 +567,9 @@ function buildTitleAndSubtitle(
       : isBoth
       ? `Wykonanie budżetu ${orgPl} ${yr} ${modeSuffixPl} / ${orgEn} Budget Execution ${yr} ${modeSuffixEn}`
       : `Wykonanie budżetu ${orgPl} ${yr} ${modeSuffixPl}`;
-    const dateLabel = isEn ? `Execution date: ${dateStr}` : isBoth ? `Dzień wykonania / Execution date: ${dateStr}` : `Dzień wykonania: ${dateStr}`;
-    const statusVal = formatBudgetStatus(budget.status, lang);
-    const resStr = budget.resolutionNumber ? ` | ${formatResolutionString(budget.resolutionNumber, budget.adoptedDate, lang, dateFormat)}` : '';
-    return { title, subtitle: `${dateLabel} | Status: ${statusVal}${resStr}` };
+    const dateLabel = isEn ? `As of: ${dateStr}` : isBoth ? `Stan na dzień / As of: ${dateStr}` : `Stan na dzień: ${dateStr}`;
+    const headerLabel = formatBudgetHeaderLabel(budget, lang, dateFormat).text;
+    return { title, subtitle: `${headerLabel} | ${dateLabel}` };
   }
 
   const planTitle = isEn
@@ -613,10 +613,37 @@ function buildTitleAndSubtitle(
     ? `Budżet ${orgPl} ${yr} ${modeSuffixPl}${hasPrev ? ` (vs ${prevYr})` : ''} / ${orgEn} Budget ${yr} ${modeSuffixEn}`
     : `${planTitle}${hasPrev ? ` (porównanie z ${prevYr})` : ''}`;
 
-  const statusVal = formatBudgetStatus(budget.status, lang);
-  const resStr = budget.resolutionNumber ? ` | ${formatResolutionString(budget.resolutionNumber, budget.adoptedDate, lang, dateFormat)}` : '';
-  const compStr = hasPrev ? (isEn ? ` | Baseline: ${prevYr} budget plan` : ` | Baza porównawcza: plan ${prevYr}`) : '';
-  return { title, subtitle: `Status: ${statusVal}${resStr}${compStr}` };
+  const headerLabel = formatBudgetHeaderLabel(budget, lang, dateFormat).text;
+  const compStr = hasPrev
+    ? (isEn
+        ? ` | Baseline: ${prevYr} budget plan`
+        : isBoth
+        ? ` | Baza porównawcza / Baseline: ${prevYr}`
+        : ` | Baza porównawcza: plan ${prevYr}`)
+    : '';
+  return { title, subtitle: `${headerLabel}${compStr}` };
+}
+
+/**
+ * Configures landscape A4 print setup and a subtle print footer with the sheet/document
+ * title on the left and localized page numbering on the right.
+ */
+export function applyWorksheetPrintSetup(
+  ws: ExcelJS.Worksheet,
+  footerTitle: string,
+  lang: BudgetExportLanguage
+): void {
+  ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 };
+  const pageLabel =
+    lang === 'en'
+      ? 'Page &P of &N'
+      : lang === 'both'
+      ? 'Strona &P z &N / Page &P of &N'
+      : 'Strona &P z &N';
+  const safeTitle = String(footerTitle || '').replace(/&/g, '&&').slice(0, 90);
+  ws.headerFooter = {
+    oddFooter: `&L&8&K666666${safeTitle}&R&8&K666666${pageLabel}`
+  };
 }
 
 /**
@@ -676,7 +703,6 @@ export function renderBudgetSheet(
     properties: { outlineLevelRow: 4 }
   });
   ws.properties.outlineProperties = { summaryBelow: false, summaryRight: false };
-  ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 };
 
   const verifier = new WorksheetFormulaVerifier(sheetName);
   const colShift = includeCodes ? 1 : 0;
@@ -720,6 +746,7 @@ export function renderBudgetSheet(
         }
       : undefined
   );
+  applyWorksheetPrintSetup(ws, title, lang);
 
   // Row 1: Title banner
   const r1 = ws.getRow(1);
@@ -737,7 +764,7 @@ export function renderBudgetSheet(
   ws.mergeCells(`A2:${lastCol}2`);
   r2.height = 18;
   styleRowCells(r2, totalCols, { fill: EXCEL_FILL.HEADER_BG, fontColor: FONT_COLOR.MUTED });
-  r2.getCell(1).font = { name: 'Calibri', size: 10, italic: true, color: { argb: FONT_COLOR.MUTED } };
+  r2.getCell(1).font = { name: 'Calibri', size: 10, italic: false, color: { argb: FONT_COLOR.MUTED } };
   r2.getCell(1).alignment = { horizontal: 'left', vertical: 'middle' };
 
   const colCat = '';
@@ -988,7 +1015,7 @@ export function renderBudgetSheet(
       verifier.addDiffCheck(colFIdx, rIdx, `${colE}${rIdx}`, `${colD}${rIdx}`, diff, fDiff);
 
       if (lineData.isNewPrevComp) {
-        row.getCell(colGIdx).value = isEn ? 'NEW' : 'NOWA';
+        row.getCell(colGIdx).value = isEn ? 'NEW' : isBoth ? 'NOWA / NEW' : 'NOWA';
         row.getCell(colGIdx).alignment = { horizontal: 'center', vertical: 'middle' };
       } else if (lineData.isRemovedPrevComp) {
         const pct = (valD ?? 0) !== 0 ? (valE - (valD ?? 0)) / Math.abs(valD ?? 0) : -1;
@@ -1819,7 +1846,6 @@ export function renderBalanceSheet(
   const actualCurrent = isExecution ? (currentBalances || computeCurrentBankBalances(budget)) : undefined;
 
   const ws = wb.addWorksheet(sheetName, { views: [{ state: 'frozen', ySplit: 2 }] });
-  ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 };
   const verifier = new WorksheetFormulaVerifier(sheetName);
 
   const showBothCols = isExecution && hasOb;
@@ -1829,6 +1855,7 @@ export function renderBalanceSheet(
   const title = isExecution
     ? (isEn ? 'BALANCES & CASH ASSETS' : isBoth ? 'BILANS I STAN ŚRODKÓW / BALANCES' : 'BILANS I STAN ŚRODKÓW')
     : (isEn ? 'OPENING BALANCE' : isBoth ? 'BILANS OTWARCIA / OPENING BALANCE' : 'BILANS OTWARCIA');
+  applyWorksheetPrintSetup(ws, title, lang);
 
   const r1 = ws.getRow(1);
   r1.getCell(1).value = title;
@@ -1881,8 +1908,8 @@ export function renderBalanceSheet(
 
   const combinedEurNotes = showBothCols
     ? [
-        obEurNote ? `${isEn ? 'Opening balance' : 'Bilans otwarcia'}: ${obEurNote}` : '',
-        cbEurNote ? `${isEn ? 'As of ' + dateStr : 'Stan na ' + dateStr}: ${cbEurNote}` : ''
+        obEurNote ? `${isEn ? 'Opening balance' : isBoth ? 'Bilans otwarcia / Opening balance' : 'Bilans otwarcia'}: ${obEurNote}` : '',
+        cbEurNote ? `${isEn ? 'As of ' + dateStr : isBoth ? `Stan na ${dateStr} / As of ${dateStr}` : 'Stan na ' + dateStr}: ${cbEurNote}` : ''
       ]
         .filter(Boolean)
         .join('\n')
@@ -1902,6 +1929,9 @@ export function renderBalanceSheet(
     currentBalances?.sectionReservesOpeningPln ??
     ob?.sectionReservesStartingBalance ??
     0;
+  const bankPlnLabel = isEn ? 'Bank account PLN' : isBoth ? 'Stan konta bankowego PLN / Bank account PLN' : 'Stan konta bankowego PLN';
+  const bankEurLabel = isEn ? 'Bank account EUR (in PLN)' : isBoth ? 'Stan konta bankowego EUR (w PLN) / Bank account EUR (in PLN)' : 'Stan konta bankowego EUR (w PLN)';
+  const depositsLabel = isEn ? 'Term deposits' : isBoth ? 'Lokaty terminowe / Term deposits' : 'Lokaty terminowe';
   const reservesLabel = isEn
     ? 'Section sub-account reserves'
     : isBoth
@@ -1915,9 +1945,9 @@ export function renderBalanceSheet(
 
   const dataRows: BalanceRowDef[] = [];
   if (showBothCols && ob && actualCurrent) {
-    dataRows.push({ label: isEn ? 'Bank account PLN' : 'Stan konta bankowego PLN', ob: ob.bankPln || 0, cb: actualCurrent.bankPln || 0 });
-    dataRows.push({ label: isEn ? 'Bank account EUR (in PLN)' : 'Stan konta bankowego EUR (w PLN)', ob: ob.bankEurInPln || 0, cb: actualCurrent.bankEurInPln || 0, note: combinedEurNotes });
-    dataRows.push({ label: isEn ? 'Term deposits' : 'Lokaty terminowe', ob: ob.termDepositsStartingBalance || 0, cb: actualCurrent.termDepositsPln || 0 });
+    dataRows.push({ label: bankPlnLabel, ob: ob.bankPln || 0, cb: actualCurrent.bankPln || 0 });
+    dataRows.push({ label: bankEurLabel, ob: ob.bankEurInPln || 0, cb: actualCurrent.bankEurInPln || 0, note: combinedEurNotes });
+    dataRows.push({ label: depositsLabel, ob: ob.termDepositsStartingBalance || 0, cb: actualCurrent.termDepositsPln || 0 });
     dataRows.push({
       label: isEn ? 'Total funds' : isBoth ? 'Łączne środki / Total funds' : 'Łączne środki',
       ob: (ob.bankPln || 0) + (ob.bankEurInPln || 0) + (ob.termDepositsStartingBalance || 0),
@@ -1932,11 +1962,11 @@ export function renderBalanceSheet(
       isMemo: true
     });
   } else if (isExecution && actualCurrent) {
-    dataRows.push({ label: isEn ? 'Bank account PLN' : 'Stan konta bankowego PLN', cb: actualCurrent.bankPln || 0 });
-    dataRows.push({ label: isEn ? 'Bank account EUR (in PLN)' : 'Stan konta bankowego EUR (w PLN)', cb: actualCurrent.bankEurInPln || 0, note: combinedEurNotes });
-    dataRows.push({ label: isEn ? 'Term deposits' : 'Lokaty terminowe', cb: actualCurrent.termDepositsPln || 0 });
+    dataRows.push({ label: bankPlnLabel, cb: actualCurrent.bankPln || 0 });
+    dataRows.push({ label: bankEurLabel, cb: actualCurrent.bankEurInPln || 0, note: combinedEurNotes });
+    dataRows.push({ label: depositsLabel, cb: actualCurrent.termDepositsPln || 0 });
     dataRows.push({
-      label: isEn ? 'Total Current Cash Assets' : 'Łączny obecny stan środków',
+      label: isEn ? 'Total Current Cash Assets' : isBoth ? 'Łączny obecny stan środków / Total Current Cash Assets' : 'Łączny obecny stan środków',
       cb: (actualCurrent.bankPln || 0) + (actualCurrent.bankEurInPln || 0) + (actualCurrent.termDepositsPln || 0),
       isTotal: true
     });
@@ -1947,11 +1977,11 @@ export function renderBalanceSheet(
       isMemo: true
     });
   } else if (ob) {
-    dataRows.push({ label: isEn ? 'Bank account PLN' : 'Stan konta bankowego PLN', ob: ob.bankPln || 0 });
-    dataRows.push({ label: isEn ? 'Bank account EUR (in PLN)' : 'Stan konta bankowego EUR (w PLN)', ob: ob.bankEurInPln || 0, note: combinedEurNotes });
-    dataRows.push({ label: isEn ? 'Term deposits' : 'Lokaty terminowe', ob: ob.termDepositsStartingBalance || 0 });
+    dataRows.push({ label: bankPlnLabel, ob: ob.bankPln || 0 });
+    dataRows.push({ label: bankEurLabel, ob: ob.bankEurInPln || 0, note: combinedEurNotes });
+    dataRows.push({ label: depositsLabel, ob: ob.termDepositsStartingBalance || 0 });
     dataRows.push({
-      label: isEn ? 'Total Opening Balance' : 'Łączny bilans otwarcia',
+      label: isEn ? 'Total Opening Balance' : isBoth ? 'Łączny bilans otwarcia / Total Opening Balance' : 'Łączny bilans otwarcia',
       ob: (ob.bankPln || 0) + (ob.bankEurInPln || 0) + (ob.termDepositsStartingBalance || 0),
       isTotal: true
     });
@@ -2060,7 +2090,7 @@ function renderAmendmentChangesSheet(
   const signedPlnFmt = numberDisplayFormat === 'ACCOUNTING' ? SIGNED_ACCOUNTING_PLN_FORMAT : SIGNED_STANDARD_PLN_FORMAT;
 
   const ws = wb.addWorksheet(sheetName, { views: [{ state: 'frozen', ySplit: 3 }] });
-  ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 };
+  applyWorksheetPrintSetup(ws, title, lang);
   const verifier = new WorksheetFormulaVerifier(sheetName);
 
   const totalCols = hasExec ? 9 : 8;
@@ -2078,7 +2108,7 @@ function renderAmendmentChangesSheet(
   ws.mergeCells(`A2:${lastCol}2`);
   r2.height = 18;
   styleRowCells(r2, totalCols, { fill: EXCEL_FILL.HEADER_BG, fontColor: FONT_COLOR.MUTED });
-  r2.getCell(1).font = { name: 'Calibri', size: 10, italic: true, color: { argb: FONT_COLOR.MUTED } };
+  r2.getCell(1).font = { name: 'Calibri', size: 10, italic: false, color: { argb: FONT_COLOR.MUTED } };
 
   const headers = [
     isEn ? 'No.' : isBoth ? 'Nr / No.' : 'Nr',
@@ -2293,7 +2323,7 @@ function renderAmendmentChangesSheet(
     ws.getRow(curRow).height = 12;
     const noteRowIdx = curRow + 1;
     const noteRow = ws.getRow(noteRowIdx);
-    const noteLbl = isEn ? 'Notes' : isBoth ? 'Uzasadnienie projektu / Notes' : 'Uzasadnienie projektu';
+    const noteLbl = isEn ? 'Justification' : isBoth ? 'Uzasadnienie / Justification' : 'Uzasadnienie';
     noteRow.getCell(1).value = `${noteLbl}: ${description}`;
     ws.mergeCells(`A${noteRowIdx}:${lastCol}${noteRowIdx}`);
     noteRow.getCell(1).font = { name: 'Calibri', size: 10, italic: true, color: { argb: FONT_COLOR.MUTED } };
@@ -2343,7 +2373,6 @@ export function renderUnbudgetedCashFlowsSheet(
   const signedPlnFmt = numberDisplayFormat === 'ACCOUNTING' ? SIGNED_ACCOUNTING_PLN_FORMAT : SIGNED_STANDARD_PLN_FORMAT;
 
   const ws = wb.addWorksheet(sheetName, { views: [{ state: 'frozen', ySplit: listTransactions ? 8 : 3 }] });
-  ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 };
   const verifier = new WorksheetFormulaVerifier(sheetName);
 
   const txCols = 14;
@@ -2355,6 +2384,7 @@ export function renderUnbudgetedCashFlowsSheet(
     : isBoth
     ? `NIEZABUDŻETOWANE PRZEPŁYWY ${yr} / UNBUDGETED CASH FLOWS ${yr}`
     : `NIEZABUDŻETOWANE PRZEPŁYWY FINANSOWE ${yr}`;
+  applyWorksheetPrintSetup(ws, title, lang);
   const subtitle = `${isEn ? 'As of' : isBoth ? 'Stan na dzień / As of' : 'Stan na dzień'}: ${dateStr}`;
 
   const r1 = ws.getRow(1);
@@ -2369,7 +2399,7 @@ export function renderUnbudgetedCashFlowsSheet(
   ws.mergeCells(`A2:${lastCol}2`);
   r2.height = 18;
   styleRowCells(r2, totalCols, { fill: EXCEL_FILL.HEADER_BG, fontColor: FONT_COLOR.MUTED });
-  r2.getCell(1).font = { name: 'Calibri', size: 10, italic: true, color: { argb: FONT_COLOR.MUTED } };
+  r2.getCell(1).font = { name: 'Calibri', size: 10, italic: false, color: { argb: FONT_COLOR.MUTED } };
 
   const sumItemHdr = isEn ? 'Item' : isBoth ? 'Pozycja / Item' : 'Pozycja';
   const sumAmtHdr = isEn ? 'Amount' : isBoth ? 'Kwota / Amount' : 'Kwota';
@@ -2931,10 +2961,10 @@ export async function generateAmendmentDraftXlsxBuffer(
   const usedSheetNames = new Set<string>();
 
   const title = isEn
-    ? `Budget Amendment Proposal ${yr}`
+    ? `Proposed Budget Changes ${yr}`
     : isBoth
-    ? `Projekt zmiany budżetu ${yr} / Budget Amendment Proposal ${yr}`
-    : `Projekt zmiany budżetu ${yr}`;
+    ? `Projekt zmian budżetu ${yr} / Proposed Budget Changes ${yr}`
+    : `Projekt zmian budżetu ${yr}`;
   const subtitle = buildAmendmentDraftSubtitle(
     lang,
     dateStr,
@@ -2986,7 +3016,7 @@ export async function generateAmendmentDraftXlsxBuffer(
       totalExpenseDelta: 0,
       netBudgetDelta: 0
     },
-    amendmentTitle: isEn ? 'Amendment Proposal' : isBoth ? 'Projekt zmiany / Amendment Proposal' : 'Projekt zmiany'
+    amendmentTitle: isEn ? 'Proposed Changes' : isBoth ? 'Projekt zmian / Proposed Changes' : 'Projekt zmian'
   });
 
   const filename = isEn

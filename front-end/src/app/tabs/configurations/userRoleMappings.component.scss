@@ -88,7 +88,7 @@
     }
   }
 
-  @media (max-width: 600px) {
+  @media (max-width: 640px) {
     padding: 8px 12px;
 
     .headerFilterContainer {
@@ -120,7 +120,7 @@
   margin: 0 auto;
   padding: 20px 16px calc(40px + env(safe-area-inset-bottom, 0px));
 
-  @media (max-width: 600px) {
+  @media (max-width: 640px) {
     padding: 14px 12px calc(32px + env(safe-area-inset-bottom, 0px));
   }
 }
@@ -189,7 +189,9 @@
         .sourceTag {
           display: inline-flex;
           align-items: center;
-          gap: 6px;
+          flex-wrap: wrap;
+          gap: 4px 6px;
+          max-width: 100%;
           font-family: monospace;
           font-size: 0.78rem;
           font-weight: 500;
@@ -198,6 +200,7 @@
           padding: 3px 8px;
           border-radius: 6px;
           border: 1px solid rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.2);
+          overflow-wrap: anywhere;
 
           .patternText {
             color: var(--ion-color-primary, var(--esn-cyan));

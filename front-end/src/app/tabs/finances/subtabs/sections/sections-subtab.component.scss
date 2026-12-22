@@ -285,11 +285,10 @@
     }
 
     &.overdueRow {
-      background: rgba(239, 68, 68, 0.035);
-      box-shadow: inset 3px 0 0 #ef4444;
+      background: rgba(239, 68, 68, 0.07);
 
       &:hover {
-        background: rgba(239, 68, 68, 0.075);
+        background: rgba(239, 68, 68, 0.11);
       }
     }
 
@@ -750,7 +749,7 @@
   .ddLinkedTxList {
     margin-top: 2px;
     padding-left: 8px;
-    border-left: 2px solid rgba(0, 174, 239, 0.35);
+    border-left: 1px solid rgba(0, 174, 239, 0.32);
     display: flex;
     flex-direction: column;
     gap: 3px;
@@ -1142,9 +1141,8 @@ body.dark {
       &:hover { background: var(--table-row-hover-bg, #282828); }
       &.inactiveRow { background: #181818; }
       &.overdueRow {
-        background: rgba(239, 68, 68, 0.08);
-        box-shadow: inset 3px 0 0 #f87171;
-        &:hover { background: rgba(239, 68, 68, 0.13); }
+        background: rgba(239, 68, 68, 0.12);
+        &:hover { background: rgba(239, 68, 68, 0.17); }
       }
       &.expandedRow { background: rgba(0, 174, 239, 0.08); }
 

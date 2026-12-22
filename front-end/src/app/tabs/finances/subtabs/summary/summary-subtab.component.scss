@@ -777,70 +777,8 @@ body.dark {
   .cashflowExportControls {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-end;
+    align-items: center;
     gap: 12px;
-
-    .cashflowDateField {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-
-      label {
-        font-size: 0.75rem;
-        font-weight: 600;
-        color: var(--ion-color-step-600, #475569);
-      }
-
-      .dateInputBox {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        padding: 0 12px;
-        height: 38px;
-        box-sizing: border-box;
-        border-radius: 8px;
-        border: 1px solid var(--ion-color-step-200, #cbd5e1);
-        background: var(--ion-color-step-50, #f8fafc);
-        color: var(--ion-color-step-900, #0f172a);
-        transition: border-color 0.15s ease;
-
-        &:focus-within {
-          border-color: var(--ion-color-primary, #00aeef);
-        }
-
-        ion-icon {
-          flex-shrink: 0;
-          font-size: 1rem;
-          color: var(--ion-color-step-500, #64748b);
-          pointer-events: none;
-        }
-
-        input[type='date'],
-        select {
-          flex: 1 1 auto;
-          width: 100%;
-          min-width: 130px;
-          height: 100%;
-          border: none;
-          background: transparent;
-          color: inherit;
-          font-size: 0.86rem;
-          font-weight: 600;
-          outline: none;
-          padding: 0;
-          cursor: pointer;
-
-          &::-webkit-calendar-picker-indicator {
-            cursor: pointer;
-          }
-        }
-
-        select option {
-          background: var(--ion-card-background, #ffffff);
-          color: var(--ion-color-step-900, #0f172a);
-        }
-      }
-    }
 
     .exportCashflowBtn {
       height: 38px;
@@ -857,51 +795,60 @@ body.dark {
     background: rgba(129, 140, 248, 0.18);
     color: #a5b4fc;
   }
-
-  .cashflowExportCard .cashflowExportControls .cashflowDateField .dateInputBox {
-    input[type='date'],
-    select {
-      color-scheme: dark;
-    }
-  }
 }
 
 @media (max-width: 640px) {
   .cashflowExportCard .cashflowExportControls {
     width: 100%;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: end;
-    gap: 10px;
 
-    .cashflowDateField {
-      width: 100%;
-      min-width: 0;
-
-      label {
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-
-      .dateInputBox {
-        display: flex;
-        width: 100%;
-        min-width: 0;
-        padding: 0 10px;
-
-        input[type='date'],
-        select {
-          min-width: 0;
-          width: 100%;
-          text-overflow: ellipsis;
-        }
-      }
-    }
-
-    .exportCashflowBtn {
-      grid-column: 1 / -1;
+    .exportCashflowBtn,
+    .skeletonExportBtn {
       width: 100%;
     }
+  }
+}
+
+.skeletonExportCard {
+  .skeletonExportIcon {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    margin: 2px 0 0 0;
+    flex-shrink: 0;
+  }
+
+  .skeletonExportText {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .skeletonExportTitle {
+    max-width: 72vw;
+    height: 17px;
+    border-radius: 6px;
+    margin: 0;
+  }
+
+  .skeletonExportDesc {
+    width: 100%;
+    max-width: 640px;
+    height: 12px;
+    border-radius: 6px;
+    margin: 0;
+
+    &.short {
+      width: 68%;
+      max-width: 420px;
+    }
+  }
+
+  .skeletonExportBtn {
+    width: 118px;
+    height: 38px;
+    border-radius: 8px;
+    margin: 0;
   }
 }

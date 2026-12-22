@@ -95,7 +95,16 @@ import { OAUTH_ROLE_OPTIONS } from '@models/configurations.model';
       .maxWidthContainer {
         max-width: 760px;
         margin: 0 auto;
-        padding: 4px 8px 32px 8px;
+        padding: 4px 8px calc(32px + env(safe-area-inset-bottom, 0px));
+      }
+      @media (max-width: 640px) {
+        .maxWidthContainer {
+          padding: 4px 0 calc(28px + env(safe-area-inset-bottom, 0px));
+        }
+        .editorHeader {
+          flex-wrap: wrap;
+          gap: 4px 8px;
+        }
       }
       .infoCard {
         border-radius: 12px;
@@ -191,6 +200,15 @@ import { OAUTH_ROLE_OPTIONS } from '@models/configurations.model';
         --padding-end: 16px;
         --padding-top: 12px;
         --padding-bottom: 16px;
+      }
+      :host-context(body.dark) .infoCard,
+      :host-context(body.dark) .editorCard {
+        border-color: rgba(255, 255, 255, 0.1);
+      }
+      :host-context(body.dark) .syntaxExample,
+      :host-context(body.dark) .editorHeader {
+        background: rgba(255, 255, 255, 0.04);
+        border-color: rgba(255, 255, 255, 0.1);
       }
     `
   ]

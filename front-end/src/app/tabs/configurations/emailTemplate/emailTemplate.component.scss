@@ -4,6 +4,21 @@
   .maxWidthContainer {
     padding-bottom: calc(36px + env(safe-area-inset-bottom, 0px));
   }
+
+  ion-label[position='stacked'] {
+    font-size: 0.72rem;
+    font-weight: 600;
+    line-height: 1.35;
+    margin: 10px 0 2px 0;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    transform: none;
+    -webkit-transform: none;
+    width: 100%;
+    max-width: 100%;
+    white-space: normal;
+    overflow: visible;
+  }
 }
 
 .optionsToolbar {
@@ -157,7 +172,8 @@
     .previewMetaRow {
       display: flex;
       align-items: baseline;
-      gap: 10px;
+      flex-wrap: wrap;
+      gap: 4px 10px;
     }
 
     .previewSubjectLabel {
@@ -186,6 +202,8 @@
   }
 
   .emailPreviewFrame {
+    width: 100%;
+    height: clamp(360px, 65vh, 560px);
     background: #f8fafc;
     color: #1e293b !important;
     --color: #1e293b;
@@ -194,8 +212,8 @@
     --text-dark: #1e293b;
     border: 1px solid var(--ion-color-step-250, #cbd5e1);
     border-radius: 12px;
-    padding: 24px 16px;
-    min-height: 420px;
+    padding: 0;
+    min-height: 360px;
     box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
     overflow-x: auto;
 

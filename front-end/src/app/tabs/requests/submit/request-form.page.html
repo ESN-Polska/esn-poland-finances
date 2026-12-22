@@ -817,12 +817,12 @@
         </div>
 
         <!-- Mixed Currency Notice -->
-        <div class="mixedCurrencyNotice" *ngIf="isMixedCurrency" style="margin-bottom: 1.25rem; padding: 0.85rem 1rem; background: rgba(var(--ion-color-warning-rgb, 255, 196, 9), 0.12); border-left: 4px solid var(--ion-color-warning, #ffc409); border-radius: 8px;">
-          <div style="display: flex; align-items: center; gap: 0.5rem; font-weight: 600;">
-            <ion-icon name="information-circle-outline" style="font-size: 1.25rem; color: var(--ion-color-warning, #ffc409);"></ion-icon>
+        <div class="mixedCurrencyNotice" *ngIf="isMixedCurrency">
+          <div class="mixedCurrencyNoticeHeader">
+            <ion-icon name="information-circle-outline"></ion-icon>
             <span>{{ 'REQUESTS.MIXED_CURRENCY_TITLE' | translate }}</span>
           </div>
-          <p style="margin: 0.25rem 0 0 0; font-size: 0.9em; opacity: 0.9;">
+          <p class="mixedCurrencyNoticeText">
             {{ 'REQUESTS.MIXED_CURRENCY_HELP' | translate }}
           </p>
         </div>

@@ -8,6 +8,7 @@ import { AppService } from '../../../../app.service';
 import {
   DocumentsZipCategory,
   DocumentsZipExportLanguage,
+  DocumentsZipFolderStructure,
   DocumentsZipPlan,
   DocumentsZipPlannerInputs,
   buildDocumentsZipPlan
@@ -62,6 +63,7 @@ export class DocumentsZipExportModalComponent implements OnInit {
   public includeKsefXml: boolean = false;
   public includeIndexCsv: boolean = true;
   public exportLang: DocumentsZipExportLanguage = 'pl';
+  public folderStructure: DocumentsZipFolderStructure = 'BY_MONTH';
 
   public categoryOptions: DocumentsZipCategoryUiOption[] = [];
   public loadingMetadata: boolean = true;
@@ -76,7 +78,7 @@ export class DocumentsZipExportModalComponent implements OnInit {
 
   ngOnInit(): void {
     const langCode = (this.defaultLang || this.app.currentLanguage || this.translate.currentLang || 'pl').toLowerCase();
-    this.exportLang = langCode.startsWith('en') ? 'en' : 'pl';
+    this.exportLang = langCode === 'both' ? 'both' : langCode.startsWith('en') ? 'en' : 'pl';
 
     const canDocs = this.stateService.canAccessSubtab('DOCUMENTS');
     const canDels = this.stateService.canAccessSubtab('DELEGATIONS');
@@ -252,7 +254,8 @@ export class DocumentsZipExportModalComponent implements OnInit {
       categories: this.activeCategories,
       includeKsefXml: this.includeKsefXml,
       includeIndexCsv: this.includeIndexCsv,
-      lang: this.exportLang
+      lang: this.exportLang,
+      folderStructure: this.folderStructure
     });
   }
 
@@ -289,6 +292,7 @@ export class DocumentsZipExportModalComponent implements OnInit {
         includeKsefXml: this.includeKsefXml,
         includeIndexCsv: this.includeIndexCsv,
         lang: this.exportLang,
+        folderStructure: this.folderStructure,
         csvSettings: this.app.configurations?.csvExportSettings,
         onProgress: (p) => {
           this.progress = p;

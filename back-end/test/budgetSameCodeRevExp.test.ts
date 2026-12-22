@@ -15,6 +15,8 @@ import {
 } from '../src/models/subledgers.model';
 import { buildBudgetLinkedItems } from '../../front-end/src/app/tabs/finances/utils/budget-linked-items.util';
 import {
+  formatBudgetHeaderLabel,
+  formatBudgetStatus,
   generateAmendmentDraftCsvContent,
   generateAmendmentDraftHtmlReport
 } from '../../front-end/src/app/tabs/finances/subtabs/budget/budget-export.util';
@@ -475,10 +477,12 @@ test('generateAmendmentDraftXlsxBuffer supports includeExecution toggle, bilingu
 
   const changesPlSubtitle = String(changesPl.getCell('A2').value || '');
   const planPlSubtitle = String(planPl.getCell('A2').value || '');
-  assert.ok(changesPlSubtitle.includes('Stan na dzień: 10.12.2026'), changesPlSubtitle);
-  assert.ok(changesPlSubtitle.includes('Status: PROJEKT ZMIANY'), changesPlSubtitle);
-  assert.ok(planPlSubtitle.includes('Stan na dzień: 10.12.2026'), planPlSubtitle);
-  assert.ok(planPlSubtitle.includes('Status: PROJEKT ZMIANY'), planPlSubtitle);
+  assert.ok(changesPlSubtitle.includes('PROJEKT ZMIAN | Stan na dzień: 10.12.2026'), changesPlSubtitle);
+  assert.ok(planPlSubtitle.includes('PROJEKT ZMIAN | Stan na dzień: 10.12.2026'), planPlSubtitle);
+  assert.ok(!changesPl.getCell('A2').font?.italic);
+  assert.ok(!planPl.getCell('A2').font?.italic);
+  assert.ok(String(changesPl.headerFooter?.oddFooter || '').includes('Strona &P z &N'));
+  assert.ok(String(planPl.headerFooter?.oddFooter || '').includes('Strona &P z &N'));
 
   const changesPlHeaders = (changesPl.getRow(3).values as unknown[]).map((v) => String(v || ''));
   assert.ok(changesPlHeaders.some((v) => v.includes('Wykonanie')), 'Zmiany header should include Wykonanie');
@@ -509,8 +513,8 @@ test('generateAmendmentDraftXlsxBuffer supports includeExecution toggle, bilingu
 
   const changesEnSubtitle = String(changesEn.getCell('A2').value || '');
   const planEnSubtitle = String(planEn.getCell('A2').value || '');
-  assert.equal(changesEnSubtitle, 'Status: AMENDMENT PROPOSAL');
-  assert.equal(planEnSubtitle, 'Status: AMENDMENT PROPOSAL');
+  assert.equal(changesEnSubtitle, 'PROPOSED CHANGES');
+  assert.equal(planEnSubtitle, 'PROPOSED CHANGES');
 
   const changesEnHeaders = (changesEn.getRow(3).values as unknown[]).map((v) => String(v || ''));
   assert.ok(!changesEnHeaders.some((h) => h.includes('Execution')), 'Changes without execution must omit Execution column');
@@ -549,10 +553,8 @@ test('generateAmendmentDraftXlsxBuffer supports includeExecution toggle, bilingu
   assert.equal(wbBoth.worksheets.length, 2);
   const changesBothSub = String(wbBoth.worksheets[0].getCell('A2').value || '');
   const planBothSub = String(wbBoth.worksheets[1].getCell('A2').value || '');
-  assert.ok(changesBothSub.includes('Stan na dzień / As of: 10.12.2026'), changesBothSub);
-  assert.ok(changesBothSub.includes('PROJEKT ZMIANY') && changesBothSub.includes('AMENDMENT PROPOSAL'), changesBothSub);
-  assert.ok(planBothSub.includes('Stan na dzień / As of: 10.12.2026'), planBothSub);
-  assert.ok(planBothSub.includes('PROJEKT ZMIANY') && planBothSub.includes('AMENDMENT PROPOSAL'), planBothSub);
+  assert.ok(changesBothSub.includes('PROJEKT ZMIAN / PROPOSED CHANGES | Stan na dzień / As of: 10.12.2026'), changesBothSub);
+  assert.ok(planBothSub.includes('PROJEKT ZMIAN / PROPOSED CHANGES | Stan na dzień / As of: 10.12.2026'), planBothSub);
   const changesBothHeaders = (wbBoth.worksheets[0].getRow(3).values as unknown[]).map((v) => String(v || ''));
   assert.ok(changesBothHeaders.some((h) => h.includes('Wykonanie / Execution')));
   const changesBothPaths: string[] = [];
@@ -619,8 +621,8 @@ test('generateAmendmentDraftHtmlReport and generateAmendmentDraftCsvContent resp
     asOfDate: '2026-12-10',
     dateFormat: 'DD.MM.YYYY'
   });
-  assert.ok(htmlWithExec.includes('Stan na dzień: <strong>10.12.2026</strong>'));
-  assert.ok(htmlWithExec.includes('PROJEKT ZMIANY'));
+  assert.ok(htmlWithExec.includes('<div class="subtitle"><strong>PROJEKT ZMIAN</strong></div>'));
+  assert.ok(htmlWithExec.includes('<div class="subtitle-meta">Stan na dzień: <strong>10.12.2026</strong></div>'));
   assert.ok(htmlWithExec.includes('Wykonanie'));
   assert.ok(
     htmlWithExec.includes('3200,00') ||
@@ -637,7 +639,8 @@ test('generateAmendmentDraftHtmlReport and generateAmendmentDraftCsvContent resp
   });
   assert.ok(!htmlNoExec.includes('Generated on'));
   assert.ok(!htmlNoExec.includes('10.12.2026'));
-  assert.ok(htmlNoExec.includes('Status: <strong>AMENDMENT PROPOSAL</strong>'));
+  assert.ok(htmlNoExec.includes('<strong>PROPOSED CHANGES</strong>'));
+  assert.ok(!htmlNoExec.includes('Status:'));
   assert.ok(!htmlNoExec.includes('Execution [PLN]'));
   assert.ok(!htmlNoExec.includes('3,200.00') && !htmlNoExec.includes('3200.00') && !htmlNoExec.includes('3200,00'));
   assert.ok(htmlNoExec.includes('Projects'));
@@ -662,7 +665,7 @@ test('generateAmendmentDraftHtmlReport and generateAmendmentDraftCsvContent resp
     asOfDate: '2026-12-10',
     dateFormat: 'DD.MM.YYYY'
   });
-  assert.ok(csvWithExec.includes('Stan na dzień: 2026-12-10'));
+  assert.ok(csvWithExec.includes('PROJEKT ZMIAN | Stan na dzień: 2026-12-10'));
   assert.ok(csvWithExec.includes('Wykonanie [PLN]'));
   assert.ok(csvWithExec.includes('3200,00'));
 
@@ -674,7 +677,8 @@ test('generateAmendmentDraftHtmlReport and generateAmendmentDraftCsvContent resp
   });
   assert.ok(!csvNoExec.includes('Generated on'));
   assert.ok(!csvNoExec.includes('2026-12-10'));
-  assert.ok(csvNoExec.includes('Status: AMENDMENT PROPOSAL'));
+  assert.ok(csvNoExec.includes('PROPOSED CHANGES'));
+  assert.ok(!csvNoExec.includes('Status:'));
   assert.ok(!csvNoExec.includes('Execution [PLN]'));
   assert.ok(!csvNoExec.includes('3200,00') && !csvNoExec.includes('3200.00'));
   assert.ok(csvNoExec.includes('Projects > Expense > Events Group'));
@@ -725,4 +729,44 @@ test('ACCOUNTING signed PLN format avoids trailing unquoted space after 0.00 (no
   assert.ok(deltaCell, 'Delta cell should exist');
   assert.equal(deltaCell.numFmt, SIGNED_ACCOUNTING_PLN_FORMAT);
   assert.equal(Math.round(deltaCell.value.result * 100) / 100, 488321.58);
+});
+
+test('formatBudgetStatus and formatBudgetHeaderLabel omit Status prefix and prefer resolution', () => {
+  assert.equal(formatBudgetStatus('DRAFT', 'pl'), 'PROJEKT BUDŻETU');
+  assert.equal(formatBudgetStatus('DRAFT', 'en'), 'PROPOSED BUDGET');
+  assert.equal(formatBudgetStatus('DRAFT', 'both'), 'PROJEKT BUDŻETU / PROPOSED BUDGET');
+  assert.equal(formatBudgetStatus('AMENDED', 'pl'), 'ZMIENIONY');
+  assert.equal(formatBudgetStatus('AMENDED', 'en'), 'AMENDED');
+
+  const withRes = formatBudgetHeaderLabel(
+    { status: 'AMENDED', resolutionNumber: '34/26', adoptedDate: '2026-11-10' },
+    'pl',
+    'DD.MM.YYYY'
+  );
+  assert.equal(withRes.isResolution, true);
+  assert.equal(withRes.text, 'Uchwała WZD 34/26 z dnia 10.11.2026');
+
+  const withResEn = formatBudgetHeaderLabel(
+    { status: 'ADOPTED', resolutionNumber: '34/26', adoptedDate: '2026-11-10' },
+    'en',
+    'DD.MM.YYYY'
+  );
+  assert.equal(withResEn.isResolution, true);
+  assert.equal(withResEn.text, 'NA Resolution 34/26 of 10.11.2026');
+
+  const draftNoRes = formatBudgetHeaderLabel(
+    { status: 'DRAFT', resolutionNumber: '', adoptedDate: undefined },
+    'pl',
+    'DD.MM.YYYY'
+  );
+  assert.equal(draftNoRes.isResolution, false);
+  assert.equal(draftNoRes.text, 'PROJEKT BUDŻETU');
+
+  const amendedNoRes = formatBudgetHeaderLabel(
+    { status: 'AMENDED', resolutionNumber: undefined, adoptedDate: undefined },
+    'en',
+    'DD.MM.YYYY'
+  );
+  assert.equal(amendedNoRes.isResolution, false);
+  assert.equal(amendedNoRes.text, 'AMENDED');
 });

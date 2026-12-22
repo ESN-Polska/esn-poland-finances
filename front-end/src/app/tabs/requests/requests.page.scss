@@ -326,7 +326,7 @@
     align-items: flex-start;
     gap: 8px;
     background: var(--notice-warning-bg);
-    border-left: 3px solid var(--notice-warning-accent);
+    border: 1px solid var(--notice-warning-border);
     border-radius: 6px;
     padding: 10px 14px;
     margin-bottom: 14px;
@@ -666,7 +666,7 @@
 body.dark {
   .changesBanner {
     background: var(--notice-warning-bg);
-    border-left: 3px solid var(--notice-warning-accent);
+    border: 1px solid var(--notice-warning-border);
     color: var(--notice-warning-text);
 
     ion-icon {

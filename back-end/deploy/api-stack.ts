@@ -12,6 +12,8 @@ import * as ApiGwAlphaAuthorizers from '@aws-cdk/aws-apigatewayv2-authorizers-al
 import * as DDB from 'aws-cdk-lib/aws-dynamodb';
 import * as S3 from 'aws-cdk-lib/aws-s3';
 import * as S3Deployment from 'aws-cdk-lib/aws-s3-deployment';
+import * as Backup from 'aws-cdk-lib/aws-backup';
+import * as SNS from 'aws-cdk-lib/aws-sns';
 import { Topic } from 'aws-cdk-lib/aws-sns';
 import { SnsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
 import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
@@ -27,6 +29,8 @@ export interface ApiProps extends cdk.StackProps {
   mediaBucketArn: string;
   ses: { identityArn: string; notificationTopicArn: string };
   removalPolicy: RemovalPolicy;
+  deletionProtection?: boolean;
+  enableBackups?: boolean;
   lambdaLogLevel: 'TRACE' | 'DEBUG' | 'INFO' | 'WARN' | 'ERROR' | 'FATAL';
   appDomain: string;
 }
@@ -81,6 +85,7 @@ export class ApiStack extends cdk.Stack {
         billingMode: defaultDDBTableProps.billingMode,
         pointInTimeRecoverySpecification: defaultDDBTableProps.pointInTimeRecoverySpecification,
         removalPolicy: props.removalPolicy,
+        deletionProtection: props.deletionProtection ?? false,
         timeToLiveAttribute: tableDef.expiresAtField,
         stream: tableDef.stream
       });
@@ -580,11 +585,11 @@ export class ApiStack extends cdk.Stack {
       ksefRule.addTarget(new LambdaFunctionTarget(this.functions['ksefSync']));
     }
 
-    // 9c. Weekly rule to clean up orphaned S3 attachments (Sunday 02:00 UTC ~= 03:00 CET)
+    // 9c. Weekly rule to clean up orphaned S3 attachments (Sunday 01:00 UTC ~= 02:00 CET / 03:00 CEST)
     if (this.functions['cleanupOrphanMedia']) {
       const cleanupRule = new Rule(this, 'EventRuleCleanupOrphanMedia', {
         ruleName: `${props.project}-${props.stage}-cleanupOrphanMedia`,
-        schedule: Schedule.cron({ minute: '0', hour: '2', weekDay: 'SUN' })
+        schedule: Schedule.cron({ minute: '0', hour: '1', weekDay: 'SUN' })
       });
       cleanupRule.addTarget(new LambdaFunctionTarget(this.functions['cleanupOrphanMedia']));
     }
@@ -596,6 +601,72 @@ export class ApiStack extends cdk.Stack {
       apiMappingKey: props.stage,
       stage: '$default'
     });
+
+    // 11. Automated DynamoDB Backups & Alerts (prod only)
+    if (props.enableBackups) {
+      const backupAlertsTopic = new SNS.Topic(this, 'BackupAlertsTopic', {
+        topicName: `${props.project}-${props.stage}-backup-alerts`,
+        displayName: `ESN Poland Finances (${props.stage}) Backup Alerts`
+      });
+
+      const backupVault = new Backup.BackupVault(this, 'DynamoDbBackupVault', {
+        backupVaultName: `${props.project}-${props.stage}-ddb-vault`,
+        removalPolicy: props.removalPolicy,
+        notificationTopic: backupAlertsTopic,
+        notificationEvents: [
+          Backup.BackupVaultEvents.BACKUP_JOB_FAILED,
+          Backup.BackupVaultEvents.BACKUP_JOB_EXPIRED,
+          Backup.BackupVaultEvents.RESTORE_JOB_FAILED
+        ]
+      });
+
+      const backupPlan = new Backup.BackupPlan(this, 'DynamoDbBackupPlan', {
+        backupPlanName: `${props.project}-${props.stage}-ddb-plan`,
+        backupVault
+      });
+
+      // All backup schedules run in UTC (AWS Backup default) to avoid DST transitions
+      backupPlan.addRule(
+        new Backup.BackupPlanRule({
+          ruleName: 'WeeklyRetention35d',
+          scheduleExpression: Schedule.cron({ minute: '0', hour: '2', weekDay: 'SUN' }),
+          startWindow: Duration.hours(1),
+          completionWindow: Duration.hours(4),
+          deleteAfter: Duration.days(35)
+        })
+      );
+
+      backupPlan.addRule(
+        new Backup.BackupPlanRule({
+          ruleName: 'MonthlyRetention12m',
+          scheduleExpression: Schedule.cron({ minute: '0', hour: '3', day: '1' }),
+          startWindow: Duration.hours(1),
+          completionWindow: Duration.hours(4),
+          deleteAfter: Duration.days(365)
+        })
+      );
+
+      backupPlan.addRule(
+        new Backup.BackupPlanRule({
+          ruleName: 'YearlyRetention5y',
+          scheduleExpression: Schedule.cron({ minute: '0', hour: '4', day: '1', month: '1' }),
+          startWindow: Duration.hours(1),
+          completionWindow: Duration.hours(8),
+          moveToColdStorageAfter: Duration.days(90),
+          deleteAfter: Duration.days(1825)
+        })
+      );
+
+      backupPlan.addSelection('AllDynamoDbTables', {
+        resources: Object.values(this.ddbTables).map((table) =>
+          Backup.BackupResource.fromDynamoDbTable(table)
+        )
+      });
+
+      new cdk.CfnOutput(this, 'BackupVaultName', { value: backupVault.backupVaultName });
+      new cdk.CfnOutput(this, 'BackupPlanId', { value: backupPlan.backupPlanId });
+      new cdk.CfnOutput(this, 'BackupAlertsTopicArn', { value: backupAlertsTopic.topicArn });
+    }
 
     new cdk.CfnOutput(this, 'HttpApiUrl', { value: this.httpApi.apiEndpoint });
   }

@@ -15,7 +15,8 @@ export type DocumentsZipCategory =
   | 'FISCAL_REPORTS'
   | 'COMPENSATIONS_AND_STATEMENTS';
 
-export type DocumentsZipExportLanguage = 'pl' | 'en';
+export type DocumentsZipExportLanguage = 'pl' | 'en' | 'both';
+export type DocumentsZipFolderStructure = 'BY_MONTH' | 'BY_CATEGORY';
 
 export interface DocumentsZipExportOptions {
   year: number;
@@ -25,6 +26,7 @@ export interface DocumentsZipExportOptions {
   includeKsefXml: boolean;
   includeIndexCsv: boolean;
   lang: DocumentsZipExportLanguage;
+  folderStructure?: DocumentsZipFolderStructure;
 }
 
 export interface DocumentsZipPlannerInputs {
@@ -204,24 +206,53 @@ function hasAttachmentLocator(att: Partial<DocumentAttachmentItem> | null | unde
   return Boolean(att && ((att.s3Key || '').trim() || (att.url || '').trim()));
 }
 
+function zipL(lang: DocumentsZipExportLanguage, pl: string, en: string): string {
+  if (lang === 'en') return en;
+  if (lang === 'both') return pl === en ? pl : `${pl} / ${en}`;
+  return pl;
+}
+
+function buildZipCategoryMonthPrefix(
+  monthKey: string,
+  folderName: string,
+  structure: DocumentsZipFolderStructure
+): string {
+  return structure === 'BY_CATEGORY' ? `${folderName}/${monthKey}` : `${monthKey}/${folderName}`;
+}
+
 function getCategoryFolderName(category: DocumentsZipCategory, lang: DocumentsZipExportLanguage): string {
-  const isEn = lang === 'en';
   switch (category) {
     case 'NON_KSEF_DOCS':
-      return isEn ? 'Documents_Non_KSeF' : 'Dokumenty_spoza_KSeF';
+      return lang === 'en'
+        ? 'Documents_Non_KSeF'
+        : lang === 'both'
+        ? 'Dokumenty_spoza_KSeF_-_Documents_Non_KSeF'
+        : 'Dokumenty_spoza_KSeF';
     case 'KSEF_DOCS':
-      return isEn ? 'Documents_KSeF' : 'Dokumenty_KSeF';
+      return lang === 'en'
+        ? 'Documents_KSeF'
+        : lang === 'both'
+        ? 'Dokumenty_KSeF_-_Documents_KSeF'
+        : 'Dokumenty_KSeF';
     case 'DELEGATIONS':
-      return isEn ? 'Delegations' : 'Delegacje';
+      return lang === 'en' ? 'Delegations' : lang === 'both' ? 'Delegacje_-_Delegations' : 'Delegacje';
     case 'FISCAL_REPORTS':
-      return isEn ? 'Fiscal_Reports' : 'Raporty_fiskalne';
+      return lang === 'en'
+        ? 'Fiscal_Reports'
+        : lang === 'both'
+        ? 'Raporty_fiskalne_-_Fiscal_Reports'
+        : 'Raporty_fiskalne';
     case 'COMPENSATIONS_AND_STATEMENTS':
-      return isEn ? 'Compensations' : 'Kompensaty';
+      return lang === 'en' ? 'Compensations' : lang === 'both' ? 'Kompensaty_-_Compensations' : 'Kompensaty';
   }
 }
 
 function getStatementsFolderName(lang: DocumentsZipExportLanguage): string {
-  return lang === 'en' ? 'Bank_Statements' : 'Wyciagi_bankowe';
+  return lang === 'en'
+    ? 'Bank_Statements'
+    : lang === 'both'
+    ? 'Wyciagi_bankowe_-_Bank_Statements'
+    : 'Wyciagi_bankowe';
 }
 
 function getMonthKeyFromDate(dateIso: string, fallbackYear: number): string {
@@ -240,7 +271,10 @@ export function buildDocumentsZipPlan(
 ): DocumentsZipPlan {
   const { dateFrom, dateTo } = normalizeDateRange(options.year, options.dateFrom, options.dateTo);
   const selectedSet = new Set<DocumentsZipCategory>(options.categories || []);
-  const lang: DocumentsZipExportLanguage = options.lang === 'en' ? 'en' : 'pl';
+  const lang: DocumentsZipExportLanguage =
+    options.lang === 'en' ? 'en' : options.lang === 'both' ? 'both' : 'pl';
+  const folderStructure: DocumentsZipFolderStructure =
+    options.folderStructure === 'BY_CATEGORY' ? 'BY_CATEGORY' : 'BY_MONTH';
   const includeKsefXml = Boolean(options.includeKsefXml);
 
   const statsByCategory: Record<DocumentsZipCategory, DocumentsZipCategoryStats> = {
@@ -313,13 +347,14 @@ export function buildDocumentsZipPlan(
       const origName = String(att.fileName || att.name || 'attachment').trim();
       const { stem, ext } = splitFileNameExt(origName, att.contentType);
       const isXml = ksef && isKsefXmlAttachment(att);
-      const roleLabel = isXml ? 'KSeF_XML' : lang === 'en' ? 'Document' : 'Dokument';
+      const roleLabel = isXml ? 'KSeF_XML' : zipL(lang, 'Dokument', 'Document');
       const multiSuffix = exportAtts.length > 1 && !isXml ? `_${idx + 1}` : '';
       const cleanStem = !isXml && stem && stem.toLowerCase() !== 'attachment'
         ? `__${sanitizeZipSegment(stem, 'zal', 32)}`
         : '';
       const rawFileName = `${basePrefix}${multiSuffix}${cleanStem}${ext}`;
-      const zipPath = allocateUniqueZipPath(`${monthKey}/${catFolder}/${rawFileName}`, usedPathsLower);
+      const prefixPath = buildZipCategoryMonthPrefix(monthKey, catFolder, folderStructure);
+      const zipPath = allocateUniqueZipPath(`${prefixPath}/${rawFileName}`, usedPathsLower);
 
       statsByCategory[cat].filesCount++;
       files.push({
@@ -369,14 +404,14 @@ export function buildDocumentsZipPlan(
       const collected: Array<{ role: string; att: DocumentAttachmentItem }> = [];
       if (hasAttachmentLocator(del.delegationFormAttachment)) {
         collected.push({
-          role: lang === 'en' ? 'Delegation_Form' : 'Formularz_delegacji',
+          role: zipL(lang, 'Formularz_delegacji', 'Delegation_Form'),
           att: del.delegationFormAttachment
         });
       }
       for (const att of del.ticketAttachments || []) {
         if (hasAttachmentLocator(att)) {
           collected.push({
-            role: lang === 'en' ? 'Ticket' : 'Bilet',
+            role: zipL(lang, 'Bilet', 'Ticket'),
             att
           });
         }
@@ -384,7 +419,7 @@ export function buildDocumentsZipPlan(
       for (const att of del.otherReceipts || []) {
         if (hasAttachmentLocator(att)) {
           collected.push({
-            role: lang === 'en' ? 'Receipt' : 'Rachunek',
+            role: zipL(lang, 'Rachunek', 'Receipt'),
             att
           });
         }
@@ -420,10 +455,8 @@ export function buildDocumentsZipPlan(
             .replace(/^\.+|\.+$/g, '')
             .trim() || `zalacznik_${idx + 1}`;
         const rawFileName = `${safeOriginalStem}${ext}`;
-        const zipPath = allocateUniqueZipPath(
-          `${monthKey}/${delFolderName}/${subFolder}/${rawFileName}`,
-          usedPathsLower
-        );
+        const prefixPath = buildZipCategoryMonthPrefix(monthKey, delFolderName, folderStructure);
+        const zipPath = allocateUniqueZipPath(`${prefixPath}/${subFolder}/${rawFileName}`, usedPathsLower);
 
         statsByCategory.DELEGATIONS.filesCount++;
         files.push({
@@ -458,12 +491,18 @@ export function buildDocumentsZipPlan(
 
       if (isMonthInRange(repMonthKey, dateFrom, dateTo)) {
         statsByCategory.FISCAL_REPORTS.matchedRecords++;
-        const monthlyLabel = `${repMonthKey} (${lang === 'en' ? 'Monthly report' : 'Raport miesięczny'})`;
+        const monthlyLabel = `${repMonthKey} (${zipL(lang, 'Raport miesięczny', 'Monthly report')})`;
         if (hasAttachmentLocator(rep.reportAttachment)) {
           const origName = String(rep.reportAttachment.fileName || rep.reportAttachment.name || 'monthly.pdf').trim();
           const { ext } = splitFileNameExt(origName, rep.reportAttachment.contentType);
-          const baseName = lang === 'en' ? `${repMonthKey}_monthly_report${ext}` : `${repMonthKey}_raport_miesieczny${ext}`;
-          const zipPath = allocateUniqueZipPath(`${repMonthKey}/${fiscalFolderName}/${baseName}`, usedPathsLower);
+          const baseName =
+            lang === 'en'
+              ? `${repMonthKey}_monthly_report${ext}`
+              : lang === 'both'
+              ? `${repMonthKey}_raport_miesieczny_monthly_report${ext}`
+              : `${repMonthKey}_raport_miesieczny${ext}`;
+          const prefixPath = buildZipCategoryMonthPrefix(repMonthKey, fiscalFolderName, folderStructure);
+          const zipPath = allocateUniqueZipPath(`${prefixPath}/${baseName}`, usedPathsLower);
 
           statsByCategory.FISCAL_REPORTS.filesCount++;
           files.push({
@@ -474,7 +513,7 @@ export function buildDocumentsZipPlan(
             recordNumber: monthlyLabel,
             counterparty: '',
             recordTitle: rep.notes || monthlyLabel,
-            attachmentRole: lang === 'en' ? 'Monthly fiscal report' : 'Miesięczny raport fiskalny',
+            attachmentRole: zipL(lang, 'Miesięczny raport fiskalny', 'Monthly fiscal report'),
             originalFileName: origName,
             zipPath,
             attachment: rep.reportAttachment,
@@ -511,7 +550,7 @@ export function buildDocumentsZipPlan(
             category: 'FISCAL_REPORTS',
             monthKey: drMonthKey,
             date: drDate,
-            recordNumber: `${lang === 'en' ? 'Daily' : 'Dobowy'} ${drNum}`,
+            recordNumber: `${zipL(lang, 'Dobowy', 'Daily')} ${drNum}`,
             counterparty: '',
             recordTitle: dr.notes || '',
             reason: 'NO_ATTACHMENT'
@@ -521,9 +560,10 @@ export function buildDocumentsZipPlan(
 
         const origName = String(dr.reportAttachment.fileName || dr.reportAttachment.name || 'daily.pdf').trim();
         const { ext } = splitFileNameExt(origName, dr.reportAttachment.contentType);
-        const prefix = lang === 'en' ? 'daily' : 'dobowy';
+        const prefix = lang === 'en' ? 'daily' : lang === 'both' ? 'dobowy_daily' : 'dobowy';
         const rawFileName = `${prefix}_${sanitizeZipSegment(drNum, dr.id, 30)}_${drDate}${ext}`;
-        const zipPath = allocateUniqueZipPath(`${drMonthKey}/${fiscalFolderName}/${rawFileName}`, usedPathsLower);
+        const prefixPath = buildZipCategoryMonthPrefix(drMonthKey, fiscalFolderName, folderStructure);
+        const zipPath = allocateUniqueZipPath(`${prefixPath}/${rawFileName}`, usedPathsLower);
 
         statsByCategory.FISCAL_REPORTS.filesCount++;
         files.push({
@@ -531,10 +571,10 @@ export function buildDocumentsZipPlan(
           category: 'FISCAL_REPORTS',
           monthKey: drMonthKey,
           date: drDate,
-          recordNumber: `${lang === 'en' ? 'Daily' : 'Dobowy'} ${drNum}`,
+          recordNumber: `${zipL(lang, 'Dobowy', 'Daily')} ${drNum}`,
           counterparty: '',
           recordTitle: dr.notes || '',
-          attachmentRole: lang === 'en' ? 'Daily fiscal report' : 'Dobowy raport fiskalny',
+          attachmentRole: zipL(lang, 'Dobowy raport fiskalny', 'Daily fiscal report'),
           originalFileName: origName,
           zipPath,
           attachment: dr.reportAttachment,
@@ -570,7 +610,7 @@ export function buildDocumentsZipPlan(
           date: compDate,
           recordNumber: compNum,
           counterparty: party,
-          recordTitle: comp.notes || (lang === 'en' ? 'Compensation' : 'Kompensata'),
+          recordTitle: comp.notes || zipL(lang, 'Kompensata', 'Compensation'),
           reason: 'NO_ATTACHMENT'
         });
         continue;
@@ -592,7 +632,8 @@ export function buildDocumentsZipPlan(
           ? `__${sanitizeZipSegment(stem, 'zal', 30)}`
           : '';
         const rawFileName = `${basePrefix}${multiSuffix}${cleanStem}${ext}`;
-        const zipPath = allocateUniqueZipPath(`${monthKey}/${compFolderName}/${rawFileName}`, usedPathsLower);
+        const prefixPath = buildZipCategoryMonthPrefix(monthKey, compFolderName, folderStructure);
+        const zipPath = allocateUniqueZipPath(`${prefixPath}/${rawFileName}`, usedPathsLower);
 
         statsByCategory.COMPENSATIONS_AND_STATEMENTS.filesCount++;
         files.push({
@@ -602,8 +643,8 @@ export function buildDocumentsZipPlan(
           date: compDate,
           recordNumber: compNum,
           counterparty: party,
-          recordTitle: comp.notes || (lang === 'en' ? 'Compensation' : 'Kompensata'),
-          attachmentRole: lang === 'en' ? 'Compensation' : 'Kompensata',
+          recordTitle: comp.notes || zipL(lang, 'Kompensata', 'Compensation'),
+          attachmentRole: zipL(lang, 'Kompensata', 'Compensation'),
           originalFileName: origName,
           zipPath,
           attachment: att,
@@ -636,8 +677,11 @@ export function buildDocumentsZipPlan(
           const rawFileName =
             lang === 'en'
               ? `${mKey}_bank_statement_${st.currency}${ext}`
+              : lang === 'both'
+              ? `${mKey}_wyciag_bank_statement_${st.currency}${ext}`
               : `${mKey}_wyciag_${st.currency}${ext}`;
-          const zipPath = allocateUniqueZipPath(`${mKey}/${stmtFolderName}/${rawFileName}`, usedPathsLower);
+          const prefixPath = buildZipCategoryMonthPrefix(mKey, stmtFolderName, folderStructure);
+          const zipPath = allocateUniqueZipPath(`${prefixPath}/${rawFileName}`, usedPathsLower);
 
           statsByCategory.COMPENSATIONS_AND_STATEMENTS.filesCount++;
           files.push({
@@ -647,8 +691,8 @@ export function buildDocumentsZipPlan(
             date: `${mKey}-01`,
             recordNumber: `${mKey} (${st.currency})`,
             counterparty: '',
-            recordTitle: lang === 'en' ? `Bank statement ${st.currency}` : `Wyciąg bankowy ${st.currency}`,
-            attachmentRole: lang === 'en' ? `Bank statement ${st.currency}` : `Wyciąg bankowy ${st.currency}`,
+            recordTitle: zipL(lang, `Wyciąg bankowy ${st.currency}`, `Bank statement ${st.currency}`),
+            attachmentRole: zipL(lang, `Wyciąg bankowy ${st.currency}`, `Bank statement ${st.currency}`),
             originalFileName: origName,
             zipPath,
             attachment: st.att,
@@ -695,35 +739,45 @@ export function buildDocumentsZipIndexCsv(params: {
   lang: DocumentsZipExportLanguage;
   csvSettings?: CsvExportSettings;
 }): string {
-  const isEn = params.lang === 'en';
+  const lang: DocumentsZipExportLanguage =
+    params.lang === 'en' ? 'en' : params.lang === 'both' ? 'both' : 'pl';
   const settings = params.csvSettings || DEFAULT_CSV_EXPORT_SETTINGS;
   const delimiter = settings.delimiter || ',';
 
   const categoryLabel = (cat: DocumentsZipCategory): string => {
     switch (cat) {
       case 'NON_KSEF_DOCS':
-        return isEn ? 'Financial documents (non-KSeF)' : 'Dokumenty spoza KSeF';
+        return zipL(lang, 'Dokumenty spoza KSeF', 'Financial documents (non-KSeF)');
       case 'KSEF_DOCS':
-        return isEn ? 'Financial documents (KSeF)' : 'Dokumenty KSeF';
+        return zipL(lang, 'Dokumenty KSeF', 'Financial documents (KSeF)');
       case 'DELEGATIONS':
-        return isEn ? 'Delegations' : 'Delegacje';
+        return zipL(lang, 'Delegacje', 'Delegations');
       case 'FISCAL_REPORTS':
-        return isEn ? 'Fiscal reports' : 'Raporty fiskalne';
+        return zipL(lang, 'Raporty fiskalne', 'Fiscal reports');
       case 'COMPENSATIONS_AND_STATEMENTS':
-        return isEn ? 'Compensations & statements' : 'Kompensaty i wyciągi';
+        return zipL(lang, 'Kompensaty i wyciągi', 'Compensations & statements');
     }
   };
 
   const statusLabel = (st: DocumentsZipIndexRowResult['status'] | 'NO_ATTACHMENT'): string => {
     if (st === 'OK') return 'OK';
-    if (st === 'NO_ATTACHMENT') return isEn ? 'NO_FILE' : 'BRAK_PLIKU';
-    if (st === 'MISSING_URL') return isEn ? 'NO_URL' : 'BRAK_LINKU';
-    return isEn ? 'DOWNLOAD_ERROR' : 'BLAD_POBIERANIA';
+    if (st === 'NO_ATTACHMENT') return zipL(lang, 'BRAK_PLIKU', 'NO_FILE');
+    if (st === 'MISSING_URL') return zipL(lang, 'BRAK_LINKU', 'NO_URL');
+    return zipL(lang, 'BLAD_POBIERANIA', 'DOWNLOAD_ERROR');
   };
 
-  const headers = isEn
-    ? ['Status', 'Month', 'Date', 'Category', 'Number / ID', 'Counterparty / Person', 'Role', 'Original File', 'Path in ZIP', 'Notes']
-    : ['Status', 'Miesiąc', 'Data', 'Kategoria', 'Numer / ID', 'Kontrahent / Osoba', 'Typ pliku', 'Oryginalna nazwa', 'Ścieżka w ZIP', 'Uwagi'];
+  const headers = [
+    zipL(lang, 'Status', 'Status'),
+    zipL(lang, 'Miesiąc', 'Month'),
+    zipL(lang, 'Data', 'Date'),
+    zipL(lang, 'Kategoria', 'Category'),
+    zipL(lang, 'Numer / ID', 'Number / ID'),
+    zipL(lang, 'Kontrahent / Osoba', 'Counterparty / Person'),
+    zipL(lang, 'Typ pliku', 'Role'),
+    zipL(lang, 'Oryginalna nazwa', 'Original File'),
+    zipL(lang, 'Ścieżka w ZIP', 'Path in ZIP'),
+    zipL(lang, 'Uwagi', 'Notes')
+  ];
 
   const lines: string[] = [headers.map(csvCell).join(delimiter)];
 

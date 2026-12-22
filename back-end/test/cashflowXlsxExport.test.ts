@@ -532,6 +532,10 @@ test('Full cashflow XLSX exports exact 19 sheets in order, adds codes only to ca
 
   // 5. Dokumenty przychodów (oldest-first + USD originalCurrency PLN check + linked settlement column)
   const revDocsWs = wb.getWorksheet('Dokumenty przychodów')!;
+  assert.ok(!revDocsWs.getRow(2).getCell(1).font?.italic);
+  assert.match(String(revDocsWs.getRow(2).getCell(1).value), /^Liczba dokumentów: \d+ \| Stan na dzień: 31\.12\.2026$/);
+  assert.ok(String(revDocsWs.headerFooter?.oddFooter || '').includes('DOKUMENTY PRZYCHODÓW 2026'));
+  assert.ok(String(revDocsWs.headerFooter?.oddFooter || '').includes('Strona &P z &N'));
   assert.equal(revDocsWs.getRow(3).getCell(19).value, 'Powiązane transakcje / rozliczenia');
   assert.equal(revDocsWs.getRow(4).getCell(5).value, 'FV/01/2026'); // 2026-02-01
   assert.equal(revDocsWs.getRow(4).getCell(16).value, 4000); // Not double-multiplied!
@@ -879,4 +883,90 @@ test('Full cashflow XLSX handles empty year, historical asOfDate across subledge
     assert.equal(lDepWs.getRow(3).getCell(11).value, l === 'en' ? 'Principal (PLN)' : 'Kapitał (PLN) / Principal (PLN)');
     assert.equal(lDepWs.getRow(4).getCell(15).value, l === 'en' ? 'MATURED' : 'ZAPADŁA / MATURED');
   }
+});
+
+test('Full cashflow XLSX supports selective selectedSheets export in canonical order and rejects empty selection', async () => {
+  const budget = buildSampleBudget();
+  const docs = [
+    new DocumentRecord({
+      id: 'd_sel_1',
+      year: 2026,
+      documentType: 'COST',
+      invoiceNumber: 'FV/SEL/1',
+      issuedBy: 'Dostawca',
+      issuedOn: '2026-04-10',
+      netAmount: 100,
+      vatAmount: 23,
+      grossAmount: 123,
+      currency: 'PLN',
+      codeAllocations: [{ code: 'proj-stat', percentage: 100, amount: 100 }]
+    })
+  ];
+  const txs = [
+    new BankTransactionRecord({
+      id: 'tx_sel_in',
+      year: 2026,
+      bookingDate: '2026-04-12',
+      amount: 250,
+      currency: 'PLN',
+      partyName: 'Sponsor',
+      transferTitle: 'Wpłata testowa'
+    })
+  ];
+  const deposits = [
+    new TermDeposit({
+      id: 'dep_sel_1',
+      year: 2026,
+      bankName: 'mBank',
+      principalAmount: 1000,
+      currency: 'PLN',
+      startDate: '2026-01-10',
+      maturityDate: '2026-07-10',
+      interestRate: 5,
+      status: 'ACTIVE'
+    })
+  ];
+
+  // Deliberately pass selectedSheets out of canonical order
+  const requested = ['TERM_DEPOSITS', 'PLN_INFLOWS', 'COST_DOCS', 'BUDGET'] as const;
+
+  for (const l of ['pl', 'en', 'both'] as const) {
+    const expectedAll = getFullCashflowSheetNames(l);
+    const expectedSubset = [expectedAll[0], expectedAll[5], expectedAll[8], expectedAll[18]];
+    const res = await generateFullCashflowXlsxBuffer({
+      year: 2026,
+      asOfDate: '2026-12-31',
+      lang: l,
+      selectedSheets: [...requested],
+      budget,
+      documents: docs,
+      transactions: txs,
+      deposits
+    });
+    assert.equal(res.filename, `cashflow_2026_2026-12-31_${l}.xlsx`);
+    const wb = await loadWorkbook(res.buffer);
+    assert.deepEqual(
+      wb.worksheets.map((w) => w.name),
+      expectedSubset
+    );
+    const costWs = wb.getWorksheet(expectedSubset[1])!;
+    assert.equal(costWs.getRow(4).getCell(7).value, 'FV/SEL/1');
+    const inWs = wb.getWorksheet(expectedSubset[2])!;
+    assert.equal(inWs.getRow(4).getCell(7).value, 250);
+    const depWs = wb.getWorksheet(expectedSubset[3])!;
+    assert.equal(depWs.getRow(4).getCell(11).value, 1000);
+  }
+
+  // Empty selection must throw
+  await assert.rejects(
+    () =>
+      generateFullCashflowXlsxBuffer({
+        year: 2026,
+        asOfDate: '2026-12-31',
+        lang: 'pl',
+        selectedSheets: [],
+        budget
+      }),
+    /At least one XLSX sheet must be selected/
+  );
 });

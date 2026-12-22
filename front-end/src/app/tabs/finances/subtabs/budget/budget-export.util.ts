@@ -23,6 +23,10 @@ import {
   DraftRemovedPrevYearSection,
   computePrevYearRemovedDiff
 } from './prev-year-diff.util';
+import {
+  POPPINS_EMBED_FONT_FACE_CSS,
+  POPPINS_EXPORT_FONT_FAMILY
+} from '../../utils/poppins-font-embed.util';
 
 export type BudgetExportType = 'BUDGET' | 'EXECUTION' | 'DOC_B' | 'DOC_A';
 export type BudgetExportFormat = 'PDF' | 'EXCEL';
@@ -570,20 +574,21 @@ export function resolveAmendmentItemCategoryPathInfo(
 
 /**
  * Formats budget status with proper Polish / English translation.
- * DRAFT -> PROJEKT
- * ADOPTED / ACTIVE -> UCHWALONY
- * AMENDED / CHANGED / AMENDING -> ZMIENIONY
+ * DRAFT -> PROJEKT BUDŻETU / PROPOSED BUDGET
+ * ADOPTED / ACTIVE -> UCHWALONY / ADOPTED
+ * AMENDED / CHANGED / AMENDING -> ZMIENIONY / AMENDED
+ * ARCHIVED -> ZARCHIWIZOWANY / ARCHIVED
  */
 export function formatBudgetStatus(status: string | undefined, lang: BudgetExportLanguage = 'pl'): string {
   const s = (status || 'DRAFT').toUpperCase();
   const plMap: Record<string, string> = {
-    DRAFT: 'PROJEKT',
+    DRAFT: 'PROJEKT BUDŻETU',
     ADOPTED: 'UCHWALONY',
     AMENDED: 'ZMIENIONY',
     ARCHIVED: 'ZARCHIWIZOWANY'
   };
   const enMap: Record<string, string> = {
-    DRAFT: 'DRAFT',
+    DRAFT: 'PROPOSED BUDGET',
     ADOPTED: 'ADOPTED',
     AMENDED: 'AMENDED',
     ARCHIVED: 'ARCHIVED'
@@ -599,6 +604,28 @@ export function formatBudgetStatus(status: string | undefined, lang: BudgetExpor
     return `${plText} / ${enText}`;
   }
   return plText;
+}
+
+/**
+ * Formats the primary budget header label:
+ * - if `resolutionNumber` is present, returns only the resolution string;
+ * - otherwise returns the translated status label without a "Status:" prefix.
+ */
+export function formatBudgetHeaderLabel(
+  budget: Pick<AnnualBudget, 'status' | 'resolutionNumber' | 'adoptedDate'>,
+  lang: BudgetExportLanguage = 'pl',
+  dateFormat: DateFormatOption = DEFAULT_DATE_FORMAT
+): { text: string; isResolution: boolean } {
+  if (budget.resolutionNumber?.trim()) {
+    return {
+      text: formatResolutionString(budget.resolutionNumber, budget.adoptedDate, lang, dateFormat),
+      isResolution: true
+    };
+  }
+  return {
+    text: formatBudgetStatus(budget.status, lang),
+    isResolution: false
+  };
 }
 
 /**
@@ -754,16 +781,12 @@ export function generateBudgetCsvContent(
       : isBoth
       ? `WYKONANIE BUDŻETU ${orgPl.toUpperCase()} ${yr} ${modeSuffixPl.toUpperCase()} / ${orgEn.toUpperCase()} BUDGET EXECUTION`
       : `Wykonanie budżetu ${orgPl} ${yr} ${modeSuffixPl}`;
-    const dateLabel = isEn ? `Execution date: ${dateStr}` : isBoth ? `Dzień wykonania / Execution date: ${dateStr}` : `Dzień wykonania: ${dateStr}`;
-    const statusVal = formatBudgetStatus(budget.status, lang);
-    const statusLabel = isEn ? `Budget status: ${statusVal}` : isBoth ? `Status budżetu / Budget status: ${statusVal}` : `Status budżetu: ${statusVal}`;
+    const dateLabel = isEn ? `As of: ${dateStr}` : isBoth ? `Stan na dzień / As of: ${dateStr}` : `Stan na dzień: ${dateStr}`;
+    const headerLabel = formatBudgetHeaderLabel(budget, lang, dateFormat).text;
 
     lines.push(escapeCsv(docTitle));
+    lines.push(escapeCsv(headerLabel));
     lines.push(escapeCsv(dateLabel));
-    lines.push(escapeCsv(statusLabel));
-    if (budget.resolutionNumber) {
-      lines.push(escapeCsv(formatResolutionString(budget.resolutionNumber, budget.adoptedDate, lang, dateFormat)));
-    }
     lines.push(escapeCsv(currencyLabel));
     lines.push('');
 
@@ -923,53 +946,69 @@ export function generateBudgetCsvContent(
     // Opening balance & current balances
     if (includeOpeningBalance && budget.openingBalances) {
       const actualCurrent = currentBalances || computeCurrentBankBalances(budget);
+      const csvNumLocale: 'pl' | 'en' = isEn ? 'en' : 'pl';
+      const csvBankPlnLbl = isEn ? 'Bank account PLN' : isBoth ? 'Stan konta bankowego PLN / Bank account PLN' : 'Stan konta bankowego PLN';
+      const csvBankEurLbl = isEn ? 'Bank account EUR (in PLN)' : isBoth ? 'Stan konta bankowego EUR (w PLN) / Bank account EUR (in PLN)' : 'Stan konta bankowego EUR (w PLN)';
+      const csvRateLbl = isEn ? 'rate NBP' : isBoth ? 'kurs / rate NBP' : 'kurs NBP';
+      const csvAsOfConn = isEn ? ' as of ' : isBoth ? ' z dn. / as of ' : ' z dn. ';
+      const csvDepositsLbl = isEn ? 'Term deposits' : isBoth ? 'Lokaty terminowe / Term deposits' : 'Lokaty terminowe';
+      const csvReservesLbl = isEn ? 'Section sub-account reserves' : isBoth ? 'Środki na subkonta sekcji / Section sub-account reserves' : 'Środki zarezerwowane na subkonta sekcji';
+      const csvReservesNote = isEn ? 'Included in bank account balance' : isBoth ? 'Ujęte w stanie konta bankowego / Included in bank balance' : 'Ujęte w stanie konta bankowego';
       lines.push('');
       const obTitle = isEn ? 'OPENING BALANCE' : isBoth ? 'BILANS OTWARCIA / OPENING BALANCE' : 'BILANS OTWARCIA';
       const cbColHeader = isEn ? `As of ${dateStr}` : isBoth ? `Stan na ${dateStr} / As of ${dateStr}` : `Stan na ${dateStr}`;
       const obColHeader = isEn ? 'Opening balance' : isBoth ? 'Bilans otwarcia / Opening' : 'Bilans otwarcia';
       lines.push([escapeCsv(obTitle), '', '', '', '', '', escapeCsv(obColHeader), escapeCsv(cbColHeader), '', '', ''].join(delim));
-      lines.push([escapeCsv(isEn ? 'Bank account PLN' : 'Stan konta bankowego PLN'), '', '', '', '', '', formatNumber(budget.openingBalances.bankPln || 0), formatNumber(actualCurrent.bankPln || 0), '', '', ''].join(delim));
+      lines.push([escapeCsv(csvBankPlnLbl), '', '', '', '', '', formatNumber(budget.openingBalances.bankPln || 0), formatNumber(actualCurrent.bankPln || 0), '', '', ''].join(delim));
       const obEurDetails = budget.openingBalances.bankEurStartingBalance
-        ? `${formatLocaleNumber(budget.openingBalances.bankEurStartingBalance, 'pl', 2, 2)} EUR (${isEn ? 'rate' : 'kurs'} NBP: ${formatLocaleNumber(budget.openingBalances.eurExchangeRate, 'pl', 4, 4)}${budget.openingBalances.eurExchangeDate ? (isEn ? ' as of ' : ' z dn. ') + formatDateOption(budget.openingBalances.eurExchangeDate, dateFormat) : ''})`
+        ? `${formatLocaleNumber(budget.openingBalances.bankEurStartingBalance, csvNumLocale, 2, 2)} EUR (${csvRateLbl}: ${formatLocaleNumber(budget.openingBalances.eurExchangeRate, csvNumLocale, 4, 4)}${budget.openingBalances.eurExchangeDate ? csvAsOfConn + formatDateOption(budget.openingBalances.eurExchangeDate, dateFormat) : ''})`
         : '';
       const cbEurDetails = (actualCurrent.bankEur !== undefined && actualCurrent.bankEur !== null)
-        ? `${formatLocaleNumber(actualCurrent.bankEur, 'pl', 2, 2)} EUR (${isEn ? 'rate' : 'kurs'} NBP: ${formatLocaleNumber(actualCurrent.eurExchangeRate, 'pl', 4, 4)}${actualCurrent.eurExchangeDate ? (isEn ? ' as of ' : ' z dn. ') + formatDateOption(actualCurrent.eurExchangeDate, dateFormat) : ''})`
+        ? `${formatLocaleNumber(actualCurrent.bankEur, csvNumLocale, 2, 2)} EUR (${csvRateLbl}: ${formatLocaleNumber(actualCurrent.eurExchangeRate, csvNumLocale, 4, 4)}${actualCurrent.eurExchangeDate ? csvAsOfConn + formatDateOption(actualCurrent.eurExchangeDate, dateFormat) : ''})`
         : '';
       const eurNotes = [
-        obEurDetails ? `${isEn ? 'Opening balance' : 'Bilans otwarcia'}: ${obEurDetails}` : '',
-        cbEurDetails ? `${isEn ? 'As of ' + dateStr : 'Stan na ' + dateStr}: ${cbEurDetails}` : ''
+        obEurDetails ? `${obColHeader}: ${obEurDetails}` : '',
+        cbEurDetails ? `${cbColHeader}: ${cbEurDetails}` : ''
       ].filter(Boolean).join(' | ');
 
       lines.push([
-        escapeCsv(isEn ? 'Bank account EUR (in PLN)' : 'Stan konta bankowego EUR (w PLN)'),
+        escapeCsv(csvBankEurLbl),
         '', '', '', '', '',
         formatNumber(budget.openingBalances.bankEurInPln || 0),
         formatNumber(actualCurrent.bankEurInPln || 0),
         '', '',
         escapeCsv(eurNotes)
       ].join(delim));
-      lines.push([escapeCsv(isEn ? 'Term deposits' : 'Lokaty terminowe'), '', '', '', '', '', formatNumber(budget.openingBalances.termDepositsStartingBalance || 0), formatNumber(actualCurrent.termDepositsPln || 0), '', '', ''].join(delim));
+      lines.push([escapeCsv(csvDepositsLbl), '', '', '', '', '', formatNumber(budget.openingBalances.termDepositsStartingBalance || 0), formatNumber(actualCurrent.termDepositsPln || 0), '', '', ''].join(delim));
       lines.push([escapeCsv(isEn ? 'Total funds' : isBoth ? 'Łączne środki / Total funds' : 'Łączne środki'), '', '', '', '', '', formatNumber(budget.openingBalances.totalOpeningBalance || 0), formatNumber(actualCurrent.totalFunds || 0), '', '', ''].join(delim));
-      lines.push([escapeCsv(isEn ? 'Section sub-account reserves' : 'Środki zarezerwowane na subkonta sekcji'), '', '', '', '', '', formatNumber(actualCurrent.sectionReservesOpeningPln ?? budget.openingBalances.sectionReservesStartingBalance ?? 0), formatNumber(actualCurrent.sectionReservesPln ?? 0), '', '', escapeCsv(isEn ? 'Included in bank account balance' : 'Ujęte w stanie konta bankowego')].join(delim));
+      lines.push([escapeCsv(csvReservesLbl), '', '', '', '', '', formatNumber(actualCurrent.sectionReservesOpeningPln ?? budget.openingBalances.sectionReservesStartingBalance ?? 0), formatNumber(actualCurrent.sectionReservesPln ?? 0), '', '', escapeCsv(csvReservesNote)].join(delim));
     } else if (!includeOpeningBalance && (currentBalances || budget.openingBalances)) {
       const actualCurrent = currentBalances || computeCurrentBankBalances(budget);
+      const csvNumLocale: 'pl' | 'en' = isEn ? 'en' : 'pl';
+      const csvBankPlnLbl = isEn ? 'Bank account PLN' : isBoth ? 'Stan konta bankowego PLN / Bank account PLN' : 'Stan konta bankowego PLN';
+      const csvBankEurLbl = isEn ? 'Bank account EUR (in PLN)' : isBoth ? 'Stan konta bankowego EUR (w PLN) / Bank account EUR (in PLN)' : 'Stan konta bankowego EUR (w PLN)';
+      const csvRateLbl = isEn ? 'rate NBP' : isBoth ? 'kurs / rate NBP' : 'kurs NBP';
+      const csvAsOfConn = isEn ? ' as of ' : isBoth ? ' z dn. / as of ' : ' z dn. ';
+      const csvDepositsLbl = isEn ? 'Term deposits' : isBoth ? 'Lokaty terminowe / Term deposits' : 'Lokaty terminowe';
+      const csvReservesLbl = isEn ? 'Section sub-account reserves' : isBoth ? 'Środki na subkonta sekcji / Section sub-account reserves' : 'Środki zarezerwowane na subkonta sekcji';
+      const csvReservesNote = isEn ? 'Included in bank account balance' : isBoth ? 'Ujęte w stanie konta bankowego / Included in bank balance' : 'Ujęte w stanie konta bankowego';
       lines.push('');
       const cbColHeader = isEn ? `As of ${dateStr}` : isBoth ? `Stan na ${dateStr} / As of ${dateStr}` : `Stan na ${dateStr}`;
       lines.push([escapeCsv(cbColHeader), '', '', '', '', '', escapeCsv(cbColHeader), '', '', '', ''].join(delim));
-      lines.push([escapeCsv(isEn ? 'Bank account PLN' : 'Stan konta bankowego PLN'), '', '', '', '', '', formatNumber(actualCurrent.bankPln || 0), '', '', '', ''].join(delim));
+      lines.push([escapeCsv(csvBankPlnLbl), '', '', '', '', '', formatNumber(actualCurrent.bankPln || 0), '', '', '', ''].join(delim));
       const cbEurDetails = (actualCurrent.bankEur !== undefined && actualCurrent.bankEur !== null)
-        ? `${formatLocaleNumber(actualCurrent.bankEur, 'pl', 2, 2)} EUR (${isEn ? 'rate' : 'kurs'} NBP: ${formatLocaleNumber(actualCurrent.eurExchangeRate, 'pl', 4, 4)}${actualCurrent.eurExchangeDate ? (isEn ? ' as of ' : ' z dn. ') + formatDateOption(actualCurrent.eurExchangeDate, dateFormat) : ''})`
+        ? `${formatLocaleNumber(actualCurrent.bankEur, csvNumLocale, 2, 2)} EUR (${csvRateLbl}: ${formatLocaleNumber(actualCurrent.eurExchangeRate, csvNumLocale, 4, 4)}${actualCurrent.eurExchangeDate ? csvAsOfConn + formatDateOption(actualCurrent.eurExchangeDate, dateFormat) : ''})`
         : '';
       lines.push([
-        escapeCsv(isEn ? 'Bank account EUR (in PLN)' : 'Stan konta bankowego EUR (w PLN)'),
+        escapeCsv(csvBankEurLbl),
         '', '', '', '', '',
         formatNumber(actualCurrent.bankEurInPln || 0),
         '', '', '',
         escapeCsv(cbEurDetails)
       ].join(delim));
-      lines.push([escapeCsv(isEn ? 'Term deposits' : 'Lokaty terminowe'), '', '', '', '', '', formatNumber(actualCurrent.termDepositsPln || 0), '', '', '', ''].join(delim));
-      lines.push([escapeCsv(isEn ? 'Total Current Cash Assets' : 'Łączny obecny stan środków'), '', '', '', '', '', formatNumber(actualCurrent.totalFunds || 0), '', '', '', ''].join(delim));
-      lines.push([escapeCsv(isEn ? 'Section sub-account reserves' : 'Środki zarezerwowane na subkonta sekcji'), '', '', '', '', '', formatNumber(actualCurrent.sectionReservesPln ?? 0), '', '', '', escapeCsv(isEn ? 'Included in bank account balance' : 'Ujęte w stanie konta bankowego')].join(delim));
+      lines.push([escapeCsv(csvDepositsLbl), '', '', '', '', '', formatNumber(actualCurrent.termDepositsPln || 0), '', '', '', ''].join(delim));
+      lines.push([escapeCsv(isEn ? 'Total Current Cash Assets' : isBoth ? 'Łączny obecny stan środków / Total Current Cash Assets' : 'Łączny obecny stan środków'), '', '', '', '', '', formatNumber(actualCurrent.totalFunds || 0), '', '', '', ''].join(delim));
+      lines.push([escapeCsv(csvReservesLbl), '', '', '', '', '', formatNumber(actualCurrent.sectionReservesPln ?? 0), '', '', '', escapeCsv(csvReservesNote)].join(delim));
     }
 
     const filename = isEn ? `budget_execution_${yr}_${rawDateStr}.csv` : `budzet_wykonanie_${yr}_${rawDateStr}.csv`;
@@ -1000,11 +1039,7 @@ export function generateBudgetCsvContent(
       : `Budżet ${orgPl} ${yr} ${modeSuffixPl}${hasPrevComp ? ` (porównanie z ${prevYr})` : ''}`;
 
     lines.push(escapeCsv(docTitle));
-    const statusVal = formatBudgetStatus(budget.status, lang);
-    lines.push(escapeCsv(isEn ? `Status: ${statusVal}` : isBoth ? `Status: ${statusVal}` : `Status: ${statusVal}`));
-    if (budget.resolutionNumber) {
-      lines.push(escapeCsv(formatResolutionString(budget.resolutionNumber, budget.adoptedDate, lang, dateFormat)));
-    }
+    lines.push(escapeCsv(formatBudgetHeaderLabel(budget, lang, dateFormat).text));
     if (hasPrevComp) {
       lines.push(escapeCsv(isEn ? `Comparison baseline: ${prevYr} budget plan` : `Baza porównawcza: plan budżetu ${prevYr}`));
     }
@@ -1357,23 +1392,31 @@ export function generateBudgetCsvContent(
     }
 
     if (includeOpeningBalance && budget.openingBalances) {
+      const csvNumLocale: 'pl' | 'en' = isEn ? 'en' : 'pl';
+      const csvBankPlnLbl = isEn ? 'Bank account PLN' : isBoth ? 'Stan konta bankowego PLN / Bank account PLN' : 'Stan konta bankowego PLN';
+      const csvBankEurLbl = isEn ? 'Bank account EUR (in PLN)' : isBoth ? 'Stan konta bankowego EUR (w PLN) / Bank account EUR (in PLN)' : 'Stan konta bankowego EUR (w PLN)';
+      const csvRateLbl = isEn ? 'rate NBP' : isBoth ? 'kurs / rate NBP' : 'kurs NBP';
+      const csvAsOfConn = isEn ? ' as of ' : isBoth ? ' z dn. / as of ' : ' z dn. ';
+      const csvDepositsLbl = isEn ? 'Term deposits' : isBoth ? 'Lokaty terminowe / Term deposits' : 'Lokaty terminowe';
+      const csvReservesLbl = isEn ? 'Section sub-account reserves' : isBoth ? 'Środki na subkonta sekcji / Section sub-account reserves' : 'Środki zarezerwowane na subkonta sekcji';
+      const csvReservesNote = isEn ? 'Included in bank account balance' : isBoth ? 'Ujęte w stanie konta bankowego / Included in bank balance' : 'Ujęte w stanie konta bankowego';
       lines.push('');
       const obTitle = isEn ? 'OPENING BALANCE' : isBoth ? 'BILANS OTWARCIA / OPENING BALANCE' : 'BILANS OTWARCIA';
       const obColHeader = isEn ? 'Opening balance' : isBoth ? 'Bilans otwarcia / Opening' : 'Bilans otwarcia';
       lines.push([escapeCsv(obTitle), '', '', '', '', '', escapeCsv(obColHeader), ''].join(delim));
-      lines.push([escapeCsv(isEn ? 'Bank account PLN' : 'Stan konta bankowego PLN'), '', '', '', '', '', formatNumber(budget.openingBalances.bankPln || 0), ''].join(delim));
+      lines.push([escapeCsv(csvBankPlnLbl), '', '', '', '', '', formatNumber(budget.openingBalances.bankPln || 0), ''].join(delim));
       const obEurDetails = budget.openingBalances.bankEurStartingBalance
-        ? `${formatLocaleNumber(budget.openingBalances.bankEurStartingBalance, 'pl', 2, 2)} EUR (${isEn ? 'rate' : 'kurs'} NBP: ${formatLocaleNumber(budget.openingBalances.eurExchangeRate, 'pl', 4, 4)}${budget.openingBalances.eurExchangeDate ? (isEn ? ' as of ' : ' z dn. ') + formatDateOption(budget.openingBalances.eurExchangeDate, dateFormat) : ''})`
+        ? `${formatLocaleNumber(budget.openingBalances.bankEurStartingBalance, csvNumLocale, 2, 2)} EUR (${csvRateLbl}: ${formatLocaleNumber(budget.openingBalances.eurExchangeRate, csvNumLocale, 4, 4)}${budget.openingBalances.eurExchangeDate ? csvAsOfConn + formatDateOption(budget.openingBalances.eurExchangeDate, dateFormat) : ''})`
         : '';
       lines.push([
-        escapeCsv(isEn ? 'Bank account EUR (in PLN)' : 'Stan konta bankowego EUR (w PLN)'),
+        escapeCsv(csvBankEurLbl),
         '', '', '', '', '',
         formatNumber(budget.openingBalances.bankEurInPln || 0),
         escapeCsv(obEurDetails)
       ].join(delim));
-      lines.push([escapeCsv(isEn ? 'Term deposits' : 'Lokaty terminowe'), '', '', '', '', '', formatNumber(budget.openingBalances.termDepositsStartingBalance || 0), ''].join(delim));
+      lines.push([escapeCsv(csvDepositsLbl), '', '', '', '', '', formatNumber(budget.openingBalances.termDepositsStartingBalance || 0), ''].join(delim));
       lines.push([escapeCsv(isEn ? 'Total Opening Balance' : isBoth ? 'Łączny bilans otwarcia / Total Opening Balance' : 'Łączny bilans otwarcia'), '', '', '', '', '', formatNumber(budget.openingBalances.totalOpeningBalance || 0), ''].join(delim));
-      lines.push([escapeCsv(isEn ? 'Section sub-account reserves' : 'Środki zarezerwowane na subkonta sekcji'), '', '', '', '', '', formatNumber(currentBalances?.sectionReservesOpeningPln ?? budget.openingBalances.sectionReservesStartingBalance ?? 0), escapeCsv(isEn ? 'Included in bank account balance' : 'Ujęte w stanie konta bankowego')].join(delim));
+      lines.push([escapeCsv(csvReservesLbl), '', '', '', '', '', formatNumber(currentBalances?.sectionReservesOpeningPln ?? budget.openingBalances.sectionReservesStartingBalance ?? 0), escapeCsv(csvReservesNote)].join(delim));
     }
 
     const filename = isEn ? `budget_plan_${yr}.csv` : `budzet_plan_${yr}.csv`;
@@ -1397,6 +1440,429 @@ export function downloadCsvFile(content: string, filename: string): void {
   link.click();
   document.body.removeChild(link);
   setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+/**
+ * Escapes text for safe inclusion inside a CSS quoted string literal.
+ */
+export function escapeCssString(raw: string): string {
+  return String(raw || '')
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/[\r\n]+/g, ' ');
+}
+
+/**
+ * Formats a percentage value consistently with export language (comma for PL/bilingual, dot for EN).
+ */
+function formatPercent(value: number, lang: BudgetExportLanguage, forcePlus = false): string {
+  const formatted = value.toFixed(1);
+  const localized = lang === 'en' ? formatted : formatted.replace('.', ',');
+  const sign = forcePlus && value > 0 ? '+' : '';
+  return `${sign}${localized}%`;
+}
+
+function buildSvgDataUri(viewBox: string, rects: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" preserveAspectRatio="none">${rects}</svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+}
+
+// Vector ESN footer bar geometry (total width = 1000 units, height = 4 units):
+// [0..165] gray wing (2px), [165..175] gap (10), [175..825] 5 equal ESN stripes (127.6 each)
+// with 4 uniform gaps (3 each), [825..835] gap (10), [835..1000] gray wing (2px).
+// Pure SVG <rect> avoids Chromium/Skia PDF gradient alpha artifacts (black seams on `transparent`).
+const ESN_FOOTER_LEFT_WING_RECT = '<rect x="0" y="1" width="165" height="2" fill="#d0d0d0"/>';
+const ESN_FOOTER_COLOR_RECTS = [
+  '<rect x="175" y="0" width="127.6" height="4" fill="#F15A24"/>',
+  '<rect x="305.6" y="0" width="127.6" height="4" fill="#7AC143"/>',
+  '<rect x="436.2" y="0" width="127.6" height="4" fill="#00AEEF"/>',
+  '<rect x="566.8" y="0" width="127.6" height="4" fill="#EC008C"/>',
+  '<rect x="697.4" y="0" width="127.6" height="4" fill="#2E3192"/>'
+].join('');
+const ESN_FOOTER_RIGHT_WING_FULL_RECT = '<rect x="835" y="1" width="165" height="2" fill="#d0d0d0"/>';
+const ESN_FOOTER_RIGHT_WING_BOX_RECT = '<rect x="10" y="1" width="165" height="2" fill="#d0d0d0"/>';
+
+const ESN_FOOTER_LEFT_SVG_URI = buildSvgDataUri('0 0 825 4', ESN_FOOTER_LEFT_WING_RECT + ESN_FOOTER_COLOR_RECTS);
+const ESN_FOOTER_RIGHT_SVG_URI = buildSvgDataUri('0 0 175 4', ESN_FOOTER_RIGHT_WING_BOX_RECT);
+const ESN_FOOTER_FULL_SVG_URI = buildSvgDataUri(
+  '0 0 1000 4',
+  ESN_FOOTER_LEFT_WING_RECT + ESN_FOOTER_COLOR_RECTS + ESN_FOOTER_RIGHT_WING_FULL_RECT
+);
+
+/**
+ * Shared screen-preview `.rainbow-footer` CSS matching the print margin-box proportions
+ * (`65%` 5-color ESN bar with subtle gaps between stripes and wider gaps before `17.5%` gray wings).
+ */
+export function buildScreenFooterBarCss(): string {
+  return `    .rainbow-footer {
+      position: fixed !important;
+      bottom: 0 !important;
+      left: 0 !important;
+      right: 0 !important;
+      width: 100% !important;
+      height: 4px !important;
+      background-image: ${ESN_FOOTER_FULL_SVG_URI} !important;
+      background-position: left center !important;
+      background-size: 100% 4px !important;
+      background-repeat: no-repeat !important;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+      z-index: 9999 !important;
+      margin: 0 !important;
+      padding: 0 !important;
+    }`;
+}
+
+export const ESN_PDF_PAGE_MARGIN = '12mm 12mm 22mm 12mm';
+
+/**
+ * Generates `@bottom-left` and `@bottom-right` CSS Paged Media rules matching the official
+ * ESN Poland internal document footer: centered 5-color ESN bar (`65%` width, `4px` tall,
+ * equal gaps between colors) flanked by wider white gaps and `17.5%` gray wings (`2px` tall),
+ * placed above the document title and localized page numbering (`@bottom-left`: `82.5%`,
+ * `@bottom-right`: `17.5%`).
+ */
+export function buildPagedFooterMarginCss(footerTitle: string, lang: BudgetExportLanguage): string {
+  const safeFooterTitle = escapeCssString(footerTitle);
+  const pageCounterCss =
+    lang === 'en'
+      ? '"Page " counter(page) " of " counter(pages)'
+      : lang === 'both'
+      ? '"Strona " counter(page) " z " counter(pages) " / Page " counter(page) " of " counter(pages)'
+      : '"Strona " counter(page) " z " counter(pages)';
+
+  return `
+      @bottom-left {
+        content: "${safeFooterTitle}";
+        width: 82.5%;
+        text-align: left;
+        font-family: ${POPPINS_EXPORT_FONT_FAMILY};
+        font-size: 8px;
+        line-height: 1.35;
+        color: #737373;
+        vertical-align: bottom;
+        margin: 0;
+        padding: 0 0 10mm 0;
+        border: 0;
+        background-image: ${ESN_FOOTER_LEFT_SVG_URI};
+        background-position: left 0 bottom 15.2mm;
+        background-size: 100% 4px;
+        background-repeat: no-repeat;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      @bottom-right {
+        content: ${pageCounterCss};
+        width: 17.5%;
+        text-align: right;
+        white-space: nowrap;
+        font-family: ${POPPINS_EXPORT_FONT_FAMILY};
+        font-size: 8px;
+        line-height: 1.35;
+        color: #737373;
+        vertical-align: bottom;
+        margin: 0;
+        padding: 0 0 10mm 0;
+        border: 0;
+        background-image: ${ESN_FOOTER_RIGHT_SVG_URI};
+        background-position: left 0 bottom 15.2mm;
+        background-size: 100% 4px;
+        background-repeat: no-repeat;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }`;
+}
+
+/**
+ * Shared CSS for printable HTML/PDF budget reports styled as official financial attachments.
+ */
+function buildBudgetReportSharedCss(footerTitle: string, lang: BudgetExportLanguage): string {
+  return `${POPPINS_EMBED_FONT_FACE_CSS}
+    @page {
+      size: A4 landscape;
+      margin: ${ESN_PDF_PAGE_MARGIN};${buildPagedFooterMarginCss(footerTitle, lang)}
+    }
+    * {
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    body {
+      font-family: ${POPPINS_EXPORT_FONT_FAMILY};
+      color: #1a1a1a;
+      background: #ffffff;
+      margin: 0;
+      padding: 20px 20px 30px 20px;
+      font-size: 11px;
+      line-height: 1.35;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+${buildScreenFooterBarCss()}
+
+    .header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 18px;
+      border-bottom: 1.5px solid #262626;
+      padding-bottom: 12px;
+    }
+    .header-titles h1 {
+      margin: 0 0 4px 0;
+      font-size: 18px;
+      color: #1a1a1a;
+    }
+    .header-titles .subtitle {
+      font-size: 11px;
+      color: #525252;
+    }
+    .header-titles .subtitle-meta {
+      font-size: 10px;
+      color: #525252;
+      margin-top: 2px;
+    }
+    .header-logo {
+      text-align: right;
+    }
+    .doc-logo {
+      max-height: 55px;
+      max-width: 220px;
+      object-fit: contain;
+      display: block;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 24px;
+      font-size: 10px;
+    }
+    thead {
+      display: table-header-group;
+    }
+    th {
+      background: #f5f5f5;
+      color: #262626;
+      text-align: left;
+      padding: 5px 7px;
+      font-weight: 600;
+      border-top: 1px solid #d9d9d9;
+      border-bottom: 1.5px solid #262626;
+    }
+    td {
+      padding: 4px 7px;
+      border-bottom: 1px solid #e5e5e5;
+      vertical-align: middle;
+    }
+    tfoot td, .table-summary-tbody td {
+      padding: 5px 7px;
+    }
+    tfoot, .table-summary-tbody {
+      display: table-row-group;
+    }
+    .cat-header-row td {
+      background: #fafafa;
+      font-size: 11px;
+      font-weight: 600;
+      color: #1a1a1a;
+      padding-top: 7px;
+      padding-bottom: 7px;
+      border-top: 1px solid #a3a3a3;
+      border-bottom: 1px solid #d9d9d9;
+    }
+    .grp-header-row td {
+      background: #ffffff;
+      color: #525252;
+      font-weight: 600;
+      font-size: 10px;
+    }
+    .sec-header-row td {
+      background: #fafafa;
+      color: #262626;
+      font-size: 10px;
+      border-top: 1px solid #e5e5e5;
+      border-bottom: 1px solid #d9d9d9;
+      padding-top: 5px;
+      padding-bottom: 5px;
+    }
+    .sec-label {
+      font-weight: 600;
+      color: #262626;
+      letter-spacing: 0.03em;
+    }
+    .cat-result-row td {
+      background: #f5f5f5;
+      border-top: 1px solid #b5b5b5;
+      border-bottom: 1px solid #a3a3a3;
+      font-size: 10px;
+      padding-top: 5px;
+      padding-bottom: 5px;
+    }
+    .summary-subtotal-row td {
+      background: #fafafa;
+      border-top: 1px solid #999999;
+      border-bottom: 1px solid #d9d9d9;
+      font-weight: 600;
+      color: #1a1a1a;
+    }
+    .summary-subtotal-row + .summary-subtotal-row td {
+      border-top: none;
+    }
+    .summary-net-row td {
+      background: #f5f5f5;
+      border-top: 1px solid #404040;
+      border-bottom: 4px double #1a1a1a;
+      font-weight: 700;
+      color: #1a1a1a;
+    }
+    .summary-table-total td {
+      background: #fafafa;
+      border-top: 1px solid #525252;
+      border-bottom: 4px double #1a1a1a;
+      font-weight: 700;
+      color: #1a1a1a;
+    }
+    .section-heading {
+      margin: 0 0 8px 0;
+      font-size: 12px;
+      font-weight: 600;
+      color: #1a1a1a;
+    }
+    .change-tag {
+      display: inline-block;
+      margin-left: 6px;
+      font-size: 9px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+    .tag-added { color: #166534; }
+    .tag-removed { color: #991b1b; }
+    .tag-renamed { color: #1e3a8a; }
+    .notes-block {
+      margin-top: 18px;
+      padding-top: 10px;
+      border-top: 1px solid #d9d9d9;
+      font-size: 10px;
+      color: #262626;
+    }
+    .notes-block p {
+      margin: 4px 0 0 0;
+      color: #525252;
+    }
+    .num-cell {
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      color: #525252;
+      font-size: 10px;
+    }
+    td[style*="text-align: right"] {
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .summary-table td:last-child {
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+      padding-left: 20px;
+      width: 1%;
+    }
+
+    @media print {
+      * {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      body {
+        padding: 0 !important;
+        margin: 0 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      .no-print { display: none !important; }
+      .rainbow-footer { display: none !important; }
+      tr { page-break-inside: avoid !important; }
+      .cat-header-row { page-break-after: avoid !important; break-after: avoid !important; }
+      .grp-header-row { page-break-after: avoid !important; break-after: avoid !important; }
+      .sec-header-row { page-break-after: avoid !important; break-after: avoid !important; }
+      .notes-block { page-break-inside: avoid !important; break-inside: avoid !important; }
+      .summary-section-block { page-break-inside: avoid !important; break-inside: avoid !important; }
+      tfoot, .table-summary-tbody {
+        display: table-row-group !important;
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+      }
+      .table-summary-tbody tr {
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+      }
+    }`;
+}
+
+/**
+ * Shared floating print toolbar HTML/CSS/script shown only on screen (hidden in `@media print`).
+ */
+export function buildPrintToolbarHtml(lang: BudgetExportLanguage): string {
+  const isEn = lang === 'en';
+  const isBoth = lang === 'both';
+  const printLabel = isEn ? 'Print / Save as PDF' : isBoth ? 'Drukuj / Print PDF' : 'Drukuj / Zapisz jako PDF';
+  const closeLabel = isEn ? 'Close tab' : isBoth ? 'Zamknij / Close' : 'Zamknij kartę';
+
+  return `
+  <div class="no-print print-toolbar">
+    <button type="button" class="btn-print" onclick="window.print()">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: -2px; margin-right: 6px;"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+      ${printLabel}
+    </button>
+    <button type="button" class="btn-close" onclick="window.close()">
+      ${closeLabel}
+    </button>
+  </div>
+
+  <style>
+    .print-toolbar {
+      position: fixed;
+      bottom: 20px;
+      right: 24px;
+      z-index: 9999;
+      display: flex;
+      gap: 10px;
+      background: rgba(26, 26, 26, 0.92);
+      backdrop-filter: blur(8px);
+      padding: 8px 12px;
+      border-radius: 30px;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
+    }
+    .print-toolbar button {
+      font-family: inherit;
+      padding: 8px 16px;
+      font-size: 12px;
+      font-weight: 600;
+      border: none;
+      border-radius: 20px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      transition: all 0.2s;
+    }
+    .btn-print { background: #00AEEF; color: #ffffff; }
+    .btn-print:hover { background: #0098d4; }
+    .btn-close { background: #404040; color: #e5e5e5; }
+    .btn-close:hover { background: #525252; color: #ffffff; }
+  </style>
+
+  <script>
+    window.addEventListener('load', function() {
+      var triggerPrint = function() {
+        try { window.print(); } catch (e) {}
+      };
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(function() {
+          setTimeout(triggerPrint, 120);
+        });
+      } else {
+        setTimeout(triggerPrint, 450);
+      }
+    });
+  </script>`;
 }
 
 /**
@@ -1428,10 +1894,12 @@ export function generateBudgetHtmlReport(
   const isEn = lang === 'en';
   const isBoth = lang === 'both';
   const isExecution = (type === 'EXECUTION');
-  const statusFormatted = formatBudgetStatus(budget.status, lang);
+  const headerLabel = formatBudgetHeaderLabel(budget, lang, dateFormat);
+  const headerLabelHtml = headerLabel.isResolution ? headerLabel.text : `<strong>${headerLabel.text}</strong>`;
 
   let title = '';
   let subtitle = '';
+  let subtitleMeta = '';
 
   const isGross = calculationMode === 'GROSS';
   const modeSuffixPl = isGross ? '(kwoty brutto)' : '(kwoty netto)';
@@ -1447,9 +1915,9 @@ export function generateBudgetHtmlReport(
       ? `Wykonanie budżetu ${orgPl} ${yr} ${modeSuffixPl} / ${orgEn} Budget Execution ${yr} ${modeSuffixEn}`
       : `Wykonanie budżetu ${orgPl} ${yr} ${modeSuffixPl}`;
 
-    const dateLabel = isEn ? `Execution date: <strong>${dateStr}</strong>` : isBoth ? `Dzień wykonania / Execution date: <strong>${dateStr}</strong>` : `Dzień wykonania: <strong>${dateStr}</strong>`;
-    const resString = budget.resolutionNumber ? ` | ${formatResolutionString(budget.resolutionNumber, budget.adoptedDate, lang, dateFormat)}` : '';
-    subtitle = `${dateLabel} | Status: <strong>${statusFormatted}</strong>${resString}`;
+    const dateLabel = isEn ? `As of: <strong>${dateStr}</strong>` : isBoth ? `Stan na dzień / As of: <strong>${dateStr}</strong>` : `Stan na dzień: <strong>${dateStr}</strong>`;
+    subtitle = headerLabelHtml;
+    subtitleMeta = dateLabel;
   } else {
     const hasPrevComp = !!previousYearBudget;
     const prevYr = previousYearBudget?.year || (yr - 1);
@@ -1460,11 +1928,14 @@ export function generateBudgetHtmlReport(
       ? `Budżet ${orgPl} ${yr} ${modeSuffixPl}${hasPrevComp ? ` (vs ${prevYr})` : ''} / ${orgEn} Budget ${yr} ${modeSuffixEn}`
       : `Budżet ${orgPl} ${yr} ${modeSuffixPl}${hasPrevComp ? ` (porównanie z ${prevYr})` : ''}`;
 
-    const resString = budget.resolutionNumber ? ` | ${formatResolutionString(budget.resolutionNumber, budget.adoptedDate, lang, dateFormat)}` : '';
     const compNote = hasPrevComp
-      ? (isEn ? ` | Baseline: ${prevYr} budget plan` : ` | Baza porównawcza: plan ${prevYr}`)
+      ? (isEn
+          ? ` | Baseline: ${prevYr} budget plan`
+          : isBoth
+          ? ` | Baza porównawcza / Baseline: ${prevYr}`
+          : ` | Baza porównawcza: plan ${prevYr}`)
       : '';
-    subtitle = `Status: <strong>${statusFormatted}</strong>${resString}${compNote}`;
+    subtitle = `${headerLabelHtml}${compNote}`;
   }
 
   const formatPln = (num: number | undefined | null) => {
@@ -1474,7 +1945,7 @@ export function generateBudgetHtmlReport(
         locale: isEn ? 'en' : 'pl'
       });
     }
-    return (num || 0).toLocaleString(isEn ? 'en-US' : 'pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' PLN';
+    return `${formatLocaleNumber(num || 0, isEn ? 'en' : 'pl', 2, 2)}\u00a0PLN`;
   };
 
   const formatEur = (num: number | undefined | null) => {
@@ -1484,7 +1955,7 @@ export function generateBudgetHtmlReport(
         locale: isEn ? 'en' : 'pl'
       });
     }
-    return (num || 0).toLocaleString(isEn ? 'en-US' : 'pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' EUR';
+    return `${formatLocaleNumber(num || 0, isEn ? 'en' : 'pl', 2, 2)}\u00a0EUR`;
   };
 
   const formatPlnWithSign = (num: number | undefined | null) => {
@@ -1505,19 +1976,19 @@ export function generateBudgetHtmlReport(
   const totalActRev = budget.totalActualRevenue || 0;
   const revVar = totalActRev - totalBudRev;
   const revPctNum = totalBudRev !== 0 ? (totalActRev / totalBudRev) * 100 : 0;
-  const revPct = totalBudRev !== 0 ? revPctNum.toFixed(1).replace('.', ',') + '%' : '0,0%';
+  const revPct = totalBudRev !== 0 ? formatPercent(revPctNum, lang) : formatPercent(0, lang);
 
   const totalBudExp = budget.totalBudgetedExpense || 0;
   const totalActExp = budget.totalActualExpense || 0;
   const expVar = totalActExp - totalBudExp;
   const expPctNum = totalBudExp !== 0 ? (totalActExp / totalBudExp) * 100 : 0;
-  const expPct = totalBudExp !== 0 ? expPctNum.toFixed(1).replace('.', ',') + '%' : '0,0%';
+  const expPct = totalBudExp !== 0 ? formatPercent(expPctNum, lang) : formatPercent(0, lang);
 
   const budNet = budget.budgetedNetResult || 0;
   const actNet = budget.actualNetResult || 0;
   const varNet = actNet - budNet;
   const netPctNum = budNet !== 0 ? (actNet / budNet) * 100 : 0;
-  const netPct = budNet !== 0 ? netPctNum.toFixed(1).replace('.', ',') + '%' : '—';
+  const netPct = budNet !== 0 ? formatPercent(netPctNum, lang) : '—';
 
   const totalRevLabel = isEn ? 'TOTAL REVENUE' : isBoth ? 'PRZYCHODY RAZEM / TOTAL REVENUE' : 'PRZYCHODY RAZEM';
   const totalExpLabel = isEn ? 'TOTAL EXPENSE' : isBoth ? 'KOSZTY RAZEM / TOTAL EXPENSE' : 'KOSZTY RAZEM';
@@ -1549,7 +2020,7 @@ export function generateBudgetHtmlReport(
             <tr class="grp-header-row">
               <td class="num-cell" style="font-weight: 700;">${nodeNum}</td>
               <td colspan="6" style="padding-left: ${indent}px;">
-                <span style="font-weight: 600; color: #475569;">${getLangText(item.name, lang)}</span>
+                <span style="font-weight: 600; color: #525252;">${getLangText(item.name, lang)}</span>
               </td>
             </tr>
             ${renderExecutionItems(item.items || [], depth + 1, nodeNum)}
@@ -1559,7 +2030,7 @@ export function generateBudgetHtmlReport(
           const budgeted = item.plannedAmount ?? item.budgetedAmount ?? 0;
           const actual = item.actualAmount || 0;
           const variance = actual - budgeted;
-          const percent = budgeted !== 0 ? ((actual / budgeted) * 100).toFixed(1) + '%' : '0.0%';
+          const percent = budgeted !== 0 ? formatPercent((actual / budgeted) * 100, lang) : formatPercent(0, lang);
           const lineDesc = getLangText(item.description, lang);
           html += `
             <tr>
@@ -1569,9 +2040,9 @@ export function generateBudgetHtmlReport(
               </td>
               <td style="text-align: right;">${formatPln(budgeted)}</td>
               <td style="text-align: right;">${formatPln(actual)}</td>
-              <td style="text-align: right; color: ${variance < 0 ? '#dc2626' : '#16a34a'};">${formatPlnWithSign(variance)}</td>
-              <td style="text-align: center;">${percent}</td>
-              <td style="font-size: 10px; color: #64748b;">${escapeHtml(lineDesc)}</td>
+              <td style="text-align: right; color: ${variance < 0 ? '#991b1b' : '#166534'};">${formatPlnWithSign(variance)}</td>
+              <td style="text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap;">${percent}</td>
+              <td style="font-size: 10px; color: #525252;">${escapeHtml(lineDesc)}</td>
             </tr>
           `;
         }
@@ -1582,12 +2053,12 @@ export function generateBudgetHtmlReport(
     tableRows = `
       <thead>
         <tr>
-          <th style="width: 68px;">${colNum}</th>
+          <th style="width: 54px;">${colNum}</th>
           <th>${colItem}</th>
           <th style="text-align: right; width: 120px;">${colBud}</th>
           <th style="text-align: right; width: 120px;">${colAct}</th>
           <th style="text-align: right; width: 110px;">${colVar}</th>
-          <th style="text-align: center; width: 80px;">%</th>
+          <th style="text-align: right; width: 64px; white-space: nowrap;">%</th>
           <th>${colNotes}</th>
         </tr>
       </thead>
@@ -1598,7 +2069,7 @@ export function generateBudgetHtmlReport(
           const catNetPlan = cat.plannedNetResult ?? ((cat.totalPlannedRevenue || 0) - (cat.totalPlannedExpense || 0));
           const catNetAct = cat.actualNetResult ?? ((cat.totalActualRevenue || 0) - (cat.totalActualExpense || 0));
           const catNetVar = catNetAct - catNetPlan;
-          const catNetPct = catNetPlan !== 0 ? ((catNetAct / catNetPlan) * 100).toFixed(1) + '%' : '—';
+          const catNetPct = catNetPlan !== 0 ? formatPercent((catNetAct / catNetPlan) * 100, lang) : '—';
           const resultLabel = isEn ? 'RESULT' : isBoth ? 'WYNIK / RESULT' : 'WYNIK';
 
           let catHtml = `
@@ -1615,17 +2086,17 @@ export function generateBudgetHtmlReport(
             const secPlan = cat.revenues.totalPlanned || 0;
             const secAct = cat.revenues.totalActual || 0;
             const secVar = secAct - secPlan;
-            const secPct = secPlan !== 0 ? ((secAct / secPlan) * 100).toFixed(1) + '%' : '0.0%';
+            const secPct = secPlan !== 0 ? formatPercent((secAct / secPlan) * 100, lang) : formatPercent(0, lang);
             catHtml += `
-              <tr class="sec-header-row rev">
+              <tr class="sec-header-row">
                 <td class="num-cell" style="font-weight: 700;">${catNum}.A</td>
                 <td>
-                  <span class="badge badge-rev">${typeRev}</span>
+                  <span class="sec-label">${typeRev}</span>
                 </td>
                 <td style="text-align: right; font-weight: 700;">${formatPln(secPlan)}</td>
                 <td style="text-align: right; font-weight: 700;">${formatPln(secAct)}</td>
-                <td style="text-align: right; font-weight: 700; color: ${secVar < 0 ? '#dc2626' : '#16a34a'};">${formatPlnWithSign(secVar)}</td>
-                <td style="text-align: center; font-weight: 700;">${secPct}</td>
+                <td style="text-align: right; font-weight: 700; color: ${secVar < 0 ? '#991b1b' : '#166534'};">${formatPlnWithSign(secVar)}</td>
+                <td style="text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap;">${secPct}</td>
                 <td></td>
               </tr>
               ${renderExecutionItems(cat.revenues.items, 0, `${catNum}.A`)}
@@ -1637,17 +2108,17 @@ export function generateBudgetHtmlReport(
             const secPlan = cat.expenses.totalPlanned || 0;
             const secAct = cat.expenses.totalActual || 0;
             const secVar = secAct - secPlan;
-            const secPct = secPlan !== 0 ? ((secAct / secPlan) * 100).toFixed(1) + '%' : '0.0%';
+            const secPct = secPlan !== 0 ? formatPercent((secAct / secPlan) * 100, lang) : formatPercent(0, lang);
             catHtml += `
-              <tr class="sec-header-row exp">
+              <tr class="sec-header-row">
                 <td class="num-cell" style="font-weight: 700;">${catNum}.B</td>
                 <td>
-                  <span class="badge badge-exp">${typeExp}</span>
+                  <span class="sec-label">${typeExp}</span>
                 </td>
                 <td style="text-align: right; font-weight: 700;">${formatPln(secPlan)}</td>
                 <td style="text-align: right; font-weight: 700;">${formatPln(secAct)}</td>
-                <td style="text-align: right; font-weight: 700; color: ${secVar > 0 ? '#dc2626' : '#16a34a'};">${formatPlnWithSign(secVar)}</td>
-                <td style="text-align: center; font-weight: 700;">${secPct}</td>
+                <td style="text-align: right; font-weight: 700; color: ${secVar > 0 ? '#991b1b' : '#166534'};">${formatPlnWithSign(secVar)}</td>
+                <td style="text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap;">${secPct}</td>
                 <td></td>
               </tr>
               ${renderExecutionItems(cat.expenses.items, 0, `${catNum}.B`)}
@@ -1659,14 +2130,14 @@ export function generateBudgetHtmlReport(
           const catExplanation = getLangText(cat.categoryResultExplanation, lang);
           catHtml += `
             <tr class="cat-result-row">
-              <td colspan="2" style="font-weight: 700; color: #1e293b;">
+              <td colspan="2" style="font-weight: 700; color: #1a1a1a;">
                 ${resultLabel}
               </td>
               <td style="text-align: right; font-weight: 700;">${formatPlnWithSign(catNetPlan)}</td>
               <td style="text-align: right; font-weight: 700;">${formatPlnWithSign(catNetAct)}</td>
-              <td style="text-align: right; font-weight: 700; color: ${catNetVar < 0 ? '#dc2626' : '#16a34a'};">${formatPlnWithSign(catNetVar)}</td>
-              <td style="text-align: center; font-weight: 700;">${catNetPct}</td>
-              <td style="font-size: 10px; color: #475569; font-style: italic;">${catExplanation || ''}</td>
+              <td style="text-align: right; font-weight: 700; color: ${catNetVar < 0 ? '#991b1b' : '#166534'};">${formatPlnWithSign(catNetVar)}</td>
+              <td style="text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap;">${catNetPct}</td>
+              <td style="font-size: 9.5px; color: #525252;">${catExplanation || ''}</td>
             </tr>
           `;
 
@@ -1674,28 +2145,28 @@ export function generateBudgetHtmlReport(
         }).join('')}
       </tbody>
       <tbody class="table-summary-tbody">
-        <tr style="background: #f8fafc; border-top: 2px solid #cbd5e1; font-weight: 700;">
+        <tr class="summary-subtotal-row">
           <td colspan="2">${totalRevLabel}</td>
           <td style="text-align: right;">${formatPln(totalBudRev)}</td>
           <td style="text-align: right;">${formatPln(totalActRev)}</td>
-          <td style="text-align: right; color: ${revVar < 0 ? '#dc2626' : '#16a34a'};">${formatPlnWithSign(revVar)}</td>
-          <td style="text-align: center;">${revPct}</td>
+          <td style="text-align: right; color: ${revVar < 0 ? '#991b1b' : '#166534'};">${formatPlnWithSign(revVar)}</td>
+          <td style="text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap;">${revPct}</td>
           <td></td>
         </tr>
-        <tr style="background: #f8fafc; font-weight: 700;">
+        <tr class="summary-subtotal-row">
           <td colspan="2">${totalExpLabel}</td>
           <td style="text-align: right;">${formatPln(totalBudExp)}</td>
           <td style="text-align: right;">${formatPln(totalActExp)}</td>
-          <td style="text-align: right; color: ${expVar > 0 ? '#dc2626' : '#16a34a'};">${formatPlnWithSign(expVar)}</td>
-          <td style="text-align: center;">${expPct}</td>
+          <td style="text-align: right; color: ${expVar > 0 ? '#991b1b' : '#166534'};">${formatPlnWithSign(expVar)}</td>
+          <td style="text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap;">${expPct}</td>
           <td></td>
         </tr>
-        <tr style="background: #e2e8f0; font-weight: 700; border-top: 1px solid #cbd5e1; border-bottom: 2px solid #94a3b8;">
+        <tr class="summary-net-row">
           <td colspan="2">${netResultLabel}</td>
           <td style="text-align: right;">${formatPlnWithSign(budNet)}</td>
           <td style="text-align: right;">${formatPlnWithSign(actNet)}</td>
-          <td style="text-align: right; color: ${varNet < 0 ? '#dc2626' : '#16a34a'};">${formatPlnWithSign(varNet)}</td>
-          <td style="text-align: center; font-weight: 700;">${netPct}</td>
+          <td style="text-align: right; color: ${varNet < 0 ? '#991b1b' : '#166534'};">${formatPlnWithSign(varNet)}</td>
+          <td style="text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap;">${netPct}</td>
           <td></td>
         </tr>
       </tbody>
@@ -1741,7 +2212,7 @@ export function generateBudgetHtmlReport(
     const colItem = isEn ? 'Category / Group / Line' : isBoth ? 'Kategoria / Grupa / Linia (Category / Group / Line)' : 'Kategoria / Grupa / Linia';
     const colBud = hasPrevComp
       ? (isEn ? `Budget ${yr}` : isBoth ? `Budżet ${yr} / Budget ${yr}` : `Budżet ${yr}`)
-      : (isEn ? 'Budgeted amount [PLN]' : isBoth ? 'Kwota zabudżetowana / Budgeted [PLN]' : 'Kwota zabudżetowana [PLN]');
+      : (isEn ? 'Budgeted amount' : isBoth ? 'Kwota zabudżetowana / Budgeted' : 'Kwota zabudżetowana');
     const colPrev = isEn ? `Budget ${prevYr}` : isBoth ? `Budżet ${prevYr} / Budget ${prevYr}` : `Budżet ${prevYr}`;
     const colDiff = isEn ? 'Difference (Delta)' : isBoth ? 'Różnica / Diff' : 'Różnica (Delta)';
     const colChange = isEn ? 'Change %' : isBoth ? 'Zmiana % / Change %' : 'Zmiana %';
@@ -1750,43 +2221,39 @@ export function generateBudgetHtmlReport(
     const renderRemovedLineRowHtml = (entry: DraftRemovedPrevYearLine, depth: number, isRevSec: boolean): string => {
       const indent = 8 + depth * 16;
       const lineDesc = getLangText(entry.displayLine.description, lang);
-      const diffColor = isRevSec ? '#dc2626' : (entry.diff < 0 ? '#16a34a' : '#64748b');
-      const pctStr = entry.pct !== null ? `${entry.pct.toFixed(1).replace('.', ',')}%` : '-100,0%';
+      const diffColor = isRevSec ? '#991b1b' : (entry.diff < 0 ? '#166534' : '#525252');
+      const pctStr = entry.pct !== null ? formatPercent(entry.pct, lang) : formatPercent(-100, lang);
       return `
-        <tr style="background: rgba(239, 68, 68, 0.04);">
-          <td class="num-cell" style="color: #94a3b8; font-weight: 600;">${escapeHtml(entry.prevLine.number || '—')}</td>
+        <tr>
+          <td class="num-cell" style="color: #737373; font-weight: 600;">${escapeHtml(entry.prevLine.number || '—')}</td>
           <td style="padding-left: ${indent}px;">
-            <span style="text-decoration: line-through; color: #64748b;">${getLangText(entry.prevLine.name, lang)}</span>
-            <span class="badge" style="margin-left: 6px; background: rgba(239, 68, 68, 0.14); color: #b91c1c; font-weight: 700; font-size: 9px;">${removedBadgeHtmlLabel}</span>
+            <span style="text-decoration: line-through; color: #737373;">${getLangText(entry.prevLine.name, lang)}</span>
+            <span class="change-tag tag-removed">${removedBadgeHtmlLabel}</span>
           </td>
-          <td style="text-align: right; color: #64748b; text-decoration: line-through;">${formatPln(entry.prevPlanned)}</td>
-          <td style="text-align: right; font-weight: 700; color: #64748b;">${formatPln(0)}</td>
-          <td style="text-align: right; font-weight: 700; color: ${diffColor};">${formatPlnWithSign(entry.diff)}</td>
-          <td style="text-align: center; font-size: 11px;">
-            <span class="badge" style="background: ${diffColor === '#16a34a' ? 'rgba(22, 163, 74, 0.12)' : 'rgba(220, 38, 38, 0.12)'}; color: ${diffColor}; font-weight: 700;">
-              ${pctStr}
-            </span>
-          </td>
-          <td style="font-size: 10px; color: #64748b;">${escapeHtml(lineDesc)}</td>
+          <td style="text-align: right; color: #737373; text-decoration: line-through;">${formatPln(entry.prevPlanned)}</td>
+          <td style="text-align: right; font-weight: 600; color: #737373;">${formatPln(0)}</td>
+          <td style="text-align: right; font-weight: 600; color: ${diffColor};">${formatPlnWithSign(entry.diff)}</td>
+          <td style="text-align: right; font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; color: ${diffColor};">${pctStr}</td>
+          <td style="font-size: 10px; color: #525252;">${escapeHtml(lineDesc)}</td>
         </tr>
       `;
     };
 
     const renderRemovedGroupHtml = (vGrp: DraftRemovedPrevYearGroup, depth: number, isRevSec: boolean): string => {
       const indent = 8 + depth * 16;
-      const diffColor = isRevSec ? '#dc2626' : (vGrp.diff < 0 ? '#16a34a' : '#64748b');
-      const pctStr = vGrp.pct !== null ? `${vGrp.pct.toFixed(1).replace('.', ',')}%` : '-100,0%';
+      const diffColor = isRevSec ? '#991b1b' : (vGrp.diff < 0 ? '#166534' : '#525252');
+      const pctStr = vGrp.pct !== null ? formatPercent(vGrp.pct, lang) : formatPercent(-100, lang);
       let html = `
-        <tr class="grp-header-row" style="background: rgba(239, 68, 68, 0.06);">
-          <td class="num-cell" style="color: #94a3b8; font-weight: 700;">${escapeHtml(vGrp.number || '—')}</td>
+        <tr class="grp-header-row">
+          <td class="num-cell" style="color: #737373; font-weight: 700;">${escapeHtml(vGrp.number || '—')}</td>
           <td style="padding-left: ${indent}px;">
-            <span style="font-weight: 600; color: #64748b; text-decoration: line-through;">${getLangText(vGrp.name, lang)}</span>
-            <span class="badge" style="margin-left: 6px; background: rgba(239, 68, 68, 0.14); color: #b91c1c; font-weight: 700; font-size: 9px;">${removedBadgeHtmlLabel}</span>
+            <span style="font-weight: 600; color: #737373; text-decoration: line-through;">${getLangText(vGrp.name, lang)}</span>
+            <span class="change-tag tag-removed">${removedBadgeHtmlLabel}</span>
           </td>
-          <td style="text-align: right; color: #64748b; text-decoration: line-through;">${formatPln(vGrp.prevPlanned)}</td>
-          <td style="text-align: right; font-weight: 600; color: #64748b;">${formatPln(0)}</td>
+          <td style="text-align: right; color: #737373; text-decoration: line-through;">${formatPln(vGrp.prevPlanned)}</td>
+          <td style="text-align: right; font-weight: 600; color: #737373;">${formatPln(0)}</td>
           <td style="text-align: right; font-weight: 600; color: ${diffColor};">${formatPlnWithSign(vGrp.diff)}</td>
-          <td style="text-align: center; font-size: 11px;">${pctStr}</td>
+          <td style="text-align: right; font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; color: ${diffColor};">${pctStr}</td>
           <td></td>
         </tr>
       `;
@@ -1817,7 +2284,7 @@ export function generateBudgetHtmlReport(
             <tr class="grp-header-row">
               <td class="num-cell" style="font-weight: 700;">${nodeNum}</td>
               <td colspan="${colspan}" style="padding-left: ${indent}px;">
-                <span style="font-weight: 600; color: #475569;">${getLangText(item.name, lang)}</span>
+                <span style="font-weight: 600; color: #525252;">${getLangText(item.name, lang)}</span>
               </td>
             </tr>
             ${renderPlanItems(item.items || [], depth + 1, isRevSec, nodeNum, item)}
@@ -1832,14 +2299,14 @@ export function generateBudgetHtmlReport(
             if (prevLine) {
               const prevAmount = prevLine.plannedAmount ?? prevLine.budgetedAmount ?? 0;
               const diff = budgeted - prevAmount;
-              // For revenue: positive delta is green (#16a34a), negative is red (#dc2626)
-              // For expense: positive delta is red (#dc2626, cost increased), negative is green (#16a34a, cost reduced)
+              // For revenue: positive delta is muted green (#166534), negative is burgundy (#991b1b)
+              // For expense: positive delta is burgundy (#991b1b, cost increased), negative is muted green (#166534, cost reduced)
               const diffColor = isRevSec
-                ? (diff > 0 ? '#16a34a' : (diff < 0 ? '#dc2626' : '#64748b'))
-                : (diff > 0 ? '#dc2626' : (diff < 0 ? '#16a34a' : '#64748b'));
+                ? (diff > 0 ? '#166534' : (diff < 0 ? '#991b1b' : '#525252'))
+                : (diff > 0 ? '#991b1b' : (diff < 0 ? '#166534' : '#525252'));
               const pct = prevAmount !== 0
-                ? (((budgeted - prevAmount) / Math.abs(prevAmount)) * 100).toFixed(1).replace('.', ',') + '%'
-                : (diff === 0 ? '0,0%' : (diff > 0 ? '+100%' : '-100%'));
+                ? formatPercent(((budgeted - prevAmount) / Math.abs(prevAmount)) * 100, lang, diff > 0)
+                : (diff === 0 ? formatPercent(0, lang) : (diff > 0 ? '+100%' : '-100%'));
 
               html += `
                 <tr>
@@ -1847,15 +2314,11 @@ export function generateBudgetHtmlReport(
                   <td style="padding-left: ${indent}px;">
                     <div>${getLangText(item.name, lang)}</div>
                   </td>
-                  <td style="text-align: right; color: #475569;">${formatPln(prevAmount)}</td>
-                  <td style="text-align: right; font-weight: 700; color: #0f172a;">${formatPln(budgeted)}</td>
-                  <td style="text-align: right; font-weight: 700; color: ${diffColor};">${formatPlnWithSign(diff)}</td>
-                  <td style="text-align: center; font-size: 11px;">
-                    <span class="badge" style="background: ${diffColor === '#16a34a' ? 'rgba(22, 163, 74, 0.12)' : (diffColor === '#dc2626' ? 'rgba(220, 38, 38, 0.12)' : '#f1f5f9')}; color: ${diffColor}; font-weight: 700;">
-                      ${diff > 0 ? '+' : ''}${pct}
-                    </span>
-                  </td>
-                  <td style="font-size: 10px; color: #64748b;">${escapeHtml(lineDesc)}</td>
+                  <td style="text-align: right; color: #525252;">${formatPln(prevAmount)}</td>
+                  <td style="text-align: right; font-weight: 700; color: #1a1a1a;">${formatPln(budgeted)}</td>
+                  <td style="text-align: right; font-weight: 600; color: ${diffColor};">${formatPlnWithSign(diff)}</td>
+                  <td style="text-align: right; font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; color: ${diffColor};">${pct}</td>
+                  <td style="font-size: 10px; color: #525252;">${escapeHtml(lineDesc)}</td>
                 </tr>
               `;
             } else {
@@ -1866,15 +2329,11 @@ export function generateBudgetHtmlReport(
                   <td style="padding-left: ${indent}px;">
                     <div>${getLangText(item.name, lang)}</div>
                   </td>
-                  <td style="text-align: right; color: #94a3b8; font-style: italic;">—</td>
-                  <td style="text-align: right; font-weight: 700; color: #0f172a;">${formatPln(budgeted)}</td>
-                  <td style="text-align: right; font-weight: 600; color: #0284c7;">${formatPlnWithSign(budgeted)}</td>
-                  <td style="text-align: center; font-size: 11px;">
-                    <span class="badge" style="background: rgba(16, 185, 129, 0.15); color: #047857; font-weight: 700; font-size: 10px;">
-                      ${isEn ? 'NEW' : 'NOWA'}
-                    </span>
-                  </td>
-                  <td style="font-size: 10px; color: #64748b;">${escapeHtml(lineDesc)}</td>
+                  <td style="text-align: right; color: #737373;">—</td>
+                  <td style="text-align: right; font-weight: 700; color: #1a1a1a;">${formatPln(budgeted)}</td>
+                  <td style="text-align: right; font-weight: 600; color: #166534;">${formatPlnWithSign(budgeted)}</td>
+                  <td style="text-align: right; font-size: 9px; font-weight: 600; white-space: nowrap; color: #166534;">${isEn ? 'NEW' : isBoth ? 'NOWA / NEW' : 'NOWA'}</td>
+                  <td style="font-size: 10px; color: #525252;">${escapeHtml(lineDesc)}</td>
                 </tr>
               `;
             }
@@ -1886,7 +2345,7 @@ export function generateBudgetHtmlReport(
                   <div>${getLangText(item.name, lang)}</div>
                 </td>
                 <td style="text-align: right; font-weight: 600;">${formatPln(budgeted)}</td>
-                <td style="font-size: 10px; color: #64748b;">${escapeHtml(lineDesc)}</td>
+                <td style="font-size: 10px; color: #525252;">${escapeHtml(lineDesc)}</td>
               </tr>
             `;
           }
@@ -1909,12 +2368,12 @@ export function generateBudgetHtmlReport(
       tableRows = `
         <thead>
           <tr>
-            <th style="width: 68px;">${colNum}</th>
+            <th style="width: 54px;">${colNum}</th>
             <th>${colItem}</th>
             <th style="text-align: right; width: 120px;">${colPrev}</th>
             <th style="text-align: right; width: 120px;">${colBud}</th>
             <th style="text-align: right; width: 120px;">${colDiff}</th>
-            <th style="text-align: center; width: 80px;">${colChange}</th>
+            <th style="text-align: right; width: 64px; white-space: nowrap;">${colChange}</th>
             <th>${colNotes}</th>
           </tr>
         </thead>
@@ -1948,17 +2407,17 @@ export function generateBudgetHtmlReport(
               const secPlan = cat.revenues.totalPlanned || 0;
               prevRevSum = calcSectionPrevSum(cat.revenues.items, 'REVENUE', cat.revenues);
               const secDiff = secPlan - prevRevSum;
-              const secPct = prevRevSum !== 0 ? (((secPlan - prevRevSum) / Math.abs(prevRevSum)) * 100).toFixed(1).replace('.', ',') + '%' : '—';
+              const secPct = prevRevSum !== 0 ? formatPercent(((secPlan - prevRevSum) / Math.abs(prevRevSum)) * 100, lang) : '—';
               catHtml += `
-                <tr class="sec-header-row rev">
+                <tr class="sec-header-row">
                   <td class="num-cell" style="font-weight: 700;">${catNum}.A</td>
                   <td>
-                    <span class="badge badge-rev">${typeRev}</span>
+                    <span class="sec-label">${typeRev}</span>
                   </td>
-                  <td style="text-align: right; font-weight: 600; color: #475569;">${formatPln(prevRevSum)}</td>
+                  <td style="text-align: right; font-weight: 600; color: #525252;">${formatPln(prevRevSum)}</td>
                   <td style="text-align: right; font-weight: 700;">${formatPln(secPlan)}</td>
-                  <td style="text-align: right; font-weight: 700; color: ${secDiff >= 0 ? '#16a34a' : '#dc2626'};">${formatPlnWithSign(secDiff)}</td>
-                  <td style="text-align: center; font-size: 11px;">${secPct}</td>
+                  <td style="text-align: right; font-weight: 600; color: ${secDiff >= 0 ? '#166534' : '#991b1b'};">${formatPlnWithSign(secDiff)}</td>
+                  <td style="text-align: right; font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap;">${secPct}</td>
                   <td></td>
                 </tr>
                 ${renderPlanItems(cat.revenues.items, 0, true, `${catNum}.A`, cat.revenues)}
@@ -1976,17 +2435,17 @@ export function generateBudgetHtmlReport(
               const secPlan = cat.expenses.totalPlanned || 0;
               prevExpSum = calcSectionPrevSum(cat.expenses.items, 'EXPENSE', cat.expenses);
               const secDiff = secPlan - prevExpSum;
-              const secPct = prevExpSum !== 0 ? (((secPlan - prevExpSum) / Math.abs(prevExpSum)) * 100).toFixed(1).replace('.', ',') + '%' : '—';
+              const secPct = prevExpSum !== 0 ? formatPercent(((secPlan - prevExpSum) / Math.abs(prevExpSum)) * 100, lang) : '—';
               catHtml += `
-                <tr class="sec-header-row exp">
+                <tr class="sec-header-row">
                   <td class="num-cell" style="font-weight: 700;">${catNum}.B</td>
                   <td>
-                    <span class="badge badge-exp">${typeExp}</span>
+                    <span class="sec-label">${typeExp}</span>
                   </td>
-                  <td style="text-align: right; font-weight: 600; color: #475569;">${formatPln(prevExpSum)}</td>
+                  <td style="text-align: right; font-weight: 600; color: #525252;">${formatPln(prevExpSum)}</td>
                   <td style="text-align: right; font-weight: 700;">${formatPln(secPlan)}</td>
-                  <td style="text-align: right; font-weight: 700; color: ${secDiff > 0 ? '#dc2626' : '#16a34a'};">${formatPlnWithSign(secDiff)}</td>
-                  <td style="text-align: center; font-size: 11px;">${secPct}</td>
+                  <td style="text-align: right; font-weight: 600; color: ${secDiff > 0 ? '#991b1b' : '#166534'};">${formatPlnWithSign(secDiff)}</td>
+                  <td style="text-align: right; font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap;">${secPct}</td>
                   <td></td>
                 </tr>
                 ${renderPlanItems(cat.expenses.items, 0, false, `${catNum}.B`, cat.expenses)}
@@ -1999,14 +2458,14 @@ export function generateBudgetHtmlReport(
             const catExplanation = getLangText(cat.categoryResultExplanation, lang);
             catHtml += `
               <tr class="cat-result-row">
-                <td colspan="2" style="font-weight: 700; color: #1e293b;">
+                <td colspan="2" style="font-weight: 700; color: #1a1a1a;">
                   ${resultLabel}
                 </td>
-                <td style="text-align: right; font-weight: 600; color: #475569;">${formatPlnWithSign(catPrevNet)}</td>
+                <td style="text-align: right; font-weight: 600; color: #525252;">${formatPlnWithSign(catPrevNet)}</td>
                 <td style="text-align: right; font-weight: 700;">${formatPlnWithSign(catNetPlan)}</td>
-                <td style="text-align: right; font-weight: 700; color: ${catNetDiff >= 0 ? '#16a34a' : '#dc2626'};">${formatPlnWithSign(catNetDiff)}</td>
-                <td style="text-align: center; font-size: 11px;">${catPrevNet !== 0 ? (((catNetPlan - catPrevNet) / Math.abs(catPrevNet)) * 100).toFixed(1).replace('.', ',') + '%' : '—'}</td>
-                <td style="font-size: 10px; color: #475569; font-style: italic;">${catExplanation || ''}</td>
+                <td style="text-align: right; font-weight: 600; color: ${catNetDiff >= 0 ? '#166534' : '#991b1b'};">${formatPlnWithSign(catNetDiff)}</td>
+                <td style="text-align: right; font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap;">${catPrevNet !== 0 ? formatPercent(((catNetPlan - catPrevNet) / Math.abs(catPrevNet)) * 100, lang) : '—'}</td>
+                <td style="font-size: 9.5px; color: #525252;">${catExplanation || ''}</td>
               </tr>
             `;
 
@@ -2019,18 +2478,17 @@ export function generateBudgetHtmlReport(
             const renderRemovedSecHtml = (vSec: DraftRemovedPrevYearSection | undefined, isRev: boolean): string => {
               if (!vSec) return '';
               const secCode = `${catNum}.${isRev ? 'A' : 'B'}`;
-              const badgeCls = isRev ? 'badge-rev' : 'badge-exp';
               const secLbl = isRev ? typeRev : typeExp;
-              const secPct = vSec.pct !== null ? `${vSec.pct.toFixed(1).replace('.', ',')}%` : '—';
-              const diffColor = isRev ? '#dc2626' : '#16a34a';
+              const secPct = vSec.pct !== null ? formatPercent(vSec.pct, lang) : '—';
+              const diffColor = isRev ? '#991b1b' : '#166534';
               let sHtml = `
-                <tr class="sec-header-row ${isRev ? 'rev' : 'exp'}">
+                <tr class="sec-header-row">
                   <td class="num-cell" style="font-weight: 700;">${secCode}</td>
-                  <td><span class="badge ${badgeCls}">${secLbl}</span></td>
-                  <td style="text-align: right; font-weight: 600; color: #64748b; text-decoration: line-through;">${formatPln(vSec.prevPlanned)}</td>
-                  <td style="text-align: right; font-weight: 700; color: #64748b;">${formatPln(0)}</td>
-                  <td style="text-align: right; font-weight: 700; color: ${diffColor};">${formatPlnWithSign(vSec.diff)}</td>
-                  <td style="text-align: center; font-size: 11px;">${secPct}</td>
+                  <td><span class="sec-label">${secLbl}</span></td>
+                  <td style="text-align: right; font-weight: 600; color: #737373; text-decoration: line-through;">${formatPln(vSec.prevPlanned)}</td>
+                  <td style="text-align: right; font-weight: 600; color: #737373;">${formatPln(0)}</td>
+                  <td style="text-align: right; font-weight: 600; color: ${diffColor};">${formatPlnWithSign(vSec.diff)}</td>
+                  <td style="text-align: right; font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap;">${secPct}</td>
                   <td></td>
                 </tr>
               `;
@@ -2043,23 +2501,23 @@ export function generateBudgetHtmlReport(
               return sHtml;
             };
 
-            const netPct = vCat.pct !== null ? `${vCat.pct.toFixed(1).replace('.', ',')}%` : '—';
+            const netPct = vCat.pct !== null ? formatPercent(vCat.pct, lang) : '—';
             return `
-              <tr class="cat-header-row" style="background: rgba(239, 68, 68, 0.08);">
-                <td class="num-cell" style="font-weight: 700; color: #64748b; text-decoration: line-through;">${catNum}</td>
+              <tr class="cat-header-row">
+                <td class="num-cell" style="font-weight: 700; color: #737373; text-decoration: line-through;">${catNum}</td>
                 <td colspan="6">
-                  <strong style="text-decoration: line-through; color: #64748b;">${catName}</strong>
-                  <span class="badge" style="margin-left: 8px; background: rgba(239, 68, 68, 0.14); color: #b91c1c; font-weight: 700; font-size: 9px;">${removedBadgeHtmlLabel}</span>
+                  <strong style="text-decoration: line-through; color: #737373;">${catName}</strong>
+                  <span class="change-tag tag-removed">${removedBadgeHtmlLabel}</span>
                 </td>
               </tr>
               ${renderRemovedSecHtml(vCat.revenues, true)}
               ${renderRemovedSecHtml(vCat.expenses, false)}
               <tr class="cat-result-row">
-                <td colspan="2" style="font-weight: 700; color: #64748b;">${resultLabel}</td>
-                <td style="text-align: right; font-weight: 600; color: #64748b; text-decoration: line-through;">${formatPlnWithSign(vCat.prevPlannedNet)}</td>
-                <td style="text-align: right; font-weight: 700; color: #64748b;">${formatPlnWithSign(0)}</td>
-                <td style="text-align: right; font-weight: 700; color: ${vCat.diff >= 0 ? '#16a34a' : '#dc2626'};">${formatPlnWithSign(vCat.diff)}</td>
-                <td style="text-align: center; font-size: 11px;">${netPct}</td>
+                <td colspan="2" style="font-weight: 700; color: #737373;">${resultLabel}</td>
+                <td style="text-align: right; font-weight: 600; color: #737373; text-decoration: line-through;">${formatPlnWithSign(vCat.prevPlannedNet)}</td>
+                <td style="text-align: right; font-weight: 600; color: #737373;">${formatPlnWithSign(0)}</td>
+                <td style="text-align: right; font-weight: 600; color: ${vCat.diff >= 0 ? '#166534' : '#991b1b'};">${formatPlnWithSign(vCat.diff)}</td>
+                <td style="text-align: right; font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap;">${netPct}</td>
                 <td></td>
               </tr>
             `;
@@ -2070,40 +2528,40 @@ export function generateBudgetHtmlReport(
             const prevRev = previousYearBudget?.totalBudgetedRevenue || 0;
             const currRev = budget.totalBudgetedRevenue || 0;
             const diffRev = currRev - prevRev;
-            const pctRev = prevRev !== 0 ? (((currRev - prevRev) / Math.abs(prevRev)) * 100).toFixed(1).replace('.', ',') + '%' : '—';
+            const pctRev = prevRev !== 0 ? formatPercent(((currRev - prevRev) / Math.abs(prevRev)) * 100, lang) : '—';
 
             const prevExp = previousYearBudget?.totalBudgetedExpense || 0;
             const currExp = budget.totalBudgetedExpense || 0;
             const diffExp = currExp - prevExp;
-            const pctExp = prevExp !== 0 ? (((currExp - prevExp) / Math.abs(prevExp)) * 100).toFixed(1).replace('.', ',') + '%' : '—';
+            const pctExp = prevExp !== 0 ? formatPercent(((currExp - prevExp) / Math.abs(prevExp)) * 100, lang) : '—';
 
             const prevNet = previousYearBudget?.budgetedNetResult || 0;
             const currNet = budget.budgetedNetResult || 0;
             const diffNet = currNet - prevNet;
 
             return `
-              <tr style="background: #f8fafc; border-top: 2px solid #cbd5e1; font-weight: 700;">
+              <tr class="summary-subtotal-row">
                 <td colspan="2">${totalRevLabel}</td>
-                <td style="text-align: right; color: #475569;">${formatPln(prevRev)}</td>
+                <td style="text-align: right; color: #525252;">${formatPln(prevRev)}</td>
                 <td style="text-align: right;">${formatPln(currRev)}</td>
-                <td style="text-align: right; color: ${diffRev >= 0 ? '#16a34a' : '#dc2626'};">${formatPlnWithSign(diffRev)}</td>
-                <td style="text-align: center;">${pctRev}</td>
+                <td style="text-align: right; color: ${diffRev >= 0 ? '#166534' : '#991b1b'};">${formatPlnWithSign(diffRev)}</td>
+                <td style="text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap;">${pctRev}</td>
                 <td></td>
               </tr>
-              <tr style="background: #f8fafc; font-weight: 700;">
+              <tr class="summary-subtotal-row">
                 <td colspan="2">${totalExpLabel}</td>
-                <td style="text-align: right; color: #475569;">${formatPln(prevExp)}</td>
+                <td style="text-align: right; color: #525252;">${formatPln(prevExp)}</td>
                 <td style="text-align: right;">${formatPln(currExp)}</td>
-                <td style="text-align: right; color: ${diffExp > 0 ? '#dc2626' : '#16a34a'};">${formatPlnWithSign(diffExp)}</td>
-                <td style="text-align: center;">${pctExp}</td>
+                <td style="text-align: right; color: ${diffExp > 0 ? '#991b1b' : '#166534'};">${formatPlnWithSign(diffExp)}</td>
+                <td style="text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap;">${pctExp}</td>
                 <td></td>
               </tr>
-              <tr style="background: #e2e8f0; font-weight: 700; border-top: 1px solid #cbd5e1; border-bottom: 2px solid #94a3b8;">
+              <tr class="summary-net-row">
                 <td colspan="2">${netResultLabel}</td>
-                <td style="text-align: right; color: #475569;">${formatPlnWithSign(prevNet)}</td>
+                <td style="text-align: right; color: #525252;">${formatPlnWithSign(prevNet)}</td>
                 <td style="text-align: right;">${formatPlnWithSign(currNet)}</td>
-                <td style="text-align: right; color: ${diffNet >= 0 ? '#16a34a' : '#dc2626'};">${formatPlnWithSign(diffNet)}</td>
-                <td style="text-align: center;">—</td>
+                <td style="text-align: right; color: ${diffNet >= 0 ? '#166534' : '#991b1b'};">${formatPlnWithSign(diffNet)}</td>
+                <td style="text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap;">—</td>
                 <td></td>
               </tr>
             `;
@@ -2114,7 +2572,7 @@ export function generateBudgetHtmlReport(
       tableRows = `
         <thead>
           <tr>
-            <th style="width: 68px;">${colNum}</th>
+            <th style="width: 54px;">${colNum}</th>
             <th>${colItem}</th>
             <th style="text-align: right; width: 160px;">${colBud}</th>
             <th>${colNotes}</th>
@@ -2140,10 +2598,10 @@ export function generateBudgetHtmlReport(
             if (cat.revenues && cat.revenues.enabled !== false && Array.isArray(cat.revenues.items) && cat.revenues.items.length > 0) {
               const secPlan = cat.revenues.totalPlanned || 0;
               catHtml += `
-                <tr class="sec-header-row rev">
+                <tr class="sec-header-row">
                   <td class="num-cell" style="font-weight: 700;">${catNum}.A</td>
                   <td>
-                    <span class="badge badge-rev">${typeRev}</span>
+                    <span class="sec-label">${typeRev}</span>
                   </td>
                   <td style="text-align: right; font-weight: 700;">${formatPln(secPlan)}</td>
                   <td></td>
@@ -2156,10 +2614,10 @@ export function generateBudgetHtmlReport(
             if (cat.expenses && cat.expenses.enabled !== false && Array.isArray(cat.expenses.items) && cat.expenses.items.length > 0) {
               const secPlan = cat.expenses.totalPlanned || 0;
               catHtml += `
-                <tr class="sec-header-row exp">
+                <tr class="sec-header-row">
                   <td class="num-cell" style="font-weight: 700;">${catNum}.B</td>
                   <td>
-                    <span class="badge badge-exp">${typeExp}</span>
+                    <span class="sec-label">${typeExp}</span>
                   </td>
                   <td style="text-align: right; font-weight: 700;">${formatPln(secPlan)}</td>
                   <td></td>
@@ -2173,11 +2631,11 @@ export function generateBudgetHtmlReport(
             const catExplanation = getLangText(cat.categoryResultExplanation, lang);
             catHtml += `
               <tr class="cat-result-row">
-                <td colspan="2" style="font-weight: 700; color: #1e293b;">
+                <td colspan="2" style="font-weight: 700; color: #1a1a1a;">
                   ${resultLabel}
                 </td>
                 <td style="text-align: right; font-weight: 700;">${formatPlnWithSign(catNetPlan)}</td>
-                <td style="font-size: 10px; color: #475569; font-style: italic;">${catExplanation || ''}</td>
+                <td style="font-size: 9.5px; color: #525252;">${catExplanation || ''}</td>
               </tr>
             `;
 
@@ -2185,17 +2643,17 @@ export function generateBudgetHtmlReport(
           }).join('')}
         </tbody>
         <tbody class="table-summary-tbody">
-          <tr style="background: #f8fafc; border-top: 2px solid #cbd5e1; font-weight: 700;">
+          <tr class="summary-subtotal-row">
             <td colspan="2">${totalRevLabel}</td>
             <td style="text-align: right;">${formatPln(budget.totalBudgetedRevenue)}</td>
             <td></td>
           </tr>
-          <tr style="background: #f8fafc; font-weight: 700;">
+          <tr class="summary-subtotal-row">
             <td colspan="2">${totalExpLabel}</td>
             <td style="text-align: right;">${formatPln(budget.totalBudgetedExpense)}</td>
             <td></td>
           </tr>
-          <tr style="background: #e2e8f0; font-weight: 700; border-top: 1px solid #cbd5e1; border-bottom: 2px solid #94a3b8;">
+          <tr class="summary-net-row">
             <td colspan="2">${netResultLabel}</td>
             <td style="text-align: right;">${formatPlnWithSign(budget.budgetedNetResult)}</td>
             <td></td>
@@ -2207,6 +2665,19 @@ export function generateBudgetHtmlReport(
 
   // Opening balance table section & Current balances table section (side-by-side)
   let openingBalancesHtml = '';
+  const numLocale: 'pl' | 'en' = isEn ? 'en' : 'pl';
+  const balBankPlnLbl = isEn ? 'Bank account PLN' : isBoth ? 'Stan konta bankowego PLN / Bank account PLN' : 'Stan konta bankowego PLN';
+  const balBankEurLbl = isEn ? 'Bank account EUR (in PLN)' : isBoth ? 'Stan konta bankowego EUR (w PLN) / Bank EUR' : 'Stan konta bankowego EUR (w PLN)';
+  const balRateLbl = isEn ? 'NBP rate' : isBoth ? 'kurs / rate NBP' : 'kurs NBP';
+  const balAsOfConnector = isEn ? ' as of ' : isBoth ? ' z dn. / as of ' : ' z dn. ';
+  const balDepositsLbl = isEn ? 'Term deposits' : isBoth ? 'Lokaty terminowe / Term deposits' : 'Lokaty terminowe';
+  const balReservesLbl = isEn
+    ? 'Section sub-account reserves (included in bank balance)'
+    : isBoth
+    ? 'Środki na subkonta sekcji / Section sub-account reserves'
+    : 'Środki zarezerwowane na subkonta sekcji (ujęte w stanie konta bankowego)';
+  const balTotalObLbl = isEn ? 'Total Opening Balance' : isBoth ? 'Łączny bilans otwarcia / Total Opening Balance' : 'Łączny bilans otwarcia';
+  const balTotalCbLbl = isEn ? 'Total Current Cash Assets' : isBoth ? 'Łączny obecny stan środków / Total Current Cash Assets' : 'Łączny obecny stan środków';
   const hasOpeningBlock = includeOpeningBalance && !!budget.openingBalances;
   if (hasOpeningBlock || (isExecution && includeOpeningBalance)) {
     const obTitle = isEn
@@ -2216,24 +2687,24 @@ export function generateBudgetHtmlReport(
       : 'Bilans otwarcia';
 
     const openingTableHtml = hasOpeningBlock ? `
-      <table style="margin-bottom: 16px;">
+      <table class="summary-table" style="margin-bottom: 16px;">
         <tbody>
-          <tr><td>${isEn ? 'Bank account PLN' : 'Stan konta bankowego PLN'}</td><td style="text-align: right; font-weight: 500;">${formatPln(budget.openingBalances.bankPln)}</td></tr>
+          <tr><td>${balBankPlnLbl}</td><td style="text-align: right; font-weight: 500;">${formatPln(budget.openingBalances.bankPln)}</td></tr>
           <tr>
             <td>
-              <div>${isEn ? 'Bank account EUR (in PLN)' : isBoth ? 'Stan konta bankowego EUR (w PLN) / Bank EUR' : 'Stan konta bankowego EUR (w PLN)'}</div>
+              <div>${balBankEurLbl}</div>
               ${budget.openingBalances.bankEurStartingBalance ? `
-                <div style="font-size: 10px; color: #64748b; margin-top: 2px;">
-                  ${formatLocaleNumber(budget.openingBalances.bankEurStartingBalance, 'pl', 2, 2)} EUR
-                  ${budget.openingBalances.eurExchangeRate ? ` (${isEn ? 'NBP rate' : isBoth ? 'kurs / rate NBP' : 'kurs NBP'}: ${formatLocaleNumber(budget.openingBalances.eurExchangeRate, 'pl', 4, 4)}${budget.openingBalances.eurExchangeDate ? (isEn ? ' as of ' : ' z dn. ') + formatDateOption(budget.openingBalances.eurExchangeDate, dateFormat) : ''})` : ''}
+                <div style="font-size: 10px; color: #525252; margin-top: 2px;">
+                  ${formatLocaleNumber(budget.openingBalances.bankEurStartingBalance, numLocale, 2, 2)} EUR
+                  ${budget.openingBalances.eurExchangeRate ? ` (${balRateLbl}: ${formatLocaleNumber(budget.openingBalances.eurExchangeRate, numLocale, 4, 4)}${budget.openingBalances.eurExchangeDate ? balAsOfConnector + formatDateOption(budget.openingBalances.eurExchangeDate, dateFormat) : ''})` : ''}
                 </div>
               ` : ''}
             </td>
             <td style="text-align: right; font-weight: 500; vertical-align: top;">${formatPln(budget.openingBalances.bankEurInPln)}</td>
           </tr>
-          <tr><td>${isEn ? 'Term deposits' : 'Lokaty terminowe'}</td><td style="text-align: right; font-weight: 500;">${formatPln(budget.openingBalances.termDepositsStartingBalance)}</td></tr>
-          <tr style="background: #f1f5f9; font-weight: 700;"><td>${isEn ? 'Total Opening Balance' : 'Łączny bilans otwarcia'}</td><td style="text-align: right;">${formatPln(budget.openingBalances.totalOpeningBalance)}</td></tr>
-          <tr style="color: #64748b; font-size: 11px;"><td>${isEn ? 'Section sub-account reserves (included in bank balance)' : 'Środki zarezerwowane na subkonta sekcji (ujęte w stanie konta bankowego)'}</td><td style="text-align: right; font-weight: 500;">${formatPln(currentBalances?.sectionReservesOpeningPln ?? budget.openingBalances.sectionReservesStartingBalance ?? 0)}</td></tr>
+          <tr><td>${balDepositsLbl}</td><td style="text-align: right; font-weight: 500;">${formatPln(budget.openingBalances.termDepositsStartingBalance)}</td></tr>
+          <tr class="summary-table-total"><td>${balTotalObLbl}</td><td style="text-align: right;">${formatPln(budget.openingBalances.totalOpeningBalance)}</td></tr>
+          <tr style="color: #525252; font-size: 10px;"><td>${balReservesLbl}</td><td style="text-align: right; font-weight: 500;">${formatPln(currentBalances?.sectionReservesOpeningPln ?? budget.openingBalances.sectionReservesStartingBalance ?? 0)}</td></tr>
         </tbody>
       </table>
     ` : '';
@@ -2246,36 +2717,36 @@ export function generateBudgetHtmlReport(
         : `Stan na ${dateStr}`;
 
       const currentBalancesBlock = `
-          <div style="flex: 1; min-width: 320px; max-width: 520px;">
-            <h3 style="margin: 0 0 8px 0; font-size: 13px; color: #334155;">${cbTitle}</h3>
-            <table style="margin-bottom: 16px;">
+          <div class="summary-section-block" style="flex: 1; min-width: 320px; max-width: 520px;">
+            <h3 class="section-heading">${cbTitle}</h3>
+            <table class="summary-table" style="margin-bottom: 16px;">
               <tbody>
-                <tr><td>${isEn ? 'Bank account PLN' : 'Stan konta bankowego PLN'}</td><td style="text-align: right; font-weight: 500;">${formatPln(actualCurrent.bankPln)}</td></tr>
+                <tr><td>${balBankPlnLbl}</td><td style="text-align: right; font-weight: 500;">${formatPln(actualCurrent.bankPln)}</td></tr>
                 <tr>
                   <td>
-                    <div>${isEn ? 'Bank account EUR (in PLN)' : isBoth ? 'Stan konta bankowego EUR (w PLN) / Bank EUR' : 'Stan konta bankowego EUR (w PLN)'}</div>
+                    <div>${balBankEurLbl}</div>
                     ${actualCurrent.bankEur !== undefined && actualCurrent.bankEur !== null ? `
-                      <div style="font-size: 10px; color: #64748b; margin-top: 2px;">
-                        ${formatLocaleNumber(actualCurrent.bankEur, 'pl', 2, 2)} EUR
-                        ${actualCurrent.eurExchangeRate ? ` (${isEn ? 'NBP rate' : isBoth ? 'kurs / rate NBP' : 'kurs NBP'}: ${formatLocaleNumber(actualCurrent.eurExchangeRate, 'pl', 4, 4)}${actualCurrent.eurExchangeDate ? (isEn ? ' as of ' : ' z dn. ') + formatDateOption(actualCurrent.eurExchangeDate, dateFormat) : ''})` : ''}
+                      <div style="font-size: 10px; color: #525252; margin-top: 2px;">
+                        ${formatLocaleNumber(actualCurrent.bankEur, numLocale, 2, 2)} EUR
+                        ${actualCurrent.eurExchangeRate ? ` (${balRateLbl}: ${formatLocaleNumber(actualCurrent.eurExchangeRate, numLocale, 4, 4)}${actualCurrent.eurExchangeDate ? balAsOfConnector + formatDateOption(actualCurrent.eurExchangeDate, dateFormat) : ''})` : ''}
                       </div>
                     ` : ''}
                   </td>
                   <td style="text-align: right; font-weight: 500; vertical-align: top;">${formatPln(actualCurrent.bankEurInPln)}</td>
                 </tr>
-                <tr><td>${isEn ? 'Term deposits' : 'Lokaty terminowe'}</td><td style="text-align: right; font-weight: 500;">${formatPln(actualCurrent.termDepositsPln)}</td></tr>
-                <tr style="background: #f1f5f9; font-weight: 700;"><td>${isEn ? 'Total Current Cash Assets' : 'Łączny obecny stan środków'}</td><td style="text-align: right;">${formatPln(actualCurrent.totalFunds)}</td></tr>
-                <tr style="color: #64748b; font-size: 11px;"><td>${isEn ? 'Section sub-account reserves (included in bank balance)' : 'Środki zarezerwowane na subkonta sekcji (ujęte w stanie konta bankowego)'}</td><td style="text-align: right; font-weight: 500;">${formatPln(actualCurrent.sectionReservesPln ?? 0)}</td></tr>
+                <tr><td>${balDepositsLbl}</td><td style="text-align: right; font-weight: 500;">${formatPln(actualCurrent.termDepositsPln)}</td></tr>
+                <tr class="summary-table-total"><td>${balTotalCbLbl}</td><td style="text-align: right;">${formatPln(actualCurrent.totalFunds)}</td></tr>
+                <tr style="color: #525252; font-size: 10px;"><td>${balReservesLbl}</td><td style="text-align: right; font-weight: 500;">${formatPln(actualCurrent.sectionReservesPln ?? 0)}</td></tr>
               </tbody>
             </table>
           </div>
       `;
 
       openingBalancesHtml = hasOpeningBlock ? `
-        <div style="margin-top: 24px; display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap;">
+        <div class="summary-section-block" style="margin-top: 24px; display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap;">
           <!-- Left: Opening Balance -->
-          <div style="flex: 1; min-width: 320px; max-width: 520px;">
-            <h3 style="margin: 0 0 8px 0; font-size: 13px; color: #334155;">${obTitle}</h3>
+          <div class="summary-section-block" style="flex: 1; min-width: 320px; max-width: 520px;">
+            <h3 class="section-heading">${obTitle}</h3>
             ${openingTableHtml}
           </div>
 
@@ -2283,15 +2754,15 @@ export function generateBudgetHtmlReport(
           ${currentBalancesBlock}
         </div>
       ` : `
-        <div style="margin-top: 24px; max-width: 520px;">
+        <div class="summary-section-block" style="margin-top: 24px; max-width: 520px;">
           ${currentBalancesBlock}
         </div>
       `;
     } else if (hasOpeningBlock) {
       // Plan budżetu (bez obecnego stanu)
       openingBalancesHtml = `
-        <div style="margin-top: 24px; max-width: 520px;">
-          <h3 style="margin: 0 0 8px 0; font-size: 13px; color: #334155;">${obTitle}</h3>
+        <div class="summary-section-block" style="margin-top: 24px; max-width: 520px;">
+          <h3 class="section-heading">${obTitle}</h3>
           ${openingTableHtml}
         </div>
       `;
@@ -2323,13 +2794,13 @@ export function generateBudgetHtmlReport(
       : 'Saldo niezabudżetowanych przepływów';
 
     unbudgetedHtml = `
-      <div style="margin-top: 24px; max-width: 520px; page-break-inside: avoid;">
-        <h3 style="margin: 0 0 8px 0; font-size: 13px; color: #334155;">${ubSectionTitle} (${isEn ? 'as of' : 'stan na'} ${dateStr})</h3>
-        <table style="margin-bottom: 16px;">
+      <div class="summary-section-block" style="margin-top: 24px; max-width: 520px;">
+        <h3 class="section-heading">${ubSectionTitle} (${isEn ? 'as of' : isBoth ? 'stan na / as of' : 'stan na'} ${dateStr})</h3>
+        <table class="summary-table" style="margin-bottom: 16px;">
           <tbody>
             <tr><td>${ubRevLbl} (${summary.revenues.length})</td><td style="text-align: right; font-weight: 500; color: #166534;">${formatPln(summary.revenueTotalPln)}</td></tr>
             <tr><td>${ubExpLbl} (${summary.expenses.length})</td><td style="text-align: right; font-weight: 500; color: #991b1b;">${formatPln(summary.expenseTotalPln)}</td></tr>
-            <tr style="background: #f1f5f9; font-weight: 700;">
+            <tr class="summary-table-total">
               <td>${ubNetLbl}</td>
               <td style="text-align: right; color: ${summary.netResultPln >= 0 ? '#166534' : '#991b1b'};">
                 ${summary.netResultPln >= 0 ? '+' : ''}${formatPln(summary.netResultPln)}
@@ -2346,314 +2817,17 @@ export function generateBudgetHtmlReport(
 <head>
   <meta charset="UTF-8">
   <base href="${typeof window !== 'undefined' ? window.location.origin : ''}/">
-  <title>${title}</title>
+  <title>${escapeHtml(title)}</title>
   <style>
-    @page {
-      size: A4 landscape;
-      margin: 12mm 12mm 16mm 12mm;
-    }
-    * {
-      -webkit-print-color-adjust: exact !important;
-      print-color-adjust: exact !important;
-    }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      color: #0f172a;
-      background: #ffffff;
-      margin: 0;
-      padding: 20px 20px 30px 20px;
-      font-size: 12px;
-      line-height: 1.4;
-      -webkit-print-color-adjust: exact !important;
-      print-color-adjust: exact !important;
-    }
-    .rainbow-footer {
-      position: fixed !important;
-      bottom: 0 !important;
-      left: 0 !important;
-      right: 0 !important;
-      width: 100% !important;
-      height: 5px !important;
-      background: linear-gradient(
-        to right,
-        #F15A24 0%, #F15A24 20%,
-        #7AC143 20%, #7AC143 40%,
-        #00AEEF 40%, #00AEEF 60%,
-        #EC008C 60%, #EC008C 80%,
-        #2E3192 80%, #2E3192 100%
-      ) !important;
-      -webkit-print-color-adjust: exact !important;
-      print-color-adjust: exact !important;
-      z-index: 9999 !important;
-      margin: 0 !important;
-      padding: 0 !important;
-    }
-
-    .header-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 20px;
-      border-bottom: 1px solid #e2e8f0;
-      padding-bottom: 12px;
-    }
-    .header-titles h1 {
-      margin: 0 0 4px 0;
-      font-size: 20px;
-      color: #0f172a;
-    }
-    .header-titles .subtitle {
-      font-size: 12px;
-      color: #64748b;
-    }
-    .header-logo {
-      text-align: right;
-    }
-    .doc-logo {
-      max-height: 55px;
-      max-width: 220px;
-      object-fit: contain;
-      display: block;
-    }
-
-    .kpi-row {
-      display: flex;
-      gap: 16px;
-      margin-bottom: 20px;
-    }
-    .kpi-card {
-      flex: 1;
-      padding: 10px 14px;
-      background: #f8fafc;
-      border: 1px solid #e2e8f0;
-      border-radius: 8px;
-    }
-    .kpi-label {
-      font-size: 10px;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      color: #64748b;
-      font-weight: 600;
-    }
-    .kpi-value {
-      font-size: 15px;
-      font-weight: 700;
-      margin-top: 4px;
-      color: #0f172a;
-    }
-    .kpi-value.pos { color: #16a34a; }
-    .kpi-value.neg { color: #dc2626; }
-
-    .kpi-card-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 2px;
-    }
-    .kpi-badge {
-      font-size: 10px;
-      font-weight: 700;
-      padding: 1px 6px;
-      border-radius: 4px;
-      line-height: 1.3;
-    }
-    .kpi-badge-rev {
-      background: #dcfce7;
-      color: #15803d;
-    }
-    .kpi-badge-exp-ok {
-      background: #dcfce7;
-      color: #15803d;
-    }
-    .kpi-badge-exp-warn {
-      background: #fef9c3;
-      color: #854d0e;
-    }
-    .kpi-badge-exp-over {
-      background: #fee2e2;
-      color: #b91c1c;
-    }
-    .kpi-meta-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 10px;
-      color: #64748b;
-      margin-top: 6px;
-      padding-top: 5px;
-      border-top: 1px dashed #e2e8f0;
-    }
-    .kpi-progress-bar {
-      width: 100%;
-      height: 4px;
-      background: #e2e8f0;
-      border-radius: 2px;
-      overflow: hidden;
-      margin-top: 6px;
-    }
-    .kpi-progress-fill {
-      height: 100%;
-      border-radius: 2px;
-    }
-    .kpi-progress-fill.rev {
-      background: #22c55e;
-    }
-    .kpi-progress-fill.exp {
-      background: #3b82f6;
-    }
-    .kpi-progress-fill.exp.over-limit {
-      background: #ef4444;
-    }
-
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      margin-bottom: 24px;
-      font-size: 11px;
-    }
-    th {
-      background: #f1f5f9;
-      color: #334155;
-      text-align: left;
-      padding: 6px 8px;
-      font-weight: 600;
-      border-bottom: 2px solid #cbd5e1;
-    }
-    td {
-      padding: 5px 8px;
-      border-bottom: 1px solid #e2e8f0;
-      vertical-align: middle;
-    }
-    tfoot td, .table-summary-tbody td {
-      padding: 6px 8px;
-    }
-    tfoot, .table-summary-tbody {
-      display: table-row-group;
-    }
-    .cat-header-row td {
-      background: #f8fafc;
-      font-size: 12px;
-      font-weight: 600;
-      padding-top: 8px;
-      padding-bottom: 8px;
-      border-top: 2px solid #e2e8f0;
-    }
-    .grp-header-row td {
-      background: #ffffff;
-      color: #475569;
-      font-weight: 600;
-      font-size: 11px;
-    }
-    .num-cell {
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-      color: #334155;
-      font-size: 11px;
-    }
-    code {
-      font-family: monospace;
-      font-weight: 600;
-      background: #f1f5f9;
-      padding: 2px 4px;
-      border-radius: 4px;
-      font-size: 10px;
-      white-space: nowrap;
-    }
-    .badge {
-      display: inline-block;
-      padding: 2px 6px;
-      border-radius: 4px;
-      font-size: 9px;
-      font-weight: 700;
-      text-transform: uppercase;
-      margin-right: 6px;
-    }
-    .badge-rev { background: #dcfce7; color: #166534; }
-    .badge-exp { background: #fee2e2; color: #991b1b; }
-    .badge-cat {
-      background: #0f172a;
-      color: #ffffff;
-      font-weight: 800;
-      border-radius: 4px;
-      padding: 2px 7px;
-      margin-right: 6px;
-    }
-    .sec-header-row td {
-      background: #f8fafc;
-      font-size: 11px;
-      border-top: 1px solid #e2e8f0;
-      border-bottom: 1px solid #e2e8f0;
-      padding-top: 6px;
-      padding-bottom: 6px;
-    }
-    .sec-header-row.rev td:first-child {
-      box-shadow: inset 4px 0 0 #16a34a;
-    }
-    .sec-header-row.exp td:first-child {
-      box-shadow: inset 4px 0 0 #dc2626;
-    }
-    .cat-result-row td {
-      background: #f1f5f9;
-      border-top: 1px dashed #cbd5e1;
-      border-bottom: 2px solid #cbd5e1;
-      font-size: 11px;
-      padding-top: 6px;
-      padding-bottom: 6px;
-    }
-
-    @media print {
-      * {
-        -webkit-print-color-adjust: exact !important;
-        print-color-adjust: exact !important;
-      }
-      body {
-        padding: 0 !important;
-        margin: 0 !important;
-        -webkit-print-color-adjust: exact !important;
-        print-color-adjust: exact !important;
-      }
-      .no-print { display: none !important; }
-      .rainbow-footer {
-        position: fixed !important;
-        bottom: 0 !important;
-        left: 0 !important;
-        right: 0 !important;
-        width: 100% !important;
-        height: 5px !important;
-        background: linear-gradient(
-          to right,
-          #F15A24 0%, #F15A24 20%,
-          #7AC143 20%, #7AC143 40%,
-          #00AEEF 40%, #00AEEF 60%,
-          #EC008C 60%, #EC008C 80%,
-          #2E3192 80%, #2E3192 100%
-        ) !important;
-        -webkit-print-color-adjust: exact !important;
-        print-color-adjust: exact !important;
-        z-index: 9999 !important;
-        margin: 0 !important;
-        padding: 0 !important;
-      }
-      tr { page-break-inside: avoid !important; }
-      .cat-header-row { page-break-after: avoid !important; }
-      .grp-header-row { page-break-after: avoid !important; }
-      tfoot, .table-summary-tbody {
-        display: table-row-group !important;
-        page-break-inside: avoid !important;
-        break-inside: avoid !important;
-      }
-      .table-summary-tbody tr {
-        page-break-inside: avoid !important;
-        break-inside: avoid !important;
-      }
-    }
+${buildBudgetReportSharedCss(title, lang)}
   </style>
 </head>
 <body>
   <div class="header-row">
     <div class="header-titles">
-      <h1>${title}</h1>
+      <h1>${escapeHtml(title)}</h1>
       <div class="subtitle">${subtitle}</div>
+      ${subtitleMeta ? `<div class="subtitle-meta">${subtitleMeta}</div>` : ''}
     </div>
     ${resolveExportAssetUrl(logoUrl) ? `
     <div class="header-logo">
@@ -2670,55 +2844,7 @@ export function generateBudgetHtmlReport(
   ${unbudgetedHtml}
 
   <div class="rainbow-footer"></div>
-
-  <div class="no-print print-toolbar">
-    <button type="button" class="btn-print" onclick="window.print()">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: -2px; margin-right: 6px;"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-      ${isEn ? 'Print / Save as PDF' : 'Drukuj / Zapisz jako PDF'}
-    </button>
-    <button type="button" class="btn-close" onclick="window.close()">
-      ${isEn ? 'Close tab' : 'Zamknij kartę'}
-    </button>
-  </div>
-
-  <style>
-    .print-toolbar {
-      position: fixed;
-      bottom: 20px;
-      right: 24px;
-      z-index: 9999;
-      display: flex;
-      gap: 10px;
-      background: rgba(15, 23, 42, 0.92);
-      backdrop-filter: blur(8px);
-      padding: 8px 12px;
-      border-radius: 30px;
-      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
-    }
-    .print-toolbar button {
-      padding: 8px 16px;
-      font-size: 12px;
-      font-weight: 600;
-      border: none;
-      border-radius: 20px;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      transition: all 0.2s;
-    }
-    .btn-print { background: #00AEEF; color: #ffffff; }
-    .btn-print:hover { background: #0098d4; }
-    .btn-close { background: #334155; color: #cbd5e1; }
-    .btn-close:hover { background: #475569; color: #ffffff; }
-  </style>
-
-  <script>
-    window.addEventListener('DOMContentLoaded', function() {
-      setTimeout(function() {
-        try { window.print(); } catch (e) {}
-      }, 450);
-    });
-  </script>
+${buildPrintToolbarHtml(lang)}
 </body>
 </html>`;
 }
@@ -2793,6 +2919,7 @@ export function generateAmendmentDraftCsvContent(
   const isEn = lang === 'en';
   const isBoth = lang === 'both';
   const includeExecution = options?.includeExecution !== false;
+  const dateFormat = options?.dateFormat || DEFAULT_DATE_FORMAT;
   const delim = ';';
   const numberDisplayFormat = options?.numberFormatMode || 'STANDARD';
 
@@ -2836,26 +2963,25 @@ export function generateAmendmentDraftCsvContent(
 
   // Title info
   const title = isEn
-    ? `BUDGET AMENDMENT DRAFT ${budget.year}`
+    ? `PROPOSED BUDGET CHANGES ${budget.year}`
     : isBoth
-    ? `PROJEKT ZMIANY BUDŻETU / BUDGET AMENDMENT DRAFT ${budget.year}`
-    : `PROJEKT ZMIANY BUDŻETU ${budget.year}`;
+    ? `PROJEKT ZMIAN BUDŻETU / PROPOSED BUDGET CHANGES ${budget.year}`
+    : `PROJEKT ZMIAN BUDŻETU ${budget.year}`;
 
   lines.push([escapeCsv(title)].join(delim));
-  if (options?.resolutionNumber) {
-    lines.push([escapeCsv(isEn ? `Resolution: ${options.resolutionNumber}` : `Uchwała: ${options.resolutionNumber}`)].join(delim));
-  }
   const dateVal = options?.asOfDate || new Date().toISOString().substring(0, 10);
-  const statusLine = isEn
-    ? 'Status: AMENDMENT PROPOSAL'
+  const headerLabel = options?.resolutionNumber?.trim()
+    ? formatResolutionString(options.resolutionNumber, dateVal, lang, dateFormat)
+    : isEn
+    ? 'PROPOSED CHANGES'
     : isBoth
-    ? 'Status: PROJEKT ZMIANY / AMENDMENT PROPOSAL'
-    : 'Status: PROJEKT ZMIANY';
+    ? 'PROJEKT ZMIAN / PROPOSED CHANGES'
+    : 'PROJEKT ZMIAN';
   if (includeExecution) {
     const dateLine = isEn ? `As of: ${dateVal}` : isBoth ? `Stan na dzień / As of: ${dateVal}` : `Stan na dzień: ${dateVal}`;
-    lines.push([escapeCsv(`${dateLine} | ${statusLine}`)].join(delim));
+    lines.push([escapeCsv(`${headerLabel} | ${dateLine}`)].join(delim));
   } else {
-    lines.push([escapeCsv(statusLine)].join(delim));
+    lines.push([escapeCsv(headerLabel)].join(delim));
   }
   lines.push('');
 
@@ -2962,33 +3088,26 @@ export function generateAmendmentDraftHtmlReport(
   const orgEn = options?.organisationNameEn || 'ESN Poland';
 
   const title = isEn
-    ? `${orgEn} Budget Amendment Proposal ${yr}`
+    ? `${orgEn} Proposed Budget Changes ${yr}`
     : isBoth
-    ? `Projekt Zmiany Budżetu ${orgPl} ${yr} / ${orgEn} Budget Amendment Proposal ${yr}`
-    : `Projekt Zmiany Budżetu ${orgPl} ${yr}`;
+    ? `Projekt Zmian Budżetu ${orgPl} ${yr} / ${orgEn} Proposed Budget Changes ${yr}`
+    : `Projekt Zmian Budżetu ${orgPl} ${yr}`;
 
-  const statusLabel = isEn
-    ? 'Status: <strong>AMENDMENT PROPOSAL</strong>'
+  const subtitle = options?.resolutionNumber?.trim()
+    ? formatResolutionString(options.resolutionNumber, rawDateStr, lang, dateFormat)
+    : isEn
+    ? '<strong>PROPOSED CHANGES</strong>'
     : isBoth
-    ? 'Status: <strong>PROJEKT ZMIANY / AMENDMENT PROPOSAL</strong>'
-    : 'Status: <strong>PROJEKT ZMIANY</strong>';
+    ? '<strong>PROJEKT ZMIAN / PROPOSED CHANGES</strong>'
+    : '<strong>PROJEKT ZMIAN</strong>';
 
-  const subtitleParts: string[] = [];
-  if (includeExecution) {
-    subtitleParts.push(
-      isEn
+  const subtitleMeta = includeExecution
+    ? (isEn
         ? `As of: <strong>${dateStr}</strong>`
         : isBoth
         ? `Stan na dzień / As of: <strong>${dateStr}</strong>`
-        : `Stan na dzień: <strong>${dateStr}</strong>`
-    );
-  }
-  subtitleParts.push(statusLabel);
-  if (options?.resolutionNumber) {
-    subtitleParts.push(formatResolutionString(options.resolutionNumber, rawDateStr, lang, dateFormat));
-  }
-
-  const subtitle = subtitleParts.join(' | ');
+        : `Stan na dzień: <strong>${dateStr}</strong>`)
+    : '';
 
   const numberDisplayFormat = options?.numberFormatMode || 'STANDARD';
 
@@ -2999,7 +3118,7 @@ export function generateAmendmentDraftHtmlReport(
         locale: isEn ? 'en' : 'pl'
       });
     }
-    return (num || 0).toLocaleString(isEn ? 'en-US' : 'pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' PLN';
+    return `${formatLocaleNumber(num || 0, isEn ? 'en' : 'pl', 2, 2)}\u00a0PLN`;
   };
 
   const formatPlnWithSign = (num: number | undefined | null) => {
@@ -3033,10 +3152,10 @@ export function generateAmendmentDraftHtmlReport(
 
   const colNum = isEn ? 'No.' : isBoth ? 'Nr / No.' : 'Nr';
   const colItem = isEn ? 'Category / Group / Line' : isBoth ? 'Kategoria / Grupa / Linia (Category / Group / Line)' : 'Kategoria / Grupa / Linia';
-  const colCur = isEn ? 'Current Plan [PLN]' : isBoth ? 'Dotychczasowy plan / Current [PLN]' : 'Dotychczasowy plan [PLN]';
-  const colProp = isEn ? 'Proposed Plan [PLN]' : isBoth ? 'Proponowany plan / Proposed [PLN]' : 'Proponowany plan [PLN]';
-  const colDelta = isEn ? 'Difference [PLN]' : isBoth ? 'Różnica / Delta [PLN]' : 'Różnica [PLN]';
-  const colAct = isEn ? 'Execution [PLN]' : isBoth ? 'Wykonanie / Execution [PLN]' : 'Wykonanie [PLN]';
+  const colCur = isEn ? 'Current Plan' : isBoth ? 'Dotychczasowy plan / Current' : 'Dotychczasowy plan';
+  const colProp = isEn ? 'Proposed Plan' : isBoth ? 'Proponowany plan / Proposed' : 'Proponowany plan';
+  const colDelta = isEn ? 'Difference' : isBoth ? 'Różnica / Delta' : 'Różnica';
+  const colAct = isEn ? 'Execution' : isBoth ? 'Wykonanie / Execution' : 'Wykonanie';
   const colJust = isEn ? 'Justification' : isBoth ? 'Uzasadnienie / Justification' : 'Uzasadnienie';
 
   // Deltas
@@ -3101,16 +3220,16 @@ export function generateAmendmentDraftHtmlReport(
     const secAct = items.reduce((s, it) => s + (it.actualAmountAtTime || 0), 0);
 
     const deltaColor = isRev
-      ? (secDelta < 0 ? '#dc2626' : '#16a34a')
-      : (secDelta > 0 ? '#dc2626' : '#16a34a');
+      ? (secDelta < 0 ? '#991b1b' : '#166534')
+      : (secDelta > 0 ? '#991b1b' : '#166534');
 
     const secNum = catNum ? `${catNum}.${isRev ? 'A' : 'B'}` : '';
 
     let html = `
-      <tr class="sec-header-row ${isRev ? 'rev' : 'exp'}">
+      <tr class="sec-header-row">
         <td class="num-cell" style="font-weight: 700;">${escapeHtml(secNum)}</td>
         <td>
-          <span class="badge ${isRev ? 'badge-rev' : 'badge-exp'}">${isRev ? typeRev : typeExp}</span>
+          <span class="sec-label">${isRev ? typeRev : typeExp}</span>
         </td>
         <td style="text-align: right; font-weight: 700;">${formatPln(secCur)}</td>
         <td style="text-align: right; font-weight: 700;">${formatPln(secProp)}</td>
@@ -3133,22 +3252,22 @@ export function generateAmendmentDraftHtmlReport(
 
       let changeBadge = '';
       if (it.changeType === 'ADD_LINE') {
-        changeBadge = `<span class="badge badge-rev" style="margin-left: 6px; font-size: 8px;">${isEn ? 'NEW' : isBoth ? 'NOWA / NEW' : 'NOWA'}</span>`;
+        changeBadge = `<span class="change-tag tag-added">${isEn ? 'NEW' : isBoth ? 'NOWA / NEW' : 'NOWA'}</span>`;
       } else if (it.changeType === 'REMOVE_LINE') {
-        changeBadge = `<span class="badge badge-exp" style="margin-left: 6px; font-size: 8px;">${isEn ? 'REMOVED' : isBoth ? 'USUNIĘTO / REMOVED' : 'USUNIĘTO'}</span>`;
+        changeBadge = `<span class="change-tag tag-removed">${isEn ? 'REMOVED' : isBoth ? 'USUNIĘTO / REMOVED' : 'USUNIĘTO'}</span>`;
       } else if (it.changeType === 'RENAME_LINE') {
-        changeBadge = `<span class="badge" style="background: #e0f2fe; color: #0369a1; margin-left: 6px; font-size: 8px;">${isEn ? 'RENAMED' : isBoth ? 'NAZWA / RENAMED' : 'NAZWA'}</span>`;
+        changeBadge = `<span class="change-tag tag-renamed">${isEn ? 'RENAMED' : isBoth ? 'NAZWA / RENAMED' : 'NAZWA'}</span>`;
       }
 
       const lineDeltaColor = isRev
-        ? (delta < 0 ? '#dc2626' : delta > 0 ? '#16a34a' : '#64748b')
-        : (delta > 0 ? '#dc2626' : delta < 0 ? '#16a34a' : '#64748b');
+        ? (delta < 0 ? '#991b1b' : delta > 0 ? '#166534' : '#525252')
+        : (delta > 0 ? '#991b1b' : delta < 0 ? '#166534' : '#525252');
 
       html += `
         <tr>
           <td class="num-cell" style="font-weight: 600;">${escapeHtml(lineNum)}</td>
           <td>
-            ${groupSubpath ? `<div style="font-size: 10px; color: #64748b; margin-bottom: 1px;">${escapeHtml(groupSubpath)}</div>` : ''}
+            ${groupSubpath ? `<div style="font-size: 10px; color: #525252; margin-bottom: 1px;">${escapeHtml(groupSubpath)}</div>` : ''}
             <div>
               ${escapeHtml(name)}
               ${changeBadge}
@@ -3156,9 +3275,9 @@ export function generateAmendmentDraftHtmlReport(
           </td>
           <td style="text-align: right;">${formatPln(prev)}</td>
           <td style="text-align: right; font-weight: 600;">${formatPln(prop)}</td>
-          <td style="text-align: right; font-weight: 700; color: ${lineDeltaColor};">${formatPlnWithSign(delta)}</td>
-          ${includeExecution ? `<td style="text-align: right; color: #64748b;">${formatPln(act)}</td>` : ''}
-          <td style="font-size: 10px; color: #475569;">${escapeHtml(just)}</td>
+          <td style="text-align: right; font-weight: 600; color: ${lineDeltaColor};">${formatPlnWithSign(delta)}</td>
+          ${includeExecution ? `<td style="text-align: right; color: #525252;">${formatPln(act)}</td>` : ''}
+          <td style="font-size: 10px; color: #525252;">${escapeHtml(just)}</td>
         </tr>
       `;
     }
@@ -3174,7 +3293,7 @@ export function generateAmendmentDraftHtmlReport(
       : isBoth
       ? 'Brak zmodyfikowanych pozycji w projekcie zmiany / No lines modified in this amendment draft.'
       : 'Brak zmodyfikowanych pozycji w projekcie zmiany.';
-    bodyRows = `<tr><td colspan="${totalTableCols}" style="text-align: center; padding: 24px; color: #94a3b8;">${emptyMsg}</td></tr>`;
+    bodyRows = `<tr><td colspan="${totalTableCols}" style="text-align: center; padding: 24px; color: #737373;">${emptyMsg}</td></tr>`;
   } else {
     for (const grp of catMap.values()) {
       bodyRows += `
@@ -3193,7 +3312,7 @@ export function generateAmendmentDraftHtmlReport(
   const tableHtml = `
     <thead>
       <tr>
-        <th style="width: 68px;">${colNum}</th>
+        <th style="width: 54px;">${colNum}</th>
         <th>${colItem}</th>
         <th style="text-align: right; width: 130px;">${colCur}</th>
         <th style="text-align: right; width: 130px;">${colProp}</th>
@@ -3206,27 +3325,27 @@ export function generateAmendmentDraftHtmlReport(
       ${bodyRows}
     </tbody>
     <tbody class="table-summary-tbody">
-      <tr style="background: #f8fafc; border-top: 2px solid #cbd5e1; font-weight: 700;">
+      <tr class="summary-subtotal-row">
         <td colspan="2">${totalRevLabel}</td>
         <td style="text-align: right;">${formatPln(baseBudRev)}</td>
         <td style="text-align: right;">${formatPln(propBudRev)}</td>
-        <td style="text-align: right; color: ${revDelta < 0 ? '#dc2626' : '#16a34a'};">${formatPlnWithSign(revDelta)}</td>
+        <td style="text-align: right; color: ${revDelta < 0 ? '#991b1b' : '#166534'};">${formatPlnWithSign(revDelta)}</td>
         ${includeExecution ? `<td style="text-align: right;">${formatPln(totalActRev)}</td>` : ''}
         <td></td>
       </tr>
-      <tr style="background: #f8fafc; font-weight: 700;">
+      <tr class="summary-subtotal-row">
         <td colspan="2">${totalExpLabel}</td>
         <td style="text-align: right;">${formatPln(baseBudExp)}</td>
         <td style="text-align: right;">${formatPln(propBudExp)}</td>
-        <td style="text-align: right; color: ${expDelta > 0 ? '#dc2626' : '#16a34a'};">${formatPlnWithSign(expDelta)}</td>
+        <td style="text-align: right; color: ${expDelta > 0 ? '#991b1b' : '#166534'};">${formatPlnWithSign(expDelta)}</td>
         ${includeExecution ? `<td style="text-align: right;">${formatPln(totalActExp)}</td>` : ''}
         <td></td>
       </tr>
-      <tr style="background: #e2e8f0; font-weight: 700; border-top: 1px solid #cbd5e1; border-bottom: 2px solid #94a3b8;">
+      <tr class="summary-net-row">
         <td colspan="2">${netResultLabel}</td>
         <td style="text-align: right;">${formatPlnWithSign(baseNet)}</td>
         <td style="text-align: right;">${formatPlnWithSign(propNet)}</td>
-        <td style="text-align: right; color: ${netDelta < 0 ? '#dc2626' : '#16a34a'};">${formatPlnWithSign(netDelta)}</td>
+        <td style="text-align: right; color: ${netDelta < 0 ? '#991b1b' : '#166534'};">${formatPlnWithSign(netDelta)}</td>
         ${includeExecution ? `<td style="text-align: right;">${formatPlnWithSign(totalActNet)}</td>` : ''}
         <td></td>
       </tr>
@@ -3240,215 +3359,15 @@ export function generateAmendmentDraftHtmlReport(
   <base href="${typeof window !== 'undefined' ? window.location.origin : ''}/">
   <title>${escapeHtml(title)}</title>
   <style>
-    @page {
-      size: A4 landscape;
-      margin: 12mm 12mm 16mm 12mm;
-    }
-    * {
-      -webkit-print-color-adjust: exact !important;
-      print-color-adjust: exact !important;
-    }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      color: #0f172a;
-      background: #ffffff;
-      margin: 0;
-      padding: 20px 20px 30px 20px;
-      font-size: 12px;
-      line-height: 1.4;
-      -webkit-print-color-adjust: exact !important;
-      print-color-adjust: exact !important;
-    }
-    .rainbow-footer {
-      position: fixed !important;
-      bottom: 0 !important;
-      left: 0 !important;
-      right: 0 !important;
-      width: 100% !important;
-      height: 5px !important;
-      background: linear-gradient(
-        to right,
-        #F15A24 0%, #F15A24 20%,
-        #7AC143 20%, #7AC143 40%,
-        #00AEEF 40%, #00AEEF 60%,
-        #EC008C 60%, #EC008C 80%,
-        #2E3192 80%, #2E3192 100%
-      ) !important;
-      -webkit-print-color-adjust: exact !important;
-      print-color-adjust: exact !important;
-      z-index: 9999 !important;
-      margin: 0 !important;
-      padding: 0 !important;
-    }
-
-    .header-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 20px;
-      border-bottom: 1px solid #e2e8f0;
-      padding-bottom: 12px;
-    }
-    .header-titles h1 {
-      margin: 0 0 4px 0;
-      font-size: 20px;
-      color: #0f172a;
-    }
-    .header-titles .subtitle {
-      font-size: 12px;
-      color: #64748b;
-    }
-    .header-logo {
-      text-align: right;
-    }
-    .doc-logo {
-      max-height: 55px;
-      max-width: 220px;
-      object-fit: contain;
-      display: block;
-    }
-
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      margin-bottom: 24px;
-      font-size: 11px;
-    }
-    th {
-      background: #f1f5f9;
-      color: #334155;
-      text-align: left;
-      padding: 6px 8px;
-      font-weight: 600;
-      border-bottom: 2px solid #cbd5e1;
-    }
-    td {
-      padding: 5px 8px;
-      border-bottom: 1px solid #e2e8f0;
-      vertical-align: middle;
-    }
-    tfoot td, .table-summary-tbody td {
-      padding: 6px 8px;
-    }
-    tfoot, .table-summary-tbody {
-      display: table-row-group;
-    }
-    .cat-header-row td {
-      background: #f8fafc;
-      font-size: 12px;
-      font-weight: 600;
-      padding-top: 8px;
-      padding-bottom: 8px;
-      border-top: 2px solid #e2e8f0;
-    }
-    .grp-header-row td {
-      background: #ffffff;
-      color: #475569;
-      font-weight: 600;
-      font-size: 11px;
-    }
-    .num-cell {
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-      color: #334155;
-      font-size: 11px;
-    }
-    code {
-      font-family: monospace;
-      font-weight: 600;
-      background: #f1f5f9;
-      padding: 2px 4px;
-      border-radius: 4px;
-      font-size: 10px;
-      white-space: nowrap;
-    }
-    .badge {
-      display: inline-block;
-      padding: 2px 6px;
-      border-radius: 4px;
-      font-size: 9px;
-      font-weight: 700;
-      text-transform: uppercase;
-      margin-right: 6px;
-    }
-    .badge-rev { background: #dcfce7; color: #166534; }
-    .badge-exp { background: #fee2e2; color: #991b1b; }
-    .badge-cat {
-      background: #0f172a;
-      color: #ffffff;
-      font-weight: 800;
-      border-radius: 4px;
-      padding: 2px 7px;
-      margin-right: 6px;
-    }
-    .sec-header-row td {
-      background: #f8fafc;
-      font-size: 11px;
-      border-top: 1px solid #e2e8f0;
-      border-bottom: 1px solid #e2e8f0;
-      padding-top: 6px;
-      padding-bottom: 6px;
-    }
-    .sec-header-row.rev td:first-child {
-      box-shadow: inset 4px 0 0 #16a34a;
-    }
-    .sec-header-row.exp td:first-child {
-      box-shadow: inset 4px 0 0 #dc2626;
-    }
-
-    @media print {
-      * {
-        -webkit-print-color-adjust: exact !important;
-        print-color-adjust: exact !important;
-      }
-      body {
-        padding: 0 !important;
-        margin: 0 !important;
-        -webkit-print-color-adjust: exact !important;
-        print-color-adjust: exact !important;
-      }
-      .no-print { display: none !important; }
-      .rainbow-footer {
-        position: fixed !important;
-        bottom: 0 !important;
-        left: 0 !important;
-        right: 0 !important;
-        width: 100% !important;
-        height: 5px !important;
-        background: linear-gradient(
-          to right,
-          #F15A24 0%, #F15A24 20%,
-          #7AC143 20%, #7AC143 40%,
-          #00AEEF 40%, #00AEEF 60%,
-          #EC008C 60%, #EC008C 80%,
-          #2E3192 80%, #2E3192 100%
-        ) !important;
-        -webkit-print-color-adjust: exact !important;
-        print-color-adjust: exact !important;
-        z-index: 9999 !important;
-        margin: 0 !important;
-        padding: 0 !important;
-      }
-      tr { page-break-inside: avoid !important; }
-      .cat-header-row { page-break-after: avoid !important; }
-      .grp-header-row { page-break-after: avoid !important; }
-      tfoot, .table-summary-tbody {
-        display: table-row-group !important;
-        page-break-inside: avoid !important;
-        break-inside: avoid !important;
-      }
-      .table-summary-tbody tr {
-        page-break-inside: avoid !important;
-        break-inside: avoid !important;
-      }
-    }
+${buildBudgetReportSharedCss(title, lang)}
   </style>
 </head>
 <body>
   <div class="header-row">
     <div class="header-titles">
-      <h1>${title}</h1>
+      <h1>${escapeHtml(title)}</h1>
       <div class="subtitle">${subtitle}</div>
+      ${subtitleMeta ? `<div class="subtitle-meta">${subtitleMeta}</div>` : ''}
     </div>
     ${resolveExportAssetUrl(logoUrl) ? `
     <div class="header-logo">
@@ -3461,62 +3380,14 @@ export function generateAmendmentDraftHtmlReport(
   </table>
 
   ${options?.description ? `
-  <div style="margin-top: 16px; padding: 10px 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; font-size: 11px;">
-    <strong>${isEn ? 'Justification / Resolution notes:' : isBoth ? 'Uzasadnienie / Justification:' : 'Uzasadnienie / opis projektu zmiany:'}</strong>
-    <p style="margin: 4px 0 0 0; color: #475569;">${escapeHtml(options.description)}</p>
+  <div class="notes-block">
+    <strong>${isEn ? 'Justification:' : isBoth ? 'Uzasadnienie / Justification:' : 'Uzasadnienie:'}</strong>
+    <p>${escapeHtml(options.description)}</p>
   </div>
   ` : ''}
 
   <div class="rainbow-footer"></div>
-
-  <div class="no-print print-toolbar">
-    <button type="button" class="btn-print" onclick="window.print()">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: -2px; margin-right: 6px;"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-      ${isEn ? 'Print / Save as PDF' : isBoth ? 'Drukuj / Print PDF' : 'Drukuj / Zapisz jako PDF'}
-    </button>
-    <button type="button" class="btn-close" onclick="window.close()">
-      ${isEn ? 'Close tab' : isBoth ? 'Zamknij / Close' : 'Zamknij kartę'}
-    </button>
-  </div>
-
-  <style>
-    .print-toolbar {
-      position: fixed;
-      bottom: 20px;
-      right: 24px;
-      z-index: 9999;
-      display: flex;
-      gap: 10px;
-      background: rgba(15, 23, 42, 0.92);
-      backdrop-filter: blur(8px);
-      padding: 8px 12px;
-      border-radius: 30px;
-      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
-    }
-    .print-toolbar button {
-      padding: 8px 16px;
-      font-size: 12px;
-      font-weight: 600;
-      border: none;
-      border-radius: 20px;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      transition: all 0.2s;
-    }
-    .btn-print { background: #00AEEF; color: #ffffff; }
-    .btn-print:hover { background: #0098d4; }
-    .btn-close { background: #334155; color: #cbd5e1; }
-    .btn-close:hover { background: #475569; color: #ffffff; }
-  </style>
-
-  <script>
-    window.addEventListener('DOMContentLoaded', function() {
-      setTimeout(function() {
-        try { window.print(); } catch (e) {}
-      }, 450);
-    });
-  </script>
+${buildPrintToolbarHtml(lang)}
 </body>
 </html>`;
 }

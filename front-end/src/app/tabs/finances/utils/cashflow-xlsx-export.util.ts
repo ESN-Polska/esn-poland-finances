@@ -55,6 +55,7 @@ import {
   STANDARD_PLN_FORMAT,
   WorksheetFormulaVerifier,
   applyColumnWidths,
+  applyWorksheetPrintSetup,
   buildSumFormula,
   colLetter,
   finalizeWorkbookBuffer,
@@ -68,10 +69,51 @@ import {
   styleRowCells
 } from '../subtabs/budget/budget-xlsx-export.util';
 
+export type CashflowSheetId =
+  | 'BUDGET'
+  | 'TECHNICAL_CODES'
+  | 'CASH_POSITION'
+  | 'UNBUDGETED_FLOWS'
+  | 'REVENUE_DOCS'
+  | 'COST_DOCS'
+  | 'COMPENSATIONS'
+  | 'FISCAL_REPORTS'
+  | 'PLN_INFLOWS'
+  | 'PLN_OUTFLOWS'
+  | 'EUR_INFLOWS'
+  | 'EUR_OUTFLOWS'
+  | 'MEETINGS'
+  | 'OPERATIONAL_BUDGETS'
+  | 'ADVANCES'
+  | 'DELEGATIONS'
+  | 'SECTIONS'
+  | 'INTERNAL_TRANSFERS'
+  | 'TERM_DEPOSITS';
+
+export type CashflowSheetGroupId =
+  | 'BUDGET_AND_BALANCES'
+  | 'DOCUMENTS_AND_FISCAL'
+  | 'BANK_TRANSACTIONS'
+  | 'SUBLEDGERS';
+
+export interface CashflowSheetOptionDef {
+  id: CashflowSheetId;
+  subtab: 'BUDGET' | 'DOCUMENTS' | 'TRANSACTIONS' | 'FISCAL' | 'SUB_BUDGETS' | 'ADVANCES' | 'DELEGATIONS' | 'SECTIONS' | 'INTERNAL' | 'DEPOSITS';
+  labelKey: string;
+}
+
+export interface CashflowSheetGroupDef {
+  id: CashflowSheetGroupId;
+  icon: string;
+  labelKey: string;
+  sheets: CashflowSheetOptionDef[];
+}
+
 export interface FullCashflowXlsxInput {
   year: number;
   asOfDate?: string;
   lang?: BudgetExportLanguage;
+  selectedSheets?: CashflowSheetId[];
   calculationMode?: 'NET' | 'GROSS';
   numberDisplayFormat?: 'STANDARD' | 'ACCOUNTING';
   dateFormat?: DateFormatOption;
@@ -97,27 +139,86 @@ export interface FullCashflowXlsxInput {
   deposits?: TermDeposit[];
 }
 
-const FULL_CASHFLOW_SHEET_NAME_DEFS: ReadonlyArray<{ pl: string; en: string; both: string }> = [
-  { pl: 'Budżet', en: 'Budget', both: 'Budżet - Budget' },
-  { pl: 'Kody techniczne', en: 'Technical Codes', both: 'Kody techn. - Technical Codes' },
-  { pl: 'Stan środków', en: 'Cash Position', both: 'Stan środków - Cash Position' },
-  { pl: 'Niezabudżetowane przepływy', en: 'Unbudgeted Flows', both: 'Niezabudżetowane - Unbudgeted' },
-  { pl: 'Dokumenty przychodów', en: 'Revenue Documents', both: 'Przychody dok. - Revenue Docs' },
-  { pl: 'Dokumenty kosztów', en: 'Cost Documents', both: 'Koszty dok. - Cost Docs' },
-  { pl: 'Kompensaty', en: 'Compensations', both: 'Kompensaty - Compensations' },
-  { pl: 'Raporty fiskalne', en: 'Fiscal Reports', both: 'Raporty fisk. - Fiscal Rep.' },
-  { pl: 'Wpływy PLN', en: 'PLN Inflows', both: 'Wpływy PLN - PLN Inflows' },
-  { pl: 'Wydatki PLN', en: 'PLN Outflows', both: 'Wydatki PLN - PLN Outflows' },
-  { pl: 'Wpływy EUR', en: 'EUR Inflows', both: 'Wpływy EUR - EUR Inflows' },
-  { pl: 'Wydatki EUR', en: 'EUR Outflows', both: 'Wydatki EUR - EUR Outflows' },
-  { pl: 'Spotkania i projekty', en: 'Meetings & Projects', both: 'Spotkania - Meetings & Proj.' },
-  { pl: 'Budżety operacyjne', en: 'Operational Budgets', both: 'Budż. oper. - Operat. Budgets' },
-  { pl: 'Zaliczki', en: 'Advances', both: 'Zaliczki - Advances' },
-  { pl: 'Delegacje', en: 'Delegations', both: 'Delegacje - Delegations' },
-  { pl: 'Sekcje', en: 'Sections', both: 'Sekcje - Sections' },
-  { pl: 'Wewnętrzne', en: 'Internal Transfers', both: 'Wewnętrzne - Internal Transf.' },
-  { pl: 'Lokaty', en: 'Term Deposits', both: 'Lokaty - Term Deposits' }
+const FULL_CASHFLOW_SHEET_NAME_DEFS: ReadonlyArray<{ id: CashflowSheetId; pl: string; en: string; both: string }> = [
+  { id: 'BUDGET', pl: 'Budżet', en: 'Budget', both: 'Budżet - Budget' },
+  { id: 'TECHNICAL_CODES', pl: 'Kody techniczne', en: 'Technical Codes', both: 'Kody techn. - Technical Codes' },
+  { id: 'CASH_POSITION', pl: 'Stan środków', en: 'Cash Position', both: 'Stan środków - Cash Position' },
+  { id: 'UNBUDGETED_FLOWS', pl: 'Niezabudżetowane przepływy', en: 'Unbudgeted Flows', both: 'Niezabudżetowane - Unbudgeted' },
+  { id: 'REVENUE_DOCS', pl: 'Dokumenty przychodów', en: 'Revenue Documents', both: 'Przychody dok. - Revenue Docs' },
+  { id: 'COST_DOCS', pl: 'Dokumenty kosztów', en: 'Cost Documents', both: 'Koszty dok. - Cost Docs' },
+  { id: 'COMPENSATIONS', pl: 'Kompensaty', en: 'Compensations', both: 'Kompensaty - Compensations' },
+  { id: 'FISCAL_REPORTS', pl: 'Raporty fiskalne', en: 'Fiscal Reports', both: 'Raporty fisk. - Fiscal Rep.' },
+  { id: 'PLN_INFLOWS', pl: 'Wpływy PLN', en: 'PLN Inflows', both: 'Wpływy PLN - PLN Inflows' },
+  { id: 'PLN_OUTFLOWS', pl: 'Wydatki PLN', en: 'PLN Outflows', both: 'Wydatki PLN - PLN Outflows' },
+  { id: 'EUR_INFLOWS', pl: 'Wpływy EUR', en: 'EUR Inflows', both: 'Wpływy EUR - EUR Inflows' },
+  { id: 'EUR_OUTFLOWS', pl: 'Wydatki EUR', en: 'EUR Outflows', both: 'Wydatki EUR - EUR Outflows' },
+  { id: 'MEETINGS', pl: 'Spotkania i projekty', en: 'Meetings & Projects', both: 'Spotkania - Meetings & Proj.' },
+  { id: 'OPERATIONAL_BUDGETS', pl: 'Budżety operacyjne', en: 'Operational Budgets', both: 'Budż. oper. - Operat. Budgets' },
+  { id: 'ADVANCES', pl: 'Zaliczki', en: 'Advances', both: 'Zaliczki - Advances' },
+  { id: 'DELEGATIONS', pl: 'Delegacje', en: 'Delegations', both: 'Delegacje - Delegations' },
+  { id: 'SECTIONS', pl: 'Sekcje', en: 'Sections', both: 'Sekcje - Sections' },
+  { id: 'INTERNAL_TRANSFERS', pl: 'Wewnętrzne', en: 'Internal Transfers', both: 'Wewnętrzne - Internal Transf.' },
+  { id: 'TERM_DEPOSITS', pl: 'Lokaty', en: 'Term Deposits', both: 'Lokaty - Term Deposits' }
 ];
+
+export const ALL_CASHFLOW_SHEET_IDS: readonly CashflowSheetId[] = FULL_CASHFLOW_SHEET_NAME_DEFS.map((d) => d.id);
+
+export const CASHFLOW_SHEET_GROUPS: readonly CashflowSheetGroupDef[] = [
+  {
+    id: 'BUDGET_AND_BALANCES',
+    icon: 'analytics-outline',
+    labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.GROUP_BUDGET',
+    sheets: [
+      { id: 'BUDGET', subtab: 'BUDGET', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_BUDGET' },
+      { id: 'TECHNICAL_CODES', subtab: 'BUDGET', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_TECHNICAL_CODES' },
+      { id: 'CASH_POSITION', subtab: 'BUDGET', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_CASH_POSITION' },
+      { id: 'UNBUDGETED_FLOWS', subtab: 'TRANSACTIONS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_UNBUDGETED_FLOWS' }
+    ]
+  },
+  {
+    id: 'DOCUMENTS_AND_FISCAL',
+    icon: 'document-text-outline',
+    labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.GROUP_DOCUMENTS',
+    sheets: [
+      { id: 'REVENUE_DOCS', subtab: 'DOCUMENTS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_REVENUE_DOCS' },
+      { id: 'COST_DOCS', subtab: 'DOCUMENTS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_COST_DOCS' },
+      { id: 'COMPENSATIONS', subtab: 'DOCUMENTS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_COMPENSATIONS' },
+      { id: 'FISCAL_REPORTS', subtab: 'FISCAL', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_FISCAL_REPORTS' }
+    ]
+  },
+  {
+    id: 'BANK_TRANSACTIONS',
+    icon: 'swap-horizontal-outline',
+    labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.GROUP_TRANSACTIONS',
+    sheets: [
+      { id: 'PLN_INFLOWS', subtab: 'TRANSACTIONS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_PLN_INFLOWS' },
+      { id: 'PLN_OUTFLOWS', subtab: 'TRANSACTIONS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_PLN_OUTFLOWS' },
+      { id: 'EUR_INFLOWS', subtab: 'TRANSACTIONS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_EUR_INFLOWS' },
+      { id: 'EUR_OUTFLOWS', subtab: 'TRANSACTIONS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_EUR_OUTFLOWS' }
+    ]
+  },
+  {
+    id: 'SUBLEDGERS',
+    icon: 'albums-outline',
+    labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.GROUP_SUBLEDGERS',
+    sheets: [
+      { id: 'MEETINGS', subtab: 'SUB_BUDGETS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_MEETINGS' },
+      { id: 'OPERATIONAL_BUDGETS', subtab: 'SUB_BUDGETS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_OPERATIONAL_BUDGETS' },
+      { id: 'ADVANCES', subtab: 'ADVANCES', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_ADVANCES' },
+      { id: 'DELEGATIONS', subtab: 'DELEGATIONS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_DELEGATIONS' },
+      { id: 'SECTIONS', subtab: 'SECTIONS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_SECTIONS' },
+      { id: 'INTERNAL_TRANSFERS', subtab: 'INTERNAL', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_INTERNAL_TRANSFERS' },
+      { id: 'TERM_DEPOSITS', subtab: 'DEPOSITS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_TERM_DEPOSITS' }
+    ]
+  }
+];
+
+/** Returns localized display name for a single cashflow XLSX tab id. */
+export function getCashflowSheetNameById(id: CashflowSheetId, lang: BudgetExportLanguage = 'pl'): string {
+  const key = lang === 'en' ? 'en' : lang === 'both' ? 'both' : 'pl';
+  const def = FULL_CASHFLOW_SHEET_NAME_DEFS.find((d) => d.id === id);
+  return def ? def[key] : id;
+}
 
 /** Returns the 19 ordered XLSX tab names localized for `'pl'`, `'en'`, or `'both'`. */
 export function getFullCashflowSheetNames(lang: BudgetExportLanguage = 'pl'): string[] {
@@ -144,7 +245,7 @@ function formatAsOfSubtitle(
   countEn: string,
   count: number
 ): string {
-  return `${txL(lang, 'Stan na dzień', 'As of date')}: ${dateStr} | ${txL(lang, countPl, countEn)}: ${count}`;
+  return `${txL(lang, countPl, countEn)}: ${count} | ${txL(lang, 'Stan na dzień', 'As of')}: ${dateStr}`;
 }
 
 const FX_RATE_FORMAT = '0.0000';
@@ -434,10 +535,11 @@ function initStandardSheet(
   title: string,
   subtitle: string,
   headers: string[],
-  alignments: Array<'left' | 'right' | 'center'>
+  alignments: Array<'left' | 'right' | 'center'>,
+  lang: BudgetExportLanguage
 ): { ws: ExcelJS.Worksheet; verifier: WorksheetFormulaVerifier; totalCols: number } {
   const ws = wb.addWorksheet(sheetName, { views: [{ state: 'frozen', ySplit: 3 }] });
-  ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 };
+  applyWorksheetPrintSetup(ws, title, lang);
   const verifier = new WorksheetFormulaVerifier(sheetName);
   const totalCols = headers.length;
   const lastCol = colLetter(totalCols);
@@ -455,7 +557,7 @@ function initStandardSheet(
   ws.mergeCells(`A2:${lastCol}2`);
   r2.height = 18;
   styleRowCells(r2, totalCols, { fill: EXCEL_FILL.HEADER_BG, fontColor: FONT_COLOR.MUTED });
-  r2.getCell(1).font = { name: 'Calibri', size: 10, italic: true, color: { argb: FONT_COLOR.MUTED } };
+  r2.getCell(1).font = { name: 'Calibri', size: 10, italic: false, color: { argb: FONT_COLOR.MUTED } };
   r2.getCell(1).alignment = { horizontal: 'left', vertical: 'middle' };
 
   const r3 = ws.getRow(3);
@@ -657,7 +759,7 @@ function renderDocumentsSheet(
         'left', 'left', 'center', 'left', 'left'
       ];
 
-  const { ws, verifier, totalCols } = initStandardSheet(wb, sheetName, title, subtitle, headers, alignments);
+  const { ws, verifier, totalCols } = initStandardSheet(wb, sheetName, title, subtitle, headers, alignments, lang);
 
   const statusLabels: Record<string, string> = {
     PAID: txL(lang, 'OPŁACONA', 'PAID'),
@@ -886,7 +988,8 @@ function renderCompensationsSheet(
     `${txL(lang, 'KOMPENSATY WZAJEMNE', 'MUTUAL COMPENSATIONS')} ${year}`,
     formatAsOfSubtitle(lang, dateStr, 'Liczba kompensat', 'Compensations count', sorted.length),
     headers,
-    alignments
+    alignments,
+    lang
   );
 
   let sumPln = 0;
@@ -1078,7 +1181,8 @@ function renderFiscalReportsSheet(
     `${txL(lang, 'RAPORTY FISKALNE DOBOWE', 'DAILY FISCAL REPORTS')} ${year}`,
     formatAsOfSubtitle(lang, dateStr, 'Liczba pozycji', 'Items count', flatRows.length),
     headers,
-    alignments
+    alignments,
+    lang
   );
 
   let sumGross = 0;
@@ -1206,7 +1310,8 @@ function renderBankTransactionsSheet(
     `${txL(lang, `${dirPl} BANKOWE ${currency}`, `BANK ${dirEn} ${currency}`)} ${year}`,
     formatAsOfSubtitle(lang, dateStr, 'Liczba operacji', 'Transactions count', filtered.length),
     headers,
-    alignments
+    alignments,
+    lang
   );
 
   const statusLabels: Record<string, string> = {
@@ -1378,7 +1483,8 @@ function renderEventsSubBudgetsSheet(
     `${txL(lang, 'SPOTKANIA I PROJEKTY', 'MEETINGS & PROJECTS')} ${year}`,
     formatAsOfSubtitle(lang, dateStr, 'Liczba wydarzeń', 'Events count', events.length),
     headers,
-    alignments
+    alignments,
+    lang
   );
 
   let sumRev = 0;
@@ -1546,7 +1652,8 @@ function renderOperationalBudgetsSheet(
     `${txL(lang, 'BUDŻETY OPERACYJNE', 'OPERATIONAL BUDGETS')} ${year}`,
     formatAsOfSubtitle(lang, dateStr, 'Liczba pozycji', 'Items count', rows.length),
     headers,
-    alignments
+    alignments,
+    lang
   );
 
   let sumPlanned = 0;
@@ -1655,7 +1762,8 @@ function renderAdvancesSheet(
     `${txL(lang, 'REJESTR ZALICZEK', 'ADVANCES REGISTER')} ${year}`,
     formatAsOfSubtitle(lang, dateStr, 'Liczba zaliczek', 'Advances count', sorted.length),
     headers,
-    alignments
+    alignments,
+    lang
   );
 
   let sumPayoutPln = 0;
@@ -1801,7 +1909,8 @@ function renderDelegationsSheet(
     `${txL(lang, 'REJESTR DELEGACJI', 'DELEGATIONS REGISTER')} ${year}`,
     formatAsOfSubtitle(lang, dateStr, 'Liczba delegacji', 'Delegations count', sorted.length),
     headers,
-    alignments
+    alignments,
+    lang
   );
 
   let sumCosts = 0;
@@ -1915,7 +2024,8 @@ function renderSectionsSheet(
     `${txL(lang, 'SUBKONTA SEKCJI (ŚRODKI POWIERZONE)', 'SECTION SUB-ACCOUNTS (TRUST FUNDS)')} ${year}`,
     formatAsOfSubtitle(lang, dateStr, 'Liczba sekcji', 'Sections count', visible.length),
     headers,
-    alignments
+    alignments,
+    lang
   );
 
   let sumBo = 0;
@@ -2036,7 +2146,8 @@ function renderInternalTransfersSheet(
     `${txL(lang, 'PRZESUNIĘCIA WEWNĘTRZNE', 'INTERNAL TRANSFERS')} ${year}`,
     formatAsOfSubtitle(lang, dateStr, 'Liczba operacji', 'Transfers count', sorted.length),
     headers,
-    alignments
+    alignments,
+    lang
   );
 
   let sumAmt = 0;
@@ -2147,7 +2258,8 @@ function renderDepositsSheet(
     `${txL(lang, 'LOKATY TERMINOWE', 'TERM DEPOSITS')} ${year}`,
     formatAsOfSubtitle(lang, dateStr, 'Liczba lokat', 'Deposits count', visible.length),
     headers,
-    alignments
+    alignments,
+    lang
   );
 
   let sumPrincipalPln = 0;
@@ -2439,7 +2551,8 @@ function recomputeSubBudgetsExecutionForCutoff(
       `${txL(lang, 'KODY TECHNICZNE I POZABUDŻETOWE', 'TECHNICAL & OUT-OF-BUDGET CODES')} ${year}`,
       formatAsOfSubtitle(lang, dateStr, 'Liczba kodów', 'Codes count', codes.length),
       headers,
-      alignments
+      alignments,
+      lang
     );
 
     let sumIn = 0;
@@ -2574,33 +2687,63 @@ function recomputeSubBudgetsExecutionForCutoff(
   const rawMeetings = Array.isArray(input.meetings) ? input.meetings : [];
   const rawSections = Array.isArray(input.sections) ? input.sections : [];
   const todayIso = new Date().toISOString().split('T')[0];
+  const isHistoricalCutoff = cutoffIso < todayIso;
   const fallbackEurRate = Number(input.fallbackEurRate) || Number(budget?.openingBalances?.eurExchangeRate) || 1;
   const effectiveNbpRate = input.currentBalances?.eurExchangeRate || fallbackEurRate;
 
-  const codeFlows = aggregateCodeFlowsForCutoff({
-    year: yr,
-    cutoffIso,
-    docs,
-    fiscalReports,
-    delegations,
-    txs,
-    transfers,
-    deposits,
-    defaultDiemsCode: budget.diemsBudgetLineCode || '',
-    defaultDepositInterestCode: budget.depositsInterestBudgetLineCode || '',
-    isGrossMode: calculationMode === 'GROSS',
-    fallbackEurRate: effectiveNbpRate
-  });
-
-  let meetings = rawMeetings.filter((m) =>
-    (m.subBudgetKind || 'EVENT') === 'GROUP' ? true : isOnOrBeforeCutoff(m.startDate, cutoffIso)
+  const selectedSet = new Set<CashflowSheetId>(
+    input.selectedSheets !== undefined ? input.selectedSheets : ALL_CASHFLOW_SHEET_IDS
   );
-  if (cutoffIso < todayIso && meetings.length > 0) {
+  if (selectedSet.size === 0) {
+    throw new Error('At least one XLSX sheet must be selected for export.');
+  }
+  const hasSheet = (id: CashflowSheetId): boolean => selectedSet.has(id);
+
+  const needCodeFlows =
+    hasSheet('TECHNICAL_CODES') ||
+    (isHistoricalCutoff && (hasSheet('MEETINGS') || hasSheet('OPERATIONAL_BUDGETS')));
+  const needMeetings = hasSheet('MEETINGS') || hasSheet('OPERATIONAL_BUDGETS');
+  const needSections = hasSheet('SECTIONS') || hasSheet('CASH_POSITION');
+  const needBalances = hasSheet('CASH_POSITION');
+  const needUnbudgeted = hasSheet('UNBUDGETED_FLOWS');
+  const needLookups =
+    hasSheet('REVENUE_DOCS') ||
+    hasSheet('COST_DOCS') ||
+    hasSheet('COMPENSATIONS') ||
+    hasSheet('FISCAL_REPORTS') ||
+    hasSheet('PLN_INFLOWS') ||
+    hasSheet('PLN_OUTFLOWS') ||
+    hasSheet('EUR_INFLOWS') ||
+    hasSheet('EUR_OUTFLOWS');
+
+  const codeFlows: CodeFlowAggregates | undefined = needCodeFlows
+    ? aggregateCodeFlowsForCutoff({
+        year: yr,
+        cutoffIso,
+        docs,
+        fiscalReports,
+        delegations,
+        txs,
+        transfers,
+        deposits,
+        defaultDiemsCode: budget.diemsBudgetLineCode || '',
+        defaultDepositInterestCode: budget.depositsInterestBudgetLineCode || '',
+        isGrossMode: calculationMode === 'GROSS',
+        fallbackEurRate: effectiveNbpRate
+      })
+    : undefined;
+
+  let meetings = needMeetings
+    ? rawMeetings.filter((m) =>
+        (m.subBudgetKind || 'EVENT') === 'GROUP' ? true : isOnOrBeforeCutoff(m.startDate, cutoffIso)
+      )
+    : [];
+  if (needMeetings && isHistoricalCutoff && meetings.length > 0 && codeFlows) {
     meetings = recomputeSubBudgetsExecutionForCutoff(meetings, codeFlows);
   }
 
-  let sections = rawSections;
-  if (cutoffIso < todayIso && rawSections.length > 0) {
+  let sections = needSections ? rawSections : [];
+  if (needSections && isHistoricalCutoff && rawSections.length > 0) {
     const visibleRaw = rawSections.filter(
       (s) => !(s?.deactivatedAtYear && s.deactivatedAtYear < yr && !s.isActive)
     );
@@ -2622,263 +2765,307 @@ function recomputeSubBudgetsExecutionForCutoff(
     }
   }
 
-  const nbpRateObj = effectiveNbpRate ? { rate: effectiveNbpRate, date: input.currentBalances?.eurExchangeDate || '' } : null;
-  const sectionReservesPln = computeSectionReservesBalance(yr, sections);
-  const sectionReservesOpeningPln =
-    rawSections.length > 0
-      ? computeSectionReservesStartingBalance(yr, sections)
-      : (budget.openingBalances?.sectionReservesStartingBalance ?? 0);
+  let balances: CurrentBankBalances | undefined;
+  if (needBalances) {
+    const nbpRateObj = effectiveNbpRate ? { rate: effectiveNbpRate, date: input.currentBalances?.eurExchangeDate || '' } : null;
+    const sectionReservesPln = computeSectionReservesBalance(yr, sections);
+    const sectionReservesOpeningPln =
+      rawSections.length > 0
+        ? computeSectionReservesStartingBalance(yr, sections)
+        : (budget.openingBalances?.sectionReservesStartingBalance ?? 0);
 
-  const balances = input.currentBalances
-    ? {
-        ...input.currentBalances,
-        sectionReservesOpeningPln: input.currentBalances.sectionReservesOpeningPln ?? sectionReservesOpeningPln
-      }
-    : computeCurrentBankBalances(
-        budget,
-        txs,
-        deposits,
-        nbpRateObj,
-        cutoffIso,
-        sectionReservesPln,
-        sectionReservesOpeningPln
-      );
+    balances = input.currentBalances
+      ? {
+          ...input.currentBalances,
+          sectionReservesOpeningPln: input.currentBalances.sectionReservesOpeningPln ?? sectionReservesOpeningPln
+        }
+      : computeCurrentBankBalances(
+          budget,
+          txs,
+          deposits,
+          nbpRateObj,
+          cutoffIso,
+          sectionReservesPln,
+          sectionReservesOpeningPln
+        );
+  }
 
-  const unbudgetedSummary =
-    input.unbudgetedCashFlows ||
-    computeUnbudgetedCashFlows(txs, effectiveNbpRate, cutoffIso);
+  const unbudgetedSummary = needUnbudgeted
+    ? input.unbudgetedCashFlows || computeUnbudgetedCashFlows(txs, effectiveNbpRate, cutoffIso)
+    : undefined;
 
-  const lookups = buildCashflowLinkLookups({
-    docs: [...docs, ...extraLookupDocs],
-    txs: [...txs, ...extraLookupTxs],
-    advances,
-    delegations,
-    compensations
-  });
+  const lookups = needLookups
+    ? buildCashflowLinkLookups({
+        docs: [...docs, ...extraLookupDocs],
+        txs: [...txs, ...extraLookupTxs],
+        advances,
+        delegations,
+        compensations
+      })
+    : undefined;
 
-  const sheetNames = getFullCashflowSheetNames(lang);
+  const langKey = lang === 'en' ? 'en' : lang === 'both' ? 'both' : 'pl';
   const usedNames = new Set<string>();
-  const nextSheetName = (raw: string) => makeUniqueSheetName(raw, usedNames);
-
-  let tabIdx = 0;
+  const sheetNameFor = (id: CashflowSheetId): string => {
+    const def = FULL_CASHFLOW_SHEET_NAME_DEFS.find((d) => d.id === id);
+    return makeUniqueSheetName(def ? def[langKey] : id, usedNames);
+  };
 
   // 1. Budżet (identyczny układ jak eksport wykonania + kody budżetowe w dodatkowej kolumnie)
-  renderBudgetSheet(wb, nextSheetName(sheetNames[tabIdx++]), {
-    budget,
-    categories: budget.categories || [],
-    sheetMode: 'EXECUTION',
-    lang,
-    calculationMode,
-    numberDisplayFormat,
-    dateStr,
-    dateFormat: DATE_DISPLAY_FORMAT,
-    budgetOrgName: input.budgetOrgName,
-    includeCodes: true
-  });
+  if (hasSheet('BUDGET')) {
+    renderBudgetSheet(wb, sheetNameFor('BUDGET'), {
+      budget,
+      categories: budget.categories || [],
+      sheetMode: 'EXECUTION',
+      lang,
+      calculationMode,
+      numberDisplayFormat,
+      dateStr,
+      dateFormat: DATE_DISPLAY_FORMAT,
+      budgetOrgName: input.budgetOrgName,
+      includeCodes: true
+    });
+  }
 
   // 2. Kody techniczne i pozabudżetowe (zaraz obok Budżet)
-  renderTechnicalCodesSheet(wb, nextSheetName(sheetNames[tabIdx++]), {
-    year: yr,
-    budget,
-    flows: codeFlows,
-    isHistoricalCutoff: cutoffIso < todayIso,
-    plnFmt,
-    signedPlnFmt,
-    dateStr,
-    lang
-  });
+  if (hasSheet('TECHNICAL_CODES') && codeFlows) {
+    renderTechnicalCodesSheet(wb, sheetNameFor('TECHNICAL_CODES'), {
+      year: yr,
+      budget,
+      flows: codeFlows,
+      isHistoricalCutoff,
+      plnFmt,
+      signedPlnFmt,
+      dateStr,
+      lang
+    });
+  }
 
   // 3. Stan środków (identyczny układ jak eksport wykonania budżetu)
-  renderBalanceSheet(wb, nextSheetName(sheetNames[tabIdx++]), {
-    budget,
-    isExecution: true,
-    includeOpeningBalance: true,
-    currentBalances: balances,
-    lang,
-    numberDisplayFormat,
-    dateStr,
-    dateFormat: DATE_DISPLAY_FORMAT
-  });
+  if (hasSheet('CASH_POSITION') && balances) {
+    renderBalanceSheet(wb, sheetNameFor('CASH_POSITION'), {
+      budget,
+      isExecution: true,
+      includeOpeningBalance: true,
+      currentBalances: balances,
+      lang,
+      numberDisplayFormat,
+      dateStr,
+      dateFormat: DATE_DISPLAY_FORMAT
+    });
+  }
 
   // 4. Niezabudżetowane przepływy (górne podsumowanie jak w wykonaniu + wylistowane transakcje)
-  renderUnbudgetedCashFlowsSheet(wb, nextSheetName(sheetNames[tabIdx++]), {
-    budget,
-    summary: unbudgetedSummary,
-    lang,
-    numberDisplayFormat,
-    dateStr,
-    dateFormat: DATE_DISPLAY_FORMAT,
-    budgetOrgName: input.budgetOrgName,
-    listTransactions: true,
-    fallbackEurRate: effectiveNbpRate
-  });
+  if (hasSheet('UNBUDGETED_FLOWS') && unbudgetedSummary) {
+    renderUnbudgetedCashFlowsSheet(wb, sheetNameFor('UNBUDGETED_FLOWS'), {
+      budget,
+      summary: unbudgetedSummary,
+      lang,
+      numberDisplayFormat,
+      dateStr,
+      dateFormat: DATE_DISPLAY_FORMAT,
+      budgetOrgName: input.budgetOrgName,
+      listTransactions: true,
+      fallbackEurRate: effectiveNbpRate
+    });
+  }
 
   // 5. Dokumenty przychodów
-  renderDocumentsSheet(wb, nextSheetName(sheetNames[tabIdx++]), {
-    kind: 'REVENUE',
-    year: yr,
-    docs,
-    lookups,
-    isGlobalGrossMode: calculationMode === 'GROSS',
-    fallbackEurRate: effectiveNbpRate,
-    plnFmt,
-    dateStr,
-    lang
-  });
+  if (hasSheet('REVENUE_DOCS') && lookups) {
+    renderDocumentsSheet(wb, sheetNameFor('REVENUE_DOCS'), {
+      kind: 'REVENUE',
+      year: yr,
+      docs,
+      lookups,
+      isGlobalGrossMode: calculationMode === 'GROSS',
+      fallbackEurRate: effectiveNbpRate,
+      plnFmt,
+      dateStr,
+      lang
+    });
+  }
 
   // 6. Dokumenty kosztów
-  renderDocumentsSheet(wb, nextSheetName(sheetNames[tabIdx++]), {
-    kind: 'COST',
-    year: yr,
-    docs,
-    lookups,
-    isGlobalGrossMode: calculationMode === 'GROSS',
-    fallbackEurRate: effectiveNbpRate,
-    plnFmt,
-    dateStr,
-    lang
-  });
+  if (hasSheet('COST_DOCS') && lookups) {
+    renderDocumentsSheet(wb, sheetNameFor('COST_DOCS'), {
+      kind: 'COST',
+      year: yr,
+      docs,
+      lookups,
+      isGlobalGrossMode: calculationMode === 'GROSS',
+      fallbackEurRate: effectiveNbpRate,
+      plnFmt,
+      dateStr,
+      lang
+    });
+  }
 
   // 7. Kompensaty
-  renderCompensationsSheet(wb, nextSheetName(sheetNames[tabIdx++]), {
-    year: yr,
-    compensations,
-    lookups,
-    fallbackEurRate: effectiveNbpRate,
-    plnFmt,
-    dateStr,
-    lang
-  });
+  if (hasSheet('COMPENSATIONS') && lookups) {
+    renderCompensationsSheet(wb, sheetNameFor('COMPENSATIONS'), {
+      year: yr,
+      compensations,
+      lookups,
+      fallbackEurRate: effectiveNbpRate,
+      plnFmt,
+      dateStr,
+      lang
+    });
+  }
 
   // 8. Raporty fiskalne
-  renderFiscalReportsSheet(wb, nextSheetName(sheetNames[tabIdx++]), {
-    year: yr,
-    fiscalReports,
-    lookups,
-    plnFmt,
-    dateStr,
-    lang
-  });
+  if (hasSheet('FISCAL_REPORTS') && lookups) {
+    renderFiscalReportsSheet(wb, sheetNameFor('FISCAL_REPORTS'), {
+      year: yr,
+      fiscalReports,
+      lookups,
+      plnFmt,
+      dateStr,
+      lang
+    });
+  }
 
   // 9-12. Wpływy PLN, Wydatki PLN, Wpływy EUR, Wydatki EUR
-  renderBankTransactionsSheet(wb, nextSheetName(sheetNames[tabIdx++]), {
-    year: yr,
-    currency: 'PLN',
-    direction: 'INFLOW',
-    txs,
-    lookups,
-    fallbackEurRate: effectiveNbpRate,
-    plnFmt,
-    dateStr,
-    lang
-  });
-  renderBankTransactionsSheet(wb, nextSheetName(sheetNames[tabIdx++]), {
-    year: yr,
-    currency: 'PLN',
-    direction: 'OUTFLOW',
-    txs,
-    lookups,
-    fallbackEurRate: effectiveNbpRate,
-    plnFmt,
-    dateStr,
-    lang
-  });
-  renderBankTransactionsSheet(wb, nextSheetName(sheetNames[tabIdx++]), {
-    year: yr,
-    currency: 'EUR',
-    direction: 'INFLOW',
-    txs,
-    lookups,
-    fallbackEurRate: effectiveNbpRate,
-    plnFmt,
-    dateStr,
-    lang
-  });
-  renderBankTransactionsSheet(wb, nextSheetName(sheetNames[tabIdx++]), {
-    year: yr,
-    currency: 'EUR',
-    direction: 'OUTFLOW',
-    txs,
-    lookups,
-    fallbackEurRate: effectiveNbpRate,
-    plnFmt,
-    dateStr,
-    lang
-  });
+  if (hasSheet('PLN_INFLOWS') && lookups) {
+    renderBankTransactionsSheet(wb, sheetNameFor('PLN_INFLOWS'), {
+      year: yr,
+      currency: 'PLN',
+      direction: 'INFLOW',
+      txs,
+      lookups,
+      fallbackEurRate: effectiveNbpRate,
+      plnFmt,
+      dateStr,
+      lang
+    });
+  }
+  if (hasSheet('PLN_OUTFLOWS') && lookups) {
+    renderBankTransactionsSheet(wb, sheetNameFor('PLN_OUTFLOWS'), {
+      year: yr,
+      currency: 'PLN',
+      direction: 'OUTFLOW',
+      txs,
+      lookups,
+      fallbackEurRate: effectiveNbpRate,
+      plnFmt,
+      dateStr,
+      lang
+    });
+  }
+  if (hasSheet('EUR_INFLOWS') && lookups) {
+    renderBankTransactionsSheet(wb, sheetNameFor('EUR_INFLOWS'), {
+      year: yr,
+      currency: 'EUR',
+      direction: 'INFLOW',
+      txs,
+      lookups,
+      fallbackEurRate: effectiveNbpRate,
+      plnFmt,
+      dateStr,
+      lang
+    });
+  }
+  if (hasSheet('EUR_OUTFLOWS') && lookups) {
+    renderBankTransactionsSheet(wb, sheetNameFor('EUR_OUTFLOWS'), {
+      year: yr,
+      currency: 'EUR',
+      direction: 'OUTFLOW',
+      txs,
+      lookups,
+      fallbackEurRate: effectiveNbpRate,
+      plnFmt,
+      dateStr,
+      lang
+    });
+  }
 
   // 13. Spotkania i projekty
-  renderEventsSubBudgetsSheet(wb, nextSheetName(sheetNames[tabIdx++]), {
-    year: yr,
-    meetings,
-    folders: input.meetingFolders || [],
-    lang,
-    plnFmt,
-    signedPlnFmt,
-    dateStr
-  });
+  if (hasSheet('MEETINGS')) {
+    renderEventsSubBudgetsSheet(wb, sheetNameFor('MEETINGS'), {
+      year: yr,
+      meetings,
+      folders: input.meetingFolders || [],
+      lang,
+      plnFmt,
+      signedPlnFmt,
+      dateStr
+    });
+  }
 
   // 14. Budżety operacyjne
-  renderOperationalBudgetsSheet(wb, nextSheetName(sheetNames[tabIdx++]), {
-    year: yr,
-    meetings,
-    folders: input.meetingFolders || [],
-    lang,
-    plnFmt,
-    signedPlnFmt,
-    dateStr
-  });
+  if (hasSheet('OPERATIONAL_BUDGETS')) {
+    renderOperationalBudgetsSheet(wb, sheetNameFor('OPERATIONAL_BUDGETS'), {
+      year: yr,
+      meetings,
+      folders: input.meetingFolders || [],
+      lang,
+      plnFmt,
+      signedPlnFmt,
+      dateStr
+    });
+  }
 
   // 15. Zaliczki
-  renderAdvancesSheet(wb, nextSheetName(sheetNames[tabIdx++]), {
-    year: yr,
-    advances,
-    fallbackEurRate,
-    currentEurRate: effectiveNbpRate,
-    plnFmt,
-    dateStr,
-    lang
-  });
+  if (hasSheet('ADVANCES')) {
+    renderAdvancesSheet(wb, sheetNameFor('ADVANCES'), {
+      year: yr,
+      advances,
+      fallbackEurRate,
+      currentEurRate: effectiveNbpRate,
+      plnFmt,
+      dateStr,
+      lang
+    });
+  }
 
   // 16. Delegacje
-  renderDelegationsSheet(wb, nextSheetName(sheetNames[tabIdx++]), {
-    year: yr,
-    delegations,
-    defaultDiemsCode: budget.diemsBudgetLineCode || '',
-    plnFmt,
-    dateStr,
-    lang
-  });
+  if (hasSheet('DELEGATIONS')) {
+    renderDelegationsSheet(wb, sheetNameFor('DELEGATIONS'), {
+      year: yr,
+      delegations,
+      defaultDiemsCode: budget.diemsBudgetLineCode || '',
+      plnFmt,
+      dateStr,
+      lang
+    });
+  }
 
   // 17. Sekcje
-  renderSectionsSheet(wb, nextSheetName(sheetNames[tabIdx++]), {
-    year: yr,
-    sections,
-    plnFmt,
-    signedPlnFmt,
-    dateStr,
-    lang
-  });
+  if (hasSheet('SECTIONS')) {
+    renderSectionsSheet(wb, sheetNameFor('SECTIONS'), {
+      year: yr,
+      sections,
+      plnFmt,
+      signedPlnFmt,
+      dateStr,
+      lang
+    });
+  }
 
   // 18. Wewnętrzne
-  renderInternalTransfersSheet(wb, nextSheetName(sheetNames[tabIdx++]), {
-    year: yr,
-    transfers,
-    plnFmt,
-    dateStr,
-    lang
-  });
+  if (hasSheet('INTERNAL_TRANSFERS')) {
+    renderInternalTransfersSheet(wb, sheetNameFor('INTERNAL_TRANSFERS'), {
+      year: yr,
+      transfers,
+      plnFmt,
+      dateStr,
+      lang
+    });
+  }
 
   // 19. Lokaty
-  renderDepositsSheet(wb, nextSheetName(sheetNames[tabIdx++]), {
-    year: yr,
-    deposits,
-    defaultInterestCode: budget.depositsInterestBudgetLineCode || '',
-    effectiveEurRate: effectiveNbpRate,
-    plnFmt,
-    dateStr,
-    cutoffIso,
-    lang
-  });
+  if (hasSheet('TERM_DEPOSITS')) {
+    renderDepositsSheet(wb, sheetNameFor('TERM_DEPOSITS'), {
+      year: yr,
+      deposits,
+      defaultInterestCode: budget.depositsInterestBudgetLineCode || '',
+      effectiveEurRate: effectiveNbpRate,
+      plnFmt,
+      dateStr,
+      cutoffIso,
+      lang
+    });
+  }
 
   const buffer = await finalizeWorkbookBuffer(wb);
   const filename = `cashflow_${yr}_${rawAsOfDate}_${lang}.xlsx`;

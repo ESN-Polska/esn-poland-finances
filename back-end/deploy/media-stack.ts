@@ -40,16 +40,125 @@ export class MediaStack extends cdk.Stack {
           maxAge: 3000
         }
       ],
+      versioned: true,
       removalPolicy: RemovalPolicy.RETAIN,
       lifecycleRules: [
-        { prefix: 'downloads/', expiration: cdk.Duration.days(1) },
         {
-          prefix: 'documents/',
-          transitions: [{ storageClass: S3.StorageClass.INFREQUENT_ACCESS, transitionAfter: cdk.Duration.days(180) }]
+          id: 'abort-incomplete-mpu',
+          abortIncompleteMultipartUploadAfter: cdk.Duration.days(7)
         },
         {
-          prefix: 'receipts/',
-          transitions: [{ storageClass: S3.StorageClass.INFREQUENT_ACCESS, transitionAfter: cdk.Duration.days(180) }]
+          id: 'downloads-expiration',
+          prefix: 'downloads/',
+          expiration: cdk.Duration.days(1),
+          noncurrentVersionExpiration: cdk.Duration.days(1)
+        },
+        {
+          id: 'downloads-delete-markers',
+          prefix: 'downloads/',
+          expiredObjectDeleteMarker: true
+        },
+        {
+          id: 'ocr-cache-noncurrent',
+          prefix: 'ocr-cache/',
+          noncurrentVersionExpiration: cdk.Duration.days(7)
+        },
+        {
+          id: 'ocr-cache-delete-markers',
+          prefix: 'ocr-cache/',
+          expiredObjectDeleteMarker: true
+        },
+        {
+          id: 'documents-prod-lifecycle',
+          prefix: 'documents/prod/',
+          transitions: [
+            {
+              storageClass: S3.StorageClass.INFREQUENT_ACCESS,
+              transitionAfter: cdk.Duration.days(180)
+            }
+          ],
+          noncurrentVersionExpiration: cdk.Duration.days(180)
+        },
+        {
+          id: 'documents-prod-delete-markers',
+          prefix: 'documents/prod/',
+          expiredObjectDeleteMarker: true
+        },
+        {
+          id: 'receipts-prod-lifecycle',
+          prefix: 'receipts/prod/',
+          transitions: [
+            {
+              storageClass: S3.StorageClass.INFREQUENT_ACCESS,
+              transitionAfter: cdk.Duration.days(180)
+            }
+          ],
+          noncurrentVersionExpiration: cdk.Duration.days(180)
+        },
+        {
+          id: 'receipts-prod-delete-markers',
+          prefix: 'receipts/prod/',
+          expiredObjectDeleteMarker: true
+        },
+        {
+          id: 'documents-dev-noncurrent',
+          prefix: 'documents/dev/',
+          noncurrentVersionExpiration: cdk.Duration.days(30)
+        },
+        {
+          id: 'documents-dev-delete-markers',
+          prefix: 'documents/dev/',
+          expiredObjectDeleteMarker: true
+        },
+        {
+          id: 'receipts-dev-noncurrent',
+          prefix: 'receipts/dev/',
+          noncurrentVersionExpiration: cdk.Duration.days(30)
+        },
+        {
+          id: 'receipts-dev-delete-markers',
+          prefix: 'receipts/dev/',
+          expiredObjectDeleteMarker: true
+        },
+        {
+          id: 'assets-noncurrent',
+          prefix: 'assets/',
+          noncurrentVersionExpiration: cdk.Duration.days(90)
+        },
+        {
+          id: 'assets-delete-markers',
+          prefix: 'assets/',
+          expiredObjectDeleteMarker: true
+        },
+        {
+          id: 'images-noncurrent',
+          prefix: 'images/',
+          noncurrentVersionExpiration: cdk.Duration.days(90)
+        },
+        {
+          id: 'images-delete-markers',
+          prefix: 'images/',
+          expiredObjectDeleteMarker: true
+        },
+        {
+          id: 'avatars-noncurrent',
+          prefix: 'avatars/',
+          noncurrentVersionExpiration: cdk.Duration.days(90)
+        },
+        {
+          id: 'avatars-delete-markers',
+          prefix: 'avatars/',
+          expiredObjectDeleteMarker: true
+        },
+        {
+          id: 'public-documents-noncurrent',
+          prefix: 'public-documents/',
+          noncurrentVersionExpiration: cdk.Duration.days(90)
+        },
+        {
+          id: 'public-documents-delete-markers',
+          prefix: 'public-documents/',
+          expiredObjectDeleteMarker: true
         }
       ]
     });
