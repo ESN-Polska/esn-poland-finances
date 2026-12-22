@@ -17,7 +17,7 @@ flowchart LR
   APIGW --> AuthFn["Lambda: auth (Authorizer)"]
   APIGW --> Handlers["Resource Lambdas (Node.js 22 ARM64)"]
 
-  Handlers --> DDB["Amazon DynamoDB (11 Tables, Pay-Per-Request)"]
+  Handlers --> DDB["Amazon DynamoDB (12 Tables, Pay-Per-Request)"]
   Handlers --> S3_Media["S3 Media Bucket (Private + Public Prefixes)"]
   Handlers --> SSM["SSM Parameter Store + KMS (KsefSecretsKey)"]
   Handlers --> SES["Amazon SES (SESStack)"]
@@ -26,7 +26,7 @@ flowchart LR
 
   EB_Ksef["EventBridge (30 min)"] --> KsefSync["Lambda: ksefSync"]
   EB_Contrib["EventBridge (1 day)"] --> RefreshContrib["Lambda: refreshContributors"]
-  EB_Sweep["EventBridge (Weekly Sun 02:00 UTC)"] --> CleanupOrphans["Lambda: cleanupOrphanMedia"]
+  EB_Sweep["EventBridge (Weekly Sun 01:00 UTC)"] --> CleanupOrphans["Lambda: cleanupOrphanMedia"]
   SES -->|"Bounce/Complaint SNS"| SesNotif["Lambda: sesNotifications"]
   S3_Media -->|"Public Prefixes Only"| CF_Media["CloudFront CDN (MediaStack)"]
 ```
@@ -42,12 +42,12 @@ All stacks are defined in [`back-end/deploy/main.ts`](../back-end/deploy/main.ts
 | :--- | :--- | :--- |
 | `esn-poland-finances-ses` | [`ses-stack.ts`](../back-end/deploy/ses-stack.ts) | Verifies the SES domain identity (`esn-poland.link`) and provisions the SNS topic for bounce/complaint notifications. |
 | `esn-poland-finances-api-domain` | [`api-domain-stack.ts`](../back-end/deploy/api-domain-stack.ts) | Creates the regional ACM certificate and custom API Gateway v2 domain (`api.finances.esn-poland.link`) with Route53 A-record. |
-| `esn-poland-finances-media` | [`media-stack.ts`](../back-end/deploy/media-stack.ts) | Provisions `esn-poland-finances-media` S3 bucket (`BLOCK_ALL` public access, `RETAIN` policy) and CloudFront CDN (`media.finances.esn-poland.link`). |
+| `esn-poland-finances-media` | [`media-stack.ts`](../back-end/deploy/media-stack.ts) | Provisions `esn-poland-finances-media` S3 bucket (`BLOCK_ALL` public access, `versioned: true`, `RETAIN` policy, per-prefix lifecycle rules) and CloudFront CDN (`media.finances.esn-poland.link`). |
 
 ### Per-Stage Stacks (`--context stage=dev|prod`)
 | Stack ID Pattern | Source | Responsibility |
 | :--- | :--- | :--- |
-| `esn-poland-finances-<stage>-api` | [`api-stack.ts`](../back-end/deploy/api-stack.ts) | DynamoDB tables, HTTP API Gateway v2, Lambda authorizer, per-resource Lambda functions, KMS CMK for KSeF, IAM least-privilege policies, EventBridge schedules, and SES template S3 deployment. |
+| `esn-poland-finances-<stage>-api` | [`api-stack.ts`](../back-end/deploy/api-stack.ts) | DynamoDB tables (`deletionProtection` on `prod`), AWS Backup plan/vault + SNS alerts (`prod` only), HTTP API Gateway v2, Lambda authorizer, per-resource Lambda functions, KMS CMK for KSeF, IAM least-privilege policies, EventBridge schedules, and SES template S3 deployment. |
 | `esn-poland-finances-<stage>-front-end` | [`front-end-stack.ts`](../back-end/deploy/front-end-stack.ts) | Private S3 bucket (`esn-poland-finances-<stage>-front-end`), CloudFront distribution with SPA 403/404 -> `/index.html` fallback, security response headers, and Route53 DNS records. |
 
 ---
@@ -59,7 +59,7 @@ Each logical resource maps to a dedicated Node.js 22 (`ARM_64`) Lambda bundled w
 - `auth`: `256 MB`, `30s` — HTTP API simple Lambda authorizer (`$request.header.Authorization`, `resultsCacheTtl: 0s`), fail-closed against `configurations` and `users` DynamoDB tables.
 - `ksef`, `ksefSync`: `1024 MB`, `5 min` timeout — KSeF v2 API sync, XAdES XML signing, XML parsing, and PDF generation; granted access to `KsefSecretsKey` (KMS) and `/esn-poland-finances/<stage>/ksef/*` SSM parameters.
 - `accountingDocuments`: `512 MB`, `60s` timeout — granted AWS Textract permissions (`DetectDocumentText`, `StartDocumentTextDetection`, `GetDocumentTextDetection`).
-- `cleanupOrphanMedia`: `512 MB`, `2 min` timeout — weekly Sunday `02:00 UTC` (~`03:00 CET`) sweep that removes unreferenced stage objects (`documents/`, `receipts/`, `ocr-cache/`) older than 24h after scanning all DynamoDB reference tables.
+- `cleanupOrphanMedia`: `512 MB`, `2 min` timeout — weekly Sunday `01:00 UTC` (~`02:00 CET` / `03:00 CEST`) sweep that removes unreferenced stage objects (`documents/`, `receipts/`, `ocr-cache/`) older than 24h after scanning all DynamoDB reference tables.
 
 All other Lambdas are explicitly denied access to KSeF SSM parameters via an inline `DenyKsefSsmAccess` IAM policy.
 
@@ -85,13 +85,19 @@ All other Lambdas are explicitly denied access to KSeF SSM parameters via an inl
 | `cashflow_transactions` | `id` (S) | `byYear` | Imported PLN/EUR bank transactions, settlements, direct budget coding |
 | `fiscal_reports` | `id` (S) | `byYear` | Monthly/daily fiscal cash register reports |
 | `financial_subledgers` | `id` (S) | `byYearType`, `bySubledgerType` | Sub-budgets/meetings, advances, delegations, section sub-accounts, section profiles, internal transfers, term deposits, compensations, KSeF sync state |
+| `audit_logs` | `PK` (S), `SK` (S) | `byCategory`, `byEntity`, TTL: `expiresAt` | Append-only audit, security, and system logs |
 
-*(Full table names follow `<project>-<stage>-<table>`.)*
+*(Full table names follow `<project>-<stage>-<table>`. On `prod`, all 12 tables enforce `deletionProtection: true`, `RemovalPolicy.RETAIN`, and automated AWS Backup snapshots stored in `esn-poland-finances-prod-ddb-vault` without Vault Lock (all schedules in UTC): weekly Sun `02:00 UTC` retained for 35 days, monthly 1st `03:00 UTC` retained for 365 days, and yearly Jan 1st `04:00 UTC` moved to cold storage after 90 days and retained for 1825 days / 5 years. Failure/expiry alerts are published to SNS topic `BackupAlertsTopic` (`esn-poland-finances-prod-backup-alerts`).)*
 
 ### Amazon S3 (`esn-poland-finances-media`)
 - **Public via CloudFront OAI (`media.finances.esn-poland.link`)**: `images/*`, `assets/*` (SES `.hbs` templates deployed from `back-end/assets/`), `avatars/*`, `public-documents/*`.
 - **Private (blocked from CloudFront, served only via short-lived presigned URLs from `media` / domain handlers)**: `documents/<stage>/*`, `receipts/<stage>/*`, `ocr-cache/documents/<stage>/*`, `ocr-cache/receipts/<stage>/*`.
-- **Lifecycle rules**: `downloads/` expires after 1 day; `documents/` and `receipts/` transition to `INFREQUENT_ACCESS` after 180 days.
+- **Versioning & Lifecycle rules**: `versioned: true` with `abortIncompleteMultipartUploadAfter` set to 7 days and `expiredObjectDeleteMarker: true` per managed prefix:
+  - `downloads/`: current and noncurrent versions expire after 1 day.
+  - `ocr-cache/`: noncurrent versions expire after 7 days.
+  - `documents/prod/` and `receipts/prod/`: transition to `INFREQUENT_ACCESS` after 180 days; noncurrent versions expire after 180 days.
+  - `documents/dev/` and `receipts/dev/`: noncurrent versions expire after 30 days.
+  - `assets/`, `images/`, `avatars/`, `public-documents/`: noncurrent versions expire after 90 days.
 - **CORS (`MediaStack`)**: Because the media bucket is shared across `dev` and `prod`, `allowedOrigins` always includes `https://finances.esn-poland.link`, `https://dev.finances.esn-poland.link`, `https://finances.esn.pl`, `http://localhost:8100`, and `http://localhost:4200`.
 
 ---
@@ -131,5 +137,5 @@ sequenceDiagram
 ### S3 Attachment Cleanup & Safety Guarantees (`attachmentCleanup.ts`)
 1. **Mutation / Deletion Diff Cleanup**: Deleting or editing records with attachments in `accountingDocuments`, `documentInbox` (`DELETE /document-inbox/{id}?deleteAttachment=true`), `financialSubledgers` (delegations, compensations, monthly `reconciliation` statements), `fiscalReports`, `requests`, or `configurations` (`closedYears`) computes removed/replaced S3 keys via `cleanupRemovedAttachmentsFromS3` and deletes unreferenced private files plus their `ocr-cache/` JSON files.
 2. **Unsaved Form Session Cleanup (`DELETE /media?s3Key=...`)**: Front-end editors (`SessionUploadTracker`) delete newly uploaded, unpersisted keys when removed before saving, on modal/drawer dismissal, or via `keepalive` fetch on `pagehide` (preserving local request drafts in `localStorage`).
-3. **Weekly Scheduled Orphan Sweep (`cleanupOrphanMedia`)**: Runs every Sunday at `02:00 UTC` (~`03:00 CET`) across `documents/<stage>/`, `receipts/<stage>/`, and `ocr-cache/` for objects older than `24h`.
+3. **Weekly Scheduled Orphan Sweep (`cleanupOrphanMedia`)**: Runs every Sunday at `01:00 UTC` (~`02:00 CET` / `03:00 CEST`) across `documents/<stage>/`, `receipts/<stage>/`, and `ocr-cache/` for objects older than `24h`.
 4. **Reference Guard & Fail-Safe**: Before any `s3:DeleteObject`, `attachmentCleanup.ts` checks all 6 DynamoDB tables (`accounting_documents` including `ksefXmlS3Key`, `document_inbox`, `financial_requests`, `financial_subledgers`, `fiscal_reports`, and all URLs/paths inside `configurations`, including `Konfiguracja > Zasoby`). If any reference table scan fails, cleanup aborts without deleting objects. Public CDN prefixes (`public-documents/`, `images/`, `avatars/`, `assets/`) are intentionally excluded from the sweep.

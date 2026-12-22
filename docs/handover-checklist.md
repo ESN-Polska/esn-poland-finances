@@ -14,6 +14,7 @@ For technical commands, SSM parameter details, and troubleshooting steps, see th
 - [ ] Verify SSM Parameter Store secrets exist and are up to date for both `dev` and `prod`:
   - `/esn-poland-finances/<stage>/auth` (JWT signing secret)
   - `/esn-poland-finances/<stage>/oauth/client_id` & `client_secret`
+- [ ] Verify automated backups in `esn-poland-finances-prod-ddb-vault` (AWS Backup, `eu-central-1`) are completing cleanly and update email subscription(s) on SNS topic `esn-poland-finances-prod-backup-alerts` for the incoming IT/Treasurer contact.
 - [ ] Confirm GitHub repository write/admin access and run local baseline checks:
   - Back-end (`back-end/`): `npm run typecheck`, `npm run lint`, `npm test`, `npm run validate:swagger`
   - Front-end (`front-end/`): `npm run typecheck`, `npm run lint`, `npm run build`
@@ -46,3 +47,4 @@ For technical commands, SSM parameter details, and troubleshooting steps, see th
 - [ ] Review open `AdvanceRecord` and `DelegationRecord` entries pending settlement, as well as active `TermDeposit` records carried forward across years.
 - [ ] Verify local section sub-accounts (`SectionSubAccount` / `SectionProfileRecord`) have current `esnAccountsSectionCode` and section/university NIP mappings.
 - [ ] Review versioned financial rules in the **Rules** tab and bilingual email templates (`TEMPLATES` in Configurations / `back-end/assets/*.hbs`).
+- [ ] Export and store outside AWS the annual archival bundle: `cashflow_<year>.xlsx` and the Documents ZIP archive with **`includeKsefXml`** enabled.
