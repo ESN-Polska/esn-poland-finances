@@ -599,7 +599,18 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     const rows = this.filteredAdvances;
     const activeFilters: FinancesExportFilterChip[] = [];
     if (this.searchQuery.trim()) activeFilters.push({ label: this.translate.instant('COMMON.SEARCH'), value: this.searchQuery.trim() });
-    if (this.statusFilter !== 'ALL') activeFilters.push({ label: this.translate.instant('COMMON.STATUS'), value: this.statusFilter });
+    const statusFilterLabels: Record<Exclude<AdvanceStatusFilter, 'ALL'>, string> = {
+      UNSETTLED: 'FINANCES.ADVANCES.FILTER_UNSETTLED',
+      OPEN: 'FINANCES.ADVANCES.STATUS_OPEN',
+      PARTIALLY_SETTLED: 'COMMON.PARTIAL',
+      SETTLED: 'FINANCES.ADVANCES.STATUS_SETTLED'
+    };
+    if (this.statusFilter !== 'ALL') {
+      activeFilters.push({
+        label: this.translate.instant('COMMON.STATUS'),
+        value: this.translate.instant(statusFilterLabels[this.statusFilter])
+      });
+    }
     const normalizedAmountFrom = normalizeAmountFilterParam(this.amountFrom);
     const normalizedAmountTo = normalizeAmountFilterParam(this.amountTo);
     if (normalizedAmountFrom) activeFilters.push({ label: this.translate.instant('FINANCES.AMOUNT_FROM'), value: normalizedAmountFrom });
@@ -609,6 +620,11 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     const numberFormatMode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
     const calcAsLabel = this.translate.instant('REQUESTS.FIELDS.CALCULATED_AS');
     const isEur = (a: AdvanceRecord) => (a.currency || 'PLN').toUpperCase() === 'EUR';
+    const getStatusLabel = (a: AdvanceRecord): string => {
+      if (a.status === 'SETTLED') return this.translate.instant('FINANCES.ADVANCES.STATUS_SETTLED');
+      if (a.status === 'PARTIALLY_SETTLED') return this.translate.instant('COMMON.PARTIAL');
+      return this.translate.instant('FINANCES.ADVANCES.STATUS_OPEN');
+    };
 
     const opts = {
       title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.ADVANCES')} (${year})`,
@@ -684,8 +700,9 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
           subValue: (a: AdvanceRecord) => (isEur(a) ? `${calcAsLabel} ${formatExportAmount(this.getAdvanceRemainingPln(a), 'PLN', numberLocale, numberFormatMode)}` : ''),
           isNumeric: true
         },
+        { header: this.translate.instant('FINANCES.ADVANCES.FIELD_SETTLED_DATE'), value: (a: AdvanceRecord) => (a.settledDate || '').substring(0, 10) },
         { header: this.translate.instant('COMMON.CURRENCY'), value: (a: AdvanceRecord) => (a.currency || 'PLN').toUpperCase() },
-        { header: this.translate.instant('COMMON.STATUS'), value: (a: AdvanceRecord) => Boolean(a.isSettled) }
+        { header: this.translate.instant('COMMON.STATUS'), value: (a: AdvanceRecord) => getStatusLabel(a) }
       ]
     };
 
