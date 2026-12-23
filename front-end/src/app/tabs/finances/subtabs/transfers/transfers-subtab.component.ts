@@ -653,6 +653,13 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
+  jumpToCode(code?: string, event?: Event): void {
+    event?.stopPropagation();
+    const clean = (code || '').trim();
+    if (!clean) return;
+    this.navService.jumpToBudgetLine(clean, this.stateService.activeYear);
+  }
+
   async deleteTransfer(t: InternalTransfer, event?: MouseEvent): Promise<void> {
     if (event) event.stopPropagation();
     if (!this.canEdit || this.isArchived) return;

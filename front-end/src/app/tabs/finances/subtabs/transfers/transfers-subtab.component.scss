@@ -388,17 +388,44 @@
   font-family: monospace;
   font-weight: 700;
   font-size: 0.82rem;
+  line-height: 1.25;
   padding: 3px 8px;
   border-radius: 6px;
+  border: 1px solid transparent;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+
+  &.clickable:not(:disabled) {
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: 2px solid var(--ion-color-primary, #2e3192);
+      outline-offset: 2px;
+    }
+  }
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.7;
+  }
 
   &.fromPill {
     background: rgba(239, 68, 68, 0.1);
     color: #dc2626;
+
+    &.clickable:not(:disabled):hover {
+      background: rgba(239, 68, 68, 0.18);
+      border-color: rgba(220, 38, 38, 0.35);
+    }
   }
 
   &.toPill {
     background: rgba(34, 197, 94, 0.12);
     color: #16a34a;
+
+    &.clickable:not(:disabled):hover {
+      background: rgba(34, 197, 94, 0.2);
+      border-color: rgba(22, 163, 74, 0.35);
+    }
   }
 }
 
@@ -506,11 +533,21 @@ body.dark {
     &.fromPill {
       background: rgba(239, 68, 68, 0.18);
       color: #f87171;
+
+      &.clickable:not(:disabled):hover {
+        background: rgba(239, 68, 68, 0.28);
+        border-color: rgba(248, 113, 113, 0.45);
+      }
     }
 
     &.toPill {
       background: rgba(34, 197, 94, 0.18);
       color: #4ade80;
+
+      &.clickable:not(:disabled):hover {
+        background: rgba(34, 197, 94, 0.28);
+        border-color: rgba(74, 222, 128, 0.45);
+      }
     }
   }
 }

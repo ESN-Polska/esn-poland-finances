@@ -232,10 +232,24 @@
               <td class="colIndex">{{ sortOrder === 'asc' ? ((currentPage - 1) * pageSize + i + 1) : (totalItems - ((currentPage - 1) * pageSize + i)) }}</td>
               <td style="font-weight: 700; white-space: nowrap">{{ t.date | appDate }}</td>
               <td>
-                <span class="codePill fromPill">{{ t.fromBudgetCode }}</span>
+                <button
+                  type="button"
+                  class="codePill fromPill clickable"
+                  (click)="jumpToCode(t.fromBudgetCode, $event)"
+                  [disabled]="!t.fromBudgetCode"
+                >
+                  {{ t.fromBudgetCode || '-' }}
+                </button>
               </td>
               <td>
-                <span class="codePill toPill">{{ t.toBudgetCode }}</span>
+                <button
+                  type="button"
+                  class="codePill toPill clickable"
+                  (click)="jumpToCode(t.toBudgetCode, $event)"
+                  [disabled]="!t.toBudgetCode"
+                >
+                  {{ t.toBudgetCode || '-' }}
+                </button>
               </td>
               <td style="text-align: right; font-weight: 800; font-size: 0.95rem; white-space: nowrap">
                 {{ t.amount | financeNumber:{ currency: 'PLN' } }}
