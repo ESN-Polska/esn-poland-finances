@@ -373,6 +373,18 @@
               <span class="cell-lbl">{{ 'COMMON.EXPLANATION_BUDGET' | translate }}</span>
               <span class="cell-val preserve-text">{{ request.explanationAndBudget }}</span>
             </div>
+            <div class="info-cell full-width" *ngIf="request.advanceAttachments && request.advanceAttachments.length > 0">
+              <span class="cell-lbl">{{ 'REQUESTS.ADVANCE_ATTACHMENTS_LABEL' | translate }} ({{ request.advanceAttachments.length }})</span>
+              <div class="attachments-list mt-1">
+                <a class="attachment-item" *ngFor="let att of request.advanceAttachments" (click)="openAttachment(att)" style="text-decoration: none; color: inherit; cursor: pointer;">
+                  <ion-icon name="document-attach-outline"></ion-icon>
+                  <div class="att-meta">
+                    <span class="att-name">{{ att.fileName }}</span>
+                    <span class="att-sub">{{ (att.fileSize / 1024) | number:'1.0-1' }} KB</span>
+                  </div>
+                </a>
+              </div>
+            </div>
           </div>
         </div>
 

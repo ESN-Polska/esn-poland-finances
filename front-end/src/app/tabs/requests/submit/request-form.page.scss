@@ -1274,6 +1274,13 @@
   }
 }
 
+.attachmentHint {
+  font-size: 0.8rem;
+  color: var(--text-medium);
+  margin: -2px 0 8px 0;
+  line-height: 1.35;
+}
+
 .inlineAddBtn {
   background: transparent;
   border: none;

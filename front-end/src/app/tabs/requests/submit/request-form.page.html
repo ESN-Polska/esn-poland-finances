@@ -756,6 +756,43 @@
             {{ 'REQUESTS.VALIDATION.EXPLANATION_REQUIRED' | translate }}
           </span>
         </div>
+
+        <!-- Optional Supporting Attachments -->
+        <div class="formGroup mt-4">
+          <div class="cardHeaderRow">
+            <label class="inputLabel">{{ 'REQUESTS.FIELDS.ADVANCE_ATTACHMENTS' | translate }}</label>
+            <button type="button" class="inlineAddBtn" (click)="advanceFilesInput.click()">
+              <ion-icon name="add-circle-outline"></ion-icon>
+              {{ 'REQUESTS.ADD_ATTACHMENT_FILE' | translate }}
+            </button>
+          </div>
+          <p class="attachmentHint">{{ 'REQUESTS.ADVANCE_ATTACHMENTS_HINT' | translate }}</p>
+          <input
+            type="file"
+            multiple
+            class="hiddenFileInput"
+            #advanceFilesInput
+            (change)="onMultipleFilesSelected($event, 'advanceAttachments')"
+            accept=".pdf,.xlsx,.xls,.docx,.doc,.png,.jpg,.jpeg,.csv"
+          />
+          <div class="multiFilesList" *ngIf="request.advanceAttachments && request.advanceAttachments.length > 0">
+            <div class="fileAttachedRow" *ngFor="let att of request.advanceAttachments; let ai = index">
+              <ion-icon [name]="getAttachmentIcon(att)" class="docIcon"></ion-icon>
+              <span class="attachedName">{{ att.fileName }}</span>
+              <button type="button" class="removeFileBtn" (click)="removeMultipleFile('advanceAttachments', ai)">
+                <ion-icon name="close-circle"></ion-icon>
+              </button>
+            </div>
+          </div>
+          <div
+            *ngIf="!request.advanceAttachments || request.advanceAttachments.length === 0"
+            class="uploadPlaceholder"
+            (click)="advanceFilesInput.click()"
+          >
+            <ion-icon name="cloud-upload-outline"></ion-icon>
+            <span>{{ 'REQUESTS.UPLOAD_ADVANCE_ATTACHMENTS' | translate }}</span>
+          </div>
+        </div>
       </div>
 
       <!-- Type D: Delegation Settlement -->

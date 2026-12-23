@@ -12,6 +12,7 @@ import {
   resolveFieldPresetLabel
 } from '@models/configurations.model';
 import {
+  AttachmentFile,
   Currency,
   FinancialRequest,
   FinancialRequestType,
@@ -120,7 +121,8 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
     iban: '',
     swiftBic: '',
     additionalRemarks: '',
-    ticketAttachments: []
+    ticketAttachments: [],
+    advanceAttachments: []
   };
 
   constructor(
@@ -441,7 +443,8 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
       _draftUserId: user?.userId?.toLowerCase() || '',
       _bankAccountType: this.bankAccountType,
       _eurBankAccountType: this.eurBankAccountType,
-      ticketAttachments: [] // Do not serialize files
+      ticketAttachments: [], // Do not serialize files
+      advanceAttachments: [] // Do not serialize files
     };
 
     if (draft.documents) {
@@ -484,7 +487,8 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
         ...doc,
         currency: (doc.originalCurrency ? doc.originalCurrency : doc.currency) as any
       })) : [],
-      ticketAttachments: existing.ticketAttachments ? [...existing.ticketAttachments] : []
+      ticketAttachments: existing.ticketAttachments ? [...existing.ticketAttachments] : [],
+      advanceAttachments: existing.advanceAttachments ? [...existing.advanceAttachments] : []
     };
 
     if (!this.request.country) {
@@ -1187,6 +1191,7 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
           this.request.country = user?.country || '';
           this.updateCountryFromSection();
           this.request.ticketAttachments = [];
+          this.request.advanceAttachments = [];
           if (this.request.documents) {
              this.request.documents.forEach(d => delete d.attachment);
           }
@@ -1264,7 +1269,8 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
       ibanEUR: '',
       swiftBicEUR: '',
       additionalRemarks: '',
-      ticketAttachments: []
+      ticketAttachments: [],
+      advanceAttachments: []
     };
 
     this.applyProfileBankDefaults(defaultBank, true);
@@ -1967,7 +1973,21 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
     }
   }
 
-  public async onMultipleFilesSelected(event: any, field: 'ticketAttachments'): Promise<void> {
+  public readonly ALLOWED_ADVANCE_EXTENSIONS = ['pdf', 'xlsx', 'xls', 'docx', 'doc', 'png', 'jpg', 'jpeg', 'csv'];
+
+  public getAttachmentIcon(attachment?: Partial<AttachmentFile>): string {
+    const mime = String(attachment?.contentType || '').toLowerCase();
+    const name = String(attachment?.fileName || '').toLowerCase();
+    if (mime.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/.test(name)) {
+      return 'image-outline';
+    }
+    if (mime === 'application/pdf' || /\.(pdf|docx?|xlsx?|csv)$/.test(name)) {
+      return 'document-text-outline';
+    }
+    return 'document-attach-outline';
+  }
+
+  public async onMultipleFilesSelected(event: any, field: 'ticketAttachments' | 'advanceAttachments'): Promise<void> {
     const files: FileList = event.target?.files;
     if (!files || files.length === 0) return;
 
@@ -1979,6 +1999,15 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
     try {
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
+        if (field === 'advanceAttachments') {
+          const ext = (file.name.split('.').pop() || '').toLowerCase();
+          if (!this.ALLOWED_ADVANCE_EXTENSIONS.includes(ext)) {
+            this.showToast('REQUESTS.VALIDATION.UNSUPPORTED_FILE_TYPE', 'warning', {
+              types: this.ALLOWED_ADVANCE_EXTENSIONS.map(e => `.${e}`).join(', ')
+            });
+            continue;
+          }
+        }
         if (file.size > this.MAX_FILE_SIZE) {
           this.showToast('REQUESTS.VALIDATION.FILE_TOO_LARGE', 'warning', { max: `${this.MAX_FILE_SIZE_MB}MB` });
           continue;
@@ -2000,11 +2029,14 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
       const msg = e?.error?.message || e?.message;
       this.showToast(msg || 'REQUESTS.VALIDATION.UPLOAD_FAILED', 'danger');
     } finally {
+      if (event?.target) {
+        event.target.value = '';
+      }
       loading.dismiss();
     }
   }
 
-  public removeMultipleFile(field: 'ticketAttachments', index: number): void {
+  public removeMultipleFile(field: 'ticketAttachments' | 'advanceAttachments', index: number): void {
     if (this.request[field]) {
       const [removed] = this.request[field]!.splice(index, 1);
       this.uploadTracker.release(removed?.s3Key);
@@ -2094,6 +2126,7 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
       const savedKeys: Array<string | undefined> = [
         saved.delegationFormAttachment?.s3Key,
         ...(saved.ticketAttachments || []).map((a) => a?.s3Key),
+        ...(saved.advanceAttachments || []).map((a) => a?.s3Key),
         ...(saved.otherReceipts || []).map((a) => a?.s3Key),
         saved.paymentConfirmationAttachment?.s3Key,
         ...(saved.paymentConfirmationAttachments || []).map((a) => a?.s3Key)
