@@ -357,8 +357,9 @@ ${POPPINS_EMBED_FONT_FACE_CSS}
       font-weight: 600;
     }
     .kpis-grid {
-      display: flex;
+      display: inline-flex;
       flex-wrap: wrap;
+      max-width: 100%;
       gap: 0;
       border: 1px solid #d9d9d9;
       background: #fafafa;
