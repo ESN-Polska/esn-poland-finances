@@ -28,6 +28,7 @@ import {
 import { getAuthenticatedUser } from '../services/controllerAuth';
 import { getDdbRecordOrNull, isDdbNotFoundError, toPlainObject } from '../utils/ddbHelpers';
 import { logEntityChange, writeAuditLog } from '../services/auditLogService';
+import { logSesEmailSent } from '../services/sesEmailLogger';
 import { getWarsawTodayIso, resolveNbpEurRatesForDates } from '../services/nbpExchangeRate';
 import { signS3GetUrl } from '../services/s3SignedUrls';
 import {
@@ -448,8 +449,8 @@ class RequestsHandler extends ResourceController {
     }
 
     if (request.status === 'SUBMITTED') {
-      await this.sendRequestNotificationEmail(request, 'SUBMITTED', 'Initial submission');
-      await this.sendManagerNewRequestNotifications(request);
+      await this.sendRequestNotificationEmail(request, 'SUBMITTED', 'Initial submission', user);
+      await this.sendManagerNewRequestNotifications(request, user);
     }
 
     await writeAuditLog(ddb, {
@@ -883,10 +884,11 @@ class RequestsHandler extends ResourceController {
       await this.sendRequestNotificationEmail(
         updated,
         finalStatus,
-        emailComment
+        emailComment,
+        user
       );
       if (finalStatus === 'SUBMITTED') {
-        await this.sendManagerNewRequestNotifications(updated);
+        await this.sendManagerNewRequestNotifications(updated, user);
       }
     }
 
@@ -1525,7 +1527,8 @@ class RequestsHandler extends ResourceController {
   private async sendRequestNotificationEmail(
     request: FinancialRequest,
     targetStatus: string,
-    comment?: string
+    comment?: string,
+    actor?: User
   ): Promise<void> {
     if (targetStatus === 'DRAFT' || targetStatus === 'IN_REVIEW') return;
 
@@ -1739,6 +1742,24 @@ class RequestsHandler extends ResourceController {
               }
             }
           }));
+          await logSesEmailSent({
+            ddb,
+            stage: STAGE,
+            toAddresses: [recipientEmail],
+            replyToAddresses: replyTo,
+            templateName,
+            subject: emailSubject,
+            html: renderedHtml,
+            attachments: emailAttachments?.map((a) => a.filename),
+            actor,
+            entityType: 'REQUEST',
+            entityId: request.requestId,
+            entityLabel: `${request.requestId} (${request.requestType})`,
+            action: `SES_REQUEST_${targetStatus}`,
+            status: 'SENT',
+            event: this.event,
+            logsConfig: this.configurations?.logsConfig
+          });
           return;
         } catch (threadSendErr) {
           this.logger.error('Failed to send threaded email via SESv2, falling back to standard template send', threadSendErr);
@@ -1768,6 +1789,24 @@ class RequestsHandler extends ResourceController {
           }, {
             ...SES_CONFIG,
             sourceName: senderName
+          });
+          await logSesEmailSent({
+            ddb,
+            stage: STAGE,
+            toAddresses: [recipientEmail],
+            replyToAddresses: replyTo,
+            templateName,
+            subject: renderedSubject,
+            html: renderedHtml,
+            attachments: emailAttachments?.map((a) => a.filename),
+            actor,
+            entityType: 'REQUEST',
+            entityId: request.requestId,
+            entityLabel: `${request.requestId} (${request.requestType})`,
+            action: `SES_REQUEST_${targetStatus}`,
+            status: 'SENT',
+            event: this.event,
+            logsConfig: this.configurations?.logsConfig
           });
           return;
         } catch (rawErr) {
@@ -1803,6 +1842,23 @@ class RequestsHandler extends ResourceController {
           throw err;
         }
       }
+      await logSesEmailSent({
+        ddb,
+        ses,
+        stage: STAGE,
+        toAddresses: [recipientEmail],
+        replyToAddresses: replyTo,
+        templateName,
+        templateData,
+        actor,
+        entityType: 'REQUEST',
+        entityId: request.requestId,
+        entityLabel: `${request.requestId} (${request.requestType})`,
+        action: `SES_REQUEST_${targetStatus}`,
+        status: 'SENT',
+        event: this.event,
+        logsConfig: this.configurations?.logsConfig
+      });
     } catch (err) {
       // Non-blocking error handling: log error but don't fail the request operation
       this.logger.error('Failed to send request update email notification', err, {
@@ -1813,7 +1869,7 @@ class RequestsHandler extends ResourceController {
     }
   }
 
-  private async sendManagerNewRequestNotifications(request: FinancialRequest): Promise<void> {
+  private async sendManagerNewRequestNotifications(request: FinancialRequest, actor?: User): Promise<void> {
     if (!DDB_TABLES.users) return;
 
     try {
@@ -1917,6 +1973,23 @@ class RequestsHandler extends ResourceController {
             requestId: request.requestId,
             reviewerEmail: reviewer.email,
             templateName
+          });
+          await logSesEmailSent({
+            ddb,
+            ses,
+            stage: STAGE,
+            toAddresses: [reviewer.email],
+            replyToAddresses: replyTo,
+            templateName,
+            templateData,
+            actor,
+            entityType: 'REQUEST',
+            entityId: request.requestId,
+            entityLabel: `${request.requestId} (${request.requestType})`,
+            action: 'SES_REQUEST_SUBMITTED_REVIEWER',
+            status: 'SENT',
+            event: this.event,
+            logsConfig: this.configurations?.logsConfig
           });
         } catch (err: any) {
           if (err?.name === 'NotFoundException' || err?.message?.includes('does not exist')) {

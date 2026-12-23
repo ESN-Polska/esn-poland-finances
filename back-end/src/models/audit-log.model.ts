@@ -68,6 +68,16 @@ export interface AuditLogFieldDiff {
   masked?: boolean;
 }
 
+export interface AuditLogEmailPreview {
+  to: string[];
+  replyTo?: string[];
+  subject: string;
+  templateName?: string;
+  html?: string;
+  truncated?: boolean;
+  attachments?: string[];
+}
+
 export interface AuditLogRecord {
   /** Partition key: `MONTH#YYYY-MM` */
   PK: string;
@@ -88,6 +98,7 @@ export interface AuditLogRecord {
   entityKey?: string;
   changes?: AuditLogFieldDiff[];
   metadata?: Record<string, unknown>;
+  emailPreview?: AuditLogEmailPreview;
   /** Simplified device/browser info without raw IP address */
   clientSummary?: string;
   requestId?: string;
@@ -119,6 +130,7 @@ export const AUDIT_LOG_MAX_DIFF_ENTRIES = 50;
 export const AUDIT_LOG_MAX_STRING_LENGTH = 300;
 export const AUDIT_LOG_MAX_DEPTH = 4;
 export const AUDIT_LOG_MAX_METADATA_BYTES = 8 * 1024;
+export const AUDIT_LOG_MAX_EMAIL_HTML_BYTES = 64 * 1024;
 export const AUDIT_LOG_DEFAULT_PAGE_LIMIT = 50;
 export const AUDIT_LOG_MAX_PAGE_LIMIT = 100;
 export const AUDIT_LOG_MAX_EXPORT_ROWS = 5000;
@@ -499,6 +511,45 @@ export function sanitizeMetadata(
   } catch {
     return { _truncated: true };
   }
+}
+
+export function sanitizeEmailPreview(
+  raw?: AuditLogEmailPreview | null
+): AuditLogEmailPreview | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const redactTokens = (str: string): string =>
+    str
+      .replace(/([?&]guestToken=)[^&"'\s<>)]+/gi, '$1[REDACTED]')
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+
+  const to = Array.isArray(raw.to)
+    ? raw.to.map((e) => String(e || '').trim()).filter(Boolean).slice(0, 20)
+    : [];
+  const replyTo = Array.isArray(raw.replyTo)
+    ? raw.replyTo.map((e) => String(e || '').trim()).filter(Boolean).slice(0, 10)
+    : undefined;
+  const attachments = Array.isArray(raw.attachments)
+    ? raw.attachments.map((n) => String(n || '').trim().slice(0, 160)).filter(Boolean).slice(0, 20)
+    : undefined;
+  const subject = truncateString(redactTokens(String(raw.subject || '').trim()), 300);
+  const templateName = raw.templateName ? String(raw.templateName).trim().slice(0, 160) : undefined;
+
+  let html = typeof raw.html === 'string' && raw.html.trim() ? redactTokens(raw.html) : undefined;
+  let truncated = Boolean(raw.truncated);
+  if (html && Buffer.byteLength(html, 'utf8') > AUDIT_LOG_MAX_EMAIL_HTML_BYTES) {
+    html = html.slice(0, AUDIT_LOG_MAX_EMAIL_HTML_BYTES);
+    truncated = true;
+  }
+
+  return {
+    to,
+    ...(replyTo?.length ? { replyTo } : {}),
+    subject,
+    ...(templateName ? { templateName } : {}),
+    ...(html ? { html } : {}),
+    ...(truncated ? { truncated: true } : {}),
+    ...(attachments?.length ? { attachments } : {})
+  };
 }
 
 export function escapeCsvFormulaCell(value: unknown): string {
