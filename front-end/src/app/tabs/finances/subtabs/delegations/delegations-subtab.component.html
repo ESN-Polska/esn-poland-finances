@@ -406,19 +406,33 @@
                 <span *ngIf="!del.delegationFormAttachment?.url && !del.delegationFormAttachment?.s3Key" class="mutedDash">—</span>
               </td>
               <td>
-                <button
-                  *ngIf="del.payoutTxId; else noLinkedTxTpl"
-                  type="button"
-                  class="linkedTxBtn"
-                  (click)="jumpToTransaction(del.payoutTxId, $event)"
-                  [title]="getLinkedTransaction(del.payoutTxId, del.payoutTxSummary)?.transferTitle || del.payoutTxId"
-                >
-                  <ion-icon name="swap-horizontal-outline"></ion-icon>
-                  <span *ngIf="getLinkedTransaction(del.payoutTxId, del.payoutTxSummary) as ltx; else rawTxIdTpl">
-                    {{ ltx.bookingDate | appDate }}<ng-container *ngIf="shouldShowLinkedTxAmount(del, ltx)"> ({{ ltx.amount | financeNumber:{ currency: ltx.currency || 'PLN' } }})</ng-container>
-                  </span>
-                  <ng-template #rawTxIdTpl>{{ del.payoutTxId | slice:0:12 }}...</ng-template>
-                </button>
+                <div class="linkedSettlementStack" *ngIf="(del.paymentOrigin === 'ADVANCE' && del.linkedAdvanceId) || del.payoutTxId; else noLinkedTxTpl">
+                  <button
+                    *ngIf="del.paymentOrigin === 'ADVANCE' && del.linkedAdvanceId"
+                    type="button"
+                    class="linkedAdvBtn"
+                    (click)="jumpToAdvance(del.linkedAdvanceId!, del.linkedAdvanceSummary?.year, $event)"
+                    [title]="del.linkedAdvanceSummary?.recipientName || del.linkedAdvanceId"
+                  >
+                    <ion-icon name="cash-outline"></ion-icon>
+                    <span>
+                      {{ 'FINANCES.DELEGATIONS.ADVANCE_LINK_PREFIX' | translate }} {{ del.linkedAdvanceSummary?.advanceNumber || (del.linkedAdvanceId | slice:0:8) }}
+                    </span>
+                  </button>
+                  <button
+                    *ngIf="del.payoutTxId"
+                    type="button"
+                    class="linkedTxBtn"
+                    (click)="jumpToTransaction(del.payoutTxId, $event)"
+                    [title]="getLinkedTransaction(del.payoutTxId, del.payoutTxSummary)?.transferTitle || del.payoutTxId"
+                  >
+                    <ion-icon name="swap-horizontal-outline"></ion-icon>
+                    <span *ngIf="getLinkedTransaction(del.payoutTxId, del.payoutTxSummary) as ltx; else rawTxIdTpl">
+                      {{ ltx.bookingDate | appDate }}<ng-container *ngIf="shouldShowLinkedTxAmount(del, ltx)"> ({{ ltx.amount | financeNumber:{ currency: ltx.currency || 'PLN' } }})</ng-container>
+                    </span>
+                    <ng-template #rawTxIdTpl>{{ del.payoutTxId | slice:0:12 }}...</ng-template>
+                  </button>
+                </div>
                 <ng-template #noLinkedTxTpl>
                   <span class="noTxText">{{ 'FINANCES.DELEGATIONS.NO_LINKED_TX' | translate }}</span>
                 </ng-template>

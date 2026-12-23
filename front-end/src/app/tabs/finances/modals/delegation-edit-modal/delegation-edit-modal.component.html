@@ -242,12 +242,12 @@
       </div>
     </div>
 
-    <!-- 4. Linked Bank Payout Transaction -->
+    <!-- 4. Payment Origin: Bank Payout Transaction or PLN Advance -->
     <div class="formSection">
       <div class="sectionHeaderRow">
         <h4 class="sectionHeading">{{ 'FINANCES.DELEGATIONS.MODAL_TX_SECTION' | translate }}</h4>
         <ion-button
-          *ngIf="canEdit"
+          *ngIf="canEdit && shouldShowTxPicker"
           fill="outline"
           size="small"
           color="primary"
@@ -258,34 +258,125 @@
         </ion-button>
       </div>
 
-      <div class="linkedTxCard" *ngIf="payoutTxId">
-        <div class="txCardInfo" *ngIf="linkedTransaction as tx; else rawTxCardTpl">
-          <div class="txCardTop">
-            <span class="txDate">{{ (tx.bookingDate || tx.operationDate) | appDate }}</span>
-            <strong class="txAmt negative">{{ tx.amount | financeNumber:{ currency: tx.currency, forceSign: true } }}</strong>
+      <div class="originSelector">
+        <label class="originRadio" [class.selected]="paymentOrigin === 'TRANSACTIONS'">
+          <input
+            type="radio"
+            name="delegationPaymentOrigin"
+            value="TRANSACTIONS"
+            [ngModel]="paymentOrigin"
+            (ngModelChange)="onPaymentOriginChange($event)"
+            [disabled]="!canEdit"
+          />
+          <div class="radioContent">
+            <strong>{{ 'FINANCES.DELEGATIONS.ORIGIN_TRANSACTIONS' | translate }}</strong>
+            <span>{{ 'FINANCES.DELEGATIONS.ORIGIN_TRANSACTIONS_DESC' | translate }}</span>
           </div>
-          <div class="txParty">{{ tx.partyName || '-' }}</div>
-          <div class="txTitle" *ngIf="tx.transferTitle">{{ tx.transferTitle }}</div>
-        </div>
-        <ng-template #rawTxCardTpl>
-          <div class="txCardInfo">
-            <span class="txTitle">{{ payoutTxId }}</span>
+        </label>
+
+        <label class="originRadio" [class.selected]="paymentOrigin === 'ADVANCE'">
+          <input
+            type="radio"
+            name="delegationPaymentOrigin"
+            value="ADVANCE"
+            [ngModel]="paymentOrigin"
+            (ngModelChange)="onPaymentOriginChange($event)"
+            [disabled]="!canEdit"
+          />
+          <div class="radioContent">
+            <strong>{{ 'FINANCES.DELEGATIONS.ORIGIN_ADVANCE' | translate }}</strong>
+            <span>{{ 'FINANCES.DELEGATIONS.ORIGIN_ADVANCE_DESC' | translate }}</span>
           </div>
-        </ng-template>
-        <button
-          *ngIf="canEdit"
-          type="button"
-          class="removeInlineBtn"
-          (click)="clearLinkedTransaction()"
-          [title]="'FINANCES.DELEGATIONS.UNLINK_TX' | translate"
-        >
-          <ion-icon name="close-circle-outline"></ion-icon>
-        </button>
+        </label>
       </div>
 
-      <div class="emptyHintBox" *ngIf="!payoutTxId">
-        {{ 'FINANCES.DELEGATIONS.NO_LINKED_TX' | translate }}
+      <div class="advancePickerBlock" *ngIf="paymentOrigin === 'ADVANCE'">
+        <label class="fieldLabel">{{ 'FINANCES.DOCUMENTS.SELECT_ADVANCE_LABEL' | translate }}</label>
+        <div class="advanceSelectRow">
+          <app-advance-select
+            class="advanceSelectControl"
+            [advances]="availableAdvances"
+            [loading]="advancesLoading"
+            [disabled]="!canEdit"
+            [(ngModel)]="linkedAdvanceId"
+            (advanceSelected)="onAdvanceSelected($event)"
+            [placeholder]="'FINANCES.DOCUMENTS.SELECT_ADVANCE_PH' | translate"
+          ></app-advance-select>
+          <button
+            *ngIf="linkedAdvanceId"
+            type="button"
+            class="advanceJumpBtn"
+            (click)="jumpToSelectedAdvance()"
+            [title]="'FINANCES.DOCUMENTS.OPEN_SELECTED_ADVANCE' | translate"
+          >
+            <ion-icon name="open-outline"></ion-icon>
+          </button>
+        </div>
+
+        <div class="advanceAmountRow" *ngIf="linkedAdvanceId">
+          <div class="advanceAmountControls">
+            <label class="amtLabel">{{ 'FINANCES.DOCUMENTS.ALLOCATED_ADVANCE_AMOUNT' | translate }}:</label>
+            <input
+              type="text"
+              inputmode="decimal"
+              class="stdInput allocInput"
+              [(ngModel)]="linkedAdvanceAmountInput"
+              [disabled]="!canEdit"
+              [placeholder]="totalAmount > 0 ? formatNumberInput(totalAmount) : '0,00'"
+            />
+            <span class="currencyTag">PLN</span>
+            <button
+              *ngIf="canEdit && totalAmount > 0 && remainingBankPayableAmount > 0.005"
+              type="button"
+              class="fillRemBtn"
+              (click)="fillFullAdvanceAmount()"
+            >
+              {{ 'FINANCES.DELEGATIONS.FILL_FULL_ADVANCE_BTN' | translate }}
+            </button>
+          </div>
+          <span class="advanceSplitHint" *ngIf="!linkedAdvanceAmountInput.trim()">
+            {{ 'FINANCES.DELEGATIONS.ADVANCE_FULL_AMOUNT_HINT' | translate }}
+          </span>
+          <span class="advanceSplitHint" *ngIf="remainingBankPayableAmount > 0.005">
+            {{ 'FINANCES.DELEGATIONS.ADVANCE_REMAINING_TX_HINT' | translate:{ amount: (remainingBankPayableAmount | financeNumber:{ currency: 'PLN' }) } }}
+          </span>
+        </div>
+
+        <p class="fieldHint" *ngIf="!advancesLoading && availableAdvances.length === 0">
+          {{ 'FINANCES.DELEGATIONS.NO_PLN_ADVANCES' | translate }}
+        </p>
       </div>
+
+      <ng-container *ngIf="shouldShowTxPicker">
+        <div class="linkedTxCard" *ngIf="payoutTxId">
+          <div class="txCardInfo" *ngIf="linkedTransaction as tx; else rawTxCardTpl">
+            <div class="txCardTop">
+              <span class="txDate">{{ (tx.bookingDate || tx.operationDate) | appDate }}</span>
+              <strong class="txAmt negative">{{ tx.amount | financeNumber:{ currency: tx.currency, forceSign: true } }}</strong>
+            </div>
+            <div class="txParty">{{ tx.partyName || '-' }}</div>
+            <div class="txTitle" *ngIf="tx.transferTitle">{{ tx.transferTitle }}</div>
+          </div>
+          <ng-template #rawTxCardTpl>
+            <div class="txCardInfo">
+              <span class="txTitle">{{ payoutTxId }}</span>
+            </div>
+          </ng-template>
+          <button
+            *ngIf="canEdit"
+            type="button"
+            class="removeInlineBtn"
+            (click)="clearLinkedTransaction()"
+            [title]="'FINANCES.DELEGATIONS.UNLINK_TX' | translate"
+          >
+            <ion-icon name="close-circle-outline"></ion-icon>
+          </button>
+        </div>
+
+        <div class="emptyHintBox" *ngIf="!payoutTxId">
+          {{ 'FINANCES.DELEGATIONS.NO_LINKED_TX' | translate }}
+        </div>
+      </ng-container>
     </div>
 
     <!-- 5. Linked Invoices (Read-only Reference from Documents) -->

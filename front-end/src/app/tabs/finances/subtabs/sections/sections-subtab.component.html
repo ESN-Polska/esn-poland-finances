@@ -184,6 +184,7 @@
           (savedDelegation)="onDesktopDelegationSaved($event)"
           (attachmentUpdated)="onDelegationAttachmentUpdated($event)"
           (openDocumentRequested)="onDrawerOpenDocumentRequested($event)"
+          (openAdvanceRequested)="onDrawerOpenAdvanceRequested($event)"
           (closedPanel)="onDesktopPanelClosed($event)"
         ></app-delegation-edit-modal>
 
@@ -198,6 +199,7 @@
           [existingAdvances]="desktopAdvancesList"
           (savedAdvance)="onDesktopAdvanceSaved($event)"
           (openDocumentRequested)="onDrawerOpenDocumentRequested($event)"
+          (openDelegationRequested)="onDrawerOpenDelegationRequested($event)"
           (closedPanel)="onDesktopPanelClosed($event)"
         ></app-advance-edit-modal>
       </div>

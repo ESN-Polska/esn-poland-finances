@@ -378,8 +378,8 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     const to = (this.dateTo || '').trim().substring(0, 10);
 
     const list = this.delegations.filter((d) => {
-      if (this.txFilter === 'LINKED' && !d.payoutTxId) return false;
-      if (this.txFilter === 'UNLINKED' && Boolean(d.payoutTxId)) return false;
+      if (this.txFilter === 'LINKED' && !d.payoutTxId && !(d.paymentOrigin === 'ADVANCE' && d.linkedAdvanceId)) return false;
+      if (this.txFilter === 'UNLINKED' && (Boolean(d.payoutTxId) || (d.paymentOrigin === 'ADVANCE' && Boolean(d.linkedAdvanceId)))) return false;
 
       const dDate = (d.receivedDate || d.startDate || '').substring(0, 10);
       if (from && (!dDate || dDate < from)) return false;
@@ -391,6 +391,9 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
       const linkedInvoicesBlob = (d.linkedDocumentSummaries || [])
         .map((s) => `${s.invoiceNumber || ''} ${s.issuedBy || ''}`)
         .join(' ');
+      const linkedAdvBlob = d.paymentOrigin === 'ADVANCE'
+        ? `${d.linkedAdvanceSummary?.advanceNumber || ''} ${d.linkedAdvanceId || ''}`
+        : '';
       return (
         matchesSearch(d.sequenceNumber, q) ||
         matchesSearch(d.recipientName, q) ||
@@ -401,7 +404,8 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
         matchesSearch(d.purpose, q) ||
         matchesSearch(d.iban, q) ||
         matchesSearch(d.notes, q) ||
-        matchesSearch(linkedInvoicesBlob, q)
+        matchesSearch(linkedInvoicesBlob, q) ||
+        matchesSearch(linkedAdvBlob, q)
       );
     });
     const mult = this.sortOrder === 'asc' ? 1 : -1;
@@ -635,6 +639,20 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     );
   }
 
+  async jumpToAdvance(advId: string, advYear?: number, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!advId) return;
+    if (this.isDesktopWorkspaceOpen) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+      if (!canContinue) return;
+    }
+    this.navService.jumpToAdvance(
+      advId,
+      advYear || this.stateService.activeYear,
+      { openEditor: true }
+    );
+  }
+
   jumpToCode(code?: string, event?: Event): void {
     if (event) event.stopPropagation();
     if (!code) return;
@@ -658,6 +676,41 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
 
     const numberLocale = this.app.numberFormatLocale;
     const numberFormatMode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
+    const advPrefix = this.translate.instant('FINANCES.DELEGATIONS.ADVANCE_LINK_PREFIX');
+    const txPrefix = this.translate.instant('FINANCES.DELEGATIONS.ORIGIN_TRANSACTIONS');
+    const formatDateShort = (raw?: string): string => {
+      const iso = (raw || '').substring(0, 10);
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+      return m ? `${m[3]}.${m[2]}.${m[1]}` : iso;
+    };
+    const buildSettlementItems = (d: DelegationRecord): { label: string; sub?: string }[] => {
+      const items: { label: string; sub?: string }[] = [];
+      if (d.paymentOrigin === 'ADVANCE' && d.linkedAdvanceId) {
+        const advNum = d.linkedAdvanceSummary?.advanceNumber || d.linkedAdvanceId.slice(0, 8);
+        const allocAmt = Number(d.linkedAdvanceAmount) || 0;
+        const totalAmt = Number(d.totalSettledAmount || d.requestedTotalAmount) || 0;
+        const showSub = allocAmt > 0 && Math.abs(allocAmt - totalAmt) > 0.01;
+        items.push({
+          label: `${advPrefix} ${advNum}`,
+          sub: showSub ? formatExportAmount(allocAmt, 'PLN', numberLocale, numberFormatMode) : undefined
+        });
+      }
+      if (d.payoutTxId) {
+        const ltx = this.getLinkedTransaction(d.payoutTxId, d.payoutTxSummary);
+        const dateLabel = ltx?.bookingDate ? formatDateShort(ltx.bookingDate) : '';
+        const txLabel = dateLabel ? `${txPrefix} ${dateLabel}` : txPrefix;
+        const showSub = Boolean(ltx && this.shouldShowLinkedTxAmount(d, ltx));
+        items.push({
+          label: txLabel,
+          sub:
+            showSub && ltx
+              ? formatExportAmount(Number(ltx.amount) || 0, (ltx.currency || 'PLN').toUpperCase(), numberLocale, numberFormatMode)
+              : undefined
+        });
+      }
+      return items;
+    };
+
     const opts = {
       title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.DELEGATIONS')} (${year})`,
       subtitle: this.app.getAppOrganisation(),
@@ -684,7 +737,14 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
         { header: this.translate.instant('FINANCES.DELEGATIONS.COL_COSTS'), value: (d: DelegationRecord) => Number(d.costsAmount) || 0, currency: 'PLN', isNumeric: true },
         { header: this.translate.instant('FINANCES.DELEGATIONS.COL_DIEMS'), value: (d: DelegationRecord) => Number(d.diemAmount) || 0, currency: 'PLN', isNumeric: true },
         { header: this.translate.instant('FINANCES.DELEGATIONS.COL_TOTAL'), value: (d: DelegationRecord) => (Number(d.costsAmount) || 0) + (Number(d.diemAmount) || 0), currency: 'PLN', isNumeric: true },
-        { header: this.translate.instant('FINANCES.DELEGATIONS.COL_LINKED_TX'), value: (d: DelegationRecord) => Boolean(d.payoutTxId) }
+        {
+          header: this.translate.instant('FINANCES.DELEGATIONS.COL_LINKED_TX'),
+          value: (d: DelegationRecord) =>
+            buildSettlementItems(d)
+              .map((it) => (it.sub ? `${it.label} (${it.sub})` : it.label))
+              .join('; '),
+          items: (d: DelegationRecord) => buildSettlementItems(d)
+        }
       ]
     };
 

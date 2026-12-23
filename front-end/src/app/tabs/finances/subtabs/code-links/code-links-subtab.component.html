@@ -148,6 +148,7 @@
           (savedDelegation)="onDesktopDelegationSaved($event)"
           (attachmentUpdated)="onSingleAttachmentUpdated($event)"
           (openDocumentRequested)="onDrawerOpenDocumentRequested($event)"
+          (openAdvanceRequested)="onDrawerOpenAdvanceRequested($event)"
           (closedPanel)="onDesktopPanelClosed($event)"
         ></app-delegation-edit-modal>
 
@@ -162,6 +163,7 @@
           [existingAdvances]="advances"
           (savedAdvance)="onDesktopEntitySaved()"
           (openDocumentRequested)="onDrawerOpenDocumentRequested($event)"
+          (openDelegationRequested)="onDrawerOpenDelegationRequested($event)"
           (closedPanel)="onDesktopPanelClosed($event)"
         ></app-advance-edit-modal>
 

@@ -522,6 +522,32 @@
   color: var(--ion-color-step-400, #94a3b8);
 }
 
+.linkedSettlementStack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.linkedAdvBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(16, 185, 129, 0.12);
+  color: #047857;
+  border: none;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+
+  &:hover {
+    background: #10b981;
+    color: #ffffff;
+  }
+}
+
 .linkedTxBtn {
   display: inline-flex;
   align-items: center;
@@ -623,6 +649,16 @@ body.dark {
   .codeBadgeBtn {
     background: rgba(0, 174, 239, 0.18);
     color: #38bdf8;
+  }
+
+  .linkedAdvBtn {
+    background: rgba(16, 185, 129, 0.22);
+    color: #6ee7b7;
+
+    &:hover {
+      background: #10b981;
+      color: #0f172a;
+    }
   }
 
   .delegationsRibbon .ribbonCol {

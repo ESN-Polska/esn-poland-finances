@@ -1,7 +1,7 @@
 import { Component, DestroyRef, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { AlertController, ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
-import { DelegationRecord } from '@models/subledgers.model';
+import { AdvanceRecord, DelegationPaymentOrigin, DelegationRecord } from '@models/subledgers.model';
 import { DocumentAttachmentItem, DocumentRecord } from '@models/accounting-document.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { FinancesService } from '../../../../services/finances.service';
@@ -92,6 +92,7 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
   @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean }>();
   @Output() attachmentUpdated = new EventEmitter<DocumentAttachmentItem | undefined>();
   @Output() openDocumentRequested = new EventEmitter<{ docId: string; year?: number }>();
+  @Output() openAdvanceRequested = new EventEmitter<{ advanceId: string; year?: number }>();
 
   public isNew: boolean = true;
   public saving: boolean = false;
@@ -117,6 +118,12 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
 
   public costsAmountInput: string = '';
   public diemAmountInput: string = '';
+
+  public paymentOrigin: DelegationPaymentOrigin = 'TRANSACTIONS';
+  public linkedAdvanceId: string = '';
+  public linkedAdvanceAmountInput: string = '';
+  public availableAdvances: AdvanceRecord[] = [];
+  public advancesLoading: boolean = false;
 
   public payoutTxId: string = '';
   public linkedTransaction?: BankTransactionRecord;
@@ -186,6 +193,10 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
       const diem = Number(this.delegation.diemAmount) || 0;
       this.costsAmountInput = costs > 0 ? this.formatNumberInput(costs) : '';
       this.diemAmountInput = diem > 0 ? this.formatNumberInput(diem) : '';
+      this.paymentOrigin = this.delegation.paymentOrigin === 'ADVANCE' ? 'ADVANCE' : 'TRANSACTIONS';
+      this.linkedAdvanceId = this.paymentOrigin === 'ADVANCE' ? (this.delegation.linkedAdvanceId || '') : '';
+      const advAmt = this.paymentOrigin === 'ADVANCE' ? (Number(this.delegation.linkedAdvanceAmount) || 0) : 0;
+      this.linkedAdvanceAmountInput = advAmt > 0 ? this.formatNumberInput(advAmt) : '';
       this.payoutTxId = this.delegation.payoutTxId || '';
       this.linkedTransaction = undefined;
       this.linkedDocumentItems = (this.delegation.linkedDocumentSummaries || []).map((sum) => ({
@@ -215,6 +226,9 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
       this.purpose = '';
       this.costsAmountInput = '';
       this.diemAmountInput = '';
+      this.paymentOrigin = 'TRANSACTIONS';
+      this.linkedAdvanceId = '';
+      this.linkedAdvanceAmountInput = '';
       this.payoutTxId = '';
       this.linkedTransaction = undefined;
       this.linkedDocumentItems = [];
@@ -241,6 +255,9 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
       purpose: (this.purpose || '').trim(),
       costsAmountInput: (this.costsAmountInput || '').trim(),
       diemAmountInput: (this.diemAmountInput || '').trim(),
+      paymentOrigin: this.paymentOrigin,
+      linkedAdvanceId: this.paymentOrigin === 'ADVANCE' ? (this.linkedAdvanceId || '') : '',
+      linkedAdvanceAmountInput: this.paymentOrigin === 'ADVANCE' ? (this.linkedAdvanceAmountInput || '').trim() : '',
       payoutTxId: this.payoutTxId || '',
       attachmentKey: this.delegationFormAttachment?.s3Key || this.delegationFormAttachment?.url || '',
       notes: (this.notes || '').trim()
@@ -398,6 +415,93 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
     if (!this.isNew && this.delegation?.id) {
       void this.loadLinkedDocumentsReadOnly(this.delegation.id);
     }
+    void this.loadAvailableAdvances();
+  }
+
+  private async loadAvailableAdvances(): Promise<void> {
+    this.advancesLoading = true;
+    try {
+      const years = Array.from(new Set([this.year, this.year - 1, this.year + 1].filter((y) => y > 1990)));
+      const lists = await Promise.all(
+        years.map((yr) => this.financesService.getAdvances(yr, { summaryOnly: true }).catch(() => []))
+      );
+      const map = new Map<string, AdvanceRecord>();
+      for (const list of lists) {
+        for (const adv of list || []) {
+          if (!adv?.id || map.has(adv.id)) continue;
+          const isPln = (adv.currency || 'PLN').toUpperCase() === 'PLN';
+          if (!isPln) continue;
+          if (!adv.isSettled || adv.id === this.linkedAdvanceId) {
+            map.set(adv.id, adv);
+          }
+        }
+      }
+      this.availableAdvances = Array.from(map.values()).sort((a, b) =>
+        (b.payoutDate || '').localeCompare(a.payoutDate || '')
+      );
+    } finally {
+      this.advancesLoading = false;
+    }
+  }
+
+  public get selectedAdvanceRecord(): AdvanceRecord | undefined {
+    if (!this.linkedAdvanceId) return undefined;
+    return this.availableAdvances.find((a) => a.id === this.linkedAdvanceId);
+  }
+
+  public get parsedLinkedAdvanceAmount(): number {
+    const val = this.linkedAdvanceAmountInput.trim() ? parseLocaleNumber(this.linkedAdvanceAmountInput) : 0;
+    return Math.max(0, Number(val) || 0);
+  }
+
+  public get remainingBankPayableAmount(): number {
+    if (this.paymentOrigin !== 'ADVANCE' || !this.linkedAdvanceId) return this.totalAmount;
+    const alloc = this.parsedLinkedAdvanceAmount;
+    if (alloc <= 0) return 0;
+    return Math.max(0, Math.round((this.totalAmount - alloc) * 100) / 100);
+  }
+
+  public get shouldShowTxPicker(): boolean {
+    if (this.paymentOrigin !== 'ADVANCE') return true;
+    return Boolean(this.payoutTxId) || this.remainingBankPayableAmount > 0.005;
+  }
+
+  public onPaymentOriginChange(nextOrigin: DelegationPaymentOrigin): void {
+    if (!this.canEdit) return;
+    this.paymentOrigin = nextOrigin;
+    if (nextOrigin === 'TRANSACTIONS') {
+      this.linkedAdvanceId = '';
+      this.linkedAdvanceAmountInput = '';
+    }
+  }
+
+  public onAdvanceSelected(adv: AdvanceRecord | null): void {
+    this.linkedAdvanceId = adv ? adv.id : '';
+    if (!adv) {
+      this.linkedAdvanceAmountInput = '';
+    }
+  }
+
+  public fillFullAdvanceAmount(): void {
+    if (!this.canEdit || this.totalAmount <= 0) return;
+    this.linkedAdvanceAmountInput = this.formatNumberInput(this.totalAmount);
+  }
+
+  public async jumpToSelectedAdvance(): Promise<void> {
+    if (!this.linkedAdvanceId) return;
+    const targetId = this.linkedAdvanceId;
+    const advYear = this.selectedAdvanceRecord?.year || this.year;
+    if (this.embeddedMode) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this);
+      if (!canContinue) return;
+      if (this.openAdvanceRequested.observed) {
+        this.openAdvanceRequested.emit({ advanceId: targetId, year: advYear });
+        return;
+      }
+    } else {
+      await this.modalCtrl.dismiss(null, 'cancel');
+    }
+    this.navService.jumpToAdvance(targetId, advYear, { openEditor: true });
   }
 
   private async loadLinkedDocumentsReadOnly(delId: string): Promise<void> {
@@ -439,7 +543,7 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
     this.navService.jumpToDocument(docId, this.year, { openEditor: true });
   }
 
-  private formatNumberInput(val: number): string {
+  public formatNumberInput(val: number): string {
     return val.toFixed(2).replace('.', ',');
   }
 
@@ -599,6 +703,21 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
       return false;
     }
 
+    if (this.paymentOrigin === 'ADVANCE' && !this.linkedAdvanceId) {
+      await this.showWarning('FINANCES.DELEGATIONS.VALIDATION_ADVANCE_REQUIRED');
+      return false;
+    }
+
+    let linkedAdvAmt = 0;
+    if (this.paymentOrigin === 'ADVANCE' && this.linkedAdvanceAmountInput.trim()) {
+      const parsedAdvAmt = parseLocaleNumber(this.linkedAdvanceAmountInput);
+      if (parsedAdvAmt === undefined || parsedAdvAmt < 0) {
+        await this.showWarning('FINANCES.DELEGATIONS.VALIDATION_AMOUNTS');
+        return false;
+      }
+      linkedAdvAmt = Math.round(parsedAdvAmt * 100) / 100;
+    }
+
     const total = Math.round((costsVal + diemVal) * 100) / 100;
 
     this.saving = true;
@@ -633,6 +752,9 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
         requestedTotalAmount: total,
         totalSettledAmount: total,
         isSplitAssigned: true,
+        paymentOrigin: this.paymentOrigin,
+        linkedAdvanceId: this.paymentOrigin === 'ADVANCE' ? this.linkedAdvanceId : '',
+        linkedAdvanceAmount: this.paymentOrigin === 'ADVANCE' ? linkedAdvAmt : 0,
         payoutTxId: this.payoutTxId || '',
         delegationFormAttachment: this.delegationFormAttachment,
         notes: (this.notes || '').trim()

@@ -1797,9 +1797,15 @@ function renderAdvancesSheet(
     sumUsedPln += usedPln;
     sumRemPln += remPln;
 
-    const docsText = (a.settledDocumentSummaries || [])
-      .map((d) => `${d.invoiceNumber || d.id} (${(Number(d.allocatedAmount) || 0).toFixed(2)} ${d.currency || curr})`)
-      .join('; ');
+    const docsParts = [
+      ...(a.settledDocumentSummaries || []).map(
+        (d) => `${d.invoiceNumber || d.id} (${(Number(d.allocatedAmount) || 0).toFixed(2)} ${d.currency || curr})`
+      ),
+      ...(a.settledDelegationSummaries || []).map(
+        (del) => `${txL(lang, 'Del.', 'Del.')} ${del.sequenceNumber || del.id} (${(Number(del.allocatedAmount) || 0).toFixed(2)} PLN)`
+      )
+    ];
+    const docsText = docsParts.join('; ');
     const statusText =
       a.status === 'SETTLED'
         ? txL(lang, 'ROZLICZONA', 'SETTLED')
