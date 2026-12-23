@@ -51,6 +51,41 @@
       </div>
     </div>
 
+    <!-- Pending Advance Settlements Banner -->
+    <div *ngIf="pendingAdvancesToSettle.length > 0" class="pendingAdvancesSection">
+      <div
+        class="pendingAdvanceBanner"
+        *ngFor="let adv of pendingAdvancesToSettle"
+        [class.changes]="adv.settlementRequest?.status === 'CHANGES_REQUESTED'"
+      >
+        <div class="pendingAdvanceInfo">
+          <ion-icon [name]="adv.settlementRequest?.status === 'CHANGES_REQUESTED' ? 'alert-circle-outline' : 'wallet-outline'"></ion-icon>
+          <div>
+            <strong>
+              {{
+                (adv.settlementRequest?.status === 'CHANGES_REQUESTED'
+                  ? 'HOME.PENDING_ADVANCE.CHANGES_TITLE'
+                  : 'HOME.PENDING_ADVANCE.REQUESTED_TITLE') | translate:{ number: adv.advanceNumber }
+              }}
+            </strong>
+            <div class="pendingAdvanceMeta">
+              {{ adv.payoutGrossAmount | number:'1.2-2' }} {{ adv.currency }}
+              <ng-container *ngIf="adv.settlementRequest?.dueDate">
+                · {{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.DUE_DATE' | translate }}: {{ adv.settlementRequest?.dueDate | appDate }}
+              </ng-container>
+            </div>
+          </div>
+        </div>
+        <ion-button size="small" color="primary" (click)="openAdvanceSettlement(adv)">
+          {{
+            (adv.settlementRequest?.status === 'CHANGES_REQUESTED'
+              ? 'REQUESTS.ADVANCE_SETTLEMENT.FIX_BTN'
+              : 'REQUESTS.ADVANCE_SETTLEMENT.SETTLE_BTN') | translate
+          }}
+        </ion-button>
+      </div>
+    </div>
+
     <!-- Manager / Payouts Action Required Card -->
     <div *ngIf="actionSummary.totalCount > 0" class="actionRequiredSection">
       <div class="actionRequiredCard">
