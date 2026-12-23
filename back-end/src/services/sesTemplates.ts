@@ -19,7 +19,15 @@ export const SES_TEMPLATE_NAMES: Record<EmailTemplates, string> = {
   [EmailTemplates.REQUEST_PAID_PL]: 'notify-request-paid-pl',
   [EmailTemplates.REQUEST_PAID_EN]: 'notify-request-paid-en',
   [EmailTemplates.REQUEST_REJECTED_PL]: 'notify-request-rejected-pl',
-  [EmailTemplates.REQUEST_REJECTED_EN]: 'notify-request-rejected-en'
+  [EmailTemplates.REQUEST_REJECTED_EN]: 'notify-request-rejected-en',
+  [EmailTemplates.ADVANCE_SETTLEMENT_REQUESTED_PL]: 'notify-advance-settlement-requested-pl',
+  [EmailTemplates.ADVANCE_SETTLEMENT_REQUESTED_EN]: 'notify-advance-settlement-requested-en',
+  [EmailTemplates.ADVANCE_SETTLEMENT_CHANGES_REQUESTED_PL]: 'notify-advance-settlement-changes-requested-pl',
+  [EmailTemplates.ADVANCE_SETTLEMENT_CHANGES_REQUESTED_EN]: 'notify-advance-settlement-changes-requested-en',
+  [EmailTemplates.ADVANCE_SETTLEMENT_ACCEPTED_PL]: 'notify-advance-settlement-accepted-pl',
+  [EmailTemplates.ADVANCE_SETTLEMENT_ACCEPTED_EN]: 'notify-advance-settlement-accepted-en',
+  [EmailTemplates.ADVANCE_SETTLEMENT_SUBMITTED_REVIEWER_PL]: 'notify-advance-settlement-submitted-reviewer-pl',
+  [EmailTemplates.ADVANCE_SETTLEMENT_SUBMITTED_REVIEWER_EN]: 'notify-advance-settlement-submitted-reviewer-en'
 };
 
 export const DEFAULT_SES_TEMPLATE_SUBJECTS: Record<string, string> = {
@@ -40,7 +48,15 @@ export const DEFAULT_SES_TEMPLATE_SUBJECTS: Record<string, string> = {
   'notify-request-paid-pl': 'Wypłata środków dla wniosku finansowego {{requestId}}',
   'notify-request-paid-en': 'Payment processed for financial request {{requestId}}',
   'notify-request-rejected-pl': 'Wniosek finansowy {{requestId}} został odrzucony',
-  'notify-request-rejected-en': 'Financial request {{requestId}} rejected'
+  'notify-request-rejected-en': 'Financial request {{requestId}} rejected',
+  'notify-advance-settlement-requested-pl': 'Prośba o rozliczenie zaliczki {{advanceNumber}}',
+  'notify-advance-settlement-requested-en': 'Request to settle advance {{advanceNumber}}',
+  'notify-advance-settlement-changes-requested-pl': 'Wymagane poprawki w rozliczeniu zaliczki {{advanceNumber}}',
+  'notify-advance-settlement-changes-requested-en': 'Changes requested for advance settlement {{advanceNumber}}',
+  'notify-advance-settlement-accepted-pl': 'Rozliczenie zaliczki {{advanceNumber}} zostało zaakceptowane',
+  'notify-advance-settlement-accepted-en': 'Advance settlement {{advanceNumber}} accepted',
+  'notify-advance-settlement-submitted-reviewer-pl': 'Przesłano rozliczenie zaliczki {{advanceNumber}}',
+  'notify-advance-settlement-submitted-reviewer-en': 'Advance settlement {{advanceNumber}} submitted'
 };
 
 /** Maps an `EmailTemplates` enum key to its base SES template name (without stage suffix). */

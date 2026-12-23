@@ -43,6 +43,7 @@ import {
 } from '../services/sesTemplates';
 import { isEmailInBlockList } from './sesNotifications';
 import { invalidateLogsConfigCache, logEntityChange, writeAuditLog } from '../services/auditLogService';
+import { logSesEmailSent } from '../services/sesEmailLogger';
 import { normalizeLogsConfig } from '../models/audit-log.model';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
@@ -996,9 +997,11 @@ class ConfigurationsRC extends ResourceController {
     const isReviewer = emailTemplate.startsWith('REQUEST_SUBMITTED_REVIEWER');
     const isVerification = emailTemplate.startsWith('NOTIFICATION_EMAIL_VERIFICATION');
     const isEmailChanged = emailTemplate.startsWith('NOTIFICATION_EMAIL_CHANGED');
+    const isAdvanceSettlement = emailTemplate.startsWith('ADVANCE_SETTLEMENT_');
+    const isAdvanceReviewer = emailTemplate.startsWith('ADVANCE_SETTLEMENT_SUBMITTED_REVIEWER');
     const templateData = {
       user: this.user ? this.user.getDisplayName() : 'User',
-      submitterName: isReviewer ? 'Anna Nowak' : undefined,
+      submitterName: isReviewer || isAdvanceReviewer ? 'Anna Nowak' : undefined,
       submitterEmail: isReviewer ? 'anna.nowak@esn.pl' : undefined,
       code: isVerification ? '482915' : undefined,
       expiresInMinutes: isVerification ? '15' : undefined,
@@ -1006,11 +1009,23 @@ class ConfigurationsRC extends ResourceController {
       previousEmail: isEmailChanged ? (this.user?.email || 'jan.kowalski@esn.pl') : undefined,
       newEmail: isEmailChanged ? toEmail : undefined,
       adminActor: isEmailChanged ? '' : undefined,
+      advanceNumber: isAdvanceSettlement ? '04/2026' : undefined,
+      amount: isAdvanceSettlement ? '800.00 PLN' : undefined,
+      payoutDate: isAdvanceSettlement ? '2026-12-10' : undefined,
+      dueDate: isAdvanceSettlement ? '2027-01-06' : undefined,
+      returnTransferTitle: isAdvanceSettlement ? (isEnglish ? 'Advance return 04/2026' : 'Zwrot zaliczki 04/2026') : undefined,
+      badgeText: isAdvanceSettlement ? (isEnglish ? 'Settlement requested' : 'Prośba o rozliczenie') : undefined,
+      headline: isAdvanceSettlement ? (isEnglish ? 'Settle advance 04/2026' : 'Rozlicz zaliczkę 04/2026') : undefined,
+      summary: isAdvanceReviewer ? (isEnglish ? '2 item(s), 3 file(s)' : '2 poz., 3 plik(ów)') : undefined,
       title: isGuest ? (isEnglish ? 'National Assembly 2026' : 'Zjazd Krajowy 2026') : (isEnglish ? 'Travel Reimbursement' : 'Zwrot kosztów podróży'),
       detail: isGuest ? '31.12.2026' : '250.00 PLN',
       section: isReviewer ? 'ESN SGH Warsaw' : undefined,
       url: isGuest
         ? `${BASE_URL}/auth?guestToken=sample-token`
+        : isAdvanceReviewer
+        ? `${BASE_URL}/t/finances?tab=ADVANCES&year=2026`
+        : isAdvanceSettlement
+        ? `${BASE_URL}/t/requests/settle-advance/sample-id`
         : isReviewer
         ? `${BASE_URL}/t/requests/review/2026/1`
         : `${BASE_URL}/t/requests/view/2026/1`,
@@ -1039,6 +1054,22 @@ class ConfigurationsRC extends ResourceController {
       }, {
         ...SES_CONFIG,
         sourceName: senderName
+      });
+      await logSesEmailSent({
+        ddb,
+        ses,
+        stage: STAGE,
+        toAddresses: [toEmail],
+        templateName,
+        templateData,
+        actor: this.user,
+        entityType: 'EMAIL_TEMPLATE',
+        entityId: emailTemplate,
+        entityLabel: templateName,
+        action: 'SES_TEST_EMAIL_SENT',
+        status: 'SENT',
+        event: this.event,
+        logsConfig: this.configurations?.logsConfig
       });
     } catch (error: any) {
       this.logger.error('Sending test email failed', error, { template: `${templateName}-${STAGE}` });
@@ -1436,6 +1467,21 @@ class ConfigurationsRC extends ResourceController {
         subject: safeSubject,
         html: safeHtml
       }, sesParams);
+      await logSesEmailSent({
+        ddb,
+        stage: STAGE,
+        toAddresses: [invite.guestEmail],
+        subject: safeSubject,
+        html: safeHtml,
+        actor: this.user,
+        entityType: 'GUEST_INVITATION',
+        entityId: invite.id,
+        entityLabel: invite.guestName,
+        action: 'SES_GUEST_INVITATION_SENT',
+        status: 'SENT',
+        event: this.event,
+        logsConfig: this.configurations?.logsConfig
+      });
     } else {
       // Send templated email
       const templateEnum = effectiveLang === 'en' ? EmailTemplates.GUEST_INVITATION_EN : EmailTemplates.GUEST_INVITATION_PL;
@@ -1474,6 +1520,22 @@ class ConfigurationsRC extends ResourceController {
           throw err;
         }
       }
+      await logSesEmailSent({
+        ddb,
+        ses,
+        stage: STAGE,
+        toAddresses: [invite.guestEmail],
+        templateName,
+        templateData,
+        actor: this.user,
+        entityType: 'GUEST_INVITATION',
+        entityId: invite.id,
+        entityLabel: invite.guestName,
+        action: 'SES_GUEST_INVITATION_SENT',
+        status: 'SENT',
+        event: this.event,
+        logsConfig: this.configurations?.logsConfig
+      });
     }
 
     return {
