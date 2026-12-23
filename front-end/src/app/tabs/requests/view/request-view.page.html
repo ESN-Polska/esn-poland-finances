@@ -209,11 +209,11 @@
           <div class="info-grid">
             <div class="info-cell">
               <span class="cell-lbl">{{ 'COMMON.POSITION' | translate }}</span>
-              <span class="cell-val">{{ request.position }}</span>
+              <span class="cell-val">{{ requestsService.resolveRequestPosition(request) }}</span>
             </div>
             <div class="info-cell">
               <span class="cell-lbl">{{ 'COMMON.SOURCE_OF_FUNDING' | translate }}</span>
-              <span class="cell-val">{{ request.sourceOfFunding }}</span>
+              <span class="cell-val">{{ requestsService.resolveRequestSourceOfFunding(request) }}</span>
             </div>
             <div class="info-cell full-width" *ngIf="request.additionalRemarks">
               <span class="cell-lbl">{{ 'REQUESTS.ADDITIONAL_REMARKS' | translate }}</span>
@@ -229,6 +229,15 @@
         >
           <div class="section-header">
             <h3>{{ 'COMMON.DOCUMENTS_BREAKDOWN' | translate }} ({{ request.documents?.length || 0 }})</h3>
+            <button
+              type="button"
+              class="merge-pdf-btn"
+              *ngIf="getInvoiceAttachments().length > 0"
+              (click)="openMergeDocumentsPdfModal()"
+            >
+              <ion-icon name="documents-outline"></ion-icon>
+              <span>{{ 'REQUESTS.MERGE_TICKETS_PDF.BUTTON' | translate }}</span>
+            </button>
           </div>
 
           <div class="doc-list">
@@ -388,7 +397,17 @@
               </a>
             </div>
             <div class="info-cell full-width" *ngIf="request.ticketAttachments && request.ticketAttachments.length > 0">
-              <span class="cell-lbl">{{ 'REQUESTS.TICKETS_ATTACHMENTS' | translate }} ({{ request.ticketAttachments.length }})</span>
+              <div class="tickets-header-row">
+                <span class="cell-lbl">{{ 'REQUESTS.TICKETS_ATTACHMENTS' | translate }} ({{ request.ticketAttachments.length }})</span>
+                <button
+                  type="button"
+                  class="merge-pdf-btn"
+                  (click)="openMergeTicketsPdfModal()"
+                >
+                  <ion-icon name="documents-outline"></ion-icon>
+                  <span>{{ 'REQUESTS.MERGE_TICKETS_PDF.BUTTON' | translate }}</span>
+                </button>
+              </div>
               <div class="attachments-list mt-1">
                 <a class="attachment-item" *ngFor="let t of request.ticketAttachments" (click)="openAttachment(t)" style="text-decoration: none; color: inherit; cursor: pointer;">
                   <ion-icon name="ticket-outline"></ion-icon>

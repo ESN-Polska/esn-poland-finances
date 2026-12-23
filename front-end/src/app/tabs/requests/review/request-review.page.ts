@@ -9,6 +9,7 @@ import { AppService } from '../../../app.service';
 import { NavigationHistoryService } from '../../../services/navigation-history.service';
 import { MediaService } from '../../../common/media.service';
 import { MarkPaidModalComponent } from '../markPaidModal.component';
+import { MergeTicketsPdfModalComponent } from './merge-tickets-pdf-modal/merge-tickets-pdf-modal.component';
 import { UserDetailsModalComponent } from '../../configurations/userDetailsModal.component';
 import { copyTextToClipboard } from '../../../utils/clipboard-utils';
 import {
@@ -45,7 +46,7 @@ export class RequestReviewPage implements OnInit {
     private modalCtrl: ModalController,
     private toastCtrl: ToastController,
     private translate: TranslateService,
-    private requestsService: RequestsService,
+    public requestsService: RequestsService,
     private navHistory: NavigationHistoryService,
     private mediaService: MediaService,
     public appService: AppService
@@ -203,6 +204,48 @@ export class RequestReviewPage implements OnInit {
       contextType: 'request',
       contextId: this.request?.requestId
     });
+  }
+
+  public getInvoiceAttachments(): AttachmentFile[] {
+    if (!this.request?.documents?.length) return [];
+    const attachments: AttachmentFile[] = [];
+    for (const doc of this.request.documents) {
+      if (doc.attachment) attachments.push(doc.attachment);
+      if (doc.proofOfPaymentAttachment) attachments.push(doc.proofOfPaymentAttachment);
+    }
+    return attachments;
+  }
+
+  public async openMergeDocumentsPdfModal(): Promise<void> {
+    const docs = this.getInvoiceAttachments();
+    if (!docs.length || !this.request) return;
+    const modal = await this.modalCtrl.create({
+      component: MergeTicketsPdfModalComponent,
+      cssClass: 'mergeTicketsPdfModal',
+      componentProps: {
+        requestId: this.request.requestId,
+        displayId: this.request.displayId,
+        tickets: docs,
+        fileKind: 'documents',
+        titleKey: 'REQUESTS.MERGE_TICKETS_PDF.DOCS_TITLE',
+        subtitleKey: 'REQUESTS.MERGE_TICKETS_PDF.DOCS_SUBTITLE'
+      }
+    });
+    await modal.present();
+  }
+
+  public async openMergeTicketsPdfModal(): Promise<void> {
+    if (!this.request?.ticketAttachments?.length) return;
+    const modal = await this.modalCtrl.create({
+      component: MergeTicketsPdfModalComponent,
+      cssClass: 'mergeTicketsPdfModal',
+      componentProps: {
+        requestId: this.request.requestId,
+        displayId: this.request.displayId,
+        tickets: this.request.ticketAttachments
+      }
+    });
+    await modal.present();
   }
 
   public async copyToClipboard(text?: string, fieldName = ''): Promise<void> {

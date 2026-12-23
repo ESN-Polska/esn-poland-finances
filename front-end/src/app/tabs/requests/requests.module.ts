@@ -9,6 +9,7 @@ import { RequestsPage } from './requests.page';
 import { RequestFormPage } from './submit/request-form.page';
 import { RequestViewPage } from './view/request-view.page';
 import { RequestReviewPage } from './review/request-review.page';
+import { MergeTicketsPdfModalComponent } from './review/merge-tickets-pdf-modal/merge-tickets-pdf-modal.component';
 import { ManageRequestsPage } from './manage/manage-requests.page';
 import { StatusCommentPipe } from './pipes/status-comment.pipe';
 import { MarkPaidModalComponent } from './markPaidModal.component';
@@ -23,6 +24,7 @@ import { AppDatePipe } from '../../pipes/app-date.pipe';
     RequestFormPage,
     RequestViewPage,
     RequestReviewPage,
+    MergeTicketsPdfModalComponent,
     ManageRequestsPage,
     StatusCommentPipe,
     MarkPaidModalComponent,
