@@ -3,6 +3,11 @@ import { Router } from '@angular/router';
 import { AlertController, ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import {
+  FieldPresetLabelEntry,
+  matchesLocalizedPresetLabel,
+  resolveFieldPresetLabel
+} from '@models/configurations.model';
+import {
   AttachmentFile,
   FinancialRequest,
   FinancialRequestType,
@@ -30,6 +35,8 @@ export class ManageRequestsPage implements OnInit {
   public searchQuery = '';
   public selectedStatus: string = 'ALL';
   public selectedType: string = 'ALL';
+  public selectedFundingSource: string = 'ALL';
+  public readonly FUNDING_OTHER_FILTER = '__OTHER__';
   public selectedYear: string = new Date().getFullYear().toString();
   public availableYears: number[] = [];
 
@@ -107,6 +114,43 @@ export class ManageRequestsPage implements OnInit {
     return this.baseFilteredRequests.filter((r) => r.status === 'REJECTED').length;
   }
 
+  public get fundingPresetEntries(): FieldPresetLabelEntry[] {
+    return this.requestsService.getFundingPresetEntries();
+  }
+
+  public getFundingPresetDisplay(entry: FieldPresetLabelEntry): string {
+    return resolveFieldPresetLabel(entry?.label, this.translate.currentLang || this.appService.currentLanguage || 'pl');
+  }
+
+  public getFundingDisplay(req: FinancialRequest): string {
+    return this.requestsService.resolveRequestSourceOfFunding(
+      req,
+      this.translate.currentLang || this.appService.currentLanguage || 'pl'
+    );
+  }
+
+  private matchesFundingFilter(req: FinancialRequest): boolean {
+    if (this.selectedFundingSource === 'ALL') return true;
+    const entries = this.fundingPresetEntries;
+    if (entries.length === 0) return true;
+    if (this.selectedFundingSource === this.FUNDING_OTHER_FILTER) {
+      return !entries.some(entry => {
+        if (entry.id && req.sourceOfFundingPresetId && req.sourceOfFundingPresetId === entry.id) {
+          return true;
+        }
+        return matchesLocalizedPresetLabel(req.sourceOfFunding, entry.label);
+      });
+    }
+    const matchedPreset = entries.find(entry => entry.id === this.selectedFundingSource);
+    if (!matchedPreset) {
+      return true;
+    }
+    if (matchedPreset.id && req.sourceOfFundingPresetId) {
+      return req.sourceOfFundingPresetId === matchedPreset.id;
+    }
+    return matchesLocalizedPresetLabel(req.sourceOfFunding, matchedPreset.label);
+  }
+
   private calculatePaidSumByCurrency(currency: string): number {
     const isPln = currency.toUpperCase() === 'PLN';
     const targetRequests = this.allRequests.filter((req) => {
@@ -114,6 +158,9 @@ export class ManageRequestsPage implements OnInit {
         return false;
       }
       if (this.selectedType !== 'ALL' && req.requestType !== this.selectedType) {
+        return false;
+      }
+      if (!this.matchesFundingFilter(req)) {
         return false;
       }
       if (this.selectedYear !== 'ALL') {
@@ -178,6 +225,7 @@ export class ManageRequestsPage implements OnInit {
     if (preset.resetOtherFilters) {
       this.searchQuery = '';
       this.selectedType = 'ALL';
+      this.selectedFundingSource = 'ALL';
       this.selectedYear = this.currentYear.toString();
     }
 
@@ -259,6 +307,11 @@ export class ManageRequestsPage implements OnInit {
       return false;
     }
 
+    // Funding source filter
+    if (!this.matchesFundingFilter(req)) {
+      return false;
+    }
+
     // Year filter
     if (this.selectedYear !== 'ALL') {
       const reqYear = req.year || (req.createdAt ? new Date(req.createdAt).getFullYear() : null);
@@ -272,8 +325,16 @@ export class ManageRequestsPage implements OnInit {
     const applicant = (req.userDisplayName || '').toLowerCase();
     const email = (req.userEmail || '').toLowerCase();
     const id = (req.displayId || req.requestId || '').toLowerCase();
-    const position = (req.position || '').toLowerCase();
-    const funding = (req.sourceOfFunding || '').toLowerCase();
+    const positionTokens = this.requestsService.getPresetSearchTokens(
+      'position',
+      req.positionPresetId,
+      req.position
+    );
+    const fundingTokens = this.requestsService.getPresetSearchTokens(
+      'sourceOfFunding',
+      req.sourceOfFundingPresetId,
+      req.sourceOfFunding
+    );
     const section = (typeof req.getSectionOrCountry === 'function' ? req.getSectionOrCountry() : req.section || req.country || '').toLowerCase();
     const iban = (req.iban || '').toLowerCase();
 
@@ -288,8 +349,8 @@ export class ManageRequestsPage implements OnInit {
       id.includes(q) ||
       applicant.includes(q) ||
       email.includes(q) ||
-      position.includes(q) ||
-      funding.includes(q) ||
+      positionTokens.some((t) => t.includes(q)) ||
+      fundingTokens.some((t) => t.includes(q)) ||
       section.includes(q) ||
       iban.includes(q) ||
       !!docMatch
@@ -323,15 +384,19 @@ export class ManageRequestsPage implements OnInit {
   public resetFilters(): void {
     this.selectedStatus = 'ALL';
     this.selectedType = 'ALL';
+    this.selectedFundingSource = 'ALL';
     this.selectedYear = this.currentYear.toString();
     this.searchQuery = '';
     this.applyFilters();
   }
 
   public get isFiltered(): boolean {
+    const hasActiveFundingFilter =
+      this.fundingPresetEntries.length > 0 && this.selectedFundingSource !== 'ALL';
     return (
       this.selectedStatus !== 'ALL' ||
       this.selectedType !== 'ALL' ||
+      hasActiveFundingFilter ||
       this.selectedYear !== this.currentYear.toString() ||
       !!this.searchQuery
     );

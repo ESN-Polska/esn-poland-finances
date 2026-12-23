@@ -58,7 +58,7 @@ export class RequestsPage implements OnInit, OnDestroy {
     private alertCtrl: AlertController,
     private toastCtrl: ToastController,
     private translate: TranslateService,
-    private requestsService: RequestsService
+    public requestsService: RequestsService
   ) {}
 
   public async ngOnInit(): Promise<void> {
@@ -149,8 +149,8 @@ export class RequestsPage implements OnInit, OnDestroy {
         req.displayId?.toLowerCase().includes(q) ||
         (req.requestId && req.requestId.toLowerCase().includes(q)) ||
         (req.status === 'DRAFT' && ('draft'.includes(q) || 'szkic'.includes(q))) ||
-        req.position?.toLowerCase().includes(q) ||
-        req.sourceOfFunding?.toLowerCase().includes(q) ||
+        this.requestsService.getPresetSearchTokens('position', req.positionPresetId, req.position).some((t) => t.includes(q)) ||
+        this.requestsService.getPresetSearchTokens('sourceOfFunding', req.sourceOfFundingPresetId, req.sourceOfFunding).some((t) => t.includes(q)) ||
         req.generalExplanation?.toLowerCase().includes(q) ||
         req.documents?.some(
           (d) =>

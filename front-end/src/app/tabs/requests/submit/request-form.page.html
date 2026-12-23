@@ -53,42 +53,112 @@
 
         <div class="formGrid">
           <div class="formGroup">
-            <label class="inputLabel">{{ 'COMMON.POSITION' | translate }} *</label>
-            <input
-              type="text"
-              class="formInput"
-              [class.readOnlyInput]="isPositionLocked"
-              [class.is-invalid]="isFieldInvalid('position')"
-              [readonly]="isPositionLocked"
-              [(ngModel)]="request.position"
-              name="position"
-              maxlength="100"
-              required
-              [placeholder]="'REQUESTS.PLACEHOLDERS.POSITION' | translate"
-            />
+            <div class="presetLabelRow">
+              <label class="inputLabel">{{ 'COMMON.POSITION' | translate }} *</label>
+              <button
+                type="button"
+                class="backToListBtn"
+                *ngIf="!isPositionLocked && positionPresetEntries.length > 0 && positionMode === 'custom'"
+                (click)="backToPositionPresets()"
+              >
+                {{ 'REQUESTS.PRESETS.BACK_TO_LIST' | translate }}
+              </button>
+            </div>
+            <ng-container *ngIf="isPositionLocked || positionPresetEntries.length === 0 || positionMode === 'custom'; else positionPresetSelect">
+              <input
+                id="requestPositionCustomInput"
+                type="text"
+                class="formInput"
+                [class.readOnlyInput]="isPositionLocked"
+                [class.is-invalid]="isFieldInvalid('position')"
+                [readonly]="isPositionLocked"
+                [ngModel]="isPositionLocked ? lockedPositionDisplay : request.position"
+                (ngModelChange)="onCustomPositionChange($event)"
+                name="position"
+                maxlength="100"
+                required
+                [placeholder]="'REQUESTS.PLACEHOLDERS.POSITION' | translate"
+              />
+            </ng-container>
+            <ng-template #positionPresetSelect>
+              <select
+                class="formInput"
+                [class.is-invalid]="isFieldInvalid('position')"
+                [ngModel]="request.positionPresetId || ''"
+                (ngModelChange)="onPositionPresetChange($event)"
+                name="position"
+                required
+              >
+                <option value="">{{ 'REQUESTS.PRESETS.SELECT_POSITION' | translate }}</option>
+                <option *ngFor="let opt of positionPresetEntries" [value]="opt.id">{{ getPresetOptionLabel(opt) }}</option>
+                <option [value]="PRESET_CUSTOM_OPTION">{{ 'REQUESTS.PRESETS.OTHER_CUSTOM' | translate }}</option>
+              </select>
+            </ng-template>
             <span class="errorText" *ngIf="isFieldInvalid('position')">
               {{ 'REQUESTS.VALIDATION.POSITION_REQUIRED' | translate }}
             </span>
           </div>
 
           <div class="formGroup">
-            <label class="inputLabel">{{ 'COMMON.SOURCE_OF_FUNDING' | translate }} *</label>
-            <input
-              type="text"
-              class="formInput"
-              [class.readOnlyInput]="isSourceOfFundingLocked"
-              [class.is-invalid]="isFieldInvalid('sourceOfFunding')"
-              [readonly]="isSourceOfFundingLocked"
-              [(ngModel)]="request.sourceOfFunding"
-              name="sourceOfFunding"
-              maxlength="100"
-              required
-              [placeholder]="'REQUESTS.PLACEHOLDERS.FUNDING_SOURCE' | translate"
-            />
+            <div class="presetLabelRow">
+              <label class="inputLabel">{{ 'COMMON.SOURCE_OF_FUNDING' | translate }} *</label>
+              <button
+                type="button"
+                class="backToListBtn"
+                *ngIf="!isSourceOfFundingLocked && fundingPresetEntries.length > 0 && fundingMode === 'custom'"
+                (click)="backToFundingPresets()"
+              >
+                {{ 'REQUESTS.PRESETS.BACK_TO_LIST' | translate }}
+              </button>
+            </div>
+            <ng-container *ngIf="isSourceOfFundingLocked || fundingPresetEntries.length === 0 || fundingMode === 'custom'; else fundingPresetSelect">
+              <input
+                id="requestFundingCustomInput"
+                type="text"
+                class="formInput"
+                [class.readOnlyInput]="isSourceOfFundingLocked"
+                [class.is-invalid]="isFieldInvalid('sourceOfFunding')"
+                [readonly]="isSourceOfFundingLocked"
+                [ngModel]="isSourceOfFundingLocked ? lockedFundingDisplay : request.sourceOfFunding"
+                (ngModelChange)="onCustomFundingChange($event)"
+                name="sourceOfFunding"
+                maxlength="100"
+                required
+                [placeholder]="'REQUESTS.PLACEHOLDERS.FUNDING_SOURCE' | translate"
+              />
+            </ng-container>
+            <ng-template #fundingPresetSelect>
+              <select
+                class="formInput"
+                [class.is-invalid]="isFieldInvalid('sourceOfFunding')"
+                [ngModel]="request.sourceOfFundingPresetId || ''"
+                (ngModelChange)="onFundingPresetChange($event)"
+                name="sourceOfFunding"
+                required
+              >
+                <option value="">{{ 'REQUESTS.PRESETS.SELECT_FUNDING' | translate }}</option>
+                <option *ngFor="let opt of fundingPresetEntries" [value]="opt.id">{{ getPresetOptionLabel(opt) }}</option>
+                <option [value]="PRESET_CUSTOM_OPTION">{{ 'REQUESTS.PRESETS.OTHER_CUSTOM' | translate }}</option>
+              </select>
+            </ng-template>
             <span class="errorText" *ngIf="isFieldInvalid('sourceOfFunding')">
               {{ 'REQUESTS.VALIDATION.FUNDING_REQUIRED' | translate }}
             </span>
           </div>
+        </div>
+
+        <div class="sectionInfoFooter" *ngIf="showSectionInfo && activeFormSectionLabel">
+          <span class="sectionInfoText">
+            {{ 'COMMON.SECTION' | translate }}: <strong>{{ activeFormSectionLabel }}</strong>
+          </span>
+          <button
+            *ngIf="canLinkSectionToProfile"
+            type="button"
+            class="sectionChangeLink"
+            (click)="goToProfileSectionSettings()"
+          >
+            {{ 'REQUESTS.SECTION_INFO.CHANGE_IN_PROFILE' | translate }}
+          </button>
         </div>
       </div>
 

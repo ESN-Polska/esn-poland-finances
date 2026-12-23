@@ -6,6 +6,12 @@ import { debounceTime } from 'rxjs/operators';
 import { ToastController, LoadingController, AlertController, ViewWillEnter, ViewWillLeave } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import {
+  FieldPresetLabelEntry,
+  matchesLocalizedPresetLabel,
+  resolveFieldPresetEntries,
+  resolveFieldPresetLabel
+} from '@models/configurations.model';
+import {
   Currency,
   FinancialRequest,
   FinancialRequestType,
@@ -52,6 +58,10 @@ import {
 export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWillEnter, ViewWillLeave {
   @ViewChild('requestForm') requestForm?: NgForm;
   private formSub?: Subscription;
+  private langSub?: Subscription;
+  public readonly PRESET_CUSTOM_OPTION = '__CUSTOM__';
+  public positionMode: 'preset' | 'custom' = 'preset';
+  public fundingMode: 'preset' | 'custom' = 'preset';
   private readonly LEGACY_DRAFT_KEY = 'esn_finances_request_draft';
   private currentFormUserId: string | null = null;
   private uploadTracker = this.mediaService.createSessionUploadTracker({ autoCleanupOnUnload: false });
@@ -155,7 +165,195 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
     return !!(user?.isGuest && user?.guestDefaultSourceOfFunding?.trim());
   }
 
+  private resolvePresetEntries(field: 'position' | 'sourceOfFunding'): FieldPresetLabelEntry[] {
+    const reqCfg = this.appService.configurations?.requestsConfig;
+    if (!reqCfg) return [];
+    const rawList =
+      field === 'position'
+        ? Array.isArray(reqCfg.availablePositionPresets)
+          ? reqCfg.availablePositionPresets
+          : resolveFieldPresetEntries(reqCfg.positionPresets, this.appService.currentUser)
+        : Array.isArray(reqCfg.availableSourceOfFundingPresets)
+          ? reqCfg.availableSourceOfFundingPresets
+          : resolveFieldPresetEntries(reqCfg.sourceOfFundingPresets, this.appService.currentUser);
+    return Array.isArray(rawList) ? rawList : [];
+  }
+
+  public get positionPresetEntries(): FieldPresetLabelEntry[] {
+    return this.resolvePresetEntries('position');
+  }
+
+  public get fundingPresetEntries(): FieldPresetLabelEntry[] {
+    return this.resolvePresetEntries('sourceOfFunding');
+  }
+
+  public getPresetOptionLabel(entry: FieldPresetLabelEntry): string {
+    return resolveFieldPresetLabel(entry?.label, this.translate.currentLang || this.appService.currentLanguage || 'pl');
+  }
+
+  public get lockedPositionDisplay(): string {
+    const user = this.appService.currentUser;
+    if (!user?.isGuest) return '';
+    return this.requestsService.resolvePresetText(
+      'position',
+      user.guestPositionPresetId,
+      user.guestPosition,
+      this.translate.currentLang || this.appService.currentLanguage || 'pl'
+    );
+  }
+
+  public get lockedFundingDisplay(): string {
+    const user = this.appService.currentUser;
+    if (!user?.isGuest) return '';
+    return this.requestsService.resolvePresetText(
+      'sourceOfFunding',
+      user.guestDefaultSourceOfFundingPresetId,
+      user.guestDefaultSourceOfFunding,
+      this.translate.currentLang || this.appService.currentLanguage || 'pl'
+    );
+  }
+
+  private syncPresetModes(): void {
+    if (this.isPositionLocked && this.appService.currentUser?.isGuest) {
+      this.request.positionPresetId = this.appService.currentUser.guestPositionPresetId;
+      this.request.position = this.lockedPositionDisplay;
+    } else {
+      const posEntries = this.positionPresetEntries;
+      const currentPos = (this.request?.position || '').trim();
+      if (posEntries.length === 0) {
+        this.positionMode = 'custom';
+      } else if (
+        this.request.positionPresetId &&
+        posEntries.some(e => e.id === this.request.positionPresetId)
+      ) {
+        const entry = posEntries.find(e => e.id === this.request.positionPresetId)!;
+        this.request.position = this.getPresetOptionLabel(entry);
+        this.positionMode = 'preset';
+      } else if (currentPos) {
+        const matched = posEntries.find(e => matchesLocalizedPresetLabel(currentPos, e.label));
+        if (matched) {
+          this.request.positionPresetId = matched.id;
+          this.request.position = this.getPresetOptionLabel(matched);
+          this.positionMode = 'preset';
+        } else {
+          this.positionMode = 'custom';
+        }
+      } else {
+        this.positionMode = 'preset';
+      }
+    }
+
+    if (this.isSourceOfFundingLocked && this.appService.currentUser?.isGuest) {
+      this.request.sourceOfFundingPresetId = this.appService.currentUser.guestDefaultSourceOfFundingPresetId;
+      this.request.sourceOfFunding = this.lockedFundingDisplay;
+    } else {
+      const fundEntries = this.fundingPresetEntries;
+      const currentFund = (this.request?.sourceOfFunding || '').trim();
+      if (fundEntries.length === 0) {
+        this.fundingMode = 'custom';
+      } else if (
+        this.request.sourceOfFundingPresetId &&
+        fundEntries.some(e => e.id === this.request.sourceOfFundingPresetId)
+      ) {
+        const entry = fundEntries.find(e => e.id === this.request.sourceOfFundingPresetId)!;
+        this.request.sourceOfFunding = this.getPresetOptionLabel(entry);
+        this.fundingMode = 'preset';
+      } else if (currentFund) {
+        const matched = fundEntries.find(e => matchesLocalizedPresetLabel(currentFund, e.label));
+        if (matched) {
+          this.request.sourceOfFundingPresetId = matched.id;
+          this.request.sourceOfFunding = this.getPresetOptionLabel(matched);
+          this.fundingMode = 'preset';
+        } else {
+          this.fundingMode = 'custom';
+        }
+      } else {
+        this.fundingMode = 'preset';
+      }
+    }
+  }
+
+  public onPositionPresetChange(val: string): void {
+    if (val === this.PRESET_CUSTOM_OPTION) {
+      this.positionMode = 'custom';
+      this.request.positionPresetId = undefined;
+      this.request.position = '';
+      setTimeout(() => {
+        const el = document.getElementById('requestPositionCustomInput') as HTMLInputElement | null;
+        el?.focus();
+      }, 0);
+      return;
+    }
+    if (!val) {
+      this.request.positionPresetId = undefined;
+      this.request.position = '';
+      return;
+    }
+    const entry = this.positionPresetEntries.find(e => e.id === val);
+    this.request.positionPresetId = entry?.id;
+    this.request.position = entry ? this.getPresetOptionLabel(entry) : '';
+  }
+
+  public backToPositionPresets(): void {
+    this.positionMode = 'preset';
+    if (
+      !this.request.positionPresetId ||
+      !this.positionPresetEntries.some(e => e.id === this.request.positionPresetId)
+    ) {
+      this.request.positionPresetId = undefined;
+      this.request.position = '';
+    }
+  }
+
+  public onFundingPresetChange(val: string): void {
+    if (val === this.PRESET_CUSTOM_OPTION) {
+      this.fundingMode = 'custom';
+      this.request.sourceOfFundingPresetId = undefined;
+      this.request.sourceOfFunding = '';
+      setTimeout(() => {
+        const el = document.getElementById('requestFundingCustomInput') as HTMLInputElement | null;
+        el?.focus();
+      }, 0);
+      return;
+    }
+    if (!val) {
+      this.request.sourceOfFundingPresetId = undefined;
+      this.request.sourceOfFunding = '';
+      return;
+    }
+    const entry = this.fundingPresetEntries.find(e => e.id === val);
+    this.request.sourceOfFundingPresetId = entry?.id;
+    this.request.sourceOfFunding = entry ? this.getPresetOptionLabel(entry) : '';
+  }
+
+  public backToFundingPresets(): void {
+    this.fundingMode = 'preset';
+    if (
+      !this.request.sourceOfFundingPresetId ||
+      !this.fundingPresetEntries.some(e => e.id === this.request.sourceOfFundingPresetId)
+    ) {
+      this.request.sourceOfFundingPresetId = undefined;
+      this.request.sourceOfFunding = '';
+    }
+  }
+
+  public onCustomPositionChange(val: string): void {
+    if (this.isPositionLocked) return;
+    this.request.position = val;
+    this.request.positionPresetId = undefined;
+  }
+
+  public onCustomFundingChange(val: string): void {
+    if (this.isSourceOfFundingLocked) return;
+    this.request.sourceOfFunding = val;
+    this.request.sourceOfFundingPresetId = undefined;
+  }
+
   public async ngOnInit(): Promise<void> {
+    this.langSub = this.translate.onLangChange.subscribe(() => {
+      this.syncPresetModes();
+      this.cdr.markForCheck();
+    });
     const editId = resolveRequestIdFromRoute(this.route);
 
     if (editId) {
@@ -166,6 +364,7 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
       this.isEditMode = false;
       await this.initNewRequest();
     }
+    this.syncPresetModes();
   }
 
   public async ionViewWillEnter(): Promise<void> {
@@ -215,6 +414,9 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
   public ngOnDestroy(): void {
     if (this.formSub) {
       this.formSub.unsubscribe();
+    }
+    if (this.langSub) {
+      this.langSub.unsubscribe();
     }
     if (!this.isEditMode && !this.hasAttemptedSubmit && this.requestForm?.dirty) {
       this.saveDraftLocally();
@@ -332,6 +534,7 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
     }
 
     this.syncSelectedBankAccountIds();
+    this.syncPresetModes();
   }
 
   public get primaryBankCurrency(): BankAccountCurrency {
@@ -1021,6 +1224,7 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
             this.request.ibanEUR = this.formatIban(this.request.ibanEUR, this.eurBankAccountType);
           }
           this.syncSelectedBankAccountIds();
+          this.syncPresetModes();
           return;
         } else {
           // If draft does not match current user, remove it
@@ -1043,7 +1247,9 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
       section: initialSection,
       country: user?.country || '',
       position: user?.isGuest ? (user.guestPosition || '') : '',
+      positionPresetId: user?.isGuest ? user.guestPositionPresetId : undefined,
       sourceOfFunding: user?.isGuest ? (user.guestDefaultSourceOfFunding || '') : '',
+      sourceOfFundingPresetId: user?.isGuest ? user.guestDefaultSourceOfFundingPresetId : undefined,
       requestType: defaultType,
       currency: 'PLN',
       totalGrossAmount: undefined,
@@ -1067,6 +1273,7 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
     if (this.request.requestType === 'INVOICE_TO_PAY' || this.request.requestType === 'INVOICE_REIMBURSEMENT') {
       this.addDocumentItem();
     }
+    this.syncPresetModes();
   }
 
   private updateCountryFromSection(): void {
@@ -2142,6 +2349,36 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
 
   public goBack(): void {
     this.router.navigate(['/t/requests']);
+  }
+
+  public get showSectionInfo(): boolean {
+    const user = this.appService.currentUser;
+    if (!user || user.isGuest) return false;
+    if ((user.availableSections?.length || 0) <= 1) return false;
+    return (
+      !this.isEditMode ||
+      !this.request.userId ||
+      this.request.userId.toLowerCase() === user.userId.toLowerCase()
+    );
+  }
+
+  public get activeFormSectionLabel(): string {
+    if (this.isEditMode && this.request?.section?.trim()) {
+      return this.request.section.trim();
+    }
+    const user = this.appService.currentUser;
+    return (user?.section || user?.sectionCode || this.request?.section || '').trim();
+  }
+
+  public get canLinkSectionToProfile(): boolean {
+    return !this.isEditMode;
+  }
+
+  public goToProfileSectionSettings(): void {
+    if (!this.isEditMode && this.requestForm?.dirty) {
+      this.saveDraftLocally();
+    }
+    this.router.navigate(['/t/profile']);
   }
 
   private async showToast(messageKey: string, color: string, interpolateParams?: any): Promise<void> {

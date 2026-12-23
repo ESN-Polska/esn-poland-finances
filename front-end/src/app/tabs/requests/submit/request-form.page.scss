@@ -285,6 +285,44 @@
     color: var(--text-medium);
     margin: 0 0 16px 0;
   }
+
+  .sectionInfoFooter {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border-color);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 12px;
+    font-size: 0.82rem;
+    color: var(--text-medium);
+
+    .sectionInfoText {
+      min-width: 0;
+      overflow-wrap: anywhere;
+
+      strong {
+        color: var(--text-dark);
+        font-weight: 600;
+      }
+    }
+
+    .sectionChangeLink {
+      background: transparent;
+      border: none;
+      padding: 0;
+      color: var(--ion-color-primary, #00aeef);
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+
+      &:hover {
+        text-decoration: underline;
+      }
+    }
+  }
 }
 
 .formGrid {
@@ -569,6 +607,28 @@
 
   &.mt-4 {
     margin-top: 16px;
+  }
+
+  .presetLabelRow {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .backToListBtn {
+    background: transparent;
+    border: none;
+    padding: 0;
+    color: var(--ion-color-primary, #00aeef);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+
+    &:hover {
+      text-decoration: underline;
+    }
   }
 
   .inputLabel {

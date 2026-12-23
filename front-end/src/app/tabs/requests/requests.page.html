@@ -163,12 +163,12 @@
         <div class="cardMiddle">
           <div class="metaItem">
             <span class="metaLabel">{{ 'COMMON.POSITION' | translate }}:</span>
-            <span class="metaValue">{{ req.position || '—' }}</span>
+            <span class="metaValue">{{ requestsService.resolveRequestPosition(req) || '—' }}</span>
           </div>
 
           <div class="metaItem">
             <span class="metaLabel">{{ 'COMMON.SOURCE_OF_FUNDING' | translate }}:</span>
-            <span class="metaValue">{{ req.sourceOfFunding || '—' }}</span>
+            <span class="metaValue">{{ requestsService.resolveRequestSourceOfFunding(req) || '—' }}</span>
           </div>
 
           <div class="metaItem">
