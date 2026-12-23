@@ -540,13 +540,13 @@
             </div>
 
             <div class="reqRowMiddle">
-              <span class="reqMetaItem" *ngIf="req.position">
+              <span class="reqMetaItem" *ngIf="requestsService.resolveRequestPosition(req) as posLabel">
                 <span class="reqMetaLabel">{{ 'COMMON.POSITION' | translate }}:</span>
-                <span class="reqMetaVal">{{ req.position }}</span>
+                <span class="reqMetaVal">{{ posLabel }}</span>
               </span>
-              <span class="reqMetaItem" *ngIf="req.sourceOfFunding">
+              <span class="reqMetaItem" *ngIf="requestsService.resolveRequestSourceOfFunding(req) as fundLabel">
                 <span class="reqMetaLabel">{{ 'COMMON.SOURCE_OF_FUNDING' | translate }}:</span>
-                <span class="reqMetaVal">{{ req.sourceOfFunding }}</span>
+                <span class="reqMetaVal">{{ fundLabel }}</span>
               </span>
               <span class="reqMetaItem">
                 <span class="reqMetaLabel">{{ 'REQUESTS.CREATED_AT' | translate }}:</span>

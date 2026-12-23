@@ -1885,4 +1885,70 @@ body.dark {
       color: #f1f5f9;
     }
   }
+
+  .presetListItem.presetDisabled {
+    opacity: 0.6;
+  }
+
+  .presetRulesSummary {
+    color: #94a3b8;
+  }
+}
+
+.presetEmptyItem {
+  ion-label {
+    color: var(--text-medium);
+    font-size: 0.9rem;
+  }
+}
+
+.presetListItem {
+  &.presetDisabled {
+    opacity: 0.68;
+  }
+
+  .presetTitleRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+  }
+
+  .presetTitle {
+    font-weight: 600;
+    color: var(--text-dark);
+  }
+
+  .presetBadge {
+    font-size: 0.68rem;
+    font-weight: 600;
+    padding: 3px 7px;
+  }
+
+  .presetMeta {
+    font-size: 0.78rem;
+    color: var(--text-medium);
+    margin: 2px 0 0;
+  }
+
+  .presetRulesSummary {
+    font-size: 0.75rem;
+    font-family: monospace;
+    color: var(--text-medium);
+    margin: 3px 0 0;
+    overflow-wrap: anywhere;
+  }
+
+  .presetActions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+
+    @media (max-width: 520px) {
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 0;
+    }
+  }
 }

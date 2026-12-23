@@ -15,7 +15,11 @@ import {
   CsvExportSettings,
   DEFAULT_CSV_EXPORT_SETTINGS,
   BankExportSettings,
-  DEFAULT_BANK_EXPORT_SETTINGS
+  DEFAULT_BANK_EXPORT_SETTINGS,
+  FieldPresetLabelEntry,
+  matchesLocalizedPresetLabel,
+  resolveAllPresetEntries,
+  resolvePresetDisplayText
 } from '@models/configurations.model';
 import { User } from '@models/user.model';
 import { AppService } from '../app.service';
@@ -886,10 +890,71 @@ export class RequestsService {
     });
   }
 
+  public getPositionPresetEntries(): FieldPresetLabelEntry[] {
+    const reqCfg = this.appService.configurations?.requestsConfig;
+    if (!reqCfg) return [];
+    if (Array.isArray(reqCfg.allPositionPresetLabels)) return reqCfg.allPositionPresetLabels;
+    if (Array.isArray(reqCfg.positionPresets)) return resolveAllPresetEntries(reqCfg.positionPresets);
+    if (Array.isArray(reqCfg.guestInvitePositionPresets)) return reqCfg.guestInvitePositionPresets;
+    if (Array.isArray(reqCfg.availablePositionPresets)) return reqCfg.availablePositionPresets;
+    return [];
+  }
+
+  public getFundingPresetEntries(): FieldPresetLabelEntry[] {
+    const reqCfg = this.appService.configurations?.requestsConfig;
+    if (!reqCfg) return [];
+    if (Array.isArray(reqCfg.allSourceOfFundingPresetLabels)) return reqCfg.allSourceOfFundingPresetLabels;
+    if (Array.isArray(reqCfg.sourceOfFundingPresets)) return resolveAllPresetEntries(reqCfg.sourceOfFundingPresets);
+    if (Array.isArray(reqCfg.guestInviteSourceOfFundingPresets)) return reqCfg.guestInviteSourceOfFundingPresets;
+    if (Array.isArray(reqCfg.availableSourceOfFundingPresets)) return reqCfg.availableSourceOfFundingPresets;
+    return [];
+  }
+
+  public resolvePresetText(
+    kind: 'position' | 'sourceOfFunding',
+    presetId?: string | null,
+    fallbackText?: string | null,
+    lang?: string
+  ): string {
+    const entries = kind === 'position' ? this.getPositionPresetEntries() : this.getFundingPresetEntries();
+    const resolvedLang = lang || this.appService.currentLanguage || 'pl';
+    return resolvePresetDisplayText(entries, presetId, fallbackText, resolvedLang);
+  }
+
+  public resolveRequestPosition(req?: Partial<FinancialRequest> | null, lang?: string): string {
+    if (!req) return '';
+    return this.resolvePresetText('position', req.positionPresetId, req.position, lang);
+  }
+
+  public resolveRequestSourceOfFunding(req?: Partial<FinancialRequest> | null, lang?: string): string {
+    if (!req) return '';
+    return this.resolvePresetText('sourceOfFunding', req.sourceOfFundingPresetId, req.sourceOfFunding, lang);
+  }
+
+  public getPresetSearchTokens(
+    kind: 'position' | 'sourceOfFunding',
+    presetId?: string | null,
+    fallbackText?: string | null
+  ): string[] {
+    const tokens: string[] = [];
+    const raw = String(fallbackText || '').trim().toLowerCase();
+    if (raw) tokens.push(raw);
+    const entries = kind === 'position' ? this.getPositionPresetEntries() : this.getFundingPresetEntries();
+    const matched = (presetId && entries.find(e => e.id === presetId)) ||
+      (raw ? entries.find(e => matchesLocalizedPresetLabel(raw, e.label)) : undefined);
+    if (matched) {
+      const pl = String(matched.label?.pl || '').trim().toLowerCase();
+      const en = String(matched.label?.en || '').trim().toLowerCase();
+      if (pl) tokens.push(pl);
+      if (en) tokens.push(en);
+    }
+    return tokens;
+  }
+
   /**
    * Helper to extract raw value for a specific CSV export column ID
    */
-  private getRequestColumnRawValue(req: FinancialRequest, colId: string): any {
+  private getRequestColumnRawValue(req: FinancialRequest, colId: string, lang?: string): any {
     const grossPLN =
       typeof req.getGrossAmountPLN === 'function'
         ? req.getGrossAmountPLN()
@@ -942,9 +1007,9 @@ export class RequestsService {
       case 'isGuest':
         return Boolean(req.isGuest);
       case 'position':
-        return req.position || '';
+        return this.resolveRequestPosition(req, lang);
       case 'sourceOfFunding':
-        return req.sourceOfFunding || '';
+        return this.resolveRequestSourceOfFunding(req, lang);
       case 'grossPLN':
         return grossPLN;
       case 'vatPLN':
@@ -1060,7 +1125,7 @@ export class RequestsService {
     const rows = requests.map(req => {
       return enabledColumns
         .map(col => {
-          const raw = this.getRequestColumnRawValue(req, col.id);
+          const raw = this.getRequestColumnRawValue(req, col.id, currentLang);
           return this.formatCsvValue(raw, settings);
         })
         .join(delimiter);

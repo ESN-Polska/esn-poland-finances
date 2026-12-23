@@ -2178,6 +2178,180 @@
           <ion-note slot="helper">{{ 'CONFIGURATIONS.MAX_FINANCIAL_AMOUNT_I' | translate }}</ion-note>
         </ion-item>
       </ion-list>
+
+      <!-- Predefined Positions -->
+      <ion-list class="aList" *ngIf="configurations.requestsConfig">
+        <ion-list-header>
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.POSITION_PRESETS_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.POSITION_PRESETS_I' | translate }}</p>
+          </ion-label>
+          <ion-button
+            *ngIf="canModifyRequestsConfig()"
+            fill="solid"
+            color="primary"
+            size="small"
+            (click)="openFieldPresetModal('position')"
+          >
+            <ion-icon name="add-outline" slot="start"></ion-icon>
+            {{ 'COMMON.ADD' | translate }}
+          </ion-button>
+        </ion-list-header>
+
+        <ion-item *ngIf="getFieldPresets('position').length === 0" class="presetEmptyItem">
+          <ion-label class="ion-text-wrap">{{ 'CONFIGURATIONS.PRESETS_EMPTY' | translate }}</ion-label>
+        </ion-item>
+
+        <ion-reorder-group
+          *ngIf="getFieldPresets('position').length > 0"
+          [disabled]="!canModifyRequestsConfig()"
+          (ionItemReorder)="reorderFieldPresets('position', $event)"
+        >
+          <ion-item
+            *ngFor="let preset of getFieldPresets('position'); trackBy: trackByPresetId"
+            class="presetListItem"
+            [class.presetDisabled]="!preset.enabled"
+          >
+            <ion-reorder slot="start" *ngIf="canModifyRequestsConfig()"></ion-reorder>
+            <ion-label class="ion-text-wrap">
+              <div class="presetTitleRow">
+                <span class="presetTitle">{{ getPresetPrimaryLabel(preset) }}</span>
+                <ion-badge
+                  mode="ios"
+                  [color]="preset.visibility === 'PUBLIC' ? 'success' : 'warning'"
+                  class="presetBadge"
+                >
+                  {{
+                    (preset.visibility === 'PUBLIC'
+                      ? 'CONFIGURATIONS.PRESET_VISIBILITY_PUBLIC'
+                      : 'CONFIGURATIONS.PRESET_VISIBILITY_RESTRICTED'
+                    ) | translate
+                  }}
+                </ion-badge>
+                <ion-badge mode="ios" color="medium" class="presetBadge" *ngIf="!preset.enabled">
+                  {{ 'CONFIGURATIONS.PRESET_HIDDEN_BADGE' | translate }}
+                </ion-badge>
+              </div>
+              <p class="presetMeta">{{ getPresetSecondaryLabel(preset) }}</p>
+              <p class="presetRulesSummary" *ngIf="preset.visibility === 'RESTRICTED'">
+                {{ getPresetRulesSummary(preset) }}
+              </p>
+            </ion-label>
+            <div slot="end" class="presetActions" *ngIf="canModifyRequestsConfig()">
+              <ion-toggle
+                [checked]="preset.enabled"
+                (ionChange)="toggleFieldPreset('position', preset, $event.detail.checked)"
+                [title]="'CONFIGURATIONS.PRESET_ENABLED' | translate"
+              ></ion-toggle>
+              <ion-button
+                fill="clear"
+                size="small"
+                color="medium"
+                (click)="openFieldPresetModal('position', preset)"
+                [title]="'COMMON.EDIT' | translate"
+              >
+                <ion-icon name="pencil" slot="icon-only"></ion-icon>
+              </ion-button>
+              <ion-button
+                fill="clear"
+                size="small"
+                color="danger"
+                (click)="deleteFieldPreset('position', preset)"
+                [title]="'COMMON.DELETE' | translate"
+              >
+                <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
+              </ion-button>
+            </div>
+          </ion-item>
+        </ion-reorder-group>
+      </ion-list>
+
+      <!-- Predefined Sources of Funding -->
+      <ion-list class="aList" *ngIf="configurations.requestsConfig">
+        <ion-list-header>
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.FUNDING_PRESETS_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.FUNDING_PRESETS_I' | translate }}</p>
+          </ion-label>
+          <ion-button
+            *ngIf="canModifyRequestsConfig()"
+            fill="solid"
+            color="primary"
+            size="small"
+            (click)="openFieldPresetModal('sourceOfFunding')"
+          >
+            <ion-icon name="add-outline" slot="start"></ion-icon>
+            {{ 'COMMON.ADD' | translate }}
+          </ion-button>
+        </ion-list-header>
+
+        <ion-item *ngIf="getFieldPresets('sourceOfFunding').length === 0" class="presetEmptyItem">
+          <ion-label class="ion-text-wrap">{{ 'CONFIGURATIONS.PRESETS_EMPTY' | translate }}</ion-label>
+        </ion-item>
+
+        <ion-reorder-group
+          *ngIf="getFieldPresets('sourceOfFunding').length > 0"
+          [disabled]="!canModifyRequestsConfig()"
+          (ionItemReorder)="reorderFieldPresets('sourceOfFunding', $event)"
+        >
+          <ion-item
+            *ngFor="let preset of getFieldPresets('sourceOfFunding'); trackBy: trackByPresetId"
+            class="presetListItem"
+            [class.presetDisabled]="!preset.enabled"
+          >
+            <ion-reorder slot="start" *ngIf="canModifyRequestsConfig()"></ion-reorder>
+            <ion-label class="ion-text-wrap">
+              <div class="presetTitleRow">
+                <span class="presetTitle">{{ getPresetPrimaryLabel(preset) }}</span>
+                <ion-badge
+                  mode="ios"
+                  [color]="preset.visibility === 'PUBLIC' ? 'success' : 'warning'"
+                  class="presetBadge"
+                >
+                  {{
+                    (preset.visibility === 'PUBLIC'
+                      ? 'CONFIGURATIONS.PRESET_VISIBILITY_PUBLIC'
+                      : 'CONFIGURATIONS.PRESET_VISIBILITY_RESTRICTED'
+                    ) | translate
+                  }}
+                </ion-badge>
+                <ion-badge mode="ios" color="medium" class="presetBadge" *ngIf="!preset.enabled">
+                  {{ 'CONFIGURATIONS.PRESET_HIDDEN_BADGE' | translate }}
+                </ion-badge>
+              </div>
+              <p class="presetMeta">{{ getPresetSecondaryLabel(preset) }}</p>
+              <p class="presetRulesSummary" *ngIf="preset.visibility === 'RESTRICTED'">
+                {{ getPresetRulesSummary(preset) }}
+              </p>
+            </ion-label>
+            <div slot="end" class="presetActions" *ngIf="canModifyRequestsConfig()">
+              <ion-toggle
+                [checked]="preset.enabled"
+                (ionChange)="toggleFieldPreset('sourceOfFunding', preset, $event.detail.checked)"
+                [title]="'CONFIGURATIONS.PRESET_ENABLED' | translate"
+              ></ion-toggle>
+              <ion-button
+                fill="clear"
+                size="small"
+                color="medium"
+                (click)="openFieldPresetModal('sourceOfFunding', preset)"
+                [title]="'COMMON.EDIT' | translate"
+              >
+                <ion-icon name="pencil" slot="icon-only"></ion-icon>
+              </ion-button>
+              <ion-button
+                fill="clear"
+                size="small"
+                color="danger"
+                (click)="deleteFieldPreset('sourceOfFunding', preset)"
+                [title]="'COMMON.DELETE' | translate"
+              >
+                <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
+              </ion-button>
+            </div>
+          </ion-item>
+        </ion-reorder-group>
+      </ion-list>
     </div>
 
     <!-- SUBTAB: FINANCES -->

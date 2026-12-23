@@ -1,7 +1,15 @@
 import { Component, Input, OnInit } from '@angular/core';
 import { LoadingController, ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
-import { Configurations, FinancialRequestType, GuestInvitation } from '@models/configurations.model';
+import {
+  Configurations,
+  FieldPresetLabelEntry,
+  FinancialRequestType,
+  GuestInvitation,
+  matchesLocalizedPresetLabel,
+  resolveActivePresetEntries,
+  resolveFieldPresetLabel
+} from '@models/configurations.model';
 import { environment as env } from '@env';
 import { AppService } from '@app/app.service';
 import { ConfigurationsService } from './configurations.service';
@@ -22,7 +30,12 @@ export class GuestInviteModalComponent implements OnInit {
   public guestEmail = '';
   public purpose = '';
   public position = '';
+  public positionPresetId?: string;
   public defaultSourceOfFunding = '';
+  public defaultSourceOfFundingPresetId?: string;
+  public readonly PRESET_CUSTOM_OPTION = '__CUSTOM__';
+  public positionMode: 'preset' | 'custom' = 'preset';
+  public fundingMode: 'preset' | 'custom' = 'preset';
   public maxAmount?: any;
   public expirationOption: '7' | '14' | '30' | 'custom' = '14';
   public customExpirationDate = '';
@@ -72,7 +85,9 @@ export class GuestInviteModalComponent implements OnInit {
       this.guestEmail = this.existingInvite.guestEmail || '';
       this.purpose = this.existingInvite.purpose || '';
       this.position = this.existingInvite.position || '';
+      this.positionPresetId = this.existingInvite.positionPresetId;
       this.defaultSourceOfFunding = this.existingInvite.defaultSourceOfFunding || '';
+      this.defaultSourceOfFundingPresetId = this.existingInvite.defaultSourceOfFundingPresetId;
       this.maxAmount = this.existingInvite.maxAmount;
       this.isMultiUse = Boolean(this.existingInvite.isMultiUse);
 
@@ -92,6 +107,7 @@ export class GuestInviteModalComponent implements OnInit {
 
       this.expirationOption = 'custom';
       this.customExpirationDate = this.existingInvite.expiresAt ? this.existingInvite.expiresAt.substring(0, 10) : '';
+      this.syncPresetModes();
       return;
     }
 
@@ -129,6 +145,127 @@ export class GuestInviteModalComponent implements OnInit {
 
     this.customInstructionsEn = this.configurations?.guestAccessInstructions?.en || '';
     this.customInstructionsPl = this.configurations?.guestAccessInstructions?.pl || '';
+    this.syncPresetModes();
+  }
+
+  private resolveGuestPresetEntries(kind: 'position' | 'sourceOfFunding'): FieldPresetLabelEntry[] {
+    const reqCfg = this.configurations?.requestsConfig;
+    if (!reqCfg) return [];
+    const rawList =
+      kind === 'position'
+        ? Array.isArray(reqCfg.guestInvitePositionPresets)
+          ? reqCfg.guestInvitePositionPresets
+          : resolveActivePresetEntries(reqCfg.positionPresets)
+        : Array.isArray(reqCfg.guestInviteSourceOfFundingPresets)
+          ? reqCfg.guestInviteSourceOfFundingPresets
+          : resolveActivePresetEntries(reqCfg.sourceOfFundingPresets);
+    return Array.isArray(rawList) ? rawList : [];
+  }
+
+  public get positionPresetEntries(): FieldPresetLabelEntry[] {
+    return this.resolveGuestPresetEntries('position');
+  }
+
+  public get fundingPresetEntries(): FieldPresetLabelEntry[] {
+    return this.resolveGuestPresetEntries('sourceOfFunding');
+  }
+
+  public getPresetOptionLabel(entry: FieldPresetLabelEntry): string {
+    return resolveFieldPresetLabel(entry?.label, this.translate.currentLang || 'pl');
+  }
+
+  private syncPresetModes(): void {
+    const posEntries = this.positionPresetEntries;
+    const posVal = (this.position || '').trim();
+    if (posEntries.length === 0) {
+      this.positionMode = 'custom';
+    } else if (this.positionPresetId && posEntries.some(e => e.id === this.positionPresetId)) {
+      this.positionMode = 'preset';
+    } else if (posVal) {
+      const matched = posEntries.find(e => matchesLocalizedPresetLabel(posVal, e.label));
+      if (matched) {
+        this.positionPresetId = matched.id;
+        this.positionMode = 'preset';
+      } else {
+        this.positionMode = 'custom';
+      }
+    } else {
+      this.positionMode = 'preset';
+    }
+
+    const fundEntries = this.fundingPresetEntries;
+    const fundVal = (this.defaultSourceOfFunding || '').trim();
+    if (fundEntries.length === 0) {
+      this.fundingMode = 'custom';
+    } else if (
+      this.defaultSourceOfFundingPresetId &&
+      fundEntries.some(e => e.id === this.defaultSourceOfFundingPresetId)
+    ) {
+      this.fundingMode = 'preset';
+    } else if (fundVal) {
+      const matched = fundEntries.find(e => matchesLocalizedPresetLabel(fundVal, e.label));
+      if (matched) {
+        this.defaultSourceOfFundingPresetId = matched.id;
+        this.fundingMode = 'preset';
+      } else {
+        this.fundingMode = 'custom';
+      }
+    } else {
+      this.fundingMode = 'preset';
+    }
+  }
+
+  public onPositionSelectChange(val: string): void {
+    if (val === this.PRESET_CUSTOM_OPTION) {
+      this.positionMode = 'custom';
+      this.positionPresetId = undefined;
+      this.position = '';
+      return;
+    }
+    if (!val) {
+      this.positionPresetId = undefined;
+      this.position = '';
+      return;
+    }
+    const entry = this.positionPresetEntries.find(e => e.id === val);
+    this.positionPresetId = entry?.id;
+    this.position = entry ? this.getPresetOptionLabel(entry) : '';
+  }
+
+  public backToPositionPresets(): void {
+    this.positionMode = 'preset';
+    if (!this.positionPresetId || !this.positionPresetEntries.some(e => e.id === this.positionPresetId)) {
+      this.positionPresetId = undefined;
+      this.position = '';
+    }
+  }
+
+  public onFundingSelectChange(val: string): void {
+    if (val === this.PRESET_CUSTOM_OPTION) {
+      this.fundingMode = 'custom';
+      this.defaultSourceOfFundingPresetId = undefined;
+      this.defaultSourceOfFunding = '';
+      return;
+    }
+    if (!val) {
+      this.defaultSourceOfFundingPresetId = undefined;
+      this.defaultSourceOfFunding = '';
+      return;
+    }
+    const entry = this.fundingPresetEntries.find(e => e.id === val);
+    this.defaultSourceOfFundingPresetId = entry?.id;
+    this.defaultSourceOfFunding = entry ? this.getPresetOptionLabel(entry) : '';
+  }
+
+  public backToFundingPresets(): void {
+    this.fundingMode = 'preset';
+    if (
+      !this.defaultSourceOfFundingPresetId ||
+      !this.fundingPresetEntries.some(e => e.id === this.defaultSourceOfFundingPresetId)
+    ) {
+      this.defaultSourceOfFundingPresetId = undefined;
+      this.defaultSourceOfFunding = '';
+    }
   }
 
   public get isValid(): boolean {
@@ -174,8 +311,11 @@ export class GuestInviteModalComponent implements OnInit {
         guestEmail: this.guestEmail.trim().toLowerCase(),
         purpose: this.purpose.trim(),
         position: this.position.trim() || undefined,
+        positionPresetId: this.positionMode === 'preset' ? this.positionPresetId : undefined,
         allowedRequestTypes: selectedTypes,
         defaultSourceOfFunding: this.defaultSourceOfFunding.trim() || undefined,
+        defaultSourceOfFundingPresetId:
+          this.fundingMode === 'preset' ? this.defaultSourceOfFundingPresetId : undefined,
         maxAmount: parseLocaleNumber(this.maxAmount) && (parseLocaleNumber(this.maxAmount)! > 0) ? parseLocaleNumber(this.maxAmount) : undefined,
         instructions,
         expiresAt,
@@ -195,8 +335,11 @@ export class GuestInviteModalComponent implements OnInit {
         guestEmail: this.guestEmail.trim().toLowerCase(),
         purpose: this.purpose.trim(),
         position: this.position.trim() || undefined,
+        positionPresetId: this.positionMode === 'preset' ? this.positionPresetId : undefined,
         allowedRequestTypes: selectedTypes,
         defaultSourceOfFunding: this.defaultSourceOfFunding.trim() || undefined,
+        defaultSourceOfFundingPresetId:
+          this.fundingMode === 'preset' ? this.defaultSourceOfFundingPresetId : undefined,
         maxAmount:
           parseLocaleNumber(this.maxAmount) && parseLocaleNumber(this.maxAmount)! > 0
             ? parseLocaleNumber(this.maxAmount)

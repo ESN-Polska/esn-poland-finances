@@ -19,6 +19,7 @@ import { EmailTemplateComponent } from './emailTemplate/emailTemplate.component'
 import { OAuthRolesModalComponent } from './oauthRolesModal.component';
 import { ThreadSubjectModalComponent } from './threadSubjectModal.component';
 import { UserDetailsModalComponent } from './userDetailsModal.component';
+import { FieldPresetEditorModalComponent } from './fieldPresetEditorModal.component';
 import { FinancesStateService } from '@app/services/finances-state.service';
 import { FinancesService } from '@app/services/finances.service';
 import { KsefSyncService } from '@app/services/ksef-sync.service';
@@ -63,7 +64,9 @@ import {
   DEFAULT_OVERDUE_REMINDER_SNIPPETS,
   OverdueReminderSnippets,
   normalizeOverdueReminderSnippets,
-  resolveLocalizedAppTitles
+  resolveLocalizedAppTitles,
+  FieldPresetOption,
+  resolveFieldPresetLabel
 } from '@models/configurations.model';
 import { DocumentRecord } from '@models/accounting-document.model';
 import { buildOverduePaymentReminder } from '@models/overdue-reminder.util';
@@ -4559,5 +4562,162 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
       ]
     });
     await alert.present();
+  }
+
+  // --- Predefined Position & Source of Funding Presets ---
+
+  getFieldPresets(kind: 'position' | 'sourceOfFunding'): FieldPresetOption[] {
+    const reqCfg = this.configurations?.requestsConfig;
+    if (!reqCfg) return [];
+    const list = kind === 'position' ? reqCfg.positionPresets : reqCfg.sourceOfFundingPresets;
+    return Array.isArray(list) ? list : [];
+  }
+
+  trackByPresetId(_index: number, item: FieldPresetOption): string {
+    return item.id;
+  }
+
+  getPresetPrimaryLabel(preset: FieldPresetOption): string {
+    return resolveFieldPresetLabel(preset?.label, this.translate.currentLang || 'pl');
+  }
+
+  getPresetSecondaryLabel(preset: FieldPresetOption): string {
+    const pl = (preset?.label?.pl || '').trim();
+    const en = (preset?.label?.en || '').trim();
+    const isEn = String(this.translate.currentLang || 'pl').toLowerCase().startsWith('en');
+    if (isEn) {
+      return pl ? `PL: ${pl}` : this.translate.instant('CONFIGURATIONS.PRESET_FALLBACK_PL_TO_EN');
+    }
+    return en ? `EN: ${en}` : this.translate.instant('CONFIGURATIONS.PRESET_FALLBACK_EN_TO_PL');
+  }
+
+  getPresetRulesSummary(preset: FieldPresetOption): string {
+    const roles = (preset?.rolePatterns || []).map(r => r.trim()).filter(Boolean);
+    const users = (preset?.usernames || []).map(u => u.trim()).filter(Boolean);
+    const all = [...roles, ...users];
+    if (all.length === 0) {
+      return this.translate.instant('CONFIGURATIONS.PRESET_NO_RULES');
+    }
+    if (all.length <= 4) {
+      return all.join(' · ');
+    }
+    return `${all.slice(0, 4).join(' · ')} (+${all.length - 4})`;
+  }
+
+  private canReadUsersDirectoryForPresets(): boolean {
+    const user = this.app.currentUser;
+    if (!user || user.isGuest) return false;
+    return Boolean(
+      user.isAdministrator ||
+        user.isAuditor ||
+        user.hasPermission(AppPermission.CONFIGURATIONS.USERS) ||
+        user.hasPermission(AppPermission.CONFIGURATIONS.ROLES)
+    );
+  }
+
+  async openFieldPresetModal(kind: 'position' | 'sourceOfFunding', existing?: FieldPresetOption): Promise<void> {
+    if (!this.canModifyRequestsConfig()) return;
+
+    if (this.canReadUsersDirectoryForPresets() && this.usersList.length === 0) {
+      await this.loadUsers().catch(() => {});
+    }
+
+    const modal = await this.modalCtrl.create({
+      component: FieldPresetEditorModalComponent,
+      componentProps: {
+        kind,
+        preset: existing
+          ? {
+              ...existing,
+              label: { ...(existing.label || { pl: '', en: '' }) },
+              rolePatterns: existing.rolePatterns ? [...existing.rolePatterns] : undefined,
+              usernames: existing.usernames ? [...existing.usernames] : undefined
+            }
+          : undefined,
+        existingPresets: this.getFieldPresets(kind),
+        roleOptions: this.getActiveOAuthRoleOptions(),
+        allUsers: this.canReadUsersDirectoryForPresets() ? this.allDirectoryUsers : []
+      }
+    });
+    await modal.present();
+    const { data } = await modal.onDidDismiss();
+    if (!data?.preset) return;
+
+    const updated = new Configurations(this.configurations);
+    const key = kind === 'position' ? 'positionPresets' : 'sourceOfFundingPresets';
+    const current = Array.isArray(updated.requestsConfig[key]) ? [...updated.requestsConfig[key]!] : [];
+    const idx = current.findIndex(item => item.id === data.preset.id);
+    if (idx >= 0) {
+      current[idx] = data.preset;
+    } else {
+      current.push(data.preset);
+    }
+    updated.requestsConfig[key] = current;
+    this.configurations.requestsConfig[key] = [...current];
+    await this.updateConfigurations(updated);
+  }
+
+  async toggleFieldPreset(
+    kind: 'position' | 'sourceOfFunding',
+    preset: FieldPresetOption,
+    enabled: boolean
+  ): Promise<void> {
+    if (!this.canModifyRequestsConfig()) return;
+    if (preset.enabled === enabled) return;
+
+    const updated = new Configurations(this.configurations);
+    const key = kind === 'position' ? 'positionPresets' : 'sourceOfFundingPresets';
+    const current = Array.isArray(updated.requestsConfig[key]) ? [...updated.requestsConfig[key]!] : [];
+    const idx = current.findIndex(item => item.id === preset.id);
+    if (idx < 0) return;
+
+    current[idx] = { ...current[idx], enabled };
+    updated.requestsConfig[key] = current;
+    this.configurations.requestsConfig[key] = [...current];
+    await this.updateConfigurations(updated);
+  }
+
+  async deleteFieldPreset(kind: 'position' | 'sourceOfFunding', preset: FieldPresetOption): Promise<void> {
+    if (!this.canModifyRequestsConfig()) return;
+    const label = this.getPresetPrimaryLabel(preset);
+    const buttons: any[] = [{ text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' }];
+    if (preset.enabled) {
+      buttons.push({
+        text: this.translate.instant('CONFIGURATIONS.PRESET_HIDE_INSTEAD'),
+        handler: async () => {
+          await this.toggleFieldPreset(kind, preset, false);
+        }
+      });
+    }
+    buttons.push({
+      text: this.translate.instant('COMMON.DELETE'),
+      role: 'destructive',
+      handler: async () => {
+        const updated = new Configurations(this.configurations);
+        const key = kind === 'position' ? 'positionPresets' : 'sourceOfFundingPresets';
+        const next = (updated.requestsConfig[key] || []).filter(item => item.id !== preset.id);
+        updated.requestsConfig[key] = next;
+        this.configurations.requestsConfig[key] = [...next];
+        await this.updateConfigurations(updated);
+      }
+    });
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.PRESET_DELETE_TITLE'),
+      message: this.translate.instant('CONFIGURATIONS.PRESET_DELETE_CONFIRM', { name: label }),
+      buttons
+    });
+    await alert.present();
+  }
+
+  async reorderFieldPresets(kind: 'position' | 'sourceOfFunding', event: any): Promise<void> {
+    const key = kind === 'position' ? 'positionPresets' : 'sourceOfFundingPresets';
+    const current = [...this.getFieldPresets(kind)];
+    const reordered = event.detail.complete(current) as FieldPresetOption[];
+    if (!this.canModifyRequestsConfig()) return;
+
+    const updated = new Configurations(this.configurations);
+    updated.requestsConfig[key] = reordered;
+    this.configurations.requestsConfig[key] = [...reordered];
+    await this.updateConfigurations(updated);
   }
 }

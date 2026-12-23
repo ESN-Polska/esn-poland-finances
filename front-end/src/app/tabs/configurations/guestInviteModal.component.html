@@ -53,10 +53,73 @@
 
       <!-- Position (Optional) -->
       <ion-item>
-        <ion-label position="stacked">{{ 'CONFIGURATIONS.GUEST_POSITION' | translate }}</ion-label>
-        <ion-input
-          [(ngModel)]="position"
+        <ion-label position="stacked">
+          <div class="presetLabelHeader">
+            <span>{{ 'CONFIGURATIONS.GUEST_POSITION' | translate }}</span>
+            <button
+              type="button"
+              class="backToListBtn"
+              *ngIf="positionPresetEntries.length > 0 && positionMode === 'custom'"
+              (click)="backToPositionPresets()"
+            >
+              {{ 'REQUESTS.PRESETS.BACK_TO_LIST' | translate }}
+            </button>
+          </div>
+        </ion-label>
+        <ion-select
+          *ngIf="positionPresetEntries.length > 0 && positionMode === 'preset'"
+          [value]="positionPresetId || ''"
+          (ionChange)="onPositionSelectChange($event.detail.value)"
           [placeholder]="'CONFIGURATIONS.GUEST_POSITION_I' | translate"
+          [okText]="'COMMON.CONFIRM' | translate"
+          [cancelText]="'COMMON.CANCEL' | translate"
+        >
+          <ion-select-option value="">{{ 'CONFIGURATIONS.GUEST_PRESET_NONE' | translate }}</ion-select-option>
+          <ion-select-option *ngFor="let opt of positionPresetEntries" [value]="opt.id">{{ getPresetOptionLabel(opt) }}</ion-select-option>
+          <ion-select-option [value]="PRESET_CUSTOM_OPTION">{{ 'REQUESTS.PRESETS.OTHER_CUSTOM' | translate }}</ion-select-option>
+        </ion-select>
+        <ion-input
+          *ngIf="positionPresetEntries.length === 0 || positionMode === 'custom'"
+          [(ngModel)]="position"
+          (ngModelChange)="positionPresetId = undefined"
+          maxlength="100"
+          [placeholder]="'CONFIGURATIONS.GUEST_POSITION_I' | translate"
+        ></ion-input>
+      </ion-item>
+
+      <!-- Preset Source of Funding (Optional) -->
+      <ion-item>
+        <ion-label position="stacked">
+          <div class="presetLabelHeader">
+            <span>{{ 'CONFIGURATIONS.GUEST_PRESET_FUNDING' | translate }}</span>
+            <button
+              type="button"
+              class="backToListBtn"
+              *ngIf="fundingPresetEntries.length > 0 && fundingMode === 'custom'"
+              (click)="backToFundingPresets()"
+            >
+              {{ 'REQUESTS.PRESETS.BACK_TO_LIST' | translate }}
+            </button>
+          </div>
+        </ion-label>
+        <ion-select
+          *ngIf="fundingPresetEntries.length > 0 && fundingMode === 'preset'"
+          [value]="defaultSourceOfFundingPresetId || ''"
+          (ionChange)="onFundingSelectChange($event.detail.value)"
+          [placeholder]="'REQUESTS.PLACEHOLDERS.FUNDING_SOURCE' | translate"
+          [okText]="'COMMON.CONFIRM' | translate"
+          [cancelText]="'COMMON.CANCEL' | translate"
+        >
+          <ion-select-option value="">{{ 'CONFIGURATIONS.GUEST_PRESET_NONE' | translate }}</ion-select-option>
+          <ion-select-option *ngFor="let opt of fundingPresetEntries" [value]="opt.id">{{ getPresetOptionLabel(opt) }}</ion-select-option>
+          <ion-select-option [value]="PRESET_CUSTOM_OPTION">{{ 'REQUESTS.PRESETS.OTHER_CUSTOM' | translate }}</ion-select-option>
+        </ion-select>
+        <ion-input
+          *ngIf="fundingPresetEntries.length === 0 || fundingMode === 'custom'"
+          [(ngModel)]="defaultSourceOfFunding"
+          (ngModelChange)="defaultSourceOfFundingPresetId = undefined"
+          maxlength="100"
+          [placeholder]="'REQUESTS.PLACEHOLDERS.FUNDING_SOURCE' | translate"
         ></ion-input>
       </ion-item>
 
@@ -96,20 +159,6 @@
       <ion-item *ngFor="let t of availableRequestTypes">
         <ion-checkbox slot="start" [(ngModel)]="allowedTypesMap[t]"></ion-checkbox>
         <ion-label>{{ 'REQUESTS.TYPES.' + t | translate }}</ion-label>
-      </ion-item>
-
-      <!-- Preset Source of Funding (Optional) -->
-      <ion-list-header class="ion-padding-top">
-        <ion-label>
-          <h2>{{ 'CONFIGURATIONS.GUEST_PRESET_FUNDING' | translate }}</h2>
-          <p>{{ 'CONFIGURATIONS.GUEST_PRESET_FUNDING_I' | translate }}</p>
-        </ion-label>
-      </ion-list-header>
-      <ion-item>
-        <ion-input
-          [(ngModel)]="defaultSourceOfFunding"
-          [placeholder]="'REQUESTS.PLACEHOLDERS.FUNDING_SOURCE' | translate"
-        ></ion-input>
       </ion-item>
 
       <!-- Max Amount (Optional) -->
