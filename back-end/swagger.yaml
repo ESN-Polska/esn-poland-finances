@@ -1431,13 +1431,25 @@ paths:
         schema:
           type: string
     get:
-      summary: List subledger records by type (or assigned_contexts / assigned_contexts_access / assigned_context_items)
+      summary: List subledger records by type (including my_advances, assigned_contexts, assigned_contexts_access, assigned_context_items)
       tags: [Finances]
       security:
         - AuthFunction: []
       responses:
         200:
           description: Subledger records of the specified type
+    post:
+      summary: Submit self-service advance settlement (my_advances_settlement) or execute finance settlement action (advance_settlement_action)
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Updated advance record
+        403:
+          $ref: '#/components/responses/Forbidden'
+        409:
+          description: Conflict (e.g. advance already settled or locked status)
 
   /financial-subledgers/{type}/{id}:
     parameters:

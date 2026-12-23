@@ -81,6 +81,17 @@ export function subledgerContainsS3Key(item: any, s3Key: string): boolean {
     if (m?.plnStatementAttachment?.s3Key === s3Key || m?.plnStatementAttachment?.ocrS3Key === s3Key) return true;
     if (m?.eurStatementAttachment?.s3Key === s3Key || m?.eurStatementAttachment?.ocrS3Key === s3Key) return true;
   }
+  const submission = item.settlementRequest?.submission;
+  if (submission && typeof submission === 'object') {
+    for (const entry of submission.items || []) {
+      for (const att of entry?.attachments || []) {
+        if (att?.s3Key === s3Key || att?.ocrS3Key === s3Key) return true;
+      }
+    }
+    for (const att of submission.returnConfirmationAttachments || []) {
+      if (att?.s3Key === s3Key || att?.ocrS3Key === s3Key) return true;
+    }
+  }
   return false;
 }
 

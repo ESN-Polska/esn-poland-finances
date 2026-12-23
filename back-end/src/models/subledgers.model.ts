@@ -401,7 +401,205 @@ export interface AdvanceDocumentSummary {
   allocatedAmount: number;
 }
 
+export interface AdvanceDelegationSummary {
+  id: string;
+  sequenceNumber: string;
+  recipientName?: string;
+  purpose?: string;
+  date?: string;
+  costsAmount: number;
+  diemAmount: number;
+  totalAmount: number;
+  currency: 'PLN';
+  allocatedAmount: number;
+}
+
+export interface DelegationAdvanceSummary {
+  id: string;
+  advanceNumber: string;
+  recipientName?: string;
+  year?: number;
+  currency: string;
+}
+
+export type DelegationPaymentOrigin = 'TRANSACTIONS' | 'ADVANCE';
+
 export type DelegationDocumentSummary = AdvanceDocumentSummary;
+
+export type AdvanceSettlementRequestStatus =
+  | 'NONE'
+  | 'REQUESTED'
+  | 'DRAFT'
+  | 'SUBMITTED'
+  | 'CHANGES_REQUESTED'
+  | 'ACCEPTED';
+
+export interface AdvanceSettlementExpenseItem {
+  id: string;
+  description: string;
+  amount: number;
+  currency: Currency;
+  documentNumber?: string;
+  documentDate?: string;
+  attachments: DocumentAttachmentItem[];
+}
+
+export interface AdvanceSettlementSubmission {
+  explanation?: string;
+  items: AdvanceSettlementExpenseItem[];
+  returnConfirmationAttachments: DocumentAttachmentItem[];
+  savedAt?: string;
+  submittedAt?: string;
+}
+
+export interface AdvanceSettlementHistoryEntry {
+  status: AdvanceSettlementRequestStatus;
+  timestamp: string;
+  updatedBy: string;
+  comment?: string;
+}
+
+export interface AdvanceSettlementRequest {
+  status: AdvanceSettlementRequestStatus;
+  requestedAt?: string;
+  requestedBy?: string;
+  dueDate?: string; // YYYY-MM-DD
+  managerMessage?: string;
+  returnTransferTitle?: string;
+  lastReminderAt?: string;
+  reminderCount?: number;
+  preferredLanguage?: 'pl' | 'en';
+  threadEmailSubject?: string;
+  submittedAt?: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  reviewerComment?: string;
+  submission?: AdvanceSettlementSubmission;
+  history?: AdvanceSettlementHistoryEntry[];
+}
+
+const VALID_SETTLEMENT_REQUEST_STATUSES: AdvanceSettlementRequestStatus[] = [
+  'NONE',
+  'REQUESTED',
+  'DRAFT',
+  'SUBMITTED',
+  'CHANGES_REQUESTED',
+  'ACCEPTED'
+];
+
+export function canUserSubmitAdvanceSettlement(
+  adv: Pick<AdvanceRecord, 'isSettled' | 'settlementRequest'> | null | undefined
+): boolean {
+  if (!adv || adv.isSettled) return false;
+  const st = adv.settlementRequest?.status || 'NONE';
+  return st === 'NONE' || st === 'REQUESTED' || st === 'DRAFT' || st === 'CHANGES_REQUESTED';
+}
+
+export function isAdvanceOwnedByUser(
+  adv: { recipientUserId?: string; recipientEmail?: string } | null | undefined,
+  user: { userId?: string; email?: string; notificationEmail?: string; isGuest?: boolean } | null | undefined
+): boolean {
+  if (!adv || !user || user.isGuest) return false;
+  const uid = String(user.userId || '').trim().toLowerCase();
+  const advUid = String(adv.recipientUserId || '').trim().toLowerCase();
+  if (uid && advUid && uid === advUid) return true;
+
+  const advEmail = String(adv.recipientEmail || '').trim().toLowerCase();
+  if (advEmail) {
+    const userEmails = [user.email, user.notificationEmail]
+      .map((e) => String(e || '').trim().toLowerCase())
+      .filter(Boolean);
+    if (userEmails.includes(advEmail)) return true;
+  }
+  return false;
+}
+
+function normalizeSettlementAttachments(raw: any): DocumentAttachmentItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((a: any) => a && typeof a === 'object' && typeof a.s3Key === 'string' && a.s3Key.trim())
+    .map((a: any) => ({
+      fileId: String(a.fileId || '').trim() || undefined,
+      fileName: String(a.fileName || '').trim() || 'attachment',
+      fileSize: Number.isFinite(Number(a.fileSize)) ? Number(a.fileSize) : undefined,
+      contentType: String(a.contentType || '').trim() || undefined,
+      s3Key: String(a.s3Key).trim(),
+      url: typeof a.url === 'string' && a.url.trim() ? a.url.trim() : undefined,
+      uploadedAt: typeof a.uploadedAt === 'string' && a.uploadedAt.trim() ? a.uploadedAt.trim() : undefined
+    }));
+}
+
+export function normalizeAdvanceSettlementRequest(raw: any): AdvanceSettlementRequest | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const rawStatus = String(raw.status || 'NONE').toUpperCase() as AdvanceSettlementRequestStatus;
+  const status: AdvanceSettlementRequestStatus = VALID_SETTLEMENT_REQUEST_STATUSES.includes(rawStatus)
+    ? rawStatus
+    : 'NONE';
+
+  const result: AdvanceSettlementRequest = {
+    status
+  };
+  if (raw.requestedAt) result.requestedAt = String(raw.requestedAt);
+  if (raw.requestedBy) result.requestedBy = String(raw.requestedBy);
+  if (raw.dueDate) result.dueDate = String(raw.dueDate).substring(0, 10);
+  if (raw.managerMessage !== undefined && raw.managerMessage !== null) {
+    result.managerMessage = String(raw.managerMessage).trim();
+  }
+  if (raw.returnTransferTitle !== undefined && raw.returnTransferTitle !== null) {
+    const cleanTitle = String(raw.returnTransferTitle).trim();
+    if (cleanTitle) result.returnTransferTitle = cleanTitle;
+  }
+  if (raw.lastReminderAt) result.lastReminderAt = String(raw.lastReminderAt);
+  if (Number.isFinite(Number(raw.reminderCount)) && Number(raw.reminderCount) >= 0) {
+    result.reminderCount = Math.floor(Number(raw.reminderCount));
+  }
+  if (raw.preferredLanguage === 'pl' || raw.preferredLanguage === 'en') {
+    result.preferredLanguage = raw.preferredLanguage;
+  }
+  if (raw.threadEmailSubject) result.threadEmailSubject = String(raw.threadEmailSubject);
+  if (raw.submittedAt) result.submittedAt = String(raw.submittedAt);
+  if (raw.reviewedAt) result.reviewedAt = String(raw.reviewedAt);
+  if (raw.reviewedBy) result.reviewedBy = String(raw.reviewedBy);
+  if (raw.reviewerComment !== undefined && raw.reviewerComment !== null) {
+    result.reviewerComment = String(raw.reviewerComment).trim();
+  }
+
+  if (raw.submission && typeof raw.submission === 'object') {
+    const items: AdvanceSettlementExpenseItem[] = Array.isArray(raw.submission.items)
+      ? raw.submission.items
+          .filter((it: any) => it && typeof it === 'object')
+          .map((it: any, idx: number) => ({
+            id: String(it.id || `item_${idx + 1}`).trim(),
+            description: String(it.description || '').trim(),
+            amount: Number.isFinite(Number(it.amount)) ? Math.round(Number(it.amount) * 100) / 100 : 0,
+            currency: (String(it.currency || 'PLN').toUpperCase() === 'EUR' ? 'EUR' : 'PLN') as Currency,
+            documentNumber: it.documentNumber ? String(it.documentNumber).trim() : undefined,
+            documentDate: it.documentDate ? String(it.documentDate).substring(0, 10) : undefined,
+            attachments: normalizeSettlementAttachments(it.attachments)
+          }))
+      : [];
+    result.submission = {
+      explanation: raw.submission.explanation ? String(raw.submission.explanation).trim() : '',
+      items,
+      returnConfirmationAttachments: normalizeSettlementAttachments(raw.submission.returnConfirmationAttachments),
+      savedAt: raw.submission.savedAt ? String(raw.submission.savedAt) : undefined,
+      submittedAt: raw.submission.submittedAt ? String(raw.submission.submittedAt) : undefined
+    };
+  }
+
+  if (Array.isArray(raw.history)) {
+    result.history = raw.history
+      .filter((h: any) => h && typeof h === 'object' && h.status && h.timestamp)
+      .map((h: any) => ({
+        status: String(h.status).toUpperCase() as AdvanceSettlementRequestStatus,
+        timestamp: String(h.timestamp),
+        updatedBy: String(h.updatedBy || ''),
+        comment: h.comment ? String(h.comment) : undefined
+      }));
+  }
+
+  return result;
+}
 
 export class AdvanceRecord extends Resource {
   id: string;
@@ -410,6 +608,9 @@ export class AdvanceRecord extends Resource {
   recipientName: string;
   recipientAddress?: string;
   recipientUserId?: string;
+  recipientEmail?: string;
+  sourceRequestId?: string;
+  settlementRequest?: AdvanceSettlementRequest;
   iban: string;
   swiftBic?: string;
   budgetCode: string; // Optional suggested budget code
@@ -428,6 +629,8 @@ export class AdvanceRecord extends Resource {
   settlementExchangeDate?: string;
   settledDocumentIds?: string[];
   settledDocumentSummaries?: AdvanceDocumentSummary[];
+  settledDelegationIds?: string[];
+  settledDelegationSummaries?: AdvanceDelegationSummary[];
   payoutTxId?: string; // Linked bank outflow transaction
   settlementTxId?: string; // Linked bank return/top-up transaction
   payoutTxSummary?: SubledgerLinkedTxSummary;
@@ -485,6 +688,9 @@ export class AdvanceRecord extends Resource {
     this.recipientName = this.clean(x.recipientName, String, '');
     this.recipientAddress = this.clean(x.recipientAddress, String, '');
     this.recipientUserId = this.clean(x.recipientUserId, String, '');
+    this.recipientEmail = this.clean(x.recipientEmail, String, '').trim().toLowerCase() || undefined;
+    this.sourceRequestId = this.clean(x.sourceRequestId, String, '').trim() || undefined;
+    this.settlementRequest = normalizeAdvanceSettlementRequest(x.settlementRequest);
     this.iban = this.clean(x.iban, String, '').trim();
     this.swiftBic = this.clean(x.swiftBic, String, '');
     this.budgetCode = this.clean(x.budgetCode, String, '').trim();
@@ -532,6 +738,23 @@ export class AdvanceRecord extends Resource {
           allocatedAmount: this.clean(d.allocatedAmount, Number, 0)
         }))
       : [];
+    this.settledDelegationIds = Array.isArray(x.settledDelegationIds)
+      ? x.settledDelegationIds.map((id: any) => String(id)).filter(Boolean)
+      : [];
+    this.settledDelegationSummaries = Array.isArray(x.settledDelegationSummaries)
+      ? x.settledDelegationSummaries.map((d: any) => ({
+          id: this.clean(d.id, String, ''),
+          sequenceNumber: this.clean(d.sequenceNumber, String, ''),
+          recipientName: this.clean(d.recipientName, String, ''),
+          purpose: this.clean(d.purpose, String, ''),
+          date: this.clean(d.date, String, ''),
+          costsAmount: this.clean(d.costsAmount, Number, 0),
+          diemAmount: this.clean(d.diemAmount, Number, 0),
+          totalAmount: this.clean(d.totalAmount, Number, 0),
+          currency: 'PLN' as const,
+          allocatedAmount: this.clean(d.allocatedAmount, Number, 0)
+        }))
+      : [];
     this.payoutTxId = this.clean(x.payoutTxId, String, '');
     this.settlementTxId = this.clean(x.settlementTxId, String, '');
     this.payoutTxSummary = x.payoutTxSummary && typeof x.payoutTxSummary === 'object' ? { ...x.payoutTxSummary } : undefined;
@@ -574,6 +797,10 @@ export class DelegationRecord extends Resource {
   diemAmount: number;
   totalSettledAmount: number;
   isSplitAssigned: boolean;
+  paymentOrigin?: DelegationPaymentOrigin;
+  linkedAdvanceId?: string;
+  linkedAdvanceAmount?: number;
+  linkedAdvanceSummary?: DelegationAdvanceSummary;
   payoutTxId?: string; // Linked bank payout transaction
   payoutTxSummary?: SubledgerLinkedTxSummary;
   linkedDocumentIds?: string[]; // Linked accounting documents (reference / settled by delegation)
@@ -708,6 +935,25 @@ export class DelegationRecord extends Resource {
     this.totalSettledAmount = Math.round((this.costsAmount + this.diemAmount) * 100) / 100;
     this.requestedTotalAmount = this.clean(x.requestedTotalAmount ?? x.totalAmount, Number, this.totalSettledAmount);
     this.isSplitAssigned = Boolean(x.isSplitAssigned) || Boolean(this.expensesBudgetCode);
+    const rawOrigin = String(x.paymentOrigin || '').toUpperCase();
+    const rawLinkedAdvId = this.clean(x.linkedAdvanceId, String, '').trim();
+    this.paymentOrigin = rawOrigin === 'ADVANCE' ? 'ADVANCE' : 'TRANSACTIONS';
+    this.linkedAdvanceId = this.paymentOrigin === 'ADVANCE' ? rawLinkedAdvId : '';
+    const rawAdvAmt = this.clean(x.linkedAdvanceAmount, Number, 0);
+    this.linkedAdvanceAmount =
+      this.paymentOrigin === 'ADVANCE' && this.linkedAdvanceId && rawAdvAmt > 0
+        ? Math.round(rawAdvAmt * 100) / 100
+        : 0;
+    this.linkedAdvanceSummary =
+      x.linkedAdvanceSummary && typeof x.linkedAdvanceSummary === 'object'
+        ? {
+            id: this.clean(x.linkedAdvanceSummary.id, String, ''),
+            advanceNumber: this.clean(x.linkedAdvanceSummary.advanceNumber, String, ''),
+            recipientName: this.clean(x.linkedAdvanceSummary.recipientName, String, ''),
+            year: x.linkedAdvanceSummary.year ? this.clean(x.linkedAdvanceSummary.year, Number, 0) : undefined,
+            currency: this.clean(x.linkedAdvanceSummary.currency, String, 'PLN')
+          }
+        : undefined;
     this.payoutTxId = this.clean(x.payoutTxId, String, '');
     this.payoutTxSummary = x.payoutTxSummary && typeof x.payoutTxSummary === 'object' ? { ...x.payoutTxSummary } : undefined;
     this.linkedDocumentIds = Array.isArray(x.linkedDocumentIds)

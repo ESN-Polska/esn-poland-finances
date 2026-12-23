@@ -354,7 +354,7 @@ export class ApiStack extends cdk.Stack {
     grantTables('documentInbox', ['configurations', 'accounting_documents', 'financial_requests', 'financial_subledgers', 'fiscal_reports'], ['document_inbox']);
     grantTables('cashflowTransactions', ['configurations'], ['cashflow_transactions', 'accounting_documents', 'financial_subledgers', 'fiscal_reports']);
     grantTables('fiscalReports', ['accounting_documents', 'document_inbox', 'financial_requests', 'configurations'], ['fiscal_reports', 'cashflow_transactions', 'financial_subledgers']);
-    grantTables('financialSubledgers', ['annual_budgets', 'configurations', 'document_inbox', 'financial_requests', 'users'], ['financial_subledgers', 'accounting_documents', 'cashflow_transactions', 'fiscal_reports']);
+    grantTables('financialSubledgers', ['annual_budgets', 'configurations', 'document_inbox', 'financial_requests', 'idea_emailsBlocklist', 'users'], ['financial_subledgers', 'accounting_documents', 'cashflow_transactions', 'fiscal_reports']);
     grantTables('ksef', ['cashflow_transactions'], ['configurations', 'accounting_documents', 'financial_subledgers']);
     grantTables('ksefSync', ['cashflow_transactions'], ['configurations', 'accounting_documents', 'financial_subledgers']);
     grantTables('cleanupOrphanMedia', ['configurations', 'accounting_documents', 'document_inbox', 'financial_requests', 'financial_subledgers', 'fiscal_reports']);
@@ -460,6 +460,7 @@ export class ApiStack extends cdk.Stack {
       `ocr-cache/documents/${props.stage}/*`,
       `ocr-cache/receipts/${props.stage}/*`
     ]);
+    grantS3Prefixes('financialSubledgers', ['s3:GetObject'], [`assets/${props.stage}/*`]);
     grantS3Prefixes('ksef', ['s3:GetObject', 's3:PutObject'], [`documents/${props.stage}/*`]);
     grantS3Prefixes('ksefSync', ['s3:GetObject', 's3:PutObject'], [`documents/${props.stage}/*`]);
     grantS3Prefixes('cleanupOrphanMedia', ['s3:GetObject', 's3:DeleteObject'], [
@@ -490,6 +491,7 @@ export class ApiStack extends cdk.Stack {
     grantSesSendAndTemplates('requests');
     grantSesSendAndTemplates('configurations');
     grantSesSendAndTemplates('users');
+    grantSesSendAndTemplates('financialSubledgers');
 
     const denyKsefSsmPolicy = new IAM.Policy(this, 'DenyKsefSsmAccess', {
       statements: [

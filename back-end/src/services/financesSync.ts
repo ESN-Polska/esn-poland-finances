@@ -15,6 +15,7 @@ import { Configurations } from '../models/configurations.model';
 import { BankTransactionRecord, TransactionSettlement } from '../models/cashflow-transaction.model';
 import { FiscalDailyReport, FiscalMonthlyReport } from '../models/fiscal-report.model';
 import {
+  AdvanceDelegationSummary,
   AdvanceDocumentSummary,
   AdvanceRecord,
   DelegationDocumentSummary,
@@ -1061,6 +1062,64 @@ async function queryDocumentsMapForYears(
   return docMap;
 }
 
+async function queryDelegationsMapForYears(
+  ddb: DynamoDB,
+  tables: FinancesSyncTables,
+  years: Array<number | undefined>
+): Promise<Map<string, DelegationRecord>> {
+  const uniqueYears = Array.from(
+    new Set(years.filter((y): y is number => typeof y === 'number' && !isNaN(y) && y > 1990))
+  );
+  const yearQueries = await Promise.all(
+    uniqueYears.map((yr) =>
+      ddb
+        .query({
+          TableName: tables.subledgers,
+          IndexName: 'byYearType',
+          KeyConditionExpression: '#yr = :year AND #tp = :type',
+          ExpressionAttributeNames: { '#yr': 'year', '#tp': 'subledgerType' },
+          ExpressionAttributeValues: { ':year': yr, ':type': 'delegations' }
+        })
+        .catch(() => [])
+    )
+  );
+
+  const delMap = new Map<string, DelegationRecord>();
+  for (const rawList of yearQueries) {
+    for (const rawDel of rawList || []) {
+      if (!rawDel?.id || delMap.has(rawDel.id)) continue;
+      delMap.set(rawDel.id, new DelegationRecord(rawDel));
+    }
+  }
+  return delMap;
+}
+
+function getDelegationEffectiveDate(d: DelegationRecord): string {
+  return (d.settledDate || d.startDate || d.receivedDate || '').substring(0, 10);
+}
+
+function getDelegationTotalAmount(d: DelegationRecord): number {
+  return round2(Number(d.totalSettledAmount || d.requestedTotalAmount) || 0);
+}
+
+function buildAdvanceDelegationSummary(
+  d: DelegationRecord,
+  allocatedAmount: number
+): AdvanceDelegationSummary {
+  return {
+    id: d.id,
+    sequenceNumber: d.sequenceNumber || d.id,
+    recipientName: d.recipientName || '',
+    purpose: d.purpose || d.destination || '',
+    date: getDelegationEffectiveDate(d),
+    costsAmount: round2(Number(d.costsAmount) || 0),
+    diemAmount: round2(Number(d.diemAmount) || 0),
+    totalAmount: getDelegationTotalAmount(d),
+    currency: 'PLN',
+    allocatedAmount: round2(allocatedAmount)
+  };
+}
+
 function buildSubledgerDocumentSummary(
   d: DocumentRecord,
   allocatedAmount: number = Number(d.grossAmount) || 0
@@ -1077,9 +1136,62 @@ function buildSubledgerDocumentSummary(
   };
 }
 
+async function recomputeAdvanceById(
+  ddb: DynamoDB,
+  tables: FinancesSyncTables,
+  advId: string,
+  extraYears: Array<number | undefined>,
+  configs?: { isYearClosed?: (yr: number) => boolean }
+): Promise<void> {
+  const rawAdv = await ddb.get({ TableName: tables.subledgers, Key: { id: advId } }).catch(() => null);
+  if (!rawAdv || rawAdv.subledgerType !== 'advances') return;
+  if (rawAdv.year && configs?.isYearClosed?.(Number(rawAdv.year))) return;
+
+  const adv = new AdvanceRecord(rawAdv);
+  let fallbackRate = 1;
+  if (tables.budgets && adv.year) {
+    const budgetRaw = await ddb.get({ TableName: tables.budgets, Key: { year: adv.year } }).catch(() => null);
+    fallbackRate = Number(budgetRaw?.openingBalances?.eurExchangeRate) || 1;
+  }
+
+  const years = [adv.year - 1, adv.year, adv.year + 1, ...extraYears];
+  const [docMap, delMap] = await Promise.all([
+    queryDocumentsMapForYears(ddb, tables, years),
+    queryDelegationsMapForYears(ddb, tables, years)
+  ]);
+
+  const matchedDocs = Array.from(docMap.values())
+    .filter(
+      (d) =>
+        d.status !== 'CANCELLED' &&
+        d.status !== 'DRAFT' &&
+        d.paymentOrigin === 'ADVANCE' &&
+        (d.linkedAdvanceId === advId || d.advanceId === advId)
+    )
+    .sort((a, b) => (b.issuedOn || '').localeCompare(a.issuedOn || ''));
+
+  const matchedDelegations = Array.from(delMap.values())
+    .filter((d) => d.paymentOrigin === 'ADVANCE' && d.linkedAdvanceId === advId)
+    .sort((a, b) => getDelegationEffectiveDate(b).localeCompare(getDelegationEffectiveDate(a)));
+
+  const recomputed = applyDocsSummaryToAdvance(adv, matchedDocs, fallbackRate, matchedDelegations);
+  const updatedAdv = {
+    ...rawAdv,
+    ...JSON.parse(JSON.stringify(recomputed)),
+    subledgerType: 'advances',
+    updatedAt: new Date().toISOString()
+  };
+
+  await ddb.put({
+    TableName: tables.subledgers,
+    Item: updatedAdv
+  });
+}
+
 /**
- * Recomputes settledDocumentIds, settledDocumentSummaries, usedGrossAmount, usedNetAmount,
- * remainingBalance, operationType, and isSettled on any AdvanceRecord referenced by prevDoc or nextDoc.
+ * Recomputes settledDocumentIds, settledDocumentSummaries, settledDelegationIds,
+ * settledDelegationSummaries, usedGrossAmount, usedNetAmount, remainingBalance,
+ * operationType, and isSettled on any AdvanceRecord referenced by prevDoc or nextDoc.
  */
 export async function syncDocumentToAdvances(
   ddb: DynamoDB,
@@ -1097,54 +1209,102 @@ export async function syncDocumentToAdvances(
   if (affectedAdvIds.size === 0) return;
 
   for (const advId of Array.from(affectedAdvIds)) {
-    const rawAdv = await ddb.get({ TableName: tables.subledgers, Key: { id: advId } }).catch(() => null);
-    if (!rawAdv || rawAdv.subledgerType !== 'advances') continue;
-    if (rawAdv.year && configs?.isYearClosed?.(Number(rawAdv.year))) continue;
+    await recomputeAdvanceById(ddb, tables, advId, [prevDoc?.year, nextDoc?.year], configs);
+  }
+}
 
-    const adv = new AdvanceRecord(rawAdv);
-    let fallbackRate = 1;
-    if (tables.budgets && adv.year) {
-      const budgetRaw = await ddb.get({ TableName: tables.budgets, Key: { year: adv.year } }).catch(() => null);
-      fallbackRate = Number(budgetRaw?.openingBalances?.eurExchangeRate) || 1;
+/**
+ * Recomputes settledDelegationIds, settledDelegationSummaries, settledDocumentIds,
+ * settledDocumentSummaries, usedGrossAmount, usedNetAmount, remainingBalance,
+ * operationType, and isSettled on any AdvanceRecord referenced by prevDel or nextDel.
+ */
+export async function syncDelegationToAdvances(
+  ddb: DynamoDB,
+  tables: FinancesSyncTables,
+  prevDel: DelegationRecord | null,
+  nextDel: DelegationRecord | null,
+  configurations?: FinancesSyncConfigurationsInput
+): Promise<void> {
+  const configs = resolveSyncConfigurations(configurations);
+  const affectedAdvIds = new Set<string>();
+  const prevAdvId = prevDel?.paymentOrigin === 'ADVANCE' ? (prevDel.linkedAdvanceId || '') : '';
+  const nextAdvId = nextDel?.paymentOrigin === 'ADVANCE' ? (nextDel.linkedAdvanceId || '') : '';
+  if (prevAdvId) affectedAdvIds.add(prevAdvId);
+  if (nextAdvId) affectedAdvIds.add(nextAdvId);
+  if (affectedAdvIds.size === 0) return;
+
+  for (const advId of Array.from(affectedAdvIds)) {
+    await recomputeAdvanceById(ddb, tables, advId, [prevDel?.year, nextDel?.year], configs);
+  }
+}
+
+/**
+ * When an AdvanceRecord is deleted, resets any DelegationRecord referencing it
+ * back to TRANSACTIONS payment origin.
+ */
+export async function unlinkDeletedAdvanceFromDelegations(
+  ddb: DynamoDB,
+  tables: FinancesSyncTables,
+  deletedAdv: AdvanceRecord | null,
+  configurations?: FinancesSyncConfigurationsInput
+): Promise<void> {
+  const configs = resolveSyncConfigurations(configurations);
+  if (!deletedAdv?.id) return;
+  const advId = deletedAdv.id;
+  const delMap = await queryDelegationsMapForYears(ddb, tables, [
+    deletedAdv.year - 1,
+    deletedAdv.year,
+    deletedAdv.year + 1
+  ]);
+
+  const affectedDels = new Map<string, DelegationRecord>();
+  for (const id of deletedAdv.settledDelegationIds || []) {
+    const fromMap = delMap.get(id);
+    if (fromMap) {
+      affectedDels.set(id, fromMap);
+    } else {
+      const rawDel = await ddb.get({ TableName: tables.subledgers, Key: { id } }).catch(() => null);
+      if (rawDel && rawDel.subledgerType === 'delegations') {
+        affectedDels.set(id, new DelegationRecord(rawDel));
+      }
     }
+  }
+  for (const d of Array.from(delMap.values())) {
+    if (d.paymentOrigin === 'ADVANCE' && d.linkedAdvanceId === advId) {
+      affectedDels.set(d.id, d);
+    }
+  }
 
-    const docMap = await queryDocumentsMapForYears(ddb, tables, [
-      adv.year - 1,
-      adv.year,
-      adv.year + 1,
-      prevDoc?.year,
-      nextDoc?.year
-    ]);
-
-    const matchedDocs = Array.from(docMap.values())
-      .filter(
-        (d) =>
-          d.status !== 'CANCELLED' &&
-          d.status !== 'DRAFT' &&
-          d.paymentOrigin === 'ADVANCE' &&
-          (d.linkedAdvanceId === advId || d.advanceId === advId)
-      )
-      .sort((a, b) => (b.issuedOn || '').localeCompare(a.issuedOn || ''));
-
-    const recomputed = applyDocsSummaryToAdvance(adv, matchedDocs, fallbackRate);
-    const updatedAdv = {
-      ...rawAdv,
-      ...JSON.parse(JSON.stringify(recomputed)),
-      subledgerType: 'advances',
-      updatedAt: new Date().toISOString()
-    };
-
-    await ddb.put({
-      TableName: tables.subledgers,
-      Item: updatedAdv
-    });
+  for (const del of Array.from(affectedDels.values())) {
+    if (del.year && configs?.isYearClosed?.(Number(del.year))) continue;
+    if (del.paymentOrigin === 'ADVANCE' && del.linkedAdvanceId === advId) {
+      del.paymentOrigin = 'TRANSACTIONS';
+      del.linkedAdvanceId = '';
+      del.linkedAdvanceAmount = 0;
+      const rawExisting = await ddb.get({ TableName: tables.subledgers, Key: { id: del.id } }).catch(() => null);
+      if (!rawExisting || rawExisting.subledgerType !== 'delegations') continue;
+      const updatedDel: any = {
+        ...rawExisting,
+        paymentOrigin: 'TRANSACTIONS',
+        linkedAdvanceId: '',
+        linkedAdvanceAmount: 0,
+        subledgerType: 'delegations',
+        updatedAt: new Date().toISOString()
+      };
+      delete updatedDel.linkedAdvanceSummary;
+      await ddb.put({
+        TableName: tables.subledgers,
+        Item: updatedDel
+      });
+    }
   }
 }
 
 export function applyDocsSummaryToAdvance(
   adv: AdvanceRecord,
   matchedDocs: DocumentRecord[],
-  fallbackEurRate: number = 1
+  fallbackEurRate: number = 1,
+  matchedDelegations: DelegationRecord[] = []
 ): AdvanceRecord {
   let usedGross = 0;
   let usedNet = 0;
@@ -1169,12 +1329,28 @@ export function applyDocsSummaryToAdvance(
     summaries.push(buildSubledgerDocumentSummary(d, allocOrig));
   }
 
+  // Delegations are PLN-only and may only link to PLN advances (no VAT: gross === net).
+  const isPlnAdvance = (adv.currency || 'PLN').toUpperCase() === 'PLN';
+  const delSummaries: AdvanceDelegationSummary[] = [];
+  if (isPlnAdvance) {
+    for (const del of matchedDelegations || []) {
+      const delTotal = getDelegationTotalAmount(del);
+      const rawAlloc = Number(del.linkedAdvanceAmount) || 0;
+      const allocPln = rawAlloc > 0 ? Math.min(round2(rawAlloc), delTotal) : delTotal;
+      usedGross = round2(usedGross + allocPln);
+      usedNet = round2(usedNet + allocPln);
+      delSummaries.push(buildAdvanceDelegationSummary(del, allocPln));
+    }
+  }
+
   const remaining = round2((Number(adv.payoutGrossAmount) || 0) - usedGross);
   const isExactZero = (Number(adv.payoutGrossAmount) || 0) > 0 && usedGross > 0 && Math.abs(remaining) <= 0.005;
   const hasSettlementTx = Boolean(adv.settlementTxId);
 
   adv.settledDocumentIds = matchedDocs.map((d) => d.id);
   adv.settledDocumentSummaries = summaries;
+  adv.settledDelegationIds = isPlnAdvance ? (matchedDelegations || []).map((d) => d.id) : [];
+  adv.settledDelegationSummaries = delSummaries;
   adv.usedGrossAmount = usedGross;
   adv.usedNetAmount = usedNet;
   adv.remainingBalance = remaining;
@@ -1183,7 +1359,7 @@ export function applyDocsSummaryToAdvance(
   if (isExactZero || hasSettlementTx) {
     adv.isSettled = true;
   } else if (!hasSettlementTx && adv.isSettled && Math.abs(remaining) > 0.005) {
-    // Re-open if an exact-zero advance had its documents edited and has no manual settlement tx
+    // Re-open if an exact-zero advance had its documents/delegations edited and has no manual settlement tx
     adv.isSettled = Boolean(adv.settledDate);
   } else {
     adv.isSettled = Boolean(adv.isSettled);

@@ -1,24 +1,37 @@
-import { DynamoDB, HandledError, ResourceController, S3 } from 'idea-aws';
+import { DynamoDB, HandledError, ResourceController, S3, SES } from 'idea-aws';
 import { AnnualBudget } from '../models/annual-budget.model';
 import { DocumentRecord, isDocumentNeedingCoding, isDocumentOverdue, sanitizeDocumentRecordForDynamo } from '../models/accounting-document.model';
-import { AppPermission, Configurations, FISCAL_YEAR_MIN } from '../models/configurations.model';
+import {
+  AppPermission,
+  Configurations,
+  EmailTemplateTypes,
+  FISCAL_YEAR_MIN,
+  formatSenderName
+} from '../models/configurations.model';
 import { isValidPolishNip, normalizeNipList } from '../models/nip.util';
 import {
   AdvanceRecord,
+  AdvanceSettlementExpenseItem,
+  AdvanceSettlementHistoryEntry,
+  AdvanceSettlementRequest,
+  AdvanceSettlementRequestStatus,
+  canUserSubmitAdvanceSettlement,
   DelegationRecord,
   DocumentCompensationRecord,
   extractIsoYear,
   getCompensationEffectiveDate,
+  isAdvanceOwnedByUser,
   isTermDepositVisibleInYear,
   MeetingFolderRecord,
   MeetingRecord,
+  normalizeAdvanceSettlementRequest,
   SectionProfileRecord,
   SectionSubAccount,
   SubledgerLinkedTxSummary,
   SummaryCountersResponse,
   SummaryMonthlyTxAggregate
 } from '../models/subledgers.model';
-import { User } from '../models/user.model';
+import { resolveUserNotificationEmail, User } from '../models/user.model';
 import { applyLiveSubBudgetsExecution } from '../services/budgetExecution';
 import {
   invalidateBudgetExecutionCache,
@@ -63,7 +76,9 @@ import {
   applyDocsSummaryToAdvance,
   syncAdvanceToTransactions,
   syncCompensationToDocuments,
+  syncDelegationToAdvances,
   syncDelegationToTransaction,
+  unlinkDeletedAdvanceFromDelegations,
   unlinkDeletedDelegationFromDocuments
 } from '../services/financesSync';
 import { cleanupRemovedAttachmentsFromS3, isS3KeyUploadedByUser, subledgerContainsS3Key } from '../services/attachmentCleanup';
@@ -71,10 +86,21 @@ import { buildOcrCacheKey } from '../services/documentOcrService';
 import { signS3GetUrl } from '../services/s3SignedUrls';
 import { querySubledgersByType } from '../utils/ddbHelpers';
 import { logEntityChange, writeAuditLog } from '../services/auditLogService';
+import { ensureSesTemplateExists, resolveEmailLogoUrl } from '../services/sesTemplates';
+import { logSesEmailSent } from '../services/sesEmailLogger';
+import { isEmailInBlockList } from './sesNotifications';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
 const S3_BUCKET_MEDIA = process.env.S3_BUCKET_MEDIA || `${PROJECT}-media`;
+const APP_DOMAIN = process.env.APP_DOMAIN || 'finances.esn-poland.link';
+const BASE_URL = `https://${APP_DOMAIN}`;
+const S3_ASSETS_FOLDER = process.env.S3_ASSETS_FOLDER || `assets/${STAGE}`;
+const SES_CONFIG = {
+  source: process.env.SES_SOURCE_ADDRESS || 'no-reply@esn-poland.link',
+  sourceArn: process.env.SES_IDENTITY_ARN,
+  region: process.env.SES_REGION
+};
 
 const DDB_TABLES = {
   subledgers: process.env.DDB_TABLE_financial_subledgers || `${PROJECT}-${STAGE}-financial_subledgers`,
@@ -90,6 +116,7 @@ const DDB_TABLES = {
 
 const ddb = new DynamoDB();
 const s3 = new S3();
+const ses = new SES();
 
 export const handler = (ev: any, _: any, cb: any): Promise<void> => new FinancialSubledgersRC(ev, cb).handleRequest();
 
@@ -121,7 +148,14 @@ class FinancialSubledgersRC extends ResourceController {
       !this.user.isGuest &&
       (typeParam === 'assigned_contexts' ||
         typeParam === 'assigned_contexts_access' ||
-        typeParam === 'assigned_context_items');
+        typeParam === 'assigned_context_items' ||
+        typeParam === 'my_advances');
+
+    const isMyAdvanceSettlementWrite =
+      !isReadMethod &&
+      !this.user.isGuest &&
+      (typeParam === 'my_advances_settlement' ||
+        (this.body as any)?.subledgerType === 'my_advances_settlement');
 
     const canView =
       this.user.isAdministrator ||
@@ -131,6 +165,7 @@ class FinancialSubledgersRC extends ResourceController {
       this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
       this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       isPortalRead ||
+      isMyAdvanceSettlementWrite ||
       (isReadMethod && this.canReadSubledgerType(typeParam));
 
     if (!canView) {
@@ -138,7 +173,7 @@ class FinancialSubledgersRC extends ResourceController {
       throw new HandledError('Forbidden - insufficient finances permissions');
     }
 
-    if (!isReadMethod) {
+    if (!isReadMethod && !isMyAdvanceSettlementWrite) {
       this.assertWriteAccess();
     }
   }
@@ -519,20 +554,35 @@ class FinancialSubledgersRC extends ResourceController {
   ): Promise<any[]> {
     if (!advancesRaw || advancesRaw.length === 0) return [];
     const years = [year - 1, year, year + 1].filter((y) => y > 1990);
-    const [fallbackRate, ...yearDocs] = await Promise.all([
+    const [fallbackRate, yearDocs, yearDelegations] = await Promise.all([
       this.getFallbackEurRateForYear(year),
-      ...years.map((yr) =>
-        yr === year && Array.isArray(preloadedYearDocs)
-          ? Promise.resolve(preloadedYearDocs)
-          : ddb
-              .query({
-                TableName: DDB_TABLES.documents,
-                IndexName: 'byYear',
-                KeyConditionExpression: '#yr = :year',
-                ExpressionAttributeNames: { '#yr': 'year' },
-                ExpressionAttributeValues: { ':year': yr }
-              })
-              .catch(() => [])
+      Promise.all(
+        years.map((yr) =>
+          yr === year && Array.isArray(preloadedYearDocs)
+            ? Promise.resolve(preloadedYearDocs)
+            : ddb
+                .query({
+                  TableName: DDB_TABLES.documents,
+                  IndexName: 'byYear',
+                  KeyConditionExpression: '#yr = :year',
+                  ExpressionAttributeNames: { '#yr': 'year' },
+                  ExpressionAttributeValues: { ':year': yr }
+                })
+                .catch(() => [])
+        )
+      ),
+      Promise.all(
+        years.map((yr) =>
+          ddb
+            .query({
+              TableName: DDB_TABLES.subledgers,
+              IndexName: 'byYearType',
+              KeyConditionExpression: '#yr = :year AND #tp = :type',
+              ExpressionAttributeNames: { '#yr': 'year', '#tp': 'subledgerType' },
+              ExpressionAttributeValues: { ':year': yr, ':type': 'delegations' }
+            })
+            .catch(() => [])
+        )
       )
     ]);
 
@@ -555,6 +605,22 @@ class FinancialSubledgersRC extends ResourceController {
       docsByAdvance.set(advId, arr);
     }
 
+    const delMap = new Map<string, DelegationRecord>();
+    for (const list of yearDelegations) {
+      for (const rawDel of list || []) {
+        if (!rawDel?.id || delMap.has(rawDel.id)) continue;
+        delMap.set(rawDel.id, new DelegationRecord(rawDel));
+      }
+    }
+
+    const delsByAdvance = new Map<string, DelegationRecord[]>();
+    for (const del of Array.from(delMap.values())) {
+      if (del.paymentOrigin !== 'ADVANCE' || !del.linkedAdvanceId) continue;
+      const arr = delsByAdvance.get(del.linkedAdvanceId) || [];
+      arr.push(del);
+      delsByAdvance.set(del.linkedAdvanceId, arr);
+    }
+
     const eurDates: string[] = [];
     for (const raw of advancesRaw) {
       if (String(raw?.currency || 'PLN').toUpperCase() !== 'EUR') continue;
@@ -575,7 +641,12 @@ class FinancialSubledgersRC extends ResourceController {
       const matchedDocs = (docsByAdvance.get(adv.id) || []).sort((a, b) =>
         (b.issuedOn || '').localeCompare(a.issuedOn || '')
       );
-      applyDocsSummaryToAdvance(adv, matchedDocs, fallbackRate);
+      const matchedDels = (delsByAdvance.get(adv.id) || []).sort((a, b) =>
+        (b.settledDate || b.startDate || b.receivedDate || '').localeCompare(
+          a.settledDate || a.startDate || a.receivedDate || ''
+        )
+      );
+      applyDocsSummaryToAdvance(adv, matchedDocs, fallbackRate, matchedDels);
       if ((adv.currency || 'PLN').toUpperCase() === 'EUR') {
         const pDate = (adv.payoutDate || '').substring(0, 10);
         const pFx = pDate ? eurRatesMap.get(pDate) : null;
@@ -1002,6 +1073,14 @@ class FinancialSubledgersRC extends ResourceController {
       return await this.getAssignedContextItemsResponse();
     }
 
+    if (type === 'my_advances') {
+      const targetId = (this.pathParameters as any)?.id || (this.queryParams as any)?.id;
+      if (targetId) {
+        return await this.getMyAdvanceByIdResponse(String(targetId));
+      }
+      return await this.getMyAdvancesResponse();
+    }
+
     if (type === 'closed_year_attachments') {
       const targetYear = !isNaN(year) ? year : new Date().getFullYear();
       const closedEntry = this.configurations?.financesConfig?.closedYears?.[String(targetYear)];
@@ -1099,14 +1178,56 @@ class FinancialSubledgersRC extends ResourceController {
         const neededTxIds = summaryOnly
           ? []
           : items.map((item) => String(item?.payoutTxId || '').trim()).filter(Boolean);
-        const [, txSummaryMap] = await Promise.all([
+        const neededAdvIds = summaryOnly
+          ? []
+          : Array.from(
+              new Set(
+                items
+                  .filter((item) => String(item?.paymentOrigin || '').toUpperCase() === 'ADVANCE')
+                  .map((item) => String(item?.linkedAdvanceId || '').trim())
+                  .filter(Boolean)
+              )
+            );
+        const [, txSummaryMap, advSummaryMap] = await Promise.all([
           !skipSign ? Promise.all(items.map((item) => this.signDelegationAttachments(item))) : Promise.resolve(),
-          neededTxIds.length > 0 ? this.loadLinkedTxSummaryMapForYear(year, neededTxIds) : Promise.resolve(null)
+          neededTxIds.length > 0 ? this.loadLinkedTxSummaryMapForYear(year, neededTxIds) : Promise.resolve(null),
+          neededAdvIds.length > 0
+            ? Promise.all(
+                neededAdvIds.map((advId) =>
+                  ddb.get({ TableName: DDB_TABLES.subledgers, Key: { id: advId } }).catch(() => null)
+                )
+              ).then((advs) => {
+                const map = new Map<string, any>();
+                for (const a of advs) {
+                  if (a && a.subledgerType === 'advances' && a.id) {
+                    map.set(String(a.id), {
+                      id: String(a.id),
+                      advanceNumber: String(a.advanceNumber || a.id),
+                      recipientName: String(a.recipientName || ''),
+                      year: Number(a.year) || undefined,
+                      currency: String(a.currency || 'PLN').toUpperCase()
+                    });
+                  }
+                }
+                return map;
+              })
+            : Promise.resolve(null)
         ]);
         if (txSummaryMap) {
           for (const item of items) {
             if (item?.payoutTxId && txSummaryMap.has(String(item.payoutTxId))) {
               item.payoutTxSummary = txSummaryMap.get(String(item.payoutTxId));
+            }
+          }
+        }
+        if (advSummaryMap) {
+          for (const item of items) {
+            if (
+              String(item?.paymentOrigin || '').toUpperCase() === 'ADVANCE' &&
+              item?.linkedAdvanceId &&
+              advSummaryMap.has(String(item.linkedAdvanceId))
+            ) {
+              item.linkedAdvanceSummary = advSummaryMap.get(String(item.linkedAdvanceId));
             }
           }
         }
@@ -1146,6 +1267,9 @@ class FinancialSubledgersRC extends ResourceController {
               item.settlementTxSummary = txSummaryMap.get(String(item.settlementTxId));
             }
           }
+        }
+        if (!summaryOnly) {
+          await Promise.all(result.map((item) => this.signAdvanceSettlementAttachments(item)));
         }
         result.sort((a, b) =>
           (b.payoutDate || b.updatedAt || '').localeCompare(a.payoutDate || a.updatedAt || '')
@@ -1190,6 +1314,10 @@ class FinancialSubledgersRC extends ResourceController {
 
   protected async getResource(): Promise<any> {
     const id = (this.pathParameters as any)?.id;
+    const type = (this.pathParameters as any)?.type || (this.queryParams as any)?.type;
+    if (type === 'my_advances') {
+      return id ? await this.getMyAdvanceByIdResponse(String(id)) : await this.getMyAdvancesResponse();
+    }
     if (!id) return this.getResources();
 
     const item = await ddb.get({
@@ -1214,12 +1342,653 @@ class FinancialSubledgersRC extends ResourceController {
     }
     if (item.subledgerType === 'delegations') {
       await this.signDelegationAttachments(item);
+    } else if (item.subledgerType === 'advances') {
+      await this.signAdvanceSettlementAttachments(item);
     } else if (item.subledgerType === 'compensations' && Array.isArray(item.attachments)) {
       await Promise.all(item.attachments.map((att: any) => this.signAttachmentItem(att)));
     } else if (item.subledgerType === 'reconciliation') {
       await this.signReconciliationAttachments(item);
     }
     return item;
+  }
+
+  private async signAdvanceSettlementAttachments(record: any): Promise<void> {
+    const submission = record?.settlementRequest?.submission;
+    if (!submission || typeof submission !== 'object') return;
+    const tasks: Promise<void>[] = [];
+    for (const entry of submission.items || []) {
+      for (const att of entry?.attachments || []) {
+        tasks.push(this.signAttachmentItem(att));
+      }
+    }
+    for (const att of submission.returnConfirmationAttachments || []) {
+      tasks.push(this.signAttachmentItem(att));
+    }
+    if (tasks.length > 0) {
+      await Promise.all(tasks);
+    }
+  }
+
+  private sanitizeAdvanceForOwner(raw: any): any {
+    const adv = new AdvanceRecord(raw);
+    const settlement = normalizeAdvanceSettlementRequest(raw?.settlementRequest) || { status: 'NONE' as AdvanceSettlementRequestStatus };
+    return {
+      id: adv.id,
+      year: adv.year,
+      subledgerType: 'advances',
+      advanceNumber: adv.advanceNumber,
+      recipientName: adv.recipientName,
+      recipientUserId: adv.recipientUserId,
+      recipientEmail: adv.recipientEmail,
+      sourceRequestId: adv.sourceRequestId,
+      payoutDate: adv.payoutDate,
+      payoutGrossAmount: adv.payoutGrossAmount,
+      usedGrossAmount: adv.usedGrossAmount,
+      usedNetAmount: adv.usedNetAmount,
+      remainingBalance: adv.remainingBalance,
+      operationType: adv.operationType,
+      currency: adv.currency,
+      explanationAndBudget: adv.explanationAndBudget,
+      isSettled: adv.isSettled,
+      settledDate: adv.settledDate,
+      settledDocumentSummaries: Array.isArray(adv.settledDocumentSummaries) ? adv.settledDocumentSummaries : [],
+      settledDelegationSummaries: Array.isArray(adv.settledDelegationSummaries) ? adv.settledDelegationSummaries : [],
+      settlementTxSummary: raw?.settlementTxSummary
+        ? {
+            bookingDate: raw.settlementTxSummary.bookingDate,
+            operationDate: raw.settlementTxSummary.operationDate,
+            amount: raw.settlementTxSummary.amount,
+            currency: raw.settlementTxSummary.currency
+          }
+        : undefined,
+      settlementRequest: {
+        status: settlement.status,
+        requestedAt: settlement.requestedAt,
+        dueDate: settlement.dueDate,
+        managerMessage: settlement.managerMessage,
+        returnTransferTitle: settlement.returnTransferTitle,
+        lastReminderAt: settlement.lastReminderAt,
+        reminderCount: settlement.reminderCount,
+        preferredLanguage: settlement.preferredLanguage,
+        submittedAt: settlement.submittedAt,
+        reviewedAt: settlement.reviewedAt,
+        reviewerComment: settlement.reviewerComment,
+        submission: settlement.submission
+      }
+    };
+  }
+
+  private async getMyAdvancesResponse(): Promise<any[]> {
+    if (!this.user || this.user.isGuest) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden');
+    }
+    const allAdvances: any[] = await querySubledgersByType(ddb, DDB_TABLES.subledgers, 'advances');
+    const owned = (allAdvances || []).filter((raw) => isAdvanceOwnedByUser(raw, this.user));
+    const sanitized = owned.map((raw) => this.sanitizeAdvanceForOwner(raw));
+    await Promise.all(sanitized.map((item) => this.signAdvanceSettlementAttachments(item)));
+    sanitized.sort((a, b) => (b.payoutDate || '').localeCompare(a.payoutDate || ''));
+    return sanitized;
+  }
+
+  private async getMyAdvanceByIdResponse(id: string): Promise<any> {
+    if (!this.user || this.user.isGuest) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden');
+    }
+    const raw = await ddb.get({ TableName: DDB_TABLES.subledgers, Key: { id } }).catch(() => null);
+    if (!raw || raw.subledgerType !== 'advances') {
+      this.returnStatusCode = 404;
+      throw new HandledError('Advance not found');
+    }
+    if (!isAdvanceOwnedByUser(raw, this.user)) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden');
+    }
+    const [enriched] = await this.enrichAdvancesWithDocuments([raw], Number(raw.year) || new Date().getFullYear());
+    const source = enriched || raw;
+    if (source.settlementTxId && !source.settlementTxSummary) {
+      const txMap = await this.loadLinkedTxSummaryMapForYear(
+        Number(source.year) || new Date().getFullYear(),
+        [String(source.settlementTxId)]
+      ).catch(() => null);
+      if (txMap && txMap.has(String(source.settlementTxId))) {
+        source.settlementTxSummary = txMap.get(String(source.settlementTxId));
+      }
+    }
+    const sanitized = this.sanitizeAdvanceForOwner(source);
+    await this.signAdvanceSettlementAttachments(sanitized);
+    return sanitized;
+  }
+
+  private async sendAdvanceSesEmail(params: {
+    toEmail: string;
+    templateName: string;
+    templateData: Record<string, any>;
+    sourceName: string;
+    replyTo?: string[];
+    entityId?: string;
+    entityLabel?: string;
+    action?: string;
+  }): Promise<boolean> {
+    const cleanTo = String(params.toEmail || '').trim().toLowerCase();
+    if (!cleanTo || !cleanTo.includes('@')) return false;
+    if (await isEmailInBlockList(cleanTo)) {
+      console.warn('Skipping advance settlement email, recipient in blocklist', { email: cleanTo });
+      return false;
+    }
+    const send = () =>
+      ses.sendTemplatedEmail(
+        {
+          toAddresses: [cleanTo],
+          replyToAddresses: params.replyTo,
+          template: `${params.templateName}-${STAGE}`,
+          templateData: params.templateData
+        },
+        {
+          ...SES_CONFIG,
+          sourceName: params.sourceName
+        }
+      );
+    try {
+      await send();
+      await logSesEmailSent({
+        ddb,
+        ses,
+        stage: STAGE,
+        toAddresses: [cleanTo],
+        replyToAddresses: params.replyTo,
+        templateName: params.templateName,
+        templateData: params.templateData,
+        actor: this.user,
+        entityType: 'ADVANCE',
+        entityId: params.entityId,
+        entityLabel: params.entityLabel,
+        action: params.action || 'SES_ADVANCE_EMAIL_SENT',
+        status: 'SENT',
+        event: this.event,
+        logsConfig: this.configurations?.logsConfig
+      });
+      return true;
+    } catch (err: any) {
+      if (err?.name === 'NotFoundException' || err?.message?.includes('does not exist')) {
+        await ensureSesTemplateExists(ses, s3, {
+          templateName: params.templateName,
+          stage: STAGE,
+          bucket: S3_BUCKET_MEDIA,
+          assetsFolder: S3_ASSETS_FOLDER
+        });
+        await send();
+        await logSesEmailSent({
+          ddb,
+          ses,
+          stage: STAGE,
+          toAddresses: [cleanTo],
+          replyToAddresses: params.replyTo,
+          templateName: params.templateName,
+          templateData: params.templateData,
+          actor: this.user,
+          entityType: 'ADVANCE',
+          entityId: params.entityId,
+          entityLabel: params.entityLabel,
+          action: params.action || 'SES_ADVANCE_EMAIL_SENT',
+          status: 'SENT',
+          event: this.event,
+          logsConfig: this.configurations?.logsConfig
+        });
+        return true;
+      }
+      await logSesEmailSent({
+        ddb,
+        ses,
+        stage: STAGE,
+        toAddresses: [cleanTo],
+        replyToAddresses: params.replyTo,
+        templateName: params.templateName,
+        templateData: params.templateData,
+        actor: this.user,
+        entityType: 'ADVANCE',
+        entityId: params.entityId,
+        entityLabel: params.entityLabel,
+        action: 'SES_ADVANCE_EMAIL_FAILED',
+        status: 'FAILED',
+        errorMessage: err?.message || String(err),
+        event: this.event,
+        logsConfig: this.configurations?.logsConfig
+      });
+      console.error('Failed to send advance settlement email', { err, to: cleanTo, templateName: params.templateName });
+      return false;
+    }
+  }
+
+  private async notifyFinancesOfSubmittedAdvanceSettlement(adv: any, submitter: User): Promise<void> {
+    if (!DDB_TABLES.users) return;
+    try {
+      const rawUsers: any[] = (await ddb.scan({ TableName: DDB_TABLES.users })) || [];
+      const recipients = new Map<string, { name: string; lang: 'pl' | 'en' }>();
+      const submitterId = String(submitter.userId || '').toLowerCase();
+      const submitterEmail = String(submitter.email || '').toLowerCase();
+      const requestedByLower = String(adv.settlementRequest?.requestedBy || '').toLowerCase();
+
+      for (const rawUser of rawUsers) {
+        const u = new User(rawUser);
+        User.applyConfigurationPermissions(u, this.configurations);
+        const isRequestedBy = requestedByLower && u.userId && u.userId.toLowerCase() === requestedByLower;
+        const isEligibleManager =
+          u.hasPermission(AppPermission.REQUESTS.MANAGE) &&
+          u.isEmailNotificationEnabled(EmailTemplateTypes.REQUEST_SUBMITTED_REVIEWER);
+        if (!isRequestedBy && !isEligibleManager) continue;
+        if (u.userId && u.userId.toLowerCase() === submitterId) continue;
+
+        const email = resolveUserNotificationEmail(u, rawUser.email);
+        if (!email || !email.includes('@')) continue;
+        if (email.toLowerCase() === submitterEmail) continue;
+
+        const userLang = String((rawUser as any).language || (rawUser as any).preferredLanguage || '').toLowerCase();
+        let lang: 'pl' | 'en' = userLang === 'en' ? 'en' : 'pl';
+        if (this.configurations?.forcedLanguage && this.configurations.forcedLanguage !== 'ALL') {
+          lang = this.configurations.forcedLanguage === 'pl' ? 'pl' : 'en';
+        }
+        recipients.set(email.toLowerCase(), { name: u.getDisplayName() || u.userId, lang });
+      }
+
+      if (recipients.size === 0) return;
+
+      const sub = adv.settlementRequest?.submission;
+      const itemCount = Array.isArray(sub?.items) ? sub.items.length : 0;
+      const attCount =
+        (Array.isArray(sub?.items)
+          ? sub.items.reduce((s: number, it: any) => s + (Array.isArray(it?.attachments) ? it.attachments.length : 0), 0)
+          : 0) + (Array.isArray(sub?.returnConfirmationAttachments) ? sub.returnConfirmationAttachments.length : 0);
+      const amount = `${Number(adv.payoutGrossAmount || 0).toFixed(2)} ${adv.currency || 'PLN'}`;
+      const reviewUrl = `${BASE_URL}/t/finances?tab=ADVANCES&year=${adv.year}&targetId=${encodeURIComponent(adv.id)}&open=1`;
+      const appLogo = resolveEmailLogoUrl(this.configurations, APP_DOMAIN);
+      const replyTo = this.configurations?.supportEmail?.trim()
+        ? [this.configurations.supportEmail.trim()]
+        : undefined;
+
+      for (const [email, info] of recipients.entries()) {
+        const appTitle = this.configurations?.getAppTitle(info.lang) || 'ESN Poland Finances';
+        const appOrganisation = this.configurations?.getAppOrganisation(info.lang) || 'ESN Poland';
+        const templateName =
+          info.lang === 'en'
+            ? 'notify-advance-settlement-submitted-reviewer-en'
+            : 'notify-advance-settlement-submitted-reviewer-pl';
+        await this.sendAdvanceSesEmail({
+          toEmail: email,
+          templateName,
+          sourceName: formatSenderName(appTitle),
+          replyTo,
+          entityId: adv.id,
+          entityLabel: `${adv.advanceNumber} (${adv.recipientName})`,
+          action: 'SES_ADVANCE_SETTLEMENT_SUBMITTED_REVIEWER',
+          templateData: {
+            user: info.name,
+            submitterName: submitter.getDisplayName() || adv.recipientName || submitter.userId,
+            advanceNumber: adv.advanceNumber,
+            amount,
+            summary: info.lang === 'en' ? `${itemCount} item(s), ${attCount} file(s)` : `${itemCount} poz., ${attCount} plik(ów)`,
+            url: reviewUrl,
+            portalUrl: BASE_URL,
+            appTitle,
+            appOrganisation,
+            appLogo
+          }
+        });
+      }
+    } catch (err) {
+      console.error('Failed to notify finances of submitted advance settlement', { err, advanceId: adv?.id });
+    }
+  }
+
+  private async handleMyAdvanceSettlementSubmit(): Promise<any> {
+    if (!this.user || this.user.isGuest) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden');
+    }
+    const body = this.body || {};
+    const advanceId = String(body.advanceId || (this.pathParameters as any)?.id || '').trim();
+    if (!advanceId) {
+      this.returnStatusCode = 400;
+      throw new HandledError('advanceId is required');
+    }
+    const mode = String(body.mode || 'DRAFT').toUpperCase() === 'SUBMITTED' ? 'SUBMITTED' : 'DRAFT';
+
+    const existing = await ddb.get({ TableName: DDB_TABLES.subledgers, Key: { id: advanceId } }).catch(() => null);
+    if (!existing || existing.subledgerType !== 'advances') {
+      this.returnStatusCode = 404;
+      throw new HandledError('Advance not found');
+    }
+    if (!isAdvanceOwnedByUser(existing, this.user)) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden');
+    }
+    const existingAdv = new AdvanceRecord(existing);
+    if (!canUserSubmitAdvanceSettlement(existingAdv)) {
+      this.returnStatusCode = 409;
+      throw new HandledError(
+        existingAdv.isSettled
+          ? 'Advance is already marked as settled'
+          : 'Advance settlement cannot be modified in its current status'
+      );
+    }
+
+    const allowedPrefix = `documents/${STAGE}/`;
+    const validateOwnerAttachment = (att: any) => {
+      if (!att || typeof att !== 'object') return;
+      const rawKey = String(att.s3Key || '').trim();
+      const cleanKey = rawKey.replace(/^\/+/, '');
+      if (!rawKey) return;
+      if (rawKey.includes('..') || rawKey.includes('\\')) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - invalid attachment s3Key');
+      }
+      const alreadyOnExisting = subledgerContainsS3Key(existing, rawKey) || subledgerContainsS3Key(existing, cleanKey);
+      if (!alreadyOnExisting) {
+        if (!cleanKey.startsWith(allowedPrefix) || !isS3KeyUploadedByUser(cleanKey, STAGE, this.user?.userId || '')) {
+          this.returnStatusCode = 403;
+          throw new HandledError('Forbidden - attachment s3Key does not belong to caller');
+        }
+      }
+    };
+
+    const rawItems = Array.isArray(body.items) ? body.items : [];
+    const normalizedItems: AdvanceSettlementExpenseItem[] = rawItems.map((it: any, idx: number) => {
+      const atts = Array.isArray(it?.attachments) ? it.attachments.filter((a: any) => a && a.s3Key) : [];
+      atts.forEach(validateOwnerAttachment);
+      const amt = Number(it?.amount);
+      return {
+        id: String(it?.id || `item_${idx + 1}_${Date.now()}`).trim(),
+        description: String(it?.description || '').trim(),
+        amount: Number.isFinite(amt) ? Math.round(amt * 100) / 100 : 0,
+        currency: (String(it?.currency || existingAdv.currency || 'PLN').toUpperCase() === 'EUR' ? 'EUR' : 'PLN'),
+        documentNumber: it?.documentNumber ? String(it.documentNumber).trim() : undefined,
+        documentDate: it?.documentDate ? String(it.documentDate).substring(0, 10) : undefined,
+        attachments: atts.map((a: any) => ({
+          fileId: a.fileId ? String(a.fileId) : undefined,
+          fileName: String(a.fileName || 'attachment'),
+          fileSize: Number.isFinite(Number(a.fileSize)) ? Number(a.fileSize) : undefined,
+          contentType: a.contentType ? String(a.contentType) : undefined,
+          s3Key: String(a.s3Key).trim(),
+          uploadedAt: a.uploadedAt ? String(a.uploadedAt) : new Date().toISOString()
+        }))
+      };
+    });
+
+    const returnAtts = Array.isArray(body.returnConfirmationAttachments)
+      ? body.returnConfirmationAttachments.filter((a: any) => a && a.s3Key)
+      : [];
+    returnAtts.forEach(validateOwnerAttachment);
+    const normalizedReturnAtts = returnAtts.map((a: any) => ({
+      fileId: a.fileId ? String(a.fileId) : undefined,
+      fileName: String(a.fileName || 'attachment'),
+      fileSize: Number.isFinite(Number(a.fileSize)) ? Number(a.fileSize) : undefined,
+      contentType: a.contentType ? String(a.contentType) : undefined,
+      s3Key: String(a.s3Key).trim(),
+      uploadedAt: a.uploadedAt ? String(a.uploadedAt) : new Date().toISOString()
+    }));
+
+    const explanation = String(body.explanation || '').trim();
+    if (mode === 'SUBMITTED') {
+      const hasAnyContent = explanation.length > 0 || normalizedItems.length > 0 || normalizedReturnAtts.length > 0;
+      if (!hasAnyContent) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Please provide an explanation, expense items, or transfer confirmations');
+      }
+      for (const it of normalizedItems) {
+        if (!it.description || !(it.amount > 0)) {
+          this.returnStatusCode = 400;
+          throw new HandledError('Each expense item requires a description and a positive amount');
+        }
+      }
+    }
+
+    const now = new Date().toISOString();
+    const prevSr = normalizeAdvanceSettlementRequest(existing.settlementRequest) || { status: 'NONE' as AdvanceSettlementRequestStatus };
+    const nextHistory: AdvanceSettlementHistoryEntry[] = [
+      ...(prevSr.history || []),
+      {
+        status: mode,
+        timestamp: now,
+        updatedBy: this.user.getDisplayName() || this.user.userId
+      }
+    ];
+
+    const nextSr: AdvanceSettlementRequest = {
+      ...prevSr,
+      status: mode,
+      submittedAt: mode === 'SUBMITTED' ? now : prevSr.submittedAt,
+      submission: {
+        explanation,
+        items: normalizedItems,
+        returnConfirmationAttachments: normalizedReturnAtts,
+        savedAt: now,
+        submittedAt: mode === 'SUBMITTED' ? now : prevSr.submission?.submittedAt
+      },
+      history: nextHistory
+    };
+
+    const updatedItem = {
+      ...existing,
+      settlementRequest: nextSr,
+      updatedAt: now
+    };
+    await ddb.put({ TableName: DDB_TABLES.subledgers, Item: updatedItem });
+    await this.cleanupRemovedSubledgerAttachments(existing, updatedItem, advanceId);
+
+    await writeAuditLog(ddb, {
+      level: 'INFO',
+      category: 'SUBLEDGERS',
+      action: mode === 'SUBMITTED' ? 'ADVANCE_SETTLEMENT_SUBMITTED' : 'ADVANCE_SETTLEMENT_DRAFT_SAVED',
+      summary: `Advance ${existingAdv.advanceNumber} settlement ${mode === 'SUBMITTED' ? 'submitted' : 'draft saved'} by recipient`,
+      actor: this.user,
+      entityType: 'ADVANCE',
+      entityId: advanceId,
+      entityLabel: `${existingAdv.advanceNumber} (${existingAdv.recipientName})`,
+      event: this.event,
+      logsConfig: this.configurations?.logsConfig,
+      metadata: {
+        itemCount: normalizedItems.length,
+        returnAttachmentsCount: normalizedReturnAtts.length
+      }
+    });
+
+    if (mode === 'SUBMITTED') {
+      await this.notifyFinancesOfSubmittedAdvanceSettlement(updatedItem, this.user);
+    }
+
+    const sanitized = this.sanitizeAdvanceForOwner(updatedItem);
+    await this.signAdvanceSettlementAttachments(sanitized);
+    return sanitized;
+  }
+
+  private async handleAdvanceSettlementAction(): Promise<any> {
+    this.assertWriteAccess();
+    const body = this.body || {};
+    const advanceId = String(body.advanceId || '').trim();
+    const action = String(body.action || '').toUpperCase();
+    if (!advanceId || !['REQUEST', 'REMIND', 'REQUEST_CHANGES', 'ACCEPT'].includes(action)) {
+      this.returnStatusCode = 400;
+      throw new HandledError('Valid advanceId and action (REQUEST|REMIND|REQUEST_CHANGES|ACCEPT) are required');
+    }
+
+    const existing = await ddb.get({ TableName: DDB_TABLES.subledgers, Key: { id: advanceId } }).catch(() => null);
+    if (!existing || existing.subledgerType !== 'advances') {
+      this.returnStatusCode = 404;
+      throw new HandledError('Advance not found');
+    }
+    const adv = new AdvanceRecord(existing);
+    const prevSr = normalizeAdvanceSettlementRequest(existing.settlementRequest) || { status: 'NONE' as AdvanceSettlementRequestStatus };
+    const now = new Date().toISOString();
+    const actorName = this.user?.getDisplayName() || this.user?.userId || 'finance';
+
+    const recipientEmail = String(body.recipientEmail || adv.recipientEmail || '').trim().toLowerCase();
+    const lang: 'pl' | 'en' =
+      body.preferredLanguage === 'en' || body.preferredLanguage === 'pl'
+        ? body.preferredLanguage
+        : prevSr.preferredLanguage || (this.configurations?.forcedLanguage === 'en' ? 'en' : 'pl');
+    const dueDate = body.dueDate ? String(body.dueDate).substring(0, 10) : prevSr.dueDate;
+    const managerMessage = body.managerMessage !== undefined ? String(body.managerMessage).trim() : prevSr.managerMessage;
+    const returnTransferTitle =
+      body.returnTransferTitle !== undefined
+        ? String(body.returnTransferTitle).trim() || undefined
+        : prevSr.returnTransferTitle;
+    const reviewerComment = body.reviewerComment !== undefined ? String(body.reviewerComment).trim() : prevSr.reviewerComment;
+
+    let nextStatus: AdvanceSettlementRequestStatus = prevSr.status;
+    let templateName = '';
+    let badgeText = '';
+    let headline = '';
+    let emailMessage = '';
+    let reminderCount = prevSr.reminderCount || 0;
+    let lastReminderAt = prevSr.lastReminderAt;
+    let requestedAt = prevSr.requestedAt;
+    let requestedBy = prevSr.requestedBy;
+    let reviewedAt = prevSr.reviewedAt;
+    let reviewedBy = prevSr.reviewedBy;
+
+    if (action === 'REQUEST') {
+      if (adv.isSettled) {
+        this.returnStatusCode = 409;
+        throw new HandledError('Advance is already marked as settled');
+      }
+      if (!recipientEmail || !recipientEmail.includes('@')) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Recipient email is required to send a settlement request');
+      }
+      nextStatus = 'REQUESTED';
+      requestedAt = now;
+      requestedBy = this.user?.userId || actorName;
+      templateName = lang === 'en' ? 'notify-advance-settlement-requested-en' : 'notify-advance-settlement-requested-pl';
+      badgeText = lang === 'en' ? 'Settlement requested' : 'Prośba o rozliczenie';
+      headline = lang === 'en' ? `Settle advance ${adv.advanceNumber}` : `Rozlicz zaliczkę ${adv.advanceNumber}`;
+      emailMessage = managerMessage || '';
+    } else if (action === 'REMIND') {
+      if (adv.isSettled || !['REQUESTED', 'DRAFT', 'CHANGES_REQUESTED'].includes(prevSr.status)) {
+        this.returnStatusCode = 409;
+        throw new HandledError('Reminder can only be sent for pending unsettled advances');
+      }
+      if (!recipientEmail || !recipientEmail.includes('@')) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Recipient email is required to send a reminder');
+      }
+      reminderCount += 1;
+      lastReminderAt = now;
+      templateName = lang === 'en' ? 'notify-advance-settlement-requested-en' : 'notify-advance-settlement-requested-pl';
+      badgeText = lang === 'en' ? 'Reminder' : 'Przypomnienie';
+      headline = lang === 'en' ? `Reminder: settle advance ${adv.advanceNumber}` : `Przypomnienie: rozlicz zaliczkę ${adv.advanceNumber}`;
+      emailMessage = managerMessage || '';
+    } else if (action === 'REQUEST_CHANGES') {
+      if (prevSr.status !== 'SUBMITTED') {
+        this.returnStatusCode = 409;
+        throw new HandledError('Changes can only be requested for a submitted settlement');
+      }
+      if (!reviewerComment) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Comment is required when requesting changes');
+      }
+      nextStatus = 'CHANGES_REQUESTED';
+      reviewedAt = now;
+      reviewedBy = actorName;
+      templateName = lang === 'en' ? 'notify-advance-settlement-changes-requested-en' : 'notify-advance-settlement-changes-requested-pl';
+      emailMessage = reviewerComment;
+    } else if (action === 'ACCEPT') {
+      if (!['SUBMITTED', 'REQUESTED', 'DRAFT', 'CHANGES_REQUESTED'].includes(prevSr.status)) {
+        this.returnStatusCode = 409;
+        throw new HandledError('No active settlement submission to accept');
+      }
+      nextStatus = 'ACCEPTED';
+      reviewedAt = now;
+      reviewedBy = actorName;
+      templateName = lang === 'en' ? 'notify-advance-settlement-accepted-en' : 'notify-advance-settlement-accepted-pl';
+    }
+
+    const nextSr: AdvanceSettlementRequest = {
+      ...prevSr,
+      status: nextStatus,
+      requestedAt,
+      requestedBy,
+      dueDate: dueDate || undefined,
+      managerMessage,
+      returnTransferTitle,
+      lastReminderAt,
+      reminderCount,
+      preferredLanguage: lang,
+      reviewedAt,
+      reviewedBy,
+      reviewerComment: action === 'REQUEST_CHANGES' ? reviewerComment : prevSr.reviewerComment,
+      history: [
+        ...(prevSr.history || []),
+        {
+          status: nextStatus,
+          timestamp: now,
+          updatedBy: actorName,
+          comment: action === 'REQUEST_CHANGES' ? reviewerComment : (action === 'REMIND' ? 'Reminder sent' : managerMessage || undefined)
+        }
+      ]
+    };
+
+    const updatedItem = {
+      ...existing,
+      recipientEmail: recipientEmail || existing.recipientEmail,
+      settlementRequest: nextSr,
+      updatedAt: now
+    };
+    await ddb.put({ TableName: DDB_TABLES.subledgers, Item: updatedItem });
+
+    let emailSent = false;
+    if (recipientEmail && recipientEmail.includes('@') && templateName) {
+      const appTitle = this.configurations?.getAppTitle(lang) || 'ESN Poland Finances';
+      const appOrganisation = this.configurations?.getAppOrganisation(lang) || 'ESN Poland';
+      const appLogo = resolveEmailLogoUrl(this.configurations, APP_DOMAIN);
+      const replyTo = this.configurations?.supportEmail?.trim()
+        ? [this.configurations.supportEmail.trim()]
+        : undefined;
+      emailSent = await this.sendAdvanceSesEmail({
+        toEmail: recipientEmail,
+        templateName,
+        sourceName: formatSenderName(appTitle),
+        replyTo,
+        entityId: adv.id,
+        entityLabel: `${adv.advanceNumber} (${adv.recipientName})`,
+        action: `SES_ADVANCE_SETTLEMENT_${action}`,
+        templateData: {
+          user: adv.recipientName || recipientEmail,
+          advanceNumber: adv.advanceNumber,
+          amount: `${Number(adv.payoutGrossAmount || 0).toFixed(2)} ${adv.currency || 'PLN'}`,
+          payoutDate: adv.payoutDate,
+          dueDate: dueDate || '',
+          returnTransferTitle: returnTransferTitle || '',
+          badgeText,
+          headline,
+          message: emailMessage,
+          url: `${BASE_URL}/t/requests/settle-advance/${encodeURIComponent(adv.id)}`,
+          portalUrl: BASE_URL,
+          appTitle,
+          appOrganisation,
+          appLogo
+        }
+      });
+    }
+
+    await writeAuditLog(ddb, {
+      level: 'INFO',
+      category: 'SUBLEDGERS',
+      action: `ADVANCE_SETTLEMENT_${action}`,
+      summary: `Advance ${adv.advanceNumber} settlement action: ${action}`,
+      actor: this.user,
+      entityType: 'ADVANCE',
+      entityId: advanceId,
+      entityLabel: `${adv.advanceNumber} (${adv.recipientName})`,
+      event: this.event,
+      logsConfig: this.configurations?.logsConfig,
+      metadata: { status: nextStatus, emailSent, dueDate }
+    });
+
+    const [enriched] = await this.enrichAdvancesWithDocuments([updatedItem], adv.year || new Date().getFullYear());
+    const result = enriched || updatedItem;
+    await this.signAdvanceSettlementAttachments(result);
+    return { ...result, emailSent };
   }
 
   protected async postResources(): Promise<any> {
@@ -1535,9 +2304,25 @@ class FinancialSubledgersRC extends ResourceController {
       validateAttachment(m?.plnStatementAttachment);
       validateAttachment(m?.eurStatementAttachment);
     }
+    const settlementSub = record.settlementRequest?.submission;
+    if (settlementSub && typeof settlementSub === 'object') {
+      for (const entry of settlementSub.items || []) {
+        for (const att of entry?.attachments || []) validateAttachment(att);
+      }
+      for (const att of settlementSub.returnConfirmationAttachments || []) validateAttachment(att);
+    }
   }
 
   protected async putResource(): Promise<any> {
+    const typeParam = (this.pathParameters as any)?.type || (this.queryParams as any)?.type;
+    const bodyType = (this.body as any)?.subledgerType;
+    if (typeParam === 'my_advances_settlement' || bodyType === 'my_advances_settlement') {
+      return await this.handleMyAdvanceSettlementSubmit();
+    }
+    if (typeParam === 'advance_settlement_action' || bodyType === 'advance_settlement_action') {
+      return await this.handleAdvanceSettlementAction();
+    }
+
     this.assertWriteAccess();
     const record = this.body;
     delete record.payoutTxSummary;
@@ -1654,6 +2439,42 @@ class FinancialSubledgersRC extends ResourceController {
         this.returnStatusCode = 400;
         throw new HandledError('Delegated person name is required');
       }
+      let linkedAdvanceSummary: any;
+      if (del.paymentOrigin === 'ADVANCE') {
+        if (!del.linkedAdvanceId) {
+          this.returnStatusCode = 400;
+          throw new HandledError('Linked advance is required when payment origin is ADVANCE');
+        }
+        const targetAdvRaw = await ddb
+          .get({ TableName: DDB_TABLES.subledgers, Key: { id: del.linkedAdvanceId } })
+          .catch(() => null);
+        if (!targetAdvRaw || targetAdvRaw.subledgerType !== 'advances') {
+          this.returnStatusCode = 400;
+          throw new HandledError('Selected advance does not exist');
+        }
+        if (String(targetAdvRaw.currency || 'PLN').toUpperCase() !== 'PLN') {
+          this.returnStatusCode = 400;
+          throw new HandledError('Delegations can only be linked to PLN advances');
+        }
+        linkedAdvanceSummary = {
+          id: String(targetAdvRaw.id),
+          advanceNumber: String(targetAdvRaw.advanceNumber || targetAdvRaw.id),
+          recipientName: String(targetAdvRaw.recipientName || ''),
+          year: Number(targetAdvRaw.year) || undefined,
+          currency: 'PLN'
+        };
+        if (del.linkedAdvanceAmount && del.linkedAdvanceAmount > 0) {
+          const delTotal = Math.round((Number(del.totalSettledAmount || del.requestedTotalAmount) || 0) * 100) / 100;
+          if (delTotal > 0 && del.linkedAdvanceAmount > delTotal + 0.005) {
+            del.linkedAdvanceAmount = delTotal;
+          }
+        }
+      } else {
+        del.paymentOrigin = 'TRANSACTIONS';
+        del.linkedAdvanceId = '';
+        del.linkedAdvanceAmount = 0;
+        del.linkedAdvanceSummary = undefined;
+      }
       const updatedAt = new Date().toISOString();
       const plainDel: any = {
         ...record,
@@ -1664,6 +2485,11 @@ class FinancialSubledgersRC extends ResourceController {
       delete plainDel.ticketsAmount;
       delete plainDel.otherExpensesAmount;
       delete plainDel.travelCost;
+      if (del.paymentOrigin !== 'ADVANCE') {
+        delete plainDel.linkedAdvanceSummary;
+      } else if (linkedAdvanceSummary) {
+        plainDel.linkedAdvanceSummary = linkedAdvanceSummary;
+      }
       const prevDel = existing && existing.subledgerType === 'delegations' ? new DelegationRecord(existing) : null;
       plainDel.linkedDocumentIds = prevDel?.linkedDocumentIds || [];
       plainDel.linkedDocumentSummaries = prevDel?.linkedDocumentSummaries || [];
@@ -1671,7 +2497,10 @@ class FinancialSubledgersRC extends ResourceController {
         TableName: DDB_TABLES.subledgers,
         Item: plainDel
       });
-      await syncDelegationToTransaction(ddb, DDB_TABLES, prevDel, del, this.configurations);
+      await Promise.all([
+        syncDelegationToTransaction(ddb, DDB_TABLES, prevDel, del, this.configurations),
+        syncDelegationToAdvances(ddb, DDB_TABLES, prevDel, del, this.configurations)
+      ]);
       const delYear = Number(plainDel.year);
       const prevDelYear = Number(prevDel?.year);
       await invalidateBudgetExecutionCache(ddb, DDB_TABLES, [
@@ -1688,6 +2517,10 @@ class FinancialSubledgersRC extends ResourceController {
     }
 
     if (record.subledgerType === 'advances') {
+      // Preserve existing settlementRequest so ordinary payout edits never wipe recipient submissions
+      if (existing && existing.subledgerType === 'advances' && existing.settlementRequest !== undefined) {
+        record.settlementRequest = existing.settlementRequest;
+      }
       const adv = new AdvanceRecord(record);
       if (!adv.advanceNumber || !/^\d{1,3}\/\d{4}$/.test(adv.advanceNumber)) {
         this.returnStatusCode = 400;
@@ -1727,6 +2560,7 @@ class FinancialSubledgersRC extends ResourceController {
         prevAdvYear,
         prevAdvYear + 1
       ]);
+      await this.signAdvanceSettlementAttachments(itemToSave);
       return itemToSave;
     }
 
@@ -2086,12 +2920,17 @@ class FinancialSubledgersRC extends ResourceController {
       const deletedDel = new DelegationRecord(existing);
       await Promise.all([
         syncDelegationToTransaction(ddb, DDB_TABLES, deletedDel, null, this.configurations),
+        syncDelegationToAdvances(ddb, DDB_TABLES, deletedDel, null, this.configurations),
         unlinkDeletedDelegationFromDocuments(ddb, DDB_TABLES, deletedDel, this.configurations)
       ]);
     }
 
     if (existing && existing.subledgerType === 'advances') {
-      await syncAdvanceToTransactions(ddb, DDB_TABLES, new AdvanceRecord(existing), null, this.configurations);
+      const deletedAdv = new AdvanceRecord(existing);
+      await Promise.all([
+        syncAdvanceToTransactions(ddb, DDB_TABLES, deletedAdv, null, this.configurations),
+        unlinkDeletedAdvanceFromDelegations(ddb, DDB_TABLES, deletedAdv, this.configurations)
+      ]);
     }
 
     if (existing && existing.subledgerType === 'meeting_folders' && existing.year) {
