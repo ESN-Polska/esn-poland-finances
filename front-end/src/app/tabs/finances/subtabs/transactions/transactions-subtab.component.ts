@@ -14,6 +14,7 @@ import { CsvImportModalComponent } from '../../modals/csv-import-modal/csv-impor
 import { TransactionOptionsModalComponent } from '../../modals/transaction-options-modal/transaction-options-modal.component';
 import { attachSubtabKeepAliveSync, SubtabKeepAliveHandle } from '../../utils/subtab-lifecycle.util';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip, formatExportAmount } from '../../utils/finances-table-export.util';
+import { fetchNbpRateBeforeToday } from '../../utils/nbp-currency.util';
 import {
   FINANCES_HIGHLIGHT_DURATION_MS,
   FINANCES_PAGE_SIZE_OPTIONS,
@@ -877,12 +878,73 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
 
       const numberLocale = this.app.numberFormatLocale;
       const numberFormatMode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
+
+      const currencies = new Set(
+        rows.map((t) => (t.currency || 'PLN').trim().toUpperCase()).filter(Boolean)
+      );
+      const singleCurrency =
+        currencies.size === 1
+          ? Array.from(currencies)[0]
+          : currencies.size === 0
+          ? this.currencyFilter !== 'ALL'
+            ? this.currencyFilter
+            : 'PLN'
+          : null;
+
+      const kpiCurrency = singleCurrency || 'PLN';
+      let fallbackEurRate = 1;
+      if (!singleCurrency) {
+        const needsFallbackEurRate = rows.some(
+          (t) => (t.currency || 'PLN').trim().toUpperCase() === 'EUR' && !(Number(t.exchangeRate) > 0)
+        );
+        if (needsFallbackEurRate) {
+          const nbp = await fetchNbpRateBeforeToday('EUR').catch(() => null);
+          if (nbp?.rate && nbp.rate > 0) {
+            fallbackEurRate = nbp.rate;
+          }
+        }
+      }
+
+      let inflowsSum = 0;
+      let outflowsSum = 0;
+      for (const t of rows) {
+        const amt = Number(t.amount) || 0;
+        const curr = (t.currency || 'PLN').trim().toUpperCase();
+        const scaledAmt = singleCurrency
+          ? amt
+          : curr === 'EUR'
+          ? Math.round(amt * (Number(t.exchangeRate) > 0 ? Number(t.exchangeRate) : fallbackEurRate) * 100) / 100
+          : amt;
+        if (scaledAmt >= 0) {
+          inflowsSum += scaledAmt;
+        } else {
+          outflowsSum += scaledAmt;
+        }
+      }
+      inflowsSum = Math.round(inflowsSum * 100) / 100;
+      outflowsSum = Math.round(outflowsSum * 100) / 100;
+      const netSum = Math.round((inflowsSum + outflowsSum) * 100) / 100;
+
       const opts = {
         title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.TRANSACTIONS')} (${year})`,
         subtitle: this.app.getAppOrganisation(),
         filenameBase: `transactions_${year}`,
         rows,
         activeFilters,
+        kpis: [
+          {
+            label: this.translate.instant('FINANCES.SECTIONS.COL_INFLOWS'),
+            value: formatExportAmount(inflowsSum, kpiCurrency, numberLocale, numberFormatMode)
+          },
+          {
+            label: this.translate.instant('FINANCES.SECTIONS.COL_OUTFLOWS'),
+            value: formatExportAmount(outflowsSum, kpiCurrency, numberLocale, numberFormatMode)
+          },
+          {
+            label: this.translate.instant('FINANCES.LINKS.KPI_NET_BALANCE'),
+            value: formatExportAmount(netSum, kpiCurrency, numberLocale, numberFormatMode, true)
+          }
+        ],
         csvSettings: this.app.configurations?.csvExportSettings,
         isEn,
         numberFormatMode,
