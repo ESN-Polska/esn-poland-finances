@@ -47,7 +47,7 @@
               <th>{{ 'FINANCES.ADVANCES.COL_SETTLEMENT_INFO' | translate }}</th>
               <th style="text-align: center">{{ 'COMMON.CURRENCY' | translate }}</th>
               <th>{{ 'COMMON.STATUS' | translate }}</th>
-              <th *ngIf="canEdit && !isArchived" class="colActions">{{ 'COMMON.OPTIONS' | translate }}</th>
+              <th class="colActions">{{ 'COMMON.OPTIONS' | translate }}</th>
             </tr>
           </thead>
           <tbody>
@@ -63,7 +63,7 @@
               <td><ion-skeleton-text [animated]="true" style="width: 96px; height: 16px;"></ion-skeleton-text></td>
               <td><ion-skeleton-text [animated]="true" style="width: 38px; height: 20px; margin: 0 auto; border-radius: 6px;"></ion-skeleton-text></td>
               <td><ion-skeleton-text [animated]="true" style="width: 76px; height: 22px; border-radius: 12px;"></ion-skeleton-text></td>
-              <td *ngIf="canEdit && !isArchived" class="colActions"><ion-skeleton-text [animated]="true" style="width: 56px; height: 24px; margin: 0 auto;"></ion-skeleton-text></td>
+              <td class="colActions"><ion-skeleton-text [animated]="true" style="width: 56px; height: 24px; margin: 0 auto;"></ion-skeleton-text></td>
             </tr>
           </tbody>
         </table>
@@ -88,6 +88,7 @@
       workspace-drawer
       [embeddedMode]="true"
       [advance]="desktopActiveAdvance"
+      [prefillData]="desktopPrefillAdvance"
       [year]="stateService.activeYear"
       [canEdit]="canEdit && !isArchived"
       [transactions]="transactions"
@@ -161,6 +162,8 @@
             <ion-select-option value="OPEN">{{ 'FINANCES.ADVANCES.STATUS_OPEN' | translate }}</ion-select-option>
             <ion-select-option value="PARTIALLY_SETTLED">{{ 'COMMON.PARTIAL' | translate }}</ion-select-option>
             <ion-select-option value="SETTLED">{{ 'FINANCES.ADVANCES.STATUS_SETTLED' | translate }}</ion-select-option>
+            <ion-select-option value="SR_SUBMITTED">{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.FILTER_SUBMITTED' | translate }}</ion-select-option>
+            <ion-select-option value="SR_PENDING">{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.FILTER_PENDING' | translate }}</ion-select-option>
           </ion-select>
         </div>
 
@@ -242,7 +245,7 @@
               <th>{{ 'FINANCES.ADVANCES.COL_SETTLEMENT_INFO' | translate }}</th>
               <th style="text-align: center">{{ 'COMMON.CURRENCY' | translate }}</th>
               <th>{{ 'COMMON.STATUS' | translate }}</th>
-              <th *ngIf="canEdit && !isArchived" class="colActions">{{ 'COMMON.OPTIONS' | translate }}</th>
+              <th class="colActions">{{ 'COMMON.OPTIONS' | translate }}</th>
             </tr>
           </thead>
           <tbody>
@@ -290,7 +293,7 @@
                 </button>
               </td>
               <td>
-                <div class="docLinks" *ngIf="adv.settledDocumentSummaries?.length; else legacyDocsTpl">
+                <div class="docLinks" *ngIf="adv.settledDocumentSummaries?.length || adv.settledDelegationSummaries?.length; else legacyDocsTpl">
                   <button
                     *ngFor="let doc of adv.settledDocumentSummaries"
                     type="button"
@@ -301,6 +304,17 @@
                     <ion-icon name="document-text-outline"></ion-icon>
                     <span class="docNumLabel">{{ doc.invoiceNumber || doc.id }}</span>
                     <span class="docAmtLabel">{{ (doc.allocatedAmount || 0) | financeNumber:{ currency: doc.currency || adv.currency } }}</span>
+                  </button>
+                  <button
+                    *ngFor="let del of adv.settledDelegationSummaries"
+                    type="button"
+                    class="docLinkBtn delLinkBtn"
+                    (click)="jumpToDelegation(del.id, $event)"
+                    [title]="(del.recipientName ? del.recipientName + ' • ' : '') + ((del.allocatedAmount || 0) | financeNumber:{ currency: 'PLN' })"
+                  >
+                    <ion-icon name="airplane-outline"></ion-icon>
+                    <span class="docNumLabel">{{ 'FINANCES.DELEGATIONS.SHORT_LABEL' | translate }} {{ del.sequenceNumber || del.id }}</span>
+                    <span class="docAmtLabel">{{ (del.allocatedAmount || 0) | financeNumber:{ currency: 'PLN' } }}</span>
                   </button>
                 </div>
                 <ng-template #legacyDocsTpl>
@@ -351,7 +365,17 @@
                     <ion-icon name="swap-horizontal-outline"></ion-icon>
                     {{ getLinkedTransaction(adv.settlementTxId, adv.settlementTxSummary)?.bookingDate ? (getLinkedTransaction(adv.settlementTxId, adv.settlementTxSummary)!.bookingDate | appDate) : ('FINANCES.ADVANCES.SETTLEMENT_TX_LINK' | translate) }}
                   </button>
-                  <span *ngIf="!adv.settledDate && !adv.settlementTxId" class="mutedDash">—</span>
+                  <span
+                    *ngIf="!adv.isSettled && !adv.settledDate && !adv.settlementTxId && adv.settlementRequest?.status && adv.settlementRequest?.status !== 'NONE'"
+                    class="srMiniBadge"
+                    [class]="'sr-' + (adv.settlementRequest?.status || '').toLowerCase()"
+                  >
+                    {{ ('FINANCES.ADVANCES.SETTLEMENT_REQUEST.STATUS_' + adv.settlementRequest?.status) | translate }}
+                  </span>
+                  <span
+                    *ngIf="!adv.settledDate && !adv.settlementTxId && (adv.isSettled || !adv.settlementRequest?.status || adv.settlementRequest?.status === 'NONE')"
+                    class="mutedDash"
+                  >—</span>
                 </div>
               </td>
               <td style="text-align: center">
@@ -390,9 +414,19 @@
                   {{ adv.status === 'SETTLED' ? ('FINANCES.ADVANCES.STATUS_SETTLED' | translate) : (adv.status === 'PARTIALLY_SETTLED' ? ('COMMON.PARTIAL' | translate) : ('FINANCES.ADVANCES.STATUS_OPEN' | translate)) }}
                 </span>
               </td>
-              <td *ngIf="canEdit && !isArchived" class="colActions" (click)="$event.stopPropagation()">
+              <td class="colActions" (click)="$event.stopPropagation()">
                 <div class="actionsRow">
                   <button
+                    type="button"
+                    class="actionIconBtn"
+                    [disabled]="exportingPdfId === adv.id"
+                    (click)="exportAdvancePdf(adv, $event)"
+                    [title]="'FINANCES.ADVANCES.EXPORT_SINGLE_PDF_TITLE' | translate"
+                  >
+                    <ion-icon name="print-outline"></ion-icon>
+                  </button>
+                  <button
+                    *ngIf="canEdit && !isArchived"
                     type="button"
                     class="actionIconBtn"
                     (click)="editAdvance(adv, $event)"
@@ -401,6 +435,7 @@
                     <ion-icon name="create-outline"></ion-icon>
                   </button>
                   <button
+                    *ngIf="canEdit && !isArchived"
                     type="button"
                     class="actionIconBtn dangerBtn"
                     (click)="deleteAdvance(adv, $event)"

@@ -1,14 +1,19 @@
 import { Component, DestroyRef, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { AlertController, ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
-import { AdvanceDocumentSummary, AdvanceRecord } from '@models/subledgers.model';
+import { AdvanceDelegationSummary, AdvanceDocumentSummary, AdvanceRecord } from '@models/subledgers.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { Currency } from '@models/financial-request.model';
 import { FinancesService } from '../../../../services/finances.service';
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { parseLocaleNumber } from '../../../../utils/number-utils';
 import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
+import { AdvanceSettlementReviewModalComponent } from '../advance-settlement-review-modal/advance-settlement-review-modal.component';
+import { RequestsService } from '../../../../services/requests.service';
 import { fetchNbpRateBeforeDate, fetchNbpRateBeforeToday } from '../../utils/nbp-currency.util';
+import { AppService } from '../../../../app.service';
+import { loadAdvancePdfContext } from '../../utils/advance-summary-pdf-loader.util';
+import { exportAdvanceSummaryToPdf } from '../../utils/advance-summary-pdf.util';
 import { FinancesDrawerEditor, closeModalOnEntityDeleted, confirmFinancesDrawerContinue } from '../../utils/finances-drawer.util';
 
 @Component({
@@ -24,9 +29,12 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
   private alertCtrl = inject(AlertController);
   private financesService = inject(FinancesService);
   private navService = inject(FinancesNavigationService);
+  private requestsService = inject(RequestsService);
+  private app = inject(AppService);
   private translate = inject(TranslateService);
 
   @Input() advance?: AdvanceRecord;
+  @Input() prefillData?: Partial<AdvanceRecord>;
   @Input() year: number = new Date().getFullYear();
   @Input() canEdit: boolean = true;
   @Input() transactions: BankTransactionRecord[] = [];
@@ -39,15 +47,20 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
   @Output() savedAdvance = new EventEmitter<AdvanceRecord>();
   @Output() closedPanel = new EventEmitter<{ externalChanges?: boolean }>();
   @Output() openDocumentRequested = new EventEmitter<{ docId: string; year?: number }>();
+  @Output() openDelegationRequested = new EventEmitter<{ delegationId: string; year?: number }>();
 
   public isNew: boolean = true;
   public saving: boolean = false;
+  public exportingPdf: boolean = false;
   private initialSnapshot: string = '';
 
   // Payout fields
   public advanceNumber: string = '';
   public payoutDate: string = new Date().toISOString().substring(0, 10);
   public recipientName: string = '';
+  public recipientUserId: string = '';
+  public recipientEmail: string = '';
+  public sourceRequestId: string = '';
   public iban: string = '';
   public explanationAndBudget: string = '';
   public budgetCode: string = '';
@@ -60,6 +73,7 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
   public usedGrossAmount: number = 0;
   public usedNetAmount: number = 0;
   public settledDocumentSummaries: AdvanceDocumentSummary[] = [];
+  public settledDelegationSummaries: AdvanceDelegationSummary[] = [];
 
   // Settlement fields
   public isSettled: boolean = false;
@@ -94,6 +108,7 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
   async ngOnChanges(changes: SimpleChanges): Promise<void> {
     if (
       (changes['advance'] && !changes['advance'].firstChange) ||
+      (changes['prefillData'] && !changes['prefillData'].firstChange) ||
       (changes['year'] && !changes['year'].firstChange)
     ) {
       await this.initFromInputs();
@@ -106,6 +121,9 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
       this.advanceNumber = this.advance.advanceNumber || '';
       this.payoutDate = (this.advance.payoutDate || this.advance.issuedDate || '').substring(0, 10) || new Date().toISOString().substring(0, 10);
       this.recipientName = this.advance.recipientName || '';
+      this.recipientUserId = this.advance.recipientUserId || '';
+      this.recipientEmail = this.advance.recipientEmail || '';
+      this.sourceRequestId = this.advance.sourceRequestId || '';
       this.iban = this.advance.iban || '';
       this.explanationAndBudget = this.advance.explanationAndBudget || this.advance.purpose || '';
       this.budgetCode = this.advance.budgetCode || '';
@@ -118,6 +136,7 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
       this.usedGrossAmount = Number(this.advance.usedGrossAmount ?? this.advance.settledAmount) || 0;
       this.usedNetAmount = Number(this.advance.usedNetAmount) || 0;
       this.settledDocumentSummaries = [...(this.advance.settledDocumentSummaries || [])];
+      this.settledDelegationSummaries = [...(this.advance.settledDelegationSummaries || [])];
 
       this.isSettled = Boolean(this.advance.isSettled);
       this.settledDate = (this.advance.settledDate || '').substring(0, 10);
@@ -130,19 +149,25 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
       this.settlementExchangeDate = this.advance.settlementExchangeDate || '';
     } else {
       this.isNew = true;
+      const prefill = this.prefillData;
       this.payoutDate = new Date().toISOString().substring(0, 10);
       this.advanceNumber = this.computeNextAdvanceNumber(this.existingAdvances);
-      this.recipientName = '';
-      this.iban = '';
-      this.explanationAndBudget = '';
-      this.budgetCode = '';
-      this.currency = 'PLN';
-      this.payoutAmountInput = '';
+      this.recipientName = prefill?.recipientName || '';
+      this.recipientUserId = prefill?.recipientUserId || '';
+      this.recipientEmail = (prefill?.recipientEmail || '').trim().toLowerCase();
+      this.sourceRequestId = prefill?.sourceRequestId || '';
+      this.iban = prefill?.iban || '';
+      this.explanationAndBudget = prefill?.explanationAndBudget || '';
+      this.budgetCode = prefill?.budgetCode || '';
+      this.currency = prefill?.currency === 'EUR' ? 'EUR' : 'PLN';
+      const prefillAmt = Number(prefill?.payoutGrossAmount) || 0;
+      this.payoutAmountInput = prefillAmt > 0 ? this.formatNumberInput(prefillAmt) : '';
       this.payoutTxId = '';
       this.linkedPayoutTx = undefined;
       this.usedGrossAmount = 0;
       this.usedNetAmount = 0;
       this.settledDocumentSummaries = [];
+      this.settledDelegationSummaries = [];
       this.isSettled = false;
       this.settledDate = '';
       this.settlementTxId = '';
@@ -165,6 +190,9 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
       advanceNumber: (this.advanceNumber || '').trim(),
       payoutDate: this.payoutDate || '',
       recipientName: (this.recipientName || '').trim(),
+      recipientUserId: (this.recipientUserId || '').trim(),
+      recipientEmail: (this.recipientEmail || '').trim().toLowerCase(),
+      sourceRequestId: (this.sourceRequestId || '').trim(),
       iban: (this.iban || '').trim(),
       explanationAndBudget: (this.explanationAndBudget || '').trim(),
       budgetCode: (this.budgetCode || '').trim(),
@@ -434,6 +462,21 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
     this.navService.jumpToDocument(docId, this.year, { openEditor: true });
   }
 
+  public async jumpToDelegation(delegationId: string): Promise<void> {
+    if (!delegationId) return;
+    if (this.embeddedMode) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this);
+      if (!canContinue) return;
+      if (this.openDelegationRequested.observed) {
+        this.openDelegationRequested.emit({ delegationId, year: this.year });
+        return;
+      }
+    } else {
+      await this.modalCtrl.dismiss();
+    }
+    this.navService.jumpToDelegation(delegationId, this.year, { openEditor: true });
+  }
+
   public async save(): Promise<void> {
     await this.saveInternal();
   }
@@ -484,6 +527,9 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
         advanceNumber: advNum,
         payoutDate: this.payoutDate,
         recipientName: name,
+        recipientUserId: (this.recipientUserId || '').trim() || undefined,
+        recipientEmail: (this.recipientEmail || '').trim().toLowerCase() || undefined,
+        sourceRequestId: (this.sourceRequestId || '').trim() || undefined,
         iban: (this.iban || '').trim(),
         explanationAndBudget: (this.explanationAndBudget || '').trim(),
         budgetCode: (this.budgetCode || '').trim(),
@@ -539,6 +585,134 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
       color: 'warning'
     });
     await toast.present();
+  }
+
+  public get settlementRequestStatus(): string {
+    return this.advance?.settlementRequest?.status || 'NONE';
+  }
+
+  public get hasSettlementSubmission(): boolean {
+    const st = this.settlementRequestStatus;
+    return ['SUBMITTED', 'CHANGES_REQUESTED', 'ACCEPTED'].includes(st) && Boolean(this.advance?.settlementRequest?.submission);
+  }
+
+  public get settlementSubmissionSummary(): string {
+    const sub = this.advance?.settlementRequest?.submission;
+    if (!sub) return '';
+    const items = sub.items || [];
+    const files = items.reduce((s, it) => s + (it.attachments?.length || 0), 0) + (sub.returnConfirmationAttachments?.length || 0);
+    return this.translate.instant('FINANCES.ADVANCES.SETTLEMENT_REQUEST.COMPACT_SUMMARY', { items: items.length, files });
+  }
+
+  public async openLinkSourceRequestPicker(): Promise<void> {
+    if (!this.canEdit) return;
+    try {
+      const all = await this.requestsService.loadAllRequests();
+      const linkedRequestIds = new Set(
+        (this.existingAdvances || [])
+          .filter((a) => !this.advance?.id || a.id !== this.advance.id)
+          .map((a) => String(a.sourceRequestId || '').trim())
+          .filter(Boolean)
+      );
+      const candidates = (all || [])
+        .filter(
+          (r) =>
+            r.requestType === 'ADVANCE_PAYMENT' &&
+            ['APPROVED', 'PAID'].includes(r.status) &&
+            !linkedRequestIds.has(String(r.requestId || '').trim())
+        )
+        .slice(0, 40);
+      if (candidates.length === 0) {
+        await this.showWarning('FINANCES.ADVANCES.SETTLEMENT_REQUEST.NO_SOURCE_REQUESTS');
+        return;
+      }
+      const alert = await this.alertCtrl.create({
+        header: this.translate.instant('FINANCES.ADVANCES.SETTLEMENT_REQUEST.PICK_SOURCE_REQUEST'),
+        inputs: candidates.map((r) => ({
+          type: 'radio' as const,
+          label: `${r.displayId} · ${r.userDisplayName || r.userEmail} · ${Number(r.totalGrossAmount || 0).toFixed(2)} ${r.currency || 'PLN'}`,
+          value: r.requestId,
+          checked: r.requestId === this.sourceRequestId
+        })),
+        buttons: [
+          { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+          {
+            text: this.translate.instant('COMMON.SELECT'),
+            handler: (selectedId: string) => {
+              const req = candidates.find((r) => r.requestId === selectedId);
+              if (!req) return;
+              this.sourceRequestId = req.requestId;
+              this.recipientUserId = req.userId || '';
+              if (req.userEmail) this.recipientEmail = req.userEmail.toLowerCase();
+              if (!this.recipientName.trim() && req.userDisplayName) this.recipientName = req.userDisplayName;
+              if (!this.iban.trim() && req.iban) this.iban = req.iban;
+              if (!this.explanationAndBudget.trim() && req.explanationAndBudget) this.explanationAndBudget = req.explanationAndBudget;
+              if (!this.payoutAmountInput.trim() && req.totalGrossAmount) {
+                this.payoutAmountInput = this.formatNumberInput(req.totalGrossAmount);
+                this.currency = req.currency === 'EUR' ? 'EUR' : 'PLN';
+              }
+            }
+          }
+        ]
+      });
+      await alert.present();
+    } catch (err) {
+      console.warn('Failed to load advance requests for linking', err);
+      await this.showWarning('COMMON.LOAD_ERROR');
+    }
+  }
+
+  public clearSourceRequest(): void {
+    this.sourceRequestId = '';
+  }
+
+  public async openSettlementRequestModal(mode: 'REQUEST' | 'REVIEW'): Promise<void> {
+    if (!this.advance?.id) return;
+    const modal = await this.modalCtrl.create({
+      component: AdvanceSettlementReviewModalComponent,
+      componentProps: {
+        advance: this.advance,
+        mode,
+        canEdit: this.canEdit
+      }
+    });
+    await modal.present();
+    const { data, role } = await modal.onDidDismiss();
+    if (role === 'saved' && data?.updatedAdvance) {
+      this.advance = data.updatedAdvance;
+      this.recipientEmail = this.advance?.recipientEmail || this.recipientEmail;
+      this.initialSnapshot = this.buildSnapshot();
+      if (this.embeddedMode) {
+        this.savedAdvance.emit(data.updatedAdvance);
+      }
+    }
+  }
+
+  public async exportSummaryPdf(): Promise<void> {
+    if (this.isNew || !this.advance || this.exportingPdf) return;
+    this.exportingPdf = true;
+    try {
+      const ctx = await loadAdvancePdfContext(this.financesService, this.advance, this.transactions);
+      const ok = exportAdvanceSummaryToPdf({
+        advance: this.advance,
+        documents: ctx.documents,
+        delegations: ctx.delegations,
+        transactions: ctx.transactions,
+        documentEurRates: ctx.documentEurRates,
+        isEn: this.app.currentLanguage === 'en',
+        numberFormatMode: this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD',
+        numberLocale: this.app.numberFormatLocale,
+        logoUrl: this.app.getOrganisationLogo()
+      });
+      if (!ok) {
+        await this.showWarning('FINANCES.ADVANCES.EXPORT_SINGLE_PDF_ERROR');
+      }
+    } catch (err) {
+      console.error('Failed to export advance summary PDF', err);
+      await this.showWarning('COMMON.LOAD_ERROR');
+    } finally {
+      this.exportingPdf = false;
+    }
   }
 
   public dismiss(): void {

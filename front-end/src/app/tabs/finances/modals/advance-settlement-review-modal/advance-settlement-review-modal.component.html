@@ -1,0 +1,195 @@
+<ion-header>
+  <ion-toolbar color="ideaToolbar">
+    <ion-title>
+      {{
+        (mode === 'REQUEST'
+          ? 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.MODAL_SEND_TITLE'
+          : 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.MODAL_REVIEW_TITLE') | translate
+      }}
+      — {{ advance.advanceNumber }}
+    </ion-title>
+    <ion-buttons slot="end">
+      <ion-button (click)="dismiss()">
+        <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="settlementModalContent ion-padding">
+  <!-- REQUEST / REMIND COMPOSER -->
+  <div *ngIf="mode === 'REQUEST'" class="formStack">
+    <div class="summaryLine">
+      <span>{{ advance.recipientName }}</span>
+      <strong>{{ advance.payoutGrossAmount | financeNumber:{ currency: advance.currency } }}</strong>
+    </div>
+
+    <div class="fieldGroup">
+      <label class="fieldLabel">{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.RECIPIENT_EMAIL' | translate }} *</label>
+      <input
+        type="email"
+        class="stdInput"
+        [(ngModel)]="recipientEmail"
+        placeholder="name@esn.pl"
+      />
+    </div>
+
+    <div class="twoCols">
+      <div class="fieldGroup">
+        <label class="fieldLabel">{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.DUE_DATE' | translate }}</label>
+        <input type="date" class="stdInput" [(ngModel)]="dueDate" />
+      </div>
+      <div class="fieldGroup">
+        <label class="fieldLabel">{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.EMAIL_LANG' | translate }}</label>
+        <select class="stdInput" [(ngModel)]="preferredLanguage">
+          <option value="pl">Polski (PL)</option>
+          <option value="en">English (EN)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="fieldGroup" *ngIf="isReturnRequired">
+      <label class="fieldLabel">{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.RETURN_TRANSFER_TITLE' | translate }}</label>
+      <input
+        type="text"
+        class="stdInput"
+        [(ngModel)]="returnTransferTitle"
+        [placeholder]="'FINANCES.ADVANCES.SETTLEMENT_REQUEST.RETURN_TRANSFER_TITLE_PH' | translate:{ number: advance.advanceNumber }"
+      />
+      <span class="hintText">{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.RETURN_TRANSFER_TITLE_HINT' | translate:{ amount: (advance.remainingBalance | financeNumber:{ currency: advance.currency }) } }}</span>
+    </div>
+
+    <div class="fieldGroup">
+      <label class="fieldLabel">{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.MESSAGE_LABEL' | translate }}</label>
+      <textarea
+        class="stdTextarea"
+        rows="3"
+        [(ngModel)]="managerMessage"
+        [placeholder]="'FINANCES.ADVANCES.SETTLEMENT_REQUEST.MESSAGE_PH' | translate"
+      ></textarea>
+    </div>
+  </div>
+
+  <!-- REVIEW SUBMITTED SETTLEMENT -->
+  <div *ngIf="mode === 'REVIEW'" class="formStack">
+    <div class="summaryLine">
+      <span>{{ advance.recipientName }}</span>
+      <span class="statusPill">{{ ('FINANCES.ADVANCES.SETTLEMENT_REQUEST.STATUS_' + (advance.settlementRequest?.status || 'NONE')) | translate }}</span>
+    </div>
+
+    <div class="infoCard" *ngIf="submission?.explanation">
+      <div class="cardLabel">{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.EXPLANATION' | translate }}</div>
+      <div class="cardText">{{ submission?.explanation }}</div>
+    </div>
+
+    <div class="tableBox" *ngIf="submission?.items?.length">
+      <table class="itemsTable">
+        <thead>
+          <tr>
+            <th>{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.ITEM_DESC' | translate }}</th>
+            <th>{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.ITEM_DOC' | translate }}</th>
+            <th style="text-align: right">{{ 'COMMON.AMOUNT' | translate }}</th>
+            <th>{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.ITEM_FILES' | translate }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let it of submission?.items">
+            <td>{{ it.description || '—' }}</td>
+            <td class="mono">{{ it.documentNumber || '—' }}</td>
+            <td style="text-align: right; white-space: nowrap">{{ it.amount | financeNumber:{ currency: it.currency } }}</td>
+            <td>
+              <button
+                *ngFor="let att of it.attachments"
+                type="button"
+                class="fileLinkBtn"
+                (click)="openAttachment(att)"
+              >
+                <ion-icon name="document-attach-outline"></ion-icon>
+                <span>{{ att.fileName }}</span>
+              </button>
+              <span *ngIf="!it.attachments?.length" class="muted">—</span>
+            </td>
+          </tr>
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colspan="2"><strong>{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.TOTAL_ITEMS' | translate }}</strong></td>
+            <td style="text-align: right"><strong>{{ itemsTotal | financeNumber:{ currency: advance.currency } }}</strong></td>
+            <td class="diffCell">
+              {{ (balanceDiff > 0.005 ? 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.TO_RETURN' : balanceDiff < -0.005 ? 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.TO_TOP_UP' : 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.BALANCED') | translate }}:
+              {{ (balanceDiff < 0 ? -balanceDiff : balanceDiff) | financeNumber:{ currency: advance.currency } }}
+            </td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+
+    <div class="infoCard" *ngIf="submission?.returnConfirmationAttachments?.length">
+      <div class="cardLabel">{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.RETURN_FILES' | translate }}</div>
+      <div class="filesRow">
+        <button
+          *ngFor="let att of submission?.returnConfirmationAttachments"
+          type="button"
+          class="fileLinkBtn"
+          (click)="openAttachment(att)"
+        >
+          <ion-icon name="receipt-outline"></ion-icon>
+          <span>{{ att.fileName }}</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="hintText" *ngIf="canReviewActions">
+      {{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.ACCEPT_HINT' | translate }}
+    </div>
+
+    <div class="changesBox" *ngIf="canReviewActions && showChangesBox">
+      <div class="fieldGroup" *ngIf="isReturnRequiredInReview">
+        <label class="fieldLabel">{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.RETURN_TRANSFER_TITLE' | translate }}</label>
+        <input
+          type="text"
+          class="stdInput"
+          [(ngModel)]="returnTransferTitle"
+          [placeholder]="'FINANCES.ADVANCES.SETTLEMENT_REQUEST.RETURN_TRANSFER_TITLE_PH' | translate:{ number: advance.advanceNumber }"
+        />
+      </div>
+
+      <label class="fieldLabel">{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.CHANGES_COMMENT' | translate }} *</label>
+      <textarea
+        class="stdTextarea"
+        rows="3"
+        [(ngModel)]="reviewerComment"
+        [placeholder]="'FINANCES.ADVANCES.SETTLEMENT_REQUEST.CHANGES_COMMENT_PH' | translate"
+      ></textarea>
+      <div class="changesActions">
+        <ion-button fill="clear" size="small" (click)="showChangesBox = false">{{ 'COMMON.CANCEL' | translate }}</ion-button>
+        <ion-button color="warning" size="small" [disabled]="submitting" (click)="requestChanges()">
+          {{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.SEND_CHANGES_BTN' | translate }}
+        </ion-button>
+      </div>
+    </div>
+  </div>
+</ion-content>
+
+<ion-footer>
+  <ion-toolbar>
+    <div class="footerActions">
+      <ion-button fill="clear" color="medium" (click)="dismiss()">{{ 'COMMON.CLOSE' | translate }}</ion-button>
+
+      <ion-button *ngIf="mode === 'REQUEST'" color="primary" [disabled]="submitting" (click)="sendRequest()">
+        <ion-icon slot="start" name="mail-outline"></ion-icon>
+        {{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.SEND_BTN' | translate }}
+      </ion-button>
+
+      <ng-container *ngIf="mode === 'REVIEW' && canReviewActions && !showChangesBox">
+        <ion-button fill="outline" color="warning" [disabled]="submitting" (click)="showChangesBox = true">
+          {{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.REQUEST_CHANGES_BTN' | translate }}
+        </ion-button>
+        <ion-button color="success" [disabled]="submitting" (click)="acceptDocuments()">
+          <ion-icon slot="start" name="checkmark-circle-outline"></ion-icon>
+          {{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.ACCEPT_BTN' | translate }}
+        </ion-button>
+      </ng-container>
+    </div>
+  </ion-toolbar>
+</ion-footer>

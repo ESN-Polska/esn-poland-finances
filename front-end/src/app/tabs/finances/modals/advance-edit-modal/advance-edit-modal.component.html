@@ -13,6 +13,19 @@
   (closeClicked)="dismiss()"
   (saveClicked)="save()"
 >
+  <ion-button
+    *ngIf="!isNew"
+    drawer-footer-actions
+    fill="outline"
+    size="small"
+    color="medium"
+    [disabled]="exportingPdf"
+    (click)="exportSummaryPdf()"
+    [title]="'FINANCES.ADVANCES.EXPORT_SINGLE_PDF_TITLE' | translate"
+  >
+    <ion-icon slot="start" name="print-outline"></ion-icon>
+    {{ 'FINANCES.ADVANCES.EXPORT_SINGLE_PDF_BTN' | translate }}
+  </ion-button>
   <ng-container *ngTemplateOutlet="advanceFormBodyTpl"></ng-container>
 </app-finances-drawer-shell>
 
@@ -37,6 +50,17 @@
   <ion-footer>
     <ion-toolbar>
       <div class="modalFooterActions">
+        <ion-button
+          *ngIf="!isNew"
+          fill="outline"
+          color="medium"
+          [disabled]="exportingPdf"
+          (click)="exportSummaryPdf()"
+          [title]="'FINANCES.ADVANCES.EXPORT_SINGLE_PDF_TITLE' | translate"
+        >
+          <ion-icon slot="start" name="print-outline"></ion-icon>
+          {{ 'FINANCES.ADVANCES.EXPORT_SINGLE_PDF_BTN' | translate }}
+        </ion-button>
         <ion-button fill="clear" color="medium" (click)="dismiss()">
           {{ 'COMMON.CANCEL' | translate }}
         </ion-button>
@@ -144,6 +168,62 @@
         </div>
       </div>
 
+      <!-- Optional Source Request & Recipient Email Row -->
+      <div class="inputGrid2">
+        <div class="inputField">
+          <label class="fieldLabel" for="advRecipientEmail">{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.RECIPIENT_EMAIL' | translate }}</label>
+          <input
+            id="advRecipientEmail"
+            type="email"
+            class="stdInput"
+            [(ngModel)]="recipientEmail"
+            [disabled]="!canEdit"
+            placeholder="name@esn.pl"
+          />
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel">{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.SOURCE_REQUEST' | translate }}</label>
+          <div class="sourceReqControl" [class.linked]="!!sourceRequestId" [class.disabled]="!canEdit">
+            <ng-container *ngIf="sourceRequestId; else noSourceReqTpl">
+              <span class="sourceReqBadge">
+                <ion-icon name="link-outline"></ion-icon>
+                <span>{{ sourceRequestId }}</span>
+              </span>
+              <div class="sourceReqActions" *ngIf="canEdit">
+                <button
+                  type="button"
+                  class="sourceReqActionBtn"
+                  (click)="openLinkSourceRequestPicker()"
+                >
+                  {{ 'COMMON.CHANGE' | translate }}
+                </button>
+                <button
+                  type="button"
+                  class="sourceReqRemoveBtn"
+                  (click)="clearSourceRequest()"
+                  [title]="'COMMON.REMOVE' | translate"
+                >
+                  <ion-icon name="close-outline"></ion-icon>
+                </button>
+              </div>
+            </ng-container>
+            <ng-template #noSourceReqTpl>
+              <button
+                *ngIf="canEdit"
+                type="button"
+                class="sourceReqEmptyBtn"
+                (click)="openLinkSourceRequestPicker()"
+              >
+                <ion-icon name="link-outline"></ion-icon>
+                <span>{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.LINK_BTN' | translate }}</span>
+              </button>
+              <span *ngIf="!canEdit" class="sourceReqNone">—</span>
+            </ng-template>
+          </div>
+        </div>
+      </div>
+
       <div class="inputField">
         <label class="fieldLabel" for="advPurpose">{{ 'FINANCES.ADVANCES.COL_PURPOSE' | translate }}</label>
         <input
@@ -229,7 +309,7 @@
         </div>
       </div>
 
-      <div class="docsSummaryList" *ngIf="settledDocumentSummaries.length > 0; else noDocsTpl">
+      <div class="docsSummaryList" *ngIf="settledDocumentSummaries.length > 0 || settledDelegationSummaries.length > 0; else noDocsTpl">
         <button
           *ngFor="let doc of settledDocumentSummaries"
           type="button"
@@ -248,6 +328,27 @@
             <span class="docGross">{{ doc.allocatedAmount | financeNumber:{ currency: doc.currency } }}</span>
           </div>
         </button>
+
+        <button
+          *ngFor="let del of settledDelegationSummaries"
+          type="button"
+          class="docSummaryCard delSummaryCard"
+          (click)="jumpToDelegation(del.id)"
+        >
+          <div class="docCardLeft">
+            <div class="docNumRow">
+              <ion-icon name="airplane-outline"></ion-icon>
+              <strong>{{ 'FINANCES.DELEGATIONS.SHORT_LABEL' | translate }} {{ del.sequenceNumber }}</strong>
+              <span class="docDate" *ngIf="del.date">{{ del.date | appDate }}</span>
+            </div>
+            <div class="docParty" *ngIf="del.recipientName || del.purpose">
+              {{ del.recipientName }}<ng-container *ngIf="del.recipientName && del.purpose"> • </ng-container>{{ del.purpose }}
+            </div>
+          </div>
+          <div class="docCardRight">
+            <span class="docGross">{{ del.allocatedAmount | financeNumber:{ currency: 'PLN' } }}</span>
+          </div>
+        </button>
       </div>
 
       <ng-template #noDocsTpl>
@@ -257,7 +358,64 @@
       </ng-template>
     </div>
 
-    <!-- 3. Final Settlement (Return / Top-Up / Zero) -->
+    <!-- 3. Compact Recipient Settlement Request Card (opens separate modal) -->
+    <div class="formSection settlementRequestCard" *ngIf="!isNew">
+      <div class="sectionHeaderRow">
+        <h4 class="sectionHeading">{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.SECTION_TITLE' | translate }}</h4>
+        <span class="srStatusPill" [class]="'sr-' + settlementRequestStatus.toLowerCase()">
+          {{ ('FINANCES.ADVANCES.SETTLEMENT_REQUEST.STATUS_' + settlementRequestStatus) | translate }}
+        </span>
+      </div>
+
+      <p class="srSummaryText" *ngIf="hasSettlementSubmission">
+        {{ settlementSubmissionSummary }}
+      </p>
+      <p class="srSummaryText" *ngIf="!hasSettlementSubmission && advance?.settlementRequest?.dueDate">
+        {{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.DUE_DATE' | translate }}: {{ advance?.settlementRequest?.dueDate | appDate }}
+        <ng-container *ngIf="advance?.settlementRequest?.reminderCount">
+          · {{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.REMINDERS_COUNT' | translate:{ count: advance?.settlementRequest?.reminderCount } }}
+        </ng-container>
+      </p>
+      <p class="srSummaryText" *ngIf="!hasSettlementSubmission && !advance?.settlementRequest?.dueDate">
+        {{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.SELF_SETTLE_HINT' | translate }}
+      </p>
+
+      <div class="srActionsRow">
+        <ion-button
+          *ngIf="canEdit && !isSettled && settlementRequestStatus === 'NONE'"
+          size="small"
+          color="primary"
+          (click)="openSettlementRequestModal('REQUEST')"
+        >
+          <ion-icon slot="start" name="mail-outline"></ion-icon>
+          {{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.SEND_REQUEST_BTN' | translate }}
+        </ion-button>
+
+        <ion-button
+          *ngIf="canEdit && !isSettled && (settlementRequestStatus === 'REQUESTED' || settlementRequestStatus === 'DRAFT' || settlementRequestStatus === 'CHANGES_REQUESTED')"
+          size="small"
+          fill="outline"
+          color="primary"
+          (click)="openSettlementRequestModal('REQUEST')"
+        >
+          <ion-icon slot="start" name="notifications-outline"></ion-icon>
+          {{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.REMIND_BTN' | translate }}
+        </ion-button>
+
+        <ion-button
+          *ngIf="hasSettlementSubmission"
+          size="small"
+          [color]="settlementRequestStatus === 'SUBMITTED' ? 'primary' : 'medium'"
+          [fill]="settlementRequestStatus === 'SUBMITTED' ? 'solid' : 'outline'"
+          (click)="openSettlementRequestModal('REVIEW')"
+        >
+          <ion-icon slot="start" name="eye-outline"></ion-icon>
+          {{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.REVIEW_BTN' | translate }}
+        </ion-button>
+      </div>
+    </div>
+
+    <!-- 4. Final Settlement (Return / Top-Up / Zero) -->
     <div class="formSection">
       <div class="sectionHeaderRow">
         <h4 class="sectionHeading">{{ 'FINANCES.ADVANCES.MODAL_SETTLEMENT_SECTION' | translate }}</h4>

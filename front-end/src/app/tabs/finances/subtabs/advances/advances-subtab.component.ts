@@ -17,6 +17,8 @@ import { AdvanceEditModalComponent } from '../../modals/advance-edit-modal/advan
 import { fetchNbpRateBeforeToday, NbpClientRateResult } from '../../utils/nbp-currency.util';
 import { attachSubtabKeepAliveSync, SubtabKeepAliveHandle } from '../../utils/subtab-lifecycle.util';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip, formatExportAmount } from '../../utils/finances-table-export.util';
+import { loadAdvancePdfContext } from '../../utils/advance-summary-pdf-loader.util';
+import { exportAdvanceSummaryToPdf } from '../../utils/advance-summary-pdf.util';
 import {
   FINANCES_HIGHLIGHT_DURATION_MS,
   confirmFinancesDrawerContinue,
@@ -24,7 +26,7 @@ import {
   scrollActiveFinancesRowIntoView
 } from '../../utils/finances-drawer.util';
 
-export type AdvanceStatusFilter = 'ALL' | 'UNSETTLED' | 'OPEN' | 'PARTIALLY_SETTLED' | 'SETTLED';
+export type AdvanceStatusFilter = 'ALL' | 'UNSETTLED' | 'OPEN' | 'PARTIALLY_SETTLED' | 'SETTLED' | 'SR_SUBMITTED' | 'SR_PENDING';
 
 @Component({
   selector: 'app-advances-subtab',
@@ -47,6 +49,7 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
   advances: AdvanceRecord[] = [];
   transactions: BankTransactionRecord[] = [];
   loading: boolean = true;
+  exportingPdfId: string | null = null;
   readonly skeletonRows = Array.from({ length: 8 });
   currentNbpRate: NbpClientRateResult | null = null;
   fallbackEurRate: number = 1;
@@ -64,9 +67,11 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
   // Desktop split-workspace drawer state
   isDesktopWorkspaceOpen: boolean = false;
   desktopActiveAdvance?: AdvanceRecord;
+  desktopPrefillAdvance?: Partial<AdvanceRecord>;
 
   private activeLoadedYear: number | null = null;
   private pendingOpenTargetId: string | null = null;
+  private pendingPrefillAdvance: Partial<AdvanceRecord> | null = null;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private loadSeq = 0;
   private keepAliveSync?: SubtabKeepAliveHandle;
@@ -102,6 +107,13 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     this.subs.push(
       this.navService.jumpTarget$.subscribe((target) => {
         if (target?.subtab === 'ADVANCES') {
+          if (target.prefillAdvance) {
+            this.pendingPrefillAdvance = { ...target.prefillAdvance };
+            if (!this.loading) {
+              this.consumePendingPrefillAdvance();
+            }
+            return;
+          }
           if (target.filters) {
             const f = target.filters;
             this.searchQuery = '';
@@ -253,7 +265,9 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
         }
       }
 
-      if (this.highlightedAdvanceId) {
+      if (this.pendingPrefillAdvance) {
+        this.consumePendingPrefillAdvance();
+      } else if (this.highlightedAdvanceId) {
         this.focusHighlightedAdvance(this.highlightedAdvanceId);
       }
       if (this.currentPage > this.totalPages) {
@@ -284,6 +298,15 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
         }
       }
     }
+  }
+
+  private consumePendingPrefillAdvance(): void {
+    const prefill = this.pendingPrefillAdvance;
+    if (!prefill) return;
+    this.pendingPrefillAdvance = null;
+    this.navService.clearJumpTarget({ keepCode: true, replaceUrl: true });
+    if (!this.canEdit || this.isArchived) return;
+    void this.openAdvanceModal(undefined, { prefillData: prefill });
   }
 
   private focusHighlightedAdvance(advId: string): void {
@@ -408,6 +431,10 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     const list = this.advances.filter((a) => {
       if (this.statusFilter === 'UNSETTLED') {
         if (a.isSettled) return false;
+      } else if (this.statusFilter === 'SR_SUBMITTED') {
+        if (a.isSettled || a.settlementRequest?.status !== 'SUBMITTED') return false;
+      } else if (this.statusFilter === 'SR_PENDING') {
+        if (a.isSettled || !['REQUESTED', 'DRAFT', 'CHANGES_REQUESTED'].includes(a.settlementRequest?.status || '')) return false;
       } else if (this.statusFilter !== 'ALL' && a.status !== this.statusFilter) {
         return false;
       }
@@ -418,8 +445,12 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
       const docMatch = (a.settledDocumentSummaries || []).some(
         (d) => matchesSearch(d.invoiceNumber, q) || matchesSearch(d.issuedBy, q)
       );
+      const delMatch = (a.settledDelegationSummaries || []).some(
+        (d) => matchesSearch(d.sequenceNumber, q) || matchesSearch(d.recipientName, q) || matchesSearch(d.purpose, q)
+      );
       return (
         docMatch ||
+        delMatch ||
         matchesSearch(a.advanceNumber, q) ||
         matchesSearch(a.recipientName, q) ||
         matchesSearch(a.purpose, q) ||
@@ -572,6 +603,58 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     );
   }
 
+  async jumpToDelegation(delegationId: string, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!delegationId) return;
+    if (this.isDesktopWorkspaceOpen) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+      if (!canContinue) return;
+    }
+    this.navService.jumpToDelegation(
+      delegationId,
+      this.stateService.activeYear,
+      { openEditor: true }
+    );
+  }
+
+  async exportAdvancePdf(adv: AdvanceRecord, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!adv?.id || this.exportingPdfId) return;
+    this.exportingPdfId = adv.id;
+    try {
+      const ctx = await loadAdvancePdfContext(this.financesService, adv, this.transactions);
+      const ok = exportAdvanceSummaryToPdf({
+        advance: adv,
+        documents: ctx.documents,
+        delegations: ctx.delegations,
+        transactions: ctx.transactions,
+        documentEurRates: ctx.documentEurRates,
+        isEn: this.app.currentLanguage === 'en',
+        numberFormatMode: this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD',
+        numberLocale: this.app.numberFormatLocale,
+        logoUrl: this.app.getOrganisationLogo()
+      });
+      if (!ok) {
+        const toast = await this.toastCtrl.create({
+          message: this.translate.instant('FINANCES.ADVANCES.EXPORT_SINGLE_PDF_ERROR'),
+          duration: 3000,
+          color: 'warning'
+        });
+        await toast.present();
+      }
+    } catch (err) {
+      console.error('Failed to export advance summary PDF', err);
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('COMMON.LOAD_ERROR'),
+        duration: 3000,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      this.exportingPdfId = null;
+    }
+  }
+
   async jumpToTransaction(txId: string, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
     if (!txId) return;
@@ -603,7 +686,9 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
       UNSETTLED: 'FINANCES.ADVANCES.FILTER_UNSETTLED',
       OPEN: 'FINANCES.ADVANCES.STATUS_OPEN',
       PARTIALLY_SETTLED: 'COMMON.PARTIAL',
-      SETTLED: 'FINANCES.ADVANCES.STATUS_SETTLED'
+      SETTLED: 'FINANCES.ADVANCES.STATUS_SETTLED',
+      SR_SUBMITTED: 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.FILTER_SUBMITTED',
+      SR_PENDING: 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.FILTER_PENDING'
     };
     if (this.statusFilter !== 'ALL') {
       activeFilters.push({
@@ -657,23 +742,34 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
         {
           header: this.translate.instant('FINANCES.ADVANCES.COL_DOCUMENTS'),
           value: (a: AdvanceRecord) => {
-            if (a.settledDocumentSummaries?.length) {
-              return a.settledDocumentSummaries
-                .map((d) =>
-                  `${d.invoiceNumber || d.id} (${formatExportAmount(
-                    Number(d.allocatedAmount) || 0,
-                    (d.currency || a.currency || 'PLN').toUpperCase(),
-                    numberLocale,
-                    numberFormatMode
-                  )})`
-                )
-                .join('; ');
+            const parts: string[] = [];
+            for (const d of a.settledDocumentSummaries || []) {
+              parts.push(
+                `${d.invoiceNumber || d.id} (${formatExportAmount(
+                  Number(d.allocatedAmount) || 0,
+                  (d.currency || a.currency || 'PLN').toUpperCase(),
+                  numberLocale,
+                  numberFormatMode
+                )})`
+              );
             }
+            for (const del of a.settledDelegationSummaries || []) {
+              parts.push(
+                `${this.translate.instant('FINANCES.DELEGATIONS.SHORT_LABEL')} ${del.sequenceNumber || del.id} (${formatExportAmount(
+                  Number(del.allocatedAmount) || 0,
+                  'PLN',
+                  numberLocale,
+                  numberFormatMode
+                )})`
+              );
+            }
+            if (parts.length > 0) return parts.join('; ');
             return (a.settledDocumentIds || []).join('; ');
           },
           items: (a: AdvanceRecord) => {
-            if (a.settledDocumentSummaries?.length) {
-              return a.settledDocumentSummaries.map((d) => ({
+            const out: { label: string; sub?: string }[] = [];
+            for (const d of a.settledDocumentSummaries || []) {
+              out.push({
                 label: d.invoiceNumber || d.id || '',
                 sub: formatExportAmount(
                   Number(d.allocatedAmount) || 0,
@@ -681,8 +777,20 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
                   numberLocale,
                   numberFormatMode
                 )
-              }));
+              });
             }
+            for (const del of a.settledDelegationSummaries || []) {
+              out.push({
+                label: `${this.translate.instant('FINANCES.DELEGATIONS.SHORT_LABEL')} ${del.sequenceNumber || del.id}`,
+                sub: formatExportAmount(
+                  Number(del.allocatedAmount) || 0,
+                  'PLN',
+                  numberLocale,
+                  numberFormatMode
+                )
+              });
+            }
+            if (out.length > 0) return out;
             return (a.settledDocumentIds || []).map((id) => ({ label: id }));
           }
         },
@@ -764,6 +872,7 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
   private closeDesktopWorkspace(): void {
     this.isDesktopWorkspaceOpen = false;
     this.desktopActiveAdvance = undefined;
+    this.desktopPrefillAdvance = undefined;
     this.clearHighlightNow();
   }
 
@@ -801,20 +910,21 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
 
   private async openAdvanceModal(
     advance?: AdvanceRecord,
-    options?: { skipUnsavedCheck?: boolean; scrollToRow?: boolean }
+    options?: { skipUnsavedCheck?: boolean; scrollToRow?: boolean; prefillData?: Partial<AdvanceRecord> }
   ): Promise<void> {
     this.ensureTransactionsLoaded(this.stateService.activeYear);
     if (this.isDesktopViewport) {
       const wasOpen = this.isDesktopWorkspaceOpen;
       if (wasOpen) {
         if (advance && this.desktopActiveAdvance?.id === advance.id) return;
-        if (!advance && !this.desktopActiveAdvance) return;
+        if (!advance && !this.desktopActiveAdvance && !options?.prefillData) return;
         if (!options?.skipUnsavedCheck) {
           const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
           if (!canSwitch) return;
         }
       }
       this.desktopActiveAdvance = advance;
+      this.desktopPrefillAdvance = advance ? undefined : options?.prefillData;
       this.highlightedAdvanceId = advance?.id || null;
       this.scheduleClearHighlight();
       this.isDesktopWorkspaceOpen = true;
@@ -828,6 +938,7 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
       component: AdvanceEditModalComponent,
       componentProps: {
         advance,
+        prefillData: advance ? undefined : options?.prefillData,
         year: this.stateService.activeYear,
         canEdit: this.canEdit && !this.isArchived,
         transactions: this.transactions,

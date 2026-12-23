@@ -1152,6 +1152,72 @@ export class FinancesService {
     return saved;
   }
 
+  public async getMyAdvances(): Promise<AdvanceRecord[]> {
+    const raw = await this.api.getResource(['financial-subledgers', 'my_advances']);
+    return Array.isArray(raw) ? raw.map((x) => new AdvanceRecord(x)) : [];
+  }
+
+  public async getMyAdvanceById(advanceId: string): Promise<AdvanceRecord | null> {
+    const raw = await this.api.getResource(['financial-subledgers', 'my_advances', encodeURIComponent(advanceId)]);
+    return raw ? new AdvanceRecord(raw) : null;
+  }
+
+  public async submitMyAdvanceSettlement(payload: {
+    advanceId: string;
+    mode: 'DRAFT' | 'SUBMITTED';
+    explanation?: string;
+    items: Array<{
+      id: string;
+      description: string;
+      amount: number;
+      currency: 'PLN' | 'EUR';
+      documentNumber?: string;
+      documentDate?: string;
+      attachments: Array<{
+        fileId?: string;
+        fileName: string;
+        fileSize?: number;
+        contentType?: string;
+        s3Key: string;
+        uploadedAt?: string;
+      }>;
+    }>;
+    returnConfirmationAttachments: Array<{
+      fileId?: string;
+      fileName: string;
+      fileSize?: number;
+      contentType?: string;
+      s3Key: string;
+      uploadedAt?: string;
+    }>;
+  }): Promise<AdvanceRecord> {
+    const raw = await this.api.postResource(['financial-subledgers', 'my_advances_settlement'], {
+      body: { subledgerType: 'my_advances_settlement', ...payload }
+    });
+    return new AdvanceRecord(raw);
+  }
+
+  public async performAdvanceSettlementAction(payload: {
+    advanceId: string;
+    action: 'REQUEST' | 'REMIND' | 'REQUEST_CHANGES' | 'ACCEPT';
+    dueDate?: string;
+    managerMessage?: string;
+    returnTransferTitle?: string;
+    reviewerComment?: string;
+    recipientEmail?: string;
+    preferredLanguage?: 'pl' | 'en';
+  }): Promise<AdvanceRecord & { emailSent?: boolean }> {
+    const raw = await this.api.postResource(['financial-subledgers', 'advance_settlement_action'], {
+      body: { subledgerType: 'advance_settlement_action', ...payload }
+    });
+    const adv = new AdvanceRecord(raw) as AdvanceRecord & { emailSent?: boolean };
+    adv.emailSent = Boolean(raw?.emailSent);
+    if (adv.year) {
+      this.invalidateAdjacentExecutionCaches(adv.year);
+    }
+    return adv;
+  }
+
   public async getDelegations(
     year: number,
     options?: { forceRefresh?: boolean; skipSign?: boolean }

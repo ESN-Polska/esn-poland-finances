@@ -33,6 +33,7 @@ import { SubBudgetFolderModalComponent } from './modals/sub-budget-folder-modal/
 import { DepositEditModalComponent } from './modals/deposit-edit-modal/deposit-edit-modal.component';
 import { DelegationEditModalComponent } from './modals/delegation-edit-modal/delegation-edit-modal.component';
 import { AdvanceEditModalComponent } from './modals/advance-edit-modal/advance-edit-modal.component';
+import { AdvanceSettlementReviewModalComponent } from './modals/advance-settlement-review-modal/advance-settlement-review-modal.component';
 import { CompensationModalComponent } from './modals/compensation-modal/compensation-modal.component';
 import { BudgetLinkedItemsModalComponent } from './modals/budget-linked-items-modal/budget-linked-items-modal.component';
 import { BudgetLineDetailsModalComponent } from './modals/budget-line-details-modal/budget-line-details-modal.component';
@@ -92,6 +93,7 @@ import { ProtectedAttachmentDirective } from '../../common/protected-attachment.
     DepositEditModalComponent,
     DelegationEditModalComponent,
     AdvanceEditModalComponent,
+    AdvanceSettlementReviewModalComponent,
     CompensationModalComponent,
     BudgetLinkedItemsModalComponent,
     BudgetLineDetailsModalComponent,

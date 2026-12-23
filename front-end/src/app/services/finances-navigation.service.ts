@@ -10,6 +10,18 @@ import {
 } from '@models/annual-budget.model';
 import { FinancesStateService } from './finances-state.service';
 import { FinancesService } from './finances.service';
+import { Currency, FinancialRequest } from '@models/financial-request.model';
+
+export interface AdvancePrefillPayload {
+  sourceRequestId?: string;
+  recipientName?: string;
+  recipientUserId?: string;
+  recipientEmail?: string;
+  iban?: string;
+  explanationAndBudget?: string;
+  currency?: Currency;
+  payoutGrossAmount?: number;
+}
 
 export interface JumpTarget {
   subtab: string;
@@ -20,6 +32,7 @@ export interface JumpTarget {
   openEditor?: boolean;
   filters?: Record<string, any>;
   resetFilters?: boolean;
+  prefillAdvance?: AdvancePrefillPayload;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -79,6 +92,25 @@ export class FinancesNavigationService {
         code: target.code || null
       },
       queryParamsHandling: 'merge'
+    });
+  }
+
+  public jumpToCreateAdvanceFromRequest(req: FinancialRequest): void {
+    const year = Number(req.year) || new Date().getFullYear();
+    const prefillAdvance: AdvancePrefillPayload = {
+      sourceRequestId: req.requestId,
+      recipientName: req.accountHolderName || req.userDisplayName || '',
+      recipientUserId: req.userId || '',
+      recipientEmail: (req.userEmail || '').trim().toLowerCase() || undefined,
+      iban: req.iban || '',
+      explanationAndBudget: req.explanationAndBudget || req.generalExplanation || '',
+      currency: req.currency === 'EUR' ? 'EUR' : 'PLN',
+      payoutGrossAmount: Number(req.requestedAmountPLN ?? req.totalGrossAmount) || undefined
+    };
+    this.jumpTo({
+      subtab: 'ADVANCES',
+      year,
+      prefillAdvance
     });
   }
 
