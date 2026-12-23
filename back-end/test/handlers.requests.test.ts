@@ -10,7 +10,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handler as requestsHandler } from '../src/handlers/requests';
 import { AppPermission } from '../src/models/configurations.model';
-import { getUserUploadOwnerTag } from '../src/services/attachmentCleanup';
+import { getUserUploadOwnerTag, requestContainsS3Key } from '../src/services/attachmentCleanup';
 
 function seedRequestsFixture(env: MockAwsEnvironment) {
   env.seedTable(TEST_TABLES.configurations, [
@@ -697,6 +697,108 @@ test('POST / PATCH /requests enforces preset visibility rules for newly chosen p
     assert.ok(guestAllowed.statusCode === 200 || guestAllowed.statusCode === 201);
     assert.equal(guestAllowed.body.sourceOfFunding, 'Fundusz ZK');
     assert.equal(guestAllowed.body.sourceOfFundingPresetId, 'fund-restricted');
+  } finally {
+    env.restore();
+  }
+});
+
+test('ADVANCE_PAYMENT supports optional advanceAttachments with S3 ownership check, presigning, and cleanup protection', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    env.seedTable(TEST_TABLES.configurations, [
+      {
+        PK: '1',
+        updatedAt: '2026-06-01T10:00:00.000Z',
+        administratorsIds: ['admin-1']
+      }
+    ]);
+    env.seedTable(TEST_TABLES.users, [
+      {
+        userId: 'adv-user',
+        email: 'adv@esn.pl',
+        firstName: 'Advance',
+        lastName: 'User',
+        roles: ['section-active_member'],
+        extendedRoles: ['PL-WAR-SGH:section-active_member']
+      }
+    ]);
+
+    const ownerTag = getUserUploadOwnerTag('adv-user');
+    const foreignTag = getUserUploadOwnerTag('other-user');
+    const ownKey = `documents/dev/u_${ownerTag}/kosztorys.xlsx`;
+    const foreignKey = `documents/dev/u_${foreignTag}/stolen.pdf`;
+
+    // Reject foreign S3 key in advanceAttachments
+    const rejected = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: { userId: 'adv-user', email: 'adv@esn.pl' },
+        body: {
+          requestType: 'ADVANCE_PAYMENT',
+          currency: 'PLN',
+          status: 'DRAFT',
+          requestedAmountPLN: 500,
+          explanationAndBudget: 'Training materials',
+          advanceAttachments: [
+            {
+              fileId: 'f-foreign',
+              fileName: 'stolen.pdf',
+              fileSize: 1234,
+              contentType: 'application/pdf',
+              s3Key: foreignKey
+            }
+          ]
+        }
+      })
+    );
+    assert.equal(rejected.statusCode, 403);
+
+    // Accept owner S3 key in advanceAttachments
+    const created = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: { userId: 'adv-user', email: 'adv@esn.pl' },
+        body: {
+          requestType: 'ADVANCE_PAYMENT',
+          currency: 'PLN',
+          status: 'DRAFT',
+          requestedAmountPLN: 500,
+          explanationAndBudget: 'Training materials',
+          advanceAttachments: [
+            {
+              fileId: 'f-own',
+              fileName: 'kosztorys.xlsx',
+              fileSize: 4096,
+              contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+              s3Key: ownKey
+            }
+          ]
+        }
+      })
+    );
+    assert.ok(created.statusCode === 200 || created.statusCode === 201);
+    assert.equal(created.body.advanceAttachments.length, 1);
+    assert.equal(created.body.advanceAttachments[0].s3Key, ownKey);
+    assert.equal(requestContainsS3Key(created.body, ownKey), true);
+    assert.equal(requestContainsS3Key(created.body, foreignKey), false);
+
+    // GET refreshes signed URL for advanceAttachments
+    const fetched = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'GET',
+        path: `/requests/${encodeURIComponent(created.body.requestId)}`,
+        pathParameters: { id: created.body.requestId },
+        user: { userId: 'adv-user', email: 'adv@esn.pl' }
+      })
+    );
+    assert.equal(fetched.statusCode, 200);
+    assert.equal(fetched.body.advanceAttachments.length, 1);
+    assert.ok(typeof fetched.body.advanceAttachments[0].url === 'string' && fetched.body.advanceAttachments[0].url.length > 0);
   } finally {
     env.restore();
   }

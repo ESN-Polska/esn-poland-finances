@@ -272,6 +272,7 @@ class RequestsHandler extends ResourceController {
     }
     add(payload.delegationFormAttachment?.s3Key);
     for (const att of payload.ticketAttachments || []) add(att?.s3Key);
+    for (const att of payload.advanceAttachments || []) add(att?.s3Key);
     for (const att of payload.otherReceipts || []) add(att?.s3Key);
     add(payload.paymentConfirmationAttachment?.s3Key);
     for (const att of payload.paymentConfirmationAttachments || []) add(att?.s3Key);
@@ -1367,6 +1368,13 @@ class RequestsHandler extends ResourceController {
       for (const ticket of request.ticketAttachments) {
         if (ticket.s3Key) {
           ticket.url = await signKey(ticket.s3Key);
+        }
+      }
+    }
+    if (request.advanceAttachments) {
+      for (const att of request.advanceAttachments) {
+        if (att.s3Key) {
+          att.url = await signKey(att.s3Key);
         }
       }
     }

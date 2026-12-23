@@ -40,6 +40,9 @@ export function requestContainsS3Key(raw: any, s3Key: string): boolean {
   for (const att of raw.ticketAttachments || []) {
     if (att?.s3Key === s3Key) return true;
   }
+  for (const att of raw.advanceAttachments || []) {
+    if (att?.s3Key === s3Key) return true;
+  }
   for (const att of raw.otherReceipts || []) {
     if (att?.s3Key === s3Key) return true;
   }

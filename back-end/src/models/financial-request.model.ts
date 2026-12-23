@@ -108,6 +108,7 @@ export class FinancialRequest extends Resource {
   // Type C: Advance payment
   requestedAmountPLN?: number;
   explanationAndBudget?: string;
+  advanceAttachments?: AttachmentFile[];
 
   // Type D: Delegation
   delegationTotalAmount?: number;
@@ -206,6 +207,7 @@ export class FinancialRequest extends Resource {
     const rawDelAmount = this.clean(x.delegationTotalAmount, Number);
     this.delegationTotalAmount = rawDelAmount !== undefined ? Math.max(0, rawDelAmount) : undefined;
     this.explanationAndBudget = this.clean(x.explanationAndBudget, String)?.slice(0, 2000);
+    this.advanceAttachments = Array.isArray(x.advanceAttachments) ? x.advanceAttachments : [];
 
     if (this.requestType === 'ADVANCE_PAYMENT') {
       if (this.requestedAmountPLN !== undefined && this.requestedAmountPLN !== null) {

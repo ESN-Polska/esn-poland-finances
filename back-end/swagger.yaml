@@ -2796,6 +2796,10 @@ components:
         explanationAndBudget:
           type: string
           example: Budget breakdown for local council workshop
+        advanceAttachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttachmentFile'
         delegationTotalAmount:
           type: number
         delegationFormAttachment:
@@ -2905,6 +2909,10 @@ components:
           type: number
         explanationAndBudget:
           type: string
+        advanceAttachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttachmentFile'
         delegationTotalAmount:
           type: number
         delegationFormAttachment:
@@ -2993,6 +3001,10 @@ components:
           type: number
         explanationAndBudget:
           type: string
+        advanceAttachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttachmentFile'
         delegationTotalAmount:
           type: number
         delegationFormAttachment:
