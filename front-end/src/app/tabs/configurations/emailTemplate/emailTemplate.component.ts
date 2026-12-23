@@ -93,6 +93,37 @@ export class EmailTemplateComponent implements OnInit {
     const isGuest = this.resolvedTemplateType === EmailTemplateTypes.GUEST_INVITATION;
     const isVerification = this.resolvedTemplateType === EmailTemplateTypes.NOTIFICATION_EMAIL_VERIFICATION;
     const isEmailChanged = this.resolvedTemplateType === EmailTemplateTypes.NOTIFICATION_EMAIL_CHANGED;
+    const isAdvanceSettlement = String(this.resolvedTemplateType || '').startsWith('ADVANCE_SETTLEMENT_');
+    const isAdvanceReviewer = this.resolvedTemplateType === EmailTemplateTypes.ADVANCE_SETTLEMENT_SUBMITTED_REVIEWER;
+
+    if (isAdvanceSettlement) {
+      this.variables = [
+        { code: 'user', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.USER') },
+        { code: 'advanceNumber', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.ADVANCE_NUMBER') },
+        { code: 'amount', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.AMOUNT') },
+        { code: 'payoutDate', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.PAYOUT_DATE') },
+        { code: 'url', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.URL') },
+        { code: 'portalUrl', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.PORTAL_URL') }
+      ];
+      if (isAdvanceReviewer) {
+        this.variables.push(
+          { code: 'submitterName', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.SUBMITTER_NAME') },
+          { code: 'summary', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.SUMMARY') }
+        );
+      } else {
+        this.variables.push(
+          { code: 'dueDate', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.DUE_DATE') },
+          { code: 'returnTransferTitle', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.RETURN_TRANSFER_TITLE') },
+          { code: 'message', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.MESSAGE') }
+        );
+      }
+      this.variables.push(
+        { code: 'appTitle', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.APP_TITLE') },
+        { code: 'appOrganisation', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.APP_ORGANISATION') },
+        { code: 'appLogo', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.APP_LOGO') }
+      );
+      return;
+    }
 
     if (isVerification) {
       this.variables = [
