@@ -2161,7 +2161,11 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
       this.router.navigate(['/t/requests'], { replaceUrl: true });
     } catch (err: any) {
       console.error('Failed to save request', err);
-      const detail = err?.error?.message || err?.message || err;
+      const rawDetail = err?.error?.message || err?.message || err;
+      const detailStr = typeof rawDetail === 'string' ? rawDetail : String(rawDetail);
+      const translatedDetail = this.translate.instant(detailStr);
+      const detail =
+        translatedDetail && translatedDetail !== detailStr ? translatedDetail : detailStr;
       const prefix = this.translate.instant('REQUESTS.SAVE_FAILED');
       await this.showToast(`${prefix}: ${detail}`, 'danger');
     } finally {

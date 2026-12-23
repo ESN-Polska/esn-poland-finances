@@ -759,14 +759,16 @@
 
         <!-- Optional Supporting Attachments -->
         <div class="formGroup mt-4">
-          <div class="cardHeaderRow">
-            <label class="inputLabel">{{ 'REQUESTS.FIELDS.ADVANCE_ATTACHMENTS' | translate }}</label>
+          <div class="cardHeaderRow advanceAttachmentsHeader">
+            <div class="labelWithHint">
+              <label class="inputLabel">{{ 'REQUESTS.FIELDS.ADVANCE_ATTACHMENTS' | translate }}</label>
+              <p class="attachmentHint">{{ 'REQUESTS.ADVANCE_ATTACHMENTS_HINT' | translate }}</p>
+            </div>
             <button type="button" class="inlineAddBtn" (click)="advanceFilesInput.click()">
               <ion-icon name="add-circle-outline"></ion-icon>
               {{ 'REQUESTS.ADD_ATTACHMENT_FILE' | translate }}
             </button>
           </div>
-          <p class="attachmentHint">{{ 'REQUESTS.ADVANCE_ATTACHMENTS_HINT' | translate }}</p>
           <input
             type="file"
             multiple

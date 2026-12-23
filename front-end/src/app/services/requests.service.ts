@@ -22,7 +22,12 @@ import {
   resolvePresetDisplayText
 } from '@models/configurations.model';
 import { User } from '@models/user.model';
-import { AppService } from '../app.service';
+import {
+  ALL_REQUESTS_STORAGE_KEY,
+  AppService,
+  REQUESTS_STORAGE_KEY,
+  SEQUENCE_STORAGE_KEY
+} from '../app.service';
 import { parseLocaleNumber } from '../utils/number-utils';
 
 export interface PendingManageRequestsFilter {
@@ -212,15 +217,12 @@ export function formatBankTransferTitle(
   return title.substring(0, 140).trim();
 }
 
-const REQUESTS_STORAGE_KEY = 'financial_requests_list';
-const ALL_REQUESTS_STORAGE_KEY = 'financial_requests_all_list';
-const SEQUENCE_STORAGE_KEY = 'financial_requests_seq_';
-
 @Injectable({
   providedIn: 'root'
 })
 export class RequestsService {
   private _storage: Storage | null = null;
+  private lastObservedUserId: string | null = null;
   private requestsSubject = new BehaviorSubject<FinancialRequest[]>([]);
   public requests$: Observable<FinancialRequest[]> = this.requestsSubject.asObservable();
 
@@ -239,7 +241,38 @@ export class RequestsService {
     private storage: Storage,
     private api: IDEAApiService,
     private appService: AppService
-  ) {}
+  ) {
+    this.appService.user$.subscribe((user) => {
+      const nextUserId = user?.userId ? user.userId.toLowerCase() : null;
+      if (!nextUserId || (this.lastObservedUserId && this.lastObservedUserId !== nextUserId)) {
+        this.requestsSubject.next([]);
+        this.clearAllRequestsState();
+      }
+      this.lastObservedUserId = nextUserId;
+    });
+  }
+
+  private isRequestNotFoundError(err: any): boolean {
+    const status = err?.status ?? err?.statusCode;
+    const msg = String(err?.error?.message || err?.error?.error || err?.message || '').toLowerCase();
+    return status === 404 || msg.includes('not found');
+  }
+
+  private isAuthError(err: any): boolean {
+    const status = err?.status ?? err?.statusCode;
+    const msg = String(err?.error?.message || err?.error?.error || err?.message || '').toLowerCase();
+    return status === 401 || status === 403 || msg.includes('access denied');
+  }
+
+  private extractApiErrorMessage(err: any): string {
+    return (
+      err?.error?.message ||
+      err?.error?.error ||
+      err?.message ||
+      err?.statusText ||
+      (typeof err === 'string' ? err : 'Błąd połączenia z serwerem')
+    );
+  }
 
   public setPendingManageFilter(filter: PendingManageRequestsFilter | null): void {
     this.pendingManageFilter = filter ? { ...filter } : null;
@@ -462,26 +495,6 @@ export class RequestsService {
     try {
       const apiRequests: any[] = await this.api.getResource('requests');
       if (Array.isArray(apiRequests)) {
-        // Recover any local unsynced drafts that are not yet on the server
-        const unsyncedDrafts = rawList.filter(
-          (r) =>
-            r.status === 'DRAFT' &&
-            new FinancialRequest(r).isOwnedBy(user) &&
-            !apiRequests.some((ar) => ar.requestId === r.requestId)
-        );
-
-        for (const draft of unsyncedDrafts) {
-          try {
-            const synced = await this.api.postResource('requests', { body: draft });
-            if (synced) {
-              apiRequests.push(synced);
-            }
-          } catch (syncErr) {
-            console.warn('Could not sync local draft to backend', syncErr);
-            apiRequests.push(draft);
-          }
-        }
-
         const mapped = apiRequests
           .map((r) => new FinancialRequest(r))
           .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
@@ -490,7 +503,7 @@ export class RequestsService {
         return mapped;
       }
     } catch {
-      // Fallback to local storage if API call fails
+      // Fallback to local storage (read-only cache) if API call fails
     }
 
     const myRequests = rawList
@@ -1787,7 +1800,6 @@ export class RequestsService {
       };
     }
 
-    const now = new Date().toISOString();
     const sanitizedDocuments = payload.documents?.map((doc) => ({
       ...doc,
       grossAmount: parseLocaleNumber(doc.grossAmount) ?? doc.grossAmount,
@@ -1808,47 +1820,47 @@ export class RequestsService {
     let savedReq: FinancialRequest | null = null;
     let apiError: any = null;
 
-    // 1. Try persisting via backend API
+    // 1. Persist via backend API (server is the single source of truth)
     if (payload.requestId) {
-      try {
-        let updatedRaw: any = null;
+      const patchAttempts: Array<() => Promise<any>> = [
+        () => this.api.patchResource(this.getRequestApiPath(payload.requestId!), { body: requestBody }),
+        () =>
+          this.api.patchResource('requests', {
+            params: { id: payload.requestId! },
+            body: requestBody
+          }),
+        () =>
+          this.api.patchResource(['requests', encodeURIComponent(payload.requestId!)], {
+            body: requestBody
+          })
+      ];
+
+      let updatedRaw: any = null;
+      for (let i = 0; i < patchAttempts.length; i++) {
         try {
-          updatedRaw = await this.api.patchResource(
-            this.getRequestApiPath(payload.requestId),
-            { body: requestBody }
-          );
-        } catch {
-          try {
-            updatedRaw = await this.api.patchResource('requests', {
-              params: { id: payload.requestId },
-              body: requestBody
-            });
-          } catch {
-            updatedRaw = await this.api.patchResource(
-              ['requests', encodeURIComponent(payload.requestId)],
-              { body: requestBody }
-            );
+          updatedRaw = await patchAttempts[i]();
+          apiError = null;
+          break;
+        } catch (err: any) {
+          apiError = err;
+          if (
+            this.isRequestNotFoundError(err) ||
+            this.isAuthError(err) ||
+            (err?.status ?? err?.statusCode) === 0
+          ) {
+            break;
           }
         }
-        if (updatedRaw) {
-          savedReq = new FinancialRequest(updatedRaw);
-        }
-      } catch (err: any) {
-        console.warn('Failed to patch request on backend API', err);
-        apiError = err;
-        // If request was not found on backend (e.g. was a purely local draft), fallback to POST
-        if (err?.status === 404 || err?.statusCode === 404 || err?.message?.includes('not found')) {
-          try {
-            const createdRaw = await this.api.postResource('requests', { body: requestBody });
-            if (createdRaw) {
-              savedReq = new FinancialRequest(createdRaw);
-              apiError = null;
-            }
-          } catch (postErr) {
-            console.error('Failed to post request as fallback', postErr);
-            apiError = postErr;
-          }
-        }
+      }
+
+      if (updatedRaw) {
+        savedReq = new FinancialRequest(updatedRaw);
+      } else if (apiError && this.isRequestNotFoundError(apiError)) {
+        console.warn('Draft/request not found on backend API', apiError);
+        await this.removeRequestFromCache(payload.requestId);
+        throw new Error('REQUESTS.DRAFT_NOT_FOUND_ON_SERVER');
+      } else if (apiError) {
+        console.warn('Failed to patch request on backend API', apiError);
       }
     } else {
       try {
@@ -1876,99 +1888,8 @@ export class RequestsService {
       return savedReq;
     }
 
-    // If targetStatus is SUBMITTED, do not silently swallow backend errors into local storage!
-    if (targetStatus === 'SUBMITTED') {
-      const errMsg =
-        apiError?.error?.message ||
-        apiError?.error?.error ||
-        apiError?.message ||
-        apiError?.statusText ||
-        (typeof apiError === 'string' ? apiError : 'Błąd połączenia z serwerem');
-      throw new Error(errMsg);
-    }
-
-    // 3. Fallback to local storage if API was unreachable or failed completely
-    let existingIndex = -1;
-    if (payload.requestId) {
-      existingIndex = rawList.findIndex((r) => r.requestId === payload.requestId);
-    }
-
-    if (existingIndex >= 0) {
-      const existing = new FinancialRequest(rawList[existingIndex]);
-      if (!existing.canEdit()) {
-        throw new Error('This request is locked and cannot be modified');
-      }
-
-      const targetRequestId = existing.requestId;
-      const targetYear = existing.year || new Date().getFullYear();
-      const targetSeqNumber = existing.sequenceNumber;
-
-      const updatedData = {
-        ...rawList[existingIndex],
-        ...payload,
-        ...totals,
-        requestId: targetRequestId,
-        year: targetYear,
-        sequenceNumber: targetSeqNumber,
-        userAvatarURL: rawList[existingIndex]?.userAvatarURL || user.avatarURL || '',
-        status: targetStatus,
-        updatedAt: now
-      };
-
-      if (existing.status !== targetStatus) {
-        updatedData.statusHistory = [
-          ...(updatedData.statusHistory || []),
-          {
-            status: targetStatus,
-            timestamp: now,
-            updatedBy: user.getDisplayName(),
-            comment: 'REQUESTS.HISTORY_COMMENTS.DRAFT_SAVED'
-          }
-        ];
-      }
-
-      rawList[existingIndex] = updatedData;
-      await storage.set(REQUESTS_STORAGE_KEY, rawList);
-      await this.loadMyRequests();
-      return new FinancialRequest(updatedData);
-    } else {
-      const year = new Date().getFullYear();
-      const rand = Math.random().toString(36).substring(2, 8);
-      const requestId = `draft_${Date.now()}_${rand}`;
-
-      const newRequestData: any = {
-        ...payload,
-        requestId,
-        year,
-        sequenceNumber: undefined,
-        userId: user.userId,
-        userDisplayName: user.getDisplayName(),
-        userEmail: user.email,
-        userAvatarURL: user.avatarURL || '',
-        section: payload.section || user.section || user.sectionCode || '',
-        country: payload.country || user.country || '',
-        extendedRoles: user.extendedRoles || [],
-        status: targetStatus,
-        ...totals,
-        currency: payload.currency || 'PLN',
-        createdAt: now,
-        updatedAt: now,
-        submittedAt: undefined,
-        statusHistory: [
-          {
-            status: targetStatus,
-            timestamp: now,
-            updatedBy: user.getDisplayName(),
-            comment: 'REQUESTS.HISTORY_COMMENTS.DRAFT_CREATED'
-          }
-        ]
-      };
-
-      rawList.unshift(newRequestData);
-      await storage.set(REQUESTS_STORAGE_KEY, rawList);
-      await this.loadMyRequests();
-      return new FinancialRequest(newRequestData);
-    }
+    // Never silently fall back to local storage for any request status
+    throw new Error(this.extractApiErrorMessage(apiError));
   }
 
   /**
@@ -1978,18 +1899,33 @@ export class RequestsService {
     const user = this.appService.currentUser;
     if (!user) return false;
 
-    try {
-      await this.api.deleteResource(this.getRequestApiPath(requestId));
-    } catch {
+    const deleteAttempts: Array<() => Promise<any>> = [
+      () => this.api.deleteResource(this.getRequestApiPath(requestId)),
+      () => this.api.deleteResource('requests', { params: { id: requestId } }),
+      () => this.api.deleteResource(['requests', encodeURIComponent(requestId)])
+    ];
+
+    let deleteError: any = null;
+    for (let i = 0; i < deleteAttempts.length; i++) {
       try {
-        await this.api.deleteResource('requests', { params: { id: requestId } });
-      } catch {
-        try {
-          await this.api.deleteResource(['requests', encodeURIComponent(requestId)]);
-        } catch (err) {
-          console.warn('Failed to delete draft from backend API', err);
+        await deleteAttempts[i]();
+        deleteError = null;
+        break;
+      } catch (err: any) {
+        deleteError = err;
+        if (
+          this.isRequestNotFoundError(err) ||
+          this.isAuthError(err) ||
+          (err?.status ?? err?.statusCode) === 0
+        ) {
+          break;
         }
       }
+    }
+
+    if (deleteError && !this.isRequestNotFoundError(deleteError)) {
+      console.warn('Failed to delete draft from backend API', deleteError);
+      throw new Error(this.extractApiErrorMessage(deleteError));
     }
 
     await this.removeRequestFromCache(requestId);

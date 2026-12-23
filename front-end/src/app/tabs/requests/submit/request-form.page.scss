@@ -1274,10 +1274,21 @@
   }
 }
 
+.advanceAttachmentsHeader {
+  margin-bottom: 2px !important;
+
+  .labelWithHint {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+}
+
 .attachmentHint {
   font-size: 0.8rem;
   color: var(--text-medium);
-  margin: -2px 0 8px 0;
+  margin: 0;
   line-height: 1.35;
 }
 

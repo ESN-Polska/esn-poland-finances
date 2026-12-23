@@ -36,6 +36,10 @@ const THEME_PREFERENCE_STORAGE_KEY = 'themePreference';
 const DEFAULT_BANK_KEY = 'user_default_bank';
 const IMPERSONATION_ROLE_STORAGE_KEY = 'app_impersonation_role';
 const IMPERSONATION_IGNORE_ASSIGNED_CONTEXTS_KEY = 'app_impersonation_ignore_assigned_contexts';
+export const REQUESTS_STORAGE_KEY = 'financial_requests_list';
+export const ALL_REQUESTS_STORAGE_KEY = 'financial_requests_all_list';
+export const SEQUENCE_STORAGE_KEY = 'financial_requests_seq_';
+
 const RETURN_URL_KEY = 'auth_return_url';
 
 const APP_ICON_DEFAULT = 'assets/icons/icon.svg';
@@ -920,6 +924,16 @@ export class AppService {
       await this._storage.remove(TOKEN_KEY);
       await this._storage.remove(USER_KEY);
       await this._storage.remove(DEFAULT_BANK_KEY);
+      await this._storage.remove(REQUESTS_STORAGE_KEY);
+      await this._storage.remove(ALL_REQUESTS_STORAGE_KEY);
+      try {
+        const keys = await this._storage.keys();
+        for (const key of keys) {
+          if (key.startsWith(SEQUENCE_STORAGE_KEY)) {
+            await this._storage.remove(key);
+          }
+        }
+      } catch (_) {}
     }
     try {
       localStorage.removeItem('esn_finances_request_draft');
