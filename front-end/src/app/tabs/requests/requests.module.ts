@@ -16,7 +16,9 @@ import { MarkPaidModalComponent } from './markPaidModal.component';
 import { RequestStatusStepperComponent } from './components/request-status-stepper/request-status-stepper.component';
 import { PayoutsPage } from './payouts/payouts.page';
 import { BankExportModalComponent } from './payouts/bank-export-modal/bank-export-modal.component';
+import { AdvanceSettlementPage } from './advance-settlement/advance-settlement.page';
 import { AppDatePipe } from '../../pipes/app-date.pipe';
+import { FinanceNumberPipe } from '../finances/pipes/finance-number.pipe';
 
 @NgModule({
   declarations: [
@@ -30,7 +32,8 @@ import { AppDatePipe } from '../../pipes/app-date.pipe';
     MarkPaidModalComponent,
     RequestStatusStepperComponent,
     PayoutsPage,
-    BankExportModalComponent
+    BankExportModalComponent,
+    AdvanceSettlementPage
   ],
   exports: [
     StatusCommentPipe,
@@ -42,7 +45,8 @@ import { AppDatePipe } from '../../pipes/app-date.pipe';
     IonicModule,
     TranslateModule,
     RequestsRoutingModule,
-    AppDatePipe
+    AppDatePipe,
+    FinanceNumberPipe
   ]
 })
 export class RequestsModule {}

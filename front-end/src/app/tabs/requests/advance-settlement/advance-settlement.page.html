@@ -1,0 +1,265 @@
+<ion-content class="settleContent ion-padding">
+  <div class="settleContainer">
+    <div class="topBar">
+      <button type="button" class="backBtn" (click)="goBack()">
+        <ion-icon name="arrow-back-outline"></ion-icon>
+        <span>{{ 'COMMON.BACK' | translate }}</span>
+      </button>
+
+      <div class="topBarRight">
+        <button
+          *ngIf="advance?.sourceRequestId"
+          type="button"
+          class="requestLinkBtn"
+          (click)="openSourceRequest()"
+        >
+          <ion-icon name="document-text-outline"></ion-icon>
+          <span>{{ 'REQUESTS.ADVANCE_SETTLEMENT.OPEN_REQUEST_BTN' | translate:{ id: advance?.sourceRequestId } }}</span>
+        </button>
+
+        <span class="statusBadge" *ngIf="advance" [class]="advance.isSettled ? 'settled' : 'sr-' + settlementStatus.toLowerCase()">
+          {{
+            advance.isSettled
+              ? ('FINANCES.ADVANCES.STATUS_SETTLED' | translate)
+              : (('FINANCES.ADVANCES.SETTLEMENT_REQUEST.STATUS_' + settlementStatus) | translate)
+          }}
+        </span>
+      </div>
+    </div>
+
+    <div *ngIf="isLoading" class="card">
+      <ion-skeleton-text [animated]="true" style="width: 45%; height: 24px;"></ion-skeleton-text>
+      <ion-skeleton-text [animated]="true" style="width: 100%; height: 64px; margin-top: 12px;"></ion-skeleton-text>
+    </div>
+
+    <ng-container *ngIf="!isLoading && advance">
+      <div class="headerCard">
+        <h1 class="pageTitle">
+          {{ 'REQUESTS.ADVANCE_SETTLEMENT.TITLE' | translate }} {{ advance.advanceNumber }}
+        </h1>
+        <p class="subtitle" *ngIf="advance.explanationAndBudget">{{ advance.explanationAndBudget }}</p>
+
+        <div class="alertBanner settled" *ngIf="advance.isSettled">
+          <ion-icon name="checkmark-circle-outline"></ion-icon>
+          <span>{{ 'REQUESTS.ADVANCE_SETTLEMENT.ALREADY_SETTLED_NOTICE' | translate }}</span>
+        </div>
+
+        <div class="alertBanner info" *ngIf="!advance.isSettled && settlementStatus === 'SUBMITTED'">
+          <ion-icon name="hourglass-outline"></ion-icon>
+          <span>{{ 'REQUESTS.ADVANCE_SETTLEMENT.WAITING_REVIEW_NOTICE' | translate }}</span>
+        </div>
+
+        <div class="alertBanner warning" *ngIf="!advance.isSettled && settlementStatus === 'CHANGES_REQUESTED' && advance.settlementRequest?.reviewerComment">
+          <ion-icon name="alert-circle-outline"></ion-icon>
+          <div>
+            <strong>{{ 'REQUESTS.REVIEWER_REMARKS' | translate }}: </strong>
+            <span>{{ advance.settlementRequest?.reviewerComment }}</span>
+          </div>
+        </div>
+
+        <div class="alertBanner warning" *ngIf="!advance.isSettled && settlementStatus === 'REQUESTED'">
+          <ion-icon name="mail-outline"></ion-icon>
+          <div>
+            <strong>{{ 'REQUESTS.ADVANCE_SETTLEMENT.REQUESTED_NOTICE' | translate }}</strong>
+            <span *ngIf="advance.settlementRequest?.dueDate"> ({{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.DUE_DATE' | translate }}: {{ advance.settlementRequest?.dueDate | appDate }})</span>
+            <p class="noticeMsg" *ngIf="advance.settlementRequest?.managerMessage">{{ advance.settlementRequest?.managerMessage }}</p>
+          </div>
+        </div>
+
+        <div class="summaryStrip">
+          <div class="statBox">
+            <span class="statLabel">{{ 'REQUESTS.ADVANCE_SETTLEMENT.PAID_OUT' | translate }}</span>
+            <strong class="statValue">{{ advance.payoutGrossAmount | financeNumber:{ currency: advance.currency } }}</strong>
+          </div>
+          <div class="statBox">
+            <span class="statLabel">
+              {{ (showFormalSummary ? 'FINANCES.ADVANCES.COL_SETTLED_AMOUNT' : 'REQUESTS.ADVANCE_SETTLEMENT.TOTAL_SPENT') | translate }}
+            </span>
+            <strong class="statValue">{{ displaySpentAmount | financeNumber:{ currency: advance.currency } }}</strong>
+          </div>
+          <div class="statBox">
+            <span class="statLabel">
+              {{ (displayDiffAmount > 0.005 ? 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.TO_RETURN' : displayDiffAmount < -0.005 ? 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.TO_TOP_UP' : 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.BALANCED') | translate }}
+            </span>
+            <strong class="statValue">{{ (displayDiffAmount < 0 ? -displayDiffAmount : displayDiffAmount) | financeNumber:{ currency: advance.currency } }}</strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- Formally Linked Finances Settlement Data -->
+      <div
+        class="card"
+        *ngIf="advance.isSettled || advance.settledDocumentSummaries?.length || advance.settledDelegationSummaries?.length || advance.settledDate || advance.settlementTxSummary"
+      >
+        <h2 class="sectionTitle">{{ 'REQUESTS.ADVANCE_SETTLEMENT.FORMAL_LINKED_TITLE' | translate }}</h2>
+
+        <div class="formalMetaRow" *ngIf="advance.settledDate || advance.settlementTxSummary">
+          <div class="formalMetaItem" *ngIf="advance.settledDate">
+            <span class="statLabel">{{ 'FINANCES.ADVANCES.FIELD_SETTLED_DATE' | translate }}</span>
+            <strong>{{ advance.settledDate | appDate }}</strong>
+          </div>
+          <div class="formalMetaItem" *ngIf="advance.settlementTxSummary as tx">
+            <span class="statLabel">{{ 'FINANCES.ADVANCES.SETTLEMENT_TX_LABEL' | translate }}</span>
+            <strong>
+              {{ (tx.bookingDate || tx.operationDate) | appDate }}
+              · {{ tx.amount | financeNumber:{ currency: tx.currency || advance.currency } }}
+            </strong>
+          </div>
+        </div>
+
+        <div class="formalDocsList" *ngIf="advance.settledDocumentSummaries?.length || advance.settledDelegationSummaries?.length; else noFormalDocsTpl">
+          <div class="formalDocRow" *ngFor="let doc of advance.settledDocumentSummaries">
+            <div class="formalDocLeft">
+              <strong class="docNum">{{ doc.invoiceNumber || doc.id }}</strong>
+              <span class="docMeta" *ngIf="doc.issuedBy || doc.issuedOn">
+                {{ doc.issuedBy }}<ng-container *ngIf="doc.issuedBy && doc.issuedOn"> · </ng-container>{{ doc.issuedOn ? (doc.issuedOn | appDate) : '' }}
+              </span>
+            </div>
+            <strong class="formalDocAmt">{{ doc.allocatedAmount | financeNumber:{ currency: doc.currency || advance.currency } }}</strong>
+          </div>
+          <div class="formalDocRow" *ngFor="let del of advance.settledDelegationSummaries">
+            <div class="formalDocLeft">
+              <strong class="docNum">{{ 'FINANCES.DELEGATIONS.SHORT_LABEL' | translate }} {{ del.sequenceNumber || del.id }}</strong>
+              <span class="docMeta" *ngIf="del.purpose || del.date">
+                {{ del.purpose }}<ng-container *ngIf="del.purpose && del.date"> · </ng-container>{{ del.date ? (del.date | appDate) : '' }}
+              </span>
+            </div>
+            <strong class="formalDocAmt">{{ del.allocatedAmount | financeNumber:{ currency: 'PLN' } }}</strong>
+          </div>
+        </div>
+        <ng-template #noFormalDocsTpl>
+          <p class="emptyHint">{{ 'REQUESTS.ADVANCE_SETTLEMENT.NO_LINKED_DOCS' | translate }}</p>
+        </ng-template>
+      </div>
+
+      <!-- Explanation -->
+      <div class="card" *ngIf="canEdit || explanation.trim().length > 0">
+        <label class="sectionTitle" for="advSettleExpl">{{ 'REQUESTS.ADVANCE_SETTLEMENT.EXPLANATION_LABEL' | translate }}</label>
+        <textarea
+          id="advSettleExpl"
+          class="stdTextarea"
+          rows="3"
+          [(ngModel)]="explanation"
+          [disabled]="!canEdit"
+          [placeholder]="'REQUESTS.ADVANCE_SETTLEMENT.EXPLANATION_PH' | translate"
+        ></textarea>
+      </div>
+
+      <!-- Expense Items -->
+      <div class="card" *ngIf="canEdit || items.length > 0">
+        <div class="cardHeader">
+          <h2 class="sectionTitle">{{ 'REQUESTS.ADVANCE_SETTLEMENT.ITEMS_TITLE' | translate }}</h2>
+          <ion-button *ngIf="canEdit" size="small" fill="outline" (click)="addItem()">
+            <ion-icon slot="start" name="add-outline"></ion-icon>
+            {{ 'REQUESTS.ADVANCE_SETTLEMENT.ADD_ITEM' | translate }}
+          </ion-button>
+        </div>
+
+        <p class="emptyHint" *ngIf="items.length === 0">
+          {{ 'REQUESTS.ADVANCE_SETTLEMENT.NO_ITEMS_HINT' | translate }}
+        </p>
+
+        <div class="itemsList" *ngIf="items.length > 0">
+          <div class="itemRow" *ngFor="let it of items; let i = index">
+            <div class="itemGrid">
+              <div class="field descField">
+                <label>{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.ITEM_DESC' | translate }} *</label>
+                <input type="text" class="stdInput" [(ngModel)]="it.description" [disabled]="!canEdit" />
+              </div>
+              <div class="field">
+                <label>{{ 'COMMON.AMOUNT' | translate }} *</label>
+                <input type="number" step="0.01" min="0" class="stdInput" [(ngModel)]="it.amount" [disabled]="!canEdit" />
+              </div>
+              <div class="field">
+                <label>{{ 'COMMON.CURRENCY' | translate }}</label>
+                <select class="stdInput" [(ngModel)]="it.currency" [disabled]="!canEdit">
+                  <option value="PLN">PLN</option>
+                  <option value="EUR">EUR</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.ITEM_DOC' | translate }}</label>
+                <input type="text" class="stdInput" [(ngModel)]="it.documentNumber" [disabled]="!canEdit" />
+              </div>
+              <div class="field">
+                <label>{{ 'COMMON.DATE' | translate }}</label>
+                <input type="date" class="stdInput" [(ngModel)]="it.documentDate" [disabled]="!canEdit" />
+              </div>
+            </div>
+
+            <div class="itemFooter">
+              <div class="attachmentsRow">
+                <div class="fileChip" *ngFor="let att of it.attachments; let ai = index">
+                  <button type="button" class="fileLink" (click)="openAttachment(att)">
+                    <ion-icon name="document-attach-outline"></ion-icon>
+                    <span>{{ att.fileName }}</span>
+                  </button>
+                  <button *ngIf="canEdit" type="button" class="chipRemove" (click)="removeItemAttachment(it, ai)">
+                    <ion-icon name="close-circle"></ion-icon>
+                  </button>
+                </div>
+
+                <label *ngIf="canEdit" class="uploadLabel">
+                  <ion-icon name="cloud-upload-outline"></ion-icon>
+                  <span>{{ 'REQUESTS.ADVANCE_SETTLEMENT.ATTACH_FILE' | translate }}</span>
+                  <input type="file" hidden accept=".pdf,.png,.jpg,.jpeg,.webp" (change)="onItemFileSelected($event, it)" />
+                </label>
+              </div>
+
+              <button *ngIf="canEdit" type="button" class="deleteItemBtn" (click)="removeItem(i)">
+                <ion-icon name="trash-outline"></ion-icon>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Return Confirmation Attachments -->
+      <div class="card" *ngIf="canEdit || returnConfirmationAttachments.length > 0 || advance.settlementRequest?.returnTransferTitle">
+        <div class="cardHeader">
+          <h2 class="sectionTitle">{{ 'REQUESTS.ADVANCE_SETTLEMENT.RETURN_TITLE' | translate }}</h2>
+          <label *ngIf="canEdit" class="uploadLabel">
+            <ion-icon name="cloud-upload-outline"></ion-icon>
+            <span>{{ 'REQUESTS.ADVANCE_SETTLEMENT.ATTACH_RETURN' | translate }}</span>
+            <input type="file" multiple hidden accept=".pdf,.png,.jpg,.jpeg,.webp" (change)="onReturnFileSelected($event)" />
+          </label>
+        </div>
+
+        <div class="alertBanner info" *ngIf="advance.settlementRequest?.returnTransferTitle">
+          <ion-icon name="swap-horizontal-outline"></ion-icon>
+          <div>
+            <strong>{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.RETURN_TRANSFER_TITLE' | translate }}: </strong>
+            <span>{{ advance.settlementRequest?.returnTransferTitle }}</span>
+          </div>
+        </div>
+
+        <p class="emptyHint" *ngIf="returnConfirmationAttachments.length === 0">
+          {{ 'REQUESTS.ADVANCE_SETTLEMENT.NO_RETURN_FILES' | translate }}
+        </p>
+
+        <div class="attachmentsRow" *ngIf="returnConfirmationAttachments.length > 0">
+          <div class="fileChip" *ngFor="let att of returnConfirmationAttachments; let ri = index">
+            <button type="button" class="fileLink" (click)="openAttachment(att)">
+              <ion-icon name="receipt-outline"></ion-icon>
+              <span>{{ att.fileName }}</span>
+            </button>
+            <button *ngIf="canEdit" type="button" class="chipRemove" (click)="removeReturnAttachment(ri)">
+              <ion-icon name="close-circle"></ion-icon>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Footer Actions -->
+      <div class="actionsFooter" *ngIf="canEdit">
+        <ion-button fill="outline" [disabled]="isSaving || isUploading" (click)="save('DRAFT')">
+          {{ 'REQUESTS.SAVE_DRAFT' | translate }}
+        </ion-button>
+        <ion-button color="primary" [disabled]="isSaving || isUploading" (click)="save('SUBMITTED')">
+          <ion-icon slot="start" name="send-outline"></ion-icon>
+          {{ 'REQUESTS.ADVANCE_SETTLEMENT.SUBMIT_BTN' | translate }}
+        </ion-button>
+      </div>
+    </ng-container>
+  </div>
+</ion-content>

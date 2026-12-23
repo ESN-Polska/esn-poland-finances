@@ -17,6 +17,16 @@
           <span>{{ 'REQUESTS.MANAGE_PANEL.EXPORT_CSV' | translate }}</span>
         </button>
 
+        <!-- Open Advance Settlement if linked -->
+        <button
+          *ngIf="linkedAdvance"
+          class="btn-outline"
+          (click)="openAdvanceSettlement()"
+        >
+          <ion-icon name="wallet-outline"></ion-icon>
+          <span>{{ 'REQUESTS.ADVANCE_SETTLEMENT.OPEN_ADVANCE_BTN' | translate:{ number: linkedAdvance.advanceNumber } }}</span>
+        </button>
+
         <!-- Open Review Mode (Managers) -->
         <button
           *ngIf="canManage && request.status !== 'DRAFT'"

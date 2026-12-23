@@ -32,8 +32,103 @@
       </div>
     </div>
 
+    <!-- Segment toggle when user has advances -->
+    <div class="viewSegmentRow" *ngIf="canShowAdvancesSegment">
+      <button
+        type="button"
+        class="segmentBtn"
+        [class.active]="activeView === 'REQUESTS'"
+        (click)="activeView = 'REQUESTS'"
+      >
+        {{ 'COMMON.REQUESTS' | translate }} ({{ allRequests.length }})
+      </button>
+      <button
+        type="button"
+        class="segmentBtn"
+        [class.active]="activeView === 'ADVANCES'"
+        (click)="activeView = 'ADVANCES'"
+      >
+        {{ 'REQUESTS.ADVANCE_SETTLEMENT.MY_ADVANCES_TAB' | translate }} ({{ myAdvances.length }})
+        <span *ngIf="advancesActionCount > 0" class="segmentAlertBadge">{{ advancesActionCount }}</span>
+      </button>
+    </div>
+
+    <!-- My Advances List -->
+    <div class="requestsList" *ngIf="!isLoading && activeView === 'ADVANCES'">
+      <div class="requestCard" *ngFor="let adv of myAdvances" (click)="openAdvanceSettlement(adv)">
+        <div class="cardTop">
+          <div class="idGroup">
+            <span class="requestId">{{ adv.advanceNumber }}</span>
+            <span class="requestTypeBadge" *ngIf="adv.sourceRequestId">
+              {{ 'REQUESTS.ADVANCE_SETTLEMENT.LINKED_REQUEST' | translate }} {{ adv.sourceRequestId }}
+            </span>
+          </div>
+          <span
+            class="statusBadge"
+            [ngClass]="adv.isSettled ? 'status-paid' : 'sr-' + getAdvanceSettlementStatus(adv).toLowerCase()"
+          >
+            {{
+              adv.isSettled
+                ? ('FINANCES.ADVANCES.STATUS_SETTLED' | translate)
+                : (('FINANCES.ADVANCES.SETTLEMENT_REQUEST.STATUS_' + getAdvanceSettlementStatus(adv)) | translate)
+            }}
+          </span>
+        </div>
+
+        <div class="changesBanner" *ngIf="!adv.isSettled && getAdvanceSettlementStatus(adv) === 'CHANGES_REQUESTED' && adv.settlementRequest?.reviewerComment">
+          <ion-icon name="alert-circle-outline"></ion-icon>
+          <div class="bannerText">
+            <strong>{{ 'REQUESTS.REVIEWER_REMARKS' | translate }}: </strong>
+            <span>{{ adv.settlementRequest?.reviewerComment }}</span>
+          </div>
+        </div>
+
+        <div class="cardMiddle">
+          <div class="metaItem">
+            <span class="metaLabel">{{ 'FINANCES.ADVANCES.COL_DATE' | translate }}:</span>
+            <span class="metaValue">{{ adv.payoutDate | appDate }}</span>
+          </div>
+          <div class="metaItem" *ngIf="adv.settlementRequest?.dueDate">
+            <span class="metaLabel">{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.DUE_DATE' | translate }}:</span>
+            <span class="metaValue">{{ adv.settlementRequest?.dueDate | appDate }}</span>
+          </div>
+          <div class="metaItem" *ngIf="adv.explanationAndBudget">
+            <span class="metaLabel">{{ 'FINANCES.ADVANCES.COL_PURPOSE' | translate }}:</span>
+            <span class="metaValue">{{ adv.explanationAndBudget }}</span>
+          </div>
+        </div>
+
+        <div class="cardBottom">
+          <div class="amountContainer">
+            <span class="amountLabel">{{ 'REQUESTS.ADVANCE_SETTLEMENT.PAID_OUT' | translate }}:</span>
+            <span class="amountNumber">{{ adv.payoutGrossAmount | number:'1.2-2' }} {{ adv.currency }}</span>
+          </div>
+
+          <div class="cardActions" (click)="$event.stopPropagation()">
+            <ion-button
+              *ngIf="canSettleAdvance(adv)"
+              fill="solid"
+              size="small"
+              color="primary"
+              (click)="openAdvanceSettlement(adv)"
+            >
+              {{ getAdvanceSettleButtonKey(adv) | translate }}
+            </ion-button>
+            <ion-button
+              *ngIf="!canSettleAdvance(adv)"
+              fill="clear"
+              size="small"
+              (click)="openAdvanceSettlement(adv)"
+            >
+              {{ 'COMMON.VIEW' | translate }}
+            </ion-button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Search and Status Filter Bar -->
-    <div class="filterBar">
+    <div class="filterBar" *ngIf="activeView === 'REQUESTS'">
       <div class="searchWrapper">
         <ion-icon name="search-outline" class="searchIcon"></ion-icon>
         <input
@@ -109,7 +204,7 @@
     </div>
 
     <!-- Results Count & Reset Filters Bar -->
-    <div class="tableResultsBar" *ngIf="!isLoading">
+    <div class="tableResultsBar" *ngIf="!isLoading && activeView === 'REQUESTS'">
       <span class="resultsCountText">
         {{ 'COMMON.SHOWING_ITEMS_COUNT' | translate:{ current: filteredRequests.length, total: allRequests.length } }}
       </span>
@@ -125,7 +220,7 @@
     </div>
 
     <!-- Requests List (Loaded) -->
-    <div class="requestsList" *ngIf="!isLoading && filteredRequests.length > 0">
+    <div class="requestsList" *ngIf="!isLoading && activeView === 'REQUESTS' && filteredRequests.length > 0">
       <div
         class="requestCard"
         *ngFor="let req of filteredRequests"
@@ -228,7 +323,7 @@
     </div>
 
     <!-- Empty State -->
-    <div class="emptyStateCard" *ngIf="!isLoading && filteredRequests.length === 0">
+    <div class="emptyStateCard" *ngIf="!isLoading && activeView === 'REQUESTS' && filteredRequests.length === 0">
       <ion-icon
         [name]="isFiltered ? 'search-outline' : 'file-tray-outline'"
         class="emptyIcon"

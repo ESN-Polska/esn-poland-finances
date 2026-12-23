@@ -3,7 +3,9 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { AlertController, ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { AttachmentFile, FinancialRequest } from '@models/financial-request.model';
+import { AdvanceRecord } from '@models/subledgers.model';
 import { RequestsService } from '../../../services/requests.service';
+import { FinancesService } from '../../../services/finances.service';
 import { AppService } from '../../../app.service';
 import { NavigationHistoryService } from '../../../services/navigation-history.service';
 import { MediaService } from '../../../common/media.service';
@@ -22,6 +24,7 @@ import {
 })
 export class RequestViewPage implements OnInit {
   public request?: FinancialRequest;
+  public linkedAdvance?: AdvanceRecord;
   public isLoading = true;
   public avatarError = false;
   private loadPromise: Promise<void> | null = null;
@@ -57,6 +60,7 @@ export class RequestViewPage implements OnInit {
     private toastCtrl: ToastController,
     private translate: TranslateService,
     public requestsService: RequestsService,
+    private financesService: FinancesService,
     private navHistory: NavigationHistoryService,
     private mediaService: MediaService,
     public appService: AppService
@@ -106,6 +110,19 @@ export class RequestViewPage implements OnInit {
         }
 
         this.request = found;
+        this.linkedAdvance = undefined;
+        if (found.requestType === 'ADVANCE_PAYMENT' && isOwner && currentUser && !currentUser.isGuest) {
+          void this.financesService
+            .getMyAdvances()
+            .then((list) => {
+              this.linkedAdvance = (list || []).find(
+                (a) => String(a.sourceRequestId || '').trim() === String(found.requestId || '').trim()
+              );
+            })
+            .catch(() => {
+              this.linkedAdvance = undefined;
+            });
+        }
       } catch (err: any) {
         console.error('Failed to load request', err);
         if (err?.message?.includes('Access denied') || err?.status === 403 || err?.statusCode === 403) {
@@ -148,6 +165,11 @@ export class RequestViewPage implements OnInit {
     this.router.navigate(buildRequestRouteCommands('edit', this.request.requestId));
   }
 
+  public openAdvanceSettlement(): void {
+    if (!this.linkedAdvance) return;
+    this.router.navigate(['/t/requests/settle-advance', this.linkedAdvance.id]);
+  }
+
   public async confirmDeleteDraft(): Promise<void> {
     if (!this.request || !this.canDeleteDraft()) return;
 
@@ -163,9 +185,14 @@ export class RequestViewPage implements OnInit {
           text: this.translate.instant('COMMON.DELETE') || 'Delete',
           role: 'destructive',
           handler: async () => {
-            await this.requestsService.deleteDraft(this.request!.requestId);
-            await this.showToast('REQUESTS.DELETE_SUCCESS', 'success');
-            this.router.navigate(['/t/requests'], { replaceUrl: true });
+            try {
+              await this.requestsService.deleteDraft(this.request!.requestId);
+              await this.showToast('REQUESTS.DELETE_SUCCESS', 'success');
+              this.router.navigate(['/t/requests'], { replaceUrl: true });
+            } catch (err: any) {
+              const msg = err?.message || this.translate.instant('REQUESTS.DELETE_ERROR');
+              await this.showToast(msg, 'danger');
+            }
           }
         }
       ]

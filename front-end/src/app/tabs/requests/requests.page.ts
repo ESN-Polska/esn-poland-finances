@@ -4,7 +4,10 @@ import { AlertController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 import { FinancialRequest, RequestStatus } from '@models/financial-request.model';
+import { AdvanceRecord, canUserSubmitAdvanceSettlement } from '@models/subledgers.model';
 import { RequestsService } from '../../services/requests.service';
+import { FinancesService } from '../../services/finances.service';
+import { AppService } from '../../app.service';
 import { buildRequestRouteCommands } from './utils/request-route.util';
 
 @Component({
@@ -15,6 +18,8 @@ import { buildRequestRouteCommands } from './utils/request-route.util';
 export class RequestsPage implements OnInit, OnDestroy {
   public allRequests: FinancialRequest[] = [];
   public filteredRequests: FinancialRequest[] = [];
+  public myAdvances: AdvanceRecord[] = [];
+  public activeView: 'REQUESTS' | 'ADVANCES' = 'REQUESTS';
   public selectedStatus: string = 'ALL';
   public searchQuery: string = '';
   public isLoading: boolean = true;
@@ -53,11 +58,42 @@ export class RequestsPage implements OnInit, OnDestroy {
     return `${statusLabel} (${this.countByStatus(this.selectedStatus)})`;
   }
 
+  public get canShowAdvancesSegment(): boolean {
+    return !this.appService.currentUser?.isGuest && this.myAdvances.length > 0;
+  }
+
+  public get advancesActionCount(): number {
+    return this.myAdvances.filter(
+      (a) => !a.isSettled && ['REQUESTED', 'CHANGES_REQUESTED'].includes(a.settlementRequest?.status || '')
+    ).length;
+  }
+
+  public canSettleAdvance(adv: AdvanceRecord): boolean {
+    return canUserSubmitAdvanceSettlement(adv);
+  }
+
+  public getAdvanceSettlementStatus(adv: AdvanceRecord): string {
+    return adv.settlementRequest?.status || 'NONE';
+  }
+
+  public getAdvanceSettleButtonKey(adv: AdvanceRecord): string {
+    const st = this.getAdvanceSettlementStatus(adv);
+    if (st === 'DRAFT') return 'REQUESTS.ADVANCE_SETTLEMENT.CONTINUE_BTN';
+    if (st === 'CHANGES_REQUESTED') return 'REQUESTS.ADVANCE_SETTLEMENT.FIX_BTN';
+    return 'REQUESTS.ADVANCE_SETTLEMENT.SETTLE_BTN';
+  }
+
+  public openAdvanceSettlement(adv: AdvanceRecord): void {
+    this.router.navigate(['/t/requests/settle-advance', adv.id]);
+  }
+
   constructor(
     private router: Router,
     private alertCtrl: AlertController,
     private toastCtrl: ToastController,
     private translate: TranslateService,
+    private financesService: FinancesService,
+    private appService: AppService,
     public requestsService: RequestsService
   ) {}
 
@@ -86,7 +122,13 @@ export class RequestsPage implements OnInit, OnDestroy {
     this.isLoading = true;
     this.loadPromise = (async () => {
       try {
-        this.allRequests = await this.requestsService.loadMyRequests();
+        const [loaded] = await Promise.all([
+          this.requestsService.loadMyRequests(),
+          !this.appService.currentUser?.isGuest
+            ? this.financesService.getMyAdvances().then((list) => { this.myAdvances = list || []; }).catch(() => {})
+            : Promise.resolve()
+        ]);
+        this.allRequests = loaded;
         this.applyFilters();
         if (this.requestsService.canActOnRequests()) {
           await this.requestsService.refreshAllRequestsIfStale(15_000).catch(() => {});
@@ -104,7 +146,13 @@ export class RequestsPage implements OnInit, OnDestroy {
 
   public async doRefresh(event: any): Promise<void> {
     try {
-      this.allRequests = await this.requestsService.loadMyRequests();
+      const [loaded] = await Promise.all([
+        this.requestsService.loadMyRequests(),
+        !this.appService.currentUser?.isGuest
+          ? this.financesService.getMyAdvances().then((list) => { this.myAdvances = list || []; }).catch(() => {})
+          : Promise.resolve()
+      ]);
+      this.allRequests = loaded;
       this.applyFilters();
       if (this.requestsService.canActOnRequests()) {
         await this.requestsService.loadAllRequests().catch(() => {});

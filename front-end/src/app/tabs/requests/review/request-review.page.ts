@@ -3,8 +3,12 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { AlertController, ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { AttachmentFile, FinancialRequest, RequestStatus } from '@models/financial-request.model';
+import { AdvanceRecord } from '@models/subledgers.model';
+import { AppPermission } from '@models/configurations.model';
 import { User } from '@models/user.model';
 import { RequestsService } from '../../../services/requests.service';
+import { FinancesService } from '../../../services/finances.service';
+import { FinancesNavigationService } from '../../../services/finances-navigation.service';
 import { AppService } from '../../../app.service';
 import { NavigationHistoryService } from '../../../services/navigation-history.service';
 import { MediaService } from '../../../common/media.service';
@@ -25,6 +29,7 @@ import {
 })
 export class RequestReviewPage implements OnInit {
   public request?: FinancialRequest;
+  public linkedAdvance?: AdvanceRecord;
   public isLoading = true;
   public isUpdatingStatus = false;
   public avatarError = false;
@@ -39,6 +44,26 @@ export class RequestReviewPage implements OnInit {
     return this.requestsService.canExportRequests();
   }
 
+  public get canEditFinances(): boolean {
+    const user = this.appService.currentUser;
+    if (!user) return false;
+    return (
+      user.isAdministrator ||
+      user.isManager ||
+      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+      user.hasPermission(AppPermission.FINANCES.PARENT)
+    );
+  }
+
+  public get canCreateAdvanceEntry(): boolean {
+    return (
+      Boolean(this.request) &&
+      this.request!.requestType === 'ADVANCE_PAYMENT' &&
+      (this.request!.status === 'APPROVED' || this.request!.status === 'PAID') &&
+      this.canEditFinances
+    );
+  }
+
   constructor(
     private route: ActivatedRoute,
     private router: Router,
@@ -47,6 +72,8 @@ export class RequestReviewPage implements OnInit {
     private toastCtrl: ToastController,
     private translate: TranslateService,
     public requestsService: RequestsService,
+    private financesService: FinancesService,
+    private financesNav: FinancesNavigationService,
     private navHistory: NavigationHistoryService,
     private mediaService: MediaService,
     public appService: AppService
@@ -102,6 +129,7 @@ export class RequestReviewPage implements OnInit {
         if (this.request.status === 'SUBMITTED') {
           await this.autoMarkInReview();
         }
+        await this.loadLinkedAdvance();
       } catch (err: any) {
         console.error('Failed to load request for review', err);
         if (err?.message?.includes('Access denied') || err?.status === 403 || err?.statusCode === 403) {
@@ -394,6 +422,47 @@ export class RequestReviewPage implements OnInit {
     return [];
   }
 
+  private async loadLinkedAdvance(): Promise<void> {
+    this.linkedAdvance = undefined;
+    if (!this.request || this.request.requestType !== 'ADVANCE_PAYMENT' || !this.canEditFinances) {
+      return;
+    }
+    const reqId = String(this.request.requestId || '').trim();
+    if (!reqId) return;
+    const years = Array.from(new Set([Number(this.request.year) || new Date().getFullYear(), new Date().getFullYear()]));
+    try {
+      for (const yr of years) {
+        const list = await this.financesService.getAdvances(yr, { summaryOnly: true }).catch(() => []);
+        const match = (list || []).find((a) => String(a.sourceRequestId || '').trim() === reqId);
+        if (match) {
+          this.linkedAdvance = match;
+          return;
+        }
+      }
+    } catch {
+      this.linkedAdvance = undefined;
+    }
+  }
+
+  public createAdvanceFromRequest(): void {
+    if (!this.request || !this.canCreateAdvanceEntry) return;
+    if (this.linkedAdvance) {
+      this.openLinkedAdvance();
+      return;
+    }
+    this.financesNav.jumpToCreateAdvanceFromRequest(this.request);
+  }
+
+  public openLinkedAdvance(): void {
+    if (!this.linkedAdvance) return;
+    this.financesNav.jumpTo({
+      subtab: 'ADVANCES',
+      year: this.linkedAdvance.year,
+      targetId: this.linkedAdvance.id,
+      openEditor: true
+    });
+  }
+
   private async executeStatusChange(
     newStatus: RequestStatus,
     comment?: string,
@@ -413,7 +482,39 @@ export class RequestReviewPage implements OnInit {
         paymentConfirmationAttachments
       );
       this.request = updated;
-      await this.showToast('REQUESTS.MANAGE_PANEL.STATUS_UPDATED', 'success');
+      if (newStatus === 'APPROVED' && this.canCreateAdvanceEntry) {
+        await this.loadLinkedAdvance();
+        const hasLinked = Boolean(this.linkedAdvance);
+        const toast = await this.toastCtrl.create({
+          message: this.translate.instant(
+            hasLinked
+              ? 'REQUESTS.ADVANCE_SETTLEMENT.APPROVED_OPEN_ADVANCE_TOAST'
+              : 'REQUESTS.ADVANCE_SETTLEMENT.APPROVED_CREATE_ADVANCE_TOAST'
+          ),
+          duration: 6000,
+          position: 'bottom',
+          color: 'success',
+          buttons: [
+            {
+              text: hasLinked
+                ? this.translate.instant('REQUESTS.ADVANCE_SETTLEMENT.OPEN_ADVANCE_BTN', {
+                    number: this.linkedAdvance!.advanceNumber
+                  })
+                : this.translate.instant('REQUESTS.ADVANCE_SETTLEMENT.CREATE_ADVANCE_BTN'),
+              handler: () => {
+                if (hasLinked) {
+                  this.openLinkedAdvance();
+                } else {
+                  this.createAdvanceFromRequest();
+                }
+              }
+            }
+          ]
+        });
+        await toast.present();
+      } else {
+        await this.showToast('REQUESTS.MANAGE_PANEL.STATUS_UPDATED', 'success');
+      }
     } catch (err: any) {
       this.showToast(err.message || 'Error updating status', 'danger');
     } finally {

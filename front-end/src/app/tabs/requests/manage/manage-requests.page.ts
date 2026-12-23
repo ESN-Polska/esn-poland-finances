@@ -3,6 +3,7 @@ import { Router } from '@angular/router';
 import { AlertController, ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import {
+  AppPermission,
   FieldPresetLabelEntry,
   matchesLocalizedPresetLabel,
   resolveFieldPresetLabel
@@ -14,6 +15,8 @@ import {
   RequestStatus
 } from '@models/financial-request.model';
 import { RequestsService } from '../../../services/requests.service';
+import { FinancesService } from '../../../services/finances.service';
+import { FinancesNavigationService } from '../../../services/finances-navigation.service';
 import { AppService } from '../../../app.service';
 import { MarkPaidModalComponent } from '../markPaidModal.component';
 import { buildRequestRouteCommands } from '../utils/request-route.util';
@@ -196,6 +199,8 @@ export class ManageRequestsPage implements OnInit {
     private toastCtrl: ToastController,
     private translate: TranslateService,
     private requestsService: RequestsService,
+    private financesService: FinancesService,
+    private financesNav: FinancesNavigationService,
     public appService: AppService
   ) {}
 
@@ -587,6 +592,17 @@ export class ManageRequestsPage implements OnInit {
     await alert.present();
   }
 
+  private canEditFinances(): boolean {
+    const user = this.appService.currentUser;
+    if (!user) return false;
+    return (
+      user.isAdministrator ||
+      user.isManager ||
+      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+      user.hasPermission(AppPermission.FINANCES.PARENT)
+    );
+  }
+
   private async executeStatusChange(
     requestId: string,
     newStatus: RequestStatus,
@@ -596,7 +612,7 @@ export class ManageRequestsPage implements OnInit {
     paymentConfirmationAttachments?: AttachmentFile[]
   ): Promise<void> {
     try {
-      await this.requestsService.updateRequestStatus(
+      const updated = await this.requestsService.updateRequestStatus(
         requestId,
         newStatus,
         comment,
@@ -605,7 +621,47 @@ export class ManageRequestsPage implements OnInit {
         paymentConfirmationAttachments
       );
       await this.loadRequests();
-      await this.showToast('REQUESTS.MANAGE_PANEL.STATUS_UPDATED', 'success');
+      if (newStatus === 'APPROVED' && updated?.requestType === 'ADVANCE_PAYMENT' && this.canEditFinances()) {
+        const reqYear = Number(updated.year) || new Date().getFullYear();
+        const advs = await this.financesService.getAdvances(reqYear, { summaryOnly: true }).catch(() => []);
+        const linked = (advs || []).find(
+          (a) => String(a.sourceRequestId || '').trim() === String(updated.requestId || '').trim()
+        );
+        const toast = await this.toastCtrl.create({
+          message: this.translate.instant(
+            linked
+              ? 'REQUESTS.ADVANCE_SETTLEMENT.APPROVED_OPEN_ADVANCE_TOAST'
+              : 'REQUESTS.ADVANCE_SETTLEMENT.APPROVED_CREATE_ADVANCE_TOAST'
+          ),
+          duration: 6000,
+          position: 'bottom',
+          color: 'success',
+          buttons: [
+            {
+              text: linked
+                ? this.translate.instant('REQUESTS.ADVANCE_SETTLEMENT.OPEN_ADVANCE_BTN', {
+                    number: linked.advanceNumber
+                  })
+                : this.translate.instant('REQUESTS.ADVANCE_SETTLEMENT.CREATE_ADVANCE_BTN'),
+              handler: () => {
+                if (linked) {
+                  this.financesNav.jumpTo({
+                    subtab: 'ADVANCES',
+                    year: linked.year,
+                    targetId: linked.id,
+                    openEditor: true
+                  });
+                } else {
+                  this.financesNav.jumpToCreateAdvanceFromRequest(updated);
+                }
+              }
+            }
+          ]
+        });
+        await toast.present();
+      } else {
+        await this.showToast('REQUESTS.MANAGE_PANEL.STATUS_UPDATED', 'success');
+      }
     } catch (err: any) {
       this.showToast(err.message || 'Error updating status', 'danger');
     }

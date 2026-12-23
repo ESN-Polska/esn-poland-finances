@@ -153,6 +153,24 @@
           {{ 'REQUESTS.STATUSES.PAID' | translate }}
         </ion-button>
 
+        <!-- Create or Open Linked Advance Entry in Finances -->
+        <ion-button
+          *ngIf="canCreateAdvanceEntry"
+          fill="outline"
+          color="primary"
+          size="default"
+          class="decision-btn"
+          [disabled]="isUpdatingStatus"
+          (click)="linkedAdvance ? openLinkedAdvance() : createAdvanceFromRequest()"
+        >
+          <ion-icon slot="start" name="wallet-outline"></ion-icon>
+          {{
+            linkedAdvance
+              ? ('REQUESTS.ADVANCE_SETTLEMENT.OPEN_ADVANCE_BTN' | translate:{ number: linkedAdvance.advanceNumber })
+              : ('REQUESTS.ADVANCE_SETTLEMENT.CREATE_ADVANCE_BTN' | translate)
+          }}
+        </ion-button>
+
         <!-- Reject -->
         <ion-button
           *ngIf="request.status !== 'PAID' && request.status !== 'REJECTED'"
