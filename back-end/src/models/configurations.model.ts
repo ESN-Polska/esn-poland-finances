@@ -304,15 +304,305 @@ export const DEFAULT_FINANCES_CONFIGURATIONS: FinancialModuleConfigurations = {
   closedYears: {}
 };
 
+export type FieldPresetVisibility = 'PUBLIC' | 'RESTRICTED';
+
+export const MAX_FIELD_PRESETS_PER_LIST = 200;
+export const FIELD_PRESET_LABEL_MAX_LENGTH = 100;
+
+export interface FieldPresetOption {
+  id: string;
+  /** Localized display/stored name (PL / EN; at least one non-empty, each <= 100 chars) */
+  label: LocalizedText;
+  /** Whether this option is active and shown in dropdowns */
+  enabled: boolean;
+  /** PUBLIC = signed-in users + guests (when unlocked); RESTRICTED = rolePatterns OR usernames */
+  visibility: FieldPresetVisibility;
+  /** ESN Accounts role patterns (wildcard * supported), matched against extendedRoles/roles */
+  rolePatterns?: string[];
+  /** ESN Accounts handles (preferredUsername / nickname, lowercase) */
+  usernames?: string[];
+}
+
+export interface FieldPresetLabelEntry {
+  id: string;
+  label: LocalizedText;
+}
+
 export interface RequestsModuleConfigurations {
   maxDocumentsPerRequest: number;
   maxFinancialAmount: number;
+  /** Full preset definitions with access rules (persisted in DB; redacted from unauthorized responses) */
+  positionPresets?: FieldPresetOption[];
+  sourceOfFundingPresets?: FieldPresetOption[];
+  /** Computed response-only fields (never persisted to DB) */
+  availablePositionPresets?: FieldPresetLabelEntry[];
+  availableSourceOfFundingPresets?: FieldPresetLabelEntry[];
+  guestInvitePositionPresets?: FieldPresetLabelEntry[];
+  guestInviteSourceOfFundingPresets?: FieldPresetLabelEntry[];
+  /** All defined preset labels (including restricted & hidden) for reviewers/admins/exports */
+  allPositionPresetLabels?: FieldPresetLabelEntry[];
+  allSourceOfFundingPresetLabels?: FieldPresetLabelEntry[];
 }
 
 export const DEFAULT_REQUESTS_CONFIGURATIONS: RequestsModuleConfigurations = {
   maxDocumentsPerRequest: 30,
   maxFinancialAmount: 10000000
 };
+
+export const COMPUTED_REQUESTS_CONFIG_FIELDS = [
+  'availablePositionPresets',
+  'availableSourceOfFundingPresets',
+  'guestInvitePositionPresets',
+  'guestInviteSourceOfFundingPresets',
+  'allPositionPresetLabels',
+  'allSourceOfFundingPresetLabels'
+] as const;
+
+export function stripComputedRequestsConfigFields(
+  requestsConfig?: RequestsModuleConfigurations | Record<string, any> | null
+): void {
+  if (!requestsConfig || typeof requestsConfig !== 'object') return;
+  for (const key of COMPUTED_REQUESTS_CONFIG_FIELDS) {
+    delete (requestsConfig as any)[key];
+  }
+}
+
+export function cleanLocalizedPresetLabel(raw: any): LocalizedText {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    return { pl: trimmed, en: '' };
+  }
+  return {
+    pl: typeof raw?.pl === 'string' ? raw.pl.trim() : '',
+    en: typeof raw?.en === 'string' ? raw.en.trim() : ''
+  };
+}
+
+export function resolveFieldPresetLabel(
+  label: LocalizedText | string | undefined | null,
+  lang: string = 'pl'
+): string {
+  if (!label) return '';
+  if (typeof label === 'string') return label.trim();
+  const pl = typeof label.pl === 'string' ? label.pl.trim() : '';
+  const en = typeof label.en === 'string' ? label.en.trim() : '';
+  return String(lang || 'pl').toLowerCase().startsWith('en') ? (en || pl) : (pl || en);
+}
+
+export function cleanFieldPresetOption(raw: any): FieldPresetOption {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const id = typeof src.id === 'string' ? src.id.trim() : '';
+  const label = cleanLocalizedPresetLabel(src.label);
+  const enabled = src.enabled !== undefined ? Boolean(src.enabled) : true;
+  const visibility: FieldPresetVisibility = src.visibility === 'RESTRICTED' ? 'RESTRICTED' : 'PUBLIC';
+
+  const rawRoles = Array.isArray(src.rolePatterns) ? src.rolePatterns : [];
+  const rolePatterns: string[] = [];
+  const seenRoles = new Set<string>();
+  for (const entry of rawRoles) {
+    const val = String(entry ?? '').trim();
+    if (!val) continue;
+    const key = val.toLowerCase();
+    if (!seenRoles.has(key)) {
+      seenRoles.add(key);
+      rolePatterns.push(val);
+    }
+  }
+
+  const rawUsers = Array.isArray(src.usernames) ? src.usernames : [];
+  const usernames: string[] = [];
+  const seenUsers = new Set<string>();
+  for (const entry of rawUsers) {
+    const val = String(entry ?? '').trim().toLowerCase().replace(/^@+/, '');
+    if (!val) continue;
+    if (!seenUsers.has(val)) {
+      seenUsers.add(val);
+      usernames.push(val);
+    }
+  }
+
+  const out: FieldPresetOption = { id, label, enabled, visibility };
+  if (visibility === 'RESTRICTED') {
+    out.rolePatterns = rolePatterns;
+    out.usernames = usernames;
+  } else {
+    if (rolePatterns.length) out.rolePatterns = rolePatterns;
+    if (usernames.length) out.usernames = usernames;
+  }
+  return out;
+}
+
+function matchesPresetRolePattern(roles: string[], pattern: string): boolean {
+  const normalizedPattern = String(pattern || '').toLowerCase().trim().replace(/\*+/g, '*');
+  if (!normalizedPattern) return false;
+  const regex = new RegExp(`^${normalizedPattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
+  return roles.some(userRole => regex.test(String(userRole || '').toLowerCase().trim()));
+}
+
+export interface FieldPresetMatchUser {
+  isGuest?: boolean;
+  roles?: string[];
+  extendedRoles?: string[];
+  preferredUsername?: string;
+  nickname?: string;
+}
+
+export function matchesFieldPreset(
+  user: FieldPresetMatchUser | null | undefined,
+  preset: FieldPresetOption
+): boolean {
+  if (!preset || !preset.enabled) return false;
+  if (preset.visibility === 'PUBLIC') return true;
+  if (!user || user.isGuest) return false;
+
+  const userRoles =
+    Array.isArray(user.extendedRoles) && user.extendedRoles.length > 0
+      ? user.extendedRoles
+      : Array.isArray(user.roles)
+        ? user.roles
+        : [];
+  const rolePatterns = Array.isArray(preset.rolePatterns) ? preset.rolePatterns : [];
+  if (rolePatterns.some(pattern => matchesPresetRolePattern(userRoles, pattern))) {
+    return true;
+  }
+
+  const usernames = Array.isArray(preset.usernames) ? preset.usernames : [];
+  if (usernames.length > 0) {
+    const normalizedSet = new Set(usernames.map(u => String(u || '').trim().toLowerCase().replace(/^@+/, '')).filter(Boolean));
+    const pref = String(user.preferredUsername || '').trim().toLowerCase();
+    const nick = String(user.nickname || '').trim().toLowerCase();
+    if ((pref && normalizedSet.has(pref)) || (nick && normalizedSet.has(nick))) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function dedupeFieldPresetEntries(items: any[]): FieldPresetLabelEntry[] {
+  const result: FieldPresetLabelEntry[] = [];
+  const seenIds = new Set<string>();
+  const seenLabels = new Set<string>();
+  for (const raw of items || []) {
+    if (!raw || typeof raw !== 'object') continue;
+    const isEntry = 'label' in raw && typeof raw.label === 'object';
+    const id = isEntry && typeof raw.id === 'string' ? raw.id.trim() : '';
+    const label = cleanLocalizedPresetLabel(isEntry ? raw.label : raw);
+    if (!label.pl && !label.en) continue;
+    if (id) {
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
+      result.push({ id, label });
+    } else {
+      const key = `${label.pl.toLowerCase()}|${label.en.toLowerCase()}`;
+      if (seenLabels.has(key)) continue;
+      seenLabels.add(key);
+      result.push({ id: '', label });
+    }
+  }
+  return result;
+}
+
+export function resolveFieldPresetEntries(
+  presets: FieldPresetOption[] | undefined | null,
+  user: FieldPresetMatchUser | null | undefined,
+  extraIncludeIds?: string[]
+): FieldPresetLabelEntry[] {
+  if (!Array.isArray(presets) || presets.length === 0) return [];
+  const extraSet = new Set((extraIncludeIds || []).map(id => String(id || '').trim()).filter(Boolean));
+  const matched = presets
+    .filter(preset => preset && (matchesFieldPreset(user, preset) || (preset.id && extraSet.has(preset.id))))
+    .map(preset => ({ id: preset.id, label: preset.label }));
+  return dedupeFieldPresetEntries(matched);
+}
+
+export function resolveActivePresetEntries(
+  presets: FieldPresetOption[] | undefined | null
+): FieldPresetLabelEntry[] {
+  if (!Array.isArray(presets) || presets.length === 0) return [];
+  const active = presets
+    .filter(preset => preset && preset.enabled)
+    .map(preset => ({ id: preset.id, label: preset.label }));
+  return dedupeFieldPresetEntries(active);
+}
+
+export function resolveAllPresetEntries(
+  presets: FieldPresetOption[] | undefined | null
+): FieldPresetLabelEntry[] {
+  if (!Array.isArray(presets) || presets.length === 0) return [];
+  return dedupeFieldPresetEntries(
+    presets.filter(Boolean).map(preset => ({ id: preset.id, label: preset.label }))
+  );
+}
+
+export function resolvePresetDisplayText(
+  entries: FieldPresetLabelEntry[] | undefined | null,
+  presetId: string | undefined | null,
+  fallbackText: string | undefined | null,
+  lang: string = 'pl'
+): string {
+  const list = Array.isArray(entries) ? entries : [];
+  const cleanId = String(presetId || '').trim();
+  if (cleanId) {
+    const byId = list.find(e => e && e.id === cleanId);
+    if (byId) {
+      return resolveFieldPresetLabel(byId.label, lang);
+    }
+  }
+  const fallback = String(fallbackText || '').trim();
+  if (fallback) {
+    const byLabel = list.find(e => e && matchesLocalizedPresetLabel(fallback, e.label));
+    if (byLabel) {
+      return resolveFieldPresetLabel(byLabel.label, lang);
+    }
+  }
+  return fallback;
+}
+
+function dedupeLocalizedPresetLabels(items: LocalizedText[]): LocalizedText[] {
+  const result: LocalizedText[] = [];
+  const seen = new Set<string>();
+  for (const raw of items) {
+    const label = cleanLocalizedPresetLabel(raw);
+    if (!label.pl && !label.en) continue;
+    const key = `${label.pl.toLowerCase()}|${label.en.toLowerCase()}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(label);
+    }
+  }
+  return result;
+}
+
+export function resolveFieldPresetLabels(
+  presets: FieldPresetOption[] | undefined | null,
+  user: FieldPresetMatchUser | null | undefined
+): LocalizedText[] {
+  return dedupeLocalizedPresetLabels(resolveFieldPresetEntries(presets, user).map(e => e.label));
+}
+
+export function resolveActivePresetLabels(
+  presets: FieldPresetOption[] | undefined | null
+): LocalizedText[] {
+  return dedupeLocalizedPresetLabels(resolveActivePresetEntries(presets).map(e => e.label));
+}
+
+export function resolveAllPresetLabels(
+  presets: FieldPresetOption[] | undefined | null
+): LocalizedText[] {
+  return dedupeLocalizedPresetLabels(resolveAllPresetEntries(presets).map(e => e.label));
+}
+
+export function matchesLocalizedPresetLabel(
+  rawValue: string | undefined | null,
+  label: LocalizedText | undefined | null
+): boolean {
+  const normalized = String(rawValue || '').trim().toLowerCase();
+  if (!normalized || !label) return false;
+  const pl = typeof label.pl === 'string' ? label.pl.trim().toLowerCase() : '';
+  const en = typeof label.en === 'string' ? label.en.trim().toLowerCase() : '';
+  return (Boolean(pl) && normalized === pl) || (Boolean(en) && normalized === en);
+}
 
 export type CsvDelimiter = ';' | ',' | '\t';
 export type CsvDateFormat = 'YYYY-MM-DD' | 'DD.MM.YYYY' | 'DD/MM/YYYY';
@@ -621,8 +911,10 @@ export interface GuestInvitation {
   guestEmail: string;
   purpose: string;
   position?: string;
+  positionPresetId?: string;
   allowedRequestTypes?: FinancialRequestType[];
   defaultSourceOfFunding?: string;
+  defaultSourceOfFundingPresetId?: string;
   maxAmount?: number;
   instructions?: LocalizedText;
   createdAt: string;
@@ -1223,6 +1515,46 @@ export class Configurations extends Resource {
         DEFAULT_REQUESTS_CONFIGURATIONS.maxFinancialAmount
       )
     };
+    if (Array.isArray(x.requestsConfig?.positionPresets)) {
+      this.requestsConfig.positionPresets = x.requestsConfig.positionPresets.map((item: any) =>
+        cleanFieldPresetOption(item)
+      );
+    }
+    if (Array.isArray(x.requestsConfig?.sourceOfFundingPresets)) {
+      this.requestsConfig.sourceOfFundingPresets = x.requestsConfig.sourceOfFundingPresets.map((item: any) =>
+        cleanFieldPresetOption(item)
+      );
+    }
+    if (Array.isArray(x.requestsConfig?.availablePositionPresets)) {
+      this.requestsConfig.availablePositionPresets = dedupeFieldPresetEntries(
+        x.requestsConfig.availablePositionPresets
+      );
+    }
+    if (Array.isArray(x.requestsConfig?.availableSourceOfFundingPresets)) {
+      this.requestsConfig.availableSourceOfFundingPresets = dedupeFieldPresetEntries(
+        x.requestsConfig.availableSourceOfFundingPresets
+      );
+    }
+    if (Array.isArray(x.requestsConfig?.guestInvitePositionPresets)) {
+      this.requestsConfig.guestInvitePositionPresets = dedupeFieldPresetEntries(
+        x.requestsConfig.guestInvitePositionPresets
+      );
+    }
+    if (Array.isArray(x.requestsConfig?.guestInviteSourceOfFundingPresets)) {
+      this.requestsConfig.guestInviteSourceOfFundingPresets = dedupeFieldPresetEntries(
+        x.requestsConfig.guestInviteSourceOfFundingPresets
+      );
+    }
+    if (Array.isArray(x.requestsConfig?.allPositionPresetLabels)) {
+      this.requestsConfig.allPositionPresetLabels = dedupeFieldPresetEntries(
+        x.requestsConfig.allPositionPresetLabels
+      );
+    }
+    if (Array.isArray(x.requestsConfig?.allSourceOfFundingPresetLabels)) {
+      this.requestsConfig.allSourceOfFundingPresetLabels = dedupeFieldPresetEntries(
+        x.requestsConfig.allSourceOfFundingPresetLabels
+      );
+    }
 
     this.financesConfig = {
       budgetExecutionCalculationMode: x.financesConfig?.budgetExecutionCalculationMode === 'GROSS' ? 'GROSS' : 'NET',
@@ -1374,9 +1706,12 @@ export class Configurations extends Resource {
       guestName: this.clean(inv.guestName, String),
       guestEmail: this.clean(inv.guestEmail, String),
       purpose: this.clean(inv.purpose, String),
-      position: this.clean(inv.position, String),
+      position: this.clean(inv.position, String)?.trim().slice(0, FIELD_PRESET_LABEL_MAX_LENGTH) || undefined,
+      positionPresetId: this.clean(inv.positionPresetId, String)?.trim().slice(0, 100) || undefined,
       allowedRequestTypes: this.cleanArray(inv.allowedRequestTypes, String) as FinancialRequestType[],
-      defaultSourceOfFunding: this.clean(inv.defaultSourceOfFunding, String),
+      defaultSourceOfFunding:
+        this.clean(inv.defaultSourceOfFunding, String)?.trim().slice(0, FIELD_PRESET_LABEL_MAX_LENGTH) || undefined,
+      defaultSourceOfFundingPresetId: this.clean(inv.defaultSourceOfFundingPresetId, String)?.trim().slice(0, 100) || undefined,
       maxAmount:
         inv.maxAmount !== undefined && inv.maxAmount !== null && inv.maxAmount !== ''
           ? Number(inv.maxAmount)
@@ -1680,6 +2015,51 @@ export class Configurations extends Resource {
       ) {
         errors.push('requestsConfig.maxFinancialAmount');
       }
+
+      const validatePresetList = (list: FieldPresetOption[] | undefined, fieldPath: string) => {
+        if (list === undefined) return;
+        if (!Array.isArray(list)) {
+          errors.push(fieldPath);
+          return;
+        }
+        if (list.length > MAX_FIELD_PRESETS_PER_LIST) {
+          errors.push(fieldPath);
+          return;
+        }
+        const seenIds = new Set<string>();
+        for (const preset of list) {
+          if (!preset || typeof preset !== 'object') {
+            errors.push(fieldPath);
+            continue;
+          }
+          if (!preset.id || typeof preset.id !== 'string' || !preset.id.trim() || seenIds.has(preset.id.trim())) {
+            errors.push(`${fieldPath}.id`);
+          } else {
+            seenIds.add(preset.id.trim());
+          }
+          const pl = typeof preset.label?.pl === 'string' ? preset.label.pl.trim() : '';
+          const en = typeof preset.label?.en === 'string' ? preset.label.en.trim() : '';
+          if ((!pl && !en) || pl.length > FIELD_PRESET_LABEL_MAX_LENGTH || en.length > FIELD_PRESET_LABEL_MAX_LENGTH) {
+            errors.push(`${fieldPath}.label`);
+          }
+          if (preset.visibility !== 'PUBLIC' && preset.visibility !== 'RESTRICTED') {
+            errors.push(`${fieldPath}.visibility`);
+          }
+          const rolePatterns = Array.isArray(preset.rolePatterns) ? preset.rolePatterns : [];
+          const usernames = Array.isArray(preset.usernames) ? preset.usernames : [];
+          if (preset.visibility === 'RESTRICTED' && rolePatterns.length === 0 && usernames.length === 0) {
+            errors.push(`${fieldPath}.rules`);
+          }
+          for (const rp of rolePatterns) {
+            if (!rp || !VALID_SECTION_ROLE_PATTERN.test(rp)) {
+              errors.push(`${fieldPath}.rolePatterns`);
+            }
+          }
+        }
+      };
+
+      validatePresetList(this.requestsConfig.positionPresets, 'requestsConfig.positionPresets');
+      validatePresetList(this.requestsConfig.sourceOfFundingPresets, 'requestsConfig.sourceOfFundingPresets');
     }
 
     if (this.financesConfig?.firstYear !== undefined) {

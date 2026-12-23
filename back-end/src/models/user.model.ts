@@ -344,8 +344,12 @@ export class User extends Resource {
   guestPurpose?: string;
   /** Optional prefilled position for the guest */
   guestPosition?: string;
+  /** Optional preset ID for the guest's prefilled position */
+  guestPositionPresetId?: string;
   /** Optional prefilled default source of funding for the guest */
   guestDefaultSourceOfFunding?: string;
+  /** Optional preset ID for the guest's prefilled source of funding */
+  guestDefaultSourceOfFundingPresetId?: string;
   /** Allowed request types for this guest */
   guestAllowedRequestTypes?: string[];
   /** Optional reimbursement amount limit for this guest */
@@ -583,7 +587,10 @@ export class User extends Resource {
     this.guestInvitationId = this.clean(x.guestInvitationId, String);
     this.guestPurpose = this.clean(x.guestPurpose, String);
     this.guestPosition = this.clean(x.guestPosition, String);
+    this.guestPositionPresetId = this.clean(x.guestPositionPresetId, String)?.trim().slice(0, 100) || undefined;
     this.guestDefaultSourceOfFunding = this.clean(x.guestDefaultSourceOfFunding, String);
+    this.guestDefaultSourceOfFundingPresetId =
+      this.clean(x.guestDefaultSourceOfFundingPresetId, String)?.trim().slice(0, 100) || undefined;
     this.guestAllowedRequestTypes = this.cleanArray(x.guestAllowedRequestTypes, String);
     this.guestMaxAmount =
       x.guestMaxAmount !== undefined && x.guestMaxAmount !== null && x.guestMaxAmount !== ''

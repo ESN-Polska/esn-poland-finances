@@ -8,8 +8,12 @@ import {
   Configurations,
   EmailTemplates,
   EmailTemplateTypes,
+  FIELD_PRESET_LABEL_MAX_LENGTH,
+  FieldPresetOption,
   formatSenderName,
-  isGuestInvitationExpired
+  GuestInvitation,
+  isGuestInvitationExpired,
+  matchesFieldPreset
 } from '../models/configurations.model';
 import { resolveUserNotificationEmail, User } from '../models/user.model';
 import { isEmailInBlockList } from './sesNotifications';
@@ -356,11 +360,13 @@ class RequestsHandler extends ResourceController {
 
     const previewRequest = new FinancialRequest(body);
     if (user.isGuest) {
-      await this.assertActiveGuestSubmission(user, previewRequest, true);
+      const invitation = await this.assertActiveGuestSubmission(user, previewRequest, true);
+      this.enforceGuestLockedFields(body, invitation);
       if (status === 'DRAFT') {
         await this.assertGuestDraftLimit(user);
       }
     }
+    await this.assertAllowedPresetIds(user, body, null);
 
     let sequenceNumber: number | undefined;
     let requestId: string;
@@ -622,7 +628,12 @@ class RequestsHandler extends ResourceController {
         ...updates
       });
       const isNewDraftSubmission = existing.status === 'DRAFT' && updatedStatus === 'SUBMITTED';
-      await this.assertActiveGuestSubmission(user, guestPreview, isNewDraftSubmission);
+      const invitation = await this.assertActiveGuestSubmission(user, guestPreview, isNewDraftSubmission);
+      this.enforceGuestLockedFields(updates, invitation);
+    }
+
+    if (canManage || !isAuthorizedPayout) {
+      await this.assertAllowedPresetIds(user, updates, existing);
     }
 
     let targetRequestId = existing.requestId;
@@ -1048,11 +1059,76 @@ class RequestsHandler extends ResourceController {
     }
   }
 
+  private async assertAllowedPresetIds(
+    user: User,
+    payload: Record<string, any>,
+    existing: FinancialRequest | null
+  ): Promise<void> {
+    const posIdRaw = payload?.positionPresetId;
+    const fundIdRaw = payload?.sourceOfFundingPresetId;
+    const posId = typeof posIdRaw === 'string' ? posIdRaw.trim() : '';
+    const fundId = typeof fundIdRaw === 'string' ? fundIdRaw.trim() : '';
+    if (!posId && !fundId) return;
+
+    const configs = await this.getConfigurations();
+    const checkOne = (
+      kind: 'position' | 'sourceOfFunding',
+      incomingId: string,
+      existingId: string | undefined,
+      presets: FieldPresetOption[] | undefined,
+      guestLockedId: string | undefined
+    ) => {
+      if (!incomingId) return;
+      if (existingId && incomingId === existingId.trim()) return;
+      if (user.isGuest && guestLockedId && incomingId === guestLockedId.trim()) return;
+      const preset = (presets || []).find(p => p && p.id === incomingId);
+      if (!preset) return;
+      if (!matchesFieldPreset(user, preset)) {
+        this.returnStatusCode = 403;
+        throw new HandledError(`Forbidden: ${kind} preset is not available for this user`);
+      }
+    };
+
+    checkOne(
+      'position',
+      posId,
+      existing?.positionPresetId,
+      configs?.requestsConfig?.positionPresets,
+      user.guestPositionPresetId
+    );
+    checkOne(
+      'sourceOfFunding',
+      fundId,
+      existing?.sourceOfFundingPresetId,
+      configs?.requestsConfig?.sourceOfFundingPresets,
+      user.guestDefaultSourceOfFundingPresetId
+    );
+  }
+
+  private enforceGuestLockedFields(
+    target: Record<string, any>,
+    invitation: GuestInvitation
+  ): void {
+    const lockedPos = String(invitation.position || '').trim().slice(0, FIELD_PRESET_LABEL_MAX_LENGTH);
+    const lockedPosPresetId = String(invitation.positionPresetId || '').trim().slice(0, 100);
+    if (lockedPos || lockedPosPresetId) {
+      target.position = lockedPos || target.position || '';
+      target.positionPresetId = lockedPosPresetId || undefined;
+    }
+
+    const lockedFund = String(invitation.defaultSourceOfFunding || '').trim().slice(0, FIELD_PRESET_LABEL_MAX_LENGTH);
+    const lockedFundPresetId = String(invitation.defaultSourceOfFundingPresetId || '').trim().slice(0, 100);
+    if (lockedFund || lockedFundPresetId) {
+      target.sourceOfFunding = lockedFund || target.sourceOfFunding || '';
+      target.sourceOfFundingPresetId = lockedFundPresetId || undefined;
+    }
+  }
+
   private async assertActiveGuestSubmission(
     user: User,
     requestPreview: FinancialRequest,
     enforceSingleUse: boolean
-  ): Promise<void> {
+  ): Promise<GuestInvitation> {
     const configs = await this.getConfigurations();
     if (!configs.guestAccessEnabled) {
       throw new HandledError('Guest access is currently disabled');
@@ -1098,6 +1174,8 @@ class RequestsHandler extends ResourceController {
         throw new HandledError(`Total gross amount exceeds guest limit of ${maxAmount} PLN`);
       }
     }
+
+    return invitation;
   }
 
   private async assertGuestDraftLimit(user: User): Promise<void> {

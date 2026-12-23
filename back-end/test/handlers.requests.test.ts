@@ -575,3 +575,129 @@ test('[REG-05 / REM-04 / REM-10] Legacy receipts/ preserved on PATCH, PAYOUTS ca
     env.restore();
   }
 });
+
+test('POST / PATCH /requests enforces preset visibility rules for newly chosen preset IDs', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    env.seedTable(TEST_TABLES.configurations, [
+      {
+        PK: '1',
+        updatedAt: '2026-06-01T10:00:00.000Z',
+        guestAccessEnabled: true,
+        requestsConfig: {
+          maxDocumentsPerRequest: 30,
+          maxFinancialAmount: 10000000,
+          positionPresets: [
+            {
+              id: 'pos-public',
+              label: { pl: 'Członek', en: 'Member' },
+              enabled: true,
+              visibility: 'PUBLIC'
+            }
+          ],
+          sourceOfFundingPresets: [
+            {
+              id: 'fund-restricted',
+              label: { pl: 'Fundusz ZK', en: 'NB Fund' },
+              enabled: true,
+              visibility: 'RESTRICTED',
+              rolePatterns: ['PL:country-treasurer'],
+              usernames: []
+            }
+          ]
+        },
+        guestInvitations: [
+          {
+            id: 'inv-locked',
+            guestName: 'Locked Guest',
+            guestEmail: 'locked@example.com',
+            purpose: 'Event',
+            defaultSourceOfFunding: 'Fundusz ZK',
+            defaultSourceOfFundingPresetId: 'fund-restricted',
+            allowedRequestTypes: ['INVOICE_REIMBURSEMENT'],
+            status: 'ACTIVE',
+            isMultiUse: true,
+            createdAt: '2026-06-01T10:00:00.000Z',
+            expiresAt: '2099-01-01T00:00:00.000Z',
+            createdBy: 'admin-1'
+          }
+        ]
+      }
+    ]);
+    env.seedTable(TEST_TABLES.users, [
+      {
+        userId: 'regular-user',
+        email: 'regular@esn.pl',
+        firstName: 'Regular',
+        lastName: 'User',
+        roles: ['section-active_member'],
+        extendedRoles: ['PL-WAR-SGH:section-active_member']
+      },
+      {
+        userId: 'guest-locked',
+        email: 'locked@example.com',
+        firstName: 'Locked',
+        lastName: 'Guest',
+        isGuest: true,
+        guestInvitationId: 'inv-locked',
+        guestDefaultSourceOfFunding: 'Fundusz ZK',
+        guestDefaultSourceOfFundingPresetId: 'fund-restricted',
+        guestAllowedRequestTypes: ['INVOICE_REIMBURSEMENT'],
+        roles: ['GUEST']
+      }
+    ]);
+
+    // Regular user trying to spoof RESTRICTED funding preset ID gets 403
+    const spoofed = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: { userId: 'regular-user', email: 'regular@esn.pl' },
+        body: {
+          requestType: 'INVOICE_REIMBURSEMENT',
+          currency: 'PLN',
+          status: 'DRAFT',
+          position: 'Członek',
+          positionPresetId: 'pos-public',
+          sourceOfFunding: 'Fundusz ZK',
+          sourceOfFundingPresetId: 'fund-restricted',
+          documents: []
+        }
+      })
+    );
+    assert.equal(spoofed.statusCode, 403);
+    assert.ok(String(spoofed.body.message || '').includes('sourceOfFunding preset'));
+
+    // Guest with that exact locked preset ID on their invitation succeeds,
+    // and spoofed sourceOfFunding / sourceOfFundingPresetId is overwritten with the locked invite value
+    const guestAllowed = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: {
+          userId: 'guest-locked',
+          email: 'locked@example.com',
+          isGuest: true,
+          guestInvitationId: 'inv-locked',
+          guestDefaultSourceOfFundingPresetId: 'fund-restricted'
+        },
+        body: {
+          requestType: 'INVOICE_REIMBURSEMENT',
+          currency: 'PLN',
+          status: 'DRAFT',
+          position: 'Trainer',
+          sourceOfFunding: 'SPOOFED FUNDING',
+          sourceOfFundingPresetId: 'pos-public',
+          documents: []
+        }
+      })
+    );
+    assert.ok(guestAllowed.statusCode === 200 || guestAllowed.statusCode === 201);
+    assert.equal(guestAllowed.body.sourceOfFunding, 'Fundusz ZK');
+    assert.equal(guestAllowed.body.sourceOfFundingPresetId, 'fund-restricted');
+  } finally {
+    env.restore();
+  }
+});

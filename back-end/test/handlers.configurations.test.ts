@@ -9,7 +9,16 @@ import {
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handler as configHandler } from '../src/handlers/configurations';
-import { AppPermission } from '../src/models/configurations.model';
+import {
+  AppPermission,
+  Configurations,
+  matchesFieldPreset,
+  matchesLocalizedPresetLabel,
+  resolveAllPresetEntries,
+  resolveAllPresetLabels,
+  resolveFieldPresetLabel,
+  resolvePresetDisplayText
+} from '../src/models/configurations.model';
 import { signAppJwt } from '../src/services/jwtAuth';
 import { hashGuestToken, verifyGuestTokenHash } from '../src/services/guestToken';
 
@@ -708,6 +717,322 @@ test('[REM-08 / Bonus S3] Guest invitation validates email & normalizes UTC expi
     );
     assert.equal(reactivateUsed.statusCode, 400);
     assert.ok(String(reactivateUsed.body.message || '').includes('reactivate'));
+  } finally {
+    env.restore();
+  }
+});
+
+test('predefined position and funding presets: matching, localization, validation, API redaction and PUT preservation', async () => {
+  // 1. Localization + cross-language fallback + label matching
+  assert.equal(resolveFieldPresetLabel({ pl: 'Skarbnik sekcji', en: 'Section Treasurer' }, 'pl'), 'Skarbnik sekcji');
+  assert.equal(resolveFieldPresetLabel({ pl: 'Skarbnik sekcji', en: 'Section Treasurer' }, 'en'), 'Section Treasurer');
+  assert.equal(resolveFieldPresetLabel({ pl: 'Tylko po polsku', en: '' }, 'en'), 'Tylko po polsku');
+  assert.equal(resolveFieldPresetLabel({ pl: '', en: 'English only' }, 'pl'), 'English only');
+  assert.equal(matchesLocalizedPresetLabel('  subkonto sekcji ', { pl: 'Subkonto sekcji', en: 'Section Subaccount' }), true);
+  assert.equal(matchesLocalizedPresetLabel('SECTION SUBACCOUNT', { pl: 'Subkonto sekcji', en: 'Section Subaccount' }), true);
+  assert.equal(matchesLocalizedPresetLabel('Inne źródło', { pl: 'Subkonto sekcji', en: 'Section Subaccount' }), false);
+  assert.equal(matchesLocalizedPresetLabel('', { pl: 'Subkonto sekcji', en: '' }), false);
+  assert.deepEqual(
+    resolveAllPresetLabels([
+      { id: '1', label: { pl: 'Publiczne', en: 'Public' }, enabled: true, visibility: 'PUBLIC' },
+      { id: '2', label: { pl: 'Tajne', en: 'Secret' }, enabled: false, visibility: 'RESTRICTED', rolePatterns: ['PL:country-*'] },
+      { id: '3', label: { pl: 'publiczne', en: 'public' }, enabled: true, visibility: 'PUBLIC' }
+    ]),
+    [
+      { pl: 'Publiczne', en: 'Public' },
+      { pl: 'Tajne', en: 'Secret' }
+    ]
+  );
+
+  // resolvePresetDisplayText: by ID (even after rename), fallback by PL/EN label, fallback to stored text when deleted
+  const currentEntries = resolveAllPresetEntries([
+    { id: 'pos-1', label: { pl: 'Nowa nazwa PL', en: 'New Name EN' }, enabled: true, visibility: 'PUBLIC' },
+    { id: 'fund-1', label: { pl: 'Subkonto sekcji', en: 'Section Subaccount' }, enabled: true, visibility: 'PUBLIC' }
+  ]);
+  assert.equal(resolvePresetDisplayText(currentEntries, 'pos-1', 'Stara nazwa', 'en'), 'New Name EN');
+  assert.equal(resolvePresetDisplayText(currentEntries, 'pos-1', 'Stara nazwa', 'pl'), 'Nowa nazwa PL');
+  assert.equal(resolvePresetDisplayText(currentEntries, undefined, 'Subkonto sekcji', 'en'), 'Section Subaccount');
+  assert.equal(resolvePresetDisplayText(currentEntries, 'deleted-id', 'Usunięta pozycja', 'en'), 'Usunięta pozycja');
+
+  // 2. Matching logic (OR, wildcard, case-insensitive handles, disabled, fail-closed)
+  assert.equal(
+    matchesFieldPreset(null, { id: 'p', label: { pl: 'A', en: '' }, enabled: true, visibility: 'PUBLIC' }),
+    true
+  );
+  assert.equal(
+    matchesFieldPreset({ isGuest: true }, { id: 'p', label: { pl: 'A', en: '' }, enabled: true, visibility: 'PUBLIC' }),
+    true
+  );
+  assert.equal(
+    matchesFieldPreset({ isGuest: true, roles: ['*:section-treasurer'] }, {
+      id: 'r',
+      label: { pl: 'R', en: '' },
+      enabled: true,
+      visibility: 'RESTRICTED',
+      rolePatterns: ['*:section-treasurer']
+    }),
+    false
+  );
+  assert.equal(
+    matchesFieldPreset({ extendedRoles: ['PL-WAR-SGH:section-treasurer'], preferredUsername: 'someone' }, {
+      id: 'r',
+      label: { pl: 'R', en: '' },
+      enabled: true,
+      visibility: 'RESTRICTED',
+      rolePatterns: ['*:section-treasurer'],
+      usernames: ['other.user']
+    }),
+    true
+  );
+  assert.equal(
+    matchesFieldPreset({ extendedRoles: [], preferredUsername: 'Anna.Nowak' }, {
+      id: 'r',
+      label: { pl: 'R', en: '' },
+      enabled: true,
+      visibility: 'RESTRICTED',
+      rolePatterns: ['PL:country-treasurer'],
+      usernames: ['anna.nowak']
+    }),
+    true
+  );
+  assert.equal(
+    matchesFieldPreset({ extendedRoles: ['PL:country-treasurer'] }, {
+      id: 'd',
+      label: { pl: 'Hidden', en: '' },
+      enabled: false,
+      visibility: 'PUBLIC'
+    }),
+    false
+  );
+  assert.equal(
+    matchesFieldPreset({ extendedRoles: ['PL:country-treasurer'] }, {
+      id: 'empty',
+      label: { pl: 'Empty', en: '' },
+      enabled: true,
+      visibility: 'RESTRICTED',
+      rolePatterns: [],
+      usernames: []
+    }),
+    false
+  );
+
+  // 3. Validation
+  const invalidCfg = new Configurations({
+    PK: '1',
+    guestInvitations: [
+      {
+        id: 'inv-long',
+        guestName: 'Long',
+        guestEmail: 'long@example.com',
+        purpose: 'Test',
+        position: 'P'.repeat(140),
+        defaultSourceOfFunding: 'F'.repeat(140),
+        createdAt: '2026-06-01T10:00:00.000Z',
+        expiresAt: '2099-01-01T00:00:00.000Z',
+        createdBy: 'admin-1',
+        status: 'ACTIVE'
+      }
+    ],
+    requestsConfig: {
+      maxDocumentsPerRequest: 30,
+      maxFinancialAmount: 10000000,
+      positionPresets: [
+        { id: 'v1', label: { pl: '', en: '' }, enabled: true, visibility: 'PUBLIC' },
+        { id: 'v2', label: { pl: 'A'.repeat(101), en: '' }, enabled: true, visibility: 'PUBLIC' },
+        { id: 'v3', label: { pl: 'Restricted', en: '' }, enabled: true, visibility: 'RESTRICTED', rolePatterns: [], usernames: [] },
+        { id: 'v4', label: { pl: 'BadRole', en: '' }, enabled: true, visibility: 'RESTRICTED', rolePatterns: ['bad role!'], usernames: [] }
+      ]
+    }
+  });
+  const errors = invalidCfg.validate();
+  assert.equal(invalidCfg.guestInvitations[0].position?.length, 100);
+  assert.equal(invalidCfg.guestInvitations[0].defaultSourceOfFunding?.length, 100);
+  assert.ok(errors.includes('requestsConfig.positionPresets.label'));
+  assert.ok(errors.includes('requestsConfig.positionPresets.rules'));
+  assert.ok(errors.includes('requestsConfig.positionPresets.rolePatterns'));
+
+  // 4. API privacy redaction + non-destructive PUT
+  const env = createMockAwsEnvironment();
+  try {
+    const positionPresets = [
+      { id: 'pos-pub', label: { pl: 'Członek', en: 'Member' }, enabled: true, visibility: 'PUBLIC' },
+      {
+        id: 'pos-sec',
+        label: { pl: 'Skarbnik sekcji', en: 'Section Treasurer' },
+        enabled: true,
+        visibility: 'RESTRICTED',
+        rolePatterns: ['*:section-treasurer'],
+        usernames: []
+      },
+      {
+        id: 'pos-user',
+        label: { pl: 'Specjalne', en: 'Special' },
+        enabled: true,
+        visibility: 'RESTRICTED',
+        rolePatterns: [],
+        usernames: ['plain.handle']
+      },
+      { id: 'pos-off', label: { pl: 'Ukryte', en: 'Hidden' }, enabled: false, visibility: 'PUBLIC' }
+    ];
+    const sourceOfFundingPresets = [
+      { id: 'fund-pub', label: { pl: 'Subkonto', en: 'Subaccount' }, enabled: true, visibility: 'PUBLIC' },
+      {
+        id: 'fund-secret',
+        label: { pl: 'Fundusz ZK', en: 'NB Fund' },
+        enabled: true,
+        visibility: 'RESTRICTED',
+        rolePatterns: ['PL:country-treasurer'],
+        usernames: ['secret.user']
+      }
+    ];
+    const cfg = seedStandardConfigs(env, {
+      requestsConfig: {
+        maxDocumentsPerRequest: 30,
+        maxFinancialAmount: 10000000,
+        positionPresets,
+        sourceOfFundingPresets
+      }
+    });
+
+    // Unauthenticated / public view
+    const publicRes = await invokeHttpHandler(configHandler, makeV2Event({ method: 'GET', path: '/configurations' }));
+    assert.equal(publicRes.statusCode, 200);
+    assert.equal(publicRes.body.requestsConfig.positionPresets, undefined);
+    assert.equal(publicRes.body.requestsConfig.sourceOfFundingPresets, undefined);
+    assert.equal(publicRes.body.requestsConfig.guestInvitePositionPresets, undefined);
+    assert.equal(publicRes.body.requestsConfig.allPositionPresetLabels, undefined);
+    assert.equal(publicRes.body.requestsConfig.allSourceOfFundingPresetLabels, undefined);
+    assert.deepEqual(publicRes.body.requestsConfig.availablePositionPresets, [
+      { id: 'pos-pub', label: { pl: 'Członek', en: 'Member' } }
+    ]);
+    assert.deepEqual(publicRes.body.requestsConfig.availableSourceOfFundingPresets, [
+      { id: 'fund-pub', label: { pl: 'Subkonto', en: 'Subaccount' } }
+    ]);
+
+    // Guest invited with a RESTRICTED funding preset ID receives ONLY that preset label (plus PUBLIC), without other RESTRICTED presets
+    // Also verify live refresh from invitation record even when the JWT predates the invite update
+    const cfgItem = env.tables.get(TEST_TABLES.configurations)!.get('1');
+    cfgItem.guestInvitations[0].defaultSourceOfFundingPresetId = 'fund-secret';
+    cfgItem.guestInvitations[0].defaultSourceOfFunding = 'Fundusz ZK';
+    env.tables.get(TEST_TABLES.users)!.set('guest-preset-1', {
+      userId: 'guest-preset-1',
+      isGuest: true,
+      guestInvitationId: 'inv-1',
+      roles: ['GUEST']
+    });
+    const guestJwt = await signAppJwt({
+      userId: 'guest-preset-1',
+      isGuest: true,
+      guestInvitationId: 'inv-1',
+      roles: ['GUEST']
+    });
+    const guestRes = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/configurations',
+        headers: { authorization: `Bearer ${guestJwt}` }
+      })
+    );
+    assert.equal(guestRes.statusCode, 200);
+    assert.equal(guestRes.body.requestsConfig.sourceOfFundingPresets, undefined);
+    assert.equal(guestRes.body.requestsConfig.allSourceOfFundingPresetLabels, undefined);
+    assert.deepEqual(guestRes.body.requestsConfig.availablePositionPresets, [
+      { id: 'pos-pub', label: { pl: 'Członek', en: 'Member' } }
+    ]);
+    assert.deepEqual(guestRes.body.requestsConfig.availableSourceOfFundingPresets, [
+      { id: 'fund-pub', label: { pl: 'Subkonto', en: 'Subaccount' } },
+      { id: 'fund-secret', label: { pl: 'Fundusz ZK', en: 'NB Fund' } }
+    ]);
+
+    // Plain signed-in user with REQUESTS.VIEW_ALL (role_viewer) gets allPositionPresetLabels and allSourceOfFundingPresetLabels (labels only) without rule arrays
+    const plainRes = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/configurations',
+        user: {
+          userId: 'plain-user',
+          preferredUsername: 'plain.handle',
+          extendedRoles: ['PL-WAR-SGH:section-treasurer']
+        }
+      })
+    );
+    assert.equal(plainRes.statusCode, 200);
+    assert.equal(plainRes.body.requestsConfig.positionPresets, undefined);
+    assert.equal(plainRes.body.requestsConfig.sourceOfFundingPresets, undefined);
+    assert.equal(plainRes.body.requestsConfig.guestInvitePositionPresets, undefined);
+    assert.equal(plainRes.body.requestsConfig.allPositionPresetLabels.length, 4);
+    assert.deepEqual(plainRes.body.requestsConfig.allSourceOfFundingPresetLabels, [
+      { id: 'fund-pub', label: { pl: 'Subkonto', en: 'Subaccount' } },
+      { id: 'fund-secret', label: { pl: 'Fundusz ZK', en: 'NB Fund' } }
+    ]);
+    assert.deepEqual(plainRes.body.requestsConfig.availablePositionPresets, [
+      { id: 'pos-pub', label: { pl: 'Członek', en: 'Member' } },
+      { id: 'pos-sec', label: { pl: 'Skarbnik sekcji', en: 'Section Treasurer' } },
+      { id: 'pos-user', label: { pl: 'Specjalne', en: 'Special' } }
+    ]);
+    assert.deepEqual(plainRes.body.requestsConfig.availableSourceOfFundingPresets, [
+      { id: 'fund-pub', label: { pl: 'Subkonto', en: 'Subaccount' } }
+    ]);
+
+    // Signed-in user WITHOUT REQUESTS.* / CONFIGURATIONS.REQUESTS (rules-user) does NOT get all*PresetLabels
+    const rulesOnlyView = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({ method: 'GET', path: '/configurations', user: { userId: 'rules-user' } })
+    );
+    assert.equal(rulesOnlyView.statusCode, 200);
+    assert.equal(rulesOnlyView.body.requestsConfig.allPositionPresetLabels, undefined);
+    assert.equal(rulesOnlyView.body.requestsConfig.allSourceOfFundingPresetLabels, undefined);
+
+    // Guests manager sees guestInvite* (all enabled) without raw rule arrays
+    const guestsMgrRes = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({ method: 'GET', path: '/configurations', user: { userId: 'guests-user' } })
+    );
+    assert.equal(guestsMgrRes.statusCode, 200);
+    assert.equal(guestsMgrRes.body.requestsConfig.positionPresets, undefined);
+    assert.equal(guestsMgrRes.body.requestsConfig.sourceOfFundingPresets, undefined);
+    assert.equal(guestsMgrRes.body.requestsConfig.guestInvitePositionPresets.length, 3);
+    assert.equal(guestsMgrRes.body.requestsConfig.guestInviteSourceOfFundingPresets.length, 2);
+
+    // Admin sees full rule definitions + computed views
+    const adminRes = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({ method: 'GET', path: '/configurations', user: { userId: 'admin-1' } })
+    );
+    assert.equal(adminRes.statusCode, 200);
+    assert.equal(adminRes.body.requestsConfig.positionPresets.length, 4);
+    assert.equal(adminRes.body.requestsConfig.sourceOfFundingPresets.length, 2);
+
+    // Non-REQUESTS editor updates rulesWarningText without wiping hidden presets or persisting computed fields
+    const rulesView = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({ method: 'GET', path: '/configurations', user: { userId: 'rules-user' } })
+    );
+    const putRules = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/configurations',
+        user: { userId: 'rules-user' },
+        body: {
+          ...rulesView.body,
+          updatedAt: cfg.updatedAt,
+          rulesWarningText: { pl: 'Nowy tekst', en: 'New text' }
+        }
+      })
+    );
+    assert.equal(putRules.statusCode, 200);
+    const stored = env.tables.get(TEST_TABLES.configurations)!.get('1');
+    assert.equal(stored.requestsConfig.positionPresets.length, 4);
+    assert.equal(stored.requestsConfig.sourceOfFundingPresets.length, 2);
+    assert.equal(stored.requestsConfig.availablePositionPresets, undefined);
+    assert.equal(stored.requestsConfig.availableSourceOfFundingPresets, undefined);
+    assert.equal(stored.requestsConfig.guestInvitePositionPresets, undefined);
+    assert.equal(stored.requestsConfig.guestInviteSourceOfFundingPresets, undefined);
+    assert.equal(stored.requestsConfig.allPositionPresetLabels, undefined);
+    assert.equal(stored.requestsConfig.allSourceOfFundingPresetLabels, undefined);
   } finally {
     env.restore();
   }

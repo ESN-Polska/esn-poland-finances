@@ -92,7 +92,9 @@ export class FinancialRequest extends Resource {
   guestPurpose?: string;
 
   position: string;
+  positionPresetId?: string;
   sourceOfFunding: string;
+  sourceOfFundingPresetId?: string;
   requestType: FinancialRequestType;
   status: RequestStatus;
 
@@ -175,7 +177,9 @@ export class FinancialRequest extends Resource {
     this.guestPurpose = this.clean(x.guestPurpose, String);
 
     this.position = this.clean(x.position, String)?.slice(0, 150);
+    this.positionPresetId = this.clean(x.positionPresetId, String)?.trim().slice(0, 100) || undefined;
     this.sourceOfFunding = this.clean(x.sourceOfFunding, String)?.slice(0, 150);
+    this.sourceOfFundingPresetId = this.clean(x.sourceOfFundingPresetId, String)?.trim().slice(0, 100) || undefined;
     this.requestType = this.clean(x.requestType, String, 'INVOICE_TO_PAY');
     this.status = this.clean(x.status, String, 'DRAFT');
 

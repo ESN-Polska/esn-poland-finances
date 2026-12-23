@@ -5,12 +5,17 @@ import {
   Configurations,
   DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER,
   EmailTemplates,
+  FIELD_PRESET_LABEL_MAX_LENGTH,
   FinancialRequestType,
   formatSenderName,
   GuestInvitation,
   isGuestInvitationExpired,
   isValidGuestEmail,
-  normalizeIsoUtcTimestamp
+  normalizeIsoUtcTimestamp,
+  resolveActivePresetEntries,
+  resolveAllPresetEntries,
+  resolveFieldPresetEntries,
+  stripComputedRequestsConfigFields
 } from '../models/configurations.model';
 import { resolveUserNotificationEmail, User } from '../models/user.model';
 import { verifyAppJwt } from '../services/jwtAuth';
@@ -132,6 +137,12 @@ class ConfigurationsRC extends ResourceController {
             );
             if (!isInviteActive) {
               guestAllowed = false;
+            } else if (invitation) {
+              candidateUser.guestPurpose = invitation.purpose;
+              candidateUser.guestPosition = invitation.position;
+              candidateUser.guestPositionPresetId = invitation.positionPresetId;
+              candidateUser.guestDefaultSourceOfFunding = invitation.defaultSourceOfFunding;
+              candidateUser.guestDefaultSourceOfFundingPresetId = invitation.defaultSourceOfFundingPresetId;
             }
           } else {
             if (Array.isArray(dbUser.roles)) {
@@ -200,6 +211,35 @@ class ConfigurationsRC extends ResourceController {
       user.isAuditor ||
       hasAnyFinancesReadPermission(user) ||
       user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES)
+    );
+  }
+
+  private canViewRequestPresetRules(user: User | null): boolean {
+    if (!user || user.isGuest) return false;
+    return (
+      user.isAdministrator ||
+      user.isManager ||
+      user.isAuditor ||
+      user.hasPermission(AppPermission.CONFIGURATIONS.REQUESTS)
+    );
+  }
+
+  private canViewGuestInvitePresets(user: User | null): boolean {
+    return this.canViewRequestPresetRules(user) || this.canViewGuestInvitations(user);
+  }
+
+  private canViewAllPresetLabels(user: User | null): boolean {
+    if (!user || user.isGuest) return false;
+    return Boolean(
+      user.isAdministrator ||
+        user.isManager ||
+        user.isAuditor ||
+        user.hasPermission(AppPermission.REQUESTS.VIEW_ALL) ||
+        user.hasPermission(AppPermission.REQUESTS.EXPORT) ||
+        user.hasPermission(AppPermission.REQUESTS.MANAGE) ||
+        user.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
+        user.hasPermission(AppPermission.REQUESTS.PARENT) ||
+        user.hasPermission(AppPermission.CONFIGURATIONS.REQUESTS)
     );
   }
 
@@ -312,6 +352,44 @@ class ConfigurationsRC extends ResourceController {
       delete incomingBody.financesConfig.ksefConfig;
     }
 
+    // Never persist computed preset projections, and preserve redacted/omitted preset rules.
+    if (incomingBody.requestsConfig && typeof incomingBody.requestsConfig === 'object') {
+      stripComputedRequestsConfigFields(incomingBody.requestsConfig);
+    }
+    if (!this.canViewRequestPresetRules(this.user)) {
+      if (prev.requestsConfig?.positionPresets !== undefined || prev.requestsConfig?.sourceOfFundingPresets !== undefined) {
+        const nextReqCfg: Record<string, any> =
+          incomingBody.requestsConfig && typeof incomingBody.requestsConfig === 'object'
+            ? { ...incomingBody.requestsConfig }
+            : toPlainObject(prev.requestsConfig || {});
+        stripComputedRequestsConfigFields(nextReqCfg);
+        if (prev.requestsConfig?.positionPresets !== undefined) {
+          nextReqCfg.positionPresets = toPlainObject(prev.requestsConfig.positionPresets);
+        } else {
+          delete nextReqCfg.positionPresets;
+        }
+        if (prev.requestsConfig?.sourceOfFundingPresets !== undefined) {
+          nextReqCfg.sourceOfFundingPresets = toPlainObject(prev.requestsConfig.sourceOfFundingPresets);
+        } else {
+          delete nextReqCfg.sourceOfFundingPresets;
+        }
+        incomingBody.requestsConfig = nextReqCfg;
+      } else if (incomingBody.requestsConfig && typeof incomingBody.requestsConfig === 'object') {
+        delete incomingBody.requestsConfig.positionPresets;
+        delete incomingBody.requestsConfig.sourceOfFundingPresets;
+      }
+    } else if (incomingBody.requestsConfig && typeof incomingBody.requestsConfig === 'object') {
+      if (incomingBody.requestsConfig.positionPresets === undefined && prev.requestsConfig?.positionPresets !== undefined) {
+        incomingBody.requestsConfig.positionPresets = toPlainObject(prev.requestsConfig.positionPresets);
+      }
+      if (
+        incomingBody.requestsConfig.sourceOfFundingPresets === undefined &&
+        prev.requestsConfig?.sourceOfFundingPresets !== undefined
+      ) {
+        incomingBody.requestsConfig.sourceOfFundingPresets = toPlainObject(prev.requestsConfig.sourceOfFundingPresets);
+      }
+    }
+
     return incomingBody;
   }
 
@@ -322,6 +400,16 @@ class ConfigurationsRC extends ResourceController {
     if (sanitized.financesConfig?.ksefConfig !== undefined) {
       delete sanitized.financesConfig.ksefConfig;
     }
+
+    const rawPosPresets = sanitized.requestsConfig?.positionPresets;
+    const rawFundPresets = sanitized.requestsConfig?.sourceOfFundingPresets;
+    const guestExtraPosIds = this.user?.isGuest && this.user.guestPositionPresetId ? [this.user.guestPositionPresetId] : [];
+    const guestExtraFundIds =
+      this.user?.isGuest && this.user.guestDefaultSourceOfFundingPresetId
+        ? [this.user.guestDefaultSourceOfFundingPresetId]
+        : [];
+    const availablePositionPresets = resolveFieldPresetEntries(rawPosPresets, this.user, guestExtraPosIds);
+    const availableSourceOfFundingPresets = resolveFieldPresetEntries(rawFundPresets, this.user, guestExtraFundIds);
 
     if (!this.user || this.user.isGuest) {
       const publicFields = [
@@ -358,8 +446,7 @@ class ConfigurationsRC extends ResourceController {
         'guestAccessAllowedRequestTypes',
         'guestAccessDefaultExpirationDays',
         'guestAccessInstructions',
-        'guestAccessRequirePurpose',
-        'requestsConfig'
+        'guestAccessRequirePurpose'
       ];
       const publicSubset: Record<string, any> = {};
       for (const field of publicFields) {
@@ -367,7 +454,41 @@ class ConfigurationsRC extends ResourceController {
           publicSubset[field] = sanitized[field];
         }
       }
+      if (sanitized.requestsConfig && typeof sanitized.requestsConfig === 'object') {
+        publicSubset.requestsConfig = {
+          maxDocumentsPerRequest: sanitized.requestsConfig.maxDocumentsPerRequest,
+          maxFinancialAmount: sanitized.requestsConfig.maxFinancialAmount,
+          availablePositionPresets,
+          availableSourceOfFundingPresets
+        };
+      }
       return publicSubset as Configurations;
+    }
+
+    if (sanitized.requestsConfig && typeof sanitized.requestsConfig === 'object') {
+      sanitized.requestsConfig = {
+        ...sanitized.requestsConfig,
+        availablePositionPresets,
+        availableSourceOfFundingPresets
+      };
+      if (this.canViewGuestInvitePresets(this.user)) {
+        sanitized.requestsConfig.guestInvitePositionPresets = resolveActivePresetEntries(rawPosPresets);
+        sanitized.requestsConfig.guestInviteSourceOfFundingPresets = resolveActivePresetEntries(rawFundPresets);
+      } else {
+        delete sanitized.requestsConfig.guestInvitePositionPresets;
+        delete sanitized.requestsConfig.guestInviteSourceOfFundingPresets;
+      }
+      if (this.canViewAllPresetLabels(this.user)) {
+        sanitized.requestsConfig.allPositionPresetLabels = resolveAllPresetEntries(rawPosPresets);
+        sanitized.requestsConfig.allSourceOfFundingPresetLabels = resolveAllPresetEntries(rawFundPresets);
+      } else {
+        delete sanitized.requestsConfig.allPositionPresetLabels;
+        delete sanitized.requestsConfig.allSourceOfFundingPresetLabels;
+      }
+      if (!this.canViewRequestPresetRules(this.user)) {
+        delete sanitized.requestsConfig.positionPresets;
+        delete sanitized.requestsConfig.sourceOfFundingPresets;
+      }
     }
 
     // Always strip server-side guest token hashes from any API response
@@ -451,6 +572,7 @@ class ConfigurationsRC extends ResourceController {
     }
 
     this.assertValidIncomingClosedYearS3Keys(newConfigurations, this.configurations);
+    stripComputedRequestsConfigFields(newConfigurations.requestsConfig);
 
     if (DDB_TABLES.configurations) {
       const putParams: any = {
@@ -980,12 +1102,18 @@ class ConfigurationsRC extends ResourceController {
       guestName,
       guestEmail,
       purpose,
-      position: payload.position ? String(payload.position).trim() : undefined,
+      position: payload.position
+        ? String(payload.position).trim().slice(0, FIELD_PRESET_LABEL_MAX_LENGTH)
+        : undefined,
+      positionPresetId: payload.positionPresetId ? String(payload.positionPresetId).trim().slice(0, 100) : undefined,
       allowedRequestTypes: Array.isArray(payload.allowedRequestTypes)
         ? (payload.allowedRequestTypes.map(String).filter(Boolean) as FinancialRequestType[])
         : [],
       defaultSourceOfFunding: payload.defaultSourceOfFunding
-        ? String(payload.defaultSourceOfFunding).trim()
+        ? String(payload.defaultSourceOfFunding).trim().slice(0, FIELD_PRESET_LABEL_MAX_LENGTH)
+        : undefined,
+      defaultSourceOfFundingPresetId: payload.defaultSourceOfFundingPresetId
+        ? String(payload.defaultSourceOfFundingPresetId).trim().slice(0, 100)
         : undefined,
       maxAmount:
         payload.maxAmount !== undefined && Number(payload.maxAmount) > 0

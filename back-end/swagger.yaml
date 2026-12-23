@@ -197,6 +197,45 @@ paths:
                   type: string
                 invitation:
                   type: object
+                  description: Partial guest invitation payload used with CREATE_GUEST_INVITATION
+                  properties:
+                    guestName:
+                      type: string
+                    guestEmail:
+                      type: string
+                      format: email
+                    purpose:
+                      type: string
+                    position:
+                      type: string
+                      maxLength: 100
+                    positionPresetId:
+                      type: string
+                      maxLength: 100
+                    allowedRequestTypes:
+                      type: array
+                      items:
+                        type: string
+                        enum:
+                          - INVOICE_TO_PAY
+                          - INVOICE_REIMBURSEMENT
+                          - ADVANCE_PAYMENT
+                          - DELEGATION_SETTLEMENT
+                    defaultSourceOfFunding:
+                      type: string
+                      maxLength: 100
+                    defaultSourceOfFundingPresetId:
+                      type: string
+                      maxLength: 100
+                    maxAmount:
+                      type: number
+                    instructions:
+                      $ref: '#/components/schemas/LocalizedText'
+                    expiresAt:
+                      type: string
+                      format: date-time
+                    isMultiUse:
+                      type: boolean
                 template:
                   type: string
                 subject:
@@ -262,6 +301,8 @@ paths:
           $ref: '#/components/responses/BadParameters'
         401:
           $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
 
   /requests/{id}:
     parameters:
@@ -288,7 +329,7 @@ paths:
           $ref: '#/components/responses/NotFound'
     patch:
       summary: Update a financial request
-      description: Modify an existing request. Allowed for creator when status is DRAFT or CHANGES_REQUESTED, or for managers/administrators with requests.manage permission.
+      description: Modify an existing request. Allowed for creator when status is DRAFT or CHANGES_REQUESTED, or for managers/administrators with requests.manage permission. Rejects newly assigned restricted/disabled preset IDs the caller cannot access (403); locked guest fields are enforced from the live invitation.
       tags: [Requests]
       security:
         - AuthFunction: []
@@ -358,7 +399,7 @@ paths:
           $ref: '#/components/responses/NotFound'
     patch:
       summary: Update a financial request by year and sequence number
-      description: Modify an existing request. Allowed for creator when status is DRAFT or CHANGES_REQUESTED, or for managers/administrators with requests.manage permission.
+      description: Modify an existing request. Allowed for creator when status is DRAFT or CHANGES_REQUESTED, or for managers/administrators with requests.manage permission. Rejects newly assigned restricted/disabled preset IDs the caller cannot access (403); locked guest fields are enforced from the live invitation.
       tags: [Requests]
       security:
         - AuthFunction: []
@@ -1675,6 +1716,51 @@ components:
           type: string
           example: Internetowy System Finansowy
 
+    FieldPresetLabelEntry:
+      type: object
+      description: Predefined field option identifier and localized label (without access rules)
+      required:
+        - id
+        - label
+      properties:
+        id:
+          type: string
+          example: preset_123
+        label:
+          $ref: '#/components/schemas/LocalizedText'
+
+    FieldPresetOption:
+      type: object
+      description: Predefined position or source of funding option with visibility rules
+      required:
+        - id
+        - label
+        - enabled
+        - visibility
+      properties:
+        id:
+          type: string
+          example: preset_123
+        label:
+          $ref: '#/components/schemas/LocalizedText'
+        enabled:
+          type: boolean
+          example: true
+        visibility:
+          type: string
+          enum: [PUBLIC, RESTRICTED]
+          example: RESTRICTED
+        rolePatterns:
+          type: array
+          items:
+            type: string
+          example: ['*:section-treasurer', 'PL:country-*']
+        usernames:
+          type: array
+          items:
+            type: string
+          example: ['jan.kowalski']
+
     HomeNotice:
       type: object
       description: Announcement notice banner configuration for Home page
@@ -1763,7 +1849,12 @@ components:
           example: National Assembly Keynote Travel
         position:
           type: string
+          maxLength: 100
           example: External Trainer
+        positionPresetId:
+          type: string
+          maxLength: 100
+          description: Optional ID of the predefined position preset
         allowedRequestTypes:
           type: array
           items:
@@ -1775,6 +1866,11 @@ components:
               - DELEGATION_SETTLEMENT
         defaultSourceOfFunding:
           type: string
+          maxLength: 100
+        defaultSourceOfFundingPresetId:
+          type: string
+          maxLength: 100
+          description: Optional ID of the predefined source of funding preset
         maxAmount:
           type: number
           example: 500
@@ -1931,6 +2027,52 @@ components:
             maxFinancialAmount:
               type: number
               example: 10000000
+            positionPresets:
+              type: array
+              description: Full predefined position definitions with access rules (returned only to authorized config viewers)
+              items:
+                $ref: '#/components/schemas/FieldPresetOption'
+            sourceOfFundingPresets:
+              type: array
+              description: Full predefined source of funding definitions with access rules (returned only to authorized config viewers)
+              items:
+                $ref: '#/components/schemas/FieldPresetOption'
+            availablePositionPresets:
+              type: array
+              readOnly: true
+              description: Response-only position labels matching the caller
+              items:
+                $ref: '#/components/schemas/FieldPresetLabelEntry'
+            availableSourceOfFundingPresets:
+              type: array
+              readOnly: true
+              description: Response-only source of funding labels matching the caller
+              items:
+                $ref: '#/components/schemas/FieldPresetLabelEntry'
+            guestInvitePositionPresets:
+              type: array
+              readOnly: true
+              description: Response-only active position labels for guest invitation creators
+              items:
+                $ref: '#/components/schemas/FieldPresetLabelEntry'
+            guestInviteSourceOfFundingPresets:
+              type: array
+              readOnly: true
+              description: Response-only active source of funding labels for guest invitation creators
+              items:
+                $ref: '#/components/schemas/FieldPresetLabelEntry'
+            allPositionPresetLabels:
+              type: array
+              readOnly: true
+              description: Response-only position labels (including restricted and hidden) for request viewers/exports
+              items:
+                $ref: '#/components/schemas/FieldPresetLabelEntry'
+            allSourceOfFundingPresetLabels:
+              type: array
+              readOnly: true
+              description: Response-only source of funding labels (including restricted and hidden) for request viewers/exports
+              items:
+                $ref: '#/components/schemas/FieldPresetLabelEntry'
         financesConfig:
           type: object
           properties:
@@ -2177,6 +2319,8 @@ components:
               type: boolean
             unresolvedPlaceholderTag:
               type: string
+        logsConfig:
+          $ref: '#/components/schemas/LogsModuleConfigurations'
 
     RoleAssignmentSource:
       type: object
@@ -2329,8 +2473,14 @@ components:
           type: string
         guestPosition:
           type: string
+        guestPositionPresetId:
+          type: string
+          maxLength: 100
         guestDefaultSourceOfFunding:
           type: string
+        guestDefaultSourceOfFundingPresetId:
+          type: string
+          maxLength: 100
         guestAllowedRequestTypes:
           type: array
           items:
@@ -2596,9 +2746,17 @@ components:
         position:
           type: string
           example: National Treasurer
+        positionPresetId:
+          type: string
+          maxLength: 100
+          description: Optional ID of the selected predefined position preset
         sourceOfFunding:
           type: string
           example: National Board Statutory Budget
+        sourceOfFundingPresetId:
+          type: string
+          maxLength: 100
+          description: Optional ID of the selected predefined source of funding preset
         requestType:
           type: string
           enum:
@@ -2708,9 +2866,15 @@ components:
         position:
           type: string
           example: National Treasurer
+        positionPresetId:
+          type: string
+          maxLength: 100
         sourceOfFunding:
           type: string
           example: National Board Statutory Budget
+        sourceOfFundingPresetId:
+          type: string
+          maxLength: 100
         requestType:
           type: string
           enum:
@@ -2786,8 +2950,14 @@ components:
       properties:
         position:
           type: string
+        positionPresetId:
+          type: string
+          maxLength: 100
         sourceOfFunding:
           type: string
+        sourceOfFundingPresetId:
+          type: string
+          maxLength: 100
         requestType:
           type: string
           enum:
