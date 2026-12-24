@@ -1498,8 +1498,12 @@ class FinancialSubledgersRC extends ResourceController {
     return sanitized;
   }
 
-  private sanitizeDelegationForOwner(raw: any): any {
+  private sanitizeDelegationForOwner(raw: any, ownedAdvanceIds?: Set<string>): any {
     const del = new DelegationRecord(raw);
+    const isLinkedToAdvance = del.paymentOrigin === 'ADVANCE' && Boolean(del.linkedAdvanceId);
+    const ownsLinkedAdvance = Boolean(
+      isLinkedToAdvance && del.linkedAdvanceId && ownedAdvanceIds?.has(String(del.linkedAdvanceId))
+    );
     return {
       id: del.id,
       year: del.year,
@@ -1520,16 +1524,20 @@ class FinancialSubledgersRC extends ResourceController {
       totalSettledAmount: del.totalSettledAmount,
       requestedTotalAmount: del.requestedTotalAmount,
       paymentOrigin: del.paymentOrigin,
-      linkedAdvanceId: del.linkedAdvanceId,
-      linkedAdvanceAmount: del.linkedAdvanceAmount,
-      linkedAdvanceSummary: del.linkedAdvanceSummary
+      ...(ownsLinkedAdvance ? { linkedAdvanceId: del.linkedAdvanceId } : {}),
+      ...(isLinkedToAdvance && del.linkedAdvanceAmount !== undefined
+        ? { linkedAdvanceAmount: del.linkedAdvanceAmount }
+        : {}),
+      ...(isLinkedToAdvance && del.linkedAdvanceSummary
         ? {
-            id: del.linkedAdvanceSummary.id,
-            advanceNumber: del.linkedAdvanceSummary.advanceNumber,
-            year: del.linkedAdvanceSummary.year,
-            currency: del.linkedAdvanceSummary.currency
+            linkedAdvanceSummary: {
+              ...(ownsLinkedAdvance ? { id: del.linkedAdvanceSummary.id } : {}),
+              advanceNumber: del.linkedAdvanceSummary.advanceNumber,
+              year: del.linkedAdvanceSummary.year,
+              currency: del.linkedAdvanceSummary.currency
+            }
           }
-        : undefined,
+        : {}),
       delegationFormAttachment: del.delegationFormAttachment ? { ...del.delegationFormAttachment } : undefined,
       ticketAttachments: Array.isArray(del.ticketAttachments) ? del.ticketAttachments.map((a) => ({ ...a })) : [],
       otherReceipts: Array.isArray(del.otherReceipts) ? del.otherReceipts.map((a) => ({ ...a })) : []
@@ -1543,7 +1551,17 @@ class FinancialSubledgersRC extends ResourceController {
     }
     const allDelegations: any[] = await querySubledgersByType(ddb, DDB_TABLES.subledgers, 'delegations');
     const owned = (allDelegations || []).filter((raw) => isDelegationOwnedByUser(raw, this.user));
-    const sanitized = owned.map((raw) => this.sanitizeDelegationForOwner(raw));
+    const hasAdvanceLink = owned.some((raw) => raw?.paymentOrigin === 'ADVANCE' && Boolean(raw?.linkedAdvanceId));
+    const ownedAdvanceIds = new Set<string>();
+    if (hasAdvanceLink) {
+      const allAdvances: any[] = await querySubledgersByType(ddb, DDB_TABLES.subledgers, 'advances');
+      for (const adv of allAdvances || []) {
+        if (adv?.id && isAdvanceOwnedByUser(adv, this.user)) {
+          ownedAdvanceIds.add(String(adv.id));
+        }
+      }
+    }
+    const sanitized = owned.map((raw) => this.sanitizeDelegationForOwner(raw, ownedAdvanceIds));
     await Promise.all(sanitized.map((item) => this.signDelegationAttachments(item)));
     sanitized.sort((a, b) =>
       (b.settledDate || b.receivedDate || '').localeCompare(

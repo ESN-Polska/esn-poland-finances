@@ -57,6 +57,16 @@ function seedFixture(env: MockAwsEnvironment) {
         s3Key: 'documents/dev/del_owner_old/delegacja.pdf',
         contentType: 'application/pdf'
       },
+      paymentOrigin: 'ADVANCE',
+      linkedAdvanceId: 'adv_owned',
+      linkedAdvanceAmount: 100,
+      linkedAdvanceSummary: {
+        id: 'adv_owned',
+        advanceNumber: '01/2026',
+        recipientName: 'Owner User',
+        year: 2026,
+        currency: 'PLN'
+      },
       ticketAttachments: [
         {
           fileId: 'f2',
@@ -77,7 +87,56 @@ function seedFixture(env: MockAwsEnvironment) {
       diemAmount: 100,
       totalSettledAmount: 300,
       receivedDate: '2026-12-01',
-      settledDate: '2026-12-10'
+      settledDate: '2026-12-10',
+      paymentOrigin: 'ADVANCE',
+      linkedAdvanceId: 'adv_foreign',
+      linkedAdvanceAmount: 300,
+      linkedAdvanceSummary: {
+        id: 'adv_foreign',
+        advanceNumber: '05/2026',
+        recipientName: 'Other User',
+        year: 2026,
+        currency: 'PLN'
+      }
+    },
+    {
+      id: 'adv_owned',
+      year: 2026,
+      subledgerType: 'advances',
+      advanceNumber: '01/2026',
+      recipientName: 'Owner User',
+      recipientUserId: 'owner-1',
+      recipientEmail: 'owner1@esn.pl'
+    },
+    {
+      id: 'adv_foreign',
+      year: 2026,
+      subledgerType: 'advances',
+      advanceNumber: '05/2026',
+      recipientName: 'Other User',
+      recipientUserId: 'other-1',
+      recipientEmail: 'other1@esn.pl'
+    },
+    {
+      id: 'del_owner_stale_tx',
+      year: 2026,
+      subledgerType: 'delegations',
+      sequenceNumber: '04/12/2026',
+      recipientName: 'Owner User',
+      recipientUserId: 'owner-1',
+      costsAmount: 40,
+      diemAmount: 0,
+      totalSettledAmount: 40,
+      receivedDate: '2026-11-01',
+      settledDate: '2026-11-02',
+      paymentOrigin: 'TRANSACTIONS',
+      linkedAdvanceId: 'adv_owned',
+      linkedAdvanceSummary: {
+        id: 'adv_owned',
+        advanceNumber: '01/2026',
+        year: 2026,
+        currency: 'PLN'
+      }
     },
     {
       id: 'del_other',
@@ -139,10 +198,22 @@ test('GET my_delegations returns only owned sanitized delegations sorted newest-
     })
   );
   assert.equal(res.statusCode, 200);
-  assert.equal(res.body.length, 2);
+  assert.equal(res.body.length, 3);
   assert.equal(res.body[0].id, 'del_owner_new');
+  // Foreign advance link: hides foreign advance ID and recipientName, keeps safe display number
+  assert.equal(res.body[0].linkedAdvanceId, undefined);
+  assert.equal(res.body[0].linkedAdvanceSummary?.id, undefined);
+  assert.equal(res.body[0].linkedAdvanceSummary?.recipientName, undefined);
+  assert.equal(res.body[0].linkedAdvanceSummary?.advanceNumber, '05/2026');
   assert.equal(res.body[1].id, 'del_owner_old');
+  assert.equal(res.body[1].linkedAdvanceId, 'adv_owned');
+  assert.equal(res.body[1].linkedAdvanceSummary?.id, 'adv_owned');
+  assert.equal(res.body[1].linkedAdvanceSummary?.advanceNumber, '01/2026');
   assert.equal(res.body[1].sourceRequestId, 'REQ-10');
+  assert.equal(res.body[2].id, 'del_owner_stale_tx');
+  // Stale linkedAdvance* omitted when paymentOrigin is not ADVANCE
+  assert.equal(res.body[2].linkedAdvanceId, undefined);
+  assert.equal(res.body[2].linkedAdvanceSummary, undefined);
   assert.equal(res.body[1].notes, undefined);
   assert.equal(res.body[1].iban, undefined);
   assert.equal(res.body[1].payoutTxId, undefined);
