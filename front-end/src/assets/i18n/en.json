@@ -1516,6 +1516,13 @@
     "FINANCES_FINANCIAL_STATEMENTS_HINT": "Upload one or more financial statement files (e.g. balance sheet, profit & loss statement, additional notes — any format).",
     "FINANCES_APPROVAL_RESOLUTIONS": "Approval Resolution",
     "FINANCES_APPROVAL_RESOLUTIONS_HINT": "Upload the resolution(s) approving the financial statement (any format).",
+    "FINANCES_AUDIT_ARCHIVE_TITLE": "Frozen Audit Archive Package (S3)",
+    "FINANCES_AUDIT_ARCHIVE_HINT": "Generate and store the full-year Cashflow XLSX and Documents ZIP directly in S3. Files become immutable while the fiscal year is closed.",
+    "FINANCES_AUDIT_ARCHIVE_LOCKED_HINT": "Audit archive is locked while this year is closed. Reopen the year to regenerate or remove it.",
+    "FINANCES_AUDIT_ARCHIVE_GENERATE_BTN": "Generate & save to S3",
+    "FINANCES_AUDIT_ARCHIVE_GENERATING": "Generating audit archive package for {{year}} (XLSX + ZIP)...",
+    "FINANCES_AUDIT_ARCHIVE_SUCCESS": "Generated and saved audit archive package for {{year}} to S3.",
+    "FINANCES_AUDIT_ARCHIVE_ERROR": "Failed to generate or upload audit archive package to S3.",
     "FINANCES_REOPEN_YEAR_BTN": "Reopen year",
     "FINANCES_REOPEN_YEAR_CONFIRM_TITLE": "Reopen fiscal year {{year}}?",
     "FINANCES_REOPEN_YEAR_CONFIRM_MSG": "Reopening year {{year}} will re-enable editing of budget, documents, transactions and subledgers. Continue?"
@@ -3061,7 +3068,13 @@
       "MARK_SETTLED_BTN": "Mark as settled",
       "EXPORT_SINGLE_PDF_BTN": "PDF",
       "EXPORT_SINGLE_PDF_TITLE": "Grant PDF summary",
-      "EXPORT_SINGLE_PDF_ERROR": "Failed to open the PDF preview (check your popup blocker)."
+      "EXPORT_SINGLE_PDF_ERROR": "Failed to open the PDF preview (check your popup blocker).",
+      "EXPORT_PACKAGE_ZIP_BTN": "ZIP Pack",
+      "EXPORT_PACKAGE_ZIP_TITLE": "Reporting ZIP package (settlement HTML + XLSX + all grant attachments)",
+      "EXPORT_PACKAGE_ZIP_LOADING": "Building grant ZIP package...",
+      "EXPORT_PACKAGE_ZIP_SUCCESS": "Downloaded grant package: {{filename}}",
+      "EXPORT_PACKAGE_ZIP_PARTIAL": "Downloaded {{filename}}, but {{failed}} attachments failed to download.",
+      "EXPORT_PACKAGE_ZIP_ERROR": "Failed to build the grant ZIP package."
     },
     "DEPOSITS": {
       "TITLE": "Term Deposits & Investments Registry",

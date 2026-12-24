@@ -1516,6 +1516,13 @@
     "FINANCES_FINANCIAL_STATEMENTS_HINT": "Wgraj jeden lub więcej plików sprawozdania finansowego (np. bilans, RZiS, informacja dodatkowa — dowolny format).",
     "FINANCES_APPROVAL_RESOLUTIONS": "Uchwała zatwierdzająca sprawozdanie",
     "FINANCES_APPROVAL_RESOLUTIONS_HINT": "Wgraj uchwałę lub uchwały zatwierdzające sprawozdanie finansowe (dowolny format).",
+    "FINANCES_AUDIT_ARCHIVE_TITLE": "Zamrożony pakiet audytorski (S3)",
+    "FINANCES_AUDIT_ARCHIVE_HINT": "Wygeneruj i zapisz na S3 pełny plik XLSX Cashflow oraz archiwum ZIP dokumentów za cały rok. Po zamknięciu roku pliki stają się nieusuwalne.",
+    "FINANCES_AUDIT_ARCHIVE_LOCKED_HINT": "Archiwum audytorskie jest zablokowane na czas zamknięcia roku. Aby je zaktualizować, otwórz rok ponownie.",
+    "FINANCES_AUDIT_ARCHIVE_GENERATE_BTN": "Wygeneruj i zapisz w S3",
+    "FINANCES_AUDIT_ARCHIVE_GENERATING": "Generowanie pakietu audytorskiego za rok {{year}} (XLSX + ZIP)...",
+    "FINANCES_AUDIT_ARCHIVE_SUCCESS": "Wygenerowano i zapisano pakiet audytorski za rok {{year}} w S3.",
+    "FINANCES_AUDIT_ARCHIVE_ERROR": "Nie udało się wygenerować lub zapisać pakietu audytorskiego w S3.",
     "FINANCES_REOPEN_YEAR_BTN": "Otwórz rok ponownie",
     "FINANCES_REOPEN_YEAR_CONFIRM_TITLE": "Otworzyć ponownie rok {{year}}?",
     "FINANCES_REOPEN_YEAR_CONFIRM_MSG": "Ponowne otwarcie roku {{year}} przywróci możliwość edycji budżetu, dokumentów, transakcji i ewidencji pomocniczych. Kontynuować?"
@@ -3061,7 +3068,13 @@
       "MARK_SETTLED_BTN": "Oznacz jako rozliczony",
       "EXPORT_SINGLE_PDF_BTN": "PDF",
       "EXPORT_SINGLE_PDF_TITLE": "Podsumowanie PDF grantu",
-      "EXPORT_SINGLE_PDF_ERROR": "Nie udało się otworzyć podglądu PDF (sprawdź blokadę wyskakujących okien)."
+      "EXPORT_SINGLE_PDF_ERROR": "Nie udało się otworzyć podglądu PDF (sprawdź blokadę wyskakujących okien).",
+      "EXPORT_PACKAGE_ZIP_BTN": "Paczka ZIP",
+      "EXPORT_PACKAGE_ZIP_TITLE": "Paczka do sprawozdania (ZIP: rozliczenie + XLSX + wszystkie pliki grantu)",
+      "EXPORT_PACKAGE_ZIP_LOADING": "Przygotowywanie paczki ZIP grantu...",
+      "EXPORT_PACKAGE_ZIP_SUCCESS": "Pobrano paczkę grantu: {{filename}}",
+      "EXPORT_PACKAGE_ZIP_PARTIAL": "Pobrano paczkę {{filename}}, ale nie udało się pobrać {{failed}} załączników.",
+      "EXPORT_PACKAGE_ZIP_ERROR": "Nie udało się utworzyć paczki ZIP grantu."
     },
     "DEPOSITS": {
       "TITLE": "Rejestr lokat terminowych i inwestycji",
