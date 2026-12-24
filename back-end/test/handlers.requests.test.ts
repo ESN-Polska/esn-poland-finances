@@ -908,6 +908,50 @@ test('GET /requests resolves userNotificationEmail from user profile without per
     assert.equal(singleRes.statusCode, 200);
     assert.equal(singleRes.body.userNotificationEmail, 'private.alerts@gmail.com');
 
+    // VIEW_ALL-only / auditor users do NOT receive userNotificationEmail
+    const viewerOnlyActor = {
+      userId: 'req-viewer',
+      email: 'viewer@esn.pl',
+      permissions: [AppPermission.REQUESTS.VIEW_ALL, AppPermission.REQUESTS.EXPORT]
+    };
+    const viewerAllRes = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/requests',
+        queryStringParameters: { all: 'true' },
+        user: viewerOnlyActor
+      })
+    );
+    assert.equal(viewerAllRes.statusCode, 200);
+    const viewerById = new Map<string, any>((viewerAllRes.body as any[]).map((r) => [r.requestId, r]));
+    assert.equal(viewerById.get('1/2026').userNotificationEmail, undefined);
+
+    const viewerSingleRes = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/requests/1%2F2026',
+        pathParameters: { id: '1/2026' },
+        user: viewerOnlyActor
+      })
+    );
+    assert.equal(viewerSingleRes.statusCode, 200);
+    assert.equal(viewerSingleRes.body.userNotificationEmail, undefined);
+
+    // Owner still receives own resolved userNotificationEmail
+    const ownerSingleRes = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/requests/1%2F2026',
+        pathParameters: { id: '1/2026' },
+        user: { userId: 'u-custom-email', email: 'primary@esn.pl' }
+      })
+    );
+    assert.equal(ownerSingleRes.statusCode, 200);
+    assert.equal(ownerSingleRes.body.userNotificationEmail, 'private.alerts@gmail.com');
+
     // Spoofed userNotificationEmail in POST body is not persisted
     const created = await invokeHttpHandler(
       requestsHandler,

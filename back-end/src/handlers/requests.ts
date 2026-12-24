@@ -141,7 +141,9 @@ class RequestsHandler extends ResourceController {
 
       await this.signRequestAttachments(request);
       const sanitized = this.sanitizeRequestForUser(request, user);
-      await this.attachResolvedNotificationEmails([sanitized]);
+      if (isOwner || this.canViewNotificationEmail(user)) {
+        await this.attachResolvedNotificationEmails([sanitized]);
+      }
       return sanitized;
     }
 
@@ -158,7 +160,9 @@ class RequestsHandler extends ResourceController {
         .filter((x: any) => x.status !== 'DRAFT')
         .map((x: any) => this.sanitizeRequestForUser(new FinancialRequest(x), user))
         .sort((a: FinancialRequest, b: FinancialRequest) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-      await this.attachResolvedNotificationEmails(list);
+      if (this.canViewNotificationEmail(user)) {
+        await this.attachResolvedNotificationEmails(list);
+      }
       return list;
     }
 
@@ -226,7 +230,9 @@ class RequestsHandler extends ResourceController {
         })
         .map((r: FinancialRequest) => this.sanitizeRequestForUser(r, user))
         .sort((a: FinancialRequest, b: FinancialRequest) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-      await this.attachResolvedNotificationEmails(list);
+      if (isTargetSelf || this.canViewNotificationEmail(user)) {
+        await this.attachResolvedNotificationEmails(list);
+      }
       return list;
     }
 
@@ -245,6 +251,7 @@ class RequestsHandler extends ResourceController {
   }
 
   private sanitizeRequestForUser(request: FinancialRequest, user: User): FinancialRequest {
+    request.userNotificationEmail = undefined;
     const canSeeGuestInvitationMeta =
       user.isAdministrator ||
       user.hasPermission(AppPermission.CONFIGURATIONS.GUESTS);
@@ -252,6 +259,19 @@ class RequestsHandler extends ResourceController {
       request.guestInvitationId = undefined;
     }
     return request;
+  }
+
+  private canViewNotificationEmail(user: User): boolean {
+    if (!user || user.isGuest) return false;
+    return Boolean(
+      user.isAdministrator ||
+        user.isManager ||
+        user.hasPermission(AppPermission.CONFIGURATIONS.USERS) ||
+        user.hasPermission(AppPermission.REQUESTS.MANAGE) ||
+        user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+        user.hasPermission(AppPermission.FINANCES.ADVANCES) ||
+        user.hasPermission(AppPermission.FINANCES.DELEGATIONS)
+    );
   }
 
   private async attachResolvedNotificationEmails(requests: FinancialRequest[]): Promise<void> {
