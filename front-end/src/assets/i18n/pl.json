@@ -623,7 +623,7 @@
       "CONTINUE_BTN": "Kontynuuj szkic",
       "FIX_BTN": "Popraw rozliczenie",
       "SUBMIT_BTN": "Wyślij rozliczenie",
-      "ALREADY_SETTLED_NOTICE": "Ta zaliczka została już oznaczona jako rozliczona — nie wymaga dodatkowej akcji.",
+      "ALREADY_SETTLED_NOTICE": "Ta zaliczka została oznaczona jako rozliczona — nie wymaga dodatkowej akcji.",
       "WAITING_REVIEW_NOTICE": "Twoje rozliczenie zostało wysłane i oczekuje na weryfikację.",
       "REQUESTED_NOTICE": "Prosimy o rozliczenie tej zaliczki.",
       "EXPLANATION_LABEL": "Wyjaśnienie, na co wydano środki",

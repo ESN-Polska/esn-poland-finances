@@ -623,7 +623,7 @@
       "CONTINUE_BTN": "Continue draft",
       "FIX_BTN": "Update settlement",
       "SUBMIT_BTN": "Submit settlement",
-      "ALREADY_SETTLED_NOTICE": "This advance has already been marked as settled — no further action is needed.",
+      "ALREADY_SETTLED_NOTICE": "This advance has been marked as settled — no further action is needed.",
       "WAITING_REVIEW_NOTICE": "Your settlement has been submitted and is awaiting review.",
       "REQUESTED_NOTICE": "Please settle this advance.",
       "EXPLANATION_LABEL": "Explanation of how the funds were spent",
