@@ -113,11 +113,11 @@ export const DEFAULT_FINANCES_PAGE_SECTIONS_ORDER = [
   'TRANSACTIONS',
   'FISCAL',
   'SUB_BUDGETS',
-  'ADVANCES',
   'DELEGATIONS',
-  'SECTIONS',
+  'ADVANCES',
   'INTERNAL',
-  'DEPOSITS'
+  'DEPOSITS',
+  'SECTIONS'
 ] as const;
 
 export type FinancesPageSection = (typeof DEFAULT_FINANCES_PAGE_SECTIONS_ORDER)[number];

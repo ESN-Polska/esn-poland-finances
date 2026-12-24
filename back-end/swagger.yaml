@@ -2025,11 +2025,11 @@ components:
               - TRANSACTIONS
               - FISCAL
               - SUB_BUDGETS
-              - ADVANCES
               - DELEGATIONS
-              - SECTIONS
+              - ADVANCES
               - INTERNAL
               - DEPOSITS
+              - SECTIONS
         requestsConfig:
           type: object
           properties:
