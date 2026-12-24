@@ -40,10 +40,15 @@
   cursor: pointer;
   transition: all 0.15s ease;
 
-  &:hover {
+  &:hover:not(:disabled) {
     background: var(--bg-card, #ffffff);
     border-color: var(--ion-color-primary, #00aeef);
     color: var(--ion-color-primary, #00aeef);
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
   }
 }
 

@@ -227,6 +227,116 @@
   }
 }
 
+.requestCard.delegationCard {
+  cursor: default;
+}
+
+.settlementKindBadge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 2px 8px;
+  border-radius: 6px;
+
+  &.advance {
+    background: rgba(14, 165, 233, 0.14);
+    color: #0369a1;
+  }
+
+  &.delegation {
+    background: rgba(16, 185, 129, 0.14);
+    color: #047857;
+  }
+}
+
+.requestTypeBadgeBtn {
+  border: none;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.delegationAttachmentsRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.delAttChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color, #cbd5e1);
+  background: var(--ion-color-step-50, #f8fafc);
+  color: var(--text-dark, #0f172a);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  max-width: 100%;
+  transition: border-color 0.15s ease, color 0.15s ease;
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  ion-icon {
+    flex-shrink: 0;
+    color: var(--ion-color-primary, #00aeef);
+  }
+
+  .dlIcon {
+    color: var(--text-medium, #64748b);
+    font-size: 0.9rem;
+  }
+
+  &:hover {
+    border-color: var(--ion-color-primary, #00aeef);
+    color: var(--ion-color-primary, #00aeef);
+  }
+}
+
+.delegationSplitMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: var(--text-medium, #64748b);
+  font-variant-numeric: tabular-nums;
+}
+
+:host-context(body.dark),
+body.dark {
+  .settlementKindBadge {
+    &.advance {
+      background: rgba(56, 189, 248, 0.2);
+      color: #7dd3fc;
+    }
+
+    &.delegation {
+      background: rgba(16, 185, 129, 0.22);
+      color: #6ee7b7;
+    }
+  }
+
+  .delAttChip {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #f8fafc;
+
+    .dlIcon {
+      color: #cbd5e1;
+    }
+  }
+}
+
 /* Requests List */
 .requestsList {
   display: flex;

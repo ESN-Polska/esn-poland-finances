@@ -48,17 +48,55 @@
         [class.active]="activeView === 'ADVANCES'"
         (click)="activeView = 'ADVANCES'"
       >
-        {{ 'REQUESTS.ADVANCE_SETTLEMENT.MY_ADVANCES_TAB' | translate }} ({{ myAdvances.length }})
+        {{ 'REQUESTS.ADVANCE_SETTLEMENT.MY_ADVANCES_TAB' | translate }} ({{ totalSettlementsCount }})
         <span *ngIf="advancesActionCount > 0" class="segmentAlertBadge">{{ advancesActionCount }}</span>
       </button>
     </div>
 
-    <!-- My Advances List -->
-    <div class="requestsList" *ngIf="!isLoading && activeView === 'ADVANCES'">
-      <div class="requestCard" *ngFor="let adv of myAdvances" (click)="openAdvanceSettlement(adv)">
+    <!-- Settlements Search and Status Filter Bar -->
+    <div class="filterBar" *ngIf="activeView === 'ADVANCES'">
+      <div class="searchWrapper">
+        <ion-icon name="search-outline" class="searchIcon"></ion-icon>
+        <input
+          type="text"
+          class="searchInput"
+          [(ngModel)]="settlementsSearchQuery"
+          (input)="applySettlementFilters()"
+          [disabled]="isLoading"
+          [placeholder]="'REQUESTS.ADVANCE_SETTLEMENT.SEARCH_PLACEHOLDER' | translate"
+        />
+        <button *ngIf="settlementsSearchQuery && !isLoading" class="clearSearchBtn" (click)="clearSettlementSearch()">
+          <ion-icon name="close-circle"></ion-icon>
+        </button>
+      </div>
+
+      <div class="statusFilterWrapper">
+        <span class="filterLabel">{{ 'COMMON.STATUS' | translate }}:</span>
+        <ion-select
+          interface="popover"
+          class="statusFilterSelect"
+          [(ngModel)]="selectedSettlementStatus"
+          (ionChange)="applySettlementFilters()"
+          [disabled]="isLoading"
+          [selectedText]="settlementStatusFilterText"
+        >
+          <ion-select-option value="ALL">
+            {{ 'COMMON.ALL' | translate }} {{ isLoading ? '(…)' : '(' + totalSettlementsCount + ')' }}
+          </ion-select-option>
+          <ion-select-option *ngFor="let s of allSettlementStatuses" [value]="s">
+            {{ getSettlementStatusLabelKey(s) | translate }} {{ isLoading ? '(…)' : '(' + countSettlementsByStatus(s) + ')' }}
+          </ion-select-option>
+        </ion-select>
+      </div>
+    </div>
+
+    <!-- My Advances & Delegations List -->
+    <div class="requestsList" *ngIf="!isLoading && activeView === 'ADVANCES' && filteredSettlementsCount > 0">
+      <div class="requestCard" *ngFor="let adv of filteredAdvances" (click)="openAdvanceSettlement(adv)">
         <div class="cardTop">
           <div class="idGroup">
             <span class="requestId">{{ adv.advanceNumber }}</span>
+            <span class="settlementKindBadge advance">{{ 'FINANCES.DELEGATIONS.ADVANCE_LINK_PREFIX' | translate }}</span>
             <span class="requestTypeBadge" *ngIf="adv.sourceRequestId">
               {{ 'REQUESTS.ADVANCE_SETTLEMENT.LINKED_REQUEST' | translate }} {{ adv.sourceRequestId }}
             </span>
@@ -106,6 +144,18 @@
 
           <div class="cardActions" (click)="$event.stopPropagation()">
             <ion-button
+              *ngIf="adv.isSettled"
+              fill="outline"
+              size="small"
+              color="medium"
+              [disabled]="exportingAdvancePdfId === adv.id"
+              (click)="downloadAdvancePdf(adv, $event)"
+              [title]="'FINANCES.ADVANCES.EXPORT_SINGLE_PDF_TITLE' | translate"
+            >
+              <ion-icon slot="start" name="print-outline"></ion-icon>
+              {{ 'FINANCES.ADVANCES.EXPORT_SINGLE_PDF_BTN' | translate }}
+            </ion-button>
+            <ion-button
               *ngIf="canSettleAdvance(adv)"
               fill="solid"
               size="small"
@@ -124,6 +174,84 @@
             </ion-button>
           </div>
         </div>
+      </div>
+
+      <!-- My Settled Delegations -->
+      <div class="requestCard delegationCard" *ngFor="let del of filteredDelegations">
+        <div class="cardTop">
+          <div class="idGroup">
+            <span class="requestId">{{ del.sequenceNumber }}</span>
+            <span class="settlementKindBadge delegation">{{ 'FINANCES.TRANSACTIONS.TYPE_DELEGATION' | translate }}</span>
+            <button
+              *ngIf="del.sourceRequestId"
+              type="button"
+              class="requestTypeBadge requestTypeBadgeBtn"
+              (click)="openSourceRequestById(del.sourceRequestId!, $event)"
+            >
+              {{ 'REQUESTS.ADVANCE_SETTLEMENT.LINKED_REQUEST' | translate }} {{ del.sourceRequestId }}
+            </button>
+          </div>
+          <span class="statusBadge status-paid">
+            {{ 'FINANCES.ADVANCES.STATUS_SETTLED' | translate }}
+          </span>
+        </div>
+
+        <div class="cardMiddle">
+          <div class="metaItem" *ngIf="del.receivedDate || del.startDate">
+            <span class="metaLabel">{{ 'FINANCES.DELEGATIONS.FIELD_RECEIVED_DATE' | translate }}:</span>
+            <span class="metaValue">{{ (del.receivedDate || del.startDate) | appDate }}</span>
+          </div>
+          <div class="metaItem" *ngIf="del.settledDate">
+            <span class="metaLabel">{{ 'FINANCES.DELEGATIONS.FIELD_SETTLED_DATE' | translate }}:</span>
+            <span class="metaValue">{{ del.settledDate | appDate }}</span>
+          </div>
+          <div class="metaItem" *ngIf="del.purpose || del.destination">
+            <span class="metaLabel">{{ 'FINANCES.DELEGATIONS.FIELD_PURPOSE' | translate }}:</span>
+            <span class="metaValue">{{ del.purpose || del.destination }}</span>
+          </div>
+        </div>
+
+        <div class="delegationAttachmentsRow" *ngIf="getDelegationAttachments(del) as atts">
+          <ng-container *ngIf="atts.length > 0">
+            <button
+              *ngFor="let item of atts"
+              type="button"
+              class="delAttChip"
+              (click)="openDelegationAttachment(del, item.att, $event)"
+              [title]="item.label"
+            >
+              <ion-icon name="document-attach-outline"></ion-icon>
+              <span>{{ item.label }}</span>
+              <ion-icon name="download-outline" class="dlIcon"></ion-icon>
+            </button>
+          </ng-container>
+        </div>
+
+        <div class="cardBottom">
+          <div class="amountContainer">
+            <span class="amountLabel">{{ 'FINANCES.DELEGATIONS.COL_TOTAL' | translate }}:</span>
+            <span class="amountNumber">{{ (del.totalSettledAmount || del.requestedTotalAmount || 0) | financeNumber:{ currency: 'PLN' } }}</span>
+          </div>
+          <div class="delegationSplitMeta" *ngIf="del.costsAmount || del.diemAmount">
+            <span>{{ 'FINANCES.DELEGATIONS.COL_COSTS' | translate }}: {{ del.costsAmount | financeNumber:{ currency: 'PLN' } }}</span>
+            <span>·</span>
+            <span>{{ 'FINANCES.DELEGATIONS.COL_DIEMS' | translate }}: {{ del.diemAmount | financeNumber:{ currency: 'PLN' } }}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Settlements Empty State -->
+    <div class="emptyStateCard" *ngIf="!isLoading && activeView === 'ADVANCES' && filteredSettlementsCount === 0">
+      <ion-icon name="search-outline" class="emptyIcon"></ion-icon>
+      <h3 class="emptyTitle">{{ 'REQUESTS.ADVANCE_SETTLEMENT.NO_MATCHING' | translate }}</h3>
+      <p class="emptyDesc">{{ 'REQUESTS.ADVANCE_SETTLEMENT.NO_MATCHING_DESC' | translate }}</p>
+
+      <div class="emptyStateActions" *ngIf="isSettlementsFiltered">
+        <ion-button fill="outline" class="resetFiltersBtn" (click)="resetSettlementFilters()">
+          <ion-icon slot="start" name="refresh-outline"></ion-icon>
+          {{ 'COMMON.RESET_FILTERS' | translate }}
+        </ion-button>
       </div>
     </div>
 

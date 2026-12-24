@@ -10,8 +10,11 @@ import {
 import { DocumentAttachmentItem } from '@models/accounting-document.model';
 import { Currency } from '@models/financial-request.model';
 import { FinancesService } from '../../../services/finances.service';
+import { AppService } from '../../../app.service';
 import { MediaService } from '../../../common/media.service';
 import { buildRequestRouteCommands } from '../utils/request-route.util';
+import { exportAdvanceSummaryToPdf } from '../../finances/utils/advance-summary-pdf.util';
+import { resolveMissingDocumentEurRates } from '../../finances/utils/advance-summary-pdf-loader.util';
 
 @Component({
   selector: 'app-advance-settlement-page',
@@ -25,11 +28,13 @@ export class AdvanceSettlementPage implements OnInit {
   private alertCtrl = inject(AlertController);
   private translate = inject(TranslateService);
   private financesService = inject(FinancesService);
+  private app = inject(AppService);
   private mediaService = inject(MediaService);
 
   public isLoading = true;
   public isSaving = false;
   public isUploading = false;
+  public isExportingPdf = false;
   public advance: AdvanceRecord | null = null;
 
   public explanation = '';
@@ -76,6 +81,30 @@ export class AdvanceSettlementPage implements OnInit {
     const reqId = this.advance?.sourceRequestId;
     if (!reqId) return;
     this.router.navigate(buildRequestRouteCommands('view', reqId));
+  }
+
+  public async downloadSummaryPdf(): Promise<void> {
+    if (!this.advance?.isSettled || this.isExportingPdf) return;
+    this.isExportingPdf = true;
+    try {
+      const documentEurRates = await resolveMissingDocumentEurRates(this.advance);
+      const ok = exportAdvanceSummaryToPdf({
+        advance: this.advance,
+        documentEurRates,
+        isEn: this.app.currentLanguage === 'en',
+        numberFormatMode: this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD',
+        numberLocale: this.app.numberFormatLocale,
+        logoUrl: this.app.getOrganisationLogo()
+      });
+      if (!ok) {
+        await this.showToast('FINANCES.ADVANCES.EXPORT_SINGLE_PDF_ERROR', 'warning');
+      }
+    } catch (err) {
+      console.error('Failed to export advance summary PDF', err);
+      await this.showToast('COMMON.LOAD_ERROR', 'danger');
+    } finally {
+      this.isExportingPdf = false;
+    }
   }
 
   async ngOnInit(): Promise<void> {

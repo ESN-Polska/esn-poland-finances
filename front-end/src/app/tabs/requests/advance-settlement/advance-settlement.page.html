@@ -8,6 +8,18 @@
 
       <div class="topBarRight">
         <button
+          *ngIf="advance?.isSettled"
+          type="button"
+          class="requestLinkBtn"
+          [disabled]="isExportingPdf"
+          (click)="downloadSummaryPdf()"
+          [title]="'FINANCES.ADVANCES.EXPORT_SINGLE_PDF_TITLE' | translate"
+        >
+          <ion-icon name="print-outline"></ion-icon>
+          <span>{{ 'FINANCES.ADVANCES.EXPORT_SINGLE_PDF_BTN' | translate }}</span>
+        </button>
+
+        <button
           *ngIf="advance?.sourceRequestId"
           type="button"
           class="requestLinkBtn"

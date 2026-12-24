@@ -1,14 +1,19 @@
 import { Component, OnDestroy, OnInit } from '@angular/core';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { AlertController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 import { FinancialRequest, RequestStatus } from '@models/financial-request.model';
-import { AdvanceRecord, canUserSubmitAdvanceSettlement } from '@models/subledgers.model';
+import { AdvanceRecord, DelegationRecord, canUserSubmitAdvanceSettlement } from '@models/subledgers.model';
+import { DocumentAttachmentItem } from '@models/accounting-document.model';
+import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { RequestsService } from '../../services/requests.service';
 import { FinancesService } from '../../services/finances.service';
+import { MediaService } from '../../common/media.service';
 import { AppService } from '../../app.service';
 import { buildRequestRouteCommands } from './utils/request-route.util';
+import { exportAdvanceSummaryToPdf } from '../finances/utils/advance-summary-pdf.util';
+import { resolveMissingDocumentEurRates } from '../finances/utils/advance-summary-pdf-loader.util';
 
 @Component({
   selector: 'app-requests-tab',
@@ -19,13 +24,29 @@ export class RequestsPage implements OnInit, OnDestroy {
   public allRequests: FinancialRequest[] = [];
   public filteredRequests: FinancialRequest[] = [];
   public myAdvances: AdvanceRecord[] = [];
+  public filteredAdvances: AdvanceRecord[] = [];
+  public myDelegations: DelegationRecord[] = [];
+  public filteredDelegations: DelegationRecord[] = [];
   public activeView: 'REQUESTS' | 'ADVANCES' = 'REQUESTS';
   public selectedStatus: string = 'ALL';
   public searchQuery: string = '';
+  public selectedSettlementStatus: string = 'ALL';
+  public settlementsSearchQuery: string = '';
   public isLoading: boolean = true;
+  public exportingAdvancePdfId: string | null = null;
   public pendingReviewCount = 0;
   private loadPromise: Promise<void> | null = null;
   private actionSummarySub?: Subscription;
+
+  public readonly allSettlementStatuses: string[] = [
+    'REQUESTED',
+    'CHANGES_REQUESTED',
+    'DRAFT',
+    'SUBMITTED',
+    'ACCEPTED',
+    'NONE',
+    'SETTLED'
+  ];
 
   public readonly allStatuses: RequestStatus[] = [
     'DRAFT',
@@ -45,6 +66,114 @@ export class RequestsPage implements OnInit, OnDestroy {
     return !!this.searchQuery.trim() || this.selectedStatus !== 'ALL';
   }
 
+  public get isSettlementsFiltered(): boolean {
+    return !!this.settlementsSearchQuery.trim() || this.selectedSettlementStatus !== 'ALL';
+  }
+
+  public get totalSettlementsCount(): number {
+    return this.myAdvances.length + this.myDelegations.length;
+  }
+
+  public get filteredSettlementsCount(): number {
+    return this.filteredAdvances.length + this.filteredDelegations.length;
+  }
+
+  public get settlementStatusFilterText(): string {
+    if (this.isLoading) {
+      const allLabel = this.translate.instant('COMMON.ALL') || 'All';
+      return `${allLabel} (…)`;
+    }
+    if (this.selectedSettlementStatus === 'ALL') {
+      const allLabel = this.translate.instant('COMMON.ALL') || 'All';
+      return `${allLabel} (${this.totalSettlementsCount})`;
+    }
+    const statusLabel = this.translate.instant(this.getSettlementStatusLabelKey(this.selectedSettlementStatus)) || this.selectedSettlementStatus;
+    return `${statusLabel} (${this.countSettlementsByStatus(this.selectedSettlementStatus)})`;
+  }
+
+  public getSettlementStatusLabelKey(status: string): string {
+    if (status === 'SETTLED') return 'FINANCES.ADVANCES.STATUS_SETTLED';
+    return 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.STATUS_' + status;
+  }
+
+  public getEffectiveAdvanceStatus(adv: AdvanceRecord): string {
+    return adv.isSettled ? 'SETTLED' : this.getAdvanceSettlementStatus(adv);
+  }
+
+  public countSettlementsByStatus(status: string): number {
+    const advCount = this.myAdvances.filter((adv) => this.getEffectiveAdvanceStatus(adv) === status).length;
+    const delCount = status === 'SETTLED' ? this.myDelegations.length : 0;
+    return advCount + delCount;
+  }
+
+  public clearSettlementSearch(): void {
+    this.settlementsSearchQuery = '';
+    this.applySettlementFilters();
+  }
+
+  public resetSettlementFilters(): void {
+    this.settlementsSearchQuery = '';
+    this.selectedSettlementStatus = 'ALL';
+    this.applySettlementFilters();
+  }
+
+  public applySettlementFilters(): void {
+    const q = normalizeSearchText(this.settlementsSearchQuery.trim());
+    this.filteredAdvances = this.myAdvances.filter((adv) => {
+      const statusMatches =
+        this.selectedSettlementStatus === 'ALL' ||
+        this.getEffectiveAdvanceStatus(adv) === this.selectedSettlementStatus;
+
+      if (!statusMatches) return false;
+      if (!q) return true;
+
+      const settledLabel = adv.isSettled ? this.translate.instant('FINANCES.ADVANCES.STATUS_SETTLED') : '';
+      const srLabel = !adv.isSettled
+        ? this.translate.instant('FINANCES.ADVANCES.SETTLEMENT_REQUEST.STATUS_' + this.getAdvanceSettlementStatus(adv))
+        : '';
+
+      return (
+        matchesSearch(adv.advanceNumber, q) ||
+        matchesSearch(adv.sourceRequestId, q) ||
+        matchesSearch(adv.explanationAndBudget, q) ||
+        matchesSearch(adv.purpose, q) ||
+        matchesSearch(adv.recipientName, q) ||
+        matchesSearch(adv.currency, q) ||
+        matchesSearch(adv.payoutDate, q) ||
+        matchesSearch(adv.settlementRequest?.dueDate, q) ||
+        matchesSearch(adv.settlementRequest?.reviewerComment, q) ||
+        matchesSearch(settledLabel, q) ||
+        matchesSearch(srLabel, q) ||
+        matchesSearch('zaliczka', q) ||
+        matchesSearch('advance', q)
+      );
+    });
+
+    this.filteredDelegations = this.myDelegations.filter((del) => {
+      const statusMatches =
+        this.selectedSettlementStatus === 'ALL' ||
+        this.selectedSettlementStatus === 'SETTLED';
+      if (!statusMatches) return false;
+      if (!q) return true;
+
+      const settledLabel = this.translate.instant('FINANCES.ADVANCES.STATUS_SETTLED');
+      const delLabel = this.translate.instant('FINANCES.TRANSACTIONS.TYPE_DELEGATION');
+      return (
+        matchesSearch(del.sequenceNumber, q) ||
+        matchesSearch(del.sourceRequestId, q) ||
+        matchesSearch(del.purpose, q) ||
+        matchesSearch(del.destination, q) ||
+        matchesSearch(del.recipientName, q) ||
+        matchesSearch(del.receivedDate, q) ||
+        matchesSearch(del.settledDate, q) ||
+        matchesSearch(settledLabel, q) ||
+        matchesSearch(delLabel, q) ||
+        matchesSearch('delegacja', q) ||
+        matchesSearch('delegation', q)
+      );
+    });
+  }
+
   public get statusFilterText(): string {
     if (this.isLoading) {
       const allLabel = this.translate.instant('COMMON.ALL') || 'All';
@@ -59,7 +188,49 @@ export class RequestsPage implements OnInit, OnDestroy {
   }
 
   public get canShowAdvancesSegment(): boolean {
-    return !this.appService.currentUser?.isGuest && this.myAdvances.length > 0;
+    return !this.appService.currentUser?.isGuest && (this.myAdvances.length > 0 || this.myDelegations.length > 0);
+  }
+
+  public getDelegationAttachments(del: DelegationRecord): Array<{ att: DocumentAttachmentItem; label: string }> {
+    const out: Array<{ att: DocumentAttachmentItem; label: string }> = [];
+    if (del.delegationFormAttachment?.s3Key || del.delegationFormAttachment?.url) {
+      out.push({
+        att: del.delegationFormAttachment,
+        label: del.delegationFormAttachment.fileName || del.delegationFormAttachment.name || 'Delegacja.pdf'
+      });
+    }
+    for (const att of del.ticketAttachments || []) {
+      if (att?.s3Key || att?.url) {
+        out.push({
+          att,
+          label: att.fileName || att.name || this.translate.instant('COMMON.ATTACHMENT')
+        });
+      }
+    }
+    for (const att of del.otherReceipts || []) {
+      if (att?.s3Key || att?.url) {
+        out.push({
+          att,
+          label: att.fileName || att.name || this.translate.instant('COMMON.ATTACHMENT')
+        });
+      }
+    }
+    return out;
+  }
+
+  public async openDelegationAttachment(del: DelegationRecord, att: DocumentAttachmentItem, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!del?.id || !att) return;
+    await this.mediaService.openProtectedAttachment(att as any, {
+      contextType: 'subledger',
+      contextId: del.id
+    });
+  }
+
+  public openSourceRequestById(reqId: string, event?: Event): void {
+    if (event) event.stopPropagation();
+    if (!reqId) return;
+    this.router.navigate(buildRequestRouteCommands('view', reqId));
   }
 
   public get advancesActionCount(): number {
@@ -87,17 +258,59 @@ export class RequestsPage implements OnInit, OnDestroy {
     this.router.navigate(['/t/requests/settle-advance', adv.id]);
   }
 
+  public async downloadAdvancePdf(adv: AdvanceRecord, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!adv?.isSettled || !adv.id || this.exportingAdvancePdfId) return;
+    this.exportingAdvancePdfId = adv.id;
+    try {
+      const fullAdvance = await this.financesService.getMyAdvanceById(adv.id);
+      if (!fullAdvance) return;
+      const documentEurRates = await resolveMissingDocumentEurRates(fullAdvance);
+      const ok = exportAdvanceSummaryToPdf({
+        advance: fullAdvance,
+        documentEurRates,
+        isEn: this.appService.currentLanguage === 'en',
+        numberFormatMode: this.appService.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD',
+        numberLocale: this.appService.numberFormatLocale,
+        logoUrl: this.appService.getOrganisationLogo()
+      });
+      if (!ok) {
+        const toast = await this.toastCtrl.create({
+          message: this.translate.instant('FINANCES.ADVANCES.EXPORT_SINGLE_PDF_ERROR'),
+          duration: 3000,
+          color: 'warning'
+        });
+        await toast.present();
+      }
+    } catch (err) {
+      console.error('Failed to export advance summary PDF', err);
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('COMMON.LOAD_ERROR'),
+        duration: 3000,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      this.exportingAdvancePdfId = null;
+    }
+  }
+
   constructor(
+    private route: ActivatedRoute,
     private router: Router,
     private alertCtrl: AlertController,
     private toastCtrl: ToastController,
     private translate: TranslateService,
     private financesService: FinancesService,
+    private mediaService: MediaService,
     private appService: AppService,
     public requestsService: RequestsService
   ) {}
 
   public async ngOnInit(): Promise<void> {
+    if (this.route.snapshot.queryParams['view'] === 'settlements') {
+      this.activeView = 'ADVANCES';
+    }
     this.actionSummarySub = this.requestsService.actionRequiredSummary$.subscribe((summary) => {
       this.pendingReviewCount = summary.totalCount;
     });
@@ -111,6 +324,9 @@ export class RequestsPage implements OnInit, OnDestroy {
   }
 
   public async ionViewWillEnter(): Promise<void> {
+    if (this.route.snapshot.queryParams['view'] === 'settlements') {
+      this.activeView = 'ADVANCES';
+    }
     await this.loadRequests();
   }
 
@@ -126,10 +342,14 @@ export class RequestsPage implements OnInit, OnDestroy {
           this.requestsService.loadMyRequests(),
           !this.appService.currentUser?.isGuest
             ? this.financesService.getMyAdvances().then((list) => { this.myAdvances = list || []; }).catch(() => {})
+            : Promise.resolve(),
+          !this.appService.currentUser?.isGuest
+            ? this.financesService.getMyDelegations().then((list) => { this.myDelegations = list || []; }).catch(() => {})
             : Promise.resolve()
         ]);
         this.allRequests = loaded;
         this.applyFilters();
+        this.applySettlementFilters();
         if (this.requestsService.canActOnRequests()) {
           await this.requestsService.refreshAllRequestsIfStale(15_000).catch(() => {});
         }
@@ -150,10 +370,14 @@ export class RequestsPage implements OnInit, OnDestroy {
         this.requestsService.loadMyRequests(),
         !this.appService.currentUser?.isGuest
           ? this.financesService.getMyAdvances().then((list) => { this.myAdvances = list || []; }).catch(() => {})
+          : Promise.resolve(),
+        !this.appService.currentUser?.isGuest
+          ? this.financesService.getMyDelegations().then((list) => { this.myDelegations = list || []; }).catch(() => {})
           : Promise.resolve()
       ]);
       this.allRequests = loaded;
       this.applyFilters();
+      this.applySettlementFilters();
       if (this.requestsService.canActOnRequests()) {
         await this.requestsService.loadAllRequests().catch(() => {});
       }
