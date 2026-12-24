@@ -7,7 +7,9 @@
   --background: var(--ion-background-color, #ffffff);
   --padding-start: 16px;
   --padding-end: 16px;
-  --min-height: 58px;
+  --padding-top: 0;
+  --padding-bottom: 0;
+  --min-height: 52px;
 
   display: flex;
   align-items: center;
@@ -15,20 +17,22 @@
 
 .yearPickerButtons {
   margin-right: 16px;
+  padding-right: 16px;
+  border-right: 1px solid var(--ion-color-step-150, #e2e8f0);
 }
 
 .yearSwitcherPill {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   background: var(--ion-color-step-100, #f1f5f9);
   border: 1px solid var(--ion-color-step-200, #cbd5e1);
   border-radius: 20px;
-  padding: 4px 12px;
+  padding: 3px 10px;
   cursor: pointer;
 
   .yearLabel {
-    font-size: 0.8rem;
+    font-size: 0.76rem;
     font-weight: 700;
     color: var(--ion-color-step-600, #64748b);
     text-transform: uppercase;
@@ -39,7 +43,7 @@
     --padding-end: 0;
     --padding-top: 0;
     --padding-bottom: 0;
-    font-size: 0.95rem;
+    font-size: 0.9rem;
     font-weight: 800;
     color: var(--ion-color-step-900, #0f172a);
     font-family: monospace;
@@ -55,23 +59,92 @@
 }
 
 .subtabsNavWrapper {
+  position: relative;
   flex: 1;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-  &::-webkit-scrollbar {
-    display: none;
+  overflow: hidden;
+}
+
+.desktopSubtabBar {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+
+  &.measureBar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: max-content;
+    visibility: hidden;
+    pointer-events: none;
+    height: 0;
+    overflow: hidden;
+  }
+}
+
+.desktopSubtabBtn {
+  appearance: none;
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px 6px 0 0;
+  height: 52px;
+  padding: 0 13px;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  flex-shrink: 0;
+  color: var(--ion-color-step-600, #475569);
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+
+  &:hover {
+    color: var(--ion-color-step-900, #0f172a);
+    background: rgba(15, 23, 42, 0.04);
   }
 
-  .financesSegments {
-    --background: transparent;
+  &.active {
+    color: var(--ion-color-primary, #00aeef);
+    border-bottom-color: var(--ion-color-primary, #00aeef);
+    font-weight: 600;
+  }
 
-    ion-segment-button {
-      --indicator-box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
-      font-weight: 600;
-      font-size: 0.86rem;
-      min-height: 42px;
-      padding: 0 14px;
+  &.moreBtn {
+    color: var(--ion-color-step-700, #334155);
+
+    ion-icon {
+      font-size: 0.92rem;
+    }
+
+    &.active {
+      color: var(--ion-color-primary, #00aeef);
+      border-bottom-color: var(--ion-color-primary, #00aeef);
+    }
+  }
+}
+
+.overflowTabsList {
+  padding: 4px 0;
+  background: transparent;
+
+  ion-item {
+    --min-height: 40px;
+    --background: transparent;
+    font-size: 0.88rem;
+    font-weight: 600;
+
+    &.activeOverflowItem {
+      color: var(--ion-color-primary, #00aeef);
     }
   }
 }
@@ -125,6 +198,8 @@
 
   .yearPickerButtons {
     margin-right: 8px;
+    padding-right: 0;
+    border-right: none;
   }
 
   .yearSwitcherPill,
@@ -220,6 +295,15 @@
 :host-context(body.dark),
 :host-context(.dark),
 body.dark {
+  .financesHeader {
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    border-bottom-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .yearPickerButtons {
+    border-right-color: rgba(255, 255, 255, 0.12);
+  }
+
   .yearSwitcherPill,
   .mobileSectionPill {
     background: rgba(255, 255, 255, 0.06);
@@ -233,6 +317,24 @@ body.dark {
   .yearSwitcherPill .yearSelect,
   .mobileSectionPill .mobileSectionSelect {
     color: #f8fafc;
+  }
+
+  .desktopSubtabBtn {
+    color: #94a3b8;
+
+    &:hover {
+      color: #f8fafc;
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    &.moreBtn {
+      color: #cbd5e1;
+    }
+
+    &.active {
+      color: var(--ion-color-primary, #00aeef);
+      border-bottom-color: var(--ion-color-primary, #00aeef);
+    }
   }
 
   .archiveNoticeBanner {

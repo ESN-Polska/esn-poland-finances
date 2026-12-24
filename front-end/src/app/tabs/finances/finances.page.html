@@ -20,18 +20,84 @@
       </div>
     </ion-buttons>
 
-    <!-- Subtabs Horizontal Scrollable Navigation (Desktop >= 768px) -->
-    <div class="subtabsNavWrapper">
-      <ion-segment
-        [scrollable]="true"
-        [value]="activeSubtab"
-        (ionChange)="onSubtabChange($event.detail.value)"
-        class="financesSegments"
+    <!-- Subtabs Responsive Navigation Without Horizontal Scrollbar (Desktop >= 768px) -->
+    <div #subtabsNavWrapper class="subtabsNavWrapper">
+      <div class="desktopSubtabBar" role="tablist">
+        <button
+          *ngFor="let tab of visibleDesktopSubtabs"
+          type="button"
+          role="tab"
+          [attr.aria-selected]="activeSubtab === tab"
+          class="desktopSubtabBtn"
+          [class.active]="activeSubtab === tab"
+          (click)="onSubtabChange(tab)"
+        >
+          {{ 'FINANCES.PAGE_SECTIONS.' + tab | translate }}
+        </button>
+
+        <button
+          *ngIf="overflowDesktopSubtabs.length > 0"
+          type="button"
+          class="desktopSubtabBtn moreBtn"
+          [class.active]="isOverflowTabActive"
+          [attr.aria-label]="'FINANCES.MORE_TABS' | translate"
+          (click)="openMoreTabsPopover($event)"
+        >
+          <span>
+            <ng-container *ngIf="isOverflowTabActive; else defaultMoreLabelTpl">
+              {{ 'FINANCES.PAGE_SECTIONS.' + activeSubtab | translate }}
+            </ng-container>
+            <ng-template #defaultMoreLabelTpl>
+              {{ 'FINANCES.MORE_TABS' | translate }}
+            </ng-template>
+          </span>
+          <ion-icon name="chevron-down-outline"></ion-icon>
+        </button>
+      </div>
+
+      <!-- Hidden exact-width measurement bar for responsive overflow calculation -->
+      <div #measureTabsBar class="desktopSubtabBar measureBar" aria-hidden="true">
+        <button *ngFor="let tab of configuredSubtabs" type="button" class="desktopSubtabBtn" tabindex="-1">
+          {{ 'FINANCES.PAGE_SECTIONS.' + tab | translate }}
+        </button>
+        <button #measureMoreBtn type="button" class="desktopSubtabBtn moreBtn" tabindex="-1">
+          <span>
+            <ng-container *ngIf="isOverflowTabActive; else measureDefaultMoreTpl">
+              {{ 'FINANCES.PAGE_SECTIONS.' + activeSubtab | translate }}
+            </ng-container>
+            <ng-template #measureDefaultMoreTpl>
+              {{ 'FINANCES.MORE_TABS' | translate }}
+            </ng-template>
+          </span>
+          <ion-icon name="chevron-down-outline"></ion-icon>
+        </button>
+      </div>
+
+      <ion-popover
+        #moreTabsPopover
+        [isOpen]="isMorePopoverOpen"
+        [event]="morePopoverEvent"
+        [dismissOnSelect]="true"
+        side="bottom"
+        alignment="end"
+        class="financesOverflowPopover"
+        (didDismiss)="isMorePopoverOpen = false"
       >
-        <ion-segment-button *ngFor="let tab of configuredSubtabs" [value]="tab">
-          <ion-label>{{ 'FINANCES.PAGE_SECTIONS.' + tab | translate }}</ion-label>
-        </ion-segment-button>
-      </ion-segment>
+        <ng-template>
+          <ion-list lines="none" class="overflowTabsList">
+            <ion-item
+              *ngFor="let tab of overflowDesktopSubtabs"
+              button
+              [detail]="false"
+              [class.activeOverflowItem]="activeSubtab === tab"
+              (click)="selectOverflowTab(tab)"
+            >
+              <ion-label>{{ 'FINANCES.PAGE_SECTIONS.' + tab | translate }}</ion-label>
+              <ion-icon *ngIf="activeSubtab === tab" slot="end" name="checkmark-outline" color="primary"></ion-icon>
+            </ion-item>
+          </ion-list>
+        </ng-template>
+      </ion-popover>
     </div>
 
     <!-- Mobile Compact Section Selector (< 768px) -->
@@ -137,6 +203,11 @@
       *ngIf="hasVisitedSubtab('SUB_BUDGETS') && canAccessSubtab('SUB_BUDGETS')"
       [hidden]="activeSubtab !== 'SUB_BUDGETS'"
     ></app-sub-budgets-subtab>
+    <app-grants-subtab
+      class="subtabPanel"
+      *ngIf="hasVisitedSubtab('GRANTS') && canAccessSubtab('GRANTS')"
+      [hidden]="activeSubtab !== 'GRANTS'"
+    ></app-grants-subtab>
     <app-advances-subtab
       class="subtabPanel"
       *ngIf="hasVisitedSubtab('ADVANCES') && canAccessSubtab('ADVANCES')"
