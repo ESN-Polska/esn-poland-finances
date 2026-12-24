@@ -159,12 +159,12 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
 
   public get isPositionLocked(): boolean {
     const user = this.appService.currentUser;
-    return !!(user?.isGuest && user?.guestPosition?.trim());
+    return !!(user?.isGuest && (user?.guestPosition?.trim() || user?.guestPositionPresetId?.trim()));
   }
 
   public get isSourceOfFundingLocked(): boolean {
     const user = this.appService.currentUser;
-    return !!(user?.isGuest && user?.guestDefaultSourceOfFunding?.trim());
+    return !!(user?.isGuest && (user?.guestDefaultSourceOfFunding?.trim() || user?.guestDefaultSourceOfFundingPresetId?.trim()));
   }
 
   private resolvePresetEntries(field: 'position' | 'sourceOfFunding'): FieldPresetLabelEntry[] {

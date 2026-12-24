@@ -348,7 +348,7 @@
                 </span>
               </div>
               <p class="userOrigin" *ngIf="getUserOrigin(u)">
-                {{ (u.isGuest && !u.guestPosition?.trim()) ? ('CONFIGURATIONS.GUEST_BADGE' | translate) : getUserOrigin(u) }}
+                {{ (u.isGuest && !u.guestPosition?.trim() && !u.guestPositionPresetId?.trim()) ? ('CONFIGURATIONS.GUEST_BADGE' | translate) : getUserOrigin(u) }}
               </p>
               <div class="mobileLoginTime">
                 <ion-icon name="time-outline"></ion-icon>
