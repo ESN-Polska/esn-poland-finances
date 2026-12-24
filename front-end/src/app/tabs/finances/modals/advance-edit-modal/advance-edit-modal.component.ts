@@ -652,7 +652,7 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
               this.recipientUserId = req.userId || '';
               const isEurReq = req.currency === 'EUR';
               const resolvedEmail = (req.userNotificationEmail || req.userEmail || '').trim().toLowerCase();
-              if (resolvedEmail) this.recipientEmail = resolvedEmail;
+              if (!this.recipientEmail.trim() && resolvedEmail) this.recipientEmail = resolvedEmail;
               const resolvedHolder = isEurReq
                 ? (req.accountHolderNameEUR || req.accountHolderName || req.userDisplayName)
                 : (req.accountHolderName || req.userDisplayName);

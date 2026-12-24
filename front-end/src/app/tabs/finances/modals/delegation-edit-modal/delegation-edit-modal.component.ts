@@ -937,7 +937,7 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
               this.sourceRequestId = req.requestId;
               this.recipientUserId = req.userId || '';
               const resolvedEmail = (req.userNotificationEmail || req.userEmail || '').trim().toLowerCase();
-              if (resolvedEmail) this.recipientEmail = resolvedEmail;
+              if (!this.recipientEmail.trim() && resolvedEmail) this.recipientEmail = resolvedEmail;
               if (!this.recipientName.trim() && (req.accountHolderName || req.userDisplayName)) {
                 this.recipientName = req.accountHolderName || req.userDisplayName;
               }

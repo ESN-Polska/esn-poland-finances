@@ -343,7 +343,7 @@
           <div class="docCardLeft">
             <div class="docNumRow">
               <ion-icon name="airplane-outline"></ion-icon>
-              <strong>{{ 'FINANCES.DELEGATIONS.SHORT_LABEL' | translate }} {{ del.sequenceNumber }}</strong>
+              <strong>{{ 'FINANCES.TRANSACTIONS.TYPE_DELEGATION' | translate }} {{ del.sequenceNumber }}</strong>
               <span class="docDate" *ngIf="del.date">{{ del.date | appDate }}</span>
             </div>
             <div class="docParty" *ngIf="del.recipientName || del.purpose">
