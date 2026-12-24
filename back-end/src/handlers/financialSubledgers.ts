@@ -1519,6 +1519,17 @@ class FinancialSubledgersRC extends ResourceController {
       diemAmount: del.diemAmount,
       totalSettledAmount: del.totalSettledAmount,
       requestedTotalAmount: del.requestedTotalAmount,
+      paymentOrigin: del.paymentOrigin,
+      linkedAdvanceId: del.linkedAdvanceId,
+      linkedAdvanceAmount: del.linkedAdvanceAmount,
+      linkedAdvanceSummary: del.linkedAdvanceSummary
+        ? {
+            id: del.linkedAdvanceSummary.id,
+            advanceNumber: del.linkedAdvanceSummary.advanceNumber,
+            year: del.linkedAdvanceSummary.year,
+            currency: del.linkedAdvanceSummary.currency
+          }
+        : undefined,
       delegationFormAttachment: del.delegationFormAttachment ? { ...del.delegationFormAttachment } : undefined,
       ticketAttachments: Array.isArray(del.ticketAttachments) ? del.ticketAttachments.map((a) => ({ ...a })) : [],
       otherReceipts: Array.isArray(del.otherReceipts) ? del.otherReceipts.map((a) => ({ ...a })) : []
