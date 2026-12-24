@@ -106,9 +106,11 @@
       workspace-drawer
       [embeddedMode]="true"
       [delegation]="desktopActiveDelegation"
+      [prefillData]="desktopPrefillDelegation"
       [year]="stateService.activeYear"
       [canEdit]="canEdit && !isArchived"
       [transactions]="transactions"
+      [existingDelegations]="delegations"
       [defaultDiemsBudgetLineCode]="defaultDiemsBudgetLineCode"
       [leftPaneMode]="desktopLeftPaneMode"
       [hasPrevDelegation]="hasPrevDesktopDelegation"

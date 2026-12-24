@@ -71,6 +71,7 @@
             type="text"
             class="stdInput codeInput"
             [(ngModel)]="sequenceNumber"
+            (ngModelChange)="onSequenceNumberInput()"
             [disabled]="!canEdit"
             [placeholder]="'FINANCES.DELEGATIONS.NUMBER_PH' | translate"
           />
@@ -85,6 +86,7 @@
             type="date"
             class="stdInput"
             [(ngModel)]="receivedDate"
+            (ngModelChange)="onReceivedDateChange()"
             [disabled]="!canEdit"
           />
         </div>
@@ -171,6 +173,61 @@
             [disabled]="!canEdit"
             [placeholder]="'FINANCES.DELEGATIONS.RECIPIENT_ROLE_PH' | translate"
           />
+        </div>
+      </div>
+
+      <div class="inputGrid2">
+        <div class="inputField">
+          <label class="fieldLabel" for="delRecipientEmail">{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.RECIPIENT_EMAIL' | translate }}</label>
+          <input
+            id="delRecipientEmail"
+            type="email"
+            class="stdInput"
+            [(ngModel)]="recipientEmail"
+            [disabled]="!canEdit"
+            placeholder="name@esn.pl"
+          />
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel">{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.SOURCE_REQUEST' | translate }}</label>
+          <div class="sourceReqControl" [class.linked]="!!sourceRequestId" [class.disabled]="!canEdit">
+            <ng-container *ngIf="sourceRequestId; else noDelSourceReqTpl">
+              <span class="sourceReqBadge">
+                <ion-icon name="link-outline"></ion-icon>
+                <span>{{ sourceRequestId }}</span>
+              </span>
+              <div class="sourceReqActions" *ngIf="canEdit">
+                <button
+                  type="button"
+                  class="sourceReqActionBtn"
+                  (click)="openLinkSourceRequestPicker()"
+                >
+                  {{ 'COMMON.CHANGE' | translate }}
+                </button>
+                <button
+                  type="button"
+                  class="sourceReqRemoveBtn"
+                  (click)="clearSourceRequest()"
+                  [title]="'COMMON.REMOVE' | translate"
+                >
+                  <ion-icon name="close-outline"></ion-icon>
+                </button>
+              </div>
+            </ng-container>
+            <ng-template #noDelSourceReqTpl>
+              <button
+                *ngIf="canEdit"
+                type="button"
+                class="sourceReqEmptyBtn"
+                (click)="openLinkSourceRequestPicker()"
+              >
+                <ion-icon name="link-outline"></ion-icon>
+                <span>{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.LINK_BTN' | translate }}</span>
+              </button>
+              <span *ngIf="!canEdit" class="sourceReqNone">—</span>
+            </ng-template>
+          </div>
         </div>
       </div>
 

@@ -516,6 +516,117 @@
   }
 }
 
+.sourceReqControl {
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 6px 0 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--border-color, #cbd5e1);
+  background: var(--ion-color-step-50, #f8fafc);
+  box-sizing: border-box;
+  transition: border-color 0.15s ease, background 0.15s ease;
+
+  &.linked {
+    border-style: solid;
+    border-color: rgba(0, 174, 239, 0.35);
+    background: rgba(0, 174, 239, 0.06);
+  }
+
+  &.disabled {
+    opacity: 0.65;
+  }
+}
+
+.sourceReqBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: monospace;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ion-color-primary, #00aeef);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  ion-icon {
+    font-size: 1rem;
+    flex-shrink: 0;
+  }
+}
+
+.sourceReqActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.sourceReqActionBtn {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color, #cbd5e1);
+  background: var(--bg-card, #ffffff);
+  color: var(--text-dark, #0f172a);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--ion-color-primary, #00aeef);
+    color: var(--ion-color-primary, #00aeef);
+  }
+}
+
+.sourceReqRemoveBtn {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-medium, #64748b);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.1rem;
+  cursor: pointer;
+
+  &:hover {
+    background: rgba(220, 38, 38, 0.12);
+    color: #dc2626;
+  }
+}
+
+.sourceReqEmptyBtn {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-medium, #64748b);
+  font-size: 0.84rem;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--ion-color-primary, #00aeef);
+  }
+}
+
+.sourceReqNone {
+  font-size: 0.86rem;
+  color: var(--text-medium, #64748b);
+}
+
 .removeInlineBtn {
   background: transparent;
   border: none;
@@ -556,6 +667,28 @@ body.dark {
     background: rgba(255, 255, 255, 0.06);
     border-color: rgba(255, 255, 255, 0.16);
     color: #f8fafc;
+  }
+
+  .sourceReqControl {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.2);
+
+    &.linked {
+      background: rgba(0, 174, 239, 0.14);
+      border-color: rgba(56, 189, 248, 0.45);
+    }
+  }
+
+  .sourceReqActionBtn {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.2);
+    color: #f8fafc;
+  }
+
+  .sourceReqEmptyBtn,
+  .sourceReqRemoveBtn,
+  .sourceReqNone {
+    color: #cbd5e1;
   }
 
   .linkedTxCard {

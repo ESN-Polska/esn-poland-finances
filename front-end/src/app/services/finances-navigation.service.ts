@@ -23,6 +23,18 @@ export interface AdvancePrefillPayload {
   payoutGrossAmount?: number;
 }
 
+export interface DelegationPrefillPayload {
+  sourceRequestId?: string;
+  receivedDate?: string;
+  recipientName?: string;
+  recipientRole?: string;
+  recipientUserId?: string;
+  recipientEmail?: string;
+  iban?: string;
+  purpose?: string;
+  costsAmount?: number;
+}
+
 export interface JumpTarget {
   subtab: string;
   targetId?: string;
@@ -33,6 +45,7 @@ export interface JumpTarget {
   filters?: Record<string, any>;
   resetFilters?: boolean;
   prefillAdvance?: AdvancePrefillPayload;
+  prefillDelegation?: DelegationPrefillPayload;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -111,6 +124,27 @@ export class FinancesNavigationService {
       subtab: 'ADVANCES',
       year,
       prefillAdvance
+    });
+  }
+
+  public jumpToCreateDelegationFromRequest(req: FinancialRequest): void {
+    const year = Number(req.year) || new Date().getFullYear();
+    const submittedIso = String(req.submittedAt || req.createdAt || '').substring(0, 10);
+    const prefillDelegation: DelegationPrefillPayload = {
+      sourceRequestId: req.requestId,
+      receivedDate: /^\d{4}-\d{2}-\d{2}$/.test(submittedIso) ? submittedIso : undefined,
+      recipientName: req.accountHolderName || req.userDisplayName || '',
+      recipientRole: req.position || '',
+      recipientUserId: req.userId || '',
+      recipientEmail: (req.userEmail || '').trim().toLowerCase() || undefined,
+      iban: req.iban || '',
+      purpose: req.generalExplanation || req.explanationAndBudget || '',
+      costsAmount: Number(req.delegationTotalAmount ?? req.totalGrossAmount) || undefined
+    };
+    this.jumpTo({
+      subtab: 'DELEGATIONS',
+      year,
+      prefillDelegation
     });
   }
 

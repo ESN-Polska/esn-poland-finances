@@ -76,11 +76,13 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
   // Desktop split-workspace drawer state
   isDesktopWorkspaceOpen: boolean = false;
   desktopActiveDelegation?: DelegationRecord;
+  desktopPrefillDelegation?: Partial<DelegationRecord>;
   desktopActiveAttachments: DocumentAttachmentItem[] = [];
   desktopLeftPaneMode: 'TABLE' | 'PREVIEW' = 'TABLE';
 
   private activeLoadedYear: number | null = null;
   private pendingOpenTargetId: string | null = null;
+  private pendingPrefillDelegation: Partial<DelegationRecord> | null = null;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private loadSeq = 0;
   private keepAliveSync?: SubtabKeepAliveHandle;
@@ -115,22 +117,32 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
 
     this.subs.push(
       this.navService.jumpTarget$.subscribe((target) => {
-        if (target?.subtab === 'DELEGATIONS' && target.targetId) {
-          this.stateService.cancelPendingScrollRestore('DELEGATIONS');
-          this.highlightedDelegationId = target.targetId;
-          if (target.openEditor) {
-            this.pendingOpenTargetId = target.targetId;
-          } else if (this.isDesktopWorkspaceOpen && this.desktopActiveDelegation?.id !== target.targetId) {
-            if (!this.drawerEditorRef?.hasUnsavedChanges()) {
-              this.pendingOpenTargetId = target.targetId;
-            } else {
-              this.isDesktopWorkspaceOpen = false;
-              this.desktopActiveDelegation = undefined;
-              this.desktopActiveAttachments = [];
+        if (target?.subtab === 'DELEGATIONS') {
+          if (target.prefillDelegation) {
+            this.pendingPrefillDelegation = { ...target.prefillDelegation };
+            if (!this.loading) {
+              this.consumePendingPrefillDelegation();
             }
+            return;
           }
-          if (!this.loading && this.delegations.length > 0) {
-            this.focusHighlightedDelegation(target.targetId);
+          if (target.targetId) {
+            this.stateService.cancelPendingScrollRestore('DELEGATIONS');
+            this.highlightedDelegationId = target.targetId;
+            if (target.openEditor) {
+              this.pendingOpenTargetId = target.targetId;
+            } else if (this.isDesktopWorkspaceOpen && this.desktopActiveDelegation?.id !== target.targetId) {
+              if (!this.drawerEditorRef?.hasUnsavedChanges()) {
+                this.pendingOpenTargetId = target.targetId;
+              } else {
+                this.isDesktopWorkspaceOpen = false;
+                this.desktopActiveDelegation = undefined;
+                this.desktopPrefillDelegation = undefined;
+                this.desktopActiveAttachments = [];
+              }
+            }
+            if (!this.loading && this.delegations.length > 0) {
+              this.focusHighlightedDelegation(target.targetId);
+            }
           }
         }
       })
@@ -268,7 +280,9 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
       this.defaultDiemsBudgetLineCode = budget?.diemsBudgetLineCode || '';
       this.defaultDiemsLineName = this.resolveBudgetLineName(budget, this.defaultDiemsBudgetLineCode);
 
-      if (this.highlightedDelegationId) {
+      if (this.pendingPrefillDelegation) {
+        this.consumePendingPrefillDelegation();
+      } else if (this.highlightedDelegationId) {
         this.focusHighlightedDelegation(this.highlightedDelegationId);
       }
       if (this.currentPage > this.totalPages) {
@@ -299,6 +313,15 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
         }
       }
     }
+  }
+
+  private consumePendingPrefillDelegation(): void {
+    const prefill = this.pendingPrefillDelegation;
+    if (!prefill) return;
+    this.pendingPrefillDelegation = null;
+    this.navService.clearJumpTarget({ keepCode: true, replaceUrl: true });
+    if (!this.canEdit || this.isArchived) return;
+    void this.openDelegationModal(undefined, { prefillData: prefill });
   }
 
   private focusHighlightedDelegation(delId: string): void {
@@ -396,6 +419,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
         : '';
       return (
         matchesSearch(d.sequenceNumber, q) ||
+        matchesSearch(d.sourceRequestId, q) ||
         matchesSearch(d.recipientName, q) ||
         matchesSearch(d.recipientRole, q) ||
         matchesSearch(d.expensesBudgetCode, q) ||
@@ -837,6 +861,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
       return (b.sequenceNumber || '').localeCompare(a.sequenceNumber || '', 'pl', { numeric: true });
     });
     this.desktopActiveDelegation = saved;
+    this.desktopPrefillDelegation = undefined;
     this.desktopActiveAttachments = saved.delegationFormAttachment ? [saved.delegationFormAttachment] : [];
     this.highlightedDelegationId = saved.id;
     this.scheduleClearHighlight();
@@ -846,6 +871,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
   private closeDesktopWorkspace(): void {
     this.isDesktopWorkspaceOpen = false;
     this.desktopActiveDelegation = undefined;
+    this.desktopPrefillDelegation = undefined;
     this.desktopActiveAttachments = [];
     this.clearHighlightNow();
   }
@@ -884,14 +910,14 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
 
   private async openDelegationModal(
     delegation?: DelegationRecord,
-    options?: { skipUnsavedCheck?: boolean; scrollToRow?: boolean }
+    options?: { skipUnsavedCheck?: boolean; scrollToRow?: boolean; prefillData?: Partial<DelegationRecord> }
   ): Promise<void> {
     this.ensureTransactionsLoaded(this.stateService.activeYear);
     if (this.isDesktopViewport) {
       const wasOpen = this.isDesktopWorkspaceOpen;
       if (wasOpen) {
         if (delegation && this.desktopActiveDelegation?.id === delegation.id) return;
-        if (!delegation && !this.desktopActiveDelegation) return;
+        if (!delegation && !this.desktopActiveDelegation && !options?.prefillData) return;
         if (!options?.skipUnsavedCheck) {
           const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
           if (!canSwitch) return;
@@ -901,6 +927,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
         this.desktopLeftPaneMode = savedPref || (delegation?.delegationFormAttachment ? 'PREVIEW' : 'TABLE');
       }
       this.desktopActiveDelegation = delegation;
+      this.desktopPrefillDelegation = options?.prefillData;
       this.desktopActiveAttachments = delegation?.delegationFormAttachment ? [delegation.delegationFormAttachment] : [];
       this.highlightedDelegationId = delegation?.id || null;
       this.scheduleClearHighlight();
@@ -915,9 +942,11 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
       component: DelegationEditModalComponent,
       componentProps: {
         delegation,
+        prefillData: options?.prefillData,
         year: this.stateService.activeYear,
         canEdit: this.canEdit && !this.isArchived,
         transactions: this.transactions,
+        existingDelegations: this.delegations,
         defaultDiemsBudgetLineCode: this.defaultDiemsBudgetLineCode
       },
       cssClass: 'modal-large'

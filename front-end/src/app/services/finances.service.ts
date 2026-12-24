@@ -1157,6 +1157,11 @@ export class FinancesService {
     return Array.isArray(raw) ? raw.map((x) => new AdvanceRecord(x)) : [];
   }
 
+  public async getMyDelegations(): Promise<DelegationRecord[]> {
+    const raw = await this.api.getResource(['financial-subledgers', 'my_delegations']);
+    return Array.isArray(raw) ? raw.map((x) => new DelegationRecord(x)) : [];
+  }
+
   public async getMyAdvanceById(advanceId: string): Promise<AdvanceRecord | null> {
     const raw = await this.api.getResource(['financial-subledgers', 'my_advances', encodeURIComponent(advanceId)]);
     return raw ? new AdvanceRecord(raw) : null;
