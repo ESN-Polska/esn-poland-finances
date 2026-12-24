@@ -641,3 +641,64 @@ export function computeGrantExecution(params: {
     linkedCosts
   };
 }
+
+export interface EntityGrantBadgeSummary {
+  grantId: string;
+  grantCode: string;
+  grantName: string;
+  grantCurrency: GrantCurrency;
+  docFromGrantAmount: number;
+  docOwnFundsAmount: number;
+  docTotalAmount: number;
+  grantFromGrantAmount: number;
+  grantOwnFundsAmount: number;
+  grantTotalAmount: number;
+}
+
+/**
+ * Groups persisted grant allocations on a document or delegation by `grantId`
+ * so table pills show one concise badge per linked grant with summed amounts.
+ */
+export function summarizeGrantAllocationsByGrant(allocations?: GrantCostAllocation[]): EntityGrantBadgeSummary[] {
+  const list = Array.isArray(allocations) ? allocations : [];
+  if (list.length === 0) return [];
+
+  const byGrant = new Map<string, EntityGrantBadgeSummary>();
+  for (const alloc of list) {
+    const grantId = String(alloc?.grantId || '').trim();
+    if (!grantId) continue;
+
+    const existing = byGrant.get(grantId);
+    const docFg = roundGrant2(Number(alloc.docFromGrantAmount) || 0);
+    const docOwn = roundGrant2(Number(alloc.docOwnFundsAmount) || 0);
+    const grantFg = roundGrant2(Number(alloc.grantFromGrantAmount ?? alloc.docFromGrantAmount) || 0);
+    const grantOwn = roundGrant2(Number(alloc.grantOwnFundsAmount ?? alloc.docOwnFundsAmount) || 0);
+    const currency: GrantCurrency = alloc.grantCurrency === 'EUR' ? 'EUR' : 'PLN';
+
+    if (existing) {
+      existing.docFromGrantAmount = roundGrant2(existing.docFromGrantAmount + docFg);
+      existing.docOwnFundsAmount = roundGrant2(existing.docOwnFundsAmount + docOwn);
+      existing.docTotalAmount = roundGrant2(existing.docFromGrantAmount + existing.docOwnFundsAmount);
+      existing.grantFromGrantAmount = roundGrant2(existing.grantFromGrantAmount + grantFg);
+      existing.grantOwnFundsAmount = roundGrant2(existing.grantOwnFundsAmount + grantOwn);
+      existing.grantTotalAmount = roundGrant2(existing.grantFromGrantAmount + existing.grantOwnFundsAmount);
+      if (!existing.grantCode && alloc.grantCode) existing.grantCode = alloc.grantCode;
+      if (!existing.grantName && alloc.grantName) existing.grantName = alloc.grantName;
+    } else {
+      byGrant.set(grantId, {
+        grantId,
+        grantCode: String(alloc.grantCode || '').trim() || grantId,
+        grantName: String(alloc.grantName || '').trim(),
+        grantCurrency: currency,
+        docFromGrantAmount: docFg,
+        docOwnFundsAmount: docOwn,
+        docTotalAmount: roundGrant2(docFg + docOwn),
+        grantFromGrantAmount: grantFg,
+        grantOwnFundsAmount: grantOwn,
+        grantTotalAmount: roundGrant2(grantFg + grantOwn)
+      });
+    }
+  }
+
+  return Array.from(byGrant.values());
+}

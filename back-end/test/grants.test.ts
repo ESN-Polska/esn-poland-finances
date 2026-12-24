@@ -13,7 +13,7 @@ import {
 import { handler as subledgersHandler } from '../src/handlers/financialSubledgers';
 import { handler as accountingDocsHandler } from '../src/handlers/accountingDocuments';
 import { handler as cashflowTxHandler } from '../src/handlers/cashflowTransactions';
-import { AppPermission } from '../src/models/configurations.model';
+import { AppPermission, Configurations } from '../src/models/configurations.model';
 import { DocumentRecord } from '../src/models/accounting-document.model';
 import { BankTransactionRecord } from '../src/models/cashflow-transaction.model';
 import { AnnualBudget } from '../src/models/annual-budget.model';
@@ -26,12 +26,18 @@ import {
   resolveDelegationGrantBaseAmount,
   resolveDelegationPayoutBaseDate,
   resolveGrantDocumentBaseAmount,
+  summarizeGrantAllocationsByGrant,
   validateCrossGrantAllocations
 } from '../src/models/grant-execution.util';
-import { extractRecordAttachmentItems } from '../src/services/attachmentCleanup';
+import {
+  closedYearsContainS3Key,
+  extractRecordAttachmentItems,
+  findRemovedFrozenAuditArchiveKeys
+} from '../src/services/attachmentCleanup';
 import { setXlsxModuleOverrides } from '../../front-end/src/app/tabs/finances/subtabs/budget/budget-xlsx-export.util';
 import {
   generateFullCashflowXlsxBuffer,
+  generateSingleGrantXlsxBuffer,
   getCashflowSheetNameById,
   getFullCashflowSheetNames
 } from '../../front-end/src/app/tabs/finances/utils/cashflow-xlsx-export.util';
@@ -1266,4 +1272,150 @@ test('Grant audit regressions: S3 attachment extraction, CSS injection escape, c
   } finally {
     env.restore();
   }
+});
+
+test('summarizeGrantAllocationsByGrant groups multiple lines per grant and sums pill amounts', () => {
+  const summaries = summarizeGrantAllocationsByGrant([
+    {
+      id: 'a1',
+      grantId: 'g1',
+      grantCode: 'NAWA-26',
+      grantName: 'NAWA 2026',
+      grantCurrency: 'PLN',
+      grantBudgetItemId: 'bi1',
+      docCurrency: 'PLN',
+      docFromGrantAmount: 120.5,
+      docOwnFundsAmount: 30,
+      grantFromGrantAmount: 120.5,
+      grantOwnFundsAmount: 30
+    },
+    {
+      id: 'a2',
+      grantId: 'g1',
+      grantCode: 'NAWA-26',
+      grantName: 'NAWA 2026',
+      grantCurrency: 'PLN',
+      grantBudgetItemId: 'bi2',
+      docCurrency: 'PLN',
+      docFromGrantAmount: 80,
+      docOwnFundsAmount: 20,
+      grantFromGrantAmount: 80,
+      grantOwnFundsAmount: 20
+    },
+    {
+      id: 'a3',
+      grantId: 'g2',
+      grantCode: 'EU-26',
+      grantName: 'Erasmus',
+      grantCurrency: 'EUR',
+      grantBudgetItemId: 'bi_eu',
+      docCurrency: 'PLN',
+      docFromGrantAmount: 425,
+      docOwnFundsAmount: 0,
+      grantFromGrantAmount: 100,
+      grantOwnFundsAmount: 0
+    }
+  ]);
+
+  assert.equal(summaries.length, 2);
+  assert.equal(summaries[0].grantId, 'g1');
+  assert.equal(summaries[0].grantCode, 'NAWA-26');
+  assert.equal(summaries[0].grantFromGrantAmount, 200.5);
+  assert.equal(summaries[0].grantOwnFundsAmount, 50);
+  assert.equal(summaries[0].grantTotalAmount, 250.5);
+  assert.equal(summaries[1].grantId, 'g2');
+  assert.equal(summaries[1].grantCurrency, 'EUR');
+  assert.equal(summaries[1].grantTotalAmount, 100);
+});
+
+test('generateSingleGrantXlsxBuffer generates a single-sheet Grants workbook', async () => {
+  setXlsxModuleOverrides({ exceljs: ExcelJS, jszip: JSZip });
+  const grant = new GrantRecord({
+    id: 'g_single_1',
+    year: 2026,
+    code: 'GRANT-SINGLE',
+    name: 'Test Single Grant Package',
+    currency: 'PLN',
+    startDate: '2026-01-01',
+    endDate: '2026-12-31',
+    status: 'OPEN',
+    budgetItems: [
+      { id: 'bi_1', name: 'Materials', grantPlannedAmount: 1000, ownFundsPlannedAmount: 200 }
+    ]
+  });
+
+  const { buffer, filename } = await generateSingleGrantXlsxBuffer({
+    grant,
+    documents: [],
+    delegations: [],
+    transactions: [],
+    lang: 'pl'
+  });
+
+  assert.equal(filename, '00_Zestawienie_GRANT-SINGLE.xlsx');
+  assert.ok(buffer.byteLength > 0);
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buffer);
+  assert.equal(wb.worksheets.length, 1);
+  assert.equal(wb.worksheets[0].name, getCashflowSheetNameById('GRANTS', 'pl'));
+});
+
+test('Closed-year auditArchiveAttachments are protected from S3 cleanup and immutable while year is closed', () => {
+  const prevCfg = new Configurations({
+    financesConfig: {
+      closedYears: {
+        '2025': {
+          year: 2025,
+          isClosed: true,
+          financialStatementAttachments: [{ fileName: 'sprawozdanie.pdf', s3Key: 'documents/dev/u_1/stmt.pdf' }],
+          resolutionAttachments: [{ fileName: 'uchwala.pdf', s3Key: 'documents/dev/u_1/res.pdf' }],
+          auditArchiveAttachments: [
+            { fileName: 'cashflow_2025_2025-12-31_pl.xlsx', s3Key: 'documents/dev/u_1/cf_2025.xlsx' },
+            { fileName: 'Finanse_Dokumenty_2025.zip', s3Key: 'documents/dev/u_1/docs_2025.zip' }
+          ]
+        }
+      }
+    }
+  });
+
+  assert.equal(closedYearsContainS3Key(prevCfg, 'documents/dev/u_1/cf_2025.xlsx'), true);
+  assert.equal(closedYearsContainS3Key(prevCfg, 'documents/dev/u_1/docs_2025.zip'), true);
+  const extractedKeys = extractRecordAttachmentItems(prevCfg).map((a) => a.s3Key);
+  assert.ok(extractedKeys.includes('documents/dev/u_1/cf_2025.xlsx'));
+  assert.ok(extractedKeys.includes('documents/dev/u_1/docs_2025.zip'));
+
+  const deletedWhileClosedCfg = new Configurations({
+    financesConfig: {
+      closedYears: {
+        '2025': {
+          year: 2025,
+          isClosed: true,
+          financialStatementAttachments: [{ fileName: 'sprawozdanie.pdf', s3Key: 'documents/dev/u_1/stmt.pdf' }],
+          resolutionAttachments: [{ fileName: 'uchwala.pdf', s3Key: 'documents/dev/u_1/res.pdf' }],
+          auditArchiveAttachments: [
+            { fileName: 'cashflow_2025_2025-12-31_pl.xlsx', s3Key: 'documents/dev/u_1/cf_2025.xlsx' }
+          ]
+        }
+      }
+    }
+  });
+  assert.deepEqual(
+    findRemovedFrozenAuditArchiveKeys(prevCfg, deletedWhileClosedCfg),
+    ['documents/dev/u_1/docs_2025.zip']
+  );
+
+  const reopenedAndModifiedCfg = new Configurations({
+    financesConfig: {
+      closedYears: {
+        '2025': {
+          year: 2025,
+          isClosed: false,
+          financialStatementAttachments: [{ fileName: 'sprawozdanie.pdf', s3Key: 'documents/dev/u_1/stmt.pdf' }],
+          resolutionAttachments: [{ fileName: 'uchwala.pdf', s3Key: 'documents/dev/u_1/res.pdf' }],
+          auditArchiveAttachments: []
+        }
+      }
+    }
+  });
+  assert.deepEqual(findRemovedFrozenAuditArchiveKeys(prevCfg, reopenedAndModifiedCfg), []);
 });

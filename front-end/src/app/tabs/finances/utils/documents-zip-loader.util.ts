@@ -16,6 +16,10 @@ import {
   buildDocumentsZipPlan
 } from './documents-zip-export.util';
 import { retryAsync, runWithConcurrencyLimit } from './async-queue.util';
+import { loadGrantPdfContext } from './grant-summary-pdf-loader.util';
+import { buildGrantSummaryPdfHtml } from './grant-summary-pdf.util';
+import { generateSingleGrantXlsxBuffer } from './cashflow-xlsx-export.util';
+import { sanitizeZipSegment } from './documents-zip-export.util';
 
 export interface DocumentsZipProgress {
   phase: 'LOADING_METADATA' | 'DOWNLOADING_FILES' | 'BUILDING_ZIP';
@@ -148,7 +152,7 @@ export async function loadDocumentsZipMetadata(params: {
  * Fetches freshly signed records for the selected categories, downloads every attachment
  * into a month-structured JSZip archive, and triggers browser download.
  */
-export async function loadAndGenerateDocumentsZip(params: {
+export async function buildDocumentsZipArchive(params: {
   financesService: FinancesService;
   stateService: FinancesStateService;
   mediaService: MediaService;
@@ -162,7 +166,7 @@ export async function loadAndGenerateDocumentsZip(params: {
   folderStructure?: DocumentsZipFolderStructure;
   csvSettings?: CsvExportSettings;
   onProgress?: (progress: DocumentsZipProgress) => void;
-}): Promise<DocumentsZipExecutionResult> {
+}): Promise<{ blob: Blob; result: DocumentsZipExecutionResult }> {
   const {
     financesService,
     stateService,
@@ -287,14 +291,149 @@ export async function loadAndGenerateDocumentsZip(params: {
       : 'Finanse_Dokumenty';
   const filename = `${basePrefix}_${year}_${plan.dateFrom}_${plan.dateTo}.zip`;
 
+  return {
+    blob: zipBlob,
+    result: {
+      filename,
+      exportedCount,
+      failedCount,
+      missingAttachmentCount: plan.missingAttachmentRecords.length,
+      totalPlannedFiles: totalFiles
+    }
+  };
+}
+
+/**
+ * Fetches freshly signed records for the selected categories, downloads every attachment
+ * into a month-structured JSZip archive, and triggers browser download.
+ */
+export async function loadAndGenerateDocumentsZip(params: {
+  financesService: FinancesService;
+  stateService: FinancesStateService;
+  mediaService: MediaService;
+  year: number;
+  dateFrom: string;
+  dateTo: string;
+  categories: DocumentsZipCategory[];
+  includeKsefXml: boolean;
+  includeIndexCsv: boolean;
+  lang: DocumentsZipExportLanguage;
+  folderStructure?: DocumentsZipFolderStructure;
+  csvSettings?: CsvExportSettings;
+  onProgress?: (progress: DocumentsZipProgress) => void;
+}): Promise<DocumentsZipExecutionResult> {
+  const { blob, result } = await buildDocumentsZipArchive(params);
+  downloadBlobFile(blob, result.filename);
+  return result;
+}
+
+/**
+ * Builds and downloads a self-contained reporting ZIP package for a single grant:
+ * - 00_Rozliczenie_<CODE>.html (printable settlement report)
+ * - 00_Zestawienie_<CODE>.xlsx (single-grant workbook)
+ * - 01_Oferta / 02_Umowa / 03_Sprawozdanie / 04_Dokumenty_powiazane (attachments)
+ */
+export async function exportSingleGrantPackageZip(params: {
+  financesService: FinancesService;
+  mediaService: MediaService;
+  grant: GrantRecord;
+  isEn: boolean;
+  numberFormatMode: 'STANDARD' | 'ACCOUNTING';
+  numberLocale: 'pl' | 'en';
+  logoUrl?: string;
+}): Promise<DocumentsZipExecutionResult> {
+  const { financesService, mediaService, grant, isEn, numberFormatMode, numberLocale, logoUrl } = params;
+  const ctx = await loadGrantPdfContext(financesService, grant);
+  const effectiveGrant = ctx.grant;
+  const lang: DocumentsZipExportLanguage = isEn ? 'en' : 'pl';
+  const safeCode = sanitizeZipSegment(effectiveGrant.code || effectiveGrant.id, 'grant', 36);
+  const grantYr =
+    extractIsoYearFromDate(effectiveGrant.startDate) ||
+    Number(effectiveGrant.year) ||
+    new Date().getFullYear();
+
+  const html = buildGrantSummaryPdfHtml({
+    grant: effectiveGrant,
+    documents: ctx.documents,
+    delegations: ctx.delegations,
+    transactions: ctx.transactions,
+    isEn,
+    numberFormatMode,
+    numberLocale,
+    logoUrl
+  });
+  const htmlFileName = isEn
+    ? `00_Settlement_${safeCode}.html`
+    : `00_Rozliczenie_${safeCode}.html`;
+
+  const xlsxRes = await generateSingleGrantXlsxBuffer({
+    grant: effectiveGrant,
+    documents: ctx.documents,
+    delegations: ctx.delegations,
+    transactions: ctx.transactions,
+    lang,
+    numberDisplayFormat: numberFormatMode
+  });
+
+  const plan = buildDocumentsZipPlan(
+    {
+      documents: [],
+      delegations: [],
+      fiscalReports: [],
+      compensations: [],
+      reconciliations: [],
+      grants: [effectiveGrant],
+      grantDocuments: ctx.documents,
+      grantDelegations: ctx.delegations
+    },
+    {
+      year: grantYr,
+      dateFrom: `${grantYr}-01-01`,
+      dateTo: `${grantYr}-12-31`,
+      categories: ['GRANTS'],
+      includeKsefXml: true,
+      includeIndexCsv: false,
+      lang,
+      folderStructure: 'BY_CATEGORY'
+    }
+  );
+
+  const JSZipMod: any = await import('jszip');
+  const JSZipCtor = JSZipMod?.default || JSZipMod;
+  const zip = new JSZipCtor();
+  zip.file(htmlFileName, html);
+  zip.file(xlsxRes.filename, xlsxRes.buffer);
+
+  const fileResults = await runWithConcurrencyLimit(
+    plan.files.map((entry: DocumentsZipFileEntry) => async () => {
+      const strippedPath = entry.zipPath.split('/').slice(2).join('/') || entry.zipPath;
+      try {
+        const buffer = await downloadAttachmentBytes(entry, mediaService);
+        zip.file(strippedPath, buffer);
+        return { entry, status: 'OK' as const };
+      } catch (err: any) {
+        console.warn(`[documents-zip-loader] Failed downloading "${entry.zipPath}" for single grant ZIP:`, err);
+        return { entry, status: 'FETCH_FAILED' as const };
+      }
+    }),
+    4
+  );
+
+  const exportedCount = fileResults.filter((r) => r.status === 'OK').length;
+  const failedCount = fileResults.filter((r) => r.status !== 'OK').length;
+
+  const zipBlob: Blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+  const zipNamePart = sanitizeZipSegment(effectiveGrant.name, '', 42);
+  const pkgName = [safeCode, zipNamePart].filter(Boolean).join('_');
+  const filename = isEn ? `${pkgName}_package.zip` : `${pkgName}_sprawozdanie.zip`;
   downloadBlobFile(zipBlob, filename);
 
   return {
     filename,
-    exportedCount,
+    exportedCount: exportedCount + 2,
     failedCount,
     missingAttachmentCount: plan.missingAttachmentRecords.length,
-    totalPlannedFiles: totalFiles
+    totalPlannedFiles: plan.files.length + 2
   };
 }
 

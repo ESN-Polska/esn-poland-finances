@@ -92,7 +92,7 @@ export interface DocumentsZipPlan {
   dateTo: string;
 }
 
-const ALL_CATEGORIES: DocumentsZipCategory[] = [
+export const ALL_DOCUMENTS_ZIP_CATEGORIES: DocumentsZipCategory[] = [
   'KSEF_DOCS',
   'NON_KSEF_DOCS',
   'COMPENSATIONS',
@@ -101,6 +101,7 @@ const ALL_CATEGORIES: DocumentsZipCategory[] = [
   'BANK_STATEMENTS',
   'GRANTS'
 ];
+const ALL_CATEGORIES: DocumentsZipCategory[] = ALL_DOCUMENTS_ZIP_CATEGORIES;
 
 export function isKsefDocument(doc: Pick<DocumentRecord, 'source' | 'ksefNumber'> | null | undefined): boolean {
   if (!doc) return false;

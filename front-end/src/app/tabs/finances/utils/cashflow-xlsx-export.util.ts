@@ -25,6 +25,7 @@ import {
   SectionSubAccount,
   TermDeposit,
   computeGrantExecution,
+  extractIsoYearFromDate,
   formatDelegationPurpose,
   getCompensationEffectiveDate,
   getDelegationCostsAmount,
@@ -1911,6 +1912,7 @@ function renderGrantsSheet(
     dateStr: string;
     cutoffIso?: string;
     lang: BudgetExportLanguage;
+    ignoreYearFilter?: boolean;
   }
 ): void {
   const {
@@ -1925,11 +1927,13 @@ function renderGrantsSheet(
     signedPlnFmt,
     dateStr,
     cutoffIso,
-    lang
+    lang,
+    ignoreYearFilter = false
   } = params;
 
   const visibleGrants = [...(grants || [])]
     .filter((g) => {
+      if (ignoreYearFilter) return Boolean(g?.id);
       if (!isGrantVisibleInYear(g, year)) return false;
       if (cutoffIso && g.startDate && !isOnOrBeforeCutoff(g.startDate, cutoffIso)) return false;
       return true;
@@ -3616,5 +3620,62 @@ function recomputeSubBudgetsExecutionForCutoff(
 
   const buffer = await finalizeWorkbookBuffer(wb);
   const filename = `cashflow_${yr}_${rawAsOfDate}_${lang}.xlsx`;
+  return { buffer, filename };
+}
+
+/**
+ * Generates a single-sheet `.xlsx` workbook containing the Grants sheet scoped to one grant
+ * for single-grant settlement ZIP packages ("paczka do sprawozdania").
+ */
+export async function generateSingleGrantXlsxBuffer(params: {
+  grant: GrantRecord;
+  documents?: DocumentRecord[];
+  delegations?: DelegationRecord[];
+  transactions?: BankTransactionRecord[];
+  lang: BudgetExportLanguage;
+  numberDisplayFormat?: 'STANDARD' | 'ACCOUNTING';
+}): Promise<{ buffer: ArrayBuffer; filename: string }> {
+  const ExcelJSModule = await loadExcelJs();
+  const wb = new ExcelJSModule.Workbook();
+  const grant = params.grant;
+  const yr =
+    extractIsoYearFromDate(grant.startDate) ||
+    Number(grant.year) ||
+    new Date().getFullYear();
+  const todayIso = new Date().toISOString().split('T')[0];
+  const dateStr = formatDateOption(todayIso, DATE_DISPLAY_FORMAT);
+  const lang: BudgetExportLanguage = params.lang || 'pl';
+  const numberDisplayFormat = params.numberDisplayFormat || 'STANDARD';
+  const plnFmt = numberDisplayFormat === 'ACCOUNTING' ? ACCOUNTING_PLN_FORMAT : STANDARD_PLN_FORMAT;
+  const signedPlnFmt =
+    numberDisplayFormat === 'ACCOUNTING' ? SIGNED_ACCOUNTING_PLN_FORMAT : SIGNED_STANDARD_PLN_FORMAT;
+  const sheetDef = FULL_CASHFLOW_SHEET_NAME_DEFS.find((d) => d.id === 'GRANTS');
+  const langKey = lang === 'en' ? 'en' : lang === 'both' ? 'both' : 'pl';
+  const sheetName = makeUniqueSheetName(sheetDef ? sheetDef[langKey] : 'GRANTS', new Set<string>());
+
+  renderGrantsSheet(wb, sheetName, {
+    year: yr,
+    grants: [grant],
+    docs: params.documents || [],
+    lookupDocs: [],
+    delegations: params.delegations || [],
+    lookupDelegations: [],
+    allTxs: params.transactions || [],
+    plnFmt,
+    signedPlnFmt,
+    dateStr,
+    cutoffIso: undefined,
+    lang,
+    ignoreYearFilter: true
+  });
+
+  const buffer = await finalizeWorkbookBuffer(wb);
+  const safeCode = String(grant.code || grant.id || 'grant')
+    .trim()
+    .replace(/[/\\:*?"<>|]+/g, '_');
+  const filename =
+    lang === 'en'
+      ? `00_Summary_${safeCode}.xlsx`
+      : `00_Zestawienie_${safeCode}.xlsx`;
   return { buffer, filename };
 }
