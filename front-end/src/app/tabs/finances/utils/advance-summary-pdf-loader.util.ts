@@ -86,7 +86,25 @@ export async function loadAdvancePdfContext(
     }
   }
 
-  // Resolve NBP EUR/PLN rate only for documents in a currency different from the advance currency
+  const documentEurRates = await resolveMissingDocumentEurRates(advance, documents);
+
+  return {
+    documents,
+    delegations,
+    transactions: Array.from(txMap.values()),
+    documentEurRates
+  };
+}
+
+/**
+ * Resolves NBP EUR/PLN rates only for documents whose currency differs from the advance currency.
+ * Safe to call for end users without finances permissions (uses public NBP API when needed).
+ */
+export async function resolveMissingDocumentEurRates(
+  advance: AdvanceRecord,
+  documents: DocumentRecord[] = []
+): Promise<Record<string, AdvancePdfDocumentRateInfo>> {
+  const advCurr = (advance.currency || 'PLN').toUpperCase();
   const documentEurRates: Record<string, AdvancePdfDocumentRateInfo> = {};
   const ratePromises: Promise<void>[] = [];
 
@@ -95,9 +113,9 @@ export async function loadAdvancePdfContext(
     const docCurr = String(fullDoc?.currency || sum.currency || advCurr).toUpperCase();
     if (docCurr === advCurr) continue;
 
-    const existingRate = Number(fullDoc?.exchangeRate) || 0;
+    const existingRate = Number(fullDoc?.exchangeRate ?? sum.exchangeRate) || 0;
     if (existingRate > 0) {
-      documentEurRates[sum.id] = { rate: existingRate, date: fullDoc?.exchangeDate };
+      documentEurRates[sum.id] = { rate: existingRate, date: fullDoc?.exchangeDate || sum.exchangeDate };
       continue;
     }
 
@@ -120,10 +138,5 @@ export async function loadAdvancePdfContext(
     await Promise.all(ratePromises);
   }
 
-  return {
-    documents,
-    delegations,
-    transactions: Array.from(txMap.values()),
-    documentEurRates
-  };
+  return documentEurRates;
 }

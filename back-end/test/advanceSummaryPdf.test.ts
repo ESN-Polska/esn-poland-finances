@@ -287,3 +287,71 @@ test('buildAdvanceSummaryPdfHtml: hides empty documents section when only delega
   assert.ok(html.includes('3. Powiązane delegacje'));
   assert.ok(!html.includes('Razem rozliczono (dokumenty + delegacje)'));
 });
+
+test('buildAdvanceSummaryPdfHtml: renders full PDF from owner-sanitized AdvanceRecord summaries without raw records', () => {
+  const adv = new AdvanceRecord({
+    id: 'adv_owner',
+    year: 2026,
+    advanceNumber: '11/2026',
+    recipientName: 'Katarzyna Nowak',
+    iban: '61109010140000071219812874',
+    payoutDate: '2026-12-01',
+    settledDate: '2026-12-10',
+    payoutGrossAmount: 500,
+    usedGrossAmount: 500,
+    currency: 'PLN',
+    isSettled: true,
+    payoutTxSummary: {
+      bookingDate: '2026-12-01',
+      operationDate: '2026-12-01',
+      partyName: 'Katarzyna Nowak',
+      transferTitle: 'Zaliczka 11/2026',
+      amount: -500,
+      currency: 'PLN'
+    },
+    settledDocumentSummaries: [
+      {
+        id: 'doc_owner_1',
+        invoiceNumber: 'FV/99/2026',
+        ksefNumber: '5250001122-20261202-OWNER1',
+        issuedBy: 'Drukarnia ABC',
+        issuedByTaxId: '5250001122',
+        issuedOn: '2026-12-02',
+        grossAmount: 200,
+        netAmount: 162.6,
+        currency: 'PLN',
+        allocatedAmount: 200
+      }
+    ],
+    settledDelegationSummaries: [
+      {
+        id: 'del_owner_1',
+        sequenceNumber: '07/12/2026',
+        recipientName: 'Katarzyna Nowak',
+        purpose: 'Zjazd',
+        date: '2026-12-10',
+        receivedDate: '2026-12-04',
+        costsAmount: 200,
+        diemAmount: 100,
+        totalAmount: 300,
+        currency: 'PLN',
+        allocatedAmount: 300
+      }
+    ]
+  });
+
+  const html = buildAdvanceSummaryPdfHtml({
+    advance: adv,
+    isEn: false,
+    numberFormatMode: 'ACCOUNTING',
+    numberLocale: 'pl',
+    generatedAt: new Date('2026-12-23T23:00:00.000Z')
+  });
+
+  assert.ok(html.includes('Zaliczka 11/2026'));
+  assert.ok(html.includes('5250001122-20261202-OWNER1'));
+  assert.ok(html.includes('NIP: 5250001122'));
+  assert.ok(html.includes('04.12.2026')); // receivedDate from summary, not settled date 10.12.2026
+  assert.ok(html.includes('61 1090 1014 0000 0712 1981 2874'));
+  assert.ok(html.includes('(500,00)\u00a0PLN'));
+});

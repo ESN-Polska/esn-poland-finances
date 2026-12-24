@@ -300,9 +300,9 @@ export function buildAdvanceSummaryPdfHtml(input: AdvancePdfSummaryInput): strin
     .map((sum) => {
       const fullDoc = docMap.get(sum.id);
       const docNum = fullDoc?.invoiceNumber || sum.invoiceNumber || sum.id;
-      const ksefNum = (fullDoc?.ksefNumber || '').trim();
+      const ksefNum = (fullDoc?.ksefNumber || sum.ksefNumber || '').trim();
       const issuer = fullDoc?.issuedBy || sum.issuedBy || '—';
-      const nip = (fullDoc?.issuedByTaxId || '').trim();
+      const nip = (fullDoc?.issuedByTaxId || sum.issuedByTaxId || '').trim();
       const issuedOn = fullDoc?.issuedOn || sum.issuedOn || '';
       const docCurr = String(fullDoc?.currency || sum.currency || advCurr).toUpperCase();
       const allocOrig = Number(sum.allocatedAmount) || 0;
@@ -311,6 +311,8 @@ export function buildAdvanceSummaryPdfHtml(input: AdvancePdfSummaryInput): strin
         documentEurRates[sum.id] ||
         (Number(fullDoc?.exchangeRate) > 0
           ? { rate: Number(fullDoc!.exchangeRate), date: fullDoc!.exchangeDate }
+          : Number(sum.exchangeRate) > 0
+          ? { rate: Number(sum.exchangeRate), date: sum.exchangeDate }
           : undefined);
 
       const conv = resolveDocAmountInAdvanceCurrency(allocOrig, docCurr, advCurr, rateInfo);
@@ -393,7 +395,7 @@ export function buildAdvanceSummaryPdfHtml(input: AdvancePdfSummaryInput): strin
       const seq = fullDel?.sequenceNumber || sum.sequenceNumber || sum.id;
       const person = fullDel?.recipientName || sum.recipientName || '—';
       const purpose = fullDel?.purpose || fullDel?.destination || sum.purpose || '';
-      const submissionDate = fullDel?.receivedDate || fullDel?.startDate || sum.date || '';
+      const submissionDate = fullDel?.receivedDate || fullDel?.startDate || sum.receivedDate || sum.date || '';
       const alloc = Number(sum.allocatedAmount) || 0;
       delsTotalPln = round2(delsTotalPln + alloc);
 
