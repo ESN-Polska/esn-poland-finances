@@ -937,6 +937,8 @@ class ConfigurationsRC extends ResourceController {
     try {
       await ses.testTemplate(fullTemplateName, {
         user: 'Jan Kowalski',
+        submitterName: 'Jan Kowalski',
+        section: 'ESN Poland',
         title: 'Example Purpose',
         detail: '150.00 PLN',
         url: BASE_URL,
@@ -945,6 +947,14 @@ class ConfigurationsRC extends ResourceController {
         requestId: '1/2026',
         status: 'SUBMITTED',
         hasPaymentConfirmation: true,
+        advanceNumber: '01/2026',
+        amount: '500.00 PLN',
+        payoutDate: '2026-01-15',
+        dueDate: '2026-02-15',
+        returnTransferTitle: 'Zwrot zaliczki 01/2026',
+        badgeText: 'Prośba o rozliczenie',
+        headline: 'Rozlicz zaliczkę 01/2026',
+        summary: '2 poz., 2 plik(ów)',
         code: '482915',
         expiresInMinutes: '15',
         targetEmail: 'jan.kowalski@example.com',
