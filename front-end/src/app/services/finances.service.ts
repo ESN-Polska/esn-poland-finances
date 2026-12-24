@@ -523,6 +523,7 @@ export class FinancesService {
     isClosed: boolean;
     financialStatementAttachments: any[];
     resolutionAttachments: any[];
+    auditArchiveAttachments: any[];
   }> {
     return await this.api.getResource(['financial-subledgers'], {
       params: { type: 'closed_year_attachments', year }

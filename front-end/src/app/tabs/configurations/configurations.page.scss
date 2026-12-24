@@ -1075,6 +1075,14 @@ body.dark {
       }
     }
 
+    &.chip-audit-archive {
+      background: rgba(99, 102, 241, 0.12);
+
+      a {
+        color: #4f46e5;
+      }
+    }
+
     .closedYearFileRemoveBtn {
       background: transparent;
       border: none;
@@ -1104,6 +1112,10 @@ body.dark {
 
     &.chip-resolution a {
       color: #34d399;
+    }
+
+    &.chip-audit-archive a {
+      color: #a5b4fc;
     }
   }
 }

@@ -2849,6 +2849,57 @@
             </ng-container>
           </div>
         </ion-item>
+
+        <!-- Frozen S3 Audit Archive (Cashflow XLSX + Documents ZIP) -->
+        <ion-item class="actionRowItem">
+          <div class="actionRowLayout">
+            <div class="actionRowBody">
+              <h3>{{ 'CONFIGURATIONS.FINANCES_AUDIT_ARCHIVE_TITLE' | translate }}</h3>
+              <p>{{ 'CONFIGURATIONS.FINANCES_AUDIT_ARCHIVE_HINT' | translate }}</p>
+              <p class="archivedHintText" *ngIf="isYearClosedInConfig(selectedOpeningBalanceYear) && getClosedYearSlotFiles(selectedOpeningBalanceYear, 'auditArchive').length > 0">
+                <ion-icon name="lock-closed-outline"></ion-icon>
+                {{ 'CONFIGURATIONS.FINANCES_AUDIT_ARCHIVE_LOCKED_HINT' | translate }}
+              </p>
+              <div class="closedYearFilesList" *ngIf="getClosedYearSlotFiles(selectedOpeningBalanceYear, 'auditArchive') as auditFiles">
+                <div class="closedYearFileChip chip-audit-archive" *ngFor="let att of auditFiles; let i = index">
+                  <a
+                    *ngIf="att.url || att.s3Key"
+                    [href]="att.url"
+                    [appProtectedAttachment]="att"
+                    attachmentContextType="closed_year"
+                    [attachmentContextId]="'' + selectedOpeningBalanceYear"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {{ att.fileName || att.name || 'Archive' }}
+                  </a>
+                  <span *ngIf="!att.url && !att.s3Key">{{ att.fileName || att.name || 'Archive' }}</span>
+                  <button
+                    *ngIf="canRemoveClosedYearSlotFile(selectedOpeningBalanceYear, 'auditArchive')"
+                    type="button"
+                    class="closedYearFileRemoveBtn"
+                    (click)="removeClosedYearFile(selectedOpeningBalanceYear, 'auditArchive', i)"
+                    [title]="'COMMON.DELETE' | translate"
+                  >
+                    <ion-icon name="close-circle-outline"></ion-icon>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <ng-container *ngIf="canGenerateAuditArchive(selectedOpeningBalanceYear)">
+              <ion-button
+                class="wrapActionBtn actionRowBtn"
+                fill="outline"
+                size="small"
+                (click)="generateClosedYearAuditArchive(selectedOpeningBalanceYear)"
+                [disabled]="!!uploadingClosedYearSlot"
+              >
+                <ion-icon slot="start" name="archive-outline"></ion-icon>
+                {{ 'CONFIGURATIONS.FINANCES_AUDIT_ARCHIVE_GENERATE_BTN' | translate }}
+              </ion-button>
+            </ng-container>
+          </div>
+        </ion-item>
       </ion-list>
 
 

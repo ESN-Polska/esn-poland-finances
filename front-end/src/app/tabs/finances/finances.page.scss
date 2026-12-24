@@ -283,6 +283,19 @@
     ion-icon {
       font-size: 0.9rem;
     }
+
+    &.auditChip {
+      background: rgba(99, 102, 241, 0.14);
+      color: #4338ca;
+
+      &:hover {
+        background: rgba(99, 102, 241, 0.24);
+      }
+
+      ion-icon {
+        color: #4f46e5;
+      }
+    }
   }
 
   ion-icon {
@@ -344,6 +357,20 @@ body.dark {
 
     ion-icon {
       color: #fbbf24;
+    }
+
+    .archiveDocChip {
+      color: #fde68a;
+      background: rgba(245, 158, 11, 0.2);
+
+      &.auditChip {
+        background: rgba(99, 102, 241, 0.22);
+        color: #c7d2fe;
+
+        ion-icon {
+          color: #a5b4fc;
+        }
+      }
     }
   }
 }

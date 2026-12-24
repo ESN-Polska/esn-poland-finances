@@ -45,6 +45,7 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
   availableYears: number[] = [];
   closedYearStatements: ClosedYearAttachment[] = [];
   closedYearResolutions: ClosedYearAttachment[] = [];
+  closedYearAuditArchives: ClosedYearAttachment[] = [];
   private readonly visitedSubtabs = new Set<string>();
 
   private scrollEl: HTMLElement | null = null;
@@ -440,15 +441,18 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
     if (!this.stateService.isArchived || this.configuredSubtabs.length === 0) {
       this.closedYearStatements = [];
       this.closedYearResolutions = [];
+      this.closedYearAuditArchives = [];
       return;
     }
     try {
       const res = await this.financesService.getClosedYearAttachments(year);
       this.closedYearStatements = res?.financialStatementAttachments || [];
       this.closedYearResolutions = res?.resolutionAttachments || [];
+      this.closedYearAuditArchives = res?.auditArchiveAttachments || [];
     } catch {
       this.closedYearStatements = [];
       this.closedYearResolutions = [];
+      this.closedYearAuditArchives = [];
     }
   }
 

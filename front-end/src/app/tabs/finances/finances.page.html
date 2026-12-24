@@ -127,7 +127,7 @@
         {{ 'FINANCES.ARCHIVED_NOTICE' | translate:{ year: activeYear } }}
       </span>
     </div>
-    <div class="archiveBannerFiles" *ngIf="closedYearStatements.length > 0 || closedYearResolutions.length > 0">
+    <div class="archiveBannerFiles" *ngIf="closedYearStatements.length > 0 || closedYearResolutions.length > 0 || closedYearAuditArchives.length > 0">
       <a
         *ngFor="let att of closedYearStatements"
         [href]="att.url"
@@ -155,6 +155,20 @@
       >
         <ion-icon name="ribbon-outline"></ion-icon>
         <span>{{ att.fileName || att.name || ('CONFIGURATIONS.FINANCES_APPROVAL_RESOLUTIONS' | translate) }}</span>
+      </a>
+      <a
+        *ngFor="let att of closedYearAuditArchives"
+        [href]="att.url"
+        [appProtectedAttachment]="att"
+        attachmentContextType="closed_year"
+        [attachmentContextId]="'' + activeYear"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="archiveDocChip auditChip"
+        [title]="att.fileName || att.name || ('CONFIGURATIONS.FINANCES_AUDIT_ARCHIVE_TITLE' | translate)"
+      >
+        <ion-icon name="archive-outline"></ion-icon>
+        <span>{{ att.fileName || att.name || ('CONFIGURATIONS.FINANCES_AUDIT_ARCHIVE_TITLE' | translate) }}</span>
       </a>
     </div>
   </div>

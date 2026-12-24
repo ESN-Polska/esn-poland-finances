@@ -79,6 +79,10 @@ import {
   cleanPolishBankAccount,
   formatBankTransferTitle
 } from '@app/services/requests.service';
+import { ALL_CASHFLOW_SHEET_IDS } from '@app/tabs/finances/utils/cashflow-xlsx-export.util';
+import { loadAndGenerateFullCashflowXlsx } from '@app/tabs/finances/utils/cashflow-xlsx-loader.util';
+import { ALL_DOCUMENTS_ZIP_CATEGORIES } from '@app/tabs/finances/utils/documents-zip-export.util';
+import { buildDocumentsZipArchive } from '@app/tabs/finances/utils/documents-zip-loader.util';
 
 @Component({
   selector: 'app-configurations',
@@ -154,7 +158,14 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   isOpeningBalanceLoading: boolean = false;
   isUpdatingOpeningBalanceLock: boolean = false;
   uploadingClosedYearSlot: string | null = null;
-  closedYearSignedUrlsMap: Record<number, { statement: ClosedYearAttachment[]; resolution: ClosedYearAttachment[] }> = {};
+  closedYearSignedUrlsMap: Record<
+    number,
+    {
+      statement: ClosedYearAttachment[];
+      resolution: ClosedYearAttachment[];
+      auditArchive: ClosedYearAttachment[];
+    }
+  > = {};
 
   // KSeF Settings & Credentials state
   ksefStatusLoading: boolean = false;
@@ -2512,7 +2523,8 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
       if (closedAtts) {
         this.closedYearSignedUrlsMap[year] = {
           statement: closedAtts.financialStatementAttachments || [],
-          resolution: closedAtts.resolutionAttachments || []
+          resolution: closedAtts.resolutionAttachments || [],
+          auditArchive: closedAtts.auditArchiveAttachments || []
         };
       }
     } finally {
@@ -2528,18 +2540,144 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     return Boolean(this.getClosedYearEntry(year)?.isClosed);
   }
 
-  getClosedYearSlotFiles(year: number, slot: 'statement' | 'resolution'): ClosedYearAttachment[] {
+  getClosedYearSlotFiles(
+    year: number,
+    slot: 'statement' | 'resolution' | 'auditArchive'
+  ): ClosedYearAttachment[] {
     const signed = this.closedYearSignedUrlsMap[year]?.[slot];
     const entry = this.getClosedYearEntry(year);
     const raw =
       slot === 'statement'
         ? entry?.financialStatementAttachments || []
-        : entry?.resolutionAttachments || [];
+        : slot === 'resolution'
+        ? entry?.resolutionAttachments || []
+        : entry?.auditArchiveAttachments || [];
     if (!signed?.length) return raw;
     return raw.map((att, i) => ({
       ...att,
       url: signed[i]?.url || att.url
     }));
+  }
+
+  canGenerateAuditArchive(year: number): boolean {
+    if (!this.canModifyFinances()) return false;
+    return !this.isYearClosedInConfig(year) || this.getClosedYearSlotFiles(year, 'auditArchive').length === 0;
+  }
+
+  canRemoveClosedYearSlotFile(year: number, slot: 'statement' | 'resolution' | 'auditArchive'): boolean {
+    if (!this.canModifyFinances()) return false;
+    if (slot === 'auditArchive' && this.isYearClosedInConfig(year)) return false;
+    return true;
+  }
+
+  async generateClosedYearAuditArchive(year: number): Promise<void> {
+    if (!this.canGenerateAuditArchive(year) || this.uploadingClosedYearSlot) return;
+
+    this.uploadingClosedYearSlot = `${year}:auditArchive`;
+    const loading = await this.loadingCtrl.create({
+      message: this.translate.instant('CONFIGURATIONS.FINANCES_AUDIT_ARCHIVE_GENERATING', { year })
+    });
+    await loading.present();
+
+    try {
+      const todayIso = new Date().toISOString().split('T')[0];
+      const currentYear = new Date().getFullYear();
+      const asOfDate = year < currentYear ? `${year}-12-31` : todayIso;
+      const lang: 'pl' | 'en' = this.app.currentLanguage === 'en' ? 'en' : 'pl';
+      const financesConfig = this.app.configurations?.financesConfig;
+      const calcMode = financesConfig?.budgetExecutionCalculationMode || 'NET';
+      const numFormat = financesConfig?.numberDisplayFormat || 'STANDARD';
+      const budgetOrgName = financesConfig?.budgetOrganisationName;
+
+      const xlsxRes = await loadAndGenerateFullCashflowXlsx({
+        financesService: this.financesService,
+        stateService: this.financesStateService,
+        year,
+        asOfDate,
+        lang,
+        selectedSheets: [...ALL_CASHFLOW_SHEET_IDS],
+        calculationMode: calcMode,
+        numberDisplayFormat: numFormat,
+        dateFormat: this.app.dateFormat,
+        budgetOrgName
+      });
+
+      const zipRes = await buildDocumentsZipArchive({
+        financesService: this.financesService,
+        stateService: this.financesStateService,
+        mediaService: this.mediaService,
+        year,
+        dateFrom: `${year}-01-01`,
+        dateTo: `${year}-12-31`,
+        categories: ALL_DOCUMENTS_ZIP_CATEGORIES,
+        includeKsefXml: true,
+        includeIndexCsv: true,
+        lang,
+        folderStructure: 'BY_MONTH',
+        csvSettings: this.app.configurations?.csvExportSettings
+      });
+
+      loading.message = this.translate.instant('COMMON.UPLOADING');
+
+      const xlsxFile = new File([xlsxRes.buffer], xlsxRes.filename, {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      });
+      const zipFile = new File([zipRes.blob], zipRes.result.filename, {
+        type: 'application/zip'
+      });
+
+      const uploaded: ClosedYearAttachment[] = [];
+      for (const file of [xlsxFile, zipFile]) {
+        const res = await this.mediaService.uploadDocument(file);
+        uploaded.push({
+          fileId: res.id,
+          fileName: file.name,
+          name: file.name,
+          fileSize: file.size,
+          contentType: file.type || 'application/octet-stream',
+          s3Key: res.s3Key,
+          url: res.url,
+          uploadedAt: new Date().toISOString()
+        });
+      }
+
+      const updated = new Configurations(this.configurations);
+      if (!updated.financesConfig) updated.financesConfig = { ...DEFAULT_FINANCES_CONFIGURATIONS };
+      if (!updated.financesConfig.closedYears) updated.financesConfig.closedYears = {};
+      const key = String(year);
+      const existing: ClosedYearRecord = updated.financesConfig.closedYears[key]
+        ? { ...updated.financesConfig.closedYears[key] }
+        : {
+            year,
+            isClosed: false,
+            financialStatementAttachments: [],
+            resolutionAttachments: [],
+            auditArchiveAttachments: []
+          };
+      existing.auditArchiveAttachments = uploaded;
+      updated.financesConfig.closedYears[key] = existing;
+
+      const ok = await this.updateConfigurations(updated, { noLoading: true });
+      if (ok) {
+        await this.loadOpeningBalanceForYear(year);
+        const toast = await this.toastCtrl.create({
+          message: this.translate.instant('CONFIGURATIONS.FINANCES_AUDIT_ARCHIVE_SUCCESS', { year }),
+          duration: 3500,
+          color: 'success'
+        });
+        await toast.present();
+      }
+    } catch (err: any) {
+      const toast = await this.toastCtrl.create({
+        message: err?.message || this.translate.instant('CONFIGURATIONS.FINANCES_AUDIT_ARCHIVE_ERROR'),
+        duration: 4000,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      this.uploadingClosedYearSlot = null;
+      await loading.dismiss();
+    }
   }
 
   async onUploadClosedYearFiles(
@@ -2611,18 +2749,20 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
 
   async removeClosedYearFile(
     year: number,
-    slot: 'statement' | 'resolution',
+    slot: 'statement' | 'resolution' | 'auditArchive',
     index: number
   ): Promise<void> {
-    if (!this.canModifyFinances()) return;
+    if (!this.canRemoveClosedYearSlotFile(year, slot)) return;
     const entry = this.getClosedYearEntry(year);
     if (!entry) return;
 
     const currentList =
       slot === 'statement'
         ? entry.financialStatementAttachments || []
-        : entry.resolutionAttachments || [];
-    if (entry.isClosed && currentList.length <= 1) {
+        : slot === 'resolution'
+        ? entry.resolutionAttachments || []
+        : entry.auditArchiveAttachments || [];
+    if (entry.isClosed && (slot === 'statement' || slot === 'resolution') && currentList.length <= 1) {
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('CONFIGURATIONS.FINANCES_YEAR_CLOSURE_FILES_REQUIRED', { year }),
         duration: 3500,
@@ -2639,8 +2779,10 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     const nextEntry: ClosedYearRecord = { ...(updated.financesConfig.closedYears[key] || { year, isClosed: false }) };
     if (slot === 'statement') {
       nextEntry.financialStatementAttachments = (nextEntry.financialStatementAttachments || []).filter((_, i) => i !== index);
-    } else {
+    } else if (slot === 'resolution') {
       nextEntry.resolutionAttachments = (nextEntry.resolutionAttachments || []).filter((_, i) => i !== index);
+    } else {
+      nextEntry.auditArchiveAttachments = (nextEntry.auditArchiveAttachments || []).filter((_, i) => i !== index);
     }
     updated.financesConfig.closedYears[key] = nextEntry;
     const ok = await this.updateConfigurations(updated);
