@@ -130,8 +130,43 @@ export function closedYearsContainS3Key(configurations: Configurations | undefin
     for (const att of entry.resolutionAttachments || []) {
       if (att?.s3Key === cleanKey) return true;
     }
+    for (const att of entry.auditArchiveAttachments || []) {
+      if (att?.s3Key === cleanKey) return true;
+    }
   }
   return false;
+}
+
+/**
+ * Returns any `auditArchiveAttachments` S3 keys that existed on a closed year in `prevConfigs`
+ * and were removed while the year remains closed in `nextConfigs`.
+ */
+export function findRemovedFrozenAuditArchiveKeys(
+  prevConfigs: Configurations | undefined,
+  nextConfigs: Configurations | undefined
+): string[] {
+  const prevClosed = prevConfigs?.financesConfig?.closedYears;
+  const nextClosed = nextConfigs?.financesConfig?.closedYears;
+  if (!prevClosed || !nextClosed) return [];
+
+  const removedKeys: string[] = [];
+  for (const [yrKey, prevEntry] of Object.entries(prevClosed)) {
+    if (!prevEntry?.isClosed) continue;
+    const nextEntry = nextClosed[yrKey];
+    if (!nextEntry?.isClosed) continue;
+    const nextKeys = new Set(
+      (nextEntry.auditArchiveAttachments || [])
+        .map((a) => String(a?.s3Key || '').replace(/^\/+/, '').trim())
+        .filter(Boolean)
+    );
+    for (const prevAtt of prevEntry.auditArchiveAttachments || []) {
+      const prevKey = String(prevAtt?.s3Key || '').replace(/^\/+/, '').trim();
+      if (prevKey && !nextKeys.has(prevKey)) {
+        removedKeys.push(prevKey);
+      }
+    }
+  }
+  return removedKeys;
 }
 
 const S3_PATH_IN_STRING_RE = /(?:documents|receipts|public-documents|images|ocr-cache)\/[^\s"'<>?#)]+/g;

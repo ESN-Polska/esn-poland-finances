@@ -200,7 +200,7 @@ class MediaRC extends ResourceController {
     const isPublicDocument = this.body?.type === 'public_document';
     const isDocument = isPrivateDocument || isPublicDocument;
     const ext = this.body?.extension?.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || (isDocument ? 'pdf' : 'png');
-    const ALLOWED_DOCUMENT_EXTENSIONS = ['pdf', 'xlsx', 'xls', 'docx', 'doc', 'png', 'jpg', 'jpeg', 'csv'];
+    const ALLOWED_DOCUMENT_EXTENSIONS = ['pdf', 'xlsx', 'xls', 'docx', 'doc', 'png', 'jpg', 'jpeg', 'csv', 'zip'];
     const ALLOWED_IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif'];
     if (isDocument && !ALLOWED_DOCUMENT_EXTENSIONS.includes(ext)) {
       throw new HandledError(`File type .${ext} is not allowed for documents. Allowed types: ${ALLOWED_DOCUMENT_EXTENSIONS.join(', ')}`);

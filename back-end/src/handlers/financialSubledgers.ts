@@ -1140,13 +1140,15 @@ class FinancialSubledgersRC extends ResourceController {
           year: targetYear,
           isClosed: false,
           financialStatementAttachments: [],
-          resolutionAttachments: []
+          resolutionAttachments: [],
+          auditArchiveAttachments: []
         };
       }
       const cloned = JSON.parse(JSON.stringify(closedEntry));
       await Promise.all([
         ...(cloned.financialStatementAttachments || []).map((a: any) => this.signAttachmentItem(a)),
-        ...(cloned.resolutionAttachments || []).map((a: any) => this.signAttachmentItem(a))
+        ...(cloned.resolutionAttachments || []).map((a: any) => this.signAttachmentItem(a)),
+        ...(cloned.auditArchiveAttachments || []).map((a: any) => this.signAttachmentItem(a))
       ]);
       return cloned;
     }

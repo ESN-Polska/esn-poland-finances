@@ -200,6 +200,7 @@ export interface ClosedYearRecord {
   closedBy?: string;
   financialStatementAttachments?: ClosedYearAttachment[];
   resolutionAttachments?: ClosedYearAttachment[];
+  auditArchiveAttachments?: ClosedYearAttachment[];
 }
 
 export const DEFAULT_OVERDUE_REMINDER_GRACE_DAYS = 5;
@@ -2185,7 +2186,8 @@ export class Configurations extends Resource {
         closedAt: entry?.closedAt ? this.clean(entry.closedAt, String, '') : undefined,
         closedBy: entry?.closedBy ? this.clean(entry.closedBy, String, '') : undefined,
         financialStatementAttachments: this.parseClosedYearAttachments(entry?.financialStatementAttachments),
-        resolutionAttachments: this.parseClosedYearAttachments(entry?.resolutionAttachments)
+        resolutionAttachments: this.parseClosedYearAttachments(entry?.resolutionAttachments),
+        auditArchiveAttachments: this.parseClosedYearAttachments(entry?.auditArchiveAttachments)
       };
     }
     return result;

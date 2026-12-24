@@ -22,6 +22,7 @@ import { verifyAppJwt } from '../services/jwtAuth';
 import {
   cleanupRemovedAttachmentsFromS3,
   closedYearsContainS3Key,
+  findRemovedFrozenAuditArchiveKeys,
   isS3KeyUploadedByUser
 } from '../services/attachmentCleanup';
 import {
@@ -782,6 +783,14 @@ class ConfigurationsRC extends ResourceController {
     nextConfigs: Configurations,
     prevConfigs?: Configurations
   ): void {
+    const removedFrozenAuditKeys = findRemovedFrozenAuditArchiveKeys(prevConfigs, nextConfigs);
+    if (removedFrozenAuditKeys.length > 0) {
+      this.returnStatusCode = 403;
+      throw new HandledError(
+        'Forbidden: closed-year audit archive files are immutable while the year is closed'
+      );
+    }
+
     const closedYears = nextConfigs?.financesConfig?.closedYears;
     if (!closedYears || typeof closedYears !== 'object') return;
     const allowAnyManagedKey = Boolean(this.user?.isAdministrator || this.user?.isManager);
@@ -791,7 +800,8 @@ class ConfigurationsRC extends ResourceController {
       if (!entry) continue;
       const attachments = [
         ...(entry.financialStatementAttachments || []),
-        ...(entry.resolutionAttachments || [])
+        ...(entry.resolutionAttachments || []),
+        ...(entry.auditArchiveAttachments || [])
       ];
       for (const att of attachments) {
         const rawKey = String(att?.s3Key || '').trim();
