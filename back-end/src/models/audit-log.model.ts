@@ -519,7 +519,7 @@ export function sanitizeEmailPreview(
   if (!raw || typeof raw !== 'object') return undefined;
   const redactTokens = (str: string): string =>
     str
-      .replace(/([?&]guestToken=)[^&"'\s<>)]+/gi, '$1[REDACTED]')
+      .replace(/((?:[?&]|&amp;)guestToken=)[^&"'\s<>)]+/gi, '$1[REDACTED]')
       .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
 
   const to = Array.isArray(raw.to)
@@ -537,7 +537,10 @@ export function sanitizeEmailPreview(
   let html = typeof raw.html === 'string' && raw.html.trim() ? redactTokens(raw.html) : undefined;
   let truncated = Boolean(raw.truncated);
   if (html && Buffer.byteLength(html, 'utf8') > AUDIT_LOG_MAX_EMAIL_HTML_BYTES) {
-    html = html.slice(0, AUDIT_LOG_MAX_EMAIL_HTML_BYTES);
+    html = Buffer.from(html, 'utf8')
+      .subarray(0, AUDIT_LOG_MAX_EMAIL_HTML_BYTES)
+      .toString('utf8')
+      .replace(/\uFFFD+$/, '');
     truncated = true;
   }
 

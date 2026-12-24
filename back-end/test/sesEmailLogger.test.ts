@@ -79,3 +79,22 @@ test('logSesEmailSent writes SES audit log with rendered emailPreview and redact
     env.restore();
   }
 });
+
+test('sanitizeEmailPreview redacts HTML-escaped &amp;guestToken and truncates by UTF-8 byte length', () => {
+  const escaped = sanitizeEmailPreview({
+    to: ['guest@example.com'],
+    subject: 'Invite',
+    html: '<a href="https://app.esn.pl/auth?lang=pl&amp;guestToken=SECRET_TOKEN_123&amp;x=1">Open</a>'
+  });
+  assert.ok(escaped?.html?.includes('&amp;guestToken=[REDACTED]'));
+  assert.equal(escaped?.html?.includes('SECRET_TOKEN_123'), false);
+
+  const polishLarge = 'ąćęłńóśźż'.repeat(5000); // 45000 chars, 90000 UTF-8 bytes > 64KB
+  const truncated = sanitizeEmailPreview({
+    to: ['user@esn.pl'],
+    subject: 'Large PL',
+    html: polishLarge
+  });
+  assert.equal(truncated?.truncated, true);
+  assert.ok(Buffer.byteLength(truncated?.html || '', 'utf8') <= AUDIT_LOG_MAX_EMAIL_HTML_BYTES);
+});
