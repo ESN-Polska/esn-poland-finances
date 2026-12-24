@@ -1095,7 +1095,7 @@ async function queryDelegationsMapForYears(
 }
 
 function getDelegationEffectiveDate(d: DelegationRecord): string {
-  return (d.settledDate || d.startDate || d.receivedDate || '').substring(0, 10);
+  return (d.settledDate || d.receivedDate || '').substring(0, 10);
 }
 
 function getDelegationTotalAmount(d: DelegationRecord): number {
@@ -1106,7 +1106,7 @@ function buildAdvanceDelegationSummary(
   d: DelegationRecord,
   allocatedAmount: number
 ): AdvanceDelegationSummary {
-  const receivedDate = (d.receivedDate || d.startDate || '').substring(0, 10);
+  const receivedDate = (d.receivedDate || '').substring(0, 10);
   return {
     id: d.id,
     sequenceNumber: d.sequenceNumber || d.id,
@@ -1316,8 +1316,23 @@ export function applyDocsSummaryToAdvance(
   let usedNet = 0;
   const summaries: AdvanceDocumentSummary[] = [];
 
+  const advCurr = (adv.currency || 'PLN').toUpperCase() === 'EUR' ? 'EUR' : 'PLN';
+  const safeFallbackRate = Number(fallbackEurRate) > 0 ? Number(fallbackEurRate) : 1;
+
   for (const d of matchedDocs) {
-    const rate = (d.currency || 'PLN').toUpperCase() === 'EUR' ? (Number(d.exchangeRate) || fallbackEurRate) : 1;
+    const docCurr = (d.currency || 'PLN').toUpperCase() === 'EUR' ? 'EUR' : 'PLN';
+    const docRate = Number(d.exchangeRate) > 0 ? Number(d.exchangeRate) : safeFallbackRate;
+    // Express allocated document amounts in the advance's own currency:
+    // - PLN advance: PLN docs 1:1, EUR docs multiplied by PLN/EUR rate
+    // - EUR advance: EUR docs 1:1, PLN docs divided by PLN/EUR rate
+    const factor =
+      advCurr === docCurr
+        ? 1
+        : advCurr === 'PLN'
+          ? docRate
+          : docRate > 0
+            ? 1 / docRate
+            : 1;
     const compAmt = Number(d.compensatedAmount) || 0;
     const rawAlloc =
       compAmt > 0
@@ -1329,8 +1344,8 @@ export function applyDocsSummaryToAdvance(
     const netOrig =
       d.grossAmount > 0 ? round2((allocOrig / d.grossAmount) * (Number(d.netAmount) || 0)) : Number(d.netAmount) || 0;
 
-    usedGross = round2(usedGross + round2(allocOrig * rate));
-    usedNet = round2(usedNet + round2(netOrig * rate));
+    usedGross = round2(usedGross + round2(allocOrig * factor));
+    usedNet = round2(usedNet + round2(netOrig * factor));
 
     summaries.push(buildSubledgerDocumentSummary(d, allocOrig));
   }

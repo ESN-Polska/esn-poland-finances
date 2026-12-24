@@ -1431,7 +1431,7 @@ paths:
         schema:
           type: string
     get:
-      summary: List subledger records by type (including my_advances, assigned_contexts, assigned_contexts_access, assigned_context_items)
+      summary: List subledger records by type (including my_advances, my_delegations, assigned_contexts, assigned_contexts_access, assigned_context_items)
       tags: [Finances]
       security:
         - AuthFunction: []
@@ -1471,6 +1471,18 @@ paths:
       responses:
         200:
           description: Subledger record
+    put:
+      summary: Update a subledger record by type and ID (including my_advances_settlement)
+      tags: [Finances]
+      security:
+        - AuthFunction: []
+      responses:
+        200:
+          description: Updated subledger record
+        403:
+          $ref: '#/components/responses/Forbidden'
+        409:
+          description: Conflict (e.g. closed year or locked status)
     delete:
       summary: Delete a subledger record by ID
       tags: [Finances]

@@ -14,7 +14,13 @@ import {
   canUserSubmitAdvanceSettlement,
   isAdvanceOwnedByUser
 } from '../src/models/subledgers.model';
-import { getUserUploadOwnerTag, subledgerContainsS3Key } from '../src/services/attachmentCleanup';
+import {
+  extractRecordAttachmentItems,
+  getUserUploadOwnerTag,
+  subledgerContainsS3Key
+} from '../src/services/attachmentCleanup';
+import { applyDocsSummaryToAdvance } from '../src/services/financesSync';
+import { DocumentRecord } from '../src/models/accounting-document.model';
 
 function seedAdvanceFixture(env: MockAwsEnvironment) {
   env.seedTable(TEST_TABLES.configurations, [
@@ -352,6 +358,166 @@ test('self-initiated submit, S3 key isolation, settled lock, finance actions, an
     );
     assert.equal(ownerView.statusCode, 200);
     assert.equal(ownerView.body.settlementRequest.returnTransferTitle, 'Zwrot zaliczki 09/2026');
+  } finally {
+    env.restore();
+  }
+});
+
+test('extractRecordAttachmentItems retains advanceAttachments and advance settlement submission attachments', () => {
+  const reqItems = extractRecordAttachmentItems({
+    advanceAttachments: [{ s3Key: 'documents/dev/adv-req-1.pdf' }]
+  });
+  assert.deepEqual(
+    reqItems.map((i) => i.s3Key),
+    ['documents/dev/adv-req-1.pdf']
+  );
+
+  const advItems = extractRecordAttachmentItems({
+    subledgerType: 'advances',
+    settlementRequest: {
+      status: 'SUBMITTED',
+      submission: {
+        explanation: 'Settled',
+        items: [
+          {
+            id: 'i1',
+            description: 'Hotel',
+            amount: 120,
+            currency: 'PLN',
+            attachments: [{ s3Key: 'documents/dev/item-1.pdf' }]
+          }
+        ],
+        returnConfirmationAttachments: [{ s3Key: 'documents/dev/return-1.pdf' }]
+      }
+    }
+  });
+  assert.deepEqual(
+    advItems.map((i) => i.s3Key),
+    ['documents/dev/item-1.pdf', 'documents/dev/return-1.pdf']
+  );
+});
+
+test('applyDocsSummaryToAdvance expresses EUR advance usedGrossAmount and remainingBalance in EUR', () => {
+  const eurAdv = new AdvanceRecord({
+    id: 'adv_eur_sync',
+    year: 2026,
+    advanceNumber: '02/2026',
+    recipientName: 'Anna Nowak',
+    payoutDate: '2026-12-01',
+    payoutGrossAmount: 300,
+    currency: 'EUR'
+  });
+  const docEur = new DocumentRecord({
+    id: 'doc_eur',
+    year: 2026,
+    invoiceNumber: 'INV/1',
+    issuedBy: 'EuroHotel',
+    issuedOn: '2026-12-02',
+    grossAmount: 200,
+    netAmount: 200,
+    currency: 'EUR',
+    paymentOrigin: 'ADVANCE',
+    linkedAdvanceId: 'adv_eur_sync'
+  });
+  const docPln = new DocumentRecord({
+    id: 'doc_pln',
+    year: 2026,
+    invoiceNumber: 'FV/2',
+    issuedBy: 'PKP',
+    issuedOn: '2026-12-03',
+    grossAmount: 215,
+    netAmount: 215,
+    currency: 'PLN',
+    exchangeRate: 4.3,
+    paymentOrigin: 'ADVANCE',
+    linkedAdvanceId: 'adv_eur_sync'
+  });
+
+  const updated = applyDocsSummaryToAdvance(eurAdv, [docEur, docPln], 4.3, []);
+  assert.equal(updated.usedGrossAmount, 250);
+  assert.equal(updated.remainingBalance, 50);
+  assert.equal(updated.operationType, 'RETURN');
+});
+
+test('closed-year guard and state machine rules on advance settlement endpoints', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    seedAdvanceFixture(env);
+    // Mark 2025 as closed
+    const cfgTable = env.tables.get(TEST_TABLES.configurations)!;
+    const cfg = cfgTable.get('1');
+    cfg.financesConfig = {
+      ...(cfg.financesConfig || {}),
+      closedYears: { '2025': { isClosed: true } }
+    };
+    cfgTable.set('1', cfg);
+
+    env.seedTable(TEST_TABLES.subledgers, [
+      {
+        id: 'adv_closed_2025',
+        subledgerType: 'advances',
+        year: 2025,
+        advanceNumber: '01/2025',
+        recipientName: 'Owner User',
+        recipientUserId: 'owner-1',
+        recipientEmail: 'owner1@esn.pl',
+        payoutGrossAmount: 400,
+        currency: 'PLN',
+        payoutDate: '2025-11-10',
+        isSettled: false
+      },
+      {
+        id: 'adv_sm_2026',
+        subledgerType: 'advances',
+        year: 2026,
+        advanceNumber: '12/2026',
+        recipientName: 'Owner User',
+        recipientUserId: 'owner-1',
+        recipientEmail: 'owner1@esn.pl',
+        payoutGrossAmount: 400,
+        currency: 'PLN',
+        payoutDate: '2026-12-10',
+        isSettled: false,
+        settlementRequest: { status: 'SUBMITTED' }
+      }
+    ]);
+
+    const closedOwnerRes = await invokeHttpHandler(
+      subledgersHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/financial-subledgers/my_advances_settlement',
+        pathParameters: { type: 'my_advances_settlement' },
+        user: ownerUser(),
+        body: { advanceId: 'adv_closed_2025', mode: 'DRAFT', explanation: 'Late draft', items: [], returnConfirmationAttachments: [] }
+      })
+    );
+    assert.equal(closedOwnerRes.statusCode, 403);
+
+    const closedActionRes = await invokeHttpHandler(
+      subledgersHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/financial-subledgers/advance_settlement_action',
+        pathParameters: { type: 'advance_settlement_action' },
+        user: managerUser(),
+        body: { advanceId: 'adv_closed_2025', action: 'REQUEST', recipientEmail: 'owner1@esn.pl' }
+      })
+    );
+    assert.equal(closedActionRes.statusCode, 403);
+
+    // REQUEST must not overwrite SUBMITTED
+    const overwriteSubmitted = await invokeHttpHandler(
+      subledgersHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/financial-subledgers/advance_settlement_action',
+        pathParameters: { type: 'advance_settlement_action' },
+        user: managerUser(),
+        body: { advanceId: 'adv_sm_2026', action: 'REQUEST', recipientEmail: 'owner1@esn.pl' }
+      })
+    );
+    assert.equal(overwriteSubmitted.statusCode, 409);
   } finally {
     env.restore();
   }

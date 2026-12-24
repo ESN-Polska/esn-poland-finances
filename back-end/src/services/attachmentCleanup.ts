@@ -208,8 +208,17 @@ export function extractRecordAttachmentItems(record: any): Array<{ s3Key?: strin
 
   for (const att of record.attachments || []) pushAtt(att);
   for (const att of record.ticketAttachments || []) pushAtt(att);
+  for (const att of record.advanceAttachments || []) pushAtt(att);
   for (const att of record.otherReceipts || []) pushAtt(att);
   for (const att of record.paymentConfirmationAttachments || []) pushAtt(att);
+
+  const settlementSub = record.settlementRequest?.submission;
+  if (settlementSub && typeof settlementSub === 'object') {
+    for (const entry of settlementSub.items || []) {
+      for (const att of entry?.attachments || []) pushAtt(att);
+    }
+    for (const att of settlementSub.returnConfirmationAttachments || []) pushAtt(att);
+  }
 
   for (const doc of record.documents || []) {
     pushAtt(doc?.attachment);

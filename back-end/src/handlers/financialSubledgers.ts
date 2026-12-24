@@ -71,6 +71,7 @@ import {
   getAuthenticatedUser,
   getNormalizedHttpMethod,
   hasAnyFinancesReadPermission,
+  isUserBlocked,
   loadConfigurationsAndApplyPermissions
 } from '../services/controllerAuth';
 import {
@@ -644,8 +645,8 @@ class FinancialSubledgersRC extends ResourceController {
         (b.issuedOn || '').localeCompare(a.issuedOn || '')
       );
       const matchedDels = (delsByAdvance.get(adv.id) || []).sort((a, b) =>
-        (b.settledDate || b.startDate || b.receivedDate || '').localeCompare(
-          a.settledDate || a.startDate || a.receivedDate || ''
+        (b.settledDate || b.receivedDate || '').localeCompare(
+          a.settledDate || a.receivedDate || ''
         )
       );
       applyDocsSummaryToAdvance(adv, matchedDocs, fallbackRate, matchedDels);
@@ -1084,6 +1085,10 @@ class FinancialSubledgersRC extends ResourceController {
     }
 
     if (type === 'my_delegations') {
+      const targetId = (this.pathParameters as any)?.id || (this.queryParams as any)?.id;
+      if (targetId) {
+        return await this.getMyDelegationByIdResponse(String(targetId));
+      }
       return await this.getMyDelegationsResponse();
     }
 
@@ -1238,8 +1243,8 @@ class FinancialSubledgersRC extends ResourceController {
           }
         }
         items.sort((a, b) =>
-          (b.receivedDate || b.startDate || b.updatedAt || '').localeCompare(
-            a.receivedDate || a.startDate || a.updatedAt || ''
+          (b.receivedDate || b.updatedAt || '').localeCompare(
+            a.receivedDate || a.updatedAt || ''
           )
         );
         return items;
@@ -1325,7 +1330,7 @@ class FinancialSubledgersRC extends ResourceController {
       return id ? await this.getMyAdvanceByIdResponse(String(id)) : await this.getMyAdvancesResponse();
     }
     if (type === 'my_delegations') {
-      return await this.getMyDelegationsResponse();
+      return id ? await this.getMyDelegationByIdResponse(String(id)) : await this.getMyDelegationsResponse();
     }
     if (!id) return this.getResources();
 
@@ -1507,7 +1512,6 @@ class FinancialSubledgersRC extends ResourceController {
       sourceRequestId: del.sourceRequestId,
       destination: del.destination,
       purpose: del.purpose,
-      startDate: del.startDate,
       endDate: del.endDate,
       receivedDate: del.receivedDate,
       settledDate: del.settledDate,
@@ -1531,10 +1535,29 @@ class FinancialSubledgersRC extends ResourceController {
     const sanitized = owned.map((raw) => this.sanitizeDelegationForOwner(raw));
     await Promise.all(sanitized.map((item) => this.signDelegationAttachments(item)));
     sanitized.sort((a, b) =>
-      (b.settledDate || b.receivedDate || b.startDate || '').localeCompare(
-        a.settledDate || a.receivedDate || a.startDate || ''
+      (b.settledDate || b.receivedDate || '').localeCompare(
+        a.settledDate || a.receivedDate || ''
       )
     );
+    return sanitized;
+  }
+
+  private async getMyDelegationByIdResponse(delegationId: string): Promise<any> {
+    if (!this.user || this.user.isGuest) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden');
+    }
+    const existing = await ddb.get({ TableName: DDB_TABLES.subledgers, Key: { id: delegationId } }).catch(() => null);
+    if (!existing || existing.subledgerType !== 'delegations') {
+      this.returnStatusCode = 404;
+      throw new HandledError('Delegation not found');
+    }
+    if (!isDelegationOwnedByUser(existing, this.user)) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden');
+    }
+    const sanitized = this.sanitizeDelegationForOwner(existing);
+    await this.signDelegationAttachments(sanitized);
     return sanitized;
   }
 
@@ -1650,10 +1673,17 @@ class FinancialSubledgersRC extends ResourceController {
       for (const rawUser of rawUsers) {
         const u = new User(rawUser);
         User.applyConfigurationPermissions(u, this.configurations);
+        if (isUserBlocked(u, this.configurations)) continue;
+        const canReviewAdvances =
+          u.isAdministrator ||
+          u.canManageFinances ||
+          u.hasPermission(AppPermission.FINANCES.MANAGE) ||
+          u.hasPermission(AppPermission.FINANCES.ADVANCES);
+        if (!canReviewAdvances) continue;
         const isRequestedBy = requestedByLower && u.userId && u.userId.toLowerCase() === requestedByLower;
-        const isEligibleManager =
-          u.hasPermission(AppPermission.REQUESTS.MANAGE) &&
-          u.isEmailNotificationEnabled(EmailTemplateTypes.REQUEST_SUBMITTED_REVIEWER);
+        const isEligibleManager = u.isEmailNotificationEnabled(
+          EmailTemplateTypes.ADVANCE_SETTLEMENT_SUBMITTED_REVIEWER
+        );
         if (!isRequestedBy && !isEligibleManager) continue;
         if (u.userId && u.userId.toLowerCase() === submitterId) continue;
 
@@ -1678,7 +1708,7 @@ class FinancialSubledgersRC extends ResourceController {
           ? sub.items.reduce((s: number, it: any) => s + (Array.isArray(it?.attachments) ? it.attachments.length : 0), 0)
           : 0) + (Array.isArray(sub?.returnConfirmationAttachments) ? sub.returnConfirmationAttachments.length : 0);
       const amount = `${Number(adv.payoutGrossAmount || 0).toFixed(2)} ${adv.currency || 'PLN'}`;
-      const reviewUrl = `${BASE_URL}/t/finances?tab=ADVANCES&year=${adv.year}&targetId=${encodeURIComponent(adv.id)}&open=1`;
+      const reviewUrl = `${BASE_URL}/t/finances?subtab=ADVANCES&year=${adv.year}&targetId=${encodeURIComponent(adv.id)}&open=1`;
       const appLogo = resolveEmailLogoUrl(this.configurations, APP_DOMAIN);
       const replyTo = this.configurations?.supportEmail?.trim()
         ? [this.configurations.supportEmail.trim()]
@@ -1740,6 +1770,9 @@ class FinancialSubledgersRC extends ResourceController {
       this.returnStatusCode = 403;
       throw new HandledError('Forbidden');
     }
+    assertYearOpenForMutation(this.configurations, Number(existing.year), (s) => {
+      this.returnStatusCode = s;
+    });
     const existingAdv = new AdvanceRecord(existing);
     if (!canUserSubmitAdvanceSettlement(existingAdv)) {
       this.returnStatusCode = 409;
@@ -1769,23 +1802,34 @@ class FinancialSubledgersRC extends ResourceController {
       }
     };
 
+    const MAX_SETTLEMENT_ITEMS = 100;
+    const MAX_SETTLEMENT_ATTACHMENTS_PER_GROUP = 20;
     const rawItems = Array.isArray(body.items) ? body.items : [];
+    if (rawItems.length > MAX_SETTLEMENT_ITEMS) {
+      this.returnStatusCode = 400;
+      throw new HandledError(`At most ${MAX_SETTLEMENT_ITEMS} expense items are allowed`);
+    }
     const normalizedItems: AdvanceSettlementExpenseItem[] = rawItems.map((it: any, idx: number) => {
       const atts = Array.isArray(it?.attachments) ? it.attachments.filter((a: any) => a && a.s3Key) : [];
+      if (atts.length > MAX_SETTLEMENT_ATTACHMENTS_PER_GROUP) {
+        this.returnStatusCode = 400;
+        throw new HandledError(`At most ${MAX_SETTLEMENT_ATTACHMENTS_PER_GROUP} attachments per item are allowed`);
+      }
       atts.forEach(validateOwnerAttachment);
       const amt = Number(it?.amount);
+      const safeAmt = Number.isFinite(amt) ? Math.max(0, Math.round(amt * 100) / 100) : 0;
       return {
-        id: String(it?.id || `item_${idx + 1}_${Date.now()}`).trim(),
-        description: String(it?.description || '').trim(),
-        amount: Number.isFinite(amt) ? Math.round(amt * 100) / 100 : 0,
+        id: String(it?.id || `item_${idx + 1}_${Date.now()}`).trim().slice(0, 100),
+        description: String(it?.description || '').trim().slice(0, 500),
+        amount: safeAmt,
         currency: (String(it?.currency || existingAdv.currency || 'PLN').toUpperCase() === 'EUR' ? 'EUR' : 'PLN'),
-        documentNumber: it?.documentNumber ? String(it.documentNumber).trim() : undefined,
+        documentNumber: it?.documentNumber ? String(it.documentNumber).trim().slice(0, 120) : undefined,
         documentDate: it?.documentDate ? String(it.documentDate).substring(0, 10) : undefined,
         attachments: atts.map((a: any) => ({
-          fileId: a.fileId ? String(a.fileId) : undefined,
-          fileName: String(a.fileName || 'attachment'),
+          fileId: a.fileId ? String(a.fileId).slice(0, 120) : undefined,
+          fileName: String(a.fileName || 'attachment').slice(0, 255),
           fileSize: Number.isFinite(Number(a.fileSize)) ? Number(a.fileSize) : undefined,
-          contentType: a.contentType ? String(a.contentType) : undefined,
+          contentType: a.contentType ? String(a.contentType).slice(0, 120) : undefined,
           s3Key: String(a.s3Key).trim(),
           uploadedAt: a.uploadedAt ? String(a.uploadedAt) : new Date().toISOString()
         }))
@@ -1795,17 +1839,21 @@ class FinancialSubledgersRC extends ResourceController {
     const returnAtts = Array.isArray(body.returnConfirmationAttachments)
       ? body.returnConfirmationAttachments.filter((a: any) => a && a.s3Key)
       : [];
+    if (returnAtts.length > MAX_SETTLEMENT_ATTACHMENTS_PER_GROUP) {
+      this.returnStatusCode = 400;
+      throw new HandledError(`At most ${MAX_SETTLEMENT_ATTACHMENTS_PER_GROUP} return confirmation attachments are allowed`);
+    }
     returnAtts.forEach(validateOwnerAttachment);
     const normalizedReturnAtts = returnAtts.map((a: any) => ({
-      fileId: a.fileId ? String(a.fileId) : undefined,
-      fileName: String(a.fileName || 'attachment'),
+      fileId: a.fileId ? String(a.fileId).slice(0, 120) : undefined,
+      fileName: String(a.fileName || 'attachment').slice(0, 255),
       fileSize: Number.isFinite(Number(a.fileSize)) ? Number(a.fileSize) : undefined,
-      contentType: a.contentType ? String(a.contentType) : undefined,
+      contentType: a.contentType ? String(a.contentType).slice(0, 120) : undefined,
       s3Key: String(a.s3Key).trim(),
       uploadedAt: a.uploadedAt ? String(a.uploadedAt) : new Date().toISOString()
     }));
 
-    const explanation = String(body.explanation || '').trim();
+    const explanation = String(body.explanation || '').trim().slice(0, 5000);
     if (mode === 'SUBMITTED') {
       const hasAnyContent = explanation.length > 0 || normalizedItems.length > 0 || normalizedReturnAtts.length > 0;
       if (!hasAnyContent) {
@@ -1850,7 +1898,15 @@ class FinancialSubledgersRC extends ResourceController {
       settlementRequest: nextSr,
       updatedAt: now
     };
-    await ddb.put({ TableName: DDB_TABLES.subledgers, Item: updatedItem });
+    await ddb.update({
+      TableName: DDB_TABLES.subledgers,
+      Key: { id: advanceId },
+      UpdateExpression: 'SET settlementRequest = :sr, updatedAt = :now',
+      ExpressionAttributeValues: {
+        ':sr': nextSr,
+        ':now': now
+      }
+    });
     await this.cleanupRemovedSubledgerAttachments(existing, updatedItem, advanceId);
 
     await writeAuditLog(ddb, {
@@ -1894,6 +1950,9 @@ class FinancialSubledgersRC extends ResourceController {
       this.returnStatusCode = 404;
       throw new HandledError('Advance not found');
     }
+    assertYearOpenForMutation(this.configurations, Number(existing.year), (s) => {
+      this.returnStatusCode = s;
+    });
     const adv = new AdvanceRecord(existing);
     const prevSr = normalizeAdvanceSettlementRequest(existing.settlementRequest) || { status: 'NONE' as AdvanceSettlementRequestStatus };
     const now = new Date().toISOString();
@@ -1929,6 +1988,10 @@ class FinancialSubledgersRC extends ResourceController {
         this.returnStatusCode = 409;
         throw new HandledError('Advance is already marked as settled');
       }
+      if (prevSr.status === 'SUBMITTED' || prevSr.status === 'ACCEPTED') {
+        this.returnStatusCode = 409;
+        throw new HandledError('Cannot send a new settlement request while a submission is pending review or accepted');
+      }
       if (!recipientEmail || !recipientEmail.includes('@')) {
         this.returnStatusCode = 400;
         throw new HandledError('Recipient email is required to send a settlement request');
@@ -1956,6 +2019,10 @@ class FinancialSubledgersRC extends ResourceController {
       headline = lang === 'en' ? `Reminder: settle advance ${adv.advanceNumber}` : `Przypomnienie: rozlicz zaliczkę ${adv.advanceNumber}`;
       emailMessage = managerMessage || '';
     } else if (action === 'REQUEST_CHANGES') {
+      if (adv.isSettled) {
+        this.returnStatusCode = 409;
+        throw new HandledError('Advance is already marked as settled');
+      }
       if (prevSr.status !== 'SUBMITTED') {
         this.returnStatusCode = 409;
         throw new HandledError('Changes can only be requested for a submitted settlement');
@@ -1970,7 +2037,7 @@ class FinancialSubledgersRC extends ResourceController {
       templateName = lang === 'en' ? 'notify-advance-settlement-changes-requested-en' : 'notify-advance-settlement-changes-requested-pl';
       emailMessage = reviewerComment;
     } else if (action === 'ACCEPT') {
-      if (!['SUBMITTED', 'REQUESTED', 'DRAFT', 'CHANGES_REQUESTED'].includes(prevSr.status)) {
+      if (prevSr.status !== 'SUBMITTED') {
         this.returnStatusCode = 409;
         throw new HandledError('No active settlement submission to accept');
       }
@@ -2005,13 +2072,23 @@ class FinancialSubledgersRC extends ResourceController {
       ]
     };
 
+    const nextRecipientEmail = recipientEmail || existing.recipientEmail || '';
     const updatedItem = {
       ...existing,
-      recipientEmail: recipientEmail || existing.recipientEmail,
+      recipientEmail: nextRecipientEmail,
       settlementRequest: nextSr,
       updatedAt: now
     };
-    await ddb.put({ TableName: DDB_TABLES.subledgers, Item: updatedItem });
+    await ddb.update({
+      TableName: DDB_TABLES.subledgers,
+      Key: { id: advanceId },
+      UpdateExpression: 'SET settlementRequest = :sr, recipientEmail = :re, updatedAt = :now',
+      ExpressionAttributeValues: {
+        ':sr': nextSr,
+        ':re': nextRecipientEmail,
+        ':now': now
+      }
+    });
 
     let emailSent = false;
     if (recipientEmail && recipientEmail.includes('@') && templateName) {
@@ -2033,7 +2110,7 @@ class FinancialSubledgersRC extends ResourceController {
           user: adv.recipientName || recipientEmail,
           advanceNumber: adv.advanceNumber,
           amount: `${Number(adv.payoutGrossAmount || 0).toFixed(2)} ${adv.currency || 'PLN'}`,
-          payoutDate: adv.payoutDate,
+          payoutDate: adv.payoutDate || '',
           dueDate: dueDate || '',
           returnTransferTitle: returnTransferTitle || '',
           badgeText,
@@ -2516,6 +2593,28 @@ class FinancialSubledgersRC extends ResourceController {
         this.returnStatusCode = 400;
         throw new HandledError('Delegated person name is required');
       }
+      const existingDelsForYear = await querySubledgersByType(ddb, DDB_TABLES.subledgers, 'delegations');
+      const duplicateSeq = (existingDelsForYear || []).find(
+        (d: any) =>
+          Number(d?.year) === Number(del.year) &&
+          String(d?.id || '') !== String(record.id || '') &&
+          String(d?.sequenceNumber || '').trim().toLowerCase() === del.sequenceNumber.trim().toLowerCase()
+      );
+      if (duplicateSeq) {
+        this.returnStatusCode = 409;
+        throw new HandledError(`Delegation number ${del.sequenceNumber} already exists in ${del.year}`);
+      }
+      const prevDel = existing && existing.subledgerType === 'delegations' ? new DelegationRecord(existing) : null;
+      if (prevDel?.paymentOrigin === 'ADVANCE' && prevDel.linkedAdvanceId && prevDel.linkedAdvanceId !== del.linkedAdvanceId) {
+        const prevAdvRaw = await ddb
+          .get({ TableName: DDB_TABLES.subledgers, Key: { id: prevDel.linkedAdvanceId } })
+          .catch(() => null);
+        if (prevAdvRaw?.year) {
+          assertYearOpenForMutation(this.configurations, Number(prevAdvRaw.year), (s) => {
+            this.returnStatusCode = s;
+          });
+        }
+      }
       let linkedAdvanceSummary: any;
       if (del.paymentOrigin === 'ADVANCE') {
         if (!del.linkedAdvanceId) {
@@ -2529,6 +2628,11 @@ class FinancialSubledgersRC extends ResourceController {
           this.returnStatusCode = 400;
           throw new HandledError('Selected advance does not exist');
         }
+        if (targetAdvRaw.year) {
+          assertYearOpenForMutation(this.configurations, Number(targetAdvRaw.year), (s) => {
+            this.returnStatusCode = s;
+          });
+        }
         if (String(targetAdvRaw.currency || 'PLN').toUpperCase() !== 'PLN') {
           this.returnStatusCode = 400;
           throw new HandledError('Delegations can only be linked to PLN advances');
@@ -2540,11 +2644,16 @@ class FinancialSubledgersRC extends ResourceController {
           year: Number(targetAdvRaw.year) || undefined,
           currency: 'PLN'
         };
+        const delTotal = Math.round((Number(del.totalSettledAmount || del.requestedTotalAmount) || 0) * 100) / 100;
         if (del.linkedAdvanceAmount && del.linkedAdvanceAmount > 0) {
-          const delTotal = Math.round((Number(del.totalSettledAmount || del.requestedTotalAmount) || 0) * 100) / 100;
           if (delTotal > 0 && del.linkedAdvanceAmount > delTotal + 0.005) {
             del.linkedAdvanceAmount = delTotal;
           }
+        }
+        const hasPartialBankRemainder =
+          del.linkedAdvanceAmount > 0 && delTotal > 0 && del.linkedAdvanceAmount < delTotal - 0.005;
+        if (!hasPartialBankRemainder) {
+          del.payoutTxId = '';
         }
       } else {
         del.paymentOrigin = 'TRANSACTIONS';
@@ -2567,7 +2676,6 @@ class FinancialSubledgersRC extends ResourceController {
       } else if (linkedAdvanceSummary) {
         plainDel.linkedAdvanceSummary = linkedAdvanceSummary;
       }
-      const prevDel = existing && existing.subledgerType === 'delegations' ? new DelegationRecord(existing) : null;
       plainDel.linkedDocumentIds = prevDel?.linkedDocumentIds || [];
       plainDel.linkedDocumentSummaries = prevDel?.linkedDocumentSummaries || [];
       await ddb.put({
