@@ -16,6 +16,7 @@ import {
   DocumentRelationItem,
   evaluateDocumentReconciliation
 } from '@models/accounting-document.model';
+import { EntityGrantBadgeSummary, summarizeGrantAllocationsByGrant } from '@models/grant-execution.util';
 import { normalizeAmountFilterParam } from '@models/amount-filter.util';
 import { AppPermission } from '@models/configurations.model';
 import { DocumentEditModalComponent } from '../../modals/document-edit-modal/document-edit-modal.component';
@@ -971,8 +972,14 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
       (doc.linkedTransactions?.length || 0) > 0 ||
       (doc.linkedCompensations?.length || 0) > 0 ||
       this.getPrimaryCorrectionPillTarget(doc) ||
-      this.getReferenceRelations(doc).length > 0
+      this.getReferenceRelations(doc).length > 0 ||
+      this.getGrantBadges(doc).length > 0
     );
+  }
+
+  getGrantBadges(doc: DocumentRecord): EntityGrantBadgeSummary[] {
+    if (!this.stateService.canAccessSubtab('GRANTS')) return [];
+    return summarizeGrantAllocationsByGrant(doc.grantAllocations);
   }
 
   getPrimaryCorrectionPillTarget(doc: DocumentRecord): { docId: string; invoiceNumber: string; year?: number } | null {
@@ -1846,6 +1853,20 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     this.navService.jumpToTransaction(
       txId,
       targetYear,
+      this.isDesktopWorkspaceOpen ? { openEditor: true } : undefined
+    );
+  }
+
+  async jumpToGrant(grantId: string, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!grantId) return;
+    if (this.isDesktopWorkspaceOpen) {
+      const canContinue = await this.confirmDesktopContinue();
+      if (!canContinue) return;
+    }
+    this.navService.jumpToGrant(
+      grantId,
+      this.stateService.activeYear,
       this.isDesktopWorkspaceOpen ? { openEditor: true } : undefined
     );
   }

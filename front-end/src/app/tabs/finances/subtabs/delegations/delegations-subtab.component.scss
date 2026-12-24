@@ -591,6 +591,44 @@
   }
 }
 
+.linkedGrantBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(16, 185, 129, 0.14);
+  color: #059669;
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+  max-width: 220px;
+  cursor: pointer;
+
+  &:hover {
+    background: #059669;
+    border-color: #059669;
+    color: #ffffff;
+  }
+
+  .pillText {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .pillAmt {
+    font-size: 0.71rem;
+    font-weight: 700;
+    opacity: 0.85;
+    font-variant-numeric: tabular-nums;
+    padding-left: 5px;
+    border-left: 1px solid currentColor;
+    white-space: nowrap;
+  }
+}
+
 .noTxText {
   font-size: 0.75rem;
   color: var(--ion-color-step-400, #94a3b8);
@@ -688,6 +726,18 @@ body.dark {
       background: #10b981;
       border-color: #10b981;
       color: #0f172a;
+    }
+  }
+
+  .linkedGrantBtn {
+    background: rgba(16, 185, 129, 0.2);
+    border-color: rgba(52, 211, 153, 0.32);
+    color: #34d399;
+
+    &:hover {
+      background: #059669;
+      border-color: #059669;
+      color: #ffffff;
     }
   }
 

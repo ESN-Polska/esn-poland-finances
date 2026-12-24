@@ -676,6 +676,17 @@
                     <ion-icon name="link-outline"></ion-icon>
                     <span class="pillText">{{ rel.targetInvoiceNumber || rel.targetDocId }}</span>
                   </button>
+                  <button
+                    *ngFor="let g of getGrantBadges(doc)"
+                    type="button"
+                    class="linkedPillBtn grantPill"
+                    (click)="jumpToGrant(g.grantId, $event)"
+                    [title]="g.grantCode + (g.grantName ? ' — ' + g.grantName : '')"
+                  >
+                    <ion-icon name="bookmarks-outline"></ion-icon>
+                    <span class="pillText">{{ 'FINANCES.GRANTS.GRANT_BADGE_PREFIX' | translate }}: {{ g.grantCode }}</span>
+                    <span class="pillAmt">{{ g.grantTotalAmount | financeNumber:{ currency: g.grantCurrency } }}</span>
+                  </button>
                 </div>
                 <ng-template #unassignedLinkedTpl>
                   <span class="unassignedBadge">

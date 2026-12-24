@@ -850,6 +850,16 @@
       }
     }
 
+    &.grantPill {
+      background: rgba(16, 185, 129, 0.14);
+      color: #059669;
+
+      &:hover {
+        background: #059669;
+        color: #ffffff;
+      }
+    }
+
     &.corrPill {
       background: rgba(245, 158, 11, 0.15);
       color: #b45309;
@@ -1196,6 +1206,16 @@ body.dark {
   .linkedTxGroup .linkedPillBtn.refPill {
     background: rgba(255, 255, 255, 0.1);
     color: #cbd5e1;
+  }
+
+  .linkedTxGroup .linkedPillBtn.grantPill {
+    background: rgba(16, 185, 129, 0.2);
+    color: #34d399;
+
+    &:hover {
+      background: #059669;
+      color: #ffffff;
+    }
   }
 
   .korBadge {

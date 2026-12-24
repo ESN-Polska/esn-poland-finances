@@ -408,7 +408,7 @@
                 <span *ngIf="!del.delegationFormAttachment?.url && !del.delegationFormAttachment?.s3Key" class="mutedDash">—</span>
               </td>
               <td>
-                <div class="linkedSettlementStack" *ngIf="(del.paymentOrigin === 'ADVANCE' && del.linkedAdvanceId) || del.payoutTxId; else noLinkedTxTpl">
+                <div class="linkedSettlementStack" *ngIf="(del.paymentOrigin === 'ADVANCE' && del.linkedAdvanceId) || del.payoutTxId || getGrantBadges(del).length > 0; else noLinkedTxTpl">
                   <button
                     *ngIf="del.paymentOrigin === 'ADVANCE' && del.linkedAdvanceId"
                     type="button"
@@ -439,6 +439,17 @@
                       </span>
                     </ng-container>
                     <ng-template #rawTxIdTpl>{{ del.payoutTxId | slice:0:12 }}...</ng-template>
+                  </button>
+                  <button
+                    *ngFor="let g of getGrantBadges(del)"
+                    type="button"
+                    class="linkedGrantBtn"
+                    (click)="jumpToGrant(g.grantId, $event)"
+                    [title]="g.grantCode + (g.grantName ? ' — ' + g.grantName : '')"
+                  >
+                    <ion-icon name="bookmarks-outline"></ion-icon>
+                    <span class="pillText">{{ 'FINANCES.GRANTS.GRANT_BADGE_PREFIX' | translate }}: {{ g.grantCode }}</span>
+                    <span class="pillAmt">{{ g.grantTotalAmount | financeNumber:{ currency: g.grantCurrency } }}</span>
                   </button>
                 </div>
                 <ng-template #noLinkedTxTpl>

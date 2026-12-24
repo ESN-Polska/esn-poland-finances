@@ -9,6 +9,7 @@ import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import { DelegationRecord, formatDelegationPurpose } from '@models/subledgers.model';
 import type { SubledgerLinkedTxSummary } from '@models/subledgers.model';
+import { EntityGrantBadgeSummary, summarizeGrantAllocationsByGrant } from '@models/grant-execution.util';
 import { DocumentAttachmentItem } from '@models/accounting-document.model';
 import {
   AnnualBudget,
@@ -675,6 +676,25 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     }
     this.navService.jumpToTransaction(
       txId,
+      this.stateService.activeYear,
+      this.isDesktopWorkspaceOpen ? { openEditor: true } : undefined
+    );
+  }
+
+  getGrantBadges(del: DelegationRecord): EntityGrantBadgeSummary[] {
+    if (!this.stateService.canAccessSubtab('GRANTS')) return [];
+    return summarizeGrantAllocationsByGrant(del.grantAllocations);
+  }
+
+  async jumpToGrant(grantId: string, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!grantId) return;
+    if (this.isDesktopWorkspaceOpen) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+      if (!canContinue) return;
+    }
+    this.navService.jumpToGrant(
+      grantId,
       this.stateService.activeYear,
       this.isDesktopWorkspaceOpen ? { openEditor: true } : undefined
     );
