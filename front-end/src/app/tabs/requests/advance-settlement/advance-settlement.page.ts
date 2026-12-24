@@ -187,7 +187,7 @@ export class AdvanceSettlementPage implements OnInit, OnDestroy {
       const loaded = await this.financesService.getMyAdvanceById(id);
       if (!loaded) {
         await this.showToast('REQUESTS.ADVANCE_SETTLEMENT.NOT_FOUND', 'danger');
-        this.router.navigate(['/t/requests'], { replaceUrl: true });
+        this.router.navigate(['/t/requests'], { queryParams: { view: 'settlements' }, replaceUrl: true });
         return;
       }
       this.advance = loaded;
@@ -201,14 +201,14 @@ export class AdvanceSettlementPage implements OnInit, OnDestroy {
     } catch (err: any) {
       console.error('Failed to load advance for settlement', err);
       await this.showToast('REQUESTS.ADVANCE_SETTLEMENT.LOAD_ERROR', 'danger');
-      this.router.navigate(['/t/requests'], { replaceUrl: true });
+      this.router.navigate(['/t/requests'], { queryParams: { view: 'settlements' }, replaceUrl: true });
     } finally {
       this.isLoading = false;
     }
   }
 
   public goBack(): void {
-    this.router.navigate(['/t/requests']);
+    this.router.navigate(['/t/requests'], { queryParams: { view: 'settlements' } });
   }
 
   public addItem(): void {
@@ -429,7 +429,7 @@ export class AdvanceSettlementPage implements OnInit, OnDestroy {
         'success'
       );
       if (mode === 'SUBMITTED') {
-        this.router.navigate(['/t/requests'], { replaceUrl: true });
+        this.router.navigate(['/t/requests'], { queryParams: { view: 'settlements' }, replaceUrl: true });
       }
     } catch (err: any) {
       await this.showToast(err?.error?.message || err?.message || 'COMMON.SAVE_ERROR', 'danger');

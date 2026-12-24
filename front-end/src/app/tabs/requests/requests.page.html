@@ -83,7 +83,7 @@
           <ion-select-option value="ALL">
             {{ 'COMMON.ALL' | translate }} {{ isLoading ? '(…)' : '(' + totalSettlementsCount + ')' }}
           </ion-select-option>
-          <ion-select-option *ngFor="let t of allSettlementTypes" [value]="t">
+          <ion-select-option *ngFor="let t of visibleSettlementTypes" [value]="t">
             {{ getSettlementTypeLabelKey(t) | translate }} {{ isLoading ? '(…)' : '(' + countSettlementsByType(t) + ')' }}
           </ion-select-option>
         </ion-select>
@@ -332,7 +332,7 @@
           <ion-select-option value="ALL">
             {{ 'COMMON.ALL' | translate }} {{ isLoading ? '(…)' : '(' + allRequests.length + ')' }}
           </ion-select-option>
-          <ion-select-option *ngFor="let t of allRequestTypes" [value]="t">
+          <ion-select-option *ngFor="let t of visibleRequestTypes" [value]="t">
             {{ ('REQUESTS.TYPES_SHORT.' + t) | translate }} {{ isLoading ? '(…)' : '(' + countByType(t) + ')' }}
           </ion-select-option>
         </ion-select>

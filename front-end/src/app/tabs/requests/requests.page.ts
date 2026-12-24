@@ -82,6 +82,20 @@ export class RequestsPage implements OnInit, OnDestroy {
     return this.requestsService.canViewAllRequests();
   }
 
+  public get visibleSettlementTypes(): Array<'ADVANCE' | 'DELEGATION'> {
+    if (this.isLoading) return this.allSettlementTypes;
+    return this.allSettlementTypes.filter(
+      (t) => t === this.selectedSettlementType || this.countSettlementsByType(t) > 0
+    );
+  }
+
+  public get visibleRequestTypes(): FinancialRequestType[] {
+    if (this.isLoading) return this.allRequestTypes;
+    return this.allRequestTypes.filter(
+      (t) => t === this.selectedType || this.countByType(t) > 0
+    );
+  }
+
   public get visibleSettlementStatuses(): string[] {
     if (this.isLoading) return this.allSettlementStatuses;
     return this.allSettlementStatuses.filter(
