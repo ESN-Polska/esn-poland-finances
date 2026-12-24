@@ -879,7 +879,7 @@ test('Full cashflow XLSX handles empty year, historical asOfDate across subledge
       lWb.worksheets.map((w) => w.name),
       expectedNames
     );
-    const lDepWs = lWb.getWorksheet(expectedNames[18])!;
+    const lDepWs = lWb.getWorksheet(expectedNames[17])!;
     assert.equal(lDepWs.getRow(3).getCell(11).value, l === 'en' ? 'Principal (PLN)' : 'Kapitał (PLN) / Principal (PLN)');
     assert.equal(lDepWs.getRow(4).getCell(15).value, l === 'en' ? 'MATURED' : 'ZAPADŁA / MATURED');
   }
@@ -932,7 +932,7 @@ test('Full cashflow XLSX supports selective selectedSheets export in canonical o
 
   for (const l of ['pl', 'en', 'both'] as const) {
     const expectedAll = getFullCashflowSheetNames(l);
-    const expectedSubset = [expectedAll[0], expectedAll[5], expectedAll[8], expectedAll[18]];
+    const expectedSubset = [expectedAll[0], expectedAll[5], expectedAll[8], expectedAll[17]];
     const res = await generateFullCashflowXlsxBuffer({
       year: 2026,
       asOfDate: '2026-12-31',

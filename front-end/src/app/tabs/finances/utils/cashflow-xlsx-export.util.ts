@@ -84,11 +84,11 @@ export type CashflowSheetId =
   | 'EUR_OUTFLOWS'
   | 'MEETINGS'
   | 'OPERATIONAL_BUDGETS'
-  | 'ADVANCES'
   | 'DELEGATIONS'
-  | 'SECTIONS'
+  | 'ADVANCES'
   | 'INTERNAL_TRANSFERS'
-  | 'TERM_DEPOSITS';
+  | 'TERM_DEPOSITS'
+  | 'SECTIONS';
 
 export type CashflowSheetGroupId =
   | 'BUDGET_AND_BALANCES'
@@ -154,11 +154,11 @@ const FULL_CASHFLOW_SHEET_NAME_DEFS: ReadonlyArray<{ id: CashflowSheetId; pl: st
   { id: 'EUR_OUTFLOWS', pl: 'Wydatki EUR', en: 'EUR Outflows', both: 'Wydatki EUR - EUR Outflows' },
   { id: 'MEETINGS', pl: 'Spotkania i projekty', en: 'Meetings & Projects', both: 'Spotkania - Meetings & Proj.' },
   { id: 'OPERATIONAL_BUDGETS', pl: 'Budżety operacyjne', en: 'Operational Budgets', both: 'Budż. oper. - Operat. Budgets' },
-  { id: 'ADVANCES', pl: 'Zaliczki', en: 'Advances', both: 'Zaliczki - Advances' },
   { id: 'DELEGATIONS', pl: 'Delegacje', en: 'Delegations', both: 'Delegacje - Delegations' },
-  { id: 'SECTIONS', pl: 'Sekcje', en: 'Sections', both: 'Sekcje - Sections' },
+  { id: 'ADVANCES', pl: 'Zaliczki', en: 'Advances', both: 'Zaliczki - Advances' },
   { id: 'INTERNAL_TRANSFERS', pl: 'Wewnętrzne', en: 'Internal Transfers', both: 'Wewnętrzne - Internal Transf.' },
-  { id: 'TERM_DEPOSITS', pl: 'Lokaty', en: 'Term Deposits', both: 'Lokaty - Term Deposits' }
+  { id: 'TERM_DEPOSITS', pl: 'Lokaty', en: 'Term Deposits', both: 'Lokaty - Term Deposits' },
+  { id: 'SECTIONS', pl: 'Sekcje', en: 'Sections', both: 'Sekcje - Sections' }
 ];
 
 export const ALL_CASHFLOW_SHEET_IDS: readonly CashflowSheetId[] = FULL_CASHFLOW_SHEET_NAME_DEFS.map((d) => d.id);
@@ -204,11 +204,11 @@ export const CASHFLOW_SHEET_GROUPS: readonly CashflowSheetGroupDef[] = [
     sheets: [
       { id: 'MEETINGS', subtab: 'SUB_BUDGETS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_MEETINGS' },
       { id: 'OPERATIONAL_BUDGETS', subtab: 'SUB_BUDGETS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_OPERATIONAL_BUDGETS' },
-      { id: 'ADVANCES', subtab: 'ADVANCES', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_ADVANCES' },
       { id: 'DELEGATIONS', subtab: 'DELEGATIONS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_DELEGATIONS' },
-      { id: 'SECTIONS', subtab: 'SECTIONS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_SECTIONS' },
+      { id: 'ADVANCES', subtab: 'ADVANCES', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_ADVANCES' },
       { id: 'INTERNAL_TRANSFERS', subtab: 'INTERNAL', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_INTERNAL_TRANSFERS' },
-      { id: 'TERM_DEPOSITS', subtab: 'DEPOSITS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_TERM_DEPOSITS' }
+      { id: 'TERM_DEPOSITS', subtab: 'DEPOSITS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_TERM_DEPOSITS' },
+      { id: 'SECTIONS', subtab: 'SECTIONS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_SECTIONS' }
     ]
   }
 ];
@@ -1802,7 +1802,7 @@ function renderAdvancesSheet(
         (d) => `${d.invoiceNumber || d.id} (${(Number(d.allocatedAmount) || 0).toFixed(2)} ${d.currency || curr})`
       ),
       ...(a.settledDelegationSummaries || []).map(
-        (del) => `${txL(lang, 'Del.', 'Del.')} ${del.sequenceNumber || del.id} (${(Number(del.allocatedAmount) || 0).toFixed(2)} PLN)`
+        (del) => `${txL(lang, 'Delegacja', 'Delegation')} ${del.sequenceNumber || del.id} (${(Number(del.allocatedAmount) || 0).toFixed(2)} PLN)`
       )
     ];
     const docsText = docsParts.join('; ');
@@ -1881,13 +1881,23 @@ function renderDelegationsSheet(
   params: {
     year: number;
     delegations: DelegationRecord[];
+    advances: AdvanceRecord[];
+    txs: BankTransactionRecord[];
     defaultDiemsCode: string;
     plnFmt: string;
     dateStr: string;
     lang: BudgetExportLanguage;
   }
 ): void {
-  const { year, delegations, defaultDiemsCode, plnFmt, dateStr, lang } = params;
+  const { year, delegations, advances, txs, defaultDiemsCode, plnFmt, dateStr, lang } = params;
+  const advanceMap = new Map<string, AdvanceRecord>();
+  for (const adv of advances) {
+    if (adv?.id) advanceMap.set(adv.id, adv);
+  }
+  const txMap = new Map<string, BankTransactionRecord>();
+  for (const tx of txs) {
+    if (tx?.id) txMap.set(tx.id, tx);
+  }
   // Match delegations-subtab.component.ts sorting (receivedDate), ascending oldest-first
   const sorted = [...delegations].sort((a, b) => {
     const dA = (a.receivedDate || '').substring(0, 10);
@@ -1901,13 +1911,13 @@ function renderDelegationsSheet(
     ['Lp.', 'No.'], ['Data wpływu', 'Received Date'], ['Data rozliczenia', 'Settled Date'], ['Nr delegacji', 'Delegation No.'],
     ['Osoba delegowana', 'Delegate'], ['Funkcja', 'Role'], ['Cel i miejsce', 'Purpose & Destination'],
     ['Kod kosztów', 'Costs Code'], ['Kod diet', 'Per Diems Code'], ['Koszty (PLN)', 'Costs (PLN)'],
-    ['Diety (PLN)', 'Per Diems (PLN)'], ['Razem (PLN)', 'Total (PLN)'], ['Wypłata z banku', 'Bank Payout'],
+    ['Diety (PLN)', 'Per Diems (PLN)'], ['Razem (PLN)', 'Total (PLN)'], ['Rozliczenie', 'Settlement'],
     ['Powiązane dokumenty', 'Linked Documents'], ['Uwagi', 'Notes']
   ]);
   const alignments: Array<'left' | 'right' | 'center'> = [
     'center', 'center', 'center', 'left', 'left',
     'left', 'left', 'left', 'left',
-    'right', 'right', 'right', 'center', 'left', 'left'
+    'right', 'right', 'right', 'left', 'left', 'left'
   ];
   const { ws, verifier, totalCols } = initStandardSheet(
     wb,
@@ -1937,6 +1947,28 @@ function renderDelegationsSheet(
     const roleSection = [d.recipientSection, d.recipientRole].filter(Boolean).join(' • ');
     const destPurpose = formatDelegationPurpose(d);
 
+    const settlementParts: string[] = [];
+    if (d.paymentOrigin === 'ADVANCE' && d.linkedAdvanceId) {
+      const adv = advanceMap.get(d.linkedAdvanceId);
+      const advNum = d.linkedAdvanceSummary?.advanceNumber || adv?.advanceNumber || d.linkedAdvanceId.slice(0, 8);
+      const advAmt = round2(Number(d.linkedAdvanceAmount) || 0);
+      const showAdvAmt = advAmt > 0 && Math.abs(advAmt - total) > 0.01;
+      settlementParts.push(
+        `${txL(lang, 'Zaliczka', 'Advance')} ${advNum}${showAdvAmt ? ` (${advAmt.toFixed(2)} PLN)` : ''}`
+      );
+    }
+    if (d.payoutTxId) {
+      const ltx = txMap.get(d.payoutTxId);
+      const txDate = formatIsoDate(ltx?.bookingDate || d.payoutTxSummary?.bookingDate);
+      const txAmt = ltx ? round2(Math.abs(Number(ltx.amount) || 0)) : round2(Math.abs(Number(d.payoutTxSummary?.amount) || 0));
+      const txCurr = (ltx?.currency || d.payoutTxSummary?.currency || 'PLN').toUpperCase();
+      const showTxAmt = txAmt > 0 && (txCurr !== 'PLN' || Math.abs(txAmt - total) > 0.01);
+      settlementParts.push(
+        `${txL(lang, 'Przelew', 'Bank transfer')}${txDate ? ' ' + txDate : ''}${showTxAmt ? ` (${txAmt.toFixed(2)} ${txCurr})` : ''}`
+      );
+    }
+    const settlementText = settlementParts.join('; ');
+
     row.getCell(1).value = idx + 1;
     row.getCell(2).value = formatIsoDate(d.receivedDate);
     row.getCell(3).value = formatIsoDate(d.settledDate);
@@ -1949,7 +1981,7 @@ function renderDelegationsSheet(
     row.getCell(10).value = costs;
     row.getCell(11).value = diems;
     row.getCell(12).value = { formula: `J${rIdx}+K${rIdx}`, result: total };
-    row.getCell(13).value = d.payoutTxId ? txL(lang, 'Tak', 'Yes') : txL(lang, 'Nie', 'No');
+    row.getCell(13).value = settlementText;
     row.getCell(14).value = docsText;
     row.getCell(15).value = d.notes || '';
 
@@ -1959,7 +1991,7 @@ function renderDelegationsSheet(
     verifier.addSumPairCheck(12, rIdx, `J${rIdx}`, `K${rIdx}`, total, `J${rIdx}+K${rIdx}`);
 
     alignments.forEach((al, cIdx) => {
-      row.getCell(cIdx + 1).alignment = { horizontal: al, vertical: 'middle', wrapText: cIdx === 6 || cIdx >= 13 };
+      row.getCell(cIdx + 1).alignment = { horizontal: al, vertical: 'middle', wrapText: cIdx === 6 || cIdx >= 12 };
     });
     styleRowCells(row, totalCols, { fill: idx % 2 === 1 ? 'FFF8FAFC' : undefined });
   });
@@ -1975,7 +2007,7 @@ function renderDelegationsSheet(
       { min: 13, max: 16 }, { min: 20, max: 30 }, { min: 16, max: 24 }, { min: 24, max: 40 },
       { min: 14, max: 18 }, { min: 14, max: 18 },
       { min: 15, max: 18 }, { min: 15, max: 18 }, { min: 16, max: 20 },
-      { min: 13, max: 15 }, { min: 22, max: 38 }, { min: 18, max: 34 }
+      { min: 18, max: 32 }, { min: 22, max: 38 }, { min: 18, max: 34 }
     ],
     emptyMessage: txL(lang, 'Brak delegacji w wybranym roku', 'No delegations in selected year'),
     lang,
@@ -3011,7 +3043,21 @@ function recomputeSubBudgetsExecutionForCutoff(
     });
   }
 
-  // 15. Zaliczki
+  // 15. Delegacje
+  if (hasSheet('DELEGATIONS')) {
+    renderDelegationsSheet(wb, sheetNameFor('DELEGATIONS'), {
+      year: yr,
+      delegations,
+      advances,
+      txs,
+      defaultDiemsCode: budget.diemsBudgetLineCode || '',
+      plnFmt,
+      dateStr,
+      lang
+    });
+  }
+
+  // 16. Zaliczki
   if (hasSheet('ADVANCES')) {
     renderAdvancesSheet(wb, sheetNameFor('ADVANCES'), {
       year: yr,
@@ -3024,31 +3070,7 @@ function recomputeSubBudgetsExecutionForCutoff(
     });
   }
 
-  // 16. Delegacje
-  if (hasSheet('DELEGATIONS')) {
-    renderDelegationsSheet(wb, sheetNameFor('DELEGATIONS'), {
-      year: yr,
-      delegations,
-      defaultDiemsCode: budget.diemsBudgetLineCode || '',
-      plnFmt,
-      dateStr,
-      lang
-    });
-  }
-
-  // 17. Sekcje
-  if (hasSheet('SECTIONS')) {
-    renderSectionsSheet(wb, sheetNameFor('SECTIONS'), {
-      year: yr,
-      sections,
-      plnFmt,
-      signedPlnFmt,
-      dateStr,
-      lang
-    });
-  }
-
-  // 18. Wewnętrzne
+  // 17. Wewnętrzne
   if (hasSheet('INTERNAL_TRANSFERS')) {
     renderInternalTransfersSheet(wb, sheetNameFor('INTERNAL_TRANSFERS'), {
       year: yr,
@@ -3059,7 +3081,7 @@ function recomputeSubBudgetsExecutionForCutoff(
     });
   }
 
-  // 19. Lokaty
+  // 18. Lokaty
   if (hasSheet('TERM_DEPOSITS')) {
     renderDepositsSheet(wb, sheetNameFor('TERM_DEPOSITS'), {
       year: yr,
@@ -3069,6 +3091,18 @@ function recomputeSubBudgetsExecutionForCutoff(
       plnFmt,
       dateStr,
       cutoffIso,
+      lang
+    });
+  }
+
+  // 19. Sekcje
+  if (hasSheet('SECTIONS')) {
+    renderSectionsSheet(wb, sheetNameFor('SECTIONS'), {
+      year: yr,
+      sections,
+      plnFmt,
+      signedPlnFmt,
+      dateStr,
       lang
     });
   }
