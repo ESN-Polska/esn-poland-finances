@@ -4,7 +4,13 @@ import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { DocumentRecord } from '@models/accounting-document.model';
 import { DateFormatOption } from '@models/configurations.model';
 import { applySectionExecutionForYear } from '@models/section-execution.util';
-import { DocumentCompensationRecord, getCompensationEffectiveDate } from '@models/subledgers.model';
+import {
+  DocumentCompensationRecord,
+  GrantRecord,
+  extractIsoYearFromDate,
+  getCompensationEffectiveDate,
+  isGrantVisibleInYear
+} from '@models/subledgers.model';
 import {
   BudgetExportLanguage,
   computeCurrentBankBalances,
@@ -34,7 +40,8 @@ export type CashflowXlsxProgressDomain =
   | 'delegations'
   | 'sections'
   | 'transfers'
-  | 'deposits';
+  | 'deposits'
+  | 'grants';
 
 export interface CashflowXlsxProgress {
   phase: 'LOADING_DATA' | 'GENERATING_XLSX';
@@ -164,13 +171,15 @@ export async function loadAndGenerateFullCashflowXlsx(
   const canAdvances = stateService.canAccessSubtab('ADVANCES');
   const canDelegations = stateService.canAccessSubtab('DELEGATIONS');
   const canSections = stateService.canAccessSubtab('SECTIONS');
-  const canInternal = stateService.canAccessSubtab('INTERNAL');
+  const canTransfers = stateService.canAccessSubtab('INTERNAL');
   const canDeposits = stateService.canAccessSubtab('DEPOSITS');
+  const canGrants = stateService.canAccessSubtab('GRANTS');
 
   const isDocsSelected = hasAny('REVENUE_DOCS', 'COST_DOCS');
   const isTxSheetSelected = hasAny('PLN_INFLOWS', 'PLN_OUTFLOWS', 'EUR_INFLOWS', 'EUR_OUTFLOWS');
   const isMeetingsSelected = hasAny('MEETINGS', 'OPERATIONAL_BUDGETS');
   const isSectionsOrCashPosSelected = hasAny('SECTIONS', 'CASH_POSITION');
+  const isGrantsSelected = canGrants && hasAny('GRANTS');
 
   const needNbpRate = hasAny(
     'BUDGET',
@@ -186,6 +195,7 @@ export async function loadAndGenerateFullCashflowXlsx(
     'EUR_OUTFLOWS',
     'MEETINGS',
     'OPERATIONAL_BUDGETS',
+    'GRANTS',
     'ADVANCES',
     'DELEGATIONS',
     'SECTIONS',
@@ -207,12 +217,14 @@ export async function loadAndGenerateFullCashflowXlsx(
   const needDocsCurrent =
     canDocs &&
     (isDocsSelected ||
+      isGrantsSelected ||
       hasAny('COMPENSATIONS', 'FISCAL_REPORTS', 'TECHNICAL_CODES') ||
       isTxSheetSelected ||
       (needsHistoricalCutoff && (isMeetingsSelected || isSectionsOrCashPosSelected)));
   const needDocsCrossYear =
     canDocs &&
     (isDocsSelected ||
+      isGrantsSelected ||
       hasAny('COMPENSATIONS') ||
       isTxSheetSelected ||
       (needsHistoricalCutoff && isSectionsOrCashPosSelected));
@@ -224,27 +236,30 @@ export async function loadAndGenerateFullCashflowXlsx(
   const needTxsCurrent =
     canTx &&
     (isTxSheetSelected ||
+      isGrantsSelected ||
       hasAny('UNBUDGETED_FLOWS', 'CASH_POSITION', 'TECHNICAL_CODES') ||
       isDocsSelected ||
       (needsHistoricalCutoff && (isMeetingsSelected || hasAny('SECTIONS'))));
-  const needTxsCrossYear = canTx && (isDocsSelected || isTxSheetSelected);
+  const needTxsCrossYear = canTx && (isDocsSelected || isTxSheetSelected || isGrantsSelected);
   const needMeetingsAndFolders = canSubBudgets && isMeetingsSelected;
   const needAdvances = canAdvances && (hasAny('ADVANCES') || isDocsSelected || isTxSheetSelected);
   const needDelegations =
     canDelegations &&
     (hasAny('DELEGATIONS', 'TECHNICAL_CODES') ||
+      isGrantsSelected ||
       isDocsSelected ||
       isTxSheetSelected ||
       (needsHistoricalCutoff && (isMeetingsSelected || isSectionsOrCashPosSelected)));
   const needSections = canSections && isSectionsOrCashPosSelected;
   const needTransfers =
-    canInternal &&
+    canTransfers &&
     (hasAny('INTERNAL_TRANSFERS', 'TECHNICAL_CODES') ||
       (needsHistoricalCutoff && (isMeetingsSelected || isSectionsOrCashPosSelected)));
   const needDeposits =
     canDeposits &&
     (hasAny('TERM_DEPOSITS', 'CASH_POSITION', 'TECHNICAL_CODES') ||
       (needsHistoricalCutoff && isMeetingsSelected));
+  const needGrants = isGrantsSelected;
 
   let nbpRate: any = null;
   let budget: any = null;
@@ -265,6 +280,10 @@ export async function loadAndGenerateFullCashflowXlsx(
   let sections: any[] = [];
   let transfers: any[] = [];
   let deposits: any[] = [];
+  let grants: GrantRecord[] = [];
+  let extraGrantDocs: DocumentRecord[] = [];
+  let lookupDelegations: any[] = [];
+  let extraGrantTxs: BankTransactionRecord[] = [];
 
   interface LoaderTask {
     domain: CashflowXlsxProgressDomain;
@@ -456,6 +475,17 @@ export async function loadAndGenerateFullCashflowXlsx(
       }
     });
   }
+  if (needGrants) {
+    tasks.push({
+      domain: 'grants',
+      label: `grants:${year}`,
+      run: async () => {
+        grants = await withRetry(`grants:${year}`, () =>
+          financesService.getGrants(year, { forceRefresh: true, skipSign: true })
+        );
+      }
+    });
+  }
 
   const totalTasks = Math.max(1, tasks.length);
   let completedTasks = 0;
@@ -565,6 +595,60 @@ export async function loadAndGenerateFullCashflowXlsx(
 
   onProgress?.({ phase: 'GENERATING_XLSX', current: totalTasks, total: totalTasks });
 
+  if (needGrants && grants.length > 0) {
+    const loadedDocYears = new Set<number>([year - 1, year, year + 1]);
+    const loadedTxYears = new Set<number>(needTxsCrossYear ? [year - 1, year, year + 1] : [year]);
+    const extraDocYears = new Set<number>();
+    const extraDelYears = new Set<number>();
+    const extraTxYears = new Set<number>();
+    for (const g of grants) {
+      if (!isGrantVisibleInYear(g, year)) continue;
+      const sy = extractIsoYearFromDate(g.startDate);
+      const ey = extractIsoYearFromDate(g.endDate);
+      if (sy && ey && sy <= ey && ey - sy <= 10) {
+        for (let y = sy; y <= ey; y++) {
+          if (canDocs && !loadedDocYears.has(y)) extraDocYears.add(y);
+          if (canDelegations && y !== year) extraDelYears.add(y);
+          if (canTx && !loadedTxYears.has(y)) extraTxYears.add(y);
+        }
+      }
+      for (const lc of g.linkedCosts || []) {
+        if (lc?.year && Number.isFinite(lc.year)) {
+          if (lc.sourceKind === 'DOCUMENT' && canDocs && !loadedDocYears.has(lc.year)) {
+            extraDocYears.add(lc.year);
+          }
+          if (lc.sourceKind === 'DELEGATION' && canDelegations && lc.year !== year) {
+            extraDelYears.add(lc.year);
+          }
+        }
+      }
+      for (const ts of g.payoutTxSummaries || []) {
+        const ty = extractIsoYearFromDate(ts?.bookingDate || ts?.operationDate);
+        if (ty && canTx && !loadedTxYears.has(ty)) {
+          extraTxYears.add(ty);
+        }
+      }
+    }
+    const [moreDocs, moreDels, moreTxs] = await Promise.all([
+      Promise.all(
+        Array.from(extraDocYears).map((y) => loadAllDocumentsWithFallback(financesService, y).catch(() => []))
+      ),
+      Promise.all(
+        Array.from(extraDelYears).map((y) =>
+          withRetry(`delegations:${y}`, () => financesService.getDelegations(y, { skipSign: true })).catch(() => [])
+        )
+      ),
+      Promise.all(
+        Array.from(extraTxYears).map((y) =>
+          loadAllTransactionsWithFallback(financesService, y).catch(() => [])
+        )
+      )
+    ]);
+    extraGrantDocs = moreDocs.flat();
+    lookupDelegations = moreDels.flat();
+    extraGrantTxs = moreTxs.flat();
+  }
+
   const input: FullCashflowXlsxInput = {
     year,
     asOfDate: cutoffIso,
@@ -579,18 +663,20 @@ export async function loadAndGenerateFullCashflowXlsx(
     currentBalances,
     unbudgetedCashFlows,
     documents,
-    lookupDocuments: [...(docsPrev || []), ...(docsNext || [])],
+    lookupDocuments: [...(docsPrev || []), ...(docsNext || []), ...extraGrantDocs],
     compensations,
     fiscalReports,
     transactions,
-    lookupTransactions: [...(txsPrev || []), ...(txsNext || [])],
+    lookupTransactions: [...(txsPrev || []), ...(txsNext || []), ...extraGrantTxs],
     meetings,
     meetingFolders,
     advances,
     delegations,
+    lookupDelegations,
     sections: computedSections,
     transfers,
-    deposits
+    deposits,
+    grants
   };
 
   return await generateFullCashflowXlsxBuffer(input);

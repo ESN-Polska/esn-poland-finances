@@ -4,8 +4,10 @@ import { FiscalMonthlyReport } from '@models/fiscal-report.model';
 import {
   DelegationRecord,
   DocumentCompensationRecord,
+  GrantRecord,
   MonthlyReconciliationRecord,
-  getCompensationEffectiveDate
+  getCompensationEffectiveDate,
+  isGrantVisibleInYear
 } from '@models/subledgers.model';
 
 export type DocumentsZipCategory =
@@ -13,7 +15,9 @@ export type DocumentsZipCategory =
   | 'KSEF_DOCS'
   | 'DELEGATIONS'
   | 'FISCAL_REPORTS'
-  | 'COMPENSATIONS_AND_STATEMENTS';
+  | 'COMPENSATIONS'
+  | 'BANK_STATEMENTS'
+  | 'GRANTS';
 
 export type DocumentsZipExportLanguage = 'pl' | 'en' | 'both';
 export type DocumentsZipFolderStructure = 'BY_MONTH' | 'BY_CATEGORY';
@@ -35,6 +39,10 @@ export interface DocumentsZipPlannerInputs {
   fiscalReports?: FiscalMonthlyReport[];
   compensations?: DocumentCompensationRecord[];
   reconciliations?: MonthlyReconciliationRecord[];
+  grants?: GrantRecord[];
+  /** Cross-year documents and delegations linked to grants */
+  grantDocuments?: DocumentRecord[];
+  grantDelegations?: DelegationRecord[];
 }
 
 export interface DocumentsZipAttachmentContext {
@@ -85,11 +93,13 @@ export interface DocumentsZipPlan {
 }
 
 const ALL_CATEGORIES: DocumentsZipCategory[] = [
-  'NON_KSEF_DOCS',
   'KSEF_DOCS',
-  'DELEGATIONS',
+  'NON_KSEF_DOCS',
+  'COMPENSATIONS',
   'FISCAL_REPORTS',
-  'COMPENSATIONS_AND_STATEMENTS'
+  'DELEGATIONS',
+  'BANK_STATEMENTS',
+  'GRANTS'
 ];
 
 export function isKsefDocument(doc: Pick<DocumentRecord, 'source' | 'ksefNumber'> | null | undefined): boolean {
@@ -242,17 +252,17 @@ function getCategoryFolderName(category: DocumentsZipCategory, lang: DocumentsZi
         : lang === 'both'
         ? 'Raporty_fiskalne_-_Fiscal_Reports'
         : 'Raporty_fiskalne';
-    case 'COMPENSATIONS_AND_STATEMENTS':
+    case 'COMPENSATIONS':
       return lang === 'en' ? 'Compensations' : lang === 'both' ? 'Kompensaty_-_Compensations' : 'Kompensaty';
+    case 'BANK_STATEMENTS':
+      return lang === 'en'
+        ? 'Bank_Statements'
+        : lang === 'both'
+        ? 'Wyciagi_bankowe_-_Bank_Statements'
+        : 'Wyciagi_bankowe';
+    case 'GRANTS':
+      return lang === 'en' ? 'Grants' : lang === 'both' ? 'Granty_-_Grants' : 'Granty';
   }
-}
-
-function getStatementsFolderName(lang: DocumentsZipExportLanguage): string {
-  return lang === 'en'
-    ? 'Bank_Statements'
-    : lang === 'both'
-    ? 'Wyciagi_bankowe_-_Bank_Statements'
-    : 'Wyciagi_bankowe';
 }
 
 function getMonthKeyFromDate(dateIso: string, fallbackYear: number): string {
@@ -282,7 +292,9 @@ export function buildDocumentsZipPlan(
     KSEF_DOCS: { matchedRecords: 0, filesCount: 0, recordsWithoutFiles: 0 },
     DELEGATIONS: { matchedRecords: 0, filesCount: 0, recordsWithoutFiles: 0 },
     FISCAL_REPORTS: { matchedRecords: 0, filesCount: 0, recordsWithoutFiles: 0 },
-    COMPENSATIONS_AND_STATEMENTS: { matchedRecords: 0, filesCount: 0, recordsWithoutFiles: 0 }
+    COMPENSATIONS: { matchedRecords: 0, filesCount: 0, recordsWithoutFiles: 0 },
+    BANK_STATEMENTS: { matchedRecords: 0, filesCount: 0, recordsWithoutFiles: 0 },
+    GRANTS: { matchedRecords: 0, filesCount: 0, recordsWithoutFiles: 0 }
   };
 
   const files: DocumentsZipFileEntry[] = [];
@@ -583,10 +595,9 @@ export function buildDocumentsZipPlan(
     }
   }
 
-  // 4. Compensations & Monthly Reconciliation Bank Statements
-  if (selectedSet.has('COMPENSATIONS_AND_STATEMENTS')) {
-    const compFolderName = getCategoryFolderName('COMPENSATIONS_AND_STATEMENTS', lang);
-    const stmtFolderName = getStatementsFolderName(lang);
+  // 4a. Compensations
+  if (selectedSet.has('COMPENSATIONS')) {
+    const compFolderName = getCategoryFolderName('COMPENSATIONS', lang);
 
     const sortedComps = [...(inputs.compensations || [])].sort((a, b) =>
       getCompensationEffectiveDate(a).localeCompare(getCompensationEffectiveDate(b))
@@ -599,12 +610,12 @@ export function buildDocumentsZipPlan(
       const compNum = comp.compensationNumber || comp.id;
       const party = comp.counterpartyName || '';
       const atts = (comp.attachments || []).filter(hasAttachmentLocator);
-      statsByCategory.COMPENSATIONS_AND_STATEMENTS.matchedRecords++;
+      statsByCategory.COMPENSATIONS.matchedRecords++;
 
       if (atts.length === 0) {
-        statsByCategory.COMPENSATIONS_AND_STATEMENTS.recordsWithoutFiles++;
+        statsByCategory.COMPENSATIONS.recordsWithoutFiles++;
         missingAttachmentRecords.push({
-          category: 'COMPENSATIONS_AND_STATEMENTS',
+          category: 'COMPENSATIONS',
           monthKey,
           date: compDate,
           recordNumber: compNum,
@@ -634,10 +645,10 @@ export function buildDocumentsZipPlan(
         const prefixPath = buildZipCategoryMonthPrefix(monthKey, compFolderName, folderStructure);
         const zipPath = allocateUniqueZipPath(`${prefixPath}/${rawFileName}`, usedPathsLower);
 
-        statsByCategory.COMPENSATIONS_AND_STATEMENTS.filesCount++;
+        statsByCategory.COMPENSATIONS.filesCount++;
         files.push({
           id: `comp:${comp.id}:${idx}`,
-          category: 'COMPENSATIONS_AND_STATEMENTS',
+          category: 'COMPENSATIONS',
           monthKey,
           date: compDate,
           recordNumber: compNum,
@@ -651,6 +662,11 @@ export function buildDocumentsZipPlan(
         });
       });
     }
+  }
+
+  // 4b. Monthly Reconciliation Bank Statements
+  if (selectedSet.has('BANK_STATEMENTS')) {
+    const stmtFolderName = getCategoryFolderName('BANK_STATEMENTS', lang);
 
     for (const rec of inputs.reconciliations || []) {
       const recYear = rec.year || options.year;
@@ -670,7 +686,7 @@ export function buildDocumentsZipPlan(
         if (statements.length === 0) continue;
 
         for (const st of statements) {
-          statsByCategory.COMPENSATIONS_AND_STATEMENTS.matchedRecords++;
+          statsByCategory.BANK_STATEMENTS.matchedRecords++;
           const origName = String(st.att.fileName || st.att.name || `statement_${st.currency}.pdf`).trim();
           const { ext } = splitFileNameExt(origName, st.att.contentType);
           const rawFileName =
@@ -682,10 +698,10 @@ export function buildDocumentsZipPlan(
           const prefixPath = buildZipCategoryMonthPrefix(mKey, stmtFolderName, folderStructure);
           const zipPath = allocateUniqueZipPath(`${prefixPath}/${rawFileName}`, usedPathsLower);
 
-          statsByCategory.COMPENSATIONS_AND_STATEMENTS.filesCount++;
+          statsByCategory.BANK_STATEMENTS.filesCount++;
           files.push({
             id: `stmt:${rec.id}:${mKey}:${st.currency}`,
-            category: 'COMPENSATIONS_AND_STATEMENTS',
+            category: 'BANK_STATEMENTS',
             monthKey: mKey,
             date: `${mKey}-01`,
             recordNumber: `${mKey} (${st.currency})`,
@@ -698,6 +714,282 @@ export function buildDocumentsZipPlan(
             signContext: { contextType: 'subledger', contextId: rec.id }
           });
         }
+      }
+    }
+  }
+
+  // 5. Grants (formal offer/contract/report PDFs + linked cost documents & delegations, including duplicates)
+  if (selectedSet.has('GRANTS')) {
+    const grantsFolderName = getCategoryFolderName('GRANTS', lang);
+    const grantDocPoolMap = new Map<string, DocumentRecord>();
+    for (const d of [...(inputs.documents || []), ...(inputs.grantDocuments || [])]) {
+      if (d?.id && !grantDocPoolMap.has(d.id)) grantDocPoolMap.set(d.id, d);
+    }
+    const grantDelPoolMap = new Map<string, DelegationRecord>();
+    for (const del of [...(inputs.delegations || []), ...(inputs.grantDelegations || [])]) {
+      if (del?.id && !grantDelPoolMap.has(del.id)) grantDelPoolMap.set(del.id, del);
+    }
+    const grantDocPool = Array.from(grantDocPoolMap.values());
+    const grantDelPool = Array.from(grantDelPoolMap.values());
+
+    const isCustomSubRange =
+      dateFrom !== `${options.year}-01-01` || dateTo !== `${options.year}-12-31`;
+    const matchesGrantLinkedDateRange = (dateIso: string): boolean =>
+      !isCustomSubRange || isIsoDateInRange(dateIso, dateFrom, dateTo);
+
+    const visibleGrants = [...(inputs.grants || [])]
+      .filter((g) => {
+        if (!g?.id) return false;
+        const gStart = String(g.startDate || '').trim().substring(0, 10);
+        const gEnd = String(g.endDate || '').trim().substring(0, 10);
+        const overlapsRange =
+          (gStart || gEnd) ? (!gStart || gStart <= dateTo) && (!gEnd || gEnd >= dateFrom) : isGrantVisibleInYear(g, options.year);
+        if (overlapsRange) return true;
+        if (g.status === 'OPEN' && isGrantVisibleInYear(g, options.year)) return true;
+        const hasDocInRange = grantDocPool.some(
+          (doc) =>
+            doc.status !== 'CANCELLED' &&
+            doc.status !== 'DRAFT' &&
+            doc.documentType !== 'REVENUE' &&
+            (doc.grantAllocations || []).some((a) => a && a.grantId === g.id) &&
+            isIsoDateInRange((doc.issuedOn || doc.saleDate || '').substring(0, 10), dateFrom, dateTo)
+        );
+        if (hasDocInRange) return true;
+        return grantDelPool.some(
+          (del) =>
+            (del.grantAllocations || []).some((a) => a && a.grantId === g.id) &&
+            isIsoDateInRange((del.receivedDate || del.settledDate || del.endDate || '').substring(0, 10), dateFrom, dateTo)
+        );
+      })
+      .sort((a, b) => String(a.code || a.name || '').localeCompare(String(b.code || b.name || ''), 'pl'));
+
+    for (const grant of visibleGrants) {
+      statsByCategory.GRANTS.matchedRecords++;
+      const grantStart = String(grant.startDate || grant.settledDate || `${options.year}-01-01`).substring(0, 10);
+      const monthKey = getMonthKeyFromDate(grantStart, options.year);
+      const grantSubFolder =
+        [
+          sanitizeZipSegment(grant.code, '', 32),
+          sanitizeZipSegment(grant.name, '', 48)
+        ]
+          .filter(Boolean)
+          .join('_') || sanitizeZipSegment(grant.id, 'grant', 40);
+      const grantBasePath =
+        folderStructure === 'BY_MONTH'
+          ? `${buildZipCategoryMonthPrefix(monthKey, grantsFolderName, folderStructure)}/${grantSubFolder}`
+          : `${grantsFolderName}/${grantSubFolder}`;
+
+      const formalSlots: Array<{
+        subDir: string;
+        role: string;
+        atts: DocumentAttachmentItem[];
+      }> = [
+        {
+          subDir: zipL(lang, '01_Oferta', '01_Offer').replace(/\s+\/\s+/g, '_'),
+          role: zipL(lang, 'Oferta grantowa', 'Grant offer'),
+          atts: (grant.offerAttachments || []).filter(hasAttachmentLocator)
+        },
+        {
+          subDir: zipL(lang, '02_Umowa', '02_Contract').replace(/\s+\/\s+/g, '_'),
+          role: zipL(lang, 'Umowa grantowa', 'Grant agreement'),
+          atts: (grant.contractAttachments || []).filter(hasAttachmentLocator)
+        },
+        {
+          subDir: zipL(lang, '03_Sprawozdanie', '03_Report').replace(/\s+\/\s+/g, '_'),
+          role: zipL(lang, 'Sprawozdanie grantowe', 'Grant report'),
+          atts: (grant.reportAttachments || []).filter(hasAttachmentLocator)
+        }
+      ];
+
+      let exportedAnyForGrant = false;
+      for (const slot of formalSlots) {
+        slot.atts.forEach((att, idx) => {
+          exportedAnyForGrant = true;
+          const origName = String(att.fileName || att.name || `${slot.subDir}_${idx + 1}.pdf`).trim();
+          const { stem, ext } = splitFileNameExt(origName, att.contentType);
+          const safeStem = sanitizeZipSegment(stem, slot.subDir, 64);
+          const zipPath = allocateUniqueZipPath(
+            `${grantBasePath}/${slot.subDir}/${safeStem}${ext}`,
+            usedPathsLower
+          );
+          statsByCategory.GRANTS.filesCount++;
+          files.push({
+            id: `grant:${grant.id}:${slot.subDir}:${idx}`,
+            category: 'GRANTS',
+            monthKey,
+            date: grantStart,
+            recordNumber: grant.code || grant.id,
+            counterparty: grant.grantor || grant.name,
+            recordTitle: `${grant.name || ''} (${slot.role})`.trim(),
+            attachmentRole: slot.role,
+            originalFileName: origName,
+            zipPath,
+            attachment: att,
+            signContext: { contextType: 'subledger', contextId: grant.id }
+          });
+        });
+      }
+
+      const linkedFolder = zipL(lang, '04_Dokumenty_powiazane', '04_Linked_Documents').replace(/\s+\/\s+/g, '_');
+
+      // Linked Cost Documents (intentionally duplicated per grant folder if shared across categories/grants)
+      const linkedDocs = grantDocPool
+        .filter(
+          (doc) =>
+            doc.status !== 'CANCELLED' &&
+            doc.status !== 'DRAFT' &&
+            doc.documentType !== 'REVENUE' &&
+            (doc.grantAllocations || []).some((a) => a && a.grantId === grant.id) &&
+            matchesGrantLinkedDateRange((doc.issuedOn || doc.saleDate || '').substring(0, 10))
+        )
+        .sort((a, b) =>
+          String(a.issuedOn || a.saleDate || '').localeCompare(String(b.issuedOn || b.saleDate || ''))
+        );
+
+      for (const doc of linkedDocs) {
+        const docDate = (doc.issuedOn || doc.saleDate || grantStart).substring(0, 10);
+        const docMonthKey = getMonthKeyFromDate(docDate, options.year);
+        const docGrantBasePath =
+          folderStructure === 'BY_MONTH'
+            ? `${buildZipCategoryMonthPrefix(docMonthKey, grantsFolderName, folderStructure)}/${grantSubFolder}`
+            : grantBasePath;
+        const docNum = doc.invoiceNumber || doc.id;
+        const counterparty = doc.issuedBy || '';
+        const rawAtts = (doc.attachments || []).filter(hasAttachmentLocator).filter((att) => {
+          if (isKsefXmlAttachment(att)) return options.includeKsefXml;
+          return true;
+        });
+        rawAtts.forEach((att, idx) => {
+          exportedAnyForGrant = true;
+          const origName = String(att.fileName || att.name || 'document').trim();
+          const { stem, ext } = splitFileNameExt(origName, att.contentType);
+          const isXml = isKsefXmlAttachment(att);
+          const basePrefix = [
+            docDate || undefined,
+            sanitizeZipSegment(docNum, doc.id, 36),
+            counterparty ? sanitizeZipSegment(counterparty, '', 28) : undefined
+          ]
+            .filter(Boolean)
+            .join('__');
+          const cleanStem =
+            !isXml && stem && stem.toLowerCase() !== 'attachment'
+              ? `__${sanitizeZipSegment(stem, 'zal', 30)}`
+              : '';
+          const rawFileName = `${basePrefix}${rawAtts.length > 1 && !isXml ? `_${idx + 1}` : ''}${cleanStem}${ext}`;
+          const zipPath = allocateUniqueZipPath(
+            `${docGrantBasePath}/${linkedFolder}/${rawFileName}`,
+            usedPathsLower
+          );
+          statsByCategory.GRANTS.filesCount++;
+          files.push({
+            id: `grant:${grant.id}:doc:${doc.id}:${idx}`,
+            category: 'GRANTS',
+            monthKey: docMonthKey,
+            date: docDate,
+            recordNumber: `${grant.code} / ${docNum}`,
+            counterparty,
+            recordTitle: doc.notes || doc.documentType,
+            attachmentRole: isXml
+              ? 'KSeF_XML'
+              : zipL(lang, 'Dokument powiązany', 'Linked document'),
+            originalFileName: origName,
+            zipPath,
+            attachment: att,
+            signContext: { contextType: 'document', contextId: doc.id }
+          });
+        });
+      }
+
+      // Linked Delegations
+      const linkedDels = grantDelPool
+        .filter(
+          (del) =>
+            (del.grantAllocations || []).some((a) => a && a.grantId === grant.id) &&
+            matchesGrantLinkedDateRange((del.receivedDate || del.settledDate || del.endDate || '').substring(0, 10))
+        )
+        .sort((a, b) =>
+          String(a.receivedDate || a.settledDate || '').localeCompare(
+            String(b.receivedDate || b.settledDate || '')
+          )
+        );
+
+      for (const del of linkedDels) {
+        const delDate = (del.receivedDate || del.settledDate || del.endDate || grantStart).substring(0, 10);
+        const delMonthKey = getMonthKeyFromDate(delDate, options.year);
+        const delGrantBasePath =
+          folderStructure === 'BY_MONTH'
+            ? `${buildZipCategoryMonthPrefix(delMonthKey, grantsFolderName, folderStructure)}/${grantSubFolder}`
+            : grantBasePath;
+        const seq = del.sequenceNumber || del.id;
+        const person = del.recipientName || '';
+        const delSubFolder = [
+          zipL(lang, 'Delegacja', 'Delegation'),
+          sanitizeZipSegment(seq, del.id, 30),
+          person ? sanitizeZipSegment(person, '', 36) : ''
+        ]
+          .filter(Boolean)
+          .join('__');
+
+        const collected: Array<{ role: string; att: DocumentAttachmentItem }> = [];
+        if (hasAttachmentLocator(del.delegationFormAttachment)) {
+          collected.push({
+            role: zipL(lang, 'Formularz_delegacji', 'Delegation_Form'),
+            att: del.delegationFormAttachment
+          });
+        }
+        for (const att of del.ticketAttachments || []) {
+          if (hasAttachmentLocator(att)) {
+            collected.push({ role: zipL(lang, 'Bilet', 'Ticket'), att });
+          }
+        }
+        for (const att of del.otherReceipts || []) {
+          if (hasAttachmentLocator(att)) {
+            collected.push({ role: zipL(lang, 'Rachunek', 'Receipt'), att });
+          }
+        }
+
+        collected.forEach((entry, idx) => {
+          exportedAnyForGrant = true;
+          const origName = String(entry.att.fileName || entry.att.name || 'zalacznik').trim();
+          const { stem, ext } = splitFileNameExt(origName, entry.att.contentType);
+          const safeStem =
+            stem
+              .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+              .replace(/^\.+|\.+$/g, '')
+              .trim() || `zalacznik_${idx + 1}`;
+          const zipPath = allocateUniqueZipPath(
+            `${delGrantBasePath}/${linkedFolder}/${delSubFolder}/${safeStem}${ext}`,
+            usedPathsLower
+          );
+          statsByCategory.GRANTS.filesCount++;
+          files.push({
+            id: `grant:${grant.id}:del:${del.id}:${idx}`,
+            category: 'GRANTS',
+            monthKey: delMonthKey,
+            date: delDate,
+            recordNumber: `${grant.code} / ${seq}`,
+            counterparty: person,
+            recordTitle: [del.purpose, del.destination].filter(Boolean).join(' - '),
+            attachmentRole: entry.role,
+            originalFileName: origName,
+            zipPath,
+            attachment: entry.att,
+            signContext: { contextType: 'subledger', contextId: del.id }
+          });
+        });
+      }
+
+      if (!exportedAnyForGrant) {
+        statsByCategory.GRANTS.recordsWithoutFiles++;
+        missingAttachmentRecords.push({
+          category: 'GRANTS',
+          monthKey,
+          date: grantStart,
+          recordNumber: grant.code || grant.id,
+          counterparty: grant.grantor || grant.name,
+          recordTitle: grant.name || '',
+          reason: 'NO_ATTACHMENT'
+        });
       }
     }
   }
@@ -753,8 +1045,12 @@ export function buildDocumentsZipIndexCsv(params: {
         return zipL(lang, 'Delegacje', 'Delegations');
       case 'FISCAL_REPORTS':
         return zipL(lang, 'Raporty fiskalne', 'Fiscal reports');
-      case 'COMPENSATIONS_AND_STATEMENTS':
-        return zipL(lang, 'Kompensaty i wyciągi', 'Compensations & statements');
+      case 'COMPENSATIONS':
+        return zipL(lang, 'Kompensaty', 'Compensations');
+      case 'BANK_STATEMENTS':
+        return zipL(lang, 'Wyciągi bankowe', 'Bank statements');
+      case 'GRANTS':
+        return zipL(lang, 'Granty', 'Grants');
     }
   };
 

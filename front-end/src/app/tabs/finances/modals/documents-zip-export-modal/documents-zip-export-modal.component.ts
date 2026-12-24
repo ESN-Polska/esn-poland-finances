@@ -57,7 +57,9 @@ export class DocumentsZipExportModalComponent implements OnInit {
     KSEF_DOCS: true,
     DELEGATIONS: true,
     FISCAL_REPORTS: true,
-    COMPENSATIONS_AND_STATEMENTS: true
+    COMPENSATIONS: true,
+    BANK_STATEMENTS: true,
+    GRANTS: true
   };
 
   public includeKsefXml: boolean = false;
@@ -87,13 +89,6 @@ export class DocumentsZipExportModalComponent implements OnInit {
 
     const allOptions: DocumentsZipCategoryUiOption[] = [
       {
-        id: 'NON_KSEF_DOCS',
-        icon: 'document-attach-outline',
-        labelKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_NON_KSEF',
-        descKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_NON_KSEF_DESC',
-        available: canDocs
-      },
-      {
         id: 'KSEF_DOCS',
         icon: 'receipt-outline',
         labelKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_KSEF',
@@ -101,11 +96,18 @@ export class DocumentsZipExportModalComponent implements OnInit {
         available: canDocs
       },
       {
-        id: 'DELEGATIONS',
-        icon: 'airplane-outline',
-        labelKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_DELEGATIONS',
-        descKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_DELEGATIONS_DESC',
-        available: canDels
+        id: 'NON_KSEF_DOCS',
+        icon: 'document-attach-outline',
+        labelKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_NON_KSEF',
+        descKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_NON_KSEF_DESC',
+        available: canDocs
+      },
+      {
+        id: 'COMPENSATIONS',
+        icon: 'swap-horizontal-outline',
+        labelKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_COMPENSATIONS',
+        descKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_COMPENSATIONS_DESC',
+        available: canDocs || canSummary
       },
       {
         id: 'FISCAL_REPORTS',
@@ -115,11 +117,25 @@ export class DocumentsZipExportModalComponent implements OnInit {
         available: canFiscal
       },
       {
-        id: 'COMPENSATIONS_AND_STATEMENTS',
-        icon: 'swap-horizontal-outline',
-        labelKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_COMPENSATIONS_STATEMENTS',
-        descKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_COMPENSATIONS_STATEMENTS_DESC',
-        available: canDocs || canSummary
+        id: 'DELEGATIONS',
+        icon: 'airplane-outline',
+        labelKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_DELEGATIONS',
+        descKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_DELEGATIONS_DESC',
+        available: canDels
+      },
+      {
+        id: 'BANK_STATEMENTS',
+        icon: 'wallet-outline',
+        labelKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_BANK_STATEMENTS',
+        descKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_BANK_STATEMENTS_DESC',
+        available: canSummary
+      },
+      {
+        id: 'GRANTS',
+        icon: 'bookmarks-outline',
+        labelKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_GRANTS',
+        descKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_GRANTS_DESC',
+        available: this.stateService.canAccessSubtab('GRANTS')
       }
     ];
     this.categoryOptions = allOptions.filter((opt) => opt.available);
