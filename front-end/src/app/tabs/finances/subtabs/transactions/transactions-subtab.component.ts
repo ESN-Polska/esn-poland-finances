@@ -901,6 +901,12 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
           const nbp = await fetchNbpRateBeforeToday('EUR').catch(() => null);
           if (nbp?.rate && nbp.rate > 0) {
             fallbackEurRate = nbp.rate;
+          } else {
+            const budget = await this.financesService.getBudget(this.stateService.activeYear, { skipExecution: true }).catch(() => null);
+            const openingRate = Number(budget?.openingBalances?.eurExchangeRate);
+            if (openingRate > 0) {
+              fallbackEurRate = openingRate;
+            }
           }
         }
       }

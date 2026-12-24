@@ -114,11 +114,17 @@
         <tfoot>
           <tr>
             <td colspan="2"><strong>{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.TOTAL_ITEMS' | translate }}</strong></td>
-            <td style="text-align: right"><strong>{{ itemsTotal | financeNumber:{ currency: advance.currency } }}</strong></td>
-            <td class="diffCell">
-              {{ (balanceDiff > 0.005 ? 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.TO_RETURN' : balanceDiff < -0.005 ? 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.TO_TOP_UP' : 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.BALANCED') | translate }}:
-              {{ (balanceDiff < 0 ? -balanceDiff : balanceDiff) | financeNumber:{ currency: advance.currency } }}
+            <td style="text-align: right; white-space: nowrap">
+              <strong *ngIf="itemsTotal > 0 || !hasMixedCurrencies">{{ itemsTotal | financeNumber:{ currency: advanceCurrency } }}</strong>
+              <strong *ngIf="hasMixedCurrencies && otherCurrencyItemsTotal > 0">
+                <ng-container *ngIf="itemsTotal > 0"> + </ng-container>{{ otherCurrencyItemsTotal | financeNumber:{ currency: otherCurrency } }}
+              </strong>
             </td>
+            <td class="diffCell" *ngIf="!hasMixedCurrencies">
+              {{ (balanceDiff > 0.005 ? 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.TO_RETURN' : balanceDiff < -0.005 ? 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.TO_TOP_UP' : 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.BALANCED') | translate }}:
+              {{ (balanceDiff < 0 ? -balanceDiff : balanceDiff) | financeNumber:{ currency: advanceCurrency } }}
+            </td>
+            <td class="diffCell muted" *ngIf="hasMixedCurrencies">—</td>
           </tr>
         </tfoot>
       </table>

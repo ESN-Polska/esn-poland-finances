@@ -540,6 +540,17 @@ body.dark {
     font-size: 1rem;
     flex-shrink: 0;
   }
+
+  &.sourceReqBadgeBtn {
+    border: none;
+    background: transparent;
+    padding: 0;
+    cursor: pointer;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
 }
 
 .sourceReqActions {

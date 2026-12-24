@@ -48,6 +48,7 @@ export class AdvanceSettlementReviewModalComponent implements OnInit {
 
   public get isReturnRequiredInReview(): boolean {
     if (!this.advance || this.advance.isSettled) return false;
+    if (this.hasMixedCurrencies) return this.isReturnRequired;
     return this.balanceDiff > 0.005 || this.isReturnRequired;
   }
 
@@ -55,9 +56,35 @@ export class AdvanceSettlementReviewModalComponent implements OnInit {
     return this.advance?.settlementRequest?.submission;
   }
 
+  public get advanceCurrency(): 'PLN' | 'EUR' {
+    return (this.advance?.currency || 'PLN').toUpperCase() === 'EUR' ? 'EUR' : 'PLN';
+  }
+
+  public get otherCurrency(): 'PLN' | 'EUR' {
+    return this.advanceCurrency === 'EUR' ? 'PLN' : 'EUR';
+  }
+
+  public get hasMixedCurrencies(): boolean {
+    const items = this.submission?.items || [];
+    return items.some((it) => (it.currency || this.advanceCurrency).toUpperCase() !== this.advanceCurrency);
+  }
+
   public get itemsTotal(): number {
     const items = this.submission?.items || [];
-    return Math.round(items.reduce((sum, it) => sum + (Number(it.amount) || 0), 0) * 100) / 100;
+    return Math.round(
+      items
+        .filter((it) => (it.currency || this.advanceCurrency).toUpperCase() === this.advanceCurrency)
+        .reduce((sum, it) => sum + (Number(it.amount) || 0), 0) * 100
+    ) / 100;
+  }
+
+  public get otherCurrencyItemsTotal(): number {
+    const items = this.submission?.items || [];
+    return Math.round(
+      items
+        .filter((it) => (it.currency || this.advanceCurrency).toUpperCase() !== this.advanceCurrency)
+        .reduce((sum, it) => sum + (Number(it.amount) || 0), 0) * 100
+    ) / 100;
   }
 
   public get balanceDiff(): number {

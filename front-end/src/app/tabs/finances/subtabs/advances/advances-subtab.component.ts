@@ -83,6 +83,9 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     const snapTarget = this.route.snapshot.queryParams['targetId'];
     if (snapTarget) {
       this.highlightedAdvanceId = snapTarget;
+      if (this.route.snapshot.queryParams['open'] === '1') {
+        this.pendingOpenTargetId = snapTarget;
+      }
       this.stateService.cancelPendingScrollRestore('ADVANCES');
     }
 

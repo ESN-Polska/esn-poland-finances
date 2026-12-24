@@ -1,4 +1,5 @@
 import { Component, DestroyRef, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { Router } from '@angular/router';
 import { AlertController, ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { AdvanceDelegationSummary, AdvanceDocumentSummary, AdvanceRecord } from '@models/subledgers.model';
@@ -10,6 +11,7 @@ import { parseLocaleNumber } from '../../../../utils/number-utils';
 import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
 import { AdvanceSettlementReviewModalComponent } from '../advance-settlement-review-modal/advance-settlement-review-modal.component';
 import { RequestsService } from '../../../../services/requests.service';
+import { buildRequestRouteCommands } from '../../../requests/utils/request-route.util';
 import { fetchNbpRateBeforeDate, fetchNbpRateBeforeToday } from '../../utils/nbp-currency.util';
 import { AppService } from '../../../../app.service';
 import { loadAdvancePdfContext } from '../../utils/advance-summary-pdf-loader.util';
@@ -30,6 +32,7 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
   private financesService = inject(FinancesService);
   private navService = inject(FinancesNavigationService);
   private requestsService = inject(RequestsService);
+  private router = inject(Router);
   private app = inject(AppService);
   private translate = inject(TranslateService);
 
@@ -62,6 +65,7 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
   public recipientEmail: string = '';
   public sourceRequestId: string = '';
   public iban: string = '';
+  public swiftBic: string = '';
   public explanationAndBudget: string = '';
   public budgetCode: string = '';
   public currency: Currency = 'PLN';
@@ -125,6 +129,7 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
       this.recipientEmail = this.advance.recipientEmail || '';
       this.sourceRequestId = this.advance.sourceRequestId || '';
       this.iban = this.advance.iban || '';
+      this.swiftBic = this.advance.swiftBic || '';
       this.explanationAndBudget = this.advance.explanationAndBudget || this.advance.purpose || '';
       this.budgetCode = this.advance.budgetCode || '';
       this.currency = this.advance.currency === 'EUR' ? 'EUR' : 'PLN';
@@ -157,6 +162,7 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
       this.recipientEmail = (prefill?.recipientEmail || '').trim().toLowerCase();
       this.sourceRequestId = prefill?.sourceRequestId || '';
       this.iban = prefill?.iban || '';
+      this.swiftBic = prefill?.swiftBic || '';
       this.explanationAndBudget = prefill?.explanationAndBudget || '';
       this.budgetCode = prefill?.budgetCode || '';
       this.currency = prefill?.currency === 'EUR' ? 'EUR' : 'PLN';
@@ -531,6 +537,7 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
         recipientEmail: (this.recipientEmail || '').trim().toLowerCase() || undefined,
         sourceRequestId: (this.sourceRequestId || '').trim() || undefined,
         iban: (this.iban || '').trim(),
+        swiftBic: (this.swiftBic || '').trim() || undefined,
         explanationAndBudget: (this.explanationAndBudget || '').trim(),
         budgetCode: (this.budgetCode || '').trim(),
         currency: this.currency,
@@ -643,13 +650,21 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
               if (!req) return;
               this.sourceRequestId = req.requestId;
               this.recipientUserId = req.userId || '';
-              if (req.userEmail) this.recipientEmail = req.userEmail.toLowerCase();
-              if (!this.recipientName.trim() && req.userDisplayName) this.recipientName = req.userDisplayName;
-              if (!this.iban.trim() && req.iban) this.iban = req.iban;
+              const isEurReq = req.currency === 'EUR';
+              const resolvedEmail = (req.userNotificationEmail || req.userEmail || '').trim().toLowerCase();
+              if (resolvedEmail) this.recipientEmail = resolvedEmail;
+              const resolvedHolder = isEurReq
+                ? (req.accountHolderNameEUR || req.accountHolderName || req.userDisplayName)
+                : (req.accountHolderName || req.userDisplayName);
+              const resolvedIban = isEurReq ? (req.ibanEUR || req.iban) : req.iban;
+              const resolvedSwift = isEurReq ? (req.swiftBicEUR || req.swiftBic) : req.swiftBic;
+              if (!this.recipientName.trim() && resolvedHolder) this.recipientName = resolvedHolder;
+              if (!this.iban.trim() && resolvedIban) this.iban = resolvedIban;
+              if (!this.swiftBic.trim() && resolvedSwift) this.swiftBic = resolvedSwift;
               if (!this.explanationAndBudget.trim() && req.explanationAndBudget) this.explanationAndBudget = req.explanationAndBudget;
               if (!this.payoutAmountInput.trim() && req.totalGrossAmount) {
                 this.payoutAmountInput = this.formatNumberInput(req.totalGrossAmount);
-                this.currency = req.currency === 'EUR' ? 'EUR' : 'PLN';
+                this.currency = isEurReq ? 'EUR' : 'PLN';
               }
             }
           }
@@ -662,8 +677,24 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
     }
   }
 
+  private settlementUpdatedInModal = false;
+
   public clearSourceRequest(): void {
     this.sourceRequestId = '';
+    this.recipientUserId = '';
+  }
+
+  public async openSourceRequest(): Promise<void> {
+    const reqId = (this.sourceRequestId || '').trim();
+    if (!reqId) return;
+    if (this.embeddedMode) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this);
+      if (!canContinue) return;
+    } else {
+      await this.modalCtrl.dismiss(null, 'cancel');
+    }
+    const mode = this.requestsService.canManageRequests() ? 'review' : 'view';
+    this.router.navigate(buildRequestRouteCommands(mode, reqId));
   }
 
   public async openSettlementRequestModal(mode: 'REQUEST' | 'REVIEW'): Promise<void> {
@@ -679,9 +710,13 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
     await modal.present();
     const { data, role } = await modal.onDidDismiss();
     if (role === 'saved' && data?.updatedAdvance) {
+      const hadUnsavedEdits = this.hasUnsavedChanges();
       this.advance = data.updatedAdvance;
       this.recipientEmail = this.advance?.recipientEmail || this.recipientEmail;
-      this.initialSnapshot = this.buildSnapshot();
+      this.settlementUpdatedInModal = true;
+      if (!hadUnsavedEdits) {
+        this.initialSnapshot = this.buildSnapshot();
+      }
       if (this.embeddedMode) {
         this.savedAdvance.emit(data.updatedAdvance);
       }
@@ -718,6 +753,8 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
   public dismiss(): void {
     if (this.embeddedMode) {
       this.closedPanel.emit({});
+    } else if (this.settlementUpdatedInModal && this.advance) {
+      this.modalCtrl.dismiss(this.advance, 'saved');
     } else {
       this.modalCtrl.dismiss(null, 'cancel');
     }

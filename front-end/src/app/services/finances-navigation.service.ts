@@ -18,6 +18,7 @@ export interface AdvancePrefillPayload {
   recipientUserId?: string;
   recipientEmail?: string;
   iban?: string;
+  swiftBic?: string;
   explanationAndBudget?: string;
   currency?: Currency;
   payoutGrossAmount?: number;
@@ -110,14 +111,18 @@ export class FinancesNavigationService {
 
   public jumpToCreateAdvanceFromRequest(req: FinancialRequest): void {
     const year = Number(req.year) || new Date().getFullYear();
+    const isEur = req.currency === 'EUR';
     const prefillAdvance: AdvancePrefillPayload = {
       sourceRequestId: req.requestId,
-      recipientName: req.accountHolderName || req.userDisplayName || '',
+      recipientName: isEur
+        ? (req.accountHolderNameEUR || req.accountHolderName || req.userDisplayName || '')
+        : (req.accountHolderName || req.userDisplayName || ''),
       recipientUserId: req.userId || '',
-      recipientEmail: (req.userEmail || '').trim().toLowerCase() || undefined,
-      iban: req.iban || '',
+      recipientEmail: (req.userNotificationEmail || req.userEmail || '').trim().toLowerCase() || undefined,
+      iban: isEur ? (req.ibanEUR || req.iban || '') : (req.iban || ''),
+      swiftBic: isEur ? (req.swiftBicEUR || req.swiftBic || '') : (req.swiftBic || ''),
       explanationAndBudget: req.explanationAndBudget || req.generalExplanation || '',
-      currency: req.currency === 'EUR' ? 'EUR' : 'PLN',
+      currency: isEur ? 'EUR' : 'PLN',
       payoutGrossAmount: Number(req.requestedAmountPLN ?? req.totalGrossAmount) || undefined
     };
     this.jumpTo({
@@ -136,7 +141,7 @@ export class FinancesNavigationService {
       recipientName: req.accountHolderName || req.userDisplayName || '',
       recipientRole: req.position || '',
       recipientUserId: req.userId || '',
-      recipientEmail: (req.userEmail || '').trim().toLowerCase() || undefined,
+      recipientEmail: (req.userNotificationEmail || req.userEmail || '').trim().toLowerCase() || undefined,
       iban: req.iban || '',
       purpose: req.generalExplanation || req.explanationAndBudget || '',
       costsAmount: Number(req.delegationTotalAmount ?? req.totalGrossAmount) || undefined

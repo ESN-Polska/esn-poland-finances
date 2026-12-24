@@ -186,10 +186,15 @@
           <label class="fieldLabel">{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.SOURCE_REQUEST' | translate }}</label>
           <div class="sourceReqControl" [class.linked]="!!sourceRequestId" [class.disabled]="!canEdit">
             <ng-container *ngIf="sourceRequestId; else noSourceReqTpl">
-              <span class="sourceReqBadge">
+              <button
+                type="button"
+                class="sourceReqBadge sourceReqBadgeBtn"
+                (click)="openSourceRequest()"
+                [title]="'REQUESTS.ADVANCE_SETTLEMENT.OPEN_REQUEST_BTN' | translate:{ id: sourceRequestId }"
+              >
                 <ion-icon name="link-outline"></ion-icon>
                 <span>{{ sourceRequestId }}</span>
-              </span>
+              </button>
               <div class="sourceReqActions" *ngIf="canEdit">
                 <button
                   type="button"

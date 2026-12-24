@@ -1199,7 +1199,11 @@ export class FinancesService {
     const raw = await this.api.postResource(['financial-subledgers', 'my_advances_settlement'], {
       body: { subledgerType: 'my_advances_settlement', ...payload }
     });
-    return new AdvanceRecord(raw);
+    const adv = new AdvanceRecord(raw);
+    if (adv.year) {
+      this.invalidateAdjacentExecutionCaches(adv.year);
+    }
+    return adv;
   }
 
   public async performAdvanceSettlementAction(payload: {
