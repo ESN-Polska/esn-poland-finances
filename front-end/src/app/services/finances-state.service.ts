@@ -307,6 +307,8 @@ export class FinancesStateService {
         return hasExportAccess || user.hasPermission(AppPermission.FINANCES.SECTIONS) || user.hasPermission(AppPermission.FINANCES.PARENT);
       case 'SUB_BUDGETS':
         return hasExportAccess || user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) || user.hasPermission(AppPermission.FINANCES.PARENT);
+      case 'GRANTS':
+        return hasExportAccess || user.hasPermission(AppPermission.FINANCES.GRANTS) || user.hasPermission(AppPermission.FINANCES.PARENT);
       case 'ADVANCES':
         return hasExportAccess || user.hasPermission(AppPermission.FINANCES.ADVANCES) || user.hasPermission(AppPermission.FINANCES.PARENT);
       case 'DELEGATIONS':

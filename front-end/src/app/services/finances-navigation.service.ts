@@ -326,6 +326,15 @@ export class FinancesNavigationService {
     });
   }
 
+  public jumpToGrant(grantId: string, year?: number, options?: { openEditor?: boolean }): void {
+    this.jumpTo({
+      subtab: 'GRANTS',
+      targetId: grantId,
+      year,
+      ...(options?.openEditor ? { openEditor: true } : {})
+    });
+  }
+
   public jumpToFiscal(reportId?: string, year?: number, options?: { openEditor?: boolean }): void {
     this.jumpTo({
       subtab: 'FISCAL',

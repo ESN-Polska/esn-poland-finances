@@ -18,6 +18,8 @@ import {
   AdvanceRecord,
   DelegationRecord,
   DocumentCompensationRecord,
+  GrantCostAllocation,
+  GrantRecord,
   SectionSubAccount,
   SummaryCountersResponse,
   InternalTransfer,
@@ -104,6 +106,7 @@ type FinancesCacheName =
   | 'sections'
   | 'transfers'
   | 'deposits'
+  | 'grants'
   | 'compensations'
   | 'summaryCounters';
 
@@ -126,6 +129,7 @@ export class FinancesService {
     sections: new Map(),
     transfers: new Map(),
     deposits: new Map(),
+    grants: new Map(),
     compensations: new Map(),
     summaryCounters: new Map()
   };
@@ -368,13 +372,15 @@ export class FinancesService {
   public invalidateDocumentsCache(year?: number): void {
     this.clearCacheByYear('docs', year);
     this.clearCacheByYear('summaryCounters', year);
-    this.bumpEpoch(['DOCUMENTS', 'SUMMARY', 'BUDGET', 'LINKS', 'SECTIONS', 'SUB_BUDGETS', 'ADVANCES', 'DELEGATIONS', 'TRANSACTIONS']);
+    this.clearCacheByYear('grants');
+    this.bumpEpoch(['DOCUMENTS', 'SUMMARY', 'BUDGET', 'LINKS', 'SECTIONS', 'SUB_BUDGETS', 'ADVANCES', 'DELEGATIONS', 'TRANSACTIONS', 'GRANTS']);
   }
 
   public invalidateTransactionsCache(year?: number): void {
     this.clearCacheByYear('txs', year);
     this.clearCacheByYear('summaryCounters', year);
-    this.bumpEpoch(['TRANSACTIONS', 'SUMMARY', 'BUDGET', 'LINKS', 'SECTIONS', 'SUB_BUDGETS', 'ADVANCES', 'DELEGATIONS', 'FISCAL']);
+    this.clearCacheByYear('grants');
+    this.bumpEpoch(['TRANSACTIONS', 'SUMMARY', 'BUDGET', 'LINKS', 'SECTIONS', 'SUB_BUDGETS', 'ADVANCES', 'DELEGATIONS', 'FISCAL', 'GRANTS']);
   }
 
   public invalidateBudgetsCache(year?: number): void {
@@ -411,7 +417,8 @@ export class FinancesService {
 
   public invalidateDelegationsCache(year?: number): void {
     this.clearCacheByYear('delegations', year);
-    this.bumpEpoch(['DELEGATIONS', 'SECTIONS', 'SUB_BUDGETS', 'BUDGET', 'LINKS', 'DOCUMENTS', 'TRANSACTIONS']);
+    this.clearCacheByYear('grants');
+    this.bumpEpoch(['DELEGATIONS', 'SECTIONS', 'SUB_BUDGETS', 'BUDGET', 'LINKS', 'DOCUMENTS', 'TRANSACTIONS', 'GRANTS']);
   }
 
   public invalidateSectionsCache(year?: number): void {
@@ -428,6 +435,14 @@ export class FinancesService {
   public invalidateDepositsCache(year?: number): void {
     this.clearCacheByYear('deposits', year);
     this.bumpEpoch(['DEPOSITS', 'BUDGET', 'LINKS']);
+  }
+
+  public invalidateGrantsCache(year?: number): void {
+    this.clearCacheByYear('grants', year);
+    this.clearCacheByYear('docs', year);
+    this.clearCacheByYear('delegations', year);
+    this.clearCacheByYear('txs', year);
+    this.bumpEpoch(['GRANTS', 'DOCUMENTS', 'DELEGATIONS', 'TRANSACTIONS', 'LINKS']);
   }
 
   public invalidateCompensationsCache(year?: number): void {
@@ -1347,6 +1362,77 @@ export class FinancesService {
     return saved;
   }
 
+  public async getGrants(
+    year?: number,
+    options?: {
+      includeAllYears?: boolean;
+      skipExecution?: boolean;
+      skipSign?: boolean;
+      forceRefresh?: boolean;
+    }
+  ): Promise<GrantRecord[]> {
+    const yr = year || new Date().getFullYear();
+    const allFlag = options?.includeAllYears ? 1 : 0;
+    const skipExecFlag = options?.skipExecution ? 1 : 0;
+    const skipSignFlag = options?.skipSign ? 1 : 0;
+    return this.fetchCachedList<GrantRecord>({
+      cache: 'grants',
+      key: `grants:${allFlag ? 'all' : yr}:${skipExecFlag}:${skipSignFlag}:list`,
+      forceRefresh: options?.forceRefresh,
+      loader: async () => {
+        const params: Record<string, any> = {};
+        if (!options?.includeAllYears && year) params['year'] = year;
+        if (options?.includeAllYears) params['includeAllYears'] = 1;
+        if (options?.skipExecution) params['skipExecution'] = 1;
+        if (options?.skipSign) params['skipSign'] = 1;
+        const raw = await this.api.getResource(['financial-subledgers', 'grants'], { params });
+        return Array.isArray(raw) ? raw.map((x) => new GrantRecord(x)) : [];
+      }
+    });
+  }
+
+  public async getGrantById(id: string): Promise<GrantRecord> {
+    const raw = await this.api.getResource(['financial-subledgers', 'grants', id]);
+    return new GrantRecord(raw);
+  }
+
+  public async saveGrant(g: GrantRecord): Promise<GrantRecord> {
+    const raw = await this.api.putResource('financial-subledgers', {
+      body: { subledgerType: 'grants', ...g }
+    });
+    const saved = new GrantRecord(raw);
+    this.invalidateGrantsCache();
+    this.invalidateTransactionsCache();
+    return saved;
+  }
+
+  public async assignGrantCost(params: {
+    grantId: string;
+    sourceKind: 'DOCUMENT' | 'DELEGATION';
+    sourceId: string;
+    allocationsForGrant: GrantCostAllocation[];
+    grantEurExchangeRate?: number;
+    grantEurExchangeDate?: string;
+    manualGrantEurExchangeRate?: boolean;
+  }): Promise<{ assignment: any; grant: GrantRecord | null }> {
+    const res: any = await this.api.putResource('financial-subledgers', {
+      body: {
+        subledgerType: 'grant_cost_assignment',
+        ...params
+      }
+    });
+    this.invalidateGrantsCache();
+    if (params.sourceKind === 'DOCUMENT') {
+      this.invalidateDocumentsCache();
+    } else {
+      this.invalidateDelegationsCache();
+    }
+    return {
+      assignment: res?.assignment,
+      grant: res?.grant ? new GrantRecord(res.grant) : null
+    };
+  }
+
   public async getCompensations(
     year: number,
     options?: { forceRefresh?: boolean }
@@ -1396,6 +1482,9 @@ export class FinancesService {
     } else if (type === 'deposits') {
       this.invalidateDepositsCache();
       this.invalidateBudgetsCache();
+    } else if (type === 'grants') {
+      this.invalidateGrantsCache();
+      this.invalidateTransactionsCache();
     } else if (type === 'reconciliation') {
       this.invalidateReconciliationsCache();
     } else if (type === 'delegations' || type === 'advances' || type === 'compensations') {
