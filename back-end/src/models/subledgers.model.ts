@@ -3,6 +3,19 @@ import { Currency } from './financial-request.model';
 import { AccountingDocumentType, DocumentAttachmentItem } from './accounting-document.model';
 import { FiscalMonthlyReport } from './fiscal-report.model';
 import { normalizeNipList, normalizeTaxId } from './nip.util';
+import {
+  GrantBudgetItem,
+  GrantCalculationMode,
+  GrantCostAllocation,
+  GrantCurrency,
+  GrantLinkedCostSummary,
+  GrantLinkedTransaction,
+  GrantStatus,
+  extractIsoYearFromDate,
+  normalizeGrantCostAllocations,
+  roundGrant2
+} from './grant-execution.util';
+export * from './grant-execution.util';
 
 // ==========================================
 // 1. MONTHLY RECONCILIATION (SUMMARY SUBTAB)
@@ -823,6 +836,12 @@ export class DelegationRecord extends Resource {
   payoutTxSummary?: SubledgerLinkedTxSummary;
   linkedDocumentIds?: string[]; // Linked accounting documents (reference / settled by delegation)
   linkedDocumentSummaries?: DelegationDocumentSummary[];
+  /** Parallel grant allocations (each row assigns a portion of costs+diems to a grant) */
+  grantAllocations?: GrantCostAllocation[];
+  /** Twin NBP EUR/PLN rate used when allocating this PLN delegation to EUR grants */
+  grantEurExchangeRate?: number;
+  grantEurExchangeDate?: string;
+  manualGrantEurExchangeRate?: boolean;
 
   // Legacy property aliases preserved on the prototype for backwards compatibility with older callers.
   get ticketsAmount(): number {
@@ -972,6 +991,17 @@ export class DelegationRecord extends Resource {
       ? Array.from(new Set(x.linkedDocumentIds.map((id: any) => String(id || '').trim()).filter(Boolean)))
       : [];
     this.linkedDocumentSummaries = Array.isArray(x.linkedDocumentSummaries) ? x.linkedDocumentSummaries : [];
+    this.grantAllocations = normalizeGrantCostAllocations(x.grantAllocations);
+    const gEurRate = Number(x.grantEurExchangeRate);
+    const gEurDate = this.clean(x.grantEurExchangeDate, String, '').trim().substring(0, 10);
+    if (Number.isFinite(gEurRate) && gEurRate > 0) {
+      this.grantEurExchangeRate = gEurRate;
+      this.grantEurExchangeDate = gEurDate || undefined;
+    } else {
+      this.grantEurExchangeRate = undefined;
+      this.grantEurExchangeDate = undefined;
+    }
+    this.manualGrantEurExchangeRate = Boolean(x.manualGrantEurExchangeRate);
 
     this.delegationFormAttachment = x.delegationFormAttachment;
     this.ticketAttachments = Array.isArray(x.ticketAttachments) ? x.ticketAttachments : [];
@@ -1745,4 +1775,178 @@ export function scaleCompensationSideToTarget(
     remaining = Math.max(0, Math.round((remaining - nextAmt) * 100) / 100);
     return { ...item, compensatedAmount: nextAmt };
   });
+}
+
+// ==========================================
+// 9. GRANTS
+// ==========================================
+
+export class GrantRecord extends Resource {
+  id: string;
+  year: number;
+  code: string;
+  name: string;
+  grantor?: string;
+  agreementNumber?: string;
+  startDate: string;
+  endDate: string;
+  currency: GrantCurrency;
+  calculationMode: GrantCalculationMode;
+  status: GrantStatus;
+  settledDate?: string;
+  description?: string;
+
+  budgetItems: GrantBudgetItem[];
+  offerAttachments: DocumentAttachmentItem[];
+  contractAttachments: DocumentAttachmentItem[];
+  reportAttachments: DocumentAttachmentItem[];
+
+  payoutTxLinks: GrantLinkedTransaction[];
+  payoutTxSummaries?: SubledgerLinkedTxSummary[];
+
+  // Live / computed execution aggregates
+  totalGrantPlanned: number;
+  totalOwnFundsPlanned: number;
+  totalFromGrantExecuted: number;
+  totalOwnFundsExecuted: number;
+  totalReceivedPayouts: number;
+  linkedDocumentsCount?: number;
+  linkedDelegationsCount?: number;
+  linkedCosts?: GrantLinkedCostSummary[];
+
+  updatedAt?: string;
+  createdAt?: string;
+
+  get isSettled(): boolean {
+    return this.status === 'SETTLED';
+  }
+
+  get totalBudgetPlanned(): number {
+    return roundGrant2((Number(this.totalGrantPlanned) || 0) + (Number(this.totalOwnFundsPlanned) || 0));
+  }
+
+  get totalExecuted(): number {
+    return roundGrant2((Number(this.totalFromGrantExecuted) || 0) + (Number(this.totalOwnFundsExecuted) || 0));
+  }
+
+  get remainingGrantFunds(): number {
+    return roundGrant2((Number(this.totalGrantPlanned) || 0) - (Number(this.totalFromGrantExecuted) || 0));
+  }
+
+  constructor(data?: any) {
+    super();
+    if (data) {
+      this.load(data);
+    }
+  }
+
+  private normalizeAttachments(list: any, fallbackPrefix: string): DocumentAttachmentItem[] {
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((att) => att && typeof att === 'object' && (att.s3Key || att.url || att.fileName || att.name))
+      .map((att, idx) => {
+        const fName = this.clean(att.fileName || att.name, String, `${fallbackPrefix}_${idx + 1}.pdf`);
+        return {
+          fileId: this.clean(att.fileId, String, `${fallbackPrefix}_${Date.now()}_${idx}`),
+          fileName: fName,
+          name: fName,
+          fileSize: this.clean(att.fileSize, Number, 0),
+          contentType: this.clean(att.contentType, String, 'application/pdf'),
+          s3Key: this.clean(att.s3Key, String, ''),
+          url: this.clean(att.url, String, ''),
+          uploadedAt: this.clean(att.uploadedAt, String, new Date().toISOString())
+        };
+      });
+  }
+
+  load(x: any): void {
+    super.load(x);
+    this.id = this.clean(x.id, String);
+    this.code = this.clean(x.code, String, '').trim();
+    this.name = this.clean(x.name, String, '').trim();
+    this.grantor = this.clean(x.grantor, String, '').trim();
+    this.agreementNumber = this.clean(x.agreementNumber, String, '').trim();
+    this.startDate = this.clean(x.startDate, String, '').trim().substring(0, 10);
+    this.endDate = this.clean(x.endDate, String, '').trim().substring(0, 10);
+    const derivedYear = extractIsoYearFromDate(this.startDate);
+    this.year = this.clean(x.year, Number, derivedYear || new Date().getFullYear());
+
+    this.currency = (String(x.currency || 'PLN').toUpperCase() === 'EUR' ? 'EUR' : 'PLN') as GrantCurrency;
+    this.calculationMode = (String(x.calculationMode || 'GROSS').toUpperCase() === 'NET' ? 'NET' : 'GROSS') as GrantCalculationMode;
+    this.status = (String(x.status || 'OPEN').toUpperCase() === 'SETTLED' ? 'SETTLED' : 'OPEN') as GrantStatus;
+    this.settledDate =
+      this.status === 'SETTLED'
+        ? this.clean(x.settledDate, String, '').trim().substring(0, 10) || undefined
+        : undefined;
+    this.description = this.clean(x.description, String, '').trim();
+
+    this.budgetItems = Array.isArray(x.budgetItems)
+      ? x.budgetItems
+          .filter((bi: any) => bi && typeof bi === 'object')
+          .map((bi: any, idx: number) => ({
+            id: this.clean(bi.id, String, `gi_${idx + 1}`).trim(),
+            code: this.clean(bi.code, String, '').trim() || undefined,
+            name: this.clean(bi.name, String, '').trim(),
+            description: this.clean(bi.description, String, '').trim() || undefined,
+            grantPlannedAmount: roundGrant2(this.clean(bi.grantPlannedAmount, Number, 0)),
+            ownFundsPlannedAmount: roundGrant2(this.clean(bi.ownFundsPlannedAmount, Number, 0)),
+            ...(bi.fromGrantExecuted !== undefined ? { fromGrantExecuted: roundGrant2(Number(bi.fromGrantExecuted) || 0) } : {}),
+            ...(bi.ownFundsExecuted !== undefined ? { ownFundsExecuted: roundGrant2(Number(bi.ownFundsExecuted) || 0) } : {}),
+            ...(bi.totalExecuted !== undefined ? { totalExecuted: roundGrant2(Number(bi.totalExecuted) || 0) } : {}),
+            ...(bi.remainingGrantPlanned !== undefined
+              ? { remainingGrantPlanned: roundGrant2(Number(bi.remainingGrantPlanned) || 0) }
+              : {})
+          }))
+      : [];
+
+    this.offerAttachments = this.normalizeAttachments(x.offerAttachments, 'offer');
+    this.contractAttachments = this.normalizeAttachments(x.contractAttachments, 'contract');
+    this.reportAttachments = this.normalizeAttachments(x.reportAttachments, 'report');
+
+    this.payoutTxLinks = Array.isArray(x.payoutTxLinks)
+      ? x.payoutTxLinks
+          .filter((l: any) => l && typeof l === 'object' && String(l.txId || '').trim())
+          .map((l: any) => {
+            const rateNum = Number(l.exchangeRate);
+            const txCurr = l.txCurrency
+              ? ((String(l.txCurrency).toUpperCase() === 'EUR' ? 'EUR' : 'PLN') as GrantCurrency)
+              : undefined;
+            return {
+              txId: this.clean(l.txId, String, '').trim(),
+              amount: roundGrant2(Number(l.amount) || 0),
+              ...(l.txAmount !== undefined ? { txAmount: roundGrant2(Number(l.txAmount) || 0) } : {}),
+              ...(txCurr ? { txCurrency: txCurr } : {}),
+              ...(Number.isFinite(rateNum) && rateNum > 0 ? { exchangeRate: rateNum } : {}),
+              ...(l.exchangeDate ? { exchangeDate: String(l.exchangeDate).trim().substring(0, 10) } : {}),
+              ...(l.manualExchangeRate ? { manualExchangeRate: true } : {}),
+              ...(l.note ? { note: String(l.note).trim() } : {})
+            };
+          })
+      : [];
+
+    this.payoutTxSummaries = Array.isArray(x.payoutTxSummaries)
+      ? x.payoutTxSummaries.map((s: any) => ({ ...s }))
+      : undefined;
+
+    const sumGrantPlanned = this.budgetItems.reduce((s, bi) => s + (Number(bi.grantPlannedAmount) || 0), 0);
+    const sumOwnPlanned = this.budgetItems.reduce((s, bi) => s + (Number(bi.ownFundsPlannedAmount) || 0), 0);
+    this.totalGrantPlanned = roundGrant2(
+      x.totalGrantPlanned !== undefined ? Number(x.totalGrantPlanned) || 0 : sumGrantPlanned
+    );
+    this.totalOwnFundsPlanned = roundGrant2(
+      x.totalOwnFundsPlanned !== undefined ? Number(x.totalOwnFundsPlanned) || 0 : sumOwnPlanned
+    );
+    this.totalFromGrantExecuted = roundGrant2(Number(x.totalFromGrantExecuted) || 0);
+    this.totalOwnFundsExecuted = roundGrant2(Number(x.totalOwnFundsExecuted) || 0);
+    const sumPayouts = this.payoutTxLinks.reduce((s, l) => s + (Number(l.amount) || 0), 0);
+    this.totalReceivedPayouts = roundGrant2(
+      x.totalReceivedPayouts !== undefined ? Number(x.totalReceivedPayouts) || 0 : sumPayouts
+    );
+    this.linkedDocumentsCount = x.linkedDocumentsCount !== undefined ? Number(x.linkedDocumentsCount) || 0 : undefined;
+    this.linkedDelegationsCount =
+      x.linkedDelegationsCount !== undefined ? Number(x.linkedDelegationsCount) || 0 : undefined;
+    this.linkedCosts = Array.isArray(x.linkedCosts) ? x.linkedCosts.map((c: any) => ({ ...c })) : undefined;
+    this.updatedAt = this.clean(x.updatedAt, String, '') || undefined;
+    this.createdAt = this.clean(x.createdAt, String, '') || undefined;
+  }
 }

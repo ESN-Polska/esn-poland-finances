@@ -83,6 +83,16 @@ export class BankTransactionRecord extends Resource {
   directBudgetCode?: string;
   /** Direct multi-code split allocations for un-invoiced transactions */
   directCodeSplits?: DirectCodeSplitItem[];
+  /** Computed badges for grants referencing this transaction as a payout tranche */
+  linkedGrantSummaries?: Array<{
+    grantId: string;
+    grantCode: string;
+    grantName: string;
+    grantCurrency: string;
+    amount: number;
+    status: string;
+    year: number;
+  }>;
 
   /** Batch reference of the CSV file import */
   importBatchId: string;
@@ -165,6 +175,9 @@ export class BankTransactionRecord extends Resource {
     if (x.isBankFeeOrInterest !== undefined) {
       this.isBankFeeOrInterest = Boolean(x.isBankFeeOrInterest);
     }
+    this.linkedGrantSummaries = Array.isArray(x.linkedGrantSummaries)
+      ? x.linkedGrantSummaries.map((g: any) => ({ ...g }))
+      : undefined;
     this.importBatchId = this.clean(x.importBatchId, String, '');
     this.createdAt = this.clean(x.createdAt, String, new Date().toISOString());
     this.updatedAt = this.clean(x.updatedAt, String, new Date().toISOString());
