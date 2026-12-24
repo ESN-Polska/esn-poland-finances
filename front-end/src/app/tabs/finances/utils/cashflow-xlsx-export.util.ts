@@ -1888,10 +1888,10 @@ function renderDelegationsSheet(
   }
 ): void {
   const { year, delegations, defaultDiemsCode, plnFmt, dateStr, lang } = params;
-  // Match delegations-subtab.component.ts sorting (receivedDate || startDate), ascending oldest-first
+  // Match delegations-subtab.component.ts sorting (receivedDate), ascending oldest-first
   const sorted = [...delegations].sort((a, b) => {
-    const dA = (a.receivedDate || a.startDate || '').substring(0, 10);
-    const dB = (b.receivedDate || b.startDate || '').substring(0, 10);
+    const dA = (a.receivedDate || '').substring(0, 10);
+    const dB = (b.receivedDate || '').substring(0, 10);
     const dCmp = dA.localeCompare(dB);
     if (dCmp !== 0) return dCmp;
     return String(a.sequenceNumber || '').localeCompare(String(b.sequenceNumber || ''), lang === 'en' ? 'en' : 'pl', { numeric: true });
@@ -1938,7 +1938,7 @@ function renderDelegationsSheet(
     const destPurpose = formatDelegationPurpose(d);
 
     row.getCell(1).value = idx + 1;
-    row.getCell(2).value = formatIsoDate(d.receivedDate || d.startDate);
+    row.getCell(2).value = formatIsoDate(d.receivedDate);
     row.getCell(3).value = formatIsoDate(d.settledDate);
     row.getCell(4).value = d.sequenceNumber || '';
     row.getCell(5).value = d.recipientName || '';
@@ -2426,7 +2426,7 @@ function aggregateCodeFlowsForCutoff(params: {
   const delegationPayoutTxIds = new Set<string>();
   for (const del of delegations) {
     if (del.payoutTxId) delegationPayoutTxIds.add(del.payoutTxId);
-    const delDate = (del.settledDate || del.startDate || del.receivedDate || '').substring(0, 10);
+    const delDate = (del.settledDate || del.receivedDate || '').substring(0, 10);
     if (cutoffIso && delDate && delDate > cutoffIso) continue;
     const expAmt = getDelegationCostsAmount(del);
     const expCode = del.expensesBudgetCode || del.travelBudgetCode;
@@ -2682,7 +2682,7 @@ function recomputeSubBudgetsExecutionForCutoff(
     isOnOrBeforeCutoff(a.payoutDate || a.issuedDate, cutoffIso)
   );
   const delegations = (Array.isArray(input.delegations) ? input.delegations : []).filter((d) =>
-    isOnOrBeforeCutoff(d.receivedDate || d.startDate, cutoffIso)
+    isOnOrBeforeCutoff(d.receivedDate, cutoffIso)
   );
   const transfers = (Array.isArray(input.transfers) ? input.transfers : []).filter((tr) =>
     isOnOrBeforeCutoff(tr.date || tr.transferDate, cutoffIso)

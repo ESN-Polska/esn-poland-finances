@@ -58,7 +58,7 @@ function formatDateTimeDisplay(d: Date): string {
 }
 
 function formatBankAccount(rawAccount?: string | null, swiftBic?: string | null): { labelKind: 'NRB' | 'IBAN'; formatted: string } {
-  const compact = String(rawAccount || '').replace(/\s+/g, '').toUpperCase();
+  const compact = String(rawAccount || '').replace(/[\s-]+/g, '').toUpperCase();
   const hasSwift = Boolean(String(swiftBic || '').trim());
   const hasCountryPrefix = /^[A-Z]{2}/.test(compact);
 
@@ -395,7 +395,7 @@ export function buildAdvanceSummaryPdfHtml(input: AdvancePdfSummaryInput): strin
       const seq = fullDel?.sequenceNumber || sum.sequenceNumber || sum.id;
       const person = fullDel?.recipientName || sum.recipientName || '—';
       const purpose = fullDel?.purpose || fullDel?.destination || sum.purpose || '';
-      const submissionDate = fullDel?.receivedDate || fullDel?.startDate || sum.receivedDate || sum.date || '';
+      const submissionDate = fullDel?.receivedDate || sum.receivedDate || sum.date || '';
       const alloc = Number(sum.allocatedAmount) || 0;
       delsTotalPln = round2(delsTotalPln + alloc);
 

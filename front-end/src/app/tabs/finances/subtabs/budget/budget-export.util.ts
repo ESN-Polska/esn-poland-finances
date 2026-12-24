@@ -203,7 +203,7 @@ export function computeSectionReservesBalance(
       return !d || d <= cutoff;
     });
     const filteredDelegations = (options?.delegations || []).filter((del: any) => {
-      const d = (del.receivedDate || del.startDate || '').substring(0, 10);
+      const d = (del.receivedDate || '').substring(0, 10);
       return !d || d <= cutoff;
     });
 

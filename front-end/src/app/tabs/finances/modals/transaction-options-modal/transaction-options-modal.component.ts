@@ -555,7 +555,7 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
           year: del.year || yr,
           label,
           subtitle,
-          date: del.settledDate || del.receivedDate || del.startDate || '',
+          date: del.settledDate || del.receivedDate || '',
           currency: 'PLN',
           totalAmount: total,
           remainingAmount: remaining,

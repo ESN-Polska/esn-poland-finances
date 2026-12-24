@@ -801,7 +801,6 @@ export class DelegationRecord extends Resource {
   recipientSection?: string;
   destination?: string;
   purpose?: string;
-  startDate?: string;
   endDate?: string;
   receivedDate?: string;
   settledDate?: string;
@@ -862,13 +861,6 @@ export class DelegationRecord extends Resource {
   }
   set delegationNumber(v: string) {
     this.sequenceNumber = v;
-  }
-
-  get tripStartDate(): string | undefined {
-    return this.startDate;
-  }
-  set tripStartDate(v: string | undefined) {
-    this.startDate = v;
   }
 
   get totalAmount(): number {
@@ -935,9 +927,8 @@ export class DelegationRecord extends Resource {
     this.purpose = rawPurpose || rawDest;
     // Prevent duplicate "Opis • Opis" values when legacy records stored purpose in destination.
     this.destination = rawDest && rawDest.toLowerCase() !== this.purpose.toLowerCase() ? rawDest : '';
-    this.startDate = this.clean(x.startDate || x.receivedDate || x.date, String, '');
     this.endDate = this.clean(x.endDate, String, '');
-    this.receivedDate = this.clean(x.receivedDate || this.startDate, String, '');
+    this.receivedDate = this.clean(x.receivedDate || x.startDate || x.date, String, '');
     this.settledDate = this.clean(x.settledDate, String, '');
     this.iban = this.clean(x.iban, String, '').trim();
     this.swiftBic = this.clean(x.swiftBic, String, '');

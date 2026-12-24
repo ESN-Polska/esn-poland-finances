@@ -520,7 +520,7 @@ export async function loadAndGenerateFullCashflowXlsx(
         return !dt || dt <= cutoffIso;
       });
       const filteredDelegations = (delegations || []).filter((del) => {
-        const dt = (del.receivedDate || del.startDate || '').substring(0, 10);
+        const dt = (del.receivedDate || '').substring(0, 10);
         return !dt || dt <= cutoffIso;
       });
       const visibleRaw = sections.filter(

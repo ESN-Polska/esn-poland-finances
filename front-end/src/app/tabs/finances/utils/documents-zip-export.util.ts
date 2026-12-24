@@ -378,8 +378,8 @@ export function buildDocumentsZipPlan(
   if (selectedSet.has('DELEGATIONS')) {
     const delFolderName = getCategoryFolderName('DELEGATIONS', lang);
     const sortedDels = [...(inputs.delegations || [])].sort((a, b) => {
-      const da = (a.receivedDate || a.startDate || a.settledDate || a.endDate || '').substring(0, 10);
-      const db = (b.receivedDate || b.startDate || b.settledDate || b.endDate || '').substring(0, 10);
+      const da = (a.receivedDate || a.settledDate || a.endDate || '').substring(0, 10);
+      const db = (b.receivedDate || b.settledDate || b.endDate || '').substring(0, 10);
       const cmp = da.localeCompare(db);
       return cmp !== 0 ? cmp : String(a.sequenceNumber || a.id).localeCompare(String(b.sequenceNumber || b.id));
     });
@@ -387,7 +387,6 @@ export function buildDocumentsZipPlan(
     for (const del of sortedDels) {
       const delDate = (
         del.receivedDate ||
-        del.startDate ||
         del.settledDate ||
         del.endDate ||
         ''

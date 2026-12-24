@@ -841,7 +841,7 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
       const signed = amt > 0 ? -amt : 0;
       entries.push({
         kind: 'DELEGATION',
-        date: ((d.receivedDate || d.startDate) || '').substring(0, 10),
+        date: (d.receivedDate || '').substring(0, 10),
         title: [d.sequenceNumber, d.recipientName].filter(Boolean).join(' • '),
         subtitle: '',
         flowType: 'EXPENSE',
