@@ -41,6 +41,7 @@
         (click)="setActiveView('REQUESTS')"
       >
         {{ 'COMMON.REQUESTS' | translate }} ({{ allRequests.length }})
+        <span *ngIf="requestsActionCount > 0" class="segmentAlertBadge">{{ requestsActionCount }}</span>
       </button>
       <button
         type="button"
@@ -81,7 +82,7 @@
           [selectedText]="settlementTypeFilterText"
         >
           <ion-select-option value="ALL">
-            {{ 'COMMON.ALL' | translate }} {{ isLoading ? '(…)' : '(' + totalSettlementsCount + ')' }}
+            {{ 'COMMON.ALL' | translate }} {{ isLoading ? '(…)' : '(' + totalSettlementsForTypeFilter + ')' }}
           </ion-select-option>
           <ion-select-option *ngFor="let t of visibleSettlementTypes" [value]="t">
             {{ getSettlementTypeLabelKey(t) | translate }} {{ isLoading ? '(…)' : '(' + countSettlementsByType(t) + ')' }}
@@ -100,12 +101,48 @@
           [selectedText]="settlementStatusFilterText"
         >
           <ion-select-option value="ALL">
-            {{ 'COMMON.ALL' | translate }} {{ isLoading ? '(…)' : '(' + totalSettlementsCount + ')' }}
+            {{ 'COMMON.ALL' | translate }} {{ isLoading ? '(…)' : '(' + totalSettlementsForStatusFilter + ')' }}
           </ion-select-option>
           <ion-select-option *ngFor="let s of visibleSettlementStatuses" [value]="s">
             {{ getSettlementStatusLabelKey(s) | translate }} {{ isLoading ? '(…)' : '(' + countSettlementsByStatus(s) + ')' }}
           </ion-select-option>
         </ion-select>
+      </div>
+    </div>
+
+    <!-- Settlements Skeleton Loading Cards -->
+    <div class="requestsList skeletonList" *ngIf="isLoading && activeView === 'ADVANCES'">
+      <div class="requestCard skeletonCard" *ngFor="let s of [1, 2, 3]">
+        <div class="cardTop">
+          <div class="idGroup">
+            <ion-skeleton-text [animated]="true" class="skeletonBadge skeletonId"></ion-skeleton-text>
+            <ion-skeleton-text [animated]="true" class="skeletonBadge skeletonType"></ion-skeleton-text>
+            <ion-skeleton-text [animated]="true" class="skeletonBadge skeletonType"></ion-skeleton-text>
+          </div>
+          <ion-skeleton-text [animated]="true" class="skeletonBadge skeletonStatus"></ion-skeleton-text>
+        </div>
+
+        <div class="cardMiddle">
+          <div class="metaItem">
+            <ion-skeleton-text [animated]="true" class="skeletonMetaLabel"></ion-skeleton-text>
+            <ion-skeleton-text [animated]="true" class="skeletonMetaValue"></ion-skeleton-text>
+          </div>
+          <div class="metaItem">
+            <ion-skeleton-text [animated]="true" class="skeletonMetaLabel"></ion-skeleton-text>
+            <ion-skeleton-text [animated]="true" class="skeletonMetaValue"></ion-skeleton-text>
+          </div>
+        </div>
+
+        <div class="cardBottom">
+          <div class="amountContainer">
+            <ion-skeleton-text [animated]="true" class="skeletonAmountLabel"></ion-skeleton-text>
+            <ion-skeleton-text [animated]="true" class="skeletonAmountValue"></ion-skeleton-text>
+          </div>
+
+          <div class="cardActions">
+            <ion-skeleton-text [animated]="true" class="skeletonBtn"></ion-skeleton-text>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -236,6 +273,20 @@
             >
               {{ 'REQUESTS.ADVANCE_SETTLEMENT.LINKED_REQUEST' | translate }} {{ del.sourceRequestId }}
             </button>
+            <button
+              *ngIf="hasLinkedAdvance(del) && canOpenLinkedAdvance(del)"
+              type="button"
+              class="requestTypeBadge requestTypeBadgeBtn advanceLinkBadge"
+              (click)="openLinkedAdvance(del, $event)"
+            >
+              {{ getLinkedAdvanceLabel(del) }}
+            </button>
+            <span
+              *ngIf="hasLinkedAdvance(del) && !canOpenLinkedAdvance(del)"
+              class="requestTypeBadge advanceLinkBadge"
+            >
+              {{ getLinkedAdvanceLabel(del) }}
+            </span>
           </div>
           <span class="statusBadge status-paid">
             {{ 'FINANCES.ADVANCES.STATUS_SETTLED' | translate }}
@@ -330,7 +381,7 @@
           [selectedText]="typeFilterText"
         >
           <ion-select-option value="ALL">
-            {{ 'COMMON.ALL' | translate }} {{ isLoading ? '(…)' : '(' + allRequests.length + ')' }}
+            {{ 'COMMON.ALL' | translate }} {{ isLoading ? '(…)' : '(' + totalRequestsForTypeFilter + ')' }}
           </ion-select-option>
           <ion-select-option *ngFor="let t of visibleRequestTypes" [value]="t">
             {{ ('REQUESTS.TYPES_SHORT.' + t) | translate }} {{ isLoading ? '(…)' : '(' + countByType(t) + ')' }}
@@ -349,7 +400,7 @@
           [selectedText]="statusFilterText"
         >
           <ion-select-option value="ALL">
-            {{ 'COMMON.ALL' | translate }} {{ isLoading ? '(…)' : '(' + allRequests.length + ')' }}
+            {{ 'COMMON.ALL' | translate }} {{ isLoading ? '(…)' : '(' + totalRequestsForStatusFilter + ')' }}
           </ion-select-option>
           <ion-select-option *ngFor="let s of visibleRequestStatuses" [value]="s">
             {{ ('REQUESTS.STATUSES.' + s) | translate }} {{ isLoading ? '(…)' : '(' + countByStatus(s) + ')' }}
@@ -359,7 +410,7 @@
     </div>
 
     <!-- Skeleton Loading Cards -->
-    <div class="requestsList skeletonList" *ngIf="isLoading">
+    <div class="requestsList skeletonList" *ngIf="isLoading && activeView === 'REQUESTS'">
       <div class="requestCard skeletonCard" *ngFor="let s of [1, 2, 3]">
         <div class="cardTop">
           <div class="idGroup">
@@ -417,7 +468,7 @@
     <div class="requestsList" *ngIf="!isLoading && activeView === 'REQUESTS' && filteredRequests.length > 0">
       <div
         class="requestCard"
-        *ngFor="let req of filteredRequests"
+        *ngFor="let req of filteredRequests; trackBy: trackByRequest"
         (click)="viewRequest(req.requestId)"
       >
         <div class="cardTop">
@@ -440,11 +491,15 @@
           </span>
         </div>
 
-        <!-- Reviewer remarks banner if changes requested -->
-        <div class="changesBanner" *ngIf="req.status === 'CHANGES_REQUESTED' && req.adminRemarks">
-          <ion-icon name="alert-circle-outline"></ion-icon>
+        <!-- Reviewer remarks banner if changes requested or rejected -->
+        <div
+          class="changesBanner"
+          [class.rejectedBanner]="req.status === 'REJECTED'"
+          *ngIf="(req.status === 'CHANGES_REQUESTED' || req.status === 'REJECTED') && req.adminRemarks"
+        >
+          <ion-icon [name]="req.status === 'REJECTED' ? 'close-circle-outline' : 'alert-circle-outline'"></ion-icon>
           <div class="bannerText">
-            <strong>{{ 'REQUESTS.REVIEWER_REMARKS' | translate }}: </strong>
+            <strong>{{ (req.status === 'REJECTED' ? 'REQUESTS.REJECTION_REASON' : 'REQUESTS.REVIEWER_REMARKS') | translate }}: </strong>
             <span>{{ req.adminRemarks }}</span>
           </div>
         </div>
@@ -470,12 +525,12 @@
           <div class="amountContainer">
             <span class="amountLabel">{{ 'REQUESTS.TOTAL_AMOUNT' | translate }}:</span>
             <span class="amountNumber" *ngIf="!req.isMixedCurrency()">
-              {{ req.totalGrossAmount | number:'1.2-2' }} {{ req.currency }}
+              {{ req.totalGrossAmount | financeNumber:{ currency: req.currency || 'PLN' } }}
             </span>
             <span class="amountNumber mixedAmountTag" *ngIf="req.isMixedCurrency()">
-              <span>{{ req.getGrossAmountPLN() | number:'1.2-2' }} PLN</span>
+              <span>{{ req.getGrossAmountPLN() | financeNumber:{ currency: 'PLN' } }}</span>
               <span class="dividerDot">·</span>
-              <span>{{ req.getGrossAmountEUR() | number:'1.2-2' }} EUR</span>
+              <span>{{ req.getGrossAmountEUR() | financeNumber:{ currency: 'EUR' } }}</span>
             </span>
           </div>
 

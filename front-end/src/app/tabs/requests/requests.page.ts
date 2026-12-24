@@ -122,6 +122,34 @@ export class RequestsPage implements OnInit, OnDestroy {
     );
   }
 
+  public get totalRequestsForTypeFilter(): number {
+    return this.selectedStatus === 'ALL'
+      ? this.allRequests.length
+      : this.allRequests.filter((r) => r.status === this.selectedStatus).length;
+  }
+
+  public get totalRequestsForStatusFilter(): number {
+    return this.selectedType === 'ALL'
+      ? this.allRequests.length
+      : this.allRequests.filter((r) => r.requestType === this.selectedType).length;
+  }
+
+  public get totalSettlementsForTypeFilter(): number {
+    if (this.selectedSettlementStatus === 'ALL') return this.totalSettlementsCount;
+    const advCount = this.myAdvances.filter(
+      (adv) => this.getEffectiveAdvanceStatus(adv) === this.selectedSettlementStatus
+    ).length;
+    const delCount = this.selectedSettlementStatus === 'SETTLED' ? this.myDelegations.length : 0;
+    return advCount + delCount;
+  }
+
+  public get totalSettlementsForStatusFilter(): number {
+    if (this.selectedSettlementType === 'ALL') return this.totalSettlementsCount;
+    return this.selectedSettlementType === 'ADVANCE'
+      ? this.myAdvances.length
+      : this.myDelegations.length;
+  }
+
   public get typeFilterText(): string {
     if (this.isLoading) {
       const allLabel = this.translate.instant('COMMON.ALL') || 'All';
@@ -129,14 +157,18 @@ export class RequestsPage implements OnInit, OnDestroy {
     }
     if (this.selectedType === 'ALL') {
       const allLabel = this.translate.instant('COMMON.ALL') || 'All';
-      return `${allLabel} (${this.allRequests.length})`;
+      return `${allLabel} (${this.totalRequestsForTypeFilter})`;
     }
     const label = this.translate.instant('REQUESTS.TYPES_SHORT.' + this.selectedType) || this.selectedType;
     return `${label} (${this.countByType(this.selectedType)})`;
   }
 
   public countByType(type: FinancialRequestType | string): number {
-    return this.allRequests.filter((r) => r.requestType === type).length;
+    return this.allRequests.filter(
+      (r) =>
+        r.requestType === type &&
+        (this.selectedStatus === 'ALL' || r.status === this.selectedStatus)
+    ).length;
   }
 
   public get settlementTypeFilterText(): string {
@@ -146,7 +178,7 @@ export class RequestsPage implements OnInit, OnDestroy {
     }
     if (this.selectedSettlementType === 'ALL') {
       const allLabel = this.translate.instant('COMMON.ALL') || 'All';
-      return `${allLabel} (${this.totalSettlementsCount})`;
+      return `${allLabel} (${this.totalSettlementsForTypeFilter})`;
     }
     const label = this.translate.instant(this.getSettlementTypeLabelKey(this.selectedSettlementType));
     return `${label} (${this.countSettlementsByType(this.selectedSettlementType)})`;
@@ -159,7 +191,16 @@ export class RequestsPage implements OnInit, OnDestroy {
   }
 
   public countSettlementsByType(type: 'ADVANCE' | 'DELEGATION'): number {
-    return type === 'ADVANCE' ? this.myAdvances.length : this.myDelegations.length;
+    if (type === 'ADVANCE') {
+      return this.myAdvances.filter(
+        (adv) =>
+          this.selectedSettlementStatus === 'ALL' ||
+          this.getEffectiveAdvanceStatus(adv) === this.selectedSettlementStatus
+      ).length;
+    }
+    return this.selectedSettlementStatus === 'ALL' || this.selectedSettlementStatus === 'SETTLED'
+      ? this.myDelegations.length
+      : 0;
   }
 
   public get totalSettlementsCount(): number {
@@ -177,7 +218,7 @@ export class RequestsPage implements OnInit, OnDestroy {
     }
     if (this.selectedSettlementStatus === 'ALL') {
       const allLabel = this.translate.instant('COMMON.ALL') || 'All';
-      return `${allLabel} (${this.totalSettlementsCount})`;
+      return `${allLabel} (${this.totalSettlementsForStatusFilter})`;
     }
     const statusLabel = this.translate.instant(this.getSettlementStatusLabelKey(this.selectedSettlementStatus)) || this.selectedSettlementStatus;
     return `${statusLabel} (${this.countSettlementsByStatus(this.selectedSettlementStatus)})`;
@@ -193,8 +234,14 @@ export class RequestsPage implements OnInit, OnDestroy {
   }
 
   public countSettlementsByStatus(status: string): number {
-    const advCount = this.myAdvances.filter((adv) => this.getEffectiveAdvanceStatus(adv) === status).length;
-    const delCount = status === 'SETTLED' ? this.myDelegations.length : 0;
+    const includeAdvances =
+      this.selectedSettlementType === 'ALL' || this.selectedSettlementType === 'ADVANCE';
+    const includeDelegations =
+      this.selectedSettlementType === 'ALL' || this.selectedSettlementType === 'DELEGATION';
+    const advCount = includeAdvances
+      ? this.myAdvances.filter((adv) => this.getEffectiveAdvanceStatus(adv) === status).length
+      : 0;
+    const delCount = includeDelegations && status === 'SETTLED' ? this.myDelegations.length : 0;
     return advCount + delCount;
   }
 
@@ -299,7 +346,7 @@ export class RequestsPage implements OnInit, OnDestroy {
     }
     if (this.selectedStatus === 'ALL') {
       const allLabel = this.translate.instant('COMMON.ALL') || 'All';
-      return `${allLabel} (${this.allRequests.length})`;
+      return `${allLabel} (${this.totalRequestsForStatusFilter})`;
     }
     const statusLabel = this.translate.instant('REQUESTS.STATUSES.' + this.selectedStatus) || this.selectedStatus;
     return `${statusLabel} (${this.countByStatus(this.selectedStatus)})`;
@@ -349,6 +396,31 @@ export class RequestsPage implements OnInit, OnDestroy {
     if (event) event.stopPropagation();
     if (!reqId) return;
     this.router.navigate(buildRequestRouteCommands('view', reqId));
+  }
+
+  public hasLinkedAdvance(del: DelegationRecord): boolean {
+    return Boolean(del.linkedAdvanceId && (del.paymentOrigin === 'ADVANCE' || !del.paymentOrigin || del.linkedAdvanceSummary));
+  }
+
+  public getLinkedAdvanceLabel(del: DelegationRecord): string {
+    const prefix = this.translate.instant('FINANCES.DELEGATIONS.ADVANCE_LINK_PREFIX');
+    const num = del.linkedAdvanceSummary?.advanceNumber || '';
+    return num ? `${prefix} ${num}` : prefix;
+  }
+
+  public canOpenLinkedAdvance(del: DelegationRecord): boolean {
+    if (!del.linkedAdvanceId) return false;
+    return this.myAdvances.some((a) => a.id === del.linkedAdvanceId);
+  }
+
+  public openLinkedAdvance(del: DelegationRecord, event?: Event): void {
+    if (event) event.stopPropagation();
+    if (!del.linkedAdvanceId || !this.canOpenLinkedAdvance(del)) return;
+    this.router.navigate(['/t/requests/settle-advance', del.linkedAdvanceId]);
+  }
+
+  public get requestsActionCount(): number {
+    return this.allRequests.filter((r) => r.status === 'CHANGES_REQUESTED').length;
   }
 
   public get advancesActionCount(): number {
@@ -558,6 +630,9 @@ export class RequestsPage implements OnInit, OnDestroy {
           : Promise.resolve()
       ]);
       this.allRequests = loaded;
+      if (this.activeView === 'ADVANCES' && !this.canShowAdvancesSegment) {
+        this.activeView = 'REQUESTS';
+      }
       this.applyFilters();
       this.applySettlementFilters();
       if (this.requestsService.canActOnRequests()) {
@@ -594,34 +669,58 @@ export class RequestsPage implements OnInit, OnDestroy {
   }
 
   public applyFilters(): void {
-    const q = this.searchQuery.trim().toLowerCase();
+    const q = normalizeSearchText(this.searchQuery.trim());
     this.filteredRequests = this.allRequests.filter((req) => {
       const matchesStatus =
         this.selectedStatus === 'ALL' || req.status === this.selectedStatus;
       const matchesType =
         this.selectedType === 'ALL' || req.requestType === this.selectedType;
 
-      const matchesSearch =
-        !q ||
-        req.displayId?.toLowerCase().includes(q) ||
-        (req.requestId && req.requestId.toLowerCase().includes(q)) ||
-        (req.status === 'DRAFT' && ('draft'.includes(q) || 'szkic'.includes(q))) ||
-        this.requestsService.getPresetSearchTokens('position', req.positionPresetId, req.position).some((t) => t.includes(q)) ||
-        this.requestsService.getPresetSearchTokens('sourceOfFunding', req.sourceOfFundingPresetId, req.sourceOfFunding).some((t) => t.includes(q)) ||
-        req.generalExplanation?.toLowerCase().includes(q) ||
-        req.documents?.some(
-          (d) =>
-            d.invoiceNumber?.toLowerCase().includes(q) ||
-            d.issuedBy?.toLowerCase().includes(q) ||
-            d.explanation?.toLowerCase().includes(q)
-        );
+      if (!matchesStatus || !matchesType) return false;
+      if (!q) return true;
 
-      return matchesStatus && matchesType && matchesSearch;
+      const typeLabel = this.translate.instant('REQUESTS.TYPES.' + req.requestType);
+      const typeShortLabel = this.translate.instant('REQUESTS.TYPES_SHORT.' + req.requestType);
+      const statusLabel = this.translate.instant('REQUESTS.STATUSES.' + req.status);
+
+      return (
+        matchesSearch(req.displayId, q) ||
+        matchesSearch(req.requestId, q) ||
+        (req.status === 'DRAFT' && (matchesSearch('draft', q) || matchesSearch('szkic', q))) ||
+        matchesSearch(typeLabel, q) ||
+        matchesSearch(typeShortLabel, q) ||
+        matchesSearch(statusLabel, q) ||
+        this.requestsService
+          .getPresetSearchTokens('position', req.positionPresetId, req.position)
+          .some((t) => matchesSearch(t, q)) ||
+        this.requestsService
+          .getPresetSearchTokens('sourceOfFunding', req.sourceOfFundingPresetId, req.sourceOfFunding)
+          .some((t) => matchesSearch(t, q)) ||
+        matchesSearch(req.generalExplanation, q) ||
+        matchesSearch(req.explanationAndBudget, q) ||
+        matchesSearch(req.adminRemarks, q) ||
+        Boolean(
+          req.documents?.some(
+            (d) =>
+              matchesSearch(d.invoiceNumber, q) ||
+              matchesSearch(d.issuedBy, q) ||
+              matchesSearch(d.explanation, q)
+          )
+        )
+      );
     });
   }
 
+  public trackByRequest(_: number, req: FinancialRequest): string {
+    return req.requestId;
+  }
+
   public countByStatus(status: RequestStatus | string): number {
-    return this.allRequests.filter((r) => r.status === status).length;
+    return this.allRequests.filter(
+      (r) =>
+        r.status === status &&
+        (this.selectedType === 'ALL' || r.requestType === this.selectedType)
+    ).length;
   }
 
   public goToSubmit(): void {
