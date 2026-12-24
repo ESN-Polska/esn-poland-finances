@@ -255,6 +255,15 @@
                     <ion-icon name="print-outline"></ion-icon>
                   </button>
                   <button
+                    type="button"
+                    class="actionIconBtn"
+                    [disabled]="exportingZipId === g.id"
+                    (click)="exportGrantPackageZip(g, $event)"
+                    [title]="'FINANCES.GRANTS.EXPORT_PACKAGE_ZIP_TITLE' | translate"
+                  >
+                    <ion-icon name="archive-outline"></ion-icon>
+                  </button>
+                  <button
                     *ngIf="canEdit && !isArchived"
                     type="button"
                     class="actionIconBtn"

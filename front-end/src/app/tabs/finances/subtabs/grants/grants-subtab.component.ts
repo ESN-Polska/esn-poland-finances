@@ -26,6 +26,8 @@ import {
 } from '../../utils/finances-table-export.util';
 import { loadGrantPdfContext } from '../../utils/grant-summary-pdf-loader.util';
 import { exportGrantSummaryToPdf } from '../../utils/grant-summary-pdf.util';
+import { exportSingleGrantPackageZip } from '../../utils/documents-zip-loader.util';
+import { MediaService } from '../../../../common/media.service';
 import { NbpClientRateResult, fetchNbpRateBeforeToday } from '../../utils/nbp-currency.util';
 import { SubtabKeepAliveHandle, attachSubtabKeepAliveSync } from '../../utils/subtab-lifecycle.util';
 
@@ -44,6 +46,7 @@ export class GrantsSubtabComponent implements OnInit, OnDestroy {
   private navService = inject(FinancesNavigationService);
   private route = inject(ActivatedRoute);
   private financesService = inject(FinancesService);
+  private mediaService = inject(MediaService);
   public app = inject(AppService);
   private modalCtrl = inject(ModalController);
   private toastCtrl = inject(ToastController);
@@ -54,6 +57,7 @@ export class GrantsSubtabComponent implements OnInit, OnDestroy {
   grants: GrantRecord[] = [];
   loading: boolean = true;
   exportingPdfId: string | null = null;
+  exportingZipId: string | null = null;
   readonly skeletonRows = Array.from({ length: 6 });
 
   searchQuery: string = '';
@@ -583,6 +587,51 @@ export class GrantsSubtabComponent implements OnInit, OnDestroy {
       await toast.present();
     } finally {
       this.exportingPdfId = null;
+    }
+  }
+
+  async exportGrantPackageZip(g: GrantRecord, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!g?.id || this.exportingZipId) return;
+    this.exportingZipId = g.id;
+    const loader = await this.loadingCtrl.create({
+      message: this.translate.instant('FINANCES.GRANTS.EXPORT_PACKAGE_ZIP_LOADING')
+    });
+    await loader.present();
+    try {
+      const res = await exportSingleGrantPackageZip({
+        financesService: this.financesService,
+        mediaService: this.mediaService,
+        grant: g,
+        isEn: this.app.currentLanguage === 'en',
+        numberFormatMode: this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD',
+        numberLocale: this.app.numberFormatLocale,
+        logoUrl: this.app.getOrganisationLogo()
+      });
+      const key =
+        res.failedCount > 0
+          ? 'FINANCES.GRANTS.EXPORT_PACKAGE_ZIP_PARTIAL'
+          : 'FINANCES.GRANTS.EXPORT_PACKAGE_ZIP_SUCCESS';
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant(key, {
+          filename: res.filename,
+          failed: res.failedCount
+        }),
+        duration: 3500,
+        color: res.failedCount > 0 ? 'warning' : 'success'
+      });
+      await toast.present();
+    } catch (err) {
+      console.error('Failed to export single grant ZIP package', err);
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('FINANCES.GRANTS.EXPORT_PACKAGE_ZIP_ERROR'),
+        duration: 3000,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      this.exportingZipId = null;
+      await loader.dismiss();
     }
   }
 

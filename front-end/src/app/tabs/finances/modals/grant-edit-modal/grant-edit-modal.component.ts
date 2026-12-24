@@ -40,6 +40,7 @@ import { FinancesNavigationService } from '../../../../services/finances-navigat
 import { MediaService } from '../../../../common/media.service';
 import { loadGrantPdfContext } from '../../utils/grant-summary-pdf-loader.util';
 import { exportGrantSummaryToPdf } from '../../utils/grant-summary-pdf.util';
+import { exportSingleGrantPackageZip } from '../../utils/documents-zip-loader.util';
 import { fetchNbpRateBeforeDate } from '../../utils/nbp-currency.util';
 import {
   FinancesDrawerEditor,
@@ -89,6 +90,7 @@ export class GrantEditModalComponent implements OnInit, OnChanges, OnDestroy, Fi
   public isNew: boolean = false;
   public saving: boolean = false;
   public exportingPdf: boolean = false;
+  public exportingZip: boolean = false;
   public uploadingSlot: GrantAttachmentSlot | null = null;
   private lastSavedInModal?: GrantRecord;
   private initialSnapshot: string = '';
@@ -963,6 +965,45 @@ export class GrantEditModalComponent implements OnInit, OnChanges, OnDestroy, Fi
       await this.showWarning('COMMON.LOAD_ERROR');
     } finally {
       this.exportingPdf = false;
+    }
+  }
+
+  public async exportPackageZip(): Promise<void> {
+    if (this.isNew || !this.grant || this.exportingZip) return;
+    this.exportingZip = true;
+    const loader = await this.loadingCtrl.create({
+      message: this.translate.instant('FINANCES.GRANTS.EXPORT_PACKAGE_ZIP_LOADING')
+    });
+    await loader.present();
+    try {
+      const res = await exportSingleGrantPackageZip({
+        financesService: this.financesService,
+        mediaService: this.mediaService,
+        grant: this.grant,
+        isEn: this.app.currentLanguage === 'en',
+        numberFormatMode: this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD',
+        numberLocale: this.app.numberFormatLocale,
+        logoUrl: this.app.getOrganisationLogo()
+      });
+      const key =
+        res.failedCount > 0
+          ? 'FINANCES.GRANTS.EXPORT_PACKAGE_ZIP_PARTIAL'
+          : 'FINANCES.GRANTS.EXPORT_PACKAGE_ZIP_SUCCESS';
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant(key, {
+          filename: res.filename,
+          failed: res.failedCount
+        }),
+        duration: 3500,
+        color: res.failedCount > 0 ? 'warning' : 'success'
+      });
+      await toast.present();
+    } catch (err) {
+      console.error('Failed to export single grant ZIP package', err);
+      await this.showWarning('FINANCES.GRANTS.EXPORT_PACKAGE_ZIP_ERROR');
+    } finally {
+      this.exportingZip = false;
+      await loader.dismiss();
     }
   }
 

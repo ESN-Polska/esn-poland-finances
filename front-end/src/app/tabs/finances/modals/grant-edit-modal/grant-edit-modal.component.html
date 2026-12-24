@@ -29,6 +29,19 @@
     <ion-icon slot="start" name="print-outline"></ion-icon>
     {{ 'FINANCES.GRANTS.EXPORT_SINGLE_PDF_BTN' | translate }}
   </ion-button>
+  <ion-button
+    *ngIf="!isNew"
+    drawer-footer-actions
+    fill="outline"
+    size="small"
+    color="medium"
+    [disabled]="exportingZip"
+    (click)="exportPackageZip()"
+    [title]="'FINANCES.GRANTS.EXPORT_PACKAGE_ZIP_TITLE' | translate"
+  >
+    <ion-icon slot="start" name="archive-outline"></ion-icon>
+    {{ 'FINANCES.GRANTS.EXPORT_PACKAGE_ZIP_BTN' | translate }}
+  </ion-button>
   <ng-container *ngTemplateOutlet="grantFormBodyTpl"></ng-container>
 </app-finances-drawer-shell>
 
@@ -63,6 +76,17 @@
         >
           <ion-icon slot="start" name="print-outline"></ion-icon>
           {{ 'FINANCES.GRANTS.EXPORT_SINGLE_PDF_BTN' | translate }}
+        </ion-button>
+        <ion-button
+          *ngIf="!isNew"
+          fill="outline"
+          color="medium"
+          [disabled]="exportingZip"
+          (click)="exportPackageZip()"
+          [title]="'FINANCES.GRANTS.EXPORT_PACKAGE_ZIP_TITLE' | translate"
+        >
+          <ion-icon slot="start" name="archive-outline"></ion-icon>
+          {{ 'FINANCES.GRANTS.EXPORT_PACKAGE_ZIP_BTN' | translate }}
         </ion-button>
         <ion-button fill="clear" color="medium" (click)="dismiss()">
           {{ 'COMMON.CANCEL' | translate }}
