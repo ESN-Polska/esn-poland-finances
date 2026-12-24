@@ -149,7 +149,15 @@ export class ManageRequestsPage implements OnInit {
       return true;
     }
     if (matchedPreset.id && req.sourceOfFundingPresetId) {
-      return req.sourceOfFundingPresetId === matchedPreset.id;
+      if (req.sourceOfFundingPresetId === matchedPreset.id) {
+        return true;
+      }
+      // If the stored preset ID still exists among active presets, trust the ID mismatch;
+      // if it was deleted/stale, fall through to localized label matching so the request isn't lost.
+      const storedIdStillExists = entries.some(entry => entry.id === req.sourceOfFundingPresetId);
+      if (storedIdStillExists) {
+        return false;
+      }
     }
     return matchesLocalizedPresetLabel(req.sourceOfFunding, matchedPreset.label);
   }

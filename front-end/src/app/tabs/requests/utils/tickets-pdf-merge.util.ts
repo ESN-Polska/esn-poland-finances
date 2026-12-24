@@ -258,7 +258,12 @@ export async function mergeTicketBuffersToPdf(params: {
     try {
       if (kind === 'PDF') {
         const srcDoc = await PDFDocument.load(item.bytes, { ignoreEncryption: false });
-        const copiedPages = await mergedPdf.copyPages(srcDoc, srcDoc.getPageIndices());
+        const pageIndices = srcDoc.getPageIndices();
+        if (pageIndices.length === 0) {
+          failures.push({ fileName, reason: 'INVALID_PDF', detail: 'PDF contains no pages' });
+          continue;
+        }
+        const copiedPages = await mergedPdf.copyPages(srcDoc, pageIndices);
         for (const p of copiedPages) {
           mergedPdf.addPage(p);
         }
@@ -267,7 +272,9 @@ export async function mergeTicketBuffersToPdf(params: {
       } else if (kind === 'JPEG' || kind === 'PNG') {
         const rotation = normalizeImageRotation(item.rotation);
         let embedded;
-        if (rotation !== 0) {
+        // Always route JPEGs through convertImageBytesToJpeg so EXIF orientation is applied consistently
+        // at 0° as well as 90°/180°/270° (preventing sudden orientation jumps on first rotation).
+        if (kind === 'JPEG' || rotation !== 0) {
           const fallbackMime = kind === 'JPEG' ? 'image/jpeg' : 'image/png';
           const converted = await convertImageBytesToJpeg(
             item.bytes,
@@ -276,8 +283,7 @@ export async function mergeTicketBuffersToPdf(params: {
           );
           embedded = await mergedPdf.embedJpg(converted.jpegBytes);
         } else {
-          embedded =
-            kind === 'JPEG' ? await mergedPdf.embedJpg(item.bytes) : await mergedPdf.embedPng(item.bytes);
+          embedded = await mergedPdf.embedPng(item.bytes);
         }
         const dims = computePdfPageLayout(embedded.width, embedded.height, pageFormat);
         const page = mergedPdf.addPage([dims.pageWidth, dims.pageHeight]);
