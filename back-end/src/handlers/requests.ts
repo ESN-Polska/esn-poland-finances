@@ -140,7 +140,9 @@ class RequestsHandler extends ResourceController {
       }
 
       await this.signRequestAttachments(request);
-      return this.sanitizeRequestForUser(request, user);
+      const sanitized = this.sanitizeRequestForUser(request, user);
+      await this.attachResolvedNotificationEmails([sanitized]);
+      return sanitized;
     }
 
     // List all requests if requested and user has view_all permissions
@@ -152,10 +154,12 @@ class RequestsHandler extends ResourceController {
       const items: any[] = await ddb.scan({
         TableName: DDB_TABLES.requests
       });
-      return items
+      const list = items
         .filter((x: any) => x.status !== 'DRAFT')
         .map((x: any) => this.sanitizeRequestForUser(new FinancialRequest(x), user))
         .sort((a: FinancialRequest, b: FinancialRequest) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      await this.attachResolvedNotificationEmails(list);
+      return list;
     }
 
     // List requests for a specific user (requires view_all permissions or self)
@@ -212,7 +216,7 @@ class RequestsHandler extends ResourceController {
       const candidateUserIds = Array.from(new Set(targetIdsToCheck));
 
       const rawItems = await this.queryRequestsByCandidateUserIds(candidateUserIds);
-      return rawItems
+      const list = rawItems
         .map((x: any) => new FinancialRequest(x))
         .filter((r: FinancialRequest) => {
           if (!includeDrafts && r.status === 'DRAFT') return false;
@@ -222,6 +226,8 @@ class RequestsHandler extends ResourceController {
         })
         .map((r: FinancialRequest) => this.sanitizeRequestForUser(r, user))
         .sort((a: FinancialRequest, b: FinancialRequest) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      await this.attachResolvedNotificationEmails(list);
+      return list;
     }
 
     // List current user's requests using GSI across canonical user ID (no cross-guest email bleed)
@@ -246,6 +252,63 @@ class RequestsHandler extends ResourceController {
       request.guestInvitationId = undefined;
     }
     return request;
+  }
+
+  private async attachResolvedNotificationEmails(requests: FinancialRequest[]): Promise<void> {
+    if (!DDB_TABLES.users || !requests.length) return;
+    const uniqueUserIds = Array.from(
+      new Set(
+        requests
+          .filter((r) => !r.isGuest && typeof r.userId === 'string' && r.userId.trim().length > 0)
+          .map((r) => r.userId.trim().toLowerCase())
+      )
+    );
+    if (uniqueUserIds.length === 0) return;
+
+    const usersById = new Map<string, any>();
+    try {
+      if (uniqueUserIds.length <= 10) {
+        const fetched = await Promise.all(
+          uniqueUserIds.map((uid) =>
+            getDdbRecordOrNull(ddb, {
+              TableName: DDB_TABLES.users,
+              Key: { userId: uid }
+            })
+          )
+        );
+        for (const rec of fetched) {
+          if (rec?.userId) {
+            usersById.set(String(rec.userId).toLowerCase(), rec);
+          }
+        }
+      } else {
+        const allUsers: any[] =
+          (await ddb.scan({
+            TableName: DDB_TABLES.users,
+            ProjectionExpression: 'userId, email, notificationEmail, isGuest'
+          })) || [];
+        for (const rec of allUsers) {
+          if (rec?.userId) {
+            usersById.set(String(rec.userId).toLowerCase(), rec);
+          }
+        }
+      }
+    } catch (err) {
+      this.logger.warn('Failed to resolve notification emails for requests', { err });
+      return;
+    }
+
+    for (const r of requests) {
+      if (r.isGuest || !r.userId) continue;
+      const rec = usersById.get(r.userId.trim().toLowerCase());
+      const resolved = resolveUserNotificationEmail(
+        rec ? { ...rec, isGuest: Boolean(r.isGuest || rec.isGuest) } : null,
+        r.userEmail
+      );
+      if (resolved) {
+        r.userNotificationEmail = resolved.toLowerCase();
+      }
+    }
   }
 
   private stripDocumentPayoutFields(documents: any): any {
@@ -354,6 +417,7 @@ class RequestsHandler extends ResourceController {
     delete body.statusHistory;
     delete body.submittedAt;
     delete body.threadEmailSubject;
+    delete body.userNotificationEmail;
     if (Array.isArray(body.documents)) {
       body.documents = this.stripDocumentPayoutFields(body.documents);
     }
@@ -596,6 +660,7 @@ class RequestsHandler extends ResourceController {
         'userPreferredUsername',
         'userDisplayName',
         'userEmail',
+        'userNotificationEmail',
         'userAvatarURL',
         'extendedRoles',
         'isGuest',
@@ -759,6 +824,7 @@ class RequestsHandler extends ResourceController {
       delete updates.preferredLanguage;
     }
     delete updates.threadEmailSubject;
+    delete updates.userNotificationEmail;
 
     const updated = new FinancialRequest({
       ...existing,
@@ -1072,6 +1138,14 @@ class RequestsHandler extends ResourceController {
     const posId = typeof posIdRaw === 'string' ? posIdRaw.trim() : '';
     const fundId = typeof fundIdRaw === 'string' ? fundIdRaw.trim() : '';
     if (!posId && !fundId) return;
+    // Administrators and request managers may assign any configured preset when reviewing/editing requests
+    if (
+      user.isAdministrator ||
+      user.isManager ||
+      user.hasPermission(AppPermission.REQUESTS.MANAGE)
+    ) {
+      return;
+    }
 
     const configs = await this.getConfigurations();
     const checkOne = (
@@ -2005,6 +2079,23 @@ class RequestsHandler extends ResourceController {
               sourceName: senderName
             });
             this.logger.info(`Successfully initialized ${templateName}-${STAGE} from S3 and sent email`);
+            await logSesEmailSent({
+              ddb,
+              ses,
+              stage: STAGE,
+              toAddresses: [reviewer.email],
+              replyToAddresses: replyTo,
+              templateName,
+              templateData,
+              actor,
+              entityType: 'REQUEST',
+              entityId: request.requestId,
+              entityLabel: `${request.requestId} (${request.requestType})`,
+              action: 'SES_REQUEST_SUBMITTED_REVIEWER',
+              status: 'SENT',
+              event: this.event,
+              logsConfig: this.configurations?.logsConfig
+            });
           } else {
             this.logger.error('Failed to send reviewer email to user', err, {
               reviewerEmail: reviewer.email,

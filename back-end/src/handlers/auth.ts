@@ -33,6 +33,7 @@ function buildAuthorizerUserContext(user: User): Record<string, any> {
     nickname: user.nickname,
     preferredUsername: user.preferredUsername,
     email: user.email,
+    ...(user.notificationEmail ? { notificationEmail: user.notificationEmail } : {}),
     firstName: user.firstName,
     lastName: user.lastName,
     section: user.section,
@@ -108,6 +109,11 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<HTTPAuthRe
     }
     if (Array.isArray(dbUser.extendedRoles)) {
       user.extendedRoles = dbUser.extendedRoles.map((r: any) => String(r || '').trim()).filter(Boolean);
+    }
+    if (typeof dbUser.notificationEmail === 'string' && dbUser.notificationEmail.trim()) {
+      user.notificationEmail = dbUser.notificationEmail.trim().toLowerCase();
+    } else if ('notificationEmail' in dbUser) {
+      user.notificationEmail = undefined;
     }
   }
 

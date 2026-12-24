@@ -803,3 +803,131 @@ test('ADVANCE_PAYMENT supports optional advanceAttachments with S3 ownership che
     env.restore();
   }
 });
+
+test('GET /requests resolves userNotificationEmail from user profile without persisting it', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    seedRequestsFixture(env);
+    env.seedTable(TEST_TABLES.users, [
+      {
+        userId: 'u-custom-email',
+        email: 'primary@esn.pl',
+        notificationEmail: 'Private.Alerts@Gmail.com',
+        roles: ['section-active_member']
+      },
+      {
+        userId: 'u-default-email',
+        email: 'default@esn.pl',
+        roles: ['section-active_member']
+      },
+      {
+        userId: 'guest_notif_test',
+        email: 'guest@example.com',
+        notificationEmail: 'should-ignore@example.com',
+        isGuest: true,
+        roles: ['GUEST']
+      },
+      {
+        userId: 'req-mgr',
+        email: 'reqmgr@esn.pl',
+        roles: [],
+        permissions: [AppPermission.REQUESTS.VIEW_ALL, AppPermission.REQUESTS.MANAGE]
+      }
+    ]);
+    env.seedTable(TEST_TABLES.requests, [
+      {
+        requestId: '1/2026',
+        year: 2026,
+        sequenceNumber: 1,
+        requestType: 'ADVANCE_PAYMENT',
+        status: 'APPROVED',
+        userId: 'u-custom-email',
+        userEmail: 'primary@esn.pl',
+        userNotificationEmail: 'stale@old.example',
+        currency: 'PLN',
+        requestedAmountPLN: 100,
+        createdAt: '2026-06-01T10:00:00.000Z'
+      },
+      {
+        requestId: '2/2026',
+        year: 2026,
+        sequenceNumber: 2,
+        requestType: 'DELEGATION_SETTLEMENT',
+        status: 'APPROVED',
+        userId: 'u-default-email',
+        userEmail: 'default@esn.pl',
+        currency: 'PLN',
+        delegationTotalAmount: 200,
+        createdAt: '2026-06-02T10:00:00.000Z'
+      },
+      {
+        requestId: '3/2026',
+        year: 2026,
+        sequenceNumber: 3,
+        requestType: 'INVOICE_REIMBURSEMENT',
+        status: 'APPROVED',
+        userId: 'guest_notif_test',
+        userEmail: 'guest@example.com',
+        isGuest: true,
+        currency: 'PLN',
+        documents: [],
+        createdAt: '2026-06-03T10:00:00.000Z'
+      }
+    ]);
+
+    const managerActor = {
+      userId: 'req-mgr',
+      email: 'reqmgr@esn.pl',
+      permissions: [AppPermission.REQUESTS.VIEW_ALL, AppPermission.REQUESTS.MANAGE]
+    };
+
+    const allRes = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/requests',
+        queryStringParameters: { all: 'true' },
+        user: managerActor
+      })
+    );
+    assert.equal(allRes.statusCode, 200);
+    const byId = new Map<string, any>((allRes.body as any[]).map((r) => [r.requestId, r]));
+    assert.equal(byId.get('1/2026').userNotificationEmail, 'private.alerts@gmail.com');
+    assert.equal(byId.get('2/2026').userNotificationEmail, 'default@esn.pl');
+    assert.equal(byId.get('3/2026').userNotificationEmail, undefined);
+
+    const singleRes = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/requests/1%2F2026',
+        pathParameters: { id: '1/2026' },
+        user: managerActor
+      })
+    );
+    assert.equal(singleRes.statusCode, 200);
+    assert.equal(singleRes.body.userNotificationEmail, 'private.alerts@gmail.com');
+
+    // Spoofed userNotificationEmail in POST body is not persisted
+    const created = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: { userId: 'u-custom-email', email: 'primary@esn.pl' },
+        body: {
+          requestType: 'ADVANCE_PAYMENT',
+          currency: 'PLN',
+          status: 'DRAFT',
+          requestedAmountPLN: 50,
+          userNotificationEmail: 'spoofed@evil.example'
+        }
+      })
+    );
+    assert.ok(created.statusCode === 200 || created.statusCode === 201);
+    const stored = env.getItem(TEST_TABLES.requests, created.body.requestId);
+    assert.equal(stored.userNotificationEmail, undefined);
+  } finally {
+    env.restore();
+  }
+});

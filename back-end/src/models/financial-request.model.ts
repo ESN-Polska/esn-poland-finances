@@ -75,6 +75,8 @@ export class FinancialRequest extends Resource {
   userPreferredUsername: string;
   userDisplayName: string;
   userEmail: string;
+  /** Preferred notification email resolved dynamically from user profile (never persisted). */
+  userNotificationEmail?: string;
   userAvatarURL?: string;
   section: string;
   country: string;
@@ -160,6 +162,7 @@ export class FinancialRequest extends Resource {
     this.userPreferredUsername = rawPref || rawNick || this.userId || '';
     this.userDisplayName = this.clean(x.userDisplayName, String);
     this.userEmail = this.clean(x.userEmail, String);
+    this.userNotificationEmail = this.clean(x.userNotificationEmail, String) || undefined;
     this.userAvatarURL = this.clean(x.userAvatarURL, String, '');
     this.section = this.clean(x.section, String);
     this.country = this.clean(x.country, String);
