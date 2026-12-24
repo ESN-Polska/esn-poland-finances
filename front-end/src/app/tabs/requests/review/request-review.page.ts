@@ -3,7 +3,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { AlertController, ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { AttachmentFile, FinancialRequest, RequestStatus } from '@models/financial-request.model';
-import { AdvanceRecord } from '@models/subledgers.model';
+import { AdvanceRecord, DelegationRecord } from '@models/subledgers.model';
 import { AppPermission } from '@models/configurations.model';
 import { User } from '@models/user.model';
 import { RequestsService } from '../../../services/requests.service';
@@ -30,6 +30,7 @@ import {
 export class RequestReviewPage implements OnInit {
   public request?: FinancialRequest;
   public linkedAdvance?: AdvanceRecord;
+  public linkedDelegation?: DelegationRecord;
   public isLoading = true;
   public isUpdatingStatus = false;
   public avatarError = false;
@@ -59,6 +60,15 @@ export class RequestReviewPage implements OnInit {
     return (
       Boolean(this.request) &&
       this.request!.requestType === 'ADVANCE_PAYMENT' &&
+      (this.request!.status === 'APPROVED' || this.request!.status === 'PAID') &&
+      this.canEditFinances
+    );
+  }
+
+  public get canCreateDelegationEntry(): boolean {
+    return (
+      Boolean(this.request) &&
+      this.request!.requestType === 'DELEGATION_SETTLEMENT' &&
       (this.request!.status === 'APPROVED' || this.request!.status === 'PAID') &&
       this.canEditFinances
     );
@@ -130,6 +140,7 @@ export class RequestReviewPage implements OnInit {
           await this.autoMarkInReview();
         }
         await this.loadLinkedAdvance();
+        await this.loadLinkedDelegation();
       } catch (err: any) {
         console.error('Failed to load request for review', err);
         if (err?.message?.includes('Access denied') || err?.status === 403 || err?.statusCode === 403) {
@@ -463,6 +474,47 @@ export class RequestReviewPage implements OnInit {
     });
   }
 
+  private async loadLinkedDelegation(): Promise<void> {
+    this.linkedDelegation = undefined;
+    if (!this.request || this.request.requestType !== 'DELEGATION_SETTLEMENT' || !this.canEditFinances) {
+      return;
+    }
+    const reqId = String(this.request.requestId || '').trim();
+    if (!reqId) return;
+    const years = Array.from(new Set([Number(this.request.year) || new Date().getFullYear(), new Date().getFullYear()]));
+    try {
+      for (const yr of years) {
+        const list = await this.financesService.getDelegations(yr, { skipSign: true }).catch(() => []);
+        const match = (list || []).find((d) => String(d.sourceRequestId || '').trim() === reqId);
+        if (match) {
+          this.linkedDelegation = match;
+          return;
+        }
+      }
+    } catch {
+      this.linkedDelegation = undefined;
+    }
+  }
+
+  public createDelegationFromRequest(): void {
+    if (!this.request || !this.canCreateDelegationEntry) return;
+    if (this.linkedDelegation) {
+      this.openLinkedDelegation();
+      return;
+    }
+    this.financesNav.jumpToCreateDelegationFromRequest(this.request);
+  }
+
+  public openLinkedDelegation(): void {
+    if (!this.linkedDelegation) return;
+    this.financesNav.jumpTo({
+      subtab: 'DELEGATIONS',
+      year: this.linkedDelegation.year,
+      targetId: this.linkedDelegation.id,
+      openEditor: true
+    });
+  }
+
   private async executeStatusChange(
     newStatus: RequestStatus,
     comment?: string,
@@ -506,6 +558,36 @@ export class RequestReviewPage implements OnInit {
                   this.openLinkedAdvance();
                 } else {
                   this.createAdvanceFromRequest();
+                }
+              }
+            }
+          ]
+        });
+        await toast.present();
+      } else if (newStatus === 'APPROVED' && this.canCreateDelegationEntry) {
+        await this.loadLinkedDelegation();
+        const hasLinked = Boolean(this.linkedDelegation);
+        const toast = await this.toastCtrl.create({
+          message: this.translate.instant(
+            hasLinked
+              ? 'REQUESTS.DELEGATION_LINK.APPROVED_OPEN_TOAST'
+              : 'REQUESTS.DELEGATION_LINK.APPROVED_CREATE_TOAST'
+          ),
+          duration: 6000,
+          position: 'bottom',
+          color: 'success',
+          buttons: [
+            {
+              text: hasLinked
+                ? this.translate.instant('REQUESTS.DELEGATION_LINK.OPEN_BTN', {
+                    number: this.linkedDelegation!.sequenceNumber
+                  })
+                : this.translate.instant('REQUESTS.DELEGATION_LINK.CREATE_BTN'),
+              handler: () => {
+                if (hasLinked) {
+                  this.openLinkedDelegation();
+                } else {
+                  this.createDelegationFromRequest();
                 }
               }
             }

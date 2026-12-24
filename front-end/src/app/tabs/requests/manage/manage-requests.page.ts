@@ -659,6 +659,44 @@ export class ManageRequestsPage implements OnInit {
           ]
         });
         await toast.present();
+      } else if (newStatus === 'APPROVED' && updated?.requestType === 'DELEGATION_SETTLEMENT' && this.canEditFinances()) {
+        const reqYear = Number(updated.year) || new Date().getFullYear();
+        const dels = await this.financesService.getDelegations(reqYear, { skipSign: true }).catch(() => []);
+        const linked = (dels || []).find(
+          (d) => String(d.sourceRequestId || '').trim() === String(updated.requestId || '').trim()
+        );
+        const toast = await this.toastCtrl.create({
+          message: this.translate.instant(
+            linked
+              ? 'REQUESTS.DELEGATION_LINK.APPROVED_OPEN_TOAST'
+              : 'REQUESTS.DELEGATION_LINK.APPROVED_CREATE_TOAST'
+          ),
+          duration: 6000,
+          position: 'bottom',
+          color: 'success',
+          buttons: [
+            {
+              text: linked
+                ? this.translate.instant('REQUESTS.DELEGATION_LINK.OPEN_BTN', {
+                    number: linked.sequenceNumber
+                  })
+                : this.translate.instant('REQUESTS.DELEGATION_LINK.CREATE_BTN'),
+              handler: () => {
+                if (linked) {
+                  this.financesNav.jumpTo({
+                    subtab: 'DELEGATIONS',
+                    year: linked.year,
+                    targetId: linked.id,
+                    openEditor: true
+                  });
+                } else {
+                  this.financesNav.jumpToCreateDelegationFromRequest(updated);
+                }
+              }
+            }
+          ]
+        });
+        await toast.present();
       } else {
         await this.showToast('REQUESTS.MANAGE_PANEL.STATUS_UPDATED', 'success');
       }

@@ -27,6 +27,16 @@
           <span>{{ 'REQUESTS.ADVANCE_SETTLEMENT.OPEN_ADVANCE_BTN' | translate:{ number: linkedAdvance.advanceNumber } }}</span>
         </button>
 
+        <!-- Open Delegation in Settlements if linked -->
+        <button
+          *ngIf="linkedDelegation"
+          class="btn-outline"
+          (click)="openDelegationSettlements()"
+        >
+          <ion-icon name="airplane-outline"></ion-icon>
+          <span>{{ 'REQUESTS.DELEGATION_LINK.OPEN_BTN' | translate:{ number: linkedDelegation.sequenceNumber } }}</span>
+        </button>
+
         <!-- Open Review Mode (Managers) -->
         <button
           *ngIf="canManage && request.status !== 'DRAFT'"

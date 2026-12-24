@@ -3,7 +3,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { AlertController, ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { AttachmentFile, FinancialRequest } from '@models/financial-request.model';
-import { AdvanceRecord } from '@models/subledgers.model';
+import { AdvanceRecord, DelegationRecord } from '@models/subledgers.model';
 import { RequestsService } from '../../../services/requests.service';
 import { FinancesService } from '../../../services/finances.service';
 import { AppService } from '../../../app.service';
@@ -25,6 +25,7 @@ import {
 export class RequestViewPage implements OnInit {
   public request?: FinancialRequest;
   public linkedAdvance?: AdvanceRecord;
+  public linkedDelegation?: DelegationRecord;
   public isLoading = true;
   public avatarError = false;
   private loadPromise: Promise<void> | null = null;
@@ -111,6 +112,7 @@ export class RequestViewPage implements OnInit {
 
         this.request = found;
         this.linkedAdvance = undefined;
+        this.linkedDelegation = undefined;
         if (found.requestType === 'ADVANCE_PAYMENT' && isOwner && currentUser && !currentUser.isGuest) {
           void this.financesService
             .getMyAdvances()
@@ -121,6 +123,17 @@ export class RequestViewPage implements OnInit {
             })
             .catch(() => {
               this.linkedAdvance = undefined;
+            });
+        } else if (found.requestType === 'DELEGATION_SETTLEMENT' && isOwner && currentUser && !currentUser.isGuest) {
+          void this.financesService
+            .getMyDelegations()
+            .then((list) => {
+              this.linkedDelegation = (list || []).find(
+                (d) => String(d.sourceRequestId || '').trim() === String(found.requestId || '').trim()
+              );
+            })
+            .catch(() => {
+              this.linkedDelegation = undefined;
             });
         }
       } catch (err: any) {
@@ -168,6 +181,11 @@ export class RequestViewPage implements OnInit {
   public openAdvanceSettlement(): void {
     if (!this.linkedAdvance) return;
     this.router.navigate(['/t/requests/settle-advance', this.linkedAdvance.id]);
+  }
+
+  public openDelegationSettlements(): void {
+    if (!this.linkedDelegation) return;
+    this.router.navigate(['/t/requests'], { queryParams: { view: 'settlements' } });
   }
 
   public async confirmDeleteDraft(): Promise<void> {

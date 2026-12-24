@@ -171,6 +171,24 @@
           }}
         </ion-button>
 
+        <!-- Create or Open Linked Delegation Entry in Finances -->
+        <ion-button
+          *ngIf="canCreateDelegationEntry"
+          fill="outline"
+          color="primary"
+          size="default"
+          class="decision-btn"
+          [disabled]="isUpdatingStatus"
+          (click)="linkedDelegation ? openLinkedDelegation() : createDelegationFromRequest()"
+        >
+          <ion-icon slot="start" name="airplane-outline"></ion-icon>
+          {{
+            linkedDelegation
+              ? ('REQUESTS.DELEGATION_LINK.OPEN_BTN' | translate:{ number: linkedDelegation.sequenceNumber })
+              : ('REQUESTS.DELEGATION_LINK.CREATE_BTN' | translate)
+          }}
+        </ion-button>
+
         <!-- Reject -->
         <ion-button
           *ngIf="request.status !== 'PAID' && request.status !== 'REJECTED'"
