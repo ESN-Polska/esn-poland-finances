@@ -38,7 +38,7 @@
         type="button"
         class="segmentBtn"
         [class.active]="activeView === 'REQUESTS'"
-        (click)="activeView = 'REQUESTS'"
+        (click)="setActiveView('REQUESTS')"
       >
         {{ 'COMMON.REQUESTS' | translate }} ({{ allRequests.length }})
       </button>
@@ -46,7 +46,7 @@
         type="button"
         class="segmentBtn"
         [class.active]="activeView === 'ADVANCES'"
-        (click)="activeView = 'ADVANCES'"
+        (click)="setActiveView('ADVANCES')"
       >
         {{ 'REQUESTS.ADVANCE_SETTLEMENT.MY_ADVANCES_TAB' | translate }} ({{ totalSettlementsCount }})
         <span *ngIf="advancesActionCount > 0" class="segmentAlertBadge">{{ advancesActionCount }}</span>
@@ -71,6 +71,25 @@
       </div>
 
       <div class="statusFilterWrapper">
+        <span class="filterLabel">{{ 'COMMON.TYPE' | translate }}:</span>
+        <ion-select
+          interface="popover"
+          class="statusFilterSelect"
+          [(ngModel)]="selectedSettlementType"
+          (ionChange)="applySettlementFilters()"
+          [disabled]="isLoading"
+          [selectedText]="settlementTypeFilterText"
+        >
+          <ion-select-option value="ALL">
+            {{ 'COMMON.ALL' | translate }} {{ isLoading ? '(…)' : '(' + totalSettlementsCount + ')' }}
+          </ion-select-option>
+          <ion-select-option *ngFor="let t of allSettlementTypes" [value]="t">
+            {{ getSettlementTypeLabelKey(t) | translate }} {{ isLoading ? '(…)' : '(' + countSettlementsByType(t) + ')' }}
+          </ion-select-option>
+        </ion-select>
+      </div>
+
+      <div class="statusFilterWrapper">
         <span class="filterLabel">{{ 'COMMON.STATUS' | translate }}:</span>
         <ion-select
           interface="popover"
@@ -83,23 +102,45 @@
           <ion-select-option value="ALL">
             {{ 'COMMON.ALL' | translate }} {{ isLoading ? '(…)' : '(' + totalSettlementsCount + ')' }}
           </ion-select-option>
-          <ion-select-option *ngFor="let s of allSettlementStatuses" [value]="s">
+          <ion-select-option *ngFor="let s of visibleSettlementStatuses" [value]="s">
             {{ getSettlementStatusLabelKey(s) | translate }} {{ isLoading ? '(…)' : '(' + countSettlementsByStatus(s) + ')' }}
           </ion-select-option>
         </ion-select>
       </div>
     </div>
 
-    <!-- My Advances & Delegations List -->
+    <!-- Settlements Results Count & Reset Filters Bar -->
+    <div class="tableResultsBar" *ngIf="!isLoading && activeView === 'ADVANCES'">
+      <span class="resultsCountText">
+        {{ 'COMMON.SHOWING_ITEMS_COUNT' | translate:{ current: filteredSettlementsCount, total: totalSettlementsCount } }}
+      </span>
+      <button
+        *ngIf="isSettlementsFiltered"
+        type="button"
+        class="resetFiltersInlineBtn"
+        (click)="resetSettlementFilters()"
+      >
+        <ion-icon name="refresh-outline"></ion-icon>
+        <span>{{ 'COMMON.RESET_FILTERS' | translate }}</span>
+      </button>
+    </div>
+
+    <!-- My Advances & Delegations List (unified, sorted by payout / received date desc) -->
     <div class="requestsList" *ngIf="!isLoading && activeView === 'ADVANCES' && filteredSettlementsCount > 0">
-      <div class="requestCard" *ngFor="let adv of filteredAdvances" (click)="openAdvanceSettlement(adv)">
+      <ng-container *ngFor="let entry of filteredSettlements; trackBy: trackBySettlement">
+      <div class="requestCard" *ngIf="entry.kind === 'ADVANCE' && entry.advance as adv" (click)="openAdvanceSettlement(adv)">
         <div class="cardTop">
           <div class="idGroup">
             <span class="requestId">{{ adv.advanceNumber }}</span>
             <span class="settlementKindBadge advance">{{ 'FINANCES.DELEGATIONS.ADVANCE_LINK_PREFIX' | translate }}</span>
-            <span class="requestTypeBadge" *ngIf="adv.sourceRequestId">
+            <button
+              *ngIf="adv.sourceRequestId"
+              type="button"
+              class="requestTypeBadge requestTypeBadgeBtn"
+              (click)="openSourceRequestById(adv.sourceRequestId!, $event)"
+            >
               {{ 'REQUESTS.ADVANCE_SETTLEMENT.LINKED_REQUEST' | translate }} {{ adv.sourceRequestId }}
-            </span>
+            </button>
           </div>
           <span
             class="statusBadge"
@@ -130,16 +171,16 @@
             <span class="metaLabel">{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.DUE_DATE' | translate }}:</span>
             <span class="metaValue">{{ adv.settlementRequest?.dueDate | appDate }}</span>
           </div>
-          <div class="metaItem" *ngIf="adv.explanationAndBudget">
+          <div class="metaItem" *ngIf="adv.explanationAndBudget || adv.purpose">
             <span class="metaLabel">{{ 'FINANCES.ADVANCES.COL_PURPOSE' | translate }}:</span>
-            <span class="metaValue">{{ adv.explanationAndBudget }}</span>
+            <span class="metaValue">{{ adv.explanationAndBudget || adv.purpose }}</span>
           </div>
         </div>
 
         <div class="cardBottom">
           <div class="amountContainer">
             <span class="amountLabel">{{ 'REQUESTS.ADVANCE_SETTLEMENT.PAID_OUT' | translate }}:</span>
-            <span class="amountNumber">{{ adv.payoutGrossAmount | number:'1.2-2' }} {{ adv.currency }}</span>
+            <span class="amountNumber">{{ adv.payoutGrossAmount | financeNumber:{ currency: adv.currency || 'PLN' } }}</span>
           </div>
 
           <div class="cardActions" (click)="$event.stopPropagation()">
@@ -177,7 +218,12 @@
       </div>
 
       <!-- My Settled Delegations -->
-      <div class="requestCard delegationCard" *ngFor="let del of filteredDelegations">
+      <div
+        class="requestCard delegationCard"
+        *ngIf="entry.kind === 'DELEGATION' && entry.delegation as del"
+        [id]="'del-card-' + del.id"
+        [class.highlightedCard]="highlightedDelegationId === del.id"
+      >
         <div class="cardTop">
           <div class="idGroup">
             <span class="requestId">{{ del.sequenceNumber }}</span>
@@ -197,9 +243,9 @@
         </div>
 
         <div class="cardMiddle">
-          <div class="metaItem" *ngIf="del.receivedDate || del.startDate">
+          <div class="metaItem" *ngIf="del.receivedDate">
             <span class="metaLabel">{{ 'FINANCES.DELEGATIONS.FIELD_RECEIVED_DATE' | translate }}:</span>
-            <span class="metaValue">{{ (del.receivedDate || del.startDate) | appDate }}</span>
+            <span class="metaValue">{{ del.receivedDate | appDate }}</span>
           </div>
           <div class="metaItem" *ngIf="del.settledDate">
             <span class="metaLabel">{{ 'FINANCES.DELEGATIONS.FIELD_SETTLED_DATE' | translate }}:</span>
@@ -211,8 +257,8 @@
           </div>
         </div>
 
-        <div class="delegationAttachmentsRow" *ngIf="getDelegationAttachments(del) as atts">
-          <ng-container *ngIf="atts.length > 0">
+        <ng-container *ngIf="getDelegationAttachments(del) as atts">
+          <div class="delegationAttachmentsRow" *ngIf="atts.length > 0">
             <button
               *ngFor="let item of atts"
               type="button"
@@ -224,8 +270,8 @@
               <span>{{ item.label }}</span>
               <ion-icon name="download-outline" class="dlIcon"></ion-icon>
             </button>
-          </ng-container>
-        </div>
+          </div>
+        </ng-container>
 
         <div class="cardBottom">
           <div class="amountContainer">
@@ -239,6 +285,7 @@
           </div>
         </div>
       </div>
+      </ng-container>
     </div>
 
     <!-- Settlements Empty State -->
@@ -273,6 +320,25 @@
       </div>
 
       <div class="statusFilterWrapper">
+        <span class="filterLabel">{{ 'COMMON.TYPE' | translate }}:</span>
+        <ion-select
+          interface="popover"
+          class="statusFilterSelect"
+          [(ngModel)]="selectedType"
+          (ionChange)="applyFilters()"
+          [disabled]="isLoading"
+          [selectedText]="typeFilterText"
+        >
+          <ion-select-option value="ALL">
+            {{ 'COMMON.ALL' | translate }} {{ isLoading ? '(…)' : '(' + allRequests.length + ')' }}
+          </ion-select-option>
+          <ion-select-option *ngFor="let t of allRequestTypes" [value]="t">
+            {{ ('REQUESTS.TYPES_SHORT.' + t) | translate }} {{ isLoading ? '(…)' : '(' + countByType(t) + ')' }}
+          </ion-select-option>
+        </ion-select>
+      </div>
+
+      <div class="statusFilterWrapper">
         <span class="filterLabel">{{ 'COMMON.STATUS' | translate }}:</span>
         <ion-select
           interface="popover"
@@ -285,7 +351,7 @@
           <ion-select-option value="ALL">
             {{ 'COMMON.ALL' | translate }} {{ isLoading ? '(…)' : '(' + allRequests.length + ')' }}
           </ion-select-option>
-          <ion-select-option *ngFor="let s of allStatuses" [value]="s">
+          <ion-select-option *ngFor="let s of visibleRequestStatuses" [value]="s">
             {{ ('REQUESTS.STATUSES.' + s) | translate }} {{ isLoading ? '(…)' : '(' + countByStatus(s) + ')' }}
           </ion-select-option>
         </ion-select>

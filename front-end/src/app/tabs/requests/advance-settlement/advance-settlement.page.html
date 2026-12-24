@@ -87,13 +87,21 @@
             <span class="statLabel">
               {{ (showFormalSummary ? 'FINANCES.ADVANCES.COL_SETTLED_AMOUNT' : 'REQUESTS.ADVANCE_SETTLEMENT.TOTAL_SPENT') | translate }}
             </span>
-            <strong class="statValue">{{ displaySpentAmount | financeNumber:{ currency: advance.currency } }}</strong>
+            <strong class="statValue" *ngIf="showFormalSummary || !hasMixedCurrencies">
+              {{ displaySpentAmount | financeNumber:{ currency: advanceCurrency } }}
+            </strong>
+            <strong class="statValue" *ngIf="!showFormalSummary && hasMixedCurrencies">
+              <ng-container *ngIf="totalSpent > 0">{{ totalSpent | financeNumber:{ currency: advanceCurrency } }} + </ng-container>{{ otherCurrencySpent | financeNumber:{ currency: otherCurrency } }}
+            </strong>
           </div>
           <div class="statBox">
             <span class="statLabel">
               {{ (displayDiffAmount > 0.005 ? 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.TO_RETURN' : displayDiffAmount < -0.005 ? 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.TO_TOP_UP' : 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.BALANCED') | translate }}
             </span>
-            <strong class="statValue">{{ (displayDiffAmount < 0 ? -displayDiffAmount : displayDiffAmount) | financeNumber:{ currency: advance.currency } }}</strong>
+            <strong class="statValue" *ngIf="showFormalSummary || !hasMixedCurrencies">
+              {{ (displayDiffAmount < 0 ? -displayDiffAmount : displayDiffAmount) | financeNumber:{ currency: advanceCurrency } }}
+            </strong>
+            <strong class="statValue" *ngIf="!showFormalSummary && hasMixedCurrencies">—</strong>
           </div>
         </div>
       </div>

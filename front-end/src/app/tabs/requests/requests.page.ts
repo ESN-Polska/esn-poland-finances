@@ -3,7 +3,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { AlertController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
-import { FinancialRequest, RequestStatus } from '@models/financial-request.model';
+import { FinancialRequest, FinancialRequestType, RequestStatus } from '@models/financial-request.model';
 import { AdvanceRecord, DelegationRecord, canUserSubmitAdvanceSettlement } from '@models/subledgers.model';
 import { DocumentAttachmentItem } from '@models/accounting-document.model';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
@@ -27,16 +27,36 @@ export class RequestsPage implements OnInit, OnDestroy {
   public filteredAdvances: AdvanceRecord[] = [];
   public myDelegations: DelegationRecord[] = [];
   public filteredDelegations: DelegationRecord[] = [];
+  public filteredSettlements: Array<
+    | { kind: 'ADVANCE'; advance: AdvanceRecord; sortDate: string; sortNum: string }
+    | { kind: 'DELEGATION'; delegation: DelegationRecord; sortDate: string; sortNum: string }
+  > = [];
   public activeView: 'REQUESTS' | 'ADVANCES' = 'REQUESTS';
   public selectedStatus: string = 'ALL';
+  public selectedType: string = 'ALL';
   public searchQuery: string = '';
   public selectedSettlementStatus: string = 'ALL';
+  public selectedSettlementType: 'ALL' | 'ADVANCE' | 'DELEGATION' = 'ALL';
   public settlementsSearchQuery: string = '';
   public isLoading: boolean = true;
   public exportingAdvancePdfId: string | null = null;
   public pendingReviewCount = 0;
+  public highlightedDelegationId: string | null = null;
+  private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private loadPromise: Promise<void> | null = null;
   private actionSummarySub?: Subscription;
+
+  public readonly allRequestTypes: FinancialRequestType[] = [
+    'INVOICE_REIMBURSEMENT',
+    'INVOICE_TO_PAY',
+    'ADVANCE_PAYMENT',
+    'DELEGATION_SETTLEMENT'
+  ];
+
+  public readonly allSettlementTypes: Array<'ADVANCE' | 'DELEGATION'> = [
+    'ADVANCE',
+    'DELEGATION'
+  ];
 
   public readonly allSettlementStatuses: string[] = [
     'REQUESTED',
@@ -62,12 +82,70 @@ export class RequestsPage implements OnInit, OnDestroy {
     return this.requestsService.canViewAllRequests();
   }
 
+  public get visibleSettlementStatuses(): string[] {
+    if (this.isLoading) return this.allSettlementStatuses;
+    return this.allSettlementStatuses.filter(
+      (s) => s === this.selectedSettlementStatus || this.countSettlementsByStatus(s) > 0
+    );
+  }
+
+  public get visibleRequestStatuses(): RequestStatus[] {
+    if (this.isLoading) return this.allStatuses;
+    return this.allStatuses.filter(
+      (s) => s === this.selectedStatus || this.countByStatus(s) > 0
+    );
+  }
+
   public get isFiltered(): boolean {
-    return !!this.searchQuery.trim() || this.selectedStatus !== 'ALL';
+    return !!this.searchQuery.trim() || this.selectedStatus !== 'ALL' || this.selectedType !== 'ALL';
   }
 
   public get isSettlementsFiltered(): boolean {
-    return !!this.settlementsSearchQuery.trim() || this.selectedSettlementStatus !== 'ALL';
+    return (
+      !!this.settlementsSearchQuery.trim() ||
+      this.selectedSettlementStatus !== 'ALL' ||
+      this.selectedSettlementType !== 'ALL'
+    );
+  }
+
+  public get typeFilterText(): string {
+    if (this.isLoading) {
+      const allLabel = this.translate.instant('COMMON.ALL') || 'All';
+      return `${allLabel} (…)`;
+    }
+    if (this.selectedType === 'ALL') {
+      const allLabel = this.translate.instant('COMMON.ALL') || 'All';
+      return `${allLabel} (${this.allRequests.length})`;
+    }
+    const label = this.translate.instant('REQUESTS.TYPES_SHORT.' + this.selectedType) || this.selectedType;
+    return `${label} (${this.countByType(this.selectedType)})`;
+  }
+
+  public countByType(type: FinancialRequestType | string): number {
+    return this.allRequests.filter((r) => r.requestType === type).length;
+  }
+
+  public get settlementTypeFilterText(): string {
+    if (this.isLoading) {
+      const allLabel = this.translate.instant('COMMON.ALL') || 'All';
+      return `${allLabel} (…)`;
+    }
+    if (this.selectedSettlementType === 'ALL') {
+      const allLabel = this.translate.instant('COMMON.ALL') || 'All';
+      return `${allLabel} (${this.totalSettlementsCount})`;
+    }
+    const label = this.translate.instant(this.getSettlementTypeLabelKey(this.selectedSettlementType));
+    return `${label} (${this.countSettlementsByType(this.selectedSettlementType)})`;
+  }
+
+  public getSettlementTypeLabelKey(type: 'ADVANCE' | 'DELEGATION'): string {
+    return type === 'ADVANCE'
+      ? 'FINANCES.DELEGATIONS.ADVANCE_LINK_PREFIX'
+      : 'FINANCES.TRANSACTIONS.TYPE_DELEGATION';
+  }
+
+  public countSettlementsByType(type: 'ADVANCE' | 'DELEGATION'): number {
+    return type === 'ADVANCE' ? this.myAdvances.length : this.myDelegations.length;
   }
 
   public get totalSettlementsCount(): number {
@@ -114,12 +192,15 @@ export class RequestsPage implements OnInit, OnDestroy {
   public resetSettlementFilters(): void {
     this.settlementsSearchQuery = '';
     this.selectedSettlementStatus = 'ALL';
+    this.selectedSettlementType = 'ALL';
     this.applySettlementFilters();
   }
 
   public applySettlementFilters(): void {
     const q = normalizeSearchText(this.settlementsSearchQuery.trim());
-    this.filteredAdvances = this.myAdvances.filter((adv) => {
+    const includeAdvances = this.selectedSettlementType === 'ALL' || this.selectedSettlementType === 'ADVANCE';
+    const includeDelegations = this.selectedSettlementType === 'ALL' || this.selectedSettlementType === 'DELEGATION';
+    this.filteredAdvances = !includeAdvances ? [] : this.myAdvances.filter((adv) => {
       const statusMatches =
         this.selectedSettlementStatus === 'ALL' ||
         this.getEffectiveAdvanceStatus(adv) === this.selectedSettlementStatus;
@@ -149,7 +230,7 @@ export class RequestsPage implements OnInit, OnDestroy {
       );
     });
 
-    this.filteredDelegations = this.myDelegations.filter((del) => {
+    this.filteredDelegations = !includeDelegations ? [] : this.myDelegations.filter((del) => {
       const statusMatches =
         this.selectedSettlementStatus === 'ALL' ||
         this.selectedSettlementStatus === 'SETTLED';
@@ -172,6 +253,29 @@ export class RequestsPage implements OnInit, OnDestroy {
         matchesSearch('delegation', q)
       );
     });
+
+    this.filteredSettlements = [
+      ...this.filteredAdvances.map((advance) => ({
+        kind: 'ADVANCE' as const,
+        advance,
+        sortDate: String(advance.payoutDate || '').substring(0, 10),
+        sortNum: String(advance.advanceNumber || '')
+      })),
+      ...this.filteredDelegations.map((delegation) => ({
+        kind: 'DELEGATION' as const,
+        delegation,
+        sortDate: String(delegation.receivedDate || '').substring(0, 10),
+        sortNum: String(delegation.sequenceNumber || '')
+      }))
+    ].sort((a, b) => {
+      const dateCmp = b.sortDate.localeCompare(a.sortDate);
+      if (dateCmp !== 0) return dateCmp;
+      return b.sortNum.localeCompare(a.sortNum, 'pl', { numeric: true });
+    });
+  }
+
+  public trackBySettlement(_: number, entry: { kind: string; advance?: AdvanceRecord; delegation?: DelegationRecord }): string {
+    return `${entry.kind}:${entry.kind === 'ADVANCE' ? entry.advance?.id : entry.delegation?.id}`;
   }
 
   public get statusFilterText(): string {
@@ -308,9 +412,7 @@ export class RequestsPage implements OnInit, OnDestroy {
   ) {}
 
   public async ngOnInit(): Promise<void> {
-    if (this.route.snapshot.queryParams['view'] === 'settlements') {
-      this.activeView = 'ADVANCES';
-    }
+    this.applySettlementQueryParams();
     this.actionSummarySub = this.requestsService.actionRequiredSummary$.subscribe((summary) => {
       this.pendingReviewCount = summary.totalCount;
     });
@@ -321,13 +423,75 @@ export class RequestsPage implements OnInit, OnDestroy {
     if (this.actionSummarySub) {
       this.actionSummarySub.unsubscribe();
     }
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+    }
   }
 
   public async ionViewWillEnter(): Promise<void> {
-    if (this.route.snapshot.queryParams['view'] === 'settlements') {
-      this.activeView = 'ADVANCES';
-    }
+    this.applySettlementQueryParams();
     await this.loadRequests();
+  }
+
+  public setActiveView(view: 'REQUESTS' | 'ADVANCES'): void {
+    this.activeView = view;
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { view: view === 'ADVANCES' ? 'settlements' : null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true
+    });
+  }
+
+  private applySettlementQueryParams(): void {
+    const qp = this.route.snapshot.queryParams;
+    if (qp['view'] === 'settlements') {
+      this.activeView = 'ADVANCES';
+    } else if (qp['view'] === undefined && !qp['targetId']) {
+      this.activeView = 'REQUESTS';
+    }
+    const targetId = typeof qp['targetId'] === 'string' ? qp['targetId'].trim() : '';
+    if (targetId) {
+      this.activeView = 'ADVANCES';
+      this.highlightedDelegationId = targetId;
+      this.selectedSettlementStatus = 'ALL';
+      this.selectedSettlementType = 'ALL';
+      this.settlementsSearchQuery = '';
+    }
+  }
+
+  private focusHighlightedDelegationIfPending(): void {
+    const targetId = this.highlightedDelegationId;
+    if (!targetId) return;
+
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { targetId: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true
+    });
+
+    if (!this.myDelegations.some((d) => d.id === targetId)) {
+      this.highlightedDelegationId = null;
+      return;
+    }
+
+    if (this.clearHighlightTimer) {
+      clearTimeout(this.clearHighlightTimer);
+    }
+
+    setTimeout(() => {
+      const el = document.getElementById(`del-card-${targetId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 80);
+
+    this.clearHighlightTimer = setTimeout(() => {
+      if (this.highlightedDelegationId === targetId) {
+        this.highlightedDelegationId = null;
+      }
+    }, 3500);
   }
 
   public async loadRequests(): Promise<void> {
@@ -348,6 +512,9 @@ export class RequestsPage implements OnInit, OnDestroy {
             : Promise.resolve()
         ]);
         this.allRequests = loaded;
+        if (this.activeView === 'ADVANCES' && !this.canShowAdvancesSegment) {
+          this.activeView = 'REQUESTS';
+        }
         this.applyFilters();
         this.applySettlementFilters();
         if (this.requestsService.canActOnRequests()) {
@@ -358,6 +525,7 @@ export class RequestsPage implements OnInit, OnDestroy {
       } finally {
         this.isLoading = false;
         this.loadPromise = null;
+        this.focusHighlightedDelegationIfPending();
       }
     })();
 
@@ -407,6 +575,7 @@ export class RequestsPage implements OnInit, OnDestroy {
   public resetFilters(): void {
     this.searchQuery = '';
     this.selectedStatus = 'ALL';
+    this.selectedType = 'ALL';
     this.applyFilters();
   }
 
@@ -415,6 +584,8 @@ export class RequestsPage implements OnInit, OnDestroy {
     this.filteredRequests = this.allRequests.filter((req) => {
       const matchesStatus =
         this.selectedStatus === 'ALL' || req.status === this.selectedStatus;
+      const matchesType =
+        this.selectedType === 'ALL' || req.requestType === this.selectedType;
 
       const matchesSearch =
         !q ||
@@ -431,7 +602,7 @@ export class RequestsPage implements OnInit, OnDestroy {
             d.explanation?.toLowerCase().includes(q)
         );
 
-      return matchesStatus && matchesSearch;
+      return matchesStatus && matchesType && matchesSearch;
     });
   }
 

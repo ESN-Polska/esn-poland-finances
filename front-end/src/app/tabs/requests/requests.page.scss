@@ -231,6 +231,12 @@
   cursor: default;
 }
 
+.requestCard.highlightedCard {
+  border-color: var(--ion-color-primary, #00aeef);
+  box-shadow: 0 0 0 3px rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.25), 0 8px 24px rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.16);
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
 .settlementKindBadge {
   font-size: 0.72rem;
   font-weight: 700;
@@ -314,6 +320,11 @@
 
 :host-context(body.dark),
 body.dark {
+  .requestCard.highlightedCard {
+    border-color: #38bdf8 !important;
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.28), 0 8px 24px rgba(56, 189, 248, 0.16);
+  }
+
   .settlementKindBadge {
     &.advance {
       background: rgba(56, 189, 248, 0.2);

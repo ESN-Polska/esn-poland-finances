@@ -185,7 +185,9 @@ export class RequestViewPage implements OnInit {
 
   public openDelegationSettlements(): void {
     if (!this.linkedDelegation) return;
-    this.router.navigate(['/t/requests'], { queryParams: { view: 'settlements' } });
+    this.router.navigate(['/t/requests'], {
+      queryParams: { view: 'settlements', targetId: this.linkedDelegation.id }
+    });
   }
 
   public async confirmDeleteDraft(): Promise<void> {

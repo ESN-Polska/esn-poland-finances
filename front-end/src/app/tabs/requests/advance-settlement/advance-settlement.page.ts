@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnDestroy, OnInit, inject } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AlertController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
@@ -21,7 +21,7 @@ import { resolveMissingDocumentEurRates } from '../../finances/utils/advance-sum
   templateUrl: './advance-settlement.page.html',
   styleUrls: ['./advance-settlement.page.scss']
 })
-export class AdvanceSettlementPage implements OnInit {
+export class AdvanceSettlementPage implements OnInit, OnDestroy {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private toastCtrl = inject(ToastController);
@@ -31,9 +31,17 @@ export class AdvanceSettlementPage implements OnInit {
   private app = inject(AppService);
   private mediaService = inject(MediaService);
 
+  private static readonly MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024;
+  private uploadTracker = this.mediaService.createSessionUploadTracker();
+  private localBlobUrls = new Map<string, string>();
+  private activeUploads = 0;
+  private loadedAdvanceId: string | null = null;
+
   public isLoading = true;
   public isSaving = false;
-  public isUploading = false;
+  public get isUploading(): boolean {
+    return this.activeUploads > 0;
+  }
   public isExportingPdf = false;
   public advance: AdvanceRecord | null = null;
 
@@ -49,8 +57,32 @@ export class AdvanceSettlementPage implements OnInit {
     return this.advance?.settlementRequest?.status || 'NONE';
   }
 
+  public get advanceCurrency(): Currency {
+    return (this.advance?.currency || 'PLN').toUpperCase() === 'EUR' ? 'EUR' : 'PLN';
+  }
+
+  public get otherCurrency(): Currency {
+    return this.advanceCurrency === 'EUR' ? 'PLN' : 'EUR';
+  }
+
+  public get hasMixedCurrencies(): boolean {
+    return this.items.some((it) => (it.currency || this.advanceCurrency).toUpperCase() !== this.advanceCurrency);
+  }
+
   public get totalSpent(): number {
-    return Math.round(this.items.reduce((sum, it) => sum + (Number(it.amount) || 0), 0) * 100) / 100;
+    return Math.round(
+      this.items
+        .filter((it) => (it.currency || this.advanceCurrency).toUpperCase() === this.advanceCurrency)
+        .reduce((sum, it) => sum + (Number(it.amount) || 0), 0) * 100
+    ) / 100;
+  }
+
+  public get otherCurrencySpent(): number {
+    return Math.round(
+      this.items
+        .filter((it) => (it.currency || this.advanceCurrency).toUpperCase() !== this.advanceCurrency)
+        .reduce((sum, it) => sum + (Number(it.amount) || 0), 0) * 100
+    ) / 100;
   }
 
   public get diffAmount(): number {
@@ -108,12 +140,45 @@ export class AdvanceSettlementPage implements OnInit {
   }
 
   async ngOnInit(): Promise<void> {
+    if (this.app.currentUser?.isGuest) {
+      this.router.navigate(['/t/requests'], { replaceUrl: true });
+      return;
+    }
     const id = this.route.snapshot.paramMap.get('id');
     if (!id) {
       this.router.navigate(['/t/requests'], { replaceUrl: true });
       return;
     }
+    this.loadedAdvanceId = id;
     await this.loadAdvance(id);
+  }
+
+  async ionViewWillEnter(): Promise<void> {
+    if (this.app.currentUser?.isGuest) {
+      this.router.navigate(['/t/requests'], { replaceUrl: true });
+      return;
+    }
+    const id = this.route.snapshot.paramMap.get('id');
+    if (id && id !== this.loadedAdvanceId) {
+      this.loadedAdvanceId = id;
+      this.clearLocalBlobUrls();
+      this.uploadTracker.cleanupAll();
+      await this.loadAdvance(id);
+    }
+  }
+
+  ngOnDestroy(): void {
+    this.clearLocalBlobUrls();
+    this.uploadTracker.destroy();
+  }
+
+  private clearLocalBlobUrls(): void {
+    for (const url of this.localBlobUrls.values()) {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {}
+    }
+    this.localBlobUrls.clear();
   }
 
   private async loadAdvance(id: string): Promise<void> {
@@ -162,6 +227,17 @@ export class AdvanceSettlementPage implements OnInit {
 
   public removeItem(index: number): void {
     if (!this.canEdit) return;
+    const removed = this.items[index];
+    for (const att of removed?.attachments || []) {
+      if (att.s3Key) {
+        this.uploadTracker.release(att.s3Key);
+        const blobUrl = this.localBlobUrls.get(att.s3Key);
+        if (blobUrl) {
+          URL.revokeObjectURL(blobUrl);
+          this.localBlobUrls.delete(att.s3Key);
+        }
+      }
+    }
     this.items.splice(index, 1);
   }
 
@@ -169,9 +245,17 @@ export class AdvanceSettlementPage implements OnInit {
     const file: File | undefined = event?.target?.files?.[0];
     if (event?.target) event.target.value = '';
     if (!file || !this.canEdit) return;
-    this.isUploading = true;
+    if (file.size > AdvanceSettlementPage.MAX_FILE_SIZE_BYTES) {
+      await this.showToast('COMMON.FILE_TOO_LARGE', 'warning');
+      return;
+    }
+    this.activeUploads++;
     try {
       const res = await this.mediaService.uploadDocument(file);
+      if (res.s3Key) {
+        this.uploadTracker.track(res.s3Key);
+        this.localBlobUrls.set(res.s3Key, URL.createObjectURL(file));
+      }
       item.attachments = [
         ...(item.attachments || []),
         {
@@ -186,12 +270,21 @@ export class AdvanceSettlementPage implements OnInit {
     } catch (err: any) {
       await this.showToast(err?.message || 'COMMON.UPLOAD_ERROR', 'danger');
     } finally {
-      this.isUploading = false;
+      this.activeUploads = Math.max(0, this.activeUploads - 1);
     }
   }
 
   public removeItemAttachment(item: AdvanceSettlementExpenseItem, attIndex: number): void {
     if (!this.canEdit) return;
+    const att = item.attachments[attIndex];
+    if (att?.s3Key) {
+      this.uploadTracker.release(att.s3Key);
+      const blobUrl = this.localBlobUrls.get(att.s3Key);
+      if (blobUrl) {
+        URL.revokeObjectURL(blobUrl);
+        this.localBlobUrls.delete(att.s3Key);
+      }
+    }
     item.attachments.splice(attIndex, 1);
   }
 
@@ -199,10 +292,18 @@ export class AdvanceSettlementPage implements OnInit {
     const files: FileList | undefined = event?.target?.files;
     if (event?.target) event.target.value = '';
     if (!files?.length || !this.canEdit) return;
-    this.isUploading = true;
+    this.activeUploads++;
     try {
       for (const file of Array.from(files)) {
+        if (file.size > AdvanceSettlementPage.MAX_FILE_SIZE_BYTES) {
+          await this.showToast('COMMON.FILE_TOO_LARGE', 'warning');
+          continue;
+        }
         const res = await this.mediaService.uploadDocument(file);
+        if (res.s3Key) {
+          this.uploadTracker.track(res.s3Key);
+          this.localBlobUrls.set(res.s3Key, URL.createObjectURL(file));
+        }
         this.returnConfirmationAttachments.push({
           fileId: res.id || `file_${Date.now()}`,
           fileName: file.name,
@@ -215,17 +316,31 @@ export class AdvanceSettlementPage implements OnInit {
     } catch (err: any) {
       await this.showToast(err?.message || 'COMMON.UPLOAD_ERROR', 'danger');
     } finally {
-      this.isUploading = false;
+      this.activeUploads = Math.max(0, this.activeUploads - 1);
     }
   }
 
   public removeReturnAttachment(index: number): void {
     if (!this.canEdit) return;
+    const att = this.returnConfirmationAttachments[index];
+    if (att?.s3Key) {
+      this.uploadTracker.release(att.s3Key);
+      const blobUrl = this.localBlobUrls.get(att.s3Key);
+      if (blobUrl) {
+        URL.revokeObjectURL(blobUrl);
+        this.localBlobUrls.delete(att.s3Key);
+      }
+    }
     this.returnConfirmationAttachments.splice(index, 1);
   }
 
   public async openAttachment(att: DocumentAttachmentItem): Promise<void> {
     if (!this.advance?.id) return;
+    const localUrl = att?.s3Key ? this.localBlobUrls.get(att.s3Key) : undefined;
+    if (localUrl) {
+      window.open(localUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
     await this.mediaService.openProtectedAttachment(att as any, {
       contextType: 'subledger',
       contextId: this.advance.id
@@ -301,6 +416,12 @@ export class AdvanceSettlementPage implements OnInit {
         }))
       });
       this.advance = updated;
+      const savedKeys = [
+        ...this.items.flatMap((it) => (it.attachments || []).map((a) => a.s3Key)),
+        ...this.returnConfirmationAttachments.map((a) => a.s3Key)
+      ];
+      this.uploadTracker.markSaved(savedKeys);
+      this.clearLocalBlobUrls();
       await this.showToast(
         mode === 'SUBMITTED'
           ? 'REQUESTS.ADVANCE_SETTLEMENT.SUBMIT_SUCCESS'
