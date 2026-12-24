@@ -349,7 +349,7 @@
                 <span *ngIf="!del.expensesBudgetCode" class="mutedDash">—</span>
               </td>
               <td style="white-space: nowrap">
-                <div class="dateMain">{{ (del.receivedDate || del.startDate) | appDate }}</div>
+                <div class="dateMain">{{ del.receivedDate | appDate }}</div>
                 <div class="dateSub" *ngIf="del.settledDate">
                   {{ 'FINANCES.DELEGATIONS.SETTLED_SHORT' | translate }}: {{ del.settledDate | appDate }}
                 </div>
@@ -420,6 +420,9 @@
                     <span>
                       {{ 'FINANCES.DELEGATIONS.ADVANCE_LINK_PREFIX' | translate }} {{ del.linkedAdvanceSummary?.advanceNumber || (del.linkedAdvanceId | slice:0:8) }}
                     </span>
+                    <span class="pillAmt" *ngIf="shouldShowLinkedAdvanceAmount(del)">
+                      {{ getLinkedAdvanceAmount(del) | financeNumber:{ currency: 'PLN' } }}
+                    </span>
                   </button>
                   <button
                     *ngIf="del.payoutTxId"
@@ -429,9 +432,12 @@
                     [title]="getLinkedTransaction(del.payoutTxId, del.payoutTxSummary)?.transferTitle || del.payoutTxId"
                   >
                     <ion-icon name="swap-horizontal-outline"></ion-icon>
-                    <span *ngIf="getLinkedTransaction(del.payoutTxId, del.payoutTxSummary) as ltx; else rawTxIdTpl">
-                      {{ ltx.bookingDate | appDate }}<ng-container *ngIf="shouldShowLinkedTxAmount(del, ltx)"> ({{ ltx.amount | financeNumber:{ currency: ltx.currency || 'PLN' } }})</ng-container>
-                    </span>
+                    <ng-container *ngIf="getLinkedTransaction(del.payoutTxId, del.payoutTxSummary) as ltx; else rawTxIdTpl">
+                      <span>{{ ltx.bookingDate | appDate }}</span>
+                      <span class="pillAmt" *ngIf="shouldShowLinkedTxAmount(del, ltx)">
+                        {{ getLinkedTxDisplayAmount(ltx) | financeNumber:{ currency: ltx.currency || 'PLN' } }}
+                      </span>
+                    </ng-container>
                     <ng-template #rawTxIdTpl>{{ del.payoutTxId | slice:0:12 }}...</ng-template>
                   </button>
                 </div>

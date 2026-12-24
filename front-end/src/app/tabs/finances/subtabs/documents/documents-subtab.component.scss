@@ -759,6 +759,16 @@
       font-family: monospace;
       font-weight: 700;
     }
+
+    .pillAmt {
+      font-size: 0.71rem;
+      font-weight: 600;
+      opacity: 0.85;
+      font-variant-numeric: tabular-nums;
+      padding-left: 5px;
+      border-left: 1px solid currentColor;
+      white-space: nowrap;
+    }
   }
   &.delegation {
     background: rgba(14, 165, 233, 0.14);

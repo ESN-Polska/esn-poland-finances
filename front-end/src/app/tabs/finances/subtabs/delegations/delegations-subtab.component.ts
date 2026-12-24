@@ -257,8 +257,8 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
       ]);
       if (seq !== this.loadSeq) return;
       this.delegations = (delegations || []).sort((a, b) => {
-        const dateA = a.receivedDate || a.startDate || '';
-        const dateB = b.receivedDate || b.startDate || '';
+        const dateA = a.receivedDate || '';
+        const dateB = b.receivedDate || '';
         const dateCmp = dateB.localeCompare(dateA);
         if (dateCmp !== 0) return dateCmp;
         return (b.sequenceNumber || '').localeCompare(a.sequenceNumber || '', 'pl', { numeric: true });
@@ -404,7 +404,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
       if (this.txFilter === 'LINKED' && !d.payoutTxId && !(d.paymentOrigin === 'ADVANCE' && d.linkedAdvanceId)) return false;
       if (this.txFilter === 'UNLINKED' && (Boolean(d.payoutTxId) || (d.paymentOrigin === 'ADVANCE' && Boolean(d.linkedAdvanceId)))) return false;
 
-      const dDate = (d.receivedDate || d.startDate || '').substring(0, 10);
+      const dDate = (d.receivedDate || '').substring(0, 10);
       if (from && (!dDate || dDate < from)) return false;
       if (to && (!dDate || dDate > to)) return false;
       const totalAmount = (Number(d.costsAmount) || 0) + (Number(d.diemAmount) || 0);
@@ -434,8 +434,8 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     });
     const mult = this.sortOrder === 'asc' ? 1 : -1;
     return list.sort((a, b) => {
-      const dateA = a.receivedDate || a.startDate || '';
-      const dateB = b.receivedDate || b.startDate || '';
+      const dateA = a.receivedDate || '';
+      const dateB = b.receivedDate || '';
       const dateCmp = dateA.localeCompare(dateB) * mult;
       if (dateCmp !== 0) return dateCmp;
       return (a.sequenceNumber || '').localeCompare(b.sequenceNumber || '', 'pl', { numeric: true }) * mult;
@@ -639,14 +639,31 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     return this.transactions.find((t) => t.id === txId);
   }
 
+  shouldShowLinkedAdvanceAmount(del: DelegationRecord): boolean {
+    const advAmt = Number(del.linkedAdvanceAmount) || 0;
+    if (advAmt <= 0.005) return false;
+    if (del.payoutTxId) return true;
+    const delTotal = Number(del.totalSettledAmount || del.requestedTotalAmount) || 0;
+    return Math.abs(advAmt - delTotal) > 0.01;
+  }
+
+  getLinkedAdvanceAmount(del: DelegationRecord): number {
+    return Number(del.linkedAdvanceAmount) || 0;
+  }
+
   shouldShowLinkedTxAmount(
     del: DelegationRecord,
     ltx: SubledgerLinkedTxSummary | BankTransactionRecord
   ): boolean {
+    if (del.paymentOrigin === 'ADVANCE' && del.linkedAdvanceId) return true;
     const curr = (ltx.currency || 'PLN').toUpperCase();
     if (curr !== 'PLN') return true;
     const delTotal = Number(del.totalSettledAmount || del.requestedTotalAmount) || 0;
     return Math.abs(Math.abs(Number(ltx.amount) || 0) - delTotal) > 0.01;
+  }
+
+  getLinkedTxDisplayAmount(ltx: SubledgerLinkedTxSummary | BankTransactionRecord): number {
+    return Math.abs(Number(ltx.amount) || 0);
   }
 
   async jumpToTransaction(txId: string, event?: Event): Promise<void> {
@@ -711,12 +728,10 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
       const items: { label: string; sub?: string }[] = [];
       if (d.paymentOrigin === 'ADVANCE' && d.linkedAdvanceId) {
         const advNum = d.linkedAdvanceSummary?.advanceNumber || d.linkedAdvanceId.slice(0, 8);
-        const allocAmt = Number(d.linkedAdvanceAmount) || 0;
-        const totalAmt = Number(d.totalSettledAmount || d.requestedTotalAmount) || 0;
-        const showSub = allocAmt > 0 && Math.abs(allocAmt - totalAmt) > 0.01;
+        const showSub = this.shouldShowLinkedAdvanceAmount(d);
         items.push({
           label: `${advPrefix} ${advNum}`,
-          sub: showSub ? formatExportAmount(allocAmt, 'PLN', numberLocale, numberFormatMode) : undefined
+          sub: showSub ? formatExportAmount(this.getLinkedAdvanceAmount(d), 'PLN', numberLocale, numberFormatMode) : undefined
         });
       }
       if (d.payoutTxId) {
@@ -728,7 +743,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
           label: txLabel,
           sub:
             showSub && ltx
-              ? formatExportAmount(Number(ltx.amount) || 0, (ltx.currency || 'PLN').toUpperCase(), numberLocale, numberFormatMode)
+              ? formatExportAmount(this.getLinkedTxDisplayAmount(ltx), (ltx.currency || 'PLN').toUpperCase(), numberLocale, numberFormatMode)
               : undefined
         });
       }
@@ -755,7 +770,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
       columns: [
         { header: this.translate.instant('COMMON.NUMBER'), value: (d: DelegationRecord) => d.sequenceNumber || '' },
         { header: this.translate.instant('FINANCES.DELEGATIONS.COL_CODE'), value: (d: DelegationRecord) => d.expensesBudgetCode || d.budgetCode || '' },
-        { header: this.translate.instant('COMMON.DATES'), value: (d: DelegationRecord) => `${(d.startDate || '').substring(0, 10)} - ${(d.endDate || d.receivedDate || '').substring(0, 10)}` },
+        { header: this.translate.instant('COMMON.DATES'), value: (d: DelegationRecord) => d.endDate ? `${(d.receivedDate || '').substring(0, 10)} - ${d.endDate.substring(0, 10)}` : (d.receivedDate || '').substring(0, 10) },
         { header: this.translate.instant('FINANCES.DELEGATIONS.COL_ATTENDEE'), value: (d: DelegationRecord) => d.recipientName || '' },
         { header: this.translate.instant('FINANCES.DELEGATIONS.FIELD_PURPOSE'), value: (d: DelegationRecord) => formatDelegationPurpose(d) },
         { header: this.translate.instant('FINANCES.DELEGATIONS.COL_COSTS'), value: (d: DelegationRecord) => Number(d.costsAmount) || 0, currency: 'PLN', isNumeric: true },
@@ -854,8 +869,8 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
   onDesktopDelegationSaved(saved: DelegationRecord): void {
     const without = this.delegations.filter((x) => x.id !== saved.id);
     this.delegations = [saved, ...without].sort((a, b) => {
-      const dateA = a.receivedDate || a.startDate || '';
-      const dateB = b.receivedDate || b.startDate || '';
+      const dateA = a.receivedDate || '';
+      const dateB = b.receivedDate || '';
       const dateCmp = dateB.localeCompare(dateA);
       if (dateCmp !== 0) return dateCmp;
       return (b.sequenceNumber || '').localeCompare(a.sequenceNumber || '', 'pl', { numeric: true });

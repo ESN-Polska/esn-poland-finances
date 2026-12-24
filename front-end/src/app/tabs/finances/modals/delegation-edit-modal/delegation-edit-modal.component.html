@@ -193,10 +193,15 @@
           <label class="fieldLabel">{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.SOURCE_REQUEST' | translate }}</label>
           <div class="sourceReqControl" [class.linked]="!!sourceRequestId" [class.disabled]="!canEdit">
             <ng-container *ngIf="sourceRequestId; else noDelSourceReqTpl">
-              <span class="sourceReqBadge">
+              <button
+                type="button"
+                class="sourceReqBadge sourceReqBadgeBtn"
+                (click)="openSourceRequest()"
+                [title]="'REQUESTS.ADVANCE_SETTLEMENT.OPEN_REQUEST_BTN' | translate:{ id: sourceRequestId }"
+              >
                 <ion-icon name="link-outline"></ion-icon>
                 <span>{{ sourceRequestId }}</span>
-              </span>
+              </button>
               <div class="sourceReqActions" *ngIf="canEdit">
                 <button
                   type="button"
@@ -469,7 +474,7 @@
 
     <!-- 6. Attachment PDF & Notes -->
     <div class="formSection">
-      <h4 class="sectionHeading">{{ 'FINANCES.DOCUMENTS.SECTION_ATTACHMENTS' | translate }}</h4>
+      <h4 class="sectionHeading">{{ 'FINANCES.DELEGATIONS.MODAL_DOCUMENT_SECTION' | translate }}</h4>
 
       <div class="uploadActionRow" *ngIf="canEdit">
         <input

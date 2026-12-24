@@ -609,8 +609,8 @@
                     <ion-icon name="wallet-outline"></ion-icon>
                     <span>{{ 'COMMON.ADVANCE' | translate }}</span>
                     <span *ngIf="getAdvanceNumber(advId) as advNum" class="advNumInline">{{ advNum }}</span>
-                    <span *ngIf="shouldShowLinkedAdvanceAmount(doc)" class="advNumInline">
-                      ({{ doc.linkedAdvanceAmount | number:'1.2-2' }} {{ doc.currency || 'PLN' }})
+                    <span *ngIf="shouldShowLinkedAdvanceAmount(doc)" class="pillAmt">
+                      {{ doc.linkedAdvanceAmount | financeNumber:{ currency: doc.currency || 'PLN' } }}
                     </span>
                   </button>
 

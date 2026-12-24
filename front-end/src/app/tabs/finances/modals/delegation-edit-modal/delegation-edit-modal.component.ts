@@ -1,4 +1,5 @@
 import { Component, DestroyRef, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { Router } from '@angular/router';
 import { AlertController, ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { AdvanceRecord, DelegationPaymentOrigin, DelegationRecord } from '@models/subledgers.model';
@@ -7,6 +8,7 @@ import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { FinancesService } from '../../../../services/finances.service';
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { RequestsService } from '../../../../services/requests.service';
+import { buildRequestRouteCommands } from '../../../requests/utils/request-route.util';
 import { MediaService } from '../../../../common/media.service';
 import { parseLocaleNumber } from '../../../../utils/number-utils';
 import {
@@ -74,6 +76,7 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
   private financesService = inject(FinancesService);
   private navService = inject(FinancesNavigationService);
   private requestsService = inject(RequestsService);
+  private router = inject(Router);
   private mediaService = inject(MediaService);
   private translate = inject(TranslateService);
   private uploadTracker = this.mediaService.createSessionUploadTracker();
@@ -194,7 +197,7 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
       this.sequenceNumber = this.delegation.sequenceNumber || '';
       this.expensesBudgetCode = this.delegation.expensesBudgetCode || '';
       this.diemsBudgetCode = this.delegation.diemsBudgetCode || '';
-      this.receivedDate = (this.delegation.receivedDate || this.delegation.startDate || '').substring(0, 10);
+      this.receivedDate = (this.delegation.receivedDate || '').substring(0, 10);
       this.settledDate = (this.delegation.settledDate || '').substring(0, 10);
       this.recipientName = this.delegation.recipientName || '';
       this.recipientRole = this.delegation.recipientRole || '';
@@ -675,7 +678,7 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
         documentNumber: this.sequenceNumber.trim(),
         documentLabel: labelParts.join(' • ') || this.translate.instant('FINANCES.DELEGATIONS.LINK_TX_TITLE'),
         documentGrossAmount: this.totalAmount,
-        remainingToPay: this.totalAmount,
+        remainingToPay: this.remainingBankPayableAmount,
         documentCurrency: 'PLN',
         partyName: this.recipientName.trim(),
         initialDirectionFilter: 'OUTFLOW',
@@ -820,7 +823,6 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
         expensesBudgetCode: expCode,
         diemsBudgetCode: (this.diemsBudgetCode || '').trim(),
         receivedDate: this.receivedDate || undefined,
-        startDate: this.delegation?.startDate || this.receivedDate || undefined,
         settledDate: this.settledDate || undefined,
         recipientName: name,
         recipientRole: (this.recipientRole || '').trim(),
@@ -934,7 +936,8 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
               if (!req) return;
               this.sourceRequestId = req.requestId;
               this.recipientUserId = req.userId || '';
-              if (req.userEmail) this.recipientEmail = req.userEmail.toLowerCase();
+              const resolvedEmail = (req.userNotificationEmail || req.userEmail || '').trim().toLowerCase();
+              if (resolvedEmail) this.recipientEmail = resolvedEmail;
               if (!this.recipientName.trim() && (req.accountHolderName || req.userDisplayName)) {
                 this.recipientName = req.accountHolderName || req.userDisplayName;
               }
@@ -969,6 +972,20 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
 
   public clearSourceRequest(): void {
     this.sourceRequestId = '';
+    this.recipientUserId = '';
+  }
+
+  public async openSourceRequest(): Promise<void> {
+    const reqId = (this.sourceRequestId || '').trim();
+    if (!reqId) return;
+    if (this.embeddedMode) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this);
+      if (!canContinue) return;
+    } else {
+      await this.modalCtrl.dismiss(null, 'cancel');
+    }
+    const mode = this.requestsService.canManageRequests() ? 'review' : 'view';
+    this.router.navigate(buildRequestRouteCommands(mode, reqId));
   }
 
   public dismiss(): void {
