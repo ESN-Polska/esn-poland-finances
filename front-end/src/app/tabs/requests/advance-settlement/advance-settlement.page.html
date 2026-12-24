@@ -252,6 +252,7 @@
             <span class="returnTitleValue">{{ advance.settlementRequest?.returnTransferTitle }}</span>
           </div>
           <button
+            *ngIf="!advance.isSettled"
             type="button"
             class="copyTitleBtn"
             [class.copied]="copiedReturnTitle"

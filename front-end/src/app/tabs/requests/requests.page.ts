@@ -399,7 +399,10 @@ export class RequestsPage implements OnInit, OnDestroy {
   }
 
   public hasLinkedAdvance(del: DelegationRecord): boolean {
-    return Boolean(del.linkedAdvanceId && (del.paymentOrigin === 'ADVANCE' || !del.paymentOrigin || del.linkedAdvanceSummary));
+    return Boolean(
+      del.paymentOrigin === 'ADVANCE' &&
+        (del.linkedAdvanceId || del.linkedAdvanceSummary?.advanceNumber)
+    );
   }
 
   public getLinkedAdvanceLabel(del: DelegationRecord): string {
