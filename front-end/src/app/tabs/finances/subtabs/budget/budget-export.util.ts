@@ -1449,6 +1449,8 @@ export function escapeCssString(raw: string): string {
   return String(raw || '')
     .replace(/\\/g, '\\\\')
     .replace(/"/g, '\\"')
+    .replace(/</g, '\\00003c')
+    .replace(/>/g, '\\00003e')
     .replace(/[\r\n]+/g, ' ');
 }
 

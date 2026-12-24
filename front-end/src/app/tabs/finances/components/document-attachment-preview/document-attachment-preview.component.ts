@@ -114,6 +114,12 @@ export class DocumentAttachmentPreviewComponent implements AfterViewInit, OnChan
     const type = this.resolvedContextType;
     const id = this.resolvedContextId;
     if (!type && !id) return undefined;
+    if (
+      (type === 'subledger' || type === 'document' || type === 'fiscal' || type === 'document_inbox' || type === 'request') &&
+      !id
+    ) {
+      return undefined;
+    }
     return { contextType: type, contextId: id };
   }
 
