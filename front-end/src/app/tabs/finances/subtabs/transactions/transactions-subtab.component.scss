@@ -644,6 +644,16 @@
         color: #ffffff;
       }
     }
+
+    &.grantPill {
+      background: rgba(16, 185, 129, 0.14);
+      color: #059669;
+
+      &:hover {
+        background: #059669;
+        color: #ffffff;
+      }
+    }
   }
 }
 
@@ -847,6 +857,11 @@ body.dark {
     &.txPill {
       background: rgba(129, 140, 248, 0.2);
       color: #a5b4fc;
+    }
+
+    &.grantPill {
+      background: rgba(16, 185, 129, 0.2);
+      color: #34d399;
     }
   }
 

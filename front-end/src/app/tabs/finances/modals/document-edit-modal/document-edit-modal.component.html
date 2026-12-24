@@ -1045,6 +1045,23 @@
       </ng-template>
     </div>
 
+    <!-- 5a. Parallel Grant Allocations (only for cost / commission docs) -->
+    <app-grant-allocations-section
+      *ngIf="docType !== 'REVENUE'"
+      sourceKind="DOCUMENT"
+      [docCurrency]="currency"
+      [docGrossAmount]="grossAmount"
+      [docNetAmount]="netAmount"
+      [docEurExchangeRate]="exchangeRate"
+      [docEurExchangeDate]="exchangeDate"
+      [nbpBaseDate]="saleDate || issuedOn"
+      [canEdit]="canEdit"
+      [(allocations)]="grantAllocations"
+      [(grantEurExchangeRate)]="grantEurExchangeRate"
+      [(grantEurExchangeDate)]="grantEurExchangeDate"
+      [(manualGrantEurExchangeRate)]="manualGrantEurExchangeRate"
+    ></app-grant-allocations-section>
+
     <!-- 5b. Related Documents & Corrections -->
     <div class="formSection">
       <div class="sectionHeaderRow">

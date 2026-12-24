@@ -3,6 +3,7 @@ import { Router } from '@angular/router';
 import { AlertController, ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { AdvanceRecord, DelegationPaymentOrigin, DelegationRecord } from '@models/subledgers.model';
+import { GrantCostAllocation, resolveDelegationPayoutBaseDate } from '@models/grant-execution.util';
 import { DocumentAttachmentItem, DocumentRecord } from '@models/accounting-document.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { FinancesService } from '../../../../services/finances.service';
@@ -152,6 +153,10 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
   }> = [];
 
   public delegationFormAttachment?: DocumentAttachmentItem;
+  public grantAllocations: GrantCostAllocation[] = [];
+  public grantEurExchangeRate?: number;
+  public grantEurExchangeDate?: string;
+  public manualGrantEurExchangeRate: boolean = false;
   public notes: string = '';
 
   async ngOnInit(): Promise<void> {
@@ -228,6 +233,10 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
       this.delegationFormAttachment = this.delegation.delegationFormAttachment
         ? { ...this.delegation.delegationFormAttachment }
         : undefined;
+      this.grantAllocations = (this.delegation.grantAllocations || []).map((ga) => ({ ...ga }));
+      this.grantEurExchangeRate = this.delegation.grantEurExchangeRate;
+      this.grantEurExchangeDate = this.delegation.grantEurExchangeDate;
+      this.manualGrantEurExchangeRate = Boolean(this.delegation.manualGrantEurExchangeRate);
       this.notes = this.delegation.notes || '';
     } else {
       this.isNew = true;
@@ -257,6 +266,10 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
       this.linkedTransaction = undefined;
       this.linkedDocumentItems = [];
       this.delegationFormAttachment = undefined;
+      this.grantAllocations = [];
+      this.grantEurExchangeRate = undefined;
+      this.grantEurExchangeDate = undefined;
+      this.manualGrantEurExchangeRate = false;
       this.notes = '';
     }
 
@@ -287,6 +300,13 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
       linkedAdvanceAmountInput: this.paymentOrigin === 'ADVANCE' ? (this.linkedAdvanceAmountInput || '').trim() : '',
       payoutTxId: this.payoutTxId || '',
       attachmentKey: this.delegationFormAttachment?.s3Key || this.delegationFormAttachment?.url || '',
+      grantAllocations: this.grantAllocations.map((ga) => ({
+        grantId: ga.grantId,
+        grantBudgetItemId: ga.grantBudgetItemId,
+        fg: Number(ga.docFromGrantAmount) || 0,
+        own: Number(ga.docOwnFundsAmount) || 0
+      })),
+      grantEurExchangeRate: this.grantEurExchangeRate || null,
       notes: (this.notes || '').trim()
     });
   }
@@ -646,6 +666,17 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
     return Math.round((this.parsedCostsAmount + this.parsedDiemAmount) * 100) / 100;
   }
 
+  public get grantNbpBaseDate(): string {
+    return resolveDelegationPayoutBaseDate(
+      {
+        settledDate: this.settledDate,
+        receivedDate: this.receivedDate,
+        payoutTxSummary: this.delegation?.payoutTxSummary
+      },
+      this.linkedTransaction
+    );
+  }
+
   public get isDiemsOverridden(): boolean {
     return Boolean(
       this.budgetDefaultDiemsCode &&
@@ -846,6 +877,10 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
         linkedAdvanceAmount: this.paymentOrigin === 'ADVANCE' ? linkedAdvAmt : 0,
         payoutTxId: this.payoutTxId || '',
         delegationFormAttachment: this.delegationFormAttachment,
+        grantAllocations: this.grantAllocations,
+        grantEurExchangeRate: this.grantEurExchangeRate,
+        grantEurExchangeDate: this.grantEurExchangeDate,
+        manualGrantEurExchangeRate: this.manualGrantEurExchangeRate,
         notes: (this.notes || '').trim()
       });
 

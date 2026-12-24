@@ -677,6 +677,20 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     this.navService.jumpToBudgetLine(code, this.stateService.activeYear);
   }
 
+  async jumpToGrant(grantId: string, year?: number, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!grantId) return;
+    if (this.isDesktopWorkspaceOpen) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+      if (!canContinue) return;
+    }
+    this.navService.jumpToGrant(
+      grantId,
+      year || this.stateService.activeYear,
+      this.isDesktopWorkspaceOpen ? { openEditor: true } : undefined
+    );
+  }
+
   async jumpToSettlement(s: TransactionSettlement, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
     if (this.isDesktopWorkspaceOpen) {

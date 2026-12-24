@@ -19,6 +19,7 @@ import {
 } from '@models/accounting-document.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AdvanceRecord, DelegationRecord } from '@models/subledgers.model';
+import { GrantCostAllocation } from '@models/grant-execution.util';
 import { DocumentInboxDraftFields, DocumentInboxItem } from '@models/document-inbox.model';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import {
@@ -213,6 +214,10 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
 
   public linkedTransactions: DocumentLinkedTransaction[] = [];
   public codeAllocations: Partial<DocumentCodeAllocation>[] = [];
+  public grantAllocations: GrantCostAllocation[] = [];
+  public grantEurExchangeRate?: number;
+  public grantEurExchangeDate?: string;
+  public manualGrantEurExchangeRate: boolean = false;
 
   public ksefInvoiceType: string = '';
   public ksefCorrectedInvoiceNumbers: string[] = [];
@@ -504,6 +509,10 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
       this.notes = this.document.notes || '';
       this.workingNotes = this.document.workingNotes || '';
       this.attachments = (this.document.attachments || []).map((att) => ({ ...att }));
+      this.grantAllocations = (this.document.grantAllocations || []).map((ga) => ({ ...ga }));
+      this.grantEurExchangeRate = this.document.grantEurExchangeRate;
+      this.grantEurExchangeDate = this.document.grantEurExchangeDate;
+      this.manualGrantEurExchangeRate = Boolean(this.document.manualGrantEurExchangeRate);
       this.lastSyncedSingleAllocAmount = this.targetAllocationTotal;
     } else {
       this.isNew = true;
@@ -552,6 +561,10 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
       this.codeAllocations = [
         { code: '', allocatedGrossAmount: 0, allocatedNetAmount: 0 }
       ];
+      this.grantAllocations = [];
+      this.grantEurExchangeRate = undefined;
+      this.grantEurExchangeDate = undefined;
+      this.manualGrantEurExchangeRate = false;
       this.lastSyncedSingleAllocAmount = 0;
       this.applyDefaultEntityForDocType(this.docType);
     }
@@ -605,6 +618,13 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
           gross: Number(a.allocatedGrossAmount) || 0,
           net: Number(a.allocatedNetAmount) || 0
         })),
+      grantAllocations: this.grantAllocations.map((ga) => ({
+        grantId: ga.grantId,
+        grantBudgetItemId: ga.grantBudgetItemId,
+        fg: Number(ga.docFromGrantAmount) || 0,
+        own: Number(ga.docOwnFundsAmount) || 0
+      })),
+      grantEurExchangeRate: this.grantEurExchangeRate || null,
       attachments: this.attachments.map((att) => att.fileId || att.s3Key || att.fileName),
       notes: this.notes.trim(),
       workingNotes: this.workingNotes.trim(),
@@ -2906,6 +2926,11 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
           description: a.description
         };
       });
+
+    docData.grantAllocations = this.docType === 'REVENUE' ? [] : this.grantAllocations;
+    docData.grantEurExchangeRate = this.docType !== 'REVENUE' ? this.grantEurExchangeRate : undefined;
+    docData.grantEurExchangeDate = this.docType !== 'REVENUE' ? this.grantEurExchangeDate : undefined;
+    docData.manualGrantEurExchangeRate = this.docType !== 'REVENUE' ? this.manualGrantEurExchangeRate : false;
 
     docData.notes = this.notes.trim();
     docData.workingNotes = this.workingNotes.trim();

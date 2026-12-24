@@ -472,6 +472,20 @@
       </div>
     </div>
 
+    <!-- 5b. Parallel Grant Allocations -->
+    <app-grant-allocations-section
+      sourceKind="DELEGATION"
+      docCurrency="PLN"
+      [docGrossAmount]="totalAmount"
+      [docNetAmount]="totalAmount"
+      [nbpBaseDate]="grantNbpBaseDate"
+      [canEdit]="canEdit"
+      [(allocations)]="grantAllocations"
+      [(grantEurExchangeRate)]="grantEurExchangeRate"
+      [(grantEurExchangeDate)]="grantEurExchangeDate"
+      [(manualGrantEurExchangeRate)]="manualGrantEurExchangeRate"
+    ></app-grant-allocations-section>
+
     <!-- 6. Attachment PDF & Notes -->
     <div class="formSection">
       <h4 class="sectionHeading">{{ 'FINANCES.DELEGATIONS.MODAL_DOCUMENT_SECTION' | translate }}</h4>

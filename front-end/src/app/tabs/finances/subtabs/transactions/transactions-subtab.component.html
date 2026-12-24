@@ -412,9 +412,24 @@
                 </div>
 
                 <!-- Case 4: Unassigned -->
-                <span class="unassignedBadge" *ngIf="!tx.settlements?.length && !tx.directBudgetCode && !tx.directCodeSplits?.length">
+                <span class="unassignedBadge" *ngIf="!tx.settlements?.length && !tx.directBudgetCode && !tx.directCodeSplits?.length && !tx.linkedGrantSummaries?.length">
                   {{ 'FINANCES.TRANSACTIONS.UNASSIGNED' | translate }}
                 </span>
+
+                <!-- Parallel Grant Payout Badges -->
+                <div *ngIf="tx.linkedGrantSummaries?.length" class="settlementsBadgeGroup" style="margin-top: 4px;">
+                  <button
+                    *ngFor="let g of tx.linkedGrantSummaries"
+                    type="button"
+                    class="linkedPillBtn grantPill"
+                    (click)="jumpToGrant(g.grantId, g.year, $event)"
+                    [title]="g.grantCode + ' — ' + g.grantName"
+                  >
+                    <ion-icon name="bookmarks-outline"></ion-icon>
+                    <span class="pillText">{{ 'FINANCES.GRANTS.GRANT_BADGE_PREFIX' | translate }}: {{ g.grantCode }}</span>
+                    <span class="pillAmt">{{ g.amount | number:'1.2-2' }} {{ g.grantCurrency }}</span>
+                  </button>
+                </div>
               </td>
 
               <!-- Status -->
