@@ -1,0 +1,635 @@
+<app-finances-drawer-shell
+  *ngIf="embeddedMode; else standardModalTpl"
+  [title]="(isNew ? 'FINANCES.GRANTS.MODAL_ADD_TITLE' : 'FINANCES.GRANTS.MODAL_EDIT_TITLE') | translate"
+  [badge]="!isNew && code ? code : ''"
+  [isDirty]="hasUnsavedChanges()"
+  [showPaneSwitch]="allAttachments.length > 0"
+  [leftPaneMode]="leftPaneMode"
+  [showNavigation]="!isNew"
+  [hasPrev]="hasPrevGrant"
+  [hasNext]="hasNextGrant"
+  [canEdit]="canEdit"
+  [isSaving]="saving"
+  [saveLabel]="(isNew ? 'COMMON.ADD' : 'COMMON.SAVE') | translate"
+  (leftPaneModeChange)="leftPaneModeChange.emit($event)"
+  (navigate)="navigateGrant.emit($event)"
+  (closeClicked)="dismiss()"
+  (saveClicked)="save()"
+>
+  <ion-button
+    *ngIf="!isNew"
+    drawer-footer-actions
+    fill="outline"
+    size="small"
+    color="medium"
+    [disabled]="exportingPdf"
+    (click)="exportSummaryPdf()"
+    [title]="'FINANCES.GRANTS.EXPORT_SINGLE_PDF_TITLE' | translate"
+  >
+    <ion-icon slot="start" name="print-outline"></ion-icon>
+    {{ 'FINANCES.GRANTS.EXPORT_SINGLE_PDF_BTN' | translate }}
+  </ion-button>
+  <ng-container *ngTemplateOutlet="grantFormBodyTpl"></ng-container>
+</app-finances-drawer-shell>
+
+<ng-template #standardModalTpl>
+  <ion-header>
+    <ion-toolbar color="ideaToolbar">
+      <ion-title>
+        {{ (isNew ? 'FINANCES.GRANTS.MODAL_ADD_TITLE' : 'FINANCES.GRANTS.MODAL_EDIT_TITLE') | translate }}
+      </ion-title>
+      <ion-buttons slot="end">
+        <ion-button (click)="dismiss()">
+          <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+        </ion-button>
+      </ion-buttons>
+    </ion-toolbar>
+  </ion-header>
+
+  <ion-content class="modalContent">
+    <ng-container *ngTemplateOutlet="grantFormBodyTpl"></ng-container>
+  </ion-content>
+
+  <ion-footer>
+    <ion-toolbar>
+      <div class="modalFooterActions">
+        <ion-button
+          *ngIf="!isNew"
+          fill="outline"
+          color="medium"
+          [disabled]="exportingPdf"
+          (click)="exportSummaryPdf()"
+          [title]="'FINANCES.GRANTS.EXPORT_SINGLE_PDF_TITLE' | translate"
+        >
+          <ion-icon slot="start" name="print-outline"></ion-icon>
+          {{ 'FINANCES.GRANTS.EXPORT_SINGLE_PDF_BTN' | translate }}
+        </ion-button>
+        <ion-button fill="clear" color="medium" (click)="dismiss()">
+          {{ 'COMMON.CANCEL' | translate }}
+        </ion-button>
+        <ion-button fill="solid" color="primary" [disabled]="!canEdit || saving" (click)="save()">
+          <ion-icon slot="start" name="save-outline"></ion-icon>
+          {{ (isNew ? 'COMMON.ADD' : 'COMMON.SAVE') | translate }}
+        </ion-button>
+      </div>
+    </ion-toolbar>
+  </ion-footer>
+</ng-template>
+
+<ng-template #grantFormBodyTpl>
+  <div class="formContainer">
+    <!-- Settled Lock Notice -->
+    <div class="settledBanner" *ngIf="isSettled">
+      <ion-icon name="lock-closed-outline"></ion-icon>
+      <span>{{ 'FINANCES.GRANTS.SETTLED_LOCK_NOTICE' | translate }}</span>
+    </div>
+
+    <!-- 1. Basic Info & Settings -->
+    <div class="formSection">
+      <h4 class="sectionHeading">{{ 'FINANCES.GRANTS.MODAL_BASIC_SECTION' | translate }}</h4>
+
+      <div class="inputGridWideLeft">
+        <div class="inputField">
+          <label class="fieldLabel" for="grantName">{{ 'FINANCES.GRANTS.FIELD_NAME' | translate }} *</label>
+          <input
+            id="grantName"
+            type="text"
+            class="stdInput"
+            [(ngModel)]="name"
+            [disabled]="!isFieldsEditable"
+            [placeholder]="'FINANCES.GRANTS.NAME_PH' | translate"
+          />
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel" for="grantCode">{{ 'FINANCES.GRANTS.FIELD_CODE' | translate }} *</label>
+          <input
+            id="grantCode"
+            type="text"
+            class="stdInput codeInput"
+            [(ngModel)]="code"
+            [disabled]="!isFieldsEditable"
+            [placeholder]="'FINANCES.GRANTS.CODE_PH' | translate"
+          />
+        </div>
+      </div>
+
+      <div class="inputGrid2">
+        <div class="inputField">
+          <label class="fieldLabel" for="grantorInput">{{ 'FINANCES.GRANTS.FIELD_GRANTOR' | translate }}</label>
+          <input
+            id="grantorInput"
+            type="text"
+            class="stdInput"
+            [(ngModel)]="grantor"
+            [disabled]="!isFieldsEditable"
+            [placeholder]="'FINANCES.GRANTS.GRANTOR_PH' | translate"
+          />
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel" for="grantAgreement">{{ 'FINANCES.GRANTS.FIELD_AGREEMENT' | translate }}</label>
+          <input
+            id="grantAgreement"
+            type="text"
+            class="stdInput"
+            [(ngModel)]="agreementNumber"
+            [disabled]="!isFieldsEditable"
+            [placeholder]="'FINANCES.GRANTS.AGREEMENT_PH' | translate"
+          />
+        </div>
+      </div>
+
+      <div class="inputGrid4">
+        <div class="inputField">
+          <label class="fieldLabel" for="grantStartDate">{{ 'FINANCES.GRANTS.FIELD_START_DATE' | translate }} *</label>
+          <input
+            id="grantStartDate"
+            type="date"
+            class="stdInput"
+            [(ngModel)]="startDate"
+            [disabled]="!isFieldsEditable"
+          />
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel" for="grantEndDate">{{ 'FINANCES.GRANTS.FIELD_END_DATE' | translate }} *</label>
+          <input
+            id="grantEndDate"
+            type="date"
+            class="stdInput"
+            [(ngModel)]="endDate"
+            [disabled]="!isFieldsEditable"
+          />
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel" for="grantCurrency">{{ 'FINANCES.GRANTS.FIELD_CURRENCY' | translate }}</label>
+          <select
+            id="grantCurrency"
+            class="stdSelect"
+            [(ngModel)]="currency"
+            [disabled]="!isFieldsEditable"
+          >
+            <option value="PLN">PLN</option>
+            <option value="EUR">EUR</option>
+          </select>
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel" for="grantCalcMode">{{ 'FINANCES.GRANTS.FIELD_CALC_MODE' | translate }}</label>
+          <select
+            id="grantCalcMode"
+            class="stdSelect"
+            [(ngModel)]="calculationMode"
+            [disabled]="!isFieldsEditable"
+          >
+            <option value="GROSS">{{ 'FINANCES.GRANTS.BASIS_GROSS' | translate }}</option>
+            <option value="NET">{{ 'FINANCES.GRANTS.BASIS_NET' | translate }}</option>
+          </select>
+        </div>
+      </div>
+      <span class="fieldHint">{{ 'FINANCES.GRANTS.BASIS_HINT' | translate }}</span>
+
+      <!-- Settled Status Toggle -->
+      <div class="settledControlBox">
+        <label class="settledCheckboxLabel">
+          <input
+            type="checkbox"
+            [checked]="status === 'SETTLED'"
+            (change)="status = $any($event.target).checked ? 'SETTLED' : 'OPEN'; onStatusToggleChanged()"
+            [disabled]="!canEdit"
+          />
+          <span>{{ 'FINANCES.GRANTS.MARK_SETTLED_LABEL' | translate }}</span>
+        </label>
+
+        <div class="settledDateWrap" *ngIf="status === 'SETTLED'">
+          <label class="fieldLabel" for="grantSettledDate">{{ 'FINANCES.GRANTS.FIELD_SETTLED_DATE' | translate }}</label>
+          <input
+            id="grantSettledDate"
+            type="date"
+            class="stdInput compactInput"
+            [(ngModel)]="settledDate"
+            [disabled]="!canEdit"
+          />
+        </div>
+      </div>
+
+      <div class="inputField">
+        <label class="fieldLabel" for="grantDesc">{{ 'FINANCES.GRANTS.FIELD_DESCRIPTION' | translate }}</label>
+        <textarea
+          id="grantDesc"
+          class="stdTextarea"
+          [(ngModel)]="description"
+          [disabled]="!isFieldsEditable"
+          [placeholder]="'FINANCES.GRANTS.DESCRIPTION_PH' | translate"
+        ></textarea>
+      </div>
+    </div>
+
+    <!-- 2. Formal Grant Documents (Offer, Contract, Report PDFs) -->
+    <div class="formSection">
+      <h4 class="sectionHeading">{{ 'FINANCES.GRANTS.MODAL_ATTACHMENTS_SECTION' | translate }}</h4>
+
+      <div class="slotsGrid3">
+        <!-- Offer Slot -->
+        <div class="attachmentSlotCard">
+          <div class="slotHeader">
+            <span class="slotTitle">{{ 'FINANCES.GRANTS.SLOT_OFFER' | translate }}</span>
+            <label class="uploadChipBtn" *ngIf="isFieldsEditable">
+              <ion-icon name="cloud-upload-outline"></ion-icon>
+              <span>{{ 'FINANCES.GRANTS.ADD_PDF' | translate }}</span>
+              <input type="file" accept="application/pdf,.pdf" multiple hidden (change)="onSlotFileSelected('offer', $event)" />
+            </label>
+          </div>
+          <div class="slotFilesList" *ngIf="offerAttachments.length > 0; else emptyOfferTpl">
+            <div class="slotFileRow" *ngFor="let att of offerAttachments; let idx = index">
+              <button type="button" class="fileNameBtn" (click)="previewAttachment(att, $event)" [title]="att.fileName || att.name">
+                <ion-icon name="document-text-outline"></ion-icon>
+                <span>{{ att.fileName || att.name }}</span>
+              </button>
+              <a *ngIf="att.url" [href]="att.url" [appProtectedAttachment]="att" [attachmentContextType]="grant?.id ? 'subledger' : undefined" [attachmentContextId]="grant?.id" target="_blank" rel="noopener noreferrer" class="miniIconBtn" (click)="$event.stopPropagation()">
+                <ion-icon name="open-outline"></ion-icon>
+              </a>
+              <button *ngIf="isFieldsEditable" type="button" class="miniIconBtn danger" (click)="removeSlotAttachment('offer', idx)">
+                <ion-icon name="close-outline"></ion-icon>
+              </button>
+            </div>
+          </div>
+          <ng-template #emptyOfferTpl>
+            <div class="emptySlotText">{{ 'FINANCES.GRANTS.NO_FILES' | translate }}</div>
+          </ng-template>
+        </div>
+
+        <!-- Contract Slot -->
+        <div class="attachmentSlotCard">
+          <div class="slotHeader">
+            <span class="slotTitle">{{ 'FINANCES.GRANTS.SLOT_CONTRACT' | translate }}</span>
+            <label class="uploadChipBtn" *ngIf="isFieldsEditable">
+              <ion-icon name="cloud-upload-outline"></ion-icon>
+              <span>{{ 'FINANCES.GRANTS.ADD_PDF' | translate }}</span>
+              <input type="file" accept="application/pdf,.pdf" multiple hidden (change)="onSlotFileSelected('contract', $event)" />
+            </label>
+          </div>
+          <div class="slotFilesList" *ngIf="contractAttachments.length > 0; else emptyContractTpl">
+            <div class="slotFileRow" *ngFor="let att of contractAttachments; let idx = index">
+              <button type="button" class="fileNameBtn" (click)="previewAttachment(att, $event)" [title]="att.fileName || att.name">
+                <ion-icon name="document-text-outline"></ion-icon>
+                <span>{{ att.fileName || att.name }}</span>
+              </button>
+              <a *ngIf="att.url" [href]="att.url" [appProtectedAttachment]="att" [attachmentContextType]="grant?.id ? 'subledger' : undefined" [attachmentContextId]="grant?.id" target="_blank" rel="noopener noreferrer" class="miniIconBtn" (click)="$event.stopPropagation()">
+                <ion-icon name="open-outline"></ion-icon>
+              </a>
+              <button *ngIf="isFieldsEditable" type="button" class="miniIconBtn danger" (click)="removeSlotAttachment('contract', idx)">
+                <ion-icon name="close-outline"></ion-icon>
+              </button>
+            </div>
+          </div>
+          <ng-template #emptyContractTpl>
+            <div class="emptySlotText">{{ 'FINANCES.GRANTS.NO_FILES' | translate }}</div>
+          </ng-template>
+        </div>
+
+        <!-- Report Slot -->
+        <div class="attachmentSlotCard">
+          <div class="slotHeader">
+            <span class="slotTitle">{{ 'FINANCES.GRANTS.SLOT_REPORT' | translate }}</span>
+            <label class="uploadChipBtn" *ngIf="isFieldsEditable">
+              <ion-icon name="cloud-upload-outline"></ion-icon>
+              <span>{{ 'FINANCES.GRANTS.ADD_PDF' | translate }}</span>
+              <input type="file" accept="application/pdf,.pdf" multiple hidden (change)="onSlotFileSelected('report', $event)" />
+            </label>
+          </div>
+          <div class="slotFilesList" *ngIf="reportAttachments.length > 0; else emptyReportTpl">
+            <div class="slotFileRow" *ngFor="let att of reportAttachments; let idx = index">
+              <button type="button" class="fileNameBtn" (click)="previewAttachment(att, $event)" [title]="att.fileName || att.name">
+                <ion-icon name="document-text-outline"></ion-icon>
+                <span>{{ att.fileName || att.name }}</span>
+              </button>
+              <a *ngIf="att.url" [href]="att.url" [appProtectedAttachment]="att" [attachmentContextType]="grant?.id ? 'subledger' : undefined" [attachmentContextId]="grant?.id" target="_blank" rel="noopener noreferrer" class="miniIconBtn" (click)="$event.stopPropagation()">
+                <ion-icon name="open-outline"></ion-icon>
+              </a>
+              <button *ngIf="isFieldsEditable" type="button" class="miniIconBtn danger" (click)="removeSlotAttachment('report', idx)">
+                <ion-icon name="close-outline"></ion-icon>
+              </button>
+            </div>
+          </div>
+          <ng-template #emptyReportTpl>
+            <div class="emptySlotText">{{ 'FINANCES.GRANTS.NO_FILES' | translate }}</div>
+          </ng-template>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. Payout Transactions (Multiple tranches / refunds) -->
+    <div class="formSection">
+      <div class="sectionHeaderRow">
+        <h4 class="sectionHeading">
+          {{ 'FINANCES.GRANTS.MODAL_PAYOUTS_SECTION' | translate }}
+          ({{ totalReceivedPayouts | financeNumber:{ currency: currency } }})
+        </h4>
+        <ion-button
+          *ngIf="isFieldsEditable"
+          type="button"
+          fill="outline"
+          size="small"
+          color="primary"
+          (click)="openPayoutTransactionPicker()"
+        >
+          <ion-icon slot="start" name="search-outline"></ion-icon>
+          {{ 'FINANCES.GRANTS.LINK_TX_BTN' | translate }}
+        </ion-button>
+      </div>
+
+      <div class="emptyHintBox" *ngIf="payoutTxLinks.length === 0">
+        {{ 'FINANCES.GRANTS.NO_TX_LINKS' | translate }}
+      </div>
+
+      <div class="linkedTxList" *ngIf="payoutTxLinks.length > 0">
+        <div class="linkedTxItem" *ngFor="let link of payoutTxLinks; let i = index">
+          <div class="ltMainCol">
+            <button
+              type="button"
+              class="ltInfo ltInfoBtn"
+              (click)="jumpToPayoutTx(link.txId, $event)"
+              [title]="'FINANCES.DOCUMENTS.JUMP_TX_TITLE' | translate"
+            >
+              <span class="ltDateRow">
+                <span class="ltDate">{{ getTxSummary(link.txId)?.bookingDate ? (getTxSummary(link.txId)!.bookingDate | appDate) : link.txId }}</span>
+                <ion-icon name="open-outline" class="ltJumpIcon"></ion-icon>
+              </span>
+              <span class="ltParty" *ngIf="getTxSummary(link.txId)?.partyName || getTxSummary(link.txId)?.transferTitle">
+                {{ getTxSummary(link.txId)?.partyName || getTxSummary(link.txId)?.transferTitle }}
+              </span>
+              <span
+                class="ltTitle"
+                *ngIf="getTxSummary(link.txId)?.partyName && getTxSummary(link.txId)?.transferTitle && getTxSummary(link.txId)!.transferTitle !== getTxSummary(link.txId)!.partyName"
+              >
+                {{ getTxSummary(link.txId)!.transferTitle }}
+              </span>
+            </button>
+
+            <div class="txFxHint" *ngIf="(link.txCurrency || currency) !== currency && link.exchangeRate">
+              {{ 'FINANCES.GRANTS.TX_FX_HINT' | translate:{ date: (link.exchangeDate | appDate), rate: (link.exchangeRate | number:'1.4-4') } }}
+              ·
+              <input
+                type="number"
+                step="0.0001"
+                class="inlineRateInput"
+                [ngModel]="link.exchangeRate"
+                (ngModelChange)="onPayoutRateChanged(link, $event)"
+                [disabled]="!isFieldsEditable"
+              />
+            </div>
+          </div>
+
+          <div class="ltAmountBox">
+            <label>{{ 'FINANCES.DOCUMENTS.ALLOCATED_TX_AMOUNT' | translate }}:</label>
+            <input
+              type="number"
+              step="0.01"
+              class="stdInput allocInput"
+              [(ngModel)]="link.amount"
+              [disabled]="!isFieldsEditable"
+            />
+            <span class="currencyTag">{{ currency }}</span>
+            <button
+              *ngIf="isFieldsEditable"
+              type="button"
+              class="removeBtn"
+              (click)="removePayoutTxLink(i)"
+              [title]="'COMMON.REMOVE' | translate"
+            >
+              <ion-icon name="trash-outline"></ion-icon>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. Grant Budget Items -->
+    <div class="formSection">
+      <div class="sectionHeaderRow">
+        <div>
+          <h4 class="sectionHeading">{{ 'FINANCES.GRANTS.MODAL_ITEMS_SECTION' | translate }}</h4>
+          <p class="sectionHint">
+            {{ 'FINANCES.GRANTS.ITEM_PLAN_GRANT' | translate }}: <strong>{{ totalGrantPlanned | financeNumber:{ currency: currency } }}</strong>
+            · {{ 'FINANCES.GRANTS.ITEM_PLAN_OWN' | translate }}: <strong>{{ totalOwnFundsPlanned | financeNumber:{ currency: currency } }}</strong>
+          </p>
+        </div>
+        <ion-button
+          *ngIf="isFieldsEditable"
+          type="button"
+          fill="outline"
+          size="small"
+          color="primary"
+          (click)="addBudgetItem()"
+        >
+          <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+          {{ 'FINANCES.GRANTS.ADD_ITEM_BTN' | translate }}
+        </ion-button>
+      </div>
+
+      <div class="itemsList">
+        <div class="grantItemCard" *ngFor="let item of budgetItems; let idx = index">
+          <div class="itemFieldsRow">
+            <input
+              type="text"
+              class="stdInput compactInput codeInput itemCodeCol"
+              [(ngModel)]="item.code"
+              [disabled]="!isFieldsEditable"
+              [placeholder]="'FINANCES.GRANTS.ITEM_CODE_PH' | translate"
+            />
+            <input
+              type="text"
+              class="stdInput compactInput itemNameCol"
+              [(ngModel)]="item.name"
+              [disabled]="!isFieldsEditable"
+              [placeholder]="'FINANCES.GRANTS.ITEM_NAME_PH' | translate"
+            />
+            <div class="itemAmtCol">
+              <span class="miniLbl">{{ 'FINANCES.GRANTS.ITEM_PLAN_GRANT' | translate }}</span>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                class="stdInput compactInput amountInput"
+                [(ngModel)]="item.grantPlannedAmount"
+                [disabled]="!isFieldsEditable"
+              />
+            </div>
+            <div class="itemAmtCol">
+              <span class="miniLbl">{{ 'FINANCES.GRANTS.ITEM_PLAN_OWN' | translate }}</span>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                class="stdInput compactInput amountInput"
+                [(ngModel)]="item.ownFundsPlannedAmount"
+                [disabled]="!isFieldsEditable"
+              />
+            </div>
+            <button
+              *ngIf="isFieldsEditable && budgetItems.length > 1"
+              type="button"
+              class="miniIconBtn danger"
+              (click)="removeBudgetItem(idx)"
+            >
+              <ion-icon name="trash-outline"></ion-icon>
+            </button>
+          </div>
+
+          <div class="itemExecRow" *ngIf="!isNew">
+            <div class="progressBarWrap">
+              <div class="progressFill" [style.width.%]="getBudgetItemProgressPct(item)"></div>
+            </div>
+            <div class="itemExecStats">
+              <span>
+                {{ 'FINANCES.GRANTS.COL_FROM_GRANT' | translate }}:
+                <strong>{{ (item.fromGrantExecuted || 0) | financeNumber:{ currency: currency } }}</strong>
+                / {{ (item.grantPlannedAmount || 0) | financeNumber:{ currency: currency } }}
+              </span>
+              <span>
+                {{ 'FINANCES.GRANTS.ITEM_EXECUTED_OWN' | translate }}:
+                <strong>{{ (item.ownFundsExecuted || 0) | financeNumber:{ currency: currency } }}</strong>
+                / {{ (item.ownFundsPlannedAmount || 0) | financeNumber:{ currency: currency } }}
+              </span>
+              <span>
+                {{ 'FINANCES.GRANTS.ITEM_REMAINING' | translate }}:
+                <strong>{{ ((item.remainingGrantPlanned !== undefined ? item.remainingGrantPlanned : ((item.grantPlannedAmount || 0) - (item.fromGrantExecuted || 0)))) | financeNumber:{ currency: currency } }}</strong>
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5. Linked Cost Documents & Delegations -->
+    <div class="formSection" *ngIf="!isNew">
+      <div class="sectionHeaderRow">
+        <div>
+          <h4 class="sectionHeading">
+            {{ 'FINANCES.GRANTS.MODAL_COSTS_SECTION' | translate }} ({{ linkedCosts.length }})
+          </h4>
+          <p class="sectionHint">
+            {{ 'FINANCES.GRANTS.RIBBON_GRANT_EXECUTED' | translate }}:
+            <strong>{{ totalFromGrantExecuted | financeNumber:{ currency: currency } }}</strong>
+            / {{ totalOwnFundsExecuted | financeNumber:{ currency: currency } }}
+          </p>
+        </div>
+        <ion-button
+          *ngIf="isFieldsEditable"
+          type="button"
+          fill="outline"
+          size="small"
+          color="primary"
+          (click)="toggleAssignCostBox()"
+        >
+          <ion-icon slot="start" name="link-outline"></ion-icon>
+          {{ 'FINANCES.GRANTS.LINK_COST_BTN' | translate }}
+        </ion-button>
+      </div>
+
+      <!-- Direct Assignment Box from Grant Card -->
+      <div class="directAssignBox" *ngIf="showAssignCostBox && isFieldsEditable">
+        <div class="assignHeader">{{ 'FINANCES.GRANTS.LINK_COST_TITLE' | translate }}</div>
+        <div class="assignControlsGrid">
+          <select class="stdSelect compactInput" [(ngModel)]="assignSourceKind" (ngModelChange)="loadAssignTargets()">
+            <option value="DOCUMENT">{{ 'FINANCES.GRANTS.LINK_COST_TYPE_DOC' | translate }}</option>
+            <option value="DELEGATION">{{ 'FINANCES.GRANTS.LINK_COST_TYPE_DEL' | translate }}</option>
+          </select>
+          <select class="stdSelect compactInput" [(ngModel)]="assignPickYear" (ngModelChange)="loadAssignTargets()">
+            <option *ngFor="let y of assignableYearOptions" [value]="y">{{ y }}</option>
+          </select>
+          <input
+            type="text"
+            class="stdInput compactInput"
+            [(ngModel)]="assignTargetSearch"
+            [placeholder]="'FINANCES.GRANTS.LINK_COST_PICK_PH' | translate"
+          />
+        </div>
+
+        <select
+          class="stdSelect compactInput"
+          [(ngModel)]="assignSelectedTargetId"
+          (ngModelChange)="onAssignTargetSelected()"
+          [disabled]="assignLoadingTargets"
+        >
+          <option value="">{{ assignLoadingTargets ? ('COMMON.LOADING' | translate) : ('FINANCES.GRANTS.LINK_COST_PICK_TARGET' | translate) }}</option>
+          <option *ngFor="let t of filteredAssignTargets" [value]="t.id">{{ t.label }}</option>
+        </select>
+
+        <div class="assignSplitGrid" *ngIf="assignSelectedTargetId">
+          <div class="inputField">
+            <label class="fieldLabel">{{ 'FINANCES.GRANTS.ALLOC_SELECT_ITEM' | translate }}</label>
+            <select class="stdSelect compactInput" [(ngModel)]="assignGrantBudgetItemId">
+              <option *ngFor="let bi of budgetItems" [value]="bi.id">{{ bi.name || bi.code }}</option>
+            </select>
+          </div>
+          <div class="inputField">
+            <label class="fieldLabel">{{ 'FINANCES.GRANTS.ALLOC_FROM_GRANT' | translate:{ currency: selectedAssignTarget?.currency || 'PLN' } }}</label>
+            <input type="number" step="0.01" class="stdInput compactInput amountInput" [(ngModel)]="assignDocFromGrantAmount" />
+          </div>
+          <div class="inputField">
+            <label class="fieldLabel">{{ 'FINANCES.GRANTS.ALLOC_OWN_FUNDS' | translate:{ currency: selectedAssignTarget?.currency || 'PLN' } }}</label>
+            <input type="number" step="0.01" class="stdInput compactInput amountInput" [(ngModel)]="assignDocOwnFundsAmount" />
+          </div>
+          <div class="inputField" *ngIf="currency === 'EUR' && assignTwinEurRate">
+            <label class="fieldLabel">NBP EUR/PLN ({{ assignTwinEurDate | appDate }})</label>
+            <input type="number" step="0.0001" class="stdInput compactInput amountInput" [(ngModel)]="assignTwinEurRate" (ngModelChange)="assignManualTwinEurRate = true" />
+          </div>
+        </div>
+
+        <div class="assignFooterActions">
+          <ion-button fill="clear" size="small" color="medium" (click)="showAssignCostBox = false">{{ 'COMMON.CANCEL' | translate }}</ion-button>
+          <ion-button fill="solid" size="small" color="primary" [disabled]="!assignSelectedTargetId || !assignGrantBudgetItemId || assignSubmitting" (click)="submitDirectCostAssignment()">
+            {{ 'COMMON.SAVE' | translate }}
+          </ion-button>
+        </div>
+      </div>
+
+      <div class="emptyHintBox" *ngIf="linkedCosts.length === 0">
+        {{ 'FINANCES.GRANTS.LINK_COST_EMPTY' | translate }}
+      </div>
+
+      <div class="linkedCostsTableWrap" *ngIf="linkedCosts.length > 0">
+        <div class="linkedCostRow" *ngFor="let c of linkedCosts" (click)="jumpToLinkedCost(c, $event)">
+          <div class="linkedCostMain">
+            <div class="linkedCostTitleRow">
+              <span class="kindChip" [class.del]="c.sourceKind === 'DELEGATION'">
+                {{ (c.sourceKind === 'DELEGATION' ? 'FINANCES.GRANTS.LINK_COST_TYPE_DEL' : 'FINANCES.GRANTS.LINK_COST_TYPE_DOC') | translate }}
+              </span>
+              <strong>{{ c.number }}</strong>
+              <span class="costParty" *ngIf="c.counterpartyOrPerson">• {{ c.counterpartyOrPerson }}</span>
+            </div>
+            <div class="linkedCostSub">
+              <span>{{ c.date | appDate }}</span>
+              <span *ngIf="c.grantBudgetItemName">• {{ c.grantBudgetItemName }}</span>
+            </div>
+          </div>
+
+          <div class="linkedCostAmounts">
+            <div class="grantAmtMain">
+              <strong>{{ c.grantFromGrantAmount | financeNumber:{ currency: currency } }}</strong>
+              <span *ngIf="c.grantOwnFundsAmount !== 0">+ {{ c.grantOwnFundsAmount | financeNumber:{ currency: currency } }}</span>
+            </div>
+            <div class="costSubConv" *ngIf="c.docCurrency !== currency">
+              ({{ c.docFromGrantAmount | financeNumber:{ currency: c.docCurrency } }}
+              <ng-container *ngIf="c.exchangeRate"> @ {{ c.exchangeRate | number:'1.4-4' }}</ng-container>)
+            </div>
+          </div>
+
+          <button
+            *ngIf="isFieldsEditable"
+            type="button"
+            class="miniIconBtn danger"
+            (click)="removeLinkedCostFromGrant(c, $event)"
+            [title]="'COMMON.REMOVE' | translate"
+          >
+            <ion-icon name="close-outline"></ion-icon>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</ng-template>

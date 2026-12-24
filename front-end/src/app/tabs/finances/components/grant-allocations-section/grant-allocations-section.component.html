@@ -1,0 +1,211 @@
+<div class="formSection grantAllocSection">
+  <div class="sectionHeaderRow">
+    <div class="sectionTitleWithTag">
+      <h4 class="sectionHeading">{{ 'FINANCES.GRANTS.ALLOC_SECTION_TITLE' | translate }}</h4>
+      <span
+        *ngIf="allocations.length > 0"
+        class="crossShareBadge"
+        [class.exceeded]="isCrossGrantExceeded"
+      >
+        {{ 'FINANCES.GRANTS.ALLOC_CROSS_GRANT_USED' | translate:{ pct: (crossGrantUsedPct | number:'1.0-1') } }}
+      </span>
+    </div>
+
+    <ion-button
+      *ngIf="canEdit && openGrants.length > 0"
+      type="button"
+      fill="outline"
+      size="small"
+      color="primary"
+      (click)="addAllocationRow()"
+    >
+      <ion-icon slot="start" name="bookmarks-outline"></ion-icon>
+      {{ 'FINANCES.GRANTS.ALLOC_ADD_BTN' | translate }}
+    </ion-button>
+  </div>
+
+  <!-- Twin NBP Exchange Rate Bar (when allocating PLN doc/delegation to EUR grants) -->
+  <div class="twinNbpBox" *ngIf="needsTwinEurRate">
+    <div class="twinNbpInfo">
+      <div class="twinNbpTitleRow">
+        <span class="twinNbpTitle">{{ 'FINANCES.GRANTS.ALLOC_TWIN_NBP_TITLE' | translate }}</span>
+        <a
+          *ngIf="grantEurExchangeDate"
+          class="nbpBadgeLink"
+          [href]="'https://api.nbp.pl/api/exchangerates/rates/A/EUR/' + grantEurExchangeDate + '/'"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          NBP ({{ grantEurExchangeDate | appDate }})
+        </a>
+        <span class="nbpMissingHint" *ngIf="!grantEurExchangeRate || !grantEurExchangeDate">
+          {{ 'FINANCES.GRANTS.ALLOC_EUR_NEEDS_RATE' | translate }}
+        </span>
+      </div>
+      <div class="twinNbpSub" *ngIf="nbpBaseDate">
+        {{
+          (sourceKind === 'DELEGATION' ? 'FINANCES.GRANTS.ALLOC_TWIN_NBP_DEL_HINT' : 'FINANCES.GRANTS.ALLOC_TWIN_NBP_DOC_HINT')
+            | translate:{ baseDate: (nbpBaseDate | appDate) }
+        }}
+      </div>
+    </div>
+
+    <div class="twinNbpInputWrap">
+      <span class="fxEqLabel">1 EUR =</span>
+      <input
+        type="number"
+        step="0.0001"
+        min="0.0001"
+        class="stdInput fxInput"
+        [ngModel]="grantEurExchangeRate"
+        (ngModelChange)="onManualTwinRateInput($event)"
+        [disabled]="!canEdit || isAnySettledEurGrantLinked"
+        placeholder="4.2500"
+      />
+      <span class="fxUnitLabel">PLN</span>
+      <button
+        *ngIf="canEdit && !isAnySettledEurGrantLinked"
+        type="button"
+        class="refreshNbpBtn"
+        (click)="resetTwinRateToNbp()"
+        [disabled]="loadingNbpRate"
+        [title]="'COMMON.REFRESH' | translate"
+      >
+        <ion-icon name="refresh-outline"></ion-icon>
+      </button>
+    </div>
+  </div>
+
+  <div class="emptyGrantsHint" *ngIf="!allocations || allocations.length === 0">
+    {{ 'FINANCES.GRANTS.ALLOC_EMPTY' | translate }}
+  </div>
+
+  <div class="grantAllocList" *ngIf="allocations && allocations.length > 0">
+    <div
+      class="grantAllocCard"
+      *ngFor="let row of allocations; let i = index"
+      [class.locked]="isRowLocked(row)"
+      [class.exceeded]="isGrantExceeded(row)"
+    >
+      <div class="grantAllocTopRow">
+        <div class="grantAllocTitleWrap">
+          <span class="grantCodeBadge" *ngIf="getGrantById(row.grantId)?.code || row.grantCode">
+            {{ getGrantById(row.grantId)?.code || row.grantCode }}
+          </span>
+          <span class="basisPill" *ngIf="sourceKind === 'DOCUMENT'">
+            {{
+              ((getGrantById(row.grantId)?.calculationMode || row.grantCalculationMode || 'GROSS') === 'NET'
+                ? 'FINANCES.GRANTS.BASIS_NET'
+                : 'FINANCES.GRANTS.BASIS_GROSS') | translate
+            }}
+          </span>
+          <span class="settledLockTag" *ngIf="getGrantById(row.grantId)?.status === 'SETTLED'">
+            <ion-icon name="lock-closed-outline"></ion-icon>
+            {{ 'FINANCES.GRANTS.ALLOC_SETTLED_LOCK_TAG' | translate }}
+          </span>
+        </div>
+
+        <div class="grantAllocMetaActions">
+          <span class="baseHintText" [class.exceededText]="isGrantExceeded(row)">
+            {{
+              'FINANCES.GRANTS.ALLOC_BASE_INFO'
+                | translate:{
+                    mode: (((getGrantById(row.grantId)?.calculationMode || row.grantCalculationMode || 'GROSS') === 'NET' ? 'FINANCES.GRANTS.BASIS_NET' : 'FINANCES.GRANTS.BASIS_GROSS') | translate),
+                    amount: (getRowSumInGrant(row.grantId) | financeNumber:{ currency: docCurrency }) + ' / ' + (getBaseForGrant(row.grantId, row.grantCalculationMode) | financeNumber:{ currency: docCurrency })
+                  }
+            }}
+          </span>
+          <button
+            *ngIf="row.grantId"
+            type="button"
+            class="iconLinkBtn"
+            (click)="openGrant(row, $event)"
+            [title]="'COMMON.OPEN' | translate"
+          >
+            <ion-icon name="open-outline"></ion-icon>
+          </button>
+          <button
+            *ngIf="!isRowLocked(row)"
+            type="button"
+            class="removeBtn"
+            (click)="removeAllocationRow(i)"
+            [title]="'COMMON.REMOVE' | translate"
+          >
+            <ion-icon name="trash-outline"></ion-icon>
+          </button>
+        </div>
+      </div>
+
+      <div class="grantAllocGrid">
+        <div class="inputField">
+          <label class="fieldLabel">{{ 'FINANCES.GRANTS.ALLOC_SELECT_GRANT' | translate }}</label>
+          <select
+            class="stdSelect"
+            [(ngModel)]="row.grantId"
+            (ngModelChange)="onRowGrantChange(row)"
+            [disabled]="isRowLocked(row)"
+          >
+            <option value="">{{ 'FINANCES.GRANTS.ALLOC_SELECT_GRANT_PH' | translate }}</option>
+            <option *ngFor="let g of getSelectableGrantsForRow(row)" [value]="g.id">
+              {{ g.code }} — {{ g.name }} ({{ g.currency }} · {{ (g.calculationMode === 'NET' ? 'FINANCES.GRANTS.BASIS_NET' : 'FINANCES.GRANTS.BASIS_GROSS') | translate }})
+            </option>
+          </select>
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel">{{ 'FINANCES.GRANTS.ALLOC_SELECT_ITEM' | translate }}</label>
+          <select
+            class="stdSelect"
+            [(ngModel)]="row.grantBudgetItemId"
+            (ngModelChange)="onRowItemChange(row)"
+            [disabled]="isRowLocked(row) || !row.grantId"
+          >
+            <option value="">{{ 'COMMON.SELECT' | translate }}</option>
+            <option *ngFor="let item of getBudgetItemsForGrant(row.grantId)" [value]="item.id">
+              {{ item.code ? item.code + ' — ' : '' }}{{ item.name }}
+            </option>
+          </select>
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel">{{ 'FINANCES.GRANTS.ALLOC_FROM_GRANT' | translate:{ currency: docCurrency } }}</label>
+          <input
+            type="number"
+            step="0.01"
+            class="stdInput numInput"
+            [(ngModel)]="row.docFromGrantAmount"
+            (ngModelChange)="onRowAmountChanged()"
+            [disabled]="isRowLocked(row)"
+            placeholder="0.00"
+          />
+        </div>
+
+        <div class="inputField">
+          <label class="fieldLabel">{{ 'FINANCES.GRANTS.ALLOC_OWN_FUNDS' | translate:{ currency: docCurrency } }}</label>
+          <input
+            type="number"
+            step="0.01"
+            class="stdInput numInput"
+            [(ngModel)]="row.docOwnFundsAmount"
+            (ngModelChange)="onRowAmountChanged()"
+            [disabled]="isRowLocked(row)"
+            placeholder="0.00"
+          />
+        </div>
+      </div>
+
+      <div class="grantAllocConvRow" *ngIf="(getGrantById(row.grantId)?.currency || row.grantCurrency || 'PLN') !== (docCurrency || 'PLN').toUpperCase()">
+        <span class="convLabel">{{ 'FINANCES.GRANTS.ALLOC_GRANT_CONV' | translate }}:</span>
+        <ng-container *ngIf="getRowConvertedDisplay(row) as conv">
+          <span class="convValue" *ngIf="conv.hasRate; else missingFxConvTpl">
+            <strong>{{ conv.grantAmt | financeNumber:{ currency: conv.currency } }}</strong>
+            + {{ conv.ownAmt | financeNumber:{ currency: conv.currency } }}
+          </span>
+          <ng-template #missingFxConvTpl>
+            <span class="convMissing">—</span>
+          </ng-template>
+        </ng-container>
+      </div>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,289 @@
+<div class="grantsSubtabContainer" [class.workspaceOpen]="isDesktopWorkspaceOpen">
+  <!-- Skeleton Loading State -->
+  <div *ngIf="loading" class="grantsContent" aria-busy="true">
+    <div class="grantsRibbon">
+      <div class="ribbonCol" *ngFor="let i of [1,2,3,4]">
+        <ion-skeleton-text [animated]="true" style="width: 110px; height: 11px; margin: 0 0 6px 0;"></ion-skeleton-text>
+        <ion-skeleton-text [animated]="true" style="width: 130px; height: 22px; margin: 0;"></ion-skeleton-text>
+      </div>
+      <div class="ribbonAction">
+        <ion-skeleton-text [animated]="true" style="width: 72px; height: 32px; border-radius: 8px; margin: 0;"></ion-skeleton-text>
+        <ion-skeleton-text [animated]="true" style="width: 72px; height: 32px; border-radius: 8px; margin: 0;"></ion-skeleton-text>
+        <ion-skeleton-text *ngIf="canEdit && !isArchived" [animated]="true" style="width: 130px; height: 32px; border-radius: 8px; margin: 0;" class="addGrantBtn"></ion-skeleton-text>
+      </div>
+    </div>
+    <div class="tableCard">
+      <div class="tableWrapper">
+        <table class="modernTable">
+          <tbody>
+            <tr *ngFor="let _ of skeletonRows" class="skeletonRow">
+              <td><ion-skeleton-text [animated]="true" style="width: 210px; height: 18px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 145px; height: 16px;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 110px; height: 16px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 110px; height: 16px; margin-left: auto;"></ion-skeleton-text></td>
+              <td><ion-skeleton-text [animated]="true" style="width: 85px; height: 22px; border-radius: 12px;"></ion-skeleton-text></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div *ngIf="!loading && !isDesktopWorkspaceOpen" class="grantsContent">
+    <ng-container *ngTemplateOutlet="grantsMainContentTpl"></ng-container>
+  </div>
+
+  <app-finances-split-workspace
+    *ngIf="!loading && isDesktopWorkspaceOpen"
+    [leftPaneMode]="desktopLeftPaneMode"
+    [activeRowDomId]="desktopActiveGrant ? 'grant-' + desktopActiveGrant.id : undefined"
+    (viewportShrink)="onDesktopViewportShrink()"
+  >
+    <div workspace-left class="grantsContent">
+      <ng-container *ngTemplateOutlet="grantsMainContentTpl"></ng-container>
+    </div>
+
+    <app-document-attachment-preview
+      workspace-preview
+      [attachments]="desktopActiveAttachments"
+      [contextType]="desktopActiveGrant?.id ? 'subledger' : undefined"
+      [contextId]="desktopActiveGrant?.id"
+      [invoiceLabel]="desktopActiveGrant?.code || desktopActiveGrant?.name || ''"
+      [canEdit]="false"
+      (switchToTable)="onLeftPaneModeChange('TABLE')"
+    ></app-document-attachment-preview>
+
+    <app-grant-edit-modal
+      workspace-drawer
+      [embeddedMode]="true"
+      [grant]="desktopActiveGrant"
+      [year]="stateService.activeYear"
+      [canEdit]="canEdit && !isArchived"
+      [leftPaneMode]="desktopLeftPaneMode"
+      [hasPrevGrant]="hasPrevDesktopGrant"
+      [hasNextGrant]="hasNextDesktopGrant"
+      (leftPaneModeChange)="onLeftPaneModeChange($event)"
+      (navigateGrant)="onNavigateSiblingGrant($event)"
+      (savedGrant)="onDesktopGrantSaved($event)"
+      (closedPanel)="onDesktopPanelClosed($event)"
+      (attachmentsUpdated)="onDesktopAttachmentsUpdated($event)"
+    ></app-grant-edit-modal>
+  </app-finances-split-workspace>
+
+  <ng-template #grantsMainContentTpl>
+    <!-- Totals Ribbon -->
+    <div class="grantsRibbon">
+      <div class="ribbonCol">
+        <span class="lbl">{{ 'FINANCES.GRANTS.RIBBON_OPEN_COUNT' | translate }}</span>
+        <span class="val">{{ openGrantsCount }} <small>/ {{ filteredGrants.length }}</small></span>
+      </div>
+      <div class="ribbonCol">
+        <span class="lbl">{{ 'FINANCES.GRANTS.RIBBON_GRANT_PLANNED' | translate }}</span>
+        <span class="val">{{ totalGrantPlannedPln | financeNumber:{ currency: 'PLN' } }}</span>
+      </div>
+      <div class="ribbonCol">
+        <span class="lbl">{{ 'FINANCES.GRANTS.RIBBON_RECEIVED_PAYOUTS' | translate }}</span>
+        <span class="val">{{ totalReceivedPayoutsPln | financeNumber:{ currency: 'PLN' } }}</span>
+      </div>
+      <div class="ribbonCol">
+        <span class="lbl">{{ 'FINANCES.GRANTS.RIBBON_GRANT_EXECUTED' | translate }}</span>
+        <span class="val">
+          {{ totalFromGrantExecutedPln | financeNumber:{ currency: 'PLN' } }}
+          <small>/ {{ totalOwnFundsExecutedPln | financeNumber:{ currency: 'PLN' } }}</small>
+        </span>
+      </div>
+      <div class="ribbonAction">
+        <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportGrants('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
+          <ion-icon slot="start" name="download-outline"></ion-icon>
+          CSV
+        </ion-button>
+        <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportGrants('PDF')" [title]="'FINANCES.EXPORT.PDF_TITLE' | translate">
+          <ion-icon slot="start" name="document-text-outline"></ion-icon>
+          PDF
+        </ion-button>
+        <ion-button *ngIf="canEdit && !isArchived" fill="solid" color="primary" size="small" class="addGrantBtn" (click)="addGrant()">
+          <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+          {{ 'FINANCES.GRANTS.ADD_GRANT' | translate }}
+        </ion-button>
+      </div>
+    </div>
+
+    <!-- Search & Filters Toolbar -->
+    <div class="toolbarCard">
+      <div class="searchWrapper">
+        <ion-icon name="search-outline" class="searchIcon"></ion-icon>
+        <input
+          type="text"
+          class="searchInput"
+          [(ngModel)]="searchQuery"
+          (ngModelChange)="onFiltersChanged()"
+          [placeholder]="'FINANCES.GRANTS.SEARCH_PLACEHOLDER' | translate"
+        />
+        <button *ngIf="searchQuery" type="button" class="clearBtn" (click)="searchQuery = ''; onFiltersChanged()">
+          <ion-icon name="close-circle"></ion-icon>
+        </button>
+      </div>
+
+      <div class="filterDropdowns">
+        <div class="dropdownGroup">
+          <span class="dropdownLabel">{{ 'COMMON.STATUS' | translate }}:</span>
+          <ion-select
+            interface="popover"
+            class="filterSelect"
+            [(ngModel)]="statusFilter"
+            (ngModelChange)="onFiltersChanged()"
+          >
+            <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
+            <ion-select-option value="OPEN">{{ 'FINANCES.GRANTS.STATUS_OPEN' | translate }}</ion-select-option>
+            <ion-select-option value="SETTLED">{{ 'FINANCES.GRANTS.STATUS_SETTLED' | translate }}</ion-select-option>
+          </ion-select>
+        </div>
+
+        <div class="dropdownGroup">
+          <ion-select
+            interface="popover"
+            class="filterSelect"
+            [(ngModel)]="scopeMode"
+            (ngModelChange)="onScopeModeChange($event)"
+          >
+            <ion-select-option value="YEAR">{{ 'FINANCES.GRANTS.SCOPE_YEAR' | translate:{ year: stateService.activeYear } }}</ion-select-option>
+            <ion-select-option value="ALL">{{ 'FINANCES.GRANTS.SCOPE_ALL' | translate }}</ion-select-option>
+          </ion-select>
+        </div>
+
+        <div class="dropdownGroup">
+          <span class="dropdownLabel">{{ 'FINANCES.SORT.LABEL' | translate }}:</span>
+          <ion-select
+            interface="popover"
+            class="filterSelect sortSelect"
+            [(ngModel)]="sortOrder"
+            (ngModelChange)="onFiltersChanged()"
+          >
+            <ion-select-option value="desc">{{ 'FINANCES.SORT.NEWEST' | translate }}</ion-select-option>
+            <ion-select-option value="asc">{{ 'FINANCES.SORT.OLDEST' | translate }}</ion-select-option>
+          </ion-select>
+        </div>
+      </div>
+    </div>
+
+    <!-- Grants Table -->
+    <div class="tableCard">
+      <div class="tableWrapper" *ngIf="filteredGrants.length > 0">
+        <table class="modernTable">
+          <thead>
+            <tr>
+              <th>{{ 'FINANCES.GRANTS.COL_GRANT' | translate }}</th>
+              <th>{{ 'FINANCES.GRANTS.COL_PERIOD_BASIS' | translate }}</th>
+              <th style="text-align: right">{{ 'FINANCES.GRANTS.COL_PAYOUTS' | translate }}</th>
+              <th style="text-align: right">{{ 'FINANCES.GRANTS.COL_FROM_GRANT' | translate }}</th>
+              <th style="text-align: right">{{ 'FINANCES.GRANTS.COL_OWN_FUNDS' | translate }}</th>
+              <th style="text-align: center">{{ 'FINANCES.GRANTS.COL_ATTACHMENTS' | translate }}</th>
+              <th>{{ 'COMMON.STATUS' | translate }}</th>
+              <th class="colActions">{{ 'COMMON.OPTIONS' | translate }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              *ngFor="let g of filteredGrants"
+              [id]="'grant-' + g.id"
+              [class.highlightedRow]="highlightedGrantId === g.id"
+              [class.activeDesktopRow]="isDesktopWorkspaceOpen && desktopActiveGrant?.id === g.id"
+              class="clickableRow"
+              (click)="editGrant(g)"
+            >
+              <td>
+                <div class="grantNameCell">
+                  <div class="grantTitleLine">
+                    <span class="grantCodePill">{{ g.code }}</span>
+                    <span class="grantNameText">{{ g.name }}</span>
+                  </div>
+                  <div class="grantMetaLine" *ngIf="g.grantor || g.agreementNumber">
+                    {{ g.grantor }}<ng-container *ngIf="g.grantor && g.agreementNumber"> • </ng-container>{{ g.agreementNumber }}
+                  </div>
+                </div>
+              </td>
+              <td style="white-space: nowrap">
+                <div>{{ g.startDate | appDate }} – {{ g.endDate | appDate }}</div>
+                <div class="basisSubLine">
+                  <span class="basisChip" [class.net]="g.calculationMode === 'NET'">
+                    {{ (g.calculationMode === 'NET' ? 'FINANCES.GRANTS.BASIS_NET' : 'FINANCES.GRANTS.BASIS_GROSS') | translate }}
+                  </span>
+                  <span class="currChip">{{ g.currency }}</span>
+                </div>
+              </td>
+              <td style="text-align: right; white-space: nowrap">
+                <div class="amtMain payoutAmt">{{ g.totalReceivedPayouts | financeNumber:{ currency: g.currency } }}</div>
+                <div class="amtPlanSub" *ngIf="g.payoutTxLinks.length">
+                  {{ g.payoutTxLinks.length }} tx
+                </div>
+              </td>
+              <td style="text-align: right; white-space: nowrap">
+                <div class="amtMain">{{ g.totalFromGrantExecuted | financeNumber:{ currency: g.currency } }}</div>
+                <div class="amtPlanSub">
+                  / {{ g.totalGrantPlanned | financeNumber:{ currency: g.currency } }} ({{ getProgressPct(g) }}%)
+                </div>
+              </td>
+              <td style="text-align: right; white-space: nowrap">
+                <div class="amtMain">{{ g.totalOwnFundsExecuted | financeNumber:{ currency: g.currency } }}</div>
+                <div class="amtPlanSub">/ {{ g.totalOwnFundsPlanned | financeNumber:{ currency: g.currency } }}</div>
+              </td>
+              <td style="text-align: center; white-space: nowrap">
+                <div class="docsIndicators">
+                  <span class="docMiniTag" [class.present]="g.offerAttachments.length > 0" [title]="'FINANCES.GRANTS.SLOT_OFFER' | translate">{{ 'FINANCES.GRANTS.SLOT_OFFER_SHORT' | translate }}</span>
+                  <span class="docMiniTag" [class.present]="g.contractAttachments.length > 0" [title]="'FINANCES.GRANTS.SLOT_CONTRACT' | translate">{{ 'FINANCES.GRANTS.SLOT_CONTRACT_SHORT' | translate }}</span>
+                  <span class="docMiniTag" [class.present]="g.reportAttachments.length > 0" [title]="'FINANCES.GRANTS.SLOT_REPORT' | translate">{{ 'FINANCES.GRANTS.SLOT_REPORT_SHORT' | translate }}</span>
+                </div>
+              </td>
+              <td style="white-space: nowrap">
+                <span class="grantStatusBadge" [class.settled]="g.status === 'SETTLED'">
+                  <ion-icon *ngIf="g.status === 'SETTLED'" name="lock-closed-outline"></ion-icon>
+                  {{ (g.status === 'SETTLED' ? 'FINANCES.GRANTS.STATUS_SETTLED' : 'FINANCES.GRANTS.STATUS_OPEN') | translate }}
+                </span>
+                <div class="settledDateSub" *ngIf="g.status === 'SETTLED' && g.settledDate">
+                  {{ g.settledDate | appDate }}
+                </div>
+              </td>
+              <td class="colActions" (click)="$event.stopPropagation()">
+                <div class="actionsRow">
+                  <button
+                    type="button"
+                    class="actionIconBtn"
+                    [disabled]="exportingPdfId === g.id"
+                    (click)="exportGrantPdf(g, $event)"
+                    [title]="'FINANCES.GRANTS.EXPORT_SINGLE_PDF_TITLE' | translate"
+                  >
+                    <ion-icon name="print-outline"></ion-icon>
+                  </button>
+                  <button
+                    *ngIf="canEdit && !isArchived"
+                    type="button"
+                    class="actionIconBtn"
+                    (click)="editGrant(g, $event)"
+                    [title]="'COMMON.EDIT' | translate"
+                  >
+                    <ion-icon name="create-outline"></ion-icon>
+                  </button>
+                  <button
+                    *ngIf="canEdit && !isArchived && g.status !== 'SETTLED'"
+                    type="button"
+                    class="actionIconBtn dangerBtn"
+                    (click)="deleteGrant(g, $event)"
+                    [title]="'COMMON.DELETE' | translate"
+                  >
+                    <ion-icon name="trash-outline"></ion-icon>
+                  </button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="emptyState" *ngIf="filteredGrants.length === 0">
+        <ion-icon name="bookmarks-outline"></ion-icon>
+        <p *ngIf="!hasActiveFilters">{{ 'FINANCES.GRANTS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
+        <p *ngIf="hasActiveFilters">{{ 'COMMON.NO_SEARCH_RESULTS' | translate }}</p>
+      </div>
+    </div>
+  </ng-template>
+</div>
