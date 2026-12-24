@@ -393,12 +393,16 @@ export interface SummaryCountersResponse {
 export interface AdvanceDocumentSummary {
   id: string;
   invoiceNumber: string;
+  ksefNumber?: string;
   issuedBy?: string;
+  issuedByTaxId?: string;
   issuedOn?: string;
   grossAmount: number;
   netAmount: number;
   currency: string;
   allocatedAmount: number;
+  exchangeRate?: number;
+  exchangeDate?: string;
 }
 
 export interface AdvanceDelegationSummary {
@@ -407,6 +411,7 @@ export interface AdvanceDelegationSummary {
   recipientName?: string;
   purpose?: string;
   date?: string;
+  receivedDate?: string;
   costsAmount: number;
   diemAmount: number;
   totalAmount: number;
@@ -512,6 +517,13 @@ export function isAdvanceOwnedByUser(
     if (userEmails.includes(advEmail)) return true;
   }
   return false;
+}
+
+export function isDelegationOwnedByUser(
+  del: { recipientUserId?: string; recipientEmail?: string } | null | undefined,
+  user: { userId?: string; email?: string; notificationEmail?: string; isGuest?: boolean } | null | undefined
+): boolean {
+  return isAdvanceOwnedByUser(del, user);
 }
 
 function normalizeSettlementAttachments(raw: any): DocumentAttachmentItem[] {
@@ -730,12 +742,16 @@ export class AdvanceRecord extends Resource {
       ? x.settledDocumentSummaries.map((d: any) => ({
           id: this.clean(d.id, String, ''),
           invoiceNumber: this.clean(d.invoiceNumber, String, ''),
+          ...(d.ksefNumber ? { ksefNumber: this.clean(d.ksefNumber, String, '') } : {}),
           issuedBy: this.clean(d.issuedBy, String, ''),
+          ...(d.issuedByTaxId ? { issuedByTaxId: this.clean(d.issuedByTaxId, String, '') } : {}),
           issuedOn: this.clean(d.issuedOn, String, ''),
           grossAmount: this.clean(d.grossAmount, Number, 0),
           netAmount: this.clean(d.netAmount, Number, 0),
           currency: this.clean(d.currency, String, 'PLN'),
-          allocatedAmount: this.clean(d.allocatedAmount, Number, 0)
+          allocatedAmount: this.clean(d.allocatedAmount, Number, 0),
+          ...(Number(d.exchangeRate) > 0 ? { exchangeRate: Number(d.exchangeRate) } : {}),
+          ...(d.exchangeDate ? { exchangeDate: this.clean(d.exchangeDate, String, '').substring(0, 10) } : {})
         }))
       : [];
     this.settledDelegationIds = Array.isArray(x.settledDelegationIds)
@@ -748,6 +764,7 @@ export class AdvanceRecord extends Resource {
           recipientName: this.clean(d.recipientName, String, ''),
           purpose: this.clean(d.purpose, String, ''),
           date: this.clean(d.date, String, ''),
+          ...(d.receivedDate ? { receivedDate: this.clean(d.receivedDate, String, '').substring(0, 10) } : {}),
           costsAmount: this.clean(d.costsAmount, Number, 0),
           diemAmount: this.clean(d.diemAmount, Number, 0),
           totalAmount: this.clean(d.totalAmount, Number, 0),
@@ -779,6 +796,8 @@ export class DelegationRecord extends Resource {
   recipientRole?: string;
   recipientAddress?: string;
   recipientUserId?: string;
+  recipientEmail?: string;
+  sourceRequestId?: string;
   recipientSection?: string;
   destination?: string;
   purpose?: string;
@@ -908,6 +927,8 @@ export class DelegationRecord extends Resource {
     this.recipientRole = this.clean(x.recipientRole, String, '');
     this.recipientAddress = this.clean(x.recipientAddress, String, '');
     this.recipientUserId = this.clean(x.recipientUserId, String, '');
+    this.recipientEmail = this.clean(x.recipientEmail, String, '').trim().toLowerCase() || undefined;
+    this.sourceRequestId = this.clean(x.sourceRequestId, String, '').trim() || undefined;
     this.recipientSection = this.clean(x.recipientSection, String, '');
     const rawDest = this.clean(x.destination, String, '').trim();
     const rawPurpose = this.clean(x.purpose, String, '').trim();

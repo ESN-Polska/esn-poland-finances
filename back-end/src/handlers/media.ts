@@ -4,7 +4,7 @@ import { SignedURL } from 'idea-toolbox';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { DocumentRecord } from '../models/accounting-document.model';
 import { FinancialRequest } from '../models/financial-request.model';
-import { isAdvanceOwnedByUser, MeetingRecord, SectionProfileRecord } from '../models/subledgers.model';
+import { isAdvanceOwnedByUser, isDelegationOwnedByUser, MeetingRecord, SectionProfileRecord } from '../models/subledgers.model';
 import { User } from '../models/user.model';
 import {
   canPreviewAllAssignedContexts,
@@ -398,7 +398,14 @@ class MediaRC extends ResourceController {
       }
       const isAdvanceOwner =
         item.subledgerType === 'advances' && !user.isGuest && isAdvanceOwnedByUser(item, user);
-      if (!this.hasFullFinancesView(user) && !this.canReadSubledgerType(user, item.subledgerType) && !isAdvanceOwner) {
+      const isDelegationOwner =
+        item.subledgerType === 'delegations' && !user.isGuest && isDelegationOwnedByUser(item, user);
+      if (
+        !this.hasFullFinancesView(user) &&
+        !this.canReadSubledgerType(user, item.subledgerType) &&
+        !isAdvanceOwner &&
+        !isDelegationOwner
+      ) {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden: insufficient subledger permissions');
       }

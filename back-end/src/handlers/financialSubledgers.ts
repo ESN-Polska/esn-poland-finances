@@ -21,6 +21,7 @@ import {
   extractIsoYear,
   getCompensationEffectiveDate,
   isAdvanceOwnedByUser,
+  isDelegationOwnedByUser,
   isTermDepositVisibleInYear,
   MeetingFolderRecord,
   MeetingRecord,
@@ -149,7 +150,8 @@ class FinancialSubledgersRC extends ResourceController {
       (typeParam === 'assigned_contexts' ||
         typeParam === 'assigned_contexts_access' ||
         typeParam === 'assigned_context_items' ||
-        typeParam === 'my_advances');
+        typeParam === 'my_advances' ||
+        typeParam === 'my_delegations');
 
     const isMyAdvanceSettlementWrite =
       !isReadMethod &&
@@ -1081,6 +1083,10 @@ class FinancialSubledgersRC extends ResourceController {
       return await this.getMyAdvancesResponse();
     }
 
+    if (type === 'my_delegations') {
+      return await this.getMyDelegationsResponse();
+    }
+
     if (type === 'closed_year_attachments') {
       const targetYear = !isNaN(year) ? year : new Date().getFullYear();
       const closedEntry = this.configurations?.financesConfig?.closedYears?.[String(targetYear)];
@@ -1318,6 +1324,9 @@ class FinancialSubledgersRC extends ResourceController {
     if (type === 'my_advances') {
       return id ? await this.getMyAdvanceByIdResponse(String(id)) : await this.getMyAdvancesResponse();
     }
+    if (type === 'my_delegations') {
+      return await this.getMyDelegationsResponse();
+    }
     if (!id) return this.getResources();
 
     const item = await ddb.get({
@@ -1381,6 +1390,8 @@ class FinancialSubledgersRC extends ResourceController {
       recipientUserId: adv.recipientUserId,
       recipientEmail: adv.recipientEmail,
       sourceRequestId: adv.sourceRequestId,
+      iban: adv.iban,
+      swiftBic: adv.swiftBic,
       payoutDate: adv.payoutDate,
       payoutGrossAmount: adv.payoutGrossAmount,
       usedGrossAmount: adv.usedGrossAmount,
@@ -1393,10 +1404,22 @@ class FinancialSubledgersRC extends ResourceController {
       settledDate: adv.settledDate,
       settledDocumentSummaries: Array.isArray(adv.settledDocumentSummaries) ? adv.settledDocumentSummaries : [],
       settledDelegationSummaries: Array.isArray(adv.settledDelegationSummaries) ? adv.settledDelegationSummaries : [],
+      payoutTxSummary: raw?.payoutTxSummary
+        ? {
+            bookingDate: raw.payoutTxSummary.bookingDate,
+            operationDate: raw.payoutTxSummary.operationDate,
+            partyName: raw.payoutTxSummary.partyName,
+            transferTitle: raw.payoutTxSummary.transferTitle,
+            amount: raw.payoutTxSummary.amount,
+            currency: raw.payoutTxSummary.currency
+          }
+        : undefined,
       settlementTxSummary: raw?.settlementTxSummary
         ? {
             bookingDate: raw.settlementTxSummary.bookingDate,
             operationDate: raw.settlementTxSummary.operationDate,
+            partyName: raw.settlementTxSummary.partyName,
+            transferTitle: raw.settlementTxSummary.transferTitle,
             amount: raw.settlementTxSummary.amount,
             currency: raw.settlementTxSummary.currency
           }
@@ -1447,17 +1470,71 @@ class FinancialSubledgersRC extends ResourceController {
     }
     const [enriched] = await this.enrichAdvancesWithDocuments([raw], Number(raw.year) || new Date().getFullYear());
     const source = enriched || raw;
-    if (source.settlementTxId && !source.settlementTxSummary) {
+    const neededTxIds = [
+      source.payoutTxId && !source.payoutTxSummary ? String(source.payoutTxId) : '',
+      source.settlementTxId && !source.settlementTxSummary ? String(source.settlementTxId) : ''
+    ].filter(Boolean);
+    if (neededTxIds.length > 0) {
       const txMap = await this.loadLinkedTxSummaryMapForYear(
         Number(source.year) || new Date().getFullYear(),
-        [String(source.settlementTxId)]
+        neededTxIds
       ).catch(() => null);
-      if (txMap && txMap.has(String(source.settlementTxId))) {
-        source.settlementTxSummary = txMap.get(String(source.settlementTxId));
+      if (txMap) {
+        if (source.payoutTxId && txMap.has(String(source.payoutTxId))) {
+          source.payoutTxSummary = txMap.get(String(source.payoutTxId));
+        }
+        if (source.settlementTxId && txMap.has(String(source.settlementTxId))) {
+          source.settlementTxSummary = txMap.get(String(source.settlementTxId));
+        }
       }
     }
     const sanitized = this.sanitizeAdvanceForOwner(source);
     await this.signAdvanceSettlementAttachments(sanitized);
+    return sanitized;
+  }
+
+  private sanitizeDelegationForOwner(raw: any): any {
+    const del = new DelegationRecord(raw);
+    return {
+      id: del.id,
+      year: del.year,
+      subledgerType: 'delegations',
+      sequenceNumber: del.sequenceNumber,
+      recipientName: del.recipientName,
+      recipientRole: del.recipientRole,
+      recipientUserId: del.recipientUserId,
+      recipientEmail: del.recipientEmail,
+      sourceRequestId: del.sourceRequestId,
+      destination: del.destination,
+      purpose: del.purpose,
+      startDate: del.startDate,
+      endDate: del.endDate,
+      receivedDate: del.receivedDate,
+      settledDate: del.settledDate,
+      costsAmount: del.costsAmount,
+      diemAmount: del.diemAmount,
+      totalSettledAmount: del.totalSettledAmount,
+      requestedTotalAmount: del.requestedTotalAmount,
+      delegationFormAttachment: del.delegationFormAttachment ? { ...del.delegationFormAttachment } : undefined,
+      ticketAttachments: Array.isArray(del.ticketAttachments) ? del.ticketAttachments.map((a) => ({ ...a })) : [],
+      otherReceipts: Array.isArray(del.otherReceipts) ? del.otherReceipts.map((a) => ({ ...a })) : []
+    };
+  }
+
+  private async getMyDelegationsResponse(): Promise<any[]> {
+    if (!this.user || this.user.isGuest) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden');
+    }
+    const allDelegations: any[] = await querySubledgersByType(ddb, DDB_TABLES.subledgers, 'delegations');
+    const owned = (allDelegations || []).filter((raw) => isDelegationOwnedByUser(raw, this.user));
+    const sanitized = owned.map((raw) => this.sanitizeDelegationForOwner(raw));
+    await Promise.all(sanitized.map((item) => this.signDelegationAttachments(item)));
+    sanitized.sort((a, b) =>
+      (b.settledDate || b.receivedDate || b.startDate || '').localeCompare(
+        a.settledDate || a.receivedDate || a.startDate || ''
+      )
+    );
     return sanitized;
   }
 

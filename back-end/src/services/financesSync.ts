@@ -1106,12 +1106,14 @@ function buildAdvanceDelegationSummary(
   d: DelegationRecord,
   allocatedAmount: number
 ): AdvanceDelegationSummary {
+  const receivedDate = (d.receivedDate || d.startDate || '').substring(0, 10);
   return {
     id: d.id,
     sequenceNumber: d.sequenceNumber || d.id,
     recipientName: d.recipientName || '',
     purpose: d.purpose || d.destination || '',
     date: getDelegationEffectiveDate(d),
+    ...(receivedDate ? { receivedDate } : {}),
     costsAmount: round2(Number(d.costsAmount) || 0),
     diemAmount: round2(Number(d.diemAmount) || 0),
     totalAmount: getDelegationTotalAmount(d),
@@ -1127,12 +1129,16 @@ function buildSubledgerDocumentSummary(
   return {
     id: d.id,
     invoiceNumber: d.invoiceNumber || d.ksefNumber || d.id,
+    ...(d.ksefNumber ? { ksefNumber: d.ksefNumber } : {}),
     issuedBy: d.issuedBy || '',
+    ...(d.issuedByTaxId ? { issuedByTaxId: d.issuedByTaxId } : {}),
     issuedOn: d.issuedOn || '',
     grossAmount: Number(d.grossAmount) || 0,
     netAmount: Number(d.netAmount) || 0,
     currency: d.currency || 'PLN',
-    allocatedAmount: round2(allocatedAmount)
+    allocatedAmount: round2(allocatedAmount),
+    ...(Number(d.exchangeRate) > 0 ? { exchangeRate: Number(d.exchangeRate) } : {}),
+    ...(d.exchangeDate ? { exchangeDate: String(d.exchangeDate).substring(0, 10) } : {})
   };
 }
 
