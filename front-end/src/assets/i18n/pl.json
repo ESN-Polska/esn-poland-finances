@@ -14,6 +14,7 @@
     "THEME_DARK": "Ciemny",
     "THEME_LIGHT": "Jasny",
     "ALL": "Wszystkie",
+    "ATTACHMENT": "Załącznik",
     "PAGINATION": {
       "SHOWING_RANGE": "Wyświetlono {{start}}–{{end}} z {{total}}",
       "PER_PAGE": "Na stronie",
@@ -2875,6 +2876,7 @@
       "NO_PLN_ADVANCES": "Brak otwartych zaliczek w PLN.",
       "VALIDATION_ADVANCE_REQUIRED": "Wybierz zaliczkę w PLN.",
       "MODAL_DOCS_SECTION": "Powiązane faktury (z Dokumentów)",
+      "MODAL_DOCUMENT_SECTION": "Dokument i uwagi",
       "LINKED_DOCS_READONLY_TAG": "Podgląd informacyjny",
       "JUMP_TO_INVOICE": "Otwórz w Dokumentach",
       "PICK_SOURCE_REQUEST": "Wybierz wniosek o delegację",

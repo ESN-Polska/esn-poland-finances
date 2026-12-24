@@ -14,6 +14,7 @@
     "THEME_DARK": "Dark",
     "THEME_LIGHT": "Light",
     "ALL": "All",
+    "ATTACHMENT": "Attachment",
     "PAGINATION": {
       "SHOWING_RANGE": "Showing {{start}}–{{end}} of {{total}}",
       "PER_PAGE": "Per page",
@@ -2875,6 +2876,7 @@
       "NO_PLN_ADVANCES": "No open PLN advances found.",
       "VALIDATION_ADVANCE_REQUIRED": "Please select a PLN advance.",
       "MODAL_DOCS_SECTION": "Linked Invoices (from Documents)",
+      "MODAL_DOCUMENT_SECTION": "Document & notes",
       "LINKED_DOCS_READONLY_TAG": "Read-only preview",
       "JUMP_TO_INVOICE": "Open in Documents",
       "PICK_SOURCE_REQUEST": "Select delegation request",
