@@ -648,7 +648,16 @@
       "FORMAL_LINKED_TITLE": "Settlement records",
       "NO_LINKED_DOCS": "No linked documents.",
       "APPROVED_CREATE_ADVANCE_TOAST": "Request approved — you can now create an advance entry.",
-      "APPROVED_OPEN_ADVANCE_TOAST": "Request approved — a linked advance already exists."
+      "APPROVED_OPEN_ADVANCE_TOAST": "Request approved — a linked advance already exists.",
+      "SEARCH_PLACEHOLDER": "Search by number, request, or description...",
+      "NO_MATCHING": "No matching settlements found",
+      "NO_MATCHING_DESC": "Try adjusting your search query or status filter."
+    },
+    "DELEGATION_LINK": {
+      "CREATE_BTN": "Create delegation",
+      "OPEN_BTN": "Delegation {{number}}",
+      "APPROVED_CREATE_TOAST": "Request approved — you can now create a delegation entry.",
+      "APPROVED_OPEN_TOAST": "Request approved — a linked delegation already exists."
     },
     "TYPES": {
       "INVOICE_REIMBURSEMENT": "Reimbursement request",
@@ -2868,6 +2877,8 @@
       "MODAL_DOCS_SECTION": "Linked Invoices (from Documents)",
       "LINKED_DOCS_READONLY_TAG": "Read-only preview",
       "JUMP_TO_INVOICE": "Open in Documents",
+      "PICK_SOURCE_REQUEST": "Select delegation request",
+      "NO_SOURCE_REQUESTS": "No unlinked approved or paid delegation requests found.",
       "FIELD_NUMBER": "Delegation number",
       "NUMBER_PH": "01/03/2026",
       "NUMBER_HINT": "Format: XX/MM/YYYY",
