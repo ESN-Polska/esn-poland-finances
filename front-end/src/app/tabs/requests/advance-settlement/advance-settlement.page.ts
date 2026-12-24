@@ -43,6 +43,8 @@ export class AdvanceSettlementPage implements OnInit, OnDestroy {
     return this.activeUploads > 0;
   }
   public isExportingPdf = false;
+  public copiedReturnTitle = false;
+  private copyReturnTitleTimer?: ReturnType<typeof setTimeout>;
   public advance: AdvanceRecord | null = null;
 
   public explanation = '';
@@ -115,6 +117,42 @@ export class AdvanceSettlementPage implements OnInit, OnDestroy {
     this.router.navigate(buildRequestRouteCommands('view', reqId));
   }
 
+  public async copyReturnTransferTitle(): Promise<void> {
+    const title = (this.advance?.settlementRequest?.returnTransferTitle || '').trim();
+    if (!title) return;
+    let ok = false;
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(title);
+        ok = true;
+      } else {
+        const el = document.createElement('textarea');
+        el.value = title;
+        el.style.position = 'fixed';
+        el.style.opacity = '0';
+        document.body.appendChild(el);
+        el.select();
+        ok = document.execCommand('copy');
+        document.body.removeChild(el);
+      }
+    } catch {
+      ok = false;
+    }
+
+    if (ok) {
+      this.copiedReturnTitle = true;
+      if (this.copyReturnTitleTimer) {
+        clearTimeout(this.copyReturnTitleTimer);
+      }
+      this.copyReturnTitleTimer = setTimeout(() => {
+        this.copiedReturnTitle = false;
+      }, 1800);
+      await this.showToast('COMMON.COPY_SUCCESS', 'success');
+    } else {
+      await this.showToast('COMMON.COPY_FAILED', 'danger');
+    }
+  }
+
   public async downloadSummaryPdf(): Promise<void> {
     if (!this.advance?.isSettled || this.isExportingPdf) return;
     this.isExportingPdf = true;
@@ -168,6 +206,9 @@ export class AdvanceSettlementPage implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    if (this.copyReturnTitleTimer) {
+      clearTimeout(this.copyReturnTitleTimer);
+    }
     this.clearLocalBlobUrls();
     this.uploadTracker.destroy();
   }

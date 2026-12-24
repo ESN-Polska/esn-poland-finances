@@ -139,7 +139,7 @@
           </div>
           <div class="formalDocRow" *ngFor="let del of advance.settledDelegationSummaries">
             <div class="formalDocLeft">
-              <strong class="docNum">{{ 'FINANCES.DELEGATIONS.SHORT_LABEL' | translate }} {{ del.sequenceNumber || del.id }}</strong>
+              <strong class="docNum">{{ 'FINANCES.TRANSACTIONS.TYPE_DELEGATION' | translate }} {{ del.sequenceNumber || del.id }}</strong>
               <span class="docMeta" *ngIf="del.purpose || del.date">
                 {{ del.purpose }}<ng-container *ngIf="del.purpose && del.date"> · </ng-container>{{ del.date ? (del.date | appDate) : '' }}
               </span>
@@ -235,7 +235,7 @@
       </div>
 
       <!-- Return Confirmation Attachments -->
-      <div class="card" *ngIf="canEdit || returnConfirmationAttachments.length > 0 || advance.settlementRequest?.returnTransferTitle">
+      <div class="card" *ngIf="canEdit || returnConfirmationAttachments.length > 0 || (!advance.isSettled && advance.settlementRequest?.returnTransferTitle)">
         <div class="cardHeader">
           <h2 class="sectionTitle">{{ 'REQUESTS.ADVANCE_SETTLEMENT.RETURN_TITLE' | translate }}</h2>
           <label *ngIf="canEdit" class="uploadLabel">
@@ -245,15 +245,25 @@
           </label>
         </div>
 
-        <div class="alertBanner info" *ngIf="advance.settlementRequest?.returnTransferTitle">
+        <div class="alertBanner info returnTitleBanner" *ngIf="advance.settlementRequest?.returnTransferTitle">
           <ion-icon name="swap-horizontal-outline"></ion-icon>
-          <div>
-            <strong>{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.RETURN_TRANSFER_TITLE' | translate }}: </strong>
-            <span>{{ advance.settlementRequest?.returnTransferTitle }}</span>
+          <div class="returnTitleContent">
+            <strong class="returnTitleLabel">{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.RETURN_TRANSFER_TITLE' | translate }}:</strong>
+            <span class="returnTitleValue">{{ advance.settlementRequest?.returnTransferTitle }}</span>
           </div>
+          <button
+            type="button"
+            class="copyTitleBtn"
+            [class.copied]="copiedReturnTitle"
+            (click)="copyReturnTransferTitle()"
+            [attr.aria-label]="('COMMON.COPY' | translate) || 'Copy'"
+            [title]="('COMMON.COPY' | translate) || 'Copy'"
+          >
+            <ion-icon [name]="copiedReturnTitle ? 'checkmark-outline' : 'copy-outline'"></ion-icon>
+          </button>
         </div>
 
-        <p class="emptyHint" *ngIf="returnConfirmationAttachments.length === 0">
+        <p class="emptyHint" *ngIf="canEdit && returnConfirmationAttachments.length === 0">
           {{ 'REQUESTS.ADVANCE_SETTLEMENT.NO_RETURN_FILES' | translate }}
         </p>
 

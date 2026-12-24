@@ -163,6 +163,9 @@
     background: rgba(0, 174, 239, 0.12);
     border: 1px solid rgba(0, 174, 239, 0.35);
   }
+  &.returnTitleBanner {
+    align-items: center;
+  }
   &.warning {
     background: rgba(234, 88, 12, 0.1);
     border: 1px solid rgba(234, 88, 12, 0.35);
@@ -171,6 +174,57 @@
 
 .noticeMsg {
   margin: 4px 0 0 0;
+}
+
+.returnTitleContent {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+  row-gap: 2px;
+}
+
+.returnTitleLabel {
+  white-space: nowrap;
+}
+
+.returnTitleValue {
+  overflow-wrap: anywhere;
+}
+
+.copyTitleBtn {
+  flex-shrink: 0;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid rgba(0, 174, 239, 0.35);
+  background: rgba(0, 174, 239, 0.1);
+  color: var(--ion-color-primary, #00aeef);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+
+  ion-icon {
+    font-size: 16px;
+    margin-top: 0;
+  }
+
+  &:hover {
+    background: rgba(0, 174, 239, 0.2);
+    border-color: var(--ion-color-primary, #00aeef);
+  }
+
+  &.copied {
+    border-color: rgba(22, 163, 74, 0.45);
+    background: rgba(22, 163, 74, 0.15);
+    color: #15803d;
+  }
 }
 
 .summaryStrip {
@@ -425,6 +479,23 @@ body.dark {
 
   .alertBanner.settled {
     color: #4ade80;
+  }
+
+  .copyTitleBtn {
+    border-color: rgba(56, 189, 248, 0.35);
+    background: rgba(56, 189, 248, 0.12);
+    color: #38bdf8;
+
+    &:hover {
+      background: rgba(56, 189, 248, 0.22);
+      border-color: #38bdf8;
+    }
+
+    &.copied {
+      border-color: rgba(74, 222, 128, 0.45);
+      background: rgba(74, 222, 128, 0.16);
+      color: #4ade80;
+    }
   }
 
   .statusBadge {
