@@ -77,6 +77,15 @@ export function subledgerContainsS3Key(item: any, s3Key: string): boolean {
   for (const att of item.attachments || []) {
     if (att?.s3Key === s3Key || att?.ocrS3Key === s3Key) return true;
   }
+  for (const att of item.offerAttachments || []) {
+    if (att?.s3Key === s3Key || att?.ocrS3Key === s3Key) return true;
+  }
+  for (const att of item.contractAttachments || []) {
+    if (att?.s3Key === s3Key || att?.ocrS3Key === s3Key) return true;
+  }
+  for (const att of item.reportAttachments || []) {
+    if (att?.s3Key === s3Key || att?.ocrS3Key === s3Key) return true;
+  }
   for (const m of item.months || []) {
     if (m?.plnStatementAttachment?.s3Key === s3Key || m?.plnStatementAttachment?.ocrS3Key === s3Key) return true;
     if (m?.eurStatementAttachment?.s3Key === s3Key || m?.eurStatementAttachment?.ocrS3Key === s3Key) return true;
@@ -211,6 +220,9 @@ export function extractRecordAttachmentItems(record: any): Array<{ s3Key?: strin
   for (const att of record.advanceAttachments || []) pushAtt(att);
   for (const att of record.otherReceipts || []) pushAtt(att);
   for (const att of record.paymentConfirmationAttachments || []) pushAtt(att);
+  for (const att of record.offerAttachments || []) pushAtt(att);
+  for (const att of record.contractAttachments || []) pushAtt(att);
+  for (const att of record.reportAttachments || []) pushAtt(att);
 
   const settlementSub = record.settlementRequest?.submission;
   if (settlementSub && typeof settlementSub === 'object') {

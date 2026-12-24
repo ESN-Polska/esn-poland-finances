@@ -21,8 +21,11 @@ import {
   DelegationDocumentSummary,
   DelegationRecord,
   DocumentCompensationRecord,
+  GrantRecord,
   getCompensationEffectiveDate
 } from '../models/subledgers.model';
+import { GrantCurrency } from '../models/grant-execution.util';
+import { querySubledgersByType } from '../utils/ddbHelpers';
 import { assertYearOpenForMutation } from './closedYearGuard';
 
 export interface FinancesSyncTables {
@@ -780,6 +783,84 @@ export async function syncTransactionToTargets(
       TableName: tables.transactions,
       Item: JSON.parse(JSON.stringify(refreshedOther))
     });
+  }
+
+  // 6. Sync Open Grants (payoutTxLinks): prune deleted transaction links or keep txAmount/currency fresh
+  const txRemoved = Boolean(prevTx && !nextTx);
+  const txFinancialsChanged = Boolean(
+    prevTx &&
+      nextTx &&
+      (Math.abs((Number(prevTx.amount) || 0) - (Number(nextTx.amount) || 0)) > 0.005 ||
+        String(prevTx.currency || 'PLN').toUpperCase() !== String(nextTx.currency || 'PLN').toUpperCase() ||
+        Math.abs((Number(prevTx.exchangeRate) || 0) - (Number(nextTx.exchangeRate) || 0)) > 0.00005)
+  );
+  if ((txRemoved || txFinancialsChanged) && tables.subledgers && typeof (ddb as any).query === 'function') {
+    const rawGrants = await querySubledgersByType(ddb, tables.subledgers, 'grants').catch(() => []);
+    for (const rawGrant of rawGrants || []) {
+      const links = Array.isArray(rawGrant?.payoutTxLinks) ? rawGrant.payoutTxLinks : [];
+      if (!links.some((l: any) => l?.txId === txId)) continue;
+      const grant = new GrantRecord(rawGrant);
+      if (grant.status === 'SETTLED') continue;
+      const grantEndYr = Number(String(grant.endDate || '').substring(0, 4)) || grant.year;
+      const maxGrantYr = Math.max(Number(grant.year) || 0, grantEndYr || 0);
+      if (maxGrantYr > 0 && configs?.isYearClosed?.(maxGrantYr)) continue;
+
+      let nextLinks = grant.payoutTxLinks;
+      if (!nextTx) {
+        nextLinks = grant.payoutTxLinks.filter((l) => l.txId !== txId);
+      } else {
+        const nextTxCurr: GrantCurrency = String(nextTx.currency || 'PLN').toUpperCase() === 'EUR' ? 'EUR' : 'PLN';
+        const nextTxAmt = round2(Number(nextTx.amount) || 0);
+        nextLinks = grant.payoutTxLinks.map((l) => {
+          if (l.txId !== txId) return l;
+          const prevTxAmt = round2(Number(l.txAmount ?? prevTx?.amount) || 0);
+          const nextLink = {
+            ...l,
+            txAmount: nextTxAmt,
+            txCurrency: nextTxCurr
+          };
+          if (nextTxCurr === grant.currency) {
+            delete nextLink.exchangeRate;
+            delete nextLink.exchangeDate;
+            delete nextLink.manualExchangeRate;
+            if (Math.abs((Number(l.amount) || 0) - prevTxAmt) <= 0.01) {
+              nextLink.amount = nextTxAmt;
+            }
+          } else if (nextLink.exchangeRate && nextLink.exchangeRate > 0) {
+            if (!nextLink.manualExchangeRate && nextTx.exchangeRate && nextTx.exchangeRate > 0) {
+              nextLink.exchangeRate = nextTx.exchangeRate;
+              nextLink.exchangeDate = nextTx.exchangeDate;
+            }
+            nextLink.amount =
+              nextTxCurr === 'EUR' && grant.currency === 'PLN'
+                ? round2(nextTxAmt * nextLink.exchangeRate)
+                : round2(nextTxAmt / nextLink.exchangeRate);
+          }
+          return nextLink;
+        });
+      }
+
+      const plainGrant: any = {
+        ...JSON.parse(JSON.stringify(grant)),
+        payoutTxLinks: nextLinks,
+        subledgerType: 'grants',
+        updatedAt: new Date().toISOString()
+      };
+      delete plainGrant.payoutTxSummaries;
+      delete plainGrant.linkedCosts;
+      delete plainGrant.linkedDocumentsCount;
+      delete plainGrant.linkedDelegationsCount;
+      delete plainGrant.totalFromGrantExecuted;
+      delete plainGrant.totalOwnFundsExecuted;
+      delete plainGrant.totalReceivedPayouts;
+      for (const bi of plainGrant.budgetItems || []) {
+        delete bi.fromGrantExecuted;
+        delete bi.ownFundsExecuted;
+        delete bi.totalExecuted;
+        delete bi.remainingGrantPlanned;
+      }
+      await ddb.put({ TableName: tables.subledgers, Item: plainGrant });
+    }
   }
 }
 

@@ -301,14 +301,14 @@ class MediaRC extends ResourceController {
     if (contextType === 'document') {
       const hasFullDocView =
         this.hasFullFinancesView(user) || user.hasPermission(AppPermission.FINANCES.DOCUMENTS);
-      const canReadDocs =
-        hasFullDocView ||
+      const canReadRevenueDocs =
         user.hasPermission(AppPermission.FINANCES.BUDGET) ||
         user.hasPermission(AppPermission.FINANCES.LINKS) ||
         user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
         user.hasPermission(AppPermission.FINANCES.ADVANCES) ||
         user.hasPermission(AppPermission.FINANCES.SECTIONS);
-      if (!canReadDocs || !contextId) {
+      const canReadViaGrants = user.hasPermission(AppPermission.FINANCES.GRANTS);
+      if ((!hasFullDocView && !canReadRevenueDocs && !canReadViaGrants) || !contextId) {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden: insufficient document permissions');
       }
@@ -319,7 +319,13 @@ class MediaRC extends ResourceController {
         this.returnStatusCode = 404;
         throw new HandledError('Document not found');
       }
-      if (!hasFullDocView && doc.documentType !== 'REVENUE') {
+      const allowedViaGrants =
+        canReadViaGrants &&
+        doc.documentType === 'COST' &&
+        Array.isArray(doc.grantAllocations) &&
+        doc.grantAllocations.length > 0;
+      const allowedViaRevenue = canReadRevenueDocs && doc.documentType === 'REVENUE';
+      if (!hasFullDocView && !allowedViaGrants && !allowedViaRevenue) {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden: insufficient document permissions');
       }

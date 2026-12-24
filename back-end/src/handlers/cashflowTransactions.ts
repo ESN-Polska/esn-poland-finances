@@ -3,6 +3,10 @@ import { BankTransactionRecord, filterBankTransactionRecords } from '../models/c
 import { AppPermission, Configurations, FISCAL_YEAR_MAX, FISCAL_YEAR_MIN } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { syncTransactionToTargets, validateTransactionSyncTargetYears } from '../services/financesSync';
+import {
+  assertTransactionNotLinkedToSettledGrant,
+  attachGrantSummariesToTransactions
+} from '../services/grantBackendHelper';
 import { importCashflowTransactions } from '../services/cashflowImport';
 import { resolveNbpEurRateBeforeDate } from '../services/nbpExchangeRate';
 import { assertYearOpenForMutation } from '../services/closedYearGuard';
@@ -62,6 +66,8 @@ class CashflowTransactionsRC extends ResourceController {
         (this.user.hasPermission(AppPermission.FINANCES.LINKS) ||
           this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
           this.user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
+          this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
+          this.user.hasPermission(AppPermission.FINANCES.GRANTS) ||
           this.user.hasPermission(AppPermission.FINANCES.ADVANCES) ||
           this.user.hasPermission(AppPermission.FINANCES.DELEGATIONS)));
 
@@ -143,15 +149,20 @@ class CashflowTransactionsRC extends ResourceController {
         throw new HandledError('Forbidden - FINANCES.EXPORT permission required');
       }
       sortTxs(records);
-      return this.filterTransactions(records, pagination.search || String(this.queryParams?.search || ''));
+      const filteredExport = this.filterTransactions(records, pagination.search || String(this.queryParams?.search || ''));
+      await attachGrantSummariesToTransactions(ddb, DDB_TABLES.subledgers, filteredExport);
+      return filteredExport;
     }
 
     if (pagination.enabled) {
       sortTxs(records);
       const filtered = this.filterTransactions(records, pagination.search);
-      return paginateItems(filtered, pagination, records.length);
+      const paged = paginateItems(filtered, pagination, records.length);
+      await attachGrantSummariesToTransactions(ddb, DDB_TABLES.subledgers, paged.items || []);
+      return paged;
     }
 
+    await attachGrantSummariesToTransactions(ddb, DDB_TABLES.subledgers, records);
     return records;
   }
 
@@ -175,7 +186,9 @@ class CashflowTransactionsRC extends ResourceController {
       this.returnStatusCode = 404;
       throw new HandledError('Transaction not found');
     }
-    return new BankTransactionRecord(tx);
+    const txRecord = new BankTransactionRecord(tx);
+    await attachGrantSummariesToTransactions(ddb, DDB_TABLES.subledgers, [txRecord]);
+    return txRecord;
   }
 
   protected async postResources(): Promise<any> {
@@ -206,6 +219,7 @@ class CashflowTransactionsRC extends ResourceController {
 
   protected async putResource(): Promise<any> {
     const tx = new BankTransactionRecord(this.body);
+    delete tx.linkedGrantSummaries;
     if (!tx.id) {
       tx.id = `tx_${Date.now()}`;
     }
@@ -245,6 +259,28 @@ class CashflowTransactionsRC extends ResourceController {
     } else {
       tx.exchangeRate = undefined;
       tx.exchangeDate = undefined;
+    }
+
+    if (existingTx) {
+      const prevCurr = String(existingTx.currency || 'PLN').toUpperCase();
+      const nextCurr = String(tx.currency || 'PLN').toUpperCase();
+      const prevBDate = String(existingTx.bookingDate || existingTx.operationDate || '').substring(0, 10);
+      const nextBDate = String(tx.bookingDate || tx.operationDate || '').substring(0, 10);
+      const financialChanged =
+        Math.abs((Number(existingTx.amount) || 0) - (Number(tx.amount) || 0)) > 0.005 ||
+        prevCurr !== nextCurr ||
+        Math.abs((Number(existingTx.exchangeRate) || 0) - (Number(tx.exchangeRate) || 0)) > 0.00005 ||
+        prevBDate !== nextBDate;
+      if (financialChanged) {
+        await assertTransactionNotLinkedToSettledGrant(
+          ddb,
+          DDB_TABLES.subledgers,
+          existingTx.id,
+          (s) => {
+            this.returnStatusCode = s;
+          }
+        );
+      }
     }
 
     await validateTransactionSyncTargetYears(ddb, DDB_TABLES, existingTx, tx, this.configurations, (s) => {
@@ -354,6 +390,14 @@ class CashflowTransactionsRC extends ResourceController {
 
     const existingTxToDelete = existing ? new BankTransactionRecord(existing) : null;
     if (existingTxToDelete) {
+      await assertTransactionNotLinkedToSettledGrant(
+        ddb,
+        DDB_TABLES.subledgers,
+        existingTxToDelete.id,
+        (s) => {
+          this.returnStatusCode = s;
+        }
+      );
       await validateTransactionSyncTargetYears(
         ddb,
         DDB_TABLES,

@@ -20,18 +20,30 @@ import {
   DocumentCompensationRecord,
   extractIsoYear,
   getCompensationEffectiveDate,
+  GrantRecord,
   isAdvanceOwnedByUser,
   isDelegationOwnedByUser,
+  isGrantVisibleInYear,
   isTermDepositVisibleInYear,
   MeetingFolderRecord,
   MeetingRecord,
   normalizeAdvanceSettlementRequest,
+  resolveDelegationGrantBaseAmount,
+  resolveDelegationPayoutBaseDate,
   SectionProfileRecord,
   SectionSubAccount,
   SubledgerLinkedTxSummary,
   SummaryCountersResponse,
   SummaryMonthlyTxAggregate
 } from '../models/subledgers.model';
+import {
+  assertNoSettledGrantLinksOnDelete,
+  hydrateGrantsWithExecution,
+  loadAllGrantRecords,
+  resolveGrantPayoutTransactionsAndRates,
+  syncDirectGrantCostAssignment,
+  validateAndPrepareEntityGrantAllocations
+} from '../services/grantBackendHelper';
 import { resolveUserNotificationEmail, User } from '../models/user.model';
 import { applyLiveSubBudgetsExecution } from '../services/budgetExecution';
 import {
@@ -548,6 +560,34 @@ class FinancialSubledgersRC extends ResourceController {
     }
     await Promise.all(tasks);
     return record;
+  }
+
+  private async signGrantAttachments(record: any): Promise<any> {
+    if (!record || record.subledgerType !== 'grants') return record;
+    const tasks: Promise<void>[] = [];
+    for (const att of record.offerAttachments || []) {
+      tasks.push(this.signAttachmentItem(att));
+    }
+    for (const att of record.contractAttachments || []) {
+      tasks.push(this.signAttachmentItem(att));
+    }
+    for (const att of record.reportAttachments || []) {
+      tasks.push(this.signAttachmentItem(att));
+    }
+    await Promise.all(tasks);
+    return record;
+  }
+
+  private resolveGrantOpenCheckYear(record: any, existing?: any): number {
+    const candidates = [
+      Number(record?.year),
+      Number(existing?.year),
+      extractIsoYear(record?.endDate),
+      extractIsoYear(existing?.endDate),
+      extractIsoYear(record?.settledDate),
+      extractIsoYear(existing?.settledDate)
+    ].filter((y): y is number => Number.isFinite(y) && y > 1900);
+    return candidates.length > 0 ? Math.max(...candidates) : new Date().getFullYear();
   }
 
   private async enrichAdvancesWithDocuments(
@@ -1123,6 +1163,42 @@ class FinancialSubledgersRC extends ResourceController {
       return visible;
     }
 
+    if (type === 'grants') {
+      const allGrants = await loadAllGrantRecords(ddb, DDB_TABLES.subledgers);
+      const includeAllYears = this.isTruthyQueryParam('includeAllYears');
+      const visible =
+        year && !isNaN(year) && !includeAllYears
+          ? allGrants.filter((g) => isGrantVisibleInYear(g, year))
+          : allGrants;
+
+      const skipExecution = this.isTruthyQueryParam('skipExecution');
+      const skipSign = this.isTruthyQueryParam('skipSign');
+
+      const hydrated = skipExecution
+        ? visible
+        : await hydrateGrantsWithExecution({
+            ddb,
+            tables: DDB_TABLES,
+            grants: visible,
+            includeLinkedCosts: true
+          });
+
+      const plainGrants = hydrated.map((g) => ({
+        ...JSON.parse(JSON.stringify(g)),
+        subledgerType: 'grants'
+      }));
+
+      if (!skipSign) {
+        await Promise.all(plainGrants.map((g) => this.signGrantAttachments(g)));
+      }
+
+      plainGrants.sort((a, b) =>
+        String(b.startDate || b.updatedAt || '').localeCompare(String(a.startDate || a.updatedAt || '')) ||
+        String(a.code || '').localeCompare(String(b.code || ''), 'pl')
+      );
+      return plainGrants;
+    }
+
     if (type === 'summary_counters' && year && !isNaN(year)) {
       return await this.computeSummaryCounters(year);
     }
@@ -1356,6 +1432,19 @@ class FinancialSubledgersRC extends ResourceController {
     }
     if (item.subledgerType === 'delegations') {
       await this.signDelegationAttachments(item);
+    } else if (item.subledgerType === 'grants') {
+      const [hydrated] = await hydrateGrantsWithExecution({
+        ddb,
+        tables: DDB_TABLES,
+        grants: [new GrantRecord(item)],
+        includeLinkedCosts: true
+      });
+      const plain = {
+        ...JSON.parse(JSON.stringify(hydrated || new GrantRecord(item))),
+        subledgerType: 'grants'
+      };
+      await this.signGrantAttachments(plain);
+      return plain;
     } else if (item.subledgerType === 'advances') {
       await this.signAdvanceSettlementAttachments(item);
     } else if (item.subledgerType === 'compensations' && Array.isArray(item.attachments)) {
@@ -2483,6 +2572,9 @@ class FinancialSubledgersRC extends ResourceController {
     for (const att of record.ticketAttachments || []) validateAttachment(att);
     for (const att of record.otherReceipts || []) validateAttachment(att);
     for (const att of record.attachments || []) validateAttachment(att);
+    for (const att of record.offerAttachments || []) validateAttachment(att);
+    for (const att of record.contractAttachments || []) validateAttachment(att);
+    for (const att of record.reportAttachments || []) validateAttachment(att);
     for (const m of record.months || []) {
       validateAttachment(m?.plnStatementAttachment);
       validateAttachment(m?.eurStatementAttachment);
@@ -2508,8 +2600,50 @@ class FinancialSubledgersRC extends ResourceController {
 
     this.assertWriteAccess();
     const record = this.body;
+    if (record && !record.subledgerType && typeof typeParam === 'string' && typeParam.trim()) {
+      record.subledgerType = typeParam.trim();
+    }
+
+    if (typeParam === 'grant_cost_assignment' || bodyType === 'grant_cost_assignment') {
+      const updatedEntity = await syncDirectGrantCostAssignment({
+        ddb,
+        tables: DDB_TABLES,
+        configurations: this.configurations,
+        grantId: String(record.grantId || '').trim(),
+        sourceKind: record.sourceKind === 'DELEGATION' ? 'DELEGATION' : 'DOCUMENT',
+        sourceId: String(record.sourceId || '').trim(),
+        allocationsForGrant: Array.isArray(record.allocationsForGrant) ? record.allocationsForGrant : [],
+        grantEurExchangeRate: record.grantEurExchangeRate,
+        grantEurExchangeDate: record.grantEurExchangeDate,
+        manualGrantEurExchangeRate: record.manualGrantEurExchangeRate,
+        onStatusCode: (s) => {
+          this.returnStatusCode = s;
+        }
+      });
+      await invalidateBudgetExecutionCacheForAllYears(ddb, DDB_TABLES);
+      const grantRaw = await ddb
+        .get({ TableName: DDB_TABLES.subledgers, Key: { id: String(record.grantId || '').trim() } })
+        .catch(() => null);
+      let hydratedGrant: any = null;
+      if (grantRaw) {
+        const [hydrated] = await hydrateGrantsWithExecution({
+          ddb,
+          tables: DDB_TABLES,
+          grants: [new GrantRecord(grantRaw)],
+          includeLinkedCosts: true
+        });
+        hydratedGrant = hydrated
+          ? { ...JSON.parse(JSON.stringify(hydrated)), subledgerType: 'grants' }
+          : null;
+        if (hydratedGrant) await this.signGrantAttachments(hydratedGrant);
+      }
+      return { assignment: updatedEntity, grant: hydratedGrant };
+    }
+
     delete record.payoutTxSummary;
     delete record.settlementTxSummary;
+    delete record.payoutTxSummaries;
+    delete record.linkedCosts;
     if (record.subledgerType === 'reconciliation' && record.year) {
       record.id = record.id || `reconciliation_${record.year}`;
     } else if (record.subledgerType === 'section_profile') {
@@ -2525,7 +2659,7 @@ class FinancialSubledgersRC extends ResourceController {
       await invalidateBudgetExecutionCache(ddb, DDB_TABLES, [new Date().getFullYear()]);
       return profile;
     } else if (!record.id) {
-      record.id = `sub_${Date.now()}`;
+      record.id = record.subledgerType === 'grants' ? `grant_${Date.now()}` : `sub_${Date.now()}`;
     }
 
     const existing = record.id
@@ -2534,7 +2668,18 @@ class FinancialSubledgersRC extends ResourceController {
 
     this.assertValidIncomingSubledgerKeys(record, existing);
 
-    if (record.subledgerType !== 'section_profile') {
+    if (record.subledgerType === 'grants') {
+      if (existing && existing.subledgerType === 'grants') {
+        const existingYearToCheck = this.resolveGrantOpenCheckYear(existing, existing);
+        assertYearOpenForMutation(this.configurations, existingYearToCheck, (s) => {
+          this.returnStatusCode = s;
+        });
+      }
+      const incomingYearToCheck = this.resolveGrantOpenCheckYear(record, record);
+      assertYearOpenForMutation(this.configurations, incomingYearToCheck, (s) => {
+        this.returnStatusCode = s;
+      });
+    } else if (record.subledgerType !== 'section_profile') {
       assertYearOpenForMutation(this.configurations, Number(record.year || existing?.year), (s) => {
         this.returnStatusCode = s;
       });
@@ -2707,6 +2852,58 @@ class FinancialSubledgersRC extends ResourceController {
       }
       plainDel.linkedDocumentIds = prevDel?.linkedDocumentIds || [];
       plainDel.linkedDocumentSummaries = prevDel?.linkedDocumentSummaries || [];
+
+      let payoutTxBookingDate = '';
+      if (del.payoutTxId) {
+        const rawTx = await ddb
+          .get({ TableName: DDB_TABLES.transactions, Key: { id: del.payoutTxId } })
+          .catch(() => null);
+        payoutTxBookingDate = String(rawTx?.bookingDate || rawTx?.operationDate || '')
+          .trim()
+          .substring(0, 10);
+      }
+      const prevBaseDate = prevDel ? resolveDelegationPayoutBaseDate(prevDel) : '';
+      const nextBaseDate = resolveDelegationPayoutBaseDate(
+        del,
+        payoutTxBookingDate ? { bookingDate: payoutTxBookingDate } : null
+      );
+      const grantPrepared = await validateAndPrepareEntityGrantAllocations({
+        ddb,
+        tables: DDB_TABLES,
+        prevAllocations: prevDel?.grantAllocations || [],
+        nextAllocations: del.grantAllocations || [],
+        isRevenueDocument: false,
+        prevDocCurrency: 'PLN',
+        docCurrency: 'PLN',
+        prevGrantEurRate: prevDel?.grantEurExchangeRate,
+        prevGrantEurDate: prevDel?.grantEurExchangeDate,
+        prevManualGrantEurExchangeRate: prevDel?.manualGrantEurExchangeRate,
+        currentGrantEurRate: del.grantEurExchangeRate,
+        currentGrantEurDate: del.grantEurExchangeDate,
+        manualGrantEurExchangeRate: del.manualGrantEurExchangeRate,
+        nbpBaseDate: nextBaseDate,
+        baseDateChanged: Boolean(prevDel && prevBaseDate && nextBaseDate && prevBaseDate !== nextBaseDate),
+        getPrevBaseForGrant: prevDel ? () => resolveDelegationGrantBaseAmount(prevDel) : undefined,
+        getBaseForGrant: () => resolveDelegationGrantBaseAmount(del),
+        onStatusCode: (s) => {
+          this.returnStatusCode = s;
+        }
+      });
+      del.grantAllocations = grantPrepared.grantAllocations;
+      del.grantEurExchangeRate = grantPrepared.grantEurExchangeRate;
+      del.grantEurExchangeDate = grantPrepared.grantEurExchangeDate;
+      del.manualGrantEurExchangeRate = grantPrepared.manualGrantEurExchangeRate;
+      plainDel.grantAllocations = grantPrepared.grantAllocations;
+      if (grantPrepared.grantEurExchangeRate) {
+        plainDel.grantEurExchangeRate = grantPrepared.grantEurExchangeRate;
+        plainDel.grantEurExchangeDate = grantPrepared.grantEurExchangeDate;
+        plainDel.manualGrantEurExchangeRate = grantPrepared.manualGrantEurExchangeRate;
+      } else {
+        delete plainDel.grantEurExchangeRate;
+        delete plainDel.grantEurExchangeDate;
+        delete plainDel.manualGrantEurExchangeRate;
+      }
+
       await ddb.put({
         TableName: DDB_TABLES.subledgers,
         Item: plainDel
@@ -2829,6 +3026,126 @@ class FinancialSubledgersRC extends ResourceController {
       await this.cleanupRemovedSubledgerAttachments(existing, plainComp, plainComp.id);
       await Promise.all((plainComp.attachments || []).map((att: any) => this.signAttachmentItem(att)));
       return plainComp;
+    }
+
+    if (record.subledgerType === 'grants') {
+      const grantObj = new GrantRecord(record);
+      if (!grantObj.code) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Grant code is required');
+      }
+      if (!grantObj.name) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Grant name is required');
+      }
+      if (!grantObj.startDate || !grantObj.endDate) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Grant startDate and endDate are required');
+      }
+      if (grantObj.startDate > grantObj.endDate) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Grant endDate cannot be earlier than startDate');
+      }
+      for (const bi of grantObj.budgetItems) {
+        if (!bi.name) {
+          this.returnStatusCode = 400;
+          throw new HandledError('Every grant budget item must have a name');
+        }
+        if (bi.grantPlannedAmount < 0 || bi.ownFundsPlannedAmount < 0) {
+          this.returnStatusCode = 400;
+          throw new HandledError('Grant budget item planned amounts must be >= 0');
+        }
+      }
+
+      const existingGrants = await loadAllGrantRecords(ddb, DDB_TABLES.subledgers);
+      const duplicateCode = existingGrants.find(
+        (g) => g.id !== grantObj.id && g.code.toLowerCase() === grantObj.code.toLowerCase()
+      );
+      if (duplicateCode) {
+        this.returnStatusCode = 409;
+        throw new HandledError(`Grant code "${grantObj.code}" already exists.`);
+      }
+
+      const prevGrant = existing && existing.subledgerType === 'grants' ? new GrantRecord(existing) : null;
+      if (prevGrant && prevGrant.status === 'SETTLED' && grantObj.status === 'SETTLED') {
+        this.returnStatusCode = 409;
+        throw new HandledError(
+          `Grant "${prevGrant.code || prevGrant.name}" is settled and locked. Reopen the grant before editing.`
+        );
+      }
+      if (grantObj.status === 'SETTLED') {
+        grantObj.settledDate = grantObj.settledDate || prevGrant?.settledDate || getWarsawTodayIso();
+      } else {
+        grantObj.settledDate = undefined;
+      }
+
+      const resolvedPayouts = await resolveGrantPayoutTransactionsAndRates({
+        ddb,
+        transactionsTable: DDB_TABLES.transactions,
+        payoutTxLinks: grantObj.payoutTxLinks,
+        grantCurrency: grantObj.currency,
+        existingLinks: prevGrant?.payoutTxLinks
+      });
+      grantObj.payoutTxLinks = resolvedPayouts.payoutTxLinks;
+
+      const updatedAt = new Date().toISOString();
+      const plainGrant: any = {
+        ...JSON.parse(JSON.stringify(grantObj)),
+        subledgerType: 'grants',
+        createdAt: prevGrant?.createdAt || updatedAt,
+        updatedAt
+      };
+      delete plainGrant.payoutTxSummaries;
+      delete plainGrant.linkedCosts;
+      delete plainGrant.linkedDocumentsCount;
+      delete plainGrant.linkedDelegationsCount;
+      delete plainGrant.totalFromGrantExecuted;
+      delete plainGrant.totalOwnFundsExecuted;
+      delete plainGrant.totalReceivedPayouts;
+      for (const bi of plainGrant.budgetItems || []) {
+        delete bi.fromGrantExecuted;
+        delete bi.ownFundsExecuted;
+        delete bi.totalExecuted;
+        delete bi.remainingGrantPlanned;
+      }
+
+      await ddb.put({
+        TableName: DDB_TABLES.subledgers,
+        Item: plainGrant
+      });
+
+      await logEntityChange(ddb, {
+        level: 'INFO',
+        category: 'SUBLEDGERS',
+        action: existing ? 'SUBLEDGER_UPDATED' : 'SUBLEDGER_CREATED',
+        summary: existing
+          ? `Grant updated: ${grantObj.code} — ${grantObj.name}`
+          : `Grant created: ${grantObj.code} — ${grantObj.name}`,
+        actor: this.user,
+        entityType: 'SUBLEDGER',
+        entityId: plainGrant.id,
+        entityLabel: `${grantObj.code} — ${grantObj.name}`,
+        before: existing ? JSON.parse(JSON.stringify(existing)) : undefined,
+        after: JSON.parse(JSON.stringify(plainGrant)),
+        event: this.event,
+        logsConfig: this.configurations?.logsConfig,
+        metadata: { subledgerType: 'grants', year: plainGrant.year }
+      });
+
+      await this.cleanupRemovedSubledgerAttachments(existing, plainGrant, plainGrant.id);
+
+      const [hydrated] = await hydrateGrantsWithExecution({
+        ddb,
+        tables: DDB_TABLES,
+        grants: [new GrantRecord(plainGrant)],
+        includeLinkedCosts: true
+      });
+      const resultGrant = {
+        ...JSON.parse(JSON.stringify(hydrated || grantObj)),
+        subledgerType: 'grants'
+      };
+      await this.signGrantAttachments(resultGrant);
+      return resultGrant;
     }
 
     if (record.subledgerType === 'deposits') {
@@ -3089,8 +3406,69 @@ class FinancialSubledgersRC extends ResourceController {
       Key: { id }
     }).catch(() => null);
 
-    if (existing && existing.subledgerType !== 'section_profile') {
+    if (existing && existing.subledgerType === 'grants') {
+      const grantYearToCheck = this.resolveGrantOpenCheckYear(existing, existing);
+      assertYearOpenForMutation(this.configurations, grantYearToCheck, (s) => {
+        this.returnStatusCode = s;
+      });
+      if (existing.status === 'SETTLED') {
+        this.returnStatusCode = 409;
+        throw new HandledError('Cannot delete a settled grant. Reopen the grant first.');
+      }
+      const [rawDocs, rawDelegations] = await Promise.all([
+        ddb.scan({ TableName: DDB_TABLES.documents }),
+        querySubledgersByType(ddb, DDB_TABLES.subledgers, 'delegations')
+      ]);
+      const docsUsingGrant = (rawDocs || []).filter(
+        (d: any) =>
+          Array.isArray(d?.grantAllocations) &&
+          d.grantAllocations.some((a: any) => a?.grantId === existing.id)
+      );
+      const activeDocsUsingGrant = docsUsingGrant.filter(
+        (d: any) => d?.status !== 'CANCELLED' && d?.status !== 'DRAFT'
+      );
+      const delegationsUsingGrant = (rawDelegations || []).filter(
+        (d: any) =>
+          Array.isArray(d?.grantAllocations) &&
+          d.grantAllocations.some((a: any) => a?.grantId === existing.id)
+      );
+      if (activeDocsUsingGrant.length > 0 || delegationsUsingGrant.length > 0) {
+        this.returnStatusCode = 409;
+        throw new HandledError('Cannot delete a grant that has linked documents or delegations. Unlink them first.');
+      }
+      const inactiveDocsUsingGrant = docsUsingGrant.filter(
+        (d: any) => d?.status === 'CANCELLED' || d?.status === 'DRAFT'
+      );
+      if (inactiveDocsUsingGrant.length > 0) {
+        const nowIso = new Date().toISOString();
+        for (const rawDoc of inactiveDocsUsingGrant) {
+          if (rawDoc?.year) {
+            assertYearOpenForMutation(this.configurations, Number(rawDoc.year), (s) => {
+              this.returnStatusCode = s;
+            });
+          }
+          const cleanedAllocs = (rawDoc.grantAllocations || []).filter(
+            (a: any) => a?.grantId !== existing.id
+          );
+          await ddb.put({
+            TableName: DDB_TABLES.documents,
+            Item: {
+              ...rawDoc,
+              grantAllocations: cleanedAllocs,
+              updatedAt: nowIso
+            }
+          });
+        }
+      }
+    } else if (existing && existing.subledgerType !== 'section_profile') {
       assertYearOpenForMutation(this.configurations, Number(existing.year), (s) => {
+        this.returnStatusCode = s;
+      });
+    }
+
+    if (existing && existing.subledgerType === 'delegations') {
+      const delToCheck = new DelegationRecord(existing);
+      await assertNoSettledGrantLinksOnDelete(ddb, DDB_TABLES.subledgers, delToCheck.grantAllocations, (s) => {
         this.returnStatusCode = s;
       });
     }

@@ -190,6 +190,7 @@ const FINANCES_READ_PERMISSIONS = [
   AppPermission.FINANCES.TRANSACTIONS,
   AppPermission.FINANCES.SECTIONS,
   AppPermission.FINANCES.SUB_BUDGETS,
+  AppPermission.FINANCES.GRANTS,
   AppPermission.FINANCES.ADVANCES,
   AppPermission.FINANCES.DELEGATIONS,
   AppPermission.FINANCES.INTERNAL,
@@ -262,6 +263,18 @@ export function canReadSubledgerType(
         user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
         user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
         user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
+        user.hasPermission(AppPermission.FINANCES.GRANTS) ||
+        user.hasPermission(AppPermission.FINANCES.BUDGET) ||
+        user.hasPermission(AppPermission.FINANCES.LINKS)
+      );
+    case 'grants':
+      return (
+        user.hasPermission(AppPermission.FINANCES.EXPORT) ||
+        user.hasPermission(AppPermission.FINANCES.GRANTS) ||
+        user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
+        user.hasPermission(AppPermission.FINANCES.DELEGATIONS) ||
+        user.hasPermission(AppPermission.FINANCES.TRANSACTIONS) ||
+        user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
         user.hasPermission(AppPermission.FINANCES.BUDGET) ||
         user.hasPermission(AppPermission.FINANCES.LINKS)
       );
