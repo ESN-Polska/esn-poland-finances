@@ -758,7 +758,7 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
             }
             for (const del of a.settledDelegationSummaries || []) {
               parts.push(
-                `${this.translate.instant('FINANCES.DELEGATIONS.SHORT_LABEL')} ${del.sequenceNumber || del.id} (${formatExportAmount(
+                `${this.translate.instant('FINANCES.TRANSACTIONS.TYPE_DELEGATION')} ${del.sequenceNumber || del.id} (${formatExportAmount(
                   Number(del.allocatedAmount) || 0,
                   'PLN',
                   numberLocale,
@@ -784,7 +784,7 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
             }
             for (const del of a.settledDelegationSummaries || []) {
               out.push({
-                label: `${this.translate.instant('FINANCES.DELEGATIONS.SHORT_LABEL')} ${del.sequenceNumber || del.id}`,
+                label: `${this.translate.instant('FINANCES.TRANSACTIONS.TYPE_DELEGATION')} ${del.sequenceNumber || del.id}`,
                 sub: formatExportAmount(
                   Number(del.allocatedAmount) || 0,
                   'PLN',
