@@ -27,6 +27,14 @@
   box-sizing: border-box;
 }
 
+.font-bold {
+  font-weight: 700;
+}
+
+.font-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
 body {
   background-color: var(--bg-body);
   color: var(--text-dark);

@@ -57,6 +57,10 @@
   margin: 0 auto;
   padding: 24px 16px calc(48px + env(safe-area-inset-bottom, 0px));
 
+  &.maxWidthContainerWide {
+    max-width: 1550px;
+  }
+
   @media (max-width: 640px) {
     padding: 16px 12px calc(36px + env(safe-area-inset-bottom, 0px));
   }

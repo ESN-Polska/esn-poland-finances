@@ -11,7 +11,7 @@
 </ion-header>
 
 <ion-content class="configContent">
-  <div class="maxWidthContainer" *ngIf="configurations">
+  <div class="maxWidthContainer" [class.maxWidthContainerWide]="pageSection === 'LOGS'" *ngIf="configurations">
     <!-- SUBTAB: GUEST ACCESS -->
     <div *ngIf="pageSection === 'GUESTS'">
       <!-- Global Guest Policy -->
