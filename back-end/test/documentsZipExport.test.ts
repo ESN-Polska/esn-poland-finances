@@ -195,7 +195,7 @@ test('buildDocumentsZipPlan organizes files by month first, filters by date rang
       year: 2026,
       dateFrom: '2026-01-01',
       dateTo: '2026-01-31',
-      categories: ['NON_KSEF_DOCS', 'KSEF_DOCS', 'DELEGATIONS', 'FISCAL_REPORTS', 'COMPENSATIONS_AND_STATEMENTS'],
+      categories: ['NON_KSEF_DOCS', 'KSEF_DOCS', 'DELEGATIONS', 'FISCAL_REPORTS', 'COMPENSATIONS', 'BANK_STATEMENTS'],
       includeKsefXml: false,
       includeIndexCsv: true,
       lang: 'pl'
@@ -266,6 +266,41 @@ test('buildDocumentsZipPlan organizes files by month first, filters by date rang
   assert.equal(csv.includes('FV/01/2026'), true);
   assert.equal(csv.includes('FV/02/2026'), true);
   assert.equal(csv.includes('BRAK_PLIKU'), true);
+
+  // 5. Compensations and bank statements can be selected independently
+  const compOnly = buildDocumentsZipPlan(
+    { compensations, reconciliations },
+    {
+      year: 2026,
+      dateFrom: '2026-01-01',
+      dateTo: '2026-12-31',
+      categories: ['COMPENSATIONS'],
+      includeKsefXml: false,
+      includeIndexCsv: true,
+      lang: 'pl'
+    }
+  );
+  assert.equal(compOnly.files.length, 1);
+  assert.equal(compOnly.files[0].category, 'COMPENSATIONS');
+  assert.equal(compOnly.statsByCategory.COMPENSATIONS.filesCount, 1);
+  assert.equal(compOnly.statsByCategory.BANK_STATEMENTS.filesCount, 0);
+
+  const stmtOnly = buildDocumentsZipPlan(
+    { compensations, reconciliations },
+    {
+      year: 2026,
+      dateFrom: '2026-01-01',
+      dateTo: '2026-12-31',
+      categories: ['BANK_STATEMENTS'],
+      includeKsefXml: false,
+      includeIndexCsv: true,
+      lang: 'pl'
+    }
+  );
+  assert.equal(stmtOnly.files.length, 2);
+  assert.equal(stmtOnly.files.every((f) => f.category === 'BANK_STATEMENTS'), true);
+  assert.equal(stmtOnly.statsByCategory.BANK_STATEMENTS.filesCount, 2);
+  assert.equal(stmtOnly.statsByCategory.COMPENSATIONS.filesCount, 0);
 });
 
 test('buildDocumentsZipPlan supports bilingual (both) mode and BY_CATEGORY folder structure', () => {
@@ -358,7 +393,7 @@ test('buildDocumentsZipPlan supports bilingual (both) mode and BY_CATEGORY folde
       year: 2026,
       dateFrom: '2026-01-01',
       dateTo: '2026-12-31',
-      categories: ['NON_KSEF_DOCS', 'KSEF_DOCS', 'DELEGATIONS', 'FISCAL_REPORTS', 'COMPENSATIONS_AND_STATEMENTS'],
+      categories: ['NON_KSEF_DOCS', 'KSEF_DOCS', 'DELEGATIONS', 'FISCAL_REPORTS', 'COMPENSATIONS', 'BANK_STATEMENTS'],
       includeKsefXml: false,
       includeIndexCsv: true,
       lang: 'both',

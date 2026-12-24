@@ -470,7 +470,7 @@ test('Full cashflow XLSX exports exact 19 sheets in order, adds codes only to ca
   assert.equal(filename, 'cashflow_2026_2026-12-31_pl.xlsx');
   const wb = await loadWorkbook(buffer);
 
-  // 1. Exact 19 worksheets in exact order
+  // 1. Exact 20 worksheets in exact order
   assert.deepEqual(
     wb.worksheets.map((w) => w.name),
     [...FULL_CASHFLOW_SHEET_NAMES]
@@ -668,7 +668,7 @@ test('Full cashflow XLSX handles empty year, historical asOfDate across subledge
     lang: 'pl'
   });
   const emptyWb = await loadWorkbook(emptyResult.buffer);
-  assert.equal(emptyWb.worksheets.length, 19);
+  assert.equal(emptyWb.worksheets.length, 20);
 
   const budget = buildSampleBudget();
   const docs = [
@@ -861,10 +861,10 @@ test('Full cashflow XLSX handles empty year, historical asOfDate across subledge
   assert.equal(crossCostWs.getRow(5).getCell(1).value, 'SUMA DOKUMENTÓW KOSZTÓW (PLN)');
   assert.equal(crossOutWs.getRow(5).getCell(1).value, 'SUMA WYDATKI PLN');
 
-  // EN & Bilingual exports: valid 19 sheet names <= 31 chars, localized headers & statuses
+  // EN & Bilingual exports: valid 20 sheet names <= 31 chars, localized headers & statuses
   for (const l of ['en', 'both'] as const) {
     const expectedNames = getFullCashflowSheetNames(l);
-    assert.equal(expectedNames.length, 19);
+    assert.equal(expectedNames.length, 20);
     assert.ok(expectedNames.every((n) => n.length <= 31));
     const lRes = await generateFullCashflowXlsxBuffer({
       year: 2026,
@@ -879,7 +879,7 @@ test('Full cashflow XLSX handles empty year, historical asOfDate across subledge
       lWb.worksheets.map((w) => w.name),
       expectedNames
     );
-    const lDepWs = lWb.getWorksheet(expectedNames[17])!;
+    const lDepWs = lWb.getWorksheet(expectedNames[18])!;
     assert.equal(lDepWs.getRow(3).getCell(11).value, l === 'en' ? 'Principal (PLN)' : 'Kapitał (PLN) / Principal (PLN)');
     assert.equal(lDepWs.getRow(4).getCell(15).value, l === 'en' ? 'MATURED' : 'ZAPADŁA / MATURED');
   }
@@ -932,7 +932,7 @@ test('Full cashflow XLSX supports selective selectedSheets export in canonical o
 
   for (const l of ['pl', 'en', 'both'] as const) {
     const expectedAll = getFullCashflowSheetNames(l);
-    const expectedSubset = [expectedAll[0], expectedAll[5], expectedAll[8], expectedAll[17]];
+    const expectedSubset = [expectedAll[0], expectedAll[5], expectedAll[8], expectedAll[18]];
     const res = await generateFullCashflowXlsxBuffer({
       year: 2026,
       asOfDate: '2026-12-31',
