@@ -499,10 +499,15 @@ export class FinancesService {
       newCode: string;
       codeType?: 'BUDGET_CODE' | 'OUT_OF_BUDGET_CODE';
       lineType?: 'REVENUE' | 'EXPENSE';
-    }>
+    }>,
+    options?: { openingBalancesOnly?: boolean }
   ): Promise<AnnualBudget> {
     const path = budget?.year ? ['budgets', budget.year.toString()] : 'budgets';
-    const body = codeRenames?.length ? { ...(budget as any), codeRenames } : budget;
+    const body: any = {
+      ...(budget as any),
+      ...(codeRenames?.length ? { codeRenames } : {}),
+      ...(options?.openingBalancesOnly ? { openingBalancesOnly: true } : {})
+    };
     const raw = await this.api.putResource(path, { body });
     const saved = new AnnualBudget(raw);
     const yr = saved.year || budget?.year;
@@ -1298,17 +1303,19 @@ export class FinancesService {
 
   public async saveSection(
     sec: SectionSubAccount,
-    options?: { codeRenamed?: boolean }
+    options?: { codeRenamed?: boolean; effectiveYear?: number }
   ): Promise<SectionSubAccount> {
-    const raw = await this.api.putResource('financial-subledgers', { body: { subledgerType: 'sections', ...sec } });
+    const body: any = { subledgerType: 'sections', ...sec };
+    if (options?.effectiveYear) {
+      body.effectiveYear = options.effectiveYear;
+    }
+    const raw = await this.api.putResource('financial-subledgers', { body });
     const saved = new SectionSubAccount(raw);
-    const yr = saved.year || sec.year;
-    // Saving a section updates its cross-year profile and chains balances forward
     this.invalidateSectionsCache();
     if (options?.codeRenamed) {
       this.invalidateCodeRenameCaches();
     } else {
-      this.invalidateBudgetsCache(yr);
+      this.invalidateBudgetsCache();
     }
     return saved;
   }

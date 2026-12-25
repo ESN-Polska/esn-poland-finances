@@ -43,6 +43,10 @@ export class FinancesStateService {
   private readonly _availableYears$ = new BehaviorSubject<number[]>(computeAvailableYears(new Date().getFullYear()));
   public readonly availableYears$: Observable<number[]> = this._availableYears$.asObservable();
 
+  public get availableYears(): number[] {
+    return this._availableYears$.value;
+  }
+
   private readonly _isArchived$ = new BehaviorSubject<boolean>(false);
   public readonly isArchived$: Observable<boolean> = this._isArchived$.asObservable();
 
