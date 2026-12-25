@@ -32,6 +32,7 @@ import { SubBudgetEditModalComponent } from './modals/sub-budget-edit-modal/sub-
 import { SubBudgetFolderModalComponent } from './modals/sub-budget-folder-modal/sub-budget-folder-modal.component';
 import { DepositEditModalComponent } from './modals/deposit-edit-modal/deposit-edit-modal.component';
 import { GrantEditModalComponent } from './modals/grant-edit-modal/grant-edit-modal.component';
+import { GrantCostPickerModalComponent } from './modals/grant-cost-picker-modal/grant-cost-picker-modal.component';
 import { DelegationEditModalComponent } from './modals/delegation-edit-modal/delegation-edit-modal.component';
 import { AdvanceEditModalComponent } from './modals/advance-edit-modal/advance-edit-modal.component';
 import { AdvanceSettlementReviewModalComponent } from './modals/advance-settlement-review-modal/advance-settlement-review-modal.component';
@@ -95,6 +96,7 @@ import { ProtectedAttachmentDirective } from '../../common/protected-attachment.
     SubBudgetFolderModalComponent,
     DepositEditModalComponent,
     GrantEditModalComponent,
+    GrantCostPickerModalComponent,
     DelegationEditModalComponent,
     AdvanceEditModalComponent,
     AdvanceSettlementReviewModalComponent,
