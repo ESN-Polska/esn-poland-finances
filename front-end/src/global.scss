@@ -533,6 +533,16 @@ ion-popover.accentHintPopover {
   --max-width: 90vw;
 }
 
+ion-popover.wideSelectPopover {
+  --width: max-content;
+  --min-width: 240px;
+  --max-width: min(380px, 92vw);
+
+  ion-select-popover ion-label {
+    white-space: normal;
+  }
+}
+
 /*
  * Credits Modal (matching esn-poland-assembly)
  * -------------------------------------------
@@ -552,6 +562,26 @@ ion-modal.userDetailsModal {
     --max-width: 92vw;
     --height: 88vh;
     --max-height: 920px;
+    --border-radius: 14px;
+  }
+}
+
+/*
+ * Wide Finances Modals (e.g. Prior Year Open Items)
+ * -------------------------------------------
+ */
+ion-modal.wideFinancesModal {
+  --width: 100%;
+  --max-width: 100%;
+  --height: 100%;
+  --max-height: 100%;
+  --border-radius: 0;
+
+  @media only screen and (min-width: 768px) {
+    --width: min(1360px, 96vw);
+    --max-width: 1360px;
+    --height: min(92vh, 960px);
+    --max-height: 960px;
     --border-radius: 14px;
   }
 }

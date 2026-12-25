@@ -9,18 +9,24 @@ import { MediaService } from '../../../../common/media.service';
 import { AppService } from '../../../../app.service';
 import { attachSubtabKeepAliveSync, SubtabKeepAliveHandle } from '../../utils/subtab-lifecycle.util';
 import {
+  AdvanceRecord,
+  GrantRecord,
   MonthlyReconciliationRecord,
   MonthlyReconciliationRow,
   ReconciliationStatus,
-  SummaryMonthlyTxAggregate
+  SummaryMonthlyTxAggregate,
+  TermDeposit
 } from '@models/subledgers.model';
 import { AppPermission } from '@models/configurations.model';
 import { AnnualBudget } from '@models/annual-budget.model';
+import { DocumentRecord } from '@models/accounting-document.model';
+import { buildPriorYearOpenItemsReport } from '@models/prior-year-open-items.util';
 import { formatLocaleNumber } from '@app/utils/number-utils';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf } from '../../utils/finances-table-export.util';
 import { BudgetExportLanguage } from '../budget/budget-export.util';
 import { CashflowXlsxExportModalComponent } from '../../modals/cashflow-xlsx-export-modal/cashflow-xlsx-export-modal.component';
 import { DocumentsZipExportModalComponent } from '../../modals/documents-zip-export-modal/documents-zip-export-modal.component';
+import { PriorYearOpenItemsModalComponent } from '../../modals/prior-year-open-items-modal/prior-year-open-items-modal.component';
 
 @Component({
   selector: 'app-summary-subtab',
@@ -54,8 +60,10 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
   openAdvancesCount: number = 0;
   flaggedDocsCount: number = 0;
   flaggedTxCount: number = 0;
+  priorYearOpenItemsCount: number | null = null;
 
   private loadSeq = 0;
+  private priorCountSeq = 0;
   private keepAliveSync?: SubtabKeepAliveHandle;
   private subs: Subscription[] = [];
 
@@ -107,15 +115,111 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
   }
 
   get hasAnyTodoSection(): boolean {
-    return this.canAccessDocuments || this.canAccessTransactions || this.canAccessAdvances;
+    return (
+      this.canAccessDocuments ||
+      this.canAccessTransactions ||
+      this.canAccessAdvances ||
+      this.canShowPriorYearOpenItems
+    );
   }
 
-  get totalTodoIssuesCount(): number {
+  get allPriorYears(): number[] {
+    const activeYr = this.stateService.activeYear;
+    return (this.stateService.availableYears || [])
+      .filter((y) => y < activeYr)
+      .sort((a, b) => b - a);
+  }
+
+  get openPriorYears(): number[] {
+    const closedMap = this.app.configurations?.financesConfig?.closedYears || {};
+    return this.allPriorYears.filter((y) => !closedMap[String(y)]?.isClosed);
+  }
+
+  get canShowPriorYearOpenItems(): boolean {
+    if (this.allPriorYears.length === 0) return false;
     return (
-      (this.canAccessDocuments ? this.needsCodingDocsCount + this.overdueDocsCount + this.flaggedDocsCount : 0) +
-      (this.canAccessTransactions ? this.unsettledTxCount + this.flaggedTxCount : 0) +
-      (this.canAccessAdvances ? this.openAdvancesCount : 0)
+      this.canAccessAdvances ||
+      this.canAccessDocuments ||
+      this.stateService.canAccessSubtab('GRANTS') ||
+      this.stateService.canAccessSubtab('DEPOSITS')
     );
+  }
+
+  async openPriorYearOpenItemsModal(): Promise<void> {
+    if (!this.canShowPriorYearOpenItems) return;
+    const modal = await this.modalCtrl.create({
+      component: PriorYearOpenItemsModalComponent,
+      cssClass: 'wideFinancesModal',
+      componentProps: {
+        activeYear: this.stateService.activeYear,
+        openPriorYears: this.openPriorYears,
+        allPriorYears: this.allPriorYears
+      }
+    });
+    await modal.present();
+    const { data } = await modal.onWillDismiss();
+    if (!data?.navigated) {
+      void this.loadPriorYearOpenItemsCountBackground(this.stateService.activeYear);
+    }
+  }
+
+  private async loadPriorYearOpenItemsCountBackground(activeYr: number): Promise<void> {
+    const seq = ++this.priorCountSeq;
+    const openYears = this.openPriorYears;
+    if (openYears.length === 0 || !this.canShowPriorYearOpenItems) {
+      this.priorYearOpenItemsCount = null;
+      return;
+    }
+
+    try {
+      const canAdv = this.canAccessAdvances;
+      const canDocs = this.canAccessDocuments;
+      const canGrants = this.stateService.canAccessSubtab('GRANTS');
+      const canDeposits = this.stateService.canAccessSubtab('DEPOSITS');
+
+      const advancesByYear: Record<number, AdvanceRecord[]> = {};
+      const documentsByYear: Record<number, DocumentRecord[]> = {};
+
+      await Promise.all(
+        openYears.map(async (yr) => {
+          const [advs, docs] = await Promise.all([
+            canAdv ? this.financesService.getAdvances(yr).catch(() => []) : Promise.resolve([]),
+            canDocs ? this.financesService.getDocuments(yr, { skipSign: true }).catch(() => []) : Promise.resolve([])
+          ]);
+          advancesByYear[yr] = advs || [];
+          documentsByYear[yr] = docs || [];
+        })
+      );
+
+      const [grants, deposits] = await Promise.all([
+        canGrants
+          ? this.financesService.getGrants(activeYr, { includeAllYears: true, skipSign: true }).catch(() => [])
+          : Promise.resolve([] as GrantRecord[]),
+        canDeposits ? this.financesService.getDeposits(activeYr).catch(() => []) : Promise.resolve([] as TermDeposit[])
+      ]);
+
+      if (seq !== this.priorCountSeq || this.stateService.activeYear !== activeYr) return;
+
+      const isGrossMode =
+        this.app.configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
+      const report = buildPriorYearOpenItemsReport({
+        activeYear: activeYr,
+        sourceYears: openYears,
+        advancesByYear,
+        documentsByYear,
+        grants,
+        deposits,
+        isGrossMode
+      });
+
+      this.priorYearOpenItemsCount =
+        (canAdv ? report.advances.length : 0) +
+        (canDocs ? report.invoices.length : 0) +
+        (canGrants ? report.grants.length : 0) +
+        (canDeposits ? report.deposits.length : 0);
+    } catch {
+      // Fail-open for optional header badge
+    }
   }
 
   openNeedsCodingDocuments(): void {
@@ -160,6 +264,7 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
     const silent = Boolean(options?.silent);
     if (!silent) {
       this.loading = true;
+      this.priorYearOpenItemsCount = null;
     }
     try {
       const [records, budget, counters] = await Promise.all([
@@ -193,6 +298,7 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
 
       // Calculate monthly inflows, outflows, and system expected closing from backend monthly aggregates
       this.recalculateReconciliation(this.reconciliationRecord, this.cachedMonthlySummary, this.cachedBudget);
+      void this.loadPriorYearOpenItemsCountBackground(year);
     } catch (err: any) {
       console.error('Failed to load reconciliations', err);
     } finally {

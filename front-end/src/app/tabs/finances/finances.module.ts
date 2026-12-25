@@ -39,6 +39,7 @@ import { AdvanceSettlementReviewModalComponent } from './modals/advance-settleme
 import { CompensationModalComponent } from './modals/compensation-modal/compensation-modal.component';
 import { BudgetLinkedItemsModalComponent } from './modals/budget-linked-items-modal/budget-linked-items-modal.component';
 import { BudgetLineDetailsModalComponent } from './modals/budget-line-details-modal/budget-line-details-modal.component';
+import { PriorYearOpenItemsModalComponent } from './modals/prior-year-open-items-modal/prior-year-open-items-modal.component';
 
 // Subtabs
 import { SummarySubtabComponent } from './subtabs/summary/summary-subtab.component';
@@ -103,6 +104,7 @@ import { ProtectedAttachmentDirective } from '../../common/protected-attachment.
     CompensationModalComponent,
     BudgetLinkedItemsModalComponent,
     BudgetLineDetailsModalComponent,
+    PriorYearOpenItemsModalComponent,
     SummarySubtabComponent,
     BudgetSubtabComponent,
     CodeLinksSubtabComponent,

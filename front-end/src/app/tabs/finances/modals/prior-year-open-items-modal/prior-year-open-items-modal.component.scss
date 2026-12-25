@@ -1,0 +1,955 @@
+.priorOpenContainer {
+  padding: 16px 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 100%;
+}
+
+.yearBarRightGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+
+.topActionsRight {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.iconRefreshBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  line-height: 1;
+  border-radius: 8px;
+  border: 1px solid var(--ion-color-step-200, #cbd5e1);
+  background: transparent;
+  color: var(--ion-color-step-600, #475569);
+  cursor: pointer;
+  flex-shrink: 0;
+
+  ion-icon {
+    display: block;
+    width: 17px;
+    height: 17px;
+    font-size: 17px;
+    flex-shrink: 0;
+  }
+
+  .mobileRefreshLabel {
+    display: none;
+  }
+
+  &:hover:not(:disabled) {
+    border-color: var(--ion-color-primary, #00aeef);
+    color: var(--ion-color-primary, #00aeef);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+}
+
+.yearFilterBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--ion-color-step-50, #f8fafc);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+
+  .yearChipsGroup {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .yearChipBtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--ion-color-step-200, #cbd5e1);
+    background: var(--ion-background-color, #ffffff);
+    color: var(--ion-color-step-700, #334155);
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.14s ease;
+
+    .closedLockIcon {
+      font-size: 0.8rem;
+      opacity: 0.75;
+    }
+
+    .chipCount {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 18px;
+      height: 17px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.2);
+      font-size: 0.71rem;
+      font-weight: 800;
+    }
+
+    &.active {
+      background: var(--ion-color-primary, #00aeef);
+      border-color: var(--ion-color-primary, #00aeef);
+      color: #ffffff;
+
+      .chipCount {
+        background: rgba(255, 255, 255, 0.24);
+        color: #ffffff;
+      }
+    }
+  }
+
+  .closedToggleWrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--ion-color-step-700, #334155);
+    cursor: pointer;
+
+    ion-toggle {
+      --handle-width: 16px;
+      --handle-height: 16px;
+      transform: scale(0.84);
+      margin: -4px;
+    }
+  }
+}
+
+.kpiBar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+
+  .kpiCard {
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--ion-color-step-150, #e2e8f0);
+    background: var(--ion-card-background, #ffffff);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+
+    &.hasOverdue {
+      border-color: rgba(239, 68, 68, 0.35);
+      background: rgba(239, 68, 68, 0.04);
+    }
+
+    .kpiLabel {
+      font-size: 0.74rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+      color: var(--ion-color-step-500, #64748b);
+    }
+
+    .kpiValueRow {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .kpiCount {
+      font-size: 1.25rem;
+      font-weight: 800;
+      color: var(--ion-text-color, #0f172a);
+      font-variant-numeric: tabular-nums;
+
+      &.overdueVal {
+        color: #dc2626;
+      }
+    }
+
+    .kpiAmounts {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 4px;
+    }
+
+    .kpiAmountPill {
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: rgba(0, 174, 239, 0.1);
+      color: #0369a1;
+      font-size: 0.75rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+
+      &.overduePill {
+        background: rgba(239, 68, 68, 0.12);
+        color: #b91c1c;
+      }
+    }
+  }
+}
+
+.tabsAndToolsWrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid var(--ion-color-step-150, #e2e8f0);
+  padding-bottom: 8px;
+}
+
+.tabsRow {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+
+  .priorTabBtn {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--ion-color-step-500, #64748b);
+    white-space: nowrap;
+    cursor: pointer;
+
+    &.active {
+      background: rgba(0, 174, 239, 0.14);
+      border-color: rgba(0, 174, 239, 0.35);
+      color: var(--ion-color-primary, #00aeef);
+    }
+  }
+}
+
+.toolsRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+
+  .searchInputWrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+
+    > ion-icon {
+      position: absolute;
+      left: 9px;
+      font-size: 0.92rem;
+      color: var(--ion-color-step-400, #94a3b8);
+      pointer-events: none;
+    }
+
+    input {
+      width: 220px;
+      height: 34px;
+      padding: 0 26px 0 28px;
+      border-radius: 8px;
+      border: 1px solid var(--ion-color-step-200, #cbd5e1);
+      background: var(--ion-background-color, #ffffff);
+      color: var(--ion-text-color, #0f172a);
+      font-size: 0.82rem;
+      outline: none;
+
+      &:focus {
+        border-color: var(--ion-color-primary, #00aeef);
+      }
+    }
+
+    .clearSearchBtn {
+      position: absolute;
+      right: 5px;
+      border: none;
+      background: transparent;
+      color: var(--ion-color-step-400, #94a3b8);
+      padding: 2px;
+      display: inline-flex;
+      cursor: pointer;
+    }
+  }
+
+  .filterSelect.sortSelect {
+    --background: var(--ion-color-step-50, #f8fafc);
+    background: var(--ion-color-step-50, #f8fafc);
+    border: 1px solid var(--ion-color-step-200, #cbd5e1);
+    border-radius: 8px;
+    font-size: 0.82rem;
+    font-weight: 500;
+    color: var(--ion-color-step-900, #0f172a);
+    height: 34px;
+    min-height: 34px;
+    min-width: 185px;
+    display: flex;
+    align-items: center;
+    --padding-start: 10px;
+    --padding-end: 8px;
+    --padding-top: 0;
+    --padding-bottom: 0;
+    box-sizing: border-box;
+    --border-width: 0px !important;
+    --highlight-color: transparent !important;
+
+    &::part(text),
+    &::part(placeholder) {
+      color: var(--ion-color-step-900, #0f172a);
+      font-size: 0.82rem;
+      font-weight: 500;
+    }
+
+    &::part(icon) {
+      color: var(--ion-color-step-500, #64748b);
+    }
+  }
+}
+
+.subFilterChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+
+  .chipBtn {
+    border: 1px solid var(--ion-color-step-200, #cbd5e1);
+    background: transparent;
+    border-radius: 999px;
+    padding: 4px 11px;
+    font-size: 0.77rem;
+    font-weight: 600;
+    color: var(--ion-color-step-600, #475569);
+    cursor: pointer;
+
+    &.active {
+      background: var(--ion-color-primary, #00aeef);
+      border-color: var(--ion-color-primary, #00aeef);
+      color: #ffffff;
+    }
+  }
+}
+
+.loadingWrap {
+  padding: 48px;
+  display: flex;
+  justify-content: center;
+}
+
+.tableScrollWrap {
+  overflow: auto;
+  max-height: 58vh;
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 10px;
+}
+
+.groupBlock .tableScrollWrap {
+  max-height: 34vh;
+}
+
+.openItemsTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+
+  thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--ion-color-step-50, #f8fafc);
+    font-weight: 700;
+    color: var(--ion-color-step-600, #475569);
+    white-space: nowrap;
+    box-shadow: inset 0 -1px 0 var(--ion-color-step-150, #e2e8f0);
+  }
+
+  th,
+  td {
+    padding: 9px 11px;
+    border-bottom: 1px solid var(--ion-color-step-100, #f1f5f9);
+    text-align: left;
+  }
+
+  tbody tr:hover {
+    background: rgba(0, 174, 239, 0.04);
+  }
+
+  .numCol {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .mutedNum {
+    color: var(--ion-color-step-500, #64748b);
+  }
+
+  .actCol {
+    text-align: right;
+    white-space: nowrap;
+  }
+}
+
+.docNoCell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.typeMiniTag {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.69rem;
+  font-weight: 700;
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--ion-color-step-600, #475569);
+
+  &.rev {
+    background: rgba(34, 197, 94, 0.14);
+    color: #15803d;
+  }
+}
+
+.yrBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: rgba(148, 163, 184, 0.18);
+  color: var(--ion-color-step-700, #334155);
+
+  &.closed {
+    background: rgba(100, 116, 139, 0.22);
+  }
+
+  ion-icon {
+    font-size: 0.74rem;
+  }
+}
+
+.overdueTag {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  background: rgba(239, 68, 68, 0.14);
+  color: #dc2626;
+}
+
+.jumpLinkBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: rgba(0, 174, 239, 0.12);
+  color: #0284c7;
+  border-radius: 6px;
+  padding: 5px 9px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+
+  &:hover {
+    background: #00aeef;
+    color: #ffffff;
+  }
+}
+
+.groupBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  h4 {
+    margin: 4px 0 0 0;
+    font-size: 0.88rem;
+    font-weight: 700;
+  }
+}
+
+.emptyStateBox {
+  padding: 42px 16px;
+  text-align: center;
+  color: var(--ion-color-step-500, #64748b);
+
+  ion-icon {
+    font-size: 2.2rem;
+    color: #16a34a;
+  }
+
+  p {
+    margin: 8px 0 0 0;
+    font-size: 0.88rem;
+  }
+}
+
+.mobileOnlyCards {
+  display: none;
+}
+
+.mobileCardsList {
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mobileItemCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  background: var(--ion-card-background, #ffffff);
+
+  &.isOverdue {
+    border-color: rgba(239, 68, 68, 0.35);
+    background: rgba(239, 68, 68, 0.025);
+  }
+}
+
+.mobileCardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mobileCardHeaderLeft {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mobileCardCode {
+  font-size: 0.86rem;
+  color: var(--ion-text-color, #0f172a);
+  word-break: break-word;
+}
+
+.mobileCardBadges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.mobileCardTitle {
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ion-text-color, #0f172a);
+  word-break: break-word;
+}
+
+.mobileCardMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 0.76rem;
+  color: var(--ion-color-step-500, #64748b);
+}
+
+.mobileCardAmountsGrid {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ion-color-step-100, #f1f5f9);
+
+  &.cols3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  &.cols1 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.mobileAmtCell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+
+  .amtLabel {
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--ion-color-step-500, #64748b);
+  }
+
+  .amtValue {
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--ion-text-color, #0f172a);
+    word-break: break-word;
+
+    &.mutedNum {
+      color: var(--ion-color-step-500, #64748b);
+    }
+  }
+}
+
+.mobileJumpBtn {
+  width: 100%;
+  justify-content: center;
+  padding: 8px 12px;
+  font-size: 0.8rem;
+  border-radius: 8px;
+}
+
+@media (max-width: 767px) {
+  ion-header ion-title {
+    font-size: 0.96rem;
+    padding-inline-start: 12px;
+    padding-inline-end: 4px;
+  }
+
+  .priorOpenContainer {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 10px 12px 24px;
+    gap: 10px;
+    overflow-x: hidden;
+  }
+
+  .yearFilterBar {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 9px 10px;
+
+    .yearChipsGroup {
+      width: 100%;
+    }
+  }
+
+  .yearBarRightGroup {
+    margin-left: 0;
+    width: 100%;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .topActionsRight {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .exportActionBtn {
+    margin: 0;
+    height: 30px;
+    min-height: 30px;
+    font-size: 0.76rem;
+    font-weight: 600;
+    --border-radius: 8px;
+    --border-width: 1px;
+    --border-color: var(--ion-color-step-250, #cbd5e1);
+    --color: var(--ion-color-step-700, #334155);
+  }
+
+  .yearBarRightGroup:not(:has(.closedToggleWrap)) .topActionsRight {
+    width: 100%;
+
+    .iconRefreshBtn {
+      flex: 1;
+      width: auto;
+      height: 32px;
+      padding: 0 10px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      background: var(--ion-background-color, #ffffff);
+      border-color: var(--ion-color-step-250, #cbd5e1);
+      color: var(--ion-color-step-700, #334155);
+
+      ion-icon {
+        width: 15px;
+        height: 15px;
+        font-size: 15px;
+      }
+
+      .mobileRefreshLabel {
+        display: inline;
+      }
+    }
+
+    .exportActionBtn {
+      flex: 1;
+      height: 32px;
+      min-height: 32px;
+      --background: var(--ion-background-color, #ffffff);
+    }
+  }
+
+  .kpiBar {
+    width: 100%;
+    max-width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+
+    .kpiCard {
+      min-width: 0;
+      padding: 8px 10px;
+      gap: 4px;
+
+      .kpiLabel {
+        font-size: 0.64rem;
+        line-height: 1.2;
+      }
+
+      .kpiValueRow {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: nowrap;
+        gap: 6px;
+      }
+
+      .kpiCount {
+        font-size: 1.15rem;
+        line-height: 1.1;
+        flex-shrink: 0;
+      }
+
+      .kpiAmounts {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 2px;
+        min-width: 0;
+      }
+
+      .kpiAmountPill {
+        font-size: 0.68rem;
+        padding: 1px 6px;
+        white-space: nowrap;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+    }
+  }
+
+  .tabsAndToolsWrap {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+
+  .tabsRow {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 4px;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow-x: visible;
+    padding: 4px;
+    border-radius: 10px;
+    background: var(--ion-color-step-50, #f1f5f9);
+    border: 1px solid var(--ion-color-step-150, #e2e8f0);
+
+    .priorTabBtn {
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 6px 4px;
+      font-size: 0.72rem;
+      white-space: normal;
+      line-height: 1.2;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: transparent;
+
+      &.active {
+        background: var(--ion-background-color, #ffffff);
+        border-color: rgba(0, 174, 239, 0.35);
+        color: var(--ion-color-primary, #00aeef);
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+      }
+    }
+  }
+
+  .toolsRow {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    gap: 6px;
+
+    .searchInputWrap {
+      width: 100%;
+      min-width: 0;
+
+      input {
+        width: 100%;
+        min-width: 0;
+        height: 36px;
+        box-sizing: border-box;
+        padding: 6px 28px 6px 30px;
+        font-size: 0.82rem;
+      }
+    }
+
+    .sortWrap {
+      width: 100%;
+      min-width: 0;
+
+      .filterSelect.sortSelect {
+        width: 100%;
+        min-width: 0;
+        height: 36px;
+        min-height: 36px;
+        box-sizing: border-box;
+      }
+    }
+  }
+
+  .desktopOnlyTable {
+    display: none;
+  }
+
+  .mobileOnlyCards {
+    display: flex;
+  }
+}
+
+:host-context(body.dark),
+body.dark {
+  .yearFilterBar,
+  .kpiBar .kpiCard,
+  .mobileItemCard {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .mobileItemCard.isOverdue {
+    border-color: rgba(239, 68, 68, 0.35);
+    background: rgba(239, 68, 68, 0.07);
+  }
+
+  .mobileCardAmountsGrid {
+    border-top-color: rgba(255, 255, 255, 0.08);
+  }
+
+  .tabsRow {
+    @media (max-width: 767px) {
+      background: rgba(255, 255, 255, 0.04);
+      border-color: rgba(255, 255, 255, 0.1);
+
+      .priorTabBtn.active {
+        background: rgba(0, 174, 239, 0.18);
+        border-color: rgba(56, 189, 248, 0.4);
+        color: #7dd3fc;
+      }
+    }
+  }
+
+  .exportActionBtn {
+    --border-color: rgba(255, 255, 255, 0.16);
+    --color: #e2e8f0;
+    --background: rgba(255, 255, 255, 0.05);
+  }
+
+  .yearBarRightGroup:not(:has(.closedToggleWrap)) .topActionsRight .iconRefreshBtn {
+    @media (max-width: 767px) {
+      background: rgba(255, 255, 255, 0.05);
+      border-color: rgba(255, 255, 255, 0.16);
+      color: #e2e8f0;
+    }
+  }
+
+  .yearFilterBar .yearChipBtn,
+  .toolsRow .searchInputWrap input,
+  .iconRefreshBtn {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.14);
+    color: #f8fafc;
+  }
+
+  .toolsRow .filterSelect.sortSelect {
+    --background: rgba(255, 255, 255, 0.06);
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.14);
+    color: #f8fafc;
+
+    &::part(text),
+    &::part(placeholder) {
+      color: #f8fafc;
+    }
+  }
+
+  .yearFilterBar .closedToggleWrap {
+    color: #e2e8f0;
+  }
+
+  .kpiBar .kpiCard .kpiAmountPill {
+    background: rgba(56, 189, 248, 0.16);
+    color: #7dd3fc;
+
+    &.overduePill {
+      background: rgba(239, 68, 68, 0.22);
+      color: #fca5a5;
+    }
+  }
+
+  .tableScrollWrap {
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .openItemsTable thead th {
+    background: #1e293b;
+    color: #cbd5e1;
+    box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.1);
+  }
+
+  .openItemsTable td {
+    border-bottom-color: rgba(255, 255, 255, 0.06);
+  }
+
+  .yrBadge {
+    background: rgba(255, 255, 255, 0.12);
+    color: #e2e8f0;
+  }
+}

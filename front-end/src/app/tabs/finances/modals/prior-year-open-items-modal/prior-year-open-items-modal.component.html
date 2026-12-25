@@ -1,0 +1,601 @@
+<ion-header>
+  <ion-toolbar color="ideaToolbar">
+    <ion-title>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.MODAL_TITLE' | translate:{ year: activeYear } }}</ion-title>
+    <ion-buttons slot="end">
+      <ion-button (click)="dismiss()">
+        <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="modalContent">
+  <div class="priorOpenContainer">
+    <!-- Always-visible Year Chips + Closed Years Toggle + Actions -->
+    <div class="yearFilterBar">
+      <div class="yearChipsGroup" role="group">
+        <button
+          *ngFor="let chip of yearChipOptions"
+          type="button"
+          class="yearChipBtn"
+          [class.active]="selectedSourceYear === chip.year"
+          (click)="selectedSourceYear = chip.year"
+        >
+          <ion-icon *ngIf="chip.isClosed" name="lock-closed-outline" class="closedLockIcon"></ion-icon>
+          <span>
+            {{
+              chip.year === 'ALL'
+                ? ('FINANCES.PRIOR_YEAR_OPEN_ITEMS.ALL_YEARS_CHIP' | translate)
+                : chip.year
+            }}
+          </span>
+          <span class="chipCount">{{ chip.count }}</span>
+        </button>
+      </div>
+
+      <div class="yearBarRightGroup">
+        <label class="closedToggleWrap" *ngIf="hasAnyClosedPriorYears">
+          <ion-toggle
+            mode="ios"
+            [(ngModel)]="includeClosedYears"
+            (ionChange)="onToggleClosedYears()"
+          ></ion-toggle>
+          <span>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.INCLUDE_CLOSED_YEARS' | translate }}</span>
+        </label>
+
+        <div class="topActionsRight">
+          <button
+            type="button"
+            class="iconRefreshBtn"
+            [disabled]="loading"
+            [title]="'COMMON.REFRESH' | translate"
+            (click)="loadData(true)"
+          >
+            <ion-icon name="reload-outline"></ion-icon>
+            <span class="mobileRefreshLabel">{{ 'COMMON.REFRESH' | translate }}</span>
+          </button>
+
+          <ion-button
+            *ngIf="stateService.canExport && report"
+            class="exportActionBtn"
+            fill="outline"
+            size="small"
+            color="medium"
+            (click)="exportCsv()"
+          >
+            <ion-icon slot="start" name="download-outline"></ion-icon>
+            CSV
+          </ion-button>
+          <ion-button
+            *ngIf="stateService.canExport && report"
+            class="exportActionBtn"
+            fill="outline"
+            size="small"
+            color="medium"
+            (click)="exportPdf()"
+          >
+            <ion-icon slot="start" name="document-text-outline"></ion-icon>
+            PDF
+          </ion-button>
+        </div>
+      </div>
+    </div>
+
+    <div class="loadingWrap" *ngIf="loading">
+      <ion-spinner name="crescent" color="primary"></ion-spinner>
+    </div>
+
+    <ng-container *ngIf="!loading && report">
+      <!-- KPI Summary Bar -->
+      <div class="kpiBar">
+        <div class="kpiCard" *ngIf="canAccessAdvances">
+          <div class="kpiLabel">{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.KPI_ADVANCES' | translate }}</div>
+          <div class="kpiValueRow">
+            <span class="kpiCount">{{ kpiSummary.advancesCount }}</span>
+            <div class="kpiAmounts" *ngIf="kpiSummary.advancesTotals.length > 0">
+              <span *ngFor="let t of kpiSummary.advancesTotals" class="kpiAmountPill">
+                {{ t.amount | financeNumber:{ currency: t.currency } }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="kpiCard" *ngIf="canAccessDocuments">
+          <div class="kpiLabel">{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.KPI_COST_INVOICES' | translate }}</div>
+          <div class="kpiValueRow">
+            <span class="kpiCount">{{ kpiSummary.costInvoicesCount }}</span>
+            <div class="kpiAmounts" *ngIf="kpiSummary.costInvoicesTotals.length > 0">
+              <span *ngFor="let t of kpiSummary.costInvoicesTotals" class="kpiAmountPill">
+                {{ t.amount | financeNumber:{ currency: t.currency } }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="kpiCard" *ngIf="canAccessDocuments">
+          <div class="kpiLabel">{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.KPI_REVENUE_INVOICES' | translate }}</div>
+          <div class="kpiValueRow">
+            <span class="kpiCount">{{ kpiSummary.revenueInvoicesCount }}</span>
+            <div class="kpiAmounts" *ngIf="kpiSummary.revenueInvoicesTotals.length > 0">
+              <span *ngFor="let t of kpiSummary.revenueInvoicesTotals" class="kpiAmountPill">
+                {{ t.amount | financeNumber:{ currency: t.currency } }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="kpiCard" *ngIf="canAccessDocuments" [class.hasOverdue]="kpiSummary.overdueInvoicesCount > 0">
+          <div class="kpiLabel">{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.KPI_OVERDUE' | translate }}</div>
+          <div class="kpiValueRow">
+            <span class="kpiCount" [class.overdueVal]="kpiSummary.overdueInvoicesCount > 0">
+              {{ kpiSummary.overdueInvoicesCount }}
+            </span>
+            <div class="kpiAmounts" *ngIf="kpiSummary.overdueInvoicesTotals.length > 0">
+              <span *ngFor="let t of kpiSummary.overdueInvoicesTotals" class="kpiAmountPill overduePill">
+                {{ t.amount | financeNumber:{ currency: t.currency } }}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tabs + Search/Sort Toolbar -->
+      <div class="tabsAndToolsWrap">
+        <div class="tabsRow">
+          <button
+            *ngIf="canAccessAdvances"
+            type="button"
+            class="priorTabBtn"
+            [class.active]="activeTab === 'ADVANCES'"
+            (click)="activeTab = 'ADVANCES'"
+          >
+            {{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.TAB_ADVANCES' | translate }} ({{ filteredAdvances.length }})
+          </button>
+          <button
+            *ngIf="canAccessDocuments"
+            type="button"
+            class="priorTabBtn"
+            [class.active]="activeTab === 'INVOICES'"
+            (click)="activeTab = 'INVOICES'"
+          >
+            {{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.TAB_INVOICES' | translate }} ({{ filteredInvoices.length }})
+          </button>
+          <button
+            *ngIf="canAccessGrants || canAccessDeposits"
+            type="button"
+            class="priorTabBtn"
+            [class.active]="activeTab === 'GRANTS_DEPOSITS'"
+            (click)="activeTab = 'GRANTS_DEPOSITS'"
+          >
+            {{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.TAB_GRANTS_DEPOSITS' | translate }} ({{ filteredGrants.length + filteredDeposits.length }})
+          </button>
+        </div>
+
+        <div class="toolsRow">
+          <div class="searchInputWrap">
+            <ion-icon name="search-outline"></ion-icon>
+            <input
+              type="text"
+              [(ngModel)]="searchQuery"
+              [placeholder]="'FINANCES.PRIOR_YEAR_OPEN_ITEMS.SEARCH_PH' | translate"
+            />
+            <button
+              *ngIf="searchQuery"
+              type="button"
+              class="clearSearchBtn"
+              (click)="searchQuery = ''"
+            >
+              <ion-icon name="close-circle"></ion-icon>
+            </button>
+          </div>
+
+          <div class="sortWrap">
+            <ion-select
+              interface="popover"
+              justify="space-between"
+              [interfaceOptions]="{ cssClass: 'wideSelectPopover' }"
+              class="filterSelect sortSelect"
+              [(ngModel)]="sortBy"
+            >
+              <ion-select-option value="DATE_ASC">{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.SORT_DATE_ASC' | translate }}</ion-select-option>
+              <ion-select-option value="DATE_DESC">{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.SORT_DATE_DESC' | translate }}</ion-select-option>
+              <ion-select-option value="AMOUNT_DESC">{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.SORT_AMOUNT_DESC' | translate }}</ion-select-option>
+              <ion-select-option value="AMOUNT_ASC">{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.SORT_AMOUNT_ASC' | translate }}</ion-select-option>
+            </ion-select>
+          </div>
+        </div>
+      </div>
+
+      <!-- ADVANCES TAB -->
+      <ng-container *ngIf="activeTab === 'ADVANCES'">
+        <ng-container *ngIf="filteredAdvances.length > 0; else emptyStateTpl">
+          <div class="tableScrollWrap desktopOnlyTable">
+            <table class="openItemsTable">
+              <thead>
+                <tr>
+                  <th>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_YEAR' | translate }}</th>
+                  <th>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_NUMBER' | translate }}</th>
+                  <th>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_RECIPIENT' | translate }}</th>
+                  <th>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_PAYOUT_DATE' | translate }}</th>
+                  <th class="numCol">{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_PAYOUT' | translate }}</th>
+                  <th class="numCol">{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_USED' | translate }}</th>
+                  <th class="numCol">{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_REMAINING' | translate }}</th>
+                  <th class="actCol"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let item of filteredAdvances">
+                  <td>
+                    <span class="yrBadge" [class.closed]="isYearClosed(item.year)">
+                      <ion-icon *ngIf="isYearClosed(item.year)" name="lock-closed-outline"></ion-icon>
+                      {{ item.year }}
+                    </span>
+                  </td>
+                  <td><strong>{{ item.advanceNumber }}</strong></td>
+                  <td>{{ item.recipientName }}</td>
+                  <td>{{ item.payoutDate | appDate }}</td>
+                  <td class="numCol">{{ item.payoutGrossAmount | financeNumber:{ currency: item.currency } }}</td>
+                  <td class="numCol mutedNum">{{ item.usedGrossAmount | financeNumber:{ currency: item.currency } }}</td>
+                  <td class="numCol"><strong>{{ item.remainingBalance | financeNumber:{ currency: item.currency } }}</strong></td>
+                  <td class="actCol">
+                    <button type="button" class="jumpLinkBtn" (click)="jumpToAdvance(item)">
+                      {{
+                        (isYearClosed(item.year)
+                          ? 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.PREVIEW_IN_YEAR'
+                          : 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.OPEN_IN_YEAR') | translate:{ year: item.year }
+                      }}
+                      <ion-icon name="open-outline"></ion-icon>
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="mobileCardsList mobileOnlyCards">
+            <div class="mobileItemCard" *ngFor="let item of filteredAdvances">
+              <div class="mobileCardHeader">
+                <div class="mobileCardHeaderLeft">
+                  <span class="yrBadge" [class.closed]="isYearClosed(item.year)">
+                    <ion-icon *ngIf="isYearClosed(item.year)" name="lock-closed-outline"></ion-icon>
+                    {{ item.year }}
+                  </span>
+                  <strong class="mobileCardCode">{{ item.advanceNumber }}</strong>
+                </div>
+              </div>
+
+              <div class="mobileCardTitle">{{ item.recipientName }}</div>
+
+              <div class="mobileCardMeta">
+                <span>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_PAYOUT_DATE' | translate }}: {{ item.payoutDate | appDate }}</span>
+              </div>
+
+              <div class="mobileCardAmountsGrid cols3">
+                <div class="mobileAmtCell">
+                  <span class="amtLabel">{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_PAYOUT' | translate }}</span>
+                  <span class="amtValue">{{ item.payoutGrossAmount | financeNumber:{ currency: item.currency } }}</span>
+                </div>
+                <div class="mobileAmtCell">
+                  <span class="amtLabel">{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_USED' | translate }}</span>
+                  <span class="amtValue mutedNum">{{ item.usedGrossAmount | financeNumber:{ currency: item.currency } }}</span>
+                </div>
+                <div class="mobileAmtCell">
+                  <span class="amtLabel">{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_REMAINING' | translate }}</span>
+                  <strong class="amtValue">{{ item.remainingBalance | financeNumber:{ currency: item.currency } }}</strong>
+                </div>
+              </div>
+
+              <button type="button" class="jumpLinkBtn mobileJumpBtn" (click)="jumpToAdvance(item)">
+                {{
+                  (isYearClosed(item.year)
+                    ? 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.PREVIEW_IN_YEAR'
+                    : 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.OPEN_IN_YEAR') | translate:{ year: item.year }
+                }}
+                <ion-icon name="open-outline"></ion-icon>
+              </button>
+            </div>
+          </div>
+        </ng-container>
+      </ng-container>
+
+      <!-- INVOICES TAB -->
+      <ng-container *ngIf="activeTab === 'INVOICES'">
+        <div class="subFilterChips">
+          <button type="button" class="chipBtn" [class.active]="invoiceTypeFilter === 'ALL'" (click)="invoiceTypeFilter = 'ALL'">
+            {{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.FILTER_ALL' | translate }}
+          </button>
+          <button type="button" class="chipBtn" [class.active]="invoiceTypeFilter === 'COST'" (click)="invoiceTypeFilter = 'COST'">
+            {{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.FILTER_COST' | translate }}
+          </button>
+          <button type="button" class="chipBtn" [class.active]="invoiceTypeFilter === 'REVENUE'" (click)="invoiceTypeFilter = 'REVENUE'">
+            {{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.FILTER_REVENUE' | translate }}
+          </button>
+          <button type="button" class="chipBtn" [class.active]="invoiceTypeFilter === 'OVERDUE'" (click)="invoiceTypeFilter = 'OVERDUE'">
+            {{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.FILTER_OVERDUE' | translate }}
+          </button>
+        </div>
+
+        <ng-container *ngIf="filteredInvoices.length > 0; else emptyStateTpl">
+          <div class="tableScrollWrap desktopOnlyTable">
+            <table class="openItemsTable">
+              <thead>
+                <tr>
+                  <th>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_YEAR' | translate }}</th>
+                  <th>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_INVOICE_NO' | translate }}</th>
+                  <th>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_COUNTERPARTY' | translate }}</th>
+                  <th>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_ISSUED_ON' | translate }}</th>
+                  <th>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_DEADLINE' | translate }}</th>
+                  <th class="numCol">{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_GROSS' | translate }}</th>
+                  <th class="numCol">{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_PAID' | translate }}</th>
+                  <th class="numCol">{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_REMAINING' | translate }}</th>
+                  <th class="actCol"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let inv of filteredInvoices">
+                  <td>
+                    <span class="yrBadge" [class.closed]="isYearClosed(inv.year)">
+                      <ion-icon *ngIf="isYearClosed(inv.year)" name="lock-closed-outline"></ion-icon>
+                      {{ inv.year }}
+                    </span>
+                  </td>
+                  <td>
+                    <div class="docNoCell">
+                      <strong>{{ inv.invoiceNumber }}</strong>
+                      <span class="typeMiniTag" [class.rev]="inv.documentType === 'REVENUE'">
+                        {{
+                          (inv.documentType === 'REVENUE'
+                            ? 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.TAG_REVENUE'
+                            : 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.TAG_COST') | translate
+                        }}
+                      </span>
+                      <span class="overdueTag" *ngIf="inv.isOverdue">
+                        {{
+                          inv.daysOverdue
+                            ? ('FINANCES.PRIOR_YEAR_OPEN_ITEMS.OVERDUE_DAYS_BADGE' | translate:{ days: inv.daysOverdue })
+                            : ('FINANCES.PRIOR_YEAR_OPEN_ITEMS.FILTER_OVERDUE' | translate)
+                        }}
+                      </span>
+                    </div>
+                  </td>
+                  <td>{{ inv.counterpartyName }}</td>
+                  <td>{{ inv.issuedOn | appDate }}</td>
+                  <td>{{ inv.paymentDeadline ? (inv.paymentDeadline | appDate) : '—' }}</td>
+                  <td class="numCol">{{ inv.grossAmount | financeNumber:{ currency: inv.currency } }}</td>
+                  <td class="numCol mutedNum">{{ inv.paidAmount | financeNumber:{ currency: inv.currency } }}</td>
+                  <td class="numCol"><strong>{{ inv.remainingAmount | financeNumber:{ currency: inv.currency } }}</strong></td>
+                  <td class="actCol">
+                    <button type="button" class="jumpLinkBtn" (click)="jumpToInvoice(inv)">
+                      {{
+                        (isYearClosed(inv.year)
+                          ? 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.PREVIEW_IN_YEAR'
+                          : 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.OPEN_IN_YEAR') | translate:{ year: inv.year }
+                      }}
+                      <ion-icon name="open-outline"></ion-icon>
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="mobileCardsList mobileOnlyCards">
+            <div class="mobileItemCard" [class.isOverdue]="inv.isOverdue" *ngFor="let inv of filteredInvoices">
+              <div class="mobileCardHeader">
+                <div class="mobileCardHeaderLeft">
+                  <span class="yrBadge" [class.closed]="isYearClosed(inv.year)">
+                    <ion-icon *ngIf="isYearClosed(inv.year)" name="lock-closed-outline"></ion-icon>
+                    {{ inv.year }}
+                  </span>
+                  <strong class="mobileCardCode">{{ inv.invoiceNumber }}</strong>
+                </div>
+                <div class="mobileCardBadges">
+                  <span class="typeMiniTag" [class.rev]="inv.documentType === 'REVENUE'">
+                    {{
+                      (inv.documentType === 'REVENUE'
+                        ? 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.TAG_REVENUE'
+                        : 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.TAG_COST') | translate
+                    }}
+                  </span>
+                  <span class="overdueTag" *ngIf="inv.isOverdue">
+                    {{
+                      inv.daysOverdue
+                        ? ('FINANCES.PRIOR_YEAR_OPEN_ITEMS.OVERDUE_DAYS_BADGE' | translate:{ days: inv.daysOverdue })
+                        : ('FINANCES.PRIOR_YEAR_OPEN_ITEMS.FILTER_OVERDUE' | translate)
+                    }}
+                  </span>
+                </div>
+              </div>
+
+              <div class="mobileCardTitle">{{ inv.counterpartyName }}</div>
+
+              <div class="mobileCardMeta">
+                <span>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_ISSUED_ON' | translate }}: {{ inv.issuedOn | appDate }}</span>
+                <span>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_DEADLINE' | translate }}: {{ inv.paymentDeadline ? (inv.paymentDeadline | appDate) : '—' }}</span>
+              </div>
+
+              <div class="mobileCardAmountsGrid cols3">
+                <div class="mobileAmtCell">
+                  <span class="amtLabel">{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_GROSS' | translate }}</span>
+                  <span class="amtValue">{{ inv.grossAmount | financeNumber:{ currency: inv.currency } }}</span>
+                </div>
+                <div class="mobileAmtCell">
+                  <span class="amtLabel">{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_PAID' | translate }}</span>
+                  <span class="amtValue mutedNum">{{ inv.paidAmount | financeNumber:{ currency: inv.currency } }}</span>
+                </div>
+                <div class="mobileAmtCell">
+                  <span class="amtLabel">{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_REMAINING' | translate }}</span>
+                  <strong class="amtValue">{{ inv.remainingAmount | financeNumber:{ currency: inv.currency } }}</strong>
+                </div>
+              </div>
+
+              <button type="button" class="jumpLinkBtn mobileJumpBtn" (click)="jumpToInvoice(inv)">
+                {{
+                  (isYearClosed(inv.year)
+                    ? 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.PREVIEW_IN_YEAR'
+                    : 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.OPEN_IN_YEAR') | translate:{ year: inv.year }
+                }}
+                <ion-icon name="open-outline"></ion-icon>
+              </button>
+            </div>
+          </div>
+        </ng-container>
+      </ng-container>
+
+      <!-- GRANTS & DEPOSITS TAB -->
+      <ng-container *ngIf="activeTab === 'GRANTS_DEPOSITS'">
+        <div class="groupBlock" *ngIf="filteredGrants.length > 0">
+          <h4>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.SUBTITLE_GRANTS' | translate }}</h4>
+          <div class="tableScrollWrap desktopOnlyTable">
+            <table class="openItemsTable">
+              <thead>
+                <tr>
+                  <th>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_START_YEAR' | translate }}</th>
+                  <th>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_GRANT_CODE_NAME' | translate }}</th>
+                  <th>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_PERIOD' | translate }}</th>
+                  <th class="numCol">{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_GRANT_EXECUTION' | translate }}</th>
+                  <th class="actCol"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let g of filteredGrants">
+                  <td>
+                    <span class="yrBadge" [class.closed]="isYearClosed(g.originYear)">
+                      <ion-icon *ngIf="isYearClosed(g.originYear)" name="lock-closed-outline"></ion-icon>
+                      {{ g.originYear }}
+                    </span>
+                  </td>
+                  <td><strong>{{ g.code }}</strong> · {{ g.name }}</td>
+                  <td>{{ g.startDate | appDate }} – {{ g.endDate | appDate }}</td>
+                  <td class="numCol">
+                    {{ g.totalFromGrantExecuted | financeNumber:{ currency: g.currency } }} /
+                    {{ g.totalGrantPlanned | financeNumber:{ currency: g.currency } }}
+                  </td>
+                  <td class="actCol">
+                    <button type="button" class="jumpLinkBtn" (click)="jumpToGrant(g)">
+                      {{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.OPEN_BTN' | translate }}
+                      <ion-icon name="open-outline"></ion-icon>
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="mobileCardsList mobileOnlyCards">
+            <div class="mobileItemCard" *ngFor="let g of filteredGrants">
+              <div class="mobileCardHeader">
+                <div class="mobileCardHeaderLeft">
+                  <span class="yrBadge" [class.closed]="isYearClosed(g.originYear)">
+                    <ion-icon *ngIf="isYearClosed(g.originYear)" name="lock-closed-outline"></ion-icon>
+                    {{ g.originYear }}
+                  </span>
+                  <strong class="mobileCardCode">{{ g.code }}</strong>
+                </div>
+              </div>
+
+              <div class="mobileCardTitle">{{ g.name }}</div>
+
+              <div class="mobileCardMeta">
+                <span>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_PERIOD' | translate }}: {{ g.startDate | appDate }} – {{ g.endDate | appDate }}</span>
+              </div>
+
+              <div class="mobileCardAmountsGrid cols1">
+                <div class="mobileAmtCell">
+                  <span class="amtLabel">{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_GRANT_EXECUTION' | translate }}</span>
+                  <strong class="amtValue">
+                    {{ g.totalFromGrantExecuted | financeNumber:{ currency: g.currency } }} /
+                    {{ g.totalGrantPlanned | financeNumber:{ currency: g.currency } }}
+                  </strong>
+                </div>
+              </div>
+
+              <button type="button" class="jumpLinkBtn mobileJumpBtn" (click)="jumpToGrant(g)">
+                {{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.OPEN_BTN' | translate }}
+                <ion-icon name="open-outline"></ion-icon>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="groupBlock" *ngIf="filteredDeposits.length > 0">
+          <h4>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.SUBTITLE_DEPOSITS' | translate }}</h4>
+          <div class="tableScrollWrap desktopOnlyTable">
+            <table class="openItemsTable">
+              <thead>
+                <tr>
+                  <th>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_START_YEAR' | translate }}</th>
+                  <th>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_BANK_NAME' | translate }}</th>
+                  <th>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_PERIOD' | translate }}</th>
+                  <th class="numCol">{{ 'FINANCES.DEPOSITS.COL_PRINCIPAL' | translate }}</th>
+                  <th class="actCol"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let d of filteredDeposits">
+                  <td>
+                    <span class="yrBadge" [class.closed]="isYearClosed(d.originYear)">
+                      <ion-icon *ngIf="isYearClosed(d.originYear)" name="lock-closed-outline"></ion-icon>
+                      {{ d.originYear }}
+                    </span>
+                  </td>
+                  <td><strong>{{ d.bankName }}</strong></td>
+                  <td>{{ d.startDate | appDate }} – {{ d.maturityDate | appDate }}</td>
+                  <td class="numCol">{{ d.principalAmount | financeNumber:{ currency: d.currency } }}</td>
+                  <td class="actCol">
+                    <button type="button" class="jumpLinkBtn" (click)="jumpToDeposit(d.id)">
+                      {{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.OPEN_BTN' | translate }}
+                      <ion-icon name="open-outline"></ion-icon>
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="mobileCardsList mobileOnlyCards">
+            <div class="mobileItemCard" *ngFor="let d of filteredDeposits">
+              <div class="mobileCardHeader">
+                <div class="mobileCardHeaderLeft">
+                  <span class="yrBadge" [class.closed]="isYearClosed(d.originYear)">
+                    <ion-icon *ngIf="isYearClosed(d.originYear)" name="lock-closed-outline"></ion-icon>
+                    {{ d.originYear }}
+                  </span>
+                </div>
+              </div>
+
+              <div class="mobileCardTitle">{{ d.bankName }}</div>
+
+              <div class="mobileCardMeta">
+                <span>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.COL_PERIOD' | translate }}: {{ d.startDate | appDate }} – {{ d.maturityDate | appDate }}</span>
+              </div>
+
+              <div class="mobileCardAmountsGrid cols1">
+                <div class="mobileAmtCell">
+                  <span class="amtLabel">{{ 'FINANCES.DEPOSITS.COL_PRINCIPAL' | translate }}</span>
+                  <strong class="amtValue">{{ d.principalAmount | financeNumber:{ currency: d.currency } }}</strong>
+                </div>
+              </div>
+
+              <button type="button" class="jumpLinkBtn mobileJumpBtn" (click)="jumpToDeposit(d.id)">
+                {{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.OPEN_BTN' | translate }}
+                <ion-icon name="open-outline"></ion-icon>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <ng-container *ngIf="filteredGrants.length === 0 && filteredDeposits.length === 0">
+          <ng-container *ngTemplateOutlet="emptyStateTpl"></ng-container>
+        </ng-container>
+      </ng-container>
+
+      <ng-template #emptyStateTpl>
+        <div class="emptyStateBox">
+          <ion-icon name="checkmark-circle-outline"></ion-icon>
+          <p>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.EMPTY_STATE' | translate }}</p>
+        </div>
+      </ng-template>
+    </ng-container>
+  </div>
+</ion-content>

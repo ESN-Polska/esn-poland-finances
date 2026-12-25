@@ -114,10 +114,21 @@
             <p>{{ 'FINANCES.SUMMARY.TODO_SUBTITLE' | translate }}</p>
           </div>
         </div>
-        <span class="todoSummaryPill allClear" *ngIf="totalTodoIssuesCount === 0">
-          <ion-icon name="checkmark-circle-outline"></ion-icon>
-          {{ 'FINANCES.SUMMARY.TODO_ALL_CLEAR' | translate }}
-        </span>
+        <div class="todoHeaderActions">
+          <button
+            *ngIf="canShowPriorYearOpenItems"
+            type="button"
+            class="priorYearOpenBtn"
+            (click)="openPriorYearOpenItemsModal()"
+            [title]="'FINANCES.PRIOR_YEAR_OPEN_ITEMS.BTN_HINT' | translate"
+          >
+            <ion-icon name="time-outline"></ion-icon>
+            <span>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.BTN' | translate }}</span>
+            <span class="priorCountBadge" *ngIf="priorYearOpenItemsCount !== null && priorYearOpenItemsCount > 0">
+              {{ priorYearOpenItemsCount }}
+            </span>
+          </button>
+        </div>
       </div>
 
       <div class="todoGrid">
