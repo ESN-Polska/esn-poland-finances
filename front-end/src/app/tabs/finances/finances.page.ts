@@ -1,6 +1,6 @@
-import { AfterViewInit, ChangeDetectorRef, Component, ElementRef, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
+import { AfterViewInit, ChangeDetectorRef, Component, ElementRef, NgZone, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
-import { IonContent } from '@ionic/angular';
+import { IonContent, IonPopover } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 import { FinancesStateService } from '../../services/finances-state.service';
@@ -25,17 +25,17 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
   private hostElRef = inject(ElementRef<HTMLElement>);
   private translate = inject(TranslateService);
   private cdr = inject(ChangeDetectorRef);
+  private ngZone = inject(NgZone);
   public app = inject(AppService);
 
   @ViewChild(IonContent) private content?: IonContent;
   @ViewChild('subtabsNavWrapper') private subtabsNavWrapperRef?: ElementRef<HTMLElement>;
   @ViewChild('measureTabsBar') private measureTabsBarRef?: ElementRef<HTMLElement>;
   @ViewChild('measureMoreBtn') private measureMoreBtnRef?: ElementRef<HTMLElement>;
+  @ViewChild('moreTabsPopover') private moreTabsPopoverRef?: IonPopover;
 
   visibleDesktopSubtabs: FinancesPageSection[] = [];
   overflowDesktopSubtabs: FinancesPageSection[] = [];
-  isMorePopoverOpen: boolean = false;
-  morePopoverEvent?: Event;
   private tabsResizeObserver?: ResizeObserver;
   private tabsMeasureFrameId?: number;
   private lastMeasuredTabsKey = '';
@@ -465,12 +465,14 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   openMoreTabsPopover(ev: Event): void {
-    this.morePopoverEvent = ev;
-    this.isMorePopoverOpen = true;
+    ev.stopPropagation();
+    const anchorTarget = (ev.currentTarget as HTMLElement | null) || ev.target;
+    const anchorEvent = { target: anchorTarget } as unknown as MouseEvent;
+    void this.moreTabsPopoverRef?.present(anchorEvent);
   }
 
   selectOverflowTab(tab: string): void {
-    this.isMorePopoverOpen = false;
+    void this.moreTabsPopoverRef?.dismiss();
     this.onSubtabChange(tab);
   }
 
@@ -556,10 +558,12 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
     const langKey = this.translate.currentLang || '';
     const nextKey = `${langKey}|${nextVisible.join(',')}|${nextOverflow.join(',')}`;
     if (nextKey !== this.lastMeasuredTabsKey) {
-      this.lastMeasuredTabsKey = nextKey;
-      this.visibleDesktopSubtabs = nextVisible;
-      this.overflowDesktopSubtabs = nextOverflow;
-      this.cdr.detectChanges();
+      this.ngZone.run(() => {
+        this.lastMeasuredTabsKey = nextKey;
+        this.visibleDesktopSubtabs = nextVisible;
+        this.overflowDesktopSubtabs = nextOverflow;
+        this.cdr.detectChanges();
+      });
     }
   }
 
