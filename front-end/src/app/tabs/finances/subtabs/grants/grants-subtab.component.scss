@@ -276,6 +276,10 @@
     border-bottom: 1px solid var(--ion-color-step-150, #edf2f7);
     transition: background 0.15s ease;
 
+    &:last-child {
+      border-bottom: none;
+    }
+
     &.clickableRow {
       cursor: pointer;
     }
@@ -506,6 +510,16 @@ body.dark {
     &::part(text),
     &::part(placeholder) {
       color: #f8fafc;
+    }
+  }
+
+  .basisChip {
+    background: rgba(56, 189, 248, 0.16);
+    color: #38bdf8;
+
+    &.net {
+      background: rgba(192, 132, 252, 0.18);
+      color: #c084fc;
     }
   }
 

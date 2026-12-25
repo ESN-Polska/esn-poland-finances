@@ -178,7 +178,7 @@
               <th style="text-align: right">{{ 'FINANCES.GRANTS.COL_FROM_GRANT' | translate }}</th>
               <th style="text-align: right">{{ 'FINANCES.GRANTS.COL_OWN_FUNDS' | translate }}</th>
               <th style="text-align: center">{{ 'FINANCES.GRANTS.COL_ATTACHMENTS' | translate }}</th>
-              <th>{{ 'COMMON.STATUS' | translate }}</th>
+              <th style="text-align: center">{{ 'COMMON.STATUS' | translate }}</th>
               <th class="colActions">{{ 'COMMON.OPTIONS' | translate }}</th>
             </tr>
           </thead>
@@ -214,7 +214,7 @@
               <td style="text-align: right; white-space: nowrap">
                 <div class="amtMain payoutAmt">{{ g.totalReceivedPayouts | financeNumber:{ currency: g.currency } }}</div>
                 <div class="amtPlanSub" *ngIf="g.payoutTxLinks.length">
-                  {{ g.payoutTxLinks.length }} tx
+                  {{ formatPayoutTxCount(g.payoutTxLinks.length) }}
                 </div>
               </td>
               <td style="text-align: right; white-space: nowrap">
@@ -225,7 +225,9 @@
               </td>
               <td style="text-align: right; white-space: nowrap">
                 <div class="amtMain">{{ g.totalOwnFundsExecuted | financeNumber:{ currency: g.currency } }}</div>
-                <div class="amtPlanSub">/ {{ g.totalOwnFundsPlanned | financeNumber:{ currency: g.currency } }}</div>
+                <div class="amtPlanSub">
+                  / {{ g.totalOwnFundsPlanned | financeNumber:{ currency: g.currency } }}<ng-container *ngIf="g.totalOwnFundsPlanned > 0 || g.totalOwnFundsExecuted > 0"> ({{ getOwnFundsProgressPct(g) }}%)</ng-container>
+                </div>
               </td>
               <td style="text-align: center; white-space: nowrap">
                 <div class="docsIndicators">
@@ -234,7 +236,7 @@
                   <span class="docMiniTag" [class.present]="g.reportAttachments.length > 0" [title]="'FINANCES.GRANTS.SLOT_REPORT' | translate">{{ 'FINANCES.GRANTS.SLOT_REPORT_SHORT' | translate }}</span>
                 </div>
               </td>
-              <td style="white-space: nowrap">
+              <td style="text-align: center; white-space: nowrap">
                 <span class="grantStatusBadge" [class.settled]="g.status === 'SETTLED'">
                   <ion-icon *ngIf="g.status === 'SETTLED'" name="lock-closed-outline"></ion-icon>
                   {{ (g.status === 'SETTLED' ? 'FINANCES.GRANTS.STATUS_SETTLED' : 'FINANCES.GRANTS.STATUS_OPEN') | translate }}
