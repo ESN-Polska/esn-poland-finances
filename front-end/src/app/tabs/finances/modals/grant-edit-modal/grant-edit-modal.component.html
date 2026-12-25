@@ -547,69 +547,11 @@
           fill="outline"
           size="small"
           color="primary"
-          (click)="toggleAssignCostBox()"
+          (click)="openCostPickerModal()"
         >
-          <ion-icon slot="start" name="link-outline"></ion-icon>
+          <ion-icon slot="start" name="search-outline"></ion-icon>
           {{ 'FINANCES.GRANTS.LINK_COST_BTN' | translate }}
         </ion-button>
-      </div>
-
-      <!-- Direct Assignment Box from Grant Card -->
-      <div class="directAssignBox" *ngIf="showAssignCostBox && isFieldsEditable">
-        <div class="assignHeader">{{ 'FINANCES.GRANTS.LINK_COST_TITLE' | translate }}</div>
-        <div class="assignControlsGrid">
-          <select class="stdSelect compactInput" [(ngModel)]="assignSourceKind" (ngModelChange)="loadAssignTargets()">
-            <option value="DOCUMENT">{{ 'FINANCES.GRANTS.LINK_COST_TYPE_DOC' | translate }}</option>
-            <option value="DELEGATION">{{ 'FINANCES.GRANTS.LINK_COST_TYPE_DEL' | translate }}</option>
-          </select>
-          <select class="stdSelect compactInput" [(ngModel)]="assignPickYear" (ngModelChange)="loadAssignTargets()">
-            <option *ngFor="let y of assignableYearOptions" [value]="y">{{ y }}</option>
-          </select>
-          <input
-            type="text"
-            class="stdInput compactInput"
-            [(ngModel)]="assignTargetSearch"
-            [placeholder]="'FINANCES.GRANTS.LINK_COST_PICK_PH' | translate"
-          />
-        </div>
-
-        <select
-          class="stdSelect compactInput"
-          [(ngModel)]="assignSelectedTargetId"
-          (ngModelChange)="onAssignTargetSelected()"
-          [disabled]="assignLoadingTargets"
-        >
-          <option value="">{{ assignLoadingTargets ? ('COMMON.LOADING' | translate) : ('FINANCES.GRANTS.LINK_COST_PICK_TARGET' | translate) }}</option>
-          <option *ngFor="let t of filteredAssignTargets" [value]="t.id">{{ t.label }}</option>
-        </select>
-
-        <div class="assignSplitGrid" *ngIf="assignSelectedTargetId">
-          <div class="inputField">
-            <label class="fieldLabel">{{ 'FINANCES.GRANTS.ALLOC_SELECT_ITEM' | translate }}</label>
-            <select class="stdSelect compactInput" [(ngModel)]="assignGrantBudgetItemId">
-              <option *ngFor="let bi of budgetItems" [value]="bi.id">{{ bi.name || bi.code }}</option>
-            </select>
-          </div>
-          <div class="inputField">
-            <label class="fieldLabel">{{ 'FINANCES.GRANTS.ALLOC_FROM_GRANT' | translate:{ currency: selectedAssignTarget?.currency || 'PLN' } }}</label>
-            <input type="number" step="0.01" class="stdInput compactInput amountInput" [(ngModel)]="assignDocFromGrantAmount" />
-          </div>
-          <div class="inputField">
-            <label class="fieldLabel">{{ 'FINANCES.GRANTS.ALLOC_OWN_FUNDS' | translate:{ currency: selectedAssignTarget?.currency || 'PLN' } }}</label>
-            <input type="number" step="0.01" class="stdInput compactInput amountInput" [(ngModel)]="assignDocOwnFundsAmount" />
-          </div>
-          <div class="inputField" *ngIf="currency === 'EUR' && assignTwinEurRate">
-            <label class="fieldLabel">NBP EUR/PLN ({{ assignTwinEurDate | appDate }})</label>
-            <input type="number" step="0.0001" class="stdInput compactInput amountInput" [(ngModel)]="assignTwinEurRate" (ngModelChange)="assignManualTwinEurRate = true" />
-          </div>
-        </div>
-
-        <div class="assignFooterActions">
-          <ion-button fill="clear" size="small" color="medium" (click)="showAssignCostBox = false">{{ 'COMMON.CANCEL' | translate }}</ion-button>
-          <ion-button fill="solid" size="small" color="primary" [disabled]="!assignSelectedTargetId || !assignGrantBudgetItemId || assignSubmitting" (click)="submitDirectCostAssignment()">
-            {{ 'COMMON.SAVE' | translate }}
-          </ion-button>
-        </div>
       </div>
 
       <div class="emptyHintBox" *ngIf="linkedCosts.length === 0">
@@ -643,6 +585,15 @@
             </div>
           </div>
 
+          <button
+            *ngIf="isFieldsEditable"
+            type="button"
+            class="miniIconBtn"
+            (click)="openCostPickerModal(c, $event)"
+            [title]="'COMMON.EDIT' | translate"
+          >
+            <ion-icon name="create-outline"></ion-icon>
+          </button>
           <button
             *ngIf="isFieldsEditable"
             type="button"

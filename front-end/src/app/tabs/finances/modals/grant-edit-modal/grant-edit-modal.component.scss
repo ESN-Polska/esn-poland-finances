@@ -575,44 +575,6 @@
   }
 }
 
-.directAssignBox {
-  border: 1px solid rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.35);
-  border-radius: 10px;
-  padding: 12px;
-  background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.06);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-
-  .assignHeader {
-    font-size: 0.82rem;
-    font-weight: 700;
-    color: var(--ion-color-primary, #00aeef);
-  }
-
-  .assignControlsGrid {
-    display: grid;
-    grid-template-columns: 155px 95px 1fr;
-    gap: 8px;
-
-    @media (max-width: 560px) {
-      grid-template-columns: 1fr;
-    }
-  }
-
-  .assignSplitGrid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-    gap: 8px;
-  }
-
-  .assignFooterActions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-  }
-}
-
 .linkedCostsTableWrap {
   border: 1px solid var(--border-color, #e2e8f0);
   border-radius: 10px;

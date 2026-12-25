@@ -12,25 +12,19 @@ import {
 } from '@angular/core';
 import { AlertController, LoadingController, ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
-import { DocumentAttachmentItem, DocumentRecord } from '@models/accounting-document.model';
+import { DocumentAttachmentItem } from '@models/accounting-document.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import {
   GrantBudgetItem,
   GrantCalculationMode,
-  GrantCostAllocation,
   GrantCurrency,
   GrantLinkedCostSummary,
   GrantLinkedTransaction,
   GrantStatus,
-  computeGrantConvertedAmounts,
   extractIsoYearFromDate,
-  resolveDelegationGrantBaseAmount,
-  resolveDelegationPayoutBaseDate,
-  resolveGrantDocumentBaseAmount,
   roundGrant2
 } from '@models/grant-execution.util';
 import {
-  DelegationRecord,
   GrantRecord,
   SubledgerLinkedTxSummary
 } from '@models/subledgers.model';
@@ -48,6 +42,7 @@ import {
   confirmFinancesDrawerContinue
 } from '../../utils/finances-drawer.util';
 import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
+import { GrantCostPickerModalComponent } from '../grant-cost-picker-modal/grant-cost-picker-modal.component';
 
 export type GrantAttachmentSlot = 'offer' | 'contract' | 'report';
 
@@ -118,22 +113,6 @@ export class GrantEditModalComponent implements OnInit, OnChanges, OnDestroy, Fi
 
   // Cached transactions for current year (picker convenience)
   private transactionsCacheByYear = new Map<number, BankTransactionRecord[]>();
-
-  // Direct link assignment form (inline drawer card)
-  public showAssignCostBox: boolean = false;
-  public assignSourceKind: 'DOCUMENT' | 'DELEGATION' = 'DOCUMENT';
-  public assignPickYear: number = new Date().getFullYear();
-  public assignTargetSearch: string = '';
-  public assignLoadingTargets: boolean = false;
-  public assignDocsList: DocumentRecord[] = [];
-  public assignDelegationsList: DelegationRecord[] = [];
-  public assignSelectedTargetId: string = '';
-  public assignGrantBudgetItemId: string = '';
-  public assignDocFromGrantAmount: number = 0;
-  public assignDocOwnFundsAmount: number = 0;
-  public assignTwinEurRate?: number;
-  public assignTwinEurDate?: string;
-  public assignManualTwinEurRate: boolean = false;
   public assignSubmitting: boolean = false;
 
   ngOnInit(): void {
@@ -171,9 +150,7 @@ export class GrantEditModalComponent implements OnInit, OnChanges, OnDestroy, Fi
 
   private initFromInputs(): void {
     this.isNew = !this.grant;
-    this.showAssignCostBox = false;
     const baseYr = this.grant?.year || this.year || new Date().getFullYear();
-    this.assignPickYear = baseYr;
 
     if (this.grant) {
       this.code = this.grant.code || '';
@@ -433,7 +410,7 @@ export class GrantEditModalComponent implements OnInit, OnChanges, OnDestroy, Fi
 
   public async openPayoutTransactionPicker(): Promise<void> {
     if (!this.isFieldsEditable) return;
-    const targetYr = this.assignPickYear || extractIsoYearFromDate(this.startDate) || this.year || new Date().getFullYear();
+    const targetYr = extractIsoYearFromDate(this.startDate) || this.year || new Date().getFullYear();
     let txs = this.transactionsCacheByYear.get(targetYr);
     if (!txs) {
       txs = await this.financesService.getTransactions(targetYr).catch(() => []);
@@ -573,225 +550,54 @@ export class GrantEditModalComponent implements OnInit, OnChanges, OnDestroy, Fi
     return years;
   }
 
-  public toggleAssignCostBox(): void {
-    if (!this.isFieldsEditable || this.isNew) return;
-    this.showAssignCostBox = !this.showAssignCostBox;
-    if (this.showAssignCostBox) {
-      this.assignGrantBudgetItemId = this.budgetItems[0]?.id || '';
-      void this.loadAssignTargets();
-    }
-  }
+  public async openCostPickerModal(existingItem?: GrantLinkedCostSummary, event?: Event): Promise<void> {
+    event?.stopPropagation();
+    if (!this.isFieldsEditable || this.isNew || !this.grant?.id) return;
 
-  public async loadAssignTargets(): Promise<void> {
-    this.assignLoadingTargets = true;
-    this.assignSelectedTargetId = '';
-    try {
-      if (this.assignSourceKind === 'DOCUMENT') {
-        const docs = await this.financesService.getDocuments(this.assignPickYear, { skipSign: true });
-        this.assignDocsList = (docs || []).filter(
-          (d) => d.documentType !== 'REVENUE' && d.status !== 'CANCELLED' && d.status !== 'DRAFT'
-        );
-      } else {
-        this.assignDelegationsList = await this.financesService.getDelegations(this.assignPickYear, { skipSign: true });
-      }
-    } finally {
-      this.assignLoadingTargets = false;
-    }
-  }
+    const targetYr =
+      existingItem?.year ||
+      extractIsoYearFromDate(this.startDate) ||
+      this.year ||
+      new Date().getFullYear();
 
-  public get filteredAssignTargets(): Array<{
-    id: string;
-    label: string;
-    baseAmount: number;
-    currency: string;
-    baseDate: string;
-    doc?: DocumentRecord;
-    del?: DelegationRecord;
-  }> {
-    const q = (this.assignTargetSearch || '').trim().toLowerCase();
-    if (this.assignSourceKind === 'DOCUMENT') {
-      return this.assignDocsList
-        .map((d) => {
-          const baseAmount = resolveGrantDocumentBaseAmount(d, this.calculationMode);
-          const date = String(d.saleDate || d.issuedOn || '').substring(0, 10);
-          return {
-            id: d.id,
-            label: `${d.invoiceNumber || d.id} • ${d.issuedBy || ''} (${date}) — ${baseAmount.toFixed(2)} ${d.currency || 'PLN'}`,
-            baseAmount,
-            currency: (d.currency || 'PLN').toUpperCase(),
-            baseDate: date,
-            doc: d
-          };
-        })
-        .filter((x) => !q || x.label.toLowerCase().includes(q));
-    }
-
-    return this.assignDelegationsList
-      .map((del) => {
-        const baseAmount = resolveDelegationGrantBaseAmount(del);
-        const date = resolveDelegationPayoutBaseDate(del);
-        return {
-          id: del.id,
-          label: `${del.sequenceNumber || del.id} • ${del.recipientName || ''} (${date || '—'}) — ${baseAmount.toFixed(2)} PLN`,
-          baseAmount,
-          currency: 'PLN',
-          baseDate: date,
-          del
-        };
-      })
-      .filter((x) => !q || x.label.toLowerCase().includes(q));
-  }
-
-  public get selectedAssignTarget() {
-    if (!this.assignSelectedTargetId) return undefined;
-    return this.filteredAssignTargets.find((x) => x.id === this.assignSelectedTargetId);
-  }
-
-  public onAssignTargetSelected(): void {
-    const selected = this.filteredAssignTargets.find((x) => x.id === this.assignSelectedTargetId);
-    if (!selected) return;
-
-    const existingForGrant = this.linkedCosts.filter(
-      (c) => c.sourceKind === this.assignSourceKind && c.sourceId === selected.id
-    );
-    if (existingForGrant.length > 0) {
-      this.assignGrantBudgetItemId = existingForGrant[0].grantBudgetItemId;
-      this.assignDocFromGrantAmount = roundGrant2(existingForGrant[0].docFromGrantAmount);
-      this.assignDocOwnFundsAmount = roundGrant2(existingForGrant[0].docOwnFundsAmount);
-    } else {
-      this.assignDocFromGrantAmount = roundGrant2(selected.baseAmount);
-      this.assignDocOwnFundsAmount = 0;
-    }
-
-    this.assignManualTwinEurRate = false;
-    this.assignTwinEurRate = undefined;
-    this.assignTwinEurDate = undefined;
-
-    if (this.currency === 'EUR' && selected.currency !== 'EUR' && selected.baseDate) {
-      const preExistingRate = selected.doc?.grantEurExchangeRate || selected.del?.grantEurExchangeRate;
-      const preExistingDate = selected.doc?.grantEurExchangeDate || selected.del?.grantEurExchangeDate;
-      if (preExistingRate && preExistingDate) {
-        this.assignTwinEurRate = preExistingRate;
-        this.assignTwinEurDate = preExistingDate;
-      } else {
-        void fetchNbpRateBeforeDate('EUR', selected.baseDate).then((nbp) => {
-          if (nbp?.rate) {
-            this.assignTwinEurRate = nbp.rate;
-            this.assignTwinEurDate = nbp.date;
-          }
-        });
-      }
-    }
-  }
-
-  public async submitDirectCostAssignment(): Promise<void> {
-    if (!this.grant?.id || !this.assignSelectedTargetId || !this.assignGrantBudgetItemId || this.assignSubmitting) return;
-    const target = this.filteredAssignTargets.find((x) => x.id === this.assignSelectedTargetId);
-    if (!target) return;
-
-    const itemObj = this.budgetItems.find((bi) => bi.id === this.assignGrantBudgetItemId);
-    const conv = computeGrantConvertedAmounts({
-      docCurrency: target.currency,
-      docFromGrantAmount: this.assignDocFromGrantAmount,
-      docOwnFundsAmount: this.assignDocOwnFundsAmount,
-      grantCurrency: this.currency,
-      docEurExchangeRate: target.doc?.exchangeRate,
-      docEurExchangeDate: target.doc?.exchangeDate,
-      grantEurExchangeRate: this.assignTwinEurRate,
-      grantEurExchangeDate: this.assignTwinEurDate
+    const modal = await this.modalCtrl.create({
+      component: GrantCostPickerModalComponent,
+      componentProps: {
+        grant: new GrantRecord({
+          ...this.grant,
+          code: this.code,
+          name: this.name,
+          currency: this.currency,
+          calculationMode: this.calculationMode,
+          startDate: this.startDate,
+          endDate: this.endDate,
+          budgetItems: this.budgetItems,
+          linkedCosts: this.linkedCosts
+        }),
+        year: targetYr,
+        yearOptions: this.assignableYearOptions,
+        ...(existingItem
+          ? {
+              initialTarget: {
+                sourceKind: existingItem.sourceKind,
+                sourceId: existingItem.sourceId,
+                year: existingItem.year
+              }
+            }
+          : {})
+      },
+      cssClass: 'modal-large'
     });
-
-    const existingForGrant = (target.doc?.grantAllocations || target.del?.grantAllocations || []).filter(
-      (a) => a && a.grantId === this.grant!.id
-    );
-    const preservedRemainingRows: GrantCostAllocation[] = existingForGrant.slice(1).map((a) => {
-      const remItemObj = this.budgetItems.find((bi) => bi.id === a.grantBudgetItemId);
-      const remConv = computeGrantConvertedAmounts({
-        docCurrency: a.docCurrency || target.currency,
-        docFromGrantAmount: a.docFromGrantAmount,
-        docOwnFundsAmount: a.docOwnFundsAmount,
-        grantCurrency: this.currency,
-        docEurExchangeRate: target.doc?.exchangeRate,
-        docEurExchangeDate: target.doc?.exchangeDate,
-        grantEurExchangeRate: this.assignTwinEurRate,
-        grantEurExchangeDate: this.assignTwinEurDate
-      });
-      return {
-        ...a,
-        id: a.id || `ga_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        grantId: this.grant!.id,
-        grantCode: this.code,
-        grantName: this.name,
-        grantCurrency: this.currency,
-        grantCalculationMode: this.calculationMode,
-        grantBudgetItemName: remItemObj?.name || a.grantBudgetItemName,
-        docCurrency: a.docCurrency || target.currency,
-        docFromGrantAmount: roundGrant2(a.docFromGrantAmount),
-        docOwnFundsAmount: roundGrant2(a.docOwnFundsAmount),
-        exchangeRate: remConv.exchangeRate,
-        exchangeDate: remConv.exchangeDate,
-        grantFromGrantAmount: remConv.grantFromGrantAmount,
-        grantOwnFundsAmount: remConv.grantOwnFundsAmount
-      };
-    });
-
-    const allocRow: GrantCostAllocation = {
-      id: existingForGrant[0]?.id || `ga_${Date.now()}`,
-      grantId: this.grant.id,
-      grantCode: this.code,
-      grantName: this.name,
-      grantCurrency: this.currency,
-      grantCalculationMode: this.calculationMode,
-      grantBudgetItemId: this.assignGrantBudgetItemId,
-      grantBudgetItemName: itemObj?.name,
-      docCurrency: target.currency,
-      docFromGrantAmount: roundGrant2(this.assignDocFromGrantAmount),
-      docOwnFundsAmount: roundGrant2(this.assignDocOwnFundsAmount),
-      exchangeRate: conv.exchangeRate,
-      exchangeDate: conv.exchangeDate,
-      grantFromGrantAmount: conv.grantFromGrantAmount,
-      grantOwnFundsAmount: conv.grantOwnFundsAmount,
-      ...(existingForGrant[0]?.notes ? { notes: existingForGrant[0].notes } : {})
-    };
-
-    this.assignSubmitting = true;
-    try {
-      const res = await this.financesService.assignGrantCost({
-        grantId: this.grant.id,
-        sourceKind: this.assignSourceKind,
-        sourceId: target.id,
-        allocationsForGrant: [allocRow, ...preservedRemainingRows],
-        ...(this.assignTwinEurRate ? { grantEurExchangeRate: this.assignTwinEurRate } : {}),
-        ...(this.assignTwinEurDate ? { grantEurExchangeDate: this.assignTwinEurDate } : {}),
-        manualGrantEurExchangeRate: this.assignManualTwinEurRate
-      });
-
-      if (res.grant) {
-        this.grant = res.grant;
-        this.linkedCosts = (res.grant.linkedCosts || []).map((c) => ({ ...c }));
-        this.budgetItems = (res.grant.budgetItems || []).map((bi, idx) => ({
-          ...bi,
-          _uiId: bi.id || `gi_${idx + 1}`
-        }));
-        this.savedGrant.emit(res.grant);
-      }
-      this.showAssignCostBox = false;
-      this.assignSelectedTargetId = '';
-      const toast = await this.toastCtrl.create({
-        message: this.translate.instant('FINANCES.GRANTS.EDIT_SUCCESS'),
-        duration: 2000,
-        color: 'success'
-      });
-      await toast.present();
-    } catch (err: any) {
-      const toast = await this.toastCtrl.create({
-        message: err?.error?.message || err?.message || this.translate.instant('COMMON.OPERATION_FAILED'),
-        duration: 4000,
-        color: 'danger'
-      });
-      await toast.present();
-    } finally {
-      this.assignSubmitting = false;
+    await modal.present();
+    const { data, role } = await modal.onWillDismiss();
+    if (role === 'saved' && data?.grant) {
+      this.grant = data.grant;
+      this.linkedCosts = (data.grant.linkedCosts || []).map((c: GrantLinkedCostSummary) => ({ ...c }));
+      this.budgetItems = (data.grant.budgetItems || []).map((bi: GrantBudgetItem, idx: number) => ({
+        ...bi,
+        _uiId: bi.id || `gi_${idx + 1}`
+      }));
+      this.savedGrant.emit(data.grant);
     }
   }
 
