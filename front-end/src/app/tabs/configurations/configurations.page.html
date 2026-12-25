@@ -2641,16 +2641,182 @@
           </div>
         </ion-item>
 
-        <!-- Current Balances preview if budget loaded -->
-        <ion-item *ngIf="openingBalanceBudgetMap[selectedOpeningBalanceYear]?.openingBalances as ob">
+        <!-- Current Balances preview / full editor -->
+        <ion-item class="actionRowItem" *ngIf="isOpeningBalanceLockedForYear(selectedOpeningBalanceYear) && openingBalanceBudgetMap[selectedOpeningBalanceYear]?.openingBalances as ob">
           <ion-label class="ion-text-wrap">
             <p class="openingBalancePreviewText">
               PLN: {{ formatMoney(ob.bankPln) }} •
               EUR: {{ formatMoney(ob.bankEurInPln) }} •
               {{ 'COMMON.TERM_DEPOSITS' | translate }}: {{ formatMoney(ob.termDepositsPln) }} •
+              {{ 'CONFIGURATIONS.FINANCES_OB_SECTION_RESERVES_SHORT' | translate }}: {{ formatMoney(ob.sectionReservesStartingBalance) }} •
               <strong>{{ 'FINANCES.BUDGET.OPENING_BALANCE' | translate }}: {{ formatMoney(ob.totalOpeningBalance) }}</strong>
             </p>
           </ion-label>
+        </ion-item>
+
+        <ion-item *ngIf="!canManageOpeningBalances()">
+          <ion-icon slot="start" name="information-circle-outline" color="medium"></ion-icon>
+          <ion-label class="ion-text-wrap">
+            <p>{{ 'CONFIGURATIONS.FINANCES_OB_MANAGE_REQUIRED' | translate }}</p>
+          </ion-label>
+        </ion-item>
+
+        <!-- Full Opening Balances Editor (FINANCES.MANAGE required, unlocked & open year) -->
+        <ion-item class="actionRowItem" *ngIf="canManageOpeningBalances() && !isOpeningBalanceLockedForYear(selectedOpeningBalanceYear) && !isYearClosedInConfig(selectedOpeningBalanceYear)">
+          <div class="openingBalancesEditorCard">
+            <div class="obEditorHeader">
+              <div>
+                <h3>{{ 'CONFIGURATIONS.FINANCES_OB_EDITOR_TITLE' | translate:{ year: selectedOpeningBalanceYear } }}</h3>
+                <p>{{ 'CONFIGURATIONS.FINANCES_OB_EDITOR_SUBTITLE' | translate:{ year: selectedOpeningBalanceYear } }}</p>
+              </div>
+              <ion-button
+                *ngIf="canLoadClosingFromPrevYear(selectedOpeningBalanceYear)"
+                fill="outline"
+                size="small"
+                color="primary"
+                (click)="loadClosingBalancesFromPrevYear(selectedOpeningBalanceYear)"
+                [disabled]="isLoadingClosingDefaults || isSavingOpeningBalances || isOpeningBalanceLoading"
+              >
+                <ion-icon slot="start" name="sync-outline"></ion-icon>
+                {{ 'CONFIGURATIONS.FINANCES_OB_LOAD_PREV_BTN' | translate:{ prevYear: selectedOpeningBalanceYear - 1 } }}
+              </ion-button>
+            </div>
+
+            <div class="obEditorGrid">
+              <div class="obEditorField">
+                <div class="obFieldLabelRow">
+                  <label>{{ 'COMMON.PLN_BANK_ACCOUNT' | translate }}</label>
+                  <button
+                    *ngIf="isDraftFieldDiffFromPrevClosing('bankPln')"
+                    type="button"
+                    class="obResetLinkBtn"
+                    (click)="resetOpeningBalanceField('bankPln')"
+                  >
+                    {{ 'CONFIGURATIONS.FINANCES_OB_RESET_COMPUTED' | translate }}
+                  </button>
+                </div>
+                <input type="number" step="0.01" class="obNumInput" [(ngModel)]="openingBalancesDraft.bankPln" />
+                <span class="obComputedHint" *ngIf="prevClosingDefaults">
+                  {{ 'CONFIGURATIONS.FINANCES_OB_COMPUTED_ON_PREV' | translate:{ prevYear: prevClosingDefaults.prevYear, val: formatMoney(prevClosingDefaults.bankPlnStartingBalance) } }}
+                </span>
+              </div>
+
+              <div class="obEditorField">
+                <div class="obFieldLabelRow">
+                  <label>{{ 'FINANCES.BUDGET.BANK_EUR_LABEL' | translate }} & NBP</label>
+                  <button
+                    *ngIf="isDraftFieldDiffFromPrevClosing('bankEur')"
+                    type="button"
+                    class="obResetLinkBtn"
+                    (click)="resetOpeningBalanceField('bankEur')"
+                  >
+                    {{ 'CONFIGURATIONS.FINANCES_OB_RESET_COMPUTED' | translate }}
+                  </button>
+                </div>
+                <div class="obEurPairRow">
+                  <input type="number" step="0.01" class="obNumInput" [(ngModel)]="openingBalancesDraft.bankEur" placeholder="EUR" />
+                  <input type="number" step="0.0001" class="obNumInput" [(ngModel)]="openingBalancesDraft.eurExchangeRate" placeholder="NBP" />
+                  <ion-button fill="clear" size="small" (click)="refreshDraftNbpRate(selectedOpeningBalanceYear)" [disabled]="isLoadingClosingDefaults">
+                    <ion-icon slot="icon-only" name="refresh-outline"></ion-icon>
+                  </ion-button>
+                </div>
+                <span class="obComputedHint">
+                  = <strong>{{ formatMoney(draftBankEurInPln) }}</strong>
+                  <span *ngIf="openingBalancesDraft.eurExchangeDate"> · NBP ({{ openingBalancesDraft.eurExchangeDate }})</span>
+                </span>
+              </div>
+
+              <div class="obEditorField">
+                <div class="obFieldLabelRow">
+                  <label>{{ 'COMMON.TERM_DEPOSITS' | translate }}</label>
+                  <button
+                    *ngIf="isDraftFieldDiffFromPrevClosing('deposits')"
+                    type="button"
+                    class="obResetLinkBtn"
+                    (click)="resetOpeningBalanceField('deposits')"
+                  >
+                    {{ 'CONFIGURATIONS.FINANCES_OB_RESET_COMPUTED' | translate }}
+                  </button>
+                </div>
+                <input type="number" step="0.01" class="obNumInput" [(ngModel)]="openingBalancesDraft.termDepositsPln" />
+                <span class="obComputedHint" *ngIf="prevClosingDefaults">
+                  {{ 'CONFIGURATIONS.FINANCES_OB_COMPUTED_ON_PREV' | translate:{ prevYear: prevClosingDefaults.prevYear, val: formatMoney(prevClosingDefaults.termDepositsStartingBalance) } }}
+                </span>
+              </div>
+
+              <div class="obEditorField">
+                <div class="obFieldLabelRow">
+                  <label>{{ 'CONFIGURATIONS.FINANCES_OB_SECTION_RESERVES' | translate }}</label>
+                  <button
+                    *ngIf="isDraftFieldDiffFromPrevClosing('sections')"
+                    type="button"
+                    class="obResetLinkBtn"
+                    (click)="resetOpeningBalanceField('sections')"
+                  >
+                    {{ 'CONFIGURATIONS.FINANCES_OB_RESET_COMPUTED' | translate }}
+                  </button>
+                </div>
+                <input type="number" step="0.01" class="obNumInput" [(ngModel)]="openingBalancesDraft.sectionReservesPln" />
+                <span class="obComputedHint" *ngIf="prevClosingDefaults">
+                  {{ 'CONFIGURATIONS.FINANCES_OB_COMPUTED_ON_PREV' | translate:{ prevYear: prevClosingDefaults.prevYear, val: formatMoney(prevClosingDefaults.sectionReservesStartingBalance) } }}
+                </span>
+              </div>
+
+              <div class="obEditorField">
+                <div class="obFieldLabelRow">
+                  <label>{{ 'CONFIGURATIONS.FINANCES_OB_CASH_DESK' | translate }}</label>
+                </div>
+                <input type="number" step="0.01" class="obNumInput" [(ngModel)]="openingBalancesDraft.cashDeskPln" />
+              </div>
+
+              <div class="obEditorField">
+                <div class="obFieldLabelRow">
+                  <label>{{ 'CONFIGURATIONS.FINANCES_OB_SURPLUS_CARRYOVER' | translate }}</label>
+                  <button
+                    *ngIf="prevClosingDefaults && isDraftFieldDiffFromPrevClosing('surplus')"
+                    type="button"
+                    class="obResetLinkBtn"
+                    (click)="resetOpeningBalanceField('surplus')"
+                  >
+                    {{ 'CONFIGURATIONS.FINANCES_OB_RECALC_FORMULA' | translate }}
+                  </button>
+                </div>
+                <input type="number" step="0.01" class="obNumInput" [(ngModel)]="openingBalancesDraft.unspentSurplusPln" />
+                <span class="obComputedHint">
+                  {{ 'CONFIGURATIONS.FINANCES_OB_SURPLUS_FORMULA_HINT' | translate:{ val: formatMoney(draftSurplusFormulaPln) } }}
+                </span>
+              </div>
+            </div>
+
+            <div class="obEditorFooter">
+              <div class="obTotalSummary">
+                <span>{{ 'FINANCES.BUDGET.OPENING_BALANCE' | translate }}:</span>
+                <strong>{{ formatMoney(draftTotalOpeningBalance) }}</strong>
+              </div>
+              <div class="obEditorActions">
+                <ion-button
+                  fill="outline"
+                  color="primary"
+                  size="small"
+                  (click)="saveOpeningBalancesFromConfig(selectedOpeningBalanceYear, false)"
+                  [disabled]="isSavingOpeningBalances || isOpeningBalanceLoading"
+                >
+                  <ion-icon slot="start" name="save-outline"></ion-icon>
+                  {{ 'CONFIGURATIONS.FINANCES_OB_SAVE_BTN' | translate }}
+                </ion-button>
+                <ion-button
+                  fill="solid"
+                  color="success"
+                  size="small"
+                  (click)="saveOpeningBalancesFromConfig(selectedOpeningBalanceYear, true)"
+                  [disabled]="isSavingOpeningBalances || isOpeningBalanceLoading"
+                >
+                  <ion-icon slot="start" name="lock-closed-outline"></ion-icon>
+                  {{ 'CONFIGURATIONS.FINANCES_OB_SAVE_AND_LOCK_BTN' | translate }}
+                </ion-button>
+              </div>
+            </div>
+          </div>
         </ion-item>
 
         <!-- Lock / Unlock Action Button -->

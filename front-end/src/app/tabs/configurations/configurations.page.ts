@@ -70,7 +70,12 @@ import {
 } from '@models/configurations.model';
 import { DocumentRecord } from '@models/accounting-document.model';
 import { buildOverduePaymentReminder } from '@models/overdue-reminder.util';
-import { getWarsawTodayIso } from '@app/utils/nbp-currency.util';
+import { getWarsawTodayIso, fetchNbpRateBeforeDate } from '@app/utils/nbp-currency.util';
+import { round2 } from '@models/accounting-document.model';
+import {
+  ClosingBalancesFromPrevYearResult,
+  computeClosingBalancesFromPrevYear
+} from '@app/tabs/finances/utils/opening-balances-closing.util';
 import { resolveMySectionPortalUrl } from '@app/utils/app-url.util';
 import { isValidPolishNip, normalizeNip } from '@models/nip.util';
 import { User } from '@models/user.model';
@@ -157,6 +162,19 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   openingBalanceBudgetMap: Record<number, AnnualBudget | null> = {};
   isOpeningBalanceLoading: boolean = false;
   isUpdatingOpeningBalanceLock: boolean = false;
+  isSavingOpeningBalances: boolean = false;
+  isLoadingClosingDefaults: boolean = false;
+  prevClosingDefaults: ClosingBalancesFromPrevYearResult | null = null;
+  openingBalancesDraft = {
+    bankPln: 0,
+    bankEur: 0,
+    eurExchangeRate: 0,
+    eurExchangeDate: '',
+    termDepositsPln: 0,
+    sectionReservesPln: 0,
+    cashDeskPln: 0,
+    unspentSurplusPln: 0
+  };
   uploadingClosedYearSlot: string | null = null;
   closedYearSignedUrlsMap: Record<
     number,
@@ -524,12 +542,17 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   private hasFinancesWriteAccess(): boolean {
     const user = this.app.currentUser;
     if (!user) return false;
+    if (user.isAuditorOnly) return false;
     return (
       user.isAdministrator ||
       user.isManager ||
       user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       user.hasPermission(AppPermission.FINANCES.PARENT)
     );
+  }
+
+  canManageOpeningBalances(): boolean {
+    return this.hasFinancesWriteAccess();
   }
 
   canRevertBudgetToDraft(): boolean {
@@ -540,7 +563,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     const user = this.app.currentUser;
     if (!user) return false;
     if (this.hasFinancesWriteAccess()) return true;
-    if (user.isAuditor || user.isAuditorOnly) return false;
+    if (user.isAuditorOnly) return false;
     return user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES);
   }
 
@@ -558,7 +581,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   canToggleOpeningBalanceLock(): boolean {
-    return this.canModifyKsef();
+    return this.hasFinancesWriteAccess();
   }
 
   async changeFinancesFirstYear(): Promise<void> {
@@ -2527,8 +2550,248 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
           auditArchive: closedAtts.auditArchiveAttachments || []
         };
       }
+      this.prevClosingDefaults = null;
+      await this.syncOpeningBalancesDraft(year);
     } finally {
       this.isOpeningBalanceLoading = false;
+    }
+  }
+
+  private async syncOpeningBalancesDraft(year: number): Promise<void> {
+    const budget = this.openingBalanceBudgetMap[year];
+    const ob = budget?.openingBalances || {};
+    let rate = Number(ob.eurExchangeRate) || 0;
+    let date = ob.eurExchangeDate || '';
+    if (!rate) {
+      const nbp = await fetchNbpRateBeforeDate('EUR', `${year}-01-01`).catch(() => null);
+      if (nbp) {
+        rate = nbp.rate;
+        date = nbp.date;
+      }
+    }
+    this.openingBalancesDraft = {
+      bankPln: round2(Number(ob.bankPlnStartingBalance ?? ob.bankPln) || 0),
+      bankEur: round2(Number(ob.bankEurStartingBalance ?? ob.bankEur) || 0),
+      eurExchangeRate: rate,
+      eurExchangeDate: date,
+      termDepositsPln: round2(Number(ob.termDepositsStartingBalance ?? ob.termDepositsPln) || 0),
+      sectionReservesPln: round2(Number(ob.sectionReservesStartingBalance) || 0),
+      cashDeskPln: round2(Number(ob.cashDeskPln) || 0),
+      unspentSurplusPln: round2(Number(ob.unspentOperatingSurplusCarryover) || 0)
+    };
+  }
+
+  get isOpeningBalancesDraftEditable(): boolean {
+    return (
+      this.canManageOpeningBalances() &&
+      !this.isOpeningBalanceLockedForYear(this.selectedOpeningBalanceYear) &&
+      !this.isYearClosedInConfig(this.selectedOpeningBalanceYear)
+    );
+  }
+
+  get draftBankEurInPln(): number {
+    const bEur = Number(this.openingBalancesDraft.bankEur) || 0;
+    const rate = Number(this.openingBalancesDraft.eurExchangeRate) || 0;
+    return rate > 0 ? round2(bEur * rate) : 0;
+  }
+
+  get draftTotalOpeningBalance(): number {
+    return round2(
+      (Number(this.openingBalancesDraft.bankPln) || 0) +
+      this.draftBankEurInPln +
+      (Number(this.openingBalancesDraft.termDepositsPln) || 0) +
+      (Number(this.openingBalancesDraft.cashDeskPln) || 0)
+    );
+  }
+
+  get draftSurplusFormulaPln(): number {
+    return round2(
+      (Number(this.openingBalancesDraft.bankPln) || 0) +
+      this.draftBankEurInPln +
+      (Number(this.openingBalancesDraft.termDepositsPln) || 0) -
+      (Number(this.openingBalancesDraft.sectionReservesPln) || 0)
+    );
+  }
+
+  canLoadClosingFromPrevYear(year: number): boolean {
+    const firstYear = this.configurations?.financesConfig?.firstYear || 2020;
+    return this.isOpeningBalancesDraftEditable && year > firstYear;
+  }
+
+  isDraftFieldDiffFromPrevClosing(field: 'bankPln' | 'bankEur' | 'deposits' | 'sections' | 'surplus'): boolean {
+    if (!this.prevClosingDefaults) return false;
+    if (field === 'bankPln') {
+      return Math.abs((Number(this.openingBalancesDraft.bankPln) || 0) - this.prevClosingDefaults.bankPlnStartingBalance) >= 0.01;
+    }
+    if (field === 'bankEur') {
+      return (
+        Math.abs((Number(this.openingBalancesDraft.bankEur) || 0) - this.prevClosingDefaults.bankEurStartingBalance) >= 0.01 ||
+        Math.abs((Number(this.openingBalancesDraft.eurExchangeRate) || 0) - this.prevClosingDefaults.eurExchangeRate) >= 0.0001
+      );
+    }
+    if (field === 'deposits') {
+      return Math.abs((Number(this.openingBalancesDraft.termDepositsPln) || 0) - this.prevClosingDefaults.termDepositsStartingBalance) >= 0.01;
+    }
+    if (field === 'sections') {
+      return Math.abs((Number(this.openingBalancesDraft.sectionReservesPln) || 0) - this.prevClosingDefaults.sectionReservesStartingBalance) >= 0.01;
+    }
+    return Math.abs((Number(this.openingBalancesDraft.unspentSurplusPln) || 0) - this.prevClosingDefaults.unspentOperatingSurplusCarryover) >= 0.01;
+  }
+
+  resetOpeningBalanceField(field: 'bankPln' | 'bankEur' | 'deposits' | 'sections' | 'surplus'): void {
+    if (!this.prevClosingDefaults || !this.isOpeningBalancesDraftEditable) return;
+    if (field === 'bankPln') {
+      this.openingBalancesDraft.bankPln = this.prevClosingDefaults.bankPlnStartingBalance;
+    } else if (field === 'bankEur') {
+      this.openingBalancesDraft.bankEur = this.prevClosingDefaults.bankEurStartingBalance;
+      this.openingBalancesDraft.eurExchangeRate = this.prevClosingDefaults.eurExchangeRate;
+      this.openingBalancesDraft.eurExchangeDate = this.prevClosingDefaults.eurExchangeDate;
+    } else if (field === 'deposits') {
+      this.openingBalancesDraft.termDepositsPln = this.prevClosingDefaults.termDepositsStartingBalance;
+    } else if (field === 'sections') {
+      this.openingBalancesDraft.sectionReservesPln = this.prevClosingDefaults.sectionReservesStartingBalance;
+    } else {
+      this.openingBalancesDraft.unspentSurplusPln = this.draftSurplusFormulaPln;
+    }
+  }
+
+  async refreshDraftNbpRate(year: number): Promise<void> {
+    if (!this.isOpeningBalancesDraftEditable) return;
+    this.isLoadingClosingDefaults = true;
+    try {
+      const nbp = await fetchNbpRateBeforeDate('EUR', `${year}-01-01`).catch(() => null);
+      if (nbp) {
+        this.openingBalancesDraft.eurExchangeRate = nbp.rate;
+        this.openingBalancesDraft.eurExchangeDate = nbp.date;
+      }
+    } finally {
+      this.isLoadingClosingDefaults = false;
+    }
+  }
+
+  async loadClosingBalancesFromPrevYear(year: number): Promise<void> {
+    if (!this.canLoadClosingFromPrevYear(year) || this.isLoadingClosingDefaults) return;
+    this.isLoadingClosingDefaults = true;
+    const loading = await this.loadingCtrl.create({
+      message: this.translate.instant('CONFIGURATIONS.FINANCES_OB_LOADING_PREV_CLOSING', { prevYear: year - 1 })
+    });
+    await loading.present();
+    try {
+      const isGrossMode =
+        this.configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
+      const defaults = await computeClosingBalancesFromPrevYear({
+        financesService: this.financesService,
+        targetYear: year,
+        isGrossMode
+      });
+      this.prevClosingDefaults = defaults;
+      this.openingBalancesDraft.bankPln = defaults.bankPlnStartingBalance;
+      this.openingBalancesDraft.bankEur = defaults.bankEurStartingBalance;
+      this.openingBalancesDraft.eurExchangeRate = defaults.eurExchangeRate;
+      this.openingBalancesDraft.eurExchangeDate = defaults.eurExchangeDate;
+      this.openingBalancesDraft.termDepositsPln = defaults.termDepositsStartingBalance;
+      this.openingBalancesDraft.sectionReservesPln = defaults.sectionReservesStartingBalance;
+      this.openingBalancesDraft.unspentSurplusPln = defaults.unspentOperatingSurplusCarryover;
+
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('CONFIGURATIONS.FINANCES_OB_LOADED_PREV_SUCCESS', { prevYear: year - 1 }),
+        duration: 3000,
+        color: 'success'
+      });
+      await toast.present();
+    } catch (err: any) {
+      const toast = await this.toastCtrl.create({
+        message: err?.message || this.translate.instant('COMMON.LOAD_ERROR'),
+        duration: 3500,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      this.isLoadingClosingDefaults = false;
+      await loading.dismiss();
+    }
+  }
+
+  async saveOpeningBalancesFromConfig(year: number, lockAfterSave: boolean = false): Promise<void> {
+    if (!this.isOpeningBalancesDraftEditable || this.isSavingOpeningBalances) return;
+    this.isSavingOpeningBalances = true;
+    const loading = await this.loadingCtrl.create({
+      message: this.translate.instant('COMMON.SAVING')
+    });
+    await loading.present();
+    try {
+      let targetBudget = this.openingBalanceBudgetMap[year];
+      if (!targetBudget) {
+        targetBudget = await this.financesService.getBudget(year, { forceRefresh: true }).catch(() => null);
+      }
+      if (!targetBudget) {
+        const orgPl = this.app.getBudgetOrganisation('pl');
+        const orgEn = this.app.getBudgetOrganisation('en');
+        targetBudget = new AnnualBudget({
+          year,
+          title: {
+            pl: `Budżet ${orgPl} ${year}`,
+            en: `${orgEn} Budget ${year}`
+          },
+          status: 'DRAFT',
+          categories: [],
+          amendments: []
+        });
+      }
+
+      const bPln = round2(Number(this.openingBalancesDraft.bankPln) || 0);
+      const bEur = round2(Number(this.openingBalancesDraft.bankEur) || 0);
+      const rate = Number(this.openingBalancesDraft.eurExchangeRate) || 0;
+      const date = (this.openingBalancesDraft.eurExchangeDate || '').trim();
+      const bEurInPln = this.draftBankEurInPln;
+      const dep = round2(Number(this.openingBalancesDraft.termDepositsPln) || 0);
+      const sec = round2(Number(this.openingBalancesDraft.sectionReservesPln) || 0);
+      const cash = round2(Number(this.openingBalancesDraft.cashDeskPln) || 0);
+      const surplus = round2(Number(this.openingBalancesDraft.unspentSurplusPln) || 0);
+      const total = round2(bPln + bEurInPln + dep + cash);
+
+      targetBudget.openingBalances = {
+        ...(targetBudget.openingBalances || {}),
+        bankPln: bPln,
+        bankPlnStartingBalance: bPln,
+        bankEur: bEur,
+        bankEurStartingBalance: bEur,
+        bankEurInPln: bEurInPln,
+        eurExchangeRate: rate,
+        eurExchangeDate: date,
+        termDepositsPln: dep,
+        termDepositsStartingBalance: dep,
+        sectionReservesStartingBalance: sec,
+        cashDeskPln: cash,
+        unspentOperatingSurplusCarryover: surplus,
+        notes: '',
+        totalOpeningBalance: total,
+        isLocked: lockAfterSave,
+        lockedAt: lockAfterSave ? new Date().toISOString() : '',
+        lockedBy: lockAfterSave ? (this.app.currentUser?.userId || '') : ''
+      };
+      targetBudget.recalculateTotals();
+
+      const saved = await this.financesService.saveBudget(targetBudget, undefined, { openingBalancesOnly: true });
+      this.openingBalanceBudgetMap[year] = saved;
+      await this.syncOpeningBalancesDraft(year);
+
+      const toast = await this.toastCtrl.create({
+        message: this.translate.instant('CONFIGURATIONS.FINANCES_OB_SAVE_SUCCESS', { year }),
+        duration: 3000,
+        color: 'success'
+      });
+      await toast.present();
+    } catch (err: any) {
+      const toast = await this.toastCtrl.create({
+        message: err?.error?.message || err?.message || this.translate.instant('FINANCES.BUDGET.SAVE_ERROR'),
+        duration: 4000,
+        color: 'danger'
+      });
+      await toast.present();
+    } finally {
+      this.isSavingOpeningBalances = false;
+      await loading.dismiss();
     }
   }
 
@@ -2614,7 +2877,10 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
         includeIndexCsv: true,
         lang,
         folderStructure: 'BY_MONTH',
-        csvSettings: this.app.configurations?.csvExportSettings
+        csvSettings: this.app.configurations?.csvExportSettings,
+        numberFormatMode: numFormat,
+        numberLocale: lang,
+        logoUrl: this.app.getOrganisationLogo()
       });
 
       loading.message = this.translate.instant('COMMON.UPLOADING');
@@ -2929,7 +3195,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
         budget.openingBalances.lockedAt = new Date().toISOString();
         budget.openingBalances.lockedBy = this.app.currentUser?.userId || '';
       }
-      const saved = await this.financesService.saveBudget(budget);
+      const saved = await this.financesService.saveBudget(budget, undefined, { openingBalancesOnly: true });
       this.openingBalanceBudgetMap[year] = saved;
 
       const toast = await this.toastCtrl.create({

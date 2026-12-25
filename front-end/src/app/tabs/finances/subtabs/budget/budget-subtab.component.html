@@ -492,21 +492,13 @@
       </div>
     </div>
 
-    <!-- Opening Balances Card -->
-    <div class="openingBalancesCard" [class.isCollapsed]="!showOpeningBalances && !isEditingOpeningBalances">
-      <div class="obHeader" [class.clickable]="!isEditingOpeningBalances" (click)="toggleOpeningBalances()">
+    <!-- Opening Balances Card (read-only view; edited in Configurations) -->
+    <div class="openingBalancesCard" [class.isCollapsed]="!showOpeningBalances">
+      <div class="obHeader clickable" (click)="toggleOpeningBalances()">
         <div class="obTitle">
           <ion-icon name="calendar-outline"></ion-icon>
           <h3>{{ 'FINANCES.BUDGET.OPENING_BALANCE_DATE' | translate }}</h3>
-          <span
-            class="obLockBadge"
-            *ngIf="isOpeningBalancesLocked"
-            [title]="'FINANCES.BUDGET.OPENING_BALANCES_LOCKED_TOOLTIP' | translate"
-          >
-            <ion-icon name="lock-closed"></ion-icon>
-            {{ 'FINANCES.BUDGET.OPENING_BALANCES_LOCKED' | translate }}
-          </span>
-          <div class="obCollapsedSummary" *ngIf="!showOpeningBalances && !isEditingOpeningBalances">
+          <div class="obCollapsedSummary" *ngIf="!showOpeningBalances">
             <span class="obSummaryChip">
               <span class="obSummaryLbl">{{ 'FINANCES.BUDGET.OPENING_BALANCE' | translate }}:</span>
               <strong>{{ budget.openingBalances.totalOpeningBalance | financeNumber:{ currency: 'PLN' } }}</strong>
@@ -518,39 +510,7 @@
           </div>
         </div>
         <div class="obActions" (click)="$event.stopPropagation()">
-          <ng-container *ngIf="canEdit && !isArchived && !isAmending && !activeSnapshotView">
-            <ion-button
-              *ngIf="!isEditingOpeningBalances && !isOpeningBalancesLocked"
-              fill="clear"
-              size="small"
-              color="primary"
-              (click)="startEditingOpeningBalances()"
-            >
-              <ion-icon slot="start" name="create-outline"></ion-icon>
-              {{ 'FINANCES.BUDGET.EDIT_OPENING_BALANCES' | translate }}
-            </ion-button>
-            <ion-button
-              *ngIf="!isEditingOpeningBalances && isOpeningBalancesLocked && canModifyConfigurations"
-              fill="clear"
-              size="small"
-              color="medium"
-              (click)="goToConfigurationsFinances()"
-              [title]="'FINANCES.BUDGET.OPENING_BALANCES_UNLOCK_IN_CONFIG_TOOLTIP' | translate"
-            >
-              <ion-icon slot="start" name="settings-outline"></ion-icon>
-              {{ 'FINANCES.BUDGET.OPENING_BALANCES_UNLOCK_IN_CONFIG' | translate }}
-            </ion-button>
-            <div *ngIf="isEditingOpeningBalances" class="editBtnsGroup">
-              <ion-button fill="outline" size="small" color="medium" (click)="cancelEditingOpeningBalances()">
-                {{ 'COMMON.CANCEL' | translate }}
-              </ion-button>
-              <ion-button fill="solid" size="small" color="success" (click)="saveOpeningBalances()">
-                {{ 'COMMON.SAVE' | translate }}
-              </ion-button>
-            </div>
-          </ng-container>
           <ion-button
-            *ngIf="!isEditingOpeningBalances"
             fill="outline"
             size="small"
             class="obToggleBtn"
@@ -565,9 +525,9 @@
         </div>
       </div>
 
-      <ng-container *ngIf="showOpeningBalances || isEditingOpeningBalances">
+      <ng-container *ngIf="showOpeningBalances">
         <!-- Read-only View -->
-      <div class="obGrid" *ngIf="!isEditingOpeningBalances">
+      <div class="obGrid">
         <div class="obCol">
           <span class="obColLabel">{{ 'COMMON.PLN_BANK_ACCOUNT' | translate }}</span>
           <span class="obColValue">{{ budget.openingBalances.bankPln | financeNumber:{ currency: 'PLN' } }}</span>
@@ -593,7 +553,7 @@
       </div>
 
       <!-- Current Balances Section -->
-      <div class="currentBalancesSection" *ngIf="!isEditingOpeningBalances && currentBalances">
+      <div class="currentBalancesSection" *ngIf="currentBalances">
         <div class="currentBalancesHeader">
           <div class="cbTitle">
             <ion-icon name="wallet-outline"></ion-icon>
@@ -629,34 +589,6 @@
             <span class="obColLabel">{{ 'FINANCES.BUDGET.CURRENT_TOTAL_FUNDS' | translate }}</span>
             <span class="obColValue">{{ currentBalances.totalFunds | financeNumber:{ currency: 'PLN' } }}</span>
           </div>
-        </div>
-      </div>
-
-      <!-- Editable View -->
-      <div class="obEditGrid" *ngIf="isEditingOpeningBalances">
-        <div class="obInputCol">
-          <label>{{ 'COMMON.PLN_BANK_ACCOUNT' | translate }}</label>
-          <ion-input type="text" inputmode="decimal" [(ngModel)]="editingOpeningBalances.bankPln"></ion-input>
-        </div>
-        <div class="obInputCol">
-          <label>{{ 'FINANCES.BUDGET.BANK_EUR_LABEL' | translate }}</label>
-          <ion-input
-            type="text"
-            inputmode="decimal"
-            [(ngModel)]="editingOpeningBalances.bankEur"
-            (ionInput)="onEurAmountChange()"
-            placeholder="0.00 EUR"
-          ></ion-input>
-          <span class="ratePreview" *ngIf="editingOpeningBalances.eurExchangeRate">
-            = {{ editingOpeningBalances.bankEurInPln | financeNumber:{ currency: 'PLN' } }} ({{ 'FINANCES.BUDGET.NBP_RATE_PREFIX' | translate }}: <a [href]="'https://api.nbp.pl/api/exchangerates/rates/A/EUR/' + editingOpeningBalances.eurExchangeDate + '/'" target="_blank" rel="noopener noreferrer" class="nbpLink">{{ editingOpeningBalances.eurExchangeRate }}</a> {{ 'FINANCES.BUDGET.NBP_DATE_PREFIX' | translate:{ date: formatDate(editingOpeningBalances.eurExchangeDate) } }})
-          </span>
-          <span class="rateLoading" *ngIf="isLoadingNbpRate">
-            <ion-spinner name="dots"></ion-spinner> {{ 'FINANCES.BUDGET.FETCHING_NBP_RATE' | translate }}
-          </span>
-        </div>
-        <div class="obInputCol">
-          <label>{{ 'COMMON.TERM_DEPOSITS' | translate }}</label>
-          <ion-input type="text" inputmode="decimal" [(ngModel)]="editingOpeningBalances.termDepositsPln"></ion-input>
         </div>
       </div>
       </ng-container>
