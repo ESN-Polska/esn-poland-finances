@@ -425,7 +425,7 @@ export async function exportSingleGrantPackageZip(params: {
   const zipBlob: Blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
   const zipNamePart = sanitizeZipSegment(effectiveGrant.name, '', 42);
   const pkgName = [safeCode, zipNamePart].filter(Boolean).join('_');
-  const filename = isEn ? `${pkgName}_package.zip` : `${pkgName}_sprawozdanie.zip`;
+  const filename = isEn ? `${pkgName}_package.zip` : `${pkgName}_paczka.zip`;
   downloadBlobFile(zipBlob, filename);
 
   return {
