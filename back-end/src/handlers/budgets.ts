@@ -99,11 +99,7 @@ class BudgetsRC extends ResourceController {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden - auditor accounts cannot modify budgets');
       }
-      const canEdit =
-        hasFinancesWriteAccess(this.user) ||
-        (httpMethod === 'PUT' && this.hasConfigurationsFinancesWriteAccess());
-
-      if (!canEdit) {
+      if (!hasFinancesWriteAccess(this.user)) {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden - write access required to modify budget');
       }
@@ -114,9 +110,14 @@ class BudgetsRC extends ResourceController {
     return hasFinancesWriteAccess(this.user);
   }
 
-  private hasConfigurationsFinancesWriteAccess(): boolean {
-    if (!this.user || this.user.isAuditorOnly || this.user.isAuditor) return false;
-    return this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES);
+  private hasFinancesManageAccess(): boolean {
+    if (!this.user || this.user.isAuditorOnly) return false;
+    return Boolean(
+      this.user.isAdministrator ||
+      this.user.isManager ||
+      this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+      this.user.hasPermission(AppPermission.FINANCES.PARENT)
+    );
   }
 
   protected async getResources(): Promise<any> {
@@ -259,36 +260,94 @@ class BudgetsRC extends ResourceController {
     }
 
     let budget = new AnnualBudget(this.body);
-    if (!this.hasFullBudgetWriteAccess()) {
-      const existingData = await ddb.get({
+    const existingData = await ddb
+      .get({
         TableName: DDB_TABLES.budgets,
         Key: { year }
-      }).catch(() => null);
-      if (!existingData) {
-        this.returnStatusCode = 404;
-        throw new HandledError(`Budget for year ${year} not found`);
-      }
-      const existing = new AnnualBudget(existingData);
-      const isOpeningBalanceLockToggle =
-        budget.status === existing.status &&
-        JSON.stringify(budget.categories) === JSON.stringify(existing.categories) &&
-        JSON.stringify(budget.outOfBudgetCodes || []) === JSON.stringify(existing.outOfBudgetCodes || []);
+      })
+      .catch(() => null);
+    const existing = existingData ? new AnnualBudget(existingData) : null;
+    const isOpeningBalancesOnly = Boolean(this.body?.openingBalancesOnly);
 
-      if (isOpeningBalanceLockToggle) {
+    const obDataSnapshot = (ob: any) => ({
+      bankPlnStartingBalance: Math.round((Number(ob?.bankPlnStartingBalance || ob?.bankPln) || 0) * 100) / 100,
+      bankEurStartingBalance: Math.round((Number(ob?.bankEurStartingBalance || ob?.bankEur) || 0) * 100) / 100,
+      sectionReservesStartingBalance: Math.round((Number(ob?.sectionReservesStartingBalance) || 0) * 100) / 100,
+      termDepositsStartingBalance: Math.round((Number(ob?.termDepositsStartingBalance || ob?.termDepositsPln) || 0) * 100) / 100,
+      unspentOperatingSurplusCarryover: Math.round((Number(ob?.unspentOperatingSurplusCarryover) || 0) * 100) / 100,
+      bankEurInPln: Math.round((Number(ob?.bankEurInPln) || 0) * 100) / 100,
+      cashDeskPln: Math.round((Number(ob?.cashDeskPln) || 0) * 100) / 100,
+      totalOpeningBalance: Math.round((Number(ob?.totalOpeningBalance) || 0) * 100) / 100,
+      eurExchangeRate: Math.round((Number(ob?.eurExchangeRate) || 0) * 10000) / 10000,
+      eurExchangeDate: String(ob?.eurExchangeDate || '').trim(),
+      notes: String(ob?.notes || '').trim()
+    });
+    const isObLocked = (ob: any): boolean => {
+      if (ob?.isLocked !== undefined) return Boolean(ob.isLocked);
+      return Boolean(ob?.totalOpeningBalance && Number(ob.totalOpeningBalance) > 0);
+    };
+    const obDataEqual = (a: any, b: any): boolean =>
+      JSON.stringify(obDataSnapshot(a)) === JSON.stringify(obDataSnapshot(b));
+    const hasAnyObValues = (ob: any): boolean => {
+      const s = obDataSnapshot(ob);
+      return (
+        Math.abs(s.bankPlnStartingBalance) > 0.005 ||
+        Math.abs(s.bankEurStartingBalance) > 0.005 ||
+        Math.abs(s.sectionReservesStartingBalance) > 0.005 ||
+        Math.abs(s.termDepositsStartingBalance) > 0.005 ||
+        Math.abs(s.unspentOperatingSurplusCarryover) > 0.005 ||
+        Math.abs(s.cashDeskPln) > 0.005 ||
+        Math.abs(s.totalOpeningBalance) > 0.005 ||
+        Boolean(s.notes)
+      );
+    };
+
+    const incomingObLocked = isObLocked(budget.openingBalances);
+    const existingObLocked = existing ? isObLocked(existing.openingBalances) : false;
+
+    if (!this.hasFinancesManageAccess()) {
+      if (isOpeningBalancesOnly) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - FINANCES.MANAGE permission is required to modify opening balances');
+      }
+      if (existing) {
+        const obModified =
+          !obDataEqual(existing.openingBalances, budget.openingBalances) ||
+          incomingObLocked !== existingObLocked;
+        if (obModified) {
+          this.returnStatusCode = 403;
+          throw new HandledError('Forbidden - FINANCES.MANAGE permission is required to modify opening balances');
+        }
+        budget.openingBalances = JSON.parse(JSON.stringify(existing.openingBalances || {}));
+      } else if (hasAnyObValues(budget.openingBalances) || Boolean(budget.openingBalances?.isLocked)) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - FINANCES.MANAGE permission is required to modify opening balances');
+      }
+    } else {
+      if (existing && existingObLocked && incomingObLocked && !obDataEqual(existing.openingBalances, budget.openingBalances)) {
+        this.returnStatusCode = 409;
+        throw new HandledError('OPENING_BALANCES_LOCKED - unlock opening balances before modifying starting balances');
+      }
+      if (isOpeningBalancesOnly && existing) {
+        const nextOb = JSON.parse(JSON.stringify(budget.openingBalances || {}));
         existing.openingBalances = {
-          ...(existing.openingBalances || {}),
-          isLocked: Boolean(budget.openingBalances?.isLocked),
-          ...(budget.openingBalances?.isLocked
-            ? {
-                lockedAt: budget.openingBalances?.lockedAt || new Date().toISOString(),
-                lockedBy: budget.openingBalances?.lockedBy || this.user?.userId || ''
-              }
-            : {})
+          ...nextOb,
+          isLocked: incomingObLocked,
+          lockedAt: incomingObLocked
+            ? (existing.openingBalances?.lockedAt || nextOb.lockedAt || new Date().toISOString())
+            : '',
+          lockedBy: incomingObLocked
+            ? (existing.openingBalances?.lockedBy || nextOb.lockedBy || this.user?.userId || '')
+            : ''
         };
         budget = existing;
-      } else {
-        this.returnStatusCode = 403;
-        throw new HandledError('Forbidden - write access required to modify budget');
+      } else if (incomingObLocked && (!existing || !existingObLocked)) {
+        budget.openingBalances = {
+          ...(budget.openingBalances || {}),
+          isLocked: true,
+          lockedAt: budget.openingBalances?.lockedAt || new Date().toISOString(),
+          lockedBy: budget.openingBalances?.lockedBy || this.user?.userId || ''
+        };
       }
     }
     budget.year = year;
