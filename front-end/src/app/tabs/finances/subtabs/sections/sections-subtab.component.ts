@@ -31,7 +31,8 @@ import {
   InternalTransfer,
   DelegationRecord,
   AdvanceRecord,
-  computeSectionOverdueSummary
+  computeSectionOverdueSummary,
+  getSectionOriginYear
 } from '@models/subledgers.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AppPermission, resolveLocalizedAppTitles } from '@models/configurations.model';
@@ -1781,17 +1782,24 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
     if (event) event.stopPropagation();
     if (!this.canEdit || this.isArchived) return;
 
-    s.isActive = !s.isActive;
-    if (!s.isActive) {
-      s.deactivatedAtYear = this.stateService.activeYear;
-    } else {
-      s.deactivatedAtYear = undefined;
-    }
+    const originYr = getSectionOriginYear(s);
+    const activeYr = this.stateService.activeYear;
+    const nextActive = !s.isActive;
+    const payload = new SectionSubAccount({
+      ...s,
+      year: originYr,
+      originYear: originYr,
+      isActive: nextActive,
+      deactivatedAtYear: nextActive ? undefined : activeYr
+    });
+    s.isActive = nextActive;
+    s.deactivatedAtYear = payload.deactivatedAtYear;
 
     const loading = await this.loadingCtrl.create({ message: this.translate.instant('COMMON.SAVING') });
     await loading.present();
     try {
-      await this.financesService.saveSection(s);
+      await this.financesService.saveSection(payload, { effectiveYear: activeYr });
+      await this.loadSectionsData(activeYr, { silent: true });
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('COMMON.SAVE_SUCCESS'),
         duration: 2000,
