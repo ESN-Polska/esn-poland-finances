@@ -214,7 +214,7 @@
               <td style="text-align: right; white-space: nowrap">
                 <div class="amtMain payoutAmt">{{ g.totalReceivedPayouts | financeNumber:{ currency: g.currency } }}</div>
                 <div class="amtPlanSub" *ngIf="g.payoutTxLinks.length">
-                  {{ formatPayoutTxCount(g.payoutTxLinks.length) }}
+                  {{ g.payoutTxLinks.length }} tx
                 </div>
               </td>
               <td style="text-align: right; white-space: nowrap">

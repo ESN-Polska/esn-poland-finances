@@ -374,20 +374,6 @@ export class GrantsSubtabComponent implements OnInit, OnDestroy {
     return Math.min(100, Math.round((exec / plan) * 100));
   }
 
-  formatPayoutTxCount(count: number): string {
-    const n = Math.max(0, Math.floor(Number(count) || 0));
-    if (this.app.currentLanguage === 'en') {
-      return n === 1 ? '1 transaction' : `${n} transactions`;
-    }
-    if (n === 1) return '1 transakcja';
-    const mod10 = n % 10;
-    const mod100 = n % 100;
-    if (mod10 >= 2 && mod10 <= 4 && !(mod100 >= 12 && mod100 <= 14)) {
-      return `${n} transakcje`;
-    }
-    return `${n} transakcji`;
-  }
-
   get isDesktopViewport(): boolean {
     return isFinancesDesktopViewport();
   }
