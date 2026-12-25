@@ -471,7 +471,7 @@ export class AnnualBudget extends Resource {
     this.year = this.clean(x.year, Number, new Date().getFullYear());
     this.title = {
       pl: this.clean(x.title?.pl, String, `Budżet ESN Polska ${this.year}`),
-      en: this.clean(x.title?.en, String, `ESN Poland Annual Budget ${this.year}`)
+      en: this.clean(x.title?.en, String, `ESN Poland Budget ${this.year}`)
     };
     this.status = this.clean(x.status, String, 'DRAFT') as AnnualBudgetStatus;
     this.resolutionNumber = this.clean(x.resolutionNumber, String, '');
