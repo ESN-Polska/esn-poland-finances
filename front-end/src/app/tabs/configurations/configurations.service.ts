@@ -1,6 +1,10 @@
 import { Injectable } from '@angular/core';
 import { IDEAApiService } from '@idea-ionic/common';
 import { Configurations, EmailTemplates, GuestInvitation } from '@models/configurations.model';
+import {
+  setDefaultAppOrganisationName,
+  setDefaultExportOrganisationName
+} from '../finances/subtabs/budget/budget-export.util';
 
 @Injectable({ providedIn: 'root' })
 export class ConfigurationsService {
@@ -11,6 +15,8 @@ export class ConfigurationsService {
     (cfg as any)._hasRoleDefinitions = Boolean(
       raw && typeof raw === 'object' && ('administratorsIds' in raw || 'customRoles' in raw)
     );
+    setDefaultExportOrganisationName(cfg.financesConfig?.budgetOrganisationName || cfg.appOrganisation);
+    setDefaultAppOrganisationName(cfg.appOrganisation);
     return cfg;
   }
 

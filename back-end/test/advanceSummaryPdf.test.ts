@@ -128,9 +128,10 @@ test('buildAdvanceSummaryPdfHtml: PLN domestic advance (NRB, no SWIFT, accountin
     generatedAt: new Date('2026-12-23T21:15:00.000Z')
   });
 
-  // Clean filename title without slash, original number in H1
+  // Clean filename title without slash, original number in H1 + full organisation subtitle
   assert.match(html, /<title>Rozliczenie zaliczki 04_2026<\/title>/);
   assert.match(html, /<h1>Rozliczenie zaliczki 04\/2026<\/h1>/);
+  assert.match(html, /<div class="subtitle">Związek stowarzyszeń ESN Polska<\/div>/);
 
   // XSS escaping
   assert.ok(!html.includes('<script>alert(1)</script>'));

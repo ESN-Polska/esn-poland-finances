@@ -62,6 +62,7 @@ export interface LoadAndGenerateCashflowXlsxParams {
   numberDisplayFormat: 'STANDARD' | 'ACCOUNTING';
   dateFormat?: DateFormatOption;
   budgetOrgName?: { en?: string; pl?: string };
+  appOrgName?: { en?: string; pl?: string };
   onProgress?: (progress: CashflowXlsxProgress) => void;
 }
 
@@ -148,6 +149,7 @@ export async function loadAndGenerateFullCashflowXlsx(
     numberDisplayFormat,
     dateFormat,
     budgetOrgName,
+    appOrgName,
     onProgress
   } = params;
 
@@ -658,6 +660,7 @@ export async function loadAndGenerateFullCashflowXlsx(
     numberDisplayFormat,
     dateFormat,
     budgetOrgName,
+    appOrgName,
     fallbackEurRate,
     budget,
     currentBalances,

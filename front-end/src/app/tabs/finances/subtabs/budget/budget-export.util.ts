@@ -772,8 +772,8 @@ export function generateBudgetCsvContent(
   const modeSuffixPl = isGross ? '(kwoty brutto)' : '(kwoty netto)';
   const modeSuffixEn = isGross ? '(gross amounts)' : '(net amounts)';
 
-  const orgPl = budgetOrgName?.pl?.trim() || 'ESN Polska';
-  const orgEn = budgetOrgName?.en?.trim() || 'ESN Poland';
+  const orgPl = budgetOrgName?.pl?.trim() || defaultExportOrganisationName?.pl || 'ESN Polska';
+  const orgEn = budgetOrgName?.en?.trim() || defaultExportOrganisationName?.en || 'ESN Poland';
 
   if (type === 'EXECUTION') {
     const docTitle = isEn
@@ -1538,6 +1538,9 @@ export function buildPagedFooterMarginCss(footerTitle: string, lang: BudgetExpor
         content: "${safeFooterTitle}";
         width: 82.5%;
         text-align: left;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
         font-family: ${POPPINS_EXPORT_FONT_FAMILY};
         font-size: 8px;
         line-height: 1.35;
@@ -1799,16 +1802,88 @@ ${buildScreenFooterBarCss()}
     }`;
 }
 
+export interface ExportOrganisationName {
+  en?: string;
+  pl?: string;
+}
+
+let defaultExportOrganisationName: ExportOrganisationName | undefined;
+let defaultAppOrganisationName: ExportOrganisationName | undefined;
+
+/**
+ * Registers the configured short budget organisation name (PL/EN) for fallback print footers and budget export titles.
+ */
+export function setDefaultExportOrganisationName(orgName?: ExportOrganisationName | null): void {
+  const en = orgName?.en?.trim();
+  const pl = orgName?.pl?.trim();
+  defaultExportOrganisationName = en || pl ? { en, pl } : undefined;
+}
+
+/**
+ * Registers the full organisation name from Configuration > Options (PL/EN) for document export subtitles.
+ */
+export function setDefaultAppOrganisationName(orgName?: ExportOrganisationName | null): void {
+  const en = orgName?.en?.trim();
+  const pl = orgName?.pl?.trim();
+  defaultAppOrganisationName = en || pl ? { en, pl } : undefined;
+}
+
+/**
+ * Resolves the localized organisation label from explicit input, runtime configuration, or default fallback.
+ */
+export function resolveExportOrganisationLabel(
+  lang: BudgetExportLanguage,
+  orgName?: ExportOrganisationName | null
+): string {
+  const pl = orgName?.pl?.trim() || defaultExportOrganisationName?.pl || 'ESN Polska';
+  const en = orgName?.en?.trim() || defaultExportOrganisationName?.en || 'ESN Poland';
+  if (lang === 'en') return en;
+  if (lang === 'both') return pl === en ? pl : `${pl} / ${en}`;
+  return pl;
+}
+
+/**
+ * Resolves the full localized organisation name from Configuration > Options (`appOrganisation`).
+ */
+export function resolveAppOrganisationLabel(
+  lang: BudgetExportLanguage,
+  orgName?: ExportOrganisationName | null
+): string {
+  const pl = orgName?.pl?.trim() || defaultAppOrganisationName?.pl || 'Związek stowarzyszeń ESN Polska';
+  const en = orgName?.en?.trim() || defaultAppOrganisationName?.en || 'ESN Poland Federation';
+  if (lang === 'en') return en;
+  if (lang === 'both') return pl === en ? pl : `${pl} / ${en}`;
+  return pl;
+}
+
 /**
  * Shared floating print toolbar HTML/CSS/script shown only on screen (hidden in `@media print`).
  */
-export function buildPrintToolbarHtml(lang: BudgetExportLanguage): string {
+export function buildPrintToolbarHtml(
+  lang: BudgetExportLanguage,
+  footerTitle?: string,
+  budgetOrgName?: ExportOrganisationName | null
+): string {
   const isEn = lang === 'en';
   const isBoth = lang === 'both';
   const printLabel = isEn ? 'Print / Save as PDF' : isBoth ? 'Drukuj / Print PDF' : 'Drukuj / Zapisz jako PDF';
   const closeLabel = isEn ? 'Close tab' : isBoth ? 'Zamknij / Close' : 'Zamknij kartę';
+  const safeFooterTitleHtml = escapeHtml(footerTitle || '');
+  const footerRightLabel = resolveExportOrganisationLabel(lang, budgetOrgName);
 
   return `
+  <div class="fallback-print-footer" aria-hidden="true">
+    <svg class="fallback-footer-bar" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 4" preserveAspectRatio="none">
+      ${ESN_FOOTER_LEFT_WING_RECT}
+      ${ESN_FOOTER_COLOR_RECTS}
+      ${ESN_FOOTER_RIGHT_WING_FULL_RECT}
+    </svg>
+    <div class="fallback-footer-meta">
+      <span class="fallback-footer-title">${safeFooterTitleHtml}</span>
+      <span class="fallback-footer-right">${escapeHtml(footerRightLabel)}</span>
+    </div>
+  </div>
+
   <div class="no-print print-toolbar">
     <button type="button" class="btn-print" onclick="window.print()">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: -2px; margin-right: 6px;"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
@@ -1820,6 +1895,125 @@ export function buildPrintToolbarHtml(lang: BudgetExportLanguage): string {
   </div>
 
   <style>
+    .fallback-print-footer { display: none; }
+    .fallback-print-shell,
+    .fallback-print-shell > tbody,
+    .fallback-print-shell > tbody > tr,
+    .fallback-print-shell > tbody > tr > td {
+      display: block;
+      width: 100%;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+    .fallback-print-shell-foot { display: none; }
+    @media print {
+      html.fallback-print-footer-mode body {
+        padding: 0 !important;
+        margin: 0 !important;
+      }
+      html.fallback-print-footer-mode .fallback-print-shell {
+        display: table !important;
+        width: 100% !important;
+        table-layout: fixed !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+        border-collapse: collapse !important;
+        border-spacing: 0 !important;
+        background: transparent !important;
+      }
+      html.fallback-print-footer-mode .fallback-print-shell > tbody {
+        display: table-row-group !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+        background: transparent !important;
+      }
+      html.fallback-print-footer-mode .fallback-print-shell > tbody > tr {
+        display: table-row !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+        background: transparent !important;
+        page-break-inside: auto !important;
+        break-inside: auto !important;
+      }
+      html.fallback-print-footer-mode .fallback-print-shell > tbody > tr > td.fallback-print-shell-cell {
+        display: table-cell !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+        background: transparent !important;
+        vertical-align: top !important;
+        page-break-inside: auto !important;
+        break-inside: auto !important;
+      }
+      html.fallback-print-footer-mode .fallback-print-shell-foot {
+        display: table-footer-group !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+        background: transparent !important;
+      }
+      html.fallback-print-footer-mode .fallback-print-shell-foot > tr {
+        display: table-row !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+        background: transparent !important;
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+      }
+      html.fallback-print-footer-mode .fallback-print-shell-spacer {
+        display: table-cell !important;
+        height: 12.5mm !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+        background: transparent !important;
+        font-size: 0 !important;
+        line-height: 0 !important;
+      }
+      html.fallback-print-footer-mode .fallback-print-footer {
+        display: block !important;
+        position: fixed !important;
+        bottom: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        background: #ffffff !important;
+        padding-top: 2mm !important;
+        z-index: 9998 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      .fallback-footer-bar {
+        display: block;
+        width: 100%;
+        height: 4px;
+        margin-bottom: 2.35mm;
+      }
+      .fallback-footer-meta {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        font-size: 8px;
+        line-height: 1.35;
+        color: #737373;
+      }
+      .fallback-footer-title {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 82%;
+      }
+      .fallback-footer-right {
+        white-space: nowrap;
+      }
+    }
     .print-toolbar {
       position: fixed;
       bottom: 20px;
@@ -1852,6 +2046,63 @@ export function buildPrintToolbarHtml(lang: BudgetExportLanguage): string {
   </style>
 
   <script>
+    (function() {
+      var ua = navigator.userAgent || '';
+      var m = new RegExp('(?:Chrome|Chromium|Edg|OPR)/([0-9]+)').exec(ua);
+      var ver = m ? parseInt(m[1], 10) || 0 : 0;
+      var isChromiumSupported = Boolean(m) && ver >= 131 && ua.indexOf('Edge/') === -1;
+      if (!isChromiumSupported) {
+        document.documentElement.classList.add('fallback-print-footer-mode');
+        if (document.head) {
+          var pageStyle = document.createElement('style');
+          pageStyle.textContent = '@page { margin-bottom: 10mm !important; }';
+          document.head.appendChild(pageStyle);
+        }
+        var body = document.body;
+        if (body && !body.querySelector('.fallback-print-shell')) {
+          var shell = document.createElement('table');
+          shell.className = 'fallback-print-shell';
+          var tbody = document.createElement('tbody');
+          var bodyRow = document.createElement('tr');
+          var cell = document.createElement('td');
+          cell.className = 'fallback-print-shell-cell';
+          bodyRow.appendChild(cell);
+          tbody.appendChild(bodyRow);
+          shell.appendChild(tbody);
+
+          var tfoot = document.createElement('tfoot');
+          tfoot.className = 'fallback-print-shell-foot';
+          var footRow = document.createElement('tr');
+          var spacer = document.createElement('td');
+          spacer.className = 'fallback-print-shell-spacer';
+          footRow.appendChild(spacer);
+          tfoot.appendChild(footRow);
+          shell.appendChild(tfoot);
+
+          var children = Array.prototype.slice.call(body.childNodes);
+          body.insertBefore(shell, body.firstChild);
+          for (var i = 0; i < children.length; i++) {
+            var node = children[i];
+            if (!node || node === shell || node.nodeType !== 1) continue;
+            var tag = node.tagName;
+            if (tag === 'SCRIPT' || tag === 'STYLE') continue;
+            if (
+              node.classList &&
+              (node.classList.contains('fallback-print-footer') ||
+                node.classList.contains('print-toolbar') ||
+                node.classList.contains('rainbow-footer'))
+            ) {
+              continue;
+            }
+            cell.appendChild(node);
+          }
+        }
+      }
+      var titleEl = document.querySelector('.fallback-footer-title');
+      if (titleEl && !titleEl.textContent) {
+        titleEl.textContent = document.title || '';
+      }
+    })();
     window.addEventListener('load', function() {
       var triggerPrint = function() {
         try { window.print(); } catch (e) {}
@@ -1907,8 +2158,8 @@ export function generateBudgetHtmlReport(
   const modeSuffixPl = isGross ? '(kwoty brutto)' : '(kwoty netto)';
   const modeSuffixEn = isGross ? '(gross amounts)' : '(net amounts)';
 
-  const orgPl = budgetOrgName?.pl?.trim() || 'ESN Polska';
-  const orgEn = budgetOrgName?.en?.trim() || 'ESN Poland';
+  const orgPl = budgetOrgName?.pl?.trim() || defaultExportOrganisationName?.pl || 'ESN Polska';
+  const orgEn = budgetOrgName?.en?.trim() || defaultExportOrganisationName?.en || 'ESN Poland';
 
   if (isExecution) {
     title = isEn
@@ -2846,7 +3097,7 @@ ${buildBudgetReportSharedCss(title, lang)}
   ${unbudgetedHtml}
 
   <div class="rainbow-footer"></div>
-${buildPrintToolbarHtml(lang)}
+${buildPrintToolbarHtml(lang, title, budgetOrgName)}
 </body>
 </html>`;
 }
@@ -3086,8 +3337,8 @@ export function generateAmendmentDraftHtmlReport(
   const dateStr = formatDateOption(rawDateStr, dateFormat);
   const logoUrl = options?.logoUrl;
 
-  const orgPl = options?.organisationNamePl || 'ESN Polska';
-  const orgEn = options?.organisationNameEn || 'ESN Poland';
+  const orgPl = options?.organisationNamePl?.trim() || defaultExportOrganisationName?.pl || 'ESN Polska';
+  const orgEn = options?.organisationNameEn?.trim() || defaultExportOrganisationName?.en || 'ESN Poland';
 
   const title = isEn
     ? `${orgEn} Proposed Budget Changes ${yr}`
@@ -3389,7 +3640,7 @@ ${buildBudgetReportSharedCss(title, lang)}
   ` : ''}
 
   <div class="rainbow-footer"></div>
-${buildPrintToolbarHtml(lang)}
+${buildPrintToolbarHtml(lang, title, { en: options?.organisationNameEn, pl: options?.organisationNamePl })}
 </body>
 </html>`;
 }

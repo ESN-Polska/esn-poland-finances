@@ -3,10 +3,12 @@ import { DocumentRecord } from '@models/accounting-document.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import {
   ESN_PDF_PAGE_MARGIN,
+  ExportOrganisationName,
   buildPagedFooterMarginCss,
   buildPrintToolbarHtml,
   buildScreenFooterBarCss,
   openPrintablePdf,
+  resolveAppOrganisationLabel,
   resolveExportAssetUrl
 } from '../subtabs/budget/budget-export.util';
 import { formatExportAmount } from './finances-table-export.util';
@@ -28,6 +30,8 @@ export interface AdvancePdfSummaryInput {
   numberFormatMode: 'STANDARD' | 'ACCOUNTING';
   numberLocale: 'pl' | 'en';
   logoUrl?: string;
+  budgetOrgName?: ExportOrganisationName | null;
+  appOrgName?: ExportOrganisationName | null;
   generatedAt?: Date;
 }
 
@@ -126,10 +130,13 @@ export function buildAdvanceSummaryPdfHtml(input: AdvancePdfSummaryInput): strin
     numberFormatMode,
     numberLocale,
     logoUrl,
+    budgetOrgName,
+    appOrgName,
     generatedAt = new Date()
   } = input;
 
   const lang = isEn ? 'en' : 'pl';
+  const orgFullName = resolveAppOrganisationLabel(lang, appOrgName);
   const advCurr = (advance.currency || 'PLN').toUpperCase();
   const advNum = (advance.advanceNumber || advance.id || '').trim();
   const safeFileNum = advNum.replace(/[/\\:*?"<>|]+/g, '_');
@@ -159,7 +166,7 @@ export function buildAdvanceSummaryPdfHtml(input: AdvancePdfSummaryInput): strin
 
   const resolvedLogoUrl = logoUrl ? resolveExportAssetUrl(logoUrl) : '';
   const baseHref =
-    typeof window !== 'undefined' && window.location?.origin
+    resolvedLogoUrl && !resolvedLogoUrl.startsWith('data:') && typeof window !== 'undefined' && window.location?.origin
       ? `${window.location.origin}/`
       : '';
 
@@ -493,9 +500,15 @@ ${POPPINS_EMBED_FONT_FACE_CSS}
       font-weight: 700;
       color: #1a1a1a;
     }
+    .header-titles .subtitle {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: #262626;
+    }
     .header-titles .subtitle-meta {
       font-size: 10px;
-      color: #525252;
+      color: #737373;
+      margin-top: 2px;
     }
     .header-logo {
       text-align: right;
@@ -674,6 +687,7 @@ ${buildScreenFooterBarCss()}
       body { padding: 0 !important; margin: 0 !important; }
       .no-print { display: none !important; }
       .rainbow-footer { display: none !important; }
+      tfoot { display: table-row-group !important; page-break-inside: avoid !important; break-inside: avoid !important; }
       tr { page-break-inside: avoid !important; }
     }
   </style>
@@ -682,6 +696,7 @@ ${buildScreenFooterBarCss()}
   <div class="header-row">
     <div class="header-titles">
       <h1>${escapeHtml(displayTitle)}</h1>
+      ${orgFullName ? `<div class="subtitle">${escapeHtml(orgFullName)}</div>` : ''}
       <div class="subtitle-meta">${isEn ? 'Generated' : 'Wygenerowano'}: ${escapeHtml(formatDateTimeDisplay(generatedAt))}</div>
     </div>
     ${resolvedLogoUrl ? `
@@ -721,7 +736,7 @@ ${buildScreenFooterBarCss()}
   ${delegationsBlockHtml}
 
   <div class="rainbow-footer"></div>
-${buildPrintToolbarHtml(lang)}
+${buildPrintToolbarHtml(lang, displayTitle, budgetOrgName)}
 </body>
 </html>`;
 }

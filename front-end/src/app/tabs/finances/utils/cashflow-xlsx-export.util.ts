@@ -40,11 +40,13 @@ import { formatDateOption } from '../../../utils/date-utils';
 import {
   BudgetExportLanguage,
   CurrentBankBalances,
+  ExportOrganisationName,
   UnbudgetedCashFlowsSummary,
   computeCurrentBankBalances,
   computeSectionReservesBalance,
   computeSectionReservesStartingBalance,
-  computeUnbudgetedCashFlows
+  computeUnbudgetedCashFlows,
+  resolveAppOrganisationLabel
 } from '../subtabs/budget/budget-export.util';
 import {
   ACCOUNTING_PLN_FORMAT,
@@ -133,7 +135,8 @@ export interface FullCashflowXlsxInput {
   calculationMode?: 'NET' | 'GROSS';
   numberDisplayFormat?: 'STANDARD' | 'ACCOUNTING';
   dateFormat?: DateFormatOption;
-  budgetOrgName?: { en?: string; pl?: string };
+  budgetOrgName?: ExportOrganisationName;
+  appOrgName?: ExportOrganisationName;
   fallbackEurRate?: number;
   budget?: AnnualBudget | null;
   currentBalances?: CurrentBankBalances;
@@ -259,6 +262,8 @@ function localizeHeaders(lang: BudgetExportLanguage, pairs: ReadonlyArray<readon
   return pairs.map(([pl, en]) => txL(lang, pl, en));
 }
 
+let activeCashflowAppOrgName: ExportOrganisationName | undefined;
+
 function formatAsOfSubtitle(
   lang: BudgetExportLanguage,
   dateStr: string,
@@ -266,7 +271,9 @@ function formatAsOfSubtitle(
   countEn: string,
   count: number
 ): string {
-  return `${txL(lang, countPl, countEn)}: ${count} | ${txL(lang, 'Stan na dzień', 'As of')}: ${dateStr}`;
+  const orgFullName = resolveAppOrganisationLabel(lang, activeCashflowAppOrgName);
+  const countLine = `${txL(lang, countPl, countEn)}: ${count} | ${txL(lang, 'Stan na dzień', 'As of')}: ${dateStr}`;
+  return orgFullName ? `${orgFullName} | ${countLine}` : countLine;
 }
 
 const FX_RATE_FORMAT = '0.0000';
@@ -3168,6 +3175,9 @@ function recomputeSubBudgetsExecutionForCutoff(
   input: FullCashflowXlsxInput
 ): Promise<{ buffer: ArrayBuffer; filename: string }> {
   const ExcelJSModule = await loadExcelJs();
+  const prevAppOrg = activeCashflowAppOrgName;
+  activeCashflowAppOrgName = input.appOrgName;
+  try {
   const wb = new ExcelJSModule.Workbook();
   const yr = input.year || new Date().getFullYear();
   const rawAsOfDate = (input.asOfDate || new Date().toISOString().split('T')[0]).substring(0, 10);
@@ -3621,6 +3631,9 @@ function recomputeSubBudgetsExecutionForCutoff(
   const buffer = await finalizeWorkbookBuffer(wb);
   const filename = `cashflow_${yr}_${rawAsOfDate}_${lang}.xlsx`;
   return { buffer, filename };
+  } finally {
+    activeCashflowAppOrgName = prevAppOrg;
+  }
 }
 
 /**
@@ -3634,8 +3647,12 @@ export async function generateSingleGrantXlsxBuffer(params: {
   transactions?: BankTransactionRecord[];
   lang: BudgetExportLanguage;
   numberDisplayFormat?: 'STANDARD' | 'ACCOUNTING';
+  appOrgName?: ExportOrganisationName | null;
 }): Promise<{ buffer: ArrayBuffer; filename: string }> {
   const ExcelJSModule = await loadExcelJs();
+  const prevAppOrg = activeCashflowAppOrgName;
+  activeCashflowAppOrgName = params.appOrgName || undefined;
+  try {
   const wb = new ExcelJSModule.Workbook();
   const grant = params.grant;
   const yr =
@@ -3678,4 +3695,7 @@ export async function generateSingleGrantXlsxBuffer(params: {
       ? `00_Summary_${safeCode}.xlsx`
       : `00_Zestawienie_${safeCode}.xlsx`;
   return { buffer, filename };
+  } finally {
+    activeCashflowAppOrgName = prevAppOrg;
+  }
 }

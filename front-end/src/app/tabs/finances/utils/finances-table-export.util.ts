@@ -2,11 +2,13 @@ import { CsvExportSettings, DEFAULT_CSV_EXPORT_SETTINGS } from '@models/configur
 import { formatFinanceAmount } from '../../../utils/number-utils';
 import {
   ESN_PDF_PAGE_MARGIN,
+  ExportOrganisationName,
   buildPagedFooterMarginCss,
   buildPrintToolbarHtml,
   buildScreenFooterBarCss,
   downloadCsvFile,
   openPrintablePdf,
+  resolveAppOrganisationLabel,
   resolveExportAssetUrl
 } from '../subtabs/budget/budget-export.util';
 import { POPPINS_EMBED_FONT_FACE_CSS, POPPINS_EXPORT_FONT_FAMILY } from './poppins-font-embed.util';
@@ -52,6 +54,8 @@ export interface FinancesTableExportOptions<T> {
   numberFormatMode?: 'STANDARD' | 'ACCOUNTING';
   numberLocale?: 'pl' | 'en';
   logoUrl?: string;
+  budgetOrgName?: ExportOrganisationName | null;
+  appOrgName?: ExportOrganisationName | null;
   landscape?: boolean;
 }
 
@@ -185,6 +189,7 @@ export function exportFinancesTableToPdf<T>(options: FinancesTableExportOptions<
     ? document.baseURI
     : (typeof window !== 'undefined' && window.location?.origin ? `${window.location.origin}/` : '');
   const resolvedLogoUrl = resolveExportAssetUrl(options.logoUrl);
+  const resolvedSubtitle = (options.subtitle || '').trim() || resolveAppOrganisationLabel(isEn ? 'en' : 'pl', options.appOrgName);
 
   const filtersHtml = activeFilters.length
     ? `<div class="filters-bar${kpis.length ? '' : ' filters-only'}">
@@ -321,12 +326,13 @@ ${POPPINS_EMBED_FONT_FACE_CSS}
       color: #1a1a1a;
     }
     .header-titles .subtitle {
-      font-size: 11px;
-      color: #525252;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: #262626;
     }
     .header-titles .subtitle-meta {
       font-size: 10px;
-      color: #525252;
+      color: #737373;
       margin-top: 2px;
     }
     .header-logo {
@@ -478,7 +484,7 @@ ${buildScreenFooterBarCss()}
   <div class="header-row">
     <div class="header-titles">
       <h1>${escapeHtml(options.title)}</h1>
-      ${options.subtitle ? `<div class="subtitle">${escapeHtml(options.subtitle)}</div>` : ''}
+      ${resolvedSubtitle ? `<div class="subtitle">${escapeHtml(resolvedSubtitle)}</div>` : ''}
       <div class="subtitle-meta">${metaLine}</div>
     </div>
     ${resolvedLogoUrl ? `
@@ -495,7 +501,7 @@ ${buildScreenFooterBarCss()}
   </table>
 
   <div class="rainbow-footer"></div>
-${buildPrintToolbarHtml(isEn ? 'en' : 'pl')}
+${buildPrintToolbarHtml(isEn ? 'en' : 'pl', options.title, options.budgetOrgName)}
 </body>
 </html>`;
 

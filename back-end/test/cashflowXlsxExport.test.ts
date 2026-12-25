@@ -533,7 +533,10 @@ test('Full cashflow XLSX exports exact 19 sheets in order, adds codes only to ca
   // 5. Dokumenty przychodów (oldest-first + USD originalCurrency PLN check + linked settlement column)
   const revDocsWs = wb.getWorksheet('Dokumenty przychodów')!;
   assert.ok(!revDocsWs.getRow(2).getCell(1).font?.italic);
-  assert.match(String(revDocsWs.getRow(2).getCell(1).value), /^Liczba dokumentów: \d+ \| Stan na dzień: 31\.12\.2026$/);
+  assert.match(
+    String(revDocsWs.getRow(2).getCell(1).value),
+    /^Związek stowarzyszeń ESN Polska \| Liczba dokumentów: \d+ \| Stan na dzień: 31\.12\.2026$/
+  );
   assert.ok(String(revDocsWs.headerFooter?.oddFooter || '').includes('DOKUMENTY PRZYCHODÓW 2026'));
   assert.ok(String(revDocsWs.headerFooter?.oddFooter || '').includes('Strona &P z &N'));
   assert.equal(revDocsWs.getRow(3).getCell(19).value, 'Powiązane transakcje / rozliczenia');
