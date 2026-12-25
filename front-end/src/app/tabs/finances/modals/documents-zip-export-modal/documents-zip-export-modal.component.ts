@@ -55,6 +55,7 @@ export class DocumentsZipExportModalComponent implements OnInit {
   public selectedCategories: Record<DocumentsZipCategory, boolean> = {
     NON_KSEF_DOCS: true,
     KSEF_DOCS: true,
+    ADVANCES: true,
     DELEGATIONS: true,
     FISCAL_REPORTS: true,
     COMPENSATIONS: true,
@@ -83,6 +84,7 @@ export class DocumentsZipExportModalComponent implements OnInit {
     this.exportLang = langCode === 'both' ? 'both' : langCode.startsWith('en') ? 'en' : 'pl';
 
     const canDocs = this.stateService.canAccessSubtab('DOCUMENTS');
+    const canAdvances = this.stateService.canAccessSubtab('ADVANCES');
     const canDels = this.stateService.canAccessSubtab('DELEGATIONS');
     const canFiscal = this.stateService.canAccessSubtab('FISCAL');
     const canSummary = this.stateService.canAccessSubtab('SUMMARY') || this.stateService.canExport;
@@ -115,6 +117,13 @@ export class DocumentsZipExportModalComponent implements OnInit {
         labelKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_FISCAL',
         descKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_FISCAL_DESC',
         available: canFiscal
+      },
+      {
+        id: 'ADVANCES',
+        icon: 'cash-outline',
+        labelKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_ADVANCES',
+        descKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_ADVANCES_DESC',
+        available: canAdvances
       },
       {
         id: 'DELEGATIONS',
@@ -310,6 +319,11 @@ export class DocumentsZipExportModalComponent implements OnInit {
         lang: this.exportLang,
         folderStructure: this.folderStructure,
         csvSettings: this.app.configurations?.csvExportSettings,
+        numberFormatMode: this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD',
+        numberLocale: this.app.numberFormatLocale,
+        logoUrl: this.app.getOrganisationLogo(),
+        budgetOrgName: this.app.configurations?.financesConfig?.budgetOrganisationName,
+        appOrgName: this.app.configurations?.appOrganisation,
         onProgress: (p) => {
           this.progress = p;
         }

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as vm from 'node:vm';
 import * as ExcelJS from 'exceljs';
 import * as JSZip from 'jszip';
 
@@ -746,6 +747,7 @@ test('Cashflow XLSX GRANTS sheet and Documents ZIP GRANTS category export cross-
   );
 
   const zipPaths = plan.files.map((f) => f.zipPath);
+  assert.ok(zipPaths.includes('Granty/ERASMUS-2026_Mobility_Grant/00_Rozliczenie_ERASMUS-2026.html'));
   assert.ok(zipPaths.some((p) => p.includes('Granty/ERASMUS-2026_Mobility_Grant/01_Oferta/offer.pdf')));
   assert.ok(zipPaths.some((p) => p.includes('Granty/ERASMUS-2026_Mobility_Grant/02_Umowa/contract.pdf')));
   assert.ok(zipPaths.some((p) => p.includes('Granty/ERASMUS-2026_Mobility_Grant/03_Sprawozdanie/report.pdf')));
@@ -898,6 +900,15 @@ test('buildGrantSummaryPdfHtml renders A4 grant settlement with formal filenames
   assert.equal(htmlPl.includes('INTERNAL_ALLOC_NOTE_DOC'), false);
   assert.equal(htmlPl.includes('INTERNAL_ALLOC_NOTE_DEL'), false);
   assert.equal(htmlPl.includes('INTERNAL_TX_NOTE'), false);
+  assert.match(htmlPl, /class="fallback-print-footer"/);
+  assert.match(htmlPl, /class="fallback-footer-bar"/);
+  assert.match(htmlPl, /fallback-print-shell-spacer/);
+  assert.match(htmlPl, /tfoot\s*\{\s*display:\s*table-row-group/);
+  const scriptMatches = [...htmlPl.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(scriptMatches.length > 0);
+  for (const [, scriptBody] of scriptMatches) {
+    assert.doesNotThrow(() => new vm.Script(scriptBody));
+  }
 
   const htmlEn = buildGrantSummaryPdfHtml({
     grant,
@@ -907,13 +918,32 @@ test('buildGrantSummaryPdfHtml renders A4 grant settlement with formal filenames
     isEn: true,
     numberFormatMode: 'STANDARD',
     numberLocale: 'en',
+    budgetOrgName: { pl: 'Organizacja Testowa PL', en: 'Test Organisation EN' },
+    appOrgName: { pl: 'Pełna Organizacja Testowa PL', en: 'Full Test Organisation EN' },
     generatedAt: new Date('2026-12-24T10:30:00Z')
   });
   assert.match(htmlEn, /Grant Settlement ERASMUS-2026/);
+  assert.match(htmlEn, /<div class="subtitle">Full Test Organisation EN<\/div>/);
   assert.match(htmlEn, /Received payouts/);
   assert.match(htmlEn, /2\. Grant bank transactions/);
   assert.match(htmlEn, /4\. Linked cost documents/);
   assert.match(htmlEn, /Application \(1\), Contract \(1\), Report \(0\)/);
+  assert.match(htmlEn, /class="fallback-footer-right">Test Organisation EN<\/span>/);
+
+  const htmlCustomPl = buildGrantSummaryPdfHtml({
+    grant,
+    documents: [doc],
+    delegations: [del],
+    transactions: [tx],
+    isEn: false,
+    numberFormatMode: 'STANDARD',
+    numberLocale: 'pl',
+    budgetOrgName: { pl: 'Organizacja Testowa PL', en: 'Test Organisation EN' },
+    appOrgName: { pl: 'Pełna Organizacja Testowa PL', en: 'Full Test Organisation EN' },
+    generatedAt: new Date('2026-12-24T10:30:00Z')
+  });
+  assert.match(htmlCustomPl, /<div class="subtitle">Pełna Organizacja Testowa PL<\/div>/);
+  assert.match(htmlCustomPl, /class="fallback-footer-right">Organizacja Testowa PL<\/span>/);
   assert.match(htmlEn, /Number \/ Source/);
   assert.match(htmlEn, /<th>Counterparty<\/th>/);
   assert.match(htmlEn, /NBP 4\.3000/);
