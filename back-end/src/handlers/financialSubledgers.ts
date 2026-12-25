@@ -34,8 +34,10 @@ import {
   SectionSubAccount,
   SubledgerLinkedTxSummary,
   SummaryCountersResponse,
-  SummaryMonthlyTxAggregate
+  SummaryMonthlyTxAggregate,
+  getSectionOriginYear
 } from '../models/subledgers.model';
+import { projectSectionsForYear } from '../models/section-execution.util';
 import {
   assertNoSettledGrantLinksOnDelete,
   hydrateGrantsWithExecution,
@@ -791,15 +793,14 @@ class FinancialSubledgersRC extends ResourceController {
     const needSections = canPreviewAll || this.configurations?.sectionPortalConfig?.enabled !== false;
     const needMeetings = canPreviewAll || this.configurations?.budgetPortalConfig?.enabled !== false;
 
-    const [profileMap, sectionLists, meetingLists] = await Promise.all([
+    const [profileMap, rawAllSections, meetingLists] = await Promise.all([
       needSections ? this.loadSectionProfilesMap() : Promise.resolve(new Map<string, SectionProfileRecord>()),
-      needSections ? Promise.all(years.map((yr) => this.queryYearSubledger(yr, 'sections'))) : Promise.resolve([]),
+      needSections ? querySubledgersByType(ddb, DDB_TABLES.subledgers, 'sections') : Promise.resolve([]),
       needMeetings ? Promise.all(years.map((yr) => this.queryYearSubledger(yr, 'meetings'))) : Promise.resolve([])
     ]);
 
-    const allSections = this.mergeSectionProfiles(sectionLists.flat(), profileMap).map(
-      (s: any) => new SectionSubAccount(s)
-    );
+    const rawSectionModels = (rawAllSections || []).map((s: any) => new SectionSubAccount(s));
+    const allSections = years.flatMap((yr) => projectSectionsForYear(rawSectionModels, yr, profileMap));
     const allMeetings = meetingLists.flat().map((m: any) => new MeetingRecord(m));
 
     return buildPortalTabAccessSummary({
@@ -927,9 +928,10 @@ class FinancialSubledgersRC extends ResourceController {
         this.returnStatusCode = 400;
         throw new HandledError('year is required for SECTION items');
       }
+      const candidateYears = this.getPortalCandidateYears(yr).filter((y) => y <= yr);
       const [
         profileMap,
-        rawSections,
+        computedAllSections,
         rawMeetings,
         rawBudget,
         rawTxs,
@@ -939,7 +941,14 @@ class FinancialSubledgersRC extends ResourceController {
         fallbackEurRate
       ] = await Promise.all([
         this.loadSectionProfilesMap(),
-        this.queryYearSubledger(yr, 'sections'),
+        this.loadSectionProfilesMap().then((pMap) =>
+          loadOrComputeSectionsAcrossYearsCached(ddb, DDB_TABLES, {
+            years: candidateYears.length > 0 ? candidateYears : [yr],
+            profileMap: pMap,
+            isGrossMode,
+            todayIso: getWarsawTodayIso()
+          })
+        ),
         this.queryYearSubledger(yr, 'meetings'),
         ddb.get({ TableName: DDB_TABLES.budgets, Key: { year: yr } }).catch(() => null),
         ddb
@@ -956,10 +965,9 @@ class FinancialSubledgersRC extends ResourceController {
         this.queryDocumentsAcrossAdjacentYears(yr),
         this.getFallbackEurRateForYear(yr)
       ]);
+      void profileMap;
 
-      const merged = this.mergeSectionProfiles(rawSections || [], profileMap).map(
-        (s) => new SectionSubAccount(s)
-      );
+      const merged = computedAllSections.filter((s) => s.year === yr);
       const targetLower = targetId.toLowerCase();
       const targetSection = merged.find(
         (s) => s.sectionCode.toLowerCase() === targetLower || s.id.toLowerCase() === targetLower
@@ -1058,14 +1066,16 @@ class FinancialSubledgersRC extends ResourceController {
               .catch(() => [])
           : Promise.resolve([]),
         this.queryYearSubledger(targetYear, 'meetings'),
-        this.queryYearSubledger(targetYear, 'sections'),
+        querySubledgersByType(ddb, DDB_TABLES.subledgers, 'sections'),
         this.loadSectionProfilesMap(),
         ddb.get({ TableName: DDB_TABLES.budgets, Key: { year: targetYear } }).catch(() => null),
         this.getFallbackEurRateForYear(targetYear)
       ]);
 
-      const mergedSections = this.mergeSectionProfiles(rawSections || [], profileMap).map(
-        (s) => new SectionSubAccount(s)
+      const mergedSections = projectSectionsForYear(
+        (rawSections || []).map((s: any) => new SectionSubAccount(s)),
+        targetYear,
+        profileMap
       );
 
       const skipSign = this.isTruthyQueryParam('skipSign');
@@ -1228,7 +1238,12 @@ class FinancialSubledgersRC extends ResourceController {
       if (type === 'sections') {
         const profileMap = await this.loadSectionProfilesMap();
         if (this.isTruthyQueryParam('skipExecution')) {
-          return this.mergeSectionProfiles(items || [], profileMap);
+          const allSections = await querySubledgersByType(ddb, DDB_TABLES.subledgers, 'sections');
+          return projectSectionsForYear(
+            (allSections || []).map((s: any) => new SectionSubAccount(s)),
+            year,
+            profileMap
+          );
         }
         const candidateYears = this.getPortalCandidateYears(year).filter((y) => y <= year);
         const isGrossMode = this.configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
@@ -1238,8 +1253,7 @@ class FinancialSubledgersRC extends ResourceController {
           isGrossMode,
           todayIso: getWarsawTodayIso()
         });
-        const yearSections = computed.filter((s) => s.year === year);
-        return yearSections.length > 0 ? yearSections : this.mergeSectionProfiles(items || [], profileMap);
+        return computed.filter((s) => s.year === year);
       }
       if (type === 'meetings' && items && items.length > 0) {
         const meetings = items.map((m: any) => new MeetingRecord(m));
@@ -2681,6 +2695,22 @@ class FinancialSubledgersRC extends ResourceController {
       assertYearOpenForMutation(this.configurations, incomingYearToCheck, (s) => {
         this.returnStatusCode = s;
       });
+    } else if (record.subledgerType === 'sections') {
+      if (existing) {
+        const originYear = getSectionOriginYear(existing);
+        const effectiveYearRaw = Number(this.body?.effectiveYear ?? record.deactivatedAtYear);
+        const openCheckYear =
+          Number.isFinite(effectiveYearRaw) && effectiveYearRaw >= FISCAL_YEAR_MIN
+            ? effectiveYearRaw
+            : originYear;
+        assertYearOpenForMutation(this.configurations, openCheckYear, (s) => {
+          this.returnStatusCode = s;
+        });
+      } else {
+        assertYearOpenForMutation(this.configurations, Number(record.year || new Date().getFullYear()), (s) => {
+          this.returnStatusCode = s;
+        });
+      }
     } else if (record.subledgerType !== 'section_profile') {
       assertYearOpenForMutation(this.configurations, Number(record.year || existing?.year), (s) => {
         this.returnStatusCode = s;
@@ -2693,6 +2723,26 @@ class FinancialSubledgersRC extends ResourceController {
     }
 
     if (record.subledgerType === 'sections') {
+      const originYear = existing ? getSectionOriginYear(existing) : getSectionOriginYear(record);
+      const effectiveYearRaw = Number(this.body?.effectiveYear);
+      const effectiveYear =
+        Number.isFinite(effectiveYearRaw) && effectiveYearRaw >= FISCAL_YEAR_MIN
+          ? Math.floor(effectiveYearRaw)
+          : Number(record.year) || originYear;
+      const isOriginClosed = Boolean(this.configurations?.isYearClosed?.(originYear));
+
+      if (existing) {
+        // Never move the persistent DB section row out of its originYear when saved from a later year
+        record.year = Number(existing.year) || originYear;
+        record.originYear = originYear;
+        if (isOriginClosed || effectiveYear > originYear) {
+          record.startingBalance = Number(existing.startingBalance) || 0;
+        }
+      } else {
+        record.originYear = originYear;
+        record.year = Number(record.year) || originYear;
+      }
+
       const validated = this.validateSectionNipInputs(record.sectionNips, record.universityNips);
       record.sectionNips = validated.sectionNips;
       record.universityNips = validated.universityNips;
@@ -2704,8 +2754,16 @@ class FinancialSubledgersRC extends ResourceController {
         throw new HandledError('Section code is required');
       }
 
+      const oldCode = existing && existing.subledgerType === 'sections'
+        ? String(existing.sectionCode || existing.code || '').trim()
+        : '';
+      if (isOriginClosed && oldCode && oldCode.toLowerCase() !== secObj.sectionCode.toLowerCase()) {
+        this.returnStatusCode = 409;
+        throw new HandledError(`Cannot rename section code after its origin year (${originYear}) has closed`);
+      }
+
       const sectionCollision = await checkSubledgerCodeUniqueness(ddb, DDB_TABLES, {
-        year: Number(secObj.year),
+        year: effectiveYear,
         code: secObj.sectionCode,
         kind: 'SECTION',
         excludeId: record.id
@@ -2746,15 +2804,10 @@ class FinancialSubledgersRC extends ResourceController {
         Item: record
       });
 
-      const oldCode = existing && existing.subledgerType === 'sections'
-        ? String(existing.sectionCode || existing.code || '').trim()
-        : '';
       if (oldCode && oldCode !== secObj.sectionCode) {
         await this.cascadeSectionCodeRename(oldCode, secObj.sectionCode, secObj, validated);
-        await invalidateBudgetExecutionCacheForAllYears(ddb, DDB_TABLES);
-      } else {
-        await invalidateBudgetExecutionCache(ddb, DDB_TABLES, [Number(record.year), Number(existing?.year)]);
       }
+      await invalidateBudgetExecutionCacheForAllYears(ddb, DDB_TABLES);
 
       return record;
     }
@@ -3551,7 +3604,7 @@ class FinancialSubledgersRC extends ResourceController {
     }
 
     if (existing) {
-      if (existing.subledgerType === 'deposits' || existing.subledgerType === 'compensations') {
+      if (existing.subledgerType === 'deposits' || existing.subledgerType === 'compensations' || existing.subledgerType === 'sections') {
         await invalidateBudgetExecutionCacheForAllYears(ddb, DDB_TABLES);
       } else if (
         existing.subledgerType === 'delegations' ||
@@ -3561,8 +3614,7 @@ class FinancialSubledgersRC extends ResourceController {
         await invalidateBudgetExecutionCache(ddb, DDB_TABLES, [delYr - 1, delYr, delYr + 1]);
       } else if (
         existing.subledgerType === 'meetings' ||
-        existing.subledgerType === 'transfers' ||
-        existing.subledgerType === 'sections'
+        existing.subledgerType === 'transfers'
       ) {
         await invalidateBudgetExecutionCache(ddb, DDB_TABLES, Number(existing.year));
       }

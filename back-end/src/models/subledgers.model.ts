@@ -1,4 +1,5 @@
 import { Resource } from 'idea-toolbox';
+import { FISCAL_YEAR_MIN } from './configurations.model';
 import { Currency } from './financial-request.model';
 import { AccountingDocumentType, DocumentAttachmentItem } from './accounting-document.model';
 import { FiscalMonthlyReport } from './fiscal-report.model';
@@ -1086,6 +1087,7 @@ export function computeSectionOverdueSummary(
 export class SectionSubAccount extends Resource {
   id: string;
   year: number;
+  originYear?: number;
   sectionCode: string; // e.g. "s3city", "sAGH"
   sectionName: string;
   startingBalance: number;
@@ -1153,6 +1155,8 @@ export class SectionSubAccount extends Resource {
     super.load(x);
     this.id = this.clean(x.id, String);
     this.year = this.clean(x.year, Number, new Date().getFullYear());
+    const parsedOrigin = x.originYear !== undefined ? this.clean(x.originYear, Number, this.year) : this.year;
+    this.originYear = Number.isFinite(parsedOrigin) && parsedOrigin >= FISCAL_YEAR_MIN ? Math.floor(parsedOrigin) : this.year;
     this.sectionCode = this.clean(x.sectionCode, String, '').trim();
     this.sectionName = this.clean(x.sectionName, String, '');
     this.startingBalance = this.clean(x.startingBalance !== undefined ? x.startingBalance : x.openingBalance, Number, 0);
@@ -1216,6 +1220,41 @@ export class SectionSubAccount extends Resource {
   getAllNips(): string[] {
     return Array.from(new Set([...(this.sectionNips || []), ...(this.universityNips || [])]));
   }
+}
+
+export function getSectionOriginYear(
+  section: Pick<SectionSubAccount, 'year' | 'originYear'>
+): number {
+  const origin = Number(section?.originYear);
+  if (Number.isFinite(origin) && origin >= FISCAL_YEAR_MIN) return Math.floor(origin);
+  const yr = Number(section?.year);
+  if (Number.isFinite(yr) && yr >= FISCAL_YEAR_MIN) return Math.floor(yr);
+  return new Date().getFullYear();
+}
+
+export function isSectionVisibleInYear(
+  section: Pick<SectionSubAccount, 'year' | 'originYear' | 'isActive' | 'deactivatedAtYear'>,
+  targetYear: number
+): boolean {
+  if (!Number.isFinite(targetYear)) return true;
+  const originYear = getSectionOriginYear(section);
+  const recordYear = Number(section?.year) || originYear;
+
+  if (originYear > targetYear && recordYear > targetYear) {
+    return false;
+  }
+
+  const deactYear = Number(section?.deactivatedAtYear);
+  if (
+    section?.isActive === false &&
+    Number.isFinite(deactYear) &&
+    deactYear >= FISCAL_YEAR_MIN &&
+    deactYear < targetYear
+  ) {
+    return false;
+  }
+
+  return true;
 }
 
 export class SectionProfileRecord extends Resource {
