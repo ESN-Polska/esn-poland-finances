@@ -11,12 +11,18 @@ import {
   isGrantVisibleInYear
 } from '@models/subledgers.model';
 
+import {
+  BankTransactionRecord,
+  isCashTransaction
+} from '@models/cashflow-transaction.model';
+
 export type DocumentsZipCategory =
   | 'NON_KSEF_DOCS'
   | 'KSEF_DOCS'
   | 'ADVANCES'
   | 'DELEGATIONS'
   | 'FISCAL_REPORTS'
+  | 'CASH_DESK'
   | 'COMPENSATIONS'
   | 'BANK_STATEMENTS'
   | 'GRANTS';
@@ -45,6 +51,9 @@ export interface DocumentsZipPlannerInputs {
   reconciliations?: MonthlyReconciliationRecord[];
   advances?: AdvanceRecord[];
   grants?: GrantRecord[];
+  /** Year cash desk opening balance (PLN) and cash desk transactions */
+  openingCashBalancePln?: number;
+  cashTransactions?: BankTransactionRecord[];
   /** Cross-year documents and delegations linked to advances */
   advanceDocuments?: DocumentRecord[];
   advanceDelegations?: DelegationRecord[];
@@ -54,12 +63,12 @@ export interface DocumentsZipPlannerInputs {
 }
 
 export interface DocumentsZipAttachmentContext {
-  contextType: 'document' | 'fiscal' | 'subledger';
+  contextType: 'document' | 'fiscal' | 'subledger' | 'transaction';
   contextId: string;
 }
 
 export interface DocumentsZipInlineHtmlSpec {
-  kind: 'GRANT_SUMMARY' | 'ADVANCE_SUMMARY';
+  kind: 'GRANT_SUMMARY' | 'ADVANCE_SUMMARY' | 'CASH_RK_XLSX' | 'CASH_PROTOCOL_XLSX';
   recordId: string;
 }
 
@@ -111,6 +120,7 @@ export const ALL_DOCUMENTS_ZIP_CATEGORIES: DocumentsZipCategory[] = [
   'NON_KSEF_DOCS',
   'COMPENSATIONS',
   'FISCAL_REPORTS',
+  'CASH_DESK',
   'ADVANCES',
   'DELEGATIONS',
   'BANK_STATEMENTS',
@@ -270,6 +280,12 @@ function getCategoryFolderName(category: DocumentsZipCategory, lang: DocumentsZi
         : lang === 'both'
         ? 'Raporty_fiskalne_-_Fiscal_Reports'
         : 'Raporty_fiskalne';
+    case 'CASH_DESK':
+      return lang === 'en'
+        ? 'Cash_Desk'
+        : lang === 'both'
+        ? 'Kasa_gotowkowa_-_Cash_Desk'
+        : 'Kasa_gotowkowa';
     case 'COMPENSATIONS':
       return lang === 'en' ? 'Compensations' : lang === 'both' ? 'Kompensaty_-_Compensations' : 'Kompensaty';
     case 'BANK_STATEMENTS':
@@ -311,6 +327,7 @@ export function buildDocumentsZipPlan(
     ADVANCES: { matchedRecords: 0, filesCount: 0, recordsWithoutFiles: 0 },
     DELEGATIONS: { matchedRecords: 0, filesCount: 0, recordsWithoutFiles: 0 },
     FISCAL_REPORTS: { matchedRecords: 0, filesCount: 0, recordsWithoutFiles: 0 },
+    CASH_DESK: { matchedRecords: 0, filesCount: 0, recordsWithoutFiles: 0 },
     COMPENSATIONS: { matchedRecords: 0, filesCount: 0, recordsWithoutFiles: 0 },
     BANK_STATEMENTS: { matchedRecords: 0, filesCount: 0, recordsWithoutFiles: 0 },
     GRANTS: { matchedRecords: 0, filesCount: 0, recordsWithoutFiles: 0 }
@@ -987,7 +1004,131 @@ export function buildDocumentsZipPlan(
     }
   }
 
-  // 5. Grants (formal offer/contract/report PDFs + linked cost documents & delegations, including duplicates)
+  // 5. Cash Desk (PLN): RK per non-empty month, Annual Protocol (when cash desk active or opening != 0), plus S3 KP/KW attachments
+  if (selectedSet.has('CASH_DESK')) {
+    const cashFolderName = getCategoryFolderName('CASH_DESK', lang);
+    const openingCash = Number(inputs.openingCashBalancePln) || 0;
+    const allYearCashTxs = (inputs.cashTransactions || []).filter(
+      (t) => t && isCashTransaction(t) && (!t.year || Number(t.year) === Number(options.year))
+    );
+    const cashUsedOrNonZero = Math.abs(openingCash) >= 0.005 || allYearCashTxs.length > 0;
+
+    if (cashUsedOrNonZero) {
+      const cashInRange = allYearCashTxs.filter((t) => {
+        const d = (t.operationDate || t.bookingDate || '').substring(0, 10);
+        return isIsoDateInRange(d, dateFrom, dateTo);
+      });
+
+      const allActiveMonthsSet = new Set<string>();
+      for (const tx of allYearCashTxs) {
+        const d = (tx.operationDate || tx.bookingDate || '').substring(0, 10);
+        const mKey = getMonthKeyFromDate(d, options.year);
+        if (/^\d{4}-\d{2}$/.test(mKey)) {
+          allActiveMonthsSet.add(mKey);
+        }
+      }
+      const allActiveMonthsSorted = Array.from(allActiveMonthsSet).sort();
+
+      const activeMonthsSet = new Set<string>();
+      for (const tx of cashInRange) {
+        const d = (tx.operationDate || tx.bookingDate || '').substring(0, 10);
+        const mKey = getMonthKeyFromDate(d, options.year);
+        if (isMonthInRange(mKey, dateFrom, dateTo)) {
+          activeMonthsSet.add(mKey);
+        }
+      }
+
+      // Skip zero-operation RK months completely; number continuously (1, 2, 3...) across active months in the year
+      for (const mKey of Array.from(activeMonthsSet).sort()) {
+        statsByCategory.CASH_DESK.matchedRecords++;
+        statsByCategory.CASH_DESK.filesCount++;
+        const seqIdx = allActiveMonthsSorted.indexOf(mKey);
+        const seqNum = seqIdx >= 0 ? seqIdx + 1 : 1;
+        const seqStr = String(seqNum).padStart(2, '0');
+        const rkFileName =
+          lang === 'en'
+            ? `Cash_Report_RK_${seqStr}_${options.year}.xlsx`
+            : `Raport_kasowy_RK_${seqStr}_${options.year}.xlsx`;
+        const prefixPath = buildZipCategoryMonthPrefix(mKey, cashFolderName, folderStructure);
+        const zipPath = allocateUniqueZipPath(`${prefixPath}/${rkFileName}`, usedPathsLower);
+        files.push({
+          id: `cash_rk:${mKey}`,
+          category: 'CASH_DESK',
+          monthKey: mKey,
+          date: `${mKey}-01`,
+          recordNumber: `RK nr ${seqNum}/${options.year}`,
+          counterparty: '',
+          recordTitle: zipL(lang, `Raport Kasowy RK nr ${seqNum}/${options.year}`, `Cash Report RK ${seqNum}/${options.year}`),
+          attachmentRole: zipL(lang, 'Raport Kasowy (XLSX)', 'Cash Report (XLSX)'),
+          originalFileName: rkFileName,
+          zipPath,
+          inlineHtmlSpec: { kind: 'CASH_RK_XLSX', recordId: mKey }
+        });
+      }
+
+      // Annual protocol on 31.12 whenever year had opening balance or >= 1 operation (even if ending balance is 0.00 PLN)
+      const decKey = `${options.year}-12`;
+      if (dateTo >= `${options.year}-12-31` || isMonthInRange(decKey, dateFrom, dateTo) || dateFrom === `${options.year}-01-01`) {
+        statsByCategory.CASH_DESK.matchedRecords++;
+        statsByCategory.CASH_DESK.filesCount++;
+        const protoFileName =
+          lang === 'en'
+            ? `Cash_Count_Protocol_31_12_${options.year}.xlsx`
+            : `Protokol_stanu_kasy_31_12_${options.year}.xlsx`;
+        const prefixPath = buildZipCategoryMonthPrefix(decKey, cashFolderName, folderStructure);
+        const zipPath = allocateUniqueZipPath(`${prefixPath}/${protoFileName}`, usedPathsLower);
+        files.push({
+          id: `cash_proto:${options.year}`,
+          category: 'CASH_DESK',
+          monthKey: decKey,
+          date: `${options.year}-12-31`,
+          recordNumber: `31.12.${options.year}`,
+          counterparty: '',
+          recordTitle: zipL(lang, `Protokół stanu kasy z dnia 31 grudnia ${options.year}`, `Cash Count Protocol 31.12.${options.year}`),
+          attachmentRole: zipL(lang, 'Protokół stanu kasy (XLSX)', 'Cash Count Protocol (XLSX)'),
+          originalFileName: protoFileName,
+          zipPath,
+          inlineHtmlSpec: { kind: 'CASH_PROTOCOL_XLSX', recordId: String(options.year) }
+        });
+      }
+
+      // Cash desk KP/KW S3 attachments
+      for (const tx of cashInRange) {
+        const txDate = (tx.operationDate || tx.bookingDate || '').substring(0, 10);
+        const mKey = getMonthKeyFromDate(txDate, options.year);
+        const opNo = tx.cashOperationNumber || tx.id;
+        const attList = (tx.attachments || []).filter((att) => hasAttachmentLocator(att) && !isKsefXmlAttachment(att));
+        if (attList.length === 0) continue;
+
+        statsByCategory.CASH_DESK.matchedRecords++;
+        attList.forEach((att, idx) => {
+          const origName = String(att.fileName || att.name || 'dowod_kasowy.pdf').trim();
+          const { stem, ext } = splitFileNameExt(origName, att.contentType);
+          const idxSuffix = attList.length > 1 ? `_${idx + 1}` : '';
+          const safeFile = `${sanitizeZipSegment(opNo, tx.id, 30)}_${sanitizeZipSegment(txDate || mKey, mKey, 15)}_${sanitizeZipSegment(stem, 'zalacznik', 50)}${idxSuffix}${ext}`;
+          const prefixPath = buildZipCategoryMonthPrefix(mKey, cashFolderName, folderStructure);
+          const zipPath = allocateUniqueZipPath(`${prefixPath}/${safeFile}`, usedPathsLower);
+          statsByCategory.CASH_DESK.filesCount++;
+          files.push({
+            id: `cash_att:${tx.id}:${idx}`,
+            category: 'CASH_DESK',
+            monthKey: mKey,
+            date: txDate,
+            recordNumber: opNo,
+            counterparty: tx.partyName || '',
+            recordTitle: tx.transferTitle || '',
+            attachmentRole: zipL(lang, 'Załącznik KP/KW', 'Cash voucher attachment'),
+            originalFileName: origName,
+            zipPath,
+            attachment: att,
+            signContext: { contextType: 'transaction', contextId: tx.id }
+          });
+        });
+      }
+    }
+  }
+
+  // 6. Grants (formal offer/contract/report PDFs + linked cost documents & delegations, including duplicates)
   if (selectedSet.has('GRANTS')) {
     const grantsFolderName = getCategoryFolderName('GRANTS', lang);
     const grantDocPoolMap = new Map<string, DocumentRecord>();
@@ -1346,6 +1487,8 @@ export function buildDocumentsZipIndexCsv(params: {
         return zipL(lang, 'Kompensaty', 'Compensations');
       case 'BANK_STATEMENTS':
         return zipL(lang, 'Wyciągi bankowe', 'Bank statements');
+      case 'CASH_DESK':
+        return zipL(lang, 'Kasa gotówkowa', 'Cash desk');
       case 'GRANTS':
         return zipL(lang, 'Granty', 'Grants');
     }

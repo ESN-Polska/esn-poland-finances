@@ -1,4 +1,4 @@
-import { CsvExportSettings, DEFAULT_CSV_EXPORT_SETTINGS } from '@models/configurations.model';
+import { CsvExportSettings, DEFAULT_CSV_EXPORT_SETTINGS, ExportPdfFooterMode } from '@models/configurations.model';
 import { formatFinanceAmount } from '../../../utils/number-utils';
 import {
   ESN_PDF_PAGE_MARGIN,
@@ -8,7 +8,7 @@ import {
   buildScreenFooterBarCss,
   downloadCsvFile,
   openPrintablePdf,
-  resolveAppOrganisationLabel,
+  resolveDocumentExportOrganisationLabel,
   resolveExportAssetUrl
 } from '../subtabs/budget/budget-export.util';
 import { POPPINS_EMBED_FONT_FACE_CSS, POPPINS_EXPORT_FONT_FAMILY } from './poppins-font-embed.util';
@@ -56,6 +56,9 @@ export interface FinancesTableExportOptions<T> {
   logoUrl?: string;
   budgetOrgName?: ExportOrganisationName | null;
   appOrgName?: ExportOrganisationName | null;
+  exportOrgNip?: string | null;
+  footerOrgName?: ExportOrganisationName | null;
+  footerMode?: ExportPdfFooterMode;
   landscape?: boolean;
 }
 
@@ -189,7 +192,9 @@ export function exportFinancesTableToPdf<T>(options: FinancesTableExportOptions<
     ? document.baseURI
     : (typeof window !== 'undefined' && window.location?.origin ? `${window.location.origin}/` : '');
   const resolvedLogoUrl = resolveExportAssetUrl(options.logoUrl);
-  const resolvedSubtitle = (options.subtitle || '').trim() || resolveAppOrganisationLabel(isEn ? 'en' : 'pl', options.appOrgName);
+  const resolvedSubtitle =
+    (options.subtitle || '').trim() ||
+    resolveDocumentExportOrganisationLabel(isEn ? 'en' : 'pl', options.appOrgName, options.exportOrgNip);
 
   const filtersHtml = activeFilters.length
     ? `<div class="filters-bar${kpis.length ? '' : ' filters-only'}">
@@ -294,7 +299,7 @@ export function exportFinancesTableToPdf<T>(options: FinancesTableExportOptions<
 ${POPPINS_EMBED_FONT_FACE_CSS}
     @page {
       size: ${orientationCss};
-      margin: ${ESN_PDF_PAGE_MARGIN};${buildPagedFooterMarginCss(options.title, isEn ? 'en' : 'pl')}
+      margin: ${ESN_PDF_PAGE_MARGIN};${buildPagedFooterMarginCss(options.title, isEn ? 'en' : 'pl', options.footerMode)}
     }
     * {
       box-sizing: border-box;
@@ -501,7 +506,7 @@ ${buildScreenFooterBarCss()}
   </table>
 
   <div class="rainbow-footer"></div>
-${buildPrintToolbarHtml(isEn ? 'en' : 'pl', options.title, options.budgetOrgName)}
+${buildPrintToolbarHtml(isEn ? 'en' : 'pl', options.title, options.footerOrgName, options.footerMode)}
 </body>
 </html>`;
 

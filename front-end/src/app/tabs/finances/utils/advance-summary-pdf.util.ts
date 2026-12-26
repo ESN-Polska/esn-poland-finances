@@ -1,3 +1,4 @@
+import { ExportPdfFooterMode } from '@models/configurations.model';
 import { AdvanceDelegationSummary, AdvanceDocumentSummary, AdvanceRecord, DelegationRecord } from '@models/subledgers.model';
 import { DocumentRecord } from '@models/accounting-document.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
@@ -8,7 +9,7 @@ import {
   buildPrintToolbarHtml,
   buildScreenFooterBarCss,
   openPrintablePdf,
-  resolveAppOrganisationLabel,
+  resolveDocumentExportOrganisationLabel,
   resolveExportAssetUrl
 } from '../subtabs/budget/budget-export.util';
 import { formatExportAmount } from './finances-table-export.util';
@@ -32,6 +33,9 @@ export interface AdvancePdfSummaryInput {
   logoUrl?: string;
   budgetOrgName?: ExportOrganisationName | null;
   appOrgName?: ExportOrganisationName | null;
+  exportOrgNip?: string | null;
+  footerOrgName?: ExportOrganisationName | null;
+  footerMode?: ExportPdfFooterMode;
   generatedAt?: Date;
 }
 
@@ -130,13 +134,15 @@ export function buildAdvanceSummaryPdfHtml(input: AdvancePdfSummaryInput): strin
     numberFormatMode,
     numberLocale,
     logoUrl,
-    budgetOrgName,
     appOrgName,
+    exportOrgNip,
+    footerOrgName,
+    footerMode,
     generatedAt = new Date()
   } = input;
 
   const lang = isEn ? 'en' : 'pl';
-  const orgFullName = resolveAppOrganisationLabel(lang, appOrgName);
+  const orgFullName = resolveDocumentExportOrganisationLabel(lang, appOrgName, exportOrgNip);
   const advCurr = (advance.currency || 'PLN').toUpperCase();
   const advNum = (advance.advanceNumber || advance.id || '').trim();
   const safeFileNum = advNum.replace(/[/\\:*?"<>|]+/g, '_');
@@ -469,7 +475,7 @@ export function buildAdvanceSummaryPdfHtml(input: AdvancePdfSummaryInput): strin
 ${POPPINS_EMBED_FONT_FACE_CSS}
     @page {
       size: A4 portrait;
-      margin: ${ESN_PDF_PAGE_MARGIN};${buildPagedFooterMarginCss(displayTitle, lang)}
+      margin: ${ESN_PDF_PAGE_MARGIN};${buildPagedFooterMarginCss(displayTitle, lang, footerMode)}
     }
     * {
       box-sizing: border-box;
@@ -736,7 +742,7 @@ ${buildScreenFooterBarCss()}
   ${delegationsBlockHtml}
 
   <div class="rainbow-footer"></div>
-${buildPrintToolbarHtml(lang, displayTitle, budgetOrgName)}
+${buildPrintToolbarHtml(lang, displayTitle, footerOrgName, footerMode)}
 </body>
 </html>`;
 }

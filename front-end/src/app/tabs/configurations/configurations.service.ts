@@ -3,7 +3,10 @@ import { IDEAApiService } from '@idea-ionic/common';
 import { Configurations, EmailTemplates, GuestInvitation } from '@models/configurations.model';
 import {
   setDefaultAppOrganisationName,
-  setDefaultExportOrganisationName
+  setDefaultExportFooterOrganisationName,
+  setDefaultExportOrganisationName,
+  setDefaultExportOrganisationNip,
+  setDefaultExportPdfFooterMode
 } from '../finances/subtabs/budget/budget-export.util';
 
 @Injectable({ providedIn: 'root' })
@@ -15,8 +18,11 @@ export class ConfigurationsService {
     (cfg as any)._hasRoleDefinitions = Boolean(
       raw && typeof raw === 'object' && ('administratorsIds' in raw || 'customRoles' in raw)
     );
-    setDefaultExportOrganisationName(cfg.financesConfig?.budgetOrganisationName || cfg.appOrganisation);
-    setDefaultAppOrganisationName(cfg.appOrganisation);
+    setDefaultExportOrganisationName(cfg.financesConfig?.budgetOrganisationName);
+    setDefaultAppOrganisationName(cfg.exportOrganisationName);
+    setDefaultExportOrganisationNip(cfg.exportOrganisationNip || '');
+    setDefaultExportPdfFooterMode(cfg.exportPdfFooterMode || 'PAGE_NUMBERS');
+    setDefaultExportFooterOrganisationName(cfg.exportFooterOrganisationName);
     return cfg;
   }
 

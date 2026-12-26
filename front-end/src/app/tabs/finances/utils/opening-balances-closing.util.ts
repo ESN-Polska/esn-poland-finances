@@ -15,6 +15,7 @@ export interface ClosingBalancesFromPrevYearResult {
   eurExchangeDate: string;
   bankEurInPln: number;
   termDepositsStartingBalance: number;
+  cashDeskStartingBalance: number;
   sectionReservesStartingBalance: number;
   unspentOperatingSurplusCarryover: number;
   activeDepositsCount: number;
@@ -81,8 +82,9 @@ export async function computeClosingBalancesFromPrevYear(params: {
   const bankEur = round2(balances.bankEur);
   const bankEurInPln = round2(bankEur * effectiveRate);
   const termDepositsPln = round2(balances.termDepositsPln);
+  const cashDeskPln = round2(balances.cashDeskPln || 0);
   const unspentOperatingSurplusCarryover = round2(
-    bankPln + bankEurInPln + termDepositsPln - sectionReserves
+    bankPln + bankEurInPln + termDepositsPln + cashDeskPln - sectionReserves
   );
 
   const visibleSections = (sections || []).filter(
@@ -104,6 +106,7 @@ export async function computeClosingBalancesFromPrevYear(params: {
     eurExchangeDate: effectiveRateDate,
     bankEurInPln,
     termDepositsStartingBalance: termDepositsPln,
+    cashDeskStartingBalance: cashDeskPln,
     sectionReservesStartingBalance: round2(sectionReserves),
     unspentOperatingSurplusCarryover,
     activeDepositsCount,

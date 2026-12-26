@@ -1932,57 +1932,87 @@ export function renderBalanceSheet(
   const bankPlnLabel = isEn ? 'Bank account PLN' : isBoth ? 'Stan konta bankowego PLN / Bank account PLN' : 'Stan konta bankowego PLN';
   const bankEurLabel = isEn ? 'Bank account EUR (in PLN)' : isBoth ? 'Stan konta bankowego EUR (w PLN) / Bank account EUR (in PLN)' : 'Stan konta bankowego EUR (w PLN)';
   const depositsLabel = isEn ? 'Term deposits' : isBoth ? 'Lokaty terminowe / Term deposits' : 'Lokaty terminowe';
+  const cashDeskLabel = isEn ? 'Cash desk (PLN)' : isBoth ? 'Kasa gotówkowa (PLN) / Cash desk (PLN)' : 'Kasa gotówkowa (PLN)';
   const reservesLabel = isEn
-    ? 'Section sub-account reserves'
+    ? 'Local section reserves (entrusted funds)'
     : isBoth
-    ? 'Środki zarezerwowane na subkonta sekcji / Section sub-account reserves'
-    : 'Środki zarezerwowane na subkonta sekcji';
+    ? 'Rezerwy sekcji lokalnych (środki powierzone) / Local section reserves'
+    : 'Rezerwy sekcji lokalnych (środki powierzone)';
+  const surplusLabel = isEn
+    ? 'Unrestricted operating surplus'
+    : isBoth
+    ? 'Wolna nadwyżka operacyjna / Unrestricted operating surplus'
+    : 'Wolna nadwyżka operacyjna';
   const reservesNote = isEn
-    ? 'Included in bank account balance'
+    ? 'Included in total funds'
     : isBoth
-    ? 'Ujęte w stanie konta bankowego / Included in bank balance'
-    : 'Ujęte w stanie konta bankowego';
+    ? 'Ujęte w środkach łącznych / Included in total funds'
+    : 'Ujęte w środkach łącznych';
 
-  const dataRows: BalanceRowDef[] = [];
+  interface BalanceRowDefExt extends BalanceRowDef {
+    isSurplus?: boolean;
+  }
+
+  const dataRows: BalanceRowDefExt[] = [];
   if (showBothCols && ob && actualCurrent) {
+    const obTotalVal = (ob.bankPln || 0) + (ob.bankEurInPln || 0) + (ob.termDepositsStartingBalance || 0) + (ob.cashDeskPln || 0);
+    const cbTotalVal = (actualCurrent.bankPln || 0) + (actualCurrent.bankEurInPln || 0) + (actualCurrent.termDepositsPln || 0) + (actualCurrent.cashDeskPln || 0);
+    const cbReserves = actualCurrent.sectionReservesPln ?? 0;
     dataRows.push({ label: bankPlnLabel, ob: ob.bankPln || 0, cb: actualCurrent.bankPln || 0 });
     dataRows.push({ label: bankEurLabel, ob: ob.bankEurInPln || 0, cb: actualCurrent.bankEurInPln || 0, note: combinedEurNotes });
     dataRows.push({ label: depositsLabel, ob: ob.termDepositsStartingBalance || 0, cb: actualCurrent.termDepositsPln || 0 });
+    dataRows.push({ label: cashDeskLabel, ob: ob.cashDeskPln || 0, cb: actualCurrent.cashDeskPln || 0 });
     dataRows.push({
       label: isEn ? 'Total funds' : isBoth ? 'Łączne środki / Total funds' : 'Łączne środki',
-      ob: (ob.bankPln || 0) + (ob.bankEurInPln || 0) + (ob.termDepositsStartingBalance || 0),
-      cb: (actualCurrent.bankPln || 0) + (actualCurrent.bankEurInPln || 0) + (actualCurrent.termDepositsPln || 0),
+      ob: obTotalVal,
+      cb: cbTotalVal,
       isTotal: true
     });
     dataRows.push({
       label: reservesLabel,
       ob: obSectionReserves,
-      cb: actualCurrent.sectionReservesPln ?? 0,
+      cb: cbReserves,
       note: reservesNote,
       isMemo: true
     });
+    dataRows.push({
+      label: surplusLabel,
+      ob: Math.round((obTotalVal - obSectionReserves) * 100) / 100,
+      cb: Math.round((cbTotalVal - cbReserves) * 100) / 100,
+      isSurplus: true
+    });
   } else if (isExecution && actualCurrent) {
+    const cbTotalVal = (actualCurrent.bankPln || 0) + (actualCurrent.bankEurInPln || 0) + (actualCurrent.termDepositsPln || 0) + (actualCurrent.cashDeskPln || 0);
+    const cbReserves = actualCurrent.sectionReservesPln ?? 0;
     dataRows.push({ label: bankPlnLabel, cb: actualCurrent.bankPln || 0 });
     dataRows.push({ label: bankEurLabel, cb: actualCurrent.bankEurInPln || 0, note: combinedEurNotes });
     dataRows.push({ label: depositsLabel, cb: actualCurrent.termDepositsPln || 0 });
+    dataRows.push({ label: cashDeskLabel, cb: actualCurrent.cashDeskPln || 0 });
     dataRows.push({
       label: isEn ? 'Total Current Cash Assets' : isBoth ? 'Łączny obecny stan środków / Total Current Cash Assets' : 'Łączny obecny stan środków',
-      cb: (actualCurrent.bankPln || 0) + (actualCurrent.bankEurInPln || 0) + (actualCurrent.termDepositsPln || 0),
+      cb: cbTotalVal,
       isTotal: true
     });
     dataRows.push({
       label: reservesLabel,
-      cb: actualCurrent.sectionReservesPln ?? 0,
+      cb: cbReserves,
       note: reservesNote,
       isMemo: true
     });
+    dataRows.push({
+      label: surplusLabel,
+      cb: Math.round((cbTotalVal - cbReserves) * 100) / 100,
+      isSurplus: true
+    });
   } else if (ob) {
+    const obTotalVal = (ob.bankPln || 0) + (ob.bankEurInPln || 0) + (ob.termDepositsStartingBalance || 0) + (ob.cashDeskPln || 0);
     dataRows.push({ label: bankPlnLabel, ob: ob.bankPln || 0 });
     dataRows.push({ label: bankEurLabel, ob: ob.bankEurInPln || 0, note: combinedEurNotes });
     dataRows.push({ label: depositsLabel, ob: ob.termDepositsStartingBalance || 0 });
+    dataRows.push({ label: cashDeskLabel, ob: ob.cashDeskPln || 0 });
     dataRows.push({
       label: isEn ? 'Total Opening Balance' : isBoth ? 'Łączny bilans otwarcia / Total Opening Balance' : 'Łączny bilans otwarcia',
-      ob: (ob.bankPln || 0) + (ob.bankEurInPln || 0) + (ob.termDepositsStartingBalance || 0),
+      ob: obTotalVal,
       isTotal: true
     });
     dataRows.push({
@@ -1990,25 +2020,33 @@ export function renderBalanceSheet(
       ob: obSectionReserves,
       note: reservesNote,
       isMemo: true
+    });
+    dataRows.push({
+      label: surplusLabel,
+      ob: Math.round((obTotalVal - obSectionReserves) * 100) / 100,
+      isSurplus: true
     });
   }
 
   const uniformRowHeight = combinedEurNotes.includes('\n') ? 34 : 22;
   const itemRowIndices: number[] = [];
+  let totalRowIdx = 0;
+  let reservesRowIdx = 0;
   dataRows.forEach((item, idx) => {
     const rIdx = 3 + idx;
     const row = ws.getRow(rIdx);
     row.height = uniformRowHeight;
     row.getCell(1).value = item.label;
     styleRowCells(row, totalCols, {
-      fill: item.isTotal ? EXCEL_FILL.BALANCE_HEADER : item.isMemo ? EXCEL_FILL.SUBGROUP : EXCEL_FILL.BALANCE_ROW,
-      bold: !!item.isTotal,
+      fill: item.isTotal || item.isSurplus ? EXCEL_FILL.BALANCE_HEADER : item.isMemo ? EXCEL_FILL.SUBGROUP : EXCEL_FILL.BALANCE_ROW,
+      bold: !!(item.isTotal || item.isSurplus),
       fontColor: item.isMemo ? FONT_COLOR.MUTED : FONT_COLOR.DARK,
       topBorder: item.isTotal ? BORDER_MEDIUM : BORDER_THIN,
-      bottomBorder: item.isTotal ? BORDER_MEDIUM : BORDER_THIN
+      bottomBorder: item.isTotal || item.isSurplus ? BORDER_MEDIUM : BORDER_THIN
     });
 
     if (item.isTotal) {
+      totalRowIdx = rIdx;
       if (showBothCols) {
         const fOb = buildSumFormula('B', itemRowIndices);
         const fCb = buildSumFormula('C', itemRowIndices);
@@ -2025,7 +2063,32 @@ export function renderBalanceSheet(
       return;
     }
 
-    if (!item.isMemo) {
+    if (item.isSurplus) {
+      if (showBothCols) {
+        const fOb = `ROUND(B${totalRowIdx}-B${reservesRowIdx},2)`;
+        const fCb = `ROUND(C${totalRowIdx}-C${reservesRowIdx},2)`;
+        setFormulaOrZero(row.getCell(2), fOb, item.ob || 0, plnFmt);
+        setFormulaOrZero(row.getCell(3), fCb, item.cb || 0, plnFmt);
+        verifier.addCustomCheck(2, rIdx, item.ob || 0, fOb, (m) =>
+          Math.round(((m.get(`B${totalRowIdx}`) ?? 0) - (m.get(`B${reservesRowIdx}`) ?? 0)) * 100) / 100
+        );
+        verifier.addCustomCheck(3, rIdx, item.cb || 0, fCb, (m) =>
+          Math.round(((m.get(`C${totalRowIdx}`) ?? 0) - (m.get(`C${reservesRowIdx}`) ?? 0)) * 100) / 100
+        );
+      } else {
+        const val = isExecution ? (item.cb || 0) : (item.ob || 0);
+        const f = `ROUND(B${totalRowIdx}-B${reservesRowIdx},2)`;
+        setFormulaOrZero(row.getCell(2), f, val, plnFmt);
+        verifier.addCustomCheck(2, rIdx, val, f, (m) =>
+          Math.round(((m.get(`B${totalRowIdx}`) ?? 0) - (m.get(`B${reservesRowIdx}`) ?? 0)) * 100) / 100
+        );
+      }
+      return;
+    }
+
+    if (item.isMemo) {
+      reservesRowIdx = rIdx;
+    } else {
       itemRowIndices.push(rIdx);
     }
     if (showBothCols) {

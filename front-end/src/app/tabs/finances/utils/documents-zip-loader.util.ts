@@ -1,7 +1,7 @@
 import { FinancesService } from '../../../services/finances.service';
 import { FinancesStateService } from '../../../services/finances-state.service';
 import { MediaService } from '../../../common/media.service';
-import { CsvExportSettings } from '@models/configurations.model';
+import { CsvExportSettings, ExportPdfFooterMode } from '@models/configurations.model';
 import { DocumentRecord } from '@models/accounting-document.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AdvanceRecord, DelegationRecord, GrantRecord, extractIsoYearFromDate } from '@models/subledgers.model';
@@ -23,6 +23,12 @@ import { buildGrantSummaryPdfHtml } from './grant-summary-pdf.util';
 import { buildAdvanceSummaryPdfHtml } from './advance-summary-pdf.util';
 import { resolveMissingDocumentEurRates } from './advance-summary-pdf-loader.util';
 import { ExportOrganisationName, resolveExportAssetUrl } from '../subtabs/budget/budget-export.util';
+import {
+  computeCashDeskLedgerRowsForPeriod,
+  generateCashCountProtocolXlsxBuffer,
+  generateCashReportXlsxBuffer,
+  suggestCashDenominationsForAmount
+} from './cash-desk-documents-export.util';
 import { generateSingleGrantXlsxBuffer } from './cashflow-xlsx-export.util';
 
 async function tryResolveLogoDataUri(logoUrl?: string): Promise<string> {
@@ -182,17 +188,20 @@ export async function loadDocumentsZipMetadata(params: {
   const canAdvances = stateService.canAccessSubtab('ADVANCES');
   const canDels = stateService.canAccessSubtab('DELEGATIONS');
   const canFiscal = stateService.canAccessSubtab('FISCAL');
-  const canSummary = stateService.canAccessSubtab('SUMMARY') || stateService.canExport;
+  const canSummary = stateService.canAccessSubtab('SUMMARY');
   const canGrants = stateService.canAccessSubtab('GRANTS');
+  const canCashDesk = stateService.canAccessCashDesk;
 
-  const [documents, advances, delegations, fiscalReports, compensations, reconciliations, grants] = await Promise.all([
+  const [documents, advances, delegations, fiscalReports, compensations, reconciliations, grants, cashTransactions, yearBudget] = await Promise.all([
     canDocs ? financesService.getDocuments(year, { skipSign: true }).catch(() => []) : Promise.resolve([]),
     canAdvances ? financesService.getAdvances(year).catch(() => []) : Promise.resolve([]),
     canDels ? financesService.getDelegations(year, { skipSign: true }).catch(() => []) : Promise.resolve([]),
     canFiscal ? financesService.getFiscalReports(year, { skipSign: true }).catch(() => []) : Promise.resolve([]),
     canDocs || canSummary ? financesService.getCompensations(year).catch(() => []) : Promise.resolve([]),
     canSummary ? financesService.getReconciliations(year).catch(() => []) : Promise.resolve([]),
-    canGrants ? financesService.getGrants(year, { skipSign: true }).catch(() => []) : Promise.resolve([])
+    canGrants ? financesService.getGrants(year, { skipSign: true }).catch(() => []) : Promise.resolve([]),
+    canCashDesk ? financesService.getTransactions(year, { accountType: 'CASH' }).catch(() => []) : Promise.resolve([]),
+    canCashDesk ? financesService.getBudget(year, { skipExecution: true }).catch(() => null) : Promise.resolve(null)
   ]);
 
   const [{ grantDocuments, grantDelegations }, { advanceDocuments, advanceDelegations }] = await Promise.all([
@@ -226,6 +235,8 @@ export async function loadDocumentsZipMetadata(params: {
     compensations,
     reconciliations,
     grants,
+    openingCashBalancePln: Number(yearBudget?.openingBalances?.cashDeskPln) || 0,
+    cashTransactions,
     advanceDocuments,
     advanceDelegations,
     grantDocuments,
@@ -255,6 +266,9 @@ export async function buildDocumentsZipArchive(params: {
   logoUrl?: string;
   budgetOrgName?: ExportOrganisationName | null;
   appOrgName?: ExportOrganisationName | null;
+  exportOrgNip?: string | null;
+  footerOrgName?: ExportOrganisationName | null;
+  footerMode?: ExportPdfFooterMode;
   onProgress?: (progress: DocumentsZipProgress) => void;
 }): Promise<{ blob: Blob; result: DocumentsZipExecutionResult }> {
   const {
@@ -275,6 +289,9 @@ export async function buildDocumentsZipArchive(params: {
     logoUrl,
     budgetOrgName,
     appOrgName,
+    exportOrgNip,
+    footerOrgName,
+    footerMode,
     onProgress
   } = params;
 
@@ -283,16 +300,17 @@ export async function buildDocumentsZipArchive(params: {
   const selected = new Set<DocumentsZipCategory>(categories || []);
   const canDocs = stateService.canAccessSubtab('DOCUMENTS');
   const canAdvances = stateService.canAccessSubtab('ADVANCES');
-  const canSummary = stateService.canAccessSubtab('SUMMARY') || stateService.canExport;
+  const canSummary = stateService.canAccessSubtab('SUMMARY');
   const needDocs = canDocs && (selected.has('NON_KSEF_DOCS') || selected.has('KSEF_DOCS'));
   const needAdvances = canAdvances && selected.has('ADVANCES');
   const needDels = stateService.canAccessSubtab('DELEGATIONS') && selected.has('DELEGATIONS');
   const needFiscal = stateService.canAccessSubtab('FISCAL') && selected.has('FISCAL_REPORTS');
   const needCompensations = (canDocs || canSummary) && selected.has('COMPENSATIONS');
   const needBankStatements = canSummary && selected.has('BANK_STATEMENTS');
+  const needCashDesk = stateService.canAccessCashDesk && selected.has('CASH_DESK');
   const needGrants = stateService.canAccessSubtab('GRANTS') && selected.has('GRANTS');
 
-  const [documents, advances, delegations, fiscalReports, compensations, reconciliations, rawGrants, inlineLogoUrl] =
+  const [documents, advances, delegations, fiscalReports, compensations, reconciliations, rawGrants, cashTransactions, yearBudget, inlineLogoUrl] =
     await Promise.all([
       needDocs ? financesService.getDocuments(year, { skipSign: false, forceRefresh: true }) : Promise.resolve([]),
       needAdvances ? financesService.getAdvances(year, { forceRefresh: true }) : Promise.resolve([]),
@@ -301,8 +319,11 @@ export async function buildDocumentsZipArchive(params: {
       needCompensations ? financesService.getCompensations(year, { forceRefresh: true }) : Promise.resolve([]),
       needBankStatements ? financesService.getReconciliations(year, { forceRefresh: true }) : Promise.resolve([]),
       needGrants ? financesService.getGrants(year, { skipSign: false, forceRefresh: true }) : Promise.resolve([]),
+      needCashDesk ? financesService.getTransactions(year, { accountType: 'CASH', forceRefresh: true }) : Promise.resolve([]),
+      needCashDesk ? financesService.getBudget(year, { skipExecution: true, forceRefresh: true }).catch(() => null) : Promise.resolve(null),
       needGrants || needAdvances ? tryResolveLogoDataUri(logoUrl) : Promise.resolve('')
     ]);
+  const openingCashBalancePln = Number(yearBudget?.openingBalances?.cashDeskPln) || 0;
 
   // Hydrate grants lacking linkedCosts so HTML settlements include all chronological costs
   const grants = needGrants
@@ -377,6 +398,8 @@ export async function buildDocumentsZipArchive(params: {
       compensations,
       reconciliations,
       grants,
+      openingCashBalancePln,
+      cashTransactions,
       advanceDocuments,
       advanceDelegations,
       grantDocuments,
@@ -409,7 +432,10 @@ export async function buildDocumentsZipArchive(params: {
             numberLocale,
             logoUrl: inlineLogoUrl,
             budgetOrgName,
-            appOrgName
+            appOrgName,
+            exportOrgNip,
+            footerOrgName,
+            footerMode
           });
           zip.file(entry.zipPath, html);
           return { entry, status: 'OK' as const };
@@ -429,9 +455,57 @@ export async function buildDocumentsZipArchive(params: {
             numberLocale,
             logoUrl: inlineLogoUrl,
             budgetOrgName,
-            appOrgName
+            appOrgName,
+            exportOrgNip,
+            footerOrgName,
+            footerMode
           });
           zip.file(entry.zipPath, html);
+          return { entry, status: 'OK' as const };
+        }
+        if (entry.inlineHtmlSpec?.kind === 'CASH_RK_XLSX') {
+          const mKey = entry.inlineHtmlSpec.recordId;
+          const [yrStr, mStr] = mKey.split('-');
+          const mNum = Number(mStr);
+          const lastDay = new Date(Date.UTC(Number(yrStr), mNum, 0)).getUTCDate();
+          const mFrom = `${yrStr}-${mStr}-01`;
+          const mTo = `${yrStr}-${mStr}-${String(lastDay).padStart(2, '0')}`;
+          const { buffer } = await generateCashReportXlsxBuffer({
+            year,
+            rkNumber: entry.recordNumber || `RK nr ${mNum}/${year}`,
+            dateFrom: mFrom,
+            dateTo: mTo,
+            openingCashBalancePln,
+            cashTransactions,
+            isEn: htmlIsEn,
+            numberFormatMode,
+            appOrgName,
+            exportOrgNip
+          });
+          zip.file(entry.zipPath, buffer);
+          return { entry, status: 'OK' as const };
+        }
+        if (entry.inlineHtmlSpec?.kind === 'CASH_PROTOCOL_XLSX') {
+          const ledger = computeCashDeskLedgerRowsForPeriod({
+            year,
+            openingCashBalancePln,
+            cashTransactions,
+            dateFrom: `${year}-01-01`,
+            dateTo: `${year}-12-31`
+          });
+          const counts = suggestCashDenominationsForAmount(ledger.endingBalance);
+          const { buffer } = await generateCashCountProtocolXlsxBuffer({
+            year,
+            countDate: `${year}-12-31`,
+            counts,
+            expectedBalancePln: ledger.endingBalance,
+            commissionMembers: [],
+            isEn: htmlIsEn,
+            numberFormatMode,
+            appOrgName,
+            exportOrgNip
+          });
+          zip.file(entry.zipPath, buffer);
           return { entry, status: 'OK' as const };
         }
         const buffer = await downloadAttachmentBytes(entry, mediaService);
@@ -518,6 +592,9 @@ export async function loadAndGenerateDocumentsZip(params: {
   logoUrl?: string;
   budgetOrgName?: ExportOrganisationName | null;
   appOrgName?: ExportOrganisationName | null;
+  exportOrgNip?: string | null;
+  footerOrgName?: ExportOrganisationName | null;
+  footerMode?: ExportPdfFooterMode;
   onProgress?: (progress: DocumentsZipProgress) => void;
 }): Promise<DocumentsZipExecutionResult> {
   const { blob, result } = await buildDocumentsZipArchive(params);
@@ -541,8 +618,11 @@ export async function exportSingleGrantPackageZip(params: {
   logoUrl?: string;
   budgetOrgName?: ExportOrganisationName | null;
   appOrgName?: ExportOrganisationName | null;
+  exportOrgNip?: string | null;
+  footerOrgName?: ExportOrganisationName | null;
+  footerMode?: ExportPdfFooterMode;
 }): Promise<DocumentsZipExecutionResult> {
-  const { financesService, mediaService, grant, isEn, numberFormatMode, numberLocale, logoUrl, budgetOrgName, appOrgName } = params;
+  const { financesService, mediaService, grant, isEn, numberFormatMode, numberLocale, logoUrl, budgetOrgName, appOrgName, exportOrgNip, footerOrgName, footerMode } = params;
   const [ctx, inlineLogoUrl] = await Promise.all([
     loadGrantPdfContext(financesService, grant),
     tryResolveLogoDataUri(logoUrl)
@@ -565,7 +645,10 @@ export async function exportSingleGrantPackageZip(params: {
     numberLocale,
     logoUrl: inlineLogoUrl,
     budgetOrgName,
-    appOrgName
+    appOrgName,
+    exportOrgNip,
+    footerOrgName,
+    footerMode
   });
   const htmlFileName = isEn
     ? `00_Settlement_${safeCode}.html`

@@ -7,7 +7,7 @@ import {
   resolveCodeAllocationAmount,
   round2
 } from '@models/accounting-document.model';
-import { BankTransactionRecord, TransactionSettlement } from '@models/cashflow-transaction.model';
+import { BankTransactionRecord, isCashTransaction, TransactionSettlement } from '@models/cashflow-transaction.model';
 import {
   FiscalDailyReport,
   FiscalMonthlyReport,
@@ -45,8 +45,7 @@ import {
   computeCurrentBankBalances,
   computeSectionReservesBalance,
   computeSectionReservesStartingBalance,
-  computeUnbudgetedCashFlows,
-  resolveAppOrganisationLabel
+  computeUnbudgetedCashFlows
 } from '../subtabs/budget/budget-export.util';
 import {
   ACCOUNTING_PLN_FORMAT,
@@ -262,8 +261,6 @@ function localizeHeaders(lang: BudgetExportLanguage, pairs: ReadonlyArray<readon
   return pairs.map(([pl, en]) => txL(lang, pl, en));
 }
 
-let activeCashflowAppOrgName: ExportOrganisationName | undefined;
-
 function formatAsOfSubtitle(
   lang: BudgetExportLanguage,
   dateStr: string,
@@ -271,9 +268,7 @@ function formatAsOfSubtitle(
   countEn: string,
   count: number
 ): string {
-  const orgFullName = resolveAppOrganisationLabel(lang, activeCashflowAppOrgName);
-  const countLine = `${txL(lang, countPl, countEn)}: ${count} | ${txL(lang, 'Stan na dzień', 'As of')}: ${dateStr}`;
-  return orgFullName ? `${orgFullName} | ${countLine}` : countLine;
+  return `${txL(lang, countPl, countEn)}: ${count} | ${txL(lang, 'Stan na dzień', 'As of')}: ${dateStr}`;
 }
 
 const FX_RATE_FORMAT = '0.0000';
@@ -1366,6 +1361,9 @@ function renderBankTransactionsSheet(
     const hasBalanceAfter =
       tx.balanceAfter !== undefined && tx.balanceAfter !== null && Number.isFinite(Number(tx.balanceAfter));
     const balAfterVal = hasBalanceAfter ? round2(Number(tx.balanceAfter)) : '';
+    const accountLabel = isCashTransaction(tx)
+      ? `[Kasa PLN · ${tx.cashOperationNumber || 'KP/KW'}]`
+      : (tx.partyAccount || '');
 
     const vals = isEur
       ? [
@@ -1373,7 +1371,7 @@ function renderBankTransactionsSheet(
           formatIsoDate(tx.bookingDate),
           formatIsoDate(tx.operationDate),
           tx.partyName || '',
-          tx.partyAccount || '',
+          accountLabel,
           tx.transferTitle || '',
           absAmt,
           rate,
@@ -1389,7 +1387,7 @@ function renderBankTransactionsSheet(
           formatIsoDate(tx.bookingDate),
           formatIsoDate(tx.operationDate),
           tx.partyName || '',
-          tx.partyAccount || '',
+          accountLabel,
           tx.transferTitle || '',
           absAmt,
           balAfterVal,
@@ -3175,9 +3173,6 @@ function recomputeSubBudgetsExecutionForCutoff(
   input: FullCashflowXlsxInput
 ): Promise<{ buffer: ArrayBuffer; filename: string }> {
   const ExcelJSModule = await loadExcelJs();
-  const prevAppOrg = activeCashflowAppOrgName;
-  activeCashflowAppOrgName = input.appOrgName;
-  try {
   const wb = new ExcelJSModule.Workbook();
   const yr = input.year || new Date().getFullYear();
   const rawAsOfDate = (input.asOfDate || new Date().toISOString().split('T')[0]).substring(0, 10);
@@ -3631,9 +3626,6 @@ function recomputeSubBudgetsExecutionForCutoff(
   const buffer = await finalizeWorkbookBuffer(wb);
   const filename = `cashflow_${yr}_${rawAsOfDate}_${lang}.xlsx`;
   return { buffer, filename };
-  } finally {
-    activeCashflowAppOrgName = prevAppOrg;
-  }
 }
 
 /**
@@ -3650,9 +3642,6 @@ export async function generateSingleGrantXlsxBuffer(params: {
   appOrgName?: ExportOrganisationName | null;
 }): Promise<{ buffer: ArrayBuffer; filename: string }> {
   const ExcelJSModule = await loadExcelJs();
-  const prevAppOrg = activeCashflowAppOrgName;
-  activeCashflowAppOrgName = params.appOrgName || undefined;
-  try {
   const wb = new ExcelJSModule.Workbook();
   const grant = params.grant;
   const yr =
@@ -3695,7 +3684,4 @@ export async function generateSingleGrantXlsxBuffer(params: {
       ? `00_Summary_${safeCode}.xlsx`
       : `00_Zestawienie_${safeCode}.xlsx`;
   return { buffer, filename };
-  } finally {
-    activeCashflowAppOrgName = prevAppOrg;
-  }
 }

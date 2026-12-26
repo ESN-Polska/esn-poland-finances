@@ -1,3 +1,4 @@
+import { ExportPdfFooterMode } from '@models/configurations.model';
 import { DocumentRecord } from '@models/accounting-document.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import {
@@ -20,7 +21,7 @@ import {
   buildPrintToolbarHtml,
   buildScreenFooterBarCss,
   openPrintablePdf,
-  resolveAppOrganisationLabel,
+  resolveDocumentExportOrganisationLabel,
   resolveExportAssetUrl
 } from '../subtabs/budget/budget-export.util';
 import { formatExportAmount } from './finances-table-export.util';
@@ -37,6 +38,9 @@ export interface GrantPdfSummaryInput {
   logoUrl?: string;
   budgetOrgName?: ExportOrganisationName | null;
   appOrgName?: ExportOrganisationName | null;
+  exportOrgNip?: string | null;
+  footerOrgName?: ExportOrganisationName | null;
+  footerMode?: ExportPdfFooterMode;
   generatedAt?: Date;
 }
 
@@ -93,13 +97,15 @@ export function buildGrantSummaryPdfHtml(input: GrantPdfSummaryInput): string {
     numberFormatMode,
     numberLocale,
     logoUrl,
-    budgetOrgName,
     appOrgName,
+    exportOrgNip,
+    footerOrgName,
+    footerMode,
     generatedAt = new Date()
   } = input;
 
   const lang = isEn ? 'en' : 'pl';
-  const orgFullName = resolveAppOrganisationLabel(lang, appOrgName);
+  const orgFullName = resolveDocumentExportOrganisationLabel(lang, appOrgName, exportOrgNip);
   const grantCurr = (grant.currency === 'EUR' ? 'EUR' : 'PLN') as 'PLN' | 'EUR';
   const grantCode = String(grant.code || grant.id || '').trim();
   const safeFileCode = grantCode.replace(/[/\\:*?"<>|]+/g, '_');
@@ -483,7 +489,7 @@ export function buildGrantSummaryPdfHtml(input: GrantPdfSummaryInput): string {
 ${POPPINS_EMBED_FONT_FACE_CSS}
     @page {
       size: A4 portrait;
-      margin: ${ESN_PDF_PAGE_MARGIN};${buildPagedFooterMarginCss(displayTitle, lang)}
+      margin: ${ESN_PDF_PAGE_MARGIN};${buildPagedFooterMarginCss(displayTitle, lang, footerMode)}
     }
     * {
       box-sizing: border-box;
@@ -744,7 +750,7 @@ ${buildScreenFooterBarCss()}
   ${costsSectionHtml}
 
   <div class="rainbow-footer"></div>
-${buildPrintToolbarHtml(lang, displayTitle, budgetOrgName)}
+${buildPrintToolbarHtml(lang, displayTitle, footerOrgName, footerMode)}
 </body>
 </html>`;
 }

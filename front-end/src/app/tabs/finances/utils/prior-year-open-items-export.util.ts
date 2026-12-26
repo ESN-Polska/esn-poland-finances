@@ -1,3 +1,4 @@
+import { ExportPdfFooterMode } from '@models/configurations.model';
 import { PriorYearOpenItemsReport } from '@models/prior-year-open-items.util';
 import { round2 } from '@models/accounting-document.model';
 import { formatExportAmount } from './finances-table-export.util';
@@ -8,7 +9,7 @@ import {
   buildPrintToolbarHtml,
   buildScreenFooterBarCss,
   openPrintablePdf,
-  resolveAppOrganisationLabel,
+  resolveDocumentExportOrganisationLabel,
   resolveExportAssetUrl
 } from '../subtabs/budget/budget-export.util';
 import { POPPINS_EMBED_FONT_FACE_CSS, POPPINS_EXPORT_FONT_FAMILY } from './poppins-font-embed.util';
@@ -162,6 +163,9 @@ export function buildPriorYearOpenItemsPdfHtml(params: {
   logoUrl?: string;
   budgetOrgName?: ExportOrganisationName | null;
   appOrgName?: ExportOrganisationName | null;
+  exportOrgNip?: string | null;
+  footerOrgName?: ExportOrganisationName | null;
+  footerMode?: ExportPdfFooterMode;
   yearFilter?: number | 'ALL';
   includeClosedYears?: boolean;
   generatedAt?: Date;
@@ -172,13 +176,15 @@ export function buildPriorYearOpenItemsPdfHtml(params: {
     numberFormatMode,
     numberLocale,
     logoUrl,
-    budgetOrgName,
     appOrgName,
+    exportOrgNip,
+    footerOrgName,
+    footerMode,
     yearFilter = 'ALL',
     generatedAt = new Date()
   } = params;
   const lang = isEn ? 'en' : 'pl';
-  const orgFullName = resolveAppOrganisationLabel(lang, appOrgName);
+  const orgFullName = resolveDocumentExportOrganisationLabel(lang, appOrgName, exportOrgNip);
   const matchYear = (yr: number): boolean => yearFilter === 'ALL' || yr === yearFilter;
   const fmt = (val: number, curr: string): string => formatExportAmount(val, curr, numberLocale, numberFormatMode);
 
@@ -383,7 +389,7 @@ export function buildPriorYearOpenItemsPdfHtml(params: {
 ${POPPINS_EMBED_FONT_FACE_CSS}
     @page {
       size: A4 portrait;
-      margin: ${ESN_PDF_PAGE_MARGIN};${buildPagedFooterMarginCss(title, lang)}
+      margin: ${ESN_PDF_PAGE_MARGIN};${buildPagedFooterMarginCss(title, lang, footerMode)}
     }
     * {
       box-sizing: border-box;
@@ -545,7 +551,7 @@ ${buildScreenFooterBarCss()}
   ${depositsTable ? `<h2 class="section-heading">${grantsTable ? '5' : '4'}. ${esc(isEn ? 'Active deposits from prior years' : 'Aktywne lokaty z lat ubiegłych')} (${deposits.length})</h2>${depositsTable}` : ''}
 
   <div class="rainbow-footer"></div>
-${buildPrintToolbarHtml(lang, title, budgetOrgName)}
+${buildPrintToolbarHtml(lang, title, footerOrgName, footerMode)}
 </body>
 </html>`;
 }
@@ -558,6 +564,9 @@ export function exportPriorYearOpenItemsToPdf(params: {
   logoUrl?: string;
   budgetOrgName?: ExportOrganisationName | null;
   appOrgName?: ExportOrganisationName | null;
+  exportOrgNip?: string | null;
+  footerOrgName?: ExportOrganisationName | null;
+  footerMode?: ExportPdfFooterMode;
   yearFilter?: number | 'ALL';
   includeClosedYears?: boolean;
 }): boolean {
