@@ -1,7 +1,14 @@
 import { Injectable, inject } from '@angular/core';
 import { Router, ActivatedRoute, NavigationEnd } from '@angular/router';
 import { BehaviorSubject, Observable, Subject, filter } from 'rxjs';
-import { AppPermission, FinancesPageSection, FISCAL_YEAR_MIN } from '@models/configurations.model';
+import {
+  AppPermission,
+  DEFAULT_FINANCES_PAGE_SECTIONS_ORDER,
+  FinancesPageSection,
+  FISCAL_YEAR_MIN
+} from '@models/configurations.model';
+
+export type FinancesAccessScope = FinancesPageSection | 'TRANSACTIONS_BANK' | 'TRANSACTIONS_CASH';
 import { AppService } from '../app.service';
 
 export interface SubtabViewState {
@@ -155,6 +162,18 @@ export class FinancesStateService {
     return Boolean(this.appService.configurations?.financesConfig?.closedYears?.[yr]?.isClosed);
   }
 
+  public get hasFinancesViewAll(): boolean {
+    const user = this.appService.currentUser;
+    if (!user) return false;
+    return Boolean(
+      user.isAdministrator ||
+        user.isManager ||
+        user.isAuditor ||
+        user.hasPermission(AppPermission.FINANCES.PARENT) ||
+        user.hasPermission(AppPermission.FINANCES.VIEW_ALL)
+    );
+  }
+
   public get canExport(): boolean {
     const user = this.appService.currentUser;
     if (!user) return false;
@@ -166,6 +185,63 @@ export class FinancesStateService {
       user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       user.hasPermission(AppPermission.FINANCES.EXPORT)
     );
+  }
+
+  public get canEditAnyFinances(): boolean {
+    const user = this.appService.currentUser;
+    if (!user || user.isAuditorOnly) return false;
+    return Boolean(
+      user.isAdministrator ||
+        user.isManager ||
+        user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+        user.hasPermission(AppPermission.FINANCES.PARENT)
+    );
+  }
+
+  public canEditSubtab(scope: FinancesAccessScope): boolean {
+    return this.canEditAnyFinances && this.canAccessSubtab(scope);
+  }
+
+  public canExportSubtab(scope: FinancesAccessScope): boolean {
+    const user = this.appService.currentUser;
+    if (!user) return false;
+    const hasExportCap = Boolean(
+      user.isAdministrator ||
+        user.isManager ||
+        user.isAuditor ||
+        user.hasPermission(AppPermission.FINANCES.PARENT) ||
+        user.hasPermission(AppPermission.FINANCES.EXPORT)
+    );
+    return hasExportCap && this.canAccessSubtab(scope);
+  }
+
+  public get canAccessBankTransactions(): boolean {
+    return this.canAccessSubtab('TRANSACTIONS_BANK');
+  }
+
+  public get canEditBankTransactions(): boolean {
+    return this.canEditSubtab('TRANSACTIONS_BANK');
+  }
+
+  public get canExportBankTransactions(): boolean {
+    return this.canExportSubtab('TRANSACTIONS_BANK');
+  }
+
+  public get canAccessCashDesk(): boolean {
+    return this.canAccessSubtab('TRANSACTIONS_CASH');
+  }
+
+  public get canEditCashDesk(): boolean {
+    return this.canEditSubtab('TRANSACTIONS_CASH');
+  }
+
+  public get canExportCashDesk(): boolean {
+    return this.canExportSubtab('TRANSACTIONS_CASH');
+  }
+
+  public get hasAnySubtabAccess(): boolean {
+    if (this.hasFinancesViewAll) return true;
+    return DEFAULT_FINANCES_PAGE_SECTIONS_ORDER.some((tab) => this.canAccessSubtab(tab));
   }
 
   public setYear(year: number, updateUrl: boolean = true): void {
@@ -279,48 +355,48 @@ export class FinancesStateService {
     }
   }
 
-  public canAccessSubtab(subtab: FinancesPageSection): boolean {
+  public canAccessSubtab(subtab: FinancesAccessScope): boolean {
     const user = this.appService.currentUser;
     if (!user) return false;
-    if (
-      user.isAdministrator ||
-      user.isManager ||
-      user.isAuditor ||
-      user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      user.hasPermission(AppPermission.FINANCES.VIEW) ||
-      user.hasPermission(AppPermission.FINANCES.MANAGE)
-    ) {
+    if (this.hasFinancesViewAll) {
       return true;
     }
 
-    const hasExportAccess = user.hasPermission(AppPermission.FINANCES.EXPORT);
     switch (subtab) {
       case 'SUMMARY':
-        return hasExportAccess || user.hasPermission(AppPermission.FINANCES.SUMMARY) || user.hasPermission(AppPermission.FINANCES.PARENT);
+        return user.hasPermission(AppPermission.FINANCES.SUMMARY);
       case 'BUDGET':
-        return hasExportAccess || user.hasPermission(AppPermission.FINANCES.BUDGET) || user.hasPermission(AppPermission.FINANCES.PARENT);
+        return user.hasPermission(AppPermission.FINANCES.BUDGET);
       case 'LINKS':
-        return user.hasPermission(AppPermission.FINANCES.LINKS) || user.hasPermission(AppPermission.FINANCES.PARENT);
+        return user.hasPermission(AppPermission.FINANCES.LINKS);
       case 'DOCUMENTS':
-        return hasExportAccess || user.hasPermission(AppPermission.FINANCES.DOCUMENTS) || user.hasPermission(AppPermission.FINANCES.PARENT);
+        return user.hasPermission(AppPermission.FINANCES.DOCUMENTS);
       case 'FISCAL':
-        return hasExportAccess || user.hasPermission(AppPermission.FINANCES.FISCAL) || user.hasPermission(AppPermission.FINANCES.PARENT);
+        return user.hasPermission(AppPermission.FINANCES.FISCAL);
       case 'TRANSACTIONS':
-        return hasExportAccess || user.hasPermission(AppPermission.FINANCES.TRANSACTIONS) || user.hasPermission(AppPermission.FINANCES.PARENT);
+        return (
+          user.hasPermission(AppPermission.FINANCES.TRANSACTIONS) ||
+          user.hasPermission(AppPermission.FINANCES.TRANSACTIONS_BANK) ||
+          user.hasPermission(AppPermission.FINANCES.TRANSACTIONS_CASH)
+        );
+      case 'TRANSACTIONS_BANK':
+        return user.hasPermission(AppPermission.FINANCES.TRANSACTIONS_BANK);
+      case 'TRANSACTIONS_CASH':
+        return user.hasPermission(AppPermission.FINANCES.TRANSACTIONS_CASH);
       case 'SECTIONS':
-        return hasExportAccess || user.hasPermission(AppPermission.FINANCES.SECTIONS) || user.hasPermission(AppPermission.FINANCES.PARENT);
+        return user.hasPermission(AppPermission.FINANCES.SECTIONS);
       case 'SUB_BUDGETS':
-        return hasExportAccess || user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) || user.hasPermission(AppPermission.FINANCES.PARENT);
+        return user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS);
       case 'GRANTS':
-        return hasExportAccess || user.hasPermission(AppPermission.FINANCES.GRANTS) || user.hasPermission(AppPermission.FINANCES.PARENT);
+        return user.hasPermission(AppPermission.FINANCES.GRANTS);
       case 'ADVANCES':
-        return hasExportAccess || user.hasPermission(AppPermission.FINANCES.ADVANCES) || user.hasPermission(AppPermission.FINANCES.PARENT);
+        return user.hasPermission(AppPermission.FINANCES.ADVANCES);
       case 'DELEGATIONS':
-        return hasExportAccess || user.hasPermission(AppPermission.FINANCES.DELEGATIONS) || user.hasPermission(AppPermission.FINANCES.PARENT);
+        return user.hasPermission(AppPermission.FINANCES.DELEGATIONS);
       case 'INTERNAL':
-        return hasExportAccess || user.hasPermission(AppPermission.FINANCES.INTERNAL) || user.hasPermission(AppPermission.FINANCES.PARENT);
+        return user.hasPermission(AppPermission.FINANCES.INTERNAL);
       case 'DEPOSITS':
-        return hasExportAccess || user.hasPermission(AppPermission.FINANCES.DEPOSITS) || user.hasPermission(AppPermission.FINANCES.PARENT);
+        return user.hasPermission(AppPermission.FINANCES.DEPOSITS);
       default:
         return false;
     }

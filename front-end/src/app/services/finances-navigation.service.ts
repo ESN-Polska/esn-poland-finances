@@ -374,6 +374,7 @@ export class FinancesNavigationService {
 
   public jumpToFilteredTransactions(
     filters: {
+      accountFilter?: 'BANK' | 'CASH' | 'ALL';
       currencyFilter?: 'ALL' | 'PLN' | 'EUR';
       settlementFilter?: 'ALL' | 'SETTLED' | 'UNSETTLED' | 'DISCREPANCY';
       flaggedOnly?: boolean;
@@ -385,6 +386,7 @@ export class FinancesNavigationService {
       year,
       resetFilters: true,
       filters: {
+        ...(filters.accountFilter ? { accountFilter: filters.accountFilter } : {}),
         currencyFilter: filters.currencyFilter || 'ALL',
         settlementFilter: filters.settlementFilter || 'ALL',
         flaggedOnly: Boolean(filters.flaggedOnly),

@@ -4,7 +4,7 @@ import { Storage } from '@ionic/storage-angular';
 import { BehaviorSubject, Observable } from 'rxjs';
 import { TranslateService } from '@ngx-translate/core';
 import { ActivatedRouteSnapshot, NavigationEnd, NavigationExtras, Router } from '@angular/router';
-import { ToastController } from '@ionic/angular';
+import { AlertController, ToastController } from '@ionic/angular';
 import { IDEAApiService } from '@idea-ionic/common';
 
 import { environment as env } from '@env';
@@ -22,6 +22,7 @@ import {
   CustomRole,
   AppPermission,
   DateFormatOption,
+  ExportPdfFooterMode,
   DEFAULT_MAX_FILE_UPLOAD_SIZE_MB,
   MAX_FILE_UPLOAD_SIZE_MB_MIN,
   MAX_FILE_UPLOAD_SIZE_MB_MAX
@@ -95,6 +96,7 @@ export class AppService {
     private translate: TranslateService,
     private titleService: Title,
     private router: Router,
+    private alertCtrl: AlertController,
     private toastCtrl: ToastController,
     private api: IDEAApiService,
     private configurationsService: ConfigurationsService,
@@ -1003,6 +1005,120 @@ export class AppService {
   public getBudgetOrganisation(lang?: string): string {
     const l = lang || this.currentLanguage;
     return this.configurations?.getBudgetOrganisation(l) || (l === 'pl' ? 'ESN Polska' : 'ESN Poland');
+  }
+
+  public getExportOrganisation(lang?: string): string {
+    const l = lang || this.currentLanguage;
+    return this.configurations?.getExportOrganisation(l) || '';
+  }
+
+  public getExportOrganisationWithNip(lang?: string): string {
+    const l = lang || this.currentLanguage;
+    return this.configurations?.getExportOrganisationWithNip(l) || '';
+  }
+
+  public getExportPdfFooterMode(): ExportPdfFooterMode {
+    return this.configurations?.getExportPdfFooterMode() || 'PAGE_NUMBERS';
+  }
+
+  public getExportFooterOrganisation(lang?: string): string {
+    const l = lang || this.currentLanguage;
+    return this.configurations?.getExportFooterOrganisation(l) || '';
+  }
+
+  public getMissingDocumentExportFields(lang?: string): Array<'NAME' | 'NIP'> {
+    const l = lang || this.currentLanguage;
+    if (!this.configurations?.getMissingDocumentExportFields) {
+      return ['NAME', 'NIP'];
+    }
+    return this.configurations.getMissingDocumentExportFields(l);
+  }
+
+  public isDocumentExportConfigured(lang?: string): boolean {
+    return this.getMissingDocumentExportFields(lang).length === 0;
+  }
+
+  /**
+   * Validates that required document export identity fields are set for `lang`,
+   * displaying a blocking IonAlert if anything is missing.
+   */
+  public async ensureDocumentExportConfigured(lang?: string): Promise<boolean> {
+    const targetLang = String(
+      (this.configurations?.forcedLanguage && this.configurations.forcedLanguage !== 'ALL'
+        ? this.configurations.forcedLanguage
+        : lang || this.currentLanguage) || 'pl'
+    )
+      .toLowerCase()
+      .startsWith('en')
+      ? 'en'
+      : 'pl';
+
+    const missing = this.getMissingDocumentExportFields(targetLang);
+    if (missing.length === 0) {
+      return true;
+    }
+
+    const isPl = (this.currentLanguage || 'pl').toLowerCase().startsWith('pl');
+    const langTag = targetLang.toUpperCase();
+    const missingLines: string[] = [];
+    if (missing.includes('NAME')) {
+      missingLines.push(
+        isPl
+          ? `• Nazwa organizacji na dokumentach (${langTag})`
+          : `• Organisation name on documents (${langTag})`
+      );
+    }
+    if (missing.includes('NIP')) {
+      missingLines.push(isPl ? '• NIP organizacji na dokumentach' : '• Organisation NIP on documents');
+    }
+
+    const canOpenSettings = Boolean(
+      this.currentUser &&
+        !this.currentUser.isAuditorOnly &&
+        (this.currentUser.isAdministrator || this.currentUser.hasPermission(AppPermission.CONFIGURATIONS.EXPORTS))
+    );
+
+    const intro = isPl
+      ? 'Nie można wygenerować eksportu, ponieważ nie uzupełniono wymaganych danych podmiotu na dokumentach.'
+      : 'Cannot generate this export because required organisation details for documents are not configured.';
+    const missingHeader = isPl ? 'Brakujące pola:' : 'Missing fields:';
+    const hint = canOpenSettings
+      ? (isPl
+          ? 'Uzupełnij brakujące pola w zakładce Konfiguracja → Eksporty → Dokumenty.'
+          : 'Configure these fields in Configuration → Exports → Documents.')
+      : (isPl
+          ? 'Skontaktuj się z administratorem, aby uzupełnić ustawienia w Konfiguracja → Eksporty → Dokumenty.'
+          : 'Please ask an administrator to fill in Configuration → Exports → Documents.');
+
+    const buttons: any[] = [];
+    if (canOpenSettings) {
+      buttons.push({
+        text: isPl ? 'Zamknij' : 'Close',
+        role: 'cancel'
+      });
+      buttons.push({
+        text: isPl ? 'Przejdź do ustawień' : 'Open settings',
+        handler: () => {
+          this.goTo(['/t/configurations'], {
+            queryParams: { section: 'EXPORTS', subtab: 'DOCUMENTS' }
+          });
+        }
+      });
+    } else {
+      buttons.push({
+        text: isPl ? 'Zamknij' : 'Close',
+        role: 'cancel'
+      });
+    }
+
+    const alert = await this.alertCtrl.create({
+      header: isPl ? 'Brak wymaganych ustawień eksportu' : 'Missing document export settings',
+      subHeader: isPl ? 'Generowanie dokumentu zostało wstrzymane' : 'Document export has been stopped',
+      message: `${intro}\n\n${missingHeader}\n${missingLines.join('\n')}\n\n${hint}`,
+      buttons
+    });
+    await alert.present();
+    return false;
   }
 
   private doesRoutePrefixMatchCurrentUrl(routePrefix?: string): boolean {

@@ -66,6 +66,7 @@ export interface TransactionsPageQuery {
   page?: number;
   pageSize?: number;
   search?: string;
+  accountType?: 'ALL' | 'BANK' | 'CASH';
   currency?: 'ALL' | 'PLN' | 'EUR';
   direction?: 'ALL' | 'INFLOW' | 'OUTFLOW';
   settlement?: 'ALL' | 'SETTLED' | 'UNSETTLED' | 'DISCREPANCY';
@@ -820,15 +821,19 @@ export class FinancesService {
 
   public async getTransactions(
     year: number,
-    options?: { forceRefresh?: boolean }
+    options?: { forceRefresh?: boolean; accountType?: 'ALL' | 'BANK' | 'CASH' }
   ): Promise<BankTransactionRecord[]> {
+    const accountType = options?.accountType || 'ALL';
     return this.fetchCachedList<BankTransactionRecord>({
       cache: 'txs',
-      key: `txs:full:${year}:all`,
+      key: `txs:full:${year}:${accountType.toLowerCase()}`,
       forceRefresh: options?.forceRefresh,
       loader: async () => {
         try {
-          const rawList: any[] = await this.api.getResource(['cashflow-transactions', year.toString()]);
+          const rawList: any[] = await this.api.getResource(
+            ['cashflow-transactions', year.toString()],
+            accountType !== 'ALL' ? { params: { accountType } } : undefined
+          );
           if (Array.isArray(rawList)) {
             return rawList.map((item) => new BankTransactionRecord(item));
           }
@@ -838,7 +843,7 @@ export class FinancesService {
 
         return this.loadAllPages<BankTransactionRecord>(async (page, pageSize) => {
           const raw = await this.api.getResource(['cashflow-transactions', year.toString()], {
-            params: { page, pageSize }
+            params: { page, pageSize, ...(accountType !== 'ALL' ? { accountType } : {}) }
           });
           const items = Array.isArray(raw?.items)
             ? raw.items.map((item: any) => new BankTransactionRecord(item))
@@ -855,6 +860,7 @@ export class FinancesService {
     const search = (query.search || '').trim();
     const params: Record<string, string | number | boolean> = {
       exportAll: '1',
+      accountType: query.accountType || 'ALL',
       currency: query.currency || 'ALL',
       direction: query.direction || 'ALL',
       settlement: query.settlement || 'ALL',
@@ -881,6 +887,7 @@ export class FinancesService {
     const page = query.page || 1;
     const pageSize = query.pageSize || 25;
     const search = (query.search || '').trim();
+    const accountType = query.accountType || 'ALL';
     const currency = query.currency || 'ALL';
     const direction = query.direction || 'ALL';
     const settlement = query.settlement || 'ALL';
@@ -894,6 +901,7 @@ export class FinancesService {
     const params: Record<string, string | number | boolean> = {
       page,
       pageSize,
+      accountType,
       currency,
       direction,
       settlement,
@@ -907,7 +915,7 @@ export class FinancesService {
     if (amountTo) params['amountTo'] = amountTo;
     if (query.targetId) params['targetId'] = query.targetId;
 
-    const cacheKey = `txs:page:${year}:${page}:${pageSize}:${currency}:${direction}:${settlement}:${flaggedOnly ? 1 : 0}:${dateFrom}:${dateTo}:${amountFrom}:${amountTo}:${sortOrder}:${search}`;
+    const cacheKey = `txs:page:${year}:${accountType}:${page}:${pageSize}:${currency}:${direction}:${settlement}:${flaggedOnly ? 1 : 0}:${dateFrom}:${dateTo}:${amountFrom}:${amountTo}:${sortOrder}:${search}`;
     return this.fetchCached<PaginatedResponse<BankTransactionRecord>>({
       cache: 'txs',
       key: cacheKey,
@@ -916,7 +924,7 @@ export class FinancesService {
       forceRefresh: options?.forceRefresh,
       clone: (res) => this.clonePaginatedResponse(res),
       resolveStoreKey: (res) =>
-        `txs:page:${year}:${res.page}:${res.pageSize}:${currency}:${direction}:${settlement}:${flaggedOnly ? 1 : 0}:${dateFrom}:${dateTo}:${amountFrom}:${amountTo}:${sortOrder}:${search}`,
+        `txs:page:${year}:${accountType}:${res.page}:${res.pageSize}:${currency}:${direction}:${settlement}:${flaggedOnly ? 1 : 0}:${dateFrom}:${dateTo}:${amountFrom}:${amountTo}:${sortOrder}:${search}`,
       loader: async () => {
         const raw = await this.api.getResource(['cashflow-transactions', year.toString()], { params });
         const items = Array.isArray(raw?.items)
@@ -946,6 +954,7 @@ export class FinancesService {
     const raw = await this.api.putResource('cashflow-transactions', { body: tx });
     const saved = new BankTransactionRecord(raw);
     const yr = saved.year || tx.year;
+    this.invalidateTransactionsCache(yr);
     this.invalidateReconciliationsCache(yr);
     this.invalidateAdjacentExecutionCaches(yr);
     return saved;
@@ -953,6 +962,7 @@ export class FinancesService {
 
   public async deleteTransaction(id: string, year?: number): Promise<void> {
     await this.api.deleteResource(['cashflow-transactions', id]);
+    this.invalidateTransactionsCache(year);
     this.invalidateReconciliationsCache(year);
     this.invalidateAdjacentExecutionCaches(year);
     this.entityDeleted$.next({ kind: 'TRANSACTION', id });
