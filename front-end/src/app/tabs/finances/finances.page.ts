@@ -578,4 +578,15 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
   canAccessSubtab(subtab: FinancesPageSection): boolean {
     return this.stateService.canAccessSubtab(subtab);
   }
+
+  getSubtabLabelKey(subtab: FinancesPageSection | string): string {
+    if (
+      String(subtab || '').toUpperCase() === 'TRANSACTIONS' &&
+      this.stateService.canAccessCashDesk &&
+      !this.stateService.canAccessBankTransactions
+    ) {
+      return 'FINANCES.PAGE_SECTIONS.CASH_DESK';
+    }
+    return `FINANCES.PAGE_SECTIONS.${subtab}`;
+  }
 }

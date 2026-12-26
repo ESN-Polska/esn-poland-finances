@@ -451,14 +451,18 @@
 
   .obGrid {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 12px;
 
-    @media (max-width: 900px) {
-      grid-template-columns: repeat(2, 1fr);
+    @media (max-width: 1120px) {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 
-    @media (max-width: 500px) {
+    @media (max-width: 680px) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    @media (max-width: 480px) {
       grid-template-columns: 1fr;
     }
 
@@ -507,6 +511,62 @@
         }
         .obColValue {
           color: var(--ion-color-primary, #00aeef);
+        }
+      }
+    }
+  }
+
+  .obBreakdownStrip {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 10px;
+
+    @media (max-width: 720px) {
+      grid-template-columns: 1fr;
+    }
+
+    .obBreakdownItem {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--ion-color-step-50, #f8fafc);
+      border: 1px solid var(--ion-color-step-150, #edf2f7);
+      border-radius: 8px;
+      padding: 9px 14px;
+
+      .obBreakdownText {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+
+        .obBreakdownTitle {
+          font-size: 0.78rem;
+          font-weight: 600;
+          color: var(--ion-color-step-700, #334155);
+        }
+
+        .obBreakdownSub {
+          font-size: 0.72rem;
+          color: var(--ion-color-step-500, #64748b);
+        }
+      }
+
+      .obBreakdownVal {
+        font-size: 0.96rem;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        color: var(--ion-color-step-800, #1e293b);
+
+        &.surplusVal {
+          color: var(--ion-color-primary, #00aeef);
+        }
+
+        &.surplusCurrentVal {
+          color: #219653;
         }
       }
     }
@@ -1929,6 +1989,30 @@ body.dark {
         border-color: rgba(0, 174, 239, 0.35);
         .obColLabel, .obColValue {
           color: #38bdf8;
+        }
+      }
+    }
+
+    .obBreakdownStrip .obBreakdownItem {
+      background: #252525;
+      border-color: rgba(255, 255, 255, 0.08);
+
+      .obBreakdownText {
+        .obBreakdownTitle {
+          color: #cbd5e1;
+        }
+        .obBreakdownSub {
+          color: #94a3b8;
+        }
+      }
+
+      .obBreakdownVal {
+        color: var(--ion-text-color, #f8fafc);
+        &.surplusVal {
+          color: #38bdf8;
+        }
+        &.surplusCurrentVal {
+          color: #4ade80;
         }
       }
     }

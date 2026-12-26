@@ -92,6 +92,9 @@
               <ion-icon [name]="isOutflow ? 'arrow-up-outline' : 'arrow-down-outline'"></ion-icon>
               {{ (isOutflow ? 'FINANCES.TRANSACTIONS.DIRECTION_OUTFLOW' : 'FINANCES.TRANSACTIONS.DIRECTION_INFLOW') | translate }}
             </span>
+            <span class="txDate" *ngIf="isCashTx && transaction.cashOperationNumber" style="font-family: monospace; font-weight: 700;">
+              {{ transaction.cashOperationNumber }}
+            </span>
             <span class="txDate">{{ transaction.bookingDate | appDate }}</span>
             <span
               class="statusBadge"
@@ -163,6 +166,12 @@
           <span>
             {{ 'FINANCES.TRANSACTIONS.OVERALLOCATED_WARNING' | translate:{ over: ((-remainingDelta) | financeNumber:{ currency: transaction.currency }) } }}
           </span>
+        </div>
+        <div *ngIf="canTransferWithCashDesk" style="margin-top: 8px;">
+          <ion-button fill="outline" size="small" color="primary" (click)="openTransferWithCashDeskModal()">
+            <ion-icon slot="start" name="cash-outline"></ion-icon>
+            {{ 'FINANCES.CASH_DESK.TRANSFER_WITH_CASH_BTN' | translate }}
+          </ion-button>
         </div>
       </div>
     </div>

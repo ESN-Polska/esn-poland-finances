@@ -14,11 +14,12 @@
     </div>
 
     <app-transaction-options-modal
+      *ngIf="desktopDrawerMode === 'OPTIONS'"
       workspace-drawer
       [embeddedMode]="true"
       [transaction]="desktopActiveTx!"
       [year]="stateService.activeYear"
-      [canEdit]="canEdit && !isArchived"
+      [canEdit]="canEditTx(desktopActiveTx) && !isArchived"
       [hasPrevTransaction]="hasPrevDesktopTx"
       [hasNextTransaction]="hasNextDesktopTx"
       (navigateTransaction)="onNavigateSiblingTransaction($event)"
@@ -26,9 +27,91 @@
       (flaggedTransaction)="onDesktopTxFlagChanged($event)"
       (closedPanel)="onDesktopPanelClosed($event)"
     ></app-transaction-options-modal>
+
+    <app-cash-entry-modal
+      *ngIf="desktopDrawerMode === 'CASH_ENTRY'"
+      workspace-drawer
+      [embeddedMode]="true"
+      [transaction]="desktopActiveTx"
+      [year]="desktopActiveTx?.year || stateService.activeYear"
+      [canEdit]="stateService.canEditCashDesk && !isArchived"
+      [canExport]="stateService.canExportCashDesk"
+      [hasPrevEntry]="hasPrevDesktopTx"
+      [hasNextEntry]="hasNextDesktopTx"
+      [allYearCashTransactions]="yearCashTransactions"
+      [openingCashBalancePln]="cashOpeningBalancePln"
+      (navigateEntry)="onNavigateSiblingTransaction($event)"
+      (savedEntry)="onDesktopTxSaved($event)"
+      (openLinksRequested)="onDesktopCashOpenLinks($event)"
+      (closedPanel)="onDesktopPanelClosed($event)"
+    ></app-cash-entry-modal>
   </app-finances-split-workspace>
 
   <ng-template #txMainContentTpl>
+    <!-- Account Switcher & Cash Desk Live Summary -->
+    <div class="accountSwitcherBar" *ngIf="showAccountSwitcher || isCashView">
+      <div class="accountModeTabs" *ngIf="showAccountSwitcher">
+        <button
+          type="button"
+          class="acctTabBtn"
+          [class.active]="effectiveAccountFilter === 'BANK'"
+          (click)="onAccountFilterChange('BANK')"
+        >
+          <svg
+            class="bankTabIcon"
+            viewBox="0 0 512 512"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="34"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <polygon points="256 64 64 176 448 176"></polygon>
+            <line x1="144" y1="224" x2="144" y2="368"></line>
+            <line x1="256" y1="224" x2="256" y2="368"></line>
+            <line x1="368" y1="224" x2="368" y2="368"></line>
+            <line x1="96" y1="368" x2="416" y2="368"></line>
+            <line x1="64" y1="432" x2="448" y2="432"></line>
+          </svg>
+          <span>{{ 'FINANCES.CASH_DESK.SWITCH_BANK' | translate }}</span>
+        </button>
+        <button
+          type="button"
+          class="acctTabBtn"
+          [class.active]="effectiveAccountFilter === 'CASH'"
+          (click)="onAccountFilterChange('CASH')"
+        >
+          <ion-icon name="cash-outline"></ion-icon>
+          <span>{{ 'FINANCES.CASH_DESK.SWITCH_CASH' | translate }}</span>
+        </button>
+        <button
+          type="button"
+          class="acctTabBtn"
+          [class.active]="effectiveAccountFilter === 'ALL'"
+          (click)="onAccountFilterChange('ALL')"
+        >
+          <ion-icon name="layers-outline"></ion-icon>
+          <span>{{ 'COMMON.ALL' | translate }}</span>
+        </button>
+      </div>
+
+      <div class="cashSummaryRibbon" *ngIf="isCashView && stateService.canAccessCashDesk">
+        <div class="cashBalStat">
+          <span class="statLbl">{{ 'FINANCES.CASH_DESK.OPENING_BALANCE' | translate }}</span>
+          <strong class="statVal">{{ cashOpeningBalancePln | financeNumber:{ currency: 'PLN' } }}</strong>
+        </div>
+        <div class="cashBalStat">
+          <span class="statLbl">{{ 'FINANCES.CASH_DESK.CURRENT_CASH_BALANCE' | translate }}</span>
+          <strong class="statVal" [class.positive]="cashEndingBalancePln >= 0">{{ cashEndingBalancePln | financeNumber:{ currency: 'PLN' } }}</strong>
+        </div>
+        <span class="pettyLimitAlert" *ngIf="exceedsPettyCashLimit">
+          <ion-icon name="warning-outline"></ion-icon>
+          {{ 'FINANCES.CASH_DESK.PETTY_LIMIT_BADGE' | translate:{ limit: (pettyCashLimitPln | financeNumber:{ currency: 'PLN' }) } }}
+        </span>
+      </div>
+    </div>
+
     <!-- Filters & Search Toolbar -->
     <div class="toolbarCard">
       <div class="toolbarTopRow">
@@ -63,7 +146,7 @@
 
         <div class="toolbarActions">
           <ion-button
-            *ngIf="stateService.canExport"
+            *ngIf="canExportCurrentView"
             fill="outline"
             color="medium"
             class="exportBtn"
@@ -74,7 +157,7 @@
             CSV
           </ion-button>
           <ion-button
-            *ngIf="stateService.canExport"
+            *ngIf="canExportCurrentView"
             fill="outline"
             color="medium"
             class="exportBtn"
@@ -86,7 +169,29 @@
           </ion-button>
 
           <ion-button
-            *ngIf="canEdit && !isArchived"
+            *ngIf="stateService.canExportCashDesk && isCashView"
+            fill="outline"
+            color="primary"
+            class="reportBtn"
+            (click)="openCashReportModal('REPORT')"
+          >
+            <ion-icon slot="start" name="clipboard-outline"></ion-icon>
+            {{ 'FINANCES.CASH_DESK.REPORTS_BTN' | translate }}
+          </ion-button>
+
+          <ion-button
+            *ngIf="stateService.canEditCashDesk && !isArchived && effectiveAccountFilter !== 'BANK'"
+            fill="solid"
+            color="primary"
+            class="importBtn"
+            (click)="openCashEntryModal()"
+          >
+            <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+            {{ 'FINANCES.CASH_DESK.ADD_ENTRY_BTN' | translate }}
+          </ion-button>
+
+          <ion-button
+            *ngIf="stateService.canEditBankTransactions && !isArchived && effectiveAccountFilter !== 'CASH'"
             fill="solid"
             color="primary"
             class="importBtn"
@@ -130,8 +235,8 @@
           </ion-select>
         </div>
 
-        <!-- Currency Filter -->
-        <div class="dropdownGroup">
+        <!-- Currency Filter (hidden in PLN-only Cash Desk view) -->
+        <div class="dropdownGroup" *ngIf="!isCashView">
           <span class="dropdownLabel">{{ 'COMMON.CURRENCY' | translate }}:</span>
           <ion-select
             interface="popover"
@@ -257,10 +362,11 @@
               <th class="colParty">{{ 'COMMON.SENDER_RECIPIENT' | translate }}</th>
               <th class="colTitle">{{ 'COMMON.OPERATION_TITLE' | translate }}</th>
               <th class="colAmount">{{ 'COMMON.AMOUNT' | translate }}</th>
-              <th class="colCurrency">{{ 'COMMON.CURRENCY' | translate }}</th>
+              <th class="colCurrency" *ngIf="!isCashView">{{ 'COMMON.CURRENCY' | translate }}</th>
+              <th class="colCashBalance" *ngIf="isCashView">{{ 'FINANCES.CASH_DESK.COL_BALANCE_AFTER' | translate }}</th>
               <th class="colCode">{{ 'COMMON.LINKED' | translate }}</th>
               <th class="colStatus">{{ 'COMMON.STATUS' | translate }}</th>
-              <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'COMMON.OPTIONS' | translate }}</th>
+              <th class="colActions" *ngIf="canEdit && !isArchived || (isCashView && stateService.canExportCashDesk)">{{ 'COMMON.OPTIONS' | translate }}</th>
             </tr>
           </thead>
           <tbody>
@@ -288,10 +394,11 @@
               <th class="colParty">{{ 'COMMON.SENDER_RECIPIENT' | translate }}</th>
               <th class="colTitle">{{ 'COMMON.OPERATION_TITLE' | translate }}</th>
               <th class="colAmount">{{ 'COMMON.AMOUNT' | translate }}</th>
-              <th class="colCurrency">{{ 'COMMON.CURRENCY' | translate }}</th>
+              <th class="colCurrency" *ngIf="!isCashView">{{ 'COMMON.CURRENCY' | translate }}</th>
+              <th class="colCashBalance" *ngIf="isCashView">{{ 'FINANCES.CASH_DESK.COL_BALANCE_AFTER' | translate }}</th>
               <th class="colCode">{{ 'COMMON.LINKED' | translate }}</th>
               <th class="colStatus">{{ 'COMMON.STATUS' | translate }}</th>
-              <th class="colActions" *ngIf="canEdit && !isArchived">{{ 'COMMON.OPTIONS' | translate }}</th>
+              <th class="colActions" *ngIf="canEdit && !isArchived || (isCashView && stateService.canExportCashDesk)">{{ 'COMMON.OPTIONS' | translate }}</th>
             </tr>
           </thead>
           <tbody>
@@ -309,18 +416,29 @@
 
               <!-- Date -->
               <td class="colDate">
+                <span class="kpKwBadge" *ngIf="isCashTx(tx)" [class.kp]="tx.amount >= 0" [class.kw]="tx.amount < 0">
+                  {{ getCashVoucherNum(tx) }}
+                </span>
                 <span class="mainDate">{{ tx.bookingDate | appDate }}</span>
                 <span class="subDate" *ngIf="tx.valueDate && tx.valueDate !== tx.bookingDate">{{ 'FINANCES.TRANSACTIONS.VALUE_DATE' | translate:{ date: (tx.valueDate | appDate) } }}</span>
               </td>
 
               <!-- Counterparty -->
               <td class="colParty">
-                <span class="partyName">{{ tx.counterparty || '-' }}</span>
+                <span class="partyName">{{ tx.partyName || tx.counterparty || '-' }}</span>
               </td>
 
               <!-- Title -->
               <td class="colTitle">
-                <span class="titleText">{{ tx.title }}</span>
+                <span class="titleText">
+                  {{ tx.transferTitle || tx.title }}
+                  <ion-icon
+                    *ngIf="isCashTx(tx) && tx.attachments?.length"
+                    name="attach-outline"
+                    class="cashAttIcon"
+                    [title]="'FINANCES.CASH_DESK.HAS_ATTACHMENTS' | translate"
+                  ></ion-icon>
+                </span>
                 <span class="txNotes" *ngIf="tx.notes">{{ tx.notes }}</span>
               </td>
 
@@ -329,8 +447,8 @@
                 {{ tx.amount | financeNumber:{ forceSign: true } }}
               </td>
 
-              <!-- Currency -->
-              <td class="colCurrency">
+              <!-- Currency (Bank/All views) -->
+              <td class="colCurrency" *ngIf="!isCashView">
                 <span
                   class="currencyBadge"
                   [class.pln]="(tx.currency || 'PLN') === 'PLN'"
@@ -338,6 +456,13 @@
                   [title]="tx.currency === 'EUR' && tx.exchangeRate ? ('1 EUR = ' + tx.exchangeRate + ' PLN (' + (tx.exchangeDate || '') + ')') : ''"
                 >
                   {{ tx.currency || 'PLN' }}
+                </span>
+              </td>
+
+              <!-- Running Cash Balance (Cash Desk view) -->
+              <td class="colCashBalance" *ngIf="isCashView">
+                <span class="cashBalanceCellVal" *ngIf="cashBalancesById[tx.id] !== undefined">
+                  {{ cashBalancesById[tx.id] | financeNumber:{ currency: 'PLN' } }}
                 </span>
               </td>
 
@@ -451,9 +576,10 @@
               </td>
 
               <!-- Actions -->
-              <td class="colActions" *ngIf="canEdit && !isArchived">
+              <td class="colActions" *ngIf="(canEdit && !isArchived) || (isCashView && stateService.canExportCashDesk)">
                 <div class="actionsRow" (click)="$event.stopPropagation()">
                   <button
+                    *ngIf="canEditTx(tx) && !isArchived"
                     type="button"
                     class="actionIconBtn flagBtn"
                     [class.flagged]="tx.isFlagged"
@@ -464,6 +590,25 @@
                     <ion-icon [name]="tx.isFlagged ? 'flag' : 'flag-outline'"></ion-icon>
                   </button>
                   <button
+                    *ngIf="isCashTx(tx) && stateService.canExportCashDesk"
+                    type="button"
+                    class="actionIconBtn"
+                    (click)="exportSingleCashVoucher(tx, $event)"
+                    [title]="'FINANCES.CASH_DESK.PRINT_VOUCHER_PDF' | translate"
+                  >
+                    <ion-icon name="document-text-outline"></ion-icon>
+                  </button>
+                  <button
+                    *ngIf="isCashTx(tx)"
+                    type="button"
+                    class="actionIconBtn"
+                    (click)="openTransactionOptionsModal(tx, { forceOptionsWorkbench: true })"
+                    [title]="'FINANCES.CASH_DESK.OPEN_LINKS_WORKBENCH' | translate"
+                  >
+                    <ion-icon name="link-outline"></ion-icon>
+                  </button>
+                  <button
+                    *ngIf="canEditTx(tx) && !isArchived"
                     type="button"
                     class="actionIconBtn"
                     (click)="openTransactionOptionsModal(tx)"
@@ -472,6 +617,7 @@
                     <ion-icon name="create-outline"></ion-icon>
                   </button>
                   <button
+                    *ngIf="canEditTx(tx) && !isArchived"
                     type="button"
                     class="actionIconBtn dangerBtn"
                     (click)="confirmDeleteTransaction(tx, $event)"
@@ -500,8 +646,16 @@
 
       <!-- Empty state -->
       <div class="emptyState" *ngIf="!initialLoading && transactions.length === 0">
-        <ion-icon [name]="hasActiveFilters ? 'search-outline' : 'receipt-outline'"></ion-icon>
-        <p *ngIf="!hasActiveFilters">{{ 'FINANCES.TRANSACTIONS.EMPTY_STATE' | translate:{ year: stateService.activeYear } }}</p>
+        <ion-icon [name]="hasActiveFilters ? 'search-outline' : (isCashView ? 'cash-outline' : 'receipt-outline')"></ion-icon>
+        <p *ngIf="!hasActiveFilters">
+          {{
+            (effectiveAccountFilter === 'CASH'
+              ? 'FINANCES.CASH_DESK.EMPTY_STATE'
+              : effectiveAccountFilter === 'ALL'
+              ? 'FINANCES.TRANSACTIONS.EMPTY_STATE_ALL'
+              : 'FINANCES.TRANSACTIONS.EMPTY_STATE') | translate:{ year: stateService.activeYear }
+          }}
+        </p>
         <p *ngIf="hasActiveFilters">{{ 'COMMON.NO_SEARCH_RESULTS' | translate }}</p>
       </div>
     </div>

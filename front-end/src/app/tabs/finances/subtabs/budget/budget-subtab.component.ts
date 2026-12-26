@@ -53,6 +53,8 @@ import {
 import {
   CurrentBankBalances,
   computeCurrentBankBalances,
+  computeSectionReservesBalance,
+  computeSectionReservesStartingBalance,
   computeUnbudgetedCashFlows,
   fetchNbpEurRateBeforeToday
 } from './budget-export.util';
@@ -577,7 +579,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         this.financesService.getTransactions(year, forceRefresh ? { forceRefresh: true } : undefined).catch(() => []),
         this.financesService.getDeposits(year, forceRefresh ? { forceRefresh: true } : undefined).catch(() => []),
         fetchNbpEurRateBeforeToday().catch(() => null),
-        this.financesService.getSections(year, { skipExecution: true }).catch(() => []),
+        this.financesService.getSections(year).catch(() => []),
         this.financesService.getMeetings(year, { skipExecution: true }).catch(() => [])
       ]);
       if (seq !== this.loadSeq) return;
@@ -798,6 +800,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
               eurExchangeDate: nbp?.date || '',
               termDepositsPln: 0,
               termDepositsStartingBalance: 0,
+              cashDeskPln: 0,
               totalOpeningBalance: 0
             },
         amendments: []
@@ -941,20 +944,37 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         this.budget.openingBalances.eurExchangeRate = rate;
         this.budget.openingBalances.eurExchangeDate = date;
         this.budget.openingBalances.bankEurInPln = bEurInPln;
-        this.budget.openingBalances.totalOpeningBalance =
-          (this.budget.openingBalances.bankPln || 0) + bEurInPln + (this.budget.openingBalances.termDepositsPln || 0);
       }
+      this.budget.openingBalances.totalOpeningBalance =
+        Math.round(
+          ((this.budget.openingBalances.bankPln || 0) +
+            bEurInPln +
+            (this.budget.openingBalances.termDepositsPln || 0) +
+            (this.budget.openingBalances.cashDeskPln || 0)) * 100
+        ) / 100;
     }
     this.recomputeCurrentBalances();
   }
 
   recomputeCurrentBalances(): void {
     if (this.budget) {
+      const yr = this.budget.year || this.stateService.activeYear;
+      const sectionReservesPln =
+        this.cachedSections.length > 0
+          ? computeSectionReservesBalance(yr, this.cachedSections)
+          : (this.budget.openingBalances?.sectionReservesStartingBalance ?? 0);
+      const sectionReservesOpeningPln =
+        this.cachedSections.length > 0
+          ? computeSectionReservesStartingBalance(yr, this.cachedSections)
+          : (this.budget.openingBalances?.sectionReservesStartingBalance ?? 0);
       this.currentBalances = computeCurrentBankBalances(
         this.budget,
         this.cachedTxs,
         this.cachedDeposits,
-        this.cachedCurrentNbpRate
+        this.cachedCurrentNbpRate,
+        undefined,
+        sectionReservesPln,
+        sectionReservesOpeningPln
       );
     } else {
       this.currentBalances = null;
@@ -962,14 +982,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   get canEdit(): boolean {
-    const user = this.app.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      user.hasPermission(AppPermission.FINANCES.PARENT)
-    );
+    return this.stateService.canEditSubtab('BUDGET');
   }
 
   get isArchived(): boolean {
@@ -3806,7 +3819,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   async openExportAmendmentDraftModal(): Promise<void> {
-    if (!this.budget || !this.stateService.canExport) return;
+    if (!this.budget || !(this.stateService.canExportSubtab('BUDGET') || this.stateService.canExportSubtab('LINKS'))) return;
     const modal = await this.modalCtrl.create({
       component: BudgetExportModalComponent,
       componentProps: {
@@ -3892,7 +3905,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   // ==========================================
 
   async openExportModal(): Promise<void> {
-    if (!this.budget || !this.stateService.canExport) return;
+    if (!this.budget || !(this.stateService.canExportSubtab('BUDGET') || this.stateService.canExportSubtab('LINKS'))) return;
     const modal = await this.modalCtrl.create({
       component: BudgetExportModalComponent,
       componentProps: {

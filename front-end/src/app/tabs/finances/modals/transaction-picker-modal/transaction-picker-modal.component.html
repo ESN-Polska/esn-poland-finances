@@ -191,6 +191,10 @@
               {{ 'FINANCES.TRANSACTIONS.BADGE_CURRENCY_MISMATCH' | translate:{ target: documentCurrency || 'PLN', tx: tx.currency || 'PLN' } }}
             </span>
 
+            <span class="yearPill" *ngIf="isCashTx(tx) && tx.cashOperationNumber">
+              {{ tx.cashOperationNumber }}
+            </span>
+
             <span class="yearPill" *ngIf="year && tx.year !== year">
               {{ tx.year }}
             </span>

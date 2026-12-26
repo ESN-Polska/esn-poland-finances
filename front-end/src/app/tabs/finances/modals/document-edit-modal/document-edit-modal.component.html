@@ -812,6 +812,17 @@
             <ion-icon slot="start" name="search-outline"></ion-icon>
             {{ 'FINANCES.DOCUMENTS.SELECT_AND_LINK_TX_BTN' | translate }}
           </ion-button>
+          <ion-button
+            *ngIf="canCreateCashPaymentForDoc"
+            type="button"
+            fill="outline"
+            color="medium"
+            class="openTxPickerBtn"
+            (click)="openCashPaymentModal()"
+          >
+            <ion-icon slot="start" name="cash-outline"></ion-icon>
+            {{ 'FINANCES.CASH_DESK.PAID_BY_CASH_BTN' | translate }}
+          </ion-button>
         </div>
 
         <!-- Auto-Match Suggested Bank Transactions -->

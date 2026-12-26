@@ -75,11 +75,12 @@ const OCR_FIELD_META: Record<OcrFieldKey, { labelKey: string; kind: OcrTargetFie
   newChargeAmount: { labelKey: 'COMMON.AMOUNT', kind: 'amount' }
 };
 import { FinancesService } from '../../../../services/finances.service';
-import { computeAvailableYears } from '../../../../services/finances-state.service';
+import { computeAvailableYears, FinancesStateService } from '../../../../services/finances-state.service';
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { AppService } from '../../../../app.service';
 import { MediaService } from '../../../../common/media.service';
 import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
+import { CashEntryModalComponent } from '../cash-entry-modal/cash-entry-modal.component';
 import { CompensationModalComponent } from '../compensation-modal/compensation-modal.component';
 import { openDocumentScannerModal } from '../document-scanner-modal/document-scanner.helper';
 import { fetchNbpRateBeforeDate } from '../../utils/nbp-currency.util';
@@ -117,6 +118,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
   private financesService = inject(FinancesService);
+  public stateService = inject(FinancesStateService);
   private inboxQueueService = inject(DocumentInboxQueueService);
   private navService = inject(FinancesNavigationService);
   public app = inject(AppService);
@@ -1891,6 +1893,64 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
     this.cachedSuggestionsKey = cacheKey;
     this.cachedSuggestions = sliced;
     return sliced;
+  }
+
+  public get canCreateCashPaymentForDoc(): boolean {
+    return Boolean(
+      this.canEdit &&
+        !this.isNew &&
+        this.document?.id &&
+        this.stateService.canEditCashDesk &&
+        (this.currency || 'PLN').toUpperCase() === 'PLN' &&
+        !this.isFullySettledByCompensation
+    );
+  }
+
+  public async openCashPaymentModal(): Promise<void> {
+    if (!this.canCreateCashPaymentForDoc || !this.document?.id) return;
+    const isNegativeDoc = (this.grossAmount || 0) < -0.005;
+    const direction =
+      this.docType === 'REVENUE'
+        ? isNegativeDoc
+          ? 'OUTFLOW'
+          : 'INFLOW'
+        : isNegativeDoc
+        ? 'INFLOW'
+        : 'OUTFLOW';
+    const remaining = Math.max(0.01, Math.round((Number(this.remainingBankPayableAmount) || Math.abs(this.grossAmount) || 0) * 100) / 100);
+    const partyLabel = (this.docType === 'REVENUE' ? (this.issuedTo || this.issuedBy) : this.issuedBy).trim();
+    const docYear = Number(this.year || this.document.year || new Date().getFullYear());
+
+    const modal = await this.modalCtrl.create({
+      component: CashEntryModalComponent,
+      componentProps: {
+        year: docYear,
+        canEdit: this.stateService.canEditCashDesk,
+        canExport: this.stateService.canExportCashDesk,
+        prefillDirection: direction,
+        prefillAmount: remaining,
+        prefillDate: (this.issuedOn || '').substring(0, 10) || undefined,
+        prefillPartyName: partyLabel,
+        prefillTransferTitle: this.invoiceNumber.trim() || partyLabel,
+        prefillSettlement: {
+          settlementId: `stl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          targetType: 'DOCUMENT',
+          targetId: this.document.id,
+          targetLabel: this.invoiceNumber.trim() || this.document.id,
+          allocatedAmount: remaining,
+          targetAllocatedAmount: remaining,
+          targetCurrency: 'PLN'
+        }
+      },
+      cssClass: 'modal-large'
+    });
+    await modal.present();
+    const { data, role } = await modal.onWillDismiss();
+    if (role === 'saved' && data?.savedTransaction) {
+      this.hasExternalChanges = true;
+      this.addLinkedTransactionRecord(data.savedTransaction);
+      this.availableTransactions = await this.financesService.getTransactions(docYear, { forceRefresh: true }).catch(() => this.availableTransactions);
+    }
   }
 
   public async openTransactionPickerModal(): Promise<void> {

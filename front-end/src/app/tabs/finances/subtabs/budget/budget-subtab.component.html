@@ -265,7 +265,7 @@
               {{ 'FINANCES.BUDGET.EXIT_AMENDMENT_BTN' | translate }}
             </ion-button>
 
-            <ion-button *ngIf="stateService.canExport" fill="outline" color="primary" size="small" (click)="openExportAmendmentDraftModal()">
+            <ion-button *ngIf="stateService.canExportSubtab('BUDGET') || stateService.canExportSubtab('LINKS')" fill="outline" color="primary" size="small" (click)="openExportAmendmentDraftModal()">
               <ion-icon slot="start" name="download-outline"></ion-icon>
               {{ 'FINANCES.BUDGET.EXPORT_AMENDMENT_DRAFT_BTN' | translate }}
             </ion-button>
@@ -415,7 +415,7 @@
           fill="solid"
           color="primary"
           class="actionBtn exportBtn"
-          *ngIf="!isAmending && stateService.canExport"
+          *ngIf="!isAmending && (stateService.canExportSubtab('BUDGET') || stateService.canExportSubtab('LINKS'))"
           (click)="openExportModal()"
         >
           <ion-icon slot="start" name="download-outline"></ion-icon>
@@ -507,6 +507,10 @@
               <span class="obSummaryLbl">{{ 'FINANCES.BUDGET.CURRENT_TOTAL_FUNDS' | translate }}:</span>
               <strong>{{ currentBalances.totalFunds | financeNumber:{ currency: 'PLN' } }}</strong>
             </span>
+            <span class="obSummaryChip" *ngIf="currentBalances && currentBalances.operatingSurplusCurrentPln !== undefined">
+              <span class="obSummaryLbl">{{ 'FINANCES.BUDGET.OPERATING_SURPLUS_SHORT' | translate }}:</span>
+              <strong>{{ currentBalances.operatingSurplusCurrentPln | financeNumber:{ currency: 'PLN' } }}</strong>
+            </span>
           </div>
         </div>
         <div class="obActions" (click)="$event.stopPropagation()">
@@ -546,9 +550,30 @@
           <span class="obColLabel">{{ 'COMMON.TERM_DEPOSITS' | translate }}</span>
           <span class="obColValue">{{ budget.openingBalances.termDepositsPln | financeNumber:{ currency: 'PLN' } }}</span>
         </div>
+        <div class="obCol">
+          <span class="obColLabel">{{ 'COMMON.CASH_DESK_PLN' | translate }}</span>
+          <span class="obColValue">{{ (budget.openingBalances.cashDeskPln || 0) | financeNumber:{ currency: 'PLN' } }}</span>
+        </div>
         <div class="obCol totalCol">
           <span class="obColLabel">{{ 'FINANCES.BUDGET.OPENING_BALANCE' | translate }}</span>
           <span class="obColValue">{{ budget.openingBalances.totalOpeningBalance | financeNumber:{ currency: 'PLN' } }}</span>
+        </div>
+      </div>
+
+      <div class="obBreakdownStrip">
+        <div class="obBreakdownItem">
+          <div class="obBreakdownText">
+            <span class="obBreakdownTitle">{{ 'FINANCES.BUDGET.SECTION_RESERVES_OPENING_LABEL' | translate }}</span>
+            <span class="obBreakdownSub">{{ 'FINANCES.BUDGET.SECTION_RESERVES_OPENING_HINT' | translate }}</span>
+          </div>
+          <span class="obBreakdownVal">{{ (currentBalances?.sectionReservesOpeningPln ?? budget.openingBalances.sectionReservesStartingBalance ?? 0) | financeNumber:{ currency: 'PLN' } }}</span>
+        </div>
+        <div class="obBreakdownItem surplusItem">
+          <div class="obBreakdownText">
+            <span class="obBreakdownTitle">{{ 'FINANCES.BUDGET.OPERATING_SURPLUS_OPENING_LABEL' | translate }}</span>
+            <span class="obBreakdownSub">{{ 'FINANCES.BUDGET.OPERATING_SURPLUS_FORMULA_HINT' | translate }}</span>
+          </div>
+          <span class="obBreakdownVal surplusVal">{{ (currentBalances?.operatingSurplusOpeningPln ?? ((budget.openingBalances.totalOpeningBalance || 0) - (budget.openingBalances.sectionReservesStartingBalance || 0))) | financeNumber:{ currency: 'PLN' } }}</span>
         </div>
       </div>
 
@@ -585,9 +610,30 @@
             <span class="obColLabel">{{ 'COMMON.TERM_DEPOSITS' | translate }}</span>
             <span class="obColValue">{{ currentBalances.termDepositsPln | financeNumber:{ currency: 'PLN' } }}</span>
           </div>
+          <div class="obCol">
+            <span class="obColLabel">{{ 'COMMON.CASH_DESK_PLN' | translate }}</span>
+            <span class="obColValue">{{ (currentBalances.cashDeskPln || 0) | financeNumber:{ currency: 'PLN' } }}</span>
+          </div>
           <div class="obCol totalCol currentTotalCol">
             <span class="obColLabel">{{ 'FINANCES.BUDGET.CURRENT_TOTAL_FUNDS' | translate }}</span>
             <span class="obColValue">{{ currentBalances.totalFunds | financeNumber:{ currency: 'PLN' } }}</span>
+          </div>
+        </div>
+
+        <div class="obBreakdownStrip">
+          <div class="obBreakdownItem">
+            <div class="obBreakdownText">
+              <span class="obBreakdownTitle">{{ 'FINANCES.BUDGET.SECTION_RESERVES_CURRENT_LABEL' | translate }}</span>
+              <span class="obBreakdownSub">{{ 'FINANCES.BUDGET.SECTION_RESERVES_CURRENT_HINT' | translate }}</span>
+            </div>
+            <span class="obBreakdownVal">{{ (currentBalances.sectionReservesPln ?? 0) | financeNumber:{ currency: 'PLN' } }}</span>
+          </div>
+          <div class="obBreakdownItem surplusCurrentItem">
+            <div class="obBreakdownText">
+              <span class="obBreakdownTitle">{{ 'FINANCES.BUDGET.OPERATING_SURPLUS_CURRENT_LABEL' | translate }}</span>
+              <span class="obBreakdownSub">{{ 'FINANCES.BUDGET.OPERATING_SURPLUS_FORMULA_HINT' | translate }}</span>
+            </div>
+            <span class="obBreakdownVal surplusCurrentVal">{{ (currentBalances.operatingSurplusCurrentPln ?? 0) | financeNumber:{ currency: 'PLN' } }}</span>
           </div>
         </div>
       </div>

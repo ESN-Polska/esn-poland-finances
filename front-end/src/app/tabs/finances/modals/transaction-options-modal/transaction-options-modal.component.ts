@@ -7,15 +7,18 @@ import {
   TransactionSettlement,
   DirectCodeSplitItem,
   TransactionSettlementTargetType,
-  getRemainingUnallocatedTransactionAmount
+  getRemainingUnallocatedTransactionAmount,
+  isCashTransaction
 } from '@models/cashflow-transaction.model';
 import { DocumentRecord } from '@models/accounting-document.model';
 import { FiscalMonthlyReport } from '@models/fiscal-report.model';
 import { AdvanceRecord, DelegationRecord } from '@models/subledgers.model';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import { FinancesService } from '../../../../services/finances.service';
+import { FinancesStateService } from '../../../../services/finances-state.service';
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { AppService } from '../../../../app.service';
+import { CashEntryModalComponent } from '../cash-entry-modal/cash-entry-modal.component';
 import { fetchNbpRateBeforeDate } from '../../utils/nbp-currency.util';
 import {
   doesPartyNameMatch,
@@ -102,6 +105,7 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
   private loadingCtrl = inject(LoadingController);
   private alertCtrl = inject(AlertController);
   private financesService = inject(FinancesService);
+  public stateService = inject(FinancesStateService);
   private navService = inject(FinancesNavigationService);
   public app = inject(AppService);
   private translate = inject(TranslateService);
@@ -1415,6 +1419,75 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
       return false;
     } finally {
       this.isSaving = false;
+    }
+  }
+
+  public get isCashTx(): boolean {
+    return isCashTransaction(this.transaction);
+  }
+
+  public get canTransferWithCashDesk(): boolean {
+    return Boolean(
+      this.canEdit &&
+        !this.isCashTx &&
+        this.stateService.canEditCashDesk &&
+        (this.transaction?.currency || 'PLN').toUpperCase() === 'PLN' &&
+        this.remainingDelta > 0.01
+    );
+  }
+
+  public async openTransferWithCashDeskModal(): Promise<void> {
+    if (!this.canTransferWithCashDesk || !this.transaction?.id) return;
+    const txYear = Number(this.transaction.year || this.year || new Date().getFullYear());
+    const amountPln = Math.max(0.01, Math.round(this.remainingDelta * 100) / 100);
+    // Bank outflow (ATM withdrawal) becomes KP cash inflow; bank inflow (cash deposit) becomes KW cash outflow.
+    const cashDirection = this.isOutflow ? 'INFLOW' : 'OUTFLOW';
+    const rawDate = (this.transaction.bookingDate || this.transaction.operationDate || '').substring(0, 10);
+    const defaultTitle = cashDirection === 'INFLOW'
+      ? this.translate.instant('FINANCES.CASH_DESK.PAIR_ATM_WITHDRAWAL_TITLE')
+      : this.translate.instant('FINANCES.CASH_DESK.PAIR_BANK_DEPOSIT_TITLE');
+
+    const modal = await this.modalCtrl.create({
+      component: CashEntryModalComponent,
+      componentProps: {
+        year: txYear,
+        canEdit: this.stateService.canEditCashDesk,
+        canExport: this.stateService.canExportCashDesk,
+        prefillDirection: cashDirection,
+        prefillAmount: amountPln,
+        prefillDate: rawDate || undefined,
+        prefillPartyName: this.transaction.partyName || 'Bank / Kasa gotówkowa',
+        prefillTransferTitle: this.transaction.transferTitle || defaultTitle,
+        prefillSettlement: {
+          settlementId: `stl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          targetType: 'BANK_TRANSACTION',
+          targetId: this.transaction.id,
+          targetLabel: [rawDate, this.transaction.partyName || this.transaction.transferTitle].filter(Boolean).join(' • '),
+          allocatedAmount: amountPln,
+          targetAllocatedAmount: amountPln,
+          targetCurrency: 'PLN'
+        }
+      },
+      cssClass: 'modal-large'
+    });
+    await modal.present();
+    const { data, role } = await modal.onWillDismiss();
+    if (role === 'saved' && data?.savedTransaction) {
+      const savedCash: BankTransactionRecord = data.savedTransaction;
+      this.settlements = [
+        ...this.settlements,
+        {
+          settlementId: `stl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          targetType: 'BANK_TRANSACTION',
+          targetId: savedCash.id,
+          targetLabel: [savedCash.cashOperationNumber, savedCash.transferTitle].filter(Boolean).join(' • '),
+          allocatedAmount: amountPln,
+          targetAllocatedAmount: amountPln,
+          targetCurrency: 'PLN'
+        }
+      ];
+      this.hasExternalChanges = true;
+      await this.save();
     }
   }
 
