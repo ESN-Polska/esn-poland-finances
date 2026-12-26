@@ -1037,3 +1037,102 @@ test('predefined position and funding presets: matching, localization, validatio
     env.restore();
   }
 });
+
+test('Document export defaults, strict empty preservation, NIP checksum validation & CONFIGURATIONS.EXPORTS RBAC', async () => {
+  // 1. Defaults on legacy DB record without new fields
+  const legacyCfg = new Configurations({ PK: '1', administratorsIds: ['admin-1'] });
+  assert.equal(legacyCfg.getExportOrganisation('pl'), 'Związek stowarzyszeń ESN Polska');
+  assert.equal(legacyCfg.getExportOrganisation('en'), 'ESN Poland Federation');
+  assert.equal(legacyCfg.exportOrganisationNip, '1182229216');
+  assert.equal(legacyCfg.getExportPdfFooterMode(), 'PAGE_NUMBERS');
+  assert.equal(legacyCfg.getExportFooterOrganisation('pl'), 'ESN Polska');
+  assert.equal(legacyCfg.getExportFooterOrganisation('en'), 'ESN Poland');
+  assert.equal(legacyCfg.getExportOrganisationWithNip('pl'), 'Związek stowarzyszeń ESN Polska (NIP: 118-222-92-16)');
+  assert.deepEqual(legacyCfg.validate(), []);
+
+  // 2. Intentionally cleared strings stay empty (no fallback across PL<->EN, appOrganisation, or budgetOrganisationName)
+  const clearedCfg = new Configurations({
+    PK: '1',
+    administratorsIds: ['admin-1'],
+    appOrganisation: { pl: 'App Org PL', en: 'App Org EN' },
+    financesConfig: { budgetOrganisationName: { pl: 'Budzet Org PL', en: 'Budget Org EN' } },
+    exportOrganisationName: { pl: 'Moja PL', en: '' },
+    exportOrganisationNip: '',
+    exportPdfFooterMode: 'ORGANISATION_NAME',
+    exportFooterOrganisationName: { pl: '', en: 'Footer EN' }
+  });
+  assert.equal(clearedCfg.getExportOrganisation('pl'), 'Moja PL');
+  assert.equal(clearedCfg.getExportOrganisation('en'), '');
+  assert.equal(clearedCfg.exportOrganisationNip, '');
+  assert.equal(clearedCfg.getExportPdfFooterMode(), 'ORGANISATION_NAME');
+  assert.equal(clearedCfg.getExportFooterOrganisation('pl'), '');
+  assert.equal(clearedCfg.getExportFooterOrganisation('en'), 'Footer EN');
+  assert.deepEqual(clearedCfg.getMissingDocumentExportFields('pl'), ['NIP']);
+  assert.deepEqual(clearedCfg.getMissingDocumentExportFields('en'), ['NAME', 'NIP']);
+  assert.equal(clearedCfg.getExportOrganisationWithNip('pl'), '');
+  assert.deepEqual(clearedCfg.validate(), []);
+
+  // 3. Invalid non-empty NIP fails validation
+  const badNipCfg = new Configurations({ PK: '1', administratorsIds: ['admin-1'], exportOrganisationNip: '1182229219' });
+  assert.ok(badNipCfg.validate().includes('exportOrganisationNip'));
+
+  // 4. Handler RBAC: user with ONLY CONFIGURATIONS.EXPORTS can edit export fields & organisationLogoURL, cannot edit OPTIONS/FINANCES
+  const env = createMockAwsEnvironment();
+  try {
+    seedStandardConfigs(env, {
+      customRoles: [
+        {
+          id: 'role_exports_only',
+          name: 'Exports Editor',
+          userIds: ['exports-user'],
+          permissions: [AppPermission.CONFIGURATIONS.EXPORTS]
+        }
+      ]
+    });
+
+    const getRes = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({ method: 'GET', path: '/configurations', user: { userId: 'exports-user' } })
+    );
+    assert.equal(getRes.statusCode, 200);
+
+    const validPut = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/configurations',
+        user: { userId: 'exports-user' },
+        body: {
+          ...getRes.body,
+          exportOrganisationName: { pl: 'Nowa Nazwa PL', en: '' },
+          exportOrganisationNip: '525-241-23-48',
+          exportPdfFooterMode: 'ORGANISATION_NAME',
+          exportFooterOrganisationName: { pl: '', en: 'ESN Footer' },
+          organisationLogoURL: 'https://cdn.example.com/images/dev/new-logo.png'
+        }
+      })
+    );
+    assert.equal(validPut.statusCode, 200);
+    assert.equal(validPut.body.exportOrganisationNip, '5252412348');
+    assert.equal(validPut.body.exportPdfFooterMode, 'ORGANISATION_NAME');
+    assert.deepEqual(validPut.body.exportFooterOrganisationName, { pl: '', en: 'ESN Footer' });
+    assert.equal(validPut.body.organisationLogoURL, 'https://cdn.example.com/images/dev/new-logo.png');
+
+    // Trying to edit appOrganisation (OPTIONS) with EXPORTS-only permission -> 403
+    const forbiddenPut = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/configurations',
+        user: { userId: 'exports-user' },
+        body: {
+          ...validPut.body,
+          appOrganisation: { pl: 'Hacked App Org', en: 'Hacked App Org' }
+        }
+      })
+    );
+    assert.equal(forbiddenPut.statusCode, 403);
+  } finally {
+    env.restore();
+  }
+});

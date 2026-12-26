@@ -39,8 +39,10 @@ import {
 } from '../services/attachmentCleanup';
 import {
   assertFinancesWriteAccess,
+  canAccessFinancesSubtab,
   getAuthenticatedUser,
   getNormalizedHttpMethod,
+  hasFinancesViewAllAccess,
   hasFinancesWriteAccess,
   loadConfigurationsAndApplyPermissions
 } from '../services/controllerAuth';
@@ -87,14 +89,8 @@ class AccountingDocumentsRC extends ResourceController {
     const isReadMethod = httpMethod === 'GET';
 
     const canViewFullDocs =
-      this.user.isAdministrator ||
-      this.user.isManager ||
-      this.user.isAuditor ||
-      this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
-      this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
-      (isReadMethod && this.user.hasPermission(AppPermission.FINANCES.EXPORT)) ||
+      hasFinancesViewAllAccess(this.user) ||
+      canAccessFinancesSubtab(this.user, 'DOCUMENTS') ||
       this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
       this.user.hasPermission(AppPermission.FINANCES.LINKS) ||
       this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
@@ -113,6 +109,7 @@ class AccountingDocumentsRC extends ResourceController {
 
     if (!isReadMethod) {
       assertFinancesWriteAccess(this.user, {
+        scope: 'DOCUMENTS',
         onStatusCode: status => {
           this.returnStatusCode = status;
         }
@@ -122,16 +119,7 @@ class AccountingDocumentsRC extends ResourceController {
 
   private hasFullDocumentView(): boolean {
     if (!this.user) return false;
-    return (
-      this.user.isAdministrator ||
-      this.user.isManager ||
-      this.user.isAuditor ||
-      this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
-      this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
-      this.user.hasPermission(AppPermission.FINANCES.EXPORT)
-    );
+    return hasFinancesViewAllAccess(this.user) || canAccessFinancesSubtab(this.user, 'DOCUMENTS');
   }
 
   private canViewDocumentRecord(doc: DocumentRecord): boolean {
@@ -228,17 +216,15 @@ class AccountingDocumentsRC extends ResourceController {
       records = records.filter((d) => this.canViewDocumentRecord(d));
     }
 
-    const canExportFinances =
-      Boolean(
-        this.user?.isAdministrator ||
-          this.user?.isManager ||
-          this.user?.isAuditor ||
-          this.user?.hasPermission(AppPermission.FINANCES.PARENT) ||
-          this.user?.hasPermission(AppPermission.FINANCES.MANAGE) ||
-          this.user?.hasPermission(AppPermission.FINANCES.EXPORT)
-      );
+    const hasExportCapability = Boolean(
+      this.user?.isAdministrator ||
+        this.user?.isManager ||
+        this.user?.isAuditor ||
+        this.user?.hasPermission(AppPermission.FINANCES.PARENT) ||
+        this.user?.hasPermission(AppPermission.FINANCES.EXPORT)
+    );
 
-    if (exportAll && !canExportFinances) {
+    if (exportAll && !hasExportCapability) {
       this.returnStatusCode = 403;
       throw new HandledError('Forbidden - FINANCES.EXPORT permission required');
     }

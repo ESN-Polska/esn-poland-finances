@@ -1,5 +1,6 @@
 import { DynamoDB, HandledError, ResourceController } from 'idea-aws';
 import { AnnualBudget } from '../models/annual-budget.model';
+import { BankTransactionRecord, validateCashDeskLedgerInvariants } from '../models/cashflow-transaction.model';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { invalidateBudgetExecutionCache, loadOrComputeLiveBudgetExecution } from '../services/budgetExecutionCache';
@@ -8,9 +9,13 @@ import { assertYearOpenForMutation } from '../services/closedYearGuard';
 import { applyCodeRenamesToBudgetRecord, cascadeYearCodeRenames, CodeRenamePair } from '../services/codeRenameCascade';
 import { escapeCsvCell } from '../utils/csv';
 import {
+  canAccessFinancesSubtab,
+  canEditFinancesSubtab,
+  canExportFinancesSubtab,
   getAuthenticatedUser,
   getNormalizedHttpMethod,
   hasAnyFinancesReadPermission,
+  hasFinancesViewAllAccess,
   hasFinancesWriteAccess,
   loadConfigurationsAndApplyPermissions
 } from '../services/controllerAuth';
@@ -60,19 +65,15 @@ class BudgetsRC extends ResourceController {
     const skipExecutionRaw = String((this.queryParams as any)?.skipExecution || '').toLowerCase();
     const isSkipExecutionRead = isReadMethod && (skipExecutionRaw === '1' || skipExecutionRaw === 'true');
     const isBudgetListRead = isReadMethod && !(this.pathParameters as any)?.year;
+    const isOpeningBalancesOnly = Boolean((this.body as any)?.openingBalancesOnly);
 
     const canView =
-      this.user.isAdministrator ||
-      this.user.isManager ||
-      this.user.isAuditor ||
-      this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
-      this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
-      this.user.hasPermission(AppPermission.FINANCES.LINKS) ||
-      this.user.hasPermission(AppPermission.FINANCES.EXPORT) ||
+      hasFinancesViewAllAccess(this.user) ||
+      canAccessFinancesSubtab(this.user, 'BUDGET') ||
+      canAccessFinancesSubtab(this.user, 'LINKS') ||
       this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
-      ((isSkipExecutionRead || isBudgetListRead) && hasAnyFinancesReadPermission(this.user));
+      ((isSkipExecutionRead || isBudgetListRead) && hasAnyFinancesReadPermission(this.user)) ||
+      (!isReadMethod && isOpeningBalancesOnly && this.hasFinancesManageAccess());
 
     if (!canView) {
       this.returnStatusCode = 403;
@@ -81,12 +82,8 @@ class BudgetsRC extends ResourceController {
 
     if (isExportPost) {
       const canExport =
-        this.user.isAdministrator ||
-        this.user.isManager ||
-        this.user.isAuditor ||
-        this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
-        this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-        this.user.hasPermission(AppPermission.FINANCES.EXPORT);
+        canExportFinancesSubtab(this.user, 'BUDGET') ||
+        canExportFinancesSubtab(this.user, 'LINKS');
       if (!canExport) {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden - export permission required');
@@ -99,7 +96,13 @@ class BudgetsRC extends ResourceController {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden - auditor accounts cannot modify budgets');
       }
-      if (!hasFinancesWriteAccess(this.user)) {
+      const isOpeningBalancesOnly = Boolean((this.body as any)?.openingBalancesOnly);
+      if (isOpeningBalancesOnly) {
+        if (!this.hasFinancesManageAccess()) {
+          this.returnStatusCode = 403;
+          throw new HandledError('Forbidden - FINANCES.MANAGE permission is required to modify opening balances');
+        }
+      } else if (!canEditFinancesSubtab(this.user, 'BUDGET') && !canEditFinancesSubtab(this.user, 'LINKS')) {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden - write access required to modify budget');
       }
@@ -107,7 +110,7 @@ class BudgetsRC extends ResourceController {
   }
 
   private hasFullBudgetWriteAccess(): boolean {
-    return hasFinancesWriteAccess(this.user);
+    return canEditFinancesSubtab(this.user, 'BUDGET') || canEditFinancesSubtab(this.user, 'LINKS');
   }
 
   private hasFinancesManageAccess(): boolean {
@@ -353,6 +356,28 @@ class BudgetsRC extends ResourceController {
     budget.year = year;
     budget.updatedAt = new Date().toISOString();
     budget.updatedBy = this.user?.userId || '';
+
+    const prevCashDeskPln = Math.round((Number(existing?.openingBalances?.cashDeskPln) || 0) * 100) / 100;
+    const nextCashDeskPln = Math.round((Number(budget.openingBalances?.cashDeskPln) || 0) * 100) / 100;
+    if (Math.abs(nextCashDeskPln - prevCashDeskPln) > 0.005 || nextCashDeskPln < -0.005) {
+      const rawYearTxs = await ddb.query({
+        TableName: DDB_TABLES.transactions,
+        IndexName: 'byYear',
+        KeyConditionExpression: '#yr = :year',
+        ExpressionAttributeNames: { '#yr': 'year' },
+        ExpressionAttributeValues: { ':year': year }
+      }).catch(() => []);
+      const yearTxs = (rawYearTxs || []).map((t: any) => new BankTransactionRecord(t));
+      const cashCheck = validateCashDeskLedgerInvariants({
+        year,
+        openingCashBalancePln: nextCashDeskPln,
+        transactions: yearTxs
+      });
+      if (!cashCheck.ok) {
+        this.returnStatusCode = cashCheck.code === 'CASH_NEGATIVE_BALANCE' ? 409 : 400;
+        throw new HandledError(`${cashCheck.code}: ${cashCheck.message}`);
+      }
+    }
 
     // If budget is DRAFT, ensure it retains no resolution numbers or history
     if (budget.status === 'DRAFT') {

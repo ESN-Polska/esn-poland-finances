@@ -10,6 +10,7 @@ import {
 import { buildOcrCacheKey } from '../services/documentOcrService';
 import {
   assertFinancesWriteAccess,
+  canAccessFinancesSubtab,
   getAuthenticatedUser,
   getNormalizedHttpMethod,
   loadConfigurationsAndApplyPermissions
@@ -28,6 +29,7 @@ const DDB_TABLES = {
   requests: process.env.DDB_TABLE_financial_requests,
   subledgers: process.env.DDB_TABLE_financial_subledgers,
   fiscalReports: process.env.DDB_TABLE_fiscal_reports,
+  transactions: process.env.DDB_TABLE_cashflow_transactions || `${PROJECT}-${STAGE}-cashflow_transactions`,
   configurations: process.env.DDB_TABLE_configurations
 };
 
@@ -53,14 +55,7 @@ class DocumentInboxRC extends ResourceController {
     const httpMethod = getNormalizedHttpMethod(this.httpMethod, this.event);
     const isReadMethod = httpMethod === 'GET';
 
-    const canViewDocs =
-      this.user.isAdministrator ||
-      this.user.isManager ||
-      this.user.isAuditor ||
-      this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
-      this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS);
+    const canViewDocs = canAccessFinancesSubtab(this.user, 'DOCUMENTS');
 
     if (!canViewDocs) {
       this.returnStatusCode = 403;
@@ -69,6 +64,7 @@ class DocumentInboxRC extends ResourceController {
 
     if (!isReadMethod) {
       assertFinancesWriteAccess(this.user, {
+        scope: 'DOCUMENTS',
         onStatusCode: status => {
           this.returnStatusCode = status;
         }

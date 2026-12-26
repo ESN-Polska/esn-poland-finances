@@ -1,5 +1,5 @@
 import { DynamoDB, HandledError } from 'idea-aws';
-import { AppPermission, Configurations } from '../models/configurations.model';
+import { AppPermission, Configurations, FinancesPageSection } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { getDdbRecordOrNull } from '../utils/ddbHelpers';
 
@@ -139,6 +139,70 @@ export function getNormalizedHttpMethod(
   return String(fallbackMethod).toUpperCase();
 }
 
+export type FinancesAccessScope = FinancesPageSection | 'TRANSACTIONS_BANK' | 'TRANSACTIONS_CASH';
+
+/** Returns true if `user` holds full read access across all Finances tabs & accounts. */
+export function hasFinancesViewAllAccess(user?: User | null): boolean {
+  if (!user) return false;
+  return Boolean(
+    user.isAdministrator ||
+      user.isManager ||
+      user.isAuditor ||
+      user.hasPermission(AppPermission.FINANCES.PARENT) ||
+      user.hasPermission(AppPermission.FINANCES.VIEW_ALL)
+  );
+}
+
+/**
+ * Checks read access to a concrete Finances subtab or transaction account scope.
+ * Bare `FINANCES.MANAGE` and `FINANCES.EXPORT` do not grant access by themselves.
+ */
+export function canAccessFinancesSubtab(
+  user: User | undefined | null,
+  scope: FinancesAccessScope
+): boolean {
+  if (!user) return false;
+  if (hasFinancesViewAllAccess(user)) return true;
+  switch (scope) {
+    case 'SUMMARY':
+      return user.hasPermission(AppPermission.FINANCES.SUMMARY);
+    case 'BUDGET':
+      return user.hasPermission(AppPermission.FINANCES.BUDGET);
+    case 'LINKS':
+      return user.hasPermission(AppPermission.FINANCES.LINKS);
+    case 'DOCUMENTS':
+      return user.hasPermission(AppPermission.FINANCES.DOCUMENTS);
+    case 'TRANSACTIONS':
+      return (
+        user.hasPermission(AppPermission.FINANCES.TRANSACTIONS) ||
+        user.hasPermission(AppPermission.FINANCES.TRANSACTIONS_BANK) ||
+        user.hasPermission(AppPermission.FINANCES.TRANSACTIONS_CASH)
+      );
+    case 'TRANSACTIONS_BANK':
+      return user.hasPermission(AppPermission.FINANCES.TRANSACTIONS_BANK);
+    case 'TRANSACTIONS_CASH':
+      return user.hasPermission(AppPermission.FINANCES.TRANSACTIONS_CASH);
+    case 'FISCAL':
+      return user.hasPermission(AppPermission.FINANCES.FISCAL);
+    case 'SUB_BUDGETS':
+      return user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS);
+    case 'GRANTS':
+      return user.hasPermission(AppPermission.FINANCES.GRANTS);
+    case 'DELEGATIONS':
+      return user.hasPermission(AppPermission.FINANCES.DELEGATIONS);
+    case 'ADVANCES':
+      return user.hasPermission(AppPermission.FINANCES.ADVANCES);
+    case 'INTERNAL':
+      return user.hasPermission(AppPermission.FINANCES.INTERNAL);
+    case 'DEPOSITS':
+      return user.hasPermission(AppPermission.FINANCES.DEPOSITS);
+    case 'SECTIONS':
+      return user.hasPermission(AppPermission.FINANCES.SECTIONS);
+    default:
+      return false;
+  }
+}
+
 /** Returns true if `user` holds finances write permissions. */
 export function hasFinancesWriteAccess(user?: User | null): boolean {
   if (!user) return false;
@@ -150,10 +214,36 @@ export function hasFinancesWriteAccess(user?: User | null): boolean {
   );
 }
 
-/** Throws 403 `HandledError` unless the target user holds finances write permissions. */
+/** Scoped write access: `FINANCES.MANAGE` grants write only within permitted subtabs/accounts. */
+export function canEditFinancesSubtab(
+  user: User | undefined | null,
+  scope: FinancesAccessScope
+): boolean {
+  if (!hasFinancesWriteAccess(user)) return false;
+  return canAccessFinancesSubtab(user, scope);
+}
+
+/** Scoped export access: `FINANCES.EXPORT` grants export only within permitted subtabs/accounts. */
+export function canExportFinancesSubtab(
+  user: User | undefined | null,
+  scope: FinancesAccessScope
+): boolean {
+  if (!user) return false;
+  const hasExportCap =
+    user.isAdministrator ||
+    user.isManager ||
+    user.isAuditor ||
+    user.hasPermission(AppPermission.FINANCES.PARENT) ||
+    user.hasPermission(AppPermission.FINANCES.EXPORT);
+  return hasExportCap && canAccessFinancesSubtab(user, scope);
+}
+
+/** Throws 403 `HandledError` unless the target user holds finances write permissions (optionally scoped). */
 export function assertFinancesWriteAccess(
   target: User | ControllerAuthContext | undefined | null,
-  options?: string | { message?: string; onStatusCode?: (status: number) => void }
+  options?:
+    | string
+    | { message?: string; onStatusCode?: (status: number) => void; scope?: FinancesAccessScope }
 ): void {
   const isController =
     Boolean(target) &&
@@ -165,8 +255,10 @@ export function assertFinancesWriteAccess(
     typeof options === 'string'
       ? options
       : options?.message || 'Forbidden - write access required';
+  const scope = typeof options === 'object' ? options?.scope : undefined;
+  const allowed = scope ? canEditFinancesSubtab(user, scope) : hasFinancesWriteAccess(user);
 
-  if (!hasFinancesWriteAccess(user)) {
+  if (!allowed) {
     if (isController) {
       (target as ControllerAuthContext).returnStatusCode = 403;
     }
@@ -179,28 +271,34 @@ export function assertFinancesWriteAccess(
 
 const FINANCES_READ_PERMISSIONS = [
   AppPermission.FINANCES.PARENT,
-  AppPermission.FINANCES.VIEW,
-  AppPermission.FINANCES.MANAGE,
-  AppPermission.FINANCES.EXPORT,
+  AppPermission.FINANCES.VIEW_ALL,
   AppPermission.FINANCES.SUMMARY,
   AppPermission.FINANCES.BUDGET,
   AppPermission.FINANCES.LINKS,
   AppPermission.FINANCES.DOCUMENTS,
-  AppPermission.FINANCES.FISCAL,
   AppPermission.FINANCES.TRANSACTIONS,
-  AppPermission.FINANCES.SECTIONS,
+  AppPermission.FINANCES.TRANSACTIONS_BANK,
+  AppPermission.FINANCES.TRANSACTIONS_CASH,
+  AppPermission.FINANCES.FISCAL,
   AppPermission.FINANCES.SUB_BUDGETS,
   AppPermission.FINANCES.GRANTS,
-  AppPermission.FINANCES.ADVANCES,
   AppPermission.FINANCES.DELEGATIONS,
+  AppPermission.FINANCES.ADVANCES,
   AppPermission.FINANCES.INTERNAL,
-  AppPermission.FINANCES.DEPOSITS
+  AppPermission.FINANCES.DEPOSITS,
+  AppPermission.FINANCES.SECTIONS
 ] as const;
+
+/** Returns true if `user` can access at least one Finances subtab or account scope. */
+export function hasAnyFinancesSubtabAccess(user?: User | null): boolean {
+  if (!user) return false;
+  if (hasFinancesViewAllAccess(user)) return true;
+  return FINANCES_READ_PERMISSIONS.some((perm) => user.hasPermission(perm));
+}
 
 /** Returns true if `user` has any module-level finances read permission. */
 export function hasAnyFinancesReadPermission(user?: User | null): boolean {
-  if (!user) return false;
-  return FINANCES_READ_PERMISSIONS.some((perm) => user.hasPermission(perm));
+  return hasAnyFinancesSubtabAccess(user);
 }
 
 /** Evaluates module-scoped read access for a given sub-ledger type. */
@@ -210,98 +308,92 @@ export function canReadSubledgerType(
   options?: { allowByIdWithoutType?: boolean; defaultAllow?: boolean }
 ): boolean {
   if (!user) return false;
+  if (hasFinancesViewAllAccess(user)) return true;
   const t = String(subledgerType || '').trim().toLowerCase();
   if (!t) {
     if (options?.allowByIdWithoutType) {
-      return hasAnyFinancesReadPermission(user);
+      return hasAnyFinancesSubtabAccess(user);
     }
     return Boolean(options?.defaultAllow);
   }
   switch (t) {
     case 'closed_year_attachments':
       return (
-        hasAnyFinancesReadPermission(user) ||
+        hasAnyFinancesSubtabAccess(user) ||
         user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
         user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
       );
     case 'reconciliation':
     case 'summary_counters':
       return (
-        user.hasPermission(AppPermission.FINANCES.EXPORT) ||
-        user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
-        user.hasPermission(AppPermission.FINANCES.BUDGET)
+        canAccessFinancesSubtab(user, 'SUMMARY') ||
+        canAccessFinancesSubtab(user, 'BUDGET') ||
+        canAccessFinancesSubtab(user, 'TRANSACTIONS_BANK')
       );
     case 'sections':
     case 'section_profile':
       return (
-        user.hasPermission(AppPermission.FINANCES.EXPORT) ||
-        user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
-        user.hasPermission(AppPermission.FINANCES.BUDGET) ||
-        user.hasPermission(AppPermission.FINANCES.LINKS)
+        canAccessFinancesSubtab(user, 'SECTIONS') ||
+        canAccessFinancesSubtab(user, 'BUDGET') ||
+        canAccessFinancesSubtab(user, 'LINKS')
       );
     case 'meetings':
     case 'meeting_folders':
       return (
-        user.hasPermission(AppPermission.FINANCES.EXPORT) ||
-        user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
-        user.hasPermission(AppPermission.FINANCES.BUDGET) ||
-        user.hasPermission(AppPermission.FINANCES.LINKS)
+        canAccessFinancesSubtab(user, 'SUB_BUDGETS') ||
+        canAccessFinancesSubtab(user, 'BUDGET') ||
+        canAccessFinancesSubtab(user, 'LINKS')
       );
     case 'advances':
       return (
-        user.hasPermission(AppPermission.FINANCES.EXPORT) ||
-        user.hasPermission(AppPermission.FINANCES.ADVANCES) ||
-        user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
-        user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
-        user.hasPermission(AppPermission.FINANCES.BUDGET) ||
-        user.hasPermission(AppPermission.FINANCES.LINKS)
+        canAccessFinancesSubtab(user, 'ADVANCES') ||
+        canAccessFinancesSubtab(user, 'DOCUMENTS') ||
+        canAccessFinancesSubtab(user, 'SECTIONS') ||
+        canAccessFinancesSubtab(user, 'BUDGET') ||
+        canAccessFinancesSubtab(user, 'LINKS')
       );
     case 'delegations':
       return (
-        user.hasPermission(AppPermission.FINANCES.EXPORT) ||
-        user.hasPermission(AppPermission.FINANCES.DELEGATIONS) ||
-        user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
-        user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
-        user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
-        user.hasPermission(AppPermission.FINANCES.GRANTS) ||
-        user.hasPermission(AppPermission.FINANCES.BUDGET) ||
-        user.hasPermission(AppPermission.FINANCES.LINKS)
+        canAccessFinancesSubtab(user, 'DELEGATIONS') ||
+        canAccessFinancesSubtab(user, 'DOCUMENTS') ||
+        canAccessFinancesSubtab(user, 'SECTIONS') ||
+        canAccessFinancesSubtab(user, 'SUB_BUDGETS') ||
+        canAccessFinancesSubtab(user, 'GRANTS') ||
+        canAccessFinancesSubtab(user, 'BUDGET') ||
+        canAccessFinancesSubtab(user, 'LINKS')
       );
     case 'grants':
       return (
-        user.hasPermission(AppPermission.FINANCES.EXPORT) ||
-        user.hasPermission(AppPermission.FINANCES.GRANTS) ||
-        user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
-        user.hasPermission(AppPermission.FINANCES.DELEGATIONS) ||
-        user.hasPermission(AppPermission.FINANCES.TRANSACTIONS) ||
-        user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
-        user.hasPermission(AppPermission.FINANCES.BUDGET) ||
-        user.hasPermission(AppPermission.FINANCES.LINKS)
+        canAccessFinancesSubtab(user, 'GRANTS') ||
+        canAccessFinancesSubtab(user, 'DOCUMENTS') ||
+        canAccessFinancesSubtab(user, 'DELEGATIONS') ||
+        canAccessFinancesSubtab(user, 'TRANSACTIONS_BANK') ||
+        canAccessFinancesSubtab(user, 'TRANSACTIONS_CASH') ||
+        canAccessFinancesSubtab(user, 'SUMMARY') ||
+        canAccessFinancesSubtab(user, 'BUDGET') ||
+        canAccessFinancesSubtab(user, 'LINKS')
       );
     case 'transfers':
       return (
-        user.hasPermission(AppPermission.FINANCES.EXPORT) ||
-        user.hasPermission(AppPermission.FINANCES.INTERNAL) ||
-        user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
-        user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
-        user.hasPermission(AppPermission.FINANCES.BUDGET) ||
-        user.hasPermission(AppPermission.FINANCES.LINKS)
+        canAccessFinancesSubtab(user, 'INTERNAL') ||
+        canAccessFinancesSubtab(user, 'SECTIONS') ||
+        canAccessFinancesSubtab(user, 'SUB_BUDGETS') ||
+        canAccessFinancesSubtab(user, 'BUDGET') ||
+        canAccessFinancesSubtab(user, 'LINKS')
       );
     case 'deposits':
       return (
-        user.hasPermission(AppPermission.FINANCES.EXPORT) ||
-        user.hasPermission(AppPermission.FINANCES.DEPOSITS) ||
-        user.hasPermission(AppPermission.FINANCES.SUMMARY) ||
-        user.hasPermission(AppPermission.FINANCES.BUDGET) ||
-        user.hasPermission(AppPermission.FINANCES.LINKS)
+        canAccessFinancesSubtab(user, 'DEPOSITS') ||
+        canAccessFinancesSubtab(user, 'SUMMARY') ||
+        canAccessFinancesSubtab(user, 'BUDGET') ||
+        canAccessFinancesSubtab(user, 'LINKS')
       );
     case 'compensations':
       return (
-        user.hasPermission(AppPermission.FINANCES.EXPORT) ||
-        user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
-        user.hasPermission(AppPermission.FINANCES.TRANSACTIONS) ||
-        user.hasPermission(AppPermission.FINANCES.BUDGET) ||
-        user.hasPermission(AppPermission.FINANCES.LINKS)
+        canAccessFinancesSubtab(user, 'DOCUMENTS') ||
+        canAccessFinancesSubtab(user, 'TRANSACTIONS_BANK') ||
+        canAccessFinancesSubtab(user, 'BUDGET') ||
+        canAccessFinancesSubtab(user, 'LINKS')
       );
     default:
       return Boolean(options?.defaultAllow);

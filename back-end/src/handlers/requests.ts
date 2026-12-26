@@ -52,6 +52,7 @@ const DDB_TABLES = {
   documentInbox: process.env.DDB_TABLE_document_inbox,
   subledgers: process.env.DDB_TABLE_financial_subledgers,
   fiscalReports: process.env.DDB_TABLE_fiscal_reports,
+  transactions: process.env.DDB_TABLE_cashflow_transactions,
   configurations: process.env.DDB_TABLE_configurations,
   users: process.env.DDB_TABLE_users
 };

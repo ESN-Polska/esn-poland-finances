@@ -332,7 +332,7 @@ export class ApiStack extends cdk.Stack {
     // Per-function DynamoDB permissions
     grantTables('auth', ['configurations', 'users']);
     grantTables('login', [], ['configurations', 'users', 'financial_subledgers']);
-    grantTables('requests', ['users', 'idea_emailsBlocklist', 'accounting_documents', 'document_inbox', 'financial_subledgers', 'fiscal_reports'], ['financial_requests', 'configurations']);
+    grantTables('requests', ['users', 'idea_emailsBlocklist', 'accounting_documents', 'document_inbox', 'financial_subledgers', 'fiscal_reports', 'cashflow_transactions'], ['financial_requests', 'configurations']);
     grantTables('configurations', ['users', 'idea_emailsBlocklist', 'document_inbox', 'financial_requests', 'fiscal_reports'], ['configurations', 'accounting_documents', 'cashflow_transactions', 'financial_subledgers']);
     // Configurations Lambda revokes active guest sessions (SET tokensValidAfter) on token rotation/resend
     if (this.functions['configurations'] && this.ddbTables['users']) {
@@ -347,17 +347,17 @@ export class ApiStack extends cdk.Stack {
     grantTables('users', [], ['users', 'configurations', 'idea_emailsBlocklist']);
     grantTables('contributors', ['contributors']);
     grantTables('refreshContributors', [], ['contributors']);
-    grantTables('media', ['configurations', 'financial_requests', 'accounting_documents', 'document_inbox', 'financial_subledgers', 'fiscal_reports', 'users']);
+    grantTables('media', ['configurations', 'financial_requests', 'accounting_documents', 'document_inbox', 'financial_subledgers', 'fiscal_reports', 'cashflow_transactions', 'users']);
     grantTables('sesNotifications', [], ['idea_emailsBlocklist']);
     grantTables('budgets', ['configurations'], ['annual_budgets', 'accounting_documents', 'cashflow_transactions', 'financial_subledgers', 'fiscal_reports']);
     grantTables('accountingDocuments', ['annual_budgets', 'configurations', 'document_inbox', 'financial_requests', 'fiscal_reports'], ['accounting_documents', 'cashflow_transactions', 'financial_subledgers']);
-    grantTables('documentInbox', ['configurations', 'accounting_documents', 'financial_requests', 'financial_subledgers', 'fiscal_reports'], ['document_inbox']);
-    grantTables('cashflowTransactions', ['configurations'], ['cashflow_transactions', 'accounting_documents', 'financial_subledgers', 'fiscal_reports']);
+    grantTables('documentInbox', ['configurations', 'accounting_documents', 'financial_requests', 'financial_subledgers', 'fiscal_reports', 'cashflow_transactions'], ['document_inbox']);
+    grantTables('cashflowTransactions', ['configurations', 'annual_budgets'], ['cashflow_transactions', 'accounting_documents', 'financial_subledgers', 'fiscal_reports']);
     grantTables('fiscalReports', ['accounting_documents', 'document_inbox', 'financial_requests', 'configurations'], ['fiscal_reports', 'cashflow_transactions', 'financial_subledgers']);
     grantTables('financialSubledgers', ['annual_budgets', 'configurations', 'document_inbox', 'financial_requests', 'idea_emailsBlocklist', 'users'], ['financial_subledgers', 'accounting_documents', 'cashflow_transactions', 'fiscal_reports']);
     grantTables('ksef', ['cashflow_transactions'], ['configurations', 'accounting_documents', 'financial_subledgers']);
     grantTables('ksefSync', ['cashflow_transactions'], ['configurations', 'accounting_documents', 'financial_subledgers']);
-    grantTables('cleanupOrphanMedia', ['configurations', 'accounting_documents', 'document_inbox', 'financial_requests', 'financial_subledgers', 'fiscal_reports']);
+    grantTables('cleanupOrphanMedia', ['configurations', 'accounting_documents', 'document_inbox', 'financial_requests', 'financial_subledgers', 'fiscal_reports', 'cashflow_transactions']);
     grantTables('auditLogs', ['audit_logs', 'configurations', 'users']);
 
     // Least-privilege append-only write access (`dynamodb:PutItem`) to `audit_logs`
@@ -443,6 +443,12 @@ export class ApiStack extends cdk.Stack {
     ]);
     grantS3Prefixes('accountingDocuments', ['s3:GetObject', 's3:DeleteObject'], [`receipts/${props.stage}/*`]);
     grantS3Prefixes('documentInbox', ['s3:GetObject', 's3:DeleteObject'], [
+      `documents/${props.stage}/*`,
+      `receipts/${props.stage}/*`,
+      `ocr-cache/documents/${props.stage}/*`,
+      `ocr-cache/receipts/${props.stage}/*`
+    ]);
+    grantS3Prefixes('cashflowTransactions', ['s3:GetObject', 's3:DeleteObject'], [
       `documents/${props.stage}/*`,
       `receipts/${props.stage}/*`,
       `ocr-cache/documents/${props.stage}/*`,

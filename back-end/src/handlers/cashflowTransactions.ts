@@ -1,5 +1,11 @@
-import { DynamoDB, HandledError, ResourceController } from 'idea-aws';
-import { BankTransactionRecord, filterBankTransactionRecords } from '../models/cashflow-transaction.model';
+import { DynamoDB, HandledError, ResourceController, S3 } from 'idea-aws';
+import {
+  BankTransactionRecord,
+  filterBankTransactionRecords,
+  isCashTransaction,
+  validateCashDeskLedgerInvariants
+} from '../models/cashflow-transaction.model';
+import { AnnualBudget } from '../models/annual-budget.model';
 import { AppPermission, Configurations, FISCAL_YEAR_MAX, FISCAL_YEAR_MIN } from '../models/configurations.model';
 import { User } from '../models/user.model';
 import { syncTransactionToTargets, validateTransactionSyncTargetYears } from '../services/financesSync';
@@ -13,26 +19,43 @@ import { assertYearOpenForMutation } from '../services/closedYearGuard';
 import { invalidateBudgetExecutionCache } from '../services/budgetExecutionCache';
 import {
   assertFinancesWriteAccess,
+  canAccessFinancesSubtab,
+  canEditFinancesSubtab,
+  canExportFinancesSubtab,
   getAuthenticatedUser,
   getNormalizedHttpMethod,
+  hasFinancesViewAllAccess,
+  hasFinancesWriteAccess,
   loadConfigurationsAndApplyPermissions
 } from '../services/controllerAuth';
+import {
+  cleanupRemovedAttachmentsFromS3,
+  isS3KeyUploadedByUser,
+  transactionContainsS3Key
+} from '../services/attachmentCleanup';
+import { buildOcrCacheKey } from '../services/documentOcrService';
+import { signS3GetUrl } from '../services/s3SignedUrls';
 import { paginateItems, parsePaginationParams } from '../utils/pagination';
 import { handleSetEntityFlag } from '../utils/flagUpdate';
 import { logEntityChange, writeAuditLog } from '../services/auditLogService';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
 const STAGE = process.env.STAGE || 'dev';
+const S3_BUCKET_MEDIA = process.env.S3_BUCKET_MEDIA || `${PROJECT}-media`;
 
 const DDB_TABLES = {
   transactions: process.env.DDB_TABLE_cashflow_transactions || `${PROJECT}-${STAGE}-cashflow_transactions`,
   documents: process.env.DDB_TABLE_accounting_documents || `${PROJECT}-${STAGE}-accounting_documents`,
+  documentInbox: process.env.DDB_TABLE_document_inbox,
+  requests: process.env.DDB_TABLE_financial_requests,
   subledgers: process.env.DDB_TABLE_financial_subledgers || `${PROJECT}-${STAGE}-financial_subledgers`,
   fiscalReports: process.env.DDB_TABLE_fiscal_reports || `${PROJECT}-${STAGE}-fiscal_reports`,
+  budgets: process.env.DDB_TABLE_annual_budgets || `${PROJECT}-${STAGE}-annual_budgets`,
   configurations: process.env.DDB_TABLE_configurations
 };
 
 const ddb = new DynamoDB();
+const s3 = new S3();
 
 export const handler = (ev: any, _: any, cb: any): Promise<void> => new CashflowTransactionsRC(ev, cb).handleRequest();
 
@@ -44,6 +67,33 @@ class CashflowTransactionsRC extends ResourceController {
     super(event, callback, { resourceId: 'id' });
   }
 
+  private canReadViaLinkedSubtab(): boolean {
+    if (!this.user) return false;
+    return (
+      this.user.hasPermission(AppPermission.FINANCES.LINKS) ||
+      this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
+      this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
+      this.user.hasPermission(AppPermission.FINANCES.FISCAL) ||
+      this.user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
+      this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
+      this.user.hasPermission(AppPermission.FINANCES.GRANTS) ||
+      this.user.hasPermission(AppPermission.FINANCES.ADVANCES) ||
+      this.user.hasPermission(AppPermission.FINANCES.DELEGATIONS)
+    );
+  }
+
+  private canAccessBankTransactions(isReadMethod: boolean): boolean {
+    if (!this.user) return false;
+    if (canAccessFinancesSubtab(this.user, 'TRANSACTIONS_BANK')) return true;
+    return isReadMethod && this.canReadViaLinkedSubtab();
+  }
+
+  private canAccessCashTransactions(isReadMethod: boolean): boolean {
+    if (!this.user) return false;
+    if (canAccessFinancesSubtab(this.user, 'TRANSACTIONS_CASH')) return true;
+    return isReadMethod && this.canReadViaLinkedSubtab();
+  }
+
   protected async checkAuthBeforeRequest(): Promise<void> {
     this.user = getAuthenticatedUser(this.event, status => {
       this.returnStatusCode = status;
@@ -52,28 +102,27 @@ class CashflowTransactionsRC extends ResourceController {
 
     const httpMethod = getNormalizedHttpMethod(this.httpMethod, this.event);
     const isReadMethod = httpMethod === 'GET';
+    const rawAccountType = String((this.queryParams as any)?.accountType || '').trim().toUpperCase();
 
-    const canView =
-      this.user.isAdministrator ||
-      this.user.isManager ||
-      this.user.isAuditor ||
-      this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
-      this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      this.user.hasPermission(AppPermission.FINANCES.TRANSACTIONS) ||
-      this.user.hasPermission(AppPermission.FINANCES.EXPORT) ||
-      (isReadMethod &&
-        (this.user.hasPermission(AppPermission.FINANCES.LINKS) ||
-          this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
-          this.user.hasPermission(AppPermission.FINANCES.SECTIONS) ||
-          this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
-          this.user.hasPermission(AppPermission.FINANCES.GRANTS) ||
-          this.user.hasPermission(AppPermission.FINANCES.ADVANCES) ||
-          this.user.hasPermission(AppPermission.FINANCES.DELEGATIONS)));
-
-    if (!canView) {
-      this.returnStatusCode = 403;
-      throw new HandledError('Forbidden - insufficient finances permissions');
+    if (rawAccountType === 'BANK') {
+      if (!this.canAccessBankTransactions(isReadMethod)) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - FINANCES.TRANSACTIONS.BANK permission required');
+      }
+    } else if (rawAccountType === 'CASH') {
+      if (!this.canAccessCashTransactions(isReadMethod)) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - FINANCES.TRANSACTIONS.CASH permission required');
+      }
+    } else {
+      const canViewAny =
+        canAccessFinancesSubtab(this.user, 'TRANSACTIONS_BANK') ||
+        canAccessFinancesSubtab(this.user, 'TRANSACTIONS_CASH') ||
+        (isReadMethod && this.canReadViaLinkedSubtab());
+      if (!canViewAny) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - insufficient finances permissions');
+      }
     }
 
     if (!isReadMethod) {
@@ -85,9 +134,15 @@ class CashflowTransactionsRC extends ResourceController {
     }
   }
 
-  private filterTransactions(records: BankTransactionRecord[], search: string): BankTransactionRecord[] {
+  private filterTransactions(
+    records: BankTransactionRecord[],
+    search: string,
+    forcedAccountType?: 'ALL' | 'BANK' | 'CASH'
+  ): BankTransactionRecord[] {
     const q = this.queryParams || {};
+    const requestedAccountType = forcedAccountType || (String(q.accountType || 'ALL').trim().toUpperCase() as any);
     return filterBankTransactionRecords(records, {
+      accountType: requestedAccountType === 'CASH' || requestedAccountType === 'BANK' ? requestedAccountType : 'ALL',
       currency: q.currency,
       direction: q.direction,
       settlement: q.settlement,
@@ -98,6 +153,86 @@ class CashflowTransactionsRC extends ResourceController {
       amountTo: q.amountTo,
       search
     });
+  }
+
+  private async signTransactionAttachments(records: BankTransactionRecord[]): Promise<void> {
+    const cashTxs = records.filter((t) => Array.isArray(t.attachments) && t.attachments.length > 0);
+    if (cashTxs.length === 0) return;
+    await Promise.all(
+      cashTxs.map(async (tx) => {
+        for (const att of tx.attachments || []) {
+          if (att?.s3Key) {
+            try {
+              att.url = await signS3GetUrl(s3, S3_BUCKET_MEDIA, att.s3Key);
+            } catch {
+              // Preserve existing url if presigning fails
+            }
+          }
+          if (att?.ocrS3Key) {
+            try {
+              att.ocrUrl = await signS3GetUrl(s3, S3_BUCKET_MEDIA, att.ocrS3Key);
+            } catch {
+              // Ignore OCR signing errors
+            }
+          }
+        }
+      })
+    );
+  }
+
+  private assertValidIncomingTransactionKeys(
+    tx: BankTransactionRecord,
+    existingTx: BankTransactionRecord | null
+  ): void {
+    const canAttachAnyStageKey = Boolean(this.user?.isAdministrator || this.user?.isManager);
+    const callerUserId = this.user?.userId || '';
+    for (const att of tx.attachments || []) {
+      if (!att || typeof att !== 'object') continue;
+      const rawS3Key = String(att.s3Key || '').trim();
+      let cleanS3Key = '';
+      if (rawS3Key) {
+        if (rawS3Key.includes('..') || rawS3Key.includes('\\')) {
+          this.returnStatusCode = 403;
+          throw new HandledError('Forbidden - invalid attachment s3Key');
+        }
+        cleanS3Key = rawS3Key.replace(/^\/+/, '');
+        const alreadyOnExisting =
+          Boolean(existingTx) &&
+          (transactionContainsS3Key(existingTx, rawS3Key) || transactionContainsS3Key(existingTx, cleanS3Key));
+        if (!alreadyOnExisting) {
+          if (!cleanS3Key.startsWith(`documents/${STAGE}/`)) {
+            this.returnStatusCode = 403;
+            throw new HandledError('Forbidden - invalid attachment s3Key');
+          }
+          const uploadedByCaller = Boolean(callerUserId && isS3KeyUploadedByUser(cleanS3Key, STAGE, callerUserId));
+          if (!canAttachAnyStageKey && !uploadedByCaller) {
+            this.returnStatusCode = 403;
+            throw new HandledError('Forbidden - attachment key does not belong to the authenticated user');
+          }
+        }
+      }
+      const rawOcrKey = String(att.ocrS3Key || '').trim();
+      if (rawOcrKey) {
+        if (rawOcrKey.includes('..') || rawOcrKey.includes('\\')) {
+          this.returnStatusCode = 403;
+          throw new HandledError('Forbidden - invalid OCR cache s3Key');
+        }
+        const cleanOcrKey = rawOcrKey.replace(/^\/+/, '');
+        const alreadyOnExisting =
+          Boolean(existingTx) &&
+          (transactionContainsS3Key(existingTx, rawOcrKey) || transactionContainsS3Key(existingTx, cleanOcrKey));
+        if (!alreadyOnExisting) {
+          if (!cleanOcrKey.startsWith(`ocr-cache/documents/${STAGE}/`)) {
+            this.returnStatusCode = 403;
+            throw new HandledError('Forbidden - invalid OCR cache s3Key');
+          }
+          if (!cleanS3Key || cleanOcrKey !== buildOcrCacheKey(cleanS3Key)) {
+            this.returnStatusCode = 403;
+            throw new HandledError('Forbidden - OCR cache s3Key does not match attachment s3Key');
+          }
+        }
+      }
+    }
   }
 
   protected async getResources(forcedYear?: number): Promise<any> {
@@ -122,11 +257,30 @@ class CashflowTransactionsRC extends ResourceController {
       records = (all || []).map((t: any) => new BankTransactionRecord(t));
     }
 
+    const rawAccountParam = String(this.queryParams?.accountType || '').trim().toUpperCase();
+    const canBank = this.canAccessBankTransactions(true);
+    const canCash = this.canAccessCashTransactions(true);
+    let enforcedAccountFilter: 'ALL' | 'BANK' | 'CASH' =
+      rawAccountParam === 'CASH' || rawAccountParam === 'BANK' ? rawAccountParam : 'ALL';
+
+    if (enforcedAccountFilter === 'ALL') {
+      if (canCash && !canBank) enforcedAccountFilter = 'CASH';
+      else if (canBank && !canCash) enforcedAccountFilter = 'BANK';
+    }
+
+    if (enforcedAccountFilter === 'BANK') {
+      records = records.filter((t) => !isCashTransaction(t));
+    } else if (enforcedAccountFilter === 'CASH') {
+      records = records.filter((t) => isCashTransaction(t));
+    }
+
+    const skipSign = String(this.queryParams?.skipSign || '').toLowerCase() === '1' || String(this.queryParams?.skipSign || '').toLowerCase() === 'true';
+
     const sortDir = String(this.queryParams?.sortOrder || 'desc').toLowerCase() === 'asc' ? 'asc' : 'desc';
     const sortTxs = (list: BankTransactionRecord[]) => {
       list.sort((a, b) => {
-        const dateA = (a.bookingDate || '').substring(0, 10);
-        const dateB = (b.bookingDate || '').substring(0, 10);
+        const dateA = (a.bookingDate || a.operationDate || '').substring(0, 10);
+        const dateB = (b.bookingDate || b.operationDate || '').substring(0, 10);
         const dateComp = sortDir === 'asc' ? dateA.localeCompare(dateB) : dateB.localeCompare(dateA);
         if (dateComp !== 0) return dateComp;
         const seqA = Number(a.statementSequenceNumber) || 0;
@@ -136,33 +290,41 @@ class CashflowTransactionsRC extends ResourceController {
     };
 
     if (exportAll) {
-      const canExportFinances = Boolean(
-        this.user?.isAdministrator ||
-          this.user?.isManager ||
-          this.user?.isAuditor ||
-          this.user?.hasPermission(AppPermission.FINANCES.PARENT) ||
-          this.user?.hasPermission(AppPermission.FINANCES.MANAGE) ||
-          this.user?.hasPermission(AppPermission.FINANCES.EXPORT)
-      );
-      if (!canExportFinances) {
+      const exportScope =
+        enforcedAccountFilter === 'CASH'
+          ? 'TRANSACTIONS_CASH'
+          : enforcedAccountFilter === 'BANK'
+          ? 'TRANSACTIONS_BANK'
+          : canBank
+          ? 'TRANSACTIONS_BANK'
+          : 'TRANSACTIONS_CASH';
+      const canExportScoped = canExportFinancesSubtab(this.user, exportScope);
+      if (!canExportScoped) {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden - FINANCES.EXPORT permission required');
       }
       sortTxs(records);
-      const filteredExport = this.filterTransactions(records, pagination.search || String(this.queryParams?.search || ''));
+      const filteredExport = this.filterTransactions(
+        records,
+        pagination.search || String(this.queryParams?.search || ''),
+        enforcedAccountFilter
+      );
       await attachGrantSummariesToTransactions(ddb, DDB_TABLES.subledgers, filteredExport);
+      if (!skipSign) await this.signTransactionAttachments(filteredExport);
       return filteredExport;
     }
 
     if (pagination.enabled) {
       sortTxs(records);
-      const filtered = this.filterTransactions(records, pagination.search);
+      const filtered = this.filterTransactions(records, pagination.search, enforcedAccountFilter);
       const paged = paginateItems(filtered, pagination, records.length);
       await attachGrantSummariesToTransactions(ddb, DDB_TABLES.subledgers, paged.items || []);
+      if (!skipSign) await this.signTransactionAttachments(paged.items || []);
       return paged;
     }
 
     await attachGrantSummariesToTransactions(ddb, DDB_TABLES.subledgers, records);
+    if (!skipSign) await this.signTransactionAttachments(records);
     return records;
   }
 
@@ -187,7 +349,15 @@ class CashflowTransactionsRC extends ResourceController {
       throw new HandledError('Transaction not found');
     }
     const txRecord = new BankTransactionRecord(tx);
+    const canReadRecord = isCashTransaction(txRecord)
+      ? this.canAccessCashTransactions(true)
+      : this.canAccessBankTransactions(true);
+    if (!canReadRecord) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Forbidden - insufficient transaction permissions');
+    }
     await attachGrantSummariesToTransactions(ddb, DDB_TABLES.subledgers, [txRecord]);
+    await this.signTransactionAttachments([txRecord]);
     return txRecord;
   }
 
@@ -204,11 +374,28 @@ class CashflowTransactionsRC extends ResourceController {
   }
 
   protected async patchResource(): Promise<any> {
+    const id = (this.pathParameters as any)?.id;
+    if (!id) {
+      this.returnStatusCode = 400;
+      throw new HandledError('Transaction ID required');
+    }
+    const existing = await ddb.get({ TableName: DDB_TABLES.transactions, Key: { id } }).catch(() => null);
+    if (!existing) {
+      this.returnStatusCode = 404;
+      throw new HandledError('Transaction not found');
+    }
+    const targetScope = isCashTransaction(existing) ? 'TRANSACTIONS_CASH' : 'TRANSACTIONS_BANK';
+    assertFinancesWriteAccess(this.user, {
+      scope: targetScope,
+      onStatusCode: status => {
+        this.returnStatusCode = status;
+      }
+    });
     return handleSetEntityFlag({
       ddb,
       tableName: DDB_TABLES.transactions,
       configurations: this.configurations,
-      id: (this.pathParameters as any)?.id,
+      id,
       body: this.body,
       notFoundMessage: 'Transaction not found',
       setReturnStatusCode: (code) => {
@@ -221,7 +408,7 @@ class CashflowTransactionsRC extends ResourceController {
     const tx = new BankTransactionRecord(this.body);
     delete tx.linkedGrantSummaries;
     if (!tx.id) {
-      tx.id = `tx_${Date.now()}`;
+      tx.id = isCashTransaction(tx) ? `cash_${Date.now()}` : `tx_${Date.now()}`;
     }
     tx.updatedAt = new Date().toISOString();
     assertYearOpenForMutation(this.configurations, tx.year, (s) => {
@@ -233,10 +420,67 @@ class CashflowTransactionsRC extends ResourceController {
       Key: { id: tx.id }
     }).catch(() => null);
     const existingTx = existing ? new BankTransactionRecord(existing) : null;
+
+    if (existingTx && isCashTransaction(existingTx) !== isCashTransaction(tx)) {
+      this.returnStatusCode = 400;
+      throw new HandledError('Cannot convert existing transaction account type between BANK and CASH');
+    }
+
+    const scope = isCashTransaction(tx) ? 'TRANSACTIONS_CASH' : 'TRANSACTIONS_BANK';
+    assertFinancesWriteAccess(this.user, {
+      scope,
+      onStatusCode: status => {
+        this.returnStatusCode = status;
+      }
+    });
+
     if (existingTx?.year && existingTx.year !== tx.year) {
       assertYearOpenForMutation(this.configurations, existingTx.year, (s) => {
         this.returnStatusCode = s;
       });
+    }
+
+    this.assertValidIncomingTransactionKeys(tx, existingTx);
+
+    if (isCashTransaction(tx)) {
+      tx.accountType = 'CASH';
+      tx.accountIban = 'CASH_PLN';
+      tx.currency = 'PLN';
+      tx.source = tx.source || 'CASH_DESK';
+      if (!tx.bookingDate && tx.operationDate) tx.bookingDate = tx.operationDate;
+      if (!tx.operationDate && tx.bookingDate) tx.operationDate = tx.bookingDate;
+
+      const [rawYearTxs, budgetRaw] = await Promise.all([
+        ddb.query({
+          TableName: DDB_TABLES.transactions,
+          IndexName: 'byYear',
+          KeyConditionExpression: '#yr = :year',
+          ExpressionAttributeNames: { '#yr': 'year' },
+          ExpressionAttributeValues: { ':year': tx.year }
+        }).catch(() => []),
+        ddb.get({
+          TableName: DDB_TABLES.budgets,
+          Key: { year: tx.year }
+        }).catch(() => null)
+      ]);
+      const openingCashPln = Number(budgetRaw?.openingBalances?.cashDeskPln) || 0;
+      const yearTxs = (rawYearTxs || []).map((r: any) => new BankTransactionRecord(r));
+      const cashValidation = validateCashDeskLedgerInvariants({
+        year: tx.year,
+        openingCashBalancePln: openingCashPln,
+        transactions: yearTxs,
+        candidate: tx
+      });
+      if (!cashValidation.ok) {
+        this.returnStatusCode =
+          cashValidation.code === 'CASH_NEGATIVE_BALANCE' || cashValidation.code === 'CASH_NUMBER_DUPLICATE'
+            ? 409
+            : 400;
+        throw new HandledError(`${cashValidation.code}: ${cashValidation.message}`);
+      }
+      if (cashValidation.balancesById[tx.id] !== undefined) {
+        tx.balanceAfter = cashValidation.balancesById[tx.id];
+      }
     }
 
     if ((tx.currency || 'PLN').toUpperCase() === 'EUR') {
@@ -319,6 +563,21 @@ class CashflowTransactionsRC extends ResourceController {
       existingTx?.year ? existingTx.year + 1 : undefined
     ]);
 
+    if (existingTx) {
+      await cleanupRemovedAttachmentsFromS3({
+        ddb,
+        s3,
+        bucket: S3_BUCKET_MEDIA,
+        stage: STAGE,
+        tables: DDB_TABLES,
+        prevRecord: existingTx,
+        nextRecord: tx,
+        configurations: this.configurations,
+        excludeTransactionId: tx.id
+      });
+    }
+
+    await this.signTransactionAttachments([tx]);
     return tx;
   }
 
@@ -329,6 +588,12 @@ class CashflowTransactionsRC extends ResourceController {
     const isImport = rawPath.includes('/import') || routeKey.includes('/import') || pathParamId === 'import' || !!this.body?.transactions;
 
     if (isImport) {
+      assertFinancesWriteAccess(this.user, {
+        scope: 'TRANSACTIONS_BANK',
+        onStatusCode: status => {
+          this.returnStatusCode = status;
+        }
+      });
       const res = await importCashflowTransactions(
         {
           ddb,
@@ -382,13 +647,53 @@ class CashflowTransactionsRC extends ResourceController {
       Key: { id }
     }).catch(() => null);
 
-    if (existing?.year) {
-      assertYearOpenForMutation(this.configurations, existing.year, (s) => {
+    if (!existing) {
+      this.returnStatusCode = 404;
+      throw new HandledError('Transaction not found');
+    }
+
+    const existingTxToDelete = new BankTransactionRecord(existing);
+    assertFinancesWriteAccess(this.user, {
+      scope: isCashTransaction(existingTxToDelete) ? 'TRANSACTIONS_CASH' : 'TRANSACTIONS_BANK',
+      onStatusCode: status => {
+        this.returnStatusCode = status;
+      }
+    });
+
+    if (existingTxToDelete.year) {
+      assertYearOpenForMutation(this.configurations, existingTxToDelete.year, (s) => {
         this.returnStatusCode = s;
       });
     }
 
-    const existingTxToDelete = existing ? new BankTransactionRecord(existing) : null;
+    if (isCashTransaction(existingTxToDelete) && existingTxToDelete.year) {
+      const [rawYearTxs, budgetRaw] = await Promise.all([
+        ddb.query({
+          TableName: DDB_TABLES.transactions,
+          IndexName: 'byYear',
+          KeyConditionExpression: '#yr = :year',
+          ExpressionAttributeNames: { '#yr': 'year' },
+          ExpressionAttributeValues: { ':year': existingTxToDelete.year }
+        }).catch(() => []),
+        ddb.get({
+          TableName: DDB_TABLES.budgets,
+          Key: { year: existingTxToDelete.year }
+        }).catch(() => null)
+      ]);
+      const openingCashPln = Number(budgetRaw?.openingBalances?.cashDeskPln) || 0;
+      const yearTxs = (rawYearTxs || []).map((r: any) => new BankTransactionRecord(r));
+      const cashValidation = validateCashDeskLedgerInvariants({
+        year: existingTxToDelete.year,
+        openingCashBalancePln: openingCashPln,
+        transactions: yearTxs,
+        deleteId: existingTxToDelete.id
+      });
+      if (!cashValidation.ok) {
+        this.returnStatusCode = cashValidation.code === 'CASH_NEGATIVE_BALANCE' ? 409 : 400;
+        throw new HandledError(`${cashValidation.code}: ${cashValidation.message}`);
+      }
+    }
+
     if (existingTxToDelete) {
       await assertTransactionNotLinkedToSettledGrant(
         ddb,
@@ -413,6 +718,18 @@ class CashflowTransactionsRC extends ResourceController {
     await ddb.delete({
       TableName: DDB_TABLES.transactions,
       Key: { id }
+    });
+
+    await cleanupRemovedAttachmentsFromS3({
+      ddb,
+      s3,
+      bucket: S3_BUCKET_MEDIA,
+      stage: STAGE,
+      tables: DDB_TABLES,
+      prevRecord: existingTxToDelete,
+      nextRecord: null,
+      configurations: this.configurations,
+      excludeTransactionId: existingTxToDelete.id
     });
 
     await writeAuditLog(ddb, {

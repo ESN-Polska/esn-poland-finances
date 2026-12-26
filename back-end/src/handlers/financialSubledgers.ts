@@ -55,7 +55,7 @@ import {
   loadOrComputeLiveSubBudgetsExecution,
   loadOrComputeSectionsAcrossYearsCached
 } from '../services/budgetExecutionCache';
-import { BankTransactionRecord } from '../models/cashflow-transaction.model';
+import { BankTransactionRecord, isCashTransaction } from '../models/cashflow-transaction.model';
 import { FiscalMonthlyReport } from '../models/fiscal-report.model';
 import { InternalTransfer } from '../models/subledgers.model';
 import {
@@ -81,10 +81,13 @@ import { cascadeYearCodeRenames, CodeRenamePair } from '../services/codeRenameCa
 import { getWarsawTodayIso, resolveNbpEurRatesForDates } from '../services/nbpExchangeRate';
 import {
   assertFinancesWriteAccess,
+  canAccessFinancesSubtab,
   canReadSubledgerType as canReadSubledgerTypeForUser,
+  FinancesAccessScope,
   getAuthenticatedUser,
   getNormalizedHttpMethod,
   hasAnyFinancesReadPermission,
+  hasFinancesViewAllAccess,
   isUserBlocked,
   loadConfigurationsAndApplyPermissions
 } from '../services/controllerAuth';
@@ -175,12 +178,7 @@ class FinancialSubledgersRC extends ResourceController {
         (this.body as any)?.subledgerType === 'my_advances_settlement');
 
     const canView =
-      this.user.isAdministrator ||
-      this.user.isManager ||
-      this.user.isAuditor ||
-      this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
-      this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+      hasFinancesViewAllAccess(this.user) ||
       isPortalRead ||
       isMyAdvanceSettlementWrite ||
       (isReadMethod && this.canReadSubledgerType(typeParam));
@@ -191,12 +189,44 @@ class FinancialSubledgersRC extends ResourceController {
     }
 
     if (!isReadMethod && !isMyAdvanceSettlementWrite) {
-      this.assertWriteAccess();
+      this.assertWriteAccess(this.subledgerTypeToScope(typeParam));
     }
   }
 
-  private assertWriteAccess(): void {
+  private subledgerTypeToScope(typeParam?: string): FinancesAccessScope | undefined {
+    const t = String(typeParam || '').trim().toLowerCase();
+    switch (t) {
+      case 'sections':
+      case 'section_profile':
+        return 'SECTIONS';
+      case 'meetings':
+      case 'meeting_folders':
+        return 'SUB_BUDGETS';
+      case 'advances':
+      case 'advance_settlement_action':
+        return 'ADVANCES';
+      case 'delegations':
+        return 'DELEGATIONS';
+      case 'grants':
+      case 'grant_cost_assignment':
+        return 'GRANTS';
+      case 'transfers':
+        return 'INTERNAL';
+      case 'deposits':
+        return 'DEPOSITS';
+      case 'compensations':
+        return 'DOCUMENTS';
+      case 'reconciliation':
+      case 'summary_counters':
+        return 'BUDGET';
+      default:
+        return undefined;
+    }
+  }
+
+  private assertWriteAccess(scope?: FinancesAccessScope): void {
     assertFinancesWriteAccess(this.user, {
+      ...(scope ? { scope } : {}),
       onStatusCode: status => {
         this.returnStatusCode = status;
       }
@@ -212,16 +242,7 @@ class FinancialSubledgersRC extends ResourceController {
 
   private hasFullDocumentView(): boolean {
     if (!this.user) return false;
-    return (
-      this.user.isAdministrator ||
-      this.user.isManager ||
-      this.user.isAuditor ||
-      this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
-      this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      this.user.hasPermission(AppPermission.FINANCES.EXPORT) ||
-      this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS)
-    );
+    return hasFinancesViewAllAccess(this.user) || canAccessFinancesSubtab(this.user, 'DOCUMENTS');
   }
 
   private toLinkedTxSummary(t: any): SubledgerLinkedTxSummary {
@@ -317,29 +338,14 @@ class FinancialSubledgersRC extends ResourceController {
   private async computeSummaryCounters(year: number): Promise<SummaryCountersResponse> {
     const todayIso = getWarsawTodayIso();
     const isGrossMode = this.configurations?.financesConfig?.budgetExecutionCalculationMode === 'GROSS';
-    const canTxs = Boolean(
-      this.user &&
-        (this.user.isAdministrator ||
-          this.user.isManager ||
-          this.user.isAuditor ||
-          this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
-          this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
-          this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-          this.user.hasPermission(AppPermission.FINANCES.EXPORT) ||
-          this.user.hasPermission(AppPermission.FINANCES.TRANSACTIONS))
-    );
+    const hasViewAll = hasFinancesViewAllAccess(this.user);
+    const canBank = hasViewAll || canAccessFinancesSubtab(this.user, 'TRANSACTIONS_BANK');
+    const canCash = hasViewAll || canAccessFinancesSubtab(this.user, 'TRANSACTIONS_CASH');
+    const canTxs = canBank || canCash;
     const canDocs = this.hasFullDocumentView();
     const fullDocView = this.hasFullDocumentView();
     const canAdvances = Boolean(
-      this.user &&
-        (this.user.isAdministrator ||
-          this.user.isManager ||
-          this.user.isAuditor ||
-          this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
-          this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
-          this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-          this.user.hasPermission(AppPermission.FINANCES.EXPORT) ||
-          this.user.hasPermission(AppPermission.FINANCES.ADVANCES))
+      this.user && (hasViewAll || canAccessFinancesSubtab(this.user, 'ADVANCES'))
     );
 
     const [rawTxs, rawDocs, rawAdvances] = await Promise.all([
@@ -394,17 +400,23 @@ class FinancialSubledgersRC extends ResourceController {
     let flaggedTxCount = 0;
     let lastImportedBookingDate: string | null = null;
     const txs = (rawTxs || []).map((t) => new BankTransactionRecord(t));
-    for (const tx of txs) {
+    const scopedTxs = txs.filter((t) => (isCashTransaction(t) ? canCash : canBank));
+    for (const tx of scopedTxs) {
       if (tx.settlementStatus !== 'SETTLED') unsettledTxCount++;
       if (tx.reconciliationStatus === 'DISCREPANCY') discrepancyTxCount++;
       if (tx.isFlagged) flaggedTxCount++;
+    }
+
+    // Isolate cash desk entries from bank statement reconciliation & monthly bank flow
+    const bankTxs = canBank ? txs.filter((t) => !isCashTransaction(t)) : [];
+    for (const tx of bankTxs) {
       const bd = tx.bookingDate || '';
       if (bd && (!lastImportedBookingDate || bd > lastImportedBookingDate)) {
         lastImportedBookingDate = bd;
       }
     }
 
-    const sortedTxs = [...txs].sort((a, b) => {
+    const sortedTxs = [...bankTxs].sort((a, b) => {
       const dateA = a.bookingDate || a.operationDate || '';
       const dateB = b.bookingDate || b.operationDate || '';
       const dateCmp = dateA.localeCompare(dateB);
@@ -1440,7 +1452,7 @@ class FinancialSubledgersRC extends ResourceController {
       this.user?.isManager ||
       this.user?.isAuditor ||
       this.user?.hasPermission(AppPermission.FINANCES.PARENT) ||
-      this.user?.hasPermission(AppPermission.FINANCES.VIEW) ||
+      this.user?.hasPermission(AppPermission.FINANCES.VIEW_ALL);
       this.user?.hasPermission(AppPermission.FINANCES.MANAGE);
     if (!isBroadReader && !this.canReadSubledgerType(item.subledgerType)) {
       this.returnStatusCode = 403;
@@ -2070,7 +2082,7 @@ class FinancialSubledgersRC extends ResourceController {
   }
 
   private async handleAdvanceSettlementAction(): Promise<any> {
-    this.assertWriteAccess();
+    this.assertWriteAccess('ADVANCES');
     const body = this.body || {};
     const advanceId = String(body.advanceId || '').trim();
     const action = String(body.action || '').toUpperCase();
@@ -2614,7 +2626,8 @@ class FinancialSubledgersRC extends ResourceController {
       return await this.handleAdvanceSettlementAction();
     }
 
-    this.assertWriteAccess();
+    const resolvedWriteType = String(bodyType || typeParam || '').trim();
+    this.assertWriteAccess(this.subledgerTypeToScope(resolvedWriteType));
     const record = this.body;
     if (record && !record.subledgerType && typeof typeParam === 'string' && typeParam.trim()) {
       record.subledgerType = typeParam.trim();
@@ -3460,6 +3473,10 @@ class FinancialSubledgersRC extends ResourceController {
       TableName: DDB_TABLES.subledgers,
       Key: { id }
     }).catch(() => null);
+
+    if (existing?.subledgerType) {
+      this.assertWriteAccess(this.subledgerTypeToScope(existing.subledgerType));
+    }
 
     if (existing && existing.subledgerType === 'grants') {
       const grantYearToCheck = this.resolveGrantOpenCheckYear(existing, existing);

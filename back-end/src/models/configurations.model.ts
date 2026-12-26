@@ -5,7 +5,7 @@ import {
   normalizeLogsConfig
 } from './audit-log.model';
 import { FinancialRequestType } from './financial-request.model';
-import { isValidPolishNip, normalizeNip } from './nip.util';
+import { formatNip, isValidPolishNip, normalizeNip } from './nip.util';
 export { FinancialRequestType, LogsModuleConfigurations, DEFAULT_LOGS_CONFIGURATIONS };
 
 export const DEFAULT_TIMEZONE = 'Europe/Warsaw';
@@ -283,6 +283,7 @@ export interface FinancialModuleConfigurations {
   overdueReminderGraceDays?: number;
   overdueReminderTemplate?: string;
   overdueReminderSnippets?: OverdueReminderSnippets;
+  cashDeskPettyCashLimitPln?: number;
   ksefConfig?: KsefModuleConfiguration;
   closedYears?: Record<string, ClosedYearRecord>;
 }
@@ -299,6 +300,7 @@ export const DEFAULT_FINANCES_CONFIGURATIONS: FinancialModuleConfigurations = {
   overdueReminderGraceDays: DEFAULT_OVERDUE_REMINDER_GRACE_DAYS,
   overdueReminderTemplate: DEFAULT_OVERDUE_REMINDER_TEMPLATE,
   overdueReminderSnippets: { ...DEFAULT_OVERDUE_REMINDER_SNIPPETS },
+  cashDeskPettyCashLimitPln: 1000,
   budgetOrganisationName: {
     en: 'ESN Poland',
     pl: 'ESN Polska'
@@ -606,6 +608,8 @@ export function matchesLocalizedPresetLabel(
   return (Boolean(pl) && normalized === pl) || (Boolean(en) && normalized === en);
 }
 
+export type ExportPdfFooterMode = 'PAGE_NUMBERS' | 'ORGANISATION_NAME';
+
 export type CsvDelimiter = ';' | ',' | '\t';
 export type CsvDateFormat = 'YYYY-MM-DD' | 'DD.MM.YYYY' | 'DD/MM/YYYY';
 export type CsvDecimalSeparator = ',' | '.';
@@ -726,22 +730,24 @@ export const AppPermission = {
   },
   FINANCES: {
     PARENT: 'finances',
-    VIEW: 'finances.view',
+    VIEW_ALL: 'finances.view_all',
     EXPORT: 'finances.export',
     MANAGE: 'finances.manage',
     SUMMARY: 'finances.summary',
     BUDGET: 'finances.budget',
     LINKS: 'finances.links',
     DOCUMENTS: 'finances.documents',
-    FISCAL: 'finances.fiscal',
     TRANSACTIONS: 'finances.transactions',
-    SECTIONS: 'finances.sections',
+    TRANSACTIONS_BANK: 'finances.transactions.bank',
+    TRANSACTIONS_CASH: 'finances.transactions.cash',
+    FISCAL: 'finances.fiscal',
     SUB_BUDGETS: 'finances.sub_budgets',
     GRANTS: 'finances.grants',
-    ADVANCES: 'finances.advances',
     DELEGATIONS: 'finances.delegations',
+    ADVANCES: 'finances.advances',
     INTERNAL: 'finances.internal',
-    DEPOSITS: 'finances.deposits'
+    DEPOSITS: 'finances.deposits',
+    SECTIONS: 'finances.sections'
   },
   CONFIGURATIONS: {
     PARENT: 'configurations',
@@ -789,23 +795,33 @@ export const BASE_AUDITOR_PERMISSIONS: AppPermission[] = [
   AppPermission.REQUESTS.VIEW_ALL,
   AppPermission.REQUESTS.EXPORT,
   AppPermission.HOME.STATISTICS,
-  AppPermission.FINANCES.VIEW,
+  AppPermission.FINANCES.VIEW_ALL,
   AppPermission.FINANCES.EXPORT,
   AppPermission.FINANCES.SUMMARY,
   AppPermission.FINANCES.BUDGET,
   AppPermission.FINANCES.LINKS,
   AppPermission.FINANCES.DOCUMENTS,
-  AppPermission.FINANCES.FISCAL,
   AppPermission.FINANCES.TRANSACTIONS,
-  AppPermission.FINANCES.SECTIONS,
+  AppPermission.FINANCES.TRANSACTIONS_BANK,
+  AppPermission.FINANCES.TRANSACTIONS_CASH,
+  AppPermission.FINANCES.FISCAL,
   AppPermission.FINANCES.SUB_BUDGETS,
   AppPermission.FINANCES.GRANTS,
-  AppPermission.FINANCES.ADVANCES,
   AppPermission.FINANCES.DELEGATIONS,
+  AppPermission.FINANCES.ADVANCES,
   AppPermission.FINANCES.INTERNAL,
   AppPermission.FINANCES.DEPOSITS,
+  AppPermission.FINANCES.SECTIONS,
   AppPermission.CONFIGURATIONS.LOGS
 ];
+
+/** Normalizes legacy permission identifiers persisted before RBAC expansions. */
+export function normalizeLegacyFinancePermission(permission: string): AppPermission | string {
+  if (permission === 'finances.meetings') return AppPermission.FINANCES.SUB_BUDGETS;
+  if (permission === 'finances.code_links') return AppPermission.FINANCES.LINKS;
+  if (permission === 'finances.view') return AppPermission.FINANCES.VIEW_ALL;
+  return permission;
+}
 
 /**
  * Explicit set of application permissions that grant mutation / write capabilities.
@@ -1221,6 +1237,16 @@ export const DEFAULT_CONFIGURATIONS = {
   privacyPolicyURL: '',
   csvExportSettings: DEFAULT_CSV_EXPORT_SETTINGS,
   bankExportSettings: DEFAULT_BANK_EXPORT_SETTINGS,
+  exportOrganisationName: {
+    en: 'ESN Poland Federation',
+    pl: 'Związek stowarzyszeń ESN Polska'
+  },
+  exportOrganisationNip: '1182229216',
+  exportPdfFooterMode: 'PAGE_NUMBERS' as ExportPdfFooterMode,
+  exportFooterOrganisationName: {
+    en: 'ESN Poland',
+    pl: 'ESN Polska'
+  },
   financesPageSectionsOrder: [...DEFAULT_FINANCES_PAGE_SECTIONS_ORDER],
   requestsConfig: DEFAULT_REQUESTS_CONFIGURATIONS,
   financesConfig: DEFAULT_FINANCES_CONFIGURATIONS,
@@ -1367,6 +1393,14 @@ export class Configurations extends Resource {
   csvExportSettings: CsvExportSettings;
   /** Configured bank transfer export settings (.txt / Erste Bank Polska format). */
   bankExportSettings: BankExportSettings;
+  /** Full legal organisation name printed on document exports (EN / PL). */
+  exportOrganisationName: LocalizedText;
+  /** Polish NIP printed on document exports (normalized 10 digits). */
+  exportOrganisationNip: string;
+  /** Right PDF footer mode ('PAGE_NUMBERS' default, or 'ORGANISATION_NAME' everywhere). */
+  exportPdfFooterMode: ExportPdfFooterMode;
+  /** Optional organisation label shown in the right PDF footer when PAGE_NUMBERS is unsupported or disabled. */
+  exportFooterOrganisationName: LocalizedText;
 
   constructor(data?: any) {
     super();
@@ -1390,11 +1424,7 @@ export class Configurations extends Resource {
       permissions: Array.from(
         new Set(
           this.cleanArray(role.permissions, String).map(permission =>
-            permission === 'finances.meetings'
-              ? AppPermission.FINANCES.SUB_BUDGETS
-              : permission === 'finances.code_links'
-              ? AppPermission.FINANCES.LINKS
-              : permission
+            normalizeLegacyFinancePermission(permission)
           )
         )
       ) as AppPermission[],
@@ -1608,6 +1638,13 @@ export class Configurations extends Resource {
       overdueReminderSnippets: normalizeOverdueReminderSnippets(
         x.financesConfig?.overdueReminderSnippets
       ),
+      cashDeskPettyCashLimitPln: (() => {
+        const raw = Number(x.financesConfig?.cashDeskPettyCashLimitPln);
+        if (!Number.isFinite(raw)) {
+          return DEFAULT_FINANCES_CONFIGURATIONS.cashDeskPettyCashLimitPln ?? 1000;
+        }
+        return raw >= 0 ? Math.round(raw * 100) / 100 : 1000;
+      })(),
       ksefConfig: x.financesConfig?.ksefConfig
         ? cleanKsefModuleConfiguration(x.financesConfig.ksefConfig)
         : undefined,
@@ -1794,6 +1831,22 @@ export class Configurations extends Resource {
     );
     this.csvExportSettings = cleanCsvExportSettings(x.csvExportSettings);
     this.bankExportSettings = cleanBankExportSettings(x.bankExportSettings);
+    this.exportOrganisationName = this.parseStrictOptionalLocalizedText(
+      x.exportOrganisationName,
+      DEFAULT_CONFIGURATIONS.exportOrganisationName
+    );
+    if (x.exportOrganisationNip === undefined || x.exportOrganisationNip === null) {
+      this.exportOrganisationNip = DEFAULT_CONFIGURATIONS.exportOrganisationNip;
+    } else {
+      const rawExportNip = String(x.exportOrganisationNip).trim();
+      this.exportOrganisationNip = rawExportNip ? (normalizeNip(rawExportNip) || rawExportNip) : '';
+    }
+    this.exportPdfFooterMode =
+      x.exportPdfFooterMode === 'ORGANISATION_NAME' ? 'ORGANISATION_NAME' : 'PAGE_NUMBERS';
+    this.exportFooterOrganisationName = this.parseStrictOptionalLocalizedText(
+      x.exportFooterOrganisationName,
+      DEFAULT_CONFIGURATIONS.exportFooterOrganisationName
+    );
   }
 
   getTermsOfServiceURL(): string {
@@ -1823,6 +1876,23 @@ export class Configurations extends Resource {
     return {
       en: this.clean(raw?.en, String, fallback?.en ?? ''),
       pl: this.clean(raw?.pl, String, fallback?.pl ?? '')
+    };
+  }
+
+  /**
+   * Preserves intentionally cleared empty strings `''` while applying defaults only when keys are missing.
+   */
+  private parseStrictOptionalLocalizedText(raw: any, fallback: LocalizedText): LocalizedText {
+    if (raw === undefined || raw === null) {
+      return { en: fallback.en, pl: fallback.pl };
+    }
+    if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      return { en: trimmed, pl: trimmed };
+    }
+    return {
+      en: typeof raw?.en === 'string' ? raw.en.trim() : fallback.en,
+      pl: typeof raw?.pl === 'string' ? raw.pl.trim() : fallback.pl
     };
   }
 
@@ -1863,6 +1933,46 @@ export class Configurations extends Resource {
 
   getOrganisationLogo(): string {
     return this.organisationLogoURL || '';
+  }
+
+  getExportOrganisation(lang: string = 'en'): string {
+    const effectiveLang = this.forcedLanguage && this.forcedLanguage !== 'ALL' ? this.forcedLanguage : lang;
+    const targetLang = String(effectiveLang || 'en').toLowerCase().startsWith('pl') ? 'pl' : 'en';
+    const raw = (this.exportOrganisationName as any)?.[targetLang];
+    return typeof raw === 'string' ? raw.trim() : '';
+  }
+
+  getExportPdfFooterMode(): ExportPdfFooterMode {
+    return this.exportPdfFooterMode === 'ORGANISATION_NAME' ? 'ORGANISATION_NAME' : 'PAGE_NUMBERS';
+  }
+
+  getExportFooterOrganisation(lang: string = 'en'): string {
+    const effectiveLang = this.forcedLanguage && this.forcedLanguage !== 'ALL' ? this.forcedLanguage : lang;
+    const targetLang = String(effectiveLang || 'en').toLowerCase().startsWith('pl') ? 'pl' : 'en';
+    const raw = (this.exportFooterOrganisationName as any)?.[targetLang];
+    return typeof raw === 'string' ? raw.trim() : '';
+  }
+
+  getMissingDocumentExportFields(lang: string = 'en'): Array<'NAME' | 'NIP'> {
+    const missing: Array<'NAME' | 'NIP'> = [];
+    if (!this.getExportOrganisation(lang)) {
+      missing.push('NAME');
+    }
+    if (!this.exportOrganisationNip || !isValidPolishNip(this.exportOrganisationNip)) {
+      missing.push('NIP');
+    }
+    return missing;
+  }
+
+  hasCompleteDocumentExportSettings(lang: string = 'en'): boolean {
+    return this.getMissingDocumentExportFields(lang).length === 0;
+  }
+
+  getExportOrganisationWithNip(lang: string = 'en'): string {
+    if (this.getMissingDocumentExportFields(lang).length > 0) {
+      return '';
+    }
+    return `${this.getExportOrganisation(lang)} (NIP: ${formatNip(this.exportOrganisationNip)})`;
   }
 
   getRulesWarningText(lang: string = 'en'): string {
@@ -2076,6 +2186,10 @@ export class Configurations extends Resource {
 
       validatePresetList(this.requestsConfig.positionPresets, 'requestsConfig.positionPresets');
       validatePresetList(this.requestsConfig.sourceOfFundingPresets, 'requestsConfig.sourceOfFundingPresets');
+    }
+
+    if (this.exportOrganisationNip && !isValidPolishNip(this.exportOrganisationNip)) {
+      errors.push('exportOrganisationNip');
     }
 
     if (this.financesConfig?.firstYear !== undefined) {

@@ -202,7 +202,7 @@ class UsersRC extends ResourceController {
         this.callerUser.hasPermission(AppPermission.REQUESTS.MANAGE) ||
         this.callerUser.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
         this.callerUser.hasPermission(AppPermission.FINANCES.PARENT) ||
-        this.callerUser.hasPermission(AppPermission.FINANCES.VIEW) ||
+        this.callerUser.hasPermission(AppPermission.FINANCES.VIEW_ALL) ||
         this.callerUser.hasPermission(AppPermission.FINANCES.MANAGE) ||
         this.callerUser.hasPermission(AppPermission.FINANCES.SUB_BUDGETS)
     );
@@ -221,7 +221,7 @@ class UsersRC extends ResourceController {
         this.callerUser.hasPermission(AppPermission.REQUESTS.MANAGE) ||
         this.callerUser.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
         this.callerUser.hasPermission(AppPermission.FINANCES.PARENT) ||
-        this.callerUser.hasPermission(AppPermission.FINANCES.VIEW) ||
+        this.callerUser.hasPermission(AppPermission.FINANCES.VIEW_ALL) ||
         this.callerUser.hasPermission(AppPermission.FINANCES.MANAGE)
     );
   }

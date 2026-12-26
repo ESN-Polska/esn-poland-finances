@@ -13,8 +13,10 @@ import {
 import { buildOcrCacheKey } from '../services/documentOcrService';
 import {
   assertFinancesWriteAccess,
+  canAccessFinancesSubtab,
   getAuthenticatedUser,
   getNormalizedHttpMethod,
+  hasFinancesViewAllAccess,
   loadConfigurationsAndApplyPermissions
 } from '../services/controllerAuth';
 import { signS3GetUrl } from '../services/s3SignedUrls';
@@ -57,14 +59,8 @@ class FiscalReportsRC extends ResourceController {
     const isReadMethod = httpMethod === 'GET';
 
     const canView =
-      this.user.isAdministrator ||
-      this.user.isManager ||
-      this.user.isAuditor ||
-      this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
-      this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      this.user.hasPermission(AppPermission.FINANCES.FISCAL) ||
-      (isReadMethod && this.user.hasPermission(AppPermission.FINANCES.EXPORT)) ||
+      hasFinancesViewAllAccess(this.user) ||
+      canAccessFinancesSubtab(this.user, 'FISCAL') ||
       this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
       this.user.hasPermission(AppPermission.FINANCES.LINKS) ||
       this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS);
@@ -76,6 +72,7 @@ class FiscalReportsRC extends ResourceController {
 
     if (!isReadMethod) {
       assertFinancesWriteAccess(this.user, {
+        scope: 'FISCAL',
         onStatusCode: status => {
           this.returnStatusCode = status;
         }

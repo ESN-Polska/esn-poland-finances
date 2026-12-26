@@ -186,7 +186,7 @@ class ConfigurationsRC extends ResourceController {
       user.isManager ||
       user.isAuditor ||
       user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      user.hasPermission(AppPermission.FINANCES.VIEW) ||
+      user.hasPermission(AppPermission.FINANCES.VIEW_ALL) ||
       user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       user.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
       user.hasPermission(AppPermission.CONFIGURATIONS.EXPORTS) ||
@@ -427,6 +427,10 @@ class ConfigurationsRC extends ResourceController {
         'appLogoURLDarkMode',
         'appLogoURLEmail',
         'organisationLogoURL',
+        'exportOrganisationName',
+        'exportOrganisationNip',
+        'exportPdfFooterMode',
+        'exportFooterOrganisationName',
         'timezone',
         'usersOriginDisplay',
         'forcedLanguage',
@@ -1648,7 +1652,6 @@ class ConfigurationsRC extends ResourceController {
       'appLogoURL',
       'appLogoURLDarkMode',
       'appLogoURLEmail',
-      'organisationLogoURL',
       'timezone',
       'usersOriginDisplay',
       'forcedLanguage',
@@ -1689,6 +1692,10 @@ class ConfigurationsRC extends ResourceController {
       'privacyPolicyURL',
       'csvExportSettings',
       'bankExportSettings',
+      'exportOrganisationName',
+      'exportOrganisationNip',
+      'exportPdfFooterMode',
+      'exportFooterOrganisationName',
       'logsConfig'
     ].filter(
       field =>
@@ -1817,7 +1824,6 @@ class ConfigurationsRC extends ResourceController {
       'appLogoURL',
       'appLogoURLDarkMode',
       'appLogoURLEmail',
-      'organisationLogoURL',
       'timezone',
       'usersOriginDisplay',
       'forcedLanguage',
@@ -1836,7 +1842,12 @@ class ConfigurationsRC extends ResourceController {
 
     const exportFields = [
       'csvExportSettings',
-      'bankExportSettings'
+      'bankExportSettings',
+      'organisationLogoURL',
+      'exportOrganisationName',
+      'exportOrganisationNip',
+      'exportPdfFooterMode',
+      'exportFooterOrganisationName'
     ];
 
     const requestsFields = [

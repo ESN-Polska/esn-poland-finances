@@ -3,6 +3,7 @@ import { DynamoDB, HandledError, ResourceController, S3 } from 'idea-aws';
 import { SignedURL } from 'idea-toolbox';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { DocumentRecord } from '../models/accounting-document.model';
+import { isCashTransaction } from '../models/cashflow-transaction.model';
 import { FinancialRequest } from '../models/financial-request.model';
 import { isAdvanceOwnedByUser, isDelegationOwnedByUser, MeetingRecord, SectionProfileRecord } from '../models/subledgers.model';
 import { User } from '../models/user.model';
@@ -20,7 +21,8 @@ import {
   isManagedPrivateAttachmentKey,
   isS3KeyUploadedByUser,
   requestContainsS3Key,
-  subledgerContainsS3Key
+  subledgerContainsS3Key,
+  transactionContainsS3Key
 } from '../services/attachmentCleanup';
 import {
   doesDelegationBelongToSection,
@@ -30,9 +32,11 @@ import {
 } from '../services/linkedContextItems';
 import { SIGNED_URL_GET_EXPIRES_SEC, signS3GetUrl } from '../services/s3SignedUrls';
 import {
+  canAccessFinancesSubtab,
   canReadSubledgerType as canReadSubledgerTypeForUser,
   getNormalizedHttpMethod,
   hasAnyFinancesReadPermission as userHasAnyFinancesReadPermission,
+  hasFinancesViewAllAccess,
   loadConfigurationsAndApplyPermissions
 } from '../services/controllerAuth';
 
@@ -48,7 +52,8 @@ const DDB_TABLES = {
   documents: process.env.DDB_TABLE_accounting_documents || `${PROJECT}-${STAGE}-accounting_documents`,
   documentInbox: process.env.DDB_TABLE_document_inbox || `${PROJECT}-${STAGE}-document_inbox`,
   subledgers: process.env.DDB_TABLE_financial_subledgers || `${PROJECT}-${STAGE}-financial_subledgers`,
-  fiscalReports: process.env.DDB_TABLE_fiscal_reports || `${PROJECT}-${STAGE}-fiscal_reports`
+  fiscalReports: process.env.DDB_TABLE_fiscal_reports || `${PROJECT}-${STAGE}-fiscal_reports`,
+  transactions: process.env.DDB_TABLE_cashflow_transactions || `${PROJECT}-${STAGE}-cashflow_transactions`
 };
 
 const ddb = new DynamoDB();
@@ -93,6 +98,7 @@ class MediaRC extends ResourceController {
       !isPrivateDocument &&
       !this.user.isAdministrator &&
       !this.user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS) &&
+      !this.user.hasPermission(AppPermission.CONFIGURATIONS.EXPORTS) &&
       !this.user.hasPermission(AppPermission.CONFIGURATIONS.RESOURCES) &&
       !this.user.hasPermission(AppPermission.RULES.UPDATE)
     ) {
@@ -228,15 +234,7 @@ class MediaRC extends ResourceController {
   }
 
   private hasFullFinancesView(user: User): boolean {
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.isAuditor ||
-      user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      user.hasPermission(AppPermission.FINANCES.VIEW) ||
-      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      user.hasPermission(AppPermission.FINANCES.EXPORT)
-    );
+    return hasFinancesViewAllAccess(user);
   }
 
   private hasFullRequestsView(user: User): boolean {
@@ -386,6 +384,35 @@ class MediaRC extends ResourceController {
       if (!matchesMonthly && !matchesDaily) {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden: attachment does not belong to fiscal report');
+      }
+      return;
+    }
+
+    if (contextType === 'transaction') {
+      if (!contextId) {
+        this.returnStatusCode = 400;
+        throw new HandledError('contextId is required');
+      }
+      const tx = await ddb
+        .get({ TableName: DDB_TABLES.transactions, Key: { id: contextId } })
+        .catch(() => null);
+      if (!tx) {
+        this.returnStatusCode = 404;
+        throw new HandledError('Transaction not found');
+      }
+      const isCash = isCashTransaction(tx);
+      const canReadTx =
+        this.hasFullFinancesView(user) ||
+        (isCash
+          ? canAccessFinancesSubtab(user, 'TRANSACTIONS_CASH')
+          : canAccessFinancesSubtab(user, 'TRANSACTIONS_BANK'));
+      if (!canReadTx) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden: insufficient transaction attachment permissions');
+      }
+      if (!transactionContainsS3Key(tx, s3Key)) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden: attachment does not belong to transaction');
       }
       return;
     }

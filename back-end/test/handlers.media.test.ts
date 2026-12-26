@@ -26,6 +26,12 @@ function seedMediaFixture(env: MockAwsEnvironment) {
           name: 'Requests Manager',
           userIds: ['req-mgr'],
           permissions: [AppPermission.REQUESTS.MANAGE, AppPermission.REQUESTS.VIEW_ALL]
+        },
+        {
+          id: 'role_exports_mgr',
+          name: 'Exports Manager',
+          userIds: ['exports-mgr'],
+          permissions: [AppPermission.CONFIGURATIONS.EXPORTS]
         }
       ],
       sectionPortalConfig: {
@@ -376,6 +382,29 @@ test('[REM-02 / REG-05] Non-admin cannot bypass foreign DRAFT protection by omit
       })
     );
     assert.equal(managerNoCtxReceipt.statusCode, 403);
+
+    // User with CONFIGURATIONS.EXPORTS can upload public logo image; req-mgr without EXPORTS/OPTIONS cannot
+    const exportsImgRes = await invokeHttpHandler(
+      mediaHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/media',
+        user: { userId: 'exports-mgr' },
+        body: { type: 'image', filename: 'org-logo.png', extension: 'png' }
+      })
+    );
+    assert.equal(exportsImgRes.statusCode, 200);
+
+    const reqMgrImgRes = await invokeHttpHandler(
+      mediaHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/media',
+        user: { userId: 'req-mgr' },
+        body: { type: 'image', filename: 'org-logo.png', extension: 'png' }
+      })
+    );
+    assert.equal(reqMgrImgRes.statusCode, 403);
   } finally {
     env.restore();
   }

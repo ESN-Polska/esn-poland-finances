@@ -24,7 +24,15 @@ export interface AttachmentCleanupTables {
   requests?: string;
   subledgers?: string;
   fiscalReports?: string;
+  transactions?: string;
   configurations?: string;
+}
+
+export function transactionContainsS3Key(tx: any, s3Key: string): boolean {
+  if (!tx || !s3Key) return false;
+  if (tx.attachment?.s3Key === s3Key || tx.attachment?.ocrS3Key === s3Key) return true;
+  if (!Array.isArray(tx.attachments)) return false;
+  return tx.attachments.some((att: any) => att?.s3Key === s3Key || att?.ocrS3Key === s3Key);
 }
 
 export function requestContainsS3Key(raw: any, s3Key: string): boolean {
@@ -364,6 +372,7 @@ export async function cleanupUnreferencedAttachmentsFromS3(params: {
   excludeRequestId?: string;
   excludeSubledgerId?: string;
   excludeFiscalReportId?: string;
+  excludeTransactionId?: string;
 }): Promise<string[]> {
   const { groups, allCandidateKeys } = collectCandidateAttachmentGroups(params.attachments, params.stage);
   if (groups.length === 0 || allCandidateKeys.size === 0) {
@@ -390,13 +399,15 @@ export async function cleanupUnreferencedAttachmentsFromS3(params: {
   let requests: any[];
   let subledgers: any[];
   let fiscalReports: any[];
+  let transactions: any[];
   try {
-    [docs, inboxItems, requests, subledgers, fiscalReports] = await Promise.all([
+    [docs, inboxItems, requests, subledgers, fiscalReports, transactions] = await Promise.all([
       scanTable(params.tables.documents),
       scanTable(params.tables.documentInbox),
       scanTable(params.tables.requests),
       scanTable(params.tables.subledgers),
-      scanTable(params.tables.fiscalReports)
+      scanTable(params.tables.fiscalReports),
+      scanTable(params.tables.transactions)
     ]);
   } catch (err) {
     console.warn('Aborting S3 attachment cleanup because reference check scan failed', err);
@@ -422,6 +433,9 @@ export async function cleanupUnreferencedAttachmentsFromS3(params: {
       ) ||
       fiscalReports.some(
         (f) => (!params.excludeFiscalReportId || f?.id !== params.excludeFiscalReportId) && fiscalReportContainsS3Key(f, key)
+      ) ||
+      transactions.some(
+        (t) => (!params.excludeTransactionId || t?.id !== params.excludeTransactionId) && transactionContainsS3Key(t, key)
       )
     ) {
       referencedKeys.add(key);
@@ -478,6 +492,7 @@ export async function cleanupRemovedAttachmentsFromS3(params: {
   excludeRequestId?: string;
   excludeSubledgerId?: string;
   excludeFiscalReportId?: string;
+  excludeTransactionId?: string;
 }): Promise<string[]> {
   if (!params.prevRecord) return [];
   const prevAttachments = extractRecordAttachmentItems(params.prevRecord);
@@ -512,7 +527,8 @@ export async function cleanupRemovedAttachmentsFromS3(params: {
     excludeInboxItemId: params.excludeInboxItemId,
     excludeRequestId: params.excludeRequestId,
     excludeSubledgerId: params.excludeSubledgerId,
-    excludeFiscalReportId: params.excludeFiscalReportId
+    excludeFiscalReportId: params.excludeFiscalReportId,
+    excludeTransactionId: params.excludeTransactionId
   });
 }
 
@@ -540,12 +556,13 @@ export async function collectAllReferencedS3Keys(params: {
     return Array.isArray(res) ? res : [];
   };
 
-  const [docs, inboxItems, requests, subledgers, fiscalReports] = await Promise.all([
+  const [docs, inboxItems, requests, subledgers, fiscalReports, transactions] = await Promise.all([
     scanTable(params.tables.documents),
     scanTable(params.tables.documentInbox),
     scanTable(params.tables.requests),
     scanTable(params.tables.subledgers),
-    scanTable(params.tables.fiscalReports)
+    scanTable(params.tables.fiscalReports),
+    scanTable(params.tables.transactions)
   ]);
 
   const referenced = new Set<string>();
@@ -569,6 +586,7 @@ export async function collectAllReferencedS3Keys(params: {
   for (const r of requests) addRecordKeys(r);
   for (const s of subledgers) addRecordKeys(s);
   for (const f of fiscalReports) addRecordKeys(f);
+  for (const t of transactions) addRecordKeys(t);
 
   return referenced;
 }

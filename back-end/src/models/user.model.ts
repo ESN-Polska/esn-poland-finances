@@ -6,6 +6,7 @@ import {
   Configurations,
   DEFAULT_DISABLED_EMAIL_NOTIFICATIONS,
   LocalizedText,
+  normalizeLegacyFinancePermission,
   UsersOriginDisplayOptions,
   WRITE_APP_PERMISSIONS
 } from './configurations.model';
@@ -483,7 +484,10 @@ export class User extends Resource {
       [] as AppPermission[]
     );
 
-    // 5. Calculate effective permissions
+    // 5. Calculate effective permissions (normalize legacy permissions such as 'finances.view')
+    const normalizeList = (list: Array<AppPermission | string>): AppPermission[] =>
+      Array.from(new Set(list.map(p => normalizeLegacyFinancePermission(String(p || ''))))) as AppPermission[];
+
     if (user.isAdministrator) {
       user.permissions = [...ALL_APP_PERMISSIONS];
     } else if (user.isManager) {
@@ -492,12 +496,12 @@ export class User extends Resource {
       const baseManagerPerms = ALL_APP_PERMISSIONS.filter(
         perm => perm !== configurationsPrefix && !perm.startsWith(`${configurationsPrefix}.`)
       );
-      user.permissions = Array.from(new Set([...baseManagerPerms, ...customPerms]));
+      user.permissions = normalizeList([...baseManagerPerms, ...customPerms]);
     } else if (user.isAuditor) {
       // Auditor has read-only access across requests, finances, and home statistics, plus any custom permissions
-      user.permissions = Array.from(new Set([...BASE_AUDITOR_PERMISSIONS, ...customPerms]));
+      user.permissions = normalizeList([...BASE_AUDITOR_PERMISSIONS, ...customPerms]);
     } else {
-      user.permissions = Array.from(new Set(customPerms));
+      user.permissions = normalizeList(customPerms);
     }
   }
 
@@ -511,18 +515,21 @@ export class User extends Resource {
   hasPermission(permission: AppPermission | string): boolean {
     if (this.isAdministrator) return true;
 
-    // Check explicitly granted permissions first (including custom roles)
+    const normalizedTarget = normalizeLegacyFinancePermission(String(permission || ''));
+
+    // Check explicitly granted permissions first (including custom roles + normalized legacy 'finances.view')
     if (
-      (this.permissions || []).some(
-        granted => permission === granted || permission.startsWith(`${granted}.`)
-      )
+      (this.permissions || []).some(rawGranted => {
+        const granted = normalizeLegacyFinancePermission(String(rawGranted || ''));
+        return normalizedTarget === granted || normalizedTarget.startsWith(`${granted}.`);
+      })
     ) {
       return true;
     }
 
     // Manager default fallback: strictly bounded to known non-configurations permissions
     if (this.isManager) {
-      return getNonConfigAppPermissionsSet().has(String(permission));
+      return getNonConfigAppPermissionsSet().has(String(normalizedTarget));
     }
 
     return false;
@@ -580,7 +587,9 @@ export class User extends Resource {
     this.isManager = this.clean(x.isManager, Boolean, false);
     this.isAuditor = this.clean(x.isAuditor, Boolean, false);
     this.canManageFinances = this.clean(x.canManageFinances, Boolean, false);
-    this.permissions = this.cleanArray(x.permissions, String) as AppPermission[];
+    this.permissions = Array.from(
+      new Set(this.cleanArray(x.permissions, String).map(p => normalizeLegacyFinancePermission(p)))
+    ) as AppPermission[];
     this.customRoleIds = this.cleanArray(x.customRoleIds, String);
     this.roleAssignmentSources = this.cleanArray(x.roleAssignmentSources, Object) as RoleAssignmentSource[];
     this.isGuest = this.clean(x.isGuest, Boolean, false);

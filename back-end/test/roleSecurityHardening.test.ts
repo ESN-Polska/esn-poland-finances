@@ -60,7 +60,7 @@ test('[SEC-04] Role assignment and blocklist match strictly by immutable userId,
         id: 'role-1',
         name: 'Finance Viewer',
         userIds: ['real-custom-sub'],
-        permissions: [AppPermission.FINANCES.VIEW],
+        permissions: [AppPermission.FINANCES.VIEW_ALL],
         extendedRolePatterns: []
       } as CustomRole
     ]
@@ -381,8 +381,20 @@ test('[REM-01 / REM-05 / REM-06 / REM-08 / REG-02] CDK IAM UpdateItem on users, 
   assert.ok(bankErrors.includes('financesConfig.bankAccounts.primaryPlnIban'));
   assert.ok(bankErrors.includes('financesConfig.bankAccounts.swiftBic'));
 
-  // [REG-02] FINANCES.EXPORT can read all subledger types
-  const exportUser = new User({ userId: 'exp-1', permissions: [AppPermission.FINANCES.EXPORT] });
+  // [REG-02 / Scoped RBAC] Bare FINANCES.EXPORT or Cash-only cannot read unpermitted subledgers; VIEW_ALL + EXPORT can read all
+  const bareExportUser = new User({ userId: 'exp-bare', permissions: [AppPermission.FINANCES.EXPORT] });
+  const cashierUser = new User({
+    userId: 'cashier-1',
+    permissions: [
+      AppPermission.FINANCES.TRANSACTIONS_CASH,
+      AppPermission.FINANCES.MANAGE,
+      AppPermission.FINANCES.EXPORT
+    ]
+  });
+  const exportUser = new User({
+    userId: 'exp-1',
+    permissions: [AppPermission.FINANCES.VIEW_ALL, AppPermission.FINANCES.EXPORT]
+  });
   for (const st of [
     'reconciliation',
     'summary_counters',
@@ -394,7 +406,9 @@ test('[REM-01 / REM-05 / REM-06 / REM-08 / REG-02] CDK IAM UpdateItem on users, 
     'deposits',
     'compensations'
   ]) {
-    assert.strictEqual(canReadSubledgerType(exportUser, st), true, `Expected FINANCES.EXPORT to read ${st}`);
+    assert.strictEqual(canReadSubledgerType(bareExportUser, st), false, `Expected bare FINANCES.EXPORT NOT to read ${st}`);
+    assert.strictEqual(canReadSubledgerType(cashierUser, st), false, `Expected Cashier NOT to read ${st}`);
+    assert.strictEqual(canReadSubledgerType(exportUser, st), true, `Expected VIEW_ALL + EXPORT to read ${st}`);
   }
 
   // Empty/missing guest expiresAt fails closed
