@@ -125,13 +125,34 @@ test('buildAdvanceSummaryPdfHtml: PLN domestic advance (NRB, no SWIFT, accountin
     isEn: false,
     numberFormatMode: 'ACCOUNTING',
     numberLocale: 'pl',
+    appOrgName: { pl: 'Związek stowarzyszeń ESN Polska', en: 'ESN Poland Federation' },
+    exportOrgNip: '1182229216',
+    footerOrgName: { pl: 'ESN Polska', en: 'ESN Poland' },
     generatedAt: new Date('2026-12-23T21:15:00.000Z')
   });
 
-  // Clean filename title without slash, original number in H1 + full organisation subtitle
+  // Clean filename title without slash, original number in H1 + full organisation subtitle with NIP
   assert.match(html, /<title>Rozliczenie zaliczki 04_2026<\/title>/);
   assert.match(html, /<h1>Rozliczenie zaliczki 04\/2026<\/h1>/);
-  assert.match(html, /<div class="subtitle">Związek stowarzyszeń ESN Polska<\/div>/);
+  assert.match(html, /<div class="subtitle">Związek stowarzyszeń ESN Polska \(NIP: 118-222-92-16\)<\/div>/);
+  assert.match(html, /class="fallback-footer-right">ESN Polska<\/span>/);
+
+  // Zero silent fallback when org name / NIP or footer is empty
+  const htmlNoConfig = buildAdvanceSummaryPdfHtml({
+    advance: adv,
+    documents: docs,
+    delegations: dels,
+    transactions: txs,
+    isEn: false,
+    numberFormatMode: 'ACCOUNTING',
+    numberLocale: 'pl',
+    appOrgName: { pl: '', en: 'ESN Poland Federation' },
+    exportOrgNip: '',
+    footerOrgName: { pl: '', en: 'ESN Poland' },
+    generatedAt: new Date('2026-12-23T21:15:00.000Z')
+  });
+  assert.doesNotMatch(htmlNoConfig, /<div class="subtitle">/);
+  assert.match(htmlNoConfig, /class="fallback-footer-right"><\/span>/);
 
   // XSS escaping
   assert.ok(!html.includes('<script>alert(1)</script>'));

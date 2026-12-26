@@ -918,17 +918,21 @@ test('buildGrantSummaryPdfHtml renders A4 grant settlement with formal filenames
     isEn: true,
     numberFormatMode: 'STANDARD',
     numberLocale: 'en',
-    budgetOrgName: { pl: 'Organizacja Testowa PL', en: 'Test Organisation EN' },
     appOrgName: { pl: 'Pełna Organizacja Testowa PL', en: 'Full Test Organisation EN' },
+    exportOrgNip: '1182229216',
+    footerOrgName: { pl: 'Organizacja Stopka PL', en: 'Footer Org EN' },
+    footerMode: 'PAGE_NUMBERS',
     generatedAt: new Date('2026-12-24T10:30:00Z')
   });
   assert.match(htmlEn, /Grant Settlement ERASMUS-2026/);
-  assert.match(htmlEn, /<div class="subtitle">Full Test Organisation EN<\/div>/);
+  assert.match(htmlEn, /<div class="subtitle">Full Test Organisation EN \(NIP: 118-222-92-16\)<\/div>/);
   assert.match(htmlEn, /Received payouts/);
   assert.match(htmlEn, /2\. Grant bank transactions/);
   assert.match(htmlEn, /4\. Linked cost documents/);
   assert.match(htmlEn, /Application \(1\), Contract \(1\), Report \(0\)/);
-  assert.match(htmlEn, /class="fallback-footer-right">Test Organisation EN<\/span>/);
+  assert.match(htmlEn, /class="fallback-footer-right">Footer Org EN<\/span>/);
+  assert.match(htmlEn, /@bottom-right\s*\{/);
+  assert.match(htmlEn, /var forceOrgFooter = false;/);
 
   const htmlCustomPl = buildGrantSummaryPdfHtml({
     grant,
@@ -938,12 +942,33 @@ test('buildGrantSummaryPdfHtml renders A4 grant settlement with formal filenames
     isEn: false,
     numberFormatMode: 'STANDARD',
     numberLocale: 'pl',
-    budgetOrgName: { pl: 'Organizacja Testowa PL', en: 'Test Organisation EN' },
     appOrgName: { pl: 'Pełna Organizacja Testowa PL', en: 'Full Test Organisation EN' },
+    exportOrgNip: '118-222-92-16',
+    footerOrgName: { pl: 'Organizacja Stopka PL', en: 'Footer Org EN' },
+    footerMode: 'ORGANISATION_NAME',
     generatedAt: new Date('2026-12-24T10:30:00Z')
   });
-  assert.match(htmlCustomPl, /<div class="subtitle">Pełna Organizacja Testowa PL<\/div>/);
-  assert.match(htmlCustomPl, /class="fallback-footer-right">Organizacja Testowa PL<\/span>/);
+  assert.match(htmlCustomPl, /<div class="subtitle">Pełna Organizacja Testowa PL \(NIP: 118-222-92-16\)<\/div>/);
+  assert.match(htmlCustomPl, /class="fallback-footer-right">Organizacja Stopka PL<\/span>/);
+  assert.doesNotMatch(htmlCustomPl, /@bottom-right\s*\{/);
+  assert.match(htmlCustomPl, /var forceOrgFooter = true;/);
+
+  // Strict empty footer check (must stay empty without fallback to budget org or ESN Polska)
+  const htmlEmptyFooter = buildGrantSummaryPdfHtml({
+    grant,
+    documents: [doc],
+    delegations: [del],
+    transactions: [tx],
+    isEn: false,
+    numberFormatMode: 'STANDARD',
+    numberLocale: 'pl',
+    appOrgName: { pl: 'Pełna Organizacja Testowa PL', en: 'Full Test Organisation EN' },
+    exportOrgNip: '1182229216',
+    footerOrgName: { pl: '', en: 'Footer Org EN' },
+    footerMode: 'ORGANISATION_NAME',
+    generatedAt: new Date('2026-12-24T10:30:00Z')
+  });
+  assert.match(htmlEmptyFooter, /class="fallback-footer-right"><\/span>/);
   assert.match(htmlEn, /Number \/ Source/);
   assert.match(htmlEn, /<th>Counterparty<\/th>/);
   assert.match(htmlEn, /NBP 4\.3000/);

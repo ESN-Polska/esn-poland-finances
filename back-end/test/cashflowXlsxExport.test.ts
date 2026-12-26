@@ -510,11 +510,12 @@ test('Full cashflow XLSX exports exact 19 sheets in order, adds codes only to ca
   assert.equal(balWs.getRow(2).getCell(1).value, 'Pozycja');
   assert.equal(balWs.getRow(2).getCell(2).value, 'Bilans otwarcia');
   assert.match(String(balWs.getRow(4).getCell(4).value), /Bilans otwarcia: 1\u00a0000,00 EUR \(kurs NBP z dnia 31\.12\.2025: 4,2000\)/);
-  assert.equal(balWs.getRow(6).getCell(1).value, 'Łączne środki');
-  assert.equal((balWs.getRow(6).getCell(3).value as any).formula, 'SUM(C3:C5)');
-  assert.equal(balWs.getRow(7).getCell(1).value, 'Środki zarezerwowane na subkonta sekcji');
-  assert.equal(balWs.getRow(7).getCell(2).value, 1500);
-  assert.equal(balWs.getRow(7).getCell(3).value, 2000);
+  assert.equal(balWs.getRow(6).getCell(1).value, 'Kasa gotówkowa (PLN)');
+  assert.equal(balWs.getRow(7).getCell(1).value, 'Łączne środki');
+  assert.equal((balWs.getRow(7).getCell(3).value as any).formula, 'SUM(C3:C6)');
+  assert.equal(balWs.getRow(8).getCell(1).value, 'Rezerwy sekcji lokalnych (środki powierzone)');
+  assert.equal(balWs.getRow(8).getCell(2).value, 1500);
+  assert.equal(balWs.getRow(8).getCell(3).value, 2000);
 
   // 4. Niezabudżetowane przepływy has top SUMIF summary formulas & itemized oldest-first transactions below
   const ubWs = wb.getWorksheet('Niezabudżetowane przepływy')!;
@@ -535,7 +536,7 @@ test('Full cashflow XLSX exports exact 19 sheets in order, adds codes only to ca
   assert.ok(!revDocsWs.getRow(2).getCell(1).font?.italic);
   assert.match(
     String(revDocsWs.getRow(2).getCell(1).value),
-    /^Związek stowarzyszeń ESN Polska \| Liczba dokumentów: \d+ \| Stan na dzień: 31\.12\.2026$/
+    /^Liczba dokumentów: \d+ \| Stan na dzień: 31\.12\.2026$/
   );
   assert.ok(String(revDocsWs.headerFooter?.oddFooter || '').includes('DOKUMENTY PRZYCHODÓW 2026'));
   assert.ok(String(revDocsWs.headerFooter?.oddFooter || '').includes('Strona &P z &N'));
